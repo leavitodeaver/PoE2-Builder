@@ -7930,7 +7930,9 @@ class Assumptions:
         if any(models.KULEMAK in supports.get(s.group, []) for s in found
                if s.name in models.OFFERING_SECONDS and s.group is not None):  # (MECHD18: Kulemak's Dominion)
             kd_types = set(skill_types_of(build.ctx, main.name)) if main is not None else set()
-            kd_mods, kd_notes = models.kulemak_dominion_model(main, kd_types, found, supports)
+            kd_mods, kd_notes = models.kulemak_dominion_model(  # (MECHD21: the one rule, the main's own radius)
+                main, kd_types, found, supports, stats, (number(stats.get("AreaOfEffectRadius")) or number(
+                    build.call("stats", fields=["AreaOfEffectRadius"]).get("AreaOfEffectRadius"))) / 10)
             hand_mods, hand_notes = hand_mods + kd_mods, hand_notes + kd_notes
             hit_cut(build, kd_mods, main.name if main else None)
         if main is not None and main.spell:  # (MECHB58: Spell Echo's Echoes as hits; Mystic Avalanche's side areas)

@@ -23777,8 +23777,12 @@ KULEMAK_ENTRY = "model-mechd18-kulemaks-dominion"
 
 
 def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: list[Skill],
-                           supports: dict[int, list[str]] | None) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): the main Cascadable Spell's extra areas around Kulemak's Dominion's Offerings (see above)."""
+                           supports: dict[int, list[str]] | None, boss_stats: dict | None = None,
+                           radius: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main Cascadable Spell's extra areas around Kulemak's Dominion's Offerings (see above).
+    `boss_stats` / `radius` (MECHD21, the one rule: AUDIT60 A60-100 / A61-6): a spike stays where it was skewered while
+    the boss moves; its area (the main spell's `radius`, m) reaches the boss for bosses.stay_share of each spike's time.
+    None: the spike taken to stay at the boss (as before, the upper reading)."""
     offerings = {s.name: s for s in skills if s.name in OFFERING_SECONDS and s.group is not None
                  and KULEMAK in (supports or {}).get(s.group, [])}
     if not offerings:
@@ -23802,6 +23806,11 @@ def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: lis
             share = count * every / cycle
             why = (f"{count} Skeleton{'s' if count != 1 else ''}, one skewered every {every:g} s, reviving in "
                    f"{revive:.3g} s ({revive_how}): up {share:.0%}")
+            if boss_stats is not None:  # (MECHD21: the one rule; the spike stands, the boss walks away)
+                spike_stay, spike_how = bosses.stay_share(boss_stats, max(radius, 0.0), every)
+                if spike_stay < 1.0:
+                    why += f", the boss within its area {spike_stay:.0%} ({spike_how}; row the boss still: {share:.0%})"
+                    share *= spike_stay
         total += share
         parts.append(f"{name}: {why}")
     if total <= 0:
@@ -23813,7 +23822,7 @@ def kulemak_dominion_model(main: Skill | None, main_types: set[str], skills: lis
         "basis": (f"each {main.name} cast also hits around every supported Offering at {KULEMAK_LESS:g}% less damage "
                   f"(the gem's text): {'; '.join(parts)}; {1 + total:.3g} hits a cast, x{1 + more:.3f} damage. The "
                   "spikes taken to stand at the boss (LOW: the play; they then stand in its areas, early deaths not "
-                  "counted). Spikes away from the boss: x1"),
+                  "counted; the boss's moves away from them read: bosses.stay_share, MECHD21). Spikes away from the boss: x1"),
         "play": ("Skewer a Skeleton next to the boss with each Offering Kulemak's Dominion supports, and recast it as "
                  f"its spike ends: your {main.name} then also hits around it.")}]
 

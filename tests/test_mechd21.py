@@ -67,3 +67,23 @@ def test_bitter_dead_hook_passes_the_boss():
     from builder.search import assumptions
     src = inspect.getsource(assumptions.Assumptions.bitter_rune_slow)
     assert "bosses_mod.held_boss(build)" in src
+
+
+def test_kulemaks_dominion_spikes_take_the_bosss_stay():
+    from builder.search import bosses
+    offering = models.Skill("Pain Offering", 3)
+    skel = models.Skill("Skeletal Warrior", 4, summon={"persistent": True, "duration": 0, "limit": 4})
+    main = models.Skill("Fireball", 1, spell=True)
+    args = (main, {"Cascadable", "Spell"}, [offering, skel], {3: [models.KULEMAK]})
+    plain = models.kulemak_dominion_model(*args)[0][0]["value"]
+    moved, notes = models.kulemak_dominion_model(*args, {"_boss": bosses.WORST}, 2.0)
+    wider = models.kulemak_dominion_model(*args, {"_boss": bosses.WORST}, 4.0)[0][0]["value"]
+    assert 0 < moved[0]["value"] < wider < plain and "row the boss still" in notes[0]["basis"]
+
+
+def test_kulemak_hook_passes_the_boss_and_radius():
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions)
+    at = src.index("kd_mods, kd_notes = models.kulemak_dominion_model(")
+    assert 'stats.get("AreaOfEffectRadius")' in src[at:at + 300]
