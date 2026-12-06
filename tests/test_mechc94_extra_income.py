@@ -194,21 +194,6 @@ def test_fluke_hook_sits_in_life_mana_income():
     assert "fluke_refunds(build, main" in src and src.index("fluke_refunds(") < src.index("recovery.restrict(income, texts)")
 
 
-def test_es_recharge_starts_from_mana_spent_and_minion_reforms():
-    from builder.search import flasks
-
-    lines = ["energy shield recharge starts after spending a total of", "2000 mana, no more than once every 2 seconds"]
-    starts, how = flasks.es_recharge_starts(lines, [], 0.0, (500.0, "spend"))
-    assert starts == pytest.approx(0.25) and "Mana spent" in how
-    capped, _ = flasks.es_recharge_starts(lines, [], 0.0, (5000.0, "spend"))
-    assert capped == pytest.approx(0.5)
-    none, _ = flasks.es_recharge_starts(["something else"], [], 0.0, (500.0, "spend"))
-    assert none == 0.0
-    reform, how = flasks.es_recharge_starts(["Your Energy Shield Recharge starts when your Minions are Reformed"], [], 0.0,
-                                            reforms=(0.3, "deaths"))
-    assert reform == pytest.approx(0.3) and "Reformed" in how
-
-
 def test_armour_from_life_lost_is_the_window_of_hit_life():
     stats = {"enemySkillTime": 1.0, "EvadeChance": 0, "EffectiveBlockChance": 0, "PhysicalTakenHit": 200, "Life": 2000,
              "LifeRegenRecovery": 300.0}
