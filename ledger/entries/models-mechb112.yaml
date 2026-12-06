@@ -17,7 +17,7 @@
     the spike stands on the build's Skeleton copy where it dies least (the player's pick; each copy's useRates place),
     models.minion_boss_kills with no defences, single-target / projectile rows 0, area rows by area_catch; Life at
     PoB's minion level for the gem (2 x gem level, R58-7) with "Offerings have N% increased / reduced Maximum Life"
-    (passives corpses1 / 3 / 9 / 15 / 16 / 20, jewels JewelOfferingLife / JewelRadiusOfferingLife; PoB ModCache
+    (passives corpses1 / 3 / 9 / 15 / 16 / 20, jewels JewelOfferingLife / JewelRadiusOfferingLife; and generic "Minions have N% increased maximum Life" lines, RESEARCH94: the spike is a Minion; PoB ModCache
     8846-8850 leaves the line unparsed); Utmost Offering (corpses21) "Offerings cannot be damaged if they have been
     created Recently" (4 s; ModCache 8844 unparsed) makes the first 4 s safe. Uptime (D - E + (1 - e^(-kE)) / k) / D,
     recast at its duration (an at-once recast on death not counted: the lower reading). Pain / Soul: Buff effect MORE

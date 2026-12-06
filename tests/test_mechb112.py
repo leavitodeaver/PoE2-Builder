@@ -178,3 +178,10 @@ def test_vivid_note_says_which_leaps_reach_the_boss():
     got = notes[0]
     assert got["reach"] == models.vivid_landings(8.0, 0.5) and len(got["reach"]) == got["landings"]
     assert all(1 <= k <= 4 for k in got["reach"]) and got["reach"][0] > 1  # (at 8 m the first leap falls short)
+
+
+def test_spike_life_reads_generic_minion_life_lines_too():
+    base, _ = models.offering_spike_life("Pain Offering", 20, [])
+    more, how = models.offering_spike_life("Pain Offering", 20, ["Minions have 40% increased maximum Life",
+                                                                 "Offerings have 20% increased Maximum Life"])
+    assert more == pytest.approx(base * 1.6) and "Minion Life" in how

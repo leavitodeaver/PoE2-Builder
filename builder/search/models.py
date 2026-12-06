@@ -31971,11 +31971,13 @@ def offering_placement_notes(skills: list[Skill]) -> list[dict]:
 #   Slows): minion_boss_kills with no defences (RESEARCH11: 0% resistances, construct, immobile; no evasion, block or
 #   Armour read). Rows: every boss use reaches it (catch 1); never hit (PoB's).
 # - LIFE: OFFERING_SPIKE_LIFE x PoB's monster Life (pob_monster_life) at the spike's level, PoB's minionLevelTable at the
-#   Offering gem's level (2 x the gem level: R58-7's MinionGemLevelScaling; RESEARCH11 left an Offering's own level
-#   unread: MEDIUM; its base level: +levels from items not read, the lower Life: LOW); "Offerings have N%
+#   Offering gem's level (2 x the gem level: R58-7's MinionGemLevelScaling, CONFIRMED for spikes by RESEARCH94, 5 Dec;
+#   its base level: +levels from items not read, the lower Life: LOW); "Offerings have N%
 #   increased / reduced Maximum Life" (offering_life_+%: passives Offering Life x2 (corpses1 / 3 / 9 / 15 / 16 / 20),
-#   jewels JewelOfferingLife / JewelRadiusOfferingLife) read; generic Minion Life lines NOT read (UNVERIFIED that they
-#   reach a spike; a GAP: more Life would lower the deaths: an OVERCOUNT of deaths at most, small next to pinnacle hits).
+#   jewels JewelOfferingLife / JewelRadiusOfferingLife) read; generic "Minions have N% increased / reduced maximum
+#   Life" lines read too, added to the same increase (RESEARCH94, 5 Dec: the spike "is itself a Minion", so they apply;
+#   MEDIUM). GAP (said): minion Life from supports socketed with the Offering and "more" Life lines (not read: fewer
+#   spike Life, an OVERCOUNT of deaths at most, small next to pinnacle hits).
 #   Bone Offering's spike "shields itself": its own first hit over its threshold absorbed (bone_offering_shield at the
 #   spike's Life, minion_boss_kills' `shield`).
 # - Utmost Offering (corpses21, offerings_cannot_be_damaged_if_created_recently): "Offerings cannot be damaged if they
@@ -31993,6 +31995,7 @@ def offering_placement_notes(skills: list[Skill]) -> list[dict]:
 OFFERING_SPIKE_LIFE = {"Pain Offering": 0.18, "Soul Offering": 0.18, "Bone Offering": 0.35}
 OFFERING_SPIKE_ENTRY = "model-mechb112-offering-spike-deaths"
 OFFERING_LIFE_LINE = re.compile(r"^Offerings have (\d+(?:\.\d+)?)% (increased|reduced) Maximum Life", re.I)
+MINION_LIFE_LINE = re.compile(r"^Minions have (\d+(?:\.\d+)?)% (increased|reduced) maximum Life", re.I)
 OFFERING_SAFE_LINE = re.compile(r"^Offerings cannot be damaged if they have been created Recently$", re.I)
 RECENTLY_SECONDS = 4.0
 OFFERING_EVERY = "every boss use reaches the spike"
@@ -32022,9 +32025,13 @@ def offering_spike_life(name: str, gem_level: int, texts: list[str]) -> tuple[fl
     base = OFFERING_SPIKE_LIFE.get(name, 0.0) * pob_monster_life(int(level)) if level else 0.0
     inc = sum((1 if m.group(2).lower() == "increased" else -1) * float(m.group(1))
               for t in texts if (m := OFFERING_LIFE_LINE.search(t.strip())))
-    life = max(base * (1 + inc / 100), 0.0)
+    minion = sum((1 if m.group(2).lower() == "increased" else -1) * float(m.group(1))
+                 for t in texts if (m := MINION_LIFE_LINE.search(t.strip())))
+    life = max(base * (1 + (inc + minion) / 100), 0.0)
     return life, (f"{OFFERING_SPIKE_LIFE.get(name, 0):.0%} of a level-{level:g} monster's Life (RESEARCH11; gem level "
-                  f"{gem_level})" + (f", {inc:+g}% Offering Life" if inc else "") + f": {life:,.0f}")
+                  f"{gem_level}, x2: RESEARCH94)" + (f", {inc:+g}% Offering Life" if inc else "")
+                  + (f", {minion:+g}% Minion Life (the spike is a Minion: RESEARCH94)" if minion else "")
+                  + f": {life:,.0f}")
 
 
 def offering_uptime(rate: float, duration: float, safe: float = 0.0) -> float:
