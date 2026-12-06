@@ -85,8 +85,14 @@
     SoulCoreStats rows carry only these stats, game 26650308; patch notes 0.5.4 / 0.5.4b). What the SEARCH offers is
     a route question, not this line: a second crafted modifier where Astrid's sits (which crafted modifiers gear can hold
     in 0.5 is a research question: rares.py offers crafted modifiers on jewels only, alloys.py's Alloys are prefix /
-    suffix rows, GenerationType 1 / 2, not crafted ones) and a higher-tier rune bought vs upgraded (rune pricing): both
-    GAPS for the search lanes, named in SEARCHB20's report.
+    suffix rows, GenerationType 1 / 2, not crafted ones) and a higher-tier rune bought vs upgraded (rune pricing).
+    SEARCHB23 (6 Dec, re-verify): both routes are modelled in the search, OFF until gated: Astrid's Creativity with two
+    Alloys in gear.Gear.astrid_trial (SEARCHC4, POE2_SEARCH_ASTRID; Astrid's is jewellery-socketable, not on uniques,
+    SoulCores row 242), and the Masterwork upgrade as a cheaper price for a higher-tier rune in rares.RuneCatalog.price
+    (POE2_SEARCH_MASTERWORK; game SoulCores.TierHigher, 16 families; poe2db "any tiered Rune": Greater -> Perfect
+    UNVERIFIED). Not offered: the Genesis Tree's "Crafted" jewellery rows (GenesisTree*Crafted, Domain 1, weight 0,
+    several DPS lines: spell damage gained as extra Fire / Cold / Lightning / Chaos 8-12%, Exposure effect 25-35%)
+    as an item source, named in desecrated.py's docstring as an UNDERCOUNT.
   sources: ["data/game-26650308/tables SoulCores rows 176 / 242, SoulCoreStats", "scratch/manager/research/patchnotes (0.5.4, 0.5.4b)"]
   status: proposed
 
