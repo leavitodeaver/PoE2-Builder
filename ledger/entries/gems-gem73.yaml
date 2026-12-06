@@ -239,3 +239,29 @@
             "C:/PROJECTS/PoE2 Builder/scratch/manager/research/charge-skills-use-time-r97.md (R96-3)"]
   test_in_game: "R97's open items (Stampede's start scaling)."
   status: proposed
+
+- id: gem73-snap-generates-infusion-type
+  title: "Snap's skill_is_infusion_skill: gives the skill the GeneratesInfusion type, which no support or line keys on (its Remnants are MECH-C's model)"
+  kind: gem_stat
+  match: '^skill_is_infusion_skill$'
+  replace: []
+  stats: ["skill_is_infusion_skill"]
+  skill: [Snap]
+  confidence: MEDIUM-HIGH
+  notes: >-
+    The stat is the FlagStat of ActiveSkillType GeneratesInfusion (game 26650308, ActiveSkillType.json), so it only adds
+    that skill type. Who reads the type (checked, GEM73, 5 Dec): no GrantedEffects row (supports) has it in
+    AllowedActiveSkillTypes, AddedActiveSkillTypes or ExcludedActiveSkillTypes; seven ActiveSkills carry it (Snap,
+    Lightning Warp, Frost Bomb, Orb of Storms, Living Bomb, Siphon Elements, Powered by Verisium); the only Stats id
+    holding "infusion" with "generat" / "create" / "skills_that" is cannot_generate_infusion_remnants_from_me, with no
+    Mods, PassiveSkills or stat-set carrier; every game table's stat columns scanned for the three "infusion_skill"
+    stats: skill_is_infusion_skill sits only on SnapColdPlayer's ImplicitStats and as the type's FlagStat. Second
+    source: vendored PoB gives Snap the type in its skillTypes (act_int.lua 19057) and no support in Data/Skills
+    requires or excludes it; Modules / SkillStatMap read neither stat nor type. Patch notes (grep "infusion skill"): only
+    0.3.0's "The Charge Infusion Skill has been renamed to Charge Regulation" (a different skill); no hit is not proof
+    of absence. Snap's Infusion Remnants themselves are read by MECH-C's Remnant model (conditions' Snap reader).
+  sources: ["data/game-26650308/tables/ActiveSkillType.json (GeneratesInfusion FlagStat)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua 19057 (Snap's skillTypes)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/patchnotes (grep 'infusion skill')"]
+  test_in_game: "Not needed."
+  status: proposed
