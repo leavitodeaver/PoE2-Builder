@@ -70,7 +70,17 @@ def test_supporting_fire_main_reaches_the_volley_model(engine, monkeypatch):
     notes = fr.main_uses_scale(b)
     print("note:", notes)
     assert notes and "6 volleys 0.75 s apart" in notes[0]["basis"]
-    assert b.objective.whole_scales[fr.USES_KEY] < 1.0
+    spread = b.objective.whole_scales[fr.USES_KEY]
+    # (RAMP16, POE2T10647: real PoB's Supporting Fire is a 10 s cooldown main with one stored use ready at the start, so
+    # a 4 s fight lands more than the steady 0.40 uses (x1.653 > 1): the volleys' effect is against PoB's all-at-once,
+    # the same fight with the use landing whole, not against 1.0)
+    at_once = _Real(engine, dps)
+    at_once.stats = dict(b.stats)
+    monkeypatch.setattr(fr, "VOLLEY_SKILLS", {})
+    fr.main_uses_scale(at_once)
+    whole = at_once.objective.whole_scales[fr.USES_KEY]
+    print("volleys spread:", spread, "all at once:", whole)
+    assert spread < whole
 
 
 def test_a_reaver_main_reaches_the_enrage_model(engine):
