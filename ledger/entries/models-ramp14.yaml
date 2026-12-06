@@ -50,6 +50,13 @@
   skill: [Lightning Rod]
   confidence: MEDIUM-LOW
   notes: >-
+    (RAMP17, 6 Dec, the one-rule sweep: AUDIT63 A63-22's lead; an OVERCOUNT before) A Rod STANDS where it landed;
+    each burst is its 2 m area (LightningRodPlayer active_skill_base_area_of_effect_radius 20; PoB's AreaOfEffectRadius)
+    0.1 s after the chain (Lightning Arrow's skill_lightning_rod_burst_delay_ms_override_on_damaging_lightning_rod 100;
+    no base delay in the data: Galvanic Shards read at 0.1 s, UNVERIFIED). Bursts spread over the Rod's active time
+    T = min(life, chains allowed / its burst rate), so they reach the boss x bosses.stay_share(radius, T) x
+    still_there(radius, 0.1) (models.rod_stay): x0.39 on the worst case at 3 hits / 0.5 Rods a second (x0.16 Zarokh,
+    x0.59 Kulemak). Rows: the boss standing still (before); every move its mean length.
     The game (ActiveSkills lightning_rod 26650308): "any Chaining Lightning beams can Chain to it. When Chained to, the
     arrows charge up for a brief period before releasing another Lightning burst. The Lightning Arrow Skill reduces this
     delay"; lightning_rod.csd "Arrow disappears after being Chained to {0} times" (lightning_rod_number_of_chains_allowed
@@ -66,7 +73,7 @@
     Rows: one chain a Rod (the beams' first targets not Rods). Not counted: Shockchain Arrow's lodged Rods (their burst
     damage UNVERIFIED: Shockchain Arrow's line left open), the build's added Chains. Size (pure test): 3 LA hits/s and
     0.5 Rods/s give 4 bursts a second (the 8-chain cap binds).
-  sources: ["builder/search/models.py (rod_burst_model, rod_chain_bursts)", "builder/search/assumptions.py (Assumptions.rod_bursts)",
+  sources: ["builder/search/models.py (rod_burst_model, rod_chain_bursts, rod_stay, ROD_RADIUS, ROD_BURST_DELAY)", "builder/search/assumptions.py (Assumptions.rod_bursts)",
             "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/lightning_rod.csd",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (LightningRodPlayer, LightningArrowPlayer)"]
   test_in_game: "Fire 1 Lightning Rod at a boss and Lightning Arrow it: count the Rod's bursts before it disappears (8)."

@@ -18841,9 +18841,13 @@ class Assumptions:
         chains = number(own.get(models.ROD_CHAINS_STAT))
         hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
         how = "; ".join(f"{r.get('name')} {u:.3f} arrows/s ({w})" for r, u, w in rows)
+        from builder.search import bosses
+        boss = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
+                or bosses.DEFAULT, bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}  # (RAMP17: one-rule stay)
+        radius = max((number(r.get("AreaOfEffectRadius")) for r, _, _ in rows), default=0.0) / 10 or models.ROD_RADIUS
         return models.rod_burst_model(main, hits, beams, chains, arrows, hit, how, life, limit,
                                       number(rod.get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS,
-                                      forbidden)
+                                      forbidden, boss, radius)
 
     def lingering_arrows(self, main_index: int) -> tuple[float, float, str, float]:
         """(headline arrows a second, the MEDIUM-LOW row's arrows a second, how, the fastest headline maker's PoB speed)

@@ -102,3 +102,42 @@ def _stat_carriers(stat: str) -> list[str]:
                                              ("remove_x_curses_after_channelling_for_2_seconds", ["channelling18"])])
 def test_the_removal_stats_carriers(stat, carriers):
     assert _stat_carriers(stat) == carriers  # (the (checked: ...) tag's search, by stat)
+
+
+# (RAMP17, one-rule sweep) Lightning Rod's chain bursts reach the boss only while it stays within the standing Rod's
+# burst: models.rod_stay / rod_burst_model(boss=...).
+def _moving_boss():
+    from builder.search import bosses
+
+    for name in bosses.PRESETS:
+        boss = {"_boss": name}
+        if bosses.relocations(boss, gain=False)[0] > 0:
+            return boss
+    pytest.skip("no preset moves")
+
+
+def test_the_rod_radius_and_delay_are_the_games():
+    tree = (_TREE / "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua").read_text(encoding="utf-8")
+    at = tree.find('skills["LightningRodPlayer"] = {')
+    body = tree[at:tree.find(chr(10) + 'skills["', at + 10)]
+    assert '{ "active_skill_base_area_of_effect_radius", 20 }' in body
+    assert models.ROD_RADIUS == 2.0
+    assert '{ "skill_lightning_rod_burst_delay_ms_override_on_damaging_lightning_rod", 100 }' in tree
+    assert models.ROD_BURST_DELAY == 0.1
+
+
+def test_a_standing_rod_loses_the_bursts_a_moving_boss_walks_away_from():
+    from builder.search import bosses
+
+    boss = _moving_boss()
+    bursts, up = models.rod_chain_bursts(3.0, 3, 2, 0.5)
+    share, how, fixed = models.rod_stay(boss, 2.0, bursts, up)
+    span = min(models.ROD_LIFE, models.ROD_CHAINS / (bursts / up))
+    expect = bosses.stay_share(boss, 2.0, span)[0] * bosses.still_there(boss, 2.0, 0.1)[0]
+    assert share == pytest.approx(expect) and 0 < share < 1 and "stands where it landed" in how
+    la = models.Skill("Lightning Arrow", 1)
+    still = models.added_total(models.rod_burst_model(la, 3.0, 3, 2, 0.5, 5000.0, "t")[0])
+    mods, notes = models.rod_burst_model(la, 3.0, 3, 2, 0.5, 5000.0, "t", boss=boss)
+    assert models.added_total(mods) == pytest.approx(still * share)
+    assert "the boss standing still" in notes[0]["basis"]
+    assert models.rod_stay(boss, 2.0, 0.0, 0.0) == (1.0, "", 1.0)

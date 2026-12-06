@@ -12948,6 +12948,33 @@ ROD_BEAM_MAKERS = {"Lightning Arrow": "MEDIUM: named by the Rod's own text",
 ROD_CHAINS, ROD_LIFE, ROD_LIMIT = 8.0, 20.0, 10.0  # (lightning_rod_number_of_chains_allowed, its duration, its Limit)
 ROD_BEAMS_STAT, ROD_CHAINS_STAT = "lightning_arrow_maximum_number_of_extra_targets", "number_of_chains"
 ROD_ENTRY = "model-ramp14-lightning-rod-chains"
+# (RAMP17, the one-rule sweep: AUDIT63 A63-22's lead; AUDIT60 A60-100 / AUDIT61 A61-6's rule; an OVERCOUNT before) A Rod
+# STANDS where it landed (fired at the boss) for its life, and each burst is a 2 m area at the Rod (LightningRodPlayer
+# active_skill_base_area_of_effect_radius 20; PoB's AreaOfEffectRadius with the build's area modifiers), released after
+# a charge-up (Lightning Arrow: skill_lightning_rod_burst_delay_ms_override_on_damaging_lightning_rod 100 ms; the base
+# delay without it isn't in the data: Galvanic Shards read at the same 0.1 s, the lower cut, UNVERIFIED). So a burst
+# reaches the boss only while it stays within reach of the Rod: its bursts spread evenly over the Rod's active time
+# T = min(its life, its chains allowed / its own burst rate), so x bosses.stay_share(radius, T) x still_there(radius,
+# delay). Rows: the boss standing still (x1, the reading before); every move its mean length (moves "fixed").
+ROD_RADIUS, ROD_BURST_DELAY = 2.0, 0.1
+
+
+def rod_stay(boss: dict, radius: float, bursts: float, up: float, life: float = ROD_LIFE,
+             rod_chains: float = ROD_CHAINS, delay: float = ROD_BURST_DELAY) -> tuple[float, str, float]:
+    """(share of the Rods' chain bursts that reach the boss, how, the every-move-its-mean-length row) (see above)."""
+    if bursts <= 0 or up <= 0:
+        return 1.0, "", 1.0
+    radius = radius if radius > 0 else ROD_RADIUS
+    each = bursts / up  # (one Rod's bursts a second)
+    span = min(life if life > 0 else ROD_LIFE, (rod_chains if rod_chains > 0 else ROD_CHAINS) / each)
+    stay, stay_how = bosses.stay_share(boss, radius, span)
+    there, _ = bosses.still_there(boss, radius, delay)
+    fixed = bosses.stay_share(boss, radius, span, moves="fixed")[0] * bosses.still_there(boss, radius, delay,
+                                                                                          moves="fixed")[0]
+    share = stay * there
+    return share, (f"each Rod stands where it landed and bursts over {span:.1f} s (its {life:g} s life or its "
+                   f"{rod_chains:g} chains at {each:.2f} a second); a {radius:.2f} m burst {delay:g} s after the chain "
+                   f"reaches the boss x{share:.3f} ({stay_how})"), fixed
 
 
 def rod_chain_bursts(main_hits: float, beams: float, chains: float, rod_arrows: float, rod_life: float = ROD_LIFE,
@@ -12962,15 +12989,20 @@ def rod_chain_bursts(main_hits: float, beams: float, chains: float, rod_arrows: 
 
 def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: float, rod_arrows: float,
                     rod_hit: float, rod_how: str, rod_life: float = ROD_LIFE, rod_limit: float = ROD_LIMIT,
-                    rod_chains: float = ROD_CHAINS, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """Lightning Rod's chain bursts on the boss beside PoB (see above): (an added source, notes)."""
+                    rod_chains: float = ROD_CHAINS, forbidden: set[str] = frozenset(), boss: dict | None = None,
+                    rod_radius: float = ROD_RADIUS) -> tuple[list[dict], list[dict]]:
+    """Lightning Rod's chain bursts on the boss beside PoB (see above): (an added source, notes). `boss`: the scored
+    boss (bosses' stats dict) for the one-rule stay (rod_stay); None: the boss taken to stand still."""
     if main is None or main.name not in ROD_BEAM_MAKERS or ROD_ENTRY in forbidden or rod_arrows <= 0:
         return [], []
     bursts, up = rod_chain_bursts(main_hits, beams, chains, rod_arrows, rod_life, rod_limit, rod_chains)
-    added = bursts * max(rod_hit, 0.0)
+    still = bursts * max(rod_hit, 0.0)
+    stay, stay_how, fixed = rod_stay(boss, rod_radius, bursts, up, rod_life, rod_chains) if boss is not None else (
+        1.0, "", 1.0)
+    added = still * stay
     if added <= 0:
         return [], []
-    row = min(main_hits * min(up, max(chains, 0.0)), rod_arrows * rod_chains) * rod_hit  # (only the chains reach Rods)
+    row = min(main_hits * min(up, max(chains, 0.0)), rod_arrows * rod_chains) * rod_hit * stay  # (only the chains)
     return [added_input("LightningRodChains", added)], [{
         "label": f"{LIGHTNING_ROD}: bursts when {main.name}'s beams chain to it*", "value": f"+{added:,.1f} DPS",
         "confidence": f"MEDIUM-LOW ({ROD_BEAM_MAKERS[main.name]}; the beams' targets and the burst's damage read)",
@@ -12978,9 +13010,11 @@ def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: 
         "basis": (f"PoB scores a Rod use as its drop burst only. {main.name}'s {main_hits:.2f} hits a second on the boss "
                   f"each send {beams:g} beams and {chains:g} chains to different Rods (none to the struck boss, R44-11): "
                   f"{rod_how}, {up:.1f} Rods up (Limit {rod_limit:g}, {rod_life:g} s each); each Rod bursts at most "
-                  f"{rod_chains:g} times: {bursts:.2f} bursts a second x its {rod_hit:,.0f} hit = +{added:,.1f} DPS "
-                  f"added. Rows: one chain a Rod (the beams' first targets not Rods) +{row:,.1f}; the build's added "
-                  "Chains and Shockchain Arrow's lodged Rods not counted"),
+                  f"{rod_chains:g} times: {bursts:.2f} bursts a second x its {rod_hit:,.0f} hit"
+                  + (f" x{stay:.3f} in reach ({stay_how})" if stay_how else "") + f" = +{added:,.1f} DPS "
+                  f"added. Rows: one chain a Rod (the beams' first targets not Rods) +{row:,.1f}"
+                  + (f"; the boss standing still +{still:,.1f}; every move its mean length +{still * fixed:,.1f}"
+                     if stay_how else "") + "; the build's added Chains and Shockchain Arrow's lodged Rods not counted"),
         "play": (f"Fire {LIGHTNING_ROD} at the boss (its 2 m burst must reach it), then {main.name}: its beams chain to "
                  f"the Rods. Without Rods: +0; with them: +{added:,.1f} DPS")}]
 

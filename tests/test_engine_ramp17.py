@@ -49,3 +49,30 @@ def test_the_removals_ride_the_mana_flasks_uses(engine):
     print("removals:", rate, how)
     assert expected > 0 and rate == pytest.approx(expected) and "Ultimate Mana Flask" in how
     assert Assumptions(build).self_curse_removal(["Some other line"]) == (0.0, "")
+
+
+def test_the_rod_bursts_read_the_boss_leaving_the_rod(engine):
+    """(RAMP17 one-rule) Assumptions.rod_bursts passes the scored boss and the Rod's radius: on a moving default boss
+    the note says the share in reach."""
+    from builder.request.schema import BuildRequest
+    from builder.search import bosses, models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Lightning Arrow", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("addSkillGroup", text="Lightning Rod 20/0 1")
+    group = next(g for g in build.groups() if g["main"])
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    main = next(s for s in found if s.name == "Lightning Arrow")
+    stats = build.call("stats", fields=models.MODEL_FIELDS)
+    mods, notes = search.assumptions.rod_bursts(group, main, stats)
+    print(notes)
+    if not mods:
+        pytest.skip("no Rod uses on this skeleton")
+    moving = bosses.relocations({"_boss": bosses.DEFAULT}, gain=False)[0] > 0
+    assert ("in reach" in notes[0]["basis"]) == moving
