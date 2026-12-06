@@ -70,3 +70,24 @@
   sources: ["builder/search/models.py (REAVER note, reaver_enrage_seconds, reaver_enrage_rate)",
             "builder/search/assumptions.py (reaver_enraged; minion_boss_kill_rates)"]
   status: proposed
+
+- id: gem-stat-mechb113-action-distance-and-explosion-delay
+  title: "Stats that move no number on a boss: an attack's maximum action distance (where the attacker may START the attack) and a fixed delay before an explosion"
+  kind: gem_stat
+  match: '^(attack_maximum_action_distance_\+|explosion_delay_ms)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    attack_maximum_action_distance_+ (game 26650308: ~400 stat sets: player movement / attack skills such as Thunderous
+    Leap 60, Whirling Assault 42, Stampede 45, Starborn Onslaught 60; minion attacks such as the Mist Raven's drive-by 50 /
+    dive 120, Wolf Packleader 15-35, the Azmerian swarm 4, the bear's Maul -6; monster attacks; 6 monster Mods
+    (StanceReduceMeleeDistance, CannibalSpearMeleeRange ...); no passive) is the distance from the target at which the
+    user may begin the action: it decides where the attack starts, not what its hit or area reaches (those are its area
+    / melee-range stats, which PoB reads). No description text (vaulting_impact_statset_1.csd lists it with no line);
+    PoB maps it nowhere (SkillStatMap / Modules). explosion_delay_ms (DetonateDeadPlayer, TriggeredLightningDetonateDead
+    Player, CorpseCloudPlayer, CorpsewadeCorpseCloudPlayer, TriggeredXibaquasRendingPlayer 400; DeathFromAboveDaemonMinion
+    250; no Mod or passive) delays an explosion by a fixed 0.25-0.4 s: in a sustained fight the same explosions land,
+    shifted (at most the last one of the fight lost: under 0.5 s of a fight's tens of seconds, not counted). PoB maps it
+    nowhere. (checked: every 26650308 GrantedEffectStatSets row's constant / implicit stats, GrantedEffectStatSetsPerLevel,
+    Mods Stat1-6, PassiveSkills; PoB src SkillStatMap / Modules / StatDescriptions; poe2db not checked.)
+  status: proposed
