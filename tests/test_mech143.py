@@ -120,3 +120,8 @@ def test_detonate_dead_explosion_waits_its_delay():
 
 def test_solar_orb_limit_is_one():
     assert models.LINGER_STAY["Solar Orb"] == ("AreaOfEffectRadius", 1)
+
+
+def test_solar_orb_ailment_window_has_its_limit_too():
+    from builder.search import conditions
+    assert conditions.LINGERING_HITS["Solar Orb"][5] == 1

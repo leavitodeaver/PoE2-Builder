@@ -9354,7 +9354,7 @@ def wall_rows(rows: dict, hits: dict, choices: dict[str, float] | None = None, m
 LINGERING_HITS = {"Thunderstorm": ("rain", 0.35, 0.5, "AreaOfEffectRadiusSecondary", "AreaOfEffectRadius", 1),
                   "Firestorm": ("rain", 0.2, 0.15, "AreaOfEffectRadius", "AreaOfEffectRadiusSecondary", 1),
                   "Icestorm": ("rain", 0.15, 0.15, "AreaOfEffectRadius", "AreaOfEffectRadiusSecondary", 3),
-                  "Solar Orb": ("pulse", 0.0, 0.0, "", "AreaOfEffectRadius", 0),
+                  "Solar Orb": ("pulse", 0.0, 0.0, "", "AreaOfEffectRadius", 1),  # (MECH143, A64-12: Limit 1)
                   "Elemental Storm": ("pulse", 0.0, 0.0, "", "AreaOfEffectRadius", 0),
                   "Ball Lightning": ("ball", 0.0, 0.0, "", "AreaOfEffectRadius", 0)}
 
