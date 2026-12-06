@@ -17085,7 +17085,12 @@ class Conditions:
         if "Attack" not in self.main_types:
             return None
         raw = self.build.call("activeSkills", levelStats=[models.FEROCIOUS_ROAR])
-        skill, warcry = models.roar([models.Skill.of(s) for s in raw["skills"] if not s["disabled"]])
+        # (MECH141; MECH137's routed item, MECH-C's a989db1c / 81cdff9d on main since TRAIN 168) a roar whose Talisman is on
+        # the other weapon set is used from the swap (models.roar's note), as _roar_rage reads it: before, its Armour
+        # Break was dropped here while its Rage counted (an UNDERCOUNT of the break for a swap-set roar)
+        roar_swap = {str(i.get("type")) for i in self.build.call("facts", fields=[])["items"]
+                     if str(i.get("slot", "")).endswith("Swap")}
+        skill, warcry = models.roar([models.Skill.of(s) for s in raw["skills"] if not s["disabled"]], roar_swap)
         if skill is None or warcry:
             return None
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]

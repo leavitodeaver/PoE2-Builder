@@ -177,3 +177,21 @@ def test_side_spells_crits_feed_critical_weakness_on_spell_crit():
     assert with_side[0] == pytest.approx(2 * 0.5 * models.CRIT_WEAKNESS_SECONDS) and "Arc 0.50/s" in with_side[1]
     capped = models.critical_weakness_stacks(line, [], stats, attack, 5.0, side_spell_crits=[("Arc", 10.0)])
     assert capped[0] == models.CRIT_WEAKNESS_MAX
+
+
+def test_roar_evidence_reads_a_roar_on_the_weapon_swap(monkeypatch):
+    from builder.search import conditions
+
+    class Fake:
+        def call(self, name, **_):
+            if name == "activeSkills":
+                return {"skills": []}
+            if name == "facts":
+                return {"items": [{"slot": "Weapon 1 Swap", "type": "Talisman"}, {"slot": "Weapon 1", "type": "Spear"}]}
+            raise AssertionError(name)
+
+    seen = []
+    monkeypatch.setattr(models, "roar", lambda skills, swap=frozenset(): seen.append(set(swap)) or (None, False))
+    cond = object.__new__(conditions.Conditions)
+    cond.build, cond.main_types = Fake(), {"Attack"}
+    assert cond.roar_evidence() is None and seen == [{"Talisman"}]
