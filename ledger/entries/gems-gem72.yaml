@@ -74,3 +74,23 @@
   sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/pinnacle-knockback-distance-r96.md (R95-20)"]
   test_in_game: "Optional (R95-20): a clip of a knockback skill on a pinnacle would size the push; it moves no DPS."
   status: proposed
+
+- id: gem72-melee-conditional-step
+  title: "Melee attacks' conditional step toward their target (melee_conditional_step_distance, moving_melee_conditional_step_distance): movement assist, no number moves for a build already in melee reach"
+  kind: gem_stat
+  match: '^(melee_conditional_step_distance|moving_melee_conditional_step_distance)$'
+  replace: []
+  stats: ["melee_conditional_step_distance", "moving_melee_conditional_step_distance"]
+  confidence: MEDIUM
+  notes: >-
+    Hidden stats (no stat-description text in the game's .csd or PoB's StatDescriptions) on the player melee attack sets
+    (melee_conditional_step_distance on 90 sets: MeleePlayer, MeleeUnarmedPlayer, Boneshatter, Armour Breaker ...;
+    moving_melee_conditional_step_distance on Leap Slam and the bear's Maul): the short step a melee attack takes toward
+    its target when it starts just out of reach (Rolling Slam's second slam lands 1.5 m on: models' Rolling Slam note
+    reads that). A melee build stands at conditions.MELEE_DISTANCE (2 m), within its strike range, so the step changes
+    neither its hits nor its time; reach is read elsewhere (the Nova / projectile reach readers). No build line changes
+    them (checked by stat index in game 26650308, GEM71's where.txt: Mods 0, PassiveSkills 0; skill stat sets only);
+    PoB reads neither (grep over vendor Modules/*.lua, Data/SkillStatMap.lua, Data/ModCache.lua: 0 files).
+  sources: ["game 26650308 GrantedEffectStatSets (scratch/gem71/where.txt)"]
+  test_in_game: "Not needed."
+  status: proposed
