@@ -8393,8 +8393,11 @@ class Assumptions:
                     models.press_choices(build)).get("Warcry", (0.0, ""))
             cw_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                          or natural_distance(main_types, name or ""))
+            cw_spells = {s.name for s in found if s.spell and s.name != (name or "")}  # (MECH141: side spells' crits)
+            cw_side = [(r.get("name"), models.number(r.get("crits")) * max(models.number(r.get("per_use")) or 1.0, 1.0))
+                       for r in getattr(build, "side_rows", None) or () if r.get("name") in cw_spells]
             cw_mods, cw_notes = models.critical_weakness_mods(
-                models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits))
+                models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits, cw_side))
             hand_mods, hand_notes = hand_mods + cw_mods, hand_notes + cw_notes
         soar_mods, soar_notes = models.soaring_ground_mods(conditions_mod.sacred_unity_onslaught(  # (MECH98, MECHC49)
             [e["text"] for e in source_lines], {**stats, "_main_types": main_types, "_main_share": main_time_share(build, main)}))

@@ -165,3 +165,15 @@ def test_a_shotgun_main_stands_point_blank_in_pobs_distance_too():
     assert conditions._boss_distance([], plain)[0] == conditions.RANGED_DISTANCE * 10
     chosen = {**shotgun, "_distance_choice": (4.0, "the search's pick")}  # the search's own choice still wins
     assert conditions._boss_distance([], chosen)[0] == 40.0
+
+
+def test_side_spells_crits_feed_critical_weakness_on_spell_crit():
+    line = ["Critical Hits with Spells apply 2 Stacks of Critical Weakness"]
+    attack = models.Skill(name="Bow Shot", attack=True) if "attack" in models.Skill.__dataclass_fields__ else None
+    stats = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0}
+    alone = models.critical_weakness_stacks(line, [], stats, attack, 5.0)
+    assert alone[0] == 0.0 and "isn't a spell" in alone[1]
+    with_side = models.critical_weakness_stacks(line, [], stats, attack, 5.0, side_spell_crits=[("Arc", 0.5)])
+    assert with_side[0] == pytest.approx(2 * 0.5 * models.CRIT_WEAKNESS_SECONDS) and "Arc 0.50/s" in with_side[1]
+    capped = models.critical_weakness_stacks(line, [], stats, attack, 5.0, side_spell_crits=[("Arc", 10.0)])
+    assert capped[0] == models.CRIT_WEAKNESS_MAX

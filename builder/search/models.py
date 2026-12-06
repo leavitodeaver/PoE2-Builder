@@ -21538,10 +21538,14 @@ MALICE, MALICE_STAT = "Malice", "critical_chance_against_aura_apply_brittle_ever
 def critical_weakness_stacks(texts: list[str], skills: list[Skill], stats: dict, main: Skill | None,
                              metres: float, warcries: tuple[float, str] = (0.0, ""),
                              malice: tuple[float, float] | None = None,
-                             on_hit: list[tuple[str, float]] = ()) -> tuple[float, str]:
+                             on_hit: list[tuple[str, float]] = (),
+                             side_spell_crits: list[tuple[str, float]] = ()) -> tuple[float, str]:
     """(Critical Weakness stacks held on the boss, how) from the build's own sources (see the note above). `malice`:
     (its application interval in ms, its duration in s) when the build runs Malice (MALICE's note); `on_hit`: (how,
-    stacks applied a second) from the minions' and the djinn's on-Hit sources (CW_ON_HIT's note)."""
+    stacks applied a second) from the minions' and the djinn's on-Hit sources (CW_ON_HIT's note); `side_spell_crits`:
+    (name, crits a second) of the build's OTHER spells that hit the boss (MECH141, SYNERGY7's find: before, only the main
+    skill's spell crits fed "Critical Hits with Spells apply N Stacks", an UNDERCOUNT; Assumptions reads them from the
+    last resolve's side_hit_rows at each skill's own use rate x hit chance x its crit chance x its hits a use)."""
     def total(pattern: re.Pattern) -> float:
         return sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
 
@@ -21566,9 +21570,13 @@ def critical_weakness_stacks(texts: list[str], skills: list[Skill], stats: dict,
     if n := total(CW_SPELL_CRIT):
         crits = (hits_per_second(stats) * min(number(stats.get("CritChance")), 100) / 100
                  if main is not None and main.spell else 0.0)
+        side = [(name, max(rate, 0.0)) for name, rate in side_spell_crits if rate > 0]
+        crits += sum(rate for _, rate in side)
         held += n * crits * CRIT_WEAKNESS_SECONDS
         parts.append(f"{n:g} a spell crit x {crits:.2f} spell crits/s" + ("" if main is not None and main.spell
-                                                                          else " (the main skill isn't a spell)"))
+                                                                          else " (the main skill isn't a spell)")
+                     + (" (with your other spells': " + ", ".join(f"{k} {v:.2f}/s" for k, v in side) + ")" if side
+                        else ""))
     if n := total(CW_PARRY):
         parry = 1 / PARRY_EVERY if any(s.name in PARRY_SKILLS for s in skills) else 0.0
         held += n * parry * CRIT_WEAKNESS_SECONDS
