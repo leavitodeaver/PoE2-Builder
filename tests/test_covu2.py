@@ -14,29 +14,28 @@ def test_vertex_equipment_line_zeroes_pobs_item_requirement_multiplier():
         translate("Skill Gems have no Attribute Requirements")[0].id != entry.id
 
 
-def test_corpses_not_destroyed_serve_more_uses():
-    texts = ["25% chance to not destroy Corpses when Consuming Corpses", "15% chance to not destroy Corpses when "
-             "Consuming Corpses", "+10 to Intelligence"]
-    assert models.corpse_keep_texts(texts) == 40.0
-    assert model_entry(texts[0]).id == "model-covu2-corpse-not-destroyed"
-    stats = {models.ADD_KILLS_STAT: 1.0, models.CORPSE_KEEP_STAT: {"all": 40.0, "skills": {"Detonate Dead": 25.0}}}
-    assert models.corpse_keep_factor(stats, "Detonate Dead") == (pytest.approx(1 / 0.35), pytest.approx(0.65))
-    assert models.corpse_keep_factor(stats, "Bitter Dead")[0] == pytest.approx(1 / 0.6)
-    assert models.corpse_keep_factor({}, "Detonate Dead") == (1.0, 0.0)
-    # held below 1 (a corpse never destroyed would be used for ever)
-    capped = {models.CORPSE_KEEP_STAT: {"all": 150.0}}
-    assert models.corpse_keep_factor(capped, "x")[0] == pytest.approx(1 / (1 - models.CORPSE_KEEP_MAX))
+def test_covu2_corpse_keep_copy_is_removed():
+    """(COVU7; AUDIT61 A61-1, RAMP15's reconcile 5 Dec 22:41, the manager's binding line in train161_gather.md) Corpses
+    not destroyed are modelled ONCE, by GEM67's 13a23f61 (gems: corpse_keep_chance / corpse_keep_support /
+    corpse_keep_factor(stats, support)). COVU2's copy (378a7a35: corpse_keep_texts, its corpse_keep_factor(stats, name),
+    assumptions.corpse_keep, corpse_model's reuse lines, the ledger entry) is gone, so merged they don't stack
+    x1 / (1 - p) twice or clash on corpse_keep_factor's signature. Names checked are COVU2's own (merge-safe beside gems')."""
+    import inspect
 
+    from builder.ledger import entries
+    from builder.search import assumptions
+
+    assert not hasattr(models, "corpse_keep_texts") and not hasattr(models, "CORPSE_KEEP_SUPPORT_STAT")
+    assert not hasattr(assumptions, "corpse_keep")
+    assert "COVU2" not in inspect.getsource(models.corpse_model)
+    assert "model-covu2-corpse-not-destroyed" not in {e.id for e in entries()}
+    entry = model_entry("25% chance to not destroy Corpses when Consuming Corpses")
+    assert entry is None or not entry.id.startswith("model-covu2")
+    # corpse_model on covu1 alone: one use per corpse again
     detonate = models.Skill("Detonate Dead", group=2, spell=True, triggered=True, corpses=True)
-    base = {models.ADD_KILLS_STAT: 1.0}
     rate = lambda mods: next(m["value"] for m in mods if m.get("key") == "triggerRate" and m["skill"] == "Detonate Dead")
-    before, _ = models.corpse_model([detonate], [], base)
-    after, notes = models.corpse_model([detonate], [], stats)
-    assert rate(after) == pytest.approx(rate(before) / 0.35, abs=1e-3)
-    assert any(n["label"] == "Detonate Dead: corpses reused*" for n in notes)
-    # no supply: still nothing (0 x anything), and no reuse note
-    after, notes = models.corpse_model([detonate], [], {models.CORPSE_KEEP_STAT: {"all": 40.0}})
-    assert rate(after) == 0 and not any("reused" in n["label"] for n in notes)
+    plain, _ = models.corpse_model([detonate], [], {models.ADD_KILLS_STAT: 1.0})
+    assert rate(plain) > 0
 
 
 def test_gloomform_smoke_cloud_blinds_a_boss_within_two_metres_while_standing():

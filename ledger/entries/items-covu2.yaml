@@ -24,28 +24,6 @@
             "https://poe2db.tw/us/The_Vertex (5 Dec 2026)"]
   status: proposed
 
-- id: model-covu2-corpse-not-destroyed
-  title: '"N% chance to not destroy Corpses when Consuming Corpses" (Enezun''s Charge; the Corpses / Meat Recycling passives) read by models.corpse_keep_factor in corpse_model'
-  kind: pob_gap
-  model: skill_models
-  match: '^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming Corpses$'
-  replace: []
-  confidence: theory
-  notes: >-
-    COVU2: base_chance_to_not_consume_corpse_% (checked: every Stats id holding corpse with destroy / consume, game
-    26650308, and their Mods / PassiveSkills users: Enezun's Charge's UniqueChanceToNotConsumeCorpse1 25%, passives
-    corpses7 / corpses8 5% and corpses10 Meat Recycling 15%, Corpse Conservation's constant 25, three corpse spells'
-    quality; poe2db Enezun's_Charge, 5 Dec 2026). PoB reads none of it (ModCache 2226 / 3219 / 4359 leftover).
-    corpse_model gave each corpse skill one use per corpse of its share of the build's supply (Sacrifice's minions, the
-    boss preset's adds); a corpse not destroyed stays, so with chance p each corpse serves 1 / (1 - p) uses on average
-    (geometric; p held at most 0.95). Read: these lines (every corpse skill) plus each skill's supports' stat
-    (assumptions.corpse_keep). Not read: the skills' own quality chance (GEM's gem-stat row, a small undercount). Moves
-    corpse-skill builds with a corpse supply (Sacrifice, the King in the Mists / Atziri presets' adds); on a lone boss
-    with no supply nothing changes (0 x anything).
-  sources: ["builder/search/models.py (CORPSE_KEEP, corpse_keep_factor, corpse_model)", "builder/search/assumptions.py (corpse_keep)",
-            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua:2234 (Corpse Conservation constant 25)"]
-  status: proposed
-
 - id: model-covu2-gloomform-smoke-cloud
   title: 'Gloomform, "You have a Smoke Cloud around you while stationary" read by conditions.smoke_cloud_blind (the Blinded box)'
   kind: pob_gap

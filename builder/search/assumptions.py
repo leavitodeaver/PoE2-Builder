@@ -1807,18 +1807,6 @@ def saitha_supports(build: Build, main: models.Skill | None) -> dict:
     return {k: models.number(v) for k, v in ((got or {}).get("supportStats") or {}).items()}
 
 
-def corpse_keep(build: Build, texts: list[str]) -> dict:
-    """(COVU2) models.CORPSE_KEEP_STAT for the build: the item / passive lines' chance to not destroy a consumed corpse
-    ("all", %) and each corpse skill's supports' base_chance_to_not_consume_corpse_% (Corpse Conservation; "skills")."""
-    raw = (build.call("activeSkills", supportStats=[models.CORPSE_KEEP_SUPPORT_STAT]) or {}).get("skills") or []
-    skills = {}
-    for s in raw:
-        pct = models.number((s.get("supportStats") or {}).get(models.CORPSE_KEEP_SUPPORT_STAT))
-        if pct > 0 and not s.get("disabled"):
-            skills[s["name"]] = max(skills.get(s["name"], 0.0), pct)
-    return {"all": models.corpse_keep_texts(texts), "skills": skills}
-
-
 def kaom_fire_quality(assume, found: list, main, embodiment: tuple[float, str]) -> tuple[list[dict], list[dict]]:
     """(COVU5; models.KAOM_ALT_FIRE's note) Ancestral Cry's alternate-quality more Fire damage on the main skill at the
     Kaom embodiment's share: MECHB29's `embodiment` where it was computed (a boosted Strike / Slam main), else the same
@@ -10155,8 +10143,6 @@ class Assumptions:
                         if n in BELL_EATER_NO_WAVE and number(v[0]) > 0}  # (MECHC54: models.CORPSE_EXTRA_TARGETS_STAT)
         if bell_targets:
             stats = {**stats, models.CORPSE_EXTRA_TARGETS_STAT: bell_targets}
-        if any(s.corpses for s in found):  # (COVU2: corpses not destroyed when consumed, models.CORPSE_KEEP_STAT)
-            stats = {**stats, models.CORPSE_KEEP_STAT: corpse_keep(build, texts)}
         mods, corpse_notes = models.corpse_model(found, mods, stats, main)  # last: it overrides the trigger rates above (MECHB11: the adds' corpses)
         corpse_notes = corpse_notes + models.needs_a_target_note(main, mods)  # (MECHC55: a 0-use corpse main skill)
         if any(models.DECOMPOSE_TRAVEL.match(e["text"].strip()) for e in source_lines):  # (MECHB49: Corpsewade, a row)
