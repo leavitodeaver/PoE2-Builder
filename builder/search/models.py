@@ -41388,10 +41388,13 @@ WARD_SHARED = "the rune and Runic Boost share the Ward left"
 
 def ward_spend_added(texts: list[str], pool: float, income: float, others: float, uses: float, uses_how: str,
                      attack: bool, forbidden: set | frozenset = frozenset(),
-                     shared: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
+                     shared: tuple[float, str] = (0.0, ""), bank: float = 0.0, fight: float = 0.0,
+                     bank_how: str = "") -> tuple[list[dict], list[dict]]:
     """(MECHC76, WARD_SPEND_ADDED's note) (mods, notes) for the "Attacks spend N% of your maximum Runic Ward if possible
     to gain that much added Physical damage" lines: `pool` the maximum Ward, `income` the Ward a second from every
-    source, `others` the Ward a second the Ward-cost skills pay, `uses` the main Attack's uses a second."""
+    source, `others` the Ward a second the Ward-cost skills pay, `uses` the main Attack's uses a second; (MECHC97,
+    recovery.start_overflow's note) `bank` the Ward at the pull (the full pool, x1.5 with Overflow), spread over a
+    `fight` of s seconds (0: not counted, the old reading)."""
     pct = sum(float(mm.group(1)) for x in texts if (mm := WARD_SPEND_ADDED.match(x.strip())))
     if pct <= 0:
         return [], []
@@ -41411,6 +41414,9 @@ def ward_spend_added(texts: list[str], pool: float, income: float, others: float
     # Ward "if possible" on its Slams; the two share it in proportion to what each asks, WARD_SHARED's note)
     other = max(number(shared[0]), 0.0)
     paid = min(1.0, left / (uses * each + other))
+    steady = paid
+    if bank > 0 and fight > 0:  # (MECHC97: the start pool, spent as it's asked, over the fight)
+        paid = min(1.0, (left + bank / fight) / (uses * each + other))
     added = each * paid
     mods = [line("Adds 1 to 1 Physical Damage to Attacks", added)]
     return mods, [{"label": label, "value": f"+{added:,.1f} Physical damage a hit on average ({paid:.0%} of uses pay)",
@@ -41421,6 +41427,9 @@ def ward_spend_added(texts: list[str], pool: float, income: float, others: float
                              f"pays {paid:.0%} of them"
                              + (f" (shared with {shared[1]}: {other:,.1f} Ward/s asked beside it, one leftover for "
                                 "both in proportion, R76-2, MEDIUM-LOW)" if other > 0 else "")
+                             + (f"; with the {bank:,.0f} Ward at the pull spent over the {fight:.0f} s fight"
+                                + (f" ({bank_how})" if bank_how else "") + f" (row without it: {steady:.0%} of uses, "
+                                "the steady flow alone)" if bank > 0 and fight > 0 and paid > steady else "")
                              + "; without the rune: +0 (PoB reads nothing of the line). The "
                              "Ward-cost skills taken to pay first (R73-6, LOW-MEDIUM); several such lines are one summed "
                              "spend, all or nothing (R73-6, HIGH / MEDIUM; the same average while regeneration caps it); "

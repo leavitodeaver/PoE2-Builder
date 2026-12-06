@@ -1834,7 +1834,8 @@ def test_cov51_trains_107_108_readers_are_model_read():
         assert recovery.overflow_kinds([line]), line
         assert model_entry(line) is None and play_row_entry(line).id == "model-read-cov51-overflow-rows", line
     assert not recovery.overflow_kinds(["Runic Ward recovery can Overflow maximum Runic Ward"])
-    assert model_entry("Runic Ward recovery can Overflow maximum Runic Ward") is None
+    # (MECHC97: closed by recovery.start_overflow's Ward start bank)
+    assert model_entry("Runic Ward recovery can Overflow maximum Runic Ward").id == "model-mechc97-start-overflow"
     # moves nothing: no-effect entries (no model, no lines)
     for line, entry in (("Skills have 100% longer Perfect Timing window during effect", "no-effect-cov51-perfect-timing-window"),
                         ("Removes Curses on use", "no-effect-cov51-removes-curses-on-use"),

@@ -1,0 +1,26 @@
+# MECHC97 (5 Dec 2026; MECH-C lane): coverage templates closed by MECH-C's models (the COV rule: the model's own code
+# reads the line and its result reaches a number).
+
+- id: model-mechc97-start-overflow
+  title: "Runic Ward recovery can Overflow maximum Runic Ward: the build starts the fight at 1.5x Ward (recovery.start_overflow), read by the Ward spends' start bank and the Low / Missing Ward shares"
+  kind: pob_gap
+  model: recovery
+  match: '^Runic Ward recovery can Overflow maximum Runic Ward$'
+  replace: []
+  stats: ["ward_can_overcap"]
+  confidence: MEDIUM
+  notes: >-
+    (MECHC97; COVU3's note via the manager: one Overflow input for Meditate's Energy Shield and Runic Ward, never a MORE
+    on maximum Ward, which would overcount the %-of-maximum spends.) KeywordPopups Overflow: "Recovery which Overflows its
+    maximum can be recovered up to 1.5 times that maximum"; Ward regenerates out of combat (KeywordPopups Ward, 5% a
+    second), so with the line the build walks into the fight at 1.5x its maximum. recovery.start_overflow gives that
+    factor (the MAXIMUM stays PoB's); read by models.ward_spend_added and Assumptions.kalguur_boost (the Ward at the pull,
+    spent over flasks.fight_length: before, not even the full pool at the pull was counted, MECHC76's own note: an
+    UNDERCOUNT for every Warding Rune of Annihilation / Fist of Kalguur build, rows 'without it' = the steady flow) and
+    assumptions.ward_low_shares (the headroom above the maximum takes each spend first: less Low / Missing Ward).
+    PoB parses nothing of the line. Its only carrier (checked: Mods.json 26744644, ward_can_overcap on
+    WaistgateVerisiumImplicitRunicWardCanOverflow1 alone; a belt base implicit). Not read: MECH-B's models.ward_plan (no
+    start pool in its share, its note).
+  sources: ["builder/search/recovery.py (WARD_OVERFLOW_LINE, start_overflow)", "builder/search/models.py (ward_spend_added's bank)",
+            "builder/search/assumptions.py (ward_low_shares, ward_shares, ward_spend_added's caller, kalguur_boost)"]
+  status: proposed

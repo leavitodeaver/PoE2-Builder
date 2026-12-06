@@ -81,3 +81,41 @@ def test_rage_on_kill_counts_twice():
     two = conditions._rage_gain(text, {**base, conditions.KILL_TWICE_KEY: (1.0, "Killjoy")}, True)
     assert one is not None and two is not None
     assert two[0] == pytest.approx(2 * one[0])
+
+
+# --- The pre-fight Overflow input (recovery.start_overflow's note) ---
+
+from builder.search import assumptions, models, recovery  # noqa: E402
+
+
+def test_start_overflow_by_pool():
+    ward = ["Runic Ward recovery can Overflow maximum Runic Ward"]
+    assert recovery.start_overflow(ward, "Ward")[0] == pytest.approx(1.5)
+    assert recovery.start_overflow(ward, "EnergyShield")[0] == 1.0
+    assert recovery.start_overflow(["Grants Skill: Meditate"], "EnergyShield")[0] == pytest.approx(1.5)
+    assert recovery.start_overflow(["Grants Skill: Meditate"], "Ward")[0] == 1.0
+    assert recovery.start_overflow([], "Ward") == (1.0, "")
+
+
+def test_ward_low_shares_overflow_headroom():
+    sustain = {"Iron Ward": (0.5, 0.5, 400.0), "WardRecoveryPerSecond": 1000.0}
+    low, missing, _ = assumptions.ward_low_shares(sustain, 1000.0)
+    assert missing == pytest.approx(0.5 * 400 / 1000)
+    low2, missing2, how = assumptions.ward_low_shares(sustain, 1000.0, 1.5)
+    assert missing2 == 0.0 and low2 == 0.0  # a 400 spend from 1,500 never dips below the 1,000 maximum
+    assert "Overflowing" in how
+    big = {"Iron Ward": (0.5, 0.5, 900.0), "WardRecoveryPerSecond": 1000.0}
+    assert assumptions.ward_low_shares(big, 1000.0, 1.5)[1] == pytest.approx(0.5 * 400 / 1000)
+
+
+def test_ward_spend_added_start_bank():
+    texts = ["Attacks spend 10% of your maximum Runic Ward if possible to gain that much added Physical damage"]
+    # 2 uses/s x 100 Ward = 200 asked; 50/s income: 25% steady; a 1,500 bank over 30 s adds 50/s: 50%
+    _, steady = models.ward_spend_added(texts, 1000.0, 50.0, 0.0, 2.0, "main", True)
+    _, banked = models.ward_spend_added(texts, 1000.0, 50.0, 0.0, 2.0, "main", True, bank=1500.0, fight=30.0,
+                                        bank_how="Overflow")
+    assert "25% of uses pay" in steady[0]["value"]
+    assert "50% of uses pay" in banked[0]["value"]
+    assert "row without it: 25%" in banked[0]["basis"]
+    _, capped = models.ward_spend_added(texts, 1000.0, 50.0, 0.0, 2.0, "main", True, bank=1e9, fight=30.0)
+    assert "100% of uses pay" in capped[0]["value"]

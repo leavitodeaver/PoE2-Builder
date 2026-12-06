@@ -4504,3 +4504,40 @@ def meditate_full_es(stats: dict, share: float, how: str, fight: float, mode: st
                  f"its {es:,.0f} maximum, KeywordPopups Overflow), held on Full Energy Shield {hold} against "
                  f"{loss:,.1f}/s of landed hits and own loss, then the steady {share:.0%}: {new:.0%} of the fight "
                  f"(MEDIUM). Rows: not channelled before the fight {share:.0%} ({how}); {mid}")
+
+
+# The pre-fight Overflow input (MECHC97; COVU3's note via the manager, 5 Dec 16:48: "the Ward pool readers need a 'current
+# can exceed maximum' input; a MORE on maximum Ward would OVERCOUNT the %-of-maximum spends"; one input Meditate's Energy
+# Shield and Runic Ward's Ward both feed). KeywordPopups Overflow (game 26744644): "Recovery which Overflows its maximum
+# can be recovered up to 1.5 times that maximum." The pool's MAXIMUM stays PoB's (every "% of maximum" spend / gain reads
+# it unchanged); only the CURRENT pool at the pull starts above it: start_overflow gives that factor. Sources (checked, by
+# meaning: Stats ids holding overflow / overcap (Stats.json 26744644: ward_can_overcap, life_leech_can_overcap_life,
+# life_flask_recovery_can_overcap_life, mana_flask_recovery_can_overcap_mana, local_unique_flask_mana_flask_recovery_can_
+# overcap_mana_during_flask_effect, keystone_kurgals_ambition's text, overcapping_energy_shield_recharge_from_meditate);
+# their Mods: ward_can_overcap only on WaistgateVerisiumImplicitRunicWardCanOverflow1, a belt base's implicit; second
+# source: the coverage audit's affix row "Runic Ward recovery can Overflow maximum Runic Ward", poe2db not checked):
+# - Runic Ward: "Runic Ward recovery can Overflow maximum Runic Ward": Ward regenerates out of combat (KeywordPopups Ward:
+#   5% a second), so the build walks into the fight at 1.5x (MEDIUM: regeneration is recovery; the pre-fight wait is a
+#   play, no fight time). Animus Exchange's "Runic Ward recovered by this Skill can Overflow" is mid-fight only (the
+#   skill's own Ward; not a start: MECHC93's model).
+# - Energy Shield: Meditate channelled before the pull (MEDITATE_LINE; meditate_full_es reads the factor).
+# - Life / Mana: their Overflow lines overflow only from Leech / flasks / Mana Regeneration DURING the fight (OVERFLOW_LINES'
+#   play rows): no start factor (a pre-fight Mana Regeneration Overflow for Kurgal's Ambition would be one: UNVERIFIED,
+#   left at 1: its readers are the play rows).
+# Readers: models.ward_spend_added's start bank (the Warding Rune of Annihilation; before, the start pool wasn't counted
+# at all, MECHC76's own note: an UNDERCOUNT), assumptions.ward_low_shares' Low / Missing Ward shares (the headroom above
+# the maximum takes each spend first), assumptions.full_es_meditated / Conditions._full_life (Meditate). Not read:
+# MECH-B's models.ward_plan (it counts no start pool, its note), so a Ward-cost skill's share doesn't see the bank.
+WARD_OVERFLOW_LINE = re.compile(r"^Runic Ward recovery can Overflow maximum Runic Ward$", re.I)
+OVERFLOW_ENTRY = "model-mechc97-start-overflow"
+
+
+def start_overflow(texts: list[str], pool: str) -> tuple[float, str]:
+    """(the current pool at the pull over its maximum, how) for `pool` "Ward" or "EnergyShield" (comment above)."""
+    lines = [(t or "").strip() for t in texts]
+    if pool == "Ward" and any(WARD_OVERFLOW_LINE.match(t) for t in lines):
+        return OVERFLOW_MAX, ("Runic Ward recovery can Overflow: it regenerates past its maximum before the pull, to "
+                              f"{OVERFLOW_MAX:g}x (KeywordPopups Overflow; MEDIUM)")
+    if pool == "EnergyShield" and any(MEDITATE_LINE.match(t) for t in lines):
+        return OVERFLOW_MAX, f"Meditate channelled before the pull: Energy Shield at {OVERFLOW_MAX:g}x (KeywordPopups Overflow)"
+    return 1.0, ""

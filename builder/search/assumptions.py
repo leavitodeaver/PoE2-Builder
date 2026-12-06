@@ -2039,7 +2039,7 @@ def faerie_fire(build: Build, found: list[models.Skill]) -> tuple[list[dict], li
     return models.faerie_fire_model(hits, share, number(stats.get("Dex")), named)
 
 
-def ward_low_shares(sustain: dict, pool: float) -> tuple[float, float, str]:
+def ward_low_shares(sustain: dict, pool: float, overflow: float = 1.0) -> tuple[float, float, str]:
     """(share of the fight on Low Runic Ward, share Missing Runic Ward, how). Nothing spends it: (0, 0) (it regenerates
     to full and stays). Spending at least what it regenerates: (1, 1) (held near empty). Otherwise, each spend of c from
     full is refilled at the regeneration R: below full min(1, spent / R) of the time (as models.not_full_mana_share);
@@ -2054,15 +2054,21 @@ def ward_low_shares(sustain: dict, pool: float) -> tuple[float, float, str]:
     if pool <= 0 or income <= spent * (1 + 1e-9) and number(sustain.get("_share", 1.0)) < 1.0 or income <= 0:
         return 1.0, 1.0, (f"spends {spent:,.1f} Ward/s against {income:,.1f} recovered: held near empty (Low and Missing "
                           "all fight)")
-    missing = min(1.0, spent / income)
-    low = min(1.0, sum(paid * max(cost - (1 - LOW_WARD) * pool, 0.0) / income for paid, cost in uses))
+    # (MECHC97, recovery.start_overflow's note) with Overflow the Ward sits at `overflow` x the maximum between spends,
+    # so the headroom above the maximum takes each spend first
+    top = max(number(overflow), 1.0)
+    missing = min(1.0, sum(paid * max(cost - (top - 1) * pool, 0.0) / income for paid, cost in uses))
+    low = min(1.0, sum(paid * max(cost - (top - LOW_WARD) * pool, 0.0) / income for paid, cost in uses))
     return low, missing, (f"spends {spent:,.1f} Ward/s against {income:,.1f} recovered, {pool:,.0f} maximum: below full "
-                          f"{missing:.0%} of the fight, at 35% or less {low:.0%} (each spend from full)")
+                          f"{missing:.0%} of the fight, at 35% or less {low:.0%} (each spend from full"
+                          + (f", the Ward Overflowing to {top:g}x between spends" if top > 1 else "") + ")")
 
 
 def ward_shares(build: Build) -> tuple[float, float, str]:
     """ward_low_shares for the committed build (its ward_sustain from the last Assumptions.apply and PoB's Ward)."""
-    return ward_low_shares(getattr(build, "ward_sustain", None) or {}, number(build.call("stats", fields=["Ward"]).get("Ward")))
+    texts = [line["text"] for line in build.call("sourceLines")["lines"]]
+    return ward_low_shares(getattr(build, "ward_sustain", None) or {}, number(build.call("stats", fields=["Ward"]).get("Ward")),
+                           recovery_mod.start_overflow(texts, "Ward")[0])  # (MECHC97)
 
 
 # Temporal Rift and Phased Form (MECHC27; COV31's H1-1 note, a defence item for MECH-C): 0.5.0 "The Temporal Rift Skill
@@ -4123,7 +4129,7 @@ def full_es_meditated(build: Build, read: dict, texts: list[str]) -> tuple[float
     the build's `texts` grant it (over the fight's length, flasks.fight_length): the same reading Conditions._full_life
     gives the Full Energy Shield box, for the other Full-ES readers (Forgotten Warden, Decree of Flight)."""
     got = recovery_mod.full_es_share(read)
-    if not any(recovery_mod.MEDITATE_LINE.match(t.strip()) for t in texts):
+    if recovery_mod.start_overflow(texts, "EnergyShield")[0] <= 1:  # (MECHC97: the shared Overflow input)
         return got
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
     return recovery_mod.meditate_full_es(read, *got, flasks_mod.fight_length(build, boss)[0])
@@ -12238,10 +12244,15 @@ class Assumptions:
         pct = sum(float(m.group(1)) for t in texts if (m := models.WARD_SPEND_ADDED.match(t.strip())))
         # (MECHC81, models.WARD_SHARED's note) this round's ask for the Boost; the Boost's from the round before
         build.ward_spend_need = (uses * pct / 100 * number(got.get("Ward")) if attack else 0.0)
+        factor, factor_how = recovery_mod.start_overflow(texts, "Ward")  # (MECHC97: the Ward at the pull)
+        boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+        fight = flasks_mod.fight_length(build, boss)[0] if attack and uses > 0 else 0.0
         return models.ward_spend_added(texts, number(got.get("Ward")), number(income), others, uses,
                                        f"the main skill {main} at {share:.0%} of the fight", attack,
                                        set(build.ctx.request.forbid_ledger_entries),
-                                       shared=getattr(build, "kalguur_ward_need", None) or (0.0, ""))
+                                       shared=getattr(build, "kalguur_ward_need", None) or (0.0, ""),
+                                       bank=factor * number(got.get("Ward")), fight=fight,
+                                       bank_how=factor_how or "the full pool: Ward regenerates to full before the pull")
 
     def _ward_income_wanted(self, skills: list[dict], main: str | None) -> bool:
         """(MECHC51) whether a Ward reader beside ward_paid needs the build's Ward income: Leylines on the build, or a
@@ -16091,6 +16102,17 @@ class Assumptions:
         build.kalguur_ward_need = (need, "Fist of Kalguur's Runic Boost")
         # (one share for every supported Slam: a use is boosted whenever the Ward is there, the uses interleaved)
         boosted = min(1.0, left / (need + rune)) if need > 0 else (1.0 if left > 0 and any_use else 0.0)
+        if need > 0 and boosted < 1:  # (MECHC97, recovery.start_overflow's note: the Ward at the pull, as the rune's)
+            ward_texts = [line["text"] for line in build.call("sourceLines")["lines"]]
+            factor, factor_how = recovery_mod.start_overflow(ward_texts, "Ward")
+            bank = factor * number(pools.get("Ward"))
+            boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+            fight = flasks_mod.fight_length(build, boss)[0] if bank > 0 else 0.0
+            if fight > 0:
+                steady = boosted
+                boosted = min(1.0, (left + bank / fight) / (need + rune))
+                source += (f"; with the {bank:,.0f} Ward at the pull ({factor_how or 'the full pool: Ward regenerates to '
+                           'full before the pull'}) spent over the {fight:.0f} s fight (row without it: {steady:.0%})")
         if rune > 0 and need > 0:
             source += (f"; shared with the Warding Rune of Annihilation's {rune:.1f} Ward/s asked (one leftover for both, "
                        "in proportion: R76-2, MEDIUM-LOW)")
@@ -16108,7 +16130,7 @@ class Assumptions:
             "value": value,
             "basis": (f"{source}: {left:.1f}/s left; {parts} = {need:.1f} Ward/s wanted. PoB reads neither stat (an "
                       "UNDERCOUNT before). Not counted here: the boosted Slams' Empowered lines and the rune's "
-                      "Aftershock (MECH-B's, at build.kalguur_boosted), the full Ward pool at the fight's start"),
+                      "Aftershock (MECH-B's, at build.kalguur_boosted)"),
             "confidence": "MEDIUM (game numbers; the cost read as PoB's Mana cost, LOW)",
             "play": (f"Fist of Kalguur: keep Runic Ward up for the boosts ({boosted:.0%} of your Slams); without Ward "
                      "recovery, none")}
