@@ -33,7 +33,7 @@
   kind: model
   model: sigil_of_power_stages
   stats: ["base_number_of_sigil_of_power_allowed"]
-  skill: [Sigil of Power, Rite of Restoration]
+  skill: [Sigil of Power]  # (RAMP15 at the TRAIN 168 rebase: Rite of Restoration's is MECHC76's model-mechc76-rite-of-restoration)
   confidence: MEDIUM
   notes: >-
     The game (GrantedEffectStatSets 26650308): base_number_of_sigil_of_power_allowed 1 on SigilOfPowerPlayer and
@@ -47,27 +47,6 @@
   sources: ["builder/search/models.py (SIGIL_SHARED, the Rite model)", "builder/search/conditions.py (sigil_stages)",
             "data/game-26650308/tables/KeywordPopups.json (Limit)"]
   test_in_game: "Place Sigil of Power, then Rite of Restoration: the Sigil of Power should vanish."
-  status: proposed
-
-- id: model-ramp12-rite-of-restoration
-  title: "Rite of Restoration's per-stage Life Regeneration and defence bonus, read by its stage model (RITE_REGEN / RITE_DEFENCE)"
-  kind: model
-  model: rite_of_restoration
-  stats: ["sacred_ground_life_regeneration_for_allies_per_minute_per_stage",
-          "sacred_ground_armour_evasion_energy_shield_+%_final_per_stage"]
-  skill: [Rite of Restoration]
-  confidence: MEDIUM
-  notes: >-
-    models.rite_of_restoration (MECHC76 / MECHC79) reads both from the gem's level stats (RITE_REGEN, RITE_DEFENCE:
-    level_stats.get) and scales them by the average stages (rite_stages: the Mana spend's stage gaps, the 75% standing
-    share, SIGIL_SHARED with Sigil of Power): the regeneration per minute / 60 x stages, the Armour / Evasion / Energy
-    Shield final bonus as one MORE of per stage x stages. Its code names RITE_ENTRY "model-mechc76-rite-of-restoration",
-    which no ledger file held, so the audit counted neither stat as read. PoB reads neither (checked: grep
-    "sacred_ground" over SkillStatMap.lua, Modules/*.lua, ModCache: none). Only SacredGroundPlayer carries them
-    (checked: GrantedEffectStatSets and every other table's stat columns, 26650308).
-  sources: ["builder/search/models.py (rite_of_restoration, RITE_REGEN, RITE_DEFENCE)",
-            "builder/search/assumptions.py (rite_of_restoration)"]
-  test_in_game: "Stand in Rite of Restoration while spending Mana: the regeneration and defences should grow with each stage."
   status: proposed
 
 - id: model-ramp12-instance-limit-presses
@@ -160,8 +139,7 @@
   title: "Spiraling Conspiracy's Raven every 2 s with a Rare or Unique in Presence, and its Command's 10-Raven cost, read by the raven model"
   kind: model
   model: tangmazu_ravens
-  stats: ["tangmazu_raven_added_to_your_flock_every_x_msec_a_rare_or_unique_enemy_is_in_your_presence",
-          "command_skill_consumes_x_stacks_of_tangmazu_raven_to_use"]
+  stats: ["command_skill_consumes_x_stacks_of_tangmazu_raven_to_use"]  # (RAMP15 at the TRAIN 168 rebase: the join interval is MECHB83's model-mechb83-raven-flock)
   skill: [Spiraling Conspiracy, Command]
   confidence: MEDIUM
   notes: >-
@@ -220,25 +198,6 @@
   test_in_game: "Cast a Cursed Ground curse three times: the first area ends."
   status: proposed
 
-- id: no-effect-ramp12-static-shocks-limit
-  title: "Static Shocks' Limit of 5 never binds on a lone boss: one Static Shock attaches to a target at a time"
-  kind: gem_stat
-  match: '^maximum_grounding_shocks_allowed$'
-  replace: []
-  stats: ["maximum_grounding_shocks_allowed"]
-  skill: [Static Shocks]
-  confidence: MEDIUM
-  notes: >-
-    TriggeredStaticShocksPlayer maximum_grounding_shocks_allowed 5; the skill's text (ActiveSkills, 26650308):
-    "Targets can have a maximum of one Static Shock attached to them". The boss model fights one target, so one Static
-    Shock is up at a time (models' Static Shocks note, MECHB: one attached, the next on the next Shock); the Limit of 5
-    counts Shocks on different enemies (adds), which the boss fight doesn't score. Raising it moves no boss number.
-  sources: ["builder/search/models.py (the Static Shocks note)", "data/game-26650308/tables/ActiveSkills.json (static shocks)"]
-  test_in_game: "Not needed (the skill's own text)."
-  status: proposed
-
-# ---- batch 2 (5 Dec ~13:20) ----
-
 - id: model-ramp12-wardbound-casts
   title: "Wardbound Minions' 6 casts each: a minion's life is its casts or its duration, whichever ends first (minion_count)"
   kind: model
@@ -254,29 +213,6 @@
     x that life, up to the Limit. PoB reads the stat nowhere else (checked: SkillStatMap, Modules, ModCache).
   sources: ["engine/bridge.lua (maxCasts)", "builder/search/models.py (minion_count)"]
   test_in_game: "Count a Wardbound Caster's casts before it vanishes: 6."
-  status: proposed
-
-- id: model-ramp12-skittering-stone-hatch
-  title: "Skittering Stone's hatch (5 deaths within 4 m, 1 / 2 stones, at most 8 / 12): read by its note; 0 on a lone boss"
-  kind: model
-  model: skittering_stone_note
-  play_row: true
-  stats: ["maximum_hatching_elementals_allowed", "support_hatching_elementals_number_of_elementals_per_hatch",
-          "support_hatching_elementals_hatch_after_X_deaths_in_radius", "support_hatching_elementals_base_radius",
-          "support_chance_to_trigger_hatching_elementals_%"]
-  skill: [Skittering Stone I, Skittering Stone II, Skittering Stone]
-  confidence: LOW
-  notes: >-
-    The game (PoB sup_str.lua; GrantedEffectStatSets 26650308): SupportSkitteringStonePlayer(Two)
-    support_hatching_elementals_hatch_after_X_deaths_in_radius 5, support_hatching_elementals_base_radius 40 (4 m),
-    support_chance_to_trigger_hatching_elementals_% 100; TriggeredSkitteringStonePlayer(Two)
-    support_hatching_elementals_number_of_elementals_per_hatch 1 / 2, maximum_hatching_elementals_allowed 8 / 12.
-    models.skittering_stone_note (MECHB52) reads them as SKITTERING_SUPPORTS (1, 10 s, 8) / (2, 20 s, 12) and
-    SKITTERING_DEATHS 5, every death taken inside the 4 m (the upper side, LOW) and every hatch made (the 100%): stones
-    alive = min(Limit, add kills a second / 5 x per hatch x duration). Only killed adds feed it (the boss's own death
-    ends the fight), and PoB makes no minion for it (probe POE2T4796: damage 0), so it is a 0-in-the-headline note.
-  sources: ["builder/search/models.py (SKITTERING_SUPPORTS, SKITTERING_DEATHS, skittering_stone_note)"]
-  test_in_game: "Not needed against a lone boss (no deaths around the stone's object)."
   status: proposed
 
 - id: no-effect-ramp12-cloud-growth

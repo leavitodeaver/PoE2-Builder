@@ -26,10 +26,15 @@ COVERED = [
 ]
 
 
+SHARED = {"model-mechc76-rite-of-restoration", "model-mech112-static-shocks", "model-read-cov66-skittering-stone"}
+
+
 @pytest.mark.parametrize("stat, skill, status", COVERED)
 def test_ramp12_stats_covered(stat, skill, status):
     got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
-    assert got is not None and got[0] == status and "ramp12" in got[1], got
+    # (RAMP15 at the TRAIN 168 rebase: five of these stats are now covered by the other lane's entry on main for the same
+    # single model: MECHC76's Rite, MECH112's Static Shocks, COV66's Skittering Stone; RAMP12's duplicates removed)
+    assert got is not None and (got[1] in SHARED or (got[0] == status and "ramp12" in got[1])), got
 
 
 def test_doedre_curse_areas_stay_open():
@@ -50,4 +55,6 @@ BATCH2 = [
 @pytest.mark.parametrize("stat, skill, status", BATCH2)
 def test_ramp12_batch2_covered(stat, skill, status):
     got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
-    assert got is not None and got[0] == status and "ramp12" in got[1], got
+    # (RAMP15 at the TRAIN 168 rebase: five of these stats are now covered by the other lane's entry on main for the same
+    # single model: MECHC76's Rite, MECH112's Static Shocks, COV66's Skittering Stone; RAMP12's duplicates removed)
+    assert got is not None and (got[1] in SHARED or (got[0] == status and "ramp12" in got[1])), got
