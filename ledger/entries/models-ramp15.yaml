@@ -1,0 +1,77 @@
+# RAMP15 (5 Dec 2026): COVU4 family 1 (minion skills' behaviour stats) in RAMP's ground. Each entry's evidence is in its
+# notes; tests/test_ramp15_coverage.py pins the constants to PoB's skill data and checks each is covered.
+
+- id: model-ramp15-death-from-above-volleys
+  title: "Supporting Fire's Death From Above lands its 6 volleys 0.75 s apart, not at once: the real fight places them volley by volley (fight_ramp.main_volleys)"
+  kind: model
+  model: fight_ramp.main_volleys
+  stats: ["death_from_above_volley_delay_ms", "death_from_above_number_of_volleys"]
+  skill: ["Death From Above"]
+  confidence: MEDIUM
+  notes: >-
+    The game (PoB minion.lua DeathFromAboveDaemonMinion, the only skill of Supporting Fire's TacticianMinion, Minions.lua
+    skillList): death_from_above_volley_delay_ms 750 ("{0} seconds between each Volley", death_from_above.csd),
+    death_from_above_number_of_volleys 6 (PoB's statMap: dpsMultiplier, so PoB puts all six volleys in one use's
+    damage), explosion_delay_ms 250 (no text), cooldown 10 s. The flare "attaches to an enemy if it lands on one" (PoB's
+    description), so every volley is centred on the boss and the steady DPS is PoB's. PoB reads the delay nowhere
+    (checked: grep of SkillStatMap.lua and Modules/*.lua; the stat only in the skill data and its .csd). The real fight
+    (fight_ramp.main_uses_scale, a minion main: one wave of the minions a use) now places a Supporting Fire use as 6
+    volleys of a sixth each, the first at PoB's moment and one each 0.75 s, so the last lands 3.75 s after the first:
+    an OVERCOUNT of a short fight before (b06's shape, a 4.2 s fight at 3.44M: x1.263 -> x0.851 in the pure test, a stored use ready at the start; real
+    PoB: PENDING). Rows in the note: each volley 0.25 s later (explosion_delay_ms read as the landing delay, UNVERIFIED),
+    and PoB's all at once. No other source changes the count or delay (checked: the two ids in game 26650308's
+    GrantedEffectStatSets sit on DeathFromAboveDaemonMinion alone; none in Mods / PassiveSkills / SoulCoreStats; no PoB
+    ModCache / ModParser line). Second source: poe2db Supporting Fire / Death From Above (UNVERIFIED this turn: not
+    fetched; PoB's description and the .csd text agree).
+  sources: ["builder/search/fight_ramp.py (VOLLEY_SKILLS, main_volleys, volley_times, main_uses_scale)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (DeathFromAboveDaemonMinion)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Minions.lua (TacticianMinion)",
+            "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/death_from_above.csd"]
+  test_in_game: "Command Death From Above at a boss and time the first and last volley (headline 3.75 s apart)."
+  status: proposed
+
+- id: no-effect-ramp15-ice-shard-projectile-duration
+  title: "The Skeletal Frost Mage's Ice Shard lives 180 ms from the contact position: a range limit only; it reaches a lone boss the mage targets (no DPS change)"
+  kind: gem_stat
+  match: '^projectile_maximum_duration_override_ms$'
+  replace: []
+  stats: ["projectile_maximum_duration_override_ms"]
+  skill: ["Ice Shard"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    The game: FrostBoltSkeletonMageMinion (the Skeletal Frost Mage's Ice Shard, both sets: Projectile and its
+    Explosion) carries projectile_maximum_duration_override_ms 180 with projectile_uses_contact_position,
+    maintain_projectile_direction_when_using_contact_position and check_for_targets_between_initiator_and_projectile_source
+    (PoB minion.lua; no description text in any .csd: read from the ids). Read as: the shard starts at the cast's contact
+    point and flies at most 180 ms, a short range the minion's AI closes before it casts (a monster skill's own range);
+    on a lone boss the mage targets, each cast reaches it, as PoB scores it (one hit and its explosion a cast). The stat
+    is in no other skill and no Mod (checked: game 26650308 GrantedEffectStatSets: FrostBoltSkeletonMageMinion alone;
+    Mods / PassiveSkills / SoulCoreStats: none; PoB: only the skill data). The mage's walk into range isn't read (the
+    minion main's waves take every minion as in place: fight_ramp's MINION note, the upper reading). If the shard can
+    fall short of a large boss's centre, the explosion's 0.8 m radius still lands on it (UNVERIFIED, no in-game check).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (FrostBoltSkeletonMageMinion)",
+            "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed for boss damage."
+  status: proposed
+
+- id: model-read-ramp15-judgment-start-lock
+  title: "Kelari's Judgment can't be released before one cast time (start lock 100%): djinn_commands_model's full 4-stage channel (2 s) is past it"
+  kind: model
+  model: djinn_commands_model
+  stats: ["channel_start_lock_cancelling_of_cast_time_%"]
+  skill: ["Kelari's Judgment"]
+  confidence: MEDIUM
+  notes: >-
+    The game: HandSlamSandDjinn (Kelari's Judgment, a Channel, cast time 0.5 s) carries
+    channel_start_lock_cancelling_of_cast_time_% 100 (PoB minion.lua; no description text: read from the id as its
+    attack-time twin is, gems-active-batch2.yaml: the share of the cast time before the channel may be released). The
+    stat is on this skill alone (checked: game 26650308 GrantedEffectStatSets; the attack-time twin and the
+    scales-with-speed flags are other ids on player skills; none in Mods / PassiveSkills / SoulCoreStats; PoB reads it
+    nowhere). So the shortest Judgment is one cast time, one stage. MECH84's djinn_commands_model channels the full
+    JUDGMENT_STAGES (4) x JUDGMENT_STAGE_SECONDS (0.5 s) = 2 s, charged to the player, so the lock never binds; a
+    1-stage release (0.5 s) sits exactly at it. test_ramp15_coverage pins 100 to PoB's data and checks the model's
+    channel is at least the lock.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (HandSlamSandDjinn)",
+            "builder/search/models.py (JUDGMENT_STAGES, JUDGMENT_STAGE_SECONDS, djinn_commands_model)"]
+  test_in_game: "Not needed."
+  status: proposed

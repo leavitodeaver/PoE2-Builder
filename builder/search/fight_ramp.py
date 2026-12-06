@@ -1265,6 +1265,38 @@ MINION_WAVES = os.environ.get("POE2_FIGHT_MINION", "1") != "0"  # (RAMP3: a mini
 USES_FIELDS = ("Speed", "Cooldown", "StoredUses", "CastRate", "DetonationTime", "CombinedDPS", "TotalDPS", "PoisonDPS",
                "PoisonDuration", "TotemsSummoned", "SealMax", "SealCooldown")
 UNLEASH_STAT = "support_spell_rapid_fire_repeat_use_damage_+%_final"  # (SkillStatMap: PoB's SealRepeatPenalty, Unleash)
+# (RAMP15; COVU4 family 1's death_from_above_volley_delay_ms, an OVERCOUNT of a short fight before) Supporting Fire's
+# artillery minions (TacticianMinion, whose only skill is DeathFromAboveDaemonMinion: PoB Minions.lua skillList) fire a
+# flare that "attaches to an enemy if it lands on one, then launches a series of arrow volleys centred around the flare"
+# (PoB minion.lua's description): death_from_above_number_of_volleys 6 (PoB's dpsMultiplier: all six in one use's
+# damage), death_from_above_volley_delay_ms 750 ("{0} seconds between each Volley", death_from_above.csd),
+# explosion_delay_ms 250. PoB scores a use's six volleys as landing at once; in the game they land 0.75 s apart, so a
+# use's last volley lands 3.75 s after its first. The steady DPS is unchanged (each use's volleys all land, however the
+# uses overlap: the flare is attached to the boss), but a short fight is longer: the uses' damage is placed volley by
+# volley (one sixth each), the first volley at PoB's moment (the use), the kill inside a volley (half a volley late, not
+# half a use). Rows: each volley 0.25 s later still (explosion_delay_ms read as the volley's landing delay: UNVERIFIED,
+# the stat has no text), and PoB's all-at-once. Stats checked (game 26650308): the two death_from_above stats sit on
+# DeathFromAboveDaemonMinion alone (GrantedEffectStatSets; no Mods / PassiveSkills / SoulCoreStats row; no PoB ModCache /
+# ModParser line), so no line changes the count or the delay. Size: tests/test_ramp15_coverage.py (b06's shape).
+VOLLEY_SKILLS = {"Supporting Fire": (6, 0.75, 0.25)}  # (main gem: volleys, s between volleys, explosion delay s)
+VOLLEY_ENTRY = "model-ramp15-death-from-above-volleys"
+
+
+def main_volleys(build) -> tuple[str, int, float, float] | None:
+    """(gem, volleys, delay s, explosion delay s) when the main group's active gem fires its use as spread volleys."""
+    try:
+        group = build.main_group() or {}
+    except Exception:  # (a test double without groups)
+        return None
+    for g in group.get("gems") or []:
+        if g.get("enabled", True) and not g.get("support") and g.get("name") in VOLLEY_SKILLS:
+            return (g["name"], *VOLLEY_SKILLS[g["name"]])
+    return None
+
+
+def volley_times(times: list[float], volleys: int, delay: float, after: float = 0.0) -> list[float]:
+    """Each use's `volleys` landing moments (the first at the use + `after`, then one each `delay`), in order."""
+    return sorted(t + after + k * delay for t in times for k in range(max(int(volleys), 1)))
 
 
 def use_times(n: int, speed: float, cooldown: float = 0.0, stored: float = 0.0, use_time: float = 0.0,
@@ -1662,6 +1694,14 @@ def main_uses_scale(build) -> list[dict]:
     fuse = get("DetonationTime") + place_delay
     n = int(min(pool / per_use, 4000.0)) + 2 if per_use > 0 else 1
     times = use_times(n, speed, cooldown if capped else 0.0, stored if capped else 0.0, use_time, fuse)
+    volley_words = ""
+    vol = main_volleys(build) if minion and times and per_use > 0 else None
+    if vol is not None:  # (RAMP15: Supporting Fire's volleys, the note above VOLLEY_SKILLS)
+        gem, count, gap_s, blast = vol
+        whole, per_use = times, per_use / count
+        times = volley_times(whole, count, gap_s)
+        volley_words = (f"; {gem}'s use is {count} volleys {gap_s:g} s apart (PoB lands all {count} at once): each "
+                        f"volley a 1/{count} share, the last {gap_s * (count - 1):g} s after the first")
     burst, seals, burst_row = 0.0, "", 0.0
     if get("SealMax") > 0 and get("SealCooldown") > 0 and get("CastRate") > 0 and per_use > 0:
         burst, seals, burst_row = unleash_burst(build, per_use, get("SealMax"), get("SealCooldown"), get("CastRate"))
@@ -1713,6 +1753,18 @@ def main_uses_scale(build) -> list[dict]:
                               steady * share * poison_share, get("PoisonDuration"), steady * (1.0 - share),
                               burst=extra, opener=opening or 0.0, cap=max(1800.0, 4.0 * pool / steady + 60.0))  # (never the cap)
     T = kill([t - lead for t in times])
+    if vol is not None:  # (RAMP15: the volleys' rows; lead is 0 for a minion main)
+        def kill_as(each: float, ts: list[float]) -> float:
+            nonlocal per_use
+            keep, per_use = per_use, each
+            try:
+                return kill(ts)
+            finally:
+                per_use = keep
+        later, pob_way = kill(volley_times(whole, count, gap_s, blast)), kill_as(per_use * count, whole)
+        volley_words += ((f"; rows: each volley {blast:g} s later still (explosion_delay_ms, UNVERIFIED): "
+                          f"x{(pool / steady) / later:.3f}" if later > 0 else "")
+                         + (f"; all at once (PoB's): x{(pool / steady) / pob_way:.3f}" if pob_way > 0 else ""))
     if worst is not None and row_name:
         T_worst = kill(worst)
         meta_words += f"; {row_name}: x{(pool / steady) / T_worst:.3f}, a row" if T_worst > 0 else ""
@@ -1752,7 +1804,7 @@ def main_uses_scale(build) -> list[dict]:
                   + (f", a {fuse:.2f} s fuse" if fuse > 0 else "")
                   + (f"; {trig_how}: its uses at its trigger's rate, the {busy:.0%} of your time spent elsewhere not taken "
                      "off them (its damage keeps the headline's share)" if trig and busy > 0 else "")
-                  + f"){store}{lead_words}{meta_words}{opener_words}{instant}{seals}{totem_words}, the kill on a whole use (half a use "
+                  + f"){store}{volley_words}{lead_words}{meta_words}{opener_words}{instant}{seals}{totem_words}, the kill on a whole use (half a use "
                   f"late on average, MEDIUM), its Poison built over its duration: {T:,.2f} s"),
         "confidence": "MEDIUM-LOW" if meta_words or opener_words else "MEDIUM",
         "play": ("the headline is the real fight: on a short fight the first use's wait and the last use's overkill "
