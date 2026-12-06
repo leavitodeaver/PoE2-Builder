@@ -42525,8 +42525,8 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
 # - HOLLOW SHELL (HollowShellPlayer, a Spell / Buff / Nova, cast 0.6 s): "Pulse spends 100% of your Runic Ward to grant
 #   Allies Guard equal to {0}% of Runic Ward spent" (hollow_shell.csd; 30% at gem 1 to 40% at 20, quality +more),
 #   base_skill_effect_duration 6000, one per target a second. Read as pressed once each Guard duration (a player who
-#   takes it plays to keep its Guard up: MEDIUM-LOW; its 0.6 s cast isn't charged to the player-time ledger here: a
-#   GAP, said), each press spending the Runic Ward the build's income leaves over that time after its Ward-cost skills
+#   takes it plays to keep its Guard up: MEDIUM-LOW; its cast is charged to the player-time ledger since MECHB114:
+#   hollow_shell_time), each press spending the Runic Ward the build's income leaves over that time after its Ward-cost skills
 #   (build.ward_sustain, as Wardbound Minions reads it), at most PoB's Ward pool.
 # Both reach a minion only in your Presence (PoB's PresenceRadius; the minion where minion_boss_kills stands it: a melee
 # minion at the boss within its attack range, a ranged one minion_pack_offset toward the boss). Read as a buffer hit
@@ -42540,6 +42540,34 @@ ARBITERS_REACH_LIFE = 0.10
 HOLLOW_SHELL = "Hollow Shell"
 HOLLOW_SHELL_STAT = "skill_hollow_shell_spent_ward_%_to_grant_as_guard"
 HOLLOW_SHELL_SECONDS = 6.0  # (base_skill_effect_duration 6000, HollowShellPlayer's constant stats)
+HOLLOW_SHELL_CAST = 0.6  # (HollowShellPlayer's base cast time; PoB's useRates speed with the build's cast speed first)
+# (MECHB114; AUDIT61 A61-11 via the manager 5 Dec, as A60-150: an OVERCOUNT, the minion uptime its Guard buys came free)
+# Hollow Shell pressed once each HOLLOW_SHELL_SECONDS for your minions' Guard is a chosen press: its cast (PoB's useRates
+# speed for its group, the build's cast speed in it; else HOLLOW_SHELL_CAST) takes that share of your time, charged to
+# the player-time ledger (a non-minion main: the main skill's DPS x (1 - share), as Explosive Demise's presses; a minion
+# main: a deducted_time marker taken by no model, TIME2's minion-main rule). Charged only when the Guard reaches a minion
+# (minion_guard_stats found a copy in your Presence). Row: not pressed (no Guard on your minions, PoB's minion deaths).
+HOLLOW_SHELL_TIME = os.environ.get("POE2_HOLLOW_SHELL_TIME", "1") != "0"
+
+
+def hollow_shell_time(cast: float, main: Skill | None) -> tuple[list[dict], list[dict]]:
+    """(MECHB114, above) (mods, notes) charging Hollow Shell's presses for minion Guard: `cast` its seconds a press (0:
+    not pressed for the Guard)."""
+    if not HOLLOW_SHELL_TIME or not cast > 0:
+        return [], []
+    share = min(1.0, cast / HOLLOW_SHELL_SECONDS)
+    what = "Hollow Shell's presses (Guard on your minions)"
+    minion_main = main is not None and bool(main.summon)
+    if main is not None and not minion_main:
+        mods = [{**raw_mod("DPS", "MORE", -100.0 * share, main.name), PLAYER_TIME_KEY: what}]
+    else:
+        mods = deducted_time(what, share, taken=False)
+    return mods, [{"label": f"{HOLLOW_SHELL}: pressed every {HOLLOW_SHELL_SECONDS:g} s for your minions' Guard*",
+                   "value": f"{share:.1%} of your time", "confidence": "MEDIUM-LOW", "entry": MINION_GUARD_ENTRY,
+                   "basis": (f"its {cast:.2f} s cast once each {HOLLOW_SHELL_SECONDS:g} s Guard: {share:.1%} of the "
+                             "fight, charged to the player-time ledger (AUDIT61 A61-11)"),
+                   "play": (f"Press {HOLLOW_SHELL} every {HOLLOW_SHELL_SECONDS:g} s to keep Guard on your minions: "
+                            f"without it, no Guard on them and no time spent; with it, {share:.1%} of your time")}]
 MINION_GUARD_ENTRY = "model-mechb111-minion-guard"
 MINION_NO_GUARD = "without your Guard to minions (PoB's)"
 

@@ -154,3 +154,19 @@ def test_spike_model_takes_an_untargeted_offering_off():
     mods, notes = models.offering_spike_model({"Bone Offering": {"up": 0.0, "none": "no target (R95-2)", "rows": {}}})
     assert mods[0]["name"] == "BuffEffect" and mods[0]["value"] == -100.0
     assert notes[0]["value"] == "0%" and "R95-2" in notes[0]["basis"]
+
+
+def test_hollow_shell_presses_take_the_players_time(monkeypatch):
+    main = models.Skill("Spark", group=1)
+    mods, notes = models.hollow_shell_time(0.6, main)
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(-10.0)
+    assert mods[0][models.PLAYER_TIME_KEY].startswith("Hollow Shell")
+    assert "A61-11" in notes[0]["basis"] and "without it" in notes[0]["play"]
+    # a minion main: a marker the ledger charges with no add-back
+    minion = models.Skill("Raise Zombie", group=1, summon={"limit": 3})
+    marker = models.hollow_shell_time(0.6, minion)[0][0]
+    assert marker[models.TIME_DEDUCTED] and marker[models.TIME_TAKEN] is False
+    assert marker[models.PLAYER_TIME_SHARE] == pytest.approx(0.1)
+    assert models.hollow_shell_time(0.0, main) == ([], [])
+    monkeypatch.setattr(models, "HOLLOW_SHELL_TIME", False)
+    assert models.hollow_shell_time(0.6, main) == ([], [])

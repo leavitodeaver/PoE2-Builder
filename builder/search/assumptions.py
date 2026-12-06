@@ -2670,9 +2670,14 @@ def minion_guard_stats(build: Build, found: list[models.Skill], wanted: list[tup
         ward = min(max(income - spent, 0.0) * models.HOLLOW_SHELL_SECONDS, models.number(seen.get("Ward")))
         amount = hollow_pct / 100 * ward
         hollow = (amount, 1.0) if amount > 0 else None
+        hollow_group = next((sk.group for sk in found if sk.name == models.HOLLOW_SHELL and sk.group is not None), None)
+        hollow_rows = (build.call("useRates", indices=[hollow_group])["rates"] if hollow_group is not None else [])
+        hollow_speed = max((models.number(r.get("speed")) for r in hollow_rows
+                            if str(r.get("name") or "").startswith(models.HOLLOW_SHELL)), default=0.0)
+        hollow_cast = 1.0 / hollow_speed if hollow_speed > 0 else models.HOLLOW_SHELL_CAST
         parts.append(f"{models.HOLLOW_SHELL}: {amount:,.0f} Guard ({hollow_pct:g}% of the {ward:,.0f} Runic Ward a press "
-                     f"spends, pressed every {models.HOLLOW_SHELL_SECONDS:g} s to keep it up, MEDIUM-LOW; its cast time "
-                     "not charged: a GAP)")
+                     f"spends, pressed every {models.HOLLOW_SHELL_SECONDS:g} s to keep it up, MEDIUM-LOW; its "
+                     f"{hollow_cast:.2f} s cast charged to your time: MECHB114, A61-11)")
     out = {}
     apart = models.number(player) if player is not None and models.number(player) > 0 else models.MINION_STANDOFF / 10
     for copy in wanted:
@@ -2681,6 +2686,8 @@ def minion_guard_stats(build: Build, found: list[models.Skill], wanted: list[tup
         if not models.minion_in_presence(place, copy[0], apart, presence):
             continue
         segs = models.minion_guard_segments(arbiter, hollow, lives.get(copy))
+        if segs and hollow is not None:  # (MECHB114, A61-11: Hollow Shell pressed for it, its cast charged in models())
+            build.hollow_guard_cast = hollow_cast
         if segs:
             out[copy] = (segs, f"; your Guard on it (in your {presence:g} m Presence): " + "; ".join(parts)
                          + " (one Guard at a time, the larger kept; at most 200% of its Life; a buffer hit first, "
@@ -5776,6 +5783,7 @@ class Assumptions:
         # (MECHB112: each Offering spike's share of its duration standing, models.OFFERING_SPIKE_ENTRY; Bone Offering's
         # shields read it in minion_boss_kill_rates)
         build.offering_spikes = offering_spike_uptimes(build, found, rows, boss)
+        build.hollow_guard_cast = 0.0  # (MECHB114: set by minion_guard_stats when Hollow Shell's Guard reaches a minion)
         build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss)
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
@@ -7709,6 +7717,9 @@ class Assumptions:
         # (MECHB112: the boss's areas kill Offering spikes, models.OFFERING_SPIKE_ENTRY; replaces MECHB35's labels)
         spike_mods, spike_notes = models.offering_spike_model(getattr(build, "offering_spikes", None) or {})
         hand_mods, hand_notes = hand_mods + spike_mods, hand_notes + spike_notes
+        # (MECHB114, AUDIT61 A61-11: Hollow Shell's presses for minion Guard take the player's time)
+        shell_mods, shell_notes = models.hollow_shell_time(models.number(getattr(build, "hollow_guard_cast", 0.0)), main)
+        hand_mods, hand_notes = hand_mods + shell_mods, hand_notes + shell_notes
         hand_notes = hand_notes + models.last_tremor_notes(texts)  # (MECHB39: Unnamed Heartwood, a labelled no-change)
         hand_notes = hand_notes + models.minion_projectile_notes(texts)  # (MECHB39: no extra hit on a lone boss)
         alive_mods, alive_notes = models.minion_alive_model(found, main, stats)  # (MECHB40: minions the build kills
