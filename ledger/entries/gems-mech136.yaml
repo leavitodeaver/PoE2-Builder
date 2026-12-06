@@ -138,8 +138,8 @@
 - id: gem-mech136-timing-reach-no-number
   title: "Fall time, projectile travel time, Tornado's pull interval and Falling Thunder's Empowered reach: no damage number moves against one boss"
   kind: gem_stat
-  skill: [Artillery Ballista, Molten Blast, Tornado, Falling Thunder, Primal Bounty]  # (MECH141, A60-100: Siege Cascade's fall is model-read-cov62-delayed-landing's, Hailstorm / Stormblast's model-mech141-delayed-landing-falls)
-  match: '^(siege_cascade_fall_time_ms|molten_blast_projectile_speed_as_%_of_attack_time|tornado_pull_interval_ms|lightning_strike_maximum_action_distance_\+_when_empowered|multishot_empowered_projectile_speed_\+%)$'
+  skill: [Artillery Ballista, Molten Blast, Tornado, Falling Thunder]  # (MECH142: Primal Bounty's speed is model-mech142-primal-bounty-speed's)  # (MECH141, A60-100: Siege Cascade's fall is model-read-cov62-delayed-landing's, Hailstorm / Stormblast's model-mech141-delayed-landing-falls)
+  match: '^(siege_cascade_fall_time_ms|molten_blast_projectile_speed_as_%_of_attack_time|tornado_pull_interval_ms|lightning_strike_maximum_action_distance_\+_when_empowered)$'
   replace: []
   confidence: MEDIUM
   notes: >-
@@ -159,8 +159,16 @@
     usage.py's note: on attacks that don't move the player it's reach); a longer standoff would change only the boss-hit
     / distance readings (defence, secondary; not taken, labelled). NINJA1 carriers: Tornado 29, Falling Thunder 24,
     Molten Blast 23, Stormblast Bolts 19, Hailstorm Rounds 16 of 305 (their damage is PoB's / their own models').
-    multishot_empowered_projectile_speed_+% (Primal Bounty, by level and quality: "Empowered Skills have {0}% increased
-    Projectile speed", skill_stat_descriptions.csd 51530): travel speed, as GEM30's rain_of_arrows_arrow_speed_+%.
+    (MECH142, re-checked by meaning, 5 Dec) multishot_empowered_projectile_speed_+% (Primal Bounty) is NOT travel speed
+    only: increases to Projectile Speed become damage with Feathered Fletching, Ulaman's quiver mod or Projectile
+    Acceleration III, so it left this entry for model-mech142-primal-bounty-speed (an UNDERCOUNT for such builds). The
+    other three hold (checked: each stat's game sets, Mods, PassiveSkills and PoB's ModCache / SkillStatMap, 26650308;
+    second source PoB's skill data): molten_blast_projectile_speed_as_%_of_attack_time is a flight in a straight line
+    that explodes on collision (MoltenBlastPlayer: base_is_projectile, projectile_uses_contact_position; no ballistic /
+    landing-spot stat, unlike DELAYED_LANDING's falls) and no reader turns it into damage; tornado_pull_interval_ms: the
+    Tornado moves (tornado_movement_speed_+%_final -50) and pulls, and MECH-D's boss-movement survey (MECHD9
+    survey.md: 'the tornadoes that chase the boss' not affected) cuts nothing for it; Falling Thunder's Empowered reach
+    is reach (no reader turns action distance into damage; the fight distance is the main skill's natural one).
   sources: ["ledger/entries/gems-gem30.yaml (gem-gem30-no-effect-flags-and-geometry)", "builder/search/usage.py (OWN_TRAVEL's note)",
             "GrantedEffectStatSets (build 26650308)"]
   test_in_game: "Whether a pinnacle boss is pulled by Tornado (LOW priority)."

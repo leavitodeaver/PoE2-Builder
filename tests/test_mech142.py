@@ -51,3 +51,35 @@ def test_opening_move_template_is_model_read():
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "daze_on_hit_vs_enemies_at_full_life", "Opening Move") == (
         "model", "model-mech142-opening-move-daze")
+
+
+def _skill(name="Lightning Arrow"):
+    from builder.search import models
+    return models.Skill(name, 1)
+
+
+def test_primal_bounty_speed_averaged_over_empowered_uses():
+    from builder.search import models
+    mods, notes = models.primal_bounty_speed_mods(_skill(), {"Projectile", "Attack"},
+                                                  ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3"],
+                                                  2.5, 68.0)
+    assert len(mods) == 1 and mods[0]["name"] == "ProjectileSpeed" and mods[0]["type"] == "INC"
+    assert mods[0]["value"] == pytest.approx(0.1 * 68.0, abs=0.01)  # (1 / 4 s over 2.5 uses a second: 10%)
+    assert notes[0]["entry"] == models.PRIMAL_SPEED_ENTRY
+
+
+def test_primal_bounty_speed_needs_the_feather_line_a_projectile_main_and_the_stat():
+    from builder.search import models
+    line = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3"]
+    assert models.primal_bounty_speed_mods(_skill(), {"Projectile"}, [], 2.0, 68.0) == ([], [])
+    assert models.primal_bounty_speed_mods(_skill(), {"Melee"}, line, 2.0, 68.0) == ([], [])
+    mods, notes = models.primal_bounty_speed_mods(_skill(), {"Projectile"}, line, 2.0, 0.0)
+    assert mods == [] and "not read" in notes[0]["label"]
+
+
+def test_primal_bounty_speed_template_is_model_read():
+    from builder.ledger import coverage
+
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "multishot_empowered_projectile_speed_+%", "Primal Bounty") == (
+        "model", "model-mech142-primal-bounty-speed")

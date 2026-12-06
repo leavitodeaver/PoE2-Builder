@@ -7128,6 +7128,15 @@ class Assumptions:
                 number(pb_stats.get("Speed")), number(pb_stats.get("ProjectileCount")), forbidden)
             hand_mods, hand_notes = hand_mods + pb_mods, hand_notes + pb_notes
             hit_cut(build, pb_mods, main.name)  # (MECHB54: its hits a use, models.with_hits_per_use)
+            # (MECH142: its Empowered Projectile Speed, which PoB turns into damage with the three speed-to-damage
+            # sources: models.primal_bounty_speed_mods' note)
+            pb_speed = next((number((r.get("levelStats") or {}).get(models.PRIMAL_SPEED_STAT))
+                             for r in build.call("activeSkills", levelStats=[models.PRIMAL_BOUNTY])["skills"]
+                             if r.get("name") == models.PRIMAL_BOUNTY and r.get("levelStats")), 0.0)
+            ps_mods, ps_notes = models.primal_bounty_speed_mods(
+                main, set(skill_types_of(build.ctx, main.name)), [e["text"] for e in source_lines],
+                number(pb_stats.get("Speed")), pb_speed, forbidden)
+            hand_mods, hand_notes = hand_mods + ps_mods, hand_notes + ps_notes
         stampede_groups: set[int] = set()  # (MECHB52: Vivid Stampede's group, counted through Full DPS)
         stampede = next((s_ for s_ in found if s_.name == models.VIVID_STAMPEDE and s_.group is not None), None)
         if stampede is not None:  # (MECHB52: Spirit Walker's Stags at the rate the build feeds them)

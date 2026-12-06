@@ -42137,3 +42137,50 @@ def shocking_rift_trigger_bound(boss: str, metres: float = SHOCKING_RIFT_METRES,
         return 0.0, (f"no killable adds with a known rate against {boss} (some presets have adds at no known rate: "
                      "no source, 0)")
     return rate, "; ".join(parts) + f": at most {rate:.5f} triggers a second"
+
+
+# Primal Bounty's faster Empowered Projectiles (MECH142; MECH136's gem-mech136-timing-reach-no-number closed
+# multishot_empowered_projectile_speed_+% as travel speed only: WRONG by meaning). Its text "Empowered Skills have {0}%
+# increased Projectile speed" (skill_stat_descriptions.csd 51530; PrimalBountyPlayer 30 at level 1, +2 a level, +1.5% a
+# quality; PoB other.lua 12860-12930 lists it and maps nothing) is an INCREASE to Projectile Speed, and three sources make
+# increases to Projectile Speed apply to damage too (checked: every Stats id holding projectile / arrow speed with
+# apply / damage, and each one's GrantedEffectStatSets / Mods / PassiveSkills rows, game 26650308; PoB's ModParser 3683 /
+# SkillStatMap 899 / CalcOffence 801-806, 845-850): the Feathered Fletching notable (bow13,
+# arrow_speed_additive_modifiers_also_apply_to_bow_damage: "... also apply to Damage with Bows"), the Desecrated quiver
+# mod AbyssModQuiverUlamanPrefixIncreasesToProjectileSpeedApplyToDamage (the same stat), and Projectile Acceleration III
+# (SupportProjectileAccelerationPlayerThree: projectile_speed_additive_modifiers_also_apply_to_projectile_damage, on the
+# skill it supports). PoB never adds the Empowered speed, so a build with one of them missed that damage on its Empowered
+# uses (an UNDERCOUNT, only with one of the three). The mod: ProjectileSpeed INC = share x speed on the main skill, the
+# share of its uses Empowered as primal_bounty_model reads it (an Owl Feather a use, spent as each comes); damage is
+# linear in the increased sum, so the averaged increase gives the exact mean hit (crit / ailment thresholds aside).
+# PoB itself turns it into damage only where one of the three applies (Bow attacks for the first two), so without them
+# only the speed moves (no number). MEDIUM (the share is primal_bounty_model's reading).
+PRIMAL_SPEED_STAT = "multishot_empowered_projectile_speed_+%"
+PRIMAL_SPEED_ENTRY = "model-mech142-primal-bounty-speed"
+
+
+def primal_bounty_speed_mods(main: Skill | None, main_types: set[str], texts: list[str], uses: float, speed: float,
+                             forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Primal Bounty's Empowered Projectile Speed on the main skill, averaged over its uses (see above).
+    `uses` the main skill's uses a second, `speed` Primal Bounty's stat at its level and quality."""
+    lines = [t.strip() for t in texts]
+    every = next((float(m.group(1)) for t in lines if (m := PRIMAL_FEATHER.match(t))), None)
+    if (every is None or every <= 0 or main is None or PRIMAL_SPEED_ENTRY in forbidden or "Projectile" not in main_types
+            or uses <= 0):
+        return [], []
+    if speed <= 0:
+        return [], [{"label": f"{PRIMAL_BOUNTY}: its Empowered Projectile Speed not read (0)*", "value": "x1.000",
+                     "confidence": "LOW", "entry": PRIMAL_SPEED_ENTRY,
+                     "basis": f"PoB gave no {PRIMAL_SPEED_STAT} for it: not counted"}]
+    faster = sum(float(m.group(1)) for t in lines if (m := PRIMAL_FASTER.match(t)))
+    share = min(1.0, (1 + faster / 100) / every / uses)
+    value = share * speed
+    return [raw_mod("ProjectileSpeed", "INC", value, main.name, tag=PRIMAL_SPEED_ENTRY)], [{
+        "label": f"{PRIMAL_BOUNTY}: Empowered uses' +{speed:g}% Projectile Speed on {main.name}*",
+        "value": f"+{value:.1f}% Projectile Speed (averaged)", "confidence": "MEDIUM", "entry": PRIMAL_SPEED_ENTRY,
+        "basis": (f"{share:.0%} of {main.name}'s uses Empowered (an Owl Feather every {every / (1 + faster / 100):.2f} s "
+                  f"at {uses:.2f} uses a second) x {speed:g}% increased Projectile Speed = +{value:.1f}% on average. "
+                  "PoB turns increases to Projectile Speed into damage only with Feathered Fletching or Ulaman's quiver "
+                  "mod (Bow attacks) or Projectile Acceleration III; without one, only the speed moves. Without Primal "
+                  f"Bounty: +0%; with it: +{value:.1f}%"),
+        "play": f"Dodge as each Owl Feather comes so {main.name}'s next use is Empowered and flies faster."}]

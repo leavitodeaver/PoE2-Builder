@@ -21,3 +21,25 @@
             "vendor/PathOfBuilding-PoE2-v0.23.1/src/Data/Skills/sup_str.lua (SupportOpeningMovePlayer)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-mech142-primal-bounty-speed
+  title: "Primal Bounty: Empowered uses' increased Projectile Speed on the main skill (models.primal_bounty_speed_mods), damage where a speed-to-damage source applies"
+  kind: model
+  model: primal_bounty
+  stats: ["multishot_empowered_projectile_speed_+%"]
+  skill: [Primal Bounty]
+  confidence: MEDIUM
+  notes: >-
+    "Empowered Skills have {0}% increased Projectile speed" (skill_stat_descriptions.csd 51530; PrimalBountyPlayer 30 +2
+    a level, +1.5% a quality; PoB lists it, maps nothing). MECH136 had closed it as travel speed only; by meaning it is an
+    increase to Projectile Speed, which three sources turn into damage (checked: every Stats id holding projectile /
+    arrow speed with apply / damage, and their GrantedEffectStatSets / Mods / PassiveSkills rows, game 26650308; PoB
+    ModParser 3683, SkillStatMap 899, CalcOffence 801-806 / 845-850): Feathered Fletching (bow13) and the Desecrated
+    quiver mod AbyssModQuiverUlamanPrefixIncreasesToProjectileSpeedApplyToDamage (Bow attacks), Projectile
+    Acceleration III (the supported skill's projectile damage). The reader adds ProjectileSpeed INC = (share of the main
+    skill's uses Empowered, as model-mechb52-primal-bounty reads it) x the stat on the main skill; PoB converts it where
+    one of the three applies. Without one, the speed alone moves no number.
+  sources: ["builder/search/models.py (PRIMAL_SPEED_STAT, primal_bounty_speed_mods)",
+            "builder/search/assumptions.py (the Primal Bounty block, MECH142's lines)"]
+  test_in_game: "Not needed."
+  status: proposed
