@@ -132,3 +132,20 @@ def test_a_spectres_summon_skill_gets_a_gap_note_only():
     assert mods == [] and len(summon) == 1 and summon[0]["value"] == "0 (not scored)"
     assert [n for n in models.spectre_stat_mods([group], {models.SPECTRE_ENTRY})[1]
             if n["entry"] == models.SPECTRE_SUMMON_ENTRY] == summon
+
+
+def test_hailstorm_and_stormblast_falls_are_cut_like_comets():
+    from builder.ledger import coverage
+
+    assert models.DELAYED_LANDING["Hailstorm Rounds"] == 0.3 and models.DELAYED_LANDING["Stormblast Bolts"] == 0.15
+    covered = coverage.stat_entries()
+    for skill in ("Hailstorm Rounds", "Stormblast Bolts"):
+        assert coverage.stat_covered(covered, "siege_cascade_fall_time_ms", skill) == (
+            "model", "model-mech141-delayed-landing-falls")
+        assert coverage.gem_stat_pattern_entry("siege_cascade_fall_time_ms", skill) is None
+    stats = {"_boss": models.bosses.DEFAULT}
+    main = models.Skill(name="Hailstorm Rounds") if "name" in models.Skill.__dataclass_fields__ else None
+    if main is not None:
+        mods, notes = models.delayed_landing_model(main, stats, 1.0)
+        still = models.bosses.still_there(stats, 1.0, 0.3)[0]
+        assert (mods == []) == (still >= 1 - 1e-9)

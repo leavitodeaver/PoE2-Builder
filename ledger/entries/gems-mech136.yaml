@@ -138,7 +138,7 @@
 - id: gem-mech136-timing-reach-no-number
   title: "Fall time, projectile travel time, Tornado's pull interval and Falling Thunder's Empowered reach: no damage number moves against one boss"
   kind: gem_stat
-  skill: [Hailstorm Rounds, Stormblast Bolts, Siege Cascade, Artillery Ballista, Molten Blast, Tornado, Falling Thunder, Primal Bounty]
+  skill: [Artillery Ballista, Molten Blast, Tornado, Falling Thunder, Primal Bounty]  # (MECH141, A60-100: Siege Cascade's fall is model-read-cov62-delayed-landing's, Hailstorm / Stormblast's model-mech141-delayed-landing-falls)
   match: '^(siege_cascade_fall_time_ms|molten_blast_projectile_speed_as_%_of_attack_time|tornado_pull_interval_ms|lightning_strike_maximum_action_distance_\+_when_empowered|multishot_empowered_projectile_speed_\+%)$'
   replace: []
   confidence: MEDIUM

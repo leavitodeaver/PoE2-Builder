@@ -34764,7 +34764,14 @@ FISSURE_SECONDS = 8.0  # s (EntanglePlayer's fissure duration; PoB's set Duratio
 # named), Firestorm 500 (a window site: not wired, named)). PoB scores the hit as landing (its export drops the stat).
 # The boss is still inside the area when it lands with bosses.still_there(stats, the area's radius, the fall) (the
 # manager's reader rule, 26 Nov 06:30 / 07:00); rows: the boss standing still (PoB's), every move its mean length.
-DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5}
+# (MECH141; AUDIT60 A60-100 / AUDIT61 A61-6, an OVERCOUNT of ~2-4% on those skills: one rule for every delayed hit)
+# Hailstorm Rounds (HailstormRoundsPlayer siege_cascade_fall_time_ms 300) and Stormblast Bolts (StormblastBoltsPlayer
+# 150) too: Hailstorm's own model (MECHB51) spreads its bolts over the rain but takes no move during the fall, and
+# Stormblast's detonation stay (GEM47, DETONATED_STAY) covers the wait for the Detonator AFTER the bolts land, not the
+# fall before it; both multiply with this cut (independent factors). The radius read is PoB's AreaOfEffectRadius (a
+# bolt's impact), as for the others. (checked: game 26650308 siege_cascade_fall_time_ms on 8 sets, player ones
+# SiegeCascade 500, Hailstorm 300, Stormblast 150, SiegeBallistaProjectile 800 (a totem's: not wired); no Mod / passive.)
+DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3, "Stormblast Bolts": 0.15}
 
 
 def delayed_landing_model(main: Skill | None, stats: dict, radius: float) -> tuple[list[dict], list[dict]]:
