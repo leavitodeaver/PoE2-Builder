@@ -148,3 +148,11 @@ def test_fortify_guard_more():
     assert models.fortify_guard_more([{"name": "Fortifying Cry", "levelStats": {models.FORTIFY_ALT_MORE: 20}}]) == 1.2
     assert models.fortify_guard_more([{"name": "Fortifying Cry", "levelStats": {}}]) == 1.0
     assert models.fortify_guard_more([]) == 1.0
+
+
+def test_ward_efficiency_alt():
+    mods, notes = models.ward_efficiency_alt([{"name": "Transmutation Explosion", "levelStats": {models.WARD_EFFICIENCY_STAT: 30}},
+                                              {"name": "Spark", "levelStats": {}}])
+    assert mods == [models.line("1% increased Runic Ward Cost Efficiency", 30, skill="Transmutation Explosion")]
+    assert len(notes) == 1
+    assert models.ward_efficiency_alt([{"name": "Transmutation Explosion", "levelStats": {}}]) == ([], [])

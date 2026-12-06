@@ -48233,3 +48233,27 @@ def fortify_guard_more(rows: list[dict]) -> float:
     pct = max((number((r.get("levelStats") or {}).get(FORTIFY_ALT_MORE)) for r in rows or []
                if not r.get("disabled")), default=0.0)
     return max(0.0, 1 + pct / 100)
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Transmutation Explosion's (Explosive Transmutation's
+# triggered skill) alternate quality base_ward_cost_efficiency_+% 1.5 a quality point (30% at 20; PoB other.lua
+# TriggeredExplosiveTransmutationExplosionPlayer altQualityStats). PoB's SkillStatMap has no entry for the skill stat,
+# while its item form "N% increased Runic Ward Cost Efficiency" parses to WardCostEfficiency INC (ModParser 212), which
+# CalcOffence 2310 divides the Ward cost by (cost types "Ward": type Ward). So the line goes to PoB scoped to the skill;
+# the Ward readers (Assumptions.ward_plan, MECHB13) take PoB's wardCost from it. Without Advanced Thaumaturgy: nothing.
+TRANSMUTATION_EXPLOSION = "Transmutation Explosion"
+WARD_EFFICIENCY_STAT = "base_ward_cost_efficiency_+%"
+
+
+def ward_efficiency_alt(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(COVU5, above) PoB lines for each enabled skill's own levelStats Ward cost efficiency (alternate quality)."""
+    mods, notes = [], []
+    for row in rows or []:
+        pct = number((row.get("levelStats") or {}).get(WARD_EFFICIENCY_STAT))
+        if not pct or row.get("disabled") or not row.get("name"):
+            continue
+        mods.append(line("1% increased Runic Ward Cost Efficiency", pct, skill=row["name"]))
+        notes.append({"label": f"{row['name']}: alternate quality Ward cost efficiency", "value": f"{pct:+g}%",
+                      "basis": "Advanced Thaumaturgy: the skill's own base_ward_cost_efficiency_+% (PoB maps the skill stat "
+                               "to nothing; given as its item line, WardCostEfficiency)", "confidence": "HIGH"})
+    return mods, notes

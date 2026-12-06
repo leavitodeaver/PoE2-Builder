@@ -8830,6 +8830,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + cmdr_mods, hand_notes + cmdr_notes
         kfire_mods, kfire_notes = kaom_fire_quality(self, found, main, embodiment)  # (COVU5: Ancestral Cry's alt quality)
         hand_mods, hand_notes = hand_mods + kfire_mods, hand_notes + kfire_notes
+        if any(s.name == models.TRANSMUTATION_EXPLOSION for s in found):  # (COVU5: its alternate-quality Ward efficiency)
+            wte_mods, wte_notes = models.ward_efficiency_alt(
+                build.call("activeSkills", levelStats=[models.TRANSMUTATION_EXPLOSION])["skills"])
+            hand_mods, hand_notes = hand_mods + wte_mods, hand_notes + wte_notes
         # (MECHB36's labelled 0 for the Freezing / Tempest shrines is replaced by COVU1's guided_tempest_freezing_model)
         if any(models.GUIDED_SHRINE.search(t.strip()) for t in texts):  # (MECHB74, R70-5: the Meteoric one's meteors)
             resists = build.call("enemyResists")

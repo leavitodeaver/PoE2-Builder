@@ -133,3 +133,18 @@
   sources: ["builder/search/models.py (FORTIFY_ALT_MORE, fortify_guard_more)", "builder/search/assumptions.py (event_guards)",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:22191"]
   status: pending_hook
+
+- id: model-covu5-transmutation-alt-quality-ward-efficiency
+  title: "Transmutation Explosion, alternate quality (Advanced Thaumaturgy) Runic Ward cost efficiency (models.ward_efficiency_alt)"
+  kind: model
+  model: ward
+  stats: ["base_ward_cost_efficiency_+%"]
+  skill: ["Transmutation Explosion", "Explosive Transmutation"]
+  confidence: HIGH
+  notes: >-
+    COVU5 (coverage family 2). 1.5 a quality point (PoB other.lua altQualityStats; SkillStatMap maps nothing). Given to
+    PoB as the skill-scoped item line "N% increased Runic Ward Cost Efficiency" (ModParser 212: WardCostEfficiency INC;
+    CalcOffence 2310 divides the Ward cost by it), so PoB's wardCost and the Ward plan (MECHB13) read it.
+  sources: ["builder/search/models.py (WARD_EFFICIENCY_STAT, ward_efficiency_alt)", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:212",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:2310"]
+  status: proposed
