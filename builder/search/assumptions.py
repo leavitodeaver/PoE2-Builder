@@ -21073,11 +21073,37 @@ class Assumptions:
         conditions' readings of the beast are). (BEAST11) With Final Gasp kept: its ghost's seconds added after each
         death (models.final_gasp_alive)."""
         share, how = models.beast_alive(getattr(self.build, "minion_alive", None), skill, group)
+        return self.beast_life(share, how, group, hits=False)
+
+    def beast_life(self, share: float, how: str, group: int | None, hits: bool) -> tuple[float, str]:
+        """(BEAST11; models.beast_life_share, RESEARCH99 R99-3 (a) / (b)) The beast's share with its death mods: Kurgal's
+        Last Gasp's second life on everything; Final Gasp's 10 s ghost on its HITS only (`hits`), its auras / grounds
+        during the ghost a row."""
+        mods = list(((getattr(self, "beast_choices", None) or {}).get(group) or {}).get("mods") or [])[:models.BEAST_KEEP]
+        kurgal = models.KURGAL_MOD in mods
         gasp = self.final_gasp(group)
-        if gasp and share < 1.0:  # (BEAST11, AUDIT64 A64-8 / the manager's lower-reading ruling: the ghost's hits and
-            # auras are UNVERIFIED, so the headline keeps the plain share; the ghost's parts are ROWS, said here)
-            how += "; " + models.final_gasp_alive(share, gasp[1], gasp[0])[1]
-        return share, how
+        if share >= 1.0 or not (kurgal or gasp):
+            return share, how
+        revive = gasp[1] if gasp else self.beast_revive(group)
+        ghost = gasp[0] if gasp and hits else 0.0
+        out, said = models.beast_life_share(share, revive, ghost, kurgal)
+        if gasp and not hits:
+            said = "; ".join(x for x in (said, (
+                "Final Gasp's ghost: its auras / grounds / Breaks during it ROWS (UNVERIFIED, R99-3 (a)): acting "
+                f"{models.beast_life_share(share, revive, gasp[0], kurgal)[0]:.0%} of the fight; its hits HEADLINE "
+                "through its group's line")) if x)
+        return out, how + ("; " + said if said else "")
+
+    def beast_revive(self, group: int | None) -> float:
+        """(BEAST11) RESUMMON_SECONDS over the beast skill's revival speed (revive_seconds' headline)."""
+        speed = 1.0
+        try:
+            speed = next((number((e.get("summon") or {}).get("reviveSpeed")) or 1.0
+                          for e in self.build.call("activeSkills")["skills"] if e.get("group") == group
+                          and isinstance(e.get("summon"), dict)), 1.0)
+        except Exception:  # (a test double with no bridge)
+            pass
+        return models.RESUMMON_SECONDS / max(speed, 1e-6)
 
     def final_gasp(self, group: int | None) -> tuple[float, float] | None:
         """(BEAST11; models.final_gasp_alive) (ghost seconds, revive seconds) when group `group`'s beast keeps Final Gasp,
@@ -21460,6 +21486,14 @@ class Assumptions:
                                         c["group"], {c["skill"]})
             note["basis"] += f". Its own hits counted {where}"
             alive, alive_how = self.beast_alive(c.get("skill"), c.get("group"))  # (BEAST6)
+            # (BEAST11, R99-3 (a) / (b)) its hits with Kurgal's second life / Final Gasp's acting ghost: PoB and MECH-B's
+            # alive line score them at the plain share; x (acting / plain) on its group
+            plain = models.beast_alive(getattr(self.build, "minion_alive", None), c.get("skill"), c.get("group"))[0]
+            acting = self.beast_life(plain, "", c.get("group"), hits=True)[0]
+            if plain > 0 and acting > plain + 1e-9 and c.get("group") is not None and c.get("skill"):
+                mods += models.in_group([{**models.line("Minions deal 1% more Damage", 100.0 * (acting / plain - 1.0),
+                                                        skill=c["skill"]), "tag": models.BEAST_TAG}],
+                                        c["group"], {c["skill"]})
             note["basis"] += (f". Time dead: {alive_how}; its hits through the alive note's line, its auras on others, "
                               "grounds, Beacons and Armour Break x it here (models.beast_alive)")
         slam_mods, slam_notes = self.bear_slam_lines()  # (BEAST10: the Wild Bear Spirit's Slam, models.bear_slam_model)

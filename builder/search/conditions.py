@@ -12360,11 +12360,10 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
         if g.get("type") == "barrier":  # (BEAST11: Magma Barrier, from the boss's hits on the beast:
             continue  # Assumptions.beast_damage_line, models.magma_barrier_model)
         if g.get("type") == "burst":
-            if g.get("near_beast") and not models.beast_at_boss(g.get("reach"), number(g.get("radius")), size):
-                continue  # (BEAST11: Volatile Plants' plant by the beast, its orb beside it: a beast away from the boss)
             every = number(g.get("every"))
             there, how = bosses.still_there(stats, number(g.get("radius")), number(g.get("delay")))
-            dps = mean(g.get("hit")) * there / every if every > 0 else 0.0
+            dps = mean(g.get("hit")) * there / every * (number(g.get("count")) or 1.0) if every > 0 else 0.0  # (BEAST11:
+            # Volatile Plants' two orbs a plant, R99-3 (d))
             dps *= min(max(number(g.get("alive", 1.0)), 0.0), 1.0)  # (BEAST6: a dead beast's Beacons don't fall)
             total += dps
             parts.append(f"{g.get('beast')}'s {g.get('label')}: {dps:.1f} a second ({', '.join(f'{lo:,.0f}-{hi:,.0f} {el}' for el, (lo, hi) in g['hit'].items())} "

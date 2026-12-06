@@ -95,3 +95,30 @@
     at the beast's level (PoB's minionLevel; none read: none added). Read from PoB's Data/Misc.lua at run time. Moves the
     beast's alive share (minion_alive_model reads minionDefence), not its damage directly.
   sources: ["builder/search/models.py (BEAST_RATIO_STATS, pob_monster_table, beast_ratio_base, beast_mod_lines level)", "tests/test_beast11_coverage.py"]
+
+- id: model-beast12-beast-life-share
+  title: "A tamed beast's death mods (RESEARCH99 R99-3 (a) / (b)): Final Gasp's 10 s ghost acting on its HITS (headline), Kurgal's Last Gasp's one revive a life 1.5 s after death on everything"
+  kind: model
+  model: beast_life_share
+  stats: []  # (the stat sits on model-beast11-final-gasp)
+  skill: ["Tamed Companion"]
+  confidence: "MEDIUM-LOW (R99-3: the ghost reads as acting; Kurgal's revive removed for PLAYERS only in 0.3.0c, UNVERIFIED on a tamed beast)"
+  notes: >-
+    BEAST11 (stopped mid-edit) / BEAST12. T = a R / (1 - a) alive a life; acting k (T + G), down (1.5 s if Kurgal's) + R,
+    k = 2 with Kurgal's. Final Gasp's ghost G = 10 s counts on the beast's hits (a 'Minions deal more Damage' line on its
+    group, x acting / plain); its auras / grounds / Breaks during the ghost are ROWS (UNVERIFIED); the ghost buff's
+    bonus a row, 'doesn't attack' the lower row. Kurgal's second life counts on hits AND auras (a real revive); its
+    empower and soul projectile rows. Supersedes model-beast11-final-gasp's ROWS-only headline (the manager's R99-3 ruling).
+  sources: ["builder/search/models.py (beast_life_share, KURGAL_MOD)", "builder/search/assumptions.py (beast_life, beast_revive, beast_damage_line)", "research/tamed-beast-rates-gasp-geysers-plants-barrier-r99.md", "tests/test_beast11_coverage.py"]
+
+- id: model-beast12-plants-geysers
+  title: "Volatile Plants fire TWO seeking orbs a plant (R99-3 (d); was one, by the beast: an UNDERCOUNT x2 or more); Soulflame Geysers HEADLINE 0 (no rate in the files), a LOW 1-ring-per-10 s row"
+  kind: model
+  model: beast_ground_damage
+  stats: []
+  skill: ["Tamed Companion"]
+  confidence: "HIGH / MEDIUM (plants' count, patch 0.2.1); LOW (geysers' row)"
+  notes: >-
+    Plants: burst count 2 (tools/build_beast_mods.py PLANT_ORB_COUNT), near_beast dropped (the orbs seek enemies).
+    Geysers: no rate in the game files (server-driven): 0 with a note (CLAUDE.md 'no source = 0'); THE USER's question held.
+  sources: ["tools/build_beast_mods.py", "builder/data/beast_mods.json", "builder/search/conditions.py (beast_ground_damage)", "builder/search/models.py (GEYSER_MOD, beast_mod_lines)", "tests/test_beast11_coverage.py"]

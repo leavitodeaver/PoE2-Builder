@@ -5054,9 +5054,10 @@
   },
   "MonsterVolatilePlants1": {
    "affix": "prefix",
-   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/VolatilePlants) places a plant every 5 s (its GeometryTrigger's cooldown; the plate: \"Volatile Plants\"); the plant fires one orb (MonsterModPlantPlayerVolatile1: 17-26 Chaos at actor level 1) at an enemy beside it (-96% action distance): one orb a plant and the plant by the beast, so on the boss only when the beast fights beside it (LOW: count and placement server-side, UNVERIFIED)",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/VolatilePlants) places a plant every 5 s (its GeometryTrigger's cooldown; the plate: \"Volatile Plants\"); the plant fires orbs (MonsterModPlantPlayerVolatile1: 17-26 Chaos at actor level 1) x 2 a plant (patch 0.2.1's 3 -> 2, RESEARCH99 R99-3 (d), HIGH / MEDIUM); the orbs seek enemies and explode beside them, so the boss is reached wherever the beast stands; plants vanish when it dies",
    "buff": null,
    "burst": {
+    "count": 2,
     "delay": 0.0,
     "every": 5.0,
     "growth": [
@@ -5070,7 +5071,6 @@
       26
      ]
     },
-    "near_beast": true,
     "origin": 2,
     "radius": 1.0,
     "skill": "MonsterModPlantPlayerVolatile1"
@@ -5116,9 +5116,10 @@
   },
   "MonsterVolatilePlants2": {
    "affix": "prefix",
-   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/VolatilePlants2) places a plant every 5 s (its GeometryTrigger's cooldown; the plate: \"Empowering Volatile Plants\"); the plant fires one orb (MonsterModPlantPlayerVolatile2: 28-42 Chaos at actor level 1) at an enemy beside it (-96% action distance): one orb a plant and the plant by the beast, so on the boss only when the beast fights beside it (LOW: count and placement server-side, UNVERIFIED)",
+   "basis": "its player twin's daemon (Metadata/Monsters/MonsterMods/Player/VolatilePlants2) places a plant every 5 s (its GeometryTrigger's cooldown; the plate: \"Empowering Volatile Plants\"); the plant fires orbs (MonsterModPlantPlayerVolatile2: 28-42 Chaos at actor level 1) x 2 a plant (patch 0.2.1's 3 -> 2, RESEARCH99 R99-3 (d), HIGH / MEDIUM); the orbs seek enemies and explode beside them, so the boss is reached wherever the beast stands; plants vanish when it dies",
    "buff": null,
    "burst": {
+    "count": 2,
     "delay": 0.0,
     "every": 5.0,
     "growth": [
@@ -5132,7 +5133,6 @@
       42
      ]
     },
-    "near_beast": true,
     "origin": 2,
     "radius": 1.0,
     "skill": "MonsterModPlantPlayerVolatile2"

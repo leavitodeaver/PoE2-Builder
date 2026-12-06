@@ -99,6 +99,10 @@ PLANT_ORBS = {"MonsterVolatilePlants1": "MonsterModPlantPlayerVolatile1",
 # GeometryTrigger 1351's first field 12 (the spectre version's 4; the fields are unnamed, LOW)
 BURST_COUNT_ROWS = {"MonsterAbyssalCrystalMineWall1": (12, "12 mines a wall (GeometryTrigger 1351's field, R96, LOW)")}
 PLANT_REACH = 1.0  # m round the plant (its -96% action distance: beside it; LOW)
+# (RESEARCH99 R99-3 (d), HIGH / MEDIUM) each plant fires TWO orbs (patch 0.2.1: 3 -> 2, no later change); the orbs SEEK
+# enemies and explode beside them (the plant's spot only delays them), so the boss is reached wherever the beast stands;
+# plants vanish when the beast dies (its alive share)
+PLANT_ORB_COUNT = 2
 BURST_OBJECT_FAMILIES = ("MonsterModStormHerald", "MonsterModElementalWaller", "MonsterAbyssalCrystalMineWall",
                          "MonsterModFireMortar")
 
@@ -333,7 +337,7 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         if not hit:
             return None
         return {"every": every, "skill": orb_id, "hit": hit, "radius": PLANT_REACH, "delay": 0.0, "origin": 2,
-                "near_beast": True,
+                "count": PLANT_ORB_COUNT,
                 "growth": [round(float(s.get("IncrementalEffectiveness") or 0), 6),
                            round(float(s.get("DamageIncrementalEffectiveness") or 0), 6),
                            _int(level.get("ActorLevel")) or 1]}
@@ -401,11 +405,11 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
         elif m["Id"] in PLANT_ORBS and (orb := plant_orb(PLANT_ORBS[m["Id"]], skills)):
             kind, extra = "burst", {"burst": orb}  # (BEAST11: COVU6's spec)
             basis = (f"its player twin's daemon ({obj}) places a plant every {orb['every']:g} s (its GeometryTrigger's "
-                     f"cooldown; the plate: \"{plate}\"); the plant fires one orb ({orb['skill']}: "
+                     f"cooldown; the plate: \"{plate}\"); the plant fires orbs ({orb['skill']}: "
                      + ", ".join(f"{lo:g}-{hi:g} {el}" for el, (lo, hi) in orb["hit"].items())
-                     + " at actor level 1) at an enemy beside it (-96% action distance): one orb a plant and the plant "
-                     "by the beast, so on the boss only when the beast fights beside it (LOW: count and placement "
-                     "server-side, UNVERIFIED)")
+                     + f" at actor level 1) x {PLANT_ORB_COUNT} a plant (patch 0.2.1's 3 -> 2, RESEARCH99 R99-3 (d), "
+                     "HIGH / MEDIUM); the orbs seek enemies and explode beside them, so the boss is reached wherever the "
+                     "beast stands; plants vanish when it dies")
         elif set(entry["families"]) & set(BURST_OBJECT_FAMILIES) and (burst := burst_of(skills, shortest=True)):
             if m["Id"] in BURST_COUNT_ROWS:  # (BEAST11: a row, conditions.beast_ground_damage)
                 burst["count_row"] = list(BURST_COUNT_ROWS[m["Id"]])

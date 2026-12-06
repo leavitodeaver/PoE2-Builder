@@ -42525,7 +42525,13 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
     elif kind == "object" and mod_id in globals().get("BEAST_OBJECT_READERS", ()):
         # (BEAST11: MECHD19's HOOKS.md line for c7842669's beast_object_lines (mech4), written to read it when it merges;
         # until then nothing is defined and these mods fall to 'not read (object file)' below)
-        return globals()["beast_object_lines"](mod_id, group, player_near, reach, size, alive, roles)
+        reader = globals()["beast_object_lines"]
+        import inspect  # (MECHD21, mech4-t169: the reader takes level_scale: the Siphon ring's level-1 damage grown)
+        if "level_scale" in inspect.signature(reader).parameters:
+            growth = next((d.get("growth") for d in m.get("daemon") or () if d.get("growth")), None)
+            return reader(mod_id, group, player_near, reach, size, alive, roles,
+                          level_scale=beast_level_scale(growth, level))
+        return reader(mod_id, group, player_near, reach, size, alive, roles)
     elif kind == "object" and mod_id == MAGMA_BARRIER_MOD:  # (BEAST11: magma_barrier_model, the beast's own damage)
         busy = MAGMA_CAST / (MAGMA_CAST + MAGMA_SECONDS)
         if "offence" in roles:  # (AUDIT64 A64-2: each recast is MAGMA_CAST s not attacking)
@@ -42535,6 +42541,18 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                    f"(no cooldown: GrantedEffects CastTime 1000, base_skill_effect_duration 1500) is time not attacking: "
                    f"{busy:.0%} less of its own damage (the lower reading, AUDIT64 A64-2; row: the AI recasts only when "
                    "idle, 0)")
+    elif kind == "object" and mod_id == GEYSER_MOD:  # (BEAST11; RESEARCH99 R99-3 (c): no rate in the files)
+        dot = next((d.get("dot") for d in m.get("daemon") or () if d.get("dot")), None) or {}
+        growth = next((d.get("growth") for d in m.get("daemon") or () if d.get("dot")), None)
+        factor = beast_level_scale(growth, level)[0]
+        per = sum(dot.values()) * factor
+        how.append(f"{m['basis']}: HEADLINE 0 (no rate in the game files: the server drives it; no source = 0, CLAUDE.md; "
+                   f"THE USER's question, held). Row (LOW, R99-3's stand-in: one ring every 10 s, the plain Flamewaller's "
+                   f"clock): {per:,.1f} Fire a second for 6 s in the ring round the beast = {per * 6 / 10:,.1f} DPS while "
+                   "the boss stands in it (a melee beast)")
+    elif kind == "object" and mod_id in (KURGAL_MOD, FINAL_GASP_MOD):  # (BEAST12: read through the alive share)
+        how.append(f"{m['basis']}: read in the beast's time acting (Assumptions.beast_life, models.beast_life_share, "
+                   "RESEARCH99 R99-3 (a) / (b)): no line of its own here")
     elif kind == "object":  # (BEAST11: was every kind but the auras' rows, so a stat / burst / ground mod's note also
         how.append(f"not read (object file): {m['basis']}; 0")  # said "not read (object file)")
     return mods, how
@@ -51600,6 +51618,7 @@ def herald_hinder_mods(stats: dict, quality_chance: float, texts: list[str],
 # taken to miss, 0), Fire after the boss's resistance, outside PoB and unscaled by your modifiers (the helper monster's
 # own; its 200% Ignite chance: not read, the lower reading), x the beast's alive share. No boss hit reaches the beast: 0.
 MAGMA_BARRIER_MOD = "MonsterMagmaBarrier1"
+GEYSER_MOD = "MonsterAbyssGeyserWalls1"  # (Soulflame Geysers, the Abyss Flamewaller: beast_mod_lines' row)
 MAGMA_BARRIER_SKILL = "MonsterModMagmaBarrierPlayer"
 MAGMA_LIMIT_STAT = "quick_guard_damage_absorb_limit"
 MAGMA_ABSORB_STAT = "quick_guard_damage_absorbed_%"
@@ -51775,3 +51794,44 @@ def beast_ratio_base(stat: str, value: float, level: float | None) -> tuple[str,
     base = at * value / 100.0
     return name, base, (f"+{value:g} points of its {name} ratio = +{base:,.0f} base {name} at its level {level:g} "
                         f"(PoB's {table}, CalcPerform 1069 / 1071; MEDIUM-LOW): its defences against the boss's hits")
+
+
+
+# (BEAST11; RESEARCH99 R99-3 (a) / (b), research/tamed-beast-rates-gasp-geysers-plants-barrier-r99.md, the manager's
+# ruling) A tamed beast's life cycle with its death mods, from its plain alive share a = T / (T + R) (T its mean time
+# alive between deaths, R its revive seconds):
+# - FINAL GASP (MonsterLastGasp1): the ghost buff godmode_ghost (BuffDefinitions 960: cannot_die, base_cannot_be_damaged,
+#   attack_speed_+% / base_cast_speed_+% / damage_+%) reads as the beast ACTING for 10 s after each death, the revive
+#   timer starting after it (MEDIUM-LOW). HEADLINE: +10 s of acting time at the beast's OWN damage, on its HITS (the
+#   buff's bonus, values in code: UNVERIFIED, a row; 'the ghost doesn't attack' the lower row); its auras / grounds /
+#   Breaks during the ghost UNVERIFIED: a row (beast_alive keeps the plain share for them).
+# - KURGAL'S LAST GASP (MonsterAbyssLastGasp1): once per beast life (kurgalsgaspdaemon.ot: If !has_revived ... = 1; a
+#   resummoned beast is a new monster), revived 1.5 s after its death ("Revived and Empowered for a Duration"); 0.3.0c
+#   removed the revive for PLAYERS only (MEDIUM-LOW that it works on a tamed beast). HEADLINE: the extra life's up-time
+#   (a second life of T after a 1.5 s pause), on its hits AND its auras / grounds (a real revive: alive); the empower
+#   (values in code) a row; its soul projectile's Chaos / Physical impact on enemies near where it lands: a row (its
+#   radius unread).
+# Per cycle (k = 2 lives with Kurgal's, else 1): acting k x (T + G) (G the ghost's seconds where counted), down
+# (1.5 s if Kurgal's) + R.
+KURGAL_MOD = "MonsterAbyssLastGasp1"
+KURGAL_DELAY = 1.5  # s (kurgalsgaspdaemon.ot's Delay)
+
+
+def beast_life_share(share: float, revive: float, ghost: float = 0.0, kurgal: bool = False) -> tuple[float, str]:
+    """(the beast's acting share of the fight, how) with Final Gasp's `ghost` seconds after each death (0: not counted)
+    and / or Kurgal's one revive a life (the note above), from its plain alive share `share`."""
+    share = min(max(number(share), 0.0), 1.0)
+    if share >= 1.0 or share <= 0.0 or revive <= 0 or (ghost <= 0 and not kurgal):
+        return share, ""
+    alive = share * revive / (1.0 - share)
+    lives = 2 if kurgal else 1
+    acting = lives * (alive + max(ghost, 0.0))
+    down = (KURGAL_DELAY if kurgal else 0.0) + revive
+    out = acting / (acting + down)
+    parts = ([f"Kurgal's Last Gasp: a second life {KURGAL_DELAY:g} s after its first death each time (R99-3 (b), "
+              "MEDIUM-LOW; its empower and soul-projectile hit: rows, UNVERIFIED)"] if kurgal else []) + (
+             [f"Final Gasp: {ghost:g} s acting as a ghost after each death, the revive timer after it (R99-3 (a), "
+              "MEDIUM-LOW; at its own damage: the ghost buff's bonus a row, 'doesn't attack' the lower row)"]
+             if ghost > 0 else [])
+    return out, (f"{'; '.join(parts)}: {alive:.1f} s alive a life, {revive:.2g} s to revive: acting {share:.0%} -> "
+                 f"{out:.0%} of the fight")

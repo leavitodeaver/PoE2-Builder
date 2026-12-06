@@ -134,18 +134,20 @@ def test_minion_boss_kills_on_rows_leaves_its_answer():
     assert all(gap > 0 and all(0 <= c <= 1 and h >= 0 for c, h in landed) for gap, landed in seen.values())
 
 
-# --- Volatile Plants (COVU6's spec): a plant every 5 s, one orb, by the beast ---
+# --- Volatile Plants (COVU6's spec + RESEARCH99 R99-3 (d)): a plant every 5 s, TWO seeking orbs ---
 
-def test_volatile_plants_orb_on_the_boss_only_beside_it():
+def test_volatile_plants_two_seeking_orbs_reach_the_boss_anywhere():
     from builder.search import conditions
 
     near = models.beast_grounds([{"mods": ["MonsterVolatilePlants2"], "group": 2, "level": 80, "reach": (1.0, True)}])
     far = models.beast_grounds([{"mods": ["MonsterVolatilePlants2"], "group": 2, "level": 80, "reach": (8.0, False)}])
-    assert near[0]["type"] == "burst" and near[0]["every"] == 5.0
+    assert near[0]["type"] == "burst" and near[0]["every"] == 5.0 and near[0]["count"] == 2
     assert near[0]["hit"]["Chaos"][0] == pytest.approx(28 * models.beast_level_scale([0.1, 0.0175, 1], 80)[0])
     dps, how = conditions.beast_ground_damage({}, near)
     assert dps > 0 and "every 5 s" in how[0]
-    assert conditions.beast_ground_damage({}, far)[0] == 0.0
+    assert conditions.beast_ground_damage({}, far)[0] == pytest.approx(dps)  # (the orbs seek: not only beside it)
+    one = conditions.beast_ground_damage({}, [{**near[0], "count": 1}])[0]
+    assert dps == pytest.approx(2 * one)  # (an UNDERCOUNT x2 before)
 
 
 def test_crystalline_barrier_twelve_mines_is_a_row_only():
@@ -174,8 +176,41 @@ def test_final_gasp_headline_keeps_the_plain_alive_share():
     a = Assumptions.__new__(Assumptions)
     a.build = type("B", (), {"minion_alive": {"Companion: X": 0.6}, "call": lambda self, *x, **k: {"skills": []}})()
     a.beast_choices = {3: {"mods": [models.FINAL_GASP_MOD], "skill": "Companion: X"}}
+    share, how = a.beast_alive("Companion: X", 3)  # (auras / grounds: the plain share, the ghost a row)
+    assert share == pytest.approx(0.6) and "ROWS" in how and "; ;" not in how
+    acting = a.beast_life(0.6, "", 3, hits=True)[0]  # (its hits: +10 s acting a death, R99-3 (a))
+    assert acting == pytest.approx(21.25 / 28.75)
+
+
+# --- RESEARCH99 R99-3 (a) / (b): models.beast_life_share ---
+
+def test_beast_life_share_final_gasp_and_kurgal():
+    # 60% alive, 7.5 s revive: T = 11.25 s alive a life
+    assert models.beast_life_share(0.6, 7.5, 10.0)[0] == pytest.approx(21.25 / 28.75)
+    out, how = models.beast_life_share(0.6, 7.5, 0.0, kurgal=True)  # (two lives, a 1.5 s pause, then the revive)
+    assert out == pytest.approx(22.5 / (22.5 + 1.5 + 7.5)) and "Kurgal" in how
+    both = models.beast_life_share(0.6, 7.5, 10.0, kurgal=True)[0]
+    assert both == pytest.approx(42.5 / (42.5 + 9.0))
+    assert models.beast_life_share(1.0, 7.5, 10.0, True)[0] == 1.0  # (never killed: no change)
+    assert models.beast_life_share(0.6, 7.5)[0] == 0.6  # (neither mod)
+
+
+def test_kurgal_raises_the_auras_share_too():
+    from builder.search.assumptions import Assumptions
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = type("B", (), {"minion_alive": {"Companion: X": 0.6}, "call": lambda self, *x, **k: {"skills": []}})()
+    a.beast_choices = {3: {"mods": [models.KURGAL_MOD], "skill": "Companion: X"}}
     share, how = a.beast_alive("Companion: X", 3)
-    assert share == pytest.approx(0.6) and "ROWS" in how
+    assert share == pytest.approx(22.5 / 31.5) and "Kurgal" in how
+
+
+# --- Soulflame Geysers (R99-3 (c)): HEADLINE 0, a LOW row ---
+
+def test_soulflame_geysers_headline_zero_row_only():
+    lines, how = models.beast_mod_lines(models.GEYSER_MOD, "Companion: X", 4, level=80)
+    assert lines == [] and "HEADLINE 0" in how[0] and "LOW" in how[0]
+
 
 
 def test_final_gasp_in_the_catalog_is_ten_seconds():
@@ -203,3 +238,9 @@ def test_object_readers_hook_calls_mechd19s_reader_when_it_exists(monkeypatch):
     monkeypatch.setattr(models, "beast_object_lines", lambda *a: (seen.append(a) or ([], ["read"])), raising=False)
     assert models.beast_mod_lines("MonsterHinderAura1", "Companion: X", 5) == ([], ["read"])
     assert seen and seen[0][0] == "MonsterHinderAura1" and seen[0][1] == 5
+
+
+def test_death_mods_say_where_they_are_read():
+    for mod in (models.KURGAL_MOD, models.FINAL_GASP_MOD):
+        lines, how = models.beast_mod_lines(mod, "Companion: X", 4, level=80)
+        assert lines == [] and "beast_life" in how[0] and "not read" not in how[0]
