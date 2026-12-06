@@ -48153,3 +48153,38 @@ def verisium_alt_extra(level: dict) -> float:
     """(COVU5, above) the further Verisium Infusions a Powered by Verisium cast grants on average (0-1) from its
     levelStats (alternate-aware); 0 without Advanced Thaumaturgy."""
     return min(1.0, max(0.0, number((level or {}).get(VERISIUM_ALT_EXTRA)) / 100))
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Arctic Howl's alternate quality
+# chance_for_exerted_attacks_to_not_reduce_count_% 1 a quality point (20% at 20; PoB act_str.lua 663 altQualityStats;
+# game GrantedEffectQualityStats AltStats). MECHB41's empowered_uses reads the stat only from a Warcry's SUPPORTS (the
+# bridge's supportStats: Tireless' 25%), so the Warcry's own alternate quality was never read, though the coverage
+# audit counted the stat covered by MECHB41's entry (skill: Tireless). The same reading as Tireless' on its Warcry: each
+# Empowered Attack that doesn't count leaves the count for another (n / (1 - p), chances added). Without Advanced
+# Thaumaturgy the stat is absent: 0. Hook (routed, rule 5; HOOKS.md): MECHB41's Assumptions.empowered_uses, after
+# `own_keep = ...`: own_keep += models.own_empower_keep(build, name).
+def own_empower_keep(build, name: str | None) -> float:
+    """(COVU5, above) the Empowering skill `name`'s own chance (%) not to count an Empowered Attack, from its
+    levelStats (alternate-aware); 0 without it."""
+    if not name:
+        return 0.0
+    rows = build.call("activeSkills", levelStats=[name])["skills"]
+    return max((min(100.0, max(0.0, number((r.get("levelStats") or {}).get(EMPOWER_KEEP_STAT))))
+                for r in rows or [] if r.get("name") == name and not r.get("disabled")), default=0.0)
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Toxic Domain's alternate quality
+# toxic_domain_buff_linger_duration_ms 100 a quality point (2 s at 20; PoB act_dex.lua 9364 altQualityStats, mapped to
+# nothing), "Effects of Toxic Bloom Linger on you for {0} seconds" (toxic_domain_statset_0 descriptions, ms to s). MECH-C's
+# Assumptions.bloom_share (you inside a Bloom: its placements a second x its duration, at most 1) then holds the effects
+# for duration + linger a placement. Moves the "while in the Bloom" readers: the +25% Skill costs (a cost: lower sustain)
+# and its Life regeneration (MECHC50). Pustules are taken inside all fight already (no change). Hook (routed, rule 5;
+# HOOKS.md): in bloom_share's loop, `duration = number(row.get("duration"))` -> + models.toxic_linger_seconds(build).
+TOXIC_LINGER_STAT = "toxic_domain_buff_linger_duration_ms"
+
+
+def toxic_linger_seconds(build) -> float:
+    """(COVU5, above) seconds Toxic Domain's Bloom effects linger on you after it ends (alternate quality); 0 without."""
+    rows = build.call("activeSkills", levelStats=["Toxic Domain"])["skills"]
+    return max((max(0.0, number((r.get("levelStats") or {}).get(TOXIC_LINGER_STAT))) / 1000
+                for r in rows or [] if r.get("name") == "Toxic Domain" and not r.get("disabled")), default=0.0)

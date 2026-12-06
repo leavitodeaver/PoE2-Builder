@@ -113,3 +113,23 @@ def test_verisium_alt_extra():
     assert models.verisium_alt_extra({models.VERISIUM_ALT_EXTRA: 20}) == 0.2
     assert models.verisium_alt_extra({}) == 0.0 and models.verisium_alt_extra(None) == 0.0
     assert models.verisium_alt_extra({models.VERISIUM_ALT_EXTRA: 300}) == 1.0
+
+
+def test_own_empower_keep():
+    class B:
+        def call(self, what, **kw):
+            return {"skills": [{"name": "Arctic Howl", "levelStats": {models.EMPOWER_KEEP_STAT: 20}},
+                               {"name": "Infernal Cry", "levelStats": {}}]}
+    assert models.own_empower_keep(B(), "Arctic Howl") == 20.0
+    assert models.own_empower_keep(B(), "Infernal Cry") == 0.0 and models.own_empower_keep(B(), None) == 0.0
+
+
+def test_toxic_linger_seconds():
+    class B:
+        def __init__(self, v):
+            self.v = v
+
+        def call(self, what, **kw):
+            return {"skills": [{"name": "Toxic Domain", "levelStats": self.v}]}
+    assert models.toxic_linger_seconds(B({models.TOXIC_LINGER_STAT: 2000})) == 2.0
+    assert models.toxic_linger_seconds(B({})) == 0.0
