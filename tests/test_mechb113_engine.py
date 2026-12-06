@@ -46,3 +46,20 @@ def test_mad_flight_hits_are_scored(engine):
     print("PROBE notes", notes)
     assert notes
     assert "Hits a flight" in notes[0]["basis"] or "no fight length" in notes[0]["basis"]
+
+
+def test_volcanic_fissure_counts_its_branches_at_a_melee_boss(engine):
+    """MECHB113 (R93-8): a Volcanic Fissure main reads number_of_branching_fissures 2 from PoB's levelStats, and the
+    Fissure note counts the branches (x3 for a plain use in melee)."""
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Volcanic Fissure", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Volcanic Fissure"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    search.settle()
+    notes = [x for x in search.assumptions.active if x["label"].startswith("Volcanic Fissure:")
+             and "Fissures a use" in x["label"]]
+    print("PROBE fissure notes", notes)
+    assert notes and "R93-8" in notes[0]["basis"]
