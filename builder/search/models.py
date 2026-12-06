@@ -14051,7 +14051,9 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                f"applications a cloud, up to your Poison limit {limit or 1:g}; R60-12, R67-1)"
                + (f" x {time_share:.0%} of the fight it's used" if time_share < 1 else "")
                + f" = {added:,.1f}, added beside it" if added > 0 else
-               f"its Poison takes {scale:.2f} applications a cloud (R67-1, up to your Poison limit {limit or 1:g})"
+               f"its Poison takes {scale:.2f} applications a cloud (R67-1, up to your Poison limit {limit or 1:g}); "
+               f"cutting the cloud's PoB-only Hits also lowers its Poison's stack count in PoB (its DpsMultiplier), as "
+               f"Gas Arrow's: this errs low, a small UNDERCOUNT (labelled; AUDIT62 A62-8)"
                if scored == no_hit else f"the {no_hit} set shows no Poison DPS here (none added)"))
     return mods, [note]
 
