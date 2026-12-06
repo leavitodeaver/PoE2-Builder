@@ -73,7 +73,8 @@
   title: "Ruzhan's Trap: its Hazard runes under the boss's footprint and each tornado's ticks (models.ruzhan_trap_factor; MECH83 scored 0)"
   kind: model
   model: skill_models
-  stats: ["fire_djinn_flame_rune_tick_rate_ms", "djinn_fire_rune_minimum_target_distance"]
+  stats: ["fire_djinn_flame_rune_tick_rate_ms", "djinn_fire_rune_minimum_target_distance", "fire_djinn_number_of_flame_runes_placed",
+          "fire_djinn_maximum_flame_runes_allowed"]
   skill: ["Ruzhan's Trap"]
   confidence: MEDIUM-LOW
   notes: >-
@@ -84,7 +85,9 @@
     steps on no rune); MECHB33 counts every other Hazard skill's hazards under the boss's footprint as set off at once, so
     the same here: 8 x ((r + 0.8) / 5)^2 runes a use, each a tornado of 4 s / 0.7 s = 5.7 hits (the tornado staying put,
     UNVERIFIED). Rows: the level-2 tick; 0 if the minimum target distance keeps runes 2 m clear of the target (its
-    meaning UNVERIFIED: a RESEARCH question). WAITS the hook (HOOKS.md).
+    meaning UNVERIFIED: a RESEARCH question). fire_djinn_number_of_flame_runes_placed 8 is the reader's rune count;
+    fire_djinn_maximum_flame_runes_allowed 21 caps nothing a lone boss reaches: 8 runes a use, one use every 8 s
+    (its cooldown), each rune 6 s, so at most 8 alive. WAITS the hook (HOOKS.md).
   sources: ["builder/search/models.py (RUZHAN_*, ruzhan_trap_factor)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua:1876-2010",
             "data/game-26650308/tables/GrantedEffectStatSets.json / GrantedEffectStatSetsPerLevel.json"]
   status: pending_hook
