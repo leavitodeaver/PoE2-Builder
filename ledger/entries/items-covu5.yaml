@@ -163,3 +163,17 @@
   sources: ["builder/search/models.py (ARCTIC_ARMOUR_ALT, mean_stages, arctic_armour_stage_armour)",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/new_new_arctic_armour.lua:29-46"]
   status: proposed
+
+- id: model-covu5-resonating-shield-alt-quality-stun
+  title: "Resonating Shield, alternate quality (Advanced Thaumaturgy) \"N% increased Stun Threshold while Channelling\" at the channelling share (models.own_channel_stun_texts)"
+  kind: model
+  model: channelling_lines
+  stats: ["stun_threshold_+%_while_channelling"]
+  skill: ["Resonating Shield"]
+  confidence: MEDIUM
+  notes: >-
+    COVU5 (coverage family 2). 5 a quality point (PoB altQualityStats; SkillStatMap maps nothing). MECHB53's
+    channelling_lines_model read only the build's lines, so the skill's own stat was unread; its line text now goes
+    through the same model with PoB counting none of it (value x the channelling share).
+  sources: ["builder/search/models.py (CHANNEL_STUN_ALT, own_channel_stun_texts, channelling_lines_model)"]
+  status: proposed

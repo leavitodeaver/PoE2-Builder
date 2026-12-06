@@ -168,3 +168,12 @@ def test_mean_stages():
 
 def test_arctic_armour_stage_armour_no_alt():
     assert models.arctic_armour_stage_armour({}, 0.25, {}) == ([], [])
+
+
+def test_own_channel_stun_texts():
+    rows = [{"name": "Resonating Shield", "levelStats": {models.CHANNEL_STUN_ALT: 100}}]
+    texts = models.own_channel_stun_texts(rows)
+    assert texts == ["100% increased Stun Threshold while Channelling"]
+    mods, notes = models.channelling_lines_model(texts, 0.4, False, "x")
+    assert len(mods) == 1 and abs(mods[0]["value"] - 40) < 1e-9 and notes
+    assert models.own_channel_stun_texts([{"name": "Resonating Shield", "levelStats": {}}]) == []

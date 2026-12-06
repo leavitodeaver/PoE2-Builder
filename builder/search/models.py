@@ -48305,3 +48305,23 @@ def arctic_armour_stage_armour(stats: dict, cooldown: float, level_stats: dict) 
         "basis": (f"Advanced Thaumaturgy: {per:g}% increased Armour per Stage (PoB reads none of it) x {held:.2f} Stages on "
                   f"the mean: one gained every {interval:g} s up to {top:g}, one lost per melee hit landing "
                   f"({losses:.3f} a second: {share:.0%} melee, {share_how}); with no melee hits {top:g} Stages")}]
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Resonating Shield's alternate quality
+# stun_threshold_+%_while_channelling 5 a quality point (100% at 20; PoB act_str.lua ResonatingShieldPlayer
+# altQualityStats; SkillStatMap has no entry for it). MECHB53's channelling_lines_model reads the build's "N% increased
+# Stun Threshold while Channelling" LINES (ModCache), so the skill's own stat counted as covered but was never read.
+# Read: the same line text, through the same model at the build's channelling share with PoB counting none of it
+# (pob_on False: + value x share, unconditioned). Without Advanced Thaumaturgy the stat is absent: nothing.
+RESONATING_SHIELD = "Resonating Shield"
+CHANNEL_STUN_ALT = "stun_threshold_+%_while_channelling"
+
+
+def own_channel_stun_texts(rows: list[dict]) -> list[str]:
+    """(COVU5, above) the line text for each enabled skill's own levelStats stun_threshold_+%_while_channelling."""
+    out = []
+    for row in rows or []:
+        pct = number((row.get("levelStats") or {}).get(CHANNEL_STUN_ALT))
+        if pct > 0 and not row.get("disabled"):
+            out.append(f"{pct:g}% increased Stun Threshold while Channelling")
+    return out

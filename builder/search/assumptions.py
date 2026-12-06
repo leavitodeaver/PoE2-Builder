@@ -8353,6 +8353,11 @@ class Assumptions:
             ch_mods, ch_notes = models.channelling_lines_model([e["text"] for e in source_lines], ch_share, ch_on,
                                                                ch_how, forbidden)
             hand_mods, hand_notes = hand_mods + ch_mods, hand_notes + ch_notes
+            if any(s.name == models.RESONATING_SHIELD for s in found):  # (COVU5: its own alternate-quality line)
+                rs_texts = models.own_channel_stun_texts(
+                    build.call("activeSkills", levelStats=[models.RESONATING_SHIELD])["skills"])
+                rs_mods, rs_notes = models.channelling_lines_model(rs_texts, ch_share, False, ch_how, forbidden)
+                hand_mods, hand_notes = hand_mods + rs_mods, hand_notes + rs_notes
         if any(g["name"] == "Crackling Barrier" for grp in build.groups() if grp.get("enabled") is not False
                for g in grp["gems"]):  # (MECHB99, GEM63's find: its skill-side Thorns at the channelling share)
             cb_rows = [r for r in build.call("activeSkills", supportStats=[models.CRACKLING_BARRIER_STAT])["skills"]
