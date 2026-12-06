@@ -41,9 +41,13 @@
     a pinnacle boss (the presets' adds are Normal), so the self-stab is the play; PoB scores no buff from it. Pool
     (UNVERIFIED which the self-stab draws): BEAST1's catalog mods rolling on an ordinary Rare (67), equally likely (R79-3);
     each mod's PlayerMonster twin stats as the player's lines (DamageGainAs<X>, CritChance, Accuracy, Speed,
-    PhysicalDamage, Ignite / Shock chance), averaged line by line (MEDIUM-LOW). Uptime: one stab before the fight, the
-    skill's own duration over the build's fight length (no flat rate). Rows: own auras (UNVERIFIED), all 91 mods, re-stab
-    in the fight. Not counted (lower): the all-damage-can flags, Armour Break, object / ground / burst mods, defences.
+    PhysicalDamage, Ignite / Shock chance, resistances, Life as ES, movement), averaged line by line (MEDIUM-LOW;
+    RESEARCH99 R99-1 keeps the uniform pool). The monster auras buff their owner (R99-2, MEDIUM: BuffTemplates target
+    list [1, 2], 1 = owner): in the headline at the player twin's values (Haste 25% / 25%, Physical Damage 40%,
+    Resistance 35%, ES 30% of Life); the keyword text's Haste 20% / 10% and ES 20% the lower row. Uptime: one stab before
+    the fight, the skill's own duration over the build's fight length (no flat rate). Rows: the lower aura values, all 91
+    mods, re-stab in the fight. Not counted (lower): the all-damage-can flags, Armour Break, object / ground / burst mods,
+    the armour / evasion ratio and leech stats.
   sources: ["builder/search/models.py (WHISPERS_STATS, whispers_pool, whispers_average, whispers_modifier_model)",
             "builder/data/beast_mods.json (BEAST1's catalog)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (RitualSacrificePlayer)",

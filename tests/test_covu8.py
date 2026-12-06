@@ -81,19 +81,22 @@ def test_whispers_needs_the_node():
 def test_whispers_pool_and_mean():
     pool = models.whispers_pool()
     assert len(pool) == 67 and len(models.whispers_pool(every=True)) == 91
-    mean = models.whispers_average(pool, {"stat"})
-    # four "gain 40% as extra" mods, one Increased Speed (30%), one +300% crit chance, over 67
+    mean = models.whispers_average(pool, {"stat", "ally_aura"})
+    # four "gain 40% as extra" mods, Increased Speed (30%) + Haste Aura (R99-2: the twin's 25%), +300% crit chance, over 67
     assert mean[("DamageGainAsFire", "BASE")] == pytest.approx(40 / 67)
-    assert mean[("Speed", "INC")] == pytest.approx(30 / 67)
+    assert mean[("Speed", "INC")] == pytest.approx((30 + 25) / 67)
     assert mean[("CritChance", "INC")] == pytest.approx(300 / 67)
-    assert ("PhysicalDamage", "INC") not in mean  # the aura: a row only
+    assert mean[("PhysicalDamage", "INC")] == pytest.approx(40 / 67)  # the aura buffs its owner (R99-2)
+    assert mean[("LifeGainAsEnergyShield", "BASE")] == pytest.approx((25 + 30) / 67)
+    lower = models.whispers_average(pool, {"stat", "ally_aura"}, twin=False)
+    assert lower[("Speed", "INC")] == pytest.approx((30 + 20) / 67)  # the keyword text's 20%: the lower row
 
 
 @pytest.mark.parametrize("duration,fight,uptime", [(82, 60, 1.0), (82, 164, 0.5), (0, 60, 0.0)])
 def test_whispers_uptime_from_the_build(duration, fight, uptime):
     mods, notes = models.whispers_modifier_model(WHISPERS, duration, 5, fight)
     speed = sum(m["value"] for m in mods if m["name"] == "Speed")
-    assert speed == pytest.approx(round(30 / 67 * uptime, 5), abs=1e-4)
+    assert speed == pytest.approx(round(55 / 67 * uptime, 5), abs=1e-4)
     assert notes[0]["entry"] == models.WHISPERS_ENTRY and "without it 0" in notes[0]["play"]
 
 

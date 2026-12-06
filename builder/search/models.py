@@ -48564,10 +48564,16 @@ def zealous_explode_model(texts: list[str], boss: str, armour: float, phys_reduc
 # keepable mods. Each mod's effect on the PLAYER is its twin's stats read as the player's own lines (WHISPERS_STATS, PoB
 # names checked in ModCache: DamageGainAs<X> BASE, CritChance / Accuracy / Speed / PhysicalDamage INC, EnemyIgnite /
 # ShockChance BASE). The expected value is the pool's LINEAR average: each line at its value / N (a mean of lines, not of
-# DPS: close for small shares; MEDIUM-LOW). Kinds "ally_aura" (Speed Aura 20%, Physical Damage Aura 40%) count only in a
-# row: whether the holder's own monster aura buffs the holder is UNVERIFIED. Not counted (labelled, lower): "all damage
-# can Ignite / Shock" flags (a flag can't be averaged), Armour Break (Shattering), every object / ground / burst / self_buff
-# mod (no stats to read: 0 in the mean, still in N), every defence.
+# DPS: close for small shares; MEDIUM-LOW). (RESEARCH99 R99-1, MEDIUM-LOW) the uniform ~67 pool stays the headline (the
+# data: 71 ordinary Rare mods at weight 1, less 6 Corrupted with no player twin, plus 3 twins outside ArchnemesisMods = 68;
+# no file names the self-stab's pool). (R99-2, MEDIUM) a monster aura gained this way DOES buff its owner (BuffTemplates'
+# target list [1, 2]: 1 = the owner, 2 = allies; "Other Allies Cannot Die" carries [2] alone), so the "ally_aura" mods are
+# in the HEADLINE at the player twin's Mod values (WHISPERS_TWIN_VALUES: Haste Aura +25% attack / cast and +25% movement,
+# Energy Shield Aura 30% of Life; Physical Damage Aura +40%, Resistance Aura +35% as the catalog); the catalog's (the
+# keyword text's / Minion1 rows') Haste 20% / 10% and ES 20% the LOWER row (which the owner reads: UNVERIFIED). Defence and
+# movement lines are applied too (not scored: DPS first). Not counted (labelled, lower): "all damage can Ignite / Shock"
+# flags (a flag can't be averaged), Armour Break (Shattering), the armour / evasion ratio and leech stats (no player
+# line), every object / ground / burst / self_buff mod (no stats to read: 0 in the mean, still in N).
 # THE UPTIME (no flat rate): one self-stab before the fight (its 5 s cast and 20% Life paid outside it), lasting the
 # skill's own duration (PoB's row for it, the build's duration modifiers in), over the build's own fight length (the boss
 # pool / Full DPS): min(1, duration / fight). Row: re-stab in the fight for full uptime, at its cast time per duration.
@@ -48586,6 +48592,21 @@ WHISPERS_STATS: dict[str, tuple[str, str, float]] = {  # twin stat -> (PoB name,
     "physical_damage_+%": ("PhysicalDamage", "INC", 1.0),
     "always_ignite": ("EnemyIgniteChance", "BASE", 100.0),
     "always_shock": ("EnemyShockChance", "BASE", 100.0),
+    "base_movement_velocity_+%": ("MovementSpeed", "INC", 1.0),
+    "base_resist_all_elements_%": ("ElementalResist", "BASE", 1.0),
+    "base_fire_damage_resistance_%": ("FireResist", "BASE", 1.0),
+    "base_cold_damage_resistance_%": ("ColdResist", "BASE", 1.0),
+    "base_lightning_damage_resistance_%": ("LightningResist", "BASE", 1.0),
+    "base_chaos_damage_resistance_%": ("ChaosResist", "BASE", 1.0),
+    "base_maximum_fire_damage_resistance_%": ("FireResistMax", "BASE", 1.0),
+    "base_maximum_cold_damage_resistance_%": ("ColdResistMax", "BASE", 1.0),
+    "base_maximum_lightning_damage_resistance_%": ("LightningResistMax", "BASE", 1.0),
+    "base_maximum_life_%_to_gain_as_total_energy_shield": ("LifeGainAsEnergyShield", "BASE", 1.0),
+}
+# (R99-2) the player twin's own Mod values where the catalog holds the keyword text's / Minion1 rows' lower ones
+WHISPERS_TWIN_VALUES: dict[str, dict[str, float]] = {
+    "MonsterIncreasedSpeedAura1": {"attack_and_cast_speed_+%": 25.0, "base_movement_velocity_+%": 25.0},
+    "MonsterEnergyShieldAura1": {"base_maximum_life_%_to_gain_as_total_energy_shield": 30.0},
 }
 
 
@@ -48597,15 +48618,18 @@ def whispers_pool(catalog: dict | None = None, every: bool = False) -> list[str]
                   if every or any(t == "default" and number(w) > 0 for t, w in m.get("spawn") or []))
 
 
-def whispers_average(pool: list[str], kinds: set[str], catalog: dict | None = None) -> dict[tuple[str, str], float]:
-    """(COVU8) {(PoB name, type): the pool's mean value} over `pool`, reading the twin stats of mods of `kinds`."""
+def whispers_average(pool: list[str], kinds: set[str], catalog: dict | None = None,
+                     twin: bool = True) -> dict[tuple[str, str], float]:
+    """(COVU8) {(PoB name, type): the pool's mean value} over `pool`, reading the twin stats of mods of `kinds`; `twin`:
+    the player twin's Mod values (WHISPERS_TWIN_VALUES, R99-2) over the catalog's."""
     mods = (catalog or beast_catalog())["mods"]
     total: dict[tuple[str, str], float] = {}
     for mod_id in pool:
         m = mods.get(mod_id) or {}
         if m.get("kind") not in kinds:
             continue
-        for stat, value in (m.get("twin_stats") or {}).items():
+        stats = {**(m.get("twin_stats") or {}), **(WHISPERS_TWIN_VALUES.get(mod_id, {}) if twin else {})}
+        for stat, value in stats.items():
             if stat in WHISPERS_STATS:
                 name, kind, per = WHISPERS_STATS[stat]
                 v = number(value[1] if isinstance(value, list) else value) * per
@@ -48624,9 +48648,9 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
         return [], []
     catalog = catalog or beast_catalog()
     pool, every = whispers_pool(catalog), whispers_pool(catalog, every=True)
-    mean = whispers_average(pool, {"stat"}, catalog)
-    aura = whispers_average(pool, {"stat", "ally_aura"}, catalog)
-    wide = whispers_average(every, {"stat"}, catalog)
+    mean = whispers_average(pool, {"stat", "ally_aura"}, catalog)  # (R99-2: the auras buff their owner)
+    lower = whispers_average(pool, {"stat", "ally_aura"}, catalog, twin=False)
+    wide = whispers_average(every, {"stat", "ally_aura"}, catalog)
     duration = max(number(duration), 0.0)
     if duration <= 0:
         uptime, up_how = 0.0, "Ritual Sacrifice has no duration in PoB's row: 0"
@@ -48647,9 +48671,11 @@ def whispers_modifier_model(lines: list[dict], duration: float, cast: float, fig
         "basis": (f"PoB scores no buff from the self-stab (0 before). No Rare corpse on a pinnacle boss, so the self-stab "
                   f"(20% of your Life) gives one random monster Modifier; the pool (UNVERIFIED which): the {len(pool)} that "
                   f"roll on an ordinary Rare, each equally likely, their player twins' stats averaged line by line (a "
-                  f"linear mean, MEDIUM-LOW) x the uptime ({up_how}). Rows: the holder's own monster auras too "
-                  f"(UNVERIFIED) {show(aura)}; the pool all {len(every)} keepable mods {show(wide)}; re-stab in the fight "
-                  f"for full uptime at {restab}. Not counted (lower): the 'all damage can Ignite / Shock' flags, Armour "
-                  "Break, object / ground / burst mods, every defence"),
+                  f"linear mean, MEDIUM-LOW; R99-1) x the uptime ({up_how}); the auras buff you, their owner (R99-2, "
+                  f"MEDIUM), at the player twin's values (Haste 25% / 25%, ES 30% of Life). Rows: the auras at the "
+                  f"keyword text's values (Haste 20% / 10%, ES 20%; which you get UNVERIFIED) {show(lower)}; the pool all "
+                  f"{len(every)} keepable mods {show(wide)}; re-stab in the fight for full uptime at {restab}. Not "
+                  "counted (lower): the 'all damage can Ignite / Shock' flags, Armour Break, object / ground / burst "
+                  "mods, the armour / evasion ratio and leech stats. Defence and movement lines are applied, not scored"),
         "play": (f"Self-stab with Ritual Sacrifice just before the boss (it costs 20% of Life, {cast:g} s): with it the "
                  f"expected {show(mean)}; without it 0")}]
