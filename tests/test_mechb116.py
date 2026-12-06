@@ -54,3 +54,8 @@ def test_the_storms_hits_for_the_bars_read_the_stay():
     rate, up, hits, _ = models.storm_rate_entry(0.25, 5.0, "x", 0.5)
     assert up == pytest.approx(1.25) and hits == pytest.approx(1.25 * 0.5 / models.STORM_INTERVAL)
     assert models.storm_rate_entry(0.25, 5.0, "x")[2] == pytest.approx(1.25 / models.STORM_INTERVAL)
+
+
+def test_the_storm_stay_switch_reads_the_old_reading(monkeypatch):
+    monkeypatch.setattr(models, "STORM_STAY", False)
+    assert models.storm_stay(BOSS, 1.8, 5.0)[:2] == (1.0, 1.0)

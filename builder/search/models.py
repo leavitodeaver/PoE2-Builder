@@ -30583,11 +30583,14 @@ STORM_RATES_ATTR = "storm_rates"
 # still (the old reading, x1), every move its mean length (moves="fixed"). Read for Tempest Caller's side storms
 # (tempest_caller_model), a storm main (granted_main_model) and the storms' hits for MECH-A's bars (storm_rate_entry).
 STORM_RADIUS = 1.8  # m (ElementalStormPlayer active_skill_base_area_of_effect_radius 18; PoB's radius read first)
+STORM_STAY = os.environ.get("POE2_STORM_STAY", "1") != "0"  # (POE2_STORM_STAY=0: the old reading, for probes)
 
 
 def storm_stay(boss: dict | None, radius: float, duration: float) -> tuple[float, float, str]:
     """(MECHB116, above) (the share of a storm's `duration` s the boss stays in its `radius` m, the every-move-its-mean-
     length row, how) for an Elemental Storm placed on the boss."""
+    if not STORM_STAY:
+        return 1.0, 1.0, "the boss taken to stay in each storm (POE2_STORM_STAY=0)"
     radius = radius if radius > 0 else STORM_RADIUS
     duration = duration if duration > 0 else STORM_DURATION
     stay, how = bosses.stay_share(boss, radius, duration)
