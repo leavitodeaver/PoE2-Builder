@@ -2333,8 +2333,9 @@ class Gems:
                 self.resolve()
         return best
 
-    def relevel_added(self) -> bool:
-        """Raise every skill and meta gem the search added (persistent skills, Blasphemy and its Curse, meta gems and their
+    def relevel_added(self, every: bool | None = None) -> bool:
+        """(`every`: GEM64's every-gem payable mode, RELEVEL_ALL when None; SEARCH65: the finished build's relevel asks
+        for it, inner.RELEVEL_FINISH) Raise every skill and meta gem the search added (persistent skills, Blasphemy and its Curse, meta gems and their
         spells, Marks, Mirages, the roar, a totem meta in the main group) to the highest gem level the attributes and
         character level allow now: each went in at the level usable then, and a Ferocious Roar added at level 5 on a bare
         build was too weak to break the boss's Armour. Supports keep theirs. One group at a time, kept if the build
@@ -2344,19 +2345,20 @@ class Gems:
         build = self.build
         spare_floor = max(0, self.ctx.request.floors.spare_spirit or 0)
         improved = False
+        every = RELEVEL_ALL if every is None else every
         for group in build.groups():
             if group["fromItem"]:
                 if not (group["gems"] and (group["gems"][0]["name"] in GRANTED_METAS
                                            or group["gems"][0]["name"] in models.META_GEMS)):
                     continue
                 raise_ = [i for i, g in enumerate(group["gems"]) if i and not g["support"]]  # (not the granted gem)
-            elif group["label"] in ADDED_LABELS or RELEVEL_ALL:
+            elif group["label"] in ADDED_LABELS or every:
                 raise_ = [i for i, g in enumerate(group["gems"]) if not g["support"]]
             elif group["main"]:
                 raise_ = [i for i, g in enumerate(group["gems"]) if g["name"] in models.TOTEM_METAS]
             else:
                 continue
-            if RELEVEL_ALL:  # (GEM64) one gem at a time, at the highest level the build can pay for
+            if every:  # (GEM64) one gem at a time, at the highest level the build can pay for
                 improved = self._relevel_paid(group, raise_, spare_floor) or improved
                 continue
             old = [{"name": g["name"], "level": g["level"], "quality": g["quality"], "enabled": g["enabled"]}
