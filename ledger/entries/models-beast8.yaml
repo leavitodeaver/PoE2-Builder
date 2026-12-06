@@ -164,7 +164,7 @@
   status: proposed
 
 - id: gem-stat-beast8-other-targets-only
-  title: "Behaviour stats read as acting on OTHER enemies or terrain, 0 on one boss: Lightning Spear's split copies in its Lightning Bolts set and its terrain splits (0 the lower reading: a terrain split may target the boss, UNVERIFIED, RESEARCH98 R98-3), Soaring Midnight's projectile modifiers turned into Pierce (Herald of Plague's Hinder moved to model-beast11-herald-plague-hinder, AUDIT62 A62-40)"
+  title: "Behaviour stats read as acting on OTHER enemies or terrain, 0 on one boss: Lightning Spear's split copies in its Lightning Bolts set and its terrain splits (0, MEDIUM-LOW: RESEARCH98 R98-3, one split at the boss only within 6 m on a Frenzy-charged throw, ~0.01 extra hits a charged throw at most), Soaring Midnight's projectile modifiers turned into Pierce (Herald of Plague's Hinder moved to model-beast11-herald-plague-hinder, AUDIT62 A62-40)"
   kind: gem_stat
   match: '^(lightning_spear_additional_number_to_split_when_charged|projectiles_can_split_from_terrain|modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces)$'
   replace: []
@@ -185,6 +185,10 @@
     projectiles_can_split_from_terrain (Spear set): a spear that hits a wall splits; one aimed at the boss hits the boss.
     (BEAST11, AUDIT62 A62-41: a projectile that hits TERRAIN hit no enemy, so the boss is an eligible target of its
     splits; how often in a pinnacle arena is UNVERIFIED (RESEARCH98 R98-3): 0 is the lower reading, not a proof.)
+    (BEAST12, RESEARCH99's answer to R98-3, the manager 04:48: the stat is LIGHTNING SPEAR's (Soaring Midnight has
+    'cannot split'); a spear hitting a wall can aim one split at the boss only within 6 m and only on a Frenzy-charged
+    throw; Lightning Spear throws ONE spear (extra projectiles add bolts only), so no spear from extra projectiles
+    misses and splits back: 0 stays, MEDIUM-LOW, ~0.01 extra hits a charged throw at most.)
     modifiers_to_number_of_projectiles_instead_apply_to_number_of_targets_projectile_pierces (Soaring Midnight,
     Nightfall's shield throw): "+N Projectiles" lines raise its Pierce target count instead; it already Pierces 3 targets
     (models.py ~25938, return_model), and one boss is pierced once (KeywordPopups Pierce / Chain: a target once), so no
