@@ -58,7 +58,9 @@
     or stat in the catalog: nothing to read. Crystalline Barrier: a wall of crystal mines every 15 s (its 15 s
     cooldown), each mine 218-327 Physical in 1.9 m; the mine count and whether the boss sets more than one off aren't in
     the data: one mine a wall on the boss would be ~18 a second (a lower bound, not counted: the boss setting mines off
-    at all is UNVERIFIED). Each well under 0.1% of a boss build's DPS.
+    at all is UNVERIFIED). Size (corrected, AUDIT62 A62-7: the old "each well under 0.1%" contradicted these numbers):
+    ~100 + ~18 a second is ~0.1-0.5% of a 25,000-100,000 DPS build, and only where a request names one of these mods
+    (UNVERIFIED rates); in a search's own beast choice they never appear (spawn weight 0), so 0 there either way.
   sources: ["builder/data/beast_mods.json (MonsterAbyssPustuleGround1, MonsterAbyssFactionRunes, MonsterAbyssalCrystalMineWall1)",
             "builder/search/models.py (beast_mod_lines' object kind, beast_pool_ids)"]
   status: proposed
