@@ -66,3 +66,65 @@
             "vendor PoB src/Data/Skills/sup_int.lua (SupportCrystallineShardsPlayer)", "game 26650308 KeywordPopups Impale"]
   test_in_game: "Glacial Bolt + Crystalline Shards, then a crossbow attack: does the bolt hit after a wall explosion deal more Physical damage?"
   status: proposed
+
+- id: gem70-display-aim-push-flags
+  title: "Display, aiming, turning, visual-variation and pushiness flags on skills: they move no number in a boss fight (70 stats here, 2 more in gem70-aim-flags-scoped; PoB maps 13 of them as Display Only and reads none of the rest)"
+  kind: gem_stat
+  match: '^(active_skill_show_crush_range|active_skill_show_overload_range|active_skill_show_stars_aligned|skill_show_tempest_bell_on_staff|dps_display_statset_index|frozen_locus_crystal_display_stat|shield_wall_segment_display_stat|sandstorm_swipe_display|skill_display_projectile_total_is_limit|active_skill_display_aegis_variation|poison_vine_arrow_visual_max_poison|monster_projectile_variation|armour_broken_skill_event_variation|precise_cursor_targeting_uses_contact_point_height_offset|should_use_additive_aiming_animation|action_do_not_face_target|active_skill_facing_angle_turn_duration_ms|active_skill_override_turn_duration_ms|override_turn_duration_ms|console_do_not_cancel_from_turn_angle|melee_defer_damage_prediction|cascade_attack_ease_in_exponent_%|projectile_ballistic_angle_from_reference_event|projectile_ballistic_angle_from_target_distance|projectile_maximum_downwards_angle_degrees|ice_fragments_initial_firing_angle_override|crossbow_barrage_recoil_target_location_override|disangage_autotargeting_angle_%|dodge_roll_additional_pathfinder_pushiness_modifier|shield_charge_pushiness_\+_while_decelerating|shield_charge_pushiness_\+_while_fully_charged|tornado_pushiness|active_skill_on_start_gain_pushiness_\+|quality_display_active_skill_base_area_of_effect_radius_is_gem|quality_display_base_skill_effect_duration_is_gem|quality_display_base_number_of_crossbow_bolts_is_gem|quality_display_base_totem_duration_is_gem|quality_display_base_number_of_projectiles_is_gem|quality_display_active_skill_base_secondary_area_of_effect_radius_is_gem|quality_display_active_skill_ground_effect_area_of_effect_\+%_final_per_second_max_is_gem|quality_display_active_skill_pins_as_though_dealt_damage_\+%_final_is_gem|quality_display_ember_fusilade_is_gem|quality_display_herald_of_blood_is_gem|quality_display_lingering_mirage_is_gem|quality_display_sandstorm_swipe_is_gem|quality_display_active_skill_damage_\+%_final_vs_immobilised_enemies_is_gem|quality_display_active_skill_required_number_of_combo_stacks_is_gem|quality_display_arsonist_is_gem|quality_display_barrage_is_gem|quality_display_base_number_of_remove_spear_mines_allowed_is_gem|quality_display_contagion_is_gem|quality_display_earthquake_is_gem|quality_display_earthshatter_is_gem|quality_display_exsanguinate_beam_targets_is_gem|quality_display_freezing_mark_is_gem|quality_display_gathering_storm_is_gem|quality_display_ghost_dance_is_gem|quality_display_herald_of_ash_burning_%_overkill_damage_per_minute_is_gem|quality_display_lightning_arrow_is_gem|quality_display_lingering_illusion_is_gem|quality_display_mana_tempest_is_gem|quality_display_permafrost_shard_damage_\+%_final_after_1_second_is_gem|quality_display_rapid_shot_maximum_num_of_stacks_is_gem|quality_display_shield_wall_is_gem|quality_display_spear_puncture_is_gem|quality_display_supercharged_slam_is_gem|quality_display_tornado_shot_is_gem|quality_display_trinity_is_gem|quality_display_warding_steel_is_gem|quality_stat_elemental_power_elemental_damage_\+%_final_per_power_charge_is_gem)$'
+  replace: []
+  stats: ["active_skill_show_crush_range", "active_skill_show_overload_range", "active_skill_show_stars_aligned", "skill_show_tempest_bell_on_staff", "dps_display_statset_index", "frozen_locus_crystal_display_stat", "shield_wall_segment_display_stat", "sandstorm_swipe_display", "skill_display_projectile_total_is_limit", "active_skill_display_aegis_variation", "poison_vine_arrow_visual_max_poison", "monster_projectile_variation", "armour_broken_skill_event_variation", "precise_cursor_targeting_uses_contact_point_height_offset", "should_use_additive_aiming_animation", "action_do_not_face_target", "active_skill_facing_angle_turn_duration_ms", "active_skill_override_turn_duration_ms", "override_turn_duration_ms", "console_do_not_cancel_from_turn_angle", "melee_defer_damage_prediction", "cascade_attack_ease_in_exponent_%", "projectile_ballistic_angle_from_reference_event", "projectile_ballistic_angle_from_target_distance", "projectile_maximum_downwards_angle_degrees", "ice_fragments_initial_firing_angle_override", "crossbow_barrage_recoil_target_location_override", "disangage_autotargeting_angle_%", "dodge_roll_additional_pathfinder_pushiness_modifier", "shield_charge_pushiness_+_while_decelerating", "shield_charge_pushiness_+_while_fully_charged", "tornado_pushiness", "active_skill_on_start_gain_pushiness_+", "quality_display_active_skill_base_area_of_effect_radius_is_gem", "quality_display_base_skill_effect_duration_is_gem", "quality_display_base_number_of_crossbow_bolts_is_gem", "quality_display_base_totem_duration_is_gem", "quality_display_base_number_of_projectiles_is_gem", "quality_display_active_skill_base_secondary_area_of_effect_radius_is_gem", "quality_display_active_skill_ground_effect_area_of_effect_+%_final_per_second_max_is_gem", "quality_display_active_skill_pins_as_though_dealt_damage_+%_final_is_gem", "quality_display_ember_fusilade_is_gem", "quality_display_herald_of_blood_is_gem", "quality_display_lingering_mirage_is_gem", "quality_display_sandstorm_swipe_is_gem", "quality_display_active_skill_damage_+%_final_vs_immobilised_enemies_is_gem", "quality_display_active_skill_required_number_of_combo_stacks_is_gem", "quality_display_arsonist_is_gem", "quality_display_barrage_is_gem", "quality_display_base_number_of_remove_spear_mines_allowed_is_gem", "quality_display_contagion_is_gem", "quality_display_earthquake_is_gem", "quality_display_earthshatter_is_gem", "quality_display_exsanguinate_beam_targets_is_gem", "quality_display_freezing_mark_is_gem", "quality_display_gathering_storm_is_gem", "quality_display_ghost_dance_is_gem", "quality_display_herald_of_ash_burning_%_overkill_damage_per_minute_is_gem", "quality_display_lightning_arrow_is_gem", "quality_display_lingering_illusion_is_gem", "quality_display_mana_tempest_is_gem", "quality_display_permafrost_shard_damage_+%_final_after_1_second_is_gem", "quality_display_rapid_shot_maximum_num_of_stacks_is_gem", "quality_display_shield_wall_is_gem", "quality_display_spear_puncture_is_gem", "quality_display_supercharged_slam_is_gem", "quality_display_tornado_shot_is_gem", "quality_display_trinity_is_gem", "quality_display_warding_steel_is_gem", "quality_stat_elemental_power_elemental_damage_+%_final_per_power_charge_is_gem"]
+  confidence: MEDIUM
+  notes: >-
+    Each found by stat index in game 26650308 (scratch/gem70/where.py): every one sits only on skill stat sets (no Mods
+    row, no PassiveSkills / SoulCoreStats row), and none has a stat-description text of its own (PoB's StatDescriptions,
+    generated from the game's .csd: hidden stats), so no build line can change them. PoB reads none (grep over vendor
+    Modules/*.lua and Data/SkillStatMap.lua; 13 quality_display_*_is_gem are in SkillStatMap with "-- Display Only" and
+    nothing else). The groups and why no number moves:
+    (1) quality_display_*_is_gem (33) and quality_stat_elemental_power_elemental_damage_+%_final_per_power_charge_is_gem:
+    flags telling the gem tooltip to show what its quality changes; the quality's own effect is a separate stat in the
+    gem's quality table (read by PoB / the models where it counts), never these flags.
+    (2) *_show_* / *_display* / visual / variation: active_skill_show_crush_range (draws the Crush range),
+    active_skill_show_overload_range (Moment of Vulnerability's visages: a display stat, MECH100's check, models.py
+    electrocute_primed's note), active_skill_show_stars_aligned, skill_show_tempest_bell_on_staff, dps_display_statset_index
+    (which set the tooltip's DPS uses), frozen_locus_crystal_display_stat, shield_wall_segment_display_stat,
+    sandstorm_swipe_display, skill_display_projectile_total_is_limit, active_skill_display_aegis_variation,
+    poison_vine_arrow_visual_max_poison, siege_cascade_visual_fall_time_delay_% (the falling visual's delay, not the hit's
+    timing), monster_projectile_variation and armour_broken_skill_event_variation (which visual / sound variant plays).
+    (3) aiming, facing and turning: precise_cursor_targeting_uses_contact_point_height_offset,
+    should_use_additive_aiming_animation, action_required_target_facing_angle_tolerance_degrees, action_do_not_face_target,
+    active_skill_facing_angle_turn_duration_ms, active_skill_override_turn_duration_ms, override_turn_duration_ms,
+    console_do_not_cancel_from_turn_angle (controller), melee_defer_damage_prediction (client hit prediction),
+    cascade_attack_ease_in_exponent_% (the shape of Glacial Cascade's spike timing, not its length),
+    projectile_ballistic_angle_from_reference_event / _from_target_distance, projectile_maximum_downwards_angle_degrees,
+    ice_fragments_initial_firing_angle_override, crossbow_barrage_recoil_target_location_override,
+    disangage_autotargeting_angle_%: how the character aims or turns toward a target; against one boss the player already
+    faces and aims at, no hit or use is added or lost (a turn before a use would add time only when turning away from the
+    boss: not a play the fight asks for; LOW-MEDIUM).
+    (4) pushiness (dodge_roll_additional_pathfinder_pushiness_modifier, shield_charge_pushiness_+_while_decelerating /
+    _while_fully_charged, tornado_pushiness, active_skill_on_start_gain_pushiness_+): how strongly the character or object
+    pushes through other bodies while moving (crowds of monsters); a lone boss isn't pushed (MEDIUM-LOW: no text).
+    None of these is "monster-only" or "unused": they are real skill flags with no effect on the numbers the tool computes
+    (checked: the stat-index search above; poe2db not checked: the second source is PoB's own Display Only marks for group
+    (1) and UNVERIFIED for the rest).
+  sources: ["game 26650308 Stats / Mods / PassiveSkills / SoulCoreStats / GrantedEffectStatSets (scratch/gem70/where.py)",
+            "vendor PoB src/Data/SkillStatMap.lua (quality_display_*: Display Only)", "vendor PoB src/Data/StatDescriptions"]
+  test_in_game: "Not needed: display and aiming flags."
+  status: proposed
+
+- id: gem70-aim-flags-scoped
+  title: "Two aiming / visual flags whose Artillery copy GEM5's entry already covers: the same reading for their other skills"
+  kind: gem_stat
+  match: '^(siege_cascade_visual_fall_time_delay_%|action_required_target_facing_angle_tolerance_degrees)$'
+  replace: []
+  stats: ["siege_cascade_visual_fall_time_delay_%", "action_required_target_facing_angle_tolerance_degrees"]
+  skill: [Siege Cascade, Armour Piercing Rounds, Ballista Bolt, Cluster Grenade, Crossbow Shot, Explosive Grenade, Explosive Shot, Flash Grenade, Fragmentation Rounds, Galvanic Shards, Gas Grenade, Glacial Bolt, Grenade, Hailstorm Rounds, High Velocity Rounds, Ice Shards, Incendiary Shot, Oil Grenade, Permafrost Bolts, Plasma Blast, Rapid Shot, Shockburst Rounds, Stormblast Bolts, Voltaic Grenade, Wing Blast]
+  confidence: MEDIUM
+  notes: >-
+    As gem70-display-aim-push-flags (groups 2 and 3): siege_cascade_visual_fall_time_delay_% is the falling visual's
+    delay (not the hit's timing), action_required_target_facing_angle_tolerance_degrees how closely the character must
+    face its target before the action; against one boss the player already faces, no hit or use moves. Only on skill
+    stat sets (game 26650308, scratch/gem70/where.py), no text, PoB reads neither. Their Artillery copies are GEM5's
+    model-gem5-artillery-totem (scoped [Artillery]), so this entry is scoped to the other carriers (vendored PoB data).
+  sources: ["game 26650308 Stats / Mods / GrantedEffectStatSets (scratch/gem70/where.py)", "vendor PoB src/Data/Skills"]
+  test_in_game: "Not needed."
+  status: proposed
