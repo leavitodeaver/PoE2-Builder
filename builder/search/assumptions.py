@@ -2909,7 +2909,7 @@ def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill
         place = {"melee": melee, "range": models.TOTEM_MELEE_REACH if melee else 30.0}
         catch = None if melee else models.TOTEM_NEAR_YOU
         rate, how = boss_kills(defence, life, 0.0, place, skill_name, name, slow, catch=catch, player=player,
-                               split=split)
+                               split=split, minion=False)  # (MECHB112: a totem, not a minion)
         where = ("a Melee totem round the boss at its reach" if melee else
                  "placed beside you (a 3 m disc round you, MEDIUM-LOW)")
         out[skill_name] = (rate, f"{life:,.0f} Life{life_how}, {where}, " + ("its main-skill defences" if main_totem else

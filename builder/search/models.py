@@ -42146,12 +42146,13 @@ BONE_OFFERING_THRESHOLD = "bone_offering_hit_threshold_%_of_maximum_life"
 _SHIELD_NOW = [1.0, 0.0, 0.0]  # (the walk's state while one shielded call runs: taken multiplier, threshold, seconds)
 
 
-def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield):
+def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield, minion=True):
     """minion_boss_kills with Bone Offering's shield on (BONE_OFFERING's note): hits x shield[1], hits over shield[2]
     absorbed once a shield[3] s."""
     _SHIELD_NOW[:] = [max(number(shield[1]), 0.0), max(number(shield[2]), 0.0), max(number(shield[3]), 1e-6)]
     try:
-        return minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed)
+        return minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
+                                 minion=minion)
     finally:
         _SHIELD_NOW[:] = [1.0, 0.0, 0.0]
 
@@ -42300,11 +42301,48 @@ def with_guard(defence: dict | None, amount: float) -> dict:
     return out
 
 
+# BOSS_MINION_PENALTY: boss skills that hit player minions harder or softer (MECHB112; MECH138's GAP via the manager
+# 5 Dec 17:46: "boss
+# skills' monster_penalty_against_minions_damage_+%_final_vs_player_minions (MAASExecutionerBoss 40,
+# MAASGiantSnakeBossSweep* 200) raise boss hits on YOUR minions"). The stat (no description text: an internal final
+# multiplier, "+%_final" = (1 + N / 100) more / less damage against player minions) sits on ~400 monster stat sets
+# (game 26650308 GrantedEffectStatSets constant stats; from -85 to +600) and on the monster Mods MonsterDamageVersusPlayer
+# Minions20-40 (scratch/mechb110/evid.py; PoB names it nowhere: never applied). Per preset skill row
+# (boss_skill_hits.json's GrantedEffect id -> its StatSet + AdditionalStatSets, constant and per-level stats:
+# scratch/mechb112/gen_penalty.py) in builder/data/boss_minion_penalty.json: the King in the Mists' vine cascade x4 /
+# spell projectile x5, Xesht's / the King's / the Trialmaster's unique melee x2, Arbiter of Ash's fire melee x2, the
+# Aberration's mortar x1.4, Atziri's blood spear pulse x1.5; Olroth's slam and aftershocks x0.5 / x0.3, the
+# Trialmaster's spear nova / omega explosion / tether spike x0.5. Applied to every boss hit on a minion in
+# minion_boss_kills (its Life walk, Bone Offering's thresholds, Offering spikes), not on a totem (`minion` False:
+# totems are not minions, UNVERIFIED that the stat skips them; the lower reading of their deaths kept, as before).
+# Whether the bosses' own monster Mods carry MonsterDamageVersusPlayerMinions* is UNVERIFIED (MonsterVarieties not
+# extracted): not applied. The type of "+%_final" read as a plain more / less multiplier (MEDIUM: the game's _final
+# convention).
+_BOSS_MINION_PENALTY: dict | None = None
+
+
+def boss_minion_penalty(preset: str) -> dict[str, float]:
+    """(MECHB112) {boss skill row id: its damage +% (final) against player minions} for preset `preset`."""
+    global _BOSS_MINION_PENALTY
+    if _BOSS_MINION_PENALTY is None:
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parent.parent / "data" / "boss_minion_penalty.json"
+        try:
+            _BOSS_MINION_PENALTY = json.loads(path.read_text(encoding="utf-8"))["presets"]
+        except OSError:
+            _BOSS_MINION_PENALTY = {}
+    return _BOSS_MINION_PENALTY.get(preset, {})
+
+
 def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | None, name: str, boss: str | None,
                       slow: float = 1.0, catch: float | str | None = MINION_CATCH, player: float | None = None,
                       split: float = 0.5, routed: tuple[float, float] | None = None,
-                      shield: tuple[float, float, float, float] | None = None) -> tuple[float, str]:
+                      shield: tuple[float, float, float, float] | None = None, minion: bool = True
+                      ) -> tuple[float, str]:
     """(one minion's deaths a second to the boss's hits, how) for minion skill `name` (see MINION_CATCH's note).
+    `minion` (MECHB112, BOSS_MINION_PENALTY's note): the boss skills' damage against player minions applies (False for
+    a totem).
     `shield` (MECHB109, BONE_OFFERING_SHIELD's note): (the share of the fight it is shielded, the multiplier on its hit
     damage taken while shielded, the hit size in its Life above which the first hit a shield is absorbed, the seconds a
     shield lasts): the rate is the shielded and unshielded walks weighted by that share.
@@ -42319,9 +42357,10 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     flat = catch if isinstance(catch, (int, float)) else None
     if shield is not None and pool > 0 and min(number(shield[0]), 1.0) > 0:  # (MECHB109: Bone Offering's shield)
         up = min(number(shield[0]), 1.0)
-        plain, plain_how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed)
+        plain, plain_how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
+                                             minion=minion)
         guarded, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                     shield)
+                                     shield, minion)
         rate = up * guarded + (1 - up) * plain
         return rate, (f"{plain_how}; shielded {up:.0%} of the fight by Bone Offering (hits x{number(shield[1]):.2f}, the "
                       f"first hit over {number(shield[2]):,.0f} a shield absorbed, a shield every {number(shield[3]):g} s): "
@@ -42363,9 +42402,11 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         mean = sum(covers.values()) / len(covers) if covers else 0.0
         lethal, chip, reach, kinds, walk = 0.0, 0.0, 0.0, {}, {}
         big: dict[float, float] = {}  # (MECHB109: hits over Bone Offering's threshold while shielded)
+        against = boss_minion_penalty(preset) if minion else {}  # (MECHB112: BOSS_MINION_PENALTY's note)
         for row in rows:
             hit = sum(_minion_hit_taken(defence, kind, raw * boss_hits.part_factor(kind, origin))
                       for kind, (raw, origin) in row["hit"].items())
+            hit *= max(1.0 + number(against.get(row["id"])) / 100.0, 0.0)
             land = (1 - evade) * (1 - block) if row.get("kind") == "Attack" else (1 - spell_block)
             what = (areas.get(row["id"]) or {}).get("kind", "unread")
             if flat is not None:

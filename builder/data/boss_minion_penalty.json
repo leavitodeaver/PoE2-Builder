@@ -1,0 +1,41 @@
+{
+ "_source": "MECHB112 scratch/mechb112/gen_penalty.py over game 26650308 (GrantedEffects StatSet + AdditionalStatSets: monster_penalty_against_minions_damage_+%_final_vs_player_minions, constant and per-level); one value per boss_skill_hits.json row id",
+ "presets": {
+  "Arbiter of Ash": {
+   "MASDemonClawBossFire": 100
+  },
+  "Xesht, We That Are One": {
+   "MeleeAtAnimationSpeedUnique": 100
+  },
+  "The King in the Mists": {
+   "GAVoodooKingVineCascadeBig": 300,
+   "GAVoodooKingVineCascadeSmall": 100,
+   "GAVoodooKingVineSlam": 100,
+   "GSVoodooKingBugBombImpact": 100,
+   "GSVoodooKingSporeExplode": 120,
+   "MPSVoodooKing2SpellProjectile": 400,
+   "MPSVoodooKing3SpellProjectile": 60,
+   "MeleeAtAnimationSpeedUnique": 100
+  },
+  "Olroth, Origin of the Fall": {
+   "EDSOlrothGroundSlamAftershockLarge": -70,
+   "EDSOlrothGroundSlamAftershockSmall": -70,
+   "GAOlrothGroundSlamInitial": -50
+  },
+  "The Aberration": {
+   "MSSCyclopsSpiderMortar": 40
+  },
+  "Atziri, the Red Queen": {
+   "MPSAtziriBloodSpearPulse": 50
+  },
+  "Atziri, the Fell Serpent": {
+   "MPSAtziriBloodSpearPulse": 50
+  },
+  "The Trialmaster": {
+   "GATheTrialMasterBossGroundSpearNova": -50,
+   "GSTrialMasterBossOmegaProjectileExplode": -50,
+   "MeleeAtAnimationSpeedUnique": 100,
+   "TrialmasterTetherSpike": -50
+  }
+ }
+}

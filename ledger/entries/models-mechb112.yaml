@@ -28,3 +28,26 @@
   sources: ["builder/search/models.py (OFFERING_SPIKE_ENTRY's note, pob_minion_level, offering_spike_life, offering_uptime, offering_spike_model; lust_for_sacrifice_model's spikes)",
             "builder/search/assumptions.py (offering_spike_uptimes; minion_boss_kill_rates' Bone shield share)"]
   status: proposed
+
+- id: model-mechb112-boss-minion-penalty
+  title: "Boss skills' extra (or reduced) damage against player minions: monster_penalty_against_minions_damage_+%_final_vs_player_minions per preset skill in minion_boss_kills (MECH138's GAP; PoB never applies it)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["monster_penalty_against_minions_damage_+%_final_vs_player_minions"]
+  confidence: MEDIUM
+  notes: >-
+    The stat (no description text; a "+%_final" multiplier) sits on ~400 monster stat sets (game 26650308
+    GrantedEffectStatSets constant stats, -85 to +600) and the monster Mods MonsterDamageVersusPlayerMinions20-40
+    (scratch/mechb110/evid.py; PoB src names it nowhere). Each preset row of boss_skill_hits.json takes its
+    GrantedEffect's StatSet + AdditionalStatSets value (scratch/mechb112/gen_penalty.py) into
+    builder/data/boss_minion_penalty.json: The King in the Mists (vine cascade x4, spell projectile x5, others x2-x2.2,
+    one x1.6), Xesht / the Trialmaster unique melee x2, Arbiter of Ash fire melee x2, the Aberration mortar x1.4,
+    Atziri blood spear pulse x1.5; Olroth's slam x0.5 and aftershocks x0.3, the Trialmaster's nova / omega explosion /
+    tether spike x0.5. Applied to every boss hit on a minion (the Life walk, Bone Offering's thresholds, Offering
+    spikes, zombies), not on totems (UNVERIFIED that totems are spared: kept as before). UNVERIFIED: whether the
+    bosses' own monster Mods carry MonsterDamageVersusPlayerMinions* (MonsterVarieties not extracted). Builds it moves:
+    minion builds against those presets (more deaths on the King, Xesht, Arbiter of Ash, Trialmaster melee, Atziri,
+    the Aberration; fewer on Olroth): minion damage alive-share, on-death readers.
+  sources: ["builder/search/models.py (BOSS_MINION_PENALTY note, boss_minion_penalty, minion_boss_kills' minion)",
+            "builder/data/boss_minion_penalty.json", "builder/search/assumptions.py (totem_boss_kills: minion=False)"]
+  status: proposed

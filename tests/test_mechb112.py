@@ -98,3 +98,23 @@ def test_spike_uptimes_from_the_build_with_utmost_offering():
     got_safe = offering_spike_uptimes(safe, found, Assumptions(safe).minion_rows(found), None)["Pain Offering"]
     assert got_safe["up"] >= got["up"] and "Utmost Offering" in got_safe["how"]
     assert offering_spike_uptimes(build, found[:1], {}, None) == {}
+
+
+# --- (MECHB112) boss skills' damage against player minions (models.boss_minion_penalty) ---
+
+def test_the_penalty_data_holds_the_game_values():
+    king = models.boss_minion_penalty("The King in the Mists")
+    assert king["GAVoodooKingVineCascadeBig"] == 300 and king["MPSVoodooKing2SpellProjectile"] == 400
+    assert models.boss_minion_penalty("Olroth, Origin of the Fall")["GAOlrothGroundSlamInitial"] == -50
+    assert models.boss_minion_penalty("no such boss") == {}
+
+
+def test_boss_hits_on_minions_read_the_penalty_but_not_on_totems(monkeypatch):
+    place = {"melee": True, "range": 12.0}
+    boss = "The King in the Mists"
+    args = ({}, 20000.0, 0.0, place, "Skeletal Warrior Minion", boss, 1.0, 1.0, 3.0, 0.0)
+    with_it = models.minion_boss_kills(*args)[0]
+    totem = models.minion_boss_kills(*args, minion=False)[0]
+    monkeypatch.setattr(models, "_BOSS_MINION_PENALTY", {})
+    without = models.minion_boss_kills(*args)[0]
+    assert with_it > without and totem == pytest.approx(without)
