@@ -33386,8 +33386,8 @@ def totem_deaths(skills: list[Skill], main: Skill | None, rates: dict[str, dict]
         gone = number((leave or {}).get(name))
         if gone > 0:  # (MECHB99, A55-4) re-placed at the boss when it walks out of reach, too
             expiry += gone
-            deaths, how = expiry, (f"{kept:g} up, each lasting {lasts:.2f} s, re-placed as it expires, + {gone:.3f}/s "
-                                   f"re-placed when the boss walks out of reach (totem_reach_model): {expiry:.3f}/s")
+            deaths, how = expiry, (f"{how}; + {gone:.3f}/s re-placed when the boss walks out of reach "
+                                   f"(totem_reach_model): {expiry:.3f}/s")  # (MECHB115: keeps the boss-kill reading)
             if away is not None:
                 away[name] = gone
         chosen = press_choice(row, choices)

@@ -177,3 +177,14 @@ def test_a_tamed_beasts_kept_ethereal_reaches_its_boss_deaths_with_a_row():
     assert plain[0] > 0 and eth[0] < plain[0] and other[0] == pytest.approx(plain[0])
     assert eth[2][models.MINION_NO_PROXIMAL] == pytest.approx(plain[0]) and "Ethereal" in eth[1]
     assert models.MINION_NO_PROXIMAL not in plain[2]
+
+
+def test_a_totem_both_destroyed_and_left_keeps_both_readings_in_its_note():
+    """POE2T12714's failure: the boss-walks-away branch replaced the boss-kill note (numbers were right)."""
+    shock = Skill("Shockwave Totem", group=1, totem_limit=1.0)
+    rates = {"Shockwave Totem": {"name": "Shockwave Totem", "totemDuration": 12.0}}
+    killed = {"Shockwave Totem": (0.1, "test")}
+    alone = models.totem_deaths([shock], shock, rates, killed=killed)[0]
+    rate, how = models.totem_deaths([shock], shock, rates, killed=killed, leave={"Shockwave Totem": 0.05})
+    assert rate == pytest.approx(alone + 0.05)
+    assert "until the boss's hits destroy it" in how and "walks out of reach" in how

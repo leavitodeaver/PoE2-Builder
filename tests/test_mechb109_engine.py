@@ -69,7 +69,7 @@ def test_last_gasp_and_bone_offering_are_read_from_a_real_minion_group(engine):
                                   "enabled": True}])
     search.settle()
     found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
-    warrior = next(s for s in found if s.name == "Skeletal Warrior" and s.group is not None)
+    warrior = next(s for s in found if s.name.startswith("Skeletal Warrior") and s.group is not None)  # (PoB: "... Minion")
     gasp = assumptions.last_gasp_stats(build, [(warrior.name, warrior.group)])
     assert gasp[(warrior.name, warrior.group)][0] > 0
     level, lasts = assumptions.bone_offering_stats(build, found)
