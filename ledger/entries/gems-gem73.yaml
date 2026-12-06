@@ -106,11 +106,10 @@
   status: proposed
 
 - id: model-gem73-unbound-avatar-fury-read
-  title: "Unbound Avatar: Fury from Elemental Ailments inflicted with Hits, 100 maximum, none while Unbound, and its 80% more ailment chance: read already"
+  title: "Unbound Avatar: Fury from Elemental Ailments inflicted with Hits, 100 maximum, none while Unbound: read already"
   kind: model
   model: unbound_uptime
-  stats: ["display_ailment_bearer_charge_interval", "display_max_ailment_bearer_charges",
-          "unbound_ailment_elemental_ailment_chance_+%_final"]
+  stats: ["display_ailment_bearer_charge_interval", "display_max_ailment_bearer_charges"]
   skill: [Unbound Avatar]
   confidence: MEDIUM
   notes: >-
@@ -118,7 +117,7 @@
     Electrocute, KeywordPopups UnboundFury), 100 to use (UNBOUND_FURY), none while Unbound (the bar fills with the buff
     down), and models.unbound_model hands PoB the buff's 80% more chance to inflict Elemental Ailments
     (UNBOUND_CHANCE_MORE, the stat unbound_ailment_elemental_ailment_chance_+%_final) under Condition:Unbound (MECHC10).
-    Checked by GEM73: right.
+    Checked by GEM73: right. (unbound_ailment_elemental_ailment_chance_+%_final is MECH135's a61142a1: not here.)
   sources: ["builder/search/models.py (unbound_model, unbound_uptime, UNBOUND_BUFF)"]
   test_in_game: "Not needed."
   status: proposed
@@ -200,9 +199,9 @@
 - id: gem73-shield-charge-run-speed-two-metres
   title: "Shield Charge's run speed, zero acceleration and 'run speed is movement speed': at a 2 m melee stand the run is ~0.1 s of a 1.3 s use; PoB's 1.3 s kept (RESEARCH97 R96-3, MEDIUM-LOW; row ~1.0 s a use)"
   kind: gem_stat
-  match: '^(display_charge_speed_is_move_speed|shield_charge_base_movement_speed|shield_charge_acceleration_duration_ms)$'
+  match: '^(display_charge_speed_is_move_speed|shield_charge_base_movement_speed)$'
   replace: []
-  stats: ["display_charge_speed_is_move_speed", "shield_charge_base_movement_speed", "shield_charge_acceleration_duration_ms"]
+  stats: ["display_charge_speed_is_move_speed", "shield_charge_base_movement_speed"]
   skill: [Shield Charge]
   confidence: MEDIUM-LOW
   notes: >-
@@ -214,7 +213,8 @@
     10% of the use rate, so the headline stays PoB's 1.3 s (R97's verdict). Row (LOW, R97): if the crash ends the use
     before the minimum, ~1.0 s a use (x1.3 uses). Not zeroed: the run's time is inside PoB's minimum channel. Each stat
     found by index in game 26650308 by GEM72's checks: only skill stat sets carry them (Shield Charge, Stampede,
-    Rampage); PoB reads none. Stampede's copies are model-gem73-stampede-charge-speed-read; Stampede's
+    Rampage); PoB reads none. shield_charge_acceleration_duration_ms (0: full speed at once) is COV68's 230930a5.
+    Stampede's copies are model-gem73-stampede-charge-speed-read; Stampede's
     display_charge_speed_is_move_speed (its Slam timed by movement speed, R97 change 2) and Rampage's two (its slams by
     movement speed, R97 change 3) stay OPEN: MECH-B's stampede_runup / Rampage models (routed).
   sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/charge-skills-use-time-r97.md (R96-3)",
@@ -226,7 +226,7 @@
   title: "Stampede's charge speed (7.0 m/s) and zero acceleration: read already (MECHB104's run-up time, L / (7.0 m/s x movement speed))"
   kind: model
   model: stampede_runup
-  stats: ["shield_charge_base_movement_speed", "shield_charge_acceleration_duration_ms"]
+  stats: ["shield_charge_base_movement_speed"]
   skill: [Stampede]
   confidence: MEDIUM-LOW
   notes: >-
