@@ -32618,7 +32618,7 @@ def seraphs_heart_model(chances: list[float], resists: dict[str, float]) -> tupl
 # on it) / 100) x (1 + more) x (2 if doubled), the other Energy models' sum. The visage attack is given that rate as a
 # group-scoped trigger rate (PoB then prices one attack a visage, every hit of a use) and its group goes into Full DPS.
 # READINGS (labelled): the visages' hits count as yours (as Mirages', Hollow Form's images'); the visages spend none of
-# your Mana (they're clones; UNVERIFIED); "Base Skill Attack Time" read as PoB's base time = speedMod / castRate (the
+# your Mana (they're clones; RESEARCH94 R93-31 (a): MEDIUM-LOW, no Energy loop; a row says the other reading); "Base Skill Attack Time" read as PoB's base time = speedMod / castRate (the
 # attack's time before your speed modifiers; action speed taken as 1, MEDIUM); a visage whose cost passes the store can
 # never be made (0, said). Mana from flasks / leech doesn't matter: Energy counts Mana SPENT. Its own two stats are Feral
 # Invocation's alone (checked: feral_invocation_gain_1_energy_per_X_mana_spent only on MetaFeralInvocationPlayer and
@@ -32666,6 +32666,8 @@ def feral_invocation_model(groups: list[dict], spend: float, spend_how: str, x: 
         # every socketed Attack makes a visage per use (each its own cost); a round makes one of each
         round_cost = sum(known) * (1 - min(refund, 100.0) / 200)
         rate = gain / round_cost if round_cost > 0 and all(c <= cap for c in known) else 0.0
+        first = costs[0][1]  # (COV73, R93-31 (b)'s row: only the first socketed Attack makes visages)
+        first_rate = (gain / (first * (1 - min(refund, 100.0) / 200)) if first and first <= cap else 0.0)
         names = ", ".join(a[0] for a in attacks)
         capped = []
         for name, cost in costs:
@@ -32701,9 +32703,13 @@ def feral_invocation_model(groups: list[dict], spend: float, spend_how: str, x: 
                       + (why or f"{rate:.4f} visages a second, each attacking once (PoB prices the hit)"
                          + (f" ({'; '.join(capped)}: patch 0.5.0, Feral Invocation 'No longer bypasses the cooldown of "
                             "socketed skills')" if capped else "")
-                         + ". Readings: the visages' hits count as yours, they spend none of your Mana (UNVERIFIED), "
-                         "base time = PoB's base time before your speed modifiers (MEDIUM); two socketed Attacks: a "
-                         "visage of each a round (UNVERIFIED); supports for 'Skills you use yourself' don't apply to "
+                         + ". Readings: the visages' hits count as yours, they spend none of your Mana (RESEARCH94 "
+                         "R93-31 (a): clones, no file charges you, MEDIUM-LOW; row: they charge the attack's Mana to "
+                         "you, refunding Energy at 1 per 20: not counted), base time = PoB's base time before your speed "
+                         "modifiers (MEDIUM); two socketed Attacks: a visage of each a round (R93-31 (b)'s headline, "
+                         "UNVERIFIED; rows: each in full before the next = the same totals"
+                         + (f"; only the first socketed Attack: {first_rate:.4f} of it a second" if len(attacks) > 1
+                            else "") + "); supports for 'Skills you use yourself' don't apply to "
                          "the visages (patch 0.5.0) but PoB may still apply them to the group (a possible overcount, "
                          "not removed)")),
             "play": (f"Press Feral Invocation whenever a visage's Energy is banked (at least once every "
@@ -32778,8 +32784,9 @@ def briarpatch_thorns_model(hit_dps: float, texts: list[str]) -> tuple[float, li
 # fight (0.3 D from D = 11.43 s up; 0.15 for a 6 s curse). Counted as the boss's hits dealing that share less damage
 # (DamageTakenWhenHit MORE: EHP, the floors and every boss-hit reader see it), the expected value; the largest single hit
 # can still land outside a window (a row). Not counted (the lower readings, said): the dodges a Pacified boss's attacks
-# don't need (a DPS gain), its non-hit damage (grounds), a window that opens mid-lockout taken as lost whole (Pacify read
-# as applied when the final portion starts; a lockout ending inside it might Pacify the rest: UNVERIFIED). A curse that
+# don't need (a DPS gain), its non-hit damage (grounds). (COV73, RESEARCH94 R93-32 (b), UNVERIFIED) a lockout that ends
+# inside a window lets Pacify start then: the window keeps its remainder (the headline; COV71's 'lost whole' a row); (a) a
+# pinnacle boss is Pacified like any enemy (no immunity in any table or boss base object, MEDIUM; row: none). A curse that
 # never ends (Blasphemy's aura) is never in its final portion: 0. A curse a meta gem re-applies keeps restarting its
 # duration: not counted (0, the lower reading; it depends on the trigger's gaps, unread).
 PACIFY_STAT = "curse_pacify_for_final_%_of_duration"
@@ -32787,15 +32794,23 @@ PACIFY_LOCK_STAT = "apply_unaffected_by_pacifying_curses_for_x_ms_on_curse_expir
 PACIFY_FINAL, PACIFY_LOCK_S = 30.0, 8.0
 
 
-def pacify_share(duration: float, final: float = PACIFY_FINAL, lock: float = PACIFY_LOCK_S) -> tuple[float, int]:
-    """(share of the fight the boss is Pacified, curse lengths a cycle) for a curse of `duration` s recast as it ends."""
+def pacify_share(duration: float, final: float = PACIFY_FINAL, lock: float = PACIFY_LOCK_S,
+                 partial: bool = True) -> tuple[float, int]:
+    """(share of the fight the boss is Pacified, curse lengths a cycle) for a curse of `duration` s recast as it ends.
+
+    (COV73; RESEARCH94 R93-32 (b), UNVERIFIED, the headline) `partial`: a lockout that ends INSIDE a window lets Pacify
+    start then, so the window keeps its remainder (j-th curse after a Pacifying one: Pacified from max((j - 1) D + 0.7 D,
+    8 s) to j D, the first j whose end passes the lockout). partial=False is COV71's lower reading, kept as a row: a
+    window whose start the lockout covers is lost whole."""
     if duration <= 0 or final <= 0:
         return 0.0, 0
     tail = min(final, 100.0) / 100
     j = 1
-    while (j - 1) * duration + (1 - tail) * duration < lock - 1e-9:
+    while True:
+        start, end = (j - 1 + 1 - tail) * duration, j * duration
+        if start >= lock - 1e-9 or (partial and end > lock + 1e-9):
+            return (end - max(start, lock)) / end, j
         j += 1
-    return tail / j, j
 
 
 def kalisas_pacify_model(curses: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -32803,7 +32818,7 @@ def kalisas_pacify_model(curses: list[dict]) -> tuple[list[dict], list[dict]]:
     "triggered"}] for each enabled curse Kalisa's Crescendo supports."""
     if not curses:
         return [], []
-    best, rows = 0.0, []
+    best, rows, lost_whole = 0.0, [], 0.0
     for c in curses:
         name, how = c["name"], c.get("how") or "cast"
         if how == "aura":
@@ -32814,12 +32829,15 @@ def kalisas_pacify_model(curses: list[dict]) -> tuple[list[dict], list[dict]]:
             continue
         share, j = pacify_share(number(c.get("duration")), number(c.get("final")) or PACIFY_FINAL,
                                 number(c.get("lock")) or PACIFY_LOCK_S)
+        whole, _ = pacify_share(number(c.get("duration")), number(c.get("final")) or PACIFY_FINAL,
+                                number(c.get("lock")) or PACIFY_LOCK_S, partial=False)
+        lost_whole = max(lost_whole, whole)
         if share <= 0:
             rows.append(f"{name}: no duration read: 0")
             continue
         rows.append(f"{name}: {number(c.get('duration')):.2f} s, the last {number(c.get('final')) or PACIFY_FINAL:g}% "
-                    f"Pacified once every {j} cast{'s' if j > 1 else ''} (the {number(c.get('lock')) or PACIFY_LOCK_S:g} s lockout): "
-                    f"{share:.1%} of the fight")
+                    f"Pacified once every {j} cast{'s' if j > 1 else ''} (the {number(c.get('lock')) or PACIFY_LOCK_S:g} s lockout; "
+                    f"a window the lockout ends inside keeps its remainder): {share:.1%} of the fight")
         best = max(best, share)
     label = "Kalisa's Crescendo: boss Pacified share*"
     if best <= 0:
@@ -32831,7 +32849,10 @@ def kalisas_pacify_model(curses: list[dict]) -> tuple[list[dict], list[dict]]:
                         "Pacified again: " + "; ".join(rows) + f". The boss's hits deal {best:.1%} less on average (the "
                         "strongest curse's share; two such curses taken as one lockout, the lower reading). Not counted: "
                         "dodges its Pacified attacks don't need, its non-hit damage. Row: the largest single hit lands "
-                        "outside a window (no cut)"),
+                        "outside a window (no cut). (RESEARCH94 R93-32, COV73) a pinnacle boss is Pacified like any enemy (no immunity in "
+                        "any table or boss base object, MEDIUM; row: no effect on pinnacle bosses, 0%); a lockout ending "
+                        f"inside a window lets Pacify start then (UNVERIFIED; row: such a window lost whole, "
+                        f"{lost_whole:.1%})"),
               "play": (f"Cast the supported curse and let it run out; recast it as it ends: the boss deals no damage "
                        f"{best:.0%} of the fight. Without it +0; with it {best:.0%} less boss hit damage taken")}])
 

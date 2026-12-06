@@ -28,3 +28,24 @@ def test_the_real_tables_hold_no_seven_renames_as_missing():
     missing = set(coverage.missing_uniques(tables, coverage.pob_unique_names()))
     assert not missing & {"The Immortan", "Husk of Dreams", "Brynabas", "Sekhema's Resolve Fire", "Sekhema's Resolve Cold",
                           "Sekhema's Resolve Lightning", "Splinter of Loratta", "The Road Warrior", "Reverie", "Byrnabas"}
+
+
+def test_feral_two_socketed_attacks_take_turns_and_say_the_first_only_row():
+    """(RESEARCH94 R93-31 (b), UNVERIFIED headline) a round makes one visage of each socketed Attack; the row: only the
+    first. (a) no Mana from the visages (MEDIUM-LOW), said with its row."""
+    from builder.search import models
+    x0 = {k: 0.0 for k in models.ENERGY_INPUTS}
+    group = {"index": 4, "level": 20, "quality": 0, "supports": [], "cap": 500.0, "cap_how": "",
+             "attacks": [("Rampage", 1.0, None), ("Maul", 0.5, None)]}
+    _mods, notes, _full = models.feral_invocation_model([group], 40.0, "t", x0, False, 1)
+    basis = notes[0]["basis"]
+    assert "R93-31" in basis and "only the first socketed Attack: 0.0314" in basis  # (3.14 Energy / 100)
+    assert "MEDIUM-LOW" in basis
+
+
+def test_pacify_headline_keeps_a_windows_remainder_and_names_both_rows():
+    from builder.search import models
+    mods, notes = models.kalisas_pacify_model([{"name": "Enfeeble", "duration": 10.0, "final": 30, "lock": 8,
+                                                "how": "cast"}])
+    assert abs(mods[0]["value"] + 20.0) < 1e-9
+    assert "lost whole, 15.0%" in notes[0]["basis"] and "pinnacle" in notes[0]["basis"]

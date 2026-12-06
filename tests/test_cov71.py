@@ -123,6 +123,9 @@ def test_pacify_share_counts_the_8_second_lockout():
     assert models.pacify_share(6.0) == (pytest.approx(0.15), 2)  # (4.2 s < 8; 6 + 4.2 >= 8: every second cast)
     assert models.pacify_share(2.0)[1] == 5  # (4 x 2 + 1.4 = 9.4 >= 8)
     assert models.pacify_share(0.0) == (0.0, 0)
+    # (COV73; RESEARCH94 R93-32 (b)) a lockout ending inside a window: the window keeps its remainder (8 -> 10 s of 10)
+    assert models.pacify_share(10.0) == (pytest.approx(0.2), 1)
+    assert models.pacify_share(10.0, partial=False) == (pytest.approx(0.15), 2)  # (COV71's reading, now a row)
 
 
 def test_kalisas_pacify_cuts_the_boss_hits_by_the_strongest_cast_curse_share():
