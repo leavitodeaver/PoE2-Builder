@@ -144,3 +144,26 @@ def test_supercharged_slam_stage_aftershocks_wait_for_the_boss():
     assert there < 1 and "0.25 s after the Impact" in notes[0]["basis"]
     # 3 stages: (1 + 0.4 x 3)(1 + 3 x 0.8 x there) / (3 x 0.85 + 1) against PoB's stage 1, (1.4 x 2) / 1
     assert float(notes[0]["value"][1:]) == pytest.approx(2.2 * (1 + 2.4 * there) / 3.55 / 2.8, abs=1e-3)
+
+
+# (GEM75, the one rule) Frozen Locus's crystal stands where it was cast; its explosion finds the boss only if he stayed
+
+def test_locus_there_over_the_wait_for_a_break():
+    import math
+    # breaks at 0.5 a second within 10 s, the boss leaving at 0.2 a second
+    q = 1 - math.exp(-5.0)
+    want = 0.5 * (1 - math.exp(-0.7 * 10)) / (q * 0.7)
+    assert models.locus_there(0.5, 0.2, 10.0) == pytest.approx(want)
+    assert models.locus_there(0.5, 0.0, 10.0) == 1.0 and models.locus_there(0.0, 0.2, 10.0) == 1.0
+    # a fast breaker leaves the boss little time to walk off
+    assert models.locus_there(20.0, 0.2, 10.0) > 0.99
+
+
+def test_frozen_locus_explosions_cut_by_the_boss_leaving():
+    locus = models.Skill("Frozen Locus", group=1, spell=True)
+    sets = [{"label": "Explosion", "TotalDPS": 300.0, "Speed": 1.0}]
+    still = models.frozen_locus_model(locus, "Explosion", sets, 1.0, 0.5, 0.0, "test")
+    moved = models.frozen_locus_model(locus, "Explosion", sets, 1.0, 0.5, 0.0, "test", leave=(0.2, 0.25, "moves"))
+    ratio = float(moved[1][0]["value"][1:]) / float(still[1][0]["value"][1:])
+    assert ratio == pytest.approx(models.locus_there(0.5, 0.2), abs=2e-3)
+    assert "standing boss" in moved[1][0]["basis"]

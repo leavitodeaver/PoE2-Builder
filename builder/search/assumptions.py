@@ -9685,9 +9685,18 @@ class Assumptions:
             breaks, breaks_how = self.locus_breaks(group["index"], main.name)
             boss, boss_how = self.boss_hit_rate()
             fl_limit, fl_seconds = self.limit_and_duration(group, 1.0, models.FROZEN_LOCUS_SECONDS)  # (GEM38)
+            # (GEM75, the one rule: the crystal stands where cast; the boss's moves out of its explosion's reach)
+            fl_radius = number(next((x for x in sets if x.get("label") == "Explosion"), {}).get("AreaOfEffectRadius")) / 10
+            fl_stats = {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+            fl_leave = None
+            if fl_radius > 0:
+                fl_there, fl_there_how = bosses.still_there(fl_stats, fl_radius, 1.0)
+                fl_fixed = bosses.still_there(fl_stats, fl_radius, 1.0, moves="fixed")[0]
+                fl_leave = (-math.log(max(fl_there, 1e-12)), -math.log(max(fl_fixed, 1e-12)),
+                            f"{fl_radius:.1f} m explosion: {fl_there_how}")
             fl_mods, fl_notes = models.frozen_locus_model(
                 main, main.stat_set, sets, number(stats.get("Speed")), breaks, boss,
-                f"{breaks_how}; {boss_how}", forbidden, fl_limit, fl_seconds)
+                f"{breaks_how}; {boss_how}", forbidden, fl_limit, fl_seconds, fl_leave)
             hand_mods, hand_notes = hand_mods + fl_mods, hand_notes + fl_notes
             hit_cut(build, fl_mods, main.name)  # (GEM33: its explosions a second)
         # (MECHB96) side Grim Pillars copies in Full DPS: their eruptions, each group's own reading

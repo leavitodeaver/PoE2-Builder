@@ -15389,11 +15389,27 @@ def shattering_palm_model(scored: str | None, palm_sets: list[dict], blast_sets:
 # bosses.benefit_skill_time, an upper bound). The player's ordinary hits on the crystal's Life
 # (9,536 at gem 20, the damage they'd take off the boss) are not counted (an UNDERCOUNT where the build breaks it that
 # way, named). MEDIUM-LOW.
+# (GEM75; the ONE RULE, AUDIT60 A60-100 / AUDIT61 A61-6: an OVERCOUNT) The crystal stands where it was cast (at the boss)
+# and explodes when broken, after a wait w (breaks random in time at R a second, as above, at most T s): the explosion
+# reaches the boss only if he is still within its radius (+ his own) of the crystal, e^(-k w), k his moves out of that
+# reach a second (bosses.still_there(r, 1 s), as Assumptions.cloud_stay's leave). Over the broken crystals' waits
+# (density R e^(-R w) / q on [0, T]): R (1 - e^(-(R + k) T)) / (q (R + k)). Rows: a standing boss (x1, the reading
+# before), every move its mean length.
 FROZEN_LOCUS = "Frozen Locus"
 FROZEN_LOCUS_ENTRY = "model-gem20-frozen-locus-crystal-breaks"
 FROZEN_LOCUS_SECONDS = 10.0  # (FrozenLocusPlayer base_skill_effect_duration 10000)
 ICE_BREAKERS = ("Fragmentation Rounds", "Glacial Cascade", "Gelid Palm", "Embrace The Fall")  # (destroy_frost_wall_segment_on_hit)
 ICE_WARCRY_SUPPORT = "Vruun's Aftermath"  # (support_warcries_explode_ice_crystals)
+
+
+def locus_there(breaks: float, leave: float, seconds: float = FROZEN_LOCUS_SECONDS) -> float:
+    """(GEM75, above) the share of Frozen Locus's explosions that find the boss still in reach of the crystal: breaks at
+    `breaks` a second (random in time, at most `seconds`), the boss leaving the reach at `leave` a second."""
+    breaks, leave, seconds = max(number(breaks), 0.0), max(number(leave), 0.0), max(number(seconds), 0.0)
+    if breaks <= 0 or leave <= 0 or seconds <= 0:
+        return 1.0
+    q = 1.0 - math.exp(-breaks * seconds)
+    return breaks * (1.0 - math.exp(-(breaks + leave) * seconds)) / (q * (breaks + leave))
 
 
 def locus_explosions(cast: float, breaks: float, seconds: float = FROZEN_LOCUS_SECONDS) -> float:
@@ -15406,7 +15422,8 @@ def locus_explosions(cast: float, breaks: float, seconds: float = FROZEN_LOCUS_S
 
 def frozen_locus_model(main: Skill | None, scored: str | None, sets: list[dict], speed: float, breaks: float,
                        boss_breaks: float, how: str, forbidden: set[str] = frozenset(), limit: float = 1.0,
-                       seconds: float = FROZEN_LOCUS_SECONDS) -> tuple[list[dict], list[dict]]:
+                       seconds: float = FROZEN_LOCUS_SECONDS,
+                       leave: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """Frozen Locus's explosions at the rate its crystal is destroyed (see above): `speed` PoB's casts a second, `breaks`
     the build's breaker uses a second, `boss_breaks` the boss's damaging uses a second. (GEM38) `seconds` the build's
     crystal duration (Overabundance's less duration counts in the headline); `limit` its crystals allowed: whether one
@@ -15417,8 +15434,13 @@ def frozen_locus_model(main: Skill | None, scored: str | None, sets: list[dict],
     if dps.get(scored, 0.0) <= 0 or speed <= 0:
         return [], []
     cast = 1.0 / speed
-    rate = locus_explosions(cast, breaks, seconds)  # (the headline: the build's own breakers, R30-5 (1))
-    with_boss = locus_explosions(cast, breaks + boss_breaks, seconds)  # (the LOW row)
+    # (GEM75, the one rule: `leave` = (the boss's moves out of the explosion's reach a second, the fixed-moves row's,
+    # how); the explosion at the crystal finds him there with locus_there's share)
+    away, away_fixed, away_how = leave if leave is not None else (0.0, 0.0, "")
+    there, there_fixed = locus_there(breaks, away, seconds), locus_there(breaks, away_fixed, seconds)
+    still_rate = locus_explosions(cast, breaks, seconds)
+    rate = still_rate * there  # (the headline: the build's own breakers, R30-5 (1))
+    with_boss = locus_explosions(cast, breaks + boss_breaks, seconds) * locus_there(breaks + boss_breaks, away, seconds)
     crystals = instances_standing(cast, breaks, limit, seconds)  # (the raised Limit's row)
     factor = max(rate / speed, AILMENT_FLOOR)
     mods = [raw_mod("DPS", "MORE", 100 * (factor - 1), main.name)] if abs(factor - 1) > 1e-9 else []
@@ -15431,6 +15453,9 @@ def frozen_locus_model(main: Skill | None, scored: str | None, sets: list[dict],
                   f"by the build's own breakers (at most its {seconds:.2f} s; expiry and recasts not counted): {rate:.2f} explosions "
                   f"a second, {rate * blast:,.0f} DPS"
                   + ("; nothing in the build breaks it: held at 1%" if rate <= 0 else "")
+                  + (f"; the crystal stands where cast, so an explosion finds the boss still in its reach x{there:.3f} "
+                     f"({away_how}; rows: a standing boss {still_rate * blast:,.0f} DPS, every move its mean length "
+                     f"{still_rate * there_fixed * blast:,.0f})" if there < 1.0 else "")
                   + f". The boss's hits a LOW row, not counted (RESEARCH30 R30-5: enemies can damage it, but nothing "
                   f"aims at it; with every boss damaging use landing on it: {with_boss:.2f} a second, "
                   f"{with_boss * blast:,.0f}). The player's ordinary hits on the crystal's Life are not counted (an "
