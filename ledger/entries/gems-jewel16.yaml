@@ -94,7 +94,11 @@
     (its first unnamed column is 100 on 1,524 of 1,571 rows, bosses included); PoB carries none), so the game's own
     definition (KeywordPopups Power: "An average monster has a Power of 1", Normal x1) as a LOW stand-in, rows at 0.5
     and 3 (the definition's range). Moves: builds with the keystone and Persistent undead minions (+1% per 2 alive
-    at Power 1). Research question in JEWEL16's report: a player minion's Power.
+    at Power 1). (JEWEL18) ANSWERED by RESEARCH94 R93-26 (research/undead-minion-power-r94.md): Power = base x rarity
+    (HIGH); the base is in no client table (LOW, the average 1 kept; rows 0.5 / 3); Zombies, Skeletons, Spectres
+    Normal; His Grave Command's Bound Undead (a Rare Undead with its monster mods) is now counted too (PoB's Tamed
+    Companion frame carries no CreatesUndeadMinion, so it was missed before: an UNDERCOUNT), Normal in the headline,
+    a Rare x5 row (UNVERIFIED). An optional in-game check is THE USER's (below).
   sources: ["builder/search/models.py (SACRIFICE_OF_LOYALTY, sacrifice_of_loyalty_model, undead_alive)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9914-9915", "data/game-26650308/tables/KeywordPopups.json (Power)"]
   test_in_game: "Sacrifice of Loyalty with 10 Skeletal Warriors out: does your damage read +5% (Power 1 each)?"

@@ -50463,16 +50463,31 @@ def cross_slash_gouges_model(main: Skill | None, scored: str | None,
 # 1"; a summoned minion taken as average and Normal: 1 each (LOW: a labelled stand-in, rows at 0.5 and 3, the definition's
 # range; a Rare Undead from His Grave Command would count x5: not read). "per 2" read with whole steps (floor), as the game's
 # "per N" lines. As a "X% more Damage" line on you (PoB's Damage MORE; not your minions': "You deal").
+# (JEWEL18; RESEARCH94 R93-26, research/undead-minion-power-r94.md) THE READING, now RESEARCH's: Power = base x rarity
+# (KeywordPopups Power; HIGH); the keystone reads a real server stat, undead_minions_hundred_times_monster_power (Stats
+# 23174), so Power is a number each minion carries; each monster's BASE (0.5 to 3) is in no client table (checked by
+# RESEARCH94: every Stats id with 'power', all 127 MonsterVarieties columns, MonsterTypes (no row under 100, so not
+# Power), poe2db Monster_Power (no table); no patch note gives a minion's Power: no hit, not proof). Headline: Zombies,
+# Skeletons, Spectres Normal at base 1 (they keep no monster mods); His Grave Command's Bound Undead (a Rare Undead that
+# keeps up to four monster mods) 1 in the headline with a RARE ROW at x5 (whether it still counts Rare: UNVERIFIED);
+# rows base 0.5 and 3. NEW HERE: the Bound Undead is counted at all: PoB builds it on the Tamed Companion frame
+# (SOUL_CRYSTAL_LABEL's group), whose skill types carry no CreatesUndeadMinion (checked: act_dex.lua SummonBeastPlayer's
+# skillTypes), so before this it was never an Undead Minion here (an UNDERCOUNT for a His Grave Command build with the
+# keystone). Which other minions are Undead stays PoB's CreatesUndeadMinion (R93-26 leaves it open).
 SACRIFICE_OF_LOYALTY = re.compile(r"^You deal (\d+(?:\.\d+)?)% more Damage per (\d+) total Power of your Undead Minions$",
                                   re.I)
-UNDEAD_MINION_POWER = 1.0  # (KeywordPopups Power: "An average monster has a Power of 1", Normal x1: LOW)
-UNDEAD_POWER_ROWS = (0.5, 3.0)
+UNDEAD_MINION_POWER = 1.0  # (R93-26: base 1 x Normal 1; the base LOW, the formula HIGH)
+UNDEAD_POWER_ROWS = (0.5, 3.0)  # (R93-26's base rows: weak bodies, a big spectre)
+BOUND_UNDEAD_RARITY = 5.0  # (R93-26's row: His Grave Command's Bound Undead counted Rare, x5; UNVERIFIED)
 
 
-def undead_alive(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[float, str]:
-    """(JEWEL16) (the build's Persistent undead minions alive on average, how): dark_defiler_model's count."""
+def undead_alive(skills: list[Skill], main: Skill | None, stats: dict,
+                 bound: Iterable[int] = ()) -> tuple[float, str]:
+    """(JEWEL16) (the build's Persistent undead minions alive on average, how): dark_defiler_model's count. (JEWEL18)
+    `bound`: the Soul Crystal groups (soul_crystal_groups) whose minion is His Grave Command's Bound Undead."""
+    bound = set(bound)
     reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
-    undead = [s for s in reviving if s.summon.get("undead")]
+    undead = [s for s in reviving if s.summon.get("undead") or s.group in bound]
     total = sum(number(s.summon.get("limit")) for s in reviving)
     count = sum(number(s.summon.get("limit")) for s in undead)
     dead, how = 0.0, "nothing in the build kills them: all alive"
@@ -50489,26 +50504,38 @@ def undead_alive(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[
                                        if temporary else ""))
 
 
-def sacrifice_of_loyalty_model(texts: list[str], skills: list[Skill], main: Skill | None, stats: dict
-                               ) -> tuple[list[dict], list[dict]]:
-    """(JEWEL16) Sacrifice of Loyalty's more Damage per total Power of your undead minions (see above)."""
+def sacrifice_of_loyalty_model(texts: list[str], skills: list[Skill], main: Skill | None, stats: dict,
+                               bound: Iterable[int] = ()) -> tuple[list[dict], list[dict]]:
+    """(JEWEL16) Sacrifice of Loyalty's more Damage per total Power of your undead minions (see above). (JEWEL18) `bound`:
+    the Soul Crystal groups (His Grave Command's Bound Undead), counted as undead minions."""
     found = [(float(m.group(1)), int(m.group(2))) for t in texts if (m := SACRIFICE_OF_LOYALTY.match(t.strip()))]
     if not found:
         return [], []
     pct, per = found[0]
-    alive, how = undead_alive(skills, main, stats)
+    alive, how = undead_alive(skills, main, stats, bound)
+    persistent = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    counted = sum(number(s.summon.get("limit")) for s in persistent if s.summon.get("undead") or s.group in set(bound))
+    crystal = sum(number(s.summon.get("limit")) for s in persistent if s.group in set(bound))
+    # (the Bound Undead alive on average: the same share alive as every counted undead minion)
+    crystal_alive = alive * crystal / counted if counted > 0 else 0.0
 
-    def more(power: float) -> float:
-        return pct * math.floor(alive * power / per + 1e-9) if per > 0 else 0.0
+    def more(power: float, crystal_power: float | None = None) -> float:
+        total = (alive - crystal_alive) * power + crystal_alive * (power if crystal_power is None else crystal_power)
+        return pct * math.floor(total / per + 1e-9) if per > 0 else 0.0
 
     value = more(UNDEAD_MINION_POWER)
+    rare = (f", His Grave Command's Bound Undead counted Rare (x{BOUND_UNDEAD_RARITY:g}: Power "
+            f"{UNDEAD_MINION_POWER * BOUND_UNDEAD_RARITY:g}) +{more(UNDEAD_MINION_POWER, UNDEAD_MINION_POWER * BOUND_UNDEAD_RARITY):g}%"
+            if crystal > 0 else "")
     note = {"label": "Sacrifice of Loyalty: more Damage per Power of your Undead Minions*", "value": f"+{value:g}%",
             "confidence": "LOW",
             "basis": (f"{pct:g}% more Damage per {per} total Power; {alive:.2f} undead minions alive ({how}), each Power "
-                      f"{UNDEAD_MINION_POWER:g} (KeywordPopups Power's average monster, Normal x1: no table gives a minion's "
-                      f"Power, LOW): +{value:g}%. Rows: Power {UNDEAD_POWER_ROWS[0]:g} each +{more(UNDEAD_POWER_ROWS[0]):g}%, "
-                      f"Power {UNDEAD_POWER_ROWS[1]:g} each +{more(UNDEAD_POWER_ROWS[1]):g}%. PoB reads the line as nil (0 "
-                      "before)"),
+                      f"{UNDEAD_MINION_POWER:g} (R93-26: Power = base x rarity, the formula HIGH; each monster's base is in "
+                      f"no game table, taken as the average 1 (LOW); Zombies, Skeletons and Spectres keep no monster mods: "
+                      f"Normal x1" + (f"; the Bound Undead taken as Normal too (UNVERIFIED)" if crystal > 0 else "")
+                      + f"): +{value:g}%. Rows: Power {UNDEAD_POWER_ROWS[0]:g} each +{more(UNDEAD_POWER_ROWS[0]):g}%, "
+                      f"Power {UNDEAD_POWER_ROWS[1]:g} each +{more(UNDEAD_POWER_ROWS[1]):g}%{rare}. PoB reads the line as "
+                      "nil (0 before)"),
             "play": (f"Keep your undead minions alive: +{value:g}% damage with them, +0% without"
                      if value > 0 else "No Persistent undead minions for Sacrifice of Loyalty: +0%")}
     return ([raw_mod("Damage", "MORE", value, tag="jewel16-sacrifice-of-loyalty")] if value > 0 else []), [note]
