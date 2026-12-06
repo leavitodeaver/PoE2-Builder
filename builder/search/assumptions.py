@@ -12950,6 +12950,12 @@ class Assumptions:
                                                 number(stats.get("EnergyShield")), kills)
         if immaterial := recovery.recharge_started_row(texts, stats):  # (MECHC42: Immaterial, a row)
             guard_rows.append(immaterial)
+        if any(recovery.NAVIRA_LINE.match(t.strip()) for t in texts):  # (MECHC98: Navira's Embrace, a row)
+            metres = (number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+                      or conditions_mod.natural_distance(set(skill_types_of(build.ctx, main)) if main else set(), main or ""))
+            if row := recovery.navira_embrace_row(texts, number(stats.get("Mana")),
+                                                  int(getattr(getattr(build, "ctx", None), "level", 0) or 0), metres):
+                guard_rows.append(row)
         for guard, up, row in self.event_guards(texts, stats, main, present, boss):  # (MECHC40: Guard from events)
             guard_rows.append(row)
             whole = recovery.full_guard_mods(guard, up)

@@ -1,0 +1,20 @@
+# MECHC98 (5 Dec 2026): MECH-C's coverage entries (COV72's minion-skill templates in MECH-C's ground).
+
+- id: model-mechc98-navira-embrace
+  title: "Navira's Embrace (Navira, the Last Mirage's Command): the bubble's absorb share and Life per 100 maximum Mana as a play row (recovery.navira_embrace_row)"
+  kind: gem_stat
+  model: recovery
+  match: '^water_djinn_water_bubble_(absorb_damage_%_enemy_outside_bubble|health_per_(100|#)_mana_on_target)$'
+  replace: []
+  stats: ["water_djinn_water_bubble_absorb_damage_%_enemy_outside_bubble", "water_djinn_water_bubble_health_per_100_mana_on_target"]
+  skill: ["Navira's Embrace", "Navira, the Last Mirage"]
+  confidence: LOW
+  notes: >-
+    (MECHC98; COV72's minion-skill source; MECHC97's part 7) WaterBubbleWaterDjinn (game 26744644 GrantedEffectStatSets
+    7385, djinn_bubble.csd): absorbs 70% of damage dealt by enemies outside the bubble, Life 60 per 100 of your maximum
+    Mana, 5 s + 0..10 s by actor level (poe2db: 11.77 s), cooldown 15 s, radius 2.5 m. PoB maps neither stat. A ROW only
+    (0 in the headline and the defence floors): part-time and broken by damage (the manager's 17 Nov ruling (b)); the
+    djinn's level taken as the character's (LOW); the bubble taken as centred on you (UNVERIFIED), so a boss within 2.5 m
+    gets a 0 row. Moves no DPS and no defence number.
+  sources: ["builder/search/recovery.py (NAVIRA_LINE, NAVIRA_EMBRACE, navira_embrace_seconds, navira_embrace_row)", "builder/search/assumptions.py (life_mana_income's guard_rows)"]
+  status: proposed

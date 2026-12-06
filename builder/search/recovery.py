@@ -4558,3 +4558,61 @@ def start_overflow(texts: list[str], pool: str) -> tuple[float, str]:
     if pool == "EnergyShield" and any(MEDITATE_LINE.match(t) for t in lines):
         return OVERFLOW_MAX, f"Meditate channelled before the pull: Energy Shield at {OVERFLOW_MAX:g}x (KeywordPopups Overflow)"
     return 1.0, ""
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Navira's Embrace, a play row (MECHC98; COV72's minion-skill templates water_djinn_water_bubble_absorb_damage_%_enemy_
+# outside_bubble and water_djinn_water_bubble_health_per_100_mana_on_target; MECHC97's part 7). "Grants Skill: Navira, the
+# Last Mirage" (Disciple of Varashta) gives the Command CommandWaterDjinnBubblePlayer (PoB Gems.lua 9186,
+# additionalGrantedEffectId1); Navira then casts WaterBubbleWaterDjinn (game 26744644 GrantedEffectStatSets 7385; PoB
+# minion.lua 1604-1650): "Command Navira to create a bubble shield which absorbs a portion of the damage dealt by enemies
+# standing outside the shield. The maximum amount of damage that can be absorbed is based on your maximum Mana. If the
+# shield is destroyed by damage, it collapses into a patch of Chilled Ground." djinn_bubble.csd: "Absorbs {0}% of damage
+# dealt by enemies outside the bubble" (70), "Bubble has {0} maximum Life per 100 of your maximum Mana" (60), "Bubble
+# duration is {0} seconds": base_skill_effect_duration 5000 constant + 0 at actor level 1 to 10000 at 100 (per-level,
+# interpolated); poe2db's page shows 11.77 s (5 + 6.77: the per-level part added, at actor level ~68: MEDIUM, a summary
+# read of the page); cooldown 15 s, radius 2.5 m (active_skill_base_area_of_effect_radius 25). PoB maps neither stat
+# (SkillStatMap has no entry; the skill carries base_deal_no_damage).
+# Counted: a ROW only, 0 in the headline and the floors: the bubble is part-time (duration D below its 15 s cooldown
+# until actor level 100) and breaks once it has absorbed its Life, so it's never "up all the time" (the manager's 17 Nov
+# ruling (b): floors count only what is up all the time; MECHC37's Guard rows). The djinn's level is taken as the
+# character's (LOW; COVP1's navira_rows reads it the same way). Absorbs only hits from a boss standing OUTSIDE the
+# bubble: the bubble taken as centred on you (UNVERIFIED: the page doesn't say where it's placed), so a boss within
+# 2.5 m (melee) gets nothing ("without it" row) and one farther off gets 70% of each hit until the bubble's Life is spent.
+# Moves no DPS and no defence number (a press the search doesn't choose).
+NAVIRA_LINE = re.compile(r"^Grants Skill: Navira, the Last Mirage$", re.I)
+NAVIRA_EMBRACE = {"absorb": 70.0, "life_per_100_mana": 60.0, "base_seconds": 5.0, "level_seconds": (0.0, 10.0),
+                  "cooldown": 15.0, "radius": 2.5}
+NAVIRA_EMBRACE_ENTRY = "model-mechc98-navira-embrace"
+
+
+def navira_embrace_seconds(level: int) -> float:
+    """The bubble's duration at the djinn's actor level (5 s + 0..10 s linear over levels 1..100; see above)."""
+    lo, hi = NAVIRA_EMBRACE["level_seconds"]
+    level = min(max(int(level or 1), 1), 100)
+    return NAVIRA_EMBRACE["base_seconds"] + lo + (hi - lo) * (level - 1) / 99
+
+
+def navira_embrace_row(texts: list[str], mana: float, level: int, metres: float) -> dict | None:
+    """The play row for Navira's Embrace (the note above), or None without "Grants Skill: Navira, the Last Mirage".
+    `mana`: maximum Mana; `level`: the character's level (the djinn's, LOW); `metres`: the boss's distance from you."""
+    if not any(NAVIRA_LINE.match((t or "").strip()) for t in texts):
+        return None
+    e = NAVIRA_EMBRACE
+    seconds = navira_embrace_seconds(level)
+    up = min(1.0, seconds / e["cooldown"])
+    life = e["life_per_100_mana"] / 100 * max(_num(mana), 0.0)
+    outside = metres > e["radius"]
+    value = (f"with it: absorbs {e['absorb']:g}% of each boss hit until {life:,.0f} damage is absorbed, for {seconds:.2f} s "
+             f"every {e['cooldown']:g} s (up to {up:.0%} of the fight)" if outside else
+             f"0: the boss fights within the bubble's {e['radius']:g} m ({metres:.1f} m), so none of its hits are absorbed")
+    return {"label": "Navira's Embrace (a row, not in the defences)*", "value": value,
+            "basis": (f"Navira's bubble: {e['absorb']:g}% of damage from enemies outside it, Life {e['life_per_100_mana']:g} "
+                      f"per 100 maximum Mana ({max(_num(mana), 0.0):,.0f}: {life:,.0f}), {seconds:.2f} s at djinn level "
+                      f"{level} (5 s + up to 10 s by level; the character's level taken as the djinn's: LOW), cooldown "
+                      f"{e['cooldown']:g} s; the bubble taken as centred on you, radius {e['radius']:g} m (UNVERIFIED); "
+                      "part-time and broken by damage, so in no defence floor (the manager's 17 Nov ruling); PoB reads "
+                      "neither stat; without it: nothing absorbed"),
+            "confidence": "LOW (the bubble's placement and the djinn's level)", "entry": NAVIRA_EMBRACE_ENTRY,
+            "play": (f"Command Navira's Embrace on cooldown while the boss is more than {e['radius']:g} m away: "
+                     f"{life:,.0f} of its hits absorbed per bubble (without it: none)" if outside else "")}
