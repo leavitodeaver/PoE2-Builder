@@ -20348,7 +20348,8 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
     `curse_slots`: bridge.cursesInflicted's answer, or a callable giving it (asked only when a spectre carries a
     curse): a spectre's curse acts only where spectre_curse_blocked says nothing (MECH140)."""
     if SPECTRE_ENTRY in forbidden:
-        return spectre_trigger_mods(groups, forbidden)  # (MECH141: its own entry)
+        trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: its own entry)
+        return trig_mods, trig_notes + spectre_summon_notes(groups)
     stats = spectre_skill_stats()
     mods, notes = [], []
     lists = monster_skill_lists()
@@ -20414,7 +20415,7 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                                "spectre stats). The monster chooser rates monsters without them (a GAP)",
                       **({"rows": rows} if rows else {})})
     trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
-    return mods + trig_mods, notes + trig_notes
+    return mods + trig_mods, notes + trig_notes + spectre_summon_notes(groups)
 
 
 # A spectre's TB -> GS trigger pairs (MECH141; MECH139's claims generic_skill_trigger_id / generic_skill_trigger_skills_
@@ -20549,6 +20550,42 @@ def spectre_trigger_mods(groups: list[dict], forbidden: set[str] = frozenset()) 
                                    "TB's own hit alone: an UNDERCOUNT)",
                           "rows": ["PoB (the TB's hit alone): x1"]})
     return mods, notes
+
+
+# A spectre's own SUMMON skill (MECH141; COVU4's rows number_of_monsters_to_summon, summoned_monsters_are_minions,
+# alternate_minion, minion_dies_when_parent_dies / _deleted, summon_specific_monsters_radius_+%): PoB's spectre.lua has
+# such skills (SSMJellyfishNettlerMinions, MudBurrowerMaggotSummon, ...) with no damage stats and maps none of those stats
+# (checked: SkillStatMap.lua, Modules / Classes grep; the stats sit only in spectre.lua), so a spectre whose chosen skill
+# summons scores 0, and the monsters it summons (alternate_minion: a MonsterVarieties row) deal damage nothing scores:
+# an UNDERCOUNT of unknown size (a GAP, labelled here; no number). The player's SSM*Player spirit summons (Primate
+# Chieftain, Bear / Boar / Cat / Owl / Stag spirits, Quadrilla Rock) carry the same stats: the tamed-beast / Spirit
+# Walker lane's (BEAST), not read here.
+SPECTRE_SUMMON_ENTRY = "gem-mech141-spectre-summon-stats"
+
+
+@functools.lru_cache(maxsize=4)
+def spectre_summon_skills(text: str | None = None) -> dict[str, int]:
+    """{PoB spectre skill id: its number_of_monsters_to_summon} from Data/Skills/spectre.lua (or a test's `text`)."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+    out: dict[str, int] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        if (m := re.search(r'\{ "number_of_monsters_to_summon", (\d+) \}', body)):
+            out.setdefault(sid, int(m.group(1)))
+    return out
+
+
+def spectre_summon_notes(groups: list[dict]) -> list[dict]:
+    """A GAP note for each group whose chosen monster skill summons monsters (the note above)."""
+    summons = spectre_summon_skills()
+    return [{"label": f"{gem}: {sid} summons monsters*", "value": "0 (not scored)", "confidence": "LOW",
+             "entry": SPECTRE_SUMMON_ENTRY,
+             "basis": f"{mid.split('/')[-1]}'s chosen skill {sid} summons {summons[sid]} monster(s) a use; PoB scores the "
+                      "skill (no damage of its own) and not the monsters it summons: their damage is a GAP (an "
+                      "UNDERCOUNT of unknown size; MECH141)"}
+            for index, gem, mid, sid, _ in spectre_groups(groups) if sid in summons]
 
 
 # Thrashing Vines' vines on one boss (MECH140; MECH137's claim awakened_forest_spawn_vines_per_X%_cast_time; RESEARCH93

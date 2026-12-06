@@ -31,3 +31,97 @@
             "scratch/manager/research/spectre-trigger-pairs-r94.md"]
   test_in_game: "Bind a Hellscape Pale Elite spectre: each Lightning Bolt cast drops a bolt and its impact; count impacts a second against the bolt casts."
   status: proposed
+
+- id: gem-mech141-spectre-summon-stats
+  title: "A spectre's own summon skill (Summon Minions, Summon Maggots): its summoning stats move no PoB number; the monsters it summons are unscored (a GAP note, models.spectre_summon_notes)"
+  kind: gem_stat
+  match: '^(number_of_monsters_to_summon|summoned_monsters_are_minions|alternate_minion|minion_dies_when_parent_dies|minion_dies_when_parent_deleted|summon_specific_monsters_radius_\+%)$'
+  skill: ["Summon Minions", "Summon Maggots"]
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECH141 (COVU4's spectre rows). In PoB's data two spectre skills carry them: SSMJellyfishNettlerMinions ("Summon
+    Minions", 9 a use) and MudBurrowerMaggotSummon ("Summon Maggots", 4), neither a monster's first (default) skill;
+    PoB maps none of the six (checked: SkillStatMap.lua, Modules / Classes grep: no hit; the stats sit only in
+    spectre.lua). They say how many monsters are summoned, which (alternate_minion: a MonsterVarieties row), that they
+    are minions dying with their parent, and where they appear: none changes the summoning skill's own number (it has
+    no damage: PoB scores it 0). The SUMMONED monsters' damage is not scored by PoB or us: an UNDERCOUNT of unknown size
+    for a spectre with that skill chosen, said in a GAP note (spectre_summon_notes; no number). Game 26650308: 178-226
+    monster stat sets each; the player carriers are the SSM*Player spirit summons (Primate Chieftain / Spirits, Bear,
+    Boar, Cat, Owl, Stag, Quadrilla Rock: GrantedEffectStatSets), the tamed-beast / Spirit Walker lane's (BEAST), not
+    covered by this entry (scoped to the spectre skills' names); number_of_monsters_to_summon's 17 Mods are chest /
+    barrel monster mods (BarrelOfSpidersDaemon, ChestSummonRares*: no player source).
+  sources: ["builder/search/models.py (spectre_summon_skills, spectre_summon_notes)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "data/game-26650308/tables/GrantedEffectStatSets.json",
+            "data/game-26650308/tables/Mods.json"]
+  test_in_game: "Not needed for the stats; the summoned monsters' damage would need their own data."
+  status: proposed
+
+- id: gem-mech141-spectre-projectile-motion-flags
+  title: "Spectre projectile motion flags with no number on a one-boss score: speed spread, a ballistic projectile that ignores force while exploding, a decelerating projectile's rate"
+  kind: gem_stat
+  match: '^(projectile_speed_variation_\+%|projectile_ballistic_ignore_force_while_exploding|spectral_throw_deceleration_override|ballistic_projectiles_always_bounce)$'
+  skill: ["Basic Spell (Chaos)", "Large Ball Spit", "Puncture", "Rock Throw", "Spike Nova", "Explosive Grenade", "Spear Throw",
+          "Explosive Shot", "Shock Rifle", "Chaos Spark"]
+  replace: []
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECH141 (COVU4's spectre rows; MECH139 left projectile_speed_variation_+% open for "projectile speed models could
+    read it"). No description text and no PoB reader (checked: SkillStatMap.lua, Modules / Classes grep: no hit; they
+    sit only in spectre.lua's blocks). projectile_speed_variation_+% (41 game sets, values 15-50 and 1800; one player-ish
+    set, MPSPlayerMonsterModAbyssKurgalsGaspProjectile at 0) spreads each projectile's speed (read from the name as a
+    spread round the base: UNVERIFIED whether symmetric); a spectre's hit is scored once a use whatever its speed, and no
+    spectre model reads a monster projectile's speed (checked: models.py spectre section). The other three describe a
+    projectile's flight (it ignores knock-back force while exploding; a decelerating projectile's slow-down; a lob that
+    bounces before it explodes): one impact on the boss a use either way. SCOPE: ballistic_projectiles_always_bounce is
+    also on the PLAYER's grenades (Explosive / Flash / Toxic / Oil / Shock / Cluster Grenade, Ice Fragments, Escape Shot's
+    fragments, From the Grave): this entry names the spectre skills only, and "Explosive Grenade" / "Explosive Shot" are
+    also player names: the player grenade side is the older entry gem-active-noeffect-ballistic-projectiles-always-bounce's
+    (it matches first for the player's grenades: checked with coverage.gem_stat_pattern_entry). Second source: poe2db raw stats only (UNVERIFIED).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-mech141-spectre-misc-flags
+  title: "Spectre skill flags with no number: Arc's 'enhanced behaviour', Toxic Rain's base use time, the Serpent Clan curse's removal variance, a Spark Nova's circle and the Skelenado's re-hit gate (PoB's one hit a use stands)"
+  kind: gem_stat
+  match: '^(arc_enhanced_behaviour|skill_allow_base_use_time_when_using_anim_length|hex_remove_at_effect_variance|projectiles_nova|spark_min_time_between_target_clearing_ms)$'
+  skill: ["Arc", "Toxic Rain", "Vulnerability", "Spark Nova", "SkelemancerSkelenado"]
+  replace: []
+  confidence: LOW
+  notes: >-
+    MECH141 (COVU4's spectre rows). Each sits on 1-3 monster stat sets and no player set (game 26650308; checked) except
+    projectiles_nova and spark_min_time_between_target_clearing_ms, whose PLAYER carriers have their own models
+    (model-gem29-nova-projectiles, model-gem32-link-nova-on-own-sets, model-read-cov64-spark-rehit-gate): this entry is
+    scoped to the spectre skills. arc_enhanced_behaviour (JellyfishNettlerArc, LightlessStalkerArc): its meaning is in
+    server code (no text: UNVERIFIED); against one boss an Arc's chains have no second target, so PoB's one hit a use is
+    kept. skill_allow_base_use_time_when_using_anim_length (AzmeriPictBowRainOfSpores): the skill keeps its base use
+    time, which is what PoB uses (castTime). hex_remove_at_effect_variance 600 (SerpentClanCurse, the spectre's
+    Vulnerability): the curse ends at some spread of its effect (UNVERIFIED meaning); PoB applies a minion's curse all
+    fight (CalcPerform minionCurses) and the spectre re-casts it: kept as PoB has it (a possible small OVERCOUNT, said).
+    projectiles_nova on the spectre's Spark Nova (VaalZealotLightningSparkNova: 1 + 4 additional projectiles, 72
+    degrees apart): at its 2 m attack range one spark reaches any boss under 2 m radius (models.nova_circle_hits = 1),
+    PoB's one hit a use; wandering sparks re-hitting: UNVERIFIED (an undercount row). spark_min_time... 200 ms
+    (SkelemancerSkelenado, the Skeleton Golemancer's skill): a re-hit gate on extra hits PoB doesn't count (one a use):
+    not binding on PoB's number; the re-hits themselves are a GAP (UNVERIFIED count).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "data/game-26650308/tables/GrantedEffectStatSets.json",
+            "builder/search/models.py (nova_circle_hits)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-mech141-damage-cannot-be-reflected
+  title: "damage_cannot_be_reflected (Infernal Cry's corpse explosion; a unique line; the monsters' on-kill explosion): no number, nothing reflects damage in a boss score"
+  kind: gem_stat
+  match: '^(damage_cannot_be_reflected)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    MECH141 (COVU4's row). Carriers (game 26650308): InfernalCryCorpseExplosionPlayer's stat set, the Mod
+    DamageCannotBeReflectedUnique__1, and EnemyExplode (PoB's minion-skill list). Nothing in our boss presets reflects
+    damage (checked: bosses.py has no reflect field; PoB's CalcDefence reflect lines take the PLAYER's reflect, not an
+    enemy's) and the patch-notes archive's "reflect" hits are only AILMENTS reflected to you (Overcharge 0.2.0,
+    Shackles of the Wretched 0.5.0; grep_notes "[Rr]eflect": no damage-reflect line; a miss is not proof): so the line
+    moves no number.
+  sources: ["builder/search/bosses.py", "scratch/manager/research/patchnotes (grep_notes)", "data/game-26650308/tables/Mods.json"]
+  test_in_game: "Not needed."
+  status: proposed

@@ -120,3 +120,15 @@ def test_node_as_prefers_the_class_then_the_ascendancy_variant():
     assert Context.node_as(node, "Witch", "Abyssal Lich")["name"] == "W"  # PoB's PassiveSpec order: class first
     assert Context.node_as(node, "Ranger", "Abyssal Lich")["name"] == "A"
     assert Context.node_as(node, "Ranger", "Deadeye")["name"] == "Base"
+
+
+def test_a_spectres_summon_skill_gets_a_gap_note_only():
+    summons = models.spectre_summon_skills()
+    assert summons["SSMJellyfishNettlerMinions"] == 9 and summons["MudBurrowerMaggotSummon"] == 4
+    mid = next(m for m, (sk, _) in models.monster_skill_lists().items() if "SSMJellyfishNettlerMinions" in sk)
+    group = spectre(1, mid, at(mid, "SSMJellyfishNettlerMinions"))
+    mods, notes = models.spectre_stat_mods([group])
+    summon = [n for n in notes if n["entry"] == models.SPECTRE_SUMMON_ENTRY]
+    assert mods == [] and len(summon) == 1 and summon[0]["value"] == "0 (not scored)"
+    assert [n for n in models.spectre_stat_mods([group], {models.SPECTRE_ENTRY})[1]
+            if n["entry"] == models.SPECTRE_SUMMON_ENTRY] == summon
