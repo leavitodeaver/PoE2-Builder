@@ -24,7 +24,7 @@
     guardian_*_remove_curses*: no carrier. Self-curse sources: curses_reflected_to_self (UniqueReflectCurseToSelf1,
     HandWrapsUniqueReflectCurseToSelf1, SupportAtzirisAllurePlayer), randomly_cursed_when_totems_die_curse_level
     (Soul Mantle's two Mods), randomly_curse_self_on_skill_use (Overabundance III: in the game's SkillGems / SupportGems,
-    not in PoB 0.23.1's data nor builder/data/tool_gems.json: not reachable in a build today),
+    not in PoB 0.23.1's data nor builder/data/tool_gems.json: not reachable in a build today; RESEARCH56 R56-7: no evidence it can be obtained, MEDIUM-HIGH),
     chance_to_curse_self_with_punishment_on_kill_% (a corrupted jewel: a kill effect, no adds), you_are_cursed_with_* /
     self_cursed_with_level_x_vulnerability: no carrier in 0.5. PoB: ModCache 9300 / 9301 leave both lines unparsed;
     second source: PoB's TreeData 0_5 holds both notables with these words.)
@@ -36,7 +36,7 @@
     Curses on you" giving that share (an input it already reads, claims rule 5). A reflected curse cast by hand returns
     once a duration: on you (1 - e^-mu D) / (mu D) of the time (a MORE on its effect on you and a cut of PoB's
     CurseOnSelf count); one re-applied without a cast (Blasphemy's aura, a cursed area, a trigger) comes straight back:
-    kept whole (an undercount of the removal, named). Not read: which curse a removal takes (taken: any one of those on
+    kept whole (an undercount of the removal, named). Other removal sources (checked): the flask suffix "of Warding" ("Removes Curses on use", FlaskCurseImmunity1) has spawn weight 0 in the game and PoB (not rollable); FlaskCurseImmunityUnique___1 sits on no PoB unique; the Cleansing Charm ("Used when you become Cursed") is read by flasks.trigger_rate (0 today: no boss curses you; the self-curses here would trigger it: routed to MECH-C). Not read: which curse a removal takes (taken: any one of those on
     you, equally).
   sources: ["builder/search/models.py (CURSE_REMOVE_FLASK, CURSE_REMOVE_CHANNEL, self_curse_removal_rate, curse_on_you_share, soul_mantle_removal, reflected_curse_removal)",
             "builder/search/assumptions.py (Assumptions.self_curse_removal; the Soul Mantle and reflected-curse hook lines)",
