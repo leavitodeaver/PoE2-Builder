@@ -133,7 +133,7 @@
   status: proposed
 
 - id: support-mechd15-remnant-potency-delay
-  title: Remnant Potency II / III, Remnant effects occur 4 / 3 s after collection (the last 3-4 s of Remnants act after the boss dies: rate x (1 - delay / fight))
+  title: 'Remnant Potency II / III, Remnant effects occur 4 / 3 s after collection (the last 3-4 s of Remnants act after the boss dies: rate x (1 - delay / fight))'
   kind: gem_stat
   support: true
   skill: [Remnant Potency II, Remnant Potency III]
@@ -146,7 +146,9 @@
     manager 6 Dec 03:44, an OVERCOUNT): a Remnant collected in the fight's last d seconds acts after the boss dies (the
     same d seconds as the empty start), so each supported source's Remnant rate x (1 - d / T), T = flasks.fight_length
     (the boss preset's pool over the build's DPS), d the supporting gem's stat: models.remnant_delay_scale /
-    remnant_delays, applied in Assumptions.remnant_supply and assumptions.infusion_supply (its callers pass the delays).
+    remnant_delays, applied in Assumptions.remnant_supply and assumptions.infusion_supply (its callers pass the delays;
+    Siphon Elements' and Living Bomb's own rates pass through it by name) and, since MECHD21, the Life / Mana Remnants
+    recovery path (Assumptions' remnant infos' scale).
     Rows: x1 (not counted, before); 1 - 2d / T (start and end apart, LOW). The supports' remnant_effect_+% (30 / 40) is
     PoB's own."
   sources: ["gem_stat_descriptions.csd remnant_delay_X_ms", "PoB Data/Skills/sup_str.lua 6204-6260"]

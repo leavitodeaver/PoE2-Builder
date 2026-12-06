@@ -161,3 +161,44 @@ def test_infusion_supply_takes_the_delay():
         assert math.isclose(late[e], plain[e] * 0.5, abs_tol=1e-9)
     if any(plain[e] for e in ("Fire", "Cold", "Lightning")):
         assert any("a test delay" in u for u in used)
+
+
+def test_siphon_and_living_bomb_own_rates_take_the_delay():
+    # (MECHD21) Siphon Elements' and Living Bomb's own rates (the siphon / bomb arguments) pass through note() by name,
+    # so the delay reaches them (MECHD20's named GAP: closed by its own hook, shown here)
+    from builder.search import assumptions
+    present = {"Siphon Elements": {"name": "Siphon Elements", "levelStats": {}, "supportStats": {}},
+               "Living Bomb": {"name": "Living Bomb", "castTime": 0.6, "levelStats": {}, "supportStats": {}}}
+    siphon, bomb = (0.4, "test", {"Cold": 0.4}), (0.25, "test")
+    plain, _ = assumptions.infusion_supply(present, [], set(), siphon, bomb)
+    late, used = assumptions.infusion_supply(present, [], set(), siphon, bomb,
+                                             delays={"Siphon Elements": (0.5, "siphon late"),
+                                                     "Living Bomb": (0.8, "bomb late")})
+    assert plain["Cold"] > 0
+    total_plain, total_late = sum(plain.values()), sum(late.values())
+    living_plain = total_plain - 0.4
+    assert math.isclose(total_late, 0.4 * 0.5 + living_plain * 0.8, abs_tol=1e-9)
+    assert any("siphon late" in u for u in used) and (living_plain <= 0 or any("bomb late" in u for u in used))
+
+
+def test_mana_remnants_recovery_scales_with_its_scale():
+    # (MECHD21) the Life / Mana Remnants recovery path: Assumptions multiplies infos[name]["scale"] by
+    # remnant_delay_of(name); recovery.remnant_income's rate is linear in that scale
+    from builder.search import recovery
+
+    def got(scale):
+        income = recovery.Income()
+        recovery.remnant_income(income, {"Mana Remnants": {"gain": 50.0, "levelStats": {}, "scale": scale}}, {}, [],
+                                hits=4.0, crits=2.0, ailment_share=1.0, ailment_how="test", enemies=0.0)
+        return income.rates["ManaRemnantRecovery"]
+    assert got(1.0) > 0 and math.isclose(got(0.9), got(1.0) * 0.9)
+
+
+def test_the_recovery_hook_reads_the_delay():
+    # (MECHD21) the Assumptions block that builds the Life / Mana Remnants infos applies remnant_delay_of (source check:
+    # the block needs a live build)
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions.Assumptions)
+    at = src.index('infos[name]["scale"] *= got["share"]')
+    assert 'self.remnant_delay_of(name)' in src[at:at + 600] and 'infos[name]["scale"] *= remnant_late[0]' in src[at:at + 600]

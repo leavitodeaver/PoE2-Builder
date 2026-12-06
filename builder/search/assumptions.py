@@ -13171,6 +13171,10 @@ class Assumptions:
                                "scale": support_remnant_scale(skills, name, additional_remnant_chance(texts))[0]}
                 if (got := self.target_collection(skills)) is not None:  # (MECHC67: TARGET_REMNANTS' note)
                     infos[name]["scale"] *= got["share"]
+                # (MECHD21: Remnant Potency's delay, models.remnant_delays; the recovery note's text is MECH-C's
+                # recovery.remnant_income, which says the rate but not this cut: routed)
+                if (remnant_late := self.remnant_delay_of(name)) is not None:
+                    infos[name]["scale"] *= remnant_late[0]
             share, how = 0.0, "no Elemental Ailment on the boss"
             if recovery.MANA_REMNANTS in infos:
                 # (the share of the fight the boss carries at least one: the largest one alone, a lower bound: LOW;
