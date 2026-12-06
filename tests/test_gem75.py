@@ -130,3 +130,17 @@ def test_vine_plant_vines_reach_only_while_the_boss_stays():
     assert models.added_total(mods) == pytest.approx(0.5 * 100.0 * 1.0 * 1.0 * 0.6)
     assert "standing still +50" in notes[0]["basis"] and "+25" in notes[0]["basis"]
     assert "standing still" not in still[0]["basis"]  # (no stay read: the reading before, unchanged)
+
+
+# (GEM75, the one rule) Supercharged Slam's stage Aftershocks land 0.25 s after the Impact
+
+def test_supercharged_slam_stage_aftershocks_wait_for_the_boss():
+    from builder.search import bosses
+    slam = models.Skill("Supercharged Slam", group=1, level_stats={})
+    sets = [{"label": "Impact", "TotalDPS": 100.0}, {"label": "Aftershock", "TotalDPS": 80.0, "AreaOfEffectRadius": 15}]
+    boss = {"HitSpeed": 1.0, "Time": 0.85, "_boss": bosses.DEFAULT, "_held": None}
+    _, notes = models.supercharged_slam_model(slam, "Impact", sets, boss, 1)
+    there = bosses.still_there(boss, 1.5, 0.25)[0]
+    assert there < 1 and "0.25 s after the Impact" in notes[0]["basis"]
+    # 3 stages: (1 + 0.4 x 3)(1 + 3 x 0.8 x there) / (3 x 0.85 + 1) against PoB's stage 1, (1.4 x 2) / 1
+    assert float(notes[0]["value"][1:]) == pytest.approx(2.2 * (1 + 2.4 * there) / 3.55 / 2.8, abs=1e-3)

@@ -14219,7 +14219,12 @@ def flameblast_model(main: Skill | None, stats: dict,
 # (max(s T, 1 s) + 1 s) over 1..max, T PoB's per-stage time (its output.Time, the 0.85 s attack time of patch 0.4.0), I / A the
 # Impact's and one Aftershock's hits (their ratio from PoB's two sets, which share every stage multiplier); the stage as
 # Multiplier:SuperchargedSlamStage BASE (s - 1), and a DPS MORE turning PoB's X (1 + s) / H into (I + s A) / (H + 1 s).
-# Each Aftershock taken to hit the boss (their radius grows: MEDIUM). MEDIUM.
+# Each Aftershock taken to hit the boss (their radius grows: MEDIUM). MEDIUM. (GEM75; the ONE RULE, AUDIT60 A60-100 /
+# AUDIT61 A61-6: a small OVERCOUNT) The stage Aftershocks land aftershock_delay_ms 250 after the Impact
+# (SuperchargedSlamAftershockPlayer, AFTERSHOCK_DELAY: the same delay aftershock_model already cuts the chance-made ones
+# by): each on the boss only if he is still in its area then, x bosses.still_there(the Aftershock set's radius, else the
+# skill's, 0.25 s); each stage's Aftershock taken 0.25 s after the Impact (whether later stages' come later is
+# UNVERIFIED: the upper reading). Rows: a standing boss (x1, the reading before), every move its mean length.
 SLAM, SLAM_ENTRY = "Supercharged Slam", "model-gem19-supercharged-slam-stages"
 SLAM_MORE_STAT, SLAM_MAX_STAT = "channelled_slam_damage_+%_final_per_stage", "channelled_slam_max_stages"
 SLAM_MORE, SLAM_MAX, SLAM_END, SLAM_MIN = 40.0, 3, 1.0, 1.0  # (the game's values, as fallbacks)
@@ -14244,6 +14249,14 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
     if impact <= 0 or speed <= 0 or pob_stage < 1:
         return [], []
     ratio = after / impact  # (one Aftershock's hit over the Impact's: PoB's sets share every stage multiplier)
+    # (GEM75, the one rule: the stage Aftershocks land 0.25 s later, on the boss only if he is still in their area)
+    slam_radius = (number(next((x for x in sets if x.get("label") == "Aftershock"), {}).get("AreaOfEffectRadius"))
+                   or number(stats.get("AreaOfEffectRadius"))) / 10
+    slam_delay = AFTERSHOCK_DELAY.get(SLAM, 0.0)
+    still, still_fixed, still_how = 1.0, 1.0, ""
+    if slam_radius > 0 and slam_delay > 0:
+        still, still_how = bosses.still_there(stats, slam_radius, slam_delay)
+        still_fixed = bosses.still_there(stats, slam_radius, slam_delay, moves="fixed")[0]
     # (PoB's per-stage time, its output.Time (HitTime = Time x stages, CalcOffence 3146); else its hit time now / the stage,
     # which reads the minimum channel where the stage is short of it)
     per_stage = number(stats.get("Time")) or (1 / speed) / pob_stage
@@ -14252,10 +14265,11 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
         return max(s * per_stage, minimum)
 
     def value(s: int) -> float:
-        return (1 + more * s) * (1 + s * ratio) / (hold(s) + end)
+        return (1 + more * s) * (1 + s * ratio * still) / (hold(s) + end)
 
     stages = max(range(1, top + 1), key=lambda s: (value(s), s))
-    release = (1 + stages * ratio) if scored == "Impact" else (1 / ratio + stages) if ratio > 0 else 1.0
+    release = ((1 + stages * ratio * still) if scored == "Impact" else (1 / ratio + stages * still) if ratio > 0
+               else 1.0)
     factor = release / (1 + stages) * hold(stages) / (hold(stages) + end)
     mods = []
     if stages != 1:
@@ -14273,7 +14287,10 @@ def supercharged_slam_model(main: Skill | None, scored: str | None, sets: list[d
                   f"animation. The game: {more * 100:g}% more a stage, one Aftershock a stage after the Impact (an "
                   f"Aftershock {ratio:.2f}x the Impact's hit, from PoB's two sets), {stages} of {top} stages (the most "
                   f"damage a second: a {hold(stages):.2f} s channel, {per_stage:.2f} s a stage, at least {minimum:g} s, + "
-                  f"the {end:g} s end animation)"),
+                  f"the {end:g} s end animation)"
+                  + (f"; the Aftershocks land {slam_delay:g} s after the Impact, on the boss only if he is still in "
+                     f"their {slam_radius:.2f} m area: {still_how}: x{still:.3f} on them (rows: a standing boss x1, "
+                     f"every move its mean length x{still_fixed:.3f})" if still < 1.0 else "")),
         "play": (f"Channel {main.name} to {stages} stage{'s' if stages != 1 else ''} before releasing"
                  + (" (its maximum)" if stages == top else "") + f"; each stage adds an Aftershock. Releasing at 1 "
                  f"stage: x{value(1) / value(stages):.2f} of this.")}]
