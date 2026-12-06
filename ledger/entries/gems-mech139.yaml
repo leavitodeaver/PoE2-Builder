@@ -75,3 +75,39 @@
   sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: gem-mech139-no-drops-or-experience
+  title: "Summoned monsters drop nothing and give no experience (loot / experience only: no number moves)"
+  kind: gem_stat
+  match: '^(summoned_)?monsters?_no_drops_or_experience$'
+  replace: []
+  confidence: HIGH
+  notes: >-
+    monster_no_drops_or_experience (111 stat sets: SSM* summons, the player's spirit summons SSMPrimateChieftainSummonPlayer
+    / SSMBearSpiritSummonPlayer / SSMSpiritOfTheStagPlayer and others; the monster mod MonsterNoDropsOrExperience) and
+    summoned_monsters_no_drops_or_experience (55 monster sets, no player set, no Mods row) say a summoned monster gives no
+    loot or experience when it dies: no damage, rate, count, defence or reach term (no description in any 26650308 .csd;
+    PoB maps neither: checked, SkillStatMap.lua keys, Modules / Classes grep). Second source: poe2db (raw stat, UNVERIFIED).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "data/game-26650308/tables/Mods.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-mech139-monster-flavour-flags
+  title: "Monster-only flags: Brequel's concentration, the Jellyfish arc's minion variety, projectiles at a fixed height (no number moves)"
+  kind: gem_stat
+  match: '^(monster_breaks_brequel_npc_concentration|arc_to_minion_monster_variety_hash|projectiles_travel_at_fixed_height)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    No description in any 26650308 .csd, no *Player stat set and no Mods row for any of the three (checked:
+    GrantedEffectStatSets, Mods 26650308); PoB maps none (SkillStatMap.lua keys, Modules / Classes grep).
+    monster_breaks_brequel_npc_concentration (15 sets: MeleeAtAnimationSpeedComboBrequel*, MAASBreachPaleElite2LightningStabs):
+    an encounter NPC's channel broken by the monster's hit, nothing on a boss you fight. arc_to_minion_monster_variety_hash
+    (JellyfishNettlerArc only): which of its own minion varieties the Nettler's Arc may chain through: the hit PoB scores
+    on the boss is unchanged (MEDIUM-LOW: whether a chain through its own minion returns to a lone boss is UNVERIFIED; a
+    lone boss takes one Arc hit a cast either way in PoB's scoring). projectiles_travel_at_fixed_height (49 monster sets:
+    GPSSunWorshipperMiniSun, ChaosGodOwlBossBallLightning, ...): the projectile's drawn height. Second source: poe2db (raw
+    stats, UNVERIFIED).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
+  test_in_game: "Not needed."
+  status: proposed
