@@ -23393,6 +23393,91 @@ def move_slow_mods(main: str | None, sides: list[str] | None = None) -> tuple[li
     return mods, notes
 
 
+# A tamed beast's object-file auras, read from RESEARCH96 R95-23 (research/tamed-beast-object-mods-player-twins-r96.md;
+# MECHD19, the manager 20:27: "Fix your readers against these (MECHD19: the Siphon ring and the defence auras)"). Before
+# this, models.beast_mod_lines scored each 'object' kind 0 ("not read"). Each on the PLAYER-owned twin (AddBuffToTarget-
+# Varieties radii, R96's column reading; KeywordPopups texts as the second source):
+# - Periodic Invulnerability (MonsterImmuneAura1 / 2): allies within 5 m (the beast excluded) take no damage from enemies
+#   for 4.9 s every 12 s (41%) while the beast lives; aura 2 also 33.3% of maximum Life a second for 4 s (11.1% a second on
+#   average). You count as its ally (the keyword's 'Allies': MEDIUM; UNVERIFIED for the player, row: minions only). As
+#   "N% less Damage taken" while you're within 5 m of it (beast_near's 5 m reading), x its alive share. Defence lines.
+# - Healing Aura (MonsterHealingNova1): allies within 5 m regenerate 5.5% of maximum Life a second for 4 s every 8 s
+#   (2.75% a second on average); enemies' recovery -60% (a boss's own recovery isn't modelled: 0, said). Defence line.
+# - Hinder Aura (MonsterHinderAura1): Hinder 30% on enemies within 3.0 m of the beast (the keyword says 3.6 m; headline
+#   3.0): entered as an enemy MovementSpeed INC of -15 (a Unique's 50% less) while the boss is in it (beast_at_boss), so
+#   PoB counts the boss Slowed; 'Hindered' lines themselves aren't switched here (a row: the conditions' Hindered share is
+#   MECH-A's / MECHD16's skills only); no damage (its buff carries none: MEDIUM; row 10.8 Lightning a second).
+# - Mana Siphon (MonsterManaSiphonAura1 / 2): a RING 2.8-3.8 m from the beast doing 145.7 Lightning a second to enemies in
+#   it: the beast's centre taken at its attack range plus the boss's hit radius from the boss's centre, the boss hit while
+#   any part of it lies in the ring (a melee beast: 0). Its own damage, unscaled by yours (LOW), after the boss's Lightning
+#   resistance (the scored preset's when given, else the default boss's). Aura 2's extra circles: a row (not counted).
+# - Proximal Tangibility: the beast can't be damaged from beyond 3 m: its deaths to the boss's ranged hits are MECH-B's
+#   minion_boss_kills (routed, not here). Magma Barrier (its explosions from the boss's hits on it): BEAST10's (routed).
+# These need one hook in BEAST's models.beast_mod_lines (its final 'object' branch): routed (rule 5).
+BEAST_OBJECT_READERS = ("MonsterImmuneAura1", "MonsterImmuneAura2", "MonsterHealingNova1", "MonsterHinderAura1",
+                        "MonsterManaSiphonAura1", "MonsterManaSiphonAura2")
+BEAST_INVULN = (4.9, 12.0, 5.0)  # seconds immune, every, radius m (ExecuteGEAL 1159; AddBuffToTargetVarieties)
+BEAST_INVULN2_REGEN = (2000 / 60, 4.0)  # aura 2: % of maximum Life a second, seconds (monster_mod_rejuvenation 2000)
+BEAST_HEAL = (5.5, 4.0, 8.0)  # % a second, seconds, every (KeywordPopups MonsterHealingNova1; script 126)
+BEAST_HINDER = (30.0, 3.0)  # % Hinder, radius m (AddBuffToTargetVarieties row 72)
+BEAST_SIPHON_RING = (2.8, 3.8, 145.7)  # inner, outer m (row 74), Lightning a second (PlayerMonsterModManaSiphoner)
+BEAST_OBJECT_ENTRY = "model-mechd19-beast-object-auras"
+
+
+def beast_object_lines(mod_id: str, group: int | None, player_near: bool, reach: "tuple[float, bool | None] | None",
+                       size: float, alive: float = 1.0, roles: tuple[str, ...] = ("offence", "defence"),
+                       boss_stats: dict | None = None) -> tuple[list[dict], list[str]]:
+    """(lines, how) of one kept object-file aura (BEAST_OBJECT_READERS; see above) on a tamed beast in socket group
+    `group`: `player_near` you within 5 m of it (beast_near), `reach` its attack range (beast_at_boss), `size` the
+    boss's hit radius, `alive` its share alive."""
+    alive = min(max(number(alive), 0.0), 1.0)
+    mods, how = [], []
+    if mod_id in ("MonsterImmuneAura1", "MonsterImmuneAura2"):
+        held, every, radius = BEAST_INVULN
+        up = held / every
+        if "defence" in roles and player_near:
+            mods.append(line("1% less Damage taken", 100.0 * up * alive, tag=BEAST_TAG))
+            if mod_id == "MonsterImmuneAura2":
+                regen, secs = BEAST_INVULN2_REGEN
+                mods.append(line("Regenerate 1% of maximum Life per second", regen * secs / every * alive, tag=BEAST_TAG))
+        how.append(f"Periodic Invulnerability: allies within {radius:g} m take no damage from enemies {held:g} s of every "
+                   f"{every:g} s ({up:.0%}) while it lives: you {'within' if player_near else 'not within'}"
+                   + (f"; aura 2 also {BEAST_INVULN2_REGEN[0]:.1f}% Life a second for {BEAST_INVULN2_REGEN[1]:g} s"
+                      if mod_id == "MonsterImmuneAura2" else "")
+                   + " (R96; you as its ally MEDIUM, row minions only; a defence line, x its alive share)")
+    elif mod_id == "MonsterHealingNova1":
+        pct, secs, every = BEAST_HEAL
+        if "defence" in roles and player_near:
+            mods.append(line("Regenerate 1% of maximum Life per second", pct * secs / every * alive, tag=BEAST_TAG))
+        how.append(f"Healing Aura: allies within 5 m regenerate {pct:g}% of maximum Life a second for {secs:g} s every "
+                   f"{every:g} s ({pct * secs / every:g}% a second on average): you {'within' if player_near else 'not within'}"
+                   "; the boss's recovery -60% (its recovery isn't modelled: 0) (R96)")
+    elif mod_id == "MonsterHinderAura1":
+        pct, radius = BEAST_HINDER
+        close = beast_at_boss(reach, radius, size)
+        if "offence" in roles and close:
+            mods.append(raw_mod("MovementSpeed", "INC", -pct * TORNADO_SLOW_UNIQUE * alive, tag=BEAST_TAG, enemy=True))
+        how.append(f"Hinder Aura: {pct:g}% Hinder on enemies within {radius:g} m (the keyword says 3.6 m): the boss "
+                   f"{'is' if close else 'is not'} within it; entered as its Slow (-{pct * TORNADO_SLOW_UNIQUE:g}% movement, "
+                   "a Unique's 50% less), so 'against Slowed Enemies' lines count it; 'Hindered' lines not switched (a "
+                   "row); no damage (its buff carries none, MEDIUM; row 10.8 Lightning a second) (R96)")
+    elif mod_id in ("MonsterManaSiphonAura1", "MonsterManaSiphonAura2"):
+        inner, outer, dot = BEAST_SIPHON_RING
+        boss = bosses.of(boss_stats)
+        centre = (number(reach[0]) if reach else 0.0) + max(size, 0.0)
+        hit = centre + size >= inner and centre - size <= outer
+        dps = dot * (1 - number(getattr(boss, "lightning", 0)) / 100) * alive if hit else 0.0
+        if "offence" in roles and dps > 0:
+            mods.append({**added_input(f"BeastSiphon{group}", dps), "tag": BEAST_TAG})
+        how.append(f"Mana Siphon: a ring {inner:g}-{outer:g} m from the beast doing {dot:g} Lightning a second to enemies "
+                   f"in it; the beast {centre:.2f} m from the boss's centre (its attack range + the boss's {size:g} m): "
+                   + (f"{dps:.1f} a second after {boss.name}'s resistance, x its alive share" if hit else
+                      "the ring misses the boss (0; R96: a melee beast's ring is outside the boss)")
+                   + (". Aura 2's extra circles under enemies: a row, not counted" if mod_id.endswith("2") else "")
+                   + " (its own damage, unscaled by yours, LOW)")
+    return mods, how
+
+
 # Bitter Dead's rune Slows the boss (MECHD18). BitterDeadRuneAuraPlayer (the 'Rune' stat set: 10 s, 1.5 m, Cold damage
 # over time) carries bitter_dead_action_speed_+%_final_for_rune -20, which feeds the buff bitter_rune ("Slow Aura",
 # description "[Slow|Slowed].", a debuff: BuffCategory 2) whose stats are action_speed_+%_final_from_bitter_rune and

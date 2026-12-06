@@ -117,3 +117,23 @@ def test_mechd19_movement_slow_entry():
                         ("active_skill_base_slow_debuff_movement_speed_+%_final", "Vine Arrow"),
                         ("entangle_base_movement_speed_+%_final_per_applied_stack", "Entangle")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", models.MOVE_SLOW_ENTRY)
+
+
+def test_beast_object_auras_read_r96():
+    # Invulnerability: you within 5 m: 4.9 / 12 less damage taken, x alive
+    mods, how = models.beast_object_lines("MonsterImmuneAura1", 3, True, (1.0, True), 0.3, 0.5)
+    assert mods[0]["line"] == "1% less Damage taken" and math.isclose(mods[0]["scale"], round(100 * 4.9 / 12 * 0.5, 4),
+                                                                      abs_tol=1e-3)
+    assert models.beast_object_lines("MonsterImmuneAura1", 3, False, (1.0, True), 0.3)[0] == []
+    assert len(models.beast_object_lines("MonsterImmuneAura2", 3, True, (1.0, True), 0.3)[0]) == 2
+    heal = models.beast_object_lines("MonsterHealingNova1", 3, True, None, 0.3)[0]
+    assert math.isclose(heal[0]["scale"], 2.75, abs_tol=1e-3)
+    assert models.beast_object_lines("MonsterHealingNova1", 3, True, None, 0.3, roles=("offence",))[0] == []
+    # Hinder: a melee beast (1 m) within 3 m of the boss: its Slow; a far one (8 m) not
+    hinder = models.beast_object_lines("MonsterHinderAura1", 3, False, (1.0, True), 0.3)[0]
+    assert hinder == [models.raw_mod("MovementSpeed", "INC", -15.0, tag=models.BEAST_TAG, enemy=True)]
+    assert models.beast_object_lines("MonsterHinderAura1", 3, False, (8.0, False), 0.3)[0] == []
+    # Siphon ring 2.8-3.8 m: a melee beast misses, a beast at 2.6 m attack range hits
+    assert models.beast_object_lines("MonsterManaSiphonAura1", 3, False, (1.0, True), 0.3)[0] == []
+    ring = models.beast_object_lines("MonsterManaSiphonAura1", 3, False, (2.6, False), 0.3)[0]
+    assert ring and ring[0]["fn"] in models.ADDED_FNS

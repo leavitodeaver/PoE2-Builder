@@ -99,3 +99,22 @@
   sources: ["scratch/manager/audit/AUDIT60.md A60-267", "builder/search/models.py move_slow_mods",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcPerform.lua 847-856"]
   status: proposed
+
+- id: model-mechd19-beast-object-auras
+  title: "Tamed-beast object auras read from RESEARCH96: Periodic Invulnerability, Healing Aura, Hinder Aura, the Mana Siphon ring (MonsterImmuneAura1 / 2, MonsterHealingNova1, MonsterHinderAura1, MonsterManaSiphonAura1 / 2)"
+  kind: model
+  model: skill_models
+  stats: ["monster_allies_cannot_take_damage_pulse_owner"]
+  confidence: LOW
+  notes: "models.beast_object_lines (MECH-D section); WAITS ONE HOOK in BEAST's models.beast_mod_lines (its final
+    'object' branch: `if mod_id in BEAST_OBJECT_READERS: return beast_object_lines(mod_id, group, player_near, reach,
+    size, alive, roles)`; routed, claims rule 5). RESEARCH96 R95-23 (research/tamed-beast-object-mods-player-twins-r96.md;
+    AddBuffToTargetVarieties radii, ExecuteGEAL scripts, KeywordPopups as the second source): Periodic Invulnerability
+    4.9 s of every 12 s for allies within 5 m (you: MEDIUM, row minions only) as 'N% less Damage taken', aura 2 also 33.3%
+    Life a second for 4 s; Healing Aura 5.5% a second for 4 s every 8 s within 5 m (2.75% a second); Hinder 30% within
+    3.0 m (keyword 3.6 m) as the boss's Slow (a Unique's 50% less), no damage (MEDIUM; row 10.8 Lightning a second); the
+    Mana Siphon ring 2.8-3.8 m from the beast, 145.7 Lightning a second, the beast at its attack range (a melee beast
+    misses: 0). Each x the beast's alive share. Proximal Tangibility (3 m) -> MECH-B's minion_boss_kills and Magma Barrier
+    -> BEAST10 (routed)."
+  sources: ["scratch/manager/research/tamed-beast-object-mods-player-twins-r96.md", "builder/search/models.py beast_object_lines"]
+  status: proposed
