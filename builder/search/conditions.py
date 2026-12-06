@@ -14936,6 +14936,14 @@ class Conditions:
             out.append((f"{b['beast']}'s {b['label']}", rate * share * alive,
                         f"{b['beast']}'s {b['label']} (tamed beast): {how}; x{share:.2f}, {where}"
                         + (f"; x{alive:.2f}, alive {alive:.0%} of the fight (models.beast_alive)" if alive < 1 else "")))
+        # (BEAST10: models.minion_hit_breaks) a minion's counted skill's own Armour Break (the Wild Bear Spirit's Maul)
+        if rows := (stats or {}).get("_side_minion_rows") or []:
+            def hit_of(group, active):
+                got = self.build.call("useRates", indices=[group], actives=[active])["rates"]
+                return number(((got[0] if got else {}).get("minion") or {}).get("AverageHit"))
+
+            out += models.minion_hit_breaks(rows, self.build.call("groups")["groups"], hit_of,
+                                            getattr(self.build, "monster_skill_index", None))
         return out
 
     def minion_ignite(self, names: set[str]) -> tuple[float, str]:

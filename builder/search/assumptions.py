@@ -21387,7 +21387,32 @@ class Assumptions:
             alive, alive_how = self.beast_alive(c.get("skill"), c.get("group"))  # (BEAST6)
             note["basis"] += (f". Time dead: {alive_how}; its hits through the alive note's line, its auras on others, "
                               "grounds, Beacons and Armour Break x it here (models.beast_alive)")
-        return mods, notes
+        slam_mods, slam_notes = self.bear_slam_lines()  # (BEAST10: the Wild Bear Spirit's Slam, models.bear_slam_model)
+        return mods + slam_mods, notes + slam_notes
+
+    def bear_slam_lines(self) -> tuple[list[dict], list[dict]]:
+        """(BEAST10; models.bear_slam_model) Wild Protector's bear's Slam, PoB scoring its Maul only: the bridge's
+        minionSkillHit with the Slam chosen (its hit, cooldown, use rate; baseDPS the bear's counted Maul DPS), counted
+        where the score counts the bear (the main skill, or its group in Full DPS under a Full DPS objective), x its
+        alive share (Build.minion_alive). The first enabled copy only (one bear: its text's own limit)."""
+        build = self.build
+        for group in build.groups() if hasattr(build, "groups") else []:  # (a test double may hold no groups)
+            if not group.get("enabled", True):
+                continue
+            for n, skill in enumerate(group.get("skills") or [], 1):
+                if skill["name"] != models.WILD_PROTECTOR or (group["index"], skill["name"]) in pob_disabled(build):
+                    continue
+                main = self.main_skill()
+                slam = build.call("minionSkillHit", index=group["index"], active=n, skill=models.BEAR_SLAM)
+                slam = slam if isinstance(slam, dict) else {}  # (an empty Lua table reaches Python as a list)
+                full = bool(getattr(getattr(build, "objective", None), "full", False))
+                counted = main == models.WILD_PROTECTOR or (full and bool(group.get("fullDPS")))
+                alive = number(models.copy_get(getattr(build, "minion_alive", None), models.WILD_PROTECTOR,
+                                               group["index"], 1.0))
+                _, mods, notes = models.fit_added(*models.bear_slam_model(slam, number(slam.get("baseDPS")), counted,
+                                                                          alive), time_scales(build))
+                return mods, notes
+        return [], []
 
     def minion_rows(self, found: list[models.Skill]) -> dict:
         """(MECHB68, item 4; MECHB94: and {(skill name, socket group): that copy's row} for every copy, read through

@@ -51246,3 +51246,105 @@ def more_maim(cond, stats: dict, main_types: set[str], texts: list[str],
         minions = minion_maim_uptime(rows, groups.get("groups") or [], getattr(build, "monster_skill_index", None))
         extra = joined_maim(extra, minions)
     return joined_maim(own, extra) if extra else None
+
+
+# (BEAST10; COVU4's family 1, template armour_break_damage_%_dealt_as_armour_break) A minion's counted skill that Breaks
+# Armour by its own stat: "Break Armour equal to {0}% of Hit Damage dealt" (stat_descriptions.lua 4434; ALL its hit
+# damage, not only Physical). PoB maps the stat nowhere (checked: SkillStatMap.lua holds only the physical / fire / chaos
+# variants, apply_X_armour_break_on_hit and crushed_target_...; ModCache / ModParser no such wording), so the Wild Bear
+# Spirit's Maul (Wild Protector, CompanionBearMaul 5%) broke nothing. The only carriers in PoB's skills (checked: the
+# constantStats of every Data/Skills/*.lua, read by minion_maim_data): CompanionBearMaul (a minion's counted skill) and
+# player gems / supports (Smash to Smithereens, the Armour Break supports, Rending Apex, Uul-Netol's Embrace: the player's
+# own, not this reader's). Read like a tamed beast's Break (conditions.beast_break_others, BEAST3): the minion's average
+# hit (PoB's minion AverageHit, crits in: MEDIUM-LOW) x its landed hits (conditions' side minion rows: count x Speed x
+# hit chance x alive) x the share, beside the build's other Breaks (Fully Broken box). Moves Wild Protector builds whose
+# hits read Armour (the boss's Armour lowered) or "against Fully Broken" lines.
+MINION_BREAK_STAT = "armour_break_damage_%_dealt_as_armour_break"
+MINION_BREAK_ENTRY = "model-beast10-minion-break"
+
+
+def minion_hit_breaks(side_rows: list[dict], groups: list[dict], hit_of, skill_index: dict | None = None,
+                      data: dict | None = None) -> list[tuple[str, float, str]]:
+    """[(name, Armour broken a second, how)] for the minions whose counted skill carries MINION_BREAK_STAT (above).
+    `side_rows`: conditions' side minion rows ({"index": (group, "minions") or group, "name", "hits"}); `groups`: the
+    bridge's groups; `hit_of(group, active)`: the minion's average hit (PoB's minion AverageHit) for that summon."""
+    from builder.search import conditions
+
+    data = data or minion_maim_data()
+    out = []
+    for row in side_rows or ():
+        index = row.get("index")
+        group = index[0] if isinstance(index, tuple) else index
+        hits = number(row.get("hits"))
+        g = next((x for x in groups or () if x.get("index") == group), None)
+        if g is None or hits <= 0:
+            continue
+        label = str(row.get("name") or "").removesuffix(conditions.SIDE_MINION_LABEL)
+        found = next(((n, s) for n, s in enumerate(g.get("skills") or (), 1) if s.get("name") == label), None)
+        if found is None:
+            continue
+        active, skill = found
+        counted, _ = counted_minion_skill(skill.get("id"), skill.get("minion"), (skill_index or {}).get(group), data)
+        pct = number((data["constants"].get(counted or "") or {}).get(MINION_BREAK_STAT))
+        if pct <= 0:
+            continue
+        hit = number(hit_of(group, active))
+        rate = pct / 100 * hit * hits
+        out.append((f"{label}'s {counted}", rate,
+                    f"{label}'s minion ({counted}): {pct:g}% of its hit damage ({hit:,.0f}, PoB's minion average hit) x "
+                    f"{hits:.2f} landed hits/s = {rate:,.0f} Armour broken a second (BEAST10, {MINION_BREAK_ENTRY}; PoB "
+                    "maps no such stat)" if hit > 0 else f"{label}'s minion ({counted}): no hit read in PoB: 0"))
+    return out
+
+
+# (BEAST10; COVU4's family 1, templates bear_skills_additional_base_attack_time_when_performing_from_standing_stance and
+# base_life_leech_from_any_attack_damage_permyriad, both on CompanionBearSlam) Wild Protector's Wild Bear Spirit (PoB
+# Minions.lua BearCompanion: Maul, Slam, Warcry, Leap, ...) is scored by PoB on its FIRST skill only, Maul (the tool never
+# sets skillMinionSkill: bridge.minionSkillHit's note), so its Slam, an area Attack on a 5 s cooldown (minion.lua
+# CompanionBearSlam: cooldown 5, storedUses 1, radius 25), never counted: an UNDERCOUNT. Counted here as an added source:
+# the bear's Slam hit (bridge minionSkillHit with the Slam chosen: AverageDamage, its hit chance in) once each cooldown
+# (PoB's Cooldown, its recovery in; the AI uses it when it's up: the game's choice, the upper reading, LOW; row: never),
+# less the Maul DPS the Slam's time costs. The Slam's time: PoB's (1 / its CastRate) shortened by the stat's -0.5 s of
+# base attack time "when performing from standing stance" (no stat text; its id), scaled by PoB's speed on it
+# (time x (base - 0.5) / base, base the bear's attackTime 0.8, Minions.lua); the bear stands at the boss while it
+# Mauls (MEDIUM-LOW; row: moving, PoB's full time). Counted only where the bear's own damage is in the score (it is the
+# main skill, or its group is in Full DPS while the objective scores Full DPS): its Maul is PoB's there; else 0 (the
+# score counts no bear hit). x the bear's alive share (models.minion_alive_model, Build.minion_alive). The Slam's 50%
+# life leech (base_life_leech_from_any_attack_damage_permyriad 5000): the bear's own Life, no score of ours (DPS first),
+# named. Moves Wild Protector builds that score the bear.
+WILD_PROTECTOR = "Wild Protector"
+BEAR_SLAM = "CompanionBearSlam"
+BEAR_SLAM_COOLDOWN = 5.0  # s (minion.lua CompanionBearSlam levels: cooldown 5; PoB's own Cooldown read first)
+BEAR_STANDING_CUT = 0.5  # s (bear_skills_additional_base_attack_time_when_performing_from_standing_stance -500 ms)
+BEAR_BASE_TIME = 0.8  # s (Minions.lua BearCompanion attackTime)
+BEAR_SLAM_ENTRY = "model-beast10-bear-slam"
+
+
+def bear_slam_model(slam: dict, maul_dps: float, counted: bool, alive: float = 1.0) -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for the Wild Bear Spirit's Slam (above). `slam`: the bridge's minionSkillHit with
+    BEAR_SLAM chosen; `maul_dps`: the bear's counted DPS (PoB's, its Maul); `counted`: the score counts the bear."""
+    label = "the Wild Bear Spirit's Slam (Wild Protector; PoB scores its Maul only)"
+    hit = number(slam.get("AverageDamage")) or number(slam.get("AverageHit"))
+    if not counted or hit <= 0:
+        why = ("the score counts no bear hit (not the main skill, its group not in Full DPS): 0" if not counted
+               else "PoB gave no hit for the bear with Slam chosen: 0")
+        return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW", "entry": BEAR_SLAM_ENTRY, "basis": why,
+                          "play": ""}]
+    every = max(number(slam.get("Cooldown")) or BEAR_SLAM_COOLDOWN, 0.1)
+    rate = number(slam.get("CastRate"))
+    full = 1.0 / rate if rate > 0 else BEAR_BASE_TIME
+    standing = full * max(BEAR_BASE_TIME - BEAR_STANDING_CUT, 0.0) / BEAR_BASE_TIME
+    alive = min(max(alive, 0.0), 1.0)
+    gross = hit / every
+    dps = max(gross - maul_dps * min(standing / every, 1.0), 0.0) * alive
+    moving = max(gross - maul_dps * min(full / every, 1.0), 0.0) * alive
+    basis = (f"one Slam ({hit:,.0f} a hit, PoB's bear with Slam chosen, its hit chance in) every {every:.3g} s (its "
+             f"cooldown; the bear uses it when it's up: the game's AI, LOW) = {gross:,.1f} DPS, less its Maul "
+             f"({maul_dps:,.0f} DPS) for the Slam's {standing:.2f} s from standing ({full:.2f} s PoB's time less "
+             f"{BEAR_STANDING_CUT:g} s of its {BEAR_BASE_TIME:g} s base: the stand-still stat, MEDIUM-LOW)"
+             + (f", x{alive:.2f} alive" if alive < 1 else "") + f": {dps:,.1f} DPS. Rows: moving (its full time) "
+             f"{moving:,.1f}; never used 0. Its 50% life leech is the bear's Life (not scored)")
+    note = {"label": label, "value": round(dps, 1), "confidence": "LOW", "entry": BEAR_SLAM_ENTRY, "basis": basis,
+            "play": (f"Keep the bear at the boss: its Slam adds +{dps:,.1f} DPS (every {every:.3g} s); without it +0."
+                     if dps > 0 else "")}
+    return dps, ([added_input("BearSlam", dps)] if dps > 0 else []), [note]

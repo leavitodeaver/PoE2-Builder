@@ -47,3 +47,60 @@
     in. Same HOOK as above.
   sources: ["builder/search/models.py (more_maim)", "tests/test_beast10_coverage.py"]
   status: proposed
+
+- id: model-beast10-minion-break
+  title: "A minion's counted skill's own Armour Break ('Break Armour equal to N% of Hit Damage dealt': the Wild Bear Spirit's Maul 5%) beside the build's other Breaks (models.minion_hit_breaks, in BEAST3's conditions.beast_break_others)"
+  kind: model
+  model: minion_hit_breaks
+  stats: ["armour_break_damage_%_dealt_as_armour_break"]
+  skill: ["Maul"]
+  confidence: MEDIUM-LOW (PoB's minion AverageHit, crits in; its landed hits from the side minion rows)
+  notes: >-
+    BEAST10 (COVU4's family 1). stat_descriptions.lua 4434: "Break Armour equal to {0}% of Hit Damage dealt" (all hit
+    damage). PoB maps it nowhere (checked: SkillStatMap.lua's armour-break keys are the physical / fire / chaos variants,
+    apply_X_armour_break_on_hit and crushed_target_...; ModCache / ModParser no such wording). Carriers (checked: every
+    Data/Skills/*.lua constantStats, parsed by models.minion_maim_data): CompanionBearMaul 5 (the bear's counted skill)
+    and player gems / supports (Smash to Smithereens, the Armour Break supports, Rending Apex, Uul-Netol's Embrace),
+    which are the player's own skills, not this reader's (their reads are other entries'; UNVERIFIED here). Rate: pct x
+    the minion's average hit x its landed hits a second (count x PoB's minion Speed x hit chance x alive share), joined
+    to the boss's Fully Broken reading as a tamed beast's Break is (BEAST3). Moves Wild Protector builds.
+  sources: ["builder/search/models.py (minion_hit_breaks)", "builder/search/conditions.py (beast_break_others, BEAST3's)", "tests/test_beast10_coverage.py"]
+  status: proposed
+
+- id: model-beast10-bear-slam
+  title: "The Wild Bear Spirit's Slam (5 s cooldown, PoB scores its Maul only) as an added source, its stand-still -0.5 s base attack time shortening the Maul time it costs (models.bear_slam_model)"
+  kind: model
+  model: bear_slam_model
+  stats: ["bear_skills_additional_base_attack_time_when_performing_from_standing_stance", "base_life_leech_from_any_attack_damage_permyriad"]
+  skill: ["Slam"]
+  confidence: LOW (the bear's AI uses the Slam when it's up; standing while it Mauls)
+  notes: >-
+    BEAST10 (COVU4's family 1). PoB Minions.lua BearCompanion skillList Maul, Slam, Warcry, Leap...; PoB scores a minion's
+    first listed skill only (the tool never sets skillMinionSkill), so the Slam (minion.lua CompanionBearSlam: cooldown 5,
+    storedUses 1, radius 25, is_area_damage) never counted: an UNDERCOUNT. Model: its hit (bridge minionSkillHit, Slam
+    chosen) each cooldown, less the bear's Maul DPS over the Slam's time; the time PoB's 1 / CastRate x (0.8 - 0.5) / 0.8
+    (the -500 ms base attack time "from standing stance": no stat text, read from its id; the bear's attackTime 0.8),
+    rows moving (full time) and never; counted only where the score counts the bear; x its alive share. Not read: PoB
+    maps neither stat (checked: SkillStatMap.lua, ModCache). The Slam's base_life_leech_from_any_attack_damage_permyriad
+    5000 (50% of its attack damage leeched as Life) is the bear's own Life: no score of ours (DPS first), named, not
+    modelled.
+  sources: ["builder/search/models.py (bear_slam_model)", "builder/search/assumptions.py (bear_slam_lines in BEAST1's beast_mod_lines)", "tests/test_beast10_coverage.py"]
+  status: proposed
+
+- id: gem-stat-beast10-wolf-leap-no-surges
+  title: "The Wolf Pack wolf's leap suppresses weapon Surges (suppress_weapon_surges): a minion holds no Surges, so nothing moves"
+  kind: gem_stat
+  match: '^suppress_weapon_surges$'
+  replace: []
+  stats: ["suppress_weapon_surges"]
+  skill: [Leap Slam]
+  confidence: MEDIUM
+  notes: >-
+    BEAST10 (COVU4's family 1). KeywordPopups Surge: "Elemental Surges are consumed when you use a non-Melee Projectile
+    Attack ... Your weapon can have a maximum of 6 of each type of Surge"; Chaos Surge the same. The stat (Stats 10022,
+    not public, no stat text) has ONE carrier (checked: every Stat column of the 59 exported game 26650308 tables via
+    scratch/beast9/statscan.py: GrantedEffectStatSets 7354 WolfLeapAttackMinion ImplicitStats only; vendor PoB src: only
+    minion.lua 1547, no SkillStatMap / Modules use). The wolf is a minion: it wields none of your weapon's Surges, and
+    its leap is a Melee Attack (not a Projectile one that would spend them), so the stat keeps a minion's skill from
+    touching them and changes no number. Second source: UNVERIFIED (poe2db not read for this hidden stat).
+  status: proposed

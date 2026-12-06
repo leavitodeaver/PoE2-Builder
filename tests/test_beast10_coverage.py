@@ -163,3 +163,40 @@ def test_maim_stats_are_covered():
     covered = stat_entries()
     assert stat_covered(covered, "maim_on_hit_%", "Basic Attack") == ("model", "model-beast10-minion-maim")
     assert stat_covered(covered, "global_maim_on_hit", "Brambles") == ("model", "model-beast10-skill-own-maim")
+
+
+def test_minion_hit_breaks_reads_the_bears_maul():
+    groups = [{"index": 7, "skills": [{"name": "Wild Protector", "id": "WildProtectorPlayer"}]},
+              {"index": 8, "skills": [{"name": "Cackling Companions", "id": "HyenaCacklePlayer"}]}]
+    rows = [{"index": (7, "minions"), "name": "Wild Protector (minions)", "hits": 1.5},
+            {"index": (8, "minions"), "name": "Cackling Companions (minions)", "hits": 4.0}]
+    seen = []
+    out = models.minion_hit_breaks(rows, groups, lambda g, a: seen.append((g, a)) or 2000.0)
+    assert seen == [(7, 1)] and len(out) == 1  # (the hyenas' Basic Attack breaks nothing)
+    name, rate, how = out[0]
+    assert name == "Wild Protector's CompanionBearMaul" and rate == pytest.approx(0.05 * 2000 * 1.5)
+    assert "5% of its hit damage" in how and "PoB maps no such stat" in how
+    assert models.minion_hit_breaks(rows, groups, lambda g, a: 0.0)[0][1] == 0.0
+
+
+def test_bear_slam_model_adds_the_slam_less_the_maul_time():
+    slam = {"AverageDamage": 5000.0, "Cooldown": 5.0, "CastRate": 1.25}
+    dps, mods, notes = models.bear_slam_model(slam, 400.0, True)
+    full = 1 / 1.25
+    standing = full * (0.8 - 0.5) / 0.8
+    assert dps == pytest.approx(1000.0 - 400.0 * standing / 5.0)
+    assert len(mods) == 1 and notes[0]["entry"] == models.BEAR_SLAM_ENTRY and "moving" in notes[0]["basis"]
+    assert f"{1000.0 - 400.0 * full / 5.0:,.1f}" in notes[0]["basis"]
+    # alive share; not counted by the score; no hit
+    assert models.bear_slam_model(slam, 400.0, True, 0.5)[0] == pytest.approx(dps / 2)
+    assert models.bear_slam_model(slam, 400.0, False) [0] == 0.0
+    assert models.bear_slam_model({}, 400.0, True)[1] == []
+
+
+def test_bear_and_wolf_stats_are_covered():
+    covered = stat_entries()
+    assert stat_covered(covered, "armour_break_damage_%_dealt_as_armour_break", "Maul")[1] == "model-beast10-minion-break"
+    for stat in ("bear_skills_additional_base_attack_time_when_performing_from_standing_stance",
+                 "base_life_leech_from_any_attack_damage_permyriad"):
+        assert stat_covered(covered, stat, "Slam") == ("model", "model-beast10-bear-slam")
+    assert stat_covered(covered, "suppress_weapon_surges", "Leap Slam")[1] == "gem-stat-beast10-wolf-leap-no-surges"
