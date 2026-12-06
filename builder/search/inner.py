@@ -5905,6 +5905,21 @@ def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
     return True
 
 
+class TimedTrace(list):
+    """(SEARCH64; the manager 5 Dec 20:15, TRAIN168's question: why a 40-s work-clock run takes 80 min of wall) finalize's
+    trace with each entry's cost since finalize_task started: [label, score, work s (the task's clock: CPU time under
+    the work / cpu clock), wall s, PoB evaluations]. Gate events showed finalize's wall at 552 / 1,285 / 547 / 224 s
+    against a ~60 s plan (SEARCHB18's POE2T10164 / 10165 / 10161 / 10159) with no step times; this says which step."""
+
+    def __init__(self, build: Any, started: float, wall: float) -> None:
+        super().__init__()
+        self.build, self.started, self.wall, self.evals = build, started, wall, getattr(build, "evals", 0)
+
+    def append(self, entry: list) -> None:
+        super().append([*entry, round(clock.now() - self.started, 1), round(time.perf_counter() - self.wall, 1),
+                        getattr(self.build, "evals", 0) - self.evals])
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
                   regrow: float = 0.0, complement: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
@@ -5912,6 +5927,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     from builder.pob.pool import Cancelled
 
     use_cpu_clock(payload, engine)
+    started, wall = clock.now(), time.perf_counter()  # (SEARCH64: TimedTrace's zero, before the load)
     deadline = clock.now() + seconds
     search = Search(engine, report, payload, skeleton, 1, full=True)
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
@@ -5924,7 +5940,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # The score after each finalize step (ln DPS-like), in the result: 2b75e's delivered build has come out 8-17% under
     # the best searching line in every gate run (2.60M -> 2.15M, POE2T650), and this tells a polish loss from a truer
     # number (Full DPS, exact uptimes)
-    trace: list[list] = [["loaded", round(build.score, 4)]]
+    trace: list[list] = TimedTrace(build, started, wall)  # (SEARCH64: each entry with its work / wall seconds, evals)
+    trace.append(["loaded", round(build.score, 4)])
     search.include_in_full_dps()
     # The press rates on Full DPS (a pressed group's own damage counts now), then the groups again: one with no chosen
     # rate added nothing and stayed out
@@ -6089,6 +6106,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.swap_notes()  # (SEARCHD3: what a required item on weapon set 2 adds, said plainly)
     search.gear.sync_flasks()
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
+    trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
     play = play_guide.guide(search)  # "How to play it": the DPS without each condition the player or fight decides
     play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
     play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
@@ -6110,7 +6128,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # the code, so they're put back first, exactly as the search had them)
     assumptions = list(search.assumptions.active)
     config_before = dict(build.call("getConfig")["input"])
+    trace.append(["play guide + export", round(build.score, 4)])  # (SEARCH64)
     facts, reloaded, mismatched = reload_code(search, code, facts)
+    trace.append(["reload check", round(build.score, 4)])  # (SEARCH64)
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
     facts["pressedCommands"] = gems_module.pressed_commands(build)  # (MECHD31, R102-49: each a button)
@@ -6181,6 +6201,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
     result["reapply_drift"] = reapply_drift(search, lambda: fresh_score(engine, payload, skeleton, codes.decode(code),
                                                                         heartbeat(report, build)))
+    trace.append(["reapply check", round(build.score, 4)])  # (SEARCH64)
+    result["finalize_trace"] = [list(entry) for entry in trace]  # (a plain list: TimedTrace holds the build)
     return result
 
 
