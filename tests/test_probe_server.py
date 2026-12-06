@@ -956,3 +956,14 @@ def test_with_only_capped_long_requests_waiting_the_inbox_is_read_again_after_2_
     assert server._claim() is None  # within the 2 s
     server.claim_after = 0.0
     assert server._claim()["id"] == "short"
+
+
+def test_a_late_heartbeat_is_logged_with_which_part_was_late(tmp_path, monkeypatch):
+    monkeypatch.setattr(ps, "LATE_BEAT_SECONDS", 0.5)
+    spool = tmp_path / "spool"
+    server = ps.Server("late", spool, 1, None, minutes=0.08)
+    real = server._beat_once
+    server._beat_once = lambda: (time.sleep(0.8), real())[1]  # a slow write
+    server.serve(keeper=False)
+    log = (spool / "server.log").read_text(encoding="utf-8")
+    assert "heartbeat late:" in log and "the write took" in log and "replaced" in log

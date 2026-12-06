@@ -94,6 +94,7 @@ def _write_json(path: Path, data: dict) -> None:
     os.replace(temporary, path)
 
 
+LATE_BEAT_SECONDS = 10.0  # (PERF29) a beat this late is logged with what was late (see Server.serve)
 BEAT_REPLACE_TRIES = 5  # (PERF29) os.replace tries a beat (0.05 s apart) before it writes the file in place
 
 
@@ -664,17 +665,17 @@ class Server:
             return f"held: {self.held or self.no_start}"
         return "accepting"
 
-    def beat(self) -> None:
+    def beat(self) -> str:
         for attempt in range(3):  # (PERF23) a reader holding the file makes os.replace fail: try again, don't skip the beat
             try:  # (PERF29: _write_beat now writes in place when every replace is refused; this loop is the last guard)
-                return self._beat_once()
+                return self._beat_once() or ""
             except OSError:
                 if attempt == 2:
                     raise
                 time.sleep(0.1)
 
-    def _beat_once(self) -> None:
-        _write_beat(self.beat_path, self._beat_data())
+    def _beat_once(self) -> str:
+        return _write_beat(self.beat_path, self._beat_data())
 
     def _beat_data(self) -> dict:
         running = list(self.running.items())  # (PERF29) a copy: the main loop adds / removes runs while this thread beats
@@ -884,9 +885,17 @@ class Server:
         stop = threading.Event()
 
         def beating() -> None:
+            last = _now()
             while not stop.is_set():
+                woke = _now()
                 try:
-                    self.beat()
+                    how = self.beat()
+                    if woke - last > LATE_BEAT_SECONDS or _now() - woke > LATE_BEAT_SECONDS:
+                        # (PERF29) which part was late: the thread waking (the process descheduled) or the write itself
+                        _log(self.spool, f"heartbeat late: {_now() - last:.1f} s since the last one (woke {woke - last:.1f} s "
+                                         f"after it; the write took {_now() - woke:.1f} s, {how}); "
+                                         f"{len(list((self.spool / 'inbox').glob('*.json')))} waiting")
+                    last = _now()
                 except Exception as error:  # (PERF29) any error skips one beat; none may end the heartbeat thread
                     if not isinstance(error, OSError):
                         _log(self.spool, f"heartbeat: {error!r} (the beat goes on)")
