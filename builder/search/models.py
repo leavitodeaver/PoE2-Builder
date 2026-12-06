@@ -48110,3 +48110,30 @@ def curse_alt_delay_factors(groups: list[dict], alt_quality: bool) -> dict[str, 
                 factor = max(0.0, 1 + CURSE_ALT_DELAY[name] * quality / 100)
                 out[name] = min(factor, out.get(name, 1.0))
     return out
+
+
+# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Eye of Winter's alternate quality projectile_return_%_chance
+# 2.5 a quality point (50% at 20; PoB act_int.lua EyeOfWinterPlayer altQualityStats, mapped to nothing; game
+# GrantedEffectQualityStats AltStats), text "Projectiles have {0}% chance to Return to you" (skill_stat_descriptions.lua
+# 5118). The return_model note above lists projectile_return_%_chance among stats "with no user in the current game
+# files ... plus GrantedEffectQualityStats": that holds for the Stats column only; it IS Eye of Winter's AltStats
+# (checked: GrantedEffectQualityStats every row's Stats / AltStats for the stat id: EyeOfWinterPlayer's AltStats alone;
+# poe2db Advanced_Thaumaturgy's table, 5 Dec). The Eye "does not Hit enemies" and "constantly releases damaging shard
+# Projectiles in a spiral as it flies", so a returning Eye flies back along its path, through the boss again, releasing
+# shards: MECHB49's shards a cast (eye_shards_model: inside the hit radius + coming in + going out) are taken again on
+# the way back, x (1 + chance) on the mean, fed as its shard rate (ProjectileCount a second; the model is linear in it).
+# MEDIUM-LOW: that a returning Eye keeps releasing shards is read from its description (no file says it stops);
+# returning SHARDS are not counted (one fired away from the boss meets it on the way back only by chance: a small
+# undercount); the first hit's 900% (GEM19) stays once a cast. Without Advanced Thaumaturgy the stat is absent: x1.
+EYE_RETURN_STAT = "projectile_return_%_chance"
+
+
+def eye_return_factor(rows: list[dict]) -> tuple[float, str]:
+    """(COVU5, above) (the Eye's shards-a-cast factor 1 + its return chance, how) from Eye of Winter's activeSkills rows'
+    levelStats (alternate-aware); (1.0, "") without it."""
+    chance = max((min(100.0, max(0.0, number((r.get("levelStats") or {}).get(EYE_RETURN_STAT))))
+                  for r in rows or [] if r.get("name") == EYE and not r.get("disabled")), default=0.0)
+    if chance <= 0:
+        return 1.0, ""
+    return 1 + chance / 100, (f"; with Advanced Thaumaturgy the Eye Returns {chance:g}% of casts and flies back through "
+                              f"the boss releasing shards: x{1 + chance / 100:g} shards (MEDIUM-LOW)")

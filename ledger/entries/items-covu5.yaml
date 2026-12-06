@@ -38,3 +38,19 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua:5955", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua:2765-2771",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/stat_descriptions.lua:129578"]
   status: proposed
+
+- id: model-covu5-eye-of-winter-alt-quality-return
+  title: "Eye of Winter, alternate quality (Advanced Thaumaturgy) \"Projectiles have N% chance to Return to you\": the returning Eye's shards (models.eye_return_factor)"
+  kind: model
+  model: skill_models
+  stats: ["projectile_return_%_chance"]
+  skill: ["Eye of Winter"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    COVU5 (coverage family 2). 2.5 a quality point (PoB altQualityStats, mapped to nothing). The Eye releases shards as it
+    flies and doesn't hit, so a returning Eye passes back through the boss: MECHB49's shards a cast x (1 + chance), fed
+    as eye_shards_model's shard rate. Returning shards themselves not counted (small undercount). Corrects the return
+    note's "no user ... plus GrantedEffectQualityStats" (true of the Stats column only; Eye of Winter's AltStats use it).
+  sources: ["builder/search/models.py (EYE_RETURN_STAT, eye_return_factor)", "builder/search/assumptions.py (the Eye of Winter block)",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:5118"]
+  status: proposed

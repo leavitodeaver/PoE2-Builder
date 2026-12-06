@@ -9246,6 +9246,12 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + eye_mods, hand_notes + eye_notes
             first = 1 + (number(eye_mods[0].get("value")) / 100 if eye_mods else 0.0)
             shard_stats = {**eye_stats, **build.call("stats", fields=["ProjectileCount"])}
+            eye_back, eye_back_how = models.eye_return_factor(  # (COVU5: the alternate quality's returning Eye)
+                build.call("activeSkills", levelStats=[models.EYE])["skills"])
+            if eye_back > 1:
+                hand_notes = hand_notes + [{"label": "Eye of Winter returns (alternate quality)*", "value": f"x{eye_back:g} shards",
+                                            "basis": eye_back_how.lstrip("; "), "confidence": "MEDIUM-LOW"}]
+            shard_stats["ProjectileCount"] = (number(shard_stats.get("ProjectileCount")) or models.EYE_SHARDS) * eye_back
             shard_stats["TotalDPS"] = number(eye_stats.get("TotalDPS")) / (1 + eye_own / 100) * first
             eye_metres = (number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                           or natural_distance(main_types, main.name))

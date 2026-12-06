@@ -91,3 +91,19 @@ def test_curse_alt_delays_reader():
     assert assumptions.curse_alt_delays(b, {"Temporal Chains": 1.5, "Despair": 1.5}) == {"Temporal Chains": 0.75, "Despair": 1.5}
     assert assumptions.curse_alt_delays(_CurseBuild([], groups), {"Temporal Chains": 1.5}) == {"Temporal Chains": 1.5}
     assert assumptions.curse_alt_delays(b, {"Despair": 1.5}) == {"Despair": 1.5}
+
+
+def test_eye_return_factor():
+    rows = [{"name": "Eye of Winter", "levelStats": {models.EYE_RETURN_STAT: 50}}, {"name": "Spark", "levelStats": {models.EYE_RETURN_STAT: 90}}]
+    f, how = models.eye_return_factor(rows)
+    assert f == 1.5 and "50%" in how
+    assert models.eye_return_factor([{"name": "Eye of Winter", "levelStats": {}}]) == (1.0, "")
+    assert models.eye_return_factor([{"name": "Eye of Winter", "disabled": True, "levelStats": {models.EYE_RETURN_STAT: 50}}])[0] == 1.0
+    # the shard model is linear in the shard rate: x1.5 rate = x1.5 shards a cast
+    base = dict(AverageDamage=100, Speed=1, TotalDPS=100, ProjectileCount=30)
+    main = models.Skill.of({"name": "Eye of Winter", "group": 1}) if hasattr(models.Skill, "of") else None
+    if main is not None:
+        one = models.eye_shards_model(main, base, 1.0, 5.0, 1.0)[1][0]["label"]
+        two = models.eye_shards_model(main, {**base, "ProjectileCount": 45}, 1.0, 5.0, 1.0)[1][0]["label"]
+        n1, n2 = (float(s.split("about ")[1].split(" ")[0]) for s in (one, two))
+        assert abs(n2 / n1 - 1.5) < 0.1
