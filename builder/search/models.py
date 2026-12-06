@@ -50775,3 +50775,47 @@ def cursed_kill_explosion_bound(boss: str, chance_pct: float = 33.0) -> tuple[fl
         total += dps
         parts.append(f"{k.what.split(' (')[0]}: {dps:.2f} DPS (Life {k.life:g}, {near:.0%} dying near)")
     return total, "; ".join(parts) or "no killable adds"
+
+
+# ---- (JEWEL18, coverage: the gem-stat 'behaviour' slice's projectile_spread_radius, JEWEL15's research question) ---------------
+# Ice Shot's Shards on a lone boss (an OVERCOUNT where the search scores the Shards set). ActiveSkills ice_shot (26650308):
+# "Fire an icy arrow that sprays a cone of ice shards when it hits a target"; IceShotShardPlayer: base_number_of_projectiles,
+# total_projectile_spread_angle_override 300, projectile_spread_radius 45 (no stat text: checked, every 26650308 .csd; its
+# other owners are monster skills and two tamed-beast mod skills, MPSPlayerMonsterModAbyssKurgalsGaspProjectile /
+# MMSPlayerMonsterModSoulcanoMortar, whose spread PoB scores as their own one hit: not this model). RESEARCH94 R93-29
+# (research/ice-shot-shards-struck-target-r94.md): at most ONE shard of the group can hit the struck target (KeywordPopups
+# Projectile, R35-15: one Projectile of a group per target; MEDIUM-HIGH); whether that one does: UNVERIFIED, headline 0 on
+# a lone boss (the shards spray onward, the contact direction, into the cone behind it; guides use them for clear), row 1
+# shard an arrow on a big boss. Second source: patch notes 0.1.0e "Ice Shot Shards now targets within 90 Degree Cone"
+# (grep_notes --history "Ice Shot"; nothing on the struck target). PoB scores ONE stat set: on "Arrow" the arrow's hit
+# alone (the headline: x1), on "Shards" a shard's hit IN PLACE of the arrow's: a DPS MORE to the arrow's TotalDPS (+ 0
+# shards); row Arrow + one Shard. Hits a use stay one either way.
+ICE_SHOT = ("Ice Shot", "Arrow", "Shards")
+ICE_SHOT_ENTRY = "model-jewel18-ice-shot-shards"
+
+
+def ice_shot_shards_model(main: str | None, scored: str | None, sets: list[dict],
+                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(JEWEL18, R93-29) Ice Shot on a lone boss: the arrow's hit, no shard (see above). `sets`: the bridge's setRates."""
+    name, arrow_label, shard_label = ICE_SHOT
+    if main != name or scored not in (arrow_label, shard_label) or ICE_SHOT_ENTRY in forbidden:
+        return [], []
+    dps = {s.get("label"): number(s.get("TotalDPS")) for s in sets}
+    arrow, shard = dps.get(arrow_label, 0.0), dps.get(shard_label, 0.0)
+    if arrow <= 0 or dps.get(scored, 0.0) <= 0:
+        return [], []
+    more = arrow / dps[scored]
+    row = (arrow + shard) / dps[scored]
+    note = {
+        "label": f"{main}: the arrow's hit on the boss, its Shards spraying past it*", "value": f"x{more:.3f}",
+        "entry": ICE_SHOT_ENTRY, "confidence": "MEDIUM-LOW",
+        "basis": (f"PoB scores the {scored} set alone. The arrow hits the boss and sprays its shards in a cone onward; at "
+                  "most one shard of the group could hit the struck boss (RESEARCH94 R93-29, MEDIUM-HIGH) and whether it "
+                  "does is UNVERIFIED, so none is counted (the headline): the arrow's hit"
+                  + (f" ({arrow / shard:.2f} of a shard's)" if shard > 0 else "") +
+                  f". Row: one shard an arrow on a big boss x{row:.3f}. (Set DPS as PoB gives them: only the ratios "
+                  "matter.)"),
+        "play": ""}
+    if abs(more - 1) < 1e-9:
+        return [], [note]
+    return [raw_mod("DPS", "MORE", 100 * (more - 1), main, tag=ICE_SHOT_ENTRY)], [note]

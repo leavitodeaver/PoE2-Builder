@@ -1,0 +1,27 @@
+# (JEWEL18, 5-6 Dec 2026) Coverage: the gem-stat 'behaviour' slice's projectile_spread_radius (JEWEL15's research question,
+# answered by RESEARCH94 R93-29; claims in scratch/manager/coverage_claims.md).
+
+- id: model-jewel18-ice-shot-shards
+  title: "Ice Shot on a lone boss: the arrow's hit, its Shards spraying past the struck target (an OVERCOUNT where the Shards set is scored: PoB scores a shard's hit in place of the arrow's)"
+  kind: model
+  model: ice_shot_shards_model
+  stats: ["projectile_spread_radius"]
+  skill: [Ice Shot]
+  confidence: MEDIUM-LOW
+  notes: >-
+    ActiveSkills ice_shot (26650308): "Fire an icy arrow that sprays a cone of ice shards when it hits a target";
+    IceShotShardPlayer carries projectile_spread_radius 45 with total_projectile_spread_angle_override 300 (no stat text:
+    checked, every 26650308 .csd; the stat's other player-side owners are two tamed-beast mod skills,
+    MPSPlayerMonsterModAbyssKurgalsGaspProjectile and MMSPlayerMonsterModSoulcanoMortar, scored by PoB as their own
+    one hit, not this model; the rest are monster skills: checked, scratch/jewel15/cov/statinfo.py). RESEARCH94 R93-29
+    (research/ice-shot-shards-struck-target-r94.md): at most one shard of the group can hit the struck target
+    (KeywordPopups Projectile, R35-15, MEDIUM-HIGH); whether it does is UNVERIFIED: headline 0 on a lone boss, row 1
+    shard an arrow on a big boss. Second source: patch notes 0.1.0e "Ice Shot Shards now targets within 90 Degree Cone"
+    (grep_notes --history "Ice Shot"; nothing on the struck target: no hit is not proof). PoB scores one stat set: on
+    "Arrow" the arrow alone (x1, the row in the note), on "Shards" a shard's hit in place of the arrow's:
+    models.ice_shot_shards_model, a DPS MORE to the Arrow set's TotalDPS (bridge setRates). Moves: Ice Shot mains the
+    search scored on the Shards set.
+  sources: ["builder/search/models.py (ICE_SHOT, ice_shot_shards_model)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:3760-3860",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/ice-shot-shards-struck-target-r94.md"]
+  test_in_game: "Ice Shot a lone dummy: one damage number an arrow, or two (the arrow and a shard)?"
+  status: proposed

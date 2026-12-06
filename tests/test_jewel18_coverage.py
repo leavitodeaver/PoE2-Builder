@@ -57,3 +57,32 @@ def test_offering_full_on_the_headline_revive_shows_the_own_base_row():
                                                {"Pain Offering": 9.075})
     assert mods == [] and notes and notes[0]["value"] == "100%"
     assert "own 12 s revive, up 76%" in notes[0]["basis"]
+
+
+ICE_SETS = [{"label": "Arrow", "TotalDPS": 300.0}, {"label": "Shards", "TotalDPS": 100.0}]
+
+
+def test_ice_shot_scored_on_shards_counts_the_arrow_alone():
+    mods, notes = models.ice_shot_shards_model("Ice Shot", "Shards", ICE_SETS)
+    # PoB's 100 (a shard in place of the arrow) -> the arrow's 300: x3; row arrow + one shard: x4
+    assert abs(mods[0]["value"] - 200.0) < 1e-9 and mods[0]["name"] == "DPS"
+    assert notes[0]["value"] == "x3.000" and "x4.000" in notes[0]["basis"] and "R93-29" in notes[0]["basis"]
+
+
+def test_ice_shot_on_the_arrow_set_is_pobs_with_a_row():
+    mods, notes = models.ice_shot_shards_model("Ice Shot", "Arrow", ICE_SETS)
+    assert mods == [] and notes[0]["value"] == "x1.000" and "x1.333" in notes[0]["basis"]
+
+
+def test_ice_shot_model_only_for_ice_shot_and_its_entry():
+    assert models.ice_shot_shards_model("Lightning Arrow", "Shards", ICE_SETS) == ([], [])
+    assert models.ice_shot_shards_model("Ice Shot", "Shards", ICE_SETS, {models.ICE_SHOT_ENTRY}) == ([], [])
+
+
+def test_ice_shot_entry_names_the_model():
+    from pathlib import Path
+    import yaml
+    path = Path(__file__).resolve().parents[1] / "ledger" / "entries" / "gems-jewel18.yaml"
+    entry = next(e for e in yaml.safe_load(path.read_text(encoding="utf-8")) if e["id"] == models.ICE_SHOT_ENTRY)
+    assert entry["model"] == "ice_shot_shards_model" and hasattr(models, entry["model"])
+    assert entry["stats"] == ["projectile_spread_radius"]

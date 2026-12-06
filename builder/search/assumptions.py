@@ -9207,6 +9207,10 @@ class Assumptions:
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             flag_mods, flag_notes = models.set_flag_model(main.name, main.stat_set, sets)
             hand_mods, hand_notes = hand_mods + flag_mods, hand_notes + flag_notes
+        if main is not None and group and main.name == models.ICE_SHOT[0]:  # (JEWEL18, R93-29: no shard on the struck boss)
+            iceshot_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
+            iceshot_mods, iceshot_notes = models.ice_shot_shards_model(main.name, main.stat_set, iceshot_sets, forbidden)
+            hand_mods, hand_notes = hand_mods + iceshot_mods, hand_notes + iceshot_notes
         if main is not None and group and main.name == models.TOTEM_SLAM[0]:  # (GEM43, R60-11: Slam + Eruption on ground)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             share, share_how = self.totem_jagged_share(main)
