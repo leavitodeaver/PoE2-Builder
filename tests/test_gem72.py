@@ -39,3 +39,24 @@ def test_shotgun_shares_read_the_config_distance_through_gem_stat_model():
     near = {"ProjectileCount": 8, "_config": {"enemyDistance": 20}}
     assert models.shotgun_fragments_share(shards, far, shards)[0] < models.shotgun_fragments_share(shards, near, shards)[0]
     assert "from 5 m" in models.shotgun_fragment_count_share(shards, far, shards)[1]
+
+
+def test_ancestral_warrior_totem_uses_its_socketed_attack_every_150_percent_of_its_time():
+    """R95-19 (RESEARCH96, HIGH): one warrior (one use) per 1.5 x the attack time a totem: Speed MORE x1/1.5 on the
+    totem group's Attack, that group only; nothing without the totem; off when the entry is forbidden."""
+    totem = Skill(models.ANCESTRAL_WARRIOR_TOTEM, group=3, attack=True, melee=True)
+    slam = Skill("Boneshatter", group=3, attack=True, melee=True)
+    mine = Skill("Boneshatter", group=1, attack=True, melee=True)
+    mods, notes = models.ancestral_warrior_idle_model([totem, slam, mine])
+    assert len(mods) == 1 and mods[0]["group"] == 3 and mods[0]["name"] == "Speed" and mods[0]["type"] == "MORE"
+    assert mods[0]["value"] == pytest.approx(100 * (1 / 1.5 - 1), abs=0.01)
+    assert "150%" in notes[0]["label"] and notes[0]["value"] == "x0.667"
+    assert models.ancestral_warrior_idle_model([mine]) == ([], [])
+    assert models.ancestral_warrior_idle_model([totem, slam], {models.AWT_ENTRY}) == ([], [])
+    # the totem's own stats win where the bridge gives them
+    import dataclasses
+    odd = dataclasses.replace(totem, level_stats={models.AWT_IDLE_STAT: 100})
+    assert models.ancestral_warrior_idle_model([odd, slam])[0][0]["value"] == pytest.approx(-50, abs=0.01)
+    # wired into gem_stat_model's chain
+    got = models.gem_stat_model([totem, slam], stats={}, main=slam)[0]
+    assert [m for m in got if m.get("tag") == models.AWT_ENTRY] == mods

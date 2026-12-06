@@ -1,0 +1,25 @@
+# GEM72 (5 Dec 2026): gem stats PoB never reads by id, settled one by one (the coverage ranking's behaviour slice and
+# RESEARCH96's answers).
+
+- id: model-gem72-ancestral-warrior-idle
+  title: "Ancestral Warrior Totem: a spirit warrior every 150% of the socketed Attack's time (PoB scores one use per attack time a totem: x0.667 uses)*"
+  kind: model
+  model: ancestral_warrior_idle_model
+  stats: ["ancestral_warrior_totem_total_use_time_%_as_idle_after_animation"]
+  skill: [Ancestral Warrior Totem]
+  confidence: HIGH
+  notes: >-
+    AncestralWarriorTotemPlayer (game 26650308 GrantedEffectStatSets 139; vendored PoB act_str.lua 473):
+    ancestral_warrior_totem_total_use_time_%_as_idle_after_animation 50, shown "Conjures a spirit warrior every 150% of
+    socketed Attack time" (skill_stat_descriptions.csd 15298, handler multiplicative_damage_modifier: 100 + value; poe2db
+    Ancestral_Warrior_Totem, 5 Dec 2026, the same line); patch 0.5.0: the old hidden 0.6 s delay "is now 50% of the
+    skill's attack time". Each warrior uses the socketed Mace Skill once (ActiveSkills). PoB reads the stat nowhere and
+    scores one use per attack time a totem: an OVERCOUNT of x1.5. models.ancestral_warrior_idle_model adds Speed MORE
+    x1 / 1.5 on each Attack in the totem's group (group-scoped). No modifier of the stat exists (checked: Stats index 18298
+    in Mods, PassiveSkills, SoulCoreStats, GrantedEffectStatSetsPerLevel: none; only the player set and a monster copy).
+    RESEARCH96 R95-19 (HIGH) rules out GEM71's "x2 warriors" reading. Totem count stays PoB's one (labelled elsewhere).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/ancestral-warrior-totem-conjure-rate-r96.md (R95-19)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua 395-480 (AncestralWarriorTotemPlayer)",
+            "https://poe2db.tw/us/Ancestral_Warrior_Totem (5 Dec 2026)"]
+  test_in_game: "Not needed: three sources agree (game text, poe2db, patch 0.5.0)."
+  status: proposed

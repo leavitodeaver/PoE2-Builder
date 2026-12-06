@@ -6556,6 +6556,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
     mods, notes = mods + grown_mods, notes + grown_notes
     drench_mods, drench_notes = drenched_model(skills, stats or {}, main, groups or {}, boss_level, forbidden)
     mods, notes = mods + drench_mods, notes + drench_notes
+    awt_mods, awt_notes = ancestral_warrior_idle_model(skills, forbidden)  # (GEM72, R95-19)
+    mods, notes = mods + awt_mods, notes + awt_notes
     return mods, notes
 
 
@@ -10725,6 +10727,46 @@ def freezing_mark_primed(hits: float, mark_rate: float, window: float = 14.0) ->
                           f"{share:.0%} of Freeze cycles Marked ({mark_rate:.3g} Marks/s, re-marked after each Freeze "
                           f"Consumes it; MEDIUM)")
 
+
+# (GEM72; RESEARCH96 R95-19, researchncestral-warrior-totem-conjure-rate-r96.md, HIGH: an OVERCOUNT) Ancestral Warrior
+# Totem "Conjures a spirit warrior every 150% of socketed Attack time" (poe2db, 5 Dec 2026; skill_stat_descriptions.csd
+# 15298 prints ancestral_warrior_totem_total_use_time_%_as_idle_after_animation 50 through multiplicative_damage_modifier,
+# 100 + 50; patch 0.5.0: "No longer has a hidden 0.6 second delay between skill uses. Instead, this delay is now 50% of
+# the skill's attack time"); "Each warrior uses a socketed Mace Skill once, then disappears" (ActiveSkills). So a totem
+# uses the socketed skill once per 1.5 x its attack time; PoB reads the stat nowhere (grep over vendored PoB outside
+# Data/Skills and StatDescriptions: none) and scores one use per attack time: x1.5 too many uses. Counted as Speed MORE
+# x1 / (1 + idle) on the socketed skill's own group (it scales with attack speed, so x0.667 at any speed). The idle
+# value is read from the totem skill's stats where the bridge gives it, else the data's 50 (checked: Stats index 18298
+# sits only in GrantedEffectStatSets AncestralWarriorTotemPlayer and the monster AncestralWarriorTotemRogueExileWarrior2,
+# ConstantStats; no Mods, PassiveSkills, SoulCoreStats or per-level row carries it, game 26650308; the 0.3.0 "less
+# Attack Speed" stat support_ancestral_warrior_totem_attack_speed_+%_final has no carrier either: 0.4.0 removed it).
+# The "x2 warriors" reading of the bare {0} is ruled out (three sources). How many totems stand stays PoB's one
+# (TOTEM_OWN_MODEL's label: the Endurance Charge supply, not modelled here).
+ANCESTRAL_WARRIOR_TOTEM = "Ancestral Warrior Totem"
+AWT_IDLE_STAT = "ancestral_warrior_totem_total_use_time_%_as_idle_after_animation"
+AWT_IDLE = 50.0
+AWT_ENTRY = "model-gem72-ancestral-warrior-idle"
+
+
+def ancestral_warrior_idle_model(skills: list[Skill], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(GEM72) Speed MORE x1 / (1 + idle) on each Attack an Ancestral Warrior Totem uses (its group's other Attacks)."""
+    if AWT_ENTRY in forbidden:
+        return [], []
+    mods, notes = [], []
+    for totem in (s for s in skills if s.name == ANCESTRAL_WARRIOR_TOTEM and s.group is not None):
+        idle = number(totem.level_stats.get(AWT_IDLE_STAT)) or AWT_IDLE
+        factor = 1.0 / (1.0 + idle / 100.0)
+        for used in (s for s in skills if s.group == totem.group and s.attack and s.name != ANCESTRAL_WARRIOR_TOTEM):
+            mod = raw_mod("Speed", "MORE", 100.0 * (factor - 1.0), used.name, tag=AWT_ENTRY)
+            mod["group"] = used.group
+            mods.append(mod)
+            notes.append({"label": f"{ANCESTRAL_WARRIOR_TOTEM}: a spirit warrior every {100 + idle:g}% of {used.name}'s "
+                                   f"attack time*", "value": f"x{factor:.3f}", "confidence": "HIGH", "entry": AWT_ENTRY,
+                          "basis": (f"each warrior uses {used.name} once, one every {1 + idle / 100:g} x its attack time "
+                                    f"a totem (the {idle:g}% idle after the animation, patch 0.5.0; poe2db 'every 150% "
+                                    f"of socketed Attack time'); PoB scores one use per attack time a totem: x{factor:.3f} "
+                                    "uses (RESEARCH96 R95-19)")})
+    return mods, notes
 
 def ember_fusillades_a_second(main: Skill | None, stats: dict) -> tuple[float, str]:
     """(Fusillades a second, how) at ember_fusillade_model's rhythm (k casts to the cap, then the wait), for the share
