@@ -1,0 +1,95 @@
+"""COV72 (5 Dec 2026): COVU4's new template sources in the coverage audit (the manager's approval 17:32, all six), the
+like-for-like benchmark, and SEARCHB21's joined unique lines. Engine-free: the audit reads the dumped coverage.json."""
+
+import pytest
+
+from builder.ledger import coverage
+
+
+def test_minion_and_spectre_skill_ids_come_from_pobs_minion_files():
+    ids = coverage.minion_skill_ids()
+    assert ids.get("ArcSkeletonMageMinion") == "minion skill"  # a player's Skeletal Arsonist / Mage minion (Minions.lua)
+    assert "spectre skill" in ids.values()  # Spectres.lua: the monsters players bind or tame
+
+
+def test_pobs_alternate_quality_stats_and_their_stat_map_are_read_from_its_skill_files():
+    assert coverage.pob_alt_quality_stats("ArcPlayer") == ["active_skill_projectile_damage_+%_final_for_each_remaining_chain"]
+    assert coverage.pob_stat_map_names("number_of_chains", "ArcPlayer") == (["ChainCountMax"], [])
+    assert coverage.pob_stat_map_names("no_such_stat_cov72", "ArcPlayer") is None
+
+
+def test_class_switch_options_are_the_switchable_nodes_lines_only():
+    options = coverage.class_switch_options()
+    assert len(options) == 95  # COVU4's count (scratch/covu4/options.py): 95 lines; attribute nodes' +5 choices left out
+    assert not any(line in ("+5 to Strength", "+5 to Dexterity", "+5 to Intelligence") for _, _, line, _ in options)
+    assert {kind for *_, kind in options} <= {"notable", "small"}
+
+
+def test_two_split_lines_of_one_unique_join_into_the_exclusive_rows_template():
+    gaps = {"uniques": [
+        {"unique": "Yoke of Suffering", "line": "Enemies take (15-20)% increased Damage for each Elemental Ailment type among"},
+        {"unique": "Yoke of Suffering", "line": "your Ailments on them"},
+        {"unique": "Other", "line": "never joined"},
+    ]}
+    joined = coverage.joined_unique_templates(gaps)
+    assert coverage.template("Enemies take (15-20)% increased Damage for each Elemental Ailment type among your "
+                             "Ailments on them") in joined
+    assert not any("never joined" in t for t in joined)  # lines of two different uniques never join
+    status = coverage.not_applied("ledger", "x", "translated", "Exclusive", False, joined,
+                                  "Enemies take 15% increased Damage for each Elemental Ailment type among your "
+                                  "Ailments on them")
+    assert status[0] == "ledger"
+
+
+def test_the_monster_side_filter_keeps_the_stats_that_also_skip_evasion():
+    assert coverage.MONSTER_SIDE_STAT.search("base_skill_can_be_blocked")
+    assert coverage.MONSTER_SIDE_STAT.search("base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked")
+    # the audit leaves "evaded" ones out of the filter (MECHC96: a Spectre's hit can skip the boss's Evasion)
+
+
+def test_the_benchmark_gives_the_like_for_like_figure_without_the_new_sources():
+    def record(template, new_source=None):
+        r = {"category": "gem-stat", "source": template, "source_kind": "active gem", "line": template, "status": "none",
+             "reason": "", "mechanic": "damage", "weight": 1.0, "template": template, "group": template}
+        if new_source:
+            r["new_source"] = new_source
+        return r
+    bench = coverage.benchmark([record("a"), record("b", "minion skill"), record("c", "alt quality")])
+    assert bench["like_for_like"] == {"open_templates_not_flavour": 1, "open_ranked_impact": 4.0}
+    assert bench["total"]["open_templates_not_flavour"] == 3
+    assert set(bench["new_sources"]) == {"minion skill", "alt quality"}
+
+
+@pytest.fixture(scope="module")
+def report():
+    return coverage.audit()
+
+
+def test_the_audit_ranks_the_new_sources_and_keeps_the_old_figure_comparable(report):
+    records = report["records"]
+    new = [r for r in records if r.get("new_source")]
+    assert {r["new_source"] for r in new} >= {"minion skill", "spectre skill", "alt quality", "beast mod", "stat set",
+                                             "unique-missing", "class-switch option"}
+    assert all(r["source_kind"] for r in new)
+    old = [g for g in coverage.rank([r for r in records if not r.get("new_source")]) if g["mechanic"] != "flavour"]
+    assert report["benchmark"]["like_for_like"]["open_templates_not_flavour"] == len(old)
+    assert report["benchmark"]["total"]["open_ranked_impact"] > report["benchmark"]["like_for_like"]["open_ranked_impact"]
+
+
+def test_new_source_rows_carry_their_weights_and_labels(report):
+    records = report["records"]
+    alt = [r for r in records if r.get("new_source") == "alt quality"]
+    assert alt and all(r["source_kind"] == "alt quality" and "Advanced Thaumaturgy" in r["reason"] for r in alt)
+    assert all(abs(r["weight"] - round(coverage.SOURCE_WEIGHT[r["gem_kind"]] / 3, 3)) < 1e-9 for r in alt)
+    spectre = [r for r in records if r.get("new_source") == "spectre skill"]
+    assert spectre and all(r["weight"] == 0.5 for r in spectre)
+    flavour = [r for r in records if r.get("new_source") in ("minion skill", "spectre skill")
+               and r["line"].startswith("base_skill_can_be_blocked")]
+    assert flavour and all(r["mechanic"] == "flavour" and "UNVERIFIED" in r["reason"] for r in flavour)
+    haemo = [r for r in records if r.get("new_source") == "stat set" and r["line"] == "chance_to_trigger_haemocrystals_%"]
+    assert haemo and haemo[0]["status"] == "none"
+    missing = {r["source"] for r in records if r.get("new_source") == "unique-missing"}
+    assert "The Immortan" in missing and all("UNVERIFIED" in r["reason"] for r in records
+                                             if r.get("new_source") == "unique-missing")
+    beast = [r for r in records if r.get("new_source") == "beast mod"]
+    assert any(r["line"] == "Lightning Mirage" for r in beast)

@@ -670,7 +670,9 @@ FLAVOUR = re.compile(r"movement speed|rarity|quantity|light radius|experience|pi
 SOURCE_WEIGHT = {"keystone": 6.0, "ascendancy": 5.0, "notable": 3.0, "jewel socket": 1.0, "small": 0.5,
                  "unique": 1.0, "affix": 2.0, "rune": 2.0, "jewel": 1.5, "corruption": 1.0, "desecrated": 1.5,
                  "exclusive": 0.3, "flask": 1.0, "charm": 1.0, "limb": 0.5,
-                 "active gem": 3.0, "support gem": 2.0, "granted skill": 1.0, "hidden": 0.2}
+                 "active gem": 3.0, "support gem": 2.0, "granted skill": 1.0, "hidden": 0.2,
+                 # (COV72) COVU4's PROPOSED weights for its new sources (NEW_SOURCE_WEIGHT, below)
+                 "minion skill": 1.0, "spectre skill": 0.5, "beast mod": 0.5}
 POOLS = {"Item": "affix", "Runes": "rune", "Jewel": "jewel", "Corruption": "corruption", "Desecrated": "desecrated",
          "Exclusive": "exclusive", "Flask": "flask", "Charm": "charm", "IncursionLimb": "limb"}
 DISPLAY_STAT = re.compile(r"(^|_)(display|quality_display|visual|cosmetic|hidden|virtual|"
@@ -1274,6 +1276,197 @@ def legacy_variant_templates(data_dir: Path) -> dict[tuple[str, str], list[str]]
             if all(names and all(n.startswith("Pre ") for n in names) for names in seen)}
 
 
+# COVU4's new template sources (COV72; the manager's approval 5 Dec 17:32, all six; COVU4's survey
+# scratch/covu4/coverage_sources_proposal.md). Until then the audit never looked at: (1) the skills of minions, companions
+# and spectres (the gem-stat block skipped every gem-less skill whose id doesn't end in "Player"); (2) alternate gem
+# quality (Gemling Legionnaire's Advanced Thaumaturgy: PoB adds a skill's altQualityStats under its GemlingQuality flag,
+# CalcSetup 1142 / CalcTools 170-175 / CalcActiveSkill 81, 574); (3) tamed-beast / Bound Undead modifiers the BEAST
+# catalog leaves 'object' / 'reported' and models.BEAST_GAPS; (4) stats of a player skill's game stat sets that PoB's skill
+# data lacks; (5) uniques the game lists that PoB lacks; (6) class-switch passive options (tree.lua `options`).
+# Every record from these sources carries `new_source` (its family) and its own source_kind, so the benchmark can be
+# read like-for-like (records without `new_source`: the sources as before) and in total ("benchmark" in the report).
+# The WEIGHTS below are COVU4's PROPOSALS (labelled as such by the manager): minion 1.0, spectre 0.5, an alternate-quality
+# stat a third of its gem's weight (Gemling Legionnaire only), a beast mod 0.5.
+NEW_SOURCE_WEIGHT = {"minion skill": 1.0, "spectre skill": 0.5, "beast mod": 0.5}  # PROPOSALS (COVU4)
+ALT_QUALITY_SHARE = 1 / 3  # PROPOSAL (COVU4): only a Gemling Legionnaire with Advanced Thaumaturgy gets these stats
+# (COVU4 family 1's monster-side filter) Stats that change the TARGET's side (whether the boss can block / dodge-roll it)
+# or the monster's AI and aim, not the damage a player's minion or spectre deals to a boss: "flavour" on these records
+# only. Each read from its id (COVU4's minion_stats.json top rows): UNVERIFIED per stat, so the reason says so and the
+# rows stay in the report (flavour, not dropped). NOT the stats that also skip Evasion ("..._or_evaded_..."): MECHC96 kept
+# base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked open (a Spectre's hit skipping the boss's Evasion).
+MONSTER_SIDE_STAT = re.compile(r"base_skill_can_be_blocked|avoided_by_dodge_roll|projectile_uses_contact_position|"
+                               r"use_scaled_contact_offset|maintain_projectile_direction|check_for_targets_between|"
+                               r"maximum_action_distance|does_not_pathfind|monster_penalty_against_minions|"
+                               r"damage_hit_effect_index|projectile_speed_variation")
+MONSTER_SIDE_WHY = ("; a monster-side stat (the target's Block / dodge roll, or the monster's AI and aim: COVU4's filter, "
+                    "UNVERIFIED per stat): flavour")
+
+
+def game_tables_dir(data_root: Path | None = None) -> Path | None:
+    """The newest extracted game build's tables folder (data/game-*/tables) holding the stat-set tables."""
+    root = data_root or (ROOT / "data")
+    for folder in sorted(root.glob("game-*"), reverse=True):
+        if (folder / "tables" / "GrantedEffectQualityStats.json").exists():
+            return folder / "tables"
+    return None
+
+
+@lru_cache(maxsize=4)
+def _table(tables: Path, name: str) -> list:
+    return json.loads((tables / f"{name}.json").read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
+def minion_skill_ids(src: Path = POB_SRC) -> dict[str, str]:
+    """{skill id: "minion skill" / "spectre skill"} for every skill id PoB's Data/Minions.lua (player minions and
+    companions) or Data/Spectres.lua (the monsters a player binds or tames) names; Minions.lua wins where both do."""
+    found: dict[str, str] = {}
+    for name, kind in (("Spectres.lua", "spectre skill"), ("Minions.lua", "minion skill")):
+        path = src / "Data" / name
+        if path.exists():
+            for m in re.finditer(r'"([A-Za-z][A-Za-z0-9_]*)"', path.read_text(encoding="utf-8")):
+                found[m.group(1)] = kind
+    return found
+
+
+@lru_cache(maxsize=1)
+def _pob_skill_blocks(src: Path = POB_SRC) -> dict[str, str]:
+    """{skill id: its block of PoB's Data/Skills/*.lua}."""
+    blocks: dict[str, str] = {}
+    for path in sorted((src / "Data" / "Skills").glob("*.lua")):
+        text = path.read_text(encoding="utf-8")
+        starts = [(m.start(), m.group(1)) for m in re.finditer(r'^skills\["([^"]+)"\] = \{', text, re.M)]
+        for i, (at, skill_id) in enumerate(starts):
+            blocks[skill_id] = text[at:starts[i + 1][0] if i + 1 < len(starts) else len(text)]
+    return blocks
+
+
+def pob_alt_quality_stats(skill_id: str) -> list[str]:
+    """The stats of PoB's `altQualityStats` for a skill (empty when PoB's data has none)."""
+    block = _pob_skill_blocks().get(skill_id, "")
+    m = re.search(r"altQualityStats = \{(.*?)\n\t\},", block, re.S)
+    return re.findall(r'\{ "([^"]+)",', m.group(1)) if m else []
+
+
+@lru_cache(maxsize=1)
+def _global_stat_map(src: Path = POB_SRC) -> str:
+    path = src / "Data" / "SkillStatMap.lua"
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def pob_stat_map_names(stat: str, skill_id: str) -> tuple[list[str], list[str]] | None:
+    """How PoB maps a stat for a skill: (mod / flag names, skill-data names) from the skill's own statMap (first) or
+    SkillStatMap.lua; None when neither maps it (PoB then never reads the stat)."""
+    pattern = re.compile(r'\["%s"\]\s*=\s*\{(.*?)\n\s*\},' % re.escape(stat), re.S)
+    for text in (_pob_skill_blocks().get(skill_id, ""), _global_stat_map()):
+        if m := pattern.search(text):
+            body = m.group(1)
+            return re.findall(r'\b(?:mod|flag)\("([^"]+)"', body), re.findall(r'\bskill\("([^"]+)"', body)
+    return None
+
+
+def alt_quality_stats(tables: Path | None) -> dict[str, list[str]]:
+    """{granted effect id: its alternate-quality stat ids} from the game's GrantedEffectQualityStats.AltStats."""
+    if tables is None:
+        return {}
+    stats, effects = _table(tables, "Stats"), _table(tables, "GrantedEffects")
+    found: dict[str, list[str]] = {}
+    for row in _table(tables, "GrantedEffectQualityStats"):
+        for index in row.get("AltStats") or ():
+            names = found.setdefault(effects[row["GrantedEffect"]]["Id"], [])
+            if stats[index]["Id"] not in names:
+                names.append(stats[index]["Id"])
+    return found
+
+
+def game_set_stats(tables: Path | None) -> dict[str, list[tuple[str, list[str]]]]:
+    """{granted effect id: [(stat set label or id, its stat ids: implicit, constant and per-level, minus ignored)]}."""
+    if tables is None:
+        return {}
+    stats, sets = _table(tables, "Stats"), _table(tables, "GrantedEffectStatSets")
+    per_level: dict[int, set[int]] = {}
+    for row in _table(tables, "GrantedEffectStatSetsPerLevel"):
+        per_level.setdefault(row["StatSet"], set()).update(row.get("AdditionalStats") or (), row.get("FloatStats") or ())
+    found: dict[str, list[tuple[str, list[str]]]] = {}
+    for effect in _table(tables, "GrantedEffects"):
+        out = []
+        for index in [effect.get("StatSet"), *(effect.get("AdditionalStatSets") or ())]:
+            if index is None:
+                continue
+            row = sets[index]
+            ids = set(row.get("ImplicitStats") or ()) | set(row.get("ConstantStats") or ()) | per_level.get(index, set())
+            ids -= set(row.get("IgnoredStats") or ())
+            out.append((row.get("Label") or row["Id"], sorted(stats[i]["Id"] for i in ids)))
+        found[effect["Id"]] = out
+    return found
+
+
+def pob_unique_names(src: Path = POB_SRC) -> frozenset[str]:
+    """Every unique name in PoB's Data/Uniques (each [[ ]] block's first line) and Special/*.lua's quoted names."""
+    names: set[str] = set()
+    folder = src / "Data" / "Uniques"
+    for path in folder.glob("*.lua"):
+        names.update(m.group(1).strip() for m in re.finditer(r"\[\[\s*\n?([^\n]+)\n", path.read_text(encoding="utf-8")))
+    for path in (folder / "Special").glob("*.lua"):
+        names.update(re.findall(r'"([^"\n]{3,60})"', path.read_text(encoding="utf-8")))
+    return frozenset(names)
+
+
+def missing_uniques(tables: Path | None, known: frozenset[str]) -> list[str]:
+    """Names the game's unique stash lists (UniqueStashLayout -> Words) that PoB has no unique for."""
+    if tables is None or not (tables / "UniqueStashLayout.json").exists():
+        return []
+    words = _table(tables, "Words")
+    return sorted({words[row["WordsKey"]]["Text"] for row in _table(tables, "UniqueStashLayout")} - known)
+
+
+def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]:
+    """(node, option name, line, "notable" / "small") for every option line of a switchable (not attribute) node in PoB's
+    tree (TreeData 0_5 tree.lua `options`; PassiveTree.lua 591-600 parses them as nodes inheriting the parent's kind)."""
+    path = src / "TreeData" / "0_5" / "tree.lua"
+    if not path.exists():
+        return []
+    text = path.read_text(encoding="utf-8")
+    found = []
+    for m in re.finditer(r"\n\t\t\toptions=\{", text):
+        start = text.rfind("\n\t\t[", 0, m.start())
+        end = text.find("\n\t\t},", m.start())
+        node = text[start:end]
+        if re.search(r"\n\t\t\tisAttribute=true", node):
+            continue  # an attribute node's +5 Strength / Dexterity / Intelligence choice, not a class switch
+        parent = re.search(r'\n\t\t\tname="([^"]*)"', node)
+        kind = "notable" if re.search(r"\n\t\t\tisNotable=true", node) else "small"
+        block = node[node.find("options={", m.start() - start):node.find("\n\t\t\t},", m.start() - start)]
+        for name, stats in re.findall(r'name="([^"]*)",\s*stats=\{(.*?)\}', block, re.S):
+            for line in re.findall(r'\]="([^"]*)"', stats):
+                found.append((parent.group(1) if parent else "?", name, line, kind))
+    return found
+
+
+def joined_unique_templates(gaps: dict) -> frozenset[str]:
+    """(SEARCHB21's find) Templates of two consecutive ignored lines of one unique, joined: PoB splits a long unique line
+    over two (Yoke of Suffering's "Enemies take ... among / your Ailments on them", Waveshaper's "... Mana Regeneration
+    Rate also / apply to Energy Shield Recharge Rate"), while the game's Exclusive mod row holds it whole."""
+    found = set()
+    rows = gaps.get("uniques") or []
+    for a, b in zip(rows, rows[1:]):
+        if a["unique"] == b["unique"]:
+            found.add(template(f"{a['line']} {b['line']}"))
+    return frozenset(found)
+
+
+def benchmark(records: list[dict]) -> dict:
+    """Open templates and ranked impact (flavour left out, as progress_metrics reads them): like-for-like (the sources
+    as before COV72) and in total (COVU4's new sources added), with the total's split by new source."""
+    def figures(rows):
+        ranked = [g for g in rank(rows) if g["mechanic"] != "flavour"]
+        return {"open_templates_not_flavour": len(ranked), "open_ranked_impact": round(sum(g["score"] for g in ranked), 1)}
+    out = {"like_for_like": figures([r for r in records if not r.get("new_source")]), "total": figures(records)}
+    out["new_sources"] = {kind: figures([r for r in records if r.get("new_source") == kind])
+                          for kind in sorted({r["new_source"] for r in records if r.get("new_source")})}
+    return out
+
+
 def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
     from builder.data import data_dir as default_dir
 
@@ -1310,7 +1503,8 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
             popularity.get(gap["unique"], SOURCE_WEIGHT["unique"]))
 
     if raw:
-        unique_templates = frozenset(template(gap["line"]) for gap in gaps["uniques"])
+        # (COV72, SEARCHB21's find) and two split lines of one unique joined, as the game's Exclusive row holds them
+        unique_templates = frozenset(template(gap["line"]) for gap in gaps["uniques"]) | joined_unique_templates(gaps)
         # b. affixes, runes, jewel mods
         for affix in raw["affixes"]:
             kind = POOLS.get(affix["pool"], "affix")
@@ -1330,16 +1524,36 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                 kind, text, status, entry, reason, SOURCE_WEIGHT[kind], group=group)
         # c. gem stats
         covered = stat_entries()
+        tables = game_tables_dir(data_dir.parent)
+        alt_stats, game_sets = alt_quality_stats(tables), game_set_stats(tables)
         for skill in raw["skills"]:
             gems = skill.get("gems") or []
             if isinstance(gems, dict):
                 gems = list(gems.values())
+            new_source = None
             if not gems and not skill["id"].endswith(("Player", "PlayerTwo", "PlayerThree")):
-                continue  # a monster's skill
-            kind = ("support gem" if skill.get("support") else "active gem") if gems else \
-                "hidden" if skill.get("hidden") else "granted skill"
+                # (COV72, COVU4 family 1) a minion's, companion's or spectre's skill PoB's Minions.lua / Spectres.lua uses
+                kind = new_source = minion_skill_ids().get(skill["id"])
+                if kind is None:
+                    continue  # used by no minion or spectre PoB knows: a monster's skill
+            else:
+                kind = ("support gem" if skill.get("support") else "active gem") if gems else \
+                    "hidden" if skill.get("hidden") else "granted skill"
             source = f"{skill['name']} ({skill['id']})"
             elsewhere = read_in_sets(skill, reads)  # (GEM59)
+            names_for_ledger = [skill["name"], *[g for g in gems if isinstance(g, str)]]
+
+            def ledger_status(name):
+                """(COV72, COVU4's find) a ledger entry limited by `skill:` to the gem's name matches too."""
+                for who in names_for_ledger:
+                    if found_entry := stat_covered(covered, name, who):
+                        status, entry = found_entry
+                        return status, entry, "fed to a custom model" if status == "model" else "ledger entry"
+                    if found := gem_stat_pattern_entry(name, who):
+                        return "ledger", found.id, "translated" if found.replace else "no effect on what's calculated"
+                return None
+
+            dumped = set()
             for set_ in skill.get("sets") or []:
                 stats = set_.get("stats") or []
                 if isinstance(stats, dict):
@@ -1347,6 +1561,7 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                 for stat in stats:
                     name = stat["stat"]
                     names = stat.get("names") or []
+                    dumped.add(name)
                     if found_entry := stat_covered(covered, name, skill["name"]):
                         status, entry = found_entry
                         reason = "fed to a custom model" if status == "model" else "ledger entry"
@@ -1374,8 +1589,52 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                         status, entry, reason = "none", None, "mapped, but no calculation reads " + ", ".join(missing)
                     else:
                         status, entry, reason = "pob", None, ""
+                    stat_kind = stat_mechanic(name)
+                    if new_source and MONSTER_SIDE_STAT.search(name) and "evaded" not in name:
+                        stat_kind, reason = "flavour", reason + MONSTER_SIDE_WHY
                     add("gem-stat", source, kind, name, status, entry, reason, SOURCE_WEIGHT[kind],
-                        group=skill["id"], mechanic=stat_mechanic(name), stat_set=set_.get("label"), gems=gems)
+                        group=skill["id"], mechanic=stat_kind, stat_set=set_.get("label"), gems=gems,
+                        **({"new_source": new_source} if new_source else {}))
+            if new_source:
+                continue
+            # (COV72, COVU4 family 4) stats of the skill's game stat sets that no set of PoB's skill data holds
+            for label, set_stats in game_sets.get(skill["id"], ()):
+                for name in set_stats:
+                    if name in dumped:
+                        continue
+                    dumped.add(name)
+                    status, entry, reason = ledger_status(name) or (
+                        "none", None, f"the game's stat set {label!r} holds it; PoB's skill data doesn't (game "
+                                      "GrantedEffectStatSets)")
+                    add("gem-stat", source, kind, name, status, entry, reason, SOURCE_WEIGHT[kind], group=skill["id"],
+                        mechanic=stat_mechanic(name), stat_set=label, gems=gems, new_source="stat set")
+            # (COV72, COVU4 family 2) alternate gem quality: Gemling Legionnaire's Advanced Thaumaturgy ("Gem Quality
+            # grants Socketed Skills an additional effect"; PoB: flag GemlingQuality -> the skill's altQualityStats)
+            pob_alt = pob_alt_quality_stats(skill["id"])
+            for name in alt_stats.get(skill["id"], ()):
+                if name in dumped:
+                    continue  # read (or not) as the stat the skill already has: its own row counts it
+                if found := ledger_status(name):
+                    status, entry, reason = found
+                elif name not in pob_alt:
+                    status, entry, reason = "none", None, "PoB's skill data lacks this alternate-quality stat"
+                elif (mapped := pob_stat_map_names(name, skill["id"])) is None:
+                    status, entry, reason = "none", None, "PoB never reads this stat (no statMap entry)"
+                elif not mapped[0] and mapped[1]:
+                    status, entry, reason = "pob", None, f"PoB sets skill data {', '.join(mapped[1])} from it"
+                elif not mapped[0]:
+                    status, entry, reason = "none", None, "PoB maps the stat to nothing"
+                elif box := gem_stat_box_conditions().get(name):
+                    status, entry, reason = "none", None, (f"PoB counts it only under a condition {box} sets, which "
+                                                           "the optimizer never ticks (box_only_vars)")
+                elif missing := unread(mapped[0], reads):
+                    status, entry, reason = "none", None, "mapped, but no calculation reads " + ", ".join(missing)
+                else:
+                    status, entry, reason = "pob", None, "PoB reads it under GemlingQuality (CalcActiveSkill 81 / 574)"
+                add("gem-stat", source, "alt quality", name, status, entry,
+                    reason + " (alternate quality: Gemling Legionnaire's Advanced Thaumaturgy only)",
+                    round(SOURCE_WEIGHT[kind] * ALT_QUALITY_SHARE, 3), group=skill["id"], mechanic=stat_mechanic(name),
+                    gems=gems, gem_kind=kind, new_source="alt quality")
         # d. passive and unique lines PoB parses into names nothing reads
         for line in raw["passives"]:
             if noop := parsed_noop(line["line"], line, False):
@@ -1572,13 +1831,66 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
     for skill in zero_skills(data_dir):
         add("skill-zero", skill["name"], "active gem", skill["name"], skill["status"], skill.get("entry"), skill["reason"],
             SOURCE_WEIGHT["active gem"], mechanic="damage")
+    new_source_records(data_dir, raw, add)
 
     # (COV29; PERF23's item 2) coverage.json's lists come in an order that changes from one PoB process to the next, and
     # a ranked row's example is the first record met, as are the catalog's lines: sorted, two regenerations give the
     # same text. The totals never depended on it (PERF23: summarize equal across two dumps).
     records.sort(key=record_order)
     return {"data_dir": str(data_dir), "bridge_part": bool(raw), "records": records,
-            "summary": summarize(records), "ranking": rank(records)}
+            "summary": summarize(records), "ranking": rank(records), "benchmark": benchmark(records)}
+
+
+def _ledger_texts() -> str:
+    """Every ledger entry's raw fields as one text (to find an entry naming a beast mod or its twin)."""
+    return chr(10).join(json.dumps(entry.raw, default=str) for entry in entries())
+
+
+def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
+    """(COV72) COVU4's families 3, 5 and 6 (families 1, 2 and 4 are in the gem-stat block): each record carries
+    `new_source`."""
+    tables = game_tables_dir(data_dir.parent)
+    # 3. tamed-beast / Bound Undead modifiers whose effect nothing reads: the BEAST catalog's 'object' (an object file's
+    # effect: Lightning Mirage, Volatile Rocks, Flamewaller, ...) and 'reported' (players report them not working) kinds,
+    # and models.BEAST_GAPS's stats. Open unless a ledger entry names the mod or its player twin.
+    path = ROOT / "builder" / "data" / "beast_mods.json"
+    if path.exists():
+        ledger = _ledger_texts()
+        for mod_id, mod in sorted(json.loads(path.read_text(encoding="utf-8"))["mods"].items()):
+            if mod.get("kind") not in ("object", "reported"):
+                continue
+            named = next((n for n in (mod_id, mod.get("twin")) if n and n in ledger), None)
+            label = mod.get("label") or mod_id
+            why = ("an object file's effect (a beast's object hits or acts; models.py reads none: 0, 'not read')"
+                   if mod["kind"] == "object" else "players report it not working: kept at its data value, unread")
+            add("beast", f"Beast {mod_id}", "beast mod", label, "ledger" if named else "none", named,
+                f"a tamed beast's / Bound Undead's modifier: {why}" + (f"; named by a ledger entry ({named})" if named else ""),
+                NEW_SOURCE_WEIGHT["beast mod"], mechanic="damage" if mod["kind"] == "object" else mechanic(label),
+                group=f"Beast:{mod_id}", new_source="beast mod")
+    try:
+        from builder.search.models import BEAST_GAPS
+    except Exception:  # pragma: no cover (models import failure: the family is skipped, said in the record count)
+        BEAST_GAPS = {}
+    for stat, (what, kind) in sorted(BEAST_GAPS.items()):
+        add("beast", f"Beast stat {stat}", "beast mod", stat, "none", None,
+            f"a tamed beast's modifier stat nothing reads (models.BEAST_GAPS: {what})", NEW_SOURCE_WEIGHT["beast mod"],
+            mechanic=kind, group=f"BeastGap:{stat}", new_source="beast mod")
+    # 5. uniques the game's unique stash lists that PoB has no record of: no lines to read, so one row each, open
+    known = pob_unique_names() | frozenset(line["unique"] for line in (raw or {}).get("uniques", ()))
+    for name in missing_uniques(tables, known):
+        add("unique-missing", name, "unique", f"PoB has no unique {name}", "none", None,
+            "the game's UniqueStashLayout lists it; PoB's Data/Uniques has no such unique (its lines unknown); "
+            "obtainability UNVERIFIED (RESEARCH93 R93-12)", SOURCE_WEIGHT["unique"], mechanic="unclassified",
+            new_source="unique-missing")
+    # 6. class-switch passive options: lines PoB's tree gives a switchable node per class (its ModCache parses them)
+    cache = cached_templates()
+    for node, option, line, kind in class_switch_options():
+        if cache.get(template(line)):
+            status, entry, reason = "pob", None, "PoB parses it (ModCache)"
+        else:
+            status, entry, reason = ignored_line_status(line, True)
+        add("passive", f"{node} ({option})", kind, line, status, entry, reason + " (a class-switch option)",
+            SOURCE_WEIGHT[kind], new_source="class-switch option")
 
 
 def record_order(record: dict) -> tuple[str, ...]:
