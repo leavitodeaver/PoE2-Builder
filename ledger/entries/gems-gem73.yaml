@@ -196,3 +196,46 @@
   sources: ["builder/search/recovery.py (twister_hits)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: gem73-shield-charge-run-speed-two-metres
+  title: "Shield Charge's run speed, zero acceleration and 'run speed is movement speed': at a 2 m melee stand the run is ~0.1 s of a 1.3 s use; PoB's 1.3 s kept (RESEARCH97 R96-3, MEDIUM-LOW; row ~1.0 s a use)"
+  kind: gem_stat
+  match: '^(display_charge_speed_is_move_speed|shield_charge_base_movement_speed|shield_charge_acceleration_duration_ms)$'
+  replace: []
+  stats: ["display_charge_speed_is_move_speed", "shield_charge_base_movement_speed", "shield_charge_acceleration_duration_ms"]
+  skill: [Shield Charge]
+  confidence: MEDIUM-LOW
+  notes: >-
+    RESEARCH97 (research/charge-skills-use-time-r97.md, answering GEM72's R-a): ShieldChargePlayer runs at
+    shield_charge_base_movement_speed 90 = 9.0 m/s (units of 0.1 m/s, R73-1 / R66-1), full speed at once
+    (shield_charge_acceleration_duration_ms 0), its run timed by movement speed (display_charge_speed_is_move_speed,
+    poe2db's page shows the line). At a 2 m stand the gap to close is ~1 m: ~0.1 s of a use PoB times at max(0.6 s /
+    attack speed, the 1.3 s minimum channel) (CalcOffence 3147-3149). +50% movement speed moves a use by ~0.03 s: under
+    10% of the use rate, so the headline stays PoB's 1.3 s (R97's verdict). Row (LOW, R97): if the crash ends the use
+    before the minimum, ~1.0 s a use (x1.3 uses). Not zeroed: the run's time is inside PoB's minimum channel. Each stat
+    found by index in game 26650308 by GEM72's checks: only skill stat sets carry them (Shield Charge, Stampede,
+    Rampage); PoB reads none. Stampede's copies are model-gem73-stampede-charge-speed-read; Stampede's
+    display_charge_speed_is_move_speed (its Slam timed by movement speed, R97 change 2) and Rampage's two (its slams by
+    movement speed, R97 change 3) stay OPEN: MECH-B's stampede_runup / Rampage models (routed).
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/charge-skills-use-time-r97.md (R96-3)",
+            "https://poe2db.tw/us/Shield_Charge (read by RESEARCH97, 5 Dec 2026 23:10)"]
+  test_in_game: "Shield Charge at point-blank on a boss: does the crash end the use before 1.3 s? (R97's open item)"
+  status: proposed
+
+- id: model-gem73-stampede-charge-speed-read
+  title: "Stampede's charge speed (7.0 m/s) and zero acceleration: read already (MECHB104's run-up time, L / (7.0 m/s x movement speed))"
+  kind: model
+  model: stampede_runup
+  stats: ["shield_charge_base_movement_speed", "shield_charge_acceleration_duration_ms"]
+  skill: [Stampede]
+  confidence: MEDIUM-LOW
+  notes: >-
+    StampedePlayer: shield_charge_base_movement_speed 70 = 7.0 m/s (RESEARCH97, R73-1), acceleration 0 (full speed at
+    once). models.stampede_runup (MECHB104) charges the run-up at STAMPEDE_CHARGE_SPEED 7.0 m/s x the build's movement
+    speed from the start (no ramp), the same numbers. What R97 adds (change 2: the Slam's ~0.54 s timed by movement speed,
+    only the 0.5 s start by attack speed; PoB times the whole use at 1 s / attack speed, an OVERCOUNT ~x1.4 for
+    attack-speed builds) is MECH-B's model to change: Stampede's display_charge_speed_is_move_speed stays open for it.
+  sources: ["builder/search/models.py (STAMPEDE_CHARGE_SPEED, stampede_runup)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/charge-skills-use-time-r97.md (R96-3)"]
+  test_in_game: "R97's open items (Stampede's start scaling)."
+  status: proposed
