@@ -56,3 +56,36 @@ def test_scattering_calamity_has_no_launch_gap():
     hsc = Skill("His Scattering Calamity", 1, spell=True, level_stats={models.EMBER_CAP_STAT: 8, models.EMBER_MORE_STAT: 10})
     _, notes = models.ember_fusillade_model(hsc, {"Speed": 2.5, "Duration": 0.7, "ProjectileCount": 1})
     assert "no launch gap in its data" in notes[0]["basis"]
+
+
+class _FakeBuild:
+    """Just what assumptions.full_life_always_hit calls."""
+
+    def __init__(self, row_chance=None, stats_chance=None, main=True):
+        self.enemy_full_life_up = (0.10, "test")
+        self._group = {"index": 1, "enabled": True,
+                       "gems": [{"name": "Boneshatter"}, {"name": models.FULL_LIFE_HIT_SUPPORT, "support": True}]}
+        self._row, self._stats, self._main = row_chance, stats_chance, main
+
+    def groups(self):
+        return [self._group]
+
+    def main_group(self):
+        return self._group if self._main else {"index": 9}
+
+    def call(self, name, **_):
+        if name == "useRates":
+            return {"rates": [{"index": 1, **({"HitChance": self._row} if self._row is not None else {})}]}
+        assert name == "stats"
+        return {"HitChance": self._stats} if self._stats is not None else {}
+
+
+def test_heightened_accuracy_two_reads_the_main_hit_chance_when_the_row_lacks_it():
+    from builder.search import assumptions
+    expected = models.full_life_always_hit_more(0.10, 80.0)
+    assert expected > 0
+    for build in (_FakeBuild(row_chance=80.0), _FakeBuild(stats_chance=80.0)):
+        mods, notes = assumptions.full_life_always_hit(build)
+        assert mods and abs(mods[0]["value"] - expected) < 1e-9
+    mods, notes = assumptions.full_life_always_hit(_FakeBuild(stats_chance=80.0, main=False))
+    assert mods == [] and "not read" in notes[0]["value"]

@@ -6279,13 +6279,22 @@ def full_life_always_hit(build: Build) -> tuple[list[dict], list[dict]]:
         return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": models.FULL_LIFE_HIT_ENTRY,
                      "basis": f"the boss is on Full Life for none of the fight ({how})"}]
     rows = {r.get("index"): r for r in build.call("useRates", indices=[g["index"] for g in held])["rates"]}
+    main_group = build.main_group()
+    main_index = main_group["index"] if main_group is not None else None
     mods, parts = [], []
     for group in held:
         row = rows.get(group["index"]) or {}
-        chance = number(row.get("HitChance")) or 100.0
+        # (GEM71, COV73's 19:36 note: a row without "HitChance" read 100% and so no MORE. bridge.useRates copies PoB's
+        # output.HitChance (CalcOffence 2824; 3177 for attacks) onto every row that has it; where one doesn't, the main
+        # group's comes from build stats, and a side group's stays unread: said in the note)
+        chance, source = number(row.get("HitChance")), "PoB's useRates row"
+        if chance <= 0 and group["index"] == main_index:
+            chance, source = number(build.call("stats", fields=["HitChance"]).get("HitChance")), "PoB's main-skill stats"
+        if chance <= 0:
+            chance, source = 100.0, "not read (taken as 100%: no MORE, an UNDERCOUNT if it misses)"
         more = models.full_life_always_hit_more(share, chance)
         skills = [x["name"] for x in group.get("gems") or [] if not x.get("support") and x.get("enabled", True)]
-        parts.append(f"{', '.join(skills) or 'its skill'} at {chance:.1f}% hit chance: {more:.2f}% more")
+        parts.append(f"{', '.join(skills) or 'its skill'} at {chance:.1f}% hit chance ({source}): {more:.2f}% more")
         if more <= 0:
             continue
         for name in skills:
