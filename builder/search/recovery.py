@@ -4466,15 +4466,29 @@ def aegis_taken(stats: dict, taken: dict[str, float], hits: float, level: int | 
 # overflow ABOVE 100% isn't read by the current-Energy-Shield box (named in conditions' CURRENT_ES note).
 MEDITATE_LINE = re.compile(r"^Grants Skill: Meditate$", re.I)
 OVERFLOW_MAX = 1.5  # (KeywordPopups Overflow)
-# (the tree grants it at level 1 in PoB: ModCache 8122 ExtraSkill level=1; the game's granted level UNVERIFIED)
-MEDITATE_MORE, MEDITATE_COOLDOWN = 24.0, 7.0
+# (MECHC97; RESEARCH94, research/meditate-granted-level-r94.md, MEDIUM-HIGH) the tree grants it at the CHARACTER's level as
+# every tree-granted skill (R40-7: the highest gem level whose requirement the character meets, models.apparition_level:
+# 20 at 90+, 19 at 84-89); PoB's ModCache 8122 ExtraSkill level=1 is a parser default (an UNDERCOUNT of the mid-fight row).
+# Values (0.3.0 "24-100% more ES Recharge Rate at Gem levels 1-20", cooldown "7-5.1 seconds"; R94: +4% and -0.1 s a level
+# to 30, then -0.05 s a level; level 40: 180%, 3.6 s, so +4% a level all the way). "+N to Level of
+# all Skills" reaching it: R32-4 MEDIUM, not added (the lower reading). Row: level 1 (PoB's).
+MEDITATE_MORE, MEDITATE_COOLDOWN = 24.0, 7.0  # (level 1)
+
+
+def meditate_level_values(level: int) -> tuple[float, float]:
+    """(meditate_energy_shield_recharge_rate_+%_final, cooldown s) at gem `level` (1..40; see above)."""
+    level = min(max(int(level or 1), 1), 40)
+    more = MEDITATE_MORE + 4.0 * (level - 1)
+    cooldown = MEDITATE_COOLDOWN - 0.1 * (min(level, 30) - 1) - 0.05 * max(level - 30, 0)
+    return more, round(cooldown, 3)
 MEDITATE_ENTRY = "model-mechc96-meditate"
 
 
-def meditate_full_es(stats: dict, share: float, how: str, fight: float, mode: str = "pre") -> tuple[float, str]:
+def meditate_full_es(stats: dict, share: float, how: str, fight: float, mode: str = "pre",
+                     level: int = 1) -> tuple[float, str]:
     """(share of the fight on Full Energy Shield, how) with Meditate (see above), from full_es_share's (`share`, `how`) on
     the same `stats` over a `fight` of s seconds. `mode`: 'pre' (channelled before the pull: the headline), 'none'
-    (not channelled: unchanged)."""
+    (not channelled: unchanged). `level` (MECHC97): the granted gem level (models.apparition_level of the character's)."""
     es = _num(stats.get("EnergyShield"))
     if mode == "none" or es <= 0 or fight <= 0 or _num(stats.get(EVERLASTING_FIELD)) > 0:
         return share, how
@@ -4490,13 +4504,16 @@ def meditate_full_es(stats: dict, share: float, how: str, fight: float, mode: st
         hits = objective.boss_taken(stats)[1]
     except Exception:  # (a stats dict without the boss fields: no mid-fight odds)
         hits = 0.0
-    channel = extra / (rate * (1 + MEDITATE_MORE / 100)) if rate > 0 else math.inf
+    more, cooldown = meditate_level_values(level)
+    channel = extra / (rate * (1 + more / 100)) if rate > 0 else math.inf
     if math.isfinite(channel):
         unbroken = math.exp(-hits * channel)
-        cycle = max(MEDITATE_COOLDOWN, channel + min(held, fight))
+        cycle = max(cooldown, channel + min(held, fight))
+        low = extra / (rate * (1 + MEDITATE_MORE / 100))
         mid = (f"channelled mid-fight: {channel:.1f} s of channel (no attacks) from full to 1.5x at Recharge "
-               f"{rate:,.0f}/s x {1 + MEDITATE_MORE / 100:g} (level 1, PoB's grant; UNVERIFIED), unbroken by a landed hit {unbroken:.0%} "
-               f"of tries, {channel / cycle:.0%} of attack time a {cycle:.1f} s cycle")
+               f"{rate:,.0f}/s x {1 + more / 100:g} (gem level {level} from the character's level, R94 / R40-7; "
+               f"{cooldown:g} s cooldown), unbroken by a landed hit {unbroken:.0%} of tries, {channel / cycle:.0%} of "
+               f"attack time a {cycle:.1f} s cycle (at PoB's level 1: {low:.1f} s of channel, {MEDITATE_COOLDOWN:g} s)")
     else:
         mid = "channelled mid-fight: no Energy Shield Recharge read, so it can't Overflow"
     hold = "all fight" if held >= fight else f"{held:.1f} s of the {fight:.0f} s fight"

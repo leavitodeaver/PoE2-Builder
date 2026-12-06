@@ -4132,7 +4132,8 @@ def full_es_meditated(build: Build, read: dict, texts: list[str]) -> tuple[float
     if recovery_mod.start_overflow(texts, "EnergyShield")[0] <= 1:  # (MECHC97: the shared Overflow input)
         return got
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
-    return recovery_mod.meditate_full_es(read, *got, flasks_mod.fight_length(build, boss)[0])
+    level = models.apparition_level(int(getattr(getattr(build, "ctx", None), "level", 0) or 0))  # (MECHC97: R94)
+    return recovery_mod.meditate_full_es(read, *got, flasks_mod.fight_length(build, boss)[0], level=level)
 
 
 def rip_kill_remnants(build: Build) -> tuple[float, str]:

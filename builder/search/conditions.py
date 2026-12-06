@@ -15885,7 +15885,8 @@ class Conditions:
             from builder.search import flasks
 
             boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
-            got = recovery.meditate_full_es(read, *got, flasks.fight_length(self.build, boss)[0])
+            got = recovery.meditate_full_es(read, *got, flasks.fight_length(self.build, boss)[0], level=models.apparition_level(
+                int(getattr(getattr(self.build, "ctx", None), "level", 0) or 0)))  # (MECHC97: R94, the character's level)
         return got
 
     def _leeching(self, texts: list[str], gems: set[str]) -> dict[str, tuple[float, str]]:

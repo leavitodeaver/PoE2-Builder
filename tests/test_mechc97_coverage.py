@@ -119,3 +119,14 @@ def test_ward_spend_added_start_bank():
     assert "row without it: 25%" in banked[0]["basis"]
     _, capped = models.ward_spend_added(texts, 1000.0, 50.0, 0.0, 2.0, "main", True, bank=1e9, fight=30.0)
     assert "100% of uses pay" in capped[0]["value"]
+
+
+# --- Meditate's granted level (RESEARCH94: the character's level) ---
+
+def test_meditate_level_values():
+    assert recovery.meditate_level_values(1) == (24.0, 7.0)
+    assert recovery.meditate_level_values(19) == (96.0, 5.2)
+    assert recovery.meditate_level_values(20) == (100.0, 5.1)
+    more, cd = recovery.meditate_level_values(40)
+    assert more == pytest.approx(180.0) and cd == pytest.approx(3.6)
+    assert models.apparition_level(90) == 20 and models.apparition_level(85) == 19
