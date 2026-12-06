@@ -32147,12 +32147,35 @@ ANNIHILATION = "Annihilation"
 HAYOXI_DELAY = 7.0  # trigger_from_hayhoxis_binding_after_x_ms 7000
 HAYOXI_COOLDOWN = 2.0  # the support's Cooldown 2000 ms on the curse
 ANNIHILATION_HITS = 6  # annihilation_hit_intervals
+# (MECH143; the one-rule sweep, MECHD9's survey "Hayoxi's eruption 1.7 m column, 7 s delay ~x0.43": an OVERCOUNT before,
+# its 6 hits all taken to land on the boss) The area is laid where the boss stood and erupts HAYOXI_DELAY s later in its
+# 1.7 m column (annihilation radius 17), hitting over ANNIHILATION_SECONDS: the hits that find the boss are
+# bosses.still_there(1.7 m, 7 s) x bosses.stay_share(1.7 m, 2 s) (the column's 2 s, hits spread evenly over it), the
+# tool's one rule for every delayed hit (AUDIT60 A60-100 / AUDIT61 A61-6). The eruptions a second are unchanged (an area
+# erupts whether the boss is there or not). Rows: the boss standing still (before), every move its mean length.
+# ~x0.38 on the default boss (x0.20 with every move its mean length).
+ANNIHILATION_RADIUS, ANNIHILATION_SECONDS = 1.7, 2.0
+
+
+def annihilation_landing(boss: dict | None, moves: str = "exponential") -> tuple[float, str]:
+    """(MECH143, above) (the share of Annihilation's hits that find the boss, how); 1 with no boss given."""
+    if boss is None:
+        return 1.0, ""
+    there, how = bosses.still_there(boss, ANNIHILATION_RADIUS, HAYOXI_DELAY, moves=moves)
+    stay = bosses.stay_share(boss, ANNIHILATION_RADIUS, ANNIHILATION_SECONDS, moves=moves)[0]
+    return there * stay, (f"{there:.0%} of eruptions still find the boss in the {ANNIHILATION_RADIUS:g} m column "
+                          f"{HAYOXI_DELAY:g} s after the area was laid under it, {stay:.0%} of the {ANNIHILATION_SECONDS:g} s "
+                          f"blast's hits while it stays ({how})")
 
 
 def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill | None,
-                       areas: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict], set[int]]:
+                       areas: dict[str, tuple[float, str]] | None = None,
+                       boss: dict | None = None) -> tuple[list[dict], list[dict], set[int]]:
     """Hayoxi's Fulmination's Annihilation from its curse's Cursed Ground areas (see above): (lines, notes, groups to
-    count in Full DPS). `areas`: the curses' area Limits with the build's Limit lines (GEM43, curse_areas)."""
+    count in Full DPS). `areas`: the curses' area Limits with the build's Limit lines (GEM43, curse_areas). (MECH143)
+    `boss`: the scored boss's stats, its hits x annihilation_landing (None: every hit on the boss, the old reading)."""
+    landing, landing_how = annihilation_landing(boss)
+    landing_fixed = annihilation_landing(boss, "fixed")[0]
     blasts = [s for s in skills if s.name == ANNIHILATION and s.group is not None]
     mods: list[dict] = []
     notes: list[dict] = []
@@ -32211,13 +32234,17 @@ def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill 
                                    PLAYER_TIME_KEY: "Hayoxi's extra curse casts", PLAYER_TIME_SHARE: lost})
                     how += (f"; the {extra:.3f} extra casts/s take {lost:.1%} of {main.name}'s time ({took:.2f} s "
                             "each)")
-        mods += trigger_rate(ANNIHILATION, rate * ANNIHILATION_HITS)
+        mods += trigger_rate(ANNIHILATION, rate * ANNIHILATION_HITS * landing)
         if rate > 0:
             groups.add(blast.group)
+        lands = (f"{ANNIHILATION_HITS} hits each over 2 s, x{landing:.3f} of them on the boss: {landing_how} (MECH143, "
+                 f"the one rule for every delayed hit; rows: the boss standing still x1, every move its mean length "
+                 f"x{landing_fixed:.3f})" if landing < 1 else
+                 f"{ANNIHILATION_HITS} hits each over 2 s, all taken to land on the boss in the area (LOW: that it stays "
+                 "in the 1.7 m column all 2 s)")
         notes.append({"label": "Annihilation (Hayoxi's Fulmination) per second*", "value": round(rate, 3),
                       "basis": (f"one each time a Cursed Ground area has persisted {HAYOXI_DELAY:g} s: {how}; "
-                                f"{ANNIHILATION_HITS} hits each over 2 s, all taken to land on the boss in the area (LOW: "
-                                "that it stays in the 1.7 m column all 2 s); PoB alone gives it no rate (0). PoB keeps "
+                                f"{lands}; PoB alone gives it no rate (0). PoB keeps "
                                 "its damage Physical: the conversion to the curse's damage types isn't applied (an "
                                 "error either way, not modelled)"),
                       **({"play": play} if play else {}),

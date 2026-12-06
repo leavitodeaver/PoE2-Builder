@@ -6258,8 +6258,9 @@ class Assumptions:
         doom_groups = doom_groups | dusk_groups
         hand_mods, hand_notes = hand_mods + doom_mods, hand_notes + doom_notes
         # (MECHB29: Hayoxi's Fulmination's Annihilation, one per Cursed Ground area that persists 7 s)
-        annihilation_mods, annihilation_notes, annihilation_groups = models.annihilation_model(found, curses, main,
-                                                                                               areas)
+        annihilation_mods, annihilation_notes, annihilation_groups = models.annihilation_model(
+            found, curses, main, areas,  # (MECH143: its eruptions find the boss still in the column, the one rule)
+            {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)})
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates)
         # (MECHB9: the build's kills, enemies and own minions Killed (the ruling on A17-4), for on-Kill readers:

@@ -89,3 +89,19 @@ def test_linger_stay_window_and_untouched_rows():
     assert models.linger_stay(BOSS, 0.0, 12.0, 0.5, 1)[0] == 1.0
     assert set(models.LINGER_STAY) == {"Thunderstorm", "Firestorm", "Icestorm", "Solar Orb"}
     assert "Galvanic Field" not in models.LINGER_STAY
+
+
+def test_hayoxis_annihilation_hits_find_the_boss_still_in_its_column():
+    Skill = models.Skill
+    despair = Skill("Despair", group=4, spell=True, cast_time=0.5, cooldown=2.0)
+    blast = Skill(models.ANNIHILATION, group=4, spell=True, triggered=True)
+    main = Skill("Spark", group=1, spell=True)
+    by_hand = models.CurseUse("Despair", 1.0, "cast by hand every 8 s", True, 8.0)
+    mods, notes, groups = models.annihilation_model([despair, blast, main], [by_hand], main, None, BOSS)
+    land = models.bosses.still_there(BOSS, 1.7, 7.0)[0] * models.bosses.stay_share(BOSS, 1.7, 2.0)[0]
+    assert land < 1 and models.annihilation_landing(BOSS)[0] == pytest.approx(land)
+    rate = next(m for m in mods if m.get("key") == "triggerRate")
+    assert rate["value"] == pytest.approx(2 / 7 * 6 * land, abs=1e-3)
+    assert notes[0]["value"] == pytest.approx(2 / 7, abs=1e-3)  # (the eruptions a second unchanged)
+    assert "standing still" in notes[0]["basis"]
+    assert models.annihilation_landing(None) == (1.0, "")
