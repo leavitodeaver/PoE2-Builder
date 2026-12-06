@@ -131,6 +131,7 @@
     the delays move nothing; the boss's own blast is PoB's scored hit. With a preset's adds, a spread blast lands on an
     add and its area could reach the boss: not modelled (where the adds stand isn't in the presets; the same named gap as
     death_spread_notes). Only SnapPlayer carries them (checked: their stat indexes over every table's stat columns).
+    (RAMP16 re-verify, 5 Dec: CONFIRMED. checked: game 26650308 Stats ids matching snap_prolif / proliferation_.*delay: the two plus ignite_proliferation_delay_ms (another mechanic); their only stat set SnapColdPlayer (the game's name; PoB's SnapPlayer); no Mods / PassiveSkills row. Whatever the adds do, a delay only moves WHEN a spread blast lands, never how many or how big: no number at any preset. The spread blasts reaching the boss from adds beside it stays the named gap above.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (SnapPlayer)",
             "data/game-26650308/tables/ActiveSkills.json (snap)"]
   test_in_game: "Not needed (a lone boss)."
@@ -179,6 +180,7 @@
     enemies and deals no damage (Tornado's damage over time is PoB's scored set, on the boss in the area all its life:
     the models' placement), so no number moves. Each sits on its skill alone (checked: stat indexes over every table's
     stat columns).
+    (RAMP16 re-verify, 5 Dec: CONFIRMED FOR THE MODEL AS BUILT. Tornado's scored DoT (and MECHB52's tornado_ground_model) place the boss in the Tornado all its life with no walk-out reading (checked: no bosses.stay_share / still_there reader for Tornado), so a pull can't add time inside; were a walk-out added, the pull would offset it (a pinnacle takes 75% less displacement, MonsterUnique12, bosses.py's Knockback note; whether a pull moves a boss: UNVERIFIED). checked: Stats ids matching retarget / pull_cooldown: galvanic_field_retargeting_delay_ms (GalvanicFieldOrbPlayer), thrashing_vines_retarget_cooldown_ms (MECH140's), ground_slam_retarget_after_contact_point, tornado_failled_pull_cooldown_ms (TornadoPlayer); no Mods / PassiveSkills row.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (GalvanicFieldBuffPlayer)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (TornadoPlayer)", "builder/search/models.py (GALVANIC_FIELD)"]
   test_in_game: "Not needed."
@@ -227,6 +229,7 @@
     second; the models place the boss in the area while you channel (the boss's own moves end a channel: the channel
     model's dodge rule, MECHB / GEM55), so the area's speed moves no number. Each sits on its skill alone (checked: stat
     indexes over every table's stat columns).
+    (RAMP16 re-verify, 5 Dec: CONFIRMED FOR THE MODEL AS BUILT, with the caveat it hides: no model charges a melee player for walking back to a boss that relocated (checked: every bosses.relocations reader in builder/search: totems (totem_leave_rate), Stampede's walk back, ground / cloud stays, beasts' catch-up; none for the player's own melee reach), so every melee build is already taken to be in reach all fight and Shred's dash can add nothing on top: if a player catch-up cost is ever added, the dash (one every 1.5 s) cuts it for Shred and this entry must reopen. Wither's area speed: the channel model places the boss in the area. checked: Stats ids matching dash_cooldown: frozen_claws_dash_cooldown_ms on WolfShredPlayer alone (flame_dash / ice_dash stats belong to other skills); no Mods / PassiveSkills row.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (WolfShredPlayer)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (WitherPlayer)"]
   test_in_game: "Not needed."

@@ -92,6 +92,7 @@
     hit them (out of the boss scope, said in the row). Second source (poe2db Coursing_Current, 5 Dec): "Projectiles can
     only collide with Drenched targets", "cannot chain to previous targets [1]", "Chains 6 times"; it doesn't say
     whether the start enemy can be hit (the reading above, MEDIUM).
+    (RAMP16 re-verify, 5 Dec: CONFIRMED on the boss. checked again in game 26650308 GrantedEffectStatSets: cannot_chain_to_previous_targets and projectile_only_collide_with_wet_targets on TriggeredDeadlyCurrentPlayer alone (Stats ids matching wet_target / only_collide: that one); no Mods / PassiveSkills row.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportDeadlyCurrentPlayer, TriggeredDeadlyCurrentPlayer)",
             "data/game-26650308/tables/ActiveSkills.json (triggered_deadly_current)",
             "builder/search/models.py (coursing_current_note)"]
@@ -119,6 +120,7 @@
     (poe2db Detonate_Dead / Decompose / Contagion, 5 Dec): "spread contagion base radius when using corpse [26]" / [28]
     with no text; Contagion's "Reanimating or detonating a corpse affected by Contagion will cause the Minion or
     explosion to spread Contagion on hit".
+    (RAMP16 re-verify, 5 Dec: CONFIRMED on the boss. checked: Stats ids holding contagion: the ten (incl. contagion_spread_on_hit_affected_enemy_%, contagion_number_of_additional_targets); spread_contagion_base_radius_when_using_corpse's users ContagionPlayer's family: DetonateDeadPlayer, CorpseCloudPlayer and ALSO CorpsewadeCorpseCloudPlayer (Corpsewade's cloud: same reading); no Mods / PassiveSkills row. On a preset with adds (bosses.kill_stats) a Contagion-carrying corpse can exist, but its spread only re-applies Contagion where the build's own casts already keep it on the boss: no number.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (CorpseCloudPlayer, DetonateDeadPlayer)",
             "data/game-26650308/tables/ActiveSkills.json (contagion)", "builder/search/models.py (death_spread_notes)"]
   test_in_game: "Not needed (a lone boss)."
@@ -143,6 +145,7 @@
     cast not counted as the spell's use for its own on-use effects), the model's DPS MORE copies the spell's hits only,
     so that reading changes nothing either. Second source (poe2db Abyssal_Apparition, 5 Dec): "skill is not considered
     a skill [1]", no text or explanation.
+    (RAMP16 re-verify, 5 Dec: CONFIRMED. checked: every Apparition reader in builder/search (abyssal_apparition_model via Assumptions' APPARITION_LINE; Harbinger's apparitions are another skill); no skills-used / Recently counter lists it (Ruzhan's counter, ruzhan_recent, counts the main skill only); the flag's other users DodgeRollPlayer, EnforcedWalkingPlayer, GenericMinionCommandPlayer agree with the 'not a skill use' reading; no Mods / PassiveSkills row.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (TriggeredAbyssalApparitionPlayer)",
             "builder/search/models.py (abyssal_apparition_model, APPARITION_LEVEL_REQ)"]
   test_in_game: "Not needed."

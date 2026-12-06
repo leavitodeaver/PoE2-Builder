@@ -49,6 +49,7 @@
     Mods / PassiveSkills / SoulCoreStats: none; PoB: only the skill data). The mage's walk into range isn't read (the
     minion main's waves take every minion as in place: fight_ramp's MINION note, the upper reading). If the shard can
     fall short of a large boss's centre, the explosion's 0.8 m radius still lands on it (UNVERIFIED, no in-game check).
+    (RAMP16 re-verify, 5 Dec: CONFIRMED with its named UNVERIFIED reach. checked again: projectile_maximum_duration_override_ms in GrantedEffectStatSets on FrostBoltSkeletonMageMinion alone.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (FrostBoltSkeletonMageMinion)",
             "data/game-26650308/tables/GrantedEffectStatSets.json"]
   test_in_game: "Not needed for boss damage."

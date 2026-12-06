@@ -94,6 +94,7 @@
     50 takes cooldown recovery x duration factors of 30 together, e.g. +400% cooldown recovery with +500% duration
     (arithmetic; no build in the saved sets comes near: UNVERIFIED for every stacking). models' storm_rate_entry (up =
     rate x duration) therefore needs no cap; were one reached, min(up, 50) is the reading.
+    (RAMP16 re-verify, 5 Dec: CONFIRMED. checked: Stats ids matching tornado / storm limits: no Mods / PassiveSkills row raises number_of_tornados_allowed (one unique, GrantsAvianTornadoUnique__1__, grants a different Tornado skill); Elemental Storm's creation is cooldown-bound whatever triggers it, so storms up <= the cooldown rate x duration.)
   sources: ["builder/search/models.py (STORM_COOLDOWN, STORM_DURATION, storm_rate_entry)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ElementalStormPlayer)"]
   test_in_game: "Not needed (arithmetic)."
@@ -260,6 +261,7 @@
     made on it, so each new one overlaps the last: one Whirlwind with stages, as models' whirlwind model counts (k uses,
     one collapse at stage k), whatever the Limit. A Limit above 1 only matters for Whirlwinds made apart (several
     targets). PoB reads the stat nowhere (checked: SkillStatMap, Modules, ModCache).
+    (RAMP16 re-verify, 5 Dec: CONFIRMED. checked: Stats ids holding windstorm / whirlwind: windstorm_base_maximum_number_of_storms, windstorm_maximum_number_of_storms, windstorm_lance_extra_storm_stages_if_projectile_killed_an_enemy, windstorm_gain_all_damage_%_as_corresponding_element_if_empowered; their sets WhirlingSlashSandstormPlayer / WhirlwindLanceStormPlayer (+ Rogue Exile copies); no Mods / PassiveSkills row raises the Limit.)
   sources: ["builder/search/models.py (the Whirlwind stages note, WHIRL_SKILLS)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua"]
   test_in_game: "Not needed (the keyword's own text)."
   status: proposed
