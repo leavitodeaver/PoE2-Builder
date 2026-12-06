@@ -32699,8 +32699,13 @@ def toad_model(skills: list[Skill], curses: list[CurseUse],
     shares = {c.name: c for c in curses}
     for toad in toads:
         curse = next((shares[s.name] for s in skills if s.group == toad.group and s.name in shares), None)
-        share = curse.share if curse is not None else 0.0
+        # (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; an OVERCOUNT) the toads come only while the boss
+        # stands in the cursed area: the curse's on_boss (its share x MECH114's stay in the area), not its cast share
+        share = curse.on_boss if curse is not None else 0.0
         how = f"{curse.name} {curse.how}" if curse is not None else "no curse in its group is applied (0)"
+        if curse is not None and curse.stay < 1.0 - 1e-9:
+            how += (f"; the boss stays in the cursed area {curse.stay:.0%} of it (MECH114's curse_zone_walk; MECHB116, "
+                    f"the one rule; row: the boss standing still, {curse.share:.0%})")
         per_second = share * toads_per_second()
         limit, limit_how = curse_areas(areas, curse.name if curse is not None else None)  # (GEM43: the rows' areas)
         mods += trigger_rate(DARK_CONSEQUENCES, per_second * TOAD_SPAWN_SECONDS)  # (PoB: 4 hits a second per unit rate)

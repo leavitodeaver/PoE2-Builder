@@ -187,3 +187,13 @@ def test_tawhoas_blast_finds_the_boss_only_if_it_stayed_within_3_m():
                               {"Shockwave Totem": (0.5, "half")})
     rate = lambda got: next(m for m in got[0] if m.get("key") == "triggerRate")["value"]  # noqa: E731
     assert rate(cut) == pytest.approx(rate(full) * 0.5, abs=1e-4) and "half" in cut[1][0]["basis"]
+
+
+def test_doedres_toads_come_only_while_the_boss_stands_in_the_cursed_area():
+    from dataclasses import replace
+    despair = Skill("Despair", group=4, spell=True)
+    toad = Skill(models.DARK_CONSEQUENCES, group=4, triggered=True)
+    by_hand = models.CurseUse("Despair", 0.9, "cast by hand", True, 8.0)
+    still = models.toad_model([despair, toad], [by_hand])
+    walked = models.toad_model([despair, toad], [replace(by_hand, stay=0.6)])
+    assert walked[3] == pytest.approx(still[3] * 0.6) and "the one rule" in walked[1][0]["basis"]
