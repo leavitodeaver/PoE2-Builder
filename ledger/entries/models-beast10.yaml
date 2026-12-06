@@ -1,0 +1,49 @@
+# BEAST10's coverage entries (5 Dec 2026): templates closed in BEAST's ground (Companions, tamed beasts) and what the same
+# readers close beside them (each one's evidence in its notes).
+
+- id: model-beast10-minion-maim
+  title: "A minion's / Companion's / tamed beast's own Maim on the boss (models.minion_maim_uptime: the Maimed share from its counted skill's maim_on_hit_% / global_maim_on_hit and the monster's own Maim mod, at its landed hits)"
+  kind: model
+  model: minion_maim_uptime
+  stats: ["maim_on_hit_%"]
+  skill: ["Basic Attack", "Kelari's Brutality", "Sunder"]
+  confidence: "MEDIUM (the hits: PoB's minion Speed x count x hit chance); LOW (a Spectre / Tamed Companion's counted skill when the tool didn't choose it: its first)"
+  notes: >-
+    BEAST10 (COVU4's family 1, its example maim_on_hit_% 10.1: HyenaCompanionMelee 25, MeleeAtAnimationSpeedWolfPackleader
+    100; the manager's 17:48 slice). PoB maps no maim_on_hit_% / global_maim_on_hit (checked: SkillStatMap.lua has no
+    key holding "maim_on_hit"; ModParser reads Maim only in wordings, 2132 "against maimed enemies"), and a monster's
+    innate MonsterMaimOnHit / MonsterMaimOnHitChance are comments in Spectres.lua (unparsed). conditions._support_maim
+    (MECH105) read the player's supports only and named the minions' Maim an UNDERCOUNT. Sources, read at run time from
+    PoB's Data (never typed; checked by a grep for "maim" over every Data/Skills/*.lua, Minions.lua and Spectres.lua):
+    minion skills Cackling Companions' Basic Attack 25%, the Azmerian Wolf's 100%, the Sand Djinn's Kelari's Brutality
+    100%, spectre skills Sunder (CultistBeastSunder) 50% and the Baron's Basic Attack 30%, the Wild Bear Spirit's Leap
+    Impact (global_maim_on_hit, not its counted skill: no rate, 0, named); monsters Chaw Mongrel and the Black Scythe
+    Mercenary 100%, the Plague Nymphs / Starlit Nymph / Nymph Wasp 25% on all their hits. The minion's counted skill is
+    PoB's (its first listed skill with data, CalcActiveSkill 1143-1146; a monster gem's chosen one,
+    build.monster_skill_index). Uptime 1 - prod (1 - chance)^(hits x 4 s) (KeywordPopups Maim 4 s; conditions'
+    periodic_absent), joined to the player's Maim as independent. Gain: PoB's Maimed box (Evasion INC -15 on the boss,
+    CalcSetup 70-71; Maim adds no damage taken in PoE2, R57-8) and the "against Maimed Enemies" lines. Not read (0,
+    named): a minion's other skills (PoB counts one), main_hand_local_maim_on_hit_% (MECH138's claim). HOOK (rule 5,
+    HOOKS.md): conditions' Maim reader (MECH105's function) gets one line after _support_maim. Moves Cackling
+    Companions / Azmerian Wolf / Sand Djinn / Maim-carrying Spectre or Tamed Companion builds whose Attacks can miss or
+    read Maimed lines (THE USER's Spirit Walker carries the wolf and the hyenas).
+  sources: ["builder/search/models.py (minion_maim_data, minion_maim_chance, minion_maim_uptime, joined_maim, more_maim)", "builder/search/assumptions.py (choose_beast_mods publishes build.monster_skill_index)", "tests/test_beast10_coverage.py"]
+  status: proposed
+
+- id: model-beast10-skill-own-maim
+  title: "A player skill's own Maim on Hit (global_maim_on_hit: Brambles, Caltrops, Ballista Bolt, Spearfield) on the boss's Maimed box (models.more_maim)"
+  kind: model
+  model: more_maim
+  stats: ["global_maim_on_hit"]
+  skill: ["Brambles", "Caltrops", "Ballista Bolt", "Spearfield"]
+  confidence: "MEDIUM (the hits are the Maim support's readings, conditions._on_hit_events)"
+  notes: >-
+    BEAST10. The ranking called global_maim_on_hit "flavour" (0.87), but it is a real Maim on Hit (stat description
+    "Maims on Hit") that nothing read: PoB maps it nowhere (checked as above), and conditions._support_maim reads only the
+    supports' maim_on_hit_%. Carriers by a grep of PoB Data/Skills (5 Dec 2026): SpearfieldPlayer,
+    TriggeredTrailOfCaltropsPlayer, TriggeredCaltropsPlayer, ArtilleryBallistaProjectilePlayer, TriggeredBrambleslamPlayer
+    (and the Wild Bear Spirit's leap: model-beast10-minion-maim). Read at the same hits as the Maim support (the main
+    skill's own, a side group's row, PoB's trigger rate for a triggered one; none: 0), the player's Maim duration lines
+    in. Same HOOK as above.
+  sources: ["builder/search/models.py (more_maim)", "tests/test_beast10_coverage.py"]
+  status: proposed

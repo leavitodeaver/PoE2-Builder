@@ -51063,3 +51063,186 @@ def ice_shot_shards_model(main: str | None, scored: str | None, sets: list[dict]
     if abs(more - 1) < 1e-9:
         return [], [note]
     return [raw_mod("DPS", "MORE", 100 * (more - 1), main, tag=ICE_SHOT_ENTRY)], [note]
+
+
+# (BEAST10; COVU4's family 1, template maim_on_hit_%: a COMPANION's / minion's own Maim) The boss's Maimed box
+# (conditions' DEBUFFS, PoB's "Evasion INC -15" on a Maimed actor, CalcSetup 70-71) was fed by the Maim support on the
+# player's Attacks only (MECH105 / MECH106: "a minion's own Maim isn't read (an UNDERCOUNT, named)"). PoB maps nothing for
+# a minion skill's maim_on_hit_% (checked: SkillStatMap.lua has no maim_on_hit key; the minion skills carry it as a
+# constantStat), and a monster's innate Maim mods are comments in Spectres.lua (unparsed). Read here from PoB's own data
+# files, at run time, never typed (checked: every Data/Skills/*.lua and Data/Minions.lua / Spectres.lua grep for maim,
+# 5 Dec 2026):
+# - the minion skill's own chance: "maim_on_hit_%" constantStats (Cackling Companions' hyena Basic Attack 25,
+#   HyenaCompanionMelee; the Azmerian Wolf's Basic Attack 100, MeleeAtAnimationSpeedWolfPackleader; the Sand Djinn's
+#   Kelari's Brutality 100; spectre skills CultistBeastSunder 50, MAASBaronEndgameBasic 30) and the "global_maim_on_hit"
+#   flag (100%: the Wild Bear Spirit's Leap Impact);
+# - the monster's own: its modList comments MonsterMaimOnHit [global_maim_on_hit = 1] (100%) / MonsterMaimOnHitChance
+#   [maim_on_hit_% = 25] (Chaw Mongrel, Plague Nymph, Black Scythe Mercenary, Starlit Nymph, Nymph Wasp): on all its hits.
+# Each at the minion's COUNTED skill (PoB's: the minion's first listed skill PoB has data for, as CalcActiveSkill 1143-1146
+# lists them, since the tool never sets a gem's skillMinionSkill; a Spectre / Tamed Companion: the skill the tool chose,
+# build.monster_skill_index, else that first one, LOW) at its landed hits (conditions' side minion rows: count x PoB's
+# minion Speed x hit chance, the alive share in; MECH124), every hit's roll independent, 4 s a Maim (KeywordPopups Maim;
+# the player's "increased Maim Duration" lines are the player's own, not the minion's: not applied). Combined with the
+# player's Maim as independent sources. Not read (named, 0): a minion's OTHER skills (the bear's Leap, the hyenas' whoops:
+# PoB counts one skill a minion, no rate for the rest), main_hand_local_maim_on_hit_% (spectre weapons: MECH138's claim).
+# The gain (R57-8: Maim adds no damage taken in PoE2): the boss's 15% less Evasion against your Attack hits and the
+# "against Maimed Enemies" lines. Moves: builds with Cackling Companions, the Azmerian Wolf, a Sand Djinn, or a Spectre /
+# Tamed Companion carrying Maim, whose own Attacks can miss or read "Maimed" lines (THE USER's Spirit Walker carries both
+# the wolf and the hyenas).
+MINION_MAIM_STAT = "maim_on_hit_%"
+MINION_MAIM_FLAG = "global_maim_on_hit"
+MINION_MAIM_ENTRY = "model-beast10-minion-maim"
+MINION_MAIM_SECONDS = 4.0  # (KeywordPopups Maim; conditions.DEBUFF_DURATION)
+_MINION_MAIM_DATA: dict | None = None
+
+
+def minion_maim_data(texts: dict[str, str] | None = None) -> dict:
+    """{"skills": {skill id: Maim chance a hit (0-1)}, "known": {every skill id}, "summons": {skill id: [minion ids]},
+    "minions": {minion id: {"skills": [listed skill ids], "chance": its innate Maim chance}}} from PoB's Data files
+    (read once), or from `texts` {"skills": lua text, "minions": lua text} (a test's sample). See the note above."""
+    global _MINION_MAIM_DATA
+    if texts is None:
+        if _MINION_MAIM_DATA is None:
+            from builder import POB_DIR
+
+            data = POB_DIR / "src" / "Data"
+            _MINION_MAIM_DATA = minion_maim_data({
+                "skills": "\n".join(p.read_text(encoding="utf-8") for p in sorted((data / "Skills").glob("*.lua"))),
+                "minions": "\n".join((data / f).read_text(encoding="utf-8") for f in ("Minions.lua", "Spectres.lua"))})
+        return _MINION_MAIM_DATA
+    skills, known, summons, minions, constants = {}, set(), {}, {}, {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', texts.get("skills") or "", re.S | re.M):
+        known.add(sid)
+        for block in re.findall(r"constantStats = \{\n(.*?)\n\t*\},", body, re.S):  # (every set's; the first value kept)
+            for stat, value in re.findall(r'\{\s*"([^"]+)",\s*(-?[\d.]+)\s*\}', block):
+                constants.setdefault(sid, {}).setdefault(stat, float(value))
+        chance = max([float(v) / 100 for v in re.findall(r'\{\s*"maim_on_hit_%",\s*(-?[\d.]+)\s*\}', body)] or [0.0])
+        if re.search(r'"global_maim_on_hit"', body):
+            chance = 1.0
+        if chance > 0:
+            skills[sid] = min(chance, 1.0)
+        if listed := re.search(r"\bminionList = \{(.*?)\}", body, re.S):
+            summons[sid] = re.findall(r'"([^"]+)"', listed.group(1))
+    for mid, body in re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', texts.get("minions") or "", re.S | re.M):
+        listed = re.search(r"\bskillList = \{(.*?)\}", body, re.S)
+        chance = max([float(v) / 100 for v in re.findall(r"\[maim_on_hit_% = (-?[\d.]+)\]", body)] or [0.0])
+        if re.search(r"\[global_maim_on_hit = [1-9]", body):
+            chance = 1.0
+        minions[mid] = {"skills": re.findall(r'"([^"]+)"', listed.group(1)) if listed else [],
+                        "chance": min(chance, 1.0)}
+    return {"skills": skills, "known": known, "summons": summons, "minions": minions, "constants": constants}
+
+
+def counted_minion_skill(skill_id: str | None, monster: str | None, skill_index: int | None = None,
+                         data: dict | None = None) -> tuple[str | None, dict | None]:
+    """(the minion's counted skill id, its minion entry) for the summon skill `skill_id` (its first listed minion) or
+    the Spectre / Tamed Companion `monster`: PoB's (the `skill_index`th, 1-based, of the minion's listed skills PoB has
+    data for, as CalcActiveSkill 1143-1146; None: the first). (None, None) for an unknown minion."""
+    data = data or minion_maim_data()
+    mid = monster or next(iter(data["summons"].get(skill_id or "") or []), None)
+    m = data["minions"].get(mid or "")
+    if m is None:
+        return None, None
+    usable = [s for s in m["skills"] if s in data["known"]]
+    pick = min(max(int(skill_index or 1), 1), len(usable)) - 1 if usable else -1
+    return (usable[pick] if usable else None), m
+
+
+def minion_maim_chance(skill_id: str | None, monster: str | None, skill_index: int | None = None,
+                       data: dict | None = None) -> tuple[float, str]:
+    """(chance a counted hit Maims, how) for the minion of the summon skill `skill_id` (its first listed minion), or the
+    Spectre / Tamed Companion `monster` (the gem's chosen one), at its counted skill (`skill_index`, 1-based among the
+    skills PoB has data for; None: the first). 0 with no Maim."""
+    data = data or minion_maim_data()
+    counted, m = counted_minion_skill(skill_id, monster, skill_index, data)
+    if m is None:
+        return 0.0, ""
+    own, innate = data["skills"].get(counted or "", 0.0), m["chance"]
+    chance = 1.0 - (1.0 - own) * (1.0 - innate)
+    if chance <= 0:
+        return 0.0, ""
+    parts = ([f"{counted} {own:.0%} a hit"] if own else []) + ([f"the monster's own Maim mod {innate:.0%}"] if innate else [])
+    which = "" if skill_index or not monster else " (the first listed skill, LOW)"
+    return chance, f"{' + '.join(parts)}{which}"
+
+
+def minion_maim_uptime(rows: list[dict], groups: list[dict], skill_index: dict | None = None,
+                       seconds: float = MINION_MAIM_SECONDS, data: dict | None = None) -> tuple[float, str] | None:
+    """(share of the fight the boss is Maimed by the build's minions' own hits, how), or None (the note above). `rows`:
+    conditions' side minion rows ({"index": (group, "minions") or group, "name", "hits"}); `groups`: the bridge's groups
+    (each skill's "id" and a monster gem's "minion"); `skill_index`: {group: the Spectre / Tamed Companion's counted skill,
+    1-based} (build.monster_skill_index)."""
+    from builder.search import conditions
+
+    data = data or minion_maim_data()
+    absent, parts = 1.0, []
+    for row in rows or ():
+        index = row.get("index")
+        group = index[0] if isinstance(index, tuple) else index
+        hits = number(row.get("hits"))
+        g = next((x for x in groups or () if x.get("index") == group), None)
+        if g is None or hits <= 0:
+            continue
+        label = str(row.get("name") or "").removesuffix(conditions.SIDE_MINION_LABEL)
+        skill = next((s for s in g.get("skills") or () if s.get("name") == label), None)
+        if skill is None:
+            continue
+        chance, how = minion_maim_chance(skill.get("id"), skill.get("minion"), (skill_index or {}).get(group), data)
+        if chance <= 0:
+            continue
+        absent *= conditions.periodic_absent(chance, hits * seconds)
+        parts.append(f"{label}'s minions: {how}, {hits:.2f} hits/s")
+    if not parts:
+        return None
+    up = 1.0 - absent
+    return up, (f"the minions' own Maim: {'; '.join(parts)}; {seconds:g} s each: {up:.0%} up (BEAST10, "
+                f"{MINION_MAIM_ENTRY}; PoB maps no minion Maim)")
+
+
+def joined_maim(own: tuple[float, str] | None, minions: tuple[float, str] | None) -> tuple[float, str] | None:
+    """The player's Maim share (conditions._support_maim) and the minions' (minion_maim_uptime), independent."""
+    if not minions:
+        return own
+    if not own:
+        return minions
+    return 1.0 - (1.0 - own[0]) * (1.0 - minions[0]), f"{own[1]}; with {minions[1]}"
+
+
+# (BEAST10) The player's skills that Maim by their OWN stats (global_maim_on_hit: "Maims on Hit", 100%; or their own
+# maim_on_hit_%): Spearfield, Trail of Caltrops / Caltrops, Artillery Ballista's projectiles, Brambleslam (PoB Data/Skills
+# grep, 5 Dec 2026). PoB maps neither stat (checked: SkillStatMap.lua has no key holding "maim_on_hit"; ModParser reads
+# "maim" only in line wordings), and conditions._support_maim reads the SUPPORTS' maim_on_hit_% only (MECH105), so these
+# skills' Maim set nothing. Read at the same hits as the support's (conditions' _on_hit_events: the main skill's own hits,
+# each other group's at its side row, PoB's trigger rate for a triggered one), the player's Maim duration lines applied.
+def more_maim(cond, stats: dict, main_types: set[str], texts: list[str],
+              own: tuple[float, str] | None) -> tuple[float, str] | None:
+    """The boss's Maimed share with the player's skills' own Maim stats (above) and the minions' own Maim
+    (minion_maim_uptime) joined to `own` (conditions._support_maim's), or None when neither adds anything (the caller
+    keeps `own`). `cond`: the Conditions reader (its build, main skill, _on_hit_events)."""
+    from builder.search import conditions
+
+    if not cond.main_skill:
+        return None
+    build = cond.build
+    extra = None
+    names = sorted({s["name"] for s in build.call("activeSkills")["skills"] if not s.get("disabled")})
+    found = []
+    for s in build.call("activeSkills", levelStats=names)["skills"] if names else ():
+        stat = s.get("levelStats") or {}
+        chance = 1.0 if number(stat.get(MINION_MAIM_FLAG)) > 0 else min(max(number(stat.get(MINION_MAIM_STAT)), 0.0), 100.0) / 100
+        if not s.get("disabled") and chance > 0:
+            found.append((s["name"], s.get("group"), chance))
+    if found:
+        main_index = build.call("groups").get("mainSocketGroup")
+        got = cond._on_hit_events(found, stats, main_types, stats.get("_side_rows"), main_index, attacks_only=False)
+        if got:
+            seconds = conditions.DEBUFF_DURATION * duration_scale(list(texts), "maim")
+            up = 1.0 - math.prod(conditions.periodic_absent(1.0 - miss, hits * seconds) for miss, hits in got[0])
+            extra = (up, f"the skills' own Maim (BEAST10: global_maim_on_hit / maim_on_hit_%, PoB maps neither): "
+                         f"{'; '.join(got[1])}; {seconds:g} s each: {up:.0%} up")
+    rows = stats.get("_side_minion_rows") or []
+    if rows:
+        groups = build.call("groups")
+        minions = minion_maim_uptime(rows, groups.get("groups") or [], getattr(build, "monster_skill_index", None))
+        extra = joined_maim(extra, minions)
+    return joined_maim(own, extra) if extra else None

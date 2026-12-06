@@ -20940,6 +20940,8 @@ class Assumptions:
         if getattr(build, "objective", None) is None:
             build.beast_grounds = models.beast_grounds(self.beast_alive_choices())  # (BEAST6: with its alive share)
             build.beast_breaks = models.beast_breaks(self.beast_alive_choices())  # (BEAST3)
+            build.monster_skill_index = {i: c[2] for i, c in (getattr(self, "monster_choices", None) or {}).items()
+                                         if len(c) > 2 and c[2]}  # (BEAST10: models.more_maim)
             return changed
         area = min(int(build.ctx.level or 0) or 100, 100)
         for index, active, mid, skill, key, *more in beasts:
@@ -20985,6 +20987,8 @@ class Assumptions:
         # (BEAST2) the Shocked Grounds they lay, read by the conditions' Shocked share (conditions.beast_ground_share)
         build.beast_grounds = models.beast_grounds(self.beast_alive_choices())  # (BEAST6: with its alive share)
         build.beast_breaks = models.beast_breaks(self.beast_alive_choices())  # (BEAST3)
+        build.monster_skill_index = {i: c[2] for i, c in (getattr(self, "monster_choices", None) or {}).items()
+                                     if len(c) > 2 and c[2]}  # (BEAST10: models.more_maim, a monster's counted skill)
         return changed
 
     def beast_boss_stats(self) -> dict:
