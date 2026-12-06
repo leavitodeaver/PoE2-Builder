@@ -714,8 +714,56 @@ KILL_WEAPONS = r"axes?|maces?|swords?|spears?|flails?|quarterstaff|quarterstaves
 RAVEN_EXTRA_STAT = "chance_to_gain_1_more_frenzy_charge_%"  # (MECHC95: Mist Raven's quality, the Culls branch below)
 
 
-def kill_events(when: str, stats: dict) -> tuple[float, str]:
-    """(kills per second a line's "on kill" event fires at, how), from stats["_kills"] (models.kill_rate's tuple)."""
+# On-Kill Effects that occur twice (MECHC97; MECHB110's routed GAP: its models.on_kill_effects doubles only its own
+# on-kill readers). The game (26744644 stat descriptions): Tear (on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies,
+# "{0}% Chance for On-Kill Effects caused by killing blows on Bleeding Enemies with Supported Skills to occur twice") and
+# Killjoy's on_kill_effects_occur_twice ("On-Kill Effects happen twice"; PoB parses neither). The share e of kills whose
+# effects occur twice is MECH-B's reading (build.on_kill_twice, set by Assumptions.models once a59d3b35 lands; until then
+# Conditions._kill_twice reads the same: the line -> 1; Tear on the main skill's group x the main's Bleed chance a hit,
+# MEDIUM-LOW), in stats[KILL_TWICE_KEY]. kill_events counts e x the enemy kills again for COUNTED gains (charges, Rage,
+# Remnants); a buff's UPTIME reads twice_chance instead (two rolls of a chance at one instant; a sure refresh twice at once
+# adds nothing). Caveats checked (by meaning: KeywordPopups has no On-Kill entry; Stats ids holding on_kill + twice /
+# occur: the two above (checked: Stats.json 26744644); Mods: Killjoy's rows; PoB: no parse): own minions Killed aren't
+# Bleeding enemies nor the build's killing blows: not doubled (the lower reading); Mist Raven's Culls are the raven's own
+# killing blows: not doubled for Tear (a supported skill's) and left undoubled for Killjoy too (the lower reading, said);
+# the base flask / charm charges from kills (KeywordPopups Flask / Charm) are a kill reward, whether an On-Kill Effect is
+# UNVERIFIED: not doubled (flasks.kill_charges; a research question); "Killed Recently" states aren't on-kill effects.
+KILL_TWICE_KEY = getattr(models, "ON_KILL_TWICE_STAT", "_on_kill_twice")  # (MECH-B's stats key once a59d3b35 lands)
+KILL_TWICE_LINE = re.compile(r"^On-Kill Effects happen twice$", re.I)
+TEAR_STAT = getattr(models, "TEAR_STAT", "on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies")
+
+
+def kill_twice(stats: dict) -> tuple[float, str]:
+    """(the share e of enemy kills whose on-kill effects occur twice, how) from stats[KILL_TWICE_KEY]."""
+    got = stats.get(KILL_TWICE_KEY) or (0.0, "")
+    share = min(max(number(got[0]), 0.0), 1.0)
+    return share, (str(got[1]) if len(got) > 1 else "") if share > 0 else ""
+
+
+def twice_chance(chance: float, share: float) -> float:
+    """A chance on kill rolled twice on `share` of kills: the chance at least one roll succeeds, averaged."""
+    c, e = min(max(chance, 0.0), 1.0), min(max(share, 0.0), 1.0)
+    return (1 - e) * c + e * (1 - (1 - c) ** 2)
+
+
+def tear_twice(tear: float, bleed: float) -> tuple[float, str]:
+    """(share, how) for Tear's `tear` % on the main skill with the main's `bleed` % Bleed chance a hit (MECH-B's
+    models.on_kill_twice reading, for a base without it)."""
+    tear, bleed = min(max(number(tear), 0.0), 100.0) / 100, min(max(number(bleed), 0.0), 100.0) / 100
+    if tear <= 0:
+        return 0.0, ""
+    if bleed <= 0:
+        return 0.0, (f"Tear's {tear:.0%} chance for on-kill effects to occur twice needs a Bleeding enemy: the main skill "
+                     "doesn't Bleed, so none")
+    return tear * bleed, (f"Tear: {tear:.0%} chance for on-kill effects to occur twice on Bleeding enemies, the adds "
+                          f"Bleeding at the killing blow at the main's {bleed:.0%} Bleed chance a hit (MEDIUM-LOW; an add "
+                          f"killed by one hit isn't Bleeding yet: 0, the lower row)")
+
+
+def kill_events(when: str, stats: dict, twice: bool = True) -> tuple[float, str]:
+    """(kills per second a line's "on kill" event fires at, how), from stats["_kills"] (models.kill_rate's tuple);
+    `twice` (MECHC97, KILL_TWICE_KEY's note): the enemy kills whose on-kill effects occur twice count again (False: an
+    uptime caller reads twice_chance itself)."""
     kills = stats.get("_kills")
     if not kills:
         return 0.0, "on kill: the build's kills weren't read (0)"
@@ -749,6 +797,10 @@ def kill_events(when: str, stats: dict) -> tuple[float, str]:
         label += "; the line's enemy state isn't checked (every kill counted: an overcount where it isn't met, LOW)"
     if rate > 0 and re.search(r"affected by|culling strike|\bcull", when):
         label += "; every kill taken to meet the line's condition (LOW: an overcount if the build doesn't)"
+    if twice and rate > 0 and (share := kill_twice(stats))[0] > 0:  # (MECHC97: KILL_TWICE_KEY's note)
+        extra = share[0] * min(rate, enemies)
+        rate += extra
+        label += f"; +{extra:.3f}/s on-kill effects occurring twice ({share[1]})"
     return rate, label
 
 
@@ -1390,8 +1442,9 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         return rate, f"{rate:.3f}/s: {why} (LOW, the user's ruling; each Remnant picked up)"
     if re.search(r"\bculls?\b", when):
         # (MECHC54, was the flat fallback) Mist Raven's "grants you a Frenzy Charge for each enemy it Culls": the
-        # build's kills of enemies (the boss preset's adds; 0 on a lone boss, whose death ends the fight)
-        rate, how = kill_events(when, stats)
+        # build's kills of enemies (the boss preset's adds; 0 on a lone boss, whose death ends the fight); the raven's
+        # own Culls: not doubled by Tear / Killjoy (MECHC97: KILL_TWICE_KEY's note, the lower reading)
+        rate, how = kill_events(when, stats, twice=False)
         # (MECHC95) the raven gem's quality: chance_to_gain_1_more_frenzy_charge_% ("% chance when you gain a Frenzy Charge
         # to gain an additional Frenzy Charge"), read on the raven's own Cull gains (the lower reading: whether it reaches
         # the build's other Frenzy gains is UNVERIFIED; at most 1 extra a gain, as _extra_charges counts it)
@@ -5004,8 +5057,12 @@ def _onslaught_source(text: str, lines: list[str], stats: dict) -> tuple[float, 
     # (red-flash hits always land, MECHC5; MECHC20: a gain, so the worst case reads the lowest real boss's landed hits)
     land = boss_hits.gain_hits(stats)[0]
     if re.search(r"\bkill|culling strike", when):
-        rate, how = kill_events(when, stats)
-        up = 1 - math.exp(-rate * duration * min(chance, 1.0))
+        rate, how = kill_events(when, stats, twice=False)
+        share, twice_how = kill_twice(stats)  # (MECHC97: two rolls at one kill, KILL_TWICE_KEY's note)
+        roll = twice_chance(chance, share) if share > 0 else min(chance, 1.0)
+        up = 1 - math.exp(-rate * duration * roll)
+        if share > 0 and roll > min(chance, 1.0):
+            how += f"; {roll:.0%} a kill with on-kill effects occurring twice ({twice_how})"
         return up, f"{chance:.0%} x {how}, {duration:g} s: {up:.0%} up (kills taken as evenly random, LOW)"
     if "vaal skill" in when:
         # (MECHC7, RESEARCH #123: no usable Vaal skill in game build 26476662 (checked by RESEARCH: no stat set uses
@@ -5731,8 +5788,12 @@ def _arcane_surge_source(text: str, lines: list[str], stats: dict) -> tuple[floa
     if MINION_DIES.search(when):
         return _minion_death_uptime(stats, chance, duration)
     if re.search(r"\bkill", when):  # (MECHC9, A23-4: at the build's kills, as Onslaught's)
-        rate, how = kill_events(when, stats)
-        up = 1 - math.exp(-rate * duration * min(chance, 1.0))
+        rate, how = kill_events(when, stats, twice=False)
+        share, twice_how = kill_twice(stats)  # (MECHC97: two rolls at one kill, KILL_TWICE_KEY's note)
+        roll = twice_chance(chance, share) if share > 0 else min(chance, 1.0)
+        up = 1 - math.exp(-rate * duration * roll)
+        if share > 0 and roll > min(chance, 1.0):
+            how += f"; {roll:.0%} a kill with on-kill effects occurring twice ({twice_how})"
         return up, f"{chance:.0%} x {how}, {duration:g} s: {up:.0%} up (kills taken as evenly random, LOW)"
     if SHIFT_BACK.search(when):  # (MECHC73; COV64's routed item: Surging Beast)
         return _shift_back_surge(when, lines, stats, chance, duration)
@@ -6188,7 +6249,7 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         # with a Melee main skill (the kills are taken as its own, as kill_events does)
         if re.search(r"\bmelee\b", when) and "Melee" not in (stats.get("_main_types") or {"Melee"}):
             return 0.0, "on Melee Kill, and the main skill isn't Melee: 0"
-        events, how = kill_events(when, stats)
+        events, how = kill_events(when, stats, twice=chance < 1)  # (MECHC97: a sure debuff twice at once adds nothing)
         n = events * duration
         up = 1 - (1 - min(chance, 1.0)) ** n if chance < 1 else min(1.0, n)
         return up, f"{chance:.0%} x {how}, {duration:g} s, the boss taken to be near the kill (LOW): {up:.0%} up"
@@ -14838,6 +14899,24 @@ class Conditions:
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         return models.kill_rate(bosses.kill_stats(boss), *models.own_minion_kills(*self._minion_inputs()))  # (MECHB95)
 
+    def _kill_twice(self, texts: list[str]) -> tuple[float, str]:
+        """(MECHC97, KILL_TWICE_KEY's note) MECH-B's build.on_kill_twice when Assumptions.models set it, else the same
+        reading: the build's "On-Kill Effects happen twice" line, else Tear on the main skill's group x its Bleed chance."""
+        got = getattr(self.build, "on_kill_twice", None)
+        if isinstance(got, tuple) and len(got) == 2:
+            return got
+        if any(KILL_TWICE_LINE.match((t or "").strip()) for t in texts):
+            return 1.0, "On-Kill Effects happen twice (the build's line): every kill's on-kill effects twice"
+        group = self.build.main_group()
+        if not group:
+            return 0.0, ""
+        rows = self.build.call("activeSkills", supportStats=[TEAR_STAT])["skills"]
+        tear = max((number((r.get("supportStats") or {}).get(TEAR_STAT)) for r in rows if not r.get("disabled")
+                    and r.get("name") == self.main_skill and r.get("group") == group["index"]), default=0.0)
+        if tear <= 0:
+            return 0.0, ""
+        return tear_twice(tear, number(self.build.call("stats", fields=["BleedChancePerHit"]).get("BleedChancePerHit")))
+
     def _banner_share(self, banners: list[str]) -> tuple[float, str]:
         """(share of the fight a placed banner stands, how): Glory uses (models.glory_uses) x PoB's duration (MECHC7)."""
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s["disabled"]]
@@ -16131,6 +16210,7 @@ class Conditions:
             stats["_full_es"] = self._full_life(es=True, texts=texts)
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
+            stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)
             if any(n.get("name") == models.MIST_RAVEN and n.get("enabled", True) for g in self.build.call("groups")["groups"]
                    if g.get("enabled") is not False for n in g.get("gems") or []):  # (MECHC95: its quality's extra charge)
                 stats["_raven_extra"] = next((number((s.get("levelStats") or {}).get(RAVEN_EXTRA_STAT)) for s in

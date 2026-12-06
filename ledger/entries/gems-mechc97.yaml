@@ -1,0 +1,21 @@
+# MECHC97 (5 Dec 2026): MECH-C's coverage entries.
+
+- id: model-mechc97-on-kill-twice
+  title: "On-Kill Effects that occur twice (Tear, Killjoy) reach MECH-C's on-Kill readers: charges, Rage, Onslaught / Arcane Surge / debuff uptimes (conditions.KILL_TWICE_KEY)"
+  kind: model
+  model: conditions
+  stats: []  # (the two stats are MECHB110's entries (a59d3b35): this extends their reading to conditions.kill_events)
+  skill: [Tear]
+  confidence: MEDIUM-LOW
+  notes: >-
+    (MECHC97; MECHB110's routed GAP) conditions.kill_events counts the enemy kills whose on-kill effects occur twice
+    again for counted gains (Power / Frenzy / Endurance charges on kill, Rage on kill, Remnants on kill), from MECH-B's
+    build.on_kill_twice (or Conditions._kill_twice's same reading on a base without a59d3b35: the "On-Kill Effects happen
+    twice" line -> every kill; Tear on the main skill's group x the main's Bleed chance a hit). Buff uptimes on kill
+    (Onslaught, Arcane Surge) read twice_chance (two rolls at one kill: a sure refresh twice adds nothing); a sure debuff
+    on kill isn't doubled. Not doubled (the lower readings, named): own minions Killed, Mist Raven's own Culls, the base
+    flask / charm charges from kills (whether a kill reward is an On-Kill Effect: UNVERIFIED, a research question).
+    Moves: a Tear / Killjoy build with an on-kill charge / Rage / Onslaught line against a preset with adds; 0 on a lone
+    boss (no kills).
+  sources: ["builder/search/conditions.py (KILL_TWICE_KEY, kill_twice, twice_chance, tear_twice, kill_events, Conditions._kill_twice)"]
+  status: proposed
