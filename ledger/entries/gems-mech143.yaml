@@ -41,3 +41,21 @@
   sources: ["builder/search/models.py (DELAYED_LANDING)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (SiegeBallistaProjectilePlayer)"]
   test_in_game: "Not needed (the fall is in the data; the boss's moves are the preset's)."
   status: proposed
+
+- id: model-mech143-detonate-dead-delay
+  title: "Detonate Dead's corpse explodes 0.4 s after the cast: cut by the boss still in the blast (models.DELAYED_LANDING; an OVERCOUNT of ~2% before)"
+  kind: model
+  model: delayed_landing
+  stats: ["explosion_delay_ms"]
+  skill: [Detonate Dead]
+  confidence: MEDIUM-LOW (the delay HIGH, game data; the boss's moves LOW)
+  notes: >-
+    DetonateDeadPlayer explosion_delay_ms 400 (game 26650308, PoB act_int.lua; PoB maps it to nothing). COV59's
+    gem-cov59-delays-keep-the-rate (25 Nov) closed it as "lost only if the boss leaves the area in the delay (under ~5%),
+    not modelled": the one rule for every delayed hit (AUDIT60 A60-100 / AUDIT61 A61-6, after that close) counts that
+    loss: x bosses.still_there(its radius, 0.4 s), ~x0.98 on the default boss. The rate argument of R62-4 (the player keeps
+    acting through the delay) still holds: only the boss leaving is cut. The other 400 ms carriers (Fiery Reclamation,
+    Voltaic Fulmination / Eonyr's Thunder, Xibaqua's Rending: triggered) stay in gem-cov59 (routed).
+  sources: ["builder/search/models.py (DELAYED_LANDING's MECH143 note)"]
+  test_in_game: "Not needed."
+  status: proposed

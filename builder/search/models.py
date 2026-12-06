@@ -24220,10 +24220,14 @@ LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
 # AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share PoB's DPS already scores at every
 # bolt: not read here, the higher reading), Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
 # Not cut (named): Galvanic Field (its Orb is attached to the enemy, it moves with the boss), Ball Lightning / Elemental
-# Storm / Starfall (their own models), and Rain of Arrows, Spear of Solaris, Storm Lance, Volcano as SIDE skills (which
+# Storm / Starfall (their own models), and Spear of Solaris, Storm Lance, Volcano as SIDE skills (which
 # radius bounds their stay is not settled: UNVERIFIED, an OVERCOUNT kept, routed). Rows: the boss standing still.
+# (MECH143, the same commit series) Rain of Arrows too: its arrows fall within its 3.6 m area at the target
+# (RainOfArrowsPlayer active_skill_base_area_of_effect_radius 36; each arrow's impact the secondary 0.7 m), so its
+# AreaOfEffectRadius bounds the stay (no Limit read: its Duration the window; none read: no cut).
 LINGER_STAY = {"Thunderstorm": ("AreaOfEffectRadius", 1), "Firestorm": ("AreaOfEffectRadiusSecondary", 1),
-               "Icestorm": ("AreaOfEffectRadiusSecondary", 3), "Solar Orb": ("AreaOfEffectRadius", 0)}
+               "Icestorm": ("AreaOfEffectRadiusSecondary", 3), "Solar Orb": ("AreaOfEffectRadius", 0),
+               "Rain of Arrows": ("AreaOfEffectRadius", 0)}
 
 
 def linger_stay(boss: dict | None, radius: float, duration: float, presses: float, limit: int = 0
@@ -34987,7 +34991,14 @@ FISSURE_SECONDS = 8.0  # s (EntanglePlayer's fissure duration; PoB's set Duratio
 # "not wired" above). Independent of the totem's own reach (totem_count_model: the totem in range of the boss). A
 # spectre's "Artillery" (PoB spectre.lua) is a minion's skill, not a main skill's name here (UNVERIFIED that it falls).
 DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3, "Stormblast Bolts": 0.15,
-                   "Conductive Runes": 0.3, "Artillery": 0.8}
+                   "Conductive Runes": 0.3, "Artillery": 0.8, "Detonate Dead": 0.4}
+# (MECH143) Detonate Dead: the corpse explodes explosion_delay_ms 400 after the cast (DetonateDeadPlayer, game 26650308 and
+# PoB act_int.lua; PoB maps it to nothing). COV59's gem-cov59-delays-keep-the-rate (25 Nov, before the one rule) closed it
+# as "a hit is lost only if the boss leaves the area in the delay (under ~5%) ... not modelled": by AUDIT60 A60-100 /
+# AUDIT61 A61-6 that loss is counted, as Conductive Runes' 0.3 s: x bosses.still_there(its radius, 0.4 s), ~x0.98. The
+# corpse lies beside the boss, not at its centre (the area taken as placed on the boss: LOW, the higher reading).
+# Fiery Reclamation / Voltaic Fulmination (Eonyr's Thunder) / Xibaqua's Rending carry the same 400 ms on triggered sets
+# whose entry names aren't read here (routed, still open in gem-cov59).
 
 
 def delayed_landing_model(main: Skill | None, stats: dict, radius: float) -> tuple[list[dict], list[dict]]:

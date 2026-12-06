@@ -87,7 +87,7 @@ def test_linger_stay_window_and_untouched_rows():
     stay, fixed, how = models.linger_stay(BOSS, 2.3, 12.0, 0.5, 1)  # (Limit 1 at 0.5 a second: 2 s a storm)
     assert stay == pytest.approx(models.bosses.stay_share(BOSS, 2.3, 2.0)[0]) and fixed <= 1 and "2.00 s" in how
     assert models.linger_stay(BOSS, 0.0, 12.0, 0.5, 1)[0] == 1.0
-    assert set(models.LINGER_STAY) == {"Thunderstorm", "Firestorm", "Icestorm", "Solar Orb"}
+    assert set(models.LINGER_STAY) == {"Thunderstorm", "Firestorm", "Icestorm", "Solar Orb", "Rain of Arrows"}
     assert "Galvanic Field" not in models.LINGER_STAY
 
 
@@ -105,3 +105,14 @@ def test_hayoxis_annihilation_hits_find_the_boss_still_in_its_column():
     assert notes[0]["value"] == pytest.approx(2 / 7, abs=1e-3)  # (the eruptions a second unchanged)
     assert "standing still" in notes[0]["basis"]
     assert models.annihilation_landing(None) == (1.0, "")
+
+
+def test_detonate_dead_explosion_waits_its_delay():
+    from builder.ledger import coverage
+    assert models.DELAYED_LANDING["Detonate Dead"] == 0.4
+    mods, _ = models.delayed_landing_model(models.Skill(name="Detonate Dead"), BOSS, 2.4)
+    still = models.bosses.still_there(BOSS, 2.4, 0.4)[0]
+    assert mods[0]["value"] == pytest.approx(100 * (still - 1), abs=0.01)
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "explosion_delay_ms", "Detonate Dead") == (
+        "model", "model-mech143-detonate-dead-delay")

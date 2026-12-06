@@ -7,8 +7,8 @@
   kind: gem_stat
   match: '^(explosion_delay_ms|aftershock_delay_ms)$'
   replace: []
-  skill: [Detonate Dead, Voltaic Fulmination, Eonyr's Thunder, Fiery Reclamation, Xibaqua's Rending, Furious Slam,
-          Supercharged Slam]
+  skill: [Voltaic Fulmination, Eonyr's Thunder, Fiery Reclamation, Xibaqua's Rending, Furious Slam,
+          Supercharged Slam]  # (MECH143, 6 Dec: Detonate Dead's delay is model-mech143-detonate-dead-delay's)
   confidence: theory
   notes: >-
     The manager's ruling (25 Nov 18:14 and 18:37: settled, no change) on RESEARCH62 R62-4 / R62-5 (HIGH): each delay is a
