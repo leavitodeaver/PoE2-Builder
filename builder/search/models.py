@@ -42527,8 +42527,14 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
         # until then nothing is defined and these mods fall to 'not read (object file)' below)
         return globals()["beast_object_lines"](mod_id, group, player_near, reach, size, alive, roles)
     elif kind == "object" and mod_id == MAGMA_BARRIER_MOD:  # (BEAST11: magma_barrier_model, the beast's own damage)
+        busy = MAGMA_CAST / (MAGMA_CAST + MAGMA_SECONDS)
+        if "offence" in roles:  # (AUDIT64 A64-2: each recast is MAGMA_CAST s not attacking)
+            mods.append(on("Minions deal 1% more Damage", -100.0 * busy, group))
         how.append(f"{m['basis']}: its explosions from the boss's hits on the beast are added outside PoB (models."
-                   "magma_barrier_model, LOW)")
+                   f"magma_barrier_model, LOW); its {MAGMA_CAST:g} s recast after every {MAGMA_SECONDS:g} s barrier "
+                   f"(no cooldown: GrantedEffects CastTime 1000, base_skill_effect_duration 1500) is time not attacking: "
+                   f"{busy:.0%} less of its own damage (the lower reading, AUDIT64 A64-2; row: the AI recasts only when "
+                   "idle, 0)")
     elif kind == "object":  # (BEAST11: was every kind but the auras' rows, so a stat / burst / ground mod's note also
         how.append(f"not read (object file): {m['basis']}; 0")  # said "not read (object file)")
     return mods, how
@@ -51629,17 +51635,26 @@ def magma_barrier_body(m: dict, level: float | None) -> dict | None:
 # limit / (0.9 D). HEADLINE re-form 2.5 s (the cast + the 1.5 s read as a wait: the LOWER reading, the tool's rule for an
 # open reading); ROWS: 1.0 s (recast at once, the upper reading) and the monster version's 25,000 absorb limit (~12x
 # fewer). No boss hit on the beast: 0. (Replaces 082e41c0's 'one explosion a qualifying hit, re-made at once'.)
+# (AUDIT64 A64-2 / A64-24) The data's own bounds (GrantedEffects 7453: CastTime 1000 ms, no cooldown; the barrier lasts
+# 1.5 s): the barrier is up at most 1.5 / (1.5 + 1.0) = 60% of the time, so only that share of the boss's damage is
+# absorbed; and one boss hit pops at most one barrier (the overflow is lost), so explosions <= the landed hits a second
+# x that share. Headline = min(up x 0.9 D / limit, 1 / (fill + re-form 2.5 s), up x landed hits a second).
+MAGMA_CAST = 1.0  # s (GrantedEffects 7453 CastTime 1000)
+MAGMA_SECONDS = 1.5  # s (base_skill_effect_duration 1500)
 MAGMA_REFORM = 2.5  # s, headline (the lower reading)
 MAGMA_REFORM_FAST = 1.0  # s, row (recast at once)
 MAGMA_MONSTER_LIMIT = 25000.0  # the monster version's absorb limit (R98-12's row)
 
 
-def magma_explosions(damage: float, limit: float, absorbed: float, reform: float) -> float:
-    """Explosions a second from `damage` the beast takes a second (the ruling above)."""
+def magma_explosions(damage: float, limit: float, absorbed: float, reform: float, hits: float | None = None,
+                     up: float = 1.0) -> float:
+    """Explosions a second from `damage` the beast takes a second (the ruling above), the barrier up `up` of the time,
+    at most one a landed hit (`hits` a second; None: not capped)."""
     if damage <= 0 or limit <= 0 or absorbed <= 0:
         return 0.0
     fill = limit / (absorbed * damage)
-    return min(absorbed * damage / limit, 1.0 / (fill + max(reform, 0.0)))
+    out = min(up * absorbed * damage / limit, 1.0 / (fill + max(reform, 0.0)))
+    return min(out, up * hits) if hits is not None else out
 
 
 def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool | None,
@@ -51658,24 +51673,29 @@ def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool 
         if every <= 0:
             continue
         damage = sum(chance * hit for chance, hit in landed) / every
+        hits = sum(chance for chance, hit in landed if hit > 0) / every
         if best is None or damage < best[1]:  # (several presets: the lowest, the lower reading)
-            best = (preset, damage)
+            best = (preset, damage, hits)
     if best is None:
         return 0.0, "Magma Barrier: no boss hit read on the beast (0)", 0.0
-    preset, damage = best
+    preset, damage, hits = best
     beside = melee is not False
     scale = boom * alive if beside else 0.0
-    pops = magma_explosions(damage, limit, absorbed, MAGMA_REFORM)
-    fast = magma_explosions(damage, limit, absorbed, MAGMA_REFORM_FAST)
-    monster = magma_explosions(damage, MAGMA_MONSTER_LIMIT, absorbed, MAGMA_REFORM)
+    seconds = number(barrier.get("seconds")) or MAGMA_SECONDS
+    up = seconds / (seconds + MAGMA_CAST)
+    pops = magma_explosions(damage, limit, absorbed, MAGMA_REFORM, hits, up)
+    fast = magma_explosions(damage, limit, absorbed, MAGMA_REFORM_FAST, hits)
+    monster = magma_explosions(damage, MAGMA_MONSTER_LIMIT, absorbed, MAGMA_REFORM, hits, up)
     dps, row = pops * scale, fast * scale
-    how = (f"Magma Barrier: the beast takes {damage:,.0f} of {preset}'s damage a second (its uses that land on it, after "
-           f"its defences: minion_boss_kills' reach); {absorbed:.0%} absorbed fills its {limit:,.0f} limit, then it "
-           f"re-forms in {MAGMA_REFORM:g} s (server-side, UNVERIFIED: the lower reading, R98-12): {pops:.3f} explosions "
+    how = (f"Magma Barrier: the beast takes {damage:,.0f} of {preset}'s damage a second in {hits:.3f} landed hits a "
+           f"second (its uses that land on it, after its defences: minion_boss_kills' reach); the barrier is up at most "
+           f"{up:.0%} of the time ({seconds:g} s after each {MAGMA_CAST:g} s cast, no cooldown: AUDIT64 A64-2), "
+           f"{absorbed:.0%} absorbed fills its {limit:,.0f} limit, one explosion a hit at most, then it re-forms in "
+           f"{MAGMA_REFORM:g} s (server-side, UNVERIFIED: the lower reading, R98-12): {pops:.3f} explosions "
            f"a second x {boom:,.0f} Fire after the boss's resistance ({barrier.get('level_how') or 'level 1'}) x alive "
            f"{alive:.0%} = {dps:,.1f} DPS"
            + ("" if beside else " (a ranged beast: its explosion taken to miss the boss, 0; radius UNVERIFIED)")
-           + f"; rows: re-formed in {MAGMA_REFORM_FAST:g} s {row:,.1f}; the monster version's {MAGMA_MONSTER_LIMIT:,.0f} "
+           + f"; rows: re-formed in {MAGMA_REFORM_FAST:g} s and always up {row:,.1f}; the monster version's {MAGMA_MONSTER_LIMIT:,.0f} "
            f"limit {monster * scale:,.1f}; the boss not hitting the beast 0")
     return dps, how, row
 
@@ -51685,8 +51705,9 @@ def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool 
 # carries retaliation_godmode_ghost_duration_ms 10000, cannot_be_dominated 1, corpse_cannot_be_destroyed 1 (its daemon
 # NemesisDaemonGodmodeGhostPreload: the effect is server-side). Read as: each time the beast dies it fights on as an
 # invulnerable ghost for 10 s before it lies dead (the plain reading of 'retaliation godmode ghost'; that the ghost
-# attacks at full damage is UNVERIFIED: a RESEARCH98 question; LOW). CLAUDE.md rule 5: an unverified "does nothing"
-# can't zero it, so it is counted with this label and a row 'the ghost doesn't attack': 0. The beast's alive share a =
+# attacks at full damage is UNVERIFIED: a RESEARCH98 question; LOW). (AUDIT64 A64-8, the manager's lower-reading
+# ruling: the HEADLINE counts neither the ghost's hits nor its auras / grounds (both unverified); they are ROWS in the
+# beast's alive note until RESEARCH99 R99-3 (a) answers: no mechanic zeroed, its time shown.) The beast's alive share a =
 # T / (T + R) (T its mean time alive between deaths, R its revive seconds) becomes (T + G) / (T + G + R): the ghost's G
 # taken BEFORE the revive wait (the lower reading; row: the revive running during the ghost, (T + G) / (T + max(G, R)))
 # R: RESUMMON_SECONDS over the beast skill's revival speed (revive_seconds' headline). A beast never killed (a = 1): no
@@ -51706,10 +51727,11 @@ def final_gasp_alive(share: float, revive: float, ghost: float) -> tuple[float, 
     alive = share * revive / (1.0 - share)
     after = (alive + ghost) / (alive + ghost + revive)
     row = (alive + ghost) / (alive + max(ghost, revive))
-    return after, (f"Final Gasp: each death a {ghost:g} s invulnerable ghost before it lies dead (LOW: that the ghost "
-                   f"attacks is UNVERIFIED): {alive:.1f} s alive between deaths, {revive:.2g} s to revive: fighting "
-                   f"{share:.0%} -> {after:.0%} of the fight (rows: the revive running during the ghost {row:.0%}; the "
-                   f"ghost not attacking {share:.0%})"), row
+    return after, (f"Final Gasp: each death a {ghost:g} s invulnerable ghost before it lies dead; HEADLINE: the ghost "
+                   f"neither attacks nor keeps its auras / grounds ({share:.0%} of the fight, as without it: both "
+                   f"UNVERIFIED, RESEARCH99 R99-3 (a); AUDIT64 A64-8, the lower reading); ROWS: the ghost attacking and "
+                   f"keeping them, {alive:.1f} s alive between deaths, {revive:.2g} s to revive: {after:.0%} of the "
+                   f"fight; with the revive running during the ghost {row:.0%}"), row
 
 
 

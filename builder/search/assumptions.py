@@ -21074,9 +21074,9 @@ class Assumptions:
         death (models.final_gasp_alive)."""
         share, how = models.beast_alive(getattr(self.build, "minion_alive", None), skill, group)
         gasp = self.final_gasp(group)
-        if gasp and share < 1.0:
-            share, gasp_how, _ = models.final_gasp_alive(share, gasp[1], gasp[0])
-            how += "; " + gasp_how
+        if gasp and share < 1.0:  # (BEAST11, AUDIT64 A64-8 / the manager's lower-reading ruling: the ghost's hits and
+            # auras are UNVERIFIED, so the headline keeps the plain share; the ghost's parts are ROWS, said here)
+            how += "; " + models.final_gasp_alive(share, gasp[1], gasp[0])[1]
         return share, how
 
     def final_gasp(self, group: int | None) -> tuple[float, float] | None:
@@ -21460,13 +21460,6 @@ class Assumptions:
                                         c["group"], {c["skill"]})
             note["basis"] += f". Its own hits counted {where}"
             alive, alive_how = self.beast_alive(c.get("skill"), c.get("group"))  # (BEAST6)
-            # (BEAST11) Final Gasp: its ghost's hits too. PoB's (and MECH-B's alive line) score the beast's hits at
-            # minion_alive_model's share; x the ghost's added share over it (models.final_gasp_alive), on its group
-            plain = models.beast_alive(getattr(self.build, "minion_alive", None), c.get("skill"), c.get("group"))[0]
-            if plain > 0 and alive > plain + 1e-9 and c.get("group") is not None and c.get("skill"):
-                mods += models.in_group([{**models.line("Minions deal 1% more Damage", 100.0 * (alive / plain - 1.0),
-                                                        skill=c["skill"]), "tag": models.BEAST_TAG}],
-                                        c["group"], {c["skill"]})
             note["basis"] += (f". Time dead: {alive_how}; its hits through the alive note's line, its auras on others, "
                               "grounds, Beacons and Armour Break x it here (models.beast_alive)")
         slam_mods, slam_notes = self.bear_slam_lines()  # (BEAST10: the Wild Bear Spirit's Slam, models.bear_slam_model)

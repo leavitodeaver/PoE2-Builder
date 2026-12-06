@@ -91,18 +91,30 @@ def test_magma_barrier_body_by_level():
 
 
 def test_magma_barrier_explodes_at_fill_plus_reform():
-    """(A63-27 / R98-12 ruling) min(D x 0.9 / limit, 1 / (fill + 2.5 s)); rows 1.0 s and the 25,000 limit."""
-    barrier = {"limit": 2000.0, "absorbed": 0.9, "hit": {"Fire": [10000.0, 14000.0]}, "level_how": "x"}
+    """(A63-27 / R98-12 ruling + A64-2 / A64-24) min(up x 0.9 D / limit, 1 / (fill + 2.5 s), up x landed hits a
+    second), up = 1.5 / (1.5 + 1.0) = 60%; rows 1.0 s always up and the 25,000 limit."""
+    barrier = {"limit": 2000.0, "absorbed": 0.9, "hit": {"Fire": [10000.0, 14000.0]}, "seconds": 1.5, "level_how": "x"}
     presets = {"Boss": (3.0, [(0.3, 5000.0), (0.2, 1000.0)])}
     damage = (0.3 * 5000 + 0.2 * 1000) / 3.0
+    hits = 0.5 / 3.0
     fill = 2000 / (0.9 * damage)
     dps, how, row = models.magma_barrier_model(barrier, presets, {"Fire": 50.0}, True, 1.0)
-    assert dps == pytest.approx(1 / (fill + 2.5) * 6000.0)
-    assert row == pytest.approx(1 / (fill + 1.0) * 6000.0) and row > dps
-    assert "25,000" in how and "UNVERIFIED" in how
+    assert dps == pytest.approx(min(0.6 * 0.9 * damage / 2000, 1 / (fill + 2.5), 0.6 * hits) * 6000.0)
+    assert row == pytest.approx(min(0.9 * damage / 2000, 1 / (fill + 1.0), hits) * 6000.0) and row > dps
+    assert "25,000" in how and "UNVERIFIED" in how and "60%" in how
+    # (A64-24's example: one 20,000 hit every 3 s on a 2,000 limit: the hits cap, x the 60% up)
+    big = models.magma_explosions(20000 / 3, 2000, 0.9, 2.5, 1 / 3, 0.6)
+    assert big == pytest.approx(0.6 / 3)
     assert models.magma_explosions(0.0, 2000, 0.9, 2.5) == 0.0
     assert models.magma_barrier_model(barrier, presets, {"Fire": 50.0}, False, 1.0)[0] == 0.0  # (a ranged beast)
     assert models.magma_barrier_model(barrier, {}, {}, True)[0] == 0.0  # (no boss hit read: 0)
+
+
+def test_magma_barrier_recast_is_time_not_attacking():
+    lines, how = models.beast_mod_lines(models.MAGMA_BARRIER_MOD, "Companion: X", 6)
+    assert lines == [{"kind": "Line", "line": "Minions deal 1% more Damage", "scale": pytest.approx(-40.0),
+                      "tag": models.BEAST_TAG, "group": 6}]
+    assert "40% less of its own damage" in how[0]
 
 
 def test_magma_barrier_in_beast_grounds_and_not_a_ground():
@@ -147,13 +159,23 @@ def test_crystalline_barrier_twelve_mines_is_a_row_only():
 
 # --- Final Gasp (models.final_gasp_alive) ---
 
-def test_final_gasp_adds_the_ghost_after_each_death():
-    # alive 60% with a 7.5 s revive: 11.25 s alive between deaths; +10 s ghost -> 21.25 / 28.75
+def test_final_gasp_ghost_parts_are_rows_only():
+    # alive 60% with a 7.5 s revive: 11.25 s alive between deaths; the ghost's +10 s -> 21.25 / 28.75, a ROW (A64-8)
     after, how, row = models.final_gasp_alive(0.6, 7.5, 10.0)
     assert after == pytest.approx(21.25 / 28.75)
-    assert row == pytest.approx(21.25 / 21.25)  # (the revive running during a longer ghost: never down)
-    assert "UNVERIFIED" in how and "not attacking 60%" in how
+    assert row == pytest.approx(1.0)  # (the revive running during a longer ghost: never down)
+    assert "HEADLINE" in how and "ROWS" in how and "UNVERIFIED" in how and "(60% of the fight" in how
     assert models.final_gasp_alive(1.0, 7.5, 10.0)[0] == 1.0  # (never killed: no change)
+
+
+def test_final_gasp_headline_keeps_the_plain_alive_share():
+    from builder.search.assumptions import Assumptions
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = type("B", (), {"minion_alive": {"Companion: X": 0.6}, "call": lambda self, *x, **k: {"skills": []}})()
+    a.beast_choices = {3: {"mods": [models.FINAL_GASP_MOD], "skill": "Companion: X"}}
+    share, how = a.beast_alive("Companion: X", 3)
+    assert share == pytest.approx(0.6) and "ROWS" in how
 
 
 def test_final_gasp_in_the_catalog_is_ten_seconds():
