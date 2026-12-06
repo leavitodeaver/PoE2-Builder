@@ -5453,6 +5453,7 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
         # The search never ends below the PoB code it started from (PLAN.md §8, gate 4)
         search.setup_seed()
         search.settle_still()  # (SEARCH29: the start is the settled build, MECHC40's item (b))
+        relevel_all(search, "seed")  # (SEARCH64; GEM69 / THE USER 4 Dec: the seed's gems at the highest payable level)
         start = search.build.snapshot()
     else:
         search.setup()
@@ -5914,6 +5915,29 @@ def why_items_safe(gear: Any) -> tuple[dict, str | None]:
         return {}, f"{type(error).__name__}: {error}"
 
 
+def relevel_all(search: "Search", where: str) -> bool:
+    """(SEARCH64; GEM69's finding via the manager 5 Dec 18:11; THE USER 4 Dec ~12:20: "it should use the highest skill
+    level that can be paid for, whether that cost is in mana, attributes, rage, whatever") With POE2_SEARCH_RELEVEL_ALL=1
+    (gems.RELEVEL_ALL, OFF until gated) GEM64's relevel step (Gems.relevel_added -> Gems._relevel_paid: every skill gem in
+    every player group at the highest level the character level, attributes, costs, sustain, reservation and Spirit can
+    pay, kept only if it scores no worse) runs at the SEED (a seeded task's start, after settle_still, before the start
+    snapshot the search never ends below) and on the FINISHED build (finalize_task, after the open-socket fill, before the
+    play choices and the finish passes), not only inside the persistent step, which calls it only when it finds no other
+    move (GEM69: GEM65's import arm kept the import's exact levels, no raised gem kept). OFF: nothing runs. True if the
+    score rose.
+    The step's notes (Gems.relevel_notes) carry `where` so the result says which pass kept each level."""
+    if not gems_module.RELEVEL_ALL:
+        return False
+    gems = search.gems
+    first = len(getattr(gems, "relevel_notes", []))
+    try:
+        raised = bool(gems.relevel_added())
+    finally:
+        for note in getattr(gems, "relevel_notes", [])[first:]:
+            note.setdefault("where", where)
+    return raised
+
+
 def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
     """(SEARCHB10's hook, landed by SEARCH42 from branch searchb10-hooked 096af924; POE2_SEARCH_POLISH, OFF by default)
     The finished build's anoint / rune polish over every equipped slot (Gear.polish): the full gear round's per-slot
@@ -6057,6 +6081,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     try:
         if search.step("open sockets", search.gems.fill_open, clock.now() + fill_seconds):  # (SEARCH65: finalize_windows)
             trace.append(["open sockets", round(build.score, 4)])
+    except Cancelled:
+        pass
+    try:  # (SEARCH64; GEM69: the finished build's gems at the highest payable level, POE2_SEARCH_RELEVEL_ALL)
+        if relevel_all(search, "finish"):
+            trace.append(["gem levels", round(build.score, 4)])
     except Cancelled:
         pass
     if search.weapon_set_rules():  # (SEARCH46, R71-2: a set-2 persistent skill on both sets or off; the main skill pinned)
