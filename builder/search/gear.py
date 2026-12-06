@@ -436,6 +436,10 @@ def corrupt_enchant_share(base: dict) -> float:
     return CORRUPT_ENCHANT_SHARE if special else CORRUPT_ENCHANT_SHARE_PLAIN
 
 
+# (SEARCHB23) Gear.deltas takes a flask / charm slot's current item's uptime share out of the objective's factor
+# (Gear.own_share): ON by default as a correction (SEARCH65's ITEM_TRIAL_SETTLE precedent); "0" = the old double count
+SWITCH_FLASK_OWN_SHARE = "POE2_SEARCH_FLASK_OWN_SHARE"
+
 # (SEARCHC4; R51-10 #4, R52-5) "1": a rare also tries Astrid's Creativity ("Can have 1 additional Crafted Modifier") with
 # two Alloys. An item holds one crafted modifier (0.5.0 notes), and the 0.5.0 notes call the Alloys' lines "crafted", so
 # the rune is what lets a second Alloy line stay. OFF by default until gated.
@@ -806,6 +810,7 @@ class Gear:
         cases = [{"slot": slot, "raw": raw} for raw in raws]
         if not is_flask_slot(slot):
             return self.build.item_deltas(cases)
+        own = self.own_share(slot)
         shares = []
         for case, raw, info in zip(cases, raws, self.flask_info(raws)):
             shares.append(self.share(slot, info, raw))
@@ -822,13 +827,49 @@ class Gear:
         scored = self.build.item_deltas(cases + [{**cases[i], "active": False} for i in part])
         out = scored[:len(cases)]
         objective = self.build.objective
+        if own < 1.0:  # (SEARCHB23: the slot's own share out of every case, the part-time ones re-blended below)
+            for i, (_, stats) in enumerate(out):
+                value = max(objective.value(stats), 0.0) / own
+                out[i] = ((math.log1p(value) if value > 0.0 else -NO_DAMAGE_OFFSET) - objective.penalty(stats), stats)
         for i, (_, off_stats) in zip(part, scored[len(cases):]):
             _, stats = out[i]
             up = shares[i]
-            value = up * max(objective.value(stats), 0.0) + (1.0 - up) * max(objective.value(off_stats), 0.0)
+            value = (up * max(objective.value(stats), 0.0) + (1.0 - up) * max(objective.value(off_stats), 0.0)) / own
             penalty = max(objective.penalty(stats), objective.penalty(off_stats))
             out[i] = ((math.log1p(value) if value > 0.0 else -NO_DAMAGE_OFFSET) - penalty, stats)  # (Objective.score's rule)
         return out
+
+    def own_share(self, slot: str) -> float:  # (FLASK_OWN_SHARE; =0: 1.0, the old double count)
+        """(SEARCHB23; the manager's 04:09 check for SEARCH65's blind spot in SEARCH-B's paths) The part of the objective's
+        uptime factor that belongs to the item NOW in this flask / charm slot: Search.weigh_uptimes / follow_uptimes
+        multiply objective.uptime_factor by up + (1 - up) x ratio for each part-time slot ("flaskSlot:<slot>:<name>",
+        its ratio from the round's uptime_cache). A group correction naming it (uptime_groups: shared flags, either /
+        or boxes) stays in the factor: a what-if can't rebuild it for the item put back, so taking it out would read
+        the current item above itself; a candidate keeps it (LOW: a small, labelled carry-over). Every item
+        what-if in the slot replaces that item, so its share must come out: before, deltas() kept it in the factor
+        (objective.value multiplies by it) and then blended the candidate's own on / off share in again, so a part-time
+        DPS flask's what-if of ITSELF read ln(share) under the settled score and every candidate there carried the old
+        item's share (an UNDERCOUNT of every flask-slot change; the same shape as Build.item_deltas' Alloy factor,
+        replaced per slot). 1.0 when the slot's item is weighed full or off, or with no search state. The penalties
+        are left as the what-if reads them (floor_deltas: the floors with every part-time effect off; UNVERIFIED that
+        they match the settled floors for this slot)."""
+        search = getattr(getattr(self, "resolve", None), "__self__", None)
+        cache = getattr(search, "uptime_cache", None) or {}
+        if not cache or os.environ.get(SWITCH_FLASK_OWN_SHARE, "1") == "0":
+            return 1.0
+        option = (getattr(self.build, "equipped", None) or {}).get(slot)
+        if option is None:
+            return 1.0
+        from builder.search.inner import FLASK_VAR, bounded_ratio  # (inner imports this module)
+
+        var = f"{FLASK_VAR}{slot}:{option.name}"
+        if var not in cache:
+            return 1.0
+        up = self.share(slot, self.flask_info([option.raw])[0], option.raw)
+        if not FLASK_ON <= up < FLASK_WHOLE:
+            return 1.0
+        share = up + (1.0 - up) * bounded_ratio(cache[var][0])
+        return share if share > 0.0 else 1.0
 
     def put(self, slot: str, option: ItemOption | None) -> float:
         """Equip (or empty) a slot; a flask or charm slot is switched on only if its effect is sustained."""
