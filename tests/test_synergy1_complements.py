@@ -1060,11 +1060,11 @@ def test_a_mains_damage_types_raise_the_generic_reads():
 
     slam = {"TotalDPS": 1000.0, "PhysicalHitAverage": 80.0, "FireHitAverage": 20.0, "IgniteDPS": 500.0}
     got = complements.damage_reads(slam)
-    assert set(got) == {"Shock", "Exposure", "Armour Break"}
+    assert set(got) == {"Shock", "Exposure", "Armour Break", "Intimidate", "Critical Weakness"}
     assert "Physical" in got["Armour Break"] and "53%" in got["Armour Break"]  # (800 of 1,500)
     assert "47%" in got["Exposure"]  # (Fire hits 200 + Ignite 500)
     bleed = complements.damage_reads({"BleedDPS": 100.0})
-    assert set(bleed) == {"Shock"}  # (armour never reduces a Bleed: no Fully Broken Armour read)
+    assert set(bleed) == {"Shock", "Intimidate"}  # (armour never reduces a Bleed; Critical Weakness raises hits only)
     chaos_tint = {"TotalDPS": 1000.0, "ColdHitAverage": 98.0, "ChaosHitAverage": 2.0}
     assert "Withered" not in complements.damage_reads(chaos_tint)  # (2% of its DPS: under GENERIC_SHARE)
     assert "Withered" in complements.damage_reads({"PoisonDPS": 50.0})
@@ -1105,7 +1105,19 @@ def test_the_generic_reads_join_the_ranking_after_the_mains_own(monkeypatch, on)
     assert inner.Search.complement_candidates(fake, float("inf")) == ["Stormcaller"]
     assert seen["core"] == {"Heavy Stun"}
     if on:
-        assert set(seen["reads"]) == {"Heavy Stun", "Shock", "Armour Break"}
-        assert fake.complement_reads["generic"] == ["Armour Break", "Shock"]
+        assert set(seen["reads"]) == {"Heavy Stun", "Shock", "Armour Break", "Intimidate", "Critical Weakness"}
+        assert fake.complement_reads["generic"] == ["Armour Break", "Critical Weakness", "Intimidate", "Shock"]
     else:
         assert set(seen["reads"]) == {"Heavy Stun"}
+
+
+def test_intimidate_and_critical_weakness_builders_by_stat():
+    """(SYNERGY6) The two new generic states' builders: any player stat holding 'intimidat' / 'critical_weakness' builds
+    them, except the stun-duration line on an Intimidated enemy (a reader)."""
+    from builder.search import complements
+
+    state = {s.name: s for s in complements.STATES}
+    build = lambda name, ids: complements._match(state[name].build_stats, ids)
+    assert build("Intimidate", ["attacks_intimidate_on_hit_%"]) and build("Intimidate", ["nearby_enemies_are_intimidated"])
+    assert not build("Intimidate", ["enemies_you_intimidate_have_stun_duration_on_self_+%"])
+    assert build("Critical Weakness", ["apply_X_stacks_of_critical_weakness_on_hit"])

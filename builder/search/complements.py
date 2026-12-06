@@ -114,6 +114,15 @@ STATES: tuple[State, ...] = (
           build_types=frozenset({"CreatesGroundEffect"}), not_stats=r"cannot_create_jagged_ground"),
     State("Fissure", read_text=r"\bfissures?\b", build_types=frozenset({"CreatesFissure"})),
     State("Parried", read_stats=r"parry_debuff|parried", read_text=r"\bparried\b", build_stats=r"parry"),
+    # (SYNERGY6, GENERIC_READS) two debuffs that raise any main's damage by definition (KeywordPopups, game 26650308):
+    # Intimidate "inflicts 10% increased damage taken and 10% reduced damage dealt"; Critical Weakness "causes hits
+    # against affected targets to have +0.5% to Critical Hit Chance, and can stack up to 20 times". Builders: the player
+    # stat ids holding the keyword (Stats.json: 43 'intimidat', 6 'critical_weakness'; the stun-duration line on an
+    # Intimidated enemy reads it, never builds it)
+    State("Intimidate", read_stats=r"intimidated_enem|vs_intimidated|you_intimidate_have", read_text=r"\bintimidated\b",
+          build_stats=r"intimidat(?!e_have_stun)"),
+    State("Critical Weakness", read_stats=r"per_critical_weakness|vs_critical_weakness",
+          read_text=r"\bcritical weakness\b", build_stats=r"critical_weakness"),
 )
 STATE_NAMES = tuple(s.name for s in STATES)
 FULL_FILL = 0.995  # (conditions.FULL_UPTIME: from 99.5% simply on: a builder adds nothing to a full state)
@@ -436,6 +445,8 @@ GENERIC_READS: dict[str, tuple[frozenset, bool]] = {
     "Exposure": (frozenset({"Fire", "Cold", "Lightning"}), True),
     "Withered": (frozenset({"Chaos"}), True),
     "Armour Break": (frozenset({"Physical"}), False),
+    "Intimidate": (frozenset({"Physical", "Fire", "Cold", "Lightning", "Chaos"}), True),  # (10% increased damage taken)
+    "Critical Weakness": (frozenset({"Physical", "Fire", "Cold", "Lightning", "Chaos"}), False),  # (hits' crit chance)
 }
 DAMAGE_TYPES = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
 DOT_FIELDS = {"IgniteDPS": "Fire", "PoisonDPS": "Chaos", "BleedDPS": "Physical"}  # (PoB's ailment DPS, by damage type)
