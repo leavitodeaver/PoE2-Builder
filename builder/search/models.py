@@ -23953,16 +23953,19 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
 # Surface) x 30%. The ground share: the MAIN skill's grounds laid at the boss (LOW: the play), min(1, uses a second x the
 # ground's seconds: PoB's Duration with Persistent Ground's +50% where PoB's own doesn't hold it, persistent_ground);
 # several grounds overlap, so no more than 1. A side skill's ground isn't traced (0, an undercount, said). The boss
-# walking out of the ground isn't read here (the relocations it slows are what move it: a small overcount of the share).
+# walking out of the ground: since MECHD21 (the one rule, A60-100 / A61-6) x conditions.ground_stay (the main
+# skill's AreaOfEffectRadius as the ground's, the boss's relocations before this slow: the lower share, LOW).
 PG_SLOW_STAT = "ground_effects_apply_cooldown_speed_+%_final"
 PG_SLOW_GEM = "Persistent Ground III"
 PG_SLOW_ENTRY = "model-mechd19-persistent-ground-slow"
 
 
-def ground_cooldown_slow(pct: float, uses: float, seconds: float, main: str, side: list[str] | None = None
-                         ) -> tuple[tuple[float, str] | None, list[dict]]:
+def ground_cooldown_slow(pct: float, uses: float, seconds: float, main: str, side: list[str] | None = None,
+                         stay: tuple[float, float, str] | None = None) -> tuple[tuple[float, str] | None, list[dict]]:
     """((bosses.COOLDOWN_SLOW_INPUT's value) or None, notes) for a ground of `seconds` laid `uses` times a second by the
-    main skill `main` with `pct` (the stat, -30) on it; `side`: supported skills other than the main (not traced)."""
+    main skill `main` with `pct` (the stat, -30) on it; `side`: supported skills other than the main (not traced).
+    `stay` (MECHD21, the one rule: AUDIT60 A60-100 / A61-6): (the share of a ground's time the boss stays inside it, the
+    fixed-move row, how) from conditions.ground_stay; None: taken to stay (as before, the upper reading)."""
     label = "Persistent Ground III: the boss in your ground recovers its cooldowns slower*"
     side_how = (f"; {', '.join(side)}'s grounds (beside the main) not traced: 0, an undercount" if side else "")
     if pct >= 0 or uses <= 0 or seconds <= 0:
@@ -23971,10 +23974,16 @@ def ground_cooldown_slow(pct: float, uses: float, seconds: float, main: str, sid
         return None, [{"label": label, "value": "0", "confidence": "MEDIUM", "entry": PG_SLOW_ENTRY,
                        "basis": why + side_how, "play": ""}]
     share = min(1.0, uses * seconds)
+    inside, stay_how = 1.0, ""
+    if stay is not None and stay[0] < 1.0:  # (MECHD21: the boss walks out of the ground: its stay share)
+        inside = max(0.0, stay[0])
+        stay_how = (f"; the boss inside it {inside:.0%} of each ground's time ({stay[2]}; row every move "
+                    f"{stay[1]:.0%}; row the boss still: {share * -pct / 100:.0%})")
+    share *= inside
     slow = share * -pct / 100
     how = (f"Persistent Ground III: the boss stands in {main}'s ground {share:.0%} of the fight ({uses:.2f} a second x "
-           f"{seconds:.3g} s, laid at the boss: LOW), recovering its cooldowns {-pct:g}% slower: {slow:.0%} fewer of its "
-           "cooldown moves (RELOCATE_SKILLS'; the tallied moves taken to be those, LOW; row: none slowed)")
+           f"{seconds:.3g} s, laid at the boss: LOW{stay_how}), recovering its cooldowns {-pct:g}% slower: {slow:.0%} "
+           "fewer of its cooldown moves (RELOCATE_SKILLS'; the tallied moves taken to be those, LOW; row: none slowed)")
     return (slow, how), [{"label": label, "value": f"{slow:.0%} fewer boss moves", "confidence": "LOW",
                           "entry": PG_SLOW_ENTRY,
                           "basis": how + ". Its hits a second aren't moved (the boss acts back to back: freed time "

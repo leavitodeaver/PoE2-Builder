@@ -6411,9 +6411,14 @@ class Assumptions:
             pg_seconds = (persistent_ground(build, main.group, main.name, number(stats.get("Duration")))[0]
                           if pg_main and number(stats.get("Duration")) > 0 else 0.0)
             pg_side = sorted({s.name for s in found if s.group in pg_groups and s is not main})
+            pg_stay = None  # (MECHD21, the one rule: the boss walking out of the ground, conditions.ground_stay)
+            if pg_main and pg_seconds > 0 and number(stats.get("Speed")) > 0:
+                pg_radius = number(stats.get("AreaOfEffectRadius")) or number(build.call(
+                    "stats", fields=["AreaOfEffectRadius"]).get("AreaOfEffectRadius"))
+                pg_stay = conditions_mod.ground_stay(stats, pg_radius / 10, pg_seconds, number(stats.get("Speed")))
             build.boss_cooldown_slow, pg_notes = models.ground_cooldown_slow(
                 -30.0, number(stats.get("Speed")) if pg_main else 0.0, pg_seconds, main.name if pg_main else "",
-                pg_side)
+                pg_side, pg_stay)
             if build.boss_cooldown_slow:
                 from builder.search import bosses as pg_bosses
                 stats = {**stats, pg_bosses.COOLDOWN_SLOW_INPUT: build.boss_cooldown_slow}

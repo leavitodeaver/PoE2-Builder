@@ -28,3 +28,26 @@ def test_conditions_passes_the_rounds_plan():
     src = inspect.getsource(conditions)
     at = src.index("stop_stats[bosses.BASH_STUN_INPUT] = models.bash_light_stuns(")
     assert "self.parry_plan.parries" in src[at:at + 600]
+
+
+def test_persistent_ground_slow_takes_the_bosss_stay():
+    # (the one rule, A60-100 / A61-6) the boss walks out of the ground: the share x its stay
+    plain, _ = models.ground_cooldown_slow(-30.0, 0.5, 4.0, "Firestorm")
+    stayed, notes = models.ground_cooldown_slow(-30.0, 0.5, 4.0, "Firestorm", stay=(0.6, 0.5, "test stay"))
+    assert plain[0] == pytest.approx(0.30) and stayed[0] == pytest.approx(0.30 * 0.6)
+    assert "test stay" in stayed[1] and "row the boss still: 30%" in stayed[1]
+    assert models.ground_cooldown_slow(-30.0, 0.5, 4.0, "Firestorm", stay=(1.0, 1.0, ""))[0][0] == pytest.approx(0.30)
+
+
+def test_persistent_ground_stay_from_the_worst_case_boss():
+    from builder.search import bosses, conditions
+    share, row, how = conditions.ground_stay({"_boss": bosses.WORST}, 2.0, 6.0, 0.25)
+    assert 0.0 < share < 1.0 and "inside" in how
+
+
+def test_the_assumptions_hook_passes_the_stay():
+    import inspect
+    from builder.search import assumptions
+    src = inspect.getsource(assumptions)
+    at = src.index("build.boss_cooldown_slow, pg_notes = models.ground_cooldown_slow(")
+    assert "pg_stay)" in src[at:at + 300] and "conditions_mod.ground_stay(" in src[at - 700:at]
