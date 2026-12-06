@@ -33591,12 +33591,27 @@ def last_tremor_notes(texts: list[str]) -> list[dict]:
 TAWHOA = "Tawhoa's Vengeance"
 TAWHOA_SHARE_STAT = "base_physical_damage_equal_to_%_of_totem_life"
 TAWHOA_SHARE = 20.0  # (the game files' and PoB's value, every level; read from the skill's stats when given)
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; an OVERCOUNT) The blast goes off where the totem stands, when
+# it dies (its Duration after it was placed at the boss). The deaths counted here are already those with the boss still
+# in the totem's reach (MECHB99 takes off the re-placements as it left); of them, the boss is also within the 3 m blast
+# with exp(-(k3 - kR) T): k3 / kR its moves a second past 3 m / past the reach (models.totem_leave_rate), T the totem's
+# Duration (its useRates row). Rows: the boss standing still (the old reading). Passed in as `blast`.
+TAWHOA_RADIUS = 3.0  # m (TriggeredSplinterExplosionHardyTotems' radius 30)
+
+
+def tawhoa_blast_share(k_blast: float, k_reach: float, life: float) -> float:
+    """(MECHB116, above) the share of the totem deaths (with the boss in reach) that find it within the 3 m blast."""
+    if life <= 0 or k_blast <= k_reach:
+        return 1.0
+    return math.exp(-(k_blast - k_reach) * life)
 
 
 def tawhoa_model(skills: list[Skill], rows: dict[str, dict], deaths: dict[str, float],
-                 deaths_how: str = "") -> tuple[list[dict], list[dict], set[int]]:
+                 deaths_how: str = "", blast: dict[str, tuple[float, str]] | None = None
+                 ) -> tuple[list[dict], list[dict], set[int]]:
     """Tawhoa's Vengeance's explosions (see above): (mods, notes, groups to count in Full DPS). `rows`: {totem skill
-    name: its useRates row (totemLife)}; `deaths`: {totem skill name: its totems' deaths a second} (totem_deaths' each)."""
+    name: its useRates row (totemLife)}; `deaths`: {totem skill name: its totems' deaths a second} (totem_deaths' each).
+    `blast` (MECHB116): {totem skill: (the share of its deaths that find the boss in the 3 m blast, how)}."""
     best = None
     for vengeance in (s for s in skills if s.name == TAWHOA and s.group is not None):
         summoner = next((s for s in skills if s.group == vengeance.group and s.totem_limit > 0), None)
@@ -33611,6 +33626,10 @@ def tawhoa_model(skills: list[Skill], rows: dict[str, dict], deaths: dict[str, f
         return [], [], set()
     vengeance, rate, life, share, summoner = best
     base = share / 100 * life
+    t_share, t_how = (blast or {}).get(summoner.name, (1.0, "the boss inside its 3 m blast (totems placed at the boss, "
+                                                            "MEDIUM)"))
+    t_share = min(max(number(t_share), 0.0), 1.0)
+    rate *= t_share
     label = f"{TAWHOA}: a blast each time a {summoner.name} totem dies*"
     if rate <= 0 or base <= 0:
         why = ("no totem Life read" if base <= 0 else "none of its totems die (no duration read)")
@@ -33624,8 +33643,7 @@ def tawhoa_model(skills: list[Skill], rows: dict[str, dict], deaths: dict[str, f
                       f"modifiers and Tawhoa's Tending's 25% more: its maximum Life, HIGH, R33-14's game text \"20% of Totem's maximum Life\") as base Physical, "
                       f"scored by PoB as the group's own hit with the build's modifiers; {rate:.3f} of its totems die a "
                       "second (models.totem_deaths: expiring or replaced counts as dying, RESEARCH31 R31-2, MEDIUM)"
-                      + (f"; {deaths_how}" if deaths_how else "") + "; the boss inside its 3 m blast (totems placed at "
-                      "the boss, MEDIUM). PoB alone gives it no damage (0)"),
+                      + (f"; {deaths_how}" if deaths_how else "") + f"; {t_how}. PoB alone gives it no damage (0)"),
             "play": (f"Place {summoner.name} totems at the boss and re-place them as they expire: each one that dies "
                      f"explodes. Without it (if only totems the boss kills explode): 0 from {TAWHOA}"),
             "confidence": "MEDIUM"}

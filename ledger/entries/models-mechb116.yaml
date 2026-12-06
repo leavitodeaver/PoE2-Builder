@@ -110,3 +110,16 @@
     standing still (the old reading), every move its mean length.
   sources: ["builder/search/models.py (warcry_echo_model's boss / radii)", "builder/search/assumptions.py (echo_radii)"]
   status: proposed
+
+- id: model-mechb116-tawhoa-blast-stay
+  title: "Tawhoa's Vengeance's blast goes off where the totem dies: of the deaths with the boss still in the totem's reach, it is within the 3 m blast with exp(-(k3 - kreach) x the totem's Duration) (an OVERCOUNT: the boss was taken inside every blast)"
+  kind: model
+  model: tawhoa_model
+  stats: ["support_hardy_totems_trigger_splinter_explosion_on_death_chance_%", "base_skill_effect_duration"]
+  skill: ["Tawhoa's Vengeance"]
+  confidence: LOW
+  notes: >-
+    k3 / kreach from models.totem_leave_rate (the preset's relocations; build.totem_leave the reach's). Rows: the boss
+    standing still (the old reading).
+  sources: ["builder/search/models.py (TAWHOA_RADIUS, tawhoa_blast_share, tawhoa_model)", "builder/search/assumptions.py (tawhoa_blast)"]
+  status: proposed

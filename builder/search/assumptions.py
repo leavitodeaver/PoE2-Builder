@@ -7814,9 +7814,20 @@ class Assumptions:
             totem_out: dict = {}
             _, deaths_how = totem_deaths(build, found, main, stats, texts, totem_out)
             tawhoa_away = totem_out.get("away") or {}  # (MECHB99: totems re-placed as the boss left die out of its reach)
+            tawhoa_blast = {}  # (MECHB116: the one rule, the boss within the 3 m blast when the totem dies)
+            for t_name, t_row in (totem_out.get("rows") or {}).items():
+                t_life = models.number((t_row or {}).get("duration"))
+                k_blast, k_how = models.totem_leave_rate(models.TAWHOA_RADIUS, stats)
+                k_reach = models.number((getattr(build, "totem_leave", None) or {}).get(t_name))
+                t_kept = models.tawhoa_blast_share(k_blast, k_reach, t_life)
+                tawhoa_blast[t_name] = (t_kept, (
+                    f"of those deaths, {t_kept:.0%} find the boss still within its {models.TAWHOA_RADIUS:g} m blast "
+                    f"{t_life:.2f} s after the totem was placed at it ({k_how}; the boss in the totem's reach already "
+                    f"read, {k_reach * 60:.2f} a minute; MECHB116, the one rule; row: the boss standing still, all)"))
             tawhoa_mods, tawhoa_notes, tawhoa_groups = models.tawhoa_model(
                 found, totem_out.get("rows", {}), {n: max(0.0, d - tawhoa_away.get(n, 0.0))
-                                                   for n, d in (totem_out.get("each") or {}).items()}, deaths_how)
+                                                   for n, d in (totem_out.get("each") or {}).items()}, deaths_how,
+                tawhoa_blast)
             hand_mods, hand_notes = hand_mods + tawhoa_mods, hand_notes + tawhoa_notes
         # (TIME5; the manager 3 Dec ~03:30: a totem main keeps its whole rate, so placing ITS totems is the player's time;
         # upkeep never charged a main-group totem, a small OVERCOUNT) Search.upkeep_sync adds this to upkeep_busy

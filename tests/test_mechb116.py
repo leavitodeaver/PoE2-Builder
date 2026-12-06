@@ -169,3 +169,21 @@ def test_echoing_crys_echoes_land_only_where_the_boss_still_is():
     assert "the one rule" in notes[0]["basis"] and "standing still 2" in notes[0]["basis"]
     # no radius read: the old reading
     assert models.warcry_echo_model([cry], {2: ["Echoing Cry"]}, {"Seismic Cry"}, None, BOSS, {})[0][0]["scale"] == 200
+
+
+def test_tawhoas_blast_finds_the_boss_only_if_it_stayed_within_3_m():
+    k3 = models.totem_leave_rate(3.0, BOSS)[0]
+    k6 = models.totem_leave_rate(6.0, BOSS)[0]
+    kept = models.tawhoa_blast_share(k3, k6, 8.0)
+    assert kept == pytest.approx(math.exp(-(k3 - k6) * 8.0)) and 0 < kept < 1
+    assert models.tawhoa_blast_share(k3, k6, 0.0) == 1.0 and models.tawhoa_blast_share(k6, k3, 8.0) == 1.0
+    vengeance = Skill.of({"name": models.TAWHOA, "group": 3, "levelStats": {}})
+    totem = Skill.of({"name": "Shockwave Totem", "group": 3, "levelStats": {}, "totemLimit": 1})
+    rows = {"Shockwave Totem": {"totemLife": 3113.0}}
+    if totem.totem_limit <= 0:  # (the bridge's field name differs: build it as test_models does)
+        totem = Skill("Shockwave Totem", 3, totem_limit=1)
+    full = models.tawhoa_model([totem, vengeance], rows, {"Shockwave Totem": 0.0625})
+    cut = models.tawhoa_model([totem, vengeance], rows, {"Shockwave Totem": 0.0625}, "",
+                              {"Shockwave Totem": (0.5, "half")})
+    rate = lambda got: next(m for m in got[0] if m.get("key") == "triggerRate")["value"]  # noqa: E731
+    assert rate(cut) == pytest.approx(rate(full) * 0.5, abs=1e-4) and "half" in cut[1][0]["basis"]
