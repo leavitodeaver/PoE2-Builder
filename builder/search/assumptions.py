@@ -7409,6 +7409,12 @@ class Assumptions:
         bear_mods, bear_notes = models.bear_stance_model(main, number(stats.get("Speed")), forbidden,
                                                          *self.bear_rotation(main, found))  # (MECHB50; MECHB51: R41-3)
         hand_mods, hand_notes = hand_mods + bear_mods, hand_notes + bear_notes
+        if main is not None and main.name == models.RAMPAGE:  # (MECHB115, R97: its slams by movement speed)
+            ramp_rate = self.bear_rotation(main, found)[0]
+            ramp_move = number(build.call("stats", fields=["EffectiveMovementSpeedMod"]).get(
+                "EffectiveMovementSpeedMod")) or 1.0
+            ramp_mods, ramp_notes = models.rampage_slam_model(main, ramp_rate, ramp_move, forbidden)
+            hand_mods, hand_notes = hand_mods + ramp_mods, hand_notes + ramp_notes
         if main is not None and group and main.name in models.PERFECT_SETS:  # (MECHB50: the perfect set, labelled)
             perfect_sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             hand_notes = hand_notes + models.perfect_timing_note(main, main.stat_set, perfect_sets)

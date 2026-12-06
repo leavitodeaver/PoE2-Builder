@@ -76,3 +76,26 @@ def test_switch_off_is_mechb104(monkeypatch):
 def test_hollow_form_free_runup_unchanged():
     old = models.stampede_model("Slam", SETS, {s["label"]: s["TotalDPS"] for s in SETS})
     assert models.multi_set_model("Stampede", "Slam", SETS, 1.0, True) == old and _time(old[0]) == 0
+
+
+# --- Rampage (models.rampage_slam_model, R97) ---
+from builder.search.models import Skill  # noqa: E402
+
+
+def test_rampage_slams_by_movement_speed_not_attack_speed():
+    main = Skill("Rampage", 1)
+    mods, notes = models.rampage_slam_model(main, {"speed": 1.5, "speedMod": 1.5}, 1.2)
+    more = next(m for m in mods if m["name"] == "DPS")
+    assert 1 + more["value"] / 100 == pytest.approx(1.2 / 1.5, rel=1e-4)
+    assert more.get("tag") == models.RAMPAGE_ENTRY
+    assert "movement speed" in notes[0]["basis"] and "UNVERIFIED" in notes[0]["basis"]
+    assert "25%" in notes[0]["basis"]
+
+
+def test_rampage_left_alone_off_or_without_rate(monkeypatch):
+    main = Skill("Rampage", 1)
+    assert models.rampage_slam_model(main, None, 1.2)[0] == []
+    assert models.rampage_slam_model(Skill("Furious Slam", 1), {"speed": 1, "speedMod": 1.5}, 1.0) == ([], [])
+    monkeypatch.setattr(models, "RAMPAGE_MOVE_SPEED", False)
+    assert models.rampage_slam_model(main, {"speed": 1, "speedMod": 1.5}, 1.0) == ([], [])
+

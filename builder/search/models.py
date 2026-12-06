@@ -36993,6 +36993,59 @@ def bear_stance_model(main: Skill | None, speed: float, forbidden: set[str] = fr
                  + " Rolling or walking between them drops the bear back to all fours.")}]
 
 
+# (MECHB115; RESEARCH97 R96-3, research/charge-skills-use-time-r97.md, via the manager 5 Dec 23:15; MEDIUM-LOW) Rampage's
+# slams come with its run's stride, and the run follows MOVEMENT speed, not attack speed: the gem's
+# display_charge_speed_is_move_speed "Run speed is affected by movement speed modifiers instead of Attack speed
+# modifiers" (skill_stat_descriptions; BearRampagePlayer's stats, act_str.lua 15699 on; poe2db's page, read by R97 5 Dec),
+# the timeline's run loop rampage_01 with 2 stomp + contact pairs a loop (metadata/monsters/werebear/timelines/
+# rampage.atl), and patch 0.4.0d "Fixed a bug where Rampage's displayed damage in the skill popout window scaled with
+# attack speed". PoB times each slam as an attack (castTime 1 at the talisman's attack time, attackSpeedMultiplier -30,
+# then / the build's attack speed divisor, CalcOffence 2874 / 2980), an OVERCOUNT on attack-speed builds and an
+# UNDERCOUNT on movement-speed ones. The headline keeps PoB's BASE slam rate (the weapon's time / 0.7, the bear stance's
+# added base time included) and swaps the build's attack speed divisor (the useRates speedMod: inc x more "Speed") for its
+# movement speed multiplier (EffectiveMovementSpeedMod): a DPS "more" of movement / speedMod (exact for PoB's time
+# base / m: the slam's time becomes base / movement). Rows: PoB's attack speed reading (x1); the stride reading, 2 slams
+# a ~0.6 s loop x movement speed (the loop's length is in the binary .ast, ~0.55-0.7 s judged by its footsteps:
+# UNVERIFIED); a quarter of the slams on the boss (straight passes at 5.5 m/s: R97's row; how many reach a lone boss is
+# UNVERIFIED, the headline keeps PoB's all, not zeroed). Not changed: PoB's Speed itself (a DPS "more", so readers of
+# PoB's Speed, e.g. ailment build-up a hit, keep its attack-timed rate: a named GAP), the channel's start / end time.
+# POE2_RAMPAGE_MOVE_SPEED=0: PoB's reading.
+RAMPAGE = "Rampage"
+RAMPAGE_MOVE_SPEED = os.environ.get("POE2_RAMPAGE_MOVE_SPEED", "1") != "0"
+RAMPAGE_ENTRY = "model-mechb115-rampage-move-speed"
+RAMPAGE_STRIDE_SLAMS, RAMPAGE_STRIDE_LOOP = 2, 0.6  # slams a run loop (rampage.atl), its seconds (UNVERIFIED, ~0.55-0.7)
+RAMPAGE_PASS_SHARE = 0.25  # R97's row: slams on the boss on straight passes (LOW)
+
+
+def rampage_slam_model(main: Skill | None, rate: dict | None, movement: float,
+                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """Rampage's slams by movement speed instead of attack speed (see above). `rate` the main skill's useRates row
+    (speed, speedMod), `movement` the build's movement speed multiplier."""
+    if main is None or main.name != RAMPAGE or not RAMPAGE_MOVE_SPEED or RAMPAGE_ENTRY in forbidden:
+        return [], []
+    m, speed = number((rate or {}).get("speedMod")), number((rate or {}).get("speed"))
+    move = movement if movement > 0 else 1.0
+    label = f"{RAMPAGE}: slams at movement speed, not attack speed*"
+    if m <= 0 or speed <= 0:
+        return [], [{"label": label, "value": "x1", "confidence": "LOW", "entry": RAMPAGE_ENTRY,
+                     "basis": "PoB gave no slam rate or attack speed divisor for Rampage: left at PoB's reading"}]
+    more = move / m
+    stride = RAMPAGE_STRIDE_SLAMS / RAMPAGE_STRIDE_LOOP * move / speed
+    rows = [f"PoB's slams by attack speed x{m:.3f}: x1",
+            f"the stride's own rate, {RAMPAGE_STRIDE_SLAMS} slams a ~{RAMPAGE_STRIDE_LOOP:g} s run loop x movement speed "
+            f"(the loop's length UNVERIFIED) against PoB's {speed:.3f} slams/s: x{stride:.3f}",
+            f"{RAMPAGE_PASS_SHARE:.0%} of the slams on the boss (straight passes through it at 5.5 m/s; R97, UNVERIFIED) "
+            f"x{more * RAMPAGE_PASS_SHARE:.3f}"]
+    return ([raw_mod("DPS", "MORE", 100 * (more - 1), main.name, tag=RAMPAGE_ENTRY)] if abs(more - 1) > 1e-9 else []), [{
+        "label": label, "value": f"x{more:.3f}", "confidence": "MEDIUM-LOW", "entry": RAMPAGE_ENTRY,
+        "basis": (f"Rampage's slams come with its run, and its run speed 'is affected by movement speed modifiers instead "
+                  f"of Attack speed modifiers' (the gem; patch 0.4.0d; RESEARCH97 R96-3). PoB slams at {speed:.3f}/s "
+                  f"with the build's attack speed x{m:.3f}; here at PoB's base rate x the build's movement speed "
+                  f"x{move:.3f}: x{more:.3f}. All slams taken on the boss, as PoB (the bear pressed against it; "
+                  f"UNVERIFIED). Rows: {'; '.join(rows)}"),
+        "play": "Movement speed, not attack speed, speeds Rampage's slams: x" + f"{more:.3f} here"}]
+
+
 # A perfect-release stat set chosen (MECHB50; PLANS6 kw-perfect-timing.md item 1, a small OVERCOUNT unlabelled before):
 # when the scored set of a Perfect Timing skill (PoB SkillType PerfectTiming: Gathering Storm, Perfect Strike, Snipe)
 # is its perfect one, every release counts as Perfect. That is a play choice, not a game rate ("release every use in

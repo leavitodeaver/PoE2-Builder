@@ -1,0 +1,20 @@
+# MECHB115 (5 Dec 2026): MECH-B. Game 26650308 (BearRampagePlayer, StampedePlayer; RESEARCH97 R96-3).
+
+- id: model-mechb115-rampage-move-speed
+  title: "Rampage's slams come with its run, whose speed follows movement speed, not attack speed: PoB's base slam rate x movement speed / PoB's attack speed divisor (an OVERCOUNT on attack-speed Rampage builds, an UNDERCOUNT on movement-speed ones)"
+  kind: model
+  model: rampage_slam_model
+  stats: ["display_charge_speed_is_move_speed", "bear_rampage_base_movement_speed"]
+  skill: [Rampage]
+  confidence: MEDIUM-LOW
+  notes: >-
+    RESEARCH97 R96-3 (research\charge-skills-use-time-r97.md): "Run speed is affected by movement speed modifiers instead
+    of Attack speed modifiers" (display_charge_speed_is_move_speed, BearRampagePlayer); rampage.atl's run loop has 2
+    stomp + contact pairs a loop; patch 0.4.0d fixed the shown damage scaling with attack speed. PoB slams at the
+    talisman's attack time / 0.7 / the build's attack speed. Headline: PoB's base rate (the bear stance's added time
+    kept) x movement speed (EffectiveMovementSpeedMod) / the useRates speedMod, as a DPS more. Rows: PoB's reading; the
+    stride's 2 slams a ~0.6 s loop (UNVERIFIED length); 25% of slams on the boss (UNVERIFIED, not the headline).
+    POE2_RAMPAGE_MOVE_SPEED=0: PoB's reading. GAP: PoB's Speed itself is unchanged (its Speed readers keep the attack rate).
+    Builds it moves: Rampage mains with attack speed (DOWN) or movement speed (UP).
+  sources: ["builder/search/models.py (RAMPAGE note, rampage_slam_model)", "builder/search/assumptions.py (the bear stance call site)"]
+  status: proposed
