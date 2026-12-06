@@ -20218,6 +20218,18 @@ SPECTRE_STUN_STAT = "hit_damage_stun_multiplier_+%"
 SPECTRE_PLAIN = {SPECTRE_BLEED_STAT: ("BleedChance", "BASE", "% chance to Bleed on Hit (PoB: 0, its Bleed DPS 0)"),
                  SPECTRE_FIRE_STAT: ("PhysicalDamageGainAsFire", "BASE", "% of Physical gained as extra Fire"),
                  SPECTRE_STUN_STAT: ("EnemyHeavyStunBuildup", "INC", "% increased Stun Buildup")}
+# (MECH140; MECHC96's dropped row via the held notes: "a Spectre hit-chance reader") base_skill_cannot_be_avoided_by_
+# dodge_roll_or_evaded_or_blocked, a value-less flag in a monster skill's `stats` list (163 game stat sets, all monster
+# skills: checked GrantedEffectStatSets / PerLevel 26650308 for stat 23890, no *Player or Support set, no Mod; in PoB's
+# data only spectre.lua's GACenobiteBloaterSlam, GARathbreakerEnrageSlam, GAQuadrillaBossRectSlam (Mighty Silverfist's
+# Pillar Slam, a recommendedBeast), GAIcyQuadrillaBossRectSlam, GAMudBurrowerDivePush). PoB maps it to nothing, so the
+# minion's hit chance stays its accuracy vs the boss's Evasion; PoB's own "your hits can't be evaded" is the
+# CannotBeEvaded flag (ModParser 2382; CalcOffence 2769-2770: AccuracyHitChance 100). So: CannotBeEvaded on that group's
+# minion (an UNDERCOUNT of its hits before). The "dodge roll" / "blocked" parts: a boss neither dodge-rolls nor blocks in
+# our presets (PoB's enemy block is 0), nothing more.
+SPECTRE_EVADE_STAT = "base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked"
+SPECTRE_FLAGS = {SPECTRE_EVADE_STAT: ("CannotBeEvaded", "FLAG", "its hits can't be Evaded (PoB's CannotBeEvaded: 100% "
+                                                               "hit chance vs the boss's Evasion)")}
 # (batch 5) A spectre's Temporal Chains (AzmeriFabricationTemporalChains: base_skill_debuff_action_speed_+%_final_to_inflict
 # -30, base_temporal_chains_other_buff_time_passed_+%_to_apply -38, "Curse makes other effects on targets expire {0}%
 # slower", temporal_chains.csd): spectre.lua gives that skill NO statMap, so PoB applies the curse (minionCurses, every
@@ -20230,7 +20242,7 @@ SPECTRE_PLAIN = {SPECTRE_BLEED_STAT: ("BleedChance", "BASE", "% chance to Bleed 
 SPECTRE_CURSE_ENEMY = {"base_temporal_chains_other_buff_time_passed_+%_to_apply": ("BuffExpireFaster", "MORE"),
                        "base_skill_debuff_action_speed_+%_final_to_inflict": ("TemporalChainsActionSpeed", "INC")}
 SPECTRE_STATS = (SPECTRE_POISON_STAT, SPECTRE_VOLL_STAT, SPECTRE_FAR_STAT, SPECTRE_MAIM_STAT, *SPECTRE_PLAIN,
-                 *SPECTRE_CURSE_ENEMY)
+                 *SPECTRE_CURSE_ENEMY, *SPECTRE_FLAGS)
 SPECTRE_ENTRY = "model-mech139-spectre-skill-stats"
 SPECTRE_FAR_RAMP = (1.0, 2.5)  # m: the full penalty at or under, none at or over (PoB's Far Shot ramp; UNVERIFIED)
 SPECTRE_VOLL_MEAN = 1.0 / 3.0  # (the row: a linear fall-off's area mean; UNVERIFIED)
@@ -20250,6 +20262,9 @@ def spectre_skill_stats(text: str | None = None) -> dict[str, dict[str, float]]:
             continue
         got = {stat: float(v) for stat, v in re.findall(r'\{ "([^"]+)", (-?[\d.]+) \}', body) if stat in SPECTRE_STATS
                and f'["{stat}"]' not in body}  # (batch 5: a stat the block's statMap maps is PoB's)
+        for stat in SPECTRE_FLAGS:  # (MECH140: a value-less flag in the `stats` list)
+            if re.search(r'^\s*"' + re.escape(stat) + r'",\s*$', body, re.M) and f'["{stat}"]' not in body:
+                got[stat] = 1.0
         out[sid] = got
     return out
 
@@ -20386,6 +20401,10 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                 mods.append({**raw_mod(name, kind, min(v, 100.0) if kind == "BASE" and "Chance" in name else v,
                                        tag=SPECTRE_ENTRY, minion=True), "group": index})
                 parts.append(f"{v:g}{words}")
+        for stat, (name, kind, words) in SPECTRE_FLAGS.items():  # (MECH140)
+            if own.get(stat, 0.0) > 0:
+                mods.append({**raw_mod(name, kind, 1, tag=SPECTRE_ENTRY, minion=True), "group": index})
+                parts.append(words)
         if (v := own.get(SPECTRE_MAIM_STAT, 0.0)) > 0:
             parts.append(f"{v:g}% chance to Maim on Hit (the boss's Maimed box: conditions' spectre Maim)")
         notes.append({"label": f"{gem}: {sid}'s own stats PoB doesn't read*", "value": f"group {index}",

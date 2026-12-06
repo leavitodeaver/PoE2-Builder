@@ -73,3 +73,24 @@
             "scratch/manager/research/catharsis-random-volatility-r93.md"]
   test_in_game: "Socket Catharsis with a skill and no Volatility source: the skill can't be used."
   status: proposed
+
+- id: model-mech140-spectre-cannot-be-evaded
+  title: "A Spectre's / Tamed Companion's skill whose hits can't be Evaded: CannotBeEvaded on that group's minion (models.spectre_stat_mods)"
+  kind: model
+  model: spectre_skill_stats
+  stats: ["base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked"]
+  confidence: MEDIUM
+  notes: >-
+    MECH140 (MECHC96's dropped row: "a Spectre hit-chance reader"). A value-less flag in a monster skill's stats list:
+    163 game stat sets (26650308 GrantedEffectStatSets / PerLevel, stat 23890), every one a monster skill (checked: no
+    *Player or Support set, no Mod); in PoB's data spectre.lua's GACenobiteBloaterSlam, GARathbreakerEnrageSlam,
+    GAQuadrillaBossRectSlam (Mighty Silverfist's Pillar Slam, a recommendedBeast), GAIcyQuadrillaBossRectSlam,
+    GAMudBurrowerDivePush. PoB maps it to nothing (checked: SkillStatMap.lua, the blocks' statMaps), so the minion's hit
+    chance stayed its accuracy against the boss's Evasion. PoB's own "your hits can't be evaded" is the CannotBeEvaded
+    flag (ModParser 2382; CalcOffence 2769-2770: AccuracyHitChance 100): set on that group's minion when its chosen
+    skill carries the stat (an UNDERCOUNT of its hits before). The dodge-roll and block parts move nothing (a boss
+    neither dodge-rolls nor blocks in our presets). Second source: poe2db not read (UNVERIFIED).
+  sources: ["builder/search/models.py (SPECTRE_FLAGS, spectre_skill_stats, spectre_stat_mods)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (2769-2770)"]
+  test_in_game: "A Mighty Silverfist companion's Pillar Slam always hits a high-Evasion boss."
+  status: proposed

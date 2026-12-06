@@ -154,3 +154,21 @@ def test_catharsis_with_no_volatility_source_zeroes_the_main_and_a_kill_source_c
     assert u == pytest.approx(0.3 / 10.0) and mods[0]["hit_cut"] == pytest.approx(u / 2.0, abs=1e-6)
     assert "every use explodes all 20" in notes[0]["rows"][0]
     assert models.catharsis_model(texts, stats, "Spark", forbidden={models.CATHARSIS_ENTRY}) == ([], [])
+
+
+# A spectre / companion skill whose hits can't be Evaded (base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked)
+SILVERFIST = "Metadata/Monsters/Quadrilla/QuadrillaBossMinion1"
+
+
+def test_a_spectre_skill_that_cant_be_evaded_sets_cannot_be_evaded_on_its_minion():
+    stats = models.spectre_skill_stats()
+    assert stats["GAQuadrillaBossRectSlam"].get(models.SPECTRE_EVADE_STAT) == 1.0
+    assert models.SPECTRE_EVADE_STAT not in stats.get("MASKelpDregCrossbow", {})
+    slam = models.monster_skill_lists()[SILVERFIST][0].index("GAQuadrillaBossRectSlam") + 1
+    group = {"index": 5, "enabled": True, "skills": [{"id": "SummonBeastPlayer", "name": "Tamed Companion",
+                                                       "minion": SILVERFIST, "minionSkill": slam}]}
+    mods, notes = models.spectre_stat_mods([group])
+    assert {**models.raw_mod("CannotBeEvaded", "FLAG", 1, tag=models.SPECTRE_ENTRY, minion=True), "group": 5} in mods
+    assert any("can't be Evaded" in n["basis"] for n in notes)
+    sample = 'skills["F"] = {\n\tstats = {\n\t\t"base_skill_cannot_be_avoided_by_dodge_roll_or_evaded_or_blocked",\n\t},\n}\n'
+    assert models.spectre_skill_stats(sample) == {"F": {models.SPECTRE_EVADE_STAT: 1.0}}
