@@ -144,3 +144,17 @@ def test_hailstorm_rounds_rain_reaches_the_boss_only_while_it_stays_in_it():
     f = lambda m: 1 + m[0]["value"] / 100  # noqa: E731
     assert 0 < stay < 1 and f(moved) == pytest.approx(f(still) * stay, abs=2e-3)
     assert "the one rule" in notes[0]["basis"] and "standing still x1" in notes[0]["basis"]
+
+
+def test_tempest_bells_shockwaves_reach_the_boss_only_while_it_stays_by_the_bell():
+    builder = ("Quarterstaff Strike", 2.0, 100.0, True)
+    still = models.tempest_bell_model(0.19, 1.1, builder, 98.6, 23.5, 6.0, [])
+    moved = models.tempest_bell_model(0.19, 1.1, builder, 98.6, 23.5, 6.0, [], boss=BOSS)
+    strikes = 2.0 * (1 - 0.19 / 1.1)
+    per_bell = min(10, 6.0 / 0.3)
+    waves = min(strikes, 0.19 * per_bell)
+    t = min((waves / 0.19) / min(strikes, 1 / 0.3), 6.0)
+    stay = bosses.stay_share(BOSS, 2.6, t)[0]
+    assert 0 < stay < 1
+    assert moved[0][0]["value"] == pytest.approx(still[0][0]["value"] * stay, rel=1e-3)
+    assert "the one rule" in moved[1][0]["basis"]

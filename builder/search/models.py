@@ -8775,6 +8775,12 @@ TEMPEST_BELL = "Tempest Bell"
 BELL_LIMIT_STAT = "bell_hit_limit"
 BELL_LIMIT_BASE = 10.0  # (TempestBellPlayer's bell_hit_limit)
 BELL_WAVE_EVERY = 0.3  # s (bell_shockwave_cooldown_ms 300)
+# (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; an OVERCOUNT) The Bell lies where it was dropped (at the
+# boss); its shockwaves reach the boss only while it stays within the shockwave's radius (PoB's Shockwave set
+# AreaOfEffectRadius, else BELL_WAVE_RADIUS) over the time a Bell's shockwaves take (its shockwaves / the Strikes a second
+# that make them, at most its Duration): x bosses.stay_share(that radius, that time). Rows: the boss standing still (the
+# old reading), every move its mean length.
+BELL_WAVE_RADIUS = 2.6  # m (the helper's read of the Shockwave set, MECHB116; PoB's radius first)
 BELL_RAMP_STAT = "tempest_bell_damage_+%_final_per_time_hit"  # (MECHB61: the quality's per-Hit ramp)
 BELL_EXTRA_HITS = re.compile(r"^Tempest Bells are destroyed after an additional (\d+) Hits?$", re.I)
 # (MECHB67; RESEARCH63 R63-3, MEDIUM-HIGH, the manager 20:43, GEM44's question on example build 20) The Ailments on the
@@ -8842,9 +8848,10 @@ def bell_ailment_bonus(ailments: dict | None, n: float, gap: float) -> tuple[flo
 
 def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, float, bool] | None,
                        impact: float, wave: float, duration: float, texts: list[str], limit: float = 0.0,
-                       allowed: float = 1.0, ramp: float = 0.0, ailments: dict | None = None
-                       ) -> tuple[list[dict], list[dict]]:
-    """Tempest Bell's shockwaves on the boss (see above). `bells`: Bells a second (the Combo cut); `at_will`: PoB's
+                       allowed: float = 1.0, ramp: float = 0.0, ailments: dict | None = None,
+                       boss: dict | None = None, wave_radius: float = 0.0) -> tuple[list[dict], list[dict]]:
+    """Tempest Bell's shockwaves on the boss (see above). `boss` / `wave_radius` (MECHB116): the boss for its moves
+    and the shockwave's radius (m; 0: BELL_WAVE_RADIUS); no boss: it stays by the Bell. `bells`: Bells a second (the Combo cut); `at_will`: PoB's
     Speed; `builder`: (name, uses a second, HitChance %, has the Area type) of the Combo builder; `impact` / `wave`: the
     Impact's and the Shockwave's AverageDamage; `duration`: the Bell's (s); `limit`: its bell_hit_limit (0: the base 10);
     `allowed`: the gem's Bell limit (the all-Bells row only); `ramp`: its % more a Hit the Bell has taken (quality);
@@ -8864,6 +8871,18 @@ def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, 
     waves = min(fed, bells * per_bell)
     aimed = min(landed, bells * per_bell)  # (the row: Strikes aimed at the Bell; what they'd cost in Combo not read)
     n = waves / bells
+    b_stay, b_how = 1.0, ""
+    if boss is not None and waves > 0:  # (MECHB116: the boss walks away from the Bell)
+        b_radius = wave_radius if wave_radius > 0 else BELL_WAVE_RADIUS
+        b_time = n / min(fed, 1 / BELL_WAVE_EVERY) if fed > 0 else 0.0
+        b_time = min(b_time, duration) if duration > 0 else b_time
+        if b_time > 0:
+            b_stay, b_still = bosses.stay_share(boss, b_radius, b_time)
+            b_fixed = bosses.stay_share(boss, b_radius, b_time, moves="fixed")[0]
+            b_how = (f"; a Bell's {n:.2f} shockwaves take {b_time:.2f} s and the boss stays within their {b_radius:.2f} m "
+                     f"{b_still} (MECHB116, the one rule): x{b_stay:.3f} on them (rows: the boss standing still x1; "
+                     f"every move its mean length x{b_fixed:.3f})")
+            waves *= b_stay
     plain = wave
     add, add_row, ail_words = bell_ailment_bonus(ailments, n, 1 / fed if fed > 0 else 0.0)  # (MECHB67: R63-3)
     wave = wave + add
@@ -8885,7 +8904,7 @@ def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, 
              + ")"
              + (f" x{lift:.3f} (the quality's {ramp:g}% more a Hit the Bell has taken, over its {n:.2f} shockwaves; "
                 f"counting the Hit that makes it, x{lift + ramp / 100 * (1 if n > 0 else 0):.3f})" if ramp > 0 else "")
-             + f" beside the Impact's {bells:.3f} x {impact:.1f}: x{factor:.3f}. "
+             + f"{b_how} beside the Impact's {bells:.3f} x {impact:.1f}: x{factor:.3f}. "
              f"Rows: Strikes don't reach the Bell x1; every Strike aimed at the Bell x{1 + aimed * wave / (bells * impact):.3f} "
              f"(their Combo lost not counted); one Strike hitting every Bell alive ({alive:.2f} of at most {allowed:g}; "
              f"R55-2, LOW: one untested guide) x{1 + every * wave / (bells * impact):.3f}. Not counted: other "

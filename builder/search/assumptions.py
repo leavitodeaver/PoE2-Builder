@@ -10586,6 +10586,7 @@ class Assumptions:
         useRates row, the Impact / Shockwave sets' AverageDamage and the Bell's duration (setRates)."""
         import re
 
+        from builder.search import bosses as bell_bosses  # (MECHB116)
         from builder.search.usage import Usage
 
         build = self.build
@@ -10628,7 +10629,12 @@ class Assumptions:
         return models.tempest_bell_model(bells, at_will, builder, impact, wave, duration, texts,
                                          allowed=number(level.get("base_number_of_tempest_bells_allowed")) or 1.0,
                                          ramp=number(level.get(models.BELL_RAMP_STAT)),  # (MECHB61: quality's ramp)
-                                         ailments=ailments)
+                                         ailments=ailments,
+                                         boss={"_boss": getattr(getattr(build.ctx, "request", None), "boss", None)
+                                               or bell_bosses.DEFAULT,
+                                               bell_bosses.HELD_INPUT: getattr(build, "boss_held", None)},
+                                         wave_radius=number((sets.get("Shockwave") or {}).get("AreaOfEffectRadius")) / 10)
+        # (MECHB116: the one rule, the boss walking away from the Bell)
 
 
     def combo_feed(self, builder: str, share: float) -> tuple[str, float, str] | None:

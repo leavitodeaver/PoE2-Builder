@@ -84,3 +84,16 @@
     (4151b8a3, master). Rows: boss still (the old reading), every move its mean length.
   sources: ["builder/search/models.py (hailstorm_rounds_model's boss_moves)", "builder/search/assumptions.py (its call)"]
   status: proposed
+
+- id: model-mechb116-tempest-bell-stay
+  title: "Tempest Bell's shockwaves reach the boss only while it stays within their radius of the Bell, over the time a Bell's shockwaves take: x bosses.stay_share(the shockwave radius, that time) (an OVERCOUNT: the Bell was taken to lie at the boss all its life)"
+  kind: model
+  model: tempest_bell_model
+  stats: ["bell_shockwave_cooldown_ms", "base_skill_effect_duration"]
+  skill: ["Tempest Bell"]
+  confidence: LOW
+  notes: >-
+    Time = a Bell's shockwaves / min(the Strikes a second that make them, 1 / 0.3 s), at most the Bell's Duration;
+    radius PoB's Shockwave set AreaOfEffectRadius, else 2.6 m. Rows: boss still (the old reading), every move its mean length.
+  sources: ["builder/search/models.py (BELL_WAVE_RADIUS, tempest_bell_model)", "builder/search/assumptions.py (tempest_bell_shockwaves)"]
+  status: proposed
