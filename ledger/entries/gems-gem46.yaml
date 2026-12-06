@@ -42,7 +42,8 @@
     cloud Poison's DPS (PoB's Poison Cloud set, per stack) x the plants by the boss (min(Limit, plants a second x their
     duration)) x the share of the fight a cloud covers them (clouds a second x a cloud's life), for the build's Gas Arrow
     / Gas Grenade; an added source. No cloud source: 0 with a note. Rows: up to the Poison limit on the plant; scaled again
-    by the vines' modifiers; a cap at the visual maximum (all UNVERIFIED). Not read: the Sniper's clouds, Decompose, cloud
+    by the vines' modifiers (both UNVERIFIED); poison_vine_arrow_visual_max_poison is a visual scale, not a cap (GEM76:
+    RESEARCH98 R98-7, MEDIUM; the row that used it as a cap is gone). Not read: the Sniper's clouds, Decompose, cloud
     supports. PoB maps nothing to the stat (act_dex.lua 10185-10345). Probe POE2T9722 (scratch/gem46/probe_vine.log; a level-90
     Gas Arrow skeleton + Vine Arrow 20 in Full DPS): one cloud Poison 41 DPS, the cloud over the plant all fight; pressed
     once per its 8 s plant (the press model's rate): 1 plant, 59.0 -> 78.1 (+21); pressed 0.25 a second by hand: 2 plants,

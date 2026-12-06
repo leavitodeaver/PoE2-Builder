@@ -18118,7 +18118,9 @@ def added_total(mods: list[dict]) -> float:
 # clouds a second x a cloud's life) for the build's Gas Arrow / Gas Grenade (main, or pressed at the search's rate;
 # the best one). (GEM48, R67-1) a cloud's Poisons cover 2 s x its applications, not its life: c = min(1, clouds a second x
 # cloud_cover(its life)), 8.0 s for a 7.02 s cloud (x1.14 where c < 1), 4.0 s for a base 4 s one (no change). Headline: one Poison on the plant (R63-2: "only 1 stack", Dec 2024, hedged); rows: up to the build's
-# Poison limit, scaled again by the vines' own modifiers (UNVERIFIED), capped at the visual maximum (UNVERIFIED). No cloud
+# Poison limit, scaled again by the vines' own modifiers (UNVERIFIED); poison_vine_arrow_visual_max_poison is no cap
+# (GEM76: RESEARCH98 R98-7, MEDIUM: a visual scale only, no description, no other user, no cap in the gem text or patch
+# notes; before, the row named it as a cap). No cloud
 # source: 0, with a note (CLAUDE.md: no flat rate). Not read (named): other cloud sources (the Sniper's, Decompose,
 # cloud supports), which would Poison the plant the same way. Counted as an added source (models.added_input, fixed at
 # the resolve). MEDIUM-LOW.
@@ -18167,8 +18169,8 @@ def vine_plant_model(stored: float, limit: float, plants: float, plant_seconds: 
                   + (f"; the plants stay where dropped, the boss within the vines' reach {near_how}: x{near:.3f} "
                      f"(the boss standing still +{still:,.0f}; every move its mean length +{still * near_fixed:,.0f})"
                      if near < 1.0 else "") + f". Rows: up to the Poison limit ({poison_limit:g}) on the plant "
-                  f"+{dps * max(poison_limit, 1.0):,.0f}; scaled again by the vines' modifiers (UNVERIFIED); a cap at the "
-                  "visual maximum (UNVERIFIED)"),
+                  f"+{dps * max(poison_limit, 1.0):,.0f}; scaled again by the vines' modifiers (UNVERIFIED) (its "
+                  "'visual max poison' stat is a visual scale only, no cap: RESEARCH98 R98-7, MEDIUM)"),
         "play": f"drop Vine Arrow inside your {name} cloud at the boss and keep the cloud over it"}]
 
 
