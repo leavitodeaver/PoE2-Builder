@@ -10674,6 +10674,30 @@ def socketless_group(group: dict | None) -> bool:
     return bool(group) and any(not g.get("support") and g.get("name") in SOCKETLESS_SKILLS
                                for g in group.get("gems") or [])
 
+# (GEM71; an UNDERCOUNT) Freezing Mark: "Marked enemy becomes Frozen when Hit while Primed for Freeze" (active_skill_show_
+# freeze_range_from_freezing_mark on FreezingMarkPlayer's Mark set, game 26650308; freezing_mark.csd; poe2db Freezing_Mark,
+# 5 Dec 2026: a live line of today's skill, after "Hits against Marked enemy cause N% more Freeze buildup"). The 0.4.0
+# rework (patch notes: the explosion became the Cold buff) left the effect on this DISPLAY stat: the old
+# has_freeze_cull_from_freezing_mark has no carrier, which is why conditions.PRIMED_FREEZE_SKILLS (MECH97 / GEM56's
+# "complete" list, checked by has_freeze_cull only) missed it. PoB maps the stat to a Dummy. So on a marked Unique boss
+# EVERY Hit of the build Freezes it once its bar is at 70% (KeywordPopups PrimedFreeze): Primed-Freeze uses a second =
+# the build's hits on the boss, while the Mark is on it. The Mark is Consumed by the Freeze (ActiveSkills freezing_mark),
+# so the play re-marks after each Freeze (headline, MEDIUM: one press per Freeze, cheap beside a 6-14 s Freeze cycle);
+# share of Freezes marked = min(1, Mark uses a second x the 14 s x6 window, AILMENT_REPEAT's), LOW; no Mark use: 0.
+FREEZING_MARK = "Freezing Mark"
+FREEZING_MARK_PRIMED_STAT = "active_skill_show_freeze_range_from_freezing_mark"
+
+
+def freezing_mark_primed(hits: float, mark_rate: float, window: float = 14.0) -> tuple[float, str]:
+    """(GEM71) (Primed-Freeze uses a second for models.primed_refill, how) from Freezing Mark: the build's `hits` a second
+    on the boss while it is Marked, x the share of Freeze cycles the Mark (used `mark_rate` a second) is back on."""
+    if hits <= 0 or mark_rate <= 0:
+        return 0.0, "Freezing Mark: no Mark use or no hits, so no Primed Freeze from it"
+    share = min(1.0, mark_rate * window)
+    return hits * share, (f"Freezing Mark: every Hit Freezes the Marked boss once Primed (70%): {hits:.3g} hits/s x "
+                          f"{share:.0%} of Freeze cycles Marked ({mark_rate:.3g} Marks/s, re-marked after each Freeze "
+                          f"Consumes it; MEDIUM)")
+
 
 def ember_fusillades_a_second(main: Skill | None, stats: dict) -> tuple[float, str]:
     """(Fusillades a second, how) at ember_fusillade_model's rhythm (k casts to the cap, then the wait), for the share

@@ -47,3 +47,45 @@
             "https://poe2db.tw/us/Smash_to_Smithereens (5 Dec 2026)"]
   test_in_game: "Not needed: the game shows no socket on the skill."
   status: proposed
+
+- id: model-read-gem71-righteous-descent-no-cooldown-empowered
+  title: "Righteous Descent's Empowered leap 'Does not consume a Cooldown Use' (models.descent_fragments_share, GEM10 / GEM28)"
+  kind: model
+  model: descent_fragments_share
+  stats: ["display_no_cooldown_use_if_empowered"]
+  skill: [Righteous Descent]
+  confidence: MEDIUM
+  notes: >-
+    RighteousDescentPlayerBoosted (game 26650308; one stat set, no Mods / PassiveSkills by stat index): "Does not consume a
+    Cooldown Use" (righteous_descent_statset_1); ActiveSkills: "This skill does not use up its Cooldown when empowered".
+    PoB maps the flag to nothing and uses the Empowered set once per cooldown (probe POE2T2069). descent_fragments_share
+    already scores the Empowered leaps at the build's Fragment of Divinity rate, off the cooldown (more = rate / PoB's
+    once-per-cooldown Speed - 1), which is this flag's meaning. A link only; no number changes.
+  sources: ["builder/search/models.py (descent_fragments_share, descent_fragment_rate)",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/righteous_descent_statset_1.lua"]
+  test_in_game: "Not needed (covered by GEM10's test)."
+  status: proposed
+
+- id: model-gem71-freezing-mark-primed-freeze
+  title: "Freezing Mark: the Marked boss is Frozen by any Hit once Primed for Freeze (70% on a Unique): every hit is a Primed-Freeze use while Marked (PoB: a Dummy; our Primed-Freeze list missed it: an UNDERCOUNT)"
+  kind: model
+  model: freezing_mark_primed
+  stats: ["active_skill_show_freeze_range_from_freezing_mark"]
+  skill: [Freezing Mark]
+  confidence: MEDIUM
+  notes: >-
+    FreezingMarkPlayer's Mark set (game 26650308; vendored PoB act_int.lua: statMap Dummy) carries the stat, text "Marked
+    enemy becomes Frozen when Hit while Primed for Freeze" (freezing_mark.csd); poe2db Freezing_Mark (5 Dec 2026) shows it
+    as a live line beside the Freeze-buildup more. Patch 0.4.0 replaced the explosion with the Cold buff; the old
+    has_freeze_cull_from_freezing_mark has no carrier, so conditions.PRIMED_FREEZE_SKILLS (checked by has_freeze_cull
+    alone) missed this display-stat form. KeywordPopups PrimedFreeze: Unique 70%. models.freezing_mark_primed: the build's
+    hits a second on the boss x the share of Freeze cycles Marked (min(1, Mark uses/s x 14 s); the Freeze Consumes the
+    Mark, so the play re-marks after each Freeze), handed to models.primed_refill as Primed-Freeze uses. WAITS HOOK: one
+    addition in MECH-A's Conditions._primed_freeze (routed by GEM71). Moves Freezing Mark builds that Freeze the boss
+    (more Freezes: every Frozen reader, the Mark's Cold buff). UNVERIFIED whether the Mark's own "more Freeze buildup"
+    hits count first (they do in PoB through the curse's FreezeBuildup MORE).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (FreezingMarkPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/freezing_mark.lua",
+            "https://poe2db.tw/us/Freezing_Mark (5 Dec 2026)", "patch notes 0.4.0 (Freezing Mark)"]
+  test_in_game: "Mark a map boss, build it past 70% Freeze buildup, then hit it once with a weak hit: it Freezes."
+  status: proposed

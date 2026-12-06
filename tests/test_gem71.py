@@ -148,3 +148,20 @@ def test_socketless_group_names_smash_to_smithereens_groups_only():
     assert models.socketless_group(smash)
     assert not models.socketless_group({"gems": [{"name": "Boneshatter", "support": False}]})
     assert not models.socketless_group(None)
+
+
+def test_freezing_mark_makes_every_hit_a_primed_freeze_use_while_marked():
+    rate, how = models.freezing_mark_primed(5.0, 0.2)
+    assert rate == 5.0 and "re-marked" in how
+    rate, _ = models.freezing_mark_primed(5.0, 1 / 28)  # a Mark every 28 s: half the 14 s windows
+    assert abs(rate - 2.5) < 1e-9
+    assert models.freezing_mark_primed(5.0, 0.0)[0] == 0.0
+    # into primed_refill: a 10 s refill with a hit every 0.2 s Freezes 0.1 s (on average) after the bar reaches 70%
+    assert abs(models.primed_refill(10.0, 5.0) - 7.1) < 1e-9
+
+
+def test_freezing_mark_primed_line_is_on_its_vendored_set():
+    text = (ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Skills" / "act_int.lua").read_text(encoding="utf8")
+    block = text[text.index('skills["FreezingMarkPlayer"]'):]
+    block = block[:block.index("\nskills[")]
+    assert f'"{models.FREEZING_MARK_PRIMED_STAT}"' in block and 'name = "Freezing Mark"' in block
