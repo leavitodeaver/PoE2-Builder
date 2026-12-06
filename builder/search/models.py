@@ -44440,7 +44440,11 @@ LIFE_SPLIT_ENTRY = "model-mechc99-ward-life-split"
 # Caveats checked (Life-cost sources, by meaning: grep "LifeCost" / "life cost" in models.py / assumptions.py and PoB's
 # cost path): Blood Magic, Life-cost supports and corrupted gems' Mana-to-Life costs all reach PoB's LifeCost and so
 # LifePerSecondCost for the main skill; read. Side groups' Life costs (a curse or warcry under Blood Magic): not in that
-# stat, NOT taken off (a labelled gap, LOW). Citaqualotl's / Demon Stitcher's sacrifices: still not taken off (above).
+# stat, NOT taken off (a labelled gap, LOW). Citaqualotl's Thesis' and Demon Stitcher's sacrifices are taken off too
+# (recovery.life_sacrifice_spend, read as life_mana_income charges them: a roll every DODGE_EVERY s, the main Spell's
+# casts at its share of the fight; Assumptions._other_sacrifice_spend), so the note above's 'still not taken off' is
+# closed. Caveat: DODGE_EVERY is the 7 Nov flat roll rate life_mana_income still uses; THE USER's 30 Nov card ties
+# defensive rolls to the boss's attacks (a lead for that reader, both kept consistent here).
 LIFE_COST_SPLIT = "Life costs off the Ward Life budget (MECHC100)"
 
 

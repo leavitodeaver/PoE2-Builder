@@ -12357,7 +12357,7 @@ class Assumptions:
         stuns, stuns_how = models.stun_rate(pools, melee) if kalguur is not None else (0.0, "")
         regen, pool = number(pools.get("WardRegenRecovery")), number(pools.get("Ward"))
         feeds = self.ward_feeds(texts, main, uses, mods, skills)  # (MECHB14: charms, Life flasks, Life sacrificed on Attack)
-        feeds, budget, split = self.ward_life_split(skills, texts, feeds)  # (MECHC99, A60-42: one Life budget)
+        feeds, budget, split = self.ward_life_split(skills, texts, feeds, main)  # (MECHC99, A60-42: one Life budget)
         income, parts, unread = models.ward_income(
             regen, pool, texts, kalguur=kalguur, stuns=stuns, stuns_how=stuns_how,
             kills=(number(kills[0]), number(kills[1])), on_block=number(pools.get("WardOnBlock")),
@@ -12462,7 +12462,8 @@ class Assumptions:
                 best = (each, why + ("; LOW" if low else ""))
         return recovery_mod.devour_life(value, *best)
 
-    def ward_life_split(self, skills: list[dict], texts: list[str], feeds: dict) -> tuple[dict, float | None, str]:
+    def ward_life_split(self, skills: list[dict], texts: list[str], feeds: dict, main: str | None = None
+                        ) -> tuple[dict, float | None, str]:
         """(MECHC99, AUDIT60 A60-42; models.LIFE_SPLIT_ENTRY's note) The Life a second the build recovers, less the Life
         its skills already sacrifice on use (GEM30's build.sacrifice_life, set by Assumptions.models before the Ward
         readers run), is what Animus Exchange and "Sacrifice ... when you Attack" can spend; when they would spend more,
@@ -12485,6 +12486,8 @@ class Assumptions:
         used, used_how = tuple(getattr(build, "sacrifice_life", None) or (0.0, ""))[:2]
         used = max(number(used), 0.0)
         costs = self._life_cost_spend()  # (MECHC100: Life paid as skill costs, LIFE_COST_SPLIT's note)
+        other, other_how = self._other_sacrifice_spend(texts, main)  # (MECHC100: Citaqualotl / Demon Stitcher)
+        costs += other
         left = max(recovery - used - costs, 0.0)
         demands = {k: v for k, v in (("animus", animus), ("attack", attack)) if v > 0}
         if sum(demands.values()) <= left or len(demands) == 1 and used + costs <= 0:
@@ -12495,13 +12498,32 @@ class Assumptions:
         how = (f"one Life budget for the Ward sources that sacrifice Life (A60-42): {spends}, but the build recovers "
                f"{recovery:,.0f}/s" + (f", {used:,.0f}/s of it already sacrificed on skill use ({used_how})" if used > 0
                                        else "")
-               + (f", {costs:,.0f}/s of it paid as the main skill's Life cost (PoB's LifePerSecondCost; side skills' "
-                  "Life costs not read, LOW)" if costs > 0 else "")
+               + (f", {costs - other:,.0f}/s of it paid as the main skill's Life cost (PoB's LifePerSecondCost; side "
+                  "skills' Life costs not read, LOW)" if costs - other > 0 else "")
+               + (f", {other_how}" if other > 0 else "")
                + ": " + " / ".join(f"{budgets[k]:,.0f}" for k in demands) + " Life/s"
                + (" split by what each would spend" if len(demands) > 1 else "")
                + " (MEDIUM-LOW; the whole recovery for each was the old reading, an OVERCOUNT)")
         out = {**feeds, "life_recovery": budgets["attack"]} if "attack" in budgets else feeds
         return out, budgets.get("animus"), how
+
+    def _other_sacrifice_spend(self, texts: list[str], main: str | None) -> tuple[float, str]:
+        """(MECHC100) Life a second Citaqualotl's Thesis and Demon Stitcher sacrifice (recovery.life_sacrifice_spend,
+        read as life_mana_income charges them: a Dodge Roll every models.DODGE_EVERY s; the main skill's casts at its
+        share of the fight when it is a Spell); nothing for a stand-in build or without the lines."""
+        if not any(recovery_mod.CITAQUALOTL_GUARD.match(t.strip()) or recovery_mod.STITCHER_ES.match(t.strip())
+                   for t in texts):
+            return 0.0, ""
+        build = self.build
+        if getattr(build, "call", None) is None:
+            return 0.0, ""
+        try:
+            stats = build.call("stats", fields=["Life", "Speed"])
+            spell = main is not None and "Spell" in skill_types_of(build.ctx, main)
+            casts = number(stats.get("Speed")) * main_time_share(build, SimpleNamespace(name=main)) if spell else 0.0
+        except Exception:  # (stats that can't be read: nothing taken off, the reading before MECHC100)
+            return 0.0, ""
+        return recovery_mod.life_sacrifice_spend(texts, number(stats.get("Life")), 1 / models.DODGE_EVERY, casts)
 
     def _life_cost_spend(self) -> float:
         """(MECHC100, models.LIFE_COST_SPLIT's note) The Life a second the main skill pays as its cost (PoB's

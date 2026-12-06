@@ -3560,6 +3560,23 @@ def life_sacrifice_income(income: "Income", texts: list[str], life: float, rolls
                         "casts not read)")
 
 
+def life_sacrifice_spend(texts: list[str], life: float, rolls: float, casts: float = 0.0) -> tuple[float, str]:
+    """(MECHC100, models.LIFE_COST_SPLIT's note) The Life a second Citaqualotl's Thesis (a Dodge Roll's sacrifice) and
+    Demon Stitcher (a Spell cast's) take, as life_sacrifice_income charges them, and how; (0, "") without the lines."""
+    parts, total = [], 0.0
+    pct = sum(float(m.group(1)) for t in texts if (m := CITAQUALOTL_GUARD.match(t.strip())))
+    drain = pct / 100 * max(life, 0.0) * max(rolls, 0.0)
+    if drain > 0:
+        total += drain
+        parts.append(f"{drain:,.0f}/s for Guard on Dodge Roll (Citaqualotl's Thesis)")
+    pct = sum(float(m.group(1)) for t in texts if (m := STITCHER_ES.match(t.strip())))
+    moved = pct / 100 * max(life, 0.0) * max(casts, 0.0)
+    if moved > 0:
+        total += moved
+        parts.append(f"{moved:,.0f}/s for Energy Shield on Spell casts (Demon Stitcher)")
+    return total, ", ".join(parts)
+
+
 COMBO_GUARD = re.compile(r"^Gain (\d+(?:\.\d+)?) Guard for (\d+(?:\.\d+)?) seconds per Combo expended when using Skills$",
                          re.I)
 WARD_END_GUARD = re.compile(r"^Gain Guard equal to Current Runic Ward for (\d+(?:\.\d+)?) seconds when Effect ends$", re.I)

@@ -181,3 +181,24 @@ def test_life_costs_come_off_the_ward_budget(monkeypatch):
         raise RuntimeError("no engine")
     monkeypatch.setattr(_Build, "call", staticmethod(broken), raising=False)
     assert a.ward_life_split([], [SAC], feeds) == (feeds, None, "")
+
+
+# MECHC100: Citaqualotl's Thesis' Dodge Roll sacrifice and Demon Stitcher's per-cast sacrifice come off it too
+def test_other_life_sacrifices_come_off_the_ward_budget(monkeypatch):
+    from builder.search import recovery
+    cita = "Sacrifice 5% of maximum Life to gain that much Guard when you Dodge Roll"
+    stitch = "Sacrifice 2% of maximum Life to gain that much Energy Shield when you Cast a Spell"
+    assert recovery.life_sacrifice_spend([cita], 2000.0, 0.5) == (pytest.approx(50.0), "50/s for Guard on Dodge Roll (Citaqualotl's Thesis)")
+    total, how = recovery.life_sacrifice_spend([cita, stitch], 2000.0, 0.5, casts=2.0)
+    assert total == pytest.approx(130.0) and "Demon Stitcher" in how
+    assert recovery.life_sacrifice_spend(["nothing"], 2000.0, 0.5, 2.0) == (0.0, "")
+    feeds = {"attacks": 2.0, "life": 2000.0, "life_recovery": 500.0}
+    a = _assumptions(monkeypatch, None)  # the Attack sacrifice alone (800 Life/s wanted)
+    monkeypatch.setattr(_Build, "call", staticmethod(lambda kind, fields=(): {"LifePerSecondCost": 0.0, "Life": 2000.0,
+                                                                              "Speed": 2.0}), raising=False)
+    out, budget, how = a.ward_life_split([], [SAC, cita], feeds)  # no main skill: Citaqualotl only, a roll every 2 s
+    rolls = 1 / models.DODGE_EVERY
+    assert out["life_recovery"] == pytest.approx(500.0 - 0.05 * 2000.0 * rolls)
+    assert "Citaqualotl's Thesis" in how and "Life cost" not in how
+    # the lines absent: the Life-cost reading alone (none here), unchanged for a single source
+    assert a.ward_life_split([], [SAC], feeds) == (feeds, None, "")
