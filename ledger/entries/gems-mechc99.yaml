@@ -37,3 +37,28 @@
   sources: ["builder/search/models.py (BEAST_CORPSE_MOD, BEAST_CORPSE_ENTRY, beast_corpse_dps)",
             "builder/search/assumptions.py (beast_corpse_line)", "builder/data/beast_mods.json (MonsterCorpseExploder1)"]
   status: proposed
+
+- id: model-mechc99-beast-abyss-objects
+  title: "Three Abyss beast mods left at 0 with their numbers: Bubonic Trail (labelled 'Shocked Ground Trail'), Lithomantic Runes ('Flame Beacon'), Crystalline Barrier ('Abyssal Crystal Mine Wall')"
+  kind: model
+  model: models
+  skill: [Tamed Companion]
+  confidence: LOW
+  notes: >-
+    (MECHC99; the coverage ranking's open beast templates, each kind "object", read as 0 by BEAST1's model.) The labels
+    are the game's ModType names, which these Abyss mods share with older mods (MonsterAbyssPustuleGround1's ModType is
+    the Shocked Ground Trail one, but its plate is "Bubonic Trail" and it lays no Shocked Ground (checked: its two daemon rows: GeometryAttack ground null, no shocked_ground stat; poe2db UNVERIFIED): the real Shocked
+    Ground Trail, MonsterShockedGroundTrail1, is BEAST2's "ground" kind, counted). All three carry spawn weight 0 on
+    every tag (builder/data/beast_mods.json "spawn": [["default", 0]]), so beast_pool_ids never offers them (checked: its filter beast_spawn_weight(...) > 0, models.py ~34778): only a
+    beast the request names (or an Abyss encounter's rare, UNVERIFIED how they roll there) carries one. Numbers kept at
+    0 (CLAUDE.md: no source for the rate, 0 with a note), with their size: Bubonic Trail's pustules 8-13 Physical a
+    burst (50% Poison chance), how often the trail drops one and whether the boss sets them off is in the object file
+    PustuleGroundSpawner, not read (UNVERIFIED; BEAST10's R94 found such spawn rates only server-side): even one a
+    0.1 s on the boss is ~100 a second. Lithomantic Runes: its player twin's helper (AbyssalRunesSpawner) lists no skill
+    or stat in the catalog: nothing to read. Crystalline Barrier: a wall of crystal mines every 15 s (its 15 s
+    cooldown), each mine 218-327 Physical in 1.9 m; the mine count and whether the boss sets more than one off aren't in
+    the data: one mine a wall on the boss would be ~18 a second (a lower bound, not counted: the boss setting mines off
+    at all is UNVERIFIED). Each well under 0.1% of a boss build's DPS.
+  sources: ["builder/data/beast_mods.json (MonsterAbyssPustuleGround1, MonsterAbyssFactionRunes, MonsterAbyssalCrystalMineWall1)",
+            "builder/search/models.py (beast_mod_lines' object kind, beast_pool_ids)"]
+  status: proposed
