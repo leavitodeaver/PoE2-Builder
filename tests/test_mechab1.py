@@ -163,3 +163,17 @@ def test_empires_grasp_sunders_the_fully_broken_boss_on_each_knockback():
     assert mecha2.knockback_sunders(["Now grants Sundered Armour on Knocking back enemies with Fully Broken Armour"],
                                     1.0, 100.0)[0] == pytest.approx(1.0)  # (the note's own wording)
     assert mecha2.knockback_sunders(["Knockback direction is reversed"], 2.0, 100.0) == (0.0, "")
+
+
+def test_myris_uxors_executioner_raises_the_cull_threshold_and_low_life_damage():
+    """1.0.0 line 462: "the Executioner Buff, which grants 100% increased Culling Strike Threshold as well as damage
+    against enemies on low life"."""
+    from builder.search import mecha2
+
+    mods, notes = mecha2.executioner_mods(["Grants the Executioner Buff, which grants 100% increased Culling Strike "
+                                           "Threshold and 100% increased Damage against Enemies on Low Life"])
+    assert mods == [models.raw_mod("CullPercent", "INC", 100.0),
+                    models.raw_mod("Damage", "INC", 100.0, enemy_condition="LowLife")]
+    assert "RE-CHECK at 1.0" in notes[0]["confidence"]
+    assert mecha2.executioner_mods(["40% increased Damage with Hits against Enemies that are on Low Life"]) == ([], [])
+    assert mecha2.executioner_mods(["Executioner's Guillotine"]) == ([], [])

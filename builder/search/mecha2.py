@@ -227,3 +227,32 @@ def knockback_sunders(texts: list[str], hits: float, knockback_pct: float) -> tu
     return rate, (f"Empire's Grasp: Sundered Armour on each knockback of the Fully Broken boss ({chance:.0%} knockback "
                   f"chance x the main skill's {number(hits):.2f} hits/s" + ("" if chance > 0 else
                   "; the build has no knockback chance: 0") + ")")
+
+
+# Myris Uxor's Executioner (1.0.0 lines 461-462; an UNDERCOUNT): "Now grants the Executioner Buff, which grants 100%
+# increased Culling Strike Threshold as well as damage against enemies on low life." poe2db 8 Dec has no number for the
+# buff's damage part (Executioner / Guillotine pages: the Guillotine's "gain Executioner for 20 seconds on Killing Blow";
+# the old vaal_cleave_executioner_buff's stats are Cleave's): best judgment (MEDIUM-LOW, RE-CHECK at 1.0): the note's
+# "100% increased" covers both, so 100% increased Damage against Enemies on Low Life; the buff held all fight while the
+# helmet is worn (the item "grants" it; no trigger named). Rows: the damage part at 50% (if smaller) is said in the note,
+# not scored. Applied as PoB mods: CullPercent INC (as Fear Incarnate's, conditions.FEAR_EFFECT: the boss's Cull threshold
+# from bosses.cull_threshold / PoB's CullMultiplier) and Damage INC under the enemy's LowLife condition (PoB's
+# conditionEnemyLowLife box, which Search.weigh_life weighs at the boss's Low Life share once the build has a "low life"
+# line: the item's 1.0 line must name Low Life (FOR COV75), else the damage part stays off, the lower reading).
+EXECUTIONER_LINE = re.compile(r"\b(?:grants?|you have)(?: the)? Executioner\b", re.I)
+EXECUTIONER_CULL_INC = 100.0  # (1.0.0 line 462)
+EXECUTIONER_LOW_LIFE_INC = 100.0  # (best judgment: the note's 100% read as both parts; RE-CHECK at 1.0)
+
+
+def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Myris Uxor's 1.0 Executioner buff (the note above); none without its line."""
+    if not any(EXECUTIONER_LINE.search(t) for t in texts):
+        return [], []
+    return ([models.raw_mod("CullPercent", "INC", EXECUTIONER_CULL_INC),
+             models.raw_mod("Damage", "INC", EXECUTIONER_LOW_LIFE_INC, enemy_condition="LowLife")],
+            [{"label": "Executioner (Myris Uxor, 1.0)*",
+              "value": f"{EXECUTIONER_CULL_INC:g}% increased Culling Strike Threshold, {EXECUTIONER_LOW_LIFE_INC:g}% "
+                       "increased Damage against the boss on Low Life",
+              "confidence": "MEDIUM-LOW (1.0.0 line 462; RE-CHECK at 1.0: the damage part's size)",
+              "basis": "the buff held all fight while worn; its damage part read as the note's 100% (row: 50% if smaller, "
+                       "not scored); the Low Life part weighed at the boss's Low Life share (Search.weigh_life)"}])

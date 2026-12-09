@@ -10618,6 +10618,8 @@ class Assumptions:
             light_ignite_mods, light_ignite_notes = mecha2.light_radius_ignite_mods(
                 texts, models.number(build.call("stats", fields=["LightRadiusMod"]).get("LightRadiusMod")))
             hand_mods, hand_notes = hand_mods + light_ignite_mods, hand_notes + light_ignite_notes
+        executioner_mods, executioner_notes = mecha2.executioner_mods(texts)  # (R10 MECHAB1, 1.0.0 line 462)
+        hand_mods, hand_notes = hand_mods + executioner_mods, hand_notes + executioner_notes
         if ad_mods := conditions_mod.ailment_duration_mods(texts):  # (R10 MECH146, 1.0.0 lines 547 / 551 / 552)
             hand_mods = hand_mods + ad_mods
             hand_notes = hand_notes + [{
