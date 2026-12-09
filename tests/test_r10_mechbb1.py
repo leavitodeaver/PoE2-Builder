@@ -390,3 +390,37 @@ def test_924_the_05_lockout(rules05):
     main = Skill("Rapid Shot", group=1, attack=True)
     assert models.heat_model(main, {"Speed": 8}, None, [])[0][0]["scale"] < 0
 
+# ---- 1.0.0 lines 852 / 959 / 515: Total Attack Time becomes Added Attack Time (scales with attack speed) ----
+
+def test_852_added_attack_time_scales_with_speed(rules10):
+    from builder.search.models import Skill
+
+    wing = Skill("Wing Blast", group=2, attack=True, attack_time_added=0.3, speed_mult=1.5)
+    mods, notes = models.added_attack_time_1_0(wing)
+    assert mods[0]["name"] == "TotalAttackTime" and mods[0]["value"] == pytest.approx(0.3 / 1.5 - 0.3, abs=1e-3)
+    assert mods[0]["group"] == 2 and "852" in notes[0]["basis"]
+    # Righteous Descent's own line (515): 2 s Total -> 2.5 s Added
+    rd = Skill("Righteous Descent", group=1, attack=True, attack_time_added=2.0, speed_mult=1.6)
+    assert models.added_attack_time_1_0(rd)[0][0]["value"] == pytest.approx(2.5 / 1.6 - 2.0, abs=1e-3)
+    # nothing read (PoB 1.0 data, or no added time), or a spell: nothing
+    assert models.added_attack_time_1_0(Skill("Wing Blast", group=2, attack=True, speed_mult=1.5)) == ([], [])
+    assert models.added_attack_time_1_0(Skill("Comet", group=2, spell=True, attack_time_added=1.0,
+                                              speed_mult=1.5)) == ([], [])
+
+
+def test_959_the_leaps_distance_part_scales_too(rules10):
+    from builder.search.models import Skill
+
+    leap = Skill("Leap Slam", group=1, attack=True, melee=True, attack_time_added=0.65, speed_mult=2.0)
+    mods, notes = models.leap_time_model(leap, 3.0, 1.0, 1.0)
+    assert mods[0]["value"] == pytest.approx(0.5 / 2.0, abs=1e-3) and "959" in notes[0]["basis"]
+
+
+def test_852_the_05_path(rules05):
+    from builder.search.models import Skill
+
+    wing = Skill("Wing Blast", group=2, attack=True, attack_time_added=0.3, speed_mult=1.5)
+    assert models.added_attack_time_1_0(wing) == ([], [])
+    leap = Skill("Leap Slam", group=1, attack=True, melee=True, attack_time_added=0.65, speed_mult=2.0)
+    assert models.leap_time_model(leap, 3.0, 1.0, 1.0)[0][0]["value"] == pytest.approx(0.5)
+

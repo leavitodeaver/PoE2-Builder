@@ -9072,6 +9072,13 @@ class Assumptions:
             dev_mods, dev_notes = models.devour_target_model(found, main, number(row.get("speed")) / (own or 1.0),
                                                              forbidden)
             hand_mods, hand_notes = hand_mods + dev_mods, hand_notes + dev_notes
+        timed_seen = set()
+        for timed in found:  # (R10 MECHBB1, 1.0.0 line 852: Total Attack Time -> Added Attack Time, each group's own)
+            if (timed.name, timed.group) in timed_seen:
+                continue
+            timed_seen.add((timed.name, timed.group))
+            aat_mods, aat_notes = models.added_attack_time_1_0(timed)
+            hand_mods, hand_notes = hand_mods + aat_mods, hand_notes + aat_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))

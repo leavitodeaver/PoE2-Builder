@@ -8317,6 +8317,21 @@ function bridge.activeSkills(args)
 				return list:Sum("BASE", cfg, "TotalCastTime") + list:Sum("BASE", cfg, "TotalAttackTime")
 			end)
 			skills[#skills].totalTimeAdded = ok and added ~= 0 and added or nil
+			-- (R10 MECHBB1; 1.0.0 line 852: Total Attack Time becomes Added Attack Time, which scales with attack speed)
+			-- the attack part alone, without the tool's own assumption lines (models.added_attack_time_1_0 corrects it),
+			-- and the speed multiplier PoB divides the base time by (CalcOffence 2980: round((1 + inc / 100) x more, 2))
+			local okA, attackAdded, speedMult = pcall(function()
+				local list, cfg = activeSkill.skillModList, activeSkill.skillCfg
+				local total = 0
+				for _, entry in ipairs(list:Tabulate("BASE", cfg, "TotalAttackTime")) do
+					if not tostring(entry.mod.source or ""):match("^Assumption:") then
+						total = total + entry.value
+					end
+				end
+				return total, calcLib.mod(list, cfg, "Speed")
+			end)
+			skills[#skills].attackTimeAdded = okA and attackAdded ~= 0 and jsonNumber(attackAdded) or nil
+			skills[#skills].speedMult = okA and attackAdded ~= 0 and jsonNumber(math.floor(speedMult * 100 + 0.5) / 100) or nil
 		end
 		-- (GEM15) "Modifiers to cast speed also affect this skill's cost" (cast_speed_modifiers_apply_to_over_time_cost,
 		-- PoB "Display Only": Bonestorm, Flameblast, Volcano): the skill's raw per-minute costs from its level data (never

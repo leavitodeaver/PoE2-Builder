@@ -362,6 +362,10 @@ class Skill:
     # (MECHB98, MECHC89's find) used from the OTHER weapon set: the game swaps to it on use (patch notes 0.4.0b, 0.5.5);
     # bridge activeSkills swapSet (its group bound to the other set, or a weapon only that set holds)
     swap_set: bool = False
+    # (R10 MECHBB1, 1.0.0 line 852) its TotalAttackTime BASE without the tool's own lines (bridge attackTimeAdded) and
+    # PoB's attack speed multiplier (speedMult): added_attack_time_1_0
+    attack_time_added: float = 0.0
+    speed_mult: float = 0.0
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -377,7 +381,7 @@ class Skill:
                    raw.get("ailmentTotems"), number(raw.get("markDuration")), raw.get("overTimeCost"),
                    number(raw.get("totemLimitOwn")), bool(raw.get("byTotem")), bool(raw.get("projectileAttack")),
                    number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"),
-                   bool(raw.get("swapSet")))
+                   bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")))
 
 
 # (MECH93, an OVERCOUNT before; the manager 07:25, MECHC45's list) AT_MAIN_SHARE: the main skill's share of the fight
@@ -42367,6 +42371,50 @@ LEAP_ENTRY = "model-mechb51-leap-time"
 LEAP_SIDE = os.environ.get("POE2_LEAP_SIDE", "1") != "0"
 
 
+# 1.0 (R10 MECHBB1; 1.0.0 line 852, an UNDERCOUNT before): "Total Attack Time has been removed from all Skills that
+# previously had it, and replaced with Added Attack Time. This allows these skills to gain full benefits from global
+# attack speed modifiers" (R101-5: Added Attack Time scales with attack speed, HIGH). PoB 0.5 times such an attack as
+# base / m + A (CalcOffence 2980, m its attack speed multiplier, A the TotalAttackTime BASE); 1.0 as (base + A') / m, A'
+# the skill's 1.0 added time (A, or the notes' new value: ADDED_ATTACK_TIME_1_0). added_attack_time_1_0 gives the
+# TotalAttackTime BASE that turns the one into the other, A' / m - A, on the skill's own group; PoB's data still 0.5's
+# (A read > 0: once PoB 1.0 moves the stat to an added time, A reads 0 and nothing applies, no double count). m is read
+# with the skill's own config (calcLib.mod Speed, rounded as PoB does), not a weapon pass's: MEDIUM. Not counted, named:
+# the minimum use times (MIN_USE_TIME_1_0; "not expected to be reached by normal builds", the note itself: an OVERCOUNT
+# only past them); Embrace the Fall's base-time rework (line 466); a skill's own other changes in the same line (Hand of
+# Chayula's 100% of base, line 1030; the Mace skills' new added times, line 949 ff.: their rows').
+ADDED_ATTACK_TIME_1_0 = {  # (1.0.0 lines: the new added time where the value changed too)
+    "Righteous Descent": 2.5,  # 515 (was 2 s Total)
+    "Molten Crash": 0.65,  # 419 (was 0.55)
+    "Shattering Spite": 0.45,  # 377 (was 0.35)
+    "Starborn Onslaught": 1.5,  # 529 (was 1.2)
+    "Pounce": 0.35,  # 997 (was 0.2)
+    "Hand of Chayula": 0.5,  # 1030 (was 0.35)
+}
+MIN_USE_TIME_1_0 = {"Leap Slam": 0.65, "Escape Shot": 0.5, "Pounce": 0.5, "Thunderous Leap": 0.7}  # (959/889/997/1019)
+
+
+def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
+    """1.0's Added Attack Time on an attack whose PoB data carries a Total Attack Time (comment above)."""
+    if (skill is None or not rules10.on() or not skill.attack or skill.attack_time_added <= 0
+            or skill.speed_mult <= 0):
+        return [], []
+    old = skill.attack_time_added
+    new = ADDED_ATTACK_TIME_1_0.get(skill.name, old)
+    delta = new / skill.speed_mult - old
+    if abs(delta) < 1e-6:
+        return [], []
+    mods = in_group([raw_mod("TotalAttackTime", "BASE", delta, skill.name, tag="AddedAttackTime10")], skill.group,
+                    {skill.name})
+    floor = MIN_USE_TIME_1_0.get(skill.name)
+    return mods, [{
+        "label": f"{skill.name}: 1.0's Added Attack Time scales with attack speed*", "value": f"{delta:+.3f} s a use",
+        "confidence": "MEDIUM",
+        "basis": (f"1.0.0 line 852: its {old:g} s Total Attack Time is now {new:g} s Added Attack Time"
+                  + ("" if new == old else " (the skill's own line)") + f", divided by its attack speed multiplier "
+                  f"x{skill.speed_mult:.2f} (PoB's, the skill's own config): {new / skill.speed_mult:.3f} s, not {old:g} s"
+                  + (f"; its 1.0 minimum use time {floor:g} s not applied (reached only at extreme speed)" if floor else ""))}]
+
+
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,
                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """The distance-added attack time of a leap skill (see above). `metres` the build's distance to the boss,
@@ -42377,8 +42425,12 @@ def leap_time_model(main: Skill | None, metres: float, melee_metres: float, spee
     beside = metres <= melee_metres + 1e-9
     leap = LEAP_BESIDE_METRES if beside else min(LEAP_FULL_METRES, metres)
 
+    # (R10 MECHBB1; 1.0.0 lines 852 / 959: the distance part is Added Attack Time too, divided by the attack speed
+    # multiplier PoB reads, added_attack_time_1_0's note; none read: as before)
+    per_speed = 1 / main.speed_mult if rules10.on() and main.speed_mult > 0 else 1.0
+
     def added(d: float) -> float:
-        return full * min(1.0, max(d, 0.0) / LEAP_FULL_METRES)
+        return full * min(1.0, max(d, 0.0) / LEAP_FULL_METRES) * per_speed
 
     def kept(d: float) -> str:
         return f"x{1 / (1 + added(d) * speed):.3f}" if speed > 0 else f"+{added(d):.3f} s"
@@ -42393,6 +42445,8 @@ def leap_time_model(main: Skill | None, metres: float, melee_metres: float, spee
                   "RESEARCH42 R42-14), which PoB doesn't read. "
                   + (f"Beside the boss each leap is a short hop: {leap:g} m taken (the middle of R42-14's 0-1 m)"
                      if beside else f"From {metres:g} m each leap covers {leap:g} m")
+                  + (f"; 1.0: Added Attack Time, / x{main.speed_mult:.2f} attack speed (1.0.0 lines 852 / 959)"
+                     if per_speed != 1.0 else "")
                   + f": +{head:.3f} s a use ({kept(leap)} at PoB's {speed:.2f} uses/s); rows: "
                   + "; ".join(f"{d:g} m {kept(d)}" for d in rows)),
         "play": f"Leap from close by: each metre leapt adds {full / LEAP_FULL_METRES:.2f} s to {main.name}."}]
