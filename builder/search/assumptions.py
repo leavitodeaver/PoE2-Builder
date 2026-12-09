@@ -22316,6 +22316,9 @@ class Assumptions:
         choice = choice or self.beast_choices.get(index) or {}
         mid = choice.get("mid") or ((getattr(self, "monster_choices", None) or {}).get(index) or (None, None))[1]
         speed = models.beast_speed(mid, getattr(self, "beast_moves", {}).get(index))
+        # (BEAST13: MECHC99's HOOKS.md line, 1cc16dae now in t170: Shroud Walker's periodic speed on the catch-up)
+        speed *= models.beast_mod_speed(choice.get("mods") or [], set(getattr(getattr(getattr(
+            self.build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ()))[0]
         return models.beast_on_boss(self.beast_boss_stats(), getattr(self, "beast_reaches", {}).get(index), speed)
 
     def beast_alive(self, skill: str | None, group: int | None = None) -> tuple[float, str]:
@@ -22726,6 +22729,7 @@ class Assumptions:
         for c, note in zip(companions, notes):
             lines, how = self.beast_damage_line(c.get("group"), grounds)
             mods += lines
+            mods += self.beast_corpse_line(c, note)  # (BEAST13: MECHC99's HOOKS.md line, 84a9a444 now in t170)
             if how:
                 note["basis"] += ". Its own damage on the boss, added outside PoB (LOW): " + "; ".join(how)
             # (BEAST5, AUDIT53 A53-20 / A53-10) PoB scores the beast's hits as if it were always on the boss: x the share

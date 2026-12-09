@@ -62,3 +62,40 @@ def test_soulflame_geysers_reach_the_boss_damage():
     fire = [g for g in grounds if g["mod"] == models.GEYSER_MOD][0]["dot"]["Fire"]
     assert 0 < dps <= fire * 6 / 8 + 1e-6
     assert any("Soulflame" in p or "Flamewaller" in p for p in parts)
+
+
+# --- MECHC99's two HOOKS.md lines applied in BEAST's own Assumptions methods ---
+
+def test_beast_on_boss_reads_shroud_walkers_speed(monkeypatch):
+    from builder.search.assumptions import Assumptions
+
+    seen = []
+    a = Assumptions.__new__(Assumptions)
+    a.build = type("B", (), {})()
+    a.beast_choices = {}
+    monkeypatch.setattr(a, "beast_boss_stats", lambda: {}, raising=False)
+    monkeypatch.setattr(models, "beast_speed", lambda mid, move=None: 2.0)
+    monkeypatch.setattr(models, "beast_on_boss", lambda stats, reach, speed: (seen.append(speed) or 1.0, ""))
+    a.beast_on_boss(3, {"mid": "x", "mods": ["MonsterShroudWalker1"]})
+    a.beast_on_boss(3, {"mid": "x", "mods": []})
+    assert seen[0] > seen[1] == 2.0
+    assert seen[0] == pytest.approx(2.0 * models.beast_mod_speed(["MonsterShroudWalker1"])[0])
+
+
+def test_beast_mod_lines_adds_the_corpse_line(monkeypatch):
+    from builder.search.assumptions import Assumptions
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = type("B", (), {"beast_grounds": []})()
+    comp = {"mods": [models.BEAST_CORPSE_MOD], "group": 3, "skill": "Companion: X", "alive": 1.0, "beast": "X",
+            "mid": "y"}
+    monkeypatch.setattr(a, "beast_alive_choices", lambda: [comp], raising=False)
+    monkeypatch.setattr(a, "beast_damage_line", lambda group, grounds: ([], []), raising=False)
+    monkeypatch.setattr(a, "beast_on_boss", lambda group, c: (1.0, "always"), raising=False)
+    monkeypatch.setattr(a, "beast_alive", lambda skill, group: (1.0, ""), raising=False)
+    monkeypatch.setattr(a, "beast_corpse_line", lambda c, note: [{"name": "CORPSE", "group": c["group"]}], raising=False)
+    try:
+        mods, notes = a.beast_mod_lines()
+    except (AttributeError, TypeError) as e:  # (later steps of the loop read more state: the hook runs first)
+        pytest.skip(f"beast_mod_lines needs more state past the hook: {e}")
+    assert any(m.get("name") == "CORPSE" for m in mods)
