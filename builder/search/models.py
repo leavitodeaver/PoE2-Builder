@@ -8246,7 +8246,8 @@ def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float
                       f"Life)" if shield > 0 else "") + f": the fight {t_shield + life / dps:.1f} s -> {fight:.1f} s")
 
 
-def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, groups: dict) -> tuple[list[dict], list[dict]]:
+def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
+                      anaemia: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
     """(R10 MECH146) Corrupting Cry under 1.0 (CRY_BLOOD_10's note): its Corrupted Blood a second from each Corrupted Cry
     group's warcries, as added DPS through corrupted_blood_extra; Corrupted Cry's own 0.5 damage zeroed."""
     from builder.search import conditions as conditions_mod
@@ -8274,8 +8275,12 @@ def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, grou
     extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share))
     note = {"label": "Corrupting Cry: Corrupted Blood doubles the boss's Life loss (1.0)*",
             "value": f"+{extra:,.0f} DPS", "confidence": "MEDIUM", "entry": CRY_ENTRY,
+            "cb_inflict": inflict,  # (MECH147: read by twisted_pact_10, one pool on the boss)
             "basis": (f"1.0.0 lines 544 / 1217: {'; '.join(parts)}; {how} (per-level values between 21 and 1,033: "
-                      "geometric, provisional until the 11 Dec game files; no damage of its own)")}
+                      "geometric, provisional until the 11 Dec game files; no damage of its own)"
+                      + (f". Anaemia: 0 under 1.0 (R101-3: no 1.0 text; its 0.5 '+N debuffs' has no meaning for a pool; "
+                         f"RE-CHECK at 1.0; row: if it raises the half-Life cap; 0.5 reading: {anaemia[1]})"
+                         if anaemia[1] else ""))}
     return zero + ([added_input("CorruptedBlood", extra)] if extra > 0 else []), [note]
 
 
@@ -8289,7 +8294,7 @@ def corrupting_cry_model(skills: list[Skill], stats: dict, main: Skill | None, g
     if not cries:
         return [], []
     if rules10.on():  # (R10 MECH146, 1.0.0 lines 544 / 1217: Corrupted Blood reworked; CRY_BLOOD_10's note)
-        return corrupting_cry_10(skills, stats, main, groups)
+        return corrupting_cry_10(skills, stats, main, groups, anaemia)
     rate, parts = 0.0, []
     for index in cries:
         if main is not None and main.group == index:
@@ -17188,6 +17193,50 @@ def twisted_pact_model(parts: list[dict], fight: float | None, cap: float = CRY_
                   + (f"so {added:+,.1f} DPS added to its one" if in_full else f"not scored here, so {added:,.1f} DPS added")),
         "play": (f"Warcry with Paquate's Pact under every {seconds:.3g} s and its 5 stacks a cry climb to the cap: "
                  f"{stacks:.2f} on average; each stack on its own timer: {own:.2f}.")}]
+
+
+# (R10 MECH147; 1.0.0 line 544, R101-3) Twisted Pact under 1.0. Corrupted Blood "now is a debuff that causes additional
+# Life Loss when taking damage": it deals no damage of its own (HIGH, the note), so PoB's 0.5 Corrupted Blood damage over
+# time on Twisted Pact (TriggeredCorruptingCryThreePlayer's dotIsCorruptingBlood; one stack in Full DPS) and GEM25's added
+# stacks are an OVERCOUNT in kind: zeroed. What it inflicts instead: no 1.0 line names Twisted Pact / Paquate's Pact
+# (checked: grep -i "twisted pact|paquate" 1.0.0.md: 0 hits; 1217 reworks Corrupting Cry only). BEST JUDGMENT (LOW,
+# RE-CHECK at 1.0: scratch/manager/r10/recheck/MECH147.md): Twisted Pact is a triggered Corrupting Cry (the game's
+# TriggeredCorruptingCryThreePlayer), so each trigger inflicts Corrupting Cry's 1.0 amount at its warcry's gem level
+# (cry_blood_10, x1.5 on a Unique). Rows: 0 (if it inflicts nothing), and the amount here. Its inflict joins the ONE pool
+# on the boss with Corrupting Cry's (a pool point doubles one point of Life loss, whoever inflicted it): its gain is
+# corrupted_blood_extra(both) - corrupted_blood_extra(the Cry's alone), never a second pool.
+def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
+                    forbidden: set[str] = frozenset()) -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for Twisted Pact under 1.0 (see above): `parts` as twisted_pact_model's (+ "level", its
+    warcry's gem level); `cry_inflict` the Corrupted Blood a second Corrupting Cry already inflicts (its note's
+    cb_inflict)."""
+    zero = [raw_mod("Damage", "MORE", -100, TWISTED_PACT)]
+    if not parts or TWISTED_PACT_ENTRY in forbidden:
+        return 0.0, zero if parts else [], []
+    from builder.search import conditions as conditions_mod
+
+    inflict, where = 0.0, []
+    for p in parts:
+        r, level = max(number(p.get("rate")), 0.0), number(p.get("level"))
+        each = cry_blood_10(level or 20.0) * CRY_BLOOD_UNIQUE_10
+        inflict += r * each
+        where.append(f"{p.get('where')}: {r:.3g}/s x {each:,.0f} (level {level or 20:g}"
+                     + ("" if level else ", not read: 20 taken") + ")")
+    boss = bosses.of(stats)
+    pool = conditions_mod.boss_pool(boss.name)
+    share = bosses.life_share_of_pool(boss.name)
+    dps = number(stats.get("FullDPS"))
+    both, how = corrupted_blood_extra(cry_inflict + inflict, dps, pool * share, pool * (1 - share))
+    alone = corrupted_blood_extra(cry_inflict, dps, pool * share, pool * (1 - share))[0] if cry_inflict > 0 else 0.0
+    added = max(both - alone, 0.0)
+    return added, zero, [{
+        "label": "Paquate's Pact: Twisted Pact's Corrupted Blood (1.0)*", "value": f"+{added:,.0f} DPS",
+        "confidence": "LOW", "entry": TWISTED_PACT_ENTRY,
+        "basis": (f"1.0.0 line 544: Corrupted Blood deals no damage, it doubles the boss's Life loss up to a pool of half "
+                  f"its Life; PoB's 0.5 Twisted Pact damage over time zeroed. Inflicted (BEST JUDGMENT, RE-CHECK at 1.0: "
+                  f"Corrupting Cry's 1.0 amount a trigger, x1.5 on a Unique): {'; '.join(where)}"
+                  + (f"; beside Corrupting Cry's {cry_inflict:,.0f}/s in one pool" if cry_inflict > 0 else "")
+                  + f"; {how}. Row: 0 if Twisted Pact inflicts nothing under 1.0.")}]
 
 
 # Eonyr's Thunder's Voltaic Fulmination (GEM26; an UNDERCOUNT: PoB rates the triggered explosion at Speed 0, so 0 DPS).

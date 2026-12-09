@@ -5723,13 +5723,20 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
                     rate, how = models.warcry_use_rate(rated, models.number(rated.get("speed")))
                     where = f"{cry} {how} (no press share chosen)"
             pacts.append({"rate": rate, "where": where, "one": row.get("CorruptingBloodDPS"),
-                          "seconds": row.get("Duration"), "in_full": scored and bool(group.get("fullDPS"))})
+                          "seconds": row.get("Duration"), "in_full": scored and bool(group.get("fullDPS")),
+                          "level": max((models.number(g.get("level")) for g in group.get("gems") or []  # (MECH147)
+                                        if g.get("name") == cry), default=0.0)})
     mods, notes = [], []
     if decay and models.PROFANE_DECAY_ENTRY not in forbidden:
         added, decay_notes = models.profane_decay_model(decay)
         mods += [models.added_input("ProfaneDecay", added)] if abs(added) > 1e-9 else []
         notes += decay_notes
-    if pacts:
+    if pacts and rules10.on():  # (R10 MECH147, 1.0.0 line 544: Corrupted Blood a pool, no DoT; models.twisted_pact_10)
+        tp_cry = next((models.number(n.get("cb_inflict")) for n in stat_notes if n.get("entry") == models.CRY_ENTRY), 0.0)
+        added, tp_mods, pact_notes = models.twisted_pact_10(pacts, stats, tp_cry, forbidden)
+        mods += tp_mods + ([models.added_input("TwistedPact", added)] if abs(added) > 1e-9 else [])
+        notes += pact_notes
+    elif pacts:
         taken = next((float(str(n.get("value")).replace(",", "")) for n in stat_notes  # (its value: the stacks, "4.00")
                       if n.get("entry") == models.CRY_ENTRY), 0.0)
         cap = models.CRY_MAX + models.anaemia_cap(texts, stats)[0]
