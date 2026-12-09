@@ -1885,8 +1885,10 @@ def test_press_model_takes_the_uncapped_use_time_and_scales_ailments_by_the_stac
     assert models.press_key("Bomb", None) == "Bomb"
 
 
-def test_electrocuting_arrows_rod_is_off_from_each_electrocute_until_the_next_hit():
-    """MECH40 (RULE_AUDIT 13): the Rod's stats count the share of the fight a Rod is attached."""
+def test_electrocuting_arrows_rod_is_off_from_each_electrocute_until_the_next_hit(monkeypatch):
+    """MECH40 (RULE_AUDIT 13): the Rod's stats count the share of the fight a Rod is attached (0.5 rules here; the
+    1.0 default extra Lightning is pinned in test_mechd29)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     ea = Skill("Electrocuting Arrow", attack=True, cast_time=0.8)
     other = Skill("Lightning Arrow", attack=True)
     none = {"Speed": 2.0, "HitChance": 100, "ElectrocuteBuildupAvg": 0}

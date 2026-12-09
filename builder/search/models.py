@@ -29699,11 +29699,15 @@ def aggravate_model(texts: list[str], stats: dict, main_types: set[str], moving:
 # electrocuting_arrow_%_damage_gained_as_extra_lightning_on_debuffed_target (quality, a Buff). Here both are scaled to the
 # share of the fight a Rod is on the boss: each Electrocute removes it until Electrocuting Arrow hits again. Electrocutes
 # per second from the main skill's buildup (buildup_rate; other Electrocute sources aren't counted: LOW, they would lower it).
-# A Rod is assumed to attach while the boss is Electrocuted (the description only says it's removed when the enemy is next
-# Electrocuted; UNVERIFIED). The Rod's own effect, all Lightning damage building up Electrocution, isn't modelled (an
+# A Rod attaches while the boss is Electrocuted and stays to its NEXT Electrocution (RESEARCH102 R102-18, MEDIUM: the text's
+# only condition is a Hit; an Electrocution already running isn't "next"; row: can't attach while Electrocuted). 1.0.0
+# line 888: "Hits against Targets with Attached Rods gain 20% of Damage as Extra Lightning Damage" by default, the same
+# stat as the quality one (PoB: DamageGainAsLightning BASE, a global Buff), absent from PoB's 0.5 data: under the 1.0
+# rules it's added here, 20 x the Rod's share (ROD_GAIN_10; an UNDERCOUNT at 1.0 before). The Rod's own effect, all Lightning damage building up Electrocution, isn't modelled (an
 # undercount, labelled in the catalog).
 ELECTROCUTING_ARROW = "Electrocuting Arrow"
 ROD_SECONDS = 25.0  # base_skill_effect_duration
+ROD_GAIN_10 = 20.0  # % of Damage as extra Lightning vs Rod targets, by default at 1.0 (1.0.0 line 888)
 ROD_REACTION = 0.5  # s before a non-main Electrocuting Arrow is pressed again after an Electrocute (assumed)
 
 
@@ -29734,12 +29738,19 @@ def rod_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[lis
     note = {"label": f"{ELECTROCUTING_ARROW}: Rod on the boss", "value": round(share, 3), "confidence": "theory",
             "basis": f"PoB counts the Rod's quality stats (damage taken, extra Lightning on debuffed targets) always on; "
                      f"scaled to the share a Rod is attached: {how}. A Rod attaching while the boss is Electrocuted is "
-                     "UNVERIFIED; other Electrocute sources aren't counted (LOW)"}
+                     "R102-18's reading (MEDIUM; row: it can't attach while Electrocuted); other Electrocute sources "
+                     "aren't counted (LOW)"}
+    from builder import rules10
+    gain = []
+    if rules10.on():  # (1.0.0 line 888: the default 20%, the Rod's share of it)
+        gain = [raw_mod("DamageGainAsLightning", "BASE", ROD_GAIN_10 * share, tag=ELECTROCUTING_ARROW)]
+        note["basis"] += (f"; 1.0: hits on a Rod target gain {ROD_GAIN_10:g}% of Damage as extra Lightning by default "
+                          f"(line 888), {ROD_GAIN_10 * share:.3g}% at this uptime (without the Rod: 0)")
     if share >= 1.0:
-        return [], [note]
+        return gain, [note]
     cut = -100 * (1 - share)
     return [raw_mod("DebuffEffect", "MORE", cut, ELECTROCUTING_ARROW),
-            raw_mod("BuffEffect", "MORE", cut, ELECTROCUTING_ARROW)], [note]
+            raw_mod("BuffEffect", "MORE", cut, ELECTROCUTING_ARROW)] + gain, [note]
 
 
 # Run and Gun (MECH44, 11 Nov 2026; before, the ledger's approved no-effect-run-and-gun dropped it for every skill: "one
