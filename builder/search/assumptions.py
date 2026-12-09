@@ -20823,7 +20823,7 @@ class Assumptions:
             return [], []
         # (COV76-V2) each press fires PoB's ProjectileCount arrows, each a Rod (models.instances_per_press: the press cap
         # now divides the Limit by them, so the arrows a second multiply back)
-        rows = [(r, u * max(number(r.get("projectileCount")), 1.0), w) for r, u, w in rows]
+        every = [(r, u * max(number(r.get("projectileCount")), 1.0), w) for r, u, w in every]  # (TRAIN 172: COV77 renamed rows)
         from builder.search import bosses
         boss = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
                 or bosses.DEFAULT, bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}  # (RAMP17: one-rule stay)
