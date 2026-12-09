@@ -8872,7 +8872,12 @@ class Assumptions:
         build.kills = models.kill_rate(stats, *models.own_minion_kills(found, main, stats))  # (MECHB95: not the boss's)
         if any(models.CONSUMED_CORPSE.search(t) for t in texts):  # (MECHB38: COV40's ConsumedCorpseRecently route)
             build.corpses_consumed = self.corpses_consumed(found, main, stats)
-        build.self_damage, heart_notes = models.heartbound_damage([e["text"] for e in source_lines], build.minion_died)
+        heart_texts = [e["text"] for e in source_lines]
+        heart_def = (build.call("stats", fields=["Armour", "PhysicalDamageReductionMax"])
+                     if any(models.HEARTBOUND.match(t.strip()) for t in heart_texts) else {})  # (MECHD29, R102-25)
+        build.self_damage, heart_notes = models.heartbound_damage(
+            heart_texts, build.minion_died, number(heart_def.get("Armour")),
+            number(heart_def.get("PhysicalDamageReductionMax")) or 90.0)
         if build.self_damage > 0:  # (MECHC9: in PoB as Physical damage over time, so recovery and the Life flask see it)
             hand_mods = hand_mods + [models.line("1 Physical Damage taken per second", build.self_damage)]
         hand_notes = hand_notes + models.kills_note(build.kills) + heart_notes

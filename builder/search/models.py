@@ -40407,26 +40407,34 @@ def on_kill_effects(stats: dict, kills: float) -> tuple[float, str]:
 # A29-5) It is Hit damage: "Any damage that isn't damage over time is Hit damage" (KeywordPopups Hit), and this is a
 # one-off amount per death, so "damage taken over time" lines don't reduce it (PoB treats it as damage over time: 300 ->
 # 225 in MECHC14's probe, an undercount of the damage taken). Armour may reduce it as a Physical Hit (whether a
-# self-inflicted Hit meets Armour, and whether it can be evaded, is UNVERIFIED); it's not reduced here, so the damage
-# taken is at most too high (the safe side for recovery). The recovery reader is MECH-C's (objective.boss_recovery): it's
+# self-inflicted Hit meets Armour, and whether it can be evaded, was UNVERIFIED). (MECHD29; RESEARCH102 R102-25,
+# MEDIUM-LOW: it is a Hit, so Armour, resistances, Energy Shield first and "damage taken" lines apply; Evasion / Block
+# probably not, no attacker, UNVERIFIED) Each ring line is one Physical Hit, cut by the build's Armour at its own size
+# (PoB's ArmourRatio 10, capped at PhysicalDamageReductionMax; other flat Physical reductions not read: a small OVERCOUNT
+# left); PoB's degen then applies the damage-taken multipliers (PhysicalTakenDotMult). An OVERCOUNT of the damage taken
+# before (unreduced). Row: unreduced (the old reading). The recovery reader is MECH-C's (objective.boss_recovery): it's
 # on build.self_damage and in the notes until then.
 HEARTBOUND = re.compile(r"^(\d+(?:\.\d+)?) Physical Damage taken on Minion Death$", re.I)
 
 
-def heartbound_damage(texts: list[str], died: tuple[float, str]) -> tuple[float, list[dict]]:
+def heartbound_damage(texts: list[str], died: tuple[float, str], armour: float = 0.0,
+                      cap: float = 90.0) -> tuple[float, list[dict]]:
     """Physical damage per second the build takes from "N Physical Damage taken on Minion Death" lines at the build's
-    minion-death rate (minion_died_rate's (per second, how)), and its note."""
-    per = sum(float(m.group(1)) for t in texts if (m := HEARTBOUND.match(t.strip())))
-    if per <= 0:
+    minion-death rate (minion_died_rate's (per second, how)), each Hit after `armour` (R102-25), and its note."""
+    hits = [float(m.group(1)) for t in texts if (m := HEARTBOUND.match(t.strip()))]
+    raw = sum(hits)
+    if raw <= 0:
         return 0.0, []
+    armour = max(number(armour), 0.0)
+    per = sum(h * (1 - min(armour / (armour + 10.0 * h), (cap or 90.0) / 100)) for h in hits) if armour > 0 else raw
     rate, how = died
     taken = per * max(rate, 0.0)
     return taken, [{"label": "Heartbound Loop: damage taken on Minion Death",
                     "value": f"{taken:,.0f} Physical damage per second",
-                    "basis": (f"{per:g} per minion death x {rate:.3f} deaths per second ({how}); Hit damage (KeywordPopups Hit: "
-                              "not damage over time), so damage-over-time lines don't reduce it; Armour isn't applied "
-                              "(whether it meets a self-inflicted Hit is UNVERIFIED: at most too high); PoB counts it "
-                              "only per Summon Skeletons cast, as damage over time"),
+                    "basis": (f"{per:,.0f} per minion death ({raw:g} after your {armour:,.0f} Armour: a Hit, RESEARCH102 "
+                              f"R102-25, MEDIUM-LOW; row unreduced {raw * max(rate, 0.0):,.0f}/s) x {rate:.3f} deaths per "
+                              f"second ({how}); Hit damage (KeywordPopups Hit: not damage over time); PoB counts it only "
+                              "per Summon Skeletons cast, as damage over time"),
                     "confidence": "LOW",
                     "play": (f"Each of your minions dying costs you {per:g} Life: {taken:,.0f} per second at this "
                              "build's minion deaths" if taken > 0 else

@@ -68,3 +68,14 @@ def test_cadence_on_a_channelled_sustained_skill_gains_one_stack_per_sustain():
     share, why, _ = models.cadence_share(rain, {"Speed": 1.0}, rain)
     assert share > 0 and "isn't channelled" in why and "R102-24" in why
 
+
+
+def test_heartbound_loops_self_hit_is_cut_by_your_armour_at_its_own_size():
+    """R102-25 (MEDIUM-LOW): 'N Physical Damage taken on Minion Death' is a Hit: Armour applies per ring line at its
+    size (PoB's ratio 10, the cap); no Armour read: unreduced (the old pin)."""
+    lines = ["300 Physical Damage taken on Minion Death", "1000 Physical Damage taken on Minion Death"]
+    assert models.heartbound_damage(lines, (0.5, "x"))[0] == pytest.approx(650.0)
+    taken, notes = models.heartbound_damage(lines, (0.5, "x"), armour=3000.0)
+    kept = 300 * (1 - 3000 / 6000) + 1000 * (1 - 3000 / 13000)
+    assert taken == pytest.approx(0.5 * kept) and "R102-25" in notes[0]["basis"] and "row unreduced 650" in notes[0]["basis"]
+    assert models.heartbound_damage(lines[:1], (1.0, "x"), armour=1e9, cap=75.0)[0] == pytest.approx(75.0)
