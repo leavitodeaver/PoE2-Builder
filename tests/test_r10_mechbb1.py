@@ -441,3 +441,19 @@ def test_934_946_978_987_the_05_path(rules05):
     assert models.curse_duration_1_0("Vulnerability", 7.4, 7.4) == 7.4
     assert models.curse_fallback("Vulnerability") == models.CURSE_DURATION
 
+# ---- 1.0.0 line 992: Flame Breath's cooldown 10 -> 6 s ----
+
+def test_992_flame_breath_cooldown(rules10):
+    assert models.flame_breath_cooldown_1_0(10.0, 10) == pytest.approx(6.0)
+    assert models.flame_breath_cooldown_1_0(8.0, 10) == pytest.approx(4.8)  # (the build's recovery kept)
+    assert models.flame_breath_cooldown_1_0(10.0, None) == pytest.approx(6.0)
+    assert models.flame_breath_cooldown_1_0(6.0, 6) == 6.0  # (1.0 data: no double cut)
+    from builder.search import conditions
+
+    channel, gap, _ = conditions.flame_breath_cycle(4.0, 0.0, 1000.0, None)  # (no PoB cooldown: the 1.0 fallback)
+    assert channel + gap == pytest.approx(6.0, abs=0.01)
+
+
+def test_992_the_05_path(rules05):
+    assert models.flame_breath_cooldown_1_0(10.0, 10) == 10.0
+

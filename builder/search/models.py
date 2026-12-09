@@ -44321,6 +44321,20 @@ FLAME_BREATH, FLAME_BREATH_ENTRY = "Flame Breath", "model-mechb51-flame-breath"
 FLAME_BREATH_WINDUP, FLAME_BREATH_FREE = 4.0, 4.0  # attack times; s (the free window's fallback)
 
 
+# 1.0 (R10 MECHBB1; 1.0.0 line 992, an UNDERCOUNT before: "Flame Breath: Now has a 6 second cooldown (previously 10
+# seconds)"): while PoB's data is 0.5's (its base cooldown, activeSkills cooldown, reads 10 or isn't read) PoB's
+# Cooldown (with the build's recovery) x 6/10; FLAME_BREATH_COOLDOWN_1_0. Its 30% movement penalty (was 40%): no reader.
+FLAME_BREATH_COOLDOWN_1_0, FLAME_BREATH_COOLDOWN_05 = 6.0, 10.0
+
+
+def flame_breath_cooldown_1_0(cooldown: float, base: float | None = None) -> float:
+    """PoB's Flame Breath `cooldown` under 1.0's 6 s while its data's `base` is 0.5's 10 (None / 0: not read)."""
+    if not rules10.on() or number(cooldown) <= 0 or number(base) >= FLAME_BREATH_COOLDOWN_05 + 1e-9 or (
+            number(base) and number(base) < FLAME_BREATH_COOLDOWN_05 - 1e-9):
+        return cooldown
+    return number(cooldown) * FLAME_BREATH_COOLDOWN_1_0 / FLAME_BREATH_COOLDOWN_05
+
+
 def flame_breath_model(main: Skill | None, speed: float, cooldown: float, free: float, rage_share: float,
                        rage_how: str, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Flame Breath's damage share of its cooldown cycle (see above). `speed` PoB's hits a second, `cooldown` its

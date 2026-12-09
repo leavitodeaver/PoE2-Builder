@@ -12185,7 +12185,7 @@ FLAME_BREATH_FREE_STAT = "channelled_skill_suppress_ongoing_rage_cost_for_first_
 COMPOUND_STEP = 0.01  # s, the sampling step of compounding_factor
 
 
-FLAME_BREATH_COOLDOWN = 10.0  # s, WyvernFlameBreathPlayer's cooldown (the fallback where PoB shows none)
+FLAME_BREATH_COOLDOWN = 10.0  # s, WyvernFlameBreathPlayer's cooldown (the fallback where PoB shows none; 1.0: flame_breath_cycle reads models.flame_breath_cooldown_1_0, line 992)
 FLAME_BREATH_WINDUP_TIMES = 4.0  # attack times (start_animation_duration_as_%_of_attack_time 400, MECHB51's wind-up)
 
 
@@ -12193,7 +12193,7 @@ def flame_breath_cycle(free: float, cooldown: float, speed: float, cut: float | 
     """(channel s, gap s, how) for Flame Breath's Compounding (MECH99, the note above): `free` its Rage-free window,
     `cooldown` PoB's Cooldown, `speed` PoB's nonstop hits a second, `cut` build.main_hit_cut (None: not set)."""
     free = free if free > 0 else 4.0
-    cooldown = cooldown if cooldown > 0 else FLAME_BREATH_COOLDOWN
+    cooldown = cooldown if cooldown > 0 else models.flame_breath_cooldown_1_0(FLAME_BREATH_COOLDOWN)  # (1.0: 6 s, line 992)
     windup = FLAME_BREATH_WINDUP_TIMES / speed if speed > 0 else 0.0
     # (R10 MECH148, 1.0.0 line 854: the cooldown starts when the effect begins: the breath, after the wind-up, so a
     # cycle is the wind-up + max(cooldown, channel); BEST JUDGMENT LOW, RE-CHECK at 1.0: MECHBB3 left channelled skills
@@ -16710,8 +16710,10 @@ class Conditions:
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])["skills"]
             got = next((s.get("levelStats") or {} for s in raw if s["name"] == self.main_skill), {})
             free = (number(got.get(FLAME_BREATH_FREE_STAT)) or 4000.0) / 1000.0
+            base_cd = next((s.get("cooldown") for s in raw if s["name"] == self.main_skill), None)
             channel, gap, play = flame_breath_cycle(
-                free, number(self.build.call("stats", fields=["Cooldown"]).get("Cooldown")), raw_speed,
+                free, models.flame_breath_cooldown_1_0(  # (R10 MECHBB1: 1.0's 6 s on 0.5 data, line 992)
+                    number(self.build.call("stats", fields=["Cooldown"]).get("Cooldown")), base_cd), raw_speed,
                 getattr(self.build, "main_hit_cut", None))
         factor, n = compounding_factor(rate, channel, gap, duration)
         return factor, (f"{rate:.2f} Ignites/s ({number(stats.get('IgniteChancePerHit')):.0f}% a hit), {n} a channel, "
