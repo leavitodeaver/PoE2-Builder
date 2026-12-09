@@ -99,3 +99,27 @@ def test_real_pob_romiras_requital_opens_the_hit_income_gate(engine):
     with_it = build.recovery_sources.get("LifeOnEventRecovery") or 0.0
     assert with_it > without, (without, with_it)
     print(f"MECHD23 Romira's Requital: LifeOnEventRecovery {without:,.2f} -> {with_it:,.2f}")
+
+
+def test_every_recoup_reader_takes_pobs_recovery_rate_mod():
+    """(RECOUP_RATE) PoB multiplies Recoup by {pool}RecoveryRateMod (CalcDefence 775): so do recovery.py's readers."""
+    mods = {"Life": 1.5, "Mana": 0.5}
+    texts = ["Recoup 5% of damage taken by your Totems as Life", "20% of Physical damage prevented Recouped as Life",
+             "Damage Blocked is Recouped as Mana"]
+    loyal = [(10.0, 200.0, "Wolf Pack")]
+    flask = [(10.0, 1.0, "the flask")]
+    kw = dict(totem_taken=400.0, prevented=100.0, blocked=0.5, blocked_hit=200.0, taken=500.0,
+              companion_recoup=loyal, flask_recoup=flask)
+    plain, rated = recovery.Income(), recovery.Income()
+    recovery.hit_income(plain, {"Life": 1000}, texts, **kw)
+    recovery.hit_income(rated, {"Life": 1000}, texts, recoup_mods=mods, **kw)
+    for field in ("LifeOnEventRecovery", "LifePreventedRecoup"):
+        assert plain.rates[field] > 0 and rated.rates[field] == pytest.approx(1.5 * plain.rates[field]), field
+    assert plain.rates["ManaOnEventRecovery"] > 0
+    assert rated.rates["ManaOnEventRecovery"] == pytest.approx(0.5 * plain.rates["ManaOnEventRecovery"])
+
+
+def test_essence_harvest_recoup_takes_the_mana_recovery_rate():
+    plain, _ = models.essence_harvest_income(8.0, 1000.0, 0.5, "x", 1.0, "y")
+    rated, how = models.essence_harvest_income(8.0, 1000.0, 0.5, "x", 1.0, "y", 0.5)
+    assert rated["per_second"] == pytest.approx(0.5 * plain["per_second"]) and "Mana Recovery rate" in how

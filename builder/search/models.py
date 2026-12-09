@@ -27406,20 +27406,24 @@ def descent_fragment_income(pct: dict[str, float], maxima: dict[str, float], fra
 # minion limits (deaths spread evenly over the minions: LOW-MEDIUM). Caveats checked (by meaning: Stats ids holding
 # recoup with minion / death, their Mods / PassiveSkills / stat-set users: SupportEssenceHarvestPlayer alone): the deaths
 # (read), the supported skills (read, by group), the maximum Mana (read), the percentage (read from the support's stats,
-# else the gem's constant 8). Gap: the Recovery-rate lines (as above).
+# else the gem's constant 8). The Mana Recovery rate: x PoB's ManaRecoveryRateMod (recovery.RECOUP_RATE's note, MECHD23:
+# PoB scales every Recoup by it, CalcDefence 775; was a gap, a small UNDERCOUNT / OVERCOUNT under Mind over Matter).
 ESSENCE_HARVEST, ESSENCE_HARVEST_STAT, ESSENCE_HARVEST_PCT = "Essence Harvest", "recoup_mana_%_on_minion_death", 8.0
 ESSENCE_HARVEST_OWNER = "MECHD17 Essence Harvest"
 
 
 def essence_harvest_income(pct: float, mana: float, deaths: float, deaths_how: str, share: float,
-                           share_how: str) -> tuple[dict | None, str]:
-    """(build.extra_income entry or None, how): `pct`% of maximum `mana` recouped per supported minion death."""
+                           share_how: str, rate: float = 1.0) -> tuple[dict | None, str]:
+    """(build.extra_income entry or None, how): `pct`% of maximum `mana` recouped per supported minion death, x `rate`
+    (PoB's ManaRecoveryRateMod)."""
+    rate = number(rate) or 1.0
     eaten = max(deaths, 0.0) * min(max(share, 0.0), 1.0)
     how = (f"{ESSENCE_HARVEST}: {eaten:.3f} supported minion deaths a second ({share:.0%} of {deaths:.3f}: "
-           f"{share_how}; {deaths_how}), each recouping {pct:g}% of {mana:,.0f} maximum Mana over 8 s")
+           f"{share_how}; {deaths_how}), each recouping {pct:g}% of {mana:,.0f} maximum Mana over 8 s"
+           + (f" x {rate:.2f} Mana Recovery rate" if rate != 1.0 else ""))
     if eaten <= 0 or pct <= 0 or mana <= 0:
         return None, how + ": nothing"
-    return {"pool": "Mana", "per_second": eaten * pct / 100 * mana, "uptime": 1.0, "label": how, "kind": "",
+    return {"pool": "Mana", "per_second": eaten * pct / 100 * mana * rate, "uptime": 1.0, "label": how, "kind": "",
             "owner": ESSENCE_HARVEST_OWNER}, how
 
 

@@ -16747,7 +16747,8 @@ class Assumptions:
         build = self.build
         hit = {**stats, **build.call("stats", fields=list(dict.fromkeys(
             [*objective.RECOVERY_INPUTS, "Armour", "EnergyShield", "Life", "Speed", "StunThreshold",
-             "StunAvoidChance", "LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate", "LifePerSecondCost"])))}
+             "StunAvoidChance", "LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate", "LifePerSecondCost",
+             "LifeRecoveryRateMod", "ManaRecoveryRateMod", "EnergyShieldRecoveryRateMod"])))}
         taken, landed, _ = objective.boss_taken(hit)
         # (MECHC49) one blocked hit's damage over every pool: each type's hit after mitigation at the boss's type shares
         # and Deflection's expected share (as boss_taken, without the landing)
@@ -16810,7 +16811,9 @@ class Assumptions:
             f" ({doubled_how})" if doubled_how else "")
         out = {"landed": landed, "life_per_hit": per_hit, "blocked": blocked, "casts": casts, "cast_how": how,
                "stunned": stunned, "stunned_how": stunned_how, "refill": refill, "refill_how": refill_how,
-               "blocked_hit": blocked_hit}
+               "blocked_hit": blocked_hit,
+               "recoup_mods": {p: number(hit.get(f"{p}RecoveryRateMod")) or 1.0  # (MECHD23: recovery.RECOUP_RATE)
+                               for p in ("Life", "Mana", "EnergyShield")}}
         # (MECHC48: recovery.FLASK_RECOUP's note) the flasks carrying "N% of Damage taken during effect Recouped as Life",
         # each at its own uptime; the boss's damage taken a second over every pool
         equipped = getattr(build, "equipped", None) or {}
@@ -17550,9 +17553,11 @@ class Assumptions:
             pct = max((number((s.get("supportStats") or {}).get(models.ESSENCE_HARVEST_STAT))
                        for s in build.call("activeSkills", supportStats=[models.ESSENCE_HARVEST_STAT])["skills"]
                        if s.get("group") in on), default=0.0) or models.ESSENCE_HARVEST_PCT
+            got = build.call("stats", fields=["Mana", "ManaRecoveryRateMod"])
             entry, _ = models.essence_harvest_income(
-                pct, number(build.call("stats", fields=["Mana"]).get("Mana")), deaths, deaths_how,
-                ours / total if total > 0 else 0.0, f"its {ours:g} of your {total:g} Persistent Reviving minions")
+                pct, number(got.get("Mana")), deaths, deaths_how,
+                ours / total if total > 0 else 0.0, f"its {ours:g} of your {total:g} Persistent Reviving minions",
+                number(got.get("ManaRecoveryRateMod")) or 1.0)  # (MECHD23: recovery.RECOUP_RATE)
             added += [entry] if entry else []
         build.extra_income = kept + added
         return build.extra_income

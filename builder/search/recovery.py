@@ -46,7 +46,10 @@ turned into a rate here from the build's own events (CLAUDE.md: no flat rates wh
   Rage Consumed" (Invigorating Hate, MECHC21) at the Rage the build's shifts back to Human form consume a second
   (conditions.human_shifts / rage_held; build.charge_flow["Rage"]).
 
-Amounts are taken as written: recovery-rate modifiers aren't applied to them (MEDIUM). "Cannot Recover Life other than from
+Amounts are taken as written: recovery-rate modifiers aren't applied to them (MEDIUM; checked, MECHD23: PoB's own
+gains on hit / kill are flat too, CalcOffence 4539-4553 LifeOnHit / LifeOnKill with no RecoveryRateMod, while PoB scales
+regeneration, leech, recharge and Recoup, CalcDefence 1721 / 1800 / 775, CalcOffence 4931; the Recoup readers here take
+the rate, RECOUP_RATE's note; the game's KeywordPopups don't say: PoB's split kept). "Cannot Recover Life other than from
 Leech" (Vaal Pact) zeroes the Life parts and "Mana Recovery other than Regeneration cannot Recover Mana" (Indigon) the Mana
 parts, all but the corpse line's Mana, which is Regeneration (MECHC16, AUDIT28 A28-4; UNVERIFIED in game, LOW); for Indigon
 the bridge also zeroes PoB's own Mana leech, on-hit, on-kill, on-block and recoup outputs and the Mana flask's recovery
@@ -185,7 +188,7 @@ PREVENTED_LIFE_TRIBUTE = re.compile(rf"^{NUM}% of physical damage prevented reco
 # as Life"), so applies none. Its share of the damage the boss's landed hits deal a second (objective.boss_taken, every
 # pool: the line names "Damage taken", not Life lost), x the flask's uptime (flasks.uptime: the flask's own "Effect is
 # not removed when Unreserved Life is Filled" read there), as Life a second (recoup returns over 4 s: in a steady fight
-# the second's share). Your recovery-rate modifiers on it: not applied (UNVERIFIED, the lower reading, as Igniferis');
+# the second's share). Your recovery-rate modifiers on it: applied (RECOUP_RATE's note, MECHD23);
 # your own damage over time not counted as taken (the lower reading).
 FLASK_RECOUP = re.compile(rf"^{NUM}% of Damage taken during effect Recouped as Life$", re.I)
 # Romira's Requital (MECHC63; COV58's offence ranking row 11, example builds 06 / 16 / 17 / 18; an UNDERCOUNT of Life
@@ -198,8 +201,8 @@ FLASK_RECOUP = re.compile(rf"^{NUM}% of Damage taken during effect Recouped as L
 # builder/ before). The boss's damage taken (objective.boss_taken, PoB's {Type}TakenHit: before an ally takes its share)
 # x the support's redirect share is what the companion takes for you; that x the recoup % comes back as Life (recoup
 # returns over 4 s: in a steady fight the second's share, as FLASK_RECOUP). The companion taken as there all fight
-# (MEDIUM: it revives when it dies; its Life cap on the redirect not applied); recovery-rate modifiers not applied
-# (UNVERIFIED, as FLASK_RECOUP).
+# (MEDIUM: it revives when it dies; its Life cap on the redirect not applied); recovery-rate modifiers applied
+# (RECOUP_RATE's note, MECHD23).
 # (MECHD23) hit_income ran only when a HIT_LINES text was there, and Romira's Requital is a support gem with no text
 # line, so a build with it and none of those lines got 0 (an UNDERCOUNT): the gem's name opens the gate too.
 ROMIRAS_REQUITAL = "Romira's Requital"
@@ -237,8 +240,17 @@ CHAOS_PREVENTED = re.compile(rf"^{NUM}% of chaos damage you prevent when hit rec
 # boss's hits on each totem as models.minion_boss_kills places and lands them (its on_rows: each landed use's chance x
 # its hit after the totem's defences, capped at the totem's Life + Energy Shield) over the seconds between uses, x the
 # totems of that skill up (each standing all fight: the downtime of a dead totem not taken off, a small OVERCOUNT, LOW).
-# Recoup returns over its window, so in a steady fight the Life a second is N% of that. Recovery-rate modifiers not
-# applied (UNVERIFIED, as FLASK_RECOUP).
+# Recoup returns over its window, so in a steady fight the Life a second is N% of that. Recovery-rate modifiers
+# applied (RECOUP_RATE's note).
+# RECOUP_RATE (MECHD23, the manager's 04:22 verification job; was UNVERIFIED in every reader here: "recovery-rate
+# modifiers not applied"): every Recoup this module reads (Physical / Chaos prevented, damage Blocked, a flask's Damage
+# taken, Romira's Requital, the totems' damage) is x PoB's {pool}RecoveryRateMod, PoB's own rule for Recoup (checked:
+# CalcDefence.lua 774-775, calcRecoup: "{Type}{pool}Recoup = recoup x output[{pool}RecoveryRateMod]", its breakdown
+# "(recovery rate modifier)"; 1877-1890, the prevented-damage pseudo-recoup the same; output.{pool}RecoveryRateMod =
+# calcLib.mod(modDB, "{pool}RecoveryRate"), 1669-1674, so Mind over Matter's "50% less Mana Recovery Rate" is in it).
+# Second source: the game's KeywordPopups Recoup ("recover ... a percentage of the damage you took over 8 seconds") is
+# silent on rate modifiers; poe2wiki refuses automated fetches; 1.0.0.md adds a separate "Recoup Speed" (Dustbloom,
+# Warmth), not read here. MEDIUM: PoB's rule, so these readers now agree with PoB's own Recoup outputs.
 TOTEM_RECOUP = re.compile(rf"^recoup {NUM}% of damage taken by your totems as life", re.I)
 HIT_LINES = (MISSING_BEFORE_HIT, ARMOUR_ON_BLOCK, CAST_REGEN, CAST_LEECH, STUNNED_LIFE, STUNNED_ES, PREVENTED_ES,
              PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED, TOTEM_RECOUP)
@@ -832,7 +844,7 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
                chaos_recoup: list[tuple[float, float, str]] | None = None, chaos_prevented: float = 0.0,
                chaos_how: str = "", companion_recoup: list[tuple[float, float, str]] | None = None,
                lifesprigs: int = 0, overrides: list[dict] | None = None, totem_taken: float = 0.0,
-               totem_how: str = "") -> None:
+               totem_how: str = "", recoup_mods: dict[str, float] | None = None) -> None:
     """Life on the boss's hits, your Blocks and your casts (MECHC14, A27-32), each at the build's own rate: `landed` boss
     hits a second and the Life each takes (`life_per_hit`), `blocked` boss hits a second, `casts` Spells cast a second.
     "Recover N% of Missing Life before being Hit" (MECHC16, AUDIT28 A28-1: before, the last hit's Life alone, an OVERCOUNT
@@ -843,6 +855,9 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
     returns the deficit each hit)."""
     life = _num(stats.get("Life"))
     before = income.rates["LifeOnEventRecovery"]
+
+    def rm(pool: str) -> float:  # (MECHD23: RECOUP_RATE's note) PoB's {pool}RecoveryRateMod on every Recoup
+        return _num((recoup_mods or {}).get(pool)) or 1.0
     pct = _sum(ARMOUR_ON_BLOCK, texts)
     if pct > 0:
         armour = _num(stats.get("Armour"))
@@ -904,18 +919,19 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
         per = f" per enemy Power x {power:g} ({power_how or 'the boss'})" if pattern is PREVENTED_ES else ""
         share = pct * (power if pattern is PREVENTED_ES else 1.0) / 100
         if prevented > 0 and share > 0:
-            income.add(field_name, share * prevented, f"{pct:g}% of Physical damage prevented{per} Recouped as {pool} x "
-                                                      f"{prevented:,.1f} prevented/s ({prevented_how})")
+            income.add(field_name, share * prevented * rm(pool),
+                       f"{pct:g}% of Physical damage prevented{per} Recouped as {pool} x {prevented:,.1f} prevented/s "
+                       f"({prevented_how}) x {rm(pool):.2f} {pool} Recovery rate")
         else:
             income.parts.append(f"{pct:g}% of Physical damage prevented Recouped as {pool}: 0, "
                                 + (prevented_how or "no Physical damage prevented from the boss's hits"))
     pct = sum(float(m.group(1) or 100) for t in texts if (m := BLOCK_RECOUP_MANA.match(t.strip())))
     if pct > 0:  # (MECHC49: BLOCK_RECOUP_MANA's note; `blocked_hit` the damage of one blocked hit)
         if blocked > 0 and blocked_hit > 0:
-            income.add("ManaOnEventRecovery", pct / 100 * blocked_hit * blocked,
+            income.add("ManaOnEventRecovery", pct / 100 * blocked_hit * blocked * rm("Mana"),
                        f"{pct:g}% of damage Blocked Recouped as Mana x {blocked_hit:,.0f} a blocked hit (after your "
-                       f"mitigation: the lower reading) x {blocked:.3f} boss hits Blocked/s (Mana recovery-rate modifiers "
-                       "not applied: UNVERIFIED)")
+                       f"mitigation: the lower reading) x {blocked:.3f} boss hits Blocked/s x {rm('Mana'):.2f} Mana "
+                       "Recovery rate")
         else:
             income.parts.append(f"{pct:g}% of damage Blocked Recouped as Mana: 0, the build Blocks none of the boss's hits")
     for pct, up, what in chaos_recoup or []:  # (MECHC49: CHAOS_PREVENTED's note)
@@ -923,36 +939,35 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
         if amount > 0:
             how = (f"{pct:g}% of Chaos damage prevented Recouped during {what}'s effect x {chaos_prevented:,.1f} Chaos "
                    f"prevented/s ({chaos_how}) x the charm up {up:.0%} of the fight")
-            income.add("LifePreventedRecoup", amount, how + " (as Life)")
-            income.add("ManaOnEventRecovery", amount, how + " (as Mana)")
+            income.add("LifePreventedRecoup", amount * rm("Life"), how + f" x {rm('Life'):.2f} Life Recovery rate (as Life)")
+            income.add("ManaOnEventRecovery", amount * rm("Mana"), how + f" x {rm('Mana'):.2f} Mana Recovery rate (as Mana)")
         else:
             income.parts.append(f"{pct:g}% of Chaos damage prevented Recouped as Life and Mana during {what}'s effect: 0, "
                                 + ("the charm is never up" if up <= 0 else chaos_how or "no Chaos prevented"))
     for pct, up, what in flask_recoup or []:  # (MECHC48: FLASK_RECOUP's note)
         if taken > 0 and up > 0:
-            income.add("LifeOnEventRecovery", pct / 100 * taken * up,
+            income.add("LifeOnEventRecovery", pct / 100 * taken * up * rm("Life"),
                        f"{pct:g}% of Damage taken Recouped as Life during {what}'s effect x {taken:,.1f} damage taken/s "
-                       f"from the boss's landed hits x the flask up {up:.0%} of the fight (recovery-rate modifiers not "
-                       "applied: UNVERIFIED)")
+                       f"from the boss's landed hits x the flask up {up:.0%} of the fight x {rm('Life'):.2f} Life "
+                       "Recovery rate")
         else:
             income.parts.append(f"{pct:g}% of Damage taken during {what}'s effect Recouped as Life: 0, "
                                 + ("no boss hit lands" if taken <= 0 else "the flask is never up"))
     for redirect, pct, what in companion_recoup or []:  # (MECHC63: COMPANION_REDIRECT_STAT's note)
         if taken > 0 and redirect > 0:
-            income.add("LifeOnEventRecovery", pct / 100 * redirect / 100 * taken,
+            income.add("LifeOnEventRecovery", pct / 100 * redirect / 100 * taken * rm("Life"),
                        f"{pct:g}% Recouped of the {redirect:g}% of hit damage {what}'s companion takes for you x "
-                       f"{taken:,.1f} damage taken/s from the boss's landed hits (the companion there all fight, MEDIUM; "
-                       "recovery-rate modifiers not applied: UNVERIFIED)")
+                       f"{taken:,.1f} damage taken/s from the boss's landed hits (the companion there all fight, MEDIUM) "
+                       f"x {rm('Life'):.2f} Life Recovery rate")
         else:
             income.parts.append(f"{what}: {pct:g}% of the damage its companion takes for you Recouped as Life: 0, "
                                 + ("no boss hit lands" if taken <= 0 else "it takes none"))
     pct = _sum(TOTEM_RECOUP, texts)  # (MECHD23: TOTEM_RECOUP's note)
     if pct > 0:
         if totem_taken > 0:
-            income.add("LifeOnEventRecovery", pct / 100 * totem_taken,
+            income.add("LifeOnEventRecovery", pct / 100 * totem_taken * rm("Life"),
                        f"{pct:g}% of damage taken by your Totems Recouped as Life x {totem_taken:,.1f} damage your "
-                       f"totems take a second from the boss's hits ({totem_how}; recovery-rate modifiers not applied: "
-                       "UNVERIFIED)")
+                       f"totems take a second from the boss's hits ({totem_how}) x {rm('Life'):.2f} Life Recovery rate")
         else:
             income.parts.append(f"{pct:g}% of damage taken by your Totems Recouped as Life: 0, "
                                 + (totem_how or "no totem the boss hits"))
@@ -1881,7 +1896,8 @@ def ghost_dance_income(income: Income, level_stats: dict, evasion: float, hits: 
 # Blessings", "Modifiers to Cooldown Recovery Rate also apply to Blessing frequency" (time_of_need.csd; TimeOfNeedPlayer
 # skill_time_of_need_gain_x_life 628 and base_cooldown_modifiable_repeat_interval_ms 8100 at level 20, PoB act_str.lua).
 # Life a second = the Blessing's Life / (the interval over the skill's Cooldown Recovery Rate), as an on-event recovery
-# (Life recovery-rate modifiers not applied, taken as written). Its removal of Curses and Elemental Ailments on you isn't
+# (Life recovery-rate modifiers not applied, taken as written: PoB's own flat gains take none, CalcOffence 4539-4553;
+# checked, MECHD23). Its removal of Curses and Elemental Ailments on you isn't
 # counted here (the ailments-on-you readings keep their own removal rows; an undercount of avoidance, named).
 TIME_OF_NEED = "Time of Need"
 TIME_OF_NEED_LIFE = "skill_time_of_need_gain_x_life"
@@ -3760,7 +3776,8 @@ CITAQUALOTL_SECONDS, CITAQUALOTL_ROWS = 4.0, (2.0, 10.0)
 # UnaffectedByLifeRegen: LifeRegenRecovery 0, CalcDefence 1752) but not the first (ModCache 7414, nil), so the floors
 # read no Life from Regeneration at all, an UNDERCOUNT. PoB still gives the regeneration it would have (output LifeRegen,
 # CalcDefence 1742), so the bursts are LifeRegen / 0.2 Life every 4 s: LifeRegen x 1.25 a second (LifeOnEventRecovery;
-# Life Recovery rate modifiers not applied to the burst, UNVERIFIED whether they do: the lower reading). HIGH for the
+# Life Recovery rate modifiers not applied again to the burst: checked, MECHD23: PoB's LifeRegen already carries
+# LifeRecoveryRateMod, CalcDefence 1721, and its flat "Recover" gains take no rate, CalcOffence 4539-4553). HIGH for the
 # arithmetic; the bursts' timing against the boss's hits isn't modelled (the floors are per-second rates).
 REGEN_BURST = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, Recover (\d+(?:\.\d+)?) Life for every (\d+(?:\.\d+)?) Life "
                          r"Recovery per second from Regeneration$", re.I)
