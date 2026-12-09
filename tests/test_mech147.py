@@ -323,3 +323,92 @@ def test_decay_on_the_boss_for_a_remover_follows_the_sources_rates(monkeypatch):
     assert models.decay_on_target([], 334.5)[0] == 0.0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.decay_on_target([("Contagion", 47.0, 1.0)], 334.5)[0] == 0.0
+
+
+def test_long_fuse_no_longer_waits_out_the_fuse_under_1_0(monkeypatch):
+    """1.0.0 line 1282: Long Fuse I / II no longer make Grenades detonate only at the end of their duration."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.grenade_wait_only() == ()
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.grenade_wait_only() == ("Long Fuse I", "Long Fuse II")
+
+
+def test_garukhans_resolve_joins_the_combo_gems_under_1_0(monkeypatch):
+    """1.0.0 line 1260 (MECHCB1's ask): Garukhan's Resolve is used at Combo, so evidence reads _combo_on_use for it."""
+    from builder.search import conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert "Garukhan's Resolve" in conditions.combo_gems()
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "Garukhan's Resolve" not in conditions.combo_gems()
+
+
+def test_enduring_impact_gains_a_charge_per_heavy_stun_at_the_bosss_power_under_1_0(monkeypatch):
+    """1.0.0 lines 1239 / 1240 (MECHCB1's ask): +10% / +15% Surpassing Chance per enemy Power on Heavily Stunning, read
+    at the boss's Power (BOSS_POWER 20: 2 / 3 charges a Heavy Stun)."""
+    from builder.search import conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    sup = conditions.endurance_supports()
+    assert sup["Enduring Impact I"] == ("stun", pytest.approx(0.10 * models.BOSS_POWER))
+    assert sup["Enduring Impact II"] == ("stun", pytest.approx(0.15 * models.BOSS_POWER))
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert conditions.endurance_supports()["Enduring Impact I"] != sup["Enduring Impact I"]
+
+
+def test_ancestral_spirits_alive_reads_the_main_skills_totem_limit():
+    """MECHCB1's ask (1.0.0 line 609): one Ancestral Spirit a Totem up, the main skill's Totem Limit; 0 with none."""
+    from builder.search import conditions
+
+    class Build:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def call(self, name, **_):
+            return {"skills": self.rows}
+
+    c = conditions.Conditions.__new__(conditions.Conditions)
+    c.main_skill = "Shockwave Totem"
+    c.build = Build([{"name": "Shockwave Totem", "totemLimit": 2}])
+    n, how = c._ancestral_spirits_alive()
+    assert n == 2 and "Totem Limit 2" in how
+    c.build = Build([{"name": "Shockwave Totem"}])
+    assert c._ancestral_spirits_alive()[0] == 0
+
+
+def test_ice_bite_under_1_0_counts_its_own_9_s_buff_not_the_4_s_box(monkeypatch):
+    """1.0.0 lines 1268 / 1269: Ice Bite's buff lasts 6 s x 1.5 against a Unique; the shared 'Frozen Recently' box
+    weighs it at a 4 s window, so the gap is added as the same gain-as on the supported skill."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.ice_bite_10(25, 0.1, 0.4, "Ice Shot")  # one Freeze every 10 s: 9 s of buff (90%), box 40%
+    assert len(mods) == 1 and mods[0]["value"] == pytest.approx(25 * (0.9 - 0.4))
+    assert notes[0]["share"] == pytest.approx(0.9)
+    assert models.ice_bite_10(25, 0.0, 0.0, "Ice Shot") == ([], [])  # (no Freeze: nothing)
+    mods, _ = models.ice_bite_10(25, 0.1, 0.03, "Ice Shot")  # (a box under 5% is off: the whole share added)
+    assert mods[0]["value"] == pytest.approx(25 * 0.9)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.ice_bite_10(25, 0.1, 0.4, "Ice Shot") == ([], [])
+
+
+def test_pob_reads_ice_bites_gain_and_takes_the_gap_mod(engine):
+    """1.0.0 lines 1268 / 1269 on real PoB: the bridge reads Ice Bite's gain-as stat off the supported skill, and the
+    gap mod ice_bite_10 returns raises that skill's DPS."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Frostbolt", "level": 20, "quality": 0},
+                                  {"name": "Ice Bite I", "level": 1, "quality": 0}], main=True, fullDPS=True, fields=[])
+    try:
+        row = next(s for s in engine.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
+                   if s.get("name") == "Frostbolt")
+        gain = models.number((row.get("supportStats") or {}).get(models.ICE_BITE_GAIN_STAT))
+        engine.call("setAssumptions", mods=[], fields=[])
+        before = models.number(engine.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
+        mods, _ = models.ice_bite_10(gain, 0.1, 0.0, "Frostbolt")
+        engine.call("setAssumptions", mods=mods, fields=[])
+        after = models.number(engine.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
+        print("PROBE ice bite", gain, mods, before, after)
+        assert gain == 25
+        assert after > before * 1.1
+    finally:
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("newBuild")

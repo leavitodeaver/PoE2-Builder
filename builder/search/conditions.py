@@ -1652,6 +1652,12 @@ ENDURANCE_SUPPORTS = {"Enduring Impact I": ("stun", 1.0), "Enduring Impact II": 
 # before the 11 Dec export: ENDURANCE_SUPPORT_TEXT keeps 0.5's text (WAITS-1.0-DATA).
 ENDURANCE_PER_FULL_BREAK_10 = 0.10 * models.BOSS_POWER  # (Surpassing: 2 charges a Full Break of a Unique boss)
 BREAK_ENDURANCE_10 = ("Armour Break I", "Armour Break II", "Armour Break III", "Break Endurance")
+# (R10 MECH147, 1.0.0 lines 1239 / 1240, routed from MECHCB1) "Enduring Impact I: ... +10% Surpassing Chance to gain an
+# Endurance Charge per enemy Power on Heavily Stunning with Supported Skills" (II: +15%): on a Unique boss (20 Power,
+# models.BOSS_POWER) 200% / 300% Surpassing = 2 / 3 Endurance Charges a Heavy Stun (KeywordPopups SurpassChance: one per
+# 100%), as Break Endurance's per Full Break; replaces 0.5's ("stun", 1.0 / 3.0) reading.
+ENDURING_IMPACT_10 = {"Enduring Impact I": ("stun", 0.10 * models.BOSS_POWER),
+                      "Enduring Impact II": ("stun", 0.15 * models.BOSS_POWER)}
 ARMOUR_BREAK_SUPPORT_STAT = "armour_break_physical_damage_%_dealt_as_armour_break"
 
 
@@ -1661,7 +1667,8 @@ def endurance_supports() -> dict[str, tuple[str, float]]:
     if not rules10.on():
         return ENDURANCE_SUPPORTS
     return {**{k: v for k, v in ENDURANCE_SUPPORTS.items() if v[0] != "break"},
-            **{name: ("break", ENDURANCE_PER_FULL_BREAK_10) for name in BREAK_ENDURANCE_10}}
+            **{name: ("break", ENDURANCE_PER_FULL_BREAK_10) for name in BREAK_ENDURANCE_10},
+            **ENDURING_IMPACT_10}
 
 
 def gone_break_supports(skills: list[dict]) -> list[dict]:
@@ -5728,6 +5735,16 @@ COMBO_REQUIRED_STATS = ("active_skill_required_number_of_combo_stacks",
 COMBO_MAX_STAT = "skill_maximum_number_of_combo_stacks"
 COMBO_GEMS = ("Tempest Bell", "Mantra of Destruction", "Combo Finisher I", "Combo Finisher II", "Culmination I",
               "Culmination II", "Vruun's Inevitability")
+# (R10 MECH147, 1.0.0 line 1260, routed from MECHCB1: "Garukhan's Resolve: Is now in the Combo Finisher Family. It now
+# requires 12 Combo to use Supported Skills": a Combo gem under 1.0, so its main skill's Combo on use is read; MECHCB1's
+# 529cf7578 holds the requirement in usage's 1.0 overlay)
+GARUKHANS_RESOLVE = "Garukhan's Resolve"
+MAGMA_BARRIER_NAME = "Magma Barrier"  # (R10 MECH147: evidence's _magma_cooldown_recovery for MECHCB1's 1.0 imbue)
+
+
+def combo_gems() -> tuple[str, ...]:
+    """(R10 MECH147) COMBO_GEMS under the rules in force (Garukhan's Resolve added under 1.0)."""
+    return (*COMBO_GEMS, GARUKHANS_RESOLVE) if rules10.on() else COMBO_GEMS
 
 
 def combo_on_use(lines: list[str], stats: dict) -> tuple[float, str]:
@@ -14749,6 +14766,18 @@ class Conditions:
                         "bleed": number(r.get("bleed"))})
         return out
 
+    def _ancestral_spirits_alive(self) -> tuple[float, str]:
+        """(R10 MECH147, MECHCB1's ask, 1.0.0 line 609) (Ancestral Spirits alive, how): one a Totem up, the main totem
+        skill's Totem Limit (bridge activeSkills totemLimit, as models.ancestral_spirits_model counts them; Ancestral
+        Bond's doubling not read here: an undercount, said); 0 when the main skill holds no Totem Limit."""
+        row = next((s for s in self.build.call("activeSkills")["skills"]
+                    if s.get("name") == self.main_skill and not s.get("disabled")), {})
+        limit = number(row.get("totemLimit"))
+        if limit <= 0:
+            return 0.0, "the main skill summons no Totem (no Totem Limit read): no Ancestral Spirits counted"
+        return limit, (f"one Ancestral Spirit a Totem up: {self.main_skill}'s Totem Limit {limit:g}, kept up (MEDIUM; "
+                       "Ancestral Bond's doubling not read here)")
+
     def _combo_on_use(self) -> tuple[float, str]:
         """(the main skill's Combo on use, how) (COMBO_REQUIRED_STATS' note)."""
         wanted = [*COMBO_REQUIRED_STATS, COMBO_MAX_STAT]
@@ -17219,7 +17248,14 @@ class Conditions:
             stats["_minion_hits"] = minion_hits(self.build, stats)[0]
         stats["_boss_power"] = models.boss_power(texts, stats, _boss_distance(texts, stats)[0], "Attack" in main_types,
                                                  self.main_skill)
-        if any(n in gem_types for n in (*COMBO_GEMS, AILITH)) and self.main_skill:  # (MECHC43: COMBO_REQUIRED_STATS' note; MECHC54: Ailith's Chimes)
+        if MAGMA_BARRIER_NAME in gem_types:  # (R10 MECH147, MECHCB1's ask: 1.0.0 line 1059, its imbue / Cooldown Recovery)
+            magma = next((s for s in self.build.call("activeSkills")["skills"]
+                          if s.get("name") == MAGMA_BARRIER_NAME and not s.get("disabled")), {})
+            if number(magma.get("cooldownRecovery")) > 0:
+                stats["_magma_cooldown_recovery"] = number(magma.get("cooldownRecovery"))
+        if models.ANCESTRAL_SPIRITS in gem_types:  # (R10 MECH147, MECHCB1's ask: 1.0.0 line 609, the Turtle's charges)
+            stats["_ancestral_spirits"] = self._ancestral_spirits_alive()
+        if any(n in gem_types for n in (*combo_gems(), AILITH)) and self.main_skill:  # (MECHC43: COMBO_REQUIRED_STATS' note; MECHC54: Ailith's Chimes)
             stats["_combo_on_use"] = self._combo_on_use()
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
@@ -17882,6 +17918,8 @@ class Conditions:
         # (MECH117, for models.frozen_count_duration_mods, Blessing of the Moon) the boss's Freezes a second from the
         # build's buildup (the Frozen box's own rate: models.buildup_rate)
         self.build.freeze_rate = (models.buildup_rate(stats, "Freeze"), "the build's Freeze buildup on the boss")
+        # (R10 MECH147, for models.ice_bite_10: the weight the 'Frozen an Enemy Recently' box gives Ice Bite's buff)
+        self.build.froze_recently_box = number(uptimes.get("conditionFrozenEnemyRecently"))
         # (MECH124, A45-20: Rusted Spikes' "when Pinning them" on the main skill, models.saitha_aggravation) the boss's
         # Pins a second that the main skill's own hits make: the Pin rate x the main skill's share of the bar's fill
         own_pin = models.hits_per_second(stats) * number(stats.get("PinBuildupAvg")) / 100

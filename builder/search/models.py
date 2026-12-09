@@ -13793,6 +13793,13 @@ GRENADE_FUSE_BASE = {"Grenade": 1.5, "Explosive Grenade": 3.0, "Flash Grenade": 
                      "Voltaic Grenade": 2.5, "Oil Grenade": 1.6}  # s (base_skill_detonation_time; used without PoB's)
 GRENADE_DETONATORS = ("Explosive Shot", "Incendiary Shot", "Black Powder Blitz")
 GRENADE_WAIT_ONLY = ("Long Fuse I", "Long Fuse II")  # (skill_grenade_detonate_only_at_end_of_duration)
+
+
+def grenade_wait_only() -> tuple[str, ...]:
+    """(R10 MECH147, 1.0.0 line 1282, routed from MECHBC1: Long Fuse I and II "No longer has the condition that Grenades
+    from Supported Skills cannot explode before the end of their Detonation Time": none under 1.0, an UNDERCOUNT of the
+    grenade rate removed) The supports that make a grenade wait its whole fuse under the rules in force."""
+    return () if rules10.on() else GRENADE_WAIT_ONLY
 GRENADE_FUSE_ENTRY = "model-mech143-grenade-fuse"
 
 
@@ -52659,3 +52666,42 @@ def decay_on_target(sources: list[tuple[str, float, float]], remove: float, bank
                    f"{share:.0%} of the channel (steady {steady:.0%}"
                    + (f"; {inflict * bank_seconds:,.0f} banked over {bank_seconds:g} s first" if bank_seconds > 0 else "")
                    + "; held Decay taken not to expire: BEST JUDGMENT, RE-CHECK at 1.0)")
+
+
+# Ice Bite I / II under 1.0 (R10 MECH147, 1.0.0 lines 1268 / 1269: "gain 25% of Damage as Cold Damage for 6 seconds on
+# Freezing an Enemy with Supported Skills (previously 5 seconds), and now has 50% more Buff duration when Freezing a
+# Unique Enemy"; II the same 50% more). PoB holds the buff on its FrozenEnemyRecently box (SupportIceBitePlayer:
+# DamageGainAsCold BASE on Condition FrozenEnemyRecently), which conditions.applied_recently fills with a 4 s window (the
+# box serves every "Frozen an Enemy Recently" line, so it can't change). The buff really lasts its own 6 s x 1.5 = 9 s
+# against the boss: its own share of the fight is the Freezes a second (buildup_rate, the Frozen box's rate) evenly
+# spaced over a 9 s window, and the gap to the box's weight is added as the same BASE on the supported skill (the
+# gain-as is near linear in its value, so the blend of the box's on / off scores plus this gap reads the gain at the
+# buff's own share). Buff duration modifiers on the supported skill aren't read (an UNDERCOUNT where they exist,
+# labelled); the box's weight is its steady share where the caller holds no fight mean (LOW-MEDIUM, RE-CHECK line).
+ICE_BITE_GAIN_STAT = "support_ice_bite_buff_grant_%_added_cold_attack_damage"
+ICE_BITE_SECONDS_10 = 6.0
+ICE_BITE_UNIQUE_10 = 1.5
+ICE_BITE_MIN_BOX = 0.05  # (conditions.MIN_UPTIME: under it the box is off)
+ICE_BITE_ENTRY = "model-mech147-ice-bite"
+
+
+def ice_bite_10(gain: float, freeze_rate: float, box: float, skill: str,
+                forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the gap between Ice Bite's own buff share and the FrozenEnemyRecently box's weight (note above)."""
+    from builder.search import fight_ramp
+
+    if not rules10.on() or gain <= 0 or ICE_BITE_ENTRY in forbidden:
+        return [], []
+    window = ICE_BITE_SECONDS_10 * ICE_BITE_UNIQUE_10
+    own = fight_ramp.window_share([fight_ramp.Events(freeze_rate, True)], window) if freeze_rate > 0 else 0.0
+    weight = box if box >= ICE_BITE_MIN_BOX else 0.0
+    delta = gain * (own - weight)
+    if abs(delta) < 1e-9:
+        return [], []
+    text = (f"Ice Bite (1.0): {gain:g}% of Damage as Cold for {window:g} s ({ICE_BITE_SECONDS_10:g} s x 1.5 against a "
+            f"Unique) a Freeze; the boss Frozen {freeze_rate:.3f}/s keeps it up {own:.0%} of the fight, PoB's 4 s "
+            f"'Frozen Recently' box weighs it {weight:.0%}: {delta:+.2f}% gain-as on {skill} (buff duration modifiers "
+            f"not read: LOW-MEDIUM, RE-CHECK)")
+    return ([raw_mod("DamageGainAsCold", "BASE", delta, skill=skill)],
+            [{"label": "Ice Bite's buff, at its own 1.0 duration*", "value": f"{own:.0%} of the fight",
+             "confidence": "MEDIUM", "entry": ICE_BITE_ENTRY, "basis": text, "share": own, "box": weight}])

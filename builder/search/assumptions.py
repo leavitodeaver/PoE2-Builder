@@ -9580,7 +9580,7 @@ class Assumptions:
             # (MECH143: the burst lands its fuse after the throw, the one rule for every delayed hit)
             fz_rate = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]
             fz_det, fz_how = self.detonator_rate(group["index"], models.GRENADE_DETONATORS)
-            fz_wait = any(n.get("name") in models.GRENADE_WAIT_ONLY and n.get("enabled", True)
+            fz_wait = any(n.get("name") in models.grenade_wait_only() and n.get("enabled", True)  # (MECH147: 1.0 line 1282)
                           for n in group.get("gems") or [])
             fz_mods, fz_notes = models.grenade_fuse_model(
                 main, main.stat_set, sets, {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)},
@@ -10440,6 +10440,14 @@ class Assumptions:
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes))
         hand_mods += [models.added_input("Bloodbarrier", bb_gain)] if bb_gain > 0 else []
         hand_notes += bb_notes
+        if rules10.on() and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
+            ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
+                           if s.get("name") == main.name and not s.get("disabled")), {})
+            ib_gain = models.number((ib_row.get("supportStats") or {}).get(models.ICE_BITE_GAIN_STAT))
+            ib_mods, ib_notes = models.ice_bite_10(ib_gain, models.number(build.freeze_rate[0]),
+                                                   models.number(getattr(build, "froze_recently_box", 0.0)), main.name,
+                                                   forbidden)
+            hand_mods, hand_notes = hand_mods + ib_mods, hand_notes + ib_notes
         venom_texts = [e["text"] for e in source_lines if models.DEEP_VENOM.match(e["text"].strip())]
         if venom_texts:  # (MECH114: Deep Venom's extra Poison, which PoB leaves unapplied)
             venom_mods, venom_notes = models.deep_venom_model(
