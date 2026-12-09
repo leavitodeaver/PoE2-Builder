@@ -567,3 +567,14 @@ def test_1004_the_05_path(rules05):
 
     assert models.volcano_limit(Skill("Volcano", 1, gem_level=20)) == 1.0
 
+# ---- 1.0.0 line 901: plants made inside Toxic Bloom are Overgrown ----
+
+def test_901_bloom_overgrows_plants(rules10):
+    up, parts, _ = models.overgrown_share([], {}, ["Plants have a 20% chance to immediately Overgrow"], (0.5, "a Bloom"))
+    assert up == pytest.approx(1 - 0.5 * 0.8) and "901" in parts[0]
+    assert models.overgrown_share([], {}, [], (0.0, ""))[0] == 0.0
+
+
+def test_901_the_05_path(rules05):
+    assert models.overgrown_share([], {}, [], (0.5, "a Bloom"))[0] == 0.0
+

@@ -5849,7 +5849,7 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
     press = getattr(build.objective, "press_scales", None) or {}
     groups = {r["index"]: {**r, "_press": press.get(r["name"])}
               for r in build.call("useRates", indices=storms)["rates"]} if storms else {}
-    share, share_parts, _ = models.overgrown_share(found, groups, texts)
+    share, share_parts, _ = models.overgrown_share(found, groups, texts, getattr(build, "bloom_overgrow", None))
     expiry = (stats or {}).get("_buff_expiry") or (1.0, "")
     up, how = models.natures_archon_uptime(texts, uses * per * share, archon_x or {}, False,
                                            models.number(expiry[0]) or 1.0)
@@ -5919,7 +5919,7 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
     upkeep = getattr(build.objective, "upkeep_rates", None) or {}  # (GEM49: SEARCH41's, for overgrown_share)
     groups = {r["index"]: {**r, "_press": press.get(r["name"]), "_upkeep": upkeep.get(r["name"])}
               for r in build.call("useRates", indices=storms)["rates"]} if storms else {}
-    share, share_parts, conf = models.overgrown_share(found, groups, texts)
+    share, share_parts, conf = models.overgrown_share(found, groups, texts, getattr(build, "bloom_overgrow", None))
     # (GEM26: Nature's Archon, MECHC44's natures_archon_uptime, fed the build's Overgrows a second outside it: its
     # plants a second x the other sources' share; combined 1 - (1 - uptime) x (1 - share), MECHC44's rule)
     plants = sum(models.number(p["uses"]) * (models.number(p["per"]) if p.get("per") is not None else
@@ -6804,6 +6804,8 @@ class Assumptions:
         build.minion_boss_kills = minion_boss_kill_rates(build, found, rows, boss,
                                                          getattr(self, "beast_choices", None))  # (MECHB115: Ethereal)
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
+        # (R10 MECHBB1, 1.0.0 line 901: plants made inside a Toxic Domain Bloom are Overgrown; models.overgrown_share)
+        build.bloom_overgrow = self.bloom_share(main) if rules10.on() else (0.0, "")
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
         build.curse_durations = {s["name"]: models.curse_duration_1_0(s["name"], s["curseDuration"], s.get("curseBase"))
                                  for s in skills if s.get("curseDuration")}  # (R10 MECHBB1: 1.0's base on 0.5 data)
@@ -6837,6 +6839,7 @@ class Assumptions:
             command_extras(build))  # (MECHB114: Mad Flight's presses for Replenishing Horde, a round behind)
         stats = {**stats, "_minion_lives": build.minion_lives, "_minion_regens": build.minion_regens,
                  "_curse_durations": build.curse_durations,
+                 "_bloom_overgrow": build.bloom_overgrow,  # (R10 MECHBB1: line 901)
                  "_curse_delays": build.curse_delays, "_curse_radii": build.curse_radii,
                  "_curse_level_caps": build.curse_level_caps, "_boss_level": build.curse_boss_level,
                  models.MINION_DEATHLESS_STAT: build.minion_deathless,
@@ -12364,7 +12367,8 @@ class Assumptions:
                 press = getattr(getattr(self.build, "objective", None), "press_scales", None) or {}
                 groups = {r["index"]: {**r, "_press": press.get(r["name"])}
                           for r in self.build.call("useRates", indices=storms)["rates"]} if storms else {}
-                share, parts, _ = models.overgrown_share(found, groups, texts)
+                share, parts, _ = models.overgrown_share(found, groups, texts,
+                                                         getattr(self.build, "bloom_overgrow", None))
                 how = "; ".join(parts)
             from builder.search import bosses
             boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None)}
@@ -19503,7 +19507,8 @@ class Assumptions:
         upkeep = getattr(build.objective, "upkeep_rates", None) or {}  # (MECHB70: SEARCH41's kept-up rate, b12)
         groups = {r["index"]: {**r, "_press": press.get(r["name"]), "_upkeep": upkeep.get(r["name"])}
                   for r in build.call("useRates", indices=storms)["rates"]} if storms else {}
-        share, parts, conf = models.overgrown_share(found, groups, texts)
+        share, parts, conf = models.overgrown_share(found, groups, texts,
+                                                    getattr(self.build, "bloom_overgrow", None))
         stats = stats or {}
         main_share = number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0
         plants = number(stats.get("Speed")) * main_share * models.PLANTS_A_USE.get(main.name, (1.0, ""))[0]

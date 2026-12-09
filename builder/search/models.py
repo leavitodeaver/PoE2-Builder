@@ -12496,10 +12496,17 @@ def overgrow_groups(skills: list[Skill], main: Skill | None) -> set[int]:
     return {s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}
 
 
-def overgrown_share(skills: list[Skill], groups: dict, texts: list[str] = ()) -> tuple[float, list[str], str]:
+def overgrown_share(skills: list[Skill], groups: dict, texts: list[str] = (),
+                    bloom: tuple[float, str] | None = None) -> tuple[float, list[str], str]:
     """(share of the main skill's plants that are Overgrown, how, confidence): the build's Thunderstorm (its share of the
-    fight over the boss), "Plants have N% chance to immediately Overgrow" and its Presence form (each plant one roll)."""
+    fight over the boss), "Plants have N% chance to immediately Overgrow" and its Presence form (each plant one roll);
+    1.0 (R10 MECHBB1; 1.0.0 line 901, "Toxic Domain: Plant skills are now overgrown when performed from within Toxic
+    Bloom"; an UNDERCOUNT before): `bloom` (the share of the fight you stand in a Toxic Domain Bloom, how: Assumptions.
+    bloom_share, build.bloom_overgrow) Overgrows every plant made in it, combined as one more independent source."""
     up, parts, conf = 0.0, [], "MEDIUM"
+    if rules10.on() and bloom and number(bloom[0]) > 0:
+        up = min(1.0, number(bloom[0]))
+        parts.append(f"made inside Toxic Bloom {up:.0%} ({bloom[1]}; 1.0.0 line 901)")
     for storm in sorted({s.group for s in skills if s.name in OVERGROW_SKILLS and s.group is not None}):
         row = groups.get(storm) or {}
         press = row.get("_press")
@@ -12536,8 +12543,8 @@ def overgrown_model(skills: list[Skill], main: Skill | None, groups: dict,
         return [], []
     more = OVERGROWN_MORE[main.name]
     label = f"{main.name}: Overgrown Plants deal more damage*"
-    up, parts, conf = overgrown_share(skills, groups, texts)
     stats = stats or {}
+    up, parts, conf = overgrown_share(skills, groups, texts, stats.get("_bloom_overgrow"))
     share_main = number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0
     plants = number(stats.get("Speed")) * share_main * PLANTS_A_USE.get(main.name, (1.0, ""))[0]  # (as MECHC47's)
     expiry = stats.get("_buff_expiry") or (1.0, "")
