@@ -5662,7 +5662,7 @@ def test_quipolatls_thesis_gives_a_glory_skill_half_its_glory_on_each_mark_activ
     assert models.glory_uses(["War Banner"], stats, spark, [spark, mark, banner], [])[0] == 0  # a spell: no attack hits
     activations = models.mark_activations(mark, [spark, mark, banner], stats)[0]
     uses, how = models.glory_uses(["War Banner"], stats, spark, [spark, mark, banner], line)
-    assert activations > 0 and uses > 0 and "Mark Activations" in how and "UNVERIFIED" in how
+    assert activations > 0 and uses > 0 and "Mark Activations" in how and "no other Glory cap" in how  # (MECHD28's tag)
     assert f"+{activations * 0.5 * 200:.2f}/s" in how  # 50% of War Banner's 200 Glory per Activation
     hammer = models.Skill("Hammer of the Gods", group=4)
     shared = models.glory_uses(["War Banner"], stats, spark, [spark, mark, banner, hammer], line)[1]
