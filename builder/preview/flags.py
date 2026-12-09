@@ -48,9 +48,12 @@ FLAGS: list[dict] = [
         "key": "jewel_craft",
         "owner": "TREE1",  # (the manager, 8 Dec 20:53: ITEMS1's legality follows TREE1's constant)
         "what": "the 4-mod + increased-effect jewel craft",
-        "note": "applies IF a rare jewel in this build uses the 0.5 craft (a bought or dropped rare may not): no 1.0 "
-                "statement found on the Liquid Emotion jewel craft; third parties say jewels give 'less excessive "
-                "critical power' and the 5-mod case is disputed: re-check at the patch notes (~4 Dec)",
+        "note": "applies IF a rare jewel in this build uses the 0.5 craft (a bought or dropped rare may not). 1.0.0 line "
+                "1521 makes the '+1 Prefix / Suffix Modifier allowed' lines of 'Ancient Potent Liquid Contempt and "
+                "Ancient Liquid Contempt' Fractured (and still Crafted, line 1551). No 'Ancient Liquid Contempt' exists in "
+                "0.5 data, so two readings: (a) it means the plain Potent Liquid Contempt, and the 4 mods + effect craft is "
+                "GONE (RESEARCH101 R101-1, MEDIUM; the tool's headline); (b) it is a new 1.0 item, and the craft stands (a "
+                "labelled row). The 11 Dec LiquidEmotionOutcomes table decides (jewels.PLAIN_CONTEMPT_FRACTURED_10)",
         "applies": "crafted_jewels",
         "confidence": "UNVERIFIED (checked: GGG press release, poe2db league page, Maxroll, Output Lag, Elyxir, "
                       "ExpCarry, poebuilds)",
