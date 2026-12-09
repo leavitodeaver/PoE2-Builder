@@ -172,14 +172,22 @@ def checklist_items(result: dict) -> list[dict]:
     jewels = [item or {} for slot, item in gear.items() if "Jewel" in slot]
     crafted = any(j.get("rare") and not j.get("unique") for j in jewels)
     gem_names = [gem.get("name") for group in result.get("groups") or [] for gem in group.get("gems") or []]
-    if rules10.on():  # (R10 NEWD1) under the 1.0 rules the notes' "the numbers are 0.5.5's, re-plan after the 1.0
-        return items  # patch notes" is false: the R10 lanes model each change; the notes stay for POE2_RULES=0.5
+    # (R10 NEWD1, AUDIT67 A67-3) under the 1.0 rules each note stays TRUE until the lane that owns it models the change
+    # and removes it (flags.FLAGS "owner"): only its "how" changes, since 1.0's patch notes are out
+    owners = {f["what"]: f["owner"] for f in flags.FLAGS}
     for text in flags.notes(summary.get("ascendClassName"), tree_jewels=bool(jewels or result.get("radius_jewels")),
                             crafted_jewels=crafted, crit_passives=_crit_passives(result.get("code")),
                             supports=flags.named_supports(gem_names), preview_on=on_in(result)):
-        items.append({"kind": "1.0 changes pending", "title": text.split(": ", 1)[0], "why": text,
-                      "how": "Nothing to check now: the numbers are 0.5.5's. Re-plan after the 1.0 patch notes "
-                             "(about 4 Dec 2026) and the release-day data update."})
+        title = text.split(": ", 1)[0]
+        if rules10.on():
+            what = title[len("1.0 changes pending ("):-1] if title.endswith(")") else ""
+            lane = owners.get(what, flags.ASCENDANCY_OWNER)
+            how = (f"Not yet modelled under the 1.0 rules: this part of the build still uses 0.5.5's numbers until "
+                   f"the R10 lane that owns it ({lane}) models the 1.0 change. Re-check in game after 11 Dec 2026.")
+        else:
+            how = ("Nothing to check now: the numbers are 0.5.5's. Re-plan after the 1.0 patch notes "
+                   "(about 4 Dec 2026) and the release-day data update.")
+        items.append({"kind": "1.0 changes pending", "title": title, "why": text, "how": how})
     return items
 
 

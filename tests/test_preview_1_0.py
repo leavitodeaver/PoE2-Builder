@@ -61,10 +61,14 @@ def test_the_1_0_rules_turn_the_1_0_content_on_without_the_option(monkeypatch):
     from builder.report.checklist import checklist
 
     result = {"summary": {"ascendClassName": "Acolyte of Chayula"}, "groups": [{"gems": [{"name": "Charged Slash"}]}]}
-    kinds = {i["kind"] for i in checklist(result)}
-    assert "1.0 preview *" in kinds and "1.0 changes pending" not in kinds  # (the pending notes: 0.5 rules only)
+    items = checklist(result)
+    assert "1.0 preview *" in {i["kind"] for i in items}
+    # (AUDIT67 A67-3: a still-true pending note stays under 1.0, naming the lane that closes it)
+    pending = [i for i in items if i["kind"] == "1.0 changes pending"]
+    assert any("Acolyte of Chayula" in i["why"] and "(TREE1)" in i["how"] for i in pending)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert "1.0 changes pending" in {i["kind"] for i in checklist(result)}
+    pending = [i for i in checklist(result) if i["kind"] == "1.0 changes pending"]
+    assert pending and all("0.5.5's. Re-plan" in i["how"] for i in pending)
     assert not preview.on(BuildRequest()) and preview.on(BuildRequest(preview_1_0=True))
     _context(main_skill="Boneshatter")
     assert not rules().weapon_in_game("One Hand Sword")

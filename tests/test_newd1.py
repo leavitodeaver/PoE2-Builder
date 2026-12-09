@@ -302,3 +302,18 @@ def test_impaling_blade_iii_one_sword_a_10_s_cooldown_impaling_five_times():
     assert three == pytest.approx(0.1 * 1000 + 0.1 * models.IMPALE_STORED * 1000 * 5)
     _, _, two = supports.support_model(build_with("Impaling Blade II"), main, stats)
     assert two == pytest.approx(0.2 * 1000 * 343 / 256 + 0.2 * models.IMPALE_STORED * 1000 * 343 / 256)
+
+
+def test_each_pending_note_names_its_owning_lane_under_1_0(monkeypatch):
+    """AUDIT67 A67-3: under the 1.0 rules the tree, jewel-socket, support and jewel-craft notes are still true: each
+    stays, naming the R10 lane that closes it."""
+    from builder.preview import flags
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert {f["key"]: f["owner"] for f in flags.FLAGS} == {
+        "tree": "TREE1", "jewel_sockets": "TREE1", "supports": "GEM77 / GEMB1", "jewel_craft": "ITEMS1 / TREE1",
+        "balance": "every R10 lane"}
+    result = {"summary": {}, "radius_jewels": [1], "groups": [{"gems": [{"name": "Chain II"}]}]}
+    pending = {i["title"]: i["how"] for i in preview.checklist_items(result)}
+    assert "(TREE1)" in pending["1.0 changes pending (jewel sockets)"]
+    assert "(GEM77 / GEMB1)" in pending["1.0 changes pending (support gems)"]

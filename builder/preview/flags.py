@@ -14,6 +14,7 @@ import re
 FLAGS: list[dict] = [
     {
         "key": "tree",
+        "owner": "TREE1",
         "what": "the passive tree",
         "note": "1.0 overhauls the passive tree ('hundreds of new stats'); critical hit chance is reported to leave the "
                 "ordinary tree (crit multiplier stays)",
@@ -23,6 +24,7 @@ FLAGS: list[dict] = [
     },
     {
         "key": "jewel_sockets",
+        "owner": "TREE1",
         "what": "jewel sockets",
         "note": "1.0 moves every jewel socket into the passive clusters (~60 sockets, each behind a Notable cluster): "
                 "today's socket positions and their path costs change",
@@ -33,6 +35,7 @@ FLAGS: list[dict] = [
     },
     {
         "key": "supports",
+        "owner": "GEM77 / GEMB1",
         "what": "support gems",
         "note": "1.0 'massively rebalanced Support Gems': every support's numbers may move (named: Fire / Cold / "
                 "Lightning Penetration merged into Elemental Penetration; Chain no longer penalises the first hit; "
@@ -43,6 +46,7 @@ FLAGS: list[dict] = [
     },
     {
         "key": "jewel_craft",
+        "owner": "ITEMS1 / TREE1",
         "what": "the 4-mod + increased-effect jewel craft",
         "note": "applies IF a rare jewel in this build uses the 0.5 craft (a bought or dropped rare may not): no 1.0 "
                 "statement found on the Liquid Emotion jewel craft; third parties say jewels give 'less excessive "
@@ -54,6 +58,7 @@ FLAGS: list[dict] = [
     },
     {
         "key": "balance",
+        "owner": "every R10 lane",
         "what": "game balance",
         "note": "GGG: 'game balance is the biggest change' from 0.5; every 0.5.5 number is provisional for 1.0",
         "applies": "preview_on",
@@ -72,6 +77,16 @@ REWORKED_ASCENDANCIES: dict[str, str] = {
     "Acolyte of Chayula": "a companion clone using your Quarterstaff skills, Decay on hits, Dreamer's Path (third "
                           "party); Chayula's Darkness reported to become a keystone",
 }
+
+
+# (R10 NEWD1, AUDIT67 A67-3) the R10 lane that closes each note under the 1.0 rules (R10_COMMON roster; the queues
+# that hold the topic: grep of scratch/manager/r10/queues/*.tsv, 8 Dec 2026). A note stays until its lane removes it.
+ASCENDANCY_OWNER = "TREE1"
+
+
+def owner(key: str) -> str:
+    """The R10 lane that owns a flag's note (A67-3)."""
+    return next(f["owner"] for f in FLAGS if f["key"] == key)
 
 
 def for_ascendancy(name: str | None) -> str | None:
