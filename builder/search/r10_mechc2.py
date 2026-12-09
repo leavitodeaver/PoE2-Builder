@@ -513,3 +513,45 @@ def blood_reservoir_model(has_node: bool, leech: float) -> tuple[float, list[dic
                   "reading), the boss's Armour against it; the boss taken within 3 m (row: 0 at range). 1.0.0 line 749"),
         "play": (f"Press Blood Reservoir when its store is full (about every {max(fill, active):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
+
+
+# --- Meginord's Girdle's 1.0 lines (1.0.0 line 455; MECHC103's routing, the manager 8 Dec 20:27) ---------------------
+# "Now grants Gain 10 Glory per second during Life Flasks, and Gain 5-30 Rage when a Life Flask Ends if you have at least
+# 200 Strength. Existing items will not have these modifiers." Rage: conditions' Rage reader takes the line's event from
+# _named_event; "when a Life Flask Ends" is the build's Life Flask uses (stats["_events"]["LifeFlask"]: each use's effect
+# ends once; uses that refresh a running effect end fewer times: an OVERCOUNT where they overlap, MEDIUM), and "if you
+# have at least N Strength" reads the build's Strength (PoB's Str, in EVIDENCE_FIELDS): under N, 0. Glory: glory_lines'
+# "during_flask" reads N a second x the share of the fight a Life Flask is active, stats["_life_flask_up"] (FOR MECHC103:
+# its flask model's effect share; absent, 0 with a note: no source read). The text comes with the item's 1.0 copy (its
+# provisional text: FOR COV75); the readers match both wordings: "Life Flasks" / "Life Flask effect".
+FLASK_ENDS = re.compile(r"\bwhen an? (life |mana )?flask(?:'s effect)? ends\b", re.I)
+ATTRIBUTE_AT_LEAST = re.compile(r"\bif you have at least (\d+) (Strength|Dexterity|Intelligence)\b", re.I)
+ATTRIBUTE_FIELDS = {"strength": "Str", "dexterity": "Dex", "intelligence": "Int"}
+GLORY_DURING_LIFE_FLASK = re.compile(r"^gain (\d+(?:\.\d+)?) glory per second during (?:any )?life flasks?(?: effect)?$",
+                                     re.I)
+
+
+def flask_end_event(when: str, stats: dict) -> tuple[float, str] | None:
+    """(events a second, how) for "when a (Life / Mana) Flask ends", from that flask kind's uses, with an "if you have at
+    least N <attribute>" gate; None when `when` names no flask ending."""
+    if not (m := FLASK_ENDS.search(when)):
+        return None
+    kind = f"{(m.group(1) or '').strip().capitalize()}Flask"
+    if (gate := ATTRIBUTE_AT_LEAST.search(when)) is not None:
+        field = ATTRIBUTE_FIELDS[gate.group(2).lower()]
+        have, need = float(stats.get(field) or 0.0), float(gate.group(1))
+        if have < need:
+            return 0.0, f"needs at least {need:g} {gate.group(2)}; the build has {have:g}: 0"
+    rate, how = (stats.get("_events") or {}).get(kind, (0.0, f"no {kind} used: 0"))
+    return rate, f"a {(m.group(1) or '')}Flask's effect ending, once a use ({how}; overlapping uses end fewer times)"
+
+
+def glory_during_life_flask(text: str, stats: dict) -> tuple[float, str] | None:
+    """(Glory a second, how) for "Gain N Glory per second during Life Flasks", or None for another line."""
+    if not (m := GLORY_DURING_LIFE_FLASK.match(text.strip())):
+        return None
+    up = stats.get("_life_flask_up")
+    if up is None:
+        return 0.0, f"'{text.strip()}': the Life Flask's effect share isn't read here: 0 (no source, never a flat guess)"
+    share, how = up if isinstance(up, tuple) else (up, "")
+    return float(m.group(1)) * float(share), f"{m.group(1)} a second x a Life Flask active {float(share):.0%} ({how})"

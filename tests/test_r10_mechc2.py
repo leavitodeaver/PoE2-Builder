@@ -403,3 +403,25 @@ def test_valour_no_rage_hook_under_05(rules05):
     from builder.search import conditions
     held, how = conditions.rage_held([KNIGHT_ERRANT], {})
     assert "Valour" not in how
+
+
+MEGINORD_RAGE = "Gain 20 Rage when a Life Flask Ends if you have at least 200 Strength"
+MEGINORD_GLORY = "Gain 10 Glory per second during Life Flasks"
+
+
+def test_meginords_rage_when_a_life_flask_ends():
+    """1.0.0 line 455 (MECHC103's routing): the Life Flask's uses, gated on the build's Strength."""
+    from builder.search import conditions
+    stats = {"_events": {"LifeFlask": (0.1, "every 10 s")}, "Str": 250}
+    assert conditions._named_event("when a life flask ends if you have at least 200 strength", stats)[0] == 0.1
+    rate, how = conditions._named_event("when a life flask ends if you have at least 200 strength", {**stats, "Str": 150})
+    assert rate == 0.0 and "200 strength" in how.lower()
+    held, how = conditions.rage_held([MEGINORD_RAGE], {**stats, "Speed": 1.0, "HitChance": 100})
+    assert "Flask's effect ending" in how
+
+
+def test_meginords_glory_during_life_flasks():
+    from builder.search import models
+    assert models.glory_lines([MEGINORD_GLORY], {"_life_flask_up": (0.5, "test")})["flat"] == pytest.approx(5.0)
+    lines = models.glory_lines([MEGINORD_GLORY], {})
+    assert lines["flat"] == 0.0 and "isn't read" in lines["unread"][0]

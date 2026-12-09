@@ -92,7 +92,7 @@ def ailment_duration_mods(texts: list[str]) -> list[dict]:
 EVIDENCE_FIELDS = [
     "CritChance", "Speed", "ShockChancePerHit", "IgniteChancePerHit", "PoisonChancePerHit", "BleedChancePerHit",
     *(f"{a}Duration" for a in AILMENT_DURATION),
-    "ChillChanceOnHit", "MaximumRage", "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance", "enemySkillTime",
+    "Str", "ChillChanceOnHit", "MaximumRage",  # (Str: R10 MECHCB1, "if you have at least N Strength" gates) "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance", "enemySkillTime",
     "HitChance", *(f"{c}Charges{f}" for c in ("Power", "Frenzy", "Endurance") for f in ("Max", "Duration")),
     "PresenceRadius", "Ward", "Mana", "ManaPerSecondCost", "ManaRegenRecovery", "Devotion", *models.IMMOBILISE_FIELDS,
     "ChaosHitAverage", "MainHand.ChaosHitAverage", "EnemyAilmentThreshold",  # (Withering Touch, _withered_stacks)
@@ -658,6 +658,9 @@ def _named_event(when: str, stats: dict) -> tuple[float, str] | None:
     """(events per second, how) for a line's event from the build's own skills (stats["_events"]), or None if the line
     names none of EVENT_WORDS (or the table wasn't built)."""
     events = stats.get("_events") or {}
+    from builder.search import r10_mechc2  # (R10 MECHCB1: "when a Life Flask Ends", Meginord's Girdle 1.0, line 455)
+    if (ends := r10_mechc2.flask_end_event(when, stats)) is not None:
+        return ends
     if (flask := FLASK_EVENT.search(when)) and (kind := f"{(flask.group(1) or '').strip().capitalize()}Flask") in events:
         rate, how = events[kind]
         return rate, f"a {(flask.group(1) or '')}Flask used: {how}"

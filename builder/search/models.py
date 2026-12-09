@@ -30566,9 +30566,11 @@ GLORY_BANNER_REFUND = re.compile(r"^when a banner expires, recover (\d+(?:\.\d+)
 GLORY_MARK = re.compile(r"generates (\d+(?:\.\d+)?)% of its maximum glory when your marks? activates?", re.I)
 
 
-def glory_lines(texts: list[str]) -> dict:
+def glory_lines(texts: list[str], stats: dict | None = None) -> dict:
     """The build's Glory lines (above), summed: inc / banner_inc (%), flat (Glory a second a skill), presence (Glory a
-    second from the boss in your Presence), not_consume / retain / refund (chances and shares, 0-1), and unread texts."""
+    second from the boss in your Presence), not_consume / retain / refund (chances and shares, 0-1), and unread texts.
+    `stats`: for "Glory per second during Life Flasks" (R10 MECHCB1, r10_mechc2.glory_during_life_flask)."""
+    from builder.search import r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
            "mark": 0.0, "unread": []}
     for raw in texts:
@@ -30586,6 +30588,10 @@ def glory_lines(texts: list[str]) -> dict:
             out["flat"] += float(m.group(1)) / 2
         elif m := GLORY_BANNER_FLAT.match(t):
             out["banner_flat"] += float(m.group(1))
+        elif (during := r10_mechc2.glory_during_life_flask(t, stats or {})) is not None:  # (R10 MECHCB1: line 455)
+            out["flat"] += during[0]
+            if during[0] <= 0:
+                out["unread"].append(during[1])
         elif m := GLORY_PRESENCE.match(t):
             out["presence"] += 1 / float(m.group(1))
         elif m := GLORY_NOT_CONSUME.match(t):
@@ -30766,7 +30772,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         if share < 1.0:
             share_how = f"the main skill used {share:.0%} of the fight (the rest pressing other skills); "
     events = glory_events(stats, main)
-    lines = glory_lines(list(texts if texts is not None else stats.get("_texts") or []))
+    lines = glory_lines(list(texts if texts is not None else stats.get("_texts") or []), stats)
     cooldowns = {s.name: s.cooldown / (s.cooldown_recovery or 1.0) for s in skills or [] if s.cooldown}
     power = power_of(stats, texts if texts is not None else None)
     plan, parts = {}, []
