@@ -32259,11 +32259,12 @@ ECHOING_SUPPORTS = ("Echoing Cry",)
 
 def warcry_echo_model(skills: list[Skill], supports: dict[int, list[str]], warcries: set[str],
                       part_scale: Callable[[Skill, str], tuple[dict[str, float], list[dict]]] | None = None,
-                      boss: dict | None = None, radii: dict[str, float] | None = None
-                      ) -> tuple[list[dict], list[dict]]:
+                      boss: dict | None = None, radii: dict[str, float] | None = None,
+                      distance: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """Each Warcry supported by Echoing Cry deals its (penalised) hit 1 + Echoes times. `warcries`: the names of the
     build's Warcry skills; `part_scale`: COV-E's support_part_scale when it exists. `boss` / `radii` (MECHB116): the
-    boss for its moves and each Warcry's area radius (m): the Echoes x still_there."""
+    boss for its moves and each Warcry's area radius (m): the Echoes x still_there. `distance` (MECHB117: m, where
+    from): the build's fight distance, for the row of a Warcry centred on YOU (AUDIT64 A64-29)."""
     mods: list[dict] = []
     notes: list[dict] = []
     for skill in skills:
@@ -32288,7 +32289,21 @@ def warcry_echo_model(skills: list[Skill], supports: dict[int, list[str]], warcr
             landed, fixed = echo_sum("exponential"), echo_sum("fixed")
             how = (f"reaches the boss only if it is still in its area then ({radius:.2f} m, x sqrt(1 + {area_more:g}% a "
                    f"repeat)): {landed:.2f} of the {echoes:g} Echoes land (MECHB116, the one rule; its moves LOW; rows: "
-                   f"the boss standing still {echoes:g}, every move its mean length {fixed:.2f})")
+                   f"the boss standing still {echoes:g}, every move its mean length {fixed:.2f}")
+            if distance is not None and distance[0] > 0:  # (MECHB117, AUDIT64 A64-29: a row, the headline unchanged)
+                away, away_from = distance
+                boss_r = bosses.hit_radius(boss)[0]
+
+                def echo_away(k: int) -> float:
+                    left = radius * math.sqrt(1 + k * area_more / 100) - away  # (the area's edge past the boss's centre)
+                    if left + boss_r <= 0:
+                        return 0.0
+                    return bosses.still_there(boss, max(left, 0.0), k * delay)[0]
+                ranged = sum(w * echo_away(k) for k, w in zip(ks, weight))
+                how += (f"; the Warcry centred on YOU at the build's {away:g} m from the boss ({away_from}): "
+                        f"{ranged:.2f} land (an area whose edge falls short of the boss lands none; the reach left past "
+                        f"its centre held as an area on it: LOW)")
+            how += ")"
         mods.append(line("1% more Damage", 100 * landed, skill=skill.name))
         notes += part_notes
         notes.append({"label": f"{skill.name}: Echoing Cry's Echoes", "value": f"x{1 + landed:.3g} hits",

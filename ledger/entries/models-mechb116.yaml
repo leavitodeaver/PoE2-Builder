@@ -99,6 +99,9 @@
   notes: >-
     The Warcry's radius is PoB's AreaOfEffectRadius for its group (setRates); none read: the old reading. Rows: the boss
     standing still (the old reading), every move its mean length.
+    MECHB117 (AUDIT64 A64-29): a ROW for a Warcry centred on YOU at the build's fight distance (enemyDistance, else the
+    main's natural distance): an Echo whose area edge falls short of the boss lands none, else still_there(the reach
+    left past the boss's centre, k x the delay) (LOW); the headline unchanged.
   sources: ["builder/search/models.py (warcry_echo_model's boss / radii)", "builder/search/assumptions.py (echo_radii)"]
   status: proposed
 

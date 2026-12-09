@@ -9235,8 +9235,13 @@ class Assumptions:
                     echo_sets = build.call("setRates", index=echo_skill.group).get("sets") or []
                     echo_radii[echo_skill.name] = max((models.number(x.get("AreaOfEffectRadius")) for x in echo_sets),
                                                       default=0.0) / 10
+            echo_units = models.number(build.call("getConfig")["input"].get("enemyDistance")) if echo_radii else 0.0
+            echo_near = main is not None and main.melee  # (MECHB117: the row of a Warcry centred on you)
+            echo_away = ((echo_units / 10, "the fight distance this build is calculated at") if echo_units > 0 else
+                         (conditions_mod.MELEE_DISTANCE if echo_near else conditions_mod.RANGED_DISTANCE,
+                          "the main skill's natural distance"))
             echo_mods, echo_notes = models.warcry_echo_model(found, supports, warcries, models.support_part_scale,
-                                                             stats, echo_radii)
+                                                             stats, echo_radii, echo_away)
             hand_mods, hand_notes = hand_mods + echo_mods, hand_notes + echo_notes
             echoed = [s for s in found if s.name in warcries and models.number(s.support_stats.get(models.ECHO_POWER_STAT)) < 0
                       and s.group is not None]
