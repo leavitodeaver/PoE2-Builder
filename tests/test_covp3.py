@@ -108,9 +108,11 @@ def test_covp3_batch3_records():
 
     o = Skill("Bone Offering", group=2,
               support_stats={"recover_%_life_and_mana_per_minute_for_supported_offering_lifetime": 300})
-    mods, _ = models.gem_stat_model([o])
-    got = {m["line"]: m["scale"] for m in mods if "Regenerate" in m.get("line", "")}
-    assert got == {"Regenerate 1% of maximum Life per second": 5.0, "Regenerate 1% of maximum Mana per second": 5.0}
+    # (MECHD22, COV78-V4: from the first Offering death on; a 1 s cast, 4 s lived, a 50 s fight: 0.9 x 0.8 = 72%)
+    mods, _ = models.gem_stat_model([o], stats={"_fight": {"seconds": 50.0}},
+                                    groups={2: {"duration": 4.0, "castTime": 1.0}})
+    got = {m["line"]: round(m["scale"], 6) for m in mods if "Regenerate" in m.get("line", "")}
+    assert got == {"Regenerate 1% of maximum Life per second": 3.6, "Regenerate 1% of maximum Mana per second": 3.6}
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, "minion_on_death_heal_radius", "Deathmarch")
     assert coverage.stat_covered(covered, "support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius",

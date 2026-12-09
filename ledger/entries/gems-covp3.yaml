@@ -147,15 +147,18 @@
   match: '^recover_%_life_and_mana_per_minute_for_supported_offering_lifetime$'
   replace: ['Regenerate 1% of maximum Life per second', 'Regenerate 1% of maximum Mana per second']
   factor: 0.016666666666666666
+  share: guatelitzi_offering
   confidence: theory
   notes: >-
     SupportGuatelitzisAblationPlayer recover_%_life_and_mana_per_minute_for_supported_offering_lifetime 300 (per minute:
     5% a second). poe2db Guatelitzi's Ablation (read 5 Dec): "When an Offering from Supported Skills dies, Regenerate 5%
     of your Life and Mana per second, for as long as that Offering was alive" (its buff: life_ / mana_regeneration_rate_
     per_minute_%). PoB maps it nowhere (sup_int.lua, the constant only). An Offering recast as its spike dies keeps the
-    regeneration up (each death gives as many seconds of it as the spike lived, and the next spike lives as long): read
-    as up the whole fight, the same "taken as kept up" reading as the support's Power Charges (conditions.power_support_rate,
-    MEDIUM). Counted for you (applies_to build): 5% of maximum Life and of maximum Mana a second. Row (in words): an
+    regeneration up (each death gives as many seconds of it as the spike lived, and the next spike lives as long).
+    MECHD22 (COV78-V4, an OVERCOUNT: before, read as up the whole fight): nothing regenerates before the first Offering
+    dies, so `share: guatelitzi_offering` (models.guatelitzi_offering_share) counts it from the first death on, over the
+    real fight T: max(0, 1 - (c + D) / T) x D / (D + c), D the Offering's own Duration and c its cast time (the factor
+    1/60, per minute, is folded into the share); no duration read: not counted; no fight read: the steady D / (D + c). Counted for you (applies_to build): 5% of maximum Life and of maximum Mana a second. Row (in words): an
     Offering left to lapse gives it only for the time after each death that it lived. Moves Offering builds with the
     support: up (sustain; the floors).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportGuatelitzisAblationPlayer)", "https://poe2db.tw/us/Guatelitzis_Ablation", "builder/search/conditions.py (GUATELITZI)"]

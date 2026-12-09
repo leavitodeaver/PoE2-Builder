@@ -12350,6 +12350,51 @@ def cooldown_skills_share(skill: Skill, stats: dict, main: Skill | None = None, 
     return count, why, play
 
 
+# `share: guatelitzi_offering` (MECHD22; COV78-V4, an OVERCOUNT): Guatelitzi's Ablation "When an Offering from Supported
+# Skills dies, Regenerate 5% of your Life and Mana per second, for as long as that Offering was alive" (poe2db, 5 Dec;
+# recover_%_life_and_mana_per_minute_for_supported_offering_lifetime, per MINUTE). Before: up the whole fight. Nothing
+# regenerates before the first Offering dies. The play: cast the Offering (cast time c), let it live out its duration D,
+# recast as it dies; the first death is at c + D, and after it each death gives D s of regeneration and the next comes
+# D + c later. Over the real fight T (fight_ramp's press_fight_ctx, `_fight`): uptime = max(0, 1 - (c + D) / T) x
+# D / (D + c). D and c are the supported Offering's own: PoB's Duration for its group and its base cast time (the bridge's
+# useRates row; cast speed not read there, a small undercount of uptime), or the main skill's Duration and 1 / Speed when
+# the Offering is the main one. No duration read: 0 (no source). No fight read
+# (the steady row's hold): the steady D / (D + c), labelled. Not read: an Offering the boss kills sooner (it lived less, so
+# gives less: an overcount, small, the boss rarely targets it), and overlapping Offerings (one at a time, its limit).
+GUATELITZI_PER_MINUTE = 1 / 60  # (the stat is per minute: 300 = 5% a second)
+GROUP_SHARES.add("guatelitzi_offering")
+
+
+def guatelitzi_offering_share(skill: Skill, stats: dict, main: Skill | None = None,
+                              prev: float = 0.0) -> tuple[float, str, str]:
+    """(factor x 1/60, why, play): the supported Offering's regeneration from its first death on (the note above)."""
+    is_main = main is not None and main.name == skill.name and main.group == skill.group
+    own = stats if is_main else (stats.get("_groups") or {}).get(skill.group) or {}
+    duration = number(own.get("Duration" if is_main else "duration"))
+    if is_main:
+        cast = 1 / number(stats.get("Speed")) if number(stats.get("Speed")) > 0 else skill.cast_time
+    else:
+        cast = number(own.get("castTime")) or skill.cast_time
+    play = (f"Cast {skill.name} and let it live out its duration, then recast it as it dies: each death gives the "
+            f"Regeneration for as long as that Offering lived.")
+    if duration <= 0:
+        return 0.0, (f"PoB gave {skill.name} no duration (or its group wasn't read): no source for how long it lives, "
+                     f"not counted"), play
+    steady = duration / (duration + max(cast, 0.0))
+    seconds = number((stats.get("_fight") or {}).get("seconds"))
+    first = duration + max(cast, 0.0)
+    if seconds <= 0:
+        why = (f"up {steady:.0%} once the first {skill.name} dies ({duration:.2f} s lived, {cast:.2f} s cast between); "
+               f"no real fight length read (the steady row), so the first {first:.2f} s without it isn't taken off")
+        return steady * GUATELITZI_PER_MINUTE, why, play
+    share = max(0.0, 1 - first / seconds) * steady
+    why = (f"up {share:.0%} of the {seconds:.1f} s fight: none until the first {skill.name} dies at {first:.2f} s "
+           f"({cast:.2f} s cast + {duration:.2f} s duration), then {steady:.0%} ({duration:.2f} s of it for each "
+           f"{duration + cast:.2f} s recast cycle; an Offering the boss kills sooner not read)")
+    play += (f" Without it: no Regeneration; with it: up {share:.0%} of the fight (none in the first {first:.2f} s).")
+    return share * GUATELITZI_PER_MINUTE, why, play
+
+
 SHARES = {"alignment": alignment_match_share, "cadence": cadence_share, "heavy_stun_buff": heavy_stun_buff_share,
           "not_full_mana": not_full_mana_share, "supported_main": supported_main_share,
           "cull_buff": cull_buff_share, "revived_recently": revived_recently_share,
@@ -12362,7 +12407,7 @@ SHARES = {"alignment": alignment_match_share, "cadence": cadence_share, "heavy_s
           "heavy_stun_reload": heavy_stun_reload_share, "untouchable": untouchable_share,
           "kill_reload": kill_reload_share,
           "descent_fragments": descent_fragments_share,
-          "cooldown_skills": cooldown_skills_share}
+          "cooldown_skills": cooldown_skills_share, "guatelitzi_offering": guatelitzi_offering_share}
 SHARES[support10.STUN_BUILDUP_SHARE] = support10.stun_buildup_share  # (R10 GEMB1: Retaliate's 1.0 share)
 SKILLS_SHARES.add(support10.STUN_BUILDUP_SHARE)
 MODEL_FIELDS.extend(f for f in ("ProjectileSpeedMod",) if f not in MODEL_FIELDS)  # (rain_landing_share)

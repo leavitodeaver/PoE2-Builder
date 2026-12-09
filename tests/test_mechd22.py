@@ -79,3 +79,35 @@ def test_tithe_headline_stays_at_level_1_with_your_level_a_row():
     assert at90[0] == plain[0]  # (the headline: level 1)
     assert "row, the daemons grown to your character level 90" in at90[1][0]["basis"]
     assert "RESEARCH101 (fff)" in at90[1][0]["basis"]
+
+
+def test_guatelitzi_regenerates_from_the_first_offering_death():
+    """(MECHD22; COV78-V4, an OVERCOUNT) Guatelitzi's Ablation regenerates only after a supported Offering dies, for as
+    long as it lived: over the real fight T, max(0, 1 - (c + D) / T) x D / (D + c), not the whole fight. No duration read:
+    not counted (no source). No fight read: the steady D / (D + c), labelled."""
+    from builder.search import models
+    from builder.search.models import Skill
+
+    o = Skill("Pain Offering", group=3, cast_time=0.5,
+              support_stats={"recover_%_life_and_mana_per_minute_for_supported_offering_lifetime": 300})
+
+    def regen(stats, groups):
+        mods, notes = models.gem_stat_model([o], stats=stats, groups=groups)
+        got = [m["scale"] for m in mods if m.get("line") == "Regenerate 1% of maximum Life per second"]
+        return (got[0] if got else 0.0), notes
+
+    row = {3: {"duration": 6.0, "castTime": 0.5}}
+    whole, notes = regen({"_fight": {"seconds": 26.0}}, row)
+    assert math.isclose(whole, 5 * (1 - 6.5 / 26) * (6 / 6.5), abs_tol=1e-3)
+    assert "none until the first Pain Offering dies at 6.50 s" in notes[0]["basis"]
+    short, _ = regen({"_fight": {"seconds": 5.0}}, row)  # (the fight ends before the first Offering dies)
+    assert short == 0.0
+    steady, notes = regen({}, row)
+    assert math.isclose(steady, 5 * 6 / 6.5, abs_tol=1e-3) and "no real fight length read" in notes[0]["basis"]
+    none, notes = regen({"_fight": {"seconds": 26.0}}, {3: {"castTime": 0.5}})
+    assert none == 0.0 and "no duration" in notes[0]["basis"]
+    # the main skill: its own Duration and 1 / Speed
+    main_stats = {"Duration": 6.0, "Speed": 2.0, "_fight": {"seconds": 26.0}}
+    mods, _ = models.gem_stat_model([o], stats=main_stats, main=o)
+    got = [m["scale"] for m in mods if m.get("line") == "Regenerate 1% of maximum Life per second"]
+    assert math.isclose(got[0], 5 * (1 - 6.5 / 26) * (6 / 6.5), abs_tol=1e-3)
