@@ -246,3 +246,57 @@ def test_roar_hit_reads_the_minions_level_row(rules05):
     dps, _, notes = models.shattering_roar_hit_model(roar, 0.0, 0.0, 1.0, "", 20)
     assert dps == pytest.approx(6.0 * 470 / 12 / 8.0)
     assert "first row" in notes[0]["basis"]
+
+
+# ---- 1.0.0 line 951 (row 955): Earthshatter's 6-9 Earthen Pillars, 8 s, 100% of base speed, 0.1 s Added ----
+def test_955_earthshatter_pillars_and_duration(rules10):
+    assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (9.0, 8.0)
+    assert models.earthshatter_1_0(6, 6.0, 7)[:2] == (6.0, 8.0)
+    assert models.earthshatter_1_0(6, 3.0, 1)[:2] == (6.0, 4.0)  # (the build's halved duration kept)
+    assert models.earthshatter_1_0(6, 6.0, 14)[0] == 7.0  # (6 + floor(3 x 7 / 13))
+    assert models.earthshatter_1_0(7, 6.0, 20)[:2] == (7, 6.0)  # (data no longer 0.5's: as given)
+
+
+def test_955_earthshatter_under_0_5(rules05):
+    assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (6, 6.0)
+
+
+def test_955_earthshatter_speed_and_added_time(rules10):
+    sk = Skill(name="Earthshatter", attack=True, speed_mult=1.0, group=2, attack_speed_multiplier=-20)
+    mods, notes = models.added_attack_time_1_0(sk)
+    assert {"kind": "SkillData", "skill": "Earthshatter", "key": "attackSpeedMultiplier", "value": 0} in [
+        {k: m.get(k) for k in ("kind", "skill", "key", "value")} for m in mods]
+    assert any(m.get("name") == "Speed" and m.get("type") == "BASE" and m.get("value") == pytest.approx(0.1)
+               for m in mods)
+
+
+# ---- 1.0.0 line 915 (row 917): Gas Grenade's Explosion / Gas Cloud damage ----
+@pytest.mark.parametrize("set_label, ratio", [("Poison Cloud", 779 / 612), ("Explosion", 735 / 612)])
+def test_917_gas_grenade_damage(rules10, set_label, ratio):
+    mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label))
+    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01) and "1.0.0 line 915" in notes[0]["basis"]
+
+
+def test_917_gas_grenade_impact_unchanged(rules10):
+    assert models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set="Impact")) == ([], [])
+
+
+# ---- 1.0.0 line 1042 (row 1052): Arctic Armour's burst no longer per Stage, 164-246 at 20 ----
+def _arctic(stats_extra=None):
+    from builder.search import bosses
+    stats = {"_boss": bosses.DEFAULT}
+    return models.arctic_armour_model(stats, 0.25, {})
+
+
+def test_1052_arctic_armour_burst_1_0(rules10):
+    mods, notes = _arctic()
+    more = [m for m in mods if m.get("name") == "Damage"]
+    if notes and "0 a second" != notes[0]["value"]:
+        assert more and more[0]["value"] == pytest.approx(100 * (410 / 253 - 1), abs=0.01)
+        assert "line 1042" in notes[0]["basis"] and "stages held" not in notes[0]["basis"]
+
+
+def test_1052_arctic_armour_under_0_5(rules05):
+    mods, notes = _arctic()
+    assert not [m for m in mods if m.get("name") == "Damage"]
+    assert "1042" not in notes[0]["basis"]

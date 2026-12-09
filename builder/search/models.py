@@ -42573,6 +42573,28 @@ VOLCANO_SPRAY_EVERY, VOLCANO_SLAM_LIMIT, VOLCANO_SECONDS = 0.5, 10.0, 8.0
 # Projectiles x1.08 at level 20) are gem data: PoB's 1.0 data (an UNDERCOUNT until then, named).
 
 
+# 1.0 (R10 MECHBB3; 1.0.0 line 951, queue row 955): Earthshatter "Now has a maximum of 6-9 Earthen Pillars at levels
+# 7-20 (previously 6 at all levels), and has a base Duration of 8 seconds (previously 6)". While PoB's data reads 0.5's
+# 6 (spike_slam_max_spikes, the tell) and POB_DATA_05, the base Limit at the gem's level (6 to level 7, 9 at 20; whole
+# pillars, linear between, rounded down: LOW between, RE-CHECK at 1.0) and the duration x 8 / 6 (the build's own
+# duration modifiers kept). Its "Attack Speed of 100% of Base" and "0.1 seconds Added Attack Time": SPEED_OF_BASE_1_0 /
+# ADDED_ATTACK_TIME_1_0. The step forward: no damage.
+EARTHSHATTER_PILLARS_1_0 = (7, 6, 20, 9)  # (from level, pillars, to level, pillars)
+EARTHSHATTER_SECONDS_1_0, EARTHSHATTER_SECONDS_05 = 8.0, 6.0
+
+
+def earthshatter_1_0(base: float, seconds: float, level: float | None) -> tuple[float, float, str]:
+    """(base Limit, duration, how) of Earthshatter's pillars under 1.0 (the comment above); as given otherwise."""
+    if not rules10.on() or not POB_DATA_05 or base != 6:
+        return base, seconds, ""
+    lo, few, hi, many = EARTHSHATTER_PILLARS_1_0
+    at = number(level) or hi
+    limit = float(few if at <= lo else many if at >= hi else few + math.floor((many - few) * (at - lo) / (hi - lo)))
+    longer = seconds * EARTHSHATTER_SECONDS_1_0 / EARTHSHATTER_SECONDS_05
+    return limit, longer, (f"1.0.0 line 951: {limit:g} Earthen Pillars at gem level {at:g} (6-9 at 7-20; 0.5's data 6) "
+                           f"and an 8 s base duration (0.5's 6 s): {longer:.2f} s with the build's modifiers")
+
+
 def volcano_limit(main: Skill | None) -> float:
     """Volcanoes at once: 1 (0.5); 1.0: +1 from gem level 10, +2 from 20 (line 1004; no level read: 20)."""
     if not rules10.on():
@@ -42766,6 +42788,7 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
     "Thunderous Leap": 1.1,  # 1019 (same)
     "Hand of Chayula": 0.5,  # 1030 (was 0.35)
     "Whirling Assault": 1.5,  # 1038 (was 1 s Total)
+    "Earthshatter": 0.1,  # 951 (new; R10 MECHBB3)
 }
 # The rest of 0.5's Total Attack Time skills (Gathering Storm, Vaulting Impact, Plasma Blast, Rolling Slam; PoB's data,
 # total_attack_time_+_ms) have no line of their own: 852's "all Skills" moves them with the same value (the default).
@@ -42775,7 +42798,8 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
 # reads below 0 (bridge attackSpeedMultiplier: the tell), a SkillData attackSpeedMultiplier 0 on the skill's group, and
 # the Mace skills' new Added Attack Time (0.5's data has no Total Attack Time for them: A = 0) as A' / m. An UNDERCOUNT
 # of their use rate before (Sunder 2.5x the base rate; the added time takes part of it back).
-SPEED_OF_BASE_1_0 = {"Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure", "Hand of Chayula"}
+SPEED_OF_BASE_1_0 = {"Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure", "Hand of Chayula",
+                     "Earthshatter"}  # (R10 MECHBB3: 951, 80% -> 100%; PoB's data -20)
 # (R10 MECHBB2; 1.0.0 line 466) Embrace the Fall: "1.5 seconds Base Attack Time (previously 0.6 seconds Base Attack Time
 # and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
 # time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.
@@ -42898,7 +42922,16 @@ GEM_DAMAGE_1_0 = {
                   "Lightning Bolts": (19 + 361) / (16 + 302)},
     # 1004: Eruption "129-194 Fire Damage at level 20 (previously 121-181)"; Projectiles 99-149 (92-138)
     "Volcano": {"Eruption": (129 + 194) / (121 + 181), "Projectiles": (99 + 149) / (92 + 138)},
+    # 915 (R10 MECHBB3, queue row 917): Gas Grenade's "Explosion now deals 261-735% Attack Damage at gem levels 5-20
+    # (previously 218-612%), and the Gas Cloud now deals 232-779% Attack Damage (previously 218-612%)"; PoB's 0.5 data
+    # reads 612% at 20 on both sets (act_str.lua ToxicGrenadePlayer). The Impact: unchanged. The ratio is the scored
+    # set's for the whole group (a group mod reaches every set: a scored Poison Cloud's x1.273 reaches its Explosion,
+    # 6% over there; a scored Impact's x1 leaves the Explosion's x1.201 out, named). Its 6 cooldown charges at 20 (3):
+    # its sustained rate stays one a cooldown (not counted: bursts only); its 1.8 m radius (2 m at 20 before) and the
+    # clouds' faster growth (no number): not read, RE-CHECK at 1.0.
+    "Gas Grenade": {"Poison Cloud": 779 / 612, "Explosion": 735 / 612, "Impact": 1.0},
 }
+GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 915}
 # 984: "Skeletal Brute: Now deals 20% more damage in general" (a minion Damage MORE on the summoning skill, as the
 # Ravenous Swarm line's Speed MORE). Command: Shattering Roar's own hit (326-489 at gem level 20, was 188-282; 125-187
 # at 13, was 79-118): scored by shattering_roar_hit_model below (R10 MECHBB3, provisional), x these ratios on PoB's 0.5
@@ -43005,10 +43038,12 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
         return [], []
     label = skill.stat_set if skill.stat_set in sets else next(iter(sets))
     ratio = sets[label]
+    if abs(ratio - 1.0) < 1e-9:
+        return [], []
     return in_group([raw_mod("Damage", "MORE", 100 * (ratio - 1), skill.name, tag="GemDamage10")], skill.group,
                     {skill.name}), [{
         "label": f"{skill.name}: 1.0's base damage*", "value": f"x{ratio:.3f}", "confidence": "HIGH",
-        "basis": (f"1.0.0 line {937 if skill.name == 'Firestorm' else 1004}: the {label} set's base damage "
+        "basis": (f"1.0.0 line {GEM_DAMAGE_LINE_1_0.get(skill.name, 1004)}: the {label} set's base damage "
                   f"x{ratio:.3f} at gem level 20 (the notes' numbers over PoB's 0.5 data, POB_DATA_05; other levels "
                   "the same ratio, "
                   "MEDIUM)")}]
@@ -45965,6 +46000,13 @@ ARCTIC_ENTRY = "model-mechb55-arctic-armour-burst"
 ARCTIC_STAGES_STAT = "maximum_number_of_arctic_armour_stationary_stacks"
 ARCTIC_GAIN_STAT = "base_active_skill_buff_stack_gain_frequency_ms"
 ARCTIC_COOLDOWN = 0.25  # s, its level rows' cooldown (when the useRates row gives none)
+# 1.0 (R10 MECHBB3; 1.0.0 line 1042, queue row 1052): "No longer deals Cold Damage per Stage. Now deals 164 to 246 Cold
+# Damage at gem level 20 (previously 101 to 152 per Stage), has 300% more Magnitude of Chill Inflicted (previously 100%),
+# and 200% more Freeze Buildup (previously 100%)". The headline already took one stage's damage a burst, so a burst is
+# x(164 + 246) / (101 + 152) while POB_DATA_05 (a Damage MORE on the skill; level 20's ratio at every level, MEDIUM);
+# the "x the stages held" row goes (the note settles it). The larger Chill / Freeze stay unfed (x2 / x1.5 of a size
+# already far too small to count: the note below).
+ARCTIC_BURST_1_0 = (164 + 246) / (101 + 152)
 
 
 def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidden: set[str] = frozenset()
@@ -45988,9 +46030,15 @@ def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidd
     head, without_blocked = bursts(landed + blocked), bursts(landed)  # (MECHB56, R48-2: Blocked hits burst it)
     held = min(stages, max(1.0, 1.0 / (head * gain))) if head > 0 else stages
     label = f"{ARCTIC_ARMOUR}: its ice bursts on the boss*"
-    rows = (f"Rows: Blocked melee hits not bursting it: {without_blocked:.3f} a second (R48-2 says they do, MEDIUM); "
-            f"\"per Stage\" as x the stages held when hit (about {held:.1f} of {stages:g}, the barrier refilling one "
-            f"every {gain:g} s between the boss's hits; R48-2: unsettled, LOW-MEDIUM): x{held:.2f} of the headline")
+    ten = rules10.on()
+    rows = (f"Rows: Blocked melee hits not bursting it: {without_blocked:.3f} a second (R48-2 says they do, MEDIUM)"
+            + (f"; 1.0 (line 1042): no longer per Stage, a burst deals 164-246 at gem level 20 (0.5: 101-152 a Stage), "
+               f"x{ARCTIC_BURST_1_0:.3f} on PoB's one-Stage hit" + ("" if POB_DATA_05 else " (PoB's data)") if ten else
+               f"; \"per Stage\" as x the stages held when hit (about {held:.1f} of {stages:g}, the barrier refilling "
+               f"one every {gain:g} s between the boss's hits; R48-2: unsettled, LOW-MEDIUM): x{held:.2f} of the "
+               "headline"))
+    more = ([raw_mod("Damage", "MORE", 100 * (ARCTIC_BURST_1_0 - 1), ARCTIC_ARMOUR, tag="GemDamage10")]
+            if ten and POB_DATA_05 else [])
     base = (f"{boss}'s hits reaching you {landed + blocked:.3g} a second (landed {landed:.3g}, Deflected ones in it, "
             f"+ Blocked {blocked:.3g}: R48-2; evaded ones not; one a damaging use, LOW), {share:.0%} melee "
             f"({share_how}); a burst at most every {cooldown:g} s (its cooldown) and one a stage gained ({gain:g} s)")
@@ -45998,7 +46046,7 @@ def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidd
         return trigger_rate(ARCTIC_ARMOUR, 0.0), [{
             "label": label, "value": "0 a second", "confidence": "MEDIUM", "entry": ARCTIC_ENTRY,
             "basis": base + ": no melee attack of the boss's reaches you, so no burst (0). " + rows}]
-    return trigger_rate(ARCTIC_ARMOUR, head), [{
+    return trigger_rate(ARCTIC_ARMOUR, head) + more, [{
         "label": label, "value": f"{head:.3f} a second", "confidence": "LOW", "entry": ARCTIC_ENTRY,
         "basis": (base + f": {head:.3f} bursts a second, each one stage's damage (\"Deals X to Y Cold Damage per Stage\", "
                   "the lower reading), PoB's hit for it with the build's Spell / Cold modifiers (the bridge maps the "

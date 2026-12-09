@@ -19525,6 +19525,7 @@ class Assumptions:
         added = number((got.get("supportStats") or {}).get("base_limit_+"))
         added += sum(int(m.group(1)) for t in texts if (m := LIMIT_LINE.match(t.strip())))
         _, seconds = self.limit_and_duration(group, base, 6.0)
+        base, seconds, _ = models.earthshatter_1_0(base, seconds, got.get("gemLevel"))  # (R10 MECHBB3, 951)
         return base + added, seconds
 
     def detonated_1_0(self, main, index: int, uses: float, det_rate: float, det_how: str, det_limit: float | None,
