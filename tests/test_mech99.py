@@ -2,7 +2,8 @@
 from builder.search import conditions
 
 
-def test_flame_breath_cycle_reads_the_cooldown_gap():
+def test_flame_breath_cycle_reads_the_cooldown_gap(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB2: pins 0.5's numbers; 1.0's: test_r10_mechbb1.py)
     # No hit cut set: the channel is the free window, the rest of the 10 s cooldown the gap.
     channel, gap, how = conditions.flame_breath_cycle(4.0, 10.0, 7.26, None)
     assert channel == 4.0 and abs(gap - 6.0) < 1e-9 and "no hit cut" in how

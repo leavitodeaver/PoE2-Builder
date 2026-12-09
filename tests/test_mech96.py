@@ -115,9 +115,10 @@ def test_gruelling_madness_potency_scales_the_bosss_chill_slow(engine):
     assert got["madness"] == pytest.approx(plain / (1 - 0.30 * slow_taken * 1.9), rel=1e-3)
 
 
-def test_a_warcrys_use_ceiling_is_its_cast_rate_under_its_cooldown():
+def test_a_warcrys_use_ceiling_is_its_cast_rate_under_its_cooldown(monkeypatch):
     """MECH96 (MECHB47's castRate): a Warcry row's most uses a second is 1 / WarcryCastTime, not PoB's Speed (which
     counts the action speed twice), still capped by its cooldown; other rows keep PoB's Speed; never below it."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH148: pins 0.5's timing; 1.0's cast + cooldown: test_mech148.py)
     from builder.search import conditions
 
     cry = {"speed": 0.334, "castRate": 1 / 1.547, "warcry": True}

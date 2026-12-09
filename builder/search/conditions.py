@@ -664,16 +664,36 @@ def _named_event(when: str, stats: dict) -> tuple[float, str] | None:
     return None
 
 
+# (R10 MECH148; 1.0.0 line 854, MECHBB3's note routed 08 Dec 23:02) "Most skills with cooldowns are now put on cooldown
+# when their effect begins, rather than immediately when you begin to use the skill": a single-use Warcry comes back
+# every cast + cooldown, not every max of the two. MECHBB3 (r10-mechb2) carries it into PoB's Cooldown for other skills
+# (models.cooldown_at_effect_1_0: every useRates row's cooldown then reads the 1.0 cycle, so the readers here need
+# nothing more for them), but NOT for Warcries (PoB already times their Empower share as cooldown + cast): their readers
+# take the cast themselves (MECHBB3's models.warcry_cooldown_cycle; this is the same rule for the use-rate readers here:
+# skill_use_rate, use_ceiling). Stored uses > 1, a triggered or no-limit cooldown: PoB's cooldown unchanged (as there).
+def cooldown_cycle_10(rate: dict) -> float:
+    """A useRates row's cooldown as a use cycle for the readers here: a single-use Warcry's cast + cooldown under 1.0
+    (the note above), else PoB's cooldown (0 for none). 0.5: PoB's cooldown."""
+    cooldown = number(rate.get("cooldown"))
+    if (cooldown <= 0 or not rate.get("warcry") or not rules10.on() or number(rate.get("storedUses")) > 1
+            or rate.get("cooldownTriggered") or rate.get("cooldownNoLimit")):
+        return cooldown
+    cast = number(rate.get("castRate"))
+    return cooldown + (1.0 / cast if cast > 0 else 0.0)
+
+
 def skill_use_rate(rate: dict, choices: dict[str, float] | None = None) -> tuple[float, str, bool]:
     """(uses per second, why, LOW?) of a non-main skill from the bridge's useRates entry for its group: on its cooldown,
     else once per its duration, else the rate the search chose for it (`choices`, models.press_choices; MECH56, the
     user's "search picks the rate"), else 0 (LOW, labelled: no source, 0), never faster than its own speed."""
-    cooldown, duration = number(rate.get("cooldown")), number(rate.get("duration"))
+    cooldown, duration = cooldown_cycle_10(rate), number(rate.get("duration"))  # (R10 MECH148: a cry's, line 854)
     repeats = number(rate.get("repeats")) or 1.0
     low = False
     fight_k = 1.0
     if cooldown > 0:
-        each, why = repeats / cooldown, f"its {cooldown:.2f} s cooldown"
+        each, why = repeats / cooldown, (f"its {cooldown:.2f} s cooldown" if cooldown == number(rate.get("cooldown"))
+                                         else f"its cast + its {number(rate.get('cooldown')):.2f} s cooldown, "
+                                         f"{cooldown:.2f} s (the cooldown starts when the cry does, 1.0)")
         # (RAMP4, family 12: in the real fight a cooldown skill is ready at the start: fight_ramp.cooldown_fight_rate;
         # applied after the speed ceiling below, which for a cooldown skill IS its cooldown rate)
         fight_each, fight_why = fight_ramp.cooldown_fight_rate(rate, each, cooldown)
@@ -706,10 +726,10 @@ def use_ceiling(rate: dict) -> float:
     cast_rate = number(rate.get("castRate"))
     if not rate.get("warcry") or cast_rate <= 0:
         return speed
-    cooldown = number(rate.get("cooldown"))
+    cooldown = cooldown_cycle_10(rate)  # (R10 MECH148, line 854: 1.0's cast + cooldown)
     if cooldown > 0:
         cast_rate = min(cast_rate, (number(rate.get("repeats")) or 1.0) / cooldown)
-    return max(speed, cast_rate)
+    return cast_rate if cooldown != number(rate.get("cooldown")) else max(speed, cast_rate)
 
 
 def one_use_rate(rate: dict) -> float:
@@ -12082,7 +12102,10 @@ def flame_breath_cycle(free: float, cooldown: float, speed: float, cut: float | 
     free = free if free > 0 else 4.0
     cooldown = cooldown if cooldown > 0 else FLAME_BREATH_COOLDOWN
     windup = FLAME_BREATH_WINDUP_TIMES / speed if speed > 0 else 0.0
-    cycle = max(cooldown, windup + free)
+    # (R10 MECH148, 1.0.0 line 854: the cooldown starts when the effect begins: the breath, after the wind-up, so a
+    # cycle is the wind-up + max(cooldown, channel); BEST JUDGMENT LOW, RE-CHECK at 1.0: MECHBB3 left channelled skills
+    # on 0.5's timing as UNVERIFIED; the 0.5 cycle, max(cooldown, wind-up + channel), is the row in the words below)
+    cycle = windup + max(cooldown, free) if rules10.on() else max(cooldown, windup + free)
     if cut is not None and 0 < number(cut) <= 1:
         channel = number(cut) * cycle
         how = f"the hit cut x{number(cut):.3f} of the cycle (MECH-B's Flame Breath model: its Rage-free window and Rage)"
@@ -12090,6 +12113,11 @@ def flame_breath_cycle(free: float, cooldown: float, speed: float, cut: float | 
         channel = free
         how = "its Rage-free window (no hit cut set)"
     channel = min(channel, cycle)
+    if rules10.on():
+        return channel, cycle - channel, (f"{channel:.2f} s channels ({how}) each {cycle:.2f} s (its {windup:.2f} s wind-up "
+                                          f"+ its {cooldown:g} s cooldown, which starts as the breath does under 1.0: "
+                                          "LOW, RE-CHECK at 1.0; 0.5 timing: one each "
+                                          f"{max(cooldown, windup + free):.2f} s), {cycle - channel:.2f} s between them")
     return channel, cycle - channel, (f"{channel:.2f} s channels ({how}) each {cycle:.2f} s (its {cooldown:g} s cooldown "
                                       f"from each channel's start), {cycle - channel:.2f} s between them (MEDIUM)")
 
