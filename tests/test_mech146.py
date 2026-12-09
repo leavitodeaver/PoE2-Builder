@@ -400,3 +400,19 @@ def test_opening_blows_cover_a_uniques_shield_and_the_top_5_percent_of_its_life(
     assert c.opening_blow_share(0.2, 1.0) == pytest.approx(0.24)
     assert c.opening_blow_share(0.2, 1.0) > c.enemy_full_life_share(0.2, 1.0)
     assert c.OPENING_BLOW_TEXT.search("Opening Blows Heavy Stun enemies")
+
+
+def test_mark_for_death_under_1_0_raises_every_break_on_the_marked_boss(monkeypatch):
+    """1.0.0 lines 1284 / 1285: the Marked boss takes 30% (II: 40%) increased Armour Break."""
+    from builder.search import conditions as c
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert c.MARK_BREAK_TAKEN_10 == {"Mark for Death": 30.0, "Mark for Death II": 40.0}
+    lines = ["Break Armour equal to 10% of Physical Damage dealt"]
+    stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 12000,
+             "PhysicalHitAverage": 2000.0}
+    plain = {**stats}
+    c._armour_broken(lines, plain)
+    marked = {**stats, "_mark_break_taken": (40.0, 0.5, "test")}
+    _, how = c._armour_broken(lines, marked)
+    assert marked["_break_rate_all"] == pytest.approx(plain["_break_rate_all"] * 1.2) and "x1.200" in how

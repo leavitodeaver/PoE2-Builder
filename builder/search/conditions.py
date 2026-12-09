@@ -7958,6 +7958,11 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
         how.append("beside the main skill: " + " | ".join(o[2] for o in others)
                    + (f" (x{side_scale:.2f} from the build's Break lines)" if side_scale != 1 else ""))
     rate += share * armour
+    if (marked := stats.get("_mark_break_taken")) and marked[1] > 0:  # (R10 MECH146, 1.0.0 lines 1284 / 1285)
+        lift = 1 + marked[0] / 100 * min(1.0, marked[1])
+        rate *= lift
+        how.append(f"Mark for Death: the Marked boss takes {marked[0]:g}% increased Armour Break, Marked "
+                   f"{marked[1]:.0%} of the fight (1.0): x{lift:.3f} on every Break")
     stats["_break_rate_all"], stats["_break_side_scale"] = rate, side_scale  # (MECHC59: _break_endurance's split)
     to_break = 0.0 if armour <= 0 else (armour / rate if rate > 0 else float("inf"))
     held = models.full_break_duration(lines)  # (12 s x the Armour Break Duration lines)
@@ -10080,6 +10085,12 @@ CANNOT_BREAK = "cannot_break_armour"
 # that share, at the share of the fight the boss carries the Mark (Conditions._marked_share, models.mark_model's).
 MARK_BREAK_STAT = "marked_target_%_physical_damage_taken_as_armour_break"
 MARK_BREAK_LINE = "Break Armour equal to {}% of Physical Damage dealt"
+# 1.0 (R10 MECH146, 1.0.0 lines 1284 / 1285): "Mark for Death: Now grants Enemies you Mark with Supported Skills take 30%
+# increased Armour Break" (II: 40%), previously the Break of 10% / 15% of Physical damage on the Marked boss. So under 1.0
+# the old Break goes and every Break of the build on the boss takes that much more while it is Marked: the build's
+# Armour broken a second x (1 + pct x the Marked share), the Marked times taken as spread through the fight (MEDIUM).
+# The supports are found by name (the 1.0 stat id isn't held); two Mark for Death supports: the larger.
+MARK_BREAK_TAKEN_10 = {"Mark for Death": 30.0, "Mark for Death II": 40.0}
 # Brittle Armour (MECH89, an UNDERCOUNT before: no reader): "Hits against targets Frozen by Supported Skills Break Armour
 # equal to {0}% of Physical damage dealt" (gem_stat_descriptions; SupportBrittleArmourPlayer, PoB sup_int.lua; it
 # supports Attacks, Damage skills and crossbow ammo). Counted when it supports the main skill: every hit of yours (the
@@ -17435,7 +17446,14 @@ class Conditions:
         # (MECH89) Mark for Death on the build's Mark, at the Marked share (MARK_BREAK_STAT)
         mark_pct = max((number((s.get("supportStats") or {}).get(MARK_BREAK_STAT)) for s in raw["skills"]
                         if not s.get("disabled") and s["name"] in (*models.MARKS, models.PREDATORS_MARK)), default=0.0)
-        if mark_pct > 0:
+        if rules10.on():  # (R10 MECH146, 1.0.0 lines 1284 / 1285: MARK_BREAK_TAKEN_10's note)
+            taken = max((MARK_BREAK_TAKEN_10.get(n.get("name"), 0.0) for g in self.build.groups()
+                         if g.get("enabled") is not False and any(x.get("name") in (*models.MARKS, models.PREDATORS_MARK)
+                                                                  for x in g.get("gems") or [])
+                         for n in g.get("gems") or [] if n.get("enabled", True)), default=0.0)
+            if taken > 0:
+                stats["_mark_break_taken"] = (taken, *self._marked_share())
+        elif mark_pct > 0:
             stats["_mark_break"] = (mark_pct, *self._marked_share())
         # (MECH89) Rending Apex on the main skill: its Final Strikes (final_strike_break)
         apex = max((number((s.get("supportStats") or {}).get(FINAL_BREAK_STAT)) for s in raw["skills"]
