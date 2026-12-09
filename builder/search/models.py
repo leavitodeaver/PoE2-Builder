@@ -42935,7 +42935,23 @@ GEM_DAMAGE_1_0 = {
     # clouds' faster growth (no number): not read, RE-CHECK at 1.0.
     "Gas Grenade": {"Poison Cloud": 779 / 612, "Explosion": 735 / 612, "Impact": 1.0},
 }
-GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 915}
+GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 915, "Essence Drain": 966}
+# 966 (R10 MECHBB3, queue row 970): Essence Drain's "Damage over time deals 16.5-454.8 Chaos Damage per second from
+# levels 3-20 (previously 19.3-443.5) ... at level 30 it now deals 2368.1 (previously 1955.8)": a ratio by gem level,
+# linear between the three given (MEDIUM between; the nearest outside), its DoT set only (its Projectile hit: no line).
+GEM_DAMAGE_LEVELS_1_0 = {"Essence Drain": {"Damage over Time": ((3, 16.5 / 19.3), (20, 454.8 / 443.5),
+                                                                (30, 2368.1 / 1955.8)), "Projectile": ((20, 1.0),)}}
+
+
+def gem_damage_level_ratio(points: tuple, level: float | None) -> float:
+    """The ratio at `level` from (level, ratio) points: linear between, the nearest outside (20 when unread)."""
+    at = number(level) or 20.0
+    if at <= points[0][0]:
+        return points[0][1]
+    for (l0, r0), (l1, r1) in zip(points, points[1:]):
+        if at <= l1:
+            return r0 + (r1 - r0) * (at - l0) / (l1 - l0)
+    return points[-1][1]
 # 984: "Skeletal Brute: Now deals 20% more damage in general" (a minion Damage MORE on the summoning skill, as the
 # Ravenous Swarm line's Speed MORE). Command: Shattering Roar's own hit (326-489 at gem level 20, was 188-282; 125-187
 # at 13, was 79-118): scored by shattering_roar_hit_model below (R10 MECHBB3, provisional), x these ratios on PoB's 0.5
@@ -43066,6 +43082,8 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
             "basis": ("1.0.0 line 984: 'Now deals 20% more damage in general'; PoB's minion data is still 0.5's "
                       "(POB_DATA_05). Its Command: Shattering Roar's own hit: shattering_roar_hit_model's note")}]
     sets = GEM_DAMAGE_1_0.get(skill.name)
+    if skill.name in GEM_DAMAGE_LEVELS_1_0:
+        sets = {k: gem_damage_level_ratio(v, skill.gem_level) for k, v in GEM_DAMAGE_LEVELS_1_0[skill.name].items()}
     if not sets:
         return [], []
     label = skill.stat_set if skill.stat_set in sets else next(iter(sets))
@@ -43076,9 +43094,11 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
                     {skill.name}), [{
         "label": f"{skill.name}: 1.0's base damage*", "value": f"x{ratio:.3f}", "confidence": "HIGH",
         "basis": (f"1.0.0 line {GEM_DAMAGE_LINE_1_0.get(skill.name, 1004)}: the {label} set's base damage "
-                  f"x{ratio:.3f} at gem level 20 (the notes' numbers over PoB's 0.5 data, POB_DATA_05; other levels "
-                  "the same ratio, "
-                  "MEDIUM)")}]
+                  + (f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the notes' numbers by level over PoB's 0.5 "
+                     "data, POB_DATA_05; linear between the levels given, MEDIUM)"
+                     if skill.name in GEM_DAMAGE_LEVELS_1_0 else
+                     f"x{ratio:.3f} at gem level 20 (the notes' numbers over PoB's 0.5 data, POB_DATA_05; other levels "
+                     "the same ratio, MEDIUM)"))}]
 
 
 

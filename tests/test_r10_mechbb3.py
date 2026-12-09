@@ -328,3 +328,16 @@ def test_1046_repulsion_duration(rules10):
 
 def test_1046_repulsion_under_0_5(rules05):
     assert models.curse_duration_1_0("Repulsion", 7.4, 7.4) == pytest.approx(7.4)
+
+
+# ---- 1.0.0 line 966 (row 970): Essence Drain's DoT by gem level ----
+@pytest.mark.parametrize("level, ratio", [(20, 454.8 / 443.5), (30, 2368.1 / 1955.8), (3, 16.5 / 19.3), (1, 16.5 / 19.3),
+                                          (25, (454.8 / 443.5 + 2368.1 / 1955.8) / 2)])
+def test_970_essence_drain_dot(rules10, level, ratio):
+    mods, notes = models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Damage over Time",
+                                              gem_level=level))
+    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01) and "line 966" in notes[0]["basis"]
+
+
+def test_970_essence_drain_projectile_unchanged(rules10):
+    assert models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Projectile", gem_level=20)) == ([], [])
