@@ -531,3 +531,73 @@ def test_pob_cancels_frostfires_0_5_more_against_frozen_with_the_1_0_mod(engine)
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("setConfig", vars={"conditionEnemyFrozen": False}, fields=[])
         engine.call("newBuild")
+
+
+def test_withered_under_1_0_raises_damage_over_time_taken_not_chaos(monkeypatch):
+    """1.0.0 line 568: each Withered stack 5% increased Damage over Time Taken (PoB 0.5's Chaos Damage Taken cancelled),
+    x (1 + Withered Magnitude) floored; at most 10."""
+    from builder.search import conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = conditions.withered_10_mods(["20% increased Withered Magnitude"], 12, False)
+    by = {m["name"]: m for m in mods}
+    assert by["DamageTakenOverTime"]["value"] == 60 and by["DamageTakenOverTime"]["enemy"]
+    assert by["ChaosDamageTaken"]["value"] == -60 and "Damage" not in by
+    mods, _ = conditions.withered_10_mods(["20% increased Withered Magnitude"], 4, True)  # (minions only: 5 a stack)
+    assert {m["name"]: m["value"] for m in mods}["DamageTakenOverTime"] == 20
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert conditions.withered_10_mods([], 10, False) == ([], [])
+
+
+def test_withering_disintegration_keeps_chaos_hits_taken_and_zeroes_your_dot(monkeypatch):
+    """1.0.0 line 830: the keystone keeps Withered's Chaos (hit) Damage Taken and you deal no Damage over Time."""
+    from builder.search import conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    lines = ["Withered you inflict also causes increased Chaos Hit Damage Taken", "You deal no Damage over Time"]
+    mods, _ = conditions.withered_10_mods(lines, 10, False)
+    by = {m["name"]: m for m in mods}
+    assert "ChaosDamageTaken" not in by and by["Damage"]["value"] == -100 and by["Damage"]["modFlags"] == ["Dot"]
+    assert by["AilmentMagnitude"]["value"] == -100
+    assert by["DamageTakenOverTime"]["value"] == 50
+
+
+def test_pob_reads_withered_dot_taken_and_the_no_dot_zero(engine):
+    """1.0.0 lines 568 / 830 on real PoB: the enemy's DamageTakenOverTime INC raises an Ignite (Fireball's), and the
+    no-DoT mods (Damage MORE -100 under ModFlag.Dot + AilmentMagnitude MORE -100) zero it while the hit stays."""
+    from builder.search import conditions
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Fireball", "level": 20, "quality": 0}], main=True, fullDPS=True, fields=[])
+    try:
+        engine.call("setAssumptions", mods=[], fields=[])
+        base = engine.call("stats", fields=["IgniteDPS", "TotalDPS"])
+        taken = [m for m in conditions.withered_10_mods([], 10, False)[0] if m["name"] == "DamageTakenOverTime"]
+        engine.call("setAssumptions", mods=taken, fields=[])
+        up = engine.call("stats", fields=["IgniteDPS", "TotalDPS"])
+        zero = [m for m in conditions.withered_10_mods(["You deal no Damage over Time"], 0, False)[0]]
+        engine.call("setAssumptions", mods=zero, fields=[])
+        cut = engine.call("stats", fields=["IgniteDPS", "TotalDPS"])
+        print("PROBE withered", base, up, cut)
+        assert models.number(base["IgniteDPS"]) > 0
+        assert models.number(up["IgniteDPS"]) == pytest.approx(1.5 * models.number(base["IgniteDPS"]), rel=1e-2)
+        assert not models.number(cut.get("IgniteDPS"))  # (PoB drops the field once it is 0: POE2T14122)
+        assert models.number(cut["TotalDPS"]) == pytest.approx(models.number(base["TotalDPS"]))
+        # a skill's own DoT (Contagion's first stat set; Essence Drain's DoT is its second set, unscored: POE2T14123)
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("setGroup", gems=[{"name": "Contagion", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                    fields=[])
+
+        def dot_of(got):
+            return max(models.number(got.get("TotalDot")), models.number(got.get("TotalDotDPS")))
+        dot = dot_of(engine.call("stats", fields=["TotalDot", "TotalDotDPS"]))
+        engine.call("setAssumptions", mods=zero, fields=[])
+        dot_cut = dot_of(engine.call("stats", fields=["TotalDot", "TotalDotDPS"]))
+        print("PROBE contagion dot", dot, dot_cut)
+        assert dot > 0 and not dot_cut
+    finally:
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("newBuild")

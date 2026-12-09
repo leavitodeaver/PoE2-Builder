@@ -8391,6 +8391,13 @@ class Assumptions:
             de_mods, de_notes = conditions_mod.dark_entropy_mods(
                 texts, models.number(build.call("getConfig")["input"].get("multiplierWitheredStackCount")))
             hand_mods, hand_notes = hand_mods + de_mods, hand_notes + de_notes
+        if rules10.on():  # (R10 MECH147, 1.0.0 lines 568 / 830: Withered on DoT taken; Withering Disintegration)
+            wd_gems = {g.get("name") for grp in build.groups() if grp.get("enabled")
+                       for g in grp.get("gems") or [] if g.get("name")}
+            wd_mods, wd_notes = conditions_mod.withered_10_mods(
+                texts, models.number(build.call("getConfig")["input"].get("multiplierWitheredStackCount")),
+                bool(conditions_mod.minion_wither_magnitude(texts, name or "", wd_gems)[0]))
+            hand_mods, hand_notes = hand_mods + wd_mods, hand_notes + wd_notes
         all_groups = build.groups()  # (MECH87: Styrn's Ferocity's Crush at its uptime, conditions_mod.styrn_crush)
         styrn = [g["index"] for g in all_groups if any(n.get("name") == conditions_mod.STYRNS_FEROCITY
                                                        for n in g.get("gems") or [])]

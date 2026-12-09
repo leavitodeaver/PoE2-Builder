@@ -10256,6 +10256,57 @@ CRUSH_PDR = 15.0  # KeywordPopups Crushed: "lowers Physical Damage Reduction by 
 OTHER_CRUSH = re.compile(r"\bcrush(?:es)? (?:enemies|targets) on hit\b|\b(?:enemies|targets) are crushed\b", re.I)
 
 
+# Withered under 1.0 (R10 MECH147, 1.0.0 line 568, OVER/UNDER; no queue held the line): "The Withered debuff now inflicts
+# 5% increased Damage over time Taken, and can be inflicted up to 10 times (Previously inflicted 5% increased Chaos Damage
+# Taken)." PoB 0.5 puts each stack on the enemy as ChaosDamageTaken INC (CalcPerform 714-717: WitherEffectStack x the
+# Withered count, limit 10), which reads on Chaos hits and Chaos DoT. Under 1.0 that is cancelled and the same amount goes
+# to DamageTakenOverTime INC (every DoT type; CalcOffence 5365-5376 read it with each type's DamageTaken). The amount a
+# stack: 5 x (1 + your Withered Magnitude lines) floored (PoB's own effect, CalcPerform 2589), 5 where only your minions
+# Wither (minion_wither_magnitude's reading). Withering Disintegration (1.0.0 line 830, a new keystone, NEW): "Withered you
+# inflict also increased Chaos Hit Damage Taken, and You deal no Damage over Time": the Chaos part is kept (on hits; the
+# DoT it would also reach is 0), and all your DoT is zeroed (Damage MORE -100 under ModFlag.Dot, and AilmentMagnitude MORE -100 for the ailments). Its 1.0 line
+# texts aren't held: matched loosely (WITHERING_DISINTEGRATION_*), or by the keystone's name in the build's notables.
+# Line 381 (an item's "Withered you inflict also increased Fire Hit Damage Taken", previously all Fire) is COV-A's row.
+WITHERED_PER_STACK = 5.0
+WITHERING_DISINTEGRATION = "Withering Disintegration"
+WITHERING_DISINTEGRATION_HIT = re.compile(r"Withered you inflict also .*Chaos Hit Damage Taken", re.I)
+NO_DOT = re.compile(r"^You deal no Damage over Time$", re.I)
+
+
+def withered_10_mods(texts: list[str], stacks: float, minion_only: bool,
+                     notables: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) moving Withered to Damage over Time Taken under 1.0, with Withering Disintegration (note above)."""
+    if not rules10.on():
+        return [], []
+    keystone = (WITHERING_DISINTEGRATION in notables
+                or any(WITHERING_DISINTEGRATION_HIT.search(t) for t in texts))
+    mods, notes = [], []
+    if keystone or any(NO_DOT.match(t.strip()) for t in texts):
+        # (skill DoT under ModFlag.Dot; ailments are built from the hit and scaled by AilmentMagnitude, which the Dot
+        # flag doesn't reach: POE2T14121, Fireball's Ignite unchanged by the first alone)
+        mods += [models.raw_mod("Damage", "MORE", -100, mod_flags=["Dot"]),
+                 models.raw_mod("AilmentMagnitude", "MORE", -100)]
+    n = min(max(stacks, 0.0), float(WITHERED_MAX))
+    if n <= 0:
+        return mods, ([{"label": "You deal no Damage over Time (1.0)*", "value": "0 DoT", "confidence": "MEDIUM",
+                        "basis": "1.0.0 line 830: Withering Disintegration (or the line): all your DoT counted 0"}]
+                      if mods else [])
+    magnitude = 0.0 if minion_only else sum(
+        float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
+        for t in texts if (m := WITHER_MAGNITUDE.match(t.strip())))
+    each = math.floor(WITHERED_PER_STACK * (1 + magnitude / 100))
+    mods.append(models.raw_mod("DamageTakenOverTime", "INC", each * n, enemy=True))
+    if not keystone:
+        mods.append(models.raw_mod("ChaosDamageTaken", "INC", -each * n, enemy=True))
+    notes.append({"label": "Withered (1.0): increased Damage over Time Taken*", "value": f"{each * n:g}%",
+                  "confidence": "MEDIUM",
+                  "basis": (f"1.0.0 line 568: {n:.1f} Withered stacks on the boss x {each:g}% = {each * n:g}% increased "
+                            "Damage over Time Taken (every DoT type), in place of PoB 0.5's Chaos Damage Taken"
+                            + (" (kept on Chaos hits: Withering Disintegration, line 830, which also zeroes all your DoT)"
+                               if keystone else ""))})
+    return mods, notes
+
+
 # Dark Entropy (an anoint, DeliriumAnoint_DarkEntropy: withered_enemies_deal_+%_damage -1, "Withered also causes enemies to
 # deal 1% reduced Damage"; MECH87, an UNDERCOUNT of defences: PoB leaves it unparsed, ModCache). Per Withered stack
 # (RESEARCH30 R30-8 (1), MEDIUM: the line adds to the Withered debuff's own effect, which each of the up to 10 stacks

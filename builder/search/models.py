@@ -123,7 +123,7 @@ def derived(name: str, fn: str, value: float, **args) -> dict:
 def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: str | None = None,
             condition: str | None = None, not_condition: str | None = None, slots: list[str] | None = None,
             keywords: list[str] | None = None, enemy: bool = False, minion: bool = False,
-            enemy_condition: str | None = None, hit_only: bool = False) -> dict:
+            enemy_condition: str | None = None, hit_only: bool = False, mod_flags: list[str] | None = None) -> dict:
     """A PoB modifier by its internal name (no text to parse): `kind` "INC" / "MORE" / "BASE" / "FLAG", tagged to
     `skill` if given (SkillName). For what PoB has no parseable line for, such as one skill's DebuffEffect MORE.
     `tag`: its source becomes "Assumption:<tag>", which a bridge read can leave out (TOTEM_ONE_TAG). `condition`: PoB
@@ -146,6 +146,8 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
         mod["minion"] = True
     if keywords:  # (GEM22: PoB KeywordFlag names, e.g. ["Ignite"]: the mod applies only where its cfg carries one)
         mod["keywordFlags"] = list(keywords)
+    if mod_flags:  # (R10 MECH147: PoB ModFlag names, e.g. ["Dot"]: every damage over time, ailments too; player mods)
+        mod["modFlags"] = list(mod_flags)
     if condition:
         mod["condition"] = condition
     if not_condition:

@@ -6477,13 +6477,17 @@ local function installAssumptions()
 						-- lines (ModParser's MinionModifier LIST); with a group tag, on that group's minion alone)
 						self.modList:NewMod("MinionModifier", "LIST",
 							{ mod = modLib.createMod(mod.name, mod.type, mod.value, source) }, source, unpack(tags))
-					elseif mod.keywordFlags then  -- (GEM22: models.raw_mod's keywords, e.g. {"Ignite"}: only that ailment's
-						-- calculation, whose cfg carries KeywordFlag[ailment], CalcOffence 5206-5213)
-						local bits = 0
-						for _, name in ipairs(mod.keywordFlags) do
+					elseif mod.keywordFlags or mod.modFlags then  -- (GEM22: models.raw_mod's keywords, e.g. {"Ignite"}: only that
+						-- ailment's calculation, whose cfg carries KeywordFlag[ailment], CalcOffence 5206-5213; R10 MECH147: its
+						-- mod_flags, e.g. {"Dot"}: ModFlag bits, every damage over time incl. ailments)
+						local bits, flags = 0, 0
+						for _, name in ipairs(mod.keywordFlags or { }) do
 							bits = bit.bor(bits, KeywordFlag[name] or 0)
 						end
-						self.modList:NewMod(mod.name, mod.type, mod.value, source, 0, bits, unpack(tags))
+						for _, name in ipairs(mod.modFlags or { }) do
+							flags = bit.bor(flags, ModFlag[name] or 0)
+						end
+						self.modList:NewMod(mod.name, mod.type, mod.value, source, flags, bits, unpack(tags))
 					else
 						self.modList:NewMod(mod.name, mod.type, mod.value, source, unpack(tags))
 					end
