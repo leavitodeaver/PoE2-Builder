@@ -64,3 +64,11 @@ def test_05_annuls_the_line_away(ctx, monkeypatch):
     out = trial(ctx, PREFIXES)
     assert out is not None and "CatalystQuality: 60" in out.raw
     assert out.price == pytest.approx(rare_price("Ring 1", PREFIXES) + 60 * 0.03 + 0.9941 + 3 * 0.2913)
+
+
+def test_10_purity_trials_are_off_their_free_supports_fixed(monkeypatch):
+    """1.0.0 line 1752: supports' extra Spirit counts in a Purity skill; the Shrine Sceptre trial is off in 1.0."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    gear = object.__new__(Gear)
+    gear.build, gear.slots = None, {"Weapon 2": None}
+    assert gear.purity_trials(clock.now() + 60) is False and gear.purity_rows == []

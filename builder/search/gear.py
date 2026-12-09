@@ -3747,6 +3747,13 @@ class Gear:
         improved = False
         if "purity_rows" not in vars(self):
             self.purity_rows = []
+        if rules10.on():
+            # 1.0 (ITEMS1; 1.0.0 line 1752): "Fixed a bug where support gems that applied additional spirit reservation
+            # to the skill they supported would have that additional reservation ignored when socketed into a Purity
+            # skill": the free supports this trial exists for are gone, and PoB (its 0 multiplier on the whole skill,
+            # bridge.lua's reservationMultiplier) still makes them free: an OVERCOUNT if tried. Off in 1.0 until the
+            # engine reserves a Purity group's support Spirit (routed: FOR REL1, the Purity retirement)
+            return False
         for slot, spec in self.slots.items():
             if "Sceptre" not in spec.types or slot in build.locked_slots or clock.now() > deadline:
                 continue

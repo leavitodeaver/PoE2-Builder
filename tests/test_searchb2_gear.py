@@ -156,6 +156,7 @@ def test_the_free_support_skills_are_the_four_shrine_sceptre_ones_only():
 
 
 def test_purity_trials_try_each_shrine_option_for_real_with_its_group_filled_and_keep_a_gain(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (1.0 turns the trial off: 1.0.0 line 1752, test_items1_breach10)
     from builder.search import gear as gear_module
     from builder.search.gear import Gear
 
