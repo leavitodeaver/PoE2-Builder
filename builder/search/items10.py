@@ -595,11 +595,16 @@ UNIQUE_TEXT_10 = {
     "Doedre's Tenure": ("400", [
         ("(15-25)% reduced Cast Speed", "Spells have +0.1 second to Total Cast Time")], []),
     # (AUDIT67 A67-28's ruling: unique TEXT is COV75's one place: Beetlebite 207, Candlemaker 234, Quatl's Molt 312,
-    # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); so is Lifesprig's line
-    # 283 (models.OVERGROW_MANA reads it once COV75's text has it). Pragmatism 295 and Treefingers 527 are mine
+    # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); Killjoy's 442 and
+    # Lifesprig's 283 came back below (A67-32). Pragmatism 295 and Treefingers 527 are mine
     # (the manager 22:05: COV75's overlay carries neither))
     "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
+    # (AUDIT67 A67-32, the manager 23:03: COV75's overlay has neither, so they're mine again; COV75 won't add them) the
+    # two ADDED lines only (Killjoy's value swaps 442-443 stay COV75's, A67-28). Lifesprig's line is read by
+    # models.OVERGROW_MANA from the build's Mana spend (5880f5a89)
+    "Killjoy": ("442", [], ["Gain (25-35) Life per enemy killed"]),
+    "Lifesprig": ("283", [], ["After spending 200 Mana your next plant skill will be Overgrown"]),
 }
 # The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
 # Runeforged / Runemastered copy; a copy 0.5 lacks reads as the plain base): name -> ({0.5 base: 1.0 base}, level req).

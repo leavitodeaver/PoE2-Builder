@@ -69,5 +69,12 @@ def test_base_moves(monkeypatch, rules):
     if rules == "1.0":
         assert "Ignore Strength requirements of main hand Weapon" in by["Treefingers"]["raw"]
         # (AUDIT67 A67-28) the five value swaps are COV75's: not done here
+        # (A67-32) Killjoy's added line 442 is back (its value swaps stay COV75's)
+        assert "Gain (25-35) Life per enemy killed" in by["Killjoy"]["raw"].split("\n")
+        assert "+(60-90) to maximum Life" not in by["Killjoy"]["raw"]
+        assert not {"Beetlebite", "Candlemaker", "Quatl's Molt", "Irongrasp"} & set(items10.UNIQUE_TEXT_10)
+        assert items10.UNIQUE_TEXT_10["Killjoy"][1] == []
+        assert "After spending 200 Mana your next plant skill will be Overgrown" in by["Lifesprig"]["raw"].split("\n")
+    else:
         assert "Gain (25-35) Life per enemy killed" not in by["Killjoy"]["raw"]
-        assert not {"Beetlebite", "Candlemaker", "Quatl's Molt", "Irongrasp", "Killjoy"} & set(items10.UNIQUE_TEXT_10)
+        assert "Overgrown" not in by["Lifesprig"]["raw"]
