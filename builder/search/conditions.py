@@ -18595,7 +18595,11 @@ class Conditions:
             flow = (stats.get("_charge_flow") or {}).get("Endurance")
             share = min(1.0, number(flow[0]) / spent) if flow and spent > 0 else 0.0
             # (MECHC47, R36-22: whether a missed Attack spends the charge is UNVERIFIED; headline: "Attacks consume"
-            # read as on use, misses too; row: only hits spend, so the main Attack's misses leave charges for later hits)
+            # read as on use, misses too; row: only hits spend, so the main Attack's misses leave charges for later hits;
+            # MECHD26 9 Dec: still open: KeywordPopups Charges / Consume give no timing, the stat
+            # attack_consume_endurance_charge_to_always_crit is the only consume-to-crit stat for Attacks (gf.py stats
+            # always_crit; the spell twin non_channelling_spells_x%_chance_to_double_mana_cost_and_always_crit pays on the
+            # cast, the use, which leans to the headline), no patch-note line)
             hit = min(1.0, number(stats.get("HitChance")) / 100) if "HitChance" in stats else 1.0
             main_uses = number(endurance.get(self.main_skill))
             hits_spent = spent - main_uses * (1 - hit)

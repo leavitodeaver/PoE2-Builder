@@ -19891,7 +19891,10 @@ def flame_breath_empowered_rage(share: float, how: str, empowered: float, consum
 #   normal cast's (1, or Spell Cascade's). A net loss (at range, or a spell too small to reach) is not pressed: x1, said.
 # Not counted (named): the boss moving inside the pattern; a Nova main's own reach (a normal Nova cast is taken at PoB's
 # one hit wherever the boss stands: no model limits it yet); a triggered or totem main (not "a Spell you cast": left at
-# x1, UNVERIFIED).
+# x1, UNVERIFIED; MECHD26 9 Dec: the skill's text "Empower the next Cascadable Spell you cast" (ActiveSkills
+# triskelion_cascade) and KeywordPopups Trigger "A Triggered Skill occurs immediately, without an attack or cast time
+# ... does not count as using it" lean to x1 (a trigger is no cast: the reading MECHD25 took for Rising Tempest /
+# warcry_uses); no patch-note line; a totem's cast is the totem's, not yours: x1 kept).
 TRISKELION = "Triskelion Cascade"
 TRISKELION_DAMAGE, TRISKELION_AREA = "triskelion_cascade_next_skill_damage_+%_final", "triskelion_cascade_next_skill_area_of_effect_+%_final"
 TRISKELION_CD_PCT, TRISKELION_BASE_CD = "triskelion_cascade_cooldown_%_of_cast_time", 1.0
@@ -20826,7 +20829,9 @@ def crushing_fear_adds_row(kills: float, uses: float, strike_hit: float, how: st
 # first listed type (Ancestral Spirit Turtle), whatever the totems. PoB lists four types (Turtle 81.9, Jade Hulk 162.2,
 # Jadecaster 65.5, Warhorn 81.9 DPS there; bridge.minionTypes rates each). The model: one spirit per totem alive, so the
 # main totem skill's Totem Limit when it keeps its totems up (MEDIUM); which type each summon makes isn't in the game
-# text ("an Ancestral Spirit Minion": UNVERIFIED), taken as the mean of the four (LOW); counted as an added source (fixed
+# text ("an Ancestral Spirit Minion": UNVERIFIED; MECHD26 9 Dec: AncestralSpiritsPlayer's stat set holds no type or
+# random-choice stat, and the patch notes (0.2.0 181-185, 0.3.0 197-206, 1.0.0 605-609) name all four types' changes
+# but no choice rule: still open), taken as the mean of the four (LOW); counted as an added source (fixed
 # at the resolve, like Thorns), PoB's own one-Turtle entry taken out of Full DPS. Not counted (labelled): spirits from
 # side totem skills (an undercount), the Turtle's Paua Shell Aura (defences) and the Warhorn's buffs.
 ANCESTRAL_SPIRITS = "Ancestral Spirits"
