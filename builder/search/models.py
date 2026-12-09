@@ -50664,7 +50664,7 @@ def cleric_heal_share(clerics: float, others: float, revives: bool, alive: float
 # supports' allies_in_font_of_*_radius_leech_% (allies in the font leech a share of YOUR Physical damage), which stay GAPS,
 # undercounts for those minion builds): each Reviving minion (taken to be in your Presence, MEDIUM as the
 # other ally lines) leeches the Life a second you leech from Hits, PoB's LifeLeechRate (instant + over-time, after your
-# own leech cap). The ally's own leech cap and its Life Recovery rate modifiers aren't read (MEDIUM-LOW: the same amount,
+# own leech cap), while your Leech runs (COV78-V12: assumptions.life_leech_running, only while your Life is below full). The ally's own leech cap and its Life Recovery rate modifiers aren't read (MEDIUM-LOW: the same amount,
 # as the line says). PoB ignores the line.
 ALLY_LEECH = re.compile(r"(?i)^\s*Leeching Life from your Hits causes Allies in your Presence to also Leech the same "
                         r"amount of Life$")
@@ -53132,8 +53132,8 @@ def magnum_opus_model(texts: Iterable[str], limit: int, equipped: int,
 
 # Thirsting Ally (COVP1; the open passive row 7.5, MECHB104's labelled GAP "leech shared to ... Companions (Thirsting Ally:
 # 0)"): "Leeching Life from your Hits causes your Companion to also Leech the same amount of Life" (PoB leaves it
-# unparsed). Read: your Life leeched a second (PoB's LifeLeechRate output, the main skill's hits) heals each Companion
-# minion that much a second, added to minion_heal_rates' heals (assumptions.minion_heals), so the minion death model's Life
+# unparsed). Read: your Life leeched a second (PoB's LifeLeechRate output, the main skill's hits; x the share of the
+# fight your Life Leech runs, assumptions.life_leech_running, COV78-V12) heals each Companion minion that much a second, added to minion_heal_rates' heals (assumptions.minion_heals), so the minion death model's Life
 # walk keeps them up longer. Their own leech cap isn't read (UNVERIFIED; the higher reading where your leech is fast).
 # No leech: 0. "your Companion": each Companion skill's minions take it (two Companions: both, LOW).
 THIRSTING_LINE = re.compile(r"^Leeching Life from your Hits causes your Companion to also Leech the same amount of Life$",

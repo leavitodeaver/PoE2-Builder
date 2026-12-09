@@ -118,3 +118,36 @@ def test_the_totem_regeneration_entry_switches_its_model(monkeypatch):
     monkeypatch.undo()
     monkeypatch.setattr(models, "TOTEM_REGEN", False)
     assert models.totem_regen_percent(texts, 1.0) == (0.0, "")
+
+
+def test_shared_leech_runs_only_while_your_life_is_below_full(monkeypatch):
+    """COV78-V12: Corona of the Red Sun's and Thirsting Ally's shared leech give a minion your Life leech only while
+    your Leech runs (MECHC31's leeching_shares: removed when Life is filled), not all fight."""
+    from builder.search import assumptions, conditions
+
+    class Stand:
+        added_stats = None
+
+        def call(self, what, **_):
+            return {"LifeLeechRate": 300.0, "Life": 1000.0}
+
+        def groups(self):
+            return [{"gems": [{"name": "Boneshatter"}]}]
+
+    seen = {}
+
+    def shares(read, texts, gems):
+        seen.update(read=read, gems=gems)
+        return {"Life": (0.4, "below full 40%")}
+
+    monkeypatch.setattr(conditions, "leeching_shares", shares)
+    share, how = assumptions.life_leech_running(Stand(), [])
+    assert share == 0.4 and "40%" in how and seen["gems"] == {"Boneshatter"} and seen["read"]["LifeLeechRate"] == 300.0
+    monkeypatch.setattr(conditions, "leeching_shares", lambda *a: {})
+    assert assumptions.life_leech_running(Stand(), [])[0] == 0.0  # (no Life Leech rate: none shared)
+
+    class Broken:
+        def call(self, *a, **k):
+            raise RuntimeError
+
+    assert assumptions.life_leech_running(Broken(), [])[0] == 1.0  # (a stand-in: the old reading, said)

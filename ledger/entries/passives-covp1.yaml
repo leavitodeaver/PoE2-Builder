@@ -399,8 +399,9 @@
   replace: []
   confidence: theory
   notes: >-
-    MECHB104 listed it as a labelled GAP (0). Now your Life leeched a second (PoB's LifeLeechRate) heals each Companion
-    minion that much a second, added to the minion heals the death model's Life walk reads. The Companion's own leech cap
+    MECHB104 listed it as a labelled GAP (0). Now your Life leeched a second (PoB's LifeLeechRate) x the share of the
+    fight your Life Leech runs (COV78-V12: assumptions.life_leech_running, MECHC31's leeching_shares: Leech is removed when
+    Life is filled; before, all fight, an OVERCOUNT) heals each Companion minion that much a second, added to the minion heals the death model's Life walk reads. The Companion's own leech cap
     isn't read (UNVERIFIED, the higher reading). No leech: 0. PoB leaves the line unparsed.
   sources: ["builder/search/models.py (THIRSTING_LINE, companion_leech_heal)", "builder/search/assumptions.py (minion_heals)"]
   status: proposed

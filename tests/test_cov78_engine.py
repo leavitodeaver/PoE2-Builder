@@ -94,3 +94,18 @@ def test_a_hindered_boss_is_slowed_in_pob(engine):
     print("COV78 Hindered -> Slowed:", off, on)
     assert models.number(off.get("PoisonDuration")) > 0
     assert models.number(on.get("PoisonDuration")) == pytest.approx(1.4 * models.number(off.get("PoisonDuration")), rel=0.02)
+
+
+def test_shared_leech_share_on_a_real_build(engine):
+    """COV78-V12 on real PoB: a settled build with a Life leech line leeches only the share its Life is below full
+    (assumptions.life_leech_running = conditions.leeching_shares' Life share), inside (0, 1]."""
+    from builder.search import conditions
+
+    build = _settled(engine, "Boneshatter")
+    build.call("addItem", raw="Rarity: Rare\nCOV78 Leech\nIron Ring\nLeeches 8% of Physical Damage as Life\n")
+    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
+    rate = models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate"))
+    share, how = assumptions.life_leech_running(build, texts)
+    print("COV78-V12:", rate, share, how)
+    assert rate > 0 and 0.0 < share <= 1.0 and "Life below full" in how
+    assert "stand-in" not in how

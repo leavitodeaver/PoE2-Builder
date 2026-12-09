@@ -3117,6 +3117,27 @@ def companion_routed(build: Build, wanted: list[tuple], boss: str | None = None)
     return {k: (land, each) for k in mine} if land > 0 and each > 0 else {}
 
 
+def life_leech_running(build: Build, texts: list[str]) -> tuple[float, str]:
+    """(COV78-V12) (share of the fight your Life Leech runs, how): conditions.leeching_shares' Life share (MECHC31:
+    "all Life Leech is removed when Life is filled", KeywordPopups LifeLeech, so it runs only while Life is below full,
+    unless a line or Life Leech III keeps it at full Life). The lines that pass your leech to a minion (Corona of the Red
+    Sun's ALLY_LEECH, Thirsting Ally's THIRSTING_LINE: "Leeching Life from your Hits causes ...") give it only while you
+    Leech; PoB's LifeLeechRate is the rate while it runs. Before, the whole fight: an OVERCOUNT of the minion's heal
+    while you stand on full Life. A stand-in build without the recovery outputs keeps 1.0, said."""
+    from builder.search import objective
+
+    fields = sorted(set(objective.RECOVERY_INPUTS) | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS)
+                    | set(conditions_mod.LEECH_POOLS.values()) | {"ManaPerSecondCost"})
+    try:
+        added = getattr(build, "added_stats", None)
+        read = {**build.call("stats", fields=fields), **(added() if callable(added) else {})}
+        gems = {x["name"] for g in build.groups() for x in g["gems"] if x.get("enabled", True)}
+    except Exception:  # (a stand-in build in a unit test)
+        return 1.0, "your Life below full not read (a stand-in build): all fight, the higher reading"
+    share, how = conditions_mod.leeching_shares(read, texts, gems).get("Life", (0.0, "no Life Leech rate in PoB"))
+    return share, f"your Life Leech runs {share:.0%} of the fight: {how}"
+
+
 def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: list[str], boss: str, slow: float,
                  player: float | None, split: float, mode: str = ""
                  ) -> tuple[dict[str, tuple[float, str]], dict[str, float], dict[str, float]]:
@@ -3172,13 +3193,19 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     # (models.minion_heal_rates' heal is the same for every copy of one name: given to each copy)
     by_name = models.minion_heal_rates(found, rows, texts, flask, alive, mode)
     heals = {k: by_name[k[0]] for k in wanted if k[0] in by_name}
+    shared_leech = None  # (COV78-V12: your Life leech runs only while your Life is below full, MECHC31's share)
+    if any(models.ALLY_LEECH.match(t or "") or models.THIRSTING_LINE.match((t or "").strip()) for t in texts):
+        shared_leech = life_leech_running(build, texts)
     if any(models.ALLY_LEECH.match(t or "") for t in texts):  # (COVU1: Corona of the Red Sun's leech, shared)
         leech, leech_how = models.ally_leech_heal(
-            texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")))
+            texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")) * shared_leech[0])
+        leech_how += f" (x{shared_leech[0]:.2f}: {shared_leech[1]})"
         for k in wanted:
             heal, how = heals.get(k, (0.0, ""))
             heals[k] = (heal + leech, (how + "; " if how else "") + leech_how)
-    if (covp1_leech := models.companion_leech_heal(texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")))) and covp1_leech[0] > 0:
+    if (covp1_leech := models.companion_leech_heal(texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get(
+            "LifeLeechRate")) * (shared_leech or (1.0, ""))[0])) and covp1_leech[0] > 0:
+        covp1_leech = (covp1_leech[0], covp1_leech[1] + f" (x{shared_leech[0]:.2f}: {shared_leech[1]})")
         for covp1_key in wanted:  # (COVP1: models.THIRSTING_LINE's note: each Companion minion leeches your Life leech)
             if "Companion" in covp1_key[0]:
                 covp1_heal, covp1_how = heals.get(covp1_key, (0.0, ""))

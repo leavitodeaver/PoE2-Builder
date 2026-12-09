@@ -262,7 +262,9 @@
   confidence: MEDIUM-LOW
   notes: >-
     COVU1 (one of MECHB90's labelled GAPS in minion_heal_rates' note). Each Reviving minion heals the Life a second you
-    leech from Hits (PoB's LifeLeechRate), added in assumptions.minion_heals, so it cuts the minions' deaths to the boss
+    leech from Hits (PoB's LifeLeechRate) x the share of the fight your Life Leech runs (COV78-V12:
+    assumptions.life_leech_running, MECHC31's conditions.leeching_shares: Leech is removed when Life is filled, so it
+    runs only while your Life is below full; before, all fight, an OVERCOUNT), added in assumptions.minion_heals, so it cuts the minions' deaths to the boss
     (and what those deaths feed). The ally's own leech cap and Life Recovery rate not read. Carrier (checked: every
     Stats id holding leech with ally / allies / presence / minion / companion and their Mods / PassiveSkills /
     SoulCoreStats / stat-set users, game 26650308): the one Mod UniqueLifeLeechToAllies1. Left as GAPS (labelled in the
