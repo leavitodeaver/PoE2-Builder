@@ -9630,7 +9630,9 @@ BELL_SPAWN_METRES, BELL_WAVE_METRES = 3.0, 2.3  # (R39-13: bells within 3 m of y
 # 1.0 (R10 MECHBB1; 1.0.0 line 982, an UNDERCOUNT before: "Ravenous Swarm: Swarms now attack 40% faster, and no longer
 # expire after a Duration"): the swarms alive are the cap (min(cap, D / I) without D; the ramp-up to it at the fight's
 # start not counted, as before); while PoB's data is 0.5's (the swarms still carry a duration) the 40% faster attacks as
-# a minion Speed MORE on the skill (SWARM_ATTACK_MORE_1_0; "faster" read as more, MEDIUM). 1.0 data (no duration): PoB's.
+# a minion Speed MORE on the skill (SWARM_ATTACK_MORE_1_0; "faster" read as more: RESEARCH101 R101-51, MEDIUM-LOW, a base
+# attack time 1000 -> ~714 ms, x1.4 the rate, which works as a MORE with increased attack speed; 3 swarms stay out once
+# spawned; RE-CHECK at 1.0). 1.0 data (no duration): PoB's.
 SWARM_ATTACK_MORE_1_0 = 40.0
 
 
@@ -25314,8 +25316,9 @@ def impale_extract_share(extract: float, chance: float, crit_chance: float, crit
     can inflict Impale are now always prevented from extracting Impale", and Dreadfist's "Critical Hits cannot Extract
     Impale" is "now an automatic consequence of their Critical Hits inflict Impale modifier"): a non-critical hit with
     any Impale `chance` (0-1) and a critical hit with any `crit_chance` can't Extract; `crit` the crit share. Read as
-    "can" = a chance above 0 (the lower reading; a per-roll reading would let the hits that didn't Impale Extract:
-    MEDIUM, RESEARCH asked). bridge.lua setImpale applies the same cap, so this is idempotent on its field; 0.5: as the
+    "can" = a chance above 0: RESEARCH101 R101-46 (MEDIUM-HIGH) settled it so (any applying Impale source blocks
+    Extraction even when the roll fails; GGG's Dreadfist example); the per-roll reading (only the hits that actually
+    Impale can't Extract) is the row. RE-CHECK at 1.0. bridge.lua setImpale applies the same cap, so this is idempotent on its field; 0.5: as the
     bridge gave it."""
     if not rules10.on():
         return extract
@@ -34133,8 +34136,10 @@ def heat_model(main: Skill | None, stats: dict, rapid: Skill | None, spenders: l
             f"for {lockout:g} s. {who}.")
     if rules10.on():  # (R10 MECHBB1; 1.0.0 line 924: "Rapid Shot: No longer overheats, meaning you can keep shooting
         # after you reach maximum heat": no lockout, it fires the whole fight; its Heat a second (capped by nothing but
-        # the maximum it holds) goes to the side spenders as before. What maximum Heat does in 1.0 besides: UNVERIFIED,
-        # WAITS-1.0-DATA (no other effect counted).)
+        # the maximum it holds) goes to the side spenders as before. Maximum Heat (30-45) only caps the Heat stored for
+        # the spenders (6-9 stored uses at 5 each): RESEARCH101 R101-49, MEDIUM-HIGH; the spenders draw at a steady rate
+        # here, so it caps nothing in this model (a burst of spender uses beyond the stored ones would; not modelled).
+        # Gemling's +30 maximum Heat quality is gone (line 683): this path never reads the maximum. RE-CHECK at 1.0.)
         side_mods, side_notes = heat_side_spenders(attacks * HEAT_PER_ATTACK, spenders)
         return side_mods, [{"label": "Rapid Shot: no Heat lockout (1.0)", "value": "x1",
                             "basis": (f"Rapid Shot gains {HEAT_PER_ATTACK:g} Heat per attack ({attacks:.2f}/s) up to "

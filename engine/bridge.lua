@@ -2958,7 +2958,8 @@ local function setImpale(env)
 		-- Dreadfist's "Critical Hits cannot Extract Impale" became "an automatic consequence" of its crit Impale line.
 		-- Read per hit kind: a non-critical hit with any Impale chance, a critical hit with any crit Impale chance, can't
 		-- Extract (the "can" = a chance above 0 reading, the lower one; a per-roll reading would let the hits that didn't
-		-- Impale Extract: MEDIUM, RESEARCH asked). models.impale_parts applies the same cap (idempotent).)
+		-- Impale Extract: RESEARCH101 R101-46 settled the chance reading, MEDIUM-HIGH). models.impale_parts applies the
+		-- same cap (idempotent).)
 		local allowed = (chance > 0 and 0 or (1 - critShare)) + (crit > 0 and 0 or critShare)
 		extract = math.min(extract, allowed)
 	elseif extract > 0 and mods:Flag(cfg, "LedgerImpaleNoCritExtract") then
