@@ -218,7 +218,10 @@
     FISSURE_ALONG's "8 bursts along a 4.8 m wave from 0.6 m ... 6 of 8 (5-7) reach a boss beside you" (MECHB51, R42-5)
     is these two numbers (Storm Blade's 36 sits on StormBladePlayer, not a template example here). vivid_stag_spacing
     10 (VividStampedePlayer): MECHB52's "each Stag lands 4 times ... 1 m apart, a 2 m shockwave: all 4 reach a boss in
-    its path" (VIVID_LANDINGS, R42-5). toxic_domain_pustule_chance_% 100 ("Projectile Hits attach a Pustule"),
+    its path" (VIVID_LANDINGS, R42-5). (COV78-V3, 9 Dec: superseded since MECHB110 / MECHB111: the headline now lands
+    a Stag's leaps VIVID_FIRST 2.75 m out then VIVID_LEAP 2.0 m apart (RESEARCH92 R92-8 / R93-5, from clips) and counts
+    only those within the shockwave's 2 m + the boss's hit radius of your fight distance (models.vivid_landings); this
+    stat's 1 m reading is the row VIVID_LEAP_ROW. Still read, so the link holds.) toxic_domain_pustule_chance_% 100 ("Projectile Hits attach a Pustule"),
     triggered_pustule_from_poison_spores_on_hit_chance_% 100 (TriggeredPoisonSporesPustule) and trigger_poison_spore_
     pustule (SupportPoisonSpores: "Supported Skills Trigger Toxic Pustule on Hit"): pustule_cap holds the explosions to
     one per fuse on the boss (min(1, (1 / fuse) / PoB's rate), MECHB10 / GEM66's sooner fuse): at a 100% chance any hit

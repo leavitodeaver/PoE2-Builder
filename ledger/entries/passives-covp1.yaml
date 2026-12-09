@@ -290,7 +290,10 @@
     leaps of every Stag on the boss ("all 4 reach a boss in its path", R42-5 MEDIUM-LOW) for every build: the homed
     reading. So the line adds nothing to what is counted. For builds WITHOUT Sacred Unity that same reading may be an
     OVERCOUNT (Stags leap straight ahead of you; whether the boss is in that path is not read): routed to MECH-B (COVP1
-    report), not changed here.
+    report), not changed here. (COV78-V3, 9 Dec: superseded: MECHB110 / MECHB111 count only the landings within reach
+    of your fight distance (models.vivid_landings, no longer "all 4"), and MECHB109 ruled homing changes the leaps'
+    direction only, toward the boss you attack, for every build: so this line still adds nothing, and the routed
+    overcount was answered there.)
   sources: ["builder/search/models.py (vivid_stampede_model's note, R42-5)"]
   status: proposed
 
