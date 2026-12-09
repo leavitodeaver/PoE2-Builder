@@ -442,19 +442,44 @@ BASE_IMPLICITS_10 = {
                                      "Attacks have (15-20)% chance to Maim on Hit")],
     ("Toxic Quiver", "Quiver"): [("(20-30)% chance to Poison on Hit with Attacks",
                                   "(15-25)% increased Magnitude of Poison you inflict")],
+    # (lines 1460-1464: MECHBC1's FOR; r10_mechb3.rain_projectiles reads the Rain line) crossbows; None: a new implicit on a
+    # base that had none (added). Blackfire's new 6-36 Fire damage (line 1463) is a weapon-damage change: WAITS-1.0-DATA
+    **{(n, "Crossbow"): [("Loads an additional bolt", "Rain Skills fire an additional Projectile")]
+       for n in ("Dyad Crossbow", "Twin Crossbow", "Gemini Crossbow")},
+    **{(n, "Crossbow"): [(None, "Loads an additional bolt")]
+       for n in ("Construct Crossbow", "Bleak Crossbow", "Desolate Crossbow")},
+    **{(n, "Crossbow"): [("(20-30)% chance to Pierce an Enemy", "Bolts Pierce an additional Target")]
+       for n in ("Piercing Crossbow", "Elegant Crossbow")},
+    ("Blackfire Crossbow", "Crossbow"): [(None, "(30-40)% increased Ignite Magnitude")],
+    ("Trarthan Cannon", "Crossbow"): [(None, "(15-25)% increased Cooldown Recovery Rate for Grenade Skills")],
+    # (lines 1496-1502, maces; 1497 is MECHB3's row, 1500-1501 MECH-A's: those lanes read the lines, the bases are here)
+    **{(n, "One Hand Mace"): [(None, "25% increased Melee Strike Range with this weapon")]
+       for n in ("Spiked Club", "Runeforged Spiked Club")},
+    **{(n, "One Hand Mace"): [(None, "(20-25)% chance for Empowered Slams to cause an Aftershock")]
+       for n in ("Plated Mace", "Marching Mace", "Runeforged Marching Mace", "Crown Mace")},
+    ("Brigand Mace", "One Hand Mace"): [(None, "Hits Break (15-25) Armour")],
+    ("Marauding Mace", "One Hand Mace"): [(None, "Hits Break (150-250) Armour")],
+    ("Morning Star", "One Hand Mace"): [(None, "(15-20)% chance to Sunder Fully Broken Armour on Hit")],
+    **{(n, t): [("40% chance to Daze on Hit", "25% chance for Slam Skills to create Jagged Ground")]
+       for n, t in (("Construct Hammer", "One Hand Mace"), ("Fortified Hammer", "One Hand Mace"))},
+    **{(n, t): [("Always Hits", "Generate 1 Glory when you kill an enemy")]
+       for n, t in (("Jade Club", "One Hand Mace"), ("Akoyan Club", "One Hand Mace"))},
 }
 
 
 def implicit_10(base: dict) -> dict:
     """A base with its 1.0 implicit lines (BASE_IMPLICITS_10); 0.5 and others: as it is."""
-    if not rules10.on() or not base.get("implicit"):
+    if not rules10.on():
         return base
     swaps = BASE_IMPLICITS_10.get(("*", base.get("type")), []) + BASE_IMPLICITS_10.get((base.get("name"), base.get("type")), [])
     if not swaps:
         return base
-    text = base["implicit"]
+    text = base.get("implicit") or ""
     for old, new in swaps:
-        text = text.replace(old, new)
+        if old is None:
+            text = (text + "\n" + new) if text else new
+        else:
+            text = text.replace(old, new)
     return {**base, "implicit": text}
 
 

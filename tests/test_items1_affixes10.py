@@ -79,3 +79,20 @@ def test_implicits(pools, monkeypatch):
         assert new in items10.base_10(by[name])["implicit"] and old not in items10.base_10(by[name])["implicit"], name
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.base_10(by["Wide Belt"]) == by["Wide Belt"]
+
+
+def test_weapon_implicits(pools, monkeypatch):
+    """(lines 1460-1464, 1496-1502) crossbow and mace implicits: each 0.5 line the table swaps is the base's own; a base
+    with no 0.5 implicit gets the new one."""
+    _, bases = pools
+    by = {b["name"]: b for b in bases}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    for (name, kind), swaps in items10.BASE_IMPLICITS_10.items():
+        if name == "*":
+            continue
+        assert by[name]["type"] == kind, name
+        new = items10.base_10(by[name])["implicit"]
+        for old, line in swaps:
+            assert old is None or old in by[name]["implicit"], name
+            assert line in new and (old is None or old not in new), name
+    assert items10.base_10(by["Construct Crossbow"])["implicit"] == "Loads an additional bolt"
