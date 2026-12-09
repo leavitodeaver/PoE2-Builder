@@ -8509,11 +8509,14 @@ class Assumptions:
             hit_cut(build, div_mods, name)
         if valour_mod.valour_per_metre(texts) > 0:
             # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only
+            valour_failed = ""
             try:
                 valour_moves = max(number(fight_moves(build, 0.0)[0]), 0.0)
-            except Exception:
-                valour_moves = 0.0
+            except Exception as valour_error:  # (A66-6 (b): said in the row, not silently "no moves")
+                valour_moves, valour_failed = 0.0, f"{type(valour_error).__name__}: {valour_error}"
             valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves)
+            if valour_failed and valour_rows:
+                valour_rows[0]["basis"] += f". The fight's moves couldn't be read ({valour_failed}): taken as 0 moves"
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows
         if pact10_mod.has_pact(texts):
             # (MECHC103, R10, 1.0.0 line 753: the reworked Pyromantic Pact; pact10.py's note) its own names only

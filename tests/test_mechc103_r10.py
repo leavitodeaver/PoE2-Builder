@@ -486,3 +486,13 @@ def test_divinity_1_0_takes_50_percent_per_corrupted_item_and_the_lower_reading(
     assert empty == 0.0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.divinity(lines, 1000.0, 1, 100.0, 0.0, "Spark")[2] == pytest.approx(800.0)
+
+
+def test_valour_effect_capped_at_40_percent(monkeypatch):
+    """AUDIT66 A66-6 (a): "+10 to maximum Valour" holds 50 Valour, but the effect stays at 40% more (the lower reading);
+    the uncapped 50% is a row."""
+    from builder.search import valour
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, rows = valour.valour_model(KNIGHT_ERRANT_10 + ["+10 to maximum Valour"], 0.5)
+    assert {m["value"] for m in mods} == {40.0} and "50%" in rows[0]["basis"]

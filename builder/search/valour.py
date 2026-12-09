@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 
 VALOUR_MAX_BASE = 40.0  # (poe2db 1.0, 8 Dec 2026, provisional) maximum Valour by default
+VALOUR_EFFECT_CAP = 40.0  # (1.0.0 line 482: "up to a maximum of 40%"; AUDIT66 A66-6 (a))
 VALOUR_MORE_PER = 1.0  # (poe2db 1.0, 8 Dec 2026, provisional; 1.0.0 line 482) % more Armour and Evasion per Valour
 VALOUR_IDLE_S = 20.0  # (poe2db 1.0, 8 Dec 2026, provisional) 1 Valour lost with no gain / consumption in this many s
 VALOUR_TAG = "Valour"
@@ -95,14 +96,19 @@ def valour_model(lines: list[str], moves: float) -> tuple[list[dict], list[dict]
     held, how = valour_held(lines, moves)
     if not how:
         return [], []
-    more = VALOUR_MORE_PER * held
+    raised = VALOUR_MORE_PER * held
+    # (AUDIT66 A66-6 (a)) "1% more Armour and Evasion up to a maximum of 40%": the 40% read as a cap on the effect too
+    # (the lower reading, a defence: the headline); "+N to maximum Valour" raising it past 40% is a row (UNVERIFIED)
+    more = min(raised, VALOUR_EFFECT_CAP)
     mods = [models.raw_mod("Armour", "MORE", more, tag=VALOUR_TAG),
             models.raw_mod("Evasion", "MORE", more, tag=VALOUR_TAG)] if more > 0 else []
     rows = [{"label": "Valour: more Armour and Evasion; no Rage*",
              "value": f"{more:g}% more Armour and Evasion; Rage held 0",
              "basis": (how + f"; {VALOUR_MORE_PER:g}% more Armour and Evasion per Valour (poe2db 1.0, provisional; "
                        "1.0.0 line 482), and while you have Valour you cannot gain Rage (poe2db's Valour keyword): the "
-                       "build's Rage sources give nothing. Row: standing still 20 s+ at a time loses 1 Valour per 20 s"),
+                       "build's Rage sources give nothing. Row: standing still 20 s+ at a time loses 1 Valour per 20 s"
+                       + (f". Effect capped at {VALOUR_EFFECT_CAP:g}% (\"up to a maximum of 40%\", the lower reading); with "
+                          f"the raised maximum uncapped (the other reading): {raised:g}%" if raised > more else "")),
              "confidence": "MEDIUM (1.0 preview numbers, provisional)", "play": "Keep moving: a dodge roll or a step "
                        "every 20 s keeps Valour full"}]
     alternating = [str(t).strip() for t in lines or () if VALOUR_ALTERNATING.search(str(t))]
