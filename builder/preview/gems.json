@@ -279,7 +279,7 @@
     "mana": 54,
     "added_attack_time_ms": 250,
     "baseFlags": ["attack", "melee", "area"],
-    "constantStats": [["total_attack_time_+_ms", 250], ["active_skill_damage_+%_final_while_dual_wielding", -35]],
+    "constantStats": [["additional_weapon_base_attack_time_ms", 250], ["active_skill_damage_+%_final_while_dual_wielding", -35]],
     "stats": ["is_area_damage"]
    },
    "not_modelled": [
@@ -317,7 +317,7 @@
     "mana": 62,
     "added_attack_time_ms": 500,
     "baseFlags": ["attack", "melee", "area"],
-    "constantStats": [["total_attack_time_+_ms", 500]],
+    "constantStats": [["additional_weapon_base_attack_time_ms", 500]],
     "stats": ["is_area_damage"]
    },
    "not_modelled": [

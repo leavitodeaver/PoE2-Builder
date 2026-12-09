@@ -379,3 +379,14 @@ def test_the_installer_takes_a_spirit_buff_with_no_damage(engine, monkeypatch):
     engine.call("addSkillGroup", text="Newd Test Buff 1/0 1")
     after = engine.call("stats", fields=["SpiritUnreserved", "ManaCost"])
     assert before - after["SpiritUnreserved"] == pytest.approx(30) and not after.get("ManaCost")
+
+
+def test_pob_scales_the_added_attack_time_with_attack_speed(engine):
+    """RESEARCH101 R101-5 (HIGH; 1.0.0 line 852): Added Attack Time joins the weapon's base time and attack speed
+    shortens both: Sand Scour on a 1.55 sword with 20% increased Attack Speed is 1.2 / (1 / 1.55 + 0.25), not
+    1 / (1 / 1.55 / 1.2 + 0.25) (0.5's Total Attack Time)."""
+    preview.install(engine, BuildRequest(preview_1_0=True))
+    gloves = "Rarity: Rare\nNewd Grip\nStocky Mitts\n--------\n20% increased Attack Speed\n"
+    for name, added in (("Sand Scour", 0.25), ("Bloodied Blade", 0.5)):
+        speed = _stats(engine, f"{name} 20/0 1", ["Rarity: Normal\nDark Blade\n", gloves])["Speed"]
+        assert speed == pytest.approx(1.2 / (1 / 1.55 + added), rel=0.01), name

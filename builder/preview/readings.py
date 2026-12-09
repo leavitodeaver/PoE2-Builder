@@ -1,12 +1,13 @@
 """Readings of 1.0 preview numbers the reveal leaves open (PREVIEW2; the manager, 23 Nov 13:15: "both readings as rows
-until it's settled"). The headline is the lower reading; the checklist row shows the other.
+until it's settled"). The headline is the lower reading; the checklist row shows the other. A settled reading's row says so.
 
-Added Attack Time: poe2db's 1.0 pages show only the label "Added Attack Time: +N s". Two game stats could be behind it:
-- total_attack_time_+_ms ("+N seconds to Total Attack Time"; KeywordPopups TotalPlus: added "after all other
-  calculations", no percentage modifier touches it). The headline: attack speed never shortens the added time.
-- additional_weapon_base_attack_time_ms (added to the weapon's base time, so attack speed shortens it too). The row.
-(UNVERIFIED which: poe2db's pages for current skills with the first stat, Leap Slam and Vaulting Impact, word it "Total
-Attack Time", not "Added Attack Time"; question with RESEARCH54.)
+Added Attack Time (SETTLED, RESEARCH101 R101-5, HIGH; 1.0.0 line 852: "Total Attack Time has been removed from all
+Skills ... replaced with Added Attack Time. This allows these skills to gain full benefits from global attack speed
+modifiers"): the time a use = (the weapon's base time + the added time) / the attack speed multiplier. In PoB that is
+additional_weapon_base_attack_time_ms (Speed BASE, summed into the base time before the speed division: SkillStatMap.lua
+603, CalcOffence.lua 2881-2883), never total_attack_time_+_ms (TotalAttackTime, added after it). The 1.0 stat id is
+UNVERIFIED until the 11 Dec export; the math is settled either way. A row still carrying total_attack_time_+_ms (another
+lane's) shows how much its headline understates.
 
 Stages (Worldcutter): the hold is the skill's own payoff (LANE_RULES 'Channel holds'), worked out by payoff_stage from its
 maximum stages and damage per stage. Whether its 2.67 s is each stage's time or the whole hold is UNVERIFIED: the
@@ -50,10 +51,16 @@ def scaled_reading_ratio(speed: float, weapon_rate: float, added_s: float, skill
     return (1 / speed) / ((base + added_s) / k)
 
 
+SCALED = "additional_weapon_base_attack_time_ms"
+
+
 def _added_time_row(row: dict, result: dict | None, bases: dict | None) -> str:
     added = row["model"]["added_attack_time_ms"] / 1000
-    text = (f"Added Attack Time +{added:g} s, two readings (UNVERIFIED): the headline adds it after attack speed; if "
-            "attack speed also shortens it, DPS is higher")
+    if any(stat == SCALED for stat, _ in row["model"].get("constantStats") or []):
+        return (f"Added Attack Time +{added:g} s: added to the weapon's base time, so attack speed shortens it too "
+                "(1.0.0 line 852; RESEARCH101 R101-5, HIGH; the 1.0 stat id UNVERIFIED)")
+    text = (f"Added Attack Time +{added:g} s: this row still adds it after attack speed (0.5's Total Attack Time); 1.0 "
+            "scales it with attack speed (1.0.0 line 852; R101-5), so DPS is higher")
     result = result or {}
     gear = result.get("gear") or {}
     weapon, off_hand = gear.get("Weapon 1") or {}, gear.get("Weapon 2") or {}

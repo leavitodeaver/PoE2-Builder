@@ -272,9 +272,12 @@ def test_the_added_attack_time_reading_row():
     result = {"summary": {"mainSkill": "Sand Scour"}, "stats": {"Speed": speed},
               "gear": {"Weapon 1": {"base": "Dark Blade", "type": "One Hand Sword"}}}
     bases = {"Dark Blade": {"weapon": {"AttackRateBase": 1.55}}}
-    assert "x1.1" in rows(gem, result, bases)[0]
+    # (R101-5 settled it: Sand Scour's own row now scales; a row still on Total Attack Time shows its understatement)
+    assert "shortens it too" in rows(gem, result, bases)[0]
+    old = {**gem, "model": {**gem["model"], "constantStats": [["total_attack_time_+_ms", 250]]}}
+    assert "x1.1" in rows(old, result, bases)[0]
     dual = {**result, "gear": {**result["gear"], "Weapon 2": {"base": "Dark Blade", "type": "One Hand Sword"}}}
-    assert " on this build" not in rows(gem, dual, bases)[0]  # (two weapon times: no number is claimed)
+    assert " on this build" not in rows(old, dual, bases)[0]  # (two weapon times: no number is claimed)
 
 
 def test_the_checklist_shows_the_reading_rows_with_the_asterisk():
@@ -290,7 +293,7 @@ def test_pob_scores_the_four_sword_skills(engine):
     great = "Rarity: Normal\nUltra Greatsword\n"
     plain = _dps(engine, "Perforate 20/0 1")
     assert plain["TotalDPS"] > 0 and plain["Speed"] == pytest.approx(1.55 * 1.3, rel=0.02)
-    scour = _dps(engine, "Sand Scour 20/0 1")  # the added time isn't shortened or scaled: 1 / (1 / 1.55 + 0.25)
+    scour = _dps(engine, "Sand Scour 20/0 1")  # (no speed bonus here, so either reading: 1 / (1 / 1.55 + 0.25))
     assert scour["Speed"] == pytest.approx(1 / (1 / 1.55 + 0.25), rel=0.02)
     blade = _dps(engine, "Bloodied Blade 20/0 1")
     assert blade["Speed"] == pytest.approx(1 / (1 / 1.55 + 0.5), rel=0.02)
