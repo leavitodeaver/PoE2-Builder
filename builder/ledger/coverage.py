@@ -1408,6 +1408,26 @@ MONSTER_SIDE_WHY = ("; a monster-side stat (the target's Block / dodge roll, or 
                     "UNVERIFIED per stat): flavour")
 
 
+# (COV79) Quest-reward lines the audit's exact ModCache lookup missed. PoB applies a reward through its Quest Rewards
+# config (ConfigOptions.addQuestModsRewardsConfigOptions -> questModsRewards -> modLib.parseMod), and ModParser's scan
+# matches the LOWERCASED line (ModParser.lua scan: `local lineLower = line:lower()`; parseMod's special / jewel lists
+# the same), so a quest line equal to a parsed ModCache key but for case ("Presence Area Of Effect", "Maximum Mana",
+# "Charm Charges Gained"), or but for "reduced" where it holds "increased" (ModParser reads "reduced" as a negative
+# "increased": "5% reduced Attributes" -> Str/Dex/Int INC -5), parses: checked on real PoB, tests/test_cov79_engine.py
+# (parseLines on the five lines, and
+# the default-on Silent Hall box adding its Mana). "+2 Weapon Set Passive Skill Points" isn't a modifier: PoB counts
+# each reward's questPoints into both the passive budget and the weapon-set allowance (Build.lua 85-102: acts,
+# maxWeaponSets), which engine/bridge.lua pointsOver reads (2375-2376); 12 rewards x 2 = 24 (RESEARCH R54: 99 + 24 = 123
+# points, 24 weapon-set points; NINJA1's real builds). PoB parses the line right; whether the SEARCH picks the optional
+# rewards ("Options", default None) is a search gap, routed (COV79's report), not a parse one.
+QUEST_CASE_WHY = ("PoB parses it (ModCache holds the line in another case or as \"increased\"; ModParser's scan lowercases "
+                  "every line and reads \"reduced\" as a negative \"increased\": "
+                  "tests/test_cov79_engine.py)")
+QUEST_POINTS = re.compile(r"^\+\d+ Weapon Set Passive Skill Points$")
+QUEST_POINTS_WHY = ("PoB counts it in the passive budget and each weapon set's allowance (Build.lua acts questPoints / "
+                    "maxWeaponSets; engine/bridge.lua pointsOver; R54: 24 points)")
+
+
 def game_tables_dir(data_root: Path | None = None) -> Path | None:
     """The newest extracted game build's tables folder (data/game-*/tables) holding the stat-set tables."""
     root = data_root or (ROOT / "data")
@@ -2083,6 +2103,7 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
         strings = re.findall(r'\["Stat"\] = "([^"]*)"', quest)
         for block in re.findall(r'\["Options"\] = \{(.*?)\n\t\t\}', quest, re.S):
             strings += re.findall(r'"([^"]*)"', block)
+        quest_lower = {k.lower(): v for k, v in cache.items()}  # (COV79)
         seen = set()
         for text in strings:
             for line in (x.strip() for x in text.replace("\\n\\t", "\n").replace("\\n", "\n").split("\n")):
@@ -2091,6 +2112,10 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
                 seen.add(line)
                 if cache.get(template(line)):
                     status, entry, reason = "pob", None, "PoB parses it (ModCache)"
+                elif quest_lower.get(template(line).lower().replace("% reduced ", "% increased ")):  # (COV79: see QUEST_CASE_WHY)
+                    status, entry, reason = "pob", None, QUEST_CASE_WHY
+                elif QUEST_POINTS.match(line):
+                    status, entry, reason = "pob", None, QUEST_POINTS_WHY
                 else:
                     status, entry, reason = ignored_line_status(line, True)
                 add("quest", f"Quest reward: {line}", "quest reward", line, status, entry, reason + " (a quest reward)",

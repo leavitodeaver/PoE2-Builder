@@ -50,3 +50,10 @@ def test_revives_minions_rows_are_named_by_a_ledger_entry():
         assert mod_id in text
     entry = next(e for e in entries() if e.id == "cov79-beast-revives-minions-no-effect")
     assert entry.raw["replace"] == []
+
+
+def test_quest_weapon_set_points_rule_matches_only_the_points_line():
+    from builder.ledger.coverage import QUEST_POINTS
+    assert QUEST_POINTS.match("+2 Weapon Set Passive Skill Points")
+    assert not QUEST_POINTS.match("+2 Passive Skill Points")
+    assert not QUEST_POINTS.match("5% increased maximum Mana")
