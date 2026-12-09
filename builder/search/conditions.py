@@ -17123,7 +17123,8 @@ class Conditions:
                     # (MECHC46, an OVERCOUNT before: the main crystal skill at its share of the fight, as above)
                     consumers.setdefault("Power", {})[name] = (number(stats.get("Speed")) * _main_share(stats)
                                                                if name == self.main_skill else None)
-        if any(NEBULOCH_CRIT.match(line["text"].strip()) for line in lines):  # (MECHC46: NEBULOCH_CRIT's note)
+        from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line spends one too)
+        if any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT) for line in lines):  # (MECHC46: NEBULOCH_CRIT)
             every_gem = self.build.ctx.all_gems
             for name, types in gem_types.items():
                 if "Attack" in types and not (every_gem.get(name) or {}).get("support") \
@@ -18331,7 +18332,9 @@ class Conditions:
         # (MECHC46) Nebuloch: the share of the main Attack's uses that find an Endurance Charge (NEBULOCH_CRIT's note)
         self.build.nebuloch_found = None
         endurance = (stats.get("_consumers") or {}).get("Endurance") or {}
-        if self.main_skill in endurance and any(NEBULOCH_CRIT.match(line["text"].strip()) for line in lines):
+        from builder.search import r10_mechc2  # (R10 MECHCB1: Nebuloch's 1.0 extra Chaos line, COV75's model)
+        if self.main_skill in endurance and any(r10_mechc2.nebuloch_spends(line["text"], NEBULOCH_CRIT)
+                                                for line in lines):
             spent = sum(number(u) for u in endurance.values() if u is not None)
             flow = (stats.get("_charge_flow") or {}).get("Endurance")
             share = min(1.0, number(flow[0]) / spent) if flow and spent > 0 else 0.0

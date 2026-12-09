@@ -280,3 +280,21 @@ def test_combo_finisher_05_kept(rules05):
     stat = "support_combo_finisher_required_number_of_combo_stacks"
     assert requirements("Combo Finisher I", {"addsUsageCondition": True, "stats": {stat: 3}})[0].amount == 3.0
     assert combo_delay("Combo Finisher I") == 4.0
+
+
+NEBULOCH_10 = "Attacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage"  # (COV75's raw_1_0)
+
+
+def test_nebulochs_1_0_line_spends_an_endurance_charge_in_1_0(rules10):
+    """1.0.0 line 288 (manager 08 Dec 19:45: COV75 models the gain, MECH-C wires the spending): the 1.0 line counts
+    as an Endurance consumer like the 0.5 crit line, which imported copies keep."""
+    from builder.search.conditions import NEBULOCH_CRIT
+    assert r10_mechc2.nebuloch_spends(NEBULOCH_10, NEBULOCH_CRIT)
+    assert r10_mechc2.nebuloch_spends(" Attacks consume an Endurance Charge to Critically Hit ", NEBULOCH_CRIT)
+    assert not r10_mechc2.nebuloch_spends("Take 100 Chaos damage per second per Endurance Charge", NEBULOCH_CRIT)
+
+
+def test_nebulochs_1_0_line_not_read_under_05(rules05):
+    from builder.search.conditions import NEBULOCH_CRIT
+    assert not r10_mechc2.nebuloch_spends(NEBULOCH_10, NEBULOCH_CRIT)
+    assert r10_mechc2.nebuloch_spends("Attacks consume an Endurance Charge to Critically Hit", NEBULOCH_CRIT)

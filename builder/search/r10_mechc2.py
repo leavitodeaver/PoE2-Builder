@@ -7,6 +7,8 @@ builder.rules10.on() and keep the 0.5 reading in the else (imported 0.5 builds, 
 """
 from __future__ import annotations
 
+import re
+
 from builder import rules10
 
 # ---- Pinnacle of Power (Adonia's Ego's granted skill) ------------------------------------------------------------------
@@ -328,3 +330,19 @@ def combo_required(name: str, value: float) -> float:
     """The Combo a use of `name` needs: the 1.0 count under 1.0 where the data still holds the 0.5 one, else `value`."""
     old, new = COMBO_REQUIRED_10.get(name, (None, None))
     return new if rules10.on() and old is not None and value == old else value
+
+
+# --- Nebuloch's 1.0 line spends an Endurance Charge (1.0.0 lines 286-288; manager 08 Dec 19:45) ---------------------
+# COV75 (ed2c5c0b0, models.nebuloch_chaos_model) models the gain: "Attacks consume an Endurance Charge to gain 150% of
+# Damage as extra Chaos Damage" (its PROVISIONAL wording, tool_uniques.json raw_1_0), N x build.nebuloch_found. Here the
+# charge flow counts that line as an Endurance consumer, as MECHC46 counts the 0.5 crit line (conditions.NEBULOCH_CRIT),
+# so nebuloch_found is set for it. Both lines stay read: imported 0.5 copies keep the crit line (existing items unaffected).
+NEBULOCH_SPEND_10 = re.compile(r"^Attacks consume an? Endurance Charge to gain \d+(?:\.\d+)?% of Damage"
+                               r"(?: with Hits)? as extra Chaos Damage$", re.I)
+
+
+def nebuloch_spends(text: str, crit: re.Pattern) -> bool:
+    """Is `text` a Nebuloch line that spends an Endurance Charge each Attack: the 0.5 `crit` line always, the 1.0 extra
+    Chaos line under 1.0?"""
+    text = text.strip()
+    return bool(crit.match(text) or (rules10.on() and NEBULOCH_SPEND_10.match(text)))
