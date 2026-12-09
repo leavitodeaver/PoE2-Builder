@@ -282,3 +282,14 @@ def test_scrap_collector_adds_ordnance_throws_past_a_trap_main_skills_cooldown_o
     assert mods == [] and "neither" in notes[0]["basis"]
     groups.pop()  # (no Scrap Collector: nothing)
     assert traps.scrap_model(build, SimpleNamespace(name="Fire Trap"), {}) == ([], [])
+
+
+def test_whirling_blades_added_attack_time_scales_with_attack_speed():
+    # 1.0.0 line 852 / R101-5: Added Attack Time goes on the base time (NEWD1's stat, as Sand Scour), not after speed
+    from builder.preview import readings
+
+    row = _row("Whirling Blades")
+    stats = dict(row["model"]["constantStats"])
+    assert stats.get(readings.SCALED) == 600 and "total_attack_time_+_ms" not in stats
+    assert row["model"]["added_attack_time_ms"] == 600
+    assert "added to the weapon's base time" in readings.rows(row)[0]

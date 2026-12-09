@@ -151,3 +151,20 @@ def test_pob_reserves_the_three_shadow_spirit_buffs(engine):
         after = engine.call("stats", fields=["SpiritUnreserved", "ManaCost"])
         assert before - after["SpiritUnreserved"] == pytest.approx(spirit), name
         assert not after.get("ManaCost")
+
+
+def test_pob_shortens_whirling_blades_added_time_with_attack_speed(engine):
+    # 1.0.0 line 852: (base + 0.6 s) / m, so 10% increased Attack Speed is 10% more uses (0.5's base / m + 0.6 s: less)
+    ring = "Rarity: Rare\nSwift Band\nIron Ring\n10% increased Attack Speed\n"
+
+    def speed(extra: str | None) -> float:
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Weapon 1", fields=[], raw=DAGGER)
+        if extra:
+            engine.call("equip", slot="Ring 1", fields=[], raw=extra)
+        engine.call("addSkillGroup", text="Whirling Blades 13/0 1", main=True)
+        return engine.call("stats", fields=["Speed"])["Speed"]
+
+    bare, quick = speed(None), speed(ring)
+    assert bare > 0 and quick / bare == pytest.approx(1.10, rel=0.005)
