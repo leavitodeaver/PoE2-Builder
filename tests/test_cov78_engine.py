@@ -78,3 +78,19 @@ def test_a_maimed_boss_is_slowed_in_pob(engine):
     print("COV78 Maimed -> Slowed:", off, on)
     assert models.number(off.get("PoisonDuration")) > 0
     assert models.number(on.get("PoisonDuration")) == pytest.approx(1.4 * models.number(off.get("PoisonDuration")), rel=0.02)
+
+
+def test_a_hindered_boss_is_slowed_in_pob(engine):
+    """(COV78, the manager 9 Dec 01:59) CalcSetup 72 gives a Hindered enemy MovementSpeed INC -30: ticking only the
+    Hindered box turns on 'against Slowed Enemies' lines, as Maimed does."""
+    raw = ("Rarity: Rare\nCOV78 Test\nGold Amulet\n"
+           "20% chance to Poison on Hit\n40% increased Duration of Poisons you inflict against Slowed Enemies\n")
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw=raw)
+    engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+    off = engine.call("setConfig", vars={"conditionEnemyHindered": False}, fields=["PoisonDuration"])["stats"]
+    on = engine.call("setConfig", vars={"conditionEnemyHindered": True}, fields=["PoisonDuration"])["stats"]
+    print("COV78 Hindered -> Slowed:", off, on)
+    assert models.number(off.get("PoisonDuration")) > 0
+    assert models.number(on.get("PoisonDuration")) == pytest.approx(1.4 * models.number(off.get("PoisonDuration")), rel=0.02)
