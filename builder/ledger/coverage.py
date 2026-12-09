@@ -2036,8 +2036,8 @@ MODELED_SKILLS = {"Iron Ward": "iron-ward-store", "Elemental Expression": "eleme
                   "Verisium Manifestations": "model:verisium",
                   # (COV46, MECHB44 23:28) models.tempest_caller_model (MECHB37)
                   "Elemental Storm": "model-read-tempest-caller-elemental-storm",
-                  # (COV46, train 97: MECHB44's bridge raven minion and models.mist_raven_model; The Auspex, level 15 by
-                  # R35-7 in granted_rolls.KNOWN_LEVELS)
+                  # (COV46, train 97: MECHB44's bridge raven minion and models.mist_raven_model; The Auspex: its level-20
+                  # roll since 09 Dec, granted_rolls.TOP_LEVEL; R35-7's 15 kept in KNOWN_LEVELS as a record)
                   "Mist Raven": "model-mechb44-mist-raven",
                   # (COV47) MECHB44's runic_tempering_model (train 98): the backlash, your Thorns hit per plated hit
                   "Runic Tempering": "model-mechb44-runic-tempering",

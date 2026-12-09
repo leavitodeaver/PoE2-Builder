@@ -117,20 +117,22 @@ def test_the_search_buys_each_priced_level(data) -> None:
     assert [models.granted_level_notes([("Mjolner", o.raw)])[0]["value"] for o in versions] == [18, 19]
     assert versions[0].confidence.startswith("trade, Thundergod's Wrath level 18+")
     assert len(Context.granted_versions(ctx, option, capped=False)) == 3
-    # Unpriced: an endgame copy (the user, 11 Nov 2026), at the feed's price, MEDIUM, with an asterisk in the shopping list
+    # Unpriced: the level-20 roll (THE USER's fact, 8 Dec 2026; the manager 09 Dec 00:16, COV75; was the 11 Nov endgame
+    # 18), at the feed's price, MEDIUM, with an asterisk in the shopping list
     unpriced = Context.granted_versions(SimpleNamespace(ssf=False, unique_versions={}, price_cap=50.0), option)
     assert len(unpriced) == 1 and unpriced[0].price == option.price and not unpriced[0].variants
-    assert unpriced[0].describe()["granted_level"] == granted_rolls.ENDGAME_LEVEL == 18
+    assert unpriced[0].describe()["granted_level"] == granted_rolls.TOP_LEVEL == 20
     note = models.granted_level_notes([("Mjolner", unpriced[0].raw, unpriced[0].granted_basis)])[0]
-    assert note["value"] == 18 and note["confidence"] == "medium" and "endgame copy, item level ~80" in note["basis"]
+    assert note["value"] == 20 and note["confidence"] == "medium" and "roll up to level 20" in note["basis"]
     assert "poe.ninja's for the cheapest copy of any level" in note["basis"]
     assert models.granted_level_notes([("Mjolner", versions[0].raw, versions[0].granted_basis)])[0]["confidence"] == "trade"
     shop = granted_roll_note(raw, None, unpriced[0].describe()["granted_level"])
-    assert shop.startswith("* The build assumes Thundergod's Wrath at level 18 of 1-20: an endgame copy")
+    assert shop.startswith("* The build assumes Thundergod's Wrath at level 20 of 1-20: the level-20 roll")
     assert "MEDIUM confidence" in shop and "poe.ninja's for the cheapest copy of any level" in shop
-    # SSF: PoB's middle roll, as it loads, labelled
-    assert Context.granted_versions(SimpleNamespace(ssf=True, unique_versions=priced, price_cap=50.0), option) == [option]
-    assert "granted_level" not in option.describe()
+    # SSF: the level-20 roll too (COV75, 09 Dec: not PoB's middle one), nothing priced
+    ssf = Context.granted_versions(SimpleNamespace(ssf=True, unique_versions=priced, price_cap=50.0), option)
+    assert len(ssf) == 1 and ssf[0].describe()["granted_level"] == 20 and not ssf[0].variants
+    assert "granted_level" not in option.describe()  # (the plain text, as PoB loads it: the middle roll)
     assert models.granted_level_notes([("Mjolner", option.raw)])[0]["confidence"] == "theory"
 
 
@@ -162,20 +164,18 @@ def test_a_level_whose_text_two_stats_share_is_searched_by_either(data) -> None:
         {"id": stat_id, "value": {"min": 18}} for stat_id in both]}]
 
 
-def test_the_auspex_unpriced_assumes_its_researched_level_15():
-    """COV46 (RESEARCH35 R35-7, MEDIUM-HIGH; the manager 23:55): The Auspex grants Mist Raven at level 15 (poe2db,
-    Fextralife, requirement 65), not the endgame 18 assumed for other unpriced copies; a priced listing still wins."""
-    assert granted_rolls.assumed_level("The Auspex") == 15
-    assert granted_rolls.assumed_level("Mjolner") == granted_rolls.ENDGAME_LEVEL == 18
+def test_the_auspex_unpriced_assumes_the_level_20_roll():
+    """COV75 (the manager 09 Dec 00:16): THE USER's confirmed fact, "all items can roll up to level 20", outranks
+    RESEARCH35 R35-7's 15 (poe2db, Fextralife). The Auspex's unpriced copy assumes 20 like every other; the sources' 15
+    is named in the guide's note as a re-check. A priced listing still wins (test_the_search_buys_each_priced_level)."""
+    assert granted_rolls.assumed_level("The Auspex") == granted_rolls.assumed_level("Mjolner") == granted_rolls.TOP_LEVEL == 20
+    assert granted_rolls.KNOWN_LEVELS["The Auspex"] == 15  # (a record only)
     raw = "The Auspex\nExquisite Vest\nImplicits: 0\nGrants Skill: Level (1-20) Mist Raven"
     option = ItemOption("The Auspex", "Exquisite Vest", "Body Armour", None, raw, True, 5.0, "high", 65)
     unpriced = Context.granted_versions(SimpleNamespace(ssf=False, unique_versions={}, price_cap=50.0), option)
-    assert len(unpriced) == 1 and unpriced[0].describe()["granted_level"] == 15
-    assert models.granted_level_notes([("The Auspex", unpriced[0].raw, unpriced[0].granted_basis)])[0]["value"] == 15
-    # COV47: its labels say the researched 15 (R35-7) and the unsettled endgame reading, not "an endgame copy"
+    assert len(unpriced) == 1 and unpriced[0].describe()["granted_level"] == 20
     note = models.granted_level_notes([("The Auspex", unpriced[0].raw, unpriced[0].granted_basis)])[0]
-    assert "R35-7" in note["basis"] and "endgame copy, item level ~80" not in note["basis"]
-    assert note["confidence"] == "medium" and "up to the endgame 18" in note["basis"]
+    assert note["value"] == 20 and note["confidence"] == "medium"
+    assert "roll up to level 20" in note["basis"] and "fixed Level 15" in note["basis"] and "RE-CHECK" in note["basis"]
     shop = granted_roll_note(raw, None, unpriced[0].describe()["granted_level"])
-    assert shop.startswith("* The build assumes Mist Raven at level 15 of 1-20: the level research found")
-    assert "may grant up to 18" in shop
+    assert shop.startswith("* The build assumes Mist Raven at level 20 of 1-20: the level-20 roll")

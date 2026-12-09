@@ -319,19 +319,11 @@ def granted_roll_note(raw: str, chosen=None, assumed: int | None = None) -> str 
         return None
     parts = ", ".join(f"{skill} at level {level} of {low}-{high}"
                       for level, low, high, skill in map(models.granted_level, matches))
-    if assumed and assumed < granted_rolls.ENDGAME_LEVEL:  # (COV47) a level research settled (KNOWN_LEVELS)
-        return (f"* The build assumes {parts}: the level research found for this unique (poe2db and Fextralife; "
-                f"MEDIUM confidence); an endgame copy may grant up to {granted_rolls.ENDGAME_LEVEL} (unsettled). Its "
-                "levels aren't priced yet, the Price unique versions job prices them. The price shown is poe.ninja's "
-                "for the cheapest copy of any level: check the level before you buy.")
-    if assumed and assumed > granted_rolls.ENDGAME_LEVEL:  # (COV75: the 1.0 level-20 roll, granted_rolls.ROLL_LEVEL_10)
-        return (f"* The build assumes {parts}: item-granted skills roll up to level 20 and the build models the top "
-                "roll; lower copies grant less (1.0 text, provisional: RE-CHECK at 1.0). The price shown is poe.ninja's "
-                "for the cheapest copy of any level: check the level before you buy.")
-    if assumed:
-        return (f"* The build assumes {parts}: an endgame copy, item level ~80; lower-level copies grant less "
-                "(MEDIUM confidence; its levels aren't priced yet, the Price unique versions job prices them). The price "
-                "shown is poe.ninja's for the cheapest copy of any level: check the level before you buy.")
+    if assumed:  # (COV75, the manager 09 Dec 00:16: the level-20 roll, granted_rolls.TOP_LEVEL)
+        return (f"* The build assumes {parts}: the level-20 roll, the top every item-granted skill can reach; lower "
+                "copies grant less (MEDIUM confidence; its levels aren't priced yet, the Price unique versions job "
+                "prices them). The price shown is poe.ninja's for the cheapest copy of any level: look for a level-20 "
+                "copy before you buy.")
     return (f"The build assumes {parts} (PoB's middle roll: the level of a copy you find isn't known). The item's "
             "level sets it, loosely: endgame copies (item level ~80) grant 18-19.")
 

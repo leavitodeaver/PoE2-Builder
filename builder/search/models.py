@@ -3535,22 +3535,16 @@ def granted_level_notes(items: list[tuple]) -> list[dict]:
                 continue
             basis = rest[0] if rest else "middle"
             why = {"priced": ("the level the search bought, priced from the trade site's listings of it", "trade"),
-                   "endgame": ("an endgame copy, item level ~80; lower-level copies grant less. ASSUMED until the Price "
-                               "unique versions job prices its levels: the price shown meanwhile is poe.ninja's for the "
-                               "cheapest copy of any level", "medium"),
-                   "middle": ("PoB's middle roll (SSF: the level of a copy you find isn't known)", "theory")}[basis]
+                   "endgame": ("the top roll: every item-granted skill can roll up to level 20 (the user's confirmed fact, "
+                               "8 Dec 2026), and lower copies grant less. ASSUMED until the Price unique versions job "
+                               "prices its levels: the price shown meanwhile is poe.ninja's for the cheapest copy of any "
+                               "level", "medium"),
+                   "middle": ("PoB's middle roll", "theory")}[basis]
             from builder.search import granted_rolls  # (lazy: granted_rolls imports this module)
-            if basis == "endgame" and granted_rolls.KNOWN_LEVELS.get(name) == level:
-                # (COV47) a level research settled below the endgame 18 (The Auspex's 15, R35-7), not "an endgame copy"
-                why = (f"the level research found for {name} (granted_rolls.KNOWN_LEVELS: poe2db and Fextralife list "
-                       f"Level {level}, R35-7, MEDIUM-HIGH); the other reading, UNSETTLED: an item-level-80 copy may "
-                       f"grant up to the endgame {granted_rolls.ENDGAME_LEVEL}. ASSUMED until the Price unique versions "
-                       "job prices its levels", "medium")
-            if basis == "endgame" and level == granted_rolls.assumed_level(name) > granted_rolls.ENDGAME_LEVEL:
-                # (COV75) a 1.0 text's level-20 roll (granted_rolls.ROLLS_TO_20_10; THE USER's rule, 8 Dec)
-                why = ("the top roll: item-granted skills roll up to level 20 (the user's rule, 8 Dec), 1.0 text, "
-                       "provisional (RE-CHECK at 1.0). ASSUMED until the Price unique versions job prices its levels",
-                       "medium")
+            if basis == "endgame" and name in granted_rolls.KNOWN_LEVELS:
+                # (COV75, the manager 09 Dec 00:16) the sources show a fixed level; the user's fact outranks them
+                why = (f"{why[0]}. The sources show {name} at a fixed Level {granted_rolls.KNOWN_LEVELS[name]} "
+                       "(poe2db; RE-CHECK at 1.0)", why[1])
             notes.append({"label": f"{name}'s {skill}: level {level} assumed", "value": level,
                           "basis": f"the item rolls 'Grants Skill: Level ({low}-{high}) {skill}'; the build assumes "
                                    f"{level}: {why[0]} (builder/search/granted_rolls.py). The item's level sets it, "

@@ -580,7 +580,7 @@ def test_overlay_grants_roll_1_20_and_model_level_20_at_1_0(name, monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     from builder.search import granted_rolls
 
-    assert granted_rolls.assumed_level(name) == granted_rolls.ENDGAME_LEVEL  # (the 0.5 rules: as before)
+    assert granted_rolls.assumed_level(name) == granted_rolls.TOP_LEVEL == 20  # (0.5 too since 09 Dec 00:16)
 
 
 @pytest.mark.parametrize("name", sorted(PREVIEW_ROLLS))

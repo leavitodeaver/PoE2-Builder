@@ -313,7 +313,7 @@ class ItemOption:
     sockets: int = 0
     anoints: tuple[str, ...] = ()  # notables it allocates by instilling (builder/search/anoints.py)
     variants: tuple[str, ...] = ()  # a unique's chosen variants, when the search chose them (radius.py)
-    granted_assumed: int | None = None  # a rolled granted level assumed, not priced (granted_rolls.ENDGAME_LEVEL)
+    granted_assumed: int | None = None  # a rolled granted level assumed, not priced (granted_rolls.TOP_LEVEL)
     # (SEARCH25) a Runeforged / Runemastered copy of a unique (base_variants.offered_copies): its version ("Runemastered",
     # with its base row where the rows differ) and how its price was found (base_variants.copy_price). `name` stays the
     # unique's plain name, so everything keyed by it (bans, required uniques, rules) treats the copy as that unique
@@ -835,8 +835,8 @@ class Context:
             raw = self.corrected_raw(unique["name"], copy["raw"])
             option = ItemOption(unique["name"], base["name"], base["type"], base.get("subType"), raw, True, price,
                                 confidence, (base.get("req") or {}).get("level") or 0, version=version, price_note=how)
-            if granted_rolls.rolled(raw) and not self.ssf:
-                level = granted_rolls.assumed_level(unique["name"])  # (COV46: The Auspex 15, R35-7)
+            if granted_rolls.rolled(raw):  # (COV75, the manager 09 Dec 00:16: the level-20 roll, SSF too)
+                level = granted_rolls.assumed_level(unique["name"])
                 option = dataclasses.replace(option, raw=granted_rolls.with_level(raw, level), granted_assumed=level)
             out.append(option)
         return out
@@ -869,12 +869,15 @@ class Context:
     def granted_versions(self, option: ItemOption, capped: bool = True) -> list[ItemOption]:
         """A unique granting a skill at a rolled level (granted_rolls.py): one option per level the Price unique versions
         job priced from trade listings (builder/report/version_prices.py), at that level and its price; levels nobody
-        lists aren't offered. Until any level is priced, an endgame copy (granted_rolls.ENDGAME_LEVEL, at the feed's
-        price for any level); in SSF the unique as PoB loads it, the middle roll. The guide and the shopping list
+        lists aren't offered. Until any level is priced, the level-20 roll (granted_rolls.TOP_LEVEL, at the feed's
+        price for any level); in SSF the level-20 roll too (nothing priced). The guide and the shopping list
         label which (models.granted_level_notes)."""
         skills = granted_rolls.rolled(option.raw)
-        if not skills or self.ssf:
+        if not skills:
             return [option]
+        if self.ssf:  # (COV75, the manager 09 Dec 00:16: the level-20 roll, not PoB's middle one; nothing priced in SSF)
+            level = granted_rolls.assumed_level(option.name)
+            return [dataclasses.replace(option, raw=granted_rolls.with_level(option.raw, level), granted_assumed=level)]
         skill = skills[0][0]
         found = []
         for entry in self.unique_versions.values():

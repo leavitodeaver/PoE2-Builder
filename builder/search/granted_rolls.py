@@ -17,10 +17,12 @@ Choir of the Storm 18 at 81, 19 at 84; Lifesprig 13 at 54, 14 at 65-67, 15 at 67
 The Searing Touch 13 at 53, 16 at 73, 17 or 19 at 78, 18 or 19 at 81-82. So copies of one item level can differ by one
 or two levels; it is bought by the listed level, never inferred from the item level.
 
-Until a unique's levels are priced, the build assumes an endgame copy, ENDGAME_LEVEL (the user, 11 Nov 2026: "the
-typical endgame drop level" in place of the middle roll): item level ~80 copies grant 18, sometimes 19 (the table
-above). MEDIUM confidence, with an asterisk; the price meanwhile is poe.ninja's cheapest copy of any level. SSF keeps
-PoB's middle roll (11 for 1-20): the level of a copy you find yourself isn't known, and nothing is priced there.
+Until a unique's levels are priced, the build assumes the top roll, TOP_LEVEL 20 (THE USER's confirmed fact, 8 Dec
+2026: "all items can roll up to level 20": price and model the level-20 roll; the manager's ruling 09 Dec 00:16, COV75:
+every item-granted skill on a unique, 0.5 and 1.0 alike, SSF too, and above the fixed levels the sources show: The
+Auspex's 15 (KNOWN_LEVELS), The Master's Reach's 15). It replaces the 11 Nov "typical endgame drop level" 18
+(ENDGAME_LEVEL, kept for a generated rare's item-level skill only, gear.variant_options) and SSF's middle roll 11.
+MEDIUM confidence, with an asterisk; the price meanwhile is poe.ninja's cheapest copy of any level.
 
 A level the character can't use isn't counted: PoB scores an item-granted skill at the highest level, up to the
 item's, whose character-level and attribute requirements the character meets (CalcSetup 2166-2178,
@@ -39,38 +41,25 @@ from __future__ import annotations
 
 import re
 
-from builder import rules10
 from builder.search import models
 
 # The label a priced level is kept under in builder/data/unique_versions.py and carried as ItemOption.variants
 LABEL = re.compile(r"^Grants Skill: Level (\d+)\+ (.+)$")
 LISTED_LEVEL = r"Level (\d+) %s\s*$"
-ENDGAME_LEVEL = 18  # an endgame copy (item level ~80), assumed until its levels are priced
-# Uniques whose granted level research has settled lower than ENDGAME_LEVEL (COV46). The Auspex's Mist Raven: Level 15
-# (RESEARCH35 R35-7, MEDIUM-HIGH: poe2db's full page and Fextralife "Grants Skill: Level 15 Mist Raven", requirement 65,
-# which a level-15 Mist Raven's 64 matches; PoB's "(1-20)" is its template on every granted-skill unique). The other
-# reading, UNSETTLED: the endgame 18 of this module's note (poe2db showed Mjolner at 15 too, yet trade copies at item
-# level 79-84 grant 18-19), so whether an item-level-80 Auspex grants more than 15 is open (routed to RESEARCH). The
-# lower reading goes in the headline until its levels are priced; a priced listing's level always wins.
-KNOWN_LEVELS = {"The Auspex": 15}
-
-
-# 1.0 (COV75; THE USER's rule, 8 Dec, R10_COMMON: "all items can roll up to level 20": model the level-20 roll, never a
-# fixed 19 read from poe2db; the manager 09 Dec 00:04). The 1.0 texts COV75 owns that grant a skill, written "Level
-# (1-20)" as PoB's data writes it (tool_uniques.json raw_1_0 / only_1_0, builder/preview/uniques.json), model level 20
-# under the 1.0 rules. RE-CHECK at 1.0 (scratch/manager/r10/recheck/COV75.md). The other "(1-20)" uniques keep
-# ENDGAME_LEVEL: whether the rule moves them too is the manager's (FOR the manager, COV75's turn 7 report).
-ROLL_LEVEL_10 = 20
-ROLLS_TO_20_10 = frozenset({"Radiant Grief", "Birth of Fury", "Thunderstep", "Quatl's Molt", "Elysium", "Beetlebite", "Windripper",
-                            "Blueflame Bracers", "Riptide", "Oro's Sacrifice", "Agnar", "Ashcaller"})
+TOP_LEVEL = 20  # the top roll every item-granted skill can reach (THE USER, 8 Dec), assumed until its levels are priced
+ENDGAME_LEVEL = 18  # a generated rare's item-level ~80 skill (rares.INHERENT_SKILL_LEVELS), gear.variant_options' trials
+# The fixed levels the sources show, a record only since 09 Dec 2026: the user's fact outranks research (the manager,
+# 09 Dec 00:16), so the build assumes TOP_LEVEL for these too (RE-CHECK at 1.0: scratch/manager/r10/recheck/COV75.md).
+# The Auspex's Mist Raven 15 (COV46; RESEARCH35 R35-7: poe2db's page and Fextralife "Grants Skill: Level 15 Mist Raven",
+# requirement 65); The Master's Reach's Untether 15 (poe2db, 15 Nov 2026; its text now "Level (1-20)", tool_uniques.json).
+# Trade copies of Mjolner, which poe2db also shows at 15, grant 18-19 at item level 79-84 (this module's note).
+KNOWN_LEVELS = {"The Auspex": 15, "The Master's Reach": 15}
 
 
 def assumed_level(name: str) -> int:
-    """The granted level assumed for an unpriced copy of unique `name`: ENDGAME_LEVEL, or a lower researched one; under
-    the 1.0 rules, level 20 for ROLLS_TO_20_10's 1.0 texts."""
-    if name in ROLLS_TO_20_10 and rules10.on():
-        return ROLL_LEVEL_10
-    return min(ENDGAME_LEVEL, KNOWN_LEVELS.get(name, ENDGAME_LEVEL))
+    """The granted level assumed for an unpriced copy of unique `name`: TOP_LEVEL, the level-20 roll (THE USER, 8 Dec;
+    `name` is kept for the callers and a later per-unique ruling)."""
+    return TOP_LEVEL
 
 
 def rolled(raw: str) -> list[tuple[str, int, int]]:

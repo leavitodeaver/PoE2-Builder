@@ -150,7 +150,13 @@ def test_the_masters_reach_grants_untether_from_the_games_rows(setup):
     parsed = build.call("parseLines", lines=["Grants Skill: Level 15 Untether"])["results"][0]
     assert parsed["supported"] and [m["name"] for m in parsed["parsed"]] == ["ExtraSkill"]
     name = "The Master's Reach"
-    raw = ctx.corrected_raw(name, next(u["raw"] for u in ctx.data.uniques if u["name"] == name))
+    from builder.search import granted_rolls
+
+    rolled = ctx.corrected_raw(name, next(u["raw"] for u in ctx.data.uniques if u["name"] == name))
+    # (COV75, the manager 09 Dec 00:16: its text rolls "Level (1-20)"; poe2db's 15 is the level checked here, and the
+    # search's level-20 roll below)
+    assert "Grants Skill: Level (1-20) Untether" in rolled
+    raw = granted_rolls.with_level(rolled, 15)
     assert ctx.granted_by.get("Untether") == [("unique", "The Master's Reach", None)]
     main = build.call("groups")["mainSocketGroup"]
     build.call("setLevel", level=90)
@@ -174,6 +180,14 @@ def test_the_masters_reach_grants_untether_from_the_games_rows(setup):
         # (probe POE2T2559: these, and AverageHit 137.6 after the boss preset's armour)
         assert (stats["PhysicalMinBase"], stats["PhysicalMaxBase"], stats["FireMaxBase"]) == (284, 426, 0)
         assert stats["CritChance"] == 13 and stats["AverageHit"] > 0
+        # The search's level-20 roll (granted_rolls.TOP_LEVEL): the same character (level 90, Int 185) meets it
+        build.call("equip", slot="Gloves", raw=granted_rolls.with_level(rolled, granted_rolls.assumed_level(name)), fields=[])
+        groups = untether()
+        assert len(groups) == 1 and groups[0]["gems"][0]["level"] == 20, groups
+        top = build.call("setGroup", index=groups[0]["index"], main=True,
+                         fields=["PhysicalMinBase", "PhysicalMaxBase", "AverageHit"])["stats"]
+        print("COV75 Untether level 15 -> 20:", stats, top)
+        assert top["PhysicalMinBase"] > 284 and top["PhysicalMaxBase"] > 426 and top["AverageHit"] > stats["AverageHit"]
     finally:
         build.call("setGroup", index=main, main=True, fields=[])
         build.call("equip", slot="Gloves", fields=[])
