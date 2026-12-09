@@ -83,7 +83,7 @@ def test_skyfall_makes_six_comet_spawn_on_its_verisium_infused_share():
 
 def test_skyfall_takes_the_builds_verisium_infusions_first(engine):
     """Assumptions.skyfall_infused on real PoB: Powered by Verisium's Ward-paid uses make the Verisium Infusions (its
-    count a cast from the gem); Skyfall takes them first, the main Fireball using its own Fire Infusions (R60-7)."""
+    count a cast from the gem); the main Fireball, with no Fire Infusion of its own, competes for them (R60-7)."""
     from builder.request.schema import BuildRequest
     from builder.search import assumptions
     from builder.search.context import Context, make_payload
@@ -107,7 +107,9 @@ def test_skyfall_takes_the_builds_verisium_infusions_first(engine):
     assert count > 0 and 0 < share <= 1 and "R60-7" in how and "Skyfall's 0.100 casts/s" in how
     alone = assumptions.infusion_found(count, 0.1, 0.0, assumptions.infusion_cap(texts, "Fire", True)
                                        - assumptions.infusion_cap(texts, "Fire"))
-    assert share == pytest.approx(alone)  # (Skyfall first: Fireball's casts take none of them)
+    # (MECHD26, R60-7 "only uncovered uses compete with Skyfall", MEDIUM: Fireball has no Fire Infusion source here, so
+    # its casts take Verisium ones too; before, Skyfall had them all: share == alone)
+    assert share < alone and "Fireball" in how and "R60-7" in how
 
 
 def test_the_cost_cap_scales_the_main_skill_and_its_feeders_together():

@@ -2026,7 +2026,12 @@ RAISED_TAG = "RaisedShield"  # (the raised-shield Block and Evasion mods' source
 # adders, capped at 90", the lower the headline). The Warbringer notable's "Maximum Block chance is 75%" (stat
 # maximum_block_chance_override) beside "+N% to maximum Block chance" (additional_maximum_block_%) lines: PoB OVERRIDEs
 # and ignores every adder (CalcDefence 1008), so a NEGATIVE adder (Svalinn's -(20-10)%, a unique amulet's -10%) is lost:
-# an OVERCOUNT if the game adds it. Unsettled (UNVERIFIED: no test or GGG word; one forum guess that Svalinn's minus still
+# an OVERCOUNT if the game adds it. (MECHD26, 9 Dec: no current item carries a negative adder. checked: every use of
+# additional_maximum_block_% in the game files (gf.py uses): the two negative mods are UniqueMaximumBlockChance2 = PoB's
+# Svalinn {variant:1} "Pre 0.4.0" only, and MaximumBlockChanceUnique__1 (-10) on no unique in PoB's Uniques; patch notes
+# 0.3.0 line 498 "Svalinn ... no longer has -10 to -20% to Maximum Block Chance"; the passives' and the other mods' values
+# are positive. With positive adders only, the lower reading IS PoB's override, so the question moves no current build;
+# it stays open for a legacy Svalinn.) Unsettled (UNVERIFIED: no test or GGG word; one forum guess that Svalinn's minus still
 # applies, 3826682 p38): both readings, the lower the headline (the user's wording rule, mod-wording-sets-vs-adds.md:
 # set-plus-adder pairs show both). On PoB as an assumption OVERRIDE, which PoB reads before the notable's own: the
 # config tab's mods join env.modDB before the passives' (CalcSetup 1033 vs 1789) and ModDB:Override takes the first
@@ -2050,7 +2055,10 @@ LIFE_RESERVED = re.compile(r"Life that would be lost by taking Damage is instead
 # slots with no globalLimit (ModParser 2782) and the unique's line as MORE 100 under not BeenHitRecently with its own
 # globalLimit "EvasionDoubledLimit" (ModCache 7401), so the two multiply: x4 on those slots. The user's wording rule:
 # "doubled" doubles once (a forum test of Lycosidae + Resolute Technique), but the two lines cover different scopes (three
-# slots vs all Evasion), so the game might apply both: UNVERIFIED (no test or GGG word). Both readings, the lower the
+# slots vs all Evasion), so the game might apply both: UNVERIFIED (no test or GGG word; MECHD26 9 Dec: the game files
+# hold two separate stats, double_evasion_rating_from_gloves_helmets_boots and
+# double_evasion_rating_if_you_havent_been_hit_recently, and no KeywordPopup defines "doubled" (gf.py kw doubl|tripl:
+# none); the patch notes (0.3.0 line 493, Hyrri's Ire) give no stacking rule: still open). Both readings, the lower the
 # headline (a defence): those slots' Evasion at x2, not x4, while not Hit Recently (Evasion MORE -50 on the three slots
 # under the same condition, so it moves only while PoB applies the unique's doubling); PoB's x4 is the other reading.
 # Other "doubled" Evasion lines (checked: PoB's ModCache, every Evasion MORE 100 line: these two only; "doubled against
@@ -21394,8 +21402,10 @@ class Assumptions:
         infusion_found's chance (the Verisium cap, the largest single Elemental cap; its 20 s timer). Skyfall takes them
         FIRST: "Skills will prioritise using non-Verisium Infusions" (KeywordPopups VerisiumInfusion), so an elemental
         consumer uses its own element's Infusions before a Verisium, and Skyfall takes only Verisium. An elemental
-        consumer with none of its own element left would take a Verisium too (the first use takes it, MEDIUM): not
-        counted against Skyfall (UNVERIFIED how often; a small OVERCOUNT where the build makes few of that element)."""
+        consumer with none of its own element left would take a Verisium too (the first use takes it, MEDIUM): (MECHD26,
+        was not counted: a small OVERCOUNT where the build makes few of that element) how often is the build's own:
+        Conditions.verisium_shortfall, its consumers' uses their own element's supply doesn't cover, join Skyfall's
+        uses on the Verisium pool."""
         build = self.build
         raw = build.call("activeSkills", levelStats=["Snap"])["skills"]  # (MECHC69: Snap's quality, SNAP_EXTRA_STAT)
         present = {s["name"]: s for s in raw if not s["disabled"]}
@@ -21406,10 +21416,16 @@ class Assumptions:
         if have <= 0:
             return 0.0, "the build makes no Verisium Infusion"
         cap = infusion_cap(texts, "Fire", True) - infusion_cap(texts, "Fire")
-        share = infusion_found(have, uses, 0.0, cap, infusion_pool_seconds(texts, "", supply))  # (MECHC63)
+        main = self.main_skill()
+        stats = build.call("stats", fields=["Speed"])
+        if callable(getattr(getattr(build, "objective", None), "busy", None)):
+            stats = {**stats, "_main_share": main_time_share(build, None) if main else 1.0}
+        short, short_how = (conditions_mod.Conditions(build, main).verisium_shortfall(build.call("sourceLines")["lines"],
+                                                                                       stats) if main else (0.0, ""))
+        share = infusion_found(have, uses + short, 0.0, cap, infusion_pool_seconds(texts, "", supply))  # (MECHC63)
         return share, (f"{have:.2f} Verisium Infusions/s from {', '.join(used)}, for Skyfall's {uses:.3f} casts/s, Skyfall "
-                       "first (the other consumers prioritise their own element's Infusions: RESEARCH60 R60-7, HIGH): "
-                       f"{share:.0%} of casts find one")
+                       "first (the other consumers prioritise their own element's Infusions: RESEARCH60 R60-7, HIGH)"
+                       + (f"; shared with {short_how}" if short > 0 else "") + f": {share:.0%} of casts find one")
 
     def warcry_presses(self, found: list[models.Skill], main: models.Skill | None,
                        kaom: bool = False) -> tuple[list[dict], list[dict]]:

@@ -16494,6 +16494,47 @@ class Conditions:
                       f"{', '.join(made) or 'nothing'}, for {', '.join(f'{n} {u:.2f}/s' for n, u in uses.items())}"
                       + (f" ({volley_how})" if volley_how else ""))
 
+    def verisium_shortfall(self, lines: list[dict], stats: dict) -> tuple[float, str]:
+        """(MECHD26; Assumptions.skyfall_infused's competition; RESEARCH60 R60-7, MEDIUM: a consumer with none of its own
+        element left takes a Verisium Infusion) (uses a second of the build's elemental consumers (INFUSION_CONSUMERS,
+        Skyfall's own () excluded) that their own element's supply doesn't cover, how). Each consumer at
+        _infusion_consumed's rate (the main skill at Speed x its share, the others at their group's rate, else the
+        chosen rate, else 0; Ember Fusillade one a Fusillade), less the keep chance; single-element consumers first on
+        their element, then the multi-element ones (Firestorm) on what is left of theirs. Mean rates: random pickups
+        leaving a consumer short while its supply covers it on average are not counted (a small OVERCOUNT of Skyfall's
+        share left, LOW)."""
+        from builder.search.assumptions import infusion_keep
+
+        groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+        names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)}
+        blocked = inhibited_skills(groups, True)
+        consumers = {n: INFUSION_CONSUMERS[n] for n in names | {self.main_skill} if INFUSION_CONSUMERS.get(n)
+                     and n not in blocked}
+        if not consumers:
+            return 0.0, ""
+        others = self._group_uses(groups, set(consumers) - {self.main_skill})
+        uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill
+                else others.get(n, self._chosen_use(n)) for n in consumers}
+        if uses.get(EMBER_FUSILLADE, 0.0) > 0:
+            uses[EMBER_FUSILLADE] = self._fusillades(uses[EMBER_FUSILLADE])[0]
+        keep = infusion_keep([line["text"] for line in lines], getattr(self.build, "archon_losses", None))[0]
+        supply, _ = self._infusion_supply(lines)
+        left = {e: number(supply.get(e)) for e in ("Fire", "Cold", "Lightning")}
+        short, parts = 0.0, []
+        for n in sorted(consumers, key=lambda x: (len(consumers[x]), x)):
+            need = uses[n] * (1.0 - keep)
+            if need <= 0:
+                continue
+            have = sum(left[e] for e in consumers[n])
+            taken = min(need, have)
+            for e in consumers[n]:  # (what it takes, off its elements in proportion)
+                left[e] -= taken * left[e] / have if have > 0 else 0.0
+            if need > taken:
+                short += need - taken
+                parts.append(f"{n} {need - taken:.2f}/s")
+        return short, (f"{', '.join(parts)} not covered by its own element's Infusions, so taking Verisium ones (R60-7)"
+                       if parts else "")
+
     def _fusillades(self, casts: float) -> tuple[float, str]:
         """(Fusillades a second, how) for Ember Fusillade cast at `casts` a second (MECHC29; PATCH_CHECK K2-11). The game
         (ActiveSkills ember_fusillade): "Consumes a Lightning Infusion if possible to cause the entire Fusillade to create
