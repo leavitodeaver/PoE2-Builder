@@ -61,4 +61,9 @@ def test_crystalline_shards_impales_reach_the_impale_reader(engine):  # noqa: F8
         if hasattr(search.assumptions, "skills") else None
     own, other, _, notes = impale(build, main, [], search.assumptions.crystal_breakers)
     print("PROBE crystal impale", own, other, notes)
-    assert other > 0
+    # (the reader now sees the crystals' Impales: 0.13/s on POE2T14203; with no Attack hits to Extract them they are
+    # worth 0, CLAUDE.md's "no source, 0": the hook is the source, the extraction the build's)
+    import re
+    basis = " ".join(n.get("basis", "") for n in notes)
+    found = re.search(r"Ice Crystal explosions \(Crystalline Shards\) Impales ([0-9.]+)/s", basis)
+    assert found and float(found.group(1)) > 0
