@@ -13946,6 +13946,8 @@ class Assumptions:
         mods, notes = mods + stun_mods, notes + stun_notes
         turtle_mods, turtle_notes = self.turtle_charm(texts, mods)  # (MECH-C: Turtle Charm's two readings, MECHC32)
         mods, notes = mods + turtle_mods, notes + turtle_notes
+        shield_mods, shield_notes = self.cov77_shield_lightning(main, texts)  # (COV77: models.SHIELD_LIGHTNING)
+        mods, notes = mods + shield_mods, notes + shield_notes
         panther_mods, panther_notes = self.evasion_doublings(texts)  # (MECH-C: Stalking Panther doubles once, MECHC32)
         mods, notes = mods + panther_mods, notes + panther_notes
         frost_mods, frost_notes = self.frostflame(main, skills)  # (MECH-B: Frostflame Nova's ice while Ignited, MECHB13)
@@ -20369,6 +20371,24 @@ class Assumptions:
             total += hits
             parts.append(f"{row.get('name')} {hits:.2f} hits/s ({why}" + (f"; {each} hits a use" if each > 1 else "") + ")")
         return total, ("; ".join(parts) if parts else "no other Spear skill in the build")
+
+    def cov77_shield_lightning(self, main, texts: list[str]) -> tuple[list[dict], list[dict]]:
+        """(COV77) models.shield_lightning_mods at the share of the fight the shield is raised: 1 for a main skill in
+        recovery.ACTIVE_BLOCK_CHANNELS, else Raise Shield taps a second (the press model's, a round behind) x
+        RAISED_TAP_SECONDS, else 0."""
+        if not any(models.SHIELD_LIGHTNING.match(str(t).strip()) for t in texts or ()):
+            return [], []
+        name = getattr(main, "name", main)
+        presses = getattr(self.build, models.ITEM_PRESSES, None) or {}
+        if name in recovery_mod.ACTIVE_BLOCK_CHANNELS:
+            raised, how = 1.0, f"{name} holds the shield raised all fight"
+        elif models.RAISE_SHIELD in presses:
+            taps = number(presses[models.RAISE_SHIELD][0])
+            raised = min(1.0, taps * recovery_mod.RAISED_TAP_SECONDS)
+            how = f"{models.RAISE_SHIELD} {taps:.2f} taps a second x {recovery_mod.RAISED_TAP_SECONDS:g} s"
+        else:
+            raised, how = 0.0, "the build never raises its shield (no Raise Shield taps, no shield channel): 0"
+        return models.shield_lightning_mods(texts, raised, how)
 
     def spread_boss_radius(self) -> float:
         """(COV77) The scored boss's hit radius in metres (bosses.hit_radius of the request's boss, else DEFAULT)."""

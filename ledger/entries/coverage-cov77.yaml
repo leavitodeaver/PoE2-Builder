@@ -283,3 +283,23 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
   test_in_game: "Spectre a Goblin spear thrower on a small boss: count its spears that hit against those thrown."
   status: proposed
+
+- id: model-cov77-shield-raised-lightning
+  title: "Desecrated \"N% of Physical Damage taken as Lightning while your Shield is raised\" at the share of the fight the shield is raised (models.shield_lightning_mods)"
+  kind: model
+  model: shield_lightning_mods
+  match: '^(\(\d+-\d+\)|\d+(?:\.\d+)?)% of Physical Damage taken as Lightning while your Shield is raised$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    PoB's ModCache reads the line as PhysicalDamageTaken BASE N with "as Lightning while your Shield is raised" left over
+    (never applied); the plain "N% of Physical Damage taken as Lightning Damage" is PhysicalDamageTakenAsLightning BASE
+    (ModCache; CalcDefence's damage shift table). Assumptions.cov77_shield_lightning applies PhysicalDamageTakenAsLightning
+    BASE N x the share of the fight the shield is raised: 1 for a main in recovery.ACTIVE_BLOCK_CHANNELS (Resonating
+    Shield), else Raise Shield taps a second x 0.55 s (the press model's, a round behind), else 0 (no source: 0, CLAUDE.md).
+    SEARCH10's ruling (a part-time condition counts at its share). Rows: raised all fight; never. MEDIUM-LOW: while
+    raised most hits are Blocked, and PoB's Block is what the shift then acts beside.
+  sources: ["builder/search/models.py (SHIELD_LIGHTNING, shield_lightning_mods)",
+            "builder/search/assumptions.py (cov77_shield_lightning)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (the line's partial parse; the plain line)"]
+  test_in_game: "Not needed (the text is plain); the raised share is the build's."
+  status: proposed

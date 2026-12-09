@@ -56296,3 +56296,32 @@ def offering_recoup_income(texts: Iterable[str], spikes: dict | None) -> tuple[l
         return [], how + ": 0"
     return [{"pool": "Life", "label": f"Recoup of the damage your Offerings take ({OFFERING_RECOUP_ENTRY})",
              "per_second": pct / 100 * taken, "uptime": 1.0, "owner": OFFERING_RECOUP_OWNER}], how
+
+
+# (COV77, coverage list B: the desecrated "N% of Physical Damage taken as Lightning while your Shield is raised", 4.5)
+# PoB's ModCache reads it as PhysicalDamageTaken BASE N with the rest left over (so PoB never applies it), while the
+# plain "N% of Physical Damage taken as Lightning Damage" is PhysicalDamageTakenAsLightning BASE (ModCache; CalcDefence
+# 373's shift table). The line acts only while the shield is raised: the share of the fight it is (the build's own,
+# CLAUDE.md: no flat rate) = 1 for a main skill that holds it raised all fight (recovery.ACTIVE_BLOCK_CHANNELS), else
+# Raise Shield taps a second x recovery.RAISED_TAP_SECONDS (the press model's, a round behind: models.ITEM_PRESSES), else
+# 0 (no source: 0). Applied on PoB as PhysicalDamageTakenAsLightning BASE N x that share (SEARCH10's ruling: a part-time
+# condition counts at its share), MEDIUM-LOW (a hit while raised is mostly Blocked: the shift then acts on unblocked or
+# unblockable hits only, read through PoB's own Block). Rows: raised all fight (N); never (0).
+SHIELD_LIGHTNING = re.compile(r"^(\d+(?:\.\d+)?)% of Physical Damage taken as Lightning while your Shield is raised$")
+SHIELD_LIGHTNING_ENTRY = "model-cov77-shield-raised-lightning"
+
+
+def shield_lightning_mods(texts, raised: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(COV77) The raised-shield Physical-taken-as-Lightning lines at the share of the fight the shield is raised."""
+    total = sum(float(m.group(1)) for t in texts or () if (m := SHIELD_LIGHTNING.match(str(t).strip())))
+    if total <= 0:
+        return [], []
+    share = min(max(raised, 0.0), 1.0)
+    value = total * share
+    mods = [raw_mod("PhysicalDamageTakenAsLightning", "BASE", value, tag=SHIELD_LIGHTNING_ENTRY)] if value > 0 else []
+    return mods, [{"label": "Physical Damage taken as Lightning while your Shield is raised*", "value": f"{value:g}%",
+                   "confidence": "MEDIUM-LOW", "entry": SHIELD_LIGHTNING_ENTRY,
+                   "basis": (f"{total:g}% while raised (PoB leaves the condition unparsed and never applies it) x "
+                             f"{share:.0%} of the fight raised ({how}) = {value:g}% on PoB's PhysicalDamageTakenAsLightning"),
+                   "rows": [f"raised all fight: {total:g}%", "never raised: 0%"]}]
+

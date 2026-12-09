@@ -268,3 +268,36 @@ def test_spectre_spread_mods_cut_the_crab_spikes_on_a_small_boss():
     assert models.spectre_spread_mods([crab], {models.SPECTRE_SPREAD_ENTRY}) == ([], [])
     assert _covered("projectile_spread_radius", "Spear Throw")[0] == "model"
     assert _covered("projectile_spread_radius", "Ice Shot")[0] == "model"  # (JEWEL18's, not clashing)
+
+
+def test_shield_raised_lightning_at_the_raised_share():
+    line = "35% of Physical Damage taken as Lightning while your Shield is raised"
+    mods, notes = models.shield_lightning_mods([line], 0.4, "taps")
+    assert mods[0]["name"] == "PhysicalDamageTakenAsLightning" and mods[0]["value"] == pytest.approx(14.0)
+    assert notes[0]["rows"] == ["raised all fight: 35%", "never raised: 0%"]
+    none, none_notes = models.shield_lightning_mods([line], 0.0, "never")
+    assert none == [] and none_notes[0]["value"] == "0%"
+    assert models.shield_lightning_mods(["35% of Physical Damage taken as Lightning Damage"], 1.0, "x") == ([], [])
+
+
+def test_shield_raised_lightning_reads_the_builds_raised_share():
+    from builder.search.assumptions import Assumptions
+
+    class B:
+        pass
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = B()
+    line = "20% of Physical Damage taken as Lightning while your Shield is raised"
+    assert a.cov77_shield_lightning("Resonating Shield", [line])[0][0]["value"] == pytest.approx(20.0)
+    setattr(a.build, models.ITEM_PRESSES, {models.RAISE_SHIELD: (0.5, "taps")})
+    assert a.cov77_shield_lightning("Spark", [line])[0][0]["value"] == pytest.approx(20 * 0.5 * 0.55)
+    setattr(a.build, models.ITEM_PRESSES, {})
+    assert a.cov77_shield_lightning("Spark", [line])[0] == []
+
+
+def test_shield_raised_lightning_line_links_its_entry():
+    from builder.ledger import model_entry
+
+    line = "35% of Physical Damage taken as Lightning while your Shield is raised"
+    assert model_entry(line).id == models.SHIELD_LIGHTNING_ENTRY
