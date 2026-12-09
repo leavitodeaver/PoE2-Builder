@@ -111,7 +111,21 @@ def install(engine: Any, request: Any) -> bool:
     from builder.preview.lua import installer
 
     engine.lua.run(installer(), "preview_1_0")
+    traps = _traps()
+    if traps is not None:  # (R10 NEWD1, AUDIT67 A67-9: NEWS1's trap weapon type and trap bases, for its trap skills)
+        traps.install(engine)
     return True
+
+
+def _traps() -> Any:
+    """NEWS1's builder/preview/traps.py (the trap weapon type and bases), or None on a branch without it yet (it comes
+    from NEWS1's r10-news; once a train merges both, the hooks here run with no further edit)."""
+    import importlib
+    import importlib.util
+
+    if importlib.util.find_spec("builder.preview.traps") is None:
+        return None
+    return importlib.import_module("builder.preview.traps")
 
 
 def on_in(result: dict) -> bool:
@@ -251,6 +265,9 @@ def base_rows() -> list[dict]:
 def add_bases(data: Any) -> Any:
     """Put the preview bases into a GameData's base list, hidden: they carry their uniques and are never offered as
     rares (their real mods and drop rules are unpublished). Returns it."""
+    traps = _traps()
+    if traps is not None:  # (R10 NEWD1, AUDIT67 A67-9: NEWS1's two trap bases with published numbers, hidden; first,
+        traps.add_bases(data)  # so a preview base row may name one as its template)
     there = {base["name"]: base for base in data.bases}
     new = []
     for row in base_rows():

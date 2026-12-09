@@ -257,3 +257,24 @@ def test_rain_of_steel_through_skill_model_on_real_stats(engine):
     rain_notes = [n for n in notes if n["label"].startswith("Rain of Steel")]
     assert len(rain_notes) == 1 and "Glory" in rain_notes[0]["basis"]
     assert any(m.get("name") == "DPS" and m.get("type", m.get("kind")) for m in mods)  # (the gate's DPS MORE)
+
+
+def test_the_installer_and_the_bases_call_news1s_traps_when_present(monkeypatch):
+    """(AUDIT67 A67-9) preview.install and add_bases call NEWS1's traps.py (its trap weapon type and bases); on a branch
+    without it, nothing."""
+    from types import SimpleNamespace
+
+    calls = []
+    fake = SimpleNamespace(install=lambda engine: calls.append("install"),
+                           add_bases=lambda data: calls.append("bases") or data)
+    ran = []
+    engine = SimpleNamespace(lua=SimpleNamespace(run=lambda *a: ran.append(a[1])))
+    monkeypatch.setattr(preview, "_traps", lambda: fake)
+    assert preview.install(engine, BuildRequest()) and ran == ["preview_1_0"] and calls == ["install"]
+    monkeypatch.setattr(preview, "base_rows", lambda: [])  # (the traps call only: no preview base row's template here)
+    data = SimpleNamespace(bases=[])
+    preview.add_bases(data)
+    assert calls == ["install", "bases"]
+    monkeypatch.setattr(preview, "_traps", lambda: None)
+    preview.install(engine, BuildRequest())
+    assert calls == ["install", "bases"]
