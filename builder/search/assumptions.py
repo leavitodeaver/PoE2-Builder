@@ -8704,8 +8704,21 @@ class Assumptions:
             tt_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                          or natural_distance(set(skill_types_of(build.ctx, main.name)) if main is not None else set(),
                                              main.name if main is not None else ""))
+            tt_culls = None
+            from builder import rules10 as tt_rules10
+
+            if tt_rules10.on():  # (R10 MECHD22, 1.0.0 line 1170: Tithe on Cull; the adds' Culls by a main that Culls)
+                from builder.search import bosses as tt_bosses
+
+                tt_boss = getattr(getattr(build.ctx, "request", None), "boss", None) or tt_bosses.DEFAULT
+                tt_mult = number(build.call("stats", fields=["CullMultiplier"]).get("CullMultiplier"))
+                tt_culls = ((number(tt_bosses.kill_stats(tt_boss).get(tt_bosses.CULLS_STAT)),
+                             tt_bosses.kills_per_second(tt_boss)[1] + f"; the main skill Culls (PoB's CullMultiplier "
+                             f"x{tt_mult:.3f})") if tt_mult > 1.0 else
+                            (0.0, "nothing on the main skill Culls (PoB's CullMultiplier 1: no Culling Strike)"))
             tt_mods, tt_notes = models.amanamu_tithe_model(found, main, stats, supports, build.trigger_rates, tt_metres,
-                                                           level=getattr(getattr(build, "ctx", None), "level", None))
+                                                           level=getattr(getattr(build, "ctx", None), "level", None),
+                                                           culls=tt_culls)
             hand_mods, hand_notes = hand_mods + tt_mods, hand_notes + tt_notes
         # (MECHB9: the build's kills, enemies and own minions Killed (the ruling on A17-4), for on-Kill readers:
         # build.kills = (enemies/s, all/s, how); Heartbound Loop's damage taken at the minion-death rate: build.self_damage)

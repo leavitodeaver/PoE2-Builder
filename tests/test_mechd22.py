@@ -66,19 +66,44 @@ def test_tithe_daemons_grow_to_your_character_level():
         models.tithe_mod_value(models.AMANAMU_SHADE, {}, 10.0)[:2]  # (a speed buff: no damage to grow)
 
 
-def test_tithe_headline_stays_at_level_1_with_your_level_a_row():
-    """(the manager 9 Dec 00:42) Until RESEARCH101 (fff) says a player twin's daemons take your level, the Tithe's
-    headline (its mods) reads their level-1 values; your character level is a row in the note."""
+def test_tithe_headline_at_your_level_with_level_1_a_row(monkeypatch):
+    """(RESEARCH101 R101-79; the manager 9 Dec 01:21) A monster skill deals its damage at its USER's level, and you hold
+    Tithe's mods: the headline reads the daemons at your character level, their level-1 values (PoB's player fallback)
+    a row in the note."""
     from builder.search import models
     from tests.test_mechd19 import _skeletons
 
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the minion-death trigger, to compare like with like)
     skel, offering = _skeletons(), models.Skill("Pain Offering", 3)
     supports = {4: [models.AMANAMU]}
     plain = models.amanamu_tithe_model([skel, offering], None, {}, supports, {}, 10.0)
     at90 = models.amanamu_tithe_model([skel, offering], None, {}, supports, {}, 10.0, level=90)
-    assert at90[0] == plain[0]  # (the headline: level 1)
-    assert "row, the daemons grown to your character level 90" in at90[1][0]["basis"]
-    assert "RESEARCH101 (fff)" in at90[1][0]["basis"]
+    assert at90[0][0]["value"] > 40 * plain[0][0]["value"]  # (the headline: your level, ~x46)
+    assert "at your character level 90" in at90[1][0]["basis"]
+    assert f"row, their level-1 values (PoB's player fallback): +{plain[0][0]['value'] / 100:.1f}" in at90[1][0]["basis"]
+
+
+def test_tithe_1_0_feeds_on_culls_one_at_a_time_from_level_65(monkeypatch):
+    """1.0.0 line 1170: "grants an Abyssal Modifier for 20 seconds when you cull an enemy with supported skills. Maximum
+    1 ... Now requires level 65". Under the 1.0 rules: the adds' Culls by the supported main skill (no minion deaths),
+    at most 1 held; below level 65 nothing; a supported skill that isn't the main: 0, said."""
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    bolt = models.Skill("Spark", 4, spell=True)
+    supports = {4: [models.AMANAMU]}
+    mods, notes = models.amanamu_tithe_model([bolt], bolt, {}, supports, {}, 10.0, level=90, culls=(0.05, "toy"))
+    held = models.tithe_slots(0.05, cap=1)[0]
+    values = [models.tithe_mod_value(x, {}, 10.0, models.AMANAMU_MINES, None, 90) for x in models.AMANAMU_POOL]
+    assert held < 1 and mods[0] == models.added_input("AmanamuTithe", held * sum(v[0] for v in values) / 15)
+    assert "Cull" in notes[0]["basis"] and "at most 1" in notes[0]["basis"]
+    assert models.tithe_slots(10.0, cap=1)[0] <= 1.0
+    assert models.amanamu_tithe_model([bolt], bolt, {}, supports, {}, 10.0, level=60, culls=(0.05, "toy"))[0] == []
+    none = models.amanamu_tithe_model([bolt], bolt, {}, supports, {}, 10.0, level=90, culls=(0.0, "no adds"))
+    assert none[0] == [] and none[1][0]["value"] == "0 held"
+    side = models.amanamu_tithe_model([bolt], models.Skill("Fireball", 1), {}, supports, {}, 10.0, level=90,
+                                      culls=(0.05, "toy"))
+    assert side[0] == [] and "aren't the main skill" in side[1][0]["basis"]
 
 
 def test_guatelitzi_regenerates_from_the_first_offering_death():

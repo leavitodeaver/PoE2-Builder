@@ -38,7 +38,8 @@ def test_tithe_values_read_the_twins_daemons():
         assert models.tithe_mod_value(mod, {}, 1.0)[:2] == (0.0, 0.0)
 
 
-def test_tithe_model_feeds_on_the_supported_minions_deaths():
+def test_tithe_model_feeds_on_the_supported_minions_deaths(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's trigger; 1.0 line 1170's Cull: test_mechd22)
     skel, offering = _skeletons(), models.Skill("Pain Offering", 3)
     supports = {4: [models.AMANAMU]}
     mods, notes = models.amanamu_tithe_model([skel, offering], None, {}, supports, {}, 10.0)
@@ -53,7 +54,8 @@ def test_tithe_model_feeds_on_the_supported_minions_deaths():
     assert replace[0]["value"] >= mods[0]["value"]
 
 
-def test_tithe_without_support_or_deaths():
+def test_tithe_without_support_or_deaths(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's trigger)
     skel = _skeletons()
     assert models.amanamu_tithe_model([skel], None, {}, {4: ["Other"]}, {}, 2.0) == ([], [])
     mods, notes = models.amanamu_tithe_model([skel], None, {}, {4: [models.AMANAMU]}, {}, 2.0)

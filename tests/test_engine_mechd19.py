@@ -48,7 +48,10 @@ def test_amanamus_tithe_note_on_a_skeleton_build(engine):
     search = _with_support(engine, "Skeletal Warrior", models.AMANAMU, "Pain Offering 20/0 1")
     note = next(n for n in search.assumptions.active if n["label"].startswith("Amanamu's Tithe"))
     print("PROBE", note)
-    assert note["entry"] == models.AMANAMU_ENTRY and "die" in note["basis"]
+    # (R10 MECHD22, 1.0.0 line 1170: under the 1.0 rules Tithe feeds on Culls, 0.5's on the minions' deaths)
+    from builder import rules10
+
+    assert note["entry"] == models.AMANAMU_ENTRY and ("Cull" if rules10.on() else "die") in note["basis"]
 
 
 def test_persistent_ground_three_note_on_a_gas_arrow_build(engine):

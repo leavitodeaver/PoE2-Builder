@@ -28231,53 +28231,89 @@ def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAM
     return dps, 0.0, f"{plate}: " + "; ".join(parts)
 
 
+AMANAMU_LEVEL_10, AMANAMU_MAX_10 = 65, 1  # (1.0.0 line 1170: on Cull, at most 1, requires level 65 (was 25))
+
+
 def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, supports: dict[int, list[str]] | None,
                         rates: dict[str, float] | None, metres: float, reading: str = "headline",
-                        catalog: dict | None = None, level: float | None = None) -> tuple[list[dict], list[dict]]:
+                        catalog: dict | None = None, level: float | None = None,
+                        culls: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Amanamu's Tithe's Abyssal modifiers held by you at the supported minions' deaths (see above).
     `reading`: "headline", "replace" (a gain at the cap replaces the oldest), "weighted" (the 12 weighted mods only),
-    "mines3" / "mines12" (3 / 12 mines a Crystalline Barrier trigger: R96's 12, LOW)."""
+    "mines3" / "mines12" (3 / 12 mines a Crystalline Barrier trigger: R96's 12, LOW).
+    `level`: your character level: the daemons deal their damage at it (RESEARCH101 R101-79, MEDIUM: a monster skill's
+    one level-1 row grows with its USER's level, and you hold Tithe's mods; PoB's level 1 is its player fallback, a
+    row). `culls`: (the boss preset's add Culls a second, how) for the 1.0 rules (1.0.0 line 1170: "grants an Abyssal
+    Modifier for 20 seconds when you cull an enemy with supported skills. Maximum 1 ... Now requires level 65")."""
+    from builder import rules10
+
+    r10 = rules10.on()
     groups = {g for g, names in (supports or {}).items() if AMANAMU in names}
-    supported = [s for s in skills if s.group in groups and s.summon and s.summon.get("persistent")]
+    if r10:
+        supported = [s for s in skills if s.group in groups]
+    else:
+        supported = [s for s in skills if s.group in groups and s.summon and s.summon.get("persistent")]
     if not supported:
         return [], []
-    label = "Amanamu's Tithe: Abyssal Monster Modifiers gained as your minions die*"
-    mine = [s for s in skills if not (s.summon or s.minion) or s in supported]
-    deaths, deaths_how = minion_died_rate(mine, main, stats, supports, 0.0, rates)
-    gains = AMANAMU_CHANCE * deaths
-    lost, kept = tithe_slots(gains)
+    names = ", ".join(sorted({s.name for s in supported}))
+    if r10:
+        label = "Amanamu's Tithe: Abyssal Monster Modifiers gained as you Cull enemies*"
+        cap = AMANAMU_MAX_10
+        if level and level < AMANAMU_LEVEL_10:
+            return [], [{"label": label, "value": "0 held", "confidence": "MEDIUM", "entry": AMANAMU_ENTRY,
+                         "basis": f"1.0: the support requires level {AMANAMU_LEVEL_10}; you are level {level:g}",
+                         "play": ""}]
+        rate, how = culls if culls is not None else (0.0, "no add Culls read")
+        if main is None or main.group not in groups:
+            # (the main skill does the Culling: a side skill's or a minion's Culls aren't traced, UNVERIFIED: 0, an
+            # undercount where one Culls the adds)
+            rate, how = 0.0, (f"the supported skills ({names}) aren't the main skill, whose hits are taken to do the "
+                              "Culling: a side skill's or a minion's Culls not traced (0, UNVERIFIED)")
+        gains = rate  # (every Cull grants one: the line names no chance)
+        deaths_how = (f"1.0 (line 1170): every Cull with the supported skills grants one; the boss's own Cull ends the "
+                      f"fight, so the adds' Culls: {rate:.3f} a second ({how})")
+    else:
+        label = "Amanamu's Tithe: Abyssal Monster Modifiers gained as your minions die*"
+        cap = AMANAMU_MAX
+        mine = [s for s in skills if not (s.summon or s.minion) or s in supported]
+        deaths, deaths_how = minion_died_rate(mine, main, stats, supports, 0.0, rates)
+        gains = AMANAMU_CHANCE * deaths
+        deaths_how = (f"the supported minions ({names}) die {deaths:.3f} a second ({deaths_how}); {AMANAMU_CHANCE:.0%} "
+                      f"a death = {gains:.3f} gains a second")
+    lost, kept = tithe_slots(gains, cap=cap)
     held = kept if reading == "replace" else lost
     pool = AMANAMU_WEIGHTED if reading == "weighted" else AMANAMU_POOL
     mines = {"mines3": 3, "mines12": 12}.get(reading, AMANAMU_MINES)
-    # (MECHD22; the manager 9 Dec 00:42) the daemons' LEVEL-1 values lead until RESEARCH101 (fff) settles whether a
-    # player twin's daemons take your level; your character level (beast_level_scale) is a row, `level` only for it
-    values = [tithe_mod_value(x, stats, metres, mines, catalog) for x in pool]
+    # (MECHD22; RESEARCH101 R101-79, the manager 9 Dec 01:21) the daemons at YOUR character level lead; their level-1
+    # values (PoB's player fallback) are a row
+    values = [tithe_mod_value(x, stats, metres, mines, catalog, level) for x in pool]
     dps = held * sum(v[0] for v in values) / len(pool)
-    high = (held * sum(tithe_mod_value(x, stats, metres, mines, catalog, level)[0] for x in pool) / len(pool)
-            if level else dps)
+    low = (held * sum(tithe_mod_value(x, stats, metres, mines, catalog)[0] for x in pool) / len(pool)
+           if level else dps)
     speed = held * sum(v[1] for v in values) / len(pool)
-    names = ", ".join(sorted({s.name for s in supported}))
     if held <= 0:
         return [], [{"label": label, "value": "0 held", "confidence": "MEDIUM", "entry": AMANAMU_ENTRY,
-                     "basis": f"no deaths of the supported minions ({names}): {deaths_how}", "play": ""}]
+                     "basis": f"no gains: {deaths_how}", "play": ""}]
     mods = []
     if dps > 0:
         mods.append(added_input("AmanamuTithe", dps))
     if speed > 0:
         mods.append(line("1% increased Movement Speed", speed))
+    play = ((f"Cull the boss's adds with {names}: each Cull gives you an Abyssal Monster Modifier for 20 s, one at a "
+             "time.") if r10 else
+            (f"Keep killing your {names} (the build's own sources above): each death has a 50% chance to give you an "
+             "Abyssal Monster Modifier for 20 s, up to 3."))
     return mods, [{
         "label": label, "value": f"{held:.2f} held: +{dps:.1f} damage a second, +{speed:.2f}% Movement Speed",
         "confidence": "LOW", "entry": AMANAMU_ENTRY,
-        "basis": (f"the supported minions ({names}) die {deaths:.3f} a second ({deaths_how}); {AMANAMU_CHANCE:.0%} a "
-                  f"death = {gains:.3f} gains a second, each held {AMANAMU_SECONDS:g} s, at most {AMANAMU_MAX}: "
+        "basis": (f"{deaths_how}; each held {AMANAMU_SECONDS:g} s, at most {cap}: "
                   f"{lost:.2f} held (a gain at the cap lost; row 'replaces the oldest': {kept:.2f}). Each one of "
                   f"{len(pool)} equal draws (RESEARCH93 R93-3; row: the 12 weighted): "
                   + "; ".join(v[2] for v in values) + ". The daemons' damage is their own, not scaled by yours (LOW)"
-                  + (f"; row, the daemons grown to your character level {level:g} (beast_level_scale, MECHD22; "
-                     f"UNVERIFIED that a player twin's daemons take your level, RESEARCH101 (fff)): +{high:.1f} a "
-                     "second" if level and high != dps else "")),
-        "play": (f"Keep killing your {names} (the build's own sources above): each death has a 50% chance to give you an "
-                 "Abyssal Monster Modifier for 20 s, up to 3.")}]
+                  + (f", at your character level {level:g} (RESEARCH101 R101-79, MEDIUM: a monster skill deals its "
+                     f"damage at its user's level); row, their level-1 values (PoB's player fallback): +{low:.1f} a "
+                     "second" if level and low != dps else "")),
+        "play": play}]
 
 
 # Persistent Ground III's slower Cooldown Recovery on enemies in the ground (MECHD19; bosses.COOLDOWN_SLOW_INPUT's note):
