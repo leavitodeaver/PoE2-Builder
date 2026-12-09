@@ -11796,17 +11796,23 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
             if pieces is not None:
                 pieces.append(("the charm's ground", up, float(m.group(1)), _as_though_life(text, stats)))
     for text in texts:
-        if m := IGNITED_WHILE_MOVING.search(text):
+        fw = mecha2.flamewalker_trail(text)  # (R10 MECHAB1, 1.0.0 line 213: Birth of Fury's Flamewalker skill)
+        if (m := IGNITED_WHILE_MOVING.search(text)) or fw:
+            secs = m.group(1) if m else f"{fw:g}"
+            what = "the trail while moving" if m else (
+                "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground's 4 s Ignited Ground's "
+                "default, its own Ignite's damage not read: WAITS-1.0-DATA)")
             if stats.get("_stationary") and not number(stats.get("_rolling")):
-                notes.append("the trail while moving (the build stands still and doesn't roll: not counted)")
+                notes.append(f"{what} (the build stands still and doesn't roll: not counted)")
             elif not near:
-                notes.append(f"the trail while moving (you fight {_boss_metres(stats):g} m from the boss: not counted)")
+                notes.append(f"{what} (you fight {_boss_metres(stats):g} m from the boss: not counted)")
             else:
-                parts.append(f"the trail while moving ({m.group(1)} s): walk or roll through the boss's spot at least "
-                             f"every {m.group(1)} s (a way to play the build; without it, the trail adds nothing): 100%")
+                parts.append(f"{what} ({secs} s): walk or roll through the boss's spot at least "
+                             f"every {secs} s (a way to play the build; without it, the trail adds nothing): 100%")
                 off = still_off = fixed_off = 0.0  # (MECH114: laid where the boss stands as you pass: no walk-out)
                 if pieces is not None:
-                    pieces.append(("the trail while moving", 1.0, float(m.group(1)), _as_though_life(text, stats)))
+                    pieces.append((what if fw and not m else "the trail while moving", 1.0, float(secs),
+                                   _as_though_life(text, stats)))
             break
     if not parts and not notes:
         return 0.0, ""

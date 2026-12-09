@@ -111,3 +111,19 @@ def test_thunderstep_triggers_thunderous_impact_at_the_builds_own_leaps():
     share, basis = conditions.shocked_ground(stats, [])
     assert 0 < share <= 0.8 + 1e-9 and "Thunderous Impact" in basis and "8 s, 2.2 m" in basis
     assert conditions.shocked_ground({"Speed": 0.0, "HitChance": 100}, [])[0] == 0.0
+
+
+def test_birth_of_furys_flamewalker_skill_lays_its_trail_as_the_old_line_did():
+    """1.0.0 line 213: "Now grants the Flamewalker Skill. while active ... leaving a trail of Ignited Ground with every
+    step"; the passive notable Flamewalker isn't read as it."""
+    from builder.search import mecha2
+
+    assert mecha2.flamewalker_trail("Grants Skill: Level 19 Flamewalker") == 4.0
+    assert mecha2.flamewalker_trail("Gain 15% of Damage as Extra Fire Damage while on Ignited Ground") == 0.0
+    assert mecha2.flamewalker_trail("Flamewalker") == 0.0
+    stats = {"_distance_choice": (1.0, "x")}
+    pieces: list = []
+    share, how = conditions.ignited_ground({}, ["Grants Skill: Level 19 Flamewalker"], stats, None, pieces)
+    assert share == 1.0 and "Flamewalker's trail" in how and pieces[0][2] == 4.0 and pieces[0][3] is None
+    still = conditions.ignited_ground({}, ["Grants Skill: Level 19 Flamewalker"], {**stats, "_stationary": True})
+    assert still[0] == 0.0 and "stands still" in still[1]

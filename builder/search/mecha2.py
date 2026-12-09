@@ -124,3 +124,25 @@ def thunderous_landings(texts: list[str], leapers: dict[str, tuple[set, float]])
     how = ("; ".join(parts) or "the build uses no skill that leaps into the air: 0") + (
         f"; {', '.join(away)} leap backwards, landing away from the boss: not counted" if away else "")
     return rate, f"{THUNDEROUS_IMPACT} on landing from a leap ({how})"
+
+
+# Birth of Fury's Flamewalker skill (1.0.0 lines 211-214; an UNDERCOUNT for the new item, whose 0.5 "Drop Ignited Ground
+# while moving" line is gone, line 212): "Now grants the Flamewalker Skill. while active, stride forth with the glorious aid
+# of Ngamahu leaving a trail of Ignited Ground with every step. Ignites inflicted by this skill are able to Spread." Read
+# from the item's "Grants Skill: Level N Flamewalker" line (poe2db 8 Dec doesn't show the 1.0 item's text yet: the form of
+# Thunderstep's / Radiant Grief's 1.0 "Grants Skill: Level 19 ..." lines; FOR COV75). Not the passive notable Flamewalker
+# ("Gain 15% of Damage as Extra Fire Damage while on Ignited Ground"): the regex needs "Grants Skill". Its trail is read as
+# the 0.5 trail was (conditions.ignited_ground: a play style, walk or roll through the boss's spot within the ground's
+# life, only when you fight within its 2 m and don't stand still), the skill taken to be kept active all fight (LOW: its
+# cost / Spirit isn't known). The ground's life: no number published: Ignited Ground's default 4 s (KeywordPopups
+# IgnitedGround "By default, Ignited Ground lasts for 4 seconds"; LOW, RE-CHECK at 1.0). Its Ignite's damage (a skill's,
+# scaling with its level and supports) isn't known before the export: the ground's Ignited share is counted (the boxes and
+# Flammability), its own Ignite DPS not added (WAITS-1.0-DATA, an UNDERCOUNT, said). Spread: the Ignites move to other
+# enemies; against the lone boss the tool scores there's no other enemy to take them (adds aren't modelled).
+FLAMEWALKER_SKILL_LINE = re.compile(r"Grants Skill: Level (\d+) Flamewalker\b", re.I)
+FLAMEWALKER_GROUND_SECONDS = 4.0  # (KeywordPopups IgnitedGround's default; LOW, provisional, RE-CHECK at 1.0)
+
+
+def flamewalker_trail(text: str) -> float:
+    """(R10 MECHAB1) The seconds Birth of Fury's 1.0 Flamewalker trail lasts if `text` grants the skill, else 0."""
+    return FLAMEWALKER_GROUND_SECONDS if FLAMEWALKER_SKILL_LINE.search(text or "") else 0.0
