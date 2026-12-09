@@ -594,7 +594,14 @@ def test_an_infused_stat_set_counts_at_the_share_of_casts_its_source_covers(engi
         assert "Frost Bomb" in assumptions.infused_skipped["Cold-Infused"]
         return
     assert infused["label"] == "Cold-Infused" and "Frost Bomb" in infused["basis"]
-    assert infused["share"] == pytest.approx(min(1.0, REMNANT_SOURCES["Frost Bomb"][0] / speed), rel=0.05)
+    supply = REMNANT_SOURCES["Frost Bomb"][0]
+    from builder import rules10
+
+    if rules10.on():  # (TRAIN 171: MECHBB3's 1.0 cooldown-at-the-effect cycle, 1.0.0 line 854: a use every use + 6 s)
+        fb = next(g for g in build.groups() if any(x["name"] == "Frost Bomb" for x in g.get("gems") or []))
+        row = next(r for r in build.call("useRates", indices=[fb["index"]])["rates"] if r.get("name") == "Frost Bomb")
+        supply = 1 / (1 / supply + 1 / row["castRate"])
+    assert infused["share"] == pytest.approx(min(1.0, supply / speed), rel=0.05)
     blended = main_dps(build.stats)
     _, notes = assumptions.wanted()
     assert any("share of casts that are Cold-Infused" in n["label"] for n in notes)
@@ -1057,7 +1064,10 @@ def test_toxic_growth_explosion_is_held_to_its_pustule_limit(engine):
     mods, notes = search.assumptions.pustule_cap(found)
     # (MECHB44, RESEARCH35 R35-4: of the Limit's 6, those whose burst reaches the default boss a fuse)
     from builder.search import bosses
-    share = models.pustules_on_boss(6, bosses.hit_radius({"_boss": None})[0]) / 15 / rate["speed"]
+    # (TRAIN 171: the Limit is models.toxic_growth_limit: 0.5's 6 from PoB, 1.0's 12 + the rows' added Limit, MECHBB1
+    # a8dbf31dc, 1.0.0 line 903)
+    limit = models.toxic_growth_limit("Toxic Growth", [rate])
+    share = models.pustules_on_boss(limit, bosses.hit_radius({"_boss": None})[0]) / 15 / rate["speed"]
     # (MECHB70; the manager's reader rule) x the boss still within the burst a fuse after the cast
     share *= bosses.still_there({"_boss": None}, models.TOXIC_BURST, 15)[0]
     assert mods == [models.raw_mod("DPS", "MORE", 100 * (share - 1), "Toxic Growth")], mods
