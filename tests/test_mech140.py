@@ -86,7 +86,8 @@ def test_the_random_vine_share_follows_the_bosses_size():
     assert models.vines_hits_per_second(3.0, 1.0) == pytest.approx(2.0 + p)
 
 
-def test_a_self_cast_main_gets_its_vines_a_second():
+def test_a_self_cast_main_gets_its_vines_a_second(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (1.0 line 1001: vines lock on with cast speed: test_mech147)
     skill = vines()
     stats = {"Speed": 1.5}
     mods, notes = models.thrashing_vines_model([skill], skill, stats)

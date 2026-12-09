@@ -621,8 +621,13 @@ EVENT_WORDS = {
     "SummonsTotem": re.compile(r"\b(?:summon|plac)\w* (?:a |an )?(?:\w+ )?totems?|totems? (?:is|are) (?:summoned|placed)",
                                re.I),
     "Mark": re.compile(r"\bmarks? activat|\b(?:use|apply|applying) a mark\b|mark (?:you have applied )?activates", re.I),
+    # (R10 MECH147, NEWS1's find: under 1.0 traps are a weapon class with their own skills; before, "when you throw a
+    # Trap" read 0 everywhere) a Trap thrown: the build's trap skills' own use rates (skill type Trapped, else a gem
+    # tagged Trap: the 1.0 export's), never a flat rate; 0.5's gems hold none (only Trappable): 0, said
+    "Trapped": re.compile(r"\bthrow(?:s|ing)? (?:a |an )?(?:\w+ )?traps?\b|\btraps? (?:is |are )?thrown", re.I),
 }
 EVENT_NAMES = {"Warcry": "a Warcry used", "SummonsTotem": "a Totem summoned", "Mark": "a Mark activating",
+               "Trapped": "a Trap thrown",
                "LifeFlask": "a Life Flask used", "ManaFlask": "a Mana Flask used", "Flask": "a Flask used"}
 
 
@@ -632,6 +637,17 @@ EVENT_NAMES = {"Warcry": "a Warcry used", "SummonsTotem": "a Totem summoned", "M
 FLASK_EVENT = re.compile(r"\b(?:use|using|uses) an? (life |mana )?flask", re.I)
 ON_USE = re.compile(r"\bon use\s*$", re.I)
 USED_SLOTS = ("item:Flask", "item:Charm")
+
+
+EVENT_KIND_LABEL = {"SummonsTotem": "Totem", "Trapped": "Trap"}
+
+
+def _event_kind_of(gem: dict, kind: str) -> bool:
+    """A gem is a skill of the event's kind: its skill types hold it (a Trap skill also by its "Trap" tag, MECH147)."""
+    if kind in (gem.get("skillTypes") or []):
+        return True
+    tags = gem.get("tags") or str(gem.get("tagString") or "").split(",")
+    return kind == "Trapped" and any(str(t).strip().lower() == "trap" for t in tags)
 
 
 def _named_event(when: str, stats: dict) -> tuple[float, str] | None:
@@ -717,9 +733,9 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
             continue
         found = {g["index"]: n["name"] for g in groups if g.get("enabled") is not False
                  for n in g.get("gems") or [] if n.get("enabled", True) and not n.get("support")
-                 and kind in ((gems.get(n["name"]) or {}).get("skillTypes") or [])}
+                 and _event_kind_of(gems.get(n["name"]) or {}, kind)}
         if not found:
-            out[kind] = (0.0, f"no {kind if kind != 'SummonsTotem' else 'Totem'} skill in the build's enabled groups: 0")
+            out[kind] = (0.0, f"no {EVENT_KIND_LABEL.get(kind, kind)} skill in the build's enabled groups: 0")
             continue
         total, parts, low = 0.0, [], False
         for rate in use_rates(sorted(found)):
@@ -11399,7 +11415,10 @@ CREEPING_CHILL_MAKERS = CREEPING_CHILL_AT_BOSS | CREEPING_CHILL_AT_YOU
 # Charge consumer wants that many a use (at most the maximum); MECHC46's one a use is the row (the user's 20 Nov
 # per-use result was for charges GAINED, not this support's spend). Midnight Zenith isn't a maker here (bugged to once
 # per instance in 0.5.5, R37-3; CREEPING_CHILL's note leaves it out).
-CREEPING_CRYSTALS = {"Frozen Locus": 1, "Grim Pillars": 8, "Frost Wall": None, "Glacial Bolt": None}
+# (R10 MECH147, 1.0.0 line 1042, routed from MECHBB1: Grim Pillars "now creates 5 Grim Pillars at all levels (previously
+# 8)": 5 under the 1.0 rules)
+CREEPING_CRYSTALS = RulesTable({"Frozen Locus": 1, "Grim Pillars": 8, "Frost Wall": None, "Glacial Bolt": None},
+                               {"Grim Pillars": 5})
 CREEPING_CHILL_RADIUS = 1.2  # m (active_skill_base_area_of_effect_radius 12)
 CREEPING_CHILL_GROWTH = 0.5  # area +50% a second (active_skill_ground_effect_area_of_effect_+%_final_per_second 50)
 CREEPING_CHILL_GROWTH_MAX = 3.0  # to +300% (..._per_second_max 300)
@@ -17599,7 +17618,8 @@ class Conditions:
                                        "limit": number((stance.get("levelStats") or {}).get("broken_stance_hit_limit"))}
         stats["_thorns_fill"] = self._thorns_fill(texts, stats)  # (MECH84: Thorns hits' buildup, models.thorns_fills)
         self.build.thorns_fill = dict(stats["_thorns_fill"])
-        if any(g.startswith("Eternal Flame") for g in main_gems):  # (MECH136: IGNITE_REFRESH_STAT's note)
+        ef_names = models.eternal_flame_iii_names()  # (MECH147: 1.0's Inferno too, line 1243; renames10 when present)
+        if any(g.startswith("Eternal Flame") or g in ef_names for g in main_gems):  # (MECH136: IGNITE_REFRESH_STAT's note)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=[IGNITE_REFRESH_STAT])
             ef = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
             stats["_ignite_refresh"] = number((ef.get("supportStats") or {}).get(IGNITE_REFRESH_STAT))
@@ -17855,7 +17875,10 @@ class Conditions:
         # with the main skill's own and other skills' consumes taken off: the same functions the boxes use, read whether
         # or not a box is on; Frozen from its resolver share, 0 without a Freeze source)
         self.build.ailment_uptimes = {"Ignited": _ailment_share("Ignite")(stats), "Shocked": shock_share(stats),
-                                      "Frozen": number(uptimes.get("conditionEnemyFrozen"))}
+                                      "Frozen": number(uptimes.get("conditionEnemyFrozen")),
+                                      # (MECH147, for MECHBB1's readers: the Poisoned box's own share, its fight mean
+                                      # below as Ignited / Shocked)
+                                      "Poisoned": _ailment_share("Poison")(stats)}
         # (MECH117, for models.frozen_count_duration_mods, Blessing of the Moon) the boss's Freezes a second from the
         # build's buildup (the Frozen box's own rate: models.buildup_rate)
         self.build.freeze_rate = (models.buildup_rate(stats, "Freeze"), "the build's Freeze buildup on the boss")
@@ -17875,7 +17898,8 @@ class Conditions:
         # (MECH91: Saitha's "Bleeding you inflict on Shocked enemies is Aggravated": the Shocked share as above)
         # (RAMP1, A45-31: the readers of these shares see the boss's ailments over the real fight, as the boxes do: each
         # share x its box's fight mean / steady share, fight_ramp.ramp_boxes' steady_uptimes)
-        for name, var in (("Ignited", "conditionEnemyIgnited"), ("Shocked", "conditionEnemyShocked")):
+        for name, var in (("Ignited", "conditionEnemyIgnited"), ("Shocked", "conditionEnemyShocked"),
+                          ("Poisoned", "conditionEnemyPoisoned")):
             steady_up, fight_up = (getattr(self, "steady_uptimes", None) or {}).get(var, (0.0, 0.0))
             if steady_up > 0:
                 self.build.ailment_uptimes[name] = number(self.build.ailment_uptimes[name]) * fight_up / steady_up

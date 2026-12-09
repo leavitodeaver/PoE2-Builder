@@ -24,9 +24,10 @@ def test_no_main_limit_reads_the_sources_limit_and_never_a_minions():
     assert models.build_poison_limit(0.0, [])[0] == 1.0
 
 
-def test_gas_arrow_skeleton_cloud_kept_at_the_builds_limit():
+def test_gas_arrow_skeleton_cloud_kept_at_the_builds_limit(monkeypatch):
     # the Arrow carries no Poison (own 0): at the build's limit 3 the cloud's 1.68 Poisons stand whole (no row);
     # at the old fallback 1 they were cut to one Poison
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (1.0 Necrotic gas clouds outside the limit: test_mech147)
     mods = [models.added_input("GasArrowCloud", 69.18)]
     notes = [{"poison_pool": ("AddedGasArrowCloud", 69.18 / 1.68, 1.68), "poison_limit": 3.0}]
     limit, how = models.build_poison_limit(0.0, notes)

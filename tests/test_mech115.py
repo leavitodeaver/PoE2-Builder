@@ -16,7 +16,8 @@ def test_poison_fill_strongest_first():
     assert models.poison_fill(0, [(5.0, 1.0)]) == 0.0
 
 
-def test_cloud_poison_beside_a_full_limit_is_cut():
+def test_cloud_poison_beside_a_full_limit_is_cut(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (1.0 Necrotic gas clouds outside the limit: test_mech147)
     mods = [models.added_input("GasArrowCloud", 40.0)]
     notes = [{"poison_pool": ("AddedGasArrowCloud", 40.0, 1.0)}]
     # limit 1 held by the headline's stronger Poison: the cloud's adds nothing
@@ -55,7 +56,8 @@ def test_raised_limit_lycosidae_behind_a_stronger_own_poison():
     assert _value(out, "AddedBlockPoison") == pytest.approx(0.0)
 
 
-def test_two_added_sources_share_the_room_and_a_minion_is_shared():
+def test_two_added_sources_share_the_room_and_a_minion_is_shared(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (1.0 Necrotic gas clouds outside the limit: test_mech147)
     mods = [models.added_input("GasArrowCloud", 30.0), models.added_input("SniperGasArrow", 50.0)]
     notes = [{"poison_pool": ("AddedGasArrowCloud", 30.0, 1.0)}, {"poison_pool": ("AddedSniperGasArrow", 20.0, 1.0)}]
     # limit 2, the headline's one Poison of 100: one slot left, the cloud's 30 keeps it; the Sniper's 20 Poison goes

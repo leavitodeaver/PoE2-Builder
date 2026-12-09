@@ -8246,6 +8246,90 @@ def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float
                       f"Life)" if shield > 0 else "") + f": the fight {t_shield + life / dps:.1f} s -> {fight:.1f} s")
 
 
+def corrupted_blood_held(inflict: float, dps: float, life: float, shield: float) -> tuple[float, str]:
+    """(R10 MECH147; for MECHBC1's Blood Boil, 1.0.0 line 744 "0.2-0.3% of their Corrupted Blood as Physical Damage over 1
+    second per Blood Boil", and Bloodbarrier's parry, line 217 "5% of Target's Corrupted Blood") (the Corrupted Blood held
+    on the boss on average over the fight, how), by the same phases as corrupted_blood_extra: the shield phase banks it
+    (up to half the Life), the Life phase grows it while `inflict` >= `dps` (to the cap) or drains it at dps - inflict
+    to empty (then nothing is held: every inflicted point is removed by the next Life lost)."""
+    if inflict <= 0 or dps <= 0 or life <= 0:
+        return 0.0, "no Corrupted Blood inflicted or no damage: 0 held"
+    cap = life / 2
+
+    def climb(start: float, slope: float, t: float) -> tuple[float, float]:
+        """(area under the pool, its end) from `start` changing at `slope` for `t` s, held within [0, cap]."""
+        if t <= 0:
+            return 0.0, start
+        if slope > 0:
+            t_hit = (cap - start) / slope
+            if t_hit >= t:
+                return (start + slope * t / 2) * t, start + slope * t
+            return (start + cap) / 2 * t_hit + cap * (t - t_hit), cap
+        if slope < 0:
+            t_hit = start / -slope
+            if t_hit >= t:
+                return (start + slope * t / 2) * t, start + slope * t
+            return start / 2 * t_hit, 0.0
+        return start * t, start
+
+    t_shield = shield / dps
+    area, bank = climb(0.0, inflict, t_shield)
+    if inflict >= dps:
+        t_life = life / (2 * dps)
+    else:
+        t_full = bank / (dps - inflict)
+        t_life = life / (2 * dps) if 2 * dps * t_full >= life else t_full + (life - 2 * dps * t_full) / (dps + inflict)
+    more, _ = climb(bank, inflict - dps, t_life)
+    fight = t_shield + t_life
+    held = (area + more) / fight if fight > 0 else 0.0
+    return held, (f"{held:,.0f} Corrupted Blood held on average ({inflict:,.0f} a second inflicted, {dps:,.0f} DPS, cap "
+                  f"{cap:,.0f} = half of {life:,.0f} Life" + (f", banked while {shield:,.0f} Energy Shield goes" if shield > 0
+                                                              else "") + ")")
+
+
+# (R10 MECH147; 1.0.0 line 216) Bloodbarrier under 1.0: "No longer has Inflict Corrupted Blood for 5 Seconds on Block,
+# Dealing 50% of Your Maximum Life as Physical Damage Per Second. Now has Inflict Corrupted Blood Equal to 200% of Your
+# Maximum Life when you Block. Existing items are affected by this change." So under rules10 either text (the 0.5 one on
+# an imported item, the 1.0 one) inflicts 2 x your maximum Life of Corrupted Blood a Block into the boss's ONE pool (its
+# gain: corrupted_blood_extra with every source less without it). Blocks a second: the boss's hits you Block, as
+# Lycosidae's Block Poison reads them (boss_hits.block_share over bosses.benefit_skill_time). PoB's 0.5 DoT never reached
+# the score (Assumptions UNTICK_SKILLS unticks the Bloodbarrier skill from Full DPS). Line 217's parry damage (5% of the
+# target's Corrupted Blood, new items only) is a separate damage line: corrupted_blood_held gives its pool, not counted
+# here (no parry rate in this model: said).
+BLOODBARRIER_TEXT = re.compile(r"^Inflict Corrupted Blood (?:for \d+ seconds on Block, dealing \d+% of your maximum Life as "
+                               r"Physical damage per second|equal to (\d+)% of your maximum Life when you Block)$", re.I)
+BLOODBARRIER_LIFE_10 = 2.0  # (line 216: 200% of your maximum Life a Block)
+
+
+def bloodbarrier_10(texts: list[str], stats: dict, other_inflict: float = 0.0) -> tuple[float, list[dict]]:
+    """(R10 MECH147) (added DPS, notes) for Bloodbarrier's 1.0 Corrupted Blood on Block (see above); 0 under 0.5 or
+    without the line. `other_inflict`: the Corrupted Blood a second the build's other sources already inflict."""
+    from builder.search import boss_hits
+    from builder.search import conditions as conditions_mod
+
+    found = [m for t in texts or [] if (m := BLOODBARRIER_TEXT.match(t.strip()))]
+    if not rules10.on() or not found:
+        return 0.0, []
+    share = max((float(m.group(1)) / 100 if m.group(1) else BLOODBARRIER_LIFE_10) for m in found)
+    every = bosses.benefit_skill_time(stats)
+    blocks = boss_hits.block_share(stats) / every if every > 0 else 0.0
+    inflict = blocks * share * number(stats.get("Life"))
+    boss = bosses.of(stats)
+    pool = conditions_mod.boss_pool(boss.name)
+    part = bosses.life_share_of_pool(boss.name)
+    dps = number(stats.get("FullDPS"))
+    both, how = corrupted_blood_extra(other_inflict + inflict, dps, pool * part, pool * (1 - part))
+    alone = corrupted_blood_extra(other_inflict, dps, pool * part, pool * (1 - part))[0] if other_inflict > 0 else 0.0
+    added = max(both - alone, 0.0)
+    return added, [{
+        "label": "Bloodbarrier: Corrupted Blood on Block (1.0)*", "value": f"+{added:,.0f} DPS", "confidence": "MEDIUM",
+        "cb_inflict": inflict,
+        "basis": (f"1.0.0 line 216: {share:.0%} of your {number(stats.get('Life')):,.0f} maximum Life a Block, "
+                  f"{blocks:.3f} Blocks a second (the boss's hits you Block): {inflict:,.0f} a second"
+                  + (f" beside the build's other {other_inflict:,.0f} in one pool" if other_inflict > 0 else "")
+                  + f"; {how}. Not counted: line 217's parry damage (5% of the target's Corrupted Blood)")}]
+
+
 def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
                       anaemia: tuple[float, str] = (0.0, "")) -> tuple[list[dict], list[dict]]:
     """(R10 MECH146) Corrupting Cry under 1.0 (CRY_BLOOD_10's note): its Corrupted Blood a second from each Corrupted Cry
@@ -17231,7 +17315,7 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
     added = max(both - alone, 0.0)
     return added, zero, [{
         "label": "Paquate's Pact: Twisted Pact's Corrupted Blood (1.0)*", "value": f"+{added:,.0f} DPS",
-        "confidence": "LOW", "entry": TWISTED_PACT_ENTRY,
+        "confidence": "LOW", "entry": TWISTED_PACT_ENTRY, "cb_inflict": inflict,  # (bloodbarrier_10: one pool)
         "basis": (f"1.0.0 line 544: Corrupted Blood deals no damage, it doubles the boss's Life loss up to a pool of half "
                   f"its Life; PoB's 0.5 Twisted Pact damage over time zeroed. Inflicted (BEST JUDGMENT, RE-CHECK at 1.0: "
                   f"Corrupting Cry's 1.0 amount a trigger, x1.5 on a Unique): {'; '.join(where)}"
@@ -21798,6 +21882,85 @@ def build_poison_limit(main_limit: float, notes: list[dict]) -> tuple[float, str
                  f"on that skill; the player's Poison limit)")
 
 
+# Necrotic Poison (R10 MECH147; the manager's ruling A66-24: the mechanic is MECH-A's; R101-2,
+# research/necrotic-poison-1-0-r101.md). 1.0.0 line 548: "Introduced Necrotic Poison, a special kind of Poison that does
+# not count towards the maximum number of Poisons that can simultaneously affect a target (and otherwise behaves the same
+# as regular Poison)." So under rules10:
+# - a Necrotic source's Poisons sit OUTSIDE your Poison limit: poison_pool_model neither cuts them nor lets them push the
+#   headline's Poisons out (NECROTIC_POOLS: the gas clouds, line 549 "Gas Clouds now always inflict a single Necrotic
+#   Poison"; their one-at-a-time cap is GEM77's, d737789fe: models.cloud_poison_scale / necrotic_cloud_poisons there);
+# - Splinter of Lorrata (line 538: "now causes Poison you inflict to be Necrotic, instead of allowing Poison to stack
+#   infinitely"): every Poison the wielder inflicts is Necrotic, so none of them meets a limit: PoB gets PoisonCanStack +
+#   PoisonStacks OVERRIDE (its own parse of the 0.5 line covers the weapon's attacks only: ModCache "{Hand}Attack"), and
+#   the shared pool no limit. Scope "Poison you inflict" = all the wielder's Poisons, not only the spear's (R101-2,
+#   MEDIUM; row: the weapon's hits only, the 0.5 scope). The 0.5 line read as the 1.0 effect under rules10 (the note
+#   says the item changes; whether existing items change is unstated: RE-CHECK at 1.0). Minions' Poisons aren't "you
+#   inflict": untouched;
+# - "Necrotic Poison also cannot be Spread" (poe2db's 1.0 keyword only, not the notes: provisional, MEDIUM): with every
+#   Poison Necrotic (Splinter) Herald of Plague's spread has nothing to spread: its added spread taken to 0 (labelled
+#   BEST JUDGMENT, RE-CHECK at 1.0; the row: the spread whole). Herald with regular Poisons: unchanged;
+# - Plague Bearer's nova (line 1063: "Now inflicts Necrotic Poison"; MECHB118's plague_bearer_model): its Poison is
+#   necrotic_poison_dps, for its owner to call (FOR MECHB118). A Poison's base magnitude is 20% of the hit's Physical and
+#   Chaos damage a second (KeywordPopups Poison, game 26650308), for the base duration (conditions.AILMENT_DURATION: 4 s
+#   under 1.0, line 547).
+# Other sources (checked: R101-2's search of 1.0.0.md "necrot|gas cloud" and poe2db 1.0 pages): Quatl's Molt's Serpent
+# Bearer (line 311: a triggered skill, no tool model yet: not counted, said), Poison Trap / Pestilent Volley (NEWS1's
+# skills: their clouds are gas clouds, NECROTIC_POOLS names the tool's cloud pools). A "no other source" claim is
+# UNVERIFIED until the 11 Dec export (Stats "necrotic").
+NECROTIC_POOLS = {"AddedGasArrowCloud", "AddedSniperGasArrow"}
+NECROTIC_ALL = re.compile(r"^(?:Any number of Poisons from this Weapon can affect a target at the same time|(?:Causes? )?"
+                          r"Poisons? (?:that )?you inflict (?:is |are |to be |becomes? )?Necrotic(?: Poisons?)?)\.?$", re.I)
+NECROTIC_STACKS = 1e6  # (PoB's own parse uses math.huge; a large finite number for the bridge)
+POISON_MAGNITUDE = 0.20  # (KeywordPopups Poison: Chaos damage a second equal to 20% of the hit's Physical and Chaos)
+NECROTIC_ENTRY = "model-mech147-necrotic-poison"
+
+
+def all_poison_necrotic(texts: list[str]) -> bool:
+    """(R10 MECH147) Every Poison the build inflicts is Necrotic (Splinter of Lorrata under 1.0; see the note above)."""
+    return rules10.on() and any(NECROTIC_ALL.match(t.strip()) for t in texts or [])
+
+
+def necrotic_poison_model(mods: list[dict], texts: list[str],
+                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict], float | None]:
+    """(R10 MECH147) (mods, notes, the Poison limit to use: None = the build's) for an all-Necrotic build (see the note
+    above): PoB's limit lifted for every Poison you inflict, Herald of Plague's spread cut to 0, the pool unlimited."""
+    if NECROTIC_ENTRY in forbidden or not all_poison_necrotic(texts):
+        return mods, [], None
+    out, spread = [], 0.0
+    for m in mods:
+        if m.get("name") == "AddedHeraldOfPlague" and m.get("kind") == "Derived":
+            spread += number(m.get("value")) / 100
+            args = dict(m.get("args") or {})
+            if "fixed" in args:
+                args["fixed"] = 0.0
+            m = {**m, "value": 0, "args": args}
+        out.append(m)
+    out += [raw_mod("PoisonCanStack", "FLAG", 1), raw_mod("PoisonStacks", "OVERRIDE", NECROTIC_STACKS)]
+    return out, [{
+        "label": "Every Poison you inflict is Necrotic (1.0)*", "value": "no Poison limit", "confidence": "MEDIUM",
+        "entry": NECROTIC_ENTRY,
+        "basis": ("1.0.0 lines 538 / 548: Splinter of Lorrata 'causes Poison you inflict to be Necrotic'; Necrotic Poison "
+                  "doesn't count toward the Poison limit, so every Poison of yours acts (PoB's limit lifted for all your "
+                  "skills, not the weapon's attacks only: R101-2, MEDIUM; RE-CHECK at 1.0; row: the spear's hits only)"
+                  + (f". Herald of Plague: Necrotic Poison 'cannot be Spread' (poe2db 1.0 keyword, provisional), so its "
+                     f"spread is 0 (BEST JUDGMENT, RE-CHECK at 1.0; row: +{spread:,.1f} DPS)" if spread > 0 else "")),
+        "play": "With Splinter of Lorrata every Poison you inflict stacks without a limit."}], math.inf
+
+
+def necrotic_poison_dps(rate: float, hit: float, chaos_resist: float = 0.0) -> tuple[float, str]:
+    """(R10 MECH147) (DPS, how) of Necrotic Poisons from `rate` hits a second of `hit` Physical + Chaos damage each (an
+    unscalable source such as Plague Bearer's nova: base magnitude and base duration), on a boss with `chaos_resist`%:
+    outside the Poison limit, so every one acts (see the note above)."""
+    from builder.search import conditions as conditions_mod
+
+    if rate <= 0 or hit <= 0:
+        return 0.0, "no Necrotic Poison inflicted: 0"
+    seconds = conditions_mod.AILMENT_DURATION["Poison"]
+    dps = rate * hit * POISON_MAGNITUDE * seconds * (1 - chaos_resist / 100)
+    return dps, (f"{rate:.3g} a second x {hit:,.0f} x {POISON_MAGNITUDE:.0%} a second for {seconds:g} s x "
+                 f"(1 - {chaos_resist:g}% Chaos resistance), each its own Necrotic Poison (outside the limit)")
+
+
 def poison_pool_model(mods: list[dict], notes: list[dict], base: tuple[float, float, str], limit: float,
                       forbidden: set[str] = frozenset(),
                       limit_how: str = "PoB's PoisonStacksMax") -> tuple[list[dict], list[dict]]:
@@ -21807,9 +21970,11 @@ def poison_pool_model(mods: list[dict], notes: list[dict], base: tuple[float, fl
     values = {m["name"]: number(m.get("value")) / 100 for m in mods
               if m.get("kind") == "Derived" and poison_pool_label(m.get("name")) and number(m.get("value")) > 0}
     pools: dict[str, tuple[float, float]] = {}
+    necrotic = NECROTIC_POOLS if rules10.on() else set()  # (R10 MECH147, 1.0.0 lines 548 / 549: outside the limit)
     for note in notes:
         pool = note.get("poison_pool")
-        if pool and pool[0] in values and number(pool[1]) > 0 and number(pool[2]) > 0:
+        if (pool and pool[0] in values and number(pool[1]) > 0 and number(pool[2]) > 0
+                and pool[0] not in necrotic):
             pools[pool[0]] = (number(pool[1]), number(pool[2]))
     if POISON_POOL_ENTRY in forbidden or not pools:
         return mods, []
@@ -21933,6 +22098,17 @@ ETERNAL_FLAME_III = "Eternal Flame III"
 # (R10 MECH146, 1.0.0 line 1243: "Eternal Flame III: Has been renamed to Inferno"; both names match, the old one for 0.5
 # builds and PoB 0.5's gem list)
 ETERNAL_FLAME_III_NAMES = (ETERNAL_FLAME_III, "Inferno")
+
+
+def eternal_flame_iii_names() -> tuple[str, ...]:
+    """(MECH147; REL1's 21:11 / GEM77's 21:22 notes: one rename table) Eternal Flame III's names in both patches, read
+    through builder.renames10 (REL1's table, marked category-changed only: the model is unchanged, so names() merges it)
+    once that module is in this folder (after TRAIN's merge); until then the pair above."""
+    try:
+        from builder import renames10
+    except ImportError:
+        return ETERNAL_FLAME_III_NAMES
+    return tuple(sorted(set(ETERNAL_FLAME_III_NAMES) | set(renames10.names(ETERNAL_FLAME_III))))
 ETERNAL_FLAME_REFRESH = 0.20  # (refresh_ignite_duration_on_critical_strike_chance_% 20)
 ETERNAL_FLAME_ENTRY = "model-mech116-eternal-flame-iii"
 ETERNAL_FLAME_FIELDS = ["IgniteStackPotential", "IgniteDuration", "IgniteDPS", "Speed", "HitChance", "CritChance"]
@@ -23041,9 +23217,18 @@ def vines_random_share(radius: float) -> float:
     return min(1.0, (VINES_LENGTH + 2 * r) * (VINES_WIDTH + 2 * r) / (math.pi * VINES_AREA ** 2))
 
 
-def vines_hits_per_second(spawn: float, radius: float) -> float:
-    """Vines hitting one boss a second at `spawn` vines a second (see above)."""
-    facing = 1.0 / VINES_RETARGET
+def vines_retarget(rate: float, cast_time: float) -> float:
+    """(R10 MECH147, 1.0.0 line 1001: "the interval at which vines lock onto nearby targets now scales with cast speed
+    modifiers") The retarget interval: 0.5 s over the skill's cast speed multiplier (its casts a second x its base cast
+    time; 1 when unread) under 1.0; 0.5 s under 0.5. Routed from MECHBB1 (the model is master's)."""
+    if not rules10.on() or rate <= 0 or not cast_time or cast_time <= 0:
+        return VINES_RETARGET
+    return VINES_RETARGET / max(rate * cast_time, 1e-9)
+
+
+def vines_hits_per_second(spawn: float, radius: float, retarget: float = VINES_RETARGET) -> float:
+    """Vines hitting one boss a second at `spawn` vines a second (see above); `retarget` the lock-on interval."""
+    facing = 1.0 / retarget
     spawn = max(number(spawn), 0.0)
     return min(spawn, facing) + vines_random_share(radius) * max(0.0, spawn - facing)
 
@@ -23071,9 +23256,10 @@ def thrashing_vines_model(skills: list[Skill], main: Skill | None, stats: dict,
         if rate <= 0:
             continue
         spawn = rate / VINES_SPACING
-        hits = vines_hits_per_second(spawn, radius)
+        retarget = vines_retarget(rate, skill.cast_time) if own else VINES_RETARGET  # (R10 MECH147, line 1001)
+        hits = vines_hits_per_second(spawn, radius, retarget)
         factor = hits / rate
-        facing = min(spawn, 1.0 / VINES_RETARGET)
+        facing = min(spawn, 1.0 / retarget)
         mods.append(with_hit_cut(raw_mod("DPS", "MORE", 100 * (factor - 1), skill.name, tag=VINES_ENTRY), factor))
         notes.append({
             "label": f"{THRASHING_VINES}: vines on the boss a second (PoB counts one hit a cast)*", "value": f"x{factor:.3f}",
@@ -23081,7 +23267,9 @@ def thrashing_vines_model(skills: list[Skill], main: Skill | None, stats: dict,
             "basis": (f"a vine every {VINES_SPACING:.0%} of the cast time: {spawn:.2f} a second at "
                       f"{'PoB' if own else 'the base cast time'}'s {rate:.2f} casts a second"
                       f"{'' if own else ' (a side skill: its cast speed not read, the lower reading)'}; at most "
-                      f"{1 / VINES_RETARGET:g} a second face the boss and hit, the rest land at random in the "
+                      f"{1 / retarget:.3g} a second face the boss and hit"
+                      + (f" (1.0: the {VINES_RETARGET:g} s lock-on interval over the cast speed, line 1001)"
+                         if retarget != VINES_RETARGET else "") + ", the rest land at random in the "
                       f"{VINES_AREA:g} m area and cross it {vines_random_share(radius):.0%} of the time ({how}): "
                       f"{hits:.2f} hits a second (RESEARCH93 R93-6, LOW). One cast keeps the area 8 s, so the casts PoB "
                       "times are not the hits. The boss inside the area (the cast aimed at it)"),
@@ -23089,7 +23277,8 @@ def thrashing_vines_model(skills: list[Skill], main: Skill | None, stats: dict,
                      f"only the facing vines hit: x{facing / rate:.3f}",
                      f"every vine hits: x{spawn / rate:.3f} (a ceiling)"],
             "play": (f"{THRASHING_VINES}: cast it on the boss once every 8 s (the area keeps spawning vines); more cast "
-                     "speed spawns them faster, but only 2 a second face one boss.")})
+                     "speed spawns them faster" + (", and under 1.0 locks them onto the boss faster too." if rules10.on()
+                                                     else ", but only 2 a second face one boss."))})
     return mods, notes
 
 
@@ -52412,3 +52601,61 @@ def fen_toad_model(rate: dict | None, chance: float, kills: tuple[float, float, 
                   f"Poison on the boss not counted (the lower reading)"),
         "play": (f"Kill the boss's adds beside it with Murkshaft equipped: each death has a {chance:g}% chance to drop "
                  f"an exploding toad (without adds 0; at your reading {dps:,.1f} DPS)")}]
+
+
+# Decay, the 1.0 debuff (R10 MECH147; row 545; NEWD1's Soul Extraction, routed by the manager 20:27). 1.0.0 line 545:
+# "Decay is a Debuff applied by certain Chaos skills such as Contagion, Essence Drain and Profane Ritual which can then be
+# removed by skills that interact with Decay such as Soul Extraction." NOT Profane Decay (Decaying Hex's skill, an older
+# name: PROFANE_DECAY), though under 1.0 Profane Decay "instead applies a non-damaging Debuff that inflicts Decay over
+# Time" (line 1226), so it is one of the sources. Read (MEDIUM): Decay is an AMOUNT on the target, inflicted "per second"
+# by its sources (line 977 Contagion "Inflicts 1-47 Decay per second", 981 Profane Ritual "39-326.1 Decay per second")
+# and removed by a remover at its own rate (Soul Extraction, poe2db 1.0 (R53): "removes 334.5 Decay per second", "+334.5
+# Chaos damage per second if target has Decay" at its level 9: a remover's bonus runs while the target holds Decay).
+# Whether held Decay expires on its own: no source says (BEST JUDGMENT: it doesn't, a pool; RE-CHECK at 1.0). So while a
+# remover channels at R a second against sources inflicting I a second (each source's rate x the share of the fight
+# its debuff is up on the boss): the target holds Decay min(1, I / R) of the channel time once the pool banked before is
+# spent (the bank: I x the seconds before the remover starts, the walk-in), the whole channel while I >= R.
+# Sources' amounts (provisional, one table: DECAY_PER_SECOND_10, geometric between the note's ends, as cry_blood_10):
+# Contagion 1-47 at levels 1-20 (977), Profane Ritual 39-326.1 at 7-20 (981), Profane Decay half its 0.5 Chaos DoT,
+# 2.95-143.5 at 1-20 (R101-61, BEST JUDGMENT MEDIUM, RE-CHECK at 1.0). Not in the table (no number in the notes or poe2db
+# yet: 0 with a note, never a guess): Essence Drain, Herald of Chayula's hits (786), the Decay support (1104: GEMB1 holds
+# its numbers), the 12 Decay passives' "increased Decay inflicted" (824) and the Vaal Cultivation Orb's (485).
+DECAY_PER_SECOND_10 = {"Contagion": ((1, 1.0), (20, 47.0)), "Profane Ritual": ((7, 39.0), (20, 326.1)),
+                       PROFANE_DECAY: ((1, 2.95), (20, 143.5))}
+DECAY_ENTRY = "model-mech147-decay"
+
+
+def decay_per_second_10(name: str, level: float) -> float:
+    """(R10 MECH147) Decay a second skill `name` inflicts at gem `level` under 1.0 (DECAY_PER_SECOND_10; 0 if unknown)."""
+    ends = DECAY_PER_SECOND_10.get(name)
+    if not ends:
+        return 0.0
+    (lo, at_lo), (hi, at_hi) = ends
+    level = min(max(number(level) or hi, lo), hi)
+    return at_lo * (at_hi / at_lo) ** ((level - lo) / (hi - lo))
+
+
+def decay_on_target(sources: list[tuple[str, float, float]], remove: float, bank_seconds: float = 0.0,
+                    channel: float = 0.0) -> tuple[float, str]:
+    """(R10 MECH147) (the share of a Decay remover's channel time the boss holds Decay, how): `sources` [(name, Decay a
+    second, the share of the fight its debuff is on the boss)], `remove` the remover's Decay removed a second, the pool
+    banked over `bank_seconds` before it starts, `channel` the seconds it channels in all (0: steady state only). See the
+    note above."""
+    if not rules10.on():
+        return 0.0, "Decay is a 1.0 mechanic: none under the 0.5 rules"
+    inflict = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _, r, u in sources)
+    if inflict <= 0:
+        return 0.0, ("no Decay source of the build on the boss: 0 (sources the tool counts: "
+                     + ", ".join(DECAY_PER_SECOND_10) + "; others not yet numbered, said)")
+    if remove <= 0:
+        return 1.0, f"{inflict:,.1f} Decay a second inflicted and nothing removes it: held all fight"
+    steady = min(1.0, inflict / remove)
+    share = steady
+    if channel > 0 and steady < 1.0 and bank_seconds > 0:
+        lasts = inflict * bank_seconds / (remove - inflict)  # (the bank drains at R - I)
+        share = min(1.0, (min(lasts, channel) + steady * max(channel - lasts, 0.0)) / channel)
+    parts = "; ".join(f"{n} {r:,.1f}/s x {u:.0%}" for n, r, u in sources if r > 0)
+    return share, (f"{parts}: {inflict:,.1f} Decay a second against {remove:,.1f} removed: the boss holds Decay "
+                   f"{share:.0%} of the channel (steady {steady:.0%}"
+                   + (f"; {inflict * bank_seconds:,.0f} banked over {bank_seconds:g} s first" if bank_seconds > 0 else "")
+                   + "; held Decay taken not to expire: BEST JUDGMENT, RE-CHECK at 1.0)")

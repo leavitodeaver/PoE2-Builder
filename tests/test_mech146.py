@@ -314,7 +314,7 @@ def test_eternal_flame_iii_is_also_found_as_inferno():
     assert set(models.ETERNAL_FLAME_III_NAMES) == {"Eternal Flame III", "Inferno"}
     import inspect
     from builder.search import assumptions
-    assert "ETERNAL_FLAME_III_NAMES" in inspect.getsource(assumptions)
+    assert "eternal_flame_iii_names()" in inspect.getsource(assumptions)  # (MECH147: through renames10)
 
 
 def test_jagged_ground_i_lasts_8_s_and_ii_is_also_tectonic_ground_under_1_0(monkeypatch):

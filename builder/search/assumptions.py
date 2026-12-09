@@ -10422,7 +10422,7 @@ class Assumptions:
                 [e["text"] for e in source_lines], build.call("enemyResists"),
                 conditions_mod.boss_in_presence(build, None), main.name, forbidden)
             hand_mods, hand_notes = hand_mods + low_mods, hand_notes + low_notes
-        if main is not None and any(n in main_gems for n in models.ETERNAL_FLAME_III_NAMES):  # (MECH116; 1.0 Inferno)
+        if main is not None and any(n in main_gems for n in models.eternal_flame_iii_names()):  # (MECH116; 1.0 Inferno)
             ef_stats = build.call("stats", fields=models.ETERNAL_FLAME_FIELDS + models.STRONG_RANGE_FIELDS)
             ef_mods, ef_notes = models.eternal_flame_refresh(ef_stats, main.name, models.ailment_ranges(ef_stats),
                                                              forbidden)
@@ -10435,6 +10435,11 @@ class Assumptions:
                 number(own.get("PoisonDPS")), number(own.get("PoisonStacksMax")) or 1.0)
             hand_mods += [models.added_input("BlockPoison", block_poison)] if block_poison > 0 else []
             hand_notes += block_notes
+        bb_gain, bb_notes = models.bloodbarrier_10(  # (R10 MECH147, 1.0.0 line 216: into the one Corrupted Blood pool)
+            [e["text"] for e in source_lines], stats,
+            sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes))
+        hand_mods += [models.added_input("Bloodbarrier", bb_gain)] if bb_gain > 0 else []
+        hand_notes += bb_notes
         venom_texts = [e["text"] for e in source_lines if models.DEEP_VENOM.match(e["text"].strip())]
         if venom_texts:  # (MECH114: Deep Venom's extra Poison, which PoB leaves unapplied)
             venom_mods, venom_notes = models.deep_venom_model(
@@ -10679,6 +10684,11 @@ class Assumptions:
         group_mods, group_notes = self.poison_other_groups(stats, forbidden, limit)
         hand_mods, hand_notes = hand_mods + group_mods, hand_notes + group_notes
         limit, limit_how = models.build_poison_limit(number(stats.get("PoisonStacksMax")), hand_notes)
+        hand_mods, necro_notes, necro_limit = models.necrotic_poison_model(  # (R10 MECH147, 1.0.0 lines 538 / 548)
+            hand_mods, [e["text"] for e in source_lines], forbidden)
+        if necro_limit is not None:
+            limit, limit_how = necro_limit, "none: every Poison you inflict is Necrotic (Splinter of Lorrata, 1.0)"
+        hand_notes += necro_notes
         hand_mods, pool_notes = models.poison_pool_model(hand_mods, hand_notes, self.poison_base(main, stats),
                                                          limit, forbidden, limit_how)
         hand_notes += pool_notes

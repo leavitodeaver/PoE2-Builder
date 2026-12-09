@@ -137,3 +137,189 @@ def test_pob_scores_no_twisted_pact_dot_with_the_1_0_zero(engine):
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
+
+
+def _value(mods, name):
+    return next(m["value"] for m in mods if m["name"] == name) / 100
+
+
+def test_a_gas_clouds_necrotic_poison_is_outside_the_limit_under_1_0(monkeypatch):
+    """1.0.0 lines 548 / 549: a gas cloud's Poison is Necrotic: the headline's Poisons at the limit don't cut it, and it
+    pushes none of them out (0.5: cut, test_mech115)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods = [models.added_input("GasArrowCloud", 40.0)]
+    notes = [{"poison_pool": ("AddedGasArrowCloud", 40.0, 1.0)}]
+    out, rows = models.poison_pool_model(mods, notes, (100.0, 1.0, "main"), 1.0)
+    assert _value(out, "AddedGasArrowCloud") == pytest.approx(40.0) and rows == []
+    # a regular source beside it still shares the limit
+    mods2 = mods + [models.added_input("BlockPoison", 30.0)]
+    notes2 = notes + [{"poison_pool": ("AddedBlockPoison", 30.0, 1.0)}]
+    out, rows = models.poison_pool_model(mods2, notes2, (100.0, 1.0, "main"), 1.0)
+    assert _value(out, "AddedGasArrowCloud") == pytest.approx(40.0) and _value(out, "AddedBlockPoison") == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    out, _ = models.poison_pool_model(mods, notes, (100.0, 1.0, "main"), 1.0)
+    assert _value(out, "AddedGasArrowCloud") == pytest.approx(0.0)
+
+
+def test_splinter_of_lorrata_under_1_0_makes_every_poison_necrotic(monkeypatch):
+    """1.0.0 line 538: Splinter of Lorrata 'causes Poison you inflict to be Necrotic': PoB's limit lifted for every skill,
+    the pool unlimited, and Herald of Plague's spread 0 (Necrotic can't be Spread: poe2db 1.0, best judgment)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    old = "Any number of Poisons from this Weapon can affect a target at the same time"
+    for text in (old, "Poison you inflict is Necrotic", "Causes Poison you inflict to be Necrotic"):
+        assert models.all_poison_necrotic([text]), text
+    assert not models.all_poison_necrotic(["Targets can be affected by +1 of your Poisons at the same time"])
+    mods = [models.added_input("HeraldOfPlague", 25.0)]
+    out, notes, limit = models.necrotic_poison_model(mods, [old])
+    assert limit == float("inf") and _value(out, "AddedHeraldOfPlague") == 0.0
+    assert models.raw_mod("PoisonStacks", "OVERRIDE", models.NECROTIC_STACKS) in out
+    assert models.raw_mod("PoisonCanStack", "FLAG", 1) in out
+    assert "RE-CHECK" in notes[0]["basis"] and "+25.0" in notes[0]["basis"]
+    assert models.necrotic_poison_model(mods, ["something else"]) == (mods, [], None)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.necrotic_poison_model(mods, [old]) == (mods, [], None)  # (0.5: PoB's own weapon-only parse)
+
+
+def test_necrotic_poison_dps_is_base_magnitude_over_the_base_duration(monkeypatch):
+    """Plague Bearer's nova (line 1063) and other unscalable Necrotic sources: 20% of the hit a second for the base
+    Poison duration (4 s under 1.0), less the boss's Chaos resistance, every one acting."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    dps, how = models.necrotic_poison_dps(0.5, 10_000.0, 25.0)
+    assert dps == pytest.approx(0.5 * 10_000 * 0.2 * 4 * 0.75) and "outside the limit" in how
+    assert models.necrotic_poison_dps(0.0, 1.0)[0] == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.necrotic_poison_dps(1.0, 100.0)[0] == pytest.approx(100 * 0.2 * 2)
+
+
+def test_an_electrocute_rate_already_exists_for_innervate():
+    """GEM77's find (Innervate 1.0, line 1278) said no Electrocute rate exists: models.buildup_rate / immobilise_rate
+    already give the boss's Electrocutes a second from the build's buildup (MECH41); pinned here for GEM77's reader."""
+    stats = {"Speed": 4.0, "HitChance": 100, "ElectrocuteBuildupAvg": 10.0}
+    rate = models.buildup_rate(stats, "Electrocute")
+    assert rate == pytest.approx(1 / models.immobilise_period(stats, "Electrocute")) and rate > 0
+    assert models.immobilise_rate(stats, {"electrocute"})[0] == pytest.approx(rate)
+
+
+def test_corrupted_blood_held_on_average_follows_the_pool_phases():
+    """For Blood Boil (line 744) / Bloodbarrier's parry (217): the pool held over the fight (corrupted_blood_extra's
+    phases)."""
+    # no shield, inflicting slower than the damage: every point is removed at once: nothing held
+    assert models.corrupted_blood_held(100.0, 1000.0, 100_000.0, 0.0)[0] == pytest.approx(0.0)
+    # inflicting faster than the damage on a 100k Life boss: the pool climbs at 4000/s to its 50k cap
+    held, how = models.corrupted_blood_held(5000.0, 1000.0, 100_000.0, 0.0)
+    t = 100_000 / 2000  # (every Life point doubled)
+    area = 50_000 / 2 * 12.5 + 50_000 * (t - 12.5)
+    assert held == pytest.approx(area / t) and "held" in how
+    # a shield phase: banked linearly (100/s for 100 s = 10k), then drained at 900/s in the Life phase
+    held = models.corrupted_blood_held(100.0, 1000.0, 100_000.0, 100_000.0)[0]
+    bank, t_full = 10_000.0, 10_000 / 900
+    t_life = t_full + (100_000 - 2000 * t_full) / 1100
+    assert held == pytest.approx((bank / 2 * 100 + bank / 2 * t_full) / (100 + t_life))
+    assert models.corrupted_blood_held(0.0, 1.0, 1.0, 0.0)[0] == 0.0
+
+
+def test_bloodbarrier_under_1_0_inflicts_twice_your_life_a_block_into_the_one_pool(monkeypatch):
+    """1.0.0 line 216 (existing items affected): 200% of your maximum Life of Corrupted Blood a Block, at the boss's
+    blocked hits a second; its gain beside other sources is the pool's with all less without it; 0.5: nothing here."""
+    from builder.search import boss_hits, bosses, conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.5)
+    monkeypatch.setattr(bosses, "benefit_skill_time", lambda stats: 2.0)
+    pool = conditions.boss_pool(bosses.of({}).name)
+    share = bosses.life_share_of_pool(bosses.of({}).name)
+    stats = {"Life": 5000.0, "FullDPS": pool / 100}
+    old = "Inflict Corrupted Blood for 5 seconds on Block, dealing 50% of your maximum Life as Physical damage per second"
+    new = "Inflict Corrupted Blood equal to 200% of your maximum Life when you Block"
+    inflict = 0.25 * 2.0 * 5000.0
+    for text in (old, new):
+        gain, notes = models.bloodbarrier_10([text], stats)
+        assert notes[0]["cb_inflict"] == pytest.approx(inflict)
+        assert gain == pytest.approx(models.corrupted_blood_extra(inflict, pool / 100, pool * share, pool * (1 - share))[0])
+    beside, _ = models.bloodbarrier_10([new], stats, other_inflict=1000.0)
+    both = models.corrupted_blood_extra(inflict + 1000, pool / 100, pool * share, pool * (1 - share))[0]
+    alone = models.corrupted_blood_extra(1000.0, pool / 100, pool * share, pool * (1 - share))[0]
+    assert beside == pytest.approx(both - alone)
+    assert models.bloodbarrier_10(["nothing"], stats) == (0.0, [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.bloodbarrier_10([old], stats) == (0.0, [])
+
+
+def test_eternal_flame_iii_names_include_inferno():
+    """1.0.0 line 1243 (REL1 / GEM77 routing): Eternal Flame III's 1.0 name Inferno matches, through renames10 when
+    present."""
+    names = models.eternal_flame_iii_names()
+    assert "Eternal Flame III" in names and "Inferno" in names
+
+
+def test_thrashing_vines_lock_on_faster_with_cast_speed_under_1_0(monkeypatch):
+    """1.0.0 line 1001: the vines' 0.5 s lock-on interval scales with cast speed modifiers (x2 cast speed: 0.25 s);
+    0.5 keeps 0.5 s."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.vines_retarget(2.0, 1.0) == pytest.approx(0.25)
+    assert models.vines_retarget(1.0, 1.0) == pytest.approx(0.5)
+    assert models.vines_retarget(0.0, 1.0) == models.VINES_RETARGET
+    assert models.vines_hits_per_second(10.0, 100.0, 0.25) == pytest.approx(10.0)  # (a huge boss: every vine)
+    assert models.vines_hits_per_second(10.0, 0.0, 0.25) > models.vines_hits_per_second(10.0, 0.0, 0.5)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.vines_retarget(2.0, 1.0) == models.VINES_RETARGET
+
+
+def test_grim_pillars_make_5_crystals_for_creeping_chill_under_1_0(monkeypatch):
+    """1.0.0 line 1042 (routed from MECHBB1): Grim Pillars creates 5 pillars (was 8): Creeping Chill's crystals a use."""
+    from builder.search import conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert conditions.CREEPING_CRYSTALS.get("Grim Pillars", 1) == 5
+    assert conditions.CREEPING_CRYSTALS.get("Frozen Locus", 1) == 1
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert conditions.CREEPING_CRYSTALS.get("Grim Pillars", 1) == 8
+
+
+def test_evidence_publishes_the_bosss_poisoned_share():
+    """MECHBB1's ask: build.ailment_uptimes carries "Poisoned" (the Poisoned box's own share function)."""
+    import inspect
+
+    from builder.search import conditions
+
+    src = inspect.getsource(conditions)
+    assert '"Poisoned": _ailment_share("Poison")(stats)' in src
+
+
+def test_a_trap_thrown_reads_the_builds_trap_skills_use_rates():
+    """NEWS1's find (conditions.event_rates): "when you throw a Trap" reads the build's trap skills (type Trapped, or a
+    gem tagged Trap), on their own use rates; none: 0, said."""
+    from builder.search import conditions
+
+    texts = ["Gain Arcane Surge when you throw a Trap"]
+    groups = [{"index": 2, "gems": [{"name": "Poison Trap"}]}]
+    gems = {"Poison Trap": {"tags": ["Trap", "Chaos"], "skillTypes": []}}
+    rates = conditions.event_rates(groups, gems, "Spark", {"Spell"}, 2.0,
+                                   lambda idx: [{"index": 2, "cooldown": 4.0}], texts)
+    assert rates["Trapped"][0] == pytest.approx(0.25) and "Poison Trap" in rates["Trapped"][1]
+    none = conditions.event_rates([], {}, "Spark", {"Spell"}, 2.0, lambda idx: [], texts)
+    assert none["Trapped"] == (0.0, "no Trap skill in the build's enabled groups: 0")
+    main = conditions.event_rates([], {}, "Fire Trap", {"Trapped"}, 1.5, lambda idx: [], texts)
+    assert main["Trapped"][0] == 1.5
+    assert conditions.EVENT_WORDS["Trapped"].search("when your Traps are thrown")
+    assert not conditions._event_kind_of({"tagString": "Trappable, Spell"}, "Trapped")
+
+
+def test_decay_on_the_boss_for_a_remover_follows_the_sources_rates(monkeypatch):
+    """Row 545 (NEWD1's Soul Extraction): Decay inflicted a second by the build's sources against the remover's rate;
+    the note's numbers per level; 0.5: no Decay."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.decay_per_second_10("Contagion", 20) == pytest.approx(47.0)
+    assert models.decay_per_second_10("Contagion", 1) == pytest.approx(1.0)
+    assert models.decay_per_second_10("Profane Ritual", 7) == pytest.approx(39.0)
+    assert models.decay_per_second_10("Essence Drain", 20) == 0.0  # (no number yet: 0, said)
+    share, how = models.decay_on_target([("Profane Ritual", 326.1, 0.5)], 334.5)
+    assert share == pytest.approx(326.1 * 0.5 / 334.5) and "RE-CHECK" in how
+    assert models.decay_on_target([("Profane Ritual", 326.1, 1.0), ("Contagion", 47.0, 1.0)], 334.5)[0] == 1.0
+    # a bank from the walk-in covers the start of the channel
+    banked = models.decay_on_target([("Contagion", 47.0, 1.0)], 334.5, bank_seconds=10.0, channel=20.0)[0]
+    lasts = 470.0 / (334.5 - 47.0)
+    assert banked == pytest.approx((lasts + 47 / 334.5 * (20 - lasts)) / 20)
+    assert models.decay_on_target([], 334.5)[0] == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.decay_on_target([("Contagion", 47.0, 1.0)], 334.5)[0] == 0.0
