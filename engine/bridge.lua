@@ -4452,18 +4452,12 @@ function bridge.installBeastDamage10()
 end
 
 -- The 1.0 rules switch in Lua (builder/rules10.py on()): true unless POE2_RULES is "0.5". Reads REL1's / MECHB118's
--- shared accessor when the train brings it (bridge.rules10On / rules10_on), else the variable itself.
+-- shared accessor (rules10_on; TRAIN 172: the train brings it, so the old read of the variable itself is gone, A65-12 (b)).
 function bridge.rules10Live()
 	if bridge.rules10Override ~= nil then
 		return bridge.rules10Override
 	end
-	if type(bridge.rules10On) == "function" then
-		return bridge.rules10On()
-	end
-	if type(rules10_on) == "function" then
-		return rules10_on()
-	end
-	return (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
+	return rules10_on()
 end
 
 -- (BEAST13) Tests and rows: args.rules "0.5" / "1.0" holds this engine's reading of bridge.rules10Live (nil: the
@@ -4594,7 +4588,7 @@ local function installDerived()
 	-- never_shock (SkillStatMap: flag CannotShock), so under 1.0 the skill's OWN CannotShock flags (source "Skill:<id>")
 	-- are dropped from its mod list after PoB builds it; the build's other Cannot Shock lines (items, the tree) stay.
 	-- Its 400% more chance to Shock: models.galvanic_rounds_1_0. Reads the 1.0 switch as setImpale does (REL1's
-	-- rules10_on() when present, else POE2_RULES).
+	-- rules10_on(); TRAIN 172: the fallback read of POE2_RULES itself dropped, A65-12 (b)).
 	do  -- (inside installDerived: the bridge's main chunk is at Lua's 200-local limit)
 		local REGAINED_10 = { ShockburstRoundsPlayer = { CannotShock = true } }
 		local calcs = require("Modules.CalcBase")
@@ -4608,8 +4602,7 @@ local function installDerived()
 				if not drop or not activeSkill.skillModList then
 					return
 				end
-				if not ((type(rules10_on) == "function" and rules10_on())
-						or (type(rules10_on) ~= "function" and (os.getenv("POE2_RULES") or "1.0"):gsub("%s", "") ~= "0.5")) then
+				if not rules10_on() then
 					return
 				end
 				local list, own = activeSkill.skillModList, "Skill:" .. effect.id
