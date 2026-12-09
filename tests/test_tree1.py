@@ -42,28 +42,29 @@ def test_1_0_melancholy_craft_gives_large_radius_and_its_small_passive_reduction
     assert rares.radius_craft_label() == "Very Large"
 
 
-def test_1_0_small_passive_penalty_is_a_quarter_of_the_small_passives_and_never_counted_twice():
-    """(1.0.0 line 1520) The penalty is 25% of what the allocated Small Passives in the radius give (the score with the line
-    dropped less the score with "grant nothing"), only when PoB scores the reduction line as nothing; none without it."""
+def test_1_0_small_passive_penalty_is_a_quarter_of_the_non_attribute_small_passives_and_never_counted_twice():
+    """(1.0.0 line 1520; RESEARCH101 R101-28) The penalty is what PoB's mirror "25% increased Effect of Small Passive Skills
+    in Radius" adds (PoB scales only non-attribute Small Passives with it, as the game's definition reads), only when PoB
+    scores the reduction line as nothing; none without it."""
     line = module.MELANCHOLY_10_LINES[1]
     raw = "Rarity: Rare\nOptimizer Jewel\nTime-Lost Sapphire\nUpgrades Radius to Large\n" + line
+    assert module.SMALL_MIRROR_LINE == "25% increased Effect of Small Passive Skills in Radius"
 
     def fake(scores):
         def item_deltas(cases):
             out = []
             for case in cases:
                 text = case["raw"]
-                key = "nothing" if module.SMALL_NOTHING_LINE in text else ("held" if line in text else "dropped")
+                key = "mirror" if module.SMALL_MIRROR_LINE in text else ("held" if line in text else "dropped")
                 out.append((scores[key], {}))
             return out
         return SimpleNamespace(build=SimpleNamespace(item_deltas=item_deltas))
 
-    ignored = fake({"held": 100.0, "dropped": 100.0, "nothing": 60.0})
+    ignored = fake({"held": 100.0, "dropped": 100.0, "mirror": 110.0})
     assert abs(module.Jewels.small_passive_penalty(ignored, "Jewel 1", raw) - 10.0) < 1e-9
-    read = fake({"held": 90.0, "dropped": 100.0, "nothing": 60.0})  # (a PoB that reads the line: already scored)
+    read = fake({"held": 90.0, "dropped": 100.0, "mirror": 110.0})  # (a PoB that reads the line: already scored)
     assert module.Jewels.small_passive_penalty(read, "Jewel 1", raw) == 0.0
     assert module.Jewels.small_passive_penalty(ignored, "Jewel 1", raw.replace("\n" + line, "")) == 0.0
-
 
 def test_1_0_the_adorned_rolls_stop_at_127(monkeypatch):
     """(1.0.0 line 503, WRONG-OFFER) The Adorned's magic-jewel line rolls 13-127% in 1.0 (was 0-150%): no 130% offer; the
