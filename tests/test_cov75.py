@@ -188,7 +188,7 @@ CHANGES_1_0_C = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line)
     "Killjoy": ("+(30-50) to maximum Life", "(70-100)% increased Evasion and Energy Shield"),
     "Meginord's Girdle": ("+(10-15)%", "+(30-45)% to Cold Resistance"),
     "Midnight Braid": ("+(5-10)%", "+(10-15)% to all Elemental Resistances"),
-    "Myris Uxor": ("Culling Strike Threshold", None),
+    "Myris Uxor": (chr(10) + "100% increased Culling Strike Threshold", None),  # (its own line; 1.0's Executioner names it)
     "Redemption": ("every (2-3) times", "every (1-2) times"),
     "Runeseeker's Call": ("200% increased effect of Socketed Runes", "100% increased effect of Socketed Runes"),
     "The Brass Dome": ("-(5-1)%", "-(10-5)% to all Maximum Elemental Resistances"),
@@ -508,3 +508,41 @@ def test_the_two_trap_uniques_are_offered_under_the_1_0_preview_only():
     assert not plain & {"Rune Gear", "Miracle Apparatus"}  # (0.5 / switch off: not there)
     names = [u["name"] for u in data.uniques]
     assert names.count("Rune Gear") == 1 and names.count("Miracle Apparatus") == 1  # (one copy, with the switch on)
+
+
+# --- MECHAB1's FOR COV75 (the manager 8 Dec 23:05): each 1.0 line against mecha2.py's regex (r10-mecha2, copied) ------
+MECHAB1_READERS = {
+    "Radiant Grief": [r"Increases and Reductions to Light Radius also apply to Ignite Magnitude",  # LIGHT_RADIUS_IGNITE_LINE
+                      r"Grants Skill: Level (\d+) Radiance\b"],  # RADIANCE_LINE
+    "Myris Uxor": [r"\b(?:grants?|you have)(?: the)? Executioner\b"],  # EXECUTIONER_LINE
+    "The Sentry": [r"Ignites deal Damage (\d+)% faster per Ignite you have inflicted Recently, up to (?:a maximum of )?(\d+)%"],
+    "Birth of Fury": [r"Grants Skill: Level (\d+) Flamewalker\b"],  # FLAMEWALKER_SKILL_LINE
+    "Thunderstep": [r"Skills which leap into the air Trigger Thunderous Impact when you land"],  # THUNDEROUS_IMPACT_LINE
+    "Empire's Grasp": [r"(?:Inflict|grants?) Sundered Armour (?:when you|on) Knock(?:ing)? ?Back"],  # KNOCKBACK_SUNDER_LINE
+}
+
+
+@pytest.mark.parametrize("name", sorted(MECHAB1_READERS))
+def test_mechab1s_lines_are_in_the_1_0_text_only(name, monkeypatch):
+    import re
+    lines10, lines05 = _resolved(_raws(monkeypatch, None)[name]), _resolved(_raws(monkeypatch, "0.5")[name])
+    for pattern in MECHAB1_READERS[name]:
+        assert any(re.search(pattern, line, re.I) for line in lines10), (name, pattern)
+        assert not any(re.search(pattern, line, re.I) for line in lines05), (name, pattern)
+
+
+def test_the_1_0_texts_drop_what_mechab1_names(monkeypatch):
+    raws = _raws(monkeypatch, None)
+    assert "Ignited as though dealt" not in raws["Radiant Grief"] and "+(30-50) to maximum Life" in raws["Radiant Grief"]
+    assert "Drop Ignited Ground while moving" not in raws["Birth of Fury"]
+    assert "Low Life" in next(l for l in raws["Myris Uxor"].splitlines() if "Executioner" in l)
+    assert "(80-100)% increased Evasion Rating" in raws["Thunderstep"]
+
+
+def test_thunderstep_is_offered_again_under_1_0_only(monkeypatch):
+    from builder.search import context
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert "Thunderstep" not in context.gone_uniques() and "Forbidden Gaze" in context.gone_uniques()
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "Thunderstep" in context.gone_uniques()
