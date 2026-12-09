@@ -410,7 +410,8 @@
     drained ~47% of the fight, and the search picked Hourglass for it. Counted from each what-if's own output in the
     bridge (DERIVED.owndot, an added source <= 0): TotalDot x (min(1, Duration x PoB's Speed) - 1) (a trap / mine: its
     throwing / laying speed), so the search sees the cut while it weighs Hourglass. MEDIUM: PoB's Duration taken as the
-    DoT's; the first use's ramp-in and a cooldown's stored use not counted. Ailments untouched.
+    DoT's (checked: no PoB skill holds both secondary_skill_effect_duration and a *_per_minute DoT stat: a scan of
+    Data/Skills act_dex / act_int / act_str, 361 skills, 9 Dec); the first use's ramp-in and a cooldown's stored use not counted. Ailments untouched.
   sources: ["builder/search/models.py (own_dot_uptime_mods)", "builder/search/assumptions.py (the own-DoT block after Herald of Ash)",
             "engine/bridge.lua (DERIVED.owndot)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (6128-6180)"]
   test_in_game: "Cast Essence Drain with Hourglass on a boss dummy and time how long the drain stays on it between casts."
