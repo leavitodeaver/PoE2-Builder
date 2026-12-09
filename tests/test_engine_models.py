@@ -1135,11 +1135,17 @@ def test_a_meta_kick_takes_the_meta_group_out_and_the_meta_steps_rechoose_it_in_
     assert not boneshatter(require={"skills": ["Cast on Dodge"]}).meta_kickable()
 
 
-def test_spirit_vessel_gets_the_best_shapeshift_skills_then_supports(engine):
+def test_spirit_vessel_gets_the_best_shapeshift_skills_then_supports(engine, monkeypatch):
     """gems.spirit_vessel_round: Forgotten Warden's empty Spirit Vessel group is a granted group the granted metas step
     fills, with Bear, Werewolf or Wyvern skills one at a time while the score rises, then supports; the group counts in
-    Full DPS, and the skills its companion uses aren't buttons."""
+    Full DPS, and the skills its companion uses aren't buttons.
+    (SEARCH71) Pinned to POE2_SEARCH_NAMED_MAIN_SHARE off: the request NAMES Boneshatter, and the companion's damage isn't
+    Boneshatter's, so under THE USER's named-main rule (9 Dec) a companion outdamaging the bare main is refused; this test
+    reads the vessel's mechanics, not that rule (POE2T16949 on 39cc2c893: the round kept nothing)."""
+    from builder.search import involvement
     from builder.search.models import SPIRIT_VESSEL, SPIRIT_VESSEL_TYPES
+
+    monkeypatch.setattr(involvement, "NAMED_MAIN_SHARE", False)
 
     payload = make_payload(BuildRequest(main_skill="Boneshatter"))
     payload["unique_prices"] = {"Forgotten Warden": [2.0, 50]}
