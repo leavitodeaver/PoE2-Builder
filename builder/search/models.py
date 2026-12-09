@@ -27432,14 +27432,10 @@ BITTER_RUNE_RADIUS = 1.5
 POISON_VS_SLOWED = re.compile(r"^(\d+(?:\.\d+)?)% increased Duration of Poisons you inflict against Slowed Enemies$", re.I)
 
 
-def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,
-                          corpse_note: str = "", texts: list[str] | None = None,
-                          boss_stats: dict | None = None) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Bitter Dead's rune Slow on the boss at its share of the fight (the note above). `value`: the
-    stat (-20); `per_use`: Corpses a cast transforms; `uses`: casts a second; `corpses`: Corpses a second the fight
-    has; `users`: the build's corpse skills sharing them."""
-    if value >= 0:
-        return [], []
+def bitter_rune_up(per_use: float, uses: float, corpses: float, users: int,
+                   boss_stats: dict | None = None) -> tuple[float, float, str]:
+    """(the share of the fight a Bitter Dead rune holds the boss, runes a second, how the boss stays): runes a second =
+    min(casts x Corpses a cast, its share of the fight's Corpses); up = min(1, runes x 10 s) x the boss's stay share."""
     share = corpses / max(users, 1)
     runes = min(uses * max(per_use, 1.0), share)
     up = min(1.0, runes * BITTER_RUNE_SECONDS)
@@ -27450,6 +27446,44 @@ def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: s
         if rune_stay < 1.0:
             stay_how = f"the boss inside {rune_stay:.0%}: {rune_stay_how}; row the boss still: {up:.0%}"
             up *= rune_stay
+    return up, runes, stay_how
+
+
+# (COV76-V9, the manager 9 Dec 01:55: an OVERCOUNT) Bitter Dead's Rune set is a ground damage over time
+# (BitterDeadRuneAuraPlayer base_cold_damage_to_deal_per_minute) that can't stack (no DotCanStack in PoB's data), and PoB
+# gives such a skill its whole TotalDotInstance whatever its use rate (CalcOffence 6174-6180: only DotCanStack skills
+# multiply by Speed x Duration, 6128-6139), so a Bitter Dead scored on its Rune set with no Corpse (a lone boss: 0 casts a
+# second from corpse_model) kept its full DoT. The rune hurts the boss only while it stands in one: the same share of
+# the fight as its Slow (bitter_rune_up), so the Rune set's damage goes x that share (a MORE of (up - 1) x 100 on that
+# set only, the bridge's BridgeStatSet condition). MEDIUM-LOW, as the Slow's reading.
+BITTER_DOT_ENTRY = "model-cov76-bitter-rune-dot-uptime"
+BITTER_RUNE_SET = "Rune"
+
+
+def bitter_rune_dot_mods(up: float, how: str = "") -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Bitter Dead's Rune set damage x the rune's share of the fight `up` (the note above)."""
+    up = min(max(number(up), 0.0), 1.0)
+    label = "Bitter Dead's rune damage at the share of the fight the boss stands in one*"
+    note = {"label": label, "value": f"x{up:.2f}", "confidence": "MEDIUM-LOW", "entry": BITTER_DOT_ENTRY,
+            "basis": ("PoB gives a non-stacking ground DoT its whole damage whatever the casts a second; the rune "
+                      f"is under the boss {up:.0%} of the fight" + (f" ({how})" if how else "")
+                      + ": its damage scaled to that"),
+            "play": "Recast Bitter Dead on Corpses near the boss as its rune runs out (10 s); with no Corpse it adds nothing."}
+    if up >= 1.0:
+        return [], [note]
+    return [line("1% more Damage", (up - 1.0) * 100.0, skill=BITTER_DEAD, sets=[BITTER_RUNE_SET],
+                 tag=BITTER_DOT_ENTRY)], [note]
+
+
+def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,
+                          corpse_note: str = "", texts: list[str] | None = None,
+                          boss_stats: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Bitter Dead's rune Slow on the boss at its share of the fight (the note above). `value`: the
+    stat (-20); `per_use`: Corpses a cast transforms; `uses`: casts a second; `corpses`: Corpses a second the fight
+    has; `users`: the build's corpse skills sharing them."""
+    if value >= 0:
+        return [], []
+    up, runes, stay_how = bitter_rune_up(per_use, uses, corpses, users, boss_stats)
     label = "Bitter Dead's rune Slows the boss*"
     basis = (f"Bitter Dead's runes Slow enemies in them {-value:g}% ({BITTER_RUNE_SECONDS:g} s each, one per Corpse "
              f"transformed): {uses:.3f} casts a second ({uses_how}) x up to {per_use:g} Corpses, its share of "

@@ -17169,14 +17169,16 @@ class Assumptions:
         kill = bosses_mod.kill_stats(boss)
         names = {s.get("name") for s in build.call("activeSkills")["skills"] if not s.get("disabled")} - {None}
         users = sum(1 for n in names if set(models.CORPSE_TYPES) & set(skill_types_of(build.ctx, n)))
-        return models.bitter_rune_slow_mods(number(own.get(models.BITTER_RUNE_STAT)),
-                                            number(own.get(models.BITTER_CORPSES_STAT)),
-                                            *self.side_uses(models.BITTER_DEAD, bitter.get("group"), main),
-                                            models.corpse_supply(names, kill), max(users, 1),
-                                            models.add_corpses_note(kill),
-                                            [e["text"] for e in build.call("sourceLines")["lines"]],
-                                            # (MECHD21: the one rule; the boss and the build's hold on it)
-                                            bosses_mod.held_boss(build))
+        uses, uses_how = self.side_uses(models.BITTER_DEAD, bitter.get("group"), main)
+        per_use, corpses = number(own.get(models.BITTER_CORPSES_STAT)), models.corpse_supply(names, kill)
+        held = bosses_mod.held_boss(build)  # (MECHD21: the one rule; the boss and the build's hold on it)
+        mods, notes = models.bitter_rune_slow_mods(number(own.get(models.BITTER_RUNE_STAT)), per_use, uses, uses_how,
+                                                   corpses, max(users, 1), models.add_corpses_note(kill),
+                                                   [e["text"] for e in build.call("sourceLines")["lines"]], held)
+        # (COV76-V9: the Rune set's non-stacking DoT at the rune's share of the fight; PoB keeps it whole at 0 casts)
+        up, runes, stay_how = models.bitter_rune_up(per_use, uses, corpses, max(users, 1), held)
+        dot_mods, dot_notes = models.bitter_rune_dot_mods(up, f"{runes:.3f} runes a second, {stay_how}")
+        return mods + dot_mods, notes + dot_notes
 
     def mechd_extra_income(self, main: str | None) -> list[dict]:
         """(MECHD17) build.extra_income (recovery.extra_income, MECHC94) with MECH-D's sources: Mana Drain's Mana Leech

@@ -374,3 +374,22 @@
     The same stat's _if_multiple_projectiles form on grenades is GEM35's spread model (model-gem35-grenades-a-throw).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (MPSVaalHumanoidCannonNapalmMiniBlob, FarudinWarlockBugRend)"]
   status: proposed
+
+- id: model-cov76-bitter-rune-dot-uptime
+  title: "Bitter Dead's Rune set (a non-stacking ground DoT) at the share of the fight its rune holds the boss, not PoB's whole DoT at any cast rate (COV76-V9)"
+  kind: model
+  model: bitter_rune_dot
+  skill: [Bitter Dead]
+  confidence: MEDIUM-LOW
+  notes: >-
+    COV76-V9 (the manager 9 Dec 01:55; an OVERCOUNT). BitterDeadRuneAuraPlayer deals Cold damage over time
+    (base_cold_damage_to_deal_per_minute) with no DotCanStack in PoB's data (checked: PoB Data/Skills BitterDeadPlayer, its
+    Rune set), and PoB's CalcOffence 6174-6180 gives such a skill TotalDot = TotalDotInstance whatever its Speed (only
+    DotCanStack skills multiply by Speed x Duration, 6128-6139). So a Bitter Dead scored on its Rune set kept its whole
+    DoT with 0 casts a second (no Corpse on a lone boss: corpse_model; COVP1's probe POE2T12504 read 121.75 DoT DPS from
+    that set). models.bitter_rune_dot_mods: a MORE of (up - 1) x 100 on the Rune set only, up = models.bitter_rune_up
+    (MECHD18's rune share for its Slow: min(1, runes a second x 10 s) x the boss's stay, MECHD21). No Corpse: x0.
+    Real PoB: PENDING (the probe that the score takes that set's TotalDot).
+  sources: ["builder/search/models.py (bitter_rune_up, bitter_rune_dot_mods)", "builder/search/assumptions.py (bitter_rune_slow)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (6128-6180)"]
+  status: proposed

@@ -134,3 +134,14 @@ def test_vine_arrow_and_toxic_growth_make_one_object_a_projectile():
     assert models.instances_per_press({"name": "Gas Grenade", "projectileCount": 1})[0] == 1.0
     row = {"name": "Toxic Growth", "duration": 4.0, "instanceLimit": 20, "projectileCount": 5}
     assert models.duration_press_rate(row, 3.0)[0] == pytest.approx(20 / (5 * 4))
+
+
+def test_bitter_dead_rune_dot_goes_with_its_uptime():
+    """COV76-V9: PoB keeps a non-stacking DoT whole at any cast rate; the Rune set goes x the rune's share."""
+    mods, notes = models.bitter_rune_dot_mods(0.0)
+    assert mods[0]["scale"] == pytest.approx(-100.0) and mods[0]["statSets"] == ["Rune"] and notes[0]["value"] == "x0.00"
+    mods, _ = models.bitter_rune_dot_mods(0.25)
+    assert mods[0]["scale"] == pytest.approx(-75.0) and mods[0].get("skill") == "Bitter Dead"
+    assert models.bitter_rune_dot_mods(1.0)[0] == []
+    up, runes, _ = models.bitter_rune_up(3, 0.05, 0.04, 2)
+    assert runes == pytest.approx(0.02) and up == pytest.approx(0.2)
