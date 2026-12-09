@@ -9817,6 +9817,12 @@ class Assumptions:
                        or {}).get("levelStats") or {}  # (GEM60: the main group's copy first, MECH-B's main_row)
                 per_spike = number(got.get(models.EARTHSHATTER_SPIKE_STAT))
                 det_limit, det_seconds = self.earthshatter_limit(group, texts)
+            elif main.name == models.RAPID_ASSAULT and rules10.on():  # (R10 MECHBB2, 1.0.0 line 1736: Limit lines)
+                ra_base = models.DETONATED_SETS[main.name][2]
+                det_limit = self.stat_limit(main.name, models.RAPID_ASSAULT_LIMIT_STAT, ra_base, texts, main.group)
+                if det_limit != ra_base:
+                    det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 line "
+                               f"1736: limit modifiers now reach it; {ra_base:g} without)")
             elif main.name in models.LIMIT_SET:  # (GEM39: the build's own Limit and duration, COV55's fixed-Limit list)
                 _, _, base_limit, base_seconds, _ = models.DETONATED_SETS[main.name]
                 det_limit, det_seconds = self.set_limit_and_duration(group, sets, models.LIMIT_SET[main.name],

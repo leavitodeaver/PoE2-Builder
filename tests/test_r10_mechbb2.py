@@ -141,3 +141,27 @@ def test_gem_damage_gates(rules10, monkeypatch):
 def test_gem_damage_the_05_path(rules05):
     assert models.gem_damage_1_0(Skill("Firestorm", group=2)) == ([], [])
     assert models.gem_damage_1_0(Skill("Skeletal Brute", group=4)) == ([], [])
+
+
+# ---- 1.0.0 line 1736: Rapid Assault takes Limit modifiers ----
+
+def test_1736_rapid_assaults_limit_reads_the_builds_sources():
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    class FakeBuild:
+        ctx = SimpleNamespace(gems={"Rapid Assault": {"skillTypes": ["Attack", "Melee", "Spear"]}})
+
+        def call(self, what, **_):
+            return {"skills": [{"name": "Rapid Assault", "group": 3,
+                                "levelStats": {models.RAPID_ASSAULT_LIMIT_STAT: 5},
+                                "supportStats": {"base_limit_+": 1}}]}
+
+    fake = SimpleNamespace(build=FakeBuild())
+    limit = Assumptions.stat_limit(fake, models.RAPID_ASSAULT, models.RAPID_ASSAULT_LIMIT_STAT,
+                                   models.DETONATED_SETS[models.RAPID_ASSAULT][2], ["Skills have +1 to Limit"], 3)
+    assert limit == 7
+    # the share set off rises with it where uses x 30 s passed 5
+    assert models.detonated_share(models.RAPID_ASSAULT, 1.0, 0.1, limit=7) > models.detonated_share(
+        models.RAPID_ASSAULT, 1.0, 0.1)

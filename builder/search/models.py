@@ -14902,6 +14902,13 @@ GAS_GRENADE_CLOUD_INPUT = "GasGrenadeCloud"  # (its added Poison: the bridge's L
 # (POE2T7318: 12.0 s, 6.0 s with Overabundance I). None: the scored set. Rapid Assault and Stormblast Bolts aren't
 # Limit skills (COV55's limit_table): their table values stay.
 LIMIT_SET = {"Storm Lance": "Projectile", "Gas Grenade": "Poison Cloud", "Gas Arrow": "Poison Cloud", "Forge Hammer": None}
+# 1.0 (R10 MECHBB2; 1.0.0 line 1736, an UNDERCOUNT before: "Fixed a bug where Rapid Assault was unaffected by limit
+# modifiers"): its stuck spearheads' Limit (rapid_assault_attached_spear_limit 5, RapidAssaultFinalHitPlayer, PoB
+# act_dex.lua) takes the build's Limit sources under 1.0, as Earthshatter's and the storms' (Assumptions.stat_limit:
+# Overabundance's base_limit_+ / double Limit, the Storm support's for Storm skills, the "+N to Limit" lines that reach
+# its types); 0.5: the table's 5 (the bug).
+RAPID_ASSAULT = "Rapid Assault"
+RAPID_ASSAULT_LIMIT_STAT = "rapid_assault_attached_spear_limit"
 # (GEM40; COV56's calibration O3, example build 13 Earthshatter: an OVERCOUNT) aftershock_model's DPS line (the slam's
 # hits a use, 1 + its summed Aftershock chance) is skill-wide, so it sits on the set-off part's row too, and the mix
 # above took the shattered spikes x1.25 on a 25% Aftershock build. The game: KeywordPopups Aftershock (26650308): "If not
