@@ -1545,9 +1545,9 @@ def test_coat_of_reds_bleed_on_you_reads_the_bosss_landed_physical_hits():
     rate = 0.25 * boss_hits.land_share(stats) / 0.7 * physical
     bleeding = 1 - math.exp(-rate * 5)
     mean = boss_hits.mean_hits("Arbiter of Ash")["Physical"]
-    assert taken == pytest.approx(bleeding * 0.15 * mean)
+    assert taken == pytest.approx(bleeding * boss_hits.bleed_share() * mean)
     assert "Without it: 0" in notes[0]["basis"] and "the cautious side" in notes[0]["basis"]
-    assert f"{bleeding * 0.15 * boss_hits.hit_sizes('Arbiter of Ash')['Physical']:,.0f}" in notes[0]["basis"]  # (biggest)
+    assert f"{bleeding * boss_hits.bleed_share() * boss_hits.hit_sizes('Arbiter of Ash')['Physical']:,.0f}" in notes[0]["basis"]  # (biggest)
     moving = boss_hits.self_bleed([line], {**stats, "_rolling": 0.5})[0]
     assert moving == pytest.approx(taken * 1.5)
     assert "Life only" in notes[0]["basis"]  # (Bleeding bypasses Energy Shield: objective.self_bleed_taken)

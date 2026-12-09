@@ -947,7 +947,22 @@ def deflect_kept(stats: dict, what: str) -> tuple[float, str]:
 # share, Life costs in the Life refill (Assumptions), at PoB's PhysicalTakenDotMult. (Before this, turn 1 of MECHC32
 # put it on PoB as Physical degen, labelled LOW for ES builds.)
 SELF_BLEED = re.compile(r"^(\d+(?:\.\d+)?)% chance to be inflicted with Bleeding when Hit$", re.I)
-BLEED_SECONDS, BLEED_SHARE_PER_SECOND, BLEED_MOVING_MORE = 5.0, 0.15, 1.0
+BLEED_SECONDS, BLEED_SHARE_PER_SECOND, BLEED_MOVING_MORE = 5.0, 0.15, 1.0  # (0.5's magnitude; bleed_share() picks)
+# (R10 MECHD22, 1.0.0 line 550, UNDERCOUNT of the boss's Bleed on you) "The base Magnitude of Bleeding is now Physical
+# damage per second equal to 30% of the Pre-mitigation Physical damage of the Hit that inflicted it (previously 15%)".
+# The line names no side, so it is read for every Bleed, the boss's on you included (MEDIUM, best judgment: the next line,
+# 551, scopes ITS change "on Monsters" and says "Players and Minions are not affected", so 550, unscoped, is taken as
+# global; RE-CHECK at 1.0: KeywordPopups Bleeding's text in the 11 Dec export, scratch/manager/r10/recheck/MECHD22.md).
+# The length on you stays BLEED_SECONDS (5 s): line 551 lengthens it on Monsters only. Row: the 0.5 reading (15%).
+BLEED_SHARE_PER_SECOND_10 = 0.30
+
+
+def bleed_share() -> float:
+    """The base Magnitude of a Bleed on you, its hit's Physical damage a second: 30% under the 1.0 rules (1.0.0 line
+    550), 15% under 0.5's (POE2_RULES=0.5)."""
+    from builder import rules10
+
+    return BLEED_SHARE_PER_SECOND_10 if rules10.on() else BLEED_SHARE_PER_SECOND
 SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "DeflectChance", "EnergyShield")
 
 
@@ -1038,7 +1053,7 @@ def self_bleed(texts: list[str], stats: dict, flask_uses: tuple[float, str] | No
         return 1 - math.exp(-r * seconds) if r > 0 else 0.0
 
     def dot(hit: float, r: float = rate) -> float:
-        return bleeding_at(r) * BLEED_SHARE_PER_SECOND * hit * (1 + BLEED_MOVING_MORE * moving)
+        return bleeding_at(r) * bleed_share() * hit * (1 + BLEED_MOVING_MORE * moving)
 
     bleeding = bleeding_at(rate)
     taken, harsh = dot(mean), dot(big)
@@ -1057,7 +1072,7 @@ def self_bleed(texts: list[str], stats: dict, flask_uses: tuple[float, str] | No
                  + (f"{length:.2f} s each (Remove Bleeding when you use a Life Flask: {number(flask_uses[0]):.3f} uses/s, "
                     f"{flask_uses[1]}; each Bleed lasts to the next use or {BLEED_SECONDS:g} s, MEDIUM-LOW; without it "
                     f"Bleeding {bleeding_at(rate, BLEED_SECONDS):.0%})" if removes else f"{BLEED_SECONDS:g} s each")
-                 + f", so Bleeding {bleeding:.0%} of the fight; {BLEED_SHARE_PER_SECOND:.0%} of the "
+                 + f", so Bleeding {bleeding:.0%} of the fight; {bleed_share():.0%} of the "
                  f"boss's average Physical hit ({mean:,.0f}) a second" + (f", x2 for the {moving:.0%} of the fight you move"
                                                                         if moving else
                                                                         " (standing while attacking; x2 while you move)")
@@ -2579,7 +2594,7 @@ def _ailment_on_you(stats: dict, ailment: str, texts: list[str], cadence: str, d
     if ailment == "Ignite":
         dps = IGNITE_SHARE_PER_SECOND * mean_hits(name).get("Fire", 0.0)
     elif ailment == "Bleed":
-        dps = BLEED_SHARE_PER_SECOND * mean_hits(name).get("Physical", 0.0)
+        dps = bleed_share() * mean_hits(name).get("Physical", 0.0)
     effect = 0.0
     if ailment == "Shock":
         effect = SHOCK_ON_PLAYER_INC * (max(number(stats.get("SelfShockEffect")), 0.0) / 100

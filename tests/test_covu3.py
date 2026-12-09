@@ -84,8 +84,8 @@ def test_remove_bleed_on_life_flask_shortens_self_bleed(monkeypatch):
     cut, notes = boss_hits.self_bleed(texts + [line], stats, (0.5, "x"))
     assert same == pytest.approx(plain)
     rate = 0.5 * 0.5
-    assert plain == pytest.approx((1 - math.exp(-rate * 5)) * 0.15 * 1000)
-    assert cut == pytest.approx((1 - math.exp(-rate * boss_hits.bleed_length(0.5))) * 0.15 * 1000)
+    assert plain == pytest.approx((1 - math.exp(-rate * 5)) * boss_hits.bleed_share() * 1000)
+    assert cut == pytest.approx((1 - math.exp(-rate * boss_hits.bleed_length(0.5))) * boss_hits.bleed_share() * 1000)
     assert cut < plain and "Remove Bleeding" in notes[0]["basis"]
     # no flask uses: the full 5 s
     assert boss_hits.self_bleed(texts + [line], stats, (0.0, "none"))[0] == pytest.approx(plain)

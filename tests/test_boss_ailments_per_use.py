@@ -63,7 +63,7 @@ def test_avoidance_and_immunity_windows_lower_it():
 
 def test_the_damaging_ailments_carry_their_damage_a_second():
     got = boss_hits.ailments_on_you(seen(OLROTH))
-    assert got["Bleed"]["dps"] == pytest.approx(boss_hits.BLEED_SHARE_PER_SECOND * boss_hits.mean_hits(OLROTH)["Physical"])
+    assert got["Bleed"]["dps"] == pytest.approx(boss_hits.bleed_share() * boss_hits.mean_hits(OLROTH)["Physical"])
     ash = boss_hits.ailments_on_you(seen(ASH))["Ignite"]
     assert ash["dps"] == pytest.approx(boss_hits.IGNITE_SHARE_PER_SECOND * boss_hits.mean_hits(ASH)["Fire"])
     assert set(boss_hits.DAMAGING_AILMENTS) == {"Ignite", "Bleed", "Poison"}
