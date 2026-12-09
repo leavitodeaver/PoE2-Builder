@@ -13059,6 +13059,17 @@ class Assumptions:
             # ferocious_roar; its hidden SupportFerociousRoarPlayer allows Warcries, adds Triggered); Murderous Intent
             # excludes no type, so in that group it supports the triggered Warcry (Meta gems' supports reach their
             # socketed skills: MEDIUM), which Empowers once per Roar, at the group's use rate)
+            # (MECHBB5; the manager 10:35, RESEARCH101 R101-71, MEDIUM, RE-CHECK at 1.0) a Spirit Vessel group's Warcry
+            # is the companion's: the Warcry keyword Empowers "your subsequent" attacks, a state on its user, so the
+            # vessel's Arctic Howl / Ferocious Roar / Lunar Blessing Empower the companion, not the player's main skill.
+            # Real PoB POE2T14373 (Boneshatter + [Spirit Vessel, Arctic Howl], 1.0): already 0 here, only because PoB
+            # lists no Empowering skill in that group; this keeps it 0 on purpose. Row: if it Empowered the player, the
+            # cry at the companion's rate (conditions.vessel_firsts) would count as a player's cry
+            gems = group.get("gems") or []
+            if gems and gems[0].get("name") == models.SPIRIT_VESSEL:
+                parts.append(f"group {group['index']}'s Warcries are the Spirit Vessel companion's: they Empower its "
+                             "attacks, not yours (R101-71, MEDIUM, RE-CHECK at 1.0): 0")
+                continue
             listed = [s for s in raw if s.get("group") == group["index"] and not s.get("disabled")]
             skill = next((s for s in listed if s.get("empowers")), listed[0] if listed else None)
             if support is None and (skill is None or not skill.get("empowers")):

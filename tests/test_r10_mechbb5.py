@@ -244,3 +244,32 @@ def test_rolling_slams_two_slams_are_two_hits_a_use_for_the_hit_readers():
     assert build.main_hit_cut is None and build.main_hits_per_use == pytest.approx(2.0)
     assert "2 hits a use" in notes[0]["basis"]
 
+
+class _VesselBuild:
+    """A fake build: an attack main, a Spirit Vessel group whose Arctic Howl PoB lists as Empowering others."""
+
+    def __init__(self, first):
+        self.first = first
+        self.ctx = SimpleNamespace(gems={"Arctic Howl": {"skillTypes": ["Warcry"]}})
+
+    def main_group(self):
+        return {"index": 1}
+
+    def groups(self):
+        return [{"index": 1, "enabled": True, "gems": [{"name": "Boneshatter"}]},
+                {"index": 2, "enabled": True, "gems": [{"name": self.first}, {"name": "Arctic Howl"}]}]
+
+    def call(self, name, **kw):
+        if name == "activeSkills":
+            return {"skills": [{"name": "Boneshatter", "group": 1, "attack": True},
+                               {"name": "Arctic Howl", "group": 2, "empowers": True}]}
+        assert name == "useRates"
+        return {"rates": [{"index": 2, "name": "Arctic Howl", "speed": 0.125, "castRate": 1.0}]}
+
+
+def test_a_spirit_vessels_warcry_empowers_the_companion_not_the_player():
+    a = assumptions.Assumptions(_VesselBuild("Spirit Vessel"))
+    uses, how = a.empowered_uses({"Speed": 1.0}, None)
+    assert uses == 0.0 and "Spirit Vessel companion's" in how
+    uses, how = assumptions.Assumptions(_VesselBuild("Arctic Howl")).empowered_uses({"Speed": 1.0}, None)
+    assert "Spirit Vessel" not in how  # (the player's own group still reaches the Warcry branches)
