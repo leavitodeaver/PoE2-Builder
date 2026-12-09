@@ -7516,15 +7516,24 @@ def alignment_match_share(skill: Skill, stats: dict, main: Skill | None = None, 
 # only ones on SupportCadencePlayer (GrantedEffectStatSets ConstantStats 20826-20828, no other stat: checked, game files
 # build 26476662), so how much speed and how often is in no stat: UNVERIFIED (for RESEARCH). A channelled skill's PoB Speed
 # is its hit rate, not its uses, so pacing it to 1.25 uses/s (as COVE6's model did) cut it wrongly (Resonating Shield). It
-# gets 0 from Cadence and no lockout: PoB's plain speed, as before COVE6, a labelled undercount of the periodic speed.
-# (MECHD29; RESEARCH102 R102-20, LOW, RE-CHECK) the KIND is settled: a held channel gains stacks over time ("instead":
-# no per-use lockout), 8% more each, counted over Recently (4 s), up to the 6-use limit. The PERIOD is in no data
-# (checked: SupportCadencePlayer stat set 1034 and its per-level rows; Stats "measured_speed|cadence"; poe2db and
-# Mobalytics, 9 Dec: no tick interval), a flat number the game decides: the manager asks THE USER. Meanwhile the
-# headline stays 0 and CADENCE_SUSTAINED_ROWS are written beside it (LOW): one stack a second (4 in the 4 s window, 32%
-# more), 5 stacks (40%), 0; a fresh channel climbs to its stacks over the first ~4 s.
-CADENCE_SUSTAINED_ROWS = ((4, "one stack a second while channelled, 4 in the 4 s window (R102-20's suggested headline)"),
-                          (5, "5 stacks, the most short of the 6-use limit"), (0, "none (the headline until THE USER answers)"))
+# got 0 from Cadence and no lockout until MECHD29 (below: R102-24's one stack per Sustain for a channelled Sustained skill).
+# (MECHD29; RESEARCH102 R102-24, which replaces R102-20's flat "one a second"; THE USER: "do the research") a Sustained
+# skill gains ONE stack per Sustain (MEDIUM: Cadence's counter is BuffDefinitions 2619 number_of_times_attacked_with_skill_
+# recently, an ActionRecentlyCounterBuff with no period field; the game names "use or Sustain an Attack" as events, the
+# Mountain's Teachings line). So the rate is the build's own: Sustains/s = the skill's attacks/s (PoB's Speed, with this
+# line's last value taken back out) / (its <skill>_sustains_every_%_of_cast_time / 100): Incinerate 500, Volcano 100
+# (checked: every PoB Data/Skills file; SUSTAIN_EVERY), else 100%, one per attack time (LOW-MEDIUM). Stacks n = min(6,
+# 4 s x Sustains/s), each 8% more speed raising the rate (a fixed point; 6 stacks, 48%, at ~1.01 base Sustains/s; the cap
+# support_measured_speed_maximum_stacks, LOW-MEDIUM). No lockout for Sustained skills ("instead", MEDIUM). Only a CHANNELLED
+# Sustained skill (skill types Sustained + Channel: Fury of the Mountain, Rampage, Resonating Shield, Oil Barrage,
+# Volcano, ...): channelled attacks that aren't Sustained (Snipe, Perfect Strike, Kinetic Bash, Shield Charge) keep the
+# per-use rule with the lockout, and Sustained skills that aren't channelled (Rain of Arrows, Storm Lance, Spearfield)
+# take the per-use rule as the headline (UNVERIFIED: "while being used" is instant for them; labelled). The steady state
+# is the headline; a fresh channel climbs to it over its first ~4 s (not taken off: a small OVERCOUNT where channels are
+# broken often, named). Rows: 0 (before R102-24), the per-use reading, no cap (4 s x Sustains/s), the lockout applying
+# (the channel ends at the 6th Sustain within 4 s). A pressed (non-main) Sustained skill still gets 0 here (no rate).
+SUSTAIN_EVERY = {"Incinerate": 500.0, "Volcano": 100.0}  # <skill>_sustains_every_%_of_cast_time (PoB act_int / act_str)
+SUSTAIN_STAT = re.compile(r"_sustains_every_%_of_cast_time$")
 
 
 _SKILL_TYPES: dict[str, frozenset[str]] = {}
@@ -7541,13 +7550,9 @@ def _skill_types() -> dict[str, frozenset[str]]:
 
 
 def cadence_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
-    if "Sustained" in _skill_types().get(skill.name, ()):
-        per0 = number(skill.support_stats.get("support_measured_speed_attack_speed_+%_final_per_stack")) or 8.0
-        rows = "; ".join(f"{how}: {n * per0:g}% more Attack speed" for n, how in CADENCE_SUSTAINED_ROWS)
-        return 0.0, ("a Sustained skill: the game says it \"will instead gain Attack speed periodically while being used\" "
-                     f"(no lockout; RESEARCH102 R102-20: stacks over time, {per0:g}% more each), but how often is in no "
-                     "data (a flat number the game decides, asked of THE USER), so PoB's plain speed stands: the periodic "
-                     f"speed is not counted (an undercount). Rows (LOW): {rows}"),             "Cadence on a Sustained (channelled) skill gains Attack speed periodically while you keep using it; not counted."
+    types = _skill_types().get(skill.name, ())
+    if "Sustained" in types and "Channel" in types:
+        return cadence_sustained(skill, stats, main, prev)
     st = skill.support_stats
     per = number(st.get("support_measured_speed_attack_speed_+%_final_per_stack")) or 8.0
     most = number(st.get("support_measured_speed_maximum_stacks")) or 6.0
@@ -7574,11 +7579,47 @@ def cadence_share(skill: Skill, stats: dict, main: Skill | None = None, prev: fl
            + (f", held to the {pace:g}/s pace that avoids the {locked:g} s lockout ({r0 * (1 + per * stacks / 100):.2f}/s "
               f"attack speed between uses; the time left between uses is free for other skills, not counted here; the pace's "
               f"edge, exactly {most:g} uses in {window:g} s, UNVERIFIED as allowed)" if capped else "")
-           + "; a use doesn't count itself (its text: \"for each time they've been used Recently\", past uses; MEDIUM)")
+           + "; a use doesn't count itself (its text: \"for each time they've been used Recently\", past uses; MEDIUM)"
+           + ("; a Sustained skill that isn't channelled: the per-use rule taken (RESEARCH102 R102-24, UNVERIFIED: "
+              "'while being used' is instant for it)" if "Sustained" in _skill_types().get(skill.name, ()) else ""))
     play += (f" Headline: {rate:.2f} uses/s ({stacks:.1f} stacks). Without the pacing (using it as fast as it goes): "
              f"{most:g} uses then {locked:g} s locked, ~{spam:.2f} uses/s." if capped else
              f" Headline: {rate:.2f} uses/s ({stacks:.1f} stacks); the skill stays under the pace on its own.")
     return pct / per, why, play
+
+
+def cadence_sustained(skill: Skill, stats: dict, main: Skill | None, prev: float) -> tuple[float, str, str]:
+    """(stacks, why, play) for Cadence on a channelled Sustained skill: one stack per Sustain (R102-24, the note above)."""
+    st = skill.support_stats
+    per = number(st.get("support_measured_speed_attack_speed_+%_final_per_stack")) or 8.0
+    most = number(st.get("support_measured_speed_maximum_stacks")) or 6.0
+    window = 4.0  # Recently
+    play = ("Hold the channel: each Sustain adds a Cadence stack (no lockout for a Sustained skill); it reaches full speed "
+            f"after about {window:g} s of channelling.")
+    if main is None or main.name != skill.name or main.group != skill.group:
+        return 0.0, ("a channelled Sustained skill that isn't the main skill: its Sustain rate isn't known here, so its "
+                     "stacks aren't counted (0)"), play
+    r0 = number(stats.get("Speed")) / (1 + prev / 100)
+    if r0 <= 0:
+        return 0.0, "no attack rate from PoB: not counted (0)", play
+    every = next((number(v) for k, v in (skill.level_stats or {}).items() if SUSTAIN_STAT.search(k)), 0.0) or         SUSTAIN_EVERY.get(skill.name, 0.0)
+    known = every > 0
+    every = every or 100.0
+    s0 = r0 / (every / 100)
+    stacks = 0.0
+    for _ in range(200):
+        stacks = min(window * s0 * (1 + per * stacks / 100), most)
+    free = window * s0  # (the uncapped row solves n = 4 s0 (1 + p n))
+    uncapped = free / (1 - window * s0 * per / 100) if window * s0 * per / 100 < 1 else float("inf")
+    why = (f"one stack per Sustain (RESEARCH102 R102-24, MEDIUM): {r0:.2f} attacks/s without it, a Sustain every "
+           f"{every:g}% of the attack time ({'the skill' + chr(39) + 's own stat' if known else 'no stat: one per attack, LOW-MEDIUM'}"
+           f"), so {s0:.2f} Sustains/s, {stacks:.2f} stacks in the {window:g} s window with their own speed ({per:g}% more "
+           f"each, at most {most:g}: LOW-MEDIUM), {stacks * per:.1f}% more Attack speed, no lockout (MEDIUM); the steady "
+           f"state, a fresh channel climbing to it over ~{window:g} s (not taken off). Rows: 0 (before R102-24); no cap "
+           f"{'unbounded' if uncapped == float('inf') else f'{uncapped:.2f} stacks'}; the lockout applying ends the channel at the "
+           f"{most:g}th Sustain within {window:g} s; the per-use reading (one press, one stack: ~0)")
+    play += f" Headline: {stacks:.1f} stacks, {stacks * per:.0f}% more Attack speed."
+    return stacks, why, play
 
 
 # Practical Magic I/II (COVE7). Game files (GrantedEffectStatSets SupportPracticalMagicPlayer / ...Two, gem_stat_descriptions):

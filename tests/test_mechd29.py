@@ -48,10 +48,23 @@ def test_charged_marks_ground_lasts_its_6_s_times_the_groups_skill_effect_durati
     assert "R102-19" not in shocked_ground({"Speed": 1, "_sg_charged_mark": (0.05, "x", 1.4)}, [])[1]
 
 
-def test_cadence_on_a_channelled_skill_keeps_0_with_r102_20s_three_low_rows():
-    """R102-20 (LOW): a Sustained skill gains Cadence stacks over time, at a period no data gives (asked of THE USER):
-    the headline stays 0, the rows 4 stacks (32%), 5 (40%) and 0 are written."""
-    name = next(n for n, t in models._skill_types().items() if "Sustained" in t)
-    share, why, _ = models.cadence_share(Skill(name, attack=True), {"Speed": 2.0})
-    assert share == 0.0 and "R102-20" in why
-    assert "32% more" in why and "40% more" in why and "0% more" in why and "THE USER" in why
+def test_cadence_on_a_channelled_sustained_skill_gains_one_stack_per_sustain():
+    """R102-24 (MEDIUM; replaces R102-20's flat rate): one stack per Sustain, Sustains/s = attacks/s / (the skill's
+    sustain % / 100) (100% without a stat), stacks = min(6, 4 s x that) with their own speed, no lockout; non-main 0;
+    a Sustained skill that isn't channelled takes the per-use rule, labelled."""
+    import math
+    rampage = Skill("Rampage", attack=True, group=1)
+    n, why, play = models.cadence_share(rampage, {"Speed": 1.0}, rampage)
+    assert n == pytest.approx(4 / (1 - 4 * 0.08)) and "R102-24" in why and "no lockout" in why  # 5.88 stacks
+    assert models.cadence_share(rampage, {"Speed": 2.0}, rampage)[0] == pytest.approx(6.0)  # the cap
+    # (prev: this line's last value taken back out: 47% applied with 1.47 attacks/s reads the same as 1.0)
+    assert models.cadence_share(rampage, {"Speed": 1.47}, rampage, prev=47.0)[0] == pytest.approx(n)
+    volcano = Skill("Volcano", attack=True, group=1)
+    assert models.cadence_share(volcano, {"Speed": 1.0}, volcano)[0] == pytest.approx(n)  # its 100%
+    inc = Skill("Incinerate", group=1)  # (its 500%: a Sustain every 5 casts)
+    assert models.cadence_share(inc, {"Speed": 2.0}, inc)[0] == pytest.approx(1.6 / (1 - 1.6 * 0.08))
+    assert models.cadence_share(rampage, {"Speed": 1.0}, Skill("Boneshatter", attack=True, group=2))[0] == 0.0
+    rain = Skill("Rain of Arrows", attack=True, group=1)
+    share, why, _ = models.cadence_share(rain, {"Speed": 1.0}, rain)
+    assert share > 0 and "isn't channelled" in why and "R102-24" in why
+
