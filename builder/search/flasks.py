@@ -199,6 +199,7 @@ class Charges:
 
     # (MECHC95, kept LAST: from_bridge fills the fields by position)
     corrupted_charm_duration_inc: float = 0.0  # (MECHC95: CORRUPTED_CHARM_DURATION's note) for a charm flaskData marks corrupted
+    sanguine_alt: tuple = ()  # (MECHC103, A66-3) under 1.0: spent_life_charges' 0.5 reading, (made, need, how), for the row (after the positional fields)
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -300,6 +301,10 @@ class Charges:
             from dataclasses import replace  # (MECHC86: SPENT_LIFE_CHARGES' note)
 
             gain = replace(gain, spent_charges=got[0], spent_need=got[1], spent_how=got[2])
+        elif SPENT_LIFE and drunk and texts_now and (alt := spent_life_charges_05(build, texts_now, data)) is not None:
+            from dataclasses import replace  # (MECHC103, A66-3: under 1.0 the 0.5 reading is the row's, sanguine_10_note)
+
+            gain = replace(gain, sanguine_alt=alt)
         if STOCK and any((getattr(build, "equipped", None) or {}).get(slot) is not None
                          for slot in [*FLASK_SLOTS, *CHARM_SLOTS]):  # (MECHC66: STOCK's note)
             from dataclasses import replace
@@ -1022,6 +1027,42 @@ def sanguine_only_block(build) -> bool:
     return bool(sources) and sources <= {SANGUINE_NODE_SOURCE}
 
 
+def sanguine_10_note(build, gain: Charges) -> list[dict]:
+    """(MECHC103; AUDIT66 A66-3, MECHC103's half) The row for Sanguine Tides' flask side under 1.0: the headline (its 0.5
+    lines gone: no charges from Life spent, the node's "Flasks do not recover Life" lifted) is MEDIUM and RE-CHECK at 1.0
+    (UNVERIFIED: poe2db's Sanguine Tides page, 8 Dec, still shows the four 0.5 lines and no 1.0 stat block; MECHCB1's
+    sanguine_model half carries the same label, d2b01a157), with the other reading's numbers: spent_life_charges' 0.5
+    charges, and the Life flask's recovery with the block kept (0). [] under the 0.5 rules or without the node's lines."""
+    from builder import rules10
+
+    if not rules10.on():
+        return []
+    lifted = sanguine_only_block(build)
+    if not lifted and not gain.sanguine_alt:
+        return []
+    parts, values = [], []
+    if gain.sanguine_alt:
+        made, need, how = gain.sanguine_alt
+        values.append("no Life Flask charges from Life spent")
+        parts.append(f"if 1.0 keeps the 0.5 lines: {made:.2f} Life Flask charges a second from Life spent ({how})")
+    if lifted:
+        equipped = getattr(build, "equipped", None) or {}
+        slot = pool_slot(equipped, "Life")
+        option = equipped.get(slot) if slot else None
+        life = 0.0
+        if option is not None:
+            info = (build.call("flaskData", raws=[option.raw])["results"] or [{}])[0] or {}
+            life = recovery_per_second(info, gain, "Life", option.raw, own=True)
+        values.append(f"Life flasks recover ({life:,.1f} Life/s)")
+        parts.append(f"if 1.0 keeps \"Flasks do not recover Life\" on the node: 0 Life/s from Life flasks (headline "
+                     f"{life:,.1f})")
+    return [{"label": "Sanguine Tides' flask side under 1.0*", "value": "; ".join(values),
+             "basis": ("1.0.0 line 749: the node is reworked into Blood Reservoir, read as its 0.5 lines gone (MEDIUM, "
+                       "UNVERIFIED: poe2db's page still shows the 0.5 lines and no 1.0 stat block; AUDIT66 A66-3). "
+                       "RE-CHECK at 1.0. The other reading: " + "; ".join(parts)),
+             "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
+
+
 SPENT_LIFE = os.environ.get("POE2_SPENT_LIFE_CHARGES", "1") != "0"  # (=0: the charges go to the buff alone, as before)
 SPENT_LIFE_GAIN = re.compile(r"^Gain (\d+(?:\.\d+)?) Life Flask Charges? per (\d+(?:\.\d+)?)% Life spent$", re.I)
 SPENT_LIFE_CONSUMED = re.compile(r"while a Life Flask is at full Charges, (\d+(?:\.\d+)?)% of its Charges are consumed", re.I)
@@ -1033,8 +1074,13 @@ def spent_life_charges(build, texts: list[str], data: dict) -> tuple[float, floa
     the line (SPENT_LIFE_CHARGES' note)."""
     from builder import rules10
 
-    if rules10.on():  # (SANGUINE_10's note: the node's 0.5 lines are gone in 1.0)
+    if rules10.on():  # (SANGUINE_10's note: the node's 0.5 lines are gone in 1.0; the 0.5 reading is a row, A66-3)
         return None
+    return spent_life_charges_05(build, texts, data)
+
+
+def spent_life_charges_05(build, texts: list[str], data: dict) -> tuple[float, float, str] | None:
+    """spent_life_charges' reading whatever the rules (under 1.0: the other reading's row, sanguine_10_note)."""
     found = [m for t in texts if (m := SPENT_LIFE_GAIN.match(t.strip()))]
     if not found:
         return None

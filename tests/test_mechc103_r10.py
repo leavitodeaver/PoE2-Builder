@@ -698,3 +698,35 @@ def test_retaliate_taps_of_sets_the_plan_from_the_build(monkeypatch):
     assert got is build.retaliate_taps and seen["more"] == 0.40 and seen["planned"] == pytest.approx(0.25)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.retaliate_taps_of(build, found, found[1]) is None and build.retaliate_taps is None
+
+
+def test_sanguine_tides_flask_side_row_carries_medium_recheck_and_the_other_reading(monkeypatch):
+    """AUDIT66 A66-3 (MECHC103's half): under 1.0 the Sanguine Tides flask side is a MEDIUM / RE-CHECK at 1.0 row with the
+    other reading's numbers (the 0.5 charges from Life spent; 0 Life/s from Life flasks with the block kept)."""
+    from types import SimpleNamespace
+
+    from builder.search import flasks
+
+    class Build:
+        equipped = {"Flask 1": SimpleNamespace(raw="Ultimate Life Flask")}
+
+        def call(self, name, **_):
+            if name == "sourceLines":
+                return {"lines": [{"source": "passive:Sanguine Tides", "text": "Flasks do not recover Life"}]}
+            if name == "flaskData":
+                return {"results": [{"kind": "Flask"}]}
+            raise KeyError(name)
+
+    monkeypatch.setattr(flasks, "recovery_per_second", lambda info, gain, pool, raw="", own=False: 120.0)
+    monkeypatch.setattr(flasks, "pool_slot", lambda equipped, pool: "Flask 1")
+    gain = flasks.Charges(life_flask_blocked=True, sanguine_alt=(0.8, 0.2, "Sanguine Tides: 0.80 charges a second"))
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rows = flasks.sanguine_10_note(Build(), gain)
+    assert len(rows) == 1 and rows[0]["confidence"] == "MEDIUM (RE-CHECK at 1.0)"
+    basis = rows[0]["basis"]
+    assert "RE-CHECK at 1.0" in basis and "0.80 Life Flask charges a second" in basis
+    assert "0 Life/s from Life flasks (headline 120.0)" in basis
+    assert flasks.spent_life_charges(None, ["Gain 1 Life Flask Charge per 2% Life spent"], {}) is None
+    assert flasks.spent_life_charges_05(None, ["Gain 1 Life Flask Charge per 2% Life spent"], {})[0] == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert flasks.sanguine_10_note(Build(), gain) == []
