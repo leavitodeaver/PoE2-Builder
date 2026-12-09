@@ -189,9 +189,14 @@
   confidence: MEDIUM-LOW (the model's note)
   notes: >-
     MECHC73 (TRAIN 160): models.py ~35880-35910 (MOUNTAIN_ENTRY is this id; the manager 29 Nov 07:40: it had NO ledger
-    entry, as Finality's had none); assumptions ~5200; bank.py MOUNTAIN decay. The Stonefist hand-wraps' line is split by
-    PoB into a fragment "you have the Way of the Mountain Ascendancy Passive Skill": the same reader (MOUNTAIN_GAIN's
-    second form).
+    entry, as Finality's had none); assumptions ~5200; bank.py MOUNTAIN decay. Sine Aequo's Stonefist line is ONE stat
+    that PoB holds as THREE item lines ("N% Surpassing chance per enemy Power to gain" / "Mountain's Teachings on
+    Immobilising an enemy if" / "you have the Way of the Mountain Ascendancy Passive Skill": stat_descriptions.lua
+    118520, ModItemExclusive 5415). MOUNTAIN_GAIN's second form matches only the JOINED line, never the third fragment
+    alone (COV78, the manager 9 Dec 01:48: this note said "the same reader", which was wrong). The fragment is read only
+    where COVU4's models.join_split_lines is hooked into Way of the Mountain's texts: COV76's ed6f098d5 on cov-r10a
+    (FOR THE R10 MERGE). On a tree without that hook, the line reaches no reader (an UNDERCOUNT). This entry's match
+    takes the bare fragment so the coverage ranking sees it; that is a coverage mark, not a reader.
   sources: ["builder/search/models.py (MOUNTAIN_GAIN, MOUNTAIN_LOSS, MOUNTAIN_ENTRY)", "builder/search/bank.py (MOUNTAIN)"]
   status: proposed
 
