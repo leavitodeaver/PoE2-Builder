@@ -9821,13 +9821,24 @@ class Assumptions:
                 ra_base = models.DETONATED_SETS[main.name][2]
                 det_limit = self.stat_limit(main.name, models.RAPID_ASSAULT_LIMIT_STAT, ra_base, texts, main.group)
                 if det_limit != ra_base:
-                    det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 line "
+                    det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 "
+                               f"line "
                                f"1736: limit modifiers now reach it; {ra_base:g} without)")
             elif main.name in models.LIMIT_SET:  # (GEM39: the build's own Limit and duration, COV55's fixed-Limit list)
                 _, _, base_limit, base_seconds, _ = models.DETONATED_SETS[main.name]
                 det_limit, det_seconds = self.set_limit_and_duration(group, sets, models.LIMIT_SET[main.name],
                                                                      base_limit, base_seconds)
             det_share, det_cloud = None, None
+            if main.name == "Earthshatter" and rules10.on():  # (R10 MECHBB2, 1.0.0 line 1702: Echoes shatter too)
+                echo_cries, echo_how = self.warcry_echoes(main_types, number(stats.get("Speed")))
+                base_limit, base_seconds = models.DETONATED_SETS[main.name][2:4]
+                echo_more = models.echo_shatter_share(number(stats.get("Speed")), echo_cries, det_limit or base_limit,
+                                                      det_seconds or base_seconds)
+                if echo_more > 0:
+                    det_share = min(1.0, models.detonated_share(main.name, number(stats.get("Speed")), det_rate,
+                                                                det_limit, det_seconds) + echo_more)
+                    det_how = (f"{det_how}; the Warcries' Echoes shatter them too (1.0.0 line 1702): +{echo_more:.0%} "
+                               f"of spikes ({echo_how})")
             if main.name in models.GAS_GRENADE_CLOUD:  # (GEM36, R48-5: an Ignited boss in the cloud sets it off too)
                 det_share, det_how, det_poisons = self.gas_arrow_share(group["index"], main.stat_set,
                                                              cloud=(det_limit, det_seconds),
@@ -19455,6 +19466,33 @@ class Assumptions:
         added += sum(int(m.group(1)) for t in texts if (m := LIMIT_LINE.match(t.strip())))
         _, seconds = self.limit_and_duration(group, base, 6.0)
         return base + added, seconds
+
+    def warcry_echoes(self, main_types: set[str], speed: float) -> tuple[list[tuple[float, float, float]], str]:
+        """(R10 MECHBB2, 1.0.0 line 1702) [(uses a second, Echoes a use, their delay s)] for each enabled Warcry the
+        build's supports make echo (base_warcry_echo_X_times; Echoing Cry), each group's rate as event_rates reads it,
+        and how."""
+        build = self.build
+        raw = build.call("activeSkills", supportStats=[conditions_mod.ECHO_TIMES_STAT,
+                                                       models.ECHO_DELAY_STAT])["skills"]
+        groups = build.call("groups")["groups"]
+        out, said = [], []
+        for row in raw:
+            support = row.get("supportStats") or {}
+            echoes = number(support.get(conditions_mod.ECHO_TIMES_STAT))
+            if row.get("disabled") or echoes <= 0 or row.get("group") is None:
+                continue
+            if "Warcry" not in set((build.ctx.gems.get(row["name"]) or {}).get("skillTypes") or ()):
+                continue
+            delay = number(support.get(models.ECHO_DELAY_STAT)) / 1000 or models.ECHO_DELAY_DEFAULT
+            own = [g for g in groups if g.get("index") == row["group"]]
+            rate, _ = conditions_mod.event_rates(own, build.ctx.gems, "", set(), speed,
+                                                 lambda idx: build.call("useRates", indices=idx)["rates"],
+                                                 ["when you use a Warcry"], models.press_choices(build)).get(
+                "Warcry", (0.0, ""))
+            if rate > 0:
+                out.append((rate, echoes, delay))
+                said.append(f"{row['name']} {rate:.2f}/s, {echoes:g} Echoes {delay:g} s apart")
+        return out, "; ".join(said) or "no echoing Warcry"
 
     def stat_limit(self, name: str, stat: str, base: float, texts: list[str], group: int | None = None) -> float:
         """(GEM40, models.storm_limit_row) a skill's Limit from a stat the bridge's instanceLimit misses: the stat, its

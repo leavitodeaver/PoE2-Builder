@@ -80,3 +80,25 @@ def test_the_r10_bridge_fields_on_real_pob(engine, monkeypatch):
     print(before, after, both)
     assert after == pytest.approx(before / 0.4, rel=0.03)
     assert 1 / both == pytest.approx(1 / after + 0.7 / skill.speed_mult, rel=0.03)
+
+
+def test_1702_warcry_echoes_read_on_real_pob(engine):
+    """Assumptions.warcry_echoes reads Echoing Cry's Echoes and delay on a Warcry's group, with its use rate."""
+    from builder.request.schema import BuildRequest
+    from builder.search.assumptions import Assumptions
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Fireball", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Fireball"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[_gem("Infernal Cry"), {**_gem("Echoing Cry", 1), "support": True}])
+    build.call("setAssumptions", mods=[], fields=[])
+    from types import SimpleNamespace
+
+    cries, how = Assumptions.warcry_echoes(SimpleNamespace(build=build), set(), 1.0)
+    print(cries, how)
+    assert len(cries) == 1 and cries[0][1] == 2 and cries[0][2] == pytest.approx(1.3) and cries[0][0] > 0, how

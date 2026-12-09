@@ -165,3 +165,17 @@ def test_1736_rapid_assaults_limit_reads_the_builds_sources():
     # the share set off rises with it where uses x 30 s passed 5
     assert models.detonated_share(models.RAPID_ASSAULT, 1.0, 0.1, limit=7) > models.detonated_share(
         models.RAPID_ASSAULT, 1.0, 0.1)
+
+
+# ---- 1.0.0 line 1702: echoed Warcries shatter Earthshatter's spikes ----
+
+def test_1702_each_echo_finds_the_spikes_slammed_since():
+    # one slam a second, a cry every 10 s with Echoing Cry's 2 Echoes 1.3 s apart, Limit 6 / 6 s: a cycle's gaps give
+    # the cry 6 spikes (detonated_share's 0.6) and each Echo 1.3: (6 + 1.3 + 1.3) / 10 = 0.86
+    extra = models.echo_shatter_share(1.0, [(0.1, 2, 1.3)], 6, 6.0)
+    assert extra == pytest.approx(0.26)
+    assert models.detonated_share("Earthshatter", 1.0, 0.1, 6, 6.0) + extra == pytest.approx(0.86)
+    # the Limit caps what an Echo finds; no Echo or no slams: nothing
+    assert models.echo_shatter_share(10.0, [(0.1, 2, 1.3)], 6, 6.0) == pytest.approx(0.1 * 2 * 6 / 10)
+    assert models.echo_shatter_share(1.0, [(0.1, 0, 1.3)], 6, 6.0) == 0.0
+    assert models.echo_shatter_share(0.0, [(0.1, 2, 1.3)], 6, 6.0) == 0.0

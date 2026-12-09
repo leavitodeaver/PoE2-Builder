@@ -14907,6 +14907,27 @@ LIMIT_SET = {"Storm Lance": "Projectile", "Gas Grenade": "Poison Cloud", "Gas Ar
 # act_dex.lua) takes the build's Limit sources under 1.0, as Earthshatter's and the storms' (Assumptions.stat_limit:
 # Overabundance's base_limit_+ / double Limit, the Storm support's for Storm skills, the "+N to Limit" lines that reach
 # its types); 0.5: the table's 5 (the bug).
+# 1.0 (R10 MECHBB2; 1.0.0 line 1702, an UNDERCOUNT before: "Fixed a bug where echoed warcries could not explode
+# Earthshatter's spikes"): each Echo of a Warcry (Echoing Cry: base_warcry_echo_X_times 2, warcry_echo_delay_ms_from_
+# support 1300, PoB sup_str.lua) is one more set-off event. An Echo d s after the cry (or the Echo before it) finds the
+# spikes slammed since: min(Limit, slams/s x min(d, their life)); the extra share = cry uses/s x sum over its Echoes of
+# that / slams/s, added to detonated_share's and capped at 1 (the cry's own term keeps detonated_share's reading; the
+# sum checked against a cycle's gaps in tests/test_r10_mechbb2.py). The Echo is taken to be used where the cry was
+# (beside the spikes: the cry's own MEDIUM-LOW). Each Warcry group's rate as event_rates reads it, its own echoes.
+ECHO_DELAY_STAT = "warcry_echo_delay_ms_from_support"
+ECHO_DELAY_DEFAULT = 1.3  # s (Echoing Cry's 1300 ms)
+
+
+def echo_shatter_share(slams: float, cries: list[tuple[float, float, float]], limit: float, seconds: float) -> float:
+    """The share of the spikes slammed (`slams` a second) that the Warcries' Echoes shatter: `cries` [(the cry's uses a
+    second, its Echoes a use, their delay s)], `limit` / `seconds` the spikes' (the comment above)."""
+    if slams <= 0:
+        return 0.0
+    extra = sum(rate * echoes * min(limit, slams * min(delay, seconds)) for rate, echoes, delay in cries
+                if rate > 0 and echoes > 0)
+    return extra / slams
+
+
 RAPID_ASSAULT = "Rapid Assault"
 RAPID_ASSAULT_LIMIT_STAT = "rapid_assault_attached_spear_limit"
 # (GEM40; COV56's calibration O3, example build 13 Earthshatter: an OVERCOUNT) aftershock_model's DPS line (the slam's
