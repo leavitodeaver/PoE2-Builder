@@ -135,3 +135,56 @@ def test_charged_and_polar_sparks_ride_spell_casts_in_1_0():
     assert "Spell casts" in notes[0]["label"] and "1.0.0 lines 1236 / 1237" in notes[0]["basis"]
     assert "without spell casts: 0" in notes[0]["play"]
     assert models.empowered_sparks_model(0.2, "t", 0.0, 50.0, "Siphoning Strike", casts="Spell casts")[0] == 0.0
+
+
+class _InnervateBuild:
+    def __init__(self, groups):
+        self._groups = groups
+
+    def groups(self):
+        return self._groups
+
+    def call(self, what, **_):
+        return {"DurationMod": 1.0}
+
+
+class _InnervateAssumptions:
+    def __init__(self, groups, side=()):
+        self.build = _InnervateBuild(groups)
+        self.side = list(side)
+
+    def _side_rows(self, main_index, pick):
+        return self.side
+
+
+def test_innervate_1_0_buff_at_the_supported_skills_shock_uptime(monkeypatch):
+    """1.0.0 line 1278: Innervate's 25% Lightning gain for 5 s comes on Shocking (or Electrocuting) with a supported
+    skill, no longer on killing a Shocked enemy: up 1 - e^(-shocks/s x 5 s); PoB's gain under its kill box taken back;
+    0.5's rules: nothing (PoB's kill condition, never set on a lone boss)."""
+    import math
+
+    from builder.search import assumptions, models
+
+    main = models.Skill("Lightning Arrow", 0, attack=True)
+    groups = [{"index": 0, "enabled": True, "gems": [{"name": "Lightning Arrow"}, {"name": "Innervate"}]}]
+    skills = [{"group": 0, "supportStats": {assumptions.INNERVATE_GAIN_STAT: 25,
+                                            assumptions.INNERVATE_SECONDS_STAT: 5000}}]
+    stats = {"Speed": 2.0, "HitChance": 100.0, "ShockChancePerHit": 10.0, "DurationMod": 1.0}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = assumptions.innervate_10(_InnervateAssumptions(groups), skills, main, stats)
+    up = 1 - math.exp(-2.0 * 0.10 * 5.0)
+    assert mods[0]["value"] == -25 and mods[0]["name"] == "DamageGainAsLightning"
+    gained = [m for m in mods if m is not mods[0]]
+    assert len(gained) == 1 and abs(models.number(gained[0].get("value")) - 25 * up) < 1e-3
+    assert "1.0.0 line 1278" in notes[0]["basis"] and "Electrocutes not counted" in notes[0]["basis"]
+    # a side group's Shocks feed it too
+    side = [({"name": "Spark", "HitChance": 100.0, "ShockChancePerHit": 50.0}, 1.0, "test")]
+    groups2 = groups + [{"index": 1, "enabled": True, "gems": [{"name": "Spark"}, {"name": "Innervate"}]}]
+    mods2, _ = assumptions.innervate_10(_InnervateAssumptions(groups2, side), skills, main, stats)
+    up2 = 1 - math.exp(-(1.0 + 2.5))
+    assert abs(models.number(mods2[-1].get("value")) - 25 * up2) < 1e-3
+    # no Shocks: only the take-back; 0.5's rules: nothing
+    assert len(assumptions.innervate_10(_InnervateAssumptions(groups), skills, main,
+                                        {**stats, "ShockChancePerHit": 0.0})[0]) == 1
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.innervate_10(_InnervateAssumptions(groups), skills, main, stats) == ([], [])

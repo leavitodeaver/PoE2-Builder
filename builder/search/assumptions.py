@@ -6115,6 +6115,88 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
                                            there=(there, there_fixed, f"its {models.AG_BLAST_RADIUS:g} m: {there_how}"))
 
 
+
+# (R10 GEM77) Innervate in PoE2 1.0, 1.0.0 line 1278: "Innervate: Now has Gain 25% of Damage as Lightning Damage for 5
+# seconds when shocking or electrocuting an enemy with Supported Skills, instead of when killing a shocked enemy" (line
+# 1160 too: Shock supports now also work on Electrocute). PoB 0.5 (sup_dex.lua SupportInnervatePlayer) puts the gain
+# (support_innervate_buff_grant_%_added_lightning_attack_damage 25, DamageGainAsLightning BASE, a Buff) behind
+# Condition:KilledShockedLast3Seconds, which only ConfigOptions' box sets: 0 in our scores before (a lone boss is never
+# killed while you fight it). Under rules10.on() the buff is up u = 1 - e^(-sum k_i T_i) of the fight (Blazing
+# Critical's Poisson reading, MECHC51): k the supported skills' Shocks on the boss a second (the main skill: PoB's hits a
+# second x ShockChancePerHit at its share of the fight; another group: its use rate (Assumptions._side_rows) x hit chance
+# x its ShockChancePerHit), T = 5 s (the support's buff duration stat) x the main skill's Skill Effect Duration (another
+# group's: the base 5 s, the lower reading). u under conditions.MIN_UPTIME is left out (the off rule). PoB's gain under its
+# box is taken back, gain x u added (all Damage in 1.0: the 0.5 stat's "attack" wording dropped, line 1278). GAP (an
+# UNDERCOUNT, labelled): Electrocutes are not counted (no Electrocute-application rate exists in the tool; MECH-A's
+# buildup model would give one). Caveats checked: the buff's sources are the supported skills' own Shocks / Electrocutes
+# (line 1278's "with Supported Skills"): each Innervate group is read; Shock chance from PoB's ShockChancePerHit (it
+# carries the build's Shock chance and the boss's threshold as PoB sees them); Skill Effect Duration on the main
+# skill; Buff Duration (UNVERIFIED that it applies) not counted.
+INNERVATE = "Innervate"
+INNERVATE_GAIN_STAT = "support_innervate_buff_grant_%_added_lightning_attack_damage"
+INNERVATE_SECONDS_STAT = "support_innervate_buff_base_duration_ms"
+INNERVATE_TAG = "GEM77Innervate"
+
+
+def innervate_10(assumptions, skills: list[dict], main, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(R10 GEM77) (mods, notes) for Innervate under the 1.0 rules (the note above); ([], []) under 0.5's or without it.
+    `skills`: the bridge's activeSkills; `main`: the main models.Skill; `stats`: the main skill's PoB stats."""
+    import math
+
+    from builder import rules10
+
+    build = assumptions.build
+    if not rules10.on():
+        return [], []
+    holders = [g for g in build.groups() if g.get("enabled", True)
+               and any(n.get("name") == INNERVATE and n.get("enabled", True) for n in g.get("gems") or [])]
+    if not holders:
+        return [], []
+    held = {g["index"] for g in holders}
+    support = [s.get("supportStats") or {} for s in skills if not s.get("disabled") and s.get("group") in held]
+    gain = max((models.number(x.get(INNERVATE_GAIN_STAT)) for x in support), default=0.0) or 25.0
+    seconds = (max((models.number(x.get(INNERVATE_SECONDS_STAT)) for x in support), default=0.0) or 5000.0) / 1000
+    main_index = main.group if main is not None else None
+    exposure, parts = 0.0, []
+    if main_index in held:
+        share = with_main_share(build, stats, main).get("_main_share")
+        share = 1.0 if share is None else max(0.0, min(1.0, models.number(share)))
+        k = models.hits_per_second(stats) * min(models.number(stats.get("ShockChancePerHit")), 100.0) / 100 * share
+        scale = models.number(stats.get("DurationMod")) if "DurationMod" in stats else models.number(
+            build.call("stats", fields=["DurationMod"]).get("DurationMod"))
+        scale = scale if scale > 0 else 1.0
+        exposure += k * seconds * scale
+        parts.append(f"{main.name}: {k:.2f} Shocks a second ({models.number(stats.get('ShockChancePerHit')):.0f}% a hit"
+                     + (f", used {share:.0%} of the fight" if share < 1 else "")
+                     + (f"; Skill Effect Duration x{scale:.2f}" if abs(scale - 1) > 1e-6 else "") + ")")
+    side = held - {main_index}
+    if side:
+        for row, uses, why in assumptions._side_rows(main_index, lambda g: g["index"] in side):
+            k = (uses * min(models.number(row.get("HitChance")) or 100.0, 100.0) / 100
+                 * min(max(models.number(row.get("ShockChancePerHit")), 0.0), 100.0) / 100)
+            exposure += k * seconds
+            parts.append(f"{row.get('name') or 'a supported skill'}: {k:.2f} Shocks a second ({why}; base "
+                         f"{seconds:g} s window)")
+    up = 1.0 - math.exp(-exposure) if exposure > 0 else 0.0
+    counted = up if up >= conditions_mod.MIN_UPTIME else 0.0
+    mods = [models.raw_mod("DamageGainAsLightning", "BASE", -gain, condition="KilledShockedLast3Seconds",
+                           tag=INNERVATE_TAG)]  # (PoB's whole gain under its box, taken back whenever the box is on)
+    if counted > 0:
+        mods.append(models.raw_mod("DamageGainAsLightning", "BASE", gain * counted, tag=INNERVATE_TAG))
+    how = "; ".join(parts) or "no supported skill Shocks the boss"
+    return mods, [{
+        "label": "Innervate (1.0): Lightning gain while the boss is freshly Shocked*",
+        "value": f"{gain * counted:.1f}% of Damage as Lightning ({counted:.0%} of {gain:g}%)",
+        "basis": (f"1.0.0 line 1278: {gain:g}% of Damage as Lightning for {seconds:g} s on Shocking or Electrocuting with "
+                  f"a supported skill: {how}: up 1 - e^(-{exposure:.2f}) = {up:.0%}"
+                  + (f" (under {conditions_mod.MIN_UPTIME:.0%}: left out)" if 0 < up < conditions_mod.MIN_UPTIME else "")
+                  + ". Electrocutes not counted (no Electrocute rate in the tool: an UNDERCOUNT for Electrocute "
+                  "builds); Buff Duration on it UNVERIFIED, not counted; POE2_RULES=0.5 keeps 0.5's kill condition"),
+        "confidence": "MEDIUM (1.0 notes' numbers; Shocks as a Poisson stream)",
+        "play": (f"Innervate: keep Shocking the boss with the supported skill; up {counted:.0%}, without Shocks 0"
+                 if counted > 0 else "Innervate: the supported skill must Shock (or Electrocute) the boss; now 0")}]
+
+
 def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Vaulting Impact's Broken Stance (GEM5's models.broken_stance_model; GEM6 wires it): the
     best Vaulting Impact in an enabled group (its pre-mitigation Physical hit, PoB's PhysicalStoredCombinedAvg, and its
@@ -7729,6 +7811,8 @@ class Assumptions:
                          + "; without it: no lower Stun / Ailment Thresholds on the boss")}]
         blazing_mods, blazing_notes = self.blazing_critical(skills, main, stats)  # (MECHC50: BLAZING_CRITICAL's note)
         hand_mods, hand_notes = hand_mods + blazing_mods, hand_notes + blazing_notes
+        gem77_innervate_mods, gem77_innervate_notes = innervate_10(self, skills, main, stats)  # (R10 GEM77, line 1278)
+        hand_mods, hand_notes = hand_mods + gem77_innervate_mods, hand_notes + gem77_innervate_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
         hand_mods, hand_notes = hand_mods + staff_mods, hand_notes + staff_notes
         peak_mods, peak_notes = self.pinnacle_of_power(skills, main)  # (MECHC52: PINNACLE_OF_POWER's note)
