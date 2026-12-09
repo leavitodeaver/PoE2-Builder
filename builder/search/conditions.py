@@ -17561,7 +17561,7 @@ class Conditions:
             stats["_helbrym_rage"] = self._helbrym_rage(stats.get("_boss"))
         if THUNDEROUS_LEAP in gem_types:  # (MECH105, R54-6: its quality ground at the Leaps that Detonate a Spear)
             stats["_sg_leap"] = self._leap_ground(stats)
-        # (R10 MECHAB1, 1.0.0 line 346: Thunderstep's Thunderous Impact on the build's landings; MECH-B reads the rate)
+        # (R10 MECHAB1, 1.0.0 line 346: Thunderstep's Thunderous Impact on the build's landings; its hit: Assumptions, mecha2.thunderous_impact_dps)
         stats["_sg_thunderous"] = self.build.thunderous_impact = self._thunderous_landings(stats, texts)
         stats["_shocked_ground"] = shocked_ground(stats, texts)
         beast_live_grounds = self.live_beast_entries("beast_grounds")  # (BEAST5: only beasts still in the build)

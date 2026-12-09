@@ -194,3 +194,29 @@ def test_the_sentrys_ignites_burn_faster_per_ignite_inflicted_recently():
                                          "_ailment_others": {"Ignite": [("Fireball", 1.0, 0.5, 4.0)]}})
     assert rate > 0.5 + 2.0 * 0.1 and "other groups' 0.50/s" in how  # (Flammability stacking raises the main's chance)
     assert mecha2.ignites_a_second({"Speed": 2.0, "HitChance": 100})[0] == 0.0
+
+
+def test_thunderous_impact_dps_is_landings_times_pobs_hit_and_nothing_without_landings():
+    """1.0.0 line 346 (mecha2.thunderous_impact_dps): landings a second x bridge.grantedAttackHit's AverageDamage."""
+    from builder.search import mecha2
+
+    assert mecha2.thunderous_impact_dps(0.0, {"AverageDamage": 1000}, "x") == (0.0, [])
+    dps, notes = mecha2.thunderous_impact_dps(0.8, {"AverageDamage": 2500}, "Leap Slam 0.80/s")
+    assert dps == 2000 and "Leap Slam" in notes[0]["basis"] and "provisional" in notes[0]["basis"]
+    dps, notes = mecha2.thunderous_impact_dps(0.8, {"reason": "PoB calculated no Thunderous Impact"}, "x")
+    assert dps == 0 and "calculated no" in notes[0]["basis"]
+
+
+def test_thunderous_impact_hit_hands_the_bridge_the_level_19_constants():
+    from builder.search import mecha2
+
+    class Fake:
+        def call(self, method, **args):
+            self.seen = (method, args)
+            return {"AverageDamage": 1}
+
+    fake = Fake()
+    assert mecha2.thunderous_impact_hit(fake) == {"AverageDamage": 1}
+    assert fake.seen[0] == "grantedAttackHit"
+    assert fake.seen[1]["mult"] == 4.43 and fake.seen[1]["crit"] == 9
+    assert fake.seen[1]["damage"] == {"Physical": [139, 208], "Lightning": [35, 659]}

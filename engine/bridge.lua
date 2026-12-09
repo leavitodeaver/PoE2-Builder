@@ -7585,6 +7585,95 @@ function bridge.battershoutHit(args)
 	return { groups = results, found = #results }
 end
 
+-- (R10 MECHAB1, 1.0.0 line 346; mecha2.thunderous_impact_hit) a weapon-independent attack PoB has no skill for (Thunderous
+-- Impact, which Thunderstep Triggers on each leap's landing): args.id names it, args.name its label, args.mult its Attack
+-- Damage (the level's baseMultiplier), args.crit its base Critical Hit Chance, args.damage { Physical = { min, max }, ... }
+-- its base damages (main_hand_weapon_<type>_damage, as PoB's nonWeaponAttack skills such as Blood Explosion carry them),
+-- args.types extra SkillType names (Attack, Area, Triggered, Triggerable and NonWeaponAttack always). It is set up as
+-- Data.lua sets up a skill, put in a temporary group of its own as the main skill (so the build's attack, area,
+-- damage-type and crit modifiers apply as they would to it), calculated, and the group taken out again; the build's main
+-- group is put back. Gives AverageDamage, AverageHit, CritChance (or reason).
+function bridge.grantedAttackHit(args)
+	local calcs = require("Modules.CalcBase")
+	local id = "Bridge" .. tostring(args.id or "GrantedAttack")
+	local skillTypes = { [SkillType.Attack] = true, [SkillType.Area] = true, [SkillType.Triggered] = true,
+		[SkillType.Triggerable] = true, [SkillType.NonWeaponAttack] = true, [SkillType.UseGlobalStats] = true,
+		[SkillType.NoAttackOrCastTime] = true }
+	for _, name in ipairs(args.types or { }) do
+		if SkillType[name] then
+			skillTypes[SkillType[name]] = true
+		end
+	end
+	local stats, values, interpolation = { }, { }, { }
+	for _, kind in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+		local range = args.damage and args.damage[kind]
+		if range then
+			local low = kind:lower()
+			stats[#stats + 1] = "main_hand_weapon_minimum_" .. low .. "_damage"
+			stats[#stats + 1] = "main_hand_weapon_maximum_" .. low .. "_damage"
+			values[#values + 1], values[#values + 2] = tonumber(range[1]) or 0, tonumber(range[2]) or 0
+			interpolation[#interpolation + 1], interpolation[#interpolation + 2] = 1, 1
+		end
+	end
+	stats[#stats + 1] = "base_skill_show_average_damage_instead_of_dps"
+	local level = { statInterpolation = interpolation, actorLevel = 90 }
+	for at, value in ipairs(values) do
+		level[at] = value
+	end
+	local skill = {
+		name = args.name or "Granted Attack", hidden = true, skillTypes = skillTypes, castTime = 1,
+		levels = { [1] = { baseMultiplier = tonumber(args.mult) or 1, critChance = tonumber(args.crit) or 5,
+			levelRequirement = 0, cost = { Mana = 0 } } },
+		statSets = { [1] = { label = args.name or "Granted Attack", baseEffectiveness = 1, incrementalEffectiveness = 0,
+			baseFlags = { nonWeaponAttack = true, area = true }, constantStats = { }, stats = stats,
+			notMinionStat = { }, levels = { [1] = level } } },
+	}
+	skill.id, skill.modSource = id, "Skill:" .. id
+	for _, statSet in pairs(tableConcat({ skill }, skill.statSets)) do
+		statSet.statMap = statSet.statMap or { }
+		setmetatable(statSet.statMap, data.skillStatMapMeta)
+		statSet.statMap._grantedEffect = skill
+	end
+	local savedSkill = data.skills[id]
+	data.skills[id] = skill
+	local list = build.skillsTab.socketGroupList
+	local saved = build.mainSocketGroup
+	local group = { label = args.name or "Granted Attack", enabled = true, includeInFullDPS = nil, mainActiveSkill = 1,
+		gemList = { { skillId = id, level = 1, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true,
+			count = 1, nameSpec = "", statSet = { }, statSetCalcs = { } } } }
+	list[#list + 1] = group
+	local index = #list
+	local row = { }
+	local ok, problem = pcall(function()
+		build.skillsTab:ProcessSocketGroup(group)
+		build.mainSocketGroup = index
+		local env = calcs.initEnv(build, "CALCULATOR", { mainSocketGroup = index })
+		local main = env and env.player.mainSkill
+		if not (main and main.activeEffect.grantedEffect.id == id) then
+			row.reason = "PoB calculated no " .. (args.name or "granted attack")
+			return
+		end
+		calcs.perform(env, true)
+		local output = env.player.output or { }
+		for _, field in ipairs({ "AverageDamage", "AverageHit", "CritChance", "HitChance" }) do
+			if type(output[field]) == "number" then
+				row[field] = jsonNumber(output[field])
+			end
+		end
+	end)
+	for at = #list, 1, -1 do
+		if list[at] == group then
+			table.remove(list, at)
+		end
+	end
+	build.mainSocketGroup = saved
+	data.skills[id] = savedSkill
+	if not ok then
+		row.reason = tostring(problem)
+	end
+	return row
+end
+
 -- (MECHB15, models.multi_set_model) Each stat set of a group's active skill calculated in its own environment, as
 -- useRates does: one use of Rolling Slam performs its First Slam and its Second Slam, and PoB scores one set. Gives each
 -- set's label, TotalDPS, AverageDamage and Speed; the group's chosen set, main group and outputs are put back.

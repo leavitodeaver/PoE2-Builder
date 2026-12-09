@@ -10344,6 +10344,12 @@ class Assumptions:
         shout, shout_notes = battershout(build)  # (MECH72: Battershout's explosions, PoB holds no damage)
         hand_mods += [models.added_input("Battershout", shout)] if shout > 0 else []
         hand_notes += shout_notes
+        landings = (getattr(build, "thunderous_impact", None) or (0.0, ""))  # (R10 MECHAB1, 1.0.0 line 346: its hit)
+        if landings[0] > 0:
+            impact, impact_notes = mecha2.thunderous_impact_dps(landings[0], mecha2.thunderous_impact_hit(build),
+                                                                landings[1])
+            hand_mods += [models.added_input("ThunderousImpact", impact)] if impact > 0 else []
+            hand_notes += impact_notes
         palm, palm_notes = crackling_palm(build)  # (MECH77: Crackling Palm's bolts, PoB scores them 0)
         hand_mods += [models.added_input("CracklingPalm", palm)] if palm > 0 else []
         hand_notes += palm_notes

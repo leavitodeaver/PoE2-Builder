@@ -27,7 +27,9 @@ from builder.search.objective import number
 # the Full Breaks (the split above), Fully Broken's effect (the INC lines: not carried, above), Sundered Armour (its
 # raise on the Cold part: not carried), the boss's Cold hits (only Cold damage from Hits gains).
 BRITTLE_ARMOUR = "Brittle Armour"
-FULLY_BROKEN_TAKEN_10 = 25.0  # % (1.0.0 line 561: "Fully Broken Armour now grants 25% increased Physical Damage taken")
+# % (1.0.0 line 561: "Fully Broken Armour now grants 25% increased Physical Damage taken"): derived from models' 1.0 raise
+# on PoB's hard-coded 20 (CalcPerform 728; models.FULLY_BROKEN_INC_10, the manager 08 Dec 23:06: one source, not two)
+FULLY_BROKEN_TAKEN_10 = 20.0 * (1 + models.FULLY_BROKEN_INC_10 / 100)
 
 
 def brittle_main_share(stats: dict) -> tuple[float, str]:
@@ -103,6 +105,16 @@ THUNDEROUS_IMPACT = "Thunderous Impact"
 THUNDEROUS_IMPACT_SECONDS = 8.0  # (poe2db 1.0, 8 Dec 2026, provisional)
 THUNDEROUS_IMPACT_RADIUS = 2.2  # m (poe2db 1.0, 8 Dec 2026, provisional)
 THUNDEROUS_IMPACT_LINE = re.compile(r"Skills which leap into the air Trigger Thunderous Impact when you land", re.I)
+# Its own hit (the manager 08 Dec 23:05: MECHAB1's; poe2db 1.0 level 19, provisional, a re-check line): 443% Attack
+# Damage (PoB's baseMultiplier 4.43), 139-208 Physical and 35-659 Lightning base (a weapon-independent attack: PoB's
+# nonWeaponAttack main_hand_weapon_<type>_damage stats), 9% base Critical Hit Chance. bridge.grantedAttackHit scores
+# one landing in PoB with the build's modifiers (attack, area, Physical, Lightning, crit), as a skill of its own in a
+# temporary group; the added DPS is landings a second x its AverageDamage. Its gem level is fixed at 19 (the level
+# poe2db shows for Thunderstep's grant; the build's +levels to it not read: UNVERIFIED which apply). No Slam / Melee
+# keyword given (UNVERIFIED: its tags not confirmed; a lower reading where the build has Slam lines).
+THUNDEROUS_IMPACT_MULT = 4.43
+THUNDEROUS_IMPACT_CRIT = 9.0
+THUNDEROUS_IMPACT_DAMAGE = {"Physical": (139, 208), "Lightning": (35, 659)}
 LEAPS_AWAY = ("Escape Shot", "Disengage")  # (their descriptions: a leap backwards)
 JUMPING = "Jumping"
 
@@ -301,3 +313,27 @@ def sentry_mods(texts: list[str], rate: float, how: str) -> tuple[list[dict], li
             "basis": f"{count:.2f} Ignites in the past {RECENTLY_S:g} s ({how}) x {each:g}%, at most {cap:g}%"
                      + ("" if count > 0 else ": the build inflicts no Ignite, 0")}
     return ([models.raw_mod("IgniteFaster", "INC", bonus)] if bonus > 0 else []), [note]
+
+
+def thunderous_impact_dps(landings: float, hit: dict, how: str) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Thunderous Impact's own hit: `landings` a second (build.thunderous_impact), `hit`
+    bridge.grantedAttackHit's row (AverageDamage: one landing's damage with the build's modifiers, hit and crit chance
+    in)."""
+    if landings <= 0:
+        return 0.0, []
+    each = number(hit.get("AverageDamage"))
+    dps = landings * each
+    reason = f" ({hit['reason']})" if hit.get("reason") else ""
+    basis = (f"{landings:.2f} landings a second x {each:,.0f} a landing (PoB: {THUNDEROUS_IMPACT_MULT:.0%} Attack "
+             f"Damage, {THUNDEROUS_IMPACT_DAMAGE['Physical'][0]}-{THUNDEROUS_IMPACT_DAMAGE['Physical'][1]} Physical + "
+             f"{THUNDEROUS_IMPACT_DAMAGE['Lightning'][0]}-{THUNDEROUS_IMPACT_DAMAGE['Lightning'][1]} Lightning, "
+             f"{THUNDEROUS_IMPACT_CRIT:g}% crit, the build's attack modifiers; poe2db 1.0 level 19, provisional){reason}; "
+             f"{how}")
+    return dps, [{"label": "Thunderous Impact hits*", "value": f"{dps:,.0f}", "basis": basis, "confidence": "MEDIUM"}]
+
+
+def thunderous_impact_hit(build) -> dict:
+    """bridge.grantedAttackHit for Thunderous Impact's hit (constants above)."""
+    return build.call("grantedAttackHit", id="ThunderousImpact", name=THUNDEROUS_IMPACT, mult=THUNDEROUS_IMPACT_MULT,
+                      crit=THUNDEROUS_IMPACT_CRIT,
+                      damage={k: list(v) for k, v in THUNDEROUS_IMPACT_DAMAGE.items()}) or {}

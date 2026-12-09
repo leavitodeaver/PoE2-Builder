@@ -94,3 +94,26 @@ def test_executioners_low_life_damage_needs_the_low_life_box(engine):
           "light", got.get("LightRadiusMod"))
     assert off[1] == pytest.approx(off[0], rel=1e-6) and on[1] > 1.2 * on[0]
     assert float(got.get("LightRadiusMod") or 0) > 0
+
+
+def test_thunderous_impacts_hit_is_scored_with_the_builds_modifiers_and_leaves_the_build_as_it_was(engine):
+    """1.0.0 line 346 (mecha2.thunderous_impact_hit; bridge.grantedAttackHit): PoB scores the weapon-independent hit,
+    the build's Lightning modifiers raise it, and the temporary group and main group are put back."""
+    from builder.search import mecha2
+
+    build = _build(engine, "Rolling Slam", "Warbringer")
+    before = build.call("groups")["groups"]
+    main = build.call("stats", fields=["TotalDPS"]).get("TotalDPS")
+    hit = mecha2.thunderous_impact_hit(build)
+    assert not hit.get("reason"), hit
+    each = float(hit["AverageDamage"])
+    # base: 4.43 x (173.5 Physical + 347 Lightning) = 2,306 before the build's modifiers and crit
+    assert 500 < each < 50_000, hit
+    build.call("setAssumptions", mods=[models.raw_mod("LightningDamage", "INC", 100)], fields=[])
+    more = float(mecha2.thunderous_impact_hit(build)["AverageDamage"])
+    build.call("setAssumptions", mods=[], fields=[])
+    assert more > each * 1.1, (each, more)
+    assert len(build.call("groups")["groups"]) == len(before)
+    assert build.call("stats", fields=["TotalDPS"]).get("TotalDPS") == main
+    dps, notes = mecha2.thunderous_impact_dps(0.5, hit, "x")
+    assert dps == pytest.approx(0.5 * each) and notes
