@@ -190,3 +190,42 @@ def test_remnants_of_kalguur_05_reads_stuns(rules05, monkeypatch):
     from builder.search import models
     monkeypatch.setattr(models, "stun_rate", lambda stats, melee=False: (9.0, "stuns"))
     assert r10_mechc2.kalguur_events({}, True) == (9.0, "stuns")
+
+
+def test_banners_cost_100_glory_gain_5_a_hit_on_the_boss_last_10_s_and_stand_one_per_type_in_1_0(rules10):
+    """1.0.0 line 1050."""
+    from types import SimpleNamespace
+
+    from builder.search import conditions
+    from builder.search.conditions import Conditions
+    assert r10_mechc2.glory_skill("War Banner", (200, {"attack hit": 20})) == (100.0, {"attack hit": 5.0})
+    assert r10_mechc2.glory_skill("Ancestral Cry", (100, {"ignite": 20})) == (100, {"ignite": 20})
+    assert r10_mechc2.banner_seconds(9.8, 1.5, 9.8) == pytest.approx(15.0)
+    assert r10_mechc2.banner_seconds(9.8, None, 9.8) == pytest.approx(10.0)
+    assert r10_mechc2.banner_metres(6.0) == 6.1
+    assert conditions.banner_limit(["+1 to maximum number of placed Banners"])[0] == float("inf")
+    calls = {
+        "activeSkills": {"skills": [{"name": "Mace Strike", "group": 1, "attack": True, "disabled": False}]},
+        "stats": {"Speed": 2.0, "HitChance": 100},
+        "groups": {"mainSocketGroup": 1, "groups": [{"index": 1, "gems": [{"name": "Mace Strike"}]},
+                                                     {"index": 2, "gems": [{"name": "War Banner"}]},
+                                                     {"index": 3, "gems": [{"name": "Dread Banner"}]}]},
+        "useRates": {"rates": [{"index": 2, "duration": 9.8, "durationMod": 1.0},
+                               {"index": 3, "duration": 9.8, "durationMod": 1.0}]},
+        "sourceLines": {"lines": []},
+    }
+    build = SimpleNamespace(call=lambda what, **_: calls[what])
+    build.main_group = lambda: calls["groups"]["groups"][0]
+    cond = Conditions.__new__(Conditions)
+    cond.build, cond.main_skill, cond.main_types = build, "Mace Strike", set()
+    up, how = cond._banner_share(["War Banner", "Dread Banner"])
+    # 2 hits/s, one gain a 0.5 s window, 5 Glory each: 10 Glory/s, a banner every 10 s, standing 10 s: up 100%; both
+    # types stand at once (no shared cut)
+    assert up == pytest.approx(min(1.0, 2.0 * 5 / 100 * 10.0)) and "only 1 stands" not in how
+
+
+def test_banners_05_numbers_kept(rules05):
+    from builder.search import conditions
+    assert r10_mechc2.glory_skill("War Banner", (200, {"attack hit": 20})) == (200, {"attack hit": 20})
+    assert r10_mechc2.banner_seconds(9.8, 1.5, 9.8) == 9.8
+    assert conditions.banner_limit([])[0] == 1

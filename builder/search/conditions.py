@@ -13930,19 +13930,24 @@ def banner_stay(main_types, boss_stats: dict | None, duration: float) -> tuple[f
     if "Melee" not in set(main_types or ()):
         return 1.0, "; you stay in its area (a ranged main needn't follow the boss out of it)"
     try:
-        stay, how = bosses.stay_share(boss_stats, BANNER_METRES, duration)
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, 6.1 m at gem level 20)
+        stay, how = bosses.stay_share(boss_stats, r10_mechc2.banner_metres(BANNER_METRES), duration)
     except Exception as err:  # (unreadable: the old reading, said)
         return 1.0, f"; the boss's moves not read ({type(err).__name__}): taken to stay in its area"
     if stay >= 1.0:
         return 1.0, f"; you stay in its area ({how})"
-    return stay, (f"; x {stay:.2f}: a melee main follows the boss out of its {BANNER_METRES:g} m area ({how}); row, "
+    return stay, (f"; x {stay:.2f}: a melee main follows the boss out of its {r10_mechc2.banner_metres(BANNER_METRES):g} m "
+                  f"area ({how}); row, "
                   f"never leaving it: x1")
 
 
 def banner_limit(texts: list[str]) -> tuple[float, str]:
-    """(banners you can have placed at once, how). (1.0.0 line 625, Whoever Pays Best: "There is no Limit to the number
-    of Banners you can place, as this is now standard behaviour": the 1.0 limit is row 1050's, MECHCB1's
-    r10_mechc2.banner_limit_10: one place, AUDIT66 A66-22; MECHC103's own 1.0 branch reverted.)"""
+    """(banners you can have placed at once, how). 1.0: 1 per type of Banner, no shared limit (1.0.0 line 1050; line 625
+    too, Whoever Pays Best's "no Limit ... now standard behaviour"; AUDIT66 A66-22: one place, r10_mechc2.banner_limit_10;
+    MECHC103's own 1.0 branch reverted)."""
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, 1 per type, no shared limit)
+    if (per_type := r10_mechc2.banner_limit_10()) is not None:
+        return per_type
     if any(BANNER_UNLIMITED.search(t) for t in texts):
         return math.inf, "no limit on placed Banners"
     more = sum(int(m.group(1)) for t in texts for m in BANNER_MORE.finditer(t))
@@ -15983,7 +15988,10 @@ class Conditions:
         boss_of = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)}
         for name in banners:
             uses, how = models.glory_uses([name], stats, main, found, texts)
-            duration = number((rates.get(where.get(name)) or {}).get("duration")) or BANNER_SECONDS
+            from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, 10 s at every level)
+            row_10 = rates.get(where.get(name)) or {}
+            duration = r10_mechc2.banner_seconds(number(row_10.get("duration")), number(row_10.get("durationMod")),
+                                                 BANNER_SECONDS)
             stay, stay_how = banner_stay(self.main_types, boss_of, duration)  # (MECHC101: BANNER_METRES' note)
             linger, linger_how = models.banner_linger(texts)  # (COVP2: models.BANNER_LINGER's note)
             # (TRAIN 170 merge of MECHC101 x COVP2: the time in the area, then the linger once a banner, LOW; MECH-C to confirm)
@@ -15995,7 +16003,8 @@ class Conditions:
             up *= limit / len(banners)
             how += (f"; {len(banners)} banners and {limit_how}: only {limit} stands at a time, so the box (every "
                     f"banner's buff at once) counts {limit}/{len(banners)} of that (LOW)")
-        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its 6 m area, a play note; "
+        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its "
+                    f"{r10_mechc2.banner_metres(BANNER_METRES):g} m area, a play note; "
                     "Banners have no Valour since 0.3.0)")
 
     def _skill_duration(self, name: str) -> float:

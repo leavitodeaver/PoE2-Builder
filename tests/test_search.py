@@ -2163,11 +2163,13 @@ def test_buffs_on_a_minion_dying_come_from_the_builds_own_minion_deaths():
     assert recently.value_fn([], none)[0] == 0.0
 
 
-def test_a_placed_banner_stands_its_glory_share_of_the_fight():
+def test_a_placed_banner_stands_its_glory_share_of_the_fight(monkeypatch):
     """MECHC7 (COVC8): PoB's bannerPlanted at min(1, Glory uses x the banner's duration); one gain per 0.5 s on the boss."""
     from types import SimpleNamespace
 
     from builder.search.conditions import CONDITIONS, Conditions
+
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 0.5's 200 Glory / 20 a hit; 1.0's in test_r10_mechc2)
 
     calls = {
         "activeSkills": {"skills": [{"name": "Mace Strike", "group": 1, "attack": True, "disabled": False}]},
@@ -2181,7 +2183,7 @@ def test_a_placed_banner_stands_its_glory_share_of_the_fight():
     build.main_group = lambda: calls["groups"]["groups"][0]
     cond = Conditions.__new__(Conditions)
     cond.build, cond.main_skill = build, "Mace Strike"
-    cond.main_types = set()  # (TRAIN 170: MECHC101's banner stay reads it; a ranged-style main: no walk-out cut, as before)
+    cond.main_types = set()  # (MECHC101's banner_stay reads it: no Melee type, no stay cut; R10 MECHCB1)
     up, how = cond._banner_share(["War Banner"])
     glory = 2.0 * 20  # 2 hits/s x 20 Glory: one every 0.5 s, so each one gains (MECHC11: uses come regularly)
     assert up == pytest.approx(min(1.0, glory / 200 * 9.8)) and "no Valour since 0.3.0" in how

@@ -5,9 +5,10 @@ import pytest
 from builder.search import bosses, conditions
 
 
-def test_a_melee_main_leaves_its_placed_banner_when_the_boss_walks_out():
+def test_a_melee_main_leaves_its_placed_banner_when_the_boss_walks_out(monkeypatch):
     """(MECHC101, an OVERCOUNT before) A melee main follows the boss: the banner's time counts only while the boss stays
     within its 6 m (bosses.stay_share over the banner's duration); a ranged main stays on it."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 0.5's banners; 1.0's in test_r10_mechc2)
     stay, how = conditions.banner_stay({"Attack", "Melee", "Strike"}, {"_boss": None}, 9.8)
     want = bosses.stay_share({"_boss": None}, conditions.BANNER_METRES, 9.8)[0]
     assert 0 < want < 1 and stay == pytest.approx(want)

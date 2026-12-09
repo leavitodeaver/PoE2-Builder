@@ -30787,7 +30787,8 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         extra = []
         gain_events = 0.0  # (MECHC57: the skill's own gains a second, for Glory's decay)
         if name in GLORY_SKILLS:
-            cost, gains = GLORY_SKILLS[name]
+            from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050, banners 100 Glory, 5 a hit on a boss)
+            cost, gains = r10_mechc2.glory_skill(name, GLORY_SKILLS[name])
             if power != BOSS_POWER:
                 gains = {e: g if (name, e) in GLORY_FLAT_EVENTS else g * power / BOSS_POWER for e, g in gains.items()}
             # (MECHC74; MECH120's Boyfist via the manager 29 Nov 13:20: Hammer of the Gods as the main skill paid its uses

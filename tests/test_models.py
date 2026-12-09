@@ -1689,10 +1689,11 @@ def test_rolling_slam_in_a_full_dps_group_counts_both_slams():
     assert a.multi_set_side(models.Skill("Rolling Slam", attack=True)) == ([], [])
 
 
-def test_glory_skills_are_used_as_often_as_the_builds_own_glory_pays_for():
+def test_glory_skills_are_used_as_often_as_the_builds_own_glory_pays_for(monkeypatch):
     """Game files (GrantedEffectStatSets, 9 Nov): Hammer of the Gods costs 20 Glory and gains 100% of the boss's Power
     (20) per Heavy Stun; a Banner costs 200 and gains 20 per attack hit; Zerphi's Infamy turns 5% of Life spent into
     Glory against 50 per use. The ledger's Glory lines count from this rate (COV14: shares, not one use per 6 s)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 0.5's banners; 1.0's in test_r10_mechc2)
     slam = models.Skill("Boneshatter", attack=True, melee=True)
     stats = {"Speed": 2.0, "HitChance": 100, "PhysicalHitAverage": 1000, "HeavyStunBuildupAvg": 10.0}
     stuns = models.heavy_stun_rate(stats)[0]
@@ -5640,10 +5641,11 @@ def test_the_boss_resists_leech_at_its_monster_levels_share_under_pobs_rate_cap(
     assert "LifeLeechResisted" in objective.ADDED_RECOVERY["Life"]  # (the floors take it off)
 
 
-def test_quipolatls_thesis_gives_a_glory_skill_half_its_glory_on_each_mark_activation():
+def test_quipolatls_thesis_gives_a_glory_skill_half_its_glory_on_each_mark_activation(monkeypatch):
     """MECHC26 (PATCH_CHECK H3-4, an UNDERCOUNT before: labelled not counted): "A random Skill that requires Glory
     generates 50% of its maximum Glory when your Marks Activate" (SoulCoreStats 50; 0.5.0: was 15%), at the build's own
     Mark Activations (mark_activations), shared among the build's Glory skills."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 0.5's banners; 1.0's in test_r10_mechc2)
     spark = models.Skill("Spark", group=1, spell=True)
     mark = models.Skill("Sniper's Mark", group=2, cast_time=0.5, cooldown=6.0)
     banner = models.Skill("War Banner", group=3)
