@@ -1,0 +1,129 @@
+"""1.0 traps (NEWS1; AUDIT67 A67-9): trap weapons PoB can score, from poe2db's 1.0 pages (8 Dec 2026, PROVISIONAL).
+
+1.0.0 line 84 "Added over 20 Trap base item types"; poe2db's Keywords: "Traps are Two-Handed ranged weapons that require
+Dexterity and Intelligence to equip", "Traps cannot be used to Attack directly"; a thrown trap is detonated manually or
+by nearby enemies. PoB 0.5 has the 13 trap bases (Data/Bases/traptool.lua, type "TrapTool") with NO weapon data and no
+weapon type, so no skill can use one.
+
+What is scored now: the two unique traps whose poe2db cards show weapon numbers (8 Dec):
+- Rune Gear (Spike Trap): Physical 19-32, Critical Hit Chance 10%, 1.70 Attacks per Second, and no line that changes
+  them (+63 Accuracy, +1 to Level of all Trap Skills, Impale +1, Mana leech, Mana on kill): so the Spike Trap base is
+  taken to be 19-32 / 10% / 1.70 (MEDIUM-LOW: inferred from the unique's card).
+- Miracle Apparatus (header "Brazier Trap", not among the 13 plain bases): Physical 32-54 with "Adds 18 to 35 Physical
+  Damage" -> base 14-19; 1.85 a second with "12% increased Attack Speed" -> base 1.65 (rounded); crit 10% (LOW: inferred).
+  Its card shows Fire 7-10 with no line for it: carried as an "Adds 7 to 10 Fire Damage" line on the unique (LOW).
+The other 12 plain bases' numbers are unpublished: they stay without weapon data (a trap skill on one is disabled in PoB,
+scores 0, and is never offered as a guess); the 11 Dec export's WeaponTypes rows replace all of this.
+
+Each number is one named constant below; release day replaces them (data/game-<build> WeaponTypes, PoB 1.0).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from builder.preview import ASTERISK
+
+TRAP_TYPE = "TrapTool"  # (PoB 0.5's item type for the 13 trap bases)
+# (poe2db 1.0, 8 Dec 2026, provisional) the trap bases with published weapon numbers, from their unique's card
+SPIKE_TRAP_PHYS = (19, 32)
+SPIKE_TRAP_CRIT = 10.0
+SPIKE_TRAP_SPEED = 1.70
+BRAZIER_TRAP_PHYS = (14, 19)
+BRAZIER_TRAP_CRIT = 10.0
+BRAZIER_TRAP_SPEED = 1.65
+BRAZIER_TRAP_REQ = {"level": 53, "dex": 23, "int": 23}
+TRAP_BASES = {
+    "Spike Trap": {"PhysicalMin": SPIKE_TRAP_PHYS[0], "PhysicalMax": SPIKE_TRAP_PHYS[1],
+                   "CritChanceBase": SPIKE_TRAP_CRIT, "AttackRateBase": SPIKE_TRAP_SPEED, "Range": 11},
+    "Brazier Trap": {"PhysicalMin": BRAZIER_TRAP_PHYS[0], "PhysicalMax": BRAZIER_TRAP_PHYS[1],
+                     "CritChanceBase": BRAZIER_TRAP_CRIT, "AttackRateBase": BRAZIER_TRAP_SPEED, "Range": 11},
+}
+NEW_BASES = {"Brazier Trap": "Spike Trap"}  # (a base PoB's trap file lacks: a copy of the named one)
+SPIKE_TRAP_REQ = {"level": 43, "dex": 34, "int": 34}  # (Rune Gear's card; the plain Spike Trap page: level 38, LOW)
+# PoB has no ModFlag for traps; the free bit between Talisman (0x40000000) and WeaponMelee (0x100000000), so trap
+# weapons get their own weapon flag ("with Traps" lines) and match no other weapon's lines
+TRAP_FLAG_BIT = 0x80000000
+TRAP_TAGS = ["default", "ranged", "trap", "two_hand_weapon", "twohand", "weapon"]
+
+
+INSTALLER = r"""
+if not PREVIEW_TRAPS_INSTALLED then
+	if not ModFlag.Trap then
+		ModFlag.Trap = %(bit)s
+	end
+	data.weaponTypeInfo[%(type)s] = data.weaponTypeInfo[%(type)s]
+		or { oneHand = false, melee = false, flag = "Trap", label = "Trap" }
+	-- PoB 0.5 ships Data/Bases/traptool.lua but doesn't load it (Modules/Data.lua's itemTypes has no "traptool")
+	if not data.itemBases["Spike Trap"] then
+		local trapBases = { }
+		LoadModule("Data/Bases/traptool")(trapBases)
+		for name, base in pairs(trapBases) do
+			if not data.itemBases[name] then
+				base.hidden = true
+				data.itemBases[name] = base
+			end
+		end
+	end
+	for name, like in pairs(%(new)s) do
+		if not data.itemBases[name] then
+			if not data.itemBases[like] then
+				error("preview_1_0_traps: no base " .. like)
+			end
+			local base = copyTable(data.itemBases[like])
+			base.implicit = nil
+			data.itemBases[name] = base
+		end
+	end
+	for name, weapon in pairs(%(bases)s) do
+		local base = data.itemBases[name]
+		if base and not base.weapon then
+			-- a base PoB already gives weapon numbers keeps them (release day: PoB 1.0's real data)
+			base.type = %(type)s
+			base.weapon = copyTable(weapon)
+			base.req = copyTable((%(reqs)s)[name])
+			base.tags = base.tags or { }
+			for _, tag in ipairs(%(tags)s) do
+				base.tags[tag] = true
+			end
+		end
+	end
+	PREVIEW_TRAPS_INSTALLED = true
+end
+"""
+
+
+def _reqs() -> dict:
+    return {"Spike Trap": {"str": 0, **SPIKE_TRAP_REQ}, "Brazier Trap": {"str": 0, **BRAZIER_TRAP_REQ}}
+
+
+def installer() -> str:
+    from builder.preview.lua import lua_value
+
+    return INSTALLER % {"bit": hex(TRAP_FLAG_BIT), "type": lua_value(TRAP_TYPE), "new": lua_value(NEW_BASES),
+                        "bases": lua_value(TRAP_BASES), "reqs": lua_value(_reqs()), "tags": lua_value(TRAP_TAGS)}
+
+
+def install(engine: Any) -> None:
+    """Give this engine's PoB a trap weapon type and the provisional trap bases (once per Lua state; before or after the
+    preview gems' installer, builder/preview/lua.py)."""
+    engine.lua.run(installer(), "preview_1_0_traps")
+
+
+def add_bases(data: Any) -> Any:
+    """Put the two trap bases with published numbers into a GameData's base list, hidden (they carry their uniques and
+    are never offered as rares: the plain trap bases' damage is unpublished). PoB's dump has no trap base (PoB 0.5 never
+    loads them). Returns it."""
+    there = {base["name"] for base in data.bases}
+    new = [{"name": name, "type": TRAP_TYPE, "req": {"str": 0, **_reqs()[name]}, "socketLimit": 0,
+            "tags": list(TRAP_TAGS), "weapon": dict(weapon), "hidden": True, "preview": True}
+           for name, weapon in TRAP_BASES.items() if name not in there]
+    if new:
+        data.__dict__["bases"] = list(data.bases) + new
+    return data
+
+
+def note() -> str:
+    return (f"Trap weapons{ASTERISK}: only Rune Gear (Spike Trap: 19-32 Physical, 10% crit, 1.70 a second) and Miracle "
+            f"Apparatus (Brazier Trap: 14-19, 10%, 1.65) have weapon numbers (poe2db 1.0, 8 Dec, provisional, inferred "
+            f"from their cards); the other trap bases wait for the 1.0 game files")

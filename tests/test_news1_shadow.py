@@ -32,12 +32,29 @@ def test_shrouds_possible_stealth_buff_stays_a_labelled_unverified_undercount():
     assert stealth.STEALTH_SKILL == "Shroud"
 
 
-def test_every_announced_trap_skill_is_held_until_trap_weapons_have_damage():
-    # 1.0.0 lines 88, 90, 92, 95, 97, 98, 102, 104, 111: the trap skills; Weaver's Trap was missing (PATCH1).
-    for name in ("Cluster Trap", "Concussive Trap", "Detonate", "Electrocution Trap", "Fire Trap", "Freezing Trap",
-                 "Null Trap", "Poison Trap", "Weaver's Trap", "Shrapnel Trap", "Dart Traps"):
-        assert name in preview.TRAP_SKILLS, name
-    assert "damage" in preview.TRAP_HOLD
+def test_trap_skills_are_scored_on_published_trap_weapons_or_held_with_a_reason():
+    # 1.0.0 lines 88-111: the trap skills; AUDIT67 A67-9: score what the unique traps' numbers allow, hold the rest.
+    scored = {"Cluster Trap", "Concussive Trap", "Electrocution Trap", "Fire Trap", "Freezing Trap", "Null Trap",
+              "Shrapnel Trap"}
+    assert scored <= preview.names() and not scored & preview.TRAP_SKILLS
+    for name in scored:
+        row = _row(name)
+        assert row["weaponTypes"] == ["TrapTool"] and row["model"]["cooldown"] > 0, name
+    assert _row("Fire Trap")["model"]["damage_pct"] == 352 and _row("Fire Trap")["model"]["storedUses"] == 2
+    assert {"Poison Trap", "Weaver's Trap", "Detonate", "Dart Traps"} == preview.TRAP_SKILLS
+    assert not preview.TRAP_SKILLS & preview.names()
+
+
+def test_the_trap_weapons_numbers_are_the_unique_cards_less_their_own_lines():
+    from builder.preview import traps
+
+    assert traps.TRAP_BASES["Spike Trap"]["PhysicalMin"] == 19 and traps.TRAP_BASES["Spike Trap"]["PhysicalMax"] == 32
+    assert traps.TRAP_BASES["Brazier Trap"]["PhysicalMin"] == 32 - 18 and traps.TRAP_BASES["Brazier Trap"]["PhysicalMax"] == 54 - 35
+    assert traps.BRAZIER_TRAP_SPEED == pytest.approx(1.85 / 1.12, abs=0.01)
+    uniques = {u["name"]: u for u in preview.unique_rows()}
+    assert uniques["Rune Gear"]["base"] == "Spike Trap" and uniques["Miracle Apparatus"]["base"] == "Brazier Trap"
+    assert not any(b["name"] == "Brazier Trap" for b in preview.base_rows())  # (traps.py makes it, in PoB and GameData)
+    assert "ModFlag.Trap" in traps.installer() and '"TrapTool"' in traps.installer()
 
 
 def test_shadow_extraction_is_offered_from_poe2dbs_1_0_numbers():
@@ -79,3 +96,16 @@ def test_shadow_extractions_second_hit_is_a_second_122_percent_hit_not_a_bigger_
     assert mods[0]["value"] == pytest.approx(100) and mods[0]["type"] == "MORE"
     assert mods[0][models.HIT_CUT_PER_USE] == 2
     assert "x2.00" == notes[0]["value"]
+
+
+def test_the_trap_installer_compiles_in_pobs_luajit():
+    from builder.pob.engine import POB_DIR
+    from builder.pob.lua import LuaState
+    from builder.preview import traps
+
+    lua = LuaState(POB_DIR / "runtime")
+    try:
+        (ok,) = lua.run("local f, err = loadstring(...); return f and 'ok' or err", "check", traps.installer())
+    finally:
+        lua.close()
+    assert ok == b"ok", ok

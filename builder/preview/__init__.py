@@ -45,10 +45,14 @@ PREVIEW_OFF_HANDS = {
 # (1.0.0 line 111) added: it was missing (PATCH1); poe2db has no page for it yet. Shrapnel Trap stays: 1.0.0 doesn't list
 # it as a New Skill, but poe2db shows it granted by the Shrapnel Trap base and both unique traps. Dart Traps: the
 # Infiltrator's skill on poe2db (120%, 5 uses), the same trap-weapon question.)
-TRAP_SKILLS = frozenset({"Freezing Trap", "Concussive Trap", "Fire Trap", "Poison Trap", "Electrocution Trap",
-                         "Null Trap", "Cluster Trap", "Shrapnel Trap", "Detonate", "Weaver's Trap", "Dart Traps"})
-TRAP_HOLD = ("It is announced 1.0 content, but can't be scored yet: 1.0 hasn't published the damage its trap weapons' "
-             "skills scale from.")
+# (NEWS1, AUDIT67 A67-9) Since 8 Dec the trap skills with a plain explosion (Fire, Electrocution, Freezing, Null, Cluster,
+# Concussive, Shrapnel Trap) are gems.json rows scored on the two trap weapons with published numbers (traps.py): they
+# left this list. Held still: Poison Trap (no Hit: Necrotic Poison, MECH-A's model), Weaver's Trap (no page), Detonate
+# (fires the build's placed traps), Dart Traps (the Infiltrator's: the ascendancy is unpublished). TRAP_SKILLS is NEWS1's
+# (the manager, 8 Dec).
+TRAP_SKILLS = frozenset({"Poison Trap", "Detonate", "Weaver's Trap", "Dart Traps"})
+TRAP_HOLD = ("It is announced 1.0 content, but can't be scored yet: what it does isn't published in numbers the tool can "
+             "use (no Hit, no page, or it works through other traps).")
 
 
 def on(request: Any) -> bool:

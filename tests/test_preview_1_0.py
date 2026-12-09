@@ -313,8 +313,9 @@ def test_the_preview_bases_carry_their_uniques_and_stay_out_of_a_plain_request()
 
 
 def test_a_request_naming_a_trap_skill_is_told_why_it_cant_be_scored():
-    assert "Fire Trap" in preview.TRAP_SKILLS and "damage" in preview.TRAP_HOLD
-    assert "Fire Trap" not in preview.names()  # (no row: nothing scores it as 0 or from a guessed damage)
+    # (NEWS1, AUDIT67 A67-9: Fire Trap & co. are scored on the published trap weapons since 8 Dec; Poison Trap is held)
+    assert "Poison Trap" in preview.TRAP_SKILLS and "published" in preview.TRAP_HOLD
+    assert "Poison Trap" not in preview.names()  # (no row: nothing scores it as 0 or from a guessed damage)
 
 
 def test_pob_reads_agnars_cold_per_level_and_the_card_numbers(engine):
