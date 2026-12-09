@@ -79,9 +79,20 @@ def test_854_attacks_are_low(rules10):
     assert notes[0]["confidence"] == "LOW"
 
 
-def test_854_warcries_are_medium(rules10):
-    _, notes = models.cooldown_at_effect_1_0(Skill("Infernal Cry", 2, cooldown=8.0), _row(cooldown=8.0, warcry=True))
-    assert notes[0]["confidence"] == "MEDIUM"
+def test_854_warcries_get_no_pob_line_their_readers_take_the_cast(rules10):
+    # (PoB already times a cry's Empower share as cooldown + cast: a line would count the cast twice there)
+    row = _row(cooldown=8.0, cast_rate=1.25, warcry=True)
+    assert models.cooldown_at_effect_1_0(Skill("Infernal Cry", 2, cooldown=8.0), row) == ([], [])
+    assert models.warcry_cooldown_cycle(row) == pytest.approx(8.8)
+    assert models.warcry_use_rate(row, 0.1)[0] == pytest.approx(1 / 8.8)
+    assert models.press_use_rate(row)[0] == pytest.approx(1 / 8.8)
+    assert models.warcry_cooldown_cycle({**row, "storedUses": 2}) == 8.0
+    assert models.warcry_cooldown_cycle(_row()) == 4.0  # (not a cry: PoB's own cooldown, the line carries it)
+
+
+def test_854_warcries_05(rules05):
+    row = _row(cooldown=8.0, cast_rate=1.25, warcry=True)
+    assert models.warcry_cooldown_cycle(row) == 8.0 and models.warcry_use_rate(row, 0.1)[0] == pytest.approx(1 / 8)
 
 
 def test_854_the_05_path(rules05):
@@ -99,7 +110,7 @@ def test_854_one_call_for_every_cooldown_skill(rules10):
                                {"index": 2, "skills": [{"name": "Frost Bomb"}]},
                                {"index": 3, "skills": [{"name": "Arc"}, {"name": "Infernal Cry"}]}]}
         assert method == "useRates" and kw == {"indices": [2, 3], "actives": [1, 2]}
-        return {"rates": [_row(), {**_row(cooldown=8.0), "index": 3, "active": 2, "name": "Infernal Cry", "warcry": True}]}
+        return {"rates": [_row(), {**_row(cooldown=8.0), "index": 3, "active": 2, "name": "Infernal Cry"}]}
     skills = [Skill("Spark", 1, spell=True), _skill(), Skill("Infernal Cry", 3, cooldown=8.0),
               Skill("Arc", 3, spell=True), Skill("Cast on Crit Spark", 1, triggered=True, cooldown=0.15)]
     mods, notes = models.cooldown_at_effect_mods(call, skills)

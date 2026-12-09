@@ -30993,7 +30993,7 @@ def press_use_rate(rate: dict, chosen: float | None = None) -> tuple[float, str,
     (or the chosen rate up to its instance limit, duration_press_rate), else the rate the search chose (`chosen`,
     press_choice), else 0 (labelled); never faster than PoB's speed. (uses/s, how, confidence)."""
     speed, repeats = number(rate.get("speed")), number(rate.get("repeats")) or 1.0
-    cooldown, duration = number(rate.get("cooldown")), number(rate.get("duration"))
+    cooldown, duration = warcry_cooldown_cycle(rate), number(rate.get("duration"))  # (R10 MECHBB3: a cry's, line 854)
     if cooldown > 0:
         real, how, confidence = repeats / cooldown, f"on its {cooldown:.2f} s cooldown", "MEDIUM"
     elif duration > 0:
@@ -31019,11 +31019,13 @@ def warcry_use_rate(rate: dict, speed: float) -> tuple[float, str]:
     if cast <= 0:
         return max(number(speed), 0.0), "at PoB's Speed (no castRate read)"
     used, how = max(cast, number(speed)), f"at its castRate {cast:.3g}/s (PoB's Speed {number(speed):.3g}/s counts the action speed twice)"
-    cooldown = number(rate.get("cooldown"))
+    cooldown = warcry_cooldown_cycle(rate)  # (R10 MECHBB3, line 854: 1.0's cast + cooldown)
     if cooldown > 0:
         held = (number(rate.get("repeats")) or 1.0) / cooldown
         if held < used:
-            used, how = held, f"on its {cooldown:.2f} s cooldown"
+            used, how = held, (f"on its {cooldown:.2f} s cooldown" if cooldown == number(rate.get("cooldown")) else
+                               f"once each {cooldown:.2f} s: its cast + its {number(rate.get('cooldown')):.2f} s "
+                               "cooldown, which starts when the cry does (1.0)")
     return used, how
 
 
@@ -42883,7 +42885,12 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
 # triggered skills (no use time: the effect begins at the trigger); channelled skills (their effect begins as the channel
 # does: UNVERIFIED, RE-CHECK at 1.0); totem-used skills (the totem's, not "Player Skill cooldowns": LOW); skills whose
 # cooldown doesn't limit their speed (PoB's CooldownDoesNotLimitSkillSpeed). Which skills are among the note's "most"
-# isn't said: all others are read as changed (RE-CHECK at 1.0, scratch/manager/r10/recheck/MECHBB3.md). PoB's own
+# isn't said: all others are read as changed (RE-CHECK at 1.0, scratch/manager/r10/recheck/MECHBB3.md). WARCRIES get no
+# PoB line: PoB already times a Warcry's Exert / Empower share as cooldown + its cast (CalcOffence 3465-3637: (Empowers /
+# Speed) / (XCryCooldown + XCryCastTime)), so the line would count the cast twice there (fight_ramp.warcry_parts the
+# same); their use rate takes the cast in the readers instead (warcry_cooldown_cycle: warcry_use_rate, press_use_rate).
+# A Warcry's buff uptime (PoB's duration / cooldown, CalcOffence 1627-1645) stays on 0.5's timing: a small OVERCOUNT
+# named (a cry's buff for duration d of each C + t, not each C). PoB's own
 # calculation still starts cooldowns at the use (POB_COOLDOWN_AT_USE: set False when vendor PoB's CalcOffence starts
 # them at the effect itself).
 POB_COOLDOWN_AT_USE = True
@@ -42894,7 +42901,8 @@ def cooldown_at_effect_1_0(skill: Skill | None, row: dict | None) -> tuple[list[
     """1.0's cooldown-at-the-effect cycle for a single-use cooldown `skill` (the comment above) from its useRates `row`:
     its group's CooldownRecovery BASE (use time x the recovery multiplier) and a note."""
     if (skill is None or not row or not rules10.on() or not POB_COOLDOWN_AT_USE or skill.triggered or skill.by_totem
-            or row.get("cooldownTriggered") or row.get("cooldownChannel") or row.get("cooldownNoLimit")):
+            or row.get("cooldownTriggered") or row.get("cooldownChannel") or row.get("cooldownNoLimit")
+            or row.get("warcry")):
         return [], []
     cooldown, cast_rate = number(row.get("cooldown")), number(row.get("castRate"))
     recovery = number(row.get("cooldownRecoveryMod"))
@@ -42907,7 +42915,7 @@ def cooldown_at_effect_1_0(skill: Skill | None, row: dict | None) -> tuple[list[
                     skill.group, {skill.name}), [{
         "label": f"{skill.name}: its cooldown starts when its effect begins (1.0)*",
         "value": f"a use every {new_cycle:.2f} s (0.5 timing: {old_cycle:.2f} s), x{old_cycle / new_cycle:.3f} uses",
-        "confidence": "MEDIUM" if (skill.spell or row.get("warcry")) else "LOW",
+        "confidence": "MEDIUM" if skill.spell else "LOW",
         "basis": (f"1.0.0 line 854: the {own:.2f} s cooldown starts when the effect begins, not when the use does, so a "
                   f"use comes every use time + cooldown ({use:.2f} s + {own:.2f} s), not every max of the two; the use "
                   "time up to the effect read as the whole use (1 / its rate before the cooldown cap: an upper bound for "
@@ -42943,6 +42951,17 @@ def cooldown_at_effect_mods(call, skills: list[Skill]) -> tuple[list[dict], list
         got_mods, got_notes = cooldown_at_effect_1_0(wanted[(name, group)], row)
         mods, notes = mods + got_mods, notes + got_notes
     return mods, notes
+
+
+def warcry_cooldown_cycle(rate: dict) -> float:
+    """A Warcry useRates row's cooldown as a use cycle: 1.0 (line 854; cooldown_at_effect_1_0's note) its cast + its
+    cooldown where it has one stored use, else PoB's cooldown (0 for none). 0.5: PoB's cooldown."""
+    cooldown = number(rate.get("cooldown"))
+    if (cooldown <= 0 or not rate.get("warcry") or not rules10.on() or not POB_COOLDOWN_AT_USE
+            or number(rate.get("storedUses")) > 1 or rate.get("cooldownTriggered") or rate.get("cooldownNoLimit")):
+        return cooldown
+    cast = number(rate.get("castRate"))
+    return cooldown + (1.0 / cast if cast > 0 else 0.0)
 
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,
                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
