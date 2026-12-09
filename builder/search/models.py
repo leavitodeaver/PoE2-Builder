@@ -2819,10 +2819,10 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
     more = spell_totem_per_power() * SPELL_TOTEM_CHARGES * power
     mods: list[dict] = []
     if up <= 0:
-        mods.append(line("1% more Damage", -100.0, skill=main.name))
+        mods.append(line("1% more Damage", -100.0, skill=main.name, tag=TOTEM_COUNT_TAG))
     else:
         if abs(up - 1) > 1e-9:
-            mods.append(line("1% more Attack and Cast Speed", 100 * (up - 1), skill=main.name))
+            mods.append(line("1% more Attack and Cast Speed", 100 * (up - 1), skill=main.name, tag=TOTEM_COUNT_TAG))
         if more:
             mods.append(line("1% more Damage", more, skill=main.name))
     basis = (f"{rates['Power']:.2f} Power and {rates['Endurance']:.2f} Endurance Charges made per second by what isn't "
@@ -19804,13 +19804,31 @@ def seismic_aftershocks(empowered: float, slams: float, how: str) -> tuple[float
 HARMONY = "HarmonyWithin"
 
 
-def harmony_model(inputs: Inputs, stats: dict) -> tuple[list[dict], list[dict]]:
+# 1.0 (MECHBB4; the manager 07:21, 1.0.0 line 620, no R10 queue row): "The Harmony Within Ascendancy Passive Skill now
+# also grants 50% increased Cost Efficiency of Skills used by Totems". PoB's tree has no such line on it (checked: both
+# vendored PoB trees' 0_5 Harmony Within: the Mana-before-Life line and 15% less Life / Mana only, 9 Dec), so under the
+# 1.0 rules it goes in here: "50% increased Cost Efficiency" on the totem-used main skill (`totem_skill`: Assumptions'
+# totem_cut mains a totem uses, not a summoner whose own cost is the placement: placing is your skill), which PoB divides
+# its cost by (CalcOffence 2132: calcLib.mod CostEfficiency); under the passive's ledger condition, as the other line.
+# Other totem-used skills than the main: not given it (said).
+HARMONY_TOTEM_EFFICIENCY_1_0 = 50.0
+
+
+def harmony_model(inputs: Inputs, stats: dict, totem_skill: str | None = None) -> tuple[list[dict], list[dict]]:
     if not inputs.has(HARMONY):
         return [], []
     mana, life = number(stats.get("ManaUnreserved")), number(stats.get("Life"))
     when = inputs.condition(HARMONY, True)
     if when is None:
         return [], []
+    if rules10.on() and totem_skill:
+        cheaper = [line("1% increased Cost Efficiency", HARMONY_TOTEM_EFFICIENCY_1_0, when=when, skill=totem_skill)]
+        cheaper_notes = [{"label": "Harmony Within: totem skills' Cost Efficiency (1.0)*", "value": "50% increased",
+                          "basis": (f"1.0.0 line 620: 50% increased Cost Efficiency of Skills used by Totems, on "
+                                    f"{totem_skill} (PoB's 0.5 tree lacks it); its 1.0 per-use cost (line 868) shrinks "
+                                    "with it"), "confidence": "MEDIUM-HIGH"}]
+        mods, notes = harmony_model(inputs, stats)
+        return mods + cheaper, notes + cheaper_notes
     # (the bridge tests Mana > Life again on every calculation, so a what-if that crosses it shows)
     mods = [line("1% of Damage is taken from Mana before Life", 100, when=when, per=HARMONY),
             derived(HARMONY, "harmony", 1 if mana > life else 0)]
@@ -39235,6 +39253,9 @@ def splinter_life_stages(support: dict) -> list[tuple[float, float]]:
 
 
 TOTEM_OWN_MODEL = {"Spell Totem", "Ancestral Warrior Totem"}
+# (MECHBB4) the tag on totem_count_model's and totem_model's count lines (the extra totems as more speed, none as 100%
+# less damage): Assumptions.mana_cap divides them out of PoB's Speed for one totem's uses (1.0's per-use cost)
+TOTEM_COUNT_TAG = "TotemCount"
 
 
 # (GEM67) Cirel's Cultivation and Greatwood II (SupportCirelsCultivationPlayer / SupportGreatwoodPlayerTwo, game
@@ -39354,9 +39375,10 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
     if abs(up - 1) <= 1e-9 and not others and not kept_words:
         return [], []
     if up <= 0:
-        mods = [line("1% more Damage", -100.0, skill=main.name)]
+        mods = [line("1% more Damage", -100.0, skill=main.name, tag=TOTEM_COUNT_TAG)]
     else:
-        mods = [line("1% more Attack and Cast Speed", 100.0 * (up - 1), skill=main.name)] if abs(up - 1) > 1e-9 else []
+        mods = ([line("1% more Attack and Cast Speed", 100.0 * (up - 1), skill=main.name, tag=TOTEM_COUNT_TAG)]
+                if abs(up - 1) > 1e-9 else [])
     basis = (f"{summoner.name}'s Totem Limit {limit} (PoB's {pob}, with the build's +Totem lines"
              + (f"; {bond_words}" if bond_words else "") + ")"
              + (f" (lower row less the other totem skills: {max(1, int(low) - len(others))} totems)"

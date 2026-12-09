@@ -5128,3 +5128,63 @@ def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[di
                                                "(UNVERIFIED whether the keystone counts it; the manager's 8 Dec "
                                                "ruling until RESEARCH101 answers)"),
                    "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
+
+
+
+# (MECHC103, R10, 1.0.0 line 868, an UNDERCOUNT of the cost under 1.0) "The costs of skills used by Totems now must be
+# spent by the player each time they are used." PoB (0.5) charges a totem skill's cost once per PLACEMENT (CalcOffence
+# 6203: useSpeed = the totem placement speed). Under 1.0 the player pays it at every use of every totem: cost per use x
+# one totem's uses a second (PoB's Speed for a totem skill) x the totems up (PoB's TotemsSummoned, the totem models' own
+# count). Given to PoB as a MORE on the main skill's ManaCost / LifeCost by the ratio new / PoB's per-second cost, so
+# every sustain reader (ManaPerSecondCost / LifePerSecondCost, 66 readers) sees the 1.0 spend. The cost a use then reads
+# that much higher too (AUDIT66 A66-21: an OVERCOUNT in the readers of a SINGLE use's cost, which this moves: objective's
+# cost-vs-pool warnings (ManaCost / LifeCost against the unreserved pool), conditions' Full-Mana share (FULL_MANA_FIELDS),
+# Mysticism's ES cost a cast, Pyromantic Pact's, and assumptions' Mana-cost readers at ~12996 / ~14569 / ~15017 / ~15661;
+# LOW, named in the row). Placing the totems keeps its own cost (PoB's per-placement figure, added to the uses' cost:
+# A66-21 / CLAUDE.md rule 5, "costs nothing to place" is UNVERIFIED, so not zeroed; small: placements are rare).
+# (MECHBB4, ported here from r10-mechc2 b67cae893 + 547197b98: their context isn't on r10-mechb2; the manager 07:21)
+# `ratio`: Assumptions.mana_cap's own {pool: 1.0 spend / PoB's per-second cost} for the totem mains it reads
+# (build.totem_cost_ratio): the uses at one totem's speed (the count models' speed lines divided out) x the totems kept up
+# BEFORE the Mana cut, capped at one cooldown's rate (line 869: totems use your cooldowns), and the placements' own cost
+# at the REPLACEMENT rate (totems re-placed as they expire, not placing nonstop as PoB's figure). With it the formula
+# above isn't used: PoB's Speed there already holds the count models' extra totems (more speed) and their Mana cut, so
+# Speed x TotemsSummoned would count the totems twice and feed the cut back.
+TOTEM_COST_FIELDS = ("ManaCost", "LifeCost", "ManaPerSecondCost", "LifePerSecondCost", "Speed", "TotemsSummoned",
+                     "TotemPlacementSpeed")
+TOTEM_COST_TAG = "TotemCost10"
+
+
+def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's per-use totem costs on a totem main skill (the note above); ([], []) under the 0.5
+    rules, for a non-totem main, or a skill with no cost."""
+    from builder import rules10
+    from builder.search import models
+
+    if not rules10.on() or not main or _num(stats.get("TotemPlacementSpeed")) <= 0:
+        return [], []
+    speed, totems = max(_num(stats.get("Speed")), 0.0), max(_num(stats.get("TotemsSummoned")), 1.0)
+    mods, parts = [], []
+    for pool in ("Mana", "Life"):
+        each, per_second = _num(stats.get(f"{pool}Cost")), _num(stats.get(f"{pool}PerSecondCost"))
+        if each <= 0 or per_second <= 0:
+            continue
+        if ratio is not None:  # (MECHBB4: mana_cap's spend, the note above)
+            times = _num(ratio.get(pool))
+            if times <= 0:
+                continue
+            mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (times - 1), main, tag=TOTEM_COST_TAG))
+            parts.append(f"{pool}: x{times:.3f} of PoB's per-placement figure (the uses at one totem's rate x the "
+                         "totems kept up, + the placements' own cost at the replacement rate: Assumptions.mana_cap)")
+            continue
+        new = each * speed * totems + per_second  # (A66-21: the placements' own cost kept, PoB's per_second)
+        mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (new / per_second - 1), main, tag=TOTEM_COST_TAG))
+        parts.append(f"{pool}: {each:,.1f} a use x {speed:.2f} uses/s x {totems:g} totems = {new:,.1f}/s "
+                     f"+ PoB's per-placement {per_second:,.1f}/s kept (UNVERIFIED whether placing still costs)")
+    if not parts:
+        return [], []
+    return mods, [{"label": "Totem skill costs paid by you each use (1.0)*", "value": "; ".join(parts),
+                   "basis": ("1.0.0 line 868: the costs of skills used by Totems must be spent by the player each time "
+                             "they are used; PoB charged once per placement. Given as a MORE on the skill's cost (a single "
+                             "use's cost then reads high: an OVERCOUNT for the single-use readers named in "
+                             "recovery.totem_cost_10's note, LOW)"),
+                   "confidence": "MEDIUM", "play": ""}]

@@ -215,3 +215,23 @@ def test_960_molten_blast_use_time_on_real_pob(engine, monkeypatch):
     print(before, after, skill.speed_mult, skill.attack_speed_multiplier, notes)
     assert skill.attack_speed_multiplier == pytest.approx(-25)
     assert 1 / after == pytest.approx(0.75 / before + 0.2 / skill.speed_mult, rel=0.02)
+
+
+def test_harmony_withins_1_0_cost_efficiency_and_the_tagged_count_line_reach_pob(engine):
+    """(MECHBB4; 1.0.0 line 620) PoB parses "50% increased Cost Efficiency" on one skill and divides its cost by 1.5
+    (CalcOffence 2132); the TotemCount-tagged speed line still moves its Speed."""
+    from builder.search import models
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Fireball 20/0 1", main=True)
+    engine.call("setAssumptions", mods=[], fields=[])
+    plain = engine.call("stats", fields=["ManaCost", "Speed"])
+    engine.call("setAssumptions", mods=[models.line("1% increased Cost Efficiency", 50.0, skill="Fireball"),
+                                        models.line("1% more Attack and Cast Speed", 100.0, skill="Fireball",
+                                                    tag=models.TOTEM_COUNT_TAG)], fields=[])
+    got = engine.call("stats", fields=["ManaCost", "Speed"])
+    engine.call("setAssumptions", mods=[], fields=[])
+    print("HARMONY", plain, got)
+    assert got["ManaCost"] == pytest.approx(plain["ManaCost"] / 1.5, abs=1.0)
+    assert got["Speed"] == pytest.approx(2 * plain["Speed"], rel=0.02)

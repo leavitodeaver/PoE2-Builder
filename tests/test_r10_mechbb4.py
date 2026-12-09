@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+from types import SimpleNamespace
 
 from builder.search import models
 
@@ -314,14 +315,18 @@ def _totem_cap_build(stats):
         if method == "stats":
             return {f: stats.get(f, 0.0) for f in kw.get("fields", [])}
         return {}
-    return SimpleNamespace(build=SimpleNamespace(stats=stats, call=call, groups=lambda: []))
+    from builder.search.assumptions import Assumptions
+
+    me = SimpleNamespace(build=SimpleNamespace(stats=stats, call=call, groups=lambda: []), mods=[])
+    me.totem_use_spend = lambda *a: Assumptions.totem_use_spend(me, *a)
+    return me
 
 
 _TOTEM_STATS = {"ManaCost": 100.0, "ManaPerSecondCost": 200.0, "TotemPlacementSpeed": 2.0, "TotemDuration": 8.0,
                 "ManaRegenRecovery": 10.0}
 
 
-def test_a_one_totem_supports_main_takes_the_cap_on_its_placements():
+def test_a_one_totem_supports_main_takes_the_cap_on_its_placements(rules05):
     from builder.search.assumptions import Assumptions
     from builder.search.models import Skill
     # the main is its own totem (Totem Limit 3) with a one-totem support: 1 totem, re-placed every 8 s: 1/8 a second at
@@ -334,7 +339,7 @@ def test_a_one_totem_supports_main_takes_the_cap_on_its_placements():
     assert "the cut the headline" in notes[0]["basis"] and me.build.totem_upkeep is None
 
 
-def test_a_counted_totem_main_takes_its_cut_once_through_the_count():
+def test_a_counted_totem_main_takes_its_cut_once_through_the_count(rules05):
     from builder.search.assumptions import Assumptions
     from builder.search.models import Skill
     # the same totem with no one-totem support: totem_count_model counts it (3 kept up a duration needs 3/8 a second:
@@ -358,7 +363,7 @@ def test_totem_other_finds_spell_totem_and_one_totem_groups():
     assert models.totem_other([Skill("Fireball", group=2, spell=True)], Skill("Fireball", group=2, spell=True)) is None
 
 
-def test_a_splinter_totem_is_placed_again_each_cycle():
+def test_a_splinter_totem_is_placed_again_each_cycle(rules05):
     from builder.search.assumptions import Assumptions
     from builder.search.models import Skill
     # Speed 2 (0.5 s an action), -10% speed a splinter, 2 splinters (1, 2, 4 totems acting in turn) + 0.6 s placing:
@@ -374,7 +379,7 @@ def test_a_splinter_totem_is_placed_again_each_cycle():
     assert "placed again every" in notes[0]["basis"]
 
 
-def test_a_spell_totems_spell_cost_goes_at_the_replacement_rate():
+def test_a_spell_totems_spell_cost_goes_at_the_replacement_rate(rules05):
     from types import SimpleNamespace
 
     from builder.search.assumptions import Assumptions
@@ -394,10 +399,10 @@ def test_a_spell_totems_spell_cost_goes_at_the_replacement_rate():
     per = 2 / 8.019
     spend = 104 * per + 121 * per
     assert mods[0]["value"] == pytest.approx(100 * (17 / spend - 1), abs=0.3), (mods, notes)
-    assert "UNVERIFIED" in notes[0]["basis"]
+    assert "likely not the game" in notes[0]["basis"]
 
 
-def test_ancestral_warrior_totem_takes_the_cut_on_its_own_attacks_and_its_spirits_count(monkeypatch):
+def test_ancestral_warrior_totem_takes_the_cut_on_its_own_attacks_and_its_spirits_count(rules05, monkeypatch):
     from builder.search import bank
     from builder.search.assumptions import Assumptions
     from builder.search.models import Skill
@@ -417,3 +422,78 @@ def test_ancestral_warrior_totem_takes_the_cut_on_its_own_attacks_and_its_spirit
     up, paid, _ = me.build.totem_upkeep
     assert up == pytest.approx(3.0) and paid == pytest.approx(0.3, abs=1e-3)
     assert "its Ancestral Spirits through their count" in notes[0]["basis"]
+
+
+
+# ---- the manager 07:21: under 1.0 (line 868) every use of a totem's skill costs you: read once, uncut ----
+def test_1_0_a_spell_totems_spell_costs_each_use_plus_its_placements(rules10):
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    # POE2T14350's build under 1.0: Fireball 104 a use at Speed 0.4667 (one totem: no count line), 1 totem
+    # (totem_model's line absent): 48.5 a second for the uses + 104 x 0.249 (its per-placement cost at the
+    # replacement rate, MECHC103's rule-5 reading) + the Spell Totem's 121 x 0.249
+    stats = {"ManaCost": 104.0, "ManaPerSecondCost": 155.48, "TotemPlacementSpeed": 1.495, "TotemDuration": 0.0,
+             "ManaRegenRecovery": 17.0, "Speed": 0.4667}
+    spell = Skill("Fireball", group=1, spell=True, by_totem=True)
+    totem = Skill("Spell Totem", group=1, totem_limit=2)
+    me = _totem_cap_build(stats)
+    me.build.groups = lambda: [{"index": 1, "skills": [{"name": "Fireball"}, {"name": "Spell Totem"}]}]
+    base_call = me.build.call
+    me.build.call = lambda method, **kw: ({"rates": [{"totemPlacementTime": 0.0, "totemDuration": 8.019, "manaCost": 121}]}
+                                          if method == "useRates" else base_call(method, **kw))
+    mods, notes = Assumptions.mana_cap(me, spell, {}, [spell, totem])
+    per = 2 / 8.019
+    spend = 104 * 0.4667 + 104 * per + 121 * per
+    assert mods[0]["value"] == pytest.approx(100 * (17 / spend - 1), abs=0.3), (mods, notes)
+    assert "line 868" in notes[0]["basis"]
+    ratio = me.build.totem_cost_ratio["Mana"]
+    assert ratio == pytest.approx((155.48 * per / 1.495 + 104 * 0.4667) / 155.48, abs=1e-3)
+    assert me.build.main_cost_share == 1.0  # (objective reads PoB's figure with the ratio's MORE: whole)
+    # recovery.totem_cost_10 gives PoB that ratio as a MORE on the cost
+    from builder.search import recovery
+    got, rows = recovery.totem_cost_10(stats, "Fireball", me.build.totem_cost_ratio)
+    assert got[0]["name"] == "ManaCost" and got[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
+
+
+def test_1_0_a_counted_totems_uses_are_read_before_the_mana_cut(rules10):
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    # a totem main counted by totem_count_model (Limit 3, 3 kept up) whose own skill costs 10 a use; last pass's count
+    # line held 1.5 totems (x0.5 Mana-paid) as +50% speed and a x2 TotemCost10 MORE on its cost: one totem's uses
+    # = 3.0 / 1.5 = 2 a second, x 3 totems (uncut) = 6 a second x 10 (20 / 2) = 60 a second
+    main = Skill("Some Totem", group=1, attack=True, totem_limit=3)
+    stats = {**_TOTEM_STATS, "ManaCost": 20.0, "ManaPerSecondCost": 40.0, "TotemPlacementSpeed": 2.0, "Speed": 3.0}
+    me = _totem_cap_build(stats)
+    me.mods = [models.line("1% more Attack and Cast Speed", 50.0, skill=main.name, tag=models.TOTEM_COUNT_TAG),
+               models.raw_mod("ManaCost", "MORE", 100.0, main.name, tag="TotemCost10")]
+    mods, notes = Assumptions.mana_cap(me, main, {}, [main])
+    assert mods == [] and me.totem_cut == "count"
+    # spend: the placements 20 / 2 = 10 a placement x 3 / 8 a second (3.75) + the uses 60 = 63.75 against 10
+    up, paid, how = me.build.totem_upkeep
+    assert up == pytest.approx(3.0) and paid == pytest.approx(10 / 63.75, abs=1e-3), how
+    assert "2.000 uses a second a totem x 3.00 totems" in how
+
+
+def test_1_0_totems_share_your_cooldown(rules10):
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    # line 869: 3 totems of a skill with a 2 s cooldown use it 0.5 times a second together, not 1.5
+    main = Skill("Some Totem", group=1, attack=True, totem_limit=3, cooldown=2.0)
+    stats = {**_TOTEM_STATS, "ManaCost": 10.0, "ManaPerSecondCost": 20.0, "Speed": 0.5}
+    me = _totem_cap_build(stats)
+    spend, held, how = Assumptions.totem_use_spend(SimpleNamespace(mods=[], totem_cut="count"), main, stats, 3.0)
+    assert spend["Mana"] == pytest.approx(5.0) and "your cooldown" in how
+
+
+def test_1_0_harmony_within_cheapens_totem_skills(rules10):
+    class Inp:
+        def has(self, name):
+            return True
+
+        def condition(self, name, default):
+            return []
+    mods, notes = models.harmony_model(Inp(), {"ManaUnreserved": 10, "Life": 100}, "Fireball")
+    eff = [m for m in mods if m.get("line") == "1% increased Cost Efficiency"]
+    assert eff and eff[0]["scale"] == 50.0 and eff[0]["skill"] == "Fireball"
+    assert not [m for m in models.harmony_model(Inp(), {"ManaUnreserved": 10, "Life": 100})[0]
+                if m.get("line") == "1% increased Cost Efficiency"]

@@ -7515,9 +7515,16 @@ class Assumptions:
                                                                        self.side_feeders(found, main))  # (MECHB101)
         build.invocation_banks = [n.pop("bank") for n in energy_notes if "bank" in n]  # (RAMP10: fight_ramp's opener)
         cap_mods, cap_notes = self.mana_cap(main, feeders, found)  # (MECHB64, R60-4: the headline)
+        # (MECHC103, R10, 1.0.0 line 868: Totem skill costs paid by the player each use; recovery.totem_cost_10; MECHBB4:
+        # with mana_cap's own 1.0 spend for the totem mains it reads, build.totem_cost_ratio). ONE call: on a merge with
+        # r10-mechc2 / t171 keep this one, not a second in the hand-mods block
+        totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
+            build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), main.name if main is not None else None,
+            getattr(build, "totem_cost_ratio", None))
+        cap_mods_cost, cap_notes = totem10_mods, cap_notes + totem10_rows
         # (MECHC64: the capped share of the main skill's Mana spend, for conditions' Sigil of Power stages)
         build.mana_cap_scale = 1 + number(cap_mods[0]["value"]) / 100 if cap_mods else 1.0
-        energy_mods, energy_notes = energy_mods + cap_mods, energy_notes + full_mana_notes + cap_notes
+        energy_mods, energy_notes = energy_mods + cap_mods + cap_mods_cost, energy_notes + full_mana_notes + cap_notes
         # (the meta gems' trigger rates, for the curses and Marks they trigger: MECH46, FLAT_RATES A5)
         build.trigger_rates = models.rates_by_name(energy_mods)  # (MECHB62: summed over a spell's meta groups)
         # (MECHB71; AUDIT41 A41-31, for MECH115's curse uptime: a curse a meta gem triggers was counted at a flat 100%
@@ -7687,7 +7694,9 @@ class Assumptions:
             held, why, _ = models.vruun_combo_share(main, {**stats, "_groups": rows, "_skills": found,
                                                            models.COMBO_FACTS: combo}, main)
             build.combo_on_use = (held, why)
-        harmony_mods, harmony_notes = models.harmony_model(inputs, stats)
+        harmony_mods, harmony_notes = models.harmony_model(  # (MECHBB4: 1.0's totem Cost Efficiency, line 620)
+            inputs, stats, main.name if main is not None and getattr(self, "totem_cut", None)
+            and (main.by_totem or main.totem_limit <= 0) else None)
         ring_mods, ring_notes = models.resist_rings_model(source_lines) if models.RESIST_ENTRY not in forbidden else ([], [])
         main_types = set(skill_types_of(build.ctx, name)) if main is not None else set()  # (SEARCH40: skill_types)
         hand_mods, hand_notes = models.guided_hand_model(inputs, source_lines, stats, main, slam="Slam" in main_types)
@@ -19498,6 +19507,42 @@ class Assumptions:
         return cooldown, empower, one_clip, (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, "
                                              f"{empower:g}% more at its level")
 
+    def totem_use_spend(self, main, own: dict, up: float) -> tuple[dict, dict, str]:
+        """(MECHBB4; the manager 07:21, 1.0.0 line 868) ({pool: the cost a second the player pays for the uses}, {pool:
+        the last pass's TotemCost10 MORE factor on the main's cost}, how) for a totem main under 1.0: its cost a use (PoB's,
+        that MORE divided out) x one totem's uses a second (PoB's Speed with the count models' TotemCount speed lines
+        divided out) x the totems up BEFORE the Mana cut (totem_cut "count" / "both": totems_kept's `up`; "cap": the
+        count totem_model's own uncut line gives, 1 for a one-totem support, 0 under its 100% less), capped at one
+        cooldown's rate where the skill has one (line 869: totems use your cooldowns)."""
+        held = {"Mana": 1.0, "Life": 1.0}
+        count, none = 1.0, False
+        for mod in self.mods or []:
+            if not isinstance(mod, dict) or mod.get("skill") != main.name:
+                continue
+            if mod.get("tag") == recovery_mod.TOTEM_COST_TAG and mod.get("name") in ("ManaCost", "LifeCost"):
+                held[mod["name"][:-4]] *= 1 + number(mod.get("value")) / 100
+            elif mod.get("tag") == models.TOTEM_COUNT_TAG and mod.get("line") == "1% more Attack and Cast Speed":
+                count *= 1 + number(mod.get("scale")) / 100
+            elif mod.get("tag") == models.TOTEM_COUNT_TAG and mod.get("line") == "1% more Damage":
+                none = True
+        speed = number(own.get("Speed")) / count if count > 0 else 0.0
+        totems = up if self.totem_cut in ("count", "both") else 0.0 if none else count
+        uses = speed * totems
+        words = f"{speed:.3f} uses a second a totem x {totems:.2f} totems"
+        cooldown = number(main.cooldown)
+        if cooldown > 0:
+            shared = max(speed, (main.cooldown_recovery or 1.0) / cooldown)
+            if uses > shared:
+                uses, words = shared, words + f", held to one cooldown's {shared:.3f} a second (line 869: your cooldown)"
+        spend, parts = {}, []
+        for pool in ("Mana", "Life"):
+            each = number(own.get(f"{pool}Cost")) / held[pool]
+            if each > 0 and uses > 0:
+                spend[pool] = each * uses
+                parts.append(f"{pool} {each:,.1f} a use, {spend[pool]:,.1f} a second")
+        return spend, held, ((f"; 1.0 (line 868): each use's cost is yours: {words} = {uses:.3f} uses a second; "
+                              + ", ".join(parts)) if parts else "")
+
     def hexblast_other(self, curses: list) -> list:
         """(MECHBB4; A65-121's risk, models.hexblast_play) each curse Hexblast detonates, with hex_other: the build's
         other damage a second it raises while on the boss, in Hexblast detonations. PoB's what-if without the curse gem
@@ -19560,6 +19605,9 @@ class Assumptions:
         # (Ancestral Spirits' count) and every main totem_count_model counts (Shockwave Totem and the like)
         placed_share, placing_spend = 1.0, 0.0
         self.build.totem_placing_spend = 0.0
+        self.build.totem_cost_ratio = None  # (MECHBB4: recovery.totem_cost_10's 1.0 ratio, below)
+        use_spend: dict[str, float] = {}  # (1.0, line 868: the uses' cost a second by pool, below)
+        held: dict[str, float] = {}  # (1.0: the last pass's TotemCost10 MORE on the main's cost, divided out)
         charged = main.name in models.TOTEM_CHARGE_COST
         counted = None if charged else models.totem_count_limit(found or [], main, lines)
         # (MECHBB4; the manager 06:56, MECHD24's cap headline) every other totem main: a one-totem support's group
@@ -19585,8 +19633,12 @@ class Assumptions:
             summoner_cost = 0.0
             # (MECHBB4, POE2T14350) PoB charges a totem-cast main's OWN cost at its placement speed too (a Spell Totem's
             # Fireball: 104 Mana x 1.495 = 155.5 a second, placing nonstop): that cost goes at the replacement rate as
-            # well, beside the summoner's. Whether the game charges the socketed spell's cost at all: UNVERIFIED (row:
-            # the summoner's cost alone, a higher share)
+            # well, beside the summoner's. (checked, the manager 07:21: 1.0.0.md line 868, the costs of skills used by
+            # totems are spent by the player EACH USE: under 1.0 that part is totem_use_spend's; 0.4.0c line 140 fixed
+            # "Spell Totem's mana cost was double the intended amount" and 0.5.0 line 387 says summoning a Spell Totem
+            # isn't a spell: so the spell's cost a placement is PoB's reading, likely not the game's, MEDIUM-LOW. Kept,
+            # as MECHC103's rule-5 placement cost (A66-21: not zeroed on a lean): an OVERCOUNT of the spend if the game
+            # doesn't charge it; row: the totem's placing cost alone)
             main_rate = models.totem_place_rate(own)[0]
             main_placed = (main_rate > 0 and number(own.get("ManaCost")) > 0
                            and abs(number(own.get("ManaPerSecondCost")) - number(own.get("ManaCost")) * main_rate)
@@ -19623,8 +19675,9 @@ class Assumptions:
                 if main_placed and duration > 0:
                     placed_share = models.totem_cost_share(main_rate, placements)
                     how += (f"; {main.name}'s own cost, which PoB charges a placement ({number(own.get('ManaCost')):,.0f} "
-                            f"Mana at {main_rate:.3f} a second), at that rate too: x{placed_share:.3f} (whether the "
-                            "game charges it at all: UNVERIFIED; row: the totem's placing cost alone)")
+                            f"Mana at {main_rate:.3f} a second), at that rate too: x{placed_share:.3f} (PoB's reading, likely not "
+                            "the game's: 0.4.0c fixed Spell Totem's double cost, 0.5.0 says summoning it isn't a spell; "
+                            "kept, MEDIUM-LOW, an OVERCOUNT of the spend if not; row: the totem's placing cost alone)")
                 placing_spend = summoner_cost * placements if duration > 0 else 0.0
                 self.build.totem_placing_spend = placing_spend  # (objective.sustain: TOTEM_PLACING_MANA)
                 if placing_spend > 0:
@@ -19633,9 +19686,24 @@ class Assumptions:
             else:  # (the main is the summoner, as Ancestral Warrior Totem: PoB's cost is its placing nonstop)
                 placed_share = models.totem_cost_share(rate, placements) if duration > 0 else 1.0
             self.build.main_cost_share = placed_share  # (objective.sustain's floor reads it: MAIN_COST_SHARE)
-            self.build.totem_upkeep = (up, 1.0, how
-                                       + (f"; its cost paid at that rate, x{placed_share:.3f} of PoB's (its cost at "
-                                          "the placement rate: placing nonstop)" if placed_share < 1 else ""))
+            if placed_share < 1:
+                how += (f"; its cost paid at that rate, x{placed_share:.3f} of PoB's (its cost at the placement rate: "
+                        "placing nonstop)")
+            if rules10.on():  # (MECHBB4; the manager 07:21, 1.0.0 lines 868 / 869)
+                use_spend, held, use_how = self.totem_use_spend(main, own, up)
+                how += use_how or "; 1.0 (line 868): no use of it costs you (its own cost 0, or no totem up)"
+                # (recovery.totem_cost_10 gives PoB this spend, even with no uses: its own formula, PoB's Speed x
+                # TotemsSummoned + the nonstop placement figure, never runs for a main read here; objective.sustain then
+                # reads PoB's figure whole)
+                ratio = {}
+                for pool in ("Mana", "Life"):
+                    before = number(own.get(f"{pool}PerSecondCost")) / held.get(pool, 1.0)
+                    if before > 0:
+                        ratio[pool] = (before * placed_share + use_spend.get(pool, 0.0)) / before
+                self.build.totem_cost_ratio = ratio or None
+                if ratio:
+                    self.build.main_cost_share = 1.0
+            self.build.totem_upkeep = (up, 1.0, how)
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
@@ -19649,8 +19717,9 @@ class Assumptions:
             extra = number(back.get(pool))
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
-            pools[pool] = (sum(got.values()) + extra, how or "none", number(stats.get(cost_field)) * placed_share
-                           + (placing_spend if pool == "Mana" else 0.0))
+            pools[pool] = (sum(got.values()) + extra, how or "none",
+                           number(stats.get(cost_field)) / held.get(pool, 1.0) * placed_share
+                           + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
             hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
             hits[pool] += models.main_hit_income(got, main_made)  # (MECHB78: event recovery the main's hits make)
         # (MECHB66, COV59's cost-cap audit: an OVERCOUNT direction) Energy Shield costs (Derange's "Supported Skills cost
