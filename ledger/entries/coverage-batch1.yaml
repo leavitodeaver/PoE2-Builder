@@ -528,7 +528,9 @@
     DamageTaken MORE -50 / +50 but leaves the condition as unparsed text. So Heartstopper's DoT taken reads 1x where the
     game's is 0.5x in each DoT's first second and 1.5x after it, which is above 1x for any DoT lasting over 2 s (a 5 s
     Bleed: 1.3x). That is a defence OVERCOUNT for Heartstopper wearers who take DoT, UNVERIFIED in size (how often a DoT
-    "starts" under re-applied Bleeds is not read). FOR MECH-C (self_bleed_taken's owner).
+    "starts" under re-applied Bleeds is not read). MODELLED (MECHD22, granted by the manager 9 Dec 01:37):
+    objective.heartstopper_scale, applied in self_bleed_taken and boss_ignite_taken (the build's lines through
+    Assumptions' HEART_LESS / HEART_MORE, Build.added_stats); row: a near-constant DoT at 1.5x.
   test_in_game: "Not needed for the checked numbers."
   status: proposed
 

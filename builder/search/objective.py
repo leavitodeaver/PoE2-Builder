@@ -419,15 +419,40 @@ SELF_BLEED_PER_SECOND = "SelfBleedPerSecond"
 SELF_POISON_PER_SECOND = "SelfPoisonPerSecond"
 
 
+# (MECHD22; the manager 9 Dec 01:37, MECH-C's close reopened) The Heartstopper keystone (tree 0_5 node "Heartstopper":
+# "Take 50% less Damage over Time if you've started taking Damage over Time in the past second" / "Take 50% more Damage
+# over Time if you haven't started taking Damage over Time in the past second"). PoB applies neither: its ModParser reads
+# PoE1's Heartstopper wording only (3357-3364), and ModCache 9586-9588 leaves the condition as unparsed text. Your damage
+# over time taken is counted here (self_bleed_taken, boss_ignite_taken), so before this it read 1x. Reading: each DoT is
+# (1 - less) in its first second and (1 + more) after, so over a DoT of length L the mean is
+# ((1 - less) min(1, L) + (1 + more) max(0, L - 1)) / L: a 5 s Bleed 1.3x, a 4 s Ignite 1.25x, a 2 s Poison 1.0x. The
+# lengths are the base ones on you (boss_hits' BLEED_SECONDS / POISON_SECONDS / IGNITE_SECONDS; a flask cutting a Bleed
+# short isn't read here, an overcount of the more side, small). Overlapping DoTs: one already running means a new one
+# doesn't "start" your DoT, so a near-constant DoT sits at (1 + more) (a row, 1.5x). MEDIUM-LOW.
+HEARTSTOPPER_LESS, HEARTSTOPPER_MORE = "HeartstopperDotLess", "HeartstopperDotMore"
+
+
+def heartstopper_scale(stats: dict, seconds: float) -> float:
+    """The mean damage-over-time-taken factor Heartstopper gives a DoT of `seconds` (the note above); 1 without it."""
+    less, more = number(stats.get(HEARTSTOPPER_LESS)), number(stats.get(HEARTSTOPPER_MORE))
+    if (less <= 0 and more <= 0) or seconds <= 0:
+        return 1.0
+    return ((1 - less / 100) * min(1.0, seconds) + (1 + more / 100) * max(0.0, seconds - 1)) / seconds
+
+
 def self_bleed_taken(stats: dict) -> float:
     """Life lost a second to the Bleed and Poison your own items inflict on you (the comments above), after your DoT
-    modifiers."""
+    modifiers (and Heartstopper's, heartstopper_scale)."""
+    from builder.search import boss_hits
+
     bleed = max(number(stats.get(SELF_BLEED_PER_SECOND)), 0.0)
     poison = max(number(stats.get(SELF_POISON_PER_SECOND)), 0.0)
     if bleed <= 0 and poison <= 0:
         return 0.0
     return (bleed * (number(stats.get("PhysicalTakenDotMult")) if "PhysicalTakenDotMult" in stats else 1.0)
-            + poison * (number(stats.get("ChaosTakenDotMult")) if "ChaosTakenDotMult" in stats else 1.0))
+            * heartstopper_scale(stats, boss_hits.BLEED_SECONDS)
+            + poison * (number(stats.get("ChaosTakenDotMult")) if "ChaosTakenDotMult" in stats else 1.0)
+            * heartstopper_scale(stats, boss_hits.POISON_SECONDS))
 
 
 # (MECHC37) The boss's Ignites on you (boss_hits.boss_ailments_on_you, every build; plus the extra a "+N% chance to be
@@ -440,10 +465,13 @@ BOSS_IGNITE_PER_SECOND = "BossIgnitePerSecond"
 
 def boss_ignite_taken(stats: dict) -> float:
     """Fire damage a second the boss's Ignites deal you on average, after your damage-over-time modifiers."""
+    from builder.search import boss_hits
+
     burn = max(number(stats.get(BOSS_IGNITE_PER_SECOND)), 0.0)
     if burn <= 0:
         return 0.0
-    return burn * (number(stats.get("FireTakenDotMult")) if "FireTakenDotMult" in stats else 1.0)
+    return (burn * (number(stats.get("FireTakenDotMult")) if "FireTakenDotMult" in stats else 1.0)
+            * heartstopper_scale(stats, boss_hits.IGNITE_SECONDS))  # (MECHD22: Heartstopper)
 
 
 # (MECHC35; COV38's sweep, an UNDERCOUNT) Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (PoB

@@ -1914,6 +1914,10 @@ def enemy_level(build: Build) -> int:
 
 
 DOT_HITS_ES_LINE = re.compile(r"^Damage over Time cannot bypass your Energy Shield$", re.I)  # (MECHC35, Decree of Loyalty)
+HEART_LESS = re.compile(r"^Take (\d+)% less Damage over Time if you've started taking Damage over Time in the past second$",
+                        re.I)  # (MECHD22: the Heartstopper keystone, objective.heartstopper_scale)
+HEART_MORE = re.compile(r"^Take (\d+)% more Damage over Time if you haven't started taking Damage over Time in the past "
+                        r"second$", re.I)
 DOT_BYPASSES_ES_LINE = re.compile(r"^Damage over Time bypasses your Energy Shield$", re.I)  # (MECHC37, The Black Doubt)
 
 
@@ -8808,6 +8812,27 @@ class Assumptions:
         # (MECHC35, COV38's sweep, an UNDERCOUNT: Decree of Loyalty) your own Bleed / Poison / damage over time on Energy
         # Shield, not Life (objective.own_loss), and the boss's Bleeds holding Energy Shield Recharge off (boss_hits.es_dot)
         build.dot_hits_es = any(DOT_HITS_ES_LINE.match(e["text"].strip()) for e in source_lines)
+        # (MECHD22, MECH-C's reopened close: Heartstopper) its two lines, PoB applying neither (objective's note)
+        heart_less = sum(float(m.group(1)) for e in source_lines if (m := HEART_LESS.match(e["text"].strip())))
+        heart_more = sum(float(m.group(1)) for e in source_lines if (m := HEART_MORE.match(e["text"].strip())))
+        build.heartstopper = (heart_less, heart_more) if heart_less or heart_more else None
+        if build.heartstopper:
+            from builder.search import boss_hits as hs_hits
+            from builder.search import objective as hs_objective
+
+            hs = {hs_objective.HEARTSTOPPER_LESS: heart_less, hs_objective.HEARTSTOPPER_MORE: heart_more}
+            hs_rows = ", ".join(f"{what} {hs_objective.heartstopper_scale(hs, sec):.2f}x" for what, sec in (
+                ("a Bleed", hs_hits.BLEED_SECONDS), ("an Ignite", hs_hits.IGNITE_SECONDS),
+                ("a Poison", hs_hits.POISON_SECONDS)))
+            hand_notes = hand_notes + [{
+                "label": "Heartstopper: damage over time taken, less in its first second, more after*",
+                "value": hs_rows, "confidence": "MEDIUM-LOW",
+                "basis": (f"{heart_less:g}% less damage over time in each one's first second, {heart_more:g}% more after "
+                          f"(PoB applies neither); over each DoT's base length on you: {hs_rows}. Applied to your own "
+                          "Bleed / Poison and the boss's Ignites on you. Row: a near-constant DoT never 'starts' again, "
+                          f"{1 + heart_more / 100:.2f}x"),
+                "play": ("Heartstopper rewards short damage over time: a DoT longer than 2 s costs you more. Without "
+                         "Heartstopper: 1x; with it: the factors above.")}]
         if build.dot_hits_es:
             hand_notes = hand_notes + [{
                 "label": "Damage over time can't bypass your Energy Shield (Decree of Loyalty)*", "value": "on",
@@ -16753,6 +16778,8 @@ class Assumptions:
                  "recoup and Life on Block": objective.recoup(hit, taken, "Life") + objective.on_block(hit, "Life", every),
                  "kills, Remnants, charms, events and spending": max(before, 0.0)}
         dot_share = 1.0 if getattr(build, "dot_bypasses_es", False) else share  # (MECHC37: The Black Doubt, all on Life)
+        heart = getattr(build, "heartstopper", None)  # (MECHD22: Heartstopper, objective.heartstopper_scale)
+        hit = {**hit, **({objective.HEARTSTOPPER_LESS: heart[0], objective.HEARTSTOPPER_MORE: heart[1]} if heart else {})}
         costs = (number(hit.get("LifePerSecondCost")) + max(number(hit.get(objective.BUILD_DEGEN)), 0.0) * dot_share
                  + (0.0 if getattr(build, "dot_hits_es", False) and es > 0 else objective.self_bleed_taken(
                      {**hit, objective.SELF_BLEED_PER_SECOND: getattr(build, "self_bleed", 0.0),

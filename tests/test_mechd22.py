@@ -155,3 +155,23 @@ def test_elemental_storm_hinders_for_the_storm_duration_times_the_stay():
     assert up > 0.1 * 0.25  # (the old reading)
     full, _ = _hinder([storm], [{**rows[0], "hits": 1 / 3}], rates={3: {"duration": 5.0, "areaRadius": 18}}, stats=stats)
     assert full == pytest.approx(stay)  # (a storm every 3 s cooldown, 5 s each: covered, capped at 1)
+
+
+def test_heartstopper_scales_your_damage_over_time_taken_by_each_dot_length():
+    """(MECHD22; MECH-C's reopened close) Heartstopper: 50% less damage over time in a DoT's first second, 50% more after
+    (PoB applies neither). Over a DoT of length L: a 5 s Bleed 1.3x, a 4 s Ignite 1.25x, a 2 s Poison 1.0x; without it 1x."""
+    from builder.search import assumptions, objective
+
+    hs = {objective.HEARTSTOPPER_LESS: 50.0, objective.HEARTSTOPPER_MORE: 50.0}
+    assert objective.heartstopper_scale({}, 5.0) == 1.0
+    assert objective.heartstopper_scale(hs, 5.0) == pytest.approx(1.3)
+    assert objective.heartstopper_scale(hs, 0.5) == pytest.approx(0.5)
+    base = {objective.SELF_BLEED_PER_SECOND: 100.0, objective.SELF_POISON_PER_SECOND: 10.0,
+            "PhysicalTakenDotMult": 1.0, "ChaosTakenDotMult": 1.0}
+    assert objective.self_bleed_taken(base) == pytest.approx(110.0)
+    assert objective.self_bleed_taken({**base, **hs}) == pytest.approx(130.0 + 10.0)
+    burn = {objective.BOSS_IGNITE_PER_SECOND: 40.0}
+    assert objective.boss_ignite_taken({**burn, **hs}) == pytest.approx(50.0)
+    less = "Take 50% less Damage over Time if you've started taking Damage over Time in the past second"
+    more = "Take 50% more Damage over Time if you haven't started taking Damage over Time in the past second"
+    assert assumptions.HEART_LESS.match(less) and assumptions.HEART_MORE.match(more)

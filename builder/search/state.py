@@ -943,6 +943,9 @@ class Build:
         # (MECHC37: The Black Doubt's "Damage over Time bypasses your Energy Shield", objective.DOT_BYPASSES_ES)
         if getattr(self, "dot_bypasses_es", False):
             own["DotBypassesEnergyShield"] = 1
+        # (MECHD22: the Heartstopper keystone's two lines, objective.heartstopper_scale)
+        if (heart := getattr(self, "heartstopper", None)):
+            own["HeartstopperDotLess"], own["HeartstopperDotMore"] = heart
         # (MECHC35: Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield", objective.DOT_HITS_ES)
         if getattr(self, "dot_hits_es", False):
             own["DotCannotBypassEnergyShield"] = 1
