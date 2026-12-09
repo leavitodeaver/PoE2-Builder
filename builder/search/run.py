@@ -120,8 +120,8 @@ def late_steps_seconds(polish: float, on: bool | None = None) -> float:
     steps) The most finalize's two late steps can take past FINALIZE_TAIL_SHARE's measured tail, on a finalize of
     `polish` seconds (the seconds finalize_task gets): Gear.late_fill (SEARCHB16's hook, landed 92bb7986a: min(its
     LATE_FILL_SECONDS 60, LATE_FILL_RATIO x polish), only when a gear slot is empty or white; SEARCHB16 measured a slot
-    at 46-62 s, so a run with one takes its cap) and the late support fill (inner.LATE_FILL_SECONDS 30, only on groups the
-    fill never saw). Each switch off reserves nothing. The wider socket fill (SUPPORT_STRICT's batches) stays inside the
+    at 46-62 s, so a run with one takes its cap) and the late support fill (inner.late_support_fill_seconds: min(30, half of polish), only on groups
+    the fill never saw). Each switch off reserves nothing. The wider socket fill (SUPPORT_STRICT's batches) stays inside the
     fill's own window (finalize_windows) and needs none. A time budget from the steps' caps (LOW); the 2b75b gate pair
     reads their real cost from TimedTrace."""
     from builder.search import gear as gear_module
@@ -134,7 +134,7 @@ def late_steps_seconds(polish: float, on: bool | None = None) -> float:
     if gear_module.late_fill_on():
         total += min(gear_module.LATE_FILL_SECONDS, gear_module.LATE_FILL_RATIO * max(0.0, polish))
     if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
-        total += inner_module.LATE_FILL_SECONDS
+        total += inner_module.late_support_fill_seconds(polish)
     return total
 
 # (SEARCH35; SEARCHB2's Tree.final_regrow, the manager's 17:48 "YOUR NEXT TOP ITEM": the search never regrew the tree on

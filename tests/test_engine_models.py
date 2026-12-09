@@ -1240,6 +1240,9 @@ def test_main_sweep_moves_a_support_another_group_holds_only_if_it_pays(engine, 
     # (SEARCH69: this test stubs the score so a real trial can't move it; SCOUT_REAL would read discover's scouts as lost
     # and rank them on that reading, so the test pins the old ranking it was written for)
     monkeypatch.setenv("POE2_SEARCH_SCOUT_REAL", "0")
+    # (SEARCH70: it also fakes "kept" through worse() while the real score can't rise; SUPPORT_STRICT asks a move into an
+    # empty socket for a real gain, so the test pins the old keep rule it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SUPPORT_STRICT", "0")
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [(build.score + (1.0 if c["gem"] == gem else 0.0), {})
                                                                    for c in cases])
     monkeypatch.setattr(build, "worse", lambda before: True)

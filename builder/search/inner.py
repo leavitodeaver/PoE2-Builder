@@ -259,6 +259,12 @@ COMMAND_REST_PASSES = 6
 # (added_parts_complete / dps_sources); "0" = the old hand-kept list only
 ADDED_SOURCES_ON = os.environ.get("POE2_SEARCH_ADDED_SOURCES", "1") != "0"
 LATE_FILL_SECONDS = 30.0  # (SEARCH70) finalize's late fill of the groups changed after its fill (a time budget, LOW)
+LATE_FILL_RATIO = 0.5  # (SEARCH70) and at most this share of finalize's seconds (a short run's finalize stays short)
+
+
+def late_support_fill_seconds(polish: float) -> float:
+    """(SEARCH70) The late support fill's time on a finalize of `polish` seconds (run.late_steps_seconds reserves it)."""
+    return min(LATE_FILL_SECONDS, LATE_FILL_RATIO * max(0.0, polish))
 # (SEARCH70; COV80's bt2 (g), 1.0: finalize's 'press rates' step left the build at the NO-DAMAGE score, timing gain
 # -1,000,006.7, won back only by the supports sweep after it) press_round's bypass, upkeep and press_fit_trim settles can
 # drop the score and nothing put it back. With this switch the round snapshots its start (after press_sync's correction)
@@ -2206,7 +2212,7 @@ class Search:
         # Warcries' 99%, then the spam was cut, leaving the main skill alone); and again after the rates (below)
         # (SEARCH70) the round's start, press_sync's correction included; not when its presses already pass the fight
         # (an overcount press_fit_trim corrects: its loss is the correction, never undone)
-        start = (build.snapshot() if press_restore_enabled() and getattr(build, "snapshot_state", None) is not None
+        round_snap = (build.snapshot() if press_restore_enabled() and getattr(build, "snapshot_state", None) is not None
                  and not (PRESS_FIT and self.time_over() > 1e-6) else None)
         started = build.score
         self.bypass_round(deadline)
@@ -2232,9 +2238,9 @@ class Search:
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
             self.upkeep_round()
-        if start is not None and build.score < started - EPSILON:
+        if round_snap is not None and build.score < started - EPSILON:
             # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
-            build.restore(start)
+            build.restore(round_snap)
             self.press_restored = getattr(self, "press_restored", 0) + 1
         return build.score > before + EPSILON
 
@@ -6201,7 +6207,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # rest the result. POE2_SEARCH_LATE_SUPPORT_FILL=0 = the old finalize (POE2_SEARCH_LATE_FILL is SEARCHB16's gear one)
     if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
         try:
-            if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True), clock.now() + LATE_FILL_SECONDS):
+            if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True),
+                           clock.now() + late_support_fill_seconds(seconds)):
                 trace.append(["late fill", round(build.score, 4)])
         except Cancelled:
             pass
