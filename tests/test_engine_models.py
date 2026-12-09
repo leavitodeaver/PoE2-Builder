@@ -65,6 +65,31 @@ def test_iron_ward_nova_deals_its_store_and_armour_speeds_it_up(engine):
     assert after["CombinedDPS"] > 2 * stats["CombinedDPS"]
 
 
+# (MECHD24; the manager's 06:52 ruling) A skill you use yourself is now scored at the share of its casts its pools pay
+# (Assumptions.mana_cap; before, only triggered skills). The tests of OTHER mechanics on bare builds mean "a build that
+# pays": this gives them the Mana, from a test amulet's regeneration line (its named source), so they test what they meant.
+PAY_AMULET = chr(10).join(["Rarity: Rare", "Test Mana Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0",
+                           "Regenerate 5000 Mana per second"])
+
+
+def pay_mana(search) -> None:
+    """The regeneration line added to the amulet `search`'s build wears (PAY_AMULET when none), then resolved, so its
+    casts are paid (the cost cut is off) and nothing else about the build moves."""
+    worn = (getattr(search.build, "equipped", None) or {}).get("Amulet")
+    raw = getattr(worn, "raw", None)
+    raw = (raw.rstrip() + chr(10) + "Regenerate 5000 Mana per second") if raw else PAY_AMULET
+    search.build.call("equip", slot="Amulet", raw=raw, fields=[])
+    from dataclasses import replace as _replace
+
+    from builder.search.context import ItemOption
+    # (the search's own record too, as the Uhtred's Chalice test does, so a resolve that re-applies gear keeps it)
+    search.build.equipped["Amulet"] = (_replace(worn, raw=raw) if raw is not PAY_AMULET and worn is not None else
+                                       ItemOption("Test Mana Amulet", "Gold Amulet", "Amulet", None, raw, False, None,
+                                                  "found", 82))
+    search.build.refresh()  # (resolve alone keeps the committed stats when nothing it tracks moved: POE2T16830)
+    search.resolve()
+
+
 def spark_with(engine, forbid: list[str]) -> Search:
     from builder.request.schema import Choices
 
@@ -288,6 +313,7 @@ def test_meta_spell_round_keeps_a_second_spell_only_if_it_pays(engine):
     skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    pay_mana(search)  # (MECHD24)
     build, gems = search.build, search.gems
     build.objective.base_full = True
     build.set_group(gems=[{"name": "Cast on Dodge", "level": 12, "quality": 0}, {"name": "Fireball", "level": 9, "quality": 0}],
@@ -603,6 +629,7 @@ def test_the_mark_round_adds_a_mark_only_when_it_pays_and_fits_the_button_cap(en
         skeleton = enumerate_skeletons(Context(payload), [skill])[0][0]
         search = Search(engine, None, payload, skeleton.as_dict(), 0)
         search.setup(quests=False)
+        pay_mana(search)  # (MECHD24)
         before = search.build.score
         added = search.gems.mark_round(float("inf"))
         names = {g["name"] for grp in search.build.groups() for g in grp["gems"]}
@@ -730,6 +757,7 @@ def test_gems_the_search_added_are_raised_as_the_attributes_allow(engine):
     skeleton = enumerate_skeletons(Context(payload), ["Furious Slam"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
+    pay_mana(search)  # (MECHD24)
     build = search.build
     # (MECHC89) placed as the roar round places it: on this bare Furious Slam build the round no longer keeps the roar
     # (its Rage counted once, by the slams' Enraged share; test_the_roar_round_gives_an_attack_build_ferocious_roar)
@@ -756,6 +784,7 @@ def test_ascendancy_round_takes_a_meta_granting_notable_with_its_group_filled(en
     skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
+    pay_mana(search)  # (MECHD24)
     build = search.build
     before = build.score
     assert search.tree.ascendancy_round()
@@ -981,6 +1010,7 @@ def test_hollow_form_takes_the_main_melee_attack_as_a_button_and_is_undone_witho
     skeleton = enumerate_skeletons(Context(payload), ["Falling Thunder"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
+    pay_mana(search)  # (MECHD24)
     build = search.build
     node = next(i for i, n in search.ctx.nodes.items() if n.get("name") == "Hollow Form Technique" and n.get("ascendancy"))
     build.allocate(add=[node])
@@ -3156,6 +3186,7 @@ def test_into_the_breach_purple_flames_count_the_builds_own_stacks_not_pobs_defa
     from builder.search import assumptions
 
     search = spark_with(engine, [])
+    pay_mana(search)  # (MECHD24)
     build = search.build
     bare = build.call("stats", fields=["CombinedDPS"])["CombinedDPS"]
     build.call("addSkillGroup", text="Into the Breach 20/0 1")
@@ -3692,6 +3723,7 @@ def test_twister_hits_on_the_boss_rise_with_its_twisters(engine):
     from builder.search.assumptions import Assumptions
 
     search = _skeleton_search(engine, "Twister", "Amazon")
+    pay_mana(search)  # (MECHD24)
     build = search.build
 
     def read():

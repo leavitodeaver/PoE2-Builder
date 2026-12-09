@@ -295,6 +295,31 @@ def test_a_search_that_raises_requirements_keeps_its_progress_and_ends_cleanly(e
     assert search.escalations >= 1
 
 
+# (MECHD24; the manager's 06:52 ruling) A skill you use yourself is now scored at the share of its casts its pools pay
+# (Assumptions.mana_cap; before, only triggered skills). The tests of OTHER mechanics on bare builds mean "a build that
+# pays": this gives them the Mana, from a test amulet's regeneration line (its named source), so they test what they meant.
+PAY_AMULET = chr(10).join(["Rarity: Rare", "Test Mana Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0",
+                           "Regenerate 5000 Mana per second"])
+
+
+def pay_mana(search) -> None:
+    """The regeneration line added to the amulet `search`'s build wears (PAY_AMULET when none), then resolved, so its
+    casts are paid (the cost cut is off) and nothing else about the build moves."""
+    worn = (getattr(search.build, "equipped", None) or {}).get("Amulet")
+    raw = getattr(worn, "raw", None)
+    raw = (raw.rstrip() + chr(10) + "Regenerate 5000 Mana per second") if raw else PAY_AMULET
+    search.build.call("equip", slot="Amulet", raw=raw, fields=[])
+    from dataclasses import replace as _replace
+
+    from builder.search.context import ItemOption
+    # (the search's own record too, as the Uhtred's Chalice test does, so a resolve that re-applies gear keeps it)
+    search.build.equipped["Amulet"] = (_replace(worn, raw=raw) if raw is not PAY_AMULET and worn is not None else
+                                       ItemOption("Test Mana Amulet", "Gold Amulet", "Amulet", None, raw, False, None,
+                                                  "found", 82))
+    search.build.refresh()  # (resolve alone keeps the committed stats when nothing it tracks moved: POE2T16830)
+    search.resolve()
+
+
 @pytest.mark.own_pob_engine  # its PoB calls differ run to run (PERF6, POE2T2622 against POE2T2623)
 def test_finalize_never_trades_a_requirement_for_damage(engine):
     """The score lets a build trade a small shortfall for enough damage; no search ends on such a build when it saw
@@ -307,6 +332,7 @@ def test_finalize_never_trades_a_requirement_for_damage(engine):
     for feasible_first in (False, True):
         search = Search(engine, None, make_payload(ctx.request), skeleton.as_dict(), 0)
         search.setup(quests=False)
+        pay_mana(search)  # (MECHD24)
         main = next(g for g in search.build.groups() if g["main"])
         search.build.set_group(index=main["index"], gems=[{"name": "Spark", "level": 15, "quality": 0}])
         start_dps = search.build.objective.dps(search.build.stats)
@@ -1179,6 +1205,7 @@ def test_freezing_salvo_seals_read_its_level_stats_and_pobs_one_arrow_a_use(engi
     skeleton = enumerate_skeletons(Context(payload), ["Freezing Salvo"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 1)
     search.setup(quests=False)
+    pay_mana(search)  # (MECHD24)
     build = search.build
     raw = build.call("activeSkills", levelStats=[models.FREEZING_SALVO])["skills"]
     level = next(s["levelStats"] for s in raw if s["name"] == models.FREEZING_SALVO and s.get("levelStats"))

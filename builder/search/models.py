@@ -2056,7 +2056,7 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
                         + f" = {each:,.0f}: "
                         f"+{added:,.1f} DPS{scaled_row}. Charged: its {EXPLOSIVE_DEMISE_CAST:g} s cast, {share:.0%} of the Arsonists' "
                         "attacks" + (f"; your Command's {EXPLOSIVE_DEMISE_COMMAND_CAST:g} s, {yours:.0%} of {main.name}'s time (whether a "
-                                     "Command stops your skill is UNVERIFIED: charged, the safe side)"
+                                     "Command stops your skill: charged, MEDIUM, no Instant type; see COMMAND_CAST)"
                                      if main is not None and not minion_main else "")),
             "play": (f"Press Explosive Demise every {1 / rate:.2f} s"
                      + (f" (not on every cooldown, every {1 / most:.2f} s: more minions stay alive)" if chosen else
@@ -20934,6 +20934,9 @@ ETERNAL_HUNT_WOLVES = 7
 ETERNAL_HUNT_HITTING = 5  # wolves that hit a lone boss per use (the user's play experience, 14 Nov: "5 or 6")
 ETERNAL_HUNT_COOLDOWN = 15.0  # s (GrantedEffectsPerLevel Cooldown 15000)
 ETERNAL_HUNT_HOWL = 4.0  # s (GrantedEffects CastTime 4000)
+# (MECHD24) A Command takes your own action time (MEDIUM; checked: ActiveSkills command_minion's types are
+# CommandsMinions / UsableWhileMoving / UsableWhileShapeshifted, no Instant; every Command*Player GrantedEffects row
+# has a CastTime (400-2000 ms) and an Animation; second source: none reached): the time charged below holds.
 COMMAND_CAST = 1.0  # s (CommandPackleaderPlayer CastTime 1000)
 
 
