@@ -1428,6 +1428,136 @@ QUEST_POINTS_WHY = ("PoB counts it in the passive budget and each weapon set's a
                     "maxWeaponSets; engine/bridge.lua pointsOver; R54: 24 points)")
 
 
+# (COV79; COV77's blind-spot list #4) Innate monster mods PoB leaves untranslated on spectre / companion monsters: its
+# Data/Spectres.lua and Minions.lua keep each as a comment in the monster's modList, "-- ModId [stat = value]" (592 rows
+# over 86 mod ids, 1.0's vendored PoB). One audit row per (stat, monster), ranked per stat across monsters at the
+# beast-mod weight (NEW_SOURCE_WEIGHT, 0.5). The manager's rule (9 Dec 01:15): a stat that changes a boss fight (the
+# minion's damage, defence, speed, uptime, an ailment on the boss) counts at its mechanic's weight and is modelled;
+# else flavour with its evidence. INNATE_RULINGS: stat -> (status, mechanic, entry, reason); a stat not in it ranks
+# "unclassified" (a new PoB data drop surfaces). Obtainability per monster (whether a spectre / Tame Beast can take it):
+# UNVERIFIED, as for the spectre-skill family.
+INNATE_ROW = re.compile(r"^\s*--\s*(\w+)\s*\[([^\s\]=]+)\s*=\s*(-?[\d.]+)\]\s*$")
+_ID_ONLY = "read from its id and the monsters carrying it, UNVERIFIED per stat"
+_DROPS = ("the monster's loot / experience as an ENEMY (no one slays your spectre or companion for loot): flavour "
+          "(checked: the stat ids' meaning, MonsterUniqueT2Boss / MonsterMapBossT1-2 / BossMinionFlaskChargeIncrease rows "
+          "on enemy boss minions; " + _ID_ONLY + ")")
+_LOOK = "art, animation or display only: flavour (" + _ID_ONLY + ")"
+_AI = ("the monster's AI, pathing or collision, not its damage, defences or speed against a boss: flavour (COVU4's "
+       "MONSTER_SIDE_STAT filter, " + _ID_ONLY + ")")
+_KIND = ("a type tag (what the monster is); a modifier naming that type is read by PoB from the minion's own data: "
+         "flavour (" + _ID_ONLY + ")")
+_IMMORTAL = ("on the Manifested Demon (DeliriumDemonColdIceSpear, life 1), which also carries set_cannot_die: a defence "
+             "of a minion that cannot die moves nothing (checked: its Spectres.lua modList)")
+_OPEN = "; open: nothing in the builder reads it (checked: grep of builder/, ledger/, engine/ for the stat id)"
+INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
+    # --- read by a model: closed
+    "global_maim_on_hit": ("model", "defence", "model-beast10-minion-maim",
+                           "read by models.minion_maim_data (BEAST10: a minion's innate Maim on the boss)"),
+    "maim_on_hit_%": ("model", "defence", "model-beast10-minion-maim",
+                      "read by models.minion_maim_data (BEAST10: a minion's innate Maim on the boss)"),
+    # --- changes a boss fight: open at its mechanic's weight (to model)
+    "non_skill_base_all_damage_%_to_gain_as_random_element": ("none", "damage", None,
+        "the minion gains 25 / 50% of its damage as a random Element (Chimera boss minions)" + _OPEN),
+    "non_skill_base_physical_damage_%_to_convert_to_lightning": ("none", "damage", None,
+        "half the minion's Physical damage converted to Lightning (Twilight Order Excavator Cleaver)" + _OPEN),
+    "elemental_ailment_magnitude_+%": ("none", "damage", None,
+        "+200% magnitude of the minion's Elemental ailments on the boss (Chimera boss minions)" + _OPEN),
+    "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": ("none", "damage", None,
+        "the minion's hits inflict Corrupted Blood on the boss (Mutant Bird boss minions)" + _OPEN),
+    "corrupted_blood_on_hit_duration": ("none", "damage", None, "Corrupted Blood's duration (as above)" + _OPEN),
+    "corrupted_blood_on_hit_num_stacks": ("none", "damage", None, "Corrupted Blood's stacks a hit (as above)" + _OPEN),
+    "impale_magnitude_+%": ("none", "damage", None,
+        "+50% magnitude of the minion's Impale (Shakari's minions; PoB translates only their ImpaleChance)" + _OPEN),
+    "cannot_consume_impale": ("none", "damage", None,
+        "the minion's hits leave Impales for other hits to consume (Shakari's minions); its sign for your damage "
+        "UNVERIFIED" + _OPEN),
+    "monster_gets_item_stats": ("none", "damage", None,
+        "Manifest Weapon's companion fights with a copy of your main-hand weapon; PoB gives it none (checked: "
+        "ManifestWeaponPlayer has no minionUses, the hook CalcActiveSkill 1021-1032 copies a weapon through)" + _OPEN),
+    "minion_does_not_equip_quiver": ("flavour", "flavour", None,
+        "Manifest Weapon takes no quiver: matches PoB, which gives it no item at all (see monster_gets_item_stats)"),
+    "set_action_attack_or_cast_time_uses_animation_length": ("none", "speed", None,
+        "the minion's use time is its animation's length, not the skill's base time (30 minions: Ancestral Spirits, "
+        "the Bear, the Wolves, ...); whether PoB's minion skill times match: UNVERIFIED" + _OPEN),
+    "how_stunning": ("none", "behaviour", None, "a stun bonus on the minion's hits (75); its form UNVERIFIED" + _OPEN),
+    "base_heavy_stun_duration_ms": ("none", "behaviour", None, "the minion's Heavy Stun duration on the boss" + _OPEN),
+    "untargetable_by_monster_ai": ("none", "defence", None,
+        "enemies' AI never targets the minion: its uptime (the minion kill model reads every minion as hittable)" + _OPEN),
+    "set_untargetable_by_monster_ai": ("flavour", "flavour", None, _IMMORTAL),
+    "set_cannot_die": ("none", "defence", None,
+        "the minion cannot die (the Djinns, the Manifested Demon): its uptime; whether the minion kill model treats "
+        "them as immortal UNVERIFIED" + _OPEN),
+    "immune_to_auras_from_other_entities": ("none", "damage", None,
+        "the minion takes none of your auras (Azmerian swarm, Beetle, Mist Raven, Tactician): an OVERCOUNT where PoB "
+        "applies them; models.py reads it only for the Bodach (AbstractDaemon)" + _OPEN),
+    "set_use_boss_incremental_stats": ("none", "defence", None,
+        "boss-minion life / damage scaling: whether it carries into a spectre UNVERIFIED" + _OPEN),
+    "i_am_boss_of_tier": ("none", "defence", None, "as set_use_boss_incremental_stats" + _OPEN),
+    "set_additional_life_scaling_index": ("none", "defence", None,
+        "an extra Life scaling row (Ritual Twig monsters): the spectre's Life, UNVERIFIED that it carries" + _OPEN),
+    "start_at_zero_energy_shield": ("none", "defence", None, "the spectre's Energy Shield starts at 0" + _OPEN),
+    "base_presence_radius": ("none", "behaviour", None,
+        "the Bear companion's Presence radius; which of its effects read it UNVERIFIED" + _OPEN),
+    "action_speed_cannot_be_reduced_below_base": ("flavour", "flavour", None,
+        "slow immunity: the builder models no boss slow on minions (COV77's BEAST_NO_EFFECT ruling for Slow "
+        "resistance; a minion-slow model is routed FOR MECH-B), so it moves no number now (UNVERIFIED for the game)"),
+    "movement_speed_cannot_be_reduced_below_base": ("flavour", "flavour", None, "movement only: as above"),
+    "base_maximum_mana": ("flavour", "flavour", None,
+        "a minion's Mana: PoB and the builder charge minion skills no Mana (" + _ID_ONLY + ")"),
+    "set_no_mana_cost": ("flavour", "flavour", None, "as base_maximum_mana"),
+    "immune_to_auras_from_other_teams": ("flavour", "flavour", None,
+        "enemies' auras don't reach the minion; no boss preset carries an aura on minions (" + _ID_ONLY + ")"),
+    "set_monster_no_additional_player_scaling": ("flavour", "flavour", None,
+        "party-size scaling; the builder scores one player (" + _ID_ONLY + ")"),
+    "set_corpse_cannot_be_destroyed": ("flavour", "flavour", None,
+        "the monster's corpse as an enemy kill (boss minions); " + _ID_ONLY),
+}
+for _stat in ("immune_to_bleeding", "cannot_be_poisoned", "set_immune_to_status_ailments", "base_cannot_be_leeched_from",
+              "set_cannot_recover_life", "set_unaffected_by_life_modifiers", "cannot_be_converted_or_dominated",
+              "set_immune_to_cheats", "set_immune_vaal_lighting_warp", "set_cannot_be_afflicted",
+              "set_cannot_have_affliction_mods", "set_monster_no_beyond_portal"):
+    INNATE_RULINGS[_stat] = ("flavour", "flavour", None, _IMMORTAL)
+for _stat in ("monster_slain_experience_+%", "monster_dropped_item_quantity_+%", "monster_dropped_item_rarity_+%",
+              "monster_map_key_of_at_least_same_tier_as_current_map_drop_chance_%", "monster_slain_flask_charges_granted_+%",
+              "monster_no_drops_or_experience", "set_monster_no_drops_or_experience", "set_item_drop_slots",
+              "drop_no_equipment", "prevent_all_drop_slots_failing", "unique_monster_guarantee_one_rare",
+              "set_additional_item_drop_slots_when_deleted_on_death", "set_monster_no_drops_when_not_deleted_on_death",
+              "set_monster_do_not_fracture", "set_is_breach_monster", "set_monster_has_second_form", "cant_possess_this"):
+    INNATE_RULINGS[_stat] = ("flavour", "flavour", None, _DROPS)
+for _stat in ("damage_hit_effect_index", "shock_art_variation", "set_arrow_projectile_variation", "hide_buff_visuals",
+              "base_hide_mini_life_bar", "no_blood_on_death", "set_suppress_phasing_visual",
+              "set_melee_defer_damage_prediction", "has_quadruped_head_control_while_turning",
+              "quadruped_head_turn_duration_ms", "set_has_quadruped_head_control_while_turning",
+              "set_quadruped_head_turn_duration_ms", "override_turn_duration_ms", "ignore_actor_scale_from_stats",
+              "is_spectre_with_death_action"):
+    INNATE_RULINGS[_stat] = ("flavour", "flavour", None, _LOOK)
+for _stat in ("set_use_melee_pattern_range", "melee_conditional_step_distance", "attack_maximum_action_distance_+",
+              "spell_maximum_action_distance_+%", "set_check_for_targets_between_initiator_and_projectile_source",
+              "set_phase_through_objects", "set_projectiles_do_not_collide_with_you", "set_minion_cannot_be_directed",
+              "set_skill_can_be_active_blocked_from_all_directions", "set_cannot_be_chained_from",
+              "set_cannot_be_splashed_from"):
+    INNATE_RULINGS[_stat] = ("flavour", "flavour", None, _AI)
+for _stat in ("undead_description", "is_skeleton_minion", "is_daemon", "is_bear_companion"):
+    INNATE_RULINGS[_stat] = ("flavour", "flavour", None, _KIND)
+
+
+def innate_monster_rows(src: Path | None = None) -> list[tuple[str, str, str, str, float]]:
+    """(COV79) (file, monster, mod id, stat, value) for each untranslated innate mod comment in PoB's Spectres.lua and
+    Minions.lua."""
+    rows = []
+    for name in ("Spectres.lua", "Minions.lua"):
+        path = (src or POB_SRC) / "Data" / name
+        if not path.exists():
+            continue
+        monster = None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if m := re.match(r'^minions\["([^"]+)"\]\s*=\s*\{', line.strip()):
+                monster = m.group(1)
+            elif m := INNATE_ROW.match(line):
+                rows.append((name, monster or "?", m.group(1), m.group(2), float(m.group(3))))
+    return rows
+
+
 def game_tables_dir(data_root: Path | None = None) -> Path | None:
     """The newest extracted game build's tables folder (data/game-*/tables) holding the stat-set tables."""
     root = data_root or (ROOT / "data")
@@ -2120,6 +2250,13 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
                     status, entry, reason = ignored_line_status(line, True)
                 add("quest", f"Quest reward: {line}", "quest reward", line, status, entry, reason + " (a quest reward)",
                     1.0, new_source="quest reward")
+    # 9. (COV79; COV77's blind-spot list #4) innate monster mods PoB leaves untranslated (INNATE_RULINGS)
+    for name, monster, mod_id, stat, value in innate_monster_rows():
+        status, kind, entry, why = INNATE_RULINGS.get(stat, ("none", "unclassified", None, "not ruled yet" + _OPEN))
+        add("innate", f"Innate {mod_id} on {monster.split('/')[-1]}", "beast mod", stat, "none" if status == "flavour"
+            else status, entry, f"an innate monster mod PoB doesn't translate ({mod_id} [{stat} = {value:g}], "
+            f"{name}): {why}", NEW_SOURCE_WEIGHT["beast mod"], mechanic=kind, group=f"Innate:{monster}",
+            new_source="innate monster mod")
     for node, option, line, kind in class_switch_options():
         if cache.get(template(line)):
             status, entry, reason = "pob", None, "PoB parses it (ModCache)"

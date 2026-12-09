@@ -57,3 +57,22 @@ def test_quest_weapon_set_points_rule_matches_only_the_points_line():
     assert QUEST_POINTS.match("+2 Weapon Set Passive Skill Points")
     assert not QUEST_POINTS.match("+2 Passive Skill Points")
     assert not QUEST_POINTS.match("5% increased maximum Mana")
+
+
+def test_innate_monster_rows_are_all_ruled():
+    from builder.ledger.coverage import INNATE_RULINGS, innate_monster_rows
+    rows = innate_monster_rows()
+    assert len(rows) > 500
+    assert ("Spectres.lua", "Metadata/Monsters/ChimeraWetlandsBoss/ChimeraWetlandsBossMinion1",
+            "TamedMonsterDamageAsRandomElement1", "non_skill_base_all_damage_%_to_gain_as_random_element", 25.0) in rows
+    assert {stat for *_, stat, _ in rows} <= set(INNATE_RULINGS)
+
+
+def test_innate_rulings_keep_damage_open_and_maim_modelled():
+    from builder.ledger.coverage import INNATE_RULINGS
+    assert INNATE_RULINGS["maim_on_hit_%"][:3] == ("model", "defence", "model-beast10-minion-maim")
+    for stat in ("monster_gets_item_stats", "elemental_ailment_magnitude_+%", "impale_magnitude_+%"):
+        assert INNATE_RULINGS[stat][0] == "none" and INNATE_RULINGS[stat][1] == "damage"
+    for status, kind, _, why in INNATE_RULINGS.values():
+        assert (status == "flavour") == (kind == "flavour")
+        assert status != "flavour" or "UNVERIFIED" in why or "checked" in why or "as " in why or "PoB" in why
