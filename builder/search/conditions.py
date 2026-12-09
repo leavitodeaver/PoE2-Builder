@@ -9184,7 +9184,6 @@ def ignite_roll_chance(stats: dict, live: float, together: float = 1.0, fallback
 def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     """(x on PoB's own Ignite DPS for the main skill, how): the Ignited uptime with stacked Flammability over PoB's
     activeAilments, min(1, IgniteStackPotential). (1.0, "") where it doesn't apply (no Ignite chance, a consumed Ignite)."""
-    full_hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
     raw_stats = stats
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     chance = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
@@ -9194,15 +9193,18 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
         return 1.0, ""
     duration = number(stats.get("IgniteDuration")) or AILMENT_DURATION["Ignite"]
     potential = number(stats.get("IgniteStackPotential"))
-    # (MECHBB4; TRAIN171's find, probes POE2T14335 / 14336: an Ignite UNDERCOUNT under both rule sets, a raise read as a
-    # cut under 1.0) PoB's IgniteStackPotential is HitChance x its crit-weighted Ignite chance x DpsMultiplier x duration x
-    # Speed (CalcOffence 5249-5261), so a hit's chance as PoB counts it is potential / (duration x hits): on Rolling Slam
-    # 3.53x the bridge's IgniteChancePerHit (the non-crit chance alone) under both rules. The model's stacking read the
-    # lower one against PoB's higher potential (x0.96 under 1.0, x1.08 under 0.5); with PoB's own chance both sides count
-    # the same applications at the same speed (now x3.39 / x3.79: the stacked Flammability's raise; 1.0's Rolling Slam
-    # is slower, so less stacking). Row-free: IgniteChancePerHit stays the fallback where PoB gives no potential.
-    if potential > 0 and full_hits > 0:
-        chance = min(1.0, potential / (duration * full_hits))
+    # (R10 MECH149, AUDIT65 A65-187; replaces MECHBB4's back-solve cfd182978) TRAIN171's flip (x0.96 under 1.0 / x1.08
+    # under 0.5 on Rolling Slam) came from comparing the model's uptime (its own hits) with PoB's potential, which counts
+    # more applications: PoB's IgniteStackPotential = HitChance x chance x DpsMultiplier x duration x Speed (x the active
+    # totems; / maxStacks; or duration / cooldown, or a configured count: CalcOffence 5249-5277), and DpsMultiplier holds
+    # the tool's own "DPS" MORE lines (Rolling Slam's multi_set_model, both slams over the scored one: 3.3147; Shockwave
+    # Totem 0.2468; probe POE2T14201). NOT the crit: the bridge's IgniteChancePerHit IS PoB's crit-weighted chance
+    # (globalOutput.IgniteChancePerHit, OnHit x (1 - crit) + OnCrit x crit, CalcOffence 5226; bridge.lua
+    # ailmentChancePerHit 1216): equal to 7 digits at 3.8% crit (0.0197983) and 7.6% crit (0.0219727), POE2T14201. The
+    # back-solve put DpsMultiplier, the totem count and 1 / maxStacks into "a hit's chance" (A65-187's a-c). Now the scale
+    # is only the stacked Flammability's raise, read in ONE convention (the model's hits and chance, with and without the
+    # live Flammability), applied to PoB's own uptime: min(1, pob x up / up0) / pob. PoB's own count of applications
+    # (DpsMultiplier, totems, stacks, cooldown) stays PoB's, counted once.
     pob = min(1.0, potential) if potential > 0 else min(1.0, hits * chance * duration)
     if (gated := incinerate_fight_ignites(raw_stats)) is not None:  # (R10 MECH148: 75 ms through the 50% gate)
         up = 1.0 - periodic_absent(1.0, gated[0] * duration) if gated[0] > 0 else 0.0
@@ -9213,19 +9215,20 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
                           f"PoB's {pob:.0%} (its {hits:.2f} 'hits' x {chance:.1%}): x{up / pob:.2f} on its Ignite (MEDIUM)")
     others = [o for o in (stats.get("_ailment_others") or {}).get("Ignite") or () if o[1] > 0 and o[2] > 0]
     eff, live = stacked_ignite_chance(chance, hits, sum(o[1] * o[2] for o in others))
-    own = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
-    roll = stats
-    if own > 0 and abs(chance / own - 1.0) > 1e-9 and stats.get("IgniteChanceRoll"):  # (MECHBB4: the roll at PoB's chance)
-        roll = {**stats, "IgniteChanceRoll": [[number(p[0]) * chance / own, p[1]] for p in stats["IgniteChanceRoll"]
-                                              if isinstance(p, (list, tuple)) and len(p) == 2]}
-    eff = ignite_roll_chance(roll, live, fallback=eff)  # (MECH112: the roll's own Flammability before the cap)
+    eff = ignite_roll_chance(stats, live, fallback=eff)  # (MECH112: the roll's own Flammability before the cap)
     up = 1.0 - periodic_absent(eff, hits * duration)  # (MECH99: periodic_absent, as ailment_uptime)
-    if pob <= 0 or abs(up / pob - 1.0) < 1e-3:
+    own = ignite_roll_chance(stats, 0.0, fallback=chance)  # (R10 MECH149: the same hits, no live Flammability)
+    up0 = 1.0 - periodic_absent(own, hits * duration)
+    if pob <= 0 or up0 <= 0:
         return 1.0, ""
-    return up / pob, (f"Flammability stacks (KeywordPopups: a hit's Ignite chance is all the Flammability on the boss, "
-                      f"each instance 8 s): {chance:.1%} a hit + {live:.0%} live = {eff:.0%} a hit at {hits:.2f} hits/s, "
-                      f"Ignited {up:.0%} of the fight vs PoB's {pob:.0%} (its one-hit chance x duration x hits): "
-                      f"x{up / pob:.2f} on the main skill's Ignite (MEDIUM)")
+    final = min(1.0, pob * up / up0)
+    if abs(final / pob - 1.0) < 1e-3:
+        return 1.0, ""
+    return final / pob, (f"Flammability stacks (KeywordPopups: a hit's Ignite chance is all the Flammability on the boss, "
+                         f"each instance 8 s): {chance:.3%} a hit (crit-weighted) + {live:.3%} live = {eff:.3%} a hit "
+                         f"at {hits:.2f} hits/s: Ignited x{up / up0:.2f} what the hit's own chance gives ({up:.1%} vs "
+                         f"{up0:.1%}), on PoB's {pob:.1%} (its own count of applications): {final:.1%}, "
+                         f"x{final / pob:.2f} on the main skill's Ignite (MEDIUM)")
 
 
 # Ailments the main skill consumes on hit (MECH51; FIX_QUEUE RESEARCH18 #92, HIGH): the stats of its own stat sets or its
