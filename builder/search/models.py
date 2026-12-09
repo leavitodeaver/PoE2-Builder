@@ -13871,6 +13871,41 @@ GRENADE_VARIATION = 0.15  # +-15% of the throw, along it, with several grenades 
 GRENADE_ENTRY = "model-gem35-grenades-a-throw"
 
 
+# (MECHB118, R10: 1.0.0 line 1167; an UNDERCOUNT) "Adhesive Grenades II: Now additionally grants Grenades fired by
+# Supported Skills deal 10% more Damage for each Second they've been stationary, up to a maximum of 40%." An Adhesive
+# grenade stops where it lands (it doesn't bounce: CLUSTER_STOPPERS' reading) and bursts when its fuse ends, so it has
+# been stationary for its fuse less its flight. The fuse: PoB's DetonationTime for the main grenade (base x the build's
+# Detonation Time lines); the flight isn't modelled, so the headline counts WHOLE seconds of the fuse (the lower
+# reading: the "for each Second" steps, UNVERIFIED), the row the continuous fuse. Main skill only (a side grenade with
+# the support: not read, a GAP). WAITS-1.0-DATA: the stat's id and its exact values (the note's 10% / 40%: provisional).
+ADHESIVE_II = "Adhesive Grenades II"
+ADHESIVE_PER_SECOND_1_0 = 10.0  # (1.0.0 line 1167; provisional)
+ADHESIVE_MAX_1_0 = 40.0  # (1.0.0 line 1167; provisional)
+
+
+def adhesive_stationary_model(main: Skill | None, main_types: set[str], supports: Iterable[str],
+                              fuse: float) -> tuple[list[dict], list[dict]]:
+    """(MECHB118) Adhesive Grenades II's more damage for each second its grenades sat still, on the main grenade skill
+    (see above): `supports` the main group's support names, `fuse` PoB's DetonationTime (s). Under the 1.0 rules only."""
+    if not rules10.on() or main is None or "Grenade" not in main_types or ADHESIVE_II not in set(supports):
+        return [], []
+    label = f"{ADHESIVE_II}: {main.name}'s grenades sit still until they burst*"
+    if fuse <= 0:
+        return [], [{"label": label, "value": "x1.000", "confidence": "LOW",
+                     "basis": "PoB gives no Detonation Time for this skill here: no stationary seconds read (0)"}]
+    whole = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * math.floor(fuse + 1e-9))
+    smooth = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * fuse)
+    mods = [line("1% more Damage", whole, skill=main.name)] if whole > 0 else []
+    return mods, [{
+        "label": label, "value": f"x{1 + whole / 100:.3f}", "confidence": "LOW",
+        "basis": (f"1.0 (1.0.0 line 1167): {ADHESIVE_PER_SECOND_1_0:g}% more Damage for each second a grenade has "
+                  f"been stationary, at most {ADHESIVE_MAX_1_0:g}%; it sticks where it lands and bursts at its "
+                  f"{fuse:.2f} s fuse (PoB's DetonationTime): {math.floor(fuse + 1e-9):g} whole seconds, "
+                  f"{whole:g}% more (the flight before it lands isn't modelled; per whole second UNVERIFIED). Row: "
+                  f"counted continuously, x{1 + smooth / 100:.3f}"),
+        "play": f"Throw {main.name} onto the boss: Adhesive grenades stick and gain damage until they burst."}]
+
+
 def grenade_laterals(n: int, spread: float, throw: float = GRENADE_THROW) -> list[float]:
     """The sideways offsets (m) of a throw's `n` grenades spread evenly over a total arc of `spread` degrees."""
     if n <= 1:

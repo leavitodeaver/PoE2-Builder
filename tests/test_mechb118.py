@@ -223,3 +223,18 @@ def test_umbilicus_1_0_undead_minions_cannot_be_killed_pooled_share():
     assert share == pytest.approx(0.75) and "a GAP" in how and "Skeletal Warrior" in how
     assert models.undead_unkillable_share(["Minions have 25% increased maximum Life"], [skel]) == (0.0, "")
     assert models.undead_unkillable_share([belt], [])[0] == 0
+
+
+def test_adhesive_grenades_ii_1_0_more_per_whole_stationary_second(monkeypatch):
+    """1.0.0 line 1167: 10% more a second stationary, at most 40%: a 2.6 s fuse gives 20% (whole seconds; 26% the
+    row); a 5 s fuse the 40% cap; not a grenade / not supported: nothing; 0.5: nothing."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    nade = models.Skill("Explosive Grenade", 1, attack=True)
+    mods, notes = models.adhesive_stationary_model(nade, {"Grenade", "Projectile"}, ["Adhesive Grenades II"], 2.6)
+    assert mods[0]["line"] == "1% more Damage" and mods[0]["scale"] == pytest.approx(20.0)
+    assert "x1.260" in notes[0]["basis"]
+    assert models.adhesive_stationary_model(nade, {"Grenade"}, ["Adhesive Grenades II"], 5.0)[0][0]["scale"] == 40
+    assert models.adhesive_stationary_model(nade, {"Grenade"}, ["Adhesive Grenades I"], 2.6) == ([], [])
+    assert models.adhesive_stationary_model(nade, {"Projectile"}, ["Adhesive Grenades II"], 2.6) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.adhesive_stationary_model(nade, {"Grenade"}, ["Adhesive Grenades II"], 2.6) == ([], [])

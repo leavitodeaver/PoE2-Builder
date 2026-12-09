@@ -8734,6 +8734,11 @@ class Assumptions:
                                 main.group), forbidden)
             hand_mods, hand_notes = hand_mods + fb_mods, hand_notes + fb_notes
             hit_cut(build, fb_mods, main.name)
+        if main is not None and main.group is not None:  # (MECHB118, 1.0.0 line 1167: Adhesive Grenades II)
+            adhesive_mods, adhesive_notes = models.adhesive_stationary_model(
+                main, set(skill_types_of(build.ctx, main.name)), supports.get(main.group) or (),
+                number(stats.get("DetonationTime")))
+            hand_mods, hand_notes = hand_mods + adhesive_mods, hand_notes + adhesive_notes
         hand_notes = hand_notes + models.skittering_stone_note(  # (MECHB52: GEM32's, add kills only; 0 on a lone boss)
             supports, number(stats.get(bosses.KILLS_STAT)), str(stats.get("_boss") or ""),
             {main.group: number(stats.get("Speed"))} if main is not None and main.group is not None else None)  # (MECHB118)
