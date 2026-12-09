@@ -30,6 +30,11 @@ OVERCHANNEL_SECONDS = 1.5
 OVERCHANNEL_MORE = 15.0
 SWORDS = {"Impaling Blade II": (343.0, True), "Rending Blade": (143.0, False)}  # (Attack Damage %, Impales)
 SWORD_COOLDOWN = 5.0
+# (R10 NEWD1; 1.0.0 line 1126 "New Support: Impaling Blade III."; poe2db 1.0, 8 Dec 2026, provisional: Cooldown 10 s, Attack
+# Damage 256%, "Impales 5 times on Hit", blade 4.5 m)
+SWORDS["Impaling Blade III"] = (256.0, True)
+SWORD_COOLDOWNS = {"Impaling Blade III": 10.0}  # (the others: SWORD_COOLDOWN)
+SWORD_IMPALES = {"Impaling Blade III": 5}  # (Impales a sword; the others 1)
 VOLATILE = "Volatile Shades"
 GALVANISING, GALVANISING_MORE, GALVANISING_MAX = "Galvanising Blades", 3.0, 5.0
 BLADE_SECONDS, BLADE_LIMIT = 8.0, 10.0  # (Earthrend's Buried Blades)
@@ -142,7 +147,8 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
         if main_group is None or sword not in supports(main_group) or "MeleeSingleTarget" not in main_types:
             continue
         label = f"{sword}'s giant sword{ASTERISK}"
-        rate = min(1 / SWORD_COOLDOWN, hits)
+        cooldown = SWORD_COOLDOWNS.get(sword, SWORD_COOLDOWN)
+        rate = min(1 / cooldown, hits)
         # (PREVIEW5: the yardstick is the main Strike's own damage effectiveness at its gem level, published by the
         # bridge (LedgerBaseMultiplier, CalcOffence's baseMultiplier), so a 0.5.5 Strike gets the sword too; a preview
         # row's shown damage_pct only if the bridge gave none)
@@ -160,17 +166,17 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
         impale = 0.0
         if impales and _number(stats.get("LedgerImpaleChance")) <= 0:
             physical = _number(stats.get("PhysicalHitAverage") or stats.get("MainHand.PhysicalHitAverage")) * ratio
-            impale = rate * models.IMPALE_STORED * physical
+            impale = rate * models.IMPALE_STORED * physical * SWORD_IMPALES.get(sword, 1)  # (each Extracted by a later hit, LOW)
         added += dps + impale
         notes.append({"label": label, "value": f"{dps + impale:,.0f} DPS", "confidence": "LOW",
-                      "basis": (f"one sword a {SWORD_COOLDOWN:g} s cooldown on hitting ({rate:.3f}/s: {main.name} hits "
+                      "basis": (f"one sword a {cooldown:g} s cooldown on hitting ({rate:.3f}/s: {main.name} hits "
                                 f"{hits:.2f}/s), each {pct:g}% Attack Damage against {main.name}'s {own:g}% ({source}): x{ratio:.2f} its "
                                 f"hit ({hit:,.0f}; LOW: the sword taken to get the same modifiers as {main.name}, the "
                                 f"blade to reach the boss in front of you, the cooldown not sped up)"
                                 + (f"; its Impale Extracted by {main.name}'s next hit, +{impale:,.0f} DPS" if impale else
                                    ("; its Impale not counted beside the skill's own (an UNDERCOUNT)" if impales else ""))
                                 + ASTERISK),
-                      "play": f"Keep hitting the boss with {main.name}: the sword comes every 5 s{ASTERISK}"})
+                      "play": f"Keep hitting the boss with {main.name}: the sword comes every {cooldown:g} s{ASTERISK}"})
 
     # Volatile Shades: Shades that die explode
     for group in groups:

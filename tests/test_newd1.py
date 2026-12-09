@@ -278,3 +278,27 @@ def test_the_installer_and_the_bases_call_news1s_traps_when_present(monkeypatch)
     monkeypatch.setattr(preview, "_traps", lambda: None)
     preview.install(engine, BuildRequest())
     assert calls == ["install", "bases"]
+
+
+def test_impaling_blade_iii_one_sword_a_10_s_cooldown_impaling_five_times():
+    from types import SimpleNamespace
+
+    from builder.preview import supports
+    from builder.search import models
+
+    def build_with(support):
+        groups = [{"index": 1, "enabled": True, "skills": [{"name": "Boneshatter"}],
+                   "gems": [{"name": "Boneshatter"}, {"name": support}]}]
+        return SimpleNamespace(ctx=SimpleNamespace(gems={"Boneshatter": {"skillTypes": ["Attack", "Melee", "MeleeSingleTarget"]}}),
+                               call=lambda what, **kw: {"groups": {"groups": groups}}[what])
+
+    stats = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.56,
+             "PhysicalHitAverage": 1000.0, "LedgerImpaleChance": 0}
+    main = SimpleNamespace(name="Boneshatter")
+    _, notes, three = supports.support_model(build_with("Impaling Blade III"), main, stats)
+    note = next(n for n in notes if n["label"].startswith("Impaling Blade III"))
+    assert "10 s cooldown" in note["basis"] and "every 10 s" in note["play"]
+    # 256% against the main's 256%: x1 its hit, once every 10 s, and 5 Impales Extracted later
+    assert three == pytest.approx(0.1 * 1000 + 0.1 * models.IMPALE_STORED * 1000 * 5)
+    _, _, two = supports.support_model(build_with("Impaling Blade II"), main, stats)
+    assert two == pytest.approx(0.2 * 1000 * 343 / 256 + 0.2 * models.IMPALE_STORED * 1000 * 343 / 256)
