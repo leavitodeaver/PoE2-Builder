@@ -199,3 +199,39 @@ def test_heartstopper_reads_your_dots_together():
              {"label": "b", boss_hits.DOT_UPTIME_KEY: ("Ignite", 0.3, 4.0)}, {"label": "c"}]
     assert boss_hits.pop_dot_uptimes(notes) == {"Ignite": (0.3, 4.0)}
     assert all(boss_hits.DOT_UPTIME_KEY not in n for n in notes)
+
+
+def test_the_storm_overgrows_only_the_pustules_landing_in_it():
+    """(AUDIT66 A66-71) Toxic Growth's 5 Pustules spread over 4.5 m; the Thunderstorm (2.3 m, on the boss) Overgrows only
+    those inside it, the chance lines every one."""
+    share, how = models.pustules_overgrown(1.0, 0.0)
+    assert share == pytest.approx((2.3 / 4.5) ** 2) and "A66-71" in how  # (about 1 in 4)
+    assert models.pustules_overgrown(0.0, 0.3)[0] == pytest.approx(0.3)  # (chance alone: every Pustule)
+    inside = (2.3 / 4.5) ** 2
+    assert models.pustules_overgrown(0.5, 0.2)[0] == pytest.approx(inside * (1 - 0.5 * 0.8) + (1 - inside) * 0.2)
+    assert models.pustules_overgrown(1.0, 0.0, area_mod=4.0)[0] == pytest.approx((2.3 / 9.0) ** 2)  # (a wider spread)
+    # overgrown_share is the two parts combined, as before
+    groups = {}
+    storm, chance, _, _ = models.overgrown_parts([], groups, ["Plants have a 20% chance to immediately Overgrow"])
+    assert (storm, chance) == (0.0, pytest.approx(0.2))
+    assert models.overgrown_share([], groups, ["Plants have a 20% chance to immediately Overgrow"])[0] == pytest.approx(0.2)
+
+
+def test_recap_reinstalls_the_cut_read_under_the_mods_just_installed():
+    """(MECHD30, probe POE2T16862) after a pass installs its mods, the Mana-cap cut is read again under them and its line
+    and row replaced in place (the spend moved with the pass's own time lines); unchanged: nothing reinstalled."""
+    main = models.Skill("Sunder", group=1)
+    old_row, new_row = {"label": "cap", "value": "x0.377"}, {"label": "cap", "value": "x0.397"}
+    old = models.raw_mod("DPS", "MORE", -62.3, "Sunder", tag=MANA_CAP_TAG)
+    installs = []
+    build = SimpleNamespace(objective=SimpleNamespace(fields=[]), call=lambda m, **kw: installs.append(kw) or {"stats": {}},
+                            _committed=lambda r: None)
+    reads = iter([([models.raw_mod("DPS", "MORE", -60.3, "Sunder")], [new_row])] * 3)
+
+    fake = SimpleNamespace(build=build, mods=[{"a": 1}, {**old, "group": 1}, {"b": 2}], active=["x", old_row, "y"],
+                           cap_pass=(main, {}, None, [old_row]), RECAP_ROUNDS=2,
+                           mana_cap=lambda main, feeders: (lambda m, n: ([{**m[0], "tag": MANA_CAP_TAG}], n))(*next(reads)))
+    Assumptions.recap(fake)
+    assert fake.mods[1]["value"] == pytest.approx(-60.3) and fake.mods[1]["group"] == 1 and len(fake.mods) == 3
+    assert fake.active == ["x", new_row, "y"] and len(installs) == 1  # (the second read matched: one install)
+    assert build.mana_cap_scale == pytest.approx(0.397)

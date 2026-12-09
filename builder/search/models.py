@@ -13040,12 +13040,28 @@ def overgrow_groups(skills: list[Skill], main: Skill | None) -> set[int]:
 def overgrown_share(skills: list[Skill], groups: dict, texts: list[str] = (),
                     bloom: tuple[float, str] | None = None, mana: float = 0.0,
                     uses: float = 0.0) -> tuple[float, list[str], str]:
+    """overgrown_parts' two shares combined (independent rolls)."""
+    storm, other, parts, conf = overgrown_parts(skills, groups, texts, bloom, mana, uses)
+    return 1 - (1 - storm) * (1 - other), parts, conf
+
+
+# (MECHD30; AUDIT66 A66-71, an OVERCOUNT up to ~4-5x of Nature's Archon's feed) Toxic Growth's 5 Pustules a use land over
+# its TOXIC_SPREAD (4.5 m, x sqrt of its area modifiers); a Pustule Overgrows from the Thunderstorm only if it lands
+# INSIDE the storm, which the player casts on the boss (PLACED_SKILLS' 2.3 m, its own area modifiers not read: the lower
+# reading, LOW), so (2.3 / 4.5)^2, about 1 in 4 at the base areas, landing uniform in the circle (R35-4's reading,
+# LOW-MEDIUM); the other sources (the chance lines, a use made inside Toxic Bloom, the Mana-spent line) Overgrow every
+# Pustule of the use wherever it lands. The share of the Pustules MADE that Overgrow: inside (1 - (1 - storm)(1 -
+# other)) + (1 - inside) other (pustules_overgrown). Row: every Pustule inside the storm (the old reading).
+def overgrown_parts(skills: list[Skill], groups: dict, texts: list[str] = (),
+                    bloom: tuple[float, str] | None = None, mana: float = 0.0,
+                    uses: float = 0.0) -> tuple[float, float, list[str], str]:
     """(share of the main skill's plants that are Overgrown, how, confidence): the build's Thunderstorm (its share of the
     fight over the boss), "Plants have N% chance to immediately Overgrow" and its Presence form (each plant one roll);
     1.0 (R10 MECHBB1; 1.0.0 line 901, "Toxic Domain: Plant skills are now overgrown when performed from within Toxic
     Bloom"; an UNDERCOUNT before): `bloom` (the share of the fight you stand in a Toxic Domain Bloom, how: Assumptions.
     bloom_share, build.bloom_overgrow) Overgrows every plant made in it, combined as one more independent source."""
     up, parts, conf = 0.0, [], "MEDIUM"
+    storm_up = 0.0
     if rules10.on() and bloom and number(bloom[0]) > 0:
         up = min(1.0, number(bloom[0]))
         parts.append(f"made inside Toxic Bloom {up:.0%} ({bloom[1]}; 1.0.0 line 901)")
@@ -13060,7 +13076,7 @@ def overgrown_share(skills: list[Skill], groups: dict, texts: list[str] = (),
                 max(number(row.get("speed")) * number(press if press is not None else 1.0), 0.0))
         duration = max(number(row.get("duration")), 0.0)
         share = min(1.0, rate * duration)
-        up = 1 - (1 - up) * (1 - share)
+        storm_up = 1 - (1 - storm_up) * (1 - share)  # (MECHD30, A66-71: the storm's part kept apart)
         parts.append(f"{row.get('name') or 'Thunderstorm'} {rate:.3g}/s" + (
             f" pressed {number(press):.0%}" if press is not None else
             " kept up at its own use (SEARCH41's upkeep: its time charged)" if upkeep is not None else " at PoB's rate")
@@ -13080,7 +13096,21 @@ def overgrown_share(skills: list[Skill], groups: dict, texts: list[str] = (),
             up = 1 - (1 - up) * (1 - share)
             parts.append(f"after each {need:g} Mana spent ({mana:.3g} Mana/s by the main skill over {uses:.3g} plant uses/s)"
                          f" = {share:.0%}" if share > 0 else f"after each {need:g} Mana spent: no Mana spent read, 0")
-    return up, parts, conf
+    return storm_up, up, parts, conf
+
+
+def pustules_overgrown(storm: float, chance: float, area_mod: float = 1.0) -> tuple[float, str]:
+    """(the share of Toxic Growth's Pustules MADE that Overgrow, how): overgrown_parts' note above (A66-71); `chance`
+    the other sources' share."""
+    spread = TOXIC_SPREAD * math.sqrt(max(number(area_mod), 0.0) or 1.0)
+    radius = PLACED_SKILLS["Thunderstorm"][0]
+    inside = min(1.0, (radius / spread) ** 2) if storm > 0 else 0.0
+    share = inside * (1 - (1 - storm) * (1 - chance)) + (1 - inside) * chance
+    old = 1 - (1 - storm) * (1 - chance)
+    how = (f"the storm Overgrows only the Pustules landing in it: {inside:.0%} of them ({radius:g} m storm on the boss "
+           f"over their {spread:.2f} m spread, AUDIT66 A66-71, LOW-MEDIUM) -> {share:.0%} of the Pustules made (row: all "
+           f"inside, {old:.0%})") if storm > 0 else ""
+    return share, how
 
 
 def overgrown_model(skills: list[Skill], main: Skill | None, groups: dict,

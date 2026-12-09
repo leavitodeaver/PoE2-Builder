@@ -6206,6 +6206,11 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
     groups = {r["index"]: {**r, "_press": press.get(r["name"])}
               for r in build.call("useRates", indices=storms)["rates"]} if storms else {}
     share, share_parts, _ = models.overgrown_share(found, groups, texts, getattr(build, "bloom_overgrow", None))
+    if main.name == models.TOXIC_GROWTH:  # (MECHD30, A66-71: the storm Overgrows only the Pustules landing in it)
+        storm, other, _, _ = models.overgrown_parts(found, groups, texts, getattr(build, "bloom_overgrow", None))
+        share, pust_how = models.pustules_overgrown(storm, other,
+                                                    models.number((stats or {}).get("AreaOfEffectMod")) or 1.0)
+        share_parts = share_parts + ([pust_how] if pust_how else [])
     expiry = (stats or {}).get("_buff_expiry") or (1.0, "")
     up, how = models.natures_archon_uptime(texts, uses * per * share, archon_x or {}, False,
                                            models.number(expiry[0]) or 1.0)
@@ -21191,7 +21196,12 @@ class Assumptions:
         main_share = number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0
         plants = number(stats.get("Speed")) * main_share * models.plants_made(main.name)  # (MECHD23)
         expiry = stats.get("_buff_expiry") or (1.0, "")
-        archon, archon_how = models.natures_archon_uptime(list(texts), plants * share, stats.get("_archon_x") or {},
+        made = share  # (MECHD30, A66-71: the Archon's feed counts the Pustules MADE; those in the storm alone take it)
+        if main.name == models.TOXIC_GROWTH:
+            storm, other, _, _ = models.overgrown_parts(found, groups, texts, getattr(self.build, "bloom_overgrow", None))
+            made, made_how = models.pustules_overgrown(storm, other, number(stats.get("AreaOfEffectMod")) or 1.0)
+            parts = parts + ([made_how + " (Nature's Archon's feed)"] if made_how else [])
+        archon, archon_how = models.natures_archon_uptime(list(texts), plants * made, stats.get("_archon_x") or {},
                                                           False, number(expiry[0]) or 1.0)
         if archon > 0:
             share = 1 - (1 - archon) * (1 - share)
