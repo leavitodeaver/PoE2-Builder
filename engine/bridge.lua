@@ -8235,6 +8235,7 @@ function bridge.activeSkills(args)
 			energy = types[SkillType.GeneratesEnergy] and true or false,
 			-- an Energy meta's gem level: its own increased Energy comes from it (models.gem_energy)
 			level = types[SkillType.GeneratesEnergy] and activeSkill.activeEffect.level or nil,
+			gemLevel = activeSkill.activeEffect.level,  -- (R10 MECHBB1: models.volcano_limit, 1.0.0 line 1004)
 			-- (MECH63) a Mark's level with the build's +level lines (CalcSetup applyGemMods adds GemProperty "level" to
 			-- the effect): Charged Mark's triggered skill copies it (conditions.charged_mark's radius)
 			markLevel = types[SkillType.Mark] and activeSkill.activeEffect.level or nil,

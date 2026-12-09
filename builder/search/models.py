@@ -366,6 +366,7 @@ class Skill:
     # PoB's attack speed multiplier (speedMult): added_attack_time_1_0
     attack_time_added: float = 0.0
     speed_mult: float = 0.0
+    gem_level: int | None = None  # (R10 MECHBB1) its gem level (bridge activeSkills gemLevel): volcano_limit
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -381,7 +382,8 @@ class Skill:
                    raw.get("ailmentTotems"), number(raw.get("markDuration")), raw.get("overTimeCost"),
                    number(raw.get("totemLimitOwn")), bool(raw.get("byTotem")), bool(raw.get("projectileAttack")),
                    number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"),
-                   bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")))
+                   bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
+                   raw.get("gemLevel"))
 
 
 # (MECH93, an OVERCOUNT before; the manager 07:25, MECHC45's list) AT_MAIN_SHARE: the main skill's share of the fight
@@ -42289,6 +42291,19 @@ VOLCANO_STAGES, VOLCANO_MORE, VOLCANO_PROJECTILES = 4, 1.5, 4
 #   About 0.7 hits a spray at r_boss 0.5 m, 1.4 at 1 m. Rows: one a spray (the group rule read strictly); all n (walls).
 # - the Slam sprays' wider 0.8 m burst isn't used (the timed one's, lower); a second Volcano under "+1 to Limit" isn't.
 VOLCANO_SPRAY_EVERY, VOLCANO_SLAM_LIMIT, VOLCANO_SECONDS = 0.5, 10.0, 8.0
+# 1.0 (R10 MECHBB1; 1.0.0 line 1004, an UNDERCOUNT before: "Now gains +1 to limit at gem level 10 and +2 to limit at gem
+# level 20"): up to 3 Volcanoes at once, so a recast removes the oldest only past the Limit: each lives min(its
+# duration, Limit / eruptions a second) (volcano_limit; the gem level from the bridge, none read: 20's, the tool's level).
+# The build's "+N to Limit" lines aren't read (an undercount, as before). The line's base damage rises (Eruption x1.07,
+# Projectiles x1.08 at level 20) are gem data: PoB's 1.0 data (an UNDERCOUNT until then, named).
+
+
+def volcano_limit(main: Skill | None) -> float:
+    """Volcanoes at once: 1 (0.5); 1.0: +1 from gem level 10, +2 from 20 (line 1004; no level read: 20)."""
+    if not rules10.on():
+        return 1.0
+    level = (main.gem_level if main is not None else None) or 20
+    return 1.0 + (1.0 if level >= 10 else 0.0) + (1.0 if level >= 20 else 0.0)
 VOLCANO_SPRAY_REACH, VOLCANO_SPRAY_COUNT, VOLCANO_SPRAY_RADIUS = 3.0, 5.0, 0.6  # m, projectiles, m (R57-5's base values)
 # (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; MECHD9's survey "Volcano 8 s, 3 m": x0.72 on the default
 # boss; an OVERCOUNT) The Volcano stays where it erupted (under the boss) and sprays for its life `up`; its sprays reach the
@@ -42340,7 +42355,10 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
         if cast_rate > 0:  # (MECHB60's rows; MECHB61: the headline, R57-5)
             life = lifetime if lifetime > 0 else VOLCANO_SECONDS
             casts = cast_rate / (2 + best)  # (eruptions a second: each recast removes the old Volcano)
-            limit = max(number(limit), 1.0)  # (COVP3: VOLCANO_LIMIT_STAT's note)
+            # (TRAIN171 join: COVP3's `limit` is the gem's Limit stat + the build's added Limit; R10 MECHBB1's
+            # volcano_limit is 1.0's base by gem level (line 1004). 1.0's base replaces the 0.5 base 1, the added Limit kept.
+            # Under 0.5 volcano_limit is 1: COVP3's reading unchanged. For MECHBB1 / COV to confirm.)
+            limit = max(number(limit), 1.0) - 1.0 + volcano_limit(main)  # (COVP3: VOLCANO_LIMIT_STAT's note)
             up = min(life, limit / casts) if casts > 0 else life
             timed = casts * up / VOLCANO_SPRAY_EVERY
             slammed = min(max(slams[0], 0.0) * min(1.0, casts * up), VOLCANO_SLAM_LIMIT * casts)
@@ -42357,7 +42375,8 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
                 hits_how += f"; the boss within its {v_reach:.2f} m disc {v_how} (MECHB116, the one rule)"
             spray_how = (f"; its sprays (\"Fires Projectiles every {VOLCANO_SPRAY_EVERY:g} seconds, or when Slammed\"): "
                          f"each Volcano lives {up:.2f} s (its {life:g} s, or until a recast past its Limit removes it: "
-                         f"Limit {limit:g}, HIGH), {timed:.2f} timed sprays a second"
+                         f"Limit {limit:g}" + (" at its gem level, 1.0.0 line 1004" if limit > 1 else ", HIGH")
+                         + f"), {timed:.2f} timed sprays a second"
                          + (f" + {slammed:.2f} from {slams[1]}'s Slams (at most {VOLCANO_SLAM_LIMIT:g} a Volcano)"
                             if slammed > 0 else " (no Slam skill to Slam it)")
                          + f"; {hits_how}: +{spray_gain:.3f} on the eruptions' x{factor:.3f}")

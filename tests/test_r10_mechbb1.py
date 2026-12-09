@@ -553,3 +553,17 @@ def test_1066_travel_uses_lay_caltrops(rules10):
 def test_1066_the_05_path(rules05):
     assert models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0, travel=0.5)[0] == pytest.approx(3 / 4 * 100)
 
+# ---- 1.0.0 line 1004: Volcano's Limit +1 at gem level 10, +2 at 20 ----
+
+def test_1004_volcano_limit_by_level(rules10):
+    from builder.search.models import Skill
+
+    assert [models.volcano_limit(Skill("Volcano", 1, gem_level=n)) for n in (1, 10, 19, 20, 21)] == [1, 2, 2, 3, 3]
+    assert models.volcano_limit(Skill("Volcano", 1)) == 3.0  # (no level read: 20's)
+
+
+def test_1004_the_05_path(rules05):
+    from builder.search.models import Skill
+
+    assert models.volcano_limit(Skill("Volcano", 1, gem_level=20)) == 1.0
+
