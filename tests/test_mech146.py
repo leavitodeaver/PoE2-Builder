@@ -341,3 +341,14 @@ def test_a_chance_to_sunder_on_hit_line_is_read():
     assert c.sunder_on_hit(["15% chance to Sunder Fully Broken Armour on Hit", "10% chance to Sunder on Hit"]) == \
         pytest.approx(0.25)
     assert c.sunder_on_hit(["Sundered Armour has 20% increased Effect", "20% chance to Blind on Hit"]) == 0.0
+
+
+def test_a_hammers_chance_for_slams_to_create_jagged_ground_is_read():
+    """1.0.0 line 1501: Construct / Fortified Hammer's "25% chance for Slam Skills to create Jagged Ground"."""
+    from builder.search import conditions as c
+
+    stats = {"Speed": 0.5, "HitChance": 100, "AreaOfEffectRadius": 1000}
+    line = ["25% chance for Slam Skills to create Jagged Ground"]
+    up, how = c.jagged_ground("Boneshatter", {"Slam", "Attack"}, set(), stats, texts=line)
+    assert up == pytest.approx(0.5 * 0.25 * 4.0, rel=1e-4) and "25% chance for Slam Skills" in how
+    assert c.jagged_ground("Ice Strike", {"Attack"}, set(), stats, texts=line)[0] == 0.0  # (not a Slam)

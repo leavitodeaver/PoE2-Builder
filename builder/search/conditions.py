@@ -12598,6 +12598,13 @@ JAGGED_II_NAMES = ("Jagged Ground II", "Tectonic Ground")
 JAGGED_SUPPORT_NAMES = JAGGED_I_NAMES + JAGGED_II_NAMES
 
 
+# 1.0 (R10 MECH146, 1.0.0 line 1501, NEW): "The Implicit Modifier for Construct Hammer and Fortified Hammer is now 25%
+# chance for Slam Skills to create Jagged Ground". The main Slam's uses x the chance make a patch each (JAGGED_GROUND_SECONDS
+# x the duration lines, as the other sources); its 1.0 wording is the note's (UNVERIFIED), and no 0.5 line has it
+# (checked: grep -i "to create Jagged Ground" over game 26650308 and PoB's ModCache: only the supports' own text).
+JAGGED_SLAM_LINE = re.compile(r"(\d+(?:\.\d+)?)% chance for Slam Skills to create Jagged Ground", re.I)
+
+
 def jagged_i_seconds() -> float:
     return JAGGED_I_SECONDS_10 if rules10.on() else JAGGED_GROUND_SECONDS
 
@@ -12699,6 +12706,12 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
             off *= 1 - up
         else:
             notes.append("Jagged Ground I consumes an Endurance Charge for each patch: the build gains none")
+    slam_chance = min(1.0, sum(float(m.group(1)) for t in texts or [] if (m := JAGGED_SLAM_LINE.search(t))) / 100)
+    if slam_chance > 0 and slam:  # (R10 MECH146, 1.0.0 line 1501: the hammers' implicit)
+        rate = uses * slam_chance
+        up = walk(min(1.0, rate * seconds), seconds, rate)
+        parts.append(f"{slam_chance:.0%} chance for Slam Skills to create Jagged Ground ({uses:.2f} slams/s): {up:.0%}")
+        off *= 1 - up
     if has_gem(main_gems, JAGGED_II_NAMES) and slam:  # (1.0: Tectonic Ground)
         rate = uses * min(1.0, aftershock_pct / 100)
         up = walk(min(1.0, rate * seconds), seconds, rate)
