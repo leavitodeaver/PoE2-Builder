@@ -32,7 +32,8 @@ def test_ancestral_bond_still_consumes_the_charges_the_build_makes():
     mods, notes = models.totem_model([main, totem], stats, bond + ["Gain a Power Charge every 2 seconds"],
                                      {"Spell Totem": 20}, main)
     by = {m["line"]: m["scale"] for m in mods}
-    assert notes[0]["value"] == 3 and by["1% more Damage"] == pytest.approx(10 * 0.5 * 8 / 3, rel=1e-3)
+    assert notes[0]["value"] == 3 and by["1% more Damage"] == pytest.approx(  # (TRAIN 172: 1.0's 20% a charge, 0.5's 10%)
+        models.spell_totem_per_power() * 0.5 * 8 / 3, rel=1e-3)
     assert "still consumed (RESEARCH101 R101-91" in notes[0]["basis"]
     mods, _ = models.totem_model([main, totem], stats, bond, {"Spell Totem": 20}, main)
     assert "1% more Damage" not in {m["line"] for m in mods}
