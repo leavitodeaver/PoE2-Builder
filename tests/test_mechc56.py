@@ -154,7 +154,8 @@ def test_archon_of_undeath_note_carries_its_limit_mix():
     _, notes = models.archon_of_undeath_model([reaver], ["15% chance to gain Archon of Undeath when you use a Command "
                                                          "skill"], effect=50.0)
     up, factor = notes[0][models.UNDEATH_LIMIT_STAT]
-    assert up == pytest.approx(10 / (10 + 20 + 1 / (0.15 / 4))) and factor == pytest.approx(2.5)
+    # (MECHD28, R102-8: the 2 Reavers' Enrage in turn, 2 presses a 4 s, so 15% of 0.5 a second)
+    assert up == pytest.approx(10 / (10 + 20 + 1 / (0.15 * 2 / 4))) and factor == pytest.approx(2.5)
     assert "Temporary minion limits x2.50" in notes[0]["basis"]
 
 
