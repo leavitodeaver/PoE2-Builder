@@ -15126,7 +15126,8 @@ def stronger_hits_ailment_model(main: Skill | None, stats: dict, source: str, st
 
 # Valako's Charge's Electrocute threshold (GEM35; the manager 14:05 from MECH100, plans/kw-electrocute-threshold.md; a
 # small OVERCOUNT as the main skill). Game 26650308: GrantedEffectStatSets ValakosChargeArcPlayer carries
-# electrocute_threshold_+%_final 100, which has no stat description text (so its direction is UNVERIFIED) and is the one
+# electrocute_threshold_+%_final 100, which has no stat description text (so its direction is UNVERIFIED; re-checked
+# MECHD25: no .csd under data/statdescriptions names any electrocute_threshold stat, UTF-16 decoded) and is the one
 # set using the _final stat (checked by PLANS6: Stats.json's electrocute_threshold ids, their stat-set, Mod and passive
 # users: this set alone). PoB maps it nowhere (no SkillStatMap entry; CalcOffence 5405 builds the threshold from enemyDB
 # only), so it builds the Arc's Electrocute up against the boss's normal threshold. Two readings, the lower one the
