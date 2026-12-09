@@ -45016,6 +45016,10 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
                 out.append({**barrier, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
                             "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog), "reach": c.get("reach"),
                             "alive": c.get("alive", 1.0)})
+            if mod_id == GEYSER_MOD and (geysers := geyser_ground_body(m, c.get("level"))):  # (BEAST13)
+                out.append({**geysers, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
+                            "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog), "reach": None,
+                            "alive": c.get("alive", 1.0)})
             if m.get("kind") in ("ground", "burst"):
                 body = m["ground"] if m["kind"] == "ground" else {**m["burst"], "type": "burst"}
                 factor, scaled = beast_level_scale(body.get("growth"), c.get("level"))  # (BEAST11)
@@ -45187,10 +45191,13 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
         growth = next((d.get("growth") for d in m.get("daemon") or () if d.get("dot")), None)
         factor = beast_level_scale(growth, level)[0]
         per = sum(dot.values()) * factor
-        how.append(f"{m['basis']}: HEADLINE 0 (no rate in the game files: the server drives it; no source = 0, CLAUDE.md; "
-                   f"THE USER's question, held). Row (LOW, R99-3's stand-in: one ring every 10 s, the plain Flamewaller's "
-                   f"clock): {per:,.1f} Fire a second for 6 s in the ring round the beast = {per * 6 / 10:,.1f} DPS while "
-                   "the boss stands in it (a melee beast)")
+        how.append(f"{m['basis']}: HEADLINE (the manager's 8 Dec 20:14 ruling on THE USER's 'find a video of it', "
+                   f"research/soulflame-geysers-clip-r101.md, MEDIUM-LOW): a line of 3-5 geysers every "
+                   f"{GEYSER_EVERY:g} s aimed from the beast at its target, each burning {GEYSER_SECONDS:g} s: "
+                   f"{per:,.1f} Fire a second on the boss while it stands in one (the geysers don't stack: one ground), "
+                   f"up to {per * GEYSER_SECONDS / GEYSER_EVERY:,.1f} DPS before its resistance (counted in "
+                   "conditions.beast_ground_damage as an Ignited Ground). Rows: R99-3's one every "
+                   f"{GEYSER_ROW_EVERY:g} s, {per * GEYSER_SECONDS / GEYSER_ROW_EVERY:,.1f}; never, 0")
     elif kind == "object" and mod_id in (KURGAL_MOD, FINAL_GASP_MOD):  # (BEAST12: read through the alive share)
         how.append(f"{m['basis']}: read in the beast's time acting (Assumptions.beast_life, models.beast_life_share, "
                    "RESEARCH99 R99-3 (a) / (b)): no line of its own here")
@@ -54428,6 +54435,35 @@ def herald_hinder_mods(stats: dict, quality_chance: float, texts: list[str],
 # own; its 200% Ignite chance: not read, the lower reading), x the beast's alive share. No boss hit reaches the beast: 0.
 MAGMA_BARRIER_MOD = "MonsterMagmaBarrier1"
 GEYSER_MOD = "MonsterAbyssGeyserWalls1"  # (Soulflame Geysers, the Abyss Flamewaller: beast_mod_lines' row)
+# (BEAST13; the manager's ruling 8 Dec 20:14 on R101-25b, research/soulflame-geysers-clip-r101.md: clip uId8aZv7Wlw,
+# the monster version in 0.3; the tamed copy taken to be paced the same, UNVERIFIED) Soulflame Geysers: one line of 3-5
+# geysers about every 8 s (7-9.5 s measured), each burning 6-7 s (the data's base_skill_effect_duration 6000: 6 s),
+# AIMED from the beast toward its target (the boss), not a ring round the beast: so it reaches the boss wherever the
+# beast fights (reach None, MEDIUM-LOW; a line shorter than a far ranged beast's gap would miss: UNVERIFIED). Its Fire a
+# second is CGEPlayerAbyssGeyserFire's level-1 DoT grown by beast_level_scale. Geysers of one line are one ground on the
+# boss (ground DoTs of a kind don't stack: the strongest applies, MEDIUM). Rows: R99-3's one every 10 s; 0.
+GEYSER_EVERY = 8.0
+GEYSER_SECONDS = 6.0
+GEYSER_ROW_EVERY = 10.0
+GEYSER_FIRE_SKILL = "CGEPlayerAbyssGeyserFire"
+
+
+def geyser_ground_body(m: dict, level: float | None) -> dict | None:
+    """(BEAST13) The Soulflame Geysers' ground for beast_grounds (the note above): an Ignited Ground every GEYSER_EVERY s
+    for its data's seconds (GEYSER_SECONDS without one), its Fire a second grown to the beast's level."""
+    daemon = next((d for d in m.get("daemon") or () if d.get("skill") == GEYSER_FIRE_SKILL and d.get("dot")), None)
+    if not daemon:
+        return None
+    factor, level_how = beast_level_scale(daemon.get("growth"), level)
+    seconds = number((daemon.get("stats") or {}).get("base_skill_effect_duration")) / 1000 or GEYSER_SECONDS
+    return {"type": "Ignited", "trigger": "periodic", "every": GEYSER_EVERY, "seconds": seconds, "radius": None,
+            "dot": {el: v * factor for el, v in daemon["dot"].items()}, "hit": {}, "level_how": level_how,
+            "trigger_confidence": "MEDIUM-LOW",
+            "trigger_why": (f"a line of 3-5 geysers every ~{GEYSER_EVERY:g} s aimed at the beast's target (the manager's "
+                            f"8 Dec ruling from a 0.3 clip, the tamed copy's pace UNVERIFIED; rows every "
+                            f"{GEYSER_ROW_EVERY:g} s, 0)")}
+
+
 MAGMA_BARRIER_SKILL = "MonsterModMagmaBarrierPlayer"
 MAGMA_LIMIT_STAT = "quick_guard_damage_absorb_limit"
 MAGMA_ABSORB_STAT = "quick_guard_damage_absorbed_%"

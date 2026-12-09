@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from builder import POB_DIR
+from builder.search import conditions, models
 
 BRIDGE = POB_DIR.parents[1] / "engine" / "bridge.lua"
 
@@ -37,3 +40,25 @@ def test_the_bridge_holds_the_1_0_beast_lines():
     for mid in ("QuadrillaBossMinion1", "QuadrillaBossMinion2", "SoulCoreQuadrillaMinion",
                 "ShakariMinion1_", "ShakariDuoMinion", "ShakariMinion2", "MutantBird2Minion1", "MutantBird2Minion2"):
         assert mid in text[text.index("function bridge.installBeastDamage10()"):]
+
+
+# --- Soulflame Geysers (the manager's 8 Dec 20:14 ruling: every 8 s, 6 s each, aimed at the boss; rows 10 s, 0) ---
+
+def test_soulflame_geysers_lay_a_periodic_fire_ground_at_the_boss():
+    comp = [{"beast": "Flamewaller", "group": 4, "mid": "x", "mods": [models.GEYSER_MOD], "level": 80,
+             "reach": (30.0, False)}]
+    grounds = [g for g in models.beast_grounds(comp) if g["mod"] == models.GEYSER_MOD]
+    assert len(grounds) == 1
+    g = grounds[0]
+    assert g["type"] == "Ignited" and g["every"] == 8.0 and g["seconds"] == 6.0 and g["reach"] is None
+    base = models.beast_catalog()["mods"][models.GEYSER_MOD]["daemon"][1]["dot"]["Fire"]
+    assert g["dot"]["Fire"] == pytest.approx(base * models.beast_level_scale([0.1, 0.0175, 1], 80)[0])
+
+
+def test_soulflame_geysers_reach_the_boss_damage():
+    comp = [{"beast": "Flamewaller", "group": 4, "mid": "x", "mods": [models.GEYSER_MOD], "level": 80}]
+    grounds = models.beast_grounds(comp)
+    dps, parts = conditions.beast_ground_damage({}, grounds)
+    fire = [g for g in grounds if g["mod"] == models.GEYSER_MOD][0]["dot"]["Fire"]
+    assert 0 < dps <= fire * 6 / 8 + 1e-6
+    assert any("Soulflame" in p or "Flamewaller" in p for p in parts)

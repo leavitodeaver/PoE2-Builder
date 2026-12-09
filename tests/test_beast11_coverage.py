@@ -205,11 +205,11 @@ def test_kurgal_raises_the_auras_share_too():
     assert share == pytest.approx(22.5 / 31.5) and "Kurgal" in how
 
 
-# --- Soulflame Geysers (R99-3 (c)): HEADLINE 0, a LOW row ---
+# --- Soulflame Geysers (BEAST13: the manager's 8 Dec ruling replaces R99-3 (c)'s HEADLINE 0; tests/test_beast13.py) ---
 
-def test_soulflame_geysers_headline_zero_row_only():
+def test_soulflame_geysers_note_names_the_headline_and_rows():
     lines, how = models.beast_mod_lines(models.GEYSER_MOD, "Companion: X", 4, level=80)
-    assert lines == [] and "HEADLINE 0" in how[0] and "LOW" in how[0]
+    assert lines == [] and "HEADLINE" in how[0] and "every 8 s" in how[0] and "0" in how[0]
 
 
 
