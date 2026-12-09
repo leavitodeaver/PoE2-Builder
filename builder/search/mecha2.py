@@ -265,8 +265,9 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
 # the live Flammability (conditions.stacked_ignite_chance, as ailment_uptime reads it, at its share of the fight) plus the
 # other groups' Ignites (stats["_ailment_others"], ignite_others' rows); each application counted, a re-Ignite of the
 # boss included (every hit that Ignites inflicts an Ignite, MEDIUM). Bonus = min(200, 10 x that count) as increased
-# Ignite speed (PoB's IgniteFaster INC, as "Ignites you inflict deal Damage N% faster" parses: more Ignite DPS, shorter
-# Ignites). The steady count, not its ramp in the fight's first 4 s, and the mean count's bonus, not the mean of the capped
+# Ignite speed (PoB's IgniteFaster INC, as "Ignites you inflict deal Damage N% faster" parses: its rate modifier, the
+# Ignite's damage a second up and its duration down by the same factor, so PoB's average Ignite DPS rises only where the
+# Ignite is kept up: a rarely-up Ignite deals the same total, sooner; POE2T16100). The steady count, not its ramp in the fight's first 4 s, and the mean count's bonus, not the mean of the capped
 # bonus (both MEDIUM, small). No Ignite: 0, said.
 SENTRY_LINE = re.compile(r"Ignites deal Damage (\d+)% faster per Ignite you have inflicted Recently, up to (?:a maximum of )?"
                          r"(\d+)%", re.I)

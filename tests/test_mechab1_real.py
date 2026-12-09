@@ -1,0 +1,96 @@
+"""R10 MECHAB1 (real PoB): the PoB modifiers mecha2's 1.0 models hand PoB do what the models say."""
+import pytest
+
+from builder.search import models
+
+
+@pytest.fixture(scope="module")
+def engine():
+    import faulthandler
+
+    from builder.data import GameData
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def _build(engine, skill: str, ascendancy: str):
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill=skill, ascendancies=[ascendancy]))
+    skeleton = enumerate_skeletons(Context(payload), [skill])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setAssumptions", mods=[], fields=[])
+    return build
+
+
+def _with(build, mods: list[dict], fields: list[str]) -> dict:
+    build.call("setAssumptions", mods=mods, fields=[])
+    out = build.call("stats", fields=fields)
+    build.call("setAssumptions", mods=[], fields=[])
+    return out
+
+
+def test_brittle_armours_cold_damage_taken_applies_only_while_fully_broken(engine):
+    """1.0.0 line 1197 (mecha2.brittle_cold_mods): the boss's Cold damage taken INC on its ArmourFullyBroken arm."""
+    from builder.search import mecha2
+
+    build = _build(engine, "Frostbolt", "Stormweaver")
+    mods = mecha2.brittle_cold_mods(1.0, "x")[0]
+    assert mods  # (1.0 rules, the default)
+    fields = ["TotalDPS"]
+    out = {}
+    for broken in (False, True):
+        build.set_config({"conditionEnemyArmourBroken": broken})
+        out[broken] = (float(_with(build, [], fields).get("TotalDPS") or 0),
+                       float(_with(build, mods, fields).get("TotalDPS") or 0))
+    build.set_config({"conditionEnemyArmourBroken": False})
+    print("PROBE Brittle Cold taken: unbroken", out[False], "broken", out[True])
+    assert out[False][0] > 0 and out[False][1] == pytest.approx(out[False][0], rel=1e-6)
+    assert out[True][1] / out[True][0] == pytest.approx(1.25, rel=0.03)  # (Frostbolt: Cold hits)
+
+
+def test_ignite_magnitude_and_faster_ignites_raise_the_ignite(engine):
+    """1.0.0 lines 315 / 517: AilmentMagnitude INC (Ignite keyword) raises PoB's IgniteDPS; IgniteFaster INC is PoB's
+    rate modifier (CalcOffence 5243-5248, 5400): the Ignite's duration / 1.6 and its damage a second x1.6, so its AVERAGE
+    DPS rises only where the Ignite is kept up (a rarely-up Ignite deals the same total, sooner: POE2T16100's Fireball)."""
+    build = _build(engine, "Fireball", "Infernalist")
+    fields = ["IgniteDPS", "IgniteDuration"]
+    base = _with(build, [], fields)
+    magnitude = _with(build, [models.raw_mod("AilmentMagnitude", "INC", 30.0, keywords=["Ignite"])], fields)
+    faster = _with(build, [models.raw_mod("IgniteFaster", "INC", 60.0)], fields)
+    print("PROBE Ignite: base", base, "+30% magnitude", magnitude, "+60% faster", faster)
+    assert float(base["IgniteDPS"]) > 0 and float(magnitude["IgniteDPS"]) > 1.1 * float(base["IgniteDPS"])
+    assert float(faster["IgniteDuration"]) == pytest.approx(float(base["IgniteDuration"]) / 1.6, rel=1e-3)
+    assert float(faster["IgniteDPS"]) >= float(base["IgniteDPS"]) * (1 - 1e-6)
+
+
+def test_executioners_low_life_damage_needs_the_low_life_box(engine):
+    """1.0.0 line 462: Damage INC under the enemy's LowLife condition moves DPS only with conditionEnemyLowLife on;
+    KnockbackChanceOnHit (411's input) is a field PoB answers."""
+    build = _build(engine, "Boneshatter", "Titan")
+    mods = [models.raw_mod("Damage", "INC", 100.0, enemy_condition="LowLife")]
+    fields = ["TotalDPS", "KnockbackChanceOnHit", "LightRadiusMod"]
+    off = (float(_with(build, [], fields)["TotalDPS"]), float(_with(build, mods, fields)["TotalDPS"]))
+    build.set_config({"conditionEnemyLowLife": True})
+    on = (float(_with(build, [], fields)["TotalDPS"]), float(_with(build, mods, fields)["TotalDPS"]))
+    build.set_config({"conditionEnemyLowLife": False})
+    got = _with(build, [], fields)
+    print("PROBE Executioner low life: off", off, "on", on, "knockback", got.get("KnockbackChanceOnHit"),
+          "light", got.get("LightRadiusMod"))
+    assert off[1] == pytest.approx(off[0], rel=1e-6) and on[1] > 1.2 * on[0]
+    assert float(got.get("LightRadiusMod") or 0) > 0
