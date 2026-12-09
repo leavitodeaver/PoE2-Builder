@@ -254,3 +254,32 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportDoedresUndoingPlayer)"]
   test_in_game: "Trigger a Doedre's Undoing curse fast on a boss: two areas stand under it and toads come from both."
   status: proposed
+
+- id: model-cov77-spectre-projectile-spread
+  title: "A spectre's projectile_spread_radius: its aims scattered round the boss, so a lobbed or flying projectile misses a small boss (models.spectre_spread_mods: a Damage MORE on the group's minion; an OVERCOUNT before)"
+  kind: model
+  model: spectre_spread_mods
+  stats: ["projectile_spread_radius"]
+  skill: ["Artillery", "Basic Spell", "Basic Spell (Chaos)", "Basic Spell (Cold)", "Blood Spit", "Blood Spray",
+          "Chaos Spark", "Death Mortar", "Explosive Grenade", "Goop Ball", "Ice Projectile", "Large Ball Spit",
+          "Large Goop Ball", "Mortar", "Napalm Cannon", "Rock Throw", "Spear Throw", "Spike Burst", "Spike Mortar",
+          "Spike Nova", "Spike Shrapnel", "Triple Mortar", "Vomit", "Web Projectile"]
+  confidence: LOW
+  notes: >-
+    35 spectre.lua blocks carry projectile_spread_radius (0.3-2.5 m read as 0.1 m units; no stat text: checked, every
+    26650308 .csd, JEWEL18's check); PoB reads it nowhere (checked: SkillStatMap.lua, spectre.lua statMaps) and scores
+    every use as a hit on the boss. models.spectre_spread_facts reads each block: the spread, projectiles a use
+    (number_of_projectiles_override, else base + additional), LOBBED (a projectile_ballistic_angle_* flag in its stats
+    list), AREA (PoB's area flag, is_area_damage or base_skill_area_of_effect_+%), no damage (base_deal_no_damage).
+    The aim uniform over the spread disc (LOW). A lobbed non-area projectile hits when it lands within the boss's hit
+    radius b: (b/s)^2; a flying one when its line passes within b: (2/pi)(asin q + q sqrt(1-q^2)), q = b/s; at most one
+    of a group hits a target (R35-15, MEDIUM): 1 - (1-p)^N. Area skills: no cut (the blast radius isn't in the data;
+    a row at the point lower bound); damage-free ones: nothing. b = the scored boss's (bosses.hit_radius; default
+    Pinnacle worst case 0.3 m); row: the biggest boss 1.0 m. Sizes at 0.3 m / 1.0 m: Goblin Spear Throw x0.04 / x0.44,
+    Quill Crab Spike Burst x0.053 / x0.59, Rock Throw x0.25 / x1. Moves spectre / Tamed Companion builds whose chosen
+    skill carries the stat. Second source: none for the unit or the distribution (UNVERIFIED; an in-game look settles it).
+  sources: ["builder/search/models.py (SPECTRE_SPREAD_STAT, spectre_spread_facts, spread_hit_share, spectre_spread_share, spectre_spread_mods)",
+            "builder/search/assumptions.py (spread_boss_radius; spectre_stat_mods' boss_radius)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
+  test_in_game: "Spectre a Goblin spear thrower on a small boss: count its spears that hit against those thrown."
+  status: proposed

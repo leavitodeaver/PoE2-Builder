@@ -229,3 +229,42 @@ def test_doedre_triggered_curse_keeps_its_areas_under_the_boss():
 def test_energy_triggered_curse_use_carries_its_rate():
     text = (ROOT / "builder" / "search" / "models.py").read_text(encoding="utf-8")
     assert 'f"{lasts} each: {up:.0%} of the fight", duration=duration, rate=rate))' in text
+
+
+def test_spread_hit_share_lobbed_and_flying():
+    assert models.spread_hit_share(1.5, 0.3, True) == pytest.approx(0.04)
+    assert models.spread_hit_share(0.3, 0.3, True) == 1.0
+    flying = models.spread_hit_share(2.0, 0.3, False)
+    assert 0.3 / 2.0 < flying < 1 and flying > models.spread_hit_share(2.0, 0.3, True)
+
+
+def test_spectre_spread_facts_read_the_blocks():
+    facts = models.spectre_spread_facts()
+    spear = facts["MPWGoblinSpearThrow"]
+    assert spear["spread"] == pytest.approx(1.5) and spear["lobbed"] and not spear["area"] and spear["count"] == 1
+    assert facts["MMSBoneRabbleMortar"]["area"] and models.spectre_spread_share(facts["MMSBoneRabbleMortar"], 0.3) == 1.0
+    assert facts["GPAPorcupineAntSpikeNova"]["area"]  # (its base_skill_area_of_effect_+%)
+    assert facts["MMAPorcupineAntSpikeball"]["count"] == 1
+    assert models.spectre_spread_share(facts["MPWDrudgeExplosiveGrenade"], 0.3) == 1.0  # (no damage of its own)
+    web = facts["MPWBlackStriderWebProjectileSanctum"]
+    p = models.spread_hit_share(web["spread"], 0.3, True)
+    assert models.spectre_spread_share(web, 0.3) == pytest.approx(1 - (1 - p) ** web["count"])
+
+
+def _spectre(index, mid, skill):
+    return {"index": index, "enabled": True,
+            "skills": [{"id": "SummonSpectrePlayer", "name": "Summon Spectre", "minion": mid, "minionSkill": skill}]}
+
+
+def test_spectre_spread_mods_cut_the_crab_spikes_on_a_small_boss():
+    crab = _spectre(1, "Metadata/Monsters/QuillCrab/QuillCrab", 2)
+    sid = models.spectre_groups([crab])[0][3]
+    mods, notes = models.spectre_spread_mods([crab], boss_radius=0.3)
+    share = models.spectre_spread_share(models.spectre_spread_facts()[sid], 0.3)
+    assert share < 1 and mods[0]["value"] == pytest.approx(100 * (share - 1), abs=0.01) and mods[0]["group"] == 1
+    assert notes[0]["entry"] == models.SPECTRE_SPREAD_ENTRY and "biggest boss (1 m)" in notes[0]["rows"][0]
+    big = models.spectre_spread_mods([crab], boss_radius=1.0)[0]
+    assert not big or big[0]["value"] > mods[0]["value"]
+    assert models.spectre_spread_mods([crab], {models.SPECTRE_SPREAD_ENTRY}) == ([], [])
+    assert _covered("projectile_spread_radius", "Spear Throw")[0] == "model"
+    assert _covered("projectile_spread_radius", "Ice Shot")[0] == "model"  # (JEWEL18's, not clashing)

@@ -13861,7 +13861,8 @@ class Assumptions:
             self.build.groups() if callable(getattr(self.build, "groups", None)) else [],  # (MECH141: stub Builds)
             set(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
                                              "forbid_ledger_entries", None) or ()),
-            curse_slots=lambda: self.build.call("cursesInflicted") or {})  # (MECH140: the curse-slot check)
+            curse_slots=lambda: self.build.call("cursesInflicted") or {},  # (MECH140: the curse-slot check)
+            boss_radius=self.spread_boss_radius())  # (COV77: models.spectre_spread_mods)
         mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
@@ -20368,6 +20369,12 @@ class Assumptions:
             total += hits
             parts.append(f"{row.get('name')} {hits:.2f} hits/s ({why}" + (f"; {each} hits a use" if each > 1 else "") + ")")
         return total, ("; ".join(parts) if parts else "no other Spear skill in the build")
+
+    def spread_boss_radius(self) -> float:
+        """(COV77) The scored boss's hit radius in metres (bosses.hit_radius of the request's boss, else DEFAULT)."""
+        from builder.search import bosses
+        boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
+        return bosses.hit_radius({"_boss": boss})[0]
 
     def rod_bursts(self, group: dict, main: "models.Skill", stats: dict,
                    forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:

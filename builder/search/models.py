@@ -24435,13 +24435,14 @@ def spectre_far_factor(metres: float) -> float:
 
 
 def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
-                      curse_slots=None) -> tuple[list[dict], list[dict]]:
+                      curse_slots=None, boss_radius: float | None = None) -> tuple[list[dict], list[dict]]:
     """(mods on each group's minion, notes) for the chosen monster skills' SPECTRE_STATS (see the note above).
     `curse_slots`: bridge.cursesInflicted's answer, or a callable giving it (asked only when a spectre carries a
     curse): a spectre's curse acts only where spectre_curse_blocked says nothing (MECH140)."""
     if SPECTRE_ENTRY in forbidden:
         trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: its own entry)
-        return trig_mods, trig_notes + spectre_summon_notes(groups)
+        spread_mods, spread_notes = spectre_spread_mods(groups, forbidden, boss_radius)  # (COV77: its own entry)
+        return spread_mods + trig_mods, spread_notes + trig_notes + spectre_summon_notes(groups)
     stats = spectre_skill_stats()
     mods, notes = [], []
     lists = monster_skill_lists()
@@ -24506,8 +24507,110 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                       "basis": f"{mid}'s chosen skill {sid}: " + "; ".join(parts) + " (MECH139; PoB maps none of these "
                                "spectre stats). The monster chooser rates monsters without them (a GAP)",
                       **({"rows": rows} if rows else {})})
+    spread_mods, spread_notes = spectre_spread_mods(groups, forbidden, boss_radius)  # (COV77)
     trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
-    return mods + trig_mods, notes + trig_notes + spectre_summon_notes(groups)
+    return mods + spread_mods + trig_mods, notes + spread_notes + trig_notes + spectre_summon_notes(groups)
+
+
+# (COV77, coverage list B: projectile_spread_radius on 34 spectre skills, 4.72; an OVERCOUNT before) A monster
+# projectile skill's projectile_spread_radius (no stat text: checked, every 26650308 .csd, JEWEL18's check) scatters where
+# each projectile is aimed around the target; PoB reads it nowhere (checked: SkillStatMap.lua, spectre.lua statMaps,
+# Modules grep) and scores every use as landing on the boss. Read in units of 0.1 m like every radius stat (UNVERIFIED
+# for this one), the aim point uniform over that disc (LOW: the game's distribution isn't in the data). With the boss's
+# hit radius b (bosses.hit_radius, 0.3-1.0 m) and spread s:
+# - a LOBBED projectile (its stats list holds a projectile_ballistic_angle_* flag: it comes down at the aim point) that
+#   deals no area damage hits only when it lands within b: p = min(1, (b / s)^2);
+# - a FLYING one (no ballistic flag) keeps going through the aim point: it hits when its line passes within b of the
+#   boss's centre, the aim's sideways offset x below b: p = (2/pi)(asin(b/s) + (b/s) sqrt(1 - (b/s)^2)) (b < s);
+# - an AREA one (PoB's area flag, is_area_damage, or an area modifier such as the Spike Nova's
+#   base_skill_area_of_effect_+%): its blast's radius isn't in the data (no
+#   active_skill_base_area_of_effect_radius in those blocks: checked), so no cut (x1, a row at the blast's lower bound);
+# - one dealing no damage of its own (base_deal_no_damage): nothing to cut.
+# N projectiles a use (base_number_of_projectiles / number_of_additional_projectiles, else 1), each aimed on its own:
+# one of the group at most hits the boss (KeywordPopups Projectile, R35-15, MEDIUM), so x (1 - (1 - p)^N) of PoB's hit,
+# a MORE on the group's minion's Damage. Rows: the biggest boss (1.0 m); the spread read as metres x 0.1 (no cut at
+# s <= b). Moves: spectre / Tamed Companion builds whose chosen skill carries the stat (Spear Throw 1.5 m: x0.04 on
+# Xesht's 0.3 m, x0.44 on the Fell Serpent).
+SPECTRE_SPREAD_STAT = "projectile_spread_radius"
+SPECTRE_SPREAD_ENTRY = "model-cov77-spectre-projectile-spread"
+
+
+@functools.lru_cache(maxsize=4)
+def spectre_spread_facts(text: str | None = None) -> dict[str, dict]:
+    """{PoB spectre skill id: {"spread": m, "count": projectiles a use, "lobbed", "area", "no_damage"}} for the blocks
+    of Data/Skills/spectre.lua (or a test's `text`) carrying projectile_spread_radius > 0 (see above)."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+    out: dict[str, dict] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        got = re.search(r'\{ "' + SPECTRE_SPREAD_STAT + r'", (-?[\d.]+) \}', body)
+        if sid in out or not got or float(got.group(1)) <= 0:
+            continue
+        base = re.search(r'\{ "base_number_of_projectiles", (\d+) \}', body)
+        more = re.search(r'\{ "number_of_additional_projectiles", (\d+) \}', body)
+        flag = lambda name: re.search(r'^\s*"' + name + r'",\s*$', body, re.M) is not None
+        only = re.search(r'\{ "number_of_projectiles_override", (\d+) \}', body)
+        out[sid] = {"spread": float(got.group(1)) / 10.0,
+                    "count": int(only.group(1)) if only else
+                    (int(base.group(1)) if base else 1) + (int(more.group(1)) if more else 0),
+                    "lobbed": flag(r"projectile_ballistic_angle_\w+"),
+                    "area": ("area = true" in body or flag("is_area_damage")
+                             or '"base_skill_area_of_effect_+%"' in body),
+                    "no_damage": flag("base_deal_no_damage")}
+    return out
+
+
+def spread_hit_share(spread: float, radius: float, lobbed: bool) -> float:
+    """The share of one projectile's aims, uniform over a `spread` m disc round the boss's centre, that hit a boss of
+    hit radius `radius` m: landing within it (lobbed) or passing within it (flying)."""
+    if spread <= radius or spread <= 0:
+        return 1.0
+    q = radius / spread
+    return q * q if lobbed else 2 / math.pi * (math.asin(q) + q * math.sqrt(1 - q * q))
+
+
+def spectre_spread_share(facts: dict, radius: float) -> float:
+    """x of PoB's hit for a spectre skill's spread (see above): 1 for an area or damage-free skill."""
+    if not facts or facts.get("area") or facts.get("no_damage"):
+        return 1.0
+    p = spread_hit_share(facts["spread"], radius, facts.get("lobbed", False))
+    return 1 - (1 - p) ** max(int(facts.get("count") or 1), 1)
+
+
+def spectre_spread_mods(groups: list[dict], forbidden: set[str] = frozenset(),
+                        boss_radius: float | None = None) -> tuple[list[dict], list[dict]]:
+    """(COV77) Each spectre group's chosen skill's projectile spread on the boss: a Damage MORE on its minion and a
+    note (see SPECTRE_SPREAD_STAT's note). `boss_radius`: the scored boss's hit radius (m), else the smallest's."""
+    if SPECTRE_SPREAD_ENTRY in forbidden:
+        return [], []
+    radius = boss_radius if boss_radius and boss_radius > 0 else bosses.HIT_RADIUS[bosses.WORST]
+    big = bosses.HIT_RADIUS[bosses.LARGEST_RADIUS]
+    facts = spectre_spread_facts()
+    mods, notes = [], []
+    for index, gem, mid, sid, _ in spectre_groups(groups):
+        f = facts.get(sid)
+        if not f:
+            continue
+        share = spectre_spread_share(f, radius)
+        kind = ("an area blast (its radius not in the data: no cut)" if f["area"] else
+                "no damage of its own" if f["no_damage"] else "lobbed: lands at its aim" if f["lobbed"] else
+                "flying: passes its aim")
+        if share < 1 - 1e-9:
+            mods.append({**raw_mod("Damage", "MORE", 100 * (share - 1), tag=SPECTRE_SPREAD_ENTRY, minion=True),
+                         "group": index})
+        rows = [f"the biggest boss ({big:g} m): x{spectre_spread_share(f, big):.3f}"]
+        if f["area"]:
+            rows.append(f"the blast's lower bound (a point): x{1 - (1 - spread_hit_share(f['spread'], radius, True)) ** f['count']:.3f}")
+        notes.append({"label": f"{gem}: {sid}'s projectile spread on the boss*", "value": f"x{share:.3f}",
+                      "confidence": "LOW", "entry": SPECTRE_SPREAD_ENTRY,
+                      "basis": (f"{mid}'s chosen skill {sid} aims each of its {f['count']} projectile(s) within "
+                                f"{f['spread']:g} m of the boss ({SPECTRE_SPREAD_STAT}, read as 0.1 m units, UNVERIFIED; "
+                                f"uniform, LOW), {kind}; the boss's {radius:g} m hit radius; one projectile of a group "
+                                "hits a target at most (R35-15): PoB scores every use as a hit (it reads no spread)"),
+                      "rows": rows})
+    return mods, notes
 
 
 # A spectre's TB -> GS trigger pairs (MECH141; MECH139's claims generic_skill_trigger_id / generic_skill_trigger_skills_

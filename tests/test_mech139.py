@@ -123,7 +123,7 @@ def test_a_spectres_poison_chance_and_slam_centre_go_on_its_groups_minion():
 def test_reverse_point_blank_follows_the_far_shot_ramp_at_the_monsters_attack_range():
     assert models.spectre_far_factor(0.5) == 1.0 and models.spectre_far_factor(3.0) == 0.0
     assert models.spectre_far_factor(1.75) == pytest.approx(0.5)
-    mods, notes = models.spectre_stat_mods([spectre_group(1, CRAB, 2)])
+    mods, notes = models.spectre_stat_mods([spectre_group(1, CRAB, 2)], {models.SPECTRE_SPREAD_ENTRY})  # (COV77's own)
     assert mods == [] and "0.0% less at its 4 m attack range" in notes[0]["basis"]  # (the crab fights from 4 m)
     assert notes[0]["rows"] == ["closing to melee on the boss: 10% less (R94-5's row; the full 20% would be an UNDERCOUNT: the data gives no distance)"]  # (MECH141: R94-5)
 
