@@ -29,6 +29,7 @@ from builder import renames10, rules10
 from builder.ledger import conditions
 from builder.request.constraints import PRESSED_META, PRESSED_TOTEM, presses
 from builder import rules10
+from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
@@ -10601,6 +10602,9 @@ class Assumptions:
                              "twice its actual damage per second' (the 0.5 game too); its 1.0 attack speed waits on the "
                              "11 Dec game files (conditions.ALTERNATING_DUAL's note)", "confidence": "HIGH"}]
         hand_mods = hand_mods + models.fully_broken_mods()  # (R10 MECH146, 1.0.0 line 561: Fully Broken 25% under 1.0)
+        brittle_cold_mods, brittle_cold_notes = mecha2.brittle_cold_mods(  # (R10 MECHAB1, 1.0.0 line 1197)
+            *(getattr(build, "brittle_cold", None) or (0.0, "")))
+        hand_mods, hand_notes = hand_mods + brittle_cold_mods, hand_notes + brittle_cold_notes
         if ad_mods := conditions_mod.ailment_duration_mods(texts):  # (R10 MECH146, 1.0.0 lines 547 / 551 / 552)
             hand_mods = hand_mods + ad_mods
             hand_notes = hand_notes + [{

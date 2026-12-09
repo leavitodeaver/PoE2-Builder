@@ -36,3 +36,28 @@ def test_cold_exposure_keeps_its_cold_crit_trigger_under_0_5(monkeypatch):
              "_exposure_supports": {"inflict_exposure_for_x_ms_on_cold_crit": 8000}}
     (up, how), = conditions._exposure_support_sources(stats)
     assert up == pytest.approx(min(1.0, models.crits_per_second(stats) * 8)) and "crits with Cold Damage" in how
+
+
+def test_brittle_armour_raises_cold_damage_taken_while_fully_broken_under_1_0(monkeypatch):
+    """1.0.0 line 1197: "Brittle Armour: Now also has Fully Broken Armour you inflict with Supported Skill also increases
+    Cold Damage Taken from Hits"."""
+    from builder.search import mecha2
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert mecha2.brittle_main_share({}) == (0.0, "")
+    stats = {"_brittle_break": (100, 0.3, "x"), "_break_rate_all": 1000.0, "_break_others": [("Sunder", 250.0, "y")]}
+    share, how = mecha2.brittle_main_share(stats)
+    assert share == pytest.approx(0.75) and "75%" in how
+    mods, notes = mecha2.brittle_cold_mods(share, how)
+    assert mods == [models.raw_mod("ColdDamageTaken", "INC", 25 * 0.75, enemy=True, enemy_condition="ArmourFullyBroken",
+                                   hit_only=True)]
+    assert "1.0.0 line 1197" in notes[0]["confidence"]
+    assert mecha2.brittle_main_share({**stats, "_break_others": []})[0] == 1.0
+    assert mecha2.brittle_cold_mods(0.0, "") == ([], [])
+
+
+def test_brittle_armour_adds_no_cold_damage_taken_under_0_5(monkeypatch):
+    from builder.search import mecha2
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mecha2.brittle_cold_mods(1.0, "x") == ([], [])

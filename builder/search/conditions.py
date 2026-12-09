@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from builder import wording10
 from builder import rules10
+from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search.context import gem_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
@@ -18163,6 +18164,9 @@ class Conditions:
         self.build.full_break_up = ((number(broken[2]) if len(broken) > 2 else float(bool(broken[0])), broken[1])
                                     if broken is not None else (0.0, ""))
         self.build.battershout = getattr(self, "battershout", (0.0, 0.0, ""))  # (MECH72, models.battershout_model)
+        # (R10 MECHAB1, 1.0.0 line 1197, for mecha2.brittle_cold_mods: the main skill's share of the Full Breaks when
+        # Brittle Armour supports it; (0.0, "") without it)
+        self.build.brittle_cold = mecha2.brittle_main_share(stats)
         # (MECH69, for GEM5's Elemental Discharge model: the share of the fight the boss is Ignited / Shocked / Frozen,
         # with the main skill's own and other skills' consumes taken off: the same functions the boxes use, read whether
         # or not a box is on; Frozen from its resolver share, 0 without a Freeze source)
