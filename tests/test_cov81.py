@@ -50,3 +50,45 @@ def test_window_share_is_losses_times_one_second():
     """A shield lasting T s absorbs at most one hit, so the window share is at most 1 / T."""
     _kills((1.0, 0.75, 1.0, 8.0, 0.7))  # (every hit is over 1 Life: big hits come often)
     assert 0 < models._SHIELD_LOSSES[0] <= 1 / 8.0 + 1e-9
+
+
+def test_tecrod_speed_over_the_undying_share():
+    """Tecrod's Revenge: the undying share min(1, rate x N) of the minion's time at +X% speed (+ Souls with Soul Eater);
+    no boss deaths: nothing; no adds dying: 0 Souls."""
+    from builder.search import cov81
+
+    inc, share, souls = cov81.undying_speed(0.1 / 1.4, 4.0, 30.0, True, 0.0)
+    assert share == pytest.approx(0.4 / 1.4) and souls == 0.0 and inc == pytest.approx(share * 30.0)
+    assert cov81.undying_speed(0.0, 4.0, 30.0, True, 1.0)[0] == 0.0
+    inc2, _, souls2 = cov81.undying_speed(0.1 / 1.4, 4.0, 30.0, True, 2.0)
+    assert souls2 == pytest.approx(4.0) and inc2 == pytest.approx(share * 34.0)  # (2 kills/s x 2 s held)
+    assert cov81.undying_souls(100.0, 20.0) == cov81.SOUL_MAX
+    assert cov81.undying_souls(1.0, 20.0) == pytest.approx(cov81.SOUL_HOLD)  # (decay past 4.5 s)
+
+
+class _Build:
+    def __init__(self, kills, support):
+        self.minion_boss_kills = kills
+        self._support = support
+        self.ctx = None
+
+    def call(self, what, **kw):
+        assert what == "activeSkills"
+        return {"skills": self._support}
+
+
+def test_tecrod_mods_go_on_the_supported_group(monkeypatch):
+    from builder.search import assumptions, cov81, models as m
+
+    copy = ("Summon Skeletal Warriors", 3)
+    build = _Build({copy: (0.05, "how", {})},
+                   [{"name": copy[0], "group": 3, "supportStats": {m.LAST_GASP_STAT: 4000.0, m.LAST_GASP_SPEED_STAT: 30.0,
+                                                                   cov81.TECROD_SOULS_STAT: 1}}])
+    mods, notes = cov81.tecrod_undying_mods(build)
+    assert len(mods) == 1 and mods[0]["group"] == 3 and mods[0]["minion"] and mods[0]["name"] == "Speed"
+    assert mods[0]["value"] == pytest.approx(0.2 * 30.0, rel=1e-3)
+    assert "no adds dying" in notes[0]["basis"]
+    plain = _Build({copy: (0.05, "how", {})},
+                   [{"name": copy[0], "group": 3, "supportStats": {m.LAST_GASP_STAT: 4000.0}}])
+    assert cov81.tecrod_undying_mods(plain) == ([], [])
+    assert cov81.tecrod_undying_mods(_Build({}, [])) == ([], [])

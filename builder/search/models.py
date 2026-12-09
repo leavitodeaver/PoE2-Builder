@@ -51358,7 +51358,8 @@ def last_gasp_rate(rate: float, how: str, seconds: float, speed: float = 0.0) ->
     late = rate / (1.0 + rate * seconds)
     extra = (f"; each dies {seconds:g} s after its Life reaches 0 (Last Gasp): {late:.4f} deaths/s (was {rate:.4f})"
              + (f"; +{number(speed):g}% Attack and Cast Speed for those {seconds:g} s, {late * seconds:.1%} of its "
-                f"time: about +{late * seconds * number(speed):.1f}% of its damage, not added (a GAP)"
+                f"time: about +{late * seconds * number(speed):.1f}% of its speed over the fight (cov81.tecrod_undying_mods "
+                f"adds it on its group's minions)"
                 if number(speed) > 0 else ""))
     return late, how + extra
 

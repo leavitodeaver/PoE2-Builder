@@ -34,6 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
@@ -8275,6 +8276,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gem77_conflux_mods, hand_notes + gem77_conflux_notes
         gem77_conv_mods, gem77_conv_notes = converted_gems_10(self.build)  # (R10 GEM77, lines 1209 / 1250 / 1281)
         hand_mods, hand_notes = hand_mods + gem77_conv_mods, hand_notes + gem77_conv_notes
+        cov81_tecrod_mods, cov81_tecrod_notes = cov81.tecrod_undying_mods(self.build)  # (R10 COV81: cov81.py's note)
+        hand_mods, hand_notes = hand_mods + cov81_tecrod_mods, hand_notes + cov81_tecrod_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
         hand_mods, hand_notes = hand_mods + staff_mods, hand_notes + staff_notes
         peak_mods, peak_notes = self.pinnacle_of_power(skills, main)  # (MECHC52: PINNACLE_OF_POWER's note)

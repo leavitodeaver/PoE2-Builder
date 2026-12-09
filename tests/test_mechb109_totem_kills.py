@@ -98,7 +98,7 @@ def test_last_gasp_delays_each_boss_death():
     fights N s after its Life reaches 0, so its deaths come at k / (1 + kN); none: as before."""
     rate, how = models.last_gasp_rate(0.1, "base", 4.0, 30.0)
     assert rate == pytest.approx(0.1 / 1.4)
-    assert "Last Gasp" in how and "not added" in how
+    assert "Last Gasp" in how and "tecrod_undying_mods" in how  # (COV81: now added, tests/test_cov81.py)
     assert models.last_gasp_rate(0.1, "base", 0.0) == (0.1, "base")
     assert models.last_gasp_rate(0.0, "base", 4.0) == (0.0, "base")
 

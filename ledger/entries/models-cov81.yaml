@@ -27,3 +27,42 @@
   sources: ["builder/search/models.py (BONE_OFFERING_AFTER_LOSS, bone_offering_shield, minion_boss_kills' shield, _SHIELD_LOSSES)",
             "1.0.0 line 976"]
   status: proposed
+
+- id: model-cov81-tecrod-speed-while-undying
+  title: "Tecrod's Revenge: +X% Attack and Cast Speed on the supported minions over their undying share (deaths/s after Last Gasp x its seconds)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["support_last_gasp_attack_and_cast_speed_+%_while_undying"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    gem_stat_descriptions.csd (26650308): "[Minion|Minions] from Supported Skills gain {0}% increased [Attack] and Cast
+    Speed when their Life is reduced to 0" (SupportTecrodsRevengePlayer alone; checked: Stats.json and every 26650308
+    stat-set table for last_gasp ids, MECHB108's statuse.py sweep; PoB lists it with no stat map; second source: patch
+    0.5.0's Last Gasp / Tecrod's Revenge line; 1.0.0: no Last Gasp / Tecrod's Revenge change (grep_notes "Last
+    Gasp|Tecrod": none), so both rule sets read it alike). MECHB109's model showed it, not added (COV76-V20 took it off
+    model-mechb109-last-gasp). Read (builder/search/cov81.py tecrod_undying_mods, Assumptions.models' cov81_tecrod block):
+    each supported minion is undying min(1, rate x N) of its time (rate its boss deaths a second after Last Gasp, the
+    minion_boss_kills headline; N the support's seconds), so its Speed INC over the fight is that share x X (exact for an
+    "increased" line), a MinionModifier on that socket group's minions alone. Nothing when the boss never brings it to 0.
+    Builds it moves: Tecrod's Revenge minion builds whose minions the boss's hits kill.
+  sources: ["builder/search/cov81.py (undying_speed, tecrod_undying_mods)", "builder/search/assumptions.py (cov81_tecrod block)"]
+  status: proposed
+
+- id: model-cov81-tecrod-soul-eater-while-undying
+  title: "Tecrod's Revenge: Soul Eater while undying, Souls from the preset's adds dying near the fight (a lone boss: 0)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["support_last_gasp_minion_soul_eater_while_undying"]
+  confidence: LOW
+  notes: >-
+    gem_stat_descriptions.csd (26650308): "[Minion|Minions] from Supported Skills gain [SoulEater|Soul Eater] when their
+    Life is reduced to 0" (SupportTecrodsRevengePlayer alone; checked as the speed stat's entry). KeywordPopups SoulEater:
+    "Eat the Souls of enemies that die in your Presence. Each Soul grants 1% increased Skill Speed. You can have up to 50
+    eaten Souls, and lose a Soul every 0.5 seconds if you have not eaten one in the past 4 seconds." Read
+    (cov81.undying_souls): the enemies dying are the boss preset's adds (bosses.kill_stats' AddKillsPerSecond, counted as
+    dying in the minion's Presence: LOW), eaten from 0 at each undying start: min(50, K x min(N / 2, 4.5)) Souls on
+    average (held to the window's end or decaying about 4.5 s after: LOW), added to the speed entry's X over the same
+    share. A lone boss (the default presets with no adds): no enemy dies, 0 Souls, said in the note. Builds it moves:
+    Tecrod's Revenge builds against a preset with adds.
+  sources: ["builder/search/cov81.py (undying_souls, tecrod_undying_mods)"]
+  status: proposed
