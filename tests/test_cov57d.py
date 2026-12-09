@@ -11,5 +11,6 @@ def test_cov57d_train144_readers_are_marked():
         "model", "model-read-cov57d-harmonic-remnants-extra")
     assert coverage.stat_covered(covered, models.CW_ON_HIT, "Kelari, the Tainted Sands") == (
         "model", "model-read-cov57d-kelari-critical-weakness-on-hit")
-    # Lingering Illusion's own chance stays open (read at its level-20 value only)
-    assert coverage.stat_covered(covered, "chance_%_to_create_additional_remnant", "") is None
+    # Lingering Illusion's own chance (was open, read at its level-20 value only): COV77 e74ca078d's reader (TRAIN172)
+    assert coverage.stat_covered(covered, "chance_%_to_create_additional_remnant", "") == (
+        "model", "model-cov77-lingering-illusion-copy-remnant-chance")

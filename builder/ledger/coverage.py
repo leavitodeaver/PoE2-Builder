@@ -1832,8 +1832,11 @@ def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]
                 "notable" if re.search(r"\n\t\t\tisNotable=true", node) else "small")
         block = node[node.find("options={", m.start() - start):node.find("\n\t\t\t},", m.start() - start)]
         # (COV77) each option on its own: name= and stats={ read independently (a nodeOverlay={...} between them hid
-        # the 13 Abyssal Lich options from the old one-regex read)
-        for key, option in re.findall(r'\n\t\t\t\t\["([^"]*)"\]=\{(.*?)(?=\n\t\t\t\t\["|\Z)', block, re.S):
+        # the 13 Abyssal Lich options from the old one-regex read). TRAIN 172: a class switch's option key is a bare name
+        # (`Druid={`), an ascendancy's a quoted one (`["Abyssal Lich"]={`): both read (the bare form was lost, 95 -> 15)
+        for quoted, bare, option in re.findall(r'\n\t\t\t\t(?:\["([^"]*)"\]|(\w+))=\{(.*?)(?=\n\t\t\t\t(?:\["|\w+=\{)|\Z)',
+                                               block, re.S):
+            key = quoted or bare
             named = re.search(r'\bname="([^"]*)"', option)
             stats = re.search(r'\bstats=\{(.*?)\n\t\t\t\t\t\}', option, re.S)
             for line in re.findall(r'\]="([^"]*)"', stats.group(1) if stats else ""):

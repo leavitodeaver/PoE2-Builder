@@ -42,8 +42,8 @@ BATCH1 = [
 def test_batch1_stats_are_credited_to_their_model_for_their_skill_only(stat, skill, entry):
     covered = coverage.stat_entries()
     assert coverage.stat_covered(covered, stat, skill) == ("model", entry)
-    if stat == "spark_pathing_width_bounds":  # (Empowered Sparks' copy stays open: the model reads Spark only)
-        assert coverage.stat_covered(covered, stat, "Empowered Sparks") is None
+    if stat == "spark_pathing_width_bounds":  # (Empowered Sparks' copy: COV76 d3531a40c's empowered_sparks reader; TRAIN172)
+        assert coverage.stat_covered(covered, stat, "Empowered Sparks") == ("model", "model-read-cov76-empowered-spark-lane")
 
 
 def _pob_value(stat: str) -> set[float]:
@@ -133,10 +133,13 @@ def test_batch3_stats_are_closed_for_their_skills(stat, skill, entry):
     assert coverage.stat_covered(covered, stat, skill) == (status, entry)
 
 
-@pytest.mark.parametrize("stat, skill", [("wall_maximum_length", "Frost Wall"), ("wall_maximum_length", "Glacial Bolt"),
-                                         ("wall_maximum_length_+%", "Fortress I")])
-def test_wall_lengths_that_may_set_a_crystal_count_stay_open(stat, skill):
-    assert coverage.stat_covered(coverage.stat_entries(), stat, skill) is None
+@pytest.mark.parametrize("stat, skill, entry", [
+    ("wall_maximum_length", "Frost Wall", "model-read-cov76-crystal-wall-length"),
+    ("wall_maximum_length", "Glacial Bolt", "model-read-cov76-crystal-wall-length"),
+    ("wall_maximum_length_+%", "Fortress I", "model-read-cov76-fortress-wall-length")])
+def test_wall_lengths_that_may_set_a_crystal_count_stay_open(stat, skill, entry):
+    # (TRAIN172: no longer open: COV76 e8d42ecc9's Ice Crystal model reads the wall's own length at its gem level)
+    assert coverage.stat_covered(coverage.stat_entries(), stat, skill) == ("model", entry)
 
 
 def test_opening_moves_daze_stays_open_while_its_model_counts_it_as_0():
@@ -252,5 +255,7 @@ def test_the_real_stat_ids_are_closed(stat, skill, entry):
 
 
 def test_placement_spread_left_open():
-    """(MECHC98, AUDIT60 A60-13) Kelari's beetles' placement spread could move a beetle off a small boss: not closed."""
-    assert coverage.stat_covered(coverage.stat_entries(), "command_location_placement_variance", "Command") is None
+    """(MECHC98, AUDIT60 A60-13) Kelari's beetles' placement spread could move a beetle off a small boss. (TRAIN172: COV76
+    d3531a40c closes it: the 0.7 m scatter sits inside Sandblast's 1.5 m area, aimed at the boss; its checked note)"""
+    assert coverage.stat_covered(coverage.stat_entries(), "command_location_placement_variance", "Command") == (
+        "ledger", "gem-stat-cov76-command-placement-scatter")

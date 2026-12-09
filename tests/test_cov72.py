@@ -20,9 +20,11 @@ def test_pobs_alternate_quality_stats_and_their_stat_map_are_read_from_its_skill
 
 def test_class_switch_options_are_the_switchable_nodes_lines_only():
     options = coverage.class_switch_options()
-    assert len(options) == 95  # COVU4's count (scratch/covu4/options.py): 95 lines; attribute nodes' +5 choices left out
+    # COVU4's count (scratch/covu4/options.py): 95 lines; attribute nodes' +5 choices left out. (TRAIN 172: COV77 4a275b8ed
+    # adds the ascendancy nodes' options, kind "ascendancy", the Abyssal Lich's among them)
+    assert len([o for o in options if o[3] != "ascendancy"]) == 95
     assert not any(line in ("+5 to Strength", "+5 to Dexterity", "+5 to Intelligence") for _, _, line, _ in options)
-    assert {kind for *_, kind in options} <= {"notable", "small"}
+    assert {kind for *_, kind in options} <= {"notable", "small", "ascendancy"}
 
 
 def test_two_split_lines_of_one_unique_join_into_the_exclusive_rows_template():
