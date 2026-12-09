@@ -12557,7 +12557,9 @@ def stormfire_more(pct: float, shocked: float, fire: float, lightning: float) ->
 # contributes to every two seconds" (patch 0.3.0, no later line). PoB parses "Grants Unravelling" to a flag (ModParser
 # 3428) and gives Chaos the element's ailment (ChaosCanFreeze / Ignite / Shock, CalcPerform 771-774) only under
 # Condition:<Cold|Fire|Lightning>Unravel, which its config list conditionUnravelling (one value, no default) sets: nothing
-# set it. Each element is taken as on a third of the fight ("randomly", equal odds: UNVERIFIED, MEDIUM), set as three
+# set it. Each element is taken as on a third of the fight ("randomly", equal odds, MEDIUM; MECHD28 looked: the only
+# Unravelling stat is unravelling_cycling_buff_every_x_ms, no weight anywhere, so a cycle and an even pick both give a
+# third), set as three
 # bridge conditions (engine/bridge.lua bridgeCondition<Name>) each weighed at 1/3 (Search.weigh_uptimes; the three taken
 # as independent there, labelled), so each element's ailment value counts at a third. Only when a build line grants it.
 UNRAVEL_LINE = re.compile(r"^grants unravelling$", re.I)

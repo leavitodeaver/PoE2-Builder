@@ -25027,7 +25027,11 @@ class Assumptions:
 # the same seven), and the Crater support ("causing them to create Fissures when you land"; SupportCraterPlayer's
 # triggered_by_fissure_on_landing / create_X_fissures_on_impact stats). (Checked: every game stat set holding a fissure
 # stat, base_number_of_fissures on Forge Hammer and Starborn Onslaught, additional-fissure supports only add to skills
-# that already create them; UNVERIFIED whether any other support or item makes a Slam create Fissures.)
+# that already create them. MECHD28 checked the rest, 9 Dec: every Fissure stat id (Stats.json, 'fissure' in the id)
+# on Mods.json, PassiveSkills.json and SoulCoreStats.json: only skill_additional_fissure_chance_% ("Skills which create
+# Fissures have a N% chance to create an additional Fissure": four Mods, the passive area_attacks40_) and
+# fissure_skills_limit_+ (physical70_), both on skills that already create them; PoB's Data/Uniques: no Fissure line.
+# So no item, passive or soul core makes another Slam create Fissures; poe2db not checked.)
 CRATER = "Crater"
 
 

@@ -22852,7 +22852,9 @@ def barrage_model(speed: float, repeats: float, less: float, cooldown_pct: float
 # dealing sufficient damage ... No longer explodes at the end of its duration", taken to hold for its Abyssal sibling,
 # MEDIUM): a seed explodes once the boss has been dealt `need` (100% of PoB's EnemyAilmentThreshold) after it was
 # planted, and not at all if its duration runs out first. Up to `seeds` at once on the one boss (UNVERIFIED: no source
-# says whether several seeds can sit on one enemy; taken as yes, the limit being 5). Damage dealt = the build's other
+# says whether several seeds can sit on one enemy; the skill's text "Limit {0} active Seeds", abyssal_living_bomb /
+# living_bomb_player stat descriptions, is a total, not per enemy; MECHD28: the callers, Assumptions.untether_cap and
+# its side twin, pass seeds=1 as the headline, RESEARCH26's lower case, and the 5-seed reading as a row). Damage dealt = the build's other
 # damage `feed` plus the earlier seeds' explosions (`hit` each; MEDIUM: an explosion is damage dealt to the boss), so
 # explosions/s E = min(casts/s, seeds x D / need) with D = feed + E x hit (a fixed point, rising to its bound). The first
 # seed has only `feed`: need / feed over the duration means none ever explodes (0).
@@ -32069,7 +32071,9 @@ def mana_flare(spell: dict, cooldown: float, recovery: float) -> tuple[float, fl
 #   in a Helmet, SoulCoreStats mark_grants_%_max_glory_to_random_skill_on_activate 50; 0.5.0: 50%, was 15%; MECHC26,
 #   PATCH_CHECK H3-4, an UNDERCOUNT before): at the build's own Mark Activations (mark_activations, the first Mark, as
 #   mark_model: one Mark on an enemy at a time), each going to one of the build's Glory skills at random (1 / k of them
-#   to each of k); a skill's "maximum Glory" taken as the Glory its use requires (UNVERIFIED); not scaled by "increased
+#   to each of k); a skill's "maximum Glory" taken as the Glory its use requires (MEDIUM; MECHD28 checked: no stat in
+#   Stats.json sets a skill's maximum Glory, the only glory-and-max ids being this line's and two Rage / Life ones; Glory
+#   skills carry only active_skill_requires_X_glory, and KeywordPopups Glory names requirements, no cap); not scaled by "increased
 #   Glory generation" (the lower reading, as the flat gains).
 # A Glory skill with a cooldown is used at most once per cooldown (Skill.cooldown / cooldown_recovery; before, never read).
 GLORY_INC = re.compile(r"^(?:body armour grants )?(\d+(?:\.\d+)?)% (increased|reduced) glory generation"
@@ -32433,7 +32437,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             gain_events += marked / glory_kinds
             extra.append(f"+{gain:.2f}/s from Mark Activations ({marked_how}: {marked:.3f}/s, {lines['mark']:.0%} of its "
                          f"{cost} Glory each" + (f", 1 in {glory_kinds} going to it" if glory_kinds > 1 else "")
-                         + "; maximum Glory taken as the Glory a use requires, UNVERIFIED)")
+                         + "; maximum Glory taken as the Glory a use requires: no other Glory cap in the game files, MEDIUM)")
         if glory <= 0:
             more, more_how = glory_start(name, cost, cost, lines, banner, stats, 0.0)  # (BANK1: glory_start's note)
             if more > 0:
@@ -34798,7 +34802,10 @@ def mirror_return_model(main: Skill | None, return_more: float, mirror_more: flo
 
 # Cadiro's Gambit's other five arrow kinds (MECHB22; COV20's note: only the Reversing Arrow was read). PoB doesn't
 # parse the line at all (ModCache 7232: no mod, the whole text left over), so none of the six counted. KeywordPopups
-# (build 26476662), each 1 arrow in 6 (the six assumed equally likely, UNVERIFIED, as CADIRO_REVERSING_SHARE):
+# (build 26476662), each 1 arrow in 6 (the six assumed equally likely, as CADIRO_REVERSING_SHARE; MECHD28 looked: the
+# mod UniquePerandusArrows1, "Each Arrow fired is a Crescendo, Splinter, Reversing, Diamond, Covetous, or Blunt Arrow",
+# and the six KeywordPopups UniqueArrowModifier* rows carry no weight or order, and no table names the arrow kinds; a
+# fixed cycle and an even random pick both give 1 in 6, only an uneven weighting would differ: MEDIUM, UNVERIFIED):
 #   - UniqueArrowModifierCrit, "All Hits with Diamond Arrows are Critical Hits with 60% increased Critical Damage
 #     Bonus": counted (an UNDERCOUNT before): a Diamond arrow's hit is PoB's crit average, the rest keep PoB's average
 #     hit at its crit chance, so the main skill's damage x (5/6 + 1/6 x crit average / average hit). The 60% increased
@@ -34882,7 +34889,7 @@ def cadiro_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
     return [line("1% more Damage", more, skill=main.name)], [{
         "label": label, "value": round(more, 1),
         "confidence": "LOW",
-        "basis": f"1 arrow in 6 is a Diamond Arrow (the six kinds assumed equally likely, UNVERIFIED), "
+        "basis": f"1 arrow in 6 is a Diamond Arrow (the six kinds taken as equally likely: no weight in the game files, MEDIUM), "
                  f"{how}, x{factor:.3f}"
                  + (f" (added to the Reversing Arrows' +{returned:.3g}%, not multiplied: {more:.3g}%)" if returned > 0 else "")
                  + f"; its 60% increased Critical Damage Bonus isn't added (a lower "
