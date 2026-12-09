@@ -3385,6 +3385,11 @@ DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; H
 # (50% reduced per Corrupted item in 1.0) stores no cost: nothing paid. The 1.0 KeywordPopups text replaces this at the
 # 11 Dec export (the 0.5 export says "inherently Regenerates at a rate of 25% per second").
 DIVINITY_REGEN_10 = 0.08
+# (AUDIT66 A66-1) 1.0.0 line 437: "now grants 50% reduced maximum Divinity per Corrupted Item Equipped (previously 20%)",
+# no "existing items" clause: under 1.0 a matched per-Corrupted line takes 50 in place of the 0.5 export's 20 (the item
+# text scored is 0.5's). (A66-2) The headline regeneration is the LOWER of the two readings (8% of base, 8% of maximum:
+# a Corrupted item makes the maximum smaller than the base), the other a row; both UNVERIFIED until the 1.0 KeywordPopups.
+DIVINITY_PER_CORRUPTED_10 = 50.0
 DIVINITY_TAG = "Divinity"
 DIVINITY_COST_FIELDS = ("ManaPerSecondCost", "LifePerSecondCost")
 DIVINITY_FIELDS = ("MaximumEnergyShield",)
@@ -3422,16 +3427,18 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
         return [], [], 0.0
     convert = sum(float(m.group(1)) for t in lines if (m := DIVINITY_CONVERT.match(t)))
     inc = sum(_signed(m) for t in lines if (m := DIVINITY_INC.match(t)))
-    per = sum(_signed(m) for t in lines if (m := DIVINITY_PER_CORRUPTED.match(t)))
+    from builder import rules10
+
+    per = sum((DIVINITY_PER_CORRUPTED_10 * (1 if m.group(2).lower() == "increased" else -1) if rules10.on()
+               else _signed(m)) for t in lines if (m := DIVINITY_PER_CORRUPTED.match(t)))  # (A66-1: 50 in 1.0)
     total_inc = inc + per * corrupted
     pool = max(max(max_es, 0.0) * convert / 100 * (1 + total_inc / 100), 0.0)
-    from builder import rules10
 
     base = max(max_es, 0.0) * convert / 100
     if rules10.on():
-        rate, of = DIVINITY_REGEN_10, "base"
-        regen = DIVINITY_REGEN_10 * base if pool > 0 else 0.0
-        other = DIVINITY_REGEN_10 * pool
+        readings = sorted([(DIVINITY_REGEN_10 * base if pool > 0 else 0.0, "base"), (DIVINITY_REGEN_10 * pool, "maximum")])
+        (regen, of), (other, other_of) = readings  # (A66-2: the lower reading is the headline)
+        rate = DIVINITY_REGEN_10
     else:
         rate, of = DIVINITY_REGEN, "maximum"
         regen = other = DIVINITY_REGEN * pool
@@ -3450,8 +3457,10 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
                 f"Divinity, regenerating {rate:.0%} of {of} Divinity ({base if of == 'base' else pool:,.0f}) a second "
                 f"= {regen:,.0f}/s")
     if rules10.on():
-        pool_how += (f" (1.0, 1.0.0 line 437: \"8% of Base Divinity\", read as the pool before its increased / reduced "
-                     f"modifiers, MEDIUM; the other reading, 8% of maximum Divinity: {other:,.0f}/s"
+        pool_how += (f" (1.0, 1.0.0 line 437: \"8% of Base Divinity\"; Base read as the pool before its increased / "
+                     f"reduced modifiers or as the maximum, the lower of the two the headline (AUDIT66 A66-2; MEDIUM); "
+                     f"the other reading, 8% of {other_of} Divinity: {other:,.0f}/s; {DIVINITY_PER_CORRUPTED_10:g}% reduced "
+                     f"per Corrupted item in 1.0, not the 0.5 text's 20% (A66-1)"
                      + (", and a pool reduced to nothing stores no cost: 0 paid" if pool <= 0 < base else "") + ")")
     if cost <= 0:
         value = f"{pool:,.0f} maximum Divinity; the main skill costs nothing"

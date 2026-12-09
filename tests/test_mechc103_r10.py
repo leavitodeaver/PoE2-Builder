@@ -469,3 +469,20 @@ def test_spirit_vessel_warcry_counts_at_the_companions_rate_in_1_0(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     got05 = conditions.event_rates(groups, gems, "Earthshatter", {"Slam"}, 1.0, rates, texts)["Warcry"][0]
     assert got05 == 0.0
+
+
+def test_divinity_1_0_takes_50_percent_per_corrupted_item_and_the_lower_reading(monkeypatch):
+    """AUDIT66 A66-1 / A66-2: the 0.5 export's "20% reduced maximum Divinity per Corrupted Item Equipped" reads 50% under
+    1.0; the headline regeneration is the lower of 8% of base / 8% of maximum."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    lines = ["Convert 100% of maximum Energy Shield to maximum Divinity",
+             "20% reduced maximum Divinity per Corrupted Item Equipped", "Skills Cost Divinity instead of Mana or Life"]
+    _, _, pool = recovery.divinity(lines, 1000.0, 1, 100.0, 0.0, "Spark")
+    assert pool == pytest.approx(500.0)  # (1000 x (1 - 50%))
+    mods, rows, _ = recovery.divinity(lines, 1000.0, 1, 100.0, 0.0, "Spark")
+    dps = next(m for m in mods if m["name"] == "DPS")
+    assert dps["value"] == pytest.approx(-60.0)  # (8% of the 500 maximum = 40/s of 100: the lower reading)
+    _, _, empty = recovery.divinity(lines, 1000.0, 2, 100.0, 0.0, "Spark")
+    assert empty == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.divinity(lines, 1000.0, 1, 100.0, 0.0, "Spark")[2] == pytest.approx(800.0)
