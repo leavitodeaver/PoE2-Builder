@@ -281,3 +281,30 @@ def test_an_ignited_boss_no_longer_sets_a_gas_cloud_off_in_1_0(monkeypatch):
     new, how, _ = a.gas_arrow_share(0, "Explosion")
     assert 0 < new < old
     assert "line 882" in how and "only Detonators" in how
+
+
+def test_elemental_conflux_1_0_numbers(monkeypatch):
+    """AUDIT66 A66-14, 1.0.0 line 1233: Elemental Conflux (Elemental Armament III) deals 5% (was 12%) more Attack Damage
+    a ailment on the enemy, and 20% more Elemental Attack damage: the ledger entry's value remapped, and an
+    ElementalDamage MORE 20 on each supported skill; 0.5's rules keep both as they were."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, models
+
+    stat = "support_elemental_armament_attack_damage_+%_final_per_elemental_ailment_on_target"
+    entry = SimpleNamespace(id=models.ELEMENTAL_CONFLUX_ENTRY)
+    other = SimpleNamespace(id="support-cadence-attack-speed")
+    groups = [{"index": 0, "enabled": True, "gems": [{"name": "Lightning Arrow"}, {"name": "Elemental Conflux"}]},
+              {"index": 1, "enabled": True, "gems": [{"name": "Spark"}]}]
+    rows = [{"group": 0, "name": "Lightning Arrow", "supportStats": {stat: 12}},
+            {"group": 1, "name": "Spark", "supportStats": {}}]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.elemental_conflux_10(entry, {stat: 12.0}) == {stat: 5.0}
+    assert models.elemental_conflux_10(entry, {stat: 5.0}) == {stat: 5.0}  # (a 1.0 gem's own value kept)
+    assert models.elemental_conflux_10(other, {"x": 12.0}) == {"x": 12.0}
+    mods, notes = assumptions.elemental_conflux_more_10(_ChainBuild(groups, rows))
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("ElementalDamage", "MORE", 20.0)]
+    assert "1.0.0 line 1233" in notes[0]["basis"] and "Lightning Arrow" in notes[0]["value"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.elemental_conflux_10(entry, {stat: 12.0}) == {stat: 12.0}
+    assert assumptions.elemental_conflux_more_10(_ChainBuild(groups, rows)) == ([], [])

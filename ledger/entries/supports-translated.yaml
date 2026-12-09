@@ -299,10 +299,10 @@
     weighing turns one off.
     (R10 GEM77) PoE2 1.0, 1.0.0 line 1233: "Elemental Armament III: Has been reworked, and renamed to Elemental Conflux.
     It now grants Supported Skills 20% deal more Elemental Attack damage, Cannot inflict Elemental Ailments, and Deal 5%
-    more Attack Damage for each Elemental Ailment on Enemies they Hit." The 1.0 name is in `skill:`; the per-ailment
-    value (5) is read from the gem's stat, so it comes with the 1.0 data, as long as the stat id holds (WAITS-1.0-DATA,
-    11 Dec: re-check the id). The new 20% more Elemental Attack damage is a stat this entry doesn't hold: read it from the
-    1.0 data then (until then the 0.5 gem has no such line, so nothing is counted: an UNDERCOUNT for a 1.0 import only).
+    more Attack Damage for each Elemental Ailment on Enemies they Hit." The 1.0 name is in `skill:`. Under the 1.0 rules
+    the value is 5 where the gem reads 0.5's 12 (models.elemental_conflux_10, AUDIT66 A66-14), and the 20% more Elemental
+    Attack damage is an ElementalDamage MORE on each supported skill (assumptions.elemental_conflux_more_10); both numbers
+    from the note, provisional until the 1.0 gem data (11 Dec: re-check the stat id). POE2_RULES=0.5 keeps 0.5's 12.
   sources: ["SupportElementalArmamentPlayerThree, GrantedEffectStatSets (build 26476662)", "KeywordPopups ElementalAilments"]
   test_in_game: "Hit a Chilled and Shocked dummy with and without the support: 24% more."
   status: proposed

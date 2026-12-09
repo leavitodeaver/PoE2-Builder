@@ -684,7 +684,8 @@ def test_cadence_stacks_from_the_use_rate_and_keeps_below_its_lockout():
     assert mods == [] and "not the main skill" in notes[0]["basis"]
 
 
-def test_ailment_supports_count_on_the_boss_conditions_and_cost_parts_wait():
+def test_ailment_supports_count_on_the_boss_conditions_and_cost_parts_wait(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 GEM77: 0.5's 12 a ailment; 1.0's 5 in test_gem77)
     armament = "support_elemental_armament_attack_damage_+%_final_per_elemental_ailment_on_target"
     frost = "support_frostfire_ignite_effect_+%_final_vs_frozen_unique_enemies"
     axe = models.Skill("Boneshatter", group=1, attack=True, support_stats={armament: 12, frost: 25})

@@ -6979,6 +6979,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                                   "confidence": entry.confidence, "entry": entry.id})
                     done.add(name if at is None else (name, at))
                     continue
+            if support:  # (R10 GEM77, AUDIT66 A66-14: Elemental Conflux's 1.0 per-ailment value)
+                values = elemental_conflux_10(entry, values)
             if entry.raw.get("sum") and values:
                 values = {" + ".join(sorted(values)): sum(values.values())}
             targets, target_group = [name], {}
@@ -7138,6 +7140,29 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
 # under 1 + (n-1) v (two of 12%: x1.114 for x1.12; an undercount of under 1%, labelled). An ailment on the boss from a
 # source other than its box (none counted: the resolver sets them through the boxes) is left out of n: its line then
 # multiplies at the n-box size (at most the old small overcount).
+
+
+# (R10 GEM77, AUDIT66 A66-14) Elemental Conflux in PoE2 1.0, 1.0.0 line 1233: "Elemental Armament III: Has been reworked,
+# and renamed to Elemental Conflux. It now grants Supported Skills 20% deal more Elemental Attack damage, Cannot inflict
+# Elemental Ailments, and Deal 5% more Attack Damage for each Elemental Ailment on Enemies they Hit." PoB 0.5's gem
+# carries 12 a ailment (SupportElementalArmamentPlayerThree); under rules10.on() the ledger entry's value is 1.0's 5
+# (ELEMENTAL_CONFLUX_PER_AILMENT_10, provisional until the 1.0 gem data, 11 Dec), only where the gem reads 0.5's 12 (a
+# 1.0 gem's own value is kept). The 20% more Elemental Attack damage: assumptions.elemental_conflux_more_10.
+ELEMENTAL_CONFLUX_ENTRY = "support-elemental-armament-per-ailment"
+ELEMENTAL_CONFLUX_PER_AILMENT_05, ELEMENTAL_CONFLUX_PER_AILMENT_10 = 12.0, 5.0
+ELEMENTAL_CONFLUX_MORE_10 = 20.0
+ELEMENTAL_CONFLUX = ("Elemental Armament III", "Elemental Conflux")
+
+
+def elemental_conflux_10(entry, values: dict[str, float]) -> dict[str, float]:
+    """(R10 GEM77) `values` for models.gem_stat_model: Elemental Conflux's per-ailment value 5 under the 1.0 rules where
+    PoB 0.5's 12 is read; any other entry, and 0.5's rules, as given."""
+    from builder import rules10
+
+    if getattr(entry, "id", None) != ELEMENTAL_CONFLUX_ENTRY or not values or not rules10.on():
+        return values
+    return {k: ELEMENTAL_CONFLUX_PER_AILMENT_10 if abs(v - ELEMENTAL_CONFLUX_PER_AILMENT_05) < 1e-9 else v
+            for k, v in values.items()}
 
 
 def additive_value(value: float, on: int) -> tuple[float, str]:

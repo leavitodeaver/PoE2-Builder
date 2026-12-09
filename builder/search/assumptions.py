@@ -6251,6 +6251,45 @@ def chain_first_hit_10(build) -> tuple[list[dict], list[dict]]:
                   "(their extra hits would keep the penalty); POE2_RULES=0.5 keeps 0.5's penalty on every hit"),
         "confidence": "HIGH (1.0 notes; the game's Chain rule)"}]
 
+
+CONFLUX_TAG = "GEM77ElementalConflux"
+
+
+def elemental_conflux_more_10(build) -> tuple[list[dict], list[dict]]:
+    """(R10 GEM77, AUDIT66 A66-14) (mods, notes): under the 1.0 rules, Elemental Conflux's (Elemental Armament III's)
+    "20% more Elemental Attack damage" (1.0.0 line 1233; models.ELEMENTAL_CONFLUX_MORE_10) on each skill of a group that
+    holds it: ElementalDamage MORE per skill (its supported skills are Attacks: PoB's requireSkillTypes Attack /
+    CrossbowAmmoSkill). ([], []) under 0.5's rules or without the support."""
+    from builder import rules10
+
+    if not rules10.on():
+        return [], []
+    held = {g["index"] for g in build.groups() if g.get("enabled", True)
+            and any(n.get("name") in models.ELEMENTAL_CONFLUX and n.get("enabled", True) for n in g.get("gems") or [])}
+    if not held:
+        return [], []
+    stat = "support_elemental_armament_attack_damage_+%_final_per_elemental_ailment_on_target"
+    mods, names = [], []
+    for row in build.call("activeSkills", supportStats=[stat])["skills"]:
+        if row.get("disabled") or row.get("group") not in held or row.get("name") in names:
+            continue
+        if models.number((row.get("supportStats") or {}).get(stat)) <= 0:
+            continue  # (a skill of the group the support doesn't support)
+        names.append(row["name"])
+        mods.append(models.raw_mod("ElementalDamage", "MORE", models.ELEMENTAL_CONFLUX_MORE_10, skill=row["name"],
+                                   tag=CONFLUX_TAG))
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Elemental Conflux (1.0): 20% more Elemental Attack damage*",
+        "value": ", ".join(names),
+        "basis": ("1.0.0 line 1233: Elemental Armament III, renamed Elemental Conflux, grants Supported Skills 20% more "
+                  "Elemental Attack damage and 5% (was 12%) more Attack Damage for each Elemental Ailment on the enemy "
+                  "(the per-ailment line: models.elemental_conflux_10); numbers from the note, provisional until the 1.0 "
+                  "gem data; POE2_RULES=0.5 keeps 0.5's gem"),
+        "confidence": "MEDIUM (1.0 notes)"}]
+
+
 def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Vaulting Impact's Broken Stance (GEM5's models.broken_stance_model; GEM6 wires it): the
     best Vaulting Impact in an enabled group (its pre-mitigation Physical hit, PoB's PhysicalStoredCombinedAvg, and its
@@ -7869,6 +7908,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gem77_innervate_mods, hand_notes + gem77_innervate_notes
         gem77_chain_mods, gem77_chain_notes = chain_first_hit_10(self.build)  # (R10 GEM77, line 1206)
         hand_mods, hand_notes = hand_mods + gem77_chain_mods, hand_notes + gem77_chain_notes
+        gem77_conflux_mods, gem77_conflux_notes = elemental_conflux_more_10(self.build)  # (R10 GEM77, line 1233)
+        hand_mods, hand_notes = hand_mods + gem77_conflux_mods, hand_notes + gem77_conflux_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
         hand_mods, hand_notes = hand_mods + staff_mods, hand_notes + staff_notes
         peak_mods, peak_notes = self.pinnacle_of_power(skills, main)  # (MECHC52: PINNACLE_OF_POWER's note)
