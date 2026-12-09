@@ -70,7 +70,11 @@
     (checked: sup_int.lua's entry, the stat id in SkillStatMap.lua and Modules/*.lua, 12 Nov 2026). A statement about the
     tool's rating, not the game: the tool rates DPS and time to kill against the boss's Life with no Life regeneration for
     the boss (checked: no enemy Life regeneration in builder/search/*.py or engine/*.lua, and PoB's enemyIsBoss config
-    sets none), so halving it moves no number. Whether a target boss regenerates Life in the game is UNVERIFIED: the
+    sets none), so halving it moves no number. Whether a target boss regenerates Life (checked, MECHD23: no; every
+    pinnacle preset's MonsterVarieties Mods / Mods2, scratch/research13's export read against game 26650308's Mods, hold
+    no stat with regen / life_recovery / heal: their mods are PinnacleAtlasBoss (no stats), StanceMovementSpeed200,
+    MonsterNoDrops(OrExperience), MonsterCannotBeFrozenElectrocuted and the like; a waystone or map mod can add it,
+    which the presets don't model; earlier note, the search that was UNVERIFIED before): the
     unique-rarity monster mods (MonsterUnique1-14) carry none (checked: Mods table), but MonsterVarieties isn't in the
     tool's export, and monster Life-regeneration mods exist (MonsterImplicitAuraLifeRegenBossStrIntMission 300/min,
     LanternBossLifeRegenerationOnLowLife), as do waystone modifiers. If a boss-regen model is added, this support
