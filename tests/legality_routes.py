@@ -136,8 +136,12 @@ def check_route(engine, monkeypatch, check, switch, method):
             from builder.search.gear import affix_limits
             boots = next(b for b in gear.ctx.data.bases if b["type"] == "Boots" and b.get("socketLimit"))
             pool = gear.pools.pool(boots["name"])
+            from builder import rules10
+
+            # (TRAIN171) a 1.0 Flux changes ONE line (ITEMS1 c3bb6ea9f, line 1392): the 1.0 trial takes a one-resistance rare
+            elements = ("Fire",) if rules10.on() else ("Fire", "Cold", "Lightning")
             chosen = [next(x for x in pool if x.type == "Suffix" and any(f"{e} Resistance" in l for l in x.lines))
-                      for e in ("Fire", "Cold", "Lightning")]
+                      for e in elements]
             option = gear.options("Boots")[0]
             getattr(gear, method)("Boots", boots, option, gear.pools.item_level, gear.pools, affix_limits(boots), chosen,
                                   0.0, 1e6, clock.now() + 60)
