@@ -427,12 +427,17 @@ def elemental_shares(name: str | None = None) -> dict[str, float]:
 # matching count is 2 x s_e x E[min(N, 3)] (the doubling folded into the count Reactive Growth's line multiplies;
 # Reactive Growth's flat "10% less Elemental Damage taken" isn't an Adaptation, so it isn't doubled: R40-3). Under Avatar
 # every Physical hit carries elemental damage and adapts too; a pure Physical hit's element is taken as a third each
-# (R40-3's headline; the tie-break UNVERIFIED: MECHD26 9 Dec, the rule is "Adapt to the highest Elemental Damage Type"
+# (R40-3's headline until MECHD26, now the row: AVATAR_PHYSICAL_ADAPTS below; the tie-break UNVERIFIED: MECHD26 9 Dec, the rule is "Adapt to the highest Elemental Damage Type"
 # (gain_X_adaptation_matching_type_when_hit_by_elemental_damage, research adaptations-reactive-growth-adaptive-skin.md)
 # and a pure Physical hit's three 5% parts tie; KeywordPopups Adaptation, every *adapt* stat (gf.py stats adapt) and the
 # patch notes (0.4.0b line 49 only) give no tie rule: still open; thirds is the neutral reading). H: the boss's landed hits a second of the adapting types at its own
 # per-use cadence (ailment_hits: half the dodgeable ones dodged, red-flash always land); on the worst-case pinnacle the
 # lowest real preset's (a defence benefit: AUDIT29 A29-1's gain rule). Break-even with no Avatar at H ~ 0.32 a second.
+# (MECHD26; RESEARCH102 R102-2, LOW-MEDIUM) A pure Physical hit gives NO Adaptation under Avatar either: the stat is
+# gain_X_adaptation_matching_type_when_hit_by_elemental_damage, and a 0.4.0 forum test (3886780) saw Physical melee hits
+# give none. Headline: elemental hits only (avatar_shares / adapting_hits with physical=False); the thirds reading above
+# (R40-3's) is the row. Defence only (checked by R102-2: the per-adaptation damage stats sit on no player source).
+AVATAR_PHYSICAL_ADAPTS = False
 AVATAR_ADAPT = re.compile(r"^adaptations have a duration of (\d+(?:\.\d+)?) seconds$", re.I)
 AVATAR_DOUBLE = re.compile(r"^double adaptation effect$", re.I)
 ADAPT_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance")
@@ -450,18 +455,21 @@ def poisson_held(mean: float, cap: int) -> float:
     return total + cap * (1 - below)
 
 
-def avatar_shares(name: str | None = None) -> dict[str, float]:
-    """Each element's share of the adapting hits under Avatar of Evolution: the boss's elemental hits plus its Physical
-    ones a third each (type_shares; R40-3's headline)."""
+def avatar_shares(name: str | None = None, physical: bool = AVATAR_PHYSICAL_ADAPTS) -> dict[str, float]:
+    """Each element's share of the adapting hits under Avatar of Evolution: the boss's elemental hits, plus with
+    `physical` its Physical ones a third each (type_shares; R40-3's reading, now the row: AVATAR_PHYSICAL_ADAPTS)."""
+    if not physical:
+        return elemental_shares(name)
     shares = type_shares(name)
     raw = {e: shares[e] + shares.get("Physical", 0.0) / 3 for e in ELEMENTS}
     total = sum(raw.values())
     return {e: (raw[e] / total if total > 0 else 0.0) for e in ELEMENTS}
 
 
-def adapting_hits(stats: dict, avatar: bool) -> tuple[float, str]:
-    """(the boss's landed hits a second you adapt to, how): elemental ones, and Physical ones under Avatar."""
-    kinds = (*ELEMENTS, "Physical") if avatar else ELEMENTS
+def adapting_hits(stats: dict, avatar: bool, physical: bool = AVATAR_PHYSICAL_ADAPTS) -> tuple[float, str]:
+    """(the boss's landed hits a second you adapt to, how): elemental ones, and Physical ones under Avatar with
+    `physical` (the row since MECHD26, R102-2)."""
+    kinds = (*ELEMENTS, "Physical") if avatar and physical else ELEMENTS
 
     def read(one: dict) -> tuple[float, str]:
         rate = sum(ailment_hits(one, k)[0] for k in kinds)
@@ -471,12 +479,13 @@ def adapting_hits(stats: dict, avatar: bool) -> tuple[float, str]:
 
 
 def adaptations_held(name: str | None = None, held: int = ADAPTATIONS_HELD, *, seconds: float = 0.0,
-                     double: bool = False, hits: float = 0.0) -> dict[str, float]:
+                     double: bool = False, hits: float = 0.0,
+                     physical: bool = AVATAR_PHYSICAL_ADAPTS) -> dict[str, float]:
     """With `seconds` (Avatar of Evolution's duration): 2 (with `double`) x s_e x E[min(Poisson(seconds x hits), held)]
     (the note above); without, the reading below."""
     if seconds > 0:
         count = poisson_held(seconds * max(hits, 0.0), held) * (2 if double else 1)
-        return {e: count * s for e, s in avatar_shares(name).items()}
+        return {e: count * s for e, s in avatar_shares(name, physical).items()}
     return _held_forever(name, held)
 
 

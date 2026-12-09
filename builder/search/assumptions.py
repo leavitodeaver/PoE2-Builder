@@ -18167,6 +18167,11 @@ class Assumptions:
                     if avatar else (0.0, ""))
                 double = any(boss_hits.AVATAR_DOUBLE.match(t.strip()) for t in own) if avatar else False
                 count = boss_hits.adaptations_held(boss, seconds=avatar, double=double, hits=hits).get(element, 0.0)
+                if avatar:  # (MECHD26, R102-2: the row where Physical hits adapt too, a third to each element)
+                    phys_hits = boss_hits.adapting_hits({**self.build.call("stats", fields=list(boss_hits.ADAPT_FIELDS)),
+                                                         "_boss": boss}, True, physical=True)[0]
+                    phys_count = boss_hits.adaptations_held(boss, seconds=avatar, double=double, hits=phys_hits,
+                                                            physical=True).get(element, 0.0)
                 percent = round(100 * max(count, 0.0))
                 if percent > 0:
                     self.ledger_shares[condition["id"]] = percent
@@ -18177,10 +18182,11 @@ class Assumptions:
                              "(the hits taken in random order); its line counts that many times")
                     if avatar:
                         basis = (f"Avatar of Evolution: each Adaptation lasts {avatar:g} s"
-                                 + (", at double effect" if double else "") + f"; {hits_how}; Physical hits adapt too "
-                                 f"(a third to each element), so {count:.2f} matching {element} (the doubling folded in; "
-                                 f"without Avatar: {boss_hits.adaptations_held(boss).get(element, 0.0):.2f} at single "
-                                 "effect; R40-3, MEDIUM)")
+                                 + (", at double effect" if double else "") + f"; {hits_how}; pure Physical hits give "
+                                 f"no Adaptation (RESEARCH102 R102-2, LOW-MEDIUM), so {count:.2f} matching {element} (the "
+                                 f"doubling folded in; R40-3); row, Physical hits adapting a third to each element: "
+                                 f"{phys_count:.2f}; without Avatar: "
+                                 f"{boss_hits.adaptations_held(boss).get(element, 0.0):.2f} at single effect)")
                     notes.append({"label": condition["title"], "value": round(count, 2),
                                   "basis": basis,
                                   "confidence": "MEDIUM-LOW (the boss's elemental mix: its damaging skills' types, no use rates)"})

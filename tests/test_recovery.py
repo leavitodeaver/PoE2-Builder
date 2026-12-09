@@ -3395,16 +3395,19 @@ def test_avatar_of_evolution_holds_adaptations_for_five_seconds_at_double_effect
     name = boss_hits._worst()
     plain = boss_hits.adaptations_held(name)
     shares = boss_hits.avatar_shares(name)
-    assert sum(shares.values()) == pytest.approx(1.0)
+    assert sum(shares.values()) == pytest.approx(1.0) or sum(shares.values()) == 0.0
+    # (MECHD26, R102-2: Physical hits give no Adaptation, the headline; the thirds a row)
+    assert shares == boss_hits.elemental_shares(name)
+    assert sum(boss_hits.avatar_shares(name, physical=True).values()) == pytest.approx(1.0)
     slow = boss_hits.adaptations_held(name, seconds=5.0, double=True, hits=0.2)
     assert slow["Fire"] == pytest.approx(2 * boss_hits.poisson_held(1.0, 3) * shares["Fire"])
     assert sum(slow.values()) < sum(plain.values())  # (2 x 0.98 < 3: below break-even)
     fast = boss_hits.adaptations_held(name, seconds=5.0, double=True, hits=1.0)
     assert sum(fast.values()) > sum(plain.values())
     stats = {"enemySkillTime": 1.0, "EvadeChance": 0, "EffectiveBlockChance": 0}
-    with_phys, _ = boss_hits.adapting_hits(stats, True)
+    with_phys, _ = boss_hits.adapting_hits(stats, True, physical=True)
     without, _ = boss_hits.adapting_hits(stats, False)
-    assert with_phys >= without >= 0
+    assert with_phys >= without >= 0 and boss_hits.adapting_hits(stats, True)[0] == without
 
 
 def test_the_arbiters_chilled_ground_slows_every_build_by_its_own_chill_effect():
