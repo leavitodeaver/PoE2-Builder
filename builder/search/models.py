@@ -48670,22 +48670,34 @@ def midnight_crystal_life(pob_life: float, base: float, texts: list[str], cold_r
                  f"{per:+g}% per 5% Cold Resistance x {steps} ({cold_res:g}%): {total:+.0%})")
 
 
-def midnight_explosions(made: float, hit_time: float | None, breakers: float, seconds: float, limit: float) -> float:
-    """Ice Crystal explosions a second: `made` crystals a second; your Area hits break each one `hit_time` s after it is
-    made (None: they never do); the breaker uses come at `breakers` a second (random), each breaking every crystal alive;
-    a crystal lasts `seconds`; at most `limit` alive (made x its mean lifetime <= limit, Little's law)."""
+def midnight_explosions(made: float, hit_time: float | None, breakers: float, seconds: float, limit: float,
+                        leave: float = 0.0) -> float:
+    """Ice Crystal explosions ON THE BOSS a second: `made` crystals a second; your Area hits break each one `hit_time` s
+    after it is made (None: they never do); the breaker uses come at `breakers` a second (random), each breaking every
+    crystal alive; a crystal lasts `seconds`; at most `limit` alive (made x its mean lifetime <= limit, Little's law).
+    (MECHBB5) `leave`: the boss's moves out of a crystal's blast a second (bosses.still_there's rate, MIDNIGHT_WALK's
+    note): a crystal breaks on the boss only while it is still there (a crystal of age a: chance e^(-leave a)); one it
+    walked away from isn't broken there (your hits follow the boss) and lives out its `seconds`, holding a slot of the
+    Limit. leave 0: the old reading exactly."""
     if made <= 0:
         return 0.0
     seconds = max(seconds, 0.0)
+    leave = max(leave, 0.0)
     by_hits = hit_time is not None and hit_time <= seconds
-    life = hit_time if by_hits else seconds  # (the most a crystal lives)
-    if breakers > 0:
-        explode = 1.0 if by_hits else 1.0 - math.exp(-breakers * seconds)
-        mean = (1.0 - math.exp(-breakers * life)) / breakers
+    life = hit_time if by_hits else seconds  # (the most a crystal lives while the boss stays)
+    b = max(breakers, 0.0)
+    c = b + leave
+    tail = math.exp(-c * life)  # (no breaker use and the boss still there at `life`)
+    if b > 0:
+        early = b / c * (1.0 - tail)  # (broken by a breaker use, on the boss, before `life`)
+        early_age = b * (1.0 - tail * (1.0 + c * life)) / (c * c)  # (sum of those crystals' ages)
     else:
-        explode, mean = (1.0 if by_hits else 0.0), life
+        early, early_age = 0.0, 0.0
+    explode = early + (tail if by_hits else 0.0)
     if explode <= 0:
         return 0.0
+    # mean lifetime: the broken ones at their age; the hit-broken at `life`; every other one lasts `seconds`
+    mean = early_age + (life * tail if by_hits else 0.0) + seconds * (1.0 - explode)
     if mean > 0:
         made = min(made, max(limit, 1.0) / mean)
     return made * explode
@@ -48701,6 +48713,16 @@ def midnight_explosions(made: float, hit_time: float | None, breakers: float, se
 # presets' adds are Normal: MEDIUM-LOW, CRUSHING_FEAR_ADD_POWER's reading). Zenith's own crystals' crits give none
 # (base_skill_cannot_generate_midnight_star_petals).
 MIDNIGHT_KILL_STAT = "midnight_star_gain_ice_seeds_equal_to_enemy_power_on_kill_with_critical_hit"
+# (MECHBB5; MECHD9's survey ~x0.61, the manager 09 Dec 14:55, an OVERCOUNT: the model took every crystal as broken with the
+# boss still in its blast) A crystal is made "near the most recent target" (0.8 m from it, unique_nattblom_crystal_radius
+# 8) and explodes in a 2.2 m blast ("Explosion radius is 2.2 metres", statset_1) when it breaks, a crystal's age later
+# (its k Area hits, or a breaker use). A boss that moved further than the blast by then isn't hit, and your Area hits,
+# aimed at the boss, no longer break that crystal (it expires: no explosion, UNVERIFIED as above) while it holds a slot
+# of the Limit. Read with the boss's moves out of the blast a second (bosses.still_there at MIDNIGHT_WALK_RADIUS: the
+# blast radius, the 0.8 m offset taken as averaging out over the move's direction: MEDIUM-LOW; the moves' rate and
+# lengths LOW, MECHD9's), into midnight_explosions' `leave`. Rows: the boss standing still (the old reading) and every
+# move the mean length (moves="fixed").
+MIDNIGHT_WALK_RADIUS = 2.2
 MIDNIGHT_ADD_POWER = 1.0
 
 
@@ -48718,12 +48740,15 @@ def midnight_kill_petals(kills: float, crit: float, power: float = MIDNIGHT_ADD_
 def midnight_zenith_model(crits: float, crits_how: str, area_hits: float, hit: float, breakers: float, breakers_how: str,
                           crystal_hit: float, level: dict, seconds: float, life: float,
                           forbidden: set[str] = frozenset(), life_how: str = "", kill_petals: float = 0.0,
-                          kill_how: str = "") -> tuple[list[dict], list[dict]]:
+                          kill_how: str = "", leave: float = 0.0, leave_fixed: float = 0.0,
+                          leave_how: str = "") -> tuple[list[dict], list[dict]]:
     """Midnight Zenith's crystal explosions on the boss (see above) as an added source: `crits` the main skill's crits on
     the boss a second, `area_hits` its Area hits a second (0 for a non-Area skill), `hit` its hit on the boss, `breakers`
     the build's other breaker uses a second, `crystal_hit` PoB's Crystal-set hit, `level` the gem's level stats,
     `seconds` a crystal's duration, `life` its Life (0: the level's). (COV69) `kill_petals`: Arctic Petals a second from
-    adds killed with Critical Hits (midnight_kill_petals; `kill_how` says how)."""
+    adds killed with Critical Hits (midnight_kill_petals; `kill_how` says how). (MECHBB5) `leave` / `leave_fixed`: the
+    boss's moves out of a crystal's blast a second (MIDNIGHT_WALK_RADIUS' note; exponential / fixed move lengths),
+    `leave_how` says how; 0: the boss stands still."""
     if MIDNIGHT_ENTRY in forbidden:
         return [], []
     get = lambda k: number(level.get(k)) or MIDNIGHT_DEFAULTS[k]
@@ -48733,8 +48758,15 @@ def midnight_zenith_model(crits: float, crits_how: str, area_hits: float, hit: f
     made = (max(crits, 0.0) * gain + max(kill_petals, 0.0)) / need * per
     k = math.ceil(life / hit) if hit > 0 else 0
     hit_time = k / area_hits if area_hits > 0 and k > 0 else None  # (a crystal's k Area hits, s after it is made)
-    rate = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit)
+    rate = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit, leave)
+    still = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit)
+    fixed = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit, leave_fixed)
     dps = rate * max(crystal_hit, 0.0)
+    walk = (f"; the boss walking out of the {MIDNIGHT_WALK_RADIUS:g} m blast before a crystal breaks "
+            f"({leave * 60:.2f} moves out a minute: {leave_how}): x{rate / still:.3f} of the {still:.3f} explosions a "
+            f"second it would get standing still (rows: standing still {still * max(crystal_hit, 0.0):,.1f} DPS; every "
+            f"move the mean length x{fixed / still:.3f}, {fixed * max(crystal_hit, 0.0):,.1f} DPS)"
+            if still > 0 and leave > 0 else "")
     label = f"{MIDNIGHT_ZENITH}: Ice Crystals from your crits, broken on the boss*"
     base = (f"{crits:.3f} crits a second on the boss ({crits_how}) x {gain:g} Arctic Petals"
             + (f" + {kill_petals:.3f} petals a second from adds killed with Critical Hits ({kill_how})"
@@ -48759,8 +48791,8 @@ def midnight_zenith_model(crits: float, crits_how: str, area_hits: float, hit: f
         "label": label, "value": round(dps, 1), "confidence": "MEDIUM-LOW", "entry": MIDNIGHT_ENTRY,
         "full_dps": {MIDNIGHT_ZENITH: 0.0},
         "basis": (base + f": {rate:.3f} explosions a second (the breaker uses taken as random, each breaking every "
-                  f"crystal alive; at most {limit:g} alive) x {crystal_hit:,.1f} (PoB's Crystal-set hit, all 2.2 m "
-                  f"blasts reaching the boss: MEDIUM) = {dps:,.1f} DPS. Not counted: other skills' crits (petals) and "
+                  f"crystal alive; at most {limit:g} alive{walk}) x {crystal_hit:,.1f} (PoB's Crystal-set hit, every "
+                  f"2.2 m blast that goes off by the boss reaching it: MEDIUM) = {dps:,.1f} DPS. Not counted: other skills' crits (petals) and "
                   "hits (breaks), a shattered crystal's more damage (lower readings)"),
         "play": (f"Keep {MIDNIGHT_ZENITH} up and crit the boss: every {need / gain:g} crits make {per:g} Ice Crystals at "
                  "its feet; break them with area hits or a Freeze consumer before they expire. Without it: +0; with it: "

@@ -19540,10 +19540,17 @@ class Assumptions:
         from builder.search import bosses as bosses_mod  # (COV69: the preset's add kills, crit kills give petals)
 
         kill_petals, kill_how = models.midnight_kill_petals(number(stats.get(bosses_mod.KILLS_STAT)), crit)
+        # (MECHBB5, MECHD9's survey: an OVERCOUNT) the boss's moves out of a crystal's blast a second
+        boss = {**stats, "_boss": stats.get("_boss") or getattr(build.ctx.request, "boss", None)}
+        radius = models.MIDNIGHT_WALK_RADIUS
+        there, leave_how = bosses_mod.still_there(boss, radius, 1.0)
+        leave = -math.log(max(there, 1e-12))
+        leave_fixed = -math.log(max(bosses_mod.still_there(boss, radius, 1.0, moves="fixed")[0], 1e-12))
         mods, notes = models.midnight_zenith_model(
             hits * crit, f"{main.name}'s {hits:.3f} hits a second x {crit:.0%} crit chance", hits if area else 0.0, hit,
             breakers, breakers_how, number(crystal.get("AverageDamage")), level, number(crystal.get("Duration")),
-            life, set(build.ctx.request.forbid_ledger_entries), life_how, kill_petals, kill_how)
+            life, set(build.ctx.request.forbid_ledger_entries), life_how, kill_petals, kill_how,
+            leave, leave_fixed, leave_how)
         return mods, notes
 
     def charge_surges(self, found: list[models.Skill], main: models.Skill | None, texts: list[str],

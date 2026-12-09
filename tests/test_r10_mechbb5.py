@@ -9,6 +9,7 @@ import pytest
 
 from builder.search import assumptions, models
 from builder.search.models import Skill
+import math
 
 
 def test_a66_49_gas_grenades_1_0_cloud_grows_once_through_ramp16s_hook():
@@ -273,3 +274,66 @@ def test_a_spirit_vessels_warcry_empowers_the_companion_not_the_player():
     assert uses == 0.0 and "Spirit Vessel companion's" in how
     uses, how = assumptions.Assumptions(_VesselBuild("Arctic Howl")).empowered_uses({"Speed": 1.0}, None)
     assert "Spirit Vessel" not in how  # (the player's own group still reaches the Warcry branches)
+
+
+def _old_explosions(made, hit_time, breakers, seconds, limit):
+    """midnight_explosions before MECHBB5 (the boss standing still), to pin leave=0 to it."""
+    import math as m
+    if made <= 0:
+        return 0.0
+    by_hits = hit_time is not None and hit_time <= seconds
+    life = hit_time if by_hits else seconds
+    if breakers > 0:
+        explode = 1.0 if by_hits else 1.0 - m.exp(-breakers * seconds)
+        mean = (1.0 - m.exp(-breakers * life)) / breakers
+    else:
+        explode, mean = (1.0 if by_hits else 0.0), life
+    if explode <= 0:
+        return 0.0
+    if mean > 0:
+        made = min(made, max(limit, 1.0) / mean)
+    return made * explode
+
+
+@pytest.mark.parametrize("args", [(1.0, 2.0, 0.0, 10.0, 10.0), (3.0, 4.0, 0.5, 10.0, 10.0), (1.0, None, 0.3, 10.0, 10.0),
+                                  (5.0, 12.0, 0.2, 10.0, 10.0), (0.4, None, 0.0, 10.0, 10.0), (8.0, 1.5, 2.0, 10.0, 3.0)])
+def test_midnight_explosions_standing_boss_unchanged(args):
+    assert models.midnight_explosions(*args) == pytest.approx(_old_explosions(*args), rel=1e-9)
+    assert models.midnight_explosions(*args, leave=0.0) == pytest.approx(_old_explosions(*args), rel=1e-9)
+
+
+def test_midnight_explosions_walk_out_cuts():
+    # hit-broken only, 4 s after it is made, the boss leaving 0.1 a second: e^-0.4 of them break on it
+    still = models.midnight_explosions(1.0, 4.0, 0.0, 10.0, 100.0)
+    walk = models.midnight_explosions(1.0, 4.0, 0.0, 10.0, 100.0, leave=0.1)
+    assert walk / still == pytest.approx(math.exp(-0.4), rel=1e-9)
+    # breakers only: the share that breaks on the boss is b/(b+k)(1-e^-(b+k)D) of those made
+    b, k, d = 0.5, 0.2, 10.0
+    walk = models.midnight_explosions(1.0, None, b, d, 100.0, leave=k)
+    assert walk == pytest.approx(b / (b + k) * (1 - math.exp(-(b + k) * d)), rel=1e-9)
+
+
+def test_midnight_explosions_walk_out_holds_the_limit():
+    # the Limit binds: crystals left behind live their 10 s, so fewer are made and the cut is deeper than the share
+    made, hit_time, limit = 5.0, 2.0, 10.0
+    still = models.midnight_explosions(made, hit_time, 0.0, 10.0, limit)
+    walk = models.midnight_explosions(made, hit_time, 0.0, 10.0, limit, leave=0.2)
+    share = math.exp(-0.2 * hit_time)
+    assert still == pytest.approx(limit / hit_time)  # (Little's law at the Limit)
+    mean = hit_time * share + 10.0 * (1 - share)
+    assert walk == pytest.approx(limit / mean * share, rel=1e-9)
+    assert walk / still < share
+
+
+def test_midnight_zenith_model_walk_rows():
+    level = {}
+    kw = dict(crits=2.0, crits_how="x", area_hits=3.0, hit=2000.0, breakers=0.0, breakers_how="none",
+              crystal_hit=1000.0, level=level, seconds=10.0, life=4768.0)
+    still_mods, _ = models.midnight_zenith_model(**kw)
+    mods, notes = models.midnight_zenith_model(**kw, leave=0.1, leave_fixed=0.05, leave_how="the preset's moves")
+    assert mods[0]["value"] < still_mods[0]["value"]
+    basis = notes[0]["basis"]
+    assert "walking out of the 2.2 m blast" in basis and "standing still" in basis and "every move the mean length" in basis
+    # no leave: no walk text, the old value
+    _, still_notes = models.midnight_zenith_model(**kw)
+    assert "walking out" not in still_notes[0]["basis"]
