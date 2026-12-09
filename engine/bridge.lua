@@ -586,6 +586,25 @@ do
 	end
 end
 
+-- (R10 GEMB1, 1.0.0 line 680; an OVERCOUNT of spare Spirit) 1.0's rules (builder/rules10.py: POE2_RULES unset or not
+-- "0.5"): Mirage Archer (1.0's Projected Mirage) "Now has 20% Increased Reservation Efficiency (previously 40%)" (the
+-- Gemling Legionnaire's Advanced Thaumaturgy list, values at 20 quality). PoB's data (bb52d6b368) carries 0.5's +2% a
+-- quality point (act_dex.lua MetaMirageArcherPlayer altQualityStats base_reservation_efficiency_+% 2); under 1.0's
+-- rules it is +1% a point, so PoB's own Spirit sums (SpiritUnreserved, every check that reads it) reserve 1.0's 50 of
+-- 60 at 20% quality, not 0.5's ~43. Only for a build with that alternate quality (PoB's GemlingQuality); nothing moves
+-- otherwise. The 11 Dec export / PoB's 1.0 data replace it: set MIRAGE_ALT_PER_POINT_1_0 to nil then (one place).
+do
+	local MIRAGE_ALT_PER_POINT_1_0 = 1
+	local skill = data.skills.MetaMirageArcherPlayer
+	if MIRAGE_ALT_PER_POINT_1_0 and os.getenv("POE2_RULES") ~= "0.5" and skill and skill.altQualityStats then
+		for _, row in ipairs(skill.altQualityStats) do
+			if row[1] == "base_reservation_efficiency_+%" and row[2] == 2 then
+				row[2] = MIRAGE_ALT_PER_POINT_1_0
+			end
+		end
+	end
+end
+
 -- Verisium Manifestations' minion (MECHB42; RESEARCH33 R33-10, research/verisium-manifestation-numbers.md): the gem's
 -- Manifest Rune (TriggeredManifestRunePlayer) summons a "Verisium Manifestation", but PoB has no minion for it, so it
 -- scored 0. Added here from the game's rows (build 26650308): MonsterVarieties 2792 (DamageMultiplier 70, AttackSpeed
