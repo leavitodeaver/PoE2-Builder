@@ -7305,6 +7305,8 @@ class Assumptions:
         # (R10 MECHBC1, 1.0.0 line 524: 1.0 base cast times over PoB 0.5 data's; models.CAST_TIME_10)
         r10c_mods, r10c_notes = r10_mechb3.cast_time_10_mods(found)
         stat_mods, stat_notes = stat_mods + r10c_mods, stat_notes + r10c_notes
+        r10g_mods, r10g_notes = r10_mechb3.granted_skills_10(found)  # (R10 MECHBC1: unique-granted skills' 1.0 numbers)
+        stat_mods, stat_notes = stat_mods + r10g_mods, stat_notes + r10g_notes
         # (R10 MECHBC1, 1.0.0 line 257: Hinekora's Sight's "Inevitable Attack Critical Hits"; r10_mechb3)
         r10i_mods, r10i_notes = r10_mechb3.inevitable_attack_crits(line_texts)
         stat_mods, stat_notes = stat_mods + r10i_mods, stat_notes + r10i_notes

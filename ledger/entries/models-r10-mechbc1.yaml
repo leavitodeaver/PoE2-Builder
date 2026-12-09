@@ -99,3 +99,22 @@
     exact wording UNVERIFIED (COV75's raw_1_0). A side Attack isn't read.
   sources: ["builder/search/r10_mechb3.py (LIFE_COST_PHYSICAL, life_cost_physical)", "builder/search/assumptions.py (after the Phasing block)"]
   status: proposed
+
+- id: model-r10-mechbc1-granted-skills-10
+  title: "1.0 numbers of unique-granted skills over PoB 0.5 data's (r10_mechb3.GRANTED_10): Coiling Bolts 9% crit; Starfall's Small / Large Stars crit, damage and radius; Embrace The Fall 1.5 s base attack time; Compose Requiem no mana cost"
+  kind: model
+  model: granted_skills_10
+  stats: []
+  skill: ["Coiling Bolts", "Starfall", "Embrace The Fall", "Compose Requiem"]
+  confidence: MEDIUM
+  notes: >-
+    1.0.0 lines 447 (The Last Lament: "Requiem no longer has a mana cost": Compose Requiem, PoB 22+ Mana a level),
+    451 (Liminal Coil: Coiling Bolts base crit 9%, was 7%), 466 (Nightfall: Embrace the Fall 1.5 s Base Attack Time,
+    was 0.6 + 0.6 s Total; PoB's data 0.65 + 0.6), 493 (Runeseeker's Call: The Stars Answer's Small Stars 11% crit,
+    245-368 Physical and Cold at 20, 1 m; Large Stars 14%, 394-592, 1.7 m; PoB 8% / 240-361 / 0.8 m and 12% /
+    601-902 / 1.4 m). Under rules10.on() only, each on its own stat set; damage at the level-20 ratio (the note's
+    "less growth per level" leaves other levels unknown). Line 465 (Soaring Midnight base cost 0): PoB's data already
+    0 (checked: other.lua Soaring Midnight's levels). Lines 377 / 419 / 515 / 529 (Added Attack Time): MECHBB2's
+    mechanism. PROVISIONAL until the 11 Dec game files (routed from COV75, the manager 8 Dec).
+  sources: ["builder/search/r10_mechb3.py (GRANTED_10, granted_skills_10)", "builder/search/assumptions.py (after cast_time_10_mods)"]
+  status: proposed

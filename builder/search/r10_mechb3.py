@@ -164,6 +164,68 @@ def cast_time_10_mods(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
     return mods, notes
 
 
+# 1.0 numbers of skills granted by uniques (COV75's routed lines, the manager 8 Dec; 1.0.0 lines 447, 451, 465-466, 493),
+# over PoB 0.5's skill data (vendor Data/Skills), each applied under rules10.on() to the named skill wherever the build
+# uses it; PROVISIONAL until the 11 Dec game files (poe2db 8 Dec has no 1.0 skill data: the notes' words only). The
+# real-PoB test pins PoB's 0.5 values (it fails when PoB ships 1.0's: the signal to drop a row).
+#   - Coiling Bolts (Liminal Coil, line 451): base Critical Hit Chance 9% (PoB act_int.lua critChance 7): +2 BASE.
+#   - Starfall (The Stars Answer, Runeseeker's Call, line 493; PoB other.lua TheStarsAnswerCometPlayer's sets "Small
+#     Star" / "Large Star"): Small crit 11% (PoB 8), Physical and Cold 245-368 each at 20 (PoB 240-361), radius 1 m (PoB
+#     0.8); Large crit 14% (PoB 12), 394-592 each (PoB 240-361 + 361-541 = 601-902), radius 1.7 m (PoB 1.4). Damage as
+#     a MORE of the level-20 ratio ("less Skill growth per level": other levels' ratios unknown, the level-20 one used),
+#     area as an AreaOfEffect MORE of the radius ratio squared; each on its own set (the bridge's BridgeStatSet tag).
+#   - Embrace The Fall (Nightfall's Soaring Midnight, line 466): 1.5 s Base Attack Time and no Total Attack Time (PoB
+#     other.lua NightfallEmbraceTheFallPlayer attackTime 650, total_attack_time_+_ms 600; the note says 0.6 + 0.6, PoB
+#     says 0.65 + 0.6: both written): SkillData attackTime 1500 and TotalAttackTime BASE -0.6.
+#   - Compose Requiem (The Last Lament, line 447, "Requiem no longer has a mana cost"; PoB act_str.lua
+#     CrossbowRequiemAmmoPlayer costs 22-? Mana a level, the fired Requiem 0 already): ManaCost MORE -100.
+#   - Soaring Midnight's "base cost of 0" (line 465): PoB 0.5's data already costs 0 Mana at every level (checked:
+#     other.lua 16528's levels, cost Mana 0), so nothing to change; its "scales with base costs from other sources" is
+#     PoB's ordinary cost sum.
+#   - Lines 377 (Shattering Spite), 419 (Molten Crash), 515 (Righteous Descent), 529 (Starborn Onslaught) are Added
+#     Attack Time: MECHBB2's one mechanism for line 852 (ROUTED).
+GRANTED_ENTRY = "model-r10-mechbc1-granted-skills-10"
+GRANTED_10 = {
+    "Coiling Bolts": (("CritChance", "BASE", 2.0, None, "base Critical Hit Chance 9%, PoB's 0.5 data 7% (1.0.0 line 451)"),),
+    "Starfall": (
+        ("CritChance", "BASE", 3.0, "Small Star", "Small Stars' base Critical Hit Chance 11%, PoB 8%"),
+        ("Damage", "MORE", 100 * ((245 + 368) / (240 + 361) - 1), "Small Star",
+         "Small Stars 245-368 Physical and Cold at gem level 20, PoB 240-361"),
+        ("AreaOfEffect", "MORE", 100 * ((1.0 / 0.8) ** 2 - 1), "Small Star", "Small Stars' radius 1 m, PoB 0.8 m"),
+        ("CritChance", "BASE", 2.0, "Large Star", "Large Stars' base Critical Hit Chance 14%, PoB 12%"),
+        ("Damage", "MORE", 100 * ((394 + 592) / (601 + 902) - 1), "Large Star",
+         "Large Stars 394-592 Physical and Cold at gem level 20, PoB 601-902"),
+        ("AreaOfEffect", "MORE", 100 * ((1.7 / 1.4) ** 2 - 1), "Large Star", "Large Stars' radius 1.7 m, PoB 1.4 m")),
+    "Embrace The Fall": (("attackTime", "SkillData", 1500, None,
+                          "1.5 s Base Attack Time, PoB's 0.5 data 0.65 s (the note: 0.6 s) + 0.6 s Total Attack Time"),
+                         ("TotalAttackTime", "BASE", -0.6, None, "no Total Attack Time (PoB +0.6 s)")),
+    "Compose Requiem": (("ManaCost", "MORE", -100.0, None, "no mana cost (1.0.0 line 447)"),),
+}
+
+
+def granted_skills_10(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+    """(R10) PoB mods and a note for each unique-granted skill of GRANTED_10 the build uses (see above); none under
+    POE2_RULES=0.5."""
+    if not rules10.on():
+        return [], []
+    mods: list[dict] = []
+    notes: list[dict] = []
+    for name in sorted({s.name for s in skills} & set(GRANTED_10)):
+        for key, kind, value, label, why in GRANTED_10[name]:
+            if kind == "SkillData":
+                mod = {"kind": "SkillData", "skill": name, "key": key, "value": value}
+            else:
+                mod = raw_mod(key, kind, value, name, tag=GRANTED_ENTRY)
+            if label:
+                mod["statSets"] = [label]
+            mods.append(mod)
+        notes.append({"label": f"{name}: 1.0's numbers (PROVISIONAL)", "value": "1.0", "confidence": "MEDIUM",
+                      "entry": GRANTED_ENTRY,
+                      "basis": "1.0 (patch 1.0.0): " + "; ".join(w for *_, w in GRANTED_10[name])
+                               + "; PoB's data is still 0.5's; the 11 Dec game files settle them"})
+    return mods, notes
+
+
 # Inevitable Attack Critical Hits (1.0.0 line 257; Hinekora's Sight's new line, new drops only; an UNDERCOUNT): PoB 0.5's
 # ModParser reads "Inevitable Critical Hits" (flag InevitableCriticalHits, CalcOffence 3909: CritChance 100% with the
 # re-roll penalty on crit damage) but not the Attack-only wording, so the line is given to PoB as that flag on Attacks
