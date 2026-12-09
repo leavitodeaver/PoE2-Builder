@@ -68,7 +68,8 @@ def test_vivid_stampede_runs_at_the_wisps_the_build_makes():
     assert models.vivid_stampede_model(main, None, [], 0.3, 2.0) == ([], [])
 
 
-def test_primal_bounty_adds_projectiles_only_where_they_hit_one_boss():
+def test_primal_bounty_adds_projectiles_only_where_they_hit_one_boss(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's Extra Cold in test_mechb118)
     """R42-15: a feather every 4 s (50% faster with The Mhacha's Gift) Empowers that share of the main skill's uses with
     +2 Projectiles; counted on a shotgun skill (its fragments Merge), 0 with a row elsewhere."""
     lines = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3", "Gain Owl Feathers 50% faster"]

@@ -200,3 +200,14 @@ def test_ancestrally_boosted_strikes_1_0_make_two_ancestors_at_half_damage(monke
                                                {"Strike", "Attack", "Melee", "HasUsageCondition"}, (0.0, ""),
                                                (0.4, "glory"))
     assert not any(m.get("name") == "Damage" for m in mods) and "no Ancestor" in notes[0]["basis"]
+
+
+def test_primal_bounty_1_0_empowered_uses_gain_extra_cold(monkeypatch):
+    """1.0.0 line 739: Empowered uses gain 8% (level 20 taken) of Damage as Extra Cold, at the Empowered share."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    lines = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3"]
+    arrow = models.Skill("Lightning Arrow", 1, attack=True)
+    mods, notes = models.primal_bounty_model(arrow, {"Projectile"}, lines, 1.0, 1)
+    cold = [m for m in mods if m.get("line") == "Gain 1% of Damage as Extra Cold Damage"]
+    assert cold and cold[0]["scale"] == pytest.approx(8.0 * 0.25) and cold[0]["skill"] == "Lightning Arrow"
+    assert "Extra Cold" in notes[0]["basis"]

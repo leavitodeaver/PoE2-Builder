@@ -44226,6 +44226,14 @@ PRIMAL_EXTRA = 2
 # as the Empowerment's lifetime (UNVERIFIED): the play spends a feather on a dodge just before a Projectile use, so it
 # never waits 8 s and none lapses (said in the note; ledger model-beast8-owl-feather-timer).
 PRIMAL_TIMER = 8.0
+# (MECHB118, R10: 1.0.0 line 739; an UNDERCOUNT) "now grants Empowered Skills 20% - 25% increased Projectile Speed at Gem
+# levels 1-20 (previously 30% - 68%). It now additionally grants Empowered Skills 5% - 8% of Damage as Extra Cold Damage
+# at Gem levels 1-20." The Extra Cold on the Empowered share of the main skill's uses, whatever its projectile count (it
+# rides on every Empowered use). The level: the ascendancy's granted skill, taken at 20 (8%; UNVERIFIED: no level is
+# read for it; the 5% row at level 1), provisional until the 11 Dec export (PRIMAL_COLD_1_0). The Projectile Speed
+# change moves no damage here (not read before either). The +2 Projectiles: unchanged by the note.
+PRIMAL_COLD_1_0 = 8.0  # (% of Damage as Extra Cold at level 20; 1.0.0 line 739; provisional)
+PRIMAL_COLD_1_0_LOW = 5.0  # (level 1: the row)
 
 
 def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[str], uses: float, projectiles: float,
@@ -44249,6 +44257,11 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
     head = 1 + gain if shotgun else 1.0
     mods = ([with_hits_per_use(raw_mod("DPS", "MORE", 100 * gain, main.name, tag=PRIMAL_ENTRY), head)]
             if shotgun and gain > 0 else [])
+    cold = ""
+    if rules10.on() and share > 0:  # (MECHB118, 1.0.0 line 739: Extra Cold on the Empowered uses)
+        mods.append(line("Gain 1% of Damage as Extra Cold Damage", PRIMAL_COLD_1_0 * share, skill=main.name))
+        cold = (f". 1.0 (1.0.0 line 739): the Empowered uses gain {PRIMAL_COLD_1_0:g}% of Damage as Extra Cold (level "
+                f"20 taken, UNVERIFIED; {PRIMAL_COLD_1_0_LOW:g}% at level 1): {PRIMAL_COLD_1_0 * share:.2f}% on average")
     return mods, [{
         "label": f"{PRIMAL_BOUNTY}: {share:.0%} of {main.name}'s uses Empowered (+{PRIMAL_EXTRA} Projectiles)*",
         "value": f"x{head:.3f}", "confidence": "LOW" if shotgun else "MEDIUM", "entry": PRIMAL_ENTRY,
@@ -44260,7 +44273,7 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
                      f"On a lone boss only one projectile a use hits: 0 counted. Row: every projectile hitting, "
                      f"x{1 + gain:.3f}")
                   + f". The Empowerment waits up to {PRIMAL_TIMER:g} s for its use (owl_feather_buff_timer_ms, its "
-                  "meaning UNVERIFIED): spent on a dodge just before a use, none lapses"),
+                  "meaning UNVERIFIED): spent on a dodge just before a use, none lapses" + cold),
         "play": f"Dodge as each Owl Feather comes so {main.name}'s next use is Empowered."}]
 
 
