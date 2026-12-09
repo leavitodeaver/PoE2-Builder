@@ -4490,7 +4490,7 @@ def rip_regen(kills: float, kills_how: str, bleed: float, stats: dict) -> tuple[
 # MEDIUM-HIGH: assumptions.SIDE_MANA's note), so the recovery is real Mana income. Read as the middle of the range (the
 # manager's ruling of 12 Nov for Fluke's damage roll, supports-translated.yaml: an even spread, LOW: the game rolls it):
 # 10% of each triggered skill's Mana cost a trigger, at its triggers a second (the main skill at PoB's Speed x its share
-# of the fight; a side one at conditions.skill_use_rate's reading, 0 where that has no source: an UNDERCOUNT, said).
+# of the fight; a triggered side one at PoB's trigger rate, its Speed (COV76-V23); another at conditions.skill_use_rate's reading, 0 where that has no source: an UNDERCOUNT, said).
 # Life / other costs of triggered skills: not read (Mana only; said). Fed through build-side ExtraIncome into
 # ManaExtraIncome (plain recovery: Indigon's line stops it). PoB maps neither stat (checked: SkillStatMap / Modules, no
 # "support_randomise"). Caveats checked (by meaning: Stats ids holding recover with cost / cost_on_use, game 26650308: the

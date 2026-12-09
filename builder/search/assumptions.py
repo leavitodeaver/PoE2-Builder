@@ -4352,6 +4352,10 @@ def fluke_refunds(build: Build, main: str | None, main_rate: float) -> list:
             continue
         if name == main:
             rate, how = main_rate, "the main skill's uses at its share of the fight"
+        elif (row or {}).get("triggered") and number(row.get("speed")) > 0:
+            # (COV76-V23: a skill its meta triggers is used at PoB's trigger rate, its Speed, as the other triggered
+            # readers (assumptions ~6019); skill_use_rate has no trigger source and read 0 or a chosen rate: an UNDERCOUNT)
+            rate, how = number(row.get("speed")), "PoB's trigger rate (its Speed)"
         else:
             rate, how, low = conditions_mod.skill_use_rate(row or {}, choices)
             how += "; LOW" if low else ""

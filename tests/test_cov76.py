@@ -146,3 +146,28 @@ def test_bitter_dead_rune_dot_goes_with_its_uptime():
     assert models.bitter_rune_dot_mods(1.0)[0] == []
     up, runes, _ = models.bitter_rune_up(3, 0.05, 0.04, 2)
     assert runes == pytest.approx(0.02) and up == pytest.approx(0.2)
+
+
+def test_fluke_refunds_a_meta_triggered_skill_at_its_trigger_rate():
+    """COV76-V23: a skill Fluke's meta triggers is read at PoB's trigger rate (its Speed), not skill_use_rate's 0."""
+    from builder.search import assumptions
+
+    class FakeBuild:
+        def groups(self):
+            return [{"index": 3, "gems": [{"name": "Fluke", "support": True}],
+                     "skills": [{"name": "Cast on Critical"}, {"name": "Frostbolt"}]}]
+
+        def call(self, name, **kw):
+            assert name == "useRates"
+            return {"rates": [{"name": "Cast on Critical", "manaCost": 0.0, "speed": 1.5},
+                              {"name": "Frostbolt", "manaCost": 30.0, "speed": 2.0, "triggered": True}]}
+
+    rows = assumptions.fluke_refunds(FakeBuild(), "Spark", 1.0)
+    assert len(rows) == 1 and rows[0].per_second == pytest.approx(0.1 * 30.0 * 2.0)
+
+    class Untriggered(FakeBuild):
+        def call(self, name, **kw):
+            return {"rates": [{"name": "Cast on Critical", "manaCost": 0.0},
+                              {"name": "Frostbolt", "manaCost": 30.0, "speed": 2.0}]}
+
+    assert sum(r.per_second for r in assumptions.fluke_refunds(Untriggered(), "Spark", 1.0)) == pytest.approx(0.0)
