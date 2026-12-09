@@ -4978,6 +4978,32 @@ function bridge.enemyResists()
 	return out
 end
 
+-- (MECHB118, RESEARCH101 R101-56, 1.0.0 line 1063) The boss's damage-taken multipliers for an UNSCALABLE source
+-- (Plague Bearer's nova and its Poison): "unscalable" blocks the attacker's modifiers only, so the boss's own
+-- damage-taken mods still apply. args.kinds = { key = { names = { mod names }, flags = { ModFlag names },
+-- keywords = { KeywordFlag names } } }: each key's (1 + INC / 100) x MORE over the enemy's mods of those names, with a
+-- cfg carrying only those flags (no skill of yours: none of your modifiers reach it).
+function bridge.enemyTaken(args)
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not (env and env.enemyDB) then
+		return { found = false }
+	end
+	local enemy, out = env.enemyDB, { found = true }
+	for key, kind in pairs(args.kinds or { }) do
+		local flags, keywords = 0, 0
+		for _, name in ipairs(kind.flags or { }) do
+			flags = bit.bor(flags, ModFlag[name] or 0)
+		end
+		for _, name in ipairs(kind.keywords or { }) do
+			keywords = bit.bor(keywords, KeywordFlag[name] or 0)
+		end
+		local cfg = { flags = flags, keywordFlags = keywords }
+		local names = kind.names or { }
+		out[key] = jsonNumber((1 + enemy:Sum("INC", cfg, unpack(names)) / 100) * enemy:More(cfg, unpack(names)))
+	end
+	return out
+end
+
 function bridge.recalc(args)
 	local start = os.clock()
 	recalc()

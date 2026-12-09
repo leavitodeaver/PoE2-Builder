@@ -17774,15 +17774,24 @@ PLAGUE_CAP_1_0_SCALE = 22886 / 15257  # (1.0.0 line 1063: 197-15257 -> 296-22886
 PLAGUE_ADDED = "PlagueBearer"
 
 
+def conditions_ailment_seconds(kind: str) -> float:
+    """The conditions module's base ailment duration (s) for `kind` (a late import: conditions imports models)."""
+    from builder.search import conditions as conditions_mod
+    return number(conditions_mod.AILMENT_DURATION[kind])
+
+
 def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: float, *, group: int | None = None,
                         radius: float = 0.0, area_in: bool = False, distance: float = 0.0, boss_radius: float = 0.0,
                         at_target: bool = False, forbidden: set[str] = frozenset(),
-                        boss_armour: float = 0.0) -> tuple[list[dict], list[dict]]:
+                        boss_armour: float = 0.0, taken: tuple[float, float] = (1.0, 1.0),
+                        chaos_resist: float = 0.0) -> tuple[list[dict], list[dict]]:
     """SkillData for Plague Bearer's nova released full (see above): `buff` holds the store's level stats, `nova` the
     nova's; `poison_dps` the main skill's PoB PoisonDPS; `radius` the nova's PoB area radius (m), `area_in` whether the
     600% more area line was in that reading; `distance` the boss's (m) and `boss_radius` its hit radius; `at_target` a
     stat casting the Nova at the target. Under the 1.0 rules (MECHB118): the unscalable hit beside PoB's total, through
-    `boss_armour` (the config's enemyArmour)."""
+    `boss_armour` (the config's enemyArmour) and the boss's damage-taken multipliers `taken` (its Physical hit, its
+    Poison; bridge.enemyTaken: RESEARCH101 R101-56, "unscalable" blocks only the attacker's modifiers), and its Necrotic
+    Poison (necrotic_poison_dps, MECH147's helper) through `chaos_resist`."""
     if buff is None or nova is None or not buff.level_stats.get(PLAGUE_CAP):
         return [], []
     label = f"{PLAGUE_BEARER}'s nova (released full)*"
@@ -17821,16 +17830,25 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
         armour = max(number(boss_armour), 0.0)
         cut = armour / (armour + 10 * cap) if armour > 0 else 0.0
         capped = cap / fill < use_time
-        dealt = uses * cap * (1 - cut)
-        added = (added_input(PLAGUE_ADDED, dealt) if capped else
-                 added_input(PLAGUE_ADDED, dealt, field="PoisonDPS", factor=gain * (1 - cut)))
+        hit_taken, poison_taken = (max(number(taken[0]), 0.0), max(number(taken[1]), 0.0))
+        dealt = uses * cap * (1 - cut) * hit_taken
+        # (MECHB118, 1.0.0 line 1063 "Now inflicts Necrotic Poison"; MECH147's necrotic_poison_dps: base magnitude, base
+        # duration, outside the Poison limit) each release Poisons the boss for the stored amount (taken as every nova,
+        # and on the hit before the boss's Armour: BEST JUDGMENT, RE-CHECK at 1.0)
+        necrotic, necrotic_how = necrotic_poison_dps(uses, cap, chaos_resist)
+        necrotic *= poison_taken
+        per_fill = (gain * ((1 - cut) * hit_taken + POISON_MAGNITUDE * conditions_ailment_seconds("Poison")
+                            * (1 - chaos_resist / 100) * poison_taken))
+        added = (added_input(PLAGUE_ADDED, dealt + necrotic) if capped else
+                 added_input(PLAGUE_ADDED, dealt + necrotic, field="PoisonDPS", factor=per_fill))
         mods = base(0.0) + [tag({"kind": "SkillData", "skill": PLAGUE_BEARER, "key": "cooldown",
                                  "value": _round(max(cap / fill, use_time) * (nova.cooldown_recovery or 1.0))}), added]
         if area:
             mods.append(tag(line("1% more Area of Effect", area, skill=PLAGUE_BEARER)))
         refill = cap / fill
         return mods, [{
-            "label": label, "value": f"+{dealt:,.1f} DPS ({uses:.3f} a second of {cap:,.0f}, unscalable)",
+            "label": label, "value": (f"+{dealt + necrotic:,.1f} DPS ({uses:.3f} a second of {cap:,.0f}, unscalable: "
+                                      f"hit {dealt:,.1f}, Necrotic Poison {necrotic:,.1f})"),
             "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
             "basis": (f"1.0 (1.0.0 line 1063): stores {gain:.1%} of the main skill's Poison damage on the boss (PoB's "
                       f"{poison_dps:,.0f} a second, after its resistance), {fill:,.0f} a second, up to {cap:,.0f} (6% and "
@@ -17840,8 +17858,11 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
                       + (", cast at the target)" if at_target else f", the boss {distance:.1f} m away)")
                       + f". Unscalable: the stored amount is the hit, no modifier of the build scales it; through the "
                         f"boss's {armour:,.0f} Armour (x{1 - cut:.3f}; without Armour, UNVERIFIED whether it applies: "
-                        f"+{uses * cap:,.1f} DPS). Not counted: the nova's Necrotic Poison (1.0, MECH-A's mechanic), "
-                        "other skills' Poisons"),
+                        f"+{uses * cap * hit_taken:,.1f} DPS) and the boss's damage taken (x{hit_taken:.3f} on the hit, "
+                        f"x{poison_taken:.3f} on the Poison: R101-56, 'unscalable' blocks your modifiers, not the boss's; "
+                        f"row without them +{uses * cap * (1 - cut):,.1f}). Its Necrotic Poison: {necrotic_how}, "
+                        f"x{poison_taken:.3f} (every nova Poisons, on the hit before Armour: RE-CHECK at 1.0; row without "
+                        f"it +{dealt:,.1f}). Not counted: other skills' Poisons"),
             "play": f"keep Plague Bearer active and release it each time it is full (about every "
                     f"{max(refill, use_time):.1f} s)" + ("" if at_target else ", next to the boss")}]
     # (the refill as the nova's cooldown, so the press model presses it as it fills and charges its own cast time; x its

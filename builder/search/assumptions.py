@@ -3595,6 +3595,23 @@ def warcried_model(build: Build, texts: list[str]) -> tuple[list[dict], list[dic
         "confidence": "MEDIUM (uses on cooldown; LOW where marked)"}]
 
 
+PLAGUE_TAKEN_KINDS = {  # (MECHB118, R101-56) the boss's damage-taken mods for Plague Bearer's nova hit and its Poison
+    "hit": {"names": ["DamageTaken", "DamageTakenWhenHit", "PhysicalDamageTaken"], "flags": ["Hit", "Area", "Spell"],
+            "keywords": ["Hit", "Spell"]},
+    "poison": {"names": ["DamageTaken", "DamageTakenOverTime", "ChaosDamageTaken", "ChaosDamageTakenOverTime"],
+               "flags": ["Dot"], "keywords": ["Poison", "ChaosDot"]},
+}
+
+
+def plague_taken(build: Build) -> tuple[float, float]:
+    """(MECHB118, R101-56) (the boss's damage-taken multiplier on Plague Bearer's nova hit, on its Poison): the bridge's
+    enemyTaken over the boss's own mods; (1, 1) when it reads nothing."""
+    got = build.call("enemyTaken", kinds=PLAGUE_TAKEN_KINDS)
+    if not got.get("found"):
+        return 1.0, 1.0
+    return number(got.get("hit")) or 1.0, number(got.get("poison")) or 1.0
+
+
 def undead_floor(build: Build, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
     """(MECHB118, R101-35) models.undead_floor_model's inputs from the build: the belt's line, the Undead Reviving
     minions, their boss drains (build.minion_boss_kills) and Lives (build.minion_lives), and the equipped Life flask's
@@ -14496,7 +14513,9 @@ class Assumptions:
         return models.plague_bearer_model(models.Skill.of(buff), nova_skill, poison, group=buff["group"], radius=radius,
                                           area_in=area_in, distance=distance, boss_radius=boss_radius,
                                           at_target=at_target, forbidden=set(build.ctx.request.forbid_ledger_entries),
-                                          boss_armour=number(build.call("getConfig")["input"].get("enemyArmour")))
+                                          boss_armour=number(build.call("getConfig")["input"].get("enemyArmour")),
+                                          taken=plague_taken(build),  # (MECHB118, R101-56: the boss's damage taken)
+                                          chaos_resist=number(build.call("getConfig")["input"].get("enemyChaosResist")))
 
     def vine_plant(self, main: str | None) -> tuple[list[dict], list[dict]]:
         """(GEM46, R63-2) Vine Arrow's plant Poisoned by the build's clouds (models.vine_plant_model): Vine Arrow's plants

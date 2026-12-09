@@ -114,9 +114,16 @@ def test_plague_bearer_1_0_unscalable_hit_beside_pob(monkeypatch):
     cut = 8000 / (8000 + 10 * cap)
     added = next(m for m in mods if m.get("kind") == "Derived")
     assert added["fn"] == models.ADDED_FN and added["args"]["field"] == "PoisonDPS"
-    assert added["args"]["factor"] == pytest.approx(0.06 * (1 - cut))
-    assert models.added_total(mods) == pytest.approx(600 * (1 - cut), rel=1e-3)
+    poison = models.POISON_MAGNITUDE * models.conditions_ailment_seconds("Poison")  # (its Necrotic Poison, MECH147)
+    assert added["args"]["factor"] == pytest.approx(0.06 * ((1 - cut) + poison))
+    assert models.added_total(mods) == pytest.approx(600 * ((1 - cut) + poison), rel=1e-3)
     assert "Unscalable" in notes[0]["basis"] and "Necrotic Poison" in notes[0]["basis"]
+    # (RESEARCH101 R101-56: the boss's damage taken still applies; its Chaos resistance cuts the Poison)
+    mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=2.0, boss_radius=1.0,
+                                             boss_armour=8000.0, taken=(1.25, 1.1), chaos_resist=20.0)
+    added = next(m for m in mods if m.get("kind") == "Derived")
+    assert added["args"]["factor"] == pytest.approx(0.06 * ((1 - cut) * 1.25 + poison * 0.8 * 1.1))
+    assert "x1.250 on the hit" in notes[0]["basis"] and "RE-CHECK at 1.0" in notes[0]["basis"]
 
 
 def test_plague_bearer_1_0_capped_by_cast_time_is_fixed(monkeypatch):
@@ -124,7 +131,8 @@ def test_plague_bearer_1_0_capped_by_cast_time_is_fixed(monkeypatch):
     buff, nova = _plague(cap=100.0)
     mods, _ = models.plague_bearer_model(buff, nova, 1e6, radius=1.8, distance=1.0)
     added = next(m for m in mods if m.get("kind") == "Derived")
-    assert "fixed" in added["args"] and models.added_total(mods) == pytest.approx(150.0, rel=1e-3)  # (one 150 a second)
+    poison = models.POISON_MAGNITUDE * models.conditions_ailment_seconds("Poison")
+    assert "fixed" in added["args"] and models.added_total(mods) == pytest.approx(150.0 * (1 + poison), rel=1e-3)
     mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=6.0, boss_radius=1.0)
     assert models.added_total(mods) == 0 and "out of reach" in notes[0]["value"]
 
