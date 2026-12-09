@@ -71,9 +71,12 @@ def test_cast_on_minion_death_from_the_named_minion():
     skills = [sk("Skeletal Warrior", 1, summon={"limit": 3}), sk("Cast on Minion Death", 2, energy=True),
               sk("Bone Blast", 2, spell=True, triggered=True)]
     assert involvement.classify("Skeletal Warrior", skills)["Bone Blast"][0] == 1.0
-    skills.append(sk("Skeletal Sniper", 3, summon={"limit": 3}))
+    skills.append(sk("Skeletal Sniper", 3, summon={"limit": 1}))
     w = involvement.classify("Skeletal Warrior", skills)
-    assert w["Bone Blast"][0] == pytest.approx(0.5) and "LOW" in w["Bone Blast"][1]
+    assert w["Bone Blast"][0] == pytest.approx(0.75) and "LOW" in w["Bone Blast"][1]
+    # temporary minions expire, they aren't Killed: they take no part
+    skills.append(sk("Raging Spirits", 4, summon={"limit": 10, "duration": 8}))
+    assert involvement.classify("Skeletal Warrior", skills)["Bone Blast"][0] == pytest.approx(0.75)
     # a main that makes no minions: none of it
     assert involvement.classify("Spark", skills + [sk("Spark", 4, spell=True)])["Bone Blast"][0] == 0.0
 

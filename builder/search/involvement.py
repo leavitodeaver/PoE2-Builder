@@ -16,8 +16,8 @@ named main is involved in, with the reason:
     Thundergod's Wrath / Fire Spell on Hit "melee hit", Spellslinger "cast", Reaper's Invocation "melee kill"): the
     main's part of the skills that can feed it (models.feeder_fits), weighted by their own Full DPS (a proxy for their
     share of the hits / crits / casts: LOW-MEDIUM, said in the row); 0 when the main can't feed that kind;
-  - from your minions dying (Cast on Minion Death): the main's part when it summons minions, an even split over the
-    build's minion skills (LOW: the deaths aren't read by source);
+  - from your minions dying (Cast on Minion Death): the main's part of the build's Persistent minions by their limits
+    (models.minion_deaths counts those; LOW-MEDIUM: the deaths aren't read by source);
   - from anything else (Cast on Dodge: your rolls; Cast on Block; Cast on Charm Use; Barrier Invocation: Energy Shield
     lost; a meta kind not in META_GEMS): 0, its impetus isn't the main;
   - when the MAIN IS the meta gem (or a totem / the group's leader), its group's skills are the main's: 1;
@@ -98,7 +98,11 @@ def classify(main: str, skills: Iterable[Any], group_gems: dict[int, list[str]] 
     # the skills that can feed a meta: used by you (not triggered, not a meta, not a totem's), outside every meta group
     users = [s for s in skills if _attr(s, "group") not in metas and not _attr(s, "triggered")
              and not _attr(s, "energy") and not _attr(s, "by_totem")]
-    minion_skills = sorted({_attr(s, "name") for s in skills if _attr(s, "summon") is not None})
+    persistent: dict[str, float] = {}  # {minion skill: its Persistent minions' limit} (no duration: Killed, not expiring)
+    for s in skills:
+        summon = _attr(s, "summon")
+        if isinstance(summon, dict) and summon.get("persistent", True) and not summon.get("duration"):
+            persistent[_attr(s, "name")] = persistent.get(_attr(s, "name"), 0.0) + float(summon.get("limit") or 0.0)
     # the states the main's group builds, for its payoffs
     built: dict[str, tuple[int, str]] = {}
     main_gem_names = [g for grp in main_groups for g in group_gems.get(grp, [])] or [_attr(s, "name") for s in mains]
@@ -136,12 +140,15 @@ def classify(main: str, skills: Iterable[Any], group_gems: dict[int, list[str]] 
                                    f"{len(feeders)} skill{'s' if len(feeders) > 1 else ''} that feed it ({part:.0%}, "
                                    "by their own DPS: LOW-MEDIUM)")
             elif kind == MINION_DEATH:
-                ours = [m for m in minion_skills if is_main(main, m)]
-                part = len(ours) / len(minion_skills) if ours and minion_skills else 0.0
+                # (its Energy: your Persistent minions Killed, models.META_GEMS' note; models.minion_deaths counts the
+                # reviving Persistent ones: the main's part of them by their limits)
+                ours = [m for m in persistent if is_main(main, m)]
+                total = sum(persistent.values())
+                part = (sum(persistent[m] for m in ours) / total if total > 0 else len(ours) / len(persistent))                     if ours else 0.0
                 found = (part, f"triggered by {meta} on minion deaths: the main skill's part of the build's "
-                               f"{len(minion_skills)} minion skill{'s' if len(minion_skills) != 1 else ''} "
-                               f"({part:.0%}, an even split: LOW)" if ours else
-                               f"triggered by {meta} on minion deaths, and the main skill makes no minions")
+                               f"{total:g} Persistent minions ({part:.0%}, by their limits; deaths aren't read by "
+                               "source: LOW-MEDIUM)" if ours else
+                               f"triggered by {meta} on minion deaths, and the main skill makes no Persistent minions")
             else:
                 found = (0.0, f"triggered by {meta}: its impetus ({kind or 'not read'}) isn't the main skill")
         else:
