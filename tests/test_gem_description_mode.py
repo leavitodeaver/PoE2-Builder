@@ -449,6 +449,10 @@ def test_uhtreds_rite_gives_overflowing_chalice_at_its_uptime():
     # (on cooldown: always up, capped at 100%)
     mods, _ = models.uhtred_rite_model([skill], {}, None, {2: {"name": "Shield Wall", "speed": 0.3, "cooldown": 4.0}})
     assert {m["name"]: m["value"] for m in mods}["LifeFlaskChargesGenerated"] == pytest.approx(2.0)
+    # (MECHD25) "when used": a triggered skill is never used (KeywordPopups Trigger), so it grants no Chalice
+    mods, notes = models.uhtred_rite_model([skill], {}, None, {2: {"name": "Shield Wall", "speed": 0.3, "cooldown": 4.0,
+                                                                   "triggered": True}})
+    assert mods == [] and notes[0]["value"] == 0 and "triggered" in notes[0]["basis"]
 
 
 def test_primal_strikes_combo_adds_its_spirits_on_a_shocked_boss_only():

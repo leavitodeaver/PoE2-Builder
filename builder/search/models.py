@@ -11545,7 +11545,12 @@ def uhtred_rite_model(skills: list[Skill], stats: dict, main: Skill | None, grou
             continue
         done.add(s.name)
         cooldown = number(s.cooldown) / (s.cooldown_recovery or 1.0)
-        rate, how = _skill_rate(s, stats, main, groups)
+        if s.triggered or (groups.get(s.group) or {}).get("triggered"):
+            # (MECHD25, an OVERCOUNT before: PoB's trigger rate) "grant Overflowing Chalice when used", and "Triggering
+            # a Skill does not count as using it" (checked: KeywordPopups Trigger; tempest_use_rate's note)
+            rate, how = 0.0, "triggered, so never used (KeywordPopups Trigger):"
+        else:
+            rate, how = _skill_rate(s, stats, main, groups)
         seconds = per * cooldown
         uptime += rate * seconds
         parts.append(f"{s.name} ({how} {rate:.3g}/s, {cooldown:.2f} s cooldown: the buff {seconds:.2f} s a use)")
