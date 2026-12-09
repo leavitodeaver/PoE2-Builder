@@ -1873,9 +1873,10 @@ def test_life_sacrificed_on_use_is_counted_a_second():
     assert models.SACRIFICE_STAT in models.gem_stat_support_stats()
 
 
-def test_ravenous_swarm_and_hollow_focus_follow_their_repeat_interval():
+def test_ravenous_swarm_and_hollow_focus_follow_their_repeat_interval(monkeypatch):
     """GEM30 (R39-13): swarms alive min(3, D / I), I = 6 s / Cooldown Recovery, none beyond the swarms' reach; Hollow
     Focus's shockwaves at most one a bell, min(1 / I, PoB's rate), 0 out of reach."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     swarm = Skill(name="Ravenous Swarm", cooldown_recovery=1.0, summon={"duration": 9.8},
                   level_stats={models.REPEAT_STAT: 6000, models.SWARM_MAX_STAT: 3, models.SWARM_RADIUS_STAT: 40})
     melee = Skill(name="Boneshatter", melee=True, attack=True)

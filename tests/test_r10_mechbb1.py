@@ -467,3 +467,28 @@ def test_1070_galvanic_orb_lasts_8_s(rules10):
 def test_1070_the_05_path(rules05):
     assert models.galvanic_orb_uptime(0.65, 1.0) == pytest.approx(6.0 / (0.65 + 1.0 + 6.0))
 
+# ---- 1.0.0 line 982: Ravenous Swarm's swarms no longer expire and attack 40% faster ----
+
+def _swarm(duration):
+    from builder.search.models import Skill
+
+    return Skill(name="Ravenous Swarm", cooldown_recovery=1.0, summon={"duration": duration},
+                 level_stats={models.REPEAT_STAT: 6000, models.SWARM_MAX_STAT: 3, models.SWARM_RADIUS_STAT: 40})
+
+
+def test_982_all_swarms_alive_and_faster_on_05_data(rules10):
+    from builder.search.models import Skill
+
+    melee = Skill(name="Boneshatter", melee=True, attack=True)
+    mods, notes = models.repeat_interval_model([_swarm(9.8)], melee, {}, {})
+    assert mods[0]["name"] == "Speed" and mods[0]["value"] == 40.0 and mods[0].get("minion")
+    assert notes[0]["value"] == "x3.00" and "982" in notes[0]["basis"]
+    mods, notes = models.repeat_interval_model([_swarm(0.0)], melee, {}, {})  # (1.0 data: no duration, PoB's speed)
+    assert len(mods) == 1 and notes[0]["value"] == "x3.00"
+
+
+def test_982_the_05_path(rules05):
+    from builder.search.models import Skill
+
+    mods, notes = models.repeat_interval_model([_swarm(9.8)], Skill(name="Boneshatter", melee=True, attack=True), {}, {})
+    assert len(mods) == 1 and notes[0]["value"] == "x1.63"

@@ -9534,6 +9534,11 @@ SWARM_MAX_STAT = "ravenous_swarm_maximum_swarm_count"
 SWARM_RADIUS_STAT = "active_skill_base_area_of_effect_radius"
 REPEAT_ENTRY = "model-gem30-repeat-interval-skills"
 BELL_SPAWN_METRES, BELL_WAVE_METRES = 3.0, 2.3  # (R39-13: bells within 3 m of you; the shockwave's 2.3 m radius)
+# 1.0 (R10 MECHBB1; 1.0.0 line 982, an UNDERCOUNT before: "Ravenous Swarm: Swarms now attack 40% faster, and no longer
+# expire after a Duration"): the swarms alive are the cap (min(cap, D / I) without D; the ramp-up to it at the fight's
+# start not counted, as before); while PoB's data is 0.5's (the swarms still carry a duration) the 40% faster attacks as
+# a minion Speed MORE on the skill (SWARM_ATTACK_MORE_1_0; "faster" read as more, MEDIUM). 1.0 data (no duration): PoB's.
+SWARM_ATTACK_MORE_1_0 = 40.0
 
 
 def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, config: dict | None = None,
@@ -9565,6 +9570,11 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
             duration = number((skill.summon or {}).get("duration"))
             reach = number(skill.level_stats.get(SWARM_RADIUS_STAT)) / 10
             alive = min(cap, duration / interval) if duration > 0 else 1.0
+            if rules10.on():  # (R10 MECHBB1, line 982: no expiry, so the cap; 0.5 data: the 40% faster attacks)
+                alive = cap
+                if duration > 0 and (reach <= 0 or metres <= reach + radius):
+                    mods.append(raw_mod("Speed", "MORE", SWARM_ATTACK_MORE_1_0, skill.name, minion=True,
+                                        tag="RavenousSwarm10"))
             near = reach <= 0 or metres <= reach + radius
             factor = alive if near else 0.0
             mods.append(line("Minions deal 1% more Damage", 100 * (factor - 1), skill=skill.name))
@@ -9573,7 +9583,11 @@ def repeat_interval_model(skills: list[Skill], main: Skill | None, stats: dict, 
                 "confidence": "MEDIUM", "entry": REPEAT_ENTRY,
                 "basis": (f"a swarm every {base:g} s / {recovery:.2f} Cooldown Recovery = {interval:.2f} s, each living "
                           f"{duration:.2f} s, at most {cap:g}: min({cap:g}, {duration:.2f} / {interval:.2f}) = {alive:.2f} "
-                          f"alive (R39-13; PoB scores one)" + ("" if near else
+                          f"alive (R39-13; PoB scores one)"
+                          + (f"; 1.0 (1.0.0 line 982): swarms no longer expire, so all {cap:g} are alive"
+                             + (f", and attack {SWARM_ATTACK_MORE_1_0:g}% faster (PoB's data still 0.5's)" if duration > 0
+                                else "") if rules10.on() else "")
+                          + ("" if near else
                           f"; but they attack only within {reach:g} m of you and the boss is {metres:g} m away ({where}, "
                           f"its radius {radius:g} m): none hits it") + ". The ramp-up at the fight's start not counted"),
                 "play": (f"{skill.name}: stay within {reach:g} m of the boss so the swarms attack it; Cooldown Recovery "
