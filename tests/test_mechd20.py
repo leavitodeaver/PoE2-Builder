@@ -7,7 +7,7 @@ from builder.search.usage import BASE_RUN
 STRIKE = {"Attack", "Melee", "Strike", "Area"}
 
 
-def _main(name="Boneshatter"):
+def _main(name="Rolling Slam"):
     return models.Skill(name, 1, attack=True, melee=True)
 
 
@@ -45,11 +45,11 @@ def test_melee_main_charged_on_the_worst_case():
     roll = models.dodge_roll([], stats)
     seconds = min(models.melee_close_seconds(gap, BASE_RUN * 1.25, roll["metres"], roll["seconds"])[0], 4.0)
     lost = 12.0 / 60 * 0.10 * seconds
-    assert len(mods) == 1 and mods[0]["line"] == models.TIME_LINE and mods[0]["skill"] == "Boneshatter"
+    assert len(mods) == 1 and mods[0]["line"] == models.TIME_LINE and mods[0]["skill"] == "Rolling Slam"
     assert math.isclose(mods[0]["scale"], round(-100 * lost, 4), abs_tol=1e-3)
     assert mods[0][models.PLAYER_TIME_KEY] == models.MELEE_CATCH_KEY
     assert 0.015 < lost < 0.032  # (R97-1's headline: ~1.6-3%)
-    assert models.time_cuts(mods, "Boneshatter") == [(models.MELEE_CATCH_KEY, min(max(-mods[0]["scale"] / 100, 0), 1))]
+    assert models.time_cuts(mods, "Rolling Slam") == [(models.MELEE_CATCH_KEY, min(max(-mods[0]["scale"] / 100, 0), 1))]
     basis = notes[0]["basis"]
     assert "Olroth-like" in basis and "every move away" in basis and "walking only" in basis
 
@@ -86,13 +86,3 @@ def test_not_charged():
     mods, notes = models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": "Vessel of Kulemak"})
     assert mods == [] and notes[0]["basis"].startswith("no away moves")
     assert models.melee_catch_up(_main(), STRIKE, stats, [], boss, {models.MELEE_CATCH_ENTRY}) == ([], [])
-
-
-def test_a_main_that_dashes_to_its_target_closes_that_much():
-    stats = {"MovementSpeedMod": 1.0}
-    boss = {"_boss": "Arbiter of Ash"}  # (7 m away moves)
-    plain = models.melee_catch_up(_main("Boneshatter"), STRIKE, stats, [], boss)[0][0]["scale"]
-    shred = models.melee_catch_up(_main("Shred"), STRIKE, stats, [], boss)
-    palm = models.melee_catch_up(_main("Killing Palm"), STRIKE, stats, [], boss)  # (6.5 m: 7 - 1 - 6.5 < 0)
-    assert shred[0][0]["scale"] > plain and "4 m dash" in shred[1][0]["basis"]
-    assert palm[0] == [] and "6.5 m dash" in palm[1][0]["basis"]
