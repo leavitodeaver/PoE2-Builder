@@ -11014,6 +11014,24 @@ ENEMY_FULL_LIFE_SUPPORTS = frozenset({"SupportAmbushPlayer", "SupportFirstBloodP
                                       "SupportHeightenedAccuracyPlayerTwo", "SupportOpeningMovePlayer",
                                       "SupportIntenseAgonyPlayer"})
 ENEMY_FULL_LIFE_VAR = "conditionEnemyFullLife"
+# Opening Blows (R10 MECH146, 1.0.0 line 546, NEW): "A Hit is considered an Opening Blow if the enemy hit is above a certain
+# life threshold (before the damage of the Hit is applied) ... Unique at 95%" (e.g. Marohi Erqi's "Opening Blows Heavy
+# Stun enemies"). For a build whose readers are Opening Blow lines the boss's window is its shield phase plus the first
+# 5% of its Life (opening_blow_share); PoB 1.0's condition for it isn't known (UNVERIFIED: the Full Life box is probed for
+# its DPS, as for Full Life lines). A build with plain Full Life readers too keeps the Full Life window (the lower).
+# A Bleed / Poison bypassing the shield takes Life from its first one: then the Full Life window's cut is kept (lower).
+OPENING_BLOW_TEXT = re.compile(r"\bOpening Blows?\b", re.I)
+OPENING_BLOW_UNIQUE_10 = 0.05  # (the Life above 95%)
+
+
+def opening_blow_share(shield: float, ratio: float, top: float = OPENING_BLOW_UNIQUE_10) -> float:
+    """Share of the fight's time a Unique boss takes Opening Blows: its shield (`shield` of the pool) and the `top` of its
+    Life at the box-on DPS, the rest at the box-off DPS (`ratio` = off / on)."""
+    shield = min(max(shield, 0.0), 1.0)
+    ratio = min(max(ratio, 0.0), 1.0)
+    inside = (shield + top * (1.0 - shield)) * ratio
+    rest = (1.0 - top) * (1.0 - shield)
+    return inside / (inside + rest) if inside > 0 else 0.0
 # (MECH97; GEM29's routing) The skills that "Freeze enemies that are Primed for Freeze" (has_freeze_cull; checked: every
 # game table row holding it, game 26650308: GrantedEffectStatSets WolfArcticHowlPlayer, WaveOfFrostPlayer,
 # ShatteringConcoctionPlayer only; has_freeze_cull_from_freezing_mark has no Mods / passive / skill row; poe2db NOT
@@ -15652,17 +15670,22 @@ class Conditions:
         """(MECH97) the build has a line or a support that PoB reads under the boss's Full Life (ENEMY_FULL_LIFE_*)."""
         if any(ENEMY_FULL_LIFE_TEXT.search(t) for t in texts):
             return True
+        if rules10.on() and any(OPENING_BLOW_TEXT.search(t) for t in texts):  # (R10 MECH146, 1.0.0 line 546)
+            return True
         known = self.build.ctx.gems
         return any((known.get(name) or {}).get("grantedEffectId") in ENEMY_FULL_LIFE_SUPPORTS for name in gems)
 
-    def _enemy_full_life(self) -> tuple[float, str]:
+    def _enemy_full_life(self, texts: list[str] | None = None) -> tuple[float, str]:
         """(MECH97) (share of the fight's time the boss is on Full Life, how): enemy_full_life_share of the request
         boss's Energy Shield share and PoB's Full DPS with the box off over on (probed, the box put back after)."""
         from builder.search import bosses
 
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         shield = 1.0 - bosses.life_share_of_pool(boss)
-        if shield <= 0:
+        texts = list(texts or []) if rules10.on() else []  # (the build's lines, from evidence)
+        opening = (any(OPENING_BLOW_TEXT.search(t) for t in texts)
+                   and not any(ENEMY_FULL_LIFE_TEXT.search(t) for t in texts))  # (OPENING_BLOW_TEXT's note)
+        if shield <= 0 and not opening:
             return 0.0, f"{boss} has no Energy Shield, so it's on Full Life only before your first hit: 0"
         saved = self.build.call("getConfig")["input"].get(ENEMY_FULL_LIFE_VAR)
         try:
@@ -15682,6 +15705,11 @@ class Conditions:
         inflict = 1.0 - (1.0 - chances[0]) * (1.0 - chances[1])
         ailments = inflict * models.hits_per_second(read)
         share, cut = enemy_full_life_window(shield, off / on, chaos, ailments, bosses.PRESETS[boss].life, on)
+        if opening and ailments <= 0:  # (R10 MECH146, 1.0.0 line 546: Opening Blows above 95% of a Unique's Life)
+            share = opening_blow_share(shield, off / on / (1.0 + chaos))
+            cut = (f"Opening Blows land while it is above {1 - OPENING_BLOW_UNIQUE_10:.0%} of its Life (a Unique; 1.0.0 "
+                   f"line 546): its shield and the top {OPENING_BLOW_UNIQUE_10:.0%} of its Life"
+                   + (f"; {cut}" if cut else ""))
         return share, (f"{boss}'s Energy Shield is {shield:.1%} of its pool and is taken before its Life, so its Life "
                        f"stays full while you strip it; Full DPS {on:,.0f} then, {off:,.0f} after"
                        + (f"; {cut}" if cut else "") + f", so {share:.1%} of the fight's time (its shield taken not to "
@@ -17224,7 +17252,7 @@ class Conditions:
         if any(REVEAL_WEAKNESS.match(t.strip()) for t in texts):  # (MECH78, MC-1: its share of the fight's time)
             stats["_open_weakness"] = self._open_weakness(texts)
         if self._full_life_readers(texts, gem_types):  # (MECH97: the boss on Full Life while its shield goes)
-            stats["_enemy_full_life"] = self._enemy_full_life()
+            stats["_enemy_full_life"] = self._enemy_full_life(texts)
         if _ground_shocked(stats)[0] >= MIN_UPTIME:  # its Shock's magnitude (ground_shock_magnitude)
             stats["_sg_magnitude"] = self.build.call("shockMagnitude")
             # (MECH102: the main skill's own Shock magnitude, for the strongest-Shock box, _shock_effect)

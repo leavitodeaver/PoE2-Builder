@@ -386,3 +386,17 @@ def test_herald_of_plague_under_1_0_keeps_one_a_kill_and_rows_every_poison(monke
     assert "1.0.0 line 1061" in notes[0]["basis"] and f"+{every:,.1f}" in notes[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "line 1061" not in models.herald_of_plague_model(found, stats)[1][0]["basis"]
+
+
+def test_opening_blows_cover_a_uniques_shield_and_the_top_5_percent_of_its_life():
+    """1.0.0 line 546: an Opening Blow is a hit on a Unique above 95% of its Life."""
+    from builder.search import conditions as c
+
+    # no shield, box-on DPS = box-off: 5% of the pool, 5% of the time
+    assert c.opening_blow_share(0.0, 1.0) == pytest.approx(0.05)
+    # box doubles the DPS (ratio 0.5): 0.025 / (0.025 + 0.95)
+    assert c.opening_blow_share(0.0, 0.5) == pytest.approx(0.025 / 0.975)
+    # a 20% shield: (0.2 + 0.04) / 1 at ratio 1
+    assert c.opening_blow_share(0.2, 1.0) == pytest.approx(0.24)
+    assert c.opening_blow_share(0.2, 1.0) > c.enemy_full_life_share(0.2, 1.0)
+    assert c.OPENING_BLOW_TEXT.search("Opening Blows Heavy Stun enemies")
