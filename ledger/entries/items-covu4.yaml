@@ -1,10 +1,9 @@
 # COVU4 (the affix / unique coverage lane after COVU3, 5 Dec 2026; THE USER ~12:35: "we're supposed to be constantly
 # adding in the mechanics PoB can't/won't"). Each entry: the template it closes, how, and its evidence.
 
-# (pending_hook: not ACTIVE, so the lines stay open until the one-line hook named in its notes is wired)
 - id: model-covu4-sine-aequo-split-mountain-line
   title: 'Sine Aequo as Way of the Stonefist transforms it, "(25-35)% Surpassing chance per enemy Power to gain / Mountain''s Teachings on Immobilising an enemy if / you have the Way of the Mountain Ascendancy Passive Skill" (PoB''s three fragments joined by models.join_split_lines for Way of the Mountain''s model)'
-  kind: pob_gap
+  kind: model
   model: charges
   match: '^(?:(?:\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% Surpassing chance per (?:enemy|target) Power to gain|Mountain''s Teachings on Immobilising an? (?:enemy|target) if)$'
   replace: []
@@ -20,13 +19,13 @@
     asks). models.join_split_lines adds each run of fragments, joined, to the texts (fragments kept). The third
     fragment is matched by COV66's way-of-the-mountain entry (TRAIN 168), which says the same reader reads it: true only
     once this hook is in. WAITS one line (routed): in Assumptions where Way of the Mountain's texts are built
-    (assumptions.py ~5651 on TRAIN 168) `texts = models.join_split_lines([e["text"] for e in source_lines])`. Until
-    then pending_hook (the lines stay open).
+    (assumptions.py ~5651 on TRAIN 168) `texts = models.join_split_lines([e["text"] for e in source_lines])`. Wired by COV76 (9 Dec 2026):
+    Assumptions builds mountain_texts = join_split_lines(texts) for the MOUNTAIN_GAIN gate and mountain_model only.
   sources: ["builder/search/models.py (SPLIT_LINES, join_split_lines)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:5415",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/stat_descriptions.lua:118520",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:3598", "builder/data/stonefist_uniques.json (Sine Aequo)"]
-  status: pending_hook
+  status: proposed
 
 # (the alternate-quality readers: hooks wired by COV76, 8 Dec; ACTIVE)
 - id: model-covu4-alt-quality-keep-infusion

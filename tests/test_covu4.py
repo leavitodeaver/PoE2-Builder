@@ -22,15 +22,15 @@ def test_sine_aequo_fragments_joined():
         assert models.MOUNTAIN_GAIN.match(JOINED)
 
 
-def test_sine_aequo_entry_waits_its_hook():
+def test_sine_aequo_entry_is_active_once_its_hook_is_wired():
     import re
     from pathlib import Path
 
     import yaml
-    assert all(e.id != "model-covu4-sine-aequo-split-mountain-line" for e in entries())  # (pending_hook: not ACTIVE)
+    assert any(e.id == "model-covu4-sine-aequo-split-mountain-line" for e in entries())  # (COV76 wired the hook)
     raw = yaml.safe_load(Path(__file__).parents[1].joinpath("ledger/entries/items-covu4.yaml").read_text(encoding="utf-8"))
     entry = {e["id"]: e for e in raw}["model-covu4-sine-aequo-split-mountain-line"]
-    assert entry["status"] == "pending_hook"
+    assert entry["status"] == "proposed"
     pat = re.compile(entry["match"], re.I)
     assert pat.match("(25-35)% Surpassing chance per enemy Power to gain") and pat.match(SINE_AEQUO[0])
     assert pat.match(SINE_AEQUO[1]) and not pat.match(JOINED)
@@ -88,3 +88,14 @@ def test_cov76_alternate_quality_glory_keep_is_read_by_the_glory_plan():
     assert "alternate quality's 50% chance not to consume Glory" in kept[1] and "10 Glory needed a use" in kept[1]
     assert kept[0] > bare[0] and "alternate quality" not in bare[1]
 
+
+
+def test_cov76_the_mountain_readers_see_sine_aequos_joined_line():
+    """COV76 wires COVU4's hook (Assumptions: mountain_texts = join_split_lines(texts)): with Way of the Mountain's own
+    line, the item's three fragments add their 30% to the chance; the fragments alone match nothing."""
+    notable = ("100% Surpassing chance per enemy Power to gain Mountain's Teachings on Immobilising an enemy, up to a "
+               "maximum of 30")
+    texts = [notable, *SINE_AEQUO]
+    assert models.mountain_chance(texts) == (100.0, 30)
+    assert models.mountain_chance(models.join_split_lines(texts)) == (130.0, 30)
+    assert not any(models.MOUNTAIN_GAIN.match(t) for t in SINE_AEQUO)

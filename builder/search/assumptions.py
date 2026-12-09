@@ -7705,7 +7705,9 @@ class Assumptions:
         main_types = set(skill_types_of(build.ctx, name)) if main is not None else set()  # (SEARCH40: skill_types)
         hand_mods, hand_notes = models.guided_hand_model(inputs, source_lines, stats, main, slam="Slam" in main_types)
         texts = [e["text"] for e in source_lines]
-        if models.MOUNTAIN_ENTRY not in forbidden and any(models.MOUNTAIN_GAIN.match(t.strip()) for t in texts):
+        # (COV76, COVU4's hook) Sine Aequo's Stonefist line comes as three fragments: joined for the Mountain readers only
+        mountain_texts = models.join_split_lines(texts)
+        if models.MOUNTAIN_ENTRY not in forbidden and any(models.MOUNTAIN_GAIN.match(t.strip()) for t in mountain_texts):
             # (MECHC73; COV64's routed item) Way of the Mountain's Teachings: models.mountain_model's note
             from builder.search import boss_hits as mountain_hits
 
@@ -7713,7 +7715,7 @@ class Assumptions:
             from builder.search import bank as mountain_bank  # (BANK1: models.mountain_first_gap's note)
 
             mountain_mods, mountain_notes = models.mountain_model(
-                texts, {**stats, "_fight_on": mountain_bank.fight_on(build, stats)}, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
+                mountain_texts, {**stats, "_fight_on": mountain_bank.fight_on(build, stats)}, main, (power, "the boss's Power with the build's Power lines (models.power_of)"),
                 (landed, f"{landed:.2f}/s, the scored boss's cadence (boss_hits.landing_hits)"))
             hand_mods, hand_notes = hand_mods + mountain_mods, hand_notes + mountain_notes
         if models.BOON_ENTRY not in forbidden and any(models.BOON_LINE.match(t.strip()) for t in texts):
