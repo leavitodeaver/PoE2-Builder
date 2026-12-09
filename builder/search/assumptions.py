@@ -3335,15 +3335,24 @@ def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill
         melee = any(s.melee for s in group) or bool(skill is not None and skill.melee)
         place = {"melee": melee, "range": models.TOTEM_MELEE_REACH if melee else 30.0}
         catch = None if melee else models.TOTEM_NEAR_YOU
-        rate, how = boss_kills(defence, life, 0.0, place, skill_name, name, slow, catch=catch, player=player,
-                               split=split, minion=False)  # (MECHB112: a totem, not a minion)
+        # (COV78: its regeneration, models.totem_regen_percent; it was 0) Cirel's from its own skill's or group's supports
+        support = max(([*group, *([skill] if skill else [])]), default=None,
+                      key=lambda s: models.number(s.support_stats.get(models.GREATWOOD_REGEN_STAT)))
+        pct, regen_how = models.totem_regen_percent(texts, up, support.support_stats if support else None)
+        rate, how = boss_kills(defence, life, life * pct / 100, place, skill_name, name, slow, catch=catch,
+                               player=player, split=split, minion=False)  # (MECHB112: a totem, not a minion)
+        if pct > 0:
+            plain = boss_kills(defence, life, 0.0, place, skill_name, name, slow, catch=catch, player=player,
+                               split=split, minion=False)[0]
+            life_how += f"; regenerating {regen_how} ({plain:.4f} deaths a second without it)"
         # (MECHB114, models.SPLINTER_LIFE_STAT's note) Splinter Totem: each stage's smaller Life, weighted by its time
         stages = next((models.splinter_life_stages(s.support_stats) for s in [*group, *([skill] if skill else [])]
                        if models.number(s.support_stats.get(models.TOTEM_SPLINTER_STAT)) > 0), [])
         if stages and models.TOTEM_SPLINTER_LIFE:
             whole = rate
-            rate = sum(share * boss_kills(defence, life * more, 0.0, place, skill_name, name, slow, catch=catch,
-                                          player=player, split=split, minion=False)[0] for more, share in stages)
+            rate = sum(share * boss_kills(defence, life * more, life * more * pct / 100, place, skill_name, name, slow,
+                                          catch=catch, player=player, split=split, minion=False)[0]
+                       for more, share in stages)
             how = (f"{how}; Splinter Totem: its splinters' Life x" + " / x".join(f"{m:.2f}" for m, _ in stages)
                    + " (" + " / ".join(f"{sh:.0%}" for _, sh in stages) + f" of the time): {rate:.4f} a second "
                    f"(every splinter at the placed totem's Life, PoB's: {whole:.4f})")
@@ -13669,7 +13678,8 @@ class Assumptions:
             *models.curse_gem_names(getattr(getattr(self.build, "ctx", None), "gems", None))],  # (MECH100: each curse's level cap)
             supportStats=[*models.gem_stat_support_stats(), models.TOTEM_ONE_STAT, models.FLAME_PILLAR_STAT,
                           models.CASCADES_PER_SIDE, models.ECHO_POWER_STAT, models.ECHO_COUNT_STAT,
-                          EXTRA_REMNANT_STAT, "remnant_pickup_range_+%"])["skills"]  # (MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT)
+                          EXTRA_REMNANT_STAT, "remnant_pickup_range_+%",
+                          models.GREATWOOD_REGEN_STAT])["skills"]  # (MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT; COV78: Cirel's totem regeneration)
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
         self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)

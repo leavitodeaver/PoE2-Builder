@@ -212,35 +212,53 @@
   sources: ["scratch/manager/research/boss-es-recharge-and-double-damage-dot-r39.md (R39-9)"]
   status: proposed
 
-- id: no-effect-covp1-offering-survival
-  title: 'Offerings'' own survival ("Offerings cannot be damaged if they have been created Recently", Utmost Offering; "Offerings have N% reduced Maximum Life"): the tool counts every Offering for its whole duration'
-  kind: pob_gap
+- id: model-covp1-offering-survival
+  title: 'Offerings'' own survival ("Offerings cannot be damaged if they have been created Recently", Utmost Offering; "Offerings have N% reduced Maximum Life"): read by MECHB112''s spike deaths (offering_spike_life, offering_uptime)'
+  kind: model
+  model: offering_spike_model
   match: '^Offerings (cannot be damaged if they have been created Recently|have \d+(?:\.\d+)?% reduced Maximum Life)$'
-  replace: []
-  confidence: theory
+  confidence: MEDIUM-LOW
   notes: >-
-    The Offering models (models.offering_casts / OFFERING_SECONDS, the Archon of Undeath and the Offerings' own buffs)
-    count each Offering standing for its whole duration: whether the boss's hits destroy an Offering is UNVERIFIED and
-    not counted (models ~1229). So neither line moves what the tool calculates today. That reading is the upper bound for
-    a build whose Offerings the boss would kill (an OVERCOUNT gap of every Offering build, the reduced-Life line's
-    downside unread with it): routed to MECH-B (COVP1 report), per THE USER's 1 Dec "Aims at you, areas catch" rule for
-    boss hits on minions.
-  sources: ["builder/search/models.py (offering_casts, OFFERING_SECONDS; the ~1229 note)"]
+    COV78-V6 (9 Dec, the manager's 00:43 job (2)): COVP1's no-effect ruling ("the tool counts every Offering for its whole
+    duration") was overtaken by MECHB112 (model-mechb112-offering-spike-deaths): the boss's area hits kill the spike,
+    models.offering_spike_life reads "Offerings have N% increased / reduced Maximum Life" (OFFERING_LIFE_LINE) and
+    offering_uptime takes Utmost Offering's first 4 s as safe (OFFERING_SAFE_LINE, Recently = 4 s). Both lines move the
+    Offering's uptime; this entry now names that reader (the id kept as model-, COVP1's text otherwise).
+  sources: ["builder/search/models.py (offering_spike_life, offering_uptime, OFFERING_LIFE_LINE, OFFERING_SAFE_LINE)"]
   status: proposed
 
-- id: no-effect-covp1-totem-life
-  title: 'Totems'' own Life ("Totems Regenerate N% of maximum Life per second", Ancestral Mending; "Recoup N% of damage taken by your Totems as Life", Watchtowers): the tool never has the boss damage a totem'
+- id: model-cov78-totem-regeneration
+  title: '"Totems Regenerate N% of maximum Life per second" (Ancestral Mending) and "You and your Totems Regenerate N% ... for each Summoned Totem": a totem regenerates against the boss''s hits (models.totem_regen_percent)'
+  kind: model
+  model: totem_boss_kills
+  match: '^(Totems Regenerate \d+(?:\.\d+)?% of maximum Life per second|You and your Totems Regenerate \d+(?:\.\d+)?% of maximum Life per second for each Summoned Totem)$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    COV78 (the manager 9 Dec 00:43; COV78-V5's named gap). This replaces COVP1's no-effect-covp1-totem-life, written
+    before MECHB109 (a4216dc7b) had the boss kill totems: "no totem takes boss damage in the tool" no longer holds.
+    assumptions.totem_boss_kills now passes the totem's regeneration to models.minion_boss_kills (it passed 0): Life x
+    the % lines a second (the each-Summoned-Totem line x your totems up), with Cirel's Cultivation's stat
+    (model-covp3-cirel-totem-life-regen). minion_boss_kills reads it as Life regained between the boss's hits, so fewer
+    totem deaths, less re-placing time (main_totem_placing) and fewer deaths for the totem-death readers (Soul Mantle,
+    Tawhoa's Vengeance). PoB parses neither line (ModCache 9639 / 9857: the whole text left over), so nothing counts
+    twice. The player's own share of "You and your Totems ..." is not read here (a recovery GAP for MECH-C, said).
+  sources: ["builder/search/models.py (totem_regen_percent, TOTEM_REGEN_LINE)", "builder/search/assumptions.py (totem_boss_kills)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9639,9857"]
+  status: proposed
+
+- id: gap-cov78-totem-recoup
+  title: '"Recoup N% of damage taken by your Totems as Life" (Watchtowers): Life from boss damage your totems take, not counted (a recovery UNDERCOUNT, GAP)'
   kind: pob_gap
-  match: '^(Totems Regenerate \d+(?:\.\d+)?% of maximum Life per second|Recoup \d+(?:\.\d+)?% of damage taken by your Totems as Life)$'
+  match: '^Recoup \d+(?:\.\d+)?% of damage taken by your Totems as Life$'
   replace: []
   confidence: theory
   notes: >-
-    The totem models end a totem only at its duration or when the boss walks out of its reach (models.totem_deaths,
-    totem_reach_model, MECHB99): no totem takes boss damage in the tool, so a totem's regeneration changes nothing and
-    "damage taken by your Totems" is 0 (the Recoup gives 0 Life). That is the upper bound for totem builds (an OVERCOUNT
-    gap where the boss's areas would kill a totem, and the Recoup then an UNDERCOUNT of your Life recovery): routed to
-    MECH-B (COVP1 report), as THE USER's 1 Dec boss-hits-on-minions rule would read it for totems.
-  sources: ["builder/search/models.py (totem_deaths, totem_reach_model)"]
+    COV78 (split from COVP1's no-effect-covp1-totem-life, whose "damage taken by your Totems is 0" lapsed when MECHB109
+    had the boss hit totems). Since a4216dc7b the boss's area hits reach your totems (totem_boss_kills), so this line
+    recoups real Life: an UNDERCOUNT of your Life recovery, not counted (no reader of the damage totems take a second;
+    PoB parses it with leftover text, ModCache 9063: nil, applies nothing). Not a "no effect" ruling: a GAP FOR MECH-C
+    (recovery; it moves no DPS number).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9063", "builder/search/assumptions.py (totem_boss_kills)"]
   status: proposed
 
 - id: model-covp1-embrace-of-the-wild

@@ -40045,6 +40045,32 @@ def totem_reach_model(main: Skill | None, summoner: Skill | None, up: float, sta
 TOTEM_BOSS_KILLS = os.environ.get("POE2_TOTEM_BOSS_KILLS", "1") != "0"
 TOTEM_MELEE_REACH = 10.0  # (tenths of a metre, as attackRange) a Melee totem's place round the boss
 TOTEM_NEAR_YOU = "pack3"  # (MINION_PACK_ROWS' key) a non-Melee totem's place: a 3 m disc round you
+# (COV78, the manager 9 Dec 00:43: COVP1's / COVP3's "no effect" totem-Life rulings were written before MECHB109 had the
+# boss kill totems; since then a totem's regeneration lengthens its life against the boss's hits) A totem's Life
+# regenerated a second, % of its maximum Life, into minion_boss_kills' `regen` (it was 0.0): "Totems Regenerate N% of
+# maximum Life per second" (Ancestral Mending), "You and your Totems Regenerate N% of maximum Life per second for each
+# Summoned Totem" (x your totems up), and Cirel's Cultivation / Greatwood II's support_greatwood_life_regeneration_rate_
+# per_minute_%_per_totem_in_radius (per minute, /60; "per allied Totem in effect radius", poe2db: the OTHER totems up,
+# taken as all within its radius: LOW, a Melee totem stands round the boss with the others, the rest in a 3 m disc round
+# you). PoB parses none of the lines (ModCache 9639 / 9857: nil, the whole text left over), so nothing counts twice.
+TOTEM_REGEN_LINE = re.compile(r"^Totems Regenerate (\d+(?:\.\d+)?)% of maximum Life per second$", re.I)
+TOTEM_REGEN_EACH_LINE = re.compile(
+    r"^You and your Totems Regenerate (\d+(?:\.\d+)?)% of maximum Life per second for each Summoned Totem$", re.I)
+GREATWOOD_REGEN_STAT = "support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius"
+TOTEM_REGEN_ENTRY = "model-cov78-totem-regeneration"
+
+
+def totem_regen_percent(texts: Iterable[str], up: float, support: dict | None = None) -> tuple[float, str]:
+    """(COV78, the note above) (a totem's Life regenerated a second, % of its maximum; how) with `up` your totems up and
+    `support` its skill's support stats."""
+    flat = sum(float(m.group(1)) for t in texts if (m := TOTEM_REGEN_LINE.match(t.strip())))
+    each = sum(float(m.group(1)) for t in texts if (m := TOTEM_REGEN_EACH_LINE.match(t.strip())))
+    grove = number((support or {}).get(GREATWOOD_REGEN_STAT)) / 60
+    others = max(up - 1, 0.0)
+    pct = flat + each * max(up, 0.0) + grove * others
+    parts = ([f"{flat:g}%"] if flat else []) + ([f"{each:g}% x {up:g} totems"] if each else []) + (
+        [f"Cirel's {grove:g}% x {others:g} other totems (all in its radius, LOW)"] if grove else [])
+    return pct, (" + ".join(parts) + f" = {pct:g}% of its Life a second" if parts else "")
 
 
 # Your totems dying a second (MECHB39; the shared rate the manager asked for, 05:40 / 17:55 18 Nov, for MECH-C's Soul

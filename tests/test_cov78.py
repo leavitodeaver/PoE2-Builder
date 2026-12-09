@@ -60,3 +60,22 @@ def test_knockback_none_when_pulled_or_used_while_moving():
     assert mods == [] and notes[0]["value"] == "none"
     mods, notes = models.knockback_model(slam, {"Melee", "UsableWhileMoving"}, 100.0, [], stats)
     assert mods == [] and notes[0]["value"] == "none"
+
+
+def test_totem_regen_percent_reads_lines_and_cirels_stat():
+    texts = ["Totems Regenerate 3% of maximum Life per second",
+             "You and your Totems Regenerate 0.5% of maximum Life per second for each Summoned Totem"]
+    pct, how = models.totem_regen_percent(texts, 3.0, {models.GREATWOOD_REGEN_STAT: 60})
+    assert abs(pct - (3 + 0.5 * 3 + 1 * 2)) < 1e-9 and "Cirel" in how
+    assert models.totem_regen_percent([], 1.0, {models.GREATWOOD_REGEN_STAT: 60})[0] == 0.0  # (one totem: no other)
+    assert models.totem_regen_percent([], 3.0, {}) == (0.0, "")
+
+
+def test_totem_regeneration_lowers_boss_kills():
+    """regen enters minion_boss_kills: a regenerating totem dies no faster than one without it."""
+    place = {"melee": True, "range": models.TOTEM_MELEE_REACH}
+    args = ({}, 3000.0)
+    kw = dict(catch=None, split=0.5, minion=False)
+    plain, _ = models.minion_boss_kills(*args, 0.0, place, "Shockwave Totem", "Arbiter of Ash", **kw)
+    regen, _ = models.minion_boss_kills(*args, 3000.0 * 0.05, place, "Shockwave Totem", "Arbiter of Ash", **kw)
+    assert regen <= plain

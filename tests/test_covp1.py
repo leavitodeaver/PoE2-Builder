@@ -92,16 +92,14 @@ def test_batch2_links_and_no_damage_skills():
 
 
 def test_offering_and_totem_life_lines_are_recorded_with_their_gap():
-    for text, entry in (("Offerings cannot be damaged if they have been created Recently", "no-effect-covp1-offering-survival"),
-                        ("Offerings have 30% reduced Maximum Life", "no-effect-covp1-offering-survival"),
-                        ("Totems Regenerate 3% of maximum Life per second", "no-effect-covp1-totem-life"),
-                        ("Recoup 5% of damage taken by your Totems as Life", "no-effect-covp1-totem-life")):
-        found = translate(text)
-        assert found and found[0].id == entry and found[1] == [], text
-        assert "OVERCOUNT gap" in found[0].notes
-    # "increased" Offering Life (PoB parses it) is not swallowed
-    assert translate("Offerings have 30% increased Maximum Life") is None or \
-        translate("Offerings have 30% increased Maximum Life")[0].id != "no-effect-covp1-offering-survival"
+    """(COV78 since 9 Dec: MECHB112 / MECHB109 read these; the Recoup line a named recovery GAP)"""
+    for text, entry in (("Offerings cannot be damaged if they have been created Recently", "model-covp1-offering-survival"),
+                        ("Offerings have 30% reduced Maximum Life", "model-covp1-offering-survival"),
+                        ("Offerings have 30% increased Maximum Life", "model-offering-life"),
+                        ("Totems Regenerate 3% of maximum Life per second", "model-cov78-totem-regeneration")):
+        assert model_entry(text).id == entry, text
+    found = translate("Recoup 5% of damage taken by your Totems as Life")
+    assert found and found[0].id == "gap-cov78-totem-recoup" and found[1] == [] and "UNDERCOUNT" in found[0].notes
 
 
 def test_embrace_of_the_wild_needs_the_bear_and_gives_regen_and_hits_to_it():

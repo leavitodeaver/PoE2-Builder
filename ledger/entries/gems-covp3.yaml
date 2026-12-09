@@ -181,21 +181,20 @@
   test_in_game: "Not needed."
   status: proposed
 
-- id: gem-covp3-cirel-totem-life-regen
-  title: "Cirel's Cultivation / Greatwood II: totems regenerate 1% of Life a second per allied totem in 4 m, moves nothing counted (the boss never kills your totems in the model)"
-  kind: gem_stat
-  match: '^support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius$'
-  replace: []
+- id: model-covp3-cirel-totem-life-regen
+  title: "Cirel's Cultivation / Greatwood II: totems regenerate 1% of Life a second per allied totem in 4 m, against the boss's hits (models.totem_regen_percent)"
+  kind: model
+  model: totem_boss_kills
   stats: ["support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius"]
-  confidence: theory
+  confidence: LOW
   notes: >-
-    poe2db Cirel's Cultivation (read 5 Dec): "Totems created by supported Skills regenerate 1% of maximum Life per second
-    per allied Totem in effect radius" (60 a minute; SupportCirelsCultivationPlayer and SupportGreatwoodPlayerTwo, the
-    stat's only carriers: checked over the game tables 26650308). A totem's Life matters only where the boss kills it:
-    models.totem_deaths counts expiry and replacement only ("The boss killing totems: not counted (no source gives a
-    rate; R31-2: a LOW row, 0 in the headline)"), and Warbringer's totem-before-you reads the totem's Life, not its
-    regeneration. So no number moves. GAP (named): boss hits on your totems.
-  sources: ["builder/search/models.py (totem_deaths' note)", "https://poe2db.tw/us/Cirels_Cultivation"]
+    COV78 (9 Dec): COVP3's no-effect ruling ("the boss never kills your totems in the model") lapsed with MECHB109
+    (a4216dc7b: totem_boss_kills). poe2db Cirel's Cultivation (read 5 Dec): "Totems created by supported Skills
+    regenerate 1% of maximum Life per second per allied Totem in effect radius" (60 a minute; SupportCirelsCultivationPlayer
+    and SupportGreatwoodPlayerTwo carry it: checked over the game tables 26650308). Now read: the stat (bridge
+    supportStats on the totem's skill or its group) / 60 x your OTHER totems up, all taken as within its radius (LOW),
+    as Life regained between boss hits (model-cov78-totem-regeneration's reader).
+  sources: ["builder/search/models.py (totem_regen_percent, GREATWOOD_REGEN_STAT)", "https://poe2db.tw/us/Cirels_Cultivation"]
   test_in_game: "Not needed."
   status: proposed
 
