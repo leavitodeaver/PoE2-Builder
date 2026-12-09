@@ -1066,9 +1066,10 @@
     "game files build 26650308: UniqueStashLayout 98 (Words 1508 'Killjoy')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nKilljoy\nLinen Wraps\nEvasion: 40\nEnergy Shield: 17\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Linen Wraps\n{base:3}Runemastered Linen Wraps\n{base:2}Runeforged Linen Wraps\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}(70-100)% increased Evasion and Energy Shield\n{range:0.5}+(60-90) to maximum Life\n{variant:2}{range:0.5}(20-30)% increased Critical Damage Bonus\nFlasks do not recover Life\nOn-Kill Effects happen twice",
+   "raw_1_0": "Rarity: UNIQUE\nKilljoy\nLinen Wraps\nEvasion: 40\nEnergy Shield: 17\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Linen Wraps\n{base:3}Runemastered Linen Wraps\n{base:2}Runeforged Linen Wraps\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}(70-100)% increased Evasion and Energy Shield\n{range:0.5}+(60-90) to maximum Life\n{variant:2}{range:0.5}(20-30)% increased Critical Damage Bonus\nGain (25-35) Life per enemy killed\nFlasks do not recover Life\nOn-Kill Effects happen twice",
    "sources_1_0": [
     "1.0.0 patch notes line 443: They now have 70-100% increased Evasion and Energy Shield (previously 30-60%), now have 60-90 to Maximum Life (previously 30-50).",
+    "1.0.0 patch notes line 442: 'Gain 25-35 Life per enemy killed' (the manager's 23:24 ruling: ONE Killjoy entry, COV75's; ITEMS1 drops it from UNIQUE_TEXT_10). The same line's new base (Buckled Wraps) and level 45 stay ITEMS1's base rows, not changed here.",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
     "Its line 442 is ITEMS1's: not changed here."
    ]

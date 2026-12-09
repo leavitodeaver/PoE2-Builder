@@ -579,3 +579,18 @@ def test_a66_33s_1_0_texts_drop_the_old_lines(monkeypatch):
     assert "increases Fire Damage taken" not in raws["Blackflame"]
     ledger = r"^Withered you inflict also increase[sd] Fire (?:Hit )?Damage taken(?: from Hits)?$"  # (uniques-batch8's match)
     assert any(re.search(ledger, line, re.I) for line in _resolved(raws["Blackflame"]))
+
+
+# --- Killjoy (the manager 8 Dec 23:24): ONE entry, COV75's, holds both 1.0 lines 442 and 443 --------------------------
+@pytest.mark.parametrize("line", ["Gain 25 Life per enemy killed",  # line 442 (ITEMS1's string, low end)
+                                  "70% increased Evasion and Energy Shield", "+60 to maximum Life"])  # line 443
+def test_killjoys_two_1_0_lines_in_the_one_entry(line, monkeypatch):
+    assert line in _resolved(_raws(monkeypatch, None)["Killjoy"])
+    assert line not in _resolved(_raws(monkeypatch, "0.5")["Killjoy"])
+
+
+def test_killjoy_has_one_overlay_entry():
+    from pathlib import Path
+    text = Path(__file__).resolve().parents[1].joinpath("builder", "data", "tool_uniques.json").read_text(encoding="utf8")
+    assert text.count('"name": "Killjoy"') == 1
+    assert "Gain (25-35) Life per enemy killed" in text  # (ITEMS1's exact string, so its reader and test still match)
