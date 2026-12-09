@@ -64,6 +64,16 @@
     extra Aftershock: UNVERIFIED, research INDEX #40), so Hymn + Earthbreaker reads x2.5 where the capped game gives
     x2 until COV-A's summed model, min(1, total chance / 100), replaces the per-line MOREs. That model must count
     this line as 100.
+    COV75 (R10): 1.0 SETTLES the stacking question (research INDEX #40): 1.0.0 line 1779 "Fixed an issue where the
+    additional Aftershock caused by the Hrimnor's Hymn unique mace did not stack with stats which granted a chance to
+    cause an additional Aftershock", and line 838 "All sources of Slam Aftershock chance are now Surpassing": Hymn's 100
+    and every other chance ADD into one Surpassing chance, so Hymn + Earthbreaker (35% at 1.0, line 617) = 135%: one
+    extra Aftershock and a 35% chance of a second, x2.35 on a boss inside the slam (the 0.5 cap at one extra is gone
+    at 1.0). This entry's "100% more DPS" stays right for Hymn alone; with other lines the per-line MOREs multiply
+    (x2 x 1.35 = x2.70 where the sum gives x2.35: an OVERCOUNT on side slams) and MECH-B's summed model
+    (models.aftershock_chance, A = min(1, sum)) still caps the main slam at one extra: its 1.0 change (no cap,
+    Surpassing wording in AFTERSHOCK_LINES) is MECH-B's (rows 617 / 838, routed). The four aftershock-chance entries
+    (coverage-batch1.yaml) take the 1.0 "N% Surpassing chance for ..." wording since COV75.
   sources: ["https://poe2db.tw/us/Hrimnors_Hymn", "data/game-26476662/tables/Mods.json (UniqueAftershockChance1)",
             "data/game-26476662/tables/KeywordPopups.json (Aftershock)",
             "scratch/manager/research/aftershock-chance-stacking.md (RESEARCH7)",

@@ -68,3 +68,18 @@ def test_blackflames_line_is_read_in_both_wordings(line):
     entry, out = translate(line)
     assert entry.id == "uniques-blackflame-withered-fire-taken"
     assert out == ["Enemies take 5% increased Elemental Damage from your Hits for each Withered you have inflicted on them"]
+
+
+# --- Aftershock chance lines at 1.0: "Surpassing" (1.0.0 lines 838, 617, 1779) ----------------------------------------
+@pytest.mark.parametrize("line, entry_id", [
+    ("35% Surpassing chance for Slam Skills you use yourself to cause an additional Aftershock", "aftershock-chance"),
+    ("25% chance for Slam Skills you use yourself to cause an additional Aftershock", "aftershock-chance"),
+    ("10% Surpassing chance for Mace Slam Skills you use yourself to cause an additional Aftershock", "aftershock-chance-mace"),
+    ("15% Surpassing chance for Shapeshift Slam Skills you use yourself to cause an additional Aftershock",
+     "aftershock-chance-shapeshift"),
+    ("20% Surpassing chance for Slam Skills to cause an additional Aftershock", "aftershock-chance-any")])
+def test_aftershock_chance_lines_read_in_both_wordings(line, entry_id):
+    from builder.ledger import translate
+
+    entry, out = translate(line)
+    assert entry.id == entry_id and out and "more DPS" in out[0]
