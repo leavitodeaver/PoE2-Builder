@@ -23074,6 +23074,11 @@ class Assumptions:
         its single-target uses over you and your Reviving minions (as minion_boss_kill_rates)."""
         from builder.search import bosses
 
+        forbidden = set(getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries", None)
+                        or ())
+        if models.BEAST_MAGMA_ENTRY in forbidden:  # (BEAST13, AUDIT67 A67-42: its own entry switches it off; TRAIN 172:
+            # put back after COV76's beast_landings refactor (04a5d7bf8) merged over it)
+            return 0.0, f"Magma Barrier: its entry {models.BEAST_MAGMA_ENTRY} is forbidden (0)"
         presets, row = self.beast_landings(index)
         if not row:
             return 0.0, "Magma Barrier: the beast's row wasn't read (0)"
