@@ -8120,6 +8120,8 @@ def muster_kinds_model(skills: list[Skill], forbidden: set[str] = frozenset()) -
         return [], []
     if not any(number(s.support_stats.get(MUSTER_STAT)) for s in skills):  # (only where Muster is socketed)
         return [], []
+    if rules10.on():  # (MECHB118, 1.0.0 line 1288: Undead only, both the kinds counted and the minions it supports)
+        return _muster_undead(skills)
     kinds = sorted({s.name for s in skills if s.summon and s.summon.get("reviveSpeed") is not None})
     return [raw_mod(MUSTER_MULTIPLIER, "OVERRIDE", len(kinds))], [{
         "label": "Different kinds of Reviving minions (Muster, At your Command)", "value": str(len(kinds)),
@@ -8127,6 +8129,35 @@ def muster_kinds_model(skills: list[Skill], forbidden: set[str] = frozenset()) -
                   "RevivingMinion flag); PoB's own count takes every Persistent minion skill, which the game stopped "
                   "doing in 0.3.0 Hotfix 13, so it's set to this"),
         "confidence": "datamined", "entry": MUSTER_ENTRY}]
+
+
+# (MECHB118, R10: 1.0.0 line 1288; an OVERCOUNT on mixed minion builds) "Muster: No longer grants Supported Minions deal
+# 7% more Damage for each different type of Reviving Minion you have summoned. It instead now grants Supported Undead
+# Minions deal 7% more Damage for each different type of Undead Reviving Minion you have summoned." Undead: undead_minion
+# (1.0.0 line 873's list). The count is set as before (PoB's PersistentMinionTypes OVERRIDE, now the Undead Reviving
+# kinds); a Muster-supported minion skill that isn't Undead gets its Muster more taken back off by a less line on it
+# (1 - 1 / (1 + per kind x kinds)), as PoB applies Muster's more by that multiplier. GAPs (labelled): a Soul Crystal's
+# Bound Undead isn't counted as a kind (the call has no groups; it shares the Tamed Companion's name); "At your Command"
+# reads the same multiplier while Muster is socketed (its own 1.0 wording not checked here: TREE1 / MECHBC1's rows).
+def _muster_undead(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+    kinds = sorted({s.name for s in skills if s.summon and s.summon.get("reviveSpeed") is not None
+                    and undead_minion(s)})
+    mods = [raw_mod(MUSTER_MULTIPLIER, "OVERRIDE", len(kinds))]
+    living = []
+    for s in skills:
+        per = number(s.support_stats.get(MUSTER_STAT))
+        if per and s.summon and not undead_minion(s) and kinds:
+            less = 100 * (1 - 1 / (1 + per / 100 * len(kinds)))
+            mods += in_group([line("Minions deal 1% less Damage", less, skill=s.name)], s.group, {s.name})
+            living.append(s.name)
+    return mods, [{
+        "label": "Different kinds of Undead Reviving minions (Muster; 1.0)", "value": str(len(kinds)),
+        "basis": (f"{', '.join(kinds) if kinds else 'none'}: the build's Undead minion skills whose minions Revive "
+                  "(1.0.0 line 1288 / 873; PoB's RevivingMinion flag)"
+                  + (f"; Muster on {', '.join(sorted(set(living)))} gives nothing (not Undead): its more taken back off"
+                     if living else "")
+                  + ". Not counted: a Soul Crystal's Bound Undead as a kind (a GAP)"),
+        "confidence": "datamined (1.0 note)", "entry": MUSTER_ENTRY}]
 
 
 # Inexorable Critical's seconds since the last crit (GEM10; PATCH_CHECK S2-2, an OVERCOUNT). gem_stat_descriptions.csd:

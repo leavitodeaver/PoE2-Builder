@@ -163,7 +163,8 @@ def test_a_support_life_cost_with_no_rate_read_is_left_uncharged_with_a_note():
     assert any(n["entry"] == models.LIFE_LOSS_ENTRY and n["value"] == "not charged" for n in notes)
 
 
-def test_muster_counts_the_kinds_of_reviving_minions_not_every_persistent_minion_skill():
+def test_muster_counts_the_kinds_of_reviving_minions_not_every_persistent_minion_skill(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's Undead-only Muster in test_mechb118)
     warriors = Skill("Skeletal Warrior Minion", 1, summon={"persistent": True, "limit": 2, "reviveSpeed": 1.0},
                      support_stats={models.MUSTER_STAT: 7})
     hound = Skill("Summon Infernal Hound", 2, summon={"persistent": True, "limit": 1, "reviveSpeed": 1.0})

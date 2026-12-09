@@ -127,3 +127,21 @@ def test_plague_bearer_1_0_capped_by_cast_time_is_fixed(monkeypatch):
     assert "fixed" in added["args"] and models.added_total(mods) == pytest.approx(150.0, rel=1e-3)  # (one 150 a second)
     mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=6.0, boss_radius=1.0)
     assert models.added_total(mods) == 0 and "out of reach" in notes[0]["value"]
+
+
+def test_muster_1_0_counts_undead_reviving_kinds_and_supports_undead_only(monkeypatch):
+    """1.0.0 line 1288: 7% more per different Undead Reviving kind, on Undead minions only: the hound neither counts
+    nor gains; a Muster-supported Azmerian Wolf gets its more taken back off."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    warriors = models.Skill("Skeletal Warrior", 1, summon={"persistent": True, "limit": 2, "reviveSpeed": 1.0},
+                            support_stats={models.MUSTER_STAT: 7})
+    mages = models.Skill("Skeletal Frost Mage", 4, summon={"persistent": True, "limit": 2, "reviveSpeed": 1.0})
+    hound = models.Skill("Summon Infernal Hound", 2, summon={"persistent": True, "limit": 1, "reviveSpeed": 1.0})
+    wolf = models.Skill("Azmerian Wolf", 3, summon={"persistent": True, "limit": 1, "reviveSpeed": 1.0},
+                        support_stats={models.MUSTER_STAT: 7})
+    mods, notes = models.muster_kinds_model([warriors, mages, hound, wolf])
+    assert {"kind": "Raw", "name": models.MUSTER_MULTIPLIER, "type": "OVERRIDE", "value": 2} in mods
+    less = [m for m in mods if m.get("kind") == "Line"]
+    assert [(m["skill"], m["group"]) for m in less] == [("Azmerian Wolf", 3)]
+    assert less[0]["scale"] == pytest.approx(100 * (1 - 1 / 1.14), abs=1e-3)
+    assert "Azmerian Wolf gives nothing" in notes[0]["basis"]
