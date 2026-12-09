@@ -19968,7 +19968,18 @@ class Assumptions:
         hit_recovery_rates). A minion main skill isn't capped (its DPS is its minions', not its casts')."""
         from builder.search import objective
 
-        self.cost_scale = 1.0 if main is None or not main.triggered else getattr(self, "cost_scale", 1.0)
+        # (MECHD24; the manager 05:18 / 05:30, COV76's bt2: a hand-used main paying 18% of its casts scored as if it
+        # paid them all, the cap a row behind objective.SUSTAIN_FLOOR's 10% check) The cap is the HEADLINE for a skill
+        # you use yourself too: it is used only as fast as its pools pay (the same cost_pace, its starting pools spread
+        # over the real fight: THE USER's 27 Nov rule). SUSTAIN_FLOOR stays a FEASIBILITY floor (a build under it is
+        # short of a requirement), not the score. Not a user rule (checked: memory poe2-build-priorities.md has no
+        # sustain floor; objective.py 260-265 sets it from the user's builds as a bar; MECHB64 turn 3 kept hand-used
+        # mains as a row after 8 test pins moved, not on a ruling). A TOTEM main keeps the row: its spend is read as
+        # placing nonstop (PoB's cost x Speed) while a totem is re-placed only as one expires (COV76 bt2 (c), MECHBB4's).
+        hand = main is not None and not main.triggered
+        totem_main = main is not None and (bool(getattr(main, "by_totem", False))
+                                           or number(getattr(main, "totem_limit", 0)) > 0)
+        self.cost_scale = 1.0 if main is None or totem_main else getattr(self, "cost_scale", 1.0)
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         if main is None or main.summon is not None or main.minion is not None:
@@ -20179,7 +20190,10 @@ class Assumptions:
                                          regens, hits)
         if row is not None and fight is None and any(v > 0 for v in starts.values()):
             row["basis"] += f"; the starting pools not spread ({fight_how}: the steady state)"
-        self.cost_scale = scale if main.triggered or self.totem_cut else 1.0
+        # (TRAIN 172: TRAIN_BINDINGS' merged form, MECHD24 x MECHBB4, 9 Dec 08:57) a totem main no count / cap rule reads
+        # keeps MECHD24's row; every other main (hand-cast, triggered, any totem_cut) takes the scale
+        unclassified = totem_main and not self.totem_cut
+        self.cost_scale = 1.0 if unclassified else scale
         upkeep = getattr(self.build, "totem_upkeep", None)
         if upkeep is not None and self.totem_cut in ("count", "both"):  # (MECHBB4: the share of its placements its pools pay)
             self.build.totem_upkeep = (upkeep[0], scale, upkeep[2])
@@ -20204,11 +20218,14 @@ class Assumptions:
                              + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
                                 if self.totem_cut == "both" else ""))
             return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name)], [row]
-        if not main.triggered:  # (R60-4 settles triggered spells; a hand-used main's shortfall stays the sustain floor's)
-            row["value"] = f"x1 (the headline: objective.sustain's floor marks the shortfall); row: x{scale:.3f}"
-            row["basis"] += ("; a skill you use yourself: a row, the headline unchanged (MECHB64 turn 3: R60-4 settles "
-                             "spells a meta gem triggers)")
+        if unclassified:  # (MECHD24's totem row, now only for a totem main no count / cap rule reads)
+            row["value"] = f"x1 (a totem main: its spend read as placing nonstop, too high); row: x{scale:.3f}"
+            row["basis"] += ("; a totem main no totem rule reads: a row, the headline unchanged (COV76 bt2 (c): a totem "
+                             "is re-placed only as one expires)")
             return [], [row]
+        if hand:
+            row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
+                             "the 10% sustain floor stays a feasibility check)")
         return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name)], [row]
 
     def energy_feeders(self, found: list, main, stats: dict | None = None) -> dict[int, list[dict]]:

@@ -25794,7 +25794,7 @@ def djinn_use_seconds(command: DjinnCommand, hits: dict) -> float:
 # you've Warcried Recently", num_warcries_used_recently, number_of_skills_used_recently); Ruzhan's text and trackers
 # (number_of_damaging_skills_my_parent_has_used_recently, track_number_of_damaging_skills_used_recently_for_minions)
 # carry no "different", and no Stats id caps them. Second source: none reached (poe2db has no Ruzhan page; reddit
-# refuses fetches, 9 Dec). On Ruzhan's Commands only (the ones scored here); PoB's own Ruzhan minion hits aren't scaled (an undercount).
+# refuses fetches, 9 Dec). The manager 05:30: the headline stays one skill; RESEARCH101 (xxx) asks; swap only on its yes. On Ruzhan's Commands only (the ones scored here); PoB's own Ruzhan minion hits aren't scaled (an undercount).
 RUZHAN_RECENT_MORE, RECENTLY_SECONDS = 10.0, 4.0
 
 
@@ -25805,7 +25805,7 @@ def ruzhan_recent(main_speed: float) -> tuple[float, float, str]:
     head, uses = min(1.0, RECENTLY_SECONDS * main_speed), RECENTLY_SECONDS * main_speed
     return head, uses, (f"the main skill at {main_speed:.3g} uses a second: {head:.2g} different damaging skill(s) used "
                         f"in the last {RECENTLY_SECONDS:g} s (headline; side skills not added); counting each use: "
-                        f"{uses:.3g} (a row: the game files' naming leans to it, no second source; no cap stated)")
+                        f"{uses:.3g} (a row: the game files' naming leans to it, no second source; no cap stated; RESEARCH101 (xxx) asks: swapped only if it confirms)")
 
 
 def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: float, chilled: float = 0.0,

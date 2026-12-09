@@ -48,3 +48,29 @@ def test_the_in_demon_form_box_follows_the_builds_own_state():
     assert on[0] is True and on[2] == 0.8
     assert conditions.demon_form_uptime([], {"_demon_form": (0.05, "reverted")})[0] is False
     assert conditions.demon_form_uptime([], {"_demon_form": None})[0] == 0.0
+
+
+def test_a_hand_cast_main_short_of_mana_scores_its_paid_share_not_all():
+    """(the manager 05:18 / 05:30, COV76's bt2) A skill you use yourself that pays 18% of its Mana a second (over the
+    10% sustain floor) used to score x1, the cap a row; now it scores x0.18 (the same cost_pace as a triggered main), and
+    the floor stays a feasibility check. A totem main keeps the row (its spend read as placing nonstop)."""
+    from types import SimpleNamespace
+
+    from builder.search import objective
+    from builder.search.assumptions import Assumptions
+
+    stats = {"ManaPerSecondCost": 154.8, "ManaRegenRecovery": 28.5}
+    build = SimpleNamespace(stats=stats, call=lambda method, **kw: {"lines": []})
+    share, _ = objective.sustain(stats)
+    assert share >= objective.SUSTAIN_FLOOR  # (the floor is met: it gave x1 before)
+    hand = models.Skill("Spark", group=1, spell=True)
+    mods, notes = Assumptions.mana_cap(SimpleNamespace(build=build), hand, {})
+    assert mods and mods[0]["value"] == pytest.approx(100 * (28.5 / 154.8 - 1), rel=1e-3), mods
+    assert "the headline (MECHD24" in notes[0]["basis"]
+    totem = models.Skill("Fireball", group=1, spell=True, by_totem=True)
+    mods, notes = Assumptions.mana_cap(SimpleNamespace(build=build), totem, {})
+    assert mods == [] and notes[0]["value"].startswith("x1 (a totem main")
+    paid = models.Skill("Spark", group=1, spell=True)
+    rich = SimpleNamespace(build=SimpleNamespace(stats={"ManaPerSecondCost": 50.0, "ManaRegenRecovery": 60.0},
+                                                 call=lambda method, **kw: {"lines": []}))
+    assert Assumptions.mana_cap(rich, paid, {}) == ([], [])
