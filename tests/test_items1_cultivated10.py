@@ -42,3 +42,17 @@ def test_rathpiths_three_lines_are_one_entry_on_pobs_text(monkeypatch):
     assert life_cost and len(life_cost[0]) == 3 and len(entries) == 3, entries
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert all(len(at) == 1 for at, _ in cultivated.explicit_lines("Rathpith Globe", raw))
+
+
+def test_the_adorneds_rare_jewel_outcome_rolls_3_to_29_in_10(monkeypatch):
+    """(1.0.0 line 504) The Adorned's Cultivation outcome for Corrupted Rare Jewels: 0-75% in 0.5, 3-29% in 1.0."""
+    from builder.search import cultivated
+
+    mod = "UniqueMutatedVaalCorruptedRareJewelModEffect"
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    o10 = next(o for o in cultivated.outcomes("The Adorned", offered=False) if o["mod"] == mod)
+    assert o10["lines"][0] == "(3-29)% increased Effect of Jewel Socket Passive Skills"
+    assert o10["stats"][0][1:] == [3, 29] and o10["pob_unread_lines"][0].startswith("(3-29)%")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    o05 = next(o for o in cultivated.outcomes("The Adorned", offered=False) if o["mod"] == mod)
+    assert o05["lines"][0] == "(0-75)% increased Effect of Jewel Socket Passive Skills" and o05["stats"][0][1:] == [0, 75]

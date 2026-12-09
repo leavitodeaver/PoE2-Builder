@@ -99,6 +99,25 @@ OUTCOMES_ADDED_10 = {
 }
 LINES_KEPT_10 = {("Redflare Conduit", "Lose all Power Charges on reaching maximum Power Charges")}
 ONE_MODIFIER_10 = {"Rathpith Globe": ("Non-Channelling Spells cost", "per 100 maximum Life")}
+# - The Adorned, line 504: "Now has 3-29% Increased Effect of Jewel Socket Passive Skills Containing Corrupted Rare Jewels
+#   (previously 0-75%)": the range is this Cultivation outcome's (UniqueMutatedVaalCorruptedRareJewelModEffect, 0-75 in
+#   0.5's data); the outcome stays, at 3-29. (The base line, 13-127% for Magic jewels, line 503: TREE1's jewels.adorned_rolls.
+#   AUDIT67 A67-10: jewels.ADORNED_RANGE matches any "(a-b)% increased Effect of Jewel Socket Passive Skills", so it would
+#   write The Adorned's roll into this line too on an item that carries both: FOR TREE1, anchored to "Magic".)
+OUTCOME_RANGES_10 = {("The Adorned", "UniqueMutatedVaalCorruptedRareJewelModEffect"): ((0, 75), (3, 29))}
+
+
+def _ranged_10(name: str, o: dict) -> dict:
+    """An outcome with its 1.0 range (OUTCOME_RANGES_10), lines and stats both; others as they are."""
+    if (name, o["mod"]) not in OUTCOME_RANGES_10:
+        return o
+    (a, b), (c, d) = OUTCOME_RANGES_10[(name, o["mod"])]
+    old, new = f"({a}-{b})", f"({c}-{d})"
+    swap = [line.replace(old, new) for line in o["lines"]]
+    return {**o, "lines": swap,
+            "stats": [[sid, c, d] if [lo, hi] == [a, b] else [sid, lo, hi] for sid, lo, hi in o["stats"]],
+            **({"pob_unread_lines": [line.replace(old, new) for line in o["pob_unread_lines"]]}
+               if "pob_unread_lines" in o else {})}
 
 
 @lru_cache(maxsize=1)
@@ -107,7 +126,7 @@ def _uniques_10() -> dict[str, dict]:
     for name, unique in load()["uniques"].items():
         lines = [{**line, "replaceable": False} if (name, line["text"]) in LINES_KEPT_10 else line
                  for line in unique["lines"]]
-        found = [o for o in unique["outcomes"] if (name, o["mod"]) not in OUTCOMES_REMOVED_10]
+        found = [_ranged_10(name, o) for o in unique["outcomes"] if (name, o["mod"]) not in OUTCOMES_REMOVED_10]
         out[name] = {**unique, "lines": lines, "outcomes": found + OUTCOMES_ADDED_10.get(name, [])}
     return out
 
