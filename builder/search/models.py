@@ -18101,14 +18101,21 @@ TRAIL_OF_CALTROPS = "Trail of Caltrops"
 CALTROPS = "Caltrops"
 TRAIL_CALTROPS_ENTRY = "model-gem26-trail-of-caltrops"
 CALTROPS_A_ROLL, CALTROPS_MAX, CALTROPS_SECONDS = 3.0, 20.0, 8.0
+# 1.0 (R10 MECHBB1; 1.0.0 line 1066, an UNDERCOUNT before: "Trail of Caltrops: Now creates 3 Caltrops when you Dodge or
+# Use a Travel Skill (previously only when you Dodged)"): the build's Travel-skill uses a second lay them too
+# (Assumptions' trail_of_caltrops: the main skill's PoB Speed where it is a Travel skill, each other group's Travel skill
+# at its rate: on its cooldown, else the search's press choice, else 0; no flat rate), with the dodge rolls, under the
+# same 20-active cap. The Travel uses' own time is their skills' (the main skill's, or the press model's), not charged here.
 
 
 def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, moving_how: str = "",
                             every: float = DODGE_EVERY, main_dps: float = 0.0, roll_seconds: float = DODGE_ROLL_SECONDS,
                             charged: bool = False, main: str = "",
-                            allowed: float = CALTROPS_MAX) -> tuple[float, list[dict], list[dict]]:
+                            allowed: float = CALTROPS_MAX, travel: float = 0.0, travel_how: str = ""
+                            ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Trail of Caltrops (see above): `hit` one Caltrop's damage on the boss (PoB's),
     `allowed` the build's active Caltrops (COVP3: caltrops_allowed, the gem's quality line on top of the 20),
+    `travel` the build's Travel-skill uses a second (1.0, line 1066; 0 under 0.5), `travel_how` whose,
     `projectiles` its projectile count, `moving` the most of the fight the boss moves (bosses.moving_ceiling); the rolls'
     time comes off `main` (the user, 7 Nov: a build that relies on rolling loses the time its rolls take; `charged`: another
     model already charges it), and the player rolls for them only when the Caltrops beat that lost time."""
@@ -18117,7 +18124,8 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
         return 0.0, [], []
     per = CALTROPS_A_ROLL * max(number(projectiles), 1.0)
     allowed = max(number(allowed), 1.0)
-    laid = min(per / every, allowed / CALTROPS_SECONDS)
+    travel = max(number(travel), 0.0) if rules10.on() else 0.0
+    laid = min(per * (1 / every + travel), allowed / CALTROPS_SECONDS)
     dps = laid * hit
     moving = min(max(number(moving), 0.0), 1.0)
     busy = 0.0 if charged else min(roll_seconds / every, 0.95)
@@ -18137,7 +18145,9 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
         "label": "Trail of Caltrops: Caltrops from your dodge rolls under a boss standing still*", "value": f"{dps:,.1f} DPS",
         "confidence": "LOW", "entry": TRAIL_CALTROPS_ENTRY,
         "basis": (f"PoB gives the Caltrops no rate (0 DPS). The game: {per:g} Caltrops a dodge roll (3 x {max(number(projectiles), 1.0):g} "
-                  f"projectiles), one roll every {every:g} s (the user's default against a boss), at most "
+                  f"projectiles), one roll every {every:g} s (the user's default against a boss)"
+                  + (f" and each Travel-skill use, {travel:.2f} a second ({travel_how}; 1.0.0 line 1066)" if travel > 0
+                     else "") + ", at most "
                   f"{allowed:g} active for {CALTROPS_SECONDS:g} s: {laid:.2f} a second, each set off by the boss where "
                   f"it stood (RESEARCH35 R35-23: they hit a boss that stands still, MEDIUM-LOW), at {hit:,.1f} each"),
         "play": (f"Roll past a boss that's standing still: your Caltrops land where it was. Boss standing still: {dps:,.1f} "

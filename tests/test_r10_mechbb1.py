@@ -538,3 +538,18 @@ def test_937_fire_infusion_is_more(rules10):
 
 def test_937_the_05_path(rules05):
     assert _storm(False)[0]["type"] == "INC"
+
+# ---- 1.0.0 line 1066: Trail of Caltrops also lays Caltrops on each Travel-skill use ----
+
+def test_1066_travel_uses_lay_caltrops(rules10):
+    base = models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0)[0]
+    more, _, notes = models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0, travel=0.5, travel_how="Leap Slam")
+    assert base == pytest.approx(3 / 4 * 100) and more == pytest.approx(3 * (1 / 4 + 0.5) * 100)
+    assert "1066" in notes[-1]["basis"]
+    # the 20-active cap over 8 s holds
+    assert models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0, travel=5.0)[0] == pytest.approx(20 / 8 * 100)
+
+
+def test_1066_the_05_path(rules05):
+    assert models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0, travel=0.5)[0] == pytest.approx(3 / 4 * 100)
+

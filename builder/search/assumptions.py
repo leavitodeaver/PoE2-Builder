@@ -5065,9 +5065,39 @@ def trail_of_caltrops(build: Build, stats: dict, main: models.Skill | None = Non
     main_dps = models.number(build.call("stats", fields=["CombinedDPS"]).get("CombinedDPS"))
     level = (main_row(build.call("activeSkills", levelStats=[models.CALTROPS])["skills"], models.CALTROPS,
                       group["index"]) or {}).get("levelStats") or {}  # (COVP3: the gem's quality Limit)
+    travel, travel_how = caltrops_travel_uses(build, main) if rules10.on() else (0.0, "")  # (R10 MECHBB1: 1066)
     return models.trail_of_caltrops_model(hit, projectiles, moving, how, main_dps=main_dps, roll_seconds=roll,
                                           charged=charged, main=main.name if main is not None else "",
-                                          allowed=models.caltrops_allowed(level))
+                                          allowed=models.caltrops_allowed(level),
+                                          travel=travel, travel_how=travel_how)
+
+
+def caltrops_travel_uses(build: Build, main: models.Skill | None) -> tuple[float, str]:
+    """(R10 MECHBB1; 1.0.0 line 1066) (the build's Travel-skill uses a second, whose): the main skill's PoB Speed where it
+    is a Travel skill; each other enabled group's Travel skill at its rate (on its cooldown, else the search's press
+    choice, else 0: models.press_use_rate, group_uses' way). None: 0."""
+    total, parts = 0.0, []
+    choices = None
+    for group in build.call("groups")["groups"]:
+        if group.get("enabled") is False:
+            continue
+        for gem in group.get("gems") or []:
+            if gem.get("support") or not gem.get("enabled", True) or "Travel" not in set(skill_types_of(build.ctx,
+                                                                                                         gem["name"])):
+                continue
+            if main is not None and gem["name"] == main.name and group["index"] == main.group:
+                uses = models.number(build.call("stats", fields=["Speed"]).get("Speed"))
+                how = "the main skill"
+            else:
+                choices = choices if choices is not None else models.press_choices(build)
+                rate = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                             if r.get("name") == gem["name"]), None) or {}
+                uses, how, _ = models.press_use_rate(rate, models.press_choice(rate, choices))
+            if uses > 0:
+                total += uses
+                parts.append(f"{gem['name']} {uses:.2f}/s ({how})")
+            break
+    return total, "; ".join(parts)
 
 
 def _child_left(build: Build, group: dict) -> float:
