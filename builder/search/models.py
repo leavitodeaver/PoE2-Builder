@@ -27140,7 +27140,10 @@ def action_light_stun_lost(stats: dict, raise_pct: float, share: float, lost_of:
 # is blocked once). Raise Shield / Kinetic Bash need the boss within the bash's reach (shield_bash_reach, R26-63);
 # Parry only with an Attack main skill (parry_plan's own gate: a Spell build gains nothing from parrying, so it doesn't;
 # parry_plan's later pay-off test isn't re-run here, the upper reading, LOW). "Your Hits cannot Stun" (Flag:CannotStun)
-# is read as winning over "always" (the lower reading, UNVERIFIED). Row: never blocked / parried (0).
+# is read as winning over "always" (the lower reading, UNVERIFIED; MECHD26 9 Dec: no KeywordPopup or patch-note line
+# orders "cannot" against "always", and PoB reads CannotStun in no Calc module (grep: ModParser / SkillStatMap only),
+# so no second source; the PoE1 design convention that "cannot" beats "can" leans to this reading). Row: never
+# blocked / parried (0).
 # Caveats checked (LANE_RULES 'ASSUMPTION CAVEATS'): what changes the rate: the boss's telegraphed hits (PARRY_EVERY, the
 # user's cadence), the bash's reach (the build's Melee Strike Range lines, read), the Light Stun's length (Stun Duration
 # lines, read in light_stun_seconds), "cannot Stun" (read), the boss's own Light Stun immunity (no preset carries one:
@@ -27332,7 +27335,10 @@ def shapeshift_use_mods(name: str, extra: float, shifts: float, speed: float, ho
 # x1 (as before); every move its mean length.
 # Caveats checked: the boss's moves (the preset's relocations, harm reading) and the build's hold on it (held_share,
 # HELD_INPUT), the area's radius (PoB's, with the build's area modifiers), the fall (the gem's value). Gap: whether a
-# Meteor that "targets an enemy" follows it (UNVERIFIED: read as landing where it was aimed; following would be x1).
+# Meteor that "targets an enemy" follows it (UNVERIFIED: read as landing where it was aimed; following would be x1;
+# MECHD26 9 Dec: ApocalypseFirePlayer's set holds no tracking / follow stat (its six: triggered_by_unleash_the_elements,
+# display_statset_hide_usage_stats, triggerable_in_any_set, is_area_damage, unleash_meteor_time_till_impact_ms,
+# active_skill_base_area_of_effect_radius) and its text says "to strike an area": the fixed landing leans right).
 METEOR = "Meteor"
 METEOR_FALL_STAT = "unleash_meteor_time_till_impact_ms"
 METEOR_FALL, METEOR_RADIUS = 2.0, 1.6  # s, m (ApocalypseFirePlayer's constants: when PoB's numbers aren't read)
@@ -52451,7 +52457,11 @@ def rage_fraction(read: dict, path: tuple | None, regen: float = 0.0) -> tuple[l
 # stacks come only from the supported skill's perfect releases; read here from the MAIN skill's group (a supported side
 # skill isn't read: an UNDERCOUNT, said). Stack count: Rhythm keeps its stacks while every release is perfect (no duration
 # in its text): the full 5 once 5 releases are done (the first 5 releases of a fight ramp up: not counted, a small
-# OVERCOUNT, said). Perfection: each stack lasts 10 s; whether a new stack refreshes the others is UNVERIFIED, so the
+# OVERCOUNT, said). Perfection: each stack lasts 10 s; whether a new stack refreshes the others is UNVERIFIED (MECHD26
+# 9 Dec: KeywordPopups PerfectionBuff "Perfection lasts for 10 seconds and can stack up to 4 times" and the patch
+# notes' "the Perfection buff now stacks up to 3 times" (1.0.0 line 1295; 0.3.0c line 70 "couldn't accumulate more
+# than one stack") speak of ONE buff with stacks and one duration, which leans to the refreshed row; no rule says so
+# outright: still open), so the
 # headline takes each stack its own 10 s (min(4, releases a second x 10), the lower reading) with the refreshed
 # reading (4 once a release comes inside every 10 s) a row. Perfection's MORE is on all your damage (its text); Rhythm's on
 # the supported skill.
@@ -54224,7 +54234,10 @@ def magma_aim(distance: float | None, level: dict, clamp: bool = True, least: fl
 # collected, they drop where your minions die at the boss in your Presence, as the REMNANT_SOURCES row reads them). The
 # cap: one press holds at most the level's stored Life; pressed whenever a minion's worth is stored it never binds at
 # level 1+... except a minion whose Life exceeds it (then none revives: UNVERIFIED per build, not read: an OVERCOUNT for
-# a minion with more Life than the cap, at low gem levels). Not charged (named): Grim Resurrection's own presses
+# a minion with more Life than the cap, at low gem levels; MECHD26 9 Dec, its size: the cap is 10,643 at level 10,
+# 27,595 at 15, 46,787 at 18, 66,124 at 20 (PoB act_int.lua GrimFeastPlayer levels), so it binds only on a low-level
+# Grim Feast or a minion past ~47k Life; a lead to read the group's minionLife (bridge useRates) against it). Not
+# charged (named): Grim Resurrection's own presses
 # (one a revive at most) taken from the main skill's time; an overcount, small. Without Grim Feast: 0.
 GRIM_FEAST, GRIM_STORED = "Grim Feast", 0.35  # grim_remnant_health_stored_in_globe_% 35
 GRIM_FEAST_ENTRY = "model-covp3-grim-feast-stored-life"
