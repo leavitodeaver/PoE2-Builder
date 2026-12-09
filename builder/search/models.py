@@ -51682,6 +51682,29 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     return max(best, 0.0), best_how
 
 
+def boss_damage_taken(defence: dict, life: float, place: dict | None, name: str, boss: str | None, slow: float = 1.0,
+                      **kwargs) -> tuple[float, str]:
+    """(MECHD23, recovery.TOTEM_RECOUP's note) (the damage one totem / minion takes a second from the boss's hits, how):
+    minion_boss_kills' own placement and landing (its on_rows), each landed use's chance x its hit after the defences,
+    a hit capped at the Life + Energy Shield pool (a killing hit deals no more than the pool), over the seconds between
+    the boss's uses. Several presets (a boss without hit data): their mean. `kwargs`: minion_boss_kills' (catch,
+    player, split, minion, proximal...)."""
+    pool = number(life) + number((defence or {}).get("EnergyShield"))
+    got: dict[str, float] = {}
+
+    def on_rows(preset: str, every: float, landed: list[tuple[float, float]]) -> None:
+        if every > 0:
+            got[preset] = sum(c * min(h, pool) for c, h in landed if c > 0 and h > 0) / every
+    if pool <= 0:
+        return 0.0, f"{name}: no Life read (0)"
+    minion_boss_kills(defence, life, 0.0, place, name, boss, slow, on_rows=on_rows, **kwargs)
+    if not got:
+        return 0.0, f"{name}: no boss hit data (0)"
+    rate = sum(got.values()) / len(got)
+    return rate, (f"{name}: {rate:,.1f} damage a second from " + (f"{next(iter(got))}'s hits" if len(got) == 1 else
+                  f"the mean of {len(got)} presets' hits") + f" (each hit capped at its {pool:,.0f} Life + Energy Shield)")
+
+
 # Grim Pillars' spears: how many of a cast's eruptions and explosions reach the boss (MECHB89; GEM58's question, the
 # manager 1 Dec 14:28: "how many of a cast's 8 explode on the boss, and who breaks them"; PoB scores ONE Pillars hit and
 # ONE Explosion a cast). The game (26650308): ActiveSkills grim_pillars "Spend Runic Ward to cause damaging Ice-Crystal

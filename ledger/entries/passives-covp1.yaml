@@ -249,19 +249,27 @@
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9639,9857"]
   status: proposed
 
-- id: gap-cov78-totem-recoup
-  title: '"Recoup N% of damage taken by your Totems as Life" (Watchtowers): Life from boss damage your totems take, not counted (a recovery UNDERCOUNT, GAP)'
-  kind: pob_gap
-  match: '^Recoup \d+(?:\.\d+)?% of damage taken by your Totems as Life$'
+- id: model-mechd23-totem-recoup
+  title: '"Recoup N% of damage taken by your Totems as Life" (Watchtowers): N% of the damage the boss deals your totems a second, as Life (recovery.TOTEM_RECOUP, MECHD23)'
+  kind: model
+  model: recovery
+  match: '^Recoup \d+(?:\.\d+)?% of damage taken by your Totems as Life'
   replace: []
-  confidence: theory
+  confidence: MEDIUM-LOW
   notes: >-
-    COV78 (split from COVP1's no-effect-covp1-totem-life, whose "damage taken by your Totems is 0" lapsed when MECHB109
-    had the boss hit totems). Since a4216dc7b the boss's area hits reach your totems (totem_boss_kills), so this line
-    recoups real Life: an UNDERCOUNT of your Life recovery, not counted (no reader of the damage totems take a second;
-    PoB parses it with leftover text, ModCache 9063: nil, applies nothing). Not a "no effect" ruling: a GAP FOR MECH-C
-    (recovery; it moves no DPS number).
-  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9063", "builder/search/assumptions.py (totem_boss_kills)"]
+    MECHD23 (was COV78's gap-cov78-totem-recoup, a recovery UNDERCOUNT: the boss's area hits reach your totems since
+    MECHB109 / MECHB112, so this line recoups real Life). assumptions.totem_boss_kills (through totem_deaths' "taken")
+    gives each totem skill's damage a second by models.boss_damage_taken: minion_boss_kills' own placement and landing
+    of the boss's hits on one totem (after its read defences, a hit capped at its Life + Energy Shield) over the seconds
+    between uses, x that skill's Totem Limit (each standing all fight: a dead totem's downtime not taken off, a small
+    OVERCOUNT, LOW). recovery.hit_income adds N% of it as Life a second (Recoup returns over its window: the steady
+    rate). Recovery-rate modifiers not applied (UNVERIFIED). One carrier: the Watchtowers notable, 5% (checked: Stats ids
+    holding totem with recoup / recover / leech / as_life / gain_life, one id, recoup_%_of_damage_taken_by_your_totems_
+    as_life, and its users over every table of game 26650308: PassiveSkills totems9 alone). PoB parses it to nothing
+    (ModCache 9063 / 9064), so nothing counts twice. The match takes the line alone or with the notable's second line
+    joined (ModCache 9064's form).
+  sources: ["builder/search/recovery.py (TOTEM_RECOUP)", "builder/search/models.py (boss_damage_taken)",
+            "builder/search/assumptions.py (totem_boss_kills taken, hit_rates)", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9063"]
   status: proposed
 
 - id: model-covp1-embrace-of-the-wild

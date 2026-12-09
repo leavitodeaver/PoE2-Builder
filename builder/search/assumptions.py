@@ -3389,7 +3389,7 @@ def fissure_distance(build: Build) -> float | None:
 
 
 def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill | None, rates: dict[str, dict],
-                     stats: dict, texts: list[str] = ()) -> dict[str, tuple[float, str]]:
+                     stats: dict, texts: list[str] = (), taken: dict | None = None) -> dict[str, tuple[float, str]]:
     """(MECHB109, models.TOTEM_BOSS_KILLS' note) {totem skill: (one of its totems' deaths a second to the boss's hits,
     how)} by models.minion_boss_kills: each summoner's useRates totemLife (`rates`), the main skill's TotemEnergyShield /
     TotemArmour / TotemBlockChance where the main is a totem skill (else none), the global Totem<Type>Resist; a Melee
@@ -3440,6 +3440,11 @@ def totem_boss_kills(build: Build, found: list[models.Skill], main: models.Skill
             plain = boss_kills(defence, life, 0.0, place, skill_name, name, slow, catch=catch, player=player,
                                split=split, minion=False)[0]
             life_how += f"; regenerating {regen_how} ({plain:.4f} deaths a second without it)"
+        if taken is not None:  # (MECHD23: recovery.TOTEM_RECOUP's note) the damage its totems take a second
+            count = max(skill.totem_limit, 1) if skill is not None else 1
+            each, each_how = models.boss_damage_taken(defence, life, place, skill_name, name, slow, catch=catch,
+                                                      player=player, split=split, minion=False)
+            taken[skill_name] = (each * count, f"{each_how} x {count} up")
         # (MECHB114, models.SPLINTER_LIFE_STAT's note) Splinter Totem: each stage's smaller Life, weighted by its time
         stages = next((models.splinter_life_stages(s.support_stats) for s in [*group, *([skill] if skill else [])]
                        if models.number(s.support_stats.get(models.TOTEM_SPLINTER_STAT)) > 0), [])
@@ -3465,7 +3470,8 @@ def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | N
     totem-death readers) with each totem skill's own useRates row (its totemDuration, speed, the search's press choice)
     and Spell Totem's charge-limited count (models.totem_model's "Spell Totems up" note) when it holds the main skill.
     `out`, if given, gets "rows" ({totem skill: its useRates row}), "each" ({totem skill: its deaths a second}) and "away"
-    ({totem skill: those of its deaths re-placements as the boss left, out of its reach: MECHB99})."""
+    ({totem skill: those of its deaths re-placements as the boss left, out of its reach: MECHB99}); a "taken" dict in it
+    gets {totem skill: (the damage its totems take a second from the boss, how)} (MECHD23: recovery.TOTEM_RECOUP)."""
     wanted = {s.name for s in found if s.totem_limit > 0}
     if not wanted:
         return models.totem_deaths(found, main, {})
@@ -3485,7 +3491,8 @@ def totem_deaths(build: Build, found: list[models.Skill], main: models.Skill | N
             up["Spell Totem"] = models.number(notes[0]["value"])
     each: dict[str, float] = {}
     away: dict[str, float] = {}
-    killed = totem_boss_kills(build, found, main, rates, stats, texts) if models.TOTEM_BOSS_KILLS else {}  # (MECHB109)
+    killed = (totem_boss_kills(build, found, main, rates, stats, texts, taken=(out or {}).get("taken"))
+              if models.TOTEM_BOSS_KILLS else {})  # (MECHB109; MECHD23: out["taken"], a dict, gets the damage they take)
     result = models.totem_deaths(found, main, rates, up, models.press_choices(build), texts, each,
                                  getattr(build, "totem_leave", None), away, killed)  # (MECHB99: A55-4's re-placements)
     if out is not None:
@@ -15760,7 +15767,9 @@ class Assumptions:
             recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered))
         historic = build.call("sourceLines").get("overrides") or []  # (COV77: Twice Bled's override line, its share)
         if any(has(p) for p in recovery.HIT_LINES) or any(recovery.PREVENTED_LIFE_TRIBUTE.search(str(o.get("text") or "").lower())
-                                                          for o in historic):
+                                                          for o in historic) or any(  # (MECHD23: Romira's Requital is a gem, no text line)
+                g.get("name") == recovery.ROMIRAS_REQUITAL and g.get("enabled", True)
+                for grp in (build.groups() if hasattr(build, "groups") else []) for g in grp.get("gems") or []):
             # (MECHC16, AUDIT28 A28-1: the Life the sources above give a second refills Life between the boss's hits)
             recovery.hit_income(income, stats, texts, **self.hit_rates(main, stats, before=income.pool("Life"),
                                                                       texts=texts), overrides=historic)
@@ -16826,6 +16835,18 @@ class Assumptions:
         if loyal:
             out["taken"] = sum(taken.values())
             out["companion_recoup"] = loyal
+        # (MECHD23: recovery.TOTEM_RECOUP's note) the damage the build's totems take a second from the boss's hits
+        if any(recovery.TOTEM_RECOUP.search(str(t).strip()) for t in texts or []):
+            found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s.get("disabled")]
+            main_skill = next((s for s in found if s.name == main), None)
+            totem_out: dict = {"taken": {}}
+            if any(s.totem_limit > 0 for s in found):
+                totem_deaths(build, found, main_skill, stats, list(texts or []), totem_out)
+            got = totem_out["taken"]
+            out["totem_taken"] = sum(v for v, _ in got.values())
+            out["totem_how"] = ("; ".join(h for _, h in got.values()) if got else
+                                "no totem skill" if not any(s.totem_limit > 0 for s in found) else
+                                "no totem Life or boss hit read")
         # (MECHC49: recovery.CHAOS_PREVENTED's note) the usable charms carrying it, each at its own uptime
         gain = flasks.Charges.of(build)
         usable = [o for slot in flasks.CHARM_SLOTS[:max(gain.charm_limit, 0)] if (o := equipped.get(slot)) is not None]

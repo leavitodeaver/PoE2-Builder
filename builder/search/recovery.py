@@ -200,6 +200,9 @@ FLASK_RECOUP = re.compile(rf"^{NUM}% of Damage taken during effect Recouped as L
 # returns over 4 s: in a steady fight the second's share, as FLASK_RECOUP). The companion taken as there all fight
 # (MEDIUM: it revives when it dies; its Life cap on the redirect not applied); recovery-rate modifiers not applied
 # (UNVERIFIED, as FLASK_RECOUP).
+# (MECHD23) hit_income ran only when a HIT_LINES text was there, and Romira's Requital is a support gem with no text
+# line, so a build with it and none of those lines got 0 (an UNDERCOUNT): the gem's name opens the gate too.
+ROMIRAS_REQUITAL = "Romira's Requital"
 COMPANION_REDIRECT_STAT = "companion_takes_%_damage_before_you_from_support"
 LOYALTY_RECOUP_STAT = "loyalty_%_of_redirected_damage_recouped_as_life_for_owner"
 # Damage Blocked Recouped as Mana (MECHC49; COV48 rows 10.2 / 5.0, an UNDERCOUNT before: PoB parses it to nothing,
@@ -226,8 +229,19 @@ BLOCK_RECOUP_MANA = re.compile(rf"^(?:{NUM}% of )?damage blocked is recouped as 
 # modifiers not applied (UNVERIFIED).
 CHAOS_PREVENTED = re.compile(rf"^{NUM}% of chaos damage you prevent when hit recouped as life and mana during effect$",
                              re.I)
+# Recoup of the damage your totems take (MECHD23; COV78's gap-cov78-totem-recoup, an UNDERCOUNT of your Life recovery
+# since MECHB109 / MECHB112 had the boss hit totems). Stat recoup_%_of_damage_taken_by_your_totems_as_life: one carrier,
+# the Watchtowers notable (PassiveSkills totems9, 5%) (checked: every Stats id holding totem with recoup / recover / leech
+# / as_life / gain_life, one id, and its users over every game table, game 26650308; second source PoB's ModCache 9063 /
+# 9064, the line parsed to nothing, so nothing counts twice). The damage a second: assumptions.totem_boss_damage, the
+# boss's hits on each totem as models.minion_boss_kills places and lands them (its on_rows: each landed use's chance x
+# its hit after the totem's defences, capped at the totem's Life + Energy Shield) over the seconds between uses, x the
+# totems of that skill up (each standing all fight: the downtime of a dead totem not taken off, a small OVERCOUNT, LOW).
+# Recoup returns over its window, so in a steady fight the Life a second is N% of that. Recovery-rate modifiers not
+# applied (UNVERIFIED, as FLASK_RECOUP).
+TOTEM_RECOUP = re.compile(rf"^recoup {NUM}% of damage taken by your totems as life", re.I)
 HIT_LINES = (MISSING_BEFORE_HIT, ARMOUR_ON_BLOCK, CAST_REGEN, CAST_LEECH, STUNNED_LIFE, STUNNED_ES, PREVENTED_ES,
-             PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED)
+             PREVENTED_LIFE, PREVENTED_LIFE_TRIBUTE, FLASK_RECOUP, BLOCK_RECOUP_MANA, CHAOS_PREVENTED, TOTEM_RECOUP)
 # The game's Light Stun rule (KeywordPopups LightStun, build 26476662): "up to 100% base chance for Hits that deal 100%
 # of the target's maximum Life" (StunThreshold: "A Hit that deals damage equal to or greater than your Stun Threshold
 # is guaranteed to Stun you, and the chance scales down linearly"), "Chances lower than 15% are treated as 0%" (the
@@ -817,7 +831,8 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
                flask_recoup: list[tuple[float, float, str]] | None = None, blocked_hit: float = 0.0,
                chaos_recoup: list[tuple[float, float, str]] | None = None, chaos_prevented: float = 0.0,
                chaos_how: str = "", companion_recoup: list[tuple[float, float, str]] | None = None,
-               lifesprigs: int = 0, overrides: list[dict] | None = None) -> None:
+               lifesprigs: int = 0, overrides: list[dict] | None = None, totem_taken: float = 0.0,
+               totem_how: str = "") -> None:
     """Life on the boss's hits, your Blocks and your casts (MECHC14, A27-32), each at the build's own rate: `landed` boss
     hits a second and the Life each takes (`life_per_hit`), `blocked` boss hits a second, `casts` Spells cast a second.
     "Recover N% of Missing Life before being Hit" (MECHC16, AUDIT28 A28-1: before, the last hit's Life alone, an OVERCOUNT
@@ -931,6 +946,16 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
         else:
             income.parts.append(f"{what}: {pct:g}% of the damage its companion takes for you Recouped as Life: 0, "
                                 + ("no boss hit lands" if taken <= 0 else "it takes none"))
+    pct = _sum(TOTEM_RECOUP, texts)  # (MECHD23: TOTEM_RECOUP's note)
+    if pct > 0:
+        if totem_taken > 0:
+            income.add("LifeOnEventRecovery", pct / 100 * totem_taken,
+                       f"{pct:g}% of damage taken by your Totems Recouped as Life x {totem_taken:,.1f} damage your "
+                       f"totems take a second from the boss's hits ({totem_how}; recovery-rate modifiers not applied: "
+                       "UNVERIFIED)")
+        else:
+            income.parts.append(f"{pct:g}% of damage taken by your Totems Recouped as Life: 0, "
+                                + (totem_how or "no totem the boss hits"))
     pct = _sum(MISSING_BEFORE_HIT, texts)
     if pct > 0:
         if landed > 0 and life_per_hit > 0:
