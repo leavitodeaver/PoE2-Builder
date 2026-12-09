@@ -8517,10 +8517,16 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows
         if pact10_mod.has_pact(texts):
             # (MECHC103, R10, 1.0.0 line 753: the reworked Pyromantic Pact; pact10.py's note) its own names only
-            pyro10_seen = build.call("stats", fields=["Mana", "ManaRegenRecovery", "ManaPerSecondCost", "Speed"])
+            pyro10_added = getattr(build, "added_stats", None)  # (A66-18: the whole Mana income, recovery.refill_rate)
+            from builder.search import objective as pyro10_objective
+
+            pyro10_seen = {**build.call("stats", fields=sorted(set(pyro10_objective.RECOVERY_INPUTS) | {
+                "Mana", "ManaRegenRecovery", "ManaPerSecondCost", "Speed"})),
+                **(pyro10_added() if callable(pyro10_added) else {})}
+            pyro10_income = recovery_mod.refill_rate(pyro10_seen, "Mana")[0]
             pyro10_types = set(skill_types_of(build.ctx, name)) if name else set()
             pyro10_mods, pyro10_rows = pact10_mod.pact_10(
-                texts, number(pyro10_seen.get("Mana")), number(pyro10_seen.get("ManaRegenRecovery")),
+                texts, number(pyro10_seen.get("Mana")), pyro10_income,
                 number(pyro10_seen.get("ManaPerSecondCost")), number(pyro10_seen.get("Speed")),
                 "Spell" in pyro10_types and "Channel" not in pyro10_types, name)
             hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows

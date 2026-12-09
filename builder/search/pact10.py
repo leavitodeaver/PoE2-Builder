@@ -14,7 +14,9 @@ Modelled (each number ONE constant, replaced by the 11 Dec export):
   standard "Gain N% of Damage as Extra Fire Damage" parse carries it (not added twice).
 - The skill, on the MAIN skill when it is a non-Channelling Spell (side spells not read: the lower reading). Its Mana
   a second: the main skill's casts x 6.8% of maximum Mana (x2 at High Mana), on top of PoB's ManaPerSecondCost, against
-  PoB's Mana regeneration (ManaRegenRecovery: other Mana income not read, the lower reading):
+  the build's whole Mana income (recovery.refill_rate: regeneration, leech, on-hit, flasks, recoup and the search's
+  added sources; AUDIT66 A66-18: before, regeneration alone, an UNDERCOUNT for a build with other Mana income); below,
+  "regeneration" means that income:
   (a) regeneration pays the doubled cost: Mana stays full, High all fight: 4% x 2 per 100 maximum Mana;
   (b) it pays the single cost only: Mana hovers at the High edge, doubled for the share s regeneration pays past the
       single cost: 4% x (1 + s) per 100 Mana at the edge (HIGH_MANA x maximum);
@@ -23,7 +25,8 @@ Modelled (each number ONE constant, replaced by the 11 Dec export):
   turns the buff off when it costs more than it gives: the search reads the better of on / off by
   (share paid) x (1 + Fire gained / 100) (a choice; the off reading's Fire 0), said in the row.
 - HIGH_MANA: no High Mana keyword in the 0.5 export (checked: KeywordPopups 26744644 terms with "High": only High Infernal
-  Flame, 65%); read at High Infernal Flame's 65% (LOW, UNVERIFIED until the 1.0 KeywordPopups).
+  Flame, 65%); read at 65% (RESEARCH101 R101-39, MEDIUM-LOW: "above" vs "at least" UNVERIFIED until the 1.0
+  KeywordPopups).
 - The skill's Spirit: none given by poe2db (UNVERIFIED; not charged).
 """
 from __future__ import annotations
@@ -34,7 +37,7 @@ PACT_NODE_FIRE = 5.0  # (1.0.0 line 753) % of Damage as Extra Fire from the node
 PACT_FIRE_PER_100 = 4.0  # (poe2db 1.0, 8 Dec 2026, provisional) % as extra Fire per 100 current Mana
 PACT_COST_OF_MAX = 0.068  # (poe2db 1.0, 8 Dec 2026, provisional) additional cost, share of maximum Mana a cast
 PACT_HIGH_DOUBLE = 2.0  # (1.0.0 line 753: "both doubled while you have High Mana")
-HIGH_MANA = 0.65  # LOW, UNVERIFIED: High Infernal Flame's threshold (the note above)
+HIGH_MANA = 0.65  # MEDIUM-LOW (RESEARCH101 R101-39): the note above
 PACT_TAG = "PyromanticPact10"
 PACT_05_NODE = re.compile(r"Gain Infernal Flame instead of spending Mana for Skill costs", re.I)
 PACT_10_GRANT = re.compile(r"^Grants Skill:(?: Level \d+)? Pyromantic Pact$", re.I)
@@ -86,12 +89,12 @@ def pact_10(texts: list[str], max_mana: float, regen: float, cost: float, casts:
     rows.append({"label": "Pyromantic Pact (1.0): Mana for Fire*",
                  "value": (f"on: {fire:.1f}% of {main}'s Damage as extra Fire, +{PACT_COST_OF_MAX * double:.1%} of "
                            f"maximum Mana a cast" if on else "off: its extra cost outweighs its Fire"),
-                 "basis": (f"{case} (PoB's {regen:,.1f} Mana regenerated a second against {cost:,.1f} cost + "
+                 "basis": (f"{case} (the build's {regen:,.1f} Mana income a second against {cost:,.1f} cost + "
                            f"{casts:.2f} casts x {PACT_COST_OF_MAX:.1%} of {max_mana:,.0f} maximum Mana; High Mana read "
-                           f"at {HIGH_MANA:.0%}, LOW: the manager's 8 Dec ruling until RESEARCH101). Numbers: poe2db 1.0, provisional. On / off chosen by share paid x "
+                           f"at {HIGH_MANA:.0%}, MEDIUM-LOW: RESEARCH101 R101-39). Numbers: poe2db 1.0, provisional. On / off chosen by share paid x "
                            f"(1 + Fire): on {paid_on:.0%} x {1 + fire / 100:.3f}, off {paid_off:.0%}. Plus the node's "
                            f"{PACT_NODE_FIRE:g}% of Damage as extra Fire (1.0.0 line 753)"),
-                 "confidence": "MEDIUM (provisional numbers; High Mana LOW)",
+                 "confidence": "MEDIUM (provisional numbers; High Mana MEDIUM-LOW)",
                  "play": ("Keep Pyromantic Pact's buff on" + (" and Mana above High" if share > 0 else "") if on
                           else "Leave Pyromantic Pact's buff off")})
     return mods, rows
