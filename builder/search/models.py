@@ -28135,9 +28135,12 @@ def tithe_slots(gains: float, seconds: float = AMANAMU_SECONDS, cap: int = AMANA
 
 
 def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAMU_MINES,
-                    catalog: dict | None = None) -> tuple[float, float, str]:
+                    catalog: dict | None = None, level: float | None = None) -> tuple[float, float, str]:
     """(damage a second on the boss, Movement Speed % held, how) of one Abyssal modifier held by you (its player twin's
-    daemons, beast_mods.json; see above)."""
+    daemons, beast_mods.json; see above). `level` (MECHD22): the daemons' actor level, YOUR character level (the twin
+    is a modifier on you): each daemon's level-1 hit / damage over time grown by beast_level_scale (BEAST11's growth,
+    the game's skill effectiveness by actor level, MEDIUM; MEDIUM-LOW that the twin's daemons take the owner's level;
+    row: level 1, the old reading); None: level 1."""
     m = (catalog or beast_catalog())["mods"].get(mod_id) or {}
     plate = m.get("plate") or mod_id
     boss = bosses.of(stats)
@@ -28153,8 +28156,10 @@ def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAM
     clock = max((number(d.get("cooldown")) for d in m.get("daemon") or []), default=0.0)
     dps, parts = 0.0, []
     for d in m.get("daemon") or []:
+        grow, grow_how = beast_level_scale(d.get("growth"), level) if (d.get("hit") or d.get("dot")) else (1.0, "")
+        grow_note = f" ({grow_how})" if grow_how and grow != 1.0 else ""
         if d.get("hit") and clock > 0:
-            hit = sum((lo + hi) / 2 * after(el) for el, (lo, hi) in d["hit"].items())
+            hit = sum((lo + hi) / 2 * grow * after(el) for el, (lo, hi) in d["hit"].items())
             # (MECHD22, the one rule, MECHD21's one_rule.md open row) the mines are placed AT the target (GeometryAttack
             # origin 4) and land geometry.delay later (0.099 s) in geometry.radius (1.9 m): they hit only a boss still
             # there (bosses.still_there; ~x0.99 at the worst case's 12 moves a minute). No delay or radius in the row: 1
@@ -28162,16 +28167,16 @@ def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAM
             there, there_how = (bosses.still_there(stats, number(geo.get("radius")), number(geo.get("delay")))
                                 if number(geo.get("delay")) > 0 else (1.0, ""))
             dps += hit * mines / clock * there
-            parts.append(f"{mines} x {hit:.0f} a hit every {clock:g} s, placed on the boss (origin: the target)"
+            parts.append(f"{mines} x {hit:.0f} a hit{grow_note} every {clock:g} s, placed on the boss (origin: the target)"
                          + (f", landing {number(geo.get('delay')):g} s later: {there_how}" if there_how else
                             " (taken to land on the boss, LOW)"))
         elif d.get("dot") and d.get("skill") in AMANAMU_RINGS:  # (MECHD19 fix: a RING about its owner, you)
             inner, outer = AMANAMU_RINGS[d["skill"]]
             r = bosses.hit_radius(stats)[0]
             if metres + r >= inner and metres - r <= outer:
-                dot = sum(v * after(el) for el, v in d["dot"].items())
+                dot = sum(v * grow * after(el) for el, v in d["dot"].items())
                 dps += dot
-                parts.append(f"{dot:.1f} a second in its {inner:g}-{outer:g} m ring about you (you fight {metres:g} m "
+                parts.append(f"{dot:.1f} a second{grow_note} in its {inner:g}-{outer:g} m ring about you (you fight {metres:g} m "
                              f"away, the boss {r:g} m across its centre)")
             else:
                 parts.append(f"its {inner:g}-{outer:g} m ring about you misses the boss {metres:g} m away (0)")
@@ -28183,7 +28188,7 @@ def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAM
 
 def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, supports: dict[int, list[str]] | None,
                         rates: dict[str, float] | None, metres: float, reading: str = "headline",
-                        catalog: dict | None = None) -> tuple[list[dict], list[dict]]:
+                        catalog: dict | None = None, level: float | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Amanamu's Tithe's Abyssal modifiers held by you at the supported minions' deaths (see above).
     `reading`: "headline", "replace" (a gain at the cap replaces the oldest), "weighted" (the 12 weighted mods only),
     "mines3" / "mines12" (3 / 12 mines a Crystalline Barrier trigger: R96's 12, LOW)."""
@@ -28199,8 +28204,9 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
     held = kept if reading == "replace" else lost
     pool = AMANAMU_WEIGHTED if reading == "weighted" else AMANAMU_POOL
     mines = {"mines3": 3, "mines12": 12}.get(reading, AMANAMU_MINES)
-    values = [tithe_mod_value(x, stats, metres, mines, catalog) for x in pool]
+    values = [tithe_mod_value(x, stats, metres, mines, catalog, level) for x in pool]
     dps = held * sum(v[0] for v in values) / len(pool)
+    low = held * sum(tithe_mod_value(x, stats, metres, mines, catalog)[0] for x in pool) / len(pool) if level else dps
     speed = held * sum(v[1] for v in values) / len(pool)
     names = ", ".join(sorted({s.name for s in supported}))
     if held <= 0:
@@ -28218,7 +28224,9 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
                   f"death = {gains:.3f} gains a second, each held {AMANAMU_SECONDS:g} s, at most {AMANAMU_MAX}: "
                   f"{lost:.2f} held (a gain at the cap lost; row 'replaces the oldest': {kept:.2f}). Each one of "
                   f"{len(pool)} equal draws (RESEARCH93 R93-3; row: the 12 weighted): "
-                  + "; ".join(v[2] for v in values) + ". The daemons' damage is their own, not scaled by yours (LOW)"),
+                  + "; ".join(v[2] for v in values) + ". The daemons' damage is their own, not scaled by yours (LOW)"
+                  + (f"; grown to your character level {level:g} (MECHD22; row, their level-1 values: +{low:.1f} a "
+                     "second)" if level and low != dps else "")),
         "play": (f"Keep killing your {names} (the build's own sources above): each death has a 50% chance to give you an "
                  "Abyssal Monster Modifier for 20 s, up to 3.")}]
 

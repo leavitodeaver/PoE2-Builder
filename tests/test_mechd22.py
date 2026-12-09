@@ -46,3 +46,21 @@ def test_player_bleed_magnitude_takes_1_0s_base_against_pobs(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "1.0")
     monkeypatch.setattr(mechd10, "pob_bleed_per_minute", lambda: 1800.0)  # (PoB 1.0's data)
     assert mechd10.bleed_magnitude_mods() == ([], [])
+
+
+def test_tithe_daemons_grow_to_your_character_level():
+    """(MECHD22) Amanamu's Tithe's modifiers are YOURS (player twins), so their daemons' level-1 hits and damage over time
+    grow to your character level by beast_level_scale, as BEAST11's beast daemons grow to the beast's (x46 at 90)."""
+    import math
+
+    from builder.search import models
+
+    grow = models.beast_level_scale([0.1, 0.0175, 1], 90)[0]
+    assert 40 < grow < 50
+    base = models.tithe_mod_value("MonsterAbyssalCrystalMineWall1", {}, 10.0)[0]
+    at90, _, how = models.tithe_mod_value("MonsterAbyssalCrystalMineWall1", {}, 10.0, level=90)
+    assert math.isclose(at90, base * grow) and "level 90" in how
+    assert math.isclose(models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 2.7, level=90)[0], 145.7 * grow)
+    assert models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 4.0, level=90)[0] == 0  # (between the rings)
+    assert models.tithe_mod_value(models.AMANAMU_SHADE, {}, 10.0, level=90)[:2] == \
+        models.tithe_mod_value(models.AMANAMU_SHADE, {}, 10.0)[:2]  # (a speed buff: no damage to grow)
