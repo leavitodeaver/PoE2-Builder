@@ -148,7 +148,7 @@
   kind: model
   model: thrill_of_the_kill
   stats: ["support_thrill_of_the_kill_buff_base_duration_ms"]
-  skill: [Thrill of the Kill, Thrill of the Kill II]
+  skill: [Thrill of the Kill, Thrill of the Kill I, Thrill of the Kill II]  # (R10 GEM77: its 1.0 name, 1.0.0 line 1360)
   confidence: datamined
   notes: Read from the support's stats (skill.support_stats), 8 s if the bridge lacks it.
   sources: ["builder/search/models.py (support_thrill_of_the_kill_buff_base_duration_ms read)"]
@@ -160,7 +160,7 @@
   kind: model
   model: profanity
   stats: ["skill_consume_up_to_X_corpses_on_use"]
-  skill: [Profanity I, Profanity II]
+  skill: [Profanity I, Profanity II, Pervasive Profanity]  # (R10 GEM77: Profanity II's 1.0 name, 1.0.0 line 1309)
   confidence: datamined
   notes: Read from the support's stats as the cap on corpses per use (models.py, cap); the corpses come from the build's own corpse supply.
   sources: ["builder/search/models.py (Profanity: skill_consume_up_to_X_corpses_on_use)"]

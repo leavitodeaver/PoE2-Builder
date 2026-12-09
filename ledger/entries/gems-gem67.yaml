@@ -83,7 +83,7 @@
   match: '^(?:skill_consume_corpse_within_X_units_on_use|volatile_dead_base_number_of_corpses_to_consume)$'
   replace: []
   stats: ["skill_consume_corpse_within_X_units_on_use", "volatile_dead_base_number_of_corpses_to_consume"]
-  skill: [Profanity I, Profanity II, Volatile Dead, Bitter Dead]
+  skill: [Profanity I, Profanity II, Pervasive Profanity, Volatile Dead, Bitter Dead]  # (R10 GEM77: Profanity II's 1.0 name, 1.0.0 line 1309)
   confidence: LOW
   notes: >-
     skill_consume_corpse_within_X_units_on_use (SupportProfanityPlayer 50: "consume a Corpse within 5 metres on use, if

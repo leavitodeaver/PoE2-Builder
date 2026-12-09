@@ -480,7 +480,7 @@
   support: true
   applies_to: build
   share: cull_buff
-  skill: [Thrill of the Kill, Thrill of the Kill II]
+  skill: [Thrill of the Kill, Thrill of the Kill I, Thrill of the Kill II]  # (R10 GEM77: 'Thrill of the Kill I' is its 1.0 name, 1.0.0 line 1360)
   support_stats: ['support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage']
   share_stats: ['support_thrill_of_the_kill_buff_base_duration_ms']
   match: '^support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage$'
@@ -495,6 +495,11 @@
     a lone boss the Cull is the kill, so the buff only starts once the fight is over; adds feed it (RESEARCH14/15/16: the
     King in the Mists' totems, Atziri's cultists), and the tool has no add-kill rate yet, so it's 0 with a note until
     MECH-A / MECH-C give one (models.CULLS_STAT). The build also needs a Culling Strike source (not checked here).
+    (R10 GEM77) PoE2 1.0: "Thrill of the Kill: Has been renamed to Thrill of the Kill I, and now grants Gain 25% of Damage
+    as Lightning Damage (previously only for Attacks)" (1.0.0 line 1360), and it also works on Electrocuted enemies (line
+    1160). The 1.0 name is in `skill:`. The widening to all damage changes the stat (this entry's id says "attack") and
+    the gem's supported skill types, both from the 1.0 game files (WAITS-1.0-DATA, 11 Dec): until then a non-Attack
+    Full DPS group misses the buff's Lightning (a small UNDERCOUNT, and 0 on a lone boss anyway: the Cull is the kill).
   sources: ["SupportThrillOfTheKillPlayer, SupportThrillOfTheKillPlayerTwo, GrantedEffectStatSets (build 26476662)", "gem_stat_descriptions.csd",
             "scratch/manager/research/pinnacle-killable-adds.md, on-kill-no-xp-adds.md"]
   test_in_game: "Against the King in the Mists, Cull a Shocked totem with the supported attack and compare the next hits' Lightning."
@@ -623,7 +628,7 @@
   kind: gem_stat
   support: true
   share: corpses_per_use
-  skill: Profanity II
+  skill: [Profanity II, Pervasive Profanity]  # (R10 GEM77: Profanity II's 1.0 name, 1.0.0 line 1309)
   support_stats: ['support_chaos_damage_+%_final_per_corpse_consumed_on_use']
   share_stats: ['skill_consume_up_to_X_corpses_on_use']
   match: '^support_chaos_damage_\+%_final_per_corpse_consumed_on_use$'
