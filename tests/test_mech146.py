@@ -281,13 +281,17 @@ def test_sunder_and_riven_renew_the_full_break_under_1_0(monkeypatch):
     # rarer than the Full Break: Sundered held s of each held + first stint when it lands inside
     rare = c.sundered_share(1 / 20, 15.0, 0.0, 6.0)
     assert rare == pytest.approx((15 / 20) * 15 / (15 + 225 / 40), rel=0.02)
-    # Riven: renews the Full Break and ends with it (no tail)
+    # Riven (lines 883 + 918): each HVR hit renews the Full Break; at least once a Full Break: never runs out
     up, riven, how = c._riven_cycle(4.0, 0.0, 15.0, 1.0)
-    assert up == pytest.approx(15.5 / 19.5) and riven == pytest.approx(15 / 19.5) and "1.0" in how
+    assert up == riven == 1.0 and "918" in how
+    # rarer (every 30 s): a hit inside half the 15 s Full Breaks, each then 15 s more of Riven
+    up, riven, how = c._riven_cycle(4.0, 0.0, 15.0, 1 / 30)
+    stint = 15 + 225 / 60
+    assert up == pytest.approx(stint / (4 + stint)) and riven == pytest.approx(7.5 / (4 + stint))
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert c.sundered_share(0.5, 12.0, 0.0, 6.0) < 1.0  # (0.5: 6 s, from the first hit, renewed)
     old_up, old_riven, _ = c._riven_cycle(4.0, 0.0, 12.0, 1.0)
-    assert old_riven < riven
+    assert old_riven < 1.0
 
 
 def test_broken_stance_lasts_the_refreshed_daze_and_blocks_none_under_1_0(monkeypatch):

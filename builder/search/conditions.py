@@ -8032,14 +8032,21 @@ def _riven_cycle(to_break: float, full: float, held: float, uses: float) -> tupl
     if breaks <= 0:
         return 0.0, 0.0, f"{RIVEN_SKILL}: no Full Break happens, so no Riven Armour"
     wait = min(held, 1 / (2 * uses))
-    if sunder_refreshes():  # (R10 MECH146, 1.0.0 line 883: Riven renews the Full Break and ends with it: no tail)
-        stint = wait + held
+    if sunder_refreshes():  # (R10 MECH146, 1.0.0 lines 883 + 918: Riven renews the Full Break and ends with it: no tail)
+        # line 918: "Riven Armour now has a duration equal to Broken Armour (15 seconds), and refreshes the duration when
+        # applied": each HVR hit on the Fully Broken boss applies it (the 0.3.0 note above), so each renews both, as
+        # Sunder's hits do (sunder_stint): never running out with a hit at least once a Full Break
+        stint = sunder_stint(held, uses)
+        if stint >= STINT_CAP:
+            return 1.0, 1.0, (f"{RIVEN_SKILL} at {uses:.2f}/s hits the Fully Broken boss at least once each {held:g} s: "
+                              "each hit applies Riven Armour, renewing the Full Break (1.0.0 lines 883, 918), so the boss "
+                              "stays Fully Broken and Riven after the first Full Break (MEDIUM)")
+        riven = held * min(1.0, held * uses)  # (the one hit inside the stint, when it lands: held s more, Riven)
         cycle = 1 / breaks + stint
-        return stint / cycle, held / cycle, (
-            f"{RIVEN_SKILL} at {uses:.2f}/s applies Riven Armour to the Fully Broken boss {wait:.2f} s in, renewing the "
-            f"{held:g} s Full Break and ending with it (1.0; up {held / cycle:.0%}); a Full Break every {1 / breaks:.2f} s "
-            "of Breaking (MEDIUM; re-applied once a stint, not by each hit while up: the lower reading, UNVERIFIED; if "
-            "each hit renews it, the Full Break never runs out)")
+        return stint / cycle, riven / cycle, (
+            f"{RIVEN_SKILL} at {uses:.2f}/s: a hit inside {min(1.0, held * uses):.0%} of the {held:g} s Full Breaks "
+            f"applies Riven Armour, renewing it for {held:g} s more and ending with it (1.0.0 lines 883, 918; Riven up "
+            f"{riven / cycle:.0%}); a Full Break every {1 / breaks:.2f} s of Breaking (MEDIUM)")
     t, riven, last_end = wait, 0.0, 0.0
     while t < held:  # (applications while Fully Broken, each 5 s, not renewed while up)
         last_end = t + RIVEN_SECONDS

@@ -11664,7 +11664,9 @@ def riven_armour_model(hvr_hit: float, riven_up: float, main: Skill | None, stat
              f"each of {main.name}'s {hits:.2f} hits/s while Riven Armour is up ({up:.0%} of the fight), x{phys_taken:.2f} the boss's Physical mitigation; other Attack skills' hits not counted"
              + (f"; {how}" if how else ""))
     play = (f"Fully Break the boss's Armour, then hit it with {RIVEN_SKILL} to inflict Riven Armour, and attack during "
-            f"its {RIVEN_SECONDS:g} s (without it: 0 added; with it: {dps:,.0f} DPS)")
+            + (f"its {RIVEN_SECONDS:g} s" if not rules10.on() else  # (1.0.0 line 918: as long as the Full Break)
+             f"the Full Break, each hit of it renewing both")
+            + f" (without it: 0 added; with it: {dps:,.0f} DPS)")
     return dps, [{"label": label, "value": f"{dps:,.0f} DPS", "basis": basis, "confidence": conf, "play": play}]
 
 
