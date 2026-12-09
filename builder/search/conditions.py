@@ -9148,6 +9148,7 @@ def ignite_roll_chance(stats: dict, live: float, together: float = 1.0, fallback
 def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     """(x on PoB's own Ignite DPS for the main skill, how): the Ignited uptime with stacked Flammability over PoB's
     activeAilments, min(1, IgniteStackPotential). (1.0, "") where it doesn't apply (no Ignite chance, a consumed Ignite)."""
+    full_hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     chance = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
     hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
@@ -9156,10 +9157,24 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
         return 1.0, ""
     duration = number(stats.get("IgniteDuration")) or AILMENT_DURATION["Ignite"]
     potential = number(stats.get("IgniteStackPotential"))
+    # (MECHBB4; TRAIN171's find, probes POE2T14335 / 14336: an Ignite UNDERCOUNT under both rule sets, a raise read as a
+    # cut under 1.0) PoB's IgniteStackPotential is HitChance x its crit-weighted Ignite chance x DpsMultiplier x duration x
+    # Speed (CalcOffence 5249-5261), so a hit's chance as PoB counts it is potential / (duration x hits): on Rolling Slam
+    # 3.53x the bridge's IgniteChancePerHit (the non-crit chance alone) under both rules. The model's stacking read the
+    # lower one against PoB's higher potential (x0.96 under 1.0, x1.08 under 0.5); with PoB's own chance both sides count
+    # the same applications at the same speed (now x3.39 / x3.79: the stacked Flammability's raise; 1.0's Rolling Slam
+    # is slower, so less stacking). Row-free: IgniteChancePerHit stays the fallback where PoB gives no potential.
+    if potential > 0 and full_hits > 0:
+        chance = min(1.0, potential / (duration * full_hits))
     pob = min(1.0, potential) if potential > 0 else min(1.0, hits * chance * duration)
     others = [o for o in (stats.get("_ailment_others") or {}).get("Ignite") or () if o[1] > 0 and o[2] > 0]
     eff, live = stacked_ignite_chance(chance, hits, sum(o[1] * o[2] for o in others))
-    eff = ignite_roll_chance(stats, live, fallback=eff)  # (MECH112: the roll's own Flammability before the cap)
+    own = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
+    roll = stats
+    if own > 0 and abs(chance / own - 1.0) > 1e-9 and stats.get("IgniteChanceRoll"):  # (MECHBB4: the roll at PoB's chance)
+        roll = {**stats, "IgniteChanceRoll": [[number(p[0]) * chance / own, p[1]] for p in stats["IgniteChanceRoll"]
+                                              if isinstance(p, (list, tuple)) and len(p) == 2]}
+    eff = ignite_roll_chance(roll, live, fallback=eff)  # (MECH112: the roll's own Flammability before the cap)
     up = 1.0 - periodic_absent(eff, hits * duration)  # (MECH99: periodic_absent, as ailment_uptime)
     if pob <= 0 or abs(up / pob - 1.0) < 1e-3:
         return 1.0, ""
