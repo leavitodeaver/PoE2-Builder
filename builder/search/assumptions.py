@@ -8737,6 +8737,7 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
         build.objective.involvement = self.involvement_weights(found)  # (SEARCH71: the named main's share, a floor)
+        build.req_overrides = self.dex_req_overrides(texts)  # (SEARCH71; COV81: Jarngreipr's Dexterity, COVU3's reader)
         hand_notes = hand_notes + self.minion_counts(found, stats)  # (MECHB50: PoB scores one minion a skill)
         sky_mods, sky_notes = self.skyfall_minions(found)  # (MECHB62: R58-7)
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
@@ -20748,6 +20749,18 @@ class Assumptions:
         if objective is None or not hasattr(build, "added_stats"):
             return getattr(build, "stats", None) or {}
         return objective.prepare({**build.call("stats", fields=objective.fields), **build.added_stats()})
+
+    def dex_req_overrides(self, texts: list[str]) -> dict:
+        """(SEARCH71; COV81 via the manager 9 Dec 13:54: COVU3's reader models.dex_satisfied_requirements, Jarngreipr's
+        "Dexterity can satisfy other Attribute Requirements of Melee Weapons and Melee Skills") {"ReqStr" / "ReqInt": (PoB's
+        number it was computed from, the lowered need)} for Build.req_overrides (SEARCH68's 2d2fe8c99 hands it to every
+        reading only while PoB's number is unchanged); {} without the line."""
+        if not any(models.DEX_SATISFIES_MELEE.match((t or "").strip()) for t in texts):
+            return {}
+        build = self.build
+        stats = build.call("stats", fields=["Dex", "ReqStr", "ReqInt"])
+        lowered, _ = models.dex_satisfied_requirements(texts, stats, dex_requirement_sources(build, build.ctx.data.gems))
+        return {k: (models.number(stats.get(k)), v) for k, v in lowered.items()}
 
     def involvement_weights(self, found: list) -> dict | None:
         """(SEARCH71; THE USER 9 Dec, memory named-main-involvement) {"main", "weights", "main_gems"} for the request's
