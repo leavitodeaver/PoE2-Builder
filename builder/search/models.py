@@ -27543,7 +27543,10 @@ def move_slow_mods(main: str | None, sides: list[str] | None = None, stay: tuple
 # cooldowns (cooldown_slow); a Travel main (Leap Slam, Rampage, Shield Charge, Pounce, Vaulting Impact, Molten Crash,
 # Thunderous Leap, Gathering Storm: skill type Travel) closes the gap with its own next use: 0; a Projectile /
 # RangedAttack melee skill (Falling Thunder, Tempest Bell) reaches past a 3-8 m move: not charged; minion / totem mains
-# aren't the player's reach (totems and minions have their own readers). GAPS (labelled, not read): a side Travel skill
+# aren't the player's reach (totems and minions have their own readers); a main whose own use dashes / rolls / advances
+# toward its target (usage.OWN_TRAVEL, by stat: base_melee_dash_range, a travelling attack_maximum_action_distance_+:
+# Shred, Killing Palm, Ice Strike, Rake, Rolling Slam, Whirling Assault ...) closes that much with its next use (RAMP16's
+# 7cd49dd7 Shred dash close: reopened and read here). GAPS (labelled, not read): a side Travel skill
 # (Leap Slam beside a Strike main) or Blink / teleport used to close (the roll stands in: about as fast as a leap; LOW);
 # a large-area Slam's longer reach (the 1 m slack for every melee main: an overcount of the charge for big Slams; a row
 # isn't given); a triggered main fed by melee hits (its trigger skill stops too: not charged here); time out of reach
@@ -27575,7 +27578,7 @@ def melee_close_seconds(metres: float, walk: float, roll_metres: float, roll_sec
 def melee_catch_up(main: "Skill | None", main_types: set[str], stats: dict, texts: list[str], boss: dict | None,
                    forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the melee main's share of the fight out of reach after the boss's away moves (see above)."""
-    from builder.search.usage import BASE_RUN
+    from builder.search.usage import BASE_RUN, OWN_TRAVEL, UNITS_PER_METRE
     if (main is None or getattr(main, "triggered", False) or MELEE_CATCH_ENTRY in forbidden
             or "Melee" not in main_types or main_types & MELEE_CATCH_NOT_YOURS):
         return [], []
@@ -27593,7 +27596,11 @@ def melee_catch_up(main: "Skill | None", main_types: set[str], stats: dict, text
     move = number(stats.get("MovementSpeedMod")) or 1.0
     walk = BASE_RUN * move
     roll = dodge_roll(texts, stats)
-    gap = max(0.0, metres - MELEE_SLACK)
+    # (MECHD20 turn 1b) a melee main whose own use dashes / rolls / advances toward the target (usage.OWN_TRAVEL: Shred's
+    # 4 m dash, Killing Palm's 6.5 m, Rolling Slam's 2 m roll ...) closes that much with its next use, a normal use
+    dash_units, dash_how = OWN_TRAVEL.get(main.name, (0.0, ""))
+    dash = dash_units / UNITS_PER_METRE
+    gap = max(0.0, metres - MELEE_SLACK - dash)
     close, close_how = melee_close_seconds(gap, walk, roll["metres"], roll["seconds"])
     seconds = min(close, back) if back is not None else close
     lost = min(rate * seconds, 0.95)
@@ -27601,7 +27608,7 @@ def melee_catch_up(main: "Skill | None", main_types: set[str], stats: dict, text
     olroth = bosses.AWAY_ROWS["Olroth-like"]
     o_share, o_metres, o_back, _, _ = bosses.RELOCATE_AWAY[olroth]
     o_rate = bosses.relocations({**(boss or {}), "_boss": olroth}, "headline", gain=False)[0] * o_share
-    o_close = melee_close_seconds(max(0.0, o_metres - MELEE_SLACK), walk, roll["metres"], roll["seconds"])[0]
+    o_close = melee_close_seconds(max(0.0, o_metres - MELEE_SLACK - dash), walk, roll["metres"], roll["seconds"])[0]
     o_lost = min(o_rate * min(o_close, o_back), 0.95)
     every = min(all_rate * seconds, 0.95)
     back_how = f"the boss's own return in ~{back:g} s" if back is not None else "no return of its own seen"
@@ -27610,7 +27617,8 @@ def melee_catch_up(main: "Skill | None", main_types: set[str], stats: dict, text
     note = {"label": label, "value": f"-{lost:.1%} of the main's time", "confidence": "LOW-MEDIUM" if lost else "MEDIUM-LOW",
             "entry": MELEE_CATCH_ENTRY,
             "basis": (f"{rate * 60:.2f} away moves a minute ({how}), each ending ~{metres:g} m from you: {gap:.1f} m past "
-                      f"your {MELEE_SLACK:g} m of slack, closed by {close_how} at x{move:.2f} movement speed "
+                      f"your {MELEE_SLACK:g} m of slack" + (f" and {main.name}'s own {dash_how} on its next use" if dash
+                                                           else "") + f", closed by {close_how} at x{move:.2f} movement speed "
                       f"({roll['basis']}), or {back_how}: {seconds:.2f} s out of reach each = {lost:.1%} of the fight "
                       f"(AUDIT62 A62-15, RESEARCH97 R97-1); scripted off-floor phases cost every build alike (not "
                       f"here); {rows}"),
@@ -27620,7 +27628,8 @@ def melee_catch_up(main: "Skill | None", main_types: set[str], stats: dict, text
                      f"When the boss moves away, walk straight back to it ({seconds:.2f} s out of reach a move): "
                      f"{lost:.1%} of the fight") if lost > 0 else ""}
     if lost <= 0:
-        note["basis"] = f"no away moves read against {src} ({how}): 0; {rows}"
+        note["basis"] = (f"{main.name}'s own {dash_how} closes the ~{metres:g} m away moves on its next use ({how}): 0; "
+                         f"{rows}" if rate > 0 and dash > 0 else f"no away moves read against {src} ({how}): 0; {rows}")
         return [], [note]
     return [{**line(TIME_LINE, -100 * lost, skill=main.name), PLAYER_TIME_KEY: MELEE_CATCH_KEY}], [note]
 
