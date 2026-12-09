@@ -184,6 +184,26 @@ do
 	end
 end
 
+-- Leech against an Ignited / Burning / ... enemy (MECHC103, R10, 1.0.0 line 394: Corona of the Red Sun 1.0's "Leech
+-- 5-15% of Physical Attack Damage as Life against Ignited Enemies"). PoB parses the line without its tail (ModCache 8403-
+-- 8408) but not with "against <X> Enemies" (probe POE2T14502: supported false), so it counted 0. As PoB's own
+-- "leech N% of <type> attack damage as life" (ModParser 2729: <Type>DamageLifeLeech BASE, ModFlag.Attack) with its own
+-- enemy tag for the tail (ModParser 2135-2139: ActorCondition enemy <X>), so the conditions' Ignited share weighs it.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local n, kind, state = line:match("^Leech ([%d%.]+)%% of (%a+) Attack Damage as Life against (%a+) Enemies$")
+			if n then
+				return { modLib.createMod(kind .. "DamageLifeLeech", "BASE", tonumber(n), "Leech against " .. state,
+					ModFlag.Attack, { type = "ActorCondition", actor = "enemy", var = state }) }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- Emergent Instinct (MECH90; the coverage audit's never-on row, MECH89's Handover step 3): the helmet rune's "Targets
 -- that are Blinded, Maimed, and Bleeding cannot Evade your Hits" (game stat hits_cannot_be_evaded_vs_blinded_maimed_
 -- bleeding_enemies). PoB parses it (ModParser 2884) to the enemy's CannotEvade under all three of its conditions
