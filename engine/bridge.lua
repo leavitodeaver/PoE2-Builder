@@ -11,6 +11,16 @@ local dkjson = require("dkjson")
 
 bridge = { }
 
+-- (R10 REL1, AUDIT65 A65-12(b) / A65-50(a)) THE one Lua copy of builder/rules10.py on(): true (the 1.0 rules, the
+-- default) unless POE2_RULES is 0.5 (end spaces trimmed, as Python's .strip()). Every Lua reader of the rules switch calls
+-- this; no other line reads the environment variable itself. `value` (tests only) stands in for the environment's.
+function rules10_on(value)
+	if value == nil then
+		value = os.getenv("POE2_RULES")
+	end
+	return (value or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
+end
+
 -- Correction to PoB's copyTableSafe (Modules/Common.lua), installed at runtime; no PoB file is
 -- edited. PoB gives the copy its metatable before filling it in. Class objects keep parent-class
 -- proxies that are their own metatables with __newindex pointing at the object, so deep-copying
@@ -3863,6 +3873,11 @@ local function recalc()
 	installDerived()
 	build.buildFlag = true
 	runCallback("OnFrame")
+end
+
+-- rules10_on() as the engine sees it (tests: the Lua switch agrees with builder/rules10.py on()).
+function bridge.rules10(args)
+	return { on = rules10_on(args and args.value) }
 end
 
 function bridge.summary()
