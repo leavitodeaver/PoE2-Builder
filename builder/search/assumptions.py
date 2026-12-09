@@ -659,6 +659,7 @@ HIS_GRAVE_COMMAND = "His Grave Command"  # (MECH105: the Unborn Lich's; unbuilt_
 STONEFIST_RECOUP_SPLIT = re.compile(r"^(\d+(?:\.\d+)?)% of damage taken from (?:enemies|targets) with an Open Weakness Recouped as "
                                     r"Life and Energy Shield$")
 SECOND_WIND, SECOND_WIND_PCT = "Second Wind III", 1.0  # (MECHC29, G4-6: restore_%_life_on_skill_use_per_1000_ms_cooldown)
+MANA_CAP_TAG = "ManaCap"  # (MECHD30: the cost cut's own DPS line, so mana_cap reads the cut PoB holds, not the last one computed)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
 DRUIDIC_TAG = "DruidicProwess"  # (MECHC47: conditions.DRUIDIC_PROWESS's note)
 OVERWHELMING_PRESENCE = "Overwhelming Presence"  # (MECHC48: only on a boss in your Presence)
@@ -7363,6 +7364,7 @@ class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
         self.mods: list[dict] = []
+        self.count_held = 1.0  # (MECHD30: mana_cap's cut through a totem main's kept totems, Search.ASSUMPTION_FIELDS)
         self.active: list[dict] = []  # what the result shows
         self.cooldown_fallback: set[str] = set()  # triggered main skills PoB gave no rate
         self.extra_groups: dict[int, int | None] = {}  # groups whose triggered skills count through Full DPS
@@ -20090,18 +20092,27 @@ class Assumptions:
         hand = main is not None and not main.triggered
         totem_main = main is not None and (bool(getattr(main, "by_totem", False))
                                            or number(getattr(main, "totem_limit", 0)) > 0)
-        # (MECHBB5; AUDIT65 A65-191) a totem main's last-pass scale is kept too where a totem rule classified it
-        # (totem_cut, as a triggered or hand-used main's), so its fight-pace term and starting-pool spread run; an
-        # unclassified totem main keeps x1 (its row only, MECHD24's tail). (TRAIN172: both lanes' forms merged)
-        kept = main is not None and (not totem_main or getattr(self, "totem_cut", None))
-        self.cost_scale = getattr(self, "cost_scale", 1.0) if kept else 1.0
+        # (MECHD30; TRAIN172's probe POE2T16491, the manager 09 Dec 14:06) NO STATE FROM THE LAST SETTLE: the cut lagged one
+        # settle (x0.377 after an amulet paying 5000 Mana/s, x1 only on the next), so a trial, a what-if and a restore
+        # scored differently from a commit of the same build. Two causes, both gone: (a) the pools were read from
+        # Build.stats, the last COMMIT's, which a trial's equip(fields=[]) / setGroup(fields=[]) leaves one change
+        # behind: now the stats of the PoB state being scored (cap_stats); (b) the fight's full pace divided PoB's DPS by
+        # self.cost_scale, the LAST computed cut, which a trial left behind after its restore (cost_scale isn't in the
+        # snapshot): now by the cut PoB actually holds: the MANA_CAP_TAG DPS line in self.mods (restored with the
+        # snapshot and a saved state), else a totem main's cut through its kept totems (MECHBB4's "count": no DPS line),
+        # self.count_held, carried with the snapshot (inner.Search.ASSUMPTION_FIELDS). (TRAIN172: this replaces MECHBB5's
+        # 'keep a classified totem main's last-pass cost_scale' (5fe124cec, A65-191): the held cut covers totem mains too)
+        installed = next((m for m in getattr(self, "mods", None) or [] if m.get("tag") == MANA_CAP_TAG
+                          and main is not None and m.get("skill") == main.name), None)
+        held = (1 + number(installed["value"]) / 100 if installed is not None
+                else number(getattr(self, "count_held", 1.0)) or 1.0)
+        self.cost_scale, self.count_held = 1.0, 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
         self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         if main is None or main.summon is not None or main.minion is not None:
-            self.cost_scale = 1.0
             return [], []
-        stats = getattr(self.build, "stats", None) or {}
+        stats = Assumptions.cap_stats(self.build)
         back = objective.hit_recovery_rates(stats) if stats else {}
         # (MECHB66; COV58's b15, an UNDERCOUNT of x0.077 there) a pool that pays no Skill cost isn't a cap: Pyromantic
         # Pact's "Gain Infernal Flame instead of spending Mana for Skill costs" (recovery.PACT_NO_MANA; MECHC51 sets
@@ -20276,10 +20287,10 @@ class Assumptions:
         named = getattr(request, "boss", None)
         boss = bosses_mod.of({"_boss": named}).name
         try:
-            seconds, fight_how = flasks_mod.fight_length(self.build, named)
+            seconds, fight_how = flasks_mod.fight_length(self.build, named, stats=stats)
         except Exception as exc:  # (no PoB behind the build: the steady state)
             seconds, fight_how = 0.0, f"no fight length read ({type(exc).__name__})"
-        last = max(getattr(self, "cost_scale", 1.0), 1e-6)
+        last = max(held, 1e-6)  # (MECHD30: the cut installed in the PoB state the DPS was read from)
         fight = ((1.0 / (seconds * last), f"{boss}: {fight_how}" + (f", at x{last:.3f} of the full pace" if last < 1
                                                                       else "")) if seconds > 0 else None)
         # (MECHB72; RESEARCH69 R69-8, A41-42) a gated boss (bosses.GATES; the default worst case has the Arbiter of Ash's
@@ -20318,6 +20329,7 @@ class Assumptions:
         # keeps MECHD24's row; every other main (hand-cast, triggered, any totem_cut) takes the scale
         unclassified = totem_main and not self.totem_cut
         self.cost_scale = 1.0 if unclassified else scale
+        self.count_held = scale if self.totem_cut == "count" else 1.0  # (MECHD30: the cut the next pass finds in PoB)
         upkeep = getattr(self.build, "totem_upkeep", None)
         if upkeep is not None and self.totem_cut in ("count", "both"):  # (MECHBB4: the share of its placements its pools pay)
             self.build.totem_upkeep = (upkeep[0], scale, upkeep[2])
@@ -20341,7 +20353,7 @@ class Assumptions:
                              + (upkeep[2] if upkeep is not None else "no placement read") + "), the cut the headline"
                              + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
                                 if self.totem_cut == "both" else ""))
-            return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name)], [row]
+            return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name, tag=MANA_CAP_TAG)], [row]
         if unclassified:  # (MECHD24's totem row, now only for a totem main no count / cap rule reads)
             row["value"] = f"x1 (a totem main: its spend read as placing nonstop, too high); row: x{scale:.3f}"
             row["basis"] += ("; a totem main no totem rule reads: a row, the headline unchanged (COV76 bt2 (c): a totem "
@@ -20350,7 +20362,17 @@ class Assumptions:
         if hand:
             row["basis"] += ("; a skill you use yourself, used only as fast as its pools pay: the headline (MECHD24; "
                              "the 10% sustain floor stays a feasibility check)")
-        return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name)], [row]
+        return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name, tag=MANA_CAP_TAG)], [row]
+
+    @staticmethod
+    def cap_stats(build) -> dict:
+        """(MECHD30) The stats mana_cap reads: those of the PoB state being scored, made as Build._committed makes
+        Build.stats (PoB's fields + the search's added ones, prepared), not the last commit's. A test double with no
+        objective (no PoB) keeps Build.stats."""
+        objective = getattr(build, "objective", None)
+        if objective is None or not hasattr(build, "added_stats"):
+            return getattr(build, "stats", None) or {}
+        return objective.prepare({**build.call("stats", fields=objective.fields), **build.added_stats()})
 
     def energy_feeders(self, found: list, main, stats: dict | None = None) -> dict[int, list[dict]]:
         """(MECHB59: models.energy_feed's note) {meta group: [{name, uses, speed, why, row, final}]} for a Cast on Critical /

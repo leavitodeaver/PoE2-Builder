@@ -1,0 +1,130 @@
+"""MECHD30 (the manager 09 Dec 14:06; TRAIN172's probe POE2T16491): the Mana-cap cost cut (Assumptions.mana_cap) comes
+from the build being scored, with no state carried from the previous settle.
+
+Before: the cut read Build.stats (the last COMMIT's, which an equip(fields=[]) trial leaves one change behind) and divided
+the fight's DPS by self.cost_scale (the last cut computed, not restored with a snapshot). So the first settle after an
+amulet that pays the Mana still carried the old cut, and a trial, a what-if or a restore scored differently from a commit
+of the same build.
+"""
+from __future__ import annotations
+
+import faulthandler
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import models
+from builder.search.assumptions import MANA_CAP_TAG, Assumptions
+
+
+def test_the_cut_reads_the_cut_pob_holds_not_the_last_one_computed():
+    """The fight's full pace divides PoB's DPS by the cut installed (self.mods' MANA_CAP_TAG line), not cost_scale."""
+    calls = {}
+
+    def call(method, **kw):
+        calls[method] = calls.get(method, 0) + 1
+        return {"lines": []}
+
+    stats = {"ManaPerSecondCost": 1000.0, "ManaRegenRecovery": 100.0}
+    main = models.Skill("Comet", group=1, spell=True, triggered=True)
+    fake = SimpleNamespace(build=SimpleNamespace(stats=stats, call=call), cost_scale=0.123, mods=[])
+    mods, _ = Assumptions.mana_cap(fake, main, {})
+    assert mods and mods[0]["tag"] == MANA_CAP_TAG and mods[0]["value"] == pytest.approx(-90.0)
+    # (a stale cost_scale on the object moves nothing: the same answer from a fresh object)
+    fresh = SimpleNamespace(build=SimpleNamespace(stats=stats, call=call), mods=[])
+    assert Assumptions.mana_cap(fresh, main, {})[0] == mods
+
+
+def test_cap_stats_reads_the_pob_state_not_the_last_commit():
+    """With an objective (a real Build), the cut's stats are PoB's now, prepared as a commit's: not Build.stats."""
+    seen = {}
+
+    class Objective:
+        fields = ["ManaRegenRecovery"]
+
+        @staticmethod
+        def prepare(s):
+            seen["prepared"] = True
+            return s
+
+    build = SimpleNamespace(stats={"ManaRegenRecovery": 1.0}, objective=Objective(),
+                            call=lambda method, **kw: {"ManaRegenRecovery": 5000.0},
+                            added_stats=lambda: {"FlaskManaRecovery": 2.0})
+    got = Assumptions.cap_stats(build)
+    assert got["ManaRegenRecovery"] == 5000.0 and got["FlaskManaRecovery"] == 2.0 and seen["prepared"]
+    assert Assumptions.cap_stats(SimpleNamespace(stats={"a": 1.0}))["a"] == 1.0  # (a double with no objective)
+
+
+# --- real PoB ----------------------------------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def engine():
+    from builder.data import GameData
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def spark(engine, extra=()):
+    from builder.request.schema import BuildRequest, Choices
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"],
+                                        require=Choices(skills=list(extra))))
+    skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    return search
+
+
+def rare(base: str, *lines: str) -> str:
+    return "\n".join(["Rarity: Rare", "Test Item", base, "Item Level: 82", "Implicits: 0", *lines])
+
+
+def settled(search) -> tuple[float, float]:
+    """(score, the cut) after one settle of the PoB state as it is."""
+    search.settle()
+    build = search.build
+    build.refresh()
+    return build.score, float(getattr(build, "mana_cap_scale", 1.0))
+
+
+def test_two_settles_agree_and_a_paying_amulet_lifts_the_cut_at_once(engine):
+    search = spark(engine, ["Mana Tempest"])
+    build = search.build
+    # A Mana-short start: an amulet that costs the build its Mana regeneration ... (any amulet the slot accepts)
+    old = build.call("equipped")["slots"].get("Amulet")
+    short = rare("Gold Amulet", "+10 to maximum Mana")
+    build.call("equip", slot="Amulet", raw=short, fields=[])
+    first = settled(search)
+    second = settled(search)
+    print(f"\nshort: {first} then {second}")
+    assert second[0] == pytest.approx(first[0], rel=1e-9, abs=1e-9)
+    assert second[1] == pytest.approx(first[1], rel=1e-9)
+    # An amulet that pays 5000 Mana a second, put on the way a trial does (fields=[]: Build.stats one change behind)
+    paying = rare("Gold Amulet", "+10 to maximum Mana", "Regenerate 5000 Mana per second")
+    build.call("equip", slot="Amulet", raw=paying, fields=[])
+    paid1 = settled(search)
+    paid2 = settled(search)
+    print(f"paid: {paid1} then {paid2}")
+    assert paid1[1] == pytest.approx(1.0) and paid2[1] == pytest.approx(1.0)  # (lifted at the FIRST settle)
+    assert paid2[0] == pytest.approx(paid1[0], rel=1e-9, abs=1e-9)
+    # Back to the short amulet: the first settle gives the short build's cut and score again
+    build.call("equip", slot="Amulet", raw=short, fields=[])
+    back = settled(search)
+    print(f"back: {back}")
+    assert back[1] == pytest.approx(first[1], rel=1e-6)
+    assert back[0] == pytest.approx(first[0], rel=1e-6, abs=1e-6)
+    if old is not None:
+        build.call("equip", slot="Amulet", raw=old, fields=[])

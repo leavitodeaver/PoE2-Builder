@@ -1590,7 +1590,8 @@ class Search:
     # settle read the trial's beasts)
     BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped",
                     "main_totem_place")  # (TIME5: main_totem_place)
-    ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback")
+    ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
+                         "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
     def _scoring_state(self) -> dict:
         """What the score rests on outside PoB's XML, for Build.snapshot (Build.snapshot_state)."""

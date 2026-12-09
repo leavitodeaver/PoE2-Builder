@@ -1321,24 +1321,27 @@ FIGHT_KEY_FIELDS = ("Speed", "HitChance", "CritChance", "CritMultiplier", "Avera
                     "CullMultiplier", "ReservationDpsMultiplier", "PowerCharges", "FrenzyCharges", "EnduranceCharges")
 
 
-def fight_key(build) -> tuple | None:
-    """The PoB state's fingerprint for the no-flask calculation's cache (FIGHT_KEY's note); None: no stats to read."""
-    stats = getattr(build, "stats", None)
+def fight_key(build, stats: dict | None = None) -> tuple | None:
+    """The PoB state's fingerprint for the no-flask calculation's cache (FIGHT_KEY's note); None: no stats to read.
+    `stats`: the PoB state's own stats where Build.stats is the last COMMIT's (MECHD30: a trial's equip(fields=[]))."""
+    stats = stats if stats is not None else getattr(build, "stats", None)
     if not stats:
         return None
     return tuple((k, repr(v)) for k, v in sorted(stats.items(), key=lambda kv: kv[0])
                  if k in FIGHT_KEY_FIELDS or "DPS" in k)
 
 
-def fight_length(build, boss: str | None = None) -> tuple[float, str]:
+def fight_length(build, boss: str | None = None, stats: dict | None = None) -> tuple[float, str]:
     """(seconds, how): the boss preset's pool / the build's Full DPS with its flasks and charms off (STOCK's note); PoB's
-    no-flask calculation kept per PoB state (FIGHT_KEY's note; POE2_FIGHT_KEY=0: per committed build)."""
+    no-flask calculation kept per PoB state (FIGHT_KEY's note; POE2_FIGHT_KEY=0: per committed build). `stats` (MECHD30):
+    the stats of the PoB state being scored, for the cache key and the scored-share scale; None: Build.stats (the last
+    commit's, which a trial's equip(fields=[]) leaves a change behind)."""
     from builder.search import bosses
     from builder.search import conditions as conditions_mod
 
     name = boss or bosses.DEFAULT
     pool = conditions_mod.boss_pool(bosses.of({"_boss": name}).name)
-    key = (fight_key(build) if FIGHT_KEY else getattr(build, "commits", None), boss)
+    key = (fight_key(build, stats) if FIGHT_KEY else getattr(build, "commits", None), boss)
     cache = getattr(build, "_stock_fights", None)
     if not isinstance(cache, dict):
         cache = {}
@@ -1357,7 +1360,8 @@ def fight_length(build, boss: str | None = None) -> tuple[float, str]:
     # the build's own reading of its DPS where the objective sets it below PoB's Full DPS (its uptime and life factors,
     # the whole-fight scales): the same share taken off the DPS without flasks (only ever lower: the longer fight)
     scale, scale_how = 1.0, ""
-    objective, stats = getattr(build, "objective", None), getattr(build, "stats", None)
+    objective = getattr(build, "objective", None)
+    stats = stats if stats is not None else getattr(build, "stats", None)
     if objective is not None and stats and float(stats.get("FullDPS") or 0.0) > 0:
         try:
             ours = float(objective.dps(stats))
