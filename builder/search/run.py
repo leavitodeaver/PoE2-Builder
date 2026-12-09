@@ -1201,6 +1201,7 @@ class Run:
         source_note, label = damage_source(final.get("label") or "", facts.get("mainSkill"), final, named_zero)
         if source_note:
             self.notes.insert(0, source_note)
+        self.notes += final.get("budget_notes") or []  # (SEARCH71: Gems.budget_guard)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
         self.notes += assumption_notes(final.get("assumptions") or [])
         if reasons:

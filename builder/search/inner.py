@@ -6243,6 +6243,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.gear.sync_flasks()
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
     trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
+    budget_notes = search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
+    if budget_notes:
+        trace.append(["budget guard", round(build.score, 4)])
     play = play_guide.guide(search)  # "How to play it": the DPS without each condition the player or fight decides
     play += search.press_guide_rows()  # (and each chosen press rate, without it / with it)
     play += search.upkeep_guide_rows()  # (SEARCH41: and each kept-up side skill's casts, without it / with it)
@@ -6324,6 +6327,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
         "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
+        "budget_notes": budget_notes,  # (SEARCH71: supports given back to keep the budget)
         "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),

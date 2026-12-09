@@ -509,6 +509,15 @@ def relevel_nonmono_on() -> bool:
     return os.environ.get(RELEVEL_NONMONO_SWITCH, "1") != "0"
 
 
+# (SEARCH71; COV80 bt6 (aa): delivered at 40.01 of 40 divine, the relaxation 'raise the budget to 40.01': gear 39.997 +
+# a 0.017-div Doedre's Undoing, a real overrun of 0.014, not a rounding) A build that ends over its budget gives back its
+# priced supports first: Gems.budget_guard takes out the one whose removal costs the least score (real trials), one at a
+# time, until the budget holds or none is left. An overrun still left is gear's (SEARCHB24's trade-down): said in the
+# result. POE2_SEARCH_BUDGET_GUARD=0: old.
+BUDGET_GUARD = os.environ.get("POE2_SEARCH_BUDGET_GUARD", "1") != "0"
+BUDGET_GUARD_MAX = 4  # (supports taken out at most; LOW, a search-effort setting)
+
+
 def support_strict_on() -> bool:
     """(SEARCH70) Read at call time; "0" = the old rules (a tie kept in an empty socket, no dead-support pass)."""
     return os.environ.get(SUPPORT_STRICT_SWITCH, "1") != "0"
@@ -1639,6 +1648,45 @@ class Gems:
             build.restore(snap)
             entry.setdefault("dead", {})[out] = {"replaced": [], "tried": sub["tried"], "cut": sub["cut"]}
         return improved
+
+    def budget_guard(self) -> list[str]:
+        """(SEARCH71, BUDGET_GUARD) While the build is over its budget, take out the priced support (not a required one)
+        whose removal scores highest, a support that alone covers the overrun first; each removal real (commit, score).
+        Returns a plain note per support taken out, and one for an overrun left (gear's)."""
+        if not BUDGET_GUARD:
+            return []
+        build, notes = self.build, []
+        for _ in range(BUDGET_GUARD_MAX):
+            over = build.spent() - self.ctx.budget
+            if over <= 1e-9:
+                break
+            best = None
+            for group in build.groups():
+                names = [g["name"] for g in group["gems"]]
+                required = self.required_supports if group["main"] else set()
+                for gem in group["gems"]:
+                    cost = self.gem_cost(gem["name"]) if gem["support"] and gem["name"] not in required else 0.0
+                    if cost <= 0:
+                        continue
+                    snap = build.snapshot()
+                    self.commit(group["index"], [n for n in names if n != gem["name"]], group)
+                    key = (cost >= over - 1e-9, build.score)
+                    build.restore(snap)
+                    if best is None or key > best[0]:
+                        best = (key, group["index"], gem["name"], cost)
+            if best is None:
+                break
+            _, index, name, cost = best
+            group = next(g for g in build.groups() if g["index"] == index)
+            before = build.score
+            self.commit(index, [g["name"] for g in group["gems"] if g["name"] != name], group)
+            notes.append(f"{name} ({cost:.2f} divine) taken out to keep the build within its budget (score "
+                         f"{before:.4f} -> {build.score:.4f})")
+        over = build.spent() - self.ctx.budget
+        if over > 1e-9:
+            notes.append(f"WARNING: the build is {over:.2f} divine over its budget after its priced supports were given "
+                         "back: the overrun is its gear's")
+        return notes
 
     def dead_support_rows(self) -> list[dict]:
         """(SEARCH70) The play guide's WARNING row for each support the fill found worth nothing that stayed (nothing
