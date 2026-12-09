@@ -652,6 +652,53 @@ do
 	end
 end
 
+-- (R10 GEM77) 1.0's wider support types, under the 1.0 rules only (POE2_RULES not "0.5", as builder/rules10.py; read at
+-- each call, as MECHB118's Infernal Hound flag): PoB's calcLib.canGrantedEffectSupportActiveSkill is the one check both
+-- the search's offers (bridge.supportCandidates) and PoB's calc (CalcActiveSkill, CalcTriggers) use, so the support is
+-- offered AND applied. Each entry drops skill types from the gem's excludeSkillTypes (a plain list: OR; a list holding
+-- an AND / OR / NOT operator is left as it is):
+-- - Derange (1.0.0 line 1228): "It can now also support Channelled Skills" (PoB 0.5 excludes SkillType.Channel);
+-- - Ice Bite I / II (lines 1268, 1269): "Can now support Skills you use or Trigger yourself (previously only those you
+--   use yourself)" (PoB 0.5 excludes SkillType.Triggered; UsedByProxy and Persistent stay excluded).
+-- Their 1.0 numbers (Derange's 30% more non-Ailment DoT, ES cost; Ice Bite's 6 s / Unique buff duration) are other rows.
+do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
+	local GEM77_WIDER_SUPPORTS_10 = {
+		SupportDerangePlayer = { [SkillType.Channel] = true },
+		SupportIceBitePlayer = { [SkillType.Triggered] = true },
+		SupportIceBitePlayerTwo = { [SkillType.Triggered] = true },
+	}
+	local canSupport = calcLib.canGrantedEffectSupportActiveSkill
+	local widened = setmetatable({ }, { __mode = "k" })
+	local function rules10()
+		return (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
+	end
+	local function plain(list)
+		for _, t in ipairs(list) do
+			if t == SkillType.AND or t == SkillType.OR or t == SkillType.NOT then
+				return false
+			end
+		end
+		return true
+	end
+	calcLib.canGrantedEffectSupportActiveSkill = function(grantedEffect, activeSkill)
+		local drop = grantedEffect and GEM77_WIDER_SUPPORTS_10[grantedEffect.id]
+		if not drop or not rules10() or not plain(grantedEffect.excludeSkillTypes or { }) then
+			return canSupport(grantedEffect, activeSkill)
+		end
+		local wide = widened[grantedEffect]
+		if not wide then
+			wide = setmetatable({ excludeSkillTypes = { } }, { __index = grantedEffect })
+			for _, t in ipairs(grantedEffect.excludeSkillTypes) do
+				if not drop[t] then
+					table.insert(wide.excludeSkillTypes, t)
+				end
+			end
+			widened[grantedEffect] = wide
+		end
+		return canSupport(wide, activeSkill)
+	end
+end
+
 -- The Auspex's Mist Raven (MECHB44): PoB's SummonMistRavenPlayer has no minionList, so it scored 0 (an UNDERCOUNT; probe
 -- POE2T4643: "the skill summons no minion"). PoB's own "MistRaven" minion is Spiraling Conspiracy's flock ("Raven
 -- Conspiracy", MonsterVarieties 2734, Tangmazu's Winged Entropy / Mad Flight), not this raven. Added here from the
