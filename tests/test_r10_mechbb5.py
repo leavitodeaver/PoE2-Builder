@@ -115,13 +115,16 @@ class _CapBuild:
 
 
 def test_a65_191_a_totem_mains_cost_scale_survives_the_reset():
+    # (TRAIN172: MECHD30 4ccc924c4 replaced 'keep the last pass's cost_scale' with the cut PoB HOLDS: the ManaCap DPS
+    # line in self.mods, else a totem main's count cut carried as count_held. So no pass keeps a stale cost_scale; a
+    # totem main's held cut reaches the fight-pace term through count_held, read at the reset and then cleared)
     a = assumptions.Assumptions(_CapBuild())
-    a.cost_scale, a.totem_cut = 0.4, "count"
+    a.cost_scale, a.totem_cut, a.count_held = 0.4, "count", 0.4
     try:
         a.mana_cap(Skill("Shockwave Slam", 1, attack=True), {}, [])
     except Exception:
         pass  # (the fake build answers nothing past the reset; only the reset's outcome is read)
-    assert a.cost_scale == pytest.approx(0.4)
+    assert a.cost_scale == 1.0 and a.count_held == 1.0
     b = assumptions.Assumptions(_CapBuild())
     b.cost_scale, b.totem_cut = 0.4, None
     try:
