@@ -6540,6 +6540,16 @@ UNBOUND_CHANCE_MORE, UNBOUND_BUILDUP_MORE = 80.0, 40.0
 # immobilisations (Pin is physical: not in the stat's "elemental_immobilisation")
 UNBOUND_BUFF = (("1% more Elemental Damage", 40.0), ("1% more chance to inflict Elemental Ailments", UNBOUND_CHANCE_MORE),
                 ("1% more Freeze Buildup", UNBOUND_BUILDUP_MORE), ("1% more Electrocute Buildup", UNBOUND_BUILDUP_MORE))
+# (R10 MECHBC1; PATCH1 row 807, an OVERCOUNT) 1.0 (1.0.0 line 807): Unbound Avatar "now grants 50% more Elemental Damage
+# while Unbound (previously 40%) and causes all damage dealt to contribute to Shock, Ignite, Chill and Freeze. It no
+# longer grants more chance or buildup for elemental ailments." Under rules10.on(): the 50% more Elemental Damage line,
+# and PoB's CanShock / CanIgnite / CanChill / CanFreeze flags (CalcOffence canDoAilment's "Can<Ailment>": every damage
+# type then feeds that ailment) under Condition:Unbound; no 80% more chance, no 40% more Freeze / Electrocute buildup
+# (Electrocute isn't in the 1.0 list: it loses its 40% and gains nothing). "All damage dealt" is read as the hits'
+# damage (PoB's ailment sources are hit damage); 0.5 (POE2_RULES=0.5): UNBOUND_BUFF as before.
+UNBOUND_ELEMENTAL_MORE_10 = 50.0
+UNBOUND_ALL_DAMAGE_AILMENTS_10 = ("Shock", "Ignite", "Chill", "Freeze")
+UNBOUND_AILMENT_TYPE = {"Shock": "Lightning", "Ignite": "Fire", "Chill": "Cold", "Freeze": "Cold"}  # (PoB's associatedType)
 
 
 def unbound_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
@@ -6547,6 +6557,17 @@ def unbound_model(texts: list[str]) -> tuple[list[dict], list[dict]]:
     unbound_uptime gives)."""
     if not any(UNBOUND_GRANT.match(t.strip()) for t in texts):
         return [], []
+    if rules10.on():  # (R10 MECHBC1, 1.0.0 line 807: see UNBOUND_ELEMENTAL_MORE_10)
+        return ([line("1% more Elemental Damage", UNBOUND_ELEMENTAL_MORE_10, when=[{"pob": "Unbound"}])]
+                + [raw_mod(f"Can{ailment}", "FLAG", 1, condition="Unbound") for ailment in UNBOUND_ALL_DAMAGE_AILMENTS_10],
+                [{"label": "Unbound Avatar's buff (1.0): 50% more Elemental Damage, all damage contributes to Shock, "
+                           "Ignite, Chill and Freeze", "value": "while Unbound",
+                  "confidence": "patch 1.0.0 (the skill's 1.0 stats not exported yet); the share of the fight is the "
+                                "Unbound box's",
+                  "basis": "1.0.0 line 807: 50% more Elemental Damage (was 40%), all damage dealt contributes to Shock, "
+                           "Ignite, Chill and Freeze (PoB's Can<Ailment> flags: every damage type of the hit feeds "
+                           "them), no more chance or buildup for elemental ailments (0.5's 80% / 40% gone); given to PoB "
+                           "under its Unbound condition at the share of the fight Unbound Fury allows"}])
     return [line(text, value, when=[{"pob": "Unbound"}]) for text, value in UNBOUND_BUFF], [{
         "label": "Unbound Avatar's buff: 40% more Elemental Damage, 80% more chance to inflict Elemental Ailments, 40% "
                  "more Freeze and Electrocute Buildup", "value": "while Unbound",
@@ -6575,9 +6596,22 @@ def unbound_uptime(stats: dict, duration: float, on: bool) -> tuple[float, str, 
                  "_main_share": None}
     chance_div = 1 + UNBOUND_CHANCE_MORE / 100 if on else 1.0
     buildup_div = 1 + UNBOUND_BUILDUP_MORE / 100 if on else 1.0
+    div = {"Shock": chance_div, "Ignite": chance_div, "Chill": 1.0, "Freeze": buildup_div, "Electrocute": buildup_div}
+    if rules10.on():  # (R10 MECHBC1, 1.0.0 line 807) the Fury fills only while NOT Unbound: with the box on, PoB's
+        # chances / buildup / Chill magnitude hold the 50% more Elemental Damage and every damage type of the hit (the
+        # all-damage flags), so each comes out again: off = on x (its own type's hit / 1.5) / (the whole hit), PoB's
+        # source damage being linear in them (LOW: a build whose other types fed it anyway is cut a bit too far, a
+        # small undercount; a Shock chance at its cap, a bit too little)
+        lift = 1 + UNBOUND_ELEMENTAL_MORE_10 / 100
+        total = sum(number(stats.get(f"{t}HitAverage")) for t in DAMAGE_TYPES)
+        for ailment, kind in UNBOUND_AILMENT_TYPE.items():
+            own = number(stats.get(f"{kind}HitAverage"))
+            div[ailment] = ((lift * total / own if own > 0 else math.inf) if on and total > 0
+                            else (lift if on else 1.0))
+        div["Electrocute"] = lift if on else 1.0
     hits = hits_per_second(stats)
-    ignite = min(number(stats.get("IgniteChancePerHit")) / chance_div, 100.0) / 100
-    shock = min(number(stats.get("ShockChancePerHit")) / chance_div, 100.0) / 100
+    ignite = min(number(stats.get("IgniteChancePerHit")) / div["Ignite"], 100.0) / 100
+    shock = min(number(stats.get("ShockChancePerHit")) / div["Shock"], 100.0) / 100
     chill = min(number(stats.get("ChillChanceOnHit")), 100.0) / 100
     # (AUDIT25 A25-3, MECHC11: a Chill counts only when it meets the game's 30% floor (conditions.chill_effect, MECH54:
     # every type that can Chill, after the boss's resistances; crits on their own); before, PoB's 1% check, so weak-Cold
@@ -6586,12 +6620,14 @@ def unbound_uptime(stats: dict, duration: float, on: bool) -> tuple[float, str, 
     from builder.search import conditions
     normal, critical, _ = conditions.chill_effect(stats)
     damage_div = 1 + UNBOUND_BUFF[0][1] / 100 if on else 1.0
+    if rules10.on():  # (R10: see above)
+        damage_div = div["Chill"]
     crit = min(number(stats.get("CritChance")), 100.0) / 100
     floor_met = ((1 - crit) * (normal / damage_div >= conditions.CHILL_FLOOR)
                  + crit * (critical / damage_div >= conditions.CHILL_FLOOR))
     chill *= floor_met
-    off = {**stats, "FreezeBuildupAvg": number(stats.get("FreezeBuildupAvg")) / buildup_div,
-           "ElectrocuteBuildupAvg": number(stats.get("ElectrocuteBuildupAvg")) / buildup_div}
+    off = {**stats, "FreezeBuildupAvg": number(stats.get("FreezeBuildupAvg")) / div["Freeze"],
+           "ElectrocuteBuildupAvg": number(stats.get("ElectrocuteBuildupAvg")) / div["Electrocute"]}
     heavy = buildup_rate(off, "Freeze") + buildup_rate(off, "Electrocute")
     fury = hits * (ignite + shock + chill) * UNBOUND_FURY_LIGHT + heavy * UNBOUND_FURY_IMMOBILISE
     if fury <= 0:

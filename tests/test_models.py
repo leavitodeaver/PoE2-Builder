@@ -3633,9 +3633,10 @@ def test_two_part_time_flasks_share_the_using_flask_flag():
     assert product * flasks.shared_flag_factor([ua, ub], [ra, rb], r0)[0] == pytest.approx(exact)
 
 
-def test_unbound_uptime_from_the_builds_ailments():
+def test_unbound_uptime_from_the_builds_ailments(monkeypatch):
     """MECHC10: Unbound Fury 1 per Ignite / Shock / Chill, 6 per Freeze / Electrocute (KeywordPopups UnboundFury);
     100 to use; the cooldown ticks while Unbound (MECHC31, R26-75; counted from the buff's end as the second figure)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's buff; 1.0.0 line 807 in tests/test_r10_mechbc1.py)
     from builder.search import conditions
 
     stats = {"Speed": 4.0, "HitChance": 100.0, "ShockChancePerHit": 50.0, "ChillChanceOnHit": 0.0}

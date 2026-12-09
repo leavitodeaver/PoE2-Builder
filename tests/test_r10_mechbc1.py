@@ -77,3 +77,28 @@ def test_hollow_form_gains_no_power_charges_while_channelled_in_1_0(monkeypatch)
     monkeypatch.setenv("POE2_RULES", "0.5")
     old, onotes = models.hollow_model([strike, hollow], stats, texts, strike)
     assert old[0]["scale"] == pytest.approx(100.0) and onotes[0]["value"] == 2.0
+
+
+def test_unbound_avatar_1_0_buff_and_fury(monkeypatch):
+    """1.0.0 line 807: 50% more Elemental Damage while Unbound (was 40%), all damage contributes to Shock / Ignite /
+    Chill / Freeze (PoB's Can<Ailment> flags under Condition:Unbound), no more chance or buildup; the Fury (gained only
+    while not Unbound) takes the box-on chances back out by the hit's own-type share / 1.5."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.unbound_model(["Grants Skill: Unbound Avatar"])
+    assert mods[0]["line"] == "1% more Elemental Damage" and mods[0]["scale"] == 50.0
+    assert sorted(m["name"] for m in mods[1:]) == ["CanChill", "CanFreeze", "CanIgnite", "CanShock"]
+    assert all(m["type"] == "FLAG" for m in mods[1:]) and "1.0.0 line 807" in notes[0]["basis"]
+    assert not any("chance to inflict" in (m.get("line") or "") or "Buildup" in (m.get("line") or "") for m in mods)
+    # box off: the chances as PoB gives them
+    stats = {"Speed": 4.0, "HitChance": 100.0, "ShockChancePerHit": 50.0, "ChillChanceOnHit": 0.0,
+             "LightningHitAverage": 100.0, "PhysicalHitAverage": 50.0}
+    assert models.unbound_uptime(stats, 9.9, False)[0] == pytest.approx(9.9 / 59.9)  # 2 Fury/s: 50 s
+    # box on: the hit 150 Lightning (100 x 1.5) + 50 Physical, all feeding Shock: off = 75% x (150 / 1.5) / 200 = 37.5%
+    on = {**stats, "ShockChancePerHit": 75.0, "LightningHitAverage": 150.0}
+    up = models.unbound_uptime(on, 9.9, True)[0]
+    fury = 4.0 * 0.75 * (150 / 1.5) / 200
+    assert up == pytest.approx(9.9 / (9.9 + 100 / fury))
+    # no Lightning in the hit: no Shock once the buff is down
+    assert models.unbound_uptime({**on, "LightningHitAverage": 0.0}, 9.9, True)[0] == 0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert len(models.unbound_model(["Grants Skill: Unbound Avatar"])[0]) == 4

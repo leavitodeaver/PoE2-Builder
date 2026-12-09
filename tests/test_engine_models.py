@@ -2056,10 +2056,11 @@ def test_either_flask_keeps_pobs_using_flask_lines_on(engine):
     assert factor == pytest.approx(0.75 + 0.25 * none) and factor < 1.0 and "75%" in note
 
 
-def test_unbound_buff_lines_parse_and_count_only_while_unbound(engine):
+def test_unbound_buff_lines_parse_and_count_only_while_unbound(engine, monkeypatch):
     """MECHC10: Unbound Avatar's three buff stats (PoB maps none) reach PoB as lines under Condition:Unbound (the
     bridge's `pob` condition): 40% more Elemental Damage and 80% more Shock chance while the "Are you Unbound?" box is
     on, nothing while it's off."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's buff; 1.0.0 line 807 is tests/test_r10_mechbc1_pob.py)
     from builder.search import models
 
     search = spark_with(engine, [])
