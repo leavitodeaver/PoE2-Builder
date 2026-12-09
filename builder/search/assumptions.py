@@ -6227,15 +6227,25 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
 # PLANTS_A_USE, 1 a use where the table has none: LOW) x the share its other sources Overgrow (models.overgrown_share),
 # as accelerated_growth feeds it. Counted: 25% more Damage x the Archon's effect (ArchonEffect, as archon_effects) x the
 # uptime, as the main skill's Damage MORE (a more multiplier is linear in the time-average). Not counted (rows, an
-# UNDERCOUNT named): the 200% more Duration and +2 Limit (they move PoB's numbers non-linearly, so a time-average of the
-# modifier isn't the time-average of DPS: UNVERIFIED how much) and the main skill's own Overgrown effects while every
-# plant Overgrows (each skill's own text; Accelerated Growth's explosions already take the Archon's share).
+# UNDERCOUNT named): the main skill's own Overgrown effects while every plant Overgrows (each skill's own text;
+# Accelerated Growth's explosions already take the Archon's share).
+# (MECHD29; the manager 13:57) The 200% more Duration and +2 Limit, read with and without in real PoB (POE2T16858,
+# scratch/mechd22/probe_archon.py: Briarpatch, Thrashing Vines, Entangle, Vine Arrow, Toxic Growth, Toxic Domain as the
+# main skill, Duration MORE 100 / 200 on it): PoB's Duration x2 / x3, its DPS unchanged for all six (it scores a use, and
+# no PoB line reads a plant Limit). So they move only the tool's own counts of plants standing: build.natures_archon_up
+# (the uptime, set here, read by Vine Arrow's plant model in the same round, Assumptions.vine_plant: its plants by the
+# boss min(Limit, plants/s x duration) as a time mix, (1 - u) x the plain count + u x min(Limit + 2, plants/s x 3 x
+# duration); MEDIUM, linear in the uptime). Not read (named): Toxic Growth's Pustule limit and the other plant models
+# (Thrashing Vines' MECH140, Entangle's fissures), which take neither a Limit nor a plant duration from a count of plants.
+NATURES_ARCHON_LIMIT = 2.0  # "Plant Skills have +2 to Limit"
+NATURES_ARCHON_DURATION = 3.0  # "200% more Skill Effect Duration of Plant Skills": x3
 NATURES_ARCHON_MORE = 25.0
 
 
 def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[str], stats: dict | None,
                            main: models.Skill | None, archon_x: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Nature's Archon's own effects on a Plant main skill (the note above)."""
+    build.natures_archon_up = 0.0  # (MECHD29: read by Assumptions.vine_plant in the same round)
     if not any(models.NATURES_ARCHON_GAIN.match(t.strip()) for t in texts):
         return [], []
     label = "Nature's Archon: 25% more Damage with Plant Skills*"
@@ -6266,6 +6276,7 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
     lasts = models.ARCHON_DURATION * max(0.0, 1 + models.number((archon_x or {}).get("ArchonDuration")) / 100) * (
         models.number(expiry[0]) or 1.0)
     build.natures_losses = (up / lasts if lasts > 0 else 0.0, f"Nature's Archon: up {up:.0%} / {lasts:.3g} s")  # (MECHC75)
+    build.natures_archon_up = up
     more = round(NATURES_ARCHON_MORE * effect * up, 2)
     mods = [models.raw_mod("Damage", "MORE", more, skill=main.name, tag="NaturesArchon")] if more > 0 else []
     basis = (f"{main.name} {uses:.2f} uses/s at its {share_main:.0%} share of the fight x {per:g} plant(s) a use "
@@ -6276,10 +6287,12 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
                    "play": ("Overgrow your plants (Thunderstorm, Boundless Growth, an Idol of Yeena) to start Nature's "
                             "Archon; without an Overgrow source: 0" if up > 0 else
                             "Nature's Archon needs an Overgrow source to start: none in the build, 0")},
-                  {"label": "Nature's Archon, not counted: 200% more Plant Skill Duration, +2 Plant Limit*",
+                  {"label": "Nature's Archon: 200% more Plant Skill Duration, +2 Plant Limit*",
                    "value": f"while up ({up:.0%} of the fight)",
-                   "basis": "they move PoB's numbers non-linearly; not modelled (an UNDERCOUNT for skills capped by "
-                            "their Limit or duration)", "confidence": "UNVERIFIED (size)", "play": ""}]
+                   "basis": "PoB's DPS doesn't move with them for any Plant skill (a with / without read, POE2T16858); "
+                            "counted in Vine Arrow's plants standing (its plant model, as a time mix); not read for Toxic "
+                            "Growth's Pustule limit or the other plant models (an UNDERCOUNT there, named)",
+                   "confidence": "MEDIUM", "play": ""}]
 
 
 def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str],
@@ -14756,7 +14769,9 @@ class Assumptions:
         return models.vine_plant_model(number(stats.get(models.VINE_STORED)), number(stats.get(models.VINE_LIMIT)) or 1.0,
                                        plants, plant_seconds, clouds, poison_limit=poison_limit,
                                        forbidden=set(build.ctx.request.forbid_ledger_entries),
-                                       stay=(vine_stay[0], vine_fixed, vine_stay[1]))
+                                       stay=(vine_stay[0], vine_fixed, vine_stay[1]),
+                                       archon=(number(getattr(build, "natures_archon_up", 0.0)), NATURES_ARCHON_LIMIT,
+                                               NATURES_ARCHON_DURATION))  # (MECHD29: Nature's Archon's Limit / Duration)
 
     def molten_aftershock(self, main: str | None, texts: list[str]) -> tuple[list[dict], list[dict]]:
         """(GEM68) Molten Fissure Aftershocks (models.molten_aftershock_model): each Molten Fissure maker's uses (its

@@ -20666,15 +20666,21 @@ VINE_REACH = 2.4
 
 def vine_plant_model(stored: float, limit: float, plants: float, plant_seconds: float, clouds: list[tuple[str, float, float]],
                      *, poison_limit: float = 1.0, forbidden: set[str] = frozenset(),
-                     stay: tuple[float, float, str] | None = None) -> tuple[list[dict], list[dict]]:
+                     stay: tuple[float, float, str] | None = None,
+                     archon: tuple[float, float, float] | None = None) -> tuple[list[dict], list[dict]]:
     """Vine Arrow's plant Poisoned by your clouds (see above). `stored` the stat (-50), `limit` the plant Limit, `plants`
     plants made a second, `plant_seconds` their duration; `clouds` [(skill, one Poison's DPS, clouds a second x a cloud's
-    life)] for the build's cloud skills; `poison_limit` the build's Poison limit (the row)."""
+    life)] for the build's cloud skills; `poison_limit` the build's Poison limit (the row). `archon`: (Nature's Archon's
+    uptime, its +Limit, its duration factor): the plants by the boss a time mix of the two states (MECHD29)."""
     label = f"{VINE_ARROW}'s Poisoned plant*"
     if VINE_ENTRY in forbidden:
         return [], []
     k = max(0.0, 100 + stored) / 100
-    n = min(max(limit, 1.0), max(plants, 0.0) * max(plant_seconds, 0.0))
+    n = plain = min(max(limit, 1.0), max(plants, 0.0) * max(plant_seconds, 0.0))
+    up = min(max(number((archon or (0.0,))[0]), 0.0), 1.0)
+    if up > 0:  # (MECHD29: Nature's Archon's +Limit and more Duration while it's up)
+        _, more_limit, factor = archon
+        n = (1 - up) * plain + up * min(max(limit, 1.0) + more_limit, max(plants, 0.0) * max(plant_seconds, 0.0) * factor)
     live = [(name, p, min(1.0, max(c, 0.0))) for name, p, c in clouds if p > 0 and c > 0]
     if not live or n <= 0 or k <= 0:
         why = ("no Poison Cloud skill in the build (Gas Arrow / Gas Grenade read; the Sniper's, Decompose and cloud "
@@ -20692,7 +20698,9 @@ def vine_plant_model(stored: float, limit: float, plants: float, plant_seconds: 
         "label": label, "value": f"+{dps:,.0f} DPS", "confidence": "MEDIUM-LOW", "entry": VINE_ENTRY,
         "basis": (f"the vines deal {k:.0%} of the plant's Poison DPS again while it is Poisoned (RESEARCH63 R63-2, HIGH); "
                   f"{name}'s cloud Poisons it (MEDIUM-LOW: plants take only allied Poison, not hits): one Poison "
-                  f"{p:,.0f} DPS (PoB's, the boss's Chaos resistance in), {n:.2f} plants by the boss (Limit {limit:g}), a "
+                  f"{p:,.0f} DPS (PoB's, the boss's Chaos resistance in), {n:.2f} plants by the boss (Limit {limit:g}"
+                  + (f"; Nature's Archon up {up:.0%}: +{archon[1]:g} Limit, x{archon[2]:g} duration, {plain:.2f} without it"
+                     if up > 0 else "") + "), a "
                   f"cloud over them {cover:.0%} of the fight"
                   + (f"; the plants stay where dropped, the boss within the vines' reach {near_how}: x{near:.3f} "
                      f"(the boss standing still +{still:,.0f}; every move its mean length +{still * near_fixed:,.0f})"

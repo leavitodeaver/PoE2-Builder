@@ -105,3 +105,14 @@ def test_hits_destroying_kills_cut_only_the_hit_kill_share_of_the_adds_corpses()
     assert models.hit_kill_share({}, None) == 1.0
     stats[models.KILLS_DESTROYED_STAT] = True
     assert models.corpse_supply(set(), stats) == 0.0
+
+
+def test_natures_archons_limit_and_duration_raise_vine_arrows_plants_as_a_time_mix():
+    """The manager 13:57: Nature's Archon's +2 Limit and 200% more Duration move no PoB DPS (POE2T16858), only the
+    tool's count of plants standing: Vine Arrow's plants = (1 - u) x min(L, p s) + u x min(L + 2, p x 3 s)."""
+    clouds = [("Gas Arrow", 1000.0, 1.0)]
+    plain, _ = models.vine_plant_model(-50, 1, 0.25, 8.0, clouds)
+    mods, notes = models.vine_plant_model(-50, 1, 0.25, 8.0, clouds, archon=(0.5, 2.0, 3.0))
+    # plain: min(1, 2) = 1 plant; with the Archon: min(3, 6) = 3; mixed 0.5 x 1 + 0.5 x 3 = 2
+    assert mods[0]["value"] == pytest.approx(2 * plain[0]["value"]) and "Nature's Archon up 50%" in notes[0]["basis"]
+    assert models.vine_plant_model(-50, 1, 0.25, 8.0, clouds, archon=(0.0, 2.0, 3.0))[0] == plain
