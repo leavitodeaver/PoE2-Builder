@@ -188,3 +188,136 @@ def more_spell_text_10(item_type: str | None, raw: str) -> str | None:
     if not swaps:
         return None
     return "\n".join(lines[:first] + [swaps.get(line, line) for line in lines[first:]])
+
+
+
+# (R10 ITEMS1; the user via the manager 8 Dec 19:45: "stop relying on PoB") 1.0's changes to EXISTING weapon bases' attack
+# speed, base Critical Hit Chance and reload time, from the notes (1.0.0 lines 1436-1487; parsed from the notes' text and
+# each old value checked against 0.5's base data: all match but two, where the notes' new value is used and both are
+# said: Gemini Crossbow's reload (notes: previously 0.8, now 1.1; 0.5 data already 1.1) and Runeforged Bombard Crossbow's
+# reload (notes: previously 0.6, now 0.65; 0.5 data 0.75)). Four names aren't 0.5 bases (Runeforged Long / Crescent /
+# Gothic, Runemastered Gothic Quarterstaff): kept for the new bases (NEWD1 / NEWS1). base_10 applies it to GameData.bases
+# (builder/data/__init__.py); the bridge's PoB base reads: FOR the engine (bridge.lua patches data.itemBases' weapon
+# fields from base_overrides_10() at boot under rules10; until then PoB scores these bases at 0.5's numbers: OVERCOUNT
+# where 1.0 slowed them, UNDERCOUNT where it sped them). NOT here (the notes don't list them: 1.0.0 line 1433): the base
+# DAMAGE changes of every base whose speed changed (WAITS-1.0-DATA: 1.0 BaseItemTypes / WeaponTypes, 11 Dec). Name ->
+# (notes line, {weapon field: 1.0 value}).
+BASE_OVERRIDES_10 = {
+    "Winged Spear": (1436, {"AttackRateBase": 1.6}),
+    "Runeforged Winged Spear": (1436, {"AttackRateBase": 1.6}),
+    "Soaring Spear": (1436, {"AttackRateBase": 1.6}),
+    "War Spear": (1437, {"AttackRateBase": 1.55}),
+    "Runeforged War Spear": (1437, {"AttackRateBase": 1.55}),
+    "Swift Spear": (1437, {"AttackRateBase": 1.55}),
+    "Flying Spear": (1437, {"AttackRateBase": 1.55}),
+    "Crossblade Spear": (1437, {"AttackRateBase": 1.55}),
+    "Seaglass Spear": (1438, {"AttackRateBase": 1.55, "CritChanceBase": 7.5}),
+    "Akoyan Spear": (1438, {"AttackRateBase": 1.55, "CritChanceBase": 7.5}),
+    "Construct Hammer": (1439, {"AttackRateBase": 1.3}),
+    "Structured Hammer": (1439, {"AttackRateBase": 1.3}),
+    "Fortified Hammer": (1439, {"AttackRateBase": 1.3}),
+    "Plated Mace": (1440, {"AttackRateBase": 1.35}),
+    "Marching Mace": (1440, {"AttackRateBase": 1.35}),
+    "Runeforged Marching Mace": (1440, {"AttackRateBase": 1.35}),
+    "Crown Mace": (1440, {"AttackRateBase": 1.35}),
+    "Morning Star": (1441, {"AttackRateBase": 1.35}),
+    "Runeforged Morning Star": (1441, {"AttackRateBase": 1.35}),
+    "Warpick": (1442, {"AttackRateBase": 1.4}),
+    "Runeforged Warpick": (1442, {"AttackRateBase": 1.4}),
+    "Battle Pick": (1442, {"AttackRateBase": 1.4}),
+    "Strife Pick": (1442, {"AttackRateBase": 1.4}),
+    "Smithing Hammer": (1443, {"AttackRateBase": 1.4}),
+    "Spiked Club": (1443, {"AttackRateBase": 1.4}),
+    "Brigand Mace": (1443, {"AttackRateBase": 1.4}),
+    "Jade Club": (1443, {"AttackRateBase": 1.4}),
+    "Calescent Hammer": (1443, {"AttackRateBase": 1.4}),
+    "Bandit Mace": (1443, {"AttackRateBase": 1.4}),
+    "Molten Hammer": (1443, {"AttackRateBase": 1.4}),
+    "Marauding Mace": (1443, {"AttackRateBase": 1.4}),
+    "Akoyan Club": (1443, {"AttackRateBase": 1.4}),
+    "Runeforged Spiked Club": (1444, {"AttackRateBase": 1.4}),
+    "Slim Mace": (1445, {"AttackRateBase": 1.45}),
+    "Runeforged Slim Mace": (1445, {"AttackRateBase": 1.45}),
+    "Flared Mace": (1445, {"AttackRateBase": 1.45}),
+    "Flanged Mace": (1445, {"AttackRateBase": 1.45}),
+    "Felled Greatclub": (1446, {"AttackRateBase": 1.2}),
+    "Runeforged Felled Greatclub": (1446, {"AttackRateBase": 1.2}),
+    "Runemastered Felled Greatclub": (1446, {"AttackRateBase": 1.2}),
+    "Studded Greatclub": (1447, {"AttackRateBase": 1.15}),
+    "Runeforged Studded Greatclub": (1447, {"AttackRateBase": 1.15}),
+    "Runemastered Studded Greatclub": (1447, {"AttackRateBase": 1.15}),
+    "Forge Maul": (1448, {"AttackRateBase": 1.1}),
+    "Runeforged Forge Maul": (1448, {"AttackRateBase": 1.1}),
+    "Blacksmith Maul": (1448, {"AttackRateBase": 1.1}),
+    "Anvil Maul": (1448, {"AttackRateBase": 1.1}),
+    "Oak Greathammer": (1449, {"AttackRateBase": 1.05}),
+    "Runeforged Oak Greathammer": (1449, {"AttackRateBase": 1.05}),
+    "Runemastered Oak Greathammer": (1449, {"AttackRateBase": 1.05}),
+    "Ironwood Greathammer": (1449, {"AttackRateBase": 1.05}),
+    "Giant Maul": (1450, {"AttackRateBase": 1.0}),
+    "Hefty Quarterstaff": (1451, {"AttackRateBase": 1.25}),
+    "Skullcrusher Quarterstaff": (1451, {"AttackRateBase": 1.25}),
+    "Barrier Quarterstaff": (1452, {"AttackRateBase": 1.3}),
+    "Guardian Quarterstaff": (1452, {"AttackRateBase": 1.3}),
+    "Aegis Quarterstaff": (1452, {"AttackRateBase": 1.3}),
+    "Barbarous Quarterstaff": (1453, {"AttackRateBase": 1.3, "CritChanceBase": 13.0}),
+    "Long Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Crackling Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Steelpoint Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Slicing Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Arcing Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Bladed Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Striking Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Bolting Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Razor Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Runeforged Long Quarterstaff": (1454, {"AttackRateBase": 1.35}),
+    "Crescent Quarterstaff": (1455, {"AttackRateBase": 1.4}),
+    "Smooth Quarterstaff": (1455, {"AttackRateBase": 1.4}),
+    "Waxing Quarterstaff": (1455, {"AttackRateBase": 1.4}),
+    "Lunar Quarterstaff": (1455, {"AttackRateBase": 1.4}),
+    "Dreaming Quarterstaff": (1455, {"AttackRateBase": 1.4}),
+    "Runeforged Crescent Quarterstaff": (1455, {"AttackRateBase": 1.4}),
+    "Sinister Quarterstaff": (1456, {"AttackRateBase": 1.3, "CritChanceBase": 13.0}),
+    "Gothic Quarterstaff": (1457, {"AttackRateBase": 1.3, "CritChanceBase": 13.0}),
+    "Runeforged Gothic Quarterstaff": (1458, {"CritChanceBase": 13.0}),
+    "Runemastered Gothic Quarterstaff": (1459, {"AttackRateBase": 1.5, "CritChanceBase": 13.0}),
+    "Alloy Crossbow": (1465, {"AttackRateBase": 1.65}),
+    "Blackfire Crossbow": (1466, {"AttackRateBase": 1.5}),
+    "Bleak Crossbow": (1467, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.0}),
+    "Bombard Crossbow": (1468, {"AttackRateBase": 1.55}),
+    "Cannonade Crossbow": (1469, {"AttackRateBase": 1.55}),
+    "Construct Crossbow": (1470, {"AttackRateBase": 1.55}),
+    "Dyad Crossbow": (1471, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),
+    "Desolate Crossbow": (1472, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.0}),
+    "Elegant Crossbow": (1473, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
+    "Engraved Crossbow": (1474, {"ReloadTimeBase": 0.6}),
+    "Gemini Crossbow": (1475, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.1}),
+    "Painted Crossbow": (1476, {"ReloadTimeBase": 0.6}),
+    "Piercing Crossbow": (1477, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
+    "Robust Crossbow": (1478, {"AttackRateBase": 1.45}),
+    "Runeforged Bombard Crossbow": (1479, {"AttackRateBase": 1.6, "ReloadTimeBase": 0.65}),
+    "Runeforged Dyad Crossbow": (1480, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),
+    "Runeforged Sturdy Crossbow": (1481, {"CritChanceBase": 5.0}),
+    "Runemastered Dyad Crossbow": (1482, {"AttackRateBase": 1.55, "CritChanceBase": 10.0, "ReloadTimeBase": 0.5}),
+    "Siege Crossbow": (1483, {"AttackRateBase": 1.55}),
+    "Stout Crossbow": (1484, {"AttackRateBase": 1.45}),
+    "Sturdy Crossbow": (1485, {"AttackRateBase": 1.45}),
+    "Twin Crossbow": (1486, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),
+    "Varnished Crossbow": (1487, {"ReloadTimeBase": 0.6}),
+}
+
+
+def base_overrides_10() -> dict[str, dict[str, float]]:
+    """{base name: {weapon field: 1.0 value}} under 1.0 (empty under 0.5): the one table both our base code and the
+    engine's base reads use."""
+    from builder import rules10
+
+    return {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()} if rules10.on() else {}
+
+
+def base_10(base: dict) -> dict:
+    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10) and 1.0 shield class (shield_base_10); 0.5: as it is."""
+    over = base_overrides_10().get(base.get("name"))
+    if over and isinstance(base.get("weapon"), dict):
+        base = {**base, "weapon": {**base["weapon"], **over}}
+    return shield_base_10(base)
