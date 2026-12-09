@@ -218,13 +218,15 @@ def test_contingency_plan_refreshes_a_trap_main_skills_stored_uses_from_the_buil
     from builder.search import conditions, models
 
     row = _row("Contingency Plan")
-    assert row["model"]["cooldown"] == 50 and row["weaponTypes"] == ["Dagger", "TrapTool"]
+    assert row["model"]["cooldown"] == 50 and row["weaponTypes"] == ["Dagger"]  # (the card's: cast from set 2)
     assert ["base_cooldown_speed_+%", 36] in row["model"]["constantStats"] and row["model"]["damage_pct"] == 0
     assert contingency.extra_throws(0.02, 2) == pytest.approx(0.04) and contingency.extra_throws(0.02, 0) == 0.02
     assert contingency.empowered_share(0.02, 2, 0.04) == 1 and contingency.empowered_share(0.0, 2, 1) == 0
     groups = [{"index": 3, "gems": [{"name": "Contingency Plan"}]}]
+    held = [{"slot": "Weapon 1", "type": "TrapTool", "name": "Rune Gear"},
+            {"slot": "Weapon 1 Swap", "type": "Dagger", "name": "Glass Shank"}]
     build = SimpleNamespace(call=lambda name, indices=None, **_: {"groups": groups} if name == "groups"
-                            else {"rates": [{"name": "Contingency Plan"}]})
+                            else {"items": held} if name == "facts" else {"rates": [{"name": "Contingency Plan"}]})
     monkeypatch.setattr(models, "press_choices", lambda build: None)
     monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (1 / 50, "its cooldown", False))
     mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
@@ -232,7 +234,14 @@ def test_contingency_plan_refreshes_a_trap_main_skills_stored_uses_from_the_buil
     assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * extra * 6, abs=0.01)
     assert mods[1]["name"] == "Damage" and mods[1]["type"] == "INC"
     assert mods[1]["value"] == pytest.approx(22 * extra / throws, abs=0.01)
-    assert "RE-CHECK at 1.0" in notes[0]["basis"] and "second weapon set" in notes[0]["play"]
+    assert "RE-CHECK at 1.0" in notes[0]["basis"] and "Keep Glass Shank in weapon set 2" in notes[0]["play"]
+    # AUDIT67 A67-33: no Dagger in weapon set 2 (none, or only in set 1's place): 0, and the note says what to equip
+    for without in ([held[0]], [held[0], {"slot": "Weapon 1 Swap", "type": "Sword", "name": "x"}]):
+        held[:] = without
+        mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
+        assert mods == [] and notes[0]["value"] == 0 and "Equip any Dagger in weapon set 2" in notes[0]["play"]
+    held[:] = [{"slot": "Weapon 1", "type": "TrapTool", "name": "Rune Gear"},
+               {"slot": "Weapon 1 Swap", "type": "Dagger", "name": "Glass Shank"}]
     mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
     assert mods == [] and notes[0]["value"] == 0  # (not a trap skill: 0, said)
     empty = SimpleNamespace(call=lambda name, **_: {"groups": []})

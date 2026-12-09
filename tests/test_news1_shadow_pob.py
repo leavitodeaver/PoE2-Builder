@@ -91,7 +91,7 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
                           'tostring(w.FireMax) .. "/" .. tostring(data.itemBases["Spike Trap"].weapon.FireMin)', "r101_33")
     assert fire[0] == b"7-10/nil"
     # R101-31: the trap's throw rate is 1 / 0.80 s before its cooldown: the 6 s cooldown still binds (above)
-    # R101-32: Contingency Plan sits beside a Trap (cast from the second set's Dagger) at its 50 s / 1.36 cooldown
+    # R101-32: Contingency Plan beside a Trap, cast from set 2's Dagger, at its 50 s / 1.36 cooldown
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("addItem", raw=RUNE_GEAR)
@@ -99,6 +99,14 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     engine.call("addSkillGroup", text="Contingency Plan 13/0 1")
     group = next(g for g in engine.call("groups")["groups"]
                  if any(gem.get("name") == "Contingency Plan" for gem in g.get("gems") or []))
+    from types import SimpleNamespace
+
+    from builder.preview import contingency
+
+    bridge = SimpleNamespace(call=engine.call)
+    assert contingency.swap_dagger(bridge) is None  # (AUDIT67 A67-33: no Dagger in set 2, the model scores 0)
+    engine.call("equip", slot="Weapon 1 Swap", fields=[], raw=DAGGER)
+    assert contingency.swap_dagger(bridge) is not None  # (a Dagger in set 2: cast from there)
     plan = next(r for r in engine.call("useRates", indices=[group["index"]])["rates"]
                 if r.get("name") == "Contingency Plan")
     assert plan["cooldown"] == pytest.approx(50 / 1.36, rel=0.01)

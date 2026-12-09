@@ -6,9 +6,12 @@ Stealth." Level 13: "36% increased Cooldown Recovery Speed"; "Empowered Traps de
 
 Readings (best judgment, each RE-CHECK at 1.0: scratch/manager/r10/recheck/NEWS1.md):
 - It is cast from the OTHER weapon set, holding a Dagger, while the Trap (two-handed) sits in the first (R101-32,
-  MEDIUM: PoE2 swaps sets for a skill of the other set). The preview lets it sit beside a Trap (weaponTypes Dagger and
-  TrapTool): the build is taken to carry a Dagger in its second set (an OVERCOUNT for one that doesn't; the two swaps a
-  cast, ~0.1% of the time, not counted).
+  MEDIUM: PoE2 swaps sets for a skill of the other set). Its row keeps the card's weaponTypes (Dagger only), so the
+  search treats it as a set-2 skill: a required Contingency Plan makes the skeleton hold a Dagger in weapon set 2
+  (skeletons.with_swap), which the gear search places and prices like any item (a play strategy, its cost counted), and
+  its group goes on set 2 (inner.py's swap_locked). This model scores it only when the build's set 2 (Weapon 1 Swap /
+  Weapon 2 Swap) holds a Dagger; without one, 0 with a note saying what to equip (AUDIT67 A67-33 corrected cc835dfc,
+  which assumed the Dagger: an OVERCOUNT). The two swaps a cast (~0.1% of the time): not counted.
 - Each cast refreshes the main trap skill's cooldown: its stored uses come back at once, so a trap skill thrown on its
   cooldown gains its stored uses as extra throws a cast (PoB's sustained rate is one throw a cooldown). Refreshed side
   trap skills: not counted (an UNDERCOUNT).
@@ -47,6 +50,17 @@ def _group(build: Any) -> dict | None:
                  if gem.get("name") == CONTINGENCY and gem.get("enabled", True)), None)
 
 
+SWAP_SLOTS = ("Weapon 1 Swap", "Weapon 2 Swap")
+DAGGER = "Dagger"
+
+
+def swap_dagger(build: Any) -> str | None:
+    """The name of a Dagger the build holds in weapon set 2, or None."""
+    items = build.call("facts", fields=[]).get("items") or []
+    return next((str(i.get("name") or DAGGER) for i in items
+                 if i.get("slot") in SWAP_SLOTS and i.get("type") == DAGGER), None)
+
+
 def _row(name: str) -> dict:
     from builder.preview import gem_rows
 
@@ -66,6 +80,13 @@ def contingency_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
     if TRAP_WEAPON not in (row.get("weaponTypes") or []):
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"it refreshes Traps' cooldowns and {main.name} isn't a trap skill: 0{ASTERISK}"}]
+    dagger = swap_dagger(build)
+    if dagger is None:
+        return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
+                     "basis": (f"Contingency Plan requires a Dagger and {main.name}'s Trap is two-handed: it is cast "
+                               f"from weapon set 2, which holds no Dagger here: 0 (R101-32){ASTERISK}"),
+                     "play": (f"Equip any Dagger in weapon set 2 (a cheap one does: only the skill needs it) and put "
+                              f"Contingency Plan on that set: it then refreshes {main.name}'s cooldown{ASTERISK}")}]
     model = row.get("model") or {}
     stored, cooldown = models.number(model.get("storedUses")) or 1.0, models.number(model.get("cooldown"))
     rates = build.call("useRates", indices=[group["index"]])["rates"]
@@ -83,7 +104,7 @@ def contingency_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
     inc = CONTINGENCY_EMPOWER_INC * share
     rows = ", ".join(f"{n} Empowered a cast +{CONTINGENCY_EMPOWER_INC * empowered_share(casts, n, throws):.1f}%"
                      for n in (1, 3))
-    basis = (f"{casts:.4f} casts a second ({why}; from the second weapon set's Dagger, R101-32), each refreshing "
+    basis = (f"{casts:.4f} casts a second ({why}; from weapon set 2's {dagger}, R101-32), each refreshing "
              f"{main.name}'s cooldown ({cooldown:g} s): its {stored:g} stored use(s) come back at once, +{extra:.4f} "
              f"throws a second on {uses:.4f} = x{1 + more:.3f}; 'the next few Traps' Empowered, read as those "
              f"{stored:g} throw(s): {share:.1%} of throws at +{CONTINGENCY_EMPOWER_INC:g}% increased damage, on "
@@ -94,6 +115,6 @@ def contingency_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
              models.raw_mod("Damage", "INC", inc, main.name)],
             [{"label": LABEL, "value": f"x{1 + more:.3f} throws, +{inc:.1f}% damage", "confidence": "LOW",
               "basis": basis,
-              "play": (f"Keep a Dagger in your second weapon set and cast Contingency Plan when {main.name}'s uses are "
+              "play": (f"Keep {dagger} in weapon set 2 and cast Contingency Plan when {main.name}'s uses are "
                        f"spent: it refreshes them ({stored:g} more throw(s)) and Empowers them. Without it: "
                        f"{main.name} at one throw a cooldown{ASTERISK}")}])
