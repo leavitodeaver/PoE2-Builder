@@ -6,7 +6,7 @@
   title: 'Sine Aequo as Way of the Stonefist transforms it, "(25-35)% Surpassing chance per enemy Power to gain / Mountain''s Teachings on Immobilising an enemy if / you have the Way of the Mountain Ascendancy Passive Skill" (PoB''s three fragments joined by models.join_split_lines for Way of the Mountain''s model)'
   kind: pob_gap
   model: charges
-  match: '^(?:(?:\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% Surpassing chance per enemy Power to gain|Mountain''s Teachings on Immobilising an enemy if)$'
+  match: '^(?:(?:\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% Surpassing chance per (?:enemy|target) Power to gain|Mountain''s Teachings on Immobilising an? (?:enemy|target) if)$'
   replace: []
   confidence: MEDIUM-LOW (Way of the Mountain's model note)
   notes: >-

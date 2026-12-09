@@ -93,7 +93,7 @@
 - id: no-effect-covp1-spreading-shocks
   title: '"Shocking Hits have a N% chance to also Shock enemies in a N metre radius" (Spreading Shocks)'
   kind: pob_gap
-  match: '^Shocking Hits have a \d+(?:\.\d+)?% chance to also Shock enemies in a \d+(?:\.\d+)? metre radius$'
+  match: '^Shocking Hits have a \d+(?:\.\d+)?% chance to also Shock (?:enemies|targets) in a \d+(?:\.\d+)? metre radius$'
   replace: []
   confidence: theory
   notes: >-
@@ -137,7 +137,7 @@
   title: 'Right Where We Want Them, "Pinned enemies cannot perform actions" read by bosses.act_stops (MECHD10)'
   kind: pob_gap
   model: bosses
-  match: '^Pinned enemies cannot perform actions$'
+  match: '^Pinned (?:enemies|targets) cannot perform actions$'
   replace: []
   confidence: theory
   notes: >-
@@ -201,7 +201,7 @@
 - id: no-effect-covp1-boss-cannot-regenerate
   title: '"Enemies you Fully Armour Break / inflict Bleeding on cannot Regenerate Life" (Punctured Lung, Haemorrhaging Cuts): no preset boss regenerates Life'
   kind: pob_gap
-  match: '^Enemies you (Fully Armour Break|inflict Bleeding on) cannot Regenerate Life$'
+  match: '^(?:Enemies|Targets) you (Fully Armour Break|inflict Bleeding on) cannot Regenerate Life$'
   replace: []
   confidence: theory
   notes: >-
@@ -266,7 +266,7 @@
   title: 'Dazing Blocks, "N% chance to Daze Enemies whose Hits you Block with a raised Shield" (conditions.dazing_blocks into the Dazed box, COVP1)'
   kind: pob_gap
   model: conditions
-  match: '^\d+(?:\.\d+)?% chance to Daze Enemies whose Hits you Block with a raised Shield$'
+  match: '^\d+(?:\.\d+)?% chance to Daze (?:Enemies|Targets) whose Hits you Block with a raised Shield$'
   replace: []
   confidence: theory
   notes: >-
@@ -281,7 +281,7 @@
 - id: no-effect-covp1-vivid-stags-home-in
   title: 'Sacred Unity''s "Vivid Stags leap towards enemies" (the Vivid Stampede model already lands every Stag on the boss)'
   kind: pob_gap
-  match: '^Vivid Stags leap towards enemies$'
+  match: '^Vivid Stags leap towards (?:enemies|targets)$'
   replace: []
   confidence: theory
   notes: >-

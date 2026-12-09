@@ -60,7 +60,7 @@
   title: 'Armour / Deflection against part of the boss''s hits: "Defend with N% of Armour against Critical Hits / Projectile Attacks / Hits from Enemies further than Dm away", "Prevent +N% of Damage from Deflected Critical Hits", "N% of Damage taken from Deflected Hits Recouped as Life" (models.part_hits_defence_model, COVP2)'
   kind: pob_gap
   model: part_hits_defence
-  match: '^(Defend with \d+(?:\.\d+)?% of Armour against (Critical Hits|Projectile Attacks|Hits from Enemies that are further than \d+(?:\.\d+)?m away)|Prevent \+?\d+(?:\.\d+)?% of Damage from Deflected Critical Hits|\d+(?:\.\d+)?% of Damage taken from Deflected Hits Recouped as Life)$'
+  match: '^(Defend with \d+(?:\.\d+)?% of Armour against (Critical Hits|Projectile Attacks|Hits from (?:Enemies|Targets) that are further than \d+(?:\.\d+)?m away)|Prevent \+?\d+(?:\.\d+)?% of Damage from Deflected Critical Hits|\d+(?:\.\d+)?% of Damage taken from Deflected Hits Recouped as Life)$'
   replace: []
   confidence: theory
   notes: >-
@@ -94,7 +94,7 @@
 - id: no-effect-covp2-knockback-chance
   title: '"N% chance to Knock Back Bleeding Enemies with Hits" (Staggering Wounds) and "N% chance to Knock Enemies Back with Hits at Close Range" (Clear Space)'
   kind: pob_gap
-  match: '^\d+(?:\.\d+)?% chance to (Knock Back Bleeding Enemies with Hits|Knock Enemies Back with Hits at Close Range)$'
+  match: '^\d+(?:\.\d+)?% chance to (Knock Back Bleeding (?:Enemies|Targets) with Hits|Knock (?:Enemies|Targets) Back with Hits at Close Range)$'
   replace: []
   confidence: theory
   notes: >-

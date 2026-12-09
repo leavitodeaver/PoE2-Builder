@@ -7,7 +7,7 @@
   title: "An Offering needs a Skeleton to skewer (or, with Unwilling Offering, an enemy in Culling range); PoB applies its buff with none (an OVERCOUNT before)"
   kind: pob_gap
   model: offering_target_model
-  match: '^Your Offerings can target Enemies in Culling range$'
+  match: '^Your Offerings can target (?:Enemies|Targets) in Culling range$'
   replace: []
   confidence: theory
   notes: >-
@@ -32,7 +32,7 @@
 - id: parse-jewel17-unwilling-offering-power
   title: "Unwilling Offering: Offerings made by Culling get 1% increased effect per Power of the culled enemy: PoB reads it at its config's 0; in a boss fight at most +1% (Normal adds), so no number moves"
   kind: parse_checked
-  match: '^Offerings created by Culling Enemies have \d+% increased Effect per Power of Culled Enemy$'
+  match: '^Offerings created by Culling (?:Enemies|Targets) have \d+% increased Effect per Power of Culled (?:Enemy|Target)$'
   confidence: datamined
   notes: >-
     PoB parses it to the UnwillingOffering flag + BuffEffect INC per Multiplier:UnwillingOfferingPower (limit 20; ModParser
@@ -82,7 +82,7 @@
 - id: no-effect-jewel17-rupture-cursed-kill-explosions
   title: "Rupture the Soul / Rupture the Flesh (cursed kills explode for a quarter of their Life): at most 1.9 DPS on any preset (the King's totems), so no build moves"
   kind: pob_gap
-  match: '(?i)^Cursed Enemies killed by you, or by Allies in your Presence, have a (\(\d+-\d+\)|\d+)% chance to explode, dealing a quarter of their maximum Life as (Chaos|Physical) damage$'
+  match: '(?i)^Cursed (?:Enemies|Targets) killed by you, or by Allies in your Presence, have a (\(\d+-\d+\)|\d+)% chance to explode, dealing a quarter of their maximum Life as (Chaos|Physical) damage$'
   replace: []
   confidence: datamined
   notes: >-

@@ -117,7 +117,7 @@
   title: 'Snakebite''s cultivated "Recover N% of maximum Life per Poison affecting Enemies you Kill" (models.poison_kill_life / poisons_per_kill)'
   kind: pob_gap
   model: recovery
-  match: '^Recover (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of maximum Life per Poison affecting Enemies you Kill$'
+  match: '^Recover (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of maximum Life per Poison affecting (?:Enemies|Targets) you Kill$'
   replace: []
   confidence: MEDIUM-LOW
   notes: >-

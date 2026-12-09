@@ -29,7 +29,7 @@
   title: '"Burning Enemies you kill have a N% chance to Explode, dealing a tenth of their maximum Life as Fire Damage" (both halves of its two-line description; models.burning_explode_model)'
   kind: pob_gap
   model: burning_explode_model
-  match: '^(?:Burning Enemies you kill have a (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to Explode, dealing a(?: tenth of their maximum Life as Fire Damage)?|tenth of their maximum Life as Fire Damage)$'
+  match: '^(?:Burning (?:Enemies|Targets) you kill have a (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to Explode, dealing a(?: tenth of their maximum Life as Fire Damage)?|tenth of their maximum Life as Fire Damage)$'
   replace: []
   confidence: theory
   notes: >-
@@ -117,7 +117,7 @@
 - id: no-effect-searchb20-crit-enemy-life-regen
   title: 'Carved Tenacity (gloves), "Enemies you Critically Hit get N% reduced Life Regeneration Rate for N seconds": no boss preset regenerates Life'
   kind: pob_gap
-  match: '^Enemies you Critically Hit get (\(\d+-\d+\)|\d+(?:\.\d+)?)% reduced Life Regeneration Rate for (\d+(?:\.\d+)?) seconds$'
+  match: '^(?:Enemies|Targets) you Critically Hit get (\(\d+-\d+\)|\d+(?:\.\d+)?)% reduced Life Regeneration Rate for (\d+(?:\.\d+)?) seconds$'
   replace: []
   confidence: datamined
   notes: >-

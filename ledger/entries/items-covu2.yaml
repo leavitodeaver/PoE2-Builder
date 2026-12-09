@@ -68,7 +68,7 @@
 - id: no-effect-covu2-ghostmarch-roll-phasing
   title: 'Ghostmarch, "Dodge Roll passes through Enemies": no number we calculate has enemy collision for it to remove'
   kind: pob_gap
-  match: '^Dodge Roll passes through Enemies$'
+  match: '^Dodge Roll passes through (?:Enemies|Targets)$'
   replace: []
   confidence: theory
   notes: >-

@@ -134,7 +134,7 @@
   title: 'Emergent Instinct (body armour), "Thorns Damage is Lucky against targets with Fully Broken Armour" (models.thorns_lucky_factor)'
   kind: pob_gap
   model: thorns
-  match: '^Thorns Damage is Lucky against (?:targets|enemies) with Fully Broken Armour$'
+  match: '^Thorns Damage is Lucky against (?:targets|(?:enemies|targets)) with Fully Broken Armour$'
   replace: []
   confidence: theory
   notes: >-
@@ -345,7 +345,7 @@
 - id: unreachable-covu1-removed-unique-lines
   title: 'Removed unique lines whose Exclusive Mod rows stay in the data: Prized Pain''s "Deal your Thorns Damage to Enemies you Stun with Melee Attacks" (0.5.0), Melting Maelstrom''s "Recover all Mana when Used" (0.2.0)'
   kind: pob_gap
-  match: '^(?:Deal your Thorns Damage to Enemies you Stun with Melee Attacks|Recover all Mana when Used)$'
+  match: '^(?:Deal your Thorns Damage to (?:Enemies|Targets) you Stun with Melee Attacks|Recover all Mana when Used)$'
   replace: []
   confidence: datamined
   notes: >-
