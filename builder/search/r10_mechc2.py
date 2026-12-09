@@ -8,6 +8,7 @@ builder.rules10.on() and keep the 0.5 reading in the else (imported 0.5 builds, 
 from __future__ import annotations
 
 import re
+from collections import ChainMap
 
 from builder import rules10
 
@@ -395,3 +396,27 @@ def perfection_numbers(more: float, stacks: int) -> tuple[float, int]:
 def tasalio_numbers(more: float, stacks: int, less: float) -> tuple[float, int, float]:
     """Tasalio's Rhythm's (% more a stack, most stacks, shorter window a stack): 1.0's under 1.0, else the 0.5 copy."""
     return TASALIO_10 if rules10.on() else (more, stacks, less)
+
+
+# --- Garukhan's Resolve needs 12 Combo (1.0.0 line 1260) --------------------------------------------------------------
+# "Garukhan's Resolve: Is now in the Combo Finisher Family. It now requires 12 Combo to use Supported Skills." Its 0.5 gem
+# carries no Combo stat (bridge usageRules has no entry for it), so usage.requirements would never read a count. Under
+# 1.0, usage.usage_rules gains an entry for it in the Combo Finisher shape (support_combo_finisher_required_number_of_
+# combo_stacks 12), only where the data gives it no Combo stat of its own (so the 1.0 data passes through). Its decay
+# delay isn't in the note: not added to usage.COMBO_DECAY (UNVERIFIED; no decay check for it, the upper reading). Its
+# Combo isn't read by conditions' _combo_on_use (COMBO_GEMS, read in Conditions.evidence: FOR MECH146).
+GARUKHAN = "Garukhan's Resolve"
+GARUKHAN_COMBO_10 = 12.0
+COMBO_STAT = "support_combo_finisher_required_number_of_combo_stacks"
+
+
+def usage_rules_10(rules: dict):
+    """The bridge's usageRules with 1.0's Garukhan's Resolve entry under 1.0 (see above), else `rules` as given. A live
+    overlay (ChainMap), not a copy: later changes to `rules` show through, and writes land in `rules`' overlay only."""
+    if not rules10.on():
+        return rules
+    own = rules.get(GARUKHAN) or {}
+    if any(stat.endswith("required_number_of_combo_stacks") for stat in (own.get("stats") or {})):
+        return rules
+    entry = {**own, "addsUsageCondition": True, "stats": {**(own.get("stats") or {}), COMBO_STAT: GARUKHAN_COMBO_10}}
+    return ChainMap({GARUKHAN: entry}, rules)

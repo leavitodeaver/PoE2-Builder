@@ -333,3 +333,21 @@ def test_perfection_and_rhythm_1_0_numbers(rules10):
 def test_perfection_and_rhythm_05_kept(rules05):
     assert r10_mechc2.perfection_numbers(5.0, 4) == (5.0, 4)
     assert r10_mechc2.tasalio_numbers(10.0, 5, 0.3) == (10.0, 5, 0.3)
+
+
+def test_garukhans_resolve_needs_12_combo_in_1_0(rules10):
+    """1.0.0 line 1260: Garukhan's Resolve joins the Combo Finisher family and needs 12 Combo a use."""
+    from builder.search.usage import requirements
+    rules = {"Fireball": {"usageCondition": True}}
+    patched = r10_mechc2.usage_rules_10(rules)
+    need = requirements(r10_mechc2.GARUKHAN, patched[r10_mechc2.GARUKHAN])
+    assert [(r.kind, r.amount) for r in need] == [("combo", 12.0)] and patched["Fireball"] == rules["Fireball"]
+    rules["Spark"] = {"stats": {}}  # (a live overlay: later changes to the table show through)
+    assert "Spark" in patched and r10_mechc2.GARUKHAN not in rules
+    own = {r10_mechc2.GARUKHAN: {"stats": {r10_mechc2.COMBO_STAT: 10}}}
+    assert r10_mechc2.usage_rules_10(own) is own  # (the 1.0 data's own count passes through)
+
+
+def test_garukhans_resolve_05_no_combo(rules05):
+    rules = {"Fireball": {}}
+    assert r10_mechc2.usage_rules_10(rules) is rules

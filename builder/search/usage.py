@@ -383,7 +383,8 @@ def usage_rules(build) -> dict[str, dict]:
     global _RULES
     if _RULES is None:
         _RULES = build.call("usageRules")["gems"]
-    return _RULES
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1260, Garukhan's Resolve needs 12 Combo)
+    return r10_mechc2.usage_rules_10(_RULES)
 
 
 class Usage:
