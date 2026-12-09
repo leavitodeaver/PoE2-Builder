@@ -88,3 +88,23 @@ def test_set_and_group_limited_lines_reach_a_skills_own_damage_over_time(engine)
     assert got["set"] == pytest.approx(whole * 0.5, rel=1e-3)
     assert got["group"] == pytest.approx(whole * 0.5, rel=1e-3)
     assert got["other"] == pytest.approx(whole, rel=1e-3)  # (another set's line stays off the Rune)
+
+
+def test_fluke_refunds_its_triggered_spell_at_pobs_trigger_rate(engine):
+    """COV76-V23 (real PoB): a Cast on Dodge + Frostbolt + Fluke group: PoB flags Frostbolt triggered with a Speed (its
+    trigger rate), and fluke_refunds gives back 10% of its Mana cost at that rate (skill_use_rate read 0 before)."""
+    from builder.search import assumptions
+
+    search = _settled(engine, "Spark")
+    build = search.assumptions.build
+    gems = [{"name": n, "level": 20, "quality": 0} for n in ("Cast on Dodge", "Frostbolt", "Fluke")]
+    added = build.set_group(gems=gems, label="COV76 Fluke", fullDPS=True)
+    search.resolve()
+    rows = build.call("useRates", indices=[added["index"]], actives=[2])["rates"]
+    refunds = assumptions.fluke_refunds(build, "Spark", 1.0)
+    print("PROBE", rows, [(r.pool, r.per_second, getattr(r, "how", "")) for r in refunds])
+    build.remove_group(added["index"])
+    row = rows[0]
+    assert row.get("triggered") and float(row.get("speed") or 0) > 0 and float(row.get("manaCost") or 0) > 0
+    got = sum(r.per_second for r in refunds if r.pool == "Mana")
+    assert got == pytest.approx(0.1 * float(row["manaCost"]) * float(row["speed"]), rel=1e-3)
