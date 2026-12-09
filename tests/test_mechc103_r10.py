@@ -484,3 +484,23 @@ def test_valour_effect_capped_at_40_percent(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     mods, rows = valour.valour_model(KNIGHT_ERRANT_10 + ["+10 to maximum Valour"], 0.5)
     assert {m["value"] for m in mods} == {40.0} and "50%" in rows[0]["basis"]
+
+
+def test_trarthan_grenades_take_their_charges_off_the_mana_flask(monkeypatch):
+    """AUDIT66 A66-28: with Trarthan Ingenuity, a Grenade main skill's 10 charges a use come off the Mana flask's drink."""
+    from builder.search import flasks
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(flasks, "charges_per_second", lambda info, gain, pool: 6.0)
+    gain = flasks.Charges(main_rate=0.4, grenade_charges=10.0)
+    assert flasks.drink_charges({"kind": "Flask"}, gain, "Mana") == pytest.approx(2.0)
+    assert flasks.drink_charges({"kind": "Flask"}, gain, "Life") == pytest.approx(6.0)
+
+    class Build:
+        ctx = type("C", (), {"gems": {"Explosive Grenade": {"skillTypes": ["Grenade"]}}})()
+
+    key = ["Grenade Skills require consuming 10 Mana Flask charges"]
+    assert flasks.trarthan_draw(Build(), flasks.Charges(main_skill="Explosive Grenade"), key) == 10.0
+    assert flasks.trarthan_draw(Build(), flasks.Charges(main_skill="Spark"), key) == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert flasks.trarthan_draw(Build(), flasks.Charges(main_skill="Explosive Grenade"), key) == 0.0

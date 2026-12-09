@@ -165,6 +165,8 @@ class Charges:
     # (drink_charges)
     lethal_pct: float = 0.0
     bow_attacks: float = 0.0
+    # (MECHC103, AUDIT66 A66-28) Trarthan Ingenuity: Mana Flask charges a Grenade main skill consumes a use (0 without it)
+    grenade_charges: float = 0.0
     life_flask_to_es: bool = False
     life_flask_es_instead: bool = False
     es_recovery_mod: float = 1.0
@@ -235,6 +237,10 @@ class Charges:
             if {"Bow", "Attack"} <= types:
                 gain = replace(gain, lethal_pct=max(float(LETHAL_DRAW.search(t).group(1)) for t in lethal),
                                bow_attacks=gain.main_rate)
+        if trarthan := trarthan_draw(build, gain, texts if texts is not None else _texts(build)):  # (A66-28)
+            from dataclasses import replace
+
+            gain = replace(gain, grenade_charges=trarthan)
         if data.get("charm"):
             from dataclasses import replace
 
@@ -941,6 +947,8 @@ def drink_charges(info: dict, gain: Charges, pool: str | None) -> float:
     both counted the same charges, a double credit). It consumes "if possible" on every Bow Attack, so it takes the
     charges as they come: min(made, attacks x N% x the flask's maximum charges)."""
     made = charges_per_second(info, gain, pool)
+    if pool == "Mana" and gain.grenade_charges > 0:  # (A66-28: Trarthan's grenades take theirs first, as many as come)
+        return max(made - gain.grenade_charges * max(gain.main_rate, 0.0), 0.0)
     if pool != "Life" or gain.lethal_pct <= 0 or gain.bow_attacks <= 0:
         return made
     return max(made - gain.bow_attacks * gain.lethal_pct / 100 * float(info.get("chargesMax") or 0.0), 0.0)
@@ -2725,11 +2733,24 @@ def bounty_charges(build, gain: "Charges") -> "Charges":
 # Martial Weapon and Grenade Skills require consuming 10 Mana Flask charges". The main skill, when it's a Grenade
 # (PoB skill type Grenade), can be used only as often as the Mana flask makes 10 charges: its uses a second capped at the
 # Mana flask's charges a second (charges_per_second: generated, kills, the flask's own gain) / 10, as a DPS MORE of
-# cap / PoB's Speed - 1 when PoB's rate is above it; no Mana flask: no grenade (-100%). Not read (named): the charges the
-# grenades take are still also drunk by the flask readers (an OVERCOUNT of Mana flask recovery for a keystone build);
-# the weapon permission is the skeleton's / GEM77's (the 11 Dec tree). The keystone isn't in PoB's 0.5 tree: this reads
+# cap / PoB's Speed - 1 when PoB's rate is above it; no Mana flask: no grenade (-100%). The charges the grenades take
+# come off the Mana flask before the flask readers drink it (trarthan_draw / drink_charges; AUDIT66 A66-28: before, an
+# OVERCOUNT of its Mana); the weapon permission is the skeleton's / GEM77's (the 11 Dec tree). The keystone isn't in PoB's 0.5 tree: this reads
 # its line once the 1.0 tree gives it (wording matched loosely). 0.5 rules: nothing.
 TRARTHAN = re.compile(r"grenade skills require consuming (\d+) mana flask charges", re.I)
+
+
+def trarthan_draw(build, gain: "Charges", texts: list[str]) -> float:
+    """(AUDIT66 A66-28) Mana Flask charges a use a Grenade main skill consumes under Trarthan Ingenuity (1.0 only), or 0.
+    drink_charges takes them off the Mana flask before it is drunk: the grenades' uses a second (PoB's rate; capped by
+    trarthan_ingenuity's DPS MORE when the flask can't feed them, so they take at most what it makes) x N."""
+    from builder import rules10
+
+    found = [int(m.group(1)) for t in texts or () if (m := TRARTHAN.search(t))]
+    if not rules10.on() or not found or not gain.main_skill:
+        return 0.0
+    types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(gain.main_skill) or {}).get("skillTypes") or [])
+    return float(max(found)) if "Grenade" in types else 0.0
 
 
 def trarthan_ingenuity(build, texts: list[str], main: str | None, speed: float,
@@ -2756,6 +2777,6 @@ def trarthan_ingenuity(build, texts: list[str], main: str | None, speed: float,
                      "confidence": "MEDIUM", "play": ""}]
     return [models.raw_mod("DPS", "MORE", (cap / speed - 1) * 100, skill=main, tag="Trarthan10")], [{
         "label": "Trarthan Ingenuity (1.0)*", "value": f"{main} capped at {cap:.2f} uses a second (PoB: {speed:.2f})",
-        "basis": (f"1.0.0 line 828: {need} Mana Flask charges a Grenade; {how}; the flask's charges also still counted "
-                  "as drunk (an OVERCOUNT of its Mana, named)"),
+        "basis": (f"1.0.0 line 828: {need} Mana Flask charges a Grenade; {how}; the grenades' charges are taken off the "
+                  "Mana flask before it is drunk (flasks.trarthan_draw, AUDIT66 A66-28)"),
         "confidence": "MEDIUM", "play": "Feed the Mana flask: every grenade spends 10 of its charges"}]
