@@ -172,3 +172,14 @@ def test_explosive_demise_detonations_are_detonators_in_1_0(monkeypatch):
     assert models.demise_detonations(off)[0] == 0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.demise_detonations(arsonist) == (0.0, "")
+
+
+def test_skittering_stones_1_0_come_from_shattered_formations(monkeypatch):
+    """1.0.0 lines 1345-1346: a stone per shattered formation, 20 s, 1 a formation (I and II), on a lone boss too."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    notes = models.skittering_stone_note({4: ["Earthshatter", "Skittering Stone I"]}, 0.0, "", {4: 0.25})
+    assert notes[0]["value"] == "0" and "5.00 Skittering Stones" in notes[0]["label"]
+    notes = models.skittering_stone_note({4: ["Earthshatter", "Skittering Stone II"]}, 0.0, "", {4: 2.0})
+    assert "12.00 Skittering Stones" in notes[0]["label"]  # (the limit)
+    notes = models.skittering_stone_note({5: ["Shield Wall", "Skittering Stone I"]}, 0.0)
+    assert "0.00 Skittering Stones" in notes[0]["label"] and "a GAP" in notes[0]["basis"]

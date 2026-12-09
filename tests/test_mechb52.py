@@ -145,7 +145,8 @@ def test_plasma_blasts_use_is_its_full_charge_plus_its_firing():
     assert "R44-14" in notes[0]["basis"] and "x1.000" in notes[0]["basis"] and "fully charged" in notes[0]["play"]
 
 
-def test_skittering_stones_come_only_from_add_kills():
+def test_skittering_stones_come_only_from_add_kills(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's formations in test_mechb118)
     """GEM32 via the manager 17:20: a stone a 5 deaths near the object, 10 s (I) / 20 s and 2 a hatch (II); PoB makes no
     minion: 0 scored, the count from the preset's kills in the note."""
     notes = models.skittering_stone_note({4: ["Earthshatter", "Skittering Stone I"]}, 0.0172, "The King in the Mists")

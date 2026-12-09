@@ -44589,12 +44589,40 @@ SKITTERING_SUPPORTS = {"Skittering Stone I": (1, 10.0, 8), "Skittering Stone II"
 SKITTERING_DEATHS = 5
 
 
-def skittering_stone_note(supports: dict[int, list[str]], kills: float, boss: str = "") -> list[dict]:
-    """A labelled note for each Skittering Stone support (see above): the stones the boss preset's add kills keep."""
+# (MECHB118, R10: 1.0.0 lines 1345-1346; an UNDERCOUNT of the count, still 0 scored) "Each Earthen Formation created by
+# Supported Skills now Triggers Skittering Stones when shattered (previously after killing 5 Enemies)"; I: "duration of
+# 20 seconds (previously 10)"; II: "creates 1 Skittering Stone (previously 2)". So under the 1.0 rules a stone comes from
+# each shattered formation, a lone boss included: alive = min(limit, formations shattered a second x 1 x 20 s). The
+# shatters: the supported group's uses a second (`uses`: the main skill's PoB Speed where it is the main group, else not
+# read: a GAP said), each formation taken to be shattered (the upper side, LOW: a formation that expires unshattered
+# makes none). The limits 8 / 12 kept (no 1.0 number). Still 0 scored: PoB makes no minion for it (probe POE2T4796), a
+# damage model of the stone minion is a GAP (no 1.0 monster data until the 11 Dec export).
+SKITTERING_SUPPORTS_1_0 = {"Skittering Stone I": (1, 20.0, 8), "Skittering Stone II": (1, 20.0, 12)}
+
+
+def skittering_stone_note(supports: dict[int, list[str]], kills: float, boss: str = "",
+                          uses: dict[int, float] | None = None) -> list[dict]:
+    """A labelled note for each Skittering Stone support (see above): the stones the boss preset's add kills keep.
+    Under the 1.0 rules (MECHB118): the stones each shattered formation makes; `uses` {group: uses a second}."""
     notes = []
-    for names in supports.values():
+    for group, names in supports.items():
         found = next((n for n in names if n in SKITTERING_SUPPORTS), None)
         if found is None:
+            continue
+        if rules10.on():
+            each, duration, limit = SKITTERING_SUPPORTS_1_0[found]
+            rate = number((uses or {}).get(group))
+            alive = min(float(limit), rate * each * duration)
+            notes.append({"label": f"{found}: {alive:.2f} Skittering Stones alive (not scored)*", "value": "0",
+                          "confidence": "LOW",
+                          "basis": (f"1.0 (1.0.0 lines 1345-1346): each Earthen Formation the supported skill makes "
+                                    f"triggers {each} stone when shattered, {duration:g} s each (at most {limit}); "
+                                    + (f"{rate:.3f} formations a second (its uses, each taken to be shattered: the "
+                                       f"upper side, LOW) keep {alive:.2f} alive" if rate > 0 else
+                                       "the supported group's use rate isn't read here (a side group: a GAP)")
+                                    + ". PoB makes no minion for it (its damage 0, probe POE2T4796): 0 counted (a GAP: "
+                                      "no damage model for the stone minion yet)"),
+                          "play": f"{found}: shatter your formations (Warcries / Detonators) to make stones."})
             continue
         each, duration, limit = SKITTERING_SUPPORTS[found]
         alive = min(float(limit), max(0.0, kills) / SKITTERING_DEATHS * each * duration)

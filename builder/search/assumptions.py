@@ -8725,7 +8725,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + fb_mods, hand_notes + fb_notes
             hit_cut(build, fb_mods, main.name)
         hand_notes = hand_notes + models.skittering_stone_note(  # (MECHB52: GEM32's, add kills only; 0 on a lone boss)
-            supports, number(stats.get(bosses.KILLS_STAT)), str(stats.get("_boss") or ""))
+            supports, number(stats.get(bosses.KILLS_STAT)), str(stats.get("_boss") or ""),
+            {main.group: number(stats.get("Speed"))} if main is not None and main.group is not None else None)  # (MECHB118)
         if main is not None and main.name in models.CHANNEL_RELEASE:  # (MECHB52: R44-1, the channel plus the end)
             cr_level = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
                         or {}).get("levelStats") or {}  # (MECHB89: the main group's copy first)
