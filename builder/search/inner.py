@@ -6324,6 +6324,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
         "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
         "involvement_error": getattr(build, "involvement_error", None),  # (SEARCH71: a reading error, said)
+        "empty_slots": dict(getattr(search.gear, "empty_left", None) or {}),  # (SEARCH71: a gear slot left empty, why)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,

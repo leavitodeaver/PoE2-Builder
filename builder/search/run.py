@@ -1160,6 +1160,8 @@ class Run:
                 self.notes.append(f"{jewel['name']} (Jewel {jewel['socket']}) lets the tree take "
                                   f"{len(jewel['unconnected'])} passive{'s' if len(jewel['unconnected']) > 1 else ''} "
                                   "without a connection; taking the jewel out drops them")
+        for slot, why in (final.get("empty_slots") or {}).items():  # (SEARCH71: never a silent empty gear slot)
+            self.notes.append(f"WARNING: {slot} is left empty: {why}.")
         for o in final.get("open_sockets") or []:  # (SEARCH34: an open support socket is a red flag, said with its reason)
             self.notes.append(f"WARNING: {o['skill']}'s group ({o['kind']}) has {o['open']} empty support socket"
                               f"{'s' if o['open'] > 1 else ''}: " + "; ".join(o["reasons"]))
