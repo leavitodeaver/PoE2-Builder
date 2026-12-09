@@ -12624,11 +12624,15 @@ RIVEN_SECONDS = 5.0  # (base_skill_effect_duration 5000 on that statset)
 
 
 def riven_armour_model(hvr_hit: float, riven_up: float, main: Skill | None, stats: dict, phys_taken: float,
-                       percent: float = RIVEN_PERCENT, how: str = "") -> tuple[float, list[dict]]:
+                       percent: float = RIVEN_PERCENT, how: str = "", merged: float = 1.0) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Riven Armour's added Physical damage on the main skill's later Attack hits (see above).
     `hvr_hit`: High Velocity Rounds' pre-mitigation Physical hit, crit-weighted (PoB's PhysicalStoredCombinedAvg);
     `riven_up`: the share of the fight Riven Armour is up on the boss (MECH-A's Armour Break cycle; `how` its basis);
-    `stats`: the main skill's Speed and HitChance; `phys_taken`: the boss's x on Physical hit damage."""
+    `stats`: the main skill's Speed and HitChance; `phys_taken`: the boss's x on Physical hit damage; `merged`: the
+    fragments a Merged hit of a shotgun crossbow main skill holds (MECHD28; RESEARCH102 R102-9's note, the 1.0 patch
+    notes line 1675: "Fixed a bug where some things that added unscalable damage to hits interacted poorly with Merged
+    hits from some Crossbow skills, with the resulting merged hit only having enough unscalable damage for one hit": under
+    the 1.0 rules a Merged hit carries the added damage once per fragment, so x `merged`; 0.5's rules: once, the bug)."""
     label, conf = "Riven Armour (High Velocity Rounds)*", "LOW"
     magnitude = percent / 100 * max(hvr_hit, 0.0)
     if magnitude <= 0 or riven_up <= 0:
@@ -12641,9 +12645,12 @@ def riven_armour_model(hvr_hit: float, riven_up: float, main: Skill | None, stat
                       "the main skill isn't an Attack (other skills' hits not counted)", "confidence": conf}]
     up = min(1.0, riven_up)
     hits = hits_per_second(stats)
-    dps = magnitude * hits * up * max(phys_taken, 0.0)
+    per_hit = max(number(merged), 1.0)
+    dps = magnitude * hits * up * max(phys_taken, 0.0) * per_hit
     basis = (f"{percent:g}% of {RIVEN_SKILL}'s pre-mitigation Physical hit ({hvr_hit:,.0f}) = {magnitude:,.0f} added to "
              f"each of {main.name}'s {hits:.2f} hits/s while Riven Armour is up ({up:.0%} of the fight), x{phys_taken:.2f} the boss's Physical mitigation; other Attack skills' hits not counted"
+             + (f"; each hit a Merge of {per_hit:.2f} fragments, each carrying the added damage (1.0 patch notes line "
+                f"1675, R102-9: x{per_hit:.2f}; 0.5's rules: once a merged hit)" if per_hit > 1.0 else "")
              + (f"; {how}" if how else ""))
     play = (f"Fully Break the boss's Armour, then hit it with {RIVEN_SKILL} to inflict Riven Armour, and attack during "
             + (f"its {RIVEN_SECONDS:g} s" if not rules10.on() else  # (1.0.0 line 918: as long as the Full Break)

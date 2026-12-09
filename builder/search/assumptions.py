@@ -4821,8 +4821,17 @@ def riven_armour(build: Build, main: models.Skill | None) -> tuple[float, list[d
     if share < 1.0:
         main_stats = {**main_stats, "Speed": models.number(main_stats.get("Speed")) * share}
         taken_how += f"; the main skill's hits at its {share:.0%} share of the fight (presses take the rest)"
+    merged = 1.0
+    if main is not None and main.name in models.SHOTGUN_SKILLS:  # (MECHD28, 1.0 line 1675: once per merged fragment)
+        from builder import rules10
+
+        if rules10.on():
+            request = getattr(build.ctx, "request", None)
+            shot = {**build.call("stats", fields=["ProjectileCount"]), "_config": build.call("getConfig")["input"],
+                    "_boss": getattr(request, "boss", None)}
+            merged = max(models._shotgun_count(main, shot, main)[0], 1.0)
     return models.riven_armour_model(hvr_hit, riven_up, main, main_stats, phys_taken,
-                                     how="; ".join(part for part in (how, taken_how) if part))
+                                     how="; ".join(part for part in (how, taken_how) if part), merged=merged)
 
 
 
