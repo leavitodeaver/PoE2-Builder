@@ -24427,7 +24427,7 @@ class Assumptions:
     # (MECHB114; the manager 5 Dec 20:20, RESEARCH96 R96-1) Murkshaft's Bursting Fen Toad: "25% chance to Trigger this
     # Skill on Kill" (trigger_toad_spawn_chance_%), so 0 on a lone boss (only the preset's adds dying near the boss feed
     # it: SEARCHB22's models.fen_toad_model, which counts it where it is on the base); PoB scores a ticked one at its
-    # castTime 1 all fight (an OVERCOUNT on an import that ticks it, UNVERIFIED in size).
+    # castTime 1 all fight (an OVERCOUNT on an import that ticks it; its size moves nothing: untick_imported takes the tick off).
     UNTICK_SKILLS = ("Bloodbarrier", "On Kill Monster Explosion", "Bursting Fen Toad")
     UNTICK_WHY = {
         "Bursting Fen Toad": ("an imported build had Bursting Fen Toad in Full DPS, which PoB counts as cast once a second "

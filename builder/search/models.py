@@ -7954,7 +7954,9 @@ def shotgun_distance(stats: dict, skill: Skill | None = None) -> tuple[float, st
 # a projectile-spread stat; the only skill-set ones are other skills' fixed arcs; game 26650308) except the crossbow
 # recoil buff on Incendiary Shot (crossbow_barrage_recoil_per_shot 1, up to 8 stacks over 0.3 s: BuffDefinitions
 # crossbow_barrage_recoil carries the spread / height deviation stats; R38): back-to-back shots spread wider, NOT counted
-# (an OVERCOUNT left, UNVERIFIED by how much: its per-stack value isn't in the exported tables). The vertical spread
+# (RESEARCH101 R101-95 (vvv), LOW-MEDIUM: recoil is a STACK count on the shooter, 1-2 a shot, cap 8 / 10, 300 / 500 ms
+# each, with no per-stack angle in any data; its boss-miss share 0, labelled; an OVERCOUNT only if the stacks widen
+# the spread by an unknown amount). The vertical spread
 # (projectiles_normal_distribution_height_*: mean 3, deviation 20) is taken to stay on a standing boss's body (not cut:
 # MECHC93's slice). projectile_distance_variance 10 (each fragment's range varies by 10%) moves nothing here: their range
 # is far past point-blank (these sets carry no range override). PoB reads none of these stats (checked: grep over
@@ -11890,7 +11892,9 @@ def ember_fusillade_model(main: Skill | None, stats: dict,
 # second from the build's Glory (models.glory_plan, as Assumptions.glory_caps) x its 10 s (glory_instance: the
 # build's Skill Effect Duration since MECHC83): PoB counts the meteors always on (a main-group Glory skill isn't held to its Glory: press_caps
 # covers side groups only). The Stars Answer's buff duration is in neither the game's stat sets nor poe2db (usage.py,
-# UNVERIFIED): PoB's always-on kept, said in the note.
+# open: checked again, MECHD25: TheStarsAnswerPlayer's constant and 40 per-level stat rows hold no duration and no
+# Mana drain, its csd says only "Cannot be cast if you have less than {0} Mana / Cannot be cast if already active"):
+# PoB's always-on kept, said in the note.
 METEOR_SKILLS = {"Starfall": ("Small Star", "Large Star", 0.3), "Meteors": ("Small Meteor", "Large Meteor", 0.15)}
 METEOR_EVERY = 15  # walking_calamity_large_meteor_every
 METEOR_BUFF = {"Meteors": "Walking Calamity"}  # the triggered skill: the buff skill whose uptime it falls in
@@ -15407,10 +15411,13 @@ DETONATED_SETS = {
     # forge_hammer, 26650308; patch notes 0.3.0-0.5.1, grep_notes --history "Forge Hammer": no other way to shatter it).
     # PoB scores its Fissures set on every use (no Warcry check: grep of PoB's Modules for ForgeHammer / fissure finds
     # none), an OVERCOUNT with no Warcry. ForgeHammerPlayer: forge_hammer_maximum_hammers 1, base_skill_effect_duration
-    # 12000 (taken as how long the hammer lies there: UNVERIFIED). Warcries only, no Detonators (the description names
+    # 12000 (how long the hammer lies there: checked, MECHD25, forge_hammer.csd "Hammer duration is {0} seconds"). Warcries only, no Detonators (the description names
     # only Warcries; Earthshatter's Detonator reading rests on its own 0.3.0 note). How many of the spiral's Fissures
     # reach the boss: fissure_count_model (R37-16). The recall use (a use with no Impact, between two throws) isn't
-    # read: PoB's Impact on every use (UNVERIFIED, a RESEARCH question: up to x2 over).
+    # read: no double count (checked, MECHD25: PoB holds Forge Hammer's Speed to 1 / its 8 s cooldown, CalcOffence
+    # 3005-3008, so a recall is never one of PoB's uses). forge_hammer.csd also says "Cooldown does not recover while
+    # the hammer is lodged": the 8 s runs only after the shatter, so a throw comes every (lag to the cry + 8 s); PoB's
+    # 1 / 8 s is a small OVERCOUNT where the cry lags (a lead, MECHD25's report; not changed here).
     "Forge Hammer": (("Impact",), "Fissures", 1, 12.0, "model-mechb48-forge-hammer-warcry-shatter"),
 }
 GAS_GRENADE_CLOUD = {"Gas Grenade": (6, 6.0)}  # (GEM36: its cloud limit / seconds, the Poison Cloud set's stats above)
@@ -15935,7 +15942,10 @@ def flameblast_model(main: Skill | None, stats: dict,
 # (SuperchargedSlamAftershockPlayer, AFTERSHOCK_DELAY: the same delay aftershock_model already cuts the chance-made ones
 # by): each on the boss only if he is still in its area then, x bosses.still_there(the Aftershock set's radius, else the
 # skill's, 0.25 s); each stage's Aftershock taken 0.25 s after the Impact (whether later stages' come later is
-# UNVERIFIED: the upper reading). Rows: a standing boss (x1, the reading before), every move its mean length.
+# open, the upper reading: checked, MECHD25: the Aftershock set's text says "Each successive aftershock gains +N metre
+# to radius, up to 3 metres", which hints they follow one another, but the only aftershock timing stats are
+# aftershock_delay_ms, cascade_aftershock_delay_ms and vaal_earthquake_aftershock_delay_ms: no per-Aftershock interval).
+# Rows: a standing boss (x1, the reading before), every move its mean length.
 SLAM, SLAM_ENTRY = "Supercharged Slam", "model-gem19-supercharged-slam-stages"
 SLAM_MORE_STAT, SLAM_MAX_STAT = "channelled_slam_damage_+%_final_per_stage", "channelled_slam_max_stages"
 SLAM_MORE, SLAM_MAX, SLAM_END, SLAM_MIN = 40.0, 3, 1.0, 1.0  # (the game's values, as fallbacks)

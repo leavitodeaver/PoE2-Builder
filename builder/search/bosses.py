@@ -1229,7 +1229,8 @@ def kills_per_second(name: str = DEFAULT) -> tuple[float, str]:
 
 # (MECHD7; RESEARCH41 R41-16, the manager 05:15 21 Nov) kill sources kept OUT of the headline, as rows: (every s, adds,
 # share of the fight, what, confidence). The Aberration's Verisium Web: poe2db lists a monster with 1 Life and an attack;
-# no source says players can target it or that on-kill effects fire on it (UNVERIFIED): headline 0, this row.
+# no source says players can target it or that on-kill effects fire on it (UNVERIFIED; re-checked MECHD25: the export
+# has no MonsterVarieties table to read its flags from): headline 0, this row, by the manager's ruling (R41-16).
 KILL_ROWS = {"The Aberration": ((30.0, 1, 1.0, "one Verisium Web killed every 30 s (GTCyclopsSpiderSpawnVerisium; "
                                                "targetable / on-kill UNVERIFIED)", "LOW"),),
              # (MECHD8) The 25 s EASVoodooKingSummonEffigy is on the second form's row too (VoodooKingBoss3MAP, game

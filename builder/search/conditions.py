@@ -5118,7 +5118,9 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     if regenerating and not own_hits:
         # (THE MANAGER 14:28, R55-8, MEDIUM-LOW, UNVERIFIED: the headline counts regeneration only OUTSIDE the channel; patch
         # 0.4.0 calls regeneration a means of gaining Rage, and the stat names no exception. "It works during the channel" is
-        # the row. The channel's share is the main skill's share of the fight. A shorter, recast channel is a way to feed it.)
+        # the row. The channel's share is the main skill's share of the fight. A shorter, recast channel is a way to feed it.
+        # Re-checked MECHD25: KeywordPopups Rage states no regeneration rule; skill_cannot_gain_rage_during_use and the 19
+        # Rage regeneration / cannot-gain Stats ids name no exception either way: open, the ruling kept.)
         share = _main_share(stats)
         during = gain
         gain -= regen_gain * share
@@ -12478,7 +12480,8 @@ def _enemy_burning(lines: list[str], stats: dict) -> tuple[object, str]:
 # killable adds are up (bosses.PRESETS kills: the King's totems 43% of the fight, Atziri phase 1's acolytes all of it):
 # during those parts taken as NOT Isolated (an add within 6 m of the boss all that time: the cautious reading, MEDIUM-LOW;
 # where the adds stand isn't in the data). Bosses whose adds have no known rate (Kulemak, Olroth, the Raven) are taken as
-# Isolated all fight (UNVERIFIED: a possible OVERCOUNT there, labelled). Only set when the build carries Vorana's Siege.
+# Isolated all fight (open: a possible OVERCOUNT there, labelled; re-checked MECHD25: the presets still hold no add
+# rate for them, bosses.py 192-227: no summon skill on their own rows). Only set when the build carries Vorana's Siege.
 VORANAS_SIEGE = "Vorana's Siege"
 ISOLATED_RADIUS = 6.0  # m (KeywordPopups Isolated)
 
