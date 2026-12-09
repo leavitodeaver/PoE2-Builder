@@ -96,6 +96,30 @@ def test_1148_shattering_parry_breaks_at_the_builds_parries():
                                            {"Speed": 1.0, "_parry_plan": plan})[0] == 0.0
 
 
+def test_830_the_chaos_hit_line_alone_is_not_the_keystone(rules10):
+    hit = "Withered you inflict also causes increased Chaos Hit Damage Taken"
+    alone = conditions.withered_10_mods([hit], 10, False)[0]
+    assert not [m for m in alone if m["name"] in ("Damage", "AilmentMagnitude")]  # (your DoT kept)
+    assert any(m["name"] == "ChaosDamageTaken" for m in alone)  # (not the keystone: 0.5's Chaos taken cancelled)
+    both = conditions.withered_10_mods([hit, "You deal no Damage over Time"], 10, False)[0]
+    assert any(m["name"] == "Damage" for m in both) and not any(m["name"] == "ChaosDamageTaken" for m in both)
+    named = conditions.withered_10_mods([], 10, False, notables={"Withering Disintegration"})[0]
+    assert any(m["name"] == "Damage" for m in named)
+
+
+@pytest.fixture(scope="module")
+def engine():
+    import faulthandler
+
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
 @pytest.fixture(scope="module")
 def engine():
     import faulthandler

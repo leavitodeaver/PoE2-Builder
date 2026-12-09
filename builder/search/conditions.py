@@ -10486,8 +10486,11 @@ def withered_10_mods(texts: list[str], stacks: float, minion_only: bool,
     """(mods, notes) moving Withered to Damage over Time Taken under 1.0, with Withering Disintegration (note above)."""
     if not rules10.on():
         return [], []
+    # (R10 MECH148, TREE1's note via the manager 23:54: the Chaos Hit line alone no longer makes the keystone: by its
+    # NAME, or only with both its lines, that one and "You deal no Damage over Time")
     keystone = (WITHERING_DISINTEGRATION in notables
-                or any(WITHERING_DISINTEGRATION_HIT.search(t) for t in texts))
+                or (any(WITHERING_DISINTEGRATION_HIT.search(t) for t in texts)
+                    and any(NO_DOT.match(t.strip()) for t in texts)))
     mods, notes = [], []
     if keystone or any(NO_DOT.match(t.strip()) for t in texts):
         # (skill DoT under ModFlag.Dot; ailments are built from the hit and scaled by AilmentMagnitude, which the Dot
