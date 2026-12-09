@@ -71,6 +71,12 @@ def test_doedres_added_cast_time_is_a_labelled_row(monkeypatch):
                                                  "100% increased Spell Damage\nSpells have +0.1 second to Total Cast Time")
     build = SimpleNamespace(stats={"Speed": 2.0}, _has_stonefist=lambda: False)
     monkeypatch.delenv("POE2_RULES", raising=False)
+    from builder.search import models
+
+    # (TRAIN 171: r10-mechb2's models.item_use_time_1_0 is merged, so the headline reads the line and this row steps
+    # aside, as _cast_time_rows says; the fallback row is pinned with that mechanism patched away)
+    assert hasattr(models, "item_use_time_1_0") and items10.result_rows_10(build, {"Gloves": gloves}, {}) == []
+    monkeypatch.delattr(models, "item_use_time_1_0")
     rows = items10.result_rows_10(build, {"Gloves": gloves}, {})
     assert [r["label"] for r in rows] == ["Gloves: +0.1 s to Total Cast Time (1.0)"]
     assert rows[0]["value"].startswith("-16.7% DPS if the main skill is a Spell (2.00 -> 1.67")
