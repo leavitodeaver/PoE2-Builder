@@ -34,8 +34,9 @@ def test_cov55_stats_are_read_and_scoped_to_their_skills():
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry_id), stat
     # (COV57: Hollow Focus's bell_hit_limit and Tempest Bell's ramp are read since TRAIN 140 (MECHB61): test_cov57)
     # (TRAIN 169 merge: Hollow Focus's bell_shockwave_cooldown_ms is marked by JEWEL16's batch 1 since)
-    for stat, skill in (("base_number_of_tempest_bells_allowed", "Tempest Bell"),):
-        assert coverage.stat_covered(covered, stat, skill) is None, stat
+    # (TRAIN 170: Tempest Bell's own limit is read by RAMP12's model-ramp12-tempest-bell-limit since)
+    assert coverage.stat_covered(covered, "base_number_of_tempest_bells_allowed", "Tempest Bell") == (
+        "model", "model-ramp12-tempest-bell-limit")
     # (GEM42: COV55 left Ghost Dance's / Time of Need's open as "not checked for a reader here" (items-cov55.yaml's
     # header), not as a row-only reading; GEM41 checked them: recovery.ghost_dance_income and time_of_need_income divide
     # the repeat interval by the skill's Cooldown Recovery Rate into the Energy Shield / Life a second)

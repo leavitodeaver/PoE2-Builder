@@ -28,6 +28,8 @@ def _assumptions(monkeypatch, build):
     monkeypatch.setattr(Assumptions, "main_time_only", lambda self, main, x: ({}, []))
     monkeypatch.setattr(Assumptions, "consume_ignite", lambda self, groups, rates: [])
     monkeypatch.setattr(Assumptions, "cull_window", lambda self: [])
+    # (TRAIN 170: BEAST9's Mist Raven cull reader, hooked beside cull_window, reads build.groups(): stubbed alike)
+    monkeypatch.setattr(Assumptions, "mist_raven_cull", lambda self: [])
     return a
 
 
