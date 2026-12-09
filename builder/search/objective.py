@@ -690,13 +690,20 @@ def cost_replaced(stats: dict, pool: str) -> bool:
     return number(stats.get(COST_REPLACED + pool)) > 0
 
 
+# (MECHBB4; COV76's bt2 (c), MECH-C's hook granted) The share of the main skill's per-second cost (PoB's cost x Speed)
+# the build really pays: a totem main re-places its totems only as they expire (models.totems_kept, totem_cost_share;
+# Build.added_stats publishes it below 1). Absent: 1.
+MAIN_COST_SHARE = "MainCostShare"
+
+
 def sustain(stats: dict) -> tuple[float, str | None]:
     """The lowest share of a pool's per-second skill cost that recovery covers (1.0 = all), and
-    the pool. A pool that pays no Skill cost (cost_replaced) is left out."""
+    the pool. A pool that pays no Skill cost (cost_replaced) is left out. (MECHBB4) The cost x MAIN_COST_SHARE."""
     worst, pool_name = 1.0, None
     back = hit_recovery_rates(stats)
+    paid = number(stats.get(MAIN_COST_SHARE)) if MAIN_COST_SHARE in stats else 1.0
     for pool, (cost_field, recovery_fields) in SUSTAIN_POOLS.items():
-        cost = number(stats.get(cost_field))
+        cost = number(stats.get(cost_field)) * paid
         if cost > 0 and not cost_replaced(stats, pool):
             share = (sum(number(stats.get(f)) for f in recovery_fields) + back[pool]) / cost
             if share < worst:

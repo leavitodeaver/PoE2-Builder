@@ -20568,20 +20568,106 @@ def ancestral_spirits_extras_10(spirits: float) -> list[dict]:
                        f"Row: with it, {row}"),
              "play": f"Ancestral Spirits in 1.0: the {name} adds {row}; not in the score."}
             for name, what, row in SPIRITS_EXTRAS_10]
+# (MECHBB4; COV76's bt2, an OVERCOUNT up to x9: the Totem Limit's 10 read as kept up, CLAUDE.md's no-flat-rates rule)
+# TOTEMS KEPT UP. A totem lasts its duration (PoB's TotemDuration), so the main totem skill keeps up at most what it
+# places over one duration: min(the Totem Limit, placements a second x duration). Placements a second: the rate PoB
+# charges the totem skill's cost at (ManaPerSecondCost / ManaCost: its placements; real PoB POE2T14326 on bt2's build:
+# 154.77 / 91 = 1.70 a second, while its Speed, 0.6138, is not the placement rate: COV76 read that) and, for a totem
+# that needs charges to be raised, the build's own gains of them
+# over the charges a totem takes (TOTEM_CHARGE_COST; the gains as totem_model reads them: timed, on block, when hit,
+# not the main skill's hits). Re-placed only as they expire: alive / duration placements a second, which is what the
+# totem's Mana cost is paid at (totem_cost_share: PoB's ManaPerSecondCost is its cost x Speed, placing nonstop), and the
+# share of that the build's Mana pays (Assumptions.mana_cap's pace) scales the totems kept up. Rows: the Totem Limit
+# kept up (the old reading), no Mana cap. Not counted: totems placed from charges banked before the fight (an
+# undercount, small over a long fight: totem_model's spell_totem_start reads them for Spell Totem).
+# Game files (26650308 GrantedEffectStatSets ConstantStats, every *Player effect's active_skill_requires_X_*_charges:
+# checked): AncestralWarriorTotemPlayer active_skill_requires_X_endurance_charges 3 (second source: PoB act_str.lua "Consume
+# 3 Endurance Charges to Raise a Totem", skillTypes RequiresCharges / ConsumesCharges); the only other totem,
+# SummonMetaTotemSpellTotemPlayer (Spell Totem), needs 3 Power or Endurance Charges: totem_model's.
+TOTEM_CHARGE_COST = {"Ancestral Warrior Totem": ("Endurance", 3)}
+
+
+def totems_kept(limit: float, speed: float, duration: float,
+                charges: tuple[float, str] | None = None, each: float = 0.0) -> tuple[float, float, str]:
+    """(MECHBB4, the note above) (totems kept up, placements a second that keep them, how) for a totem skill with Totem
+    Limit `limit`, placed at most `speed` a second, each lasting `duration` s; `charges` (gains a second, how) of the
+    charge a totem takes `each` of (None: no charge needed). Mana not applied (the caller's pace)."""
+    if limit <= 0:
+        return 0.0, 0.0, "no Totem Limit"
+    if duration <= 0:
+        return limit, 0.0, f"its Totem Limit {limit:g}: no duration read, so they're taken to last (UNVERIFIED)"
+    caps = [(limit, f"the Totem Limit {limit:g}")]
+    if speed > 0:
+        caps.append((speed * duration, f"{speed:.3f} placements a second (the rate PoB charges its cost at) x "
+                                        f"{duration:.2f} s = {speed * duration:.2f}"))
+    if charges is not None and each > 0:
+        rate, how = charges
+        caps.append((max(rate, 0.0) / each * duration,
+                     f"{max(rate, 0.0):.3f} charges a second / {each:g} a totem x {duration:.2f} s = "
+                     f"{max(rate, 0.0) / each * duration:.2f} ({how})"))
+    up, _ = min(caps, key=lambda c: c[0])
+    how = (f"{up:.2f} totems kept up, the least of " + "; ".join(c[1] for c in caps)
+           + f"; each lasts {duration:.2f} s, so re-placed {up / duration:.3f} times a second as they expire")
+    return up, up / duration, how
+
+
+def totem_charge_supply(stats: dict, texts: list[str], kind: str) -> tuple[float, str]:
+    """(MECHBB4) the build's `kind` Charges gained a second for raising totems, as totem_model reads them: its timed, block
+    and when-hit sources, not the main skill's hits (a totem main's Speed is its placements), x its extra charges a gain;
+    0 without a maximum of them."""
+    from builder.search.conditions import _charge_rate, _extra_charges
+
+    if number(stats.get(f"{kind}ChargesMax")) <= 0:
+        return 0.0, f"no maximum {kind} Charges"
+    yours = dict(stats, Speed=0.0)
+    found = [r for r in (_charge_rate(t, kind, yours) for t in texts) if r is not None]
+    extra = _extra_charges(texts, kind)[0]
+    rate = sum(r[0] for r in found) * (1 + extra)
+    return rate, ("; ".join(r[1] for r in found if r[0] > 0) or f"no {kind} Charge source the build reads beside its "
+                  "own skill's hits") + (f", x{1 + extra:g} extra a gain" if extra and rate > 0 else "")
+
+
+def totem_place_rate(stats: dict) -> tuple[float, str]:
+    """(MECHBB4, the note above) the totem main's placements a second as PoB charges its cost: (rate, how); 0 with no
+    cost read (no placement cap then)."""
+    for pool in ("Mana", "Life"):
+        cost, per = number(stats.get(f"{pool}Cost")), number(stats.get(f"{pool}PerSecondCost"))
+        if cost > 0 and per > 0:
+            return per / cost, f"PoB's {pool}PerSecondCost {per:,.1f} / {pool}Cost {cost:,.0f}"
+    return 0.0, "no cost read: placements not capped"
+
+
+def totem_cost_share(main: Skill | None, stats: dict, placements: float) -> float:
+    """(MECHBB4) the share of PoB's per-second cost (its cost at totem_place_rate: placing nonstop) a totem main pays when
+    it re-places its totems only as they expire (`placements` a second, totems_kept's); 1 for any other main."""
+    rate = totem_place_rate(stats)[0]
+    if main is None or main.name not in TOTEM_CHARGE_COST or rate <= 0:
+        return 1.0
+    return min(1.0, max(placements, 0.0) / rate)
+
+
+def spirit_totem_limit(main: Skill | None, texts: Iterable[str] = ()) -> tuple[float, str]:
+    """The main totem skill's Totem Limit for Ancestral Spirits, Ancestral Bond's doubling (bond_totems, MECHB34) in:
+    (limit, the bond's words)."""
+    limit = number(main.totem_limit) if main is not None else 0.0
+    if limit > 0 and any(ANCESTRAL_BOND_DOUBLE.match(t.strip()) for t in texts):
+        own = main.totem_limit_own if 0 < main.totem_limit_own <= limit else limit
+        limit, _, words = bond_totems(own, limit - own, True)
+        return limit, words
+    return limit, ""
 
 
 def ancestral_spirits_model(types: list[dict], main: Skill | None,
-                            texts: Iterable[str] = ()) -> tuple[float, list[dict]]:
+                            texts: Iterable[str] = (), kept: tuple[float, float, str] | None = None
+                            ) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Warbringer's Ancestral Spirits: one spirit per totem the main skill keeps up, each at the
-    mean of PoB's spirit types (bridge.minionTypes `types`); Ancestral Bond's doubling (bond_totems, MECHB34) counted."""
+    mean of PoB's spirit types (bridge.minionTypes `types`); Ancestral Bond's doubling (bond_totems, MECHB34) counted.
+    (MECHBB4) `kept`: (totems kept up of the limit as placed, the share the build's Mana pays, how) from totems_kept and
+    the Mana cap; None: the Totem Limit kept up (the old reading, named)."""
     rated = [t for t in types if number(t.get("CombinedDPS")) > 0]
     if not types:
         return 0.0, []
-    limit = number(main.totem_limit) if main is not None else 0.0
-    bond_words = ""
-    if limit > 0 and any(ANCESTRAL_BOND_DOUBLE.match(t.strip()) for t in texts):
-        own = main.totem_limit_own if 0 < main.totem_limit_own <= limit else limit
-        limit, _, bond_words = bond_totems(own, limit - own, True)
+    limit, bond_words = spirit_totem_limit(main, list(texts))
     mean = sum(number(t.get("CombinedDPS")) for t in rated) / len(rated) if rated else 0.0
     each = ", ".join(f"{t.get('name')} {number(t.get('CombinedDPS')):.1f}" for t in types)
     if limit <= 0 or main is None or main.triggered:
@@ -20590,15 +20676,29 @@ def ancestral_spirits_model(types: list[dict], main: Skill | None,
                                 "Totems up (spirits from a side totem skill aren't counted: an undercount); PoB's types: "
                                 f"{each}"),
                       "confidence": "LOW"}]
+    at_limit = limit * mean
+    kept_words = ""
+    if kept is not None:  # (MECHBB4: the totems the build keeps up, not its limit)
+        placed, paid, kept_how = kept
+        alive = min(limit, placed) * min(max(paid, 0.0), 1.0)
+        kept_words = (f"; {kept_how}" + (f"; its Mana pays x{paid:.3f} of those placements (the Mana cap's pace)"
+                                         if paid < 1 else "")
+                      + f": {alive:.2f} alive (MECHBB4, CLAUDE.md's no-flat-rates rule; rows: the Totem Limit "
+                        f"{limit:g} kept up {at_limit:,.0f} DPS; no Mana cap {min(limit, placed) * mean:,.0f} DPS)")
+        limit = alive
     dps = limit * mean
     return dps, [{"label": "Ancestral Spirits (Answered Call) DPS*", "value": round(dps, 1),
-                  "basis": (f"one spirit per Totem alive: {limit:g} ({main.name}'s Totem Limit, kept up: MEDIUM"
+                  "basis": (f"one spirit per Totem alive: {limit:.3g} ({main.name}'s "
+                            + ("totems kept up" if kept is not None else "Totem Limit, kept up: MEDIUM") + kept_words
                             + (f"; {bond_words}" if bond_words else "") + ") x "
                             f"{mean:.1f}, the mean of PoB's four spirit types ({each}; which type each summon makes "
                             "isn't in the game text: UNVERIFIED, LOW); they fight since 0.5.0 Hotfix 3; PoB alone "
                             "scores none outside Full DPS, one Turtle inside it (taken out)"),
-                  "play": (f"Keep your {limit:g} Totem{'s' if limit != 1 else ''} up: each brings an Ancestral Spirit "
-                           f"(without them 0, with them {dps:.0f} DPS)"),
+                  "play": (f"Keep your {limit:.3g} Totem{'s' if limit != 1 else ''} up: each brings an Ancestral Spirit "
+                           f"(without them 0, with them {dps:.0f} DPS)" + (
+                               f"; re-place each as it expires (more placements, Mana or Endurance Charges raise it, "
+                               f"up to {at_limit:.0f} DPS at the Totem Limit)" if kept is not None and dps < at_limit
+                               else "")),
                   "confidence": "LOW", "full_dps": {ANCESTRAL_SPIRITS: 0.0}}] + ancestral_spirits_extras_10(limit)
 
 

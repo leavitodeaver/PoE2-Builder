@@ -190,3 +190,42 @@ def test_whatif_standing_runs_the_spells_own_model():
     assert models.whatif_standing(models.DOOM_BLAST, [hex_], [], run) == models.trigger_rate(models.DOOM_BLAST, 0.0)
     blast = models.Skill(models.DOOM_BLAST, group=3, spell=True, triggered=True)
     assert models.whatif_standing(models.DOOM_BLAST, [hex_, blast], [3], run) == []  # (present: its model's own rate)
+
+
+# ---- COV76 bt2 (an OVERCOUNT up to x9): Ancestral Spirits from the totems kept up, not the Totem Limit ----
+BT2 = {"ManaCost": 91.0, "ManaPerSecondCost": 154.767, "TotemDuration": 10.032, "Speed": 0.6138}
+
+
+def test_totem_place_rate_is_the_rate_pob_charges_its_cost_at():
+    rate, how = models.totem_place_rate(BT2)
+    assert rate == pytest.approx(154.767 / 91.0) and "ManaPerSecondCost" in how  # (not its Speed, 0.6138)
+    assert models.totem_place_rate({"Speed": 0.6})[0] == 0.0
+
+
+def test_totems_kept_by_limit_placements_and_charges():
+    rate = 154.767 / 91.0
+    up, placed, how = models.totems_kept(10, rate, 10.032)
+    assert up == pytest.approx(10.0) and placed == pytest.approx(10 / 10.032)  # (re-placed as they expire)
+    assert models.totems_kept(10, 0.4, 10.0)[0] == pytest.approx(4.0)  # (placements x duration)
+    charged = models.totems_kept(10, rate, 10.0, (0.6, "a timed source"), 3)
+    assert charged[0] == pytest.approx(2.0) and "a timed source" in charged[2]  # (0.6 Endurance a second / 3 x 10 s)
+    assert models.totems_kept(10, rate, 10.0, (0.0, "none"), 3)[0] == 0.0  # (no source: none raised)
+    assert models.totems_kept(10, rate, 0.0)[0] == 10  # (no duration read: kept, labelled)
+
+
+def test_totem_cost_paid_at_the_replacement_rate():
+    awt = models.Skill("Ancestral Warrior Totem", group=1, totem_limit=10)
+    share = models.totem_cost_share(awt, BT2, 10 / 10.032)
+    assert share == pytest.approx((10 / 10.032) / (154.767 / 91.0))  # (x0.586: not placing nonstop)
+    assert models.totem_cost_share(models.Skill("Boneshatter", group=1), BT2, 0.1) == 1.0
+
+
+def test_ancestral_spirits_count_the_totems_kept_up():
+    awt = models.Skill("Ancestral Warrior Totem", group=1, totem_limit=10)
+    types = [{"name": "Turtle", "CombinedDPS": 3000.0}, {"name": "Hulk", "CombinedDPS": 5000.0}]
+    old, _ = models.ancestral_spirits_model(types, awt)
+    assert old == pytest.approx(40000.0)  # (the Totem Limit kept up: the old reading, still the None path)
+    dps, notes = models.ancestral_spirits_model(types, awt, (), (10.0, 0.31, "10.00 totems kept up"))
+    assert dps == pytest.approx(10 * 0.31 * 4000.0)  # (the share its Mana pays)
+    assert "40,000 DPS" in notes[0]["basis"] and "x0.310" in notes[0]["basis"]
+    assert models.ancestral_spirits_model(types, awt, (), (0.0, 1.0, "no charges"))[0] == 0.0

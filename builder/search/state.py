@@ -14,7 +14,8 @@ from typing import Any
 from builder import clock
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
-from builder.search.objective import CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, POINTS_OVER, Objective
+from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
+                                      Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
 # (SEARCH57; GEM61's ask via the manager 3 Dec) The settle's own noise in score units: Search.settle calls a build at rest
@@ -944,6 +945,10 @@ class Build:
         # (MECHC35: Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield", objective.DOT_HITS_ES)
         if getattr(self, "dot_hits_es", False):
             own["DotCannotBypassEnergyShield"] = 1
+        # (MECHBB4, a MECH-C hook granted: a totem main re-placing its totems as they expire pays its cost at that rate,
+        # objective.MAIN_COST_SHARE)
+        if (share := getattr(self, "main_cost_share", 1.0)) is not None and share < 1.0:
+            own[MAIN_COST_SHARE] = share
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)
         if (scale := alloy_product(getattr(self, "equipped", None))) != 1.0:
             own[ALLOY_FIELD] = scale
