@@ -5511,7 +5511,8 @@ def energy_multiplier(meta: str, x: dict, crits_recently: bool, doubled: bool, l
 
 def round_energy(meta: str, x: dict, cost: float) -> float:
     """The Energy one round of triggers takes on average: its cost less the refund chance's half, and for an Invocation
-    less the chance to consume half (InvocationHalfCost)."""
+    less the chance to consume half (InvocationHalfCost: Invocated Echoes' "N% chance to consume half as much Energy", an
+    Energy saving, about x1.25 rounds at 40% and no damage change: checked RESEARCH102 R102-42, HIGH)."""
     spent = cost * (1 - min(x["EnergyRefund"], 100.0) / 200)
     if META_GEMS[meta].get("invocation"):
         spent *= 1 - min(x["InvocationHalfCost"], 100.0) / 200
