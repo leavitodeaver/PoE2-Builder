@@ -161,11 +161,18 @@ def number(value) -> float:
 #   chance to avoid this Heavy Stun buildup") leaves buildup b for 2 s + b / 50% a second: up min(1, (2 + b / 0.5) /
 #   PARRY_EVERY) x (1 - Evade) of the fight; b from recovery.heavy_buildups at the parry threshold where the bridge gave
 #   its fields, else 0 (the lower reading: the 2 s delay alone);
-# - raising a Shield (Raise Shield taps) and Refutation's blocks: a labelled GAP (not read: an UNDERCOUNT for those).
+# - Refutation's blocks during its buff (GEMB1 turn 2, the manager's item 3): the buff isn't an action, but the bar waits
+#   2 s after a hit and the boss's blocked hits come closer than that, so it holds buildup from the first blocked hit
+#   to the buff's end + 2 s (recovery.py's REFUTATION note, MECHC). Cast on its cooldown, which doesn't recover during
+#   the buff: a cycle of buff + cooldown (the Skill's cooldown; none read: the buff alone, the upper reading, said).
+#   The first blocked hit comes after every / blockable s on average (the boss's hits, boss_hits.shares; Evasion
+#   avoids the buildup). Up min(1, (max(0, buff - wait) + 2 s) / cycle) of the fight.
+# - Raise Shield taps: a labelled GAP (not read: an UNDERCOUNT). Taps are a play models.raised_plan (MECH-C's) chooses
+#   for its own lines; a tap rate chosen to feed Retaliate is the owner's to add: FOR MECH-C (raised_plan).
 # The sources overlap in time, so the largest is taken (the lower reading). No source: 0. UNVERIFIED: whether 1.0 lets
 # players take Stun Buildup from ordinary hits (the notes don't say; the 1.0 KeywordPopups row settles it: RESEARCH).
-SHIELD_RAISE_SKILLS = ("Raise Shield", "Refutation")
-
+SHIELD_RAISE_SKILLS = ("Raise Shield",)
+REFUTATION = "Refutation"
 
 
 def stun_buildup_share(skill, stats: dict, main=None, prev: float = 0.0) -> tuple[float, str, str]:
@@ -197,6 +204,21 @@ def stun_buildup_share(skill, stats: dict, main=None, prev: float = 0.0) -> tupl
         parts.append(f"a parry every {models.PARRY_EVERY:g} s leaves buildup {hold:.1f} s (2 s delay + {bars:.0%} of the "
                      f"bar at 50%/s" + ("" if fields else ", its size not reported: the lower reading") + ")"
                      + (f", less {evade:.0%} Evasion's chance to avoid it" if evade > 0 else ""))
+    refute = next((s for s in skills if s.name == REFUTATION), None)
+    if refute is not None:
+        buff = recovery.REFUTATION_BUFF_SECONDS
+        unavoidable, evadable = boss_hits.shares(stats)
+        every = number(stats.get("enemySkillTime")) or 0.7
+        blocked = max(1 - unavoidable - evadable, 0.0) * (1 - boss_hits.evade_block(stats)[0]) / every
+        if blocked > 0:
+            wait = 1 / blocked
+            cooldown = number(refute.cooldown)
+            cycle = buff + cooldown if cooldown > 0 else buff
+            hold = max(0.0, buff - wait) + recovery.HEAVY_DECAY_DELAY
+            readings.append(min(1.0, hold / cycle))
+            parts.append(f"Refutation's blocks in its {buff:g} s buff: buildup from the first blocked hit (~{wait:.1f} s "
+                         f"in) to 2 s after it ends, a cast every {cycle:g} s"
+                         + ("" if cooldown > 0 else " (no cooldown read: the buff alone, the upper reading)"))
     gaps = sorted(names & set(SHIELD_RAISE_SKILLS))
     gap = f"; not read (an UNDERCOUNT for them): {', '.join(gaps)}" if gaps else ""
     if not readings:

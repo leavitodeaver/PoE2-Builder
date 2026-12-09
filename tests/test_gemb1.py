@@ -226,3 +226,18 @@ def test_on_a_0_5_export_the_constants_stay_provisional_and_no_export_rows():
     assert support10.filled("PURSUIT_III_MORE_1_0") == (35.0, "provisional (the newest export is 0.5's)")
     assert support10.value("PRACTICAL_MAGIC_I_MORE_1_0") == 15.0
     assert d.export_rows() == ()
+
+
+def test_retaliate_reads_refutations_blocks_in_its_buff(rules10):
+    from builder.search import boss_hits, recovery
+
+    strike = Skill("Falling Thunder", group=1, attack=True, support_stats=RET)
+    refute = Skill("Refutation", group=2, attack=True, cooldown=8.0)
+    share, why, _ = support10.stun_buildup_share(strike, {"_skills": [strike, refute]}, strike)
+    unavoidable, evadable = boss_hits.shares({})
+    wait = 0.7 / max(1 - unavoidable - evadable, 0.0)
+    own = min(1.0, (max(0.0, recovery.REFUTATION_BUFF_SECONDS - wait) + 2.0) / (recovery.REFUTATION_BUFF_SECONDS + 8.0))
+    parry = 2.0 / models.PARRY_EVERY  # (its parries, the existing source: the larger one taken)
+    assert share == pytest.approx(max(own, parry)) and "Refutation's blocks" in why
+    raised = Skill("Raise Shield", group=3)
+    assert "Raise Shield" in support10.stun_buildup_share(strike, {"_skills": [strike, raised]}, strike)[1]
