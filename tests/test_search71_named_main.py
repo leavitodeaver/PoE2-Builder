@@ -169,3 +169,14 @@ def test_objective_floor_and_switch(monkeypatch):
     obj.involvement = {"main": "Spark", "weights": {}, "main_gems": []}
     monkeypatch.setattr(involvement, "NAMED_MAIN_SHARE", False)
     assert obj.involved_short(stats) == 0.0
+
+
+def test_pobs_combined_dot_entry_is_split_as_the_named_ones():
+    """bt03's rerun: 'Full DoT DPS' 409 beside the main's 465: PoB names no skill there."""
+    obj = SimpleNamespace(full=True, entry_scales={}, press_scales={}, on_death=set())
+    stats = {"FullDPS": 1.0, "SkillDPS": [{"name": "Skeletal Warrior Minion", "dps": 300.0},
+                                          {"name": "Tornado", "dps": 100.0}, {"name": "Full DoT DPS", "dps": 400.0}]}
+    rows = involvement.entry_rows(obj, stats, {}, "Skeletal Warrior", {"Tornado": (0.0, "dodge")})
+    dot = next(r for r in rows if r["name"] == "Full DoT DPS")
+    assert dot["weight"] == pytest.approx(0.75) and "LOW" in dot["why"]
+    assert involvement.share(rows) == pytest.approx(0.75)

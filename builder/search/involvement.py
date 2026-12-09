@@ -44,6 +44,7 @@ LABEL = "Named main skill's share of the damage"
 FROM_YOUR_SKILLS = frozenset({"crit", "ailment", "melee hit", "cast", "melee kill"})
 MINION_DEATH = "minion death"
 ADDED_SUFFIX = " (computed outside PoB)"
+POOLED = frozenset({"Full DoT DPS", "Full Impale DPS", "Full Decay DPS"})  # (PoB's Full DPS entries with no skill)
 _ROMAN = re.compile(r"\s+(?:I|II|III|IV|V)$")
 
 
@@ -221,6 +222,15 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     for name, dps in (added or {}).items():
         w, why = weight_of(main, weights, name, None, main_gems)
         rows.append({"name": f"{name}{ADDED_SUFFIX}", "dps": number(dps), "weight": w, "why": why})
+    # PoB's combined entries name no skill (Calcs.lua 462-476: "Full DoT DPS" sums every skill's damage over time, "Full
+    # Impale DPS", "Full Decay DPS"): split as the named entries are, never counted against the main (LOW)
+    pooled = [r for r in rows if r["name"] in POOLED]
+    if pooled:
+        s = share([r for r in rows if r["name"] not in POOLED])
+        for r in pooled:
+            r["weight"] = s if s is not None else 1.0
+            r["why"] = (f"PoB's combined entry names no skill: split as the named entries are ({r['weight']:.0%}, "
+                        "LOW)")
     return rows
 
 
