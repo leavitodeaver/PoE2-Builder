@@ -36,7 +36,10 @@ rolls a Rare's mods against them as an item's against its base's tags), plus "ra
 variety carries it). A mod's first spawn tag that the monster has decides (weight 0 bars it), as for items; "default"
 matches every monster. All weights are 0 or 1 (R79-3 (a), HIGH), so every eligible mod is equally likely.
 
-Run: python tools/build_beast_mods.py [MonsterVarieties dir] [MonsterTypes dir] [BuffTemplates dir]
+Run: python tools/build_beast_mods.py [MonsterVarieties dir] [MonsterTypes dir] [BuffTemplates dir] [--game data/game-<build>]
+(R10 REL1) --game defaults to the newest data/game-* export (the first build used 26650308). The three table folders
+default to that export's own tables when it holds MonsterVarieties / MonsterTypes / BuffTemplates, else to the scratch
+exports below.
 """
 from __future__ import annotations
 
@@ -47,12 +50,40 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GAME = ROOT / "data" / "game-26650308" / "tables"
 SCRATCH = Path(r"C:\PROJECTS\PoE2 Builder\scratch")
 VARIETIES = SCRATCH / "research80" / "gf1" / "tables"
 TYPES = SCRATCH / "research79" / "gf1" / "tables"
 BUFFS = SCRATCH / "research76" / "gf2" / "tables"
 OUT = ROOT / "builder" / "data" / "beast_mods.json"
+
+
+def game_tables(arg: str | None = None) -> Path:
+    """(R10 REL1, 11 Dec readiness) The game export's tables folder: --game <data/game-<build> or its tables>, else the
+    newest data/game-<build>/tables holding Mods.json (by build number)."""
+    if arg:
+        folder = Path(arg)
+        return folder / "tables" if (folder / "tables").is_dir() else folder
+    found = [p for p in (ROOT / "data").glob("game-*/tables") if (p / "Mods.json").exists()]
+    found.sort(key=lambda p: int(p.parent.name.split("-", 1)[1]) if p.parent.name.split("-", 1)[1].isdigit() else -1)
+    if not found:
+        raise SystemExit("no data/game-*/tables export (python -m builder.data.gamefiles)")
+    return found[-1]
+
+
+def take_flag(argv: list[str], flag: str) -> str | None:
+    """Removes `flag <value>` (or `flag=<value>`) from argv and returns the value (None without it)."""
+    for i, a in enumerate(argv):
+        if a == flag and i + 1 < len(argv):
+            value = argv[i + 1]
+            del argv[i:i + 2]
+            return value
+        if a.startswith(flag + "="):
+            del argv[i]
+            return a.split("=", 1)[1]
+    return None
+
+
+GAME: Path = game_tables()  # (main() resets it from --game)
 # (turn 2) each species' areas (WorldAreas id, name, level) from RESEARCH80's table, built from the full WorldAreas /
 # MonsterPacks export (scratch/research80/gf7; R80-4): which species live in campaign areas, where Respawn at Checkpoint
 # re-rolls a Rare (R80-2, MEDIUM-HIGH; not in maps, 0.2.0e).
@@ -520,13 +551,21 @@ def build(varieties_dir: Path = VARIETIES, types_dir: Path = TYPES, buffs_dir: P
                     same["count"] += 1
                 else:
                     hunting[key].append({"name": p["Name"], "value": value, "kind": "atlas", "count": 1})
-    return {"hunting": hunting, "source": {"game": "26650308", "areas": str(AREAS), "MonsterVarieties": str(varieties_dir), "MonsterTypes": str(types_dir),
+    return {"hunting": hunting, "source": {"game": GAME.parent.name.split("-", 1)[-1], "areas": str(AREAS), "MonsterVarieties": str(varieties_dir), "MonsterTypes": str(types_dir),
                        "BuffTemplates": str(buffs_dir)},
             "mods": catalog, "not_kept": unkept, "monsters": monsters}
 
 
 def main(argv: list[str]) -> None:
+    global GAME
+    argv = list(argv)
+    GAME = game_tables(take_flag(argv, "--game"))
     dirs = [Path(a) for a in argv[1:4]]
+    for i, (table, fallback) in enumerate((("MonsterVarieties", VARIETIES), ("MonsterTypes", TYPES),
+                                           ("BuffTemplates", BUFFS))):
+        if len(dirs) <= i:
+            dirs.append(GAME if (GAME / f"{table}.json").exists() else fallback)
+    print(f"game tables {GAME}; MonsterVarieties {dirs[0]}; MonsterTypes {dirs[1]}; BuffTemplates {dirs[2]}")
     data = build(*dirs)
     OUT.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     kinds: dict[str, int] = {}

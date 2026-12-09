@@ -51,6 +51,13 @@ TABLES = [
     # (Undying Hate's desecrated Historic mods); TIMELESS1. AlternateTreeVersionKeystones is not in build 26744644
     "AlternateTreeVersions", "AlternatePassiveSkills", "AlternatePassiveAdditions",
     "AlternateTreeExtraAdditionsFromJewelStats", "AlternateTreeExtraPassiveOverridesFromJewelStats",
+    # (R10 REL1, 11 Dec readiness) the generated tables' other inputs, so a new game build's export carries them (they
+    # came from research scratch exports before): tools/build_beast_mods.py (MonsterVarieties, MonsterTypes,
+    # MonsterCategories, BuffTemplates, BuffDefinitions, GeometryAttack, GroundEffectTypes), tools/build_cultivated.py
+    # (Incursion2MutatedUniqueModsClient, Incursion2Crafting) and cultivated.py's KEYSTONE_TABLE (PassiveKeystoneList).
+    # All ten are in the dat-schema build 26650308 used (checked: its schema.min.json).
+    "MonsterVarieties", "MonsterTypes", "MonsterCategories", "BuffTemplates", "BuffDefinitions", "GeometryAttack",
+    "GroundEffectTypes", "Incursion2MutatedUniqueModsClient", "Incursion2Crafting", "PassiveKeystoneList",
 ]
 FILES = ["Metadata/PassiveSkillGraph.psg"]
 FILE_DIRS = ["data/statdescriptions"]  # every stat description file, found by listing the index

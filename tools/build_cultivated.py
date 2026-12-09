@@ -13,6 +13,10 @@ Sources, in the project's order:
   and data/pob-*/coverage.json (bridge.auditCoverage, a real engine run) for whether PoB parses each line whole.
 
 Run: python tools/build_cultivated.py <poe2db vco.html> <export dir holding Incursion2MutatedUniqueModsClient.json>
+         [--game data/game-<build>] [--pob data/pob-<commit>]
+(R10 REL1) --game defaults to the newest data/game-* export (the first build used 26476662), --pob to the pinned PoB's
+data folder (builder.data.data_dir(); the first build used pob-bb52d6b368): after a new game or PoB build, pass nothing
+or the folder you want.
 """
 from __future__ import annotations
 
@@ -23,10 +27,48 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-GAME = ROOT / "data" / "game-26476662" / "tables"
 POB = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "ModItemExclusive.lua"
-COVERAGE = ROOT / "data" / "pob-bb52d6b368" / "coverage.json"
 OUT = ROOT / "builder" / "data" / "cultivated.json"
+
+
+def game_tables(arg: str | None = None) -> Path:
+    """(R10 REL1, 11 Dec readiness) The game export's tables folder: --game <data/game-<build> or its tables>, else the
+    newest data/game-<build>/tables holding Mods.json (by build number)."""
+    if arg:
+        folder = Path(arg)
+        return folder / "tables" if (folder / "tables").is_dir() else folder
+    found = [p for p in (ROOT / "data").glob("game-*/tables") if (p / "Mods.json").exists()]
+    found.sort(key=lambda p: int(p.parent.name.split("-", 1)[1]) if p.parent.name.split("-", 1)[1].isdigit() else -1)
+    if not found:
+        raise SystemExit("no data/game-*/tables export (python -m builder.data.gamefiles)")
+    return found[-1]
+
+
+def take_flag(argv: list[str], flag: str) -> str | None:
+    """Removes `flag <value>` (or `flag=<value>`) from argv and returns the value (None without it)."""
+    for i, a in enumerate(argv):
+        if a == flag and i + 1 < len(argv):
+            value = argv[i + 1]
+            del argv[i:i + 2]
+            return value
+        if a.startswith(flag + "="):
+            del argv[i]
+            return a.split("=", 1)[1]
+    return None
+
+
+def pob_data(arg: str | None = None) -> Path:
+    """(R10 REL1) The PoB data folder holding coverage.json: --pob <data/pob-<commit>>, else the pinned PoB's."""
+    if arg:
+        return Path(arg)
+    sys.path.insert(0, str(ROOT))
+    from builder.data import data_dir
+
+    return data_dir()
+
+
+GAME: Path = Path()  # set by main() (game_tables)
+COVERAGE: Path = Path()  # set by main() (pob_data)
 
 # poe2db outcome texts its page renders differently from PoB's text of the same game mod (checked by stat id).
 OUTCOME_BY_HAND = {
@@ -112,7 +154,10 @@ def loose(s: str) -> str:
     return re.sub(r"[+-]?\(?-?[\d.]+(?:-+[\d.]+)?\)?", "#", exact(s))
 
 
-def main(vco_html: str, export_dir: str) -> None:
+def main(vco_html: str, export_dir: str, game: str | None = None, pob_dir: str | None = None) -> None:
+    global GAME, COVERAGE
+    GAME, COVERAGE = game_tables(game), pob_data(pob_dir) / "coverage.json"
+    print(f"game tables {GAME}; PoB coverage {COVERAGE}")
     mods = json.loads((GAME / "Mods.json").read_text(encoding="utf-8"))
     stats = json.loads((GAME / "Stats.json").read_text(encoding="utf-8"))
     by_id = {r["Id"]: r for r in mods}
@@ -184,9 +229,10 @@ def main(vco_html: str, export_dir: str) -> None:
             "what": "Vaal Cultivation Orb outcomes ('Cultivated' uniques; the game files say 'Mutated'): the orb "
                     "'Replaces up to 2 modifiers on a [Corrupted] [UniqueCulture|Vaal Unique]' (Incursion2Crafting, "
                     "Mutate Unique). Added in 0.4.0 (Fate of the Vaal), core since 0.5.0 (patch notes 0.5.0 line 173).",
-            "sources": "game files build 26476662 (Mods.json GenerationType 3 'UniqueMutatedVaal*'; "
-                       "Incursion2MutatedUniqueModsClient 'OriginalMods'); poe2db Vaal Cultivation Orb page (48 "
-                       "uniques, saved 14 Nov 2026); PoB ModItemExclusive.lua text; data/pob-bb52d6b368/coverage.json",
+            "sources": f"game files build {GAME.parent.name.split('-', 1)[-1]} (Mods.json GenerationType 3 "
+                       "'UniqueMutatedVaal*'; Incursion2MutatedUniqueModsClient 'OriginalMods'); poe2db Vaal Cultivation "
+                       "Orb page (48 uniques, saved 14 Nov 2026); PoB ModItemExclusive.lua text; "
+                       f"data/{COVERAGE.parent.name}/coverage.json",
             "weights": "UNVERIFIED: the client files carry no outcome weights (the 204 rows' SpawnWeight lists are "
                        "empty) and poe2db shows none; how many lines are replaced (1 or 2) and which line goes is random "
                        "(poe2db's wiki text: 'The modifier that gets replaced on the unique are random'), odds unknown.",
@@ -214,4 +260,6 @@ def main(vco_html: str, export_dir: str) -> None:
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    args = sys.argv[1:]
+    game_arg, pob_arg = take_flag(args, "--game"), take_flag(args, "--pob")
+    main(*args[:2], game=game_arg, pob_dir=pob_arg)

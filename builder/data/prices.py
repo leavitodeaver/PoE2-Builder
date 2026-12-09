@@ -37,6 +37,23 @@ REQUEST_SPACING_SECONDS = 0.5
 # local prices or fitted model yet. The user decides which to use. POE2_LEAGUE overrides it (the page and a request's
 # `league` field choose per run).
 DEFAULT_LEAGUE = "Forbidden Rites"
+# (R10 REL1; THE USER, 8 Dec 2026, card: price league "Conquerors trade (Recommended)", from 11 Dec) 1.0's challenge
+# league (1.0.0 line 26 "### Conquerors of Wraeclast League"), softcore trade. NOT switched yet: DEFAULT_LEAGUE moves to
+# poe.ninja's exact id for it only once poe.ninja lists the league (release_league_id; scratch/r10rel/RELEASE_DAY.md).
+RELEASE_LEAGUE = "Conquerors of Wraeclast"
+_NOT_SOFTCORE_TRADE = ("hc ", "hardcore", "ssf", "solo self-found", "ruthless")
+
+
+def release_league_id(leagues: list[dict], name: str = RELEASE_LEAGUE) -> str | None:
+    """poe.ninja's exact id of the softcore trade version of `name` (1.0's league) in its league list, or None while
+    it isn't listed: an entry whose id or name holds `name`, and no Hardcore / HC / SSF / Ruthless word."""
+    want = name.casefold()
+    for league in leagues:
+        ident = str(league.get("id") or "")
+        label = f"{ident} {league.get('name') or ''}".casefold()
+        if want in label and not any(word in f" {label}" for word in _NOT_SOFTCORE_TRADE):
+            return ident
+    return None
 RARE_MODEL_FILE = "rare_model.json"  # (builder/data/rare_prices.MODEL_FILE: the rare price model fitted on a league)
 
 
