@@ -149,12 +149,14 @@ def test_blade_plunge_explosions_from_its_own_channel():
 
     from builder.preview import plunge
 
-    # 3 Blades a plunge, limit 10, one priming attack: 3 plunges (9 Blades over 4 attack times) is the best channel
-    assert plunge.best_channel(2.0) == (3, 2.25)
-    assert plunge.best_channel(0.6)[0] == 1  # (k + 1) / speed <= 4 s: at 0.6 attacks a second, 2 attack times = 3.3 s
+    # (AUDIT67 A67-16: one reading) each attack time a plunge (PoB's hit) making 3 Blades up to 10; all but the last
+    # plunge's Blades primed (x2): 3 plunges = 6 primed + 3 unprimed = 15 units over 3 attack times, the best
+    assert [plunge.channel_units(n) for n in (1, 2, 3, 4, 5)] == [3, 9, 15, 19, 20]
+    assert plunge.best_channel(2.0) == (3, 5.0)
+    assert plunge.best_channel(0.6) == (2, 4.5)  # (n / speed <= 4 s: at 0.6 attacks a second, 2 plunges = 3.3 s)
     assert plunge.best_channel(0.0) == (0, 0.0)
     dps, k, per = plunge.plunge_dps(2.0, 1000.0)
-    assert dps == pytest.approx(2.0 * 2.25 / 3 * 1000 * 244 / 155 * 2)
+    assert dps == pytest.approx(2.0 * 5.0 / 3 * 1000 * 244 / 155)
     mods, notes, added = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge"),
                                              {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0})
     assert added == pytest.approx(dps) and "Row: all 3" in notes[0]["basis"] and "prime" in notes[0]["play"]
@@ -177,6 +179,11 @@ def test_intimidates_shockwaves_from_the_bosss_power_and_its_cooldown():
     # on its cooldown (within the real fight's first-use bonus), 2 Empowered attacks (20 Power), each 86% / 172%
     assert added == pytest.approx(2 / 8 * 1000 * 86 / 172, rel=0.1)
     assert "MECH-A" in notes[0]["basis"]
+    # (AUDIT67 A67-13) its 0.8 s Warcry every 8 s costs the main ~10% of the fight: a DPS MORE with the time key
+    mods, _, _ = intimidate.intimidate_model(build, SimpleNamespace(name="Boneshatter"), stats)
+    from builder.search import models
+
+    assert mods[0]["value"] == pytest.approx(-100 * 0.8 / 8, rel=0.1) and mods[0][models.PLAYER_TIME_KEY]
     # no yardstick: 0; a Spell main: 0, said
     assert intimidate.shockwave_dps(1, 2, 2, 1000, 0) == 0
     build.ctx.gems["Boneshatter"]["skillTypes"] = ["Spell"]

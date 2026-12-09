@@ -5,15 +5,19 @@ Channelling. Channelling for an additional attack time primes the Buried Blades,
 damage in a larger area." Creates 3 fissures; maximum Channelling time 4 s; explosion 244% (the plunge 155%), radius
 1.7 m; primed explosions 100% more, +0.6 m; Blades: Limit 10 active.
 
-The model (the plunge's own hits are PoB's, as the main skill; this adds the explosions):
-- a channel of k plunges (k attacks at the plunge's own speed) makes min(LIMIT, 3 k) Blades; one more attack time primes
-  them (100% more); release: they all explode. The play picks k for the most explosions per attack time, within the
-  4 s maximum channel (the search's own choice of play, said in the play line; not a flat rate);
+The model (the plunge's own hits are PoB's, as the main skill; this adds the explosions). ONE reading for hits and
+Blades (AUDIT67 A67-16: the priming time was read two ways, a PoB plunge hit but no Blades, an OVERCOUNT of ~x1.33 on
+the hits at 3 plunges): EVERY attack time of the channel is a plunge (PoB's hit, which it counts at every attack time)
+that sends 3 fissures (Blades up to the limit 10); a Blade is primed once the channel goes on one more attack time after
+it was made, so at release the Blades of all but the last plunge are primed (100% more), the last plunge's not:
+- a channel of n attack times: min(10, 3 (n-1)) primed Blades and the rest of min(10, 3 n) unprimed; the play picks n for
+  the most explosion damage per attack time within the 4 s maximum channel (3 plunges: 6 primed + 3 unprimed, 5 units of
+  one unprimed explosion an attack time; the search's own choice of play, said in the play line; not a flat rate);
 - explosions on the boss: where the fissures end relative to the boss is unpublished (THE USER's rule: shapes from
   visuals, never from stat names): the headline counts the aimed fissure's Blade only (1 of 3 a plunge, LOW, the lower
   reading); a row counts all three (fissures ending under a large boss);
 - each explosion: the plunge's hit (PoB's AverageHit x hit chance) x 244 / 155 (two parts of one gem at the same level,
-  taken to scale alike, LOW) x 2 primed.
+  taken to scale alike, LOW), x2 if primed.
 Not counted, said: Charged Blades' lightning bolts (they need Lightning beams), Blood / Sand Stance pools and disks
 (Stances aren't modelled), Galvanising Blades on these Blades (supports.py counts Buried Blade carriers on its own).
 """
@@ -33,26 +37,32 @@ PRIMED_MORE = 2.0  # "Primed blade explosions deal 100% more damage"
 AIMED_SHARE = 1.0 / FISSURES  # the headline: the aimed fissure's Blade on the boss (LOW); the row: all of them
 
 
+def channel_units(n: int) -> float:
+    """Explosion damage of a channel of n plunges, in unprimed explosions: the Blades of all but the last plunge primed."""
+    made, primed = min(LIMIT, FISSURES * n), min(LIMIT, FISSURES * (n - 1))
+    return PRIMED_MORE * primed + (made - primed)
+
+
 def best_channel(speed: float) -> tuple[int, float]:
-    """(plunges a channel, Blades a plunge-or-prime attack) that give the most Blades per attack time, the channel
-    (k plunges + 1 priming attack) within MAX_CHANNEL_S at `speed` attacks a second."""
+    """(plunges a channel, unprimed-explosion units an attack time) for the most explosion damage per attack time, the
+    channel (n plunges, each an attack time) within MAX_CHANNEL_S at `speed` attacks a second."""
     if speed <= 0:
         return 0, 0.0
     best = (0, 0.0)
-    for k in range(1, LIMIT + 1):
-        if (k + 1) / speed > MAX_CHANNEL_S:
+    for n in range(1, LIMIT + 1):
+        if n / speed > MAX_CHANNEL_S:
             break
-        per = min(LIMIT, FISSURES * k) / (k + 1)
+        per = channel_units(n) / n
         if per > best[1] + 1e-9:
-            best = (k, per)
+            best = (n, per)
     return best
 
 
 def plunge_dps(uses: float, hit: float, share: float = AIMED_SHARE) -> tuple[float, int, float]:
-    """(added DPS, plunges a channel, Blades an attack) for `uses` plunge attacks a second of hit `hit`."""
-    k, per = best_channel(uses)
-    each = max(0.0, hit) * EXPLOSION_PCT / PLUNGE_PCT * PRIMED_MORE
-    return uses * per * share * each, k, per
+    """(added DPS, plunges a channel, explosion units an attack) for `uses` plunge attacks a second of hit `hit`."""
+    n, per = best_channel(uses)
+    each = max(0.0, hit) * EXPLOSION_PCT / PLUNGE_PCT
+    return uses * per * share * each, n, per
 
 
 def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -67,13 +77,14 @@ def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     dps, k, per = plunge_dps(uses, hit)
     every, _, _ = plunge_dps(uses, hit, 1.0)
     note = {"label": f"Blade Plunge's Buried Blade explosions{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
-            "basis": (f"a channel of {k} plunge(s) makes {min(LIMIT, FISSURES * k)} Blades (3 fissures each, limit "
-                      f"{LIMIT}); one more attack time primes them (100% more); release: all explode, {per:.2f} Blades "
-                      f"an attack at {uses:.2f} attacks a second. Each explosion {EXPLOSION_PCT:g}% against the plunge's "
-                      f"{PLUNGE_PCT:g}% x2 primed, from its hit {hit:,.0f}. On the boss: the aimed fissure's Blade only "
-                      f"(1 of 3, LOW: where fissures end isn't published). Row: all 3 under the boss, {every:,.0f} DPS. "
-                      f"Not counted: Charged Blades' bolts, Stance pools / disks (UNDERCOUNTs). poe2db 1.0, 8 Dec 2026, "
-                      f"provisional{ASTERISK}"),
-            "play": (f"Channel Blade Plunge for {k} plunge(s) and one more attack time to prime the Blades, then "
-                     f"release next to the boss{ASTERISK}")}
+            "basis": (f"a channel of {k} plunge(s) (each attack time a plunge, PoB's hit, 3 fissures, Blades up to "
+                      f"{LIMIT}); Blades made before the last attack time are primed (100% more): "
+                      f"{min(LIMIT, FISSURES * (k - 1))} primed + {min(LIMIT, FISSURES * k) - min(LIMIT, FISSURES * (k - 1))} "
+                      f"unprimed, {per:.2f} unprimed-explosion units an attack at {uses:.2f} attacks a second. Each "
+                      f"explosion {EXPLOSION_PCT:g}% against the plunge's {PLUNGE_PCT:g}%, from its hit {hit:,.0f}. On the "
+                      f"boss: the aimed fissure's Blade only (1 of 3, LOW: where fissures end isn't published). Row: all 3 "
+                      f"under the boss, {every:,.0f} DPS. Not counted: Charged Blades' bolts, Stance pools / disks "
+                      f"(UNDERCOUNTs). poe2db 1.0, 8 Dec 2026, provisional{ASTERISK}"),
+            "play": (f"Channel Blade Plunge for {k} plunge(s), then release next to the boss (all but the last "
+                     f"plunge's Blades are primed){ASTERISK}")}
     return [], [note], dps
