@@ -43897,6 +43897,12 @@ def spectral_volley_model(main: Skill | None, supports: list[str], stats: dict,
 # than 16 / 1.5 = 10.7 attacks a second would replace shards before they arm; (MECHB69; RESEARCH64 R64-8, MEDIUM-HIGH:
 # the game's Limit definition) the oldest disappears WITHOUT exploding, so past that rate the headline takes
 # x(10.7 / rate) on the shards' hits (ice_shards_limit_mods; an OVERCOUNT before, a row only).
+# 1.0 (R10 MECHBB1; 1.0.0 line 919: "Ice Shards: now has a base duration of 10 seconds (previously unlimited
+# duration)"; with line 592, "Hazard duration now only ticks down while they are armed": 10 s after arming). The
+# headline reads no duration (shards under the boss go off at arming, 1.5 s; checked: every ICE_SHARDS_* reader in
+# builder/search, none reads a duration), so no headline number moves; the rows that wait on the boss walking back
+# (the moving row) now lose a shard not stepped on within 10 s of arming (ICE_SHARDS_SECONDS_1_0, said in the row).
+ICE_SHARDS_SECONDS_1_0 = 10.0
 ICE_SHARDS, ICE_SHARDS_MORE, ICE_SHARDS_RAMP = "Ice Shards", 400.0, 2.0
 ICE_SHARDS_ARM, ICE_SHARDS_LIMIT = 1.5, 16.0  # seconds (permafrost_shard_arming_time_ms), shards (permafrost_shard_limit)
 
@@ -43913,8 +43919,10 @@ def ice_shards_note(main: Skill | None, rate: float = 0.0, moving: tuple[float, 
             f"after landing) on the shards' hits"]
     if moving is not None and moving[0] > 0:
         rows.append(f"the boss moving ({moving[1]}): shards still arming when it dashes stay behind; walked onto "
-                    f"later they explode with up to x{more(2):.1f}, never walked onto they never explode (x0 on those); "
-                    "the boss's path is in no data (0 in the headline)")
+                    f"later they explode with up to x{more(2):.1f}, never walked onto they never explode (x0 on those)"
+                    + (f"; 1.0: a shard lasts {ICE_SHARDS_SECONDS_1_0:g} s after arming (1.0.0 lines 919 / 592), then "
+                       "it is gone unexploded" if rules10.on() else "")
+                    + "; the boss's path is in no data (0 in the headline)")
     cap = ICE_SHARDS_LIMIT / ICE_SHARDS_ARM
     if rate > cap:
         rows.append(f"the {ICE_SHARDS_LIMIT:g}-shard limit (in the headline, ice_shards_limit_mods): {rate:.2f} attacks "
