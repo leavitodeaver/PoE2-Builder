@@ -33,3 +33,33 @@ def test_divinity_0_5_rules_keep_25_percent_of_maximum(monkeypatch):
     assert pool == pytest.approx(1500.0)
     assert next(m for m in mods if m["name"] == "DPS")["value"] == pytest.approx(100 * (375 / 400 - 1))
     assert "1.0.0 line 437" not in rows[0]["basis"]
+
+
+KNIGHT_ERRANT_10 = ["Grants 1 Valour for every metre travelled", "Valour takes the place of Rage",
+                    "Alternating every 5 seconds: 100% increased Armour"]
+
+
+def test_valour_from_metres_travelled_gives_more_armour_and_evasion_and_blocks_rage(monkeypatch):
+    """1.0.0 line 482 (The Knight-errant): Valour 1 per metre, max 40 (poe2db 1.0, provisional), 1% more Armour and
+    Evasion each; while you have Valour you gain no Rage (blocks_rage, the hook for MECHCB1's rage_held)."""
+    from builder.search import valour
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert valour.valour_per_metre(KNIGHT_ERRANT_10) == 1.0 and valour.blocks_rage(KNIGHT_ERRANT_10)
+    assert not valour.blocks_rage(["Gain 5 Rage on Hit"])
+    mods, rows = valour.valour_model(KNIGHT_ERRANT_10, 1 / 3.0)  # (a move every 3 s: full)
+    got = {(m["name"], m["type"]): m["value"] for m in mods}
+    assert got == {("Armour", "MORE"): 40.0, ("Evasion", "MORE"): 40.0}
+    assert all(m["tag"] == valour.VALOUR_TAG for m in mods)
+    assert "Rage held 0" in rows[0]["value"] and rows[1]["value"] == "0 in the headline"
+    assert valour.valour_held(KNIGHT_ERRANT_10 + ["+10 to maximum Valour"], 0.5)[0] == 50.0
+    # a move every 50 s: lost 1 at 20 s and 1 at 40 s idle: (30 + 10) / 50 = 0.8 lost on average
+    assert valour.valour_held(KNIGHT_ERRANT_10, 1 / 50.0)[0] == pytest.approx(39.2)
+    assert valour.valour_held(["Gain 5 Rage on Hit"], 1.0) == (0.0, "")
+
+
+def test_valour_is_off_under_the_0_5_rules(monkeypatch):
+    from builder.search import valour
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert not valour.blocks_rage(KNIGHT_ERRANT_10) and valour.valour_model(KNIGHT_ERRANT_10, 1.0) == ([], [])

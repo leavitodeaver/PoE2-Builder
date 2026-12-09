@@ -13831,6 +13831,9 @@ def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
 # I-III, which are Armour / Deflection / Exposure stats, not Valour; the leftover Valour mods JewelBannerValourGained,
 # UniqueMaximumValour1, UniqueValourAlwaysMaximum1 feed nothing a Banner reads. KeywordPopups still holds the pre-0.3.0
 # Valour definition: the game text and the patch note disagree, both written here; the note and the stat sets win.)
+# (MECHC103, R10, 1.0.0 line 482) In 1.0 the PLAYER has Valour again (The Knight-errant: 1 Valour a metre travelled;
+# the Knight's Valour skills), but Banners still have none: builder/search/valour.py models it (more Armour / Evasion,
+# and no Rage while you have Valour: valour.blocks_rage, the hook for the Rage model).
 BANNERS = ("War Banner", "Defiance Banner", "Dread Banner")
 BANNER_SECONDS = 9.8  # base_skill_effect_duration at level 20 (game files), when PoB gives no duration
 # (MECHC27; PATCH_CHECK K2-4, an OVERCOUNT for 2+ banners) 0.3.0: "Banners now have a global limit of 1 allowed to be

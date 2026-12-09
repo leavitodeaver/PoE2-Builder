@@ -34,6 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import valour as valour_mod  # (MECHC103, R10: 1.0 Valour)
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
                                        shock_share)
@@ -8472,6 +8473,14 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + div_mods, hand_notes + div_rows
             # (MECHC51, the manager 18:15: a HIT-CUT: uses held to what Divinity pays)
             hit_cut(build, div_mods, name)
+        if valour_mod.valour_per_metre(texts) > 0:
+            # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only
+            try:
+                valour_moves = max(number(fight_moves(build, 0.0)[0]), 0.0)
+            except Exception:
+                valour_moves = 0.0
+            valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves)
+            hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows
         if any(recovery_mod.VIGOUR_FIRST.match(t.strip()) for t in texts):  # (MECHC38, COV41: Emergent Vigour)
             vigour, vigour_row = recovery_mod.emergent_vigour(
                 texts, build.call("stats", fields=[*recovery_mod.VIGOUR_FIELDS, recovery_mod.VIGOUR_OFFHAND_FIELD]),
