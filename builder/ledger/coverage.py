@@ -1458,6 +1458,10 @@ _BOSS_CURVE = ("no effect on a player minion (MEDIUM, best judgment, RE-CHECK at
                "Row (UNVERIFIED): if the boss Life curve did apply, the minion's Life only would rise (no damage stat); "
                "what settles it: an in-game Life readout of a boss-variety spectre against PoB's ally life x "
                "LifeMultiplier")
+_CB_WHY = ("the minion's hits inflict Corrupted Blood on the boss (Chetza's Mutant Bird minions): read by "
+           "models.minion_corrupted_blood_model (COV80): 10% a second of its hit's average damage a stack (600 a minute), "
+           "one stack a landed hit, 4 s, up to 10 (KeywordPopups CorruptedBlood), refresh-all as the tool's Corrupting "
+           "Cry (R26-15, MEDIUM-LOW), an added source where the score counts the minion")
 INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
     # --- read by a model: closed
     "global_maim_on_hit": ("model", "defence", "model-beast10-minion-maim",
@@ -1476,10 +1480,10 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
         "AilmentMagnitude INC under the Ignite keyword plus EnemyShockMagnitude / EnemyChillMagnitude INC, the "
         "ailments PoB sizes by magnitude (CalcOffence 5353 / nonDamagingAilmentsConfig); whether magnitude also raises "
         "Freeze / Electrocute buildup UNVERIFIED, not added (checked: real PoB tests/test_cov79_engine.py)"),
-    "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": ("none", "damage", None,
-        "the minion's hits inflict Corrupted Blood on the boss (Mutant Bird boss minions)" + _OPEN),
-    "corrupted_blood_on_hit_duration": ("none", "damage", None, "Corrupted Blood's duration (as above)" + _OPEN),
-    "corrupted_blood_on_hit_num_stacks": ("none", "damage", None, "Corrupted Blood's stacks a hit (as above)" + _OPEN),
+    "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": ("model", "damage",
+        "model-cov80-minion-corrupted-blood", _CB_WHY),
+    "corrupted_blood_on_hit_duration": ("model", "damage", "model-cov80-minion-corrupted-blood", _CB_WHY),
+    "corrupted_blood_on_hit_num_stacks": ("model", "damage", "model-cov80-minion-corrupted-blood", _CB_WHY),
     "impale_magnitude_+%": ("none", "damage", None,
         "+50% magnitude of the minion's Impale (Shakari's minions; PoB translates only their ImpaleChance): a minion's "
         "Impale counts for nothing yet (PoB computes no Impale damage: MECH75's probe; models.impale_model reads the "

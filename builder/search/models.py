@@ -56823,3 +56823,84 @@ def poison_kill_income(texts: list[str], life: float, kills: float, poisons: tup
         return [], how
     return [{"pool": "Life", "per_second": rate, "uptime": 1.0, "kind": "on kill", "owner": POISON_KILL_OWNER,
              "label": f"Recover Life per Poison on Enemies you Kill (Snakebite): {how}"}], how
+
+
+# (COV80; coverage list B, the innate monster mods COV79 wired as coverage family 9) Corrupted Blood on hit from a
+# minion's own innate mod: TamedMonsterCorruptedBloodOnHit on the Mutant Bird boss minions (Chetza, the Feathered
+# Plague: Spectres.lua Bird2/MutantBird2Minion1 / 2, Unique Beasts a Tamed Companion takes with The Natural Order):
+# corrupted_blood_on_hit_num_stacks 1, corrupted_blood_on_hit_duration 4000 ms,
+# corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack 600. PoB leaves all three as comments (no
+# CorruptedBlood in CalcOffence for a minion's hits: checked, grep of PoB's Modules; ModCache knows only the immunity
+# lines), so the companion's Corrupted Blood counted nothing: an UNDERCOUNT. The game: "Corrupted Blood is a Debuff that
+# deals Physical damage over time. Up to 10 Corrupted Blood debuffs can be inflicted on each target" (KeywordPopups
+# CorruptedBlood, 26650308); the boss takes it (each target; the tool already scores Corrupting Cry's Corrupted Blood on
+# the boss, GEM10's probe). The stat has no player text (no .csd description: a monster-side stat, checked), so its
+# reading is from its id: each stack deals 600% a minute = 10% a second of the inflicting hit's average damage (PoB's
+# minion AverageHit with its counted skill, the boss's mitigation of the hit in: the lower reading, LOW; the monster's
+# base average damage is the other reading, not taken). Stacks: one a landed hit (PoB's minion Speed x hit chance), each
+# new one refreshing all (the tool's Corrupted Blood rule, RESEARCH26 R26-15, MEDIUM-LOW: cry_stacks), up to 10 (the
+# keyword's cap; the player's Anaemia is a debuff of the PLAYER's hits, not counted for the minion's: UNVERIFIED that it
+# lifts the minion's cap too), averaged over the fight with the climb counted; the "own timers" row min(10, hits x 4 s).
+# Counted only where the score counts the minion's hits (it is the main skill, or its group is in Full DPS under a Full
+# DPS objective), x its alive share (the bear Slam's rule). An added source (added_input).
+MONSTER_CB_STATS = ("corrupted_blood_on_hit_num_stacks", "corrupted_blood_on_hit_duration",
+                    "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack")
+MINION_CB_ENTRY = "model-cov80-minion-corrupted-blood"
+MINION_CB_CAP = 10.0  # (KeywordPopups CorruptedBlood)
+_MONSTER_INNATE: dict | None = None
+
+
+def monster_innate_stats(text: str | None = None) -> dict[str, dict[str, float]]:
+    """(COV80) {monster id: {innate stat: value}} from the "-- ModId [stat = value]" comments PoB keeps in each monster's
+    modList (Data/Spectres.lua, Minions.lua; read once), or from `text` (a test's sample)."""
+    global _MONSTER_INNATE
+    if text is None:
+        if _MONSTER_INNATE is None:
+            from builder import POB_DIR
+
+            data = POB_DIR / "src" / "Data"
+            _MONSTER_INNATE = monster_innate_stats("\n".join(
+                (data / f).read_text(encoding="utf-8") for f in ("Spectres.lua", "Minions.lua") if (data / f).exists()))
+        return _MONSTER_INNATE
+    out: dict[str, dict[str, float]] = {}
+    for mid, body in re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        for stat, value in re.findall(r"^\s*--\s*\w+\s*\[([^\s\]=]+)\s*=\s*(-?[\d.]+)\]\s*$", body, re.M):
+            out.setdefault(mid, {}).setdefault(stat, float(value))
+    return out
+
+
+def minion_corrupted_blood_model(label: str, innate: dict, hit: dict, fight: float | None, counted: bool,
+                                 alive: float = 1.0, key: object = "") -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for a minion's innate Corrupted Blood on hit (the note above). `innate`: the monster's
+    innate stats (monster_innate_stats); `hit`: the bridge's minionSkillHit with its counted skill (AverageHit, Speed,
+    HitChance); `fight`: the fight's seconds (None: the climb not counted); `counted`: the score counts its hits;
+    `key`: the added source's name suffix (its socket group)."""
+    pct = number(innate.get(MONSTER_CB_STATS[2]))
+    per = number(innate.get(MONSTER_CB_STATS[0])) or 1.0
+    seconds = number(innate.get(MONSTER_CB_STATS[1])) / 1000.0
+    if pct <= 0 or seconds <= 0:
+        return 0.0, [], []
+    name = f"{label}'s Corrupted Blood on hit (its innate mod; PoB counts none)"
+    average = number(hit.get("AverageHit"))
+    lands = number(hit.get("Speed")) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100.0
+    if not counted or average <= 0 or lands <= 0:
+        why = ("the score counts none of its hits (not the main skill, its group not in Full DPS): 0" if not counted
+               else "PoB gave no hit for it: 0")
+        return 0.0, [], [{"label": name, "value": 0, "confidence": "LOW", "entry": MINION_CB_ENTRY, "basis": why,
+                          "play": ""}]
+    alive = min(max(alive, 0.0), 1.0)
+    stacks, own = cry_stacks(lands, fight, seconds, MINION_CB_CAP, per)
+    each = pct / 100.0 / 60.0 * average
+    dps, own_dps = stacks * each * alive, own * each * alive
+    basis = (f"{per:g} stack a landed hit ({lands:.3g}/s: PoB's minion Speed x hit chance), {seconds:g} s each, up to "
+             f"{MINION_CB_CAP:g} (KeywordPopups); each new stack refreshing all (RESEARCH26 R26-15, MEDIUM-LOW): "
+             f"{stacks:.2f} on average" + (f" over a {fight:.0f} s fight, the climb counted" if fight else "")
+             + f"; each stack {pct:g}% a minute of its hit's average damage ({average:,.0f}, PoB's minion AverageHit, "
+             f"the boss's mitigation of the hit in: the lower reading, LOW) = {each:,.1f} Physical DPS"
+             + (f", x{alive:.2f} alive" if alive < 1 else "") + f": {dps:,.1f} DPS. Rows: each stack its own "
+             f"{seconds:g} s: {own:.2f} stacks, {own_dps:,.1f} DPS; Anaemia's extra stacks not counted (UNVERIFIED "
+             "for a minion's debuffs)")
+    note = {"label": name, "value": round(dps, 1), "confidence": "LOW", "entry": MINION_CB_ENTRY, "basis": basis,
+            "play": (f"Keep {label} hitting the boss: its Corrupted Blood stacks to {stacks:.1f} for +{dps:,.1f} DPS; "
+                     "without it hitting, +0." if dps > 0 else "")}
+    return dps, ([added_input(f"MinionCorruptedBlood{key}", dps)] if dps > 0 else []), [note]

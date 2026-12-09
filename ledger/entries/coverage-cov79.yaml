@@ -26,3 +26,29 @@
             "builder/search/models.py (SPECTRE_SUMMON_ENTRY, spectre_summon_notes)"]
   test_in_game: "Tame a beast with Reviving Minions that summons, let its summons die beside a boss: do they come back?"
   status: proposed
+
+- id: model-cov80-minion-corrupted-blood
+  title: "A minion's innate Corrupted Blood on hit (TamedMonsterCorruptedBloodOnHit: Chetza's Mutant Bird minions) on the boss (models.minion_corrupted_blood_model)"
+  kind: model
+  model: minion_corrupted_blood_model
+  stats: ["corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack", "corrupted_blood_on_hit_duration",
+          "corrupted_blood_on_hit_num_stacks"]
+  confidence: "LOW (the damage basis: PoB's minion AverageHit, the boss's mitigation of the hit in; the stat has no player text); MEDIUM-LOW (refresh-all, RESEARCH26 R26-15)"
+  notes: >-
+    COV80 (9 Dec 2026), coverage family 9 (COV79's innate monster mods). Carriers: Spectres.lua Bird2/MutantBird2Minion1 /
+    MutantBird2Minion2 (Chetza, the Feathered Plague; Unique Beasts: Tamed Companion with The Natural Order), the only
+    monsters whose modList carries the three stats (checked: grep of PoB's Spectres.lua / Minions.lua; COV79's
+    innate_monster_rows). PoB leaves them as comments and computes no Corrupted Blood for a minion's hits (checked: grep
+    "CorruptedBlood" in PoB's Modules; ModCache holds only the immunity lines). The game: KeywordPopups CorruptedBlood "a
+    Debuff that deals Physical damage over time. Up to 10 Corrupted Blood debuffs can be inflicted on each target"; the
+    boss takes it (each target; the tool scores Corrupting Cry's on the boss, GEM10's probe POE2T2077). The stat has no
+    description (a monster-side stat, checked: every .csd of 26650308), read from its id: each stack 600% a minute = 10% a
+    second of the inflicting hit's average damage, one stack a landed hit (PoB's minion Speed x hit chance), 4 s, each new
+    stack refreshing all (cry_stacks, RESEARCH26 R26-15) averaged over the fight (the boss's pool at the build's Full DPS),
+    the climb counted. Counted where the score counts the minion's hits (main skill, or its group in Full DPS under a Full
+    DPS objective), x its alive share. Rows: each stack its own 4 s; Anaemia not counted for the minion's debuffs
+    (UNVERIFIED).
+  sources: ["vendor PathOfBuilding-PoE2 src/Data/Spectres.lua (MutantBird2Minion1 / 2)",
+            "data/game-26650308/tables/KeywordPopups.json (CorruptedBlood)", "builder/search/models.py (cry_stacks)"]
+  test_in_game: "Tame Chetza (The Natural Order), let it hit a boss for 10 s: count the Corrupted Blood debuffs and their damage a second against its hit."
+  status: proposed

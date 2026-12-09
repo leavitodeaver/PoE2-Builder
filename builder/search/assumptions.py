@@ -23327,7 +23327,45 @@ class Assumptions:
                               "grounds, Beacons and Armour Break x it here (models.beast_alive)")
         slam_mods, slam_notes = self.bear_slam_lines()  # (BEAST10: the Wild Bear Spirit's Slam, models.bear_slam_model)
         acid_mods, acid_notes = self.acidic_burst_lines()  # (BEAST10: Acidic Concoction's burst, models.acidic_burst_model)
-        return mods + slam_mods + acid_mods, notes + slam_notes + acid_notes
+        cb_mods, cb_notes = self.minion_innate_hit_lines()  # (COV80: a minion's innate Corrupted Blood on hit)
+        return mods + slam_mods + acid_mods + cb_mods, notes + slam_notes + acid_notes + cb_notes
+
+    def minion_innate_hit_lines(self) -> tuple[list[dict], list[dict]]:
+        """(COV80; models.minion_corrupted_blood_model) Each enabled Spectre / Tamed Companion whose monster carries an
+        innate Corrupted Blood on hit (models.monster_innate_stats): the bridge's minionSkillHit with its counted skill
+        (models.counted_minion_skill at build.monster_skill_index), counted where the score counts its hits (its group is
+        the main one, or in Full DPS under a Full DPS objective), x its alive share (Build.minion_alive), over the fight
+        (the boss's pool at the build's Full DPS, as corrupting_cry_model)."""
+        from builder.search import bosses
+
+        build = self.build
+        innate = models.monster_innate_stats()
+        main = build.main_group() if hasattr(build, "main_group") else None
+        full = bool(getattr(getattr(build, "objective", None), "full", False))
+        mods, notes, fight = [], [], None
+        dropped = getattr(self, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
+        for group in build.groups() if hasattr(build, "groups") else []:  # (a test double may hold no groups)
+            if not group.get("enabled", True) or group.get("index") in dropped:
+                continue
+            for n, skill in enumerate(group.get("skills") or [], 1):
+                stats = innate.get(skill.get("minion") or "") or {}
+                if not number(stats.get(models.MONSTER_CB_STATS[2])) or (group["index"], skill["name"]) in pob_disabled(build):
+                    continue
+                if fight is None:
+                    got = build.call("stats", fields=["FullDPS"])
+                    dps = number(got.get("FullDPS"))
+                    fight = conditions_mod.boss_pool(bosses.of(got).name) / dps if dps > 0 else 0.0
+                counted_id, _ = models.counted_minion_skill(
+                    skill.get("id"), skill.get("minion"),
+                    (getattr(build, "monster_skill_index", None) or {}).get(group["index"]))
+                hit = build.call("minionSkillHit", index=group["index"], active=n, skill=counted_id) if counted_id else {}
+                hit = hit if isinstance(hit, dict) else {}  # (an empty Lua table reaches Python as a list)
+                counted = (main or {}).get("index") == group["index"] or (full and bool(group.get("fullDPS")))
+                alive = number(models.copy_get(getattr(build, "minion_alive", None), skill["name"], group["index"], 1.0))
+                _, m, t = models.minion_corrupted_blood_model(skill["name"], stats, hit, fight or None, counted, alive,
+                                                             key=group["index"])
+                mods, notes = mods + m, notes + t
+        return mods, notes
 
     def acidic_burst_lines(self) -> tuple[list[dict], list[dict]]:
         """(BEAST10; models.acidic_burst_model, R93-19) An enabled Acidic Concoction beside a Poisoning main skill: its

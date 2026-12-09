@@ -11,3 +11,87 @@ def test_boss_scaling_innates_are_no_effect_rulings_with_a_life_row():
     # the one alternative reading kept as a row: the boss Life curve, Life only
     assert "Life only" in INNATE_RULINGS["set_use_boss_incremental_stats"][3]
     assert "RE-CHECK at 1.0" in INNATE_RULINGS["set_additional_life_scaling_index"][3]
+
+
+CB_SAMPLE = '''minions["Metadata/Monsters/Bird2/MutantBird2Minion1"] = {
+\tname = "Chetza, the Feathered Plague",
+\tmodList = {
+\t\t-- TamedMonsterCorruptedBloodOnHit [corrupted_blood_on_hit_num_stacks = 1]
+\t\t-- TamedMonsterCorruptedBloodOnHit [corrupted_blood_on_hit_duration = 4000]
+\t\t-- TamedMonsterCorruptedBloodOnHit [corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack = 600]
+\t\tmod("StunDuration", "OVERRIDE", 4, 0, 0), -- set_base_heavy_stun_duration_ms [set_base_heavy_stun_duration_ms = 4000]
+\t},
+}
+'''
+
+
+def test_monster_innate_stats_reads_the_comment_rows_only():
+    from builder.search import models
+    got = models.monster_innate_stats(CB_SAMPLE)["Metadata/Monsters/Bird2/MutantBird2Minion1"]
+    assert got == {"corrupted_blood_on_hit_num_stacks": 1.0, "corrupted_blood_on_hit_duration": 4000.0,
+                   "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": 600.0}
+
+
+def test_minion_corrupted_blood_stacks_to_the_cap_at_10_percent_of_the_hit_a_second():
+    from builder.search import models
+    innate = models.monster_innate_stats(CB_SAMPLE)["Metadata/Monsters/Bird2/MutantBird2Minion1"]
+    hit = {"AverageHit": 1000.0, "Speed": 1.0, "HitChance": 100.0}
+    # no fight length: the climb isn't counted, refresh-all holds the cap of 10: 10 x 10% x 1000 = 1000 DPS
+    dps, mods, notes = models.minion_corrupted_blood_model("Tamed Companion", innate, hit, None, True, key=3)
+    assert abs(dps - 1000.0) < 1e-6 and mods[0]["name"].endswith("MinionCorruptedBlood3")
+    assert "own 4 s: 4.00 stacks" in notes[0]["basis"]  # (the own-timers row: 1 hit/s x 4 s)
+    # half alive halves it; misses land no stack
+    assert abs(models.minion_corrupted_blood_model("x", innate, {**hit, "HitChance": 50.0}, None, True, 0.5)[0] - 500.0) < 1e-6
+    # a long fight counts the climb (below the cap on average), a short gap-free one far below
+    long = models.minion_corrupted_blood_model("x", innate, hit, 100.0, True)[0]
+    assert 900.0 < long < 1000.0
+    # not counted by the score, or no hit: 0 with a note
+    for args in ((hit, None, False), ({}, None, True)):
+        dps, mods, notes = models.minion_corrupted_blood_model("x", innate, *args)
+        assert dps == 0 and mods == [] and notes[0]["value"] == 0
+    # a monster without the mod: nothing at all
+    assert models.minion_corrupted_blood_model("x", {}, hit, None, True) == (0.0, [], [])
+
+
+def test_corrupted_blood_rows_are_modelled_with_one_ledger_entry():
+    from builder.ledger import entries
+    from builder.ledger.coverage import INNATE_RULINGS
+    from builder.search import models
+    for stat in models.MONSTER_CB_STATS:
+        assert INNATE_RULINGS[stat][:3] == ("model", "damage", models.MINION_CB_ENTRY)
+    found = [e for e in entries() if e.id == models.MINION_CB_ENTRY]
+    assert len(found) == 1 and set(found[0].raw["stats"]) == set(models.MONSTER_CB_STATS)
+
+
+def test_minion_innate_hit_lines_reads_a_chetza_companion(monkeypatch):
+    """The assumptions wiring: a Tamed Companion group whose monster carries the mod, counted as the main group."""
+    from builder.search import assumptions, models
+    mid = "Metadata/Monsters/Bird2/MutantBird2Minion1"
+    sample = {mid: {"corrupted_blood_on_hit_num_stacks": 1.0, "corrupted_blood_on_hit_duration": 4000.0,
+                    "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": 600.0}}
+    monkeypatch.setattr(models, "monster_innate_stats", lambda text=None: sample)
+    monkeypatch.setattr(models, "counted_minion_skill", lambda *a, **k: ("MeleeAtAnimationSpeedUnique", {}))
+    group = {"index": 2, "enabled": True, "skills": [{"name": "Tamed Companion", "id": "SummonBeastPlayer", "minion": mid}]}
+    calls = []
+
+    class Fake:
+        objective = None
+        minion_alive = None
+
+        def groups(self):
+            return [group]
+
+        def main_group(self):
+            return group
+
+        def call(self, name, **kw):
+            calls.append((name, kw))
+            if name == "stats":
+                return {"FullDPS": 0.0}
+            return {"AverageHit": 600.0, "Speed": 2.0, "HitChance": 100.0}
+
+    monkeypatch.setattr(assumptions, "pob_disabled", lambda build: set())
+    holder = type("H", (), {"build": Fake()})()
+    mods, notes = assumptions.Assumptions.minion_innate_hit_lines(holder)
+    assert ("minionSkillHit", {"index": 2, "active": 1, "skill": "MeleeAtAnimationSpeedUnique"}) in calls
+    assert abs(mods[0]["value"] - 600.0 * 100) < 1  # (10 stacks x 10% x 600 = 600 DPS, in hundredths)
