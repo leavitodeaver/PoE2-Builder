@@ -95,7 +95,7 @@
   title: 'Knockback chance lines (Staggering Wounds, Clear Space, "Area Skills have N% chance to Knock Enemies Back on Hit") and every melee knockback: the time walked back to a pushed boss (models.knockback_model)*'
   kind: model
   model: knockback_walk_back
-  match: '^(\d+(?:\.\d+)?% chance to (Knock Back Bleeding (?:Enemies|Targets) with Hits|Knock (?:Enemies|Targets) Back with Hits at Close Range)|Area Skills have \d+(?:\.\d+)?% chance to Knock Enemies Back on Hit)$'
+  match: '^(\d+(?:\.\d+)?% chance to (Knock Back Bleeding (?:Enemies|Targets) with Hits|Knock (?:Enemies|Targets) Back with Hits at Close Range)|Area Skills have \d+(?:\.\d+)?% chance to Knock (?:Enemies|Targets) Back on Hit)$'
   confidence: LOW
   notes: >-
     COV78 (the manager 9 Dec 00:43, the OVERCOUNT that COVP2's no-effect-covp2-knockback-chance and MECHB51's row named,

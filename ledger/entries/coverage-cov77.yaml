@@ -467,7 +467,7 @@
   title: "Two Undying Hate Tribute notable lines PoB's parser reads neither way (Ancient Reserve's Cooldown Use, Diabolical Opportunity's Parried crit), given in the bridge's overrideNode as the mods PoB uses for the same words, under PoB's own Tribute threshold"
   kind: model
   model: bridge_override_node
-  match: '^(Non-Instant skills with Cooldowns have \+1 Cooldown Use|Attacks have \+[\d.]+% to Critical Hit Chance against Parried enemies) if you have at least \d+ Tribute$'
+  match: '^(Non-Instant skills with Cooldowns have \+1 Cooldown Use|Attacks have \+[\d.]+% to Critical Hit Chance against Parried (?:enemies|targets)) if you have at least \d+ Tribute$'
   confidence: MEDIUM
   notes: >-
     Probe POE2T16311 (tests/test_engine_cov77_tribute.py): PoB's parser reads neither line, with or without "if you have
