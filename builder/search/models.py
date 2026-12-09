@@ -36643,6 +36643,10 @@ def unstable_bond_model(texts: list[str], deaths: tuple[float, str]) -> tuple[li
     if each <= 0:
         return [], []
     label = "Unstable Bond: Volatile Power from minion deaths*"
+    if rules10.on():  # (R10 MECHBC1, from GEM77 via the manager 20:21: 1.0.0 line 555)
+        return [], [{"label": label, "value": "+0 (1.0: no Volatility)", "confidence": "HIGH",
+                     "basis": ("1.0 (patch 1.0.0 line 555): \"The Volatility buff is no longer obtainable. All sources of it "
+                               "have been removed\": a 0.5 line granting it gives nothing under the 1.0 rules")}]
     cap = min([float(m.group(1)) for t in texts if (m := VOLATILITY_MAX.match(t.strip()))] or [VOLATILITY_CAP])
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in texts if (m := VOLATILITY_DELAY.match(t.strip())))

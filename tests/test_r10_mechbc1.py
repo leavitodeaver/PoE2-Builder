@@ -384,3 +384,13 @@ def test_blood_price_adds_physical_equal_to_a_share_of_the_attacks_life_cost():
                                                                              ("PhysicalMax", 15, ["Attack"])]
     assert r10_mechb3.life_cost_physical(30, slam, 0.0)[0] == []
     assert r10_mechb3.life_cost_physical(30, Skill("Spark", 1, spell=True), 50.0) == ([], [])
+
+
+def test_unstable_bond_gives_nothing_in_1_0(monkeypatch):
+    """1.0.0 line 555: Volatility is no longer obtainable: Unstable Bond's line gives +0 with a note; 0.5 unchanged."""
+    bond = "Gain 3 Volatility when an Allied Persistent Reviving Minion is Killed"
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.unstable_bond_model([bond], (0.05, "Sacrifice"))
+    assert mods == [] and "line 555" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.unstable_bond_model([bond], (0.05, "Sacrifice"))[0] != []

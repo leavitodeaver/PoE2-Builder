@@ -6894,9 +6894,10 @@ def test_casting_cascade_counts_each_different_spell_cast_in_8_s_instant_ones_to
     assert models.different_spells_cast_speed(["6% increased Cast Speed"], [main], main, set()) == ([], [])
 
 
-def test_unstable_bond_explodes_each_deaths_volatility_only_when_the_deaths_are_spaced_out():
+def test_unstable_bond_explodes_each_deaths_volatility_only_when_the_deaths_are_spaced_out(monkeypatch):
     """MECHB44 (MECH91's routing, an UNDERCOUNT: PoB reads no Volatility): 3 Volatility a Persistent Reviving minion
     Killed, from the build's own deaths; it explodes only D s after the last gain."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBC1: no Volatility in 1.0, test_r10_mechbc1)
     bond = "Gain 3 Volatility when an Allied Persistent Reviving Minion is Killed"
     mods, notes = models.unstable_bond_model([bond], (0.05, "Sacrifice"))  # (one every 20 s: Power up half the fight)
     assert mods == [models.line("Gain 1% of Damage as Extra Chaos Damage", 1.5)] and "100 per Volatility" in notes[0]["basis"]
