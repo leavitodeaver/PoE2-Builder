@@ -1558,6 +1558,69 @@ def innate_monster_rows(src: Path | None = None) -> list[tuple[str, str, str, st
     return rows
 
 
+# (COV79; COV77's blind-spot list #5; the manager 9 Dec 01:45: "they count as open ... weighted by how many builds can
+# reach each") Skills the game grants a player (a base item's inherent skill: ItemInherentSkills; a unique's mod:
+# ModGrantedSkills; a passive: PassiveSkills.GrantedSkill; each a SkillGems row -> GemEffects -> GrantedEffects) whose
+# GrantedEffect PoB's Data/Skills has no entry for. Each is ranked as its "Grants Skill" line, run through the same
+# status chain as any ignored line (ModCache -> a model / play-row entry), so an existing model (the djinn Commands,
+# Dark Pact, Queen's Procession, His Grave Command) closes it. Reach (the weight): an item grant any character can equip
+# 1.0; an ascendancy grant 1 / (PoB's playable ascendancies, 23 in TreeData 0_5) -- the share of builds that can take it.
+# A skill the game itself marks "[DNT" (its ActiveSkills name or text, or the granting base's name) is unreachable
+# (GEM64's rule: GGG-tagged DNT / UNUSED text is never live). Whether each unique PoB lacks drops: UNVERIFIED (kept open).
+GRANT_ASCENDANCIES = 23
+# Unique variants PoB scores as their namesake gem (its "Grants Skill: <name>" parse): checked equal to the gem in the
+# game's GrantedEffectStatSets (constant and implicit stats; base / incremental / damage effectiveness) and cast time,
+# but for trigger and display stats (skill_desired_amount_override, triggered_on_*, trigger_on_X_units_travelled, an art
+# variation), whose trigger lines rank as the unique's own lines; Withering Presence's cast 0 vs 1 s (a persistent buff).
+GRANT_VARIANTS_CHECKED = frozenset({"BlinkSandPlayer", "CorpsewadeCorpseCloudPlayer", "UniqueHeraldOfAshPlayer",
+                                    "UniqueHeraldOfIcePlayer", "UniqueHeraldOfThunderPlayer",
+                                    "UniqueWitheringPresencePlayer", "UniqueEarthboundTriggeredSparkPlayer",
+                                    "UniqueDuskVigilTriggeredBlazingClusterPlayer"})
+
+
+def granted_skill_rows(tables: Path | None) -> list[dict]:
+    """(COV79) Player-granted skills with no PoB Data/Skills entry: {skill, name, line, grantor, kind, reach, dnt}."""
+    if tables is None or not (tables / "ModGrantedSkills.json").exists():
+        return []
+
+    def load(name: str) -> list:
+        data = json.loads((tables / f"{name}.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else data.get("rows", [])
+    gems, effects, granted, active = load("SkillGems"), load("GemEffects"), load("GrantedEffects"), load("ActiveSkills")
+    bases, mods, passives = load("BaseItemTypes"), load("Mods"), load("PassiveSkills")
+    pob = set()
+    for path in (POB_SRC / "Data" / "Skills").glob("*.lua"):
+        pob |= set(re.findall(r'^skills\["([^"]+)"\]', path.read_text(encoding="utf-8"), re.M))
+    grants = []
+    for row in load("ItemInherentSkills"):
+        for gem in row.get("SkillsGranted") or []:
+            grants.append(("base item", bases[row["BaseItemType"]]["Name"], gem, None))
+    for row in load("ModGrantedSkills"):
+        grants.append(("unique mod", mods[row["Mod"]]["Id"], row["Skill"], None))
+    for node in passives:
+        if node.get("GrantedSkill") is not None:
+            grants.append(("ascendancy" if node.get("Ascendancy") is not None else "passive", node["Name"],
+                           node["GrantedSkill"], node["Name"]))
+    out, seen = [], set()
+    for kind, grantor, gem, node in grants:
+        for gem_effect in gems[gem].get("GemEffects") or []:
+            row = effects[gem_effect]
+            for index in [row.get("GrantedEffect")] + list(row.get("AdditionalGrantedEffects") or []):
+                if index is None or granted[index]["Id"] in pob or (granted[index]["Id"], grantor) in seen:
+                    continue
+                seen.add((granted[index]["Id"], grantor))
+                skill = active[granted[index]["ActiveSkill"]] if granted[index].get("ActiveSkill") is not None else {}
+                name = skill.get("DisplayedName") or granted[index]["Id"]
+                if "{0}" in name and node:  # a djinn Command's "Command: {0}": the granting notable names it
+                    name = node
+                dnt = any(str(t).lstrip().startswith("[DNT") for t in (name, skill.get("Description"))) or "[DNT" in grantor
+                item = kind in ("base item", "unique mod")
+                out.append({"skill": granted[index]["Id"], "name": name, "grantor": grantor, "kind": kind, "dnt": dnt,
+                            "line": f"Grants Skill: Level (1-20) {name}" if item else f"Grants Skill: {name}",
+                            "reach": 1.0 if kind != "ascendancy" else 1 / GRANT_ASCENDANCIES})
+    return out
+
+
 def game_tables_dir(data_root: Path | None = None) -> Path | None:
     """The newest extracted game build's tables folder (data/game-*/tables) holding the stat-set tables."""
     root = data_root or (ROOT / "data")
@@ -2257,6 +2320,25 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
             else status, entry, f"an innate monster mod PoB doesn't translate ({mod_id} [{stat} = {value:g}], "
             f"{name}): {why}", NEW_SOURCE_WEIGHT["beast mod"], mechanic=kind, group=f"Innate:{monster}",
             new_source="innate monster mod")
+    # 10. (COV79; COV77's blind-spot list #5) skills the game grants that PoB has no skill for (granted_skill_rows)
+    from builder.data import tool_gems  # (COV79)
+    tool_names = {g.get("name") for g in tool_gems()}
+    for row in granted_skill_rows(tables):
+        if row["dnt"]:
+            status, entry, reason = "unreachable", None, ("the game marks it [DNT] (its ActiveSkills name / text or "
+                                                          "the granting base's name; GEM64's rule: never live)")
+        elif row["name"] in tool_names:
+            status, entry, reason = "pob", None, "the bridge adds it to PoB (builder/data/tool_gems.json, COV35)"
+        elif cache.get(template(row["line"])):
+            status, entry, reason = "pob", None, "PoB parses the grant by the skill's name (ModCache) and scores its " + (
+                "namesake gem: the variant's stat sets match it (checked: GRANT_VARIANTS_CHECKED)"
+                if row["skill"] in GRANT_VARIANTS_CHECKED else "namesake gem; the variant's own stats UNVERIFIED")
+        else:
+            status, entry, reason = ignored_line_status(row["line"], True)
+        add("granted", f"Granted {row['skill']} ({row['grantor']})", "granted skill", row["line"], status, entry,
+            f"a {row['kind']}'s granted skill PoB has no Data/Skills entry for ({row['skill']}; reach "
+            f"{row['reach']:.3g} of builds): " + reason, SOURCE_WEIGHT["granted skill"] * row["reach"], mechanic="damage",
+            group=f"Granted:{row['skill']}", new_source="granted skill")
     for node, option, line, kind in class_switch_options():
         if cache.get(template(line)):
             status, entry, reason = "pob", None, "PoB parses it (ModCache)"

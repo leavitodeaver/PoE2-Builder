@@ -76,3 +76,14 @@ def test_innate_rulings_keep_damage_open_and_maim_modelled():
     for status, kind, _, why in INNATE_RULINGS.values():
         assert (status == "flavour") == (kind == "flavour")
         assert status != "flavour" or "UNVERIFIED" in why or "checked" in why or "as " in why or "PoB" in why
+
+
+def test_granted_skill_rows_find_the_skills_pob_lacks():
+    from builder.ledger.coverage import GRANT_ASCENDANCIES, game_tables_dir, granted_skill_rows
+    rows = {r["skill"]: r for r in granted_skill_rows(game_tables_dir())}
+    assert rows["LightlessStalkerPlayer"]["line"] == "Grants Skill: Level (1-20) Lightless Stalker"
+    assert rows["LightlessStalkerPlayer"]["reach"] == 1.0 and not rows["LightlessStalkerPlayer"]["dnt"]
+    assert rows["HazardousHoldoutPlayer"]["dnt"]  # Kinetic Bash: its own text opens "[DNT]"
+    assert rows["CommandDeathFromAbovePlayer"]["line"] == "Grants Skill: Unleash Hell!"
+    assert rows["CommandDeathFromAbovePlayer"]["reach"] == 1 / GRANT_ASCENDANCIES
+    assert "HeraldOfAshPlayer" not in rows  # PoB has the gem itself
