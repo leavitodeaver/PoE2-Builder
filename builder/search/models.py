@@ -13888,11 +13888,13 @@ def cluster_throw(radius: float, area: float, offset: float, fuse_mult: float, p
 
 def cluster_grenade_model(main: Skill | None, scored: str | None, sets: list[dict], stats: dict,
                           forbidden: set[str] = frozenset(), previous: list[dict] | None = None,
-                          fuse: float = 0.0, stoppers: Iterable[str] = ()) -> tuple[list[dict], list[dict]]:
+                          fuse: float = 0.0, stoppers: Iterable[str] = (),
+                          rate: dict | None = None) -> tuple[list[dict], list[dict]]:
     """Cluster Grenade: the primary's blast plus the minis that reach the boss (comment above), PoB scoring one set.
     `fuse`: PoB's DetonationTime for the primary (s; 0: not read, the base); `stoppers`: CLUSTER_STOPPERS in the build.
     (GEM35, R46-12) A throw of several primaries (the Primary set's ProjectileCount): each primary with its own minis,
-    cluster_throw."""
+    cluster_throw. `rate`: its useRates row (1.0: one cooldown use a primary, grenade_cooldown_share; the minis aren't
+    fired from the crossbow)."""
     if main is None or main.name != CLUSTER_GRENADE or CLUSTER_ENTRY in forbidden or scored not in CLUSTER_SETS:
         return [], []
     dps = unscale_own(sets, previous, CLUSTER_ENTRY)
@@ -13917,6 +13919,8 @@ def cluster_grenade_model(main: Skill | None, scored: str | None, sets: list[dic
     m_there, m_how = bosses.still_there(stats, CLUSTER_BLAST * scale, fuse_m)
     p_fixed = bosses.still_there(stats, blast, fuse_p, moves="fixed")[0]
     m_fixed = bosses.still_there(stats, CLUSTER_BLAST * scale, fuse_m, moves="fixed")[0]
+    cd_share, cd_how = grenade_cooldown_share(primaries, rate)  # (R10 MECHBB1, 1.0.0 line 910)
+    steer *= cd_share
     still_factor = (bursts * primary + head * mini) / dps[scored] * steer
     factor = (bursts * primary * p_there + head * mini * m_there) / dps[scored] * steer
     rows = []
@@ -13937,7 +13941,7 @@ def cluster_grenade_model(main: Skill | None, scored: str | None, sets: list[dic
                  f"after the throw, {p_there:.0%} still within its {blast:.1f} m; the minis {fuse_m:.1f} s after, "
                  f"{m_there:.0%} still within their {CLUSTER_BLAST * scale:.2f} m ({m_how})")
     return [with_per_use(raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=CLUSTER_ENTRY),
-                         bursts * p_there + head * m_there)], [{
+                         (bursts * p_there + head * m_there) * cd_share)], [{
         "label": f"{CLUSTER_GRENADE}: its mini grenades on the boss*", "value": f"x{factor:.3f}",
         "confidence": "LOW", "entry": CLUSTER_ENTRY,
         "basis": (f"PoB scores the {scored} set alone (Primary {primary:,.1f}, one Mini {mini:,.1f} DPS). Each use throws "
@@ -13945,7 +13949,7 @@ def cluster_grenade_model(main: Skill | None, scored: str | None, sets: list[dic
                   f"(a filled disc, RESEARCH45 R45-1, LOW-MEDIUM), each a {CLUSTER_BLAST * scale:.2f} m blast (Area "
                   f"x{scale:.2f} on both); their 3 s fuse x{mult:.2f} (Detonation Time) stops them by {reach_max:.2f} m; "
                   f"{radius_how}; the primary bursting {CLUSTER_OFFSET:g} m from the boss (LOW, your positioning): "
-                  f"{head:.1f} minis hit it{throw}{there_how}. Rows: " + "; ".join(rows) + "."
+                  f"{head:.1f} minis hit it{throw}{there_how}{cd_how}. Rows: " + "; ".join(rows) + "."
                   + (f" {' / '.join(stop)} in the build: the grenade halts where it lands, read as the same spread "
                      "(UNVERIFIED)" if stop else "")),
         "play": (f"Stand close and throw {CLUSTER_GRENADE} so it bursts at the boss, and cut its Detonation Time so the "
@@ -14056,10 +14060,42 @@ def grenade_hits(count: float, spread: float, reach: float, offset: float = 0.0,
     return whole(low) if part <= 1e-9 else whole(low) * (1 - part) + whole(low + 1) * part
 
 
+# 1.0 (R10 MECHBB1; 1.0.0 line 910, an OVERCOUNT before): "Grenades now consume 1 cooldown per grenade that is fired
+# from the crossbow, and additional grenades are now fired as a quick barrage of grenades instead alongside each other."
+# PoB (and the 0.5 game) charge ONE cooldown use a throw: its Speed = min(the uncapped use rate, uses / cooldown), and
+# grenade_count_model / cluster_grenade_model put every grenade of a throw on that rate. Under 1.0 the grenades fired a
+# second are min(N x the uncapped rate, uses / cooldown) (N PoB's ProjectileCount; a throw with fewer uses left than N
+# taken to fire as many as it has, or to wait for N: the same long-run rate), so the throw's bursts go x
+# grenade_cooldown_share = that / (N x PoB's Speed): x1 where the cooldown never binds, x1/N (one grenade a cooldown use,
+# PoB's own single-burst rate where all N hit) where it does. The barrage's short spacing not timed (small, labelled).
+# Only grenades "fired from the crossbow": Cluster Grenade's minis are not (its primaries are). Explosive Fervour's "ignore
+# their cooldown" phase (explosive_rhythm_model) still carries the share: an UNDERCOUNT there, named (Trarthan Cannon).
+def grenade_cooldown_share(count: float, rate: dict | None) -> tuple[float, str]:
+    """(x on a throw's bursts, words) under 1.0's one cooldown use per grenade (the comment above); `rate` the main
+    group's useRates row (speed, castRate, cooldown, repeats). 1 under 0.5, for one grenade, or with no cooldown read."""
+    if not rules10.on() or count <= 1 or not rate:
+        return 1.0, ""
+    speed, cooldown = number(rate.get("speed")), number(rate.get("cooldown"))
+    cast = max(number(rate.get("castRate")), speed)
+    repeats = number(rate.get("repeats")) or 1.0
+    if speed <= 0 or cooldown <= 0:
+        return 1.0, ""
+    recover = repeats / cooldown
+    grenades = min(count * cast, recover)
+    share = min(grenades / (count * speed), 1.0)
+    if share >= 1 - 1e-9:
+        return 1.0, (f"; 1.0's one cooldown use a grenade (1.0.0 line 910): {count * cast:.2f} grenades/s fit the "
+                     f"{recover:.2f} uses/s the cooldown gives, x1")
+    return share, (f"; 1.0's one cooldown use a grenade (1.0.0 line 910): {grenades:.2f} grenades/s (the cooldown's "
+                   f"{repeats:g} use(s) / {cooldown:.2f} s, the uncapped {cast:.2f} throws/s x {count:g}) against PoB's "
+                   f"{speed:.2f} throws/s x {count:g}: x{share:.3f}")
+
+
 def grenade_count_model(main: Skill | None, scored: str | None, sets: list[dict], stats: dict,
-                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                        forbidden: set[str] = frozenset(), rate: dict | None = None) -> tuple[list[dict], list[dict]]:
     """A grenade skill's throw on a lone boss (comment above): every burst that reaches it, PoB scoring one. `sets` the
-    bridge's setRates for the main group (ProjectileCount, AreaOfEffectRadius of the scored set), `stats` with the boss."""
+    bridge's setRates for the main group (ProjectileCount, AreaOfEffectRadius of the scored set), `stats` with the boss;
+    `rate` its useRates row (1.0's cooldown use a grenade, grenade_cooldown_share)."""
     if main is None or main.name not in GRENADE_BURST_SETS or GRENADE_ENTRY in forbidden:
         return [], []
     row = next((x for x in sets if x.get("label") == scored), None) or {}
@@ -14077,11 +14113,12 @@ def grenade_count_model(main: Skill | None, scored: str | None, sets: list[dict]
         return [], []
     spread = GRENADE_SPREAD.get(main.name, GRENADE_SPREAD_BASE)
     reach = blast + radius
-    head = grenade_hits(count, spread, reach)
-    if head <= 1 + 1e-9:
+    cd_share, cd_how = grenade_cooldown_share(count, rate)
+    head = grenade_hits(count, spread, reach) * cd_share
+    if abs(head - 1) <= 1e-9 or (head < 1 and cd_share >= 1):
         return [], []
-    outer = max(1.0, count - 1)
-    short = grenade_hits(count, spread, reach, offset=2.0)
+    outer = max(1.0, count - 1) * cd_share
+    short = grenade_hits(count, spread, reach, offset=2.0) * cd_share
     lats = grenade_laterals(int(math.ceil(count)), spread)
     return [with_per_use(raw_mod("DPS", "MORE", 100 * (head - 1), main.name, tag=GRENADE_ENTRY), head)], [{
         "label": label, "value": f"x{head:.2f}", "confidence": "MEDIUM-LOW", "entry": GRENADE_ENTRY,
@@ -14089,11 +14126,13 @@ def grenade_count_model(main: Skill | None, scored: str | None, sets: list[dict]
                   f"fixed {spread:g} degree arc (fixed_projectile_spread, a total arc: MEDIUM), at ~{GRENADE_THROW:g} m "
                   f"(RESEARCH45 R45-1, LOW) the outer one {max(abs(x) for x in lats):.2f} m sideways and up to "
                   f"+-{GRENADE_VARIATION:.0%} along the throw; each bursts {blast:.2f} m wide ({scored}, PoB's radius) "
-                  f"and the boss's {radius_how}: {head:.2f} bursts reach it with the spread's middle on it (RESEARCH46 "
-                  f"R46-12, MEDIUM-LOW). Rows: the outer grenade off the boss, {outer:.2f} (LOW); the throw landing 2 m "
-                  f"short, {short:.2f}"),
+                  f"and the boss's {radius_how}: {head / cd_share:.2f} bursts reach it with the spread's middle on it "
+                  f"(RESEARCH46 R46-12, MEDIUM-LOW){cd_how}. Rows: the outer grenade off the boss, {outer:.2f} (LOW); "
+                  f"the throw landing 2 m short, {short:.2f}"),
         "play": (f"Throw {main.name} so the middle of the spread lands on the boss: all {count:g} grenades burst on it "
-                 f"(about {head:.1f} here).")}]
+                 f"(about {head / cd_share:.1f} here)."
+                 + (" Each grenade spends a cooldown use (1.0): Cooldown Recovery and extra cooldown uses raise its "
+                    "damage, more grenades a throw don't past the cooldown." if cd_share < 1 else ""))}]
 
 
 # (MECH143; the one rule for every delayed hit, AUDIT60 A60-100 / AUDIT61 A61-6, as Cluster Grenade's primary (GEM47) and

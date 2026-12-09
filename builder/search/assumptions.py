@@ -9668,12 +9668,13 @@ class Assumptions:
                        if any(x in (n.get("name") or "") for n in group.get("gems") or []) or x in cg_texts]
             cg_mods, cg_notes = models.cluster_grenade_model(main, main.stat_set, sets, stats, forbidden,
                                                              previous=self.mods, fuse=number(cg_rate.get("detonationTime")),
-                                                             stoppers=cg_stop)
+                                                             stoppers=cg_stop, rate=cg_rate)  # (R10 MECHBB1: line 910)
             hand_mods, hand_notes = hand_mods + cg_mods, hand_notes + cg_notes
             hit_cut(build, cg_mods, main.name)  # (GEM33: Cluster Grenade's primary + minis a use, hit_cut_per_use)
         if main is not None and group and main.name in models.GRENADE_BURST_SETS:  # (GEM35: every grenade a throw, R46-12)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
-            gr_mods, gr_notes = models.grenade_count_model(main, main.stat_set, sets, stats, forbidden)
+            gr_rate = (build.call("useRates", indices=[group["index"]])["rates"] or [{}])[0]  # (R10 MECHBB1: line 910)
+            gr_mods, gr_notes = models.grenade_count_model(main, main.stat_set, sets, stats, forbidden, rate=gr_rate)
             hand_mods, hand_notes = hand_mods + gr_mods, hand_notes + gr_notes
             hit_cut(build, gr_mods, main.name)  # (GEM35: the bursts a throw, hit_cut_per_use)
             # (MECH143: the burst lands its fuse after the throw, the one rule for every delayed hit)

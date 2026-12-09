@@ -171,3 +171,58 @@ def test_1055_an_ignites_energy_reads_the_whole_ignite_capped_without_pattomans_
     big = {**base, "IgniteDPS": 50000.0}
     monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)
     assert models.energy_gain("Cast on Elemental Ailment", big, "Fireball")[0] == pytest.approx(2.0 * models.BOSS_POWER)
+
+# ---- 1.0.0 line 910: one cooldown use a grenade fired (OVERCOUNT before) ----
+
+def test_910_a_cooldown_capped_throw_gets_one_grenade_a_cooldown_use(rules10):
+    # PoB: 2 throws/s uncapped, 1 use / 2 s cooldown -> 0.5 throws/s; 3 grenades a throw
+    rate = {"speed": 0.5, "castRate": 2.0, "cooldown": 2.0, "repeats": 1}
+    share, how = models.grenade_cooldown_share(3, rate)
+    assert share == pytest.approx(0.5 / (3 * 0.5)) and "910" in how
+    # an uncapped skill: the cooldown never binds (6 grenades/s needed, 10 uses/s given)
+    assert models.grenade_cooldown_share(3, {"speed": 2.0, "castRate": 2.0, "cooldown": 0.1, "repeats": 1})[0] == 1.0
+    # part-way: 3 x 1 throw/s = 3 grenades/s wanted, 2 uses / 1 s = 2 given, PoB 1 throw/s
+    assert models.grenade_cooldown_share(3, {"speed": 1.0, "castRate": 1.0, "cooldown": 1.0, "repeats": 2})[0] == \
+        pytest.approx(2 / 3)
+
+
+def test_910_the_05_path_and_one_grenade_keep_x1(rules05):
+    rate = {"speed": 0.5, "castRate": 2.0, "cooldown": 2.0, "repeats": 1}
+    assert models.grenade_cooldown_share(3, rate) == (1.0, "")
+
+
+def test_910_one_grenade_is_never_cut(rules10):
+    assert models.grenade_cooldown_share(1, {"speed": 0.5, "castRate": 2.0, "cooldown": 2.0, "repeats": 1})[0] == 1.0
+
+
+def test_910_the_throw_model_takes_the_share(rules10):
+    from builder.search.models import Skill
+
+    eg = Skill("Explosive Grenade", 1, attack=True)
+    sets = [{"label": "Explosive Grenade", "TotalDPS": 100.0, "ProjectileCount": 3, "AreaOfEffectRadius": 24}]
+    capped = {"speed": 0.5, "castRate": 2.0, "cooldown": 2.0, "repeats": 1}
+    mods, notes = models.grenade_count_model(eg, "Explosive Grenade", sets, {}, rate=capped)
+    # all 3 bursts reach the boss, but 1 grenade a cooldown use: x1 of PoB's one burst a throw -> no mod
+    assert mods == [] and notes == []
+    half = {"speed": 1.0, "castRate": 1.0, "cooldown": 1.0, "repeats": 2}
+    mods, notes = models.grenade_count_model(eg, "Explosive Grenade", sets, {}, rate=half)
+    assert mods[0]["value"] == pytest.approx(100.0) and mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.0)
+    assert "910" in notes[0]["basis"] and "cooldown use" in notes[0]["play"]
+    # no rate given: as 0.5 (x3)
+    assert models.grenade_count_model(eg, "Explosive Grenade", sets, {})[0][0]["value"] == pytest.approx(200.0)
+
+
+def test_910_cluster_grenades_primaries_spend_uses_its_minis_dont(rules10):
+    from builder.search.models import Skill
+
+    sets = [{"label": "Primary Grenade", "TotalDPS": 10.89, "ProjectileCount": 2, "AreaOfEffectRadius": 25},
+            {"label": "Mini Grenades", "TotalDPS": 7.24}]
+    cg = Skill("Cluster Grenade", 1, attack=True)
+    stats = {"AreaOfEffectMod": 1.0, "_boss": "The Bodach", "_held": (1.0, "held")}
+    free, _ = models.cluster_grenade_model(cg, "Primary Grenade", sets, stats, fuse=2.0)
+    capped = {"speed": 0.5, "castRate": 2.0, "cooldown": 2.0, "repeats": 1}
+    cut, notes = models.cluster_grenade_model(cg, "Primary Grenade", sets, stats, fuse=2.0, rate=capped)
+    assert (1 + cut[0]["value"] / 100) == pytest.approx((1 + free[0]["value"] / 100) * 0.5, rel=1e-6)
+    assert cut[0][models.HIT_CUT_PER_USE] == pytest.approx(free[0][models.HIT_CUT_PER_USE] * 0.5)
+    assert "910" in notes[0]["basis"]
+
