@@ -31,31 +31,6 @@
   test_in_game: "Skeletal Brutes on a boss Primed by your hits: count Heavy Stuns with and without the Brutes (about one more chance every 4 s a Brute)."
   status: proposed
 
-- id: model-cov78-concoction-mini-flask
-  title: "Explosive Concoction's Mini Flask: one a throw at the Ignited boss, x1.45 against the main flask's x1.85 at gem level 20 (PoB has no Mini Flask set; an UNDERCOUNT)*"
-  kind: model
-  model: mini_flask_mods
-  skill: [Explosive Concoction]
-  confidence: MEDIUM
-  notes: >-
-    COV78 (the manager 9 Dec 00:43, COV78-V5's gap named by BEAST8's gem-stat-beast8-enemy-count-caps). PoB's
-    ExplosiveConcoctionPlayer (other.lua 5926) carries only the "Flask" set; the game's second set 7613
-    ExplosiveConcoctionSecondPlayer (GrantedEffects 7777, AdditionalStatSets) deals the Mini Flasks: "Additional smaller
-    flasks are thrown at nearby Ignited Enemies" (ActiveSkills 844), "Throw additional Projectiles at up to {0} Ignited
-    Enemies" (explosive_concoction_number_of_secondary_projectiles 4). RESEARCH95 R95-5b (MEDIUM-HIGH): one Mini Flask a
-    throw at a lone Ignited boss. Its BaseMultiplier against the main set's, by gem level (GrantedEffectStatSetsPerLevel
-    7612 / 7613, game 26650308, read as 1 + value / 10000: 1.85 at level 20 for the main matches PoB's baseMultiplier):
-    x1.45 / x1.85 at 20 (0.78). models.mini_flask_mods adds a "DPS" MORE of that ratio x the boss's Ignited share
-    (build.ailment_uptimes, after consumption); no hit cut handed to the ailment readers (it never Ignites:
-    never_ignite). Not counted: Ignited adds' Mini Flasks reaching the boss (LOW), extra projectiles (UNVERIFIED that
-    they add Mini Flasks), and PoB's Ignite stack potential reading the DPS multiplier (CalcOffence 5254: a small
-    overcount on PoB's side, said).
-  sources: ["builder/search/models.py (mini_flask_mods, MINI_FLASK_MULTIPLIERS)", "data/game-26650308/tables (GrantedEffectStatSets 7612 / 7613, GrantedEffectStatSetsPerLevel, ActiveSkills 844)",
-            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/explosive-concoction-mini-flasks-r95.md",
-            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua:5926"]
-  test_in_game: "Optional: Explosive Concoction on an Ignited boss with and without Ignite, the damage log's Mini Flask hits (one a throw)."
-  status: proposed
-
 - id: model-cov78-parry-retaliation
   title: "Parry's retaliation sweep scored: the parry plan's successful Parries a second x PoB's Parry average hit (an UNDERCOUNT before)*"
   kind: model

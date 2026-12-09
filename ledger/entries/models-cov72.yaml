@@ -61,8 +61,10 @@
     active_skill_ignite_chance_+%_final 100. PoB's skill data has the Flask set alone (other.lua ExplosiveConcoctionPlayer:
     one statSet, label "Flask"), so nothing PoB scores holds a Mini Flask whose Ignite this would remove. (COV73, the
     re-check by meaning) The Mini Flask itself DOES hit the boss: one a throw while it is Ignited (RESEARCH95 R95-5b,
-    MEDIUM-HIGH); models.mini_flask_model now adds its hit (the main flask's at 230 / 255, the sets' base multipliers)
-    and, by this stat, no Ignite from it.
+    MEDIUM-HIGH); models.mini_flask_model now adds its hit (the main flask's at mini / main of the sets' base
+    multipliers by gem level, 0.78 at 20, 0.90 at 40: COV78, A67-43, which also removed COV78's duplicate
+    mini_flask_mods; COV73's 230 / 255 was the level-40 pair read without the +1) and, by this stat, no Ignite from
+    it. ONE model, ONE entry: this one.
   sources: ["ExplosiveConcoctionPlayer / ExplosiveConcoctionSecondPlayer, GrantedEffectStatSets (build 26650308); PoB other.lua"]
   status: proposed
 

@@ -4967,8 +4967,10 @@ def concoction_mini_flask(build: Build) -> tuple[float, list[dict], float]:
     scales = getattr(build.objective, "press_scales", None) or {}
     share, how = models.ignite_share(rates, scales)
     hit = models.number(build.call("stats", fields=["TotalDPS"]).get("TotalDPS"))
-    added, notes = models.mini_flask_model(hit, share, how)
-    return added, notes, models.MINI_FLASK_SHARE * min(max(share, 0.0), 1.0)
+    level = next((models.number(g.get("level")) for g in (main_group or {}).get("gems") or []  # (COV78: its gem level)
+                  if g.get("name") == models.CONCOCTION and g.get("level")), None)
+    added, notes = models.mini_flask_model(hit, share, how, level)
+    return added, notes, models.mini_flask_share(level) * min(max(share, 0.0), 1.0)
 
 
 def full_life_cannot_evade(build: Build, main: str | None, line_texts: list[str]) -> tuple[list[dict], list[dict]]:
@@ -9592,12 +9594,6 @@ class Assumptions:
                 [e["text"] for e in source_lines], kb_stats)
             hand_mods, hand_notes = hand_mods + kb_mods, hand_notes + kb_notes
             hit_cut(build, kb_mods, main.name)
-        if main is not None and main.name == models.CONCOCTION:  # (COV78: its Mini Flask at the Ignited boss; no hit_cut:
-            level = next((g.get("level") for grp in build.groups() for g in grp.get("gems") or []  # it never Ignites)
-                          if g.get("name") == main.name and g.get("level")), 20)
-            mf_mods, mf_notes = models.mini_flask_mods(main, int(models.number(level)), models.number(
-                (getattr(build, "ailment_uptimes", None) or {}).get("Ignited")))
-            hand_mods, hand_notes = hand_mods + mf_mods, hand_notes + mf_notes
         if main is not None:  # (MECHB54: the user's check, POE2T4834: a main skill whose damage is another skill's)
             gem_name = next((g["name"] for g in (group or {}).get("gems") or [] if not g.get("support")), main.name)
             main_gem = build.ctx.gems.get(main.name) or build.ctx.gems.get(gem_name) or {}

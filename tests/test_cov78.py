@@ -81,13 +81,17 @@ def test_totem_regeneration_lowers_boss_kills():
     assert regen <= plain
 
 
-def test_mini_flask_at_the_ignited_boss():
-    flask = Skill(models.CONCOCTION, 1, attack=True)
-    mods, notes = models.mini_flask_mods(flask, 20, 0.5)
-    assert abs(mods[0]["value"] - 100 * 1.45 / 1.85 * 0.5) < 1e-2 and notes[0]["entry"] == models.MINI_FLASK_ENTRY
-    assert models.mini_flask_mods(flask, 20, 0.0)[0] == [] and "never Ignited" in models.mini_flask_mods(flask, 20, 0.0)[1][0]["basis"]
-    assert models.mini_flask_mods(Skill("Spark", 1, spell=True), 20, 1.0) == ([], [])
-    assert models.MINI_FLASK_MULTIPLIERS[1] == (0.70, 0.50)
+def test_the_mini_flask_counts_once_at_its_gem_level():
+    """(A67-43) one Mini Flask model (COV73's, wired once), its ratio by gem level."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "builder" / "search"
+    assert not hasattr(models, "mini_flask_mods")
+    assumptions_text = (root / "assumptions.py").read_text(encoding="utf-8")
+    assert assumptions_text.count("concoction_mini_flask(build)") == 1
+    assert (root / "models.py").read_text(encoding="utf-8").count("MINI_FLASK_ENTRY = ") == 1
+    assert abs(models.mini_flask_share(20) - 1.45 / 1.85) < 1e-9 and abs(models.mini_flask_share(40) - 3.30 / 3.55) < 1e-9
+    added, _ = models.mini_flask_model(1000.0, 0.5, "x", 20)
+    assert abs(added - 1000.0 * 1.45 / 1.85 * 0.5) < 1e-9
 
 
 def test_parry_retaliation_adds_the_sweep_per_successful_parry():

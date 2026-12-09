@@ -119,11 +119,11 @@ def test_the_full_life_reader_takes_a_skill_name():
     assert [(m["name"], round(m["value"], 6), m["group"]) for m in mods] == [("Damage", 50.0, 1)]
 
 
-def test_a_concoction_throw_at_the_ignited_boss_sends_one_mini_flask_at_230_of_255():
+def test_a_concoction_throw_at_the_ignited_boss_sends_one_mini_flask_at_its_level_ratio():
     """(RESEARCH95 R95-5b) one Mini Flask a throw at a lone Ignited boss; game sets 7613 / 7612 base multipliers."""
     from builder.search import models
     added, notes = models.mini_flask_model(1000.0, 0.8, "Explosive Concoction 80%")
-    assert abs(added - 1000.0 * 230 / 255 * 0.8) < 1e-9
+    assert abs(added - 1000.0 * models.mini_flask_share(20) * 0.8) < 1e-9  # (COV78: by gem level, 20 unread)
     assert notes[0]["entry"] == "gem-stat-cov72-concoction-mini-flask-never-ignites"
     assert models.mini_flask_model(1000.0, 0.0, "none")[0] == 0.0
     from builder.ledger import entries
@@ -149,4 +149,4 @@ def test_the_mini_flask_hook_reads_the_main_flask_and_the_ignite_share():
             return {"TotalDPS": 510.0}
 
     added, notes, factor = assumptions.concoction_mini_flask(Fake())
-    assert abs(added - 460.0) < 1e-6 and abs(factor - 230 / 255) < 1e-9
+    assert abs(added - 510.0 * 1.45 / 1.85) < 1e-6 and abs(factor - 1.45 / 1.85) < 1e-9  # (COV78: gem level 20)
