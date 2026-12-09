@@ -3,14 +3,20 @@ from builder.ledger import coverage
 
 
 def test_cov59_r62_delays_are_decided():
-    for stat, skill in (("explosion_delay_ms", "Detonate Dead"), ("explosion_delay_ms", "Voltaic Fulmination"),
+    # (TRAIN 170 merge: MECH143's d69a8aa36 models Detonate Dead's delay; MECHB113's a6ac76184 marks every other
+    # explosion_delay_ms carrier as moving no number: gem-stat-mechb113-action-distance-and-explosion-delay)
+    covered = coverage.stat_entries()
+    assert coverage.stat_covered(covered, "explosion_delay_ms", "Detonate Dead") == (
+        "model", "model-mech143-detonate-dead-delay")
+    for stat, skill in (("explosion_delay_ms", "Voltaic Fulmination"),
                         ("explosion_delay_ms", "Fiery Reclamation"), ("aftershock_delay_ms", "Furious Slam"),
                         ("aftershock_delay_ms", "Supercharged Slam")):
         entry = coverage.gem_stat_pattern_entry(stat, skill)
         assert entry is not None and entry.id in ("gem-cov58c-delays-keep-the-rate", "gem-cov59-delays-keep-the-rate"), \
             (stat, skill)
-    # (the entry names only the researched skills: an unresearched carrier stays open)
-    assert coverage.gem_stat_pattern_entry("explosion_delay_ms", "Some Other Skill") is None
+    # (the entry names only the researched skills; an unresearched carrier falls to MECHB113's pattern)
+    assert coverage.gem_stat_pattern_entry("explosion_delay_ms", "Some Other Skill").id == (
+        "gem-stat-mechb113-action-distance-and-explosion-delay")
 
 
 GEM44_READ = {  # (COV59 turn 4: GEM44's offense_split2.txt rows, each checked against its reader)
@@ -53,10 +59,13 @@ def test_cov59_gem44_readers_are_marked_and_the_unread_stay_open():
         "model", "model-gem20-frozen-locus-crystal-breaks")
     assert coverage.stat_covered(covered, "frost_wall_damage_taken_+%_final_from_enemies", "Grim Pillars") == (
         "model", "model-read-cov68-grim-pillars-damage-taken")
-    for stat, skill in (("wolf_warcry_buff_freeze_buildup_+%", "Arctic Howl"),
-                        # (TRAIN 169 merge: Syzygy's Crushing Blow is model-mech136-syzygy's since MECH136, as test_cov62)
-                        ("cannot_inflict_maim", "Undermine")):
-        assert coverage.stat_covered(covered, stat, skill) is None, stat
+    # (TRAIN 170 merge: BEAST9's aef9a7c22 reads Arctic Howl's ally Freeze buildup)
+    assert coverage.stat_covered(covered, "wolf_warcry_buff_freeze_buildup_+%", "Arctic Howl") == (
+        "model", "model-beast9-arctic-howl-ally-freeze")
+    # (TRAIN 169 merge: Syzygy's Crushing Blow is model-mech136-syzygy's since MECH136, as test_cov62. TRAIN 170 merge:
+    # BEAST9's 90f7c03f7 records Undermine's stats as an unobtainable gem's: gem-stat-beast9-undermine-unobtainable)
+    assert coverage.stat_covered(covered, "cannot_inflict_maim", "Undermine") == (
+        "ledger", "gem-stat-beast9-undermine-unobtainable")
 
 
 def test_cov59_three_entries_name_the_audited_skills():

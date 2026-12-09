@@ -14,11 +14,14 @@ def test_cov58_readers_are_marked():
     assert models.SHIELD_BASH_RANGE == 22.0  # (0.8 m unarmed + Raise Shield's melee_strike_bonus_attack_distance 14)
     assert coverage.stat_covered(covered, "melee_strike_bonus_attack_distance", "Raise Shield") == (
         "model", "model-read-cov58-raise-shield-bash-reach")
-    assert coverage.stat_covered(covered, "melee_strike_bonus_attack_distance", "Parry") is None  # (not read for Parry)
-    for stat in ("twister_hit_interval_ms", "entangle_vines_maximum_number_of_vines_allowed", "entangle_vine_duration_ms",
-                 "melee_strike_bonus_attack_distance"):
+    # (TRAIN 170 merge: COVP2's 0523f388d records Parry's strike reach as no effect)
+    assert coverage.stat_covered(covered, "melee_strike_bonus_attack_distance", "Parry") == (
+        "ledger", "gem-covp2-parry-raise-shield-strike-reach")
+    for stat in ("twister_hit_interval_ms", "entangle_vines_maximum_number_of_vines_allowed", "entangle_vine_duration_ms"):
         assert sum(len(v) for s, v in covered.items() if s == stat) == 1  # one entry per stat
-    assert coverage.stat_covered(covered, "entangle_apply_vines_every_X_ms", "Entangle") is None  # (left open on purpose)
+    # (TRAIN 170 merge: GEM67 settles Entangle's vine interval: model-gem67-settled-geometry-and-rates)
+    assert coverage.stat_covered(covered, "entangle_apply_vines_every_X_ms", "Entangle") == (
+        "model", "model-gem67-settled-geometry-and-rates")
     # (COV60: TRAIN 150's MECHB65 takes the Overgrown +3 into the headline and settles the slower expiry as moving no
     # number: items-cov60.yaml; the Overgrown pair was open here before)
     assert coverage.stat_covered(covered, "entangle_duration_speed_+%_when_wet", "Entangle") == (

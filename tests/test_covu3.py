@@ -53,7 +53,9 @@ def test_melee_extra_projectiles_closed_as_a_row():
     from builder.ledger import play_row_entry
     for line in ("Melee Attacks fire an additional Projectile", "Melee Attacks fire 3 additional Projectiles"):
         assert play_row_entry(line).id == "model-read-covu3-melee-extra-projectiles"
-        assert model_entry(line) is None  # (no headline number: items aren't re-scored)
+        # (no headline number: items aren't re-scored. TRAIN 170 merge: MECHB108's 8210407f4 links the line to MECHB59's
+        # melee_projectiles_note, a no-headline reader too)
+        assert model_entry(line).id == "model-read-mechb59-melee-projectiles"
         assert models.MELEE_PROJECTILES.match(line)
 
 

@@ -67,7 +67,9 @@ def test_cov64_gem52_readers_are_marked():
         for stat, skill in pairs:
             assert coverage.stat_covered(covered, stat, skill) == ("model", entry), (stat, skill)
     # (the stats left open: Skyfall's fall time, no fall model reads it; Trinity's 10 a second, not used)
-    assert coverage.stat_covered(covered, "comet_fall_time_ms", "Skyfall") is None
+    # (TRAIN 170 merge: MECHD17's 518cbc1bd reads Skyfall's fall time)
+    assert coverage.stat_covered(covered, "comet_fall_time_ms", "Skyfall") == (
+        "model", "model-mechd17-skyfall-delayed-landing")
     # (COVP3: Trinity's 10 a second is read now, conditions.affinity_sparse)
     assert coverage.stat_covered(covered, "trinity_resonance_loss_per_second", "Trinity") == (
         "model", "model-covp3-trinity-affinity-decay")

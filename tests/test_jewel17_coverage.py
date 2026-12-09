@@ -135,8 +135,10 @@ def test_frostflame_freeze_from_ignite_is_modelled_once():
     # (the manager 5 Dec 18:11: GEM69's 5fa71712 models it; JEWEL16's duplicate 5d3d2da6 is removed, never both)
     import builder.search.assumptions as assumptions
     from pathlib import Path
-    assert not hasattr(models, "frostflame_freeze_model") and not hasattr(models, "FROSTFLAME_FREEZE_ENTRY")
-    assert not hasattr(assumptions, "frostflame_freeze")
+    # (TRAIN 170 merge: GEM69's model names its entry constant FROSTFLAME_FREEZE_ENTRY too; JEWEL16's held its own id)
+    assert not hasattr(models, "frostflame_freeze_model")
+    assert getattr(models, "FROSTFLAME_FREEZE_ENTRY", "model-gem69-frostflame-freeze") == "model-gem69-frostflame-freeze"
+    assert not hasattr(assumptions, "frostflame_freeze") or assumptions.frostflame_freeze.__doc__.startswith("(GEM69")
     entries = Path(__file__).resolve().parents[1] / "ledger" / "entries"
     assert not any("model-jewel16-frostflame-freeze-from-ignite" in p.read_text(encoding="utf-8")
                    for p in entries.glob("*.yaml"))

@@ -56,5 +56,6 @@ def test_cov63_read_passive_lines_are_marked():
 def test_cov63_the_unread_stay_open():
     # (COV65: Aftershocks' area, The Natural Order, Guided Meteoric Shrine, Duality's Finality and Pyromantic Pact's two
     # Flame lines are model-read since TRAIN 159: tests/test_cov65.py)
-    for line in ("Vivid Stags leap towards enemies",):
-        assert coverage.ignored_line_status(line, True)[0] == "none", line
+    # (TRAIN 170 merge: COVP1's 80fc48cb9 records Vivid Stags' homing as no effect: no-effect-covp1-vivid-stags-home-in)
+    assert coverage.ignored_line_status("Vivid Stags leap towards enemies", True)[:2] == (
+        "ledger", "no-effect-covp1-vivid-stags-home-in")

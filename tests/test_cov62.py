@@ -33,11 +33,12 @@ def test_cov62_the_unread_stay_open():
     covered = coverage.stat_entries()
     # (MECH136 / MECH141: Hailstorm / Stormblast's falls marked; Syzygy's Crushing Blow is model-mech136-syzygy's;
     # MECHD17 reads Skyfall's comet_fall_time_ms)
-    for stat, skill in (
-                        ("pillar_of_flame_creation_radius", "Flame Pillar"),
-                        ("rip_support_life_remnant_creation_radius", "Rip")):
-        assert coverage.stat_covered(covered, stat, skill) is None, (stat, skill)
-        assert coverage.gem_stat_pattern_entry(stat, skill) is None, (stat, skill)
+    # (TRAIN 170 merge: GEM67's fb933411f marks Flame Pillar's creation radius no effect: gem67-no-effect-pillar-placement)
+    assert coverage.stat_covered(covered, "pillar_of_flame_creation_radius", "Flame Pillar") == (
+        "ledger", "gem67-no-effect-pillar-placement")
+    # (TRAIN 170 merge: MECHC94 reads Rip's Remnant radius: model-mechc94-rip-regeneration)
+    assert coverage.stat_covered(covered, "rip_support_life_remnant_creation_radius", "Rip") == (
+        "model", "model-mechc94-rip-regeneration")
 
 
 def test_cov62_the_bodach_line_is_marked():
