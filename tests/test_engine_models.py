@@ -261,6 +261,11 @@ def test_supports_round_fills_the_meta_group(engine):
     build.set_group(gems=[{"name": "Cast on Dodge", "level": 12, "quality": 0}, {"name": "Fireball", "level": 9, "quality": 0}],
                     label=META_LABEL, fullDPS=True)
     search.resolve()
+    # (MECHD22) the round's baseline is read at rest, as the search's own steps leave it: one resolve after a new group
+    # isn't (the player-time ledger reads the time lines a round behind: with MECHD20's melee catch-up beside Cast on
+    # Dodge's rolls, Boneshatter has two, so the ledger's sum starts a round late and every trial met a stale baseline,
+    # POE2T16804; settled, the round keeps a support with the catch-up on and off, POE2T16805)
+    search.settle_still()
     group = gems.supports_group(build.groups(), meta=True)
     candidates = set(gems.candidates(group["index"], build.groups()))
     assert candidates and gems.meta_shortlist is None
