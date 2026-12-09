@@ -403,11 +403,13 @@ def test_852_added_attack_time_scales_with_speed(rules10):
 
     wing = Skill("Wing Blast", group=2, attack=True, attack_time_added=0.3, speed_mult=1.5)
     mods, notes = models.added_attack_time_1_0(wing)
-    assert mods[0]["name"] == "TotalAttackTime" and mods[0]["value"] == pytest.approx(0.3 / 1.5 - 0.3, abs=1e-3)
+    # (R10 MECHBB3, A67-31: 0.5's Total off as written, the Added time as PoB's Speed BASE, which PoB divides by m)
+    assert [(m["name"], m["value"]) for m in mods] == [("TotalAttackTime", -0.3), ("Speed", 0.3)]
     assert mods[0]["group"] == 2 and "852" in notes[0]["basis"]
     # Righteous Descent's own line (515): 2 s Total -> 2.5 s Added
     rd = Skill("Righteous Descent", group=1, attack=True, attack_time_added=2.0, speed_mult=1.6)
-    assert models.added_attack_time_1_0(rd)[0][0]["value"] == pytest.approx(2.5 / 1.6 - 2.0, abs=1e-3)
+    rd_mods = models.added_attack_time_1_0(rd)[0]
+    assert (rd_mods[0]["value"] + rd_mods[1]["value"] / 1.6) == pytest.approx(2.5 / 1.6 - 2.0, abs=1e-3)
     # nothing read (PoB 1.0 data, or no added time), or a spell: nothing
     assert models.added_attack_time_1_0(Skill("Wing Blast", group=2, attack=True, speed_mult=1.5)) == ([], [])
     assert models.added_attack_time_1_0(Skill("Comet", group=2, spell=True, attack_time_added=1.0,

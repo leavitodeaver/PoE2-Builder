@@ -42765,7 +42765,13 @@ def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
                      f"{number(skill.base_attack_time) / 1000 or 0.65:g} s base + {old:g} s Total)")
     delta = new / m - old
     if abs(delta) >= 1e-6:
-        mods.append(raw_mod("TotalAttackTime", "BASE", delta, skill.name, tag="AddedAttackTime10"))
+        # (R10 MECHBB3, AUDIT67 A67-31: the 1.0 Added Attack Time as PoB's additional_weapon_base_attack_time_ms, Speed
+        # BASE, summed into the base time before the speed division (SkillStatMap 603, CalcOffence 2881-2886): the ONE
+        # representation NEWD1's (e401bedce) and NEWS1's skills use; 0.5's Total Attack Time taken back off as written)
+        if old > 0:
+            mods.append(raw_mod("TotalAttackTime", "BASE", -old, skill.name, tag="AddedAttackTime10"))
+        if new > 0:
+            mods.append(raw_mod("Speed", "BASE", new, skill.name, tag="AddedAttackTime10"))
         parts.append((f"its {old:g} s Total Attack Time is now {new:g} s Added Attack Time" if old > 0 else
                       f"a new {new:g} s Added Attack Time") + f", / x{m:.2f} attack speed: {new / m:.3f} s a use"
                      + (f", not {old:g} s" if old > 0 else ""))
@@ -42815,7 +42821,11 @@ def item_use_time_1_0(skill: Skill | None, texts: Iterable[str]) -> tuple[list[d
             continue
         m = skill.speed_mult if skill.speed_mult > 0 else 1.0
         value = seconds / m if scales else seconds
-        mods.append(raw_mod("TotalCastTime" if kind == "Cast" else "TotalAttackTime", "BASE", value, skill.name,
+        # (R10 MECHBB3, AUDIT67 A67-31: "Added" time as PoB's additional_weapon_base_attack_time_ms, Speed BASE in the
+        # base time before the speed division (SkillStatMap 603, CalcOffence 2881-2886; a spell's cast time the same),
+        # the one representation NEWD1's / NEWS1's skills use; "Total" stays TotalCast / AttackTime, after it)
+        mods.append(raw_mod("Speed", "BASE", seconds, skill.name, tag="ItemUseTime10") if scales else
+                    raw_mod("TotalCastTime" if kind == "Cast" else "TotalAttackTime", "BASE", seconds, skill.name,
                             tag="ItemUseTime10"))
         rows.append(f"'{text}': +{value:.3f} s a use" + (f" (/ x{m:.2f} speed)" if scales else
                                                           f" (if it scaled with speed: +{seconds / m:.3f} s)"))

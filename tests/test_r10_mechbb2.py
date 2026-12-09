@@ -26,13 +26,20 @@ def test_a67_21_every_line_is_a_table_entry():
                  "Righteous Descent"):
         assert name in models.ADDED_ATTACK_TIME_1_0, name
 
+def _use_delta(mods, m):
+    """(R10 MECHBB3, A67-31) the seconds a use moves: TotalAttackTime / TotalCastTime BASE as written, PoB's Speed BASE
+    (additional_weapon_base_attack_time_ms: in the base time) over the speed multiplier `m`."""
+    return (sum(x["value"] for x in mods if x.get("name") in ("TotalAttackTime", "TotalCastTime"))
+            + sum(x["value"] for x in mods if x.get("name") == "Speed" and x.get("type") == "BASE") / m)
+
 
 def test_1038_whirling_assault_1_s_total_to_1_5_s_added(rules10):
     wa = Skill("Whirling Assault", group=3, attack=True, attack_time_added=1.0, speed_mult=2.0,
                attack_speed_multiplier=-15)
     mods, notes = models.added_attack_time_1_0(wa)
-    assert [m["name"] for m in mods if m.get("name")] == ["TotalAttackTime"]
-    assert mods[0]["value"] == pytest.approx(1.5 / 2.0 - 1.0, abs=1e-6)
+    assert [m["name"] for m in mods if m.get("name")] == ["TotalAttackTime", "Speed"]
+    assert mods[0]["value"] == pytest.approx(-1.0) and mods[1]["value"] == pytest.approx(1.5)  # (A67-31: Speed BASE)
+    assert _use_delta(mods, 2.0) == pytest.approx(1.5 / 2.0 - 1.0, abs=1e-6)
     # (its -15% isn't one of the "100% of base" lines: no SkillData)
     assert not any(m.get("kind") == "SkillData" for m in mods)
 
@@ -42,8 +49,9 @@ def test_965_sunder_loses_its_penalty_and_gains_0_7_s_added(rules10):
     mods, notes = models.added_attack_time_1_0(sunder)
     data = [m for m in mods if m.get("kind") == "SkillData"]
     assert data == [{"kind": "SkillData", "skill": "Sunder", "key": "attackSpeedMultiplier", "value": 0, "group": 4}]
-    added = [m for m in mods if m.get("name") == "TotalAttackTime"]
-    assert added[0]["value"] == pytest.approx(0.7 / 1.4, abs=1e-6) and added[0]["group"] == 4
+    added = [m for m in mods if m.get("name") == "Speed"]
+    assert added[0]["value"] == pytest.approx(0.7) and added[0]["group"] == 4  # (A67-31: Speed BASE, PoB divides)
+    assert _use_delta(mods, 1.4) == pytest.approx(0.7 / 1.4, abs=1e-6)
     assert "100% of base" in notes[0]["basis"] and "40%" in notes[0]["basis"]
 
 
@@ -60,7 +68,7 @@ def test_1030_hand_of_chayula_both_parts(rules10):
                 attack_speed_multiplier=-11)
     mods, _ = models.added_attack_time_1_0(hoc)
     assert any(m.get("key") == "attackSpeedMultiplier" for m in mods)
-    assert next(m for m in mods if m.get("name") == "TotalAttackTime")["value"] == pytest.approx(0.25 - 0.35)
+    assert _use_delta(mods, 2.0) == pytest.approx(0.25 - 0.35)
 
 
 def test_466_embrace_the_fall_1_5_s_base(rules10):
@@ -98,7 +106,8 @@ def test_a67_25_doedres_total_cast_time_on_spells(rules10):
 def test_a67_25_an_added_line_scales(rules10):
     texts = ["Attacks have +0.2 seconds to Added Attack Time"]
     mods, _ = models.item_use_time_1_0(Skill("Sunder", group=3, attack=True, speed_mult=2.0), texts)
-    assert mods[0]["name"] == "TotalAttackTime" and mods[0]["value"] == pytest.approx(0.1)
+    assert mods[0]["name"] == "Speed" and mods[0]["type"] == "BASE" and mods[0]["value"] == pytest.approx(0.2)
+    assert _use_delta(mods, 2.0) == pytest.approx(0.1)
 
 
 def test_a67_25_gates(rules10, monkeypatch):
