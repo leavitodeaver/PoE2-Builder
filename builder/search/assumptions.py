@@ -3422,7 +3422,8 @@ def minion_deathless(build: Build) -> tuple[float, str]:
         reviving = [models.Skill.of(x) for x in build.call("activeSkills")["skills"]
                     if (x.get("summon") or {}).get("persistent") and not number((x.get("summon") or {}).get("duration"))
                     and not x.get("disabled")]
-        undead, undead_how = models.undead_unkillable_share(raws, reviving)
+        undead, undead_how = models.undead_unkillable_share(  # (AUDIT65 A65-44: Soul Crystal companions are Undead)
+            raws, reviving, models.soul_crystal_groups(build.groups()))
     if not any(models.MINION_DEATHLESS.search(r) for r in raws):
         return undead, undead_how
     life = equipped.get(flasks.pool_slot(equipped, "Life"))  # (MECHC96: the flask's base's pool)

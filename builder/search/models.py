@@ -1461,16 +1461,19 @@ def minion_deathless(raws: list[str], life_flask_up: float | None) -> tuple[floa
 UNDEAD_UNKILLABLE = re.compile(r"(?i)undead minions cannot be killed")
 
 
-def undead_unkillable_share(raws: list[str], reviving: list[Skill]) -> tuple[float, str]:
+def undead_unkillable_share(raws: list[str], reviving: list[Skill], soul_groups: Iterable[int] = ()
+                            ) -> tuple[float, str]:
     """(MECHB118) (share of the Reviving minions that can't be Killed, how): the Undead ones under "Undead Minions Cannot
-    be Killed" (count-weighted); (0, "") without the line or Reviving minions."""
+    be Killed" (count-weighted); (0, "") without the line or Reviving minions. `soul_groups`: the Soul Crystal groups
+    (soul_crystal_groups), Undead by line 873 (AUDIT65 A65-44)."""
+    soul_groups = set(soul_groups)
     if not any(UNDEAD_UNKILLABLE.search(r or "") for r in raws):
         return 0.0, ""
     total = sum(number((s.summon or {}).get("limit")) for s in reviving)
-    undead = sum(number((s.summon or {}).get("limit")) for s in reviving if undead_minion(s))
+    undead = sum(number((s.summon or {}).get("limit")) for s in reviving if undead_minion(s, soul_groups))
     if total <= 0:
         return 0.0, "\"Undead Minions Cannot be Killed\": no Reviving minion in this build (0)"
-    names = sorted({s.name for s in reviving if undead_minion(s)})
+    names = sorted({s.name for s in reviving if undead_minion(s, soul_groups)})
     share = undead / total
     return share, (f"\"Undead Minions Cannot be Killed\" (Umbilicus Immortalis, 1.0.0 line 354): {undead:g} of your "
                    f"{total:g} Reviving minions are Undead ({', '.join(names) or 'none'}): {share:.0%} of the deaths "

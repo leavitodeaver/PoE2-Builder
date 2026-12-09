@@ -239,3 +239,14 @@ def test_adhesive_grenades_ii_1_0_more_per_whole_stationary_second(monkeypatch):
     assert models.adhesive_stationary_model(nade, {"Projectile"}, ["Adhesive Grenades II"], 2.6) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.adhesive_stationary_model(nade, {"Grenade"}, ["Adhesive Grenades II"], 2.6) == ([], [])
+
+
+def test_umbilicus_1_0_counts_a_soul_crystal_companion_as_undead():
+    """AUDIT65 A65-44: a Soul Crystal companion (found by its group, line 873) is Undead, so "Undead Minions Cannot be
+    Killed" takes its deaths off too; without the group it counts as killable."""
+    belt = "Undead Minions Cannot be Killed"
+    skel = models.Skill("Skeletal Warrior", 1, summon={"persistent": True, "limit": 2})
+    beast = models.Skill("Tamed Beast", 3, summon={"persistent": True, "limit": 2})
+    assert models.undead_unkillable_share([belt], [skel, beast])[0] == pytest.approx(0.5)
+    share, how = models.undead_unkillable_share([belt], [skel, beast], [3])
+    assert share == pytest.approx(1.0) and "Tamed Beast" in how
