@@ -142,3 +142,70 @@ def test_offering_recoup_line_links_its_entry():
     from builder.ledger import model_entry
 
     assert model_entry("You Recoup 50% of Damage taken by your Offerings as Life").id == "model-cov77-offering-recoup"
+
+
+def test_shockchain_arrow_rod_chains_covered_by_its_model():
+    assert _covered("lightning_rod_number_of_chains_allowed", "Shockchain Arrow")[0] == "model"
+    assert _covered("lightning_rod_number_of_chains_allowed", "Lightning Rod")[0] == "model"
+
+
+def test_shockchain_arrow_carries_the_rod_stats_in_pob():
+    text = (SKILLS / "act_dex.lua").read_text(encoding="utf-8")
+    block = text[text.index('name = "Shockchain Arrow"'):]
+    block = block[:block.index("\n\t},\n}") if "\n\t},\n}" in block else 20000]
+    assert '{ "lightning_rod_number_of_chains_allowed", 8 }' in block
+    assert models.SHOCKCHAIN_ROD in models.ROD_MAKERS and models.LIGHTNING_ROD in models.ROD_MAKERS
+
+
+def test_rod_model_gives_the_without_shockchain_row():
+    la = models.Skill(name="Lightning Arrow")
+    mods, notes = models.rod_burst_model(la, 3.0, 3, 2, 1.0, 5000.0, "t", without_shockchain=1234.5)
+    assert mods and "without Shockchain Arrow's lodged Rods" in notes[0]["basis"] and "+1,234.5" in notes[0]["basis"]
+    plain = models.rod_burst_model(la, 3.0, 3, 2, 1.0, 5000.0, "t")[1][0]["basis"]
+    assert "Shockchain" not in plain
+
+
+class _RodBuild:
+    """A stub build for Assumptions.rod_bursts: Lightning Arrow main (index 0), the side groups' useRates rows."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def groups(self):
+        return [{"index": 0, "enabled": True, "main": True, "gems": [{"name": "Lightning Arrow"}]}] + [
+            {"index": r["index"], "enabled": True, "gems": [{"name": r["name"]}]} for r in self.rows]
+
+    def call(self, what, **kw):
+        if what == "useRates":
+            return {"rates": [r for r in self.rows if r["index"] in kw["indices"]]}
+        if what == "activeSkills":
+            return {"skills": [
+                {"name": "Lightning Arrow", "levelStats": {models.ROD_BEAMS_STAT: 3, models.ROD_CHAINS_STAT: 2}},
+                {"name": models.LIGHTNING_ROD, "levelStats": {"lightning_rod_number_of_chains_allowed": 8}},
+                {"name": models.SHOCKCHAIN_ROD, "levelStats": {"lightning_rod_number_of_chains_allowed": 8}}]}
+        raise AssertionError(what)
+
+
+def _rod_bursts(rows):
+    from builder.search.assumptions import Assumptions
+
+    a = Assumptions.__new__(Assumptions)
+    a.build = _RodBuild(rows)
+    a.escape_misses = lambda: set()
+    la = models.Skill(name="Lightning Arrow")
+    return a.rod_bursts({"index": 0}, la, {"Speed": 3.0, "HitChance": 100.0})
+
+
+def test_rod_bursts_count_shockchain_arrows_as_rods():
+    sc = {"index": 2, "name": models.SHOCKCHAIN_ROD, "triggered": True, "speed": 0.5, "AverageHit": 4000.0,
+          "HitChance": 100.0, "instanceLimit": 10}
+    rod = {"index": 1, "name": models.LIGHTNING_ROD, "triggered": True, "speed": 0.5, "AverageHit": 6000.0,
+           "HitChance": 100.0, "instanceLimit": 10}
+    mods, notes = _rod_bursts([sc])
+    assert mods and models.added_total(mods) > 0, notes
+    assert "without Shockchain Arrow's lodged Rods" in notes[0]["basis"] and "+0.0" in notes[0]["basis"]
+    assert "each lodging as a Rod" in notes[0]["basis"]
+    both, both_notes = _rod_bursts([rod, sc])
+    alone = models.added_total(_rod_bursts([rod])[0])
+    assert models.added_total(both) > alone > 0
+    assert f"+{alone:,.1f}" in both_notes[0]["basis"]

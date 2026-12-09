@@ -206,3 +206,28 @@
             "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua (Citaqualotl's Thesis)"]
   test_in_game: "With Citaqualotl's Thesis and Pain Offering, let a boss's area hit kill the spike and watch Life recover."
   status: proposed
+
+- id: model-cov77-shockchain-lodged-rods
+  title: "Shockchain Arrow's arrow lodges as a Lightning Rod that Lightning Arrow / Galvanic Shards chain to, up to 8 bursts a Rod (models.rod_burst_model, Assumptions.rod_bursts)"
+  kind: model
+  model: lightning_rod_chains
+  stats: ["lightning_rod_number_of_chains_allowed"]
+  skill: [Shockchain Arrow]
+  confidence: LOW
+  notes: >-
+    Game text (ActiveSkills shockchain_arrow, 26650308): "After the final Chain, the arrow lodges into the ground as a
+    Lightning Rod"; patch 0.5.4b: "Fixed a bug where Lightning Arrow could not chain to Lightning Rods created by
+    Shockchain Arrow". ShockchainArrowPlayer carries lightning_rod_number_of_chains_allowed 8 and
+    number_of_lightning_rods_allowed 10 on both its stat sets (PoB act_dex.lua); PoB reads neither (RAMP14's check).
+    RAMP14's model counted Lightning Rod's arrows only; Assumptions.rod_bursts now also takes a Shockchain Arrow group
+    outside the main one as a Rod maker at its own use rate (_side_rows: the search's presses, no flat rate), one Rod an
+    arrow (LINGERING_ARROWS' reading), its chains allowed read from its own level stats. The burst's damage has no stat
+    set (Shockchain's are Projectile and Shockwave): taken LOW as the Shockchain group's PoB average hit x hit chance
+    (UNVERIFIED which hit the game uses). On a lone boss the arrow is read to lodge at its last hit (UNVERIFIED). Row:
+    the bursts without Shockchain's Rods (Lightning Rod's alone; 0 with none). The one-rule stay (rod_stay) applies.
+  sources: ["builder/search/models.py (SHOCKCHAIN_ROD, ROD_MAKERS, rod_burst_model's without_shockchain)",
+            "builder/search/assumptions.py (Assumptions.rod_bursts)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (ShockchainArrowPlayer)",
+            "scratch/manager/research/patchnotes (0.5.4b)"]
+  test_in_game: "Shockchain Arrow a lone shocked boss, then Lightning Arrow it: watch for a Rod at the boss and its bursts."
+  status: proposed

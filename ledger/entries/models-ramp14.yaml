@@ -70,8 +70,8 @@
     Lightning Arrow or Galvanic Shards, Lightning Rod in another group at its own use rate, Assumptions._side_rows):
     bursts a second = min(main hits x min(Rods up, beams x (1 + chains)), Rod arrows a second x 8), each at the Rod
     group's hit (PoB's average hit x hit chance; "another Lightning burst" taken as the drop's damage), added beside PoB.
-    Rows: one chain a Rod (the beams' first targets not Rods). Not counted: Shockchain Arrow's lodged Rods (their burst
-    damage UNVERIFIED: Shockchain Arrow's line left open), the build's added Chains. Size (pure test): 3 LA hits/s and
+    Rows: one chain a Rod (the beams' first targets not Rods). Not counted: the build's added Chains. (COV77: Shockchain
+    Arrow's lodged Rods are now counted, model-cov77-shockchain-lodged-rods.) Size (pure test): 3 LA hits/s and
     0.5 Rods/s give 4 bursts a second (the 8-chain cap binds).
   sources: ["builder/search/models.py (rod_burst_model, rod_chain_bursts, rod_stay, ROD_RADIUS, ROD_BURST_DELAY)", "builder/search/assumptions.py (Assumptions.rod_bursts)",
             "data/game-26650308/files/data/statdescriptions/specific_skill_stat_descriptions/lightning_rod.csd",

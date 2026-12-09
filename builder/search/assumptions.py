@@ -20375,33 +20375,50 @@ class Assumptions:
         hit chance), its beams and chains (level stats), the build's Lightning Rod groups outside the main one at their
         own use rates (_side_rows: triggered, cooldown, duration or the search's presses), their Limit / duration (the
         bridge's useRates) and hit (average hit x hit chance)."""
-        rows = self._side_rows(group["index"], lambda g: any(
-            x.get("enabled", True) and x["name"] == models.LIGHTNING_ROD for x in g.get("gems") or []))
-        rows = [(r, u, w) for r, u, w in rows if r.get("name") == models.LIGHTNING_ROD and u > 0]
-        if not rows:
+        every = [(r, u, w) for r, u, w in self._side_rows(group["index"], lambda g: any(
+            x.get("enabled", True) and x["name"] in models.ROD_MAKERS for x in g.get("gems") or []))
+            if r.get("name") in models.ROD_MAKERS and u > 0]  # (COV77: Shockchain Arrow's lodged Rods too)
+        if not every:
             return [], []
         # (COV76-V2) each press fires PoB's ProjectileCount arrows, each a Rod (models.instances_per_press: the press cap
         # now divides the Limit by them, so the arrows a second multiply back)
         rows = [(r, u * max(number(r.get("projectileCount")), 1.0), w) for r, u, w in rows]
-        arrows = sum(u for _, u, _ in rows)
-        hit = sum(u * number(r.get("AverageHit") or r.get("MainHand.AverageHit"))
-                  * min(number(r.get("HitChance")) or 100.0, 100.0) / 100 for r, u, _ in rows) / arrows
-        life = max((number(r.get("duration")) for r, _, _ in rows), default=0.0) or models.ROD_LIFE
-        limit = max((number(r.get("instanceLimit")) for r, _, _ in rows), default=0.0) or models.ROD_LIMIT
-        raw = self.build.call("activeSkills", levelStats=[main.name, models.LIGHTNING_ROD])["skills"]
-        level = lambda name: next((s.get("levelStats") or {} for s in raw if s["name"] == name and s.get("levelStats")), {})
-        own, rod = level(main.name), level(models.LIGHTNING_ROD)
-        beams = number(own.get(models.ROD_BEAMS_STAT)) or 1.0  # (Galvanic Shards: one beam a hit, its chains)
-        chains = number(own.get(models.ROD_CHAINS_STAT))
-        hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
-        how = "; ".join(f"{r.get('name')} {u:.3f} arrows/s ({w})" for r, u, w in rows)
         from builder.search import bosses
         boss = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
                 or bosses.DEFAULT, bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}  # (RAMP17: one-rule stay)
-        radius = max((number(r.get("AreaOfEffectRadius")) for r, _, _ in rows), default=0.0) / 10 or models.ROD_RADIUS
-        return models.rod_burst_model(main, hits, beams, chains, arrows, hit, how, life, limit,
-                                      number(rod.get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS,
-                                      forbidden, boss, radius)
+        raw = self.build.call("activeSkills", levelStats=[main.name, *models.ROD_MAKERS])["skills"]
+        level = lambda name: next((s.get("levelStats") or {} for s in raw if s["name"] == name and s.get("levelStats")), {})
+        own = level(main.name)
+        beams = number(own.get(models.ROD_BEAMS_STAT)) or 1.0  # (Galvanic Shards: one beam a hit, its chains)
+        chains = number(own.get(models.ROD_CHAINS_STAT))
+        hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+        allowed = {n: number(level(n).get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS
+                   for n in models.ROD_MAKERS}
+
+        def run(rows):
+            arrows = sum(u for _, u, _ in rows)
+            hit = sum(u * number(r.get("AverageHit") or r.get("MainHand.AverageHit"))
+                      * min(number(r.get("HitChance")) or 100.0, 100.0) / 100 for r, u, _ in rows) / arrows
+            life = max((number(r.get("duration")) for r, _, _ in rows), default=0.0) or models.ROD_LIFE
+            limit = max((number(r.get("instanceLimit")) for r, _, _ in rows), default=0.0) or models.ROD_LIMIT
+            rod_chains = sum(u * allowed[r.get("name")] for r, u, _ in rows) / arrows
+            how = "; ".join(f"{r.get('name')} {u:.3f} arrows/s ({w})" + (
+                " (each lodging as a Rod, COV77)" if r.get("name") == models.SHOCKCHAIN_ROD else "") for r, u, w in rows)
+            radius = max((number(r.get("AreaOfEffectRadius")) for r, _, _ in rows), default=0.0) / 10 or models.ROD_RADIUS
+            return arrows, hit, how, life, limit, rod_chains, radius
+
+        without = None
+        if any(r.get("name") == models.SHOCKCHAIN_ROD for r, _, _ in every):
+            plain = [x for x in every if x[0].get("name") == models.LIGHTNING_ROD]
+            if plain:
+                a, h, w, li, lm, rc, rad = run(plain)
+                without = models.added_total(models.rod_burst_model(main, hits, beams, chains, a, h, w, li, lm, rc, forbidden,
+                                                       boss, rad)[0])
+            else:
+                without = 0.0
+        arrows, hit, how, life, limit, rod_chains, radius = run(every)
+        return models.rod_burst_model(main, hits, beams, chains, arrows, hit, how, life, limit, rod_chains,
+                                      forbidden, boss, radius, without_shockchain=without)
 
     def lingering_arrows(self, main_index: int) -> tuple[float, float, str, float]:
         """(headline arrows a second, the MEDIUM-LOW row's arrows a second, how, the fastest headline maker's PoB speed)

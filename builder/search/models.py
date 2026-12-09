@@ -13954,10 +13954,21 @@ def lone_boss_set_model(main: Skill | None, scored: str | None, sets: list[dict]
 # bursts a second = min(main hits x k, Rod arrows a second x 8). Each burst is the Rod group's own hit (PoB's average hit
 # x hit chance: "another Lightning burst", taken as the drop burst's damage, MEDIUM-LOW), on the boss when the Rod
 # stands within its 2 m burst (the play: fire the Rods at the boss). Rows: one Rod a hit (the beams' first targets
-# can't be Rods: k = min(Rods up, chains)); the build's added Chains not read (a cautious headline). Shockchain Arrow's
-# lodged Rods: their burst damage isn't Lightning Rod's (UNVERIFIED), not counted here (a row). Moves: a build with
+# can't be Rods: k = min(Rods up, chains)); the build's added Chains not read (a cautious headline). Moves: a build with
 # Lightning Arrow or Galvanic Shards the main skill and Lightning Rod in another group (an added source).
+# (COV77, coverage list B: Shockchain Arrow's lightning_rod_number_of_chains_allowed, an UNDERCOUNT before) Shockchain
+# Arrow's arrow "lodges into the ground as a Lightning Rod" after its final Chain (ActiveSkills shockchain_arrow), and
+# Lightning Arrow chains to those Rods (patch 0.5.4b: "Fixed a bug where Lightning Arrow could not chain to Lightning Rods
+# created by Shockchain Arrow"); ShockchainArrowPlayer carries the same lightning_rod_number_of_chains_allowed 8 and
+# number_of_lightning_rods_allowed 10 (both its stat sets). So a Shockchain Arrow group outside the main one is a Rod
+# maker too: one Rod an arrow (LINGERING_ARROWS' reading, GEM20), its own chains-allowed stat read from its level stats.
+# Its burst's damage has no stat set of its own (Shockchain's sets are Projectile and Shockwave): taken LOW as the
+# Shockchain group's PoB average hit x hit chance (UNVERIFIED which hit the game uses); a row gives the bursts without
+# Shockchain's Rods (Lightning Rod's alone, 0 where it has none). On a lone boss the arrow lodges at its last hit (no
+# further Chain targets: UNVERIFIED that it lodges then, the reading of "after the final Chain").
 LIGHTNING_ROD = "Lightning Rod"
+SHOCKCHAIN_ROD = "Shockchain Arrow"  # (COV77: its arrow lodges as a Lightning Rod)
+ROD_MAKERS = (LIGHTNING_ROD, SHOCKCHAIN_ROD)
 ROD_BEAM_MAKERS = {"Lightning Arrow": "MEDIUM: named by the Rod's own text",
                    "Galvanic Shards": "MEDIUM-LOW: its text's 'Chaining Lightning beams'"}
 ROD_CHAINS, ROD_LIFE, ROD_LIMIT = 8.0, 20.0, 10.0  # (lightning_rod_number_of_chains_allowed, its duration, its Limit)
@@ -14005,9 +14016,12 @@ def rod_chain_bursts(main_hits: float, beams: float, chains: float, rod_arrows: 
 def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: float, rod_arrows: float,
                     rod_hit: float, rod_how: str, rod_life: float = ROD_LIFE, rod_limit: float = ROD_LIMIT,
                     rod_chains: float = ROD_CHAINS, forbidden: set[str] = frozenset(), boss: dict | None = None,
-                    rod_radius: float = ROD_RADIUS) -> tuple[list[dict], list[dict]]:
+                    rod_radius: float = ROD_RADIUS, without_shockchain: float | None = None
+                    ) -> tuple[list[dict], list[dict]]:
     """Lightning Rod's chain bursts on the boss beside PoB (see above): (an added source, notes). `boss`: the scored
-    boss (bosses' stats dict) for the one-rule stay (rod_stay); None: the boss taken to stand still."""
+    boss (bosses' stats dict) for the one-rule stay (rod_stay); None: the boss taken to stand still.
+    `without_shockchain` (COV77): the added DPS with Lightning Rod's own arrows only, where Shockchain Arrow's lodged
+    Rods are counted in `rod_arrows` (a row); None: none counted."""
     if main is None or main.name not in ROD_BEAM_MAKERS or ROD_ENTRY in forbidden or rod_arrows <= 0:
         return [], []
     bursts, up = rod_chain_bursts(main_hits, beams, chains, rod_arrows, rod_life, rod_limit, rod_chains)
@@ -14029,7 +14043,10 @@ def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: 
                   + (f" x{stay:.3f} in reach ({stay_how})" if stay_how else "") + f" = +{added:,.1f} DPS "
                   f"added. Rows: one chain a Rod (the beams' first targets not Rods) +{row:,.1f}"
                   + (f"; the boss standing still +{still:,.1f}; every move its mean length +{still * fixed:,.1f}"
-                     if stay_how else "") + "; the build's added Chains and Shockchain Arrow's lodged Rods not counted"),
+                     if stay_how else "")
+                  + (f"; without Shockchain Arrow's lodged Rods (their burst taken LOW as its arrow's hit, UNVERIFIED) "
+                     f"+{max(without_shockchain, 0.0):,.1f}" if without_shockchain is not None else "")
+                  + "; the build's added Chains not counted"),
         "play": (f"Fire {LIGHTNING_ROD} at the boss (its 2 m burst must reach it), then {main.name}: its beams chain to "
                  f"the Rods. Without Rods: +0; with them: +{added:,.1f} DPS")}]
 
