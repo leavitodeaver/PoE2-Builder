@@ -695,6 +695,583 @@
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
     "'Rage grants 1 Life Regeneration per second' is a PROVISIONAL wording PoB has no parse for (checked: ModCache has no 'Rage grants' key): applies nothing, UNDER, FOR MECH-B (rage) to model."
    ]
+  },
+  {
+   "name": "Apron of Emiran",
+   "base": "Hermit Garb",
+   "type": "Body Armour",
+   "key": "Apron of Emiran, Hermit Garb",
+   "replaces": true,
+   "stale": [
+    "(30-50)% increased Evasion and Energy Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nApron of Emiran\nHermit Garb\nEvasion: 27\nEnergy Shield: 27\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Hermit Garb\n{base:3}Runemastered Hermit Garb\n{base:2}Runeforged Hermit Garb\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{range:0.5}(30-50)% increased Evasion and Energy Shield\n{range:0.5}+(10-20) to Dexterity\nBleeding you inflict is Aggravated\n{range:0.5}(40-60)% reduced Duration of Bleeding on You",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 37 (Words 1533 'Apron of Emiran')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nApron of Emiran\nHermit Garb\nEvasion: 27\nEnergy Shield: 27\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Hermit Garb\n{base:3}Runemastered Hermit Garb\n{base:2}Runeforged Hermit Garb\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion and Energy Shield\n{range:0.5}+(10-20) to Dexterity\nBleeding you inflict is Aggravated\n{range:0.5}(40-60)% reduced Duration of Bleeding on You",
+   "sources_1_0": [
+    "1.0.0 patch notes line 200: Now grants 100-150% Increased Evasion and Energy Shield (previously 30-50%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its other 1.0 line (199-200, MECH-B3's) is not changed here."
+   ]
+  },
+  {
+   "name": "Beetlebite",
+   "base": "Velour Shoes",
+   "type": "Boots",
+   "key": "Beetlebite, Velour Shoes",
+   "replaces": true,
+   "stale": [
+    "100% increased Thorns damage"
+   ],
+   "raw": "Rarity: UNIQUE\nBeetlebite\nVelour Shoes\nEvasion: 226\nEnergy Shield: 71\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Velour Shoes\n{base:2}Runemastered Velour Shoes\nQuality: 20\nLevelReq: 52\nImplicits: 0\n{range:0.5}(20-30)% increased Movement Speed\n{range:0.5}(60-120)% increased Evasion and Energy Shield\nAggravate Bleeding on Enemies when they Enter your Presence\n100% increased Thorns damage",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 249 (Words 1767 'Beetlebite')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nBeetlebite\nVelour Shoes\nEvasion: 226\nEnergy Shield: 71\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Velour Shoes\n{base:2}Runemastered Velour Shoes\nQuality: 20\nLevelReq: 52\nImplicits: 0\n{range:0.5}(15-20)% increased Movement Speed\n{range:0.5}(60-120)% increased Evasion and Energy Shield\nAggravate Bleeding on Enemies when they Enter your Presence\n50% chance to Knock Back Bleeding Enemies\nAdds (5-7) to (10-14) Physical Damage to Attacks",
+   "sources_1_0": [
+    "1.0.0 patch notes line 207: Now grants 15-20% Movement Speed (previously 20-30%). No longer grants 100% increased Thorns damage. It now grants 50% chance to knockback bleeding enemies, and 5-7 to 10-14 Physical Damage to Attacks. (lines 207-209)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The two new lines' wording is PROVISIONAL (the note's). Its new base Threaded Shoes and level 16 (line 206) are ITEMS1's; the Beetle Swarm skill (line 210) is not in this text: UNDER, WAITS-1.0-DATA."
+   ]
+  },
+  {
+   "name": "Forgotten Warden",
+   "base": "Primal Markings",
+   "type": "Body Armour",
+   "key": "Forgotten Warden, Primal Markings",
+   "replaces": true,
+   "stale": [
+    "(200-300)% increased Evasion and Energy Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nForgotten Warden\nPrimal Markings\nEvasion: 1126\nEnergy Shield: 344\nLeague: Runes of Aldur\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Primal Markings\n{base:2}Runemastered Primal Markings\nQuality: 20\nLevelReq: 70\nImplicits: 1\n{range:0.5}Grants Skill: Level (1-20) Spirit Vessel\n{range:0.5}+(70-100) to Deflection Rating per 50 missing Energy Shield\n{range:0.5}(200-300)% increased Evasion and Energy Shield\n{range:0.5}+(20-30) to Dexterity\n{range:0.5}Companions have (30-50)% increased maximum Life\n{range:0.5}(10-15)% of Damage from Deflected Hits is taken from Damageable Companion's Life before you",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 413 (Words 757 'Forgotten Warden')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nForgotten Warden\nPrimal Markings\nEvasion: 1126\nEnergy Shield: 344\nLeague: Runes of Aldur\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Primal Markings\n{base:2}Runemastered Primal Markings\nQuality: 20\nLevelReq: 70\nImplicits: 1\n{range:0.5}Grants Skill: Level (1-20) Spirit Vessel\n{range:0.5}+(70-100) to Deflection Rating per 50 missing Energy Shield\n{range:0.5}(150-200)% increased Evasion and Energy Shield\n{range:0.5}+(20-30) to Dexterity\n{range:0.5}Companions have (30-50)% increased maximum Life\n{range:0.5}(10-15)% of Damage from Deflected Hits is taken from Damageable Companion's Life before you",
+   "sources_1_0": [
+    "1.0.0 patch notes line 248: Now has 150-200% Increased Evasion and Energy Shield (previously 200-300%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Hinekora's Sight",
+   "base": "Stellar Amulet",
+   "type": "Amulet",
+   "key": "Hinekora's Sight, Stellar Amulet",
+   "replaces": true,
+   "stale": [
+    "+(300-600) to Accuracy Rating"
+   ],
+   "raw": "Hinekora's Sight\nStellar Amulet\nLeague: Rise of the Abyssal\nRequires Level 44\nImplicits: 2\nGrants Skill: Level (1-20) Future-Past\n{tags:attribute}+(5-7) to all Attributes\n{tags:attack}+(300-600) to Accuracy Rating\n{tags:defences}+(300-600) to Evasion Rating\nCannot be Blinded\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 381 (Words 735 'Hinekora's Sight')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Hinekora's Sight\nStellar Amulet\nLeague: Rise of the Abyssal\nRequires Level 44\nImplicits: 2\nGrants Skill: Level (1-20) Future-Past\n{tags:attribute}+(5-7) to all Attributes\n{tags:attack}+(500-1000) to Accuracy Rating\n{tags:defences}+(500-1000) to Evasion Rating\nCannot be Blinded\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 256: Now grants +500-1000 Accuracy rating and +500-1000 Evasion Rating (both previously 300-600).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 257 (no Future-Past, Inevitable Attack Critical Hits) is MECH-B3's: not changed here."
+   ]
+  },
+  {
+   "name": "Icetomb",
+   "base": "Mail Vestments",
+   "type": "Body Armour",
+   "key": "Icetomb, Mail Vestments",
+   "replaces": true,
+   "stale": [
+    "Gain Cold Thorns Damage equal to (10-18)% of your maximum Mana"
+   ],
+   "raw": "Rarity: UNIQUE\nIcetomb\nMail Vestments\nArmour: 100\nEnergy Shield: 36\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Mail Vestments\n{base:3}Runemastered Mail Vestments\n{base:2}Runeforged Mail Vestments\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}+(20-30) to Strength\n{range:0.5}+(20-30) to Intelligence\n{range:0.5}+(30-40)% to Cold Resistance\n{range:0.5}Gain Cold Thorns Damage equal to (10-18)% of your maximum Mana",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 33 (Words 185 'Icetomb')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nIcetomb\nMail Vestments\nArmour: 100\nEnergy Shield: 36\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Mail Vestments\n{base:3}Runemastered Mail Vestments\n{base:2}Runeforged Mail Vestments\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}+(20-30) to Strength\n{range:0.5}+(20-30) to Intelligence\n+75% to Cold Resistance\n{range:0.5}(120-160)% increased Armour and Energy Shield\n{range:0.5}+(60-100) to maximum Mana",
+   "sources_1_0": [
+    "1.0.0 patch notes line 259: No longer grants Thorns Damage equal to 10-18% of your Maximum Mana. Now grants 120-160% Increased Armour And Energy Shield, and +60-100 Maximum Mana. In addition it now grants +75% to Cold Resistance (previously 30-40%). (lines 259-262)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The Arctic Tomb skill (line 261) is not in this text: UNDER, WAITS-1.0-DATA."
+   ]
+  },
+  {
+   "name": "Quatl's Molt",
+   "base": "Serpentscale Coat",
+   "type": "Body Armour",
+   "key": "Quatl's Molt, Serpentscale Coat",
+   "replaces": true,
+   "stale": [
+    "+(17-23)% to Chaos Resistance"
+   ],
+   "raw": "Rarity: UNIQUE\nQuatl's Molt\nSerpentscale Coat\nEvasion: 530\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runeforged Serpentscale Coat\n{base:1}Serpentscale Coat\n{base:3}Runemastered Serpentscale Coat\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{variant:2,3}{range:0.5}(60-80)% increased Evasion Rating\n{variant:1}{range:0.5}+(30-50) to maximum Life\n{variant:2,3}{range:0.5}+(60-80) to maximum Life\n{range:0.5}+(17-23)% to Chaos Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (40-60)% of Evasion Rating\n{range:0.5}(10-20) Life Regeneration per second\nCannot be Poisoned",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 16 (Words 1519 'Quatl's Molt')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nQuatl's Molt\nSerpentscale Coat\nEvasion: 530\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runeforged Serpentscale Coat\n{base:1}Serpentscale Coat\n{base:3}Runemastered Serpentscale Coat\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{variant:2,3}{range:0.5}(60-80)% increased Evasion Rating\n{variant:1}{range:0.5}+(30-50) to maximum Life\n{variant:2,3}{range:0.5}+(60-80) to maximum Life\n{range:0.5}+(17-31)% to Chaos Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (40-60)% of Evasion Rating\n{range:0.5}(10-20) Life Regeneration per second\nCannot be Poisoned",
+   "sources_1_0": [
+    "1.0.0 patch notes line 312: It also now grants +17-31% Chaos Resistance (previously +17-23%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 311 is MECH-B1's: not changed here."
+   ]
+  },
+  {
+   "name": "Radiant Grief",
+   "base": "Lace Hood",
+   "type": "Helmet",
+   "key": "Radiant Grief, Lace Hood",
+   "replaces": true,
+   "stale": [
+    "+(15-25)% to Fire Resistance"
+   ],
+   "raw": "Rarity: UNIQUE\nRadiant Grief\nLace Hood\nEvasion: 192\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 2\n{base:1}Lace Hood\n{base:2}Runeforged Lace Hood\nQuality: 20\nLevelReq: 16\nImplicits: 1\n{tags:elemental_damage,damage,elemental,fire,ailment}{base:2}{range:1}(30-50)% increased Ignite Magnitude\n{range:0.5}(80-100)% increased Evasion Rating\n{range:0.5}+(15-25)% to Fire Resistance\n30% increased Light Radius\n{variant:1}Enemies in your Presence are Ignited as though dealt 100 Base Fire Damage\n{variant:2}Enemies in your Presence are Ignited as though dealt 200 Base Fire Damage",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 51 (Words 1523 'Radiant Grief')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nRadiant Grief\nLace Hood\nEvasion: 192\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 2\n{base:1}Lace Hood\n{base:2}Runeforged Lace Hood\nQuality: 20\nLevelReq: 16\nImplicits: 1\n{range:0.5}(80-100)% increased Evasion Rating\n{range:0.5}+(25-35)% to Fire Resistance\n30% increased Light Radius\n{variant:1}Enemies in your Presence are Ignited as though dealt 100 Base Fire Damage\n{variant:2}Enemies in your Presence are Ignited as though dealt 200 Base Fire Damage",
+   "sources_1_0": [
+    "1.0.0 patch notes line 314: Now grants +25-35% to Fire Resistance (previously 15-25%). [line 318: The Radiant Grief Runemastered Verisium Upgrade no longer grants 30-50% increased Ignite Magnitude.]",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Lines 315-317 (Light Radius to Ignite Magnitude, +30-50 Life, no presence Ignite, the Radiance skill) are MECH-A's: not changed here."
+   ]
+  },
+  {
+   "name": "Surefooted Sigil",
+   "base": "Jade Amulet",
+   "type": "Amulet",
+   "key": "Surefooted Sigil, Jade Amulet",
+   "replaces": true,
+   "stale": [
+    "+(5-15) to Dexterity"
+   ],
+   "raw": "Surefooted Sigil\nJade Amulet\nImplicits: 1\n{tags:attribute}+(10-15) to Dexterity\n{tags:life}+(40-60) to maximum Life\n{tags:attribute}+(5-15) to Dexterity\n+1 metre to Dodge Roll distance\n50% increased Evasion Rating if you've Dodge Rolled Recently\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 146 (Words 1684 'Surefooted Sigil')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Surefooted Sigil\nJade Amulet\nImplicits: 1\n{tags:attribute}+(10-15) to Dexterity\n{tags:life}+(40-60) to maximum Life\n{tags:attribute}+(10-15) to Dexterity\n+1 metre to Dodge Roll distance\n50% increased Evasion Rating if you've Dodge Rolled Recently\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 326: Now grants +10-15 Dexterity (previously +5-15).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Trampletoe",
+   "base": "Trimmed Greaves",
+   "type": "Boots",
+   "key": "Trampletoe, Trimmed Greaves",
+   "replaces": true,
+   "stale": [
+    "{variant:2}15% increased Movement Speed"
+   ],
+   "raw": "Rarity: UNIQUE\nTrampletoe\nTrimmed Greaves\nArmour: 235\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Trimmed Greaves\n{base:3}Runemastered Trimmed Greaves\n{base:2}Runeforged Trimmed Greaves\nQuality: 20\nLevelReq: 27\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n{variant:1}10% increased Movement Speed\n{variant:2}15% increased Movement Speed\n{range:0.5}(50-100)% increased Armour\n50% increased Attribute Requirements\nDeal 30% of Overkill damage to enemies within 2 metres of the enemy killed",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 102 (Words 1549 'Trampletoe')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nTrampletoe\nTrimmed Greaves\nArmour: 235\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Trimmed Greaves\n{base:3}Runemastered Trimmed Greaves\n{base:2}Runeforged Trimmed Greaves\nQuality: 20\nLevelReq: 27\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n{variant:1}10% increased Movement Speed\n{variant:2}20% increased Movement Speed\n{range:0.5}(50-100)% increased Armour\n50% increased Attribute Requirements\nDeal 30% of Overkill damage to enemies within 2 metres of the enemy killed",
+   "sources_1_0": [
+    "1.0.0 patch notes line 335: Now provides 20% increased Movement Speed (previously 15%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Lines 333-334 change how its Overkill damage is worked out (a model, not this text): ROUTED, see the report."
+   ]
+  },
+  {
+   "name": "Windscream",
+   "base": "Feathered Sandals",
+   "type": "Boots",
+   "key": "Windscream, Feathered Sandals",
+   "replaces": true,
+   "stale": [
+    "{variant:2}{range:0.5}(10-20)% increased Movement Speed"
+   ],
+   "raw": "Rarity: UNIQUE\nWindscream\nFeathered Sandals\nEnergy Shield: 86\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Feathered Sandals\n{base:1}Feathered Sandals\n{base:3}Runemastered Feathered Sandals\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{variant:1}{range:0.5}(10-15)% increased Movement Speed\n{variant:2}{range:0.5}(10-20)% increased Movement Speed\n{range:0.5}(50-100)% increased Energy Shield\n{range:0.5}+(10-20) to Intelligence\n{variant:2}{range:0.5}Curse Skills have (10-20)% increased Cast Speed\nCurses have no Activation Delay",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 112 (Words 85 'Windscream')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nWindscream\nFeathered Sandals\nEnergy Shield: 86\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Feathered Sandals\n{base:1}Feathered Sandals\n{base:3}Runemastered Feathered Sandals\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{variant:1}{range:0.5}(10-15)% increased Movement Speed\n{variant:2}{range:0.5}(15-20)% increased Movement Speed\n{variant:2}Whispers of Doom\n{range:0.5}(50-100)% increased Energy Shield\n{range:0.5}+(10-20) to Intelligence\n{variant:2}{range:0.5}Curse Skills have (10-20)% increased Cast Speed\nCurses have no Activation Delay",
+   "sources_1_0": [
+    "1.0.0 patch notes line 359: Now grants 15-20% Movement Speed (previously 10-20%). Now grants Whispers of Doom. (lines 359-360)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "PoB reads 'Whispers of Doom' as the keystone (ModCache has the key)."
+   ]
+  },
+  {
+   "name": "Ab Aeterno",
+   "base": "Grand Cuisses",
+   "type": "Boots",
+   "key": "Ab Aeterno, Grand Cuisses",
+   "replaces": true,
+   "stale": [
+    "(15-30)% increased Movement Speed"
+   ],
+   "raw": "Rarity: UNIQUE\nAb Aeterno\nGrand Cuisses\nArmour: 347\nEvasion: 316\nEnergy Shield: 98\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.4.0\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runemastered Grand Cuisses\n{base:1}Grand Cuisses\nQuality: 20\nLevelReq: 65\nImplicits: 0\n{range:0.5}(15-30)% increased Movement Speed\n{variant:1}{range:0.5}(60-80)% increased Armour, Evasion and Energy Shield\n{variant:2}{range:0.5}(100-150)% increased Armour, Evasion and Energy Shield\n{variant:3}{range:0.5}(200-250)% increased Armour, Evasion and Energy Shield\nDodge Roll avoids all Hits\n{variant:3}Gain Overencumbrance for 4 seconds when you Dodge Roll\n{variant:3}Your speed is Unaffected by Slows while Sprinting\n{variant:1,2}10% less Movement and Skill Speed per Dodge Roll in the past 20 seconds",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 228 (Words 1582 'Ab Aeterno')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nAb Aeterno\nGrand Cuisses\nArmour: 347\nEvasion: 316\nEnergy Shield: 98\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.4.0\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runemastered Grand Cuisses\n{base:1}Grand Cuisses\nQuality: 20\nLevelReq: 65\nImplicits: 0\n30% increased Movement Speed\n{variant:1}{range:0.5}(60-80)% increased Armour, Evasion and Energy Shield\n{variant:2}{range:0.5}(100-150)% increased Armour, Evasion and Energy Shield\n{variant:3}{range:0.5}(200-250)% increased Armour, Evasion and Energy Shield\nDodge Roll avoids all Hits\n{variant:3}Gain Overencumbrance for 4 seconds when you Dodge Roll\n{variant:3}Your speed is Unaffected by Slows while Sprinting\n{variant:1,2}10% less Movement and Skill Speed per Dodge Roll in the past 20 seconds",
+   "sources_1_0": [
+    "1.0.0 patch notes line 371: Now grant 30% Movement Speed (previously 15-30%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Arakaali's Gift",
+   "base": "Antidote Charm",
+   "type": "Charm",
+   "key": "Arakaali's Gift, Antidote Charm",
+   "replaces": true,
+   "stale": [
+    "Recover Life equal to (15-20)%"
+   ],
+   "raw": "Arakaali's Gift\nAntidote Charm\nLeague: Dawn of the Hunt\nImplicits: 1\nUsed when you become Poisoned\nRecover Life equal to (15-20)% of Mana Flask's Recovery Amount when used\nRecover Mana equal to (15-20)% of Life Flask's Recovery Amount when used\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 356 (Words 1791 'Arakaali's Gift')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Arakaali's Gift\nAntidote Charm\nLeague: Dawn of the Hunt\nImplicits: 1\nUsed when you become Poisoned\nRecover Life equal to (40-60)% of Mana Flask's Recovery Amount when used\nRecover Mana equal to (15-20)% of Life Flask's Recovery Amount when used\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 373: Now grants Recover Life equal to 40-60% of Mana Flask's Recovery Amount when used (previously 15-20%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Corona of the Red Sun",
+   "base": "Warrior Greathelm",
+   "type": "Helmet",
+   "key": "Corona of the Red Sun, Warrior Greathelm",
+   "replaces": true,
+   "stale": [
+    "+(100-150) to Accuracy Rating"
+   ],
+   "raw": "Rarity: UNIQUE\nCorona of the Red Sun\nWarrior Greathelm\nArmour: 229\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Warrior Greathelm\n{base:2}Runeforged Warrior Greathelm\n{base:3}Runemastered Warrior Greathelm\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{range:0.5}+(100-150) to Accuracy Rating\n{range:0.5}+(60-80) to maximum Life\n{variant:2}{range:0.5}+(20-25)% to Fire Resistance\n25% increased Light Radius\nLeeching Life from your Hits causes Allies in your Presence to also Leech the same amount of Life",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 48 (Words 1555 'Corona of the Red Sun')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nCorona of the Red Sun\nWarrior Greathelm\nArmour: 229\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Warrior Greathelm\n{base:2}Runeforged Warrior Greathelm\n{base:3}Runemastered Warrior Greathelm\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{range:0.5}+(60-80) to maximum Life\n{variant:2}{range:0.5}+(20-25)% to Fire Resistance\n25% increased Light Radius\nLeeching Life from your Hits causes Allies in your Presence to also Leech the same amount of Life",
+   "sources_1_0": [
+    "1.0.0 patch notes line 393: No longer grants Accuracy Rating.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 394 is MECH-C1's: not changed here."
+   ]
+  },
+  {
+   "name": "Decree of Loyalty",
+   "base": "Ancient Mail",
+   "type": "Body Armour",
+   "key": "Decree of Loyalty, Ancient Mail",
+   "replaces": true,
+   "stale": [
+    "(200-300)% increased Armour and Energy Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nDecree of Loyalty\nAncient Mail\nArmour: 1147\nEnergy Shield: 319\nLeague: Runes of Aldur\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Ancient Mail\n{base:1}Ancient Mail\nQuality: 20\nLevelReq: 70\nImplicits: 0\n{range:0.5}(200-300)% increased Armour and Energy Shield\n{range:0.5}+(15-25) to Strength and Intelligence\n{range:0.5}+(1-5)% to Maximum Chaos Resistance\nConvert 1% of maximum Life to twice as much Armour per 1% Chaos Resistance above 0%\n{range:0.5}Defend with (150-200)% of Armour while you have Energy Shield\nDamage over Time cannot bypass your Energy Shield",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 412 (Words 1226 'Decree of Loyalty')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nDecree of Loyalty\nAncient Mail\nArmour: 1147\nEnergy Shield: 319\nLeague: Runes of Aldur\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Ancient Mail\n{base:1}Ancient Mail\nQuality: 20\nLevelReq: 70\nImplicits: 0\n{range:0.5}(100-200)% increased Armour and Energy Shield\n{range:0.5}+(15-25) to Strength and Intelligence\n{range:0.5}+(1-5)% to Maximum Chaos Resistance\nConvert 1% of maximum Life to twice as much Armour per 1% Chaos Resistance above 0%\n{range:0.5}Defend with (150-200)% of Armour while you have Energy Shield\nDamage over Time cannot bypass your Energy Shield",
+   "sources_1_0": [
+    "1.0.0 patch notes line 398: Now has 100-200% Increased Armour and Energy Shield (previously 200-300%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Doryani's Prototype",
+   "base": "Scale Mail",
+   "type": "Body Armour",
+   "key": "Doryani's Prototype, Scale Mail",
+   "replaces": true,
+   "stale": [],
+   "raw": "Rarity: UNIQUE\nDoryani's Prototype\nScale Mail\nArmour: 344\nEvasion: 309\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Scale Mail\n{base:2}Runeforged Scale Mail\n{base:3}Runemastered Scale Mail\nQuality: 20\nLevelReq: 37\nImplicits: 0\n{range:0.5}(50-100)% increased Armour and Evasion\n{range:0.5}+(60-80) to maximum Life\n+100% of Armour also applies to Lightning Damage\nEnemies in your Presence have Lightning Resistance equal to yours\nLightning Resistance does not affect Lightning damage taken",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 31 (Words 1270 'Doryani's Prototype')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nDoryani's Prototype\nScale Mail\nArmour: 344\nEvasion: 309\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Scale Mail\n{base:2}Runeforged Scale Mail\n{base:3}Runemastered Scale Mail\nQuality: 20\nLevelReq: 37\nImplicits: 0\n{range:0.5}(50-100)% increased Armour and Evasion\n{range:0.5}+(60-80) to maximum Life\n+100% of Armour also applies to Lightning Damage\nEnemies in your Presence have Lightning Resistance equal to yours\nLightning Resistance does not affect Lightning damage taken\n{range:0.5}-(40-20)% to Lightning Resistance",
+   "sources_1_0": [
+    "1.0.0 patch notes line 402: Now also provides -20 to -40% Lightning Resistance.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The new line's wording is PROVISIONAL (the note's, in PoB's form)."
+   ]
+  },
+  {
+   "name": "Enfolding Dawn",
+   "base": "Pilgrim Vestments",
+   "type": "Body Armour",
+   "key": "Enfolding Dawn, Pilgrim Vestments",
+   "replaces": true,
+   "stale": [
+    "+(5-15)% to all Elemental Resistances"
+   ],
+   "raw": "Rarity: UNIQUE\nEnfolding Dawn\nPilgrim Vestments\nArmour: 53\nEnergy Shield: 34\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Pilgrim Vestments\n{base:3}Runemastered Pilgrim Vestments\n{base:2}Runeforged Pilgrim Vestments\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{range:0.5}(50-100)% increased Armour and Energy Shield\n+100 to Spirit\n{range:0.5}+(5-15)% to all Elemental Resistances\nGain no inherent bonus from Intelligence",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 32 (Words 1565 'Enfolding Dawn')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nEnfolding Dawn\nPilgrim Vestments\nArmour: 53\nEnergy Shield: 34\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Pilgrim Vestments\n{base:3}Runemastered Pilgrim Vestments\n{base:2}Runeforged Pilgrim Vestments\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{range:0.5}(50-100)% increased Armour and Energy Shield\n+100 to Spirit\n{range:0.5}+(10-20)% to all Elemental Resistances\nGain no inherent bonus from Intelligence",
+   "sources_1_0": [
+    "1.0.0 patch notes line 413: Now grants +10-20% All Elemental Resistances (previously +5-15%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Ezomyte Peak",
+   "base": "Soldier Greathelm",
+   "type": "Helmet",
+   "key": "Ezomyte Peak, Soldier Greathelm",
+   "replaces": true,
+   "stale": [
+    "(10-20)% increased Area of Effect"
+   ],
+   "raw": "Rarity: UNIQUE\nEzomyte Peak\nSoldier Greathelm\nArmour: 168\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Soldier Greathelm\n{base:3}Runemastered Soldier Greathelm\n{base:2}Runeforged Soldier Greathelm\nQuality: 20\nLevelReq: 12\nImplicits: 0\n{range:0.5}(50-100)% increased Armour\n{variant:1}{range:0.5}+(30-50) to maximum Life\n{variant:2}{range:0.5}+(50-80) to maximum Life\n{variant:2}{range:0.5}(3-6) Life Regeneration per second\n{range:0.5}(10-20)% increased Area of Effect\nUnwavering Stance",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 44 (Words 47 'Ezomyte Peak')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nEzomyte Peak\nSoldier Greathelm\nArmour: 168\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Soldier Greathelm\n{base:3}Runemastered Soldier Greathelm\n{base:2}Runeforged Soldier Greathelm\nQuality: 20\nLevelReq: 12\nImplicits: 0\n{range:0.5}(50-100)% increased Armour\n{variant:1}{range:0.5}+(30-50) to maximum Life\n{variant:2}{range:0.5}+(50-80) to maximum Life\n{variant:2}{range:0.5}(3-6) Life Regeneration per second\n{range:0.5}(15-25)% increased Area of Effect\n{range:0.5}+(100-160) to Stun Threshold\nUnwavering Stance",
+   "sources_1_0": [
+    "1.0.0 patch notes line 415: Now grants +100-160 to Stun Threshold, and 15-25% increased Area of Effect (previously 10-20%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The new line's wording is PROVISIONAL (the note's, in PoB's form)."
+   ]
+  },
+  {
+   "name": "Foxshade",
+   "base": "Quilted Vest",
+   "type": "Body Armour",
+   "key": "Foxshade, Quilted Vest",
+   "replaces": true,
+   "stale": [
+    "10% increased Movement Speed when on Full Life"
+   ],
+   "raw": "Rarity: UNIQUE\nFoxshade\nQuilted Vest\nEvasion: 131\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Quilted Vest\n{base:3}Runemastered Quilted Vest\n{base:2}Runeforged Quilted Vest\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{range:0.5}+(50-70) to Evasion Rating\n{range:0.5}+(20-30) to Dexterity\n10% increased Movement Speed when on Full Life\n100% increased Evasion Rating when on Full Life",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 11 (Words 148 'Foxshade')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nFoxshade\nQuilted Vest\nEvasion: 131\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Quilted Vest\n{base:3}Runemastered Quilted Vest\n{base:2}Runeforged Quilted Vest\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{range:0.5}+(80-120) to Evasion Rating\n{range:0.5}+(20-30) to Dexterity\n20% increased Movement Speed when on Full Life\n100% increased Evasion Rating when on Full Life",
+   "sources_1_0": [
+    "1.0.0 patch notes line 417: Now grants 20% increased Movement Speed when on Full Life (previously 10%), and +80-120 to Evasion Rating (previously +50-70).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Headhunter",
+   "base": "Heavy Belt",
+   "type": "Belt",
+   "key": "Headhunter, Heavy Belt",
+   "replaces": true,
+   "stale": [
+    "+(20-40) to Strength"
+   ],
+   "raw": "Rarity: UNIQUE\nHeadhunter\nHeavy Belt\nCharm Slots: 2\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Heavy Belt\n{base:1}Heavy Belt\nLevelReq: 50\nImplicits: 3\n{base:1,2}{range:0.5}(20-30)% increased Stun Threshold\n{base:1,2}{range:0.5}Has (1-3) Charm Slot\n{base:2}{range:1}Flasks gain (0.5-1) charges per Second\n{range:0.5}+(40-60) to maximum Life\n{range:0.5}+(20-40) to Strength\n{range:0.5}+(20-40) to Dexterity\nWhen you kill a Rare monster, you gain its Modifiers for 60 seconds",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 189 (Words 303 'Headhunter')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nHeadhunter\nHeavy Belt\nCharm Slots: 2\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Heavy Belt\n{base:1}Heavy Belt\nLevelReq: 50\nImplicits: 3\n{base:1,2}{range:0.5}(20-30)% increased Stun Threshold\n{base:1,2}{range:0.5}Has (1-3) Charm Slot\n{base:2}{range:1}Flasks gain (0.5-1) charges per Second\n{range:0.5}+(40-60) to maximum Life\n{range:0.5}+(10-20) to Strength\n{range:0.5}+(10-20) to Dexterity\nWhen you kill a Rare monster, you gain its Modifiers for 60 seconds",
+   "sources_1_0": [
+    "1.0.0 patch notes line 429: Now has +10-20 Strength (previously +20-40), and +10-20 Dexterity (previously 20-40).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 430 is ITEMS1's: not changed here."
+   ]
+  },
+  {
+   "name": "Irongrasp",
+   "base": "Vagabond Armour",
+   "type": "Body Armour",
+   "key": "Irongrasp, Vagabond Armour",
+   "replaces": true,
+   "stale": [
+    "{variant:2}{range:0.5}+(20-30) to Strength"
+   ],
+   "raw": "Rarity: UNIQUE\nIrongrasp\nVagabond Armour\nArmour: 224\nEvasion: 192\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Vagabond Armour\n{base:1}Vagabond Armour\n{base:3}Runemastered Vagabond Armour\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}(100-150)% increased Armour and Evasion\n{variant:2}{range:0.5}+(20-30) to Strength\n{range:0.5}+(100-150) to Stun Threshold\nIron Grip\nIron Will",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 28 (Words 1562 'Irongrasp')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nIrongrasp\nVagabond Armour\nArmour: 224\nEvasion: 192\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Vagabond Armour\n{base:1}Vagabond Armour\n{base:3}Runemastered Vagabond Armour\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}(100-150)% increased Armour and Evasion\n{variant:2}+100 to Strength\n{range:0.5}+(100-150) to Stun Threshold\nIron Grip\nIron Will",
+   "sources_1_0": [
+    "1.0.0 patch notes line 432: Now grants +100 Strength (previously +20-30).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 433 is ITEMS1's: not changed here."
+   ]
+  },
+  {
+   "name": "Killjoy",
+   "base": "Linen Wraps",
+   "type": "Gloves",
+   "key": "Killjoy, Linen Wraps",
+   "replaces": true,
+   "stale": [
+    "(30-60)% increased Evasion and Energy Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nKilljoy\nLinen Wraps\nEvasion: 40\nEnergy Shield: 17\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Linen Wraps\n{base:3}Runemastered Linen Wraps\n{base:2}Runeforged Linen Wraps\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}(30-60)% increased Evasion and Energy Shield\n{range:0.5}+(30-50) to maximum Life\n{variant:2}{range:0.5}(20-30)% increased Critical Damage Bonus\nFlasks do not recover Life\nOn-Kill Effects happen twice",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 98 (Words 1508 'Killjoy')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nKilljoy\nLinen Wraps\nEvasion: 40\nEnergy Shield: 17\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Linen Wraps\n{base:3}Runemastered Linen Wraps\n{base:2}Runeforged Linen Wraps\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}(70-100)% increased Evasion and Energy Shield\n{range:0.5}+(60-90) to maximum Life\n{variant:2}{range:0.5}(20-30)% increased Critical Damage Bonus\nFlasks do not recover Life\nOn-Kill Effects happen twice",
+   "sources_1_0": [
+    "1.0.0 patch notes line 443: They now have 70-100% increased Evasion and Energy Shield (previously 30-60%), now have 60-90 to Maximum Life (previously 30-50).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 442 is ITEMS1's: not changed here."
+   ]
+  },
+  {
+   "name": "Meginord's Girdle",
+   "base": "Rawhide Belt",
+   "type": "Belt",
+   "key": "Meginord's Girdle, Rawhide Belt",
+   "replaces": true,
+   "stale": [
+    "+(10-15)% to Cold Resistance"
+   ],
+   "raw": "Meginord's Girdle\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(40-50) to Strength\n+(10-15)% to Cold Resistance\n50% increased Flask Charges used\n100% increased Flask Charges gained\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 180 (Words 99 'Meginord's Girdle')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Meginord's Girdle\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(40-50) to Strength\n+(30-45)% to Cold Resistance\n50% increased Flask Charges used\n100% increased Flask Charges gained\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 454: Now grants 30-45% to Cold Resistance (previously +10-15%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its level requirement 40 (line 453) and line 455 (MECH-C1's) are not changed here."
+   ]
+  },
+  {
+   "name": "Midnight Braid",
+   "base": "Rawhide Belt",
+   "type": "Belt",
+   "key": "Midnight Braid, Rawhide Belt",
+   "replaces": true,
+   "stale": [
+    "+(5-10)% to all Elemental Resistances"
+   ],
+   "raw": "Midnight Braid\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(30-50) to maximum Mana\n+(5-10)% to all Elemental Resistances\n50% of Damage taken Recouped as Mana\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 181 (Words 1617 'Midnight Braid')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Midnight Braid\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(30-50) to maximum Mana\n+(10-15)% to all Elemental Resistances\n50% of Damage taken Recouped as Mana\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 460: Now grants +10-15% to all Elemental Resistances (previously +5-10).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 459 is MECH-C1's: not changed here."
+   ]
+  },
+  {
+   "name": "Myris Uxor",
+   "base": "Covert Hood",
+   "type": "Helmet",
+   "key": "Myris Uxor, Covert Hood",
+   "replaces": true,
+   "stale": [
+    "100% increased Culling Strike Threshold"
+   ],
+   "raw": "Rarity: UNIQUE\nMyris Uxor\nCovert Hood\nEvasion: 463\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Covert Hood\n{base:1}Covert Hood\nQuality: 20\nLevelReq: 56\nImplicits: 0\n{range:0.5}(40-60)% increased Evasion Rating\n{range:0.5}+(100-150) to Accuracy Rating\n{range:0.5}+(40-60) to maximum Mana\n100% increased Culling Strike Threshold",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 53 (Words 1559 'Myris Uxor')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nMyris Uxor\nCovert Hood\nEvasion: 463\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Covert Hood\n{base:1}Covert Hood\nQuality: 20\nLevelReq: 56\nImplicits: 0\n{range:0.5}(40-60)% increased Evasion Rating\n{range:0.5}+(100-150) to Accuracy Rating\n{range:0.5}+(40-60) to maximum Mana",
+   "sources_1_0": [
+    "1.0.0 patch notes line 463: It no longer grants 100% increased Culling Strike Threshold.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Its line 462 is MECH-A's: not changed here."
+   ]
+  },
+  {
+   "name": "Redemption",
+   "base": "Trarthan Cannon",
+   "type": "Crossbow",
+   "key": "Redemption, Trarthan Cannon",
+   "replaces": true,
+   "stale": [
+    "every (2-3) times you use a Grenade Skill"
+   ],
+   "raw": "Redemption\nTrarthan Cannon\nLeague: Runes of Aldur\nImplicits: 1\nCannot load or fire Ammunition\n(300-400)% increased Physical Damage\nHits with this Weapon have no Critical Damage Bonus\n(20-40)% reduced Cooldown Recovery Rate\nGain 1 Explosive Rhythm every (2-3) times you use a Grenade Skill\n Remove all Explosive Rhythm on reaching 10 to gain Explosive Fervour for 10 Seconds\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 442 (Words 3243 'Redemption')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Redemption\nTrarthan Cannon\nLeague: Runes of Aldur\nImplicits: 1\nCannot load or fire Ammunition\n(300-400)% increased Physical Damage\nHits with this Weapon have no Critical Damage Bonus\n(20-40)% reduced Cooldown Recovery Rate\nGain 1 Explosive Rhythm every (1-2) times you use a Grenade Skill\n Remove all Explosive Rhythm on reaching 10 to gain Explosive Fervour for 10 Seconds\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 473: Now has Gain 1 Explosive Rhythm every 1-2 times you use a Grenade Skill (previously every 2-3 times).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Runeseeker's Call",
+   "base": "Runic Fork",
+   "type": "Wand",
+   "key": "Runeseeker's Call, Runic Fork",
+   "replaces": true,
+   "stale": [
+    "200% increased effect of Socketed Runes"
+   ],
+   "raw": "Rarity: UNIQUE\nRuneseeker's Call\nRunic Fork\nLeague: Runes of Aldur\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Runic Fork\n{base:2}Runemastered Runic Fork\nQuality: 20\nSockets: S S S S S\nRune: None\nRune: None\nRune: None\nRune: None\nRune: None\nLevelReq: 65\nImplicits: 2\n{range:0.5}Grants Skill: Level (1-20) The Stars Answer\n{tags:runic_ward}{base:2}+300 to maximum Runic Ward\nOnly Runes can be Socketed in this item\n200% increased effect of Socketed Runes",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 438 (Words 695 'Runeseeker's Call')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nRuneseeker's Call\nRunic Fork\nLeague: Runes of Aldur\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Runic Fork\n{base:2}Runemastered Runic Fork\nQuality: 20\nSockets: S S S S S\nRune: None\nRune: None\nRune: None\nRune: None\nRune: None\nLevelReq: 65\nImplicits: 2\n{range:0.5}Grants Skill: Level (1-20) The Stars Answer\n{tags:runic_ward}{base:2}+300 to maximum Runic Ward\nOnly Runes can be Socketed in this item\n100% increased effect of Socketed Runes",
+   "sources_1_0": [
+    "1.0.0 patch notes line 492: Now has 100% increased Effect of Socketed Runes (previously 200%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "Line 493 (The Stars Answer's base crit) is its granted skill's data, not this text: ROUTED (FOR the skills lane)."
+   ]
+  },
+  {
+   "name": "The Brass Dome",
+   "base": "Champion Cuirass",
+   "type": "Body Armour",
+   "key": "The Brass Dome, Champion Cuirass",
+   "replaces": true,
+   "stale": [
+    "-(5-1)% to all Maximum Elemental Resistances"
+   ],
+   "raw": "Rarity: UNIQUE\nThe Brass Dome\nChampion Cuirass\nArmour: 3479\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.4.0\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 4\n{base:2}Runeforged Champion Cuirass\n{base:1}Champion Cuirass\nQuality: 20\nLevelReq: 58\nImplicits: 1\n{tags:runic_ward}{base:2}{range:1}+(750-1000) to maximum Runic Ward\n{variant:1}{range:0.5}(300-400)% increased Armour\n{variant:2}{range:0.5}(400-500)% increased Armour\n{variant:3}{range:0.5}(700-800)% increased Armour\n{variant:4}{range:0.5}(500-600)% increased Armour\n{variant:1}+5% to all Maximum Elemental Resistances\n{variant:2,3,4}{range:0.5}-(5-1)% to all Maximum Elemental Resistances\n{range:0.5}+(200-300) to Stun Threshold\nTake no Extra Damage from Critical Hits",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 8 (Words 793 'The Brass Dome')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nThe Brass Dome\nChampion Cuirass\nArmour: 3479\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.4.0\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 4\n{base:2}Runeforged Champion Cuirass\n{base:1}Champion Cuirass\nQuality: 20\nLevelReq: 58\nImplicits: 1\n{tags:runic_ward}{base:2}{range:1}+(750-1000) to maximum Runic Ward\n{variant:1}{range:0.5}(300-400)% increased Armour\n{variant:2}{range:0.5}(400-500)% increased Armour\n{variant:3}{range:0.5}(700-800)% increased Armour\n{variant:4}{range:0.5}(500-600)% increased Armour\n{variant:1}+5% to all Maximum Elemental Resistances\n{variant:2,3,4}{range:0.5}-(10-5)% to all Maximum Elemental Resistances\n{range:0.5}+(200-300) to Stun Threshold\nTake no Extra Damage from Critical Hits",
+   "sources_1_0": [
+    "1.0.0 patch notes line 511: Now has -10 to -5% to all Maximum Elemental Resistances (previously -5 to -1%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "The Sentry",
+   "base": "Gothic Quarterstaff",
+   "type": "Staff",
+   "key": "The Sentry, Gothic Quarterstaff",
+   "replaces": true,
+   "stale": [
+    "+20% to Fire Resistance"
+   ],
+   "raw": "The Sentry\nGothic Quarterstaff\nVariant: Pre 0.1.1\nVariant: Current\n{variant:2}No Physical Damage\n{variant:1}Adds (8-12) to (16-20) Fire Damage\n{variant:2}Adds (25-32) to (40-50) Fire Damage\n{variant:2}+(30-50) to Accuracy Rating\n+20% to Fire Resistance\n100% increased Flammability Magnitude\n30% increased Light Radius\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 204 (Words 1603 'The Sentry')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "The Sentry\nGothic Quarterstaff\nVariant: Pre 0.1.1\nVariant: Current\n{variant:2}No Physical Damage\n{variant:1}Adds (8-12) to (16-20) Fire Damage\n{variant:2}Adds (25-32) to (40-50) Fire Damage\n+(20-30)% to Fire Resistance\n100% increased Flammability Magnitude\n30% increased Light Radius\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 518: It also now grants +20-30% Fire Resistance (previously 20%). [line 517: No longer grants Accuracy Rating; it now grants your ignites deal Damage 10% faster per Ignite you have inflicted recently, up to 200%]",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The new Ignite line (517) is MECH-A's model and is not added here; only its Accuracy line is taken out."
+   ]
   }
  ]
 }

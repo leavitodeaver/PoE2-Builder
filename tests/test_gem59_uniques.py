@@ -16,7 +16,12 @@ REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Prot
             "Powertread", "Idle Hands", "Carnage Heart",  # (COV75 row 122: 1.0 cuts to damage lines)
             "Candlemaker", "Tidebreaker", "Edyrn's Tusks", "Guiding Palm of the Eye", "Guiding Palm of the Heart",
             "Guiding Palm of the Mind", "Sacred Flame", "Palm of the Dreamer", "Ryslatha's Coil", "Venopuncture",
-            "Glowswarm", "Revered Resin", "Bristleboar"}  # (COV75 row 122 batch B)
+            "Glowswarm", "Revered Resin", "Bristleboar",  # (COV75 row 122 batch B)
+            "Apron of Emiran", "Beetlebite", "Forgotten Warden", "Hinekora's Sight", "Icetomb", "Quatl's Molt",
+            "Radiant Grief", "Surefooted Sigil", "Trampletoe", "Windscream", "Ab Aeterno", "Arakaali's Gift",
+            "Corona of the Red Sun", "Decree of Loyalty", "Doryani's Prototype", "Enfolding Dawn", "Ezomyte Peak",
+            "Foxshade", "Headhunter", "Irongrasp", "Killjoy", "Meginord's Girdle", "Midnight Braid", "Myris Uxor",
+            "Redemption", "Runeseeker's Call", "The Brass Dome", "The Sentry"}  # (COV75 row 122 batch C)
 
 
 def pob_export() -> dict[str, str]:

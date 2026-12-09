@@ -166,6 +166,56 @@ def test_rebalanced_uniques_offer_their_1_0_text_under_1_0_only(name, monkeypatc
     assert (old is None or old in raw05) and new not in raw05
 
 
+# --- Row 122 batch C: unowned numeric rebalances (1.0.0 lines 200-518) ---------------------------------------------------
+CHANGES_1_0_C = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line)
+    "Apron of Emiran": ("(30-50)% increased Evasion and Energy Shield", "(100-150)% increased Evasion and Energy Shield"),
+    "Beetlebite": ("100% increased Thorns damage", "(15-20)% increased Movement Speed"),
+    "Forgotten Warden": ("(200-300)%", "(150-200)% increased Evasion and Energy Shield"),
+    "Hinekora's Sight": ("+(300-600) to Accuracy Rating", "+(500-1000) to Evasion Rating"),
+    "Icetomb": ("Thorns Damage", "+75% to Cold Resistance"),
+    "Quatl's Molt": ("+(17-23)%", "+(17-31)% to Chaos Resistance"),
+    "Radiant Grief": ("(30-50)% increased Ignite Magnitude", "+(25-35)% to Fire Resistance"),
+    "Surefooted Sigil": ("+(5-15) to Dexterity", None),  # (its 1.0 +(10-15) is also its Jade Amulet implicit: counted below)
+    "Trampletoe": ("{variant:2}15% increased Movement Speed", "{variant:2}20% increased Movement Speed"),
+    "Windscream": ("(10-20)% increased Movement Speed", "Whispers of Doom"),
+    "Ab Aeterno": ("(15-30)% increased Movement Speed", "30% increased Movement Speed"),
+    "Arakaali's Gift": ("Recover Life equal to (15-20)%", "Recover Life equal to (40-60)%"),
+    "Corona of the Red Sun": ("Accuracy Rating", None),
+    "Decree of Loyalty": ("(200-300)%", "(100-200)% increased Armour and Energy Shield"),
+    "Doryani's Prototype": (None, "-(40-20)% to Lightning Resistance"),
+    "Enfolding Dawn": ("+(5-15)%", "+(10-20)% to all Elemental Resistances"),
+    "Ezomyte Peak": ("(10-20)% increased Area of Effect", "+(100-160) to Stun Threshold"),
+    "Foxshade": ("10% increased Movement Speed", "+(80-120) to Evasion Rating"),
+    "Headhunter": ("+(20-40) to Strength", "+(10-20) to Dexterity"),
+    "Irongrasp": ("+(20-30) to Strength", "+100 to Strength"),
+    "Killjoy": ("+(30-50) to maximum Life", "(70-100)% increased Evasion and Energy Shield"),
+    "Meginord's Girdle": ("+(10-15)%", "+(30-45)% to Cold Resistance"),
+    "Midnight Braid": ("+(5-10)%", "+(10-15)% to all Elemental Resistances"),
+    "Myris Uxor": ("Culling Strike Threshold", None),
+    "Redemption": ("every (2-3) times", "every (1-2) times"),
+    "Runeseeker's Call": ("200% increased effect of Socketed Runes", "100% increased effect of Socketed Runes"),
+    "The Brass Dome": ("-(5-1)%", "-(10-5)% to all Maximum Elemental Resistances"),
+    "The Sentry": ("Accuracy Rating", "+(20-30)% to Fire Resistance"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CHANGES_1_0_C))
+def test_unowned_rebalances_offer_their_1_0_text_under_1_0_only(name, monkeypatch):
+    old, new = CHANGES_1_0_C[name]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    assert (old is None or old not in raw10) and (new is None or new in raw10)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    assert (old is None or old in raw05) and (new is None or new not in raw05)
+
+
+def test_surefooted_sigil_has_two_10_15_dexterity_lines_at_1_0(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}["Surefooted Sigil"]["raw"]
+    assert raw10.count("+(10-15) to Dexterity") == 2  # (the implicit and the 1.0 line, 1.0.0 line 326)
+
+
 # --- New 1.0 uniques with a poe2db 1.0 card (1.0.0 lines 142-188) ------------------------------------------------------
 NEW_WITH_TEXT = {"Elysium", "Hand of Weeping Black", "Kaom's Roots", "Siegebreaker", "The Leviathan", "The Wanderer",
                  "Winter's Bite", "Redbeak"}
