@@ -42,3 +42,13 @@ def test_several_arsonists_detonate_in_turn():
     chosen = models.Skill(models.ARSONIST, summon={**three.summon, "pressRate": 0.8})
     assert models.command_rate(chosen, "Skeletal Arsonist", models.EXPLOSIVE_DEMISE_COOLDOWN,
                                models.EXPLOSIVE_DEMISE_CAST)[0] == pytest.approx(0.8)
+
+
+def test_several_snipers_fire_gas_arrows_in_turn():
+    """R102-8 for the Skeletal Sniper's Gas Arrow: 3 Snipers on a 6 s cooldown: 0.5 presses a second (the 1.25 s
+    Command allows 0.8); one Sniper every 6 s."""
+    impact = {"AverageDamage": 1000.0, "Cooldown": 6.0, "CastRate": 1.0}
+    cloud = {"PoisonDPS": 0.0, "Duration": 8.0}
+    one = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0)[2][0]
+    three = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0, 0.0, 3)[2][0]
+    assert one["uses"] == pytest.approx(1 / 6) and three["uses"] == pytest.approx(0.5) and "R102-8" in three["basis"]

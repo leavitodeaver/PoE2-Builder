@@ -21486,21 +21486,27 @@ def cloud_reading_row(cloud: dict, alive: float, every: float) -> str:
 
 
 def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: float, explode_how: str, no_trigger: bool,
-                           duration_inc: float, player_dps: float, sniper_dps: float, own_poison: float = 0.0
-                           ) -> tuple[float, list[dict], list[dict]]:
+                           duration_inc: float, player_dps: float, sniper_dps: float, own_poison: float = 0.0,
+                           snipers: float = 1.0) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Skeletal Sniper's Gas Arrow Command (see above). `impact` / `cloud` / `blast`:
     the bridge's minionSkillHit for its sets 1 / 2 / 3; `explode` (how): the share of clouds an Ignited boss or a
     Detonator sets off; `no_trigger`: its group holds ground_effects_cannot_trigger; `duration_inc`: its supports'
     ground_effect_duration_+%; `player_dps`: the main skill's DPS a press costs time from (0 for a minion main);
     `sniper_dps`: the Sniper's own counted DPS (0 when the score doesn't count it); `own_poison`: your own Poison DPS on
-    the boss (PoB's PoisonDPS of the main skill: the R68-7 shared-limit row)."""
+    the boss (PoB's PoisonDPS of the main skill: the R68-7 shared-limit row); `snipers`: the Snipers kept (MECHD28,
+    R102-8: a press goes to a Sniper whose cooldown is up, so k Snipers give min(k / its cooldown, 1 / the 1.25 s
+    Command) presses a second; one a cooldown the row POE2_COMMAND_SEVERAL=0)."""
     label = "Gas Arrow (the Skeletal Sniper's Command, added to the boss DPS)"
     hit = number(impact.get("AverageDamage")) or number(impact.get("AverageHit"))
     if hit <= 0 and number(cloud.get("PoisonDPS")) <= 0:
         return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW",
                           "basis": "PoB gave no hit or Poison for the Skeletal Sniper with Gas Arrow chosen: not counted (0)"}]
-    every = max((number(impact.get("Cooldown")) or SNIPER_COOLDOWN) * sniper_cooldown_scale(),  # (1.0: 4 s, 986)
-                SNIPER_COMMAND_CAST)
+    cooldown = (number(impact.get("Cooldown")) or SNIPER_COOLDOWN) * sniper_cooldown_scale()  # (1.0: 4 s, 986)
+    every = max(cooldown, SNIPER_COMMAND_CAST)
+    single = every
+    k = max(1, int(number(snipers) or 1))
+    if COMMAND_SEVERAL and k > 1:  # (MECHD28, R102-8; the Sniper's own 1 s arrow a floor for each)
+        every = 1.0 / max(1.0 / every, min(k / max(cooldown, 1.0), 1.0 / SNIPER_COMMAND_CAST))
     life = (number(cloud.get("Duration")) or SNIPER_CLOUD_SECONDS) + SNIPER_CLOUD_SECONDS * max(duration_inc, 0.0) / 100
     open_share = min(1.0, max(0.0, explode))
     share = 0.0 if no_trigger else open_share
@@ -21537,7 +21543,9 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
                       f"separately (the Sniper's own limit {number(cloud.get('PoisonStacksMax')) or 1:g}): "
                       f"{separate:,.1f} DPS")
     basis = (f"one arrow a Command press (KeywordPopups Command: one minion carries it out), every {every:.3g} s (PoB's "
-             f"minion cooldown, the Command's {SNIPER_COMMAND_CAST:g} s cast the floor: a press under the button cap): "
+             f"minion cooldown, the Command's {SNIPER_COMMAND_CAST:g} s cast the floor: a press under the button cap"
+             + (f"; your {k} Snipers in turn, a press going to one whose cooldown is up, R102-8, MEDIUM; one a cooldown: "
+                f"every {single:.3g} s" if every < single - 1e-9 else "") + "): "
              f"the Impact hit {hit:,.0f} = {hit / every:,.1f} DPS; the cloud's Poison {poison:,.1f} DPS (one Poison "
              f"{one:,.1f} DPS, PoB's; {held:.2f} held on average: a cloud lives {life:.1f} s"
              + (f" (its {number(cloud.get('Duration')) or SNIPER_CLOUD_SECONDS:.1f} s + {duration_inc:g}% of 8 s from "

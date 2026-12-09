@@ -4013,9 +4013,12 @@ def sniper_gas_arrow(build: Build, main: models.Skill | None, explode) -> tuple[
             counted = sniper_main or (full and group.get("fullDPS"))
             player = 0.0 if minion_main else per_second(build.call("stats", fields=HUNT_FIELDS))
             own = 0.0 if minion_main else number(build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
+            snipers = next((number((s.get("summon") or {}).get("limit")) for s in build.call("activeSkills")["skills"]
+                            if s.get("name") == skill["name"] and s.get("group") == group["index"]), 0.0) or 1.0
+            # (MECHD28, R102-8: the Snipers kept, a press going to one whose cooldown is up)
             return models.fit_added(*models.sniper_gas_arrow_model(
                 impact, cloud, blast, share, how, no_trigger, inc, player, number(impact.get("baseDPS")) if counted
-                else 0.0, own), time_scales(build))  # (TIME2)
+                else 0.0, own, snipers), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
