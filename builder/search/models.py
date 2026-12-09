@@ -17260,10 +17260,17 @@ def shattering_spite_model(main: Skill | None, uses: float, hits: float, cap: fl
 GALVANIC_FIELD = "Galvanic Field"
 GALVANIC_FIELD_ENTRY = "model-gem20-galvanic-field-orb"
 GALVANIC_ORB_SECONDS = 6.0
+GALVANIC_ORB_SECONDS_1_0 = 8.0  # (R10 MECHBB1; 1.0.0 line 1070: "The Orb duration is now 8 seconds (previously 6)")
 
 
-def galvanic_orb_uptime(cast: float, shocks: float, seconds: float = GALVANIC_ORB_SECONDS) -> float:
+def galvanic_orb_seconds() -> float:
+    """The Orb's duration: 6 s (0.5), 8 s (1.0, line 1070; an UNDERCOUNT before)."""
+    return GALVANIC_ORB_SECONDS_1_0 if rules10.on() else GALVANIC_ORB_SECONDS
+
+
+def galvanic_orb_uptime(cast: float, shocks: float, seconds: float | None = None) -> float:
     """The share of the fight a Galvanic Field Orb is attached (see above)."""
+    seconds = galvanic_orb_seconds() if seconds is None else seconds
     if shocks <= 0:
         return 0.0
     return seconds / (max(cast, 0.0) + 1.0 / shocks + seconds)
@@ -17282,10 +17289,12 @@ def galvanic_field_model(main: Skill | None, scored: str | None, speed: float, s
         "label": f"{main.name}: its Orb only after your Shock attaches one*", "value": f"x{factor:.3f}",
         "confidence": "MEDIUM", "entry": GALVANIC_FIELD_ENTRY,
         "basis": (f"PoB scored the Orb as always attached (a bolt every 0.6 s). The game attaches one when the build "
-                  f"Shocks the boss with the Buff up, for 6 s, one at a time: {how}; a {1 / speed:.2f} s cast, then "
-                  + (f"{1 / shocks:.1f} s to the first Shock, then 6 s: the Orb up {up:.1%} of the fight"
+                  f"Shocks the boss with the Buff up, for {galvanic_orb_seconds():g} s, one at a time: {how}; a {1 / speed:.2f} s "
+                  "cast, then "
+                  + (f"{1 / shocks:.1f} s to the first Shock, then {galvanic_orb_seconds():g} s: the Orb up {up:.1%} of the fight"
                      if shocks > 0 else "no Shock in the build: no Orb, held at 1%")),
-        "play": ("Cast Galvanic Field, then Shock the boss with another skill to attach its Orb (6 s); recast when it "
+        "play": (f"Cast Galvanic Field, then Shock the boss with another skill to attach its Orb ({galvanic_orb_seconds():g} "
+                 "s); recast when it "
                  f"expires. With this build's Shocks: the Orb up {up:.0%} of the fight; without a Shock: never.")}]
 
 # Herald of Blood's explosion only on a kill (GEM20; an OVERCOUNT: PoB scores the Explosion set at its 1 a second as a

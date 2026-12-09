@@ -457,3 +457,13 @@ def test_992_flame_breath_cooldown(rules10):
 def test_992_the_05_path(rules05):
     assert models.flame_breath_cooldown_1_0(10.0, 10) == 10.0
 
+# ---- 1.0.0 line 1070: Galvanic Field's Orb lasts 8 s (was 6) ----
+
+def test_1070_galvanic_orb_lasts_8_s(rules10):
+    assert models.galvanic_orb_seconds() == 8.0
+    assert models.galvanic_orb_uptime(0.65, 1.0) == pytest.approx(8.0 / (0.65 + 1.0 + 8.0))
+
+
+def test_1070_the_05_path(rules05):
+    assert models.galvanic_orb_uptime(0.65, 1.0) == pytest.approx(6.0 / (0.65 + 1.0 + 6.0))
+

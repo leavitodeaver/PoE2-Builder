@@ -1321,8 +1321,9 @@ def test_shattering_spite_explodes_with_bloodstone_lances():
     assert mods[0]["value"] == pytest.approx(-99.0) and "no explosion" in notes[0]["basis"]
 
 
-def test_galvanic_field_orb_only_after_a_shock():
+def test_galvanic_field_orb_only_after_a_shock(monkeypatch):
     # (GEM20) the Orb attaches on your Shock, 6 s, one at a time; PoB scored it always there
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     assert models.galvanic_orb_uptime(0.65, 0.0) == 0.0
     assert models.galvanic_orb_uptime(0.65, 1.0) == pytest.approx(6.0 / (0.65 + 1.0 + 6.0))
     gf = Skill("Galvanic Field", 1, spell=True)
