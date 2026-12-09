@@ -376,6 +376,8 @@ class Skill:
     # (R10 MECHBC1) the 0.5 data's (base cast time, +s to Total Cast Time) that CAST_TIME_10 replaced under the 1.0
     # rules (None: not replaced): r10_mechb3.cast_time_10_mods gives PoB the same 1.0 times
     cast_time_10_from: tuple[float, float] | None = None
+    # (MECHBB4) PoB's ProjectileCount MORE product on it (bridge activeSkills projectileMore; 1 when none): eye_shard_rate
+    projectile_more: float = 1.0
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -392,7 +394,8 @@ class Skill:
                    number(raw.get("totemLimitOwn")), bool(raw.get("byTotem")), bool(raw.get("projectileAttack")),
                    number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"),
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
-                   raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime")))
+                   raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
+                   None, number(raw.get("projectileMore")) or 1.0))  # (TRAIN171: cast_time_10_from, then MECHBB4's)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -15976,7 +15979,7 @@ EYE, EYE_ENTRY, EYE_FIRST_STAT, EYE_FIRST = "Eye of Winter", "model-gem19-eye-of
 # (previously 1.4 seconds). Each use of this Skill deals 400% more damage with its first Hit against each enemy
 # (previously 900%)." While PoB's gem data is 0.5's (its eye_of_winter_first_hit_damage_+%_final reads 900, or isn't
 # read) the notes' numbers go in here, each ONE named constant the 1.0 data replaces: the first hit 400% (eye_first_more),
-# 20 shards a second (eye_shard_rate: PoB's ProjectileCount less the 10, its "+N" lines kept), and the base damage x54/99
+# 20 shards a second (eye_shard_rate: PoB's ProjectileCount less 10 x its MORE, its "+N" lines kept), and the base damage x54/99
 # (level 20's; level 13's 22/40 is within 1%) as a "Damage" MORE on the skill (eye_of_winter_1_0_mods). Once PoB's data
 # reads 400, none of them applies (no double cut). The 2 s cast is NOT cut here: the one 1.0 base cast-time table
 # (models.CAST_TIME_10, MECHBC1's, the manager's 20:29 ruling) owns it; cutting it here too cut each cast twice (x0.49,
@@ -16002,10 +16005,19 @@ def eye_first_more(main: Skill | None) -> float:
     return (number((main.level_stats or {}).get(EYE_FIRST_STAT)) if main is not None else 0.0) or EYE_FIRST
 
 
+# (MECHBB4; TRAIN171's item, the manager 06:15: a flat 10 fewer against a proportional cut, a build with 1.5x the shards
+# 35 / s against 30 / s) line 935's wording, "Now fires 20 Shard Projectiles per second (previously 30)", changes the
+# gem's BASE rate, and the build's modifiers act on the base as before. PoB counts ProjectileCount = its BASE sum x its
+# MORE product (CalcOffence 1299-1301; no "increased" exists for it there), so 1.0's count is PoB's less 10 x the MORE
+# (Skill.projectile_more, the bridge's): a "+N shards" line keeps its N, a "more shards" line scales the new base (the
+# 1.5x build: 45 - 15 = 30 / s, the proportional cut). MEDIUM: the note gives only the base, and how 1.0's own shard
+# lines stack on it isn't stated (RE-CHECK at 1.0).
 def eye_shard_rate(main: Skill | None, count: float) -> float:
-    """Shards a second from PoB's ProjectileCount (EYE_SHARDS when absent); 1.0 over 0.5 data: 10 fewer."""
+    """Shards a second from PoB's ProjectileCount (EYE_SHARDS when absent); 1.0 over 0.5 data: the base 10 fewer, x
+    PoB's ProjectileCount MORE (the comment above)."""
     rate = number(count) or EYE_SHARDS
-    return max(rate - (EYE_SHARDS - EYE_SHARDS_1_0), 1.0) if eye_data_05(main) else rate
+    more = (main.projectile_more if main is not None else 1.0) or 1.0
+    return max(rate - (EYE_SHARDS - EYE_SHARDS_1_0) * more, 1.0) if eye_data_05(main) else rate
 
 
 def eye_of_winter_1_0_mods(main: Skill | None) -> tuple[list[dict], list[dict]]:

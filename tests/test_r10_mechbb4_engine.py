@@ -47,3 +47,28 @@ def test_a65_92_sunders_attack_time_holds_over_settles(engine, monkeypatch):
     print(seen)
     assert seen[0][1] == -60  # (the data's own, whatever the tool's SkillData)
     assert all(s == seen[-1] for s in seen[1:]) and seen[-1][2]  # (the same rate every settle, the added time on)
+
+
+def test_eye_of_winter_projectile_more_reaches_its_shard_rate(engine):
+    """(MECHBB4; TRAIN171's Eye of Winter item) the bridge's projectileMore is PoB's ProjectileCount MORE product, so
+    models.eye_shard_rate cuts 1.0's 10 base shards x it: 50% more shards on the Eye's 30 -> PoB 45, 1.0 30."""
+    from builder.search import models
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Eye of Winter 20/0 1", main=True)
+
+    def read():
+        row = next(s for s in engine.call("activeSkills")["skills"] if s["name"] == models.EYE)
+        return models.Skill.of(row), engine.call("stats", fields=["ProjectileCount"])["ProjectileCount"]
+
+    engine.call("setAssumptions", mods=[], fields=[])
+    plain, count = read()
+    engine.call("setAssumptions", mods=[models.raw_mod("ProjectileCount", "MORE", 50, models.EYE)], fields=[])
+    more, count_more = read()
+    engine.call("setAssumptions", mods=[], fields=[])
+    print("EYE", plain.projectile_more, count, more.projectile_more, count_more,
+          models.eye_shard_rate(more, count_more))
+    assert plain.projectile_more == 1.0 and count == pytest.approx(30)
+    assert more.projectile_more == pytest.approx(1.5) and count_more == pytest.approx(45)
+    assert models.eye_shard_rate(more, count_more) == pytest.approx(30)

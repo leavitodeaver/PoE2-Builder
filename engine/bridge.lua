@@ -8844,6 +8844,13 @@ function bridge.activeSkills(args)
 				or (not levelData and activeSkill.skillData and activeSkill.skillData.attackSpeedMultiplier) or nil
 			skills[#skills].baseAttackTime = levelData and levelData.attackTime
 				or (not levelData and activeSkill.skillData and activeSkill.skillData.attackTime) or nil
+			-- (MECHBB4; TRAIN171's Eye of Winter item, the manager 06:15) the skill's ProjectileCount MORE product
+			-- (CalcOffence 1299-1301: ProjectileCount = its BASE sum x this; PoB has no "increased" for it):
+			-- models.eye_shard_rate takes 1.0's 10 fewer base shards x it
+			local okP, projMore = pcall(function()
+				return activeSkill.skillModList:More(activeSkill.skillCfg, "ProjectileCount")
+			end)
+			skills[#skills].projectileMore = okP and projMore and projMore ~= 1 and jsonNumber(projMore) or nil
 		end
 		-- (GEM15) "Modifiers to cast speed also affect this skill's cost" (cast_speed_modifiers_apply_to_over_time_cost,
 		-- PoB "Display Only": Bonestorm, Flameblast, Volcano): the skill's raw per-minute costs from its level data (never

@@ -39,3 +39,21 @@ def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, set_label, level, ratio
     mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level))
     assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
     assert "1.0.0 line 917" in notes[0]["basis"] and "LOW" in notes[0]["basis"]
+
+
+# ---- TRAIN171's Eye of Winter item (the manager 06:15): 1.0's 20 base shards under the build's ProjectileCount MORE ----
+def test_eye_of_winter_shards_cut_the_base_under_pobs_more(rules10):
+    from builder.search.models import Skill
+    eye = Skill(models.EYE, 1, spell=True, projectile_more=1.5)
+    # PoB 45 = 30 base x 1.5 more: 1.0's 20 x 1.5 = 30 (not 45 - 10 = 35)
+    assert models.eye_shard_rate(eye, 45.0) == pytest.approx(30.0)
+    # 32 x 1.5 = 48 (a "+2" line and 1.5x more): (20 + 2) x 1.5 = 33
+    assert models.eye_shard_rate(eye, 48.0) == pytest.approx(33.0)
+    assert models.eye_shard_rate(Skill(models.EYE, 1, spell=True), 32.0) == pytest.approx(22.0)  # (no more: a flat 10)
+    assert Skill.of({"name": models.EYE, "projectileMore": 1.5}).projectile_more == 1.5
+    assert Skill.of({"name": models.EYE}).projectile_more == 1.0
+
+
+def test_eye_of_winter_05_rules_keep_pobs_count(rules05):
+    from builder.search.models import Skill
+    assert models.eye_shard_rate(Skill(models.EYE, 1, spell=True, projectile_more=1.5), 45.0) == 45.0
