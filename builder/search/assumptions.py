@@ -18858,10 +18858,11 @@ class Assumptions:
         rate, _, _ = bosses.relocations(boss, gain=False)
         if rate <= 0:
             return None
-        grow_how = ""
-        if skill == "Gas Grenade" and rules10.on():  # (R10 MECHBB4, 917 / R101-68: 1.8 m base, growing clouds)
+        grow_how, grow = "", None
+        if skill == "Gas Grenade" and rules10.on():  # (R10 MECHBB4, 917 / R101-68: 1.8 m base, growing clouds;
+            # MECHBB5, A66-49: the base only here, its growth fed to RAMP16's cloud_growth_stay below: grown once)
             level = (main_row(build.call("activeSkills")["skills"], skill, main_index) or {}).get("gemLevel")
-            radius, grow_how = models.gas_grenade_cloud_radius_1_0(radius, level, life)
+            radius, grow, grow_how = models.gas_grenade_cloud_1_0(radius, level)
         in_alive, how = bosses.stay_share(boss, radius, alive) if alive > 0 else (1.0, "")
         in_life, life_how = bosses.stay_share(boss, radius, life)
         wait = models.detonated_wait(det_rate, life)
@@ -18869,7 +18870,7 @@ class Assumptions:
         # (GEM48) the boss's moves out of the cloud a second, for each later Poison (models.cloud_applications)
         leave = -math.log(max(bosses.still_there(boss, radius, 1.0)[0], 1e-12))
         in_alive, in_life, in_det, how, leave = models.cloud_growth_stay(  # (RAMP16: the cloud grows as the boss walks)
-            skill, radius, life, alive, wait, boss, (in_alive, in_life, in_det, how or life_how, leave))
+            skill, radius, life, alive, wait, boss, (in_alive, in_life, in_det, how or life_how, leave), grow)
         return (in_alive, in_life, in_det, f"its {radius:.1f} m cloud: {how or life_how}"
                 + (f" ({grow_how})" if grow_how else ""), leave)
 

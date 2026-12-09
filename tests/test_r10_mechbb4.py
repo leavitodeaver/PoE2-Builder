@@ -39,17 +39,19 @@ def test_r101_69_earthshatter_0_5_keeps_six(rules05):
 
 # ---- R101-68 / 1.0.0 line 917: Gas Grenade's 1.8 m cloud growing +30% a second to +80..100% (LOW) ----
 def test_r101_68_gas_grenade_cloud_radius(rules10):
-    radius, how = models.gas_grenade_cloud_radius_1_0(2.0, 20, 6.0)  # PoB's 0.5 2 m at 20, no area modifiers
-    assert radius == pytest.approx(3.1)  # 1.8 x mean(1 + min(0.3 t, 1)) over 6 s = 1.8 x 1.7222
-    assert "917" in how and "RE-CHECK at 1.0" in how and "3.24" not in how
+    # (MECHBB5, A66-49: the 1.8 m base and its growth, for RAMP16's cloud_growth_stay to grow once)
+    radius, grow, how = models.gas_grenade_cloud_1_0(2.0, 20)  # PoB's 0.5 2 m at 20, no area modifiers
+    assert radius == pytest.approx(1.8) and grow == (pytest.approx(30.0), pytest.approx(100.0), "radius")
+    assert "917" in how and "RE-CHECK at 1.0" in how and "3.60 m" in how
     # the build's area modifiers ride along (PoB's radius / 0.5's base); level 1: 1.4 m base, cap +80%
-    assert models.gas_grenade_cloud_radius_1_0(2.8, 1, 6.0)[0] == pytest.approx(2 * 1.8 * models.mean_growth(0.3, 0.8, 6))
-    # a short-lived cloud doesn't reach its cap: mean 1 + 0.3 x 2 / 2
-    assert models.gas_grenade_cloud_radius_1_0(2.0, 20, 2.0)[0] == pytest.approx(1.8 * 1.3)
+    radius, grow, _ = models.gas_grenade_cloud_1_0(2.8, 1)
+    assert radius == pytest.approx(2 * 1.8) and grow[1] == pytest.approx(80.0)
+    assert models.cloud_grown_radius(1.8, 10.0, 30.0, 100.0, "radius") == pytest.approx(3.6)
+    assert models.cloud_grown_radius(1.8, 2.0, 30.0, 100.0, "radius") == pytest.approx(1.8 * 1.6)
 
 
 def test_r101_68_gas_grenade_0_5_unchanged(rules05):
-    assert models.gas_grenade_cloud_radius_1_0(2.0, 20, 6.0) == (2.0, "")
+    assert models.gas_grenade_cloud_1_0(2.0, 20) == (2.0, None, "")
 
 
 def test_mean_growth_edges():

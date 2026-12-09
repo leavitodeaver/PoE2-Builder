@@ -16716,13 +16716,15 @@ CLOUD_GROWTH = {GAS_ARROW: (20.0, 80.0), "Gas Grenade": (20.0, 80.0)}  # (% area
 CLOUD_GROWTH_STEPS = 48
 
 
-def cloud_grown_radius(radius: float, t: float, per_s: float, cap: float) -> float:
-    """A growing cloud's radius at `t` s (see above): radius x sqrt(1 + min(per_s x t, cap) / 100)."""
-    return max(radius, 0.0) * math.sqrt(1 + min(max(per_s, 0.0) * max(t, 0.0), max(cap, 0.0)) / 100)
+def cloud_grown_radius(radius: float, t: float, per_s: float, cap: float, mode: str = "area") -> float:
+    """A growing cloud's radius at `t` s (see above): radius x sqrt(1 + min(per_s x t, cap) / 100); (R10 MECHBB5)
+    `mode` "radius": the growth is of the radius itself, radius x (1 + min(per_s x t, cap) / 100)."""
+    grown = 1 + min(max(per_s, 0.0) * max(t, 0.0), max(cap, 0.0)) / 100
+    return max(radius, 0.0) * (grown if mode == "radius" else math.sqrt(grown))
 
 
 def cloud_grown_still(radius: float, t: float, per_s: float, cap: float, rate: float, metres: float,
-                      body: float) -> float:
+                      body: float, mode: str = "area") -> float:
     """The chance the boss (out-moves `rate` a second, `metres` each, exponential; hit radius `body`) is still inside a
     growing cloud `t` s after it landed on it: exp(-integral of rate x exp(-(R(s) + body) / metres))."""
     if rate <= 0 or metres <= 0 or t <= 0:
@@ -16730,38 +16732,44 @@ def cloud_grown_still(radius: float, t: float, per_s: float, cap: float, rate: f
     n, total = CLOUD_GROWTH_STEPS, 0.0
     for i in range(n):
         s = (i + 0.5) * t / n
-        total += rate * math.exp(-(cloud_grown_radius(radius, s, per_s, cap) + body) / metres) * t / n
+        total += rate * math.exp(-(cloud_grown_radius(radius, s, per_s, cap, mode) + body) / metres) * t / n
     return math.exp(-total)
 
 
 def cloud_grown_share(radius: float, seconds: float, per_s: float, cap: float, rate: float, metres: float,
-                      body: float) -> float:
+                      body: float, mode: str = "area") -> float:
     """The share of a `seconds` window the boss stays inside a growing cloud landed on it (the mean of cloud_grown_still)."""
     if seconds <= 0:
         return 1.0
     n = CLOUD_GROWTH_STEPS
-    return sum(cloud_grown_still(radius, (i + 0.5) * seconds / n, per_s, cap, rate, metres, body) for i in range(n)) / n
+    return sum(cloud_grown_still(radius, (i + 0.5) * seconds / n, per_s, cap, rate, metres, body, mode)
+               for i in range(n)) / n
 
 
 def cloud_growth_stay(skill: str | None, radius: float, life: float, alive: float, wait: float, boss: dict,
-                      before: tuple[float, float, float, str, float]) -> tuple[float, float, float, str, float]:
+                      before: tuple[float, float, float, str, float],
+                      grow: tuple[float, float, str] | None = None) -> tuple[float, float, float, str, float]:
     """(RAMP16; the hook in Assumptions.cloud_stay) its (in_alive, in_life, in_det, how, leave) for a growing cloud (see
-    above); `before` (the landing-radius reading) unchanged for a skill without growth or a boss that doesn't move."""
-    grow = CLOUD_GROWTH.get(skill or "")
+    above); `before` (the landing-radius reading) unchanged for a skill without growth or a boss that doesn't move.
+    (R10 MECHBB5, AUDIT66 A66-49) `grow` (% a second, % at most, "area" | "radius"): the caller's growth in place of
+    CLOUD_GROWTH's (Gas Grenade's 1.0 radius growth, gas_grenade_cloud_1_0), so the cloud is grown here only, once."""
+    if grow is None:
+        grow = (*CLOUD_GROWTH[skill], "area") if (skill or "") in CLOUD_GROWTH else None
     rate, metres, _ = bosses.relocations(boss, gain=False)
     if grow is None or rate <= 0 or metres <= 0:
         return before
-    per_s, cap = grow
+    per_s, cap, mode = grow
     body = bosses.hit_radius(boss)[0]
 
     def share(seconds: float, old: float) -> float:
-        return cloud_grown_share(radius, seconds, per_s, cap, rate, metres, body) if seconds > 0 else old
+        return cloud_grown_share(radius, seconds, per_s, cap, rate, metres, body, mode) if seconds > 0 else old
 
     in_alive, in_life, in_det = share(alive, before[0]), share(life, before[1]), share(wait, before[2])
-    still = cloud_grown_still(radius, GAS_POISON_STEP, per_s, cap, rate, metres, body)
+    still = cloud_grown_still(radius, GAS_POISON_STEP, per_s, cap, rate, metres, body, mode)
     leave = -math.log(max(still, 1e-12)) / GAS_POISON_STEP
-    how = (f"{before[3]}; it GROWS {per_s:g}% area a second to +{cap:g}% ({radius:.1f} m -> "
-           f"{cloud_grown_radius(radius, cap / per_s, per_s, cap):.1f} m from {cap / per_s:g} s; RAMP16, LOW as the walk-out), "
+    how = (f"{before[3]}; it GROWS {per_s:g}% {mode} a second to +{cap:g}% ({radius:.1f} m -> "
+           f"{cloud_grown_radius(radius, cap / per_s, per_s, cap, mode):.1f} m from {cap / per_s:.3g} s; RAMP16, LOW as the "
+           "walk-out), "
            f"so inside {in_life:.0%} of its life (at its landing radius {before[1]:.0%}) and still inside at its second "
            f"Poison {still:.0%} (landing radius {math.exp(-before[4] * GAS_POISON_STEP):.0%})")
     return in_alive, in_life, in_det, how, leave
@@ -45257,10 +45265,11 @@ def warcry_cooldown_cycle(rate: dict) -> float:
 # holds the base 1.4-2 m (act_str.lua ToxicGrenadePlayer's Poison Cloud set: 14 + floor((L - 1) / 3) tenths of a metre)
 # and no growth (the tool read none: the lower reading, models.CLOUD_STAY_RADIUS's note). 1.0 best judgment: +30% a second
 # to a cap of +80% at gem level 1 rising evenly to +100% at 20 (3.6 m at 20, 0.5's top cloud 2 m x 1.8); the cloud's
-# radius over its life is read at its MEAN (3.1 m at 20 over a 6 s cloud). While POB_DATA_05: PoB's radius (the build's area
-# modifiers in it) x 1.8 m / 0.5's base at the gem's level x that mean. Rows (the note): 0.5's growth on the new base (+20%
-# a second to +80%, 3.24 m), a high reading (+40% a second to +120%, 3.96 m). It moves only how long a moving boss stays
-# in the cloud (Assumptions.cloud_stay). 0.5: as before (no growth read).
+# radius grows by RAMP16's cloud_growth_stay (radius mode; R10 MECHBB5, A66-49: no longer pre-grown to a mean here, which
+# grew it twice once RAMP16's hook met it). While POB_DATA_05: the landing radius is PoB's radius (the build's area
+# modifiers in it) x 1.8 m / 0.5's base at the gem's level. Rows (the note): 0.5's growth on the new base (+20% a second to
+# +80%, 3.24 m), a high reading (+40% a second to +120%, 3.96 m). It moves only how long a moving boss stays in the cloud
+# (Assumptions.cloud_stay). 0.5: RAMP16's CLOUD_GROWTH (read as area there; the 0.5 card says "Radius": RAMP16's reading).
 GAS_GRENADE_RADIUS_1_0 = 1.8  # metres, all gem levels (917, stated)
 GAS_GRENADE_GROWTH_1_0 = 0.30  # more radius a second (R101-68 best judgment, LOW)
 GAS_GRENADE_GROWTH_CAP_1_0 = (1, 0.80, 20, 1.00)  # (gem level, cap, gem level, cap): even between (R101-68, LOW)
@@ -45283,19 +45292,22 @@ def mean_growth(rate: float, cap: float, life: float) -> float:
     return 1.0 + cap - cap * full / (2 * life)
 
 
-def gas_grenade_cloud_radius_1_0(radius: float, level: float | None, life: float) -> tuple[float, str]:
-    """(the radius in metres Gas Grenade's cloud is read at, how) under 1.0 (the comment above); `radius` as given else."""
+def gas_grenade_cloud_1_0(radius: float, level: float | None) -> tuple[float, tuple[float, float, str] | None, str]:
+    """(the landing radius in metres, the growth for cloud_growth_stay (% radius a second, % at most, "radius"), how)
+    of Gas Grenade's cloud under 1.0 (the comment above); (`radius`, None, "") otherwise. (R10 MECHBB5, AUDIT66 A66-49,
+    an OVERCOUNT at the merge: this used to return the radius already grown to its mean, which RAMP16's cloud_growth_stay
+    then grew again; now RAMP16's mechanism grows it, once, at the 1.0 rate.)"""
     if not rules10.on() or not POB_DATA_05 or radius <= 0:
-        return radius, ""
+        return radius, None, ""
     at = number(level) or 20
     lo, low_cap, hi, high_cap = GAS_GRENADE_GROWTH_CAP_1_0
     cap = low_cap + (high_cap - low_cap) * min(max((at - lo) / (hi - lo), 0.0), 1.0)
     base = radius * GAS_GRENADE_RADIUS_1_0 / gas_grenade_radius_05(at)
-    grown = base * mean_growth(GAS_GRENADE_GROWTH_1_0, cap, life)
-    rows = ", ".join(f"{k} {base * mean_growth(g, c, life):.2f} m" for k, (g, c) in GAS_GRENADE_GROWTH_ROWS_1_0.items())
-    return grown, (f"1.0.0 line 917: a 1.8 m base at every gem level (0.5's data {gas_grenade_radius_05(at):.1f} m at "
-                   f"{at:g}), growing +{GAS_GRENADE_GROWTH_1_0:.0%} a second to +{cap:.0%} (best judgment, LOW, RE-CHECK "
-                   f"at 1.0: RESEARCH101 R101-68): {grown:.2f} m on average over its {life:.3g} s (rows: {rows})")
+    rows = ", ".join(f"{k} to {base * (1 + c):.2f} m" for k, (g, c) in GAS_GRENADE_GROWTH_ROWS_1_0.items())
+    return base, (100 * GAS_GRENADE_GROWTH_1_0, 100 * cap, "radius"), (
+        f"1.0.0 line 917: a 1.8 m base at every gem level (0.5's data {gas_grenade_radius_05(at):.1f} m at {at:g}), "
+        f"growing +{GAS_GRENADE_GROWTH_1_0:.0%} radius a second to +{cap:.0%}, {base * (1 + cap):.2f} m (best judgment, "
+        f"LOW, RE-CHECK at 1.0: RESEARCH101 R101-68; rows: {rows})")
 
 
 # (R10 MECHBB3; 1.0.0 line 908, an UNDERCOUNT before: "Crossbow Ammo Skills now continue to reload in the background
