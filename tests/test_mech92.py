@@ -2,6 +2,14 @@
 kills (PoB reads neither line)."""
 import pytest
 
+
+@pytest.fixture
+def rules_05(monkeypatch):
+    """(R10 GEM77) The tests marked with it pin 0.5's Volatility; PoE2 1.0 removes the buff (1.0.0 line 555;
+    models.volatility_gone_10, tests/test_gem77.py)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 TURMOIL = ["Gain 1 Volatility on inflicting an Elemental Ailment", "Take no Damage from Volatility"]
 INSTABILITY = "25% chance that when Volatility on you explodes, you regain an equivalent amount of Volatility"
 FOUR = {"Speed": 4.0, "HitChance": 100.0, "IgniteChancePerHit": 100.0}
@@ -19,6 +27,7 @@ def test_volatility_refreshed_expected_count():
     assert models.volatility_refreshed(250.0, 200.0, 0.0) == pytest.approx(200.0)
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_instability_raises_the_cycles_exploded_count():
     """4 Volatility a second: attack 30 s, 120 explode (x1.235); with Instability 25% a cycle explodes 0.75 x 120 +
     0.25 x 200 = 140 on average (x1.294), so +140 x 10 / 30 % of Damage as Chaos while attacking (40 before)."""
@@ -35,6 +44,7 @@ def test_instability_raises_the_cycles_exploded_count():
     assert "Instability: 40%" in models.volatility_model(TURMOIL + [INSTABILITY, rune], FOUR)[1][0]["basis"]
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_volatility_on_kill_alone_at_the_builds_kills():
     """Volatility on Kill without Inner Turmoil or crits: each kill's Volatility explodes by itself for 10 s of Volatile
     Power (1% of Damage as Chaos); 0 with no kills (a lone boss), said in a note."""
@@ -55,6 +65,7 @@ def test_volatility_on_kill_alone_at_the_builds_kills():
     assert models.volatility_model([INSTABILITY], {}, kills=kills) == ([], [])
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_volatility_on_kill_joins_the_cycles_rate():
     from builder.search import models
 
@@ -84,6 +95,7 @@ def test_debuffs_on_immobilise_and_after_unpinned(monkeypatch):
     assert up == pytest.approx(0.4) and asked[-1] == {"pin"} and "Pins ending" in how
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_the_survival_cap_with_armour_on_one_hit(  # (R35-2, the manager's ruling 22:40)
 ):
     """10000 Armour, 5000 Life: one hit of 100 x k keeps 100k x k / (10 + k), so 58 survive (the headline); unreduced 50
@@ -99,6 +111,7 @@ def test_the_survival_cap_with_armour_on_one_hit(  # (R35-2, the manager's rulin
     assert "the cap" not in models.volatility_model(["Take no Damage from Volatility"], crits, 100.0)[1][0]["basis"]
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_volatile_power_from_each_explosion_adds():
     """R35-8: each explosion's Volatile Power is its own 10 s. 10 a second up to 60, a 2 s delay: attack 6 s (an 8 s
     cycle) holds the earlier one's last 2 s too, (6 + 0.6 x 8) / 8 = x1.35; if it replaced, attack 10 s, x1.333 (a row)."""
@@ -111,6 +124,7 @@ def test_volatile_power_from_each_explosion_adds():
     assert "replaces the earlier one's (R35-8's other reading): x1.333 (attack 10 s" in notes[0]["basis"]
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_unstable_bond_joins_inner_turmoils_cycle():
     """MECH92 (MECHB44's routing): with Inner Turmoil, Unstable Bond's 3 Volatility a Persistent Reviving minion Killed
     adds to the cycle's rate at the build's death rate; without it, unstable_bond_model counts it alone (not here)."""

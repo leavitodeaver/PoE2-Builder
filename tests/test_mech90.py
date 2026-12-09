@@ -5,6 +5,13 @@ import pytest
 from builder.search import conditions
 
 
+@pytest.fixture
+def rules_05(monkeypatch):
+    """(R10 GEM77) The tests marked with it pin 0.5's Volatility; PoE2 1.0 removes the buff (1.0.0 line 555;
+    models.volatility_gone_10, tests/test_gem77.py)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 @pytest.fixture(scope="module")
 def engine():
     import faulthandler
@@ -173,6 +180,7 @@ def test_engineered_blaze_counts_the_ignited_boss():
     assert models.engineered_blaze_mods(line, 0.0)[0] == [] and models.engineered_blaze_mods([], 1.0) == ([], [])
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_inner_turmoil_plays_the_volatility_cycle_only_when_it_pays():
     """MECH90 (an UNDERCOUNT: PoB reads no Volatility): attack T s, stop 4 s so it explodes, 10 s of Volatile Power."""
     from builder.search import models
@@ -230,6 +238,7 @@ def test_idol_of_egrin_curse_zone_delay_is_curse_delay(engine):
     assert got["supported"] and got["parsed"][0]["name"] == "CurseDelay" and got["parsed"][0]["value"] == -20
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_growing_peril_and_precise_volatility_on_the_cycle():
     """The manager, 16:20: Growing Peril on the Volatility held (the cap all fight when not played), Precise Volatility
     on the powered share."""

@@ -10,6 +10,13 @@ from builder.search import recovery
 from builder.search.recovery import Income
 
 
+@pytest.fixture
+def rules_05(monkeypatch):
+    """(R10 GEM77) The tests marked with it pin 0.5's Volatility; PoE2 1.0 removes the buff (1.0.0 line 555;
+    models.volatility_gone_10, tests/test_gem77.py)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 def test_on_kill_reads_pobs_amount_at_the_bosss_add_kills():
     income = Income()
     stats = {"LifeOnKill": 120, "ManaOnKill": 40, "Life": 3000, "Mana": 1000}
@@ -3081,6 +3088,7 @@ def test_natures_archon_uptime_cycles_at_the_builds_overgrows():
     assert models.natures_archon_uptime([], 1.0) == (0.0, "")
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_volatility_when_stunned_feeds_inner_turmoils_cycle_and_delays_its_explosion():
     """MECHC44 (MECH91's routed item): "50% chance to gain Volatility when you are Stunned" at the boss's Light Stuns on you
     adds to Inner Turmoil's gain rate, and each gain resets the explosion timer, so the stop lasts (e^(gD) - 1) / g."""

@@ -50,3 +50,34 @@ def test_0_5_rules_keep_0_5s_offers(monkeypatch):
     ctx = _ctx()
     assert {"Volatility", "Bleed IV", "Bounty II", "Refutation"} <= set(ctx.gems)
     assert set(LEAGUE_GEMS) <= set(ctx.gems)
+
+
+TURMOIL = ["Gain 1 Volatility on inflicting an Elemental Ailment", "Take no Damage from Volatility"]
+FOUR = {"Speed": 4.0, "HitChance": 100.0, "IgniteChancePerHit": 100.0, "Life": 3000}
+
+
+def test_1_0_rules_remove_the_volatility_buff_with_a_labelled_row(monkeypatch):
+    """1.0.0 line 555: "The Volatility buff is no longer obtainable. All sources of it have been removed": an imported
+    build still carrying Inner Turmoil, a Volatility-on-Crit / on-Kill line or the support gets a labelled +0 row (no
+    Volatile Power, no explosion), never a silent drop; a build with no source gets nothing."""
+    from builder.search import models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.volatility_model(TURMOIL + ["Gain 1% of Damage as Extra Chaos Damage"], FOUR)
+    assert mods == [] and len(notes) == 1 and notes[0]["value"] == "+0"
+    assert "removed in 1.0" in notes[0]["label"] and "Inner Turmoil" not in notes[0]["basis"]
+    assert "Gain 1 Volatility on inflicting an Elemental Ailment" in notes[0]["basis"]
+    mods, notes = models.volatility_model([], FOUR, support_crit=100.0)
+    assert mods == [] and "the Volatility support" in notes[0]["basis"]
+    mods, notes = models.volatility_model(["40% chance to gain Volatility on Kill"], FOUR, kills=(1.0, 1.0, "test"))
+    assert mods == [] and notes[0]["value"] == "+0"
+    assert models.volatility_model(["Gain 1% of Damage as Extra Chaos Damage"], FOUR) == ([], [])
+
+
+def test_0_5_rules_keep_the_volatility_cycle(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.volatility_gone_10(TURMOIL) is None
+    mods, notes = models.volatility_model(TURMOIL + ["Gain 1% of Damage as Extra Chaos Damage"], FOUR)
+    assert notes and all("removed in 1.0" not in n["label"] for n in notes)

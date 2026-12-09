@@ -3,6 +3,13 @@
 import pytest
 
 
+@pytest.fixture
+def rules_05(monkeypatch):
+    """(R10 GEM77) The tests marked with it pin 0.5's Volatility; PoE2 1.0 removes the buff (1.0.0 line 555;
+    models.volatility_gone_10, tests/test_gem77.py)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 def test_creeping_chill_reach_grows_to_the_boss():
     from builder.search import conditions as c
 
@@ -111,6 +118,7 @@ def test_creeping_chill_on_frost_wall_makes_chilled_ground_from_power_charges(en
     assert got[0] > 0.0 and "Creeping Chill on Frost Wall" in got[1]
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_calloused_marrow_raises_the_volatility_survival_cap():
     """MECH93: "40% reduced Damage taken from Volatility if you have at least 100 Tribute" (Calloused Marrow) after
     Armour: 10000 Armour, 5000 Life, one hit of 100 x k: 60 k^2 / (10 + k) <= 5000 -> 92 (58 without it); unreduced

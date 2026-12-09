@@ -23343,7 +23343,10 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
                      kills: tuple | None = None, deaths: tuple | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Inner Turmoil's Volatility played as a cycle (the note above); (MECH91) also Volatility on
     Critical Hit (support_crit: the main skill's Volatility support chance, %; the lines VOLATILITY_ON_CRIT); (MECH92)
-    Instability's regain and Volatility on Kill at `kills` (models.kill_rate's (enemies/s, all/s, how))."""
+    Instability's regain and Volatility on Kill at `kills` (models.kill_rate's (enemies/s, all/s, how)).
+    (R10 GEM77) Under the 1.0 rules: no Volatility at all (volatility_gone_10)."""
+    if (gone := volatility_gone_10(texts, support_crit)) is not None:
+        return gone
     stats = at_main_share(stats)  # (MECH93: the main skill's hits at its share of the fight, AT_MAIN_SHARE)
     inner = any(INNER_TURMOIL.match(t.strip()) for t in texts)
     on_crit = min(100.0, max(0.0, support_crit) + sum(float(m.group(1)) for t in texts
@@ -23522,6 +23525,36 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
         "play": (f"Attack {attack:g} s, then stop inflicting ailments for {explode:.3g} s so your Volatility explodes, and "
                  f"attack again inside the {VOLATILE_POWER_SECONDS:g} s of Volatile Power: without the pauses +0; with "
                  f"them x{value:.2f} damage")}]
+
+
+# (R10 GEM77) PoE2 1.0 removes the Volatility buff: 1.0.0 line 555, "The Volatility buff is no longer obtainable. All
+# sources of it have been removed, and support gems relating to it will be deleted upon logging in."; line 1371 (the
+# Volatility support deleted), 1205 (Catharsis deleted), 847 (Growing Peril now reads Capped Chaos Resistance, not
+# Volatility). (checked: the 1.0.0 notes' every "volatil" line; poe2db's Volatility page, 8 Dec, carries the same 1.0.0
+# rows; the 1.0 game files to confirm on 11 Dec: WAITS-1.0-DATA.) So under rules10.on() Volatility is neither gained nor
+# exploded: no Volatile Power, no Growing Peril / Precise Volatility per Volatility, no explosion damage to you, whatever
+# 0.5 line an imported build still carries (Inner Turmoil, Volatility on Crit / on Kill / when Stunned, Unstable Bond, the
+# support). The model shows a labelled 0 row when the build carries a 0.5 Volatility source, never a silent drop.
+
+
+def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[list[dict], list[dict]] | None:
+    """(R10 GEM77) None under 0.5's rules (the Volatility models run as before); under 1.0's, ([], notes): a labelled 0
+    row when the build carries a 0.5 Volatility source (Inner Turmoil, Volatility on Crit / Kill / Stun, Unstable
+    Bond, or the support's chance)."""
+    from builder import rules10
+
+    if not rules10.on():
+        return None
+    sources = (INNER_TURMOIL, VOLATILITY_ON_CRIT, VOLATILITY_ON_KILL, VOLATILITY_STUNNED, UNSTABLE_BOND)
+    carried = [t.strip() for t in texts if any(rx.match(t.strip()) for rx in sources)]
+    if support_crit > 0:
+        carried.append("the Volatility support")
+    if not carried:
+        return [], []
+    return [], [{"label": "Volatility (removed in 1.0)*", "value": "+0", "confidence": "HIGH",
+                 "basis": ("PoE2 1.0 removes the Volatility buff and all its sources (1.0.0 line 555; poe2db's 1.0 row "
+                           f"agrees): this build's {'; '.join(dict.fromkeys(carried))} gives none; POE2_RULES=0.5 "
+                           "scores it as 0.5 did")}]
 
 
 def volatility_on_kill_alone(texts: list[str], chance: float, killed: float, how: str,

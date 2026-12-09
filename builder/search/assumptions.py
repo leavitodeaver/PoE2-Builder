@@ -6178,7 +6178,9 @@ def stoicism_average(per_second: float, every: float) -> float:
 
 def volatility_support(build, main) -> float:
     """(MECH91) The main skill's Volatility support chance to gain Volatility on Critical Hit (%; 0 without it):
-    instability_on_critical_%_chance from the support, read only when the main group holds a gem named Volatility."""
+    instability_on_critical_%_chance from the support, read only when the main group holds a gem named Volatility.
+    (R10 GEM77) Under the 1.0 rules the support is deleted (1.0.0 line 1371) and its Volatility gone (line 555): the
+    chance is still read here so models.volatility_gone_10 can name the support in its 0 row."""
     group = build.main_group() if main is not None else None
     if not any(g.get("name") == "Volatility" and g.get("enabled", True) for g in (group or {}).get("gems") or []):
         return 0.0

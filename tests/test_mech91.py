@@ -3,6 +3,13 @@ for a condition not modelled); the Volatility cycle's choice weighing Growing Pe
 import pytest
 
 
+@pytest.fixture
+def rules_05(monkeypatch):
+    """(R10 GEM77) The tests marked with it pin 0.5's Volatility; PoE2 1.0 removes the buff (1.0.0 line 555;
+    models.volatility_gone_10, tests/test_gem77.py)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 @pytest.fixture(scope="module")
 def engine():
     import faulthandler
@@ -52,6 +59,7 @@ def test_saitha_unmodelled_condition_shows_both_readings():
     assert "x1.00 if the boss is always" in notes[0]["play"]
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_growing_peril_weighs_in_the_volatility_cycles_choice():
     """The brief (MECH91): Growing Peril on the Volatility held, weighed by the build's Chaos DoT share, can keep the
     build attacking without a break (the cap held all fight) where Volatile Power alone would play the cycle."""
@@ -79,6 +87,7 @@ def test_growing_peril_weighs_in_the_volatility_cycles_choice():
     assert models.chaos_dot_share({}) == 0.0
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_volatility_on_critical_hit_without_inner_turmoil():
     """MECH91: the Volatility support's Volatility on Critical Hit plays the cycle too; without "Take no Damage from
     Volatility" the explosion (100 Physical a Volatility) is capped at what Life + Energy Shield survives."""
@@ -112,6 +121,7 @@ def test_poison_duration_after_consuming_a_frenzy_charge():
     assert models.frenzy_poison_duration_mods([], (1.0, "x")) == ([], [])
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_volatility_taken_as_cold_raises_the_survival_cap():
     """Dream Fragments' "75% of Volatility Physical Damage Taken as Cold Damage" at 75% Cold resistance: 25 + 75 x 0.25
     = 43.75 a Volatility, so 5000 Life survives 114 (was 50)."""
