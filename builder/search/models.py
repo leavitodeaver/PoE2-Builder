@@ -4914,8 +4914,13 @@ def energy_k(kind: str, stats: dict) -> tuple[float, str]:
     if kind not in K_KINDS:
         return 1.0, ""
     if rules10.on():
-        return 1.0, ("no hidden Energy factor (1.0.0 line 1054: Cast on Critical's 'hidden multiplier' removed; line 867: "
-                     "threshold-share Energy 'now accurate to its description')")
+        words = ("no hidden Energy factor (1.0.0 line 1054: Cast on Critical's 'hidden multiplier' removed; line 867: "
+                 "threshold-share Energy 'now accurate to its description')")
+        if kind == "melee hit":  # (AUDIT65 A65-18: only Cast on Critical's multiplier is NAMED removed; RE-CHECK)
+            level, _ = energy_level(stats)
+            words += (f"; row, if Spell on Hit's hidden factor survived 1.0: x{min(energy_k_h2(level), K_CAP):.2f} "
+                      "(min(H2, 2.5); LOW, RE-CHECK at 1.0)")
+        return 1.0, words
     level, where = energy_level(stats)
     k = energy_k_reading(level)
     h2 = energy_k_h2(level)
@@ -15740,11 +15745,12 @@ def eye_of_winter_1_0_mods(main: Skill | None) -> tuple[list[dict], list[dict]]:
         return [], []
     return [raw_mod("Damage", "MORE", 100 * (EYE_DAMAGE_1_0 - 1), main.name, tag="EyeOfWinter10")], [{
         "label": f"{main.name}: 1.0's lower damage*",
-        "value": f"x{EYE_DAMAGE_1_0:.3f} damage", "confidence": "HIGH",
+        "value": f"x{EYE_DAMAGE_1_0:.3f} damage", "confidence": "MEDIUM",
         "basis": ("1.0.0 line 935: 22-32 Cold at gem level 20 (was 40-59), 20 shards a second (was 30), 400% more first "
-                  "hit (was 900%); PoB's gem data is still 0.5's, so the notes' numbers apply (at level 20's ratio; "
-                  "level 13's is within 1%). Its 2 s cast (was 1.4 s) is the one 1.0 cast-time table's "
-                  "(models.CAST_TIME_10, MECHBC1), not cut here")}]
+                  "hit (was 900%); PoB's gem data is still 0.5's, so the notes' numbers apply (at level 20's ratio, "
+                  "every level: level 13's is within 1%, 21+ not given; MEDIUM). As a Damage MORE it also cuts flat "
+                  "added damage that isn't the gem's base (UNVERIFIED whether a build carries any). Its 2 s cast (was "
+                  "1.4 s) is the one 1.0 cast-time table's (models.CAST_TIME_10, MECHBC1), not cut here")}]
 
 
 def eye_of_winter_model(main: Skill | None, stats: dict, own: float = 0.0,
@@ -17073,7 +17079,9 @@ EARTHQUAKE_ENTRY = "model-gem38-earthquake-patch-limit"
 # (skill_jagged_ground_base_duration_ms 4000: the 1.0 base, UNVERIFIED, provisional until the 11 Dec export), never the
 # Jagged Ground duration lines (MECH-A's JAGGED_GROUND_SECONDS: 1.0's Jagged Ground I 8 s must not reach it) nor
 # Overabundance's less duration; the "patches can't overlap" row goes (they may now stack at one spot, so the Limit /
-# fuse cap holds there too). The 100% magnitude: the bridge's mute already takes PoB's Damage MORE out (moot in 1.0
+# fuse cap holds there too). The 100% magnitude: the bridge's mute already takes PoB's Damage MORE out (checked, MECHBB3
+# for AUDIT65 A65-54: engine/bridge.lua's GEM45 table mutes jagged_ground_effect_+% on EarthquakePlayer, the stat PoB's
+# act_str.lua maps to Damage MORE) (moot in 1.0
 # data). Its attack time change (100% of base, + 0.2 s Added Attack Time) is the Added Attack Time row's (852).
 # (R10 MECHBB3; RESEARCH101 R101-48, MEDIUM-LOW) the base detonation stays 4 s and the build's DETONATION-time modifiers
 # scale it: 0.5's data gives Earthquake no DetonatesAfterTime type (no PoB DetonationTime), so the fuse is 4 s x the
@@ -49485,7 +49493,7 @@ def grim_pillars_1_0_mods(name: str, scored: str | None, made: float, group: int
     mods = in_group([raw_mod("Damage", "MORE", 100 * (damage - 1), name, tag="GrimPillars10")], group, {name})
     return mods, [{
         "label": f"{name}: 1.0's lower damage*", "value": f"x{damage:.3f} damage",
-        "confidence": "HIGH",
+        "confidence": "MEDIUM",  # (level 20's ratio at every level; flat added damage cut too: AUDIT65 A65-52's NITs)
         "basis": (f"1.0.0 line 1042: the {scored} set's base damage x{damage:.3f} at gem level 20 (Eruption 74-111, was "
                   "99-149; Explosion 128-191, was 159-239), 5 spears a cast (was 8); PoB's gem data is still 0.5's, so "
                   "the notes' numbers apply. Its 1 s cast (was 0.7 s) is the one 1.0 cast-time table's "

@@ -2953,7 +2953,9 @@ local function setImpale(env)
 		end
 	end
 	local critShare = math.min(num(output.CritChance or (type(output.MainHand) == "table" and output.MainHand.CritChance)), 100) / 100
-	if (os.getenv("POE2_RULES") or "1.0"):gsub("%s", "") ~= "0.5" then
+	-- (AUDIT65 A65-12 (b): REL1's one accessor rules10_on() once the train brings it; until then the env read it replaces)
+	if (type(rules10_on) == "function" and rules10_on())
+			or (type(rules10_on) ~= "function" and (os.getenv("POE2_RULES") or "1.0"):gsub("%s", "") ~= "0.5") then
 		-- (R10 MECHBB1, 1.0.0 line 565: "Hits that can inflict Impale are now always prevented from extracting Impale";
 		-- Dreadfist's "Critical Hits cannot Extract Impale" became "an automatic consequence" of its crit Impale line.
 		-- Read per hit kind: a non-critical hit with any Impale chance, a critical hit with any crit Impale chance, can't
