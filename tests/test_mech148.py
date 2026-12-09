@@ -49,3 +49,59 @@ def test_854_flame_breaths_cooldown_starts_with_the_breath(rules10):
 def test_854_flame_breath_05(rules05):
     channel, gap, _ = conditions.flame_breath_cycle(4.0, 10.0, 2.0, None)
     assert channel == 4.0 and gap == pytest.approx(6.0)
+
+
+def test_787_the_unravellings_fixed_options_give_chaos_the_ailment_all_fight(rules10):
+    mods, notes = conditions.unravelling_10_mods([
+        "Your Chaos Damage also contributes to Freeze Buildup", "Grants Unravelling", "Something else"])
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("ChaosCanFreeze", "FLAG", 1)]
+    assert notes[0]["value"] == "all fight"
+    for text, flag in (("Your Chaos Damage also contributes to Flammability and Ignite Magnitudes.", "ChaosCanIgnite"),
+                       ("Your Chaos Damage also contributes to Shock Chance", "ChaosCanShock"),
+                       ("your chaos damage also contributes to freeze build-up", "ChaosCanFreeze")):
+        assert [m["name"] for m in conditions.unravelling_10_mods([text])[0]] == [flag]
+    # The random option alone stays the old box reader's (a third each); nothing here.
+    assert conditions.unravelling_10_mods(["Grants Unravelling"]) == ([], [])
+
+
+def test_787_05(rules05):
+    assert conditions.unravelling_10_mods(["Your Chaos Damage also contributes to Shock Chance"]) == ([], [])
+
+
+@pytest.fixture(scope="module")
+def engine():
+    import faulthandler
+
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def test_pob_lets_chaos_ignite_with_the_unravelling_flammability_option(engine):
+    """1.0.0 line 789 on real PoB: Essence Drain's Chaos hit Ignites the boss only with the option's ChaosCanIgnite."""
+    import os
+
+    from builder.search import models
+
+    os.environ["POE2_RULES"] = "1.0"
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Essence Drain", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                fields=[])
+    try:
+        engine.call("setAssumptions", mods=[], fields=[])
+        base = engine.call("stats", fields=["IgniteDPS", "TotalDPS"])
+        mods = conditions.unravelling_10_mods(["Your Chaos Damage also contributes to Flammability and Ignite "
+                                               "Magnitudes"])[0]
+        engine.call("setAssumptions", mods=mods, fields=[])
+        up = engine.call("stats", fields=["IgniteDPS", "TotalDPS"])
+        print("PROBE unravelling", base, up)
+        assert not models.number(base.get("IgniteDPS")) and models.number(up.get("IgniteDPS")) > 0
+        assert models.number(up["TotalDPS"]) == pytest.approx(models.number(base["TotalDPS"]))
+    finally:
+        engine.call("setAssumptions", mods=[], fields=[])
+        os.environ.pop("POE2_RULES", None)

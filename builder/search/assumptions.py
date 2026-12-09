@@ -8398,6 +8398,8 @@ class Assumptions:
                 texts, models.number(build.call("getConfig")["input"].get("multiplierWitheredStackCount")),
                 bool(conditions_mod.minion_wither_magnitude(texts, name or "", wd_gems)[0]))
             hand_mods, hand_notes = hand_mods + wd_mods, hand_notes + wd_notes
+            unr_mods, unr_notes = conditions_mod.unravelling_10_mods(texts)  # (R10 MECH148, lines 787-790)
+            hand_mods, hand_notes = hand_mods + unr_mods, hand_notes + unr_notes
         all_groups = build.groups()  # (MECH87: Styrn's Ferocity's Crush at its uptime, conditions_mod.styrn_crush)
         styrn = [g["index"] for g in all_groups if any(n.get("name") == conditions_mod.STYRNS_FEROCITY
                                                        for n in g.get("gems") or [])]

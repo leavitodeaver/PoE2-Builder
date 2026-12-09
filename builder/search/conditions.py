@@ -12249,6 +12249,44 @@ def _unravelling(element: str) -> Callable[[list[str], dict], tuple[object, str]
     return value
 
 
+# The Unravelling under 1.0 (R10 MECH148; 1.0.0 lines 787-790, an UNDERCOUNT): "now requires Waking Dream, and is now a
+# multi-choice Passive with 4 options available. One of these options grants the previous benefits from Unravelling,
+# with the other 3 being: Your Chaos Damage also contributes to Freeze Buildup. / ... to Flammability and Ignite
+# Magnitudes. / ... to Shock Chance." The first option keeps the random rotation above (UNRAVEL_LINE, a third each). Each
+# of the other three gives Chaos that element's ailment ALL fight: PoB's own flags (ChaosCanFreeze / ChaosCanIgnite /
+# ChaosCanShock, the ones CalcPerform 771-774 sets for Unravelling) as raw FLAG mods, since the vendored PoB parses none
+# of the three texts (checked: ModParser's "contributes to" patterns, only "chaos damage from hits also contributes to
+# shock chance" and other elements' lines; a 1.0 PoB that parses them sets the same flag: a flag doesn't stack). Which
+# option a build takes and the Waking Dream requirement are the tree's (TREE1). The regexes take "Enemy" / "Target"-free
+# wording as given, "Magnitude(s)", "Build-up" too, and the trailing full stop (the notes' text, provisional until the
+# 1.0 tree export: RE-CHECK).
+UNRAVEL_FIXED_10 = re.compile(r"^your chaos damage also contributes to (freeze build-?up|flammability and ignite "
+                              r"magnitudes?|shock chance)\.?$", re.I)
+UNRAVEL_FIXED_FLAGS = {"freeze": "ChaosCanFreeze", "flammability": "ChaosCanIgnite", "shock": "ChaosCanShock"}
+
+
+def unravelling_10_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): The Unravelling's three 1.0 fixed options (note above): Chaos damage builds that element's ailment
+    all fight. Nothing under 0.5 or without such a line."""
+    if not rules10.on():
+        return [], []
+    mods, notes, seen = [], [], set()
+    for text in texts:
+        if not (found := UNRAVEL_FIXED_10.match(text.strip())):
+            continue
+        flag = UNRAVEL_FIXED_FLAGS[found.group(1).split()[0].lower()]
+        if flag in seen:
+            continue
+        seen.add(flag)
+        mods.append(models.raw_mod(flag, "FLAG", 1))
+        notes.append({"label": f"The Unravelling: Chaos damage also builds {found.group(1)}*", "value": "all fight",
+                      "confidence": "MEDIUM",
+                      "basis": ("1.0.0 lines 787-790: one of The Unravelling's four options; Chaos damage counts toward "
+                                f"{found.group(1)} all fight (PoB's {flag}), where the random option gives each element a "
+                                "third of the fight (the option's text from the notes: RE-CHECK at the 1.0 tree export)")})
+    return mods, notes
+
+
 # Emergent Instinct (MECH90; the coverage audit's never-on row "Condition:Maimed (nothing sets it)", MECH89's Handover
 # step 3): the helmet rune's "Targets that are Blinded, Maimed, and Bleeding cannot Evade your Hits". PoB parses it
 # (ModParser 2884) to the enemy's CannotEvade under all three of its conditions, and its boxes (conditionEnemyBlinded /
