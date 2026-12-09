@@ -99,6 +99,44 @@ def test_empires_grasp_loses_its_global_physical_line_at_1_0(monkeypatch):
     assert "Smoke Cloud" in rows["Gloomform"]["raw"]
 
 
+# --- Row 122 batch A: reworked uniques whose damage lines 1.0 cuts (1.0.0 lines 265-501) ---------------------------------
+CUTS_1_0 = {  # name: (a 0.5 line gone at 1.0, a 1.0 line in its place or None)
+    "Rondel of Fragility": ("(30-50)% increased Damage", "(20-30)% increased Damage"),
+    "Seed of Cataclysm": ("(30-50)% increased Critical Hit Chance for Spells", "(25-40)% increased Critical Hit Chance for Spells"),
+    "Tangletongue": ("+(5-8)% to Critical Hit Chance", "+(4-6)% to Critical Hit Chance"),
+    "The Ordained": ("(150-250)% increased Physical Damage", "(100-150)% increased Physical Damage"),
+    "Rathpith Globe": ("{variant:2}Non-Channelling Spells have 3% increased", "{variant:2}Non-Channelling Spells have 1% increased"),
+    "Nightscale": ("Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently", "(30-40)% increased Critical Hit Chance"),
+    "Powertread": ("12% increased Critical Damage Bonus per Power Charge", None),
+    "Idle Hands": ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana"),
+    "Carnage Heart": ("(25-50)% increased Damage while Leeching", "50% increased Damage while Leeching"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CUTS_1_0))
+def test_reworked_uniques_offer_their_1_0_cuts_under_1_0_only(name, monkeypatch):
+    old, new = CUTS_1_0[name]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    assert old not in raw10 and (new is None or new in raw10)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    assert old in raw05
+
+
+def test_the_1_0_texts_reach_game_data(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    from builder.data import GameData
+    try:
+        data = GameData()
+        uniques = data.uniques
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    raws = {u["name"]: u["raw"] for u in uniques if u["name"] in CUTS_1_0}
+    assert set(raws) == set(CUTS_1_0)
+    assert "(100-150)% increased Physical Damage" in raws["The Ordained"]
+
+
 # --- New 1.0 uniques with a poe2db 1.0 card (1.0.0 lines 142-188) ------------------------------------------------------
 NEW_WITH_TEXT = {"Elysium", "Hand of Weeping Black", "Kaom's Roots", "Siegebreaker", "The Leviathan", "The Wanderer",
                  "Winter's Bite", "Redbeak"}

@@ -11,7 +11,9 @@ import pytest
 from builder.data import DATA_ROOT, GameData, tool_uniques, tool_uniques_for_rules
 
 REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr",
-            "Empire's Grasp", "Gloomform"}  # (COV75: 1.0 texts, raw_1_0)
+            "Empire's Grasp", "Gloomform",  # (COV75: 1.0 texts, raw_1_0)
+            "Rondel of Fragility", "Seed of Cataclysm", "Tangletongue", "The Ordained", "Rathpith Globe", "Nightscale",
+            "Powertread", "Idle Hands", "Carnage Heart"}  # (COV75 row 122: 1.0 cuts to damage lines)
 
 
 def pob_export() -> dict[str, str]:
