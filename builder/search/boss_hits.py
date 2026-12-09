@@ -1152,8 +1152,11 @@ def bleeding_on_you(texts: list[str], stats: dict) -> tuple[float, str]:
 #   Flammability (ignite_chance), Fire hits only (no Fire, no magnitude). Counted: the Ignited share WITH the line less the
 #   share without it (the boss's own Ignites on you aren't scored for any build yet: an UNDERCOUNT named in the note), as
 #   Fire damage taken a second on PoB (Ignite doesn't bypass Energy Shield).
-# - Shock: "20% increased damage", "4 seconds on players"; its magnitude doesn't depend on the hit, so with an explicit
-#   chance every landed hit may Shock (UNVERIFIED; the Lightning-hits-only reading a row), Lightning hits adding their
+# - Shock: "20% increased damage", "4 seconds on players". (MECHD26; RESEARCH101 R101-5, MEDIUM-HIGH, research/
+#   mechd25-open-readings-r101.md) the flat chance applies only to hits that CAN Shock: Lightning damage (KeywordPopups
+#   Shock: Lightning contributes), or a monster carrying all_damage_can_shock (the game's separate *_damage_can_shock
+#   family; no boss preset here carries it: not read). Headline: the boss's Lightning hits only; row: every landed hit
+#   (the OVER side of the downside; MECHD25's headline before). Lightning hits adding their
 #   own chance (1% per 4% of your Ailment Threshold, ailment_rate's). Counted: the Shocked share with the line less the
 #   share without it, x 20% x your "effect of Shock on you" (PoB's SelfShockEffect), as DamageTaken INC (the boss's own
 #   Shocks on you aren't scored for any build yet: an UNDERCOUNT named in the note).
@@ -1258,20 +1261,20 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
         without = up(land * lightning * own * avoid("Shock"), length)
         every_hit = up(land * (lightning * min(1.0, own + x) + (1 - lightning) * x) * avoid("Shock"), length)
         lightning_only = up(land * lightning * min(1.0, own + x) * avoid("Shock"), length)
-        shock = 20.0 * effect * (every_hit - without)
+        shock = 20.0 * effect * (lightning_only - without)  # (MECHD26, R101-5: Lightning hits only)
         notes.append({"label": "More often Shocked (your item's downside)*",
-                      "value": (f"{shock:.1f}% increased damage taken on average (Shocked {every_hit:.0%} of the fight, "
+                      "value": (f"{shock:.1f}% increased damage taken on average (Shocked {lightning_only:.0%} of the fight, "
                                 f"{without:.0%} without it)"),
-                      "basis": (f"+{x:.0%} chance to be Shocked on each of the boss's {land:.2f} landed hits/s (the "
-                                f"defence cadence; every hit, as Shock's magnitude doesn't depend on the hit: open; KeywordPopups Shock says Lightning Hit damage adds to the chance and names no rule for a flat chance on other hits; chance_to_be_shocked_%'s text is '{0:+d}% chance to be Shocked', no damage type: MECHD25), "
-                                f"its Lightning hits ({lightning:.0%}) adding their own {own:.0%} (1% per 4% of your "
+                      "basis": (f"+{x:.0%} chance to be Shocked added to each of the boss's Lightning hits "
+                                f"({lightning:.0%} of its {land:.2f} landed hits/s, the defence cadence; only hits that can "
+                                f"Shock: RESEARCH101 R101-5, MEDIUM-HIGH) over their own {own:.0%} (1% per 4% of your "
                                 f"Ailment Threshold), x {avoid('Shock'):.0%} not avoided, {length:g} s each: Shocked "
-                                f"{every_hit:.0%} of the fight instead of {without:.0%}; 20% increased damage taken x "
-                                f"{effect:.0%} (your effect of Shock on you) for the extra share = {shock:.1f}%. Lightning "
-                                f"hits only: Shocked {lightning_only:.0%}, "
-                                f"{20.0 * effect * (lightning_only - without):.1f}%. The boss's own Shocks on you are "
+                                f"{lightning_only:.0%} of the fight instead of {without:.0%}; 20% increased damage taken x "
+                                f"{effect:.0%} (your effect of Shock on you) for the extra share = {shock:.1f}%. Row, every "
+                                f"landed hit rolling it: Shocked {every_hit:.0%}, "
+                                f"{20.0 * effect * (every_hit - without):.1f}%. The boss's own Shocks on you are "
                                 "counted for every build beside it (boss_ailments_on_you); without the line: 0"),
-                      "confidence": "MEDIUM-LOW (the chance read as flat; every hit UNVERIFIED)"})
+                      "confidence": "MEDIUM-LOW (the chance read as flat; Lightning hits only MEDIUM-HIGH, R101-5)"})
     return poison, ignite, shock, notes
 
 

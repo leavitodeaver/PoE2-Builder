@@ -45,3 +45,17 @@ def test_multi_element_consumers_take_what_the_single_ones_leave(monkeypatch):
 def test_no_elemental_consumer_no_competition(monkeypatch):
     c = _cond(monkeypatch, ["Skyfall"], "Skyfall", {}, {})
     assert c.verisium_shortfall([], {"Speed": 3.0}) == (0.0, "")
+
+
+def test_a_flat_chance_to_be_shocked_rolls_on_lightning_hits_only():
+    """RESEARCH101 R101-5 (MEDIUM-HIGH): "+X% chance to be Shocked" applies only to hits that can Shock (Lightning); every
+    landed hit is the row (MECHD25's headline before: an OVERCOUNT of the downside)."""
+    from builder.search import boss_hits
+
+    base = {"enemySkillTime": 1.0, "Life": 4000.0, "AilmentThreshold": 4000.0, "LightningTakenHit": 1000.0}
+    ash = boss_hits.self_ailments(["+50% chance to be Shocked"], {**base, "_boss": "Arbiter of Ash"})
+    assert ash[2] == 0.0 or boss_hits.type_shares("Arbiter of Ash").get("Lightning", 0.0) > 0
+    divinity = boss_hits.self_ailments(["+50% chance to be Shocked"], {**base, "_boss": "Arbiter of Divinity"})
+    note = divinity[3][0]
+    assert divinity[2] > 0 and "R101-5" in note["basis"] and "Row, every landed hit" in note["basis"]
+    assert "+0%" not in note["basis"]
