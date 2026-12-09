@@ -61,3 +61,20 @@ def test_knockback_walk_back_on_a_real_melee_build(engine):
                                          ["20% chance to Knock Enemies Back with Hits at Close Range"], stats)
     assert mods and mods[0]["value"] < 0 and notes[0]["entry"] == models.KNOCKBACK_ENTRY
     print(f"COV78 Boneshatter: {notes[0]['value']} ({notes[0]['basis'][:160]})")
+
+
+def test_a_maimed_boss_is_slowed_in_pob(engine):
+    """(COV78, R101-80: Maimed counts as Slowed) PoB's CalcSetup 70 gives a Maimed enemy MovementSpeed INC -30, and
+    CalcPerform 847-856 turns a negative MovementSpeed into Condition:Slowed: ticking the Maimed box alone lengthens a
+    Poison by "N% increased Duration of Poisons you inflict against Slowed Enemies"."""
+    raw = ("Rarity: Rare\nCOV78 Test\nGold Amulet\n"
+           "20% chance to Poison on Hit\n40% increased Duration of Poisons you inflict against Slowed Enemies\n")
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw=raw)
+    engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+    off = engine.call("setConfig", vars={"conditionEnemyMaimed": False}, fields=["PoisonDuration"])["stats"]
+    on = engine.call("setConfig", vars={"conditionEnemyMaimed": True}, fields=["PoisonDuration"])["stats"]
+    print("COV78 Maimed -> Slowed:", off, on)
+    assert models.number(off.get("PoisonDuration")) > 0
+    assert models.number(on.get("PoisonDuration")) == pytest.approx(1.4 * models.number(off.get("PoisonDuration")), rel=0.02)
