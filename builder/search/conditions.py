@@ -14316,8 +14316,9 @@ def _non_crit_recently(lines: list[str], stats: dict) -> tuple[object, str]:
 # "if you've gained a Power Charge Recently" (MECH86; the manager's 22:55 routing of COV40's row, 12.0: PoB's
 # Condition:GainedPowerChargeRecently, ConfigOptions 1316's box, which nothing set: an UNDERCOUNT). From the build's own
 # Power Charge gains a second (the charge model's _charge_rate over every line, MECH-C's: the boss's events, crits,
-# kills, uses), each gain an event (MEDIUM: whether a gain at the maximum, which only refreshes them, counts as
-# "gained" is UNVERIFIED; taken to count, as the game refreshes the charges then), at random in time: the share of the
+# kills, uses), each gain an event (MEDIUM: a gain at the maximum counts as "gained"; MECHD28 looked: KeywordPopups
+# Charges, "Charges last for 15 seconds by default, refreshing whenever you gain another charge of the same type",
+# calls that a gain; no line says it isn't one), at random in time: the share of the
 # fight with one in the last 4 s (KeywordPopups Recently), 1 - e^(-4 x gains). No source: off.
 GAINED_POWER_RECENTLY = re.compile(r"\bgained a power charge recently\b", re.I)
 GAINED_CHARGE_CONDITION = re.compile(r"\b(?:you've|you have|you haven't|you have not)\s+gained an? \w+ charge\b", re.I)
