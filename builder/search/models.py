@@ -1474,8 +1474,10 @@ def demise_detonations(arsonist: Skill) -> tuple[float, str]:
 
 
 def demise_most(arsonist: Skill) -> float:
-    """(MECHB68) The most Explosive Demise presses a second: on its cooldown, its cast a floor (no chosen rate)."""
-    return 1.0 / max(EXPLOSIVE_DEMISE_COOLDOWN / (arsonist.cooldown_recovery or 1.0), EXPLOSIVE_DEMISE_CAST)
+    """(MECHB68) The most Explosive Demise presses a second: on its cooldown, its cast a floor (no chosen rate);
+    (MECHD28, R102-8) with several Arsonists, each on its own cooldown, at most one press per your 0.6 s Command."""
+    plain = replace(arsonist, summon={k: v for k, v in (arsonist.summon or {}).items() if k != "pressRate"})
+    return command_rate(plain, "Skeletal Arsonist", EXPLOSIVE_DEMISE_COOLDOWN, EXPLOSIVE_DEMISE_CAST)[0]
 SACRIFICE = "Sacrifice"
 ARSONIST = "Skeletal Arsonist Minion"
 MINION_PACT_STAT = "support_minion_pact_user_life_%_removed_from_nearby_minion"
@@ -1917,14 +1919,16 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
     arsonist = next((s for s in skills if s.name == ARSONIST), None)
     held = ""
     if arsonist is not None and count > number(arsonist.summon.get("limit")):
-        every = command_every(arsonist, EXPLOSIVE_DEMISE_COOLDOWN, EXPLOSIVE_DEMISE_CAST)
+        pressed, _, press_how = command_rate(arsonist, "Skeletal Arsonist", EXPLOSIVE_DEMISE_COOLDOWN,
+                                             EXPLOSIVE_DEMISE_CAST)  # (MECHD28, R102-8: several Arsonists in turn)
+        every = 1 / pressed if pressed > 0 else math.inf
         chosen = (arsonist.summon or {}).get("pressRate") is not None
         if every < math.inf:
             kills += 1 / every
             parts.append(f"Explosive Demise (your Skeletal Arsonists' Command) detonates one of your other minions every "
                          f"{every:.2f} s ("
                          + ("pressed at the rate the build's DPS is highest at, MECHB68; " if chosen else "")
-                         + f"at most once per its {EXPLOSIVE_DEMISE_COOLDOWN:g} s cooldown over Cooldown Recovery, its "
+                         + f"at most {press_how} on each Arsonist's {EXPLOSIVE_DEMISE_COOLDOWN:g} s cooldown over Cooldown Recovery, its "
                            f"{EXPLOSIVE_DEMISE_CAST:g} s cast a floor; that one is below its Life threshold when the "
                            "Command comes up is assumed, LOW)")
         else:
@@ -2384,16 +2388,20 @@ def command_rate(skill: Skill, minion: str, cooldown: float, cast: float,
     """(MECHD28, R102-8) (presses a second, the one-per-cooldown rate, how) for one Command of `skill`'s minions:
     command_every's rate per minion, times the minions of the kind ready in turn, at most one press per the player's
     Command use time; a chosen press rate (summon pressRate) or one minion: command_every's alone."""
-    every = command_every(skill, cooldown, cast)
-    if every == math.inf:
-        return 0.0, 0.0, "not pressed"
+    every = max(cooldown / (skill.cooldown_recovery or 1.0), cast)
     one = 1.0 / every
     several = COMMAND_SEVERAL if several is None else several
     k = max(1, int(number((skill.summon or {}).get("limit")) or 1))
-    if not several or k <= 1 or (skill.summon or {}).get("pressRate") is not None:
-        return one, one, f"every {every:.3g} s"
     player = PLAYER_COMMAND_CAST.get(minion, cast)
-    rate = max(one, min(k * one, 1.0 / player))
+    rate = max(one, min(k * one, 1.0 / player)) if several and k > 1 else one
+    press = (skill.summon or {}).get("pressRate")
+    if press is not None:  # (MECHB68's chosen rate, at most the most the minions allow)
+        press = number(press)
+        if press <= 0:
+            return 0.0, 0.0, "not pressed"
+        rate, one = min(rate, press), min(one, press)
+    if rate <= one + 1e-12:
+        return one, one, f"every {1.0 / one:.3g} s"
     return rate, one, (f"{rate:.3g}/s ({k} minions each every {every:.3g} s, one ready minion a press, at most one press "
                        f"per your {player:g} s Command: R102-8; one a cooldown: every {every:.3g} s)")
 

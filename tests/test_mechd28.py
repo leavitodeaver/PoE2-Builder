@@ -30,3 +30,15 @@ def test_a_command_press_goes_to_a_ready_minion_of_the_kind():
     # (a chosen press rate keeps command_every's)
     chosen = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 4, "persistent": True, "pressRate": 0.1})
     assert models.command_uses([chosen])[0] == pytest.approx(0.1)
+
+
+def test_several_arsonists_detonate_in_turn():
+    """R102-8 for Explosive Demise: 3 Arsonists on a 3 s cooldown give 1 press a second (the player's 0.6 s Command
+    allows 1.67); one Arsonist one a cooldown; a chosen rate under the most is kept."""
+    three = models.Skill(models.ARSONIST, summon={"limit": 3, "duration": 0, "persistent": True, "undead": True})
+    assert models.demise_most(three) == pytest.approx(1.0)
+    one = models.Skill(models.ARSONIST, summon={"limit": 1, "duration": 0, "persistent": True, "undead": True})
+    assert models.demise_most(one) == pytest.approx(1 / 3)
+    chosen = models.Skill(models.ARSONIST, summon={**three.summon, "pressRate": 0.8})
+    assert models.command_rate(chosen, "Skeletal Arsonist", models.EXPLOSIVE_DEMISE_COOLDOWN,
+                               models.EXPLOSIVE_DEMISE_CAST)[0] == pytest.approx(0.8)
