@@ -1132,9 +1132,9 @@ def test_every_meta_gem_in_the_game_files_is_handled_or_says_why():
 
 
 def test_spell_totems_up_follow_the_charges_the_build_makes(monkeypatch):
-    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules' 10% a Power Charge; 1.0's in test_mechb118)
     """Slice 5: Spell Totem's main spell. 3 charges per totem, 8 s each (+20% per Endurance Charge), 10% more damage per
     Power Charge, 1/2/3 totems at gem levels 1/14/23 (game files). The totem's hits make no charges (assumed)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules' 10% a Power Charge; 1.0's in test_mechb118)
     totem = models.Skill("Spell Totem", group=1)
     fireball = models.Skill("Fireball", group=1, spell=True, cast_time=0.75)
     skills = [totem, fireball]
@@ -4686,10 +4686,10 @@ def test_ancestral_boost_sources_combine_as_one_boost_per_slam_at_the_lower_read
 
 
 def test_ancestral_cry_boosts_every_slam_while_embodying_kaom_at_its_glory_uptime(monkeypatch):
-    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 Strike reading; 1.0's Ancestors in test_mechb118)
     """MECHB29 (GEM8, probe POE2T1162: PoB counts nothing): while embodying Kaom every Melee Slam / Strike is
     Ancestrally Boosted; the uptime is the uses Ancestral Cry's Glory pays for x its duration, its casts cost the main
     skill; no Glory, 0; with Ancestral Empowerment's every second Slam the rest of the fight keeps its half."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 Strike reading; 1.0's Ancestors in test_mechb118)
     assert models.kaom_uptime(0.0, 8.0, 0.8, "0.00 ignites/s x 20, never")[0] == 0.0
     up, busy, how = models.kaom_uptime(0.05, 8.0, 0.8, "glory")
     assert up == pytest.approx(0.4) and busy == pytest.approx(0.04) and "40%" in how

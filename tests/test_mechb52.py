@@ -69,9 +69,9 @@ def test_vivid_stampede_runs_at_the_wisps_the_build_makes():
 
 
 def test_primal_bounty_adds_projectiles_only_where_they_hit_one_boss(monkeypatch):
-    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's Extra Cold in test_mechb118)
     """R42-15: a feather every 4 s (50% faster with The Mhacha's Gift) Empowers that share of the main skill's uses with
     +2 Projectiles; counted on a shotgun skill (its fragments Merge), 0 with a row elsewhere."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's Extra Cold in test_mechb118)
     lines = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3", "Gain Owl Feathers 50% faster"]
     frag = models.Skill("Fragmentation Rounds", 1, attack=True)
     mods, notes = models.primal_bounty_model(frag, {"Projectile"}, lines, 1.5, 10)
@@ -147,9 +147,9 @@ def test_plasma_blasts_use_is_its_full_charge_plus_its_firing():
 
 
 def test_skittering_stones_come_only_from_add_kills(monkeypatch):
-    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's formations in test_mechb118)
     """GEM32 via the manager 17:20: a stone a 5 deaths near the object, 10 s (I) / 20 s and 2 a hatch (II); PoB makes no
     minion: 0 scored, the count from the preset's kills in the note."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's formations in test_mechb118)
     notes = models.skittering_stone_note({4: ["Earthshatter", "Skittering Stone I"]}, 0.0172, "The King in the Mists")
     assert notes[0]["value"] == "0" and "0.03 Skittering Stones" in notes[0]["label"]
     notes = models.skittering_stone_note({4: ["Shield Wall", "Skittering Stone II"]}, 10.0)
