@@ -15,7 +15,7 @@ BRIDGE = Path(__file__).resolve().parents[1] / "engine" / "bridge.lua"
 
 def test_bridge_reads_the_rules_switch_in_one_place():
     text = BRIDGE.read_text(encoding="utf-8")
-    assert len(re.findall(r'os\.getenv\("POE2_RULES"\)', text)) == 1
+    assert len(re.findall(r'(?:os\.getenv|bridge_env)\("POE2_RULES"\)', text)) == 1
     assert len(re.findall(r"^function rules10_on\(", text, re.M)) == 1
 
 
@@ -48,3 +48,18 @@ def test_the_per_call_flag_wins_over_the_start_environment(engine):
     finally:
         engine.lua.run("BRIDGE_RULES10 = nil", "test_rules10_flag")
     assert engine.call("rules10")["on"] is rules10.on()
+
+
+def test_unset_flag_follows_the_process_environment_set_after_start(engine, monkeypatch):
+    """(TREE1's finding) The engine is LuaJIT inside this process: with no per-call flag, rules10_on() reads POE2_RULES as
+    the process has it now (the Windows API), not lua51.dll's C runtime copy from start, which misses a later change."""
+    probe = "BRIDGE_RULES10 = nil; return tostring(rules10_on())"
+    try:
+        monkeypatch.setenv("POE2_RULES", "0.5")
+        assert engine.lua.run(probe, "test_rules10_env")[0] == b"false"
+        monkeypatch.setenv("POE2_RULES", "1.0")
+        assert engine.lua.run(probe, "test_rules10_env")[0] == b"true"
+        monkeypatch.delenv("POE2_RULES")
+        assert engine.lua.run(probe, "test_rules10_env")[0] == b"true"
+    finally:
+        engine.lua.run("BRIDGE_RULES10 = nil", "test_rules10_env")

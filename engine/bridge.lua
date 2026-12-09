@@ -16,15 +16,31 @@ bridge = { }
 -- this; no other line reads the environment variable itself. `value` (tests only) stands in for the environment's.
 -- (The manager 8 Dec, TRAIN_BINDINGS: THE one Lua accessor.) The per-call flag comes first: BRIDGE_RULES10 (true / false),
 -- which ITEMS1's PobEngine.sync_rules sets from builder.rules10.on() before each call, so a Python-side switch reaches this
--- engine. Unset (nil), the engine's own POE2_RULES as at its start: each PoB engine is a separate LuaJIT process, so an
--- environment change after start never reaches it.
+-- engine. Unset (nil), POE2_RULES as the process has it NOW, read through the Windows API (bridge_env): the engine is
+-- LuaJIT loaded into the Python process (builder/pob/lua.py, ctypes), and LuaJIT's os.getenv reads lua51.dll's C runtime
+-- copy of the environment, which misses a variable Python set after start (TREE1's finding, f5007b28d); os.getenv only
+-- where the API isn't there.
+function bridge_env(name)
+	local ok, value = pcall(function()
+		local ffi = require("ffi")
+		pcall(ffi.cdef, "uint32_t GetEnvironmentVariableA(const char *name, char *buffer, uint32_t size);")
+		local buffer = ffi.new("char[?]", 256)
+		local size = ffi.C.GetEnvironmentVariableA(name, buffer, 256)
+		return size > 0 and size < 256 and ffi.string(buffer, size) or nil
+	end)
+	if ok then
+		return value
+	end
+	return os.getenv(name)
+end
+
 function rules10_on(value)
 	if value == nil then
 		local flag = rawget(_G, "BRIDGE_RULES10")
 		if flag ~= nil then
 			return flag and true or false
 		end
-		value = os.getenv("POE2_RULES")
+		value = bridge_env("POE2_RULES")
 	end
 	return (value or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
 end
