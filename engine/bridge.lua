@@ -3403,6 +3403,16 @@ end
 -- the Fox Idol's own Bonded line is marked off before PoB picks the lines. Which line is its own: the item holds a Fox
 -- Idol and the Idol line reads "to Quality of all Skills" (checked: runes.json, every augment's Bonded lines: only the
 -- Fox Idol's Body Armour row has "Quality of all Skills"). A bridge.* field, not a local (the 200-locals rule).
+-- (COV75; AUDIT67 A67-30's ruling: one read of the rules) ITEMS1's BRIDGE_RULES10 flag, which Python sets before each call
+-- (r10-items builder/pob/engine.py), once it is there; until the train merges it, the process's POE2_RULES as before.
+function bridge.cov75Rules10()
+	local flag = rawget(_G, "BRIDGE_RULES10")
+	if flag ~= nil then
+		return flag and true or false
+	end
+	return os.getenv("POE2_RULES") ~= "0.5"
+end
+
 function bridge.installFoxIdolOwnBonded()
 	local class = common and common.classes and common.classes.Item
 	if not class or not class.GetActiveModListForSlotNum or class.cov75FoxIdol then
@@ -3411,7 +3421,7 @@ function bridge.installFoxIdolOwnBonded()
 	class.cov75FoxIdol = true
 	local getActive = class.GetActiveModListForSlotNum
 	class.GetActiveModListForSlotNum = function(self, slotNum, canUseBonded)
-		if os.getenv("POE2_RULES") ~= "0.5" and not canUseBonded and self.socketedIdolsUseBondedModifiers then
+		if bridge.cov75Rules10() and not canUseBonded and self.socketedIdolsUseBondedModifiers then
 			local fox = false
 			for _, name in ipairs(self.runes or { }) do
 				if name == "Fox Idol" then

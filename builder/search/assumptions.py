@@ -13886,6 +13886,10 @@ class Assumptions:
         cov75_neb_mods, cov75_neb_notes = models.nebuloch_chaos_model(  # (COV75, R10: Nebuloch's 1.0 line, 1.0.0 l. 287)
             texts, main, getattr(self.build, "nebuloch_found", None))
         mods, notes = mods + cov75_neb_mods, notes + cov75_neb_notes
+        cov75_body = (getattr(self.build, "equipped", None) or {}).get("Body Armour")  # (COV75, AUDIT67 A67-17: the Fox Idol's row under Wisdom)
+        if cov75_body is not None and models.FOX_IDOL_RUNE in (cov75_body.raw or ""):
+            cov75_passives = {p.get("name") for p in self.build.call("facts", fields=[]).get("passives") or []}
+            notes = notes + models.fox_idol_wisdom_row(cov75_body.raw, cov75_passives)
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses

@@ -55286,3 +55286,24 @@ def nebuloch_chaos_model(texts: list[str], main: str | None, found: tuple | None
                       "basis": "a missed Attack keeping its charge (UNVERIFIED; the headline reads 'Attacks consume' as on use)",
                       "confidence": "LOW", "play": ""})
     return mods, notes
+
+
+# (COV75, R10; AUDIT67 A67-17) The Fox Idol's own Bonded line under Wisdom of the Maji. 1.0.0 line 1427: "Fox Idol no
+# longer grants the benefits of its own Bonded Modifier when socketed into Body Armour", with no word on Wisdom of the Maji
+# (the Shaman notable that unlocks every Bonded line). The headline keeps PoB's reading (Wisdom unlocks it: MEDIUM;
+# engine/bridge.lua installFoxIdolOwnBonded turns the line off only without Wisdom); this row tells the user the line may be
+# off under Wisdom too, so the build may lose its "+5% to Quality of all Skills" (UNVERIFIED until the 11 Dec game files).
+FOX_IDOL_RUNE = "Rune: Fox Idol"
+FOX_WISDOM_NODE = "Wisdom of the Maji"  # (report/bonded.py UNLOCK_NODE; PassiveSkills AscendancyDruid2Notable8)
+
+
+def fox_idol_wisdom_row(body_raw: str | None, passive_names: set[str] | None) -> list[dict]:
+    """A note row when a Fox Idol sits in the Body Armour of a build with Wisdom of the Maji under the 1.0 rules: the
+    headline counts the Idol's own Bonded '+5% to Quality of all Skills' (PoB's reading), the row takes it off."""
+    from builder import rules10
+
+    if not rules10.on() or not body_raw or FOX_IDOL_RUNE not in body_raw or FOX_WISDOM_NODE not in (passive_names or ()):
+        return []
+    return [{"label": "Fox Idol (1.0), row: its own Bonded line off under Wisdom of the Maji too*",
+             "value": "-5% Quality of all Skills (the headline keeps it: Wisdom of the Maji unlocks every Bonded line, "
+                      "MEDIUM; 1.0.0 line 1427 turns the Fox Idol's own line off in Body Armour and names no exception)"}]
