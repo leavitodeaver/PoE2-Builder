@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import math
 import os
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -351,6 +352,12 @@ def _after_item_trials(build: Any, before: tuple[float, dict], snap: dict | None
     if abs(build.score - before[0]) > EPSILON:
         build.item_rescore_restores = getattr(build, "item_rescore_restores", 0) + 1
         build.restore(snap)
+
+# (SEARCH71) _rescore_model_items' capped-pool trials: an item line naming a pool the cost cut reads.
+# POE2_SEARCH_CAPPED_POOL_TRIALS=0: old (no trial for them).
+CAPPED_POOL_TRIALS = os.environ.get("POE2_SEARCH_CAPPED_POOL_TRIALS", "1") != "0"
+POOL_LINE = re.compile(r"\bmana\b|\blife\b|energy shield|\bcosts?\b", re.I)
+
 
 class Build:
     def __init__(self, engine: Any, ctx: Context, objective: Objective, report: Callable | None = None,
@@ -955,9 +962,16 @@ class Build:
         # Any jewel counts, model-read or not: the lines that moved there ("Debuffs on you expire faster", "Cooldown Recovery
         # Rate") are read by the assumptions, which item_read_by_models doesn't see. Cost: within RESCORE_TOP real trials
         holders = {s.split(" Jewel Socket ")[0] for s in current if " Jewel Socket " in s}
+        # (SEARCH71; MECHD30 via the manager 9 Dec 15:17) a build whose main skill's use is CUT to what its pools pay
+        # (Assumptions.mana_cap, build.mana_cap_scale < 1: the hand-cast headline) re-runs that cut only at a resolve, so
+        # an item that pays the pool (Mana / Life / Energy Shield: maximum, regeneration, leech, cost) read the OLD cut in
+        # a what-if: the items that fix sustain undervalued. Such an item (or one replacing such) gets a real trial.
+        capped = CAPPED_POOL_TRIALS and float(getattr(self, "mana_cap_scale", 1.0) or 1.0) < 1.0 - 1e-9
         touched = [i for i, case in enumerate(cases)
                    if on_stats or item_read_by_models(case.get("raw") or "", texts)
-                   or item_read_by_models(current.get(case["slot"]) or "", texts) or case["slot"] in holders]
+                   or item_read_by_models(current.get(case["slot"]) or "", texts) or case["slot"] in holders
+                   or (capped and (POOL_LINE.search(case.get("raw") or "")
+                                   or POOL_LINE.search(current.get(case["slot"]) or "")))]
         if not touched:
             return scored
         best = sorted(touched, key=lambda i: -scored[i][0])[:self.RESCORE_TOP]
