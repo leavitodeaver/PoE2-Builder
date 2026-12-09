@@ -4977,6 +4977,18 @@ do
 			local bare, need = line:match("^(.-),? if you have at least (%d+) Tribute$")
 			if bare and (not parsed or not parsed.list or parsed.extra) then
 				local list, extra = modLib.parseMod(bare)
+				-- (COV77) two bare lines PoB's parser reads neither way (POE2T16311), given as the mods PoB uses for
+				-- the same words elsewhere (ledger cov77-tribute-override-mods): "Cooldown Use" is its
+				-- AdditionalCooldownUses (ModParser 676, CalcOffence 1840), a Non-Instant skill its SkillType Instant
+				-- negated; "against Parried enemies" is its Condition:ParryActive (ConfigOptions parryActive, set at
+				-- the parry plan's share, as models.parry_line_mods' Ulaman's Gaze)
+				if (not list or extra) and bare == "Non-Instant skills with Cooldowns have +1 Cooldown Use" then
+					list, extra = { modLib.createMod("AdditionalCooldownUses", "BASE", 1, "Tree", 0, 0,
+						{ type = "SkillType", skillType = SkillType.Instant, neg = true }) }, nil
+				elseif (not list or extra) and bare:match("^Attacks have %+[%d%.]+%% to Critical Hit Chance against Parried enemies$") then
+					list, extra = { modLib.createMod("CritChance", "BASE", tonumber(bare:match("%+([%d%.]+)%%")), "Tree",
+						ModFlag.Attack, 0, { type = "Condition", var = "ParryActive" }) }, nil
+				end
 				if list and not extra and #list > 0 then
 					for _, mod in ipairs(list) do
 						local copy = copyTable(mod)

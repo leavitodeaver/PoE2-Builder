@@ -60,11 +60,16 @@ def test_the_bridge_reads_a_bare_only_tribute_override_with_its_threshold(engine
     raw = next(u["raw"] for u in GameData().uniques if u["name"] == "Undying Hate")
     text = SEED_RANGE.sub(lambda m: f"100{m.group(3)}", compact(raw, (1,)))
     text += ("\nOne Conquered Notable Passive Skill becomes Enduring Threats"
-             "\nOne Conquered Notable Passive Skill becomes Calloused Marrow")
+             "\nOne Conquered Notable Passive Skill becomes Calloused Marrow"
+             "\nOne Conquered Notable Passive Skill becomes Ancient Reserve"
+             "\nOne Conquered Notable Passive Skill becomes Diabolical Opportunity")
     engine.call("equip", slot=f"Jewel {sockets[0]}", raw=text)
     info = engine.call("setTimeless")
     print(info.get("overrides"), info.get("skipped"))
     skipped = " | ".join(info.get("skipped") or [])
     assert info["overrides"], info
+    label = info["overrides"][0]["label"]
+    assert "Ancient Reserve" in label and "Diabolical Opportunity" in label and "Enduring Threats" in label, label
     assert "Enduring Threats" not in skipped  # (read bare, with PoB's Tribute threshold tag)
+    assert "Ancient Reserve" not in skipped and "Diabolical Opportunity" not in skipped  # (the bridge's mapped mods)
     assert "Calloused Marrow" in skipped  # (neither form parses: still listed, never guessed)

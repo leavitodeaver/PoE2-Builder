@@ -462,3 +462,23 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (VaalBloodPriestDetonateDead)"]
   test_in_game: "Spectre a Vaal Blood Priest at a boss with corpses near: how many spikes hit it a cast?"
   status: proposed
+
+- id: cov77-tribute-override-mods
+  title: "Two Undying Hate Tribute notable lines PoB's parser reads neither way (Ancient Reserve's Cooldown Use, Diabolical Opportunity's Parried crit), given in the bridge's overrideNode as the mods PoB uses for the same words, under PoB's own Tribute threshold"
+  kind: model
+  model: bridge_override_node
+  match: '^(Non-Instant skills with Cooldowns have \+1 Cooldown Use|Attacks have \+[\d.]+% to Critical Hit Chance against Parried enemies) if you have at least \d+ Tribute$'
+  confidence: MEDIUM
+  notes: >-
+    Probe POE2T16311 (tests/test_engine_cov77_tribute.py): PoB's parser reads neither line, with or without "if you have
+    at least 100 Tribute". engine/bridge.lua overrideNode (TIMELESS2's override notables, averaged at 1/N by mixed())
+    now gives them: AdditionalCooldownUses BASE 1 for skills NOT of SkillType Instant (PoB's "cooldown use" mod name,
+    ModParser 676; read by CalcOffence 1840 for a skill with a cooldown) and CritChance BASE 2.5 on Attacks under
+    Condition:ParryActive (PoB's Parried box, which the parry plan sets at its share, as Ulaman's Gaze, MECH87), each
+    with ModParser's StatThreshold Tribute tag (stat Tribute, threshold 100; PoB's output.Tribute from the conquered
+    small passives' +3 / +5). MEDIUM: "Non-Instant" read as the Instant skill type negated (the game's wording; whether a
+    channelled or triggered skill counts as Instant isn't stated).
+  sources: ["engine/bridge.lua (overrideNode)", "builder/data/timeless.json (historic_overrides)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (676 cooldown use; 1699 the Tribute threshold)"]
+  test_in_game: "Not needed for the mapping; the Tribute threshold shows on the jewel's tooltip."
+  status: proposed
