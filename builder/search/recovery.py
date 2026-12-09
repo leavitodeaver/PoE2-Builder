@@ -4327,24 +4327,50 @@ def extra_income(income: Income, sources) -> list[str]:
 # MECHC34's raised_plan, not read here), Resonating Shield as the main channel (the supported attack isn't used while
 # channelling), Runic Reprieve and Hazardous Holdout channels, and the faster-decay lines (they lower it: Defender's
 # Resolve, the Amanamu suffix, Resolute Reprisal; their carriers would read lower: an OVERCOUNT for those, rare).
-def _bar_seconds(buildups: list[tuple[float, float]], avoid: float) -> float:
-    """Expected bar-seconds one blocked or parried hit leaves (held 2 s, then 50% a second), below a full bar."""
-    held = HEAVY_DECAY_DELAY
-    return sum(w * (1 - avoid) * (b * held + b * b / (2 * HEAVY_DECAY_PER_SECOND)) for w, b in buildups if b < 1)
+# (MECHD22; the re-check of COVP2's no-effect-covp2-heavy-stun-empties-per-tribute, whose "the decay constants have no
+# reader" no longer held: _bar_seconds reads them) "Your Heavy Stun buildup empties N% faster" (passives, Defender's
+# Resolve; PoB leaves it as text, ModCache 9969-9971) speeds the emptying (50% a second x (1 + N%); the 2 s hold read
+# unchanged, LOW), so the bar holds less: Retaliate's fill falls (an OVERCOUNT before, for its carriers). "... if you've
+# successfully Parried Recently": on when the bar is filled by parrying (a parry every PARRY_EVERY s keeps it Recent
+# through each bar's 4 s; MEDIUM-LOW), off with Refutation alone. "... per M Tribute" (an Abyss Timeless jewel): the
+# Tribute count isn't read, so 0 (an overcount kept, said).
+DECAY_FASTER = re.compile(r"^Your Heavy Stun buildup empties (\d+(?:\.\d+)?)% faster$", re.I)
+DECAY_FASTER_PARRIED = re.compile(
+    r"^Your Heavy Stun buildup empties (\d+(?:\.\d+)?)% faster if you've successfully Parried Recently$", re.I)
+
+
+def decay_faster(texts: list[str], parried: bool) -> float:
+    """The build's "Heavy Stun buildup empties N% faster" percent (DECAY_FASTER's note); `parried`: the bar is filled
+    by parrying, so the Parried-Recently form is on."""
+    total = sum(float(m.group(1)) for t in texts if (m := DECAY_FASTER.match(t.strip())))
+    if parried:
+        total += sum(float(m.group(1)) for t in texts if (m := DECAY_FASTER_PARRIED.match(t.strip())))
+    return total
+
+
+def _bar_seconds(buildups: list[tuple[float, float]], avoid: float, faster: float = 0.0) -> float:
+    """Expected bar-seconds one blocked or parried hit leaves (held 2 s, then 50% a second x (1 + `faster`%)), below a
+    full bar."""
+    held, rate = HEAVY_DECAY_DELAY, HEAVY_DECAY_PER_SECOND * (1 + max(faster, 0.0) / 100)
+    return sum(w * (1 - avoid) * (b * held + b * b / (2 * rate)) for w, b in buildups if b < 1)
 
 
 def stun_bar_fill(stats: dict, *, parries: float = 0.0, parry_scale: float = PARRY_STUN_THRESHOLD,
                   refutation_period: float = 0.0, refutation_scale: float = 0.0,
-                  refutation_buff: float = REFUTATION_BUFF_SECONDS) -> tuple[float, str]:
+                  refutation_buff: float = REFUTATION_BUFF_SECONDS, texts: list[str] | None = None
+                  ) -> tuple[float, str]:
     """(the bar's average fill 0-1, how) from `parries` a second and Refutation cast every `refutation_period` s (see
-    above); stats as heavy_buildups / refutation_heavy_stun read them."""
+    above); stats as heavy_buildups / refutation_heavy_stun read them; `texts` the build's lines (DECAY_FASTER)."""
     from builder.search import boss_hits
 
     fill, parts = 0.0, []
     evade, _ = boss_hits.evade_block(stats)
+    faster = decay_faster(texts or [], parries > 0)
+    if faster > 0:
+        parts.append(f"your Heavy Stun buildup empties {faster:g}% faster (the build's lines; the 2 s hold unchanged, LOW)")
     if parries > 0:
         buildups, how = heavy_buildups(stats, parry_scale)
-        each = _bar_seconds(buildups, evade)
+        each = _bar_seconds(buildups, evade, faster)
         if each > 0:
             fill += parries * each
             parts.append(f"Parry: {parries:.3f} parries/s, each leaving {each:.2f} bar-seconds ({how}; held 2 s, then 50% "
@@ -4360,7 +4386,8 @@ def stun_bar_fill(stats: dict, *, parries: float = 0.0, parry_scale: float = PAR
             area = at / 2
         else:
             top = min(mean * blocked * refutation_buff, 1.0)
-            area = top * refutation_buff / 2 + top * HEAVY_DECAY_DELAY + top * top / (2 * HEAVY_DECAY_PER_SECOND)
+            area = (top * refutation_buff / 2 + top * HEAVY_DECAY_DELAY
+                    + top * top / (2 * HEAVY_DECAY_PER_SECOND * (1 + faster / 100)))
         if area > 0:
             fill += area / refutation_period
             parts.append(f"Refutation every {refutation_period:.1f} s: {area:.2f} bar-seconds a cast ({how})")
@@ -4406,7 +4433,7 @@ def _stun_bar_of(build, found, main=None, parry_on: bool = True, refute_on: bool
     names = {s.name: s for s in found}
     if main is not None and main.name in ACTIVE_BLOCK_CHANNELS:
         return 0.0, f"the main skill {main.name} channels all fight, so the supported attack isn't used while the bar fills"
-    parries, parry_scale, stats = 0.0, PARRY_STUN_THRESHOLD, None
+    parries, parry_scale, stats, texts = 0.0, PARRY_STUN_THRESHOLD, None, None
     if "Parry" in names and parry_on:
         stats, support, texts = _heavy_stun_reads(build, "Parry")
         parry_scale, _ = heavy_stun_scale(texts, support, parry=True)
@@ -4417,14 +4444,14 @@ def _stun_bar_of(build, found, main=None, parry_on: bool = True, refute_on: bool
         ward = max(_num(build.call("stats", fields=["Ward"]).get("Ward")), 0.0)
         if ward > 0:
             if stats is None:
-                stats, _, _ = _heavy_stun_reads(build, "Refutation")
+                stats, _, texts = _heavy_stun_reads(build, "Refutation")
             period = _num(ref.cooldown) / (ref.cooldown_recovery or 1.0) + REFUTATION_BUFF_SECONDS
             scale = REFUTATION_THRESHOLD * (1 + REFUTATION_PER_10_WARD * ward / 10)
     if stats is None:
         return 0.0, ("no action that fills your Stun Bar (Parry, Refutation)" if parry_on and refute_on else
                      "the parry plan uses neither Parry nor Refutation, so nothing fills your Stun Bar")
     return stun_bar_fill(stats, parries=parries, parry_scale=parry_scale, refutation_period=period,
-                         refutation_scale=scale)
+                         refutation_scale=scale, texts=texts)  # (MECHD22: DECAY_FASTER)
 
 
 # Healing Runes (MECHC94; the coverage ranking's three open support stats, MECHC81's named Ward GAP: an OVERCOUNT of Ward

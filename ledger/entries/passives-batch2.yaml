@@ -91,7 +91,13 @@
     approved no-effect-parry entry says the same for the threshold while parrying), builder/search/models.py reads
     Stun thresholds only for the boss (heavy_stun_rate), and every "if you have been (Heavy) Stunned Recently" line is
     never-on in the audit. Recheck when a model of the boss stunning you lands: the "when Stunned" lines (Quick
-    Recovery's regeneration, Volatility when Stunned, Last Stand) would need these to set its rate.
+    Recovery's regeneration, Volatility when Stunned, Last Stand) would need these to set its rate. STALE IN PART
+    (MECHD22's re-check, 9 Dec): the boss stunning you is modelled now. That covers recovery.boss_stuns (Light Stuns, MECHC15 / 16, for the
+    "when Stunned" lines and charms) and the Stun Bar that Parry / Refutation fill (recovery.stun_bar_fill, MECHC30 /
+    MECHC98, Retaliate). The two "empties N% faster" forms are READ since MECHD22 (recovery.DECAY_FASTER: the bar
+    empties faster, Retaliate's fill falls). "You cannot be Light Stunned if you've been Stunned Recently" (fewer Light
+    Stuns for boss_stuns' readers) and "increased Stun Threshold during Empowered Attacks" (part-time) are still
+    unread: OPEN, UNVERIFIED in size, routed in MECHD22's report.
   sources: ["builder/request/schema.py Floors", "builder/search/models.py (heavy_stun_rate: the boss's threshold)",
             "ledger/entries/pob-gaps-no-effect.yaml no-effect-parry", "coverage audit: never-on Condition:StunnedRecently"]
   test_in_game: "Not needed."

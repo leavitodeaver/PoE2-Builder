@@ -201,3 +201,19 @@ def test_bounty_multiplies_the_add_kill_charges_per_pool():
 
     got = flasks.bounty_kill_more(_Build(), replace(gain, main_skill="Spark"))
     assert (got.kill_more_mana, got.kill_more_life, got.kill_more_charm) == (100.0, 0.0, 0.0)
+
+
+def test_heavy_stun_buildup_empties_faster_lowers_the_stun_bar():
+    """(MECHD22; COVP2's close re-checked) "Your Heavy Stun buildup empties N% faster" speeds the bar's emptying (50% a
+    second x (1 + N%)), so a parried hit leaves fewer bar-seconds; the Parried-Recently form only while parrying; the
+    per-Tribute form isn't read."""
+    from builder.search import recovery
+
+    lines = ["Your Heavy Stun buildup empties 50% faster",
+             "Your Heavy Stun buildup empties 35% faster if you've successfully Parried Recently",
+             "Your Heavy Stun buildup empties 1% faster per 10 Tribute"]
+    assert recovery.decay_faster(lines, parried=True) == 85.0
+    assert recovery.decay_faster(lines, parried=False) == 50.0
+    base = recovery._bar_seconds([(1.0, 0.6)], 0.0)
+    fast = recovery._bar_seconds([(1.0, 0.6)], 0.0, 100.0)
+    assert base == pytest.approx(0.6 * 2 + 0.36 / 1.0) and fast == pytest.approx(0.6 * 2 + 0.36 / 2.0)

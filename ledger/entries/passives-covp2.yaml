@@ -197,6 +197,10 @@
     channel (the bar never decays while channelling); its note says decay modifiers change nothing there (checked:
     HEAVY_DECAY_DELAY / HEAVY_DECAY_PER_SECOND have no reader, `grep -rn` over builder). GAP (MECH-C's): stuns from the
     boss's ordinary hits between your actions aren't modelled; if they were, this line would slow the bar's fill.
+    MECHD22 (9 Dec, re-check): "HEAVY_DECAY_* have no reader" no longer holds. recovery._bar_seconds reads them
+    for Retaliate's Stun Bar (MECHC30 / MECHC98), and the flat "empties N% faster" forms are read there since MECHD22
+    (recovery.DECAY_FASTER). This per-Tribute form stays 0 there: the Tribute count isn't read (a small overcount of the
+    bar where carried, said).
   sources: ["builder/search/recovery.py (MECHC30's note)", "ledger/entries/passives-batch2.yaml (passives-no-effect-stun-on-you)"]
   status: proposed
 
