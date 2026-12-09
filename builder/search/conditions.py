@@ -19117,18 +19117,41 @@ class Conditions:
     # Quest rewards -----------------------------------------------------------------------------
 
     def choose_quests(self) -> bool:
-        """One pass of coordinate ascent over the campaign's reward choices."""
+        """One pass of coordinate ascent over the campaign's reward choices.
+
+        (SEARCH69; COV79's note via the manager 9 Dec 01:45) Every choice is a free reward each character takes, and
+        PoB's list starts at "None" (ConfigOptions.addQuestModsRewardsConfigOptions: "Nothing", defaultIndex 1). The old
+        pass left a quest on "None" unless an option scored HIGHER, so a reward the score can't see (the Medallion's
+        Charm lines, the Goddess of Justice's flask recovery) was never taken: an UNDERCOUNT of free stats. Now a real
+        option is always taken: the best-scoring one; on a tie the current option, else the first listed. "None" stays
+        only when every option scores worse than none (a downside, e.g. Alima's Disgrace) or the reward isn't in the game:
+        under the 1.0 rules the Seven Pillars (Interlude 2, Qimah) reward is gone (1.0.0.md line 597: the Interludes'
+        removal took the Seven Pillar bonus off every character; line 24: the rest of the Interludes' content moved
+        elsewhere, so their other rewards stay)."""
+        from builder import rules10
+
         build = self.build
         improved = False
         for quest in build.call("questOptions")["quests"]:
             current = quest.get("current") or "None"
-            best = (build.score, current)
+            if rules10.on() and quest_gone_at_10(quest):
+                if current != "None":
+                    build.set_config({quest["var"]: "None"})
+                    improved = True
+                continue
+            if current != "None":
+                best = (build.score, current)
+            else:
+                best = (-math.inf, "None")
+                none_score = build.score
             for option in quest["options"]:
                 if option == current:
                     continue
                 build.set_config({quest["var"]: option})
                 if build.score > best[0] + EPSILON:
                     best = (build.score, option)
+            if current == "None" and best[0] < none_score - EPSILON:
+                best = (none_score, "None")  # (every option costs score: none taken)
             if build.call("getConfig")["input"].get(quest["var"]) != best[1]:
                 build.set_config({quest["var"]: best[1]})
             improved = improved or best[1] != current
@@ -19137,6 +19160,13 @@ class Conditions:
     def quests(self) -> dict[str, str]:
         config = self.build.call("getConfig")["input"]
         return {q["label"]: config.get(q["var"]) or "None" for q in self.build.call("questOptions")["quests"]}
+
+
+def quest_gone_at_10(quest: dict) -> bool:
+    """(SEARCH69) A quest reward the 1.0 game no longer gives: the Seven Pillars landmark in Qimah (Interlude 2), whose
+    bonus 1.0 removed from every character (1.0.0.md line 597). The other Interlude rewards: their content "moved
+    elsewhere" (line 24), so they stay (where they moved: UNVERIFIED until the 1.0 data)."""
+    return "Seven Pillars" in (quest.get("var") or "") or "Seven Pillars" in (quest.get("label") or "")
 
 
 # Gloomform's "You have a Smoke Cloud around you while stationary" (COVU2, 5 Dec 2026; the coverage ranking's open row
