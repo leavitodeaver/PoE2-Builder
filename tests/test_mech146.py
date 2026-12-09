@@ -221,3 +221,17 @@ def test_pob_takes_the_1_0_poison_duration_override(engine):
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
+
+
+def test_armour_break_lasts_15_s_and_fully_broken_is_25_percent_under_1_0(monkeypatch):
+    """1.0.0 lines 560 / 561 / 562: Armour Break and Fully Broken 15 s (was 12); Fully Broken 25% (PoB: 20); Sundered +25%."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.full_break_duration([]) == 15.0
+    assert models.full_break_duration(["20% increased Armour Break Duration"]) == pytest.approx(18.0)
+    assert models.fully_broken_mods() == [models.raw_mod("FullyBrokenArmourEffect", "INC", 25.0)]  # (20 x 1.25 = 25)
+    mods, notes = models.sundered_mods(1.0, "x")
+    assert mods == [models.raw_mod("FullyBrokenArmourEffect", "INC", 125.0)]  # (with the 25 above: 20 x 2.5 = 50 = 25 + 25)
+    assert "+25%" in notes[0]["value"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.full_break_duration([]) == 12.0 and models.fully_broken_mods() == []
+    assert models.sundered_mods(1.0, "x")[0] == [models.raw_mod("FullyBrokenArmourEffect", "INC", 100.0)]

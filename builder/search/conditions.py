@@ -7965,7 +7965,7 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     stats["_broken_stint"] = (held, 0.0)  # (MECH133: one Fully Broken stint's length, and the Consume gap: sundered_share)
     if SUNDER_STINT_ON and full > 0 and (sunder := number(stats.get("_sunder_uses"))) > 0 and armour > 0:  # (MECH133: Sundered blocks them)
         broken_all = 1 - (1 - up) * (1 - min(1.0, full * held))  # (the events' own stints Sundered too)
-        sundered = broken_all * sundered_share(sunder, held, 0.0, SUNDER_DURATION * held / models.FULL_BREAK_DURATION)
+        sundered = broken_all * sundered_share(sunder, held, 0.0, SUNDER_DURATION * held / models.full_break_base())
         how.append(f"{models.SUNDER} at {sunder:.2f}/s Sunders the Fully Broken boss {sundered:.0%} of the fight, when "
                    f"its {full:.3f} Full Breaks/s from events can't renew the stint (Sundered Armour: 'cannot get their "
                    "Armour Broken further')")

@@ -1609,8 +1609,9 @@ def test_debuffs_on_only_when_their_sources_keep_them_up():
     assert debuff_uptime("conditionEnemyCoveredInFrost")(["Cover Enemies in Ash on Hit"], stats) == (0.0, "")
 
 
-def test_armour_break_duration_lengthens_full_breaks():
+def test_armour_break_duration_lengthens_full_breaks(monkeypatch):
     """armour_break_and_sundered_armour_duration_+% read as lengthening KeywordPopups ArmourBreak's 12 s Fully Broken."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     from builder.search.conditions import _armour_broken
 
     assert models.full_break_duration(["50% increased Armour Break Duration"]) == 18.0

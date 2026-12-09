@@ -10546,6 +10546,7 @@ class Assumptions:
                     "basis": "1.0.0 notes: the dual-mace default attack 'actually alternates weapons' and 'displayed "
                              "twice its actual damage per second' (the 0.5 game too); its 1.0 attack speed waits on the "
                              "11 Dec game files (conditions.ALTERNATING_DUAL's note)", "confidence": "HIGH"}]
+        hand_mods = hand_mods + models.fully_broken_mods()  # (R10 MECH146, 1.0.0 line 561: Fully Broken 25% under 1.0)
         if ad_mods := conditions_mod.ailment_duration_mods(texts):  # (R10 MECH146, 1.0.0 lines 547 / 551 / 552)
             hand_mods = hand_mods + ad_mods
             hand_notes = hand_notes + [{
@@ -20580,7 +20581,7 @@ class Assumptions:
                 return (1.0 if who == "main" else min(1.0, uses * models.SUNDER_SECONDS)), (
                     f"Sunder {uses:.3f} uses/s; no Full Break cycle read, so the old reading (whole stint)")
             held, gap = stint
-            duration = conditions_mod.SUNDER_DURATION * held / models.FULL_BREAK_DURATION
+            duration = conditions_mod.SUNDER_DURATION * held / models.full_break_base()
             share = conditions_mod.sundered_share(uses, held, gap, duration)
             other = conditions_mod.sundered_share(uses, held, gap, duration, renewed=False)
             return share, (f"Sunder {uses:.3f} uses/s, its first hit in each {held:g} s Fully Broken stint"

@@ -183,8 +183,9 @@ def test_brink_flags_its_groups_skills_and_needs_another_source_to_heavy_stun():
     assert plain > 0 and alone == 0.0 and "Brink" in how and helped > 0
 
 
-def test_sundered_armour_raises_pobs_fully_broken_effect_at_its_share():
+def test_sundered_armour_raises_pobs_fully_broken_effect_at_its_share(monkeypatch):
     """R39-16: +20% increased (stacking with Fully Broken's 20%), as FullyBrokenArmourEffect INC +100% x the share."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     from builder.search import models
 
     mods, notes = models.sundered_mods(1.0, "Sunder is the main skill")

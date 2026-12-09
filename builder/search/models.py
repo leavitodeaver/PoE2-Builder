@@ -2721,6 +2721,24 @@ ROAR_COOLDOWN = 8.0
 ROAR_EMPOWER_PER_POWER, ROAR_EMPOWER_POWER_CAP = 8, 64
 RAGE_MAXIMUM, RAGE_HOLD, RAGE_LOSS = 30.0, 4.0, 5.0  # Rage, s without loss after gaining it, Rage lost per second
 FULL_BREAK_DURATION = 12.0
+# (R10 MECH146, 1.0.0 lines 560 / 561 / 562) "Armour Break and Fully Broken Armour on Enemies now has a base Duration of 15
+# seconds (previously 12)", "Fully Broken Armour now grants 25% increased Physical Damage taken (previously 20%)",
+# "Sundered Armour now grants an additional 25% increased Physical Damage taken (previously 20%)". Under 1.0: the base
+# 15 s (full_break_base), and PoB's hard-coded Fully Broken 20 (CalcPerform 728: 20 x (1 + INC FullyBrokenArmourEffect))
+# raised to 25 by FULLY_BROKEN_INC_10 (+25% INC: exact without the build's own increased-effect lines; with them 20 x
+# their % instead of 25 x: a small UNDERCOUNT, MEDIUM), and Sunder's INC 125 a Fully Broken share (25 on 20's base).
+FULL_BREAK_DURATION_10 = 15.0
+FULLY_BROKEN_INC_10, SUNDER_INC_10 = 25.0, 125.0
+
+
+def full_break_base() -> float:
+    """(R10 MECH146) The base seconds of Armour Break / Fully Broken Armour on the boss (1.0: 15; 0.5: 12)."""
+    return FULL_BREAK_DURATION_10 if rules10.on() else FULL_BREAK_DURATION
+
+
+def fully_broken_mods() -> list[dict]:
+    """(R10 MECH146) Fully Broken Armour's 1.0 25% (PoB: 20) as PoB's increased effect; none under 0.5."""
+    return [raw_mod("FullyBrokenArmourEffect", "INC", FULLY_BROKEN_INC_10)] if rules10.on() else []
 # Duration modifiers of effects you inflict (MECH44, 11 Nov 2026; before, the ledger's approved no-effect entry dropped
 # Pin / Hinder / Armour Break durations; the user, 11 Nov: count them). Game files (stat_descriptions.csd, build
 # 26476662): hinder_duration_+% "{0}% increased Hinder Duration" (passives slowed_enemies13/14_/25/26/27),
@@ -2744,8 +2762,8 @@ def duration_scale(texts: list[str], name: str) -> float:
 
 
 def full_break_duration(texts: list[str]) -> float:
-    """Seconds the boss's Armour stays Fully Broken: 12 s x the Armour Break Duration lines."""
-    return FULL_BREAK_DURATION * duration_scale(texts, "Armour Break")
+    """Seconds the boss's Armour stays Fully Broken: 12 s (1.0: 15 s) x the Armour Break Duration lines."""
+    return full_break_base() * duration_scale(texts, "Armour Break")
 
 
 ROAR_WEAPON = "Talisman"  # (PoB act_str.lua FerociousRoarMetaPlayer weaponTypes)
@@ -24487,12 +24505,14 @@ def sundered_mods(share: float, how: str) -> tuple[list[dict], list[dict]]:
     share = min(max(share, 0.0), 1.0)
     if share <= 0:
         return [], []
-    return ([raw_mod("FullyBrokenArmourEffect", "INC", 100 * share)],
-            [{"label": "Sundered Armour (Sunder)*", "value": f"+{20 * share:.3g}% increased Physical damage taken from Hits",
-              "confidence": "MEDIUM (R39-16: increased, stacking with Fully Broken's 20%)",
+    each = 25 if rules10.on() else 20  # (R10 MECH146, 1.0.0 lines 561 / 562: 25% each under 1.0)
+    return ([raw_mod("FullyBrokenArmourEffect", "INC", (SUNDER_INC_10 if rules10.on() else 100) * share)],
+            [{"label": "Sundered Armour (Sunder)*", "value": f"+{each * share:.3g}% increased Physical damage taken from Hits",
+              "confidence": f"MEDIUM (R39-16: increased, stacking with Fully Broken's {each}%)",
               "basis": (f"while the boss is Fully Broken, Sunder's hits Sunder it {share:.0%} of that time ({how}): "
-                        "a further 20% increased Physical damage taken from Hits on top of Fully Broken's 20% (PoB's "
-                        "Fully Broken effect raised, its elemental variants with it); counted only while Fully Broken")}])
+                        f"a further {each}% increased Physical damage taken from Hits on top of Fully Broken's {each}% "
+                        "(PoB's Fully Broken effect raised, its elemental variants with it); counted only while Fully "
+                        "Broken")}])
 
 
 def overbreak_mods(over: tuple[float, str] | None) -> tuple[list[dict], list[dict]]:
