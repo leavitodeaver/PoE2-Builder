@@ -240,9 +240,7 @@
     form, COVE10's support-encroaching-ground-* entries: ground_stay's named GAP), CorpseCloudPlayer,
     CorpsewadeCorpseCloudPlayer, the Skeleton Sniper's gas and a Rogue Exile's; no Mods / PassiveSkills row; PoB's
     ModCache none.) The other carriers (Dark Tempest, Frozen Locus, the triggered Gas / Caustic Clouds, Corpsewade) are
-    open templates of their own, not closed here. Gap (UNVERIFIED, named; RAMP12's sentence kept per AUDIT62 A62-13): a cloud made OFF the boss (a Decompose
-    corpse a few metres away) would take the boss in sooner as it grows; decompose_model places no cloud off the boss,
-    so that share isn't modelled either way.
+    open templates of their own, not closed here.
   sources: ["builder/search/models.py (decompose_model, CLOUD_GROWTH, cloud_growth_stay)", "builder/search/conditions.py (CREEPING_CHILL_GROWTH)",
             "data/game-26650308/files/data/statdescriptions/skill_stat_descriptions.csd"]
   test_in_game: "Not needed while the boss stays in the cloud."

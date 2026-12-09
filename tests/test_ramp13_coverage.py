@@ -154,16 +154,11 @@ def test_dauntless_covered():
     assert got is not None and got[0] == "model" and "ramp13" in got[1], got
 
 
-@pytest.mark.parametrize("stat, skill", [("wither_channeled_move_targeting_area_X_units_per_second", "Wither")])
+@pytest.mark.parametrize("stat, skill", [("frozen_claws_dash_cooldown_ms", "Shred"),
+                                         ("wither_channeled_move_targeting_area_X_units_per_second", "Wither")])
 def test_ramp13_movement_targeting_marked(stat, skill):
     got = coverage.stat_covered(coverage.stat_entries(), stat, skill)
     assert got is not None and got[0] == "ledger" and "ramp13" in got[1], got
-
-
-def test_shreds_dash_cooldown_is_read_by_the_melee_catch_up():
-    # (RAMP16, the manager 6 Dec 00:04 from MECHD20: MECH-D's catch-up model reads Shred's own dash)
-    got = coverage.stat_covered(coverage.stat_entries(), "frozen_claws_dash_cooldown_ms", "Shred")
-    assert got is not None and got[0] == "model" and got[1] == "model-read-ramp16-shred-dash-cooldown", got
 
 
 def test_tempest_bells_combo_only_from_its_own_weapon_set_even_with_martial_master(monkeypatch):

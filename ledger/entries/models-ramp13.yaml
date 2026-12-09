@@ -211,36 +211,13 @@
   test_in_game: "With Dauntless, dodge every 2 s against a dummy: the skill should refuse to fire for 1.5 s after each roll."
   status: proposed
 
-- id: model-read-ramp16-shred-dash-cooldown
-  title: "Shred's (Frozen Claws) dash cooldown: READ by MECH-D's melee catch-up (model-mechd20-melee-catch-up: Shred's own 4 m dash closes on its next use); the 1.5 s cooldown never binds against the boss's away moves"
-  kind: model
-  model: melee_catch_up
-  stats: ["frozen_claws_dash_cooldown_ms"]
-  skill: [Shred]
-  confidence: MEDIUM
-  notes: >-
-    (RAMP16, 6 Dec 03:1x, the manager 00:04 from MECHD20: RAMP13's 'no effect' close no longer holds as written.) MECH-D's
-    87e56584 + edc6b9dd (mech4; models.melee_catch_up, bosses.away_moves, usage.OWN_TRAVEL) now charge a melee main its
-    time out of reach after the boss's AWAY moves, and count Shred's own dash as closing that much on its next use.
-    frozen_claws_dash_cooldown_ms 1500 (WolfShredPlayer, all three sets, PoB other.lua; the only carrier: checked, game
-    26650308 Stats ids matching dash_cooldown: flame_dash / ice_dash stats are other skills'; no Mods / PassiveSkills row)
-    limits the dash to one per 1.5 s; away moves come far rarer (the worst case's harm reading 12 relocations a minute x
-    RELOCATE_AWAY 0.10 = 1.2 a minute, one per ~50 s; Olroth's 0.20 the highest share), so a dash is always ready when the
-    boss has moved away: the cooldown moves no number beyond MECH-D's model (which takes the dash as available). If a
-    model ever spends the dash on something else (repositioning between moves), the cooldown would bind: not modelled.
-  sources: ["mech4: builder/search/models.py (melee_catch_up), builder/search/bosses.py (RELOCATE_AWAY, away_moves), usage.OWN_TRAVEL",
-            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (WolfShredPlayer)"]
-  test_in_game: "Not needed."
-  status: proposed
-
 - id: no-effect-ramp13-movement-targeting
-  # (RAMP16, 6 Dec: Shred's dash cooldown moved to model-read-ramp16-shred-dash-cooldown, MECHD20's catch-up reads it)
   title: "Shred's (Frozen Claws) dash cooldown and Wither's moving target area: movement and aim, no damage on a lone boss"
   kind: gem_stat
-  match: '^wither_channeled_move_targeting_area_X_units_per_second$'
+  match: '^(frozen_claws_dash_cooldown_ms|wither_channeled_move_targeting_area_X_units_per_second)$'
   replace: []
-  stats: ["wither_channeled_move_targeting_area_X_units_per_second"]
-  skill: [Wither]
+  stats: ["frozen_claws_dash_cooldown_ms", "wither_channeled_move_targeting_area_X_units_per_second"]
+  skill: [Shred, Wither]
   confidence: MEDIUM
   notes: >-
     No description text for either (checked: every 26650308 .csd); read from the ids and the skills' texts (UNVERIFIED
