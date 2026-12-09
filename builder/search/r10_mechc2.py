@@ -480,7 +480,8 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
 # 3 L a second up to the cap C. A press when it's full (the play strategy: pressing earlier gives less per second, since
 # the "more Duration" grows with the store, read as linear in stored / C: UNVERIFIED) deals C a second for 4 s x 2 = 8 s;
 # a cycle is the fill time C / 3L, at least the 8 s expulsion (the store taken to fill meanwhile: UNVERIFIED), and at
-# least the unknown cooldown (not read: the UPPER reading, LOW). So the added DPS is 8 C / max(C / 3L, 8) = min(24 L, C).
+# least the cooldown (BLOOD_RESERVOIR_COOLDOWN_10, best judgment). So the added DPS is 8 C / max(C / 3L, 8, cooldown):
+# min(24 L, 0.8 C) at 10 s.
 # The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range); its
 # Physical damage isn't cut for the boss's Armour here (whether it's a Hit or damage over time: UNVERIFIED, an OVERCOUNT
 # against Armour if a Hit). It is a pressed skill: one button.
@@ -489,6 +490,12 @@ BLOOD_RESERVOIR_CAP_10 = 15257.0  # ("up to 15257"; poe2db 1.0, provisional; lev
 BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
 BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
+# Its cooldown: poe2db shows a Cooldown Recovery quality but no value. BEST JUDGMENT (THE USER's rule via the manager,
+# 8 Dec: labelled, alternatives as rows; scratch/manager/r10/recheck/MECHCB1.md): 10 s, a cooldown a little longer than
+# its own 8 s full expulsion (so casts don't overlap), LOW. It binds only where the store fills faster than that (Life
+# leeched over C / 30 = 509 a second); rows: no cooldown (the store's fill alone) and 20 s.
+BLOOD_RESERVOIR_COOLDOWN_10 = 10.0  # (LOW, best judgment)
+BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (0.0, 20.0)
 SANGUINE_TIDES = "Sanguine Tides"
 
 
@@ -503,15 +510,21 @@ def blood_reservoir_model(has_node: bool, leech: float) -> tuple[float, list[dic
     cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
     active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
     fill = cap / (store * leech)
-    dps = cap * active / max(fill, active)
+
+    def at(cooldown: float) -> float:
+        return cap * active / max(fill, active, cooldown)
+    dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
+    rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
     return dps, [{
         "label": label, "value": round(dps, 1), "confidence": "LOW (poe2db's provisional 1.0 numbers; cooldown unknown)",
         "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second, up to {cap:,.0f} (full in {fill:.1f} s); "
                   f"pressed when full, it deals {cap:,.0f} Physical a second for {active:g} s ({BLOOD_RESERVOIR_SECONDS_10:g} s,"
                   f" +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store) within {BLOOD_RESERVOIR_METRES_10:g} m of "
-                  f"you: {dps:,.0f} a second over the fight. Not read: its cooldown (poe2db doesn't show it: the upper "
-                  "reading), the boss's Armour against it; the boss taken within 3 m (row: 0 at range). 1.0.0 line 749"),
-        "play": (f"Press Blood Reservoir when its store is full (about every {max(fill, active):.0f} s), standing next to "
+                  f"you, at most once per its {BLOOD_RESERVOIR_COOLDOWN_10:g} s cooldown (best judgment, LOW: poe2db shows "
+                  f"none): {dps:,.0f} a second over the fight; rows: {rows}. Not read: the boss's Armour against it; the "
+                  "boss taken within 3 m (row: 0 at range). 1.0.0 line 749"),
+        "play": (f"Press Blood Reservoir when its store is full (about every "
+                 f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
 
 

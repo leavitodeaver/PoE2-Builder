@@ -380,7 +380,10 @@ def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
     dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 600 a second: 25.4 s)
     assert dps == pytest.approx(24 * 200.0) and notes[0]["confidence"].startswith("LOW")
     assert "cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
-    assert r10_mechc2.blood_reservoir_model(True, 5000.0)[0] == pytest.approx(r10_mechc2.BLOOD_RESERVOIR_CAP_10)
+    cap = r10_mechc2.BLOOD_RESERVOIR_CAP_10  # (a fast fill: the 10 s best-judgment cooldown binds, rows 0 / 20 s)
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 5000.0)
+    assert dps == pytest.approx(cap * 8 / 10) and "no cooldown: 15,257" in notes[0]["basis"]
+    assert "20 s cooldown: 6,103" in notes[0]["basis"]
     assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
     assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
 
