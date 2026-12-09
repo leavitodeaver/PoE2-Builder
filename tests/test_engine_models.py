@@ -1360,8 +1360,9 @@ def test_a_normal_support_may_sit_in_several_skills_and_a_lineage_one_once_or_th
                   & set(build.call("supportCandidates", group=meta["index"])["names"]))
     normal = next(n for n in both if gems.copies_allowed(n) is None and gems.ctx.allowed_gem(n)
                   and gems.ctx.gem_price(n) is not None and n not in {g["name"] for g in main["gems"]})
-    lineage = next(n for n in build.call("supportCandidates", group=meta["index"])["names"]
-                   if gems.ctx.gems[n].get("lineage") and n not in {g["name"] for g in main["gems"]})
+    lineage = next(n for n in build.call("supportCandidates", group=meta["index"])["names"]  # (TRAIN 171: .get: PoB still
+                   if (gems.ctx.gems.get(n) or {}).get("lineage")  # lists 1.0's removed gems (GONE_GEMS_10: Admixture))
+                   and n not in {g["name"] for g in main["gems"]})
     actives = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in meta["gems"]]
     build.set_group(index=meta["index"], gems=[*actives, {"name": normal}, {"name": lineage}])
     assert normal in gems.candidates(main["index"], build.groups())
@@ -4179,7 +4180,18 @@ def test_divinity_takes_the_costs_off_mana_and_pob_never_misreads_the_amulet(eng
     assert plain.get("ManaPerSecondCost", 0) > 0 and plain.get("EnergyShield", 0) > 0
     assert not div.get("EnergyShield") and div.get("MaximumEnergyShield", 0) == pytest.approx(plain["EnergyShield"], rel=0.01)
     assert div.get("Mana") == pytest.approx(plain.get("Mana"))
-    assert not div.get("ManaPerSecondCost") and "all paid" in row["value"]
+    # (TRAIN 171: under the 1.0 rules, the default, MECHC103's 9ef779014 / 5f126fff1 regenerate 8% of Base Divinity a
+    # second (1.0.0 line 437), so this Spark's cost is only partly paid: the row names the share; 0.5's 25% of maximum
+    # paid it all)
+    import re
+
+    from builder import rules10
+
+    assert not div.get("ManaPerSecondCost")
+    if rules10.on():
+        assert re.search(r"Divinity a second: \d+% paid", row["value"]), row["value"]
+    else:
+        assert "all paid" in row["value"]
 
 
 def test_a_cry_bypassing_its_cooldown_with_charges_reaches_pobs_cooldown(engine):
