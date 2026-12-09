@@ -4242,7 +4242,7 @@ CURSE_DELAY = 1.5
 # notes give only the ends: MEDIUM); no base read: the level-20 ratio. CURSE_DURATION_1_0: the fallback at level 20.
 CURSE_RANGES_1_0 = {"Elemental Weakness": ((6.4, 7.4), (8.4, 9.0)), "Temporal Chains": ((6.4, 7.4), (8.4, 9.0)),
                     "Vulnerability": ((6.4, 7.4), (8.4, 9.0)), "Enfeeble": ((6.2, 7.4), (8.0, 9.0)),
-                    # (R10 MECHBB3; 1.0.0 line 1037, queue row 1046: "a Duration of 8-9 seconds at Gem levels 3-20
+                    # (R10 MECHBB3; 1.0.0 line 1046, the notes file's 1037: "a Duration of 8-9 seconds at Gem levels 3-20
                     # (previously 6.2-7.4)"; its Runic Ward cost ~66% less and per Explosion: the Ward gate only, not
                     # read further)
                     "Repulsion": ((6.2, 7.4), (8.0, 9.0))}
@@ -39319,7 +39319,7 @@ def pustules_on_boss(n: float, radius: float, burst: float = TOXIC_BURST) -> flo
     return min(n, n * ((radius + burst) / TOXIC_SPREAD) ** 2)
 
 
-# 1.0 (R10 MECHBB3; 1.0.0 line 894, queue row 895): Pustules of Toxic Domain and Poison Spores "no longer predict how much
+# 1.0 (R10 MECHBB3; 1.0.0 line 895, the notes file's 894): Pustules of Toxic Domain and Poison Spores "no longer predict how much
 # Poison damage the target would take from a Poison at the moment it's applied, and instead gain bonuses over time as
 # the target takes damage from that Poison normally ... restricted as normal by the maximum number of Poisons ...
 # being Shocked or lowering Chaos Resistance ... affect how quickly the Pustules grow ... Poisons already on the target
@@ -39328,8 +39328,8 @@ def pustules_on_boss(n: float, radius: float, burst: float = TOXIC_BURST) -> flo
 # CalcOffence 5064-5067 / 5234, with the boss's damage taken and Chaos resistance in it): so under 1.0 the reading R26-79
 # assumed is the game's own (MEDIUM); 0.5's limit-bypassing "prediction" was the larger store (the tool undercounted it,
 # 0.5 only). Not read yet (WAITS 1.0 data, RE-CHECK at 1.0): the new per-level store thresholds of the "smoother
-# progression" lines 901 / 902 / 1293 (PoB's 0.5 X per 1% kept).
-PUSTULE_GROWTH_1_0 = ("1.0.0 line 894: Pustules now grow as the target takes damage from Poison, limited by the Poison "
+# progression" lines (Toxic Domain 902, Toxic Growth 903, Poison Spores) (PoB's 0.5 X per 1% kept).
+PUSTULE_GROWTH_1_0 = ("1.0.0 line 895: Pustules now grow as the target takes damage from Poison, limited by the Poison "
                       "limit, faster with Shock and lower Chaos resistance: PoB's Poison DPS on the boss, as read here "
                       "(the 1.0 store thresholds not in PoB yet: 0.5's kept, RE-CHECK at 1.0). ")
 
@@ -42577,7 +42577,7 @@ VOLCANO_SPRAY_EVERY, VOLCANO_SLAM_LIMIT, VOLCANO_SECONDS = 0.5, 10.0, 8.0
 # Projectiles x1.08 at level 20) are gem data: PoB's 1.0 data (an UNDERCOUNT until then, named).
 
 
-# 1.0 (R10 MECHBB3; 1.0.0 line 951, queue row 955): Earthshatter "Now has a maximum of 6-9 Earthen Pillars at levels
+# 1.0 (R10 MECHBB3; 1.0.0 line 955, the notes file's 951): Earthshatter "Now has a maximum of 6-9 Earthen Pillars at levels
 # 7-20 (previously 6 at all levels), and has a base Duration of 8 seconds (previously 6)". While PoB's data reads 0.5's
 # 6 (spike_slam_max_spikes, the tell) and POB_DATA_05, the base Limit at the gem's level (6 to level 7, 9 at 20; whole
 # pillars, linear between, rounded down: LOW between, RE-CHECK at 1.0) and the duration x 8 / 6 (the build's own
@@ -42595,7 +42595,7 @@ def earthshatter_1_0(base: float, seconds: float, level: float | None) -> tuple[
     at = number(level) or hi
     limit = float(few if at <= lo else many if at >= hi else few + math.floor((many - few) * (at - lo) / (hi - lo)))
     longer = seconds * EARTHSHATTER_SECONDS_1_0 / EARTHSHATTER_SECONDS_05
-    return limit, longer, (f"1.0.0 line 951: {limit:g} Earthen Pillars at gem level {at:g} (6-9 at 7-20; 0.5's data 6) "
+    return limit, longer, (f"1.0.0 line 955: {limit:g} Earthen Pillars at gem level {at:g} (6-9 at 7-20; 0.5's data 6) "
                            f"and an 8 s base duration (0.5's 6 s): {longer:.2f} s with the build's modifiers")
 
 
@@ -42792,7 +42792,7 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
     "Thunderous Leap": 1.1,  # 1019 (same)
     "Hand of Chayula": 0.5,  # 1030 (was 0.35)
     "Whirling Assault": 1.5,  # 1038 (was 1 s Total)
-    "Earthshatter": 0.1,  # 951 (new; R10 MECHBB3)
+    "Earthshatter": 0.1,  # 955 (new; R10 MECHBB3)
 }
 # The rest of 0.5's Total Attack Time skills (Gathering Storm, Vaulting Impact, Plasma Blast, Rolling Slam; PoB's data,
 # total_attack_time_+_ms) have no line of their own: 852's "all Skills" moves them with the same value (the default).
@@ -42803,7 +42803,7 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
 # the Mace skills' new Added Attack Time (0.5's data has no Total Attack Time for them: A = 0) as A' / m. An UNDERCOUNT
 # of their use rate before (Sunder 2.5x the base rate; the added time takes part of it back).
 SPEED_OF_BASE_1_0 = {"Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure", "Hand of Chayula",
-                     "Earthshatter"}  # (R10 MECHBB3: 951, 80% -> 100%; PoB's data -20)
+                     "Earthshatter"}  # (R10 MECHBB3: 955, 80% -> 100%; PoB's data -20)
 # (R10 MECHBB2; 1.0.0 line 466) Embrace the Fall: "1.5 seconds Base Attack Time (previously 0.6 seconds Base Attack Time
 # and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
 # time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.
@@ -42926,7 +42926,7 @@ GEM_DAMAGE_1_0 = {
                   "Lightning Bolts": (19 + 361) / (16 + 302)},
     # 1004: Eruption "129-194 Fire Damage at level 20 (previously 121-181)"; Projectiles 99-149 (92-138)
     "Volcano": {"Eruption": (129 + 194) / (121 + 181), "Projectiles": (99 + 149) / (92 + 138)},
-    # 915 (R10 MECHBB3, queue row 917): Gas Grenade's "Explosion now deals 261-735% Attack Damage at gem levels 5-20
+    # 917 (R10 MECHBB3; the notes file's 915): Gas Grenade's "Explosion now deals 261-735% Attack Damage at gem levels 5-20
     # (previously 218-612%), and the Gas Cloud now deals 232-779% Attack Damage (previously 218-612%)"; PoB's 0.5 data
     # reads 612% at 20 on both sets (act_str.lua ToxicGrenadePlayer). The Impact: unchanged. The ratio is the scored
     # set's for the whole group (a group mod reaches every set: a scored Poison Cloud's x1.273 reaches its Explosion,
@@ -42935,8 +42935,8 @@ GEM_DAMAGE_1_0 = {
     # clouds' faster growth (no number): not read, RE-CHECK at 1.0.
     "Gas Grenade": {"Poison Cloud": 779 / 612, "Explosion": 735 / 612, "Impact": 1.0},
 }
-GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 915, "Essence Drain": 966}
-# 966 (R10 MECHBB3, queue row 970): Essence Drain's "Damage over time deals 16.5-454.8 Chaos Damage per second from
+GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 917, "Essence Drain": 970}
+# 970 (R10 MECHBB3; the notes file's 966): Essence Drain's "Damage over time deals 16.5-454.8 Chaos Damage per second from
 # levels 3-20 (previously 19.3-443.5) ... at level 30 it now deals 2368.1 (previously 1955.8)": a ratio by gem level,
 # linear between the three given (MEDIUM between; the nearest outside), its DoT set only (its Projectile hit: no line).
 GEM_DAMAGE_LEVELS_1_0 = {"Essence Drain": {"Damage over Time": ((3, 16.5 / 19.3), (20, 454.8 / 443.5),
@@ -42990,7 +42990,7 @@ def shattering_roar_hit_scale(level: float | None) -> float:
 # minion skill is the main) and the Brute's own attacks for the Roar's 1 s cast, where the score counts them; a net loss
 # isn't pressed for the hit (0). Rows: every press timed into a Freeze (the play a Freeze build makes); a hit without a
 # Freeze (UNVERIFIED reading of the text). Not counted, named: Frozen allies (a party's), the Freeze the Roar consumes
-# ending sooner for the build's other Frozen readers (0.5: one consume ends it; 1.0 line 585: a Unique boss three).
+# ending sooner for the build's other Frozen readers (0.5: one consume ends it; 1.0 line 566: a Unique boss three).
 # RE-CHECK at 1.0 (scratch/manager/r10/recheck/MECHBB3.md).
 def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, frozen: float, frozen_how: str = "",
                               level: float | None = None) -> tuple[float, list[dict], list[dict]]:
@@ -43041,7 +43041,7 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
         if dps > 0 else []), [note]
 
 
-# 1.0 (R10 MECHBB3; queue rows 915 / 916, 1.0.0 lines 913 / 914, OVERCOUNTS of what the skills lose): Explosive Shot
+# 1.0 (R10 MECHBB3; 1.0.0 lines 915 / 916, the notes file's 913 / 914; OVERCOUNTS of what the skills lose): Explosive Shot
 # "can no longer Ignite"; Galvanic Shards, renamed Shockburst Shards, "can no longer Shock or build up Electrocution, and
 # no longer Chains". PoB's flags on the skill (CalcOffence 5006 / 5584: Cannot<Ailment> with the skill's cfg; 1428
 # CannotChain), so the build's own Ignite / Shock / Electrocute / Chain readers drop them. Their NEW damage (Explosive
@@ -43049,9 +43049,9 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
 # Shocked enemy, more damage and area with the fragments that hit) has no number in the notes or PoB's 0.5 data: not
 # counted (an UNDERCOUNT, named; RE-CHECK at 1.0). Keyed by PoB's 0.5 names (POB_DATA_05) and the 1.0 ones.
 LOST_1_0 = {
-    "Explosive Shot": (913, ("CannotIgnite",), "can no longer Ignite",
+    "Explosive Shot": (915, ("CannotIgnite",), "can no longer Ignite",
                        "its explosion on an Ignited enemy (a portion of that Ignite's damage a second)"),
-    "Galvanic Shards": (914, ("CannotShock", "CannotElectrocute", "CannotChain"),
+    "Galvanic Shards": (916, ("CannotShock", "CannotElectrocute", "CannotChain"),
                         "can no longer Shock, build up Electrocution or Chain (renamed Shockburst Shards)",
                         "its pulse on a Shocked enemy (more damage and area with the fragments that hit)"),
 }
@@ -46052,7 +46052,7 @@ ARCTIC_ENTRY = "model-mechb55-arctic-armour-burst"
 ARCTIC_STAGES_STAT = "maximum_number_of_arctic_armour_stationary_stacks"
 ARCTIC_GAIN_STAT = "base_active_skill_buff_stack_gain_frequency_ms"
 ARCTIC_COOLDOWN = 0.25  # s, its level rows' cooldown (when the useRates row gives none)
-# 1.0 (R10 MECHBB3; 1.0.0 line 1042, queue row 1052): "No longer deals Cold Damage per Stage. Now deals 164 to 246 Cold
+# 1.0 (R10 MECHBB3; 1.0.0 line 1052, the notes file's 1042): Arctic Armour "No longer deals Cold Damage per Stage. Now deals 164 to 246 Cold
 # Damage at gem level 20 (previously 101 to 152 per Stage), has 300% more Magnitude of Chill Inflicted (previously 100%),
 # and 200% more Freeze Buildup (previously 100%)". The headline already took one stage's damage a burst, so a burst is
 # x(164 + 246) / (101 + 152) while POB_DATA_05 (a Damage MORE on the skill; level 20's ratio at every level, MEDIUM);
@@ -46084,7 +46084,7 @@ def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidd
     label = f"{ARCTIC_ARMOUR}: its ice bursts on the boss*"
     ten = rules10.on()
     rows = (f"Rows: Blocked melee hits not bursting it: {without_blocked:.3f} a second (R48-2 says they do, MEDIUM)"
-            + (f"; 1.0 (line 1042): no longer per Stage, a burst deals 164-246 at gem level 20 (0.5: 101-152 a Stage), "
+            + (f"; 1.0 (line 1052): no longer per Stage, a burst deals 164-246 at gem level 20 (0.5: 101-152 a Stage), "
                f"x{ARCTIC_BURST_1_0:.3f} on PoB's one-Stage hit" + ("" if POB_DATA_05 else " (PoB's data)") if ten else
                f"; \"per Stage\" as x the stages held when hit (about {held:.1f} of {stages:g}, the barrier refilling "
                f"one every {gain:g} s between the boss's hits; R48-2: unsettled, LOW-MEDIUM): x{held:.2f} of the "

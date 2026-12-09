@@ -185,7 +185,7 @@ def test_shattering_roar_hit_on_real_pob(engine, monkeypatch):
 
 
 def test_915_explosive_shot_cannot_ignite_on_real_pob(engine, monkeypatch):
-    """1.0.0 line 913 (row 915): Explosive Shot can no longer Ignite: lost_abilities_1_0's CannotIgnite on it zeroes PoB's
+    """1.0.0 line 915: Explosive Shot can no longer Ignite: lost_abilities_1_0's CannotIgnite on it zeroes PoB's
     Ignite chance for it (CalcOffence 5532 / 5584)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     from builder.request.schema import BuildRequest

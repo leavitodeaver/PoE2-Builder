@@ -221,7 +221,7 @@ def test_roar_hit_no_pob_hit_is_zero(rules10):
     assert dps == 0.0 and mods == [] and notes[0]["value"] == 0
 
 
-# ---- 1.0.0 line 894 (row 895): Pustules grow with the target's limit-bound Poison damage taken ----
+# ---- 1.0.0 line 895: Pustules grow with the target's limit-bound Poison damage taken ----
 def _pustule_rates():
     return [{"speed": 1.0, "repeats": 1, "detonationTime": 15.0, "storedPoisonPerPercent": 969,
              "storedPoisonMaxMore": 300}]
@@ -230,7 +230,7 @@ def _pustule_rates():
 def test_895_pustule_store_cites_1_0_and_is_medium(rules10):
     _, notes = models.pustule_cap(_pustule_rates(), "Poison Spores", poison_dps=5000.0)
     stored = next(n for n in notes if "stored Poison" in n["label"])
-    assert stored["confidence"] == "MEDIUM" and "1.0.0 line 894" in stored["basis"]
+    assert stored["confidence"] == "MEDIUM" and "1.0.0 line 895" in stored["basis"]
 
 
 def test_895_pustule_store_under_0_5_unchanged(rules05):
@@ -248,7 +248,7 @@ def test_roar_hit_reads_the_minions_level_row(rules05):
     assert "first row" in notes[0]["basis"]
 
 
-# ---- 1.0.0 line 951 (row 955): Earthshatter's 6-9 Earthen Pillars, 8 s, 100% of base speed, 0.1 s Added ----
+# ---- 1.0.0 line 955: Earthshatter's 6-9 Earthen Pillars, 8 s, 100% of base speed, 0.1 s Added ----
 def test_955_earthshatter_pillars_and_duration(rules10):
     assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (9.0, 8.0)
     assert models.earthshatter_1_0(6, 6.0, 7)[:2] == (6.0, 8.0)
@@ -270,18 +270,18 @@ def test_955_earthshatter_speed_and_added_time(rules10):
                for m in mods)
 
 
-# ---- 1.0.0 line 915 (row 917): Gas Grenade's Explosion / Gas Cloud damage ----
+# ---- 1.0.0 line 917: Gas Grenade's Explosion / Gas Cloud damage ----
 @pytest.mark.parametrize("set_label, ratio", [("Poison Cloud", 779 / 612), ("Explosion", 735 / 612)])
 def test_917_gas_grenade_damage(rules10, set_label, ratio):
     mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label))
-    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01) and "1.0.0 line 915" in notes[0]["basis"]
+    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01) and "1.0.0 line 917" in notes[0]["basis"]
 
 
 def test_917_gas_grenade_impact_unchanged(rules10):
     assert models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set="Impact")) == ([], [])
 
 
-# ---- 1.0.0 line 1042 (row 1052): Arctic Armour's burst no longer per Stage, 164-246 at 20 ----
+# ---- 1.0.0 line 1052: Arctic Armour's burst no longer per Stage, 164-246 at 20 ----
 def _arctic(stats_extra=None):
     from builder.search import bosses
     stats = {"_boss": bosses.DEFAULT}
@@ -293,16 +293,16 @@ def test_1052_arctic_armour_burst_1_0(rules10):
     more = [m for m in mods if m.get("name") == "Damage"]
     if notes and "0 a second" != notes[0]["value"]:
         assert more and more[0]["value"] == pytest.approx(100 * (410 / 253 - 1), abs=0.01)
-        assert "line 1042" in notes[0]["basis"] and "stages held" not in notes[0]["basis"]
+        assert "line 1052" in notes[0]["basis"] and "stages held" not in notes[0]["basis"]
 
 
 def test_1052_arctic_armour_under_0_5(rules05):
     mods, notes = _arctic()
     assert not [m for m in mods if m.get("name") == "Damage"]
-    assert "1042" not in notes[0]["basis"]
+    assert "1052" not in notes[0]["basis"]
 
 
-# ---- 1.0.0 lines 913 / 914 (rows 915 / 916): what Explosive Shot / Shockburst Shards no longer do ----
+# ---- 1.0.0 lines 915 / 916: what Explosive Shot / Shockburst Shards no longer do ----
 def test_915_explosive_shot_cannot_ignite(rules10):
     mods, notes = models.lost_abilities_1_0(Skill(name="Explosive Shot", group=2))
     assert [m["name"] for m in mods] == ["CannotIgnite"] and mods[0]["type"] == "FLAG"
@@ -320,7 +320,7 @@ def test_915_916_under_0_5(rules05):
     assert models.lost_abilities_1_0(Skill(name="Explosive Shot", group=2)) == ([], [])
 
 
-# ---- 1.0.0 line 1037 (row 1046): Repulsion 8-9 s ----
+# ---- 1.0.0 line 1046: Repulsion 8-9 s ----
 def test_1046_repulsion_duration(rules10):
     assert models.curse_duration_1_0("Repulsion", 7.4, 7.4) == pytest.approx(9.0)
     assert models.curse_fallback("Repulsion") == 9.0
@@ -330,13 +330,13 @@ def test_1046_repulsion_under_0_5(rules05):
     assert models.curse_duration_1_0("Repulsion", 7.4, 7.4) == pytest.approx(7.4)
 
 
-# ---- 1.0.0 line 966 (row 970): Essence Drain's DoT by gem level ----
+# ---- 1.0.0 line 970: Essence Drain's DoT by gem level ----
 @pytest.mark.parametrize("level, ratio", [(20, 454.8 / 443.5), (30, 2368.1 / 1955.8), (3, 16.5 / 19.3), (1, 16.5 / 19.3),
                                           (25, (454.8 / 443.5 + 2368.1 / 1955.8) / 2)])
 def test_970_essence_drain_dot(rules10, level, ratio):
     mods, notes = models.gem_damage_1_0(Skill(name="Essence Drain", group=2, stat_set="Damage over Time",
                                               gem_level=level))
-    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01) and "line 966" in notes[0]["basis"]
+    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01) and "line 970" in notes[0]["basis"]
 
 
 def test_970_essence_drain_projectile_unchanged(rules10):

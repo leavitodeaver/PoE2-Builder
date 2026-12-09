@@ -9177,7 +9177,7 @@ class Assumptions:
             # (R10 MECHBB2, 1.0.0 lines 937 / 1004 / 984: the gem damage changes PoB's 0.5 data can't show)
             gd_mods, gd_notes = models.gem_damage_1_0(timed)
             hand_mods, hand_notes = hand_mods + gd_mods, hand_notes + gd_notes
-            # (R10 MECHBB3, 1.0.0 lines 913 / 914: what Explosive Shot / Shockburst Shards no longer do)
+            # (R10 MECHBB3, 1.0.0 lines 915 / 916: what Explosive Shot / Shockburst Shards no longer do)
             lost_mods, lost_notes = models.lost_abilities_1_0(timed)
             hand_mods, hand_notes = hand_mods + lost_mods, hand_notes + lost_notes
         # (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins: use time + cooldown)
@@ -19528,7 +19528,7 @@ class Assumptions:
         added = number((got.get("supportStats") or {}).get("base_limit_+"))
         added += sum(int(m.group(1)) for t in texts if (m := LIMIT_LINE.match(t.strip())))
         _, seconds = self.limit_and_duration(group, base, 6.0)
-        base, seconds, _ = models.earthshatter_1_0(base, seconds, got.get("gemLevel"))  # (R10 MECHBB3, 951)
+        base, seconds, _ = models.earthshatter_1_0(base, seconds, got.get("gemLevel"))  # (R10 MECHBB3, 955)
         return base + added, seconds
 
     def detonated_1_0(self, main, index: int, uses: float, det_rate: float, det_how: str, det_limit: float | None,
