@@ -124,10 +124,12 @@
     Slow only; the Evasion part isn't touched. Nothing the tool scores reads HOW MUCH the boss's movement is slowed
     (COV78-V2, 9 Dec: the boss's Slowed STATE is read, PoB's Slowed condition from a negative enemy MovementSpeed INC,
     CalcPerform 847-856, set by MECHD19's move_slow_mods, for 'against Slowed Enemies' lines; it is on or off, and this
-    stat only deepens a Slow the same Maim already applies, so it flips nothing. A separate GAP, not this stat's: the
-    tool never counts a Maimed boss as Slowed (PoB's Maim box sets Condition:Maimed only, ConfigOptions 1752; MOVE_SLOWS
-    lists no Maim skill), though Maim's "30% Slower Movement Speed" reads as a Slow in game (UNVERIFIED): an UNDERCOUNT
-    of 'against Slowed' lines for Maim builds, routed): its hit timing
+    stat only deepens a Slow the same Maim already applies, so it flips nothing. A Maimed boss IS Slowed, in game
+    (RESEARCH101 R101-80, HIGH: KeywordPopups Maim "30% [Slow|Slower] Movement Speed") and in PoB: CalcSetup 70 gives a
+    Maimed actor MovementSpeed INC -30, which CalcPerform's check turns into Condition:Slowed (checked on real PoB,
+    COV78's test_a_maimed_boss_is_slowed_in_pob, POE2T16604: the Maimed box alone lengthens a Poison by "40% increased
+    Duration of Poisons you inflict against Slowed Enemies"). So no gap: COV78-V2's first wording here, "the tool never
+    counts a Maimed boss as Slowed", read ConfigOptions 1752 alone and was WRONG): its hit timing
     (boss_hits) reads its skills' use times, and its movement is bosses.relocations' fight-video COUNTS of moves (not
     their speed); MECH98's hazard_slow_mods already reads Maim (Caltrops, Brambles, Spearfield) as moving no boss hit.
     So no DPS, defence or ground number changes (MEDIUM: a slower boss might stand in your grounds a little longer, a
