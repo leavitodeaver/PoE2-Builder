@@ -10514,11 +10514,11 @@ def retreat_model(skills: list[Skill], stats: dict, main: Skill | None, groups: 
         for s in top if support10.rules10.on() else ():
             pob = number(s.support_stats.get(support10.RETREAT_III_STAT))
             fix += copy_only([line("1% more Projectile Damage",
-                                   100 * ((1 + support10.RETREAT_III_MORE_1_0 / 100) / (1 + pob / 100) - 1),
+                                   100 * ((1 + support10.value("RETREAT_III_MORE_1_0") / 100) / (1 + pob / 100) - 1),
                                    skill=s.name)], skills, s, lambda c: _retreat(c)[0] > 0)
         return fix, [{"label": RETREAT_LABEL, "value": "as PoB", "confidence": "MEDIUM", "entry": RETREAT_ENTRY,
                      "basis": "PoB's \"Melee Hit Recently\" box is on (a Melee main skill): PoB counts Retreat in full"
-                              + (f"; Retreat III at 1.0's {support10.RETREAT_III_MORE_1_0:g}% (PoB's data holds 0.5's "
+                              + (f"; Retreat III at 1.0's {support10.value('RETREAT_III_MORE_1_0'):g}% (PoB's data holds 0.5's "
                                  f"30%: the rest added)" if fix else "")}]
     choices = stats.get(PRESS_CHOICES_KEY) or {}
     hitters, random_hits, parts = 0.0, 0.0, []

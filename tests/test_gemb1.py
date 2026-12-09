@@ -182,3 +182,47 @@ def test_from_the_icy_brink_counts_at_the_revived_recently_share():
     assert got == {"Minions Gain 1% of Damage as Extra Cold Damage": pytest.approx(40 * share, rel=1e-3),
                    "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
     assert "gemb1_icy_brink_minion_gain_cold_%_if_revived_recently" in models.gem_stat_support_stats()
+
+
+# --- the 11 Dec fill (builder/search/support10_data.py) -------------------------------------------------------------
+def test_the_reader_takes_a_support_from_the_export_tables():
+    from builder.search import support10_data as d
+
+    row = d.support_row("Crazed Minions")  # (a 0.5 support: the same table shapes 1.0's export will have)
+    assert row["grantedEffectId"] == "SupportCrazedMinionsPlayer"
+    assert row["stats"] == {"support_crazed_minions_minion_damage_+%_final_if_revived_recently": 30}
+    assert row["require"] == ["Minion", "Persistent", "AND"] and row["exclude"] == ["MinionsAreUndamagable"]
+    assert "Revived" in row["texts"]["support_crazed_minions_minion_damage_+%_final_if_revived_recently"]
+    assert set(row["require"]) <= d.pob_skill_types()
+    gem = d.preview_row(row)
+    assert gem["model"]["constantStats"] == [["support_crazed_minions_minion_damage_+%_final_if_revived_recently", 30]]
+    assert d.game_value("Crazed Minions", r"damage_\+%_final", 0)[0] == 30.0
+    assert d.game_value("Crazed Minions", r"no_such", 7.0)[0] == 7.0  # (no matching stat: the provisional default)
+    assert d.support_row("No Such Support") is None
+
+
+def test_a_missing_1_0_support_fails_loudly():
+    from builder.search import support10_data as d
+
+    with pytest.raises(d.MissingSupports) as err:
+        d.check_catalog(["Crazed Minions", "No Such Support"])
+    assert "No Such Support" in str(err.value) and "Crazed Minions" not in str(err.value).split(": ", 1)[1]
+
+
+def test_the_1_0_export_holds_every_catalog_support():
+    """Fails loudly once a 1.0 export is the newest and any of the 67 new supports is missing from it."""
+    from builder.search import support10_data as d
+
+    if not d.is_1_0_export():
+        pytest.skip(f"the newest export ({d.newest_game_dir().name}) is 0.5's: the 1.0 fill waits for REL1's export")
+    d.check_catalog()
+
+
+def test_on_a_0_5_export_the_constants_stay_provisional_and_no_export_rows():
+    from builder.search import support10_data as d
+
+    if d.is_1_0_export():
+        pytest.skip("a 1.0 export is present")
+    assert support10.filled("PURSUIT_III_MORE_1_0") == (35.0, "provisional (the newest export is 0.5's)")
+    assert support10.value("PRACTICAL_MAGIC_I_MORE_1_0") == 15.0
+    assert d.export_rows() == ()

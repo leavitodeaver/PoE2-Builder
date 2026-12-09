@@ -20,6 +20,8 @@ from __future__ import annotations
 import dataclasses
 import math
 
+from functools import cache
+
 from builder import rules10
 
 # --- "Recently" (Pursuit III, 1.0.0 line 1316; Retreat III, line 1333) ------------------------------------------------
@@ -31,7 +33,39 @@ RETREAT_III_MORE_1_0 = 35.0  # "Supported Skills deal 35% more Projectile Damage
 #                              Hit Recently" (line 1333; was 30% in the last two seconds)
 PURSUIT_III_STAT = ("support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds")
 RETREAT_III_STAT = "support_retreating_assault_projectile_damage_+%_final_if_melee_hit_in_past_2_seconds"
-RECENTLY_10 = {PURSUIT_III_STAT: PURSUIT_III_MORE_1_0, RETREAT_III_STAT: RETREAT_III_MORE_1_0}
+RECENTLY_10 = {PURSUIT_III_STAT: "PURSUIT_III_MORE_1_0", RETREAT_III_STAT: "RETREAT_III_MORE_1_0"}  # (FILLS below)
+
+
+# --- the 11 Dec fill (support10_data): each constant above is the PROVISIONAL default; where the newest game export holds
+# the 1.0 gem, its value is read from the export by the stat's meaning (one regex each), so the export fills them in one
+# step. FILLS: {constant name: (gem name, stat-id regex)}.
+FILLS = {
+    "PURSUIT_III_MORE_1_0": ("Pursuit III", r"melee_damage_\+%_final"),
+    "RETREAT_III_MORE_1_0": ("Retreat III", r"projectile_damage_\+%_final"),
+    "PRACTICAL_MAGIC_I_MORE_1_0": ("Practical Magic I", r"spell_damage"),
+    "RETALIATE_I_MORE_1_0": ("Retaliate I", r"attack_damage_\+%_final"),
+    "RETALIATE_II_MORE_1_0": ("Retaliate II", r"attack_damage_\+%_final"),
+}
+
+
+@cache
+def filled(constant: str) -> tuple[float, str]:
+    """(value, source) of one constant above: the newest export's 1.0 value where it holds it, else the provisional."""
+    from builder.search.support10_data import game_value, is_1_0_export
+
+    default = float(globals()[constant])
+    if constant not in FILLS:
+        return default, "provisional"
+    try:
+        if not is_1_0_export():  # (a 0.5 export holds these gems with 0.5's values: never read from it)
+            return default, "provisional (the newest export is 0.5's)"
+        return game_value(*FILLS[constant], default)
+    except (OSError, ValueError, KeyError):
+        return default, "provisional (the export couldn't be read)"
+
+
+def value(constant: str) -> float:
+    return filled(constant)[0]
 
 
 def recently_10(stat: str, more: float, window: float) -> tuple[float, float]:
@@ -39,7 +73,7 @@ def recently_10(stat: str, more: float, window: float) -> tuple[float, float]:
     35% in "Recently" (4 s) under the 1.0 rules (lines 1316, 1333); everything else as read. Pursuit I / II and Retreat I /
     II (the 8 s stats) aren't in the notes: unchanged."""
     if rules10.on() and stat in RECENTLY_10 and more > 0:
-        return RECENTLY_10[stat], RECENTLY_SECONDS
+        return value(RECENTLY_10[stat]), RECENTLY_SECONDS
     return more, window
 
 
@@ -83,7 +117,7 @@ def gem_stat_10(entry, skill, values: dict[str, float]):
                   "its Heavy Stuns keep it up)",
             notes=(entry.notes + " 1.0 (1.0.0 line 1306): 15% MORE Spell damage (was 30% increased); the value is "
                    "support10.PRACTICAL_MAGIC_I_MORE_1_0 (provisional until the 1.0 export)."))
-        return new, {k: PRACTICAL_MAGIC_I_MORE_1_0 for k in values}
+        return new, {k: value("PRACTICAL_MAGIC_I_MORE_1_0") for k in values}
     if entry.id == THRILL_ENTRY:
         new = entry if entry.raw.get("_rules10") else _changed(
             entry, replace=("Gain 1% of Damage as Extra Lightning Damage",),
@@ -100,7 +134,7 @@ def gem_stat_10(entry, skill, values: dict[str, float]):
             notes=(entry.notes + " 1.0 (1.0.0 lines 1331-1332): 35% (I) / 40% (II) more Attack Damage WHILE you have "
                    "any Stun Buildup (was up to 40%, scaling with the bar's fill); counted at "
                    "support10.stun_buildup_share."))
-        more = RETALIATE_II_MORE_1_0 if two else RETALIATE_I_MORE_1_0
+        more = value("RETALIATE_II_MORE_1_0") if two else value("RETALIATE_I_MORE_1_0")
         return new, {k: more for k in values}
     return entry, values
 
@@ -131,6 +165,7 @@ def number(value) -> float:
 # The sources overlap in time, so the largest is taken (the lower reading). No source: 0. UNVERIFIED: whether 1.0 lets
 # players take Stun Buildup from ordinary hits (the notes don't say; the 1.0 KeywordPopups row settles it: RESEARCH).
 SHIELD_RAISE_SKILLS = ("Raise Shield", "Refutation")
+
 
 
 def stun_buildup_share(skill, stats: dict, main=None, prev: float = 0.0) -> tuple[float, str, str]:

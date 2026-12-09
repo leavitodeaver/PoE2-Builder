@@ -62,8 +62,11 @@ def _gem2_file() -> dict:
 
 
 def gem_rows() -> list[dict]:
-    """Every preview gem row as gems.json holds it (model, sources, not_modelled ...), then supports_gem2.json's."""
-    return list(_gems_file()["gems"]) + list(_gem2_file()["gems"])
+    """Every preview gem row as gems.json holds it (model, sources, not_modelled ...), then supports_gem2.json's, then
+    (R10 GEMB1) the GEM2 catalog's supports read from the newest game export (none on a 0.5 export)."""
+    from builder.search.support10_data import export_rows
+
+    return list(_gems_file()["gems"]) + list(_gem2_file()["gems"]) + list(export_rows())
 
 
 GEM_FIELDS = ("name", "grantedEffectId", "id", "gemType", "support", "tags", "tagString", "skillTypes", "weaponTypes",

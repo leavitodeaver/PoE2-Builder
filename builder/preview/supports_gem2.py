@@ -23,6 +23,18 @@ OPEN_WOUND_TAKEN = 15.0  # (poe2db Open_Wound / Open_Wound_II, 8 Dec 2026, provi
 OPEN_WOUND_TAG = "GEMB1OpenWound"
 
 
+def open_wound_taken() -> float:
+    """OPEN_WOUND_TAKEN, or the 1.0 export's value once it holds Open Wound (support10_data: the 11 Dec fill)."""
+    from builder.search.support10_data import game_value, is_1_0_export
+
+    try:
+        if is_1_0_export():
+            return game_value("Open Wound", r"physical_damage_taken", OPEN_WOUND_TAKEN)[0]
+    except (OSError, ValueError, KeyError):
+        pass
+    return OPEN_WOUND_TAKEN
+
+
 def support_model(build: Any) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the supports above in the build's enabled groups."""
     from builder.search import models
@@ -32,14 +44,15 @@ def support_model(build: Any) -> tuple[list[dict], list[dict]]:
                        if gem.get("enabled", True) and gem.get("name") in OPEN_WOUNDS})
     if not carriers:
         return [], []
-    mod = models.raw_mod("PhysicalDamageTaken", "INC", OPEN_WOUND_TAKEN, tag=OPEN_WOUND_TAG, enemy=True,
+    taken = open_wound_taken()
+    mod = models.raw_mod("PhysicalDamageTaken", "INC", taken, tag=OPEN_WOUND_TAG, enemy=True,
                          enemy_condition="Bleeding")
     return [mod], [{
-        "label": f"Open Wound: the boss takes {OPEN_WOUND_TAKEN:g}% increased Physical Damage while Bleeding{ASTERISK}",
-        "value": OPEN_WOUND_TAKEN, "confidence": "MEDIUM (numbers); LOW (any Bleed counts)",
-        "basis": (f"{' and '.join(carriers)} in the build: 'Targets take {OPEN_WOUND_TAKEN:g}% increased Physical Damage "
+        "label": f"Open Wound: the boss takes {taken:g}% increased Physical Damage while Bleeding{ASTERISK}",
+        "value": taken, "confidence": "MEDIUM (numbers); LOW (any Bleed counts)",
+        "basis": (f"{' and '.join(carriers)} in the build: 'Targets take {taken:g}% increased Physical Damage "
                   f"while they are Bleeding from Supported Skills' (poe2db, 1.0): on the boss while it Bleeds (PoB's "
                   f"enemy Bleeding condition, at the build's Bleed uptime), once. Counted while it Bleeds from any "
                   f"source (an overcount where another skill makes the Bleed){ASTERISK}"),
-        "play": f"Keep the boss Bleeding with the supported attack: every Physical hit on it takes {OPEN_WOUND_TAKEN:g}% "
+        "play": f"Keep the boss Bleeding with the supported attack: every Physical hit on it takes {taken:g}% "
                 f"more while it Bleeds{ASTERISK}"}]
