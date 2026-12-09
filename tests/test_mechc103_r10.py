@@ -130,18 +130,6 @@ def test_olroth_resolve_1_0_line_and_its_ward_loss():
     assert recovery.ward_end_spend(sustain, 0.0, 50.0, 1000.0) == sustain
 
 
-def test_banner_limit_is_gone_in_1_0(monkeypatch):
-    """1.0.0 lines 625 / 1050: no shared Banner limit (1 per type), so every banner the build carries stands."""
-    import math
-
-    from builder.search.conditions import banner_limit
-
-    monkeypatch.delenv("POE2_RULES", raising=False)
-    assert banner_limit([])[0] == math.inf and "1.0.0 lines 625" in banner_limit([])[1]
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert banner_limit([])[0] == 1
-
-
 def test_holy_descent_consecrated_ground_lasts_8_seconds_in_1_0(monkeypatch):
     """1.0.0 line 1267 (an UNDERCOUNT): Holy Descent's Consecrated Ground 8 s on landing (previously 4)."""
     from builder.search import assumptions

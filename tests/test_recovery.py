@@ -1120,7 +1120,7 @@ def test_charges_from_an_event_named_before_the_gain_read_that_event_not_one_per
 
 def test_banner_limit_reads_the_builds_lines(monkeypatch):
     """MECHC27 (PATCH_CHECK K2-4): 0.3.0's limit of 1 placed Banner, +N from "+N to maximum number of placed Banners",
-    none with Whoever Pays Best. (The 0.5 rules; 1.0's: tests/test_mechc103_r10.py.)"""
+    none with Whoever Pays Best. (The 0.5 rules; 1.0's: MECHCB1's r10_mechc2.banner_limit_10, row 1050.)"""
     import math as _m
 
     monkeypatch.setenv("POE2_RULES", "0.5")
