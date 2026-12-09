@@ -9383,7 +9383,9 @@ def freeze_consume_chills(build, main_skill: str) -> bool:
 # last / (last + 1 s + wait), last = min(its duration, 1 / hits). Its wait: from the main skill's own Ignite,
 # 1 / (hits x Ignite chance); from another skill's, taken as none (that skill's Ignite rate isn't read here: an upper
 # bound, MEDIUM). Each Ignite PoB counts is taken to keep that share (MEDIUM where a line raises the most Ignites past 1:
-# whether one Consume ends them all is UNVERIFIED, and taken as yes). Burning Ground made from Ignite DPS is left as PoB
+# whether one Consume ends them all is UNVERIFIED, and taken as yes; MECHD27 looked: KeywordPopups Consume, "Consuming a
+# Debuff on an enemy causes the enemy to be immune to that Debuff for 1 seconds": an enemy immune to Ignite keeps none,
+# which leans yes, MEDIUM-LOW; no patch line in the archive's Consume / Ignite lines says one or all). Burning Ground made from Ignite DPS is left as PoB
 # has it (whether it ends with the consumed Ignite: UNVERIFIED).
 CONSUME_IGNITE_FIELDS = ("Speed", "HitChance", "IgniteChancePerHit", "IgniteDuration", "IgniteStackPotential")
 
@@ -15793,7 +15795,8 @@ class Conditions:
     def _human_shifts(self, speed: float, any_form: bool = False) -> tuple[float, str]:
         """human_shifts for the build: its pressed active skills beside the main one (constraints.presses), each at its
         group's rate (_group_uses; else the search's chosen rate, else 0). Triggered and persistent skills aren't
-        presses, so they aren't counted (UNVERIFIED whether a triggered skill shifts you back: a lower reading)."""
+        presses, so they aren't counted (a triggered skill isn't used: KeywordPopups Trigger, 'Triggering a Skill does not count as using it' (MECHD27, MEDIUM); a
+        lower reading)."""
         from builder.request.constraints import presses
 
         groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]

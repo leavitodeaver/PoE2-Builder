@@ -12436,7 +12436,8 @@ def cooldown_skills_share(skill: Skill, stats: dict, main: Skill | None = None, 
               + " (each used on cooldown, LOW)" if parts else ", and no other")
            + (f" ({'; '.join(real_how)}; held steady from the first second: {held:.2f}, the sustained row)"
               if real_how else "")
-           + (f"; triggered ones not counted (UNVERIFIED): {', '.join(sorted(triggered))}" if triggered else ""))
+           + (f"; triggered ones not counted (KeywordPopups Trigger: 'Triggering a Skill does not count as using "
+              f"it'; MEDIUM, MECHD27): {', '.join(sorted(triggered))}" if triggered else ""))
     play = (f"Use your other Cooldown skills on cooldown: each one used in the last {UHTRED_WINDOW:g} s adds to "
             f"{skill.name}'s damage. Without them: x1 of the bonus (the skill itself); with them: x{count:.2f}.")
     return count, why, play
@@ -17023,7 +17024,9 @@ def nova_reach_model(main: Skill | None, reach: float | None, how: str, metres: 
 # On a lone boss one Static Shock is attached at a time: it pulses floor(duration / 0.65 s) times (the first 0.65 s after
 # it attaches, MEDIUM: the delay read as the gap before each pulse), then the boss's next Shock from a supported skill
 # attaches the next. Whether a Shock while one is attached replaces it (restarting its pulses) or does nothing is
-# UNVERIFIED (research question): taken as nothing (the "maximum of one" text), the cooldown then never binds. The next
+# UNVERIFIED (RESEARCH65 R65-3: no file, patch, poe2db, web or video source; "nothing" and "refresh" give the same
+# pulses, only "replace, restarting the timer" moves it): taken as nothing (the "maximum of one" text), the cooldown then
+# never binds. The next
 # attach waits for the next Shock: Shocks a second r = the supported skills' hits a second on the boss x their own
 # Shock chance a hit (the bridge's ShockChancePerHit over the roll), each hit's roll independent and the hits evenly
 # spaced (H a second in all): a wait of 1 / r - 1 / (2 H) after the expiry (the geometric number of hits, the first
@@ -17070,7 +17073,7 @@ def static_shocks_model(parts: list[dict]) -> tuple[float, list[dict]]:
         "confidence": "MEDIUM", "entry": STATIC_SHOCKS_ENTRY, "full_dps": {STATIC_SHOCKS: 0.0},
         "basis": ("PoB gives the triggered skill no rate (0 DPS). The game: Shocking an enemy with a supported skill "
                   "attaches a Static Shock that pulses every 0.65 s for its duration; one per target: " + "; ".join(rows)
-                  + ". A Shock while one is attached taken to do nothing (UNVERIFIED); adds pulsed nearby not counted"),
+                  + ". A Shock while one is attached taken to do nothing (UNVERIFIED, R65-3; refreshing gives the same); adds pulsed nearby not counted"),
         "play": (f"Shock the boss with the Static Shocks skill and keep hitting it: each Static Shock pulses for its "
                  f"duration, the next attaching on your next Shock after it ends. With this build {total:,.1f} DPS; "
                  f"without Shocks from the supported skill (or the skill unused): 0.")}, {
@@ -21853,8 +21856,8 @@ def infernal_legion_ignited(skills: list[Skill], main: Skill | None, stats: dict
 # the fight as the score counts it (assumptions.main_time_share: the time the pressed side skills take, MECHC44's
 # 13b01eb2), not PoB's full Speed; and "on Skill use" counts every skill used, so the pressed side skills' uses are added
 # (Assumptions.tailwind_use_rates: each enabled, non-support gem the player uses, at conditions.skill_use_rate's rate:
-# cooldown, duration or the search's chosen presses, else 0; Persistent, Triggered and Meta skills out: whether a
-# triggered skill's use counts is UNVERIFIED, left out, the lower reading). Their crits aren't added (an undercount).
+# cooldown, duration or the search's chosen presses, else 0; Persistent, Triggered and Meta skills out: a triggered
+# skill's use isn't a use, KeywordPopups Trigger, "Triggering a Skill does not count as using it" (MECHD27, MEDIUM)). Their crits aren't added (an undercount).
 TAILWIND_MAX = 10
 TAILWIND_ON_USE = re.compile(r"gain tailwind on skill use", re.I)
 TAILWIND_ON_CRIT = re.compile(r"gain tailwind on critical hit, no more than once per second", re.I)
@@ -38754,7 +38757,9 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
 # {0} bolts" in skill_stat_descriptions.csd, patch 0.3.0 and poe2db agree: RESEARCH26 R26-56; COVC9's "no game text"
 # was wrong). The cast itself deals no hit; PoB prices each cast as one bolt (no statMap, no module reads the skill:
 # COVC9's grep). What a recast does is not in any source: whether casting a new Orb is "a Spell cast near" the old one, and
-# whether the old one is gone first (UNVERIFIED either way). With it, each cast fires one bolt from the orb it replaces,
+# whether the old one is gone first (UNVERIFIED either way; RESEARCH26 R26-56 (b): ASSUMED, the headline one per cast
+# with a "without" row; R69-4 quotes the Limit keyword: a replaced effect "will dissapear", which leans to "gone
+# first", the without row, but says nothing about order; checked MECHD27, the patch archive's Orb lines: none on it). With it, each cast fires one bolt from the orb it replaces,
 # and the 6-bolt cap never binds (one bolt per orb): PoB's count. Without it, the orb fires on its timer only: 3 bolts
 # per 12 s orb (at 4, 8, 12 s; the 12 s one at the edge, so 2-3), plus the recast. The headline keeps PoB's count (no
 # zero or cut on an unverified point, CLAUDE.md rule 5) and the note gives the rate without it; the in-game check is
@@ -38784,7 +38789,7 @@ def orb_of_storms_note(main: Skill | None, stats: dict, orb: dict | None = None)
              "basis": f"the Orb fires a bolt every {every:g} s and when you cast a Spell near it, one Orb at a time, "
                       f"{duration:.3g} s, at most {hits:g} bolts ({read}; game files; poe2db). Kept: each recast fires "
                       "one bolt from the Orb it replaces (UNVERIFIED: no source says whether a recast counts as a Spell "
-                      f"cast near the old Orb). Without it, {timer_bolts} timer bolts per {duration:.3g} s Orb plus the "
+                      f"cast near the old Orb; RESEARCH26 R26-56 (b), ASSUMED; you must stand in its radius, R35-OS). Without it, {timer_bolts} timer bolts per {duration:.3g} s Orb plus the "
                       f"recast: {without:.2f} bolts/s. Bolts fed by other spells cast near the Orb aren't counted (an "
                       "undercount when it's a side skill)",
              "confidence": "UNVERIFIED"}]
@@ -38830,7 +38835,8 @@ def orb_of_storms_note(main: Skill | None, stats: dict, orb: dict | None = None)
 #   taken out (a lower reading: a dash may stay in reach);
 # - the player's dodge rolls (dodge_roll, every DODGE_EVERY s): a roll of d metres stays inside a circle of radius R when
 #   d <= 2 R (rolled across it); a longer one leaves it for the roll and the way back (2 x the roll's time, MEDIUM-LOW).
-# Triggered / channelled spells still don't fire it (UNVERIFIED, unchanged).
+# Triggered / channelled spells still don't fire it (triggered: no cast, KeywordPopups Trigger, "Triggering a Skill does not count as using it" (MECHD27, MEDIUM); channelled:
+# UNVERIFIED, unchanged).
 ORB_REACH, ORB_STAND = 5.6, 3.6  # m (radius 56 and secondary radius 36, OrbOfStormsPlayer, game 26650308)
 # (MECHB72; the manager 27 Nov 05:45 from MECHC69's A41-33, the READER RULE) The boss walking OFF the Orb's spot: an Orb
 # "fires Chaining Lightning bolts at nearby enemies", so once the boss has walked out of its 5.6 m reach it fires at no one
@@ -38922,7 +38928,7 @@ def orb_cycle(orb: dict, main: dict | None, others: float, pace: float | None = 
     else:
         why = (("not cast standing in the Orb: it " + stand_how) if stand_how and not near else
                "not cast near the Orb (the play-guide switch is off: ORB_NEAR)" if not near else
-               "a triggered Spell (whether it counts as cast near the Orb: UNVERIFIED, not counted)" if main and
+               "a triggered Spell (no cast: KeywordPopups Trigger, MEDIUM; not counted)" if main and
                main.get("triggered") else "a channelled Spell (how it feeds the Orb: UNVERIFIED, not counted)" if main
                and main.get("channel") else "not a Spell (only casting a Spell fires a bolt)")
         lead = besides[len(" and "):] + " near the Orb plus " if beside > 0 else "timer bolts only: "
@@ -38933,8 +38939,8 @@ def orb_cycle(orb: dict, main: dict | None, others: float, pace: float | None = 
                       f"{every:g} s and when you cast a Spell near it, {duration:.2f} s, recast at once ({action:.2f} s "
                       "each). Replaces PoB's one bolt per Orb cast. The casts of the main Spell and of the other "
                       "pressed Spells fire bolts only while you stand in the Orb's radius (the user's in-game test, 20 "
-                      "Nov), counted at that share; a triggered or channelled side Spell isn't counted (UNVERIFIED "
-                      "whether it feeds the Orb). "
+                      "Nov), counted at that share; a triggered side Spell isn't counted (a trigger is no cast: "
+                      "KeywordPopups Trigger, MEDIUM) nor a channelled one (UNVERIFIED whether it feeds the Orb). "
                       f"Without it / with it: {without:.2f} / {bolts:.2f} bolts a second"
                       + (f". {walk}" if walk else "")),
             "confidence": "MEDIUM" if casting or beside > 0 else "UNVERIFIED" if main and (
