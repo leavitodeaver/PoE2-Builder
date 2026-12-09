@@ -42888,7 +42888,7 @@ def bond_limit_mods(skills: list[Skill], texts: Iterable[str]) -> tuple[list[dic
                    "basis": ("PoB leaves 'Your Totem Limit is doubled' unparsed, so its 'per Summoned Totem' lines and a "
                              "totem skill's ailment stacks read the undoubled limit; handed to PoB as each totem skill's "
                              "ActiveTotemLimit (a source the totem models' own count leaves out, so it isn't doubled "
-                             "again). Which comes first, the doubling or the +Totem lines: UNVERIFIED, (base + adds) x 2 "
+                             "again). The doubling acts on the final limit, after the +Totem lines (RESEARCH102 R102-14, MEDIUM-LOW best judgment): (base + adds) x 2 "
                              "taken (bond_totems)")}]
 
 
