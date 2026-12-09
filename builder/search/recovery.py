@@ -780,7 +780,8 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
                prevented_how: str = "", power: float = 0.0, power_how: str = "", taken: float = 0.0,
                flask_recoup: list[tuple[float, float, str]] | None = None, blocked_hit: float = 0.0,
                chaos_recoup: list[tuple[float, float, str]] | None = None, chaos_prevented: float = 0.0,
-               chaos_how: str = "", companion_recoup: list[tuple[float, float, str]] | None = None) -> None:
+               chaos_how: str = "", companion_recoup: list[tuple[float, float, str]] | None = None,
+               lifesprigs: int = 0) -> None:
     """Life on the boss's hits, your Blocks and your casts (MECHC14, A27-32), each at the build's own rate: `landed` boss
     hits a second and the Life each takes (`life_per_hit`), `blocked` boss hits a second, `casts` Spells cast a second.
     "Recover N% of Missing Life before being Hit" (MECHC16, AUDIT28 A28-1: before, the last hit's Life alone, an OVERCOUNT
@@ -800,6 +801,13 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
         else:
             income.parts.append(f"{pct:g}% of Armour as Life when you Block: 0, the build Blocks none of the boss's hits")
     flat, leech = _sum(CAST_REGEN, texts), _sum(CAST_LEECH, texts)
+    sprig_regen, sprig_how = lifesprig_10(lifesprigs, casts)  # (MECHC103, R10: LIFESPRIG_10's note)
+    if sprig_how:
+        leech = max(leech - LIFESPRIG_LEECH_05 * lifesprigs, 0.0)
+        if sprig_regen > 0:
+            income.add("LifeOnEventRecovery", sprig_regen, sprig_how)
+        else:
+            income.parts.append(sprig_how)
     if flat > 0 or leech > 0:
         if casts > 0:
             income.add("LifeOnEventRecovery", (flat + leech / 100 * life) * casts,
@@ -1475,7 +1483,12 @@ def leech_excess_income(income: Income, stats: dict, texts: list[str]) -> list[d
 OVERFLOW_CAP = 1.5
 OVERFLOW_LINES = {
     "leech": re.compile(r"^life leech can overflow maximum life$", re.I),
-    "life_flask": re.compile(r"^life recovery from flasks can overflow maximum life$", re.I),
+    # (MECHC103, R10, 1.0.0 line 509: The Belly of the Beast's 1.0 "Life Recovered from Flasks can Overflow", wording
+    # from the notes, the item's own text UNVERIFIED until the 11 Dec export; "existing items will be unaffected")
+    "life_flask": re.compile(r"^life (?:recovery|recovered) from flasks can overflow(?: maximum life)?$", re.I),
+    # (MECHC103, R10, 1.0.0 line 365: Zerphi's Serape's 1.0 "Life Regeneration can Overflow Maximum Life", the notes'
+    # wording; its row as Mana Regeneration's, from PoB's LifeRegenRecovery)
+    "life_regen": re.compile(r"^life (?:regeneration|recovery from regeneration) (?:can )?overflows? maximum life$", re.I),
     "mana_flask": re.compile(r"^mana recovery from flasks can overflow maximum mana during effect$", re.I),
     "mana_regen": re.compile(r"^mana recovery from regeneration overflows maximum mana$", re.I),
 }
@@ -1646,6 +1659,8 @@ def full_es_share(stats: dict) -> tuple[float, str]:
         return 0.0, ("Everlasting Sacrifice: you Sacrifice all Energy Shield the moment it's full, so never on Full Energy "
                      "Shield for longer than an instant (without the shield: the share from your recovery)")
     dips, back, recharged, steady = _es_flows(stats)
+    if _num(stats.get(MYSTICISM_COST_KEY)) > 0:  # (MECHC103, R10: Mysticism 1.0 pays your costs from it while full)
+        return mysticism_share(dips, back, steady, _num(stats.get(MYSTICISM_COST_KEY)))
     if dips <= 0 and steady <= 0:
         return 1.0, "no landed boss hit reaches Energy Shield and nothing of yours drains it: on Full Energy Shield all fight"
     net = back - steady
@@ -4974,3 +4989,136 @@ def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[
                              f"boss's landed hits {rate:.2f}/s (Poisson, MEDIUM). PoB's 0.5 Critical Damage Bonus lines "
                              "cancelled. Not read: 'Hits against you have 50% more Critical Damage Bonus' (LOW)"),
                    "confidence": "MEDIUM", "play": "Fight on Low Life (reserve Life) and take hits to keep it up"}]
+
+
+# (MECHC103, R10, 1.0.0 lines 1289-1290) Mysticism I / II reworked: "You have Mysticism while on full Energy Shield while
+# a Supported Skill is active. Mysticism is a buff that grants 15% more Spell Damage and Mana costs are Converted to Energy
+# Shield costs"; II adds "35% increased effect of Mysticism" (15 x 1.35 = 20.25% more). PoB (0.5 data, sup_int.lua
+# 7149-7216) gives 30% / 40% increased Spell Damage on Condition:FullEnergyShield as a Buff of the supported skill. Under
+# 1.0 that INC is cancelled and the MORE given on the same condition (both PoB lines: "while on Full Energy Shield"), so
+# the Full Energy Shield share (full_es_share, set as PoB's box by Conditions) weighs both. The conversion: while
+# Mysticism is up, the main skill's Mana cost is paid from Energy Shield (ManaCost MORE -100 and ESCostNoMult BASE its
+# Mana cost a use, on the same condition), which takes you off full: with Mana costs C a second converted only while full
+# (share s), the dips a second are the boss's landed hits d plus s x C against the refill r (recovery less your steady
+# own loss), so s = 1 - (d + s C) / r, i.e. s = (r - d) / (r + C) (the fluid reading full_es_share already uses: MEDIUM).
+# A spell-spamming build whose Energy Shield refills slowly gets little of it: the build's own numbers, no flat rate.
+# Not read: "increased effect of buffs on you" on Mysticism (UNVERIFIED whether it applies; an undercount if it does),
+# other skills' costs than the main skill's (the share uses PoB's ManaPerSecondCost, the main skill's). The supports'
+# legality (still Persistent Buff skills in 1.0?) is GEM77's (the 11 Dec export). 0.5 rules: PoB's reading.
+MYSTICISM_10 = {"Mysticism I": 15.0, "Mysticism II": 15.0 * 1.35}  # (1.0.0 lines 1289-1290)
+MYSTICISM_INC_05 = {"Mysticism I": 30.0, "Mysticism II": 40.0}  # (PoB sup_int.lua constantStats, 0.5)
+MYSTICISM_COST_KEY = "_mysticism_cost"  # (Conditions' Full Energy Shield read: the Mana a second Mysticism converts)
+MYSTICISM_FIELDS = ("ManaCost",)
+
+
+def mysticism_share(dips: float, back: float, steady: float, cost: float) -> tuple[float, str]:
+    """(share of the fight on Full Energy Shield, how) when Mysticism 1.0 converts `cost` Mana a second to Energy Shield
+    costs while you're full (the note above)."""
+    net = back - steady
+    if net <= dips:
+        return 0.0, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits against a refill of {net:,.1f}/s: never "
+                     f"full again, so Mysticism (1.0) never up after the opening")
+    share = (net - dips) / (net + cost)
+    return share, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits and your {cost:,.1f} Mana costs a second paid "
+                   f"from Energy Shield while Mysticism (1.0) is up, refilled at {net:,.1f}/s: on Full Energy Shield "
+                   f"{share:.0%} of the fight ((refill - hits) / (refill + costs); without the cost conversion "
+                   f"{min(1.0, 1 - dips / net):.0%}) (MEDIUM)")
+
+
+def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's Mysticism I / II (the note above); ([], []) under the 0.5 rules or without them.
+    `gems`: the Mysticism supports on an enabled group with an enabled skill."""
+    from builder import rules10
+    from builder.search import models
+
+    have = [g for g in MYSTICISM_10 if g in gems]
+    if not rules10.on() or not main or not have:
+        return [], []
+    best = max(have, key=lambda g: MYSTICISM_10[g])
+    mods = [models.line("1% increased Spell Damage while on Full Energy Shield", -MYSTICISM_INC_05[g], tag="Mysticism10")
+            for g in have]
+    mods.append(models.line("1% more Spell Damage while on Full Energy Shield", MYSTICISM_10[best], tag="Mysticism10"))
+    mana_cost = max(_num(stats.get("ManaCost")), 0.0)
+    if mana_cost > 0:
+        mods += [models.raw_mod("ManaCost", "MORE", -100.0, main, tag="Mysticism10", condition="FullEnergyShield"),
+                 models.raw_mod("ESCostNoMult", "BASE", mana_cost, main, tag="Mysticism10", condition="FullEnergyShield")]
+    return mods, [{"label": f"{best} (1.0)*", "value": f"{MYSTICISM_10[best]:g}% more Spell Damage and Mana costs "
+                   f"({mana_cost:,.1f} a use) paid from Energy Shield, while on Full Energy Shield",
+                   "basis": ("1.0.0 lines 1289-1290; PoB's 0.5 reading (" + ", ".join(
+                       f"{MYSTICISM_INC_05[g]:g}% increased" for g in have) + " Spell Damage on Full Energy Shield) "
+                             "replaced; the Full Energy Shield share counts the converted costs (recovery.mysticism_share)"),
+                   "confidence": "MEDIUM", "play": "Stay on full Energy Shield: each spell's cost comes off it"}]
+
+
+# (MECHC103, R10, 1.0.0 lines 280-283) Lifesprig reworked: "No longer has Leeches 1% of maximum Life when you Cast a
+# Spell. Now grants (5-10) Life Regeneration per second if you've used a spell recently" (and "After spending 200 Mana
+# your next plant skill will be Overgrown": not read, a plant-skill mechanic outside this lane, named). PoB's 0.5 item
+# (Data/Uniques/wand.lua 48-56) still has the Leech line, and the rune Legacy of Lifesprig (ModRunes.lua 8329-8341)
+# carries the same line as its bonded mod, which the notes don't change: so only an equipped item named Lifesprig whose
+# text still has the 0.5 line is switched (the item's 1% taken off the cast Leech, hit_income), and its 1.0 regeneration
+# given at the roll's low end, 5 (the roll isn't on the 0.5 item: the lower reading for a gain, named; 10 at the top)
+# while the build casts a spell at all (its casts a second > 0: "used a spell recently", Recently being 4 s, holds all
+# fight for any build that casts more than once per 4 s; a slower caster holds it min(1, 4 x casts) of the fight). The 1.0
+# export's item text (11 Dec) replaces this: its line is then PoB's to parse (a probe then). 0.5 rules: unchanged.
+LIFESPRIG = "Lifesprig"
+LIFESPRIG_LEECH_05 = 1.0  # (% of maximum Life a cast, the 0.5 line)
+LIFESPRIG_REGEN_10 = 5.0  # (1.0.0 line 282: (5-10); the low end)
+RECENTLY_S = 4.0
+
+
+def lifesprig_10(lifesprigs: int, casts: float) -> tuple[float, str]:
+    """(Life a second, how) of 1.0's Lifesprig regeneration for `lifesprigs` items still carrying the 0.5 Leech line;
+    (0, "") under the 0.5 rules or without one."""
+    from builder import rules10
+
+    if not rules10.on() or lifesprigs <= 0:
+        return 0.0, ""
+    share = min(1.0, RECENTLY_S * max(casts, 0.0))
+    regen = LIFESPRIG_REGEN_10 * lifesprigs * share
+    if regen <= 0:
+        return 0.0, "Lifesprig (1.0): its Leech on cast gone, its Life Regeneration needs a spell used recently: none cast"
+    return regen, (f"Lifesprig (1.0): {LIFESPRIG_REGEN_10:g} Life Regeneration a second (the (5-10) roll's low end; "
+                   f"10 at the top) while you've used a spell recently ({share:.0%} of the fight at {casts:.2f} casts/s), "
+                   f"its 0.5 Leech of 1% of maximum Life a cast gone")
+
+
+# (MECHC103, R10, 1.0.0 line 831) the new keystone Indomitable Will: "Modifiers which add a percentage of maximum Energy
+# Shield to your Stun or Ailment Threshold add a percentage of maximum Mana instead". PoB's readings of those modifiers
+# (ModParser 5333-5338: "gain N% of maximum energy shield as additional <stun / ailment> threshold" and "gain additional
+# <X> threshold equal to N% of maximum energy shield", a BASE PercentStat EnergyShield; 5431: "N% of your energy shield is
+# added to your stun threshold", ESToStunThresholdPercent): under the keystone each is moved from Energy Shield to Mana
+# (a <X>Threshold BASE of N% x (Mana - Energy Shield)). Not moved: "Stun Threshold is based on N% of your Energy Shield
+# instead of Life" (it replaces the base rather than adding: UNVERIFIED whether the keystone counts it; named in the row).
+# The keystone isn't in PoB's 0.5 tree: this reads its line once the 1.0 tree (11 Dec) gives it (its exact wording
+# UNVERIFIED: matched loosely). 0.5 rules: nothing.
+INDOMITABLE_WILL = re.compile(r"add a percentage of maximum energy shield to your stun or ailment threshold.*"
+                              r"maximum mana instead", re.I)
+ES_THRESHOLD_LINES = (
+    re.compile(r"gain (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield as additional (?P<kind>stun|ailment) threshold", re.I),
+    re.compile(r"gain additional (?P<kind>stun|ailment) threshold equal to (?P<pct>\d+(?:\.\d+)?)% of maximum energy shield",
+               re.I),
+    re.compile(r"(?P<pct>\d+(?:\.\d+)?)% of your energy shield is added to your (?P<kind>stun) threshold", re.I))
+INDOMITABLE_FIELDS = ("EnergyShield", "Mana")
+
+
+def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for Indomitable Will (the note above); ([], []) under the 0.5 rules or without the keystone."""
+    from builder import rules10
+    from builder.search import models
+
+    if not rules10.on() or not any(INDOMITABLE_WILL.search(t) for t in texts):
+        return [], []
+    es, mana = max(_num(stats.get("EnergyShield")), 0.0), max(_num(stats.get("Mana")), 0.0)
+    pct = {"Stun": 0.0, "Ailment": 0.0}
+    for t in texts:
+        for pattern in ES_THRESHOLD_LINES:
+            if m := pattern.search(t):
+                pct[m.group("kind").capitalize()] += float(m.group("pct"))
+    mods = [models.raw_mod(f"{kind}Threshold", "BASE", p / 100 * (mana - es), tag="IndomitableWill")
+            for kind, p in pct.items() if p > 0 and mana != es]
+    moved = ", ".join(f"{p:g}% to {kind} Threshold" for kind, p in pct.items() if p > 0) or "none of your lines"
+    return mods, [{"label": "Indomitable Will (1.0)*", "value": f"{moved}: from Energy Shield ({es:,.0f}) to Mana "
+                   f"({mana:,.0f})", "basis": ("1.0.0 line 831; PoB's ES-to-threshold lines moved to Mana. 'Stun "
+                                               "Threshold is based on N% of Energy Shield instead of Life' not moved "
+                                               "(UNVERIFIED whether the keystone counts it)"),
+                   "confidence": "MEDIUM", "play": ""}]

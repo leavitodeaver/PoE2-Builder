@@ -3337,7 +3337,7 @@ def test_overflow_rows_climb_at_the_source_less_the_drains_to_one_and_a_half_tim
                            "Mana Recovery from Flasks can Overflow maximum Mana during Effect"]) == {"leech", "mana_flask"}
     assert overflow_kinds(["Mana Recovery from Regeneration Overflows maximum Mana",
                            "Life Recovery from Flasks can Overflow Maximum Life"]) == {"mana_regen", "life_flask"}
-    assert set(OVERFLOW_LINES) == {"leech", "life_flask", "mana_flask", "mana_regen"}
+    assert set(OVERFLOW_LINES) == {"leech", "life_flask", "mana_flask", "mana_regen", "life_regen"}  # (MECHC103: 1.0)
     steady = overflow_row("Life", "Life Leech", 300.0, 100.0, 2000.0, "test")
     assert "up to 3,000 Life" in steady["value"] and "5.0 s" in steady["value"] and steady["play"]
     flask = overflow_row("Mana", "Mana flask recovery", 400.0, 100.0, 1000.0, "test", window=1.0)

@@ -16893,7 +16893,8 @@ class Conditions:
         rates = {n: uses.get(n, self._chosen_use(n)) for n in sorted(names)}
         return sum(rates.values()), ", ".join(f"{n} Commanded {r:.3f}/s" for n, r in rates.items())
 
-    def _full_life(self, es: bool = False, texts: list[str] | None = None) -> tuple[float, str]:
+    def _full_life(self, es: bool = False, texts: list[str] | None = None,
+                   mysticism: bool = False) -> tuple[float, str]:
         """(MECHC27) recovery.full_life_share (full_es_share with `es`) on PoB's recovery outputs and the search's added
         recovery stats; with `es` and Meditate among `texts`, its pre-fight Overflow (recovery.meditate_full_es, MECHC96)."""
         from builder.search import objective, recovery
@@ -16901,7 +16902,13 @@ class Conditions:
         fields = sorted(set(objective.RECOVERY_INPUTS) | set(PLAYER_FULL_LIFE_FIELDS))
         added = getattr(self.build, "added_stats", None)
         share = recovery.full_es_share if es else recovery.full_life_share
-        read = {**self.build.call("stats", fields=fields), **(added() if callable(added) else {})}
+        from builder import rules10
+
+        mysticism = es and mysticism and rules10.on()  # (MECHC103, R10: Mysticism 1.0's converted costs)
+        read = {**self.build.call("stats", fields=fields + (["ManaPerSecondCost"] if mysticism else [])),
+                **(added() if callable(added) else {})}
+        if mysticism:
+            read[recovery.MYSTICISM_COST_KEY] = number(read.get("ManaPerSecondCost"))
         got = share(read)
         if es and texts and any(recovery.MEDITATE_LINE.match(t.strip()) for t in texts):
             from builder.search import flasks
@@ -17235,7 +17242,8 @@ class Conditions:
             stats["_leeching"] = self._leeching(texts, set(gem_types))
         if (any(FULL_ES_LINE.search(t) or CURRENT_ES_LINE.search(t) for t in texts)  # (MECHC33: current ES lines)
                 or any(m in gem_types for m in MYSTICISM)):  # (MECHC27, MC-5)
-            stats["_full_es"] = self._full_life(es=True, texts=texts)
+            stats["_full_es"] = self._full_life(es=True, texts=texts,
+                                                mysticism=any(m in gem_types for m in MYSTICISM))
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
             stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)

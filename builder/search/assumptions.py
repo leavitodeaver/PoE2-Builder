@@ -702,6 +702,29 @@ OVERWHELMING_PRESENCE = "Overwhelming Presence"  # (MECHC48: only on a boss in y
 # checked by R42-20 over PoB's .lua): (100 + the level's value) / 60 Life a second x the Bloom share (41.7/s at level 20,
 # the headline: the game files and two datamined sites). Row: patch 0.4.0's "54-82 (previously 27-41)", in no datamined
 # source (a server-side value is possible, UNVERIFIED): 82/s at level 20.
+# (MECHC103, R10, 1.0.0 line 902) 1.0: "Life Regeneration while in the domain is now 52.87-81.67 life per second
+# (previously 27.27-41.67)" at gem levels 13-20, which confirms the files' 0.5 values (the 0.4.0 "54-82" row's figure
+# was not live). Under 1.0 the files' 0.5 value a second is mapped onto the 1.0 range: linear between the two ranges'
+# ends (levels 13-20), the end ratio outside it (x1.939 below level 13, x1.960 above 20: the other levels aren't in the
+# notes, LOW, until the 11 Dec export's PerLevel). Its Pustule damage (89-138%) isn't in this lane (named in the report).
+TOXIC_HEAL_05 = (27.27, 41.67)  # (1.0.0 line 902: "previously", Life a second at levels 13 / 20)
+TOXIC_HEAL_10 = (52.87, 81.67)  # (1.0.0 line 902)
+
+
+def toxic_heal_10(per_second: float) -> float:
+    """Toxic Domain's Life a second in the Bloom under the 1.0 rules for the files' 0.5 value (the note above)."""
+    from builder import rules10
+
+    if not rules10.on() or per_second <= 0:
+        return per_second
+    (lo5, hi5), (lo10, hi10) = TOXIC_HEAL_05, TOXIC_HEAL_10
+    if per_second <= lo5:
+        return per_second * lo10 / lo5
+    if per_second >= hi5:
+        return per_second * hi10 / hi5
+    return lo10 + (per_second - lo5) * (hi10 - lo10) / (hi5 - lo5)
+
+
 TOXIC_DOMAIN = "Toxic Domain"
 TOXIC_HEAL_STAT = "toxic_domain_healing_per_minute_+"
 TOXIC_HEAL_PATCH_FACTOR = 82 / 41.67  # (patch 0.4.0's level-20 figure over the files': the row only)
@@ -8520,6 +8543,25 @@ class Assumptions:
             derange10_mods, derange10_rows = recovery_mod.derange_10(
                 build.call("stats", fields=list(recovery_mod.DERANGE_FIELDS)), name, True)
             hand_mods, hand_notes = hand_mods + derange10_mods, hand_notes + derange10_rows
+        # (MECHC103, R10, 1.0.0 line 828: the keystone Trarthan Ingenuity; flasks.trarthan_ingenuity) own names
+        if any(flasks_mod.TRARTHAN.search(t) for t in texts):
+            trarthan_types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(name) or {}).get("skillTypes") or [])
+            trarthan_mods, trarthan_rows = flasks_mod.trarthan_ingenuity(
+                build, texts, name, number(build.call("stats", fields=["Speed"]).get("Speed")), trarthan_types)
+            hand_mods, hand_notes = hand_mods + trarthan_mods, hand_notes + trarthan_rows
+        # (MECHC103, R10, 1.0.0 line 831: the keystone Indomitable Will; recovery.indomitable_will) own names
+        if any(recovery_mod.INDOMITABLE_WILL.search(t) for t in texts):
+            indom10_mods, indom10_rows = recovery_mod.indomitable_will(
+                texts, build.call("stats", fields=list(recovery_mod.INDOMITABLE_FIELDS)))
+            hand_mods, hand_notes = hand_mods + indom10_mods, hand_notes + indom10_rows
+        # (MECHC103, R10, 1.0.0 lines 1289-1290: Mysticism I / II reworked; recovery.mysticism_10) own names
+        mystic10_gems = [n["name"] for g in build.call("groups")["groups"] if g.get("enabled") is not False
+                         for n in g.get("gems") or [] if n.get("enabled", True)
+                         and n.get("name") in recovery_mod.MYSTICISM_10]
+        if mystic10_gems:
+            mystic10_mods, mystic10_rows = recovery_mod.mysticism_10(
+                build.call("stats", fields=list(recovery_mod.MYSTICISM_FIELDS)), name, mystic10_gems)
+            hand_mods, hand_notes = hand_mods + mystic10_mods, hand_notes + mystic10_rows
         # (MECHC103, R10, 1.0.0 line 833: Pain Attunement reworked; recovery.pain_attunement_10) own names
         if any(t.strip() in recovery_mod.PAIN_05_LINES or recovery_mod.PAIN_10_LINE.match(t.strip()) for t in texts):
             pain10_seen = build.call("stats", fields=list(recovery_mod.PAIN_FIELDS))
@@ -15141,7 +15183,8 @@ class Assumptions:
         added = getattr(build, "added_stats", None)
         seen = {**build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | {
             "Life", "Mana", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation",
-            "LifeLeechRate", "ManaRegenRecovery"})), **(added() if callable(added) else {}), **income.rates}
+            "LifeLeechRate", "ManaRegenRecovery", "LifeRegenRecovery"})), **(added() if callable(added) else {}),
+            **income.rates}
         _, hit_life, cost, steady, parts = recovery.life_flows(seen)
         life, mana = number(seen.get("Life")), number(seen.get("Mana"))
         life_drains = hit_life + cost + steady
@@ -15174,6 +15217,9 @@ class Assumptions:
         if "mana_regen" in kinds:
             rows.append(recovery.overflow_row("Mana", "Mana Regeneration", number(seen.get("ManaRegenRecovery")),
                                               mana_drains, mana, mana_how))
+        if "life_regen" in kinds:  # (MECHC103, R10: Zerphi's Serape 1.0)
+            rows.append(recovery.overflow_row("Life", "Life Regeneration", number(seen.get("LifeRegenRecovery")),
+                                              life_drains, life, life_how))
         return rows
 
     def soul_eater(self) -> tuple[list[dict], list[dict]]:
@@ -16077,6 +16123,10 @@ class Assumptions:
             out["power"], power_how = models.boss_power(texts, {**hit, **more, "_main_types": types}, metres or None,
                                                         "Attack" in types)
             out["power_how"] = power_how or f"a Unique boss's {models.BOSS_POWER} Power"
+        # (MECHC103, R10: recovery.LIFESPRIG_10's note) the equipped Lifesprigs still carrying the 0.5 Leech line
+        out["lifesprigs"] = sum(1 for o in (getattr(build, "equipped", None) or {}).values()
+                                if o is not None and getattr(o, "name", "") == recovery.LIFESPRIG
+                                and recovery.CAST_LEECH.search(str(getattr(o, "raw", "") or "")))
         return out
 
     def spent_rates(self, skills: list[dict], main: str | None, stats: dict, lowered: list[str]) -> dict:
@@ -18127,15 +18177,21 @@ class Assumptions:
         raw = self.build.call("activeSkills", levelStats=[TOXIC_DOMAIN])["skills"]
         per_minute = max((number((s.get("levelStats") or {}).get(TOXIC_HEAL_STAT)) for s in raw
                           if s["name"] == TOXIC_DOMAIN and not s.get("disabled")), default=0.0) or 2500.0
-        regen = per_minute / 60 * share
+        from builder import rules10
+
+        per_second = toxic_heal_10(per_minute / 60)  # (MECHC103, R10: 1.0 doubles it, TOXIC_HEAL_10's note)
+        regen = per_second * share
         if regen > 0:
             heal_mods = [models.line("Regenerate 1 Life per second", regen)]
         heal_notes = [{
             "label": "Toxic Domain: Life regeneration in the Bloom*",
-            "value": f"{regen:.1f} Life/s ({per_minute / 60:.1f}/s x {share:.0%} of the fight in the Bloom)",
-            "basis": (f"{how}; toxic_domain_healing_per_minute_+ {per_minute:g} (the game files; PoB applies 0: an "
-                      f"UNDERCOUNT before). Row: patch 0.4.0's figure, in no datamined source (UNVERIFIED): "
-                      f"{regen * TOXIC_HEAL_PATCH_FACTOR:.1f} Life/s"),
+            "value": f"{regen:.1f} Life/s ({per_second:.1f}/s x {share:.0%} of the fight in the Bloom)",
+            "basis": ((f"{how}; 1.0.0 line 902: the files' {per_minute / 60:.1f}/s (0.5) mapped onto 1.0's 52.87-81.67 "
+                       f"at levels 13-20 (other levels by the end ratio, LOW); PoB applies 0 (an UNDERCOUNT before)")
+                      if rules10.on() else
+                      (f"{how}; toxic_domain_healing_per_minute_+ {per_minute:g} (the game files; PoB applies 0: an "
+                       f"UNDERCOUNT before). Row: patch 0.4.0's figure, in no datamined source (UNVERIFIED): "
+                       f"{regen * TOXIC_HEAL_PATCH_FACTOR:.1f} Life/s")),
             "confidence": "MEDIUM (the files' value; the patch note's double UNVERIFIED)",
             "play": (f"stand in the Bloom: {regen:.1f} Life/s (without it: 0)" if regen > 0 else "")}]
         inc = TOXIC_COST_PCT * share

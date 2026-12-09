@@ -218,6 +218,7 @@ class Charges:
         if gain.add_kills > 0:  # (MECHC62: CORPSE_CHARGES' note; a lone boss leaves no corpses: no bridge call)
             gain = corpse_flask_charges(build, gain)
             gain = brisk_corpse_charges(build, gain, texts if texts is not None else _texts(build))  # (MECHC103, R10)
+            gain = bounty_charges(build, gain)  # (MECHC103, R10, 1.0.0 line 1191: BOUNTY_10's note)
         life_slot = pool_slot(getattr(build, "equipped", None), "Life")  # (MECHC96: by the flask's base)
         drunk = (getattr(build, "equipped", None) or {}).get(life_slot) is not None
         texts_now = (texts if texts is not None else _texts(build)) if drunk else []
@@ -2675,3 +2676,77 @@ def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
     return replace(gain, gorge_life=gain.gorge_life + took * each["Life"], gorge_mana=gain.gorge_mana + took * each["Mana"],
                    corpse_how="; ".join(p for p in (gain.corpse_how, f"Briskwrap: {how}, x {each['Life']:g} Life / "
                                                     f"{each['Mana']:g} Mana Flask charges") if p))
+
+
+# (MECHC103, R10, 1.0.0 line 1191) Bounty reworked: "Gain 5 Life Flask, Mana Flask and Charm Charges when you kill an
+# enemy with Supported Skills, and Gain 10 Life Flask, Mana Flask and Charm Charges 4 seconds after you kill an enemy
+# with Supported Skills": 15 of each per kill. PoB (0.5 data, sup_dex.lua SupportBountyPlayer / Two: 50% / 100% more
+# charges from a killing blow) gives charges from no kill, and neither did this tool's 0.5 path read Bounty (an UNDERCOUNT
+# under 0.5 rules too, left as it was: the kill charges' "more" isn't applied; named). Under 1.0, with Bounty (any of its
+# names) on the main skill's group: the boss preset's adds killed a second (Charges.add_kills, the build's own kill rate,
+# taken as killed by the main skill: MEDIUM) x 15 Life Flask, Mana Flask and charm charges, as generated charges (scaled by
+# "increased Flask / Charm Charges gained" as kill_charges' are: UNVERIFIED whether flat gains are; the higher reading,
+# named). A lone boss leaves no adds: 0 (no flat rate). The charges of a kill in the fight's last 4 s are counted too
+# (a rate over the fight: a small overcount, named).
+BOUNTY_10_NAMES = ("Bounty", "Bounty I", "Bounty II")
+BOUNTY_10_CHARGES = 5.0 + 10.0  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
+
+
+def bounty_charges(build, gain: "Charges") -> "Charges":
+    """`gain` with 1.0's Bounty charges (the note above); unchanged under the 0.5 rules, without it or without kills."""
+    from dataclasses import replace
+
+    from builder import rules10
+
+    if not rules10.on() or gain.add_kills <= 0:
+        return gain
+    main_group = getattr(build, "main_group", None)
+    group = main_group() if callable(main_group) else None
+    if not any(n.get("name") in BOUNTY_10_NAMES and n.get("enabled", True) for n in (group or {}).get("gems") or []):
+        return gain
+    each = gain.add_kills * BOUNTY_10_CHARGES
+    return replace(gain, gorge_life=gain.gorge_life + each, gorge_mana=gain.gorge_mana + each, charm=gain.charm + each,
+                   corpse_how="; ".join(p for p in (gain.corpse_how, (
+                       f"Bounty (1.0): {gain.add_kills:.3f} add kills a second by the supported main skill x "
+                       f"{BOUNTY_10_CHARGES:g} Life Flask, Mana Flask and Charm charges (5 on the kill, 10 four seconds "
+                       f"after; MEDIUM)")) if p))
+
+
+# (MECHC103, R10, 1.0.0 line 828) the new keystone Trarthan Ingenuity: "You can use Grenade Skills with any Main Hand
+# Martial Weapon and Grenade Skills require consuming 10 Mana Flask charges". The main skill, when it's a Grenade
+# (PoB skill type Grenade), can be used only as often as the Mana flask makes 10 charges: its uses a second capped at the
+# Mana flask's charges a second (charges_per_second: generated, kills, the flask's own gain) / 10, as a DPS MORE of
+# cap / PoB's Speed - 1 when PoB's rate is above it; no Mana flask: no grenade (-100%). Not read (named): the charges the
+# grenades take are still also drunk by the flask readers (an OVERCOUNT of Mana flask recovery for a keystone build);
+# the weapon permission is the skeleton's / GEM77's (the 11 Dec tree). The keystone isn't in PoB's 0.5 tree: this reads
+# its line once the 1.0 tree gives it (wording matched loosely). 0.5 rules: nothing.
+TRARTHAN = re.compile(r"grenade skills require consuming (\d+) mana flask charges", re.I)
+
+
+def trarthan_ingenuity(build, texts: list[str], main: str | None, speed: float,
+                       types: set[str]) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for Trarthan Ingenuity on a Grenade main skill (the note above); ([], []) otherwise."""
+    from builder import rules10
+    from builder.search import models
+
+    found = [int(m.group(1)) for t in texts if (m := TRARTHAN.search(t))]
+    if not rules10.on() or not found or not main or "Grenade" not in types or speed <= 0:
+        return [], []
+    need = max(found)
+    slot = pool_slot(getattr(build, "equipped", None) or {}, "Mana")
+    option = (getattr(build, "equipped", None) or {}).get(slot) if slot else None
+    made, how = 0.0, "no Mana flask equipped"
+    if option is not None and getattr(option, "raw", None):
+        info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
+        made = charges_per_second(info, Charges.of(build), "Mana")
+        how = f"{option.name} makes {made:.3f} charges a second"
+    cap = made / need
+    if cap >= speed:
+        return [], [{"label": "Trarthan Ingenuity (1.0)*", "value": f"no cap: {cap:.2f} grenades a second allowed",
+                     "basis": f"1.0.0 line 828: {need} Mana Flask charges a Grenade; {how}; PoB's rate {speed:.2f}/s",
+                     "confidence": "MEDIUM", "play": ""}]
+    return [models.raw_mod("DPS", "MORE", (cap / speed - 1) * 100, skill=main, tag="Trarthan10")], [{
+        "label": "Trarthan Ingenuity (1.0)*", "value": f"{main} capped at {cap:.2f} uses a second (PoB: {speed:.2f})",
+        "basis": (f"1.0.0 line 828: {need} Mana Flask charges a Grenade; {how}; the flask's charges also still counted "
+                  "as drunk (an OVERCOUNT of its Mana, named)"),
+        "confidence": "MEDIUM", "play": "Feed the Mana flask: every grenade spends 10 of its charges"}]

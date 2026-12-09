@@ -301,3 +301,137 @@ def test_vanguard_1_0_guard_by_the_parent_gems_level():
     assert recovery.vanguard_10_amounts("Vanguard II", 25) == (66.0, 300.0)
     stun, heavy = recovery.vanguard_10_amounts("Vanguard II", 10.5)
     assert stun == pytest.approx(38.0) and heavy == pytest.approx(157.5)
+
+
+def test_mysticism_1_0_more_spell_damage_and_costs_from_energy_shield(monkeypatch):
+    """1.0.0 lines 1289-1290: Mysticism I / II give 15% / 20.25% more Spell Damage on Full Energy Shield (PoB's 30% / 40%
+    increased cancelled) and the main skill's Mana cost paid from Energy Shield on the same condition; 0.5: nothing."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, rows = recovery.mysticism_10({"ManaCost": 20.0}, "Spark", ["Mysticism I", "Mysticism II"])
+    lines = {(m["line"], m["scale"]) for m in mods if "line" in m}
+    assert ("1% increased Spell Damage while on Full Energy Shield", -30.0) in lines
+    assert ("1% increased Spell Damage while on Full Energy Shield", -40.0) in lines
+    more = [m["scale"] for m in mods if m.get("line") == "1% more Spell Damage while on Full Energy Shield"]
+    assert more == [pytest.approx(20.25)]
+    raw = {m["name"]: m for m in mods if m.get("kind") == "Raw"}
+    assert raw["ManaCost"]["value"] == -100.0 and raw["ESCostNoMult"]["value"] == 20.0
+    assert all(m["condition"] == "FullEnergyShield" for m in raw.values())
+    assert rows[0]["label"] == "Mysticism II (1.0)*"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.mysticism_10({"ManaCost": 20.0}, "Spark", ["Mysticism I"]) == ([], [])
+
+
+def test_mysticism_1_0_full_energy_shield_share_counts_the_converted_costs():
+    """The converted costs take you off full: s = (refill - hits) / (refill + costs); never full when hits outpace it."""
+    share, how = recovery.mysticism_share(dips=20.0, back=100.0, steady=0.0, cost=60.0)
+    assert share == pytest.approx(80 / 160) and "without the cost conversion 80%" in how
+    assert recovery.mysticism_share(dips=0.0, back=100.0, steady=0.0, cost=0.0)[0] == pytest.approx(1.0)
+    assert recovery.mysticism_share(dips=50.0, back=60.0, steady=20.0, cost=10.0)[0] == 0.0
+
+
+def test_bounty_1_0_gives_15_of_each_charge_per_kill_by_the_supported_skill(monkeypatch):
+    """1.0.0 line 1191: Bounty on the main skill's group: add kills a second x 15 Life Flask, Mana Flask and Charm
+    charges; no kills, no Bounty or 0.5 rules: unchanged."""
+    from builder.search import flasks
+
+    class FakeBuild:
+        def __init__(self, gems):
+            self.gems = gems
+
+        def main_group(self):
+            return {"gems": [{"name": g} for g in self.gems]}
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    gain = flasks.Charges(add_kills=0.2)
+    got = flasks.bounty_charges(FakeBuild(["Spark", "Bounty"]), gain)
+    assert (got.gorge_life, got.gorge_mana, got.charm) == pytest.approx((3.0, 3.0, 3.0))
+    assert "Bounty (1.0)" in got.corpse_how
+    assert flasks.bounty_charges(FakeBuild(["Spark"]), gain) is gain
+    assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty"]), flasks.Charges()).charm == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty II"]), gain) is gain
+
+
+def test_lifesprig_1_0_swaps_its_cast_leech_for_regeneration(monkeypatch):
+    """1.0.0 lines 280-283: a Lifesprig's 1% Leech a cast is gone (a rune's same line stays) and 5 Life Regeneration a
+    second while a spell was used recently (min(1, 4 x casts) of the fight)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    regen, how = recovery.lifesprig_10(1, 2.0)
+    assert regen == pytest.approx(5.0) and "Lifesprig (1.0)" in how
+    assert recovery.lifesprig_10(1, 0.125)[0] == pytest.approx(2.5)
+    assert recovery.lifesprig_10(0, 2.0) == (0.0, "")
+    texts = ["Leeches 1% of maximum Life when you Cast a Spell", "Leeches 1% of maximum Life when you Cast a Spell"]
+    income = recovery.Income()
+    recovery.hit_income(income, {"Life": 1000.0}, texts, casts=2.0, lifesprigs=1)
+    # (the rune's 1% stays: 10 Life a cast x 2 casts, and the Lifesprig's 5 regen)
+    assert income.rates["LifeOnEventRecovery"] == pytest.approx(25.0)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = recovery.Income()
+    recovery.hit_income(old, {"Life": 1000.0}, texts, casts=2.0, lifesprigs=1)
+    assert old.rates["LifeOnEventRecovery"] == pytest.approx(40.0)
+
+
+def test_toxic_domain_1_0_bloom_regeneration_on_the_1_0_range(monkeypatch):
+    """1.0.0 line 902: 27.27-41.67 Life a second (levels 13-20, 0.5) become 52.87-81.67; 0.5 rules: unchanged."""
+    from builder.search import assumptions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert assumptions.toxic_heal_10(41.67) == pytest.approx(81.67)
+    assert assumptions.toxic_heal_10(27.27) == pytest.approx(52.87)
+    assert assumptions.toxic_heal_10(34.47) == pytest.approx(67.27)
+    assert assumptions.toxic_heal_10(10.0) == pytest.approx(10.0 * 52.87 / 27.27)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.toxic_heal_10(41.67) == pytest.approx(41.67)
+
+
+def test_indomitable_will_moves_energy_shield_threshold_lines_to_mana(monkeypatch):
+    """1.0.0 line 831: with the keystone, "N% of maximum Energy Shield as additional Stun / Ailment Threshold" adds N%
+    of maximum Mana instead; without it or under 0.5 rules: nothing."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    key = ("Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage "
+           "of maximum Mana instead")
+    texts = [key, "Gain 20% of maximum Energy Shield as additional Stun Threshold",
+             "Gain additional Ailment Threshold equal to 10% of maximum Energy Shield"]
+    mods, rows = recovery.indomitable_will(texts, {"EnergyShield": 1000.0, "Mana": 3000.0})
+    got = {m["name"]: m["value"] for m in mods}
+    assert got == {"StunThreshold": pytest.approx(400.0), "AilmentThreshold": pytest.approx(200.0)}
+    assert recovery.indomitable_will(texts[1:], {"EnergyShield": 1000.0, "Mana": 3000.0}) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.indomitable_will(texts, {"EnergyShield": 1000.0, "Mana": 3000.0}) == ([], [])
+
+
+def test_trarthan_ingenuity_caps_a_grenade_at_its_mana_flask_charges(monkeypatch):
+    """1.0.0 line 828: a Grenade main skill used at most (Mana flask charges a second) / 10 times a second; no Mana
+    flask: no grenade; not a Grenade, no keystone or 0.5 rules: nothing."""
+    from builder.search import flasks
+
+    class NoFlask:
+        equipped = {}
+
+    key = ["Grenade Skills require consuming 10 Mana Flask charges"]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, rows = flasks.trarthan_ingenuity(NoFlask(), key, "Explosive Grenade", 2.0, {"Grenade", "Attack"})
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(-100.0)
+    monkeypatch.setattr(flasks, "charges_per_second", lambda info, gain, pool: 5.0)
+    monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, build: flasks.Charges()))
+
+    class WithFlask:
+        equipped = {"Flask 2": type("O", (), {"raw": "Mana flask", "name": "Ultimate Mana Flask"})()}
+
+        def call(self, *a, **k):
+            return {"results": [{"kind": "Flask"}]}
+
+    monkeypatch.setattr(flasks, "pool_slot", lambda equipped, pool: "Flask 2")
+    mods, rows = flasks.trarthan_ingenuity(WithFlask(), key, "Explosive Grenade", 2.0, {"Grenade"})
+    assert mods[0]["value"] == pytest.approx(-75.0) and "0.50 uses a second" in rows[0]["value"]
+    assert flasks.trarthan_ingenuity(WithFlask(), key, "Spark", 2.0, {"Spell"}) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert flasks.trarthan_ingenuity(WithFlask(), key, "Explosive Grenade", 2.0, {"Grenade"}) == ([], [])
+
+
+def test_overflow_reads_the_1_0_flask_and_regeneration_wordings():
+    """1.0.0 lines 509 / 365: The Belly of the Beast's "Life Recovered from Flasks can Overflow" and Zerphi's Serape's
+    "Life Regeneration can Overflow Maximum Life" are Overflow carriers (rows)."""
+    assert recovery.overflow_kinds(["Life Recovered from Flasks can Overflow"]) == {"life_flask"}
+    assert recovery.overflow_kinds(["Life Recovery from Flasks can Overflow Maximum Life"]) == {"life_flask"}
+    assert recovery.overflow_kinds(["Life Regeneration can Overflow Maximum Life"]) == {"life_regen"}
