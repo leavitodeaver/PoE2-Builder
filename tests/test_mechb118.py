@@ -91,3 +91,39 @@ def test_companions_revive_after_15_s_in_1_0(monkeypatch):
     assert not models.companion_revive(hound) and models.revive_seconds([hound])[0] == pytest.approx(7.5)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.revive_seconds([beast])[0] == pytest.approx(7.5)
+
+
+def _plague(cap=15257.0, gain=4.0):
+    buff = models.Skill("Plague Bearer", group=3, level_stats={models.PLAGUE_GAIN: gain, models.PLAGUE_CAP: cap,
+                                                               "base_deal_no_damage": 1})
+    nova = models.Skill("Plague Bearer", group=3, cast_time=1.0, level_stats={models.PLAGUE_AREA: 6})
+    return buff, nova
+
+
+def test_plague_bearer_1_0_unscalable_hit_beside_pob(monkeypatch):
+    """1.0.0 line 1063: 6% stored, cap 22886 at level 20, the hit unscalable: PoB's nova at 0, the stored amount beside
+    PoB's total following the what-if's PoisonDPS, through the boss's Armour."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    buff, nova = _plague()
+    mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=2.0, boss_radius=1.0,
+                                             boss_armour=8000.0)
+    data = {m["key"]: m["value"] for m in mods if m["kind"] == "SkillData"}
+    assert data["PhysicalMin"] == data["PhysicalMax"] == 0
+    cap = 15257 * 22886 / 15257
+    assert data["cooldown"] == pytest.approx(cap / 600, rel=1e-4)  # (6% of 10,000 a second)
+    cut = 8000 / (8000 + 10 * cap)
+    added = next(m for m in mods if m.get("kind") == "Derived")
+    assert added["fn"] == models.ADDED_FN and added["args"]["field"] == "PoisonDPS"
+    assert added["args"]["factor"] == pytest.approx(0.06 * (1 - cut))
+    assert models.added_total(mods) == pytest.approx(600 * (1 - cut), rel=1e-3)
+    assert "Unscalable" in notes[0]["basis"] and "Necrotic Poison" in notes[0]["basis"]
+
+
+def test_plague_bearer_1_0_capped_by_cast_time_is_fixed(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    buff, nova = _plague(cap=100.0)
+    mods, _ = models.plague_bearer_model(buff, nova, 1e6, radius=1.8, distance=1.0)
+    added = next(m for m in mods if m.get("kind") == "Derived")
+    assert "fixed" in added["args"] and models.added_total(mods) == pytest.approx(150.0, rel=1e-3)  # (one 150 a second)
+    mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=6.0, boss_radius=1.0)
+    assert models.added_total(mods) == 0 and "out of reach" in notes[0]["value"]

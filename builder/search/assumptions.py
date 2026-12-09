@@ -13359,7 +13359,8 @@ class Assumptions:
                         for k in models.TRISKELION_AT_TARGET)
         return models.plague_bearer_model(models.Skill.of(buff), nova_skill, poison, group=buff["group"], radius=radius,
                                           area_in=area_in, distance=distance, boss_radius=boss_radius,
-                                          at_target=at_target, forbidden=set(build.ctx.request.forbid_ledger_entries))
+                                          at_target=at_target, forbidden=set(build.ctx.request.forbid_ledger_entries),
+                                          boss_armour=number(build.call("getConfig")["input"].get("enemyArmour")))
 
     def vine_plant(self, main: str | None) -> tuple[list[dict], list[dict]]:
         """(GEM46, R63-2) Vine Arrow's plant Poisoned by the build's clouds (models.vine_plant_model): Vine Arrow's plants

@@ -73,7 +73,8 @@ def _plague(cap=15257.0, gain=4.0):
     return buff, nova
 
 
-def test_plague_bearer_released_full_at_the_fill_rate():
+def test_plague_bearer_released_full_at_the_fill_rate(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's in test_mechb118)
     buff, nova = _plague()
     mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, group=3, radius=1.8, distance=2.0, boss_radius=1.0)
     data = {m["key"]: m["value"] for m in mods if m["kind"] == "SkillData"}
@@ -87,13 +88,15 @@ def test_plague_bearer_released_full_at_the_fill_rate():
     assert notes[0]["entry"] == models.PLAGUE_ENTRY and "38.1 s" in notes[0]["basis"]
 
 
-def test_plague_bearer_capped_by_its_cast_time():
+def test_plague_bearer_capped_by_its_cast_time(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's in test_mechb118)
     buff, nova = _plague(cap=100.0)
     mods, _ = models.plague_bearer_model(buff, nova, 1e6, group=3, radius=1.8, distance=1.0)
     assert {m["key"]: m["value"] for m in mods if m["kind"] == "SkillData"}["cooldown"] == pytest.approx(1.0)
 
 
-def test_plague_bearer_nothing_stored_or_out_of_reach_deals_nothing():
+def test_plague_bearer_nothing_stored_or_out_of_reach_deals_nothing(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules; 1.0's in test_mechb118)
     buff, nova = _plague()
     mods, notes = models.plague_bearer_model(buff, nova, 0.0, group=3, radius=1.8, distance=1.0)
     assert {m["value"] for m in mods} == {0.0} and "nothing stored" in notes[0]["value"]

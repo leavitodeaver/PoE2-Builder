@@ -16610,23 +16610,40 @@ PLAGUE_GAIN = "plague_bearer_gains_%_of_damage_from_inflicted_poisons"
 PLAGUE_CAP = "plague_bearer_maximum_stored_poison_damage"
 PLAGUE_AREA = "plague_bearer_nova_area_+%_final_per_incubation_%"
 PLAGUE_ENTRY = "model-gem46-plague-bearer-store"
+# (MECHB118, R10: 1.0.0 line 1063; an OVERCOUNT of the scaled nova) "Plague Bearer: Now stores Poison over time based on
+# the magnitudes of the Poisons you have inflicted which are affecting their targets. Damage dealt by Plague Bearer is
+# now unscalable, since it is calculated from the Damage of Poisons, which has already been scaled once. Now stores 6%
+# of Expected Poison Damage (previously 4%), up to 296-22886 at gem levels 4-20 (previously 197-15257). Now inflicts
+# Necrotic Poison." Under the 1.0 rules the nova deals the stored amount itself: PoB's nova gets no base damage (so no
+# modifier of the build scales it) and the hit goes beside PoB's total (added_input, following the what-if's own
+# PoisonDPS while the store, not the cast time, limits it), through the boss's Armour (PoB's formula armour / (armour +
+# 10 x hit), the config's enemyArmour: the lower reading; whether unscalable damage meets Armour is UNVERIFIED, the row
+# without it). The 6% (0.5's 4% + 2 points: 0.5's quality part kept, UNVERIFIED) and the cap x22886 / 15257 (both of the
+# note's ends move x1.500; levels between them provisional) until the 11 Dec export: PLAGUE_GAIN_1_0_ADD /
+# PLAGUE_CAP_1_0_SCALE. Not counted (a GAP, MECH-A's Necrotic Poison): the nova's Necrotic Poison.
+PLAGUE_GAIN_1_0_ADD = 2.0  # (1.0.0 line 1063: 6% from 4%; provisional until the 1.0 export)
+PLAGUE_CAP_1_0_SCALE = 22886 / 15257  # (1.0.0 line 1063: 197-15257 -> 296-22886 at levels 4-20; provisional)
+PLAGUE_ADDED = "PlagueBearer"
 
 
 def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: float, *, group: int | None = None,
                         radius: float = 0.0, area_in: bool = False, distance: float = 0.0, boss_radius: float = 0.0,
-                        at_target: bool = False, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                        at_target: bool = False, forbidden: set[str] = frozenset(),
+                        boss_armour: float = 0.0) -> tuple[list[dict], list[dict]]:
     """SkillData for Plague Bearer's nova released full (see above): `buff` holds the store's level stats, `nova` the
     nova's; `poison_dps` the main skill's PoB PoisonDPS; `radius` the nova's PoB area radius (m), `area_in` whether the
     600% more area line was in that reading; `distance` the boss's (m) and `boss_radius` its hit radius; `at_target` a
-    stat casting the Nova at the target."""
+    stat casting the Nova at the target. Under the 1.0 rules (MECHB118): the unscalable hit beside PoB's total, through
+    `boss_armour` (the config's enemyArmour)."""
     if buff is None or nova is None or not buff.level_stats.get(PLAGUE_CAP):
         return [], []
     label = f"{PLAGUE_BEARER}'s nova (released full)*"
     if PLAGUE_ENTRY in forbidden:
         return [], [{"label": label, "value": "not counted", "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
                      "basis": f"the request switches off ledger entry {PLAGUE_ENTRY}: the nova deals no damage, as in PoB"}]
-    gain = number(buff.level_stats.get(PLAGUE_GAIN)) / 100
-    cap = number(buff.level_stats.get(PLAGUE_CAP))
+    new = rules10.on()
+    gain = (number(buff.level_stats.get(PLAGUE_GAIN)) + (PLAGUE_GAIN_1_0_ADD if new else 0.0)) / 100
+    cap = number(buff.level_stats.get(PLAGUE_CAP)) * (PLAGUE_CAP_1_0_SCALE if new else 1.0)
     fill = gain * max(poison_dps, 0.0)
     use_time = nova.cast_time or 1.0
     area = number(nova.level_stats.get(PLAGUE_AREA)) * 100
@@ -16652,6 +16669,33 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
                                      "Projection (casts it at the target)",
                             "play": "release Plague Bearer next to the boss (it is centred on you)"}]
     uses = min(fill / cap, 1 / use_time)
+    if new:  # (MECHB118, 1.0.0 line 1063: unscalable; the hit beside PoB's total, PoB's nova at 0)
+        armour = max(number(boss_armour), 0.0)
+        cut = armour / (armour + 10 * cap) if armour > 0 else 0.0
+        capped = cap / fill < use_time
+        dealt = uses * cap * (1 - cut)
+        added = (added_input(PLAGUE_ADDED, dealt) if capped else
+                 added_input(PLAGUE_ADDED, dealt, field="PoisonDPS", factor=gain * (1 - cut)))
+        mods = base(0.0) + [tag({"kind": "SkillData", "skill": PLAGUE_BEARER, "key": "cooldown",
+                                 "value": _round(max(cap / fill, use_time) * (nova.cooldown_recovery or 1.0))}), added]
+        if area:
+            mods.append(tag(line("1% more Area of Effect", area, skill=PLAGUE_BEARER)))
+        refill = cap / fill
+        return mods, [{
+            "label": label, "value": f"+{dealt:,.1f} DPS ({uses:.3f} a second of {cap:,.0f}, unscalable)",
+            "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
+            "basis": (f"1.0 (1.0.0 line 1063): stores {gain:.1%} of the main skill's Poison damage on the boss (PoB's "
+                      f"{poison_dps:,.0f} a second, after its resistance), {fill:,.0f} a second, up to {cap:,.0f} (6% and "
+                      f"the cap x{PLAGUE_CAP_1_0_SCALE:.3f}: the note's numbers, provisional until the 1.0 export): full "
+                      f"every {refill:.1f} s" + (f", faster than one use every {use_time:g} s" if capped else "")
+                      + f"; released full ({reach:.1f} m"
+                      + (", cast at the target)" if at_target else f", the boss {distance:.1f} m away)")
+                      + f". Unscalable: the stored amount is the hit, no modifier of the build scales it; through the "
+                        f"boss's {armour:,.0f} Armour (x{1 - cut:.3f}; without Armour, UNVERIFIED whether it applies: "
+                        f"+{uses * cap:,.1f} DPS). Not counted: the nova's Necrotic Poison (1.0, MECH-A's mechanic), "
+                        "other skills' Poisons"),
+            "play": f"keep Plague Bearer active and release it each time it is full (about every "
+                    f"{max(refill, use_time):.1f} s)" + ("" if at_target else ", next to the boss")}]
     # (the refill as the nova's cooldown, so the press model presses it as it fills and charges its own cast time; x its
     # Cooldown Recovery, which PoB divides by: those lines don't fill the store; probe POE2T9719: a timeOverride left the
     # press model no rate (0 presses) and charged the 3.8 s override as each press's time)
