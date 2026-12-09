@@ -246,9 +246,10 @@ def test_infernal_legion_ignites_only_while_the_boss_holds_half_flammability():
     assert models.infernal_legion_model([brute], 30.0, 0.0, lambda d: (0.0, "none"))[0] == 0.0
 
 
-def test_mirror_copies_returning_show_a_low_half_row():
+def test_mirror_copies_returning_show_a_low_half_row(monkeypatch):
     """RESEARCH60 R60-9 (GEM44's note): with Mirror of Refraction in the build, the return note carries a LOW row with
     about half of the copies' returns re-crossing the boss; the headline is unchanged."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: the 0.5 copies; 1.0 has none, 1.0.0 line 379)
     frost = models.Skill("Frostbolt", group=1, spell=True)
     types = {"Spell", "Projectile", "Cold"}
     gems = [{"name": "Frostbolt"}, {"name": "Breachlord's Amalgam"}]

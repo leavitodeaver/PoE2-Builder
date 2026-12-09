@@ -31,6 +31,7 @@ from builder import wording10
 from builder import rules10
 from builder import rules10
 from builder import rules10
+from builder import rules10
 from builder.ledger import model_entry
 from builder.search import boss_hits, bosses
 
@@ -9932,6 +9933,15 @@ def tempest_bell_model(bells: float, at_will: float, builder: tuple[str, float, 
 MIRROR_OF_REFRACTION = "Mirror of Refraction"
 MIRROR_COPIES_STAT = "base_number_of_projectiles"
 MIRROR_ENTRY = "model-gem31-mirror-of-refraction-copies"
+# (R10 MECHBC1; PATCH1 row 379, an OVERCOUNT) 1.0 (1.0.0 line 379, Atziri's Rule): "The Mirror of Refraction skill can no
+# longer create additional Projectiles from shattering Mirrors". Under the 1.0 rules (rules10.on()) the copies, the
+# return loop (GEM35 / GEM44) and the copies' returns (MECHB65 / MECHB69, fed by this model's DPS more) count 0; the 0.5
+# path (POE2_RULES=0.5: imported 0.5 builds) keeps all of the above. What the mirror still does in 1.0 (it may still
+# appear and shatter) is UNVERIFIED until the 1.0 skill text (11 Dec export); nothing else of it is counted either way.
+MIRROR_GONE_10 = ("1.0 (patch 1.0.0, Atziri's Rule): \"The Mirror of Refraction skill can no longer create additional "
+                  "Projectiles from shattering Mirrors\": no copies, so no copy hits, loop or copy returns on the boss "
+                  "(the 0.5 reading under POE2_RULES=0.5); what the mirror still does in 1.0 is UNVERIFIED until the 1.0 "
+                  "skill text")
 
 
 # (GEM35; RESEARCH47 R47-2, research/infinite-builds-r47.md item 5, the manager 12:00: the Witchhunter / Ritualist
@@ -10008,6 +10018,8 @@ def mirror_of_refraction_model(skills: list[Skill], main: Skill | None, stats: d
     if mirror is None or MIRROR_ENTRY in forbidden:
         return [], []
     label = f"{MIRROR_OF_REFRACTION}: copied projectiles on the boss*"
+    if rules10.on():  # (R10 MECHBC1; 1.0.0 line 379, see MIRROR_GONE_10)
+        return [], [{"label": label, "value": "x1", "confidence": "HIGH", "entry": MIRROR_ENTRY, "basis": MIRROR_GONE_10}]
     base = number(mirror.level_stats.get(REPEAT_STAT)) / 1000
     copies = number(mirror.level_stats.get(MIRROR_COPIES_STAT))
     if main is None or not main.spell or base <= 0 or copies <= 0:
@@ -32782,7 +32794,8 @@ def return_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
             continue
         mods.append(line(text, more, skill=main.name))
         mirror_row = ("; Mirror of Refraction's copies return too (R60-9 (a), MEDIUM): their returns on the boss come "
-                      "from the novas' geometry (R64-3: the Mirror copies' returns note)" if mirror else "")
+                      "from the novas' geometry (R64-3: the Mirror copies' returns note)"
+                      if mirror and not rules10.on() else "")  # (R10: no copies in 1.0, 1.0.0 line 379)
         notes.append({"label": label, "value": round(more, 1), "confidence": "MEDIUM",
                       "basis": f"{how}: {share:.3g} of projectiles x {pierce:.0%} pierce the boss on the way out{returned} "
                                f"= {more:.1f}% more damage; {RETURN_RULE}{mirror_row}"})

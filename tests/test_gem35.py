@@ -112,7 +112,8 @@ def test_valako_threshold_halves_the_arcs_buildup():
     assert models.valako_threshold_model(v, {models.VALAKO_THRESHOLD_ENTRY}) == ([], [])
 
 
-def test_mirror_loop_shatters_every_mirror():
+def test_mirror_loop_shatters_every_mirror(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: the 0.5 copies; 1.0 has none, 1.0.0 line 379)
     # (GEM35, R47-2: the Frostbolt loop's mirror side) with returning, always-piercing copies every mirror shatters
     mirror = Skill(name="Mirror of Refraction", cooldown_recovery=1.0,
                    level_stats={models.REPEAT_STAT: 2000, models.MIRROR_COPIES_STAT: 9})
@@ -128,7 +129,8 @@ def test_mirror_loop_shatters_every_mirror():
     assert not models.mirror_loop_source(fb, {"Cold"}, gems[:1])
 
 
-def test_mirror_loop_broken_by_the_boss_forced_moves():
+def test_mirror_loop_broken_by_the_boss_forced_moves(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: the 0.5 copies; 1.0 has none, 1.0.0 line 379)
     # (GEM44, R60-9) each cast restarts the loop, the boss's forced moves break it: u = (1 - e^(-m T)) / (m T)
     import math
     assert models.mirror_loop_up(0.5, 0.0) == 1.0 and models.mirror_loop_up(0.0, 0.1) == 0.0

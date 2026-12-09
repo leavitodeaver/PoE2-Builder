@@ -1908,10 +1908,11 @@ def test_moonbeam_follows_hits_capped_by_its_cooldown_at_the_buffs_uptime():
     assert {"Attack", "Melee", "Wolf", "Shapeshift"} == models.WEREWOLF_MELEE_TYPES
 
 
-def test_mirror_of_refraction_copies_from_every_projectile():
+def test_mirror_of_refraction_copies_from_every_projectile(monkeypatch):
     """GEM31 / GEM32 (R44-2: the mirror lets projectiles pierce it): a mirror every I s, shattered by any of the main
     Spell's projectiles, which still hits the boss; at most one copy of the nova hits the boss (R35-15), with chance
     min(1, k x 2 asin(r / d) / 360); a one-projectile Spell counts too; one chain step a row."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: the 0.5 copies; 1.0 has none, 1.0.0 line 379)
     mirror = Skill(name="Mirror of Refraction", cooldown_recovery=1.0,
                    level_stats={models.REPEAT_STAT: 2000, models.MIRROR_COPIES_STAT: 9})
     spark = Skill(name="Spark", spell=True)
