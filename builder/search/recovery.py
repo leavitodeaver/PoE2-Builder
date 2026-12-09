@@ -5295,9 +5295,11 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> t
         if each <= 0 or per_second <= 0:
             continue
         if ratio is not None:  # (MECHBB4: mana_cap's spend, the note above)
-            times = _num(ratio.get(pool))
-            if times <= 0:
+            # (MECHBB5, POE2T14382: a ratio of 0 is a spend of 0, e.g. Ancestral Warrior Totem's 1.0 placement (line 952)
+            # or no placement made: the cost MORE -100, not skipped, which left PoB's whole cost for objective.sustain)
+            if pool not in ratio:
                 continue
+            times = max(_num(ratio.get(pool)), 0.0)
             mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (times - 1), main, tag=TOTEM_COST_TAG))
             parts.append(f"{pool}: x{times:.3f} of PoB's per-placement figure (the uses at one totem's rate x the "
                          "totems kept up, + the placements' own cost at the replacement rate: Assumptions.mana_cap)")

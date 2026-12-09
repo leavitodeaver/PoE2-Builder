@@ -129,3 +129,12 @@ def test_a65_191_a_totem_mains_cost_scale_survives_the_reset():
     except Exception:
         pass
     assert b.cost_scale == 1.0
+
+
+def test_a_zero_totem_cost_ratio_zeroes_the_cost(monkeypatch):
+    from builder.search import recovery
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    stats = {"TotemPlacementSpeed": 1.5, "Speed": 1.0, "ManaCost": 91.0, "ManaPerSecondCost": 137.5}
+    mods, rows = recovery.totem_cost_10(stats, "Ancestral Warrior Totem", {"Mana": 0.0})
+    assert mods[0]["name"] == "ManaCost" and mods[0]["value"] == pytest.approx(-100.0)
+    assert recovery.totem_cost_10(stats, "Ancestral Warrior Totem", {})[0] == []  # (no pool read: nothing)
