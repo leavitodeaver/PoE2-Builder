@@ -17869,11 +17869,18 @@ class Conditions:
         # only while the boss holds 50% Flammability (no_hit_ignite, ground_ignite)
         oil = self._oil_ground(texts, stats, ground_pieces)  # (MECH82: lit Oil Ground, another no-Hit Ignite source)
         aura = presence_ignite(texts, stats)
+        aura_fire = (float(PRESENCE_IGNITE.match(next(t.strip() for t in texts if PRESENCE_IGNITE.match(t.strip())))
+                           .group(1)) if aura[0] > 0 else 0.0)
+        if any(mecha2.RADIANCE_LINE.search(t) for t in texts):  # (R10 MECHAB1, 1.0.0 line 317: Radiant Grief's Radiance)
+            radiance = mecha2.radiance_ignite(
+                texts, number(stats.get("PresenceRadius")) / 10, _boss_distance(texts, stats)[0] / 10,
+                number(self.build.call("stats", fields=["LightRadiusMod"]).get("LightRadiusMod")) or 1.0)
+            if radiance[0] > aura[0] or not aura[1]:
+                aura, aura_fire = radiance[:2], radiance[2]
         if aura[0] > 0 or any(p[1] > 0 and p[3] for p in ground_pieces):  # (the build's Flammability Magnitude lines)
             stats["_flammability_mod"] = self.build.call("flammabilityMagnitude") or {}
         if aura[0] > 0:
-            reach, how = no_hit_ignite(stats, float(PRESENCE_IGNITE.match(next(
-                t.strip() for t in texts if PRESENCE_IGNITE.match(t.strip()))).group(1)), FLAMMABILITY_SECONDS)
+            reach, how = no_hit_ignite(stats, aura_fire, FLAMMABILITY_SECONDS)
             aura = (aura[0] * reach, f"{aura[1]}; it Ignites only at 50% Flammability: {how}")
         legion = self.minion_ignite(names)
         if legion[0] > 0:  # (MECH112, item 3: the 50% Flammability gate on the minions' Ignited share)

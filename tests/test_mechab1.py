@@ -127,3 +127,26 @@ def test_birth_of_furys_flamewalker_skill_lays_its_trail_as_the_old_line_did():
     assert share == 1.0 and "Flamewalker's trail" in how and pieces[0][2] == 4.0 and pieces[0][3] is None
     still = conditions.ignited_ground({}, ["Grants Skill: Level 19 Flamewalker"], {**stats, "_stationary": True})
     assert still[0] == 0.0 and "stands still" in still[1]
+
+
+def test_radiant_griefs_light_radius_raises_ignite_magnitude():
+    """1.0.0 line 315: "Increases and Reductions to Light Radius also apply to Ignite Magnitude"."""
+    from builder.search import mecha2
+
+    line = ["Increases and Reductions to Light Radius also apply to Ignite Magnitude"]
+    mods, notes = mecha2.light_radius_ignite_mods(line, 1.3)
+    assert mods == [models.raw_mod("AilmentMagnitude", "INC", 30.0, keywords=["Ignite"])] and "line 315" in notes[0]["confidence"]
+    assert mecha2.light_radius_ignite_mods(line, 0.8)[0][0]["value"] == pytest.approx(-20.0)
+    assert mecha2.light_radius_ignite_mods([], 1.3) == ([], [])
+    assert mecha2.light_radius_ignite_mods(line, 1.0) == ([], [])
+
+
+def test_radiance_ignites_the_boss_in_reach_of_its_light_scaled_area():
+    """1.0.0 line 317: the Radiance skill ignites enemies in an area, Light Radius applying to its area (LOW reading)."""
+    from builder.search import mecha2
+
+    line = ["Grants Skill: Level 19 Radiance"]
+    share, how, fire = mecha2.radiance_ignite(line, 3.0, 3.5, 1.44)  # (3 m x 1.2 = 3.6 m reaches 3.5 m)
+    assert share == 1.0 and fire == 200.0 and "RE-CHECK at 1.0" in how
+    assert mecha2.radiance_ignite(line, 3.0, 3.5, 1.0)[0] == 0.0
+    assert mecha2.radiance_ignite(["Grants Skill: Level 19 Radiant Strike"], 3.0, 1.0, 1.0) == (0.0, "", 0.0)
