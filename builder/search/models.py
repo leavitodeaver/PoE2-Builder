@@ -42649,6 +42649,57 @@ def item_use_time_1_0(skill: Skill | None, texts: Iterable[str]) -> tuple[list[d
                   "'Added': divided by the skill's speed multiplier")}]
 
 
+# (R10 MECHBB2; R10 rule 2, the manager 08 Dec 20:36: "never wait for PoB") 1.0's gem damage changes that PoB's 0.5
+# gem data can't show, as Damage MOREs on each copy's own group while vendor PoB's data is 0.5's (POB_DATA_05: no tell
+# in the rows the tool reads; set it False when PoB moves to 1.0, so nothing double-counts). The notes' own numbers,
+# each ONE constant (level 20's ratio, the scored stat set's; other levels: the same ratio, MEDIUM: the notes give
+# level 11 and 20 only, and level 11's ratios are within 1% of 20's).
+# (checked: PoB's 0.5 data reads the notes' "previously"
+# values: Firestorm 111-167 / Ice Bolts 95-143 / Lightning Bolts 16-302, Volcano Eruption 121-181 / Projectiles 92-138
+# at level 20, act_int.lua / act_str.lua, 8 Dec 2026.)
+GEM_DAMAGE_1_0 = {
+    # 937: "133-200 Fire damage at Gem level 20 (previously 111-167)"; Ice Bolts 114-171 (95-143); Lightning Bolts
+    # 19-361 (16-302)
+    "Firestorm": {"Firestorm": (133 + 200) / (111 + 167), "Ice Bolts": (114 + 171) / (95 + 143),
+                  "Lightning Bolts": (19 + 361) / (16 + 302)},
+    # 1004: Eruption "129-194 Fire Damage at level 20 (previously 121-181)"; Projectiles 99-149 (92-138)
+    "Volcano": {"Eruption": (129 + 194) / (121 + 181), "Projectiles": (99 + 149) / (92 + 138)},
+}
+# 984: "Skeletal Brute: Now deals 20% more damage in general" (a minion Damage MORE on the summoning skill, as the
+# Ravenous Swarm line's Speed MORE). Command: Shattering Roar's own hit (326-489 at gem level 20, was 188-282) has no
+# score in the tool to scale (checked: grep "Shattering Roar" / "ShatteringRoar" in builder/: only its Intimidate
+# uptime, models.shattering_roar / conditions.shattering_roar; 8 Dec 2026): a named UNDERCOUNT in 0.5 and 1.0 alike.
+MINION_DAMAGE_1_0 = {"Skeletal Brute": 20.0}
+SHATTERING_ROAR_HIT_1_0 = (326 + 489) / (188 + 282)  # (984; for whoever scores the Roar's hit: x1.734 at level 20)
+
+
+def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
+    """1.0's base-damage change of `skill`'s gem over PoB's 0.5 data (the comment above): its group's Damage MORE."""
+    if skill is None or not rules10.on() or not POB_DATA_05:
+        return [], []
+    if skill.name in MINION_DAMAGE_1_0:
+        more = MINION_DAMAGE_1_0[skill.name]
+        return in_group([raw_mod("Damage", "MORE", more, skill.name, minion=True, tag="GemDamage10")], skill.group,
+                        {skill.name}), [{
+            "label": f"{skill.name}: 1.0's {more:g}% more damage*", "value": f"x{1 + more / 100:.2f} minion damage",
+            "confidence": "HIGH",
+            "basis": ("1.0.0 line 984: 'Now deals 20% more damage in general'; PoB's minion data is still 0.5's "
+                      "(POB_DATA_05). Its Command: Shattering Roar's own hit isn't scored by the tool (an undercount, "
+                      "0.5 and 1.0)")}]
+    sets = GEM_DAMAGE_1_0.get(skill.name)
+    if not sets:
+        return [], []
+    label = skill.stat_set if skill.stat_set in sets else next(iter(sets))
+    ratio = sets[label]
+    return in_group([raw_mod("Damage", "MORE", 100 * (ratio - 1), skill.name, tag="GemDamage10")], skill.group,
+                    {skill.name}), [{
+        "label": f"{skill.name}: 1.0's base damage*", "value": f"x{ratio:.3f}", "confidence": "HIGH",
+        "basis": (f"1.0.0 line {937 if skill.name == 'Firestorm' else 1004}: the {label} set's base damage "
+                  f"x{ratio:.3f} at gem level 20 (the notes' numbers over PoB's 0.5 data, POB_DATA_05; other levels "
+                  "the same ratio, "
+                  "MEDIUM)")}]
+
+
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,
                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """The distance-added attack time of a leap skill (see above). `metres` the build's distance to the boss,

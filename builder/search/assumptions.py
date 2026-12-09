@@ -9116,6 +9116,9 @@ class Assumptions:
             # (R10 MECHBB2, A67-25: the build's "+N second to Total / Added Cast / Attack Time" lines, one mechanism)
             iut_mods, iut_notes = models.item_use_time_1_0(timed, line_texts)
             hand_mods, hand_notes = hand_mods + iut_mods, hand_notes + iut_notes
+            # (R10 MECHBB2, 1.0.0 lines 937 / 1004 / 984: the gem damage changes PoB's 0.5 data can't show)
+            gd_mods, gd_notes = models.gem_damage_1_0(timed)
+            hand_mods, hand_notes = hand_mods + gd_mods, hand_notes + gd_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))

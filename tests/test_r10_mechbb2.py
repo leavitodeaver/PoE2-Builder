@@ -112,3 +112,32 @@ def test_a67_25_the_05_path(rules05):
     texts = ["Spells have +0.1 second to Total Cast Time"]
     assert models.item_use_time_1_0(Skill("Comet", group=2, spell=True), texts) == ([], [])
 
+
+# ---- R10 rule 2: 1.0's gem damage over PoB's 0.5 data (937 Firestorm, 1004 Volcano, 984 Skeletal Brute) ----
+
+def test_937_1004_the_notes_base_damage(rules10):
+    fs = Skill("Firestorm", group=2, spell=True, stat_set="Ice Bolts")
+    mods, notes = models.gem_damage_1_0(fs)
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(100 * (285 / 238 - 1), abs=1e-3)
+    assert mods[0]["group"] == 2 and "937" in notes[0]["basis"]
+    vol = Skill("Volcano", group=3, spell=True, stat_set="Projectiles")
+    assert models.gem_damage_1_0(vol)[0][0]["value"] == pytest.approx(100 * (248 / 230 - 1), abs=1e-3)
+    # an unknown scored set: the first set's
+    first = models.gem_damage_1_0(Skill("Volcano", group=3))[0][0]["value"]
+    assert first == pytest.approx(100 * (323 / 302 - 1), abs=1e-3)
+
+
+def test_984_the_brutes_20_more(rules10):
+    mods, notes = models.gem_damage_1_0(Skill("Skeletal Brute", group=4, summon={"limit": 2}))
+    assert mods[0]["minion"] is True
+    assert mods[0]["value"] == 20.0 and "Shattering Roar" in notes[0]["basis"]
+
+
+def test_gem_damage_gates(rules10, monkeypatch):
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.gem_damage_1_0(Skill("Firestorm", group=2)) == ([], [])
+
+
+def test_gem_damage_the_05_path(rules05):
+    assert models.gem_damage_1_0(Skill("Firestorm", group=2)) == ([], [])
+    assert models.gem_damage_1_0(Skill("Skeletal Brute", group=4)) == ([], [])
