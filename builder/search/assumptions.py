@@ -18292,6 +18292,15 @@ class Assumptions:
                 share = new
                 break
             share = new
+        from builder import rules10  # (R10 GEM77: 1.0.0 line 882)
+
+        gem77_882 = ""
+        if rules10.on():  # "Poison clouds no longer detonate when they are touching an ignited enemy." (line 882)
+            gem77_882 = (f"; 1.0 (1.0.0 line 882): an Ignited boss no longer sets a cloud off, so only Detonators"
+                         + (" and Fire DoT (Burning that isn't an Ignite: kept, UNVERIFIED whether 1.0 keeps it)"
+                            if burning else "") + f" do ({share:.1%} under 0.5's Ignite route, the boss Ignited "
+                         f"{up:.1%} of the fight)")
+            up, within, share = 0.0, 0.0, detonated
         # (GEM20, R30-5 (3)) a cloud's average life on the boss: 0 if the boss is Ignited when it lands, else until the
         # first new Ignite (applications at -ln(1 - up) / d a second, gas_ignite_within's) or Detonator use, at most its
         # life: its Poisons come on landing, then every 2.02 s while it lives (models.cloud_applications, GEM48: R67-1)
@@ -18351,7 +18360,7 @@ class Assumptions:
                          + (" and Fire DoT" if burning else "") + f" {detonated:.0%})"
                          + (f"; the boss inside the cloud {stay[1]:.0%} of its life ({stay[3]}; standing still: "
                             f"{models.cloud_applications(life, step=step):.2f} Poisons a cloud)" if stay is not None
-                            else "") + born_note + step_row), (
+                            else "") + born_note + step_row + gem77_882), (
                 poisons if rules10.on() else  # (R10 GEM77: the Necrotic Poison's worth, above)
                 models.cloud_applications(life, leave=stay[4] if stay is not None else 0.0, step=step) * born)
         return share, (f"the boss Ignited {up:.1%} of the fight ({others_n} other Ignite source(s); {source}; "
@@ -18363,7 +18372,7 @@ class Assumptions:
                        + (f"; the boss walks out of it (GEM47, LOW: {stay[3]}): inside {stay[0]:.0%} of a cloud's "
                           f"{alive:.1f} s, so {poisons:.2f} Poisons a cloud; set off by a Detonator {stay[2]:.0%} / by an "
                           f"Ignite {stay[1]:.0%} still inside: {share:.1%} explode (standing still: {still[0]:.1%}, "
-                          f"{still[1]:.2f} Poisons)" if stay is not None else "") + born_note + step_row), poisons
+                          f"{still[1]:.2f} Poisons)" if stay is not None else "") + born_note + step_row + gem77_882), poisons
 
     def fire_dot_uptime(self, main_index: int) -> tuple[float, float, str]:
         """(GEM36, R48-5: "Enemies taking Fire damage over time are Burning", MEDIUM; GGG's Flame Wall + Gas Cloud

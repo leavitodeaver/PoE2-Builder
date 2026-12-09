@@ -237,3 +237,32 @@ def test_gas_clouds_hold_one_necrotic_poison_in_1_0(monkeypatch):
     assert models.cloud_poison_scale(cloud, 0.5) == pytest.approx(0.75 / 1.5)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.cloud_poison_scale(cloud, 2.0) == pytest.approx(3.0 / 1.5)  # (0.5: up to the limit of 3)
+
+
+def test_an_ignited_boss_no_longer_sets_a_gas_cloud_off_in_1_0(monkeypatch):
+    """1.0.0 line 882: "Poison clouds no longer detonate when they are touching an ignited enemy": under 1.0 only the
+    Detonators set Gas Arrow's clouds off; 0.5 keeps the Ignite route (the boss Ignited 60% of the fight)."""
+    from builder.search import assumptions as A
+
+    class _Build:
+        ailment_others, ailment_ground = {}, {}
+
+        def call(self, what, **kw):
+            if what == "stats":
+                return {"Speed": 1.0, "HitChance": 100, "IgniteChancePerHit": 0, "IgniteDuration": 4.0}
+            return {"sets": []}
+
+    a = object.__new__(A.Assumptions)
+    a.build = _Build()
+    monkeypatch.setattr(A, "persistent_ground", lambda build, group, name, base, seconds: (seconds, False, 0))
+    monkeypatch.setattr(A, "ailment_uptime", lambda read, kind: 0.6)
+    monkeypatch.setattr(A.Assumptions, "detonator_rate", lambda self, i: (0.05, "a Detonator 0.05/s"))
+    monkeypatch.setattr(A.Assumptions, "skill_spot", lambda self, i, name: None)
+    monkeypatch.setattr(A.Assumptions, "cloud_stay", lambda self, *args: None)
+    monkeypatch.setattr(A.Assumptions, "cloud_born", lambda self, *args: (1.0, ""))
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old, _, _ = a.gas_arrow_share(0, "Explosion")
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    new, how, _ = a.gas_arrow_share(0, "Explosion")
+    assert 0 < new < old
+    assert "line 882" in how and "only Detonators" in how
