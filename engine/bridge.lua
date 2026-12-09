@@ -10159,6 +10159,28 @@ function bridge.sourceLines()
 			end
 		end
 	end
+	-- (MECHD25; MECHBB4's 07:38 finding, POE2T14359 / 14360, an UNDERCOUNT) the Configuration tab's custom modifier lines
+	-- (a request's or a pasted build's "Gain 1 Power Charge every second"): PoB applies the lines it parses whole
+	-- (ConfigTab:BuildModList 1200-1240: each enabled group's text, else the headless input.customMods), but before, no
+	-- model or condition reader saw any of them, so a custom line was never a charge source (a Spell Totem raised no
+	-- totem). Given as the build's lines like an item's, parsed or not, as items' lines are (the readers decide what PoB
+	-- already handles); a switched-off group gives none, as PoB applies none of it.
+	local configTab = build.configTab
+	local configSet = configTab and configTab.configSets and configTab.configSets[configTab.activeConfigSetId]
+	local customText = { }
+	for _, block in ipairs(configSet and configSet.customModsList or { }) do
+		if block.enabled ~= false and type(block.text) == "string" and #block.text > 0 then
+			customText[#customText + 1] = block.text
+		end
+	end
+	if #customText == 0 and configTab and type(configTab.input and configTab.input.customMods) == "string" then
+		customText[1] = configTab.input.customMods
+	end
+	for _, text in ipairs(customText) do
+		for line in text:gmatch("([^\n]*)\n?") do
+			add("config:custom", (StripEscapes(line):match("^%s*(.-)%s*$")))
+		end
+	end
 	for index, group in ipairs(build.skillsTab.socketGroupList) do
 		if group.enabled ~= false then
 			for _, gem in ipairs(group.gemList or { }) do
