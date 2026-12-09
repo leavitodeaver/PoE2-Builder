@@ -12,7 +12,8 @@ def test_caltrops_limit_reads_the_quality_line_on_top_of_twenty():
     # 3 projectiles, a roll every 1 s: 9 a second asked, held to the Limit / 8 s
     low = models.trail_of_caltrops_model(100.0, 3, 0.0, every=1.0)[0]
     high = models.trail_of_caltrops_model(100.0, 3, 0.0, every=1.0, allowed=25.0)[0]
-    assert math.isclose(low, 100 * 20 / 8) and math.isclose(high, 100 * 25 / 8)
+    life = models.caltrops_life(models.TRAIL_CALTROPS_SPREAD)  # (TRAIN171: 8 s; 1.0 adds the arming and flight, line 592)
+    assert math.isclose(low, 100 * 20 / life) and math.isclose(high, 100 * 25 / life)
     # a slow roller isn't capped: the Limit changes nothing
     assert models.trail_of_caltrops_model(100.0, 1, 0.0, every=4.0, allowed=25.0)[0] == \
         models.trail_of_caltrops_model(100.0, 1, 0.0, every=4.0)[0]
@@ -26,7 +27,13 @@ def _volcano(limit):
                                         limit=limit)
 
 
-def test_volcano_limit_lets_each_volcano_spray_longer():
+def test_volcano_limit_lets_each_volcano_spray_longer(monkeypatch):
+    # (TRAIN171) under 1.0 a level-20 Volcano's own Limit is 3 (MECHBB1 volcano_limit, line 1004) and the added Limit
+    # stacks on it (the pick-113 join): Limits 3 and 4 both spray the whole 8 s, so the x2 below is 0.5's
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    one10, two10 = _volcano(1.0), _volcano(2.0)
+    assert "Limit 4" in two10[1][0]["basis"] and "Limit 3" in one10[1][0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
     one, two = _volcano(1.0), _volcano(2.0)
     spray = lambda r: sum(m["value"] for m in r[0] if m["name"] == "DPS" and m["value"] > 0)
     assert spray(two) > spray(one) > 0

@@ -67,6 +67,8 @@ def test_sync_flasks_counts_the_boss_presets_add_kills():
         equipped, extra_stats = {}, {}
 
         def call(self, method, **_):
+            if method == "sourceLines":  # (TRAIN171: MECHC103 5b21e98e6 reads the lines for Sanguine Tides, line 749)
+                return {"lines": []}
             assert method == "chargeGain"
             return {"active": {}}
 

@@ -276,7 +276,11 @@ def test_checklist_covers_every_asterisk_and_unmodeled_line() -> None:
         "reasons": [],
     }
     kinds = [c["kind"] for c in checklist(result)]
-    assert kinds == ["assumption", "not modeled", "corrected *", "estimate *"]
+    # (TRAIN171) under 1.0 NEWD1's still-true '1.0 changes pending' notes follow (8b7f898d4, AUDIT67 A67-3)
+    from builder import rules10
+
+    assert [k for k in kinds if k != "1.0 changes pending"] == ["assumption", "not modeled", "corrected *", "estimate *"]
+    assert ("1.0 changes pending" in kinds) == rules10.on()
 
 
 # Buyable rares ---------------------------------------------------------------------------------
