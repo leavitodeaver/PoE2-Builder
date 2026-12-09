@@ -109,3 +109,98 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (ShellMonsterFirehose)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-read-cov76-ember-launch-gap
+  title: "Ember Fusillade's 100 ms between launches (blazing_cluster_delay_between_projectiles_ms) is the ember model's launch gap"
+  kind: model
+  model: ember_fusillade
+  stats: ["blazing_cluster_delay_between_projectiles_ms"]
+  skill: [Ember Fusillade]
+  confidence: MEDIUM
+  notes: >-
+    models.EMBER_LAUNCH_GAP = {Ember Fusillade: 0.1 s} (GEM71, RESEARCH95 R95-1) is this stat: 100 in all three of
+    EmberFusilladePlayer's stat sets (vendored PoB act_int.lua), a constant at every level, so the model's constant is the
+    gem's number (no level or quality changes it: checked, no Mod or support in ModCache / the game's Mods holds
+    blazing_cluster).
+  sources: ["builder/search/models.py (EMBER_LAUNCH_GAP and ember_fusillades_a_second)"]
+  status: proposed
+
+- id: gem-stat-cov76-command-placement-scatter
+  title: "Command's beetle placement scatter (command_location_placement_variance 7) moves no number on a lone boss"
+  kind: gem_stat
+  match: '^command_location_placement_variance$'
+  replace: []
+  stats: ["command_location_placement_variance"]
+  skill: [Command]
+  confidence: MEDIUM
+  notes: >-
+    CommandCorpseBeetleExplodePlayer (Kelari's Malediction beetles' Command): the beetle is sent to a point scattered up to
+    7 units (0.7 m) from the aim, and the same set's command_target_rarity_prioritisation_radius points it at the boss (the
+    rarest enemy near the aim). Sandblast's own area (1.5 m) is wider than the scatter, so a commanded beetle's blast
+    still covers a boss it was sent to; the hit count and its share (models.kelari_beetles_share) stand. Against a pack it
+    would spread blasts; not a boss number. (checked: no Mod, support or passive in ModCache / the game's Mods holds
+    placement_variance.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (CommandCorpseBeetleExplodePlayer)"]
+  status: proposed
+
+- id: model-read-cov76-sandblast-vs-unique
+  title: "Sandblast's 40% more damage against Unique enemies is read by the Kelari beetles' share"
+  kind: model
+  model: kelari_beetles
+  stats: ["active_skill_damage_+%_final_vs_unique_enemies"]
+  skill: [Sandblast]
+  confidence: MEDIUM
+  notes: >-
+    models.KELARI_SANDBLAST_VS_UNIQUE = 40 (GEM71) in kelari_beetles_share: the beetle's Sandblast (CorpseBeetleExplode)
+    is x1.4 on the boss. The beetle is BeetleMinion (Minions.lua, skillList CorpseBeetleExplode), granted only by Kelari's
+    Malediction (CorpseBeetlesPlayer) (checked: Spectres.lua and the other minion files hold no CorpseBeetleExplode).
+  sources: ["builder/search/models.py (KELARI_SANDBLAST_VS_UNIQUE, kelari_beetles_share)"]
+  status: proposed
+
+- id: gem-stat-cov76-volcano-sustain
+  title: "Volcano's re-use every 100% of its cast time while channelled equals PoB's per-cast rate"
+  kind: gem_stat
+  match: '^volcano_sustains_every_%_of_cast_time$'
+  replace: []
+  stats: ["volcano_sustains_every_%_of_cast_time"]
+  skill: [Volcano]
+  confidence: MEDIUM
+  notes: >-
+    VolcanoPlayer: volcano_sustains_every_%_of_cast_time 100: held, the channel re-applies the skill's use once a cast
+    time, which is the rate PoB (and models.volcano_channel) already give it. No number moves. (checked: the stat has
+    no text in any 26650308 .csd; no Mod or support holds sustains_every.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (VolcanoPlayer)"]
+  status: proposed
+
+- id: gem-stat-cov76-incinerate-sustain
+  title: "Incinerate's re-use every 500% of its cast time: PoB's per-cast reading kept, a LOW research row (Infusion use)"
+  kind: gem_stat
+  match: '^incinerate_sustains_every_%_of_cast_time$'
+  replace: []
+  stats: ["incinerate_sustains_every_%_of_cast_time"]
+  skill: [Incinerate]
+  confidence: LOW
+  notes: >-
+    IncineratePlayer: incinerate_sustains_every_%_of_cast_time 500. RESEARCH42 R42-12 (LOW) reads it as an on-use
+    re-check every 5 casts' time (~1.25 s) of channel, with no effect on the hit or Ignite rate; PoB's and our
+    per-cast reading (models.incinerate_channel) is kept, nothing zeroed. Row: if R42-12 holds, a channelled Incinerate
+    consumes a Fire Infusion once each re-check, so its Infused share would be higher than we give (an UNDERCOUNT, not
+    modelled; a RESEARCH question in COV76's report). (checked: no text in any 26650308 .csd; no Mod or support holds
+    sustains_every.)
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (IncineratePlayer)", "RESEARCH42 R42-12"]
+  status: proposed
+
+- id: model-read-cov76-empowered-spark-lane
+  title: "Empowered Sparks' Spark lane (spark_pathing_width_bounds) is the one-hit-a-Spark geometry of the empowered_sparks model"
+  kind: model
+  model: empowered_sparks
+  stats: ["spark_pathing_width_bounds"]
+  skill: [Empowered Sparks]
+  confidence: MEDIUM-LOW
+  notes: >-
+    models.empowered_sparks_model (GEM27 / GEM28) rates each triggered Spark (TriggeredEmpoweredSparkPlayer) at PoB's
+    one Spark use, one hit on the boss: the same reading as Spark's (model-read-mechc93-spark-lane, RESEARCH38 R38-13):
+    the ~2 m lane keeps a point-blank burst's sparks together, so they reach the boss inside one hit-list window. Rows as
+    Spark's: 2 off a wall (LOW), the rehit cap.
+  sources: ["builder/search/models.py (EMPOWERED_SPARKS and empowered_sparks_model)", "ledger/entries/gems-mechc93.yaml (model-read-mechc93-spark-lane)"]
+  status: proposed
