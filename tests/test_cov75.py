@@ -156,3 +156,63 @@ def test_both_wordings_meet_the_same_entry(old, new):
 
     a, b = translate(old), translate(new)
     assert a is not None and b is not None and a[0].id == b[0].id and a[1] == b[1]
+
+
+# --- Fox Idol's own Bonded line (1.0.0 line 1427) ---------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def game():
+    from builder.data import GameData
+
+    try:
+        return GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+
+
+FOX_BODY = """Rarity: RARE
+Optimizer Body Armour
+Austere Garb
+Item Level: 82
+Sockets: S S
+Rune: Fox Idol
+Rune: Rabbit Idol
+Implicits: 3
+{enchant}{rune}Idols socketed in this item gain the benefits of their Bonded modifiers
+{enchant}{rune}Bonded: +5% to Quality of all Skills
++44% to Cold Resistance"""
+
+
+def _fox(game, build_unlocked):
+    from builder.report import bonded
+
+    base = bonded.base_of(FOX_BODY, game)
+    return {e["name"]: e for e in bonded.rune_effects(["Fox Idol", "Rabbit Idol"], base, build_unlocked=build_unlocked)}
+
+
+def test_fox_idols_own_bonded_line_counts_no_more_at_1_0(game, monkeypatch):
+    from builder.report import bonded
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    fx = _fox(game, False)
+    assert fx["Fox Idol"]["bonded"] and not any(b["active"] for b in fx["Fox Idol"]["bonded"])
+    assert fx["Rabbit Idol"]["bonded"] and all(b["active"] for b in fx["Rabbit Idol"]["bonded"])  # (other Idols still)
+    marked = bonded.mark_text(FOX_BODY, bonded.base_of(FOX_BODY, game), False)
+    assert "{enchant}{rune}Bonded: +5% to Quality of all Skills" + bonded.FOX_OWN_INACTIVE in marked.splitlines()
+    assert bonded.mark_text(marked, bonded.base_of(FOX_BODY, game), False) == marked  # (marking twice: no change)
+    # Wisdom of the Maji unlocks every Bonded line, the Fox Idol's own too (MEDIUM)
+    assert all(b["active"] for b in _fox(game, True)["Fox Idol"]["bonded"])
+
+
+def test_fox_idols_own_bonded_line_counts_under_the_0_5_rules(game, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert all(b["active"] for b in _fox(game, False)["Fox Idol"]["bonded"])
+
+
+def test_the_bridge_marks_the_fox_idols_own_line_under_1_0_only():
+    from pathlib import Path
+
+    lua = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    body = lua.split("function bridge.installFoxIdolOwnBonded()", 1)[1].split("\nend", 1)[0]
+    assert 'os.getenv("POE2_RULES") ~= "0.5"' in body and "not canUseBonded" in body
+    assert '"Fox Idol"' in body and '"to quality of all skills"' in body and 'augmentType = "IdolFoxOwn"' in body
+    assert "bridge.installFoxIdolOwnBonded()  -- (COV75" in lua

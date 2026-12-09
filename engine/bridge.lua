@@ -3395,6 +3395,41 @@ end
 -- would give them), each at value / 100 x Multiplier:LedgerShare<Name>, the share (or count) in whole percent that the
 -- assumptions set (assumptions.ledger_conditions), as applyLedger does for a passive's `share:` line. A line PoB still
 -- can't parse stays as it was (applies nothing).
+-- (COV75, R10; 1.0.0 line 1427) "Fox Idol no longer grants the benefits of its own Bonded Modifier when socketed into
+-- Body Armour." PoB's Idol-only unlock (the item's SocketedIdolsUseBondedModifiers; Item.lua GetActiveModListForSlotNum)
+-- adds every socketed Idol's Bonded lines, the Fox Idol's own "+5% to Quality of all Skills" too (an OVERCOUNT at 1.0).
+-- Under the 1.0 rules (POE2_RULES not "0.5", builder/rules10.py) and the Idol-only state (no Wisdom of the Maji: that
+-- unlock still takes every Bonded line, the Fox Idol's included, MEDIUM: the note names the Fox Idol's own unlock only),
+-- the Fox Idol's own Bonded line is marked off before PoB picks the lines. Which line is its own: the item holds a Fox
+-- Idol and the Idol line reads "to Quality of all Skills" (checked: runes.json, every augment's Bonded lines: only the
+-- Fox Idol's Body Armour row has "Quality of all Skills"). A bridge.* field, not a local (the 200-locals rule).
+function bridge.installFoxIdolOwnBonded()
+	local class = common and common.classes and common.classes.Item
+	if not class or not class.GetActiveModListForSlotNum or class.cov75FoxIdol then
+		return
+	end
+	class.cov75FoxIdol = true
+	local getActive = class.GetActiveModListForSlotNum
+	class.GetActiveModListForSlotNum = function(self, slotNum, canUseBonded)
+		if os.getenv("POE2_RULES") ~= "0.5" and not canUseBonded and self.socketedIdolsUseBondedModifiers then
+			local fox = false
+			for _, name in ipairs(self.runes or { }) do
+				if name == "Fox Idol" then
+					fox = true
+				end
+			end
+			for _, modLine in ipairs(fox and self.runeModLines or { }) do
+				if modLine.bonded and modLine.augmentType == "Idol"
+						and tostring(modLine.line or ""):lower():find("to quality of all skills", 1, true) then
+					modLine.augmentType = "IdolFoxOwn"
+					self.activeBondedState = nil
+				end
+			end
+		end
+		return getActive(self, slotNum, canUseBonded)
+	end
+end
+
 local ledgerShareInstalled = false
 local function installLedgerShare()
 	local class = not ledgerShareInstalled and common and common.classes and common.classes.Item
@@ -4077,6 +4112,7 @@ local function installDerived()
 	end
 	installStatSetSlots()
 	installLedgerBonded()
+	bridge.installFoxIdolOwnBonded()  -- (COV75, R10: 1.0.0 line 1427)
 	installLedgerShare()
 	installLedgerSkill()
 	installSpiritVessel()

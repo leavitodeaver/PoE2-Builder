@@ -18,8 +18,12 @@ in 0.5.0: patch notes 0.5.0 "Fox Idol ... now grants Other Socketed Idols in thi
 when socketed in Body Armours"); PoB's ModParser maps the same two lines to CanUseBonded and the item's
 SocketedIdolsUseBondedModifiers. Megalomaniac's "Bonded Precision" is a notable's name, not an unlock.)
 
-The Fox Idol's own Bonded line: the game text says "Idols socketed in this item", the 0.5.0 note "Other Socketed Idols":
-whether its own counts is UNSETTLED; PoB counts every Idol in the item, and so does this display (both readings named).
+The Fox Idol's own Bonded line: SETTLED by 1.0 (1.0.0 line 1427, COV75): "Fox Idol no longer grants the benefits of its
+own Bonded Modifier when socketed into Body Armour." Under the 1.0 rules (builder/rules10.py) its own "+5% to Quality of
+all Skills" is marked inactive unless the build unlocks every Bonded line (Wisdom of the Maji: MEDIUM that the node still
+takes it, the note names the Fox Idol's own unlock only); the scoring follows (engine/bridge.lua
+installFoxIdolOwnBonded). Under the 0.5 rules (POE2_RULES=0.5) PoB's reading stands (every Idol in the item counts; in 0.5
+the game text "Idols socketed in this item" and the 0.5.0 note "Other Socketed Idols" disagreed).
 """
 from __future__ import annotations
 
@@ -34,6 +38,11 @@ from builder.pob import codes
 UNLOCK_NODE = "Wisdom of the Maji"  # Shaman (PassiveSkills AscendancyDruid2Notable8)
 IDOL_UNLOCK = re.compile(r"Idols (?:socketed in this item|in this item also).*Bonded modifiers", re.I)
 INACTIVE = " (inactive: no Bonded source)"
+FOX_OWN_INACTIVE = " (inactive: the Fox Idol's own Bonded line, 1.0)"  # (COV75, 1.0.0 line 1427)
+# The Fox Idol's own Body Armour Bonded line (checked: runes.json, every augment's Bonded lines: only the Fox Idol's Body
+# Armour row says "Quality of all Skills")
+FOX_OWN_BONDED = re.compile(r"to Quality of all Skills$", re.I)
+FOX_IDOL = "Fox Idol"
 BONDED_LINE = re.compile(r"^((?:\{[^}]*\})*)Bonded: (.*)$")
 RUNE_LINE = re.compile(r"^Rune: (.+)$")
 
@@ -63,6 +72,15 @@ def active(augment_type: str, build_unlocked: bool, idols_unlocked: bool) -> boo
     return build_unlocked or (idols_unlocked and augment_type == "Idol")
 
 
+def fox_own_off(line: str, rune_names: list[str], build_unlocked: bool) -> bool:
+    """(COV75, 1.0.0 line 1427) Is this Bonded line the Fox Idol's own, which counts no more at 1.0 under its own unlock?
+    Only under the 1.0 rules, with a Fox Idol socketed and no build-wide unlock (Wisdom of the Maji)."""
+    from builder import rules10
+
+    return (not build_unlocked and rules10.on() and FOX_IDOL in rune_names
+            and bool(FOX_OWN_BONDED.search(re.sub(r"\{[^}]*\}", "", line).strip())))
+
+
 def rune_effects(rune_names: list[str], base: dict | None, build_unlocked: bool) -> list[dict]:
     """Each socketed augment's own lines on this base and its Bonded lines, each marked active or not:
     [{"name", "lines", "bonded": [{"line", "active"}]}]."""
@@ -71,7 +89,8 @@ def rune_effects(rune_names: list[str], base: dict | None, build_unlocked: bool)
     idols = idol_unlock(rune_names, base)
     out = []
     for name in rune_names:
-        bonded = [{"line": line, "active": active(kind, build_unlocked, idols)}
+        bonded = [{"line": line, "active": active(kind, build_unlocked, idols)
+                   and not (name == FOX_IDOL and fox_own_off(line, rune_names, build_unlocked))}
                   for kind, line in bonded_rune_lines([name], base)]
         out.append({"name": name, "lines": rune_lines([name], base), "bonded": bonded})
     return out
@@ -93,10 +112,12 @@ def mark_text(raw: str, base: dict | None, build_unlocked: bool) -> str:
     out = []
     for line in lines:
         m = BONDED_LINE.match(line.strip())
-        if m and not line.rstrip().endswith(INACTIVE.strip()):
+        if m and not line.rstrip().endswith((INACTIVE.strip(), FOX_OWN_INACTIVE.strip())):
             kind = kinds.get(m.group(2).strip(), "Rune")  # (a line not found: counted as a Rune's, the stricter reading)
             if not active(kind, build_unlocked, idols):
                 line = line.rstrip() + INACTIVE
+            elif kind == "Idol" and fox_own_off(m.group(2), names, build_unlocked):
+                line = line.rstrip() + FOX_OWN_INACTIVE
         out.append(line)
     return "\n".join(out)
 
