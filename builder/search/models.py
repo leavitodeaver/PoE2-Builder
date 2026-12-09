@@ -12624,7 +12624,19 @@ FROZEN_SPITE_PERCENT = 10.0  # (support_frozen_spite_%_enemy_maximum_life_dealt_
 FROZEN_SPITE_REACH = 1.5  # m (active_skill_base_area_of_effect_radius 15): the kills counted near the boss
 
 
-def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None, how: str = "") -> list[dict]:
+def frozen_spite_dps(near_kills: float, add_life: float, frozen: float | None, cold_res: float = 0.0) -> float:
+    """(COV76 A67-45) The headline's Cold damage a second on the boss: near kills x one fragment's 10% of an add's Life x
+    the boss's Frozen share x (1 - the boss's Cold resistance); the build's Cold modifiers not applied (the lower
+    reading where it has some). None: 0."""
+    if frozen is None or near_kills <= 0 or add_life <= 0:
+        return 0.0
+    share = min(max(number(frozen), 0.0), 1.0)
+    return (near_kills * FROZEN_SPITE_PERCENT / 100 * add_life * share
+            * max(0.0, 1 - min(number(cold_res), 100.0) / 100))
+
+
+def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None, how: str = "",
+                       cold_res: float = 0.0) -> list[dict]:
     """Notes for Frozen Spite's Ice Fragments on the boss (above): `near_kills` adds killed a second within
     FROZEN_SPITE_REACH of the boss (bosses.adds_near), `add_life` one add's maximum Life (bosses.add_life), `frozen` the
     share of those kills Frozen (the boss's Frozen share; None: not read, the headline 0)."""
@@ -12638,7 +12650,7 @@ def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None,
                  "basis": f"{FROZEN_SPITE}'s fragments need kills of Frozen enemies: {why}" + (f"; {how}" if how else ""),
                  "play": f"{FROZEN_SPITE} adds nothing against this boss alone."}]
     share = None if frozen is None else min(max(number(frozen), 0.0), 1.0)
-    value = 0.0 if share is None else upper * share
+    value = frozen_spite_dps(near_kills, add_life, frozen, cold_res)  # (A67-45: scored, Assumptions adds it)
     basis = (f"{near_kills:.3f} adds killed a second within {FROZEN_SPITE_REACH:g} m of the boss x one fragment hit a kill "
              f"(only one fragment of a group damages an enemy) x {FROZEN_SPITE_PERCENT:g}% of an add's {add_life:,.0f} "
              f"Life = {upper:,.1f} DPS if every one were Frozen and killed by the supported skill"
@@ -12648,7 +12660,10 @@ def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None,
              "basis": basis + ("; no Frozen share was read, so the headline counts 0 (CLAUDE.md: no source, 0)"
                                if share is None else
                                f"; x{share:.0%}: the share of the fight the boss is Frozen, taken for the adds (COV76-V6, "
-                               "as MECH98's kills of Frozen enemies; the kills taken as the supported skill's)"),
+                               "as MECH98's kills of Frozen enemies; the kills taken as the supported skill's)"
+                               f"; x{max(0.0, 1 - min(number(cold_res), 100.0) / 100):.2f} for the boss's "
+                               f"{number(cold_res):g}% Cold resistance; your Cold modifiers not applied (the lower "
+                               "reading); added to the score as its own damage source"),
              "play": (f"Freeze the adds and kill them next to the boss with the supported skill: without it 0; if every "
                       f"near add is Frozen when it dies, up to {upper:,.1f} DPS before your Cold modifiers and the boss's "
                       f"Cold resistance.")},

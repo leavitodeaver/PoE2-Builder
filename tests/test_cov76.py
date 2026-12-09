@@ -117,3 +117,20 @@ def test_sacrifice_of_sight_leaves_ball_lightning_whole_and_labels_landing_proje
     assert mods and "fired at the ground" in notes[0]["basis"]
     mods, notes = models.sacrifice_sight_model(texts, SimpleNamespace(name="Lightning Arrow"), True)
     assert mods and "fired at the ground" not in notes[0]["basis"]
+
+
+def test_frozen_spite_headline_is_a_scored_damage_source_after_the_bosss_cold_resistance():
+    """AUDIT67 A67-45: the headline enters the score (frozen_spite_dps, added by Assumptions), after Cold resistance."""
+    assert models.frozen_spite_dps(0.2, 5000.0, 0.3, 50.0) == pytest.approx(0.2 * 500 * 0.3 * 0.5)
+    assert models.frozen_spite_dps(0.2, 5000.0, None, 0.0) == 0.0
+    notes = models.frozen_spite_model(0.2, 5000.0, 0.3, "", 50.0)
+    assert notes[0]["value"] == "15.0 DPS" and "added to the score" in notes[0]["basis"]
+
+
+def test_vine_arrow_and_toxic_growth_make_one_object_a_projectile():
+    """AUDIT67 A67-44: objects a press for the readers that count them (Vine Arrow's plants, the cloud skills)."""
+    assert models.instances_per_press({"name": "Vine Arrow", "projectileCount": 3})[0] == 3.0
+    assert models.instances_per_press({"name": "Toxic Growth", "projectileCount": 5})[0] == 5.0
+    assert models.instances_per_press({"name": "Gas Grenade", "projectileCount": 1})[0] == 1.0
+    row = {"name": "Toxic Growth", "duration": 4.0, "instanceLimit": 20, "projectileCount": 5}
+    assert models.duration_press_rate(row, 3.0)[0] == pytest.approx(20 / (5 * 4))

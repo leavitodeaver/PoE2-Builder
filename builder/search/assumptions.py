@@ -9795,8 +9795,13 @@ class Assumptions:
             spite_life = bosses.add_life(spite_boss)
             # (COV76-V6: the boss's Frozen share, as MECH98 reads an ailment for kills of the adds; None if unread)
             spite_frozen = (getattr(build, "ailment_uptimes", None) or {}).get("Frozen")
+            spite_cold = number(getattr(bosses.of({"_boss": spite_boss}), "cold", 0))  # (the boss's Cold resistance)
             hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], spite_frozen,
-                                                                f"{spite_adds[2]}; {spite_life[1]}")
+                                                                f"{spite_adds[2]}; {spite_life[1]}", spite_cold)
+            # (COV76 A67-45: the headline is scored, a damage source of its own beside PoB's)
+            spite_dps = models.frozen_spite_dps(spite_adds[0], spite_life[0], spite_frozen, spite_cold)
+            if spite_dps > 0:
+                hand_mods = hand_mods + [models.added_input("FrozenSpite", spite_dps)]
         if any(models.BURNING_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB20: burning adds explode on kill)
             from builder.search import bosses as bx_bosses
 
@@ -14223,6 +14228,8 @@ class Assumptions:
             scale = (getattr(build.objective, "press_scales", None) or {}).get(name)
             return (number(scale) * number(row.get("speed")) if group.get("fullDPS") and scale is not None else 0.0), row
         plants, vine_row = uses(vine_group, models.VINE_ARROW)
+        # (COV76-V2 / AUDIT67 A67-44: each arrow makes a plant, each Gas arrow / grenade a cloud: presses x projectiles)
+        plants *= models.instances_per_press({**vine_row, "name": models.VINE_ARROW})[0]
         plant_seconds = number(vine_row.get("duration")) or 8.0
         clouds = []
         for group in groups:
@@ -14230,6 +14237,7 @@ class Assumptions:
             if name is None:
                 continue
             rate, row = uses(group, name)
+            rate *= models.instances_per_press({**row, "name": name})[0]  # (COV76 A67-44: one cloud a projectile)
             position = next(i for i, k in enumerate(group["skills"], start=1) if k["name"] == name)
             sets = build.call("setRates", index=group["index"], active=position)["sets"]
             cloud = next((s for s in sets if s.get("label") == "Poison Cloud"), {})

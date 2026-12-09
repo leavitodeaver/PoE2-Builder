@@ -41,7 +41,9 @@
     source", an UNDERCOUNT: the boss's Frozen share exists) The headline takes the boss's Frozen share (Conditions'
     build.ailment_uptimes "Frozen") for the adds, as MECH98's kill_events reads kills of an ailing enemy (MEDIUM-LOW; the
     kills taken as the supported skill's, an overcount where another skill lands the blow); the every-add-Frozen reading
-    is a LOW row (both before the build's Cold modifiers and the boss's Cold resistance).
+    is a LOW row. (AUDIT67 A67-45) The headline is SCORED: Assumptions adds it as its own damage source
+    (models.frozen_spite_dps, added_input "FrozenSpite") after the boss's Cold resistance; the build's Cold modifiers not
+    applied (the lower reading where it has some).
   sources: ["builder/search/models.py (FROZEN_SPITE, frozen_spite_model)", "builder/search/assumptions.py (its call beside
             bone_shrapnel_model)", "builder/search/bosses.py (adds_near, add_life)"]
   status: proposed
