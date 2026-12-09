@@ -85,7 +85,8 @@ def test_the_makers_areas_come_from_the_main_skill_and_their_own_rows():
         return {"Ball Lightning": 1.0}
     stand = SimpleNamespace(main_skill="Incinerate", build=SimpleNamespace(call=lambda *a, **k: {"groups": groups}),
                             _group_uses=uses, _chosen_use=lambda n: 0.0,
-                            _infusion_supply=lambda lines: ({"Fire": 1.0, "Any": 0.0}, ["x"]))
+                            _infusion_supply=lambda lines: ({"Fire": 1.0, "Any": 0.0}, ["x"]),
+                            _incinerate_sustain=lambda: conditions.INCINERATE_SUSTAIN_PCT)  # (COV76 68324e17d; TRAIN172)
     stats = {"Speed": 2.0, "AreaOfEffectMod": 1.1}
     conditions.Conditions._ignited_makers(stand, [], stats)
     assert stats["_ground_areas"] == {"Incinerate": 1.1, "Ball Lightning": 1.44}

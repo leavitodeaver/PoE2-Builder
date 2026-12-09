@@ -63,6 +63,7 @@ def _build(engine, skill: str):
     search.build.equipped["Amulet"] = ItemOption("Test Amulet", "Gold Amulet", "Amulet", None, raw, False, None, "found", 82)
     search.build.refresh()
     search.resolve()
+    search.resolve()  # (the cost cut is read from the stats before the change, a settle late: POE2T16491, FOR MECHD24)
     return search.build
 
 
