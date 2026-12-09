@@ -100,6 +100,7 @@ def test_arcane_surge_05_numbers_kept(rules05):
     assert r10_mechc2.arcane_surge_default_s(4.0) == 4.0
     assert r10_mechc2.arcane_surge_support(100.0, 10.0) == (100.0, 10.0)
 
+
 def test_living_bomb_and_frost_bomb_infusions_are_collected_from_range_in_1_0(rules10):
     """1.0.0 line 929: Living Bomb / Frost Bomb / Orb of Storms Infusions collected however far away; Snap's and Siphon
     Elements' keep the 0.5 out-of-reach rule (the line doesn't name them)."""
@@ -112,3 +113,17 @@ def test_living_bomb_and_frost_bomb_infusions_are_collected_from_range_in_1_0(ru
 def test_boss_spot_infusions_05_rule_kept(rules05):
     from builder.search.assumptions import BOSS_SPOT_INFUSIONS
     assert r10_mechc2.out_of_reach_infusions(BOSS_SPOT_INFUSIONS) == BOSS_SPOT_INFUSIONS
+
+
+def test_the_four_skills_lose_their_cooldown_as_the_main_skill_in_1_0(rules10):
+    """1.0.0 line 930: Flameblast, Eye of Winter, Snap, Lightning Conduit: no cooldown (PoB's OVERRIDE 0 on the main)."""
+    for name in r10_mechc2.COOLDOWN_REMOVED_10:
+        mods, notes = r10_mechc2.cooldown_removed_mods(name)
+        assert mods[0]["name"] == "CooldownRecovery" and mods[0]["type"] == "OVERRIDE" and mods[0]["value"] == 0
+        assert mods[0]["skill"] == name and "1.0.0 line 930" in notes[0]["basis"]
+    assert r10_mechc2.cooldown_removed_mods("Spark") == ([], [])
+    assert r10_mechc2.cooldown_removed_mods(None) == ([], [])
+
+
+def test_the_four_skills_keep_their_cooldown_under_05(rules05):
+    assert r10_mechc2.cooldown_removed_mods("Flameblast") == ([], [])

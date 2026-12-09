@@ -8668,6 +8668,9 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + by_mods, hand_notes + by_rows
         else:
             build.bypass_inc = {}
+        from builder.search import r10_mechc2  # (R10 MECHCB1 block: 1.0.0 line 930, the main skill's cooldown removed)
+        r10c2_nocd_mods, r10c2_nocd_notes = r10_mechc2.cooldown_removed_mods(self.main_skill())
+        hand_mods, hand_notes = hand_mods + r10c2_nocd_mods, hand_notes + r10c2_nocd_notes
         jade, jade_row = recovery_mod.jade_heritage(texts, number(seen.get("Life")), expiry=stats.get("_buff_expiry"))
         if jade_row:  # (MECHC37, PATCH_CHECK L1-3: Jade Heritage's 10 Jade; Encase in Jade's Guard a row only)
             hand_mods = hand_mods + [models.raw_mod("PhysicalDamageReduction", "BASE", jade, tag="JadeHeritage")]

@@ -92,6 +92,35 @@ def arcane_surge_support(pct: float, seconds: float) -> tuple[float, float]:
     """(threshold % of maximum Mana, seconds) of the Arcane Surge support: 1.0's (40, 8), or the gem data's under 0.5."""
     return (ARCANE_SURGE_SUPPORT_PCT_10, ARCANE_SURGE_SECONDS_10) if rules10.on() else (pct, seconds)
 
+
+# ---- Cooldowns removed: Flameblast, Eye of Winter, Snap, Lightning Conduit ----------------------------------------------
+# 1.0.0 line 930: "The following skills have had their Cooldown removed: Flameblast, Eye of Winter, Snap, and Lightning
+# Conduit." Our PoB data is 0.5's (Flameblast 10 s, Eye of Winter 10 s, Lightning Conduit 8 s, Snap 4 s), and PoB caps
+# a main skill's speed at one use a cooldown (CalcOffence 3005-3008): an UNDERCOUNT of these mains under 1.0. Under
+# rules10.on() the MAIN skill's cooldown is set to 0 with PoB's own path for a skill with no cooldown wait
+# (CooldownRecovery OVERRIDE 0, as its "Ignore Warcry Cooldowns"; CalcOffence calcSkillCooldown 411-419), so its speed is
+# its cast / channel rate. As a SIDE skill each keeps its 0.5 cooldown cadence in PoB (its presses there are the lower
+# reading: a 1.0 player can press it at least that often; more is the play's, said). Their other 1.0 changes (cast times,
+# damage: 1.0.0 lines 935, 940, 944) are not this row's. Snap's Remnants (assumptions.REMNANT_SOURCES, remnant_presses)
+# keep 0.5's one cast per cooldown x Cooldown Recovery as the LOWER reading (a 1.0 player can press it at least that
+# often; a faster press is the play's: OPEN, the search doesn't choose Snap's press rate yet).
+COOLDOWN_REMOVED_10 = ("Flameblast", "Eye of Winter", "Snap", "Lightning Conduit")  # (1.0.0 line 930)
+COOLDOWN_REMOVED_TAG = "R10CooldownRemoved"
+
+
+def cooldown_removed_mods(main: str | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill's cooldown set to 0 under 1.0 when it is one of COOLDOWN_REMOVED_10."""
+    if not rules10.on() or main not in COOLDOWN_REMOVED_10:
+        return [], []
+    from builder.search import models
+    return [models.raw_mod("CooldownRecovery", "OVERRIDE", 0, skill=main, tag=COOLDOWN_REMOVED_TAG)], [{
+        "label": f"{main}: no cooldown in 1.0", "value": "its speed is its cast rate",
+        "basis": ("1.0.0 line 930: Flameblast, Eye of Winter, Snap and Lightning Conduit had their cooldown removed; "
+                  "our 0.5 data still holds one, so it is set to 0 for the main skill (as a side skill each keeps its "
+                  "0.5 cadence, the lower reading). Its other 1.0 changes (cast time, damage) are read elsewhere"),
+        "confidence": "HIGH (the patch note)"}]
+
+
 # ---- Infusions collected wherever they fall: Living Bomb, Frost Bomb, Orb of Storms --------------------------------------
 # 1.0.0 line 929: "Infusions generated with Living Bomb, Frost Bomb and Orb of Storms are now automatically collected by
 # the caster, no matter how far away they are." assumptions.BOSS_SPOT_INFUSIONS (MECHC33, R26-35) left Living Bomb's and
