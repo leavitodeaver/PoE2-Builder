@@ -291,3 +291,13 @@ def test_unwavering_stance_1_0_lets_you_sprint_at_half_the_bonus(monkeypatch):
     assert "can't sprint" in recovery.sprint_row(lines + ["You cannot Sprint"], {}, "The Bodach")["value"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "can't sprint" in recovery.sprint_row(lines + ["Cannot Dodge Roll or Sprint"], {}, "The Bodach")["value"]
+
+
+def test_vanguard_1_0_guard_by_the_parent_gems_level():
+    """1.0.0 lines 1369-1370: 10-66 Guard on a Stun, 10-200 (I) / 15-300 (II) more on a Heavy Stun, by the parent gem's
+    level (the ends read linearly over levels 1-20, LOW; held at 20 above it)."""
+    assert recovery.vanguard_10_amounts("Vanguard I", 1) == (10.0, 10.0)
+    assert recovery.vanguard_10_amounts("Vanguard I", 20) == (66.0, 200.0)
+    assert recovery.vanguard_10_amounts("Vanguard II", 25) == (66.0, 300.0)
+    stun, heavy = recovery.vanguard_10_amounts("Vanguard II", 10.5)
+    assert stun == pytest.approx(38.0) and heavy == pytest.approx(157.5)

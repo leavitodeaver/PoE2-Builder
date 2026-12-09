@@ -3515,6 +3515,19 @@ FORTIFYING_CRY = "Fortifying Cry"
 FORTIFY_GUARD_STAT, FORTIFY_POWER_STEP, FORTIFY_POWER_CAP, FORTIFY_SECONDS = "shielding_cry_grant_X_guard_per_5_mp", 5, 20, 4.0
 VANGUARD = {"Vanguard I": (4.0, 2.0), "Vanguard II": (6.0, 2.0)}  # (Guard per 10 Strength on Heavy Stun, on Stun)
 VANGUARD_SECONDS = 4.0
+# (MECHC103, R10, 1.0.0 lines 1369-1370) Vanguard I / II "Now scales with the level of the parent gem. It now grants 10-66
+# Guard when you Stun an enemy (previously 2 per 10 Strength), and 10-200 (I) / 15-300 (II) Guard when heavy Stunning
+# (previously 4 / 6 per 10 Strength)". The note gives the ends only: read linearly from parent gem level 1 to 20 (LOW,
+# UNVERIFIED: the 11 Dec export's per-level table replaces vanguard_10_amounts), held at the level-20 value above 20 (the
+# lower reading); the Heavy Stun amount ADDS to the Stun amount, as the 0.5 text's "additional" (MEDIUM).
+VANGUARD_10 = {"Vanguard I": ((10.0, 66.0), (10.0, 200.0)), "Vanguard II": ((10.0, 66.0), (15.0, 300.0))}
+
+
+def vanguard_10_amounts(name: str, level: float) -> tuple[float, float]:
+    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (the note above)."""
+    (s1, s20), (h1, h20) = VANGUARD_10[name]
+    t = (min(max(level, 1.0), 20.0) - 1) / 19
+    return s1 + (s20 - s1) * t, h1 + (h20 - h1) * t
 SAVAGE_GUARD = re.compile(r"^Gain Guard equal to (\d+(?:\.\d+)?)% of maximum Life for (\d+(?:\.\d+)?) seconds on taking "
                           r"Savage Hit$", re.I)
 SAVAGE_SHARE = 0.15  # KeywordPopups SavageHit (HIGH)

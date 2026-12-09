@@ -14564,6 +14564,14 @@ class Assumptions:
             # each hit, 0 under the 15% floor: MECH-A's model, LOW), Heavy at heavy_stun_rate; one grant's size their
             # rate-weighted mean (MEDIUM: the 4 s Guard buffs taken as replacing each other)
             light_amt, heavy_amt = per_stun * strength / 10, (heavy + per_stun) * strength / 10
+            from builder import rules10 as vanguard_rules
+            if vanguard_rules.on():  # (MECHC103, R10, 1.0.0 lines 1369-1370: by the parent gem's level, not Strength)
+                vanguard_group = main_group if vanguard else next(
+                    (grp for grp in groups if any(g["name"] == name for g in grp.get("gems") or [])), {})
+                vanguard_level = max((number(g.get("level")) for g in (vanguard_group or {}).get("gems") or []
+                                      if not g.get("support")), default=1.0)
+                light_amt, extra_amt = recovery.vanguard_10_amounts(name, vanguard_level)
+                heavy_amt = light_amt + extra_amt
             if vanguard:
                 hrate, hhow = models.heavy_stun_rate(models.own_stun_cut(stats, main))  # (MECHC76: OWN_STUN_CUT)
                 main_types = set(skill_types_of(build.ctx, main)) if main else set()  # (SEARCH40: skill_types)
@@ -14577,9 +14585,12 @@ class Assumptions:
                                          False, expiry)
             out.append(recovery.event_guard(
                 name, amount, rate, recovery.VANGUARD_SECONDS, texts, guard_pool,
-                f"{per_stun:g} Guard per 10 Strength when you Stun, {heavy:g} more if Heavily Stunning, x your "
-                f"{strength:,.0f} Strength: {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the game's "
-                f"'additional', MEDIUM-HIGH); Heavy Stuns {hrate:.3f}/s ({hhow}); Light Stuns {lrate:.3f}/s ({lhow}); a "
+                (f"1.0 (1.0.0 lines 1369-1370): by the parent gem's level {vanguard_level:g} (the note's ends read "
+                 f"linearly, LOW): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the Heavy amount added, "
+                 f"MEDIUM)" if vanguard_rules.on() else
+                 f"{per_stun:g} Guard per 10 Strength when you Stun, {heavy:g} more if Heavily Stunning, x your "
+                 f"{strength:,.0f} Strength: {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the game's "
+                 f"'additional', MEDIUM-HIGH)") + f"; Heavy Stuns {hrate:.3f}/s ({hhow}); Light Stuns {lrate:.3f}/s ({lhow}); a "
                 f"grant's mean {amount:,.0f} (MEDIUM); ROW, Heavy Stuns alone: {alone[0]:,.0f} Guard up {alone[1]:.0%}",
                 False, expiry))
         if m := next((m for t in stripped if (m := recovery.SAVAGE_GUARD.match(t))), None):

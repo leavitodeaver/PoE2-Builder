@@ -102,12 +102,14 @@ def test_soul_mantle_curses_you_at_the_shared_totem_death_rate(engine):
     assert any(str(n.get("label", "")).startswith("Soul Mantle: if the level gate") for n in notes)
 
 
-def test_vanguard_grants_its_stun_guard_on_every_stun_and_more_on_heavy_stuns(engine):
+def test_vanguard_grants_its_stun_guard_on_every_stun_and_more_on_heavy_stuns(engine, monkeypatch):
     """MECHC44 (an UNDERCOUNT before: only the Heavy Stun stat was counted, alone): Vanguard I's text "Gain 2 Guard per
     ten Strength when you Stun an Enemy / Gain an additional 4 Guard per ten Strength if Heavily Stunning": a Heavy Stun
     grants 6 per 10 Strength, a Light Stun 2, each at the main skill's own stun rates (models.heavy_stun_rate /
-    light_stun_rate)."""
+    light_stun_rate). (The 0.5 rules; 1.0's by gem level: tests/test_mechc103_r10.py.)"""
     from builder.search import bosses, models
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
 
     payload = make_payload(BuildRequest(main_skill="Boneshatter", ascendancies=["Titan"]))
     skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
