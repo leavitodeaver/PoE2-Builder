@@ -6182,7 +6182,11 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         trace.append(["choices", round(build.score, 4)])
     # (the user, 14 Nov: an empty slot gets the cheapest item that adds defence or movement speed, score, floors and
     # budget no worse: Gear.fill_empty)
-    if search.gear.fill_empty(search.weigh_uptimes):
+    # (SEARCH70 lands SEARCHB16's hook f7c7a166b, never landed since 1 Dec: COV76's bt3 (d) delivered seven slots with a
+    # cheap unique filler, "No rare was tried here on the finished build". With finalize's seconds, Gear.late_fill builds
+    # a rare and scores every base and unique in each slot left empty or white, kept only if the exactly weighed score
+    # rises (min(60 s, finalize's seconds); nothing runs when no slot is empty or white). POE2_SEARCH_LATE_FILL=0 = off)
+    if search.gear.fill_empty(search.weigh_uptimes, seconds=seconds):
         trace.append(["fillers", round(build.score, 4)])
     # The Infused factor read again in the finished build's state, after the last step that moves the conditions (the
     # manager's routing of MECH88's leftover, SEARCH28: measured where the skill was chosen, it went stale through the
@@ -6194,8 +6198,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # (SEARCH70; COV80's bt1 (c): the item-granted Lightning Bolt delivered with 5 empty sockets, "not tried as delivered
     # (finalize's fill never saw the group in this state)") the groups a step after the fill changed (weapon-set rules,
     # complements, presses, granted presses, fillers) get the fill now, LATE_FILL_SECONDS at most; the finish passes below
-    # rest the result. POE2_SEARCH_LATE_FILL=0 = the old finalize
-    if os.environ.get("POE2_SEARCH_LATE_FILL", "1") != "0":
+    # rest the result. POE2_SEARCH_LATE_SUPPORT_FILL=0 = the old finalize (POE2_SEARCH_LATE_FILL is SEARCHB16's gear one)
+    if os.environ.get("POE2_SEARCH_LATE_SUPPORT_FILL", "1") != "0":
         try:
             if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True), clock.now() + LATE_FILL_SECONDS):
                 trace.append(["late fill", round(build.score, 4)])
