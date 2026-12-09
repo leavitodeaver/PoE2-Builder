@@ -10820,6 +10820,15 @@ WIND_GROUND_BOOST = re.compile(r"Wind Skills which can be boosted by Elemental G
 WIND_MULTIPLE = re.compile(r"Wind Skills which can be boosted by Elemental Ground Surfaces can be boosted by multiple "
                            r"Elemental Ground Surfaces", re.I)
 GROUND_OF = {"Shocked": "Lightning", "Chilled": "Cold", "Ignited": "Fire"}
+# 1.0 (R10 MECH146): line 862, "All Wind skills which can gain benefits from Elemental Ground Surfaces can now gain benefits
+# from all three Elements at once" (UNDER: the one-element rule above is 0.5's only); line 521, The Taming "now instead has
+# Wind Skills which can be boosted by Elemental Ground Surfaces have a: 25-50% chance to count as being boosted by Ignited
+# Ground, 25-50% ... Shocked Ground, and 25-50% ... Chilled Ground" (NEW). Each such chance is read as the share of the
+# wind skill's uses boosted by that element (a roll per use: UNVERIFIED against a roll per skill; the mean is the same
+# either way over a fight), combined with the element's ground as independent. Its exact 1.0 wording is the note's: the
+# regex takes "N% chance to count as being boosted by <element> Ground" wherever it sits in the line.
+WIND_GROUND_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% chance to count as being boosted by (Ignited|Shocked|Chilled) Ground",
+                                re.I)
 
 
 def element_gain_shares(skill: str, stats: dict, texts: list[str], orbs: dict[str, tuple[float, str]] | None = None
@@ -10840,12 +10849,17 @@ def element_gain_shares(skill: str, stats: dict, texts: list[str], orbs: dict[st
         off = 1.0 - min(1.0, max(0.0, ground))
         if element in ringed:
             off, parts = 0.0, parts + ["an item makes wind skills count as boosted by it: always"]
+        chance = 0.0 if skill == EYE_OF_WINTER else min(1.0, sum(
+            float(m.group(1)) for m in WIND_GROUND_CHANCE.finditer(joined) if GROUND_OF[m.group(2).title()] == element) / 100)
+        if chance > 0:  # (R10 MECH146, 1.0.0 line 521: WIND_GROUND_CHANCE's note)
+            off *= 1.0 - chance
+            parts.append(f"an item gives wind skills a {chance:.0%} chance to count as boosted by it (read per use)")
         if orbs and element in orbs:
             up, how = orbs[element]
             off *= 1.0 - min(1.0, max(0.0, up))
             parts.append(f"{how}: {up:.0%}")
         out[element] = (1.0 - off, "; ".join(parts))
-    if skill != EYE_OF_WINTER and not WIND_MULTIPLE.search(joined):
+    if skill != EYE_OF_WINTER and not WIND_MULTIPLE.search(joined) and not rules10.on():  # (1.0.0 line 862: 0.5 only)
         held = 1.0
         for share, _ in out.values():
             held *= 1.0 - share

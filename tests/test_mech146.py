@@ -352,3 +352,22 @@ def test_a_hammers_chance_for_slams_to_create_jagged_ground_is_read():
     up, how = c.jagged_ground("Boneshatter", {"Slam", "Attack"}, set(), stats, texts=line)
     assert up == pytest.approx(0.5 * 0.25 * 4.0, rel=1e-4) and "25% chance for Slam Skills" in how
     assert c.jagged_ground("Ice Strike", {"Attack"}, set(), stats, texts=line)[0] == 0.0  # (not a Slam)
+
+
+def test_wind_skills_take_every_ground_element_and_the_tamings_chances_under_1_0(monkeypatch):
+    """1.0.0 lines 862 (all three elements at once) and 521 (The Taming's chance per element)."""
+    from builder.search import conditions as c
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    stats = {"_shocked_ground": (0.5, "x"), "_chilled_ground": (0.3, "y")}
+    got = c.element_gain_shares(c.TWISTER, stats, [])
+    assert got["Lightning"][0] == pytest.approx(0.5) and got["Cold"][0] == pytest.approx(0.3)
+    taming = ["Wind Skills which can be boosted by Elemental Ground Surfaces have a: 40% chance to count as being boosted "
+              "by Ignited Ground, 30% chance to count as being boosted by Shocked Ground, and 25% chance to count as "
+              "being boosted by Chilled Ground"]
+    got = c.element_gain_shares(c.TWISTER, stats, taming)
+    assert got["Fire"][0] == pytest.approx(0.4) and got["Lightning"][0] == pytest.approx(1 - 0.5 * 0.7)
+    assert got["Cold"][0] == pytest.approx(1 - 0.7 * 0.75)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    one = c.element_gain_shares(c.TWISTER, stats, [])
+    assert one["Cold"][0] == 0.0 and one["Lightning"][0] == pytest.approx(1 - 0.5 * 0.7)  # (0.5: one element)

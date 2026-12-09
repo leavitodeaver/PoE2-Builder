@@ -26,7 +26,8 @@ def test_eye_of_winter_takes_every_ground_and_orb_at_its_share():
     assert conditions.element_gain_shares("Eye of Winter", {}, GRIP)["Lightning"][0] == 0.0
 
 
-def test_a_wind_skill_holds_one_element_unless_the_taming_says_several():
+def test_a_wind_skill_holds_one_element_unless_the_taming_says_several(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 one-element rule; tests/test_mech146.py the 1.0, 1.0.0 line 862)
     stats = {"_shocked_ground": (0.5, ""), "_chilled_ground": (0.4, "")}
     out = conditions.element_gain_shares("Twister", stats, [])
     assert out["Lightning"][0] == pytest.approx(1 - 0.5 * 0.6) and out["Cold"][0] == 0.0  # (the most-held element)
