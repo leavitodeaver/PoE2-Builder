@@ -7907,6 +7907,14 @@ def shotgun_fragment_count_share(skill: Skill, stats: dict, main: Skill | None =
 VRUUN_MAX_COMBO = 10.0  # (skill_maximum_number_of_combo_stacks; the share reads the gem's own value where given)
 VRUUN_DECAY_SECONDS = 6.0  # (base_combo_stacks_decay_delay_ms 6000: the fallback when the support's own isn't read)
 COMBO_DECAY_STAT = "base_combo_stacks_decay_delay_ms"  # (GEM42: summed over the skill's supports by the bridge)
+# (R10 GEM77) PoE2 1.0, 1.0.0 line 572: "Combo falloff now always occurs after 6 seconds, rather than being set
+# individually by Skill and Support gems" (and line 1210: Combo Finisher I "lose Combo if they generate no Combo for 6
+# seconds (previously 4)"). Under rules10.on() every Combo skill's delay is this, whatever its gems' own stat (0.5:
+# usage.COMBO_DECAY's per-skill values, Vruun's support stat). "Lose Combo N% slower" (combo_falloff_speed_+%: Disciplined
+# Training, Flow) still lengthens it: no 1.0 line names either (checked: the 1.0.0 notes' every "combo" line, 572 / 908 /
+# 1168 / 1210 / 1211 / 1260 / 1308 / 1718 / 1744), so whether "always 6 s" also overrides them is UNVERIFIED; kept as
+# 0.5 read them (never dropped on an unverified claim; the 1.0 files to settle, 11 Dec).
+COMBO_FALLOFF_10 = 6.0
 
 
 def combo_chain_cap(spacings: list[float], decay: float) -> float | None:
@@ -8012,6 +8020,10 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
         return 0.0, ("no other melee Strike in the build to build its Combo (Combo comes from Strikes with other melee "
                      "attacks): 0 (no flat rate)"), VRUUN_PLAY + ". Without one it gets no area."
     decay = number(skill.support_stats.get(COMBO_DECAY_STAT)) / 1000 or VRUUN_DECAY_SECONDS
+    from builder import rules10
+
+    if rules10.on():  # (R10 GEM77: 1.0's one 6 s falloff, COMBO_FALLOFF_10)
+        decay = COMBO_FALLOFF_10
     falloff = number((stats.get(COMBO_FACTS) or {}).get("falloff"))  # (GEM42, R59-8: "lose Combo N% slower")
     base_decay = decay
     if -100 < falloff < 0:

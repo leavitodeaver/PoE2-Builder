@@ -81,3 +81,25 @@ def test_0_5_rules_keep_the_volatility_cycle(monkeypatch):
     assert models.volatility_gone_10(TURMOIL) is None
     mods, notes = models.volatility_model(TURMOIL + ["Gain 1% of Damage as Extra Chaos Damage"], FOUR)
     assert notes and all("removed in 1.0" not in n["label"] for n in notes)
+
+
+def test_1_0_combo_falloff_is_6_seconds_for_every_combo_skill(monkeypatch):
+    """1.0.0 line 572: "Combo falloff now always occurs after 6 seconds, rather than being set individually by Skill and
+    Support gems": Tempest Bell / Mantra drop from 8 s (an OVERCOUNT before), Combo Finisher rises from 4 s, and a Combo
+    skill 0.5 knew no delay for gets the check too; "lose Combo N% slower" still lengthens it (UNVERIFIED, kept)."""
+    from builder.search import models
+    from builder.search.usage import combo_base_delay, combo_decayed, combo_delay
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.COMBO_FALLOFF_10 == 6.0
+    for name in ("Tempest Bell", "Mantra of Destruction", "Combo Finisher I", "Combo Finisher II", "Some Other Skill"):
+        assert combo_base_delay(name) == 6.0 and combo_delay(name) == 6.0
+    assert combo_delay("Tempest Bell", 20) == 7.5
+    # a Strike every 7 s: kept Tempest Bell's Combo under 0.5 (8 s), loses it under 1.0
+    assert combo_decayed("Tempest Bell", 4, 1 / 7) and not combo_decayed("Tempest Bell", 4, 1 / 5.5)
+    # a Strike every 5 s: lost Combo Finisher's under 0.5 (4 s), keeps it under 1.0
+    assert not combo_decayed("Combo Finisher II", 5, 0.2)
+    assert combo_decayed("Some Other Skill", 4, 0.1)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert combo_base_delay("Tempest Bell") == 8.0 and combo_base_delay("Some Other Skill") is None
+    assert not combo_decayed("Tempest Bell", 4, 1 / 7) and combo_decayed("Combo Finisher II", 5, 0.2)

@@ -213,10 +213,12 @@ def test_combo_finishers_name_the_builds_strikes_and_their_rate(fresh_rules, mon
     assert abs(usage.combo_rate("Combo Finisher II", 6)[0] - 1 / (2 / 3 + 1)) < 1e-9
 
 
-def test_combo_decays_between_strikes_further_apart_than_its_delay(fresh_rules):
+def test_combo_decays_between_strikes_further_apart_than_its_delay(fresh_rules, monkeypatch):
     """GEM14 (RESEARCH25: decay is a check, not a rate): a builder Striking less than once per the Combo skill's
     base_combo_stacks_decay_delay_ms (Combo Finisher 4 s, Tempest Bell / Mantra 8 s; game files 26476662, patch 0.2.0)
-    loses each gain before the next, so it never builds the count; one Strike giving the whole count is fine."""
+    loses each gain before the next, so it never builds the count; one Strike giving the whole count is fine.
+    (R10 GEM77: these are 0.5's delays, so POE2_RULES=0.5; 1.0's one 6 s falloff: tests/test_gem77.py.)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     assert combo_decayed("Combo Finisher II", 5, 0.2) and not combo_decayed("Combo Finisher II", 5, 0.25)
     assert not combo_decayed("Combo Finisher II", 5, 0.2, gain=5)  # (one Strike gives all 5)
     assert combo_decayed("Tempest Bell", 4, 0.1) and not combo_decayed("Tempest Bell", 4, 0.2)

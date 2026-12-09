@@ -33,6 +33,7 @@ def test_the_chain_cap_only_binds_when_builders_cannot_strike_within_the_decay()
     assert models.combo_chain_cap([9.0, 9.0], 4.0) == 2.0
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_fast_builders_keep_the_plain_combo_and_note_the_random_timing_reading():
     main = _main()
     skills = [main, Skill("Boneshatter", 2, attack=True, melee=True)]
@@ -124,6 +125,14 @@ def test_the_gain_caps_at_the_skills_maximum_and_counts_in_the_chain_check():
 from tests.test_gem41 import engine  # noqa: E402,F401
 from builder.search import assumptions  # noqa: E402
 
+
+@pytest.fixture
+def rules_05(monkeypatch):
+    """(R10 GEM77) The tests marked with it pin 0.5's per-support Combo delays (Culmination's 4 s); PoE2 1.0's falloff is
+    always 6 s (1.0.0 line 572; models.COMBO_FALLOFF_10, tests/test_gem77.py)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 ATTACK_LINE = "Attack Skills have +1 to maximum number of Summoned Totems"
 
 
@@ -173,6 +182,7 @@ def test_the_idol_of_maxarius_bonded_storm_limit_reaches_storm_skills_only():
     assert assumptions.limit_line_adds([line], {"Orb", "Spell"}) == 0
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_lose_combo_slower_lengthens_the_decay():
     """R59-8: "Skills lose Combo N% slower" lengthens the delay, D / (1 + speed / 100) (MEDIUM-LOW)."""
     assert models.COMBO_SLOWER.match("Skills lose Combo 20% slower").group(1) == "20"

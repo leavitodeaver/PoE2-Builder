@@ -198,7 +198,9 @@ from builder import rules10
 from builder.search.conditions import UPTIME
 from builder.search.context import gem_of
 from builder.search.flasks import THROW_CHARGES, THROW_POOL
-from builder.search.models import COMBO_SLOWER, DODGE_ROLL_SECONDS, SHIELD_CHARGE, SHIELD_CHARGE_MIN_TRAVEL
+from builder import rules10
+from builder.search.models import (COMBO_FALLOFF_10, COMBO_SLOWER, DODGE_ROLL_SECONDS, SHIELD_CHARGE,
+                                   SHIELD_CHARGE_MIN_TRAVEL)
 from builder.search.objective import number
 
 # Stats that mention a requirement but don't gate a use
@@ -286,6 +288,13 @@ MARTIAL_ADEPT = "Martial Adept"
 # model too) and nothing recurses. Carriers: Duality's "Gain Finality for 0.5 seconds per Combo expended when using
 # Skills" and the Legacy of Duality rune's Bonded 0.2 s (models.finality_seconds reads them).
 COMBO_DECAY = {"Tempest Bell": 8.0, "Mantra of Destruction": 8.0, "Combo Finisher I": 4.0, "Combo Finisher II": 4.0}
+
+
+def combo_base_delay(name: str) -> float | None:
+    """(R10 GEM77) `name`'s Combo falloff before "lose Combo slower" lines: under the 1.0 rules 6 s for every Combo skill
+    (models.COMBO_FALLOFF_10, 1.0.0 line 572: an OVERCOUNT for Tempest Bell / Mantra of Destruction at 8 s, and the decay
+    check now reaches every Combo skill, not only the four 0.5 listed); under 0.5's, COMBO_DECAY (None: no known delay)."""
+    return COMBO_FALLOFF_10 if rules10.on() else COMBO_DECAY.get(name)
 # Build-up and pool requirements of four item / tree skills (module docstring: COVC10)
 MANA_POOL = "mana_required_to_activate_skill"  # The Stars Answer: 10000
 WARD_SHARE = "rune_ward_requires_%_maximum_ward_to_perform"  # Runic Reprieve: 20
@@ -486,7 +495,7 @@ class Usage:
             if self.combo_decays(name, need.amount):
                 slower = self.combo_slower()
                 return (f"and every builder Strikes less than once per {combo_delay(name, slower):.3g} s"
-                        + (f" ({COMBO_DECAY[name]:g} s, Combo lost {slower:g}% slower: R59-8, MEDIUM-LOW)" if slower
+                        + (f" ({combo_base_delay(name):g} s, Combo lost {slower:g}% slower: R59-8, MEDIUM-LOW)" if slower
                            else "") + ", so its Combo is lost between Strikes before it reaches the count (the decay "
                         "check)")
             return "and no builder's Strikes reach it (no group of the build Strikes at a use rate PoB gives)"
@@ -633,7 +642,7 @@ class Usage:
         """Do all of `name`'s builders with a use rate lose its Combo between Strikes (the decay check, module docstring)?"""
         builders = [b for b in self.combo_builders(name) if b[0] is not None]
         mine = self.combo_groups(name)
-        if not builders or not mine or mine[0].get("index") is None or name not in COMBO_DECAY:
+        if not builders or not mine or mine[0].get("index") is None or combo_base_delay(name) is None:
             return False
         rates = self.build.call("useRates", indices=sorted({i for i, _ in builders}))["rates"]
         adept = 1.0 if self.has_passive(MARTIAL_ADEPT) else 0.0
@@ -811,7 +820,7 @@ def throw_cost(base: float, used_inc: float = 0.0, used_more: float = 1.0, not_c
 def combo_delay(name: str, slower: float = 0.0) -> float | None:
     """(GEM43) `name`'s Combo decay delay in seconds with the build's "lose Combo N% slower" (`slower` = N summed):
     D / (1 - N / 100) (R59-8, MEDIUM-LOW; module docstring); None for a skill with no known delay."""
-    delay = COMBO_DECAY.get(name)
+    delay = combo_base_delay(name)
     if delay is None:
         return None
     return delay / (1 - min(max(slower, 0.0), 95.0) / 100)
