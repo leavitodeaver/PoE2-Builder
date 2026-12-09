@@ -73,3 +73,32 @@ def test_the_bridge_reads_a_bare_only_tribute_override_with_its_threshold(engine
     assert "Enduring Threats" not in skipped  # (read bare, with PoB's Tribute threshold tag)
     assert "Ancient Reserve" not in skipped and "Diabolical Opportunity" not in skipped  # (the bridge's mapped mods)
     assert "Calloused Marrow" in skipped  # (neither form parses: still listed, never guessed)
+
+
+def test_source_lines_hand_an_expected_jewels_override_lines_apart_with_their_share(engine):
+    """(COV77) bridge.sourceLines' `overrides`: the jewel's Historic override lines on an expected-mode conquered notable,
+    each at A/N (the allocated conquered notables over all in the radius), never in `lines`."""
+    from builder.pob import codes
+    from builder.search.jewels import SEED_RANGE
+    from builder.search.radius import compact
+
+    engine.call("loadXml", xml=codes.decode((REFERENCE / "2b75b.txt").read_text(encoding="utf-8").strip()))
+    sockets = [n["id"] for n in engine.call("allocatedNodes")["nodes"] if n["type"] == "Socket"]
+    raw = next(u["raw"] for u in GameData().uniques if u["name"] == "Undying Hate")
+    text = SEED_RANGE.sub(lambda m: f"100{m.group(3)}", compact(raw, (1,)))
+    text += ("\nOne Conquered Notable Passive Skill becomes Toll of Agony"
+             "\nOne Conquered Notable Passive Skill becomes Twice Bled")
+    engine.call("equip", slot=f"Jewel {sockets[0]}", raw=text)
+    info = engine.call("setTimeless")
+    label = info["overrides"][0]["label"]
+    count = int(label.split("of the ")[1].split()[0])
+    allocated = [n for n in info["nodes"] if n["mode"] == "expected" and n["allocated"]]
+    source = engine.call("sourceLines")
+    over = {o["text"]: o["share"] for o in source.get("overrides") or []}
+    print(label, len(allocated), over)
+    toll = "25% chance for Thorns to Retaliate against Non-Melee Hits if you have at least 200 Tribute"
+    bled = "20% of Physical Damage prevented Recouped as Life if you have at least 100 Tribute"
+    assert toll in over and bled in over
+    assert over[toll] == pytest.approx(min(1.0, len(allocated) / count)) and 0 < over[toll] <= 1
+    texts = {line["text"] for line in source["lines"]}
+    assert toll not in texts and bled not in texts

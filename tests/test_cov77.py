@@ -420,3 +420,45 @@ def test_tribute_notables_pob_reads_rank_as_pob_and_the_rest_stay_open():
     assert "bridge" in rows["+1 Charm Slot if you have at least 100 Tribute"][1]
     assert rows["40% increased Glory generation if you have at least 100 Tribute"][0] != "pob"
     assert len(coverage.TRIBUTE_POB_READS) == 13 and len(coverage.TRIBUTE_BRIDGE_READS) == 7
+
+
+def test_historic_override_lines_count_at_their_share_only_in_their_readers():
+    """COV77 (9 Dec): an expected-mode Timeless jewel's override lines come apart from the build's lines
+    (bridge.sourceLines' `overrides`), each at its share; Twice Bled's recoup takes it."""
+    over = [{"text": "20% of Physical Damage prevented Recouped as Life if you have at least 100 Tribute", "share": 0.25},
+            {"text": "", "share": 1.0}]
+    assert models.weighted_texts(["a"], over) == [("a", 1.0), (over[0]["text"], 0.25)]
+    assert models.weighted_texts(["a"], [{"text": "b", "share": 3}]) == [("a", 1.0), ("b", 1.0)]
+    income = recovery.Income()
+    recovery.hit_income(income, {"Life": 1000.0, "Tribute": 150.0}, [], prevented=100.0, prevented_how="t",
+                        overrides=over)
+    assert income.rates["LifePreventedRecoup"] == pytest.approx(0.20 * 0.25 * 100.0)
+    low = recovery.Income()
+    recovery.hit_income(low, {"Life": 1000.0, "Tribute": 50.0}, [], prevented=100.0, prevented_how="t", overrides=over)
+    assert low.rates["LifePreventedRecoup"] == 0.0
+    whole = recovery.Income()
+    recovery.hit_income(whole, {"Life": 1000.0, "Tribute": 150.0}, [over[0]["text"]], prevented=100.0, prevented_how="t")
+    assert whole.rates["LifePreventedRecoup"] == pytest.approx(20.0)
+
+
+def test_toll_of_agony_and_calloused_marrow_as_historic_overrides_count_at_their_share():
+    from builder.search import boss_hits, bosses
+
+    stats = {"_boss": "Arbiter of Ash", "Speed": 2.0, "HitChance": 90.0, "EvadeChance": 0.0,
+             "EffectiveBlockChance": 0.0, "enemySkillTime": 0.5, "Tribute": 250}
+    landed = boss_hits.land_share(stats) / bosses.benefit_skill_time(stats)
+    low, high = models.THORNS_MELEE_SHARE["Arbiter of Ash"]
+    toll = "25% chance for Thorns to Retaliate against Non-Melee Hits if you have at least 200 Tribute"
+    hit = {"PhysicalHitAverage": 100.0}
+    dps, notes = models.thorns_model(hit, [], stats, None, overrides=[{"text": toll, "share": 0.2}])
+    assert dps == pytest.approx(100 * landed * (low + 0.2 * 0.25 * (1 - high))) and "x0.200" in notes[0]["basis"]
+    assert models.thorns_model(hit, [], stats, None)[0] == pytest.approx(100 * landed * low)  # (no override: none)
+    marrow = "40% reduced Damage taken from Volatility if you have at least 100 Tribute"
+    crits = {"Speed": 10.0, "HitChance": 100.0, "CritChance": 50.0, "Life": 5001.0, "Armour": 10000.0,
+             "PhysicalDamageReductionMax": 90.0, "Tribute": 120.0}
+    whole = models.volatility_model([marrow], crits, 100.0)[1][0]["basis"]
+    part = models.volatility_model([], crits, 100.0, overrides=[{"text": marrow, "share": 0.5}])[1][0]["basis"]
+    none = models.volatility_model([], crits, 100.0)[1][0]["basis"]
+    assert "up to 92 " in whole and "up to 58 " in none and "x0.500" in part
+    cap = lambda b: int(b.split("up to ")[1].split()[0])  # noqa: E731
+    assert cap(none) < cap(part) < cap(whole)

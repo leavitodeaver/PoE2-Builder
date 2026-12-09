@@ -482,3 +482,23 @@
             "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (676 cooldown use; 1699 the Tribute threshold)"]
   test_in_game: "Not needed for the mapping; the Tribute threshold shows on the jewel's tooltip."
   status: proposed
+
+- id: model-cov77-toll-of-agony-non-melee-thorns
+  title: "Toll of Agony's \"25% chance for Thorns to Retaliate against Non-Melee Hits if you have at least 200 Tribute\" (MECHB23's models.thorns_model), now reached on an expected-mode Undying Hate at its 1/N share (bridge.sourceLines' overrides, models.weighted_texts)"
+  kind: model
+  model: thorns
+  match: '^\d+(?:\.\d+)?% chance for Thorns to Retaliate against Non-Melee Hits if you have at least \d+ Tribute$'
+  confidence: MEDIUM-LOW
+  notes: >-
+    MECHB23 modelled the line (THORNS_NON_MELEE: the chance x the boss's non-melee landed hits when PoB's Tribute meets
+    the threshold), but its only carrier is Undying Hate's Historic override notable (PassiveSkills
+    AbyssJewelHistoricOverrideNotable_T_T_12), and on an expected-mode jewel (the usual case: TIMELESS2's mixed node)
+    the line was in no list the models read (checked: bridge.sourceLines gave the mixed node's sd, the draw's lines and
+    the "Historic: k of N" label). COV77 (9 Dec 2026): sourceLines lists each override line apart (`overrides`), its share
+    summed over the allocated conquered notables (A/N, TIMELESS2's 1/N each, LOW as that reading is); thorns_model,
+    volatility_model (Calloused Marrow) and recovery.hit_income (Twice Bled) take each at its share
+    (models.weighted_texts); no other reader sees them (none can count one whole by matching part of a line).
+  sources: ["builder/search/models.py (THORNS_NON_MELEE, thorns_model, weighted_texts)", "engine/bridge.lua (mixed, sourceLines)",
+            "builder/search/assumptions.py (thorns, volatility, hit_income callers)"]
+  test_in_game: "Not needed for the share; Toll of Agony's own chance is MECHB23's."
+  status: proposed

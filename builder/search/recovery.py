@@ -781,7 +781,7 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
                flask_recoup: list[tuple[float, float, str]] | None = None, blocked_hit: float = 0.0,
                chaos_recoup: list[tuple[float, float, str]] | None = None, chaos_prevented: float = 0.0,
                chaos_how: str = "", companion_recoup: list[tuple[float, float, str]] | None = None,
-               lifesprigs: int = 0) -> None:
+               lifesprigs: int = 0, overrides: list[dict] | None = None) -> None:
     """Life on the boss's hits, your Blocks and your casts (MECHC14, A27-32), each at the build's own rate: `landed` boss
     hits a second and the Life each takes (`life_per_hit`), `blocked` boss hits a second, `casts` Spells cast a second.
     "Recover N% of Missing Life before being Hit" (MECHC16, AUDIT28 A28-1: before, the last hit's Life alone, an OVERCOUNT
@@ -837,11 +837,14 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
         pct = sum(float(m.group(1)) for t in texts if (m := pattern.search(t.strip())))
         if pattern is PREVENTED_LIFE:  # (MECHC25) Twice Bled's Tribute form, when the build has the Tribute
             tribute = _num(stats.get("Tribute"))
-            for t in texts:
-                if (m := PREVENTED_LIFE_TRIBUTE.search(t.strip())) is None:
+            # (COV77) the line also as an expected-mode Historic override at its share (models.weighted_texts)
+            from builder.search.models import weighted_texts
+
+            for t, weight in weighted_texts(texts, overrides):
+                if (m := PREVENTED_LIFE_TRIBUTE.search(t.strip())) is None or weight <= 0:
                     continue
                 if tribute >= float(m.group(2)):
-                    pct += float(m.group(1))
+                    pct += weight * float(m.group(1))
                 else:
                     income.parts.append(f"{m.group(1)}% of Physical damage prevented Recouped as Life: 0, the build has "
                                         f"{tribute:g} Tribute, under the line's {m.group(2)}")

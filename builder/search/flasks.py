@@ -1195,9 +1195,9 @@ def stock_uses(info: dict, gain: Charges) -> int:
 # no data for it). The bridge's TIMELESS2 override path hands its lines to PoB's parser, which reads NEITHER with its
 # Tribute condition (checked: bridge.parseLines, POE2T11619 on the probe server: "+1 Charm Slot if you have at least 100
 # Tribute" leaves " Charm Slot  " unparsed, "Charms gain 1 charges per Second if you have at least 200 Tribute" parses to
-# nothing; without the condition both parse: CharmLimit / CharmChargesGenerated), so they are on the node's skipped list
-# and count for nothing. Not modelled here (a few builds can carry it; the Tribute thresholds and TIMELESS's 1/N share per
-# conquered notable would need the jewel's own reading): a row names the gap. Fortified Brews: not live (R84-2 HIGH).
+# nothing; without the condition both parse: CharmLimit / CharmChargesGenerated). (COV77, 9 Dec 2026: the bridge's
+# overrideNode now hands PoB those bare mods under PoB's own Tribute threshold, at the jewel's 1/N share on an expected
+# outcome, so they count: the row says so.) Fortified Brews: not live (R84-2 HIGH).
 STRATIFIED_WARDS = re.compile(r"One Conquered Notable Passive Skill becomes (?:[A-Za-z' ]+ / )*Stratified Wards", re.I)
 
 
@@ -1205,13 +1205,14 @@ def stratified_note(texts: list[str]) -> list[dict]:
     """The labelled gap row for Undying Hate's Stratified Wards (STRATIFIED_WARDS' note); [] without the line."""
     if not any(STRATIFIED_WARDS.search(t) for t in texts):
         return []
-    return [{"label": "Stratified Wards (Undying Hate's Historic notable): not counted*",
-             "value": "0 (a gap)",
+    return [{"label": "Stratified Wards (Undying Hate's Historic notable): read through the bridge*",
+             "value": "PoB's CharmLimit / CharmChargesGenerated",
              "basis": ("\"+1 Charm Slot if you have at least 100 Tribute\" and \"Charms gain 1 charges per Second if you "
                        "have at least 200 Tribute\": PoB's parser reads neither with its Tribute condition (checked, "
-                       "POE2T11619), so neither the slot nor the charges count: an UNDERCOUNT of charm uptime for this "
-                       "build (RESEARCH84 R84-2)"),
-             "confidence": "LOW (not modelled)"}]
+                       "POE2T11619 / POE2T16311), so the bridge's overrideNode (COV77) gives PoB their bare mods under "
+                       "PoB's own Tribute threshold: whole where the jewel's outcome is known, at the 1/N share of an "
+                       "expected one (TIMELESS2; a fractional Charm Slot then, as PoB sums it)"),
+             "confidence": "MEDIUM"}]
 
 
 def stock_note(build, gain: Charges) -> list[dict]:

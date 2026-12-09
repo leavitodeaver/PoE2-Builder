@@ -4962,7 +4962,10 @@ do
 		if not row then
 			return nil
 		end
-		local node = { dn = row.name, sd = { }, reminderText = { }, skipped = { } }
+		-- (COV77) an id for ProcessStats' "Tree:" .. node.id source (PassiveTree 535): without it any override notable
+		-- with a line PoB parses (13 of the 25: probe POE2T16311) failed the whole recalc (POE2T16314: Toll of Agony);
+		-- ReplaceNode copies no id, so the conquered node keeps its own
+		local node = { id = "Historic:" .. row.name, dn = row.name, sd = { }, reminderText = { }, skipped = { } }
 		for _, line in ipairs(row.lines or { }) do
 			node.sd[#node.sd + 1] = line
 		end
@@ -4993,7 +4996,7 @@ do
 					for _, mod in ipairs(list) do
 						local copy = copyTable(mod)
 						copy[#copy + 1] = { type = "StatThreshold", stat = "Tribute", threshold = tonumber(need) }
-						node.modList:AddMod(modLib.setSource(copy, "Tree:" .. tostring(row.name)))
+						node.modList:AddMod(modLib.setSource(copy, "Tree:" .. node.id))
 					end
 					node.mods[i] = { list = list, tribute = tonumber(need) }
 					parsed = node.mods[i]
@@ -5055,7 +5058,7 @@ do
 				modList:AddMod(copy)
 			end
 		end
-		local skipped, shown = { }, { }
+		local skipped, shown, given = { }, { }, { }
 		for _, line in ipairs(draw.skipped or { }) do
 			skipped[#skipped + 1] = line
 		end
@@ -5063,6 +5066,8 @@ do
 			local node = overrideNode(spec, names[i])
 			if node then
 				shown[#shown + 1] = node.dn
+				-- (COV77) its lines and share for bridge.sourceLines' `overrides` (the models that read its text)
+				given[#given + 1] = { name = node.dn, share = each, lines = copyTable(node.sd) }
 				for _, mod in ipairs(node.modList) do
 					local copy = scaled(mod, each)
 					if copy then
@@ -5089,7 +5094,7 @@ do
 			.. "(always inside the radius, THE USER in game; which ones is random: each counted at %.1f%% here, the draw at %.1f%%; TIMELESS2, LOW)", k, count,
 			table.concat(shown, " / "), each * 100, (1 - k * each) * 100))
 		local node = { dn = draw.dn, sd = sd, mods = { }, modKey = draw.modKey .. "_" .. key, modList = modList,
-			reminderText = { }, skipped = skipped }
+			reminderText = { }, skipped = skipped, overrideLines = given }
 		state.mixed[key] = { tree = spec.tree, node = node }
 		return node
 	end
@@ -10081,7 +10086,29 @@ function bridge.sourceLines()
 			end
 		end
 	end
-	return { lines = lines, shares = shares }
+	-- (COV77, 9 Dec 2026) An expected-mode conquered notable (TIMELESS2's mixed node) carries the draw's lines in its sd,
+	-- not its jewel's Historic override notables' (each 1/N of the conquered notables in the radius), so the models
+	-- reading those lines' text (Toll of Agony's Thorns, Calloused Marrow, Twice Bled) never saw them. They are listed
+	-- apart, each with its share summed over the allocated conquered notables (A/N: the chance the jewel's override
+	-- landed on one you took), never in `lines`, so a reader that doesn't apply the share can't count one whole.
+	local overrideShares, overrideOrder = { }, { }
+	for _, node in pairs(build.spec.allocNodes) do
+		local mixedNode = node.timeless == "expected" and node.timelessExpected
+		for _, entry in ipairs(mixedNode and mixedNode.overrideLines or { }) do
+			for _, text in ipairs(entry.lines or { }) do
+				local key = entry.name .. "|" .. text
+				if not overrideShares[key] then
+					overrideOrder[#overrideOrder + 1] = { source = "historic:" .. entry.name, text = text }
+					overrideShares[key] = overrideOrder[#overrideOrder]
+				end
+				overrideShares[key].share = (overrideShares[key].share or 0) + entry.share
+			end
+		end
+	end
+	for _, entry in ipairs(overrideOrder) do
+		entry.share = math.min(entry.share, 1)
+	end
+	return { lines = lines, shares = shares, overrides = overrideOrder }
 end
 
 -- Passive points available at the build's level, as PoB counts them (level - 1 plus every

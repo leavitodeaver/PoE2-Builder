@@ -8,7 +8,7 @@ from builder.search import flasks
 def test_the_gap_row_comes_with_the_historic_line_only():
     line = "One Conquered Notable Passive Skill becomes Stratified Wards"
     rows = flasks.stratified_note(["+10 to Tribute", line])
-    assert len(rows) == 1 and rows[0]["label"].startswith("Stratified Wards") and "UNDERCOUNT" in rows[0]["basis"]
+    assert len(rows) == 1 and rows[0]["label"].startswith("Stratified Wards") and "overrideNode" in rows[0]["basis"]  # (COV77)
     assert flasks.stratified_note(["One Conquered Notable Passive Skill becomes Grand Tribute"]) == []
 
 

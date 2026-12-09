@@ -23220,6 +23220,8 @@ def poison_seconds() -> float:
 # build and PoB's Tribute at the threshold or more, the plain "+N of your Poisons" line is added (PoB counts that one, the
 # probe above); below the threshold nothing. Not probed: Escalating Poison on a gem (PoB maps its stat to PoisonStacks
 # BASE + PoisonCanStack, sup_dex 2187: the same mod the +1 line makes) and the weapon line (OVERRIDE, weapon attacks).
+# (COV77, 9 Dec 2026) Not called any more: the bridge's overrideNode reads the line under PoB's Tribute threshold (see
+# Assumptions' note where it was called); kept for its test and as the reading's record.
 DEEP_VENOM = re.compile(r"^Targets can be affected by \+(\d+) of your Poisons at the same time if you have at least "
                         r"(\d+) Tribute$", re.I)
 
@@ -23772,7 +23774,8 @@ def volatility_when_stunned(texts: list[str], stuns: float, how: str = "") -> tu
 
 
 def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
-                     kills: tuple | None = None, deaths: tuple | None = None) -> tuple[list[dict], list[dict]]:
+                     kills: tuple | None = None, deaths: tuple | None = None,
+                     overrides: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for Inner Turmoil's Volatility played as a cycle (the note above); (MECH91) also Volatility on
     Critical Hit (support_crit: the main skill's Volatility support chance, %; the lines VOLATILITY_ON_CRIT); (MECH92)
     Instability's regain and Volatility on Kill at `kills` (models.kill_rate's (enemies/s, all/s, how)).
@@ -23812,12 +23815,14 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
     max_dr = number(stats.get("PhysicalDamageReductionMax")) or VOLATILITY_DR_MAX
     tribute = number(stats.get("Tribute"))
     taken_inc, taken_parts = 0.0, []  # (MECH93: Calloused Marrow, VOLATILITY_TAKEN's note)
-    for t in texts:
-        if m := VOLATILITY_TAKEN.match(t.strip()):
+    for t, weight in weighted_texts(texts, overrides):  # (COV77: Calloused Marrow's override line at its share)
+        if (m := VOLATILITY_TAKEN.match(t.strip())) and weight > 0:
             value = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
             if tribute >= float(m.group(3)):
-                taken_inc += value
-                taken_parts.append(f"{value:+g}% Damage taken from Volatility ({tribute:.0f} Tribute)")
+                taken_inc += weight * value
+                taken_parts.append(f"{value:+g}% Damage taken from Volatility ({tribute:.0f} Tribute)"
+                                   + (f" x{weight:.3f} (the chance the jewel's Historic override is on a notable you "
+                                      "took, TIMELESS2's 1/N)" if weight < 1 else ""))
             else:
                 taken_parts.append(f"'{t.strip()}' not applied: {tribute:.0f} Tribute, under {m.group(3)}")
     taken_mult = max(0.0, 1 + taken_inc / 100)
@@ -30899,9 +30904,20 @@ def thorns_hit(rate: dict | None) -> float:
     return hit * (1 - crit) + crits * crit if crit > 0 else hit
 
 
+# (COV77, 9 Dec 2026) A Timeless jewel's Historic override notable on an expected-mode conquered notable reaches the models
+# only through bridge.sourceLines' `overrides` ({source, text, share}: the chance, A/N, that the jewel's override landed
+# on an allocated notable), never in its `lines`. Its readers (thorns_model's Toll of Agony, volatility_model's Calloused
+# Marrow, recovery's Twice Bled) take each line at its share; every other reader never sees it (no overcount by a
+# reader that matches part of a line). A node the override replaced whole (a known outcome) is in `lines` at share 1.
+def weighted_texts(texts: Iterable[str], overrides: Iterable[dict] | None = None) -> list[tuple[str, float]]:
+    """[(text, share)]: the build's lines at 1, then its expected-mode Historic override lines at their share."""
+    return [(t, 1.0) for t in texts] + [(str(o.get("text") or ""), min(max(number(o.get("share")), 0.0), 1.0))
+                                         for o in overrides or () if o.get("text")]
+
+
 def thorns_model(rate: dict | None, texts: list[str], stats: dict, main: Skill | None,
                  barbs: list[tuple[str, dict, bool]] | None = None,
-                 full_broken: tuple | None = None) -> tuple[float, list[dict]]:
+                 full_broken: tuple | None = None, overrides: list[dict] | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for the build's Thorns hits on the boss (see above). `rate`: the bridge's useRates entry for
     PoB's Thorns group (None: the build has no Thorns damage); `stats`: the main skill's (Speed, HitChance, CritChance)
     with the boss (_boss) and THORNS_FIELDS; `barbs`: (Barbs skill name, its useRates entry, whether it supports the
@@ -30924,8 +30940,8 @@ def thorns_model(rate: dict | None, texts: list[str], stats: dict, main: Skill |
         share, share_how = boss_melee_share(boss, gain=True)
     non_melee, non_how = 0.0, ""
     if not any_hit:
-        for t in texts:
-            if (m := THORNS_NON_MELEE.search(t)) is None:
+        for t, weight in weighted_texts(texts, overrides):  # (COV77: an override line at its share, weighted_texts)
+            if (m := THORNS_NON_MELEE.search(t)) is None or weight <= 0:
                 continue
             tribute = number(stats.get("Tribute"))
             if tribute < float(m.group(2)):
@@ -30934,9 +30950,11 @@ def thorns_model(rate: dict | None, texts: list[str], stats: dict, main: Skill |
             known = boss == THORNS_WORST or THORNS_MELEE_SHARE.get(boss) is not None
             upper = boss_melee_share(boss, gain=False)[0] if known else 1.0
             chance = min(float(m.group(1)), 100.0) / 100
-            non_melee = max(non_melee, chance * (1 - upper))
+            non_melee = max(non_melee, weight * chance * (1 - upper))
             non_how = (f"; + {chance:.0%} of the non-melee hits ({1 - upper:.0%}: 1 - the melee share's upper bound"
-                       + ("" if known else f", 0: {boss}'s share isn't read") + f"; Toll of Agony, Tribute {tribute:.0f})")
+                       + ("" if known else f", 0: {boss}'s share isn't read") + f"; Toll of Agony, Tribute {tribute:.0f}"
+                       + (f"; x{weight:.3f}, the chance the jewel's Historic override is on a notable you took, "
+                          "TIMELESS2's 1/N" if weight < 1 else "") + ")")
     retaliations = landed * (share + non_melee)
     melee_main = main is not None and main.attack and main.melee and not main.triggered
     chance = min(sum(float(m.group(1)) for t in texts for m in THORNS_ON_HIT.finditer(t)), 100.0) / 100

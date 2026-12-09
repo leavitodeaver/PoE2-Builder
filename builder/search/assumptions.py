@@ -7030,7 +7030,8 @@ def thorns(build: Build, main: models.Skill | None, stats: dict, texts: list[str
                                          + (f" x {share:.3g}, the press model's share" if share != 1.0 else "")}
                 barbs.append((skill["name"], row or {}, on_main, side))
     return models.thorns_model(rates[0], texts, {**stats, **build.call("stats", fields=models.THORNS_FIELDS)}, main,
-                               barbs, getattr(build, "full_break_up", None))
+                               barbs, getattr(build, "full_break_up", None),
+                               overrides=build.call("sourceLines").get("overrides"))  # (COV77: weighted_texts)
 
 
 def runic_tempering(build: Build, main: models.Skill | None, stats: dict, texts: list[str]
@@ -11313,11 +11314,10 @@ class Assumptions:
                     models.number(build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration")), main.name,
                     forbidden)
                 hand_mods, hand_notes = hand_mods + ff_mods, hand_notes + ff_notes
-        venom_texts = [e["text"] for e in source_lines if models.DEEP_VENOM.match(e["text"].strip())]
-        if venom_texts:  # (MECH114: Deep Venom's extra Poison, which PoB leaves unapplied)
-            venom_mods, venom_notes = models.deep_venom_model(
-                venom_texts, number(build.call("stats", fields=["Tribute"]).get("Tribute")))
-            hand_mods, hand_notes = hand_mods + venom_mods, hand_notes + venom_notes
+        # (COV77, 9 Dec 2026) Deep Venom's line (MECH114's deep_venom_model) is no longer handed to PoB here: its only
+        # carrier is Undying Hate's Historic override notable, and the bridge's overrideNode now gives PoB its bare
+        # "+1 of your Poisons" mods under PoB's own Tribute threshold, whole on a known outcome and at 1/N on an
+        # expected one (probe POE2T16312); adding the plain line here too counted it twice on a known outcome.
         blaze_mods, blaze_notes = models.engineered_blaze_mods(  # (MECH90: PoB applies none of it)
             [e["text"] for e in source_lines],
             models.number((getattr(build, "ailment_uptimes", None) or {}).get("Ignited")))
@@ -11373,7 +11373,8 @@ class Assumptions:
             bond_deaths = (models.minion_deaths(found, main, stats)  # (MECH92: Unstable Bond's deaths join the cycle)
                            if any(models.UNSTABLE_BOND.match(t.strip()) for t in turmoil_texts) else None)
             turmoil_mods, turmoil_notes = models.volatility_model(  # (MECH92: + Instability, on Kill at build.kills)
-                turmoil_texts, turmoil_stats, volatility_crit, getattr(build, "kills", None), bond_deaths)
+                turmoil_texts, turmoil_stats, volatility_crit, getattr(build, "kills", None), bond_deaths,
+                overrides=build.call("sourceLines").get("overrides"))  # (COV77: models.weighted_texts)
             hand_mods, hand_notes = hand_mods + turmoil_mods, hand_notes + turmoil_notes
         gem77_peril_mods, gem77_peril_notes = models.growing_peril_10(turmoil_texts)  # (R10 GEM77, line 847)
         hand_mods, hand_notes = hand_mods + gem77_peril_mods, hand_notes + gem77_peril_notes
@@ -15525,10 +15526,12 @@ class Assumptions:
         guard_rows += self.cull_income(income, stats, present)  # (MECHC62: recovery.CULL_STATS' note)
         if any(has(p) for p in recovery.SPENT_LINES):
             recovery.spent_income(income, stats, texts, **self.spent_rates(skills, main, stats, lowered))
-        if any(has(p) for p in recovery.HIT_LINES):
+        historic = build.call("sourceLines").get("overrides") or []  # (COV77: Twice Bled's override line, its share)
+        if any(has(p) for p in recovery.HIT_LINES) or any(recovery.PREVENTED_LIFE_TRIBUTE.search(str(o.get("text") or "").lower())
+                                                          for o in historic):
             # (MECHC16, AUDIT28 A28-1: the Life the sources above give a second refills Life between the boss's hits)
             recovery.hit_income(income, stats, texts, **self.hit_rates(main, stats, before=income.pool("Life"),
-                                                                      texts=texts))
+                                                                      texts=texts), overrides=historic)
         if any(g.get("name") == SECOND_WIND and g.get("enabled", True) for grp in (build.groups() if hasattr(build, "groups") else [])
                for g in grp.get("gems") or []):  # (MECHC29, PATCH_CHECK G4-6) Second Wind III's Life per use
             life_s, wind_how = self.second_wind_life(number(stats.get("Life")), main,
@@ -16598,9 +16601,12 @@ class Assumptions:
             infos = build.call("flaskData", raws=[o.raw for o, _ in chaos])["results"]
             out["chaos_recoup"] = [(float(m.group(1)), flasks.uptime(info or {}, gain, None, o.raw),
                                     str(getattr(o, "name", "") or "the charm")) for (o, m), info in zip(chaos, infos)]
-        texts = [line["text"].strip() for line in build.call("sourceLines")["lines"]]
+        source = build.call("sourceLines")
+        texts = [line["text"].strip() for line in source["lines"]]
+        gate = texts + [str(o.get("text") or "").strip() for o in source.get("overrides") or []]  # (COV77: the gate
+        # only; hit_income takes each override line at its share, models.weighted_texts)
         if any(p.search(t) for p in (recovery.PREVENTED_ES, recovery.PREVENTED_LIFE, recovery.PREVENTED_LIFE_TRIBUTE)
-               for t in texts):
+               for t in gate):
             # (MECHC21) Physical damage the build's Armour and flat reduction prevent a second: the boss's Physical hit
             # (PoB's PhysicalEnemyDamage, after Deflection's expected share) x PhysicalDamageReduction, at its Physical
             # share of hits (boss_hits.type_shares) and its landed hits (the gain pace, as above)
