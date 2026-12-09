@@ -90,3 +90,19 @@ def test_a_models_own_zero_uses_takes_the_triggered_skills_ailments_out():
     assert guard.build.objective.press_scales == {"Best Bleed DPS from Voltaic Fulmination": 0.0,
                                                   "Best Ignite DPS from Voltaic Fulmination": 0.0}
     assert len(notes) == 2 and "0 times a second" in notes[0]["basis"]
+
+
+# ---- one_rule.md OPEN 3: the 0.4 s corpse-explosion delay (Fiery Reclamation, Voltaic Fulmination; an OVERCOUNT) ----
+def test_fiery_reclamation_joins_the_delayed_landings():
+    from builder.search import models
+    assert models.DELAYED_LANDING["Fiery Reclamation"] == 0.4 == models.VOLTAIC_FULMINATION_DELAY
+    assert "Decompose" not in models.DELAYED_LANDING  # (its delay's start UNVERIFIED: left as it was)
+
+
+def test_voltaic_fulmination_cut_by_the_boss_still_inside():
+    from builder.search import models
+    base, _ = models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5)
+    cut, notes = models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5, stay=(0.98, "test"))
+    assert cut == pytest.approx(base * 0.98)
+    assert "x0.980 the boss still inside" in notes[0]["basis"]
+    assert models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5, stay=(1.0, "still"))[0] == pytest.approx(base)

@@ -19020,6 +19020,7 @@ def pob_monster_life(level: int) -> float:
         return 0.0
     return _MONSTER_LIFE[min(int(level), len(_MONSTER_LIFE)) - 1]
 VOLTAIC_FULMINATION_ENTRY = "model-gem26-voltaic-fulmination"
+VOLTAIC_FULMINATION_DELAY = 0.4  # (MECH149: explosion_delay_ms 400, sup_dex.lua 2111 / game 26650308; see DELAYED_LANDING)
 # (R10 MECHBC1, 1.0.0 line 1241; an UNDERCOUNT) "Eonyr's Thunder: The triggered Explosion Voltaic Fulmination no longer
 # has a cooldown, and no longer scales with the level of the parent gem ... Now deals Lightning Damage equal to 15% of
 # Corpse's Maximum Life (previously 5-14%), and has an Explosion radius of 2 metres (previously 1.5-2.1)." Under the 1.0
@@ -19031,12 +19032,15 @@ VOLTAIC_LIFE_PERCENT_10 = 15.0
 
 def voltaic_fulmination_model(blast: float, kills: float, electrocuted: float, cooldown: float, how: str = "",
                               side: bool = False, life: tuple[float, float, str] | None = None,
-                              life_percent: float = 0.0) -> tuple[float, list[dict]]:
+                              life_percent: float = 0.0,
+                              stay: tuple[float, str] | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Voltaic Fulmination (see above): `blast` one explosion's hit on the boss (PoB's), `kills`
     adds killed a second, `electrocuted` the share of them Electrocuted by the supported skill, `cooldown` the
     explosion's (s); `side`: the support is outside the main skill's group (its Electrocute not read: 0, said);
     `life`: (the slain add's Life, the Life PoB's explosion took, how) to scale PoB's explosion by (GEM28);
-    `life_percent`: the % of the corpse's Life PoB's explosion used (its level's; R10: rescaled to 1.0's 15%)."""
+    `life_percent`: the % of the corpse's Life PoB's explosion used (its level's; R10: rescaled to 1.0's 15%);
+    `stay` (MECH149): (the chance the boss is still inside the explosion's area VOLTAIC_FULMINATION_DELAY s after the
+    trigger, how), bosses.still_there's: each explosion's hit x it."""
     if blast <= 0:
         return 0.0, []
     rule10 = ""
@@ -19052,6 +19056,11 @@ def voltaic_fulmination_model(blast: float, kills: float, electrocuted: float, c
         blast = blast * number(life[0]) / number(life[1])
         sized = (f"PoB's x the slain add's own Life {number(life[0]):,.0f} / the {number(life[1]):,.0f} PoB took (R35-24; "
                  f"{life[2]})")
+    delayed = ""
+    if stay is not None and 0 <= number(stay[0]) < 1.0 - 1e-9:
+        blast = blast * number(stay[0])
+        delayed = (f"; x{number(stay[0]):.3f} the boss still inside when it explodes {VOLTAIC_FULMINATION_DELAY:g} s "
+                   f"later (explosion_delay_ms; {stay[1]})")
     kills, share = max(number(kills), 0.0), (0.0 if side else min(max(number(electrocuted), 0.0), 1.0))
     cap = 1 / cooldown if number(cooldown) > 0 else float("inf")
     rate = min(kills * share, cap)
@@ -19063,7 +19072,7 @@ def voltaic_fulmination_model(blast: float, kills: float, electrocuted: float, c
         "confidence": "LOW", "entry": VOLTAIC_FULMINATION_ENTRY,
         "basis": (f"PoB gives the explosion no rate (0 DPS). The game: the supported skill's Electrocuted enemies explode "
                   f"when killed, for a share of their maximum Life as Lightning; {how}; {why}: {rate:.4f} explosions a "
-                  f"second at {blast:,.0f} each ({sized}; each taken to reach the boss, LOW){rule10}"),
+                  f"second at {blast:,.0f} each ({sized}; each taken to reach the boss, LOW){delayed}{rule10}"),
         "play": (f"Voltaic Fulmination fires only when you kill an enemy your Eonyr's Thunder skill Electrocuted: against "
                  f"a lone boss it deals nothing. Electrocute the boss's adds and kill them beside it: with this fight's "
                  f"adds {dps:,.1f} DPS; with every add Electrocuted when it dies {every:,.1f}; without Electrocuted "
@@ -43629,6 +43638,16 @@ DELAYED_LANDING = {"Comet": 0.55, "Siege Cascade": 0.5, "Hailstorm Rounds": 0.3,
 # second source: R65-8's search, MECHB70's note above). The minion it summons isn't touched (the reading scales the
 # Skyfall entry's own hit only).
 DELAYED_LANDING["Skyfall"] = 0.47
+# (MECH149; MECH143's one_rule.md OPEN 3, gem-cov59 reopened under the one rule; an OVERCOUNT of ~2%) Fiery Reclamation
+# (Xibaqua's Rending's triggered corpse explosion, TriggeredXibaquasRendingPlayer) explodes explosion_delay_ms 400 after
+# it is triggered (game 26650308 via PoB sup_int.lua 8826; PoB maps the stat to nothing), as Detonate Dead's: its PoB
+# entry (corpse_explosion_mods' explodeCorpse) is cut by the boss still inside its area 0.4 s later, through
+# Assumptions.side_delayed_landing (a triggered skill is never the main skill). The corpse lies beside the boss (the
+# area taken as on the boss: LOW, the higher reading, as models' "each taken to reach the boss"). Voltaic Fulmination
+# (TriggeredLightningDetonateDeadPlayer, sup_dex.lua 2111, the same 400 ms) is a tool model's entry, not a PoB one: its
+# own cut is VOLTAIC_FULMINATION_DELAY. Decompose (CorpseCloudPlayer) carries explosion_delay_ms 400 on its Explosion
+# set too: not cut here (UNVERIFIED what starts its delay: its cloud explodes when ignited; left as it was, said).
+DELAYED_LANDING["Fiery Reclamation"] = 0.4
 
 
 # (MECHB115; AUDIT62 A62-28 via the manager 5 Dec 23:56, MECH142's c07a2cd1 routed "a fall= override" to MECH-B; an

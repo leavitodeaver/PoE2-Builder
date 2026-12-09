@@ -5241,8 +5241,13 @@ def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) ->
         got = next((x for x in build.call("activeSkills", levelStats=[models.VOLTAIC_FULMINATION])["skills"]
                     if x["name"] == models.VOLTAIC_FULMINATION and not x.get("disabled")), {})
         percent = models.number((got.get("levelStats") or {}).get("skill_specific_stat_description_mode"))
+    # (MECH149: the 0.4 s explosion delay, models.VOLTAIC_FULMINATION_DELAY; its radius PoB's for the explosion)
+    sets = build.call("setRates", index=group["index"], active=position).get("sets") or []
+    radius = max((models.number(s.get("AreaOfEffectRadius")) for s in sets), default=0.0) / 10
+    stay = bosses.still_there(stats, radius, models.VOLTAIC_FULMINATION_DELAY) if radius > 0 else None
     return models.voltaic_fulmination_model(blast, kills, share, models.number(row.get("cooldown")), how, side,
-                                            (add, took, add_how) if add > 0 and took > 0 else None, life_percent=percent)
+                                            (add, took, add_how) if add > 0 and took > 0 else None, life_percent=percent,
+                                            stay=stay)
 
 
 def shred_fragments(build: Build, main: models.Skill | None, cut=None) -> tuple[float, list[dict]]:
