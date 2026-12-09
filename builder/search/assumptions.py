@@ -2348,6 +2348,34 @@ def rated_rows(build: Build, indices: list[int]) -> list[dict]:
     return build.call("useRates", indices=indices)["rates"]
 
 
+CROSSBOW_AMMO_TYPES = {"CrossbowAmmoSkill", "CrossbowSkill"}  # (a gem's types: its Load skill's, CrossbowAmmoSkill)
+
+
+def background_reload(build: Build, found: list, main) -> tuple[list[dict], list[dict]]:
+    """(R10 MECHBB3, 1.0.0 line 908; models.background_reload_1_0) the main Crossbow ammo skill's reload hidden behind the
+    pressed side ammo skills' firing: each side Crossbow group's presses a second (the press model's press_scales x its
+    useRates speed, a round behind) x one press's firing time (models.press_action); no call unless the main reloads."""
+    if main is None or not rules10.on() or main.group is None:
+        return [], []
+    main_stats = build.call("stats", fields=["FiringRate", "EffectiveBoltCount", "EffectiveReloadTime",
+                                             "ChanceToNotConsumeAmmo"])
+    if models.number(main_stats.get("EffectiveReloadTime")) <= 0:
+        return [], []
+    groups = sorted({s.group for s in found if s.group is not None and s.group != main.group and not s.triggered
+                     and s.attack and set(skill_types_of(build.ctx, s.name)) & CROSSBOW_AMMO_TYPES})
+    if not groups:
+        return [], []
+    press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    sides = []
+    for row in rated_rows(build, groups):
+        if models.number(row.get("reloadTime")) <= 0 or row.get("triggered"):
+            continue
+        presses = models.number(press.get(row.get("name"), 0.0)) * models.number(row.get("speed"))
+        if presses > 0:
+            sides.append((str(row.get("name")), presses, models.press_action(row)))
+    return models.background_reload_1_0(main, main_stats, sides)
+
+
 def lifelong_rates(build: Build, skills: list[dict], texts: list[str]) -> dict[str, float]:
     """(MECHB87, models.lifelong_friend's note) {Temporary non-Companion minion skill: its uses a second} (its group's
     useRates row: PoB's trigger rate when triggered, else skill_use_rate at the search's press choices); {} without the
@@ -9124,6 +9152,9 @@ class Assumptions:
         # (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins: use time + cooldown)
         cae_mods, cae_notes = models.cooldown_at_effect_mods(build.call, found)
         hand_mods, hand_notes = hand_mods + cae_mods, hand_notes + cae_notes
+        # (R10 MECHBB3; 1.0.0 line 908: the main ammo skill reloads while the side ammo skills fire)
+        bgr_mods, bgr_notes = background_reload(build, found, main)
+        hand_mods, hand_notes = hand_mods + bgr_mods, hand_notes + bgr_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))

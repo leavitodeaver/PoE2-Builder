@@ -108,3 +108,38 @@ def test_r101_56_impale_takes_the_bosss_damage_taken(engine, monkeypatch):
     assert before["magnitude"] > 0
     assert after["magnitude"] == pytest.approx(before["magnitude"] * 1.25, rel=0.01)
     assert models.impale_explosion_factor(1.0) == 2.0  # (the explosion is the same magnitude again: x1.25 too)
+
+
+def test_908_background_reload_on_real_pob(engine, monkeypatch):
+    """1.0.0 line 908 (crossbow ammo reloads in the background while another ammo skill fires): the bridge's useRates rows
+    carry PoB's EffectiveReloadTime as `reloadTime`, and assumptions.background_reload gives the main ammo skill one
+    BackgroundReload10 DPS MORE when a side ammo skill is pressed (none without presses)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    from types import SimpleNamespace
+
+    from builder.request.schema import BuildRequest
+    from builder.search import assumptions
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Permafrost Bolts", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Permafrost Bolts"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[_gem("Fragmentation Rounds")])
+    build.call("setAssumptions", mods=[], fields=[])
+    skills = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s.get("disabled")]
+    main = next(s for s in skills if s.name == "Permafrost Bolts")
+    side = next(s for s in skills if s.name == "Fragmentation Rounds")
+    rows = {r["name"]: r for r in build.call("useRates", indices=sorted({main.group, side.group}))["rates"]}
+    print({k: {f: v.get(f) for f in ("speed", "reloadTime", "castRate")} for k, v in rows.items()})
+    assert rows["Fragmentation Rounds"]["reloadTime"] > 0
+    monkeypatch.setattr(build, "objective", SimpleNamespace(press_scales={}), raising=False)
+    assert assumptions.background_reload(build, skills, main) == ([], [])
+    monkeypatch.setattr(build, "objective", SimpleNamespace(press_scales={"Fragmentation Rounds": 0.3}), raising=False)
+    mods, notes = assumptions.background_reload(build, skills, main)
+    print(mods, notes)
+    assert len(mods) == 1 and mods[0]["value"] > 0 and mods[0]["skill"] == "Permafrost Bolts"
+    assert notes[0]["confidence"] == "MEDIUM"

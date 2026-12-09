@@ -122,3 +122,61 @@ def test_854_one_call_for_every_cooldown_skill(rules10):
 
 def test_854_no_cooldown_skill_no_call(rules10):
     assert models.cooldown_at_effect_mods(lambda *a, **k: pytest.fail("no call"), [Skill("Spark", 1, spell=True)]) == ([], [])
+
+
+# ---- 1.0.0 line 908: crossbow ammo reloads in the background while another ammo skill fires ----
+
+_XBOW = {"FiringRate": 4.0, "EffectiveBoltCount": 4.0, "EffectiveReloadTime": 1.0, "ChanceToNotConsumeAmmo": 0}
+
+
+def test_908_side_firing_inside_the_reloads(rules10):
+    # (beta 0.2: the main's cycle 1 s firing + 1 s reload; the side's 0.2 of the fight fits in the reloads: x1/(1-0.2))
+    main = Skill("Armour Piercing Rounds", 1, attack=True)
+    mods, notes = models.background_reload_1_0(main, _XBOW, [("Galvanic Rounds", 0.8, 0.25)])
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(25.0) and mods[0]["group"] == 1
+    assert "908" in notes[0]["basis"] and notes[0]["value"] == "x1.250"
+
+
+def test_908_at_most_every_reload_hidden(rules10):
+    # (beta 0.8: x1/(1-0.8) = 5 capped at 1 + R F / N = 2)
+    mods, _ = models.background_reload_1_0(Skill("A", 1, attack=True), _XBOW, [("B", 3.2, 0.25)])
+    assert mods[0]["value"] == pytest.approx(100.0)
+
+
+@pytest.mark.parametrize("stats, sides", [
+    ({**_XBOW, "ChanceToNotConsumeAmmo": 100}, [("B", 1.0, 0.25)]),   # (never reloads)
+    ({**_XBOW, "EffectiveReloadTime": 0}, [("B", 1.0, 0.25)]),
+    (_XBOW, []),                                                      # (no side ammo skill pressed)
+    (_XBOW, [("B", 0.0, 0.25)]),
+])
+def test_908_nothing(rules10, stats, sides):
+    assert models.background_reload_1_0(Skill("A", 1, attack=True), stats, sides) == ([], [])
+
+
+def test_908_the_05_path(rules05):
+    assert models.background_reload_1_0(Skill("A", 1, attack=True), _XBOW, [("B", 0.8, 0.25)]) == ([], [])
+
+
+def test_908_the_assumptions_reader(rules10, monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.search import assumptions as amod
+
+    monkeypatch.setattr(amod, "skill_types_of", lambda ctx, name: ["CrossbowAmmoSkill", "Attack"] if name != "Spark" else [])
+    calls = []
+
+    def call(method, **kw):
+        calls.append(method)
+        if method == "stats":
+            return dict(_XBOW)
+        if method == "groups":
+            return {"mainSocketGroup": 1, "groups": [{"index": 1, "mainActiveSkill": 1}, {"index": 2, "mainActiveSkill": 1},
+                                                     {"index": 3, "mainActiveSkill": 1}]}
+        assert method == "useRates" and kw["indices"] == [2]
+        return {"rates": [{"index": 2, "name": "Galvanic Rounds", "speed": 2.0, "castRate": 4.0, "reloadTime": 1.0}]}
+    build = SimpleNamespace(call=call, ctx=None, objective=SimpleNamespace(press_scales={"Galvanic Rounds": 0.4}))
+    found = [Skill("Armour Piercing Rounds", 1, attack=True), Skill("Galvanic Rounds", 2, attack=True),
+             Skill("Spark", 3, spell=True)]
+    mods, notes = amod.background_reload(build, found, found[0])
+    # (0.4 x 2.0 = 0.8 presses/s x 0.25 s = 0.2 of the fight: x1.25)
+    assert mods and mods[0]["value"] == pytest.approx(25.0)

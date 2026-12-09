@@ -43010,6 +43010,46 @@ def warcry_cooldown_cycle(rate: dict) -> float:
     cast = number(rate.get("castRate"))
     return cooldown + (1.0 / cast if cast > 0 else 0.0)
 
+
+# (R10 MECHBB3; 1.0.0 line 908, an UNDERCOUNT before: "Crossbow Ammo Skills now continue to reload in the background
+# while using another ammo skills. This makes them easier to use as a combo.") PoB's clip cycle (CalcOffence 3019-3037):
+# the main ammo skill fires its N bolts (EffectiveBoltCount) at its FiringRate F, then reloads R s (EffectiveReloadTime):
+# N / (N / F + R) bolts a second, and the tool gives the main the fight's time the pressed side skills leave it (press
+# model), so its reload sat paused while a side AMMO skill fired (0.5's rule). Under 1.0 the reload runs while the side
+# ammo skills fire (beta: their share of the fight, presses x one press's firing time, from the press model a round
+# behind): a cycle is N / F + max(R, beta x the cycle), so the main's bolts a second rise by
+# k = min(1 / (1 - beta), 1 + R x F / N) (the first: the sides' firing fits inside the reloads; the second: every reload
+# hidden), a DPS MORE on the main's group, as the other time-share models (ice_tipped). Not counted (named): the side
+# ammo skills' own reloads hidden behind the main's firing (their press rate is the search's choice, held to PoB's
+# Speed with its reload in: an UNDERCOUNT only where that cap binds). A main that never consumes a bolt (ChanceToNot-
+# ConsumeAmmo >= 100) or has no reload: nothing. Only the side AMMO skills' firing counts (the note names them); whether
+# a reload also runs while a non-ammo skill is used isn't stated either way (not counted: LOW, RE-CHECK at 1.0).
+def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str, float, float]]
+                          ) -> tuple[list[dict], list[dict]]:
+    """1.0's background reload for the main ammo skill (comment above): `stats` its PoB output (FiringRate,
+    EffectiveBoltCount, EffectiveReloadTime, ChanceToNotConsumeAmmo), `sides` [(name, presses a second, firing seconds a
+    press)] of the pressed side ammo skills."""
+    if main is None or not rules10.on() or not sides:
+        return [], []
+    rate, bolts = number(stats.get("FiringRate")), number(stats.get("EffectiveBoltCount"))
+    reload = number(stats.get("EffectiveReloadTime"))
+    if rate <= 0 or bolts <= 0 or reload <= 0 or number(stats.get("ChanceToNotConsumeAmmo")) >= 100:
+        return [], []
+    beta = min(sum(max(number(p), 0.0) * max(number(t), 0.0) for _, p, t in sides), 0.95)
+    if beta <= 0:
+        return [], []
+    k = min(1.0 / (1.0 - beta), 1.0 + reload * rate / bolts)
+    names = ", ".join(f"{n} ({p:.2f}/s)" for n, p, _ in sides)
+    return main_group_only([raw_mod("DPS", "MORE", 100 * (k - 1), main.name, tag="BackgroundReload10")], main), [{
+        "label": f"{main.name}: reloads while your other ammo skills fire (1.0)*", "value": f"x{k:.3f}",
+        "confidence": "MEDIUM",
+        "basis": (f"1.0.0 line 908: crossbow ammo skills reload in the background while another ammo skill is used. "
+                  f"{main.name} fires {bolts:.3g} bolts at {rate:.2f}/s then reloads {reload:.2f} s; {names} fire "
+                  f"{beta:.1%} of the fight, during its reloads now: x{k:.3f} its bolts a second (at most every reload "
+                  f"hidden, x{1 + reload * rate / bolts:.3f}). Row '0.5 (the reload paused)': x1. Its side ammo skills' "
+                  "own reloads behind its firing aren't counted (named)")}]
+
+
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,
                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """The distance-added attack time of a leap skill (see above). `metres` the build's distance to the boss,

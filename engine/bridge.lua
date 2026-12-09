@@ -6871,6 +6871,12 @@ function bridge.useRates(args)
 			-- CalcOffence 334), the added seconds the tool's own CooldownAtEffect10 lines put in (left out by the model),
 			-- whether it's triggered or channelled (any skill type, not only Spells) and PoB's
 			-- CooldownDoesNotLimitSkillSpeed flag
+			-- (R10 MECHBB3, 1.0.0 line 908: crossbow ammo reloads in the background; models.background_reload_1_0) a
+			-- Crossbow bolt skill's effective reload seconds (PoB's EffectiveReloadTime, CalcOffence 3036), so a side
+			-- group's row says it is an ammo skill whose firing hides the main skill's reload
+			if type(output.EffectiveReloadTime) == "number" and output.EffectiveReloadTime > 0 then
+				entry.reloadTime = jsonNumber(output.EffectiveReloadTime)
+			end
 			if output.Cooldown and skill.skillModList then
 				entry.cooldownRecoveryMod = jsonNumber(calcLib.mod(skill.skillModList, skill.skillCfg, "CooldownRecovery"))
 				entry.cooldownAdded10 = (function()
