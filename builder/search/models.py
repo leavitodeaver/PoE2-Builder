@@ -33766,6 +33766,15 @@ HEAT_LOCKOUT = 10.0  # seconds (skill_specific_stat_description_mode 10000 ms; r
 HEAT_DECAY_DELAY, HEAT_DECAY_RATE = 4.0, 10.0
 HEAT_MAX = 45.0  # level 20, no quality (fallback when the gem's stats aren't read)
 HEAT_SPENDERS = {"Explosive Grenade": 15.0, "Cluster Grenade": 15.0, "Incendiary Shot": 15.0}
+# 1.0 (R10 MECHBB1; 1.0.0 lines 912 / 914 / 920: Cluster Grenade, Explosive Grenade and Incendiary Shot "Now consumes 5
+# heat (previously 15)"; an UNDERCOUNT before: each use finds its Heat 3x as often): heat_cost, every HEAT_SPENDERS reader.
+HEAT_SPENDERS_1_0 = {"Explosive Grenade": 5.0, "Cluster Grenade": 5.0, "Incendiary Shot": 5.0}
+
+
+def heat_cost(name: str) -> float:
+    """Heat a use of the spender `name` consumes: HEAT_SPENDERS (0.5's 15), HEAT_SPENDERS_1_0 under 1.0's rules."""
+    table = HEAT_SPENDERS_1_0 if rules10.on() else HEAT_SPENDERS
+    return table.get(name, 5.0 if rules10.on() else 15.0)
 
 
 # Heat consumed by the main skill (MECHB35; GEM15's routed item, the Heat model's "next"). The spenders' own stats (game
@@ -33784,13 +33793,13 @@ HEAT_BONUS = {"Explosive Grenade": ("Gain 1% of Damage as Extra Fire Damage", 50
 
 
 def heat_consumed_model(main: Skill | None, stats: dict, heat: float, heat_how: str) -> tuple[list[dict], list[dict]]:
-    """The main Heat spender's "if Heat is consumed" bonus at the share of its uses that find 15 Heat (see above).
+    """The main Heat spender's "if Heat is consumed" bonus at the share of its uses that find its Heat (heat_cost: 15, 1.0 5; see above).
     `heat`: Heat made a second (the build's pressed Rapid Shot's attacks), `heat_how` how."""
     if main is None or main.name not in HEAT_BONUS:
         return [], []
     text, value = HEAT_BONUS[main.name]
     uses = number(stats.get("Speed"))
-    cost = HEAT_SPENDERS.get(main.name, 15.0)
+    cost = heat_cost(main.name)
     share = min(1.0, heat / (cost * uses)) if uses > 0 and heat > 0 else 0.0
     bonus = text.replace("1%", f"{value:g}%")
     note = {"label": f"{main.name}: Heat consumed on its uses*", "value": f"{share:.0%} of uses",
@@ -33815,9 +33824,9 @@ def heat_model(main: Skill | None, stats: dict, rapid: Skill | None, spenders: l
     attacks = number(stats.get("Speed"))
     if attacks <= 0:
         return [], []
-    spent = sum(HEAT_SPENDERS.get(name, 15.0) * uses for name, uses, _ in spenders)
+    spent = sum(heat_cost(name) * uses for name, uses, _ in spenders)
     gain = attacks * HEAT_PER_ATTACK - spent
-    who = "; ".join(f"{name} {uses:.2f}/s ({how}) spends {HEAT_SPENDERS.get(name, 15.0) * uses:.1f} Heat/s"
+    who = "; ".join(f"{name} {uses:.2f}/s ({how}) spends {heat_cost(name) * uses:.1f} Heat/s"
                     for name, uses, how in spenders) or "nothing in the build spends Heat"
     play = (f"Rapid Shot gains {HEAT_PER_ATTACK:g} Heat per attack ({attacks:.2f}/s) up to {most:g}; at {most:g} it can't fire "
             f"for {lockout:g} s. {who}.")
@@ -33837,7 +33846,7 @@ def heat_model(main: Skill | None, stats: dict, rapid: Skill | None, spenders: l
                             f"spenders), refilled in {refill:.2f} s of firing: {share:.1%} of the fight firing (PoB: 100%). "
                             "Counted as less Damage on Rapid Shot (the fight's average). Heat per attack and the decay "
                             "are from the 0.3.0 notes (MEDIUM-HIGH); the time locked out is free for other skills, not "
-                            "counted. With a Grenade or Incendiary Shot spending 15 Heat per use, it locks out less",
+                            f"counted. With a Grenade or Incendiary Shot spending {heat_cost('Explosive Grenade'):g} Heat per use, it locks out less",
                    "confidence": "MEDIUM"}]
 
 
@@ -33845,10 +33854,10 @@ def heat_side_spenders(made: float, spenders: list[tuple[str, float, str]]) -> t
     """The side Heat spenders' "if Heat is consumed" bonus beside a main Rapid Shot (MECHB36; the undercount the Heat
     model's comment named). `made`: Heat a second over the fight (Rapid Shot's attacks x the share of the fight it fires);
     `spenders`: (name, uses a second, how), as heat_model gets them. The spenders share what is made in proportion to
-    their demand: each finds 15 Heat on min(1, made / (sum of 15 x uses)) of its uses (decay's loss while they wait is
+    their demand: each finds its Heat (heat_cost) on min(1, made / (sum of cost x uses)) of its uses (decay's loss while they wait is
     left out: a small overcount, MEDIUM), and that share of its bonus (HEAT_BONUS: gain-as and "more" are linear in their
     %) goes on its own skill (SkillName), so its Full DPS entry, which press_model scales, carries it."""
-    demand = sum(HEAT_SPENDERS.get(name, 15.0) * uses for name, uses, _ in spenders if name in HEAT_BONUS and uses > 0)
+    demand = sum(heat_cost(name) * uses for name, uses, _ in spenders if name in HEAT_BONUS and uses > 0)
     if demand <= 0:
         return [], []
     share = min(1.0, made / demand) if made > 0 else 0.0

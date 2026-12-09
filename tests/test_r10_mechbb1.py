@@ -355,3 +355,18 @@ def test_1042_the_05_path(rules05):
     assert models.grim_pillars_made(8.0) == 8.0 and models.grim_pillars_made(0.0) == 8.0
     assert models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Explosion", 8.0) == ([], [])
 
+# ---- 1.0.0 lines 912 / 914 / 920: the Heat spenders consume 5 Heat (was 15) ----
+
+def test_912_914_920_spenders_take_5_heat(rules10):
+    from builder.search.models import Skill
+
+    assert {n: models.heat_cost(n) for n in models.HEAT_SPENDERS} == {
+        "Explosive Grenade": 5.0, "Cluster Grenade": 5.0, "Incendiary Shot": 5.0}
+    # Cluster Grenade at 1 use/s on 3 Heat/s: 60% of uses find their 5 (0.5: 20% of uses at 15)
+    mods, notes = models.heat_consumed_model(Skill("Cluster Grenade", group=1, attack=True), {"Speed": 1.0}, 3.0, "x")
+    assert notes[0]["value"] == "60% of uses" and mods[0]["scale"] == pytest.approx(30.0)
+
+
+def test_912_914_920_the_05_path(rules05):
+    assert models.heat_cost("Cluster Grenade") == 15.0
+
