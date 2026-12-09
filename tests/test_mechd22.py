@@ -175,3 +175,29 @@ def test_heartstopper_scales_your_damage_over_time_taken_by_each_dot_length():
     less = "Take 50% less Damage over Time if you've started taking Damage over Time in the past second"
     more = "Take 50% more Damage over Time if you haven't started taking Damage over Time in the past second"
     assert assumptions.HEART_LESS.match(less) and assumptions.HEART_MORE.match(more)
+
+
+def test_bounty_multiplies_the_add_kill_charges_per_pool():
+    """(MECHD22; MECHC9's open UNDERCOUNT) The Bounty supports' "N% more <pool> charges" from kills by the supported
+    skill's hits: on the add presets' kills (taken as the main skill's), per pool; Devour's corpses aren't multiplied."""
+    from dataclasses import replace
+
+    from builder.search import flasks
+
+    gain = flasks.Charges.from_bridge({}, add_kills=0.2)
+    base = flasks.kill_charges(gain, "Life")
+    assert base > 0 and flasks.kill_charges(gain) == base
+    more = replace(gain, kill_more_life=100.0, kill_more_charm=50.0)
+    assert flasks.kill_charges(more, "Life") == pytest.approx(2 * base)
+    assert flasks.kill_charges(more, "Charm") == pytest.approx(1.5 * base)
+    assert flasks.kill_charges(more, "Mana") == pytest.approx(base)
+    corpses = replace(more, add_kills=0.0, corpse_kills=0.2)
+    assert flasks.kill_charges(corpses, "Life") == pytest.approx(base)
+
+    class _Build:
+        def call(self, what, **kw):
+            assert what == "activeSkills"
+            return {"skills": [{"name": "Spark", "supportStats": {flasks.BOUNTY_STATS["Mana"]: 100}}]}
+
+    got = flasks.bounty_kill_more(_Build(), replace(gain, main_skill="Spark"))
+    assert (got.kill_more_mana, got.kill_more_life, got.kill_more_charm) == (100.0, 0.0, 0.0)

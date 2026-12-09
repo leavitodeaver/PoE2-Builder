@@ -50,7 +50,9 @@
     in the Mists' and Atziri's adds (bosses.Kills), but not this "more" on them: an UNDERCOUNT on those two presets
     (x1.5 / x2 on the kill charges of a build whose supported skill kills the adds), for MECH-C's flasks.Charges to read
     (COV12). PoB reads none of them (checked: the stat ids in
-    Data/SkillStatMap.lua and Modules/*.lua, 12 Nov 2026).
+    Data/SkillStatMap.lua and Modules/*.lua, 12 Nov 2026). APPLIED since MECHD22 (9 Dec; granted by the manager):
+    flasks.bounty_kill_more reads the main skill's Bounty supports (the adds taken as killed by it) into
+    Charges.kill_more_*, and kill_charges multiplies the add kills' charges per pool (Devour's corpses not).
   sources: ["SupportBountyPlayer, SupportBountyPlayerTwo, SupportCharmBountyPlayer, SupportLifeFlaskPlayer, SupportManaFlaskPlayer, GrantedEffectStatSets (build 26476662)", "gem_stat_descriptions.csd"]
   test_in_game: "Not needed for a single boss."
   status: proposed

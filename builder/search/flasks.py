@@ -156,6 +156,12 @@ class Charges:
     bloom_effect: float = 0.0
     # (MECHC9, A23-4) the boss preset's adds killed per second (models.kill_rate's enemies; Charges.of reads them)
     add_kills: float = 0.0
+    # (MECHD22; MECHC9's open UNDERCOUNT, ledger supports-bounty-kill-charges) the Bounty supports' "N% more <Charm /
+    # Life Flask / Mana Flask> charges" from enemies killed by the supported skill's hits, on the main skill (the one
+    # taken to kill the adds, as the other add readers): percent, per pool (BOUNTY_STATS)
+    kill_more_life: float = 0.0
+    kill_more_mana: float = 0.0
+    kill_more_charm: float = 0.0
     # (MECHC62: CORPSE_CHARGES' note) corpses Devour's quality turns into kill charges a second, Gorge's Life / Mana
     # Flask charges a second, and how
     corpse_kills: float = 0.0
@@ -257,6 +263,8 @@ class Charges:
             gain = corpse_flask_charges(build, gain)
             gain = brisk_corpse_charges(build, gain, texts if texts is not None else _texts(build))  # (MECHC103, R10)
             gain = bounty_charges(build, gain)  # (MECHC103, R10, 1.0.0 line 1191: BOUNTY_10's note)
+        if gain.add_kills > 0 and gain.main_skill:  # (MECHD22: BOUNTY_STATS' note)
+            gain = bounty_kill_more(build, gain)
         life_slot = pool_slot(getattr(build, "equipped", None), "Life")  # (MECHC96: by the flask's base)
         drunk = (getattr(build, "equipped", None) or {}).get(life_slot) is not None
         texts_now = (texts if texts is not None else _texts(build)) if drunk else []
@@ -962,11 +970,39 @@ def corpse_flask_charges(build, gain: "Charges") -> "Charges":
 KILL_CHARGES_NORMAL = 0.5  # charges per kill of a Normal enemy, per Power (flasks and charms alike)
 
 
-def kill_charges(gain: Charges) -> float:
-    """Flask (or charm) charges per second from the boss's adds the build kills."""
+def kill_charges(gain: Charges, pool: str | None = None) -> float:
+    """Flask (or charm) charges per second from the boss's adds the build kills; `pool` ("Life" / "Mana" / "Charm")
+    takes the Bounty supports' more on the add kills (BOUNTY_STATS; Devour's corpses aren't kills by the skill's hits)."""
     from builder.search.models import ADD_POWER
 
-    return (gain.add_kills + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER
+    more = {"Life": gain.kill_more_life, "Mana": gain.kill_more_mana, "Charm": gain.kill_more_charm}.get(pool, 0.0)
+    return (gain.add_kills * (1 + more / 100) + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER
+
+
+# (MECHD22; MECHC9's open UNDERCOUNT, the manager 9 Dec 01:37) Bounty I / II, Charm / Life / Mana Bounty: "Enemies killed
+# by Hits from Supported Skills grant N% more Charm charges / Life Flask Charges / Mana Flask Charges" (SupportBountyPlayer
+# 50/50/50, ...Two 100/100/100, the three single-pool ones 100; PoB reads none: ledger supports-bounty-kill-charges). A
+# lone boss gives no kill charges to multiply; on the add presets (the King in the Mists' totems, Atziri's cultists) the
+# adds are taken as killed by the main skill (as kill_rate / the Cull readers), so the more is the main skill's supports'
+# (several summed: UNVERIFIED whether two Bounties stack; a "more" each would multiply, the lower reading here when both
+# are 50). Supported side skills killing adds aren't traced (0, an undercount, said).
+BOUNTY_STATS = {"Charm": "support_charm_charges_gained_+%_final_from_killing_blow",
+                "Life": "support_life_flask_charges_gained_+%_final_from_killing_blow",
+                "Mana": "support_mana_flask_charges_gained_+%_final_from_killing_blow"}
+
+
+def bounty_kill_more(build, gain: Charges) -> Charges:
+    """`gain` with kill_more_* from the main skill's Bounty supports (BOUNTY_STATS' note)."""
+    from dataclasses import replace
+
+    from builder.search.conditions import main_entry
+
+    rows = build.call("activeSkills", levelStats=[gain.main_skill], supportStats=list(BOUNTY_STATS.values()))["skills"]
+    sup = main_entry(build, gain.main_skill, rows).get("supportStats") or {}
+    more = {pool: max(float(sup.get(stat) or 0.0), 0.0) for pool, stat in BOUNTY_STATS.items()}
+    if not any(more.values()):
+        return gain
+    return replace(gain, kill_more_life=more["Life"], kill_more_mana=more["Mana"], kill_more_charm=more["Charm"])
 
 
 LETHAL_DRAW = re.compile(r"bow attacks consume (\d+(?:\.\d+)?)% of your maximum life flask charges if possible", re.I)
@@ -994,7 +1030,8 @@ def drink_charges(info: dict, gain: Charges, pool: str | None) -> float:
 
 def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
     """Charges an item gains per second: generated, and from the boss's adds killed (kill_charges)."""
-    kills = kill_charges(gain) if gain.add_kills > 0 or gain.corpse_kills > 0 else 0.0
+    kills = (kill_charges(gain, "Charm" if info.get("kind") == "Charm" else pool)
+             if gain.add_kills > 0 or gain.corpse_kills > 0 else 0.0)
     if info.get("kind") == "Charm":
         generated, inc, granted = ((gain.charm + info.get("gainBase", 0) + bloom_charges(gain, "Charm") + kills
                                     + gain.bounty) * gain.charm_gain_more, gain.charm_gain_inc, gain.granted_charm)
