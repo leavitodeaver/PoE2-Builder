@@ -346,3 +346,32 @@ def nebuloch_spends(text: str, crit: re.Pattern) -> bool:
     Chaos line under 1.0?"""
     text = text.strip()
     return bool(crit.match(text) or (rules10.on() and NEBULOCH_SPEND_10.match(text)))
+
+
+# --- Ancestral Spirit Turtle: an Endurance Charge every 6 s in its aura (1.0.0 line 609) ---------------------------
+# "The Ancestral Spirit Turtle now causes you to gain an Endurance Charge every 6 seconds while inside its aura." The
+# spirits come from Warbringer's Answered Call, one per Totem summoned (models.ancestral_spirits_model, MECHB29). Which
+# of the four types a summon makes isn't in the game text (UNVERIFIED; that model takes the mean of the four), so here
+# each alive spirit is a Turtle with chance 1/4 (LOW): P(a Turtle up) = 1 - (3/4)^N, N the spirits alive. Standing in
+# its aura: a totem build stands by its totems, taken as all fight (MEDIUM-LOW; the row: 0 when you leave them).
+# Input: stats[ANCESTRAL_SPIRITS_KEY] = (spirits alive, how), which Conditions.evidence (MECH146's) is asked to fill
+# from the main skill's Totem Limit when the build has Ancestral Spirits; absent, 0 with a note (no source read).
+TURTLE_ENDURANCE_SECONDS_10 = 6.0
+TURTLE_TYPES = 4  # (PoB's four spirit types: Turtle, Jade Hulk, Jadecaster, Warhorn; bridge.minionTypes)
+ANCESTRAL_SPIRITS_KEY = "_ancestral_spirits"
+
+
+def turtle_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tuple[float, str]]]:
+    """[(text, kind, (Endurance Charges a second, how))] from an Ancestral Spirit Turtle under 1.0, else []."""
+    spirits = stats.get(ANCESTRAL_SPIRITS_KEY)
+    if not rules10.on() or kind != "Endurance" or not spirits:
+        return []
+    count, how = spirits
+    if count <= 0:
+        return []
+    turtle = 1 - (1 - 1 / TURTLE_TYPES) ** count
+    rate = turtle / TURTLE_ENDURANCE_SECONDS_10
+    return [("Ancestral Spirit Turtle: an Endurance Charge every 6 s in its aura (1.0)", "Endurance", (rate, (
+        f"1.0.0 line 609: one every {TURTLE_ENDURANCE_SECONDS_10:g} s x a Turtle up {turtle:.0%} of the time ({count:g} "
+        f"spirits alive, {how}; each a Turtle 1 in {TURTLE_TYPES}, LOW) x inside its aura all fight (you stand by your "
+        "totems, MEDIUM-LOW; 0 when you leave them)")))]

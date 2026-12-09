@@ -3679,9 +3679,10 @@ def charge_start_row(stats: dict, kind: str, count: float, climb: float, duratio
 
 
 def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
-    """(R10 MECHCB1) 1.0's skill charge gains this module has no line for (r10_mechc2.boneshatter_charge_gains)."""
+    """(R10 MECHCB1) 1.0's skill charge gains this module has no line for (r10_mechc2: Boneshatter, the Ancestral
+    Spirit Turtle)."""
     from builder.search import r10_mechc2
-    return r10_mechc2.boneshatter_charge_gains(kind, stats)
+    return r10_mechc2.boneshatter_charge_gains(kind, stats) + r10_mechc2.turtle_charge_gains(kind, stats)
 
 
 def _charges_held(kind: str):

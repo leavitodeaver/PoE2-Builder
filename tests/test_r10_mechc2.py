@@ -298,3 +298,18 @@ def test_nebulochs_1_0_line_not_read_under_05(rules05):
     from builder.search.conditions import NEBULOCH_CRIT
     assert not r10_mechc2.nebuloch_spends(NEBULOCH_10, NEBULOCH_CRIT)
     assert r10_mechc2.nebuloch_spends("Attacks consume an Endurance Charge to Critically Hit", NEBULOCH_CRIT)
+
+
+def test_ancestral_spirit_turtle_gives_endurance_in_1_0(rules10):
+    """1.0.0 line 609: an Endurance Charge every 6 s inside the Turtle's aura; each spirit a Turtle 1 in 4 (LOW)."""
+    key = r10_mechc2.ANCESTRAL_SPIRITS_KEY
+    [(text, kind, (rate, how))] = r10_mechc2.turtle_charge_gains("Endurance", {key: (2.0, "Totem Limit 2")})
+    assert kind == "Endurance" and rate == pytest.approx((1 - 0.75 ** 2) / 6) and "line 609" in how
+    assert r10_mechc2.turtle_charge_gains("Power", {key: (2.0, "")}) == []
+    assert r10_mechc2.turtle_charge_gains("Endurance", {}) == []
+    from builder.search import conditions
+    assert conditions._r10_skill_charge_gains("Endurance", {key: (1.0, "one")})[0][2][0] == pytest.approx(0.25 / 6)
+
+
+def test_ancestral_spirit_turtle_05_gives_none(rules05):
+    assert r10_mechc2.turtle_charge_gains("Endurance", {r10_mechc2.ANCESTRAL_SPIRITS_KEY: (2.0, "")}) == []
