@@ -7759,6 +7759,7 @@ class Assumptions:
                                                                        self.side_feeders(found, main))  # (MECHB101)
         build.invocation_banks = [n.pop("bank") for n in energy_notes if "bank" in n]  # (RAMP10: fight_ramp's opener)
         cap_mods, cap_notes = self.mana_cap(main, feeders, found)  # (MECHB64, R60-4: the headline)
+        self.cap_pass = (main, feeders, found, cap_notes)  # (MECHD30: recap re-reads it under the mods installed)
         # (MECHC103, R10, 1.0.0 line 868: Totem skill costs paid by the player each use; recovery.totem_cost_10; MECHBB4:
         # with mana_cap's own 1.0 spend for the totem mains it reads, build.totem_cost_ratio). ONE call: on a merge with
         # r10-mechc2 / t171 keep this one, not a second in the hand-mods block
@@ -24709,6 +24710,7 @@ class Assumptions:
         build.bypass_installed = conditions_mod.bypass_installed(mods)  # (MECHC83: what PoB holds, for _bypass_skills)
         build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
         self.regrant()  # (MECHB96: a granted main's rate read under the mods just installed, not the last pass's)
+        self.recap()  # (MECHD30: the Mana-cap cut read under the mods just installed, not the last pass's)
         self.reledger()  # (TIME6: the ledger's main share read under the time lines just installed)
         return True
 
@@ -24786,6 +24788,54 @@ class Assumptions:
             build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
             self.granted_pass = (name, got)
             old_mods, old_notes = new_mods, new_notes
+
+    # (MECHD30; TRAIN172's probe POE2T16491 / MECHD30's POE2T16862, the manager 09 Dec 14:06) THE MANA-CAP LAG: apply() is
+    # one pass, and mana_cap read the main skill's spend (PoB's ManaPerSecondCost: its cost x Speed) under the mods the LAST
+    # pass installed. The pass's own time lines (the player-time ledger, the distance's walking share ...) move Speed, so
+    # the first settle after a change carried the old spend (bare Sunder, an amulet and the boss moved 2 m -> 8 m: Sunder
+    # 49.7 Mana/s read where the build spends 47.2, x0.377 instead of x0.397; the next settle x0.397), and a trial, a
+    # what-if and a restore scored differently from a commit of the same build. So after a pass installs its mods, the cut
+    # is read again under them and its DPS line and row replaced (the cut's own line moves no Speed or cost, so one
+    # re-read settles it; at most RECAP_ROUNDS).
+    RECAP_ROUNDS = 2
+
+    def recap(self) -> None:
+        """(MECHD30, above) re-read this pass's Mana-cap cut under the mods just installed; reinstall if it moved."""
+        held = getattr(self, "cap_pass", None)
+        if not held:
+            return
+        main, feeders, found, old_notes = held
+        if main is None or bool(getattr(main, "by_totem", False)) or number(getattr(main, "totem_limit", 0)) > 0:
+            return  # (a totem main's cut also sets its kept totems' share, read earlier in the pass: not re-read here)
+        build = self.build
+        for _ in range(self.RECAP_ROUNDS):
+            got = self.mana_cap(main, feeders, found) if found is not None else self.mana_cap(main, feeders)
+            new_mods, new_notes = got
+            at = [i for i, m in enumerate(self.mods) if m.get("tag") == MANA_CAP_TAG and m.get("skill") == main.name]
+            if len(at) > 1 or len(new_mods) > 1:
+                return  # (not the one line this reads: keep the pass's reading)
+            old = self.mods[at[0]] if at else None
+            new = ({**new_mods[0], **({"group": old["group"]} if old is not None and "group" in old else {})}
+                   if new_mods else None)
+            if (old is None and new is None) or (old is not None and new is not None and _same_mod(old, new)):
+                return
+            mods = list(self.mods)  # (in place, so the next pass's own list matches what is installed)
+            if old is not None and new is not None:
+                mods[at[0]] = new
+            elif old is not None:
+                del mods[at[0]]
+            else:
+                mods.append(new)
+            spots = [i for i, n in enumerate(self.active) if any(n is o for o in old_notes)]
+            active = [n for n in self.active if not any(n is o for o in old_notes)]
+            spot = spots[0] if spots else len(active)
+            active[spot:spot] = list(new_notes)
+            self.mods, self.active = mods, active
+            build.mana_cap_scale = 1 + number(new["value"]) / 100 if new is not None else 1.0
+            build.bypass_installed = conditions_mod.bypass_installed(mods)
+            build._committed(build.call("setAssumptions", mods=mods, fields=build.objective.fields))
+            self.cap_pass = (main, feeders, found, new_notes)
+            old_notes = new_notes
 
     def reinstall(self) -> None:
         """After a build was (re)loaded, which drops engine-side assumptions (and may not keep a
