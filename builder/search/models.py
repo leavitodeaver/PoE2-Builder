@@ -32760,6 +32760,90 @@ def raised_parried(plan: RaisedPlan, texts: list[str], main: Skill, hps: float =
                  + "; without the taps: none")
 
 
+
+# Raise Shield taps for Retaliate's 1.0 Stun Buildup share (MECHC103, R10; GEMB1's support10.stun_buildup_share left
+# them a labelled gap "FOR MECH-C (raised_plan)"). 1.0: Retaliate I / II give 35% / 40% more Attack Damage WHILE you have
+# any Stun Buildup (1.0.0 lines 1331-1332). Players take Heavy Stun buildup only during actions that say so: raising a
+# Shield, Parrying, riding, sprinting with Unwavering Stance (KeywordPopups HeavyStunPlayer; R101-26). So a player who
+# takes Retaliate can tap the shield into a boss hit to put buildup on the bar: each tap timed to a blockable boss hit
+# (at most one tap per such hit) leaves buildup b (recovery.heavy_buildups at the raised threshold: Dionadair's x2
+# read; b from the bridge's fields, else 0, the lower reading) for HEAVY_DECAY_DELAY 2 s + b / 50% a second (the drain
+# time: BEST JUDGMENT, from PoB's characterConstants poise_decay_delay_ms 2000 / poise_decay_%_per_second 50 for a
+# player's bar after the action; RE-CHECK on 1.0: scratch/manager/r10/recheck/MECHC103.md), less Evasion's equal chance
+# to avoid the buildup. Taps already planned for the build's raised lines (raised_plan's Blind / Exposure taps) feed it
+# for free (timed to a hit: LOW). Extra taps cost RAISE_TAP s of the main skill's time each, so the plan picks the tap
+# rate t maximising (1 + M x share(t)) x (1 - RAISE_TAP x t) (share = min(1, t x hold x (1 - evade))), and taps only
+# when that beats no taps; a tap that alone fills the bar (b >= 1) Heavy Stuns you: no taps (the lower reading). No
+# Raise Shield (no shield): 0. A main skill that holds the shield raised (recovery.ACTIVE_BLOCK_CHANNELS): the channel
+# reading of support10 covers it, 0 here. The taps are presses (ITEM_PRESSES, as raised_plan's).
+@dataclass(frozen=True)
+class RetaliateTaps:
+    share: float  # share of the fight with Stun Buildup on the bar from the taps
+    taps: float  # Raise Shield taps a second in all (planned + extra)
+    extra: float  # taps a second added for Retaliate
+    lost: float  # share of the main skill's time the extra taps take
+    how: str
+    row: str = ""  # the play guide's "without the taps / with the taps" row
+
+
+def retaliate_taps(stats: dict, more: float, texts: list[str] = (), planned: float = 0.0, taps_on: bool = True,
+                   main=None) -> RetaliateTaps:
+    """Raise Shield taps feeding Retaliate's "more Attack Damage while you have Stun Buildup" (`more`: 0.35 / 0.40)."""
+    from builder.search import boss_hits, recovery
+
+    skills = stats.get("_skills") or []
+    if not any(getattr(s, "name", "") == RAISE_SHIELD for s in skills):
+        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, "Raise Shield taps: the build has no Raise Shield (no shield), so 0")
+    if main is not None and getattr(main, "name", "") in recovery.ACTIVE_BLOCK_CHANNELS:
+        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: none ({main.name} holds the shield raised; its "
+                                                 "channel reading counts the buildup)")
+    if not taps_on:
+        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, "Raise Shield taps: the build doesn't tap Raise Shield (a button the "
+                                                 "search left out), so 0")
+    unavoidable, unblockable = boss_hits.shares(stats)
+    every = number(stats.get("enemySkillTime")) or 0.7
+    blockable = max(1 - unavoidable - unblockable, 0.0) / every
+    if blockable <= 0:
+        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, "Raise Shield taps: the boss has no blockable hit to tap into, so 0")
+    bars, read = 0.0, False
+    if "StunThreshold" in stats:
+        scale = 2.0 if any(recovery.RAISED_DOUBLE.match(t.strip()) for t in texts) else 1.0
+        buildups, _ = recovery.heavy_buildups(stats, scale)
+        bars, read = sum(w * b for w, b in buildups), bool(buildups)
+    if bars >= 1:
+        return RetaliateTaps(0.0, 0.0, 0.0, 0.0, f"Raise Shield taps: a blocked hit fills {bars:.0%} of the bar on "
+                                                 "average, so a tap Heavy Stuns you: no taps (the lower reading)")
+    evade = boss_hits.evade_block(stats)[0]
+    hold = recovery.HEAVY_DECAY_DELAY + bars / recovery.HEAVY_DECAY_PER_SECOND
+    cap = min(blockable, 1 / hold)
+    planned = min(max(number(planned), 0.0), cap)
+    m, c = max(number(more), 0.0), RAISE_TAP
+    a = m * hold * (1 - evade)
+
+    def gain(extra: float) -> float:
+        return (1 + m * min(1.0, (planned + extra) * hold * (1 - evade))) * (1 - c * extra)
+
+    best = 0.0
+    if a > 0:
+        best = min(max((a - c - a * c * planned) / (2 * a * c), 0.0), max(cap - planned, 0.0))
+    if gain(best) <= gain(0.0) + 1e-12:
+        best = 0.0
+    total = planned + best
+    share = min(1.0, total * hold * (1 - evade))
+    size = (f"{bars:.0%} of the bar" if read else "its size not reported: 0, the lower reading")
+    how = (f"Raise Shield taps into the boss's blockable hits: {total:.2f} a second"
+           + (f" ({planned:.2f} already tapped for the build's raised lines, {best:.2f} added for Retaliate)" if planned
+              else "") + f"; each leaves buildup {hold:.1f} s (2 s delay + {size} at 50%/s; the drain time is BEST "
+           "JUDGMENT, re-check on 1.0)" + (f", less {evade:.0%} Evasion's chance to avoid it" if evade > 0 else "")
+           + f": buildup on the bar {share:.0%} of the fight" + (f"; the added taps take {best * c:.1%} of the main "
+                                                                   f"skill's time ({c:g} s a tap, LOW)" if best else "")
+           + ("" if total else f"; no taps: {more:.0%} more on a tap's share doesn't pay for its {c:g} s"))
+    row = (f"Retaliate with Raise Shield taps: without the taps {planned * hold * (1 - evade):.0%} of the fight with "
+           f"buildup; with {total:.2f} taps a second {share:.0%} (x{gain(best):.3f} damage net of the taps' time)"
+           if best else "")
+    return RetaliateTaps(share, total, best, best * c, how, row)
+
+
 def raised_model(skills: list[Skill], texts: list[str], metres: float, main: Skill | None,
                  taps: bool = True, hps: float = 0.0, consumes: bool = False,
                  keep: float = 0.0, held: str = "") -> tuple[list[dict], list[dict]]:

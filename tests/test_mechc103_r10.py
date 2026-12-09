@@ -524,3 +524,34 @@ def test_sanguine_tides_flask_side_off_in_1_0(monkeypatch):
     assert flasks.spent_life_charges(None, ["Gain 1 Life Flask Charge per 2% Life spent"], {}) is None
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert not flasks.sanguine_only_block(Build(["passive:Sanguine Tides"]))
+
+
+def test_retaliate_raise_shield_taps():
+    """GEMB1's ask (the manager's turn-4 item 1): the plan taps Raise Shield into blockable boss hits to keep Stun
+    Buildup on the bar for Retaliate's 1.0 more, only when the more pays for the taps' time; no shield: 0."""
+    from types import SimpleNamespace
+
+    from builder.search import models
+
+    shield = SimpleNamespace(name=models.RAISE_SHIELD)
+    stats = {"_skills": [shield], "enemySkillTime": 0.7}
+    got = models.retaliate_taps(stats, 0.35)
+    # hold 2 s (no bar size read: 0), a = 0.35 x 2 = 0.7, t* = (0.7 - 0.55) / (2 x 0.7 x 0.55)
+    assert got.extra == pytest.approx(0.15 / 0.77)
+    assert got.share == pytest.approx(2 * 0.15 / 0.77)
+    assert got.lost == pytest.approx(0.55 * 0.15 / 0.77)
+    assert "BEST JUDGMENT" in got.how and got.row
+    assert (1 + 0.35 * got.share) * (1 - got.lost) > 1
+    # a small more doesn't pay for the taps' time: none
+    assert models.retaliate_taps(stats, 0.10).taps == 0.0
+    # taps already planned for the build's raised lines feed it for free, fewer added
+    with_blind = models.retaliate_taps(stats, 0.35, planned=0.25)
+    assert with_blind.extra == pytest.approx((0.7 - 0.55 - 0.7 * 0.55 * 0.25) / 0.77)
+    assert with_blind.share == pytest.approx(min(1.0, (0.25 + with_blind.extra) * 2))
+    # Evasion's equal chance to avoid the buildup lowers it
+    assert models.retaliate_taps({**stats, "EvadeChance": 50}, 0.35).share < got.share
+    # no Raise Shield, taps off, or a held shield channel: 0
+    assert models.retaliate_taps({"_skills": []}, 0.35).share == 0.0
+    assert models.retaliate_taps(stats, 0.35, taps_on=False).share == 0.0
+    held = SimpleNamespace(name="Resonating Shield")
+    assert models.retaliate_taps(stats, 0.35, main=held).share == 0.0
