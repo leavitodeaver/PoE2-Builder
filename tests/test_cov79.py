@@ -106,3 +106,10 @@ def test_undamageable_minions_are_never_killed_by_the_boss(monkeypatch):
     djinn = models.Skill(name="Ruzhan, the Blazing Sword", group=1, summon={"limit": 1, "persistent": True})
     other = models.Skill(name="Raging Spirits", group=2, summon={"limit": 3, "persistent": True})
     assert assumptions.undamageable_minions(_Build(), [djinn, other]) == {"Ruzhan, the Blazing Sword"}
+
+
+def test_animation_length_rows_all_switch_it_off():
+    from builder.ledger.coverage import INNATE_RULINGS, innate_monster_rows
+    stat = "set_action_attack_or_cast_time_uses_animation_length"
+    assert {v for *_, s, v in innate_monster_rows() if s == stat} == {0.0}
+    assert INNATE_RULINGS[stat][0] == "pob"

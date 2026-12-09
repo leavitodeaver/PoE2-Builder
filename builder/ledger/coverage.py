@@ -1485,9 +1485,10 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
     "minion_does_not_equip_quiver": ("flavour", "flavour", None,
         "Manifest Weapon takes no quiver: matches PoB, whose minionUses names Weapon 1 only (checked: Skills/other.lua "
         "ManifestWeaponPlayer)"),
-    "set_action_attack_or_cast_time_uses_animation_length": ("none", "speed", None,
-        "the minion's use time is its animation's length, not the skill's base time (30 minions: Ancestral Spirits, "
-        "the Bear, the Wolves, ...); whether PoB's minion skill times match: UNVERIFIED" + _OPEN),
+    "set_action_attack_or_cast_time_uses_animation_length": ("pob", "speed", None,
+        "every carrier SETS it to 0 (checked: all 30 rows, Minions.lua: the Ancestral Spirits, the Bear, the Wolves, "
+        "Manifest Weapon, ...): their use time is NOT their animation's length but the skill's own attack / cast time, "
+        "which is what PoB uses"),
     "how_stunning": ("none", "behaviour", None, "a stun bonus on the minion's hits (75); its form UNVERIFIED" + _OPEN),
     "base_heavy_stun_duration_ms": ("none", "behaviour", None, "the minion's Heavy Stun duration on the boss" + _OPEN),
     "untargetable_by_monster_ai": ("model", "defence", None,
