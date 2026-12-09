@@ -1596,9 +1596,13 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         side = _side_sum(stats, per="hit")  # (MECHC82: each crit of a use's hits, SIDE_PER_USE's note)
         side_crits = side[1] + side[3]
         rate = min(crits + side_crits, marks)
-        return chance * rate, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit (the main skill's {crits:.2f} "
-                               f"crits/s + the other groups' {side_crits:.2f}) and re-applied ({marks:.3f} Mark uses/s: "
-                               f"its group's rate, else the chosen press rate, else 0)")
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 898, 3 Frenzy Charges a consume on a Unique)
+        each = r10_mechc2.mark_consume_count() if "frenzy" in full else 1.0
+        return chance * rate * each, (f"{chance:.0%} x {rate:.3f}/s: each Mark Activated by a crit (the main skill's "
+                                      f"{crits:.2f} crits/s + the other groups' {side_crits:.2f}) and re-applied "
+                                      f"({marks:.3f} Mark uses/s: its group's rate, else the chosen press rate, else 0)"
+                                      + (f" x {each:g} Frenzy Charges a consume on the boss, a Unique (1.0.0 line 898)"
+                                         if each != 1.0 else ""))
     if "corpse" in full:
         kills = stats.get("_kills") or (0.0, 0.0, "")
         corpses = max(number(kills[0]), 0.0)
@@ -3672,6 +3676,12 @@ def charge_start_row(stats: dict, kind: str, count: float, climb: float, duratio
                    f"{carried:.2f}; held from the first second (sustained): {count:.2f}")
 
 
+def _r10_skill_charge_gains(kind: str, stats: dict) -> list:
+    """(R10 MECHCB1) 1.0's skill charge gains this module has no line for (r10_mechc2.boneshatter_charge_gains)."""
+    from builder.search import r10_mechc2
+    return r10_mechc2.boneshatter_charge_gains(kind, stats)
+
+
 def _charges_held(kind: str):
     def held(lines: list[str], stats: dict) -> tuple[float, str]:
         kinds, redirected = _charge_sources(lines, kind)
@@ -3695,7 +3705,8 @@ def _charges_held(kind: str):
         found, joined = _per_use_joined(found, stats)  # (MECHC43: one charge of each type a use)
         found = (found + _side_orb_gains(found, stats)  # (MECHC44: a side Orb of Storms' bolts, SIDE_ORB_HIT's note)
                  + _side_hit_gains(found, stats)  # (MECHC46: the other groups' hits, GENERIC_HIT's note)
-                 + rage_max_charges(lines, stats, kinds))  # (MECHC47: Hateforge, RAGE_MAX_CHARGE's note)
+                 + rage_max_charges(lines, stats, kinds)  # (MECHC47: Hateforge, RAGE_MAX_CHARGE's note)
+                 + _r10_skill_charge_gains(kind, stats))  # (R10 MECHCB1: 1.0.0 line 953, Boneshatter)
         for text, source, r in found:
             more = profusion.get(text)
             plus = (more[0] + more[1] / 3) if more else 0.0

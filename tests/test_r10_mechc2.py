@@ -142,3 +142,31 @@ def test_rampage_costs_4_rage_a_second_and_deals_6_pct_more_in_1_0(rules10):
 def test_rampage_05_numbers_kept(rules05):
     assert r10_mechc2.rage_per_second("Rampage", {"Rampage": 5.0}) == 5.0
     assert r10_mechc2.rampage_mods("Rampage") == ([], [])
+
+
+def test_boneshatter_gains_3_endurance_charges_a_stun_of_the_boss_in_1_0(rules10, monkeypatch):
+    """1.0.0 line 953: 3 Endurance Charges a Stun of a Unique (the boss), Boneshatter as the main skill."""
+    from builder.search import conditions, models
+    monkeypatch.setattr(models, "stun_rate", lambda stats, melee=False: (0.2, "test stuns"))
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.05, "test heavy"))
+    got = r10_mechc2.boneshatter_charge_gains("Endurance", {"_main_skill": "Boneshatter"})
+    assert got[0][1] == "Endurance" and got[0][2][0] == pytest.approx(0.6) and "0.150/s" in got[0][2][1]
+    assert r10_mechc2.boneshatter_charge_gains("Frenzy", {"_main_skill": "Boneshatter"}) == []
+    assert r10_mechc2.boneshatter_charge_gains("Endurance", {"_main_skill": "Sunder"}) == []
+    assert conditions._r10_skill_charge_gains("Endurance", {"_main_skill": "Boneshatter"})[0][2][0] == pytest.approx(0.6)
+    assert r10_mechc2.mark_consume_count() == 3.0
+
+
+def test_boneshatter_and_sniper_mark_05_kept(rules05):
+    assert r10_mechc2.boneshatter_charge_gains("Endurance", {"_main_skill": "Boneshatter"}) == []
+    assert r10_mechc2.mark_consume_count() == 1.0
+
+
+def test_snipers_mark_grants_3_frenzy_charges_a_consume_on_the_boss_in_1_0(rules10):
+    """1.0.0 line 898: 3 Frenzy Charges when the Mark is consumed on a Unique."""
+    from builder.search.conditions import _charge_rate
+    sniper = ("Mark a target. The next Critical Hit the target receives Activates the Mark, Consuming it to deal extra "
+              "damage and grant you a Frenzy Charge.")
+    stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 50, "enemySkillTime": 1.0, "_mark_uses": 0.1}
+    rate, how = _charge_rate(sniper, "Frenzy", stats)
+    assert rate == pytest.approx(0.3) and "1.0.0 line 898" in how

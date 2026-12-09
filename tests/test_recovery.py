@@ -1079,11 +1079,13 @@ def test_ghost_dance_regenerates_es_while_a_shroud_was_lost_recently():
 
 
 @pytest.mark.usefixtures("arbiter_default")
-def test_charges_from_an_event_named_before_the_gain_read_that_event_not_one_per_4_s():
+def test_charges_from_an_event_named_before_the_gain_read_that_event_not_one_per_4_s(monkeypatch):
     """MECHC27 (PATCH_CHECK K2-1 / K2-2 / K2-3 / K2-5 / K2-6, OVERCOUNTS): Killing Palm, Sniper's Mark, Profane Ritual
     and Magma Barrier name their event before the gain, so they fell to the flat one-per-4-s fallback; Combat Frenzy's
     "no more than once every N seconds" wasn't read."""
     from builder.search.conditions import _charge_rate
+
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 0.5's one Frenzy Charge a Mark; 1.0's in test_r10_mechc2)
 
     stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 50, "enemySkillTime": 1.0, "EffectiveBlockChance": 30,
              "_kills": (0.0, 0.0, "a lone boss")}

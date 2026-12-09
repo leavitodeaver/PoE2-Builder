@@ -81,8 +81,9 @@ def side(hits, crits):
     return {"name": "Arc", "hits": hits, "crits": crits, "melee": False, "flagged": False, "how": "Arc"}
 
 
-def test_snipers_mark_takes_the_other_skills_crits():
+def test_snipers_mark_takes_the_other_skills_crits(monkeypatch):
     """R53-4, build 7: a triggered main skill reads Speed 0; Arc's crits Activate the Mark at its re-applied rate."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: one Frenzy Charge a Mark in 0.5; 3 in 1.0, test_r10_mechc2)
     base = {"Speed": 0.0, "HitChance": 100, "CritChance": 100, "enemySkillTime": 1.0, "_mark_uses": 0.1665}
     assert c._charge_rate(SNIPER, "Frenzy", base)[0] == 0
     assert c._charge_rate(SNIPER, "Frenzy", {**base, "_side_rows": [side(1.8, 1.2)]})[0] == pytest.approx(0.1665)
