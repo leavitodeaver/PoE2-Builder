@@ -128,3 +128,63 @@ def shield_base_10(base: dict) -> dict:
     if kind == "Shield" or not is_shield(kind):
         return base
     return {**base, "type": "Shield", "shieldClass": kind}
+
+
+# (R10 ITEMS1; 1.0.0 line 1387; AUDIT67 A67-18 and the manager's 20:02 ruling) "Prefixes on Staves, Wands and Foci that
+# grant increased Spell damage or increased Damage of a specific type have been changed to grant more damage of the
+# appropriate type instead. The values ... have not been finalised, though they will generally be lower". No 1.0 values
+# found (checked 8 Dec: web search for poe2db's 1.0 "more Spell Damage" weapon prefixes: only 0.5 increased tiers). So the
+# HEADLINE keeps 0.5's increased value (the user's standing preference: the lower reading leads while a reading is
+# unsettled), labelled (more_spell_label_10), and a labelled-assumption row re-scores the item with each such line as MORE
+# at MORE_SPELL_SHARE_10 of its value (more_spell_text_10; LOW, the manager's ruling: half, so the gap's size shows).
+# The prefix families (game Mods groups on staff / wand / focus prefixes, checked by listing every Item prefix with a
+# staff / wand / focus weight and "increased ... Damage"): WeaponSpellDamage, WeaponSpellDamageAndMana (its Spell
+# Damage line), Fire / Cold / Lightning / Chaos DamageWeaponPrefix, PhysicalSpellDamageWeaponPrefix.
+# WAITS-1.0-DATA: the 1.0 Mods rows of those groups (values, and the stat ids of the MORE lines), 11 Dec.
+MORE_SPELL_SHARE_10 = 0.5
+MORE_SPELL_CLASSES = frozenset({"Staff", "Wand", "Focus"})
+_INCREASED_SPELL = re.compile(r"^(\d+)% increased (Spell Damage|Fire Damage|Cold Damage|Lightning Damage|Chaos Damage|"
+                              r"Spell Physical Damage)$")
+
+
+def _more_spell_lines(item_type: str | None, explicits: list[str]) -> list[tuple[str, str]]:
+    """(the 0.5 line, its assumed 1.0 MORE line) for each such prefix line of a staff / wand / focus."""
+    if item_type not in MORE_SPELL_CLASSES:
+        return []
+    out = []
+    for line in explicits:
+        if found := _INCREASED_SPELL.match(line.strip()):
+            value = int(round(int(found.group(1)) * MORE_SPELL_SHARE_10))
+            kind = "Physical Damage" if found.group(2) == "Spell Physical Damage" else found.group(2)
+            out.append((line, f"{value}% more {kind}" + ("" if kind == "Spell Damage" else " with Spells")))
+    return out
+
+
+def more_spell_label_10(item_type: str | None, explicits: list[str]) -> str | None:
+    """The build result's label for a staff / wand / focus holding such a prefix (None under 0.5 or when none)."""
+    from builder import rules10
+
+    lines = _more_spell_lines(item_type, explicits) if rules10.on() else []
+    if not lines:
+        return None
+    return ("; ".join(line for line, _ in lines) + ": 0.5 value; 1.0 makes this a MORE multiplier at an unpublished "
+            "lower value (1.0.0 line 1387). The assumption row scores it as " +
+            "; ".join(more for _, more in lines) + f" (LOW: {MORE_SPELL_SHARE_10:.0%} of the 0.5 value)")
+
+
+def more_spell_text_10(item_type: str | None, raw: str) -> str | None:
+    """The item's raw text for the assumption row: each such explicit line replaced by its assumed MORE line (None
+    under 0.5 or when there is none). Implicits are left alone (the note names prefixes)."""
+    from builder import rules10
+
+    if not rules10.on():
+        return None
+    lines = raw.split("\n")
+    start = next((k for k, line in enumerate(lines) if line.startswith("Implicits:")), None)
+    if start is None:
+        return None
+    first = start + 1 + int(lines[start].split(":")[1])
+    swaps = dict(_more_spell_lines(item_type, lines[first:]))
+    if not swaps:
+        return None
+    return "\n".join(lines[:first] + [swaps.get(line, line) for line in lines[first:]])
