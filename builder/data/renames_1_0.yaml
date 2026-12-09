@@ -75,3 +75,9 @@ renames:
 merged:
   - {old: [Armour Break I, Armour Break II, Armour Break III], into: Break Endurance, kind: support, line: 1174,
      note: "'Can no longer be obtained. Existing gems now grant the same benefit as Break Endurance, and now have the same family as Break Endurance.'"}
+# Gems the 1.0 login DELETES from every character (not renames, not merges): an imported build that still holds one loses
+# it (assumptions.Assumptions.drop_deleted_10 switches it off, with a note). GEM77 keeps them out of the offer
+# (context.GONE_GEMS_10 / DELETED_GEMS_10, which should read renames10.deleted() once both are on main: one list).
+deleted:
+  - {name: Catharsis, kind: support, line: 1205, text: "Catharsis: Can no longer be obtained, existing versions of this gem will be deleted upon logging in."}
+  - {name: Volatility, kind: support, line: 1371, also: [555], text: "Volatility: Can no longer be obtained, and existing items will be deleted upon logging in."}

@@ -46,6 +46,13 @@ def merged() -> tuple[dict, ...]:
 
 
 @lru_cache(maxsize=1)
+def deleted() -> dict[str, dict]:
+    """Gems the 1.0 login deletes (Catharsis, Volatility): name -> row (line, text). Never renames."""
+    data = yaml.safe_load(TABLE_FILE.read_text(encoding="utf-8"))
+    return {row["name"]: row for row in data.get("deleted") or ()}
+
+
+@lru_cache(maxsize=1)
 def _maps() -> tuple[dict, dict]:
     to_new: dict[str, str] = {}
     to_old: dict[str, str] = {}

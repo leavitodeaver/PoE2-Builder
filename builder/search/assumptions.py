@@ -25,6 +25,7 @@ from types import SimpleNamespace
 import os
 import re
 
+from builder import renames10, rules10
 from builder.ledger import conditions
 from builder.request.constraints import PRESSED_META, PRESSED_TOTEM, presses
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
@@ -22499,6 +22500,34 @@ class Assumptions:
                           for n in notes]
         return out_mods, out_notes
 
+    def drop_deleted_10(self) -> bool:
+        """(R10 REL1, FROM GEM77; 1.0.0 lines 1205 / 1371) The 1.0 login deletes every Catharsis and Volatility gem
+        (renames10.deleted()), so under the 1.0 rules (rules10.on()) an imported build still holding one has it switched
+        off (True if any changed); a note per gem in self.deleted_notes. POE2_RULES=0.5 keeps them."""
+        self.deleted_notes = []
+        if not rules10.on():
+            return False
+        gone = renames10.deleted()
+        build = self.build
+        changed = False
+        for group in build.groups():
+            hits = [g for g in group.get("gems") or [] if g.get("enabled", True) and g.get("name") in gone]
+            if not hits:
+                continue
+            specs = [{"name": g["name"], "level": g.get("level"), "quality": g.get("quality"),
+                      **({"skillId": g["skillId"]} if g.get("skillId") else {}),
+                      **({"enabled": False} if g in hits else {})} for g in group["gems"]]
+            build.set_group(index=group["index"], gems=specs)
+            changed = True
+            for gem in hits:
+                row = gone[gem["name"]]
+                self.deleted_notes.append({
+                    "label": f"{gem['name']}: deleted at the 1.0 login, switched off*", "value": 0, "confidence": "HIGH",
+                    "basis": (f"1.0.0 line {row['line']}: \"{row['text']}\" The imported build's "
+                              f"{group.get('label') or 'group ' + str(group['index'])} is scored without it "
+                              "(POE2_RULES=0.5 keeps it)")})
+        return changed
+
     def damage_sets(self) -> bool:
         """(MECHB104; TIME8's proposal, the manager's held note 5 Dec 03:13; models.SIDE_DAMAGE_SET) A side group whose
         calculated skill sits on a stat set that deals no damage (the bridge's noDamageSets: base_deal_no_damage on the
@@ -22549,13 +22578,14 @@ class Assumptions:
     def apply(self) -> bool:
         """Match PoB's assumed modifiers to the build. True if they changed."""
         unticked = self.untick_imported()  # (MECHB50, R40-13: before the models read PoB's numbers)
+        unticked = self.drop_deleted_10() or unticked  # (R10 REL1: 1.0 deletes Catharsis / Volatility at login)
         unticked = self.damage_sets() or unticked  # (MECHB104: a side group off a no-damage stat set, before the models)
         monster_changed = self.choose_monsters()  # (MECHB51, Spectre step 3: before the models read PoB's numbers)
         mods, notes = self.wanted()
         if self.demise.get("due"):  # (MECHB68: Explosive Demise's press rate, chosen by the build's DPS)
             self.choose_demise()
             mods, notes = self.wanted()
-        self.active = notes + self.untick_notes + self.damage_set_notes + self.monster_notes
+        self.active = notes + self.untick_notes + self.deleted_notes + self.damage_set_notes + self.monster_notes
         build = self.build
         flagged = unticked or monster_changed
         # (scored on Full DPS once there are extra groups: the main skill's group must count in it too, which a loaded
