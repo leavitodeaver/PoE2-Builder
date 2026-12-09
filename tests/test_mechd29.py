@@ -24,3 +24,25 @@ def test_electrocuting_arrows_rod_adds_its_1_0_default_extra_lightning_for_the_t
     assert [(m["name"], m["value"]) for m in mods] == [("DamageGainAsLightning", 20)]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert not [m for m in models.rod_model([ea, other], stats, other)[0] if m["name"] == "DamageGainAsLightning"]
+
+
+def test_charged_marks_ground_lasts_its_6_s_times_the_groups_skill_effect_duration():
+    """R102-19 (MEDIUM-HIGH): Charged Mark's 6 s is base_skill_effect_duration, so the Mark group's DurationMod lengthens
+    it (Conditions.charged_mark's 4th value; shocked_ground reads it, with the flat 6 s as a row); a 3-value entry keeps 6 s."""
+    from types import SimpleNamespace
+    from builder.search.conditions import Conditions, shocked_ground
+
+    def call(what, **_):
+        if what == "useRates":
+            return {"rates": [{"durationMod": 1.5}]}
+        return {"skills": [{"name": "Voltaic Mark", "group": 2, "castTime": 0.5, "cooldown": 1.0}]}
+    c = Conditions.__new__(Conditions)
+    c.build = SimpleNamespace(groups=lambda: [{"index": 2, "gems": [{"name": "Voltaic Mark", "level": 20},
+                                                                    {"name": "Charged Mark", "level": 1}]}], call=call)
+    rate, how, radius, seconds = c.charged_mark({"Speed": 1.0, "HitChance": 100, "ElectrocuteBuildupAvg": 50})
+    assert seconds == pytest.approx(9.0) and rate > 0
+    up, how = shocked_ground({"Speed": 1, "_sg_charged_mark": (0.05, "one per 20 s", 1.4, 9.0)}, [])
+    flat, _ = shocked_ground({"Speed": 1, "_sg_charged_mark": (0.05, "one per 20 s", 1.4)}, [])
+    assert up > flat > 0  # (both after the boss walks out of it: the standing-still rows are 45% / 30%)
+    assert "standing still in it 45%" in how and "R102-19" in how and "flat 6 s: 30%" in how
+    assert "R102-19" not in shocked_ground({"Speed": 1, "_sg_charged_mark": (0.05, "x", 1.4)}, [])[1]

@@ -4937,12 +4937,13 @@ def test_charged_marks_radius_and_eternal_mark_come_from_its_group():
         return c.charged_mark({"Speed": 1.0, "HitChance": 100, "ElectrocuteBuildupAvg": 50})
     mark = {"name": "Voltaic Mark", "level": 20}
     support = {"name": "Charged Mark", "level": 1}
-    rate, how, radius = run([mark, support])
+    rate, how, radius, seconds = run([mark, support])
+    assert seconds == 6.0  # (MECHD29: no useRates row here: the flat 6 s)
     assert radius == 2.3 and "level 20" in how
-    rate2, how2, _ = run([mark, support, {"name": "Eternal Mark", "level": 1}])
+    rate2, how2, *_ = run([mark, support, {"name": "Eternal Mark", "level": 1}])
     assert rate2 > rate > 0 and "Eternal Mark" in how2
     # MECH63: the Mark's level with the build's +level lines (bridge markLevel, e.g. +3 from an amulet): 2.4 m at 23
-    _, how3, radius3 = run([mark, support], markLevel=23)
+    _, how3, radius3, _ = run([mark, support], markLevel=23)
     assert radius3 == 2.4 and "level 23" in how3
 
 

@@ -11613,6 +11613,15 @@ SKELETAL_BRUTE = "Skeletal Brute"  # (MECH76: its minions' Shattering Roar Intim
 DEATH_STORM_SUMMON = "Skeletal Storm Mage"  # its minions' Death Storm (DeathStormSkeletonStormMageMinion) makes ground
 DEATH_STORM_MELEE = ("Skeletal Warrior", "Skeletal Reaver", "Skeletal Brute")  # (MECH65: Conditions.death_storm)
 CHARGED_MARK_SECONDS = 6.0  # TriggeredChargedMarkPlayer base_skill_effect_duration 6000 (research/ground-radii.md, HIGH)
+# (MECHD29; RESEARCH102 R102-19, MEDIUM-HIGH, an UNDERCOUNT before) its 6 s is the standard scalable skill duration
+# (base_skill_effect_duration, "Creates Shocked Ground with a 6 second duration"), so the build's Skill Effect Duration
+# lengthens it: x PoB's DurationMod for the Mark's group (the bridge's useRates row: the triggered skill takes the group's
+# supports and the global lines; a "Mark Duration" line that reaches only the Mark would be counted too, a small
+# OVERCOUNT, UNVERIFIED whether any build holds one beside Charged Mark). Row: the flat 6 s. Its radius stays its level
+# table's (area lines reaching the triggered skill: LOW-MEDIUM, not read: an undercount where the build has area).
+# R102-19's other sources stay as they were: Shocking Leap's 4 s / 2 m are custom fixed stats ("has a radius of 2
+# metres"), unscaled (MEDIUM-LOW, best judgment; row: scaled), and the default-only sources (Invoker's notable, the
+# when-Hit / Shock lines, Thunderous Leap's quality) take the keyword's 6 s unscaled (LOW-MEDIUM).
 
 
 def charged_mark_radius(level: int) -> float:
@@ -12858,12 +12867,17 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             off = still_off = fixed_off = 0.0  # (MECH114: laid where the boss stands as you pass: no walk-out)
             radii.append((1.0, SHOCKED_GROUND_RADIUS))
     if mark := stats.get("_sg_charged_mark"):  # (MECH61: was a note, not counted)
-        rate, how, radius = mark
-        up0 = _covered(rate, 1.0, CHARGED_MARK_SECONDS)
-        up = walk(up0, radius, CHARGED_MARK_SECONDS, rate)
+        rate, how, radius = mark[:3]
+        seconds = mark[3] if len(mark) > 3 else CHARGED_MARK_SECONDS  # (MECHD29, R102-19: with Skill Effect Duration)
+        up0 = _covered(rate, 1.0, seconds)
+        up = walk(up0, radius, seconds, rate)
         if up > 0:
+            row = (f"; row, the flat {CHARGED_MARK_SECONDS:g} s: {_covered(rate, 1.0, CHARGED_MARK_SECONDS):.0%} before "
+                   "the boss walks" if seconds != CHARGED_MARK_SECONDS else "")
             parts.append(f"{CHARGED_MARK}'s ground on each Activation of the Mark it supports ({how}; "
-                         f"{CHARGED_MARK_SECONDS:g} s, {radius:g} m): {up:.0%}")
+                         f"{seconds:.3g} s{' with the group' + chr(39) + 's Skill Effect Duration (R102-19, MEDIUM-HIGH)' if row else ''}"
+                         f"{row}, "
+                         f"{radius:g} m): {up:.0%}")
             off *= 1 - up
             radii.append((up0, radius))
         else:
@@ -17211,8 +17225,10 @@ class Conditions:
                 return 0.0, f"its {mark['name']} isn't an active skill PoB lists", radius
             rate, how = models.mark_activations(skill, skills, stats, disabled, getattr(self.build, "trigger_rates", None),
                                                 eternal)
-            return rate, how + f"; radius {radius:g} m at the {mark['name']}'s level {level}, with +level lines (the triggered skill "                 "copies its parent's level, HIGH)", radius
-        return 0.0, "it supports no Mark", charged_mark_radius(1)
+            rows = (self.build.call("useRates", indices=[group.get("index")]) or {}).get("rates") or []
+            scale = number((rows[0] if rows else {}).get("durationMod")) or 1.0  # (MECHD29, R102-19)
+            return (rate, how + f"; radius {radius:g} m at the {mark['name']}'s level {level}, with +level lines (the triggered skill "                 "copies its parent's level, HIGH)", radius, CHARGED_MARK_SECONDS * scale)
+        return 0.0, "it supports no Mark", charged_mark_radius(1), CHARGED_MARK_SECONDS
 
     def ground_ms(self, level_stats: dict, ground_inc: float = 0.0) -> float:
         """The main skill's Shocked Ground duration in ms (SHOCKED_GROUND_DURATION_STAT) with the build's duration
