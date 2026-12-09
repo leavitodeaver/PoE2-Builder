@@ -105,3 +105,15 @@ def test_kills_of_frozen_or_chilled_enemies_are_gated_by_those_shares(monkeypatc
     both, how = conditions.kill_events("on killing a chilled or frozen enemy", dict(base))
     assert both == pytest.approx(0.5 * (1 - 0.8 * 0.5)) and "Chilled or Frozen" in how
     assert conditions.kill_events("on killing a cursed enemy", dict(base))[0] == 0.5  # (still ungated, labelled)
+
+
+def test_sacrifice_of_sight_leaves_ball_lightning_whole_and_labels_landing_projectiles():
+    """COV76-V8: Ball Lightning's projectile moves through enemies and never Hits, so 'Cannot collide' changes nothing."""
+    from types import SimpleNamespace
+    texts = ["Projectiles do one of the following at random:"]
+    mods, notes = models.sacrifice_sight_model(texts, SimpleNamespace(name="Ball Lightning"), True)
+    assert mods == [] and notes[0]["value"] == "x1.00" and "moves through" in notes[0]["basis"]
+    mods, notes = models.sacrifice_sight_model(texts, SimpleNamespace(name="Gas Arrow"), True)
+    assert mods and "fired at the ground" in notes[0]["basis"]
+    mods, notes = models.sacrifice_sight_model(texts, SimpleNamespace(name="Lightning Arrow"), True)
+    assert mods and "fired at the ground" not in notes[0]["basis"]

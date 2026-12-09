@@ -145,7 +145,10 @@
     deals nothing: the HEADLINE is x0.75 on a projectile main skill's damage (a Damage MORE -25%; an OVERCOUNT fixed: the
     headline kept PoB's hits whole before), a ROW x1.00 if such a projectile still damages what it passes. Chain from
     Terrain can't bring a projectile back onto the boss it hit (R92-3, MEDIUM). Fork / Chain also matter against adds,
-    which the score leaves out.
+    which the score leaves out. COV76-V8 (9 Dec): Ball Lightning's projectile "moves through enemies" and "does not Hit"
+    (PoB's description), so the roll changes nothing there: x1.00 (an UNDERCOUNT before, x0.75). Projectiles fired at
+    the ground (projectiles_fire_at_ground) and Explosive Spear may still deal their landing damage when they can't
+    collide (UNVERIFIED, for research): x0.75 kept, labelled.
   sources: ["builder/search/models.py (SIGHT_LINES, sacrifice_sight_model)", "https://poe2db.tw/us/Sacrifice_of_Sight"]
   status: proposed
 

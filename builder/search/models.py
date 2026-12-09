@@ -52745,6 +52745,16 @@ SIGHT_LINES = re.compile(r"^(Projectiles do one of the following at random:|Fork
                          r"time|Chain from Terrain an additional time|Cannot collide with targets)$", re.I)
 SIGHT_HEAD = re.compile(r"^Projectiles do one of the following at random:$", re.I)
 SIGHT_ENTRY = "model-covp2-sacrifice-of-sight"
+# (COV76-V8, 9 Dec: an UNDERCOUNT for these) Skills whose projectile never collides with targets anyway, so a "Cannot
+# collide" roll changes nothing: Ball Lightning ("Fire a slow-moving Projectile that moves through enemies. The Projectile
+# itself does not Hit enemies, but repeatedly discharges bolts": PoB's description, act_int.lua BallLightningPlayer).
+# Open (UNVERIFIED, for research): projectiles fired at the ground (projectiles_fire_at_ground: Gas Arrow, Toxic Growth,
+# Explosive Shot, Glacial Bolt, Ice Shards, Molten Blast, Oil Barrage, Bonestorm, Escape Shot) and Explosive Spear (it
+# pierces through and explodes where it lodges) may still land and deal their landing damage when they can't collide:
+# the x0.75 stays on them, labelled. Eye of Winter's Eye doesn't Hit but its shards are Projectiles that do: cut kept.
+SIGHT_NO_COLLIDE = frozenset({"Ball Lightning"})
+SIGHT_LANDING_OPEN = frozenset({"Gas Arrow", "Toxic Growth", "Explosive Shot", "Glacial Bolt", "Ice Shards",
+                                "Molten Blast", "Oil Barrage", "Bonestorm", "Escape Shot", "Explosive Spear"})
 
 
 def sacrifice_sight_model(texts: Iterable[str], main: "Skill | None", projectile: bool,
@@ -52754,7 +52764,8 @@ def sacrifice_sight_model(texts: Iterable[str], main: "Skill | None", projectile
     if SIGHT_ENTRY in forbidden or not any(SIGHT_HEAD.match(str(t).strip()) for t in texts):
         return [], []
     who = main.name if main is not None else "the main skill"
-    cut = projectile and main is not None
+    cut = projectile and main is not None and main.name not in SIGHT_NO_COLLIDE
+    landing = cut and main.name in SIGHT_LANDING_OPEN
     note = {"label": "Sacrifice of Sight (Projectiles: Fork / Chain / Chain from Terrain / Cannot collide)*",
             "value": "x0.75 on its projectile damage" if cut else "x1.00",
             "confidence": "MEDIUM-LOW (R92-3: no hit when not colliding MEDIUM; even odds UNVERIFIED)",
@@ -52765,7 +52776,13 @@ def sacrifice_sight_model(texts: Iterable[str], main: "Skill | None", projectile
                                              "hit (RESEARCH92 R92-3, MEDIUM), and each projectile rolls one of the four "
                                              "(taken as even: UNVERIFIED), so 1 in 4 deals nothing: x0.75 on its "
                                              "projectile damage. Row: if such a projectile still damages what it passes, "
-                                             "x1.00" if cut else f"{who} fires no Projectiles: nothing"))}
+                                             "x1.00" + ("; UNVERIFIED for its projectiles fired at the ground / "
+                                                        "lodging where they land, which may still deal their landing "
+                                                        "damage: the x1.00 row then" if landing else "")
+                                             if cut else
+                                             f"{who}'s projectile never collides with targets anyway (it moves through "
+                                             "them; its damage isn't its own hit): nothing" if projectile and main is not None
+                                             else f"{who} fires no Projectiles: nothing"))}
     if not cut:
         return [], [note]
     return [raw_mod("Damage", "MORE", -25.0, main.name, tag=SIGHT_ENTRY)], [note]
