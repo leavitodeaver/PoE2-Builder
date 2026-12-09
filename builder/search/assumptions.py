@@ -6252,6 +6252,89 @@ def chain_first_hit_10(build) -> tuple[list[dict], list[dict]]:
         "confidence": "HIGH (1.0 notes; the game's Chain rule)"}]
 
 
+# (R10 GEM77, AUDIT66 A66-7) Gems 1.0 converts in an imported build. Lines 1209, 1250, 1281: Cold / Fire / Lightning
+# Penetration "Can no longer be obtained, existing items have been converted into the new Elemental Penetration Support"
+# (Fire Penetration II, line 1251, the same family). Elemental Penetration, 1.0: "Supported Skills Penetrate 30% of
+# Enemy Elemental Resistances" (poe2db 1.0, 8 Dec: ELEMENTAL_PENETRATION_10, provisional; the new support's numbers are
+# GEMB1's: FOR GEMB1 to own the constant). PoB 0.5 maps the old gems' base_reduce_enemy_<element>_resistance_% to that
+# element's Penetration BASE on the supported skill, so under rules10.on() each skill they support gets the difference:
+# every element's Penetration brought to ELEMENTAL_PENETRATION_10 (one Elemental Penetration a skill: the same support
+# can't be socketed twice on one skill), FirePenetration / ColdPenetration / LightningPenetration BASE per skill. Not
+# here: the 1.2 cost multiplier (the old gem's own multiplier stays in PoB's cost); Fire Penetration II's 0.5 "Hits
+# ignore enemy Fire resistance" (hits_ignore_enemy_fire_resistance, a PoB flag a mod can't take back: kept, a labelled
+# OVERCOUNT against 1.0's 30% where the boss has Fire resistance; its Cold / Lightning still gain 30%); and Armour Break I-III (line 1174:
+# "Existing gems now grant the same benefit as Break Endurance"): their 0.5 breaks are read by conditions.BREAK_STATS and
+# their Endurance Charges by conditions' MECHC53 reader, MECH-A's / MECHCB1's code (FOR MECHCB1 in GEM77's report).
+# Catharsis and Volatility (DELETED_GEMS_10, lines 1205, 1371, 555: deleted at login) score nothing under 1.0 already:
+# PoB maps none of their stats (checked: SkillStatMap.lua, Modules/*.lua and their sup_int.lua entries: no
+# instability_on_critical_%_chance / skill_conditional_requires_X_volatility / Volatility), the tool's Volatility is
+# models.volatility_model (its labelled +0 under 1.0, volatility_gone_10) and Catharsis follows it (MECH140); this block's
+# row names them.
+ELEMENTAL_PENETRATION_10 = 30.0
+PENETRATION_STATS = {"base_reduce_enemy_fire_resistance_%": "FirePenetration",
+                     "base_reduce_enemy_cold_resistance_%": "ColdPenetration",
+                     "base_reduce_enemy_lightning_resistance_%": "LightningPenetration"}
+PENETRATION_GEMS = ("Fire Penetration", "Fire Penetration I", "Fire Penetration II", "Cold Penetration",
+                    "Lightning Penetration")
+PENETRATION_IGNORE = "hits_ignore_enemy_fire_resistance"  # (Fire Penetration II)
+CONVERTED_TAG = "GEM77ConvertedGems"
+
+
+def converted_gems_10(build) -> tuple[list[dict], list[dict]]:
+    """(R10 GEM77, AUDIT66 A66-7) (mods, notes): under the 1.0 rules, an imported build's Fire / Cold / Lightning
+    Penetration supports scored as 1.0's Elemental Penetration, and a row naming its deleted gems (the note above);
+    ([], []) under 0.5's rules or with none of them."""
+    from builder import rules10
+    from builder.search.context import DELETED_GEMS_10
+
+    if not rules10.on():
+        return [], []
+    held, deleted = set(), set()
+    for g in build.groups():
+        if not g.get("enabled", True):
+            continue
+        for n in g.get("gems") or []:
+            if n.get("enabled", True) and n.get("name") in PENETRATION_GEMS:
+                held.add(g["index"])
+            if n.get("enabled", True) and n.get("name") in DELETED_GEMS_10:
+                deleted.add(n["name"])
+    mods, parts, done = [], [], set()
+    if held:
+        for row in build.call("activeSkills", supportStats=[*PENETRATION_STATS, PENETRATION_IGNORE])["skills"]:
+            if row.get("disabled") or row.get("group") not in held or row.get("name") in done:
+                continue
+            stats = row.get("supportStats") or {}
+            ignore = models.number(stats.get(PENETRATION_IGNORE)) > 0
+            if not ignore and not any(models.number(stats.get(k)) > 0 for k in PENETRATION_STATS):
+                continue
+            done.add(row["name"])
+            adds = ["Fire resistance still ignored (Fire Penetration II's 0.5 flag: a labelled OVERCOUNT)"] if ignore else []
+            for stat, mod in PENETRATION_STATS.items():
+                if ignore and mod == "FirePenetration":
+                    continue
+                more = ELEMENTAL_PENETRATION_10 - max(models.number(stats.get(stat)), 0.0)
+                if more > 1e-9:
+                    mods.append(models.raw_mod(mod, "BASE", more, skill=row["name"], tag=CONVERTED_TAG))
+                    adds.append(f"+{more:g}% {mod}")
+            parts.append(f"{row['name']}: " + (", ".join(adds) or "no change"))
+    notes = []
+    if parts:
+        notes.append({
+            "label": "Fire / Cold / Lightning Penetration converted to Elemental Penetration (1.0)*",
+            "value": "; ".join(parts),
+            "basis": (f"1.0.0 lines 1209, 1250, 1251, 1281: existing copies become the Elemental Penetration Support, "
+                      f"{ELEMENTAL_PENETRATION_10:g}% Penetration of every Elemental Resistance (poe2db 1.0, provisional; "
+                      f"GEMB1's number); its x1.2 cost not read; POE2_RULES=0.5 scores the old gems"),
+            "confidence": "MEDIUM (1.0 notes; poe2db's number)"})
+    if deleted:
+        notes.append({
+            "label": "Gems deleted at login in 1.0 (score nothing)*", "value": ", ".join(sorted(deleted)),
+            "basis": ("1.0.0 lines 1205, 1371, 555: Catharsis and Volatility are deleted and the Volatility buff has no "
+                      "source; PoB maps none of their stats, and the tool's Volatility model gives +0 under 1.0 "
+                      "(Catharsis follows it); their cost multipliers still sit in PoB's costs"),
+            "confidence": "HIGH (1.0 notes)"})
+    return mods, notes
+
 CONFLUX_TAG = "GEM77ElementalConflux"
 
 
@@ -7910,6 +7993,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + gem77_chain_mods, hand_notes + gem77_chain_notes
         gem77_conflux_mods, gem77_conflux_notes = elemental_conflux_more_10(self.build)  # (R10 GEM77, line 1233)
         hand_mods, hand_notes = hand_mods + gem77_conflux_mods, hand_notes + gem77_conflux_notes
+        gem77_conv_mods, gem77_conv_notes = converted_gems_10(self.build)  # (R10 GEM77, lines 1209 / 1250 / 1281)
+        hand_mods, hand_notes = hand_mods + gem77_conv_mods, hand_notes + gem77_conv_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
         hand_mods, hand_notes = hand_mods + staff_mods, hand_notes + staff_notes
         peak_mods, peak_notes = self.pinnacle_of_power(skills, main)  # (MECHC52: PINNACLE_OF_POWER's note)

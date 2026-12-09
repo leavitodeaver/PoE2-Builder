@@ -308,3 +308,27 @@ def test_elemental_conflux_1_0_numbers(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.elemental_conflux_10(entry, {stat: 12.0}) == {stat: 12.0}
     assert assumptions.elemental_conflux_more_10(_ChainBuild(groups, rows)) == ([], [])
+
+
+def test_imported_penetration_supports_score_as_elemental_penetration_in_1_0(monkeypatch):
+    """AUDIT66 A66-7, 1.0.0 lines 1209 / 1250 / 1251 / 1281: existing Fire / Cold / Lightning Penetration copies become
+    Elemental Penetration (30% of every Elemental Resistance, poe2db 1.0): each supported skill's three Penetrations are
+    brought to 30; Fire Penetration II's ignore-Fire flag stays (labelled); deleted gems get a row; 0.5 keeps all."""
+    from builder.search import assumptions
+
+    groups = [{"index": 0, "enabled": True, "gems": [{"name": "Spark"}, {"name": "Lightning Penetration"},
+                                                     {"name": "Volatility"}]},
+              {"index": 1, "enabled": True, "gems": [{"name": "Fireball"}, {"name": "Fire Penetration II"}]},
+              {"index": 2, "enabled": True, "gems": [{"name": "Ice Nova"}]}]
+    rows = [{"group": 0, "name": "Spark", "supportStats": {"base_reduce_enemy_lightning_resistance_%": 30}},
+            {"group": 1, "name": "Fireball", "supportStats": {assumptions.PENETRATION_IGNORE: 1}},
+            {"group": 2, "name": "Ice Nova", "supportStats": {}}]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = assumptions.converted_gems_10(_ChainBuild(groups, rows))
+    # (Spark: Fire + Cold, its Lightning already 30; Fireball: Cold + Lightning, its ignore-Fire flag kept)
+    assert sorted((m["name"], m["value"], m.get("skill") or str(m)) [:2] for m in mods) == [
+        ("ColdPenetration", 30.0), ("ColdPenetration", 30.0), ("FirePenetration", 30.0), ("LightningPenetration", 30.0)]
+    assert "labelled OVERCOUNT" in notes[0]["value"] and "1.0.0 lines 1209" in notes[0]["basis"]
+    assert notes[1]["value"] == "Volatility"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.converted_gems_10(_ChainBuild(groups, rows)) == ([], [])
