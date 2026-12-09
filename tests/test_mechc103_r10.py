@@ -223,7 +223,7 @@ def test_totem_costs_are_paid_each_use_in_1_0(monkeypatch):
              "TotemPlacementSpeed": 0.5}
     mods, rows = recovery.totem_cost_10(stats, "Shockwave Totem")
     assert len(mods) == 1 and mods[0]["name"] == "ManaCost" and mods[0]["skill"] == "Shockwave Totem"
-    assert mods[0]["value"] == pytest.approx(100 * (120.0 / 10.0 - 1))  # (20 x 2 x 3 = 120/s, not 10)
+    assert mods[0]["value"] == pytest.approx(100 * (130.0 / 10.0 - 1))  # (20 x 2 x 3 = 120/s + the 10/s placements: A66-21)
     assert recovery.totem_cost_10({**stats, "TotemPlacementSpeed": 0.0}, "Spark") == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.totem_cost_10(stats, "Shockwave Totem") == ([], [])
