@@ -48,10 +48,11 @@
   confidence: theory
   notes: >-
     The stat (14 = 1.4 m, PoB other.lua ParryPlayer / ShieldBlockPlayer constantStats; no stat description) lengthens
-    the skill's own melee strike's reach. On Parry: the tool never scores the retaliation as damage (models.parry_plan:
-    "the retaliation's own damage ... aren't counted"), so its reach changes no number. Raise Shield's copy is read by
-    model-read-cov58-raise-shield-bash-reach (its Shield Bash), left to that entry. GAP (named): the retaliation's damage itself (an UNDERCOUNT, the parry
-    plan's own note).
+    the skill's own melee strike's reach. On Parry: the retaliation sweeps the enemy whose Hit it just parried (Melee
+    parries within 1 m, Projectiles within 1.5 m: R31-12), already inside 1 m + 1.4 m, so its reach changes no number. Raise Shield's copy is read by
+    model-read-cov58-raise-shield-bash-reach (its Shield Bash), left to that entry. The retaliation's damage itself is
+    counted since COV78 (model-cov78-parry-retaliation), taken as reaching the boss it parried: this reach still moves
+    no number.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ParryPlayer, ShieldBlockPlayer)", "builder/search/models.py (parry_plan)"]
   test_in_game: "Not needed."
   status: proposed

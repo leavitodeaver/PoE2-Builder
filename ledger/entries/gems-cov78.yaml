@@ -55,3 +55,25 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua:5926"]
   test_in_game: "Optional: Explosive Concoction on an Ignited boss with and without Ignite, the damage log's Mini Flask hits (one a throw)."
   status: proposed
+
+- id: model-cov78-parry-retaliation
+  title: "Parry's retaliation sweep scored: the parry plan's successful Parries a second x PoB's Parry average hit (an UNDERCOUNT before)*"
+  kind: model
+  model: parry_retaliation
+  skill: [Parry]
+  confidence: MEDIUM-LOW
+  notes: >-
+    COV78 (the manager 9 Dec 00:43; COV78-V5's gap, named by parry_plan's note and gem-covp2-parry-raise-shield-strike-
+    reach). Parry: "Blocking the Hit and retaliating with a quick sweep that leaves enemies off balance" (ActiveSkills,
+    PoB other.lua ParryPlayer: an Attack, baseMultiplier 0.65, off-hand Physical per 5 shield Evasion, always hits, an
+    area). The parry plan charged its 0.75 s as time lost and scored no damage for it. Now assumptions.parry_retaliation
+    adds models.parry_retaliation: ParryPlan.parries (one telegraphed hit every PARRY_EVERY 5 s, the user's 11 Nov
+    cadence, less those ending in a Heavy Stun) x the Parry group's useRates AverageHit x hit chance, as added DPS; PoB's
+    own Parry entry in Full DPS taken off (cut_entries) so it counts once. Read without the 50% more Parried it applies
+    (which comes first: UNVERIFIED, the lower reading). Not counted: the sweep weighed in whether the plan parries (an
+    UNDERCOUNT where it would tip it); Refutation (not a Parry, R30-8). (checked: Parry's description and stat set in
+    PoB other.lua and the game's ActiveSkills; no other source of the sweep.)
+  sources: ["builder/search/models.py (parry_retaliation, parry_plan)", "builder/search/assumptions.py (parry_retaliation)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ParryPlayer)"]
+  test_in_game: "Optional: a buckler build parrying a boss: the sweep's damage in the log, one per parry."
+  status: proposed

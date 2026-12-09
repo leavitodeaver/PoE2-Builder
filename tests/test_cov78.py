@@ -88,3 +88,10 @@ def test_mini_flask_at_the_ignited_boss():
     assert models.mini_flask_mods(flask, 20, 0.0)[0] == [] and "never Ignited" in models.mini_flask_mods(flask, 20, 0.0)[1][0]["basis"]
     assert models.mini_flask_mods(Skill("Spark", 1, spell=True), 20, 1.0) == ([], [])
     assert models.MINI_FLASK_MULTIPLIERS[1] == (0.70, 0.50)
+
+
+def test_parry_retaliation_adds_the_sweep_per_successful_parry():
+    dps, notes = models.parry_retaliation(0.2, 1000.0, 100.0)
+    assert abs(dps - 200.0) < 1e-9 and notes[0]["entry"] == models.PARRY_RETALIATION_ENTRY
+    assert models.parry_retaliation(0.0, 1000.0) == (0.0, [])
+    assert abs(models.parry_retaliation(0.2, 1000.0, 50.0)[0] - 100.0) < 1e-9

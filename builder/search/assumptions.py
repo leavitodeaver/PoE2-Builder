@@ -4994,6 +4994,31 @@ def full_life_cannot_evade(build: Build, main: str | None, line_texts: list[str]
     return models.full_life_cannot_evade_more(line_texts, share, how, groups)
 
 
+def parry_retaliation(build: Build, found: list[models.Skill], main: models.Skill, stats: dict, eats: bool,
+                      stun: tuple, refute: tuple, payoff: float, keep: float) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Parry's retaliation sweep (COV78, models.parry_retaliation): the parry plan's successful
+    Parries a second x the Parry skill's useRates AverageHit x hit chance, in the first enabled group holding Parry; its
+    note carries "entry_cut" for PoB's own Parry entry in Full DPS (counted once)."""
+    plan = models.parry_plan(found, stats, main.attack, eats, stun, refute, payoff, keep)
+    if plan.parries <= 0:
+        return 0.0, []
+    group = next((g for g in build.groups() if g.get("enabled") is not False
+                  and any(s["name"] == "Parry" for s in g.get("skills") or [])), None)
+    if group is None:
+        return 0.0, []
+    position = next(i for i, s in enumerate(group["skills"], start=1) if s["name"] == "Parry")
+    row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
+    dps, notes = models.parry_retaliation(plan.parries, models.number(row.get("AverageHit")),
+                                          models.number(row.get("HitChance", 100) or 100))
+    if dps > 0 and notes:
+        entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
+        own = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
+                  if e.get("name") == "Parry")
+        if own > 0:
+            notes[0]["entry_cut"] = {"Parry": own}
+    return dps, notes
+
+
 def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Eonyr's Thunder's Voltaic Fulmination (GEM26's models.voltaic_fulmination_model): in the
     first enabled group holding the explosion, its useRates row (AverageHit, cooldown), the boss preset's add kills
@@ -9111,6 +9136,13 @@ class Assumptions:
                                                              "_distance": parry_metres}, main, parry_eats,
                                                      parry_stun, refute_stun, parried_payoff, parry_keep)
         hand_mods, hand_notes = hand_mods + parry_mods, hand_notes + parry_notes
+        if main is not None and any(s.name == "Parry" for s in found):  # (COV78: the retaliation's sweep, an UNDERCOUNT)
+            sweep, sweep_notes = parry_retaliation(build, found, main, {**stats, "_texts": texts}, parry_eats,
+                                                   parry_stun, refute_stun, parried_payoff, parry_keep)
+            hand_mods += [models.added_input("ParryRetaliation", sweep)] if sweep > 0 else []
+            hand_notes += sweep_notes
+            for note in sweep_notes:
+                self.cut_entries(note.pop("entry_cut", None) or {})
         if any(models.LIONEYE.search(t.strip()) for t in texts):  # (MECHB37: Lioneye's Glare's Repeats out of Presence)
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")
             bow = "Bow" in set((build.ctx.gems.get(name) or {}).get("weaponTypes") or []) if name else False

@@ -29312,8 +29312,9 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                        f"of the time: each parry costs its {PARRY_ACTION:g} s retaliation ({lost:.0%} of the main skill's "
                        f"time) and leaves the boss Parried {lasting:g} s from the parry, taken as half-way through "
                        f"the retaliation (LOW), so {share:.0%} of the main skill's hits land on a Parried boss (the play "
-                       "guide shows the DPS while Parried and while not; the retaliation's own damage, attack speed "
-                       "aren't counted, LOW; the Parried seconds PoB's with the build's duration modifiers where read)"
+                       "guide shows the DPS while Parried and while not; the retaliation's damage is added apart, "
+                       "COV78's parry_retaliation; attack speed isn't counted, LOW; the Parried seconds PoB's with the "
+                       "build's duration modifiers where read)"
                        + (f"; Heavy Stun from parrying: {stunned:.0%} of parries ({stun[1]}), {stun_lost:.1f} s more lost a "
                           "parry and that parry's Parried window spent stunned" if stunned > 0 else
                           f"; Heavy Stun from parrying: none ({stun[1]})" if stun[1] else ""))))
@@ -29370,6 +29371,32 @@ def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: 
         return line_mods, notes
     return [{**line("1% more Attack and Cast Speed", -100 * plan.lost, skill=main.name),
                PLAYER_TIME_KEY: "Parry"}] + line_mods, notes
+
+
+# Parry's retaliation damage (COV78, the manager 9 Dec 00:43; parry_plan's own note "the retaliation's own damage ...
+# aren't counted", an UNDERCOUNT). The game (ActiveSkills / PoB other.lua ParryPlayer): "Blocking the Hit and retaliating
+# with a quick sweep": an Attack (baseMultiplier 0.65, off-hand added Physical per 5 shield Evasion, global_always_hit,
+# is_area_damage), shown by PoB as an average hit (base_skill_show_average_damage_instead_of_dps). Counted: the plan's
+# successful Parries a second (ParryPlan.parries: its telegraphed hits less those ending in a Heavy Stun) x PoB's
+# AverageHit for the Parry skill (its useRates row) x its hit chance, as added DPS. Read as hitting without the 50% more
+# it applies (Parried lands with the sweep: the lower reading, UNVERIFIED which comes first). Refutation isn't a Parry
+# (R30-8): none. Not weighed in whether the plan parries (an UNDERCOUNT where it would tip it, said). PoB's own Parry
+# entry in Full DPS, if any, is taken off (Assumptions.cut_entries), so it counts once.
+PARRY_RETALIATION_ENTRY = "model-cov78-parry-retaliation"
+
+
+def parry_retaliation(parries: float, hit: float, chance: float = 100.0) -> tuple[float, list[dict]]:
+    """(added DPS, notes): the retaliation's sweep once a successful Parry (see above)."""
+    per = max(number(parries), 0.0)
+    each = max(number(hit), 0.0) * min(max(number(chance) or 100.0, 0.0), 100.0) / 100
+    if per <= 0 or each <= 0:
+        return 0.0, []
+    dps = per * each
+    return dps, [{"label": "Parry's retaliation sweep*", "value": f"{dps:,.0f} DPS", "confidence": "MEDIUM-LOW",
+                  "entry": PARRY_RETALIATION_ENTRY,
+                  "basis": (f"{per:.3f} successful Parries a second (the parry plan's telegraphed hits) x {each:,.0f} a "
+                            "sweep (PoB's Parry average hit x its hit chance), without the 50% more it applies (LOW); "
+                            "not weighed in whether to parry")}]
 
 
 # Lines that read the parry plan (MECH87; MECH85's tranche, the catalog's parry-blind entry; PoB ignores both, ModCache
