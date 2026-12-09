@@ -11997,7 +11997,8 @@ def meteor_rate_model(main: Skill | None, sets: list[dict], uptime: float | None
                       f"{METEOR_EVERY - 1} of {METEOR_EVERY} {small} ({small_hit:,.0f}) and 1 {large} ({large_hit:,.0f}): "
                       f"{active:,.0f} DPS while {buff} is up"
                       + (f", up {up:.0%} of the fight ({uptime_how})" if uptime is not None
-                         else f"; {buff}'s duration isn't known (UNVERIFIED): taken as always up, as PoB")
+                         else f"; {buff}'s duration: none (RESEARCH101 R101-99, MEDIUM-LOW: no duration stat; 'Cannot be cast if already "
+                           "active'): always up, as PoB")
                       + f": {dps:,.0f} DPS against PoB's {scored} set at its own timing ({rows[scored][0]:,.0f})"),
             "play": (f"Keep {buff} up: its meteors fall {rate:.1f} times a second on the boss. "
                      f"PoB's {scored} set: x1.000; the game's meteor mix" + (" and uptime" if uptime is not None else "")

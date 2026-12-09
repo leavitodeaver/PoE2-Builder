@@ -21996,8 +21996,8 @@ class Assumptions:
         other than the main skill's: models.meteor_rate_model (GEM12) reads the main skill only, so PoB's per-set timing
         (Starfall's Small Star every 0.3 s and never a Large Star, or its Large Star every 2 s; the Meteors at the attack
         rate) stood for a side group. The same model is run on the side group's own sets (setRates) and the same
-        uptime (Walking Calamity's from its Glory; The Stars Answer's always up, its duration UNVERIFIED as the main
-        skill's note says); the change against PoB's set goes in as added DPS (above PoB's) or as a cut of that group's
+        uptime (Walking Calamity's from its Glory; The Stars Answer's always up: no duration, RESEARCH101 R101-99, MEDIUM-LOW: no duration stat in its rows, 'Cannot
+        be cast if already active'; as the main skill's note says); the change against PoB's set goes in as added DPS (above PoB's) or as a cut of that group's
         own entry (Assumptions.cut_entries). (added DPS, notes)."""
         build = self.build
         if getattr(build, "objective", None) is None or not getattr(build.objective, "full", False):
