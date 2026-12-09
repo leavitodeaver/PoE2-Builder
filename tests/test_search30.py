@@ -51,7 +51,11 @@ def test_the_tag_widens_only_that_items_pool_and_marks_its_affixes(ctx):
     marked = [a for a in wide if a.influence]
     assert marked and all(a.influence == "marksman" for a in marked)
     assert any("Projectile Skills" in line for a in marked for line in a.lines)
-    assert {a.id for a in wide if not a.influence} == {a.id for a in plain}  # (the base's own pool is unchanged)
+    # (the base's own pool is unchanged; TRAIN171: under 1.0 a base row may sit under an influence row of its own group,
+    # as 1.0's glove crit rows (ITEMS1 AFFIX_NEW_TAG_10, line 1506) under MarksmanInfluenceCriticalHitChance3)
+    taken = {(a.group, a.type) for a in marked}
+    assert {a.id for a in wide if not a.influence} <= {a.id for a in plain}
+    assert all((a.group, a.type) in taken for a in plain if a.id not in {w.id for w in wide})
     assert pools.pool(gloves) is plain  # (cached apart)
     # the widened pool's odds share the spawn weight with the influence affixes (a Chaos Orb's chance)
     ordinary = next(a for a in plain if a.odds > 0)
