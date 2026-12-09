@@ -52,3 +52,8 @@ def test_cadiro_diamond_arrows_crit_chance_is_lucky_in_1_0(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     old = models.cadiro_model([CADIRO], stats, bow, {"Attack", "Projectile"}, {"Bow"})[0][0]["scale"]
     assert old == pytest.approx(100 * (5 / 6 + (1 / 6) * 200 / average - 1), abs=0.01) and old > mods[0]["scale"]
+    # the build's crit chance already Lucky (PoB's CritChance holds it): the Diamond's Lucky adds nothing more
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    both = models.cadiro_model([CADIRO, "Your Critical Hit Chance is Lucky"], stats, bow, {"Attack", "Projectile"}, {"Bow"})
+    plain = 5 / 6 + (1 / 6) * (100 * 0.8 + 200 * 0.2) / average  # = 1: a Diamond arrow is then any arrow
+    assert both[0] == [] or both[0][0]["scale"] == pytest.approx(100 * (plain - 1), abs=0.01)

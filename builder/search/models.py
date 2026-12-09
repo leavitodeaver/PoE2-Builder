@@ -32962,6 +32962,10 @@ def mirror_return_model(main: Skill | None, return_more: float, mirror_more: flo
 #   a ..." line's wording (CADIRO_ARROWS) is UNVERIFIED until the 1.0 Mods export; the notes (lines 387-388) change only
 #   the Crescendo and Diamond lines.
 CADIRO_DIAMOND_SHARE = 1 / 6
+# (R10) the build's own "Your Critical Hit Chance is Lucky" (PoB's CritChanceLucky flag, ModParser 3804; its CritChance
+# already holds the luck, and Lucky doesn't stack): the Diamond arrow's Lucky then adds nothing. Its conditional forms
+# ("... while on Low Life" / "while Focused") are not read here (a GAP: a possible small overcount while they hold).
+BUILD_CRIT_LUCKY = re.compile(r"(?:^|\s)Your Critical Hit Chance is Lucky\s*$", re.I)
 CADIRO_FIELDS = [*(f"MainHand.{t}HitAverage" for t in DAMAGE_TYPES), *(f"MainHand.{t}CritAverage" for t in DAMAGE_TYPES),
                  "MainHand.CritChance"]
 
@@ -32990,16 +32994,19 @@ def cadiro_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
         return [], [{"label": "Cadiro's Gambit's arrow kinds", "value": 0, "confidence": "LOW",
                      "basis": "PoB gave no crit average above the average hit for the main skill, so the Diamond "
                               f"Arrows add nothing here; {others}"}]
-    if rules10.on():  # (R10 MECHBC1; 1.0.0 line 388: Lucky crit chance, see CADIRO_LUCKY_10)
-        lucky = 1 - (1 - chance) ** 2
+    if rules10.on():  # (R10 MECHBC1; 1.0.0 line 388: Lucky crit chance, see the comment above CADIRO_DIAMOND_SHARE)
+        already = any(BUILD_CRIT_LUCKY.search(t) for t in texts)  # (PoB's CritChanceLucky: c is Lucky already)
+        lucky = chance if already else 1 - (1 - chance) ** 2
         factor = 1 - CADIRO_DIAMOND_SHARE + CADIRO_DIAMOND_SHARE * (hit * (1 - lucky) + crit * lucky) / average
         if factor <= 1:
             return [], [{"label": "Cadiro's Gambit's arrow kinds", "value": 0, "confidence": "LOW",
-                         "basis": f"no crit chance on the main skill, so a Diamond Arrow's Lucky crit chance adds "
-                                  f"nothing (1.0); {others}"}]
+                         "basis": f"no crit chance on the main skill, or the build's crit chance is Lucky already "
+                                  f"(Lucky doesn't stack), so a Diamond Arrow's Lucky crit chance adds nothing (1.0); "
+                                  f"{others}"}]
         label, how = ("Cadiro's Gambit: Diamond Arrows' crit chance is Lucky*",
                       f"whose Critical Hit chance is Lucky in 1.0 (1.0.0 line 388; previously every hit crit): "
-                      f"{chance:.0%} -> 1 - (1 - c)^2 = {lucky:.0%}, so its hit averages {crit:.4g} (PoB's crit "
+                      + (f"the build's crit chance is Lucky already (PoB's {chance:.0%} has it; Lucky doesn't stack), so"
+                         if already else f"{chance:.0%} -> 1 - (1 - c)^2 = {lucky:.0%}, so") + f" its hit averages {crit:.4g} (PoB's crit "
                       f"average) at {lucky:.0%} and {hit:.4g} otherwise, against the average {average:.4g}")
     else:
         factor = 1 - CADIRO_DIAMOND_SHARE + CADIRO_DIAMOND_SHARE * crit / average
