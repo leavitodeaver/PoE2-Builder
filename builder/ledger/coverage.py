@@ -1626,9 +1626,14 @@ def granted_skill_rows(tables: Path | None) -> list[dict]:
                 seen.add((granted[index]["Id"], grantor))
                 skill = active[granted[index]["ActiveSkill"]] if granted[index].get("ActiveSkill") is not None else {}
                 name = skill.get("DisplayedName") or granted[index]["Id"]
-                if "{0}" in name and node:  # a djinn Command's "Command: {0}": the granting notable names it
-                    name = node
-                dnt = any(str(t).lstrip().startswith("[DNT") for t in (name, skill.get("Description"))) or "[DNT" in grantor
+                gem_base = bases[gems[gem]["BaseItemType"]]["Name"]
+                if "{0}" in name:  # a Command's "Command: {0}": the skill gem's own name (Navira's Well; Unleash Hell!'s
+                    name = gem_base  # Supporting Fire, as PoB's tree text "Grants Skill: Supporting Fire")
+                # [DNT] on the skill's name or text, the granting base, or the skill gem itself (Lightless Stalker's gem
+                # "[DNT] Lightless Stalker"; the project's live.json: deprecated, no source; poe2db Lightless_Stalker, 9 Dec
+                # 2026: no granting item or drop source, its child skills "[DNT] Dark Visions" / "[DNT] Haunting Chain")
+                dnt = (any(str(t).lstrip().startswith("[DNT") for t in (name, skill.get("Description"), gem_base))
+                       or "[DNT" in grantor)
                 item = kind in ("base item", "unique mod")
                 out.append({"skill": granted[index]["Id"], "name": name, "grantor": grantor, "kind": kind, "dnt": dnt,
                             "line": f"Grants Skill: Level (1-20) {name}" if item else f"Grants Skill: {name}",
@@ -2340,8 +2345,9 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
     tool_names = {g.get("name") for g in tool_gems()}
     for row in granted_skill_rows(tables):
         if row["dnt"]:
-            status, entry, reason = "unreachable", None, ("the game marks it [DNT] (its ActiveSkills name / text or "
-                                                          "the granting base's name; GEM64's rule: never live)")
+            status, entry, reason = "unreachable", None, ("the game marks it [DNT] (its ActiveSkills name / text, "
+                                                          "the granting base's name or its skill gem's base name; "
+                                                          "GEM64's rule: never live)")
         elif row["name"] in tool_names:
             status, entry, reason = "pob", None, "the bridge adds it to PoB (builder/data/tool_gems.json, COV35)"
         elif cache.get(template(row["line"])):

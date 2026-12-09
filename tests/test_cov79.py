@@ -83,9 +83,9 @@ def test_granted_skill_rows_find_the_skills_pob_lacks():
     from builder.ledger.coverage import GRANT_ASCENDANCIES, game_tables_dir, granted_skill_rows
     rows = {r["skill"]: r for r in granted_skill_rows(game_tables_dir())}
     assert rows["LightlessStalkerPlayer"]["line"] == "Grants Skill: Level (1-20) Lightless Stalker"
-    assert rows["LightlessStalkerPlayer"]["reach"] == 1.0 and not rows["LightlessStalkerPlayer"]["dnt"]
+    assert rows["LightlessStalkerPlayer"]["reach"] == 1.0 and rows["LightlessStalkerPlayer"]["dnt"]  # its gem: [DNT]
     assert rows["HazardousHoldoutPlayer"]["dnt"]  # Kinetic Bash: its own text opens "[DNT]"
-    assert rows["CommandDeathFromAbovePlayer"]["line"] == "Grants Skill: Unleash Hell!"
+    assert rows["CommandDeathFromAbovePlayer"]["line"] == "Grants Skill: Supporting Fire"  # PoB's own tree text
     assert rows["CommandDeathFromAbovePlayer"]["reach"] == 1 / GRANT_ASCENDANCIES
     assert "HeraldOfAshPlayer" not in rows  # PoB has the gem itself
 
