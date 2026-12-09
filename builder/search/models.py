@@ -16826,6 +16826,21 @@ def shield_wall_model(main: Skill | None, scored: str | None, sets: list[dict], 
 EARTHQUAKE_THERE_RADIUS = 1.5  # (metres: MECHD9's survey estimate, used only without PoB's radius)
 EARTHQUAKE, EARTHQUAKE_SET = "Earthquake", "Aftershock"
 EARTHQUAKE_ENTRY = "model-gem38-earthquake-patch-limit"
+# 1.0 (R10 MECHBB1; 1.0.0 line 954: "No longer has 100% increased magnitude of Jagged Ground it creates. The delay before
+# Earthquake's Jagged Ground erupts is now a detonation time rather than a skill effect duration. Earthquake is no longer
+# restricted from creating Jagged Ground on top of an existing patch"). The fuse is the detonation time: PoB's
+# DetonationTime for the skill where it gives one (the build's Detonation Time lines), else the 0.5 delay's 4 s
+# (skill_jagged_ground_base_duration_ms 4000: the 1.0 base, UNVERIFIED, provisional until the 11 Dec export), never the
+# Jagged Ground duration lines (MECH-A's JAGGED_GROUND_SECONDS: 1.0's Jagged Ground I 8 s must not reach it) nor
+# Overabundance's less duration; the "patches can't overlap" row goes (they may now stack at one spot, so the Limit /
+# fuse cap holds there too). The 100% magnitude: the bridge's mute already takes PoB's Damage MORE out (moot in 1.0
+# data). Its attack time change (100% of base, + 0.2 s Added Attack Time) is the Added Attack Time row's (852).
+EARTHQUAKE_FUSE_1_0 = 4.0
+
+
+def earthquake_fuse_1_0(detonation: float = 0.0) -> float:
+    """1.0's eruption delay: PoB's DetonationTime where read, else EARTHQUAKE_FUSE_1_0 (see above)."""
+    return detonation if detonation > 0 else EARTHQUAKE_FUSE_1_0
 
 
 def earthquake_aftershock_radius(radius: float, texts: list[str], yourself: bool) -> tuple[float, str]:
@@ -16874,14 +16889,16 @@ def earthquake_limit_model(main: Skill | None, scored: str | None, speed: float,
                   f"after {fuse:g} s and at most {limit:g} can be active, so at most {cap:.2f} Aftershocks a second"
                   + (f" (Overabundance's less duration on the fuse: R56-6, MEDIUM). If the fuse stays {seconds:g} s: "
                      f"x{min(1.0, limit / seconds / speed):.3f}" if shorter else "")
-                  + f". All at one spot (patches can't overlap): {1 / fuse:.2f} a second, "
-                  f"x{min(1.0, 1 / fuse / speed):.3f}"
+                  + ("; 1.0: a detonation time (1.0.0 line 954), patches may overlap" if rules10.on() else
+                     f". All at one spot (patches can't overlap): {1 / fuse:.2f} a second, "
+                     f"x{min(1.0, 1 / fuse / speed):.3f}")
                   + (f". Each erupts {fuse:g} s after it was placed on the boss, so it hits only if the boss is still in "
                      f"its area: {stay:.0%} ({stay_how}; GEM47, MECHD9's reader rule, LOW): x{capped:.3f} x {stay:.2f}. "
                      f"Rows: the boss standing still x{capped:.3f}; every move its mean length "
                      f"x{capped * stay_fixed:.3f}" if there is not None else "")),
-        "play": (f"Place Earthquake's patches side by side at the boss: a patch can't go on an existing one, and only "
-                 f"{limit:g} can be up. This build: {min(speed, cap):.2f} Aftershocks a second; attacking faster than "
+        "play": ((f"Slam Earthquake at the boss: only {limit:g} patches can be up. This build:" if rules10.on() else
+                  f"Place Earthquake's patches side by side at the boss: a patch can't go on an existing one, and only "
+                  f"{limit:g} can be up. This build:") + f" {min(speed, cap):.2f} Aftershocks a second; attacking faster than "
                  f"{cap:.2f} a second adds no Aftershocks.")}]
 
 

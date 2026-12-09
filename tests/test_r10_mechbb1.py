@@ -307,3 +307,21 @@ def test_1021_twister_05(rules05):
     stats = {"Duration": 3.0, "ProjectileCount": 50.0, "ProjectileSpeedMod": 1.0, "AreaOfEffectRadiusMetres": 0.5}
     assert "at most 5" in recovery.twister_hits(stats, 1.0)[2]
 
+# ---- 1.0.0 line 954: Earthquake's eruption delay is a detonation time ----
+
+def test_954_the_fuse_is_the_detonation_time(rules10):
+    assert models.earthquake_fuse_1_0(0.0) == models.EARTHQUAKE_FUSE_1_0 == 4.0
+    assert models.earthquake_fuse_1_0(3.0) == 3.0
+    from builder.search.models import Skill
+
+    eq = Skill(models.EARTHQUAKE, 1, attack=True)
+    mods, notes = models.earthquake_limit_model(eq, models.EARTHQUAKE_SET, 3.0, 6.0, 4.0, None)
+    assert mods[0]["value"] == pytest.approx(100 * (1.5 / 3.0 - 1)) and "954" in notes[0]["basis"]
+    assert "can't overlap" not in notes[0]["basis"]
+
+
+def test_954_05_keeps_the_overlap_row(rules05):
+    from builder.search.models import Skill
+
+    eq = Skill(models.EARTHQUAKE, 1, attack=True)
+    assert "can't overlap" in models.earthquake_limit_model(eq, models.EARTHQUAKE_SET, 3.0, 6.0, 4.0, None)[1][0]["basis"]

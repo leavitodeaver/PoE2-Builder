@@ -19478,8 +19478,13 @@ class Assumptions:
 
     def earthquake_patches(self, group: dict, texts: list[str]) -> tuple[float, float, float | None]:
         """(GEM38, models.earthquake_limit_model) (Limit, patch seconds, the fuse with Overabundance's less duration, R56-6)
-        from the bridge's Limit and conditions' Jagged Ground duration lines."""
+        from the bridge's Limit and conditions' Jagged Ground duration lines. 1.0 (R10 MECHBB1, line 954): the delay is a
+        detonation time, so neither the Jagged Ground duration lines nor Overabundance's less duration move it:
+        models.earthquake_fuse_1_0 (the row's "fuse unchanged" is then the headline; no shorter fuse)."""
         limit, _ = self.limit_and_duration(group, 0.0, 0.0)
+        if rules10.on():
+            rows = self.build.call("useRates", indices=[group["index"]])["rates"] if group else []
+            return limit, models.earthquake_fuse_1_0(number((rows or [{}])[0].get("detonationTime"))), None
         gems = {g["name"] for g in group.get("gems") or [] if g.get("enabled", True)}
         inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                   for t in texts if (m := conditions_mod.JAGGED_DURATION_LINE.search(t)))
