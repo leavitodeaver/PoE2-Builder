@@ -1505,7 +1505,7 @@ def test_barbs_on_a_side_melee_group_reads_that_skills_own_hits(engine, monkeypa
     belt = chr(10).join(["Rarity: RARE", "Probe Cord", "Heavy Belt", "15 to 25 Physical Thorns damage"])
     build.call("equip", slot="Belt", raw=belt, fields=["FullDPS"])
     seen = {}
-    monkeypatch.setattr(models, "thorns_model", lambda rate, texts, stats, main, barbs=None, full_broken=None: seen.update(barbs=barbs) or (0.0, []))
+    monkeypatch.setattr(models, "thorns_model", lambda rate, texts, stats, main, barbs=None, full_broken=None, overrides=None: seen.update(barbs=barbs) or (0.0, []))
     skill = next(sk for sk in map(models.Skill.of, build.call("activeSkills")["skills"])
                  if sk.name == "Boneshatter" and sk.group != idx)  # (the main group's, not the side copy)
     thorns(build, skill, {"_boss": models.THORNS_WORST, "HitChance": 87.0}, [])  # (87: the main skill's hit chance)
