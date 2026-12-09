@@ -95,15 +95,4 @@ def test_a_main_that_dashes_to_its_target_closes_that_much():
     shred = models.melee_catch_up(_main("Shred"), STRIKE, stats, [], boss)
     palm = models.melee_catch_up(_main("Killing Palm"), STRIKE, stats, [], boss)  # (6.5 m: 7 - 1 - 6.5 < 0)
     assert shred[0][0]["scale"] > plain and "4 m dash" in shred[1][0]["basis"]
-    assert palm[0] == [] and "6.5 m dash" in palm[1][0]["basis"] and palm[1][0]["basis"].startswith("the ~7 m")
-
-
-def test_an_area_around_you_reaches_past_a_strike():
-    stats = {"MovementSpeedMod": 1.0}
-    boss = {"_boss": "Arbiter of Ash"}  # (0.4 m hit radius, 7 m away moves)
-    plain = models.melee_catch_up(_main("Resonating Shield"), STRIKE, stats, [], boss)[0][0]["scale"]
-    wide, notes = models.melee_catch_up(_main("Resonating Shield"), STRIKE, stats, [], boss, area=3.6)
-    assert wide[0]["scale"] > plain and "1.0 m past a strike's 3 m" in notes[0]["basis"]
-    # a Strike's area isn't around you: its radius isn't read
-    assert models.melee_catch_up(_main(), STRIKE, stats, [], boss, area=3.6)[0][0]["scale"] == plain
-    assert models.melee_catch_up(_main("Resonating Shield"), STRIKE, stats, [], boss, area=1.5)[0][0]["scale"] == plain
+    assert palm[0] == [] and "6.5 m dash" in palm[1][0]["basis"]

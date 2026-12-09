@@ -630,7 +630,7 @@ def _relocations(stats: dict | None = None, reading: str = "headline", gain: boo
 # direction-melee-r97.md, from MECHD9's video tallies scratch/mechd9/video_mv1-8.md). Most relocations in melee fights
 # end at or near the player (gap-closers, follows, 1-3 m shifts round a player who stands); the AWAY ones (ending 3-4 m+
 # from a player who stood) leave a melee player out of reach until the player closes or the boss comes back by itself.
-# RELOCATE_AWAY: (the share of the tallied moves that go away, the metres such a move goes (R97-1's m), the boss's
+# RELOCATE_AWAY: (the share of the tallied moves that go away, the metres such a move ends from the player, the boss's
 # own return in seconds (None: none seen, the player's close alone), confidence, source). UNVERIFIED presets (no melee
 # footage) take the worst case's headline share (the Arbiter of Ash's 0.10, R97-1's rule), the King its named Teleport
 # Flee's lean (one of its four Dashes and the Flee go away: ~25-35%, LOW).
