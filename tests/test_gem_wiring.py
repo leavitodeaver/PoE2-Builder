@@ -85,7 +85,14 @@ def test_broken_stance_adds_damage_only_with_vaulting_impact_and_a_dazed_boss(en
     dps, notes = broken_stance(build, skill)
     print("PROBE", dps, notes)
     assert dps > 0 and notes[0]["confidence"] == "LOW" and "Dazed 40% of the fight" in notes[0]["basis"]
-    assert "next 10 hits" in notes[0]["basis"]  # (its hit limit read from the gem: 10 at quality 0)
+    import re
+
+    from builder import rules10
+
+    # (its hit limit read from the gem: 10 at quality 0; TRAIN171: under 1.0 MECH146 e1f7da171 ends it with the Daze's 8 s
+    # too, so the hits are min(10, 8 s x the hit rate): line 884)
+    hits = re.search(r"next (\d+(?:\.\d+)?) hits", notes[0]["basis"])
+    assert hits and (float(hits.group(1)) <= 10 if rules10.on() else hits.group(1) == "10")
     # (GEM22: the main skill's hits at its share of the fight, assumptions.main_time_share)
     build.objective.press_busy = 0.5
     try:

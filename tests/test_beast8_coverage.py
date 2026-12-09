@@ -36,7 +36,12 @@ def test_primal_bounty_says_the_empowerment_never_lapses_and_moves_nothing():
     main = models.Skill(name="Rapid Shot", group=1)
     texts = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3"]
     mods, notes = models.primal_bounty_model(main, {"Projectile"}, texts, uses=3.0, projectiles=1.0)
-    assert mods == [] and notes and "8 s" in notes[0]["basis"] and "none lapses" in notes[0]["basis"]
+    from builder import rules10
+
+    # (TRAIN171) under 1.0 MECHB118 adds the Empowered uses' Extra Cold (1.0.0 line 739): that line alone; 0.5 moves nothing
+    cold = [m for m in mods if m.get("line") == "Gain 1% of Damage as Extra Cold Damage"]
+    assert (len(cold) == 1 and len(mods) == 1) if rules10.on() else mods == []
+    assert notes and "8 s" in notes[0]["basis"] and "none lapses" in notes[0]["basis"]
     assert models.PRIMAL_TIMER == 8.0
 
 

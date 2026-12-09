@@ -132,5 +132,10 @@ def test_whispers_of_the_damned_cries_on_its_cooldown_and_feeds_the_main_attack(
     mods, notes = whispers.whispers_model(build, SimpleNamespace(name="Viper Strike"), stats)
     assert len(mods) == 1 and mods[0]["name"] == "DamageGainAsChaos", notes
     # one cry every 6 s, 2 Empowered Attacks a cry (a Unique's 20 Power), over Viper Strike's uses a second
-    share = min(1.0, (1 / 6) * 2 / stats["Speed"])
+    # (TRAIN171) under 1.0 MECH148 b9f9f6a19 times a single-use cry as its cast + its cooldown (1.0.0 line 854)
+    from builder.search import conditions
+
+    cry = next(r for r in engine.call("useRates", indices=[whispers._group(build)["index"]])["rates"]
+                if r.get("name") == "Whispers of the Damned")
+    share = min(1.0, (1 / conditions.cooldown_cycle_10(cry)) * 2 / stats["Speed"])
     assert mods[0]["value"] == pytest.approx(42 * share, rel=0.02)
