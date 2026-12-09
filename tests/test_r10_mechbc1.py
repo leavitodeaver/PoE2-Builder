@@ -263,3 +263,27 @@ def test_elemental_discharge_keeps_its_0_5_hit_as_a_labelled_low_stand_in_in_1_0
     assert dps == pytest.approx(old) and dps > 0
     assert notes[0]["confidence"] == "LOW" and old_notes[0]["confidence"] == "MEDIUM"
     assert "1.0.0 line 1234" in notes[0]["basis"] and "1.0.0" not in old_notes[0]["basis"]
+
+
+def test_his_foul_emergence_casts_in_2_4_s_with_no_added_time_in_1_0(monkeypatch):
+    """1.0.0 line 524: His Foul Emergence: 2.4 s base cast, no +1 s to Total Cast Time (PoB 0.5 data: 1 s + 1 s). Our
+    models read the 1.0 times (Energy 240, was 300) and PoB gets castTimeOverride 2.4 and TotalCastTime -1; data
+    already at 2.4 s and the 0.5 rules: unchanged."""
+    from builder.search import r10_mechb3
+
+    raw = {"name": "His Foul Emergence", "spell": True, "castTime": 1.0, "totalTimeAdded": 1.0}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    hfe = Skill.of(raw)
+    assert (hfe.cast_time, hfe.total_time_added, hfe.cast_time_10_from) == (2.4, 0.0, (1.0, 1.0))
+    assert models.energy_cost(hfe) == pytest.approx(240.0)
+    mods, notes = r10_mechb3.cast_time_10_mods([hfe, Skill(name="Spark", spell=True)])
+    assert {"kind": "SkillData", "skill": "His Foul Emergence", "key": "castTimeOverride", "value": 2.4} in mods
+    assert [(m["name"], m["type"], m["value"]) for m in mods if m.get("kind") == "Raw"] == [("TotalCastTime", "BASE", -1.0)]
+    assert notes[0]["entry"] == r10_mechb3.CAST_TIME_10_ENTRY
+    # (PoB already applying the -1: the bridge reads +0 s; the same 1.0 times)
+    assert Skill.of({**raw, "totalTimeAdded": 0.0}).total_time_added == 0.0
+    assert Skill.of({**raw, "castTime": 2.4, "totalTimeAdded": 0.0}).cast_time_10_from is None  # (1.0 data)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = Skill.of(raw)
+    assert (old.cast_time, old.total_time_added, old.cast_time_10_from) == (1.0, 1.0, None)
+    assert models.energy_cost(old) == pytest.approx(300.0) and r10_mechb3.cast_time_10_mods([old]) == ([], [])

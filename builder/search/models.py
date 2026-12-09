@@ -372,10 +372,13 @@ class Skill:
     # and own base attack time (ms, bridge baseAttackTime): added_attack_time_1_0's 0.5 tells
     attack_speed_multiplier: float | None = None
     base_attack_time: float | None = None
+    # (R10 MECHBC1) the 0.5 data's (base cast time, +s to Total Cast Time) that CAST_TIME_10 replaced under the 1.0
+    # rules (None: not replaced): r10_mechb3.cast_time_10_mods gives PoB the same 1.0 times
+    cast_time_10_from: tuple[float, float] | None = None
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
-        return cls(raw["name"], raw.get("group"), bool(raw.get("spell")), bool(raw.get("attack")),
+        return cast_time_10(cls(raw["name"], raw.get("group"), bool(raw.get("spell")), bool(raw.get("attack")),
                    bool(raw.get("melee")), bool(raw.get("triggered")), bool(raw.get("energy")),
                    number(raw.get("castTime")), raw.get("cooldown"), number(raw.get("cooldownRecovery")) or 1.0,
                    dict(raw.get("levelStats") or {}), bool(raw.get("wrongWeapon")),
@@ -388,7 +391,32 @@ class Skill:
                    number(raw.get("totemLimitOwn")), bool(raw.get("byTotem")), bool(raw.get("projectileAttack")),
                    number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"),
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
-                   raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"))
+                   raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime")))
+
+
+# Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
+# data's base cast time, the 0.5 data's +s to Total Cast Time, the 1.0 base cast time with no +s). His Foul Emergence
+# (The Unborn Lich; 1.0.0 line 524): "no longer has +1 second to Total Cast Time. It now has 2.4 seconds Base Cast Time
+# (previously 1 second)" (PoB act_int.lua HisFoulEmergencePlayer castTime 1; total_cast_time_+_ms 1000 in its stat set).
+# Applied only while the data still reads the 0.5 times (so the 11 Dec data's own 1.0 times switch it off): our models
+# (energy_seconds: 2.4 s, 240 Energy, was 1 + 2 x 1 = 300) read the 1.0 times; PoB's use rate gets them through
+# r10_mechb3.cast_time_10_mods (castTimeOverride and TotalCastTime BASE minus the old +s). Comet and Lightning Conduit
+# change the same way (1.0.0 lines 933 / 940): MECHBB1's rows, FOR them to add here.
+CAST_TIME_10 = {"His Foul Emergence": (1.0, 1.0, 2.4)}
+
+
+def cast_time_10(skill: Skill) -> Skill:
+    """(R10 MECHBC1) `skill` with CAST_TIME_10's 1.0 base cast time and no +s to Total Cast Time, under the 1.0 rules
+    while PoB's data still reads the 0.5 times (see above); else `skill` unchanged."""
+    row = CAST_TIME_10.get(skill.name)
+    if row is None or not rules10.on() or abs(skill.cast_time - row[0]) > 1e-9:
+        return skill
+    old, added, new = row
+    if skill.total_time_added < added - 1e-9 and skill.total_time_added > 1e-9:
+        return skill  # (the data's +s isn't the 0.5 one: leave it)
+    skill.cast_time_10_from = (old, added)
+    skill.cast_time, skill.total_time_added = new, max(0.0, skill.total_time_added - added)
+    return skill
 
 
 # (MECH93, an OVERCOUNT before; the manager 07:25, MECHC45's list) AT_MAIN_SHARE: the main skill's share of the fight

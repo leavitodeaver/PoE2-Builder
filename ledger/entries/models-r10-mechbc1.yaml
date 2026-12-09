@@ -31,3 +31,19 @@
     keeps 8 s (not counted). Only under the 1.0 rules (rules10.on()).
   sources: ["builder/search/r10_mechb3.py (BURST_NOVA_OLD, burst_nova_model)", "builder/search/assumptions.py (after the Phasing block)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (SupportNovaProjectilesTwoPlayer)"]
   status: proposed
+
+- id: model-r10-mechbc1-cast-time-10
+  title: "His Foul Emergence (The Unborn Lich): 2.4 s base cast time and no +1 s to Total Cast Time in 1.0, over PoB 0.5 data's 1 s + 1 s (its use rate and Energy cost)"
+  kind: model
+  model: cast_time_10_mods
+  stats: ["total_cast_time_+_ms"]
+  skill: ["His Foul Emergence"]
+  confidence: HIGH
+  notes: >-
+    1.0.0 line 524: "The His Foul Emergence Skill no longer has +1 second to Total Cast Time. It now has 2.4 seconds
+    Base Cast Time (previously 1 second)." models.CAST_TIME_10 (read in Skill.of while the data still has 1 s): our
+    models read 2.4 s and no +s (Energy 240, was 300); PoB gets castTimeOverride 2.4 and TotalCastTime BASE -1 on the
+    skill (use rate 1 / (2.4 / speed), was 1 / (1 / speed + 1)). Comet / Lightning Conduit (lines 933 / 940) are
+    MECHBB1's rows and can join the table. Only under the 1.0 rules (rules10.on()).
+  sources: ["builder/search/models.py (CAST_TIME_10, cast_time_10, Skill.of)", "builder/search/r10_mechb3.py (cast_time_10_mods)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (HisFoulEmergencePlayer)"]
+  status: proposed
