@@ -3296,7 +3296,7 @@ def soul_mantle(texts: list[str], deaths: float, deaths_how: str, full: bool = F
 # and the bridge's sourceLines sends every item line on its own). So in PoB the skills still cost Mana or Life.
 # Modelled: maximum Divinity = PoB's MaximumEnergyShield x N% converted x (1 + (increased - 20 x Corrupted items
 # equipped) / 100) (the two read as adding, MEDIUM; Corrupted: PoB's CorruptedItem count, items other than jewels,
-# flasks and charms); regeneration 25% of it a second (HIGH; no player modifier exists, checked by RESEARCH31; Mana /
+# flasks and charms); regeneration 25% of it a second in 0.5, 8% of the base pool in 1.0 (DIVINITY_REGEN_10 below; 0.5: no player modifier exists, checked by RESEARCH31; Mana /
 # Energy Shield recovery read as not refilling it, MEDIUM-LOW). Every Mana and Life cost goes to Divinity 1:1 (MEDIUM):
 # PoB's ManaCost and LifeCost MORE -100 (tag Divinity), so the Mana pool stays full (Archmage, "while on Full Mana"),
 # the sustain floor sees no cost, a Life cost resets no recharge, and the Mana-spent feeds (Arcane Surge, Mana Tempest,
@@ -3311,7 +3311,13 @@ DIVINITY_CONVERT = re.compile(r"^Convert (\d+(?:\.\d+)?)% of maximum Energy Shie
 DIVINITY_INC = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) maximum Divinity$", re.I)
 DIVINITY_PER_CORRUPTED = re.compile(
     r"^(\d+(?:\.\d+)?)% (increased|reduced) maximum Divinity per Corrupted Item Equipped$", re.I)
-DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; HIGH)
+DIVINITY_REGEN = 0.25  # of maximum Divinity a second (KeywordPopups Divinity; HIGH): the 0.5 rules
+# 1.0 (1.0.0 line 437, Immaculate Adherence: "Divinity Regeneration rate is now 8% of Base Divinity (previously 25%)"):
+# 8% a second of BASE Divinity, read as the pool before its increased / reduced modifiers (the Energy Shield converted;
+# the wording rule's "Base X": MEDIUM); the other reading (8% of maximum Divinity) is a row. A pool reduced to nothing
+# (50% reduced per Corrupted item in 1.0) stores no cost: nothing paid. The 1.0 KeywordPopups text replaces this at the
+# 11 Dec export (the 0.5 export says "inherently Regenerates at a rate of 25% per second").
+DIVINITY_REGEN_10 = 0.08
 DIVINITY_TAG = "Divinity"
 DIVINITY_COST_FIELDS = ("ManaPerSecondCost", "LifePerSecondCost")
 DIVINITY_FIELDS = ("MaximumEnergyShield",)
@@ -3352,7 +3358,16 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
     per = sum(_signed(m) for t in lines if (m := DIVINITY_PER_CORRUPTED.match(t)))
     total_inc = inc + per * corrupted
     pool = max(max(max_es, 0.0) * convert / 100 * (1 + total_inc / 100), 0.0)
-    regen = DIVINITY_REGEN * pool
+    from builder import rules10
+
+    base = max(max_es, 0.0) * convert / 100
+    if rules10.on():
+        rate, of = DIVINITY_REGEN_10, "base"
+        regen = DIVINITY_REGEN_10 * base if pool > 0 else 0.0
+        other = DIVINITY_REGEN_10 * pool
+    else:
+        rate, of = DIVINITY_REGEN, "maximum"
+        regen = other = DIVINITY_REGEN * pool
     mana_cost, life_cost = max(mana_cost, 0.0), max(life_cost, 0.0)
     cost = mana_cost + life_cost
     mods = [models.raw_mod("ManaCost", "MORE", -100.0, tag=DIVINITY_TAG),
@@ -3365,7 +3380,12 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
         scale = (f" x (1 {'+' if total_inc >= 0 else '-'} {abs(total_inc):g}%: {inc:+g}% increased"
                  + (f", {per:+g}% x {corrupted} Corrupted item(s)" if per and corrupted else "") + ")")
     pool_how = (f"PoB's {max_es:,.0f} maximum Energy Shield x {convert:g}% converted{scale} = {pool:,.0f} maximum "
-                f"Divinity, regenerating 25% a second = {regen:,.0f}/s")
+                f"Divinity, regenerating {rate:.0%} of {of} Divinity ({base if of == 'base' else pool:,.0f}) a second "
+                f"= {regen:,.0f}/s")
+    if rules10.on():
+        pool_how += (f" (1.0, 1.0.0 line 437: \"8% of Base Divinity\", read as the pool before its increased / reduced "
+                     f"modifiers, MEDIUM; the other reading, 8% of maximum Divinity: {other:,.0f}/s"
+                     + (", and a pool reduced to nothing stores no cost: 0 paid" if pool <= 0 < base else "") + ")")
     if cost <= 0:
         value = f"{pool:,.0f} maximum Divinity; the main skill costs nothing"
     elif paid >= 1.0:

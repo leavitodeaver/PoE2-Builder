@@ -2372,12 +2372,13 @@ def test_soul_mantle_curses_you_at_the_totem_death_rate():
     assert any(m["name"] == "Multiplier:CurseOnSelf" and m["value"] == pytest.approx(5 * up, abs=0.01) for m in per)
 
 
-def test_divinity_pays_the_costs_from_converted_energy_shield_and_holds_the_main_skill():
-    """MECHC39 (R31-3, the manager's ruling): Immaculate Adherence's maximum Divinity = PoB's MaximumEnergyShield x 100%
+def test_divinity_pays_the_costs_from_converted_energy_shield_and_holds_the_main_skill(monkeypatch):
+    """(The 0.5 rules: POE2_RULES=0.5; 1.0's 8% of base Divinity: tests/test_mechc103_r10.py.) MECHC39 (R31-3, the manager's ruling): Immaculate Adherence's maximum Divinity = PoB's MaximumEnergyShield x 100%
     x (1 + (increased - 20 x Corrupted items) / 100), 25% of it a second paying the main skill's Mana + Life costs 1:1;
     PoB's costs zeroed (tagged), the main skill held to the share paid; no line, nothing."""
     from builder.search import recovery
 
+    monkeypatch.setenv("POE2_RULES", "0.5")
     lines = ["Cannot have Energy Shield", "Convert 100% of maximum Energy Shield to maximum Divinity",
              "50% increased maximum Divinity", "20% reduced maximum Divinity per Corrupted Item Equipped",
              "Skills Cost Divinity instead of Mana or Life"]
