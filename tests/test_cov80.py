@@ -155,4 +155,4 @@ def test_small_innate_stats_are_ruled_with_their_evidence():
         status, _, _, why = INNATE_RULINGS[stat]
         assert status == "ledger" and why.startswith("no effect") and "checked" in why
     assert "12%" in INNATE_RULINGS["start_at_zero_energy_shield"][3]  # (the bounded row)
-    assert INNATE_RULINGS["how_stunning"][0] == "none" and "UNVERIFIED" in INNATE_RULINGS["how_stunning"][3]
+    assert INNATE_RULINGS["how_stunning"][0] == "ledger" and "R101-89" in INNATE_RULINGS["how_stunning"][3]

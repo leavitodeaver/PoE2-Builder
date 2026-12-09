@@ -1501,9 +1501,13 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
         "every carrier SETS it to 0 (checked: all 30 rows, Minions.lua: the Ancestral Spirits, the Bear, the Wolves, "
         "Manifest Weapon, ...): their use time is NOT their animation's length but the skill's own attack / cast time, "
         "which is what PoB uses"),
-    "how_stunning": ("none", "behaviour", None, "a stun bonus on the minion's hits (75)? its meaning UNVERIFIED: no stat "
-        "description in any .csd, in no Mods row, not in the base .ot files of the export, not read by PoB (checked: "
-        "COV80); a RESEARCH question" + _OPEN),
+    "how_stunning": ("ledger", "behaviour", None,
+        "no effect on the tool's numbers (LOW-MEDIUM, best judgment, RE-CHECK at 1.0; RESEARCH101 R101-89): it tunes how "
+        "the monster ITSELF reacts when Heavy Stunned (Stats.json row 17192, added beside 17193 base_heavy_stun_duration_ms; "
+        "both carriers, the Man o' War and Tallwalker Kin, pair it with their own set_base_heavy_stun_duration_ms), and the "
+        "boss's stuns on your minions are read nowhere (checked: no .csd description, no Mods row, PoB doesn't read it, the "
+        "only how_ stat in Stats.json). Row (UNVERIFIED): a 75% modifier on its own hits' stun buildup, which could move only "
+        "stun-gated lines through that spectre's hits, never damage"),
     "base_heavy_stun_duration_ms": ("ledger", "behaviour", None,
         "no effect on the tool's numbers: it is how long the monster ITSELF stays Heavy Stunned (Monster.ot sets "
         "base_heavy_stun_duration_ms = 2000 on every monster, bossbase.ot set_base_heavy_stun_duration_ms = 4000 for "
