@@ -1764,9 +1764,11 @@ def test_twister_hits_rise_with_the_number_of_twisters_and_never_pass_the_cap(mo
     assert recovery.twister_hits({**huge, "Duration": 6.0}, 1.0)[0] <= 10.0  # (k = floor(6 / 0.66) + 1 = 10)
 
 
-def test_sprinting_counts_0_in_the_headline_and_a_play_row_only_with_sprint_lines():
+def test_sprinting_counts_0_in_the_headline_and_a_play_row_only_with_sprint_lines(monkeypatch):
     """MECHC34 (RESEARCH26 R26-22): no sprint line, no row; Unwavering Stance, 0; otherwise the headline stays 0 and the
-    row sprints 6 m after each boss reposition at 3.7 m/s x (MovementSpeedMod + (50 + sprint increases) / 100)."""
+    row sprints 6 m after each boss reposition at 3.7 m/s x (MovementSpeedMod + (50 + sprint increases) / 100).
+    (The 0.5 rules: Unwavering Stance's 0.5 line; 1.0's: tests/test_mechc103_r10.py.)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.sprint_row(["10% increased maximum Life"], {}, "The Bodach") is None
     guard = ("When you stop Sprinting, gain Guard equal to 4% of maximum Life per second spent Sprinting, up to a maximum "
              "of 20%, for 4 seconds")

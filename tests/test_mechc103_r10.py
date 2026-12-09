@@ -279,3 +279,15 @@ def test_pain_attunement_1_0_more_damage_after_hits_on_low_life(monkeypatch):
     assert any(m["name"] == "Damage" for m in counted)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.pain_attunement_10(old, {"Life": 1000.0, "LifeUnreserved": 300.0}) == ([], [])
+
+
+def test_unwavering_stance_1_0_lets_you_sprint_at_half_the_bonus(monkeypatch):
+    """1.0.0 line 834: "Cannot Dodge Roll or Sprint" is gone; "Sprint bonus is halved" (50% -> 25%)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    lines = ["25% increased Evasion Rating while Sprinting"]
+    full = recovery.sprint_row(lines, {"MovementSpeedMod": 1.0}, "Xesht, We That Are One")
+    half = recovery.sprint_row(lines + ["Cannot Dodge Roll or Sprint"], {"MovementSpeedMod": 1.0}, "Xesht, We That Are One")
+    assert "can't sprint" not in half["value"] and half != full
+    assert "can't sprint" in recovery.sprint_row(lines + ["You cannot Sprint"], {}, "The Bodach")["value"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "can't sprint" in recovery.sprint_row(lines + ["Cannot Dodge Roll or Sprint"], {}, "The Bodach")["value"]

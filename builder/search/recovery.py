@@ -2430,7 +2430,26 @@ def twister_hits(stats: dict, boss_radius: float, boss: dict | None = None) -> t
 # Slows lines aren't parsed; `git grep -i sprint builder engine`: nothing read them before this; second source: the patch
 # notes 0.3.0 / 0.3.0c / 0.4.0 / 0.5.0 sprint entries and PoB's ModRunes.lua rows, which match the game text.)
 SPRINT_LINE = re.compile(r"\bSprint(?:ing|ed)?\b", re.I)
-CANNOT_SPRINT = re.compile(r"^(?:You cannot Sprint|Cannot Dodge Roll or Sprint)$", re.I)
+CANNOT_SPRINT_05 = re.compile(r"^(?:You cannot Sprint|Cannot Dodge Roll or Sprint)$", re.I)
+# (MECHC103, R10, 1.0.0 line 834) Unwavering Stance reworked: "Cannot be Light Stunned", "Hits you take while Sprinting
+# build up 35% Heavy Stun instead of Heavily Stunning" and "Sprint bonus is halved": its 0.5 "Cannot Dodge Roll or
+# Sprint" is gone, so under 1.0 only "You cannot Sprint" blocks the sprint row, and the keystone (its 0.5 line in
+# today's tree data, or 1.0's "Sprint bonus is halved") halves the sprint's own 50% (UNSTANCE_SPRINT_SHARE; the
+# Heavy Stun build-up while sprinting is a defence row's matter, not read: the headline holds 0 sprint time).
+CANNOT_SPRINT_10 = re.compile(r"^You cannot Sprint$", re.I)
+UNSTANCE_LINE = re.compile(r"^(?:Cannot Dodge Roll or Sprint|Sprint bonus is halved)$", re.I)
+UNSTANCE_SPRINT_SHARE = 0.5  # (1.0.0 line 834: "Sprint bonus is halved")
+
+
+class _CannotSprint:
+    """CANNOT_SPRINT by the rules switch (the note above)."""
+
+    def match(self, text, *args):
+        from builder import rules10
+        return (CANNOT_SPRINT_10 if rules10.on() else CANNOT_SPRINT_05).match(text, *args)
+
+
+CANNOT_SPRINT = _CannotSprint()
 SPRINT_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% increased Movement Speed while Sprinting$", re.I)
 SPRINT_EVASION = re.compile(r"^(\d+(?:\.\d+)?)% increased Evasion Rating while Sprinting$", re.I)
 SPRINT_GUARD = re.compile(r"^When you stop Sprinting, gain Guard equal to (\d+(?:\.\d+)?)% of maximum Life per second "
@@ -2472,7 +2491,10 @@ def sprint_row(texts: list[str], stats: dict, boss: str) -> dict | None:
                 "confidence": "HIGH"}
     reps, reps_how = SPRINT_REPOSITIONS.get(boss) or SPRINT_REPOSITIONS["Arbiter of Ash"]
     who = boss if boss in SPRINT_REPOSITIONS else f"{boss} (the Arbiter of Ash's row, the highest)"
-    inc = SPRINT_OWN_INC + sum(float(m.group(1)) for t in lines if (m := SPRINT_SPEED.match(t)))
+    from builder import rules10
+
+    own = SPRINT_OWN_INC * (UNSTANCE_SPRINT_SHARE if rules10.on() and any(UNSTANCE_LINE.match(t) for t in lines) else 1.0)
+    inc = own + sum(float(m.group(1)) for t in lines if (m := SPRINT_SPEED.match(t)))
     speed = SPRINT_BASE_SPEED * ((_num(stats.get("MovementSpeedMod")) or 1.0) + inc / 100)
     # (MECHC96; COVU2's note via the manager: the row ignored every Slow on you) PoB's EffectiveMovementSpeedMod is
     # MovementSpeedMod x ActionSpeedMod (CalcDefence 1930), and ActionSpeedMod carries the boss's Chill on you
