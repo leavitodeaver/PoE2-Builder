@@ -37,11 +37,12 @@ def tool_uniques_for_rules() -> list[dict]:
     "raw_1_0" offers that text in place of "raw" (a unique 1.0 reworked for new drops, existing items unaffected:
     Nebuloch, 1.0.0 line 286-288; a NEW league's character can find only the new text, memory league-obtainable-only),
     so the search, prices and the audit see the 1.0 item. POE2_RULES=0.5 keeps "raw" (0.5 builds, regression tests).
+    An entry with "only_1_0" (a NEW 1.0 unique from its poe2db 1.0 card, PROVISIONAL) is left out under the 0.5 rules.
     An imported item keeps its own text either way (its legacy lines still read by their models)."""
     from builder import rules10
     rows = tool_uniques()
-    if not rules10.on():
-        return rows
+    if not rules10.on():  # ("only_1_0": a NEW 1.0 unique, 1.0.0 lines 125-189: not in 0.5)
+        return [row for row in rows if not row.get("only_1_0")]
     return [{**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row for row in rows]
 
 

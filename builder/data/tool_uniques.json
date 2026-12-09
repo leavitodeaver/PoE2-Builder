@@ -1,5 +1,5 @@
 {
- "_about": "Uniques the game drops that PoB's unique list lacks (COV34; H5-3 part 2). GameData.uniques adds each one whose name PoB doesn't list, in PoB's raw item text, so the search, required uniques, prices and the coverage audit see it. Each entry names its sources. (GEM59, the manager 1 Dec 21:33) An entry with \"replaces\": true REPLACES PoB's unique of that name, whose vendored text is out of date (a changed base, a granted skill or a line it lacks, a line kept on an old variant only). \"stale\": text in PoB's own copy that marks it out of date; tests/test_gem59_uniques.py fails once PoB's export no longer holds it, or (no \"stale\") once PoB's copy carries every line of ours: PoB caught up, drop the entry.",
+ "_about": "Uniques the game drops that PoB's unique list lacks (COV34; H5-3 part 2). GameData.uniques adds each one whose name PoB doesn't list, in PoB's raw item text, so the search, required uniques, prices and the coverage audit see it. Each entry names its sources. (GEM59, the manager 1 Dec 21:33) An entry with \"replaces\": true REPLACES PoB's unique of that name, whose vendored text is out of date (a changed base, a granted skill or a line it lacks, a line kept on an old variant only). \"stale\": text in PoB's own copy that marks it out of date; tests/test_gem59_uniques.py fails once PoB's export no longer holds it, or (no \"stale\") once PoB's copy carries every line of ours: PoB caught up, drop the entry. (COV75, R10) An entry with \"only_1_0\": true is a NEW 1.0 unique (1.0.0 lines 125-189) from its poe2db 1.0 card, offered only under the 1.0 rules (builder/rules10.py); \"raw_1_0\" is a changed unique's 1.0 text for new drops (tool_uniques_for_rules). Both PROVISIONAL until the 11 Dec game files. A new 1.0 unique has no market yet: unpriced, so offered only where the search needs no price (the user's 'no price, no offer' rule).",
  "uniques": [
   {
    "base": "Tethering Bands",
@@ -152,6 +152,102 @@
    "sources_1_0": [
     "1.0.0 patch notes lines 250-252: 'Reworked Unique item: Gloomform. No longer has Creates a Smoke Cloud when Stationary. Now provides 100-150% increased Evasion and Energy Shield (previously 100-150% increased Evasion Rating), this change affects existing versions of this Unique.'",
     "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with the Evasion line reworded as the note says and the Smoke Cloud line dropped; the other lines kept (UNVERIFIED that they stay). Replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Elysium",
+   "base": "Sickle Sword",
+   "type": "One Hand Sword",
+   "key": "Elysium, Sickle Sword",
+   "only_1_0": true,
+   "raw": "Elysium\nSickle Sword\nLevelReq: 27\nImplicits: 0\nGrants Skill: Level 20 Siege of Sands\n25% increased Melee Strike Range with this weapon\nAdds 29 to 41 Physical Damage\n+239 to Accuracy Rating\n14% increased Attack Speed\n23% increased Area of Effect\nGain Sand-Ingrained after using a Skill from Ready Stance\nHits Break 102 Armour\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/Elysium (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line (no ranges)); 1.0.0 patch notes line 142 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the granted Siege of Sands, Sand-Ingrained and Ready Stance (new 1.0 skill / keywords: NEWD's)"
+   ]
+  },
+  {
+   "name": "Hand of Weeping Black",
+   "base": "Rattling Sceptre",
+   "type": "Sceptre",
+   "key": "Hand of Weeping Black, Rattling Sceptre",
+   "only_1_0": true,
+   "raw": "Hand of Weeping Black\nRattling Sceptre\nLevelReq: 26\nImplicits: 0\nHas No Spirit\nAllies in your Presence deal 10 to 14 added Attack Physical Damage\nRaise Zombie does not Consume a Corpse or Power Charge\nTake Physical Damage equal to 20% of your maximum Life plus maximum Energy Shield when you Raise a Zombie\nRaised Zombies are always empowered\nRaised Zombies have infinite Duration\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/Hand_of_Weeping_Black (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's 'Grants Skill' line names no skill and is left out); 1.0.0 patch notes line 150 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the Raise Zombie lines (MECH-B's minions) and the self-damage on Raise"
+   ]
+  },
+  {
+   "name": "Kaom's Roots",
+   "base": "Monument Greaves",
+   "type": "Boots",
+   "key": "Kaom's Roots, Monument Greaves",
+   "only_1_0": true,
+   "raw": "Kaom's Roots\nMonument Greaves\nLevelReq: 54\nImplicits: 0\nGrants Skill: Mountain's Wake\n+302 to maximum Life\nCannot be Knocked Back\nCannot be Light Stunned\nYour speed is unaffected by Slows\nGain 1 Crushing Pressure every 0.25 seconds while stationary, up to a maximum of 10\nConsume 1 Crushing Pressure to Trigger Mountain's Wake every 0.20 seconds while moving\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/Kaoms_Roots (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 154 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the granted Mountain's Wake and its Crushing Pressure trigger (MECH-B's triggers)"
+   ]
+  },
+  {
+   "name": "Siegebreaker",
+   "base": "Ornate Belt",
+   "type": "Belt",
+   "key": "Siegebreaker, Ornate Belt",
+   "only_1_0": true,
+   "raw": "Siegebreaker\nOrnate Belt\nLevelReq: 50\nImplicits: 0\nGrants Skill: Bunkerbuster\nHas (1-3) Charm Slots\n(10-15)% reduced Charm Charges used\n+84 to maximum Life\n+28 to Strength\nMinions have 25% increased maximum Life\nMinions Regenerate 1.2% of maximum Life per second\n-1.5 seconds to Minion Revival timer when you cast Bunkerbuster\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/Siegebreaker (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges where the card shows them, one roll elsewhere); 1.0.0 patch notes line 170 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): the granted Bunkerbuster and the revival line tied to it"
+   ]
+  },
+  {
+   "name": "The Leviathan",
+   "base": "Chieftain Cuirass",
+   "type": "Body Armour",
+   "key": "The Leviathan, Chieftain Cuirass",
+   "only_1_0": true,
+   "raw": "The Leviathan\nChieftain Cuirass\nLevelReq: 50\nImplicits: 0\n230% increased Armour\n+30 to Spirit\n+43% to Fire and Cold Resistances\nGain 1 Leviathan Scale every 4 seconds\nGain 3 Leviathan Scales for each Endurance Charge you consume\nYou have no Lightning Resistance\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/The_Leviathan (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line); 1.0.0 patch notes line 179 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): Leviathan Scales (a new 1.0 buff whose effect the card doesn't show)"
+   ]
+  },
+  {
+   "name": "The Wanderer",
+   "base": "Leather Vest",
+   "type": "Body Armour",
+   "key": "The Wanderer, Leather Vest",
+   "only_1_0": true,
+   "raw": "The Wanderer\nLeather Vest\nImplicits: 0\n+125 to Ailment Threshold\n20% increased Experience gain\n1% reduced Experience gained per 5 Player levels\nIgnore all Movement Penalties from Armour\nYou cannot increase the Rarity of Items found\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/The_Wanderer (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: one roll shown per line; the card's '[Wayfarer]' keyword (no effect text) left out); 1.0.0 patch notes line 183 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): Wayfarer (no text on the card)"
+   ]
+  },
+  {
+   "name": "Winter's Bite",
+   "base": "Glass Shank",
+   "type": "Dagger",
+   "key": "Winter's Bite, Glass Shank",
+   "only_1_0": true,
+   "raw": "Winter's Bite\nGlass Shank\nImplicits: 0\nNo Physical Damage\nAdds (8-10) to (15-18) Cold Damage\nFreezes Enemies that are on Full Life\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/Winters_Bite (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 188 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): 'Freezes Enemies that are on Full Life' (PoB 0.5 has no such line; on a boss: the first hit only)"
+   ]
+  },
+  {
+   "name": "Redbeak",
+   "base": "Shortsword",
+   "type": "One Hand Sword",
+   "key": "Redbeak, Shortsword",
+   "only_1_0": true,
+   "raw": "Redbeak\nShortsword\nImplicits: 0\nAdds (4-6) to (7-10) Physical Damage\n10% increased Attack Speed\nGain 3 Life per enemy killed\n100% increased Attack Damage while on Low Life\n",
+   "sources": [
+    "poe2db https://poe2db.tw/us/Redbeak (fetched 8 Dec 2026, COV75; 'Release Version: Conquerors of Wraeclast', the 1.0 reveal card: ranges shown); 1.0.0 patch notes line 161 ('New Unique items')",
+    "PROVISIONAL (poe2db 1.0, 8 Dec 2026, provisional): replace from the 11 Dec game files. Not counted (PoB 0.5 has no data for them): nothing new (every line is a 0.5 form)"
    ]
   }
  ]

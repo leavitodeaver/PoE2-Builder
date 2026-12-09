@@ -97,3 +97,31 @@ def test_empires_grasp_loses_its_global_physical_line_at_1_0(monkeypatch):
     rows = {r["name"]: r for r in tool_uniques_for_rules()}
     assert "(10-20)% increased Global Physical Damage" in rows["Empire's Grasp"]["raw"]
     assert "Smoke Cloud" in rows["Gloomform"]["raw"]
+
+
+# --- New 1.0 uniques with a poe2db 1.0 card (1.0.0 lines 142-188) ------------------------------------------------------
+NEW_WITH_TEXT = {"Elysium", "Hand of Weeping Black", "Kaom's Roots", "Siegebreaker", "The Leviathan", "The Wanderer",
+                 "Winter's Bite", "Redbeak"}
+
+
+def test_new_1_0_uniques_are_offered_under_1_0_only(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rows = {r["name"]: r for r in tool_uniques_for_rules()}
+    assert NEW_WITH_TEXT <= set(rows)
+    for name in NEW_WITH_TEXT:
+        assert rows[name]["only_1_0"] and rows[name]["raw"].startswith(f"{name}\n{rows[name]['base']}\n")
+        assert "poe2db" in rows[name]["sources"][0] and "PROVISIONAL" in rows[name]["sources"][1]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert not NEW_WITH_TEXT & {r["name"] for r in tool_uniques_for_rules()}
+
+
+def test_new_1_0_uniques_have_bases_pob_knows():
+    from builder.data import GameData
+
+    try:
+        data = GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    bases = {b["name"]: b for b in data.bases}
+    for row in (r for r in tool_uniques() if r.get("only_1_0")):
+        assert row["base"] in bases and bases[row["base"]]["type"] == row["type"], row["name"]
