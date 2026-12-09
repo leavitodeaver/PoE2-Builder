@@ -657,7 +657,7 @@ def test_the_adorned_raises_corrupted_magic_jewels_in_a_real_trial(search, data,
     versions = jewels.adorned_versions()
     assert versions and all("Variant" not in v.raw for v in versions)
     assert {int(m.group(1)) for v in versions for m in [re.search(r"(\d+)% increased Effect of Jewel Socket", v.raw)]} \
-        == set(module.ADORNED_ROLLS)
+        == set(module.adorned_rolls())
     before = build.score
     assert jewels.adorned_trial(clock.now() + 600)
     held = {slot: o for slot, o in build.equipped.items() if slot.startswith("Jewel ") and o is not None}

@@ -278,6 +278,16 @@ RADIUS_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_CRAFT", "0") == "1"  # (JEWEL3
 # priced as a 2-mod jewel by the rare model + one Vaal Orb (when priced), x ADORNED_TRIES (LOW)
 ADORNED = "The Adorned"
 ADORNED_ROLLS = {100: 20.0, 130: 60.0}
+# (R10 TREE1; 1.0.0 line 503, a WRONG-OFFER fix) 1.0: "13-127% Increased Effect of Jewel Socket Passive Skills Containing
+# Corrupted Magic Jewels (previously 0-150%)", so 130% can't roll: the top offer is the perfect 127%. Prices are the 0.5 trade
+# floors (100%+: 20 div; 130%+: 60 div for the top roll), PROVISIONAL until the 1.0 market (Conquerors trade, 11 Dec); a
+# 100% roll is a rarer roll in 1.0 (100 of 13-127, was of 0-150), so its floor may run higher (UNVERIFIED)
+ADORNED_ROLLS_10 = {100: 20.0, 127: 60.0}
+
+
+def adorned_rolls() -> dict[int, float]:
+    """(R10 TREE1, 1.0.0 line 503) The Adorned's offered rolls -> their price floors (div) under the active rules."""
+    return ADORNED_ROLLS_10 if rules10.on() else ADORNED_ROLLS
 ADORNED_TRIES = 2.0
 ADORNED_JEWEL = os.environ.get("POE2_SEARCH_ADORNED", "0") == "1"  # (JEWEL3) adorned_trial; OFF until gated
 MAGIC_JEWEL = {"Prefix": 1, "Suffix": 1}
@@ -1619,7 +1629,7 @@ class Jewels:
     # The Adorned (JEWEL3) --------------------------------------------------------------------------
 
     def adorned_versions(self) -> list[ItemOption]:
-        """The Adorned at each offered roll (ADORNED_ROLLS), its Current version's lines with the roll written in."""
+        """The Adorned at each offered roll (adorned_rolls()), its Current version's lines with the roll written in."""
         found = next((o for o in self.ctx.item_options.get("Jewel", []) if o.unique and o.name == ADORNED), None)
         if found is None or ADORNED in {o.name for o in self.build.equipped.values() if o is not None}:
             return []
@@ -1629,13 +1639,15 @@ class Jewels:
             raw = compact(with_variants(found.raw, variants, (variants.usable[-1],) * len(variants.slots)),
                           (variants.usable[-1],) * len(variants.slots))
         out = []
-        for roll, floor in ADORNED_ROLLS.items():
+        for roll, floor in adorned_rolls().items():
             text = ADORNED_RANGE.sub(f"{roll}% increased Effect of Jewel Socket Passive Skills", raw)
             if text == raw:
                 continue
             price = None if self.ctx.ssf else max(found.price or 0.0, floor)
             out.append(dataclasses.replace(found, raw=text, price=price, price_note=(
-                f"rolled {roll}%: the trade floor for {roll}%+ ({floor:g} div, R52-4, 23 Nov 2026; MEDIUM-LOW)")))
+                f"rolled {roll}%: the trade floor for {roll}%+ ({floor:g} div, R52-4, 23 Nov 2026; MEDIUM-LOW)"
+                if not rules10.on() else f"rolled {roll}% (1.0: 13-127%): {floor:g} div, the 0.5 trade floor for "
+                f"{'130' if roll == 127 else roll}%+ (R52-4, 23 Nov 2026), provisional until the 1.0 market")))
         return out
 
     def magic_jewel(self, slot: str, deadline: float) -> ItemOption | None:

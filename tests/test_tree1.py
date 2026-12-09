@@ -63,3 +63,12 @@ def test_1_0_small_passive_penalty_is_a_quarter_of_the_small_passives_and_never_
     read = fake({"held": 90.0, "dropped": 100.0, "nothing": 60.0})  # (a PoB that reads the line: already scored)
     assert module.Jewels.small_passive_penalty(read, "Jewel 1", raw) == 0.0
     assert module.Jewels.small_passive_penalty(ignored, "Jewel 1", raw.replace("\n" + line, "")) == 0.0
+
+
+def test_1_0_the_adorned_rolls_stop_at_127(monkeypatch):
+    """(1.0.0 line 503, WRONG-OFFER) The Adorned's magic-jewel line rolls 13-127% in 1.0 (was 0-150%): no 130% offer; the
+    top offer is 127%. 0.5 rules keep 100 / 130."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert set(module.adorned_rolls()) == {100, 127} and max(module.adorned_rolls()) <= 127
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert set(module.adorned_rolls()) == {100, 130}
