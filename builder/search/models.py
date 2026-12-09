@@ -31916,6 +31916,7 @@ def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | No
             out["refund"] = min(1.0, out["refund"] + float(m.group(1)) / 100)
         elif m := GLORY_MARK.search(t):
             out["mark"] += float(m.group(1)) / 100
+    out["store"], out["store_how"] = r10_mechc2.glory_store([t.strip() for t in texts])  # (R10 MECHCB1: line 625)
     return out
 
 
@@ -32042,20 +32043,22 @@ def glory_start(name: str, cost: float, needed: float, lines: dict, banner: bool
     # (BANK2: the Glory held while mapping: the skill's whole cost where the build gains Glory at all (its steady income,
     # enemy-driven on the map's packs, or a timed source), the player holding the last fill for the boss (a play: the play
     # guide's row); else 0. Through the boss's own arrival gap, the worst case its harshest)
-    start = bank.fight_start(bank.GLORY, cost, tuple(timed), full=cost if (steady > 0 or timed) else 0.0, stats=stats)
+    store = cost * lines.get("store", 1.0)  # (R10 MECHCB1, 1.0.0 line 625: r10_mechc2.glory_store, Whoever Pays Best)
+    start = bank.fight_start(bank.GLORY, store, tuple(timed), full=store if (steady > 0 or timed) else 0.0, stats=stats)
     if fight <= 0:
         return 0.0, (f"Glory banked at the fight's start not read: no fight length yet; at the boss: "
                      f"{start.value / needed:.2f} more uses a fight")
     # (the off-field gaps: GLORY_GAPS' note)
     level = min(cost, needed) / 2 * min(1.0, max(0.0, steady) * fight)  # (GLORY_GAPS' note: the bank when it leaves)
-    gap, gap_how = (bank.gap_change(bank.GLORY, level, cost, bank.off_gaps(stats, fight), tuple(timed)) if GLORY_GAPS
+    gap, gap_how = (bank.gap_change(bank.GLORY, level, store, bank.off_gaps(stats, fight), tuple(timed)) if GLORY_GAPS
                     else (0.0, ""))
     worst = name_worst(stats)
     if worst and gap > 0:  # (the worst case takes each effect at its worst: a gain in a gap is a help, so none)
         gap, gap_how = 0.0, gap_how + " (the worst case: no gap read, a gap here helps)"
     more = (start.value + gap) / needed / fight  # (a gap's decay can take uses away: below 0)
     return more, (f"the bank at the fight's start: {start.value:.0f} Glory = {start.value / needed:.2f} more uses over "
-                  f"the {fight:.1f} s on the field ({start.how}; {GLORY_START_MAX_NOTE}); row, nothing carried in: "
+                  f"the {fight:.1f} s on the field ({start.how}; {GLORY_START_MAX_NOTE}"
+                  + (f"; {lines['store_how']}" if lines.get("store_how") else "") + "); row, nothing carried in: "
                   f"{start.empty / needed:.2f} more uses a fight ({start.empty / needed / fight:.4f}/s)"
                   + (f"; the boss's off-field gaps, a half-filled bank in each (MEDIUM-LOW): {gap:+.1f} Glory "
                      f"({gap_how})" if gap_how else ""))
@@ -32209,7 +32212,7 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             extra.append(f"+{lines['presence']:g}/s from the boss in your Presence ("
                          + (stats.get("_boss_presence_how") or "kept in it: a play note, LOW") + ")")
         if marked > 0:  # (MECHC26, H3-4: Quipolatl's Thesis)
-            gain = marked / glory_kinds * lines["mark"] * cost
+            gain = marked / glory_kinds * lines["mark"] * cost * lines.get("store", 1.0)  # (R10 MECHCB1: line 625)
             glory += gain
             gain_events += marked / glory_kinds
             extra.append(f"+{gain:.2f}/s from Mark Activations ({marked_how}: {marked:.3f}/s, {lines['mark']:.0%} of its "

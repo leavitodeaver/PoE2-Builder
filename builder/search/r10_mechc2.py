@@ -281,6 +281,31 @@ def banner_metres(old: float) -> float:
     return BANNER_METRES_10 if rules10.on() else old
 
 
+# ---- Whoever Pays Best: double maximum Glory -----------------------------------------------------------------------------
+# 1.0.0 line 625: "The Whoever Pays Best Ascendancy Passive Skill now grants Skills can store up to double their maximum
+# Glory. It no longer grants There is no Limit to the number of Banners you can place". Read (best judgment, RE-CHECK at
+# 1.0): each Glory skill's bank holds 2x its maximum Glory, and its use still needs 1x (the "maximum Glory" a use requires
+# is unchanged, so a skill used "at maximum Glory" still fires at 1x; row: the maximum itself doubles, so a use needs 2x
+# and the store is 1 use, as 0.5). Where it moves the score (models.glory_start / glory_plan): the bank carried in to the
+# boss and through its off-field gaps holds up to 2 uses (was 1), and "generates N% of its maximum Glory when your Marks
+# Activate" gives N% of the doubled store. Its tell until the 1.0 tree is in: the node's 0.5 line "There is no Limit on
+# the number of Banners you can place" (unlimited_banners_allowed: only Whoever Pays Best carries it, checked:
+# conditions.BANNER_UNLIMITED's note, PassiveSkills and Mods), or its 1.0 line itself. 0.5: no change (1x).
+GLORY_STORE_10 = 2.0  # (1.0.0 line 625: "double their maximum Glory")
+GLORY_STORE_LINE = re.compile(r"skills can store up to double their maximum glory", re.I)
+GLORY_STORE_TELL_05 = re.compile(r"there is no limit on the number of banners you can place", re.I)  # (the node's 0.5 line)
+
+
+def glory_store(texts) -> tuple[float, str]:
+    """(how many times its maximum Glory a skill's bank holds, how): 2 under 1.0 with Whoever Pays Best (the note above),
+    else 1."""
+    if rules10.on() and any(GLORY_STORE_LINE.search(t) or GLORY_STORE_TELL_05.search(t) for t in texts):
+        return GLORY_STORE_10, ("Whoever Pays Best: skills store up to double their maximum Glory (1.0.0 line 625; "
+                                "best judgment, RE-CHECK at 1.0: a use still needs 1x; row, the maximum itself doubled: "
+                                "no gain)")
+    return 1.0, ""
+
+
 def banner_limit_10() -> tuple[float, str] | None:
     """(the limit, how) under 1.0 (1 per type: no shared cut), None under 0.5."""
     if rules10.on():

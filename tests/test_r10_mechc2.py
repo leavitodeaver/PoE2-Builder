@@ -438,3 +438,27 @@ def test_evidence_fields_keep_every_field_beside_str():
     for field in ("Str", "MaximumRage", "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance",
                   "enemySkillTime"):
         assert field in EVIDENCE_FIELDS
+
+
+WPB_05 = "There is no Limit on the number of Banners you can place"
+WPB_10 = "Skills can store up to double their maximum Glory"
+
+
+def test_whoever_pays_best_doubles_the_glory_store_in_1_0(rules10):
+    """1.0.0 line 625: Whoever Pays Best's skills store up to double their maximum Glory (best judgment, RE-CHECK at 1.0:
+    a use still needs 1x). Its tell: the 1.0 line, or the node's 0.5 no-limit line until the 1.0 tree is in."""
+    from builder.search import models
+    assert models.glory_lines([WPB_10])["store"] == 2.0 and models.glory_lines([WPB_05])["store"] == 2.0
+    assert models.glory_lines([])["store"] == 1.0
+    king = {"_fight_on": 40.0, "_boss": "The King in the Mists"}
+    one, _ = models.glory_start("Hammer of the Gods", 20.0, 20.0, {"flat": 2.5, "banner_flat": 0.0}, False, king)
+    two, how = models.glory_start("Hammer of the Gods", 20.0, 20.0,
+                                  {"flat": 2.5, "banner_flat": 0.0, **dict(zip(("store", "store_how"),
+                                                                               r10_mechc2.glory_store([WPB_10])))},
+                                  False, king)
+    assert two > one and "line 625" in how  # (up to 2 uses carried in, was 1)
+
+
+def test_whoever_pays_best_store_is_0_5s_1x(rules05):
+    from builder.search import models
+    assert models.glory_lines([WPB_10, WPB_05])["store"] == 1.0
