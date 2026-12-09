@@ -20919,7 +20919,8 @@ def crushing_fear_adds_row(kills: float, uses: float, strike_hit: float, how: st
 # main totem skill's Totem Limit when it keeps its totems up (MEDIUM); which type each summon makes isn't in the game
 # text ("an Ancestral Spirit Minion": UNVERIFIED; MECHD26 9 Dec: AncestralSpiritsPlayer's stat set holds no type or
 # random-choice stat, and the patch notes (0.2.0 181-185, 0.3.0 197-206, 1.0.0 605-609) name all four types' changes
-# but no choice rule: still open), taken as the mean of the four (LOW); counted as an added source (fixed
+# but no choice rule; RESEARCH102 R102-4, MEDIUM: random among the four a summon, R101-36), taken as the mean of the
+# four (MEDIUM); counted as an added source (fixed
 # at the resolve, like Thorns), PoB's own one-Turtle entry taken out of Full DPS. Not counted (labelled): spirits from
 # side totem skills (an undercount), the Turtle's Paua Shell Aura (defences) and the Warhorn's buffs.
 ANCESTRAL_SPIRITS = "Ancestral Spirits"
