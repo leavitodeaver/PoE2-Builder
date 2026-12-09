@@ -25988,6 +25988,14 @@ EMBER_VOLLEYS = 2  # one ember a volley reaches one boss (RESEARCH29 R29-3)
 BLADE_SPREAD, BLADE_RADIUS = 3.0, 1.0  # m: blades within 3 m, each eruption 1 m (RESEARCH29 R29-3)
 JUDGMENT_STAGES, JUDGMENT_PER_STAGE, JUDGMENT_STAGE_SECONDS = 4, 1.25, 0.5  # 4 stages, +125% more each after the first
 DECEPTION_PER, DECEPTION_CAP, DECEPTION_CLONE, DECEPTION_USES = 0.5, 3.0, 4.0, 3  # +50% a use, at most +300%, 4 s, 3 uses
+# (MECH149; COVU8 via the manager 6 Dec 04:53, MECH143's one-rule list; an OVERCOUNT for a moving boss) The clone stays
+# where the last use's blast was aimed and explodes only at the NEXT use (RESEARCH95 R95-7 / R98-6), so its explosion
+# lands that use's spacing later (the period when uses come within the clone's life, else DECEPTION_SPACING x its life):
+# it hits only with the boss still within its area, bosses.still_there(DECEPTION_CLONE_RADIUS, that delay). The radius:
+# the clone set's active_skill_base_area_of_effect_radius 25 (2.5 m; PoB minion.lua ExplosiveTeleportSandDjinn "Hidden",
+# game 26650308 set 7391), the base (the minion's area mods not read: LOW, the lower reading). The clone's own -50% cast
+# (explosive_teleport_clone_cast_speed_+%_final: a short further delay, its base unknown) is not added (LOW, the higher).
+DECEPTION_CLONE_RADIUS = 2.5
 BRAND_DETONATION, BRAND_LIMIT = 3.0, 3  # base_skill_detonation_time 3000, living_bomb_base_number_of_bombs_allowed 3
 GRANTS_SKILL = re.compile(r"^Grants Skill: (.+)$", re.I)
 # (R10 MECHBC1, 1.0.0 line 781) "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to
@@ -26273,6 +26281,12 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
             period = cooldown / share  # (the djinn's time can space its uses past the clone's life)
             seq, seq_how = deception_factor(period)
             booms = clone_explosions(period)
+            # (MECH149: the boss still within the clone's area when it explodes, at the next use)
+            wait = period if period <= DECEPTION_CLONE else DECEPTION_SPACING * DECEPTION_CLONE
+            stay, stay_how = (bosses.still_there(boss, DECEPTION_CLONE_RADIUS, wait) if boss is not None and clone > 0
+                              else (1.0, ""))
+            clone_still = clone
+            clone = clone * stay
             # (MECH104: a chain's first use has neither the bonus nor an explosion, so they are weighed together)
             each = blast + clone * (deception_chain(period)[2] / seq if period > DECEPTION_CLONE else booms)
             factor = seq
@@ -26289,7 +26303,11 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
                         f"{(blast + clone * booms) * bunched / max(period, 0.1):,.1f} DPS")
             spaced += DECEPTION_RUNS
             how = (f"its blast {blast:,.0f} + the clone's explosion {clone:,.0f} (PoB's \"Hidden\" set) x {booms:.2f} a use "
-                   f"(a use while the last clone lives explodes it: RESEARCH29 R29-3, HIGH), both {seq_how}")
+                   f"(a use while the last clone lives explodes it: RESEARCH29 R29-3, HIGH)"
+                   + (f", x{stay:.3f} the boss still within the clone's {DECEPTION_CLONE_RADIUS:g} m when it explodes "
+                      f"{wait:.2f} s after it was left ({stay_how}; the boss standing still: "
+                      f"{clone_still:,.0f})" if stay < 1 - 1e-9 else "")
+                   + f", both {seq_how}")
             more = (f"; the sequence bonus on the blast only: "
                     f"{(blast * seq + clone * booms) / max(period, 0.1):,.1f} DPS before the cast cost"
                     + ("" if clone > 0 else "; PoB gave the clone's set no hit (0, labelled)") + rows)

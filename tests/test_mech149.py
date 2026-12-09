@@ -106,3 +106,21 @@ def test_voltaic_fulmination_cut_by_the_boss_still_inside():
     assert cut == pytest.approx(base * 0.98)
     assert "x0.980 the boss still inside" in notes[0]["basis"]
     assert models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5, stay=(1.0, "still"))[0] == pytest.approx(base)
+
+
+# ---- COVU8 / one-rule: Kelari's Deception's clone explodes where it was left, at the next use (an OVERCOUNT) ----
+def test_deception_clone_blast_needs_the_boss_still_there():
+    from builder.search import bosses, models
+    command = next(c for c in models.DJINN_COMMANDS if c.name == "Kelari's Deception")
+    hits = {1: {"AverageDamage": 100.0, "Cooldown": 1.0}, 2: {"AverageDamage": 1000.0, "Cooldown": 1.0}}
+    boss = {"_boss": bosses.DEFAULT}
+    still_dps, _, still_notes, _ = models.djinn_commands_model([(command, hits)], 0.0)
+    dps, _, notes, _ = models.djinn_commands_model([(command, hits)], 0.0, boss=boss)
+    stay = bosses.still_there(boss, models.DECEPTION_CLONE_RADIUS, 1.0)[0]
+    assert models.DECEPTION_CLONE_RADIUS == 2.5
+    if stay < 1:
+        assert dps < still_dps and "still within the clone's 2.5 m" in notes[0]["basis"]
+        # (only the clone's part is cut: the blast keeps its own)
+        assert dps / still_dps == pytest.approx((100.0 + 1000.0 * stay) / 1100.0, rel=1e-6)
+    else:
+        assert dps == pytest.approx(still_dps)
