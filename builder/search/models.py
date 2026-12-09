@@ -38734,7 +38734,8 @@ TOAD_SECONDS, TOAD_SECONDS_ROW = 1.2, 1.1
 # at the boss in them. Headline (MEDIUM-LOW): explosions x that count (at least 1), the Limit with the build's Limit
 # sources (curse_areas, GEM43). A curse cast by hand stays one area (a second costs a cast each duration: the row
 # before), and a curse triggered by minion deaths too (its areas land at the dying minion: UNVERIFIED that they stack
-# on the boss). (checked: the only other reader of the count is doom_blast_model, which reads it unchanged.)
+# on the boss). (checked, grep of curse_areas / CURSE_AREAS over builder/search: the other readers, doom_blast_model
+# and annihilation_model (Hayoxi's), are unchanged.)
 TOAD_AREAS_WHY = "a triggered curse's areas kept up: min(Limit, its rate x duration), each its own 4 toads (COV77)"
 
 
