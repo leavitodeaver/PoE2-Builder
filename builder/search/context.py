@@ -229,6 +229,8 @@ CRAFTED_BASES: dict[str, str] = {"Grasping Mail": "60 Breach Rings at the Genesi
 # Lines 269-270: "Infernoclasp ... Has been renamed to Molten Tenet, and can once again be obtained": the old name stays
 # gone; the 1.0 data's "Molten Tenet" is a new name GONE_UNIQUES never holds (builder/preview/uniques.json has it now).
 BACK_IN_10 = {"Thunderstep": "Thunderous Impact"}
+# (TRAIN171: ITEMS1's GONE_GEMS_10 / rules10_on copy dropped here: gems' GONE_GEMS_10 above is the one removed-gems list and
+# already holds Refutation, AUDIT66 A66-40 / TRAIN_BINDINGS 23:23)
 
 
 def gone_unique(name: str, raw: str | None) -> bool:
