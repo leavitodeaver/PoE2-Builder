@@ -12757,7 +12757,9 @@ def _boss_metres(stats: dict) -> float:
 # of Effect modifiers, as its lodged spear's reach does (Assumptions.storm_lance_reach's fallback: 3.0 m x sqrt(PoB's
 # AreaOfEffectMod) for the main skill; area scales a radius by the square root): its 30 tertiary radius is a plain area
 # radius stat (MEDIUM). A wider ground holds the boss longer (ground_stay). The other skills' ground radii stay at their
-# base (whether their "Shocked Ground radius is N metres" stats take area modifiers: UNVERIFIED; an undercount if so).
+# base (whether their "Shocked Ground radius is N metres" stats take area modifiers: UNVERIFIED then; MECH127 below
+# scales the plain area radius stats, and RESEARCH102 R102-19 keeps Shocking Leap's custom radius and the default-only
+# sources at their base, MEDIUM-LOW / LOW-MEDIUM best judgment, rows scaled; Charged Mark's area LOW-MEDIUM, not read).
 # (MECH127; AUDIT50 A50-22, an UNDERCOUNT with area, an OVERCOUNT under "less Area": the base radius whatever the build's
 # area) Lightning Warp's (LightningWarpPlayer active_skill_base_area_of_effect_radius 30, "Explosion and Shocked Ground
 # radius"), Gathering Storm's (GatheringStormExplodeBetterPlayer, the same stat, 32) and Vivid Stampede's (VividStampedePlayer,
@@ -12788,8 +12790,9 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
     the boss to stay in it for its duration (LOW: bosses move, and the ground's radius isn't read). Sources combine as
     independent. Charged Mark's ground counts at the supported Mark's Activations (MECH61). Labelled, not counted: ground
     from a skill other than the main one. The main skill's ground carries the build's duration modifiers (MECH68,
-    Conditions.ground_ms); Shocking Leap's takes only Persistent Ground's line and the "chance on Shocking" ground stays at its base (whether
-    other duration lines lengthen them: UNVERIFIED)."""
+    Conditions.ground_ms); Shocking Leap's takes only Persistent Ground's line and the "chance on Shocking" ground stays at its base (other
+    duration lines don't lengthen them: RESEARCH102 R102-19's best judgment, MEDIUM-LOW / LOW-MEDIUM, rows scaled); Charged Mark's
+    6 s takes the Mark group's Skill Effect Duration (R102-19, MEDIUM-HIGH)."""
     uses = number(models.at_main_share(stats).get("Speed"))  # (MECH93: at its share of the fight)
     hit = min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
     parts: list[str] = []
