@@ -31,7 +31,7 @@
    "base": "Greatbow",
    "type": "Bow",
    "key": "Windripper, Greatbow",
-   "raw": "Windripper\nGreatbow\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level 19 Perfect Squall\n100% increased Physical Damage\nGain 30% of Damage as Extra Lightning Damage\nGain 30% of Damage as Extra Cold Damage\n12% increased Attack Speed\nHits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters\nHits with this weapon Penetrate infinite Cold Resistance of Chilled monsters\n43% increased Magnitude of Non-Damaging Ailments you inflict\n",
+   "raw": "Windripper\nGreatbow\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Perfect Squall\n100% increased Physical Damage\nGain 30% of Damage as Extra Lightning Damage\nGain 30% of Damage as Extra Cold Damage\n12% increased Attack Speed\nHits with this weapon Penetrate infinite Lightning Resistance of Shocked monsters\nHits with this weapon Penetrate infinite Cold Resistance of Chilled monsters\n43% increased Magnitude of Non-Damaging Ailments you inflict\n",
    "not_modelled": ["Perfect Squall (a granted skill with no data yet)", "the two 'Penetrate infinite ... Resistance of Shocked / Chilled monsters' lines count only if PoB parses them; otherwise they show as blind spots (the audit's list) until a model reads them"],
    "sources": ["https://poe2db.tw/us/Windripper (read 23 Nov 2026; Release Version: Conquerors of Wraeclast; the '###' block is the plain Greatbow 40-82 / 1.15 / 6.5%, PoB's own base numbers)", "RESEARCH53 R53-1 E"],
    "confidence": "MEDIUM (one roll shown per line)"
@@ -42,7 +42,7 @@
    "base": "Goldcast Cuffs",
    "type": "Gloves",
    "key": "Blueflame Bracers, Goldcast Cuffs",
-   "raw": "Rarity: UNIQUE\nBlueflame Bracers\nGoldcast Cuffs\nQuality: 20\nLevelReq: 33\nImplicits: 0\nGrants Skill: Level 19 Frostflame\n134% increased Armour and Energy Shield\n100% of Fire Damage Converted to Cold Damage\n+23% to Fire Resistance\n+21% to Cold Resistance\nCold Damage from Hits also Contributes to Flammability and Ignite Magnitudes\n",
+   "raw": "Rarity: UNIQUE\nBlueflame Bracers\nGoldcast Cuffs\nQuality: 20\nLevelReq: 33\nImplicits: 0\nGrants Skill: Level (1-20) Frostflame\n134% increased Armour and Energy Shield\n100% of Fire Damage Converted to Cold Damage\n+23% to Fire Resistance\n+21% to Cold Resistance\nCold Damage from Hits also Contributes to Flammability and Ignite Magnitudes\n",
    "was": "0.5.5: +20 to maximum Energy Shield, +(10-20) to Intelligence, +(5-15)% to Fire and Cold Resistance, 100% of Fire Damage Converted to Cold Damage",
    "not_modelled": ["Frostflame (a granted skill with no data yet)", "'Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes' counts only if PoB parses it (it has no such line today: a blind spot until a model reads it; the big DPS line for converted cold / ignite builds, RESEARCH53 R53-1 F)"],
    "sources": ["https://poe2db.tw/us/Blueflame_Bracers (read 23 Nov 2026: the top card; the 'Version 0.5.5' card is today's)", "RESEARCH53 R53-1 F"],
@@ -64,7 +64,7 @@
    "base": "Seaglass Spear",
    "type": "Spear",
    "key": "Riptide, Seaglass Spear",
-   "raw": "Riptide\nSeaglass Spear\nLevelReq: 51\nImplicits: 1\nGrants Skill: Spear Throw\nGrants Skill: Level 19 Tasalio's Charge\nAdds 121 to 237 Cold Damage\nGain 25% of Damage as Extra Cold Damage against Frozen targets\n+5.88% to Critical Hit Chance\n+26 to Dexterity\n246% increased Freeze Buildup inflicted on Parried targets\n",
+   "raw": "Riptide\nSeaglass Spear\nLevelReq: 51\nImplicits: 1\nGrants Skill: Spear Throw\nGrants Skill: Level (1-20) Tasalio's Charge\nAdds 121 to 237 Cold Damage\nGain 25% of Damage as Extra Cold Damage against Frozen targets\n+5.88% to Critical Hit Chance\n+26 to Dexterity\n246% increased Freeze Buildup inflicted on Parried targets\n",
    "not_modelled": ["Tasalio's Charge (a granted skill with no data yet)"],
    "sources": ["https://poe2db.tw/us/Riptide (read 23 Nov 2026; the '###' card is the plain Seaglass Spear, PoB's base numbers)", "RESEARCH53 R53-1 E"],
    "confidence": "MEDIUM"
@@ -84,7 +84,7 @@
    "base": "Twilight Longsword",
    "type": "Two Hand Sword",
    "key": "Oro's Sacrifice, Twilight Longsword",
-   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level 19 Infernal Step\nNo Physical Damage\nAdds 248 to 384 Fire Damage\n21% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
+   "raw": "Oro's Sacrifice\nTwilight Longsword\nLevelReq: 54\nImplicits: 0\nGrants Skill: Level (1-20) Infernal Step\nNo Physical Damage\nAdds 248 to 384 Fire Damage\n21% increased Attack Speed\nHits with this Weapon always Ignite targets that are on Full Life\nGain 12% of Damage as Extra Fire Damage per Sacrificial Flame\nGain 1 Frenzy Charge every 1 second while at maximum Sacrificial Flame\n",
    "not_modelled": ["Infernal Step (a granted skill with no data yet)", "Hits with this Weapon always Ignite targets on Full Life: PoB reads nothing from it (probe, 23 Nov), an UNDERCOUNT on the opening hit", "Sacrificial Flame: each Infernal Step use gains 1 (MEDIUM-HIGH as preview data), but its maximum, duration and removal are unpublished, so its extra Fire counts 0 Flames in the headline, with a per-Flame table at 12% and 4% (poe2db's two blocks; builder/preview/flames.py), and the Frenzy Charge at maximum counts 0 (an UNDERCOUNT; no flat stack guess)"],
    "sources": ["https://poe2db.tw/us/Oros_Sacrifice (read 23 Nov 2026; top block; the '###' block shows Level 13, 250-343 and 4% per Flame)", "RESEARCH53 R53-1 E"],
    "confidence": "MEDIUM (one roll shown per line)"
@@ -94,7 +94,7 @@
    "base": "Vampiric Longsword",
    "type": "Two Hand Sword",
    "key": "Agnar, Vampiric Longsword",
-   "raw": "Agnar\nVampiric Longsword\nLevelReq: 9\nImplicits: 0\nGrants Skill: Level 19 Fangs of Agnar\nLeeches 8.08% of Physical Damage as Life\nHits with this Weapon have 3 to 5 Added Cold Damage per Player Level\n+5.01% to Critical Hit Chance\n+10% to Critical Damage Bonus\nHits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies\n62% increased Immobilisation Buildup\nLife Leech recovers based on your Cold damage as well as Physical damage\n",
+   "raw": "Agnar\nVampiric Longsword\nLevelReq: 9\nImplicits: 0\nGrants Skill: Level (1-20) Fangs of Agnar\nLeeches 8.08% of Physical Damage as Life\nHits with this Weapon have 3 to 5 Added Cold Damage per Player Level\n+5.01% to Critical Hit Chance\n+10% to Critical Damage Bonus\nHits with this Weapon Penetrate 50% Cold Resistance against Frozen Enemies\n62% increased Immobilisation Buildup\nLife Leech recovers based on your Cold damage as well as Physical damage\n",
    "not_modelled": ["Fangs of Agnar (a granted skill with no data yet)"],
    "sources": ["https://poe2db.tw/us/Agnar (read 23 Nov 2026; top block; the '###' block lacks the Leech line)", "RESEARCH53 R53-1 E"],
    "confidence": "MEDIUM (one roll shown per line)"
@@ -104,7 +104,7 @@
    "base": "Searing Wand",
    "type": "Wand",
    "key": "Ashcaller, Searing Wand",
-   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 0\nGrants Skill: Level 14 Burning Effigy\nGrants Skill: Level 14 Spirits of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n118% increased Fire Damage\nThe next 3 Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has 20% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
+   "raw": "Ashcaller\nSearing Wand\nLevelReq: 45\nImplicits: 0\nGrants Skill: Level (1-20) Burning Effigy\nGrants Skill: Level (1-20) Spirits of Ngamahu\nGain 50% of Damage as Extra Fire Damage\n118% increased Fire Damage\nThe next 3 Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted\nAncestral Boost has 20% increased effect on your skills per summoned Spirit of Ngamahu\n+1 to maximum Fire Infusions\n",
    "not_modelled": ["Burning Effigy and Spirits of Ngamahu (granted skills with no data yet)", "the Fire Infusion Ancestral Boost lines: an UNDERCOUNT until the build's Infusion cadence feeds them"],
    "sources": ["https://poe2db.tw/us/Ashcaller (read 23 Nov 2026; top block; the '###' block shows Level 12 grants)", "RESEARCH53 R53-1 E"],
    "confidence": "MEDIUM (one roll shown per line)"

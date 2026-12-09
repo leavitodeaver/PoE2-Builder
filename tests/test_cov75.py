@@ -542,12 +542,77 @@ def test_the_1_0_texts_drop_what_mechab1_names(monkeypatch):
 
 
 def test_thunderstep_is_offered_again_under_1_0_only(monkeypatch):
+    """AUDIT67 A67-35 (the manager 09 Dec 00:04): ITEMS1's return (r10-items context.gone_unique / BACK_IN_10: offered
+    when its text holds "Thunderous Impact") is the one kept; COV75's copy is dropped. The 1.0 text carries ITEMS1's
+    word and the 0.5 text doesn't; on cov until the train merges r10-items, ITEMS1's function isn't here (skipped)."""
     from builder.search import context
 
+    raw10, raw05 = _raws(monkeypatch, None)["Thunderstep"], _raws(monkeypatch, "0.5")["Thunderstep"]
+    assert "Thunderous Impact" in raw10 and "Thunderous Impact" not in raw05
+    assert not hasattr(context, "RETURNED_UNIQUES_10") and not hasattr(context, "gone_uniques")  # (one copy, ITEMS1's)
+    if not hasattr(context, "gone_unique"):
+        pytest.skip("ITEMS1's gone_unique arrives with the r10-items merge")
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert "Thunderstep" not in context.gone_uniques() and "Forbidden Gaze" in context.gone_uniques()
+    assert not context.gone_unique("Thunderstep", raw10) and context.gone_unique("Forbidden Gaze", None)
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert "Thunderstep" in context.gone_uniques()
+    assert context.gone_unique("Thunderstep", raw05)
+
+
+# --- THE USER's rule (8 Dec; the manager 09 Dec 00:04): item-granted skills roll up to 20; the level-20 roll modelled ---
+ROLLS_TO_20 = {"Radiant Grief": "Radiance", "Birth of Fury": "Flamewalker", "Thunderstep": "Thunderous Impact",
+               "Quatl's Molt": "Serpent Bearer", "Elysium": "Siege of Sands", "Beetlebite": "Beetle Swarm"}
+PREVIEW_ROLLS = {"Windripper": "Perfect Squall", "Blueflame Bracers": "Frostflame", "Riptide": "Tasalio's Charge",
+                 "Oro's Sacrifice": "Infernal Step", "Agnar": "Fangs of Agnar", "Ashcaller": "Burning Effigy"}
+
+
+def _modelled_level(name: str, raw: str, skill: str) -> int:
+    from builder.search import granted_rolls, models
+
+    text = granted_rolls.with_level(raw, granted_rolls.assumed_level(name))  # (what Context's item options load)
+    return next(models.granted_level(m)[0] for m in models.GRANTED_RANGE.finditer(text) if m.group(4) == skill)
+
+
+@pytest.mark.parametrize("name", sorted(ROLLS_TO_20))
+def test_overlay_grants_roll_1_20_and_model_level_20_at_1_0(name, monkeypatch):
+    raw = _raws(monkeypatch, None)[name]
+    assert f"Grants Skill: Level (1-20) {ROLLS_TO_20[name]}" in raw and "Level 19" not in raw
+    assert _modelled_level(name, raw, ROLLS_TO_20[name]) == 20
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    from builder.search import granted_rolls
+
+    assert granted_rolls.assumed_level(name) == granted_rolls.ENDGAME_LEVEL  # (the 0.5 rules: as before)
+
+
+@pytest.mark.parametrize("name", sorted(PREVIEW_ROLLS))
+def test_preview_grants_roll_1_20_and_model_level_20(name, monkeypatch):
+    import json
+    from pathlib import Path
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    path = Path(__file__).resolve().parents[1] / "builder" / "preview" / "uniques.json"
+    raw = next(u["raw"] for u in json.loads(path.read_text(encoding="utf8"))["uniques"] if u["name"] == name)
+    assert f"Grants Skill: Level (1-20) {PREVIEW_ROLLS[name]}" in raw
+    assert _modelled_level(name, raw, PREVIEW_ROLLS[name]) == 20
+
+
+def test_no_fixed_level_19_grant_left_in_cov75s_1_0_texts(monkeypatch):
+    import re
+    from pathlib import Path
+
+    for rel in (("builder", "data", "tool_uniques.json"), ("builder", "preview", "uniques.json")):
+        text = Path(__file__).resolve().parents[1].joinpath(*rel).read_text(encoding="utf8")
+        assert not re.search(r"Grants Skill: Level 19 ", text), rel
+
+
+def test_the_guide_names_the_level_20_roll(monkeypatch):
+    from builder.search import models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw = _raws(monkeypatch, None)["Radiant Grief"]
+    from builder.search import granted_rolls
+
+    notes = models.granted_level_notes([("Radiant Grief", granted_rolls.with_level(raw, 20), "endgame")])
+    assert notes and notes[0]["value"] == 20 and "roll up to level 20" in notes[0]["basis"]
 
 
 # --- AUDIT66 A66-33's lines and MECH147's line 381 note (the manager 8 Dec 23:16): each reader's regex, copied -----------
@@ -595,3 +660,10 @@ def test_killjoy_has_one_overlay_entry():
     text = Path(__file__).resolve().parents[1].joinpath("builder", "data", "tool_uniques.json").read_text(encoding="utf8")
     assert text.count('"name": "Killjoy"') == 1
     assert "Gain (25-35) Life per enemy killed" in text  # (ITEMS1's exact string, so its reader and test still match)
+
+
+def test_beetlebites_1_0_text_keeps_mech148s_aggravate_line(monkeypatch):
+    """MECH148 (131324497, the manager 8 Dec 23:28): its reader models.BEETLEBITE works from the item text."""
+    from builder.search import models
+
+    assert any(models.BEETLEBITE.match(line) for line in _resolved(_raws(monkeypatch, None)["Beetlebite"]))

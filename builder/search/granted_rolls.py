@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import re
 
+from builder import rules10
 from builder.search import models
 
 # The label a priced level is kept under in builder/data/unique_versions.py and carried as ItemOption.variants
@@ -54,8 +55,21 @@ ENDGAME_LEVEL = 18  # an endgame copy (item level ~80), assumed until its levels
 KNOWN_LEVELS = {"The Auspex": 15}
 
 
+# 1.0 (COV75; THE USER's rule, 8 Dec, R10_COMMON: "all items can roll up to level 20": model the level-20 roll, never a
+# fixed 19 read from poe2db; the manager 09 Dec 00:04). The 1.0 texts COV75 owns that grant a skill, written "Level
+# (1-20)" as PoB's data writes it (tool_uniques.json raw_1_0 / only_1_0, builder/preview/uniques.json), model level 20
+# under the 1.0 rules. RE-CHECK at 1.0 (scratch/manager/r10/recheck/COV75.md). The other "(1-20)" uniques keep
+# ENDGAME_LEVEL: whether the rule moves them too is the manager's (FOR the manager, COV75's turn 7 report).
+ROLL_LEVEL_10 = 20
+ROLLS_TO_20_10 = frozenset({"Radiant Grief", "Birth of Fury", "Thunderstep", "Quatl's Molt", "Elysium", "Beetlebite", "Windripper",
+                            "Blueflame Bracers", "Riptide", "Oro's Sacrifice", "Agnar", "Ashcaller"})
+
+
 def assumed_level(name: str) -> int:
-    """The granted level assumed for an unpriced copy of unique `name`: ENDGAME_LEVEL, or a lower researched one."""
+    """The granted level assumed for an unpriced copy of unique `name`: ENDGAME_LEVEL, or a lower researched one; under
+    the 1.0 rules, level 20 for ROLLS_TO_20_10's 1.0 texts."""
+    if name in ROLLS_TO_20_10 and rules10.on():
+        return ROLL_LEVEL_10
     return min(ENDGAME_LEVEL, KNOWN_LEVELS.get(name, ENDGAME_LEVEL))
 
 

@@ -324,6 +324,10 @@ def granted_roll_note(raw: str, chosen=None, assumed: int | None = None) -> str 
                 f"MEDIUM confidence); an endgame copy may grant up to {granted_rolls.ENDGAME_LEVEL} (unsettled). Its "
                 "levels aren't priced yet, the Price unique versions job prices them. The price shown is poe.ninja's "
                 "for the cheapest copy of any level: check the level before you buy.")
+    if assumed and assumed > granted_rolls.ENDGAME_LEVEL:  # (COV75: the 1.0 level-20 roll, granted_rolls.ROLL_LEVEL_10)
+        return (f"* The build assumes {parts}: item-granted skills roll up to level 20 and the build models the top "
+                "roll; lower copies grant less (1.0 text, provisional: RE-CHECK at 1.0). The price shown is poe.ninja's "
+                "for the cheapest copy of any level: check the level before you buy.")
     if assumed:
         return (f"* The build assumes {parts}: an endgame copy, item level ~80; lower-level copies grant less "
                 "(MEDIUM confidence; its levels aren't priced yet, the Price unique versions job prices them). The price "

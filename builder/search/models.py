@@ -3546,6 +3546,11 @@ def granted_level_notes(items: list[tuple]) -> list[dict]:
                        f"Level {level}, R35-7, MEDIUM-HIGH); the other reading, UNSETTLED: an item-level-80 copy may "
                        f"grant up to the endgame {granted_rolls.ENDGAME_LEVEL}. ASSUMED until the Price unique versions "
                        "job prices its levels", "medium")
+            if basis == "endgame" and level == granted_rolls.assumed_level(name) > granted_rolls.ENDGAME_LEVEL:
+                # (COV75) a 1.0 text's level-20 roll (granted_rolls.ROLLS_TO_20_10; THE USER's rule, 8 Dec)
+                why = ("the top roll: item-granted skills roll up to level 20 (the user's rule, 8 Dec), 1.0 text, "
+                       "provisional (RE-CHECK at 1.0). ASSUMED until the Price unique versions job prices its levels",
+                       "medium")
             notes.append({"label": f"{name}'s {skill}: level {level} assumed", "value": level,
                           "basis": f"the item rolls 'Grants Skill: Level ({low}-{high}) {skill}'; the build assumes "
                                    f"{level}: {why[0]} (builder/search/granted_rolls.py). The item's level sets it, "
