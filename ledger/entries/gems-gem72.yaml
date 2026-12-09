@@ -43,8 +43,10 @@
     (3) Fixed spreads that don't shotgun (Knife Flip / Ice Shot total_projectile_spread_angle_override 80 / 300, Glacial
     Lance / Twister minimum_per_projectile_spread_angle_degrees 30 / 15): one projectile of the group hits each target
     (KeywordPopups Projectile), the middle one aimed. (4) Incendiary Shot / Permafrost Bolts' burst_shot_cone_angle (220 /
-    40, the cone behind the final target): the headline takes it as not hitting the target the bolt hit (UNVERIFIED;
-    R95-21's row: the boss's body behind the impact is caught). Each found by stat index in game 26650308 (scratch
+    40, the cone behind the final target): the headline takes it as not hitting the target the bolt hit (checked,
+    MECHD23: ActiveSkills incendiary_shot / permafrost_bolts and their _ammo forms, 26650308: "damaging enemies on hit and
+    in a small cone behind their final target": the target takes the hit, the cone is behind it; MEDIUM, the geometry
+    server-side; R95-21's row: the boss's body behind the impact is caught). Each found by stat index in game 26650308 (scratch
     gem72 checks): only skill stat sets carry them (no Mods, PassiveSkills or SoulCoreStats row), so no build line
     changes them; PoB reads none (grep over vendor Modules/*.lua, Data/SkillStatMap.lua, Data/ModCache.lua: 0 files).
   sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/cone-spread-hits-one-boss-r96.md (R95-21)"]

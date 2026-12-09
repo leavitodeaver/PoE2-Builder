@@ -215,7 +215,11 @@
     0.5 s), and no obtainable modifier changes them (checked there: the stats in Mods, PassiveSkills, non-crossbow
     GrantedEffectStatSets, SoulCoreStats, quality: 0 rows). Crossbow bolts in a burst can each hit one target
     (KeywordPopups Crossbow; the sequence model), so a wider spread could only make later bolts miss a small boss: an
-    OVERCOUNT at most, of a size no source gives (UNVERIFIED). PoB's numbers are left as they are; the row's lane
+    OVERCOUNT at most, of a size no source gives (UNVERIFIED; re-searched MECHD23: the values are recoil_per_shot 1
+    (Incendiary Shot, Rapid Shot, Armour Piercing Bolts, Shockburst Rounds) or 2 (the rest), total_recoil_buff_count 8
+    (Ice Shards 10), debuff 300 ms (Ice Shards 500), GrantedEffectStatSets 26650308; their unit, an angle or a
+    distance, is in no file, so the miss share can't be computed: open, an in-game look at a long burst on a small
+    boss would settle it). PoB's numbers are left as they are; the row's lane
     (MECH-B, R40-14's "keep uncounted, labelled") owns any model.
   sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/crossbow-recoil-cascade-starfall-r40.md (R40-14)"]
   test_in_game: "A long Rapid Shot burst at a small target: do the later bolts miss?"

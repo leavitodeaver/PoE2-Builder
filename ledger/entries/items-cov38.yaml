@@ -164,7 +164,8 @@
   notes: >-
     The manager 22:08 from RESEARCH29 (research/bow-projectile-range.md, R29-2, MEDIUM-LOW): a half-range arrow still
     reaches a boss at the tool's ranged distance (conditions.RANGED_DISTANCE 5 m) or the 2 m melee distance, so nothing
-    is applied (as PoB applies nothing: ModCache 4687 parses it only in part, ProjectileCount -50 with leftover " Range ").
+    is applied (as PoB applies nothing: ModCache 4687 parses it only in part, ProjectileCount -50 with leftover " Range ",
+    and a line with leftover text is never applied: checked, MECHD23, Classes/Item.lua 2761 "if not modLine.extra").
     ASSUMED: PoE2's default arrow range is at least 10 m (the game shortens Firebolt / Fireball to 10 / 12 m with
     projectile_maximum_range_override; PoE1's wikis give 120-150 units; no PoE2 file read gives the number). Not
     covered, flagged: conditions.distance_candidates also tries 0.5 m beyond a "further than N m" line (a build with
