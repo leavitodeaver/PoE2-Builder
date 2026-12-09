@@ -17,17 +17,18 @@ def _row(name: str) -> dict:
     return next(r for r in preview.gem_rows() if r["name"] == name)
 
 
-def test_shroud_is_1_0s_attack_not_the_unused_0_5_stealth_buff():
+def test_shrouds_possible_stealth_buff_stays_a_labelled_unverified_undercount():
     # 1.0.0.md line 108 "New Skill: Shroud." The 25-Spirit "Gain Stealth after not using Skills or being Hit" card on
-    # poe2db's Shroud page is the 0.5 files' "[DNT-UNUSED] Shroud" (ActiveSkills Id "shroud"), a different skill.
+    # poe2db's Shroud page is, in the 0.5 files, the Shroud gem's own granted effect (SkillGemShroud -> ShroudPlayer ->
+    # "[DNT-UNUSED] Shroud"). Whether 1.0's Shroud grants it is UNVERIFIED (AUDIT67 A67-2): kept as a labelled possible
+    # undercount, never counted and never dropped.
     row = _row("Shroud")
     assert row["model"]["cooldown"] == 7 and row["model"]["damage_pct"] == 94
-    text = json.dumps(row)
-    assert "25 Spirit" not in text and "reserved buff" not in text
-    conceal = json.dumps(_row("Conceal"))
-    assert "reserved buff" not in conceal
+    buff = [text for text in row["not_modelled"] if "25-Spirit" in text]
+    assert len(buff) == 1 and "UNVERIFIED" in buff[0] and "UNDERCOUNT" in buff[0]
+    assert "possible reserved buff (UNVERIFIED" in json.dumps(_row("Conceal"))
     source = (ROOT / "builder" / "preview" / "stealth.py").read_text(encoding="utf-8")
-    assert "Shroud's reserved buff" not in source and "[DNT-UNUSED] Shroud" in source
+    assert "SkillGemShroud -> GrantedEffects ShroudPlayer" in source and "different, unused" not in source
     assert stealth.STEALTH_SKILL == "Shroud"
 
 
@@ -44,7 +45,7 @@ def test_shadow_extraction_is_offered_from_poe2dbs_1_0_numbers():
     row = _row("Shadow Extraction")
     m = row["model"]
     assert (m["shown_level"], m["mana"], m["attack_speed_pct"]) == (13, 46, 55)
-    assert m["damage_pct"] == 2 * 122  # two hits a use, counted as one hit at twice the damage (labelled)
+    assert m["damage_pct"] == 122  # a HIT's damage: PoB scores one 122% hit (AUDIT67 A67-7: never one 244% hit)
     assert row["weaponTypes"] == ["Dagger"] and "PreviewShades" not in row["skillTypes"]
     assert any("Backstab" in text for text in row["not_modelled"])
     assert preview.gem_rows()[-1]["name"] == "Shadow Extraction" or any(
@@ -62,3 +63,19 @@ def test_grim_bargain_fills_darkness_from_the_builds_own_crits():
     assert stealth.ambush_more(1.0, 1.0, 30, 0)[1] == pytest.approx(1.9)
     assert stealth.ambush_more(1.0, 1.0, 30, 0, consume=1.1)[1] == pytest.approx(1.99)
     assert stealth.ambush_more(1.0, 1.0, 50, 0)[1] == pytest.approx(1.9)  # the pool stays capped at 30
+
+
+def test_shadow_extractions_second_hit_is_a_second_122_percent_hit_not_a_bigger_one():
+    # AUDIT67 A67-7: two hits of 122% a use; an ailment's magnitude and Armour see a 122% hit, the use counts 2 hits.
+    from types import SimpleNamespace
+
+    from builder.preview import skills
+    from builder.search import models
+
+    build = SimpleNamespace(call=lambda name, **_: {"groups": []})
+    mods, notes, added = skills.skill_model(build, SimpleNamespace(name="Shadow Extraction"),
+                                            {"AverageHit": 100.0, "Speed": 1.0})
+    assert added == 0 and len(mods) == 1 and len(notes) == 1
+    assert mods[0]["value"] == pytest.approx(100) and mods[0]["type"] == "MORE"
+    assert mods[0][models.HIT_CUT_PER_USE] == 2
+    assert "x2.00" == notes[0]["value"]

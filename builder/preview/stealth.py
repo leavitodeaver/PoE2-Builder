@@ -8,11 +8,11 @@ Rules from poe2db's Stealth, Ambushing, Darkness, Shade, Shroud and Conceal page
 
 No flat rate (CLAUDE.md): the Ambush rate is the build's own Stealth source. Counted: Shroud, at its use rate;
 Duplicity (PREVIEW5), at its triggers: pressed and then Hit by the boss (builder/preview/duplicity.py). Not counted (each
-an UNDERCOUNT, with no published rate): Eclipse. (NEWS1, 8 Dec: the 25-Spirit "Gain Stealth after not using Skills or
-being Hit for a short time" buff poe2db shows on Shroud's page is a DIFFERENT, unused 0.5 skill, not 1.0's Shroud, and is
-no Stealth source here; checked: data/game-26650308 ActiveSkills row 693 Id "shroud", DisplayedName "[DNT-UNUSED] Shroud",
-HideOnWebsite; PoB 0.5 gems.json has no Shroud; 1.0.0.md line 108 lists Shroud as a New Skill; poe2db's Shroud page shows
-the two as separate cards. Whether 1.0 brings that effect back under another name: UNVERIFIED until the 11 Dec files.)
+an UNDERCOUNT, with no published rate): Eclipse; and, POSSIBLY, a 25-Spirit Stealth buff ("Gain Stealth after not using
+Skills or being Hit for a short time"). poe2db's Shroud page shows that buff as a second card; in the 0.5 files it is the
+Shroud gem's own granted effect (BaseItemTypes Metadata/Items/Gems/SkillGemShroud -> GrantedEffects ShroudPlayer ->
+ActiveSkills "shroud", DisplayedName "[DNT-UNUSED] Shroud"). Whether 1.0's Shroud grants it is UNVERIFIED (RESEARCH101;
+AUDIT67 A67-2 corrected NEWS1's 8a05bc90, which had called it a different skill): a possible UNDERCOUNT, no rate.
 No source in the build: 0, with a note. Darkness (PREVIEW5): Conceal's 10 on the Stealth it supports, plus
 Engulf in Darkness's Remnants (+5 an explosion) and Impales on an Engulfed boss (+1 each) over the cycle, and (NEWS1)
 Grim Bargain's 5 a Critical Hit of the main skill, at most 30.
@@ -128,8 +128,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             return [], []
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{name} can Ambush, but the build has no skill counted as entering Stealth (Shroud, "
-                              "Duplicity): 0. Eclipse has no published rate and isn't "
-                              "counted (an UNDERCOUNT if the build uses it)"}]
+                              "Duplicity): 0. Eclipse, and Shroud's possible 25-Spirit Stealth buff (UNVERIFIED that 1.0's "
+                              "Shroud grants it), have no published rate and aren't counted (an UNDERCOUNT if the build "
+                              "uses them)"}]
     if "Attack" not in types or "Channel" in types:
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{name} can't Ambush: an Ambush is an Attack and Channelling skills can't (poe2db "
