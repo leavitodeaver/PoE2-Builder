@@ -102,3 +102,26 @@ def test_source_lines_hand_an_expected_jewels_override_lines_apart_with_their_sh
     assert over[toll] == pytest.approx(min(1.0, len(allocated) / count)) and 0 < over[toll] <= 1
     texts = {line["text"] for line in source["lines"]}
     assert toll not in texts and bled not in texts
+
+
+def test_the_jewels_conquered_passives_also_grant_lines_reach_pob(engine):
+    """(COV77; COV76's V7 via the manager 01:55) "Conquered Attribute Passive Skills also grant +N to Tribute"
+    (HistoricAbyssJewelAttributesGrantExtraTribute): PoB's own radius-jewel function reads it (ModParser 7188,
+    "conquered (%w+) Passive Skills also grant (.*)$", the nodes in the radius by type: Attribute = isAttribute,
+    Small = the other Normal ones), so the build's Tribute rises by N for each allocated conquered attribute passive."""
+    from builder.pob import codes
+    from builder.search.jewels import SEED_RANGE
+    from builder.search.radius import compact
+
+    def socket(extra: str) -> float:
+        engine.call("loadXml", xml=codes.decode((REFERENCE / "2b75b.txt").read_text(encoding="utf-8").strip()))
+        sockets = [n["id"] for n in engine.call("allocatedNodes")["nodes"] if n["type"] == "Socket"]
+        raw = next(u["raw"] for u in GameData().uniques if u["name"] == "Undying Hate")
+        text = SEED_RANGE.sub(lambda m: f"100{m.group(3)}", compact(raw, (1,))) + extra
+        engine.call("equip", slot=f"Jewel {sockets[0]}", raw=text)
+        return engine.call("stats", fields=["Tribute"])["Tribute"]
+
+    plain = socket("")
+    more = socket("\nConquered Attribute Passive Skills also grant +5 to Tribute")
+    print("PROBE tribute", plain, more)
+    assert plain > 0 and more > plain and (more - plain) % 5 == 0

@@ -4993,12 +4993,15 @@ do
 						ModFlag.Attack, 0, { type = "Condition", var = "ParryActive" }) }, nil
 				end
 				if list and not extra and #list > 0 then
+					local tagged = { }  -- (AUDIT67, the manager 01:46: only the conditioned copies are kept anywhere)
 					for _, mod in ipairs(list) do
 						local copy = copyTable(mod)
 						copy[#copy + 1] = { type = "StatThreshold", stat = "Tribute", threshold = tonumber(need) }
-						node.modList:AddMod(modLib.setSource(copy, "Tree:" .. node.id))
+						copy = modLib.setSource(copy, "Tree:" .. node.id)
+						tagged[#tagged + 1] = copy
+						node.modList:AddMod(copy)
 					end
-					node.mods[i] = { list = list, tribute = tonumber(need) }
+					node.mods[i] = { list = tagged, tribute = tonumber(need) }
 					parsed = node.mods[i]
 				end
 			end
