@@ -1446,6 +1446,38 @@ def minion_deathless(raws: list[str], life_flask_up: float | None) -> tuple[floa
                    "to last as long as yours; whether it ends at the minion's own full Life is UNVERIFIED)")
 
 
+# (MECHB118, R10: 1.0.0 line 354; an OVERCOUNT of minion deaths) the reworked Umbilicus Immortalis: "Minions have 20-30%
+# increased maximum Life, Undead Minions Cannot be Killed, and Undead Minions deal 5% less Damage per 5% of maximum Life
+# they have missing" (and "Your Life Flask also applies to your Minions", "Life Flasks gain 0.5 Charges per second").
+# Undead: undead_minion (1.0.0 line 873). "Cannot be Killed": the Undead Reviving minions never die, so their deaths
+# (the boss's hits, Minion Pact, Sacrifice's Kill reading) are 0. Read as the count-weighted share of the Reviving
+# minions that are Undead, folded into MINION_DEATHLESS_STAT's share (1 - (1 - flask) x (1 - undead)): the pooled
+# reading (a death source hitting minions at random; per-copy boss rates are not split by it: MEDIUM-LOW). Explosive
+# Demise / Sacrifice keep the existing reading (taken not to go through 0 Life: UNVERIFIED, kept counted). GAP (an
+# OVERCOUNT left, named in the note): "5% less Damage per 5% of maximum Life they have missing": an unkillable minion
+# the boss keeps hitting sits low; its average missing Life needs a model of its Life under the boss's hits and its
+# heals (the Life flask the belt shares with it), not built: RESEARCH question in MECHB118's report. The +Life line:
+# PoB's own parse ("Minions have N% increased maximum Life").
+UNDEAD_UNKILLABLE = re.compile(r"(?i)undead minions cannot be killed")
+
+
+def undead_unkillable_share(raws: list[str], reviving: list[Skill]) -> tuple[float, str]:
+    """(MECHB118) (share of the Reviving minions that can't be Killed, how): the Undead ones under "Undead Minions Cannot
+    be Killed" (count-weighted); (0, "") without the line or Reviving minions."""
+    if not any(UNDEAD_UNKILLABLE.search(r or "") for r in raws):
+        return 0.0, ""
+    total = sum(number((s.summon or {}).get("limit")) for s in reviving)
+    undead = sum(number((s.summon or {}).get("limit")) for s in reviving if undead_minion(s))
+    if total <= 0:
+        return 0.0, "\"Undead Minions Cannot be Killed\": no Reviving minion in this build (0)"
+    names = sorted({s.name for s in reviving if undead_minion(s)})
+    share = undead / total
+    return share, (f"\"Undead Minions Cannot be Killed\" (Umbilicus Immortalis, 1.0.0 line 354): {undead:g} of your "
+                   f"{total:g} Reviving minions are Undead ({', '.join(names) or 'none'}): {share:.0%} of the deaths "
+                   "taken off (the pooled reading, MEDIUM-LOW). NOT counted (an OVERCOUNT left, a GAP): their 5% less "
+                   "Damage per 5% of maximum Life missing")
+
+
 # How many uses of Minion Pact Kill one minion (AUDIT25 A25-2, MECHB12; an OVERCOUNT before: one per use whatever the
 # minion's Life). Each use removes p% of YOUR maximum Life (stats "Life") from a nearby minion; it dies when the removals
 # reach its maximum Life (PoB's env.minion Life, which the bridge's useRates reports per minion group: stats

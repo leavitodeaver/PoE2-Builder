@@ -3416,14 +3416,24 @@ def minion_deathless(build: Build) -> tuple[float, str]:
     from builder.search import flasks
     equipped = getattr(build, "equipped", None) or {}
     raws = [o.raw or "" for o in equipped.values() if o is not None]
+    # (MECHB118, 1.0.0 line 354: the reworked belt's "Undead Minions Cannot be Killed", folded into the same share)
+    undead, undead_how = (0.0, "")
+    if any(models.UNDEAD_UNKILLABLE.search(r) for r in raws):
+        reviving = [models.Skill.of(x) for x in build.call("activeSkills")["skills"]
+                    if (x.get("summon") or {}).get("persistent") and not number((x.get("summon") or {}).get("duration"))
+                    and not x.get("disabled")]
+        undead, undead_how = models.undead_unkillable_share(raws, reviving)
     if not any(models.MINION_DEATHLESS.search(r) for r in raws):
-        return 0.0, ""
+        return undead, undead_how
     life = equipped.get(flasks.pool_slot(equipped, "Life"))  # (MECHC96: the flask's base's pool)
     up = None
     if life is not None:
         info = build.call("flaskData", raws=[life.raw])["results"][0] or {}
         up = flasks.minion_uptime(info, flasks.Charges.of(build))  # (MECHC49: none under Reverie)
-    return models.minion_deathless(raws, up)
+    flask, flask_how = models.minion_deathless(raws, up)
+    if undead <= 0:
+        return flask, flask_how
+    return 1 - (1 - flask) * (1 - undead), f"{flask_how}; {undead_how}"
 
 
 

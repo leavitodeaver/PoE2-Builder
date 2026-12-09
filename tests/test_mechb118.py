@@ -211,3 +211,15 @@ def test_primal_bounty_1_0_empowered_uses_gain_extra_cold(monkeypatch):
     cold = [m for m in mods if m.get("line") == "Gain 1% of Damage as Extra Cold Damage"]
     assert cold and cold[0]["scale"] == pytest.approx(8.0 * 0.25) and cold[0]["skill"] == "Lightning Arrow"
     assert "Extra Cold" in notes[0]["basis"]
+
+
+def test_umbilicus_1_0_undead_minions_cannot_be_killed_pooled_share():
+    """1.0.0 line 354: "Undead Minions Cannot be Killed": the count-weighted Undead share of the Reviving minions; the
+    damage penalty a named GAP."""
+    belt = "Minions have 25% increased maximum Life\nUndead Minions Cannot be Killed"
+    skel = models.Skill("Skeletal Warrior", 1, summon={"persistent": True, "limit": 3})
+    wolf = models.Skill("Azmerian Wolf", 2, summon={"persistent": True, "limit": 1})
+    share, how = models.undead_unkillable_share([belt], [skel, wolf])
+    assert share == pytest.approx(0.75) and "a GAP" in how and "Skeletal Warrior" in how
+    assert models.undead_unkillable_share(["Minions have 25% increased maximum Life"], [skel]) == (0.0, "")
+    assert models.undead_unkillable_share([belt], [])[0] == 0
