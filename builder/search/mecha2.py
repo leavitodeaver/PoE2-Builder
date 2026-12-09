@@ -238,7 +238,9 @@ def knockback_sunders(texts: list[str], hits: float, knockback_pct: float) -> tu
     rate = max(number(hits), 0.0) * chance
     return rate, (f"Empire's Grasp: Sundered Armour on each knockback of the Fully Broken boss ({chance:.0%} knockback "
                   f"chance x the main skill's {number(hits):.2f} hits/s" + ("" if chance > 0 else
-                  "; the build has no knockback chance: 0") + ")")
+                  "; the build has no knockback chance: 0") + "; a Unique boss still counts as Knocked Back, 75% less "
+                  "far (RESEARCH101 R101-70, MEDIUM-HIGH); the Aberration's no-knockback stance (StanceNoMoveNoKnockback) "
+                  "gives none, its share of the fight in no source: not taken off, a possible OVERCOUNT on that preset)")
 
 
 # Myris Uxor's Executioner (1.0.0 lines 461-462; an UNDERCOUNT): "Now grants the Executioner Buff, which grants 100%
