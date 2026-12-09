@@ -55,12 +55,21 @@ def _build(engine, skill: str):
     skeleton = enumerate_skeletons(ctx, [skill])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup(quests=False)
+    # (MECHD24: a bare build that can't pay its casts takes the cost cut as its headline; this test reads PoB's per-use
+    # -> per-second conversion alone, so the build pays its Mana, as test_engine_models' pay_mana does: TRAIN172)
+    from builder.search.context import ItemOption
+    raw = _amulet([])
+    search.build.call("equip", slot="Amulet", raw=raw, fields=[])
+    search.build.equipped["Amulet"] = ItemOption("Test Amulet", "Gold Amulet", "Amulet", None, raw, False, None, "found", 82)
+    search.build.refresh()
+    search.resolve()
     return search.build
 
 
 def _amulet(extra: list[str]) -> str:
     return "\n".join(["Rarity: Rare", "Test Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0",
-                      "Adds 100 to 200 Physical Damage to Attacks", *extra])
+                      "Adds 100 to 200 Physical Damage to Attacks",
+                      "Regenerate 5000 Mana per second", *extra])
 
 
 @pytest.mark.parametrize("skill", ["Sunder", "Earthquake"])

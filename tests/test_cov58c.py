@@ -23,9 +23,11 @@ def test_cov58c_readers_are_marked():
               "model-read-cov58c-killing-palm-power-charges"}
     for (stat, skill), entry in expect.items():
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry), (stat, skill)
-    for stat, skill in (("maximum_curse_zones_allowed", "Doedre's Undoing"),  # (rows only)
-                        ("skill_grant_X_power_charges_against_rare_monsters", "Killing Palm")):
+    for stat, skill in (("skill_grant_X_power_charges_against_rare_monsters", "Killing Palm"),):
         assert coverage.stat_covered(covered, stat, skill) is None, stat
+    # (COV77 2c6e979ee reads Doedre's Undoing's Limit of 2 areas in the toad headline: no longer rows only; TRAIN172)
+    assert coverage.stat_covered(covered, "maximum_curse_zones_allowed", "Doedre's Undoing") == (
+        "model", "model-cov77-doedre-areas-kept")
 
 
 def test_cov58c_settled_delays_are_decided_for_the_researched_skills_only():
