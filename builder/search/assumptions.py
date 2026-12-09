@@ -9565,7 +9565,9 @@ class Assumptions:
                 fb_share, fb_how, min(1.0, sum(r for r, _ in fb_rates) * fb_cycle),
                 number(fb_level.get(models.FLAME_BREATH_RAGE_STAT)) or models.FLAME_BREATH_RAGE)
             fb_mods, fb_notes = models.flame_breath_model(main, number(fb_stats.get("Speed")),
-                                                          number(fb_stats.get("Cooldown")), fb_free, fb_share, fb_how,
+                                                          models.flame_breath_cooldown_1_0(  # (R10 MECHBB1: 992)
+                                                              number(fb_stats.get("Cooldown")), main.cooldown),
+                                                          fb_free, fb_share, fb_how,
                                                           forbidden)
             hand_mods, hand_notes = hand_mods + fb_mods, hand_notes + fb_notes
             build.main_hit_cut = models.hit_cut_of(fb_mods, getattr(build, "main_hit_cut", None))
