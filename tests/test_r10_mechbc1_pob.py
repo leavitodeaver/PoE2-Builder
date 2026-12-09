@@ -269,9 +269,8 @@ def test_elemental_discharge_1_0_reads_the_builds_int_and_scores_at_the_fixed_15
 
 
 def test_unique_granted_skills_1_0_mods_reach_pob(engine, monkeypatch):
-    """COV75's routed lines: PoB 0.5's data still has the old numbers (Coiling Bolts 7% crit, Starfall's Small Star 8%,
-    Embrace The Fall 0.65 s + 0.6 s; this fails once PoB ships 1.0's: the signal to drop the rows), and the
-    GRANTED_10 mods move PoB: crit x(new / old) at PoB's own increases, Embrace The Fall's rate 1 / (1.5 s / speed)."""
+    """COV75's routed lines: PoB 0.5's data still has the old numbers (Coiling Bolts 7% crit, Starfall's Small Star 8%;
+    this fails once PoB ships 1.0's: the signal to drop the rows), and the GRANTED_10 mods move PoB's crit."""
     from builder.search import r10_mechb3
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -308,15 +307,3 @@ def test_unique_granted_skills_1_0_mods_reach_pob(engine, monkeypatch):
     wand = "Rarity: UNIQUE\nRuneseeker's Call\nRunic Fork\nImplicits: 1\nGrants Skill: Level 20 The Stars Answer"
     before, after = granted("Weapon 1", wand, "Starfall", False), granted("Weapon 1", wand, "Starfall", True)
     assert models.number(after["CritChance"]) > models.number(before["CritChance"])
-    shield = ("Rarity: UNIQUE\nNightfall\nFortress Tower Shield\nImplicits: 1\nGrants Skill: Level 20 Soaring Midnight")
-    before = granted("Weapon 2", shield, "Embrace The Fall", False)
-    after = granted("Weapon 2", shield, "Embrace The Fall", True)
-    # PoB scales the +0.6 s like the base (probe POE2T14409: removing it alone takes 1.635 s to 0.966 s, 0.669 s, not 0.6 s), so the
-    # check: the 1.0 time = the time without the +0.6 s x 1500 / 650 (the base override exactly)
-    no_total = [models.raw_mod("TotalAttackTime", "BASE", -0.6, "Embrace The Fall")]
-    build.call("setAssumptions", mods=search.assumptions.mods + no_total, fields=[])
-    bare = [r for p in range(1, 5) for r in build.call("useRates", indices=[before["group"]] if before.get("group")
-                                                       else [6], actives=[p])["rates"]
-            if r.get("name") == "Embrace The Fall"][0]
-    assert 1 / models.number(after["speed"]) == pytest.approx(1 / models.number(bare["speed"]) * 1500 / 650, rel=0.01)
-    assert models.number(after["speed"]) < models.number(before["speed"])

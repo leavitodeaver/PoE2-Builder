@@ -174,9 +174,9 @@ def cast_time_10_mods(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
 #     0.8); Large crit 14% (PoB 12), 394-592 each (PoB 240-361 + 361-541 = 601-902), radius 1.7 m (PoB 1.4). Damage as
 #     a MORE of the level-20 ratio ("less Skill growth per level": other levels' ratios unknown, the level-20 one used),
 #     area as an AreaOfEffect MORE of the radius ratio squared; each on its own set (the bridge's BridgeStatSet tag).
-#   - Embrace The Fall (Nightfall's Soaring Midnight, line 466): 1.5 s Base Attack Time and no Total Attack Time (PoB
-#     other.lua NightfallEmbraceTheFallPlayer attackTime 650, total_attack_time_+_ms 600; the note says 0.6 + 0.6, PoB
-#     says 0.65 + 0.6: both written): SkillData attackTime 1500 and TotalAttackTime BASE -0.6.
+#   - Embrace The Fall (Nightfall's Soaring Midnight, line 466): 1.5 s Base Attack Time: NOT here, MECHBB2's
+#     BASE_ATTACK_TIME_1_0 (r10-mechb2 c75a0c8ed, the added / base attack-time mechanism of line 852) does it (checked:
+#     git show r10-mechb2 models.py BASE_ATTACK_TIME_1_0, 8 Dec); one rule, no double count.
 #   - Compose Requiem (The Last Lament, line 447, "Requiem no longer has a mana cost"; PoB act_str.lua
 #     CrossbowRequiemAmmoPlayer costs 22-? Mana a level, the fired Requiem 0 already): ManaCost MORE -100.
 #   - Soaring Midnight's "base cost of 0" (line 465): PoB 0.5's data already costs 0 Mana at every level (checked:
@@ -196,9 +196,6 @@ GRANTED_10 = {
         ("Damage", "MORE", 100 * ((394 + 592) / (601 + 902) - 1), "Large Star",
          "Large Stars 394-592 Physical and Cold at gem level 20, PoB 601-902"),
         ("AreaOfEffect", "MORE", 100 * ((1.7 / 1.4) ** 2 - 1), "Large Star", "Large Stars' radius 1.7 m, PoB 1.4 m")),
-    "Embrace The Fall": (("attackTime", "SkillData", 1500, None,
-                          "1.5 s Base Attack Time, PoB's 0.5 data 0.65 s (the note: 0.6 s) + 0.6 s Total Attack Time"),
-                         ("TotalAttackTime", "BASE", -0.6, None, "no Total Attack Time (PoB +0.6 s)")),
     "Compose Requiem": (("ManaCost", "MORE", -100.0, None, "no mana cost (1.0.0 line 447)"),),
 }
 
@@ -212,10 +209,7 @@ def granted_skills_10(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
     notes: list[dict] = []
     for name in sorted({s.name for s in skills} & set(GRANTED_10)):
         for key, kind, value, label, why in GRANTED_10[name]:
-            if kind == "SkillData":
-                mod = {"kind": "SkillData", "skill": name, "key": key, "value": value}
-            else:
-                mod = raw_mod(key, kind, value, name, tag=GRANTED_ENTRY)
+            mod = raw_mod(key, kind, value, name, tag=GRANTED_ENTRY)
             if label:
                 mod["statSets"] = [label]
             mods.append(mod)

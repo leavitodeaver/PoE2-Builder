@@ -490,8 +490,9 @@ def test_primal_bounty_with_olroth_and_mhacha_tracks_each_feather_in_1_0(monkeyp
 
 
 def test_unique_granted_skills_take_their_1_0_numbers(monkeypatch):
-    """COV75's routed lines (1.0.0 447, 451, 466, 493): Coiling Bolts +2 base crit; Starfall's two sets each their own
-    crit / damage / area; Embrace The Fall 1.5 s base and no +0.6 s; Compose Requiem no mana; nothing under 0.5."""
+    """COV75's routed lines (1.0.0 447, 451, 493): Coiling Bolts +2 base crit; Starfall's two sets each their own
+    crit / damage / area; Compose Requiem no mana; Embrace The Fall (466) left to MECHBB2's base attack-time table;
+    nothing under 0.5."""
     from builder.search import r10_mechb3
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -507,10 +508,9 @@ def test_unique_granted_skills_take_their_1_0_numbers(monkeypatch):
     assert by[("Starfall", "Damage", ("Large Star",))][0] == pytest.approx(100 * (986 / 1503 - 1), abs=0.01)
     assert by[("Starfall", "Damage", ("Small Star",))][0] == pytest.approx(100 * (613 / 601 - 1), abs=0.01)
     assert by[("Starfall", "AreaOfEffect", ("Small Star",))][0] == pytest.approx(56.25, abs=0.01)
-    assert by[("Embrace The Fall", "attackTime", ())] == [1500]
-    assert by[("Embrace The Fall", "TotalAttackTime", ())] == [-0.6]
+    assert not any(m["skill"] == "Embrace The Fall" for m in mods)
     assert by[("Compose Requiem", "ManaCost", ())] == [-100.0]
-    assert not any(m["skill"] == "Spark" for m in mods) and len(notes) == 4
+    assert not any(m["skill"] == "Spark" for m in mods) and len(notes) == 3
     assert all("PROVISIONAL" in n["label"] for n in notes)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert r10_mechb3.granted_skills_10(skills) == ([], [])
