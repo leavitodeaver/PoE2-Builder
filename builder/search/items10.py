@@ -672,6 +672,10 @@ ADDED_CAST_TIME = re.compile(r"^Spells have \+(\d+(?:\.\d+)?) seconds? to Total 
 
 
 def _cast_time_rows(build, equipped: dict) -> list[dict]:
+    from builder.search import models
+
+    if hasattr(models, "item_use_time_1_0"):  # (MECHBB2's mechanism reads the line once merged: no second count here)
+        return []
     rows = []
     for slot, option in equipped.items():
         raw = getattr(option, "raw", "") if option is not None else ""

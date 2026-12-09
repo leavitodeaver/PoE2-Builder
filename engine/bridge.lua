@@ -3681,6 +3681,16 @@ function BRIDGE_R10.setBaseOverrides(on, overrides)
 	end
 end
 
+-- (the manager 21:11, A67-30) the ONE Lua read of the 1.0 switch is REL1's global rules10_on() (r10-rel 443facbc8; it
+-- honours BRIDGE_RULES10): called when present; on a base without it, the per-call flag PobEngine.sync_rules sets
+function BRIDGE_R10.on()
+	local shared = rawget(_G, "rules10_on")
+	if shared then
+		return shared() and true or false
+	end
+	return rawget(_G, "BRIDGE_RULES10") and true or false
+end
+
 function BRIDGE_R10.installPurityCharge()
 	if BRIDGE_R10.purityChargeInstalled then
 		return
@@ -3693,7 +3703,7 @@ function BRIDGE_R10.installPurityCharge()
 	BRIDGE_R10.purityChargeInstalled = true
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
 		local results = { original(env, activeSkill, ...) }
-		if rawget(_G, "BRIDGE_RULES10") and activeSkill and activeSkill.skillModList and activeSkill.skillCfg
+		if BRIDGE_R10.on() and activeSkill and activeSkill.skillModList and activeSkill.skillCfg
 				and activeSkill.skillData then
 			local mult = activeSkill.skillModList:More(activeSkill.skillCfg, "ReservationMultiplier")
 			local extra = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "ExtraSpirit")
@@ -3710,7 +3720,7 @@ end
 -- ItemsTab has only Charm 1-3 (ItemsTab.lua 32, baseSlots). 0.5: 3, and no slots added.
 BRIDGE_R10.CHARM_CAP_10 = 6
 function BRIDGE_R10.charmCap()
-	return rawget(_G, "BRIDGE_RULES10") and BRIDGE_R10.CHARM_CAP_10 or 3
+	return BRIDGE_R10.on() and BRIDGE_R10.CHARM_CAP_10 or 3
 end
 
 -- The charm slots this build has (Charm 1-3, and 4-6 once addCharmSlots made them)
@@ -3772,7 +3782,7 @@ BRIDGE_R10.installCharmCap()
 -- 229: an ItemSlotControl each, in slots / orderedSlots / slotOrder / controls). Called by PoB's own SetActiveItemSet,
 -- which its ItemsTab constructor runs (ItemsTab.lua 1213) before any build XML is read, so a saved Charm 4-6 loads.
 function BRIDGE_R10.addCharmSlots(itemsTab)
-	if not rawget(_G, "BRIDGE_RULES10") or not itemsTab.slots or itemsTab.slots["Charm 4"] or not itemsTab.slots["Charm 3"] then
+	if not BRIDGE_R10.on() or not itemsTab.slots or itemsTab.slots["Charm 4"] or not itemsTab.slots["Charm 3"] then
 		return
 	end
 	local prev = itemsTab.slots["Charm 3"]
