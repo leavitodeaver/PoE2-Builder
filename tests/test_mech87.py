@@ -139,7 +139,8 @@ def test_crushing_blows_land_on_the_priming_hit():
     assert models.primed_hit_refill(10.0, 2.0) == pytest.approx(7.5)  # (the row: the next hit)
 
 
-def test_a_reflected_ignite_keeps_the_inflicted_duration():
+def test_a_reflected_ignite_keeps_the_inflicted_duration(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Ignite / Poison durations; tests/test_mech146.py the 1.0)
     line = ["Ignites you cause are reflected back to you"]
     stats = {"IgniteChancePerHit": 50.0, "Speed": 2.0, "HitChance": 100, "IgniteDuration": 8.0, "IgniteAvoidChance": 50,
              "SelfIgniteDuration": 50, "IgniteDPS": 100.0}

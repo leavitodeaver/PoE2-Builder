@@ -7961,7 +7961,14 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     stats["_break_rate_all"], stats["_break_side_scale"] = rate, side_scale  # (MECHC59: _break_endurance's split)
     to_break = 0.0 if armour <= 0 else (armour / rate if rate > 0 else float("inf"))
     held = models.full_break_duration(lines)  # (12 s x the Armour Break Duration lines)
-    up = held / (held + to_break)
+    stint = held
+    if SUNDER_STINT_ON and (sunder := number(stats.get("_sunder_uses"))) > 0 and armour > 0 and sunder_refreshes():
+        stint = sunder_stint(held, sunder)  # (R10 MECH146, 1.0.0 line 883: each Sunder renews the Full Break)
+        how.append(f"{models.SUNDER} at {sunder:.2f}/s renews the Full Break each hit (1.0): "
+                   + ("it never runs out while Sunder is used" if stint >= STINT_CAP
+                      else f"each stint {stint:.2f} s on average"))
+    up = (1.0 if stint >= STINT_CAP and (to_break < float("inf") or full > 0)
+          else stint / (stint + to_break) if stint < STINT_CAP else 0.0)
     stats["_broken_stint"] = (held, 0.0)  # (MECH133: one Fully Broken stint's length, and the Consume gap: sundered_share)
     if SUNDER_STINT_ON and full > 0 and (sunder := number(stats.get("_sunder_uses"))) > 0 and armour > 0:  # (MECH133: Sundered blocks them)
         broken_all = 1 - (1 - up) * (1 - min(1.0, full * held))  # (the events' own stints Sundered too)
@@ -7971,7 +7978,7 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
                    "Armour Broken further')")
         full *= 1 - sundered
     up = 1 - (1 - up) * (1 - min(1.0, full * held))
-    stats["_break_cycle"] = (to_break, held, full)  # (RAMP2, fight_ramp family 8: the cycle over the real fight)
+    stats["_break_cycle"] = (to_break, stint, full)  # (RAMP2, fight_ramp family 8: the cycle over the real fight)
     if (uses := number(stats.get("_riven_uses"))) > 0 and armour > 0:
         stats["_break_cycle"] = None  # (RAMP2: Riven Armour's cycle keeps its steady reading over the real fight)
         up, stats["_riven_share"], riven = _riven_cycle(to_break, full, held, uses)
@@ -8025,6 +8032,14 @@ def _riven_cycle(to_break: float, full: float, held: float, uses: float) -> tupl
     if breaks <= 0:
         return 0.0, 0.0, f"{RIVEN_SKILL}: no Full Break happens, so no Riven Armour"
     wait = min(held, 1 / (2 * uses))
+    if sunder_refreshes():  # (R10 MECH146, 1.0.0 line 883: Riven renews the Full Break and ends with it: no tail)
+        stint = wait + held
+        cycle = 1 / breaks + stint
+        return stint / cycle, held / cycle, (
+            f"{RIVEN_SKILL} at {uses:.2f}/s applies Riven Armour to the Fully Broken boss {wait:.2f} s in, renewing the "
+            f"{held:g} s Full Break and ending with it (1.0; up {held / cycle:.0%}); a Full Break every {1 / breaks:.2f} s "
+            "of Breaking (MEDIUM; re-applied once a stint, not by each hit while up: the lower reading, UNVERIFIED; if "
+            "each hit renews it, the Full Break never runs out)")
     t, riven, last_end = wait, 0.0, 0.0
     while t < held:  # (applications while Fully Broken, each 5 s, not renewed while up)
         last_end = t + RIVEN_SECONDS
@@ -8137,6 +8152,45 @@ def _battershout_cycle(to_break: float, full: float, held: float, uses: float, w
 # Warrior ascendancy's all-damage notable, none applying the debuff; PoB reads none of it (grep -i sundered over
 # Modules / Classes / ModCache: only stat-description text)).
 SUNDER_GRID = 48  # (points per phase in sundered_share's average)
+# 1.0 (R10 MECH146, 1.0.0 line 883, UNDER): "Sundered Armour and Riven Armour now refresh the duration of Fully Broken Armour
+# on targets when applied, and inherit the duration of that Fully Broken Armour (previously these effects expired either
+# when the Fully Broken Armour expired, or after 6 seconds)". So each Sunder hit on the Fully Broken boss restarts the
+# Full Break's own duration, and Sundered lasts as long as it: with Sunder hitting at least once a Full Break duration
+# the boss stays Fully Broken (and Sundered from the first hit) until a Consume removes it; with rarer hits, the stint
+# runs on `held` s from the one hit inside it (sunder_stint). Sunder taken to renew on each hit (R89-4's reading, MEDIUM).
+STINT_CAP = 1.0e6  # (s: a stint that never runs out)
+
+
+def sunder_refreshes() -> bool:
+    return rules10.on()
+
+
+def sunder_stint(held: float, uses: float) -> float:
+    """(1.0) Mean Fully Broken stint with Sunder hitting `uses` a second (random phase), each hit renewing the `held` s
+    Full Break: STINT_CAP if its hits come at most `held` apart, else held + held^2 / (2 x every) (the one hit inside)."""
+    if uses <= 0 or held <= 0:
+        return held
+    every = 1 / uses
+    return STINT_CAP if every <= held else held + held * held / (2 * every)
+
+
+def _sundered_share_10(uses: float, held: float, gap: float) -> float:
+    """(1.0) Share of the Fully Broken time Sundered: from Sunder's first hit (U(0, every) into the stint) to the stint's
+    end, the stint renewed by each hit (held s from the last) and cut by a Consume `gap` s apart (0 = none)."""
+    every = 1 / uses
+    lengths = [gap * (i + 0.5) / SUNDER_GRID for i in range(SUNDER_GRID)] if gap > 0 else [float("inf")]
+    total = covered = 0.0
+    for cut in lengths:
+        for j in range(SUNDER_GRID):
+            first = every * (j + 0.5) / SUNDER_GRID
+            if first >= held:  # (the Full Break ran out before Sunder hit)
+                stint = min(cut, held)
+                total += stint
+                continue
+            stint = min(cut, STINT_CAP if every <= held else first + held)
+            total += stint
+            covered += max(0.0, stint - first)
+    return min(1.0, covered / total) if total > 0 else 0.0
 SUNDER_DURATION = models.SUNDER_SECONDS  # (6 s; x the Armour Break Duration lines where read)
 SUNDER_STINT_ON = os.environ.get("POE2_SUNDER_STINT", "1") != "0"  # (=0: MECH97's reading, no block)
 
@@ -8147,6 +8201,8 @@ def sundered_share(uses: float, held: float, gap: float, duration: float, renewe
     (random phase; 0 = none), Sundered lasting `duration` s or until the stint ends (the note above)."""
     if uses <= 0 or held <= 0 or duration <= 0:
         return 0.0
+    if sunder_refreshes():  # (1.0.0 line 883: Sundered inherits the Full Break's duration: `duration` and `renewed` moot)
+        return _sundered_share_10(uses, held, gap)
     every = 1 / uses
     lengths = ([min(held, gap * (i + 0.5) / SUNDER_GRID) for i in range(SUNDER_GRID)] if gap > 0 else [held])
     total = covered = 0.0
@@ -14825,7 +14881,10 @@ class Conditions:
     def _opening_blind(self, texts: list[str]) -> tuple[float, str] | None:
         """(R10 MECH146; SURPRISE_ATTACK's note) (share of the fight the boss is Blinded by Surprise Attack's one opening
         Blind, how), or None without Surprise Attack (Blind I) on an enabled group with an active skill."""
-        holder = next((g for g in self.build.groups() if g.get("enabled") is not False
+        groups = getattr(self.build, "groups", None)
+        if not rules10.on() or groups is None:  # (Surprise Attack is 1.0's; a stand-in build lists no groups)
+            return None
+        holder = next((g for g in groups() if g.get("enabled") is not False
                        and any(n.get("name") in SURPRISE_ATTACK and n.get("enabled", True) for n in g.get("gems") or [])
                        and any(not n.get("support") for n in g.get("gems") or [])), None)
         if holder is None:

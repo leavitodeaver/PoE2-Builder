@@ -22,9 +22,10 @@ def test_the_warcry_consumes_each_full_break_part_way_through():
     assert conditions._battershout_cycle(float("inf"), 0.0, 12.0, 1.0)[:3] == (0.0, 0.0, 0.0)
 
 
-def test_the_consume_shortens_the_armour_broken_share():
+def test_the_consume_shortens_the_armour_broken_share(monkeypatch):
     """_armour_broken with the Battershout Warcry's uses: the box's share falls (an OVERCOUNT guard), and the
     explosion and Full Break rates are published."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     line = "Break 100 Armour on Hit"
     stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 1200}
     plain = conditions._armour_broken([line], dict(stats))[0]  # 12 s to break, 12 s Broken: 50%

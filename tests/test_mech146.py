@@ -263,3 +263,28 @@ def test_a_unique_bosss_freeze_and_pin_take_3_consumes_under_1_0(monkeypatch):
     old_main, old_how = models.immobilised_share(main, "Freeze")
     assert models.consumes_to_remove("Freeze") == 1 and "next hit (0.50 s)" in old_how
     assert new_main > old_main and new_side > models.immobilised_share(side, "Freeze")[0]
+
+
+def test_sunder_and_riven_renew_the_full_break_under_1_0(monkeypatch):
+    """1.0.0 line 883: Sundered / Riven Armour refresh the Fully Broken duration and inherit it."""
+    from builder.search import conditions as c
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    # Sunder at least once a Full Break: the stint never runs out; rarer: held + held^2 / (2 every)
+    assert c.sunder_stint(15.0, 0.5) == c.STINT_CAP
+    assert c.sunder_stint(15.0, 1 / 20) == pytest.approx(15 + 225 / 40)
+    # Sundered from the first hit (U(0, 2 s)) to the stint's end: all of a never-ending stint
+    assert c.sundered_share(0.5, 15.0, 0.0, 6.0) == pytest.approx(1.0, abs=1e-5)
+    # cut by a Consume every 3 s: E[max(0, L - first)] / E[L], L ~ U(0, 3), first ~ U(0, 2)
+    cut = c.sundered_share(0.5, 15.0, 3.0, 6.0)
+    assert 0.3 < cut < 0.6
+    # rarer than the Full Break: Sundered held s of each held + first stint when it lands inside
+    rare = c.sundered_share(1 / 20, 15.0, 0.0, 6.0)
+    assert rare == pytest.approx((15 / 20) * 15 / (15 + 225 / 40), rel=0.02)
+    # Riven: renews the Full Break and ends with it (no tail)
+    up, riven, how = c._riven_cycle(4.0, 0.0, 15.0, 1.0)
+    assert up == pytest.approx(15.5 / 19.5) and riven == pytest.approx(15 / 19.5) and "1.0" in how
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert c.sundered_share(0.5, 12.0, 0.0, 6.0) < 1.0  # (0.5: 6 s, from the first hit, renewed)
+    old_up, old_riven, _ = c._riven_cycle(4.0, 0.0, 12.0, 1.0)
+    assert old_riven < riven

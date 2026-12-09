@@ -123,10 +123,11 @@ def test_crippling_toxins_maims_on_the_hits_against_a_poisoned_boss(monkeypatch)
                                      [], {}) is None
 
 
-def test_lycosidae_blocks_poison_the_boss():
+def test_lycosidae_blocks_poison_the_boss(monkeypatch):
     """MECH90 (an UNDERCOUNT, the catalog's damaging-ailments unique row): Lycosidae's "Blocking Damage Poisons the Enemy
     as though dealing 200 Base Chaos Damage" (PoB: unparsed, 0) is a 40 Chaos/s Poison per Block, 2 s, the strongest
     Poison counting."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Ignite / Poison durations; tests/test_mech146.py the 1.0)
     import math
 
     from builder.search import boss_hits, bosses, models
@@ -144,9 +145,10 @@ def test_lycosidae_blocks_poison_the_boss():
     assert models.block_poison_model(line, {**stats, "EffectiveBlockChance": 0.0}, 0.0, 0.0)[0] == 0.0
 
 
-def test_lycosidae_poison_runs_beside_the_builds_own_with_room_to_stack():
+def test_lycosidae_poison_runs_beside_the_builds_own_with_room_to_stack(monkeypatch):
     """The manager, 11:45: with PoB's PoisonStacksMax above 1 Lycosidae's Poison takes a free slot instead of having to
     beat the build's own: its average count on the boss (blocks x 2 s), up to the slots left."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Ignite / Poison durations; tests/test_mech146.py the 1.0)
     from builder.search import boss_hits, bosses, models
 
     line = ["Blocking Damage Poisons the Enemy as though dealing 200 Base Chaos Damage"]

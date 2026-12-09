@@ -7,9 +7,10 @@ from builder.search.conditions import _armour_broken
 BASE = {"_enemy_armour": 1000.0, "_final_break": (100.0, "a Break source")}  # (10 s of Breaking a Full Break)
 
 
-def test_a_side_consumer_ends_the_full_break():
+def test_a_side_consumer_ends_the_full_break(monkeypatch):
     """A side Leap Slam pressed once a second Consumes each Full Break: the boss is Fully Broken a sliver of the fight,
     not 12 s in every 22 s."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     plain, _ = _armour_broken([], dict(BASE))
     stats = {**BASE, "_fba_consumers": (0.0, 1.0, "Leap Slam")}
     eaten, how = _armour_broken([], stats)

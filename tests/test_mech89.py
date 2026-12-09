@@ -45,9 +45,10 @@ def test_cannot_break_armour_and_no_uses_count_nothing():
     assert got[0][1] == 0 and "no uses" in got[0][2]
 
 
-def test_side_breaks_alone_fully_break_the_boss():
+def test_side_breaks_alone_fully_break_the_boss(monkeypatch):
     """High Velocity Rounds (cannot Break) as the main skill, Armour Piercing Rounds beside it: before MECH89 the share
     was 0 (no main-skill line), so HVR's "Vs Armour Broken" part never counted (an UNDERCOUNT)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 1200}
     assert _armour_broken([], stats) == (0.0, "")
     side = {**stats, "_break_others": [("Armour Piercing Rounds", 100.0, "Armour Piercing Rounds at a test rate")]}
@@ -118,9 +119,10 @@ def test_fangs_of_frosts_chance_not_to_consume_parried_feeds_more_hits():
     assert models.parry_plan([parry], stats, True, False, keep=0.5).how == models.parry_plan([parry], stats, True).how
 
 
-def test_grinning_immolations_burn_costs_at_its_self_ignited_share():
+def test_grinning_immolations_burn_costs_at_its_self_ignited_share(monkeypatch):
     """MECH89 (COV43's OVERCOUNT candidate): the Ignited box came on from Grinning Immolation, its 15% of Life + ES a
     second didn't count. Now it's PoB's degen at the share of the fight your crits keep you Ignited."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     line = ("Become Ignited when you deal a Critical Hit, taking 15% of your maximum Life and Energy Shield as Fire "
             "Damage per second")
     stats = {"Life": 3000, "EnergyShield": 1000, "CritChance": 50, "Speed": 2.0, "HitChance": 100,
@@ -141,9 +143,10 @@ def test_grinning_immolations_burn_costs_at_its_self_ignited_share():
     assert conditions.grinning_burn([line], {**stats, "IgniteAvoidChance": 100})[0] == 0
 
 
-def test_corrosions_poison_breaks_armour_at_its_poison_damage():
+def test_corrosions_poison_breaks_armour_at_its_poison_damage(monkeypatch):
     """MECH89: Corrosion's "Poison applied by supported Skills also Breaks Armour equal to N% of Poison damage" (every
     Poison wording gave 0 before, an UNDERCOUNT): N% of PoB's PoisonDPS a second."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 1200,
              "PoisonDPS": 1000.0}
     line = conditions.BREAK_STATS["armour_break_for_%_of_poison_damage_over_poison_duration"].format("10")
@@ -160,10 +163,11 @@ def test_corrosions_poison_breaks_armour_at_its_poison_damage():
     assert got[0][1] == pytest.approx(25.0)
 
 
-def test_mark_for_death_breaks_with_every_hit_on_the_marked_boss():
+def test_mark_for_death_breaks_with_every_hit_on_the_marked_boss(monkeypatch):
     """MECH89: Mark for Death's "Hits against targets Marked by Supported Skills Break Armour equal to N% of Physical
     damage dealt" (no reader before, an UNDERCOUNT): the main skill's and each side group's Physical hit x N% at the
     Marked share."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 1200,
              "PhysicalHitAverage": 2000.0, "_mark_break": (10.0, 0.5, "test: Marked half the fight")}
     up, basis = _armour_broken([], stats)  # 10% x 2,000 x 1 hit/s x 50% = 100 a second: 50%
@@ -174,9 +178,10 @@ def test_mark_for_death_breaks_with_every_hit_on_the_marked_boss():
                         (10.0, 0.0, "")) == []
 
 
-def test_brittle_armour_breaks_with_every_hit_on_the_frozen_boss():
+def test_brittle_armour_breaks_with_every_hit_on_the_frozen_boss(monkeypatch):
     """MECH89: Brittle Armour on the main skill (no reader before, an UNDERCOUNT): every hit's Physical x N% at the
     Frozen share."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 1200,
              "PhysicalHitAverage": 2000.0, "_brittle_break": (10.0, 0.25, "test: Frozen a quarter of the fight")}
     up, basis = _armour_broken([], stats)  # 10% x 2,000 x 25% = 50 a second: 24 s to break, 12 s Broken
@@ -186,8 +191,9 @@ def test_brittle_armour_breaks_with_every_hit_on_the_frozen_boss():
     assert got[0][1] == pytest.approx(0.10 * 1000 * 1.0 * 0.25)
 
 
-def test_rending_apex_breaks_with_the_final_strike_once_a_combo():
+def test_rending_apex_breaks_with_the_final_strike_once_a_combo(monkeypatch):
     """MECH89: Rending Apex (no reader before, an UNDERCOUNT): 75% of the Final Strike's hit once per combo."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     sets = [{"label": "Normal Strikes", "TotalDPS": 1000.0, "Speed": 2.0},
             {"label": "Third Strike", "TotalDPS": 1500.0, "Speed": 1.0}]
     rate, how = conditions.final_strike_break("Ice Strike", 75, sets)

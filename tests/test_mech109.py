@@ -41,8 +41,9 @@ def test_twisters_own_blind_on_its_hits():
     assert up == pytest.approx(1.0) and "Twister" in how
 
 
-def test_a_slow_side_blind_is_up_its_share_not_always():
+def test_a_slow_side_blind_is_up_its_share_not_always(monkeypatch):
     # (a 100% chance at 0.16 hits/s, 4 s each: up 64% of the fight, not "always on")
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: under 1.0 the Blind supports don't Blind on hit, 1.0.0 lines 1188/1189)
     skills = [{"name": "Spark", "group": 1, "attack": False},
               {"name": "Frost Bomb", "group": 2, "attack": False, "support": {GLOBAL: 100}}]
     rows = [{"index": 2, "name": "Frost Bomb", "hits": 0.16, "how": "x"}]
@@ -66,6 +67,7 @@ def test_blindside_and_spells_attack_stat_blind_nothing():
 
 
 def test_repulsion_wave_blinds_at_its_detonations(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: under 1.0 the Blind supports don't Blind on hit, 1.0.0 lines 1188/1189)
     monkeypatch.setattr(conditions, "repulsion_minion_hits", lambda build, stats: (0.0, ""))
     skills = [{"name": "Spark", "group": 1, "attack": False},
               {"name": conditions.REPULSION_WAVE, "group": 4, "attack": True, "support": {GLOBAL: 100}}]

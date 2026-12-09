@@ -1143,7 +1143,8 @@ def test_a_charge_source_is_worth_a_real_trial():
     assert set(CHARGE_OVERRIDES) == {"overridePowerCharges", "overrideFrenzyCharges", "overrideEnduranceCharges"}
 
 
-def test_ailment_uptime_uses_each_ailments_own_duration_and_hits_that_land():
+def test_ailment_uptime_uses_each_ailments_own_duration_and_hits_that_land(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     from builder.search.conditions import ailment_uptime
 
     # Poison lasts 2 s (0.5 data): 30% chance at 1.5 hits/s gives 1 - 0.7^3 = 66% (a 4 s window said 88%)
@@ -1403,8 +1404,9 @@ def test_each_task_event_names_the_requirements_its_build_still_misses():
     assert tasks[1]["restore_drift"]["drifted"] == 1 and tasks[0]["restore_drift"] is None  # (SEARCH2)
 
 
-def test_armour_broken_on_only_when_breaks_keep_it_fully_broken():
+def test_armour_broken_on_only_when_breaks_keep_it_fully_broken(monkeypatch):
     """KeywordPopups ArmourBreak: Fully Broken at 0 Armour for 12 s. A partial Break no longer turns the box on (MECH28)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     from builder.search.conditions import armour_broken_uptime
 
     stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 0, "PhysicalHitAverage": 1000, "FireHitAverage": 1000,
@@ -2596,10 +2598,11 @@ def test_the_boss_ignites_you_for_while_ignited_lines():
     assert c._self_ignited([use], {**stats, "IgniteAvoidChance": 100}) == (0.0, "")
 
 
-def test_self_ignite_and_debuffs_on_an_ailing_boss_count_at_their_share():
+def test_self_ignite_and_debuffs_on_an_ailing_boss_count_at_their_share(monkeypatch):
     """MECH53: Grinning Immolation's "Become Ignited when you deal a Critical Hit" is off when you can't be Ignited and at
     the share your crits keep you Ignited otherwise (RESEARCH12); Pandemonius' "Blind Chilled enemies on Hit" counts only
     the hits on a Chilled boss (COVD5); the Chilled box at the share the main skill's hits keep it."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     from builder.search import conditions as c
 
     line = ["Become Ignited when you deal a Critical Hit"]
@@ -3105,10 +3108,11 @@ def test_death_storms_ground_counts_only_skeletons_fallen_at_the_boss(monkeypatc
     assert cond.death_storm() == (0.0, 0.0, "none fall")
 
 
-def test_armour_break_amount_lines_and_supports_scale_each_break():
+def test_armour_break_amount_lines_and_supports_scale_each_break(monkeypatch):
     """MECH66: "Break X% increased Armour" (PoB's ArmourBreakPerHit INC, which this model never read) and Armour
     Demolisher's "Supported Skills Break X% more Armour" (stats["_break_more"]; PoB's ArmourBreakEffect, read by nothing)
     scale the Armour each hit breaks; a Full Break stays a Full Break."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     from builder.search.conditions import _armour_broken, break_amount_scale
 
     stats = {"Speed": 1.0, "HitChance": 100, "CritChance": 0, "_main_types": {"Attack"}, "_enemy_armour": 1200}
@@ -3332,10 +3336,11 @@ def test_plain_exposure_counts_for_all_three_elements_and_the_supports_by_their_
     assert _flags(["Players cannot inflict Exposure"], {"Attack"}) == []
 
 
-def test_riven_armour_stops_armour_break_while_it_is_up():
+def test_riven_armour_stops_armour_break_while_it_is_up(monkeypatch):
     """GEM1 / GEM3 / MECH69 (an OVERCOUNT): KeywordPopups RivenArmour "Enemies with Riven Armour cannot get their Armour
     Broken further"; 0.3.0: High Velocity Rounds no longer consumes the Full Break, it applies Riven Armour (5 s) to a
     Fully Broken enemy, so only the Riven Armour outlasting the Full Break blocks the next Break."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     from builder.search.conditions import _armour_broken, _riven_cycle
 
     # 2 s of Breaking, HVR at 2/s: applied at 0.25, 5.5, 10.75 s (each 5 s, not renewed): 3.75 s past the 12 s Full Break
@@ -3642,9 +3647,10 @@ def test_trinity_affinity_from_the_highest_element_of_each_hit():
     assert trinity_affinity(one, 0.0, 10)[0] == 0
 
 
-def test_scavenged_plating_holds_ten_stacks_for_its_duration_after_each_full_break():
+def test_scavenged_plating_holds_ten_stacks_for_its_duration_after_each_full_break(monkeypatch):
     """PATCH_CHECK M1-1 (MECHC29): a Unique's Full Break grants 10 Scavenged Plating stacks for the skill's duration. 12 s
     to Break and 12 s Broken: one Full Break per 24 s, 8 s of stacks = a third of the fight, 3.33 stacks on average."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Full Break / ailment / Sunder numbers; tests/test_mech146.py the 1.0)
     from builder.search.conditions import scavenged_plating_stacks
 
     line = "Break 100 Armour on Hit"
