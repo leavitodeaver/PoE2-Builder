@@ -92,6 +92,55 @@ def _preference(mod: dict) -> int:
     return 2 if mod["id"].startswith("Unique") else 1
 
 
+# 1.0 (ITEMS1; 1.0.0 lines 797-801, "The Fist of Stone Gloves Modifiers from the Way of the Stone Ascendancy Passive Skill
+# have been adjusted"). The notes give only the TOP of three families: Base Critical Hit Chance up to +2% (was +3%), Area of
+# Effect for Attacks up to 22% (was 32%), faster start of Energy Shield Recharge up to 33% (was 55%). Every tier's numbers
+# are scaled by new top / old top (LOW, a labelled assumption: the notes don't give the lower tiers; the 11 Dec game-file
+# export replaces these three constants). Rares only (transform_lines): a unique's transformed text is poe2db's own
+# (builder/data/stonefist_uniques.json), re-fetched from poe2db's 1.0 page (WAITS-1.0-DATA).
+HANDWRAPS_10_SCALE = {
+    "+#% to Critical Hit Chance": 2.0 / 3.0,
+    "#% increased Area of Effect for Attacks": 22.0 / 32.0,
+    "#% faster start of Energy Shield Recharge": 33.0 / 55.0,
+}
+# "Explicit and Implicit Modifiers that were per 1 Player level are now Per 2 Player Levels" (1.0.0 line 801). The two
+# lines of that kind on Fists of Stone (checked: every PoB HandWraps* mod line holding "level" + the 37 uniques in
+# stonefist_uniques.json + IMPLICITS: only "Has +N to Evasion Rating per player level" / "Has +N to maximum Energy Shield
+# per player level"; game Mods ids HandWraps* are the same rows PoB exports). PoB reads "Has +N ... per player level" as a
+# LOCAL per-level base (Item.lua 2570-2595) whose pattern takes only whole numbers (ModParser 3463-3465), so half a point
+# a level can't be written that way: the 1.0 text is given as "+N to <defence> per 2 player levels", which PoB parses
+# today (ModParser 1483: Multiplier Level, div N, floored: floor(level / 2)) as a global flat base. What that loses: the
+# gloves' own quality no longer scales this part (Fists of Stone have no local % defence line: their % lines become
+# "more Global"), an UNDERCOUNT of up to the quality share of these points (LOW).
+PER_LEVEL = re.compile(r"^Has ([+-]\d+) to (Evasion Rating|maximum Energy Shield) per player level$")
+
+
+def per_level_10(line: str) -> str:
+    """A Fists of Stone per-level line as 1.0 has it (per 2 player levels); 0.5's rules (POE2_RULES=0.5): as it is."""
+    from builder import rules10
+
+    if not rules10.on():
+        return line
+    found = PER_LEVEL.match(line.strip())
+    return f"{found.group(1)} to {found.group(2)} per 2 player levels" if found else line
+
+
+def scale_10(line: str) -> str:
+    """A HandWraps line of a family 1.0 shrank (HANDWRAPS_10_SCALE), its numbers scaled; others (and 0.5) as they are."""
+    from builder import rules10
+
+    factor = HANDWRAPS_10_SCALE.get(template(line)) if rules10.on() else None
+    if factor is None:
+        return line
+
+    def scaled(match: re.Match) -> str:
+        text = match.group(0)
+        value = float(text) * factor
+        # the crit chance line rolls in tenths (+(0.5-1)%), so it keeps one decimal; the % lines stay whole
+        return f"{value:.1f}".rstrip("0").rstrip(".") if "Critical" in line else str(int(round(value)))
+    return re.sub(r"\d+(?:\.\d+)?", scaled, line)
+
+
 def transform_lines(explicits: list[str], mod_pools: dict) -> tuple[list[str], list[str]]:
     """(the transformed explicit lines, the lines no pair matched, kept as they are)."""
     index = pairs(mod_pools)
@@ -105,7 +154,7 @@ def transform_lines(explicits: list[str], mod_pools: dict) -> tuple[list[str], l
                       if (p := _place(chunk, regular)) is not None]
             if placed:
                 _, fraction, hand_wraps = min(placed, key=lambda x: x[0])
-                out += [roll(line, fraction) for line in _lines(hand_wraps)]
+                out += [per_level_10(roll(scale_10(line), fraction)) for line in _lines(hand_wraps)]
                 i += size
                 break
         else:
@@ -175,7 +224,10 @@ def transform(raw: str, mod_pools: dict) -> tuple[str, list[str]]:
     else:
         new_implicits = granted + IMPLICITS
         new_explicits, kept = transform_lines(explicits, mod_pools)
-    text = "\n".join(head + [f"Implicits: {len(new_implicits)}", *new_implicits, *new_explicits])
+    # 1.0: per 1 player level -> per 2 player levels, implicit and explicit (per_level_10; 0.5 unchanged)
+    new_implicits = [per_level_10(line) for line in new_implicits]
+    new_explicits = [per_level_10(line) for line in new_explicits]
+    text ="\n".join(head + [f"Implicits: {len(new_implicits)}", *new_implicits, *new_explicits])
     return (text if unique is not None else corrected_item(text)), kept
 
 

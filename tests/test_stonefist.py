@@ -30,7 +30,7 @@ def test_a_rares_lines_become_their_hand_wraps_mods_at_the_same_roll(data):
     text, kept = stonefist.transform("\n".join(RARE), data.mods)
     lines = text.split("\n")
     assert lines[:5] == ["Rarity: Rare", "Optimizer Gloves", "Fists of Stone", "Item Level: 82", "Quality: 20"]
-    assert lines[5:8] == ["Implicits: 2", *stonefist.IMPLICITS]
+    assert lines[5:8] == ["Implicits: 2", *map(stonefist.per_level_10, stonefist.IMPLICITS)]  # 1.0: per 2 levels (ITEMS1)
     assert lines[8:] == ["17% less damage taken while on Low Life", "+3% to Maximum Fire Resistance",
                          "+38% to Fire Resistance", "Attacks Gain 22% of Damage as Extra Physical Damage",
                          "28% chance to gain Onslaught for 4 seconds on Hit",
