@@ -371,3 +371,18 @@ def test_wind_skills_take_every_ground_element_and_the_tamings_chances_under_1_0
     monkeypatch.setenv("POE2_RULES", "0.5")
     one = c.element_gain_shares(c.TWISTER, stats, [])
     assert one["Cold"][0] == 0.0 and one["Lightning"][0] == pytest.approx(1 - 0.5 * 0.7)  # (0.5: one element)
+
+
+def test_herald_of_plague_under_1_0_keeps_one_a_kill_and_rows_every_poison(monkeypatch):
+    """1.0.0 line 1061: all the add's Poisons spread, each to a different enemy where it can."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    found = [models.Skill(name=models.HERALD_OF_PLAGUE)]
+    stats = {"AddKillsPerSecond": 0.5, "PoisonStacksMax": 10, "PoisonStackPotential": 0.4, "PoisonDPS": 1000.0,
+             "PoisonChancePerHit": 100, "PoisonDuration": 4.0}
+    mods, notes = models.herald_of_plague_model(found, stats)
+    spread = 0.5 * 4.0 / 2
+    assert notes[0]["value"] == f"{1000.0 * ((4 + spread) / 4 - 1):,.0f} DPS"  # (one a kill: the headline)
+    every = 1000.0 * (min(10, 4 + spread * 4) / 4 - 1)
+    assert "1.0.0 line 1061" in notes[0]["basis"] and f"+{every:,.1f}" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "line 1061" not in models.herald_of_plague_model(found, stats)[1][0]["basis"]

@@ -15516,6 +15516,12 @@ def persistent_cloud(seconds: float, base: float, support: dict) -> tuple[float,
 # stacks there (PoisonStackPotential x PoisonStacksMax, as cloud_poison_scale), A = the spread stacks. Added beside PoB
 # (added_input), as the cloud Poison. Hinder (a movement Slow) moves no damage: not counted.
 HERALD_OF_PLAGUE = "Herald of Plague"
+# 1.0 (R10 MECH146, 1.0.0 line 1061): "now spreads all regular poison on the target killed instead of only the strongest
+# poison, but spreads each poison to a single enemy, prioritising different enemies if possible". The add carries the
+# build's Poisons as the boss does (S, PoB's stacks); each goes to a different enemy in reach where it can, so the boss
+# gets all S only when it is the one enemy beside the dying add, and one when other adds stand there too. The presets hold
+# no data on how many stand there (as R61-15 (a)'s reach), so the headline keeps one a kill (the lower reading, as 0.5's)
+# and the row gives all S (an UNDERCOUNT kept where the build kills adds one at a time beside the boss).
 HERALD_OF_PLAGUE_ENTRY = "model-mech110-herald-of-plague-spread"
 MODEL_FIELDS.extend(f for f in ("PoisonDPS", "PoisonStackPotential", "PoisonDuration", "PoisonChancePerHit")
                     if f not in MODEL_FIELDS)  # (herald_of_plague_model)
@@ -15549,6 +15555,8 @@ def herald_of_plague_model(found: list[Skill], stats: dict,
     # (MECH111, RESEARCH61 R61-15 (c): whether a spread Poison restarts its duration is UNVERIFIED: the remaining half
     # stays the headline, the full duration is the row)
     full = dps * (min(limit, stacks + 2.0 * spread) / min(limit, stacks) - 1.0)
+    every = (dps * (min(limit, stacks + spread * max(stacks, 1.0)) / min(limit, stacks) - 1.0)
+             if rules10.on() else None)  # (1.0.0 line 1061: every Poison of the add, the boss the only enemy beside it)
     mods = [added_input("HeraldOfPlague", added)] if added > 0 else []
     return mods, [{
         "label": label, "value": f"{added:,.0f} DPS", "confidence": "LOW", "entry": HERALD_OF_PLAGUE_ENTRY,
@@ -15558,12 +15566,18 @@ def herald_of_plague_model(found: list[Skill], stats: dict,
                   f"your main skill's {chance:.0%} a hit (the lower reading) and spreading one Poison onto the boss "
                   f"with half its {duration:.2f} s left (MEDIUM-LOW): {spread:.3f} Poisons on the boss at a time, beside "
                   f"PoB's {stacks:.2f}, up to your Poison limit of {limit:g} (R60-12): x{scale:.3f} on its "
-                  f"{dps:,.1f} Poison DPS = +{added:,.1f}, added beside it. Only the add's most damaging Poison spreads "
-                  f"(R61-15 (b), HIGH: one an add). The spread reaches enemies within 1.5 m (gem level 1) to 1.8 m (level "
+                  f"{dps:,.1f} Poison DPS = +{added:,.1f}, added beside it. "
+                  + ("Only the add's most damaging Poison spreads (R61-15 (b), HIGH: one an add). " if every is None else
+                     "One of the add's Poisons counted onto the boss (1.0 spreads each to a different enemy where it "
+                     "can: the lower reading). ")
+                  + f"The spread reaches enemies within 1.5 m (gem level 1) to 1.8 m (level "
                   f"20) of the DYING add (R61-15 (a), HIGH; area modifiers on it UNVERIFIED), and the preset holds no data "
                   f"on where its adds die, so no share in reach can be worked out from it: the headline takes the play "
                   f"of killing them beside the boss (a build with Herald of Plague plays to feed it); rows: none in "
-                  f"reach +0; a spread Poison at its full duration (UNVERIFIED) +{full:,.1f}"),
+                  f"reach +0; a spread Poison at its full duration (UNVERIFIED) +{full:,.1f}"
+                  + (f"; 1.0 spreads all the add's Poisons, one an enemy (1.0.0 line 1061): with the boss the only "
+                     f"enemy beside each dying add, all {max(stacks, 1.0):.2f} of them reach it, +{every:,.1f}"
+                     if every is not None else "")),
         "play": (f"Herald of Plague: kill the boss's adds while they're Poisoned and beside it, so their Poison spreads to "
                  f"it (within about 1.5-1.8 m of it). Without it: +0; with this build's: +{added:,.0f} DPS.")}]
 
