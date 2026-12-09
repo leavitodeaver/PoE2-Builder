@@ -53016,16 +53016,28 @@ def rolling_magma_model(main: "Skill | None", chains: float, more: float, area: 
     if main is None or main.name != ROLLING_MAGMA or MAGMA_ENTRY in forbidden:
         return [], []
     reach = max(0.0, number(area)) + max(0.0, number(boss_radius))
-    aim, aim_how = magma_aim(distance, level or {})
-    landed = [k for k in range(int(max(0.0, number(chains))) + 1)
-              if abs(aim + k * MAGMA_BOUNCE_METRES) <= reach + 1e-9]
-    hits = sum(1 + k * number(more) / 100 for k in landed)
+    level = level or {}
+    aim, aim_how = magma_aim(distance, level)
+
+    def hits_at(start: float, hop: float) -> tuple[float, int]:  # (COV77: R93-1's hop and first impact, MAGMA_HOP's note)
+        on = [k for k in range(int(max(0.0, number(chains))) + 1) if abs(start + k * hop) <= reach + 1e-9]
+        return sum(1 + k * number(more) / 100 for k in on), len(on)
+
+    hits, count = hits_at(aim, MAGMA_HOP_METRES)
+    top = (number(level.get(MAGMA_RANGE_STAT)) or 25.0) / 10
+    least = (number(level.get(MAGMA_ACTION_MIN_STAT)) or 25.0) / 10
+    rows = [(f"{MAGMA_BOUNCE_METRES:g} m hops (the bounce stat read literally)", hits_at(aim, MAGMA_BOUNCE_METRES)[0]),
+            (f"{top:g} m hops (the range stat)", hits_at(aim, top)[0])]
+    if distance is not None and number(distance) > 0:
+        rows += [("the aim not held at 5 m", hits_at(magma_aim(distance, level, clamp=False)[0], MAGMA_HOP_METRES)[0]),
+                 (f"the aim at least {least:g} m", hits_at(magma_aim(distance, level, least=least)[0], MAGMA_HOP_METRES)[0])]
     note = {"label": "Rolling Magma: its bounces on the boss*", "value": f"x{hits:.2f} hits a use",
             "confidence": "MEDIUM-LOW", "entry": MAGMA_ENTRY,
-            "basis": (f"{int(number(chains))} bounces {MAGMA_BOUNCE_METRES:g} m apart; {len(landed)} impacts within "
+            "basis": (f"{int(number(chains))} bounces {MAGMA_HOP_METRES:g} m apart (R93-1's clip, LOW); {count} impacts within "
                       f"{reach:.1f} m (the boss's {number(boss_radius):.1f} m hit radius + the {number(area):.1f} m impact) "
                       f"land on it, each chained one {number(more):g}% more a chain: x{hits:.2f} over PoB's one impact"
-                      + (f"; {aim_how}" if aim_how else "")),
+                      + (f"; {aim_how}" if aim_how else "; no distance given: the first impact on the boss's centre")
+                      + "; rows: " + "; ".join(f"{label} x{v:.2f}" for label, v in rows)),
             "play": "Lob Rolling Magma at the boss's centre so its bounces roll on through it"}
     if abs(hits - 1.0) <= 1e-9:  # (COVP3: below one when the lob lands out of reach of a far boss, magma_aim)
         return [], [note]
@@ -53119,20 +53131,37 @@ def fuse_limit_model(main: "Skill | None", speed: float, fuse: float, limit: flo
 # 0.8-5 m by this reading). Carriers: RollingMagmaPlayer only (checked: Stats ids holding "magma_orb" over
 # GrantedEffectStatSets / QualityStats, Mods, PassiveSkills, SoulCoreStats, game 26650308; PoB act_str.lua the same).
 MAGMA_AIM_MIN, MAGMA_AIM_MAX = "magma_orb_target_distance_absolute_minimum", "magma_orb_target_distance_absolute_maximum"
+# (COV77; the coverage ranking's magma_orb_impact_distance_% / _base_projectile_range / _minimum_action_distance, 7.5
+# each; RESEARCH93 R93-1, research/rolling-magma-bounce-geometry-r93.md, from GGG's 0.4 reveal and a boss clip) the
+# FIRST impact lands SHORT of the aimed spot, at about half the way (MEDIUM that it lands short, LOW the fraction): read
+# as magma_orb_impact_distance_% (40) of the held aim distance, so impact 0 lands at 0.4 x clamp(d, 0.8, 5) from you;
+# the hops then run straight on ~1.6 m apart (the clip, LOW; between magma_orb_base_bounce_range 1.0 m and
+# magma_orb_base_projectile_range 2.5 m, the two stats read as the hop's least and most). Rows: hops of 1.0 m (the
+# bounce stat read literally, the old reading) and 2.5 m (the range stat); the aim not held at 5 m (R93-1's own
+# headline: the clip's cursor was inside 5 m, so the clamp is UNVERIFIED; the stat's name "absolute maximum" keeps it the
+# headline here); the aim held at least magma_orb_minimum_action_distance 2.5 m (a reading of the stat, UNVERIFIED: the
+# monster copy's 1.2 m is an AI distance). R93-1's table (gem 20, 6 impacts, 1.8 m impact): 3 a cast on a man-sized boss
+# at melee and at 10 m, 4 on a big one; "every chain hits the boss" is an OVERCOUNT.
+MAGMA_IMPACT_STAT, MAGMA_RANGE_STAT = "magma_orb_impact_distance_%", "magma_orb_base_projectile_range"
+MAGMA_ACTION_MIN_STAT = "magma_orb_minimum_action_distance"
+MAGMA_HOP_METRES = 1.6  # R93-1's clip (LOW)
 
 
-def magma_aim(distance: float | None, level: dict) -> tuple[float, str]:
-    """(the first impact's offset from the boss's centre in metres, along the throw: negative short of it; how)."""
+def magma_aim(distance: float | None, level: dict, clamp: bool = True, least: float = 0.0) -> tuple[float, str]:
+    """(the first impact's offset from the boss's centre in metres, along the throw: negative short of it; how): the aim
+    held between the lob's distances (`clamp`; at least `least` metres), the first impact at its impact share of it."""
     if distance is None or number(distance) <= 0:
         return 0.0, ""
     low = (number(level.get(MAGMA_AIM_MIN)) or 8.0) / 10
     high = (number(level.get(MAGMA_AIM_MAX)) or 50.0) / 10
+    pct = number(level.get(MAGMA_IMPACT_STAT)) or 40.0
     d = number(distance)
-    at = min(max(d, low), high)
-    if abs(at - d) < 1e-9:
-        return 0.0, f"the boss at {d:.1f} m, inside the lob's {low:g}-{high:g} m: the first impact on its centre"
-    return at - d, (f"the boss at {d:.1f} m, outside the lob's {low:g}-{high:g} m: the first impact lands {abs(at - d):.1f} m "
-                    + ("short of" if at < d else "beyond") + " its centre, the bounces rolling on away from you")
+    at = max(min(max(d, low), high) if clamp else max(d, low), least)
+    first = at * pct / 100
+    held = "" if abs(at - d) < 1e-9 else f" (the aim held at {at:.1f} m: the lob's {low:g}-{high:g} m)"
+    return first - d, (f"the boss at {d:.1f} m{held}: the first impact lands at {pct:g}% of the aim, {first:.1f} m from "
+                       f"you, {abs(first - d):.1f} m " + ("short of" if first < d else "beyond")
+                       + " its centre, the bounces rolling on away from you (R93-1)")
 
 
 # Grim Feast's stored Life (COVP3; the open gem-stat rows grim_remnant_health_stored_in_globe_% and

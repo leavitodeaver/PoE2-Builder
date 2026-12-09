@@ -119,13 +119,15 @@ def test_covp3_batch3_records():
 
 def test_rolling_magma_lob_held_between_its_distances():
     magma = Skill("Rolling Magma", attack=True)
-    base = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5)[0]
-    assert models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5, distance=3.0)[0] == base  # inside 0.8-5 m
-    # boss at 8 m: the first impact at 5 m (3 m short), reach 2.9 m: impacts k=1..3 at -2, -1, 0 m land
+    # (COV77: R93-1) boss at 3 m: the first impact at 40% of the aim (1.2 m from you, 1.8 m short), 1.6 m hops, reach
+    # 2.9 m: impacts at -1.8, -0.2, 1.4 m land, the 4th (3.0 m) misses
+    near = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5, distance=3.0)
+    assert math.isclose(near[0][0]["value"], 100 * (1 + 1.1 + 1.2 - 1), abs_tol=1e-3)
+    # boss at 8 m: the aim held at 5 m, the first impact at 2 m (6 m short): impacts k=2, 3 at -2.8, -1.2 m land
     far = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5, distance=8.0)
-    assert math.isclose(far[0][0]["value"], 100 * (1.1 + 1.2 + 1.3 - 1), abs_tol=1e-3)
-    assert "short of" in far[1][0]["basis"]
-    assert models.magma_aim(0.5, {})[0] > 0  # held at 0.8 m: beyond the centre
+    assert math.isclose(far[0][0]["value"], 100 * (1.2 + 1.3 - 1), abs_tol=1e-3)
+    assert "short of" in far[1][0]["basis"] and "the aim not held at 5 m" in far[1][0]["basis"]
+    assert math.isclose(models.magma_aim(0.5, {})[0], 0.8 * 0.4 - 0.5)  # held at 0.8 m, first impact 0.32 m out
     gone = models.rolling_magma_model(magma, 1, 0.0, 0.2, 0.3, distance=12.0)  # no impact reaches a boss at 12 m
     assert gone[0][0]["value"] == -100.0 and "x0.00" in gone[1][0]["value"]
 

@@ -160,8 +160,10 @@ def test_rolling_magma_bounces_land_on_the_boss_within_reach():
     from builder.search.models import Skill
 
     magma = Skill("Rolling Magma", attack=True)
-    mods, notes = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5)  # reach 2.9 m: impacts at 0, 1, 2 m
-    assert math.isclose(mods[0]["value"], 100 * (1 + 1.1 + 1.2 - 1), abs_tol=1e-3) and mods[0]["name"] == "Damage"
+    # reach 2.9 m: impacts at 0 and 1.6 m (COV77: R93-1's 1.6 m hops; was 0, 1, 2 m at 1 m hops)
+    mods, notes = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5)
+    assert math.isclose(mods[0]["value"], 100 * (1 + 1.1 - 1), abs_tol=1e-3) and mods[0]["name"] == "Damage"
+    assert "1 m hops (the bounce stat read literally) x3.30" in notes[0]["basis"]
     assert models.rolling_magma_model(magma, 3, 0.0, 0.2, 0.5)[0] == []  # only the first impact reaches
     assert models.rolling_magma_model(Skill("Spark", spell=True), 3, 10.0, 1.4, 1.5) == ([], [])
 
