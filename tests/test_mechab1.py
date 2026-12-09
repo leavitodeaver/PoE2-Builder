@@ -207,7 +207,7 @@ def test_thunderous_impact_dps_is_landings_times_pobs_hit_and_nothing_without_la
     assert dps == 0 and "calculated no" in notes[0]["basis"]
 
 
-def test_thunderous_impact_hit_hands_the_bridge_the_level_19_constants():
+def test_thunderous_impact_hit_hands_the_bridge_the_level_20_roll():
     from builder.search import mecha2
 
     class Fake:
@@ -218,8 +218,8 @@ def test_thunderous_impact_hit_hands_the_bridge_the_level_19_constants():
     fake = Fake()
     assert mecha2.thunderous_impact_hit(fake) == {"AverageDamage": 1}
     assert fake.seen[0] == "grantedAttackHit"
-    assert fake.seen[1]["mult"] == 4.43 and fake.seen[1]["crit"] == 9
-    assert fake.seen[1]["damage"] == {"Physical": [139, 208], "Lightning": [35, 659]}
+    assert fake.seen[1]["mult"] == pytest.approx(4.43 * 4.08 / 3.79) and fake.seen[1]["crit"] == 9  # (the level-20 roll)
+    assert fake.seen[1]["damage"] == {"Physical": [150, 224], "Lightning": [38, 710]}  # (level 19 x Blood Explosion's curve)
 
 
 def test_gas_arrow_10_multipliers_meet_the_patch_ends_and_lift_only_from_pobs_own(monkeypatch):
@@ -305,3 +305,21 @@ def test_ice_armour_frozen_minions_on_the_commands_10_cooldown_and_none_under_05
     assert mecha2.ice_armour_frozen([spark], spark, {"Speed": 1.0})[:2] == (0.0, 0.0)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mecha2.ice_armour_frozen([mages, spark], spark, {"Speed": 1.0})[:2] == (0.0, 0.0)
+
+
+def test_granted_skill_lines_read_cov75s_ssf_range_text_at_the_level_20_roll():
+    """AUDIT67 A67-37: COV75's 279f67b70 keeps "Grants Skill: Level (1-20) ..." in SSF; the readers must still match."""
+    from builder.search import mecha2
+
+    radiance = "Grants Skill: Level (1-20) Radiance"
+    flamewalker = "Grants Skill: Level (1-20) Flamewalker"
+    impact = ["Grants Skill: Level (1-20) Thunderous Impact",
+              "Skills which leap into the air Trigger Thunderous Impact when you land"]
+    assert mecha2.RADIANCE_LINE.search(radiance) and mecha2.FLAMEWALKER_SKILL_LINE.search(flamewalker)
+    assert mecha2.THUNDEROUS_IMPACT_GRANT.search(impact[0])
+    assert mecha2.granted_level(radiance) == 20 and mecha2.granted_level("Grants Skill: Level 19 Radiance") == 19
+    assert mecha2.granted_level("no grant") == 0
+    assert mecha2.flamewalker_trail(flamewalker) == mecha2.FLAMEWALKER_GROUND_SECONDS
+    assert mecha2.radiance_ignite([radiance], 4.0, 2.0, 1.0)[0] == 1.0
+    assert mecha2.thunderous_landings(impact, {"Leap Slam": ({"Jumping"}, 0.5)})[0] == 0.5
+    assert not mecha2.RADIANCE_LINE.search("Grants Skill: Level (1-20) Radiance Of Something".replace("Radiance ", "Radiancer "))

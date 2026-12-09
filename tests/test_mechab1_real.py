@@ -107,7 +107,7 @@ def test_thunderous_impacts_hit_is_scored_with_the_builds_modifiers_and_leaves_t
     hit = mecha2.thunderous_impact_hit(build)
     assert not hit.get("reason"), hit
     each = float(hit["AverageDamage"])
-    # base: 4.43 x (173.5 Physical + 347 Lightning) = 2,306 before the build's modifiers and crit
+    # base (the level-20 roll): 4.77 x (187 Physical + 374 Lightning) = 2,675 before the build's modifiers and crit
     assert 500 < each < 50_000, hit
     build.call("setAssumptions", mods=[models.raw_mod("LightningDamage", "INC", 100)], fields=[])
     more = float(mecha2.thunderous_impact_hit(build)["AverageDamage"])

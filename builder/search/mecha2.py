@@ -109,12 +109,22 @@ THUNDEROUS_IMPACT_LINE = re.compile(r"Skills which leap into the air Trigger Thu
 # Damage (PoB's baseMultiplier 4.43), 139-208 Physical and 35-659 Lightning base (a weapon-independent attack: PoB's
 # nonWeaponAttack main_hand_weapon_<type>_damage stats), 9% base Critical Hit Chance. bridge.grantedAttackHit scores
 # one landing in PoB with the build's modifiers (attack, area, Physical, Lightning, crit), as a skill of its own in a
-# temporary group; the added DPS is landings a second x its AverageDamage. Its gem level is fixed at 19 (the level
-# poe2db shows for Thunderstep's grant; the build's +levels to it not read: UNVERIFIED which apply). No Slam / Melee
+# temporary group; the added DPS is landings a second x its AverageDamage. Its gem level: the level-20 roll (below;
+# the build's +levels to it not read: UNVERIFIED which apply). No Slam / Melee
 # keyword given (UNVERIFIED: its tags not confirmed; a lower reading where the build has Slam lines).
-THUNDEROUS_IMPACT_MULT = 4.43
+# Granted at the LEVEL-20 roll (THE USER's rule, 8 Dec, via the manager 08 Dec 23:56 / 09 Dec 00:17: item-granted skill
+# levels roll up to 20; COV75's 1.0 text "Grants Skill: Level (1-20) Thunderous Impact"): poe2db shows level 19 only, so
+# the level-19 numbers are carried to 20 on a weapon-independent attack's own curve, PoB's Blood Explosion
+# (BloodhoundsMarkExplosionPlayer, act_dex.lua: baseMultiplier 3.79 -> 4.08, base damage 182-273 -> 196-294 from level
+# 19 to 20). BEST JUDGMENT (its own curve isn't published), a re-check line; the crit chance doesn't move with level.
+THUNDEROUS_IMPACT_LEVEL = 20
+THUNDEROUS_IMPACT_19 = {"mult": 4.43, "Physical": (139, 208), "Lightning": (35, 659)}  # (poe2db 1.0, level 19)
+LEVEL_20_CURVE = {"mult": 4.08 / 3.79, "min": 196 / 182, "max": 294 / 273}  # (Blood Explosion, level 19 -> 20)
+THUNDEROUS_IMPACT_MULT = THUNDEROUS_IMPACT_19["mult"] * LEVEL_20_CURVE["mult"]
 THUNDEROUS_IMPACT_CRIT = 9.0
-THUNDEROUS_IMPACT_DAMAGE = {"Physical": (139, 208), "Lightning": (35, 659)}
+THUNDEROUS_IMPACT_DAMAGE = {kind: (round(THUNDEROUS_IMPACT_19[kind][0] * LEVEL_20_CURVE["min"]),
+                                   round(THUNDEROUS_IMPACT_19[kind][1] * LEVEL_20_CURVE["max"]))
+                            for kind in ("Physical", "Lightning")}
 LEAPS_AWAY = ("Escape Shot", "Disengage")  # (their descriptions: a leap backwards)
 JUMPING = "Jumping"
 
@@ -151,7 +161,10 @@ def thunderous_landings(texts: list[str], leapers: dict[str, tuple[set, float]])
 # scaling with its level and supports) isn't known before the export: the ground's Ignited share is counted (the boxes and
 # Flammability), its own Ignite DPS not added (WAITS-1.0-DATA, an UNDERCOUNT, said). Spread: the Ignites move to other
 # enemies; against the lone boss the tool scores there's no other enemy to take them (adds aren't modelled).
-FLAMEWALKER_SKILL_LINE = re.compile(r"Grants Skill: Level (\d+) Flamewalker\b", re.I)
+# (AUDIT67 A67-37: COV75's SSF text keeps the roll "Level (1-20)"; GRANTED_LEVEL reads a number or a range, granted_level
+# the range's top, the level-20 roll)
+GRANTED_LEVEL = r"Level (\d+|\(\d+-\d+\))"
+FLAMEWALKER_SKILL_LINE = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Flamewalker\b", re.I)
 FLAMEWALKER_GROUND_SECONDS = 4.0  # (KeywordPopups IgnitedGround's default; LOW, provisional, RE-CHECK at 1.0)
 
 
@@ -179,8 +192,18 @@ def flamewalker_trail(text: str) -> float:
 # its own). Rows kept: the radius from the Presence (chosen) or a 2 m Ignited-Ground-sized pulse (then it reaches only a
 # boss in melee).
 LIGHT_RADIUS_IGNITE_LINE = re.compile(r"Increases and Reductions to Light Radius also apply to Ignite Magnitude", re.I)
-RADIANCE_LINE = re.compile(r"Grants Skill: Level (\d+) Radiance\b", re.I)
+RADIANCE_LINE = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Radiance\b", re.I)
+THUNDEROUS_IMPACT_GRANT = re.compile(rf"Grants Skill: {GRANTED_LEVEL} Thunderous Impact\b", re.I)
+
+
+def granted_level(text: str) -> int:
+    """The level a "Grants Skill: Level N" / "Level (a-b)" line grants: N, or b (the level-20 roll); 0 for no line."""
+    m = re.search(GRANTED_LEVEL, text or "", re.I)
+    return int(re.findall(r"\d+", m.group(1))[-1]) if m else 0
 RADIANCE_BASE_FIRE = 200.0  # (LOW, provisional: the 0.5 aura's 200; RE-CHECK at 1.0)
+# (THE USER's level-20 rule, 8 Dec) Radiance and Flamewalker carry no per-level number here (the 200 above is the old
+# aura's, the trail's 4 s Ignited Ground's default): nothing to carry to level 20 until their 1.0 numbers exist; their
+# lines are read at any level or roll (GRANTED_LEVEL, granted_level gives 20 for "(1-20)").
 
 
 def light_radius_ignite_mods(texts: list[str], light_mod: float) -> tuple[list[dict], list[dict]]:
@@ -329,7 +352,8 @@ def thunderous_impact_dps(landings: float, hit: dict, how: str) -> tuple[float, 
     basis = (f"{landings:.2f} landings a second x {each:,.0f} a landing (PoB: {THUNDEROUS_IMPACT_MULT:.0%} Attack "
              f"Damage, {THUNDEROUS_IMPACT_DAMAGE['Physical'][0]}-{THUNDEROUS_IMPACT_DAMAGE['Physical'][1]} Physical + "
              f"{THUNDEROUS_IMPACT_DAMAGE['Lightning'][0]}-{THUNDEROUS_IMPACT_DAMAGE['Lightning'][1]} Lightning, "
-             f"{THUNDEROUS_IMPACT_CRIT:g}% crit, the build's attack modifiers; poe2db 1.0 level 19, provisional){reason}; "
+             f"{THUNDEROUS_IMPACT_CRIT:g}% crit, the build's attack modifiers; the level-{THUNDEROUS_IMPACT_LEVEL} roll: poe2db "
+             f"1.0's level 19 on Blood Explosion's level curve, provisional){reason}; "
              f"{how}")
     return dps, [{"label": "Thunderous Impact hits*", "value": f"{dps:,.0f}", "basis": basis, "confidence": "MEDIUM"}]
 
