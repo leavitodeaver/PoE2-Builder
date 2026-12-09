@@ -8172,7 +8172,13 @@ function bridge.activeSkills(args)
 			-- it summons minions (assumptions.NEEDS_MINIONS: Grim Feast's Remnants come from their deaths)
 			minions = types[SkillType.CreatesMinion] and true or nil,
 			-- (MECHB33) a Companion skill (the game's Companion / CreatesCompanion types): models.companion_plan's limit
-			companion = (types[SkillType.Companion] or types[SkillType.CreatesCompanion]) and true or nil,
+			-- (MECHB118, R10: 1.0.0 line 754) "The Summoned Infernal Hound granted by the Loyal Hellhound Ascendancy
+			-- Passive Skill is no longer considered a Companion": under the 1.0 rules (POE2_RULES not "0.5", as
+			-- builder/rules10.py) its skill carries no Companion flag, so the Companion limit, the Companion readers
+			-- and the 15 s Companion revival leave it out
+			companion = (types[SkillType.Companion] or types[SkillType.CreatesCompanion])
+				and not (activeSkill.activeEffect.grantedEffect.id == "SummonInfernalHoundPlayer"
+					and (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5") and true or nil,
 			-- current PoB keeps the flags on the stat set (activeSkill.skillFlags is v0.23's)
 			disabled = (activeSkill.skillFlags or (activeSkill.activeEffect.statSet or { }).skillFlags or { }).disable or false,
 			-- for the custom models: what kind of skill, its base cast time, its group, and
