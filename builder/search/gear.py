@@ -1447,7 +1447,14 @@ class Gear:
         annul = self.ctx.influence_prices.get(influence.ANNUL)
         routes = [(top, 0.0)]
         jewellery = base["type"] in CATALYST_TYPES  # (SEARCHB20: the Essence route is the Ring / Amulet one)
-        if jewellery and (self.ctx.ssf or (extra is not None and annul is not None)):
+        if jewellery and rules10.on():
+            # 1.0 (ITEMS1; 1.0.0 line 1395): "Essence of the Breach now applies +20% to Maximum Quality as a Fractured
+            # Modifier": the line can't be annulled off any more, so it keeps one prefix slot for good and no Annulment
+            # is bought; offered only when the rare leaves a prefix free for it
+            free = sum(1 for a in chosen if a.type == "Prefix") < affix_limits(base).get("Prefix", 3)
+            if free and (self.ctx.ssf or extra is not None):
+                routes.append((top + BREACH_ESSENCE_QUALITY, 0.0 if self.ctx.ssf else extra))
+        elif jewellery and (self.ctx.ssf or (extra is not None and annul is not None)):
             routes.append((top + BREACH_ESSENCE_QUALITY, 0.0 if self.ctx.ssf else extra + BREACH_ANNULS * annul))
         cases = []
         for name in names:
@@ -1472,7 +1479,14 @@ class Gear:
                 f"{'s' if raised != 1 else ''} with its tag ({'/'.join(CATALYSTS[name][1])}) by {quality}% "
                 f"({cost:.3g} div; {CATALYSTS_PER_20} per {CATALYST_QUALITY}% is LOW-MEDIUM and UNVERIFIED, R52-5)")
         rows: tuple[str, ...] = ()
-        if quality > top:
+        if quality > top and rules10.on():
+            note += (f". Order: on a Rare {base['name']} with a prefix free, use {BREACH_ESSENCE}: in 1.0 its "
+                     f"+{BREACH_ESSENCE_QUALITY}% to Maximum Quality line is a Fractured prefix (1.0.0 line 1395) that "
+                     f"stays on the item (it takes that prefix slot for good); then the catalysts up to {quality}%. Don't "
+                     f"use Omen of Catalysing Exaltation afterwards (it consumes the quality)")
+            if top > CATALYST_QUALITY:
+                note += ". The ring base's own price is UNVERIFIED (not on the exchange)"
+        elif quality > top:
             infuser = (self.ctx.payload.get("breach_quality_prices") or {}).get(BREACH_INFUSER)
             whittle = [self.ctx.influence_prices.get(n) for n in ("Omen of Whittling", influence.CHAOS)]
             note += (f". Order: on a Rare {base['name']} with few modifiers, use {BREACH_ESSENCE} (its prefix raises the "

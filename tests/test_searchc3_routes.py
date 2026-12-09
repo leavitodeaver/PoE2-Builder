@@ -281,7 +281,9 @@ def breach_case(engine, ring: str):
 
 
 @pytest.mark.parametrize("ring, quality, scaled_row", [("Breach Ring", 60, False), ("Refined Breach Ring", 65, True)])
-def test_the_essence_route_reaches_60_and_65_keeps_every_affix_and_is_priced(engine, ring, quality, scaled_row):
+def test_the_essence_route_reaches_60_and_65_keeps_every_affix_and_is_priced(engine, ring, quality, scaled_row,
+                                                                             monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's annulled Essence line; 1.0's Fractured one: test_items1_breach10)
     ctx, gear, base, level, light, option, current = breach_case(engine, ring)
     gear.lam = 0.0
     out = gear.catalyst_trial("Ring 1", base, option, level, [light], current, 1e6, clock.now() + 300)
@@ -319,7 +321,8 @@ def plain_ring_case(engine):
     return ctx, gear, base, level, light, option, current
 
 
-def test_a_plain_ring_takes_the_essence_route_to_40_priced_and_read_by_pob(engine):
+def test_a_plain_ring_takes_the_essence_route_to_40_priced_and_read_by_pob(engine, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's annulled Essence line; 1.0's Fractured one: test_items1_breach10)
     ctx, gear, base, level, light, option, current = plain_ring_case(engine)
     gear.lam = 0.0
     out = gear.catalyst_trial("Ring 1", base, option, level, [light], current, 1e6, clock.now() + 300)
