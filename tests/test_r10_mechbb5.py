@@ -136,5 +136,6 @@ def test_a_zero_totem_cost_ratio_zeroes_the_cost(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "1.0")
     stats = {"TotemPlacementSpeed": 1.5, "Speed": 1.0, "ManaCost": 91.0, "ManaPerSecondCost": 137.5}
     mods, rows = recovery.totem_cost_10(stats, "Ancestral Warrior Totem", {"Mana": 0.0})
-    assert mods[0]["name"] == "ManaCost" and mods[0]["value"] == pytest.approx(-100.0)
+    assert mods[0]["name"] == "ManaCost" and mods[0]["value"] == pytest.approx(-100.0, abs=0.02)
+    assert 1 + mods[0]["value"] / 100 > 0  # (still invertible: mana_cap divides the last pass's MORE out)
     assert recovery.totem_cost_10(stats, "Ancestral Warrior Totem", {})[0] == []  # (no pool read: nothing)
