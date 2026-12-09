@@ -92,18 +92,19 @@ def _preference(mod: dict) -> int:
     return 2 if mod["id"].startswith("Unique") else 1
 
 
-# 1.0 (ITEMS1; 1.0.0 lines 797-801, "The Fist of Stone Gloves Modifiers from the Way of the Stone Ascendancy Passive Skill
+# 1.0 (ITEMS1; 1.0.0 lines 798-802, "The Fist of Stone Gloves Modifiers from the Way of the Stone Ascendancy Passive Skill
 # have been adjusted"). The notes give only the TOP of three families: Base Critical Hit Chance up to +2% (was +3%), Area of
 # Effect for Attacks up to 22% (was 32%), faster start of Energy Shield Recharge up to 33% (was 55%). Every tier's numbers
 # are scaled by new top / old top (LOW, a labelled assumption: the notes don't give the lower tiers; the 11 Dec game-file
-# export replaces these three constants). Rares only (transform_lines): a unique's transformed text is poe2db's own
-# (builder/data/stonefist_uniques.json), re-fetched from poe2db's 1.0 page (WAITS-1.0-DATA).
+# export replaces these three constants). Rares (transform_lines) and uniques (transform: poe2db's 0.5 transformed text,
+# builder/data/stonefist_uniques.json, scaled the same way until poe2db's 1.0 page is re-fetched: WAITS-1.0-DATA; AUDIT67
+# A67-5). Every scaled line is PROVISIONAL: provisional_10 gives the result's label (NOTE_10).
 HANDWRAPS_10_SCALE = {
     "+#% to Critical Hit Chance": 2.0 / 3.0,
     "#% increased Area of Effect for Attacks": 22.0 / 32.0,
     "#% faster start of Energy Shield Recharge": 33.0 / 55.0,
 }
-# "Explicit and Implicit Modifiers that were per 1 Player level are now Per 2 Player Levels" (1.0.0 line 801). The two
+# "Explicit and Implicit Modifiers that were per 1 Player level are now Per 2 Player Levels" (1.0.0 line 802). The two
 # lines of that kind on Fists of Stone (checked: every PoB HandWraps* mod line holding "level" + the 37 uniques in
 # stonefist_uniques.json + IMPLICITS: only "Has +N to Evasion Rating per player level" / "Has +N to maximum Energy Shield
 # per player level"; game Mods ids HandWraps* are the same rows PoB exports). PoB reads "Has +N ... per player level" as a
@@ -139,6 +140,21 @@ def scale_10(line: str) -> str:
         # the crit chance line rolls in tenths (+(0.5-1)%), so it keeps one decimal; the % lines stay whole
         return f"{value:.1f}".rstrip("0").rstrip(".") if "Critical" in line else str(int(round(value)))
     return re.sub(r"\d+(?:\.\d+)?", scaled, line)
+
+
+NOTE_10 = ("Fists of Stone (Way of the Stone): {lines}: PROVISIONAL 1.0 values, every tier scaled by the notes' new top "
+           "/ old top (1.0.0 lines 798-801 give only the tops; LOW until the 11 Dec game files)")
+
+
+def provisional_10(text: str) -> str | None:
+    """The result's label for a transformed gloves text holding a line HANDWRAPS_10_SCALE scaled (None under 0.5 or when
+    none is held)."""
+    from builder import rules10
+
+    if not rules10.on():
+        return None
+    held = [line for line in text.split("\n") if template(line) in HANDWRAPS_10_SCALE]
+    return NOTE_10.format(lines="; ".join(held)) if held else None
 
 
 def transform_lines(explicits: list[str], mod_pools: dict) -> tuple[list[str], list[str]]:
@@ -220,7 +236,7 @@ def transform(raw: str, mod_pools: dict) -> tuple[str, list[str]]:
     if unique is not None:
         new_implicits = unique["implicit"] if any(l.startswith("Has ") for l in unique["implicit"]) else \
             [l for l in unique["implicit"] if l.startswith("Grants Skill:")] + IMPLICITS
-        new_explicits, kept = ledger_corrected(list(unique["explicit"]), unique["name"]), []
+        new_explicits, kept = ledger_corrected([scale_10(line) for line in unique["explicit"]], unique["name"]), []
     else:
         new_implicits = granted + IMPLICITS
         new_explicits, kept = transform_lines(explicits, mod_pools)

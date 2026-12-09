@@ -57,3 +57,22 @@ def test_a_rare_transformed_in_10_and_05(data, monkeypatch):
     aoe10 = next(line for line in text10.split("\n") if "Area of Effect for Attacks" in line)
     aoe05 = next(line for line in text05.split("\n") if "Area of Effect for Attacks" in line)
     assert int(aoe10.split("%")[0]) < int(aoe05.split("%")[0])
+
+
+def test_a_uniques_transformed_lines_scale_too_and_are_labelled_provisional(data, monkeypatch):
+    """(AUDIT67 A67-5) a unique's poe2db text (0.5) gets the same scaling; the result's label names the lines."""
+    name = "Empire's Grasp"
+    unique = stonefist.unique_texts().get(name)
+    if unique is None:
+        pytest.skip("no stonefist_uniques.json")
+    raw = "\n".join(["Rarity: Unique", name, "Leather Bracers", "Item Level: 82", "Implicits: 0", "+10 to Strength"])
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    text10, _ = stonefist.transform(raw, data.mods)
+    assert "(12-16)% increased Area of Effect for Attacks" in text10
+    label = stonefist.provisional_10(text10)
+    assert label and "(12-16)% increased Area of Effect for Attacks" in label and "PROVISIONAL" in label
+    assert "798-801" in label
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    text05, _ = stonefist.transform(raw, data.mods)
+    assert "(18-24)% increased Area of Effect for Attacks" in text05
+    assert stonefist.provisional_10(text05) is None
