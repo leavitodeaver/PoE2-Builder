@@ -107,7 +107,12 @@ def test_1_0_jewel_radii_are_30_percent_smaller_in_pob():
         else:
             os.environ["POE2_RULES"] = held
     try:
-        assert engine.call("radiusScale")["scale"] == 0.7
+        scale = engine.call("radiusScale")
+        assert scale["scale"] == 0.7
+        # (R101-29) rings: the headline cuts both edges x 0.7; the ROW keeps the 0.5 ring (PoB 0.5 rings 650-950, 800-1100, ...; x 1.2)
+        assert scale["rings"] and all(abs(r["inner"] - 0.7 * r["rowInner"]) < 1e-6 and abs(r["outer"] - 0.7 * r["rowOuter"])
+                                      < 1e-6 and r["rowInner"] < r["rowOuter"] for r in scale["rings"])
+        assert abs(scale["rings"][1]["rowInner"] - 800 * 1.2) < 1e-6 and abs(scale["rings"][1]["inner"] - 560 * 1.2) < 1e-6
         xml = codes.decode((ROOT / "benchmarks" / "reference" / "2b75b.txt").read_text(encoding="utf-8").strip())
         engine.call("loadXml", xml=xml)
         sockets = [n["id"] for n in engine.call("allocatedNodes")["nodes"] if n["type"] == "Socket"]
@@ -166,3 +171,4 @@ def test_1_0_gore_spike_is_never_allocated(monkeypatch):
     assert tree.removed_10({1: [2], 2: [1]}, nodes) == {1}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert tree.removed_10({1: [2], 2: [1]}, nodes) == set()
+

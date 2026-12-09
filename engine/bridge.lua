@@ -5172,6 +5172,11 @@ local function radiusInfo(index)
 	return info and {
 		index = index, label = info.label,
 		inner = math.sqrt(info.innerSquared or 0), outer = math.sqrt(info.outerSquared or 0),
+		-- (R10 TREE1; R101-29) a ring under the 1.0 rules: the other reading, the ring untouched (both edges at 0.5's)
+		ringRow = info.ringRowInnerSquared and {
+			inner = math.sqrt(info.ringRowInnerSquared), outer = math.sqrt(info.ringRowOuterSquared),
+			label = "ROW (1.0.0 line 1514; RESEARCH101 R101-29, MEDIUM-LOW): rings untouched by the -30% (the headline cuts both edges)",
+		} or nil,
 	} or nil
 end
 
@@ -11139,8 +11144,11 @@ end
 -- the 0.5 radii (Data.lua jewelRadii "0_1": Small 1000 / Medium 1150 / Large 1300 / Very Large 1500, x the game constant
 -- PassiveTreeJewelDistanceMultiplier 1.2) and builds each socket's and keystone's nodesInRadius from them when a tree
 -- loads. Under the 1.0 rules (POE2_RULES unset or not "0.5", read once when the engine starts: builder/rules10.py's switch)
--- every radius's squared bounds are taken x 0.7^2 (the radius x 0.7), the "Variable" rings' inner bound too (UNVERIFIED:
--- the note says "Radius", read here as the whole shape scaled), and the trees already loaded are re-read. Every reader
+-- every radius's squared bounds are taken x 0.7^2 (the radius x 0.7), the "Variable" rings' inner bound too (the HEADLINE:
+-- RESEARCH101 R101-29, MEDIUM-LOW: PassiveJewelRadii holds a ring's inner and outer edges in one row, e.g. Small ring
+-- 800-1100 -> 560-770; cutting only the outer edge would empty every ring from Small up), and the trees already loaded
+-- are re-read. The ROW (rings untouched: both edges at 0.5's) rides on radiusInfo as `ringRow` (the 11 Dec table settles it).
+-- Every reader
 -- of the radius goes through outerSquared / innerSquared (PassiveTree, the bridge's radiusInfo and enlargedNodes), so one
 -- place. Only while PoB's table still holds the 0.5 numbers: once a PoB or a 1.0 export changes them (or the multiplier),
 -- the data is taken as already 1.0 and nothing is scaled twice. The 1.0 tree's own layout (812-848) comes with its data
@@ -11178,6 +11186,8 @@ BRIDGE_RADIUS_SCALE = 1
 		for _, info in ipairs(data.jewelRadius) do
 			info.outerSquared = (info.outer * SCALE * m) ^ 2
 			info.innerSquared = (info.inner * SCALE * m) ^ 2
+			info.ringRowInnerSquared = info.inner > 0 and (info.inner * m) ^ 2 or nil  -- (R101-29's ROW: the 0.5 ring)
+			info.ringRowOuterSquared = info.inner > 0 and (info.outer * m) ^ 2 or nil
 		end
 		BRIDGE_RADIUS_SCALE = SCALE
 	end
@@ -11243,5 +11253,13 @@ end)()
 
 -- (R10 TREE1) The jewel radius scale in force: 0.7 under the 1.0 rules (1.0.0 line 1514), 1 under 0.5 or 1.0 data
 function bridge.radiusScale()
-	return { scale = BRIDGE_RADIUS_SCALE }
+	local rings = { }
+	for index, info in ipairs(data.jewelRadius or { }) do
+		if info.inner > 0 then
+			rings[#rings + 1] = { index = index, inner = math.sqrt(info.innerSquared), outer = math.sqrt(info.outerSquared),
+				rowInner = info.ringRowInnerSquared and math.sqrt(info.ringRowInnerSquared) or nil,
+				rowOuter = info.ringRowOuterSquared and math.sqrt(info.ringRowOuterSquared) or nil }
+		end
+	end
+	return { scale = BRIDGE_RADIUS_SCALE, rings = rings }
 end
