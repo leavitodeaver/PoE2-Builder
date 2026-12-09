@@ -101,7 +101,7 @@
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/toxic_domain_statset_0.lua:180"]
   status: proposed
 
-# (pending_hook: waits the HOOKS.md line in conditions' Charge Profusion block)
+# (COV81, 9 Dec: hooked by MECHC97: proposed)
 - id: model-covu5-cull-the-weak-alt-quality-random-charge
   title: "Cull the Weak, alternate quality (Advanced Thaumaturgy) \"N% chance to gain an additional random Charge\" on its own charge gains (models.own_random_charges)"
   kind: model
@@ -112,9 +112,14 @@
   notes: >-
     COVU5 (coverage family 2, claims rule 5). 1 a quality point (game AltStats). conditions read the stat only from
     Charge Profusion supports (stats["_profusion"]); the skill's own alternate quality is added to its gem lines' random
-    figure (a third on each kind). Its charges come from kills: 0 on a lone boss. WAITS the hook (HOOKS.md).
-  sources: ["builder/search/models.py (OWN_RANDOM_CHARGE_STAT, own_random_charges)", "builder/search/conditions.py (CHARGE_PROFUSION, _profusion)"]
-  status: pending_hook
+    figure (a third on each kind). Its charges come from kills: 0 on a lone boss. (COV81, 9 Dec: the hook is in: MECHC97
+    wired the reading in MECH-C's own function, conditions.own_random_charges, called from Conditions.evidence's
+    profusion block (conditions.py: `if any(n in gem_types for n in OWN_RANDOM_CHARGE_SKILLS)`), with its levelStats at
+    the gem's quality; model-mechc97-cull-the-weak-own-random-charge names this entry as the stat's (its stats: []). 1.0:
+    no change to the stat (grep_notes "Cull the Weak": line 'strikes additional targets on culling' only), so both rule
+    sets read it alike.)
+  sources: ["builder/search/conditions.py (OWN_RANDOM_CHARGE_STAT, own_random_charges, the profusion block in Conditions.evidence)", "builder/search/conditions.py (CHARGE_PROFUSION, _profusion)"]
+  status: proposed
 
 - id: model-covu5-fortifying-cry-alt-quality-more-guard
   title: "Fortifying Cry, alternate quality (Advanced Thaumaturgy) \"N% more Guard gained\" (models.fortify_guard_more)"
