@@ -17582,6 +17582,13 @@ class Conditions:
                 if power.get(name) is None:
                     continue
                 crystals = CREEPING_CRYSTALS.get(name, 1)
+                if name == "Grim Pillars":  # (R10 MECH149, AUDIT66's sweep item 4: one count with MECHBB1's
+                    # models.grim_pillars_made, the gem's own grim_pillars_number_of_pillars_to_create with its quality's
+                    # extra spears, 5 + the extra under 1.0; the table's flat count where the gem isn't read)
+                    got = next((s.get("levelStats") or {} for s in self.build.call(
+                        "activeSkills", levelStats=["Grim Pillars"])["skills"] if s.get("name") == "Grim Pillars" and not s.get("disabled")), {})
+                    if number(got.get("grim_pillars_number_of_pillars_to_create")) > 0:
+                        crystals = models.grim_pillars_made(got["grim_pillars_number_of_pillars_to_create"])
                 per = min(crystals if crystals is not None else most, most)
                 if per > 1:
                     power[name] = number(power[name]) * per

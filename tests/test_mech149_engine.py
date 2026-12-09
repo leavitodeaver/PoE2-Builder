@@ -1,0 +1,41 @@
+"""R10 MECH149 (MECH-A), real PoB."""
+import pytest
+
+from tests.test_mech93 import engine  # noqa: F401 (the module fixture)
+
+
+def test_creeping_chills_grim_pillars_crystals_read_the_gems_own_count(engine, monkeypatch):  # noqa: F811
+    """AUDIT66's sweep item 4: Creeping Chill's crystals a Grim Pillars cast = models.grim_pillars_made (MECHBB1's one
+    count): PoB's 0.5 data at 20% quality reads 10 spears (8 + 2), so 1.0's count is 5 + 2 = 7, not the table's flat 5."""
+    from builder.request.schema import BuildRequest
+    from builder.search import models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Grim Pillars"))
+    skeleton = enumerate_skeletons(Context(payload), ["Grim Pillars"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    main = build.main_group()
+    old = [{"name": g["name"], "level": g["level"], "quality": 20 if g["name"] == "Grim Pillars" else g["quality"]}
+           for g in main["gems"] if g["name"] != "Creeping Chill"]
+    build.set_group(index=main["index"], gems=[*old, {"name": "Creeping Chill", "level": 1, "quality": 0}])
+    amulet = chr(10).join(["Rarity: Rare", "Test Amulet", "Gold Amulet", "Item Level: 82", "Implicits: 0",
+                           "Gain a Power Charge every 2 seconds", "+4 to Maximum Power Charges"])
+    build.call("equip", slot="Amulet", raw=amulet, fields=[])
+    seen = []
+    real = models.grim_pillars_made
+
+    def spy(made):
+        seen.append((made, real(made)))
+        return seen[-1][1]
+
+    monkeypatch.setattr(models, "grim_pillars_made", spy)
+    search.conditions.evidence()
+    print("PROBE grim pillars crystals", seen)
+    assert seen, "the crystal count never read the gem"
+    read, made = seen[-1]
+    assert read == pytest.approx(10.0)  # (8 + quality 20 x 0.1)
+    assert made == pytest.approx(7.0)  # (1.0: 5 + the quality's 2)
