@@ -84,6 +84,22 @@ FINALIZE_MAX = 60.0
 # What finalize does after its polish (export, reload check, blind spots, facts): 3-10 s in the gate runs of 8 Nov, so
 # the polish ends this much before the run's time is up and the whole run fits the time the user gave it
 FINALIZE_WRAP = 10.0
+# (SEARCH69; COV78's bt01 F4 via the manager 9 Dec 05:37: a 600 s run took 948.5 s, 58% over) FINALIZE_WRAP's "3-10 s" is
+# from 8 Nov; finalize has since grown an untimed tail after its polish: the open-socket fill (up to FILL_SECONDS past
+# it), presses, uptimes, the finish passes, the play guide and export, the reload check and the reapply check. Measured
+# (TimedTrace, gate POE2T16916, 2b75d --work 610 s): finalize 167 s of work, the polish window's ~60 s of it; the tail
+# ~107 s (fill 28, presses 12, finish passes 35, export 5, reapply 31). The plan reserves FINALIZE_TAIL_SHARE of the run,
+# at most FINALIZE_TAIL_MAX, out of the SEARCH's time (the polish keeps its window), so a run ends near the seconds asked.
+# A time budget (LOW), not a game number; POE2_SEARCH_FINALIZE_TAIL=0 is the old plan
+FINALIZE_TAIL_SHARE = 0.18
+FINALIZE_TAIL_MAX = 150.0
+
+
+def finalize_tail_seconds(seconds: float, on: bool | None = None) -> float:
+    """(SEARCH69) The seconds the plan keeps back from the search for finalize's untimed tail (FINALIZE_TAIL_SHARE)."""
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "1") != "0" if on is None else on
+    return min(FINALIZE_TAIL_MAX, FINALIZE_TAIL_SHARE * max(0.0, seconds)) if on else 0.0
+
 # (SEARCH35; SEARCHB2's Tree.final_regrow, the manager's 17:48 "YOUR NEXT TOP ITEM": the search never regrew the tree on
 # the finished gear, finalize turns the tree rebuild off; SEARCHB2's probe on the delivered builds, every floor met:
 # 2b75d x1.39, 2b75b x2.40) finalize's last tree regrow gets its own time, taken from the search: FINAL_REGROW_SHARE of the
@@ -670,6 +686,10 @@ class Run:
         finalize += self.regrow_seconds  # (finalize's polish, then the final tree regrow: finalize_task's `regrow`)
         self.complement_seconds = complement_finish_seconds(self.seconds)  # (SYNERGY6: finalize_task's `complement`)
         finalize += self.complement_seconds
+        # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
+        # own window leaves it out (finalize_wrap_up's `base`)
+        self.tail_seconds = finalize_tail_seconds(self.seconds)
+        finalize += self.tail_seconds
         search = max(self.remaining() - finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
@@ -805,7 +825,7 @@ class Run:
             floor = self.floor_task() if attempt_floor(self) else None
             finalize_started = clock.now()
             for attempt in range(2):  # a worker the watchdog replaced gets one retry
-                base = finalize - self.regrow_seconds - self.complement_seconds  # (the polish's own share: plan)
+                base = finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)  # (the polish's own share: plan; SEARCH69: not the tail's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
