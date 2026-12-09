@@ -19542,6 +19542,7 @@ class Assumptions:
 
         self.cost_scale = 1.0 if main is None or not main.triggered else getattr(self, "cost_scale", 1.0)
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
+        self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         if main is None or main.summon is not None or main.minion is not None:
             self.cost_scale = 1.0
             return [], []
@@ -19561,9 +19562,18 @@ class Assumptions:
         self.build.totem_placing_spend = 0.0
         charged = main.name in models.TOTEM_CHARGE_COST
         counted = None if charged else models.totem_count_limit(found or [], main, lines)
-        if (charged or counted is not None) and stats:
+        # (MECHBB4; the manager 06:56, MECHD24's cap headline) every other totem main: a one-totem support's group
+        # (Splinter Totem, Cirel's Cultivation: number_of_totems_allowed_is_1, one totem) and a Spell Totem's spell (the
+        # Spell Totem's Totem Limit: its charges' count, totem_model's, isn't read here: the upper spend, LOW). No count
+        # model carries their paid share, so the cap's cut on this spend is their headline (below)
+        other = models.totem_other(found or [], main) if not charged and counted is None else None
+        self.totem_cut = ("both" if charged else "count" if counted is not None else "cap" if other is not None
+                          else None)
+        summoner_skill = counted[0] if counted is not None else other[0] if other is not None else None
+        if self.totem_cut and stats:
             kind, each = models.TOTEM_CHARGE_COST.get(main.name, (None, 0))
-            limit = models.spirit_totem_limit(main, lines)[0] if charged else float(counted[1])
+            limit = (models.spirit_totem_limit(main, lines)[0] if charged else float(counted[1]) if counted is not None
+                     else float(other[1]))
             own = {**stats, **self.build.call("stats", fields=[  # (not all in Build.stats: TotemDuration isn't)
                 "TotemDuration", "TotemPlacementSpeed", "ManaCost", "LifeCost", "ManaPerSecondCost",
                 "LifePerSecondCost", *((f"{kind}ChargesMax", f"{kind}Charges", f"{kind}ChargesDuration")
@@ -19573,9 +19583,18 @@ class Assumptions:
             # summoner's own useRates row gives them (totem_reach's way): its TotemPlacementTime, TotemDuration and Mana
             # cost a placement, which the player pays at the placements a second (added to the spend below)
             summoner_cost = 0.0
-            if counted is not None and counted[0].name != main.name:
+            # (MECHBB4, POE2T14350) PoB charges a totem-cast main's OWN cost at its placement speed too (a Spell Totem's
+            # Fireball: 104 Mana x 1.495 = 155.5 a second, placing nonstop): that cost goes at the replacement rate as
+            # well, beside the summoner's. Whether the game charges the socketed spell's cost at all: UNVERIFIED (row:
+            # the summoner's cost alone, a higher share)
+            main_rate = models.totem_place_rate(own)[0]
+            main_placed = (main_rate > 0 and number(own.get("ManaCost")) > 0
+                           and abs(number(own.get("ManaPerSecondCost")) - number(own.get("ManaCost")) * main_rate)
+                           <= 0.01 * number(own.get("ManaPerSecondCost")))
+            if summoner_skill is not None and summoner_skill.name != main.name:
                 group = next((g for g in self.build.groups() if g["index"] == main.group), {})
-                at = next((i for i, x in enumerate(group.get("skills") or [], start=1) if x["name"] == counted[0].name), 0)
+                at = next((i for i, x in enumerate(group.get("skills") or [], start=1)
+                           if x["name"] == summoner_skill.name), 0)
                 row = next(iter(self.build.call("useRates", indices=[main.group], actives=[at])["rates"]), {}) if at else {}
                 placing = number(row.get("totemPlacementTime"))
                 own = {**own, "TotemDuration": number(row.get("totemDuration")),
@@ -19586,14 +19605,26 @@ class Assumptions:
             up, placements, how = models.totems_kept(
                 limit, rate, duration, models.totem_charge_supply(own, lines, kind) if charged else None, each)
             how += f" ({rate_how})"
+            if other is not None and duration > 0:  # (MECHBB4: a Splinter Totem's totem dies at its cycle's end)
+                cycle, cycle_how = models.splinter_cycle([s_ for s_ in (found or []) if s_.group == main.group],
+                                                         number(stats.get("Speed")))
+                if 0 < cycle < duration:
+                    placements = max(placements, up / cycle)
+                    how += f"; {cycle_how}: {placements:.3f} placements a second"
             if charged and duration > 0:  # (MECHBB4: the charges banked from the map, as Spell Totem's start reads them)
                 from builder.search import bank as totem_bank
 
                 add, add_how = models.spell_totem_start({**own, "_fight_on": totem_bank.fight_on(self.build, own)},
                                                         int(limit), up, duration, (kind,), each)
                 up, how = min(limit, up + add), how + add_how
-            if summoner_cost > 0 or counted is not None and counted[0].name != main.name:
-                # (the main isn't the summoner: its own cost stays PoB's; the placements' cost is added to the spend)
+            if summoner_cost > 0 or summoner_skill is not None and summoner_skill.name != main.name:
+                # (the main isn't the summoner: its own cost stays PoB's, at the replacement rate where PoB charges it a
+                # placement; the placements' cost is added to the spend)
+                if main_placed and duration > 0:
+                    placed_share = models.totem_cost_share(main_rate, placements)
+                    how += (f"; {main.name}'s own cost, which PoB charges a placement ({number(own.get('ManaCost')):,.0f} "
+                            f"Mana at {main_rate:.3f} a second), at that rate too: x{placed_share:.3f} (whether the "
+                            "game charges it at all: UNVERIFIED; row: the totem's placing cost alone)")
                 placing_spend = summoner_cost * placements if duration > 0 else 0.0
                 self.build.totem_placing_spend = placing_spend  # (objective.sustain: TOTEM_PLACING_MANA)
                 if placing_spend > 0:
@@ -19696,12 +19727,31 @@ class Assumptions:
                                          regens, hits)
         if row is not None and fight is None and any(v > 0 for v in starts.values()):
             row["basis"] += f"; the starting pools not spread ({fight_how}: the steady state)"
-        self.cost_scale = scale if main.triggered else 1.0
+        self.cost_scale = scale if main.triggered or self.totem_cut else 1.0
         upkeep = getattr(self.build, "totem_upkeep", None)
-        if upkeep is not None:  # (MECHBB4: the share of its placements its cost pools pay, for the totems kept up)
+        if upkeep is not None and self.totem_cut in ("count", "both"):  # (MECHBB4: the share of its placements its pools pay)
             self.build.totem_upkeep = (upkeep[0], scale, upkeep[2])
+        elif upkeep is not None:  # (no count model reads it: its words go in the cap's row)
+            self.build.totem_upkeep = None
         if row is None:
             return [], []
+        # (MECHBB4; the manager 06:56, MECHD24's ruling (a)) a totem main: its spend is its placements' Mana (re-placing
+        # as totems expire: models.totems_kept, not placing nonstop), and the cut is its headline, ONCE: through the
+        # totems kept up where a count model takes the paid share (totem_count_model, Ancestral Spirits: no DPS line
+        # here), else the cap's own DPS line (one-totem supports, Spell Totem). Ancestral Warrior Totem takes both, on
+        # different damage: its Ancestral Spirits through their count (ancestral_spirits, an added DPS) and the totem's
+        # own attacks (one totem in PoB) through the DPS line: neither line reaches the other's damage
+        if self.totem_cut == "count":
+            row["value"] = f"x{scale:.3f} through the totems kept up (the headline; no second cut here)"
+            row["basis"] += ("; a totem main: its spend its placements' (re-placed as they expire), the paid share "
+                             "taken in the totems it keeps up (MECHBB4)")
+            return [], [row]
+        if self.totem_cut in ("cap", "both"):
+            row["basis"] += ("; a totem main: its spend its placements' (re-placed as they expire, MECHBB4: "
+                             + (upkeep[2] if upkeep is not None else "no placement read") + "), the cut the headline"
+                             + ("; on the totem's own attacks here, its Ancestral Spirits through their count"
+                                if self.totem_cut == "both" else ""))
+            return [models.raw_mod("DPS", "MORE", 100 * (scale - 1), main.name)], [row]
         if not main.triggered:  # (R60-4 settles triggered spells; a hand-used main's shortfall stays the sustain floor's)
             row["value"] = f"x1 (the headline: objective.sustain's floor marks the shortfall); row: x{scale:.3f}"
             row["basis"] += ("; a skill you use yourself: a row, the headline unchanged (MECHB64 turn 3: R60-4 settles "

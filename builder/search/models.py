@@ -39305,6 +39305,24 @@ def totem_count_limit(skills: list[Skill], main: Skill | None, texts: Iterable[s
     return summoner, max(1, limit - len(others)), limit, pob, own, low, others, bond_words, doubled
 
 
+def totem_other(skills: list[Skill], main: Skill | None) -> tuple[Skill, int] | None:
+    """(MECHBB4; the manager 06:56) (summoner, totems kept at most) for a totem main no count model takes: a one-totem
+    support's group (number_of_totems_allowed_is_1: 1) or a Spell Totem's spell (the Spell Totem's Totem Limit); None
+    otherwise (totem_count_limit's mains, Ancestral Warrior Totem, a skill no totem uses)."""
+    if main is None or main.group is None:
+        return None
+    group = [s for s in skills if s.group == main.group]
+    summoner = next((s for s in group if s.totem_limit > 0), None)
+    if summoner is None and not main.by_totem:
+        return None
+    summoner = summoner or main
+    if any(number(s.support_stats.get(TOTEM_ONE_STAT)) > 0 for s in group):
+        return summoner, 1
+    if any(s.name == "Spell Totem" for s in group):
+        return summoner, max(1, int(summoner.totem_limit or 1))
+    return None
+
+
 def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[str] = (),
                       stats: dict | None = None, kept: tuple[float, float, str] | None = None
                       ) -> tuple[list[dict], list[dict]]:
@@ -40047,6 +40065,24 @@ def splinter_model(main: Skill, group: list[Skill], stats: dict) -> tuple[list[d
         "play": (f"Place the totem again once its smallest splinters die. Stays one totem (PoB): x1; splinters one "
                  f"after another: x{low:.3f}; all at once: x{high:.3f}"),
         "confidence": "LOW"}]
+
+
+def splinter_cycle(group: list[Skill], speed_now: float) -> tuple[float, str]:
+    """(MECHBB4; the manager 06:56, the totem cap's placements) (seconds from one placement to the next, how) for a group
+    carrying Splinter Totem: splinter_factor's counted reading (its stages one after another, the smallest dying after
+    acting, then placed again: R26-76, LOW-MEDIUM); 0 without it or without the main's Speed."""
+    carrier = next((s for s in group if number(s.support_stats.get(TOTEM_SPLINTER_STAT)) > 0), None)
+    if carrier is None or speed_now <= 0:
+        return 0.0, ""
+    support = carrier.support_stats
+    times = number(support.get(TOTEM_SPLINTER_STAT))
+    actions = number(support.get(SPLINTER_ACTIONS_STAT)) or 1.0
+    speed = number(support.get(SPLINTER_SPEED_STAT)) or -10.0
+    summoner = next((s for s in group if s.totem_limit > 0), None)
+    place = (summoner.cast_time if summoner is not None and summoner.cast_time else 1.0)
+    cycle = sum(actions * SPLINTER_PER ** k / speed_now / (1 + speed / 100) ** k for k in range(int(times) + 1)) + place
+    return cycle, (f"Splinter Totem: its splinters act one after another and the smallest die, so the totem is placed "
+                   f"again every {cycle:.2f} s (splinter_factor's counted reading, LOW-MEDIUM)")
 
 
 def one_totem_ailments(main: Skill, group: list[Skill]) -> tuple[list[dict], list[dict]]:

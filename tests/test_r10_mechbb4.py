@@ -246,3 +246,174 @@ def test_ancestral_spirits_count_the_totems_kept_up():
     assert dps == pytest.approx(10 * 0.31 * 4000.0)  # (the share its Mana pays)
     assert "40,000 DPS" in notes[0]["basis"] and "x0.310" in notes[0]["basis"]
     assert models.ancestral_spirits_model(types, awt, (), (0.0, 1.0, "no charges"))[0] == 0.0
+
+
+# ---- TRAIN171's Flammability under 1.0 (probes POE2T14335 / 14336: Rolling Slam + 20-30 added Fire) ----
+def test_flammability_stacks_on_pobs_own_hit_chance():
+    from builder.search import conditions
+
+    def read(speed, potential):
+        return conditions.flammability_ignite_scale({"Speed": speed, "HitChance": 76, "IgniteDuration": 4,
+                                                     "IgniteChancePerHit": 0.019798325456152,
+                                                     "IgniteStackPotential": potential})[0]
+    ten, five = read(0.3924375, 0.00083318139890495), read(0.45943902439024, 0.00097543188164482)
+    assert ten > 1.0 and five > 1.0  # (a raise under both: was x0.96 / x1.08, the non-crit chance against PoB's)
+    assert ten == pytest.approx(3.385, rel=0.01) and five == pytest.approx(3.791, rel=0.01)
+    assert ten < five  # (1.0's Rolling Slam is slower: less stacking)
+
+
+# ---- A65-121's risk (the manager 06:15): Hexblast's pick counts the curse's effect on the build's other damage ----
+def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
+    import dataclasses
+    curse = models.CurseUse("Vulnerability", 1.0, "x", False, 9.0, hexblast=True, delay=1.5)
+    # put back by itself: early 0.35 / 1.5 = 0.233 detonations' worth a second against waiting 1 / 6.0 = 0.167
+    assert models.hexblast_play(curse, 0.0)[2]
+    # the curse raises other damage by hex_other detonations a second while on; waiting carries it 4.5 s of 6.0:
+    # 0.167 + 0.75 x hex_other beats 0.233 above hex_other = 0.089
+    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.08), 0.0)[2]
+    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.1), 0.0)
+    assert not early and value == 1.0 and cycle == pytest.approx(6.0)
+
+
+# ---- A65-152's nit (the manager 06:15): Gas Grenade's 1.0 / 0.5 ratio at the build's gem level ----
+@pytest.mark.parametrize("set_label, level, ratio", [
+    ("Poison Cloud", 5, 232 / 218), ("Poison Cloud", 20, 779 / 612), ("Explosion", 5, 261 / 218),
+    ("Poison Cloud", 12.5, (232 / 218 + 779 / 612) / 2), ("Poison Cloud", 1, 232 / 218), ("Poison Cloud", None, 779 / 612)])
+def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, set_label, level, ratio):
+    from builder.search.models import Skill
+    mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level))
+    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
+    assert "1.0.0 line 917" in notes[0]["basis"] and "LOW" in notes[0]["basis"]
+
+
+# ---- TRAIN171's Eye of Winter item (the manager 06:15): 1.0's 20 base shards under the build's ProjectileCount MORE ----
+def test_eye_of_winter_shards_cut_the_base_under_pobs_more(rules10):
+    from builder.search.models import Skill
+    eye = Skill(models.EYE, 1, spell=True, projectile_more=1.5)
+    # PoB 45 = 30 base x 1.5 more: 1.0's 20 x 1.5 = 30 (not 45 - 10 = 35)
+    assert models.eye_shard_rate(eye, 45.0) == pytest.approx(30.0)
+    # 32 x 1.5 = 48 (a "+2" line and 1.5x more): (20 + 2) x 1.5 = 33
+    assert models.eye_shard_rate(eye, 48.0) == pytest.approx(33.0)
+    assert models.eye_shard_rate(Skill(models.EYE, 1, spell=True), 32.0) == pytest.approx(22.0)  # (no more: a flat 10)
+    assert Skill.of({"name": models.EYE, "projectileMore": 1.5}).projectile_more == 1.5
+    assert Skill.of({"name": models.EYE}).projectile_more == 1.0
+
+
+def test_eye_of_winter_05_rules_keep_pobs_count(rules05):
+    from builder.search.models import Skill
+    assert models.eye_shard_rate(Skill(models.EYE, 1, spell=True, projectile_more=1.5), 45.0) == 45.0
+
+
+# ---- the manager 06:56: a totem main's cost cut is its headline, ONCE (MECHD24's cap; the placement spend) ----
+def _totem_cap_build(stats):
+    from types import SimpleNamespace
+
+    def call(method, **kw):
+        if method == "sourceLines":
+            return {"lines": []}
+        if method == "stats":
+            return {f: stats.get(f, 0.0) for f in kw.get("fields", [])}
+        return {}
+    return SimpleNamespace(build=SimpleNamespace(stats=stats, call=call, groups=lambda: []))
+
+
+_TOTEM_STATS = {"ManaCost": 100.0, "ManaPerSecondCost": 200.0, "TotemPlacementSpeed": 2.0, "TotemDuration": 8.0,
+                "ManaRegenRecovery": 10.0}
+
+
+def test_a_one_totem_supports_main_takes_the_cap_on_its_placements():
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    # the main is its own totem (Totem Limit 3) with a one-totem support: 1 totem, re-placed every 8 s: 1/8 a second at
+    # 100 Mana = 12.5 Mana a second (PoB's 200: placing nonstop); 10 income: x0.8, the headline (a DPS line)
+    main = Skill("Some Totem", group=1, attack=True, totem_limit=3)
+    one = Skill("Splinter Totem I", group=1, support_stats={models.TOTEM_ONE_STAT: 1})
+    me = _totem_cap_build(dict(_TOTEM_STATS))
+    mods, notes = Assumptions.mana_cap(me, main, {}, [main, one])
+    assert me.totem_cut == "cap" and mods and mods[0]["value"] == pytest.approx(-20.0, abs=0.01), (mods, notes)
+    assert "the cut the headline" in notes[0]["basis"] and me.build.totem_upkeep is None
+
+
+def test_a_counted_totem_main_takes_its_cut_once_through_the_count():
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    # the same totem with no one-totem support: totem_count_model counts it (3 kept up a duration needs 3/8 a second:
+    # 37.5 Mana a second against 10: x0.267): no DPS line here, the share handed to the count
+    main = Skill("Some Totem", group=1, attack=True, totem_limit=3)
+    me = _totem_cap_build(dict(_TOTEM_STATS))
+    mods, notes = Assumptions.mana_cap(me, main, {}, [main])
+    assert me.totem_cut == "count" and mods == [], mods
+    up, paid, _ = me.build.totem_upkeep
+    assert up == pytest.approx(3.0) and paid == pytest.approx(10 / 37.5, abs=1e-3)
+    assert "no second cut" in notes[0]["value"]
+    kept = models.totem_count_model([main], main, [], {}, me.build.totem_upkeep)[1][0]["value"]
+    assert kept == pytest.approx(3 * 10 / 37.5, abs=0.01)
+
+
+def test_totem_other_finds_spell_totem_and_one_totem_groups():
+    from builder.search.models import Skill
+    spell = Skill("Fireball", group=2, spell=True, by_totem=True)
+    totem = Skill("Spell Totem", group=2, totem_limit=2)
+    assert models.totem_other([spell, totem], spell) == (totem, 2)
+    assert models.totem_other([Skill("Fireball", group=2, spell=True)], Skill("Fireball", group=2, spell=True)) is None
+
+
+def test_a_splinter_totem_is_placed_again_each_cycle():
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    # Speed 2 (0.5 s an action), -10% speed a splinter, 2 splinters (1, 2, 4 totems acting in turn) + 0.6 s placing:
+    # 0.5 + 1.111 + 2.469 + 0.6 = 4.68 s a cycle, under the 8 s duration: placed 0.214 times a second
+    main = Skill("Some Totem", group=1, attack=True, totem_limit=3, cast_time=0.6)
+    split = Skill("Splinter Totem I", group=1, support_stats={models.TOTEM_ONE_STAT: 1, models.TOTEM_SPLINTER_STAT: 2})
+    cycle, _ = models.splinter_cycle([main, split], 2.0)
+    assert cycle == pytest.approx(0.5 + 1 / 0.9 + 2 / 0.81 + 0.6, abs=1e-3)
+    me = _totem_cap_build({**_TOTEM_STATS, "Speed": 2.0})
+    mods, notes = Assumptions.mana_cap(me, main, {}, [main, split])
+    # 100 Mana x 1 / 4.68 = 21.4 a second against 10: x0.468, the headline
+    assert mods[0]["value"] == pytest.approx(100 * (10 / (100 / cycle) - 1), abs=0.05), (mods, notes)
+    assert "placed again every" in notes[0]["basis"]
+
+
+def test_a_spell_totems_spell_cost_goes_at_the_replacement_rate():
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    # POE2T14350's numbers: Fireball 104 Mana charged by PoB at 1.495 placements a second (155.48), the Spell Totem
+    # 121 a placement, 8.019 s, Limit 2: 0.249 placements a second -> 104 x 0.249 + 121 x 0.249 = 56.1 a second
+    stats = {"ManaCost": 104.0, "ManaPerSecondCost": 155.48, "TotemPlacementSpeed": 1.495, "TotemDuration": 0.0,
+             "ManaRegenRecovery": 17.0}
+    spell = Skill("Fireball", group=1, spell=True, by_totem=True)
+    totem = Skill("Spell Totem", group=1, totem_limit=2)
+    me = _totem_cap_build(stats)
+    me.build.groups = lambda: [{"index": 1, "skills": [{"name": "Fireball"}, {"name": "Spell Totem"}]}]
+    base_call = me.build.call
+    me.build.call = lambda method, **kw: ({"rates": [{"totemPlacementTime": 0.0, "totemDuration": 8.019, "manaCost": 121}]}
+                                          if method == "useRates" else base_call(method, **kw))
+    mods, notes = Assumptions.mana_cap(me, spell, {}, [spell, totem])
+    per = 2 / 8.019
+    spend = 104 * per + 121 * per
+    assert mods[0]["value"] == pytest.approx(100 * (17 / spend - 1), abs=0.3), (mods, notes)
+    assert "UNVERIFIED" in notes[0]["basis"]
+
+
+def test_ancestral_warrior_totem_takes_the_cut_on_its_own_attacks_and_its_spirits_count(monkeypatch):
+    from builder.search import bank
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+    monkeypatch.setattr(bank, "fight_on", lambda build, stats: 0.0)
+    # 1 Endurance Charge a second / 3 a totem x 9 s = 3 totems (Limit 4), re-placed 1/3 a second: PoB's 200 a second
+    # (100 at 2 placements a second) x 1/6 = 33.3 against 10: x0.3, once on each damage: the totem's own attacks (the
+    # DPS line) and its Ancestral Spirits (through totem_upkeep's paid share), neither reaching the other
+    main = Skill("Ancestral Warrior Totem", group=1, attack=True, totem_limit=4)
+    stats = {**_TOTEM_STATS, "TotemDuration": 9.0, "EnduranceChargesMax": 3.0}
+    me = _totem_cap_build(stats)
+    base_call = me.build.call
+    me.build.call = lambda method, **kw: ({"lines": [{"text": "Gain 1 Endurance Charge every second"}]}
+                                          if method == "sourceLines" else base_call(method, **kw))
+    mods, notes = Assumptions.mana_cap(me, main, {}, [main])
+    assert me.totem_cut == "both"
+    assert mods[0]["value"] == pytest.approx(-70.0, abs=0.1), (mods, notes)
+    up, paid, _ = me.build.totem_upkeep
+    assert up == pytest.approx(3.0) and paid == pytest.approx(0.3, abs=1e-3)
+    assert "its Ancestral Spirits through their count" in notes[0]["basis"]
