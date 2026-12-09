@@ -17350,10 +17350,19 @@ class Assumptions:
                 with fight_ramp.counting_uses(main_use):  # (RAMP4, family 12: Detonations counted; it needs the main's first use)
                     r, why, _ = conditions_mod.skill_use_rate(row, choices)
                 if r <= 0 and "Persistent" in ((gems.get(str(row.get("name"))) or {}).get("skillTypes") or ()):
-                    # (Skeletal Arsonist's minion Command, Black Powder Blitz's dodge roll: PoB's speed is the summon's /
-                    # buff's own cast, not a detonation rate; before, counted at it: an OVERCOUNT)
-                    why += ("; a Persistent skill: its Detonations come with its Command / dodge roll, a rate no data "
-                            "gives (whether they set these off: UNVERIFIED; an UNDERCOUNT if they do and you use them)")
+                    # (MECHB118, 1.0.0 line 983: the Arsonists' Explosive Demise detonations are Detonators in 1.0)
+                    arsonist = next((models.Skill.of(x) for x in build.call("activeSkills")["skills"]
+                                     if "Skeletal Arsonist" in str(x.get("name")) and x.get("summon")
+                                     and x.get("group") == row.get("index") and not x.get("disabled")), None)
+                    demise_r, demise_how = models.demise_detonations(arsonist) if arsonist else (0.0, "")
+                    if demise_r > 0 or demise_how:
+                        r, why = demise_r, demise_how
+                    else:
+                        # (Skeletal Arsonist's minion Command, Black Powder Blitz's dodge roll: PoB's speed is the
+                        # summon's / buff's own cast, not a detonation rate; before, counted at it: an OVERCOUNT)
+                        why += ("; a Persistent skill: its Detonations come with its Command / dodge roll, a rate no "
+                                "data gives (whether they set these off: UNVERIFIED; an UNDERCOUNT if they do and you "
+                                "use them)")
             rate += r
             parts.append(f"{row.get('name')} {r:.2f}/s ({why})" + (
                 "; from the weapon swap (it needs a weapon in neither hand): the swap's time not taken off the main "

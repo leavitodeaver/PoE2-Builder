@@ -1372,6 +1372,24 @@ def command_every(skill: Skill, cooldown: float, cast: float) -> float:
     return math.inf if press <= 0 else max(every, 1.0 / press)
 
 
+# (MECHB118, R10: 1.0.0 line 983; an UNDERCOUNT) "Skeletal Arsonist: Minions which explode due to Explosive Demise
+# Command skill's effect are now considered detonators." Each Explosive Demise press that detonates a minion is a
+# Detonation: at the Command's own press rate (command_every: the search's chosen rate, else on its cooldown over the
+# Commands' Cooldown Recovery), the same rate explosive_demise_model scores. Read by Assumptions.detonator_rate (a
+# Persistent Detonator group read 0 before, with a GAP note). Under 0.5: none.
+def demise_detonations(arsonist: Skill) -> tuple[float, str]:
+    """(MECHB118) (Detonations a second, how) from the Arsonists' Explosive Demise under the 1.0 rules; (0, "") under
+    0.5 or when it's chosen unpressed."""
+    if not rules10.on():
+        return 0.0, ""
+    every = command_every(arsonist, EXPLOSIVE_DEMISE_COOLDOWN, EXPLOSIVE_DEMISE_CAST)
+    if not math.isfinite(every) or every <= 0:
+        return 0.0, "Explosive Demise not pressed (the search's choice): no Detonation"
+    chosen = (arsonist.summon or {}).get("pressRate") is not None
+    return 1.0 / every, (f"each Explosive Demise press detonates a minion, a Detonator in 1.0 (1.0.0 line 983): one "
+                         f"every {every:.2f} s ({'the chosen press rate' if chosen else 'on its cooldown'})")
+
+
 def demise_most(arsonist: Skill) -> float:
     """(MECHB68) The most Explosive Demise presses a second: on its cooldown, its cast a floor (no chosen rate)."""
     return 1.0 / max(EXPLOSIVE_DEMISE_COOLDOWN / (arsonist.cooldown_recovery or 1.0), EXPLOSIVE_DEMISE_CAST)

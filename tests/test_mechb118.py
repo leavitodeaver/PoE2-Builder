@@ -157,3 +157,18 @@ def test_spell_totem_1_0_twenty_percent_more_per_power_charge(monkeypatch):
                                      {"Spell Totem": 20}, fireball)
     assert {m["line"]: m["scale"] for m in mods}["1% more Damage"] == pytest.approx(60.0)
     assert "20% each" in notes[0]["basis"]
+
+
+def test_explosive_demise_detonations_are_detonators_in_1_0(monkeypatch):
+    """1.0.0 line 983: each Explosive Demise detonation is a Detonation, at the Command's press rate (on its cooldown
+    without a chosen rate; none when chosen unpressed); 0.5: none."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    arsonist = models.Skill("Skeletal Arsonist", 1, summon={"persistent": True, "limit": 2})
+    rate, how = models.demise_detonations(arsonist)
+    assert rate == pytest.approx(1 / models.EXPLOSIVE_DEMISE_COOLDOWN) and "on its cooldown" in how
+    chosen = models.Skill("Skeletal Arsonist", 1, summon={"persistent": True, "limit": 2, "pressRate": 0.1})
+    assert models.demise_detonations(chosen)[0] == pytest.approx(0.1)
+    off = models.Skill("Skeletal Arsonist", 1, summon={"persistent": True, "limit": 2, "pressRate": 0})
+    assert models.demise_detonations(off)[0] == 0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.demise_detonations(arsonist) == (0.0, "")
