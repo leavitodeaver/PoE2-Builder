@@ -35,3 +35,18 @@ def test_every_announced_trap_skill_is_held_until_trap_weapons_have_damage():
                  "Null Trap", "Poison Trap", "Weaver's Trap", "Shrapnel Trap", "Dart Traps"):
         assert name in preview.TRAP_SKILLS, name
     assert "damage" in preview.TRAP_HOLD
+
+
+def test_shadow_extraction_is_offered_from_poe2dbs_1_0_numbers():
+    # 1.0.0 line 107; poe2db 8 Dec (provisional): level 13, 46 Mana, 55% of base, 122% a hit, "Hitting ... twice".
+    row = _row("Shadow Extraction")
+    m = row["model"]
+    assert (m["shown_level"], m["mana"], m["attack_speed_pct"]) == (13, 46, 55)
+    assert m["damage_pct"] == 2 * 122  # two hits a use, counted as one hit at twice the damage (labelled)
+    assert row["weaponTypes"] == ["Dagger"] and "PreviewShades" not in row["skillTypes"]
+    assert any("Backstab" in text for text in row["not_modelled"])
+    assert preview.gem_rows()[-1]["name"] == "Shadow Extraction" or any(
+        r["name"] == "Shadow Extraction" for r in preview.gem_rows())
+    from builder.preview.lua import installer
+
+    assert "PreviewShadowExtractionPlayer" in installer()
