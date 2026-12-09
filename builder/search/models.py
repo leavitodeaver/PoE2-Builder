@@ -40124,6 +40124,10 @@ def minion_died_rate(skills: list[Skill], main: Skill | None, stats: dict, suppo
                      f"{'s' if casts > 1 else ''} per {cycle:.3g} s: {used:.3f}/s (MEDIUM: a used skeleton has died)")
     for spell in (s for s in skills if s.minion and s.triggered):
         use = number((rates or {}).get(spell.name))
+        if use > 0 and spell.name == LIVING_LIGHTNING:  # (MECHD27; RESEARCH34 R34-4, MEDIUM-LOW: its dispersal after 3
+            # attacks is neither expiry nor despawn; two forum reports (3856151, 3838272) saw no "dies" effect from it)
+            parts.append(f"{spell.name}'s minions dispersing {use:.3f}/s not counted (R34-4, MEDIUM-LOW; a row)")
+            continue
         if use > 0:
             total += use
             parts.append(f"{spell.name}'s temporary minions {use:.3f}/s (one per use, each dies at its duration's end "

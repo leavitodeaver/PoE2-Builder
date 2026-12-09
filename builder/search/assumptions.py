@@ -8824,6 +8824,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates,
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
+        # (MECHD27) the deaths beyond the Killed ones (expired / replaced temporary minions, Offerings' skeletons,
+        # Witchtoads): KeywordPopups MinionDeath counts them as died, so conditions' "when a Minion Dies" lines read them
+        died_killed = models.minion_deaths(found, main, stats)[0]
+        build.minion_expired = (max(0.0, build.minion_died[0] - died_killed), build.minion_died[1])
         hand_notes = hand_notes + pg_notes  # (MECHD19: Persistent Ground III's note, set above)
         if any(models.AMANAMU in names for names in supports.values()):  # (MECHD19: Amanamu's Tithe, R93-3)
             tt_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10

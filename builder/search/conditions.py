@@ -13951,8 +13951,15 @@ INFUSION_CONSUME_GAIN = re.compile(r"when you consume an? (?:elemental )?infusio
 # died Recently" (passive spells60, PoB's conditionMinionsDiedRecently). Since MECHB87's 83187bee the boss's hits killing
 # your Reviving minions are in the rate too (a death is a death for these lines, KeywordPopups MinionDeath); RAMP8: they
 # are random in time, the build's own deaths evenly spaced (_minion_death_split, by stats["_minion_death_own_share"]).
-# Not counted: temporary minions expiring (whether that is "dying" is UNVERIFIED), Dark Pact, Offerings (an undercount,
-# said in minion_deaths' note).
+# Temporary minions expiring (MECHD27; an UNDERCOUNT before, "not counted, UNVERIFIED"): KeywordPopups MinionDeath,
+# "Minions whose durations expire or that are despawned by the player are considered to have died. However, effects
+# that state they trigger when a Minion is Killed do not trigger in these cases" (game 26650308; RESEARCH34 R34-4 read it
+# the same, HIGH). So these "dies" lines read them too: stats["_minion_expiries"], the deaths models.minion_died_rate
+# counts beyond the Killed ones (Assumptions' build.minion_expired: triggered skills' temporary minions, Offerings'
+# impaled skeletons, Witchtoads), the build's own and evenly spaced, on top of the Killed ones (their waves kept apart).
+# Living Lightning's dispersal stays out (R34-4, MEDIUM-LOW: two forum reports, a row). Cast on Minion Death keeps
+# Killed Persistent minions only (R34-4: "only gains energy when persistent minions are killed", 0.2.0). Not counted:
+# Dark Pact (an undercount, said in minion_deaths' note).
 MINION_DIES = re.compile(r"\bminions? (?:dies|died|has died)\b|on minion death|minions have died", re.I)
 
 
@@ -13972,6 +13979,26 @@ def _minion_death_split(stats: dict, rate: float, chance: float = 1.0) -> tuple[
 def _minion_death_events(stats: dict) -> tuple[float, str]:
     rate, how = stats.get("_minion_deaths") or (0.0, "the build's minions weren't read")
     return max(rate, 0.0), f"your minions dying {max(rate, 0.0):.3f}/s ({how})"
+
+
+def _minion_expiries(stats: dict) -> tuple[float, str]:
+    """(MECHD27) (your temporary minions expiring / replaced a second, words): deaths beside the Killed ones (see
+    MINION_DIES' note); (0, "") when none."""
+    rate, how = stats.get("_minion_expiries") or (0.0, "")
+    rate = max(number(rate), 0.0)
+    if rate <= 0:
+        return 0.0, ""
+    return rate, (f"; plus {rate:.3f}/s of your minions expiring or replaced, deaths too (KeywordPopups MinionDeath; the "
+                  f"build's own, evenly spaced: {how})")
+
+
+def _with_expiries(up: float, stats: dict, chance: float, window: float) -> tuple[float, str]:
+    """(MECHD27) `up` (the Killed deaths' share) combined with the expiring minions' own window share, independent."""
+    rate, how = _minion_expiries(stats)
+    if rate <= 0:
+        return up, ""
+    mine = fight_ramp.window_share([fight_ramp.Events(rate, True, chance=min(chance, 1.0))], window)
+    return 1.0 - (1.0 - up) * (1.0 - mine), how
 
 
 # Deaths in waves (MECHC32; MECHC31's brief item 7, MECHB33's 7.5 s revive): models.minion_deaths caps the rate by
@@ -14007,6 +14034,9 @@ def _minion_death_uptime(stats: dict, chance: float, duration: float) -> tuple[f
     """(uptime, how) of a buff gained for `duration` s on a minion of yours dying: over the deaths' waves
     (minion_wave_uptime) when stats["_minion_waves"] is read, else deaths taken as evenly random (LOW)."""
     events, how = _minion_death_events(stats)
+    if events <= 0 and _minion_expiries(stats)[0] > 0:  # (MECHD27: only expiring minions)
+        up, more = _with_expiries(0.0, stats, chance, duration)
+        return up, f"{chance:.0%} x {how}{more}, {duration:g} s: {up:.0%} up"
     # (RAMP1, A45-32: every death models.minion_deaths counts is the build's own use or press (Sacrifice's uses, Minion
     # Pact's, Explosive Demise's Command): evenly spaced, each triggering with `chance`: fight_ramp.window_share's
     # periodic reading; the random one was 1 - e^(-rate x d), up to ~37% low at one death a window)
@@ -14019,10 +14049,16 @@ def _minion_death_uptime(stats: dict, chance: float, duration: float) -> tuple[f
         kind = ("the deaths are the build's own uses / presses: evenly spaced, MEDIUM" if own >= 1 else
                 f"{own:.0%} of the deaths the build's own uses / presses, evenly spaced, {1 - own:.0%} the boss's hits, "
                 "random in time: MEDIUM")
-        return even, (f"{chance:.0%} x {how}, {duration:g} s: {even:.0%} up ({kind}; all random in time they'd give "
-                      f"{1 - math.exp(-events * duration * min(chance, 1.0)):.0%})")
-    return wave, (f"{chance:.0%} x {how}, {duration:g} s: {wave:.0%} up (the deaths come in waves of {count:g}, then "
-                  f"{revive:.3g} s to revive: MEDIUM; evenly spaced alone they'd give {even:.0%})")
+        killed_up = even
+        tail = (f" ({kind}; all random in time they'd give "
+                f"{1 - math.exp(-events * duration * min(chance, 1.0)):.0%})")
+    else:
+        killed_up = wave
+        tail = (f" (the deaths come in waves of {count:g}, then {revive:.3g} s to revive: MEDIUM; evenly spaced alone "
+                f"they'd give {even:.0%})")
+    up, more = _with_expiries(killed_up, stats, chance, duration)  # (MECHD27: expiring minions die too)
+    extra = f"; with the Killed ones alone {killed_up:.0%}" if more else ""
+    return up, f"{chance:.0%} x {how}{more}, {duration:g} s: {up:.0%} up{tail}{extra}"
 
 
 def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -14031,16 +14067,23 @@ def _minion_died_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     if "_minion_deaths" not in stats:
         return 0.0, ""
     rate, how = _minion_death_events(stats)
-    if rate <= 0:
+    if rate <= 0 and _minion_expiries(stats)[0] <= 0:
         return 0.0, f"no minion of yours dies against the boss: {how}"
+    if rate <= 0:  # (MECHD27: only expiring minions die)
+        up, more = _with_expiries(0.0, stats, 1.0, RECENTLY)
+        return _box(up, f"one of your minions died in the past {RECENTLY:g} s {up:.0%} of the fight: {how}{more}")
     # (RAMP1, A45-32: the build's own deaths are its uses / presses, evenly spaced; RAMP8: the boss's kills random)
     split, own = _minion_death_split(stats, rate)
     up = fight_ramp.window_share(split, RECENTLY)
     count, revive = stats.get("_minion_waves") or (0.0, 0.0)
     wave = minion_wave_uptime(rate, count, revive, RECENTLY)
     if wave is not None:  # (MECHC32: the deaths' waves, minion_wave_uptime)
-        return _box(wave, f"one of your minions died in the past {RECENTLY:g} s {wave:.0%} of the fight: {how} (MEDIUM: "
-                          f"in waves of {count:g}, then {revive:.3g} s to revive; evenly spaced would give {up:.0%})")
+        both, more = _with_expiries(wave, stats, 1.0, RECENTLY)  # (MECHD27)
+        return _box(both, f"one of your minions died in the past {RECENTLY:g} s {both:.0%} of the fight: {how}{more} "
+                          f"(MEDIUM: in waves of {count:g}, then {revive:.3g} s to revive; evenly spaced would give "
+                          f"{up:.0%})")
+    up, more = _with_expiries(up, stats, 1.0, RECENTLY)  # (MECHD27)
+    how += more
     kind = ("the deaths are the build's own uses / presses, evenly spaced" if own >= 1 else
             f"{own:.0%} of the deaths the build's own uses / presses, evenly spaced, {1 - own:.0%} the boss's hits, "
             "random in time")
@@ -14461,12 +14504,16 @@ def minion_recent_events(lines: list[str], stats: dict):
     if "_minion_deaths" not in stats:
         return None
     rate = _minion_death_events(stats)[0]
-    if rate <= 0:
+    expiring, exp_how = _minion_expiries(stats)  # (MECHD27: expiring minions die too, the build's own)
+    if rate <= 0 and expiring <= 0:
         return None
     own, how = stats.get("_minion_death_own_share") or (1.0, "")
     own = min(max(number(own), 0.0), 1.0)
-    boss = [fight_ramp.Events(rate * (1 - own), False)] if own < 1 else []
-    mine = [fight_ramp.Events(rate * own, True)] if own > 0 else []
+    boss = [fight_ramp.Events(rate * (1 - own), False)] if own < 1 and rate > 0 else []
+    mine = [fight_ramp.Events(rate * own, True)] if own > 0 and rate > 0 else []
+    if expiring > 0:
+        mine.append(fight_ramp.Events(expiring, True))
+        how = (how + exp_how) if how else exp_how[2:]
     if own >= 1:
         return boss, mine, ("your minions' deaths are the build's own uses / Commands: fed during the arrival gap"
                             + (f" ({how})" if how else ""))
@@ -17516,6 +17563,7 @@ class Conditions:
             stats["_minion_deaths"] = models.minion_deaths(*inputs)
             stats["_minion_waves"] = self._minion_waves(inputs[0])  # (MECHC32: the deaths' waves under revival)
             stats["_minion_death_own_share"] = minion_death_own_share(*inputs)  # (RAMP8: the boss's kills apart)
+            stats["_minion_expiries"] = getattr(self.build, "minion_expired", None) or (0.0, "")  # (MECHD27)
         if any(MARK_ACTIVATED.search(t) for t in texts):  # (MECHC27, K2-2: a Mark's own charge on Activation)
             marks = {n for n, types in gem_types.items() if "Mark" in types}
             uses = self._group_uses(self.build.call("groups")["groups"], marks) if marks else {}
