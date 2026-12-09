@@ -25191,11 +25191,9 @@ def thrashing_vines_model(skills: list[Skill], main: Skill | None, stats: dict,
 # second u solve u = min(PoB's rate, min(10, u x its own gain a use + the other gains) / 10.5): with no source u = 0
 # (it can't be used: CLAUDE.md, no flat rate). A "DPS" MORE of u / PoB's rate (its hit part). Not counted (an
 # UNDERCOUNT, said): each explosion's Volatile Power (1% of Damage as Chaos per Volatility exploded, 10 s) and its 100
-# Physical damage a Volatility to you; volatility_model's stop-and-explode cycle, if it also plays, cuts the same uses
-# again (the lower reading; a choice between two models, not a game fact no file could settle: MECHD25 found both run
-# on a Catharsis + Inner Turmoil build (assumptions 10484 / 10500) and the cycle is played only where it pays; with
-# Catharsis exploding Volatility each use the stop is likely not how it's played: an UNDERCOUNT lead, MECHD25's report).
-# A side skill with Catharsis: not capped, said (its own rate unread).
+# Physical damage a Volatility to you. volatility_model's stop-and-explode cycle stands down beside it (MECHC103,
+# MECHD25's lead: it cut the same uses again; Assumptions' cath_spends). A side skill with Catharsis: not capped, said
+# (its own rate unread).
 CATHARSIS = "Catharsis"
 CATHARSIS_ENTRY = "model-mech140-catharsis"
 CATHARSIS_GATE = 20.0  # (skill_conditional_requires_X_volatility)

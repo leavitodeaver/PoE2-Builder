@@ -836,3 +836,21 @@ def test_legacy_of_bristleboar_runes_1_0_wording_reads_life_per_rage():
     both, _ = recovery.rage_life_regen(["Every Rage also grants 1 Life Regeneration per second",
                                         "Rage Grants 1 Life Regenerated Per second"], 25.0)
     assert both == pytest.approx(50.0)
+
+
+def test_catharsis_main_stands_volatilitys_cycle_down(monkeypatch):
+    """MECHD25's lead (the manager 09 Dec 10:08): with Catharsis on the main skill (0.5 rules) volatility_model's
+    attack-then-stop cycle doesn't run beside catharsis_model (one cut of the uses); without Catharsis, or under 1.0
+    (both deleted: volatility_gone_10's row), as before."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+
+    main = SimpleNamespace(name="Lightning Arrow")
+    texts = ["Inner Turmoil: Elemental Ailments you inflict on Hit grant Volatility"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.catharsis_spends({"Catharsis", "Lightning Arrow"}, main, texts, 0.0) is True
+    assert assumptions.catharsis_spends({"Lightning Arrow"}, main, texts, 0.0) is False
+    assert assumptions.catharsis_spends({"Catharsis"}, None, texts, 0.0) is False
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert assumptions.catharsis_spends({"Catharsis", "Lightning Arrow"}, main, texts, 100.0) is False

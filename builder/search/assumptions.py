@@ -6648,6 +6648,13 @@ def stoicism_average(per_second: float, every: float) -> float:
     return STOICISM_CAP - STOICISM_CAP ** 2 / (2 * ramp)
 
 
+def catharsis_spends(main_gems, main, texts: list[str], support_crit: float) -> bool:
+    """(MECHC103; MECHD25's lead) True when Catharsis on the main skill spends the build's Volatility (0.5 rules), so
+    volatility_model's attack-then-stop cycle stands down (the Assumptions note at cath_spends)."""
+    return (models.CATHARSIS in main_gems and main is not None
+            and models.volatility_gone_10(texts, support_crit) is None)
+
+
 def volatility_support(build, main) -> float:
     """(MECH91) The main skill's Volatility support chance to gain Volatility on Critical Hit (%; 0 without it):
     instability_on_critical_%_chance from the support, read only when the main group holds a gem named Volatility.
@@ -11644,11 +11651,26 @@ class Assumptions:
                                                                 for t in turmoil_texts) else None,
                 set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + cath_mods, hand_notes + cath_notes
-        if volatility_crit > 0 or any(models.INNER_TURMOIL.match(t.strip())
+        # (MECHC103; MECHD25's LEAD, the manager 09 Dec 10:08: a double cut, an UNDERCOUNT) With Catharsis on the main
+        # skill, every use explodes a random amount of the Volatility on you (catharsis_model), so Volatility never builds
+        # to volatility_model's attack-then-stop cycle: that cycle's stop time cut the same uses Catharsis' 20-Volatility
+        # gate already cuts. Catharsis' model is then the one reader of the build's Volatility (its sources: Inner
+        # Turmoil, Volatility on Crit / Kill, Unstable Bond, Stuns), and the cycle stands down with a row. Each Catharsis
+        # explosion's Volatile Power stays uncounted (an UNDERCOUNT, named in catharsis_model). 1.0: both are deleted
+        # (volatility_gone_10's row as before).
+        cath_spends = catharsis_spends(main_gems, main, turmoil_texts, volatility_crit)
+        if cath_spends:
+            hand_notes = hand_notes + [{
+                "label": "Volatility's attack-then-stop cycle (Catharsis spends the Volatility)*", "value": "not played",
+                "basis": (f"{main.name} has Catharsis: each use explodes Volatility, so it never builds to the cycle's "
+                          "stop; the uses are cut once, by Catharsis' 20-Volatility gate (its row); Catharsis' "
+                          "explosions' Volatile Power isn't counted (an UNDERCOUNT)"),
+                "confidence": "MEDIUM", "play": ""}]
+        if not cath_spends and (volatility_crit > 0 or any(models.INNER_TURMOIL.match(t.strip())
                                       or models.VOLATILITY_ON_CRIT.match(t.strip())
                                       or models.VOLATILITY_ON_KILL.match(t.strip())  # (MECH92)
                                       or models.VOLATILITY_STUNNED.match(t.strip())  # (MECHC44)
-                                      for t in turmoil_texts):  # (MECH90: PoB reads no Volatility)
+                                      for t in turmoil_texts)):  # (MECH90: PoB reads no Volatility)
             turmoil_stats = build.call("stats", fields=models.VOLATILITY_STATS)  # (MECH91: + the Chaos DoT share's)
             if any(models.VOLATILITY_STUNNED.match(t.strip()) for t in turmoil_texts):  # (MECHC44: the boss's Stuns)
                 from builder.search import flasks
