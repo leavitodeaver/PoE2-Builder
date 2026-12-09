@@ -592,8 +592,8 @@ UNIQUE_TEXT_10 = {
     "Powertread": ("307-309", [
         ("8% increased Critical Damage Bonus per Power Charge", None),
         ("12% increased Critical Damage Bonus per Power Charge", None)], []),
-    "Doedre's Tenure": ("400", [
-        ("(15-25)% reduced Cast Speed", "Spells have +0.1 second to Total Cast Time")], []),
+    # (AUDIT67 A67-36, the manager 9 Dec 00:04: one owner) Doedre's Tenure's line 400 is COV75's text; the cast-time row
+    # (_cast_time_rows) stays here and reads the line from COV75's text after the merge
     # (AUDIT67 A67-28's ruling: unique TEXT is COV75's one place: Beetlebite 207, Candlemaker 234, Quatl's Molt 312,
     # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); Lifesprig's 283
     # came back below (A67-32; Killjoy's 442 went to COV75's entry, the manager 23:24). Pragmatism 295 and Treefingers 527 are mine
@@ -667,6 +667,10 @@ def unique_10(unique: dict) -> dict:
         elif level is not None and text.startswith("LevelReq: "):
             line = f"LevelReq: {level}"
         out.append(line)
+    # (AUDIT67's guard, the manager 9 Dec 00:04) an added line the item's text already holds isn't added again (an
+    # overlay that already carries it, e.g. Killjoy's 442 in COV75's)
+    held = {_TAGS.match(line).group(2).strip() for line in out}
+    added = [line for line in added if _TAGS.match(line).group(2).strip() not in held]
     if out == raw_lines and not added and unique.get("base") not in moves:
         return unique
     moved = {**unique, "raw": "\n".join(out + list(added))}

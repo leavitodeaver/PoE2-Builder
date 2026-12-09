@@ -43,7 +43,7 @@ def test_game_data_carries_it_and_every_swap_finds_its_line(monkeypatch, rules):
             texts = {items10._TAGS.match(line).group(2) for line in by[name]["raw"].split("\n")}
             assert {old for old, _ in swaps} <= texts, name  # (each 0.5 line the table names is in PoB's text)
     else:
-        assert "Spells have +0.1 second to Total Cast Time" in by["Doedre's Tenure"]["raw"]
+        assert "Doedre's Tenure" not in items10.UNIQUE_TEXT_10  # (A67-36: COV75's text; the cast-time row stays mine)
         assert "Cannot Regenerate Mana" not in by["Nightscale"]["raw"]
         assert "12% increased Skill Speed while on Full Mana" in by["Idle Hands"]["raw"]
 
@@ -80,3 +80,14 @@ def test_base_moves(monkeypatch, rules):
     else:
         assert by["Midnight Braid"]["base"] == "Rawhide Belt" and "Has (1-3) Charm Slot" in by["Midnight Braid"]["raw"]
         assert "Overgrown" not in by["Lifesprig"]["raw"]
+
+
+def test_an_added_line_already_held_is_not_added_again(monkeypatch):
+    """(AUDIT67's guard, the manager 9 Dec 00:04) Lifesprig's added line on a text that already holds it (an overlay's
+    copy, tagged or not) appears once; on a text without it, once."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    line = "After spending 200 Mana your next plant skill will be Overgrown"
+    head = ["Rarity: UNIQUE", "Lifesprig", "Attuned Wand", "Implicits: 0", "+1 to Level of all Spell Skills"]
+    for raw in (head, head + [line], head + ["{variant:2}" + line]):
+        out = items10.unique_10({"name": "Lifesprig", "raw": chr(10).join(raw)})["raw"].split(chr(10))
+        assert sum(1 for x in out if x.endswith(line)) == 1, raw
