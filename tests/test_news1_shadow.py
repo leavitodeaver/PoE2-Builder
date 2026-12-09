@@ -17,18 +17,18 @@ def _row(name: str) -> dict:
     return next(r for r in preview.gem_rows() if r["name"] == name)
 
 
-def test_shrouds_possible_stealth_buff_stays_a_labelled_unverified_undercount():
+def test_shrouds_25_spirit_buff_card_is_the_0_5_prototype_not_1_0s_shroud():
     # 1.0.0.md line 108 "New Skill: Shroud." The 25-Spirit "Gain Stealth after not using Skills or being Hit" card on
-    # poe2db's Shroud page is, in the 0.5 files, the Shroud gem's own granted effect (SkillGemShroud -> ShroudPlayer ->
-    # "[DNT-UNUSED] Shroud"). Whether 1.0's Shroud grants it is UNVERIFIED (AUDIT67 A67-2): kept as a labelled possible
-    # undercount, never counted and never dropped.
+    # poe2db's Shroud page is the 0.5 client's "[DNT-UNUSED] Shroud" prototype (SkillGemShroud -> ShroudPlayer); 1.0's
+    # Shroud does NOT grant it (RESEARCH101 R101-16, MEDIUM; AUDIT67 A67-2 asked for that evidence): no undercount.
     row = _row("Shroud")
     assert row["model"]["cooldown"] == 7 and row["model"]["damage_pct"] == 94
     buff = [text for text in row["not_modelled"] if "25-Spirit" in text]
-    assert len(buff) == 1 and "UNVERIFIED" in buff[0] and "UNDERCOUNT" in buff[0]
-    assert "possible reserved buff (UNVERIFIED" in json.dumps(_row("Conceal"))
+    assert len(buff) == 1 and "R101-16" in buff[0] and "NOT 1.0's Shroud" in buff[0] and "no undercount on the 1.0 path" in buff[0]
+    assert "R101-16" in json.dumps(_row("Conceal")) and "possible reserved buff" not in json.dumps(_row("Conceal"))
     source = (ROOT / "builder" / "preview" / "stealth.py").read_text(encoding="utf-8")
-    assert "SkillGemShroud -> GrantedEffects ShroudPlayer" in source and "different, unused" not in source
+    assert "SkillGemShroud -> GrantedEffects ShroudPlayer" in source and "R101-16" in source
+    assert "possible 25-Spirit" not in source and "different, unused" not in source
     assert stealth.STEALTH_SKILL == "Shroud"
 
 
@@ -64,7 +64,7 @@ def test_shadow_extraction_is_offered_from_poe2dbs_1_0_numbers():
     assert (m["shown_level"], m["mana"], m["attack_speed_pct"]) == (13, 46, 55)
     assert m["damage_pct"] == 122  # a HIT's damage: PoB scores one 122% hit (AUDIT67 A67-7: never one 244% hit)
     assert row["weaponTypes"] == ["Dagger"] and "PreviewShades" not in row["skillTypes"]
-    assert any("Backstab" in text for text in row["not_modelled"])
+    assert any("Backstab" in text and "R101-17" in text for text in row["assumptions"])  # (R101-17: modelled now)
     assert preview.gem_rows()[-1]["name"] == "Shadow Extraction" or any(
         r["name"] == "Shadow Extraction" for r in preview.gem_rows())
     from builder.preview.lua import installer
@@ -96,6 +96,47 @@ def test_shadow_extractions_second_hit_is_a_second_122_percent_hit_not_a_bigger_
     assert mods[0]["value"] == pytest.approx(100) and mods[0]["type"] == "MORE"
     assert mods[0][models.HIT_CUT_PER_USE] == 2
     assert "x2.00" == notes[0]["value"]
+    assert "no Engulf source" in notes[0]["basis"]  # (R101-17: no Engulf, no Backstab: 0, never a flat rate)
+
+
+def test_shadow_extractions_backstab_comes_once_per_engulf_from_the_builds_own_sources(monkeypatch):
+    # RESEARCH101 R101-17: Backstab (177%) once per Engulfed in Darkness on the boss, the hit consuming it.
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity as dup
+    from builder.preview import skills
+    from builder.search import models
+
+    assert skills.backstab_share(0.0, 1.0) == 0 and skills.backstab_share(0.25, 0.5) == 0.5
+    assert skills.backstab_share(3.0, 1.0) == 1  # (at most one Backstab a use)
+    assert skills.extraction_more(0) == pytest.approx(2) and skills.extraction_more(1) == pytest.approx(2 + 177 / 122)
+    monkeypatch.setattr(dup, "engulf_applications", lambda build, stats, name: (0.25, ["Blade of Night 0.250/s (x)"]))
+    build = SimpleNamespace(call=lambda name, **_: {"groups": []})
+    mods, notes, _ = skills.skill_model(build, SimpleNamespace(name="Shadow Extraction"), {"AverageHit": 100.0, "Speed": 1.0})
+    assert mods[0]["value"] == pytest.approx(100 * (1 + 0.25 * 177 / 122), abs=0.01)
+    assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.25)
+    assert "25% of uses" in notes[0]["basis"] and "without the Backstab x2.00" in notes[0]["basis"]
+
+
+def test_engulf_applications_add_each_side_skills_own_rate_and_skip_the_main(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity as dup
+    from builder.search import conditions, models
+
+    groups = [{"index": 1, "gems": [{"name": "Blade of Night"}]}, {"index": 2, "gems": [{"name": "Null Trap"}]}]
+    rates = {1: [{"name": "Blade of Night"}], 2: [{"name": "Null Trap"}]}
+    build = SimpleNamespace(call=lambda name, indices=None, **_: {"groups": groups} if name == "groups"
+                            else {"rates": rates[indices[0]]})
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(conditions, "skill_use_rate",
+                        lambda row, presses: ({"Blade of Night": 0.5, "Null Trap": 0.2}[row["name"]], "its rate", True))
+    total, parts = dup.engulf_applications(build, {}, "Shadow Extraction")
+    assert total == pytest.approx(0.7) and len(parts) == 2
+    total, parts = dup.engulf_applications(build, {}, "Null Trap")
+    assert total == pytest.approx(0.5) and len(parts) == 1
+    empty = SimpleNamespace(call=lambda name, **_: {"groups": []})
+    assert dup.engulf_applications(empty, {}, "Shadow Extraction") == (0.0, [])
 
 
 def test_the_trap_installer_compiles_in_pobs_luajit():
@@ -137,3 +178,4 @@ def test_pestilent_volley_scores_its_explosion_plus_the_one_projectile_that_hits
     mods, notes, _ = skills.skill_model(build, SimpleNamespace(name="Pestilent Volley"), {"AverageHit": 100.0, "Speed": 1.0})
     assert mods[0]["value"] == pytest.approx(100 * 44 / 548, abs=0.01) and mods[0][models.HIT_CUT_PER_USE] == 2
     assert "x6.08" in notes[0]["basis"]  # (the row if every explosion caught the boss)
+    assert "one explosion per knife, R101-18" in notes[0]["basis"]

@@ -30,6 +30,19 @@ DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
 SHADOW_EXTRACTION, EXTRACTION_PCT, EXTRACTION_HITS = "Shadow Extraction", 122.0, 2  # (NEWS1: poe2db 1.0, 8 Dec, provisional)
 PESTILENT_VOLLEY, VOLLEY_HIT_PCT, VOLLEY_EXPLOSION_PCT = "Pestilent Volley", 44.0, 548.0  # (NEWS1: poe2db 1.0, 8 Dec)
+EXTRACTION_BACKSTAB_PCT = 177.0  # (NEWS1: poe2db 1.0, 8 Dec, provisional; R101-17: once per Engulfed in Darkness)
+EXTRACTION_DUAL_HITS, EXTRACTION_DUAL_LESS = 3, 0.35  # (R101-17, MEDIUM-LOW: a row only)
+VOLLEY_KNIVES = 6  # (R101-18: one explosion per knife)
+
+
+def backstab_share(engulfs: float, uses: float) -> float:
+    """Shadow Extraction uses that find the boss Engulfed: one Backstab per application (the hit consumes it)."""
+    return min(1.0, max(0.0, engulfs) / uses) if uses > 0 else 0.0
+
+
+def extraction_more(share: float) -> float:
+    """Shadow Extraction's damage a use over PoB's one 122% hit: two hits, plus a 177% Backstab on `share` of uses."""
+    return (EXTRACTION_HITS * EXTRACTION_PCT + share * EXTRACTION_BACKSTAB_PCT) / EXTRACTION_PCT
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
@@ -99,15 +112,29 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"if so){ASTERISK}"),
                       "play": f"Keep the three-strike combo going: every Final Strike sends your Shades through the boss{ASTERISK}"})
     elif main.name == SHADOW_EXTRACTION:  # (NEWS1, AUDIT67 A67-7: two hits of 122% a use, never one of 244%)
-        mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (EXTRACTION_HITS - 1), main.name),
-                                             EXTRACTION_HITS))
-        notes.append({"label": f"Shadow Extraction's second hit{ASTERISK}", "value": f"x{EXTRACTION_HITS:.2f}",
+        from builder.preview import duplicity as dup
+
+        engulfs, sources = dup.engulf_applications(build, stats, main.name)
+        share = backstab_share(engulfs, uses)
+        k = extraction_more(share)
+        mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name),
+                                             EXTRACTION_HITS + share))
+        dual = EXTRACTION_DUAL_HITS * (1 - EXTRACTION_DUAL_LESS) / EXTRACTION_HITS
+        notes.append({"label": f"Shadow Extraction's second hit and Backstab{ASTERISK}", "value": f"x{k:.2f}",
                       "confidence": "LOW",
-                      "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional): {EXTRACTION_HITS:g} "
-                                f"hits of {EXTRACTION_PCT:g}% a use; PoB scores one, the other is this x{EXTRACTION_HITS:g} "
-                                f"tagged {EXTRACTION_HITS:g} hits a use (each hit's ailments and Armour as a {EXTRACTION_PCT:g}% "
-                                f"hit). Row: x1 if 'twice' is one hit on each side of the spin. Backstab (177%) and its "
-                                f"Shades not counted (an UNDERCOUNT){ASTERISK}")})
+                      "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional; R101-17 HIGH): "
+                                f"{EXTRACTION_HITS:g} hits of {EXTRACTION_PCT:g}% a use; PoB scores one, the other is "
+                                f"this mod, tagged as hits a use (each hit's ailments and Armour as a {EXTRACTION_PCT:g}% "
+                                f"hit). Backstab ({EXTRACTION_BACKSTAB_PCT:g}%, a Shade's): once per Engulfed in Darkness "
+                                f"on the boss, the hit consuming it (R101-17): the build's Engulf applications "
+                                f"{engulfs:.3f}/s ({'; '.join(sources) or 'no Engulf source: Blade of Night, Duplicity or Null Trap'}) "
+                                f"over {uses:.2f} uses/s = {share:.0%} of uses; the Shade taken to hit as you do, LOW. "
+                                f"Rows: without the Backstab x{extraction_more(0):.2f}; dual wielding 3 hits at 35% "
+                                f"less (R101-17 MEDIUM-LOW) x{dual:.2f} of the two hits. Its Shades otherwise not "
+                                f"counted{ASTERISK}"),
+                      "play": (f"Engulf the boss (Blade of Night, Duplicity or Null Trap) before each Shadow Extraction: "
+                               f"its hit consumes the Engulf for a {EXTRACTION_BACKSTAB_PCT:g}% Backstab ({share:.0%} of "
+                               f"uses here). Without an Engulf: two {EXTRACTION_PCT:g}% hits only{ASTERISK}")})
     elif main.name == PESTILENT_VOLLEY:  # (NEWS1) PoB scores the explosion; the one projectile that hits, a second hit
         k = 1 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), 2))
@@ -118,8 +145,10 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"which lodges and explodes after 0.6 s for {VOLLEY_EXPLOSION_PCT:g}% Fire (PoB scores the "
                                 f"explosion; the projectile's hit is this x{k:.2f}, taken at the explosion's damage per "
                                 f"point, LOW: it is Physical and projectile-scaled). The other 5 land around the boss and "
-                                f"explode within 0.6 m: how many catch it is unpublished, 0 (an UNDERCOUNT; row: all 6 "
-                                f"explosions would be x{6 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT:.2f}). "
+                                f"explode within 0.6 m (one explosion per knife, R101-18 MEDIUM-HIGH; 1.6 m in a Poisoned "
+                                f"target): how many catch it depends on an unpublished spread, UNVERIFIED, 0 (an "
+                                f"UNDERCOUNT; row: all {VOLLEY_KNIVES} knives' explosions would be "
+                                f"x{VOLLEY_KNIVES + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT:.2f}). "
                                 f"Its gas cloud and the +1 m explosion in a Poisoned target: not counted{ASTERISK}"),
                       "play": f"Fire Pestilent Volley point-blank so its volley lodges in the boss{ASTERISK}"})
     # (PREVIEW5) Duplicity's Engulf on the boss explodes on the build's own Immobilises (Blade of Night's own counted above)
@@ -141,7 +170,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"LOW), one hit a trigger. Row: 0 if the 125% is something else. No trigger or no "
                                 f"yardstick: 0{ASTERISK}"),
                       "play": f"Press Duplicity into the boss's attacks: its Shade hits back each time{ASTERISK}"})
-    if main.name not in (dup.BLADE_OF_NIGHT, dup.DUPLICITY) and dup._group(build, dup.DUPLICITY) is not None:
+    # (NEWS1, R101-17) Shadow Extraction's next hit consumes the Engulf for its Backstab (counted above), so no explosion
+    if (main.name not in (dup.BLADE_OF_NIGHT, dup.DUPLICITY, SHADOW_EXTRACTION)
+            and dup._group(build, dup.DUPLICITY) is not None):
         explosions, how = dup.engulf_explosions(read, main.name, baited)
         each = hit * dup.ENGULF_PCT / own if own > 0 else 0.0
         dps = explosions * each

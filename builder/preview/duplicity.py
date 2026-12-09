@@ -162,3 +162,36 @@ def engulf_explosions(stats: dict, main_name: str, duplicity: float) -> tuple[fl
         return 0.0, ""
     rate, why = models.immobilise_rate(stats, IMMOBILISE)
     return rate * uptime, f"{why or 'no Immobilise'} while Engulfed ({how}, {uptime:.0%})"
+
+
+# (NEWS1, RESEARCH101 R101-17) Engulfed in Darkness applications on the boss a second, from the build's own sources, for
+# Shadow Extraction's Backstab (its hit consumes the debuff). Sources: Blade of Night (every hit), Duplicity (each trigger)
+# (R101-17, poe2db 1.0 pages) and Null Trap (its card's "Engulf in Darkness 145%" block, poe2db 1.0, read 8 Dec,
+# provisional: a third source R101-17 didn't list; how it applies, UNVERIFIED: taken as once a throw). No source: 0.
+NULL_TRAP = "Null Trap"
+ENGULF_SIDE_SKILLS = (BLADE_OF_NIGHT, NULL_TRAP)
+
+
+def engulf_applications(build: Any, stats: dict, main_name: str) -> tuple[float, list[str]]:
+    """(Engulf applications on the boss a second, how): each side skill's own use rate (conditions.skill_use_rate:
+    its cooldown, the press model) plus Duplicity's triggers; the main skill itself is never counted here."""
+    from builder.search import conditions, models
+
+    total, parts = 0.0, []
+    for name in ENGULF_SIDE_SKILLS:
+        if name == main_name:
+            continue
+        group = _group(build, name)
+        if group is None:
+            continue
+        row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                    if str(r.get("name") or "").startswith(name)), None)
+        rate, why, _ = (conditions.skill_use_rate(row, models.press_choices(build)) if row
+                        else (0.0, "no rate read", True))
+        total += rate
+        parts.append(f"{name} {rate:.3f}/s ({why})")
+    if main_name != DUPLICITY and _group(build, DUPLICITY) is not None:
+        baited, _ = duplicity_rate(build, {**build.call("stats", fields=FIELDS), **stats})
+        total += baited
+        parts.append(f"Duplicity {baited:.3f}/s (pressed into the boss's landing Hits)")
+    return total, parts
