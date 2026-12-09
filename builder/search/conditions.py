@@ -17683,6 +17683,10 @@ class Conditions:
             if number((main.get("supportStats") or {}).get(NO_POWER_STAT)) or number(
                     (main.get("levelStats") or {}).get(NO_POWER_STAT)):
                 stats["_main_no_power"] = NO_POWER_STAT
+            else:
+                from builder.search import r10_mechc2  # (R10 MECHCB1, 1.0.0 line 797: a main skill held in Hollow Form)
+                if (hollow10 := r10_mechc2.hollow_no_power(self.build.main_group())) is not None:
+                    stats["_main_no_power"] = hollow10
         hits_a_use = self.main_skill in HITS_A_USE and any(re.search(r"\bCharges?\b", t) for t in texts)
         if hits_a_use or sum(1 for t in texts if re.search(r"\bCharges?\b", t)) >= 2:
             # (MECHC43) the main skill's skill_can_add_multiple_charges_per_action: without it, one charge of each type a

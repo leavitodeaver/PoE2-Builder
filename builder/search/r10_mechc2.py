@@ -341,6 +341,25 @@ def magma_charge_up(stats: dict, old: float) -> tuple[float, str]:
     return base, f" ({base:g} s{src}; its Cooldown Recovery not read)"
 
 
+# ---- Hollow Form: no Power Charges while using it -------------------------------------------------------------------------
+# 1.0.0 line 797: "The Hollow Form Skill granted by the Hollow Form Technique Ascendancy Skill now has You cannot gain Power
+# Charges while using this Skill." Read through conditions' one rule for that line (Flicker Strike's NO_POWER_STAT,
+# `_main_no_power` in _charge_rate: the main skill's hits make none, other gains land only in the time away from it; MECHBC1
+# 18becfb81 / AUDIT65 A65-15 route the images' side through the same rule). Here the build's own Power Charge lines: a main
+# skill held in Hollow Form (its group holds the Hollow Form gem: you channel it the whole time the main skill is used)
+# gains none while used, so the "per Power Charge" lines read the charges the time away makes (MECHBC1's routing,
+# 8 Dec 21:20). 0.5: no such line (PoB 0.5's Hollow Form has no cannot_gain_power_charges_during_skill), unchanged.
+HOLLOW_FORM_NO_POWER = "Hollow Form's 1.0 \"You cannot gain Power Charges while using this Skill\" (1.0.0 line 797)"
+
+
+def hollow_no_power(group: dict | None) -> str | None:
+    """`_main_no_power`'s reason under 1.0 when the main group holds Hollow Form (the note above), else None."""
+    from builder.search.models import HOLLOW_FORM
+    if rules10.on() and group is not None and any(g.get("name") == HOLLOW_FORM for g in group.get("gems") or ()):
+        return HOLLOW_FORM_NO_POWER
+    return None
+
+
 # ---- Ailith's Chimes -----------------------------------------------------------------------------------------------------
 # 1.0.0 line 1168: "Ailith's Chimes: Now grants a Power Charge when expending Combo (previously 25% Surpassing Chance per
 # Combo expended)." conditions.power_support_rate read 0.25 x the Combo the main skill expends a use x its uses a second

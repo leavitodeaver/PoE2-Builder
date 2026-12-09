@@ -462,3 +462,26 @@ def test_whoever_pays_best_doubles_the_glory_store_in_1_0(rules10):
 def test_whoever_pays_best_store_is_0_5s_1x(rules05):
     from builder.search import models
     assert models.glory_lines([WPB_10, WPB_05])["store"] == 1.0
+
+
+HOLLOW_GROUP = {"gems": [{"name": "Hollow Form"}, {"name": "Falling Thunder"}]}
+
+
+def test_hollow_form_main_gains_no_power_charges_while_used_in_1_0(rules10):
+    """1.0.0 line 797 (MECHBC1's routing): a main skill held in Hollow Form reads conditions' one rule for "You cannot
+    gain Power Charges while using this Skill": its hits make none, other gains only in the time away from it."""
+    from builder.search import conditions
+    reason = r10_mechc2.hollow_no_power(HOLLOW_GROUP)
+    assert reason and "797" in reason
+    assert r10_mechc2.hollow_no_power({"gems": [{"name": "Falling Thunder"}]}) is None
+    assert r10_mechc2.hollow_no_power(None) is None
+    line = "20% chance to gain a Power Charge on Critical Hit"
+    stats = {"Speed": 2.0, "CritChance": 50.0, "_rolling": 0.1}
+    free = conditions._charge_rate(line, "Power", stats)
+    held = conditions._charge_rate(line, "Power", {**stats, "_main_no_power": reason})
+    assert free is not None and free[0] > 0 and held is not None
+    assert held[0] < free[0] and "797" in held[1]
+
+
+def test_hollow_form_power_charges_unchanged_in_0_5(rules05):
+    assert r10_mechc2.hollow_no_power(HOLLOW_GROUP) is None
