@@ -924,6 +924,8 @@ BELL_TAG = "HollowFocusBellsEaten"
 # faster presses add nothing.) Rows: PoB's reading (held count, all fight); pressing
 # on its cooldown spends more charges than once a buff (the charges held for other lines a little low: the lower
 # reading). ConsumedPowerChargeEffect (PoB's scalar on both) not read (UNVERIFIED: no source of it seen on the build).
+# (R10 MECHCB1) 1.0.0 line 369: a 12 s BASE duration a press, no longer 5 s a charge: r10_mechc2.pinnacle_uptime (the
+# 0.5 reading above under POE2_RULES=0.5).
 PINNACLE_OF_POWER = "Pinnacle of Power"
 PINNACLE_PER_CHARGE = "elemental_power_elemental_damage_+%_final_per_power_charge"
 PINNACLE_MS = "elemental_power_buff_duration_per_power_charge_ms"
@@ -18973,7 +18975,8 @@ class Assumptions:
             PINNACLE_OF_POWER, (0.0, 0.0, "no Power Charge source, or Pinnacle of Power has no press rate"))
         rows = build.call("useRates", indices=[row.get("group")])["rates"] if row.get("group") else []
         scale = number((rows[0] if rows else {}).get("durationMod")) or 1.0
-        up = min(1.0, number(spent) * seconds * scale) if most >= 1 else 0.0
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 369, a 12 s base duration a press)
+        up, hold = r10_mechc2.pinnacle_uptime(number(spent), most, seconds, scale)
         config = build.call("getConfig")["input"]
         held = number(config.get("overridePowerCharges")) if config.get("usePowerCharges") else 0.0
         types = set(skill_types_of(build.ctx, main.name))  # (SEARCH40: skill_types)
@@ -18991,13 +18994,16 @@ class Assumptions:
             "value": (f"{per * most:.0f}% more Elemental Damage {up:.0%} of the fight" if up > 0
                       else "no buff (no Power Charges reach it, or no maximum to spend)"),
             "basis": (f"{how}; each press spends your maximum {most:g} (it can't be used below it) for {per:g}% more "
-                      f"Elemental Damage each, the buff {seconds:g} s a charge x its Skill Effect Duration x{scale:.2f}: "
-                      f"{number(spent):.2f}/s x {seconds * scale:.2f} s = {up:.0%} up. Rows: PoB's reading at the "
+                      f"Elemental Damage each, the buff {hold:.2f} s a press ("
+                      + (f"1.0: {r10_mechc2.PINNACLE_BASE_SECONDS_10:g} s base, 1.0.0 line 369"
+                         if r10_mechc2.rules10.on() else f"0.5: {seconds:g} s a charge x {most:g}")
+                      + f") x its Skill Effect Duration x{scale:.2f}: {number(spent):.2f} charges/s = "
+                      f"{number(spent) / max(most, 1):.3f} presses/s, {up:.0%} up. Rows: PoB's reading at the "
                       f"{held:g} Power Charges held: {pob}; the buff doesn't stack, a re-press only resets it (R45-4); "
                       "pressed once a buff instead of on its cooldown, more charges held for other lines (not counted). "
                       "More Elemental Damage of any skill (R45-3). Increased effect of consumed charges not read "
                       "(UNVERIFIED)"),
-            "confidence": "MEDIUM (game numbers; the uptime as charges spent x 5 s)",
+            "confidence": "MEDIUM (game numbers; the uptime as presses x 12 s in 1.0, charges spent x 5 s in 0.5)",
             "play": (f"Pinnacle of Power: press it at maximum Power Charges ({most:g}) as soon as it's ready: "
                      f"{per * most:.0f}% more Elemental Damage {up:.0%} of the fight; without it, none" if up > 0 else "")}
         return mods, [note]

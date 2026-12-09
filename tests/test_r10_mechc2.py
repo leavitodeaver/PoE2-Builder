@@ -1,0 +1,32 @@
+"""R10 MECHCB1 (MECH-C2): the 1.0 rules of the lane's queue rows (builder/search/r10_mechc2.py), each pinned under 1.0
+(the default) and, where the 0.5 reading is kept, under POE2_RULES=0.5. Pure: no PoB."""
+import pytest
+
+from builder.search import r10_mechc2
+
+
+@pytest.fixture
+def rules05(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
+@pytest.fixture
+def rules10(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+
+
+def test_pinnacle_of_power_holds_12_s_a_press_in_1_0(rules10):
+    """1.0.0 line 369: a base duration of 12 s (previously 5 s a Power Charge consumed). 3 charges a press, one press
+    every 20 s (0.15 charges/s): 12 s of 20 = 60% (0.5 read 15 s = 75%)."""
+    up, hold = r10_mechc2.pinnacle_uptime(0.15, 3, 5.0, 1.0)
+    assert hold == pytest.approx(12.0)
+    assert up == pytest.approx(0.05 * 12.0)
+    up, hold = r10_mechc2.pinnacle_uptime(0.15, 3, 5.0, 1.5)  # (Skill Effect Duration still scales the base)
+    assert hold == pytest.approx(18.0) and up == pytest.approx(0.9)
+    assert r10_mechc2.pinnacle_uptime(0.0, 3, 5.0, 1.0) == (0.0, 0.0)
+    assert r10_mechc2.pinnacle_uptime(0.15, 0, 5.0, 1.0) == (0.0, 0.0)  # (no maximum: can't be pressed)
+
+
+def test_pinnacle_of_power_05_reading_kept(rules05):
+    up, hold = r10_mechc2.pinnacle_uptime(0.15, 3, 5.0, 1.0)
+    assert hold == pytest.approx(15.0) and up == pytest.approx(0.75)
