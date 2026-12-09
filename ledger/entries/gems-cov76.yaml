@@ -93,6 +93,8 @@
   test_in_game: "Not needed."
   status: proposed
 
+# (two entries for wall_maximum_length on purpose: the crystal model reads Frost Wall's / Glacial Bolt's, this ruling
+# covers Firehose's; different readers, the manager's 9 Dec 00:39 rule)
 - id: gem-stat-cov76-firehose-line-length
   title: "Firehose (a spectre's fire spray): its 7.8 m line length is reach, not hits on one boss"
   kind: gem_stat
@@ -202,25 +204,9 @@
     one Spark use, one hit on the boss: the same reading as Spark's (model-read-mechc93-spark-lane, RESEARCH38 R38-13):
     the ~2 m lane keeps a point-blank burst's sparks together, so they reach the boss inside one hit-list window. Rows as
     Spark's: 2 off a wall (LOW), the rehit cap.
+  # (two entries for spark_pathing_width_bounds on purpose: mechc93's for Spark is read by SPARK_HEADLINE_HITS, this one by
+  # the empowered_sparks model; different readers, the manager's 9 Dec 00:39 rule)
   sources: ["builder/search/models.py (EMPOWERED_SPARKS and empowered_sparks_model)", "ledger/entries/gems-mechc93.yaml (model-read-mechc93-spark-lane)"]
-  status: proposed
-
-- id: model-cov76-rake-alt-quality-aggravate
-  title: "Rake, alternate quality (Advanced Thaumaturgy) \"N% chance to Aggravate Bleeding on Hit\": MECH135's own-stat reader into aggravate_model"
-  kind: model
-  model: aggravate
-  stats: ["base_aggravate_bleeding_on_attack_hit_chance_%"]
-  skill: [Rake]
-  confidence: MEDIUM
-  notes: >-
-    RakePlayer's AltStats (GrantedEffectQualityStats 260; 1000 permille: 1% a quality point, 20% at 20; PoB act_dex.lua
-    altQualityStats, mapped to nothing). Rake is the only gem whose alternate quality carries it (checked: every
-    GrantedEffectQualityStats row's AltStats and Stats in 26650308). MECH135's reader (Assumptions.models, its gate on the
-    gem text naming Aggravation) never fired for Rake; COV76 adds models.OWN_AGGRAVATE_ALT_SKILLS to the gate, so a Rake
-    main skill with Advanced Thaumaturgy gets "20% chance to Aggravate Bleeding on targets you Hit with Attacks" at its own
-    hits (aggravate_model, MECH66's reading). Without Advanced Thaumaturgy the levelStats lack the stat: no line. GAP
-    (as MECH135's): Rake as a side skill.
-  sources: ["builder/search/models.py (OWN_AGGRAVATE_ALT_SKILLS, own_aggravate_line)", "builder/search/assumptions.py (MECH135's agg_own)"]
   status: proposed
 
 - id: model-read-cov76-navira-well-recharge
@@ -363,24 +349,6 @@
     own to buff is UNVERIFIED, and players report it does nothing on a companion (GGG forum 3868463, Oct 2025, and 3757352; user reports,
     UNVERIFIED). Nothing to read: 0.
   sources: ["builder/data/beast_mods.json (MonsterStrongerMinions1)"]
-  status: proposed
-
-- id: gem-stat-cov76-spectre-charge-proximity-shield
-  title: "ignores_proximity_shield on spectre Charges moves no number: no boss preset has a Proximity Shield"
-  kind: gem_stat
-  match: '^ignores_proximity_shield$'
-  replace: []
-  stats: ["ignores_proximity_shield"]
-  skill: [Charge, Orb Charge, Shield Charge]
-  confidence: MEDIUM
-  notes: >-
-    Spectre skills GoreChargerCharge, TCHellscapePaleElite2Charge, TCRathbreakerDrivebyCharge, TCTwilghtOrderSoldierCharge
-    (Charge), TCExcavatorOrbCharge (Orb Charge), TCAncestralLeagueKaruiHulk (Shield Charge): the charge passes into a
-    monster's Proximity Shield. A Proximity Shield is a monster modifier (Expedition's Protective Rune: "Periodically gain
-    Verisium Proximity Shields", KeywordPopups 1004; archnemesis-style mods) that no boss preset carries (checked: grep
-    of builder/search/bosses.py and its boss data files for proximity: only Kulemak's ProximityMine skill; the same ruling
-    as mechc93's for Flicker Strike, gem-stat-mechc93-no-number-flags-b4). Against packs carrying it: not modelled.
-  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (the six skills)", "ledger/entries/gems-mechc93.yaml (gem-stat-mechc93-no-number-flags-b4)"]
   status: proposed
 
 - id: gem-stat-cov76-spectre-projectile-speed-variation

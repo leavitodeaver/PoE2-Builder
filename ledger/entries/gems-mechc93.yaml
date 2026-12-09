@@ -485,7 +485,7 @@
           Minion Splash II, Tempest Bell, Conductive Runes, Snap, Hailstorm, Volcano, Wing Blast, Defy II,
           "Cirel's Cultivation", Compose Requiem, Black Powder Blitz, Spear of Solaris, Blink, Disengage, Poison Spores,
           Toxic Domain, Sacrificial Lamb I, Sacrificial Lamb II, Mana Tempest, Gathering Storm, Flicker Strike,
-          "Companion: {0}", Tame Beast, Tornado, Raise Zombie, Spectral Volley]
+          "Companion: {0}", Tame Beast, Tornado, Raise Zombie, Spectral Volley, Charge, Orb Charge, Shield Charge]
   confidence: MEDIUM
   notes: >-
     Each, and why no number moves:
@@ -522,7 +522,10 @@
     serpent-boss skills (monster side, no player area mods reach them). No Mod or passive carries it.)
     gathering_storm_perfect_aoe_limit (50, no text): read from its id as a cap on the Perfect dash's areas, one per
     enemy dashed through: one against one boss (MEDIUM-LOW: no text).
-    ignores_proximity_shield: Proximity Shield is a monster modifier; no boss preset carries one (bosses.py).
+    ignores_proximity_shield: Proximity Shield is a monster modifier; no boss preset carries one (bosses.py). (COV76, 9 Dec: the same ruling for the spectre Charges GoreChargerCharge,
+    TCHellscapePaleElite2Charge, TCRathbreakerDrivebyCharge, TCTwilghtOrderSoldierCharge, TCExcavatorOrbCharge and
+    TCAncestralLeagueKaruiHulk; checked: grep of bosses.py and its boss data for proximity: only Kulemak's ProximityMine
+    skill; KeywordPopups 1004: Expedition's Protective Rune gives monsters Verisium Proximity Shields.)
     monster_no_life_es_scaling_from_rarity: a tamed beast's Life / ES isn't scaled by its rarity; PoB and we scale none.
     (Re-verified MECHC100 6 Dec; checked: carriers SummonBeastPlayer and SoulCrystalPlayer ([DNT] Companion, 0 in our
     numbers: assumptions.py's Soul Crystal note), no Mod / passive; grep 'rarity' over models.py / assumptions.py: no

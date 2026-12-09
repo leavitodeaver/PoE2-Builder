@@ -82,7 +82,7 @@
   kind: model
   model: aggravate
   stats: ["base_aggravate_bleeding_on_attack_hit_chance_%"]
-  skill: [Bleeding Concoction]
+  skill: [Bleeding Concoction, Rake]
   confidence: MEDIUM
   notes: >-
     The game: Bleeding Concoction "Consume charges from your Mana Flask to throw a flask that explodes, dealing Physical
@@ -97,7 +97,7 @@
     "X% more Magnitude of Bleeding you inflict" (MECH103's mapping, probe POE2T6497). Moves builds whose MAIN skill is
     Bleeding Concoction: none in the NINJA1 sample (checked: the 305 mains in sample_builds.json). GAP (labelled):
     Bleeding Concoction as a side skill (aggravate_model reads the main's hits only); Rake's alternate-quality copy of
-    the stat (GrantedEffectQualityStats 260 AltStats; PoE2 has no alternate-quality gem: UNVERIFIED that it's reachable).
+    the stat (GrantedEffectQualityStats 260 AltStats; PoE2 has no alternate-quality gem: UNVERIFIED that it's reachable). (COV76, 9 Dec 2026: Rake's alternate quality is now read by the same reader: models.OWN_AGGRAVATE_ALT_SKILLS joins the gate; RakePlayer's AltStats, GrantedEffectQualityStats 260, 1% a quality point; Rake is the only gem whose alternate quality carries it (checked: every row's AltStats and Stats, 26650308); without Advanced Thaumaturgy its levelStats lack the stat: no line.)
   sources: ["builder/search/models.py (own_aggravate_line, aggravate_model)", "builder/search/assumptions.py (Assumptions.models)",
             "data/game-26650308/files/data/statdescriptions/bleeding_concoction.csd", "https://poe2db.tw/us/Bleeding_Concoction"]
   test_in_game: "Not needed: the gem's text says it Aggravates."
