@@ -960,9 +960,12 @@ def test_her_declaration_intimidates_the_boss_on_each_presence_entry_beside_a_pe
     assert conditions.her_declaration(off, gems, [], stats, 1.0) is None
 
 
-def test_wither_away_raises_chaos_damage_on_a_real_build_only_with_the_boss_in_your_presence(engine):
+def test_wither_away_raises_chaos_damage_on_a_real_build_only_with_the_boss_in_your_presence(engine, monkeypatch):
     """(MECH83) PoB reads Wither Away's line as Condition:CanWither alone; the resolver's entry stack (WITHER_ENTRY) is
     what moves the Chaos damage, weighed by its share of the fight, and nothing when the boss stays outside."""
+    # (R10 MECH148: pins 0.5's Withered (Chaos Damage Taken); 1.0 moves it to Damage over Time Taken (1.0.0 line 568,
+    # MECH147's 1947a3c22, pinned in test_mech147.py), which this hit-only build doesn't deal: POE2T14133)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search

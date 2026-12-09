@@ -144,3 +144,10 @@ def test_935_eye_of_winters_ground_gain_box_is_weighed_at_half(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert conditions._element_gain("eyeOfWinter", "Cold")([], stats)[2] == pytest.approx(0.8)
 
+
+def test_854_the_warcry_cycle_follows_mechbb3s_pob_switch(rules10, monkeypatch):
+    from builder.search import models
+
+    row = {**CRY, "cooldown": 2.0}
+    monkeypatch.setattr(models, "POB_COOLDOWN_AT_USE", False, raising=False)
+    assert conditions.cooldown_cycle_10(row) == 2.0  # (PoB starts cooldowns at the effect itself: nothing added)

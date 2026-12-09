@@ -675,7 +675,10 @@ def cooldown_cycle_10(rate: dict) -> float:
     """A useRates row's cooldown as a use cycle for the readers here: a single-use Warcry's cast + cooldown under 1.0
     (the note above), else PoB's cooldown (0 for none). 0.5: PoB's cooldown."""
     cooldown = number(rate.get("cooldown"))
+    # (the guard: MECHBB3's models.POB_COOLDOWN_AT_USE, one switch for both, set False once vendor PoB itself starts
+    # cooldowns at the effect: then nothing is added here, no double delay; absent before the merge: True)
     if (cooldown <= 0 or not rate.get("warcry") or not rules10.on() or number(rate.get("storedUses")) > 1
+            or not getattr(models, "POB_COOLDOWN_AT_USE", True)
             or rate.get("cooldownTriggered") or rate.get("cooldownNoLimit")):
         return cooldown
     cast = number(rate.get("castRate"))
