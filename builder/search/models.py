@@ -18851,7 +18851,18 @@ def gale_force_model(landed: float, every: float, blast: float, cooldown: float 
 # walls bouncing sparks back (LOW), and the cap min(sparks, floor / ceil(life / 0.66)), 3-4. II's 2 extra sparks change
 # none of these on one boss: the same as I.
 EMPOWERED_SPARKS, EMPOWERED_SPARKS_SUPPORT = "Empowered Sparks", "Empowered Sparks I"
-EMPOWERED_SPARKS_SUPPORTS = ("Empowered Sparks I", "Empowered Sparks II")
+EMPOWERED_SPARKS_SUPPORTS = ("Empowered Sparks I", "Empowered Sparks II", "Charged Sparks", "Polar Sparks")
+# (R10 GEM77) PoE2 1.0, 1.0.0 lines 1236 / 1237: "Empowered Sparks I: Has been renamed to Charged Sparks. Generating a
+# Power Charge with Supported Skills now provides a buff that causes your next 3 Spell casts to Trigger Charged Sparks
+# (previously Empowered 3 Attacks). It can no longer consume Cold-Infusions to Infuse Charged Sparks." / "Empowered Sparks
+# II: Has been renamed to Polar Sparks, and been reworked. ... your next 3 Spell casts to Trigger Polar Sparks." Under
+# rules10.on() the triggers a Power Charge buys are capped by the build's SPELL casts a second (assumptions.empowered_sparks
+# counts the main skill and the supported skill when they are Spells), not its Attacks; both names are matched
+# (EMPOWERED_SPARKS_SUPPORTS, EMPOWERED_SPARKS_SKILLS). The triggered skill's 1.0 numbers (Polar Sparks' rework, Charged
+# Sparks without Cold-Infusion) come with the 1.0 gem data (WAITS-1.0-DATA, 11 Dec): PoB 0.5's Spark hit is read until
+# then. builder/data/tool_gems.json's hand-added "Empowered Sparks II" (0.5 numbers) goes once the 1.0 export carries
+# Polar Sparks (a release-day item, GEM77's report).
+EMPOWERED_SPARKS_SKILLS = ("Empowered Sparks", "Charged Sparks", "Polar Sparks")
 EMPOWERED_SPARKS_ENTRY, EMPOWERED_A_CHARGE = "model-gem27-empowered-sparks", 3.0
 WING_BLAST_POWER_CHANCE = 0.15  # (wing_blast_chance_to_gain_power_charge_on_stun_% 15, PoB act_str.lua, level 20)
 WING_BLAST_CHANCE_A_QUALITY = 0.0025  # (+0.25% a quality, PoB act_str.lua WingBlastPlayer qualityStats)
@@ -18888,12 +18899,14 @@ def corpse_charges(uses: float, a_use: float, kills: float, undead: float, reviv
 
 def empowered_sparks_model(gains: float, gains_how: str, attacks: float, spark: float, source: str,
                            pob: float = 0.0, rows: list[tuple[str, float]] | None = None, sparks: float = 0.0,
-                           gem: str = EMPOWERED_SPARKS_SUPPORT, life: float = 0.0) -> tuple[float, list[dict]]:
+                           gem: str = EMPOWERED_SPARKS_SUPPORT, life: float = 0.0,
+                           casts: str = "Attacks") -> tuple[float, list[dict]]:
     """(added DPS, notes) for Empowered Sparks (see above): `gains` the supported skill's Power Charges a second, `attacks`
     the build's attacks a second, `spark` one Spark hit (PoB's use), `pob` PoB's own Full DPS entry (taken out), `rows`
     other readings as (what, their Power Charges a second), each shown at its own DPS, `sparks` the Spark's projectiles a
     trigger (PoB's ProjectileCount; 0: not read, one hit a trigger), `life` their life (PoB's Duration; 0: 2 s), `gem`
-    the support (I or II)."""
+    the support (I or II); `casts` what a charge's triggers ride on: "Attacks" (0.5) or "Spell casts" (1.0, R10 GEM77;
+    `attacks` is then the build's Spell casts a second)."""
     gains, attacks, spark = max(number(gains), 0.0), max(number(attacks), 0.0), max(number(spark), 0.0)
     hits, low, cap, hits_how = 1.0, 1.0, 1.0, "one hit a trigger (PoB's; its projectiles not read)"
     if number(sparks) > 0:
@@ -18918,16 +18931,20 @@ def empowered_sparks_model(gains: float, gains_how: str, attacks: float, spark: 
     capped = ("; the \"capped\" reading (RESEARCH37 R37-4: only a Power Charge gained below your maximum counts): at most "
               "your Power Charge spends and expiries a second, ~0 with no consumer: down to 0 DPS")
     return dps, [{
-        "label": f"{gem}: Sparks on the attacks {source}'s Power Charges Empower*", "value": f"{dps:,.1f} DPS",
+        "label": (f"{gem}: Sparks on the attacks {source}'s Power Charges Empower*" if casts == "Attacks" else
+                  f"{gem}: Sparks on the Spell casts after {source}'s Power Charges (1.0)*"), "value": f"{dps:,.1f} DPS",
         "confidence": "LOW", "entry": EMPOWERED_SPARKS_ENTRY, "entry_cut": {EMPOWERED_SPARKS: pob} if pob > 0 else {},
-        "basis": (took + f"The game: each Power Charge {source} generates Empowers your next {EMPOWERED_A_CHARGE:g} "
-                  f"Attacks to Trigger Sparks: {gains_how} = {gains:.3f} Power Charges a second, at most your "
-                  f"{attacks:.2f} attacks a second: {rate:.3f} Sparks a second at {spark:,.1f} each ({hits_how}). A "
+        "basis": (took + (f"The game: each Power Charge {source} generates Empowers your next {EMPOWERED_A_CHARGE:g} "
+                          "Attacks to Trigger Sparks: " if casts == "Attacks" else
+                          f"1.0 (1.0.0 lines 1236 / 1237): each Power Charge {source} generates makes your next "
+                          f"{EMPOWERED_A_CHARGE:g} Spell casts Trigger the Sparks: ")
+                  + f"{gains_how} = {gains:.3f} Power Charges a second, at most your "
+                  f"{attacks:.2f} {casts.lower()} a second: {rate:.3f} Sparks a second at {spark:,.1f} each ({hits_how}). A "
                   "Power Charge "
                   "generated at your maximum counted (RESEARCH37 R37-4, MEDIUM-LOW: the game separates generating a "
                   "charge from having it; a gain at the cap still refreshes)"),
         "play": (f"{gem} fires only after {source} makes a Power Charge: with this build {dps:,.1f} DPS; "
-                 f"without a Power Charge from it, or without attacks: 0{others}{capped}.")}]
+                 f"without a Power Charge from it, or without {casts.lower()}: 0{others}{capped}.")}]
 
 
 # The Caltrops support (GEM28; RESEARCH36 R36-15, research/caltrops-support-end-of-flight.md; an OVERCOUNT before: PoB

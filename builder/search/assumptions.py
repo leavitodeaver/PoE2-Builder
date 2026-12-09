@@ -5577,22 +5577,27 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
                      cut=None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Empowered Sparks (GEM27's models.empowered_sparks_model): in each enabled group holding the
     support and its Spark, the supported skill's Power Charges a second on a boss fight (the comment above the model),
-    the build's attacks a second, the Spark's useRates row and its own Full DPS entry (the shared cut tally)."""
+    the build's attacks a second, the Spark's useRates row and its own Full DPS entry (the shared cut tally).
+    (R10 GEM77) Under the 1.0 rules (Charged / Polar Sparks, 1.0.0 lines 1236 / 1237) the build's Spell casts a second."""
+    from builder import rules10
+
+    spells = rules10.on()
     press = getattr(build.objective, "press_scales", None) or {}
     main_index = build.call("groups")["mainSocketGroup"]
     total, notes = 0.0, []
     for group in build.groups():
         gems = {x["name"] for x in group.get("gems") or [] if x.get("enabled", True)}
         skills = group.get("skills") or []
-        n = next((i for i, x in enumerate(skills, 1) if x["name"] == models.EMPOWERED_SPARKS), 0)
+        n = next((i for i, x in enumerate(skills, 1) if x["name"] in models.EMPOWERED_SPARKS_SKILLS), 0)
         gem = next((x for x in models.EMPOWERED_SPARKS_SUPPORTS if x in gems), None)
         if not group["enabled"] or gem is None or not n:
             continue
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
         own = models.number(row.get("TotalDPS")) * _child_left(build, group) if group.get("fullDPS") else 0.0
         if own > 0 and cut is not None:
-            cut({models.EMPOWERED_SPARKS: own})
-        src = next((i for i, x in enumerate(skills, 1) if x["name"] != models.EMPOWERED_SPARKS and not x.get("disabled")), 0)
+            cut({skills[n - 1]["name"]: own})  # (R10 GEM77: its own name, Empowered / Charged / Polar Sparks)
+        src = next((i for i, x in enumerate(skills, 1) if x["name"] not in models.EMPOWERED_SPARKS_SKILLS
+                    and not x.get("disabled")), 0)
         if not src:
             continue
         source = skills[src - 1]["name"]
@@ -5641,13 +5646,13 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
         else:
             gains, how = 0.0, f"{source}'s Power Charges aren't read (0: an undercount where it makes some)"
         attacks, parts = 0.0, []
-        if main is not None and main.attack:
+        if main is not None and (main.spell if spells else main.attack):  # (R10 GEM77: 1.0 counts Spell casts)
             main_uses = models.number(models.at_main_share(stats, per_use=False).get("Speed")) * (  # (MECH99: uses)
                 1.0 - build.objective.busy())
             attacks += main_uses
             parts.append(f"{main.name} {main_uses:.2f}")
         info = next((x for x in found if x.group == group["index"] and x.name == source), None)
-        if info is not None and info.attack and (main is None or source != main.name):
+        if info is not None and (info.spell if spells else info.attack) and (main is None or source != main.name):
             attacks += uses
             parts.append(f"{source} {uses:.2f}")
         speed = models.number(row.get("speed"))
@@ -5655,7 +5660,8 @@ def empowered_sparks(build: Build, main: models.Skill | None, found: list[models
         sparks, life = _spark_count(build, group, n) if gains > 0 else (0.0, 0.0)  # (GEM28: R36-5's hits a trigger)
         dps, these = models.empowered_sparks_model(gains, how, attacks, spark, source,
                                                    models.number(row.get("TotalDPS")) if group.get("fullDPS") else 0.0,
-                                                   rows, sparks, gem, life)
+                                                   rows, sparks, gem, life,
+                                                   "Spell casts" if spells else "Attacks")
         for note in these:
             note.pop("entry_cut", None)  # (cut above, by this group's share)
             note["basis"] += f" (attacks: {', '.join(parts) or 'none'})"

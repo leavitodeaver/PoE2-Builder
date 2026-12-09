@@ -119,3 +119,19 @@ def test_malignant_growth_parts_use_their_own_boss_still_there_share():
     late, notes = models.accelerated_growth_model([two], 1.0, [], there=(0.8, 0.8, "test"))
     assert base > 0 and abs(late / base - 0.5 / 0.8) < 1e-9
     assert "Malignant Growth (1.0)" in notes[0]["basis"] or any("Malignant" in str(n) for n in notes)
+
+
+def test_charged_and_polar_sparks_ride_spell_casts_in_1_0():
+    """1.0.0 lines 1236 / 1237: Empowered Sparks I / II are Charged / Polar Sparks, and a Power Charge makes the next 3
+    Spell casts trigger them (not 3 Attacks): both names are matched, and the model's text says Spell casts."""
+    from builder.search import models
+
+    assert {"Charged Sparks", "Polar Sparks", "Empowered Sparks I", "Empowered Sparks II"} <= set(
+        models.EMPOWERED_SPARKS_SUPPORTS)
+    assert {"Empowered Sparks", "Charged Sparks", "Polar Sparks"} == set(models.EMPOWERED_SPARKS_SKILLS)
+    dps, notes = models.empowered_sparks_model(0.2, "test", 1.4, 50.0, "Siphoning Strike", gem="Charged Sparks",
+                                               casts="Spell casts")
+    assert dps == pytest.approx(0.6 * 50.0)  # min(3 x 0.2, 1.4 casts) x 50
+    assert "Spell casts" in notes[0]["label"] and "1.0.0 lines 1236 / 1237" in notes[0]["basis"]
+    assert "without spell casts: 0" in notes[0]["play"]
+    assert models.empowered_sparks_model(0.2, "t", 0.0, 50.0, "Siphoning Strike", casts="Spell casts")[0] == 0.0
