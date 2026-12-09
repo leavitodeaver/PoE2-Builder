@@ -7596,7 +7596,8 @@ def cadence_share(skill: Skill, stats: dict, main: Skill | None = None, prev: fl
     why = (f"{stacks:.1f} stacks ({per:g}% more each): {r0:.2f} uses/s without it, {rate:.2f} with it"
            + (f", held to the {pace:g}/s pace that avoids the {locked:g} s lockout ({r0 * (1 + per * stacks / 100):.2f}/s "
               f"attack speed between uses; the time left between uses is free for other skills, not counted here; the pace's "
-              f"edge, exactly {most:g} uses in {window:g} s, UNVERIFIED as allowed)" if capped else "")
+              f"edge, exactly {most:g} uses in {window:g} s, UNVERIFIED as allowed; {most - 1:g} uses in any {window:g} s safe and the use "
+              f"being made counting in the {most:g}: RESEARCH102 R102-26, HIGH)" if capped else "")
            + "; a use doesn't count itself (its text: \"for each time they've been used Recently\", past uses; MEDIUM)"
            + ("; a Sustained skill that isn't channelled: the per-use rule taken (RESEARCH102 R102-24, UNVERIFIED: "
               "'while being used' is instant for it)" if "Sustained" in _skill_types().get(skill.name, ()) else ""))
@@ -12753,7 +12754,7 @@ def riven_armour_model(hvr_hit: float, riven_up: float, main: Skill | None, stat
 # discharge deals each element's hit with the share of discharges that consumed it, up_e / P(any): PoB's per-type hit
 # averages of the triggered skill with all three boxes ticked (bridge useRates' `config`), crit-weighted, after the
 # boss's mitigation. Hits during the cooldown still consume (the support's text says it consumes on hit, the trigger is
-# what waits: UNVERIFIED; the resolver's cut assumes so). No source of an ailment on the boss: 0 with a note, never a
+# what waits: RESEARCH102 R102-29, MEDIUM: the Consume is the supported skill's on-hit effect, no 'if possible'). No source of an ailment on the boss: 0 with a note, never a
 # flat guess (CLAUDE.md). Confidence MEDIUM at best (the independence and the consume-during-cooldown reading).
 DISCHARGE_SKILL = "Elemental Discharge"
 DISCHARGE_COOLDOWN = 1.0  # (s; GrantedEffectsPerLevel Cooldown 1000, StoredUses 1)
@@ -40467,8 +40468,9 @@ def heartbound_damage(texts: list[str], died: tuple[float, str], armour: float =
 # reading, the safe side for sustain). Ignites from other skills (side groups, triggered skills) aren't counted: an
 # undercount of the damage taken, labelled. It goes to PoB as "N Fire Damage taken per second" (ModParser 116: FireDegen),
 # as Heartbound Loop's does, so recovery and the Life flask see it; PoB treats that as damage over time, though the game
-# deals it as one Hit per Ignite (KeywordPopups Hit), so how resistances and "damage taken over time" lines apply to it
-# is UNVERIFIED (as for Heartbound Loop, MECHB20).
+# deals it as one Hit per Ignite (KeywordPopups Hit): resistances and "damage taken" lines apply to it as a Hit
+# (RESEARCH102 R102-25, MEDIUM-LOW; PoB's degen applies the resistance, so the size is right; "damage taken over time"
+# lines, which PoB's degen reads and a Hit wouldn't, a small difference left).
 FIREFLOWER = re.compile(r"^Take (\d+(?:\.\d+)?) Fire Damage when you Ignite (?:an Enemy|a Target)$", re.I)
 
 
@@ -42930,7 +42932,8 @@ def bonestorm_circle(texts: list[str], bs_mods: list[dict], bs_notes: list[dict]
 # leaves out the "Assumption:OneTotem" source. So each totem-summoning skill gets ActiveTotemLimit BASE (doubled - PoB's)
 # under that tag (TOTEM_ONE_TAG): PoB's reads see the doubled limit, the models' reads don't, so nothing doubles twice
 # (the same fixed point as the one-totem correction). Skipped where a one-totem support holds the skill to 1 (its own
-# tagged line sets the limit; whether Ancestral Bond doubles that 1 is UNVERIFIED: the lower reading) and where a
+# tagged line sets the limit; Ancestral Bond doesn't double that 1: RESEARCH102 R102-31, HIGH-MEDIUM, "can only have one
+# active Totem" is a maximum, not the Limit, 0.4.0c) and where a
 # TotemsSummoned override is set (it wins in PoB; the bridge's totemLimit reads the override too, so no line).
 def bond_limit_mods(skills: list[Skill], texts: Iterable[str]) -> tuple[list[dict], list[dict]]:
     """Ancestral Bond's doubled Totem Limit handed to PoB's own per-totem reads (see above)."""
@@ -57476,7 +57479,8 @@ def bloodbarrier_model(texts: list[str], blocks: float, life: float, phys_reduct
 # "Murkshaft", which is NOT evidence of absence). PoB never reads the chance (0 before: the search never puts an
 # item-granted group in Full DPS). Here: the boss dies once, so only the preset's adds trigger it (models.kill_rate's
 # enemies a second), those dying within the toad's explosion radius (PoB's AreaOfEffectRadius for the group) + the boss's
-# hit radius reaching it (bosses.adds_near; where the toad jumps before it explodes: UNVERIFIED, LOW), each a toad at the
+# hit radius reaching it (bosses.adds_near; the toad "jumps around briefly" at random, no seek stat: RESEARCH102 R102-30,
+# MEDIUM: the death spot is right on average, a small OVERCOUNT beside the boss, LOW), each a toad at the
 # chance, each toad one hit of PoB's AverageHit for its group (PoB's own calculation of the skill with the build's
 # modifiers). Not read (gaps, the lower reading): the toad's Poison on the boss (a row would need its duration from the
 # group's own Poison; named in the note), and a build whose group is in PoB's Full DPS already (an import's tick: then 0
@@ -57513,7 +57517,7 @@ def fen_toad_model(rate: dict | None, chance: float, kills: tuple[float, float, 
     return [added_input("FenToad", dps)], [{
         "label": label, "value": f"{dps:,.1f} DPS", "confidence": "LOW", "entry": FEN_TOAD_ENTRY,
         "basis": (f"PoB never reads the trigger. {enemies:.3f} adds killed a second ({kills_how}), {close:.3f}/s of them "
-                  f"within reach of the boss ({share:.0%}; {near_how}; where the toad jumps before exploding UNVERIFIED, "
+                  f"within reach of the boss ({share:.0%}; {near_how}; the toad hops at random before exploding, no seek stat: RESEARCH102 R102-30, MEDIUM, the death spot right on average, "
                   f"LOW) x {chance:g}% chance = {toads:.3f} toads/s, each one hit of {hit:,.0f} (PoB's average hit for "
                   f"the toad's group). Rows: every toad reaching the boss {enemies * p * hit:,.1f} DPS; none 0. Its "
                   f"Poison on the boss not counted (the lower reading)"),
