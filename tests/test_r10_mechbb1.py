@@ -424,3 +424,20 @@ def test_852_the_05_path(rules05):
     leap = Skill("Leap Slam", group=1, attack=True, melee=True, attack_time_added=0.65, speed_mult=2.0)
     assert models.leap_time_model(leap, 3.0, 1.0, 1.0)[0][0]["value"] == pytest.approx(0.5)
 
+# ---- 1.0.0 lines 934 / 946 / 978 / 987: the four curses last 8.4-9 s (Enfeeble 8-9 s) ----
+
+def test_934_946_978_987_curse_durations(rules10):
+    assert models.curse_duration_1_0("Vulnerability", 7.4, 7.4) == pytest.approx(9.0)
+    assert models.curse_duration_1_0("Temporal Chains", 7.4 * 1.5, 7.4) == pytest.approx(9.0 * 1.5)  # (modifiers kept)
+    assert models.curse_duration_1_0("Elemental Weakness", 6.4, 6.4) == pytest.approx(8.4)
+    assert models.curse_duration_1_0("Enfeeble", 6.2, 6.2) == pytest.approx(8.0)
+    assert models.curse_duration_1_0("Vulnerability", 7.4, 0.0) == pytest.approx(9.0)  # (no base: level 20's)
+    assert models.curse_duration_1_0("Vulnerability", 9.0, 9.0) == 9.0  # (1.0 data: no double raise)
+    assert models.curse_duration_1_0("Despair", 7.4, 7.4) == 7.4
+    assert models.curse_fallback("Enfeeble") == 9.0 and models.curse_fallback("Despair") == models.CURSE_DURATION
+
+
+def test_934_946_978_987_the_05_path(rules05):
+    assert models.curse_duration_1_0("Vulnerability", 7.4, 7.4) == 7.4
+    assert models.curse_fallback("Vulnerability") == models.CURSE_DURATION
+

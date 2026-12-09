@@ -6775,7 +6775,8 @@ class Assumptions:
                                                          getattr(self, "beast_choices", None))  # (MECHB115: Ethereal)
         build.side_pacts = side_pacts(build, found, main)  # (MECHB106, models.SIDE_PACT: Minion Pact on a side skill)
         # (MECHB12, A25-41: each curse's own duration, PoB's with the build's modifiers, for curse_uses)
-        build.curse_durations = {s["name"]: s["curseDuration"] for s in skills if s.get("curseDuration")}
+        build.curse_durations = {s["name"]: models.curse_duration_1_0(s["name"], s["curseDuration"], s.get("curseBase"))
+                                 for s in skills if s.get("curseDuration")}  # (R10 MECHBB1: 1.0's base on 0.5 data)
         # (MECH86: each curse's activation delay, PoB's with the build's modifiers, for curse_uses / hexblast_model)
         build.curse_delays = {s["name"]: s["curseDelay"] for s in skills if s.get("curseDelay") is not None}
         build.curse_delays = curse_alt_delays(build, build.curse_delays)  # (COVU5: curse gems' alternate quality)

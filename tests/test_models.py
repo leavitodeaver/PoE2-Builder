@@ -1747,9 +1747,10 @@ def test_freezes_electrocutes_and_stuns_of_the_boss_are_rated_from_the_build_not
     assert f"once per {1 / freeze:.1f} s" in uptime["basis"]
 
 
-def test_a_curse_is_up_by_how_the_build_applies_it():
+def test_a_curse_is_up_by_how_the_build_applies_it(monkeypatch):
     """MECH33: cast by hand it is recast each 7.4 s (game files) and costs the main skill its cast time; through
     Blasphemy it is up while the boss stands in your Presence; PoB counts every curse always up."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     gems = {"Elemental Weakness": {"skillTypes": ["Spell", "AppliesCurse"]}, "Blasphemy": {"skillTypes": ["Aura"]},
             "Cast on Critical": {"skillTypes": ["Meta"]}, "Temporal Chains": {"skillTypes": ["AppliesCurse"]}}
     stats = {"PresenceRadius": 40, "Speed": 2.0, "HitChance": 100}
@@ -2055,9 +2056,10 @@ def test_the_bosss_fire_hits_ignite_you_by_flammability_against_your_ailment_thr
     assert "Ailment Threshold" in text and "if none did" in text
 
 
-def test_a_meta_triggered_curse_or_mark_is_up_at_the_meta_s_trigger_rate():
+def test_a_meta_triggered_curse_or_mark_is_up_at_the_meta_s_trigger_rate(monkeypatch):
     """MECH46 (FLAT_RATES A5): a curse or Mark in an Energy meta is applied at the meta's trigger rate (energy_model),
     not always up."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     gems = {"Elemental Weakness": {"skillTypes": ["Spell", "AppliesCurse"]}, "Cast on Critical": {"skillTypes": ["Meta"]}}
     meta = [{"enabled": True, "gems": [{"name": "Cast on Critical", "support": False},
                                        {"name": "Elemental Weakness", "support": False}]}]

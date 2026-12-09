@@ -4187,6 +4187,35 @@ def mark_activations(mark: Skill, skills: list[Skill], stats: dict, disabled: li
 # - "Curse ... with X on Hit" item lines: up while the main skill hits.
 CURSE_DURATION = 7.4
 CURSE_DELAY = 1.5
+# 1.0 (R10 MECHBB1; 1.0.0 lines 934 / 946 / 987: Elemental Weakness, Temporal Chains, Vulnerability "Now has a Duration of
+# 8.4-9 seconds at Gem levels 7-20 (previously 6.4-7.4)"; line 978: Enfeeble "8-9 seconds at Gem levels 3-20 (previously
+# 6.2-7.4)"; an UNDERCOUNT before: a hand-cast curse's recasts, a triggered one's uptime). While PoB's data is 0.5's (the
+# curse's base duration, bridge curseBase, under the 1.0 range's low end) curse_duration_1_0 scales PoB's duration (with
+# the build's modifiers) by the 1.0 base over the 0.5 one, the base mapped across the two level ranges linearly (the
+# notes give only the ends: MEDIUM); no base read: the level-20 ratio. CURSE_DURATION_1_0: the fallback at level 20.
+CURSE_RANGES_1_0 = {"Elemental Weakness": ((6.4, 7.4), (8.4, 9.0)), "Temporal Chains": ((6.4, 7.4), (8.4, 9.0)),
+                    "Vulnerability": ((6.4, 7.4), (8.4, 9.0)), "Enfeeble": ((6.2, 7.4), (8.0, 9.0))}
+CURSE_DURATION_1_0 = 9.0
+
+
+def curse_duration_1_0(name: str, duration: float, base: float = 0.0) -> float:
+    """A curse's duration on the boss under 1.0's rules: PoB's `duration` (with the build's modifiers) x the 1.0 base /
+    the 0.5 one while its `base` (0: not read) is 0.5's data; unchanged otherwise (comment above)."""
+    ranges = CURSE_RANGES_1_0.get(name)
+    if not rules10.on() or ranges is None or number(duration) <= 0:
+        return duration
+    (old_lo, old_hi), (new_lo, new_hi) = ranges
+    base = number(base) or old_hi
+    if base >= new_lo - 1e-9:  # (1.0 data: PoB has it)
+        return duration
+    clamped = min(max(base, old_lo), old_hi)
+    new = new_lo + (clamped - old_lo) * (new_hi - new_lo) / (old_hi - old_lo)
+    return duration * new / base
+
+
+def curse_fallback(name: str) -> float:
+    """The level-20 base duration when PoB gives none: CURSE_DURATION, 1.0's 9 s for the curses of CURSE_RANGES_1_0."""
+    return CURSE_DURATION_1_0 if rules10.on() and name in CURSE_RANGES_1_0 else CURSE_DURATION
 # The curse's level cap (MECH100; plans/term-targets.md item B, an OVERCOUNT). The game: "Curse does not apply to enemies
 # above level {0}" (skill_curses_cannot_apply_to_targets_above_level, PoB's skill_stat_descriptions 1441). Its values
 # (GrantedEffectStatSetsPerLevel, game 26650308): 20 at gem level 1, 52 at 10, 66 at 13, 74 at 15, 76 at 16, 78 at 17,
@@ -4382,7 +4411,7 @@ def repulsion_use(use: "CurseUse", stats: dict, gems: dict, aura: bool, rate: fl
     # minions' too (conditions.repulsion_minion_hits)
     minions, minion_how = stats.get("_repulsion_minion_hits") or (0.0, "")
     hits = own + number(minions)
-    lasts = use.duration if use.duration > 0 else CURSE_DURATION
+    lasts = use.duration if use.duration > 0 else curse_fallback(use.name)  # (R10 MECHBB1: 1.0's 9 s)
     hold = (1 - math.exp(-hits * lasts)) / hits if hits > 0 else lasts
     head = (f"; Repulsion: any Hit removes it, yours or your minions' (R36-2), so each wave holds {hold:.2f} s on "
             f"average (the main skill's {own:.2f} hits/s" + (f" + {minion_how}" if number(minions) > 0 else
@@ -4441,7 +4470,7 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
             if gem.get("support") or "AppliesCurse" not in types[name]:
                 continue
             read = number((stats.get("_curse_durations") or {}).get(name))
-            duration = read or CURSE_DURATION
+            duration = read or curse_fallback(name)  # (R10 MECHBB1: 1.0's 9 s, lines 934 / 946 / 978 / 987)
             delays = stats.get("_curse_delays") or {}
             delay = max(number(delays[name]), 0.0) if delays.get(name) is not None else CURSE_DELAY  # (MECH86)
             lasts = f"{duration:.3g} s" + (" (PoB's, with the build's duration modifiers)" if read else

@@ -8158,6 +8158,9 @@ function bridge.activeSkills(args)
 			curseDuration = types[SkillType.AppliesCurse] and activeSkill.skillData.duration and jsonNumber(
 				((activeSkill.skillData.duration or 0) + activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "Duration", "PrimaryDuration"))
 				* calcLib.mod(activeSkill.skillModList, activeSkill.skillCfg, "Duration", "PrimaryDuration")) or nil,
+			-- (R10 MECHBB1, 1.0.0 lines 934 / 946 / 978 / 987) its base duration alone: models.curse_duration_1_0 tells 0.5's
+			-- data from 1.0's by it
+			curseBase = types[SkillType.AppliesCurse] and activeSkill.skillData.duration and jsonNumber(activeSkill.skillData.duration) or nil,
 			-- (MECH86) a curse's activation delay with the build's modifiers, as CalcOffence 1576-1580 builds
 			-- output.CurseDelay: (curse_delay_duration_ms + CurseDelayBase) / CurseActivation ("N% faster Curse
 			-- Activation": passives, jewels, runes, uniques) x CurseDelay (Focused / Ritualistic Curse, "no Activation
