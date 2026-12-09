@@ -1974,7 +1974,7 @@ def test_chance_to_be_poisoned_ignited_shocked_lines_cost_you_at_the_bosss_hits(
     more = boss_hits.self_ailments(["+50% chance to be Shocked"], base)[2]
     assert more > shock
     # the Poison doubles with twice the chance (all Poisons stack); the Ignite / Shock shares never pass 100%
-    assert boss_hits.self_ailments(["+50% chance to be Poisoned"], base)[0] == pytest.approx(2 * poison)
+    assert poison < boss_hits.self_ailments(["+50% chance to be Poisoned"], base)[0] < 2 * poison  # (MECHD30, R102-47: one Poison at a time saturates)
     assert boss_hits.self_ailments(["+100% chance to be Shocked"], base)[2] <= 20.0
 
 

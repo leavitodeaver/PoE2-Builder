@@ -1224,19 +1224,23 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
         length = seconds("Poison", POISON_SECONDS)
         mean = mean_hits(name)
         hit = mean.get("Physical", 0.0) + mean.get("Chaos", 0.0)
-        poison = rate * length * POISON_SHARE_PER_SECOND * hit
-        single = up(rate, length) * POISON_SHARE_PER_SECOND * hit
+        # (MECHD30; RESEARCH102 R102-47, MEDIUM: the boss's Poisons on you are ONE at a time, a per-inflicter cap, no
+        # monster stack line: checked by RESEARCH102) the headline is one Poison at a time; all stacking (the old
+        # headline, an OVERCOUNT of the self-damage) a row
+        stacked = rate * length * POISON_SHARE_PER_SECOND * hit
+        poison = single = up(rate, length) * POISON_SHARE_PER_SECOND * hit
         notes.append({"label": "Poisoned when Hit (your item's downside)*",
                       "value": f"{poison:,.0f} Chaos damage a second on Life",
                       "basis": (f"+{x:.0%} chance to be Poisoned x {land:.2f} landed boss hits/s (the defence cadence, the "
                                 f"cautious side for a downside) x {carry:.0%} of its hits dealing Physical or Chaos damage "
                                 f"(no magnitude without: KeywordPopups Poison){kept_how}{reach_how} x {avoid('Poison'):.0%} "
-                                f"not avoided = {rate:.3f} Poisons/s, {length:g} s each, all stacking (UNVERIFIED), "
-                                f"{POISON_SHARE_PER_SECOND:.0%} of the boss's average Physical + Chaos hit ({hit:,.0f}, "
-                                f"before mitigation) a second each: {poison:,.0f} a second before your damage-over-time "
-                                f"modifiers; one Poison at a time: {single:,.0f}. Bypasses Energy Shield (Life only). "
-                                "Without it: 0"),
-                      "confidence": "MEDIUM-LOW (the chance read as flat, the stacking UNVERIFIED)",
+                                f"not avoided = {rate:.3f} Poisons/s, {length:g} s each, ONE at a time (the boss's "
+                                f"Poisons on you don't stack: RESEARCH102 R102-47, MEDIUM; Poisoned "
+                                f"{up(rate, length):.0%} of the fight), {POISON_SHARE_PER_SECOND:.0%} of the boss's "
+                                f"average Physical + Chaos hit ({hit:,.0f}, before mitigation) a second: {single:,.0f} a "
+                                f"second before your damage-over-time modifiers; row, all stacking: {stacked:,.0f}. "
+                                "Bypasses Energy Shield (Life only). Without it: 0"),
+                      "confidence": "MEDIUM-LOW (the chance read as flat); one at a time MEDIUM (R102-47)",
                       "play": (f"you are Poisoned by your own item: {poison:,.0f} a second (without it: none)"
                                if poison > 0 else ""),
                       DOT_UPTIME_KEY: ("Poison", up(rate, length), length)})
