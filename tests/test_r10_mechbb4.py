@@ -158,3 +158,35 @@ def test_fiery_death_standing_rate():
 
 def test_meta_model_leaves_support_triggered_spells_alone():
     assert {"Mana Flare", "Fiery Death"} <= models.SUPPORT_TRIGGERED_SPELLS
+
+
+def test_meta_model_skips_every_inbuilt_trigger_spell(monkeypatch):
+    # (the manager 05:03) no meta gem triggers an InbuiltTrigger skill (game GrantedEffects ExcludedActiveSkillTypes 49)
+    monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)
+    raw = models.Skill.of({"name": "Elemental Discharge", "group": 2, "spell": True, "triggered": True,
+                           "inbuiltTrigger": True})
+    assert raw.inbuilt_trigger and models.meta_excluded(raw)
+    assert not models.meta_excluded(models.Skill("Comet", group=2, spell=True, triggered=True))
+    spark = models.Skill("Spark", group=1, spell=True, cast_time=0.7)
+    coc = models.Skill("Cast on Critical", group=2, energy=True)
+    comet = models.Skill("Comet", group=2, spell=True, triggered=True, cast_time=1.2)
+    stats = {"Speed": 2, "HitChance": 100, "CritChance": 50, "LightningCritAverage": 50000,
+             "EnemyAilmentThreshold": 100000}
+    alone, _, _ = models.energy_model(models.Inputs(), stats, [spark, coc, comet], spark)
+    beside, notes, _ = models.energy_model(models.Inputs(), stats, [spark, coc, comet, raw], spark)
+    rate = [m["value"] for m in alone if m.get("key") == "triggerRate"]
+    assert [m["value"] for m in beside if m.get("key") == "triggerRate"] == rate  # (Comet's rate kept, not halved)
+    assert not any(m.get("skill") == "Elemental Discharge" for m in beside)
+    assert all("Elemental Discharge" not in n["label"] for n in notes)
+
+
+def test_whatif_standing_runs_the_spells_own_model():
+    hex_ = models.Skill("Despair", group=3, spell=True)
+    curse = models.CurseUse("Despair", 1.0, "cast by hand", by_hand=True, duration=8.0)
+    run = lambda s_: models.doom_blast_model(s_, [curse])[0]  # noqa: E731
+    standing = models.whatif_standing(models.DOOM_BLAST, [hex_], [3], run, spell=True)
+    assert standing == models.trigger_rate(models.DOOM_BLAST, 1 / 8.0)  # (an expiry each 8 s duration)
+    assert models.whatif_standing(models.DOOM_BLAST, [hex_], [], run) == models.trigger_rate(models.DOOM_BLAST, 0.0)
+    blast = models.Skill(models.DOOM_BLAST, group=3, spell=True, triggered=True)
+    assert models.whatif_standing(models.DOOM_BLAST, [hex_, blast], [3], run) == []  # (present: its model's own rate)

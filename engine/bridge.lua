@@ -8805,6 +8805,8 @@ function bridge.activeSkills(args)
 			-- six supports exclude such skills (Fiery Death, Mana Flare, Bone Shrapnel, Caltrops, Quillburst, Static
 			-- Shocks: ExcludedActiveSkillTypes SkillGrantedBySupport), so our models of them skip these as a source
 			grantedBySupport = types[SkillType.SkillGrantedBySupport] and true or nil,
+			-- (MECHBB4) triggered by its own source (InbuiltTrigger): no meta gem triggers it (models.energy_model)
+			inbuiltTrigger = types[SkillType.InbuiltTrigger] and true or nil,
 			-- (MECHB37, models.cannons_ready_model) used by a totem (PoB's totem flag or UsedByTotem), and an Attack the
 			-- player fires projectiles with (Projectile, CrossbowSkill or GroundTargetedProjectile: "Totems only use
 			-- Skills when you fire an Attack Projectile"; patch 0.2.1 / 0.5.0: skills firing upwards count). (MECHB54;

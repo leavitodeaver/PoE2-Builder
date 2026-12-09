@@ -378,6 +378,9 @@ class Skill:
     cast_time_10_from: tuple[float, float] | None = None
     # (MECHBB4) PoB's ProjectileCount MORE product on it (bridge activeSkills projectileMore; 1 when none): eye_shard_rate
     projectile_more: float = 1.0
+    # (MECHBB4) InbuiltTrigger: its own source triggers it (a support's Mana Flare, Doom Blast, Elemental Discharge, an
+    # item's or a skill's own trigger), never a meta gem (bridge activeSkills inbuiltTrigger; energy_model)
+    inbuilt_trigger: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -395,7 +398,8 @@ class Skill:
                    number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"),
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
                    raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"),
-                   None, number(raw.get("projectileMore")) or 1.0))  # (TRAIN171: cast_time_10_from, then MECHBB4's)
+                   None, number(raw.get("projectileMore")) or 1.0,
+                   bool(raw.get("inbuiltTrigger"))))  # (TRAIN171 / TRAIN172: cast_time_10_from, then MECHBB4's projectile_more, inbuilt_trigger)
 
 
 # Base cast times the 1.0 patch changed, where PoB 0.5's data still has the old ones (R10 MECHBC1): name -> (the 0.5
@@ -6224,7 +6228,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         own_group()
         last = (len(mods), meta.group, shared_names(
             skills, meta.group, {s.name for s in skills if s.group == meta.group and s.spell and s.triggered
-                                 and not s.energy and s.name not in SUPPORT_TRIGGERED_SPELLS}))
+                                 and not s.energy and not meta_excluded(s)}))
         if META_OWN_SOURCE and meta.group in first_meta:
             # (MECHB102; RESEARCH89 R89-10 (e)) "Meta Gems can never be socketed into other Meta Gems" (KeywordPopups
             # Meta, game 26650308; HIGH): an imported group holding a second meta gem can't exist in the game. Only the
@@ -6239,7 +6243,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         first_meta.setdefault(meta.group, meta.name)
         crits_recently = main_crits_recently
         spells = [s for s in skills if s.group == meta.group and s.spell and s.triggered and not s.energy
-                  and s.name not in SUPPORT_TRIGGERED_SPELLS]  # (MECHBB4: their own support triggers them)
+                  and not meta_excluded(s)]  # (MECHBB4: their own source triggers them)
         if not spells:
             continue
         names = ", ".join(s.name for s in spells)
@@ -30780,13 +30784,50 @@ MANA_FLARE = "Mana Flare"  # the support's triggered spell (game files: Triggere
 # what-if: a small under-read where adds die, said); Mana Flare mana_flare_standing (below: the best Critical Hit rate
 # among the build's spells, capped by its 1 s cooldown; an upper bound, since the support goes in one group; its
 # mana share not applied: the what-if still reads it at full mana, an over-read of at most 1 / share). Once present, the
-# models' own rates replace these (the standing mod is not given then).
+# models' own rates replace these (the standing mod is not given then). (The manager 05:03) The same for the other
+# support-triggered spells our models give a trigger rate, by their own models on a stand-in copy (whatif_standing):
+# Doom Blast, Dark Consequences and Annihilation in each group holding a curse the build applies, Deadly Resolve in the
+# main group. Not given one (named, FOR): Catalysing Discharge (its rate reads the supported group's uses, found only
+# where the support is: supported_uses), Tawhoa's Vengeance (its totems' deaths), and the spells whose value our models
+# ADD outside PoB (Elemental Discharge, Static Shocks, Coursing Current, ...: objective.set_added; the search's judge
+# trial path, state.JUDGE_SWITCH, is their what-if's fix).
 WHATIF_CORPSE_USERS = ("Fiery Death",)  # (TriggeredFieryDeathPlayer: TargetsDestructibleCorpses, corpse_model's user)
 # Spells a SUPPORT triggers (InbuiltTrigger, SkillGrantedBySupport: TriggeredManaFlarePlayer, TriggeredFieryDeathPlayer,
 # PoB sup_int.lua): in a meta gem's group they are not the meta's spells (the meta model gave them its rate, 0 here,
-# over mana_flare's: SEARCH68's settled Mana Flare 0.026 -> 0). (Other support-triggered spells in a meta group: not
-# checked here, UNVERIFIED; FOR the meta lane.)
+# over mana_flare's: SEARCH68's settled Mana Flare 0.026 -> 0). (MECHBB4, the manager 05:03) Not these two only: NO
+# meta gem triggers an InbuiltTrigger skill. Every Player effect that triggers Triggerable spells or curses excludes it
+# (checked: game 26650308 GrantedEffects, every *Player row whose AllowedActiveSkillTypes holds Triggerable: all 15 meta
+# gems (Cast on Critical / Dodge / Elemental Ailment / Minion Death / Block / Melee Kill / Melee Stun / Charm Use, the
+# Lightning / Fire spell on hit ones, Cast Curse on Block, Spellslinger, Barrier / Elemental / Reaper's Invocation)
+# carry ExcludedActiveSkillTypes 49 = InbuiltTrigger; the one other, SupportHydraPlayer, has no PoB entry; PoB
+# Data/Skills excludeSkillTypes the same for its 16, Wolf Pounce's Mark one included). InbuiltTrigger marks 94 skill
+# effects in PoB's data (Data/Skills skillTypes), 27 of them Spells, 16 of those support-granted (Doom Blast, Elemental
+# Discharge, Annihilation, Static Shocks, Coursing Current, Dark Consequences, Catalysing Discharge, ...; the bridge's
+# inbuiltTrigger, Skill.inbuilt_trigger). The
+# names stay for a Skill built without the bridge's flag (tests, stand-ins).
 SUPPORT_TRIGGERED_SPELLS = frozenset({"Mana Flare", "Fiery Death"})
+
+
+def meta_excluded(skill: Skill) -> bool:
+    """(MECHBB4, SUPPORT_TRIGGERED_SPELLS' note) a skill no meta gem triggers: InbuiltTrigger (its own source does)."""
+    return skill.inbuilt_trigger or skill.name in SUPPORT_TRIGGERED_SPELLS
+
+
+def whatif_standing(name: str, skills: list[Skill], groups: Iterable[int | None],
+                    run: Callable[[list[Skill]], list[dict]], **flags: bool) -> list[dict]:
+    """(MECHBB4, the WHAT-IF note above MANA_FLARE; the manager 05:03) a standing trigger rate for the support-triggered
+    spell `name` while the build doesn't hold it: its own model (`run`, given the skills) run on a stand-in copy in each
+    group in `groups` it could join (`flags`: the stand-in's Skill flags, triggered and inbuilt_trigger set), the best
+    rate they give (the what-if adds the support to one group; an upper bound like mana_flare_standing's). 0 with no
+    group; nothing while the spell is in the build (its model's own rate then)."""
+    if any(s.name == name for s in skills):
+        return []
+    best = 0.0
+    for group in {g for g in groups if g is not None}:
+        stand = Skill(name, group, triggered=True, inbuilt_trigger=True, **flags)
+        best = max([best] + [number(m.get("value")) for m in run(skills + [stand])
+                             if m.get("kind") == "SkillData" and m.get("skill") == name and m.get("key") == "triggerRate"])
+    return trigger_rate(name, best)
 MANA_FLARE_SHARE = 0.25  # stat set 878: support_mana_flare_%_of_current_mana_consumed 25
 MANA_FLARE_FIELDS = ["Speed", "HitChance", "CritChance", "ManaPerSecondCost", "ManaRegenRecovery", "Mana"]
 

@@ -8309,6 +8309,10 @@ class Assumptions:
         sanguine_mods, sanguine_notes = models.sanguine_model(inputs, stats, self.life_flask_charges())             if inputs.has(models.SANGUINE) else ([], [])
         hand_mods, hand_notes = hand_mods + sanguine_mods, hand_notes + sanguine_notes
         resolve_mods, resolve_notes = models.deadly_resolve_model(found, stats, main, "Channel" in main_types)             if "deadly-resolve-rate" not in forbidden else ([], [])
+        if "deadly-resolve-rate" not in forbidden:  # (MECHBB4: its rate for a support what-if, whatif_standing)
+            resolve_mods = resolve_mods + models.whatif_standing(
+                models.DEADLY_RESOLVE, found, [main.group] if main is not None else [],
+                lambda s_: models.deadly_resolve_model(s_, stats, main, "Channel" in main_types)[0], attack=True)
         hand_mods, hand_notes = hand_mods + resolve_mods, hand_notes + resolve_notes
         metres = None
         if any(s.name == models.PREDATORS_MARK for s in found):  # (it counts you within 6 m of the boss)
@@ -8374,6 +8378,10 @@ class Assumptions:
         # conditions' readers: build.minion_died, (per second, how))
         areas = self.curse_area_limits(curses, [e["text"] for e in source_lines])  # (GEM43: Cursed Ground's Limit)
         toad_mods, toad_notes, toad_groups, toads = models.toad_model(found, curses, areas)
+        # (MECHBB4) the standing rates of the curse supports' spells for a support what-if (models.whatif_standing)
+        cursing = [s.group for s in found if s.name in {c.name for c in curses}]
+        toad_mods = toad_mods + models.whatif_standing(models.DARK_CONSEQUENCES, found, cursing,
+                                                       lambda s_: models.toad_model(s_, curses, areas)[0], spell=True)
         hand_mods, hand_notes = hand_mods + toad_mods, hand_notes + toad_notes
         hex_stats: dict = {}
         if main is not None and main.name == models.HEXBLAST:  # (RAMP13: its quality's bonus, its explosions a cast)
@@ -8389,6 +8397,9 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + d_mods, hand_notes + d_notes
         doom_mods, doom_notes, doom_groups = models.doom_blast_model(found, curses, models.press_choices(build),
                                                                     stats)  # (MECHB12: Impending Doom's expiries; R10: kills)
+        doom_mods = doom_mods + models.whatif_standing(
+            models.DOOM_BLAST, found, cursing, lambda s_: models.doom_blast_model(s_, curses, models.press_choices(build))[0],
+            spell=True)
         item_stats = stats
         if main is not None and main.attack and main.group is not None and any(
                 models.ITEM_TRIGGERS[1][0].search(x.strip()) for x in texts):  # (MECHB86: Brutus' copies per weapon)
@@ -8499,6 +8510,9 @@ class Assumptions:
         annihilation_mods, annihilation_notes, annihilation_groups = models.annihilation_model(
             found, curses, main, areas,  # (MECH143: its eruptions find the boss still in the column, the one rule)
             {**stats, bosses.HELD_INPUT: getattr(build, "boss_held", None)})
+        annihilation_mods = annihilation_mods + models.whatif_standing(  # (MECHBB4: its rate only, not its time line)
+            models.ANNIHILATION, found, cursing,
+            lambda s_: models.annihilation_model(s_, curses, main, areas)[0], spell=True)
         hand_mods, hand_notes = hand_mods + annihilation_mods, hand_notes + annihilation_notes
         build.minion_died = models.minion_died_rate(found, main, stats, supports, toads, build.trigger_rates,
                                                     line_texts)  # (MECHB114: Umbral Well's Skeletal gems, R95-2)
