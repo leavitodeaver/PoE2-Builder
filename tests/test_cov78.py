@@ -151,3 +151,37 @@ def test_shared_leech_runs_only_while_your_life_is_below_full(monkeypatch):
             raise RuntimeError
 
     assert assumptions.life_leech_running(Broken(), [])[0] == 1.0  # (a stand-in: the old reading, said)
+
+
+def test_presence_lines_reach_only_the_minions_in_your_presence():
+    """COV78-V7: Guiding Palm's "granted to Allies in your Presence" regeneration (and the other Presence-only heals)
+    reach a minion only where it stands within your Presence: a melee minion at the boss is 1.8 m from you at 3 m (in a
+    4 m Presence), 6.8 m from you at 8 m (out)."""
+    from builder.search.assumptions import Assumptions, minion_heals, presence_copies
+    from test_mechb111 import _GuardBuild
+
+    class Palm(_GuardBuild):
+        def __init__(self, presence=40.0):
+            super().__init__(arbiter=False)
+            self.presence = presence
+
+        def call(self, method, **kw):
+            if method == "sourceLines":
+                return {"lines": [{"text": "50% of your Base Life Regeneration is granted to Allies in your Presence"}]}
+            if method == "stats":
+                return {"Life": 5000.0, "LifeRegen": 100.0, "LifeRegenInc": 0.0, "enemySkillTime": 0.0, "Ward": 0.0,
+                        "PresenceRadius": self.presence}
+            return super().call(method, **kw)
+
+    name = "Skeletal Warrior Minion"
+    found = [Skill(name, group=1, summon={"limit": 2, "duration": 0, "persistent": True, "melee": True})]
+    build = Palm()
+    rows = Assumptions(build).minion_rows(found)
+    near = minion_heals(build, found, rows, [(name, 1)], None, 0.0, 3.0, 0.5)
+    far = minion_heals(build, found, rows, [(name, 1)], None, 0.0, 8.0, 0.5)
+    assert near[2][(name, 1)] > 0 and far[2][(name, 1)] == 0.0
+    assert "outside your Presence" in far[0][(name, 1)][1] and "every minion in your Presence" in far[0][(name, 1)][1]
+    assert (name, 1) not in near[0] or "outside your Presence" not in near[0][(name, 1)][1]
+    inside, how = presence_copies(Palm(presence=0.0), rows, [(name, 1)], 8.0)  # (no radius read: the old reading)
+    assert inside[(name, 1)] and "not read" in how
+    assert models.ALLY_PRESENCE_LINE.search("Leeching Life from your Hits causes Allies in your Presence to also Leech")

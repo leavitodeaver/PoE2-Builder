@@ -3138,6 +3138,26 @@ def life_leech_running(build: Build, texts: list[str]) -> tuple[float, str]:
     return share, f"your Life Leech runs {share:.0%} of the fight: {how}"
 
 
+def presence_copies(build: Build, rows: dict, wanted: list, player: float | None) -> tuple[dict, str]:
+    """(COV78-V7) ({minion copy: True when it stands in your Presence}, how): models.minion_in_presence with PoB's
+    PresenceRadius and you `player` m from the boss (models.MINION_STANDOFF where unset), as minion_guard_stats reads
+    it. No Presence radius read (a stand-in build): every copy in it, the old reading, said."""
+    try:
+        presence = models.number(build.call("stats", fields=["PresenceRadius"]).get("PresenceRadius")) / 10
+    except Exception:  # (a stand-in build in a unit test)
+        presence = 0.0
+    if presence <= 0:
+        return {k: True for k in wanted}, "your Presence radius not read: every minion taken in it"
+    apart = models.number(player) if player is not None and models.number(player) > 0 else models.MINION_STANDOFF / 10
+    out = {}
+    for k in wanted:
+        row = copy_row(rows, k)
+        place = {"melee": row.get("minionMelee"), "range": row.get("minionRange")} if row.get("minionRange") else None
+        out[k] = models.minion_in_presence(place, k[0], apart, presence)
+    return out, (f"your Presence {presence:g} m, you {apart:g} m from the boss, the minion where it fights it "
+                 "(models.minion_in_presence, MEDIUM-LOW)")
+
+
 def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: list[str], boss: str, slow: float,
                  player: float | None, split: float, mode: str = ""
                  ) -> tuple[dict[str, tuple[float, str]], dict[str, float], dict[str, float]]:
@@ -3151,8 +3171,13 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     texts = [e["text"] for e in build.call("sourceLines")["lines"]]
     own_stats = build.call("stats", fields=["Life", "LifeRegen", "LifeRegenInc"])  # (MECHB108: Guiding Palm's base)
     own, own_base = models.number(own_stats.get("Life")), models.own_base_regen(own_stats)
-    regens = {k: models.minion_regen(models.number(copy_row(rows, k).get("minionLifeRegen")), lives[k], own, texts,
-                                     own_base)[0]
+    # (COV78-V7) "Allies in your Presence" lines reach only the copies minion_boss_kills stands within your Presence
+    # (models.minion_in_presence, MECHB111's rule: you at the fight distance, the minion at its pack offset or its attack
+    # range from the boss); the rest get none (before: every minion, a small OVERCOUNT). Row in the note: every minion in it.
+    inside, presence_how = presence_copies(build, rows, wanted, player)
+    away_texts = [t for t in texts if not models.ALLY_PRESENCE_LINE.search(t or "")]
+    regens = {k: models.minion_regen(models.number(copy_row(rows, k).get("minionLifeRegen")), lives[k], own,
+                                     texts if inside[k] else away_texts, own_base)[0]
               for k in wanted}
 
     def deaths(copy: tuple, heal: float) -> float:
@@ -3192,7 +3217,10 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
             flask = (heal, f"{models.number(uses):.3f} uses/s: {uses_how}" + (f"; {capped}" if capped else ""))
     # (models.minion_heal_rates' heal is the same for every copy of one name: given to each copy)
     by_name = models.minion_heal_rates(found, rows, texts, flask, alive, mode)
-    heals = {k: by_name[k[0]] for k in wanted if k[0] in by_name}
+    by_name_away = (models.minion_heal_rates([s for s in found if s.name != models.ALCHEMISTS_BOON], rows, texts, flask,
+                                             alive, mode) if boon and not all(inside.values()) else by_name)
+    heals = {k: (by_name if inside[k] else by_name_away)[k[0]] for k in wanted
+             if k[0] in (by_name if inside[k] else by_name_away)}
     shared_leech = None  # (COV78-V12: your Life leech runs only while your Life is below full, MECHC31's share)
     if any(models.ALLY_LEECH.match(t or "") or models.THIRSTING_LINE.match((t or "").strip()) for t in texts):
         shared_leech = life_leech_running(build, texts)
@@ -3201,6 +3229,8 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
             texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")) * shared_leech[0])
         leech_how += f" (x{shared_leech[0]:.2f}: {shared_leech[1]})"
         for k in wanted:
+            if not inside[k]:  # (COV78-V7: "Allies in your Presence")
+                continue
             heal, how = heals.get(k, (0.0, ""))
             heals[k] = (heal + leech, (how + "; " if how else "") + leech_how)
     if (covp1_leech := models.companion_leech_heal(texts, models.number(build.call("stats", fields=["LifeLeechRate"]).get(
@@ -3220,8 +3250,17 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     remnant, remnant_how = ally_remnant_heal(build, texts)  # (COVU3: The Hollow Mask / Selfless Remnants' Life Remnants)
     if remnant_how:
         for k in wanted:
+            if not inside[k]:  # (COV78-V7: "affect Allies in your Presence")
+                continue
             heal, how = heals.get(k, (0.0, ""))
             heals[k] = (heal + remnant, (how + "; " if how else "") + remnant_how)
+    gated = (any(models.ALLY_PRESENCE_LINE.search(t or "") for t in texts) or boon)
+    for k in wanted:  # (COV78-V7: say which copies stand outside your Presence, with the old reading as a row)
+        if gated and not inside[k]:
+            heal, how = heals.get(k, (0.0, ""))
+            heals[k] = (heal, (how + "; " if how else "") + f"outside your Presence ({presence_how}): no \"Allies in "
+                        "your Presence\" regeneration, heal, leech or Alchemist's Boon recovery (row, every minion "
+                        "in your Presence: the old reading)")
     # (MECHB94) Deathmarch is a support in ONE group: its share and limits per copy (by name, one copy's support stood
     # for every same-named copy)
     share = {(s.name, s.group): models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}

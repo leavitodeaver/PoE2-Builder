@@ -1731,6 +1731,9 @@ ALLY_REGEN_YOUR = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]
 # from your LifeRegen / (1 + LifeRegenInc / 100) (your MORE multipliers on regeneration not undone: rare, LOW), added
 # to each minion in your Presence (MEDIUM, as the lines above).
 ALLY_REGEN_BASE = re.compile(r"(?i)^\s*([\d.]+)% of your Base Life Regeneration is granted to Allies in your Presence")
+# (COV78-V7) every line given to "Allies in your Presence" (the three regeneration lines above, Corona of the Red Sun's
+# leech, The Hollow Mask's Remnants): assumptions.minion_heals gives them only to the minions in your Presence.
+ALLY_PRESENCE_LINE = re.compile(r"(?i)\bAllies in your Presence\b")
 
 
 def own_base_regen(stats: dict) -> float:
