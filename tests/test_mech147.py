@@ -412,3 +412,22 @@ def test_pob_reads_ice_bites_gain_and_takes_the_gap_mod(engine):
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
+
+
+def test_static_shocks_also_attach_on_electrocuting_the_boss_under_1_0(monkeypatch):
+    """1.0.0 line 1160: Static Shocks now also triggers on Electrocuting an enemy: the boss's Electrocutes a second from
+    the supported main skill add to the Shocks that attach the next Static Shock (0.5: Shocks only)."""
+    part = {"group": "g", "sources": [("Spark", 2.0, 0.1)], "electrocutes": ("Spark", 0.3), "duration": 4.0,
+            "pulse": 100.0}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    ten, notes = models.static_shocks_model([part])
+    assert "Electrocuting the boss 0.300/s" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    five, _ = models.static_shocks_model([part])
+    assert ten > five > 0
+    # 1.0: 0.5 Shocks + Electrocutes a second; 6 pulses in 4 s, then a wait of 1 / 0.5 - 0.5 / 2 s
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert ten == pytest.approx(6 / (4.0 + 1 / 0.5 - 0.25) * 100.0)
+    # an Electrocute-only build (no Shock chance) with no hits read doesn't divide by zero
+    only = {**part, "sources": []}
+    assert models.static_shocks_model([only])[0] == pytest.approx(6 / (4.0 + 1 / 0.3) * 100.0)

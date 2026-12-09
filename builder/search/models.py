@@ -15744,11 +15744,17 @@ def static_shocks_model(parts: list[dict]) -> tuple[float, list[dict]]:
         sources = [(name, max(number(h), 0.0), min(max(number(c), 0.0), 1.0)) for name, h, c in part.get("sources") or ()]
         hits = sum(h for _, h, _ in sources)
         shocks = sum(h * c for _, h, c in sources)
+        # (R10 MECH147, 1.0.0 line 1160: "Support Gems that required you to Shock an enemy now also function when
+        # Electrocuting an enemy ... Static Shocks": the boss's Electrocutes a second from a supported skill's buildup,
+        # the caller's part["electrocutes"] = (skill, rate); 0 under 0.5)
+        e_name, e_rate = part.get("electrocutes") or ("", 0.0)
+        e_rate = max(number(e_rate), 0.0) if rules10.on() else 0.0
+        shocks += e_rate
         duration = max(number(part.get("duration")), 0.0)
         pulses = math.floor(duration / STATIC_SHOCKS_PULSE + 1e-9)
         pulse = max(number(part.get("pulse")), 0.0)
         if shocks > 0 and pulses > 0:
-            wait = max(0.0, 1.0 / shocks - 0.5 / hits)
+            wait = max(0.0, 1.0 / shocks - (0.5 / hits if hits > 0 else 0.0))
             rate = pulses / (duration + wait)
         else:
             wait, rate = float("inf"), 0.0
@@ -15759,6 +15765,7 @@ def static_shocks_model(parts: list[dict]) -> tuple[float, list[dict]]:
         # MEDIUM-LOW): pulses per attach sum_k e^(-shocks x k x 0.65 s), k up to the duration's pulses
         restart += shocks * pulse * sum(math.exp(-shocks * k * STATIC_SHOCKS_PULSE) for k in range(1, pulses + 1))
         made = ", ".join(f"{name} {h:.2f} hits/s x {c:.1%} Shock" for name, h, c in sources) or "no supported hits"
+        made += f" + {e_name} Electrocuting the boss {e_rate:.3f}/s (1.0)" if e_rate > 0 else ""
         rows.append(f"{part.get('group') or 'its group'}: {made} = {shocks:.3f} Shocks a second; one attached for "
                     f"{duration:.3g} s = {pulses} pulses"
                     + (f", the next after {wait:.2f} s on average: {rate:.3f} pulses a second" if shocks > 0 else "")
