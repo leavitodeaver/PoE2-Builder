@@ -19498,7 +19498,7 @@ class Assumptions:
             echoes = number(support.get(conditions_mod.ECHO_TIMES_STAT))
             if row.get("disabled") or echoes <= 0 or row.get("group") is None:
                 continue
-            if "Warcry" not in set((build.ctx.gems.get(row["name"]) or {}).get("skillTypes") or ()):
+            if "Warcry" not in set(skill_types_of(build.ctx, row["name"])):  # (SEARCH40: item-granted ones too)
                 continue
             delay = number(support.get(models.ECHO_DELAY_STAT)) / 1000 or models.ECHO_DELAY_DEFAULT
             own = [g for g in groups if g.get("index") == row["group"]]
