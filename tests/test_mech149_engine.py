@@ -88,9 +88,11 @@ def test_minion_pact_with_only_a_cold_living_lightning_gets_no_minion(engine):  
                main=True, fullDPS=True)
     found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
     names = [s.name for s in found]
-    main = next(s for s in found if s.name == "Frost Darts")
-    print("PROBE pact skills", names, main.support_stats.get(models.MINION_PACT_STAT))
-    assert models.LIVING_LIGHTNING in names and models.number(main.support_stats.get(models.MINION_PACT_STAT)) > 0
+    # (the skeleton's own Frost Darts group stays beside the new one: the main is the copy Minion Pact supports)
+    main = next(s for s in found if s.name == "Frost Darts"
+                and models.number(s.support_stats.get(models.MINION_PACT_STAT)) > 0)
+    print("PROBE pact skills", names, main.group, main.support_stats.get(models.MINION_PACT_STAT))
+    assert models.LIVING_LIGHTNING in names
     assert not any(s.summon for s in found if s.name != models.LIVING_LIGHTNING)
     supply = sum(models.number(n.get("minions_per_second")) for n in assumptions_mod.living_lightning(build)[1])
     stats = build.call("stats", fields=["Speed"])
