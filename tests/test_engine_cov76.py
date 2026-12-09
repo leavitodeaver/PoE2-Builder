@@ -66,15 +66,19 @@ def test_set_and_group_limited_lines_reach_a_skills_own_damage_over_time(engine)
     search = _settled(engine, "Bitter Dead")
     build = search.assumptions.build
     base = [m for m in search.assumptions.mods if m.get("tag") != models.BITTER_DOT_ENTRY]
-    whole = build.call("setAssumptions", mods=base, fields=["TotalDot"])["stats"]["TotalDot"]
+    def dot(mods):  # (read as the uptime test does: the stats call after the assumptions are set)
+        build.call("setAssumptions", mods=mods, fields=[])
+        return number_or_zero(build.call("stats", fields=["TotalDot"]).get("TotalDot"))
+
+    tags = sorted({str(m.get("tag")) for m in search.assumptions.mods})
+    whole = dot(base)
     group = next(g["index"] for g in build.groups() if any(k["name"] == "Bitter Dead" for k in g["skills"]))
     by_set = models.line("1% less Damage", 50.0, skill="Bitter Dead", sets=["Rune"])
     by_group = {**models.line("1% less Damage", 50.0, skill="Bitter Dead"), "group": group}
     other_set = models.line("1% less Damage", 50.0, skill="Bitter Dead", sets=["Explosion"])
-    got = {name: build.call("setAssumptions", mods=base + [m], fields=["TotalDot"])["stats"]["TotalDot"]
-           for name, m in (("set", by_set), ("group", by_group), ("other", other_set))}
+    got = {name: dot(base + [m]) for name, m in (("set", by_set), ("group", by_group), ("other", other_set))}
     build.call("setAssumptions", mods=search.assumptions.mods, fields=[])
-    print("PROBE", whole, got)
+    print("PROBE", whole, got, len(base), len(search.assumptions.mods), tags)
     assert whole > 0
     assert got["set"] == pytest.approx(whole * 0.5, rel=1e-3)
     assert got["group"] == pytest.approx(whole * 0.5, rel=1e-3)
