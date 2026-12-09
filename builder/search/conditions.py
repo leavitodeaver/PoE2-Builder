@@ -9293,6 +9293,10 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
 # finds it reapplied after its 1 s immunity, as a ground (consumed_share's `ground`). Its own Ignite damage (20% of 200 Fire
 # a second, scaled) isn't added: only the strongest Ignite deals damage, and a build's own hits' Ignite is usually far
 # stronger (an UNDERCOUNT only where the build has no Ignite of its own, labelled).
+# (R10 MECH148, 1.0.0 lines 313 / 316: 1.0's Radiant Grief "No longer has Enemies in your Presence are Ignited as though
+# dealt 200 Base Fire Damage" (its Radiance Skill and "Light Radius also apply to Ignite Magnitude" are MECHAB1's rows
+# 317 / 315). The reader is the line's text: a 1.0 copy counts 0 here, an older copy still counts; the search offering
+# the 0.5 text on a new 1.0 copy is the item data's (FOR ITEMS1 / COV75).)
 PRESENCE_IGNITE = re.compile(r"^(?:Enemies|Targets) in your Presence are Ignited as though dealt (\d+) Base Fire Damage$", re.I)
 
 
@@ -11615,7 +11619,10 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
 #     at the charm's uses (flasks.uses_per_second), at your feet: only when you fight within its 2 m (the default);
 #   - counted: Birth of Fury (UniqueBurningGroundWhileMovingMaximumLife1, "Drop Ignited Ground while moving, which
 #     lasts 8 seconds"): a play style, as Shocked Ground's trail (walk or roll through the boss's spot every 8 s), only
-#     when you fight within 2 m and don't stand still;
+#     when you fight within 2 m and don't stand still. (R10 MECH148, 1.0.0 lines 211 / 212: 1.0's Birth of Fury "No
+#     longer ... grant Drop Ignited Ground while moving": it grants the Flamewalker Skill instead (MECHAB1's / MECH-B's
+#     rows). The reader is the line's text, so a 1.0 copy without it counts 0 here, an older copy with it still counts;
+#     the search offering the 0.5 text on a new 1.0 copy is the item data's (FOR ITEMS1 / COV75);)
 #   - counted (MECH83): Explosive Spear's Frenzy-Charged explosion (ActiveSkills explosive_spear: "Consumes a Frenzy
 #     Charge if you have one to explode immediately, dealing more damage in a cross-shaped area and creating Ignited
 #     Ground"; ExplosiveSpearInfusedExplodePlayer base_skill_effect_duration 8000, 26650308), at its Frenzy-Charged

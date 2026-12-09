@@ -26620,6 +26620,9 @@ AGGRAVATE_ALWAYS = re.compile(r"^Bleeding you inflict is Aggravated$", re.I)
 # aggravated_share (the periodic (D - T/2) / D of RESEARCH8 is a little higher: the lower reading). The other Presence-
 # entry lines read the same rate elsewhere: Wither Away's Withered on entering (conditions.WITHER_ENTRY, MECH83) and Her
 # Declaration's Intimidate (conditions.her_declaration, MECH83); crit vs entered Recently is MECH-C's (MD-9).
+# (R10 MECH148, 1.0.0 line 204: the reworked 1.0 Beetlebite's lines named in the notes don't include this one, nor do
+# they say it goes (BEST JUDGMENT: the model stays, text-driven: a 1.0 copy without the line counts 0; RE-CHECK at the
+# 1.0 item export). Its Beetle Swarm Skill is MECHAB1's row 213.)
 BEETLEBITE = re.compile(r"^Aggravate Bleeding on (?:Enemies|Targets) when they Enter your Presence$", re.I)
 
 
