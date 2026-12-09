@@ -90,6 +90,18 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     fire = engine.lua.run('local w = data.itemBases["Brazier Trap"].weapon return tostring(w.FireMin) .. "-" .. '
                           'tostring(w.FireMax) .. "/" .. tostring(data.itemBases["Spike Trap"].weapon.FireMin)', "r101_33")
     assert fire[0] == b"7-10/nil"
+    # R101-31: the trap's throw rate is 1 / 0.80 s before its cooldown: the 6 s cooldown still binds (above)
+    # R101-32: Contingency Plan sits beside a Trap (cast from the second set's Dagger) at its 50 s / 1.36 cooldown
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw=RUNE_GEAR)
+    engine.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
+    engine.call("addSkillGroup", text="Contingency Plan 13/0 1")
+    group = next(g for g in engine.call("groups")["groups"]
+                 if any(gem.get("name") == "Contingency Plan" for gem in g.get("gems") or []))
+    plan = next(r for r in engine.call("useRates", indices=[group["index"]])["rates"]
+                if r.get("name") == "Contingency Plan")
+    assert plan["cooldown"] == pytest.approx(50 / 1.36, rel=0.01)
     plain = trap("Rarity: Normal\nClay Trap\n", "Fire Trap 13/0 1")
     assert (plain.get("TotalDPS") or 0) == 0  # (no published damage: PoB disables it, never a guess)
     dagger = trap("Rarity: Normal\nCinquedea\n", "Fire Trap 13/0 1")

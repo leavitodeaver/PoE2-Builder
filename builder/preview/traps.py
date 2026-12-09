@@ -13,6 +13,12 @@ What is scored now: the two unique traps whose poe2db cards show weapon numbers 
   Damage" -> base 14-19; 1.85 a second with "12% increased Attack Speed" -> base 1.65 (rounded); crit 10% (LOW: inferred).
   Its card shows Fire 7-10 with no line for it: the Brazier Trap base's own local Fire 7-10 (RESEARCH101 R101-33,
   MEDIUM: Brazier Trap is a unique-only base, not on poe2db's Traps list; RE-CHECK at 1.0: the base's WeaponTypes row).
+How fast a trap skill goes (RESEARCH101 R101-31, MEDIUM): the trap BASE's Throw Time (0.80 s on every listed base but
+Clay Trap's 0.75 s, poe2db's Traps page, 8 Dec), NOT the card's Attacks per Second ("Traps cannot be used to Attack
+directly"): PoB's weapon rate is set to 1 / Throw Time (AttackRateBase), so the cards' 1.70 / 1.85 are kept only as the
+numbers they show. The skill's cooldown and uses bind first on every scored trap (PoB: one throw a cooldown sustained), so
+this moves no trap DPS today. RE-CHECK at 1.0: whether "% increased Attack Speed" shortens the throw (PoB lets it: the
+row, MEDIUM-LOW; the headline reading is a fixed throw) and whether stored uses recharge one at a time (PoB) or together.
 The other 12 plain bases' numbers are unpublished: they stay without weapon data (a trap skill on one is disabled in PoB,
 scores 0, and is never offered as a guess); the 11 Dec export's WeaponTypes rows replace all of this.
 
@@ -29,18 +35,20 @@ TRAP_TYPE = "TrapTool"  # (PoB 0.5's item type for the 13 trap bases)
 # (poe2db 1.0, 8 Dec 2026, provisional) the trap bases with published weapon numbers, from their unique's card
 SPIKE_TRAP_PHYS = (19, 32)
 SPIKE_TRAP_CRIT = 10.0
-SPIKE_TRAP_SPEED = 1.70
+SPIKE_TRAP_SPEED = 1.70  # (Rune Gear's card APS: not the throw rate, R101-31; kept as shown)
 BRAZIER_TRAP_PHYS = (14, 19)
 BRAZIER_TRAP_CRIT = 10.0
-BRAZIER_TRAP_SPEED = 1.65
+BRAZIER_TRAP_SPEED = 1.65  # (Miracle Apparatus's 1.85 less its 12%: not the throw rate, R101-31; kept as shown)
+TRAP_THROW_TIME = 0.80  # (R101-31, MEDIUM: poe2db Traps page, 8 Dec: every listed base but Clay Trap's 0.75 s)
+TRAP_THROW_RATE = 1 / TRAP_THROW_TIME  # (PoB's AttackRateBase for a trap: throws a second before cooldowns)
 BRAZIER_TRAP_FIRE = (7, 10)  # (R101-33, MEDIUM: Miracle Apparatus's Fire 7-10, its base's own; RE-CHECK at 1.0)
 BRAZIER_TRAP_REQ = {"level": 53, "dex": 23, "int": 23}
 TRAP_BASES = {
     "Spike Trap": {"PhysicalMin": SPIKE_TRAP_PHYS[0], "PhysicalMax": SPIKE_TRAP_PHYS[1],
-                   "CritChanceBase": SPIKE_TRAP_CRIT, "AttackRateBase": SPIKE_TRAP_SPEED, "Range": 11},
+                   "CritChanceBase": SPIKE_TRAP_CRIT, "AttackRateBase": TRAP_THROW_RATE, "Range": 11},
     "Brazier Trap": {"PhysicalMin": BRAZIER_TRAP_PHYS[0], "PhysicalMax": BRAZIER_TRAP_PHYS[1],
                      "FireMin": BRAZIER_TRAP_FIRE[0], "FireMax": BRAZIER_TRAP_FIRE[1],
-                     "CritChanceBase": BRAZIER_TRAP_CRIT, "AttackRateBase": BRAZIER_TRAP_SPEED, "Range": 11},
+                     "CritChanceBase": BRAZIER_TRAP_CRIT, "AttackRateBase": TRAP_THROW_RATE, "Range": 11},
 }
 NEW_BASES = {"Brazier Trap": "Spike Trap"}  # (a base PoB's trap file lacks: a copy of the named one)
 SPIKE_TRAP_REQ = {"level": 43, "dex": 34, "int": 34}  # (Rune Gear's card; the plain Spike Trap page: level 38, LOW)
@@ -127,6 +135,8 @@ def add_bases(data: Any) -> Any:
 
 
 def note() -> str:
-    return (f"Trap weapons{ASTERISK}: only Rune Gear (Spike Trap: 19-32 Physical, 10% crit, 1.70 a second) and Miracle "
-            f"Apparatus (Brazier Trap: 14-19 Physical + its own 7-10 Fire (R101-33), 10%, 1.65) have weapon numbers (poe2db 1.0, 8 Dec, provisional, inferred "
-            f"from their cards); the other trap bases wait for the 1.0 game files")
+    return (f"Trap weapons{ASTERISK}: only Rune Gear (Spike Trap: 19-32 Physical, 10% crit) and Miracle Apparatus "
+            f"(Brazier Trap: 14-19 Physical + its own 7-10 Fire (R101-33), 10% crit) have weapon numbers (checked: "
+            f"poe2db 1.0's Traps page and both cards, 8 Dec, provisional, inferred from the cards); a trap skill throws "
+            f"at the base's {TRAP_THROW_TIME:.2f} s Throw Time (R101-31), not the card's Attacks per Second, and its "
+            f"cooldown binds first; the other trap bases wait for the 1.0 game files")

@@ -120,6 +120,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name),
                                              EXTRACTION_HITS + share))
         dual = EXTRACTION_DUAL_HITS * (1 - EXTRACTION_DUAL_LESS) / EXTRACTION_HITS
+        # (R101-34) one consumer per Engulf: an Immobilise while Engulfed explodes it instead. The play picks the Backstab
+        # (177% against the explosion's 94-145%: Shadow Extraction right after each Engulf); the row lets every
+        # Immobilise take one first.
+        immobilise, _ = models.immobilise_rate(stats, IMMOBILISE) if engulfs > 0 else (0.0, "")
+        eaten = extraction_more(backstab_share(max(0.0, engulfs - immobilise), uses))
         notes.append({"label": f"Shadow Extraction's second hit and Backstab{ASTERISK}", "value": f"x{k:.2f}",
                       "confidence": "LOW",
                       "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional; R101-17 HIGH): "
@@ -129,7 +134,9 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"on the boss, the hit consuming it (R101-17): the build's Engulf applications "
                                 f"{engulfs:.3f}/s ({'; '.join(sources) or 'no Engulf source: Blade of Night, Duplicity or Null Trap'}) "
                                 f"over {uses:.2f} uses/s = {share:.0%} of uses; the Shade taken to hit as you do, LOW. "
-                                f"Rows: without the Backstab x{extraction_more(0):.2f}; dual wielding 3 hits at 35% "
+                                f"One consumer per Engulf (R101-34): an Immobilise while Engulfed explodes it instead; the play "
+                                f"picks the Backstab. Rows: if the build's Immobilises ({immobilise:.3f}/s) each took an "
+                                f"Engulf first x{eaten:.2f}; without the Backstab x{extraction_more(0):.2f}; dual wielding 3 hits at 35% "
                                 f"less (R101-17 MEDIUM-LOW) x{dual:.2f} of the two hits. Its Shades otherwise not "
                                 f"counted{ASTERISK}"),
                       "play": (f"Engulf the boss (Blade of Night, Duplicity or Null Trap) before each Shadow Extraction: "
@@ -222,6 +229,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     cry_mods, cry_notes = whispers_model(build, main, stats)
     mods, notes = mods + cry_mods, notes + cry_notes
+    # (NEWS1, R101-32) Contingency Plan refreshes a trap main skill's cooldown (builder/preview/contingency.py)
+    from builder.preview.contingency import contingency_model
+
+    plan_mods, plan_notes = contingency_model(build, main, stats)
+    mods, notes = mods + plan_mods, notes + plan_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

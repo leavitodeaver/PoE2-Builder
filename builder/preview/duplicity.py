@@ -33,6 +33,7 @@ from builder.preview import ASTERISK
 
 DUPLICITY = "Duplicity"
 BLADE_OF_NIGHT = "Blade of Night"
+SHADOW_EXTRACTION = "Shadow Extraction"  # (NEWS1; skills.SHADOW_EXTRACTION, the same name)
 ENGULF_SECONDS = 6.0
 ENGULF_PCT = 94.0
 RETALIATION_PCT = 125.0  # (R65-18: the Shade's retaliation, MEDIUM-LOW)
@@ -122,11 +123,19 @@ def duplicity_note(rate: float, d: dict) -> dict:
                      f"reappear behind the boss in Stealth. Without it: no Duplicity Stealth{ASTERISK}")}
 
 
-def engulf_uptime(main_name: str, duplicity: float) -> tuple[float, str]:
+def engulf_uptime(main_name: str, duplicity: float, uses: float = 0.0) -> tuple[float, str]:
     """(share of the fight the boss is Engulfed, how): Blade of Night as the main skill Engulfs on every hit (1);
-    else Duplicity's triggers, 6 s each."""
+    else Duplicity's triggers, 6 s each. (NEWS1, RESEARCH101 R101-34) Shadow Extraction as the main skill CONSUMES each
+    Engulf with its next hit (one Backstab): one consumer per Engulf, and the play picks the Backstab (177% against the
+    explosion's 94-145%), so only the Engulfs beyond its uses (`uses` a second) stay on the boss for an Immobilise."""
     if main_name == BLADE_OF_NIGHT:
         return 1.0, "Blade of Night Engulfs on every hit"
+    if main_name == SHADOW_EXTRACTION:
+        left = max(0.0, duplicity - max(0.0, uses))
+        if left <= 0:
+            return 0.0, ""
+        return min(1.0, left * ENGULF_SECONDS), (f"Duplicity's {left:.3f} triggers/s left over from Shadow Extraction's "
+                                                 f"{uses:.3f} uses/s (each use consumes one: R101-34) x 6 s")
     if duplicity > 0:
         return min(1.0, duplicity * ENGULF_SECONDS), f"Duplicity's {duplicity:.3f} triggers/s x 6 s"
     return 0.0, ""
@@ -137,7 +146,7 @@ def darkness_gain(stats: dict, main_name: str, duplicity: float, explosions: flo
     Engulfed boss (+1; one Impale a hit at the main skill's Impale chance)."""
     from builder.search import models
 
-    uptime, how = engulf_uptime(main_name, duplicity)
+    uptime, how = engulf_uptime(main_name, duplicity, models.number(models.at_main_share(stats).get("Speed")))
     if uptime <= 0:
         return 0.0, ""
     hits = models.number(models.at_main_share(stats).get("Speed")) * min(models.number(stats.get("HitChance")) or 100.0,
@@ -157,7 +166,7 @@ def engulf_explosions(stats: dict, main_name: str, duplicity: float) -> tuple[fl
     from builder.search import models
     from builder.preview.skills import IMMOBILISE
 
-    uptime, how = engulf_uptime(main_name, duplicity)
+    uptime, how = engulf_uptime(main_name, duplicity, models.number(models.at_main_share(stats).get("Speed")))
     if uptime <= 0:
         return 0.0, ""
     rate, why = models.immobilise_rate(stats, IMMOBILISE)

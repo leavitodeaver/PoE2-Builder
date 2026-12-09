@@ -112,11 +112,15 @@ def test_shadow_extractions_backstab_comes_once_per_engulf_from_the_builds_own_s
     assert skills.backstab_share(3.0, 1.0) == 1  # (at most one Backstab a use)
     assert skills.extraction_more(0) == pytest.approx(2) and skills.extraction_more(1) == pytest.approx(2 + 177 / 122)
     monkeypatch.setattr(dup, "engulf_applications", lambda build, stats, name: (0.25, ["Blade of Night 0.250/s (x)"]))
+    monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.1, "x"))
     build = SimpleNamespace(call=lambda name, **_: {"groups": []})
     mods, notes, _ = skills.skill_model(build, SimpleNamespace(name="Shadow Extraction"), {"AverageHit": 100.0, "Speed": 1.0})
     assert mods[0]["value"] == pytest.approx(100 * (1 + 0.25 * 177 / 122), abs=0.01)
     assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(2.25)
     assert "25% of uses" in notes[0]["basis"] and "without the Backstab x2.00" in notes[0]["basis"]
+    # R101-34: one consumer per Engulf; the row lets each Immobilise (0.1/s) take one first: 0.15 Backstabs a use
+    assert "One consumer per Engulf (R101-34)" in notes[0]["basis"]
+    assert f"took an Engulf first x{2 + 0.15 * 177 / 122:.2f}" in notes[0]["basis"]
 
 
 def test_engulf_applications_add_each_side_skills_own_rate_and_skip_the_main(monkeypatch):
@@ -180,3 +184,56 @@ def test_pestilent_volley_scores_its_explosion_plus_the_one_projectile_that_hits
     assert mods[0]["value"] == pytest.approx(100 * 44 / 548, abs=0.01) and mods[0][models.HIT_CUT_PER_USE] == 2
     assert "x6.08" in notes[0]["basis"]  # (the row if every explosion caught the boss)
     assert "one explosion per knife, R101-18" in notes[0]["basis"]
+
+
+def test_shadow_extraction_consumes_duplicitys_engulf_so_only_leftovers_explode_or_feed_darkness():
+    # RESEARCH101 R101-34: one consumer per Engulf; Shadow Extraction's next hit takes it (the Backstab), so an
+    # Immobilise explodes (and an Impale on the Engulfed boss feeds Darkness from) only the Engulfs beyond its uses.
+    from builder.preview import duplicity as dup
+
+    assert dup.engulf_uptime("Shadow Extraction", 0.3, 1.0)[0] == 0
+    assert dup.engulf_uptime("Shadow Extraction", 0.15, 0.1)[0] == pytest.approx(0.3)
+    assert dup.engulf_uptime("Viper Strike", 0.05, 1.0)[0] == pytest.approx(0.3)  # (other mains: unchanged)
+
+
+def test_trap_skills_throw_at_the_bases_throw_time_not_the_cards_attack_rate():
+    # RESEARCH101 R101-31 (MEDIUM): the trap base's 0.80 s Throw Time, not Rune Gear's 1.70 / Miracle Apparatus's 1.85.
+    from builder.preview import traps
+
+    assert traps.TRAP_THROW_TIME == 0.80
+    assert all(b["AttackRateBase"] == pytest.approx(1.25) for b in traps.TRAP_BASES.values())
+    assert traps.SPIKE_TRAP_SPEED == 1.70  # (kept as the card shows, not used as the throw rate)
+    text = traps.note()  # (the wording added after POE2T15116: the base Fire, the throw time, the evidence tag)
+    assert "14-19 Physical + its own 7-10 Fire (R101-33)" in text and "0.80 s Throw Time (R101-31)" in text
+    assert "(checked: poe2db 1.0's Traps page and both cards, 8 Dec" in text
+    rows = [r for r in preview.gem_rows() if "TrapTool" in (r.get("weaponTypes") or []) and r["name"] != "Contingency Plan"]
+    assert len(rows) == 7 and all("R101-31" in json.dumps(r) for r in rows)
+
+
+def test_contingency_plan_refreshes_a_trap_main_skills_stored_uses_from_the_builds_own_casts(monkeypatch):
+    # RESEARCH101 R101-32: cast from the second weapon set's Dagger; refresh = the stored uses back at once.
+    from types import SimpleNamespace
+
+    from builder.preview import contingency
+    from builder.search import conditions, models
+
+    row = _row("Contingency Plan")
+    assert row["model"]["cooldown"] == 50 and row["weaponTypes"] == ["Dagger", "TrapTool"]
+    assert ["base_cooldown_speed_+%", 36] in row["model"]["constantStats"] and row["model"]["damage_pct"] == 0
+    assert contingency.extra_throws(0.02, 2) == pytest.approx(0.04) and contingency.extra_throws(0.02, 0) == 0.02
+    assert contingency.empowered_share(0.02, 2, 0.04) == 1 and contingency.empowered_share(0.0, 2, 1) == 0
+    groups = [{"index": 3, "gems": [{"name": "Contingency Plan"}]}]
+    build = SimpleNamespace(call=lambda name, indices=None, **_: {"groups": groups} if name == "groups"
+                            else {"rates": [{"name": "Contingency Plan"}]})
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (1 / 50, "its cooldown", False))
+    mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
+    extra, throws = 2 / 50, 1 / 6 + 2 / 50  # (Fire Trap: 6 s, 2 stored uses)
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * extra * 6, abs=0.01)
+    assert mods[1]["name"] == "Damage" and mods[1]["type"] == "INC"
+    assert mods[1]["value"] == pytest.approx(22 * extra / throws, abs=0.01)
+    assert "RE-CHECK at 1.0" in notes[0]["basis"] and "second weapon set" in notes[0]["play"]
+    mods, notes = contingency.contingency_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
+    assert mods == [] and notes[0]["value"] == 0  # (not a trap skill: 0, said)
+    empty = SimpleNamespace(call=lambda name, **_: {"groups": []})
+    assert contingency.contingency_model(empty, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6}) == ([], [])
