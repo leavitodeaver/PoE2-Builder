@@ -18331,8 +18331,9 @@ class Assumptions:
             born_note += (f"; 1.0 (1.0.0 lines 548-549): one Necrotic Poison held while the boss is inside, "
                           f"{gem77_inside:.2f} s a cloud = {poisons:.2f} of PoB's {poison_seconds or models.GAS_POISON_EVERY:.1f} "
                           f"s Poisons (0.5's re-applications: {gem77_old:.2f}); at most one cloud Poison at a time, "
-                          f"outside the Poison limit; the Poison ending when the boss leaves (the lower reading, UNVERIFIED; "
-                          f"running its duration after: +{born:.2f} a cloud)")
+                          f"outside the Poison limit; the Poison running its {poison_seconds or models.GAS_POISON_EVERY:.1f} s "
+                          f"on once he is out (R101-2's headline, UNVERIFIED; ending then: "
+                          f"{models.necrotic_cloud_poisons(gem77_inside, poison_seconds, born, after=0.0):.2f})")
         step_row = (f"; re-Poisoned every {step:.2f} s (when its last Poison, {poison_seconds:.2f} s, ends: the lower "
                     f"reading, AUDIT41 A41-14), so {poisons:.2f} Poisons a cloud; every {models.GAS_POISON_STEP:g} s "
                     f"whatever the Poison duration: {fixed_n:.2f} (UNVERIFIED: R67-1's clip had the base 2.0 s, its "

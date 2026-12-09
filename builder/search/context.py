@@ -118,7 +118,8 @@ GONE_GEMS = {
 # R10 GEM77: the gems PoE2 1.0 (11 Dec 2026) stops giving, out of the search's offers under the 1.0 rules (rules10.on();
 # gone_gems() below). Source: the 1.0.0 notes, each "<name>: Can no longer be obtained." (scratch/manager/research/
 # patchnotes/1.0.0.md, the line beside each name); the names are PoB's / the game's BaseItemTypes names (checked against
-# data/pob-bb52d6b368/gems.json and data/game-26650308/tables/BaseItemTypes.json, 8 Dec: all 49 found). Existing copies
+# data/pob-bb52d6b368/gems.json and data/game-26650308/tables/BaseItemTypes.json, 8 Dec: all found but
+# Frantic Rapid Attacks, a 1.0 name). Existing copies
 # keep working in an imported build (any_gems still reads them), except Catharsis and Volatility, which 1.0 DELETES at
 # login (lines 1205, 1371; and line 555: "The Volatility buff is no longer obtainable. All sources of it have been
 # removed"). The second source for each is the 1.0 game files, due 11 Dec (WAITS-1.0-DATA: re-check every name against
@@ -129,8 +130,11 @@ GONE_GEMS = {
 # - The notes' "Branching Fissures" (line 1194) is read as "Branching Fissures I", by the notes' own pattern (the unsuffixed
 #   name is tier I, as "Fire Penetration" above). Branching Fissures II stays offered: no line names it (UNVERIFIED either
 #   way; never excluded on an unverified claim; settle with the 1.0 files).
-# - Rapid Attacks III is NOT here: line 1320 says it can no longer be obtained, line 1321 that it is renamed to Frantic
-#   Rapid Attacks; the two disagree (UNVERIFIED; settle with the 1.0 files: GEM1 row 39 / 51).
+# - Rapid Attacks III / Frantic Rapid Attacks (lines 1320, 1321: "Can no longer be obtained" and "Has been renamed to
+#   Frantic Rapid Attacks", two lines for one gem): not offered under 1.0, both names (RESEARCH101 R101-7, MEDIUM: existing
+#   copies renamed, new ones unobtainable; poe2db 8 Dec: Frantic_Rapid_Attacks 404, no "Frantic" on its 1.0 gem pages).
+#   Imported copies keep working (REL1's alias table maps the names). RE-CHECK 11 Dec: if the 1.0 files put Frantic Rapid
+#   Attacks in an uncut-gem tier pool, it goes back on offer.
 # - Break Posture (line 1196) and Break Endurance (line 1199) can be obtained again in 1.0; neither is in PoB 0.5's gem list,
 #   so nothing here keeps them out: they come with the 1.0 data (GEMB1 / REL1).
 _GONE_10 = "can no longer be obtained in 1.0 (the 1.0.0 notes, line {}; the 1.0 game files to confirm, 11 Dec)"
@@ -146,7 +150,8 @@ GONE_GEMS_10: dict[str, str] = {
         ("Inexorable Critical I", 1275), ("Inexorable Critical II", 1276), ("Lightning Penetration", 1281),
         ("Overreach", 1294), ("Persistent Ground III", 1298), ("Pin II", 1300), ("Pin III", 1301),
         ("Pinpoint Critical", 1302), ("Poison I", 1303), ("Poison II", 1303), ("Poison III", 1303),
-        ("Practical Magic II", 1307), ("Projectile Acceleration III", 1312), ("Reinforced Totems I", 1326),
+        ("Practical Magic II", 1307), ("Projectile Acceleration III", 1312), ("Rapid Attacks III", 1320),
+        ("Frantic Rapid Attacks", 1321), ("Reinforced Totems I", 1326),
         ("Reinforced Totems II", 1326), ("Remnant Potency III", 1329), ("Rending Apex", 1330), ("Syzygy", 1357),
         ("Upwelling I", 1366), ("Upwelling II", 1366), ("Urgent Totems III", 1367),
         # a Kalguuran (runeforged) gem: LEAGUE_GEMS offers it under 0.5 only

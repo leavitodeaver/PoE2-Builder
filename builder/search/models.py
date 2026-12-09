@@ -16261,18 +16261,20 @@ def cloud_poison_scale(cloud_set: dict, poisons: float) -> float:
 # 0.5's), worth inside / D of PoB's one-a-use Poisons (D: PoB's PoisonDuration of the cloud set, the basis of its
 # PoisonDPS; GAS_POISON_EVERY where PoB gives none), and the clouds together hold at most ONE Poison on the boss whatever
 # the build's Poison limit (cloud_poison_scale's cap), beside its other Poisons (Necrotic: outside the limit; PoB scores
-# the cloud set alone, so nothing else to take off). An exploded or expired cloud ends its Poison (the lower reading:
-# whether the Necrotic Poison runs its duration after the boss leaves is UNVERIFIED; "for as long as they're in the
-# cloud" read as ending then; the upper row adds D). The magnitude is PoB's per-Poison one (the cloud's fake hit).
+# the cloud set alone, so nothing else to take off). When the boss leaves, or the cloud explodes or expires, its Poison
+# runs on for its own duration D (+1 Poison's worth a cloud: RESEARCH101 R101-2's headline, MEDIUM-LOW: "otherwise behaves
+# the same as regular Poison", the cloud only holds it from expiring; UNVERIFIED; the row: ending at once, `after=0`).
+# The magnitude is PoB's per-Poison one (the cloud's fake hit).
 NECROTIC_CLOUD_CAP_10 = 1.0
 
 
-def necrotic_cloud_poisons(inside: float, poison_seconds: float, born: float = 1.0) -> float:
-    """(R10 GEM77) A cloud's Necrotic Poison in PoB's one-a-use Poisons' worth: `inside` seconds the boss spends inside it
-    (its life on the boss x the share inside) / D (PoB's PoisonDuration of the cloud set; GAS_POISON_EVERY if none), x
-    `born` (the fuse's share, GEM76)."""
+def necrotic_cloud_poisons(inside: float, poison_seconds: float, born: float = 1.0, after: float = 1.0) -> float:
+    """(R10 GEM77) A cloud's Necrotic Poison in PoB's one-a-use Poisons' worth: (`inside` seconds the boss spends inside
+    it (its life on the boss x the share inside) / D (PoB's PoisonDuration of the cloud set; GAS_POISON_EVERY if none)
+    + `after`, the Poisons' worth it runs on once he is out: 1 = its full D, R101-2's headline; 0 = it ends then) x `born`
+    (the fuse's share, GEM76)."""
     d = number(poison_seconds) or GAS_POISON_EVERY
-    return max(number(inside), 0.0) / d * max(number(born), 0.0)
+    return (max(number(inside), 0.0) / d + max(number(after), 0.0)) * max(number(born), 0.0)
 
 
 # The boss walks out of a cloud left where it stood (GEM47; MECHD9's survey, MECH-D's scratch/mechd9/survey.md: "Gas

@@ -26,11 +26,13 @@ def test_every_1_0_gone_name_is_a_gem_pob_carries_and_a_game_base_item():
     rows = json.loads((ROOT / "data/game-26650308/tables/BaseItemTypes.json").read_text(encoding="utf-8"))
     rows = rows if isinstance(rows, list) else rows.get("rows", rows)
     game = {r.get("Name") for r in rows}
-    assert len(GONE_GEMS_10) == 49
-    assert not set(GONE_GEMS_10) - pob and not set(GONE_GEMS_10) - game
+    assert len(GONE_GEMS_10) == 51
+    new_10 = {"Frantic Rapid Attacks"}  # (a 1.0 name, line 1321: not in the 0.5 data)
+    assert not set(GONE_GEMS_10) - pob - new_10 and not set(GONE_GEMS_10) - game - new_10
     assert DELETED_GEMS_10 == {"Catharsis", "Volatility"}
-    # kept offered on purpose: no line names them gone (Branching Fissures II), the two lines disagree (Rapid Attacks III)
-    assert not {"Branching Fissures II", "Rapid Attacks III", "Bounty I", "Pin I", "Rapid Attacks II"} & set(GONE_GEMS_10)
+    # kept offered on purpose: no line names it gone (Branching Fissures II); Rapid Attacks III goes (R101-7)
+    assert not {"Branching Fissures II", "Bounty I", "Pin I", "Rapid Attacks II"} & set(GONE_GEMS_10)
+    assert {"Rapid Attacks III", "Frantic Rapid Attacks"} <= set(GONE_GEMS_10)
 
 
 def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
@@ -41,7 +43,7 @@ def test_1_0_rules_keep_the_gone_gems_out_of_the_offers(monkeypatch):
         assert name not in ctx.gems and not ctx.allowed_gem(name)
         assert name in ctx.any_gems  # an imported copy is still read
     assert ctx.gem_price("Brutus' Brain") is None  # a lineage support 1.0 stops giving is never bought either
-    assert {"Bounty I", "Pin I", "Branching Fissures II", "Rapid Attacks III", "Leylines"} <= set(ctx.gems)
+    assert {"Bounty I", "Pin I", "Branching Fissures II", "Leylines"} <= set(ctx.gems)
 
 
 def test_0_5_rules_keep_0_5s_offers(monkeypatch):
@@ -226,8 +228,9 @@ def test_gas_clouds_hold_one_necrotic_poison_in_1_0(monkeypatch):
     inside / PoB's Poison duration, capped at one Poison whatever the limit."""
     from builder.search import models
 
-    assert models.necrotic_cloud_poisons(3.0, 2.0) == pytest.approx(1.5)
-    assert models.necrotic_cloud_poisons(3.0, 0.0, born=0.5) == pytest.approx(0.75)  # (D falls back to 2 s)
+    assert models.necrotic_cloud_poisons(3.0, 2.0) == pytest.approx(2.5)  # (1.5 inside + its 2 s run on after: R101-2)
+    assert models.necrotic_cloud_poisons(3.0, 2.0, after=0.0) == pytest.approx(1.5)  # (the row: ends as he leaves)
+    assert models.necrotic_cloud_poisons(3.0, 0.0, born=0.5) == pytest.approx(1.25)  # (D falls back to 2 s)
     cloud = {"PoisonStacksMax": 3, "PoisonStackPotential": 0.5}  # (PoB: 1.5 stacks of a limit of 3)
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert models.cloud_poison_scale(cloud, 2.0) == pytest.approx(1.0 / 1.5)  # (one cloud Poison at a time)
