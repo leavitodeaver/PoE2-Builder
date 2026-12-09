@@ -132,3 +132,16 @@ def test_set_rates_gives_each_gas_arrow_sets_base_multiplier_and_level(engine):
     assert by["Explosion"]["BaseMultiplier"] > by["Poison Cloud"]["BaseMultiplier"] > 0
     out, _, notes = mecha2.gas_arrow_10_sets(sets, "Arrow")
     assert notes and {s["label"]: s for s in out}["Explosion"]["AverageDamage"] > by["Explosion"]["AverageDamage"]
+
+
+def test_molten_blasts_ignite_breaks_armour_from_pobs_ignite(engine):
+    """1.0.0 line 960: PoB gives Molten Blast an IgniteDPS (an evidence field), which its 1.0 line reads."""
+    from builder.search import conditions, mecha2
+
+    assert "IgniteDPS" in conditions.EVIDENCE_FIELDS
+    build = _build(engine, "Molten Blast", "Warbringer")
+    stats = build.call("stats", fields=["IgniteDPS", "Speed", "HitChance"])
+    line = mecha2.molten_blast_break_lines("Molten Blast")[0]
+    got = conditions._armour_break_source(line, stats)
+    assert got is not None
+    assert got[0] == pytest.approx(0.5 * float(stats.get("IgniteDPS") or 0)), (got, stats)

@@ -387,3 +387,30 @@ def gas_arrow_10_sets(sets: list[dict], scored: str | None) -> tuple[list[dict],
                   "(previously 147-281% / 115-218%); between and past those levels a geometric curve (BEST JUDGMENT, "
                   "re-check); each set's hit and ailments scaled from PoB's own multiplier (x1 where PoB already "
                   "carries 1.0's)")}]
+
+
+# Molten Blast (1.0.0 line 960; the manager 08 Dec 23:05: its Ignite part only): "Now has Ignite inflicted also Breaks
+# Armour equal to 50% of Ignite Damage". Read as Corrosion's Poison wording is (conditions._armour_break_source, MECH89):
+# 50% of the skill's Ignite damage a second (PoB's IgniteDPS: its Ignite as PoB keeps it on the boss, after resistance;
+# MEDIUM, "damage" read as dealt) Breaks that much Armour a second. Given to Molten Blast as the main skill and as a side
+# skill (break_others: its IgniteDPS at its use rate). PoB's Molten Blast holds no such stat (act_str MoltenBlastPlayer;
+# 0.5 has none), so it's the line under rules10. Its "Attack Speed of 100% of Base (previously 75%)" and "0.2 seconds
+# Added Attack Time" are MECH-B2's added-time mechanism (r10-mechb2): FOR the MECH-B2 successor, not here.
+MOLTEN_BLAST = "Molten Blast"
+MOLTEN_BLAST_IGNITE_BREAK = 50
+MOLTEN_BLAST_BREAK_LINE = f"Ignite inflicted also Breaks Armour equal to {MOLTEN_BLAST_IGNITE_BREAK}% of Ignite Damage"
+IGNITE_BREAK = re.compile(r"breaks armour equal to ([\d.]+)% of ignite damage", re.I)
+
+
+def molten_blast_break_lines(skill: str | None) -> list[str]:
+    """The 1.0 Ignite Armour Break line for Molten Blast (none under 0.5 or for another skill)."""
+    return [MOLTEN_BLAST_BREAK_LINE] if rules10.on() and skill == MOLTEN_BLAST else []
+
+
+def ignite_break(text: str, stats: dict) -> tuple[float, str] | None:
+    """(Armour broken a second, how) for an "Ignite ... Breaks Armour equal to X% of Ignite Damage" line; None for others."""
+    if not (m := IGNITE_BREAK.search(text)):
+        return None
+    ignite = number(stats.get("IgniteDPS"))
+    return (float(m.group(1)) / 100 * ignite,
+            f"{m.group(1)}% of its Ignite damage, {ignite:,.0f} a second (PoB's IgniteDPS; MEDIUM; 1.0.0 line 960)")

@@ -6669,6 +6669,7 @@ EVIDENCE_FIELDS.extend(f for f in ("MovementSpeedMod",) if f not in EVIDENCE_FIE
 EVIDENCE_FIELDS.extend(f for f in ("PhysicalHitAverage",) if f not in EVIDENCE_FIELDS)  # (MECH116: no_physical_bleed)
 EVIDENCE_FIELDS.extend(f for f in ("AreaOfEffectMod",) if f not in EVIDENCE_FIELDS)  # (MECH117: shocked_ground_radius)
 EVIDENCE_FIELDS.extend(f for f in ("PoisonDPS",) if f not in EVIDENCE_FIELDS)  # (MECH89: Corrosion's Poison Armour Break)
+EVIDENCE_FIELDS.extend(f for f in ("IgniteDPS",) if f not in EVIDENCE_FIELDS)  # (R10 MECHAB1, line 960: Molten Blast's)
 EVIDENCE_FIELDS.extend(f for f in ("HitSpeed", "HitTime", "Duration") if f not in EVIDENCE_FIELDS)  # (MECH127 / MECH131: timed_hits_per_use)
 EVIDENCE_FIELDS.extend(f for f in ("DualWieldDoubleHits",) if f not in EVIDENCE_FIELDS)  # (MECH120: dual_wield_hits_per_use)
 # (MECHD15) "Your Hits cannot Stun enemies" for the boss stops (bosses._stop_parts: light_stun_rate and
@@ -7920,6 +7921,8 @@ def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, s
     low = text.lower()
     if re.match(r"minions?\b", low):
         return 0.0, 0.0, 0.0, "Minions' breaks: not counted (0)"
+    if (burn := mecha2.ignite_break(text, stats)) is not None:  # (R10 MECHAB1, 1.0.0 line 960: Molten Blast)
+        return burn[0], 0.0, 0.0, burn[1]
     if m := re.search(r"breaks armour equal to ([\d.]+)% of poison damage", low):  # (MECH89: Corrosion)
         poison = number(stats.get("PoisonDPS"))
         per = float(m.group(1)) / 100 * poison
@@ -10279,6 +10282,7 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
         types = set((every.get(names[index][0]) or {}).get("skillTypes") or ())
         texts = [BREAK_STATS[stat].format(f"{value:g}") for stat, value in got.items() if stat in BREAK_STATS]
         texts += [t for t in build_lines if ARMOUR_BREAK_LINE.search(t) and qualifies(t, types)]
+        texts += mecha2.molten_blast_break_lines(names[index][0])  # (R10 MECHAB1, 1.0.0 line 960)
         conditional = [(n, st, c) for (n, st), c in zip(CONDITIONAL_BREAKS.values(), (marked, frozen)) if c and c[1] > 0]
         if not texts and not conditional:
             continue
@@ -10292,6 +10296,7 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
         side = {**row, "Speed": uses, "HitChance": number(row.get("HitChance")) or 100.0}
         if (own := number(row.get("speed"))) > 0:  # (its Poison as PoB scores it at its own speed, to its use rate)
             side["PoisonDPS"] = number(row.get("PoisonDPS")) * min(uses / own, 1.0)
+            side["IgniteDPS"] = number(row.get("IgniteDPS")) * min(uses / own, 1.0)  # (R10 MECHAB1: Molten Blast's)
         if models.hits_per_second(side) <= 0:
             out.append((name, 0.0, f"{name} not counted (no uses: no cooldown, duration or press chosen)"))
             continue
@@ -17986,6 +17991,7 @@ class Conditions:
         if "Ferocious Roar" in gem_types and (roar := self.roar_evidence()):
             broken, stats["_full_break_rate"] = roar, roar[2] / models.full_break_duration([line["text"] for line in lines])
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
+              or mecha2.molten_blast_break_lines(self.main_skill)
               or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")):
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(BREAK_STATS))
             gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174)
@@ -17993,6 +17999,7 @@ class Conditions:
             gem_lines = [BREAK_STATS[stat].format(f"{value:g}") for part in ("levelStats", "supportStats")
                          for stat, value in (main.get(part) or {}).items() if stat in BREAK_STATS and value]
             texts = [line["text"] for line in lines if not line["source"].startswith("gem:")] + gem_lines
+            texts += mecha2.molten_blast_break_lines(self.main_skill)  # (R10 MECHAB1, 1.0.0 line 960)
             armour_stats = {**stats, "_enemy_armour": number(raw.get("enemyArmour"))}
             if RIVEN_SKILL in gem_types:  # (MECH69: Riven Armour stops Breaking while it's up; _riven_cycle)
                 armour_stats["_riven_uses"] = (number(stats.get("Speed")) if self.main_skill == RIVEN_SKILL else

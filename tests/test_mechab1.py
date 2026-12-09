@@ -249,3 +249,17 @@ def test_gas_arrows_cloud_poison_is_necrotic_under_10_only(monkeypatch):
     from builder.search import models
 
     assert "AddedGasArrowCloud" in models.NECROTIC_POOLS
+
+
+def test_molten_blasts_ignite_breaks_half_its_ignite_damage_in_armour_under_10_only(monkeypatch):
+    """1.0.0 line 960 (mecha2.molten_blast_break_lines / ignite_break, conditions._armour_break_source)."""
+    from builder.search import conditions, mecha2
+
+    lines = mecha2.molten_blast_break_lines("Molten Blast")
+    assert lines and mecha2.molten_blast_break_lines("Fireball") == []
+    stats = {"IgniteDPS": 1000.0, "Speed": 1.0, "HitChance": 100.0}
+    got = conditions._armour_break_source(lines[0], stats)
+    assert got is not None and got[0] == pytest.approx(500.0) and "Ignite" in got[3]
+    assert mecha2.ignite_break("Hits Break 50 Armour", stats) is None
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mecha2.molten_blast_break_lines("Molten Blast") == []
