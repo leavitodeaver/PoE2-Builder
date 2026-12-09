@@ -4241,7 +4241,11 @@ CURSE_DELAY = 1.5
 # the build's modifiers) by the 1.0 base over the 0.5 one, the base mapped across the two level ranges linearly (the
 # notes give only the ends: MEDIUM); no base read: the level-20 ratio. CURSE_DURATION_1_0: the fallback at level 20.
 CURSE_RANGES_1_0 = {"Elemental Weakness": ((6.4, 7.4), (8.4, 9.0)), "Temporal Chains": ((6.4, 7.4), (8.4, 9.0)),
-                    "Vulnerability": ((6.4, 7.4), (8.4, 9.0)), "Enfeeble": ((6.2, 7.4), (8.0, 9.0))}
+                    "Vulnerability": ((6.4, 7.4), (8.4, 9.0)), "Enfeeble": ((6.2, 7.4), (8.0, 9.0)),
+                    # (R10 MECHBB3; 1.0.0 line 1037, queue row 1046: "a Duration of 8-9 seconds at Gem levels 3-20
+                    # (previously 6.2-7.4)"; its Runic Ward cost ~66% less and per Explosion: the Ward gate only, not
+                    # read further)
+                    "Repulsion": ((6.2, 7.4), (8.0, 9.0))}
 CURSE_DURATION_1_0 = 9.0
 
 
@@ -43019,6 +43023,34 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
     return dps, ([added_input("ShatteringRoarHit", dps)] + deducted_time(
         "Shattering Roar's Command", COMMAND_CAST / every, player_dps > 0, dps + player_dps * COMMAND_CAST / every)
         if dps > 0 else []), [note]
+
+
+# 1.0 (R10 MECHBB3; queue rows 915 / 916, 1.0.0 lines 913 / 914, OVERCOUNTS of what the skills lose): Explosive Shot
+# "can no longer Ignite"; Galvanic Shards, renamed Shockburst Shards, "can no longer Shock or build up Electrocution, and
+# no longer Chains". PoB's flags on the skill (CalcOffence 5006 / 5584: Cannot<Ailment> with the skill's cfg; 1428
+# CannotChain), so the build's own Ignite / Shock / Electrocute / Chain readers drop them. Their NEW damage (Explosive
+# Shot's explosion on an Ignited enemy, "a portion of that Ignite's damage per second"; Shockburst Shards' pulse on a
+# Shocked enemy, more damage and area with the fragments that hit) has no number in the notes or PoB's 0.5 data: not
+# counted (an UNDERCOUNT, named; RE-CHECK at 1.0). Keyed by PoB's 0.5 names (POB_DATA_05) and the 1.0 ones.
+LOST_1_0 = {
+    "Explosive Shot": (913, ("CannotIgnite",), "can no longer Ignite",
+                       "its explosion on an Ignited enemy (a portion of that Ignite's damage a second)"),
+    "Galvanic Shards": (914, ("CannotShock", "CannotElectrocute", "CannotChain"),
+                        "can no longer Shock, build up Electrocution or Chain (renamed Shockburst Shards)",
+                        "its pulse on a Shocked enemy (more damage and area with the fragments that hit)"),
+}
+LOST_1_0["Shockburst Shards"] = LOST_1_0["Galvanic Shards"]
+
+
+def lost_abilities_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
+    """1.0's "no longer" lines of `skill` (the comment above): PoB's Cannot flags on it, and the note."""
+    if skill is None or not rules10.on() or skill.name not in LOST_1_0:
+        return [], []
+    line, flags, lost, new = LOST_1_0[skill.name]
+    return [raw_mod(f, "FLAG", 1, skill.name, tag="Lost10") for f in flags], [{
+        "label": f"{skill.name}: 1.0 {lost}*", "value": "removed", "confidence": "HIGH",
+        "basis": (f"1.0.0 line {line}: {skill.name} {lost}: PoB's {' / '.join(flags)} on it. Its new damage, {new}, has "
+                  "no number in the notes yet: not counted (an undercount, RE-CHECK at 1.0)")}]
 
 
 def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:

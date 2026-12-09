@@ -182,3 +182,30 @@ def test_shattering_roar_hit_on_real_pob(engine, monkeypatch):
     dps, mods, notes = assumptions.shattering_roar_hit(build, main)
     print(dps, notes)
     assert notes and notes[-1]["confidence"] == "LOW" and "first row" in notes[-1]["basis"]
+
+
+def test_915_explosive_shot_cannot_ignite_on_real_pob(engine, monkeypatch):
+    """1.0.0 line 913 (row 915): Explosive Shot can no longer Ignite: lost_abilities_1_0's CannotIgnite on it zeroes PoB's
+    Ignite chance for it (CalcOffence 5532 / 5584)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Explosive Shot", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Explosive Shot"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setAssumptions", mods=[], fields=[])
+    fields = ["IgniteChanceOnHit", "IgniteDPS", "TotalDPS"]
+    before = build.call("stats", fields=fields)
+    skill = next(models.Skill.of(s) for s in build.call("activeSkills")["skills"] if s["name"] == "Explosive Shot")
+    mods, _ = models.lost_abilities_1_0(skill)
+    build.call("setAssumptions", mods=mods, fields=[])
+    after = build.call("stats", fields=fields)
+    build.call("setAssumptions", mods=[], fields=[])
+    print(before, after)
+    assert not after.get("IgniteChanceOnHit") and not after.get("IgniteDPS")
+    assert after.get("TotalDPS") == pytest.approx(before.get("TotalDPS"), rel=1e-6)  # (the hit itself unchanged)

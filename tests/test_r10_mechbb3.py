@@ -300,3 +300,31 @@ def test_1052_arctic_armour_under_0_5(rules05):
     mods, notes = _arctic()
     assert not [m for m in mods if m.get("name") == "Damage"]
     assert "1042" not in notes[0]["basis"]
+
+
+# ---- 1.0.0 lines 913 / 914 (rows 915 / 916): what Explosive Shot / Shockburst Shards no longer do ----
+def test_915_explosive_shot_cannot_ignite(rules10):
+    mods, notes = models.lost_abilities_1_0(Skill(name="Explosive Shot", group=2))
+    assert [m["name"] for m in mods] == ["CannotIgnite"] and mods[0]["type"] == "FLAG"
+    assert "RE-CHECK at 1.0" in notes[0]["basis"]
+
+
+@pytest.mark.parametrize("name", ["Galvanic Shards", "Shockburst Shards"])
+def test_916_shockburst_shards_cannot_shock_electrocute_or_chain(rules10, name):
+    mods, _ = models.lost_abilities_1_0(Skill(name=name, group=2))
+    assert {m["name"] for m in mods} == {"CannotShock", "CannotElectrocute", "CannotChain"}
+    assert all(m["skill"] == name for m in mods)
+
+
+def test_915_916_under_0_5(rules05):
+    assert models.lost_abilities_1_0(Skill(name="Explosive Shot", group=2)) == ([], [])
+
+
+# ---- 1.0.0 line 1037 (row 1046): Repulsion 8-9 s ----
+def test_1046_repulsion_duration(rules10):
+    assert models.curse_duration_1_0("Repulsion", 7.4, 7.4) == pytest.approx(9.0)
+    assert models.curse_fallback("Repulsion") == 9.0
+
+
+def test_1046_repulsion_under_0_5(rules05):
+    assert models.curse_duration_1_0("Repulsion", 7.4, 7.4) == pytest.approx(7.4)
