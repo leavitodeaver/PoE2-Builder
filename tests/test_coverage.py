@@ -1952,7 +1952,7 @@ def test_cov52_cov53_readers_are_model_read():
             ("Adaptations have a duration of 8 seconds", "model-read-cov52-avatar-of-evolution", boss_hits.AVATAR_ADAPT.match),
             ("Double Adaptation Effect", "model-read-cov52-avatar-of-evolution", boss_hits.AVATAR_DOUBLE.match),
             ("Take maximum Life and Energy Shield as Fire Damage when Infernal Flame reaches maximum",
-             "model-read-cov52-pyromantic-pact-self-hit", recovery.PACT_SELF_HIT.search),
+             "model-read-cov52-pyromantic-pact-self-hit", recovery.PACT_SELF_HIT.pattern.search),
             ("Remove Ignite when you Warcry", "model-read-cov52-remove-ignite-on-warcry",
              boss_hits.REMOVE_IGNITE_ON_WARCRY.match),
             ("Debuffs inflicted by Hazards have 30% increased Slow Magnitude", "model-read-cov52-hazard-slow",

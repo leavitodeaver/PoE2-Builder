@@ -12,7 +12,7 @@ def test_cov55_already_read_rows_are_marked():
             ("Tame Beast can capture Unique Beasts", "model-read-cov55-natural-order-unique-beasts", None),
             ("Can have up to one Unique Tamed Beast summoned", "model-read-cov55-natural-order-unique-beasts", None),
             ("Gain Infernal Flame instead of spending Mana for Skill costs", "model-read-cov55-pyromantic-pact-cost",
-             recovery.PACT_NO_MANA.search)):
+             recovery.PACT_NO_MANA.pattern.search)):
         entry, out = translate(line)
         assert entry.id == entry_id and out == [] and entry.raw["model"], line
         assert check is None or check(line), line

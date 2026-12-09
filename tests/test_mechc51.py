@@ -200,9 +200,10 @@ def test_fist_of_kalguur_boosts_the_slams_the_leftover_ward_pays_for(engine):
     assert search.assumptions.kalguur_boost(skills, "Sunder")[0] == []
 
 
-def test_pyromantic_pacts_reset_hits_you_for_life_and_es_every_cycle():
+def test_pyromantic_pacts_reset_hits_you_for_life_and_es_every_cycle(monkeypatch):
     """(MECHC51; un-pyromantic-pact (b), an OVERCOUNT of survival) one Fire hit of maximum Life + ES every 2 x Mana /
     ManaPerSecondCost s; no cost: none."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 Pact; 1.0's: tests/test_mechc103_r10.py)
     from builder.search import recovery
 
     line = "Take maximum Life and Energy Shield as Fire Damage when Infernal Flame reaches maximum"

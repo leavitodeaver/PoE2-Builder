@@ -61,8 +61,9 @@ PACT = ["Maximum Mana is replaced by twice as much Maximum Infernal Flame",
         "25% of Infernal Flame lost per second if none was gained in the past 2 seconds"]
 
 
-def test_pyromantic_pacts_flame_rules_are_read_from_its_lines():
+def test_pyromantic_pacts_flame_rules_are_read_from_its_lines(monkeypatch):
     """MECHC72 (COV63 via the manager 27 Nov 16:31): the reset and the decay come from the build's lines."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 Pact; 1.0's: tests/test_mechc103_r10.py)
     rules = models.flame_rules(PACT)
     assert rules.reset and rules.idle == 2.0 and rules.decay == pytest.approx(0.25)
     assert models.flame_rules(PACT[2:]) is None  # (no Pact cost line: the defaults stand)
@@ -76,7 +77,8 @@ def test_pyromantic_pacts_flame_rules_are_read_from_its_lines():
     assert models.flame_pause_share(1000.0, 100.0, models.flame_rules(PACT[:4])) == 0.0
 
 
-def test_without_the_reset_line_seething_body_holds_no_archon_and_the_fire_hit_has_no_rate():
+def test_without_the_reset_line_seething_body_holds_no_archon_and_the_fire_hit_has_no_rate(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 Pact; 1.0's: tests/test_mechc103_r10.py)
     from builder.search import recovery
 
     stats = {"Mana": 1000.0, "ManaPerSecondCost": 100.0, "Life": 2000.0, "EnergyShield": 0.0}

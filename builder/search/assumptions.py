@@ -34,7 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
-from builder.search import valour as valour_mod  # (MECHC103, R10: 1.0 Valour)
+from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
                                        shock_share)
@@ -2211,6 +2211,17 @@ TEMPORAL_RIFT, PHASED_DELAY = "Temporal Rift", 4.0
 # build's "N% increased Effect of Consecrated Ground" lines. Duration modifiers aren't read (an undercount, LOW).
 CONSECRATE_SKILL, HOLY_DESCENT = "Consecrate", "Holy Descent"
 CONSECRATED_SECONDS = {CONSECRATE_SKILL: 8.0, HOLY_DESCENT: 4.0, "charm": 4.0}
+HOLY_DESCENT_SECONDS_10 = 8.0  # (MECHC103, R10, 1.0.0 line 1267: "Consecrated Ground for 8 seconds on landing (previously 4)")
+
+
+def consecrated_seconds(source: str) -> float:
+    """CONSECRATED_SECONDS under the 0.5 rules; 1.0's Holy Descent 8 s (1.0.0 line 1267; the 11 Dec export's
+    support_holy_descent_consecrated_ground_base_duration_ms replaces it)."""
+    from builder import rules10
+
+    if source == HOLY_DESCENT and rules10.on():
+        return HOLY_DESCENT_SECONDS_10
+    return CONSECRATED_SECONDS[source]
 CONSECRATED_STAND = 0.75
 CONSECRATED_REGEN, CONSECRATED_CURSE = 5.0, 50.0
 CONSECRATED_CHARM = re.compile(r"^creates consecrated ground on use$", re.I)
@@ -8481,6 +8492,26 @@ class Assumptions:
                 valour_moves = 0.0
             valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves)
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows
+        if pact10_mod.has_pact(texts):
+            # (MECHC103, R10, 1.0.0 line 753: the reworked Pyromantic Pact; pact10.py's note) its own names only
+            pyro10_seen = build.call("stats", fields=["Mana", "ManaRegenRecovery", "ManaPerSecondCost", "Speed"])
+            pyro10_types = set(skill_types_of(build.ctx, name)) if name else set()
+            pyro10_mods, pyro10_rows = pact10_mod.pact_10(
+                texts, number(pyro10_seen.get("Mana")), number(pyro10_seen.get("ManaRegenRecovery")),
+                number(pyro10_seen.get("ManaPerSecondCost")), number(pyro10_seen.get("Speed")),
+                "Spell" in pyro10_types and "Channel" not in pyro10_types, name)
+            hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows
+        if any(recovery_mod.RAGE_LIFE_REGEN.match(t.strip()) for t in texts):
+            # (MECHC103, R10, 1.0.0 line 384: Bristleboar's Life Regeneration per Rage held) its own names only
+            boar_regen, boar_how = recovery_mod.rage_life_regen(
+                texts, number((build.call("getConfig").get("input") or {}).get("multiplierRage")))
+            if boar_regen > 0:
+                hand_mods = hand_mods + [models.line("Regenerate 1 Life per second", boar_regen, tag="RageLifeRegen10")]
+            hand_notes = hand_notes + [{"label": "Life Regeneration per Rage held*", "value": f"{boar_regen:,.1f} Life/s",
+                                        "basis": boar_how + " (1.0.0 line 384)", "confidence": "MEDIUM", "play": ""}]
+        # (MECHC103, R10, 1.0.0 line 1364: Uhtred's Rite, a Life flask in the past 8 s; flasks.uhtred_rite_10) own names
+        uhtred10_mods, uhtred10_rows = flasks_mod.uhtred_rite_10(build, name)
+        hand_mods, hand_notes = hand_mods + uhtred10_mods, hand_notes + uhtred10_rows
         if any(recovery_mod.VIGOUR_FIRST.match(t.strip()) for t in texts):  # (MECHC38, COV41: Emergent Vigour)
             vigour, vigour_row = recovery_mod.emergent_vigour(
                 texts, build.call("stats", fields=[*recovery_mod.VIGOUR_FIELDS, recovery_mod.VIGOUR_OFFHAND_FIELD]),
@@ -14658,6 +14689,24 @@ class Assumptions:
                 how = f"the line isn't on the Life flask in use ({option.name})"
             out.append(recovery.event_guard("Olroth's Resolve (its Effect ending)", amount, rate, float(m.group(1)), texts,
                                             guard_pool, how, True, expiry))
+        if m := next((m for t in stripped if (m := recovery.WARD_END_GUARD_10.match(t))), None):
+            # (MECHC103, R10, 1.0.0 lines 468-469: 1.0's Olroth's Resolve; recovery.WARD_END_GUARD_10's note)
+            olroth_flask = (getattr(build, "equipped", {}) or {}).get("Flask 1")
+            olroth_lost, olroth_gain = float(m.group(1)), float(m.group(2))
+            rate, amount, how = 0.0, 0.0, "no Life flask equipped"
+            if olroth_flask is not None and "of that amount as guard" in (olroth_flask.raw or "").lower():
+                info = build.call("flaskData", raws=[olroth_flask.raw])["results"][0] or {}
+                rate, used = flasks.uses_per_second(info, flasks.Charges.of(build), olroth_flask.raw, "Life")
+                pool = number(build.call("stats", fields=["Ward"]).get("Ward"))
+                now_ward, now = recovery.ward_current(pool, recovery.ward_end_spend(
+                    getattr(build, "ward_sustain", None) or {}, rate, olroth_lost, pool))
+                amount = olroth_lost / 100 * olroth_gain / 100 * now_ward
+                how = (f"{olroth_flask.name}, used {used}; {olroth_lost:g}% of the current Runic Ward lost at its end, "
+                       f"{olroth_gain:g}% of that as Guard; the current Ward then (its own losses counted as a spend): {now}")
+            elif olroth_flask is not None:
+                how = f"the line isn't on the Life flask in use ({olroth_flask.name})"
+            out.append(recovery.event_guard("Olroth's Resolve (its Effect ending, 1.0)", amount, rate, float(m.group(3)),
+                                            texts, guard_pool, how, True, expiry))
         if m := next((m for t in stripped if (m := recovery.DECREE_GUARD.match(t))), None):  # (MECHC41: Decree of Flight)
             fields = sorted(set(objective.RECOVERY_INPUTS) | set(conditions_mod.PLAYER_FULL_LIFE_FIELDS))
             added = getattr(build, "added_stats", None)
@@ -15177,9 +15226,9 @@ class Assumptions:
             found = group_uses(build, gem)
             if found is not None:
                 uses, how = found
-                share = min(1.0, uses * CONSECRATED_SECONDS[gem])
+                share = min(1.0, uses * consecrated_seconds(gem))
                 sources.append(share)
-                parts.append(f"{gem}: {uses:.3f} uses/s ({how}) x {CONSECRATED_SECONDS[gem]:g} s = {share:.0%}")
+                parts.append(f"{gem}: {uses:.3f} uses/s ({how}) x {consecrated_seconds(gem):g} s = {share:.0%}")
         charms = [option for slot in flasks.CHARM_SLOTS
                   if (option := (getattr(build, "equipped", {}) or {}).get(slot)) is not None
                   and any(CONSECRATED_CHARM.match(t.strip()) for t in option.raw.splitlines())]

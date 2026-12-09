@@ -607,7 +607,11 @@ class FlameRules:
 def flame_rules(texts: list[str]) -> FlameRules | None:
     """(MECHC72, the note above) the build's Infernal Flame rules from its lines; None without Pyromantic Pact's cost
     line (the defaults stand)."""
+    from builder import rules10
+
     stripped = [t.strip() for t in texts]
+    if rules10.on():  # (MECHC103, R10, 1.0.0 line 753: the reworked Pact has no Infernal Flame cycle; recovery.Rules05Line)
+        return None
     if not any(re.search(r"Gain Infernal Flame instead of spending Mana for Skill costs", t, re.I) for t in stripped):
         return None
     decay = [m for t in stripped if (m := PACT_DECAY.match(t))]

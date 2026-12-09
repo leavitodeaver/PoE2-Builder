@@ -2927,8 +2927,35 @@ def cost_damage(texts: list[str], stats: dict) -> tuple[float, float, list[dict]
 # event a cycle for the Recharge stops (Build.added_stats' Fire path, beside Fireflower's). The 0.5.0b Hotfix 2 fix
 # ("some sources of damage like Pyromantic Pact would not deal damage within boss arenas") means it lands on a boss.
 # Row: pausing near the top (models.FLAME_MANAGED's play row) avoids the reset: no hit. No skill cost: no Flame, no hit.
-PACT_NO_MANA = re.compile(r"Gain Infernal Flame instead of spending Mana for Skill costs", re.I)
-PACT_SELF_HIT = re.compile(r"Take maximum Life and Energy Shield as Fire Damage when Infernal Flame reaches maximum", re.I)
+# (MECHC103, R10, 1.0.0 line 753, an OVERCOUNT under 1.0) "The Pyromantic Pact Ascendancy Passive Skill has been
+# reworked, it now grants the Pyromantic Pact Skill, and Gain 5% of Damage as Extra Fire Damage": its 0.5 lines (no Mana
+# spent for Skill costs, the Infernal Flame cycle, the self-hit at maximum) are gone in 1.0. Every reader of these two
+# patterns (here, Assumptions' cost_pools_replaced / Rite of Restoration / the sustain caps, conditions.SIGIL_PACT,
+# models.flame_rules) sees no line under rules10.on(); POE2_RULES=0.5 reads them as before. (checked: Stats ids holding
+# infernal_flame / pyromantic over the game export 26744644's Mods, PassiveSkills and every table with a stat column:
+# infernal_flame_instead_of_mana_at_%_ratio, lose_%_of_infernal_flame_on_reaching_max, lose_%_of_max_infernal_flame_
+# per_minute and hit_for_%_max_life_es_on_max_infernal_flame sit on AscendancyWitch1Notable7 (Pyromantic Pact) alone;
+# PoB's ModCache 7777-7780 / 8576 leave every form unparsed; second source: the 1.0.0 line, which reworks that node.)
+class Rules05Line:
+    """A compiled pattern that matches only under the 0.5 rules (rules10.on() False): for lines 1.0 removed."""
+
+    def __init__(self, pattern: re.Pattern):
+        self.pattern = pattern
+
+    def _live(self) -> bool:
+        from builder import rules10
+        return not rules10.on()
+
+    def search(self, text, *args):
+        return self.pattern.search(text, *args) if self._live() else None
+
+    def match(self, text, *args):
+        return self.pattern.match(text, *args) if self._live() else None
+
+
+PACT_NO_MANA = Rules05Line(re.compile(r"Gain Infernal Flame instead of spending Mana for Skill costs", re.I))
+PACT_SELF_HIT = Rules05Line(re.compile(r"Take maximum Life and Energy Shield as Fire Damage when Infernal Flame reaches "
+                                       r"maximum", re.I))
 
 
 def pact_self_hit(texts: list[str], stats: dict) -> tuple[float, float, list[dict]]:
@@ -3591,15 +3618,42 @@ REGEN_BURST = re.compile(r"^Every (\d+(?:\.\d+)?) seconds, Recover (\d+(?:\.\d+)
                          r"Recovery per second from Regeneration$", re.I)
 
 
+# (MECHC103, R10, 1.0.0 line 267) 1.0: "Recover 4 Life for every 0.5 Life Recovery per second from Regeneration (previously
+# 1 life for every 0.2). This change affects existing versions": under the 1.0 rules a copy still showing 0.5's 1 per 0.2
+# is read as 4 per 0.5 (x1.6 the burst); a 1.0 copy's own numbers are read as they are.
+REGEN_BURST_05, REGEN_BURST_10 = (1.0, 0.2), (4.0, 0.5)
+
+
 def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None:
     """Igniferis' Life bursts from the build's Life Regeneration (REGEN_BURST's note), into LifeOnEventRecovery."""
+    from builder import rules10
+
     for t in texts:
         if (m := REGEN_BURST.match(t.strip())) and regen > 0:
             every, amount, per = float(m.group(1)), float(m.group(2)), float(m.group(3))
+            if rules10.on() and (amount, per) == REGEN_BURST_05:
+                amount, per = REGEN_BURST_10  # (1.0.0 line 267: existing copies change too)
             if every > 0 and per > 0:
                 income.add("LifeOnEventRecovery", regen / per * amount / every,
                            f"Recover {amount:g} Life every {every:g} s per {per:g} Life Regeneration ({regen:,.1f}/s, "
                            "PoB's LifeRegen before its 'not applied' line): Igniferis")
+
+
+# (MECHC103, R10, 1.0.0 line 384, an UNDERCOUNT; Bristleboar) "Rage Grants 1 Life Regenerated Per second" (the note's
+# words; the 1.0 item text waits for the export, read loosely): N Life a second per Rage held, the Rage held the
+# conditions give PoB (multiplierRage: the Rage model's average, MECH-C2's), as "Regenerate N Life per second" for PoB
+# (Life Recovery rate modifiers then apply, as to any regeneration: MEDIUM). No Rage held (e.g. Valour: valour.py): 0.
+# A line on 0.5 data can't exist (new in 1.0): no switch needed, the text decides.
+RAGE_LIFE_REGEN = re.compile(r"^Rage grants (\d+(?:\.\d+)?) Life Regenerat(?:ed|ion) per second$", re.I)
+
+
+def rage_life_regen(texts: list[str], rage_held: float) -> tuple[float, str]:
+    """(Life regenerated a second, how) from RAGE_LIFE_REGEN's lines at `rage_held`; (0, "") without one."""
+    per = sum(float(m.group(1)) for t in texts or () if (m := RAGE_LIFE_REGEN.match(str(t).strip())))
+    if per <= 0:
+        return 0.0, ""
+    regen = per * max(rage_held, 0.0)
+    return regen, f"{per:g} Life a second per Rage x {max(rage_held, 0.0):.1f} Rage held = {regen:,.1f} Life a second"
 
 
 # (MECHC47; COV48's MECH-C row 13.4) Demon Stitcher's "Sacrifice (5-15)% of maximum Life to gain that much Energy Shield
@@ -3657,6 +3711,24 @@ def life_sacrifice_spend(texts: list[str], life: float, rolls: float, casts: flo
 COMBO_GUARD = re.compile(r"^Gain (\d+(?:\.\d+)?) Guard for (\d+(?:\.\d+)?) seconds per Combo expended when using Skills$",
                          re.I)
 WARD_END_GUARD = re.compile(r"^Gain Guard equal to Current Runic Ward for (\d+(?:\.\d+)?) seconds when Effect ends$", re.I)
+# (MECHC103, R10, 1.0.0 lines 468-469: Olroth's Resolve) 1.0's line: "Lose 50% of Current Runic Ward when effect ends to
+# gain 200% of that amount as Guard for 10 seconds" (the note's words; the exact item text waits for the 11 Dec export, so
+# "its" / "Effect" / "the" are optional). The Guard: lost% x gain% of the current Runic Ward at the end (1.0 x current, as
+# 0.5's line gave), and the Ward lost is a spend at the flask's uses (ward_end_spend: the current Ward then lower for
+# this Guard; other Ward readers don't see the loss yet: an overcount of their Ward, small at a Life flask's pace,
+# named). 1.0 also drops "Regenerate N% of maximum Runic Ward per second during Effect" (no reader here: ward_current
+# reads the Ward recovery PoB gives, from the item's own lines). A 0.5 copy keeps 0.5's line (read by WARD_END_GUARD).
+WARD_END_GUARD_10 = re.compile(r"^Lose (\d+(?:\.\d+)?)% of (?:your )?Current Runic Ward when (?:its |the )?Effect ends to "
+                               r"gain (\d+(?:\.\d+)?)% of that amount as Guard for (\d+(?:\.\d+)?) seconds$", re.I)
+
+
+def ward_end_spend(sustain: dict, rate: float, lost_pct: float, pool: float) -> dict:
+    """`sustain` (build.ward_sustain's form) with the flask's Ward loss at its end added as a spend: `rate` uses a second,
+    each `lost_pct`% of the Ward then (taken at the pool, the upper bound of the spend: the lower Ward reading)."""
+    out = dict(sustain or {})
+    if rate > 0 and lost_pct > 0 and pool > 0:
+        out["Olroth's Resolve (Ward lost at its end)"] = (rate, rate, lost_pct / 100 * pool)
+    return out
 
 
 def ward_current(pool: float, sustain: dict) -> tuple[float, str]:

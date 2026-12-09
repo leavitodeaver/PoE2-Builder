@@ -217,6 +217,7 @@ class Charges:
             gain = bloom_remnants(build, gain, texts if texts is not None else _texts(build))
         if gain.add_kills > 0:  # (MECHC62: CORPSE_CHARGES' note; a lone boss leaves no corpses: no bridge call)
             gain = corpse_flask_charges(build, gain)
+            gain = brisk_corpse_charges(build, gain, texts if texts is not None else _texts(build))  # (MECHC103, R10)
         life_slot = pool_slot(getattr(build, "equipped", None), "Life")  # (MECHC96: by the flask's base)
         drunk = (getattr(build, "equipped", None) or {}).get(life_slot) is not None
         texts_now = (texts if texts is not None else _texts(build)) if drunk else []
@@ -2566,3 +2567,111 @@ def number_or_zero(x) -> float:
         return float(x or 0.0)
     except (TypeError, ValueError):
         return 0.0
+
+
+# (MECHC103, R10, 1.0.0 line 1364, an UNDERCOUNT under 1.0) Uhtred's Rite: "Now grants Supported Skills 20% more Damage if
+# you've used a Life Flask in the past 8 seconds (previously during flask effect)". PoB (0.5 data) applies the 20% on
+# Condition UsingLifeFlask (other.lua SupportUhtredsRitePlayer), so it rides the Life flask's effect share. Under 1.0 the
+# supported main skill gets 20% x the share of the fight within 8 s of a Life flask use: min(1, uses a second x 8) (uses
+# paced by its charges: flasks.uses_per_second), as one always-on MORE, and PoB's flask-gated 20% is cancelled on that
+# skill (a MORE of 1/1.2 - 1 on the same condition). Its "20% increased Mana Cost Efficiency if you've used a Mana Flask in
+# the past 8 seconds" isn't read (a sustain line, an undercount, named). No Life flask, or one that can't be used: 0.
+UHTRED_RITE_10 = "Uhtred's Rite"
+UHTRED_RITE_MORE = 20.0  # (1.0.0 line 1364)
+UHTRED_RITE_PAST = 8.0  # (1.0.0 line 1364) seconds after a Life flask use
+
+
+def uhtred_rite_10(build, main: str | None) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's Uhtred's Rite on the main skill (the note above); ([], []) under the 0.5 rules or
+    without the support in the main skill's group."""
+    from builder import rules10
+    from builder.search import models
+
+    if not rules10.on() or not main:
+        return [], []
+    group = build.main_group() or {}
+    if not any(g.get("name") == UHTRED_RITE_10 and g.get("enabled", True) for g in group.get("gems") or []):
+        return [], []
+    slot = pool_slot(getattr(build, "equipped", None) or {}, "Life")
+    option = (getattr(build, "equipped", None) or {}).get(slot) if slot else None
+    rate, how = 0.0, "no Life flask equipped"
+    if option is not None and getattr(option, "raw", None):
+        info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
+        rate, used = uses_per_second(info, Charges.of(build), option.raw, "Life")
+        how = f"{option.name}, used {used}"
+    share = min(1.0, max(rate, 0.0) * UHTRED_RITE_PAST)
+    mods = [models.raw_mod("Damage", "MORE", 100 * (1 / (1 + UHTRED_RITE_MORE / 100) - 1), main,
+                           tag="UhtredRite10", condition="UsingLifeFlask")]
+    if share > 0:
+        mods.append(models.raw_mod("Damage", "MORE", UHTRED_RITE_MORE * share, main, tag="UhtredRite10"))
+    rows = [{"label": "Uhtred's Rite (1.0): a Life flask in the past 8 s*",
+             "value": f"{UHTRED_RITE_MORE * share:.1f}% more damage on average ({share:.0%} of the fight)",
+             "basis": (f"1.0.0 line 1364: 20% more Damage if you've used a Life Flask in the past 8 seconds; {how}: "
+                       f"min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; PoB's during-effect 20% cancelled on {main}"),
+             "confidence": "MEDIUM (uses paced by charges)", "play": "Drink the Life flask at least every 8 s"}]
+    return mods, rows
+
+
+# (MECHC103, R10, 1.0.0 line 228, an UNDERCOUNT; new copies only: "Existing Items are not affected") Briskwrap: "Every 3
+# seconds, Consume a Corpse in your Presence, Gain +1-3 Life Flask Charges when you Consume a Corpse, Gain +1-3 Mana Flask
+# Charges when you Consume a Corpse, and 25% Chance to gain a Frenzy Charge when you Consume a Corpse" (the note's words;
+# the item's exact text waits for the 11 Dec export, read loosely). Corpses: the boss preset's adds the build kills
+# (gain.add_kills, as Gorge's; a lone boss: none, 0), the build's corpse skills served first (they ask their uses a
+# second: corpse_users), the Briskwrap tick taking the leftovers, at most one each N s (the skills-first reading; a
+# tick that races a corpse skill for the same corpse would cut that skill: not read, as the Devouring Diadem's race
+# (models.diadem_take) does, an overcount of the skill where both are present, named). Each consume: the rolled Life /
+# Mana Flask charges, before "increased Flask Charges gained" (added with Gorge's). The Frenzy Charge: FOR MECHCB1.
+# "when you Consume a Corpse" lines on OTHER carriers are read at the same consumes (the line's words, any carrier).
+BRISK_TICK = re.compile(r"^Every (\d+(?:\.\d+)?) seconds?,? Consume a Corpse in your Presence$", re.I)
+BRISK_CHARGES = re.compile(r"^Gain \+?(\d+(?:\.\d+)?) (Life|Mana) Flask Charges? when you Consume a Corpse$", re.I)
+
+
+def corpse_users(build) -> float:
+    """The corpses a second the build's corpse skills ask (corpse_flask_charges' users: uses a second x corpses a use)."""
+    from builder.search import models
+
+    listing = getattr(build, "groups", None)
+    if not callable(listing) or getattr(build, "ctx", None) is None:
+        return 0.0
+    gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
+    asked = 0.0
+    for g in (g for g in listing() if g.get("enabled", True)):
+        for skill in g.get("skills") or []:
+            name = skill.get("name")
+            if not name or not models.CORPSE_TYPES & set((gems.get(name) or {}).get("skillTypes") or []):
+                continue
+            rate = next(iter(build.call("useRates", indices=[g["index"]], actives=[name])["rates"]), {}) or {}
+            asked += models.number(rate.get("speed")) * (models.DEVOUR_CORPSES_A_USE if name == DEVOUR_SKILL else 1.0)
+    return asked
+
+
+def brisk_consumes(texts: list[str], corpses: float, asked: float) -> tuple[float, str]:
+    """(corpses a second the tick consumes, how): min(1 / N, the corpses the skills leave)."""
+    every = [float(m.group(1)) for t in texts or () if (m := BRISK_TICK.match(str(t).strip()))]
+    if not every:
+        return 0.0, ""
+    tick = sum(1 / e for e in every if e > 0)
+    spare = max(corpses - max(asked, 0.0), 0.0)
+    took = min(tick, spare)
+    return took, (f"a Corpse consumed every {min(every):g} s when one lies spare: {took:.3f}/s of the preset's "
+                  f"{corpses:.3f} add corpses a second, after the corpse skills' {asked:.2f}/s (skills first, MEDIUM)")
+
+
+def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
+    """`gain` with the Briskwrap tick's Life / Mana Flask charges (the note above); unchanged without its lines."""
+    from dataclasses import replace
+
+    if not any(BRISK_TICK.match(str(t).strip()) for t in texts or ()):
+        return gain
+    each = {"Life": 0.0, "Mana": 0.0}
+    for t in texts:
+        if m := BRISK_CHARGES.match(str(t).strip()):
+            each[m.group(2).capitalize()] += float(m.group(1))
+    if each["Life"] <= 0 and each["Mana"] <= 0:
+        return gain
+    took, how = brisk_consumes(texts, gain.add_kills, corpse_users(build))
+    if took <= 0:
+        return gain
+    return replace(gain, gorge_life=gain.gorge_life + took * each["Life"], gorge_mana=gain.gorge_mana + took * each["Mana"],
+                   corpse_how="; ".join(p for p in (gain.corpse_how, f"Briskwrap: {how}, x {each['Life']:g} Life / "
+                                                    f"{each['Mana']:g} Mana Flask charges") if p))

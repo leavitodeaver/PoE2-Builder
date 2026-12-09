@@ -8533,7 +8533,8 @@ SIGIL, SIGIL_STAGES, SIGIL_MANA_SHARE, SIGIL_GAP, SIGIL_SECONDS = "Sigil of Powe
 # PACT_NO_MANA): no skill spends Mana, so no stage (an OVERCOUNT before for the main skill's spend too: UNVERIFIED
 # whether the game counts the Infernal Flame gained as "Mana spent"; the lower reading, the text says "instead of").
 SIGIL_SIDE = os.environ.get("POE2_SIGIL_SIDE", "1") == "1"
-SIGIL_PACT = re.compile(r"Gain Infernal Flame instead of spending Mana for Skill costs", re.I)
+from builder.search import recovery as _recovery10  # noqa: E402 (no builder imports at its top: no cycle)
+SIGIL_PACT = _recovery10.PACT_NO_MANA  # (MECHC103, R10, 1.0.0 line 753: the 0.5 line only under the 0.5 rules)
 
 
 # (BANK3, the manager's 1 Dec ruling on the SIGIL OVERLAP) The Sigil of Power's walk-in start (staged in the boss's arrival
@@ -13874,7 +13875,14 @@ def banner_stay(main_types, boss_stats: dict | None, duration: float) -> tuple[f
 
 
 def banner_limit(texts: list[str]) -> tuple[float, str]:
-    """(banners you can have placed at once, how)."""
+    """(banners you can have placed at once, how). 1.0 (MECHC103, R10, 1.0.0 line 625: Whoever Pays Best "no longer grants
+    There is no Limit to the number of Banners you can place, as this is now standard behaviour"; line 1050: "Banner
+    Skills no longer have a shared global limit and are now limited to 1 per type of Banner"): no shared limit, so
+    every banner the build carries (one of each type: BANNERS) can stand at once. 0.5 rules: 0.3.0's limit of 1."""
+    from builder import rules10
+
+    if rules10.on():
+        return math.inf, "no shared limit on placed Banners (1.0: 1 per type of Banner, 1.0.0 lines 625 / 1050)"
     if any(BANNER_UNLIMITED.search(t) for t in texts):
         return math.inf, "no limit on placed Banners"
     more = sum(int(m.group(1)) for t in texts for m in BANNER_MORE.finditer(t))

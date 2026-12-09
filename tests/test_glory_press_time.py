@@ -445,10 +445,12 @@ def test_demon_stitcher_moves_life_into_energy_shield_per_spell_cast():
     assert income.rates["LifeSacrificed"] == 0.0 and "casts no Spell" in income.parts[0]
 
 
-def test_igniferis_bursts_its_regeneration_back():
+def test_igniferis_bursts_its_regeneration_back(monkeypatch):
     """(MECHC47, an UNDERCOUNT before: PoB zeroes the Regeneration but never adds the bursts) "Every 4 seconds, Recover 1
-    Life for every 0.2 Life Recovery per second from Regeneration" at 50 Life Regeneration: 50 / 0.2 / 4 = 62.5 a second."""
+    Life for every 0.2 Life Recovery per second from Regeneration" at 50 Life Regeneration: 50 / 0.2 / 4 = 62.5 a second. (0.5 rules; 1.0: tests/test_mechc103_r10.py)"""
     from builder.search import recovery
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
 
     income = recovery.Income()
     recovery.regen_burst_income(income, ["Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from "

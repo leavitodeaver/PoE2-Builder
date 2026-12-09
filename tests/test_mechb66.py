@@ -139,9 +139,10 @@ def test_decompose_reads_its_sets_and_entry_from_pob(engine):
     assert "no hit" in notes[0]["basis"]
 
 
-def test_the_cost_cap_skips_mana_when_pyromantic_pact_pays_costs_with_infernal_flame():
+def test_the_cost_cap_skips_mana_when_pyromantic_pact_pays_costs_with_infernal_flame(monkeypatch):
     """(COV58's b15, x0.077 there) A triggered main skill spending more Mana than it earns is capped (R60-4), unless the
     build's "Gain Infernal Flame instead of spending Mana for Skill costs" (Pyromantic Pact) means no Mana is spent."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 Pact; 1.0's: tests/test_mechc103_r10.py)
     from types import SimpleNamespace
 
     from builder.search.assumptions import Assumptions

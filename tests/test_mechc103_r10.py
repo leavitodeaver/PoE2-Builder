@@ -63,3 +63,166 @@ def test_valour_is_off_under_the_0_5_rules(monkeypatch):
 
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert not valour.blocks_rage(KNIGHT_ERRANT_10) and valour.valour_model(KNIGHT_ERRANT_10, 1.0) == ([], [])
+
+
+PACT_05 = ["Maximum Mana is replaced by twice as much Maximum Infernal Flame",
+           "Gain Infernal Flame instead of spending Mana for Skill costs",
+           "Take maximum Life and Energy Shield as Fire Damage when Infernal Flame reaches maximum",
+           "Lose all Infernal Flame on reaching maximum Infernal Flame",
+           "25% of Infernal Flame lost per second if none was gained in the past 2 seconds"]
+
+
+def test_pyromantic_pact_0_5_cycle_is_off_in_1_0(monkeypatch):
+    """1.0.0 line 753 (an OVERCOUNT under 1.0): the 0.5 node's lines no longer apply: Mana is spent, no Flame cycle,
+    no self-hit; the 0.5 rules read them as before."""
+    from builder.search import conditions, models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.flame_rules(PACT_05) is None
+    assert not any(recovery.PACT_NO_MANA.search(t) for t in PACT_05) and not conditions.SIGIL_PACT.search(PACT_05[1])
+    assert recovery.pact_self_hit(PACT_05, {"Life": 1000, "Mana": 500, "ManaPerSecondCost": 50})[:2] == (0.0, 0.0)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.flame_rules(PACT_05) is not None and recovery.PACT_NO_MANA.search(PACT_05[1])
+
+
+def test_pyromantic_pact_1_0_skill_fire_for_mana(monkeypatch):
+    """1.0.0 line 753 + poe2db 1.0 (provisional): +5% of Damage as extra Fire (node); the skill: non-Channelling Spells
+    +6.8% of maximum Mana a cast, 4% as extra Fire per 100 current Mana, doubled at High Mana."""
+    from builder.search import pact10
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    # 1000 Mana, 2 casts a second: single extra 136/s, doubled 272/s; cost 50/s; regen 400 pays the doubled cost
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball")
+    got = {(m["name"], m.get("skill")): m["value"] for m in mods}
+    assert got[("DamageGainAsFire", None)] == 5.0
+    assert got[("DamageGainAsFire", "Fireball")] == pytest.approx(80.0)  # (4% x 10 x 2)
+    assert got[("ManaCost", "Fireball")] == pytest.approx(136.0)  # (6.8% x 1000 x 2)
+    # regen 250: pays the single (186) not the doubled (322): hovers at the 65% edge, doubled (250-186)/136 of the time
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 250.0, 50.0, 2.0, True, "Fireball")
+    share = (250 - 186) / 136
+    fire = next(m["value"] for m in mods if m["name"] == "DamageGainAsFire" and m.get("skill") == "Fireball")
+    assert fire == pytest.approx(4 * 6.5 * (1 + share), abs=1e-3)
+    # regen 100: can't pay the single cost: no Fire; on (100/186) x 1 < off (1.0): the buff left off
+    mods, rows = pact10.pact_10(PACT_05, 1000.0, 100.0, 50.0, 2.0, True, "Fireball")
+    assert [(m["name"], m.get("skill")) for m in mods] == [("DamageGainAsFire", None)] and rows[0]["value"].startswith("off")
+    # not a Spell: the node's 5% only
+    mods, _ = pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, False, "Boneshatter")
+    assert len(mods) == 1
+    # 1.0 data (the grant line, no 0.5 line): the node's 5% is PoB's own parse of the build's line, not added
+    mods, _ = pact10.pact_10(["Grants Skill: Pyromantic Pact"], 1000.0, 400.0, 50.0, 2.0, True, "Fireball")
+    assert ("DamageGainAsFire", None) not in {(m["name"], m.get("skill")) for m in mods}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert pact10.pact_10(PACT_05, 1000.0, 400.0, 50.0, 2.0, True, "Fireball") == ([], [])
+
+
+def test_olroth_resolve_1_0_line_and_its_ward_loss():
+    """1.0.0 lines 468-469: "Lose 50% of Current Runic Ward when effect ends to gain 200% of that amount as Guard for 10
+    seconds": the regex takes the note's words; the loss is a Ward spend at the flask's uses (lower current Ward)."""
+    m = recovery.WARD_END_GUARD_10.match("Lose 50% of Current Runic Ward when effect ends to gain 200% of that amount as "
+                                         "Guard for 10 seconds")
+    assert m and m.groups() == ("50", "200", "10")
+    assert not recovery.WARD_END_GUARD.match(m.string)
+    sustain = {"WardRecoveryPerSecond": 100.0}
+    full, _ = recovery.ward_current(1000.0, sustain)
+    lower, how = recovery.ward_current(1000.0, recovery.ward_end_spend(sustain, 0.1, 50.0, 1000.0))
+    # one 500 loss every 10 s, refilled at 100/s: 0.1 x 500^2 / 200 = 125 missing on average
+    assert full == 1000.0 and lower == pytest.approx(875.0)
+    assert recovery.ward_end_spend(sustain, 0.0, 50.0, 1000.0) == sustain
+
+
+def test_banner_limit_is_gone_in_1_0(monkeypatch):
+    """1.0.0 lines 625 / 1050: no shared Banner limit (1 per type), so every banner the build carries stands."""
+    import math
+
+    from builder.search.conditions import banner_limit
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert banner_limit([])[0] == math.inf and "1.0.0 lines 625" in banner_limit([])[1]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert banner_limit([])[0] == 1
+
+
+def test_holy_descent_consecrated_ground_lasts_8_seconds_in_1_0(monkeypatch):
+    """1.0.0 line 1267 (an UNDERCOUNT): Holy Descent's Consecrated Ground 8 s on landing (previously 4)."""
+    from builder.search import assumptions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert assumptions.consecrated_seconds(assumptions.HOLY_DESCENT) == 8.0
+    assert assumptions.consecrated_seconds(assumptions.CONSECRATE_SKILL) == 8.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.consecrated_seconds(assumptions.HOLY_DESCENT) == 4.0
+
+
+def test_uhtred_rite_1_0_counts_8_seconds_after_a_life_flask_use(monkeypatch):
+    """1.0.0 line 1364 (an UNDERCOUNT): 20% more Damage if you've used a Life Flask in the past 8 s: 20% x min(1, uses
+    x 8) always on, PoB's during-effect 20% cancelled on the main skill."""
+    from types import SimpleNamespace
+
+    from builder.search import flasks
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(flasks, "uses_per_second", lambda info, gain, raw, pool: (0.1, "every 10 s"))
+    monkeypatch.setattr(flasks.Charges, "of", classmethod(lambda cls, build: None))
+    flask = SimpleNamespace(name="Ultimate Life Flask", raw="Ultimate Life Flask")
+    build = SimpleNamespace(
+        main_group=lambda: {"gems": [{"name": "Spark"}, {"name": "Uhtred's Rite", "support": True}]},
+        equipped={"Flask 1": flask}, call=lambda *a, **k: {"results": [{"kind": "Life"}]})
+    mods, rows = flasks.uhtred_rite_10(build, "Spark")
+    assert mods[0]["condition"] == "UsingLifeFlask" and mods[0]["value"] == pytest.approx(-16.667, abs=1e-3)
+    assert mods[1]["value"] == pytest.approx(16.0) and "80%" in rows[0]["value"]
+    build.main_group = lambda: {"gems": [{"name": "Spark"}]}
+    assert flasks.uhtred_rite_10(build, "Spark") == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    build.main_group = lambda: {"gems": [{"name": "Uhtred's Rite"}]}
+    assert flasks.uhtred_rite_10(build, "Spark") == ([], [])
+
+
+BRISK = ["Every 3 seconds, Consume a Corpse in your Presence", "Gain +2 Life Flask Charges when you Consume a Corpse",
+         "Gain +3 Mana Flask Charges when you Consume a Corpse",
+         "25% Chance to gain a Frenzy Charge when you Consume a Corpse"]
+
+
+def test_briskwrap_consumes_spare_corpses_for_flask_charges(monkeypatch):
+    """1.0.0 line 228 (an UNDERCOUNT; new copies only, read from the item's own text): one corpse every 3 s when the
+    corpse skills leave one spare, +N Life / Mana Flask charges each; a lone boss (no adds): nothing."""
+    from builder.search import flasks
+
+    took, how = flasks.brisk_consumes(BRISK, 0.5, 0.0)
+    assert took == pytest.approx(1 / 3) and "skills first" in how
+    assert flasks.brisk_consumes(BRISK, 0.5, 0.4)[0] == pytest.approx(0.1)
+    assert flasks.brisk_consumes(BRISK, 0.5, 0.6)[0] == 0.0
+    assert flasks.brisk_consumes(["Other"], 0.5, 0.0) == (0.0, "")
+    monkeypatch.setattr(flasks, "corpse_users", lambda build: 0.0)
+    gain = flasks.Charges(add_kills=0.2)
+    out = flasks.brisk_corpse_charges(object(), gain, BRISK)
+    assert out.gorge_life == pytest.approx(0.4) and out.gorge_mana == pytest.approx(0.6) and "Briskwrap" in out.corpse_how
+    assert flasks.brisk_corpse_charges(object(), gain, ["Other"]) is gain
+
+
+def test_igniferis_1_0_reads_4_life_per_0_5_regeneration_on_old_copies_too(monkeypatch):
+    """1.0.0 line 267 (an UNDERCOUNT; "affects existing versions"): 4 Life per 0.5 regeneration every 4 s."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    for line in ("Every 4 seconds, Recover 1 Life for every 0.2 Life Recovery per second from Regeneration",
+                 "Every 4 seconds, Recover 4 Life for every 0.5 Life Recovery per second from Regeneration"):
+        income = recovery.Income()
+        recovery.regen_burst_income(income, [line], 50.0)
+        assert income.rates["LifeOnEventRecovery"] == pytest.approx(50 / 0.5 * 4 / 4)
+
+
+def test_bristleboar_life_regeneration_per_rage_held():
+    """1.0.0 line 384 (an UNDERCOUNT): 'Rage Grants 1 Life Regenerated Per second' at the Rage held."""
+    regen, how = recovery.rage_life_regen(["Rage Grants 1 Life Regenerated Per second"], 25.0)
+    assert regen == 25.0 and "25.0 Rage held" in how
+    assert recovery.rage_life_regen(["Rage grants 1 Life Regenerated per second"], 0.0)[0] == 0.0
+    assert recovery.rage_life_regen(["Other"], 25.0) == (0.0, "")
+
+
+def test_midnight_braid_arcane_surge_on_using_a_mana_flask_is_read_at_the_flask_uses():
+    """1.0.0 line 459 (new copies only): "Gain Arcane Surge on using a Mana Flask" is read by the existing Arcane Surge
+    source reader at the build's Mana flask uses (stats["_events"]["ManaFlask"]), no flat rate; no Mana flask use: 0."""
+    from builder.search import conditions
+
+    line = "Gain Arcane Surge on using a Mana Flask"
+    up, how = conditions._arcane_surge_source(line, [line], {"_events": {"ManaFlask": (0.1, "every 10 s")}})[:2]
+    assert up == pytest.approx(min(1.0, 0.1 * conditions.ARCANE_SURGE_DURATION)) and "mana flask used" in how.lower()
+    assert conditions._arcane_surge_source(line, [line], {"_events": {"ManaFlask": (0.0, "none")}})[0] == 0.0
