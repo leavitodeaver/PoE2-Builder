@@ -147,9 +147,10 @@ def test_pob_scores_the_preview_skills_only_once_installed(engine):
     at13 = _dps(engine, "Charged Slash 13/0 1")
     at20 = _dps(engine, "Charged Slash 20/0 1")
     assert at13["TotalDPS"] > 0
-    # the level curve is Lightning Spear's (3.43 / 2.44 at 20 / 13), the speed 115% of base on a 1.55 sword
+    # the level curve is Lightning Spear's (3.43 / 2.44 at 20 / 13), the speed 100% of base on a 1.55 sword (poe2db
+    # re-read 8 Dec 2026: no Attack Speed line on the main slash; 115% on 23 Nov; R10 NEWD1)
     assert at20["MainHand.AverageHit"] / at13["MainHand.AverageHit"] == pytest.approx(3.43 / 2.44, rel=0.02)
-    assert at13["Speed"] == pytest.approx(1.55 * 1.15, rel=0.02)
+    assert at13["Speed"] == pytest.approx(1.55 * 1.00, rel=0.02)
     # Elemental Penetration supports it (the slash is 75% Lightning; the enemy at 50% Lightning resistance)
     pen = _dps(engine, "Charged Slash 20/0 1\nElemental Penetration 1/0 1")
     assert pen["TotalDPS"] > at20["TotalDPS"]
@@ -317,7 +318,7 @@ def test_pob_reads_agnars_cold_per_level_and_the_card_numbers(engine):
     engine.call("addItem", raw=raw)
     engine.call("addSkillGroup", text="Charged Slash 20/0 1", main=True)
     whole = engine.call("stats", fields=["MainHand.AverageHit", "Speed"])
-    assert whole["Speed"] == pytest.approx(1.25 * 1.15, rel=0.01)
+    assert whole["Speed"] == pytest.approx(1.25 * 1.00, rel=0.01)  # (Charged Slash 100%: R10 NEWD1)
     engine.call("newBuild")
     engine.call("setLevel", level=90)
     engine.call("addItem", raw=raw.replace("Hits with this Weapon have 3 to 5 Added Cold Damage per Player Level\n", ""))
