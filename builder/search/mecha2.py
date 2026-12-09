@@ -337,3 +337,53 @@ def thunderous_impact_hit(build) -> dict:
     return build.call("grantedAttackHit", id="ThunderousImpact", name=THUNDEROUS_IMPACT, mult=THUNDEROUS_IMPACT_MULT,
                       crit=THUNDEROUS_IMPACT_CRIT,
                       damage={k: list(v) for k, v in THUNDEROUS_IMPACT_DAMAGE.items()}) or {}
+
+
+# Gas Arrow (1.0.0 line 890; the manager 08 Dec 23:05): "Gas Cloud now applies a Necrotic Poison" is MECH147's
+# (models.NECROTIC_POOLS holds its cloud pool, "AddedGasArrowCloud": outside the Poison limit under 1.0). The rest: "The
+# Explosion now deals 307-876% Attack Damage at gem levels 7-20 (previously 147-281%), and the Gas Cloud now deals
+# 273-779% Attack Damage (previously 115-218%)" (PoB's current sets: Poison Cloud 1.15-2.18, Explosion 1.47-2.81 at 7 /
+# 20, act_dex.lua GasArrowPlayer). The levels between are read on a geometric curve through the two ends (PoB's own
+# curves are near-geometric), and past them the same growth (levels 1-6 and 21+: BEST JUDGMENT, a re-check line).
+# Each set's multiplier is lifted from PoB's own (bridge setRates' BaseMultiplier at the set's GemLevel), never below
+# it: a PoB that already carries the 1.0 values gets x1 (no double count). Its hit and its ailments (Poison, Ignite,
+# Bleed: their magnitude follows the hit) scale by the ratio. The Skeletal Sniper's Gas Arrow is the minion's own skill
+# (GasShotSkeletonSniperMinion): the line names the gem, so it's left as it is (UNVERIFIED whether 1.0 changed it).
+GAS_ARROW_10 = {"Poison Cloud": (2.73, 7.79), "Explosion": (3.07, 8.76)}  # (level 7, level 20)
+GAS_ARROW_10_LEVELS = (7, 20)
+GAS_ARROW_10_FIELDS = ("TotalDPS", "AverageDamage", "PoisonDPS", "IgniteDPS", "BleedDPS")
+
+
+def gas_arrow_10_multiplier(label: str, level: float) -> float:
+    """Gas Arrow's 1.0 Attack Damage multiplier for set `label` at gem `level` (0.0 for a set the line doesn't name)."""
+    ends = GAS_ARROW_10.get(label)
+    if not ends or level <= 0:
+        return 0.0
+    low, high = GAS_ARROW_10_LEVELS
+    return ends[0] * (ends[1] / ends[0]) ** ((level - low) / (high - low))
+
+
+def gas_arrow_10_sets(sets: list[dict], scored: str | None) -> tuple[list[dict], float, list[dict]]:
+    """(sets with the 1.0 Cloud / Explosion damage, the ratio for the set PoB scores (1.0: none), notes) under rules10;
+    the sets unchanged under 0.5 or where PoB gives no multiplier / level."""
+    if not rules10.on():
+        return sets, 1.0, []
+    out, ratio_scored, parts = [], 1.0, []
+    for row in sets:
+        label, pob, level = row.get("label"), number(row.get("BaseMultiplier")), number(row.get("GemLevel"))
+        target = gas_arrow_10_multiplier(label, level)
+        ratio = max(1.0, target / pob) if target > 0 and pob > 0 else 1.0
+        if ratio > 1.0:
+            row = {**row, **{k: number(row[k]) * ratio for k in GAS_ARROW_10_FIELDS if k in row}}
+            parts.append(f"{label} {pob:.0%} -> {target:.0%} at level {level:g} (x{ratio:.2f})")
+            if label == scored:
+                ratio_scored = ratio
+        out.append(row)
+    if not parts:
+        return sets, 1.0, []
+    return out, ratio_scored, [{
+        "label": "Gas Arrow's 1.0 Cloud / Explosion damage*", "value": "; ".join(parts), "confidence": "MEDIUM",
+        "basis": ("1.0.0 line 890: the Explosion 307-876% and the Gas Cloud 273-779% Attack Damage at gem levels 7-20 "
+                  "(previously 147-281% / 115-218%); between and past those levels a geometric curve (BEST JUDGMENT, "
+                  "re-check); each set's hit and ailments scaled from PoB's own multiplier (x1 where PoB already "
+                  "carries 1.0's)")}]

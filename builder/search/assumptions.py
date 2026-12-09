@@ -9890,8 +9890,12 @@ class Assumptions:
             # (GEM21) the cloud's Poison is an added source, which objective.dps adds whole: scale it by Gas Arrow's own
             # share of the fight (its press-model scale in Full DPS and the time other presses take, objective.busy)
             time_share = main_time_share(build, main)
+            sets, gas_10, gas_10_notes = mecha2.gas_arrow_10_sets(sets, main.stat_set)  # (R10 MECHAB1, 1.0.0 line 890)
             gas_mods, gas_notes = models.gas_arrow_model(main, main.stat_set, sets, gas, gas_how, forbidden, gas_poisons,
                                                          time_share)
+            if gas_10 > 1.0:  # (the set PoB scores: its own hit and ailments to the 1.0 multiplier)
+                gas_mods.append(models.raw_mod("Damage", "MORE", 100 * (gas_10 - 1), main.name))
+            gas_notes += gas_10_notes
             gas_mods = models.main_group_only(gas_mods, main)  # (GEM60, A50-35: the main group's copy only)
             hand_mods, hand_notes = hand_mods + gas_mods, hand_notes + gas_notes
         spread_gems = {g["name"] for grp in build.groups() if grp["enabled"] for g in grp.get("gems") or []

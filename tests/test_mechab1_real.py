@@ -117,3 +117,18 @@ def test_thunderous_impacts_hit_is_scored_with_the_builds_modifiers_and_leaves_t
     assert build.call("stats", fields=["TotalDPS"]).get("TotalDPS") == main
     dps, notes = mecha2.thunderous_impact_dps(0.5, hit, "x")
     assert dps == pytest.approx(0.5 * each) and notes
+
+
+def test_set_rates_gives_each_gas_arrow_sets_base_multiplier_and_level(engine):
+    """1.0.0 line 890 (bridge setRates' BaseMultiplier / GemLevel, mecha2.gas_arrow_10_sets reads them)."""
+    from builder.search import mecha2
+
+    build = _build(engine, "Gas Arrow", "Pathfinder")
+    group = next(g for g in build.groups() if any(s["name"] == "Gas Arrow" for s in g["skills"]))
+    sets = build.call("setRates", index=group["index"], active=1)["sets"]
+    by = {s["label"]: s for s in sets}
+    level = by["Explosion"]["GemLevel"]
+    assert level >= 1 and by["Poison Cloud"]["GemLevel"] == level
+    assert by["Explosion"]["BaseMultiplier"] > by["Poison Cloud"]["BaseMultiplier"] > 0
+    out, _, notes = mecha2.gas_arrow_10_sets(sets, "Arrow")
+    assert notes and {s["label"]: s for s in out}["Explosion"]["AverageDamage"] > by["Explosion"]["AverageDamage"]

@@ -7746,6 +7746,13 @@ function bridge.setRates(args)
 					entry[field] = jsonNumber(output[field])
 				end
 			end
+			-- (R10 MECHAB1, 1.0.0 line 890: the set's base damage multiplier at its gem level, as CalcOffence 4131 reads
+			-- it, and that level; mecha2.gas_arrow_10_ratio lifts Gas Arrow's to its 1.0 values from PoB's own)
+			local effect = env.player.mainSkill.activeEffect
+			local level = effect and effect.grantedEffectLevel
+			local skillData = env.player.mainSkill.skillData or { }
+			entry.BaseMultiplier = jsonNumber((level and level.baseMultiplier) or skillData.baseMultiplier or 1)
+			entry.GemLevel = effect and effect.level and jsonNumber(effect.level) or nil
 		end
 		-- (MECHB67, RESEARCH63 R63-3: models.bell_ailment_bonus) args.gainAs = { label, percent, types }: the named set's
 		-- AverageDamage once more per type with "percent% of Physical as extra <type>" (PoB's SkillPhysicalDamageGainAs,

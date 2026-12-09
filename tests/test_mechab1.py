@@ -220,3 +220,32 @@ def test_thunderous_impact_hit_hands_the_bridge_the_level_19_constants():
     assert fake.seen[0] == "grantedAttackHit"
     assert fake.seen[1]["mult"] == 4.43 and fake.seen[1]["crit"] == 9
     assert fake.seen[1]["damage"] == {"Physical": [139, 208], "Lightning": [35, 659]}
+
+
+def test_gas_arrow_10_multipliers_meet_the_patch_ends_and_lift_only_from_pobs_own(monkeypatch):
+    """1.0.0 line 890 (mecha2.gas_arrow_10_sets): 273-779% / 307-876% at levels 7-20; x1 where PoB already has them."""
+    from builder.search import mecha2
+
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 7) == pytest.approx(2.73)
+    assert mecha2.gas_arrow_10_multiplier("Explosion", 20) == pytest.approx(8.76)
+    assert 3.07 < mecha2.gas_arrow_10_multiplier("Explosion", 13) < 8.76
+    assert mecha2.gas_arrow_10_multiplier("Arrow", 20) == 0.0
+    sets = [{"label": "Arrow", "TotalDPS": 100.0, "BaseMultiplier": 0.94, "GemLevel": 20},
+            {"label": "Poison Cloud", "TotalDPS": 218.0, "PoisonDPS": 50.0, "BaseMultiplier": 2.18, "GemLevel": 20},
+            {"label": "Explosion", "TotalDPS": 281.0, "IgniteDPS": 10.0, "BaseMultiplier": 2.81, "GemLevel": 20}]
+    out, ratio, notes = mecha2.gas_arrow_10_sets(sets, "Explosion")
+    assert out[0] == sets[0]
+    assert out[1]["TotalDPS"] == pytest.approx(779.0) and out[1]["PoisonDPS"] == pytest.approx(50 * 7.79 / 2.18)
+    assert out[2]["TotalDPS"] == pytest.approx(876.0) and ratio == pytest.approx(8.76 / 2.81) and notes
+    updated = [{**s, "BaseMultiplier": mecha2.gas_arrow_10_multiplier(s["label"], 20) or 0.94} for s in sets]
+    assert mecha2.gas_arrow_10_sets(updated, "Explosion") == (updated, 1.0, [])  # (PoB already 1.0: no double count)
+    assert mecha2.gas_arrow_10_sets([{"label": "Explosion", "TotalDPS": 1.0}], "Explosion")[1] == 1.0  # (no level)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mecha2.gas_arrow_10_sets(sets, "Explosion") == (sets, 1.0, [])
+
+
+def test_gas_arrows_cloud_poison_is_necrotic_under_10_only(monkeypatch):
+    """1.0.0 line 890's Necrotic part is MECH147's: the cloud pool sits outside the Poison limit under 1.0."""
+    from builder.search import models
+
+    assert "AddedGasArrowCloud" in models.NECROTIC_POOLS
