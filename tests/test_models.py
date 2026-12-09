@@ -5028,10 +5028,11 @@ def test_death_storm_strikes_the_builds_own_fallen_skeletons():
     assert models.death_storm([warriors, sacrifice, detonate], detonate, stats)[0] == 0.0
 
 
-def test_shattering_roar_intimidates_for_four_seconds_a_command_on_its_cooldown():
+def test_shattering_roar_intimidates_for_four_seconds_a_command_on_its_cooldown(monkeypatch):
     """MECHB30 (PATCH_CHECK H4-1, 0.5.2's fix): one Command press per 8 s cooldown over the Cooldown Recovery, each
     Intimidating 4 s (scaled by "increased Intimidate Duration"); fallen Brutes take presses off as Death Storm's do; the
     other Brutes' cooldowns are only in the note (UNVERIFIED); no Brutes: 0."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     brutes = models.Skill("Skeletal Brute Minion", group=3, cooldown_recovery=1.0,
                           summon={"limit": 2, "persistent": True, "undead": True, "skeleton": True, "reviveBase": 12})
     spark = models.Skill("Spark", group=1, spell=True)
@@ -5053,10 +5054,11 @@ def test_shattering_roar_intimidates_for_four_seconds_a_command_on_its_cooldown(
     assert nothing[0] == 0.0 and "no Skeletal Brutes" in nothing[1]
 
 
-def test_puppet_master_stacks_follow_the_builds_own_commands_on_cooldown():
+def test_puppet_master_stacks_follow_the_builds_own_commands_on_cooldown(monkeypatch):
     """MECHB30 (PATCH_CHECK H4-3): stacks = Command uses/s (each Command of the build's minions on its cooldown over the
     Cooldown Recovery) x Surpassing Chance / 100 x 8 s (scaled), capped at 5 + the "+N maximum stacks" lines; each gives
     minions 3% increased Skill Speed (scaled by effect). No chance line, or no mapped Command: nothing (0, a note)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     brutes = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 2, "persistent": True})
     mages = models.Skill("Skeletal Storm Mage Minion", group=4, cooldown_recovery=1.25, summon={"limit": 1, "persistent": True})
     uses, parts = models.command_uses([brutes, mages])
@@ -6392,10 +6394,11 @@ def test_lust_for_sacrifice_counts_with_two_different_offerings_up():
     assert notes[0]["confidence"] == "MEDIUM-LOW" and "Pain Offering with Danse Macabre" in notes[0]["basis"]
 
 
-def test_minion_damage_per_different_command_counts_the_builds_own_commands():
+def test_minion_damage_per_different_command_counts_the_builds_own_commands(monkeypatch):
     """MECHB39 (an UNDERCOUNT before: PoB leaves the Genesis Tree belt line part-parsed, 0): N% increased Minion Damage
     per different Command used in the past 15 s, each of the build's minions' Commands pressed on its cooldown; one
     slower than 15 s counts at 15 / its period; no Command: 0 with a note."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     text = ["10% increased Minion Damage per different Command Skill used in the past 15 seconds"]
     mage = models.Skill("Summon Skeletal Frost Mage", summon={"limit": 2, "duration": 0, "persistent": True})
     brute = models.Skill("Summon Skeletal Brute", summon={"limit": 1, "duration": 0, "persistent": True})

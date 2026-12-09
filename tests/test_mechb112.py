@@ -129,7 +129,8 @@ def _mage(recovery=1.0, press=None):
     return Skill("Skeletal Frost Mage Minion", group=3, summon=summon, cooldown_recovery=recovery)
 
 
-def test_ice_armour_is_up_its_duration_over_its_cooldown():
+def test_ice_armour_is_up_its_duration_over_its_cooldown(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     assert models.ice_armour_share(_mage())[0] == pytest.approx(0.5)
     assert models.ice_armour_share(_mage(recovery=2.0))[0] == pytest.approx(1.0)
     assert models.ice_armour_share(_mage(press=0))[0] == 0.0
@@ -137,7 +138,8 @@ def test_ice_armour_is_up_its_duration_over_its_cooldown():
     assert models.with_taken({}, 0.6)["PhysicalTaken"] == pytest.approx(0.6)
 
 
-def test_ice_armour_covers_the_side_with_most_minions_and_lowers_deaths():
+def test_ice_armour_covers_the_side_with_most_minions_and_lowers_deaths(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     from builder.search.assumptions import iced_kills, ice_armour_stats
     warrior = Skill("Skeletal Warrior Minion", group=1, summon={"limit": 6, "duration": 0, "persistent": True})
     mage = _mage()

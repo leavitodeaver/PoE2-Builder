@@ -539,6 +539,7 @@ def test_937_fire_infusion_is_more(rules10):
 def test_937_the_05_path(rules05):
     assert _storm(False)[0]["type"] == "INC"
 
+
 # ---- 1.0.0 line 1066: Trail of Caltrops also lays Caltrops on each Travel-skill use ----
 
 def test_1066_travel_uses_lay_caltrops(rules10):
@@ -552,6 +553,7 @@ def test_1066_travel_uses_lay_caltrops(rules10):
 
 def test_1066_the_05_path(rules05):
     assert models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0, travel=0.5)[0] == pytest.approx(3 / 4 * 100)
+
 
 # ---- 1.0.0 line 1004: Volcano's Limit +1 at gem level 10, +2 at 20 ----
 
@@ -567,6 +569,7 @@ def test_1004_the_05_path(rules05):
 
     assert models.volcano_limit(Skill("Volcano", 1, gem_level=20)) == 1.0
 
+
 # ---- 1.0.0 line 901: plants made inside Toxic Bloom are Overgrown ----
 
 def test_901_bloom_overgrows_plants(rules10):
@@ -578,3 +581,20 @@ def test_901_bloom_overgrows_plants(rules10):
 def test_901_the_05_path(rules05):
     assert models.overgrown_share([], {}, [], (0.5, "a Bloom"))[0] == 0.0
 
+
+# ---- 1.0.0 lines 984 / 985 / 986: the Skeletons' Command cooldowns (Shattering Roar 3 s, Ice Armour 6 s / 4 s, Gas
+# Arrow 4 s) ----
+
+def test_984_985_986_command_cooldowns(rules10):
+    table = models.command_table()
+    assert dict((n, c) for n, c, _ in table[models.SKELETAL_BRUTE])["Shattering Roar"] == 3.0
+    assert dict((n, c) for n, c, _ in table["Skeletal Frost Mage"]) == {"Ice Bomb": 8.0, "Ice Armour": 6.0}
+    assert dict((n, c) for n, c, _ in table["Skeletal Sniper"])["Gas Arrow"] == 4.0
+    assert models.shattering_roar_cooldown() == 3.0 and models.ice_armour_seconds() == 4.0
+    assert models.sniper_cooldown_scale() == pytest.approx(4 / 6)
+    assert models.COMMANDS["Skeletal Sniper"][0][1] == 6.0  # (the 0.5 table itself untouched)
+
+
+def test_984_985_986_the_05_path(rules05):
+    assert models.command_table() is models.COMMANDS and models.shattering_roar_cooldown() == 8.0
+    assert models.ice_armour_seconds() == 6.0 and models.sniper_cooldown_scale() == 1.0

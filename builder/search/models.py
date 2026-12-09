@@ -2158,7 +2158,7 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
     brutes = number(brute.summon.get("limit")) if brute.summon else 0.0
     if brutes <= 0:
         return 0.0, "your Skeletal Brute skill keeps no Brutes up (0)"
-    every = max(SHATTERING_ROAR_COOLDOWN / (brute.cooldown_recovery or 1.0), SHATTERING_ROAR_CAST)
+    every = max(shattering_roar_cooldown() / (brute.cooldown_recovery or 1.0), SHATTERING_ROAR_CAST)  # (1.0: 3 s, 984)
     duration = SHATTERING_ROAR_SECONDS * duration_scale(list(texts), "Intimidate")
     fallen, _, fall_how = fallen_skeletons(skills, main, stats)
     bones = sum(number(s.summon.get("limit")) for s in skills if s.summon and s.summon.get("persistent")
@@ -2167,7 +2167,7 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
     up = min(1.0, (1.0 - down) * duration / every)
     other = min(1.0, (1.0 - down) * brutes * duration / every)
     return up, (f"Shattering Roar (your Skeletal Brutes' Command: one press every {every:.3g} s, its "
-                f"{SHATTERING_ROAR_COOLDOWN:g} s cooldown over your Cooldown Recovery; a press under the button cap) "
+                f"{shattering_roar_cooldown():g} s cooldown over your Cooldown Recovery; a press under the button cap) "
                 f"Intimidates the boss for {duration:g} s: {up:.0%} of the fight"
                 + (f", {down:.1%} of presses lost to every Brute being fallen ({fall_how})" if down > 0 else "")
                 + (f". If each press Commands another Brute whose cooldown is up (UNVERIFIED), {brutes:g} Brutes give "
@@ -2217,6 +2217,46 @@ COMMANDS = {  # minion skill (a substring of its name): [(Command, cooldown s, c
     # row) carry no cooldown of their own (GrantedEffectsPerLevel Cooldown 0); theirs sit on each minion's own skill.
     "Mist Raven": [("Mirror Breaker", 12.0, 1.0)],
 }
+# 1.0 (R10 MECHBB1; 1.0.0 lines 984 / 985 / 986, UNDERCOUNTS before): Skeletal Brute's Command: Shattering Roar "Cooldown
+# is now 3 seconds (previously 8 seconds)"; Skeletal Frost Mage's "Cooldown on Command: Ice Armour is now 6 seconds
+# (previously 12 seconds), and Ice Armour Duration is now 4 seconds (previously 6 seconds)"; Skeletal Snipers' "Cooldown on
+# Command: Gas Arrow is now 4 seconds (previously 6 seconds)". command_table(): COMMANDS with these (every reader of a
+# Command's cooldown: Puppet Master, Ice Armour, the Commands' presses); shattering_roar_cooldown / ice_armour_seconds;
+# the Sniper's model reads PoB's Cooldown, which holds 0.5's 6 s while POB_DATA_05 (sniper_cooldown_scale). The Brute's
+# "20% more damage in general" and Shattering Roar's higher damage (984) are minion data: PoB's 1.0 data (an UNDERCOUNT
+# until then, named).
+COMMANDS_1_0 = {"Skeletal Sniper": {"Gas Arrow": 4.0}, "Skeletal Frost Mage": {"Ice Armour": 6.0},
+                SKELETAL_BRUTE: {"Shattering Roar": 3.0}}
+ICE_ARMOUR_SECONDS_1_0 = 4.0
+# (R10 MECHBB1) PoB's vendored game data is 0.5's: a 1.0 number that corrects a value PoB READS (not one of our own
+# tables) and has no tell in the data applies only while this is True. Set it False when vendor/PathOfBuilding-PoE2 moves
+# to 1.0 data (one switch; grep POB_DATA_05).
+POB_DATA_05 = True
+
+
+def command_table() -> dict[str, list[tuple[str, float, float]]]:
+    """COMMANDS under the rules in force: 1.0's cooldowns (COMMANDS_1_0) on 1.0's rules."""
+    if not rules10.on():
+        return COMMANDS
+    return {minion: [(name, COMMANDS_1_0.get(minion, {}).get(name, cooldown), cast) for name, cooldown, cast in rows]
+            for minion, rows in COMMANDS.items()}
+
+
+def shattering_roar_cooldown() -> float:
+    """Shattering Roar's cooldown: 8 s (0.5), 3 s (1.0, line 984)."""
+    return COMMANDS_1_0[SKELETAL_BRUTE]["Shattering Roar"] if rules10.on() else SHATTERING_ROAR_COOLDOWN
+
+
+def ice_armour_seconds() -> float:
+    """Ice Armour's duration: 6 s (0.5), 4 s (1.0, line 985)."""
+    return ICE_ARMOUR_SECONDS_1_0 if rules10.on() else ICE_ARMOUR_SECONDS
+
+
+def sniper_cooldown_scale() -> float:
+    """x on PoB's Gas Arrow Command cooldown: 4 / 6 under 1.0 while PoB's data is 0.5's (line 986), else 1."""
+    return COMMANDS_1_0["Skeletal Sniper"]["Gas Arrow"] / SNIPER_COOLDOWN if rules10.on() and POB_DATA_05 else 1.0
+
+
 PUPPET_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% surpassing chance to gain a puppet master stack whenever you use a command "
                            r"skill", re.I)
 PUPPET_MAX = re.compile(r"\+(\d+) maximum stacks? of puppet master", re.I)
@@ -2241,7 +2281,7 @@ def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> 
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
             continue
-        for minion, commands in COMMANDS.items():
+        for minion, commands in command_table().items():
             if minion not in skill.name or minion in seen:
                 continue
             seen.add(minion)
@@ -2404,7 +2444,7 @@ def different_commands_model(skills: list[Skill], texts: list[str],
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
             continue
-        for minion, commands in COMMANDS.items():
+        for minion, commands in command_table().items():
             if minion not in skill.name or minion in seen:
                 continue
             seen.add(minion)
@@ -20232,7 +20272,8 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
     if hit <= 0 and number(cloud.get("PoisonDPS")) <= 0:
         return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW",
                           "basis": "PoB gave no hit or Poison for the Skeletal Sniper with Gas Arrow chosen: not counted (0)"}]
-    every = max(number(impact.get("Cooldown")) or SNIPER_COOLDOWN, SNIPER_COMMAND_CAST)
+    every = max((number(impact.get("Cooldown")) or SNIPER_COOLDOWN) * sniper_cooldown_scale(),  # (1.0: 4 s, 986)
+                SNIPER_COMMAND_CAST)
     life = (number(cloud.get("Duration")) or SNIPER_CLOUD_SECONDS) + SNIPER_CLOUD_SECONDS * max(duration_inc, 0.0) / 100
     open_share = min(1.0, max(0.0, explode))
     share = 0.0 if no_trigger else open_share
@@ -32103,7 +32144,7 @@ def varashta_blessing_model(main_gems: set[str], main: Skill | None, skills: lis
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
             continue
-        for minion, commands in COMMANDS.items():
+        for minion, commands in command_table().items():
             if minion in skill.name and minion not in seen:
                 seen.add(minion)
                 others += [(n, cd / (skill.cooldown_recovery or 1.0), cast) for n, cd, cast in commands]
@@ -48400,12 +48441,13 @@ _TAKEN_KINDS = ("Physical", "Fire", "Cold", "Lightning", "Chaos")
 
 def ice_armour_share(mage: Skill) -> tuple[float, str]:
     """(MECHB112, the note above) (the share of the fight Ice Armour is up, how) from Skeletal Frost Mage skill `mage`."""
-    cooldown, cast = next(((c, t) for n, c, t in COMMANDS.get(ICE_ARMOUR[0], []) if n == ICE_ARMOUR[1]), (12.0, 1.0))
+    cooldown, cast = next(((c, t) for n, c, t in command_table().get(ICE_ARMOUR[0], []) if n == ICE_ARMOUR[1]),
+                          (12.0, 1.0))
     every = command_every(mage, cooldown, cast)
     if every == math.inf or every <= 0:
         return 0.0, "Ice Armour: not pressed (a chosen press rate of 0)"
-    share = min(ICE_ARMOUR_SECONDS / every, 1.0)
-    return share, (f"Ice Armour (Skeletal Frost Mage's Command, every {every:.2f} s, {ICE_ARMOUR_SECONDS:g} s): hits "
+    share = min(ice_armour_seconds() / every, 1.0)  # (R10 MECHBB1: 1.0's 4 s, line 985)
+    return share, (f"Ice Armour (Skeletal Frost Mage's Command, every {every:.2f} s, {ice_armour_seconds():g} s): hits "
                    f"x{ICE_ARMOUR_TAKEN:g} {share:.0%} of the fight")
 
 

@@ -2759,8 +2759,8 @@ def reaver_enraged(found: list[models.Skill], copy: tuple, regen_share: float
         (s for s in found if s.name == copy[0]), None)
     if skill is None:
         return None
-    cooldown, cast = next(((c, t) for n, c, t in models.COMMANDS.get(models.REAVER, []) if n == models.REAVER_ENRAGE[1]),
-                          (4.0, 1.0))
+    cooldown, cast = next(((c, t) for n, c, t in models.command_table().get(models.REAVER, [])
+                           if n == models.REAVER_ENRAGE[1]), (4.0, 1.0))
     every = models.command_every(skill, cooldown, cast)
     if every == math.inf or every <= 0:
         return None

@@ -29,10 +29,11 @@ CLOUD = {"PoisonDPS": 9000.0, "PoisonStackPotential": 0.9, "PoisonStacksMax": 1,
 BLAST = {"AverageDamage": 150000.0}
 
 
-def test_the_snipers_gas_arrow_adds_its_hit_and_one_held_poison_a_command_at_its_cooldown():
+def test_the_snipers_gas_arrow_adds_its_hit_and_one_held_poison_a_command_at_its_cooldown(monkeypatch):
     """One arrow a press at its cooldown; the cloud keeps the Sniper's one Poison on the boss (PoB's one-Poison DPS =
     PoisonDPS / its stack potential); Persistent Ground II / III stops the explosions (a row shows them) and adds 50% of
     the 8 s base to the cloud; a minion main loses no time; the Sniper's own counted attack pays for the arrow's action."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     dps, mods, notes = models.sniper_gas_arrow_model(IMPACT, CLOUD, BLAST, 1.0, "test", True, 50.0, 0.0, 0.0)
     one = 9000.0 / 0.9
     assert dps == pytest.approx(30000.0 / 3.0 + one)
