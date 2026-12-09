@@ -478,6 +478,25 @@ def scout_real_on() -> bool:
     return os.environ.get(SCOUT_REAL_SWITCH, "1") != "0"
 
 
+# (SEARCH70; BUILDTEST1's bt02 (Living Lightning II and Lightning Penetration on a no-Lightning Ice Nova) and COV80's bt3
+# (Living Lightning II 0 on Frost Darts) via the manager 9 Dec 08:56: "rank on the corrected number, never keep a 0-score
+# support when a scoring one exists") PoB's what-if counts Living Lightning's 1,533.8 entry that our models replace with 0
+# after a resolve, so it ranks first; its real trial then reads 0, and supports_round KEPT a move that was "not worse",
+# so a 0 filled an empty socket and the next round's failed memory (keyed by the group) was gone. With this switch a real
+# trial into an EMPTY socket must gain (> EPSILON) to be kept: a 0 is a lost trial (remembered in `failed`) and the round
+# goes on to its next move; a swap of a held support keeps the old rule (a tie may stay). And finalize's fill
+# (fill_open) first takes out each support worth nothing (the group scores no lower without it: a dead support) and
+# fills its socket from real trials; it goes back only if nothing scores higher; its fill tries past the what-if's best
+# FILL_TRIALS while each batch finds nothing and time is left (up to FILL_MAX_TRIALS). "0" = the old rules
+SUPPORT_STRICT_SWITCH = "POE2_SEARCH_SUPPORT_STRICT"
+FILL_MAX_TRIALS = 12  # real trials one open socket may take in finalize's fill, in batches of its FILL_TRIALS (search effort, LOW)
+
+
+def support_strict_on() -> bool:
+    """(SEARCH70) Read at call time; "0" = the old rules (a tie kept in an empty socket, no dead-support pass)."""
+    return os.environ.get(SUPPORT_STRICT_SWITCH, "1") != "0"
+
+
 # The item-granted skills a probe found the build's score uses beyond the main skill, Full DPS and chosen press rates
 # (Search.fit_buttons sets it on the build: e.g. a staff's Unleash Empowering the main spell, a Sigil of Power): pressed
 # skills, so buttons (THE USER, 14 Nov: "Count it if used"; AUDIT32 A32-1)
@@ -1017,6 +1036,7 @@ class Gems:
         if tally is not None:
             self.census["no_repeat"] = tally
         order = list(tries)
+        strict = support_strict_on()
         base = None  # (SUPPORT_REST: the build before the trials, at rest, the keep / revert's baseline)
         for _ in range(min(trials, len(order))):
             if repeat is not None:  # (SPEED9) the families that lost at this state go last, before each trial
@@ -1036,7 +1056,9 @@ class Gems:
             self.commit(index, self.with_move(names, move), group)
             if self.resting() and not meta:
                 self.trial_score("support keep")
-            if not build.worse(base):
+            # (SEARCH70, SUPPORT_STRICT) a support put into an empty socket must gain: a 0 there is a dead support
+            empty_tie = (strict and move[0] > len(names) and not build.score > base + EPSILON)
+            if not build.worse(base) and not empty_tie:
                 if tally is not None and build.score > base + EPSILON:
                     tally["gains"] += 1
                     tally["first_gain"] = tally["first_gain"] or tally["trials"]
@@ -1436,9 +1458,10 @@ class Gems:
     def _spirit_short(self) -> bool:
         return any(label == "Spirit" for label, _, _ in self.build.objective.deficits(self.build.stats))
 
-    def fill_open(self, deadline: float, kinds: tuple[str, ...] | None = None) -> bool:
+    def fill_open(self, deadline: float, kinds: tuple[str, ...] | None = None, unseen: bool = False) -> bool:
         """(SEARCH34) Real trials for every open socket of the groups of `kinds` (FILL_KINDS; comment at FILL_TRIALS).
-        Records, per group, what was tried and why a socket stays empty (self.fill_log, read by open_sockets)."""
+        Records, per group, what was tried and why a socket stays empty (self.fill_log, read by open_sockets).
+        (SEARCH70) `unseen`: only the groups whose gems as they stand the fill hasn't seen (a later step changed them)."""
         build = self.build
         improved = False
         kinds = fill_kinds() if kinds is None else kinds
@@ -1449,9 +1472,12 @@ class Gems:
             if group is None or not group["enabled"]:
                 continue
             index = group["index"]
+            if unseen and (index, tuple(g["name"] for g in group["gems"])) in self.fill_log:
+                continue
             entry: dict = {"kind": kind, "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": []}
             # (the group without each support it holds first, while its sockets are still open: filled first, a group
             # holding Uhtred's Augury would keep it with four others, its levels gone)
+            improved |= self._fill_dead(index, meta, kind, entry, deadline)  # (SEARCH70: dead supports out first)
             improved |= self._fill_without_each(index, meta, entry, deadline)
             improved |= self._fill_sockets(index, meta, kind, entry, deadline)
             group = next(g for g in build.groups() if g["index"] == index)
@@ -1480,14 +1506,21 @@ class Gems:
             if not options:
                 break
             scored = build.gem_deltas([{"group": index, "slot": len(names) + 1, "gem": c} for c in options])
-            ranked = [c for _, c in sorted(zip((s for s, _ in scored), options), key=lambda x: -x[0])][:trials]
+            # (SEARCH70, SUPPORT_STRICT) the whole what-if order: past its best `trials`, further batches while none of
+            # the tried scores higher and time is left, up to FILL_MAX_TRIALS (the what-if over-reads a support our
+            # models zero, Living Lightning's PoB entry: its best few can all be dead)
+            cap = max(trials, FILL_MAX_TRIALS) if support_strict_on() else trials
+            ranked = [c for _, c in sorted(zip((s for s, _ in scored), options), key=lambda x: -x[0])][:cap]
             if kind == "side":
-                ranked = self._side_ranked(options, scored, trials)
+                ranked = self._side_ranked(options, scored, cap)
+            entry["legal"] = len(options)
             before, snap = build.score, build.snapshot()
             dps_before = build.objective.dps(build.stats)
             short_before = self._spirit_short()
             best, best_score = None, before
             for i, c in enumerate(ranked):
+                if i > 0 and i % trials == 0 and best is not None:
+                    break  # (a batch found a gain: the next batch isn't needed)
                 if clock.now() > deadline:
                     entry["cut"] = True
                     entry["untried"] = ranked[i:]
@@ -1515,6 +1548,74 @@ class Gems:
             if self.checkpoint is not None:
                 self.checkpoint()
         return improved
+
+    def _fill_dead(self, index: int, meta: bool, kind: str, entry: dict, deadline: float) -> bool:
+        """(SEARCH70, SUPPORT_STRICT) Each support the group holds (not a required one) taken out for real: when the
+        group scores no lower without it (a dead support: Living Lightning II on a skill with no Lightning hit), its
+        socket is filled by _fill_sockets' real trials. A fill that scores higher is kept; a removal that scores higher
+        on its own is kept too (the support cost score); else the dead support goes back, named in entry["dead"] with
+        what was tried (dead_support_rows). The build is whole on return."""
+        if not support_strict_on():
+            return False
+        build = self.build
+        group = next(g for g in build.groups() if g["index"] == index)
+        names, first, _ = self.socket_use(group, meta)
+        required = set() if meta else self.required_supports
+        improved = False
+        for out in [n for n in names[first:] if n not in required]:
+            if clock.now() > deadline:
+                entry["cut"] = True
+                break
+            group = next(g for g in build.groups() if g["index"] == index)
+            names = [g["name"] for g in group["gems"]]
+            if out not in names:
+                continue
+            before, snap = build.score, build.snapshot()
+            self.commit(index, [n for n in names if n != out], group)
+            if build.score < before - EPSILON:
+                build.restore(snap)  # (it pays: stays)
+                continue
+            alone = build.score
+            sub: dict = {"kind": kind, "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": []}
+            self._fill_sockets(index, meta, kind, sub, deadline)
+            if build.score > before + EPSILON:
+                held = next(g for g in build.groups() if g["index"] == index)
+                entry.setdefault("dead", {})[out] = {
+                    "replaced": [g["name"] for g in held["gems"] if g["support"] and g["name"] not in names]
+                    or (["(left empty: the group scores higher without it)"] if alone > before + EPSILON else []),
+                    "tried": sub["tried"]}
+                improved = True
+                if self.checkpoint is not None:
+                    self.checkpoint()
+                continue
+            build.restore(snap)
+            entry.setdefault("dead", {})[out] = {"replaced": [], "tried": sub["tried"], "cut": sub["cut"]}
+        return improved
+
+    def dead_support_rows(self) -> list[dict]:
+        """(SEARCH70) The play guide's WARNING row for each support the fill found worth nothing that stayed (nothing
+        legal it tried scored higher): its socket is held by a support that adds no score."""
+        from builder.search import play_guide
+
+        rows = []
+        for (index, gems), entry in self.fill_log.items():
+            group = next((g for g in self.build.groups() if g["index"] == index), None)
+            if group is None or tuple(g["name"] for g in group["gems"]) != gems:
+                continue  # (a later step changed the group: the reading is not the delivered one's)
+            for name, dead in (entry.get("dead") or {}).items():
+                if dead.get("replaced") or name not in gems:
+                    continue
+                tried = sorted(dead["tried"].items(), key=lambda x: -x[1])
+                rows.append({"var": f"dead_support:{index}:{name}",
+                             "label": f"{gems[0]}: {name} adds nothing (WARNING)", "kind": play_guide.BUILD,
+                             "counted": False,
+                             "play": f"the build scores no lower without {name}; "
+                                     + (f"none of the {len(tried)} supports tried in its socket scored higher: "
+                                        + ", ".join(f"{n} {v:+.1%}" for n, v in tried) + " DPS" if tried else
+                                        "no other legal support was left to try")
+                                     + (" (the fill's time ran out)" if dead.get("cut") else "")
+                                     + ". Any support you own that the search couldn't price or offer is worth trying here"})
+        return rows
 
     def _side_ranked(self, options: list[str], scored: list[tuple[float, dict]], trials: int) -> list[str]:
         """(SEARCH40; SIDE_FILL_SWITCH) A side group's real trials: its what-ifs mostly read 0 (probe POE2T7507 on 2b75d:
@@ -1685,8 +1786,12 @@ class Gems:
                                    "left after the build's other Spirit skills")
                 tried = sorted(entry["tried"].items(), key=lambda x: -x[1])
                 if tried:
-                    reasons.append("no legal support helps: tried " + ", ".join(f"{n} {v:+.1%}" for n, v in tried)
-                                   + " DPS (each scored lower than empty)")
+                    # (SEARCH70; COV80 (h): "no legal support helps" was said after the what-if's best 4 of many)
+                    legal = entry.get("legal")
+                    reasons.append(f"none of the {len(tried)} supports tried"
+                                   + (f" (the what-if's best of {legal} legal)" if legal and legal > len(tried) else "")
+                                   + " scored higher than empty: " + ", ".join(f"{n} {v:+.1%}" for n, v in tried)
+                                   + " DPS")
                 elif not entry["cut"]:
                     reasons.append("no legal support left to try (offered, allowed, priced, usable, affordable, no clash)")
                 if entry["cut"]:

@@ -255,6 +255,7 @@ COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
 COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
 COMMAND_REST_PASSES = 6
 
+LATE_FILL_SECONDS = 30.0  # (SEARCH70) finalize's late fill of the groups changed after its fill (a time budget, LOW)
 # (SEARCH70; COV80's bt2 (g), 1.0: finalize's 'press rates' step left the build at the NO-DAMAGE score, timing gain
 # -1,000,006.7, won back only by the supports sweep after it) press_round's bypass, upkeep and press_fit_trim settles can
 # drop the score and nothing put it back. With this switch the round snapshots its start (after press_sync's correction)
@@ -6187,6 +6188,17 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         search.weigh_uptimes()
         trace.append(["infused", round(build.score, 4)])
 
+    # (SEARCH70; COV80's bt1 (c): the item-granted Lightning Bolt delivered with 5 empty sockets, "not tried as delivered
+    # (finalize's fill never saw the group in this state)") the groups a step after the fill changed (weapon-set rules,
+    # complements, presses, granted presses, fillers) get the fill now, LATE_FILL_SECONDS at most; the finish passes below
+    # rest the result. POE2_SEARCH_LATE_FILL=0 = the old finalize
+    if os.environ.get("POE2_SEARCH_LATE_FILL", "1") != "0":
+        try:
+            if search.step("late fill", lambda d: search.gems.fill_open(d, unseen=True), clock.now() + LATE_FILL_SECONDS):
+                trace.append(["late fill", round(build.score, 4)])
+        except Cancelled:
+            pass
+
     def finished_pass() -> None:  # (SEARCH45: the finished-state scoring steps again, as gate4._score_finished's pass)
         for _ in range(DISTANCE_SETTLES):
             if not search.settle():
@@ -6223,6 +6235,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     play += search.gear.filler_rows()  # (and each filler: no item raised the score in its slot)
     open_sockets = search.gems.open_sockets()  # (SEARCH34: each open support socket and why, a warning)
     play += search.gems.open_socket_rows(open_sockets)
+    play += search.gems.dead_support_rows()  # (SEARCH70: a support worth nothing that stayed, a warning)
     facts = build.call("facts", fields=RESULT_FIELDS)
     facts = replaced_cost_warnings(facts, getattr(build, "cost_pools_replaced", None))
     xml = build.call("exportXml")["xml"]
