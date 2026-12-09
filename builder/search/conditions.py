@@ -12111,7 +12111,8 @@ def flammability_reach(sources: list[tuple[str, float, float]], window: float = 
 
 def no_hit_ignite(stats: dict, damage: float | None, window: float) -> tuple[float, str]:
     """(share of its time a no-Hit Ignite source can Ignite the boss, how): the build's Flammability plus the source's
-    own applications every NO_HIT_TICK for `window` s (at most the stacks' 8 s) reaching 50%."""
+    own applications every NO_HIT_TICK for `window` s (at most the stacks' 8 s) reaching 50%. A threshold, no roll
+    (checked: RESEARCH102 R102-34, HIGH, KeywordPopups Flammability)."""
     own = as_though_flammability(damage, stats)
     found = flammability_sources(stats)
     span = min(window, FLAMMABILITY_SECONDS)
