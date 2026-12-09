@@ -213,7 +213,8 @@ def test_inexorable_critical_off_the_main_skill_sets_nothing():
     (0.1, None, 0.5),     # every 10 s: one stack half the time (GEM15's case; both rules agree)
     (3.0, None, None),    # spammed: the climb takes 3.3 s, then 10
 ])
-def test_corrupting_crys_stacks_follow_the_warcrys_use_rate(speed, press, stacks):
+def test_corrupting_crys_stacks_follow_the_warcrys_use_rate(speed, press, stacks, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     from builder.search import bosses, conditions
 
     spark, cry, cc = Skill("Spark", 1, spell=True), Skill("Infernal Cry", 2), Skill("Corrupted Cry", 2, triggered=True)

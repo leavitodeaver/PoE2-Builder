@@ -8175,6 +8175,90 @@ CORRUPTED_CRY = "Corrupted Cry"
 CRY_MULTIPLIER = "Multiplier:CorruptingCryStageAfterFirst"
 CRY_ENTRY = "model-gem10-corrupting-cry-stacks"
 CRY_SECONDS, CRY_MAX = 5.0, 10.0
+# (R10 MECH146, 1.0.0 lines 544 + 1217) Corrupted Blood under 1.0 (544, HIGH: the note's own rules): "a debuff that causes
+# additional Life Loss when taking damage. By default, a player or monster can only have Corrupted Blood inflicted on them
+# up to half their maximum Life. Losing Life due to taking damage removes an equal amount of Corrupted Blood to double the
+# amount of Life lost. If the damage causes more Life Loss than the amount of Corrupted Blood that can be removed, the
+# excess is not doubled. Excess Life Recovery will harmlessly remove Corrupted Blood. Hits that inflict Corrupted Blood
+# cannot also remove Corrupted Blood." So it deals no damage itself: it is a pool on the boss (at most half its Life)
+# that doubles the boss's Life loss while it lasts. corrupted_blood_extra: over the fight, the shield phase (the boss's
+# Energy Shield first: no Life lost, so nothing removed; the pool banks up to half its Life, MEDIUM: "Losing Life" read
+# literally, Energy Shield loss doesn't remove it), then the Life phase: Life lost at the build's DPS plus the pool
+# removed (2 x DPS while the pool lasts, DPS + the inflict rate once it is empty); bosses don't regenerate (no Life
+# Recovery removes it). Its gain is the pool / the shorter fight minus the DPS, as added DPS. The hits that inflict it
+# can't remove it: a warcry's own hit is left in (small; MEDIUM). Corrupting Cry (1217): "Inflicts 21-1033 Corrupted
+# Blood (scaling with parent gem level). It now also has Inflicts 50% more Corrupted Blood on Unique enemies": per
+# warcry, at the warcry's gem level (1-20; between the ends geometric, provisional until the 11 Dec game files; one table,
+# CRY_BLOOD_10), x1.5 on a Unique boss; PoB's 0.5 Corrupted Blood damage over time on Corrupted Cry is zeroed under 1.0.
+# Not yet under 1.0 (WAITS-1.0-DATA, the 0.5 reading kept, said): Twisted Pact's, Bloodbarrier's and the other
+# Corrupted Blood sources' 1.0 amounts (the notes give none).
+CRY_BLOOD_10 = ((1, 21.0), (20, 1033.0))  # (1.0.0 line 1217's ends; geometric between them: provisional)
+CRY_BLOOD_UNIQUE_10 = 1.5  # ("Inflicts 50% more Corrupted Blood on Unique enemies")
+CRY_LEVELS = "_cry_levels"  # (R10 MECH146) {Corrupted Cry's group: its warcry's gem level} (assumptions.cry_levels)
+
+
+def cry_blood_10(level: float) -> float:
+    """(R10 MECH146) Corrupted Blood a Corrupting Cry warcry inflicts under 1.0 at the warcry's gem `level` (before the
+    Unique multiplier; see the note above)."""
+    (lo, at_lo), (hi, at_hi) = CRY_BLOOD_10
+    level = min(max(level, lo), hi)
+    return at_lo * (at_hi / at_lo) ** ((level - lo) / (hi - lo))
+
+
+def corrupted_blood_extra(inflict: float, dps: float, life: float, shield: float) -> tuple[float, str]:
+    """(R10 MECH146) (added DPS over the boss's whole pool, how) from `inflict` Corrupted Blood a second on a boss of
+    `life` Life and `shield` Energy Shield hit at `dps` (the note above)."""
+    if inflict <= 0 or dps <= 0 or life <= 0:
+        return 0.0, "no Corrupted Blood inflicted or no damage: 0"
+    cap = life / 2
+    t_shield = shield / dps
+    bank = min(inflict * t_shield, cap)
+    if inflict >= dps:  # (the pool never runs dry: every point of Life lost is doubled)
+        t_life = life / (2 * dps)
+    else:
+        t_full = bank / (dps - inflict)  # (the banked pool drains at what the damage removes minus what is inflicted)
+        if 2 * dps * t_full >= life:
+            t_life = life / (2 * dps)
+        else:
+            t_life = t_full + (life - 2 * dps * t_full) / (dps + inflict)
+    fight = t_shield + t_life
+    extra = (life + shield) / fight - dps
+    return extra, (f"{inflict:,.0f} Corrupted Blood a second against {dps:,.0f} DPS on {life:,.0f} Life"
+                   + (f" + {shield:,.0f} Energy Shield (it banks {bank:,.0f} while the shield goes, at most half the "
+                      f"Life)" if shield > 0 else "") + f": the fight {t_shield + life / dps:.1f} s -> {fight:.1f} s")
+
+
+def corrupting_cry_10(skills: list[Skill], stats: dict, main: Skill | None, groups: dict) -> tuple[list[dict], list[dict]]:
+    """(R10 MECH146) Corrupting Cry under 1.0 (CRY_BLOOD_10's note): its Corrupted Blood a second from each Corrupted Cry
+    group's warcries, as added DPS through corrupted_blood_extra; Corrupted Cry's own 0.5 damage zeroed."""
+    from builder.search import conditions as conditions_mod
+
+    cries = sorted({s.group for s in skills if s.name == CORRUPTED_CRY and s.group is not None})
+    levels = stats.get(CRY_LEVELS) or {}
+    inflict, parts = 0.0, []
+    boss = bosses.of(stats)
+    unique = CRY_BLOOD_UNIQUE_10  # (every boss preset is a Unique)
+    for index in cries:
+        if main is not None and main.group == index:
+            r = number(stats.get("Speed"))
+        else:
+            row = groups.get(index) or {}
+            press = row.get("_press")
+            r = number(row.get("speed")) * number(press if press is not None else 1.0)
+        level = number(levels.get(index)) or 20.0
+        each = cry_blood_10(level) * unique
+        inflict += max(r, 0.0) * each
+        parts.append(f"{max(r, 0.0):.3g} warcries/s x {each:,.0f} (level {level:g}"
+                     + ("" if levels.get(index) else ", not read: 20 taken") + ", x1.5 on a Unique)")
+    zero = [raw_mod(CRY_MULTIPLIER, "OVERRIDE", 0), raw_mod("Damage", "MORE", -100, CORRUPTED_CRY)]
+    pool = conditions_mod.boss_pool(boss.name)
+    share = bosses.life_share_of_pool(boss.name)
+    extra, how = corrupted_blood_extra(inflict, number(stats.get("FullDPS")), pool * share, pool * (1 - share))
+    note = {"label": "Corrupting Cry: Corrupted Blood doubles the boss's Life loss (1.0)*",
+            "value": f"+{extra:,.0f} DPS", "confidence": "MEDIUM", "entry": CRY_ENTRY,
+            "basis": (f"1.0.0 lines 544 / 1217: {'; '.join(parts)}; {how} (per-level values between 21 and 1,033: "
+                      "geometric, provisional until the 11 Dec game files; no damage of its own)")}
+    return zero + ([added_input("CorruptedBlood", extra)] if extra > 0 else []), [note]
 
 
 def corrupting_cry_model(skills: list[Skill], stats: dict, main: Skill | None, groups: dict,
@@ -8186,6 +8270,8 @@ def corrupting_cry_model(skills: list[Skill], stats: dict, main: Skill | None, g
     cries = sorted({s.group for s in skills if s.name == CORRUPTED_CRY and s.group is not None})
     if not cries:
         return [], []
+    if rules10.on():  # (R10 MECH146, 1.0.0 lines 544 / 1217: Corrupted Blood reworked; CRY_BLOOD_10's note)
+        return corrupting_cry_10(skills, stats, main, groups)
     rate, parts = 0.0, []
     for index in cries:
         if main is not None and main.group == index:
@@ -48190,12 +48276,29 @@ HERALD_OF_BLOOD = "Herald of Blood"
 HERALD_AGGRAVATE_STAT = "skill_herald_of_blood_explosion_aggravate_bleeding_chance_%"
 HERALD_AGGRAVATE_ENTRY = "model-jewel16-herald-of-blood-aggravate"
 HERALD_EXPLOSION_METRES = 1.5  # (Explosion set: active_skill_base_area_of_effect_radius 15)
+# (R10 MECH146, 1.0.0 line 1060; an OVERCOUNT under 1.0, and an UNDERCOUNT) "Herald of Blood: No longer destroys the
+# corpses of enemies it causes to explode. Now grants 10-29% increased Magnitude of Bleeding you Inflict at gem levels
+# 4-20, and no longer grants 43-59% Chance to Aggravate Bleeding." Under 1.0: herald_aggravate_cycle gives no Aggravate,
+# and while Herald of Blood is active the build's Bleeds have herald_bleed_magnitude(level)% increased Magnitude. The
+# levels between 4 and 20 aren't in the note: linear between its ends (provisional until the 11 Dec game files; one
+# table, HERALD_BLEED_MAGNITUDE_10, to replace); below 4 the note's 10% (provisional). The corpses it now leaves feed
+# corpse skills in packs only (no killable adds' corpses are read on a lone boss here: not counted).
+HERALD_BLEED_MAGNITUDE_10 = ((4, 10.0), (20, 29.0))  # (1.0.0 line 1060's ends; provisional between them)
+
+
+def herald_bleed_magnitude(level: float) -> float:
+    """(R10 MECH146) Herald of Blood's 1.0 increased Magnitude of Bleeding (%) at gem `level` (see the note above)."""
+    (lo, at_lo), (hi, at_hi) = HERALD_BLEED_MAGNITUDE_10
+    level = min(max(level, lo), hi)
+    return at_lo + (at_hi - at_lo) * (level - lo) / (hi - lo)
 
 
 def herald_aggravate_cycle(boss: str, chance_pct: float, reach: float,
                            forbidden: set[str] = frozenset()) -> tuple[tuple | None, str]:
     """(JEWEL16) (an aggravate_model cycle (name, period, 0, 0, at_start, why) for Herald of Blood's explosions on add kills
     near the boss, or None; how) (see above). `reach`: metres from the boss's centre an add's explosion still Hits it."""
+    if rules10.on():  # (R10 MECH146, 1.0.0 line 1060: "no longer grants 43-59% Chance to Aggravate Bleeding")
+        return None, "Herald of Blood no longer Aggravates Bleeding (1.0.0 line 1060): 0"
     if HERALD_AGGRAVATE_ENTRY in forbidden:
         return None, "Herald of Blood's Aggravate: forbidden by the request"
     chance = min(max(chance_pct, 0.0), 100.0) / 100.0

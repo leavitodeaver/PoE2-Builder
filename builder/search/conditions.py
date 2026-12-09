@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from builder import wording10
+from builder import rules10
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search.context import gem_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
@@ -901,6 +902,18 @@ BLIND_LINE = re.compile(r"\bblind", re.I)
 # minions probably carry a Blind support of their group, "Supports any skill that Hits enemies"; still 0 here: no rate
 # of their zaps is read, so no row can be worked out from the build; never a flat rate.)
 BLIND_HIT_STATS = ("global_chance_to_blind_on_hit_%", "attacks_chance_to_blind_on_hit_%")
+# (R10 MECH146, 1.0.0 lines 1188 + 1189; an OVERCOUNT under 1.0) "Blind I: Has been renamed to Surprise Attack, and now
+# grants Supported Skills Blind full life Enemies on Hit (previously Supported Skills Blind Enemies on Hit)." and "Blind II:
+# Has been renamed to Blinding Potency. It no longer has Supported Skills Blind Enemies on Hit, and now has Blind inflicted
+# with Supported Skills has 40% Increased Effect". So under 1.0 neither support Blinds on every hit: their
+# global_chance_to_blind_on_hit_% is dropped from the supports' stats (checked: every GrantedEffectStatSets /
+# PerLevel set of 26650308 with any "blind" stat id: among supports only SupportBlindPlayer / SupportBlindPlayerTwo carry
+# it; Twister, Flash Grenade, Black Powder Blitz keep their own as skill stats; second source: the two notes above). A
+# Unique boss is on Full Life only until the fight's first hit, so Surprise Attack Blinds once: the opening hit, when the
+# player opens with the supported skill (a play), for the Blind's duration of the fight (DEBUFF_DURATION x the Blind
+# Duration lines over the fight's length: the boss's pool / Full DPS). Blinding Potency's 40% Blind Effect changes no
+# Blinded share (Blind's own effect on the boss isn't modelled: defence, not DPS).
+SURPRISE_ATTACK = ("Blind I", "Surprise Attack")
 # PALM_BLIND (MECH113; AUDIT39 A39-16, an UNDERCOUNT): Staggering Palm's quality is attacks_chance_to_blind_on_hit_% 2% a
 # point (GrantedEffectQualityStats, 26650308) on its second granted effect StaggeringPalmProjectilePlayer (PoB's hidden
 # "Projectile" skill in the Palm's group, Gems.lua additionalGrantedEffectId1). The reader found the stat by stat (probe
@@ -1568,6 +1581,41 @@ def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
 # side skills' Heavy Stuns aren't rated: they share the boss's one stun bar, SIDE_BREAK_SKIP).
 ENDURANCE_SUPPORTS = {"Enduring Impact I": ("stun", 1.0), "Enduring Impact II": ("stun", 3.0),
                       "Armour Break II": ("break", 0.15), "Armour Break III": ("break", 0.20)}
+# (R10 MECH146, 1.0.0 lines 1174 + 1195; an OVERCOUNT under 1.0) "Armour Break I, II, III: Can no longer be obtained.
+# Existing gems now grant the same benefit as Break Endurance, and now have the same family as Break Endurance." and
+# "Break Endurance: Has been re-enabled. It now grants 10% Surpassing Chance to gain an Endurance Charge per Power of
+# enemies Fully Armour Broken by Supported Skills." So under 1.0 the three Armour Break supports and Break Endurance
+# give 10% x the boss's Power ("Unique monsters always have 20 Power": KeywordPopups Power; models.BOSS_POWER) = a
+# Surpassing 200%: 2 Endurance Charges a Full Break (KeywordPopups SurpassChance: once per 100%), and the Armour Break
+# supports no longer Break Armour (their armour_break_physical_damage_%_dealt_as_armour_break is dropped from the
+# supports' stats: gone_break_supports). (checked: every GrantedEffectStatSets row of 26650308 holding any of the 28
+# armour_break-by-damage stat ids: among SUPPORTS only SupportArmourBreakPlayer / Two / Three carry that stat; Corrosion,
+# Mark for Death, Brittle Armour, Rending Apex, Styrn's Ferocity, Uul-Netol's Embrace, Tumult, Outmaneuver carry their own
+# stats and keep them; second source: 1.0.0 line 1174's own list I, II, III.) The 1.0 gem description isn't known
+# before the 11 Dec export: ENDURANCE_SUPPORT_TEXT keeps 0.5's text (WAITS-1.0-DATA).
+ENDURANCE_PER_FULL_BREAK_10 = 0.10 * models.BOSS_POWER  # (Surpassing: 2 charges a Full Break of a Unique boss)
+BREAK_ENDURANCE_10 = ("Armour Break I", "Armour Break II", "Armour Break III", "Break Endurance")
+ARMOUR_BREAK_SUPPORT_STAT = "armour_break_physical_damage_%_dealt_as_armour_break"
+
+
+def endurance_supports() -> dict[str, tuple[str, float]]:
+    """(R10 MECH146) ENDURANCE_SUPPORTS under the rules in force: under 1.0 the Armour Break supports and Break Endurance
+    give ENDURANCE_PER_FULL_BREAK_10 charges a Full Break (see the note above)."""
+    if not rules10.on():
+        return ENDURANCE_SUPPORTS
+    return {**{k: v for k, v in ENDURANCE_SUPPORTS.items() if v[0] != "break"},
+            **{name: ("break", ENDURANCE_PER_FULL_BREAK_10) for name in BREAK_ENDURANCE_10}}
+
+
+def gone_break_supports(skills: list[dict]) -> list[dict]:
+    """(R10 MECH146) bridge activeSkills entries without the Armour Break supports' Break stat under 1.0 (see above)."""
+    if rules10.on():
+        for skill in skills:
+            if isinstance(skill.get("supportStats"), dict):
+                skill["supportStats"].pop(ARMOUR_BREAK_SUPPORT_STAT, None)
+    return skills
+
+
 ENDURANCE_SUPPORT_TEXT = wording10.with_target_keys({
     "Supports any skill that Hits enemies, giving it a chance to gain an Endurance Charge when causing a Heavy Stun.":
         "stun",
@@ -6555,12 +6603,29 @@ EVIDENCE_FIELDS.extend(f for f in (f"{h}.{t}{k}Average" for h in ("MainHand", "O
 # X% less attack speed") is NOT here: PoB doesn't double them, the reading waits on THE USER's in-game
 # check (the manager 29 Nov 05:05).
 DUAL_WIELD_HITS = 2.0
+# (R10 MECH146, 1.0.0 lines 1676 + 1709; an OVERCOUNT x2, in 0.5 too) "Fixed a bug where the version of basic attack
+# granted while dual wielding maces described that it hit with both weapons simultaneously when it actually alternates
+# weapons" and "Fixed a bug where dual mace default attack displayed twice its actual damage per second". So the two-mace
+# default attack (MeleeMaceMacePlayer, named "Mace Strike"; the one-mace Mace Strike has no skill_double_hits_when_dual_
+# wielding: checked, GrantedEffectStatSets 26650308: among player skills only MeleeMaceMacePlayer carries that stat) hits
+# ONCE a use, alternating hands, under both rules (the note describes the 0.5 game as it was): no doubled hits here, and
+# PoB's "Hits with both weapons" DPS MORE 100 (CalcOffence 1287) is undone by mace_strike_alternates' DPS MORE -50. Its
+# 1.0 attack speed ("base attack speed of 130%, this previously granted a stat which gave 30% more attack speed while
+# dual wielding") WAITS-1.0-DATA: the 0.5 game files give it active_skill_attack_speed_+%_final_while_dual_wielding -30
+# (30% LESS, as the other dual-wield defaults), the note says 30% more; the 11 Dec export settles which.
+ALTERNATING_DUAL = ("Mace Strike",)
 
 
-def dual_wield_hits_per_use(stats: dict, per_use: float | None) -> float | None:
+def mace_strike_alternates(stats: dict, main: str | None) -> bool:
+    """(R10 MECH146) True where PoB's main skill is the two-mace default attack PoB doubles (see above)."""
+    return main in ALTERNATING_DUAL and stats.get("DualWieldDoubleHits") is True
+
+
+def dual_wield_hits_per_use(stats: dict, per_use: float | None, main: str | None = None) -> float | None:
     """The main skill's hits a use with its both-weapons hit (see above): `per_use` (an earlier model's; None: 1) x 2 where
-    PoB's main skill hits with both weapons (stats["DualWieldDoubleHits"] True), else `per_use` as it is."""
-    if stats.get("DualWieldDoubleHits") is not True:
+    PoB's main skill hits with both weapons (stats["DualWieldDoubleHits"] True), else `per_use` as it is; the two-mace
+    Mace Strike (`main`) alternates: as it is (R10 MECH146, ALTERNATING_DUAL's note)."""
+    if stats.get("DualWieldDoubleHits") is not True or mace_strike_alternates(stats, main):
         return per_use
     return (1.0 if per_use is None else number(per_use)) * DUAL_WIELD_HITS
 
@@ -7149,6 +7214,9 @@ PRESENCE_RECENTLY_SHARED_VAR = "conditionEnemyExitedPresenceRecently"
 
 
 OVERCHARGE = "Overcharge"
+# (R10 MECH146, 1.0.0 line 1293: "Overcharge: Has been renamed to Overamplification." Both names match: 0.5 builds and
+# data keep the old one, the 1.0 data the new)
+OVERCHARGE_NAMES = (OVERCHARGE, "Overamplification")
 SELF_SHOCK_SECONDS = 4.0
 SHOCK_BASE = 20.0
 POB_SELF_SHOCK = 15.0
@@ -7163,7 +7231,7 @@ def overcharge_sources(groups: dict, main_skill: str, stats: dict, rows: dict,
     main_index = groups.get("mainSocketGroup")
     for group in groups["groups"]:
         if group.get("enabled") is False or not any(
-                n.get("enabled", True) and n["name"] == OVERCHARGE for n in group.get("gems") or []):
+                n.get("enabled", True) and n["name"] in OVERCHARGE_NAMES for n in group.get("gems") or []):
             continue
         if group["index"] == main_index:
             hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
@@ -7263,7 +7331,7 @@ def overcharge_taken_mods(build, main_skill: str) -> tuple[list[dict], str]:
     """The reflected Shock's damage taken over PoB's 15% box, as DamageTaken INC while Shocked (see the note above)."""
     groups = build.call("groups")
     holding = [g for g in groups["groups"] if g.get("enabled") is not False and any(
-        n.get("enabled", True) and n["name"] == OVERCHARGE for n in g.get("gems") or [])]
+        n.get("enabled", True) and n["name"] in OVERCHARGE_NAMES for n in g.get("gems") or [])]
     if not holding:
         return [], ""
     if any(g["index"] == groups.get("mainSocketGroup") for g in holding):
@@ -14683,6 +14751,12 @@ class Conditions:
         main_index = self.build.call("groups").get("mainSocketGroup")
         names = sorted({s["name"] for s in self.build.call("activeSkills")["skills"] if not s.get("disabled")})
         raw = self.build.call("activeSkills", levelStats=names, supportStats=[*BLIND_HIT_STATS, NO_BLIND_STAT])["skills"]
+        opening = None
+        if rules10.on():  # (R10 MECH146, 1.0.0 lines 1188 / 1189: SURPRISE_ATTACK's note)
+            for s in raw:
+                if isinstance(s.get("supportStats"), dict):
+                    s["supportStats"].pop(BLIND_HIT_STATS[0], None)
+            opening = self._opening_blind(texts)
         found = []
         for s in raw:
             if s.get("disabled"):
@@ -14695,7 +14769,7 @@ class Conditions:
             if chance > 0:
                 found.append((s["name"], s.get("group"), min(chance, 100.0) / 100.0))
         if not found:
-            return None
+            return opening  # (R10 MECH146: Surprise Attack's opening Blind, or None)
         duration = DEBUFF_DURATION * models.duration_scale(list(texts), "blind")
         extra = {}
         if any(f[0] == REPULSION_WAVE for f in found) and (waves := self._repulsion_waves(stats)):
@@ -14704,11 +14778,34 @@ class Conditions:
             extra[models.STAGGERING_PROJECTILE] = palm  # (MECH113, A39-16: PALM_BLIND's note)
         got = self._on_hit_events(found, stats, main_types, side_rows, main_index, attacks_only=False, extra=extra)
         if not got:
-            return None
+            return opening
         up = 1.0 - math.prod(periodic_absent(1.0 - miss, hits * duration) for miss, hits in got[0])
-        return up, (f"Blind on Hit from the skills' own stats: {'; '.join(got[1])}; {duration:g} s each: {up:.0%} up "
-                    "(MECH109: Twister's / Flash Grenade's / Staggering Palm's Projectile's attacks_chance_to_blind_on_"
-                    "hit_%, the Blind supports' global_chance_to_blind_on_hit_%; minions' own Blind not read)")
+        how = (f"Blind on Hit from the skills' own stats: {'; '.join(got[1])}; {duration:g} s each: {up:.0%} up "
+               "(MECH109: Twister's / Flash Grenade's / Staggering Palm's Projectile's attacks_chance_to_blind_on_"
+               "hit_%, the Blind supports' global_chance_to_blind_on_hit_%; minions' own Blind not read)")
+        if opening:  # (R10 MECH146: independent of the rest; the opening overlaps the start of the others: MEDIUM)
+            return 1.0 - (1.0 - up) * (1.0 - opening[0]), f"{how}; {opening[1]}"
+        return up, how
+
+    def _opening_blind(self, texts: list[str]) -> tuple[float, str] | None:
+        """(R10 MECH146; SURPRISE_ATTACK's note) (share of the fight the boss is Blinded by Surprise Attack's one opening
+        Blind, how), or None without Surprise Attack (Blind I) on an enabled group with an active skill."""
+        holder = next((g for g in self.build.groups() if g.get("enabled") is not False
+                       and any(n.get("name") in SURPRISE_ATTACK and n.get("enabled", True) for n in g.get("gems") or [])
+                       and any(not n.get("support") for n in g.get("gems") or [])), None)
+        if holder is None:
+            return None
+        full = number((getattr(self.build, "stats", None) or {}).get("FullDPS")) or number(
+            (getattr(self.build, "stats", None) or {}).get("CombinedDPS"))
+        boss = bosses.of({"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
+                          or bosses.DEFAULT})
+        fight = boss_pool(boss.name) / full if full > 0 else 0.0
+        duration = DEBUFF_DURATION * models.duration_scale(list(texts), "blind")
+        share = min(1.0, duration / fight) if fight > 0 else 0.0
+        skill = next((n["name"] for n in holder.get("gems") or [] if not n.get("support")), "?")
+        return share, (f"Surprise Attack on {skill} Blinds the boss only while it is on Full Life (1.0): one Blind on the "
+                       f"opening hit (opening with {skill}: a play), {duration:g} s of a {fight:.0f} s fight: {share:.0%}"
+                       " (without opening with it: 0)")
 
     def _storm_hinder(self, stats: dict, main_types: set[str], texts: list[str],
                       side_rows: list[dict] | None = None) -> tuple[float, str] | None:
@@ -16315,7 +16412,8 @@ class Conditions:
             stats["_main_share"] = number(stats["_main_share"]) * max(0.0, min(1.0, number(cut)))
         # (MECH99, models.AT_MAIN_SHARE's split note: the hits a use, read only by the hit readers; None: no change)
         # (MECH120: a main skill hitting with both weapons lands two hits a use: dual_wield_hits_per_use)
-        base_hits = dual_wield_hits_per_use(stats, getattr(self.build, "main_hits_per_use", None))
+        base_hits = dual_wield_hits_per_use(stats, getattr(self.build, "main_hits_per_use", None),
+                                            self.main_skill)  # (R10 MECH146: the two-mace Mace Strike alternates)
         storm_hits = storm_main_hits_per_use(  # (MECH129: a storm MAIN's pulses at MECH-B's Build.storm_rates)
             self.main_skill, getattr(self.build, models.STORM_RATES_ATTR, None),
             (self.build.main_group() or {}).get("index"), base_hits)
@@ -16658,7 +16756,7 @@ class Conditions:
         if main_group is not None:
             found_supports = {}
             for gem in main_group.get("gems") or []:
-                kind, value = ENDURANCE_SUPPORTS.get(gem["name"], (None, 0.0))
+                kind, value = endurance_supports().get(gem["name"], (None, 0.0))  # (R10 MECH146: 1.0 rules)
                 if kind and gem.get("enabled", True) and value > found_supports.get(kind, (0.0, ""))[0]:
                     found_supports[kind] = (value, gem["name"])
             if found_supports:
@@ -16669,8 +16767,9 @@ class Conditions:
                     main_group is not None and each.get("index") == main_group.get("index")):
                 continue
             gems = [g for g in each.get("gems") or [] if g.get("enabled", True)]
-            best = max(((ENDURANCE_SUPPORTS[g["name"]][1], g["name"]) for g in gems
-                        if ENDURANCE_SUPPORTS.get(g["name"], ("",))[0] == "break"), default=None)
+            supports_now = endurance_supports()  # (R10 MECH146: 1.0 rules)
+            best = max(((supports_now[g["name"]][1], g["name"]) for g in gems
+                        if supports_now.get(g["name"], ("",))[0] == "break"), default=None)
             if best:
                 side_breaks += [(best[0], best[1], g["name"]) for g in gems if not g.get("support")]
         if side_breaks:
@@ -17025,6 +17124,7 @@ class Conditions:
                                             MARK_BREAK_STAT, BRITTLE_BREAK_STAT, FINAL_BREAK_STAT,
                                             MULTI_CHARGE_STAT,  # (MECHC46: the side skills' flag, GENERIC_HIT's note)
                                             models.CASCADES_PER_SIDE])  # (MECH124, A48-17: side_hits_a_use)
+        gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174: the Armour Break supports Break no Armour)
         effects: dict[str, list[dict]] = {}
         for entry in raw["skills"]:
             if not entry.get("disabled"):
@@ -17055,7 +17155,7 @@ class Conditions:
                   groups_all.get("mainSocketGroup"))  # (MECH127: a side Voltaic Barrier's wall hits)
         self._lingering_rows(group_rows, stats, groups_all.get("mainSocketGroup"))  # (MECH127: LINGERING_HITS)
         # (MECH75: Overcharge's reflected Shocks, _self_shocked: the supported groups' Shocks, from the same rows)
-        if any(n["name"] == OVERCHARGE for g in groups_now for n in g.get("gems") or []):
+        if any(n["name"] in OVERCHARGE_NAMES for g in groups_now for n in g.get("gems") or []):
             stats["_overcharge"] = overcharge_sources(groups_all, self.main_skill, stats, group_rows,
                                                       models.press_choices(self.build)) or [(OVERCHARGE, 0.0)]
         self._side_hits_a_use(group_rows, groups_now, hitters, raw["skills"], every,
@@ -17319,6 +17419,7 @@ class Conditions:
         elif (any(ARMOUR_BREAK_LINE.search(line["text"]) for line in lines) or stats.get("_break_others")
               or stats.get("_mark_break") or stats.get("_brittle_break") or stats.get("_final_break")):
             raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=list(BREAK_STATS))
+            gone_break_supports(raw["skills"])  # (R10 MECH146, 1.0.0 line 1174)
             main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})
             gem_lines = [BREAK_STATS[stat].format(f"{value:g}") for part in ("levelStats", "supportStats")
                          for stat, value in (main.get(part) or {}).items() if stat in BREAK_STATS and value]

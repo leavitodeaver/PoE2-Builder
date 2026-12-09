@@ -12,14 +12,16 @@ def test_jewel16_entry_leaves_tempest_bell_to_its_model():
     assert got is None or "jewel16" not in got[1], got
 
 
-def test_herald_aggravate_cycle_zero_without_adds_near_the_boss():
+def test_herald_aggravate_cycle_zero_without_adds_near_the_boss(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     from builder.search import bosses, models
     for boss in bosses.PRESETS:  # (no preset's adds die within 1.5 m + the hit radius today: 0 everywhere, said)
         cycle, how = models.herald_aggravate_cycle(boss, 40, 1.5 + bosses.hit_radius({"_boss": boss})[0])
         assert cycle is None and ": 0" in how
 
 
-def test_herald_aggravate_cycle_reads_the_preset_waves_and_placement():
+def test_herald_aggravate_cycle_reads_the_preset_waves_and_placement(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     from builder.search import bosses, models
     king = "The King in the Mists"
     k = bosses.PRESETS[king].kills[0]

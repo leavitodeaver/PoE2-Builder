@@ -10083,7 +10083,7 @@ function bridge.shockMagnitude()
 		for _, kind in ipairs({ "INC", "MORE" }) do
 			for _, row in ipairs(skill.skillModList:Tabulate(kind, cfg, "EnemyShockMagnitude", "AilmentMagnitude")) do
 				local source = tostring(row.mod.source or "")
-				if source:match("Overcharge") then
+				if source:match("Overcharge") or source:match("Overamplification") then  -- (R10 MECH146, 1.0.0 line 1293: renamed)
 					table.insert(left, source)
 				elseif kind == "INC" then
 					inc = inc + row.value

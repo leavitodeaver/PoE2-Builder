@@ -66,3 +66,117 @@ def test_the_bridge_crit_scale_turns_a_total_add_into_the_right_base(engine):
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
+
+
+def test_armour_break_supports_become_break_endurance_under_1_0(monkeypatch):
+    """1.0.0 lines 1174 + 1195: Armour Break I-III grant Break Endurance's 10% Surpassing chance per Power of an enemy Fully
+    Broken (a Unique boss: 20 Power, 2 charges a Full Break) and no longer Break Armour themselves."""
+    from builder.search import conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    now = conditions.endurance_supports()
+    for name in ("Armour Break I", "Armour Break II", "Armour Break III", "Break Endurance"):
+        assert now[name] == ("break", pytest.approx(2.0))
+    assert now["Enduring Impact II"] == ("stun", 3.0)
+    stats = {"_endurance_supports": {"break": (now["Armour Break II"][1], "Armour Break II")}, "_full_break_rate": 0.1}
+    assert conditions.endurance_support_rate("break", stats)[0] == pytest.approx(0.2)  # 2 a Full Break x 0.1/s
+    skills = [{"name": "Boneshatter", "supportStats": {conditions.ARMOUR_BREAK_SUPPORT_STAT: 20.0,
+                                                       "chaos_damage_%_dealt_as_armour_break": 5.0}}]
+    assert conditions.gone_break_supports(skills)[0]["supportStats"] == {"chaos_damage_%_dealt_as_armour_break": 5.0}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert conditions.endurance_supports() is conditions.ENDURANCE_SUPPORTS
+    kept = [{"name": "Boneshatter", "supportStats": {conditions.ARMOUR_BREAK_SUPPORT_STAT: 20.0}}]
+    assert conditions.gone_break_supports(kept)[0]["supportStats"] == {conditions.ARMOUR_BREAK_SUPPORT_STAT: 20.0}
+
+
+class _StubBuild:
+    def __init__(self, groups, full_dps):
+        self._groups, self.stats, self.ctx = groups, {"FullDPS": full_dps}, None
+
+    def groups(self):
+        return self._groups
+
+
+def test_surprise_attack_blinds_only_the_opening_hit_under_1_0(monkeypatch):
+    """1.0.0 lines 1188 / 1189: Blind I (Surprise Attack) Blinds full-life enemies only: one Blind at the fight's opening
+    hit, its duration over the fight's length; Blind II (Blinding Potency) no longer Blinds."""
+    from types import SimpleNamespace
+
+    from builder.search import bosses, conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    pool = conditions.boss_pool(bosses.of({}).name)
+    group = {"enabled": True, "gems": [{"name": "Tornado Shot", "support": False},
+                                       {"name": "Blind I", "support": True}]}
+    me = SimpleNamespace(build=_StubBuild([group], pool / 40.0))  # a 40 s fight
+    share, how = conditions.Conditions._opening_blind(me, [])
+    assert share == pytest.approx(4.0 / 40.0) and "Full Life" in how and "without opening with it: 0" in how
+    renamed = {"enabled": True, "gems": [{"name": "Tornado Shot", "support": False},
+                                         {"name": "Surprise Attack", "support": True}]}
+    assert conditions.Conditions._opening_blind(SimpleNamespace(build=_StubBuild([renamed], pool / 40.0)), [])[0] > 0
+    potency = {"enabled": True, "gems": [{"name": "Tornado Shot", "support": False}, {"name": "Blind II", "support": True}]}
+    assert conditions.Conditions._opening_blind(SimpleNamespace(build=_StubBuild([potency], pool / 40.0)), []) is None
+
+
+def test_the_two_mace_default_attack_alternates_and_lands_one_hit_a_use():
+    """1.0.0 lines 1676 / 1709 (the 0.5 game too): the dual-mace Mace Strike alternates weapons; PoB doubles it."""
+    from builder.search import conditions
+
+    doubled = {"DualWieldDoubleHits": True}
+    assert conditions.mace_strike_alternates(doubled, "Mace Strike")
+    assert not conditions.mace_strike_alternates({}, "Mace Strike")  # (the one-mace Mace Strike: not doubled by PoB)
+    assert not conditions.mace_strike_alternates(doubled, "Boneshatter")
+    assert conditions.dual_wield_hits_per_use(doubled, None, "Mace Strike") is None
+    assert conditions.dual_wield_hits_per_use(doubled, 1.5, "Mace Strike") == 1.5
+    assert conditions.dual_wield_hits_per_use(doubled, None, "Boneshatter") == 2.0  # (MECH120's reading kept)
+
+
+def test_overcharge_matches_its_1_0_name_too():
+    """1.0.0 line 1293: Overcharge renamed Overamplification; 0.5 builds keep the old name."""
+    from builder.search import conditions
+
+    assert set(conditions.OVERCHARGE_NAMES) == {"Overcharge", "Overamplification"}
+
+
+def test_herald_of_blood_under_1_0_grants_bleed_magnitude_not_aggravate(monkeypatch):
+    """1.0.0 line 1060: 10-29% increased Magnitude of Bleeding at gem levels 4-20; no Aggravate chance."""
+    from builder.search import bosses
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.herald_bleed_magnitude(20) == pytest.approx(29.0)
+    assert models.herald_bleed_magnitude(4) == pytest.approx(10.0)
+    assert models.herald_bleed_magnitude(12) == pytest.approx(19.5)  # (linear between the ends: provisional)
+    assert models.herald_bleed_magnitude(1) == pytest.approx(10.0)
+    king = next(iter(bosses.PRESETS))
+    cycle, how = models.herald_aggravate_cycle(king, 40, 5.0)
+    assert cycle is None and "1.0.0 line 1060" in how
+
+
+def test_corrupted_blood_under_1_0_doubles_life_loss_up_to_the_pool():
+    """1.0.0 line 544: Corrupted Blood removes as much as the Life lost to double it; at most half the Life is held."""
+    # no shield, 100 inflicted against 1000 DPS: every inflicted point doubles a point of Life lost: +100 DPS
+    extra, how = models.corrupted_blood_extra(100.0, 1000.0, 100_000.0, 0.0)
+    assert extra == pytest.approx(100.0) and "Corrupted Blood" in how
+    # inflicting faster than the damage: every Life point doubled, x2 on the Life part
+    assert models.corrupted_blood_extra(5000.0, 1000.0, 100_000.0, 0.0)[0] == pytest.approx(1000.0)
+    # a shield phase banks the pool (at most half the Life), drained in the Life phase
+    banked = models.corrupted_blood_extra(100.0, 1000.0, 100_000.0, 100_000.0)[0]
+    assert banked > 100.0 * 100_000 / 200_000  # (more than the steady 100 on the Life half alone)
+    assert models.corrupted_blood_extra(0.0, 1000.0, 1.0, 0.0) == (0.0, "no Corrupted Blood inflicted or no damage: 0")
+
+
+def test_corrupting_cry_under_1_0_inflicts_its_level_amount_x1_5_on_a_unique(monkeypatch):
+    """1.0.0 line 1217: 21-1033 Corrupted Blood a warcry by the parent gem's level, 50% more on Unique enemies; no own DoT."""
+    from builder.search import bosses, conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.cry_blood_10(1) == pytest.approx(21.0) and models.cry_blood_10(20) == pytest.approx(1033.0)
+    assert 21.0 < models.cry_blood_10(10) < (21.0 + 1033.0) / 2  # (geometric between the ends: provisional)
+    spark = models.Skill("Spark", 1, spell=True)
+    cry, cc = models.Skill("Infernal Cry", 2), models.Skill("Corrupted Cry", 2, triggered=True)
+    dps = conditions.boss_pool(bosses.of({}).name) / 100
+    mods, notes = models.gem_stat_model([spark, cry, cc], stats={"Speed": 1.4, "FullDPS": dps, models.CRY_LEVELS: {2: 20}},
+                                        main=spark, groups={2: {"speed": 0.25, "_press": None, "name": "Infernal Cry"}})
+    assert any(m.get("name") == "Damage" and m.get("skill") == "Corrupted Cry" and m["value"] == -100 for m in mods)
+    note = next(n for n in notes if n.get("entry") == models.CRY_ENTRY)
+    assert "1,550 (level 20" in note["basis"] and note["value"].startswith("+")

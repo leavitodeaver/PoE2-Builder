@@ -28,6 +28,7 @@ import re
 from builder import renames10, rules10
 from builder.ledger import conditions
 from builder.request.constraints import PRESSED_META, PRESSED_TOTEM, presses
+from builder import rules10
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
@@ -3470,6 +3471,26 @@ def burgeon_levels(build: Build, found: list) -> dict:
     except Exception:  # (a stand-in build in a unit test)
         return {}
     return {r.get("name"): dict(r.get("levelStats") or {}) for r in rows if r.get("levelStats")}
+
+
+def cry_levels(build: Build, found: list) -> dict:
+    """(R10 MECH146) {Corrupted Cry's group index: the gem level of the warcry in it} (models.corrupting_cry_10: its 1.0
+    Corrupted Blood scales with the parent gem's level); {} without Corrupted Cry."""
+    want = {s.group for s in found if s.name == models.CORRUPTED_CRY and s.group is not None}
+    if not want:
+        return {}
+    try:
+        groups = build.groups()
+    except Exception:  # (a stand-in build in a unit test)
+        return {}
+    out = {}
+    for g in groups:
+        if g.get("index") in want:
+            levels = [number(n.get("level")) for n in g.get("gems") or [] if not n.get("support")
+                      and n.get("enabled", True) and n.get("name") != models.CORRUPTED_CRY]
+            if levels:
+                out[g["index"]] = max(levels)
+    return out
 
 
 def volt_walk(build: Build, found: list, main) -> tuple[bool, float, bool]:
@@ -7007,6 +7028,7 @@ class Assumptions:
                       # carriers' levelStats for their hold a press)
                       models.FIGHT_BOSS: getattr(getattr(build.ctx, "request", None), "boss", None),
                       models.BURGEON_LEVELS: burgeon_levels(build, found),
+                      models.CRY_LEVELS: cry_levels(build, found),  # (R10 MECH146: Corrupting Cry's 1.0 amount)
                       models.VOLT_WALK: volt_walk(build, found, main),  # (GEM55: walking while using the main skill)
                       models.PRESS_CHOICES_KEY: models.press_choices(build),  # (GEM55: Retreat's melee presses)
                       **stun_bar_stats(build, found, main),  # (MECHC94: the player's Stun Bar, recovery.stun_bar_of)
@@ -8046,7 +8068,7 @@ class Assumptions:
         if models.COMMISERATE in main_gems:  # (MECH98, R42-13: Commiserate's boost and removal)
             reflected = ({"Ignite"} if any(conditions_mod.SELF_IMMOLATION_LINE.match(t.strip()) for t in texts) else set()) | (
                 {"Poison"} if any(recovery_mod.REFLECT_POISON.match(t.strip()) for t in texts) else set()) | (
-                {"Shock"} if any(n["name"] == conditions_mod.OVERCHARGE and n.get("enabled", True)
+                {"Shock"} if any(n["name"] in conditions_mod.OVERCHARGE_NAMES and n.get("enabled", True)
                                  for g in build.groups() if g.get("enabled") is not False for n in g["gems"]) else set())
             com_mods, com_notes, build.commiserate_cut = models.commiserate_model(
                 main_gems, main, build.call("stats", fields=list(models.COMMISERATE_FIELDS)),
@@ -8532,6 +8554,17 @@ class Assumptions:
                     bool(hba_extra.get("aggravated") or hba_extra.get("blocked")), None, None, [hba_cycle], None)
                 hand_mods = hand_mods + hba_mods
                 hand_notes = hand_notes + models.herald_aggravate_notes(hba_notes, hba_how)
+        if rules10.on() and any(s.name == models.HERALD_OF_BLOOD for s in found):  # (R10 MECH146, 1.0.0 line 1060)
+            hob_level = max((models.number(g.get("level")) for grp in build.groups() if grp.get("enabled") is not False
+                             for g in grp.get("gems") or [] if g.get("name") == models.HERALD_OF_BLOOD
+                             and g.get("enabled", True)), default=20.0)
+            hob_pct = models.herald_bleed_magnitude(hob_level)
+            hand_mods = hand_mods + [models.line("1% increased Magnitude of Bleeding you inflict", hob_pct)]
+            hand_notes = hand_notes + [{
+                "label": "Herald of Blood: increased Magnitude of Bleeding (1.0)*", "value": f"{hob_pct:.0f}%",
+                "basis": (f"1.0.0 notes: 10-29% at gem levels 4-20; level {hob_level:g}: {hob_pct:.1f}% (between the "
+                          "note's ends: linear, provisional until the 11 Dec game files); its Aggravate chance is gone"),
+                "confidence": "MEDIUM"}]
         passive_mods, passive_notes = passive_models.build_models(build, inputs, texts, found, main, supports)  # (COV-B)
         hand_mods, hand_notes = hand_mods + passive_mods, hand_notes + passive_notes
         if main is not None and main.group is not None and models.MOMENTUM in supports.get(main.group, []):
@@ -10504,6 +10537,15 @@ class Assumptions:
                 models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits, cw_side),
                 cw_scale)
             hand_mods, hand_notes = hand_mods + cw_mods, hand_notes + cw_notes
+        if main is not None and main.name in conditions_mod.ALTERNATING_DUAL:  # (R10 MECH146, 1.0.0 lines 1676 / 1709)
+            mace_dual = build.call("stats", fields=["DualWieldDoubleHits"])
+            if conditions_mod.mace_strike_alternates(mace_dual, main.name):
+                hand_mods = hand_mods + [models.raw_mod("DPS", "MORE", -50.0, skill=main.name)]
+                hand_notes = hand_notes + [{
+                    "label": "Two-mace Mace Strike alternates hands*", "value": "x0.5 (PoB's both-weapons hit undone)",
+                    "basis": "1.0.0 notes: the dual-mace default attack 'actually alternates weapons' and 'displayed "
+                             "twice its actual damage per second' (the 0.5 game too); its 1.0 attack speed waits on the "
+                             "11 Dec game files (conditions.ALTERNATING_DUAL's note)", "confidence": "HIGH"}]
         soar_mods, soar_notes = models.soaring_ground_mods(conditions_mod.sacred_unity_onslaught(  # (MECH98, MECHC49)
             [e["text"] for e in source_lines], {**stats, "_main_types": main_types, "_main_share": main_time_share(build, main),
                                                 "_fight_moves": conditions_mod._fight_moves_for(  # (MECHC100)
