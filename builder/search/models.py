@@ -42692,12 +42692,37 @@ def tornado_fired_count(scored_set: str | None, sets: list[dict], scored_count: 
                    f"at the Tornado, so the {label} set's {fired:g} a use are counted")
 
 
+# (MECH149; RESEARCH102 R102-32, research/mech149-tornado-flamewall-r102.md; MECHD9's no-walk-out list, its largest,
+# ~x0.41; an OVERCOUNT: "one copy of the ring hits the boss wherever it stands") The Tornado STAYS where the shot lands
+# (no movement stat on TornadoShot's sets, HIGH), 1 m (TORNADO_STAY_RADIUS), for the time the build fires into it (its
+# uses of arrows / the main skill's rate). Each sucked projectile makes a ring of 3 copies (TORNADO_RING, HIGH) flying
+# out to 6 m (tornado_shot_projectile_range 60: TORNADO_REACH; its range scaling UNVERIFIED), spread evenly, not aimed
+# (no targeting stat: LOW-MEDIUM). So a ring's copies on the boss: 1 while it stands over the Tornado (one copy a ring,
+# the old reading), else the ring's angular share of a boss of hit radius R at distance d, min(1, 3 x 2 asin(R / d) /
+# 2 pi), 0 past the 6 m reach. Mixed: stay x 1 + (1 - stay) x far, stay = bosses.stay_share(1 m, the Tornado's life),
+# d the boss preset's mean move length (the walk-out cuts' own distance: bosses.relocations, LOW; at least its reach so
+# it is off the Tornado). Rows: the boss standing still (x1, the old reading); the copies aimed (1 within 6 m).
+TORNADO_STAY_RADIUS, TORNADO_RING, TORNADO_REACH = 1.0, 3, 6.0
+
+
+def tornado_ring_share(boss_radius: float, distance: float, ring: int = TORNADO_RING,
+                       reach: float = TORNADO_REACH) -> float:
+    """(R102-32) A ring's copies that hit a boss of hit radius `boss_radius` m standing `distance` m from the Tornado
+    (an even ring of `ring` copies flying `reach` m): 1 over it, 0 out of reach, else the angular share."""
+    r, d = max(number(boss_radius), 0.0), max(number(distance), 0.0)
+    if d <= max(r, 1e-9):
+        return 1.0
+    if d - r > reach:
+        return 0.0
+    return min(1.0, ring * 2 * math.asin(min(1.0, r / d)) / (2 * math.pi))
+
+
 def tornado_copy_model(main: Skill | None, main_types: set[str], stats: dict, tornado: Skill | None,
                        tornado_stats: dict, tornado_speed: float, sets: list[dict] | None = None,
-                       weapons: set[str] | None = None) -> tuple[list[dict], list[dict]]:
+                       weapons: set[str] | None = None, boss: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The main projectile attack fired through Tornado Shot's Tornado, when that out-damages shooting the boss (above).
     `sets`: the main skill's bridge setRates sets (for the fired count, tornado_fired_count); `weapons`: its gem's
-    weapon types."""
+    weapon types; `boss` (MECH149, R102-32): the boss preset for its walk-out (None: the boss taken to stand still)."""
     if main is None or tornado is None or main.name == TORNADO_SHOT:
         return [], []
     label = f"{TORNADO_SHOT}: {main.name}'s arrows fired through the Tornado*"
@@ -42725,6 +42750,20 @@ def tornado_copy_model(main: Skill | None, main_types: set[str], stats: dict, to
     volleys = max(1.0, math.ceil(uses - 1e-9)) if by_hits else uses
     left = volleys - uses if by_hits else 0.0
     firing = volleys / speed
+    # (MECH149, R102-32: the boss walking off the Tornado, above)
+    ring, ring_how = 1.0, ""
+    if boss is not None:
+        stay, stay_how = bosses.stay_share(boss, TORNADO_STAY_RADIUS, uses / speed)
+        _, metres, _ = bosses.relocations(boss, gain=False)
+        radius_b = bosses.hit_radius(boss)[0]
+        away = max(metres, TORNADO_STAY_RADIUS + radius_b)
+        far = tornado_ring_share(radius_b, away)
+        ring = stay + (1 - stay) * far
+        if ring < 1 - 1e-9:
+            ring_how = (f"; x{ring:.3f} the copies on the boss: over the Tornado {stay:.0%} of its {uses / speed:.2f} s "
+                        f"({stay_how}), else {far:.3f} of each ring at {away:g} m (an even ring of {TORNADO_RING} to "
+                        f"{TORNADO_REACH:g} m, its {radius_b:g} m hit radius; R102-32, LOW-MEDIUM)")
+    per_use = per_use * ring
     factor = (per_use * uses + left) / (volleys + speed / tornado_speed)
     how = (f"{count:g} arrow(s) a use" + (f" ({fired_how})" if fired_how else "") + ", each sucked in and copied into a ring of which one copy hits the boss at "
            f"{penalty:+g}% more (one copy of the ring a target: the ring leaves together, KeywordPopups 74; MEDIUM, "
@@ -42733,7 +42772,7 @@ def tornado_copy_model(main: Skill | None, main_types: set[str], stats: dict, to
            f"of arrows a Tornado"
            + (f", fired as {volleys:g} whole volleys ({firing:.2f} s; the last one's {left:.2f} of a use flies on to the "
               f"boss as a direct shot: the lower reading, LOW)" if by_hits else f" ({firing:.2f} s)")
-           + f", and each Tornado costs a {TORNADO_SHOT} use ({1 / tornado_speed:.2f} s)")
+           + f", and each Tornado costs a {TORNADO_SHOT} use ({1 / tornado_speed:.2f} s)" + ring_how)
     if factor <= 1:
         return [], [{"label": label, "value": "x1 (shoot the boss directly)", "confidence": "LOW",
                      "basis": f"{how}: x{factor:.3f}, below shooting the boss, so not counted. Without the Tornado: x1; "
@@ -42741,7 +42780,9 @@ def tornado_copy_model(main: Skill | None, main_types: set[str], stats: dict, to
     return [line("1% more Damage", 100 * (factor - 1), skill=main.name)], [{
         "label": label, "value": f"x{factor:.3f}", "confidence": "LOW",
         "basis": f"{how}: x{factor:.3f}. Play: put the Tornado on the boss, fire {main.name} into it, recast when it's "
-                 f"gone. Without the Tornado: x1; through it: x{factor:.3f}. LOW: every arrow assumed to reach the "
+                 f"gone. Without the Tornado: x1; through it: x{factor:.3f}"
+                 + (f" (the boss standing still / the copies aimed: x{((per_use / ring) * uses + left) / (volleys + speed / tornado_speed):.3f})"
+                    if ring < 1 - 1e-9 else "") + ". LOW: every arrow assumed to reach the "
                  "Tornado, and each arrow's ring its own group (if a volley's rings are one group, x"
                  f"{((1 + penalty / 100) / direct * uses + left) / (volleys + speed / tornado_speed):.3f}, so not worth "
                  "it); "

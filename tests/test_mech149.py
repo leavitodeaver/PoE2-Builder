@@ -152,3 +152,29 @@ def test_falling_blade_lands_its_fall_later():
     mods, notes = models.delayed_landing_model(models.Skill("Falling Blade", 1, spell=False), stats, 1.2)
     still = bosses.still_there(stats, 1.2, 0.3)[0]
     assert still < 1 and notes and notes[0]["value"] == f"x{still:.3f}"
+
+
+# ---- R102-32: Tornado Shot's copies against a boss walking off the Tornado (an OVERCOUNT: one copy wherever it stood) ----
+def test_tornado_ring_share_matches_r102_table():
+    from builder.search import models
+    assert models.tornado_ring_share(1.5, 1.5) == 1.0
+    assert models.tornado_ring_share(1.5, 2.0) == pytest.approx(0.81, abs=0.01)
+    assert models.tornado_ring_share(1.5, 5.0) == pytest.approx(0.29, abs=0.01)
+    assert models.tornado_ring_share(0.3, 2.0) == pytest.approx(0.14, abs=0.01)
+    assert models.tornado_ring_share(0.3, 5.0) == pytest.approx(0.057, abs=0.002)
+    assert models.tornado_ring_share(0.3, 10.0) == 0.0
+
+
+def test_tornado_copies_cut_by_the_boss_walking_off():
+    from builder.search import bosses, models
+    main = models.Skill("Lightning Arrow", 1, attack=True)
+    tornado = models.Skill(models.TORNADO_SHOT, 2, attack=True)
+    stats = {"Speed": 2.0, "ProjectileCount": 5}
+    level = {models.TORNADO_HITS_STAT: 8, models.TORNADO_DAMAGE_STAT: -40, models.TORNADO_DURATION_STAT: 4000}
+    still, still_notes = models.tornado_copy_model(main, {"Projectile"}, stats, tornado, level, 1.0)
+    moved, notes = models.tornado_copy_model(main, {"Projectile"}, stats, tornado, level, 1.0,
+                                             boss={"_boss": bosses.DEFAULT})
+    assert still and still_notes[0]["value"] == "x1.300"  # (5 x 0.6 x 1.6 uses + 0.4) / (2 volleys + 2 s): standing still
+    assert "the copies on the boss" in notes[0]["basis"]
+    factor = float(notes[0]["value"][1:].split(" ")[0]) if notes[0]["value"].startswith("x") else 0.0
+    assert factor < 1.3

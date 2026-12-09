@@ -13626,8 +13626,12 @@ class Assumptions:
             mine = next((g for g in self.build.groups() if g["index"] == main.group), None)
             at = next((i for i, s in enumerate(mine["skills"], start=1) if s["name"] == main.name), 0) if mine else 0
             sets = self.build.call("setRates", index=main.group, active=at)["sets"] if at else []
+        from builder.search import bosses  # (MECH149, R102-32: the boss walking off the Tornado)
+
+        boss = {"_boss": getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None)
+                or bosses.DEFAULT}
         return models.tornado_copy_model(main, types, stats, tornado, level, speed, sets,
-                                         set(gem.get("weaponTypes") or []))
+                                         set(gem.get("weaponTypes") or []), boss=boss)
 
     def throw_rate(self, name: str) -> tuple[float, str]:
         """Throws a second of a Concoction (flasks.THROW_CHARGES) the Mana Flask's own charge generation pays for (the
