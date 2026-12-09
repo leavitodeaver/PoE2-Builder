@@ -79,3 +79,16 @@ def test_crystal_explosion_model_scales_only_a_wall_maker_scored_on_its_explosio
     assert models.crystal_explosion_model(zenith, "Crystal", 5.0, "t") == ([], [])  # (MECHB55's model)
     assert models.crystal_explosion_model(wall, "Frost Wall", 7.0, "t",
                                           forbidden={models.CRYSTAL_EXPLOSION_ENTRY}) == ([], [])
+
+
+def test_cov76_the_wall_length_at_the_gem_level_sets_the_crystals():
+    """(COV76, models.CRYSTAL_WALL_BASE_STAT's note) the gem's own wall_maximum_length / 0.8 m, the table's count without it."""
+    assert models.crystal_explosions_a_use("Frost Wall", 0.0, 1.0, True)[0] == pytest.approx(7.0)  # (the table)
+    assert models.crystal_explosions_a_use("Frost Wall", 0.0, 1.0, True, length=5.6)[0] == pytest.approx(7.0)  # (gem 20)
+    assert models.crystal_explosions_a_use("Frost Wall", 0.0, 1.0, True, length=2.8)[0] == pytest.approx(3.5)  # (gem 1)
+    got, how = models.crystal_explosions_a_use("Frost Wall", 100.0, 1.0, True, length=7.0)  # (gem 25, Fortress +100%)
+    assert got == pytest.approx(17.5) and "7 m wall" in how
+    assert models.crystal_explosions_a_use("Glacial Bolt", 0.0, 1.0, True, length=6.3)[0] == pytest.approx(2 * 6.3 / 0.8)
+    assert models.crystal_explosions_a_use("Frost Wall", 0.0, 1.0, True, length=0.0)[0] == pytest.approx(7.0)  # (unread)
+    # only the crystals in reach count: a longer wall changes nothing inside a short reach
+    assert models.crystal_explosions_a_use("Frost Wall", 0.0, 1.0, True, reach=2.3, length=7.0)[0] == pytest.approx(5.0)

@@ -1,0 +1,111 @@
+# Gem stats closed by COV76 (8-9 Dec 2026; the coverage ranking's list coverage82_A.tsv, scratch/manager/r10). Game files
+# 26650308, vendored PoB bb52d6b368. Kind `model` with `stats`: the stat is read by the model named; kind `gem_stat` with an
+# empty replace: a ruling that the stat moves no number (each with its evidence).
+
+- id: gem-stat-cov76-generic-grace-period
+  title: "active_skill_generic_grace_period_time_ms (Cull the Weak, Killing Palm, Crushing Fear: 100 ms): a hidden timing window, PoB's number kept"
+  kind: gem_stat
+  match: '^active_skill_generic_grace_period_time_ms$'
+  replace: []
+  stats: ["active_skill_generic_grace_period_time_ms"]
+  skill: [Cull the Weak, Killing Palm, Crushing Fear]
+  confidence: LOW
+  notes: >-
+    A 100 ms constant on the three dash-and-cull Strikes (vendored PoB act_dex.lua CullTheWeakPlayer, act_int.lua
+    KillingPalmPlayer, other.lua CrushingFearPlayer's two sets; game Stats row 18739: IsPublic false). It has NO text in
+    any of the game's stat description files (checked: grep of every data/statdescriptions/*.csd in 26650308 for
+    grace_period: no hit), and no Mod, passive or support carries it (checked: Stats ids holding grace_period are
+    in_grace_period, link_grace_period_8_second_override, link_grace_period_ms_override and this one; only this one sits on
+    these skills; PLANS' gs-triage-behaviour.md row: "no effect ... (UNVERIFIED meaning)"). Its meaning is UNVERIFIED: the
+    likeliest reading is the window after the Strike in which an enemy's death still counts as this Strike's kill (for the
+    skills' on-kill Frenzy / Power Charges and Crushing Fear's shockwave). A Cull is an instant kill on the Hit itself, so
+    the skills' kill events need no window; the window could add only deaths from other damage within 0.1 s of the Strike,
+    which no model of ours attributes to a skill (conditions.kill_events reads the build's kills as a whole). Against the
+    boss it changes no number we compute. Nothing is zeroed or dropped: PoB's scoring of these skills stands as it was.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (CullTheWeakPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (KillingPalmPlayer)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (CrushingFearPlayer)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/plans/gs-triage-behaviour.md (row active_skill_generic_grace_period_time_ms)"]
+  test_in_game: "Not needed for a lone boss (a question for clearing only)."
+  status: proposed
+
+- id: model-read-cov76-crystal-wall-length
+  title: "Frost Wall's and Glacial Bolt's wall length (wall_maximum_length) sets the Ice Crystals a wall in the crystal-explosion model*"
+  kind: model
+  model: crystal_explosion_model
+  stats: ["wall_maximum_length"]
+  skill: [Frost Wall, Glacial Bolt]
+  confidence: LOW-MEDIUM
+  notes: >-
+    models.crystal_explosions_a_use (GEM74 / GEM75) now reads the gem's own wall_maximum_length at its level (bridge
+    activeSkills levelStats; Assumptions' crystal_explosions_on_boss): crystals a wall = the length / CRYSTAL_SPACING 0.8 m
+    (R48-7's 5.6 m -> 7, R97-4's 6.3 m -> 7.9 are this reading), x (1 + the supports' wall_maximum_length_+%). Before, the
+    table's level-20 count (Frost Wall 7) for every gem level: Frost Wall's length runs 2.8 m at gem 1, 5.6 m at 20, 6.3 m
+    at 21-24, 7 m at 25-28, 9.4 m at 40 (PoB FrostWallPlayer's per-level column), so below 20 an OVERCOUNT (3.5 crystals
+    at gem 1 against 7) and above it an UNDERCOUNT (8.75 at gem 25). Glacial Bolt's wall is 63 (6.3 m) at every level:
+    7.9 a wall against the table's 8 (x0.98). Only the crystals within the explosion's reach count (crystal_in_reach), so
+    a longer wall moves the count only past that reach. The table's count stays where the stat isn't read.
+  sources: ["builder/search/models.py (CRYSTAL_WALL_BASE_STAT, crystal_explosions_a_use)",
+            "builder/search/assumptions.py (crystal_explosions_on_boss)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/glacial-bolt-wall-crystals-r97.md (R97-4)"]
+  test_in_game: "Frost Wall at gem 10 (4.2 m) and gem 25 (7 m) on a dummy: count the wall's crystals (about 5 and 9 expected)."
+  status: proposed
+
+- id: model-read-cov76-fortress-wall-length
+  title: "Fortress I / II's wall_maximum_length_+% (+100%): read by the Ice Crystal model for Frost Wall / Glacial Bolt; a longer Flame Wall adds nothing"
+  kind: model
+  model: crystal_explosion_model
+  stats: ["wall_maximum_length_+%"]
+  skill: [Fortress I, Fortress II]
+  confidence: MEDIUM-LOW
+  notes: >-
+    SupportWallFortressPlayer / Two: wall_maximum_length_+% 100 and wall_is_created_in_a_circle_instead (vendored PoB
+    sup_int.lua; R97-4: only Fortress I / II and Ahn's Citadel carry the +% (checked by RESEARCH97 over every Stats id with
+    wall and length and their GrantedEffectStatSets / Mods / PassiveSkills rows)). On an Ice Crystal maker the support's
+    stat is read by models.crystal_explosions_a_use (GEM74's CRYSTAL_WALL_LENGTH_STAT, the ring by GEM75's
+    CRYSTAL_CIRCLE_STAT): twice the crystals, on a ring centred on the target. On Flame Wall a longer wall burns no more
+    of one boss (gem-stat-mechc93-flame-wall-length's ruling, MEDIUM-LOW). Fortress supports wall skills only
+    (requireSkillTypes Wall).
+  sources: ["builder/search/models.py (CRYSTAL_WALL_LENGTH_STAT, CRYSTAL_CIRCLE_STAT, crystal_in_reach)",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/glacial-bolt-wall-crystals-r97.md (R97-4)"]
+  test_in_game: "Not needed beyond the crystal count above."
+  status: proposed
+
+- id: gem-stat-cov76-glacial-bolt-wall-cap
+  title: "Glacial Bolt's freezing_bolt_wall_maximum_length 231: a cap on the walls' length no modifier reaches (R97-4), no number moves"
+  kind: gem_stat
+  match: '^freezing_bolt_wall_maximum_length$'
+  replace: []
+  stats: ["freezing_bolt_wall_maximum_length"]
+  skill: [Glacial Bolt]
+  confidence: MEDIUM-LOW
+  notes: >-
+    GlacialBoltWallPlayer: wall_maximum_length 63 (the 6.3 m wall, read by model-read-cov76-crystal-wall-length) and
+    freezing_bolt_wall_maximum_length 231 (vendored PoB act_str.lua; poe2db lists both as hidden stats, R97-4 5 Dec 23:50).
+    RESEARCH97 R97-4: 231 isn't the base length; its likeliest role is a cap on the walls' length after modifiers (23.1 m,
+    x3.7 the base); the largest modifier in the game, Fortress's +100%, gives 12.6 m, so the cap never binds (checked by
+    RESEARCH97: wall_maximum_length_+% sits only on Fortress I / II and Ahn's Citadel). Its role is UNVERIFIED (no
+    description text: checked every 26650308 *.csd for freezing_bolt_wall). MECH142 (master 6b62c9c59) had reopened it as
+    "it decides how many Ice Crystals a wall holds": that is wall_maximum_length's job (the model reads it now); this
+    stat, at a cap no build reaches, moves no number.
+  sources: ["C:/PROJECTS/PoE2 Builder/scratch/manager/research/glacial-bolt-wall-crystals-r97.md (R97-4)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua (GlacialBoltWallPlayer)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: gem-stat-cov76-firehose-line-length
+  title: "Firehose (a spectre's fire spray): its 7.8 m line length is reach, not hits on one boss"
+  kind: gem_stat
+  match: '^wall_maximum_length$'
+  replace: []
+  stats: ["wall_maximum_length"]
+  skill: [Firehose]
+  confidence: MEDIUM-LOW
+  notes: >-
+    ShellMonsterFirehose (vendored PoB spectre.lua; a Spectre's skill, hidden, cast 3 s, cooldown 8): wall_maximum_length 78
+    (7.8 m) with is_area_damage; PoB scores its fire area as one hit a use on the target. The length is how far the spray
+    reaches from the spectre; the spectre fights from its own range (the minion models place it), and a longer line hits
+    one boss no more often. No other number reads it.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (ShellMonsterFirehose)"]
+  test_in_game: "Not needed."
+  status: proposed

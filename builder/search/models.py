@@ -26037,6 +26037,13 @@ CRYSTAL_IMPALE_ENTRY = "model-gem70-crystalline-shards"
 # LOW-MEDIUM (counts), MEDIUM-LOW (the break shares).
 CRYSTAL_WALLS = {"Glacial Bolt": (2, 8.0), "Frost Wall": (1, 7.0)}  # (walls a use, crystals a wall at base: R97-4, R48-7)
 CRYSTAL_WALL_LENGTH_STAT = "wall_maximum_length_+%"
+# (COV76; the coverage audit's open wall_maximum_length rows, Frost Wall / Glacial Bolt) CRYSTAL_WALLS' crystals a wall are
+# the level-20 wall: Frost Wall's wall_maximum_length runs 28 (2.8 m) at gem 1, 56 at 20, 63 at 21-24, 70 at 25-28, 94 at
+# 40 (vendored PoB act_int.lua FrostWallPlayer's per-level column, = GrantedEffectStatSetsPerLevel), so a below-20 gem had
+# too many crystals (an OVERCOUNT: 3.5 at gem 1 against 7) and a 21+ gem too few (8.75 at 25: an UNDERCOUNT). Now the
+# gem's own length / CRYSTAL_SPACING (R48-7's 5.6 m -> 7 and R97-4's 6.3 m -> 7.9 are exactly this reading), the table's
+# count kept when the stat isn't read. Glacial Bolt's wall is 63 at every level (GlacialBoltWallPlayer constant).
+CRYSTAL_WALL_BASE_STAT = "wall_maximum_length"
 CRYSTAL_EXPLOSION_ENTRY = "model-gem74-ice-crystal-explosions"
 # (GEM75; AUDIT63 A63-16 (1), an OVERCOUNT) Only the crystals within an explosion's reach of the boss (its radius + his)
 # explode ON him. The segments stand ~0.8 m apart along the wall's line (R97-4 / R48-7: object_size 0.8 m; the art 0.76 m
@@ -26079,7 +26086,8 @@ def crystal_in_reach(per: float, reach: float | None, circle: bool = False, end:
 def crystal_explosions_a_use(name: str, wall_pct: float, segments: float, whole: bool, stay: float = 1.0,
                              reach: float | None = None, circle: bool = False,
                              breakers: list[tuple[float, float, bool]] | None = None, uses: float = 0.0,
-                             seconds: float = 0.0, end: bool = False) -> tuple[float, str]:
+                             seconds: float = 0.0, end: bool = False, length: float | None = None
+                             ) -> tuple[float, str]:
     """(GEM74, above) (explosions on the boss a use, how) for Ice Crystal maker `name`: `wall_pct` its wall length %,
     `segments` a break takes (BREAK_SEGMENTS; 1 a single hit), `whole` a breaker taking the whole wall, `stay` the boss's
     share of the crystals' time inside an explosion's reach (bosses.stay_share). (GEM75, A63-16) `reach` the explosion's
@@ -26090,6 +26098,10 @@ def crystal_explosions_a_use(name: str, wall_pct: float, segments: float, whole:
     if name not in CRYSTAL_WALLS:
         return stay, f"one crystal a use (PoB's one) x {stay:.0%} the boss in its reach"
     walls, base = CRYSTAL_WALLS[name]
+    # (COV76, CRYSTAL_WALL_BASE_STAT's note) the gem's own wall length at its level, one crystal per CRYSTAL_SPACING
+    base_how = f"~{base:g} a wall at gem 20 (the table)"
+    if length is not None and number(length) > 0:
+        base, base_how = number(length) / CRYSTAL_SPACING, f"its {number(length):g} m wall / {CRYSTAL_SPACING:g} m"
     per = base * max(0.0, 1.0 + number(wall_pct) / 100.0)
     near, near_how = crystal_in_reach(per, reach, circle, end)
     standing = near * walls
@@ -26116,7 +26128,7 @@ def crystal_explosions_a_use(name: str, wall_pct: float, segments: float, whole:
         rate_how = (f"breakers at their own rates: whole-wall {whole_rate:.2f} uses/s ({caught(whole_rate):.0%} of the "
                     f"crystals broken within their {seconds:g} s), segment {part_rate:.2f} uses/s against the main's "
                     f"{uses:.2f} a second: {by_whole:.2f} + {by_part:.2f}, at least the main's own one")
-    return broken * stay, (f"{walls} wall(s) of ~{per:.1f} crystals a use (R97-4 / R48-7, wall length "
+    return broken * stay, (f"{walls} wall(s) of ~{per:.1f} crystals a use (R97-4 / R48-7: {base_how}, wall length "
                            f"{number(wall_pct):+g}%); in reach: {near_how}; {rate_how} (R49-4): {broken:.2f} explosions "
                            f"x {stay:.0%} the boss in their reach = {broken * stay:.2f}")
 

@@ -6850,10 +6850,12 @@ def crystal_explosion_count(build: Build, name: str, index: int, spot: int,
     their own rates against the main's uses (PoB's useRates speed); None: the rates not read (GEM74's reading)."""
     from builder.search import bosses
 
-    raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT, models.CRYSTAL_CIRCLE_STAT]) or {}
-           ).get("skills") or []
+    raw = (build.call("activeSkills", supportStats=[models.CRYSTAL_WALL_LENGTH_STAT, models.CRYSTAL_CIRCLE_STAT],
+                      levelStats=[name]) or {}).get("skills") or []
     got = next((x for x in raw if x.get("name") == name and x.get("group") == index), {})
     wall_pct = number((got.get("supportStats") or {}).get(models.CRYSTAL_WALL_LENGTH_STAT))
+    # (COV76, models.CRYSTAL_WALL_BASE_STAT's note) the wall's own length at the gem's level, in metres (None: the table)
+    length = number((got.get("levelStats") or {}).get(models.CRYSTAL_WALL_BASE_STAT)) / 10 or None
     circle = number((got.get("supportStats") or {}).get(models.CRYSTAL_CIRCLE_STAT)) > 0
     names = {x["name"] for g in build.groups() if g.get("enabled", True)
              for x in g.get("gems") or [] if x.get("enabled", True)}
@@ -6874,7 +6876,7 @@ def crystal_explosion_count(build: Build, name: str, index: int, spot: int,
         rated = [(s, r, w) for _, s, r, w in breakers]
         uses = number(next(iter(build.call("useRates", indices=[index])["rates"] or []), {}).get("speed"))
     count, how = models.crystal_explosions_a_use(name, wall_pct, segments, whole, stay, reach, circle, rated, uses,
-                                                 seconds, end)
+                                                 seconds, end, length=length)
     if breakers is not None:
         who = ", ".join(f"{n} {r:.2f}/s" for n, _, r, _ in breakers) or "the build's own hits (one)"
     else:
