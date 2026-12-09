@@ -277,18 +277,6 @@ GONE_UNIQUES: dict[str, str] = {
 }
 
 
-# (COV75, R10; MECHAB1's FOR COV75, the manager 8 Dec 23:05) GONE_UNIQUES rows 1.0 brings back: "Can once again be
-# obtained" (checked: grep of the 1.0.0 notes for "once again be obtained": three hits, Thunderstep (line 344), Infernoclasp
-# (line 270, back renamed Molten Tenet, a preview row; its old name stays gone) and the gem Break Posture (1196)).
-RETURNED_UNIQUES_10 = frozenset({"Thunderstep"})
-
-
-def gone_uniques() -> dict[str, str]:
-    """GONE_UNIQUES under the rules in force: rules10 leaves out RETURNED_UNIQUES_10 (POE2_RULES=0.5 keeps every row)."""
-    from builder import rules10
-
-    return {k: v for k, v in GONE_UNIQUES.items() if k not in RETURNED_UNIQUES_10} if rules10.on() else GONE_UNIQUES
-
 ARMOUR_SLOTS = ["Helmet", "Body Armour", "Gloves", "Boots"]
 JEWELLERY_SLOTS = ["Amulet", "Ring 1", "Ring 2", "Belt"]
 SLOT_TYPE = {"Helmet": "Helmet", "Body Armour": "Body Armour", "Gloves": "Gloves", "Boots": "Boots",
