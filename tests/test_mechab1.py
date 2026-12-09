@@ -61,3 +61,35 @@ def test_brittle_armour_adds_no_cold_damage_taken_under_0_5(monkeypatch):
 
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mecha2.brittle_cold_mods(1.0, "x") == ([], [])
+
+
+def test_battershout_adds_its_1_0_flat_physical_part_at_the_warcrys_level(monkeypatch):
+    """1.0.0 line 1180: "a flat Physical Damage component that scales with the level of the socketed Skill gem, dealing 215
+    to 322 Physical Damage at level 20"."""
+    from builder.search import assumptions, mecha2
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert mecha2.battershout_flat(20)[0] == pytest.approx((215 + 322) / 2)
+    assert mecha2.battershout_flat(21)[0] == pytest.approx((215 + 322) / 2 * 1.055)
+    asked = {}
+
+    class Build:
+        battershout = (0.25, 8000.0, "cycle")
+
+        def groups(self):
+            return [{"index": 2, "enabled": True, "gems": [
+                {"name": "Infernal Cry", "level": 20, "support": False, "enabled": True},
+                {"name": "Battershout", "level": 20, "support": True, "enabled": True}]},
+                {"index": 3, "enabled": True, "gems": [{"name": "Fireball", "level": 25, "support": False}]}]
+
+        def call(self, what, **kw):
+            asked[what] = kw
+            return {"groups": [{"index": 2, "warcry": "Infernal Cry", "AverageDamage": 3000.0}], "found": 1}
+
+    dps, notes = assumptions.battershout(Build())
+    assert asked["battershoutHit"]["base"] == pytest.approx(3200.0 + 268.5)  # (Fireball's level 25 not read)
+    assert "215-322" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mecha2.battershout_flat(20) == (0.0, "")
+    assumptions.battershout(Build())
+    assert asked["battershoutHit"]["base"] == pytest.approx(3200.0)

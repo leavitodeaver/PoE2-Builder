@@ -6185,9 +6185,18 @@ def battershout(build: Build) -> tuple[float, list[dict]]:
     rate, armour, how = getattr(build, "battershout", None) or (0.0, 0.0, "")
     if rate <= 0 or armour <= 0:
         return 0.0, []
-    rows = build.call("battershoutHit", base=models.BATTERSHOUT_ARMOUR_SHARE * armour, unbroken=True).get("groups") or []
+    # (R10 MECHAB1, 1.0.0 line 1180: the 1.0 flat part at the highest socketed Warcry's level, mecha2.battershout_flat)
+    shout_levels = [models.number(g.get("level")) for grp in (build.groups() if hasattr(build, "groups") else [])
+                    if grp.get("enabled", True)
+                    and any(n["name"] == conditions_mod.BATTERSHOUT and n.get("enabled", True) for n in grp.get("gems") or [])
+                    for g in grp.get("gems") or [] if not g.get("support") and g.get("enabled", True)]
+    flat, flat_how = mecha2.battershout_flat(max(shout_levels, default=20.0))
+    rows = build.call("battershoutHit", base=models.BATTERSHOUT_ARMOUR_SHARE * armour + flat,
+                      unbroken=True).get("groups") or []
     hit = max((models.number(row.get("AverageDamage")) for row in rows), default=0.0)
     dps, basis = models.battershout_model(rate, hit, armour, how)
+    if flat_how:
+        basis = f"{basis}; the base {flat_how}"
     return dps, [{"label": "Battershout explosions*", "value": f"{dps:,.0f}", "basis": basis, "confidence": "MEDIUM"}]
 
 

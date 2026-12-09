@@ -53,3 +53,29 @@ def brittle_cold_mods(share: float, how: str) -> tuple[list[dict], list[dict]]:
               "basis": (f"Fully Broken Armour the supported skill inflicts also increases Cold damage taken from Hits: "
                         f"{FULLY_BROKEN_TAKEN_10:g}% x {min(share, 1.0):.0%} ({how}); the build's increased Fully Broken "
                         "effect lines and Sundered Armour not carried on the Cold part (a small undercount)")}])
+
+
+# Battershout's 1.0 flat Physical part (1.0.0 line 1180; an UNDERCOUNT): "Battershout: Now also has a flat Physical Damage
+# component that scales with the level of the socketed Skill gem, dealing 215 to 322 Physical Damage at level 20. Now has a
+# Critical Hit Chance of 5% (previously none)." Each explosion's base (bridge.battershoutHit: PoB's PhysicalMin = Max = the
+# base, so the build's modifiers, the Warcry keyword and the boss's mitigation apply to both parts) becomes 40% of the
+# boss's Armour + the flat part's average. The level is the socketed Warcry gem's (the group's own level; the build's
+# "+N to Level of ..." lines not read, a GAP, LOW). Other levels than 20: no source gives them before the 11 Dec export
+# (poe2db 8 Dec shows only the note's level-20 range): taken to grow 5.5% a level from 20 (PoB's incrementalEffectiveness
+# 0.055 for TriggeredBattershoutExplosionPlayer, the game's damage growth for this effect; LOW, RE-CHECK at 1.0). The 5%
+# crit: PoB's 0.5 data already gives the explosion additional_base_critical_strike_chance 500 (sup_str.lua), poe2db "+5%
+# to Critical Hit Chance": no change made (both written down; the note's "previously none" disagrees with the 0.5 data).
+# No double count when PoB 1.0 adds the flat part: the bridge overrides the skill's base damage with ours.
+BATTERSHOUT_FLAT_20 = (215.0, 322.0)  # (1.0.0 line 1180, level 20)
+BATTERSHOUT_FLAT_GROWTH = 1.055  # a level (LOW, provisional: PoB's incrementalEffectiveness 0.055; RE-CHECK at 1.0)
+
+
+def battershout_flat(level: float) -> tuple[float, str]:
+    """(the flat Physical part's average per explosion, how) at the socketed Warcry's `level`; (0.0, "") under 0.5."""
+    if not rules10.on():
+        return 0.0, ""
+    level = max(1.0, min(number(level) or 20.0, 40.0))
+    scale = BATTERSHOUT_FLAT_GROWTH ** (level - 20)
+    low, high = (v * scale for v in BATTERSHOUT_FLAT_20)
+    return (low + high) / 2, (f"+ the 1.0 flat {low:,.0f}-{high:,.0f} Physical (the Warcry at level {level:g}; 215-322 at 20, "
+                              f"{BATTERSHOUT_FLAT_GROWTH - 1:.1%} a level otherwise, LOW, RE-CHECK at 1.0)")

@@ -43,8 +43,10 @@ def test_an_explosion_is_pobs_hit_times_the_unique_bonus_at_the_consume_rate():
     assert models.battershout_model(0.2, 0.0, 10000.0, "")[0] == 0.0
 
 
-def test_battershout_wiring_asks_pob_for_the_hit_at_40_percent_of_the_armour():
+def test_battershout_wiring_asks_pob_for_the_hit_at_40_percent_of_the_armour(monkeypatch):
     from builder.search import assumptions
+
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHAB1: no 1.0 flat part; tests/test_mechab1.py the 1.0)
 
     asked = {}
 
