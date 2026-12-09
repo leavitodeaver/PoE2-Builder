@@ -531,13 +531,19 @@ def late_fill_on() -> bool:
 # equipped item, each flask slot's offer is BOTH pools (the slot's own candidates first, then the other slot's, one copy
 # of each item text), so a full round can try either flask in either slot. Our own flask code read the pool from the
 # slot (flasks.FLASK_SLOTS) until MECHC96: with the switch off nothing changes.
+# ON BY DEFAULT (SEARCHB24, the manager 9 Dec 01:39: "switch ON if your own probes show it is correct and doesn't lose DPS
+# on the gate builds"): MECHC96's pool-by-base read (a43aa62d) is in t170, PoB's slot check takes either flask while the
+# line is worn (bridge, ad14ab2a9); probes POE2T12909 (OFF) / 12910 (ON), 2b75d s2 with Waistgate worn: the ON offer holds
+# both pools in each slot (a Mana flask tried in Flask 1) and no slot's best score moved (no loss); a build without the line
+# is untouched (either_slot_flasks needs it), and a swap is kept only on a gain. POE2_SEARCH_EITHER_SLOT_FLASKS=0: the old
+# reading.
 SWITCH_EITHER_SLOT_FLASKS = "POE2_SEARCH_EITHER_SLOT_FLASKS"
 EITHER_SLOT_LINE = re.compile(r"^Life and Mana Flasks can be equipped in either slot$", re.I | re.M)
 
 
 def either_slot_flasks_on() -> bool:
-    """POE2_SEARCH_EITHER_SLOT_FLASKS (OFF by default; read at call time)."""
-    return os.environ.get(SWITCH_EITHER_SLOT_FLASKS, "0").strip() == "1"
+    """POE2_SEARCH_EITHER_SLOT_FLASKS (ON by default since SEARCHB24; =0 off; read at call time)."""
+    return os.environ.get(SWITCH_EITHER_SLOT_FLASKS, "1").strip() != "0"
 
 
 def either_slot_flasks(equipped: dict) -> bool:
