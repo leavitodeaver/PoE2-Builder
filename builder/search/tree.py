@@ -143,6 +143,7 @@ class Tree:
         self.class_name: str | None = None  # the skeleton's, set by the search: names follow it (Context.node_as)
         self.ascendancy: str | None = None
         self.resolve = None  # re-resolves conditions and assumptions (set by the search)
+        self.unravelling_option: int | None = None  # (R10 TREE1) The Unravelling's 1.0 option the search chose
         self.checkpoint = None  # marks a kept passive as where the hard stop goes back to (set by the search)
         self.relevant_skill = None  # does granting this skill change an assumption?
         # Takes off gear the build's passives no longer allow (Gear.enforce_restrictions; set by the search): an
@@ -746,6 +747,44 @@ class Tree:
     # Ascendancy --------------------------------------------------------------------------------
 
     def ascendancy_round(self, deadline: float | None = None) -> bool:
+        """_ascendancy_round, then (R10 TREE1, 1.0.0 lines 787-790) The Unravelling's option picked by the build."""
+        changed = self._ascendancy_round(deadline)
+        return self.unravelling_choice() or changed
+
+    def unravelling_choice(self) -> bool:
+        """(R10 TREE1; 1.0.0 lines 787-790, UNDER / NEW) Under 1.0 The Unravelling is "a multi-choice Passive with 4
+        options": with it allocated, each option is scored on the build (its own skills, ailments and models, through
+        resolve) and the best kept: a play choice, like an attribute passive's. Option 1 is the 0.5 node (a random
+        element every 2 s); 2-4 make Chaos damage build Freeze / Ignite / Shock all fight (MECH148's
+        conditions.unravelling_10_mods reads the option's line). Ties keep the option in force. True when it changed."""
+        build = self.build
+        if not rules10.on():
+            return False
+        held = {p.get("name") for p in build.call("facts", fields=[])["passives"]}
+        if UNRAVELLING not in held:
+            return False
+        state = build.call("unravellingOption")
+        if not state.get("applies"):
+            return False  # (a 1.0 tree's own options are ordinary multiple-choice nodes)
+        current = state["option"]
+        scores = {}
+        for option in range(1, state["count"] + 1):
+            build.call("unravellingOption", option=option)
+            if self.resolve is not None:
+                self.resolve()
+            build.refresh()
+            scores[option] = build.score
+        best = max(scores, key=lambda k: (scores[k] > scores[current] + EPSILON, scores[k]))
+        if scores[best] <= scores[current] + EPSILON:
+            best = current
+        build.call("unravellingOption", option=best)
+        if self.resolve is not None:
+            self.resolve()
+        build.refresh()
+        self.unravelling_option = best
+        return best != current
+
+    def _ascendancy_round(self, deadline: float | None = None) -> bool:
         """Score every full allocation of the ascendancy points and keep the best. Large
         ascendancies are first narrowed to their strongest notables (each scored alone), then
         enumerated exactly within that set. With a deadline, a notable that unlocks main-tree passives (UNLOCK_LINE)
@@ -757,6 +796,7 @@ class Tree:
         if start is None:
             return False
         nodes = self.ctx.nodes
+        adjacency = relinked_10(adjacency, nodes)  # (R10 TREE1, 1.0.0 lines 787 / 792: Unravelling via Waking Dream)
         current = sorted(p["id"] for p in facts["passives"] if p["id"] in adjacency and p["id"] != start)
         options = {i: [j for j in adjacency[i] if nodes[j].get("isMultipleChoiceOption")]
                    for i in adjacency if nodes[i].get("isMultipleChoice")}
@@ -772,7 +812,7 @@ class Tree:
         locked = {i for i, slot in restricting.items() if slot in build.locked_slots and i not in required}
         allocations = [ids for ids in allocations if not locked & set(ids)]
         gone = removed_10(adjacency, nodes)  # (R10 TREE1, 1.0.0 lines 750 / 763 / 792)
-        allocations = [ids for ids in allocations if not gone & set(ids)]
+        allocations = [ids for ids in allocations if not gone & set(ids) and not needs_waking_10(ids, nodes)]
         if not allocations:
             return False
         scored = list(build.node_deltas([{"add": ids, "remove": self.removal(current, ids)} for ids in allocations]))
@@ -1100,3 +1140,38 @@ def removed_10(adjacency, nodes) -> set[int]:
     if not rules10.on():
         return set()
     return {i for i in adjacency if nodes[i].get("name") in REMOVED_ASCENDANCY_10}
+
+
+# (R10 TREE1; 1.0.0 lines 787 / 792) The Unravelling "now requires Waking Dream", and Inner Turmoil, its only way in on
+# the 0.5 tree (Volatility -> Inner Turmoil -> Chaos Damage -> Unravelling), "has been removed". Until the 1.0 tree (11
+# Dec): the Chaos Damage passive before The Unravelling hangs off Waking Dream instead (engine/bridge.lua does the same to
+# PoB's links; the same 4 points from the start as in 0.5; best judgment, RE-CHECK at the 1.0 tree export), and every
+# removed node is cut from the graph, so no allocation reaches it (a held one is still taken off by removal()).
+UNRAVELLING, WAKING_DREAM, INNER_TURMOIL = "Unravelling", "Waking Dream", "Inner Turmoil"
+
+
+def relinked_10(adjacency: dict[int, list[int]], nodes: dict) -> dict[int, list[int]]:
+    """The ascendancy graph under the 1.0 rules (note above); `adjacency` itself under 0.5 or on a tree not 0.5-shaped."""
+    if not rules10.on():
+        return adjacency
+    gone = removed_10(adjacency, nodes)
+    out = {i: [j for j in js if j not in gone] for i, js in adjacency.items()}
+    for i in gone:
+        out[i] = []
+    by = {nodes[i].get("name"): i for i in adjacency}
+    unr, turmoil, waking = by.get(UNRAVELLING), by.get(INNER_TURMOIL), by.get(WAKING_DREAM)
+    if None in (unr, turmoil, waking) or nodes[unr].get("isMultipleChoice"):
+        return out
+    chaos = next((j for j in adjacency[unr] if j in adjacency[turmoil]), None)
+    if chaos is not None:
+        out[chaos] = out[chaos] + [waking]
+        out[waking] = out[waking] + [chaos]
+    return out
+
+
+def needs_waking_10(ids, nodes: dict) -> bool:
+    """(1.0.0 line 787, "now requires Waking Dream") An allocation holding The Unravelling without Waking Dream (1.0)."""
+    if not rules10.on():
+        return False
+    names = {nodes[i].get("name") for i in ids if i in nodes}
+    return UNRAVELLING in names and WAKING_DREAM not in names

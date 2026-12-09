@@ -230,3 +230,131 @@ def test_1_0_emotion_shape_price_is_two_tries_of_the_jewel_and_ferocity(monkeypa
     assert price == module.EMOTION_TRIES * (4.0 + 3.0)
     assert "Potent Liquid Ferocity" in option.craft_route[0] and "market model's price" in option.craft_route[0]
     assert "provisional" in option.craft_route[0]
+
+
+def _chayula_graph():
+    import json
+
+    from builder import ROOT
+
+    tree = json.loads(next((ROOT / "data").glob("pob-*/tree.json")).read_text(encoding="utf-8"))
+    nodes = {n["id"]: n for n in tree["nodes"]}
+    members = {i for i, n in nodes.items() if n.get("ascendancy") == "Acolyte of Chayula"}
+    return nodes, {i: [j for j in nodes[i]["linked"] if j in members] for i in members}
+
+
+def test_1_0_the_unravelling_hangs_off_waking_dream_and_needs_it(monkeypatch):
+    """(1.0.0 lines 787 / 792) The Unravelling "now requires Waking Dream"; Inner Turmoil, its only way in on the 0.5 tree,
+    is removed: under 1.0 the Chaos Damage passive before it moves onto Waking Dream and Inner Turmoil is cut off; an
+    allocation with The Unravelling and no Waking Dream is refused. 0.5 keeps the graph as it is."""
+    from builder.search import tree
+
+    nodes, adjacency = _chayula_graph()
+    by = {nodes[i]["name"]: i for i in adjacency}
+    unr, turmoil, waking = by["Unravelling"], by["Inner Turmoil"], by["Waking Dream"]
+    chaos = next(j for j in adjacency[unr] if j in adjacency[turmoil])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert tree.relinked_10(adjacency, nodes) is adjacency
+    assert not tree.needs_waking_10([unr, chaos, turmoil], nodes)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    out = tree.relinked_10(adjacency, nodes)
+    assert out[turmoil] == [] and turmoil not in out[chaos] and waking in out[chaos] and chaos in out[waking]
+    assert chaos in adjacency[turmoil] and waking not in adjacency[chaos]  # (the context's graph is left alone)
+    assert tree.needs_waking_10([unr, chaos], nodes) and not tree.needs_waking_10([unr, chaos, waking], nodes)
+
+    def hops(graph, start, goal):
+        seen, todo = {start: 0}, [start]
+        while todo:
+            i = todo.pop(0)
+            for j in graph[i]:
+                if j not in seen:
+                    seen[j] = seen[i] + 1
+                    todo.append(j)
+        return seen.get(goal)
+
+    start = next(i for i in adjacency if nodes[i]["type"] == "AscendClassStart")
+    assert hops(adjacency, start, unr) == hops(out, start, unr) == 4  # (the same 4 points from the start)
+
+
+def test_1_0_the_unravelling_option_is_the_builds_choice(monkeypatch):
+    """(1.0.0 lines 787-790) With The Unravelling held under 1.0, every option is scored and the best kept; ties keep the
+    option in force; nothing under 0.5 or without the node."""
+    from builder.search import tree
+
+    calls, scores = [], {1: 10.0, 2: 10.0, 3: 12.5, 4: 11.0}
+
+    class FakeBuild:
+        score, option = 10.0, 1
+
+        def call(self, method, **kw):
+            calls.append((method, kw))
+            if method == "facts":
+                return {"passives": [{"name": "Unravelling"}]}
+            if "option" in kw:
+                self.option = kw["option"]
+            return {"option": self.option, "applies": True, "count": 4}
+
+        def refresh(self):
+            self.score = scores[self.option]
+            return self.score
+
+    search = tree.Tree.__new__(tree.Tree)
+    search.build, search.resolve = FakeBuild(), None
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert search.unravelling_choice() is True and search.build.option == 3 and search.unravelling_option == 3
+    scores.update({3: 12.5, 4: 12.5})
+    assert search.unravelling_choice() is False and search.build.option == 3
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    calls.clear()
+    assert search.unravelling_choice() is False and calls == []
+
+
+def test_1_0_the_unravelling_in_pob_paths_through_waking_dream_and_carries_the_option():
+    """(1.0.0 lines 787-792; real PoB) Under 1.0 allocating The Unravelling paths Waking Dream, not Inner Turmoil; the
+    node carries the chosen option's line (what MECH148's reader reads); a switch to 0.5 puts PoB's own back."""
+    import faulthandler
+    import os
+
+    from builder.pob.engine import PobEngine
+
+    held = os.environ.get("POE2_RULES")
+    os.environ["POE2_RULES"] = "1.0"
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    try:
+        engine = PobEngine()
+    finally:
+        if held is None:
+            os.environ.pop("POE2_RULES", None)
+        else:
+            os.environ["POE2_RULES"] = held
+    try:
+        def fresh() -> set[str]:
+            engine.call("newBuild")
+            engine.call("setClass", className="Monk", ascendancy="Acolyte of Chayula")
+            engine.call("allocate", add=[3781], fields=[])
+            return {p["name"] for p in engine.call("facts", fields=[])["passives"]}
+
+        def lines() -> list[str]:
+            return [e["text"] for e in engine.call("sourceLines")["lines"] if e["source"] == "passive:Unravelling"]
+
+        names = fresh()
+        print("PROBE unravelling 1.0", sorted(names))
+        assert {"Unravelling", "Waking Dream"} <= names and "Inner Turmoil" not in names
+        assert lines() == ["Grants Unravelling"]
+        state = engine.call("unravellingOption", option=4)
+        assert state["applies"] and state["option"] == 4
+        assert lines() == ["Your Chaos Damage also contributes to Shock Chance"]
+        engine.lua.run("BRIDGE_RULES10 = false", "tree1_rules05")
+        names = fresh()
+        assert {"Unravelling", "Inner Turmoil"} <= names and "Waking Dream" not in names
+        assert lines() == ["Grants Unravelling"]
+        engine.lua.run("BRIDGE_RULES10 = true", "tree1_rules10")
+        assert lines() == []  # (held through Inner Turmoil only: cut off under 1.0, PoB drops it)
+        names = fresh()
+        assert {"Unravelling", "Waking Dream"} <= names and "Inner Turmoil" not in names
+        assert lines() == ["Your Chaos Damage also contributes to Shock Chance"]
+        engine.call("unravellingOption", option=1)
+    finally:
+        if enabled:
+            faulthandler.enable()

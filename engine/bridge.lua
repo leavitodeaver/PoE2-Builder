@@ -11195,6 +11195,7 @@ BRIDGE_RADIUS_SCALE = 1
 	local function wanted()
 		return (rulesOn() and radiiOf05()) and SCALE or 1
 	end
+	BRIDGE_TREE1_RULES_ON = rulesOn  -- (the Unravelling block below reads the same switch)
 	-- the squared bounds at the wanted scale (at 1: PoB's own numbers again, so a switch back to 0.5 restores them)
 	local function scaleRadii()
 		local scale = wanted()
@@ -11296,3 +11297,132 @@ function bridge.radiusScale()
 	end
 	return { scale = BRIDGE_RADIUS_SCALE, rings = rings }
 end
+
+-- (R10 TREE1; 1.0.0 lines 787-792, UNDER / NEW) The Unravelling under 1.0: "now requires Waking Dream, and is now a
+-- multi-choice Passive with 4 options available. One of these options grants the previous benefits from Unravelling, with
+-- the other 3 being: Your Chaos Damage also contributes to Freeze Buildup. / ... to Flammability and Ignite Magnitudes. /
+-- ... to Shock Chance." and (line 792) "The Inner Turmoil Ascendancy Passive Skill has been removed." In PoB's 0.5 tree
+-- The Unravelling's only way in is through Inner Turmoil (Volatility -> Inner Turmoil -> Chaos Damage -> Unravelling),
+-- so with Inner Turmoil gone it could never be taken. Until the 1.0 tree comes (11 Dec), under the 1.0 rules: the Chaos
+-- Damage small passive before it hangs off Waking Dream instead of Inner Turmoil (the same 4 points from the start as in
+-- 0.5; best judgment, RE-CHECK at the 1.0 tree export), and the node carries the chosen option's lines: option 1 PoB's
+-- own ("Grants Unravelling"), 2-4 the notes' texts, which MECH148's conditions.unravelling_10_mods reads. The search picks
+-- the option (tree.py unravelling_choice). Only on a tree whose Unravelling is the 0.5 single node next to Inner Turmoil:
+-- a 1.0 tree's own options and links are its own. Under 0.5 every change is put back.
+BRIDGE_UNRAVELLING_OPTION = 1
+;(function()
+	local OPTIONS = {
+		false,
+		{ "Your Chaos Damage also contributes to Freeze Buildup" },
+		{ "Your Chaos Damage also contributes to Flammability and Ignite Magnitudes" },
+		{ "Your Chaos Damage also contributes to Shock Chance" },
+	}
+	local function named(tree, name)
+		for _, node in pairs(tree.nodes) do
+			if node.dn == name and node.ascendancyName == "Acolyte of Chayula" then
+				return node
+			end
+		end
+	end
+	-- {unravelling, chaos, turmoil, waking} of a 0.5-shaped tree, else nil (cached per tree)
+	local shapes = setmetatable({ }, { __mode = "k" })
+	local function shape(tree)
+		if shapes[tree] == nil then
+			local unr, turmoil, waking = named(tree, "Unravelling"), named(tree, "Inner Turmoil"), named(tree, "Waking Dream")
+			local chaos
+			for _, id in ipairs(unr and turmoil and waking and not unr.isMultipleChoice and unr.linkedId or { }) do
+				for _, other in ipairs(turmoil.linkedId) do
+					if other == id then
+						chaos = tree.nodes[id]
+					end
+				end
+			end
+			shapes[tree] = chaos and { unr = unr, chaos = chaos, turmoil = turmoil, waking = waking,
+				sd = unr.sd } or false
+		end
+		return shapes[tree] or nil
+	end
+	local function unlink(a, b)
+		for i = #a.linked, 1, -1 do
+			if a.linked[i] == b then
+				table.remove(a.linked, i)
+			end
+		end
+	end
+	local function link(a, b)
+		unlink(a, b)
+		a.linked[#a.linked + 1] = b
+	end
+	-- the spec's links: 1.0 (Chaos Damage on Waking Dream) or 0.5 (on Inner Turmoil)
+	local specState = setmetatable({ }, { __mode = "k" })
+	local function relink(spec, on)
+		local sh = spec and spec.tree and shape(spec.tree)
+		if not sh or (specState[spec] or false) == on then
+			return false
+		end
+		local chaos, turmoil, waking = spec.nodes[sh.chaos.id], spec.nodes[sh.turmoil.id], spec.nodes[sh.waking.id]
+		if not (chaos and turmoil and waking) then
+			return false
+		end
+		if on then
+			unlink(chaos, turmoil); unlink(turmoil, chaos); link(chaos, waking); link(waking, chaos)
+		else
+			unlink(chaos, waking); unlink(waking, chaos); link(chaos, turmoil); link(turmoil, chaos)
+		end
+		specState[spec] = on
+		return true
+	end
+	-- the tree node's lines: the option's under 1.0, PoB's own under 0.5 (the spec takes them at BuildAllDependsAndPaths)
+	local treeOption = setmetatable({ }, { __mode = "k" })
+	local function relabel(tree, option)
+		local sh = shape(tree)
+		if not sh or (treeOption[tree] or 1) == option then
+			return false
+		end
+		local lines = OPTIONS[option]
+		local sd = { }
+		for _, line in ipairs(lines or sh.sd) do
+			sd[#sd + 1] = line
+		end
+		sh.unr.sd = lines and sd or sh.sd
+		tree:ProcessStats(sh.unr)
+		treeOption[tree] = option
+		return true
+	end
+	-- the rules and the option in force on the build's spec: true when anything changed (the caller recalculates)
+	local function sync()
+		local spec = build and build.spec
+		if not spec or not spec.tree then
+			return false
+		end
+		local on = BRIDGE_TREE1_RULES_ON()
+		local option = on and BRIDGE_UNRAVELLING_OPTION or 1
+		local a = relink(spec, on)
+		local b = relabel(spec.tree, option)
+		if a or b then
+			spec:BuildAllDependsAndPaths()
+			return true
+		end
+		return false
+	end
+	local realDispatch = bridge_dispatch
+	function bridge_dispatch(method, jsonArgs)
+		if sync() then
+			recalc()
+		end
+		return realDispatch(method, jsonArgs)
+	end
+	-- (tests and tree.py) set the option (1-4; nil: read only): {option, lines, applies (the 0.5-shaped tree under 1.0)}
+	function bridge.unravellingOption(args)
+		local k = args and tonumber(args.option)
+		if k and OPTIONS[k] ~= nil then
+			BRIDGE_UNRAVELLING_OPTION = k
+			if sync() then
+				recalc()
+			end
+		end
+		local sh = build and build.spec and build.spec.tree and shape(build.spec.tree)
+		return { option = BRIDGE_UNRAVELLING_OPTION, applies = (sh and BRIDGE_TREE1_RULES_ON()) and true or false,
+			lines = sh and sh.unr.sd or { }, count = #OPTIONS }
+	end
+end)()
