@@ -3726,7 +3726,17 @@ function BRIDGE_R10.installPurityCharge()
 			local mult = activeSkill.skillModList:More(activeSkill.skillCfg, "ReservationMultiplier")
 			local extra = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "ExtraSpirit")
 			if mult < 1e-9 and extra > 0 then
-				activeSkill.skillData.SpiritReservationFlatForced = extra
+				-- (RESEARCH101 R101-65, the manager 22:31; MEDIUM-LOW, RE-CHECK at 1.0) reservation efficiency acts on the
+				-- supports' Spirit, as CalcDefence 260-270 applies it to any flat reservation: / (1 + INC / 100) / MORE.
+				-- The full-Spirit reading (BRIDGE_R10.purityFull) is the other row (gems.free_notes)
+				local cfg = activeSkill.skillCfg
+				local eff = math.max(activeSkill.skillModList:Sum("INC", cfg, "SpiritReservationEfficiency", "ReservationEfficiency"), -100)
+				local effMore = activeSkill.skillModList:More(cfg, "SpiritReservationEfficiency", "ReservationEfficiency")
+				local charged = extra
+				if not BRIDGE_R10.purityFull and eff > -100 and effMore > 0 then
+					charged = math.max(round(extra / (1 + eff / 100) / effMore, 0), 0)
+				end
+				activeSkill.skillData.SpiritReservationFlatForced = charged
 			end
 		end
 		return unpack(results)

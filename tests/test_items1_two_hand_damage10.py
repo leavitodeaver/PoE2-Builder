@@ -35,3 +35,14 @@ def test_other_reading_row():
     assert one and "unchanged" in one[0]["basis"]
     assert items10._two_hand_rows({"Weapon 1": SimpleNamespace(type="Bow", sub_type=None)}) == []
     assert items10._two_hand_rows({"Weapon 1": SimpleNamespace(type="Staff", sub_type=None)}) == []
+
+
+def test_bows_take_neither_two_hand_cut(monkeypatch):
+    """(RESEARCH101 R101-64) Bows: no 1434 base-damage cut, no 1435 added-damage cut (they roll the one-hand rows)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert items10.base_10(BOW)["weapon"] == BOW["weapon"]
+    assert not items10.two_hand_martial_10("Bow", None)
+    one_hand_row = {"id": "LocalAddedPhysicalDamage9", "1": "Adds (1-2) to (3-4) Physical Damage",
+                    "weightKey": ["bow", "one_hand_weapon"], "weightVal": [1, 1]}
+    assert not items10.two_hand_added(one_hand_row["id"])
+    assert items10._two_hand_rows({"Weapon 1": SimpleNamespace(type="Bow", sub_type=None)}) == []

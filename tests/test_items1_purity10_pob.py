@@ -40,6 +40,16 @@ def test_10_the_bridge_charges_a_purity_groups_supports(engine, monkeypatch):
     print("1.0 SpiritUnreserved", spirit, "->", after, "supports' Spirit", cost)
     assert cost > 0 and after == spirit - cost
     assert gems.free_notes()[0].startswith("Purity of Fire: Vitality II, Precision II pay their Spirit")
+    # (RESEARCH101 R101-65) reservation efficiency acts on the supports' Spirit: 25% -> 60 / 1.25 = 48; the full-Spirit
+    # reading is the note's other row
+    amulet = "\n".join(["Rarity: RARE", "Efficiency Test", "Gold Amulet", "Implicits: 0",
+                        "25% increased Spirit Reservation Efficiency"])
+    build.call("equip", slot="Amulet", raw=amulet, fields=[])
+    build.refresh()
+    group = next(g for g in build.groups() if g["index"] == group["index"])
+    print("1.0 with 25% efficiency: reserved", group["skills"][0]["spiritReserved"], gems.free_notes())
+    assert group["skills"][0]["spiritReserved"] == round(cost / 1.25)
+    assert f"other reading (efficiency not applied to it): {cost:g} Spirit, {cost - round(cost / 1.25):g} less" in gems.free_notes()[0]
 
 
 def test_pobs_own_base_table_follows_the_rules(engine, monkeypatch):

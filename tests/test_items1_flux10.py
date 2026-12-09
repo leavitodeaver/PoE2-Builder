@@ -35,3 +35,14 @@ def test_05_converts_every_line(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert [a.lines for a in void_fluxed([FIRE, COLD])] == [("+26% to Chaos Resistance",), ("+26% to Chaos Resistance",)]
     assert fluxed([FIRE, COLD], "Fire") is not None
+
+
+def test_same_type_is_the_resistance_family(monkeypatch):
+    """(RESEARCH101 R101-62) a +maximum resistance line is the same type; a two-element 'X and Chaos' line is not."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    max_chaos = Affix("MaxChaos1", "f", "Suffix", 1, ("+2% to Maximum Chaos Resistance",))
+    assert void_fluxed([FIRE, max_chaos]) is None
+    from builder.search.rares import _flux_family_10
+
+    assert _flux_family_10("+2% to Maximum Chaos Resistance") == _flux_family_10("+26% to Chaos Resistance")
+    assert _flux_family_10("+15% to Fire and Chaos Resistances") != _flux_family_10("+26% to Chaos Resistance")

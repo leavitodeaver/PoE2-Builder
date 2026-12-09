@@ -669,8 +669,10 @@ def void_fluxed(affixes: list[Affix]) -> list[Affix] | None:
 # search offers stays DETERMINISTIC: an item with exactly ONE line the Flux can change, whose result matches no other
 # modifier's text on the item (e.g. a Void Flux on boots that already roll chaos resistance: refused). An item with two or
 # more changeable lines (a random pick) isn't offered: a labelled gap (the expected value of a random pick is not modelled;
-# no overcount from it). "Same type" is read as the same line text with the numbers out (MEDIUM: the note's wording; the
-# 11 Dec files may name the rule's mod groups). 0.5 (POE2_RULES=0.5): every line converts, duplicates allowed (as before).
+# no overcount from it). "Same type" (RESEARCH101 R101-62, the manager 22:31; MEDIUM-HIGH, RE-CHECK at 1.0) is the target
+# resistance's mod family, its "+#% to Maximum <element> Resistance" version included; a two-element "X and Chaos" line is
+# its own family, not the Chaos type; any other line: its text with the numbers out. 0.5 (POE2_RULES=0.5): every line
+# converts, duplicates allowed (as before).
 def _one_flux_10(before: list[Affix], after: list[Affix]) -> list[Affix] | None:
     from builder import rules10
 
@@ -679,10 +681,20 @@ def _one_flux_10(before: list[Affix], after: list[Affix]) -> list[Affix] | None:
     changed = [k for k, (old, new) in enumerate(zip(before, after)) if old.lines != new.lines]
     if len(changed) != 1:
         return None
-    shape = lambda line: re.sub(r"\d+(?:\.\d+)?", "#", line)  # noqa: E731
+    shape = _flux_family_10
     made = {shape(line) for line in after[changed[0]].lines}
     others = {shape(line) for k, affix in enumerate(after) if k != changed[0] for line in affix.lines}
     return None if made & others else after
+
+
+_ONE_RESISTANCE = re.compile(r"^[+-]?#% to (?:Maximum )?(Fire|Cold|Lightning|Chaos) Resistance$")
+
+
+def _flux_family_10(line: str) -> str:
+    """A line's "type" for 1.0's Flux rule: a single resistance (its +maximum form too) is its element's family."""
+    text = re.sub(r"\d+(?:\.\d+)?", "#", line.strip())
+    m = _ONE_RESISTANCE.match(text)
+    return f"resistance:{m.group(1)}" if m else text
 
 
 def is_elemental_resistance(affix: Affix) -> bool:

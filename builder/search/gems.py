@@ -1370,9 +1370,17 @@ class Gems:
             for g in self.zero_groups():
                 supports = [x["name"] for x in g["gems"] if x["support"]]
                 if supports and any(float(x.get("extraSpirit") or 0) > 0 for x in g["skills"]):
-                    notes.append(f"{g['gems'][0]['name']}: {', '.join(supports)} pay their Spirit (1.0 charges supports' "
-                                 "Spirit in a Purity / Impurity skill: 1.0.0 line 1752; Impurity: MEDIUM; reservation "
-                                 "efficiency isn't applied to that Spirit: LOW, a lower spare-Spirit reading)")
+                    # (RESEARCH101 R101-65, the manager 22:31: MEDIUM-LOW, RE-CHECK at 1.0) the bridge charges the
+                    # supports' Spirit after reservation efficiency (spiritReserved); the full-Spirit reading is the
+                    # other row, with its size
+                    full = sum(float(x.get("extraSpirit") or 0) for x in g["skills"])
+                    charged = sum(float(x.get("spiritReserved") or 0) for x in g["skills"])
+                    other = (f"; other reading (efficiency not applied to it): {full:g} Spirit, {full - charged:g} less "
+                             "spare Spirit" if full > charged else "")
+                    notes.append(f"{g['gems'][0]['name']}: {', '.join(supports)} pay their Spirit, {charged:g} after "
+                                 "reservation efficiency (1.0 charges supports' Spirit in a Purity / Impurity skill: "
+                                 "1.0.0 line 1752; Impurity: MEDIUM; efficiency on it: MEDIUM-LOW, RESEARCH101 R101-65, "
+                                 f"RE-CHECK at 1.0{other})")
             return notes
         for g in self.free_groups():
             supports = [x["name"] for x in g["gems"] if x["support"]]

@@ -240,10 +240,10 @@ def protected_try(affix, landed: list, others: list, prices: dict[str, float], i
 def fracturable_count(affixes) -> int:
     """(ITEMS1; 1.0.0 lines 1393-1394) The modifiers a Fracturing Orb counts and can pick: 1.0 "can now only be used on a
     Rare item with at least 4 Fracturable Modifiers (previously 4 Modifiers)" and "Desecrated Modifiers now state that
-    they cannot be Fractured": a Desecrated affix (Affix.desecrated) is left out in 1.0. Other kinds the 1.0 files may
-    mark unfracturable (influence-rune rows, Essence / crafted lines) stay counted: UNVERIFIED, the notes name only
-    Desecrated (checked: grep_notes 'Fractur' over every version: 0.1.0-0.5.x name no other kind; 1.0.0 lines 1393-1395).
-    0.5: every modifier."""
+    they cannot be Fractured": a Desecrated affix (Affix.desecrated) is left out in 1.0. Influence-rune rows are
+    fracturable (RESEARCH101 R101-63, the manager 22:31: best judgment MEDIUM, RE-CHECK at 1.0: 1.0 names only Desecrated
+    as unfracturable, line 1394; checked: grep_notes 'Fractur' over every version: 0.1.0-0.5.x name no other kind); the
+    other reading (influence rows unfracturable: the Fracture step fails) is price()'s row. 0.5: every modifier."""
     from builder import rules10
 
     return sum(1 for a in affixes if not (rules10.on() and getattr(a, "desecrated", "")))
@@ -261,8 +261,8 @@ def fracture_lock(n_mods: int, redo: float, prices: dict[str, float]) -> tuple[f
                   f"wrong one for good, so the item is redone): {cost:.3f} div (LOW)")
 
 
-def chaos_price(market: float, rune_price: float | None, prices: dict[str, float], affixes, fracture: bool = False
-                ) -> tuple[float | None, list[str]]:
+def chaos_price(market: float, rune_price: float | None, prices: dict[str, float], affixes, fracture: bool = False,
+                no_fracture: bool = False) -> tuple[float | None, list[str]]:
     """THE USER'S METHOD (20 Nov ~03:00): "you can just spam chaos orbs on an item until you get the mod you want ...
     once you get a mod you want, then people usually try and fracture that one to lock it in, or you can use omens of
     whittling to forcibly remove the lower rolls", priced by RESEARCH35 R35-17 (research/locking-a-crafted-mod.md).
@@ -274,7 +274,8 @@ def chaos_price(market: float, rune_price: float | None, prices: dict[str, float
     rare with them (the rare price model), plus one protecting Omen each (LOW: their Chaos tries aren't counted one by
     one). Where no Omen protects (a later mod on the same side while the landed one is the lowest level), the landed mods
     are fractured first (`fracture_lock`: 1 / N at the item's N modifiers, a miss redoes the item), then plain Chaos.
-    `fracture`: the fracture route for every step (the row). None without prices."""
+    `fracture`: the fracture route for every step (the row). `no_fracture`: R101-63's other reading (influence mods can't
+    be Fractured): no lock step, so where no Omen protects the route fails (None). None without prices."""
     if rune_price is None or prices.get(CHAOS) is None:
         return None, []
     wanted = sorted([a for a in affixes if a.influence], key=lambda a: -a.odds)
@@ -292,6 +293,8 @@ def chaos_price(market: float, rune_price: float | None, prices: dict[str, float
 
     def lock_now() -> bool:
         nonlocal total, locked
+        if no_fracture:
+            return False
         lock = fracture_lock(fracturable_count(affixes), rune_price + spam, prices)
         if lock is None:
             return False
@@ -339,6 +342,14 @@ def price(rune: str, market: float, full: float, rune_price: float | None, price
     fractured, _ = chaos_price(market, rune_price, prices, affixes, fracture=True)
     if fractured is not None and abs(fractured - crafted) > 1e-9:
         steps = steps + [f"row: lock each landed mod with a Fracturing Orb instead of protecting it (R35-17): {fractured:.3f} div"]
+    from builder import rules10
+
+    if rules10.on():  # (RESEARCH101 R101-63's other reading, MEDIUM: influence-rune mods unfracturable)
+        unfractured, _ = chaos_price(market, rune_price, prices, affixes, no_fracture=True)
+        if unfractured is None or abs(unfractured - crafted) > 1e-9:
+            steps = steps + ["row (R101-63's other reading, RE-CHECK at 1.0: influence-rune mods can't be Fractured): "
+                             + (f"{unfractured:.3f} div (Omen-protected tries only)" if unfractured is not None else
+                                "no route: a step only a Fracturing Orb could lock fails")]
     looped, _ = deterministic_price(market, rune_price, prices, affixes)
     if looped is not None:
         steps = steps + [f"row: the Exalted Orb + Exaltation Omen loop with an Annulment on a miss instead: {looped:.3f} div"]
