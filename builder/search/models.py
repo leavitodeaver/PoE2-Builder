@@ -5752,12 +5752,16 @@ def ailment_summed_row(rate: float, row_rate: float) -> str:
 # memory recovery-every-source; their functions, not re-derived) over what the main skill and the skills feeding its
 # meta gem spend (PoB's <pool>PerSecondCost for the main skill; each feeder's per-second cost used nonstop, useRates'
 # manaPerSecond / lifePerSecond, x the share of the time it's used). The tighter pool's min(1, income / spend) scales
-# the main skill's DPS (HEADLINE since R60-4 for a TRIGGERED main skill, the uncapped number the row; a skill you use
-# yourself keeps it as a row, objective.sustain's floor marking its shortfall): every rate together, as a meta's triggers
+# the main skill's DPS (HEADLINE since R60-4 for a TRIGGERED main skill, the uncapped number the row; since MECHD24's
+# 908f91395 the headline for a hand-cast main too, the 10% sustain floor a feasibility check only; totem mains per
+# MECHBB4's totem block): every rate together, as a meta's triggers
 # follow its feeders. A "DPS" MORE, not a slower Speed: the cost PoB reads stays the full pace's, so the cap is stable
 # between rounds; models that count the main skill's uses (Energy, ailment stacks) still see the full pace (a small
-# OVERCOUNT left). What happens when a trigger can't pay is UNVERIFIED (R60-4: no PoE2 source; a PoE1 report says the
-# trigger fires and nothing is cast): capped at what the income pays, the lower reading. Left out: the build's other
+# OVERCOUNT left). What happens when a trigger can't pay: open (R60-4: no PoE2 source; a PoE1 report says the
+# trigger fires and nothing is cast): capped at what the income pays, the lower reading. (Checked, MECHD25: the
+# stats triggered_skills_ignore_cost and skill_usable_with_insufficient_mana sit on no table row (audit39 gf.py uses:
+# Mods, PassiveSkills, every stat set), and KeywordPopups Energy / Meta state no cost rule: nothing lets a trigger
+# skip its cost in this data.) Left out: the build's other
 # skills' costs (a looser cap); its pool spent once over the fight (a tighter one); objective.SUSTAIN_LEFT_OUT's
 # sources; for Life, the boss's hits that also drain it (a looser cap).
 MANA_CAP_LABEL = "Mana paid a second: the use rate the build can sustain*"
