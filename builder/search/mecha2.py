@@ -256,3 +256,47 @@ def executioner_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
               "confidence": "MEDIUM-LOW (1.0.0 line 462; RE-CHECK at 1.0: the damage part's size)",
               "basis": "the buff held all fight while worn; its damage part read as the note's 100% (row: 50% if smaller, "
                        "not scored); the Low Life part weighed at the boss's Low Life share (Search.weigh_life)"}])
+
+
+# The Sentry's 1.0 line (1.0.0 lines 516-517; an UNDERCOUNT): "No longer grants Accuracy Rating. It now grants your ignites
+# deal Damage 10% faster per Ignite you have inflicted recently, up to a maximum of 200%. Existing items are unaffected by
+# these changes." The count is the build's own (THE USER's no-flat-rates rule): its Ignites inflicted in the past 4 s
+# (KeywordPopups Recently) = the Ignite applications a second x 4: the main skill's landing hits x their Ignite chance with
+# the live Flammability (conditions.stacked_ignite_chance, as ailment_uptime reads it, at its share of the fight) plus the
+# other groups' Ignites (stats["_ailment_others"], ignite_others' rows); each application counted, a re-Ignite of the
+# boss included (every hit that Ignites inflicts an Ignite, MEDIUM). Bonus = min(200, 10 x that count) as increased
+# Ignite speed (PoB's IgniteFaster INC, as "Ignites you inflict deal Damage N% faster" parses: more Ignite DPS, shorter
+# Ignites). The steady count, not its ramp in the fight's first 4 s, and the mean count's bonus, not the mean of the capped
+# bonus (both MEDIUM, small). No Ignite: 0, said.
+SENTRY_LINE = re.compile(r"Ignites deal Damage (\d+)% faster per Ignite you have inflicted Recently, up to (?:a maximum of )?"
+                         r"(\d+)%", re.I)
+RECENTLY_S = 4.0  # (KeywordPopups Recently: the past 4 seconds; conditions.RECENTLY)
+
+
+def ignites_a_second(stats: dict) -> tuple[float, str]:
+    """(the build's Ignite applications a second on the boss, how): the main skill's (stacked Flammability) and the other
+    groups'."""
+    from builder.search import conditions
+
+    main = models.at_main_share(stats)
+    hits = number(main.get("Speed")) * min(number(main.get("HitChance")) or 100.0, 100.0) / 100.0
+    chance = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
+    others = [o for o in (stats.get("_ailment_others") or {}).get("Ignite") or () if o[1] > 0 and o[2] > 0]
+    extra = sum(h * c for _, h, c, _ in others)
+    own = hits * conditions.stacked_ignite_chance(chance, hits, extra)[0] if chance > 0 else 0.0
+    return own + extra, (f"the main skill's {own:.2f} Ignites/s" + (f" + the other groups' {extra:.2f}/s" if extra else ""))
+
+
+def sentry_mods(texts: list[str], rate: float, how: str) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for The Sentry's 1.0 line at `rate` Ignites inflicted a second (the note above)."""
+    m = next((m for t in texts if (m := SENTRY_LINE.search(t))), None)
+    if m is None:
+        return [], []
+    each, cap = float(m.group(1)), float(m.group(2))
+    count = max(number(rate), 0.0) * RECENTLY_S
+    bonus = min(cap, each * count)
+    note = {"label": "The Sentry: Ignites deal damage faster per Ignite inflicted Recently (1.0)*",
+            "value": f"{bonus:.3g}% faster", "confidence": "MEDIUM (1.0.0 line 517)",
+            "basis": f"{count:.2f} Ignites in the past {RECENTLY_S:g} s ({how}) x {each:g}%, at most {cap:g}%"
+                     + ("" if count > 0 else ": the build inflicts no Ignite, 0")}
+    return ([models.raw_mod("IgniteFaster", "INC", bonus)] if bonus > 0 else []), [note]

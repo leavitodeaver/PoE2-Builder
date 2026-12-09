@@ -10620,6 +10620,9 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + light_ignite_mods, hand_notes + light_ignite_notes
         executioner_mods, executioner_notes = mecha2.executioner_mods(texts)  # (R10 MECHAB1, 1.0.0 line 462)
         hand_mods, hand_notes = hand_mods + executioner_mods, hand_notes + executioner_notes
+        sentry_mods, sentry_notes = mecha2.sentry_mods(  # (R10 MECHAB1, 1.0.0 line 517: The Sentry)
+            texts, *(getattr(build, "sentry_ignites", None) or (0.0, "")))
+        hand_mods, hand_notes = hand_mods + sentry_mods, hand_notes + sentry_notes
         if ad_mods := conditions_mod.ailment_duration_mods(texts):  # (R10 MECH146, 1.0.0 lines 547 / 551 / 552)
             hand_mods = hand_mods + ad_mods
             hand_notes = hand_notes + [{

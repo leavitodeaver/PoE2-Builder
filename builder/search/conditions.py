@@ -18220,6 +18220,8 @@ class Conditions:
         # (R10 MECHAB1, 1.0.0 line 1197, for mecha2.brittle_cold_mods: the main skill's share of the Full Breaks when
         # Brittle Armour supports it; (0.0, "") without it)
         self.build.brittle_cold = mecha2.brittle_main_share(stats)
+        # (R10 MECHAB1, 1.0.0 line 517, for mecha2.sentry_mods: the build's Ignites inflicted a second on the boss)
+        self.build.sentry_ignites = mecha2.ignites_a_second(stats)
         # (MECH69, for GEM5's Elemental Discharge model: the share of the fight the boss is Ignited / Shocked / Frozen,
         # with the main skill's own and other skills' consumes taken off: the same functions the boxes use, read whether
         # or not a box is on; Frozen from its resolver share, 0 without a Freeze source)

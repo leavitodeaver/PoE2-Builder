@@ -177,3 +177,20 @@ def test_myris_uxors_executioner_raises_the_cull_threshold_and_low_life_damage()
     assert "RE-CHECK at 1.0" in notes[0]["confidence"]
     assert mecha2.executioner_mods(["40% increased Damage with Hits against Enemies that are on Low Life"]) == ([], [])
     assert mecha2.executioner_mods(["Executioner's Guillotine"]) == ([], [])
+
+
+def test_the_sentrys_ignites_burn_faster_per_ignite_inflicted_recently():
+    """1.0.0 line 517: "your ignites deal Damage 10% faster per Ignite you have inflicted recently, up to a maximum of
+    200%"."""
+    from builder.search import mecha2
+
+    line = ["Your Ignites deal Damage 10% faster per Ignite you have inflicted Recently, up to a maximum of 200%"]
+    mods, notes = mecha2.sentry_mods(line, 1.5, "x")  # (1.5/s x 4 s = 6 Ignites: 60%)
+    assert mods == [models.raw_mod("IgniteFaster", "INC", 60.0)] and "6.00 Ignites" in notes[0]["basis"]
+    assert mecha2.sentry_mods(line, 10.0, "x")[0][0]["value"] == pytest.approx(200.0)  # (capped)
+    assert mecha2.sentry_mods(line, 0.0, "x")[0] == []
+    assert mecha2.sentry_mods(["Ignites you inflict deal Damage 30% faster"], 5.0, "x") == ([], [])
+    rate, how = mecha2.ignites_a_second({"Speed": 2.0, "HitChance": 100, "IgniteChancePerHit": 10,
+                                         "_ailment_others": {"Ignite": [("Fireball", 1.0, 0.5, 4.0)]}})
+    assert rate > 0.5 + 2.0 * 0.1 and "other groups' 0.50/s" in how  # (Flammability stacking raises the main's chance)
+    assert mecha2.ignites_a_second({"Speed": 2.0, "HitChance": 100})[0] == 0.0
