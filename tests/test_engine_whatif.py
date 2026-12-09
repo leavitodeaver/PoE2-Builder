@@ -17,6 +17,13 @@ from builder.search.run import MODEL_NAMES
 from builder.search.skeletons import enumerate_skeletons
 
 TOLERANCE = 0.01  # what-if within 1% of the committed, resolved score
+# (TRAIN172, the manager's 15:17 ruling (b): a KNOWN WHAT-IF LIMIT) An item what-if never re-runs the Python-side Mana-cap
+# cut (Assumptions.mana_cap, MECHD24 / MECHD30): an item that changes a capped build's Mana is scored with the cut the
+# build held before, until committed. Spark + Mana Tempest with the gem_stat amulet: what-if -101.568 vs committed
+# -100.522 (1.04%; real PoB POE2T16492 / 16495). The fix (a real trial for items touching a capped build's pools,
+# Build._rescore_model_items) goes to SEARCH70 in TRAIN173; until then these cases allow 2%.
+CAPPED_POOL_TOLERANCE = 0.02
+KNOWN_LIMIT = {"gem_stat": CAPPED_POOL_TOLERANCE}
 
 # Models whose inputs are passive lines turned into PoB conditions and multipliers (flag:/mult:), which PoB's own node
 # what-ifs re-read, or that a scenario can't reach on a test skeleton (the reason says which)
@@ -110,7 +117,7 @@ def test_every_model_is_seen_by_what_ifs_or_says_why():
 def test_what_if_agrees_with_commit(engine, name):
     what_if, committed = SCENARIOS[name](engine)
     print(f"{name}: what-if {what_if:.4f}, committed {committed:.4f}")
-    assert abs(what_if - committed) <= TOLERANCE * max(abs(committed), 1.0), (name, what_if, committed)
+    assert abs(what_if - committed) <= KNOWN_LIMIT.get(name, TOLERANCE) * max(abs(committed), 1.0), (name, what_if, committed)
 
 
 @pytest.mark.own_pob_engine  # its last assert compares two stopwatch readings of PoB's work: real PoB only (PERF20 / PERF21)
@@ -135,5 +142,5 @@ def test_rescoring_cost(engine):
     print(f"\n20 item what-ifs: {in_bridge * 1000:.0f} ms with the inputs in the bridge ({len(cases) / in_bridge:.0f}/s), "
           f"{trials * 1000:.0f} ms with up to {build.RESCORE_TOP} real trials ({len(cases) / trials:.0f}/s)")
     best = max(range(len(cases)), key=lambda i: trial_scores[i])  # the best is always among the trials
-    assert bridge_scores[best] == pytest.approx(trial_scores[best], rel=TOLERANCE)
+    assert bridge_scores[best] == pytest.approx(trial_scores[best], rel=CAPPED_POOL_TOLERANCE)  # (the known limit above)
     assert in_bridge < trials
