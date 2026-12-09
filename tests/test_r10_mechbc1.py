@@ -410,8 +410,26 @@ def test_the_1_0_base_cast_time_table(monkeypatch, name, old, added, new):
     assert (skill.cast_time, skill.total_time_added, skill.cast_time_10_from) == (new, 0.0, (old, added))
     mods, notes = r10_mechb3.cast_time_10_mods([skill])
     assert mods[0] == {"kind": "SkillData", "skill": name, "key": "castTimeOverride", "value": new}
-    assert [m["value"] for m in mods[1:]] == ([-added] if added else [])
+    assert [m["value"] for m in mods if m.get("name") == "TotalCastTime"] == ([-added] if added else [])
     assert models.energy_cost(skill) == pytest.approx(100 * new)
     assert Skill.of({**raw, "castTime": new, "totalTimeAdded": 0.0}).cast_time_10_from is None  # (1.0 data: off)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert Skill.of(raw).cast_time == old and r10_mechb3.cast_time_10_mods([Skill.of(raw)]) == ([], [])
+
+
+def test_lightning_conduit_and_snap_1_0_damage_ride_the_cast_time_tell(monkeypatch):
+    """AUDIT66 A66-20 (1.0.0 lines 940 / 944 whole): Lightning Conduit's damage x531/757 and Snap's lost 50% more vs a
+    Unique (x1/1.5, its Cold set only) under the same 0.5-data tell as their cast times; nothing on 1.0 data or 0.5."""
+    from builder.search import r10_mechb3
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    conduit = Skill.of({"name": "Lightning Conduit", "spell": True, "castTime": 1.0, "totalTimeAdded": 1.0})
+    more = [m["value"] for m in r10_mechb3.cast_time_10_mods([conduit])[0] if m.get("name") == "Damage"]
+    assert more == [pytest.approx(100 * (531 / 757 - 1), abs=0.01)]
+    snap = Skill.of({"name": "Snap", "spell": True, "castTime": 0.5, "statSet": "Cold"})
+    more = [m["value"] for m in r10_mechb3.cast_time_10_mods([snap])[0] if m.get("name") == "Damage"]
+    assert more == [pytest.approx(100 * (1 / 1.5 - 1), abs=0.01)]
+    fire = Skill.of({"name": "Snap", "spell": True, "castTime": 0.5, "statSet": "Fire"})
+    assert not [m for m in r10_mechb3.cast_time_10_mods([fire])[0] if m.get("name") == "Damage"]
+    new = Skill.of({"name": "Lightning Conduit", "spell": True, "castTime": 2.4})
+    assert r10_mechb3.cast_time_10_mods([new]) == ([], [])

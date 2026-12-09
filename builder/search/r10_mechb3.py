@@ -116,6 +116,17 @@ def burst_nova_model(main: Skill | None, group_gems: list[dict]) -> tuple[list[d
 # or the gem's castTime), so the skill gets castTimeOverride = the 1.0 base and TotalCastTime BASE minus the 0.5 +s
 # (where it had one).
 CAST_TIME_10_ENTRY = "model-r10-mechbc1-cast-time-10"
+# The same lines' other 1.0 numbers (AUDIT66 A66-20: lines 940 and 944 WHOLE, under the same data tell: the skill's
+# 0.5 cast time in PoB's data, Skill.cast_time_10_from): Lightning Conduit "deals 49-146 Lightning Damage at Gem level 13
+# (previously 69-208), scaling up to 133-398 Lightning damage at Gem level 20 (previously 189-568)": a Damage MORE of the
+# level-20 ratio 531 / 757 (level 13's 195 / 277 is within 0.5%); Snap "No longer has 50% More damage with Hits for
+# Explosions originating from a Unique Enemy" (PoB act_int.lua Snap's Cold set: snap_damage_+%_final_if_created_from_unique
+# 50, a Damage MORE while the enemy is Unique, which every boss preset is: PoB's Guardian / Pinnacle boss sets
+# Condition:Unique, ConfigOptions 2017-2098): a Damage MORE of 1 / 1.5 on Snap while its Cold set is the one scored.
+CAST_DAMAGE_10 = {"Lightning Conduit": ((133 + 398) / (189 + 568), None,
+                                        "133-398 Lightning at gem level 20, was 189-568 (1.0.0 line 940)"),
+                  "Snap": (1 / 1.5, "Cold", "no 50% more damage against a Unique enemy, which every boss is "
+                                            "(1.0.0 line 944)")}
 
 
 def cast_time_10_mods(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
@@ -128,6 +139,12 @@ def cast_time_10_mods(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
         mods += [{"kind": "SkillData", "skill": name, "key": "castTimeOverride", "value": skill.cast_time}]
         if added > 0:
             mods.append(raw_mod("TotalCastTime", "BASE", -added, name, tag=CAST_TIME_10_ENTRY))
+        damage = CAST_DAMAGE_10.get(name)  # (A66-20: the line's damage too, same tell)
+        if damage is not None and (damage[1] is None or skill.stat_set in (None, damage[1])):
+            mods.append(raw_mod("Damage", "MORE", 100 * (damage[0] - 1), name, tag=CAST_TIME_10_ENTRY))
+            notes.append({"label": f"{name}: 1.0's damage x{damage[0]:.3f}", "value": f"x{damage[0]:.3f}",
+                          "confidence": "HIGH", "entry": CAST_TIME_10_ENTRY,
+                          "basis": f"1.0 (patch 1.0.0): {damage[2]}; PoB's gem data is still 0.5's"})
         notes.append({"label": f"{name}: {skill.cast_time:g} s base cast time (1.0)", "value": f"{skill.cast_time:g} s",
                       "confidence": "HIGH", "entry": CAST_TIME_10_ENTRY,
                       "basis": (f"1.0 (patch 1.0.0): {name} has a {skill.cast_time:g} s base cast time"
