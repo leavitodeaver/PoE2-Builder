@@ -321,12 +321,19 @@ def test_mysticism_1_0_more_spell_damage_and_costs_from_energy_shield(monkeypatc
     assert recovery.mysticism_10({"ManaCost": 20.0}, "Spark", ["Mysticism I"]) == ([], [])
 
 
-def test_mysticism_1_0_full_energy_shield_share_counts_the_converted_costs():
-    """The converted costs take you off full: s = (refill - hits) / (refill + costs); never full when hits outpace it."""
-    share, how = recovery.mysticism_share(dips=20.0, back=100.0, steady=0.0, cost=60.0)
-    assert share == pytest.approx(80 / 160) and "without the cost conversion 80%" in how
-    assert recovery.mysticism_share(dips=0.0, back=100.0, steady=0.0, cost=0.0)[0] == pytest.approx(1.0)
-    assert recovery.mysticism_share(dips=50.0, back=60.0, steady=20.0, cost=10.0)[0] == 0.0
+def test_mysticism_1_0_one_buffed_cast_per_energy_shield_refill(monkeypatch):
+    """RESEARCH101 R101-37: an ES cost restarts Recharge's delay, so one cast in 1 + uses x refill is buffed; the share
+    the boss's hits leave is multiplied by that; no Recharge or regeneration: 0."""
+    stats = {"EnergyShieldRechargeDelay": 4.0, "EnergyShieldRecharge": 100.0, "EnergyShieldRegenRecovery": 0.0}
+    factor, how = recovery.mysticism_cycle(stats, cost=50.0, uses=2.0)
+    assert factor == pytest.approx(1 / (1 + 2.0 * 4.5)) and "R101-37" in how  # (refill 4 + 50 / 100 = 4.5 s)
+    regen = recovery.mysticism_cycle({**stats, "EnergyShieldRegenRecovery": 100.0}, cost=50.0, uses=2.0)[0]
+    assert regen == pytest.approx(1 / (1 + 2.0 * 0.5))  # (regeneration refills it in 0.5 s, no delay)
+    assert recovery.mysticism_cycle({}, cost=50.0, uses=2.0)[0] == 0.0
+    assert recovery.mysticism_cycle(stats, cost=0.0, uses=2.0)[0] == 1.0
+    monkeypatch.setattr(recovery, "_es_flows", lambda st: (0.0, 0.0, 0.0, 0.0))
+    share, how = recovery.full_es_share({"EnergyShield": 1000.0, **stats, recovery.MYSTICISM_COST_KEY: (50.0, 2.0)})
+    assert share == pytest.approx(0.1) and "1 cast in 10.0" in how
 
 
 def test_bounty_1_0_gives_15_of_each_charge_per_kill_by_the_supported_skill(monkeypatch):

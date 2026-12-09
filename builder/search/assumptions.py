@@ -8555,7 +8555,10 @@ class Assumptions:
                 texts, build.call("stats", fields=list(recovery_mod.INDOMITABLE_FIELDS)))
             hand_mods, hand_notes = hand_mods + indom10_mods, hand_notes + indom10_rows
         # (MECHC103, R10, 1.0.0 lines 1289-1290: Mysticism I / II reworked; recovery.mysticism_10) own names
+        mystic10_known = getattr(getattr(build, "ctx", None), "gems", {}) or {}
         mystic10_gems = [n["name"] for g in build.call("groups")["groups"] if g.get("enabled") is not False
+                         and any(m.get("enabled", True) and not (mystic10_known.get(m.get("name")) or {}).get("support")
+                                 for m in g.get("gems") or [])  # (A66-30: its supported buff up)
                          for n in g.get("gems") or [] if n.get("enabled", True)
                          and n.get("name") in recovery_mod.MYSTICISM_10]
         if mystic10_gems:

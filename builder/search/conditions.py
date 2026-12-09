@@ -16905,10 +16905,11 @@ class Conditions:
         from builder import rules10
 
         mysticism = es and mysticism and rules10.on()  # (MECHC103, R10: Mysticism 1.0's converted costs)
-        read = {**self.build.call("stats", fields=fields + (["ManaPerSecondCost"] if mysticism else [])),
+        read = {**self.build.call("stats", fields=sorted(set(fields) | (set(recovery.MYSTICISM_CYCLE_FIELDS)
+                                                                         if mysticism else set()))),
                 **(added() if callable(added) else {})}
-        if mysticism:
-            read[recovery.MYSTICISM_COST_KEY] = number(read.get("ManaPerSecondCost"))
+        if mysticism:  # (R101-37: one buffed cast per Energy Shield refill cycle, recovery.mysticism_cycle)
+            read[recovery.MYSTICISM_COST_KEY] = (number(read.get("ManaCost")), number(read.get("Speed")))
         got = share(read)
         if es and texts and any(recovery.MEDITATE_LINE.match(t.strip()) for t in texts):
             from builder.search import flasks

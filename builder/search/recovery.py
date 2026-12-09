@@ -1658,9 +1658,12 @@ def full_es_share(stats: dict) -> tuple[float, str]:
     if _num(stats.get(EVERLASTING_FIELD)) > 0:  # (MECHC36: Everlasting Sacrifice empties it the moment it's full)
         return 0.0, ("Everlasting Sacrifice: you Sacrifice all Energy Shield the moment it's full, so never on Full Energy "
                      "Shield for longer than an instant (without the shield: the share from your recovery)")
+    if isinstance(stats.get(MYSTICISM_COST_KEY), tuple):  # (MECHC103, R10: Mysticism 1.0 pays a cast from it when full)
+        cost, uses = stats[MYSTICISM_COST_KEY]
+        share, how = full_es_share({k: v for k, v in stats.items() if k != MYSTICISM_COST_KEY})
+        factor, cycle = mysticism_cycle(stats, cost, uses)
+        return share * factor, f"{how}; {cycle}: on Full Energy Shield {share * factor:.0%} of the fight"
     dips, back, recharged, steady = _es_flows(stats)
-    if _num(stats.get(MYSTICISM_COST_KEY)) > 0:  # (MECHC103, R10: Mysticism 1.0 pays your costs from it while full)
-        return mysticism_share(dips, back, steady, _num(stats.get(MYSTICISM_COST_KEY)))
     if dips <= 0 and steady <= 0:
         return 1.0, "no landed boss hit reaches Energy Shield and nothing of yours drains it: on Full Energy Shield all fight"
     net = back - steady
@@ -4998,31 +5001,45 @@ def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[
 # 1.0 that INC is cancelled and the MORE given on the same condition (both PoB lines: "while on Full Energy Shield"), so
 # the Full Energy Shield share (full_es_share, set as PoB's box by Conditions) weighs both. The conversion: while
 # Mysticism is up, the main skill's Mana cost is paid from Energy Shield (ManaCost MORE -100 and ESCostNoMult BASE its
-# Mana cost a use, on the same condition), which takes you off full: with Mana costs C a second converted only while full
-# (share s), the dips a second are the boss's landed hits d plus s x C against the refill r (recovery less your steady
-# own loss), so s = 1 - (d + s C) / r, i.e. s = (r - d) / (r + C) (the fluid reading full_es_share already uses: MEDIUM).
-# A spell-spamming build whose Energy Shield refills slowly gets little of it: the build's own numbers, no flat rate.
+# Mana cost a use, on the same condition), which takes you off full. RESEARCH101 R101-37 (MEDIUM-HIGH): paying a cost from
+# Energy Shield DOES restart Recharge's delay ("Further loss of Energy Shield resets this delay"). So the first cast on
+# full pays c from Energy Shield and the casts after it pay Mana until the shield is full again: a refill cycle of
+# T = min(c / regeneration, delay + c / (Recharge + regeneration)) (PoB's EnergyShieldRechargeDelay, EnergyShieldRecharge
+# and EnergyShieldRegenRecovery: the build's recharge modifiers and regeneration), one buffed cast in each 1 + uses x T
+# casts (mysticism_cycle; MEDIUM: Recharge taken as filling the shield only when nothing else interrupts it). That factor
+# multiplies the share the boss's hits leave on full (full_es_share without the costs). Without Recharge or regeneration:
+# one cast at the opening, then never (0). A spell-spamming build gets about one buffed cast per refill: the build's own
+# numbers, no flat rate. (Before R101-37: a fluid s = (r - d) / (r + C), which counted every cast while full: an
+# OVERCOUNT.) The cancel of PoB's 0.5 INC applies only while the supported Persistent Buff is up (an enabled non-support
+# gem in the Mysticism gem's group: AUDIT66 A66-30; PoB gives the INC only then).
 # Not read: "increased effect of buffs on you" on Mysticism (UNVERIFIED whether it applies; an undercount if it does),
 # other skills' costs than the main skill's (the share uses PoB's ManaPerSecondCost, the main skill's). The supports'
 # legality (still Persistent Buff skills in 1.0?) is GEM77's (the 11 Dec export). 0.5 rules: PoB's reading.
 MYSTICISM_10 = {"Mysticism I": 15.0, "Mysticism II": 15.0 * 1.35}  # (1.0.0 lines 1289-1290)
 MYSTICISM_INC_05 = {"Mysticism I": 30.0, "Mysticism II": 40.0}  # (PoB sup_int.lua constantStats, 0.5)
-MYSTICISM_COST_KEY = "_mysticism_cost"  # (Conditions' Full Energy Shield read: the Mana a second Mysticism converts)
+MYSTICISM_COST_KEY = "_mysticism_cost"  # (Conditions' Full Energy Shield read: (the main skill's Mana cost a use, uses a second))
+MYSTICISM_CYCLE_FIELDS = ("ManaCost", "Speed", "EnergyShieldRechargeDelay", "EnergyShieldRecharge",
+                          "EnergyShieldRegenRecovery")
+ES_RECHARGE_DELAY = 4.0  # (KeywordPopups Energy Shield Recharge: 4 s; PoB's own figure read first)
+
+
+def mysticism_cycle(stats: dict, cost: float, uses: float) -> tuple[float, str]:
+    """(the share of the main skill's casts on Full Energy Shield paid from it, how) for Mysticism 1.0 (the note above)."""
+    if cost <= 0 or uses <= 0:
+        return 1.0, "Mysticism (1.0): no Mana cost a cast, nothing taken off Energy Shield"
+    delay = _num(stats.get("EnergyShieldRechargeDelay")) or ES_RECHARGE_DELAY
+    recharge, regen = max(_num(stats.get("EnergyShieldRecharge")), 0.0), max(_num(stats.get("EnergyShieldRegenRecovery")), 0.0)
+    refill = min(cost / regen if regen > 0 else float("inf"),
+                 delay + cost / (recharge + regen) if recharge + regen > 0 else float("inf"))
+    if refill == float("inf"):
+        return 0.0, (f"Mysticism (1.0): a {cost:,.1f} Energy Shield cost and no Recharge or regeneration to refill it: "
+                     "one buffed cast at the opening, then never (0)")
+    factor = 1 / (1 + uses * refill)
+    return factor, (f"Mysticism (1.0): each buffed cast pays {cost:,.1f} from Energy Shield and restarts Recharge's "
+                    f"{delay:.2f} s delay (RESEARCH101 R101-37); refilled in {refill:.2f} s (Recharge {recharge:,.1f}/s, "
+                    f"regeneration {regen:,.1f}/s), so 1 cast in {1 + uses * refill:.1f} at {uses:.2f} casts/s is buffed "
+                    f"(x{factor:.3f}, MEDIUM)")
 MYSTICISM_FIELDS = ("ManaCost",)
-
-
-def mysticism_share(dips: float, back: float, steady: float, cost: float) -> tuple[float, str]:
-    """(share of the fight on Full Energy Shield, how) when Mysticism 1.0 converts `cost` Mana a second to Energy Shield
-    costs while you're full (the note above)."""
-    net = back - steady
-    if net <= dips:
-        return 0.0, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits against a refill of {net:,.1f}/s: never "
-                     f"full again, so Mysticism (1.0) never up after the opening")
-    share = (net - dips) / (net + cost)
-    return share, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits and your {cost:,.1f} Mana costs a second paid "
-                   f"from Energy Shield while Mysticism (1.0) is up, refilled at {net:,.1f}/s: on Full Energy Shield "
-                   f"{share:.0%} of the fight ((refill - hits) / (refill + costs); without the cost conversion "
-                   f"{min(1.0, 1 - dips / net):.0%}) (MEDIUM)")
 
 
 def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[dict], list[dict]]:
@@ -5046,9 +5063,9 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
                    f"({mana_cost:,.1f} a use) paid from Energy Shield, while on Full Energy Shield",
                    "basis": ("1.0.0 lines 1289-1290; PoB's 0.5 reading (" + ", ".join(
                        f"{MYSTICISM_INC_05[g]:g}% increased" for g in have) + " Spell Damage on Full Energy Shield) "
-                             "replaced; the Full Energy Shield share counts the converted costs (recovery.mysticism_share)"),
-                   "confidence": ("MEDIUM; an Energy Shield cost taken as NOT stopping Energy Shield Recharge "
-                                  "(UNVERIFIED, the manager's 8 Dec ruling until RESEARCH101 answers)"),
+                             "replaced; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
+                   "confidence": ("MEDIUM; an Energy Shield cost restarts Recharge's delay (RESEARCH101 "
+                                  "R101-37, MEDIUM-HIGH)"),
                    "play": "Stay on full Energy Shield: each spell's cost comes off it"}]
 
 
