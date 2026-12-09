@@ -49329,7 +49329,11 @@ def twister_extra_model(main: Skill | None, chance: float, seen: dict, hits: Cal
 # is read as extending (the line's "for N seconds" per Combo; refresh vs extend UNVERIFIED: the higher reading).
 # What it moves (finality_model): a main Strike with a Final Strike (models.COMBO_SEQUENCES' skills, whose last step is the
 # is_final_strike set: Ice Strike's Third Strike, Tempest Flurry's Fourth Strike, Shred's and Primal Strikes' Final
-# Strike; other Final Strike sets read nothing here, UNVERIFIED that none exists outside these four) uses its Final
+# Strike; no other player Final Strike exists (checked MECHD27: is_final_strike sits on exactly these four player stat
+# sets, IceStrikeThirdAttackPlayer, TempestFlurryPlayerFinalStrike, PrimalStrikesFinalPlayer, WolfShredFinalPlayer, and
+# the type PerformsFinalStrike on exactly these four ActiveSkills (gf.py uses over every 26650308 table; the other
+# final_strike stats are supports' and Apocalypse's Static Field timer); PoB's skill data marks the same four sets
+# (Data/Skills act_dex / act_int / other.lua)) uses its Final
 # Strike every use for F of the fight, at that set's DPS with 100% increased Critical Hit Chance (the bridge's setRates
 # critInc what-if; without it, the set's own DPS, said), and its combo for the rest. A "more" on the main skill:
 # (1 - F) + F x final / combo, the combo's average as combo_sequence_model reads it (Primal Strikes' spirits left out of
@@ -54683,7 +54687,7 @@ def magma_aim(distance: float | None, level: dict, clamp: bool = True, least: fl
 # second, into minion_alive_model's forced revives (minions of one kind taken as alike in Life: MEDIUM; Remnants taken as
 # collected, they drop where your minions die at the boss in your Presence, as the REMNANT_SOURCES row reads them). The
 # cap: one press holds at most the level's stored Life; pressed whenever a minion's worth is stored it never binds at
-# level 1+... except a minion whose Life exceeds it (then none revives: UNVERIFIED per build, not read: an OVERCOUNT for
+# level 1+... except a minion whose Life exceeds it (then none revives: RESEARCH102 R102-6, HIGH; was an OVERCOUNT for
 # a minion with more Life than the cap, at low gem levels; MECHD26 9 Dec, its size: the cap is 10,643 at level 10,
 # 27,595 at 15, 46,787 at 18, 66,124 at 20 (PoB act_int.lua GrimFeastPlayer levels), so it binds only on a low-level
 # Grim Feast or a minion past ~47k Life). (MECHD26, the manager 10:33: now READ, an OVERCOUNT before for a low-level

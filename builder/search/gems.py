@@ -384,7 +384,13 @@ ITEM_PRESSES = "item_presses"  # (models.ITEM_PRESSES, MECHC21: {skill: (uses a 
 # constraints.player_buttons (facts "damageFlasks"). Found by the damage model's derived input with a value above 0 in the
 # build's assumptions: Melting Maelstrom's pulses (models.maelstrom_inputs, fn "maelstrom"; its model reads only a flask
 # slot that is switched on, the bridge's flaskOff). Which other flasks add damage is MECH-C's list (MECHC70), to be added
-# here as it lands: until then only Maelstrom is matched (UNVERIFIED that no other flask adds damage: MECH-C's search)
+# here as it lands: until then only Maelstrom is matched. (MECHD27: stale; MECH-C's list landed as flasks.damage_flasks_of
+# (SEARCH47, damage_flask_buttons below): a flask's own damage line, Blood of the Warrior's Rage, and the build lines a
+# drink turns on ("during any Flask Effect": the ring prefixes SpellDamage / CastSpeedDuringManaFlaskEffect1-6 and
+# others). Checked: every flask-domain Mods row with a damage-dealing stat (26650308): Melting Maelstrom's nova
+# (UniqueFlaskDealChaosDamageNova1), two self-damage rows, and PhysicalDamageOnFlaskUseUniqueFlask9 /
+# IncreasedDamageOverTimeDuringFlaskEffectUnique__1, which no unique in PoB's Data/Uniques carries (UNVERIFIED in game:
+# poe2db not checked).)
 DAMAGE_FLASK_INPUTS = {"maelstrom": "Melting Maelstrom"}  # (a derived input's fn: the flask it is the damage of)
 DAMAGE_FLASK_PREFIX = "Flask: "
 
