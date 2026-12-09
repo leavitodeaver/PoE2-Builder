@@ -6740,6 +6740,13 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         ailment = {"poison": "Poison", "ignite": "Ignite", "shock": "Shock"}[a.group(1).lower()]
         per = min(number(stats.get(f"{ailment}ChancePerHit")), 100.0) / 100.0
         events, how = models.hits_per_second(stats) * per, f"{ailment} applications ({per:.0%} of the main skill's hits)"
+        if number(stats.get("LedgerNoHit")) and per > 0:
+            # (R10 MECH148) a main skill that doesn't Hit still applies: Incinerate's gated Ignites (incinerate_ignites),
+            # else one application a use at PoB's chance (the as-though skills' own rate, MEDIUM)
+            gated = incinerate_fight_ignites(stats) if ailment == "Ignite" else None
+            events, how = ((gated[0], "Incinerate's gated Ignites (75 ms, 50% gate)") if gated is not None else
+                           (number(models.at_main_share(stats).get("Speed")) * per,
+                            f"{ailment} applications ({per:.0%} a use; the main skill doesn't Hit, MEDIUM)"))
     else:
         return 0.0, f"'{when.strip()[:40]}': its rate isn't modelled (0, labelled)"
     if q := TARGET_AILMENT.search(when):  # ("Blind Chilled enemies on Hit": only the hits on a Chilled boss; MECH53)
@@ -9005,7 +9012,8 @@ def _consumer(subject: str) -> str:
 def crit_recently_share(stats: dict) -> float:
     """Share of the fight you've dealt a critical hit in the past 4 s (CRIT_RECENTLY's note)."""
     main = models.at_main_share(stats)
-    hits = models.hits_per_second(main) if "HitChance" in main else number(main.get("Speed"))
+    hits = (models.hits_per_second(main) if "HitChance" in main or number(main.get("LedgerNoHit"))
+            else number(main.get("Speed")))  # (R10 MECH148: a main skill that doesn't Hit crits nothing)
     absent = periodic_absent(min(max(number(main.get("CritChance")), 0.0), 100.0) / 100.0, hits * RECENTLY)
     for row in stats.get("_side_rows") or ():
         if (h := number(row.get("hits"))) > 0 and (k := number(row.get("crits"))) > 0:

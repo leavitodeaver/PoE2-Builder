@@ -198,3 +198,41 @@ def test_854_the_warcry_cycle_follows_mechbb3s_pob_switch(rules10, monkeypatch):
     monkeypatch.setattr(models, "POB_COOLDOWN_AT_USE", False, raising=False)
     assert conditions.cooldown_cycle_10(row) == 2.0  # (PoB starts cooldowns at the effect itself: nothing added)
 
+
+
+def test_a_main_skill_that_doesnt_hit_lands_no_hits_or_crits():
+    from builder.search import models
+
+    stats = {"Speed": 4.0, "HitChance": 100.0, "CritChance": 6.0}
+    assert models.hits_per_second(stats) == pytest.approx(4.0)
+    no_hit = {**stats, "LedgerNoHit": 1}
+    assert models.hits_per_second(no_hit) == 0.0 and models.crits_per_second(no_hit) == 0.0
+    assert conditions.crit_recently_share(no_hit) == 0.0
+    # its applications still count where they're modelled: Incinerate's gated Ignites
+    inc = {**no_hit, "_main_skill": "Incinerate", "IgniteChancePerHit": 20.0, "IgniteDuration": 4.0}
+    assert conditions.ailment_uptime(inc, "Ignite") == pytest.approx(1.0)
+
+
+def test_pob_drops_incinerates_as_though_hit_and_keeps_its_ignite(engine):
+    """R10 MECH148 on real PoB: bridge.setNoHitDamage, found by the stat set's own 'as though dealing' text."""
+    F = ["TotalDPS", "IgniteDPS", "CombinedDPS", "LedgerNoHit", "LedgerNoHitShare"]
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Incinerate", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                fields=[])
+    engine.call("setAssumptions", mods=[], fields=[])
+    on = engine.call("stats", fields=F)
+    engine.lua.run("bridge.savedNoHit = bridge.setNoHitDamage; bridge.setNoHitDamage = function() end", "off")
+    try:
+        engine.call("setAssumptions", mods=[], fields=[])
+        off = engine.call("stats", fields=F)
+    finally:
+        engine.lua.run("bridge.setNoHitDamage = bridge.savedNoHit", "on")
+    assert off["TotalDPS"] > 0 and on["TotalDPS"] == 0 and on["LedgerNoHit"] == 1
+    assert on["IgniteDPS"] == pytest.approx(off["IgniteDPS"]) and off["IgniteDPS"] > 0
+    assert on["CombinedDPS"] < off["CombinedDPS"]
+    # Fireball hits: nothing cut
+    engine.call("setGroup", gems=[{"name": "Fireball", "level": 20, "quality": 0}], main=True, fullDPS=True, fields=[])
+    engine.call("setAssumptions", mods=[], fields=[])
+    fb = engine.call("stats", fields=F)
+    assert fb["TotalDPS"] > 0 and "LedgerNoHit" not in fb

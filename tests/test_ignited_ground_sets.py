@@ -87,7 +87,10 @@ def test_the_search_keeps_the_skills_own_cast_not_the_grounds_hits(engine, skill
             search.settle()
             others.append(main_dps(build.stats))
     print("SETS", skill, chosen, others, ground)
-    assert ground > max(others) > 0 or ground > chosen
+    if skill == "Oil Grenade":
+        assert ground > max(others) > 0 or ground > chosen
+    else:  # (R10 MECH148: the Ignited Ground set only "Ignites as though dealing": no hit, bridge.setNoHitDamage)
+        assert ground <= max(others)
     assert any(chosen == pytest.approx(o, rel=1e-6) for o in others)
 
 

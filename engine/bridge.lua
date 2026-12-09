@@ -1563,6 +1563,9 @@ local function pickStats(output, fields)
 			picked[field] = count
 		end
 	end
+	if fields and output.LedgerNoHit == 1 then
+		picked.LedgerNoHit = 1  -- (R10 MECH148: every reading of a main skill that doesn't Hit carries it, bridge.setNoHitDamage)
+	end
 	return picked
 end
 
@@ -3286,6 +3289,90 @@ local function installArcticArmourBurst()
 	end
 end
 
+-- Damage a skill deals only "as though" (R10 MECH148, the manager's ruling 9 Dec 00:16; an OVERCOUNT before): the game's
+-- text for a stat set's base damage reads "Ignites as though dealing {0} to {1} Fire damage" (Chills, for Bitter Dead), so
+-- that damage never Hits (0.3.0 notes line 157: Incinerate doesn't Hit and Ignites only through the 50% Flammability gate),
+-- but PoB scores it as a hit at the skill's rate (the bare Incinerate gem: 219 of its 248 Full DPS, probe POE2T14136).
+-- Found by the stat set's own description scope, not by name: every Specific_Skill_Stat_Descriptions scope whose
+-- <x>_minimum_base_<type>_damage line holds " as though dealing {0} to {1} " (checked: grep of PoB's StatDescriptions for
+-- "as though dealing", 9 Dec: incinerate_player_statset_0 / _1, flame_wall (Flame Wall's two sets), solar_orb_statset_1,
+-- volatile_dead_statset_2, bitter_dead_statset_2 (Cold, Chill), ball_lightning_statset_2 (its Fire only; its Lightning
+-- hits); firewall's scope is used by no PoB skill; the other "as though" lines are grounds or a % of a stat, not a stat
+-- set's base damage). After PoB's calculation, the share of the hit those types make (their <Type>HitAverage over all
+-- types') leaves TotalDPS, AverageDamage, AverageHit, the With<ailment>DPS, CombinedAvg / CombinedDPS (at PoB's cull and
+-- reservation multipliers, CalcOffence 6470) and the on-hit and leech rates; the ailments PoB built from it (IgniteDPS,
+-- the Chill) stay: PoB's DpsMultiplier would cut those too (CalcOffence 4067 / 5399, POE2T14136). LedgerNoHitShare is
+-- that share; LedgerNoHit = 1 when it's all of the hit, read by models.hits_per_second / crits_per_second (no hits, no
+-- crits). Both rule sets alike (it hasn't Hit since 0.3.0). (A mirage's copy isn't cut: none of these skills has one.)
+bridge.noHitCache = { }
+bridge.NO_HIT_TYPES = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
+function bridge.noHitTypes(set)
+	set = type(set) == "table" and type(set.statSet) == "table" and set.statSet or set  -- (activeEffect.statSet wraps the
+	-- granted effect's set: { statSet, index, skillFlags }, probe POE2T14139)
+	local scope = set and set.statDescriptionScope
+	if type(scope) ~= "string" then
+		return nil
+	end
+	if bridge.noHitCache[scope] == nil then
+		local types = { }
+		local ok, desc = pcall(LoadModule, "Data/StatDescriptions/Specific_Skill_Stat_Descriptions/" .. scope)
+		for _, entry in ipairs(ok and type(desc) == "table" and desc or { }) do
+			for _, variant in ipairs(type(entry) == "table" and type(entry[1]) == "table" and entry[1] or { }) do
+				if type(variant) == "table" and type(variant.text) == "string"
+						and variant.text:find(" as though dealing {0} to {1} ", 1, true) then
+					for _, stat in ipairs(entry.stats or { }) do
+						local t = type(stat) == "string" and stat:match("_minimum_base_(%a+)_damage$")
+						if t then
+							types[t:sub(1, 1):upper() .. t:sub(2)] = true
+						end
+					end
+				end
+			end
+		end
+		bridge.noHitCache[scope] = types
+	end
+	return bridge.noHitCache[scope]
+end
+function bridge.setNoHitDamage(env)
+	local skill = env and env.player and env.player.mainSkill
+	local output = env and env.player and env.player.output
+	local types = output and bridge.noHitTypes(skill and skill.activeEffect and skill.activeEffect.statSet)
+	if not types or not next(types) then
+		return
+	end
+	local all, gone = 0, 0
+	for _, t in ipairs(bridge.NO_HIT_TYPES) do
+		local v = num(output[t .. "HitAverage"])
+		all = all + v
+		gone = gone + (types[t] and v or 0)
+	end
+	if all <= 0 or gone <= 0 then
+		return
+	end
+	local share = math.min(gone / all, 1)
+	local keep = share > 0.999 and 0 or 1 - share
+	local base = (skill.skillData and skill.skillData.showAverage) and num(output.AverageDamage) or num(output.TotalDPS)
+	local cut = base * (1 - keep)
+	output.LedgerNoHitShare = share
+	output.LedgerNoHit = keep == 0 and 1 or 0
+	for _, name in ipairs({ "TotalDPS", "AverageDamage", "AverageHit", "LifeOnHitRate", "ManaOnHitRate",
+			"EnergyShieldOnHitRate", "LifeLeechRate", "ManaLeechRate", "EnergyShieldLeechRate" }) do
+		if type(output[name]) == "number" then
+			output[name] = output[name] * keep
+		end
+	end
+	for _, name in ipairs({ "WithDotDPS", "WithBleedDPS", "WithPoisonDPS", "WithIgniteDPS", "CombinedAvg" }) do
+		if type(output[name]) == "number" then
+			output[name] = math.max(output[name] - cut, 0)
+		end
+	end
+	if type(output.CombinedDPS) == "number" then
+		local cull = type(output.CullMultiplier) == "number" and output.CullMultiplier or 1
+		local reserve = type(output.ReservationDpsMultiplier) == "number" and output.ReservationDpsMultiplier or 1
+		output.CombinedDPS = math.max(output.CombinedDPS - cut * cull * reserve, 0)
+	end
+end
+
 -- The game's is_area_damage on a stat set (GEM2, 14 Nov 2026; an UNDERCOUNT): PoB maps no is_area_damage (checked: grep
 -- of SkillStatMap.lua and Modules/*.lua finds none) and gives a set ModFlag.Area only from its baseFlags.area
 -- (CalcActiveSkill 601; CalcOffence 581 sets skillFlags.area later from a radius, after the mod flags are built), so
@@ -4493,6 +4580,7 @@ local function installDerived()
 			setEverlastingSacrifice(env, env and env.player and env.player.output)
 			setLifeRecharge(env)
 			setManaRegenOnly(env)
+			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
 			markShowAverage(env)
 			setChillDamage(env)
 			setImpale(env)

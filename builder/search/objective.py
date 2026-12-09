@@ -762,7 +762,9 @@ def per_second(stats: dict, prefix: str = "") -> float:
     AverageDamage x use rate x DPS multiplier) plus TotalDotDPS, under the same cull and reservation multipliers. Impale
     stays per use, as PoB's Full DPS has it (Calcs.lua harvests ImpaleDPS as it is)."""
     combined = number(stats.get(prefix + "CombinedDPS"))
-    if number(stats.get(prefix + "ShowAverage")) != 1 or combined <= 0:
+    # (R10 MECH148: a ShowAverage skill that doesn't Hit has no per-use damage left, CombinedDPS 0 by the bridge's
+    # setNoHitDamage: its damage over time is still counted)
+    if number(stats.get(prefix + "ShowAverage")) != 1 or (combined <= 0 and not number(stats.get(prefix + "LedgerNoHit"))):
         return combined
     scale = max(number(stats.get(prefix + "CullMultiplier")), 1.0) * (number(stats.get(prefix + "ReservationDpsMultiplier")) or 1.0)
     hits = number(stats.get(prefix + "TotalDPS")) - number(stats.get(prefix + "AverageDamage"))

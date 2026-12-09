@@ -514,6 +514,12 @@ def at_main_share(stats: dict, per_use: bool = True, raise_hits: bool = False) -
 
 
 def hits_per_second(stats: dict) -> float:
+    # (R10 MECH148) a main skill whose damage is all "as though dealing" (Incinerate, Flame Wall, Solar Orb's and Volatile
+    # Dead's Ignite sets, Bitter Dead's Chill set: the bridge's setNoHitDamage, by the stat set's own game text) never
+    # Hits (0.3.0 notes line 157), so it lands no hits and no crits for on-hit readers; its ailment applications are
+    # read from its uses (Speed) where they're modelled (conditions.ailment_uptime, incinerate_ignites)
+    if number(stats.get("LedgerNoHit")):
+        return 0.0
     return number(stats.get("Speed")) * number(stats.get("HitChance")) / 100
 
 
