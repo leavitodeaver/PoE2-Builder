@@ -262,8 +262,10 @@
     Barrier's read: no flat hits-taken rate) h a second, a clone after the first landed hit past the cooldown, 1 / (2 +
     1 / h) a second, one clone a trigger (mod 2's "Mirages" count UNVERIFIED: the lower reading), each exploding once on
     the boss (it walks to enemies), x the beast's alive share; an added source in the beast's own damage. Row: 0 (GGG
-    forum 3868463, Oct 2025: "didn't work when tested"). Not read: mod 2's Shocked Ground under the boss (an
-    UNDERCOUNT). The Abyssal MonsterAbyssApparitionBeamcaster (BeamcasterSpawner) lists no skill or stat in the catalog
+    forum 3868463, Oct 2025: "didn't work when tested"). Not read (GAPS, each an UNDERCOUNT, AUDIT67's 9 Dec item): the explosion's own Shock
+    on the boss (shock_chance_+% 100 on both AOE skills: the boss's Shocked share from the clones isn't fed to the Shock
+    readers) and mod 2's Shocked Ground under the boss. Open, labelled, not counted: whether the clone also uses the
+    self-destruct LightningCloneSuicideExplosion (cooldown 1 s, R93-24 names it). The Abyssal MonsterAbyssApparitionBeamcaster (BeamcasterSpawner) lists no skill or stat in the catalog
     (checked: builder/data/beast_mods.json: daemon [], stats {}, twin_stats {}): nothing to read, 0 (what its beam does
     UNVERIFIED).
   sources: ["builder/search/models.py (BEAST_MIRAGE_MODS, beast_mirage_body, beast_mirage_model)", "builder/search/assumptions.py (mirage_dps, beast_landings)",
@@ -306,33 +308,33 @@
   status: proposed
 
 - id: model-cov76-beast-abyss-meteor
-  title: "Fire Mortar's Abyssal mod on a tamed beast (MonsterAbyssMeteor): headline 0 (no rate in the files), Bombardier's 6 s clock as a row"
+  title: "Fire Mortar's Abyssal mod on a tamed beast (MonsterAbyssMeteor): HEADLINE one hit every 6 s, THE USER's stand-in (LOW); rows half / double / 0"
   kind: model
   model: models
   stats: []
   skill: [Tamed Companion]
-  confidence: LOW
+  confidence: LOW (a flat stand-in rate)
   notes: >-
     PlayerMonsterAbyssMeteor's daemons (EDSPlayerMonsterModAbyssMeteor: 16-24 Physical at level 1, 60% to Fire;
     GTPlayerMonsterModAbyssMeteor) carry no cooldown (0 in the catalog, from GrantedEffectsPerLevel 26650308): the rate is
     server-side. No source: 0. Row: its family's (MonsterModFireMortar) Bombardier clock, one meteor a 6 s on the boss
     (R93-25's GT cooldown), grown to the beast's level (models.beast_level_scale). The stand-in is THE USER's question.
-    Spawn weight 0 (an Abyss-only mod): never in a search's own beast choice. Re-checked for the manager's 9 Dec 00:27 ruling: the MONSTER side holds no rate either (checked: GrantedEffectsPerLevel 26650308 GTMonsterModAbyssMeteor / EDSMonsterModAbyssMeteor Cooldown 0, CooldownGroup 67, 'no cooldown'), so this 0 rests on no data on either side, not on a missing twin.
+    Spawn weight 0 (an Abyss-only mod): never in a search's own beast choice. Re-checked for the manager's 9 Dec 00:27 ruling: the MONSTER side holds no rate either (checked: GrantedEffectsPerLevel 26650308 GTMonsterModAbyssMeteor / EDSMonsterModAbyssMeteor Cooldown 0, CooldownGroup 67, 'no cooldown'), so this 0 rests on no data on either side, not on a missing twin. CHANGED (THE USER's card, 9 Dec 00:47, "Use the stand-ins (Recommended)"; RESEARCH101 R101-77: no clip): the 6 s clock is now the HEADLINE, labelled LOW (a flat rate the game decides): models.BEAST_STANDIN_EVERY / beast_standin_burst, a burst in the beast's own damage (conditions.beast_ground_damage), the hit with its own Fire conversion grown to the beast's level; rows half / double the rate and 0.
   sources: ["builder/data/beast_mods.json (MonsterAbyssMeteor, MonsterBombardier1)", "research/beast-storms-mines-shells-r94.md"]
   status: proposed
 
 - id: model-cov76-beast-abyss-soulcano
-  title: "Storm Herald's Abyssal mod on a tamed beast (MonsterAbyssSoulcano1): headline 0 (no rate in the files), Storm Herald's 3.25 s clock as a row"
+  title: "Storm Herald's Abyssal mod on a tamed beast (MonsterAbyssSoulcano1): HEADLINE one hit every 3.25 s, THE USER's stand-in (LOW); rows half / double / 0"
   kind: model
   model: models
   stats: []
   skill: [Tamed Companion]
-  confidence: LOW
+  confidence: LOW (a flat stand-in rate)
   notes: >-
     PlayerMonsterAbyssSoulcano1's daemon MMSPlayerMonsterModSoulcanoMortar (14-21 Physical at level 1, 50% to Fire,
     projectile_spread_radius 10) carries no cooldown (catalog 0.0); its spawner's rate is server-side. No source: 0. Row:
     its family's (MonsterModStormHerald) clock, one volley a 3.25 s (MonsterLightningStorms1's GT, R93-25), one shell on
-    the boss (spread 1 m), grown to the beast's level. The stand-in is THE USER's question. Spawn weight 0 (Abyss-only). Re-checked for the manager's 9 Dec 00:27 ruling: the MONSTER side holds no rate either (checked: GrantedEffectsPerLevel 26650308 MMSMonsterModSoulcanoMortar Cooldown 0, CooldownGroup 67), so this 0 rests on no data on either side, not on a missing twin.
+    the boss (spread 1 m), grown to the beast's level. The stand-in is THE USER's question. Spawn weight 0 (Abyss-only). Re-checked for the manager's 9 Dec 00:27 ruling: the MONSTER side holds no rate either (checked: GrantedEffectsPerLevel 26650308 MMSMonsterModSoulcanoMortar Cooldown 0, CooldownGroup 67), so this 0 rests on no data on either side, not on a missing twin. CHANGED (THE USER's card, 9 Dec 00:47, "Use the stand-ins (Recommended)"; RESEARCH101 R101-77: no clip): the 3.25 s clock is now the HEADLINE, labelled LOW (a flat rate the game decides): models.BEAST_STANDIN_EVERY / beast_standin_burst, a burst in the beast's own damage (conditions.beast_ground_damage), the hit with its own Fire conversion grown to the beast's level; rows half / double the rate and 0.
   sources: ["builder/data/beast_mods.json (MonsterAbyssSoulcano1, MonsterLightningStorms1)", "research/beast-storms-mines-shells-r94.md"]
   status: proposed
 

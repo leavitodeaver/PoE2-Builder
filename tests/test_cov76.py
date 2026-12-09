@@ -27,3 +27,18 @@ def test_beast_grounds_carries_a_mirage_body_for_the_mod():
     catalog = {"mods": {"MonsterLightningMirage1": {"kind": "reported", "label": "Lightning Mirage"}}, "monsters": {}}
     out = models.beast_grounds([{"mods": ["MonsterLightningMirage1"], "group": 3, "level": 1, "beast": "Wolf"}], catalog)
     assert [g["type"] for g in out] == ["mirage"] and out[0]["group"] == 3
+
+
+def test_abyss_meteor_and_soulcano_take_the_users_stand_in_clocks_as_bursts():
+    """THE USER 9 Dec 00:47: the stand-ins are the headline (LOW): Meteor every 6 s, Soulcano every 3.25 s, each hit
+    split by its own Fire conversion, grown to the beast's level, rows half / double / 0."""
+    catalog = models.beast_catalog()
+    out = models.beast_grounds([{"mods": ["MonsterAbyssMeteor", "MonsterAbyssSoulcano1"], "group": 2, "level": 1,
+                                 "beast": "Wolf"}], catalog)
+    meteor, soulcano = out
+    assert meteor["type"] == "burst" and meteor["every"] == 6.0 and soulcano["every"] == 3.25
+    assert meteor["hit"]["Fire"] == pytest.approx([9.6, 14.4]) and meteor["hit"]["Physical"] == pytest.approx([6.4, 9.6])
+    assert soulcano["hit"]["Fire"] == pytest.approx([7.0, 10.5])
+    assert [r[0] for r in meteor["every_rows"]] == [3.0, 12.0, 0.0]
+    high = models.beast_grounds([{"mods": ["MonsterAbyssMeteor"], "group": 2, "level": 80}], catalog)[0]
+    assert high["hit"]["Fire"][0] > 9.6 * 10

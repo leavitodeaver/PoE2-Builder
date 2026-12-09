@@ -45485,6 +45485,8 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
                 out.append({**beast_mirage_body(mod_id, c.get("level")), "mod": mod_id, "beast": c.get("beast") or "",
                             "group": c.get("group"), "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog),
                             "reach": c.get("reach"), "alive": c.get("alive", 1.0)})
+            if mod_id in BEAST_STANDIN_EVERY and (standin := beast_standin_burst(mod_id, m)):  # (COV76: THE USER 9 Dec)
+                m = {**m, "kind": "burst", "burst": standin}
             if m.get("kind") in ("ground", "burst"):
                 body = m["ground"] if m["kind"] == "ground" else {**m["burst"], "type": "burst"}
                 factor, scaled = beast_level_scale(body.get("growth"), c.get("level"))  # (BEAST11)
@@ -55008,6 +55010,40 @@ BEAST_MIRAGE_COOLDOWN = 2.0  # s, PlayerLightningCloneRetaliation
 BEAST_MIRAGE_ENTRY = "model-cov76-beast-lightning-mirage"
 
 
+
+# Abyssal Meteor ("Meteoric Demise", MonsterAbyssMeteor) and Abyssal Soulcano ("Eruption of Souls",
+# MonsterAbyssSoulcano1) on a tamed beast (COV76; THE USER's card 9 Dec 00:47, "Use the stand-ins (Recommended)";
+# RESEARCH101 R101-77: no clip, no rate in any file: the GT / MMS skills carry Cooldown 0, CooldownGroup 67 'no
+# cooldown', monster and player twins alike). HEADLINE, LOW (a flat rate the game decides, named to the manager): the
+# family's own clock, one hit on the boss every 6 s (Bombardier's GT, MonsterModFireMortar) / 3.25 s (Lightning Storms'
+# GT, MonsterModStormHerald); rows half / double the rate and 0. The hit: the catalog's level-1 daemon hit (16-24 /
+# 14-21 Physical) with its own conversion to Fire (60% / 50%), grown to the beast's level like the other beast hits; one
+# meteor / one shell on the boss a use (the lower reading: the shell count isn't in the files); radius 1 m, landing
+# delay 0 (neither is in the catalog: UNVERIFIED); no reach gate (both target an enemy).
+BEAST_STANDIN_EVERY = {"MonsterAbyssMeteor": 6.0, "MonsterAbyssSoulcano1": 3.25}
+BEAST_STANDIN_CONVERT = "active_skill_base_physical_damage_%_to_convert_to_fire"
+
+
+def beast_standin_burst(mod_id: str, m: dict) -> dict | None:
+    """(COV76, above) a catalog-shaped burst for an Abyssal Meteor / Soulcano mod `m` at its stand-in clock, or None
+    without its daemon hit."""
+    every = BEAST_STANDIN_EVERY.get(mod_id)
+    daemon = next((d for d in m.get("daemon") or () if d.get("hit")), None)
+    if not every or daemon is None:
+        return None
+    share = min(max(number((daemon.get("stats") or {}).get(BEAST_STANDIN_CONVERT)), 0.0), 100.0) / 100
+    hit: dict = {}
+    for el, (lo, hi) in daemon["hit"].items():
+        if el == "Physical" and share > 0:
+            hit["Fire"] = [lo * share, hi * share]
+            lo, hi = lo * (1 - share), hi * (1 - share)
+        hit[el] = [lo, hi]
+    return {"every": every, "hit": hit, "radius": 1.0, "delay": 0.0, "origin": 4, "count": 1,
+            "skill": daemon.get("skill") or "", "growth": daemon.get("growth"),
+            "every_rows": [[every / 2, f"double the rate (every {every / 2:g} s)"],
+                           [every * 2, f"half the rate (every {every * 2:g} s)"],
+                           [0.0, "0 (no rate in the game files; RESEARCH101 R101-77)"]]}
+
 def beast_mirage_body(mod_id: str, level: float | None) -> dict:
     """(COV76, above) {"type": "mirage", hit, cooldown, skill, level_how} for a Lightning Mirage mod at actor `level`."""
     factor, how = beast_level_scale(BEAST_MIRAGE_GROWTH, level)
@@ -55034,7 +55070,9 @@ def beast_mirage_model(body: dict, presets: dict, resist: dict, alive: float = 1
                  f"{1 / clones:.2f} s (its {cooldown:g} s cooldown, then the next landed hit), each exploding on the boss "
                  f"for {boom:,.0f} Lightning after its resistance ({body.get('level_how') or 'level 1'}), x{alive:.2f} "
                  f"alive: {dps:.1f} a second (LOW-MEDIUM, RESEARCH94 R93-24; row: 0, a player report says it does "
-                 "nothing; mod 2's Shocked Ground not read)")
+                 "nothing; NOT read, GAPS (undercounts): the explosion's Shock on the boss (Shock chance +100%) and mod 2's "
+                 "Shocked Ground; open, not counted: whether the clone also uses its self-destruct "
+                 "LightningCloneSuicideExplosion)")
 
 
 def magma_barrier_model(barrier: dict, presets: dict, resist: dict, melee: bool | None,
