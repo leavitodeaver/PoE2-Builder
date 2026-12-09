@@ -100,22 +100,22 @@
   sources: ["0.4.0 patch notes (Parry hits the parried enemy at any distance)", "game files: Parry's stat set and description", "scratch/manager/research/no-effect-parry.md", "scratch/manager/research/parry-player-heavy-stun.md"]
   status: approved
 
-- id: no-effect-offering-life
-  title: "Offering life (no effect only while the spike is assumed to survive: Offering uptime assumes the boss never kills it)"
-  kind: pob_gap
+- id: model-offering-life
+  title: "Offering life: more spike Life keeps the spike standing longer against the boss's areas (MECHB112's offering_spike_life)"
+  kind: model
+  model: offering_spike_model
   match: '^Offerings have \d+% increased Maximum Life$'
-  replace: []
-  confidence: verified_by_you
+  confidence: MEDIUM-LOW
   notes: >-
-    Retitled COV9 (RESEARCH10 #18aa, RESEARCH11 #58): Offerings "are themselves damageable Minions and their Buffs
-    are lost if they die" (KeywordPopups). The builder's Offering uptime assumes the spike survives its 6 / 6 / 8 s;
-    under that assumption more spike Life changes nothing. Spike Life is 18% (Pain, Power / Soul) or 35% (Bone) of
-    the level's monster Life (poe2db Offering_Spike), about 1.5-16K before modifiers, so a pinnacle area hit very
-    probably kills one: if the boss reaches it, the uptime is an OVERCOUNT and this line would win some of it back.
-    How often boss hits reach the spike: LOW, unknown (MECH-B labels the uptime "spike assumed out of the boss's
-    areas").
-  sources: ["How sturdy the offering spike is; its effect is calculated separately", "game files KeywordPopups Offering", "https://poe2db.tw/us/Offering_Spike", "scratch/manager/research/no-effect-offering-life.md", "scratch/manager/research/offering-spike-life.md"]
-  status: approved
+    COV78-V6 (9 Dec): this was no-effect-offering-life ("no effect only while the spike is assumed to survive", approved
+    under that assumption, COV9 / RESEARCH10 #18aa / RESEARCH11 #58). The assumption lapsed with MECHB112
+    (model-mechb112-offering-spike-deaths): the boss's area hits now kill the spike, and models.offering_spike_life reads
+    this line (OFFERING_LIFE_LINE) into the spike's Life, so it moves the Offering's uptime. The old facts stand:
+    Offerings "are themselves damageable Minions and their Buffs are lost if they die" (KeywordPopups); spike Life 18%
+    (Pain, Power / Soul) or 35% (Bone) of the level's monster Life (poe2db Offering_Spike). Status back to proposed: the
+    ruling changed from the approved one.
+  sources: ["builder/search/models.py (offering_spike_life)", "game files KeywordPopups Offering", "https://poe2db.tw/us/Offering_Spike", "scratch/manager/research/no-effect-offering-life.md", "scratch/manager/research/offering-spike-life.md"]
+  status: proposed
 
 - id: gap-invocation-crit-damage
   title: Invocation Spells' Critical Damage Bonus (rephrased for PoB)
