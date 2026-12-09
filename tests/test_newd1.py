@@ -77,3 +77,60 @@ def test_the_knights_four_garbled_nodes_have_their_english_names():
     assert {"Empowered Attack Damage", "Oathsworn", "Glory Generation (second)", "Lead the Crusade"} <= names
     assert not any("Chinese" in n["name"] or "machine-translated" in n["confidence"] for n in knight["nodes"])
     assert "1.0.0 line 51" in knight["source"]
+
+
+class _Build:
+    """A fake build: a main Strike and an Echoing Strikes group on its 12.8 s cooldown."""
+
+    def __init__(self, main_tags=("attack", "melee", "strike"), frenzy_max=3.0, with_echo=True):
+        from types import SimpleNamespace
+
+        self.ctx = SimpleNamespace(gems={"Boneshatter": {"tags": list(main_tags)}, "Echoing Strikes": {"tags": ["spell"]}})
+        self._groups = [{"index": 1, "gems": [{"name": "Boneshatter"}]}]
+        if with_echo:
+            self._groups.append({"index": 2, "gems": [{"name": "Echoing Strikes"}]})
+        self._frenzy = frenzy_max
+
+    def call(self, what, **kw):
+        if what == "groups":
+            return {"groups": self._groups}
+        if what == "useRates":
+            return {"rates": [{"name": "Echoing Strikes", "cooldown": 12.8, "speed": 1.25}]}
+        if what == "stats":
+            return {"FrenzyChargesMax": self._frenzy}
+        raise AssertionError(what)
+
+
+def test_echoing_strikes_afterimages_from_the_builds_own_rates():
+    from types import SimpleNamespace
+
+    from builder.preview import echoing
+
+    main = SimpleNamespace(name="Boneshatter")
+    stats = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
+    mods, notes, added = echoing.echo_model(_Build(), main, stats)
+    # on its cooldown (the real fight's first-use bonus aside: within a few % of 1 / 12.8), 2 afterimages (no Frenzy
+    # flow reaches it: MECH-C's model doesn't list it as a consumer, 0, said), each 1000 at 50% less
+    assert added == pytest.approx(2 * 0.5 * 1000 / 12.8, rel=0.1)
+    assert "Frenzy" in notes[0]["basis"] and "OVERCOUNT" in notes[0]["basis"] and "Row" in notes[0]["basis"]
+    assert echoing.echo_dps(1 / 12.8, 1000, 3) == pytest.approx(5 * 500 / 12.8)  # the row: 3 charges consumed
+    # not a Strike: 0, said; no Echoing Strikes group: nothing
+    _, notes, added = echoing.echo_model(_Build(main_tags=("attack", "slam")), main, stats)
+    assert added == 0 and "isn't a Strike" in notes[0]["basis"]
+    assert echoing.echo_model(_Build(with_echo=False), main, stats) == ([], [], 0.0)
+    # never faster than the Strike's own uses
+    slow = {**stats, "Speed": 0.01}
+    assert echoing.echo_model(_Build(), main, slow)[2] == pytest.approx(0.01 * 2 * 0.5 * 1000)
+
+
+def test_pob_gives_echoing_strikes_its_cooldown(engine):
+    preview.install(engine, BuildRequest(preview_1_0=True))
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw="Rarity: Normal\nCorroded Longsword\n")
+    engine.call("addSkillGroup", text="Slicing Winds 13/0 1", main=True)
+    engine.call("addSkillGroup", text="Echoing Strikes 13/0 1")
+    groups = engine.call("groups")["groups"]
+    echo = next(g for g in groups if any(gem.get("name") == "Echoing Strikes" for gem in g.get("gems") or []))
+    rate = engine.call("useRates", indices=[echo["index"]])["rates"][0]
+    assert rate["cooldown"] == pytest.approx(12.8, rel=0.01)

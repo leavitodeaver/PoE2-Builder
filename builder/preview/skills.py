@@ -128,6 +128,12 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"level), {each:,.0f} (the same modifiers taken to apply, LOW). No Immobilise or no trigger: "
                                 f"0{ASTERISK}"),
                       "play": f"Immobilise the boss (Freeze, Electrocute, Pin, Heavy Stun) while Duplicity's Engulf is on it{ASTERISK}"})
+    # (R10 NEWD1) Echoing Strikes' afterimages of the main Strike (echoing.py), in this function's added DPS
+    from builder.preview.echoing import echo_model
+
+    _echo_mods, echo_notes, echo_added = echo_model(build, main, stats)
+    added += echo_added
+    notes += echo_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added
