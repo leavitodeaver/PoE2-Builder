@@ -1449,6 +1449,15 @@ _KIND = ("a type tag (what the monster is); a modifier naming that type is read 
 _IMMORTAL = ("on the Manifested Demon (DeliriumDemonColdIceSpear, life 1), which also carries set_cannot_die: a defence "
              "of a minion that cannot die moves nothing (checked: its Spectres.lua modList)")
 _OPEN = "; open: nothing in the builder reads it (checked: grep of builder/, ledger/, engine/ for the stat id)"
+_BOSS_CURVE = ("no effect on a player minion (MEDIUM, best judgment, RE-CHECK at 1.0): a selector of the BOSS per-level "
+               "Life / incremental stat curves (set in Metadata/Monsters/BossBase.ot: BossLifeScalingPerLevel row 6, "
+               "use_boss_incremental_stats 1; Semantic 3 / 4 with no stat description). A player-owned monster reads the "
+               "ally-Life / minion-damage columns of DefaultMonsterStats instead (PoB: ally life x LifeMultiplier, minion "
+               "damage x DamageMultiplier), so the boss curve has nothing to choose (checked by RESEARCH101 R101-86: "
+               "BossBase.ot, DefaultMonsterStats columns, PoB Spectres.lua leaves it a comment; 1.0 notes 872+ / 974). "
+               "Row (UNVERIFIED): if the boss Life curve did apply, the minion's Life only would rise (no damage stat); "
+               "what settles it: an in-game Life readout of a boss-variety spectre against PoB's ally life x "
+               "LifeMultiplier")
 INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
     # --- read by a model: closed
     "global_maim_on_hit": ("model", "defence", "model-beast10-minion-maim",
@@ -1506,11 +1515,16 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
         "the Tactician's, Mist Raven and Azmerian minions; engine/bridge.lua adds the flag to the Corpse Beetle, which "
         "lacked it (an OVERCOUNT before), and to the Manifested Demon spectre (checked: real PoB "
         "tests/test_cov79_engine.py)"),
-    "set_use_boss_incremental_stats": ("none", "defence", None,
-        "boss-minion life / damage scaling: whether it carries into a spectre UNVERIFIED" + _OPEN),
-    "i_am_boss_of_tier": ("none", "defence", None, "as set_use_boss_incremental_stats" + _OPEN),
-    "set_additional_life_scaling_index": ("none", "defence", None,
-        "an extra Life scaling row (Ritual Twig monsters): the spectre's Life, UNVERIFIED that it carries" + _OPEN),
+    # (COV80) RESEARCH101 R101-86 (scratch/manager/research/boss-scaling-innates-on-minions-r101.md, 9 Dec): BEST
+    # JUDGMENT, RE-CHECK at 1.0 (scratch/manager/r10/recheck/COV80.md)
+    "set_use_boss_incremental_stats": ("ledger", "defence", None, _BOSS_CURVE),
+    "set_additional_life_scaling_index": ("ledger", "defence", None, _BOSS_CURVE),
+    "i_am_boss_of_tier": ("ledger", "defence", None,
+        "no effect on a player minion: a reward tag (experience / item quantity / rarity when the monster is slain as "
+        "an enemy), which a minion never pays out (MEDIUM-HIGH; checked by RESEARCH101 R101-86: all 24 Mods rows "
+        "carrying it are the boss reward mods MonsterUniqueT2Boss / T3Boss, MonsterQuestBossAct1-10, "
+        "MonsterActBossAct1-10, each pairing it only with monster_slain_experience_+% / monster_dropped_item_quantity_+% "
+        "/ monster_dropped_item_rarity_+%)"),
     "start_at_zero_energy_shield": ("none", "defence", None, "the spectre's Energy Shield starts at 0" + _OPEN),
     "base_presence_radius": ("none", "behaviour", None,
         "the Bear companion's Presence radius; which of its effects read it UNVERIFIED" + _OPEN),
@@ -2338,8 +2352,8 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
     for name, monster, mod_id, stat, value in innate_monster_rows():
         status, kind, entry, why = INNATE_RULINGS.get(stat, ("none", "unclassified", None, "not ruled yet" + _OPEN))
         add("innate", f"Innate {mod_id} on {monster.split('/')[-1]}", "beast mod", stat, "none" if status == "flavour"
-            else status, entry, f"an innate monster mod PoB doesn't translate ({mod_id} [{stat} = {value:g}], "
-            f"{name}): {why}", NEW_SOURCE_WEIGHT["beast mod"], mechanic=kind, group=f"Innate:{monster}",
+            else status, entry, (f"{why.split(':')[0]}: " if status == "ledger" else "") +
+            f"an innate monster mod PoB doesn't translate ({mod_id} [{stat} = {value:g}], {name}): {why}", NEW_SOURCE_WEIGHT["beast mod"], mechanic=kind, group=f"Innate:{monster}",
             new_source="innate monster mod")
     # 10. (COV79; COV77's blind-spot list #5) skills the game grants that PoB has no skill for (granted_skill_rows)
     from builder.data import tool_gems  # (COV79)
