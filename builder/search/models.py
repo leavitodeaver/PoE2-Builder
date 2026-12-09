@@ -24435,13 +24435,16 @@ def spectre_far_factor(metres: float) -> float:
 
 
 def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
-                      curse_slots=None, boss_radius: float | None = None) -> tuple[list[dict], list[dict]]:
+                      curse_slots=None, boss_radius: float | None = None,
+                      boss: str | None = None) -> tuple[list[dict], list[dict]]:
     """(mods on each group's minion, notes) for the chosen monster skills' SPECTRE_STATS (see the note above).
     `curse_slots`: bridge.cursesInflicted's answer, or a callable giving it (asked only when a spectre carries a
     curse): a spectre's curse acts only where spectre_curse_blocked says nothing (MECH140)."""
     if SPECTRE_ENTRY in forbidden:
         trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: its own entry)
         spread_mods, spread_notes = spectre_spread_mods(groups, forbidden, boss_radius)  # (COV77: its own entry)
+        far_mods, far_notes = spectre_min_distance_mods(groups, forbidden, boss)
+        spread_mods, spread_notes = spread_mods + far_mods, spread_notes + far_notes
         return spread_mods + trig_mods, spread_notes + trig_notes + spectre_summon_notes(groups)
     stats = spectre_skill_stats()
     mods, notes = [], []
@@ -24508,6 +24511,8 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                                "spectre stats). The monster chooser rates monsters without them (a GAP)",
                       **({"rows": rows} if rows else {})})
     spread_mods, spread_notes = spectre_spread_mods(groups, forbidden, boss_radius)  # (COV77)
+    far_mods, far_notes = spectre_min_distance_mods(groups, forbidden, boss)  # (COV77)
+    spread_mods, spread_notes = spread_mods + far_mods, spread_notes + far_notes
     trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
     return mods + spread_mods + trig_mods, notes + spread_notes + trig_notes + spectre_summon_notes(groups)
 
@@ -24610,6 +24615,82 @@ def spectre_spread_mods(groups: list[dict], forbidden: set[str] = frozenset(),
                                 f"uniform, LOW), {kind}; the boss's {radius:g} m hit radius; one projectile of a group "
                                 "hits a target at most (R35-15): PoB scores every use as a hit (it reads no spread)"),
                       "rows": rows})
+    return mods, notes
+
+
+# (COV77, coverage list B: leap_slam_minimum_distance 1.92 / walk_emerge_extra_distance 1.62 on spectre skills; an
+# OVERCOUNT before) A monster skill's leap_slam_minimum_distance (Firehose 2 m; the Dash / Leap "DTT" skills 2.8-4 m;
+# units of 0.1 m like every distance stat, UNVERIFIED) is the least distance to its target at which the monster uses it.
+# PoB reads it nowhere (checked: SkillStatMap.lua, spectre.lua statMaps) and scores the chosen skill nonstop at its cast
+# time. Where it exceeds the monster's own attack range (Spectres.lua attackRange: 0.5-1.5 m for these: checked) the
+# spectre fights the boss from inside it, so the skill fires only when the boss has moved away: uses a second = the
+# boss's relocations a second (bosses.relocations, the gain reading: the fewest), each counted as one use (their
+# lengths' spread isn't read: no cut at the mean length), against PoB's 1 / its cast time: x min(1, relocations x cast time) on the group's minion (a Damage
+# MORE), LOW (the minion AI may also step back or follow you: UNVERIFIED). walk_emerge_extra_distance (where the leaper
+# lands past or short of its target, -0.7 to +2 m) is read as no change: the leap's own hit lands on its target (the
+# landing spot isn't scored: a row names it). Rows: kept that far off all fight (x1); the boss standing still (0 after
+# its first use).
+SPECTRE_MIN_DISTANCE_STAT = "leap_slam_minimum_distance"
+SPECTRE_EMERGE_STAT = "walk_emerge_extra_distance"
+SPECTRE_MIN_DISTANCE_ENTRY = "model-cov77-spectre-minimum-distance"
+
+
+@functools.lru_cache(maxsize=4)
+def spectre_min_distance_facts(text: str | None = None) -> dict[str, tuple[float, float, float]]:
+    """{PoB spectre skill id: (its leap_slam_minimum_distance m, its walk_emerge_extra_distance m, its cast time s)}."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+    out: dict[str, tuple[float, float, float]] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        got = re.search(r'\{ "' + SPECTRE_MIN_DISTANCE_STAT + r'", (-?[\d.]+) \}', body)
+        if sid in out or not got or float(got.group(1)) <= 0:
+            continue
+        emerge = re.search(r'\{ "' + SPECTRE_EMERGE_STAT + r'", (-?[\d.]+) \}', body)
+        cast = re.search(r'^\tcastTime = ([\d.]+)', body, re.M)
+        out[sid] = (float(got.group(1)) / 10.0, float(emerge.group(1)) / 10.0 if emerge else 0.0,
+                    float(cast.group(1)) if cast else 1.0)
+    return out
+
+
+def spectre_min_distance_share(least: float, reach: float, cast: float, moves: float, metres: float) -> float:
+    """x of PoB's nonstop uses for a skill used only at `least` m or more, by a monster fighting from `reach` m, when
+    the boss moves `moves` times a second, `metres` each (see above)."""
+    if least <= reach:
+        return 1.0
+    # (every move counted as one chance: the moves' mean length is read, but their spread (3-7 m on video) isn't, and
+    # a hard cut at the mean would zero a skill on an unverified length: CLAUDE.md)
+    return min(1.0, max(moves, 0.0) * max(cast, 0.0))
+
+
+def spectre_min_distance_mods(groups: list[dict], forbidden: set[str] = frozenset(),
+                              boss: str | None = None) -> tuple[list[dict], list[dict]]:
+    """(COV77) Each spectre group's chosen skill's minimum use distance (see SPECTRE_MIN_DISTANCE_STAT's note)."""
+    if SPECTRE_MIN_DISTANCE_ENTRY in forbidden:
+        return [], []
+    facts = spectre_min_distance_facts()
+    mods, notes = [], []
+    for index, gem, mid, sid, reach in spectre_groups(groups):
+        if sid not in facts:
+            continue
+        least, emerge, cast = facts[sid]
+        moves, metres, how = bosses.relocations({"_boss": boss or bosses.DEFAULT})
+        share = spectre_min_distance_share(least, reach, cast, moves, metres)
+        if share < 1 - 1e-9:
+            mods.append({**raw_mod("Damage", "MORE", 100 * (share - 1), tag=SPECTRE_MIN_DISTANCE_ENTRY, minion=True),
+                         "group": index})
+        notes.append({"label": f"{gem}: {sid} used only {least:g} m or more from the boss*", "value": f"x{share:.3f}",
+                      "confidence": "LOW", "entry": SPECTRE_MIN_DISTANCE_ENTRY,
+                      "basis": (f"{mid} fights from {reach:g} m (its attack range); its chosen {sid} needs the boss "
+                                f"{least:g} m or more away ({SPECTRE_MIN_DISTANCE_STAT}, 0.1 m units, UNVERIFIED), "
+                                + ("so it fires nonstop as PoB scores it" if least <= reach else
+                                   f"so only after the boss moves that far: {moves * 60:.1f} moves a minute, {metres:.1f} m "
+                                   f"each ({how}), against PoB's one use every {cast:g} s")
+                                + (f"; it lands {emerge:+g} m from its target ({SPECTRE_EMERGE_STAT}: its hit taken "
+                                   "on the target, not read)" if emerge else "")),
+                      "rows": ["kept that far off all fight (the minion AI stepping back): x1",
+                               "the boss standing still: 0 after its first use"]})
     return mods, notes
 
 

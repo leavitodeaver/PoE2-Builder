@@ -341,3 +341,50 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (ChilledGroundOasisConvertWaterDjinn)"]
   test_in_game: "Not needed (the row's)."
   status: proposed
+
+- id: model-cov77-spectre-minimum-distance
+  title: "A spectre skill used only at leap_slam_minimum_distance or more (Firehose 2 m, the Dash / Leap skills 2.8-4 m) by a monster fighting from 0.5-1.5 m: its uses come with the boss's moves (models.spectre_min_distance_mods; an OVERCOUNT before)"
+  kind: model
+  model: spectre_min_distance_mods
+  stats: ["leap_slam_minimum_distance", "walk_emerge_extra_distance"]
+  skill: [Dash, Firehose, Leap, Leap Slam]
+  confidence: LOW
+  notes: >-
+    spectre.lua: DTTKaruiBloodFeverButcherLeap 28 / -5, DTTMantisRatLeap 40 / -7, DTTParasiteSwarmLeap 40 / 20
+    (leap_slam_minimum_distance / walk_emerge_extra_distance, 0.1 m units, UNVERIFIED), ShellMonsterFirehose 20; their
+    monsters' attackRange (Spectres.lua) 1.5 / 1.3 / 0.5-0.8 / 0.9 m. PoB reads neither stat and scores the chosen skill
+    nonstop. Where the least distance exceeds the monster's reach, the spectre fights from inside it, so the skill fires
+    only after the boss moves away: x min(1, the boss's relocations a second (bosses.relocations, the gain reading) x the
+    skill's cast time) on the group's minion (Damage MORE). Every move counted as one chance (the moves' lengths spread
+    3-7 m on video and only the mean is read: no cut at the mean, CLAUDE.md). walk_emerge_extra_distance (where the leaper
+    lands relative to its target) moves no number: the leap's hit is taken on its target (UNVERIFIED; a row). Rows: kept
+    that far off all fight x1; the boss standing still 0 after the first use.
+  sources: ["builder/search/models.py (SPECTRE_MIN_DISTANCE_STAT, spectre_min_distance_facts, spectre_min_distance_share, spectre_min_distance_mods)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua"]
+  test_in_game: "Spectre a Mantis Rat on a boss standing still: does it leap again once it is in melee?"
+  status: proposed
+
+- id: cov77-spectre-reach-no-effect
+  title: "Spectre reach stats that move no number on a lone boss: Arc's arc_chain_distance, the Wretch Slam's main_hand_base_maximum_attack_distance, the Black Strider's projectile_minimum_range"
+  kind: gem_stat
+  match: '^(?:arc_chain_distance|main_hand_base_maximum_attack_distance|projectile_minimum_range)$'
+  replace: []
+  stats: ["arc_chain_distance", "main_hand_base_maximum_attack_distance", "projectile_minimum_range"]
+  skill: [Arc, Slam, Mass Mortar, Web Projectile]
+  confidence: theory
+  notes: >-
+    (checked: spectre.lua / Minions.lua blocks and Spectres.lua attackRange, 26650308 GrantedEffectStatSets) arc_chain_
+    distance (Skeletal Storm Mage's ArcSkeletonMageMinion 35, Jellyfish Nettler's Arc 80): the reach of a bolt to its
+    first target or next chain; the minion casts at the boss from its 0.8 m (Nettler) attack range or nearer, so the boss
+    is within it (GEM67's ruling for the player sets, gem67-no-effect-reach-targeting-timing); chains past a lone boss
+    have no other target either way. main_hand_base_maximum_attack_distance (BurdenedWretchSlam / Unique 51): how far
+    the slam reaches (5.1 m); the Wretch fights from 1.8-2.0 m, within it. projectile_minimum_range (BlackStriderMassMortar
+    5, BlackStriderWebProjectile 15): both deal no damage of their own (base_deal_no_damage: their impacts are other
+    skills), and the Strider fights from 2.8 m, past either. None has a player Mod, passive or soul-core carrier
+    (checked: the stat indices over Mods' Stat1-8, PassiveSkills, SoulCoreStats, 26650308: only
+    main_hand_base_maximum_attack_distance on StanceThaneEnrage / StanceVilentaEnrage(Map), Domain 3, monster stance
+    mods). Second source: none (behaviour stats; no stat text).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua",
+            "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua", "ledger/entries/gems-gem67.yaml"]
+  test_in_game: "Not needed."
+  status: proposed

@@ -13862,7 +13862,8 @@ class Assumptions:
             set(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
                                              "forbid_ledger_entries", None) or ()),
             curse_slots=lambda: self.build.call("cursesInflicted") or {},  # (MECH140: the curse-slot check)
-            boss_radius=self.spread_boss_radius())  # (COV77: models.spectre_spread_mods)
+            boss_radius=self.spread_boss_radius(),  # (COV77: models.spectre_spread_mods)
+            boss=getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None))  # (COV77)
         mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes

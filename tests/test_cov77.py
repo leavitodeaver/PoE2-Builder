@@ -311,3 +311,34 @@ def test_shield_raised_lightning_line_links_its_entry():
 def test_navira_stats_link_their_models(stat, skill):
     assert _covered(stat, skill)[0] == "model"
     assert models.NAVIRA_OASIS_CHARGES == 30.0
+
+
+def test_spectre_minimum_distance_share():
+    assert models.spectre_min_distance_share(2.0, 2.5, 1.0, 0.03, 3.5) == 1.0  # (fights from past it)
+    assert models.spectre_min_distance_share(4.0, 0.5, 1.0, 0.0, 0.0) == 0.0  # (the boss never moves)
+    assert models.spectre_min_distance_share(4.0, 0.5, 1.0, 0.05, 3.5) == pytest.approx(0.05)
+    assert models.spectre_min_distance_share(2.0, 0.9, 3.0, 0.5, 3.5) == 1.0
+    facts = models.spectre_min_distance_facts()
+    assert facts["DTTMantisRatLeap"] == (4.0, -0.7, 1.0) and facts["ShellMonsterFirehose"][2] == 3.0
+
+
+def test_spectre_minimum_distance_mods_cut_a_chosen_firehose():
+    shell = _spectre(2, "Metadata/Monsters/ShellMonster/ShellMonster", 2)
+    groups = models.spectre_groups([shell])
+    assert groups and groups[0][3] == "ShellMonsterFirehose", groups
+    mods, notes = models.spectre_min_distance_mods([shell])
+    moves = models.bosses.relocations({"_boss": models.bosses.DEFAULT})[0]
+    assert mods[0]["value"] == pytest.approx(100 * (min(1.0, moves * 3.0) - 1), abs=0.01) and mods[0]["group"] == 2
+    assert notes[0]["entry"] == models.SPECTRE_MIN_DISTANCE_ENTRY and len(notes[0]["rows"]) == 2
+    assert models.spectre_min_distance_mods([shell], {models.SPECTRE_MIN_DISTANCE_ENTRY}) == ([], [])
+
+
+@pytest.mark.parametrize("stat, skill, status", [
+    ("leap_slam_minimum_distance", "Leap", "model"),
+    ("walk_emerge_extra_distance", "Dash", "model"),
+    ("arc_chain_distance", "Arc", "ledger"),
+    ("main_hand_base_maximum_attack_distance", "Slam", "ledger"),
+    ("projectile_minimum_range", "Web Projectile", "ledger"),
+])
+def test_spectre_reach_entries_cover(stat, skill, status):
+    assert _covered(stat, skill)[0] == status
