@@ -248,11 +248,11 @@ def test_903_the_05_path(rules05):
     assert models.plants_upper("Toxic Growth")[0] == 5.0
 
 
-# ---- 1.0.0 line 892: Ice Fragments once per enemy per skill use (the lower reading: per Ice-Tipped Arrows use) ----
+# ---- 1.0.0 line 892: Ice Fragments once per enemy per skill use (each Empowered attack one use: R101-47) ----
 
-def test_892_one_burst_per_ice_tipped_use(rules10):
+def test_892_one_burst_per_empowered_attack(rules10):
     bursts, how = models.ice_tipped_bursts(0.4, 4.0)
-    assert bursts == pytest.approx(0.1) and "892" in how and "row" in how
+    assert bursts == pytest.approx(0.4) and "892" in how and "R101-47" in how and "0.100/s" in how
 
 
 def test_892_the_05_path(rules05):
