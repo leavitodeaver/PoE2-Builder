@@ -23,7 +23,8 @@ def test_molten_fissures_a_use_reads_base_supports_and_chance():
     assert arc == pytest.approx(models.fissure_arc_share(0.3, models.FISSURE_MELEE_METRES))
 
 
-def test_molten_aftershocks_add_the_fissure_hit_per_slam_per_lying_fissure():
+def test_molten_aftershocks_add_the_fissure_hit_per_slam_per_lying_fissure(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHBB5: 0.5 pinned; 1.0 lines 871 / 872 in test_r10_mechbb5)
     # Volcanic Fissure pressed 0.5/s (6 lying), boss on all of them, Earthquake slams 2/s, Fissure hit 1,000
     mods, notes = models.molten_aftershock_model(
         [("Volcanic Fissure", 0.5, 1.0, 12.0, 8.0, 1000.0, 1.0)], [("Earthquake", 2.0)])

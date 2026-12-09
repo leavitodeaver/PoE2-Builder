@@ -67,3 +67,22 @@ def test_a66_69_mana_flare_0_5_keeps_a_triggered_spells_flares(monkeypatch):
     standing, none = a.mana_flare([{"name": "Fireball", "group": 1, "spell": True, "triggered": True}])
     assert none is None and standing == models.trigger_rate(models.MANA_FLARE, 1.0)  # (2 x 50% crits, the 1 s cap)
     assert not models.mana_flare_not_yours_1_0({"triggered": True})
+
+
+def test_a65_171_molten_aftershocks_read_1_0s_gap_damage_and_branches(monkeypatch):
+    # one Volcanic Fissure maker: 1 use/s x 1 Fissure, 12 s, Limit 8, hit 100, the boss on all; 10 Slams/s of another
+    # skill; 2 branches at full hit, in melee
+    makers = [("Volcanic Fissure", 1.0, 1.0, 12.0, 8.0, 100.0, 1.0)]
+    slams, branches = [("Boneshatter", 10.0)], {"Volcanic Fissure": (2.0, 1.0)}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = models.molten_aftershock_model(makers, slams, branches=branches)[0][0]
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    mods, notes = models.molten_aftershock_model(makers, slams, branches=branches)
+    # 0.5: 5 Aftershocks a Fissure a second (0.2 s) x 8 lying x 3 (Fissure + 2 branches) x 100
+    # 1.0: 2 a second (0.5 s) x 8 lying x 1 (branches part of the Fissure) x 100 x 0.3
+    assert number_of(mods[0]) / number_of(old) == pytest.approx((2 * 8 * 1 * 100 * 0.3) / (5 * 8 * 3 * 100))
+    assert "871 / 872" in notes[0]["basis"]
+
+
+def number_of(mod):
+    return models.number(mod.get("value"))

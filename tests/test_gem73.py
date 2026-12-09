@@ -80,7 +80,8 @@ def test_lightning_spear_bolts_hit_only_other_enemies():
     assert "R44-11" in la_notes[0]["basis"]
 
 
-def test_molten_branches_take_the_shared_reach_share():
+def test_molten_branches_take_the_shared_reach_share(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHBB5: 0.5 pinned; 1.0 lines 871 / 872 in test_r10_mechbb5)
     # (GEM73, A61-7: MECH-B's fissure_branch_reach share replaces the all-or-none `ranged` reading where given)
     makers = [("Volcanic Fissure", 0.25, 1.0, 12.0, 8.0, 1000.0, 1.0)]  # (3 casts lie at once)
     slams = [("Earthquake", 1.0)]

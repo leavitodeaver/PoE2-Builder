@@ -20664,13 +20664,22 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
     branches = branches or {}
     slam_rate = sum(max(r, 0.0) for _, r in slams)
     total, still, plain, each_branch, parts = 0.0, 0.0, 0.0, 0.0, []
+    rules_how = []
     for name, rate, count, seconds, limit, hit, stay in makers:
+        # (R10 MECHBB5; AUDIT65 A65-171, the train binding: 1.0.0 lines 871 / 872 through molten_aftershock_1_0: a 0.5 s
+        # gap, x0.3 on the makers' Aftershocks, a Fissure's branches part of it for hitting a target; 0.5: as before)
+        gap, scale, branch_hits, rule_how = molten_aftershock_1_0(name)
+        if rule_how:
+            rules_how.append(rule_how)
+        hit = max(hit, 0.0) * scale
         others = slam_rate + sum(max(r, 0.0) for n, r, *_ in makers if n != name and n in maker_slams)
-        each = min(others, 1.0 / MOLTEN_AFTERSHOCK_GAP)
+        each = min(others, 1.0 / gap)
         b, b_hit = branches.get(name, (0.0, 1.0))
         got_reach = (reach or {}).get(name)
         b = (max(b, 0.0) * min(max(number(got_reach[0]), 0.0), 1.0) if got_reach is not None
              else 0.0 if ranged else max(b, 0.0))
+        if not branch_hits:  # (871: "Branching fissures are part of the same fissure": no Aftershock hit of their own)
+            b = 0.0
         per = (1.0 + b * max(b_hit, 0.0)) / (1.0 + b)  # (a Fissure's mean hit over main + branches)
         live1, lies = molten_live(rate, count, seconds, limit)  # (R94-3's headline: a cast's Fissure + branches = 1 entry)
         live = live1 * (1.0 + b)
@@ -20710,7 +20719,7 @@ def molten_aftershock_model(makers: list[tuple[str, float, float, float, float, 
         "basis": (f"PoB prices no Aftershock. A Slam other than a Molten Fissure hitting one makes it Aftershock, the "
                   f"Fissure's damage again, spreading to intersecting ones, each at most every 0.2 s (KeywordPopups "
                   f"MoltenFissure); any Slam but the maker's own sets them off, totem and triggered Slams too (R93-9): "
-                  f"Slams {slam_how}. " + "; ".join(parts)
+                  f"Slams {slam_how}. " + "; ".join(parts) + "".join(f". {h}" for h in dict.fromkeys(rules_how))
                   + f". Rows: the boss standing still +{still:,.0f}{branch_row}; none (PoB's) +0. Not counted: the "
                   "Aftershocks' ailments, generic Aftershock chances on these hits (UNVERIFIED), a totem's other totems"
                   + ("; branches (a ranged fight: they leave the slam point under you, R93-8)" if ranged else "")),
@@ -45388,8 +45397,8 @@ def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str
 # 26650308: Volcanic Fissure, Molten Crash, Fury of the Mountain, Forge Hammer ("releasing a number of Molten Fissures in
 # a spiral"), Starborn Onslaught ("releases [MoltenFissure|Fissures]"); Rolling Magma only sets them off; second source:
 # line 871 names Volcanic Fissure and Forge Hammer; Mods / uniques that make one: UNVERIFIED (none read here)).
-# What 1.0 changes, for the Molten Fissure Aftershock model (GEM68 / GEM69's models.molten_aftershock_model, on the gems
-# branch and TRAIN171, not on this base: the post-merge wiring, FOR GEM77 / this lane after the merge):
+# What 1.0 changes, for the Molten Fissure Aftershock model (GEM68 / GEM69's models.molten_aftershock_model; wired in by
+# MECHBB5 after the merge, AUDIT65 A65-171: it reads molten_aftershock_1_0 for each maker):
 # - each lying Fissure under the boss hits it with each Aftershock (871): as that model already counts (it sums them),
 #   so its 0.5 path over-reads 0.5's game (one hit a target per Aftershock wave: 0.5 kept as today, named);
 # - a Fissure and its branches are ONE Fissure (871): a branch under the boss adds no Aftershock hit beside its Fissure's:

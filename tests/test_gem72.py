@@ -62,10 +62,11 @@ def test_ancestral_warrior_totem_uses_its_socketed_attack_every_150_percent_of_i
     assert [m for m in got if m.get("tag") == models.AWT_ENTRY] == mods
 
 
-def test_molten_fissure_branches_count_per_fissure_upheavals_extras_included():
+def test_molten_fissure_branches_count_per_fissure_upheavals_extras_included(monkeypatch):
     """R95-18 (RESEARCH95, MEDIUM): EACH Fissure branches, Upheaval's extras too: Upheaval I (2 Fissures a use) with 2
     branches each = 6 lines a use, all under a melee boss while the Limit doesn't bind (R94-3's headline: a Fissure and
     its branches one Limit entry)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHBB5: 0.5 pinned; 1.0 lines 871 / 872 in test_r10_mechbb5)
     hit = 1000.0
     one = models.molten_aftershock_model([("Volcanic Fissure", 0.1, 1.0, 8.0, 8.0, hit, 1.0)], [("Earthquake", 1.0)],
                                          branches={"Volcanic Fissure": (2.0, 1.0)})[0][0]["value"]

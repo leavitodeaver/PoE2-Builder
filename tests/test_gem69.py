@@ -60,7 +60,8 @@ def test_rapid_assaults_detonation_share_past_one_spear_a_use_raises_the_explosi
     assert "more spearheads a use" in notes[0]["basis"]
 
 
-def test_molten_aftershocks_another_makers_slam_sets_off_the_other_makers_fissures():
+def test_molten_aftershocks_another_makers_slam_sets_off_the_other_makers_fissures(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHBB5: 0.5 pinned; 1.0 lines 871 / 872 in test_r10_mechbb5)
     # (R93-9) Volcanic Fissure 1 use/s x 1 Fissure (12 s, Limit 8: 8 lying); Molten Crash 0.5/s x 1 (8 s, Limit 8: 4)
     makers = [("Volcanic Fissure", 1.0, 1.0, 12.0, 8.0, 1000.0, 1.0), ("Molten Crash", 0.5, 1.0, 8.0, 8.0, 500.0, 1.0)]
     none, _ = models.molten_aftershock_model(makers, [])  # (no maker counted as a Slam: as before GEM69)
@@ -71,7 +72,8 @@ def test_molten_aftershocks_another_makers_slam_sets_off_the_other_makers_fissur
     assert "on the others' Fissures" in notes[0]["basis"]
 
 
-def test_molten_aftershock_branches_count_under_a_melee_boss_only():
+def test_molten_aftershock_branches_count_under_a_melee_boss_only(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHBB5: 0.5 pinned; 1.0 lines 871 / 872 in test_r10_mechbb5)
     makers = [("Volcanic Fissure", 0.25, 1.0, 12.0, 8.0, 1000.0, 1.0)]  # (3 Fissures lie at once: 0.25 x 12)
     plain, _ = models.molten_aftershock_model(makers, [("Earthquake", 1.0)])
     branched, notes = models.molten_aftershock_model(makers, [("Earthquake", 1.0)],
