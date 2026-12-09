@@ -28,3 +28,42 @@ def test_a66_49_gas_grenades_1_0_cloud_grows_once_through_ramp16s_hook():
     assert "GROWS 30% radius a second to +100% (1.8 m -> 3.6 m" in grown[3]
     # 0.5's own (RAMP16's area reading) unchanged without the override
     assert "20% area" in models.cloud_growth_stay("Gas Grenade", 1.8, 6.0, 3.0, 2.0, boss, before)[3]
+
+
+class _FlareBuild:
+    """A fake build: group 1 [Fireball, Mana Flare] as the main group; `triggered` / `by_totem` on Fireball."""
+
+    def __init__(self, triggered=False, by_totem=False):
+        self.flags = {"triggered": triggered, "byTotem": by_totem}
+
+    def call(self, name, **kw):
+        if name == "groups":
+            return {"mainSocketGroup": 1, "groups": [{"index": 1, "enabled": True, "fullDPS": True, "mainActiveSkill": 1,
+                                                       "skills": [{"name": "Fireball"}, {"name": "Mana Flare"}]}]}
+        assert name == "useRates"
+        return {"rates": [{"index": 1, "name": "Fireball", "spell": True, "speed": 2.0, "critChance": 50.0}]}
+
+
+def _flare_skills(**flags):
+    return [{"name": "Fireball", "group": 1, "spell": True, **flags}, {"name": "Mana Flare", "group": 1, "triggered": True}]
+
+
+@pytest.mark.parametrize("flags, word", [({"triggered": True}, "triggered"), ({"byTotem": True}, "used by a totem")])
+def test_a66_69_mana_flare_supports_only_skills_you_use_yourself_under_1_0(monkeypatch, flags, word):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(assumptions, "support_granted", lambda build: set())
+    a = assumptions.Assumptions(_FlareBuild())
+    mods, note = a.mana_flare(_flare_skills(**flags))
+    assert mods == models.trigger_rate(models.MANA_FLARE, 0.0)
+    assert note["value"] == 0.0 and "1283" in note["basis"] and word in note["basis"]
+    # the standing what-if rate: no spell the player uses, no rate
+    standing, none = a.mana_flare([{"name": "Fireball", "group": 1, "spell": True, **flags}])
+    assert none is None and standing == models.trigger_rate(models.MANA_FLARE, 0.0)
+
+
+def test_a66_69_mana_flare_0_5_keeps_a_triggered_spells_flares(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    a = assumptions.Assumptions(_FlareBuild())
+    standing, none = a.mana_flare([{"name": "Fireball", "group": 1, "spell": True, "triggered": True}])
+    assert none is None and standing == models.trigger_rate(models.MANA_FLARE, 1.0)  # (2 x 50% crits, the 1 s cap)
+    assert not models.mana_flare_not_yours_1_0({"triggered": True})

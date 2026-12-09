@@ -17760,12 +17760,14 @@ class Assumptions:
         info = next((s for s in skills if s["name"] == models.MANA_FLARE), None)
         if info is None:  # (MECHBB4) the standing rate a support what-if reads (models' note above MANA_FLARE)
             spell_groups = sorted({s.get("group") for s in skills if s.get("spell") and not s.get("disabled")
-                                   and s.get("group") is not None and s["name"] not in models.SUPPORT_TRIGGERED_SPELLS})
+                                   and s.get("group") is not None and s["name"] not in models.SUPPORT_TRIGGERED_SPELLS
+                                   and not models.mana_flare_not_yours_1_0(s)})  # (MECHBB5, A66-69: line 1283)
             rows = self.build.call("useRates", indices=spell_groups)["rates"] if spell_groups else []
             return models.trigger_rate(models.MANA_FLARE, models.mana_flare_standing(rows)), None
         listing = self.build.call("groups")
         main_index = listing["mainSocketGroup"]
         counted = []  # (group, the spell's position, the group's main skill)
+        not_yours = []  # (MECHBB5, A66-69, 1.0.0 line 1283: a supported spell the player doesn't use themselves)
         granted = support_granted(self.build)  # (MECHB81: R73-5, Mana Flare excludes support-granted skills)
         for group in sorted(listing["groups"], key=lambda g: g["index"] != main_index):
             names = [s["name"] for s in group.get("skills") or []]
@@ -17782,7 +17784,14 @@ class Assumptions:
                 continue
             if not is_main and main_index < 1:
                 continue
+            spell_row = next((s for s in skills if s.get("group") == group["index"]
+                              and s.get("name") == names[spell - 1]), None)
+            if models.mana_flare_not_yours_1_0(spell_row):
+                not_yours.append(spell_row)
+                continue
             counted.append((group, spell, current))
+        if not counted and not_yours:
+            return models.trigger_rate(models.MANA_FLARE, 0.0), models.mana_flare_not_yours_note(not_yours)
         if not counted:
             return None
         group, spell, current = counted[0]

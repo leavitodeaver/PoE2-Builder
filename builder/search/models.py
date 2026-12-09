@@ -31845,6 +31845,28 @@ MANA_FLARE_SHARE = 0.25  # stat set 878: support_mana_flare_%_of_current_mana_co
 MANA_FLARE_FIELDS = ["Speed", "HitChance", "CritChance", "ManaPerSecondCost", "ManaRegenRecovery", "Mana"]
 
 
+# (R10 MECHBB5; AUDIT66 A66-69, an OVERCOUNT under 1.0; 1.0.0.md line 1283: "Mana Flare: Now only supports Skills you use
+# yourself") Under rules10 a TRIGGERED spell ("Triggering a Skill does not count as using it", KeywordPopups Trigger,
+# MECHD25's reading) carries no Mana Flare: its flares are 0 in both readers (Assumptions.mana_flare's counted flare and
+# its standing what-if rate). A spell USED BY A TOTEM is read the same way (the totem uses it, not you: MEDIUM, RE-CHECK at
+# 1.0; row: the totem's casts count, PoB's 0.5 reading). 0.5: as before.
+def mana_flare_not_yours_1_0(skill: dict | None) -> bool:
+    """Whether an activeSkills row's spell can't carry Mana Flare under 1.0 (triggered or used by a totem; above)."""
+    return bool(skill) and rules10.on() and bool(skill.get("triggered") or skill.get("byTotem"))
+
+
+def mana_flare_not_yours_note(spells: list[dict]) -> dict:
+    """The note for Mana Flare on spells the player doesn't use themselves under 1.0 (mana_flare_not_yours_1_0)."""
+    words = ", ".join(f"{s.get('name')} ({'used by a totem' if s.get('byTotem') and not s.get('triggered') else 'triggered'})"
+                      for s in spells)
+    return {"label": "Mana Flare: supports only skills you use yourself (1.0)*", "value": 0.0,
+            "confidence": "MEDIUM-HIGH (triggered: the Trigger keyword); MEDIUM for a totem's (RE-CHECK at 1.0)",
+            "basis": (f"1.0.0 line 1283: 'Mana Flare: Now only supports Skills you use yourself'. Its spell here is "
+                      f"{words}, so it makes no flares: 0 a second (PoB had none either and scored it at full mana). "
+                      "Row: a totem's casts counted as yours (0.5's reading)"),
+            "play": "Socket Mana Flare with a spell you cast yourself."}
+
+
 def mana_flare_standing(rows: list[dict], cooldown: float = 1.0, recovery: float = 1.0) -> float:
     """(MECHBB4, the WHAT-IF note above MANA_FLARE) Mana Flare's standing rate while it isn't in the build: the most
     Critical Hits a second among `rows` (useRates rows of the build's spell groups: speed x hit chance x crit chance;
