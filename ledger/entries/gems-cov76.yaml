@@ -298,7 +298,7 @@
     CGEPlayerAbyssGeyserFire (16.18 Fire a second at level 1, 6 s) is known, its rate isn't (server-side; RESEARCH99
     R99-3 (c), RESEARCH101 R101-25: the Flamewaller family's 10 s as a LOW-MEDIUM stand-in): BEAST12 holds it at 0 with
     THE USER's question open (model-beast12-plants-geysers). Row: one wall / geyser line a 10 s, the boss inside it its
-    6 s (up to 60% uptime where it stands in it).
+    6 s (up to 60% uptime where it stands in it). Re-checked for the manager's 9 Dec 00:27 ruling (a zero resting on a missing twin can't be the headline): the MONSTER side holds no wall damage either (checked: GrantedEffectStatSets / PerLevel 26650308 for SOMonsterModFlamewaller and GTMonsterModFlamewaller: no damage stat; only boss flamewalls carry one), so this 0 rests on no data on either side.
   sources: ["builder/data/beast_mods.json (MonsterFlamewaller1, MonsterAbyssGeyserWalls1)", "research/beast-object-mods-r80.md", "research/tamed-beast-rates-gasp-geysers-plants-barrier-r99.md"]
   status: proposed
 
@@ -315,7 +315,7 @@
     boss none (the boss dies once, at the end), so 0 there (CLAUDE.md: no source, 0). On the add presets the adds the
     build kills near the beast would feed it: NOT modelled (an UNDERCOUNT of the beast's own hits on those presets only;
     whether the player's own minions' deaths count is UNVERIFIED). MonsterAbyssPitSplitting carries the same aura stats
-    (all 0 in the catalog row) and its object PitSplitting isn't read: 0, UNVERIFIED.
+    (all 0 in the catalog row) and its object PitSplitting isn't read: 0, UNVERIFIED. Re-checked for the manager's 9 Dec 00:27 ruling: this 0 rests on the fight's own source (no deaths near the beast on a lone boss), not on a missing twin.
   sources: ["builder/data/beast_mods.json (MonsterSoulEater1, MonsterAbyssPitSplitting)", "research/beast-object-mods-r80.md"]
   status: proposed
 
@@ -331,7 +331,7 @@
     GTPlayerMonsterModAbyssMeteor) carry no cooldown (0 in the catalog, from GrantedEffectsPerLevel 26650308): the rate is
     server-side. No source: 0. Row: its family's (MonsterModFireMortar) Bombardier clock, one meteor a 6 s on the boss
     (R93-25's GT cooldown), grown to the beast's level (models.beast_level_scale). The stand-in is THE USER's question.
-    Spawn weight 0 (an Abyss-only mod): never in a search's own beast choice.
+    Spawn weight 0 (an Abyss-only mod): never in a search's own beast choice. Re-checked for the manager's 9 Dec 00:27 ruling: the MONSTER side holds no rate either (checked: GrantedEffectsPerLevel 26650308 GTMonsterModAbyssMeteor / EDSMonsterModAbyssMeteor Cooldown 0, CooldownGroup 67, 'no cooldown'), so this 0 rests on no data on either side, not on a missing twin.
   sources: ["builder/data/beast_mods.json (MonsterAbyssMeteor, MonsterBombardier1)", "research/beast-storms-mines-shells-r94.md"]
   status: proposed
 
@@ -346,7 +346,7 @@
     PlayerMonsterAbyssSoulcano1's daemon MMSPlayerMonsterModSoulcanoMortar (14-21 Physical at level 1, 50% to Fire,
     projectile_spread_radius 10) carries no cooldown (catalog 0.0); its spawner's rate is server-side. No source: 0. Row:
     its family's (MonsterModStormHerald) clock, one volley a 3.25 s (MonsterLightningStorms1's GT, R93-25), one shell on
-    the boss (spread 1 m), grown to the beast's level. The stand-in is THE USER's question. Spawn weight 0 (Abyss-only).
+    the boss (spread 1 m), grown to the beast's level. The stand-in is THE USER's question. Spawn weight 0 (Abyss-only). Re-checked for the manager's 9 Dec 00:27 ruling: the MONSTER side holds no rate either (checked: GrantedEffectsPerLevel 26650308 MMSMonsterModSoulcanoMortar Cooldown 0, CooldownGroup 67), so this 0 rests on no data on either side, not on a missing twin.
   sources: ["builder/data/beast_mods.json (MonsterAbyssSoulcano1, MonsterLightningStorms1)", "research/beast-storms-mines-shells-r94.md"]
   status: proposed
 
