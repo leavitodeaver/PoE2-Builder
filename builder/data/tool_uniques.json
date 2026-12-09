@@ -44,6 +44,12 @@
     "game files build 26650308: UniqueStashLayout 330 (Words 1010 'Nebuloch'); BaseItemTypes 2051 Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace12 'Execratus Hammer' (40-60 Physical; PoB Data/Bases/mace.lua 107), where PoB's text has the Brigand Mace (28-38)",
     "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Nebuloch, Execratus Hammer, the same five lines",
     "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): 3 worn copies, all Execratus Hammer"
+   ],
+   "raw_1_0": "Nebuloch\nExecratus Hammer\nAdds (39-48) to (69-79) Physical Damage\n+(20-30)% to Critical Damage Bonus\nAdds (25-36) to (44-55) Chaos damage\n(40-75)% increased Critical Hit Chance\nAttacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage\nTake 100 Chaos damage per second per Endurance Charge\n",
+   "sources_1_0": [
+    "1.0.0 patch notes lines 286-288 (scratch/manager/research/patchnotes/1.0.0.md): 'No longer has Attacks consume an Endurance Charge if able to Critically Hit.' / 'It now consumes an Endurance Charge to gain 150% of damage as extra Chaos Damage and also has 40-75% increased Critical Hit Chance. Existing items are unaffected by this change.'",
+    "poe2db https://poe2db.tw/us/Nebuloch (fetched 8 Dec 2026, COV75): still the 0.5 text with the 1.0 note beside it; no 1.0 card yet",
+    "PROVISIONAL (poe2db 1.0 not out, 8 Dec 2026): the new line's exact wording is UNVERIFIED (the note paraphrases it; written here in the game's 'Gain N% of Damage as Extra X Damage' form behind 'Attacks consume an Endurance Charge to'); the lines the note doesn't name (the two Adds, the Critical Damage Bonus, the 100 Chaos damage per Endurance Charge) kept as 0.5's (UNVERIFIED that they stay). Replace from the 1.0 game files (Mods Unique*Nebuloch*) on 11 Dec."
    ]
   },
   {

@@ -1,0 +1,27 @@
+# COV75 (R10, the pre-1.0 mechanics push, 8 Dec 2026): unique items' 1.0 lines (1.0.0 patch notes,
+# scratch/manager/research/patchnotes/1.0.0.md). Each entry names its 1.0.0 line. Wording the notes only paraphrase is
+# PROVISIONAL (poe2db 1.0 / the 11 Dec game files replace it), and each match takes both the 0.5 and the 1.0 wording
+# where they differ ("Enemy|Target", 1.0.0 line 587).
+
+# Nebuloch, 1.0 (1.0.0 lines 286-288): the forced-crit line is gone from new drops (existing items keep it: MECHC46's
+# model-read-mechc46-nebuloch still reads it on an imported copy); new copies spend an Endurance Charge to gain 150% of
+# damage as extra Chaos. builder/data/tool_uniques.json's "raw_1_0" is the text the search offers under rules10.
+- id: uniques-cov75-nebuloch-1-0-chaos
+  title: 'Nebuloch (1.0), "Attacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage" (models.nebuloch_chaos_model, COV75)'
+  kind: pob_gap
+  model: nebuloch
+  match: '^Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage(?: with Hits)? as extra Chaos Damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0.0 line 287: "It now consumes an Endurance Charge to gain 150% of damage as extra Chaos Damage and also has 40-75%
+    increased Critical Hit Chance. Existing items are unaffected by this change." The line's exact 1.0 wording is
+    PROVISIONAL (the note paraphrases it; poe2db still shows the 0.5 card on 8 Dec). models.nebuloch_chaos_model: the main
+    Attack's uses that find an Endurance Charge (the charge flow's build.nebuloch_found, as the 0.5 line) gain N% of their
+    damage as extra Chaos (PoB DamageGainAsChaos BASE, N x that share, on the main skill). Until MECH-C's charge flow counts
+    this line as an Endurance consumer, the share is unknown and the model adds 0 with a note (an UNDERCOUNT, routed).
+    PoB 0.5 applies nothing of the line (checked: ModParser.scan leaves "attacks consume an endurance charge to" as leftover,
+    no pre-flag / tag form takes it; Item.lua applies no line with leftover), so nothing to negate.
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md lines 286-288", "builder/search/models.py (NEBULOCH_CHAOS_10)",
+            "https://poe2db.tw/us/Nebuloch (fetched 8 Dec 2026: 0.5 card + the 1.0 note)"]
+  status: proposed

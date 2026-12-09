@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from builder.data import DATA_ROOT, GameData, tool_uniques
+from builder.data import DATA_ROOT, GameData, tool_uniques, tool_uniques_for_rules
 
 REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr"}
 
@@ -30,7 +30,7 @@ def test_the_replacing_entries_win_over_pobs_copies():
         data = GameData()
     except FileNotFoundError:
         pytest.skip("no game-data dump")
-    newer = {e["name"]: e for e in tool_uniques() if e.get("replaces")}
+    newer = {e["name"]: e for e in tool_uniques_for_rules() if e.get("replaces")}  # (COV75: the 1.0 text under rules10)
     assert set(newer) == REPLACED
     by_name = {}
     for u in data.uniques:

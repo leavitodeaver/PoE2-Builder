@@ -13883,6 +13883,9 @@ class Assumptions:
         mods, notes = mods + frostice_mods, notes + frostice_notes
         alwayshit_mods, alwayshit_notes = full_life_always_hit(self.build)  # (GEM69: Heightened Accuracy II on Full Life)
         mods, notes = mods + alwayshit_mods, notes + alwayshit_notes
+        cov75_neb_mods, cov75_neb_notes = models.nebuloch_chaos_model(  # (COV75, R10: Nebuloch's 1.0 line, 1.0.0 l. 287)
+            texts, main, getattr(self.build, "nebuloch_found", None))
+        mods, notes = mods + cov75_neb_mods, notes + cov75_neb_notes
         notes += self.zero_use_ailments(mods)  # (MECH88: a 0-use skill's ailment out of PoB's "Best <ailment> DPS"; last)
         # the boss the numbers are scored against (MECH50: bridge resetConfig sets its resistances; bosses.py)
         from builder.search import bosses

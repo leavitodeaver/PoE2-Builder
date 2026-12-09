@@ -1,0 +1,58 @@
+"""COV75 (R10, the pre-1.0 mechanics push): unique items' 1.0 lines and the ledger's 0.5 / 1.0 wording. Pure (no PoB)."""
+from __future__ import annotations
+
+import pytest
+
+from builder.data import tool_uniques, tool_uniques_for_rules
+from builder.search import conditions, models
+
+NEB_10_LINE = "Attacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage"
+
+
+# --- Nebuloch (1.0.0 lines 286-288) -----------------------------------------------------------------------------------
+def _nebuloch(rows):
+    return next(r for r in rows if r["name"] == "Nebuloch")
+
+
+def test_nebuloch_offers_its_1_0_text_under_the_1_0_rules(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw = _nebuloch(tool_uniques_for_rules())["raw"]
+    assert NEB_10_LINE in raw and "(40-75)% increased Critical Hit Chance" in raw
+    assert "Attacks consume an Endurance Charge to Critically Hit" not in raw  # (no longer on new drops)
+    assert _nebuloch(tool_uniques_for_rules())["replaces"] is True
+
+
+def test_nebuloch_keeps_its_0_5_text_under_the_0_5_rules(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert _nebuloch(tool_uniques_for_rules())["raw"] == _nebuloch(tool_uniques())["raw"]
+    assert "Attacks consume an Endurance Charge to Critically Hit" in _nebuloch(tool_uniques_for_rules())["raw"]
+
+
+def test_the_1_0_line_is_not_the_0_5_forced_crit_line():
+    assert not conditions.NEBULOCH_CRIT.match(NEB_10_LINE)
+    assert models.NEBULOCH_CHAOS_10.match(NEB_10_LINE)
+    assert models.NEBULOCH_CHAOS_10.match("Attacks consume an Endurance Charge to gain 150% of Damage with Hits as Extra "
+                                          "Chaos Damage")
+    assert not models.NEBULOCH_CHAOS_10.match("Attacks consume an Endurance Charge to Critically Hit")
+
+
+def test_nebuloch_chaos_at_the_share_of_uses_finding_a_charge():
+    mods, notes = models.nebuloch_chaos_model([NEB_10_LINE], "Boneshatter", (0.6, "Endurance from X", 0.8, 0.75))
+    assert len(mods) == 1
+    assert mods[0]["name"] == "DamageGainAsChaos" and mods[0]["type"] == "BASE"
+    assert mods[0]["value"] == pytest.approx(models.NEBULOCH_CHAOS_GAIN_10 * 0.6)
+    assert notes[0]["entry"] == models.NEBULOCH_CHAOS_ENTRY
+    assert "row" in notes[1]["label"] and "+120.0%" in notes[1]["value"]  # (only hits spend: 150 x 0.8)
+
+
+def test_nebuloch_chaos_without_the_charge_flow_is_0_and_said():
+    mods, notes = models.nebuloch_chaos_model([NEB_10_LINE], "Boneshatter", None)
+    assert mods == [] and notes and "not read yet" in notes[0]["value"]
+    assert models.nebuloch_chaos_model(["Adds 1 to 2 Chaos damage"], "Boneshatter", (1.0, "")) == ([], [])
+
+
+def test_the_ledger_entry_feeds_the_1_0_line_to_its_model():
+    from builder.ledger import model_entry
+
+    entry = model_entry(NEB_10_LINE)
+    assert entry is not None and entry.id == models.NEBULOCH_CHAOS_ENTRY

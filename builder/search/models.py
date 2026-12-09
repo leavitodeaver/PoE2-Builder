@@ -55235,3 +55235,54 @@ def wire_raise_taps() -> bool:
 
 
 wire_raise_taps()
+
+
+# (COV75, R10; 1.0.0 lines 286-288) Nebuloch, 1.0: "No longer has Attacks consume an Endurance Charge if able to
+# Critically Hit. It now consumes an Endurance Charge to gain 150% of damage as extra Chaos Damage and also has 40-75%
+# increased Critical Hit Chance. Existing items are unaffected by this change." The 1.0 text the search offers is
+# builder/data/tool_uniques.json's Nebuloch "raw_1_0" (rules10.on()); an imported 0.5 copy keeps its forced-crit line
+# (conditions.NEBULOCH_CRIT, MECHC46, unchanged). The new line's exact wording is UNVERIFIED (the note paraphrases it;
+# PROVISIONAL "Attacks consume an Endurance Charge to gain N% of Damage as extra Chaos Damage": the pattern also takes
+# "Damage as Extra Chaos Damage" in any case and an optional "with Hits"). PoB 0.5 leaves it unapplied (checked:
+# ModParser.scan keeps unmatched text as leftover, and no pre-flag / tag form matches "attacks consume an endurance
+# charge to": its '^attacks ...' forms are "have / gain / deal" and "with <weapon>" only, lines 1208-1288; Item.lua
+# applies no line with leftover, LANE_RULES "Claims and sources"; a probe on PoB 1.0 is still owed), so 0 before. Read: the main Attack's uses that find an Endurance Charge, f (the same charge flow as the 0.5 line:
+# build.nebuloch_found = (f, how, f on hits only, hit chance)), gain N x f % of their damage as extra Chaos (PoB's
+# DamageGainAsChaos BASE, scoped to the main skill). Side Attacks spend charges too (the consumers) but their gain is not
+# read (an undercount, labelled, as the 0.5 line's side crits). Until the charge flow counts this line as an Endurance
+# consumer (FOR MECH-C: conditions' consumers / nebuloch_found match NEBULOCH_CRIT only), found is None: 0, said.
+NEBULOCH_CHAOS_GAIN_10 = 150.0  # (1.0.0 line 287: "150% of damage as extra Chaos Damage"; PROVISIONAL until 11 Dec's Mods)
+NEBULOCH_CHAOS_10 = re.compile(r"^Attacks consume an? Endurance Charge to gain (\d+(?:\.\d+)?)% of Damage"
+                               r"(?: with Hits)? as extra Chaos Damage$", re.I)
+NEBULOCH_CHAOS_ENTRY = "uniques-cov75-nebuloch-1-0-chaos"
+
+
+def nebuloch_chaos_model(texts: list[str], main: str | None, found: tuple | None) -> tuple[list[dict], list[dict]]:
+    """(COV75, the note above) (mods, notes): the 1.0 Nebuloch line on the main Attack at the share of its uses that
+    find an Endurance Charge (`found`: build.nebuloch_found, or None while the charge flow doesn't read the line)."""
+    hit = next((NEBULOCH_CHAOS_10.match(t.strip()) for t in texts if NEBULOCH_CHAOS_10.match(t.strip())), None)
+    if hit is None or not main:
+        return [], []
+    pct = float(hit.group(1))
+    label = "Nebuloch (1.0): Attacks spend an Endurance Charge to gain Chaos damage*"
+    if not found:
+        return [], [{"label": label, "value": "+0 (not read yet)", "confidence": "LOW", "entry": NEBULOCH_CHAOS_ENTRY,
+                     "basis": (f"{pct:g}% of Damage as extra Chaos on each Attack that spends an Endurance Charge; the "
+                               "charge flow doesn't count this line's spending yet (routed to MECH-C), so 0: an "
+                               "UNDERCOUNT"),
+                     "play": ""}]
+    share = min(max(number(found[0]), 0.0), 1.0)
+    how = found[1] if len(found) > 1 else ""
+    gain = pct * share
+    mods = [raw_mod("DamageGainAsChaos", "BASE", gain, skill=main)] if gain > 0 else []
+    notes = [{"label": label, "value": f"+{gain:.1f}% of Damage as extra Chaos on {main}",
+              "confidence": "MEDIUM (the charge flow; the line's 1.0 wording PROVISIONAL)", "entry": NEBULOCH_CHAOS_ENTRY,
+              "basis": (f"{share:.0%} of {main}'s uses find an Endurance Charge ({how}) and gain {pct:g}% of their "
+                        f"damage as extra Chaos: {pct:g} x {share:.2f}. Side Attacks' gain not read (an undercount)"),
+              "play": "Keep an Endurance Charge source running: each attack spends one for the extra Chaos damage"}]
+    if len(found) > 3 and number(found[2]) - share > 1e-9:
+        notes.append({"label": "Nebuloch (1.0), row: only Attacks that hit spend the Endurance Charge*",
+                      "value": f"+{pct * min(number(found[2]), 1.0):.1f}% (headline +{gain:.1f}%)",
+                      "basis": "a missed Attack keeping its charge (UNVERIFIED; the headline reads 'Attacks consume' as on use)",
+                      "confidence": "LOW", "play": ""})
+    return mods, notes

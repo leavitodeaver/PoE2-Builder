@@ -32,6 +32,19 @@ def tool_uniques() -> list[dict]:
     return json.loads(Path(__file__).with_name("tool_uniques.json").read_text(encoding="utf-8"))["uniques"]
 
 
+def tool_uniques_for_rules() -> list[dict]:
+    """(COV75, R10) tool_uniques() with each entry's 1.0 text under the 1.0 rules (builder/rules10.on()): an entry with
+    "raw_1_0" offers that text in place of "raw" (a unique 1.0 reworked for new drops, existing items unaffected:
+    Nebuloch, 1.0.0 line 286-288; a NEW league's character can find only the new text, memory league-obtainable-only),
+    so the search, prices and the audit see the 1.0 item. POE2_RULES=0.5 keeps "raw" (0.5 builds, regression tests).
+    An imported item keeps its own text either way (its legacy lines still read by their models)."""
+    from builder import rules10
+    rows = tool_uniques()
+    if not rules10.on():
+        return rows
+    return [{**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row for row in rows]
+
+
 def tool_gems() -> list[dict]:
     """The skills the tool adds where PoB's gem dump has none (builder/data/tool_gems.json, with their sources: Untether)"""
     return json.loads(Path(__file__).with_name("tool_gems.json").read_text(encoding="utf-8"))["gems"]
@@ -182,10 +195,11 @@ class GameData:
         that name, whose text is out of date (Nightfall's Glacial Fortress and Soaring Midnight, Nebuloch's base, ...)."""
         uniques = list(self._part("uniques")["uniques"])
         names = {u["name"] for u in uniques}
-        newer = {extra["name"]: extra for extra in tool_uniques() if extra.get("replaces")}
+        extras = tool_uniques_for_rules()
+        newer = {extra["name"]: extra for extra in extras if extra.get("replaces")}
         uniques = [{key: newer[u["name"]][key] for key in ("base", "key", "name", "raw", "type")}
                    if u["name"] in newer else u for u in uniques]
-        for extra in tool_uniques():
+        for extra in extras:
             if extra["name"] not in names:
                 uniques.append({key: extra[key] for key in ("base", "key", "name", "raw", "type")})
         from builder.search.items10 import unique_10  # (ITEMS1: 1.0's delta-specified unique text changes)
