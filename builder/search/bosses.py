@@ -91,6 +91,9 @@ class Boss(NamedTuple):
     # the engine and the files can't say which. PoB's own monster reading is conversion (Export/Scripts/minions.lua 276
     # energyShield; CalcPerform 1066 LifeConvertToEnergyShield BASE). Still open: the pool's headline (conversion) vs
     # poe2db's row (added) differ by up to ~45% for Atziri's 33%: a RESEARCH question (an in-game readout).
+    # ANSWERED (RESEARCH101 R101-90 (qqq), research/boss-es-converted-vs-added-r101.md, MEDIUM-LOW): converted stays the
+    # headline (the engine's unused convert pair, PoB's exporter, and R42's clip: Atziri's ES ~13-14% of Life fits
+    # converted 8.5% better than added 5.7%); added a row (x1.49 on a pinnacle's Life + ES). No number moves (MECHD24).
     es_from_life: int = 0
     immune: frozenset = frozenset()  # ailments the boss can't have (AUDIT9 A9-7: Zarokh's own monster mod)
     kills: tuple = ()  # Kills rows (empty: no killable adds with a known rate; see the comment under PRESETS)

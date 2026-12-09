@@ -1595,7 +1595,8 @@ CHILL_IMMUNE_AFTER = re.compile(r"^You cannot be Chilled for (\d+(?:\.\d+)?) sec
 #   and both carry spawn weight 0 in the game files (Mods.json 26744644: SpawnWeight_Values [0]), so the search never
 #   offers them (an imported flask with one: UNVERIFIED whether still obtainable).
 # - The Thawing Charm's Chill part (poe2db's buff "you cannot be Chilled"): our export and PoB read only "Immune to
-#   Freeze" (UNVERIFIED), so not counted.
+#   Freeze", so not counted: RESEARCH101 R101-92 (sss), research/ancestral-bond-thawing-charm-curse-refresh-r101.md,
+#   MEDIUM: the charm stops Freeze only; Chill too a row (MECHD24; no number moves).
 GROUND_CHILL = 30.0  # (R89-6 headline, MEDIUM-LOW)
 GROUND_CHILL_ROW = 20.0  # (R89-6 row: poe2wiki's default)
 GROUND_CHILL_GAPS = (  # (MECHC91: GROUND_CHILL's GAPS, named in the row when the build has the line)

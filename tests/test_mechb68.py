@@ -63,7 +63,9 @@ def test_the_explosion_counts_its_life_part_and_charges_the_command_cast():
     added, mods, notes = models.explosive_demise_model(0.25, 1.0, 100.0, 5000.0, "test", 50.0, SPARK, trials)
     assert added == pytest.approx(0.25 * (100 + 0.08 * 5000 * 0.5))
     assert {m.get("line") or m.get("name") for m in mods} == {"Minions deal 1% more Damage", "DPS"}
-    assert all(number == pytest.approx(-25.0) for number in (m.get("scale", m.get("value")) for m in mods))
+    by = {m.get("line") or m.get("name"): m.get("scale", m.get("value")) for m in mods}
+    # (MECHD24) the Arsonists lose the skill's 1 s a press; your main skill your Command's 0.6 s
+    assert by["Minions deal 1% more Damage"] == pytest.approx(-25.0) and by["DPS"] == pytest.approx(-15.0)
     assert "without it 100 DPS, with it 120 DPS" in notes[0]["play"] and "every 4.00 s" in notes[0]["play"]
     minion_main = models.Skill("Raise Zombie", group=1, summon=ZOMBIES.summon)
     _, mods, _ = models.explosive_demise_model(0.25, 1.0, 100.0, 5000.0, "test", 50.0, minion_main, trials)

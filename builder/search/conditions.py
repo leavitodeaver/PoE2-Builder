@@ -11467,7 +11467,9 @@ def _open_weakness(presence: bool) -> Callable[[list[str], dict], tuple[object, 
 # (recast as it ends, or let run out: CURSE_LAPSE) runs its whole duration each time, so it is past t% for (1 - t) of
 # the time it's on; a curse Hexblast detonates is removed at half its duration (models.HEXBLAST_CURSE_NOTE): past 50%
 # for none of it; a curse applied otherwise (on hit, by a trigger, a cursed zone, "forever") is taken as refreshed
-# before it gets there: 0 (UNVERIFIED; an UNDERCOUNT if it isn't). Several curses: the one past it longest (PoB's one
+# before it gets there: 0 (RESEARCH101 R101-93 (ttt), research/ancestral-bond-thawing-charm-curse-refresh-r101.md,
+# MEDIUM: re-applying an on-hit curse refreshes its duration, the non-stacking rule; row: no refresh, an UNDERCOUNT
+# here; MECHD24, no number moves). Several curses: the one past it longest (PoB's one
 # multiplier for the boss; MEDIUM).
 CURSE_EXPIRED = re.compile(r"if (\d+)% of Curse Duration expired", re.I)
 

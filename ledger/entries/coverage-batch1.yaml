@@ -489,8 +489,9 @@
   notes: >-
     Not a no-effect line (AUDIT13 A13-1; MECHB4): models.totem_model reads it (ANCESTRAL_BOND_FREE), so a Spell
     Totem needs no charges and keeps its allowed totems placed, held to free Spirit at 75 each; usage.py lets
-    charge-using totem skills through with the keystone. Whether charges you hold are still consumed (and their
-    per-charge bonus) is UNVERIFIED: none counted, the lower bound. PoB applies nothing for the line; this entry
+    charge-using totem skills through with the keystone. The charges you hold are still consumed (RESEARCH101
+    R101-91, MEDIUM-LOW; MECHD24): up to 3 a placement of those the build makes, with their per-charge bonus;
+    none consumed is a row. PoB applies nothing for the line; this entry
     only records that the model reads it.
   sources: ["https://poe2db.tw/us/Ancestral_Bond"]
   test_in_game: "Not needed for the calculated numbers."

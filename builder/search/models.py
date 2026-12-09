@@ -1377,6 +1377,11 @@ def companion_revive(skill: Skill) -> bool:
             and not any(n in skill.name for n in NOT_COMPANION_1_0))
 EXPLOSIVE_DEMISE_COOLDOWN = 3.0  # s (PoB minion.lua:815 levels; game files)
 EXPLOSIVE_DEMISE_CAST = 1.0  # s (PoB minion.lua DestructiveLinkSkeletonBombadierMinion castTime 1; COMMANDS below)
+# (MECHD24) The player's own use of the Command, the time charged to a player main skill: the game's
+# CommandSkeletalArsonistPlayer CastTime 600 (GrantedEffects 26650308; PoB has no player Command skill for it), as the
+# Sniper's Command reads CommandSkeletalSniperPlayer's 1250. Before: the Arsonist's 1.0 s (an OVERCOUNT of the player's
+# lost time, x1.67).
+EXPLOSIVE_DEMISE_COMMAND_CAST = 0.6
 EXPLOSIVE_DEMISE_ID = "DestructiveLinkSkeletonBombadierMinion"
 MINIONS_UNDAMAGEABLE = "MinionsAreUndamagable"  # (MECHB72, R69-3: the skill type; the game's spelling)
 BRUTUS_BRAIN = "Brutus' Brain"  # (the one support adding it: PoB sup_str.lua addSkillTypes; R69-3)
@@ -1975,7 +1980,7 @@ def minion_deaths(skills: list[Skill], main: Skill | None, stats: dict,
 # map), the mean Life of the build's other Reviving minions (PoB's, the bridge's useRates minionLife; which one is below
 # the threshold is the game's), through the boss's Fire resistance (the config's enemyFireResist) and none of the
 # Arsonist's damage modifiers (UNVERIFIED whether they scale it: the lower reading). Charged (the safe side, as
-# eternal_hunt_model): the Command's 1 s cast from the Arsonist's own attacks, and from a player main skill's time
+# eternal_hunt_model): the skill's 1 s cast from the Arsonist's own attacks, and your Command's 0.6 s from a player main skill's time
 # (whether a Command stops your skill is UNVERIFIED); a press under the button cap (ITEM_PRESSES).
 # (MECHB69; RESEARCH64 R64-6, research/backlog-bell-giantsblood-demise-remnants-r64.md, MEDIUM-HIGH, an UNDERCOUNT) The
 # Attack part: PoB scored it 0 because its data still flags the stat set spell = true (minion.lua
@@ -2033,10 +2038,11 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
                       f"through the boss's {fire_resist:g}% Fire resistance: {unscaled:,.0f} a press, "
                       f"+{rate * (hit + unscaled):,.1f} DPS")
     share = min(1.0, rate * EXPLOSIVE_DEMISE_CAST)
+    yours = min(1.0, rate * EXPLOSIVE_DEMISE_COMMAND_CAST)
     mods = [line("Minions deal 1% more Damage", -100.0 * share, skill=ARSONIST)]
     minion_main = main is not None and bool(main.summon)
     if main is not None and not minion_main:
-        mods.append({**raw_mod("DPS", "MORE", -100.0 * share, main.name), PLAYER_TIME_KEY: "Explosive Demise presses"})
+        mods.append({**raw_mod("DPS", "MORE", -100.0 * yours, main.name), PLAYER_TIME_KEY: "Explosive Demise presses"})
     chosen = rate < most - 1e-9
     note = {"label": label, "value": f"every {1 / rate:.2f} s", "confidence": "MEDIUM",
             "basis": (f"pressed {rate:.3f} times a second ("
@@ -2049,7 +2055,8 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
                            "modifiers not applied: its hit's scale unknown)")
                         + f" = {each:,.0f}: "
                         f"+{added:,.1f} DPS{scaled_row}. Charged: its {EXPLOSIVE_DEMISE_CAST:g} s cast, {share:.0%} of the Arsonists' "
-                        "attacks" + (f" and of {main.name}'s time (whether a Command stops your skill is UNVERIFIED)"
+                        "attacks" + (f"; your Command's {EXPLOSIVE_DEMISE_COMMAND_CAST:g} s, {yours:.0%} of {main.name}'s time (whether a "
+                                     "Command stops your skill is UNVERIFIED: charged, the safe side)"
                                      if main is not None and not minion_main else "")),
             "play": (f"Press Explosive Demise every {1 / rate:.2f} s"
                      + (f" (not on every cooldown, every {1 / most:.2f} s: more minions stay alive)" if chosen else
@@ -2638,8 +2645,8 @@ SPELL_TOTEMS_ALLOWED = ((23, 3), (14, 2), (1, 1))  # (from gem level, totems)
 # Ancestral Bond (MECHB4; AUDIT13 A13-1, RESEARCH18 #64 / 18ah, research/ancestral-bond*.md): "Your Totem Limit is
 # doubled", "No Charge requirement for placing Totems", "Totems reserve 75 Spirit each" (passive_skill_stat_descriptions
 # keystone_ancestral_bond; poe2db Ancestral_Bond). With it a Spell Totem needs no charges (MEDIUM-HIGH: the game text and
-# three 0.5 sources); whether charges you hold are still consumed is UNVERIFIED, so none are counted (no per-charge
-# bonus: the lower bound). PoB reserves the 75 Spirit once per totem skill, not per totem (CalcDefence getActiveSkillCount),
+# three 0.5 sources); the charges you hold are still consumed (RESEARCH101 R101-91, MEDIUM-LOW; MECHD24: up to 3 a
+# placement of those made, totem_model; none consumed a row). PoB reserves the 75 Spirit once per totem skill, not per totem (CalcDefence getActiveSkillCount),
 # so each totem past the first must fit in the Spirit PoB leaves unreserved: the totems counted are capped by it, which
 # charges the reservation the damage relies on.
 ANCESTRAL_BOND_FREE = re.compile(r"^No Charge requirement for placing Totems$", re.I)
@@ -2809,17 +2816,27 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
     start_add, start_how = (0.0, "") if bond else spell_totem_start(stats, allowed, up, duration)  # (BANK2, A47-4)
     up = min(float(allowed), up + start_add)
     bond_note = ""
-    if bond:  # (no charges needed: the build keeps its totems placed; none consumed, UNVERIFIED)
-        power, made = 0.0, 0.0
+    spent = float(SPELL_TOTEM_CHARGES)  # (charges a placement consumes)
+    if bond:  # (no charges needed: the build keeps its totems placed)
         spirit = number(stats.get("SpiritUnreserved"))
         fits = 1 + max(0, math.floor(spirit / ANCESTRAL_BOND_SPIRIT + 1e-9)) if "SpiritUnreserved" in stats else allowed
         up = float(min(allowed, fits))
+        # (MECHD24; RESEARCH101 R101-91 (rrr), research/ancestral-bond-thawing-charm-curse-refresh-r101.md, MEDIUM-LOW:
+        # the keystone removes the requirement, the charges you hold are still consumed; row: none consumed, the old
+        # reading, an UNDERCOUNT) each placement consumes up to 3 of the charges made since the last one, a totem
+        # re-placed each base duration: min(3, made x d0 / up); a build making none consumes none.
+        base_duration = number(stats.get("TotemDuration")) or SPELL_TOTEM_DURATION
+        spent = 0.0 if blocked or up <= 0 else min(float(SPELL_TOTEM_CHARGES), made * base_duration / up)
+        duration = base_duration * (1 + SPELL_TOTEM_DURATION_PER_ENDURANCE * spent * (1 - power))
+        if spent <= 0:
+            power = 0.0
         bond_note = (f"; Ancestral Bond: \"No Charge requirement for placing Totems\", so {up:g} of {allowed} allowed totems "
                      f"kept placed (re-placed each {duration:.1f} s; MEDIUM-HIGH, research #64)"
                      + (f", held to what the Spirit left after PoB's one 75 reservation pays for at 75 each ({spirit:,.0f} "
                         "free; PoB reserves once per totem skill, the game per totem)" if fits < allowed else "")
-                     + ". Charges you hold aren't counted as consumed (UNVERIFIED: no Power Charge bonus, no longer duration)")
-    more = spell_totem_per_power() * SPELL_TOTEM_CHARGES * power
+                     + f". The charges you hold are still consumed (RESEARCH101 R101-91, MEDIUM-LOW): {spent:.2f} a placement "
+                       f"of the {made:.2f}/s made (row, none consumed: no Power Charge damage, no longer duration)")
+    more = spell_totem_per_power() * spent * power
     mods: list[dict] = []
     if up <= 0:
         mods.append(line("1% more Damage", -100.0, skill=main.name, tag=TOTEM_COUNT_TAG))
@@ -4393,7 +4410,11 @@ def curse_fallback(name: str) -> float:
 # those six under level 18 does nothing to the boss. Here: none (its effect -100%, no hand-cast time charged, the
 # Cursed share without it), with the play note "level it to 18". The cap is read at the gem's level PoB uses (the
 # bridge's levelStats, the build's +levels in it). "Curse Enemies with X on Hit" item lines: their level isn't read
-# (unchanged, UNVERIFIED whether a cap applies there).
+# (UNVERIFIED whether a cap applies there; MECHD24: PoB grants them at level 1, ModCache "Curse Enemies with Temporal
+# Chains / Vulnerability on Hit", "25% chance to Curse Non-Cursed Enemies with Enfeeble on Hit" ExtraSkill level=1, a cap
+# of 20 if the gem's per-level stat holds there; the game's Mods rows (TemporalChainsOnHitUniqueGlovesInt3,
+# EnfeebleOnHitUniqueShieldStr3, ...) carry no level; moves no build today: no unique in PoB's Data/Uniques carries
+# one (checked: grep "on Hit" curse lines there: none; the Enfeeble shield reads "on Block"), 0.4 data, re-check at 1.0).
 CURSE_LEVEL_STAT = "skill_curses_cannot_apply_to_targets_above_level"
 
 
@@ -7439,7 +7460,7 @@ def cadence_share(skill: Skill, stats: dict, main: Skill | None = None, prev: fl
            + (f", held to the {pace:g}/s pace that avoids the {locked:g} s lockout ({r0 * (1 + per * stacks / 100):.2f}/s "
               f"attack speed between uses; the time left between uses is free for other skills, not counted here; the pace's "
               f"edge, exactly {most:g} uses in {window:g} s, UNVERIFIED as allowed)" if capped else "")
-           + "; UNVERIFIED whether a use counts itself (one stack more)")
+           + "; a use doesn't count itself (its text: \"for each time they've been used Recently\", past uses; MEDIUM)")
     play += (f" Headline: {rate:.2f} uses/s ({stacks:.1f} stacks). Without the pacing (using it as fast as it goes): "
              f"{most:g} uses then {locked:g} s locked, ~{spam:.2f} uses/s." if capped else
              f" Headline: {rate:.2f} uses/s ({stacks:.1f} stacks); the skill stays under the pace on its own.")
@@ -8675,8 +8696,9 @@ def _muster_undead(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
 # so every build sits at the cap. The build decides the real count (the user's no-flat-rates rule): the main skill hits
 # the boss once every D = 1 / (Speed x hit chance) seconds and each hit crits with p = PoB's CritChance; at a hit, the
 # hits since the last crit k are geometric (P(k) = p (1 - p)^(k - 1), hit-weighted), so the average count at a hit is
-# sum_k P(k) min(floor(k D), cap / per second): whole seconds, as PoB's count box (ASSUMPTION, UNVERIFIED: the bonus
-# steps once a second). Set as an OVERRIDE of PoB's multiplier (GetMultiplier takes it first). Damage is linear in the
+# sum_k P(k) min(floor(k D), cap / per second): whole seconds, as PoB's count box (MEDIUM: the bonus steps once a second;
+# checked: its text, gem_stat_descriptions "Supported Skills gain {0}% increased Critical Hit Chance each second, up to
+# {1}%" and the Critical Damage Bonus twin, "gain ... each second" a step a second; a smooth ramp would add half a step). Set as an OVERRIDE of PoB's multiplier (GetMultiplier takes it first). Damage is linear in the
 # bonus below 100% crit chance, so scoring at the average count gives the average damage (II's crit damage penalty
 # makes it a product: an approximation, labelled). p is read at the count last set, so it settles over the search's
 # resolves (a mean field: p is taken as flat between crits, while it really rises with the count; labelled). Main skill
@@ -12100,8 +12122,10 @@ def shield_charge_distance_model(main: Skill | None, stats: dict) -> tuple[list[
 #    Exposure from the next cast doesn't lower it (the higher Exposure is taken to hold, MEDIUM): recast within the 8 s
 #    the last pulse's Exposure lasts, the boss keeps M throughout (the 6 s cooldown does); cast rarer, each window is 4 s
 #    of ramp (its average (20 + M) / 2) and 8 s at M. Whether a new bomb's pulses compound on the old bomb's Exposure
-#    (toward the cap over several casts) is UNVERIFIED (the forum post's "up to like 60-69% on white mobs" mixes in other
-#    supports): not counted, the lower reading.
+#    (toward the cap over several casts) is not counted, the lower reading (the forum post's "up to like 60-69% on white
+#    mobs" mixes in other supports). MECHD24 (checked: frost_bomb.csd "Initial Pulse Exposure 20% / Exposure per pulse 2%
+#    / Maximum Elemental Exposure applied 50%", each bomb's own applied value starting at its Initial Pulse; "[Limit] 1
+#    Frost Bomb", base_maximum_number_of_frost_bombs, so no two bombs pulse together): MEDIUM-LOW, compounding a row.
 #    Counted as Frost Bomb's DebuffEffect x M / 20 on top of the uptime (PoB's 20 scales with it, its halving on a boss
 #    included).
 # 4. (GEM54, AUDIT47 A47-1: an OVERCOUNT before, every bomb read at the base 4 s fuse and 8 s Exposure) The fuse and the
@@ -13329,7 +13353,7 @@ def falling_thunder_model(main: Skill | None, scored: str | None, sets: list[dic
 # "Melee Attacks fire # additional Projectiles" (MECHB59; RESEARCH56 R56-1; melee_attacks_number_of_additional_projectiles,
 # HandWrapsMarksmanInfluenceProjectileDamage1-3, +1 / 2 / 3). PoB parses nothing. Falling Thunder is the one clear reach
 # (typed Melee + Projectile, MEDIUM-HIGH), only on a use that consumes a Power Charge (zero_projectiles_if_no_power_charges);
-# flat +N a use (+N per charge UNVERIFIED). On ONE boss the extra projectiles add no hit in the headline: its set has no
+# flat +N a use (+N per charge UNVERIFIED; moves no headline: see next). On ONE boss the extra projectiles add no hit in the headline: its set has no
 # projectiles_can_shotgun and its bolts fire together from the impact, so KeywordPopups 74 applies ("only one Projectile
 # in the group can hit each target unless otherwise specified"; R35-15's rule, MEDIUM, as group_rule_label), and PoB's
 # Projectile set already counts that one hit. A row counts every projectile hitting, at PoB's Projectile set, which
@@ -25763,7 +25787,14 @@ def djinn_use_seconds(command: DjinnCommand, hits: dict) -> float:
 # USE or each DIFFERENT damaging skill is UNVERIFIED (the text says neither; poe2db / poe2wiki unreachable 5 Dec), and no
 # cap is stated. Headline the cautious reading, different skills: the main skill counts min(1, 4 s x its uses a
 # second) (used at least once in any 4 s), side skills not added (a floor); row: each use, 4 s x the main's uses a
-# second. On Ruzhan's Commands only (the ones scored here); PoB's own Ruzhan minion hits aren't scaled (an undercount).
+# second. MECHD24 (one source, LEANS to each use, MEDIUM-LOW, headline kept for the manager's call): the game names a
+# distinct-skill count "different" in both text and tracker ("for each different Warcry you've used Recently",
+# damage_+%_per_different_warcry_used_recently / number_of_different_warcries_used_recently; also _different_command_,
+# _different_grenade_, _different_cooldown_, _different_elemental_types_), and its per-use twins don't ("for each time
+# you've Warcried Recently", num_warcries_used_recently, number_of_skills_used_recently); Ruzhan's text and trackers
+# (number_of_damaging_skills_my_parent_has_used_recently, track_number_of_damaging_skills_used_recently_for_minions)
+# carry no "different", and no Stats id caps them. Second source: none reached (poe2db has no Ruzhan page; reddit
+# refuses fetches, 9 Dec). On Ruzhan's Commands only (the ones scored here); PoB's own Ruzhan minion hits aren't scaled (an undercount).
 RUZHAN_RECENT_MORE, RECENTLY_SECONDS = 10.0, 4.0
 
 
@@ -25774,7 +25805,7 @@ def ruzhan_recent(main_speed: float) -> tuple[float, float, str]:
     head, uses = min(1.0, RECENTLY_SECONDS * main_speed), RECENTLY_SECONDS * main_speed
     return head, uses, (f"the main skill at {main_speed:.3g} uses a second: {head:.2g} different damaging skill(s) used "
                         f"in the last {RECENTLY_SECONDS:g} s (headline; side skills not added); counting each use: "
-                        f"{uses:.3g} (a row: UNVERIFIED which the game counts, no cap stated)")
+                        f"{uses:.3g} (a row: the game files' naming leans to it, no second source; no cap stated)")
 
 
 def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: float, chilled: float = 0.0,
@@ -30764,7 +30795,9 @@ FRAGMENT_GROUPS = {ESCAPE_SHOT: "one group a use (its arrow's impact)",
 # the boss's hit radius + its auto-aim pull of the boss. The spread: headline even over the DISTANCE (more near the
 # centre; LOW-MEDIUM), row even over the AREA. ice_fragment_auto_aim_radius 2 (Escape Shot's and Fragments of the
 # Past's fragment sets; not Ice-Tipped Arrows'): headline 0.2 m (the game's usual 0.1 m unit: no real pull), row 2 m
-# (whole metres); both UNVERIFIED. Escape Shot's arrow lands where you leapt FROM (its text: "enemies around the location
+# (whole metres). (MECHD24, checked: the stat has no description in any statdescriptions file; of the game texts
+# that print a metre value, 653 divide it by ten, 4 by a hundred (spear_wall_cm_per_spear, a dodge-roll
+# centi-unit): the 0.1 m reading MEDIUM.) Escape Shot's arrow lands where you leapt FROM (its text: "enemies around the location
 # from which you escaped"; projectile_distance_override 20, projectiles_fire_at_ground; 0.3.0's 6 m leap; a clip agrees:
 # MEDIUM-HIGH): its fragments and its own arrow's impact are made at your fight distance from the boss.
 FRAGMENT_AUTO_AIM = 0.2  # m: ice_fragment_auto_aim_radius 2 in the 0.1 m unit (headline, UNVERIFIED)
