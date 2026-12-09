@@ -22,6 +22,12 @@
     Poison (10.9 DPS, the Explosion set; the search keeps the Pustules set, no Poison): nothing stored, 15.96 unchanged; with
     100,000 Poison DPS fed to the model: full every 3.8 s, pressed on that refill as a cooldown (each press its 1.6 s cast,
     the main skill keeps 58.1%), the nova 14,347 a hit (3,762 DPS) plus its own Poison 1,200: 15.96 -> 4,995.9.
+    The scaled reading above is 0.5's. PoE2 1.0 (1.0.0 line 1063): "Damage dealt by Plague Bearer is now unscalable, since
+    it is calculated from the Damage of Poisons, which has already been scaled once. Now stores 6% of Expected Poison
+    Damage (previously 4%), up to 296-22886 at gem levels 4-20 (previously 197-15257). Now inflicts Necrotic Poison."
+    Under rules10.on() the stored amount is the nova's hit as it stands, added beside PoB's total through the boss's
+    Armour, 6% stored and the cap x1.5 (MECHB118 38027946b; POE2_RULES=0.5 keeps the scaled reading); the nova's
+    Necrotic Poison is MECH-A's (MECH146).
   sources: ["builder/search/models.py (plague_bearer_model)", "builder/search/assumptions.py (Assumptions.plague_bearer)",
             "https://poe2db.tw/us/Plague_Bearer", "patch notes 0.2.0, 0.2.0g, 0.4.0b (grep_notes --history 'Plague Bearer')"]
   test_in_game: "Not asked: RESEARCH65 R65-2 settled the scaling at MEDIUM-HIGH (no current test found); the fixed hit stays the lower row."
