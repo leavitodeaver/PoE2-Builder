@@ -27532,7 +27532,25 @@ def remnant_delays(build) -> dict[str, tuple[float, str]]:
 #   minion_boss_kills (routed, not here). Magma Barrier (its explosions from the boss's hits on it): BEAST10's (routed).
 # These need one hook in BEAST's models.beast_mod_lines (its final 'object' branch): routed (rule 5).
 BEAST_OBJECT_READERS = ("MonsterImmuneAura1", "MonsterImmuneAura2", "MonsterHealingNova1", "MonsterHinderAura1",
-                        "MonsterManaSiphonAura1", "MonsterManaSiphonAura2")
+                        "MonsterManaSiphonAura1", "MonsterManaSiphonAura2", "MonsterAbyssSiphonAura1",
+                        "MonsterAbyssShadeWalker1")
+# (COV77, coverage list B: Shroud Walker, 1.62) MonsterShroudWalker1 / 2 and MonsterAbyssShadeWalker1 run
+# PlayerMonsterModShroudWalker(2): every 6 s (4 s) the beast is shrouded for 3 s with +20% movement speed and +10% area
+# (the catalog's daemon stats): movement only, which no number reads (the beast's place at the boss is beast_at_boss's
+# attack range): no effect (checked: the daemon carries no damage, no defence stat). The Abyssal Shade Walker also lays
+# CGEMonsterModShadeWalkerGround, a blood ground doing 9.72 Physical a second at level 1 (the catalog's dot, the same
+# growth as the Siphon's) for 5 s, +50% area: counted under the boss when the beast fights in melee (attack range <= 1.5
+# m: it stands at the boss), its ground up min(1, (3 s shrouded + 5 s ground) / 6 s) of the fight, LOW (where the trail
+# lies and its radius aren't in the data); row: only while shrouded (3 / 6). Physical over time: no Armour.
+BEAST_SHADE_GROUND = (9.72, 3.0, 5.0, 6.0, 1.5)  # Physical a second, shrouded s, ground s, every s, melee reach m
+# (COV77, coverage list B: Mana Siphon Aura's Abyssal row, "Soul Siphoner", 1.25) MonsterAbyssSiphonAura1's object
+# (LeagueAbyss/Player/ManaSiphoner) runs two ring skills, PlayerMonsterModAbyssManaSiphonerRing1 / Ring2, each 145.7
+# PHYSICAL damage a second (the catalog's daemon dot, the same growth as the Lightning one), the first with a 2.4 m radius
+# (the catalog's geometry); the ring's inner edge isn't in the data: read in the Lightning ring's proportion (2.8 / 3.8 of
+# the outer, 1.77 m, LOW), so a melee beast's ring misses the boss as the Lightning one's does (the lower reading); row:
+# a full 2.4 m disc. Ring2 (no geometry read): one ring counted (a row: both). Physical damage over time: the boss's
+# Physical resistance (0 on the presets unless set), no Armour (Armour mitigates Hits only).
+BEAST_ABYSS_SIPHON_RING = (2.4 * 2.8 / 3.8, 2.4, 145.7)  # inner (scaled, LOW), outer m, Physical a second
 BEAST_INVULN = (4.9, 12.0, 5.0)  # seconds immune, every, radius m (ExecuteGEAL 1159; AddBuffToTargetVarieties)
 BEAST_INVULN2_REGEN = (2000 / 60, 4.0)  # aura 2: % of maximum Life a second, seconds (monster_mod_rejuvenation 2000)
 BEAST_HEAL = (5.5, 4.0, 8.0)  # % a second, seconds, every (KeywordPopups MonsterHealingNova1; script 126)
@@ -27581,16 +27599,23 @@ def beast_object_lines(mod_id: str, group: int | None, player_near: bool, reach:
                    f"{'is' if close else 'is not'} within it; entered as its Slow (-{pct * TORNADO_SLOW_UNIQUE:g}% movement, "
                    "a Unique's 50% less), so 'against Slowed Enemies' lines count it; 'Hindered' lines not switched (a "
                    "row); no damage (its buff carries none, MEDIUM; row 10.8 Lightning a second) (R96)")
-    elif mod_id in ("MonsterManaSiphonAura1", "MonsterManaSiphonAura2"):
-        inner, outer, dot = BEAST_SIPHON_RING
+    elif mod_id in ("MonsterManaSiphonAura1", "MonsterManaSiphonAura2", "MonsterAbyssSiphonAura1"):
+        abyss = mod_id == "MonsterAbyssSiphonAura1"  # (COV77: the Physical Soul Siphoner)
+        inner, outer, dot = BEAST_ABYSS_SIPHON_RING if abyss else BEAST_SIPHON_RING
+        kind_ = "Physical" if abyss else "Lightning"
         boss = bosses.of(boss_stats)
         centre = (number(reach[0]) if reach else 0.0) + max(size, 0.0)
         hit = centre + size >= inner and centre - size <= outer
         grow = max(number(level_scale[0]), 0.0) if level_scale is not None else 1.0  # (MECHD21, A63-19)
-        dps = dot * grow * (1 - number(getattr(boss, "lightning", 0)) / 100) * alive if hit else 0.0
+        dps = dot * grow * (1 - number(getattr(boss, kind_.lower(), 0)) / 100) * alive if hit else 0.0
         if "offence" in roles and dps > 0:
             mods.append({**added_input(f"BeastSiphon{group}", dps), "tag": BEAST_TAG})
-        how.append(f"Mana Siphon: a ring {inner:g}-{outer:g} m from the beast doing {dot:g} Lightning a second to enemies "
+        if abyss:
+            disc = centre - size <= outer
+            how.append(f"Soul Siphoner (Abyssal, COV77): its ring's inner edge read at {inner:.2f} m (the Lightning ring's "
+                       f"proportion, LOW); rows: a full {outer:g} m disc "
+                       f"{'hits' if disc else 'misses'} the boss; its second ring (Ring2) counted too: x2")
+        how.append(f"{'Soul Siphoner' if abyss else 'Mana Siphon'}: a ring {inner:.2f}-{outer:g} m from the beast doing {dot:g} {kind_} a second to enemies "
                    f"in it; the beast {centre:.2f} m from the boss's centre (its attack range + the boss's {size:g} m): "
                    + (f"{dps:.1f} a second after {boss.name}'s resistance, x its alive share" if hit else
                       "the ring misses the boss (0; R96: a melee beast's ring is outside the boss)")
@@ -27598,6 +27623,19 @@ def beast_object_lines(mod_id: str, group: int | None, player_near: bool, reach:
                    + (f"; grown to the beast's level x{grow:.3g} ({level_scale[1]})" if level_scale is not None else
                       "; level-1 values: the beast's level not read (the lower reading; A63-19)")
                    + " (its own damage, unscaled by yours, LOW)")
+    elif mod_id == "MonsterAbyssShadeWalker1":  # (COV77)
+        dot, shroud, ground, every, melee = BEAST_SHADE_GROUND
+        boss = bosses.of(boss_stats)
+        near = reach is not None and number(reach[0]) <= melee
+        up = min(1.0, (shroud + ground) / every)
+        grow = max(number(level_scale[0]), 0.0) if level_scale is not None else 1.0
+        dps = dot * grow * up * (1 - number(getattr(boss, "physical", 0)) / 100) * alive if near else 0.0
+        if "offence" in roles and dps > 0:
+            mods.append({**added_input(f"BeastShade{group}", dps), "tag": BEAST_TAG})
+        how.append(f"Shade Walker (COV77): its blood ground {dot:g} Physical a second x{grow:.3g} (the beast's level) "
+                   f"under the boss {up:.0%} of the fight " + (f"(a melee beast): {dps:.1f} a second" if near else
+                   "(the beast fights from range: its trail isn't under the boss, 0)")
+                   + f"; row: only while shrouded {shroud / every:.0%}; its shroud (movement) no effect (LOW)")
     return mods, how
 
 

@@ -408,3 +408,25 @@
             "builder/search/conditions.py (CHILL_FLOOR)"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-cov77-beast-soul-siphoner-shade-walker
+  title: "Tamed-beast object mods: the Abyssal Soul Siphoner's Physical ring (MonsterAbyssSiphonAura1) and Shade Walker's blood ground (MonsterAbyssShadeWalker1) as added damage; Shroud Walker's shroud (MonsterShroudWalker1 / 2) moves no number (models.beast_object_lines)"
+  kind: model
+  model: beast_object_lines
+  match: '^(?:Soul Siphoner|Shroud Walker)$'
+  confidence: LOW
+  notes: >-
+    MonsterAbyssSiphonAura1 (twin PlayerMonsterAbyssSiphonAura1, object LeagueAbyss/Player/ManaSiphoner): two rings
+    PlayerMonsterModAbyssManaSiphonerRing1 / Ring2, 145.7 Physical a second each at level 1 (grown to the beast's level
+    as the Lightning siphon, MECHD21), outer radius 2.4 m; inner edge read at 2.4 x 2.8 / 3.8 = 1.77 m (the Lightning
+    ring's proportion, LOW); one ring counted (rows: both; a full disc). MonsterShroudWalker1 / MonsterShroudWalker2 (twins
+    PlayerMonsterShroudWalker1 / 2) and MonsterAbyssShadeWalker1 (PlayerMonsterAbyssShadeWalker1): shrouded 3 s every
+    6 s (4 s) with +20% movement speed and +10% area: movement only, no damage or defence stat (checked: the catalog's
+    daemon stats), so no number moves. The Shade's ground CGEMonsterModShadeWalkerGround: 9.72 Physical a second (level 1,
+    grown), 5 s, +50% area, counted under the boss for a melee beast (attack range <= 1.5 m) at min(1, (3 + 5) / 6) of
+    the fight (LOW; row: while shrouded only). Both added beside PoB (added_input), the beast's own damage unscaled by
+    yours.
+  sources: ["builder/search/models.py (BEAST_OBJECT_READERS, BEAST_ABYSS_SIPHON_RING, BEAST_SHADE_GROUND, beast_object_lines)",
+            "builder/data/beast_mods.json"]
+  test_in_game: "Tame a Shade Walker beast that fights in melee on a boss: watch for its blood ground under the boss."
+  status: proposed

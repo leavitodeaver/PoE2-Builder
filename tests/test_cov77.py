@@ -356,3 +356,17 @@ def test_beast_gap_stats_ruled_and_listed_closed():
                                 lambda *a, **k: got.append(a) if str(a[1]).startswith("Beast stat") else None)
     assert got and all(a[4] == "ledger" and a[5] == models.BEAST_NO_EFFECT_ENTRY for a in got)
     assert any(e.id == models.BEAST_NO_EFFECT_ENTRY for e in entries())
+
+
+def test_beast_soul_siphoner_and_shade_walker_lines():
+    miss = models.beast_object_lines("MonsterAbyssSiphonAura1", 3, False, (0.5, True), 0.3)
+    assert miss[0] == [] and "Soul Siphoner" in " ".join(miss[1])
+    hit = models.beast_object_lines("MonsterAbyssSiphonAura1", 3, False, (1.6, False), 0.3)[0]
+    assert hit and hit[0]["fn"] in models.ADDED_FNS
+    shade = models.beast_object_lines("MonsterAbyssShadeWalker1", 4, False, (0.8, True), 0.3)
+    assert shade[0] and "Shade Walker" in " ".join(shade[1])
+    assert models.beast_object_lines("MonsterAbyssShadeWalker1", 4, False, (4.0, False), 0.3)[0] == []
+    from builder.ledger.coverage import _ledger_texts
+    text = _ledger_texts()
+    for mod in ("MonsterAbyssSiphonAura1", "MonsterShroudWalker1", "MonsterShroudWalker2", "MonsterAbyssShadeWalker1"):
+        assert mod in text, mod
