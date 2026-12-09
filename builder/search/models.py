@@ -17909,6 +17909,15 @@ TOXIC_SPREAD, AG_BLAST_RADIUS = 4.5, 1.8
 # cover) waits longer: the 1.2 s is the shortest wait (the higher reading). Rows: the boss standing still (before) and
 # every move its mean length. LOW (the relocation tallies).
 AG_DELAY = 1.2  # (seconds: the explosion's "Explosion occurs after 1.2 seconds", TriggeredExplosiveGrowthPlayer)
+# (R10 GEM77) PoE2 1.0, 1.0.0 line 1163: "Accelerated Growth II: Has been renamed to Malignant Growth. The triggered
+# explosion no longer Blind Enemies on hit, now has an explosion radius of 2.5 metres (previously 1.8 metres), and the
+# explosion now occurs after 3 seconds (previously 1.2)." Under rules10.on() a group supported by it (either name,
+# AG_TIER_TWO) is counted at this radius and delay (assumptions.accelerated_growth: its own still_there); tier I keeps
+# 1.2 s / 1.8 m (line 1162 changes only its damage). Its new damage (225-338 at level 20) comes with the 1.0 gem data
+# (WAITS-1.0-DATA: PoB 0.5's explosion hit is read until then, an UNDERCOUNT of ~x2 at level 20); the Blind it drops is
+# read nowhere here.
+MALIGNANT_GROWTH_DELAY_10, MALIGNANT_GROWTH_RADIUS_10 = 3.0, 2.5
+AG_TIER_TWO = ("Accelerated Growth II", "Malignant Growth")
 # base_number_of_projectiles 5 (ToxicGrowthPlayer's Pustules set; patch 0.5.0 "Now fires 5 Pustules"). PoB's ProjectileCount
 # for it is 1 (its number_of_projectiles_override 1, act_dex.lua: one impact counted), so it can't give the count.
 TOXIC_PUSTULES = 5.0
@@ -18015,18 +18024,21 @@ def accelerated_growth_model(parts: list[dict], share: float, share_parts: list[
             continue
         uses, blast = max(number(part.get("uses")), 0.0), max(number(part.get("blast")), 0.0)
         plants = uses * per
-        rate = plants * share * stay
+        stay_part = min(max(number(part["stay"]), 0.0), 1.0) if part.get("stay") is not None else stay  # (R10 GEM77)
+        rate = plants * share * stay_part
         total += rate * blast
         if part.get("source") == "Toxic Growth":  # (RESEARCH35 R35-22: the boss-arena bug's row)
             arena += rate * blast
         up_per, up_what = plants_upper(part.get("source")) or (per, what)
         if part.get("most") is not None and up_per > per:
             up_per, up_what = number(part["most"]), f"all {number(part['most']):g} Pustules a use reaching the boss (LOW)"
-        upper += uses * up_per * share * stay * blast
+        upper += uses * up_per * share * stay_part * blast
         if up_per > per:
             upper_rows.append(f"{part.get('source')}: {up_what}")
         rows.append(f"{part.get('source')}: {uses:.2f} uses a second x {what} = {plants:.2f} plants a second x "
-                    f"{share:.0%} Overgrown" + (f" x {stay:.0%} the boss still there" if there else "")
+                    f"{share:.0%} Overgrown"
+                    + (f" x {stay_part:.0%} the boss still there ({part['stay_how']})" if part.get("stay") is not None
+                       else f" x {stay:.0%} the boss still there" if there else "")
                     + f" = {rate:.2f} explosions a second at {blast:,.1f}")
     why = (("; Overgrown share: " + "; ".join(share_parts)) if share_parts else
            "; nothing the build uses Overgrows its plants (no Thunderstorm with a use rate, no \"chance to immediately "

@@ -103,3 +103,19 @@ def test_1_0_combo_falloff_is_6_seconds_for_every_combo_skill(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert combo_base_delay("Tempest Bell") == 8.0 and combo_base_delay("Some Other Skill") is None
     assert not combo_decayed("Tempest Bell", 4, 1 / 7) and combo_decayed("Combo Finisher II", 5, 0.2)
+
+
+def test_malignant_growth_parts_use_their_own_boss_still_there_share():
+    """1.0.0 line 1163: Accelerated Growth II (Malignant Growth in 1.0) explodes 3 s later in 2.5 m: a group supported by
+    it carries its own share (assumptions.accelerated_growth sets part["stay"] under the 1.0 rules); tier I keeps the
+    shared 1.2 s / 1.8 m one."""
+    from builder.search import models
+
+    assert (models.MALIGNANT_GROWTH_DELAY_10, models.MALIGNANT_GROWTH_RADIUS_10) == (3.0, 2.5)
+    assert set(models.AG_TIER_TWO) == {"Accelerated Growth II", "Malignant Growth"}
+    one = {"source": "Vine Arrow", "uses": 2.0, "blast": 100.0}
+    two = dict(one, stay=0.5, stay_how="Malignant Growth (1.0): 2.5 m, 3 s later: test")
+    base, _ = models.accelerated_growth_model([one], 1.0, [], there=(0.8, 0.8, "test"))
+    late, notes = models.accelerated_growth_model([two], 1.0, [], there=(0.8, 0.8, "test"))
+    assert base > 0 and abs(late / base - 0.5 / 0.8) < 1e-9
+    assert "Malignant Growth (1.0)" in notes[0]["basis"] or any("Malignant" in str(n) for n in notes)

@@ -6033,7 +6033,11 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
     """(added DPS, notes) for Accelerated Growth (GEM24's models.accelerated_growth_model): in each enabled group
     holding the triggered explosion, the supported Plant skill's uses a second (PoB's rate x its press share, less the
     main group's busy time; plants land hit or miss), the explosion's hit (its useRates row), and the build's Overgrown
-    share (GEM16's models.overgrown_share over its Thunderstorm groups' rates and the build's lines)."""
+    share (GEM16's models.overgrown_share over its Thunderstorm groups' rates and the build's lines).
+    (R10 GEM77) Under the 1.0 rules a group supported by Accelerated Growth II / Malignant Growth explodes 3 s later in
+    2.5 m (models.MALIGNANT_GROWTH_DELAY_10 / _RADIUS_10): its own boss-still-there share."""
+    from builder import rules10
+
     press = getattr(build.objective, "press_scales", None) or {}
     main_index = None
     parts = []
@@ -6067,6 +6071,9 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
                     "the game's base 5 (Quality's +0-1 and extra-Pustule supports not read")
             part.update(per=per, most=n, per_how=how + (f"; {base}: an undercount)" if main else
                                                         f"; a side group: {base.split(' (')[0]} and no area modifiers read"))
+        if rules10.on() and any(g.get("name") in models.AG_TIER_TWO and g.get("enabled", True)
+                                for g in group.get("gems") or []):
+            part["tier_two"] = True  # (R10 GEM77: Malignant Growth's 3 s / 2.5 m, models.MALIGNANT_GROWTH_*_10)
         parts.append(part)
     if not parts:
         return 0.0, []
@@ -6091,6 +6098,13 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
             bosses.HELD_INPUT: getattr(build, "boss_held", None)}  # (GEM56: the build's hold of the boss, MECHD10)
     there, there_how = bosses.still_there(boss, models.AG_BLAST_RADIUS, models.AG_DELAY)
     there_fixed, _ = bosses.still_there(boss, models.AG_BLAST_RADIUS, models.AG_DELAY, moves="fixed")
+    if any(p.get("tier_two") for p in parts):  # (R10 GEM77: 1.0's Malignant Growth explodes 3 s later in 2.5 m)
+        late, late_how = bosses.still_there(boss, models.MALIGNANT_GROWTH_RADIUS_10, models.MALIGNANT_GROWTH_DELAY_10)
+        for p in parts:
+            if p.get("tier_two"):
+                p["stay"] = late
+                p["stay_how"] = (f"Malignant Growth (1.0): {models.MALIGNANT_GROWTH_RADIUS_10:g} m, "
+                                 f"{models.MALIGNANT_GROWTH_DELAY_10:g} s later: {late_how}")
     return models.accelerated_growth_model(parts, share, share_parts, conf,
                                            there=(there, there_fixed, f"its {models.AG_BLAST_RADIUS:g} m: {there_how}"))
 

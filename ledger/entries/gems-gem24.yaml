@@ -5,7 +5,7 @@
   model: accelerated_growth
   stats: ["triggered_by_support_explosive_growth_%", "support_explosive_growth_trigger_explosion_on_plant_growth",
           "support_explosive_growth_explosion_delay_X_ms"]
-  skill: [Accelerated Growth, Accelerated Growth II]
+  skill: [Accelerated Growth, Accelerated Growth II, Malignant Growth]  # (R10 GEM77: Accelerated Growth II's 1.0 name, 1.0.0 line 1163)
   confidence: LOW
   notes: >-
     models.accelerated_growth_model + assumptions.accelerated_growth (GEM24; an UNDERCOUNT). Probe POE2T3548
