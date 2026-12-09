@@ -136,3 +136,25 @@ def test_960_molten_blast_speed_and_added_time(rules10):
 def test_960_molten_blast_0_5(rules05):
     sk = models.Skill(name="Molten Blast", attack=True, speed_mult=1.25, group=2, attack_speed_multiplier=-25)
     assert models.added_attack_time_1_0(sk) == ([], [])
+
+
+# ---- SEARCH68's what-if over-promises (POE2T16922 / 16923): Fiery Death and Mana Flare read at their settled rates ----
+def test_mana_flare_standing_rate():
+    rows = [{"name": "Fireball", "spell": True, "speed": 0.5, "critChance": 10.0},
+            {"name": "Spark", "spell": True, "speed": 4.0, "critChance": 50.0, "hitChanceUse": 100.0},
+            {"name": "Mana Flare", "spell": True, "speed": 9.0, "critChance": 100.0},  # (its own row: never a source)
+            {"name": "Boneshatter", "speed": 3.0, "critChance": 90.0}]  # (not a spell)
+    assert models.mana_flare_standing(rows[:1]) == pytest.approx(0.05)
+    assert models.mana_flare_standing(rows) == pytest.approx(1.0)  # (Spark's 2 crits a second, the 1 s cooldown)
+    assert models.mana_flare_standing([rows[3]]) == 0.0 and models.mana_flare_standing([]) == 0.0
+
+
+def test_fiery_death_standing_rate():
+    boneshatter = models.Skill("Boneshatter", group=1, attack=True)
+    assert models.whatif_corpse_rates([boneshatter], {}) == models.trigger_rate("Fiery Death", 0.0)  # (a lone boss)
+    fiery = models.Skill("Fiery Death", group=2, spell=True, triggered=True, corpses=True)
+    assert models.whatif_corpse_rates([boneshatter, fiery], {}) == []  # (present: corpse_model rates it)
+
+
+def test_meta_model_leaves_support_triggered_spells_alone():
+    assert {"Mana Flare", "Fiery Death"} <= models.SUPPORT_TRIGGERED_SPELLS

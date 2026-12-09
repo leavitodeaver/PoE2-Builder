@@ -11566,6 +11566,7 @@ class Assumptions:
         if bell_targets:
             stats = {**stats, models.CORPSE_EXTRA_TARGETS_STAT: bell_targets}
         mods, corpse_notes = models.corpse_model(found, mods, stats, main)  # last: it overrides the trigger rates above (MECHB11: the adds' corpses)
+        mods = mods + models.whatif_corpse_rates(found, stats)  # (MECHBB4: Fiery Death's rate for a support what-if)
         corpse_notes = corpse_notes + models.needs_a_target_note(main, mods)  # (MECHC55: a 0-use corpse main skill)
         if any(models.DECOMPOSE_TRAVEL.match(e["text"].strip()) for e in source_lines):  # (MECHB49: Corpsewade, a row)
             from builder.search import bosses as bosses_mod
@@ -13697,7 +13698,8 @@ class Assumptions:
         flare = self.mana_flare(skills)
         if flare is not None:
             mods += flare[0]
-            notes.append(flare[1])
+            notes += [flare[1]] if flare[1] else []  # (MECHBB4: no note for the standing rate)
+            flare = flare if flare[1] else None
         glory = self.glory_main(skills, main)
         if glory is not None:
             mods += glory[0]
@@ -17264,8 +17266,11 @@ class Assumptions:
         one rate to every Mana Flare by name, so with flares in several counted groups the first (the main group's
         first) sets it, noted."""
         info = next((s for s in skills if s["name"] == models.MANA_FLARE), None)
-        if info is None:
-            return None
+        if info is None:  # (MECHBB4) the standing rate a support what-if reads (models' note above MANA_FLARE)
+            spell_groups = sorted({s.get("group") for s in skills if s.get("spell") and not s.get("disabled")
+                                   and s.get("group") is not None and s["name"] not in models.SUPPORT_TRIGGERED_SPELLS})
+            rows = self.build.call("useRates", indices=spell_groups)["rates"] if spell_groups else []
+            return models.trigger_rate(models.MANA_FLARE, models.mana_flare_standing(rows)), None
         listing = self.build.call("groups")
         main_index = listing["mainSocketGroup"]
         counted = []  # (group, the spell's position, the group's main skill)

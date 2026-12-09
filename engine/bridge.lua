@@ -7320,6 +7320,9 @@ function bridge.useRates(args)
 					return jsonNumber(inc * more)
 				end)() or nil,
 				speed = jsonNumber(output.Speed or 0), cooldown = output.Cooldown and jsonNumber(output.Cooldown) or nil,
+				-- (MECHBB4, models.mana_flare_standing) its crit chance and hit chance (a spell's Critical Hits a second)
+				critChance = type(output.CritChance) == "number" and jsonNumber(output.CritChance) or nil,
+				hitChanceUse = type(output.HitChance) == "number" and jsonNumber(output.HitChance) or nil,
 				-- (MECHB87, models.press_model) the skill's TotalDPS with the group as main: its Full DPS entry's dps, the
 				-- weight when two pressed groups hold a skill of one name (they share one Full DPS scale key)
 				totalDPS = type(output.TotalDPS) == "number" and jsonNumber(output.TotalDPS) or nil,

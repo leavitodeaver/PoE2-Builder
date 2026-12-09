@@ -3685,6 +3685,20 @@ def needs_a_target_note(main: Skill | None, mods: list[dict]) -> list[dict]:
                       "choose another main skill.")}]
 
 
+def whatif_corpse_rates(skills: list[Skill], stats: dict | None = None) -> list[dict]:
+    """(MECHBB4, the WHAT-IF note above MANA_FLARE) a standing trigger rate for each WHATIF_CORPSE_USERS spell the build
+    doesn't hold: the share of the corpse supply it would get beside the build's corpse users (corpse_model's split; 0 on
+    a lone boss), so a support what-if that adds it reads that, not PoB's unrated explosions."""
+    present = {s.name for s in skills}
+    absent = [n for n in WHATIF_CORPSE_USERS if n not in present]
+    if not absent:
+        return []
+    users = {s.name for s in skills if s.corpses and not s.wrong_weapon} - set(CORPSE_OPTIONAL)
+    sharers = len(users) + (1 if any(s.name == UNEARTH and s.corpses for s in skills) else 0) + 1
+    each = corpse_supply(present, stats) / sharers
+    return [m for name in absent for m in trigger_rate(name, each)]
+
+
 def corpse_model(skills: list[Skill], mods: list[dict], stats: dict | None = None,
                  main: Skill | None = None) -> tuple[list[dict], list[dict]]:
     """Corpses per second for each skill that needs them, from the build's own sources (CORPSE_SOURCES) and the boss
@@ -6210,7 +6224,7 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
         own_group()
         last = (len(mods), meta.group, shared_names(
             skills, meta.group, {s.name for s in skills if s.group == meta.group and s.spell and s.triggered
-                                 and not s.energy}))
+                                 and not s.energy and s.name not in SUPPORT_TRIGGERED_SPELLS}))
         if META_OWN_SOURCE and meta.group in first_meta:
             # (MECHB102; RESEARCH89 R89-10 (e)) "Meta Gems can never be socketed into other Meta Gems" (KeywordPopups
             # Meta, game 26650308; HIGH): an imported group holding a second meta gem can't exist in the game. Only the
@@ -6224,7 +6238,8 @@ def energy_model(inputs: Inputs, stats: dict, skills: list[Skill], main: Skill |
             continue
         first_meta.setdefault(meta.group, meta.name)
         crits_recently = main_crits_recently
-        spells = [s for s in skills if s.group == meta.group and s.spell and s.triggered and not s.energy]
+        spells = [s for s in skills if s.group == meta.group and s.spell and s.triggered and not s.energy
+                  and s.name not in SUPPORT_TRIGGERED_SPELLS]  # (MECHBB4: their own support triggers them)
         if not spells:
             continue
         names = ", ".join(s.name for s in spells)
@@ -30754,8 +30769,39 @@ def glory_row_events(row: dict) -> dict[str, float]:
 
 
 MANA_FLARE = "Mana Flare"  # the support's triggered spell (game files: TriggeredManaFlarePlayer, GrantedEffects 734)
+# (MECHBB4; SEARCH68's probes POE2T16922 / 16923, an over-promise costing a search trial each time) WHAT A SUPPORT WHAT-IF
+# READS. The support screen's what-if (state.gem_deltas, PoB's gemDeltas) scores a support PoB-side with the build's
+# CURRENT assumption mods; our rate for a support's own triggered spell exists only once the support is in the build. So
+# PoB's what-if read Fiery Death's explosions (1,507.5 DPS) and an unrated Mana Flare at full mana (50.8 DPS) that the
+# settled models then take back (gain +2.02 / +1.10 read, -0.13 / -0.04 real). PoB tags an assumption by skill NAME
+# (in_group's note), so while the spell is ABSENT the build carries a standing trigger rate for it, the rate our model
+# would give it, and a what-if that adds the support reads that: Fiery Death its share of the corpse supply
+# (corpse_model, as its users split it: 0 on a lone boss; its own adds-killed value, fiery_death_model, isn't in the
+# what-if: a small under-read where adds die, said); Mana Flare mana_flare_standing (below: the best Critical Hit rate
+# among the build's spells, capped by its 1 s cooldown; an upper bound, since the support goes in one group; its
+# mana share not applied: the what-if still reads it at full mana, an over-read of at most 1 / share). Once present, the
+# models' own rates replace these (the standing mod is not given then).
+WHATIF_CORPSE_USERS = ("Fiery Death",)  # (TriggeredFieryDeathPlayer: TargetsDestructibleCorpses, corpse_model's user)
+# Spells a SUPPORT triggers (InbuiltTrigger, SkillGrantedBySupport: TriggeredManaFlarePlayer, TriggeredFieryDeathPlayer,
+# PoB sup_int.lua): in a meta gem's group they are not the meta's spells (the meta model gave them its rate, 0 here,
+# over mana_flare's: SEARCH68's settled Mana Flare 0.026 -> 0). (Other support-triggered spells in a meta group: not
+# checked here, UNVERIFIED; FOR the meta lane.)
+SUPPORT_TRIGGERED_SPELLS = frozenset({"Mana Flare", "Fiery Death"})
 MANA_FLARE_SHARE = 0.25  # stat set 878: support_mana_flare_%_of_current_mana_consumed 25
 MANA_FLARE_FIELDS = ["Speed", "HitChance", "CritChance", "ManaPerSecondCost", "ManaRegenRecovery", "Mana"]
+
+
+def mana_flare_standing(rows: list[dict], cooldown: float = 1.0, recovery: float = 1.0) -> float:
+    """(MECHBB4, the WHAT-IF note above MANA_FLARE) Mana Flare's standing rate while it isn't in the build: the most
+    Critical Hits a second among `rows` (useRates rows of the build's spell groups: speed x hit chance x crit chance;
+    support-triggered spells left out), at most its cooldown's (recovery / cooldown); 0 without a spell."""
+    best = 0.0
+    for row in rows:
+        if not row.get("spell") or row.get("name") in SUPPORT_TRIGGERED_SPELLS:
+            continue
+        hit = min(1.0, (number(row.get("hitChanceUse")) or 100.0) / 100.0)
+        best = max(best, number(row.get("speed")) * hit * min(1.0, number(row.get("critChance")) / 100.0))
+    return min(recovery / cooldown if cooldown else math.inf, best)
 
 
 def mana_flare(spell: dict, cooldown: float, recovery: float) -> tuple[float, float, str]:
