@@ -15,6 +15,13 @@ from builder.request.schema import BuildRequest
 from builder.search.context import Context, make_payload
 
 
+@pytest.fixture(autouse=True)
+def _rules_0_5(monkeypatch):
+    """(R10 NEWD1) This file pins the preview LAYER as the old default-off option, i.e. under the 0.5 rules; under the
+    1.0 rules (the default) the content is always on: test_the_1_0_rules_turn_the_1_0_content_on_without_the_option."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 def _context(**request) -> Context:
     return Context(make_payload(BuildRequest(**request)))
 
@@ -39,6 +46,28 @@ def test_preview_on_offers_the_gems_and_weapons_then_off_puts_them_back(monkeypa
     assert "1.0 preview" in rules().patch
     _context(main_skill="Boneshatter")  # a later request without the switch: 0.5.5 again
     assert not rules().weapon_in_game("Dagger")
+
+
+def test_the_1_0_rules_turn_the_1_0_content_on_without_the_option(monkeypatch):
+    """R10 NEWD1 (THE USER, 8 Dec 2026: "start building 1.0 changes in now"; builder/rules10.py, 1.0 the default): the
+    1.0 gems, uniques and weapon classes (1.0.0 lines 52-53: One / Two Hand Swords; the Shadow's daggers) are in without
+    the request's old preview option; POE2_RULES=0.5 puts 0.5.5 back."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert preview.on(BuildRequest()) and preview.on_in({"request": {}})
+    ctx = _context(main_skill="Charged Slash")
+    assert {"Charged Slash", "Viper Strike"} <= set(ctx.gems)
+    assert all(rules().weapon_in_game(c) for c in ("Dagger", "One Hand Sword", "Two Hand Sword"))
+    assert not rules().weapon_in_game("Claw") and not rules().weapon_in_game("Flail")  # (not in 1.0's notes)
+    from builder.report.checklist import checklist
+
+    result = {"summary": {"ascendClassName": "Acolyte of Chayula"}, "groups": [{"gems": [{"name": "Charged Slash"}]}]}
+    kinds = {i["kind"] for i in checklist(result)}
+    assert "1.0 preview *" in kinds and "1.0 changes pending" not in kinds  # (the pending notes: 0.5 rules only)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "1.0 changes pending" in {i["kind"] for i in checklist(result)}
+    assert not preview.on(BuildRequest()) and preview.on(BuildRequest(preview_1_0=True))
+    _context(main_skill="Boneshatter")
+    assert not rules().weapon_in_game("One Hand Sword")
 
 
 def test_every_preview_row_carries_its_source_confidence_and_what_is_left_out():
@@ -77,7 +106,8 @@ def test_the_pending_flags_name_their_sources():
     assert flags.for_ascendancy("Acolyte of Chayula") and not flags.for_ascendancy("Titan")
 
 
-def test_install_does_nothing_when_the_switch_is_off():
+def test_install_does_nothing_when_the_switch_is_off(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 NEWD1: under 1.0 the content is always on)
     class Engine:
         class lua:  # noqa: N801
             @staticmethod

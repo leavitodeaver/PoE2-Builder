@@ -735,10 +735,10 @@ class Context:
         if self.ssf:
             return None, "ssf"
         entry = self.unique_prices.get(name)
-        if not entry and self.request.preview_1_0:  # (PREVIEW1) a new 1.0 unique: no market yet (builder/preview)
+        if not entry:  # (PREVIEW1; R10 NEWD1: under the 1.0 rules too) a new 1.0 unique: no market yet (builder/preview)
             from builder import preview
 
-            if name in preview.unique_names():
+            if preview.on(self.request) and name in preview.unique_names():
                 return preview.unique_price(self.request)
         if not entry:
             return None

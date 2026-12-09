@@ -36,9 +36,13 @@ def test_off_hands_follow_the_game_not_pob():
 
 
 def test_classes_not_in_the_game_and_unique_only_bases_are_never_normal_or_rare(data, monkeypatch):
-    monkeypatch.setenv("POE2_RULES", "0.5")  # 0.5.5's table (the 1.0 one: test_1_0_releases_daggers_swords_and_traps_only)
     table = rules()
-    assert {"Claw", "Dagger", "Flail", "One Hand Sword", "Two Hand Axe"} <= table.unreleased
+    assert {"Claw", "Flail", "Two Hand Axe"} <= table.unreleased
+    # (R10 NEWD1) 1.0 releases swords and daggers (1.0.0 lines 52-53, 79-113); 0.5's rules hold them back
+    assert not {"Dagger", "One Hand Sword", "Two Hand Sword"} & table.unreleased
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert {"Dagger", "One Hand Sword", "Two Hand Sword"} <= rules().unreleased
+    monkeypatch.delenv("POE2_RULES")
     assert {"Spear", "One Hand Mace", "Talisman"} <= table.released and not table.released & table.unreleased
     assert set(data.weapon_types) <= table.released | table.unreleased  # every PoB weapon class is decided
     ctx = Context(make_payload(BuildRequest(main_skill="Spark")))

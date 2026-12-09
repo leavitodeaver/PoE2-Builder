@@ -17,6 +17,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from builder import rules10
+
 HERE = Path(__file__).parent
 ASTERISK = "*1.0 preview, subject to change"
 # Weapon classes 1.0 brings (RESEARCH53 R53-1 A / G, GGG's 7 Nov press release: the Shadow's daggers and the Duelist's
@@ -46,8 +48,10 @@ TRAP_HOLD = ("It is announced 1.0 content, but can't be scored yet: 1.0 hasn't p
 
 
 def on(request: Any) -> bool:
-    """Whether a request (BuildRequest, or anything with preview_1_0) asks for 1.0 preview content."""
-    return bool(getattr(request, "preview_1_0", False))
+    """Whether a request sees the 1.0 content held here: always under the 1.0 rules (builder/rules10.py, the default
+    from 8 Dec 2026: R10, THE USER "start building 1.0 changes in now"), else when the request asks for it
+    (preview_1_0, the old default-off option, kept for 0.5 builds: POE2_RULES=0.5)."""
+    return rules10.on() or bool(getattr(request, "preview_1_0", False))
 
 
 @cache
@@ -111,8 +115,9 @@ def install(engine: Any, request: Any) -> bool:
 
 
 def on_in(result: dict) -> bool:
-    """Whether a result's request had the 1.0 preview switch on."""
-    return bool((result.get("request") or {}).get("preview_1_0"))
+    """Whether a result was made with the 1.0 content on: under the 1.0 rules always (on() above), else when its request
+    had the preview switch on."""
+    return rules10.on() or bool((result.get("request") or {}).get("preview_1_0"))
 
 
 def _bases(row: dict) -> dict:
@@ -153,6 +158,8 @@ def checklist_items(result: dict) -> list[dict]:
     jewels = [item or {} for slot, item in gear.items() if "Jewel" in slot]
     crafted = any(j.get("rare") and not j.get("unique") for j in jewels)
     gem_names = [gem.get("name") for group in result.get("groups") or [] for gem in group.get("gems") or []]
+    if rules10.on():  # (R10 NEWD1) under the 1.0 rules the notes' "the numbers are 0.5.5's, re-plan after the 1.0
+        return items  # patch notes" is false: the R10 lanes model each change; the notes stay for POE2_RULES=0.5
     for text in flags.notes(summary.get("ascendClassName"), tree_jewels=bool(jewels or result.get("radius_jewels")),
                             crafted_jewels=crafted, crit_passives=_crit_passives(result.get("code")),
                             supports=flags.named_supports(gem_names), preview_on=on_in(result)):
