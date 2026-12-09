@@ -1002,8 +1002,9 @@ def kill_charges(gain: Charges, pool: str | None = None) -> float:
 # 50/50/50, ...Two 100/100/100, the three single-pool ones 100; PoB reads none: ledger supports-bounty-kill-charges). A
 # lone boss gives no kill charges to multiply; on the add presets (the King in the Mists' totems, Atziri's cultists) the
 # adds are taken as killed by the main skill (as kill_rate / the Cull readers), so the more is the main skill's supports'
-# (several summed: UNVERIFIED whether two Bounties stack; a "more" each would multiply, the lower reading here when both
-# are 50). Supported side skills killing adds aren't traced (0, an undercount, said).
+# (MOOT, RESEARCH102 R102-17, HIGH: all five are one support family, SupportGems.Family 'Bounty', and two of one family
+# on one skill is 'an invalid Support Gem combination', 1.0.0 line 1246; PoB CalcSetup 601 supersedes the second, and the
+# bridge sums the applied effectList only, so one Bounty's more is read). Supported side skills killing adds aren't traced (0, an undercount, said).
 BOUNTY_STATS = {"Charm": "support_charm_charges_gained_+%_final_from_killing_blow",
                 "Life": "support_life_flask_charges_gained_+%_final_from_killing_blow",
                 "Mana": "support_mana_flask_charges_gained_+%_final_from_killing_blow"}

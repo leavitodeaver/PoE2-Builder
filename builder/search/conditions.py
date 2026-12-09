@@ -14276,8 +14276,10 @@ PARRY_GRANT = re.compile(r"Grants Skill:[^.;]*\bParry\b", re.I)  # (a Buckler's 
 # attack and movement speed parse to PoB's Condition:ParriedRecently, whose box nothing set). On when the build's Parry
 # plan parries (models.parry_plan: Parry chosen, a parry each telegraphed boss hit, one every PARRY_EVERY s, the user's
 # "fair" 5 s, MEDIUM): Recently is the last 4 s (the game's usual window), so on 4 / 5 of the fight. Refutation's Parried
-# comes from blocks while its buff lasts; whether that counts as "successfully Parried" is UNVERIFIED: not counted (an
-# undercount, named). The plan doesn't weigh these speed lines when it decides whether to parry (an undercount where
+# comes from blocks while its buff lasts; it isn't a Parry, so not counted (RESEARCH30 R30-8 and RESEARCH102 R102-21,
+# MEDIUM: Refutation inflicts the Parried debuff, while KeywordPopups Parry names the Bucklers' / Targes' / dual Swords'
+# skill; no table carries have_successfully_parried_recently; row: it counts). MOOT at 1.0 for the search: 1.0.0 line
+# 1044 'Refutation: Can no longer be obtained' (HIGH); kept for imported 0.5 builds. The plan doesn't weigh these speed lines when it decides whether to parry (an undercount where
 # they would tip it).
 def _parried_recently(lines: list[str], stats: dict) -> tuple[object, str]:
     plan = stats.get("_parry_plan")

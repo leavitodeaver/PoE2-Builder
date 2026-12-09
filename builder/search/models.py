@@ -2755,14 +2755,16 @@ def totems_allowed(level: int) -> int:
 # which counts the adders but not the doubling: PoB leaves "Your Totem Limit is doubled" unparsed, ModCache 9994 holds it
 # with its text left over, and PoB never applies a part-parsed line, LANE_RULES). The wording rule (memory
 # mod-wording-sets-vs-adds, a WORKING rule): "doubled" doubles once. Which comes first, the doubling or the adders, is
-# UNVERIFIED (no game text or test found: RESEARCH27): headline (base + adds) x 2, the lower row (base x 2) + adds (MEDIUM).
+# best judgment (RESEARCH102 R102-14, MEDIUM-LOW: a flag stat on the computed limit; the game's "X is doubled" acts on
+# the final value, as Resolute Technique and Stalking Panther (R102-1); no source names the base): headline (base + adds)
+# x 2, the lower row (base x 2) + adds.
 def bond_totems(base: float, adds: float, doubled: bool) -> tuple[float, float, str]:
     """(totems allowed, the lower reading, the note's words) for a skill's own base Totem Limit and the build's adds."""
     if not doubled:
         return base + adds, base + adds, ""
     high, low = (base + adds) * 2, base * 2 + adds
     words = (f"Ancestral Bond's 'Your Totem Limit is doubled' (PoB doesn't apply it): ({base:g} + {adds:g}) x 2 = "
-             f"{high:g} counted (MEDIUM: whether the doubling comes before or after the +{adds:g} is UNVERIFIED; the "
+             f"{high:g} counted (MEDIUM-LOW, R102-14's best judgment: the doubling acts on the final limit, after the +{adds:g}; the "
              f"wording rule: 'doubled' doubles once)" + (f"; lower row ({base:g} x 2) + {adds:g} = {low:g}"
                                                           if low != high else ""))
     return high, low, words
@@ -9303,7 +9305,8 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
 # support_chanelling_damage_+%_final_per_second_channelling 10 / 20, support_channelling_damage_cap 40. PoB reads the
 # time from a config box with no default ("Channeling for # seconds", ConfigOptions.lua ~1176: Multiplier:
 # ChannellingTime), which nothing sets, so Burgeon counts 0. The bonus steps once per whole second channelled, as PoB's
-# count box (ASSUMPTION, UNVERIFIED: the game may ramp it smoothly; the smooth ramp is a row). Given as one "more Damage"
+# count box (RESEARCH102 R102-15, MEDIUM-LOW best judgment: every translation counts whole seconds, JP / TH 'per
+# number of seconds', KO 'per 1 second', RU 'for each second'; the smooth ramp is a row). Given as one "more Damage"
 # on the skill (PoB floors its Multiplier tag, so the average can't go in the box).
 # (GEM55, AUDIT48 A48-3, THE USER'S DODGE RULING 30 Nov 17:59, card "Split by purpose", replacing the 7 Nov "one roll
 # every 2 s"): a channel ends when the player moves out of a boss attack, so a channel lasts the time between the fight's
@@ -13468,7 +13471,7 @@ def firestorm_infusion_model(main: Skill | None, scored: str | None, sets: list[
                   f"the casts that consume a Cold / Lightning Infusion, all with Fire Infusion's 100% increased Damage and "
                   f"bolt frequency on the casts that consume one. Shares of casts at one storm a Duration: {how}. "
                   f"Headline: one per-target hit limit for the whole storm (x{low:.3f}); one limit per bolt type: "
-                  f"x{high:.3f} (UNVERIFIED which). Fire Infusion's damage as {FIRESTORM_INC * s['Fire']:.0f}% "
+                  f"x{high:.3f} (an OVERCOUNT row: RESEARCH102 R102-13, MEDIUM: shared, as the headline; the bolt-kind sets carry no interval, count or limit). Fire Infusion's damage as {FIRESTORM_INC * s['Fire']:.0f}% "
                   + ("more (1.0.0 line 937)" if rules10.on() else "increased")
                   + where),
         "play": ("Keep one Firestorm on the boss and recast it as it ends, with an Infusion of each element ready: Fire for "
@@ -13598,7 +13601,7 @@ def melee_projectiles_note(main: Skill | None, texts: list[str], sets: list[dict
 # share, and its Freeze, taken as independent: Assumptions.chilled_ground_share as Frost Darts) or Freeze (MECH-A's
 # uptime after the consume cut). Headline: the improved bolts share the storm's per-target limit with the normal ones, so
 # a share u = min(1, k x 0.15 s) of the hits on the boss are improved: DPS = Storm x (1 - u) + Improved x u (the lower
-# reading); one limit per bolt kind (Storm + min(k x 0.15, 1) x Improved) in the note (UNVERIFIED which, as Firestorm's).
+# reading); one limit per bolt kind (Storm + min(k x 0.15, 1) x Improved) in the note (an OVERCOUNT row: RESEARCH102 R102-13, MEDIUM: shared, as the headline; the bolt-kind sets carry no interval, count or limit, rain_hit_delay_ms on the storms' main sets only).
 # Not counted (labelled): other skills' Chills (MECH-A publishes no build-wide Chill share: an undercount), bolts
 # landing off the boss (PoB's: every bolt hits). An Improved Bolt set scored alone gets the result x
 # FIRESTORM_BOLTS_MARGIN when no improved bolt is made, so the search keeps the Storm set (PoB has no stat-set tag).
@@ -13637,7 +13640,7 @@ def icestorm_model(main: Skill | None, scored: str | None, sets: list[dict], cas
                   f"{improved:,.0f}, each a storm of that bolt). The game: one improved bolt per Chill and one per Power "
                   f"of a Freeze consumed at the cast. {casts:.3g} casts/s x (Chilled {chilled:.0%} + Frozen {frozen:.0%} x "
                   f"Power {power:g}) = {k:.3g} improved bolts/s ({how}); {u:.0%} of the hits under the 0.15 s per-target "
-                  f"limit: {total:,.0f} DPS. One limit per bolt kind (UNVERIFIED which): {high:,.0f}"
+                  f"limit: {total:,.0f} DPS. One limit per bolt kind (an OVERCOUNT row: RESEARCH102 R102-13, MEDIUM: shared, as the headline; the bolt-kind sets carry no interval, count or limit): {high:,.0f}"
                   + ("; no improved bolt, so the Improved Bolt set is kept 10% under the Storm" if scored != "Storm"
                      and k <= 0 else "")),
         "play": (f"Icestorm makes improved bolts only by consuming Chill (1 bolt) or Freeze (1 per Power: {power:g} on this "
@@ -19057,7 +19060,7 @@ def shred_fragments_model(hits: float, frozen: float, fragment: float, pob: floa
 # the score). The game (PoB act_str.lua MagmaBarrierPlayer, its description from the game): "imbues your Shield with lava
 # over time. When fully imbued, your next Block with your Shield raised will expend the lava to Trigger the Magma Spray
 # skill" (igneous_shield_charge_up_time_ms 8000). So Magma Sprays a second are MECHC36's conditions.magma_barrier_rate
-# (one per the 8 s charge-up + the wait for the next raised-shield Block: the boss's hits x the share the shield is
+# (one per the charge-up, 8 s at 0.5 / 4 s at 1.0 over Cooldown Recovery since MECHD29's R102-22, + the wait for the next raised-shield Block: the boss's hits x the share the shield is
 # raised; 0 when the build never raises it), each at PoB's own Magma Spray use (TotalDPS / speed), counted whether or not
 # its group is in Full DPS (Magma Barrier is a persistent buff: the spray fires on its own), PoB's entry out of Full DPS.
 # MEDIUM (MECHC36's cycle).
@@ -22938,8 +22941,10 @@ def barrage_model(speed: float, repeats: float, less: float, cooldown_pct: float
 # every cast (COV34: it reads no living_bomb_* stat). Counted here, the Living Bomb reading (0.3.0: it "explodes upon
 # dealing sufficient damage ... No longer explodes at the end of its duration", taken to hold for its Abyssal sibling,
 # MEDIUM): a seed explodes once the boss has been dealt `need` (100% of PoB's EnemyAilmentThreshold) after it was
-# planted, and not at all if its duration runs out first. Up to `seeds` at once on the one boss (UNVERIFIED: no source
-# says whether several seeds can sit on one enemy; the 1.0 patch notes line 942, "Living Bomb: The Limit of 1 Active
+# planted, and not at all if its duration runs out first. Up to `seeds` at once on the one boss (RESEARCH102 R102-12,
+# LOW-MEDIUM, best judgment: ONE seed per enemy, "on the enemy's heart"; 1.0 line 942 shows the shared limit stat was
+# counted globally in 0.5, so Untether's 5 is across enemies; RE-CHECK at 1.0, where it may be 5 per enemy if the change
+# rides the shared stat; the 1.0 patch notes line 942, "Living Bomb: The Limit of 1 Active
 # Seed is now per Enemy (previously global)", names Living Bomb's limit only, not Untether's 5; the skill's text "Limit {0} active Seeds", abyssal_living_bomb /
 # living_bomb_player stat descriptions, is a total, not per enemy; MECHD28: the callers, Assumptions.untether_cap and
 # its side twin, pass seeds=1 as the headline, RESEARCH26's lower case, and the 5-seed reading as a row). Damage dealt = the build's other
@@ -34660,7 +34665,7 @@ def return_share(texts: list[str], main: Skill | None, main_types: set[str], gro
     MECH-B the return side) (the share of the main skill's projectiles that Return, why): each one that returns flies
     back to you, a second pass through the space your Mirrors of Refraction appear in (your Presence). The same sources
     as return_model: Soaring Midnight 1, Breachlord's Amalgam 1 (a Cold / Lightning, self-used skill), Cadiro's Gambit's
-    Reversing Arrows 1 in 6 (UNVERIFIED odds). Ironbound's (only on a Fully Broken target) left out: 0 there."""
+    Reversing Arrows 1 in 6 (random per arrow, HIGH; equal odds LOW-MEDIUM: R102-16). Ironbound's (only on a Fully Broken target) left out: 0 there."""
     if main is None or "Projectile" not in main_types:
         return 0.0, ""
     names = {g.get("name") for g in group_gems if g.get("enabled", True)}
@@ -34904,7 +34909,8 @@ def mirror_return_model(main: Skill | None, return_more: float, mirror_more: flo
 # (build 26476662), each 1 arrow in 6 (the six assumed equally likely, as CADIRO_REVERSING_SHARE; MECHD28 looked: the
 # mod UniquePerandusArrows1, "Each Arrow fired is a Crescendo, Splinter, Reversing, Diamond, Covetous, or Blunt Arrow",
 # and the six KeywordPopups UniqueArrowModifier* rows carry no weight or order, and no table names the arrow kinds; a
-# fixed cycle and an even random pick both give 1 in 6, only an uneven weighting would differ: MEDIUM, UNVERIFIED):
+# fixed cycle and an even random pick both give 1 in 6, only an uneven weighting would differ: RESEARCH102 R102-16,
+# RANDOM per arrow HIGH (stat each_arrow_fired_gains_random_perdandus_prefix), equal odds LOW-MEDIUM (no weights in any table)):
 #   - UniqueArrowModifierCrit, "All Hits with Diamond Arrows are Critical Hits with 60% increased Critical Damage
 #     Bonus": counted (an UNDERCOUNT before): a Diamond arrow's hit is PoB's crit average, the rest keep PoB's average
 #     hit at its crit chance, so the main skill's damage x (5/6 + 1/6 x crit average / average hit). The 60% increased
@@ -54183,8 +54189,13 @@ def magnum_opus_model(texts: Iterable[str], limit: int, equipped: int,
 # Thirsting Ally (COVP1; the open passive row 7.5, MECHB104's labelled GAP "leech shared to ... Companions (Thirsting Ally:
 # 0)"): "Leeching Life from your Hits causes your Companion to also Leech the same amount of Life" (PoB leaves it
 # unparsed). Read: your Life leeched a second (PoB's LifeLeechRate output, the main skill's hits; x the share of the
-# fight your Life Leech runs, assumptions.life_leech_running, COV78-V12) heals each Companion minion that much a second, added to minion_heal_rates' heals (assumptions.minion_heals), so the minion death model's Life
-# walk keeps them up longer. Their own leech cap isn't read (UNVERIFIED; the higher reading where your leech is fast).
+# fight your Life Leech runs, assumptions.life_leech_running, COV78-V12) heals each Companion
+# minion that much a second, added to minion_heal_rates' heals (assumptions.minion_heals), so the minion death model's Life
+# walk keeps them up longer. RESEARCH102 R102-23 (MEDIUM): the amount is yours (KeywordPopups LeechSameAmount: its own
+# Leech modifiers don't change it), under ITS OWN instance rules (one instance at a time, over 1 s, removed at its full
+# Life); those rules aren't read here (the higher reading where your leech is fast: a small OVERCOUNT of its heals,
+# defence only), nor R102-23's UNVERIFIED caveat that while you're at full Life you may not be 'Leeching', so it may
+# get nothing then (row: the Companion leeches on every Hit, the reading here).
 # No leech: 0. "your Companion": each Companion skill's minions take it (two Companions: both, LOW).
 THIRSTING_LINE = re.compile(r"^Leeching Life from your Hits causes your Companion to also Leech the same amount of Life$",
                             re.I)
