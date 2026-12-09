@@ -14907,6 +14907,61 @@ LIMIT_SET = {"Storm Lance": "Projectile", "Gas Grenade": "Poison Cloud", "Gas Ar
 # act_dex.lua) takes the build's Limit sources under 1.0, as Earthshatter's and the storms' (Assumptions.stat_limit:
 # Overabundance's base_limit_+ / double Limit, the Storm support's for Storm skills, the "+N to Limit" lines that reach
 # its types); 0.5: the table's 5 (the bug).
+# 1.0 (R10 MECHBB2; 1.0.0 line 926, an UNDERCOUNT before): "Stormblast Bolts: Can now be detonated if they are hit by
+# an arcing shot, such as when chained to from Galvanic Rounds. Explosions now deal 267-632% Attack Damage at gem levels
+# 9-20 (previously 222-470%), and now deal 30% more Damage when detonated by a Detonator." Line 925: Galvanic Rounds
+# (0.5's Shockburst Rounds, renamed; PoB 0.5's name, ShockburstRoundsPlayer) "now emits Chaining Lightning beams when
+# they hit enemies ... chain twice". stormblast_1_0:
+# - the arcing set-offs: each hit of the build's Galvanic Rounds (ARCING_SOURCES, its rate as a Detonator's,
+#   Assumptions.arcing_rate) chains to ARC_BOLTS_A_HIT bolts (one beam a hit, its 2 chains: UNVERIFIED, LOW: the beams a
+#   hit aren't given), a shot being STORMBLAST_BOLTS_A_SHOT bolts: a share arc rate x 2 / 3 / uses beside the
+#   Detonators' (detonated_share), the two capped at 1 together. Other "arcing shots" (UNVERIFIED which: "such as"
+#   names one) not counted: a labelled UNDERCOUNT.
+# - 30% more Damage on the Detonator-set part (its share of the set-off ones);
+# - the Explosion's 1.0 base damage over PoB's 0.5 data (POB_DATA_05; checked: PoB act_str.lua StormblastBoltsPlayer
+#   Explosion baseMultiplier 2.22 at level 9, 4.7 at 20): x267/222 at 9 to x632/470 at 20, the ratio taken linear in
+#   the gem level between (MEDIUM), 9's below 9.
+# Both damage parts as detonated_set_model's det_more on the Explosion set alone.
+STORMBLAST = "Stormblast Bolts"
+ARCING_SOURCES_1_0 = {"Galvanic Rounds"}
+ARCING_SOURCES_05_DATA = {"Shockburst Rounds"}  # (its 0.5 name in PoB's data, while POB_DATA_05)
+ARC_BOLTS_A_HIT = 2.0
+STORMBLAST_BOLTS_A_SHOT = 3.0
+STORMBLAST_DETONATOR_MORE_1_0 = 30.0
+STORMBLAST_EXPLOSION_1_0 = ((9, 267 / 222), (20, 632 / 470))
+
+
+def arcing_sources() -> set[str]:
+    """The skill names whose hits set Stormblast Bolts off under 1.0 (the comment above)."""
+    return ARCING_SOURCES_1_0 | (ARCING_SOURCES_05_DATA if POB_DATA_05 else set())
+
+
+def stormblast_explosion_ratio(level: int | None) -> float:
+    """The Explosion's 1.0 base damage over 0.5's at gem `level` (None: 20), 1 once PoB's data is 1.0's."""
+    if not POB_DATA_05:
+        return 1.0
+    (lo, r_lo), (hi, r_hi) = STORMBLAST_EXPLOSION_1_0
+    level = hi if level is None else min(max(int(level), lo), hi)
+    return r_lo + (r_hi - r_lo) * (level - lo) / (hi - lo)
+
+
+def stormblast_1_0(uses: float, detonations: float, arcs: float, limit: float | None, seconds: float | None,
+                   level: int | None = None) -> tuple[float, float, str]:
+    """(share of the shots' bolts set off, the Explosion's damage multiplier, how) under 1.0's rules (the comment
+    above): `detonations` the Detonators' uses / s, `arcs` the arcing shots' hits / s."""
+    d = detonated_share(STORMBLAST, uses, detonations, limit, seconds)
+    a = min(1.0, arcs * ARC_BOLTS_A_HIT / STORMBLAST_BOLTS_A_SHOT / uses) if uses > 0 and arcs > 0 else 0.0
+    total = min(1.0, d + a)
+    ratio = stormblast_explosion_ratio(level)
+    if total <= 0:
+        return 0.0, ratio, ""
+    d_part = d * total / (d + a)
+    more = ratio * (1 + STORMBLAST_DETONATOR_MORE_1_0 / 100 * d_part / total)
+    return total, more, (f"1.0 (line 926): Detonators {d:.0%}, arcing shots {a:.0%} (their {arcs:.2f} hits/s x "
+                         f"{ARC_BOLTS_A_HIT:g} bolts, LOW), {total:.0%} in all; the Detonated part's 30% more and the "
+                         f"Explosion's 1.0 base x{ratio:.3f} (PoB's data 0.5's): x{more:.3f} on the Explosion")
+
+
 # 1.0 (R10 MECHBB2; 1.0.0 line 1702, an UNDERCOUNT before: "Fixed a bug where echoed warcries could not explode
 # Earthshatter's spikes"): each Echo of a Warcry (Echoing Cry: base_warcry_echo_X_times 2, warcry_echo_delay_ms_from_
 # support 1300, PoB sup_str.lua) is one more set-off event. An Echo d s after the cry (or the Echo before it) finds the
@@ -15100,8 +15155,10 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
                         stay: tuple[float, float, str] | None = None,
                         lodged: tuple[float, float, str] | None = None,
                         per_use: float = 1.0,
-                        cloud: tuple[float, float] | None = None) -> tuple[list[dict], list[dict]]:
-    """(GEM48: `lodged`, Storm Lance's Lodged Spear plain set's share of its life the boss stays in its reach, the
+                        cloud: tuple[float, float] | None = None, det_more: float = 1.0
+                        ) -> tuple[list[dict], list[dict]]:
+    """(R10 MECHBB2: `det_more`, the set-off part's own damage multiplier: Stormblast Bolts' 1.0, stormblast_1_0)
+    (GEM48: `lodged`, Storm Lance's Lodged Spear plain set's share of its life the boss stays in its reach, the
     fixed-move row's, how: STORM_LANCE_REACH's note) (GEM47: `stay`, when given, (the headline share of the set-off parts that still find the boss, the fixed-move
     row's, how): bosses.stay_share over the parts' wait, DETONATED_STAY's note) (GEM36: `share`, when given, the share set off, in place of the Detonators-only detonated_share: Gas Grenade's
     Ignite route, R48-5) Storm Lance's / Rapid Assault's use with the detonations the build's Detonators give (see above): `sets` the
@@ -15130,7 +15187,7 @@ def detonated_set_model(main: Skill | None, scored: str | None, sets: list[dict]
     standing = spike_standing(main.name, number(uses), number(detonations), limit, seconds) if per_spike > 0 else 0.0
     spikes_more = 1.0 + per_spike / 100.0 * standing
     shock = max(1.0, number(aftershock) or 1.0)  # (GEM40: the Aftershocks repeat the plain part only)
-    det_own = det / shock
+    det_own = det / shock * (number(det_more) or 1.0)
     there, there_fixed, there_how = stay if stay is not None else (1.0, 1.0, "")
     there = min(1.0, max(0.0, number(there)))
     stays = lodged is not None and plain_label == "Lodged Spear"

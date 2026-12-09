@@ -9811,34 +9811,21 @@ class Assumptions:
                         f"unsettled; with {event}s only, the description's reading: {cries_only:.0%} of spikes)")
             else:
                 det_rate, det_how = self.detonator_rate(group["index"])
+            sb_more = 1.0  # (R10 MECHBB2, 1.0.0 line 926: Stormblast Bolts' Detonated more, detonated_1_0)
             per_spike, det_limit, det_seconds = 0.0, None, None
             if main.name == "Earthshatter":  # (GEM20, R30-5 (2): its quality's more Damage for each Spike standing)
                 got = (main_row(build.call("activeSkills", levelStats=[main.name])["skills"], main.name, main.group)
                        or {}).get("levelStats") or {}  # (GEM60: the main group's copy first, MECH-B's main_row)
                 per_spike = number(got.get(models.EARTHSHATTER_SPIKE_STAT))
                 det_limit, det_seconds = self.earthshatter_limit(group, texts)
-            elif main.name == models.RAPID_ASSAULT and rules10.on():  # (R10 MECHBB2, 1.0.0 line 1736: Limit lines)
-                ra_base = models.DETONATED_SETS[main.name][2]
-                det_limit = self.stat_limit(main.name, models.RAPID_ASSAULT_LIMIT_STAT, ra_base, texts, main.group)
-                if det_limit != ra_base:
-                    det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 "
-                               f"line "
-                               f"1736: limit modifiers now reach it; {ra_base:g} without)")
             elif main.name in models.LIMIT_SET:  # (GEM39: the build's own Limit and duration, COV55's fixed-Limit list)
                 _, _, base_limit, base_seconds, _ = models.DETONATED_SETS[main.name]
                 det_limit, det_seconds = self.set_limit_and_duration(group, sets, models.LIMIT_SET[main.name],
                                                                      base_limit, base_seconds)
             det_share, det_cloud = None, None
-            if main.name == "Earthshatter" and rules10.on():  # (R10 MECHBB2, 1.0.0 line 1702: Echoes shatter too)
-                echo_cries, echo_how = self.warcry_echoes(main_types, number(stats.get("Speed")))
-                base_limit, base_seconds = models.DETONATED_SETS[main.name][2:4]
-                echo_more = models.echo_shatter_share(number(stats.get("Speed")), echo_cries, det_limit or base_limit,
-                                                      det_seconds or base_seconds)
-                if echo_more > 0:
-                    det_share = min(1.0, models.detonated_share(main.name, number(stats.get("Speed")), det_rate,
-                                                                det_limit, det_seconds) + echo_more)
-                    det_how = (f"{det_how}; the Warcries' Echoes shatter them too (1.0.0 line 1702): +{echo_more:.0%} "
-                               f"of spikes ({echo_how})")
+            if rules10.on():  # (R10 MECHBB2: 1.0.0 lines 1736 / 925-926 / 1702, detonated_1_0)
+                det_share, det_how, det_limit, sb_more = self.detonated_1_0(main, group["index"], number(stats.get(
+                    "Speed")), det_rate, det_how, det_limit, det_seconds, texts)
             if main.name in models.GAS_GRENADE_CLOUD:  # (GEM36, R48-5: an Ignited boss in the cloud sets it off too)
                 det_share, det_how, det_poisons = self.gas_arrow_share(group["index"], main.stat_set,
                                                              cloud=(det_limit, det_seconds),
@@ -9882,7 +9869,7 @@ class Assumptions:
                                                              previous=self.mods, share=det_share,
                                                              limit=det_limit, seconds=det_seconds,
                                                              aftershock=slam_hits, stay=det_stay, lodged=det_lodged,
-                                                             per_use=det_per_use, cloud=det_cloud)
+                                                             per_use=det_per_use, cloud=det_cloud, det_more=sb_more)
             hand_mods, hand_notes = hand_mods + det_mods, hand_notes + det_notes
             det_split = (models.detonated_share(main.name, number(stats.get("Speed")), det_rate, det_limit, det_seconds,
                                                 det_per_use)
@@ -17457,7 +17444,7 @@ class Assumptions:
                        f"{number(flask.get('chargesMax')):g}) of {main}'s {speed:.2f}: {share:.1%} of its attacks deal "
                        "the added damage")
 
-    def detonator_rate(self, main_index: int, names: tuple[str, ...] | None = None) -> tuple[float, str]:
+    def detonator_rate(self, main_index: int, names: tuple[str, ...] | set[str] | None = None) -> tuple[float, str]:
         """(uses a second, how) of the build's Detonator skills outside the main group (GEM17, models.detonated_set_model):
         each enabled group holding a gem of PoB's "Detonator" skill type (as conditions' Oil lighters). A group the press
         model rates (pressed in Full DPS): its useRates speed x its press share. Any other group (GEM21; MECHB38's lead,
@@ -17467,7 +17454,9 @@ class Assumptions:
         activeSkills swapSet, MECHB98: a swap-set grenade beside a bow; before, wrongWeapon read the main set's hands
         alone) is used from the weapon swap: the swap's time isn't taken off the main skill (a small OVERCOUNT, labelled;
         the press model's). (MECH143) `names`: only groups holding one of those gems (models.GRENADE_DETONATORS: the
-        skills whose explosions set grenades off), Detonator-typed or not; None: every Detonator, as before."""
+        skills whose explosions set grenades off), Detonator-typed or not; None: every Detonator, as before. (R10 MECHBB2:
+        Stormblast Bolts' arcing shots pass their names here too, models.stormblast_1_0; TRAIN171: master's body kept,
+        AUDIT66 A66-45, so a name matches as part of a gem's name.)"""
         build = self.build
         gems = build.ctx.gems
 
@@ -17478,7 +17467,8 @@ class Assumptions:
         indices = [g["index"] for g in build.groups() if g.get("enabled", True) and g["index"] != main_index
                    and any(sets_off(x) for x in g.get("gems") or [] if x.get("enabled", True))]
         if not indices:
-            return 0.0, "no Detonator skill in the build"
+            return 0.0, ("no Detonator skill in the build" if names is None else
+                         f"no {' / '.join(sorted(names))} in the build")
         press = getattr(build.objective, "press_scales", None) or {}
         choices = models.press_choices(build)
         swap = {s.get("name") for s in build.call("activeSkills")["skills"]
@@ -17516,7 +17506,7 @@ class Assumptions:
             parts.append(f"{row.get('name')} {r:.2f}/s ({why})" + (
                 "; from the weapon swap (it needs a weapon in neither hand): the swap's time not taken off the main "
                 "skill, a small OVERCOUNT" if row.get("name") in swap else ""))
-        return rate, "Detonators: " + "; ".join(parts)
+        return rate, ("Detonators: " if names is None else "") + "; ".join(parts)
 
     def stun_primers(self, main_index: int) -> tuple[float, str]:
         """(% of the boss's Heavy Stun bar a second, how) built by the build's enabled groups outside the main one (GEM18,
@@ -19466,6 +19456,33 @@ class Assumptions:
         added += sum(int(m.group(1)) for t in texts if (m := LIMIT_LINE.match(t.strip())))
         _, seconds = self.limit_and_duration(group, base, 6.0)
         return base + added, seconds
+
+    def detonated_1_0(self, main, index: int, uses: float, det_rate: float, det_how: str, det_limit: float | None,
+                      det_seconds: float | None, texts: list[str]
+                      ) -> tuple[float | None, str, float | None, float]:
+        """(R10 MECHBB2) 1.0's set-off rules for a DETONATED_SETS main skill: (share set off or None: detonated_share's,
+        how, its Limit or None, the set-off part's damage multiplier). Rapid Assault's Limit takes the build's Limit
+        sources (line 1736); Stormblast Bolts' arcing shots and Detonated more (925 / 926, models.stormblast_1_0);
+        Earthshatter's Warcry Echoes (1702, models.echo_shatter_share)."""
+        share, more = None, 1.0
+        base_limit, base_seconds = models.DETONATED_SETS[main.name][2:4]
+        if main.name == models.RAPID_ASSAULT:
+            det_limit = self.stat_limit(main.name, models.RAPID_ASSAULT_LIMIT_STAT, base_limit, texts, main.group)
+            if det_limit != base_limit:
+                det_how = (f"{det_how}; its spearhead Limit {det_limit:g} with the build's Limit sources (1.0.0 line "
+                           f"1736: limit modifiers now reach it; {base_limit:g} without)")
+        if main.name == models.STORMBLAST:
+            arcs, arcs_how = self.detonator_rate(index, models.arcing_sources())
+            share, more, sb_how = models.stormblast_1_0(uses, det_rate, arcs, det_limit, det_seconds, main.gem_level)
+            det_how = f"{det_how}; arcing shots: {arcs_how}" + (f"; {sb_how}" if sb_how else "")
+        if main.name == "Earthshatter":
+            cries, echo_how = self.warcry_echoes(set(), uses)
+            echo_more = models.echo_shatter_share(uses, cries, det_limit or base_limit, det_seconds or base_seconds)
+            if echo_more > 0:
+                share = min(1.0, models.detonated_share(main.name, uses, det_rate, det_limit, det_seconds) + echo_more)
+                det_how = (f"{det_how}; the Warcries' Echoes shatter them too (1.0.0 line 1702): +{echo_more:.0%} of "
+                           f"spikes ({echo_how})")
+        return share, det_how, det_limit, more
 
     def warcry_echoes(self, main_types: set[str], speed: float) -> tuple[list[tuple[float, float, float]], str]:
         """(R10 MECHBB2, 1.0.0 line 1702) [(uses a second, Echoes a use, their delay s)] for each enabled Warcry the

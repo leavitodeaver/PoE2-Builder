@@ -179,3 +179,46 @@ def test_1702_each_echo_finds_the_spikes_slammed_since():
     assert models.echo_shatter_share(10.0, [(0.1, 2, 1.3)], 6, 6.0) == pytest.approx(0.1 * 2 * 6 / 10)
     assert models.echo_shatter_share(1.0, [(0.1, 0, 1.3)], 6, 6.0) == 0.0
     assert models.echo_shatter_share(0.0, [(0.1, 2, 1.3)], 6, 6.0) == 0.0
+
+
+# ---- 1.0.0 lines 925 / 926: Stormblast Bolts set off by Galvanic Rounds' arcs; 30% more when Detonated ----
+
+def test_926_arcs_add_set_offs_and_the_detonated_part_is_30_more(monkeypatch):
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # (the base-damage ratio apart)
+    # 1 shot / s; Detonators 0.1 / s (each sets off all lying: limit 10 shots, 10 s: 1.0 share alone would be 1) ->
+    # take a slow Detonator: 0.02 / s -> 0.2 share; arcs 0.6 hits / s x 2 bolts / 3 -> 0.4
+    share, more, how = models.stormblast_1_0(1.0, 0.02, 0.6, None, None)
+    assert share == pytest.approx(0.6)
+    assert more == pytest.approx(1 + 0.3 * 0.2 / 0.6)
+    assert "arcing shots 40%" in how
+    # no arcs: the Detonated part is all of it: x1.3
+    assert models.stormblast_1_0(1.0, 0.02, 0.0, None, None)[1] == pytest.approx(1.3)
+    # capped together at 1, the parts scaled
+    share, more, _ = models.stormblast_1_0(1.0, 0.08, 0.9, None, None)
+    assert share == 1.0 and more == pytest.approx(1 + 0.3 * 0.8 / (0.8 + 0.6))
+    # nothing sets them off: 0
+    assert models.stormblast_1_0(1.0, 0.0, 0.0, None, None)[0] == 0.0
+
+
+def test_926_the_explosions_base_damage_by_level():
+    assert models.stormblast_explosion_ratio(20) == pytest.approx(632 / 470)
+    assert models.stormblast_explosion_ratio(9) == pytest.approx(267 / 222)
+    assert models.stormblast_explosion_ratio(3) == pytest.approx(267 / 222)
+    mid = models.stormblast_explosion_ratio(15)
+    assert 267 / 222 < mid < 632 / 470
+
+
+def test_926_galvanic_rounds_by_both_names(monkeypatch):
+    assert models.arcing_sources() == {"Galvanic Rounds", "Shockburst Rounds"}
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.arcing_sources() == {"Galvanic Rounds"}
+    assert models.stormblast_explosion_ratio(20) == 1.0
+
+
+def test_926_det_more_scales_the_set_off_part_only():
+    sets = [{"label": "Impact", "TotalDPS": 100.0}, {"label": "Explosion", "TotalDPS": 300.0}]
+    sb = Skill("Stormblast Bolts", group=1, attack=True)
+    _, plain = models.detonated_set_model(sb, "Impact", sets, 1.0, 0.0, "x", share=0.5)
+    _, more = models.detonated_set_model(sb, "Impact", sets, 1.0, 0.0, "x", share=0.5, det_more=1.3)
+    print(plain[0]["value"], more[0]["value"])
+    assert plain[0]["value"] == "x2.500" and more[0]["value"] == "x2.950"
