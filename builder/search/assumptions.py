@@ -4779,6 +4779,7 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
     press = getattr(build.objective, "press_scales", None) or {}
     boxes = {box: True for box, _ in models.DISCHARGE_BOXES.values()}
     total, notes = 0.0, []
+    intelligence = models.number(build.call("stats", fields=["Int"]).get("Int")) if rules10.on() else 0.0  # (A65-56)
     for each, position in found:
         spot = next((i for i, s in enumerate(each["skills"], start=1) if s["name"] != models.DISCHARGE_SKILL), None)
         if spot is None:
@@ -4786,14 +4787,17 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
         spell_hits, spell_row = _skill_hits(build, each, spot, press)
         row = next(iter(build.call("useRates", indices=[each["index"]], actives=[position], config=boxes)["rates"]),
                    None) or {}
+        element_hits, int_how = models.discharge_hits_10(models.discharge_element_hits(row), intelligence)
+        how = "; ".join(x for x in (up_how, int_how) if x)
         dps, these = models.elemental_discharge_model(
-            models.discharge_element_hits(row), spell_hits, up, cooldown=models.number(row.get("cooldown") or 1.0),
-            spell=each["skills"][spot - 1]["name"], how=up_how)
+            element_hits, spell_hits, up, cooldown=models.number(row.get("cooldown") or 1.0),
+            spell=each["skills"][spot - 1]["name"], how=how)
         press_add(build, each, str(spell_row.get("name") or each["skills"][spot - 1]["name"]), press,
-                  "ElementalDischarge", lambda f, row=row, hits=spell_hits, spell=each["skills"][spot - 1]["name"]:
-                  models.elemental_discharge_model(models.discharge_element_hits(row), hits * f, up,
+                  "ElementalDischarge", lambda f, row=row, hits=spell_hits, spell=each["skills"][spot - 1]["name"],
+                  element_hits=element_hits, how=how:
+                  models.elemental_discharge_model(element_hits, hits * f, up,
                                                    cooldown=models.number(row.get("cooldown") or 1.0), spell=spell,
-                                                   how=up_how)[0])
+                                                   how=how)[0])
         total, notes = total + dps, notes + these
     return total, notes
 

@@ -12355,6 +12355,24 @@ DISCHARGE_UPTIMES = {"Ignite": "Ignited", "Shock": "Shocked", "Freeze": "Frozen"
 # the 11 Dec export), not 0 (CLAUDE.md: never zero on an unknown).
 DISCHARGE_STAND_IN_10 = ("1.0 (patch 1.0.0 line 1234): its damage now scales with the supported gem's level, not your "
                          "Intelligence; the 1.0 numbers aren't out, so PoB 0.5's Intelligence-based hit stands in (LOW)")
+# (AUDIT65 A65-56) The stand-in must not reward Intelligence, which 1.0 takes out of the hit: PoB 0.5's base damage is a
+# straight % of Int (sup_int.lua spell_{min,max}imum_base_{fire,cold,lightning}_damage_as_%_of_intelligence, PercentStat
+# Int; every other scaling multiplies it), so under 1.0 the hit is read at DISCHARGE_INT_10 Intelligence, whatever the
+# build has: gear and passive Intelligence buy nothing. PROVISIONAL, LOW, a flat stand-in (no source gives 1.0's per-level
+# hit; WAITS-1.0-DATA), named in the report for the manager; the note's row gives the hit at the build's own Int.
+DISCHARGE_INT_10 = 150.0
+
+
+def discharge_hits_10(hits: dict[str, float], intelligence: float) -> tuple[dict[str, float], str]:
+    """(the per-element hits, how) under 1.0 (A65-56, see DISCHARGE_INT_10): PoB's hit, which is linear in the build's
+    Intelligence, rescaled to DISCHARGE_INT_10; unchanged under 0.5 or when Int isn't read."""
+    if not rules10.on() or intelligence <= 0:
+        return hits, ""
+    f = DISCHARGE_INT_10 / intelligence
+    return ({k: v * f for k, v in hits.items()},
+            f"the stand-in hit read at a fixed {DISCHARGE_INT_10:g} Intelligence (x{f:.2f} of PoB's at your "
+            f"{intelligence:g}: 1.0 drops the Int scaling, so Int buys nothing; PROVISIONAL, LOW; row: at your own Int "
+            f"x{1 / f:.2f} this)")
 
 
 def ailment_up_of(build) -> tuple[dict[str, float], str]:
