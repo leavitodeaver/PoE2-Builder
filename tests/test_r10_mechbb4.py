@@ -34,3 +34,24 @@ def test_r101_69_earthshatter_pillars_by_level(rules10, level, pillars):
 
 def test_r101_69_earthshatter_0_5_keeps_six(rules05):
     assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (6, 6.0)
+
+
+# ---- R101-68 / 1.0.0 line 917: Gas Grenade's 1.8 m cloud growing +30% a second to +80..100% (LOW) ----
+def test_r101_68_gas_grenade_cloud_radius(rules10):
+    radius, how = models.gas_grenade_cloud_radius_1_0(2.0, 20, 6.0)  # PoB's 0.5 2 m at 20, no area modifiers
+    assert radius == pytest.approx(3.1)  # 1.8 x mean(1 + min(0.3 t, 1)) over 6 s = 1.8 x 1.7222
+    assert "917" in how and "RE-CHECK at 1.0" in how and "3.24" not in how
+    # the build's area modifiers ride along (PoB's radius / 0.5's base); level 1: 1.4 m base, cap +80%
+    assert models.gas_grenade_cloud_radius_1_0(2.8, 1, 6.0)[0] == pytest.approx(2 * 1.8 * models.mean_growth(0.3, 0.8, 6))
+    # a short-lived cloud doesn't reach its cap: mean 1 + 0.3 x 2 / 2
+    assert models.gas_grenade_cloud_radius_1_0(2.0, 20, 2.0)[0] == pytest.approx(1.8 * 1.3)
+
+
+def test_r101_68_gas_grenade_0_5_unchanged(rules05):
+    assert models.gas_grenade_cloud_radius_1_0(2.0, 20, 6.0) == (2.0, "")
+
+
+def test_mean_growth_edges():
+    assert models.mean_growth(0.3, 1.0, 0.0) == 1.0
+    assert models.mean_growth(0.2, 0.8, 4.0) == pytest.approx(1.4)  # reaches its cap exactly at 4 s
+    assert models.mean_growth(0.2, 0.8, 8.0) == pytest.approx(1 + 0.8 - 0.8 * 4 / 16)

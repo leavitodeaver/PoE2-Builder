@@ -43637,7 +43637,8 @@ GEM_DAMAGE_1_0 = {
     # set's for the whole group (a group mod reaches every set: a scored Poison Cloud's x1.273 reaches its Explosion,
     # 6% over there; a scored Impact's x1 leaves the Explosion's x1.201 out, named). Its 6 cooldown charges at 20 (3):
     # its sustained rate stays one a cooldown (not counted: bursts only); its 1.8 m radius (2 m at 20 before) and the
-    # clouds' faster growth (no number): not read, RE-CHECK at 1.0. Its ratios: by gem level, GEM_DAMAGE_LEVELS_1_0
+    # clouds' faster growth (no number): RE-CHECK at 1.0 (R10 MECHBB4: both now read where the cloud's radius matters,
+    # gas_grenade_cloud_radius_1_0). Its ratios: by gem level, GEM_DAMAGE_LEVELS_1_0
     # below (R10 MECHBB4 dd37e5e78; TRAIN171: the cloud-radius reader a09e24410 isn't in this train).
 }
 GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 917, "Essence Drain": 970}
@@ -43912,6 +43913,53 @@ def warcry_cooldown_cycle(rate: dict) -> float:
         return cooldown
     cast = number(rate.get("castRate"))
     return cooldown + (1.0 / cast if cast > 0 else 0.0)
+
+
+# 917 (R10 MECHBB4; RESEARCH101 R101-68, LOW, best judgment, RE-CHECK at 1.0): Gas Grenade's Poison Cloud "now has a base
+# Radius of 1.8 metres at all gem levels (previously 1.4-2 metres)" (stated) and "Poison Clouds now expand quicker, and to a
+# larger Area of Effect based on gem level" (no numbers). 0.5's card: +20% more radius a second up to +80%; PoB's 0.5 data
+# holds the base 1.4-2 m (act_str.lua ToxicGrenadePlayer's Poison Cloud set: 14 + floor((L - 1) / 3) tenths of a metre)
+# and no growth (the tool read none: the lower reading, models.CLOUD_STAY_RADIUS's note). 1.0 best judgment: +30% a second
+# to a cap of +80% at gem level 1 rising evenly to +100% at 20 (3.6 m at 20, 0.5's top cloud 2 m x 1.8); the cloud's
+# radius over its life is read at its MEAN (3.1 m at 20 over a 6 s cloud). While POB_DATA_05: PoB's radius (the build's area
+# modifiers in it) x 1.8 m / 0.5's base at the gem's level x that mean. Rows (the note): 0.5's growth on the new base (+20%
+# a second to +80%, 3.24 m), a high reading (+40% a second to +120%, 3.96 m). It moves only how long a moving boss stays
+# in the cloud (Assumptions.cloud_stay). 0.5: as before (no growth read).
+GAS_GRENADE_RADIUS_1_0 = 1.8  # metres, all gem levels (917, stated)
+GAS_GRENADE_GROWTH_1_0 = 0.30  # more radius a second (R101-68 best judgment, LOW)
+GAS_GRENADE_GROWTH_CAP_1_0 = (1, 0.80, 20, 1.00)  # (gem level, cap, gem level, cap): even between (R101-68, LOW)
+GAS_GRENADE_GROWTH_ROWS_1_0 = {"0.5's growth (+20%/s to +80%)": (0.20, 0.80), "high (+40%/s to +120%)": (0.40, 1.20)}
+
+
+def gas_grenade_radius_05(level: float | None) -> float:
+    """0.5's base Poison Cloud radius (m) of Gas Grenade at `level` (PoB's 0.5 data: 1.4 m at 1 to 2 m at 19-21)."""
+    at = max(int(number(level) or 20), 1)
+    return (14 + (at - 1) // 3) / 10
+
+
+def mean_growth(rate: float, cap: float, life: float) -> float:
+    """the mean of 1 + min(rate x t, cap) over a cloud's `life` seconds (its radius multiplier, read at its mean)."""
+    if life <= 0 or rate <= 0:
+        return 1.0
+    full = cap / rate
+    if life <= full:
+        return 1.0 + rate * life / 2
+    return 1.0 + cap - cap * full / (2 * life)
+
+
+def gas_grenade_cloud_radius_1_0(radius: float, level: float | None, life: float) -> tuple[float, str]:
+    """(the radius in metres Gas Grenade's cloud is read at, how) under 1.0 (the comment above); `radius` as given else."""
+    if not rules10.on() or not POB_DATA_05 or radius <= 0:
+        return radius, ""
+    at = number(level) or 20
+    lo, low_cap, hi, high_cap = GAS_GRENADE_GROWTH_CAP_1_0
+    cap = low_cap + (high_cap - low_cap) * min(max((at - lo) / (hi - lo), 0.0), 1.0)
+    base = radius * GAS_GRENADE_RADIUS_1_0 / gas_grenade_radius_05(at)
+    grown = base * mean_growth(GAS_GRENADE_GROWTH_1_0, cap, life)
+    rows = ", ".join(f"{k} {base * mean_growth(g, c, life):.2f} m" for k, (g, c) in GAS_GRENADE_GROWTH_ROWS_1_0.items())
+    return grown, (f"1.0.0 line 917: a 1.8 m base at every gem level (0.5's data {gas_grenade_radius_05(at):.1f} m at "
+                   f"{at:g}), growing +{GAS_GRENADE_GROWTH_1_0:.0%} a second to +{cap:.0%} (best judgment, LOW, RE-CHECK "
+                   f"at 1.0: RESEARCH101 R101-68): {grown:.2f} m on average over its {life:.3g} s (rows: {rows})")
 
 
 # (R10 MECHBB3; 1.0.0 line 908, an UNDERCOUNT before: "Crossbow Ammo Skills now continue to reload in the background

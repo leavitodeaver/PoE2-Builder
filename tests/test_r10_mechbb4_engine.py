@@ -131,3 +131,30 @@ def test_1781_crossbow_reload_speed_counts_once(engine, monkeypatch):
     assert plain > 0 and faster > 0
     # once: x1.4 (0.8 s base -> 0.57 s, PoB rounds the weapon's time to 2 places); twice would be x1.8
     assert plain / faster == pytest.approx(1.4, abs=0.03)
+
+
+def test_917_gas_grenade_cloud_radius_on_real_pob(engine, monkeypatch):
+    """1.0.0 line 917 / RESEARCH101 R101-68: Assumptions.cloud_stay reads Gas Grenade's 1.0 cloud (1.8 m base growing to
+    +100% at gem 20, read at its mean) over PoB's 0.5 Poison Cloud radius; the 0.5 path reads PoB's as before."""
+    from builder.request.schema import BuildRequest
+    from builder.search.assumptions import Assumptions, main_row
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    payload = make_payload(BuildRequest(main_skill="Gas Grenade", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Gas Grenade"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setAssumptions", mods=[], fields=[])
+    row = main_row(build.call("activeSkills")["skills"], "Gas Grenade", None)
+    hook = Assumptions(build)
+    got10 = hook.cloud_stay(row["group"], "Gas Grenade", 6.0, 3.0, 0.0)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    got05 = hook.cloud_stay(row["group"], "Gas Grenade", 6.0, 3.0, 0.0)
+    print(row.get("gemLevel"), got10, got05)
+    assert got10 is not None and got05 is not None  # (the default boss moves)
+    assert "917" in got10[3] and "917" not in got05[3]
+    assert got10[1] >= got05[1]  # a bigger cloud: the boss stays in it at least as long
