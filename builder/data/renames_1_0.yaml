@@ -9,53 +9,59 @@
 #   was never in a 0.5 game), ascendancy_node, skill_part (a part of a skill, not a gem), upgrade_base, rune, base_type,
 #   other. "merged" entries are not renames (the old gems stop dropping and copy the new one's benefit): they are kept
 #   apart under merged:, never in the old<->new lookup.
+# behaviour (AUDIT65 A65-7, 8 Dec 2026; each row's own line read whole): "changed" = the 1.0 gem / item does something
+#   different, so a 0.5 model keyed by the old name is WRONG for it: renames10.same() / names() do NOT merge the two
+#   names for behaviour tables (the owning lane re-models it from the 1.0 line); identity (imports, offers) passes
+#   behaviour=False. "numbers" = the same mechanic with new numbers (they come from the 1.0 data) or a stat added beside
+#   the 0.5 one: merged, the owner rechecks any hard-coded number. No flag = a name change only (also Eternal Flame III:
+#   only its support category changes, line 1243; and the four unique_preview rows, never in a 0.5 game).
 renames:
   # Skills (gems)
-  - {old: Mirage Archer, new: Projected Mirage, kind: skill, line: 1062, also: [680]}
-  - {old: Galvanic Shards, new: Shockburst Shards, kind: skill, line: 916, also: [1687],
+  - {old: Mirage Archer, new: Projected Mirage, kind: skill, behaviour: numbers, why: "20% increased Reservation Efficiency (was 40%)", line: 1062, also: [680]}
+  - {old: Galvanic Shards, new: Shockburst Shards, kind: skill, behaviour: changed, why: "no longer Shocks, Electrocutes or Chains; now a pulse vs Shocked targets (the crossbow pair swap behaviour with the names)", line: 916, also: [1687],
      note: "the two crossbow ammo names swap: Galvanic Shards -> Shockburst Shards, Shockburst Rounds -> Galvanic Rounds (lines 1643-1644 on microtransactions say it the other way round; 916 / 925 / 1687 agree)"}
-  - {old: Shockburst Rounds, new: Galvanic Rounds, kind: skill, line: 925}
+  - {old: Shockburst Rounds, new: Galvanic Rounds, kind: skill, behaviour: changed, why: "loses Cannot Shock; now Chaining Lightning beams, 400% more Shock chance, 30-190% Attack Damage", line: 925}
   # Ascendancy (Disciple of Varashta): the node and the skill it grants
   - {old: Ruzhan's Trap, new: Ruzhan's Gambit, kind: ascendancy_node, line: 781, note: "the node and the skill it grants"}
-  - {old: Earthshatter's Spikes, new: Earthen Pillars, kind: skill_part, line: 955}
+  - {old: Earthshatter's Spikes, new: Earthen Pillars, kind: skill_part, behaviour: numbers, why: "6-9 pillars, 8 s, 100% attack speed, a step forward", line: 955}
   # Supports
-  - {old: Accelerated Growth II, new: Malignant Growth, kind: support, line: 1163}
-  - {old: Ambush, new: Find Weakness, kind: support, line: 1171}
-  - {old: Ammo Conservation III, new: Measured Ammo Conservation, kind: support, line: 1172}
+  - {old: Accelerated Growth II, new: Malignant Growth, kind: support, behaviour: changed, why: "the explosion no longer Blinds; 3 s delay (was 1.2), 2.5 m", line: 1163}
+  - {old: Ambush, new: Find Weakness, kind: support, behaviour: changed, why: "the 100% more crit chance vs full life is gone; 5 Critical Weakness on Hit vs full life instead", line: 1171}
+  - {old: Ammo Conservation III, new: Measured Ammo Conservation, kind: support, behaviour: numbers, why: "35% (was 25%)", line: 1172}
   - {old: Bidding III, new: Master's Will, kind: support, line: 1184}
-  - {old: Blind I, new: Surprise Attack, kind: support, line: 1188}
-  - {old: Blind II, new: Blinding Potency, kind: support, line: 1189}
-  - {old: Brutality III, new: Pure Brutality, kind: support, line: 1200}
+  - {old: Blind I, new: Surprise Attack, kind: support, behaviour: changed, why: "Blinds only full-life enemies", line: 1188}
+  - {old: Blind II, new: Blinding Potency, kind: support, behaviour: changed, why: "no longer Blinds on Hit; 40% increased Blind effect", line: 1189}
+  - {old: Brutality III, new: Pure Brutality, kind: support, behaviour: changed, why: "loses the 20% chance to ignore Physical Damage Reduction", line: 1200}
   - {old: Crescendo III, new: Ancestral Crescendo, kind: support, line: 1223}
-  - {old: Elemental Armament III, new: Elemental Conflux, kind: support, line: 1233}
-  - {old: Empowered Sparks I, new: Charged Sparks, kind: support, line: 1236}
-  - {old: Empowered Sparks II, new: Polar Sparks, kind: support, line: 1237,
+  - {old: Elemental Armament III, new: Elemental Conflux, kind: support, behaviour: changed, why: "reworked: 20% more Elemental Attack damage, cannot inflict Elemental Ailments, 5% more per ailment", line: 1233}
+  - {old: Empowered Sparks I, new: Charged Sparks, kind: support, behaviour: changed, why: "triggers on the next 3 Spell casts (was Empowered Attacks); no Cold Infusion", line: 1236}
+  - {old: Empowered Sparks II, new: Polar Sparks, kind: support, behaviour: changed, why: "reworked: triggers on the next 3 Spell casts", line: 1237,
      note: "not in PoB's 0.5 gems.json: the tool adds it by hand (builder/data/tool_gems.json)"}
   - {old: Eternal Flame III, new: Inferno, kind: support, line: 1243}
-  - {old: Fresh Clip I, new: Fresh Clip, kind: support, line: 1255}
-  - {old: Fresh Clip II, new: Rapid Clip, kind: support, line: 1256}
-  - {old: Inhibitor, new: Charge Inhibitor, kind: support, line: 1277}
+  - {old: Fresh Clip I, new: Fresh Clip, kind: support, behaviour: numbers, why: "8 s window (was 6)", line: 1255}
+  - {old: Fresh Clip II, new: Rapid Clip, kind: support, behaviour: numbers, why: "2% per bolt in 4 s (was 1% in 8 s)", line: 1256}
+  - {old: Inhibitor, new: Charge Inhibitor, kind: support, behaviour: changed, why: "reworked: any skill, more damage while you have a Charge, prevents consuming Charges", line: 1277}
   - {old: Jagged Ground II, new: Tectonic Ground, kind: support, line: 1280}
-  - {old: Nova Projectiles II, new: Burst Nova, kind: support, line: 1291}
+  - {old: Nova Projectiles II, new: Burst Nova, kind: support, behaviour: numbers, why: "4 s cooldown (was 8)", line: 1291}
   - {old: Overcharge, new: Overamplification, kind: support, line: 1293}
   - {old: Pin I, new: Pin, kind: support, line: 1299, note: "Pin II and Pin III 'Can no longer be obtained' (lines 1300-1301): GEM1's removals, not renames"}
   - {old: Profanity II, new: Pervasive Profanity, kind: support, line: 1309}
-  - {old: Projectile Acceleration II, new: Phasing, kind: support, line: 1311}
-  - {old: Projectile Deceleration I, new: Heavy Projectiles I, kind: support, line: 1313}
-  - {old: Projectile Deceleration II, new: Heavy Projectiles II, kind: support, line: 1314}
+  - {old: Projectile Acceleration II, new: Phasing, kind: support, behaviour: changed, why: "40% increased (was more) Projectile Speed, no Pierce; projectiles cannot collide within 6 m", line: 1311}
+  - {old: Projectile Deceleration I, new: Heavy Projectiles I, kind: support, behaviour: numbers, why: "adds 10% more Projectile damage", line: 1313}
+  - {old: Projectile Deceleration II, new: Heavy Projectiles II, kind: support, behaviour: numbers, why: "adds 15% more Projectile damage", line: 1314}
   - {old: Rapid Attacks III, new: Frantic Rapid Attacks, kind: support, line: 1321,
      note: "line 1320 says 'Rapid Attacks III: Can no longer be obtained.' and 1321 renames it: both hold (RESEARCH101 R101-7, the manager 8 Dec 19:47): mapped old <-> new for imported builds; GEM77 keeps it out of the 1.0 offer"}
-  - {old: Refraction III, new: Subjugation, kind: support, line: 1325}
-  - {old: Remnant Potency II, new: Remnant Resonance, kind: support, line: 1328, note: "the note writes 'Remnant Resonance Support'"}
+  - {old: Refraction III, new: Subjugation, kind: support, behaviour: changed, why: "no Refractive Dissolution; Exposure per 1000 Armour from Banners, new maximum", line: 1325}
+  - {old: Remnant Potency II, new: Remnant Resonance, kind: support, behaviour: numbers, why: "40% after 5 s (was 30% after 4 s), Tier 5", line: 1328, note: "the note writes 'Remnant Resonance Support'"}
   - {old: Stun III, new: Relentless Stun, kind: support, line: 1352}
   - {old: Swift Affliction III, new: Acute Affliction, kind: support, line: 1356}
-  - {old: Thrill of the Kill, new: Thrill of the Kill I, kind: support, line: 1360}
+  - {old: Thrill of the Kill, new: Thrill of the Kill I, kind: support, behaviour: changed, why: "Gain 25% as Lightning for all damage (was Attacks only)", line: 1360}
   - {old: Upheaval II, new: Seismic Upheaval, kind: support, line: 1365}
   # Uniques
-  - {old: Aerisvane's Wings, new: Pledge of Absolution, kind: unique, line: 191, also: [1885]}
-  - {old: Infernoclasp, new: Molten Tenet, kind: unique, line: 270, note: "and can once again be obtained"}
-  - {old: Kingsguard, new: The Biting Gale, kind: unique, line: 278}
-  - {old: The Dancing Mirage, new: Vow of Noama, kind: unique, line: 337, also: [1886]}
+  - {old: Aerisvane's Wings, new: Pledge of Absolution, kind: unique, behaviour: changed, why: "reworked (lines 191-194): no Decimating Strike / Intelligence; Deflection, Armour Break", line: 191, also: [1885]}
+  - {old: Infernoclasp, new: Molten Tenet, kind: unique, behaviour: changed, why: "reworked (lines 270-273); existing items keep their old mods", line: 270, note: "and can once again be obtained"}
+  - {old: Kingsguard, new: The Biting Gale, kind: unique, behaviour: changed, why: "reworked (lines 278-280): Deflect while you have Endurance Charges", line: 278}
+  - {old: The Dancing Mirage, new: Vow of Noama, kind: unique, behaviour: changed, why: "reworked (lines 337-338): grants the Dancing Mirages skill; existing items keep their old mods", line: 337, also: [1886]}
   - {old: Keeper's Oblation, new: Benevolence, kind: unique_preview, line: 1881}
   - {old: Dead Ringer, new: Graveturn Bell, kind: unique_preview, line: 1882}
   - {old: Rod of Enervation, new: Sable Edge, kind: unique_preview, line: 1883}
@@ -63,7 +69,7 @@ renames:
   - {old: Runeforged Lace Hood, new: Runemastered Lace Hood, kind: upgrade_base, line: 540, note: "Radiant Grief's Runeforged upgrade"}
   # Runes, bases, other
   - {old: Legacy of a Worthy Foe, new: Legacy of Eyes of the Runefather, kind: rune, line: 1409, note: "0.5 runes.json writes 'Legacy of A Worthy Foe'"}
-  - {old: Rune of Acrobatics, new: Rune of Liberation, kind: rune, line: 1411}
+  - {old: Rune of Acrobatics, new: Rune of Liberation, kind: rune, behaviour: numbers, why: "adds +1 Charm Slot in a weapon", line: 1411}
   - {old: Sword Spear, new: Bladed Spear, kind: base_type, line: 1555}
   - {old: Reforging Bench, new: Forgemaster's Bench, kind: other, line: 1654}
 merged:

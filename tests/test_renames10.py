@@ -46,3 +46,27 @@ def test_table_is_consistent_and_its_old_names_exist_in_0_5():
     for row in rows:
         if row["kind"] == "unique":
             assert row["old"] in uniques, row
+
+
+def test_a65_7_behaviour_changed_renames_are_not_merged_for_behaviour_tables():
+    """AUDIT65 A65-7: same() / names() are gem identity only with behaviour=False; a rename flagged behaviour: changed
+    (here the crossbow pair, which swap behaviour with the names, 1.0.0 lines 916 / 925) is not merged by default, so a
+    0.5 model keyed by the old name never reaches the 1.0 gem."""
+    from builder.search import models
+
+    assert not renames10.same("Galvanic Rounds", "Shockburst Rounds")
+    assert renames10.same("Galvanic Rounds", "Shockburst Rounds", behaviour=False)
+    assert renames10.names("Shockburst Shards") == {"Shockburst Shards"}
+    assert renames10.names("Shockburst Shards", behaviour=False) == {"Shockburst Shards", "Galvanic Shards"}
+    assert renames10.behaviour_changed("galvanic rounds")["line"] == 925
+    assert renames10.behaviour_changed("Overcharge") is None and renames10.behaviour_changed("Fireball") is None
+    # the Shockburst pulse / Electrocute model stays on its 0.5 name: it doesn't fire for 1.0's Galvanic Rounds
+    assert "Shockburst Rounds" in models.SHOCK_SETS
+    assert not any(renames10.same(key, "Galvanic Rounds") for key in models.SHOCK_SETS)
+    # numbers-only renames still merge (their numbers come from the 1.0 data)
+    assert renames10.same("Projected Mirage", "Mirage Archer")
+    rows = renames10.entries()
+    assert all(row.get("behaviour") in (None, "changed", "numbers") for row in rows)
+    assert all(row.get("why") for row in rows if row.get("behaviour"))
+    assert {r["old"] for r in rows if r.get("behaviour") == "changed"} >= {
+        "Galvanic Shards", "Shockburst Rounds", "Ambush", "Blind I", "Blind II", "Thrill of the Kill", "Inhibitor"}

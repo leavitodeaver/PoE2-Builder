@@ -6,6 +6,11 @@ Every lane that keys a table on a skill / support / unique / node / base name ma
     renames10.names("Ambush")                               # {"Ambush", "Find Weakness"}
     renames10.current("Mirage Archer")                      # "Projected Mirage" under 1.0 rules, the 0.5 name under POE2_RULES=0.5
 Lookups ignore case and a trailing " Support". Unknown names come back as themselves.
+
+same() / names() are for tables keyed by what a gem DOES, so a rename the table flags `behaviour: changed` (the crossbow
+pair, Ambush, Blind I / II, Thrill of the Kill, the reworked uniques, ...; AUDIT65 A65-7) is NOT merged: a behaviour table
+must not carry a 0.5 model to such a row, the owning lane re-models it from the 1.0 line. Gem identity (imports, offers,
+exclusion lists) passes behaviour=False. new_name() / old_name() / current() are always identity.
 """
 from __future__ import annotations
 
@@ -63,18 +68,36 @@ def old_name(new: str) -> str | None:
     return _maps()[1].get(_key(new))
 
 
-def names(name: str) -> set[str]:
-    """The name with its other-patch twin (old and new), as written in the table; just {name} if never renamed."""
+@lru_cache(maxsize=1)
+def _changed() -> frozenset[str]:
+    return frozenset(k for row in entries() if row.get("behaviour") == "changed"
+                     for k in (_key(row["old"]), _key(row["new"])))
+
+
+def behaviour_changed(name: str) -> dict | None:
+    """The rename row if `name` (either side) is a rename flagged behaviour: changed, else None."""
+    key = _key(name)
+    if key not in _changed():
+        return None
+    return next(row for row in entries() if key in (_key(row["old"]), _key(row["new"])))
+
+
+def names(name: str, behaviour: bool = True) -> set[str]:
+    """The name with its other-patch twin (old and new), as written in the table; just {name} if never renamed, and
+    (behaviour=True, the default) if the rename changed what it does. behaviour=False: gem identity (imports)."""
     out = {name}
+    if behaviour and _key(name) in _changed():
+        return out
     for other in (new_name(name), old_name(name)):
         if other:
             out.add(other)
     return out
 
 
-def same(a: str, b: str) -> bool:
-    """True if a and b name the same thing in 0.5 or 1.0 (case-insensitive)."""
-    keys = {_key(n) for n in names(b)}
+def same(a: str, b: str, behaviour: bool = True) -> bool:
+    """True if a and b name the same thing in 0.5 or 1.0 (case-insensitive). behaviour=True (the default): a rename
+    flagged behaviour: changed is not the same thing; behaviour=False: gem identity (imports)."""
+    keys = {_key(n) for n in names(b, behaviour)}
     return _key(a) in keys
 
 
