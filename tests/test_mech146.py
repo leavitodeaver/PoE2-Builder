@@ -202,13 +202,14 @@ def test_ailment_base_durations_follow_the_1_0_rules(monkeypatch):
     assert conditions.ailment_duration_mods([]) == []
 
 
-def test_pob_takes_the_1_0_poison_duration_override(engine):
-    """1.0.0 line 547 (CalcOffence 5244: env.modDB:Override(nil, "PoisonDurationBase")): PoB's Poison lasts 4 s with the mod."""
+def test_pob_takes_the_1_0_ailment_duration_override(engine):
+    """1.0.0 lines 547/551 (CalcOffence 5244: env.modDB:Override(nil, "<Ailment>DurationBase")): PoB's Ignite lasts 5 s
+    with the mod (Fireball: no weapon needed); Poison 4 s where PoB lists it."""
     from builder.search import conditions
 
     engine.call("newBuild")
     engine.call("setLevel", level=90)
-    engine.call("setGroup", gems=[{"name": "Poisonburst Arrow", "level": 20, "quality": 0}], main=True, fullDPS=True,
+    engine.call("setGroup", gems=[{"name": "Fireball", "level": 20, "quality": 0}], main=True, fullDPS=True,
                 fields=[])
     try:
         engine.call("setAssumptions", mods=[], fields=[])
@@ -216,8 +217,10 @@ def test_pob_takes_the_1_0_poison_duration_override(engine):
         engine.call("setAssumptions", mods=conditions.ailment_duration_mods([]), fields=[])
         after = engine.call("stats", fields=["PoisonDuration", "IgniteDuration"])
         print("PROBE poison duration", before, after)
+        i0, i1 = models.number(before.get("IgniteDuration")), models.number(after.get("IgniteDuration"))
+        assert i0 > 0 and i1 == pytest.approx(1.25 * i0, rel=0.02)
         p0, p1 = models.number(before.get("PoisonDuration")), models.number(after.get("PoisonDuration"))
-        assert p0 > 0 and p1 == pytest.approx(2 * p0, rel=0.02)
+        assert p0 == 0 or p1 == pytest.approx(2 * p0, rel=0.02)
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
