@@ -17520,6 +17520,9 @@ class Conditions:
         # (MECH76: MECHB30's Shattering Roar, routed) the Skeletal Brutes' Intimidate, one more Intimidated source
         roar = self.shattering_roar(texts) if any(SKELETAL_BRUTE in n for n in names) else None
         intimidated = [roar] if roar and roar[0] > 0 else []
+        # (R10 MECHAB1, 1.0.0 line 1715: Ice-Armoured minions count as Frozen; FOR MECH-B2's Shattering Roar burst)
+        self.build.ice_armour_frozen = (mecha2.ice_armour_frozen(*self._minion_inputs())
+                                        if any(mecha2.FROST_MAGE in n for n in names) else (0.0, 0.0, ""))
         if HER_DECLARATION in names:  # (MECH83: on each Presence entry, her_declaration)
             # (MECHC65: every gem PoB knows behind the socketable ones: build 1's Virtuous Barrier is a Gemling
             # ascendancy gem and its Her Declaration a granted support, both missing from ctx.gems, so no Persistent

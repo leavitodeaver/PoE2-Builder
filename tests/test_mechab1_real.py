@@ -159,3 +159,15 @@ def test_parried_duration_reads_pobs_base_and_the_parry_skills_more_duration(eng
     seconds, how = mecha2.parried_seconds(build)
     build.call("setAssumptions", mods=[], fields=[])
     assert seconds["Parry"] == pytest.approx(3.0), (seconds, how)
+
+
+def test_ice_armour_reads_a_real_frost_mage_builds_minions(engine):
+    """1.0.0 line 1715 (mecha2.ice_armour_frozen on conditions' _minion_inputs): the real Frost Mage skill is found."""
+    from builder.search import conditions, mecha2
+
+    build = _build(engine, "Skeletal Frost Mage", "Lich")
+    cond = conditions.Conditions(build, "Skeletal Frost Mage")
+    found, main, stats = cond._minion_inputs()
+    assert any(mecha2.FROST_MAGE in s.name and s.summon for s in found), [s.name for s in found]
+    casts, up, how = mecha2.ice_armour_frozen(found, main, stats)
+    assert 0 < casts <= 1 / mecha2.ICE_ARMOUR_CAST and 0 < up <= 1, how

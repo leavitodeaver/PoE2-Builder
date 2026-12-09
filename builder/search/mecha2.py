@@ -438,3 +438,49 @@ def parried_seconds(build) -> tuple[dict[str, float], str]:
         out[name] = base * more
         parts.append(f"{name} {base:g} s" + (f" x{more:.2f} (its more Duration, 1.0.0 line 1713)" if more != 1.0 else ""))
     return out, "Parried lasts " + "; ".join(parts) if parts else ""
+
+
+# Skeletal Frost Mages' Ice Armour (1.0.0 line 1715; the manager 08 Dec 23:06, RESEARCH101 R101-66): "Fixed a bug where
+# the Ice Armour buff applied by Skeletal Frost Mages was not causing effected targets to be treated as Frozen for other
+# effects". Who it reaches (checked: ActiveSkills apply_rimeshield, game 26650308: "apply Ice Armour to Minions in an
+# area ... counting as Frozen for other effects"): your Minions only, never the boss or you. So the player's own "while
+# Frozen" lines (the unique mods PhysicalDamageWhileFrozenUnique___1 / LifeRegenerationWhileFrozenUnique__1 /
+# HandWrapsUniqueMutatedVaalFreezeDuration, the passive oracle_beast_corruption7: every Mods / PassiveSkills /
+# GrantedEffectStatSets / SoulCoreStats row with a while-Frozen stat on its holder, checked) never meet it, and no minion
+# stat reads its own Frozen (checked: the Stats ids holding "frozen" / "freeze" with minion / self / ally / while: only
+# minion_chance_to_freeze_%, the minions freezing others). What reads a Frozen ally: Shattering Roar (the Skeletal
+# Brutes' Command: it Consumes Freeze and bursts 2.4 m around each Frozen target, R101-66 MEDIUM-HIGH) - MECH-B2's, on
+# r10-mechb2: FOR the MECH-B2 successor. This part publishes how often an Ice-Armoured (so Frozen) minion is there to be
+# consumed: build.ice_armour_frozen = (Ice Armour casts a second, the share of the fight an armour is up, how). The rate
+# is a Command press each time its cooldown is up (a play strategy under the button cap, as models.shattering_roar's),
+# over the Frost Mages' Cooldown Recovery, the 1 s cast a floor; 1.0's 6 s cooldown and 4 s duration (R101-66, from
+# poe2db 1.0: provisional, a re-check line; 0.5's 12 s cooldown, models.COMMANDS). Presses lost while every Frost Mage
+# is fallen are taken off as shattering_roar does. Under 0.5 it isn't Frozen: none. Whether consuming the Freeze ends the
+# armour (R101-66: UNVERIFIED, reading yes) and whether the armoured minion stands within 2.4 m of the boss are the
+# successor's.
+FROST_MAGE = "Skeletal Frost Mage"
+ICE_ARMOUR_COOLDOWN_10, ICE_ARMOUR_SECONDS_10, ICE_ARMOUR_CAST = 6.0, 4.0, 1.0
+
+
+def ice_armour_frozen(skills: list, main, stats: dict) -> tuple[float, float, str]:
+    """(Ice Armour casts a second, share of the fight an Ice-Armoured minion counts as Frozen, how) under 1.0 (see the
+    note above); (0, 0, why) without Frost Mages or under 0.5."""
+    if not rules10.on():
+        return 0.0, 0.0, "Ice Armour doesn't count as Frozen before 1.0"
+    mage = next((s for s in skills if FROST_MAGE in s.name and s.summon), None)
+    mages = number(mage.summon.get("limit")) if mage else 0.0
+    if mages <= 0:
+        return 0.0, 0.0, "no Skeletal Frost Mages kept up, so no Ice Armour"
+    every = max(ICE_ARMOUR_COOLDOWN_10 / (mage.cooldown_recovery or 1.0), ICE_ARMOUR_CAST)
+    fallen, _, fall_how = models.fallen_skeletons(skills, main, stats)
+    bones = sum(number(s.summon.get("limit")) for s in skills if s.summon and s.summon.get("persistent")
+                and not number(s.summon.get("duration")) and models.is_skeleton(s))
+    down = (fallen / bones) ** mages if bones > 0 and fallen > 0 else 0.0
+    casts = (1.0 - down) / every
+    up = min(1.0, casts * ICE_ARMOUR_SECONDS_10)
+    return casts, up, (f"Ice Armour (your Skeletal Frost Mages' Command: one press every {every:.3g} s, its 1.0 "
+                       f"{ICE_ARMOUR_COOLDOWN_10:g} s cooldown over your Cooldown Recovery, provisional) armours your "
+                       f"minions for {ICE_ARMOUR_SECONDS_10:g} s, and they count as Frozen meanwhile (1.0.0 line 1715): "
+                       f"{casts:.3f} casts a second, up {up:.0%} of the fight"
+                       + (f", {down:.1%} of presses lost to every Frost Mage being fallen ({fall_how})" if down > 0
+                          else ""))

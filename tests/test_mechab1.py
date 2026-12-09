@@ -289,3 +289,19 @@ def test_parried_seconds_take_the_skills_more_duration_under_10_only(monkeypatch
     assert long.box > short.box and "3.6 s" in long.how
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mecha2.parried_seconds(fake)[0] == {"Parry": pytest.approx(2.4)}
+
+
+def test_ice_armour_frozen_minions_on_the_commands_10_cooldown_and_none_under_05(monkeypatch):
+    """1.0.0 line 1715 (mecha2.ice_armour_frozen): a press per 6 s over the Cooldown Recovery, 4 s armour each."""
+    from builder.search import mecha2, models
+
+    mages = models.Skill("Skeletal Frost Mage Minion", group=3, cooldown_recovery=1.0,
+                         summon={"limit": 2, "persistent": True, "undead": True, "skeleton": True, "reviveBase": 12})
+    spark = models.Skill("Spark", group=1, spell=True)
+    casts, up, how = mecha2.ice_armour_frozen([mages, spark], spark, {"Speed": 1.0})
+    assert casts == pytest.approx(1 / 6) and up == pytest.approx(4 / 6) and "1715" in how
+    fast = models.Skill("Skeletal Frost Mage Minion", group=3, cooldown_recovery=2.0, summon=mages.summon)
+    assert mecha2.ice_armour_frozen([fast, spark], spark, {"Speed": 1.0})[1] == pytest.approx(1.0)
+    assert mecha2.ice_armour_frozen([spark], spark, {"Speed": 1.0})[:2] == (0.0, 0.0)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mecha2.ice_armour_frozen([mages, spark], spark, {"Speed": 1.0})[:2] == (0.0, 0.0)
