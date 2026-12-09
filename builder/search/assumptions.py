@@ -9841,8 +9841,10 @@ class Assumptions:
             from builder.search import bosses as mc_bosses
 
             mc_types = set(skill_types_of(build.ctx, main.name))
+            mc_area = (models.number(build.call("stats", fields=["AreaOfEffectRadius"]).get("AreaOfEffectRadius")) / 10
+                       if "Melee" in mc_types and ("Nova" in mc_types or main.name in models.MELEE_AROUND_YOU) else 0.0)
             mc_mods, mc_notes = models.melee_catch_up(main, mc_types, stats, [e["text"] for e in source_lines],
-                                                      mc_bosses.held_boss(build), forbidden)
+                                                      mc_bosses.held_boss(build), forbidden, mc_area)
             hand_mods, hand_notes = hand_mods + mc_mods, hand_notes + mc_notes
         catalysing_groups: set[int] = set()
         if any(s.name == models.CATALYSING_DISCHARGE and s.group is not None for s in found):
