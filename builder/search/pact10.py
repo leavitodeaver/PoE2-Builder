@@ -88,7 +88,7 @@ def pact_10(texts: list[str], max_mana: float, regen: float, cost: float, casts:
                            f"maximum Mana a cast" if on else "off: its extra cost outweighs its Fire"),
                  "basis": (f"{case} (PoB's {regen:,.1f} Mana regenerated a second against {cost:,.1f} cost + "
                            f"{casts:.2f} casts x {PACT_COST_OF_MAX:.1%} of {max_mana:,.0f} maximum Mana; High Mana read "
-                           f"at {HIGH_MANA:.0%}, LOW). Numbers: poe2db 1.0, provisional. On / off chosen by share paid x "
+                           f"at {HIGH_MANA:.0%}, LOW: the manager's 8 Dec ruling until RESEARCH101). Numbers: poe2db 1.0, provisional. On / off chosen by share paid x "
                            f"(1 + Fire): on {paid_on:.0%} x {1 + fire / 100:.3f}, off {paid_off:.0%}. Plus the node's "
                            f"{PACT_NODE_FIRE:g}% of Damage as extra Fire (1.0.0 line 753)"),
                  "confidence": "MEDIUM (provisional numbers; High Mana LOW)",

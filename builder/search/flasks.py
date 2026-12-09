@@ -173,6 +173,9 @@ class Charges:
     granted_life: float = 0.0
     granted_charm: float = 0.0
     granted_how: str = ""
+    # (MECHC103, R10; the manager's 8 Dec ruling) 1.0 Bounty's flat charges a second to each Life / Mana flask and charm,
+    # NOT raised by "increased Charges gained" (the lower reading, the headline until RESEARCH101 (t)): bounty_charges
+    bounty: float = 0.0
     bloom_how: str = ""  # (MECHC61: BLOOM_REMNANTS' note) the Remnant multiplier and supports on the Bloom rate
     # (MECHC66, R63-5: STOCK's note) the boss fight's length in seconds the starting stock is spread over (0: no stock
     # read, the "starts empty" reading), and how it was found
@@ -947,7 +950,7 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
     kills = kill_charges(gain) if gain.add_kills > 0 or gain.corpse_kills > 0 else 0.0
     if info.get("kind") == "Charm":
         generated, inc, granted = ((gain.charm + info.get("gainBase", 0) + bloom_charges(gain, "Charm") + kills)
-                                   * gain.charm_gain_more, gain.charm_gain_inc, gain.granted_charm)
+                                   * gain.charm_gain_more, gain.charm_gain_inc, gain.granted_charm + gain.bounty)
     else:
         specific = (gain.life_flask + gain.gorge_life if pool == "Life" else gain.mana_flask + gain.gorge_mana
                     if pool == "Mana" else 0.0)
@@ -956,7 +959,7 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
         on_crit = min(gain.flask_on_crit, 100) / 100 * gain.crit_rate
         generated, inc = (gain.flask + specific + on_crit + info.get("gainBase", 0) + bloom_charges(gain, pool) + kills,
                           gain.flask_gain_inc)
-        granted = gain.granted_life if pool == "Life" else 0.0
+        granted = (gain.granted_life if pool == "Life" else 0.0) + (gain.bounty if pool in ("Life", "Mana") else 0.0)
         if pool == "Life" and gain.spent_charges > 0:  # (MECHC86: SPENT_LIFE_CHARGES' note) the surplus over the buff's need
             scaled = gain.spent_charges * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
             granted += max(0.0, scaled - gain.spent_need)
@@ -2684,9 +2687,9 @@ def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
 # charges from a killing blow) gives charges from no kill, and neither did this tool's 0.5 path read Bounty (an UNDERCOUNT
 # under 0.5 rules too, left as it was: the kill charges' "more" isn't applied; named). Under 1.0, with Bounty (any of its
 # names) on the main skill's group: the boss preset's adds killed a second (Charges.add_kills, the build's own kill rate,
-# taken as killed by the main skill: MEDIUM) x 15 Life Flask, Mana Flask and charm charges, as generated charges (scaled by
-# "increased Flask / Charm Charges gained" as kill_charges' are: UNVERIFIED whether flat gains are; the higher reading,
-# named). A lone boss leaves no adds: 0 (no flat rate). The charges of a kill in the fight's last 4 s are counted too
+# taken as killed by the main skill: MEDIUM) x 15 Life Flask, Mana Flask and charm charges, granted flat: NOT raised by
+# "increased Flask / Charm Charges gained" (the manager's 8 Dec ruling: the LOWER reading is the headline while it's
+# unsettled, RESEARCH101 (t); the raised reading is a labelled row in the note). A lone boss leaves no adds: 0 (no flat rate). The charges of a kill in the fight's last 4 s are counted too
 # (a rate over the fight: a small overcount, named).
 BOUNTY_10_NAMES = ("Bounty", "Bounty I", "Bounty II")
 BOUNTY_10_CHARGES = 5.0 + 10.0  # (1.0.0 line 1191: 5 on the kill, 10 four seconds after)
@@ -2705,11 +2708,14 @@ def bounty_charges(build, gain: "Charges") -> "Charges":
     if not any(n.get("name") in BOUNTY_10_NAMES and n.get("enabled", True) for n in (group or {}).get("gems") or []):
         return gain
     each = gain.add_kills * BOUNTY_10_CHARGES
-    return replace(gain, gorge_life=gain.gorge_life + each, gorge_mana=gain.gorge_mana + each, charm=gain.charm + each,
+    raised = 1 + gain.flask_gain_inc / 100
+    return replace(gain, bounty=gain.bounty + each,
                    corpse_how="; ".join(p for p in (gain.corpse_how, (
                        f"Bounty (1.0): {gain.add_kills:.3f} add kills a second by the supported main skill x "
                        f"{BOUNTY_10_CHARGES:g} Life Flask, Mana Flask and Charm charges (5 on the kill, 10 four seconds "
-                       f"after; MEDIUM)")) if p))
+                       f"after; MEDIUM) = {each:.3f} a second each, not raised by increased Charges gained (the lower "
+                       f"reading, the headline until RESEARCH101 (t)); raised (the other reading, row only): "
+                       f"{each * raised:.3f} a flask at your {gain.flask_gain_inc:g}% increased Flask Charges gained")) if p))
 
 
 # (MECHC103, R10, 1.0.0 line 828) the new keystone Trarthan Ingenuity: "You can use Grenade Skills with any Main Hand

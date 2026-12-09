@@ -5047,7 +5047,9 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
                    "basis": ("1.0.0 lines 1289-1290; PoB's 0.5 reading (" + ", ".join(
                        f"{MYSTICISM_INC_05[g]:g}% increased" for g in have) + " Spell Damage on Full Energy Shield) "
                              "replaced; the Full Energy Shield share counts the converted costs (recovery.mysticism_share)"),
-                   "confidence": "MEDIUM", "play": "Stay on full Energy Shield: each spell's cost comes off it"}]
+                   "confidence": ("MEDIUM; an Energy Shield cost taken as NOT stopping Energy Shield Recharge "
+                                  "(UNVERIFIED, the manager's 8 Dec ruling until RESEARCH101 answers)"),
+                   "play": "Stay on full Energy Shield: each spell's cost comes off it"}]
 
 
 # (MECHC103, R10, 1.0.0 lines 280-283) Lifesprig reworked: "No longer has Leeches 1% of maximum Life when you Cast a
@@ -5078,7 +5080,7 @@ def lifesprig_10(lifesprigs: int, casts: float) -> tuple[float, str]:
     if regen <= 0:
         return 0.0, "Lifesprig (1.0): its Leech on cast gone, its Life Regeneration needs a spell used recently: none cast"
     return regen, (f"Lifesprig (1.0): {LIFESPRIG_REGEN_10:g} Life Regeneration a second (the (5-10) roll's low end; "
-                   f"10 at the top) while you've used a spell recently ({share:.0%} of the fight at {casts:.2f} casts/s), "
+                   f"10 at the top; UNVERIFIED, the manager's 8 Dec ruling until RESEARCH101 answers) while you've used a spell recently ({share:.0%} of the fight at {casts:.2f} casts/s), "
                    f"its 0.5 Leech of 1% of maximum Life a cast gone")
 
 
@@ -5120,5 +5122,6 @@ def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[di
     return mods, [{"label": "Indomitable Will (1.0)*", "value": f"{moved}: from Energy Shield ({es:,.0f}) to Mana "
                    f"({mana:,.0f})", "basis": ("1.0.0 line 831; PoB's ES-to-threshold lines moved to Mana. 'Stun "
                                                "Threshold is based on N% of Energy Shield instead of Life' not moved "
-                                               "(UNVERIFIED whether the keystone counts it)"),
+                                               "(UNVERIFIED whether the keystone counts it; the manager's 8 Dec "
+                                               "ruling until RESEARCH101 answers)"),
                    "confidence": "MEDIUM", "play": ""}]
