@@ -243,3 +243,19 @@ def test_magma_barrier_imbues_in_4_s_and_cooldown_recovery_shortens_it_in_1_0(ru
 def test_magma_barrier_05_charge_up_kept(rules05):
     from builder.search import conditions
     assert conditions.magma_barrier_rate({"_raised_share": 1.0}, 0.5)[0] == pytest.approx(1 / (8.0 + 2.0))
+
+
+def test_ailiths_chimes_grants_a_power_charge_each_combo_expend_in_1_0(rules10):
+    """1.0.0 line 1168: a Power Charge when expending Combo (was 25% a Combo expended)."""
+    from builder.search import conditions
+    ailith = next(t for t, n in conditions.POWER_SUPPORT_TEXT.items() if n == conditions.AILITH)
+    on = {"Speed": 2.0, "HitChance": 100, "_combo_on_use": (6.0, "6 Combo"),
+          "_power_supports": {conditions.AILITH: "on the main skill"}}
+    rate, how = conditions._charge_rate(ailith, "Power", on)
+    assert rate == pytest.approx(2.0) and "1.0.0 line 1168" in how
+    assert conditions._charge_rate(ailith, "Power", {**on, "_combo_on_use": (0.0, "")})[0] == 0.0
+
+
+def test_ailiths_chimes_05_kept(rules05):
+    assert r10_mechc2.ailith_charges(4.0, 2.0, 0.25)[0] == pytest.approx(2.0)
+    assert r10_mechc2.ailith_charges(6.0, 2.0, 0.25)[0] == pytest.approx(3.0)

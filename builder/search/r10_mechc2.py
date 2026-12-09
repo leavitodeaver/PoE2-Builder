@@ -291,3 +291,18 @@ def magma_charge_up(stats: dict, old: float) -> tuple[float, str]:
     if cdr and cdr > 0:
         return base / cdr, f" ({base:g} s / its Cooldown Recovery x{cdr:.2f}{src})"
     return base, f" ({base:g} s{src}; its Cooldown Recovery not read)"
+
+
+# ---- Ailith's Chimes -----------------------------------------------------------------------------------------------------
+# 1.0.0 line 1168: "Ailith's Chimes: Now grants a Power Charge when expending Combo (previously 25% Surpassing Chance per
+# Combo expended)." conditions.power_support_rate read 0.25 x the Combo the main skill expends a use x its uses a second
+# (MECHC54). Under 1.0: one Power Charge each use that expends Combo (the main skill's uses a second when it expends any
+# Combo a use), whatever the amount: an UNDERCOUNT below 4 Combo a use, an OVERCOUNT above it.
+def ailith_charges(combo: float, uses: float, chance: float) -> tuple[float, str]:
+    """(Power Charges a second, how) from Ailith's Chimes on the main skill: `combo` Combo it expends a use, `uses` uses
+    a second; `chance` 0.5's per-Combo chance."""
+    if rules10.on():
+        rate = uses if combo > 0 else 0.0
+        return rate, (f"1.0: a Power Charge each use that expends Combo (1.0.0 line 1168; {combo:g} Combo a use) x "
+                      f"{uses:.2f} uses/s")
+    return chance * combo * uses, f"{chance:.0%} a Combo expended x {combo:g} Combo a use x {uses:.2f} uses/s"

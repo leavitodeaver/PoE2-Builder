@@ -66,9 +66,10 @@ def test_power_charge_per_mana_spent_and_per_infusion_consumed():
     assert conditions._charge_rate(text, "Power", fed)[0] == pytest.approx(0.5)
 
 
-def test_the_two_lineage_supports_gain_where_they_work():
+def test_the_two_lineage_supports_gain_where_they_work(monkeypatch):
     """Their descriptions are PoB's own; Ailith's Chimes: 25% a Combo the main skill expends; Guatelitzi's Ablation: one
     every 4 s while a supported Offering is up."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: Ailith's Chimes' 0.5 25% a Combo; 1.0's in test_r10_mechc2)
     import re
     from pathlib import Path
 
@@ -103,9 +104,10 @@ def test_mist_raven_culls_at_the_builds_kills_and_lingering_illusion_at_the_user
     assert rate == pytest.approx(0.352) and "5 s" in how and "the user" in how
 
 
-def test_probe_ailith_and_guatelitzi_reach_the_power_charge_model(engine):
+def test_probe_ailith_and_guatelitzi_reach_the_power_charge_model(engine, monkeypatch):
     """Real PoB: Ailith's Chimes on a Tempest Bell main skill and Guatelitzi's Ablation on a Pain Offering group reach
     the Power Charge basis through their description lines, at their own events (before: one per 4 s each)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: Ailith's Chimes' 0.5 25% a Combo; 1.0's in test_r10_mechc2)
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search

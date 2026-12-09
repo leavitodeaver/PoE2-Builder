@@ -1673,9 +1673,9 @@ def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
     if name == AILITH:
         combo, how = stats.get("_combo_on_use") or (0.0, "")
         uses = number(stats.get("Speed")) * _main_share(stats)
-        rate = AILITH_CHANCE * number(combo) * uses
-        return rate, (f"{AILITH}: {AILITH_CHANCE:.0%} a Combo expended x {number(combo):g} Combo a use "
-                      f"({how or 'the main skill spends no Combo as read'}) x {uses:.2f} uses/s")
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1168, one a Combo expend)
+        rate, rate_how = r10_mechc2.ailith_charges(number(combo), uses, AILITH_CHANCE)
+        return rate, f"{AILITH}: {rate_how} ({how or 'the main skill spends no Combo as read'})"
     return 1 / GUATELITZI_EVERY, (f"{GUATELITZI}: one every {GUATELITZI_EVERY:g} s while its Offering's spikes persist "
                                   f"({where}; taken as kept up, as PoB counts the Offering's buff, MEDIUM)")
 
