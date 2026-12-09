@@ -1,4 +1,6 @@
 """COVU5 (the affix / unique coverage lane after COVU4, 5 Dec 2026): pure tests for its models and ledger entries (no PoB)."""
+import pytest
+
 from builder.search import assumptions, models
 
 
@@ -202,3 +204,48 @@ def test_cone_set_model():
     assert mods[0]["value"] == 50.0
     assert models.cone_set_model(models.Skill.of({"name": "Spark", "group": 1}), 3.0) == ([], [])
     assert models.cone_set_model(main, 3.0, "", {models.CONE_SET_ENTRY}) == ([], [])
+
+
+def test_cov76_verisium_alt_quality_adds_to_its_infusions_a_cast():
+    """COV76 wires COVU5's hook: Powered by Verisium's alternate quality (20% at 20) adds 0.2 Infusions a cast."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+
+    class B(SimpleNamespace):
+        def call(self, name, **_):
+            return {"skills": [{"name": assumptions.VERISIUM, "levelStats": {
+                assumptions.VERISIUM_COUNT_STAT: 4, models.VERISIUM_ALT_EXTRA: self.alt}}]}
+
+    plain = assumptions.verisium_infusions(B(alt=0, ward_sustain={assumptions.VERISIUM: (0.2, 0.1, 155)}))[0]
+    alt, how, _ = assumptions.verisium_infusions(B(alt=20, ward_sustain={assumptions.VERISIUM: (0.2, 0.1, 155)}))
+    assert plain == pytest.approx(0.4) and alt == pytest.approx(0.42) and "4.2 a cast" in how
+
+
+def test_cov76_toxic_domain_linger_lengthens_the_bloom_share():
+    """COV76 wires COVU5's hook: Toxic Domain's alternate-quality linger (2 s) holds a cooldown-bound Bloom's effects
+    on you for duration + linger: one Bloom every 10 s lasting 4 s, 40% -> 60%."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions
+    from builder.search.assumptions import Assumptions
+
+    class B(SimpleNamespace):
+        def groups(self):
+            return [{"index": 2, "enabled": True, "gems": [{"name": assumptions.TOXIC_DOMAIN}],
+                     "skills": [{"name": assumptions.TOXIC_DOMAIN}]}]
+
+        def call(self, name, **_):
+            if name == "useRates":
+                return {"rates": [{"index": 2, "name": assumptions.TOXIC_DOMAIN, "cooldown": 10.0, "duration": 4.0,
+                                   "speed": 1.0}]}
+            return {"skills": [{"name": "Toxic Domain", "levelStats": {models.TOXIC_LINGER_STAT: self.linger}}]}
+
+    def share(linger):
+        a = Assumptions.__new__(Assumptions)
+        a.build = B(linger=linger)
+        return a.bloom_share(None)
+
+    assert share(0)[0] == pytest.approx(0.4)
+    got, how = share(2000)
+    assert got == pytest.approx(0.6) and "2 s linger" in how

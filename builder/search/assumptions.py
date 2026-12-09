@@ -538,6 +538,8 @@ def verisium_infusions(build) -> tuple[float, str, float]:
     level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[VERISIUM])["skills"]
                   if r.get("name") == VERISIUM and r.get("levelStats")), {})
     count = number(level.get(VERISIUM_COUNT_STAT)) or 1.0
+    # (COV76, COVU5's hook: Advanced Thaumaturgy's "N% chance to gain an additional Infusion", models.verisium_alt_extra)
+    count += models.verisium_alt_extra(level)
     inc = number(level.get(VERISIUM_DURATION_STAT))
     return count * number(row[1]), (f"{count:g} a cast x {number(row[1]):.3f} casts/s its Runic Ward pays for "
                                     f"(of {number(row[0]):.3f} planned)"
@@ -12657,6 +12659,8 @@ class Assumptions:
             more = 1 + max(0.0, number((skill.get("supportStats") or {}).get(models.OLROTH_EMPOWERS)))
             olroth = f" x {more:g} (Olroth's Conviction)" if more > 1 else ""
             own_keep = number((skill.get("supportStats") or {}).get(models.EMPOWER_KEEP_STAT))
+            # (COV76, COVU5's hook) the Empowering skill's own alternate quality (Arctic Howl's), models.own_empower_keep
+            own_keep += models.own_empower_keep(build, name)
             keep = (models.keep_factor(keep_all + own_keep) if keep_main else 1.0)  # (not in PoB's count)
             keep_pob = models.keep_factor(keep_all + own_keep) / models.keep_factor(keep_all) if keep_main else 1.0
             if keep > 1.0:
@@ -15020,14 +15024,18 @@ class Assumptions:
             counted = seen * max(0.0, 1 + less / 100) if less < 0 else seen
             power = min(counted, recovery.FORTIFY_POWER_CAP)
             uses = group_uses(build, recovery.FORTIFYING_CRY) or (0.0, "not in an enabled group")
-            amount = per * (power // recovery.FORTIFY_POWER_STEP)
+            # (COV76, COVU5's hook) Advanced Thaumaturgy's "N% more Guard gained" (models.fortify_guard_more)
+            more = models.fortify_guard_more(found)
+            amount = per * (power // recovery.FORTIFY_POWER_STEP) * more
             echo = f" (Echoing Cry's {-less:g}% less Power: {seen:g} -> {counted:g})" if less < 0 else ""
             out.append(recovery.event_guard(
                 recovery.FORTIFYING_CRY, amount, uses[0], recovery.FORTIFY_SECONDS, texts, guard_pool,
                 f"{per:g} Guard for every 5 enemy Power (the gem's level), the {seen:g} Power the build counts{echo}, up "
-                f"to {recovery.FORTIFY_POWER_CAP}: {amount:g} (whole steps of 5, RESEARCH34 R34-2, MEDIUM"
-                + (f"; row, unrounded: {per * power / recovery.FORTIFY_POWER_STEP:g}"
-                   if abs(per * power / recovery.FORTIFY_POWER_STEP - amount) > 1e-9 else "")
+                f"to {recovery.FORTIFY_POWER_CAP}"
+                + (f", x {more:g} (its alternate quality's more Guard)" if more != 1 else "")
+                + f": {amount:g} (whole steps of 5, RESEARCH34 R34-2, MEDIUM"
+                + (f"; row, unrounded: {per * more * power / recovery.FORTIFY_POWER_STEP:g}"
+                   if abs(per * more * power / recovery.FORTIFY_POWER_STEP - amount) > 1e-9 else "")
                 + f"); used {uses[1]}", True, expiry))
         groups = build.groups() if hasattr(build, "groups") else []
         main_group = next((g for g in groups if g.get("main")), None)
@@ -18637,15 +18645,19 @@ class Assumptions:
         rows = build.call("useRates", indices=[g["index"] for g in groups], actives=actives)["rates"]
         best, how = 0.0, "no Bloom placed"
         choices = models.press_choices(build)
+        linger = models.toxic_linger_seconds(build)  # (COV76, COVU5's hook: Advanced Thaumaturgy's linger on you)
         for row in rows:
             duration = number(row.get("duration"))
+            duration += linger if duration > 0 else 0.0
             if main is not None and row.get("index") == main.group:
                 uses, why = number(row.get("speed")), "the main skill"
             else:
                 uses, why, _ = conditions_mod.skill_use_rate(row, choices)
             share = min(1.0, uses * duration) if duration > 0 else (1.0 if uses > 0 else 0.0)
             if share >= best:
-                best, how = share, f"a Bloom placed {uses:.3f}/s ({why}) lasting {duration:.1f} s: inside {share:.0%}"
+                best, how = share, (f"a Bloom placed {uses:.3f}/s ({why}) lasting {duration:.1f} s"
+                                    + (f" (with its {linger:g} s linger, its alternate quality)" if linger else "")
+                                    + f": inside {share:.0%}")
         return best, how
 
     def toxic_domain_cost(self, main) -> tuple[list[dict], list[dict]]:

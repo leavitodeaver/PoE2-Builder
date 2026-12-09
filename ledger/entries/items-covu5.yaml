@@ -55,7 +55,6 @@
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:5118"]
   status: proposed
 
-# (pending_hook: waits the HOOKS.md line in MECH-C's assumptions.verisium_infusions)
 - id: model-covu5-verisium-alt-quality-extra-infusion
   title: "Powered by Verisium, alternate quality (Advanced Thaumaturgy) \"N% chance to gain an additional Infusion\" (models.verisium_alt_extra)"
   kind: model
@@ -66,11 +65,10 @@
   notes: >-
     COVU5 (coverage family 2, claims rule 5). 1 a quality point (PoB other.lua altQualityStats, mapped to nothing); the
     skill text "{0}% chance to gain an additional Infusion" (skill_stat_descriptions.lua 10895): one more Verisium
-    Infusion a cast at that chance, added to MECHC58's count (verisium_infusions). WAITS the hook (HOOKS.md).
+    Infusion a cast at that chance, added to MECHC58's count (verisium_infusions). Wired by COV76 (9 Dec 2026): assumptions.verisium_infusions adds it to the count a cast.
   sources: ["builder/search/models.py (VERISIUM_ALT_EXTRA, verisium_alt_extra)", "builder/search/assumptions.py (verisium_infusions, MECHC58)"]
-  status: pending_hook
+  status: proposed
 
-# (pending_hook: waits the HOOKS.md line in MECHB41's Assumptions.empowered_uses)
 - id: model-covu5-arctic-howl-alt-quality-empower-keep
   title: "Arctic Howl, alternate quality (Advanced Thaumaturgy) \"chance for Empowered Attacks to not count\" on its own Empowerment (models.own_empower_keep)"
   kind: model
@@ -82,12 +80,11 @@
     COVU5 (coverage family 2, claims rule 5). 1 a quality point (PoB act_str.lua 663 altQualityStats, mapped to
     nothing). MECHB41's empowered_uses read the stat from supports only (bridge supportStats), so the Warcry's own
     alternate quality was missed. Read from Arctic Howl's levelStats (alternate-aware) and added to own_keep (Tireless'
-    reading: n / (1 - p)). WAITS the hook (HOOKS.md).
+    reading: n / (1 - p)). Wired by COV76 (9 Dec 2026): Assumptions.empowered_uses adds it to own_keep.
   sources: ["builder/search/models.py (EMPOWER_KEEP_STAT, own_empower_keep)", "builder/search/assumptions.py (empowered_uses, MECHB41)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_str.lua:663", "engine/bridge.lua (activeSkills supportStats: supports only)"]
-  status: pending_hook
+  status: proposed
 
-# (pending_hook: waits the HOOKS.md line in MECH-C's Assumptions.bloom_share)
 - id: model-covu5-toxic-domain-alt-quality-linger
   title: "Toxic Domain, alternate quality (Advanced Thaumaturgy) \"Effects of Toxic Bloom Linger on you for N seconds\" (models.toxic_linger_seconds)"
   kind: model
@@ -98,11 +95,11 @@
   notes: >-
     COVU5 (coverage family 2, claims rule 5). 100 ms a quality point (PoB act_dex.lua 9364 altQualityStats, mapped to
     nothing). The Bloom's effects on you last duration + linger a placement in MECH-C's bloom_share (its +25% Skill
-    costs and Life regeneration). WAITS the hook (HOOKS.md).
+    costs and Life regeneration). Wired by COV76 (9 Dec 2026): Assumptions.bloom_share adds the linger to each Bloom's duration.
   sources: ["builder/search/models.py (TOXIC_LINGER_STAT, toxic_linger_seconds)", "builder/search/assumptions.py (bloom_share, MECHC50)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua:9364",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/Specific_Skill_Stat_Descriptions/toxic_domain_statset_0.lua:180"]
-  status: pending_hook
+  status: proposed
 
 # (pending_hook: waits the HOOKS.md line in conditions' Charge Profusion block)
 - id: model-covu5-cull-the-weak-alt-quality-random-charge
@@ -119,7 +116,6 @@
   sources: ["builder/search/models.py (OWN_RANDOM_CHARGE_STAT, own_random_charges)", "builder/search/conditions.py (CHARGE_PROFUSION, _profusion)"]
   status: pending_hook
 
-# (pending_hook: waits the HOOKS.md line in MECH-C's Assumptions.event_guards)
 - id: model-covu5-fortifying-cry-alt-quality-more-guard
   title: "Fortifying Cry, alternate quality (Advanced Thaumaturgy) \"N% more Guard gained\" (models.fortify_guard_more)"
   kind: model
@@ -129,10 +125,10 @@
   confidence: HIGH
   notes: >-
     COVU5 (coverage family 2, claims rule 5). 1 a quality point (PoB altQualityStats, mapped to nothing); "{0}% more Guard
-    gained". x (1 + N / 100) on the cry's Guard in MECH-C's event_guards. WAITS the hook (HOOKS.md).
+    gained". x (1 + N / 100) on the cry's Guard in MECH-C's event_guards. Wired by COV76 (9 Dec 2026): Assumptions.event_guards multiplies the cry's Guard by it.
   sources: ["builder/search/models.py (FORTIFY_ALT_MORE, fortify_guard_more)", "builder/search/assumptions.py (event_guards)",
             "vendor/PathOfBuilding-PoE2/src/Data/StatDescriptions/skill_stat_descriptions.lua:22191"]
-  status: pending_hook
+  status: proposed
 
 - id: model-covu5-transmutation-alt-quality-ward-efficiency
   title: "Transmutation Explosion, alternate quality (Advanced Thaumaturgy) Runic Ward cost efficiency (models.ward_efficiency_alt)"
