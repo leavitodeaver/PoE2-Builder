@@ -469,6 +469,9 @@ def meta_support_settle_on() -> bool:
 ATTACK_TOTEMS = {"Ancestral Warrior Totem": {"One Hand Mace", "Two Hand Mace"}}
 ATTACK_TOTEM_EXCLUDED = {"Meta", "HasUsageCondition", "Cooldown", "Channel", "Triggered", "Persistent", "UsedByProxy"}
 ATTACK_TOTEM_TRIALS = 3  # Attacks tried for real, the what-if's best first
+# (SEARCH70) totem_round also tries a main Mace Attack socketed in Ancestral Warrior Totem (Gems.attack_totem_proposal);
+# "0" = the old round (only a named totem main gets its Attack)
+ATTACK_TOTEM_PROPOSE_SWITCH = "POE2_SEARCH_ATTACK_TOTEM_PROPOSE"
 
 SCOUT_REAL_SWITCH = "POE2_SEARCH_SCOUT_REAL"
 
@@ -3565,6 +3568,8 @@ class Gems:
             return self.attack_totem_round(group, deadline)
         if len(active) != 1 or active[0] not in self.ctx.gems:
             return False
+        if os.environ.get(ATTACK_TOTEM_PROPOSE_SWITCH, "1") != "0" and self.attack_totem_proposal(group, deadline):
+            return True
         types = set(self.ctx.gems[active[0]]["skillTypes"])
         left, usage = self.budget_left(), self.usage_stats()
         before = build.score
@@ -3652,6 +3657,43 @@ class Gems:
         self.left_out.pop(totem, None)
         self.shortlist = None  # (the group changed: its supports get a full sweep)
         return True
+
+    def attack_totem_proposal(self, group: dict, deadline: float) -> bool:
+        """(SEARCH70; SEARCH69's park item 5) A main Mace Attack that a totem of ATTACK_TOTEMS can use (attack_totem_attacks:
+        PoB's SupportAncestralWarriorTotemPlayer rule and a Mace weapon type) is tried socketed in that totem, the totem
+        leading the group (as totem_round tries a Spell in Spell Totem): the player presses the totem instead of the
+        Attack, so the buttons don't change. Kept only if the build scores higher (the calculated skill chosen again);
+        else the build goes back. The Attack takes one of the totem's sockets (assumed, as for every meta gem): the
+        weakest support goes when all are taken."""
+        build = self.build
+        attack = next(g["name"] for g in group["gems"] if not g["support"])
+        left, usage = self.budget_left(), self.usage_stats()
+        before, snap = build.score, None
+        for totem in ATTACK_TOTEMS:
+            if clock.now() > deadline:
+                break
+            if totem not in self.ctx.gems or not self.ctx.allowed_gem(totem) or attack not in self.attack_totem_attacks(totem):
+                continue
+            level = self.usable_level(totem)
+            if level is None or not self._offered(totem, left, usage):
+                self.left_out[totem] = "not usable here (attributes, level or budget)"
+                continue
+            snap = snap or build.snapshot()
+            gems = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"]]
+            supports = [i for i, g in enumerate(group["gems"]) if g["support"] and g["name"] not in self.required_supports]
+            if len(gems) - 1 >= SUPPORT_SLOTS and supports:
+                del gems[self.weakest_slot(group["index"], [i + 1 for i in supports]) - 1]
+            build.set_group(index=group["index"], gems=[{"name": totem, "level": level, "quality": GEM_QUALITY}, *gems])
+            if self.resolve is not None:
+                self.resolve()
+            self.choose_active_skill()
+            if build.score > before + EPSILON:
+                self.left_out.pop(totem, None)
+                self.shortlist = None  # (the Attack is the totem's now: its supports get a full sweep)
+                return True
+            self.left_out[totem] = f"tried with {attack} socketed in it: the build scored no better"
+            build.restore(snap)
+        return False
 
     def attack_totem_attacks(self, totem: str) -> list[str]:
         """The Attack gems ATTACK_TOTEMS[totem] can hold (attack_totem_round's rule)."""
