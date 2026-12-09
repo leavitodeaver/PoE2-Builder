@@ -18007,6 +18007,16 @@ class Conditions:
                 armour_stats["_sunder_uses"] = hits * chance
                 self.build.sunder_on_hit = (hits * chance, f"{chance:.0%} chance to Sunder on Hit x the main skill's "
                                                            f"{hits:.2f} hits/s")
+            if models.SUNDER not in gem_types and any(mecha2.KNOCKBACK_SUNDER_LINE.search(t) for t in texts):
+                # (R10 MECHAB1, 1.0.0 line 411: Empire's Grasp's Sundered Armour on knockback, mecha2.knockback_sunders)
+                kb_hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+                kb_rate, kb_how = mecha2.knockback_sunders(texts, kb_hits, number(self.build.call(
+                    "stats", fields=["KnockbackChanceOnHit"]).get("KnockbackChanceOnHit")))
+                if kb_rate > 0:
+                    armour_stats["_sunder_uses"] = number(armour_stats.get("_sunder_uses")) + kb_rate
+                    kb_prev = self.build.sunder_on_hit
+                    self.build.sunder_on_hit = ((number(kb_prev[0]) + kb_rate, f"{kb_prev[1]}; {kb_how}") if kb_prev
+                                                else (kb_rate, kb_how))
             if RIVEN_SKILL not in gem_types and (shout := self.battershout_uses(gems)):
                 armour_stats["_battershout_uses"] = shout  # (MECH72: its Warcry Consumes the Full Break; _battershout_cycle)
             if RIVEN_SKILL not in gem_types and (blades := self.runeforged_uses(gems)):

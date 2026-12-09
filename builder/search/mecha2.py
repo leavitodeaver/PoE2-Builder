@@ -201,3 +201,29 @@ def radiance_ignite(texts: list[str], presence_m: float, boss_m: float, light_mo
     if radius >= number(boss_m):
         return 1.0, f"{head}): the boss {number(boss_m):g} m away is in reach all fight", RADIANCE_BASE_FIRE
     return 0.0, f"{head}): the boss {number(boss_m):g} m away is out of reach: 0", RADIANCE_BASE_FIRE
+
+
+# Empire's Grasp's 1.0 line (1.0.0 lines 409-411; an UNDERCOUNT): "Now grants Sundered Armour on Knocking back enemies with
+# Fully Broken Armour. Existing Items will not have these changes." COV75's 1.0 text: "Inflict Sundered Armour when you
+# Knock Back an Enemy with Fully Broken Armour" (cov's tool_uniques raw_1_0). KeywordPopups / poe2db Sundered_Armour:
+# "Debuff negates all Armour, and causes increased Physical damage taken from Hits" (+25% under 1.0, line 562), renewing
+# and lasting as the Full Break (line 883: MECH146's sundered_share / sunder_stint). The knockbacks: the main skill's hits
+# a second x PoB's KnockbackChanceOnHit (the build's knockback chance lines), each one on the Fully Broken boss Sundering
+# it, fed into the same Sunder applications a second as Sunder's hits and Morning Star's chance (MECH146's path). A Unique
+# boss can be knocked back, 75% less far (models.knockback_note: MonsterUnique12, RESEARCH42 R42-26, MEDIUM-HIGH; the
+# Aberration immune in one stance, a GAP); Empire's Grasp's own "Knockback direction is reversed" pulls it in. Not
+# counted: the other groups' knockbacks (a lower reading, said), knockback from a source PoB's chance doesn't hold (a Heavy
+# Stun's or a skill's built-in push PoB doesn't put in KnockbackChanceOnHit: a GAP); with a Sunder gem in the build its
+# uses are read instead (the larger source kept by MECH146's path; the two not added: a lower reading).
+KNOCKBACK_SUNDER_LINE = re.compile(r"(?:Inflict|grants?) Sundered Armour (?:when you|on) Knock(?:ing)? ?Back", re.I)
+
+
+def knockback_sunders(texts: list[str], hits: float, knockback_pct: float) -> tuple[float, str]:
+    """(Sunder applications a second from knockbacks, how) for Empire's Grasp's 1.0 line; (0.0, "") without it."""
+    if not any(KNOCKBACK_SUNDER_LINE.search(t) for t in texts):
+        return 0.0, ""
+    chance = min(max(number(knockback_pct), 0.0), 100.0) / 100
+    rate = max(number(hits), 0.0) * chance
+    return rate, (f"Empire's Grasp: Sundered Armour on each knockback of the Fully Broken boss ({chance:.0%} knockback "
+                  f"chance x the main skill's {number(hits):.2f} hits/s" + ("" if chance > 0 else
+                  "; the build has no knockback chance: 0") + ")")

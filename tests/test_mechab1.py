@@ -150,3 +150,16 @@ def test_radiance_ignites_the_boss_in_reach_of_its_light_scaled_area():
     assert share == 1.0 and fire == 200.0 and "RE-CHECK at 1.0" in how
     assert mecha2.radiance_ignite(line, 3.0, 3.5, 1.0)[0] == 0.0
     assert mecha2.radiance_ignite(["Grants Skill: Level 19 Radiant Strike"], 3.0, 1.0, 1.0) == (0.0, "", 0.0)
+
+
+def test_empires_grasp_sunders_the_fully_broken_boss_on_each_knockback():
+    """1.0.0 line 411: "Now grants Sundered Armour on Knocking back enemies with Fully Broken Armour"."""
+    from builder.search import mecha2
+
+    line = ["Inflict Sundered Armour when you Knock Back an Enemy with Fully Broken Armour"]
+    rate, how = mecha2.knockback_sunders(line, 2.0, 25.0)
+    assert rate == pytest.approx(0.5) and "Empire's Grasp" in how
+    assert mecha2.knockback_sunders(line, 2.0, 0.0)[0] == 0.0
+    assert mecha2.knockback_sunders(["Now grants Sundered Armour on Knocking back enemies with Fully Broken Armour"],
+                                    1.0, 100.0)[0] == pytest.approx(1.0)  # (the note's own wording)
+    assert mecha2.knockback_sunders(["Knockback direction is reversed"], 2.0, 100.0) == (0.0, "")
