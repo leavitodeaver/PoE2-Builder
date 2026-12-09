@@ -73,7 +73,7 @@
     the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
     builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
     2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
-    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then; Block answered by RESEARCH98 R98-9, 6 Dec: a pinnacle boss does NOT Block minion hits, 0%, MEDIUM-HIGH: the close holds for Block, MECHD22's re-check 9 Dec; dodging still UNVERIFIED), and boss Evasion against
     minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
     LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
     PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.
@@ -92,7 +92,7 @@
     the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
     builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
     2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
-    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then; Block answered by RESEARCH98 R98-9, 6 Dec: a pinnacle boss does NOT Block minion hits, 0%, MEDIUM-HIGH: the close holds for Block, MECHD22's re-check 9 Dec; dodging still UNVERIFIED), and boss Evasion against
     minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
     LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
     PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.
@@ -111,7 +111,7 @@
     the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
     builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
     2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
-    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then; Block answered by RESEARCH98 R98-9, 6 Dec: a pinnacle boss does NOT Block minion hits, 0%, MEDIUM-HIGH: the close holds for Block, MECHD22's re-check 9 Dec; dodging still UNVERIFIED), and boss Evasion against
     minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
     LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
     PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.
@@ -130,7 +130,7 @@
     the sources COVU4 counts) the target is the boss. Our boss presets give the boss no Block chance (checked:
     builder/search/bosses.py's presets and fields hold no BlockChance; nothing sets PoB's enemyBlockChance, CalcOffence
     2818-2824), and Dodge Roll is the player's action (KeywordPopups Block / the game's Dodge Roll; whether any pinnacle
-    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then), and boss Evasion against
+    boss can Block or dodge a minion's hit: UNVERIFIED, so the flag would matter only then; Block answered by RESEARCH98 R98-9, 6 Dec: a pinnacle boss does NOT Block minion hits, 0%, MEDIUM-HIGH: the close holds for Block, MECHD22's re-check 9 Dec; dodging still UNVERIFIED), and boss Evasion against
     minions is PoB's accuracy roll, which the evade flag would bypass (a monster's evasion vs a Spectre: not modelled,
     LOW: the '...or_evaded_or_blocked' variant is left OPEN for that). On the BOSS's own skills the same flags are read by boss_hits' red-flash / unblockable shares (MECH-D's).
     PoB maps none of them (checked: SkillStatMap / Modules). poe2db not checked.

@@ -520,8 +520,15 @@
     scratch/manager/research/no-effect-batch-research13.md: holds for the checked numbers; Scarred Faith's ES
     regeneration line is its own entry now (scarred-faith-no-es-regeneration, COV7).) COV27: Scarred Faith's "N% of
     Physical Damage prevented Recouped as Energy Shield per enemy Power" left this entry: MECHC21's recovery model
-    counts it (model-prevented-recouped-as-es-per-power, models-read-cov27.yaml).
-  sources: ["https://poe2db.tw/us/Heartstopper"]
+    counts it (model-prevented-recouped-as-es-per-power, models-read-cov27.yaml). REOPENED (MECHD22, 9 Dec; the
+    manager's re-check of MECH-C's closes): "damage over time taken isn't checked" no longer holds. Since MECHC32 / 35
+    the tool counts damage over time on you (objective.self_bleed_taken: your items' Bleed and Poison at PoB's
+    PhysicalTakenDotMult / ChaosTakenDotMult, Life's steady loss and the recovery share; the boss's Ignite on you as PoB
+    Fire degen, "1 Fire Damage taken per second"). PoB leaves both lines unapplied: ModCache 9586-9588 parses
+    DamageTaken MORE -50 / +50 but leaves the condition as unparsed text. So Heartstopper's DoT taken reads 1x where the
+    game's is 0.5x in each DoT's first second and 1.5x after it, which is above 1x for any DoT lasting over 2 s (a 5 s
+    Bleed: 1.3x). That is a defence OVERCOUNT for Heartstopper wearers who take DoT, UNVERIFIED in size (how often a DoT
+    "starts" under re-applied Bleeds is not read). FOR MECH-C (self_bleed_taken's owner).
   test_in_game: "Not needed for the checked numbers."
   status: proposed
 
