@@ -14625,7 +14625,9 @@ class Assumptions:
                 vanguard_level = max((number(g.get("level")) for g in (vanguard_group or {}).get("gems") or []
                                       if not g.get("support")), default=1.0)
                 light_amt, extra_amt = recovery.vanguard_10_amounts(name, vanguard_level)
-                heavy_amt = light_amt + extra_amt
+                # (AUDIT66 A66-25: 1.0's text drops 0.5's "additional": a Heavy Stun grants the Heavy amount alone, the
+                # lower reading for a defence line, the headline; the sum is a row)
+                heavy_amt = extra_amt
             if vanguard:
                 hrate, hhow = models.heavy_stun_rate(models.own_stun_cut(stats, main))  # (MECHC76: OWN_STUN_CUT)
                 main_types = set(skill_types_of(build.ctx, main)) if main else set()  # (SEARCH40: skill_types)
@@ -14640,8 +14642,9 @@ class Assumptions:
             out.append(recovery.event_guard(
                 name, amount, rate, recovery.VANGUARD_SECONDS, texts, guard_pool,
                 (f"1.0 (1.0.0 lines 1369-1370): by the parent gem's level {vanguard_level:g} (the note's ends read "
-                 f"linearly, LOW): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the Heavy amount added, "
-                 f"MEDIUM)" if vanguard_rules.on() else
+                 f"linearly, LOW): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the Heavy amount alone: "
+                 f"1.0 drops \"additional\", the lower reading, A66-25; ROW, the two added: "
+                 f"{light_amt + heavy_amt:,.0f} a Heavy Stun)" if vanguard_rules.on() else
                  f"{per_stun:g} Guard per 10 Strength when you Stun, {heavy:g} more if Heavily Stunning, x your "
                  f"{strength:,.0f} Strength: {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the game's "
                  f"'additional', MEDIUM-HIGH)") + f"; Heavy Stuns {hrate:.3f}/s ({hhow}); Light Stuns {lrate:.3f}/s ({lhow}); a "
