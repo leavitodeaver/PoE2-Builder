@@ -440,6 +440,21 @@ def meta_support_settle_on() -> bool:
     return os.environ.get(META_SUPPORT_SETTLE_SWITCH, "1") != "0"
 
 
+# (SEARCH69; MECHD22's "+0.019 taken back", the manager 9 Dec 04:45) The small real gains MECHD22 saw "taken back" in a
+# meta round (Fire Attunement / Boundless Energy +0.019) were Gems.discover's / energy_trials' SCOUTS: each is committed,
+# read and always taken back by design, and its reading joins the round's options; the round then keeps its best one
+# move (Living Lightning II +1.27) and the small gains stay on the shortlist for the next rounds. What WAS lost: a scout's
+# real reading sat beside the move's what-if, and the higher of the two ranked it, so a scout that lost for real (Fiery
+# Death: what-if +2.0, real -0.135) took one of the round's real trials again. With this switch a scouted move ranks on
+# its real reading only, a scout that lost is remembered as failed (RETRY_MOVE), and the next rounds' scouts skip it.
+SCOUT_REAL_SWITCH = "POE2_SEARCH_SCOUT_REAL"
+
+
+def scout_real_on() -> bool:
+    """(SEARCH69) Read at call time. "0" = the old ranking (a scout's reading beside the what-if, the higher wins)."""
+    return os.environ.get(SCOUT_REAL_SWITCH, "1") != "0"
+
+
 # The item-granted skills a probe found the build's score uses beyond the main skill, Full DPS and chosen press rates
 # (Search.fit_buttons sets it on the build: e.g. a staff's Unleash Empowering the main spell, a Sigil of Power): pressed
 # skills, so buttons (THE USER, 14 Nov: "Count it if used"; AUDIT32 A32-1)
@@ -944,18 +959,30 @@ class Gems:
             if not meta and spread > EPSILON:
                 self.swept_ranking = [n for n in seen if n not in names]
         options = [(s, m) for (s, _), m in zip(scored, moves)]
-        options += self.discover(index, names, options, group)
-        if meta and full_sweep:
-            options += self.energy_trials(index, names, options, group)
-        # The what-if can't see a meta group's trigger rate (models.energy_model works it out after a resolve), so there
-        # the next best moves get a real trial too when the first turns out worse
         before = build.score
-        ranked = sorted(options, key=lambda x: -x[0])
-        tries = [m for i, (s, m) in enumerate(ranked) if s > before + EPSILON and m not in (x for _, x in ranked[:i])]
         # a move that failed with the group's gems as they are isn't tried again until the score has moved RETRY_MOVE
         key = tuple(names)
         failed = self.failed[index][1] if self.failed.get(index, (None,))[0] == key else {}
         self.failed[index] = (key, failed)
+        real_scouts = scout_real_on()
+        skip = {m for m in failed if abs(before - failed[m]) <= RETRY_MOVE} if real_scouts else set()
+        scouted = self.discover(index, names, options, group, skip=skip)
+        if meta and full_sweep:
+            scouted += self.energy_trials(index, names, options + scouted, group, skip=skip)
+        if real_scouts and scouted:
+            # (SEARCH69, SCOUT_REAL) a scouted move's real reading replaces its what-if, and a scout that lost is
+            # remembered as failed: MECHD22's meta probe (POE2T16805) scouted Fiery Death at -0.135 real, then spent
+            # one of the round's META_TRIALS real trials on it again because its what-if (+2.0) still ranked first
+            real = {m for _, m in scouted}
+            options = [(s, m) for s, m in options if m not in real]
+            for s, m in scouted:
+                if not s > before + EPSILON:
+                    failed[m] = before
+        options += scouted
+        # The what-if can't see a meta group's trigger rate (models.energy_model works it out after a resolve), so there
+        # the next best moves get a real trial too when the first turns out worse
+        ranked = sorted(options, key=lambda x: -x[0])
+        tries = [m for i, (s, m) in enumerate(ranked) if s > before + EPSILON and m not in (x for _, x in ranked[:i])]
         tries = [m for m in tries if m not in failed or abs(before - failed[m]) > RETRY_MOVE]
         snap = None
         # (a moved support's what-if still counts it in the group it leaves, so when that trial fails the next move gets one)
@@ -1131,7 +1158,7 @@ class Gems:
             self.build.restore(snap)
 
     def discover(self, index: int, names: list[str], options: list[tuple[float, tuple[int, str]]],
-                 group: dict | None = None) -> list:
+                 group: dict | None = None, skip: set | None = None) -> list:
         """A support that is the build's first source of a condition (exposure, onslaught, a
         charge, enough shock chance) is worth more than its what-if shows: the condition only
         turns on once the support is in. The strongest few such supports are tried for real."""
@@ -1139,6 +1166,8 @@ class Gems:
             return []
         best: dict[str, tuple[float, tuple[int, str]]] = {}
         for score, move in options:
+            if skip and move in skip:
+                continue  # (SCOUT_REAL) already lost for real at this state
             if move[1] not in best or score > best[move[1]][0]:
                 best[move[1]] = (score, move)
         sources = sorted(((s, m) for name, (s, m) in best.items()
@@ -1159,7 +1188,7 @@ class Gems:
         return found
 
     def energy_trials(self, index: int, names: list[str], options: list[tuple[float, tuple[int, str]]],
-                      group: dict) -> list:
+                      group: dict, skip: set | None = None) -> list:
         """A support that changes the meta skill's Energy (models.META_SUPPORTS: Boundless Energy, Energy Retention) adds
         nothing a what-if sees: the trigger rate is the Energy model's, which runs on a resolve. Each one's best move is
         tried for real."""
@@ -1167,6 +1196,8 @@ class Gems:
 
         best: dict[str, tuple[float, tuple[int, str]]] = {}
         for score, move in options:
+            if skip and move in skip:
+                continue  # (SCOUT_REAL) already lost for real at this state
             if move[1] in models.META_SUPPORTS and (move[1] not in best or score > best[move[1]][0]):
                 best[move[1]] = (score, move)
         found, before, snap = [], self.build.score, None
