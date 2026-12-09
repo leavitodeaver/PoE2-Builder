@@ -205,11 +205,18 @@ def test_kurgal_raises_the_auras_share_too():
     assert share == pytest.approx(22.5 / 31.5) and "Kurgal" in how
 
 
-# --- Soulflame Geysers (R99-3 (c)): HEADLINE 0, a LOW row ---
+# --- Soulflame Geysers: (MECHB118, the manager's 8 Dec ruling from R101-25b's clip) a line every 8 s burning 6 s,
+# aimed at the boss: an added source through the boss's Fire resistance and the beast's alive share; rows 10 s and 0 ---
 
-def test_soulflame_geysers_headline_zero_row_only():
+def test_soulflame_geysers_headline_a_line_every_eight_seconds():
     lines, how = models.beast_mod_lines(models.GEYSER_MOD, "Companion: X", 4, level=80)
-    assert lines == [] and "HEADLINE 0" in how[0] and "LOW" in how[0]
+    assert len(lines) == 1 and lines[0]["kind"] == "Derived" and "RE-CHECK at 1.0" in how[0]
+    full = models.added_total(lines)
+    assert full > 0
+    half, _ = models.beast_mod_lines(models.GEYSER_MOD, "Companion: X", 4, level=80, alive=0.5, fire_resist=50.0)
+    assert models.added_total(half) == pytest.approx(full * 0.5 * 0.5, rel=1e-3)
+    assert "every 10 s" in how[0] and f"{full * 8 / 10:,.1f} DPS" in how[0]
+    assert models.beast_mod_lines(models.GEYSER_MOD, "Companion: X", 4, level=80, roles=("defence",))[0] == []
 
 
 

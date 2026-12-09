@@ -46480,8 +46480,10 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                     player_near: bool = False, catalog: dict | None = None,
                     roles: tuple[str, ...] = ("offence", "defence"),
                     reach: "tuple[float, bool | None] | None" = None, size: float = 0.0,
-                    alive: float = 1.0, level: float | None = None) -> tuple[list[dict], list[str]]:
-    """(the bridge lines for one kept mod on one companion, how each stat is read). `alive` (BEAST6, beast_alive): the
+                    alive: float = 1.0, level: float | None = None,
+                    fire_resist: float = 0.0) -> tuple[list[dict], list[str]]:
+    """(the bridge lines for one kept mod on one companion, how each stat is read). `fire_resist` (MECHB118): the boss's
+    Fire resistance, for Soulflame Geysers' burning ground. `alive` (BEAST6, beast_alive): the
     share of the fight the beast is alive; its auras on others (you, the other groups' minions, the boss) x it. Every minion line is for ONE socket
     group (the bridge's BridgeGroup condition, models.in_group's reading), never a skill name: PoB gives every Tamed
     Companion skill the same name (probe POE2T0051: five groups all "Companion: Starlit Harvester"). `near`: {(minion
@@ -46633,10 +46635,21 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
         growth = next((d.get("growth") for d in m.get("daemon") or () if d.get("dot")), None)
         factor = beast_level_scale(growth, level)[0]
         per = sum(dot.values()) * factor
-        how.append(f"{m['basis']}: HEADLINE 0 (no rate in the game files: the server drives it; no source = 0, CLAUDE.md; "
-                   f"THE USER's question, held). Row (LOW, R99-3's stand-in: one ring every 10 s, the plain Flamewaller's "
-                   f"clock): {per:,.1f} Fire a second for 6 s in the ring round the beast = {per * 6 / 10:,.1f} DPS while "
-                   "the boss stands in it (a melee beast)")
+        cut = 1 - max(min(number(fire_resist), 100.0), -200.0) / 100
+        # (MECHB118; the manager's 8 Dec 20:14 ruling from RESEARCH101 R101-25b's clip, research/soulflame-geysers-clip-
+        # r101.md: one line every ~8 s, each burning ~6 s, aimed from the beast at its target: BEST JUDGMENT, RE-CHECK
+        # at 1.0) the burning line lies under the boss for its burn each line, x the beast's alive share
+        burn = min(GEYSER_SECONDS, GEYSER_EVERY)
+        dps = per * burn / GEYSER_EVERY * cut * min(max(number(alive), 0.0), 1.0)
+        if "offence" in roles and dps > 0:
+            mods.append(added_input(f"{GEYSER_ADDED}{group if group is not None else ''}", dps))
+        how.append(f"{m['basis']}: HEADLINE (BEST JUDGMENT, RE-CHECK at 1.0; R101-25b, a clip of the monster version: "
+                   f"MEDIUM-LOW): a line of 3-5 geysers every {GEYSER_EVERY:g} s, aimed from the beast at the boss, its "
+                   f"ground burning {GEYSER_SECONDS:g} s (CGEPlayerAbyssGeyserFire base_skill_effect_duration): "
+                   f"{per:,.1f} Fire a second x {burn:g} / {GEYSER_EVERY:g} x{cut:.2f} (the boss's {number(fire_resist):g}% "
+                   f"Fire resistance) x{min(max(number(alive), 0.0), 1.0):.2f} alive = {dps:,.1f} DPS, added beside PoB's "
+                   f"total (the boss taken to stay on the line, LOW). Rows: one every {GEYSER_EVERY_ROW:g} s (R99-3's "
+                   f"stand-in) {dps * GEYSER_EVERY / GEYSER_EVERY_ROW:,.1f} DPS; none 0")
     elif kind == "object" and mod_id in (KURGAL_MOD, FINAL_GASP_MOD):  # (BEAST12: read through the alive share)
         how.append(f"{m['basis']}: read in the beast's time acting (Assumptions.beast_life, models.beast_life_share, "
                    "RESEARCH99 R99-3 (a) / (b)): no line of its own here")
@@ -46668,7 +46681,8 @@ def beast_mod_model(companions: list[dict], catalog: dict | None = None) -> tupl
                 auras.add(mod_id)
             lines, how = beast_mod_lines(mod_id, c["skill"], c.get("group"), c.get("near"), c.get("player_near"),
                                          catalog, reach=c.get("reach"), size=number(c.get("size")),
-                                         alive=c.get("alive", 1.0), level=c.get("level"))  # (BEAST6; BEAST11)
+                                         alive=c.get("alive", 1.0), level=c.get("level"),  # (BEAST6; BEAST11)
+                                         fire_resist=number(c.get("fire_resist")))  # (MECHB118: Soulflame Geysers)
             own += lines
             rows.append(f"{beast_mod_label(mod_id, catalog)} [{m.get('kind', '?')}]: " + "; ".join(how))
         mods += own
@@ -56134,6 +56148,10 @@ def herald_hinder_mods(stats: dict, quality_chance: float, texts: list[str],
 # own; its 200% Ignite chance: not read, the lower reading), x the beast's alive share. No boss hit reaches the beast: 0.
 MAGMA_BARRIER_MOD = "MonsterMagmaBarrier1"
 GEYSER_MOD = "MonsterAbyssGeyserWalls1"  # (Soulflame Geysers, the Abyss Flamewaller: beast_mod_lines' row)
+GEYSER_EVERY = 8.0  # (s between lines: R101-25b's clip, 7-9.5 s measured; the manager's headline, RE-CHECK at 1.0)
+GEYSER_EVERY_ROW = 10.0  # (s: R99-3's Flamewaller stand-in, the cautious row)
+GEYSER_SECONDS = 6.0  # (s a line's ground burns: CGEPlayerAbyssGeyserFire base_skill_effect_duration 6000)
+GEYSER_ADDED = "SoulflameGeysers"
 MAGMA_BARRIER_SKILL = "MonsterModMagmaBarrierPlayer"
 MAGMA_LIMIT_STAT = "quick_guard_damage_absorb_limit"
 MAGMA_ABSORB_STAT = "quick_guard_damage_absorbed_%"

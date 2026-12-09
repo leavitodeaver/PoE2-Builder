@@ -23366,7 +23366,9 @@ class Assumptions:
         size = self.beast_size()
         for x in ids:
             extra += models.beast_mod_lines(x, skill, index, near, player_near, roles=("offence",), reach=reach,
-                                            size=size, alive=self.beast_alive(skill, index)[0])[0]  # (BEAST6)
+                                            size=size, alive=self.beast_alive(skill, index)[0],
+                                            fire_resist=self.boss_fire_resist() if models.GEYSER_MOD in ids
+                                            else 0.0)[0]  # (BEAST6; MECHB118)
         extra += self.beast_ground_taken(index, mid, ids, variant) + self.beast_break_taken(index, ids)
         try:
             return number(objective.dps(build.call("setAssumptions", mods=base + extra, fields=objective.fields)["stats"]))
@@ -23396,11 +23398,14 @@ class Assumptions:
         base = [m for m in self.mods or [] if m.get("tag") != models.BEAST_TAG] + [
             m for c in others for m in c.get("lines") or []]
 
+        fire = self.boss_fire_resist() if models.GEYSER_MOD in eligible else 0.0  # (MECHB118: Soulflame Geysers)
+
         def lines(ids: tuple) -> list[dict]:
             out = []
             for x in ids:
                 out += models.beast_mod_lines(x, skill, index, near, player_near, catalog, roles=("offence",),
-                                              reach=reach, size=size, alive=self.beast_alive(skill, index)[0])[0]  # (BEAST6)
+                                              reach=reach, size=size, alive=self.beast_alive(skill, index)[0],
+                                              fire_resist=fire)[0]  # (BEAST6; MECHB118)
             return out + self.beast_ground_taken(index, mid, ids) + self.beast_break_taken(index, ids)
 
         scores: dict[tuple, float] = {}
@@ -23539,11 +23544,20 @@ class Assumptions:
                + (f"; other minions: {'; '.join(rows)}" if rows else ""))
         return near, player, how
 
+    def boss_fire_resist(self) -> float:
+        """(MECHB118) The boss's Fire resistance, PoB's (bridge.enemyResists, the build's penetration not in: the
+        beast's ground isn't yours); 0 when unread."""
+        got = self.build.call("enemyResists")
+        return number(got.get("Fire")) if got.get("found") else 0.0
+
     def beast_mod_lines(self) -> tuple[list[dict], list[dict]]:
         """(BEAST1) The lines and notes of every Tamed Companion's kept mods (choose_beast_mods); (BEAST3) each one's own
         damage on the boss as an added source (beast_damage_line)."""
         dropped = getattr(self, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
         companions = [c for c in self.beast_alive_choices() if c.get("group") not in dropped]  # (BEAST6: alive)
+        if any(models.GEYSER_MOD in (c.get("mods") or ()) for c in companions):  # (MECHB118: Soulflame Geysers' ground
+            fire = self.boss_fire_resist()  # through the boss's Fire resistance; read only when one is kept)
+            companions = [{**c, "fire_resist": fire} for c in companions]
         mods, notes = models.beast_mod_model(companions)
         grounds = getattr(self.build, "beast_grounds", None) or []
         for c, note in zip(companions, notes):
