@@ -20,7 +20,8 @@ def test_the_48_uniques_poe2db_lists_are_all_in_pobs_unique_list():
 
 
 @pytest.mark.skipif(not MODS.exists(), reason="needs the game-file export")
-def test_every_outcome_is_a_game_cultivation_mod_with_the_games_ranges():
+def test_every_outcome_is_a_game_cultivation_mod_with_the_games_ranges(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 game files' pool; 1.0's: test_items1_cultivated10)
     rows = {r["Id"]: r for r in json.loads(MODS.read_text(encoding="utf-8"))}
     for name, unique in cultivated.uniques().items():
         assert unique["outcomes"], name
@@ -63,7 +64,8 @@ def test_the_search_is_offered_only_outcomes_pob_scores_and_the_rest_stay_listed
     assert all(cultivated.outcome_lines(o) is not None for name in cultivated.uniques() for o in cultivated.outcomes(name))
 
 
-def test_replaceable_lines_and_unknown_uniques():
+def test_replaceable_lines_and_unknown_uniques(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 game files' pool; 1.0's: test_items1_cultivated10)
     assert len(cultivated.replaceable_lines("Saitha's Spear")) == 5
     assert all(line["replaceable"] for u in cultivated.uniques().values() for line in u["lines"])
     assert not cultivated.cultivatable("Headhunter") and cultivated.outcomes("Headhunter") == []

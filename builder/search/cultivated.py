@@ -61,7 +61,55 @@ def odds() -> dict:
 
 
 def uniques() -> dict[str, dict]:
-    return load()["uniques"]
+    from builder import rules10
+
+    return _uniques_10() if rules10.on() else load()["uniques"]
+
+
+# 1.0's Vaal Cultivation Orb changes (ITEMS1), over the 0.5 data (cultivated.json) until tools/build_cultivated.py is
+# re-run on the 11 Dec game files (then these tables go):
+# - 1.0.0 line 375 (Atziri's Acuity): "Can no longer have the Chance to Bleed on Hit Mutated Modifier, this has been
+#   replaced with a Mutated Modifier that provides 30-50% increased Magnitude of Bleeding you inflict" (PoB reads that
+#   text: ModCache "N% increased Magnitude of Bleeding you inflict", AilmentMagnitude with the Bleed keyword).
+# - line 403 (Doryani's Prototype): "Can no longer gain the cultivated modifier that grants lightning resistance".
+# - line 476 (Redflare Conduit): "A Vaal Cultivation Orb can no longer remove the modifier that causes you to lose all
+#   power charges on reaching maximum power charges" (the line is no longer one the orb replaces).
+# - Rathpith Globe, line 486: the two "per 100 maximum Mana" outcomes leave the pool; line 485: two "Lose 4% of maximum
+#   Life per second" hybrids join it (counted among the outcomes, so each other outcome's chance is right, but NOT
+#   offered: their game ids, exact lines and PoB stand-ins wait for the 1.0 data: WAITS-1.0-DATA); line 487: its three
+#   Life-cost lines "now count as one modifier", so the orb replaces the three together: explicit_lines merges the
+#   matched lines into one entry (one_modifier_10; PoB's text has variant lines between them, so not by adjacency).
+OUTCOMES_REMOVED_10 = {("Atziri's Acuity", "UniqueMutatedVaalChanceToBleed"),
+                       ("Doryani's Prototype", "UniqueMutatedVaalLightningResistance"),
+                       ("Rathpith Globe", "UniqueMutatedVaalSpellCriticalChancePerMana"),
+                       ("Rathpith Globe", "UniqueMutatedVaalSpellDamagePerMana")}
+OUTCOMES_ADDED_10 = {
+    "Atziri's Acuity": [{"mod": "UniqueMutatedVaalBleedMagnitude:10", "lines": ["(30-50)% increased Magnitude of Bleeding you inflict"],
+                         "stats": [], "pob_reads": True, "pob_unread_lines": []}],
+    "Rathpith Globe": [
+        {"mod": "UniqueMutatedVaalLifeLossDotPerLife:10", "lines": [
+            "Lose 4% of maximum Life per second", "7% increased Damage over Time per 100 maximum Life",
+            "3% increased Decay inflicted per 100 maximum Life"], "stats": [], "pob_reads": True, "pob_unread_lines": [],
+         "not_offered": "1.0 (1.0.0 line 485): game id, lines and stand-ins wait for the 1.0 data (ITEMS1)"},
+        {"mod": "UniqueMutatedVaalLifeLossMinionPerLife:10", "lines": [
+            "Lose 4% of maximum Life per second", "Minions have 2% increased Critical Hit Chance per 100 of your maximum Life",
+            "Minions deal 7% increased Damage per 100 of your maximum Life"], "stats": [], "pob_reads": True,
+         "pob_unread_lines": [],
+         "not_offered": "1.0 (1.0.0 line 485): game id, lines and stand-ins wait for the 1.0 data (ITEMS1)"}],
+}
+LINES_KEPT_10 = {("Redflare Conduit", "Lose all Power Charges on reaching maximum Power Charges")}
+ONE_MODIFIER_10 = {"Rathpith Globe": ("Non-Channelling Spells cost", "per 100 maximum Life")}
+
+
+@lru_cache(maxsize=1)
+def _uniques_10() -> dict[str, dict]:
+    out = {}
+    for name, unique in load()["uniques"].items():
+        lines = [{**line, "replaceable": False} if (name, line["text"]) in LINES_KEPT_10 else line
+                 for line in unique["lines"]]
+        found = [o for o in unique["outcomes"] if (name, o["mod"]) not in OUTCOMES_REMOVED_10]
+        out[name] = {**unique, "lines": lines, "outcomes": found + OUTCOMES_ADDED_10.get(name, [])}
+    return out
 
 
 def cultivatable(name: str) -> bool:
@@ -296,7 +344,22 @@ def explicit_lines(name: str, raw: str, original: str | None = None,
             continue
         if not any(t in ignored for _, t in parts):
             found.append((tuple(j for j, _ in parts), " ".join(t for _, t in parts)))
-    return found
+    return one_modifier_10(name, found)
+
+
+def one_modifier_10(name: str, found: list[tuple[tuple[int, ...], str]]) -> list[tuple[tuple[int, ...], str]]:
+    """(1.0.0 line 487) a unique whose lines 1.0 counts as ONE modifier (ONE_MODIFIER_10): its matched lines merged into
+    one entry (all go together, one line lost to the orb); 0.5: as found."""
+    from builder import rules10
+
+    if not rules10.on() or name not in ONE_MODIFIER_10:
+        return found
+    first, words = ONE_MODIFIER_10[name]
+    group = [e for e in found if e[1].startswith(first) or words in e[1]]
+    if len(group) < 2:
+        return found
+    merged = (tuple(i for at, _ in group for i in at), " ".join(text for _, text in group))
+    return [e for e in found if e not in group] + [merged]
 
 
 def edited(raw: str, drop: list[int], add: list[dict]) -> str:
