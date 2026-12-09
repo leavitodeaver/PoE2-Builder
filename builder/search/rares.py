@@ -966,9 +966,11 @@ class AldurConverter:
                 elif lines == ranges:
                     self._memo[key] = affix
                 else:
+                    from builder.search.items10 import scale_added_10  # (ITEMS1: 1.0.0 line 1435, the table is 0.5's)
+
                     self._memo[key] = dataclasses.replace(
                         affix, id=f"{affix.id}+{ALDUR_RUNES[target].split()[0]}", lower=None,
-                        lines=tuple(roll(x, self.fraction) for x in lines))
+                        lines=tuple(roll(scale_added_10(affix.id, x), self.fraction) for x in lines))
         return self._memo[key]
 
 

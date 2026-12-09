@@ -70,11 +70,38 @@ def caster_level_10(mod: dict) -> list[dict]:
     return [caster] + others
 
 
+# 1.0.0 line 1435: "The Physical and Elemental Added Damage Explicit Modifiers on Two-hand Weapons have also been
+# reduced by roughly 9%." PoB's rows: LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand<n> (spawn tags crossbow,
+# warstaff, two-hand sword / axe / mace, talisman; Physical: two_hand_weapon). Every number x TWO_HAND_ADDED_10 (the
+# notes' "roughly": MEDIUM; the 11 Dec export replaces it), rounded, at least 1. Bows roll the one-hand rows in PoB's data
+# (LocalAddedPhysicalDamage: bow, one_hand_weapon), so they stay as they are (UNVERIFIED whether 1.0 cuts a bow's rows:
+# the note says "Two-hand Weapons"; its 1.3x line names Quarterstaves, Two-hand Maces and Crossbows). Chaos isn't named.
+TWO_HAND_ADDED_10 = 0.91
+_TWO_HAND_ADDED = re.compile(r"^LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand\d+_*$")
+
+
+def two_hand_added(mod_id: str) -> bool:
+    return bool(_TWO_HAND_ADDED.match(mod_id.split("+")[0]))
+
+
+def scale_added_10(mod_id: str, line: str) -> str:
+    """A two-hand added-damage row's line under 1.0 (numbers x TWO_HAND_ADDED_10); any other line, and 0.5, as it is."""
+    if not rules10.on() or not two_hand_added(mod_id) or not line.startswith("Adds "):
+        return line
+    return re.sub(r"\d+", lambda m: str(max(1, round(int(m.group(0)) * TWO_HAND_ADDED_10))), line)
+
+
+def _added_10(mod: dict) -> dict:
+    if not two_hand_added(mod.get("id") or ""):
+        return mod
+    return {k: (scale_added_10(mod["id"], v) if k.isdigit() else v) for k, v in mod.items()}
+
+
 def mods_10(mods: list[dict]) -> list[dict]:
     """The affix rows under the 1.0 rules (rules10.on()); 0.5: as they are."""
     if not rules10.on():
         return mods
-    return [row for mod in mods for row in caster_level_10(mod)]
+    return [_added_10(row) for mod in mods for row in caster_level_10(mod)]
 
 
 # The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest
