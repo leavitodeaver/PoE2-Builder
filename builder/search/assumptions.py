@@ -5622,12 +5622,9 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         pob = sum(models.number(e.get("dps")) * (e.get("count") or 1) for e in entries
                   if e.get("name") == models.STATIC_SHOCKS)
-        electrocutes = ("", 0.0)
-        if rules10.on() and main is not None and any(x["name"] == main.name and not x.get("disabled") for x in skills):
-            # (R10 MECH147, 1.0.0 line 1160: an Electrocute by the supported main skill attaches one too)
-            st = build.call("stats", fields=list(models.IMMOBILISE_FIELDS))
-            electrocutes = (main.name, models.buildup_rate(models.at_main_share(st), "Electrocute"))
-        parts.append({"group": skills[0]["name"] if skills else "", "sources": sources, "electrocutes": electrocutes,
+        # (R10 MECH148, AUDIT66 A66-39 ruled: 1.0.0 line 1160's Electrocutes reach Static Shocks through MECHBC1's
+        # source in `sources` (r10-mechb3, also Coursing Current's): MECH147's own feed here is removed, no double count)
+        parts.append({"group": skills[0]["name"] if skills else "", "sources": sources,
                       "duration": models.number(row.get("duration")),
                       "pulse": models.number(row.get("AverageHit")), "pob": pob})
     return models.static_shocks_model(parts)

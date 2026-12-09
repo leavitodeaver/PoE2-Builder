@@ -414,23 +414,20 @@ def test_pob_reads_ice_bites_gain_and_takes_the_gap_mod(engine):
         engine.call("newBuild")
 
 
-def test_static_shocks_also_attach_on_electrocuting_the_boss_under_1_0(monkeypatch):
-    """1.0.0 line 1160: Static Shocks now also triggers on Electrocuting an enemy: the boss's Electrocutes a second from
-    the supported main skill add to the Shocks that attach the next Static Shock (0.5: Shocks only)."""
+def test_static_shocks_takes_electrocutes_only_through_its_sources(monkeypatch):
+    """1.0.0 line 1160 (AUDIT66 A66-39, ruled by the manager 08 Dec 23:28): the boss's Electrocutes reach Static Shocks
+    through MECHBC1's source in `sources` (r10-mechb3); MECH147's own part["electrocutes"] feed is removed (MECH148), so
+    such a key adds nothing. A source with no hits read still doesn't divide by zero."""
     part = {"group": "g", "sources": [("Spark", 2.0, 0.1)], "electrocutes": ("Spark", 0.3), "duration": 4.0,
             "pulse": 100.0}
     monkeypatch.delenv("POE2_RULES", raising=False)
-    ten, notes = models.static_shocks_model([part])
-    assert "Electrocuting the boss 0.300/s" in notes[0]["basis"]
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    five, _ = models.static_shocks_model([part])
-    assert ten > five > 0
-    # 1.0: 0.5 Shocks + Electrocutes a second; 6 pulses in 4 s, then a wait of 1 / 0.5 - 0.5 / 2 s
-    monkeypatch.delenv("POE2_RULES", raising=False)
-    assert ten == pytest.approx(6 / (4.0 + 1 / 0.5 - 0.25) * 100.0)
-    # an Electrocute-only build (no Shock chance) with no hits read doesn't divide by zero
-    only = {**part, "sources": []}
-    assert models.static_shocks_model([only])[0] == pytest.approx(6 / (4.0 + 1 / 0.3) * 100.0)
+    with_key, notes = models.static_shocks_model([part])
+    without, _ = models.static_shocks_model([{k: v for k, v in part.items() if k != "electrocutes"}])
+    assert with_key == pytest.approx(without) == pytest.approx(6 / (4.0 + 1 / 0.2 - 0.25) * 100.0)
+    assert "Electrocuting" not in notes[0]["basis"]
+    # (an Electrocute source as MECHBC1 adds it: 0.3 a second at chance 1, no hits of its own read)
+    only = {**part, "sources": [("Spark: Electrocute", 0.0, 1.0)]}
+    assert models.static_shocks_model([only])[0] == 0.0  # (no attach events: 0, no division by zero)
 
 
 def test_find_weakness_under_1_0_trades_the_more_crit_for_critical_weakness_on_full_life(monkeypatch):
