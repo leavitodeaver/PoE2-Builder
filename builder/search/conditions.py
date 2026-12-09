@@ -11046,12 +11046,28 @@ def whirlwind_shock(skill: str, texts: list[str], gains: dict | None) -> tuple[f
                    "R26-11, MEDIUM-LOW: the Whirlwind kept live at the boss; without it, the gain only)")
 
 
+# (R10 MECH148, the manager's ruling 08 Dec 23:28; 1.0.0 line 935, an OVERCOUNT) Eye of Winter "Gains 50% of damage as
+# extra Damage of the corresponding type when passing over an Elemental Ground Effect or Orb (previously 100%)". PoB's
+# eyeOfWinter<Element> box applies the gem data's 0.5 value (eye_of_winter_damage_%_to_gain_as_element_per_ground_effect_
+# type 100, act_int.lua), so under 1.0 the box's weight is its share x 50 / 100: the box is weighed linearly between
+# its on / off scores (Search.weigh_uptimes) and a gain-as is near linear in its value, so this counts the 1.0 gain at
+# the share (MEDIUM: through the hit's ailments it is not exactly linear). r10-mechb2's Eye of Winter 1.0 numbers touch
+# only its Damage MORE (AUDIT66 checked: no double cut). EYE_OF_WINTER_GAIN_POB: set it to 50 once PoB's / the 11 Dec
+# export's gem data holds 50 itself (then the factor is 1).
+EYE_OF_WINTER_GAIN_10, EYE_OF_WINTER_GAIN_POB = 50.0, 100.0
+
+
 def _element_gain(var: str, element: str) -> Callable[[list[str], dict], tuple[object, str]]:
     def value(lines: list[str], stats: dict) -> tuple[object, str]:
         skill = stats.get("_main_skill") or ""
         if ELEMENT_GAIN_VARS.get(skill) != var:
             return 0.0, ""
         share, how = (stats.get("_element_gain") or {}).get(element) or (0.0, "not read")
+        if var == ELEMENT_GAIN_VARS[EYE_OF_WINTER] and rules10.on() and share > 0:
+            scale = EYE_OF_WINTER_GAIN_10 / EYE_OF_WINTER_GAIN_POB
+            return _box(share * scale, f"{skill} gaining {element} {share:.0%} of the fight ({how}), at 1.0's "
+                                       f"{EYE_OF_WINTER_GAIN_10:g}% of damage gained (PoB's data: "
+                                       f"{EYE_OF_WINTER_GAIN_POB:g}%): the box weighed x{scale:g}")
         return _box(share, f"{skill} gaining {element} {share:.0%} of the fight ({how})")
     return value
 

@@ -133,3 +133,14 @@ def test_pob_lets_chaos_ignite_with_the_unravelling_flammability_option(engine):
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         os.environ.pop("POE2_RULES", None)
+
+
+def test_935_eye_of_winters_ground_gain_box_is_weighed_at_half(monkeypatch):
+    stats = {"_main_skill": "Eye of Winter", "_element_gain": {"Cold": (0.8, "a Frost Bomb up 80%")}}
+    on, how, up = conditions._element_gain("eyeOfWinter", "Cold")([], stats)
+    assert on and up == pytest.approx(0.4) and "50% of damage gained" in how
+    # Twister keeps its own share; 0.5 rules keep Eye of Winter's.
+    assert conditions._element_gain("twister", "Cold")([], {**stats, "_main_skill": "Twister"})[2] == pytest.approx(0.8)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert conditions._element_gain("eyeOfWinter", "Cold")([], stats)[2] == pytest.approx(0.8)
+
