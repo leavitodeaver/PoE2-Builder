@@ -1490,7 +1490,7 @@ def test_cast_on_minion_death_gains_energy_only_from_minions_the_build_kills():
                             summon={"limit": 2, "duration": 0, "persistent": True, "undead": True})
     spark = models.Skill("Spark", group=1, spell=True)
     rate, how = models.minion_deaths([zombies, arsonist, spark], spark, {"Speed": 2.0})
-    kills = 1.5 / 3
+    kills = min(2 * 1.5 / 3, 1 / 0.6)  # (MECHD28, R102-8: the 2 Arsonists in turn, at most one 0.6 s Command a press)
     assert rate == pytest.approx(8 * kills / (8 + 7.5 * kills)) and "Explosive Demise" in how
     assert models.minion_deaths([arsonist, spark], spark, {"Speed": 2.0})[0] == 0.0  # (no other minion to detonate)
     assert "Cast on Minion Death" not in models.NO_ENERGY_ON_A_BOSS
@@ -1570,8 +1570,8 @@ def test_explosive_transmutation_counts_every_remnant_source_the_build_has():
     assert rate == 0.0 and "nothing in this build kills its minions" in notes[-1]["basis"]  # (MECH45: no flat 10 s)
     arsonist = skill("Skeletal Arsonist Minion", minions=True,
                      summon={"limit": 2, "duration": 0, "persistent": True, "undead": True})
-    rate, _ = run([explosion, skill("Grim Feast"), zombies, arsonist])  # Explosive Demise every 3 s
-    assert rate == pytest.approx(8 * (1 / 3) / (8 + 7.5 / 3))
+    rate, _ = run([explosion, skill("Grim Feast"), zombies, arsonist])  # Explosive Demise: 2 Arsonists, each every 3 s
+    assert rate == pytest.approx(8 * (2 / 3) / (8 + 7.5 * 2 / 3))  # (MECHD28, R102-8)
     rate, notes = run([explosion, skill("Into the Breach")],
                       ["Remnants you create reappear once, 1 second after being collected"])
     assert rate == pytest.approx(2 * breach) and any("twice" in n["basis"] for n in notes)  # (MECHC26: by content)
@@ -6574,7 +6574,7 @@ def test_minions_the_build_kills_itself_deal_damage_only_while_alive():
     assert f"pooled (every death spread evenly, the reading before): {1 - (rate - 0.4) * t / 8:.0%}" in notes[0]["basis"]
     horde = ["25% Chance to revive a random Permanent Minion whenever you use a Command Skill"]
     reavers = models.Skill("Summon Skeletal Reavers", group=6, summon={"limit": 3, "persistent": True})
-    assert models.forced_revives([reavers], horde)[0] == pytest.approx(0.25 / 4.0)  # (Enrage every 4 s)
+    assert models.forced_revives([reavers], horde)[0] == pytest.approx(0.25 * 3 / 4.0)  # (3 Reavers' Enrage, each every 4 s: R102-8)
     flask = ["Using a Mana Flask revives one of your Persistent Minions"]
     assert models.forced_revives([reavers], flask, 0.2)[0] == pytest.approx(0.2)
     assert models.forced_revives([reavers], [], 0.2)[0] == 0.0  # (no line: the flask revives nothing)

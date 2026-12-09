@@ -26,8 +26,10 @@ def engine():
         faulthandler.enable()
 
 
-def reaver() -> models.Skill:
-    return models.Skill(name="Raise Zombie: Skeletal Reaver", group=1, summon={"limit": 2, "persistent": True})
+def reaver(limit: int = 2) -> models.Skill:
+    # (MECHD28: the Command tests keep one Reaver, so Enrage is pressed once per its 4 s cooldown; several Reavers in
+    # turn (R102-8): test_mechd28's test_archon_of_undeath_gains_from_several_reavers_in_turn)
+    return models.Skill(name="Raise Zombie: Skeletal Reaver", group=1, summon={"limit": limit, "persistent": True})
 
 
 def test_archon_of_undeath_needs_its_line_and_a_source():
@@ -38,7 +40,7 @@ def test_archon_of_undeath_needs_its_line_and_a_source():
 
 def test_archon_of_undeath_from_commands_on_their_cooldowns():
     """Enrage every 4 s x 15% = 0.0375 gains/s: a mean 26.7 s after the 20 s recovery, 10 s up: 17.6%; 25% x that."""
-    mods, notes = models.archon_of_undeath_model([reaver()], [NOTABLE])
+    mods, notes = models.archon_of_undeath_model([reaver(1)], [NOTABLE])
     up = 10 / (10 + 20 + 1 / (0.15 / 4))
     assert notes[0]["value"] == pytest.approx(round(25 * up, 2))
     assert mods[0]["line"] == "Minions deal 1% more Damage" and mods[0]["scale"] == pytest.approx(25 * up, rel=1e-3)
@@ -69,13 +71,13 @@ def test_archon_of_undeath_speeds_the_commands_and_reads_its_gains_without_that(
     (`command_prior`, the factor PoB already carries, taken back out). The 0.5 rules (MECHB118: 1.0's in
     test_mechb118)."""
     monkeypatch.setenv("POE2_RULES", "0.5")
-    mods, notes = models.archon_of_undeath_model([reaver()], [NOTABLE])
+    mods, notes = models.archon_of_undeath_model([reaver(1)], [NOTABLE])
     up = 10 / (10 + 20 + 1 / (0.15 / 4))
     speed = next(m for m in mods if m.get("name") == "CooldownRecovery")
-    assert speed["type"] == "MORE" and speed["skill"] == reaver().name and speed["value"] == pytest.approx(200 * up,
+    assert speed["type"] == "MORE" and speed["skill"] == reaver(1).name and speed["value"] == pytest.approx(200 * up,
                                                                                                          rel=1e-3)
     assert notes[0][models.UNDEATH_COMMAND_STAT] == pytest.approx(1 + 2 * up, rel=1e-3)
-    sped = models.Skill(name=reaver().name, group=1, summon=reaver().summon, cooldown_recovery=1 + 2 * up)
+    sped = models.Skill(name=reaver(1).name, group=1, summon=reaver(1).summon, cooldown_recovery=1 + 2 * up)
     _, again = models.archon_of_undeath_model([sped], [NOTABLE], command_prior=1 + 2 * up)
     assert again[0]["value"] == notes[0]["value"]  # (the same gains: the Archon's own speed-up taken back out)
 
@@ -89,7 +91,7 @@ def test_archon_of_undeath_without_minions_adds_no_damage():
 def test_archon_of_undeath_races_another_archon_kind_for_the_one_slot():
     """Another kind gaining at the same rate takes half the cycles, and the joint wait is halved."""
     rate = 0.15 / 4
-    _, notes = models.archon_of_undeath_model([reaver()], [NOTABLE], others=(rate, "Elemental Archon"))
+    _, notes = models.archon_of_undeath_model([reaver(1)], [NOTABLE], others=(rate, "Elemental Archon"))
     assert notes[0]["value"] == pytest.approx(round(25 * 0.5 * 10 / (10 + 20 + 1 / (2 * rate)), 2))
     assert "racing Elemental Archon" in notes[0]["basis"]
     assert models.archon_race(1.0, 0.0) == 1.0 and models.archon_race(0.0, 1.0) == 0.0

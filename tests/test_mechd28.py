@@ -52,3 +52,21 @@ def test_several_snipers_fire_gas_arrows_in_turn():
     one = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0)[2][0]
     three = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0, 0.0, 3)[2][0]
     assert one["uses"] == pytest.approx(1 / 6) and three["uses"] == pytest.approx(0.5) and "R102-8" in three["basis"]
+
+
+def test_riven_armour_on_a_merged_shotgun_hit_counts_each_fragment():
+    """1.0 line 1675 (R102-9's note): a Merged hit carries the unscalable added damage once per fragment."""
+    main = models.Skill("Fragmentation Rounds", group=1, attack=True)
+    stats = {"Speed": 2.0, "HitChance": 100.0}
+    one, _ = models.riven_armour_model(1000.0, 0.5, main, stats, 1.0)
+    three, notes = models.riven_armour_model(1000.0, 0.5, main, stats, 1.0, merged=3.0)
+    assert three == pytest.approx(3 * one) and "1675" in notes[0]["basis"]
+
+
+def test_archon_of_undeath_gains_from_several_reavers_in_turn():
+    """R102-8: 2 Reavers' Enrage (4 s each, the player's 1 s Command) are 0.5 presses a second, so 15% of them gains
+    0.075 a second: a mean 13.3 s after the 20 s recovery, 10 s up."""
+    two = models.Skill(name="Raise Zombie: Skeletal Reaver", group=1, summon={"limit": 2, "persistent": True})
+    notable = "15% chance to gain Archon of Undeath when you use a Command skill"
+    _, notes = models.archon_of_undeath_model([two], [notable])
+    assert notes[0]["value"] == pytest.approx(round(25 * 10 / (10 + 20 + 1 / (0.15 * 0.5)), 2))
