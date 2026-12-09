@@ -819,13 +819,15 @@ def test_one_totem_cost_call_after_mechbb4s_block_merges(monkeypatch):
     call here stands down when that version is on the tree, and runs on this branch alone."""
     from builder.search import assumptions
 
-    assert assumptions.totem_cost_reader_here() is True  # (this branch: no `ratio`)
+    # (TRAIN 172: the merged tree holds MECHBB4's version, with `ratio`: the hand-mods call stands down; a tree with
+    # only the old signature runs it)
+    assert assumptions.totem_cost_reader_here() is False
 
-    def mechbb4_version(stats, main, ratio=None):
+    def old_version(stats, main):
         return [], []
 
-    monkeypatch.setattr(recovery, "totem_cost_10", mechbb4_version)
-    assert assumptions.totem_cost_reader_here() is False
+    monkeypatch.setattr(recovery, "totem_cost_10", old_version)
+    assert assumptions.totem_cost_reader_here() is True
 
 
 def test_legacy_of_bristleboar_runes_1_0_wording_reads_life_per_rage():
