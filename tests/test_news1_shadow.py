@@ -121,3 +121,19 @@ def test_whispers_of_the_damned_empowers_by_the_bosss_power_from_the_builds_own_
     assert whispers.empowered_share(1 / 6, 50, 0.5) == 1.0  # never more than every use
     row = _row("Whispers of the Damned")
     assert row["model"]["damage_pct"] == 0 and row["model"]["cooldown"] == 6 and "warcry" in row["model"]["baseFlags"]
+
+
+def test_pestilent_volley_scores_its_explosion_plus_the_one_projectile_that_hits():
+    # 1.0.0 line 103; poe2db 8 Dec (provisional): 44% projectiles x6, Explosion 548% (Fire) after 0.6 s.
+    from types import SimpleNamespace
+
+    from builder.preview import skills
+    from builder.search import models
+
+    row = _row("Pestilent Volley")
+    assert row["model"]["damage_pct"] == 548 and ["active_skill_base_physical_damage_%_to_convert_to_fire", 100] in (
+        row["model"]["constantStats"])
+    build = SimpleNamespace(call=lambda name, **_: {"groups": []})
+    mods, notes, _ = skills.skill_model(build, SimpleNamespace(name="Pestilent Volley"), {"AverageHit": 100.0, "Speed": 1.0})
+    assert mods[0]["value"] == pytest.approx(100 * 44 / 548, abs=0.01) and mods[0][models.HIT_CUT_PER_USE] == 2
+    assert "x6.08" in notes[0]["basis"]  # (the row if every explosion caught the boss)

@@ -29,6 +29,7 @@ ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
 SHADOW_EXTRACTION, EXTRACTION_PCT, EXTRACTION_HITS = "Shadow Extraction", 122.0, 2  # (NEWS1: poe2db 1.0, 8 Dec, provisional)
+PESTILENT_VOLLEY, VOLLEY_HIT_PCT, VOLLEY_EXPLOSION_PCT = "Pestilent Volley", 44.0, 548.0  # (NEWS1: poe2db 1.0, 8 Dec)
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
@@ -107,6 +108,20 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"tagged {EXTRACTION_HITS:g} hits a use (each hit's ailments and Armour as a {EXTRACTION_PCT:g}% "
                                 f"hit). Row: x1 if 'twice' is one hit on each side of the spin. Backstab (177%) and its "
                                 f"Shades not counted (an UNDERCOUNT){ASTERISK}")})
+    elif main.name == PESTILENT_VOLLEY:  # (NEWS1) PoB scores the explosion; the one projectile that hits, a second hit
+        k = 1 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT
+        mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name), 2))
+        notes.append({"label": f"Pestilent Volley's projectile and explosion{ASTERISK}", "value": f"x{k:.2f}",
+                      "confidence": "LOW",
+                      "basis": (f"6 projectiles a use, but only one in a group can hit one target unless the skill says "
+                                f"otherwise (the game's Projectile keyword; its card doesn't): one {VOLLEY_HIT_PCT:g}% hit, "
+                                f"which lodges and explodes after 0.6 s for {VOLLEY_EXPLOSION_PCT:g}% Fire (PoB scores the "
+                                f"explosion; the projectile's hit is this x{k:.2f}, taken at the explosion's damage per "
+                                f"point, LOW: it is Physical and projectile-scaled). The other 5 land around the boss and "
+                                f"explode within 0.6 m: how many catch it is unpublished, 0 (an UNDERCOUNT; row: all 6 "
+                                f"explosions would be x{6 + VOLLEY_HIT_PCT / VOLLEY_EXPLOSION_PCT:.2f}). "
+                                f"Its gas cloud and the +1 m explosion in a Poisoned target: not counted{ASTERISK}"),
+                      "play": f"Fire Pestilent Volley point-blank so its volley lodges in the boss{ASTERISK}"})
     # (PREVIEW5) Duplicity's Engulf on the boss explodes on the build's own Immobilises (Blade of Night's own counted above)
     from builder.preview import duplicity as dup
 
