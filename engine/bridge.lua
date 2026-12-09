@@ -12109,10 +12109,12 @@ end)()
 -- at the 0.5 radius and not at the 1.0 one. PoB prunes an allocated passive it can't connect to the start unless an
 -- Intuitive Leap-like jewel's or a From Nothing keystone's radius covers it (PassiveSpec BuildAllDependsAndPaths
 -- 1953-2005), so the 30% smaller radius (TREE1's block above: BRIDGE_RADIUS_SCALE) drops such passives at load. `jewel`
--- is nil for a passive dropped for another reason (e.g. an ascendancy passive 1.0 removed).
+-- is nil for a passive dropped for another reason (e.g. an ascendancy passive 1.0 removed). The 0.5 radius is the radius
+-- in force / 0.7 under the 1.0 rules, whether TREE1's block scaled PoB's 0.5 table or PoB / the export carries 1.0's own
+-- radii (then BRIDGE_RADIUS_SCALE is 1): so this keeps naming the jewel after 11 Dec; under 0.5, the radius in force.
 function bridge.radiusDropped(args)
 	local spec = build.spec
-	local scale = BRIDGE_RADIUS_SCALE or 1
+	local scale = rules10_on() and 0.7 or 1
 	local holders = { }
 	for socketId, itemId in pairs(spec.jewels or { }) do
 		local socket = spec.nodes[socketId]
