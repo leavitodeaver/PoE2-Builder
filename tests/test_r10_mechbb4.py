@@ -214,10 +214,27 @@ def test_totems_kept_by_limit_placements_and_charges():
 
 
 def test_totem_cost_paid_at_the_replacement_rate():
-    awt = models.Skill("Ancestral Warrior Totem", group=1, totem_limit=10)
-    share = models.totem_cost_share(awt, BT2, 10 / 10.032)
+    rate = models.totem_place_rate(BT2)[0]
+    share = models.totem_cost_share(rate, 10 / 10.032)
     assert share == pytest.approx((10 / 10.032) / (154.767 / 91.0))  # (x0.586: not placing nonstop)
-    assert models.totem_cost_share(models.Skill("Boneshatter", group=1), BT2, 0.1) == 1.0
+    assert models.totem_cost_share(0.0, 0.1) == 1.0
+    assert models.totem_place_rate({**BT2, "TotemPlacementSpeed": 1.5})[0] == 1.5  # (PoB's own cost rate first)
+
+
+def test_totem_count_kept_up_not_the_full_limit():
+    shock = models.Skill("Shockwave Totem", group=1, totem_limit=3, totem_limit_own=2)
+    old_mods, _ = models.totem_count_model([shock], shock)
+    assert old_mods[0]["scale"] == pytest.approx(200.0)  # (3 totems kept up: the old reading)
+    mods, notes = models.totem_count_model([shock], shock, (), {}, (3.0, 0.5, "3.00 totems kept up"))
+    assert notes[0]["value"] == pytest.approx(1.5) and "the full limit, 3 totems" in notes[0]["basis"]
+    assert mods[0]["scale"] == pytest.approx(50.0)  # (1.5 totems on average: 50% more speed)
+    none, _ = models.totem_count_model([shock], shock, (), {}, (0.0, 1.0, "no placements"))
+    assert none[0]["scale"] == pytest.approx(-100.0) and "Damage" in none[0]["line"]  # (none kept up: no damage)
+    one, _ = models.totem_count_model([shock], shock, (), {}, (2.0, 0.5, "2 kept"))
+    assert one == []  # (one on average: PoB's own count)
+    assert models.totem_count_limit([shock], shock)[1] == 3
+    awt = models.Skill("Ancestral Warrior Totem", group=1, totem_limit=10)
+    assert models.totem_count_limit([awt], awt) is None  # (its own model: Ancestral Spirits' count)
 
 
 def test_ancestral_spirits_count_the_totems_kept_up():

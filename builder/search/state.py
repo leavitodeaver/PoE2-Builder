@@ -15,6 +15,7 @@ from builder import clock
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
+                                      TOTEM_PLACING_MANA,
                                       Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
@@ -949,6 +950,8 @@ class Build:
         # objective.MAIN_COST_SHARE)
         if (share := getattr(self, "main_cost_share", 1.0)) is not None and share < 1.0:
             own[MAIN_COST_SHARE] = share
+        if (placing := getattr(self, "totem_placing_spend", 0.0) or 0.0) > 0:  # (MECHBB4: objective.TOTEM_PLACING_MANA)
+            own[TOTEM_PLACING_MANA] = placing
         # (SEARCH29: the equipped Alloy rares' mean-outcome DPS factor, alloys.py; none: no field)
         if (scale := alloy_product(getattr(self, "equipped", None))) != 1.0:
             own[ALLOY_FIELD] = scale

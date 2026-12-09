@@ -7514,7 +7514,7 @@ class Assumptions:
                                                                        getattr(self, "undeath_limit", None),
                                                                        self.side_feeders(found, main))  # (MECHB101)
         build.invocation_banks = [n.pop("bank") for n in energy_notes if "bank" in n]  # (RAMP10: fight_ramp's opener)
-        cap_mods, cap_notes = self.mana_cap(main, feeders)  # (MECHB64, R60-4: the headline)
+        cap_mods, cap_notes = self.mana_cap(main, feeders, found)  # (MECHB64, R60-4: the headline)
         # (MECHC64: the capped share of the main skill's Mana spend, for conditions' Sigil of Power stages)
         build.mana_cap_scale = 1 + number(cap_mods[0]["value"]) / 100 if cap_mods else 1.0
         energy_mods, energy_notes = energy_mods + cap_mods, energy_notes + full_mana_notes + cap_notes
@@ -7559,7 +7559,8 @@ class Assumptions:
             totem_mods = models.in_group(totem_mods, main.group,
                                          models.shared_names(found, main.group, {main.name}))
         energy_mods, energy_notes = energy_mods + totem_mods, energy_notes + totem_notes
-        count_mods, count_notes = models.totem_count_model(found, main, [e["text"] for e in source_lines], stats)  # (MECH-B, MECHB8: other totems' count)
+        count_mods, count_notes = models.totem_count_model(found, main, [e["text"] for e in source_lines], stats,
+                                                           getattr(build, "totem_upkeep", None))  # (MECH-B, MECHB8; MECHBB4: kept up)
         energy_mods, energy_notes = energy_mods + count_mods, energy_notes + count_notes
         # (MECHB99, AUDIT55 A55-4) a totem main vs the boss walking out of its reach: models.totem_reach_model; its
         # leaving rate re-places the totems in totem_deaths (and so main_totem_placing's time charge)
@@ -19532,7 +19533,7 @@ class Assumptions:
                 for n, r in zip(names, got)}
         return [dataclasses.replace(c, hex_other=gain.get(c.name, 0.0)) if c.hexblast else c for c in curses]
 
-    def mana_cap(self, main, feeders: dict[int, list[dict]]) -> tuple[list[dict], list[dict]]:
+    def mana_cap(self, main, feeders: dict[int, list[dict]], found: list | None = None) -> tuple[list[dict], list[dict]]:
         """(MECHB64, models.mana_cap_row; R60-4) (mods, notes): the main skill's DPS scaled to the pace its cost pools
         (Mana, Life) pay, with the skills feeding its meta gem: the last committed stats (Build.stats: PoB's with the
         search's added recovery fields), each pool's income the sustain share's own (objective.SUSTAIN_POOLS +
@@ -19540,7 +19541,7 @@ class Assumptions:
         from builder.search import objective
 
         self.cost_scale = 1.0 if main is None or not main.triggered else getattr(self, "cost_scale", 1.0)
-        self.build.totem_upkeep, self.build.main_cost_share = None, 1.0  # (MECHBB4: set below for a totem main)
+        self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
         if main is None or main.summon is not None or main.minion is not None:
             self.cost_scale = 1.0
             return [], []
@@ -19552,22 +19553,58 @@ class Assumptions:
         # Infernal Flame at its maximum costs Life and Energy Shield (a self-hit, recovery.pact_self_hit), not casts.
         lines = [e["text"] for e in self.build.call("sourceLines")["lines"]]
         replaced = {"Mana"} if any(recovery_mod.PACT_NO_MANA.search(t) for t in lines) else set()
-        # (MECHBB4; COV76's bt2) a totem main re-places its totems only as they expire: its cost a second is PoB's
-        # (cost x Speed, placing nonstop) x placements needed / Speed (models.totems_kept, totem_cost_share)
-        placed_share = 1.0
-        if main.name in models.TOTEM_CHARGE_COST and stats:
-            kind, each = models.TOTEM_CHARGE_COST[main.name]
-            limit, _ = models.spirit_totem_limit(main, lines)
+        # (MECHBB4; COV76's bt2, the manager 05:18 / 05:33) a totem main keeps up the totems it places over one duration
+        # and re-places them only as they expire: its cost a second is PoB's (its cost at TotemPlacementSpeed, placing
+        # nonstop) x the placements needed / that rate (models.totems_kept, totem_cost_share). Ancestral Warrior Totem
+        # (Ancestral Spirits' count) and every main totem_count_model counts (Shockwave Totem and the like)
+        placed_share, placing_spend = 1.0, 0.0
+        self.build.totem_placing_spend = 0.0
+        charged = main.name in models.TOTEM_CHARGE_COST
+        counted = None if charged else models.totem_count_limit(found or [], main, lines)
+        if (charged or counted is not None) and stats:
+            kind, each = models.TOTEM_CHARGE_COST.get(main.name, (None, 0))
+            limit = models.spirit_totem_limit(main, lines)[0] if charged else float(counted[1])
             own = {**stats, **self.build.call("stats", fields=[  # (not all in Build.stats: TotemDuration isn't)
-                "TotemDuration", "ManaCost", "LifeCost", "ManaPerSecondCost", "LifePerSecondCost", f"{kind}ChargesMax"])}
-            rate, _ = models.totem_place_rate(own)
-            kept = models.totems_kept(limit, rate, number(own.get("TotemDuration")),
-                                      models.totem_charge_supply(own, lines, kind), each)
-            placed_share = models.totem_cost_share(main, own, kept[1])
+                "TotemDuration", "TotemPlacementSpeed", "ManaCost", "LifeCost", "ManaPerSecondCost",
+                "LifePerSecondCost", *((f"{kind}ChargesMax", f"{kind}Charges", f"{kind}ChargesDuration")
+                                       if charged else ())])}
+            # (MECHBB4, POE2T14329 / 14330) a main the totem USES (Shockwave Totem's Shockwave Slam, Artillery Ballista's
+            # bolt) carries no placement: PoB's stats for it give TotemDuration 0 and its own cost (0: the totem's). The
+            # summoner's own useRates row gives them (totem_reach's way): its TotemPlacementTime, TotemDuration and Mana
+            # cost a placement, which the player pays at the placements a second (added to the spend below)
+            summoner_cost = 0.0
+            if counted is not None and counted[0].name != main.name:
+                group = next((g for g in self.build.groups() if g["index"] == main.group), {})
+                at = next((i for i, x in enumerate(group.get("skills") or [], start=1) if x["name"] == counted[0].name), 0)
+                row = next(iter(self.build.call("useRates", indices=[main.group], actives=[at])["rates"]), {}) if at else {}
+                placing = number(row.get("totemPlacementTime"))
+                own = {**own, "TotemDuration": number(row.get("totemDuration")),
+                       "TotemPlacementSpeed": 1 / placing if placing > 0 else 0.0}
+                summoner_cost = number(row.get("manaCost"))
+            rate, rate_how = models.totem_place_rate(own)
+            duration = number(own.get("TotemDuration"))
+            up, placements, how = models.totems_kept(
+                limit, rate, duration, models.totem_charge_supply(own, lines, kind) if charged else None, each)
+            how += f" ({rate_how})"
+            if charged and duration > 0:  # (MECHBB4: the charges banked from the map, as Spell Totem's start reads them)
+                from builder.search import bank as totem_bank
+
+                add, add_how = models.spell_totem_start({**own, "_fight_on": totem_bank.fight_on(self.build, own)},
+                                                        int(limit), up, duration, (kind,), each)
+                up, how = min(limit, up + add), how + add_how
+            if summoner_cost > 0 or counted is not None and counted[0].name != main.name:
+                # (the main isn't the summoner: its own cost stays PoB's; the placements' cost is added to the spend)
+                placing_spend = summoner_cost * placements if duration > 0 else 0.0
+                self.build.totem_placing_spend = placing_spend  # (objective.sustain: TOTEM_PLACING_MANA)
+                if placing_spend > 0:
+                    how += (f"; placing them costs {summoner_cost:,.0f} Mana each, {placing_spend:,.1f} a second at "
+                            "that rate (added to the Mana spend)")
+            else:  # (the main is the summoner, as Ancestral Warrior Totem: PoB's cost is its placing nonstop)
+                placed_share = models.totem_cost_share(rate, placements) if duration > 0 else 1.0
             self.build.main_cost_share = placed_share  # (objective.sustain's floor reads it: MAIN_COST_SHARE)
-            self.build.totem_upkeep = (kept[0], 1.0, kept[2]
-                                       + (f"; its cost paid at that rate, x{placed_share:.3f} of PoB's (cost x Speed, "
-                                          "placing nonstop)" if placed_share < 1 else ""))
+            self.build.totem_upkeep = (up, 1.0, how
+                                       + (f"; its cost paid at that rate, x{placed_share:.3f} of PoB's (its cost at "
+                                          "the placement rate: placing nonstop)" if placed_share < 1 else ""))
         pools, hits = {}, {}  # (MECHB77: hits, the part of each pool's income its own hits make: models.cost_pace)
         main_made = getattr(self.build, "recovery_main_hits", None) or {}  # (MECHB78: models.main_hit_income)
         for pool, (cost_field, fields) in objective.SUSTAIN_POOLS.items():
@@ -19581,7 +19618,8 @@ class Assumptions:
             extra = number(back.get(pool))
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
-            pools[pool] = (sum(got.values()) + extra, how or "none", number(stats.get(cost_field)) * placed_share)
+            pools[pool] = (sum(got.values()) + extra, how or "none", number(stats.get(cost_field)) * placed_share
+                           + (placing_spend if pool == "Mana" else 0.0))
             hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
             hits[pool] += models.main_hit_income(got, main_made)  # (MECHB78: event recovery the main's hits make)
         # (MECHB66, COV59's cost-cap audit: an OVERCOUNT direction) Energy Shield costs (Derange's "Supported Skills cost

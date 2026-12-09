@@ -34,3 +34,11 @@ def test_demon_form_start():
     assert R.demon_form_start(5000, 100, 30, 10, 17.0)[0] == 10.0  # capped at 10
     assert R.demon_form_start(300, 0, 30, 10, 17.0)[0] == 0.0  # reverts at 1 Life before the boss
     assert R.demon_form_start(5000, 100, 30, 10, 0.0)[0] == 0.0
+
+
+def test_ancestral_warrior_totem_start_reads_its_banked_endurance_charges():
+    # (MECHBB4) 3 Endurance Charges a totem: the Power Charges banked beside them don't raise one
+    both = totem_stats(EnduranceCharges=3.0, EnduranceChargesMax=3.0, EnduranceChargesDuration=15.0, **KING)
+    add, how = M.spell_totem_start(both, 10, 0.0, 10.0, ("Endurance",), 3)
+    assert add == pytest.approx(1 * 10.0 / 10.0) and "Endurance" in how and "Power" not in how
+    assert M.spell_totem_start(totem_stats(**KING), 10, 0.0, 10.0, ("Endurance",), 3)[0] == 0.0  # (no Endurance held)

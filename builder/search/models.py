@@ -2705,15 +2705,18 @@ def totem_curse_up(skills: list[Skill], stats: dict, texts: list[str], levels: d
 # added to the average (MEDIUM-LOW; the steady count is read from second 0, RAMP2's averaging the climb). GAPS (labelled):
 # the charges spent on those totems still count as held for the charge model's own bonuses (a small overcount in the
 # totems' first seconds); the build's timed charge gains in the gap are not read here (the lower reading).
-def spell_totem_start(stats: dict, allowed: int, up: float, duration: float) -> tuple[float, str]:
-    """(totems added to the average from the banked charges at the fight's start, how) (the note above)."""
+def spell_totem_start(stats: dict, allowed: int, up: float, duration: float,
+                      kinds: tuple[str, ...] = ("Power", "Endurance"), each: float = 0.0) -> tuple[float, str]:
+    """(totems added to the average from the banked charges at the fight's start, how) (the note above). (MECHBB4)
+    `kinds` / `each`: the charges a totem takes (Ancestral Warrior Totem: Endurance, 3; default Spell Totem's)."""
     from builder.search import bank
 
+    each = each or SPELL_TOTEM_CHARGES
     fight = number(stats.get("_fight_on"))
     if fight <= 0 or allowed <= up:
         return 0.0, ""
     left, parts = 0.0, []
-    for kind in ("Power", "Endurance"):
+    for kind in kinds:
         held, most = number(stats.get(f"{kind}Charges")), number(stats.get(f"{kind}ChargesMax"))
         if held <= 0 or most <= 0:
             continue
@@ -2721,7 +2724,7 @@ def spell_totem_start(stats: dict, allowed: int, up: float, duration: float) -> 
         start = bank.fight_start(bank.charges(kind, lasts), most, (), full=min(held, most), stats=stats)
         left += start.value
         parts.append(f"{start.value:.1f} of {min(held, most):g} {kind} ({lasts:g} s duration)")
-    placed = min(float(allowed), math.floor(left / SPELL_TOTEM_CHARGES + 1e-9))
+    placed = min(float(allowed), math.floor(left / each + 1e-9))
     if placed <= 0:
         return 0.0, ("; at the fight's start: no totem from banked charges (" + (", ".join(parts) or "none held")
                      + " left at the boss; R75-6, bank.fight_start)")
@@ -20629,7 +20632,11 @@ def totem_charge_supply(stats: dict, texts: list[str], kind: str) -> tuple[float
 
 def totem_place_rate(stats: dict) -> tuple[float, str]:
     """(MECHBB4, the note above) the totem main's placements a second as PoB charges its cost: (rate, how); 0 with no
-    cost read (no placement cap then)."""
+    cost read (no placement cap then). PoB charges every totem's cost at its TotemPlacementSpeed (CalcOffence 6202-6204:
+    a 0.6 s base placement time, CalcSetup 65, x the build's increased / more placement speed x its action speed,
+    CalcOffence 1918-1925), so that field first, the cost's own rate where it's missing."""
+    if (speed := number(stats.get("TotemPlacementSpeed"))) > 0:
+        return speed, f"PoB's TotemPlacementSpeed {speed:.3f} a second (its cost rate)"
     for pool in ("Mana", "Life"):
         cost, per = number(stats.get(f"{pool}Cost")), number(stats.get(f"{pool}PerSecondCost"))
         if cost > 0 and per > 0:
@@ -20637,11 +20644,10 @@ def totem_place_rate(stats: dict) -> tuple[float, str]:
     return 0.0, "no cost read: placements not capped"
 
 
-def totem_cost_share(main: Skill | None, stats: dict, placements: float) -> float:
-    """(MECHBB4) the share of PoB's per-second cost (its cost at totem_place_rate: placing nonstop) a totem main pays when
-    it re-places its totems only as they expire (`placements` a second, totems_kept's); 1 for any other main."""
-    rate = totem_place_rate(stats)[0]
-    if main is None or main.name not in TOTEM_CHARGE_COST or rate <= 0:
+def totem_cost_share(rate: float, placements: float) -> float:
+    """(MECHBB4) the share of PoB's per-second cost (its cost at `rate`, totem_place_rate's: placing nonstop) a totem main
+    pays when it re-places its totems only as they expire (`placements` a second, totems_kept's); 1 with no rate."""
+    if rate <= 0:
         return 1.0
     return min(1.0, max(placements, 0.0) / rate)
 
@@ -39274,9 +39280,38 @@ def greatwood_model(main: Skill, group: list[Skill], skills: list[Skill]) -> tup
                  f"them x{1 + per * n / 100:.3f}.")}]
 
 
+def totem_count_limit(skills: list[Skill], main: Skill | None, texts: Iterable[str] = ()) -> tuple | None:
+    """(MECHBB4, from totem_count_model) (summoner, the totems its limit allows the main, limit, PoB's limit, own, the
+    lower bond reading, the other totem skills, the bond's words, Ancestral Bond's doubling) for a main totem_count_model
+    counts; None where it doesn't (no summoner in the main's group, a one-totem support, Spell Totem / Ancestral Warrior
+    Totem: their own models)."""
+    if main is None or main.group is None:
+        return None
+    group = [s for s in skills if s.group == main.group]
+    if any(number(s.support_stats.get(TOTEM_ONE_STAT)) > 0 for s in group):
+        return None
+    if any(s.name in TOTEM_OWN_MODEL for s in group):
+        return None
+    summoner = next((s for s in group if s.totem_limit > 0), None)
+    if summoner is None:
+        return None
+    texts = list(texts)
+    others = sorted({s.name for s in skills if s.totem_limit > 0 and s.group != main.group})
+    pob = int(summoner.totem_limit)
+    doubled = any(ANCESTRAL_BOND_DOUBLE.match(t.strip()) for t in texts)
+    own = summoner.totem_limit_own if 0 < summoner.totem_limit_own <= pob else float(pob)
+    high, low, bond_words = bond_totems(own, pob - own, doubled)
+    limit = int(high)
+    return summoner, max(1, limit - len(others)), limit, pob, own, low, others, bond_words, doubled
+
+
 def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[str] = (),
-                      stats: dict | None = None) -> tuple[list[dict], list[dict]]:
-    """More totems than one for the main skill's totem (see above): a speed line on the main skill and its note."""
+                      stats: dict | None = None, kept: tuple[float, float, str] | None = None
+                      ) -> tuple[list[dict], list[dict]]:
+    """More totems than one for the main skill's totem (see above): a speed line on the main skill and its note.
+    (MECHBB4) `kept`: (totems placed and kept up, the share of those placements the build's cost pools pay, how) from
+    Assumptions.mana_cap (totems_kept: the build's placement rate x the totem's duration, the replacement-rate spend);
+    None: the Totem Limit kept up (the old reading)."""
     if main is None or main.group is None:
         return [], []
     group = [s for s in skills if s.group == main.group]
@@ -39285,32 +39320,38 @@ def totem_count_model(skills: list[Skill], main: Skill | None, texts: Iterable[s
         more, more_notes = splinter_model(main, group, stats or {})
         grove, grove_notes = greatwood_model(main, group, skills)  # (GEM67: Cirel's Cultivation / Greatwood II)
         return mods + more + grove, notes + more_notes + grove_notes
-    if any(s.name in TOTEM_OWN_MODEL for s in group):
+    counted = totem_count_limit(skills, main, texts)
+    if counted is None:
         return [], []
-    summoner = next((s for s in group if s.totem_limit > 0), None)
-    if summoner is None:
+    summoner, up, limit, pob, own, low, others, bond_words, doubled = counted
+    at_limit = up
+    kept_words = ""
+    if kept is not None:  # (MECHBB4; CLAUDE.md's no-flat-rates rule: the totems the build keeps up, not its limit)
+        placed, paid, kept_how = kept
+        up = min(float(at_limit), placed) * min(max(paid, 0.0), 1.0)
+        kept_words = (f"; {kept_how}" + (f"; its cost pools pay x{paid:.3f} of those placements (the Mana cap's pace)"
+                                         if paid < 1 else "")
+                      + f": {up:.2f} kept up on average (MECHBB4; rows: the full limit, {at_limit} totems; no cost cap, "
+                        f"{min(float(at_limit), placed):.2f})")
+    if abs(up - 1) <= 1e-9 and not others and not kept_words:
         return [], []
-    others = sorted({s.name for s in skills if s.totem_limit > 0 and s.group != main.group})
-    pob = int(summoner.totem_limit)
-    doubled = any(ANCESTRAL_BOND_DOUBLE.match(t.strip()) for t in texts)
-    own = summoner.totem_limit_own if 0 < summoner.totem_limit_own <= pob else float(pob)
-    high, low, bond_words = bond_totems(own, pob - own, doubled)
-    limit = int(high)
-    up = max(1, limit - len(others))
-    if up <= 1 and not others:
-        return [], []
-    mods = [line("1% more Attack and Cast Speed", 100.0 * (up - 1), skill=main.name)] if up > 1 else []
+    if up <= 0:
+        mods = [line("1% more Damage", -100.0, skill=main.name)]
+    else:
+        mods = [line("1% more Attack and Cast Speed", 100.0 * (up - 1), skill=main.name)] if abs(up - 1) > 1e-9 else []
     basis = (f"{summoner.name}'s Totem Limit {limit} (PoB's {pob}, with the build's +Totem lines"
              + (f"; {bond_words}" if bond_words else "") + ")"
              + (f" (lower row less the other totem skills: {max(1, int(low) - len(others))} totems)"
-                if low != high and others else "")
+                if low != limit and others else "")
              + (f", less {len(others)} for {', '.join(others)} (KeywordPopups Totem: the limit is shared; each assumed to "
                 "keep one totem placed)" if others else "")
-             + f": {up} totems, each using {main.name} at PoB's one-totem rate, all in reach of the boss (MEDIUM: placed "
-               "at it); PoB counts one. Counted as more speed: Ignites from several totems don't add up (only the "
+             + kept_words
+             + f": {up:.3g} totems, each using {main.name} at PoB's one-totem rate, all in reach of the boss (MEDIUM: "
+               "placed at it); PoB counts one. Counted as more speed: Ignites from several totems don't add up (only the "
                "strongest deals damage); placing them isn't taken from your time")
-    notes = [{"label": f"Totems up ({main.name})", "value": up, "basis": basis,
-              "play": f"Keep {up} {summoner.name} totems placed at the boss; re-place them as they expire.",
+    notes = [{"label": f"Totems up ({main.name})", "value": round(up, 2), "basis": basis,
+              "play": f"Keep {up:.3g} {summoner.name} totems placed at the boss; re-place them as they expire."
+              + (f" More placement speed or Mana raises it, up to {at_limit} at the Totem Limit." if up < at_limit else ""),
               "confidence": "MEDIUM"}]
     if summoner.melee_totem_added > 0:  # (GEM41) the is_melee_attack_totem reading, and the count without it
         without = max(1, int(bond_totems(own, max(0.0, pob - own - summoner.melee_totem_added

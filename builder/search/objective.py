@@ -694,6 +694,9 @@ def cost_replaced(stats: dict, pool: str) -> bool:
 # the build really pays: a totem main re-places its totems only as they expire (models.totems_kept, totem_cost_share;
 # Build.added_stats publishes it below 1). Absent: 1.
 MAIN_COST_SHARE = "MainCostShare"
+# (MECHBB4) the Mana a second a main the totem USES (Shockwave Totem's slam) costs the player in placing the totems it
+# keeps up (Assumptions.mana_cap: the summoner's cost a placement x the placements a second): PoB's main skill holds none
+TOTEM_PLACING_MANA = "TotemPlacingManaPerSecond"
 
 
 def sustain(stats: dict) -> tuple[float, str | None]:
@@ -703,7 +706,7 @@ def sustain(stats: dict) -> tuple[float, str | None]:
     back = hit_recovery_rates(stats)
     paid = number(stats.get(MAIN_COST_SHARE)) if MAIN_COST_SHARE in stats else 1.0
     for pool, (cost_field, recovery_fields) in SUSTAIN_POOLS.items():
-        cost = number(stats.get(cost_field)) * paid
+        cost = number(stats.get(cost_field)) * paid + (number(stats.get(TOTEM_PLACING_MANA)) if pool == "Mana" else 0.0)
         if cost > 0 and not cost_replaced(stats, pool):
             share = (sum(number(stats.get(f)) for f in recovery_fields) + back[pool]) / cost
             if share < worst:
