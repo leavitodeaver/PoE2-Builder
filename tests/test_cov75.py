@@ -423,8 +423,9 @@ def test_the_bridge_marks_the_fox_idols_own_line_under_1_0_only():
     body = lua.split("function bridge.installFoxIdolOwnBonded()", 1)[1].split("\nend", 1)[0]
     assert "bridge.cov75Rules10()" in body and "not canUseBonded" in body and "os.getenv" not in body
     rules = lua.split("function bridge.cov75Rules10()", 1)[1].split(chr(10) + "end", 1)[0]  # (AUDIT67 A67-30: ITEMS1's flag first)
-    assert rules.index('rawget(_G, "rules10_on")') < rules.index('rawget(_G, "BRIDGE_RULES10")')  # (REL1's accessor first)
-    assert 'os.getenv("POE2_RULES") ~= "0.5"' in rules
+    # (TRAIN 171: r10-rel is on the train, so the pass-through calls REL1's one accessor, which reads BRIDGE_RULES10
+    # first, else POE2_RULES; the fallback reads are gone, as this pass-through's comment planned)
+    assert "return rules10_on()" in rules and "os.getenv" not in rules
     assert '"Fox Idol"' in body and '"to quality of all skills"' in body and 'augmentType = "IdolFoxOwn"' in body
     assert "bridge.installFoxIdolOwnBonded()  -- (COV75" in lua
 
