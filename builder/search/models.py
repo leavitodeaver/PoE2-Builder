@@ -57528,7 +57528,9 @@ def fen_toad_model(rate: dict | None, chance: float, kills: tuple[float, float, 
         "basis": (f"PoB never reads the trigger. {enemies:.3f} adds killed a second ({kills_how}), {close:.3f}/s of them "
                   f"within reach of the boss ({share:.0%}; {near_how}; the toad hops at random before exploding, no seek stat: RESEARCH102 R102-30, MEDIUM, the death spot right on average, "
                   f"LOW) x {chance:g}% chance = {toads:.3f} toads/s, each one hit of {hit:,.0f} (PoB's average hit for "
-                  f"the toad's group). Rows: every toad reaching the boss {enemies * p * hit:,.1f} DPS; none 0. Its "
+                  f"the toad's group, the build's global Attack / Area / Physical / generic modifiers in: RESEARCH102 "
+                  f"R102-35; checked PoB Data/Skills/other.lua 2955-3024, Attack / Area / Physical / Chaos / UseGlobalStats "
+                  f"types, area + nonWeaponAttack flags). Rows: every toad reaching the boss {enemies * p * hit:,.1f} DPS; none 0. Its "
                   f"Poison on the boss not counted (the lower reading)"),
         "play": (f"Kill the boss's adds beside it with Murkshaft equipped: each death has a {chance:g}% chance to drop "
                  f"an exploding toad (without adds 0; at your reading {dps:,.1f} DPS)")}]
