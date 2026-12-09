@@ -109,17 +109,19 @@ def test_an_area_around_you_reaches_past_a_strike():
     assert models.melee_catch_up(_main("Resonating Shield"), STRIKE, stats, [], boss, area=1.5)[0][0]["scale"] == plain
 
 
-def test_zarokh_and_the_fell_serpent_headline_r97s_literal_shares_with_the_reanchored_row():
-    # (AUDIT62 A62-26, the manager 6 Dec 00:02)
+def test_zarokh_and_the_fell_serpent_headline_r98s_shares_with_their_rows():
+    # (MECHD21, RESEARCH98 R98-1; before, AUDIT62 A62-26's R97-1 literal headline)
     stats = {"MovementSpeedMod": 1.0}
-    for name, share, row in (("Zarokh, the Temporal", 0.25, 0.15), ("Atziri, the Fell Serpent", 0.10, 0.04)):
-        assert bosses.RELOCATE_AWAY[name][0] == share and bosses.AWAY_REANCHORED[name][0] == row
+    for name, share, rows in (("Zarokh, the Temporal", 0.20, (0.05, 0.15, 0.25, 0.45)),
+                              ("Atziri, the Fell Serpent", 0.15, (0.04, 0.10, 0.20))):
+        assert bosses.RELOCATE_AWAY[name][0] == share
+        assert tuple(r for r, _ in bosses.AWAY_PRESET_ROWS[name]) == rows
         mods, notes = models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": name})
         lost = -mods[0]["scale"] / 100
-        assert "re-anchored to the melee fights" in notes[0]["basis"]
-        shown = float(notes[0]["basis"].split("re-anchored to the melee fights")[1].split(") ")[-1].rstrip("%")) / 100
-        assert math.isclose(shown, lost * row / share, abs_tol=0.0006) and shown < lost
-    assert "re-anchored" not in models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": bosses.WORST})[1][0]["basis"]
+        for row in rows:
+            shown = float(notes[0]["basis"].split(f"; {row:.0%} away (")[1].split(") ")[1].split("%")[0]) / 100
+            assert math.isclose(shown, min(lost * row / share, 0.95), abs_tol=0.0006)
+    assert "R98-1" not in models.melee_catch_up(_main(), STRIKE, stats, [], {"_boss": bosses.WORST})[1][0]["basis"]
 
 
 def test_remnant_potency_delay_scales_by_the_fight():
