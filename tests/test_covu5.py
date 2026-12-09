@@ -93,7 +93,7 @@ def test_curse_alt_delays_reader():
     assert assumptions.curse_alt_delays(b, {"Despair": 1.5}) == {"Despair": 1.5}
 
 
-def test_eye_return_factor():
+def test_eye_return_factor(monkeypatch):
     rows = [{"name": "Eye of Winter", "levelStats": {models.EYE_RETURN_STAT: 50}}, {"name": "Spark", "levelStats": {models.EYE_RETURN_STAT: 90}}]
     f, how = models.eye_return_factor(rows)
     assert f == 1.5 and "50%" in how
@@ -103,6 +103,12 @@ def test_eye_return_factor():
     base = dict(AverageDamage=100, Speed=1, TotalDPS=100, ProjectileCount=30)
     main = models.Skill.of({"name": "Eye of Winter", "group": 1}) if hasattr(models.Skill, "of") else None
     if main is not None:
+        # (TRAIN171) MECHBB1 05c77273a: under 1.0 over 0.5 gem data the rate is 10 shards fewer (eye_shard_rate), so the
+        # x1.5 is 0.5 data's; under 1.0 more shards still give more
+        n10 = [float(models.eye_shards_model(main, {**base, "ProjectileCount": c}, 1.0, 5.0, 1.0)[1][0]["label"]
+                     .split("about ")[1].split(" ")[0]) for c in (30, 45)]
+        assert n10[1] > n10[0]
+        monkeypatch.setenv("POE2_RULES", "0.5")
         one = models.eye_shards_model(main, base, 1.0, 5.0, 1.0)[1][0]["label"]
         two = models.eye_shards_model(main, {**base, "ProjectileCount": 45}, 1.0, 5.0, 1.0)[1][0]["label"]
         n1, n2 = (float(s.split("about ")[1].split(" ")[0]) for s in (one, two))

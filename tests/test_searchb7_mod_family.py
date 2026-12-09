@@ -42,7 +42,10 @@ def test_a_wands_pool_keeps_both_lines_but_one_key():
     ctx = SimpleNamespace(data=data, bases_by_name={b["name"]: b for b in data.bases},
                           request=BuildRequest(name="t", budget={"gear_tier": GearTier.ENDGAME}))
     pool = AffixPools(ctx).pool("Withered Wand")
-    level = [a for a in pool if a.type == "Suffix" and any("Level of all" in line and "Spell Skills" in line for line in a.lines)]
+    from builder import rules10
+
+    side = "Prefix" if rules10.on() else "Suffix"  # (TRAIN171) ITEMS1 ddc2b130f: 1.0 makes them prefixes (1.0.0 1381-1386)
+    level = [a for a in pool if a.type == side and any("Level of all" in line and "Spell Skills" in line for line in a.lines)]
     texts = " ".join(line for a in level for line in a.lines)
     assert "Chaos Spell" in texts and "Level of all Spell Skills" in texts  # both stay offered, as alternatives
     assert {a.group for a in level} == {rares.SKILL_LEVEL_FAMILY}

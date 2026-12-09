@@ -17,8 +17,18 @@ from builder.search import legality
 CORPUS = Path(__file__).parent / "fixtures" / "trade_corpus.json"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def rules_05():
+    """(TRAIN171) The corpus is 0.5 league listings, read under 0.5's rules: 1.0 changes some of their lines on purpose
+    (ITEMS1: martial weapons' flat crit becomes increased crit, AUDIT67 A67-29 / 1.0.0 line 1503; a Time-Lost jewel's
+    radius craft no longer lets a 3rd suffix stand, 7b12e0b3b / lines 1521, 1551)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("POE2_RULES", "0.5")
+        yield
+
+
 @pytest.fixture(scope="module")
-def check():
+def check(rules_05):
     try:
         GameData()
     except FileNotFoundError:
