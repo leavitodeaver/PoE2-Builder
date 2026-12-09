@@ -136,7 +136,8 @@ def _hinder(skills, side_rows, main="Fireball"):
 
     me = conditions.Conditions.__new__(conditions.Conditions)
     me.build, me.main_skill = _HinderBuild(skills), main
-    return conditions.Conditions._skill_hinder(me, {"Speed": 1.0}, {"Spell"}, [], side_rows)
+    return conditions.Conditions._storm_hinder(  # (TRAIN 170 merge: renamed)
+        me, {"Speed": 1.0}, {"Spell"}, [], side_rows)
 
 
 def test_elemental_storm_hinders_the_boss_while_inside():

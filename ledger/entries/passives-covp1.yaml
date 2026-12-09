@@ -72,22 +72,8 @@
 
 # --- no effect on what's calculated (each with its evidence) --------------------------------------------------------
 
-- id: no-effect-covp1-curse-removal
-  title: 'Removing a Curse from yourself ("Remove a Curse when you use a Mana Flask", Warding Potions; "Remove a Curse after Channelling for N seconds", Draiocht Cleansing)'
-  kind: pob_gap
-  match: '^Remove a Curse (when you use a Mana Flask|after Channelling for \d+(?:\.\d+)? seconds)$'
-  replace: []
-  confidence: theory
-  notes: >-
-    No boss preset curses you (checked: RESEARCH39 R39-1, HIGH on boss skills: all 53 MonsterVarieties rows of the 13
-    presets, every GrantedEffect stat set and AppliesCurse type, the rows' mods; web: no guide names a boss curse;
-    R65-19: the King in the Mists' "Hex" skills are debuffs, buff category 2, not Curses), so there is nothing to remove
-    in the fight. Gaps, said: a build's own reflected Curses (Shackles of the Wretched, "Curses you inflict are reflected
-    back to you") are not modelled on you (flasks.trigger_rate names it an UNDERCOUNT); Waystone / Trial "Players are
-    periodically Cursed" mods are UNVERIFIED for pinnacle arenas. A map boss with such a mod would make these lines
-    matter: not modelled.
-  sources: ["scratch/manager/research/boss-curses-on-player-r39.md (R39-1)", "builder/search/flasks.py (trigger_rate)"]
-  status: proposed
+# (TRAIN 170 merge: no-effect-covp1-curse-removal dropped; RAMP17's model-ramp17-self-curse-removal reads the same two
+# lines for self-applied curses: gather note 6 Dec 04:24)
 
 - id: no-effect-covp1-cannot-be-electrocuted
   title: '"You cannot be Electrocuted" (Morgana, the Storm Seer)'

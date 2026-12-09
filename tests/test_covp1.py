@@ -57,9 +57,8 @@ def test_the_ledger_closes_each_line_as_its_entry_says():
     assert model_entry(CULL).id == "model-covp1-hunting-companion-cull"
     assert model_entry("Used when you become Cursed").id == "model-read-covp1-charm-become-cursed"
     assert play_row_entry(MHACHA).id == play_row_entry(MHACHA_TAIL).id == "model-covp1-mhacha-feather-pairs"
-    for text, entry in (("Remove a Curse when you use a Mana Flask", "no-effect-covp1-curse-removal"),
-                        ("Remove a Curse after Channelling for 2 seconds", "no-effect-covp1-curse-removal"),
-                        ("You cannot be Electrocuted", "no-effect-covp1-cannot-be-electrocuted"),
+    # (TRAIN 170 merge: the two "Remove a Curse ..." lines are RAMP17's model-ramp17-self-curse-removal now, test_ramp17_*)
+    for text, entry in (("You cannot be Electrocuted", "no-effect-covp1-cannot-be-electrocuted"),
                         ("Shocking Hits have a 50% chance to also Shock enemies in a 1.5 metre radius",
                          "no-effect-covp1-spreading-shocks"),
                         ("Chance is doubled against Undead and Demons", "no-effect-covp1-zealous-inquisition-doubled"),

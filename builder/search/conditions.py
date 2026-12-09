@@ -14633,6 +14633,8 @@ class Conditions:
         for s in raw:
             if s.get("disabled") or s.get("attack"):  # ("spells_...": a spell's hits only)
                 continue
+            if s["name"] in HINDER_SKILLS:  # (TRAIN 170 merge: MECHD16's _storm_hinder reads these, once a skill)
+                continue
             own, sup = s.get("levelStats") or {}, s.get("supportStats") or {}
             chance = sum(number(own.get(stat)) + number(sup.get(stat)) for stat in HINDER_HIT_STATS)
             if chance > 0:
@@ -14703,10 +14705,11 @@ class Conditions:
                     "(MECH109: Twister's / Flash Grenade's / Staggering Palm's Projectile's attacks_chance_to_blind_on_"
                     "hit_%, the Blind supports' global_chance_to_blind_on_hit_%; minions' own Blind not read)")
 
-    def _skill_hinder(self, stats: dict, main_types: set[str], texts: list[str],
+    def _storm_hinder(self, stats: dict, main_types: set[str], texts: list[str],
                       side_rows: list[dict] | None = None) -> tuple[float, str] | None:
         """(MECHD16; HINDER_STORM's note) (share of the fight the boss is Hindered by Elemental Storm's storms and the
-        skills whose own stats Hinder on Hit, how), or None with neither."""
+        skills whose own stats Hinder on Hit, how), or None with neither. (TRAIN 170 merge: renamed from _skill_hinder,
+        which MECHC102 also wrote for every spell's own Hinder on Hit; this one keeps HINDER_SKILLS, that one the rest)"""
         if not self.main_skill:
             return None
         names = sorted({s["name"] for s in self.build.call("activeSkills")["skills"] if not s.get("disabled")}
@@ -17122,15 +17125,14 @@ class Conditions:
         if blinded := self._skill_blind(stats, main_types, texts, stats["_side_rows"]):  # (MECH109: BLIND_HIT_STATS)
             stats["_debuff_extra"]["conditionEnemyBlinded"] = blinded
         for hindered in (self._herald_hinder(stats, texts),  # (MECHC102: HERALD_HINDER_HOOK's note)
-                         self._skill_hinder(stats, main_types, texts, stats["_side_rows"])):
+                         self._skill_hinder(stats, main_types, texts, stats["_side_rows"]),
+                         self._storm_hinder(stats, main_types, texts, stats["_side_rows"])):  # (MECHD16: HINDER_STORM)
             if not hindered:
                 continue
             old = stats["_debuff_extra"].get("conditionEnemyHindered")
             stats["_debuff_extra"]["conditionEnemyHindered"] = (
                 (1 - (1 - min(max(number(old[0]), 0.0), 1.0)) * (1 - hindered[0]), f"{old[1]}; {hindered[1]}")
                 if old else hindered)
-        if hindered := self._skill_hinder(stats, main_types, texts, stats["_side_rows"]):  # (MECHD16: HINDER_STORM)
-            stats["_debuff_extra"]["conditionEnemyHindered"] = hindered
         side = side_hits(own_rows, own_groups, hitters, groups_all.get("mainSocketGroup"), models.press_choices(self.build))
         stats["_side_hits"] = side if side[0] > 0 else None
         stats["_gem_line_texts"] = {line["text"] for line in lines if str(line.get("source") or "").startswith("gem:")}
