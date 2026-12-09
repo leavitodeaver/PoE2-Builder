@@ -6856,6 +6856,29 @@ function bridge.useRates(args)
 			-- (MECHB7, for COVE8: a side skill's own Heavy Stun buildup, hit / crit chance and per-type averages under
 			-- PoB's own output names, models.HEAVY_STUN_GROUP_FIELDS: Practical Magic on a stunning side skill)
 			local entry = rates[#rates]
+			-- (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown now starts when the skill's EFFECT begins, so one
+			-- use's cycle is the use time to the effect + the cooldown; models.cooldown_at_effect_1_0) a cooldown skill's
+			-- Cooldown Recovery multiplier (INC / MORE only: calcSkillCooldown divides the base + added seconds by it,
+			-- CalcOffence 334), the added seconds the tool's own CooldownAtEffect10 lines put in (left out by the model),
+			-- whether it's triggered or channelled (any skill type, not only Spells) and PoB's
+			-- CooldownDoesNotLimitSkillSpeed flag
+			if output.Cooldown and skill.skillModList then
+				entry.cooldownRecoveryMod = jsonNumber(calcLib.mod(skill.skillModList, skill.skillCfg, "CooldownRecovery"))
+				entry.cooldownAdded10 = (function()
+					local total = 0
+					for _, row in ipairs(skill.skillModList:Tabulate("BASE", skill.skillCfg, "CooldownRecovery")) do
+						if tostring(row.mod.source or "") == "Assumption:CooldownAtEffect10" then
+							total = total + (tonumber(row.value) or 0)
+						end
+					end
+					return total ~= 0 and jsonNumber(total) or nil
+				end)()
+				entry.cooldownTriggered = ((skill.skillTypes and skill.skillTypes[SkillType.Triggered])
+					or (skill.skillFlags and skill.skillFlags.triggered) or (skill.skillData and skill.skillData.triggered))
+					and true or nil
+				entry.cooldownChannel = (skill.skillTypes and skill.skillTypes[SkillType.Channel]) and true or nil
+				entry.cooldownNoLimit = skill.skillModList:Flag(skill.skillCfg, "CooldownDoesNotLimitSkillSpeed") and true or nil
+			end
 			-- (MECHB75; SEARCH45's POE2T9362 / 9367, b16 +8% duration x0.98) a skill's duration can live in another stat
 			-- set than the calculated one: Tornado Shot's Tornado (its 2nd set, base_skill_effect_duration) beside its
 			-- Impact (none), so with Impact calculated the row read no duration and nothing kept the tornadoes up. Where

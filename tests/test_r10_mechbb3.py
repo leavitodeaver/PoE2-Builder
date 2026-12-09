@@ -1,0 +1,113 @@
+"""R10 MECHBB3 (MECH-B2): the 1.0 rules of the MECHB2 queue's rows, each with its 0.5 path (POE2_RULES=0.5)."""
+from __future__ import annotations
+
+import pytest
+
+from builder.search import models
+from builder.search.models import Skill
+
+
+@pytest.fixture
+def rules05(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
+@pytest.fixture
+def rules10(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+
+
+# ---- AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins (use time + cooldown) ----
+
+def _row(cooldown=4.0, cast_rate=1.0, recovery=1.0, **extra):
+    return {"index": 2, "active": 1, "name": "Frost Bomb", "cooldown": cooldown, "castRate": cast_rate,
+            "cooldownRecoveryMod": recovery, "speed": min(cast_rate, 1 / cooldown) if cooldown else cast_rate, "repeats": 1, **extra}
+
+
+def _skill(**kw):
+    return Skill("Frost Bomb", 2, spell=True, cooldown=4.0, **kw)
+
+
+def test_854_a_1s_cast_on_a_4s_cooldown_comes_every_5s(rules10):
+    mods, notes = models.cooldown_at_effect_1_0(_skill(), _row())
+    assert [(m["name"], m["type"], round(m["value"], 6)) for m in mods] == [("CooldownRecovery", "BASE", 1.0)]
+    assert mods[0]["tag"] == models.COOLDOWN_AT_EFFECT_TAG and mods[0]["skill"] == "Frost Bomb" and mods[0]["group"] == 2
+    assert "every 5.00 s" in notes[0]["value"] and "0.5 timing: 4.00 s" in notes[0]["value"]
+    assert notes[0]["confidence"] == "MEDIUM" and "854" in notes[0]["basis"]
+
+
+def test_854_the_added_seconds_scale_with_cooldown_recovery(rules10):
+    # (PoB adds BASE seconds before dividing by the recovery: 40% faster recovery, x1.4: + use x 1.4 s gives + use s)
+    mods, _ = models.cooldown_at_effect_1_0(_skill(), _row(cooldown=4.0 / 1.4, cast_rate=2.0, recovery=1.4))
+    assert mods[0]["value"] == pytest.approx(0.5 * 1.4)
+
+
+def test_854_a_long_cast_with_a_short_cooldown(rules10):
+    # (0.5: max(2 s, 1 s) = 2 s; 1.0: 2 s + 1 s)
+    _, notes = models.cooldown_at_effect_1_0(_skill(), _row(cooldown=1.0, cast_rate=0.5))
+    assert "every 3.00 s" in notes[0]["value"] and "0.5 timing: 2.00 s" in notes[0]["value"]
+
+
+def test_854_the_model_reads_its_own_cooldown_without_its_own_seconds(rules10):
+    # (a later pass: PoB's cooldown already holds the + 1 s; the value doesn't move and the note reads the 4 s)
+    mods, notes = models.cooldown_at_effect_1_0(_skill(), _row(cooldown=5.0, cooldownAdded10=1.0))
+    assert mods[0]["value"] == pytest.approx(1.0) and "every 5.00 s" in notes[0]["value"]
+
+
+def test_854_repeats_time_from_the_first(rules10):
+    # (3 repeats of 0.5 s on a 1 s cooldown: 0.5 timing max(1.5, 1) = 1.5 s; 1.0 max(1.5, 1 + 0.5) = 1.5 s)
+    _, notes = models.cooldown_at_effect_1_0(_skill(), _row(cooldown=1.0, cast_rate=2.0, repeats=3))
+    assert "every 1.50 s" in notes[0]["value"] and "0.5 timing: 1.50 s" in notes[0]["value"]
+
+
+@pytest.mark.parametrize("row_extra, skill_kw", [
+    ({"storedUses": 2}, {}),                 # (its timer runs back to back when the cooldown limits it)
+    ({"cooldownTriggered": True}, {}),       # (no use time: the effect begins at the trigger)
+    ({}, {"triggered": True}),
+    ({"cooldownChannel": True}, {}),         # (UNVERIFIED: the channel's effect begins as it does)
+    ({"cooldownNoLimit": True}, {}),         # (PoB's CooldownDoesNotLimitSkillSpeed)
+    ({}, {"by_totem": True}),                # (the totem's use, not a Player Skill's)
+    ({"castRate": 0}, {}),
+    ({"cooldown": 0}, {}),
+])
+def test_854_not_changed(rules10, row_extra, skill_kw):
+    assert models.cooldown_at_effect_1_0(_skill(**skill_kw), _row(**row_extra)) == ([], [])
+
+
+def test_854_attacks_are_low(rules10):
+    _, notes = models.cooldown_at_effect_1_0(Skill("Leap Slam", 2, attack=True, cooldown=4.0), _row())
+    assert notes[0]["confidence"] == "LOW"
+
+
+def test_854_warcries_are_medium(rules10):
+    _, notes = models.cooldown_at_effect_1_0(Skill("Infernal Cry", 2, cooldown=8.0), _row(cooldown=8.0, warcry=True))
+    assert notes[0]["confidence"] == "MEDIUM"
+
+
+def test_854_the_05_path(rules05):
+    assert models.cooldown_at_effect_1_0(_skill(), _row()) == ([], [])
+    assert models.cooldown_at_effect_mods(lambda *a, **k: pytest.fail("no PoB call under 0.5"), [_skill()]) == ([], [])
+
+
+def test_854_one_call_for_every_cooldown_skill(rules10):
+    calls = []
+
+    def call(method, **kw):
+        calls.append((method, kw))
+        if method == "groups":
+            return {"groups": [{"index": 1, "skills": [{"name": "Spark"}]},
+                               {"index": 2, "skills": [{"name": "Frost Bomb"}]},
+                               {"index": 3, "skills": [{"name": "Arc"}, {"name": "Infernal Cry"}]}]}
+        assert method == "useRates" and kw == {"indices": [2, 3], "actives": [1, 2]}
+        return {"rates": [_row(), {**_row(cooldown=8.0), "index": 3, "active": 2, "name": "Infernal Cry", "warcry": True}]}
+    skills = [Skill("Spark", 1, spell=True), _skill(), Skill("Infernal Cry", 3, cooldown=8.0),
+              Skill("Arc", 3, spell=True), Skill("Cast on Crit Spark", 1, triggered=True, cooldown=0.15)]
+    mods, notes = models.cooldown_at_effect_mods(call, skills)
+    assert [c[0] for c in calls] == ["groups", "useRates"]
+    assert sorted((m["skill"], m["group"]) for m in mods) == [("Frost Bomb", 2), ("Infernal Cry", 3)]
+    assert len(mods) == 2 and len(notes) == 2
+    assert all(m["group"] in (2, 3) for m in mods)
+
+
+def test_854_no_cooldown_skill_no_call(rules10):
+    assert models.cooldown_at_effect_mods(lambda *a, **k: pytest.fail("no call"), [Skill("Spark", 1, spell=True)]) == ([], [])

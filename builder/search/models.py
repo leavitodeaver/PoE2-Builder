@@ -42867,6 +42867,83 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
                   "MEDIUM)")}]
 
 
+
+# (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854, an OVERCOUNT before) "Most skills with cooldowns are now put on cooldown
+# when their effect begins, rather than immediately when you begin to use the skill." In 0.5 the cooldown ran during the
+# use, so a single-use skill came back every max(use time, cooldown) (PoB: Speed = min(CastRate, Repeats / Cooldown),
+# CalcOffence 3008); in 1.0 it starts at the effect, so a use comes every (use time up to the effect) + cooldown. The use
+# time up to the effect is read as the WHOLE use time, 1 / PoB's CastRate (the rate before the cooldown cap, with the
+# build's cast / attack / warcry / action speed; useRates castRate): a spell's or warcry's effect comes as its use ends
+# (MEDIUM), an attack's at its hit frame, somewhere in the use (LOW: an upper bound, the "0.5 timing" row the lower).
+# PoB gets it as added cooldown seconds: CooldownRecovery BASE = use time x the skill's Cooldown Recovery multiplier
+# (calcSkillCooldown adds BASE seconds before dividing by it, CalcOffence 330-334), so PoB's Cooldown becomes cooldown +
+# use time and every reader of it (the main skill's own Speed, every useRates row's cooldown: press, warcry, side-use
+# and trigger readers) reads the 1.0 cycle. Not changed (each by the note's own logic): a skill with more than one
+# stored use (when its cooldown is what limits it, its timer runs back to back: the rate stays uses / cooldown);
+# triggered skills (no use time: the effect begins at the trigger); channelled skills (their effect begins as the channel
+# does: UNVERIFIED, RE-CHECK at 1.0); totem-used skills (the totem's, not "Player Skill cooldowns": LOW); skills whose
+# cooldown doesn't limit their speed (PoB's CooldownDoesNotLimitSkillSpeed). Which skills are among the note's "most"
+# isn't said: all others are read as changed (RE-CHECK at 1.0, scratch/manager/r10/recheck/MECHBB3.md). PoB's own
+# calculation still starts cooldowns at the use (POB_COOLDOWN_AT_USE: set False when vendor PoB's CalcOffence starts
+# them at the effect itself).
+POB_COOLDOWN_AT_USE = True
+COOLDOWN_AT_EFFECT_TAG = "CooldownAtEffect10"
+
+
+def cooldown_at_effect_1_0(skill: Skill | None, row: dict | None) -> tuple[list[dict], list[dict]]:
+    """1.0's cooldown-at-the-effect cycle for a single-use cooldown `skill` (the comment above) from its useRates `row`:
+    its group's CooldownRecovery BASE (use time x the recovery multiplier) and a note."""
+    if (skill is None or not row or not rules10.on() or not POB_COOLDOWN_AT_USE or skill.triggered or skill.by_totem
+            or row.get("cooldownTriggered") or row.get("cooldownChannel") or row.get("cooldownNoLimit")):
+        return [], []
+    cooldown, cast_rate = number(row.get("cooldown")), number(row.get("castRate"))
+    recovery = number(row.get("cooldownRecoveryMod"))
+    if cooldown <= 0 or cast_rate <= 0 or recovery <= 0 or number(row.get("storedUses")) > 1:
+        return [], []
+    use, repeats = 1.0 / cast_rate, number(row.get("repeats")) or 1.0  # (a Repeat's time; the cooldown from the first)
+    own = max(cooldown - number(row.get("cooldownAdded10")) / recovery, 0.0)  # (PoB's cooldown without this model)
+    old_cycle, new_cycle = max(repeats * use, own), max(repeats * use, own + use)
+    return in_group([raw_mod("CooldownRecovery", "BASE", use * recovery, skill.name, tag=COOLDOWN_AT_EFFECT_TAG)],
+                    skill.group, {skill.name}), [{
+        "label": f"{skill.name}: its cooldown starts when its effect begins (1.0)*",
+        "value": f"a use every {new_cycle:.2f} s (0.5 timing: {old_cycle:.2f} s), x{old_cycle / new_cycle:.3f} uses",
+        "confidence": "MEDIUM" if (skill.spell or row.get("warcry")) else "LOW",
+        "basis": (f"1.0.0 line 854: the {own:.2f} s cooldown starts when the effect begins, not when the use does, so a "
+                  f"use comes every use time + cooldown ({use:.2f} s + {own:.2f} s), not every max of the two; the use "
+                  "time up to the effect read as the whole use (1 / its rate before the cooldown cap: an upper bound for "
+                  "an attack, whose hit lands inside the use); which skills the note's 'most' leaves out isn't said "
+                  "(RE-CHECK at 1.0). Row '0.5 timing': " + f"a use every {old_cycle:.2f} s")}]
+
+
+def cooldown_at_effect_mods(call, skills: list[Skill]) -> tuple[list[dict], list[dict]]:
+    """cooldown_at_effect_1_0 for every single-use, untriggered cooldown skill of `skills` (Assumptions' found list),
+    each from its own useRates row (ONE call, `call` the build's bridge call; the row's group and active skill position
+    from the groups read). Nothing is asked of PoB when 1.0 rules are off or no such skill is in the build."""
+    if not rules10.on() or not POB_COOLDOWN_AT_USE:
+        return [], []
+    wanted = {(s.name, s.group): s for s in skills
+              if s.group is not None and number(s.cooldown) > 0 and not s.triggered and not s.by_totem}
+    if not wanted:
+        return [], []
+    spots: dict[tuple[str, int], int] = {}
+    for group in call("groups")["groups"]:
+        for n, raw in enumerate(group.get("skills") or [], 1):
+            key = (raw.get("name"), group.get("index"))
+            if key in wanted and key not in spots:
+                spots[key] = n
+    if not spots:
+        return [], []
+    order = sorted(spots.items(), key=lambda kv: (kv[0][1], kv[1]))
+    rows = call("useRates", indices=[g for (_, g), _ in order], actives=[n for _, n in order])["rates"]
+    by = {(r.get("index"), r.get("active")): r for r in rows}
+    mods: list[dict] = []
+    notes: list[dict] = []
+    for (name, group), n in order:
+        row = by.get((group, n)) or next((r for r in rows if r.get("index") == group and r.get("name") == name), None)
+        got_mods, got_notes = cooldown_at_effect_1_0(wanted[(name, group)], row)
+        mods, notes = mods + got_mods, notes + got_notes
+    return mods, notes
+
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,
                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """The distance-added attack time of a leap skill (see above). `metres` the build's distance to the boss,

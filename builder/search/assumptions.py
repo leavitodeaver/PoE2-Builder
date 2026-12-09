@@ -9119,6 +9119,9 @@ class Assumptions:
             # (R10 MECHBB2, 1.0.0 lines 937 / 1004 / 984: the gem damage changes PoB's 0.5 data can't show)
             gd_mods, gd_notes = models.gem_damage_1_0(timed)
             hand_mods, hand_notes = hand_mods + gd_mods, hand_notes + gd_notes
+        # (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins: use time + cooldown)
+        cae_mods, cae_notes = models.cooldown_at_effect_mods(build.call, found)
+        hand_mods, hand_notes = hand_mods + cae_mods, hand_notes + cae_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))
