@@ -41,18 +41,8 @@ def make_search(engine, ascendancy: str):
     return found
 
 
-def test_zealous_node_text_and_note(engine):
-    search = make_search(engine, "Witchhunter")
-    build = search.build
-    build.call("allocate", add=[ZEALOUS], fields=[])
-    texts = [e["text"] for e in build.call("sourceLines")["lines"]]
-    print("zealous lines", [t for t in texts if "Explode" in t or "doubled" in t])
-    assert any(models.ZEALOUS_LINE.match(t.strip()) for t in texts)
-    search.assumptions.apply()
-    note = next(n for n in search.assumptions.active if n["label"].startswith("Zealous Inquisition"))
-    print("zealous note", note)
-    assert note["entry"] == models.ZEALOUS_ENTRY
-    assert KING in note["basis"] and "not doubled" in note["basis"]
+# (TRAIN 170: test_zealous_node_text_and_note dropped with its commit 733536d5: "unknown passive node 2752" on
+# covu7-dev's own tip, POE2T15649, and on the train, POE2T15657; for COV-U to re-land)
 
 
 def test_whispers_self_stab_modifier(engine):
