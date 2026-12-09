@@ -43920,6 +43920,14 @@ def warcry_cooldown_cycle(rate: dict) -> float:
 # Speed with its reload in: an UNDERCOUNT only where that cap binds). A main that never consumes a bolt (ChanceToNot-
 # ConsumeAmmo >= 100) or has no reload: nothing. Only the side AMMO skills' firing counts (the note names them); whether
 # a reload also runs while a non-ammo skill is used isn't stated either way (not counted: LOW, RE-CHECK at 1.0).
+# (R10 MECHBB4, RESEARCH101 R101-67, MEDIUM, best judgment: only ANOTHER AMMO skill's use reloads in the background;
+# Grenades, Warcries, Spells and Dodge Rolls don't: as coded, assumptions.background_reload takes only the side groups
+# whose skill types hold CrossbowAmmoSkill / CrossbowSkill (no Grenade carries either: checked, PoB's 17 CrossbowSkill
+# skills in Data/Skills, 9 Dec) with a reload of their own.) (1.0.0 line 1781, "increased reload speed modifiers on
+# crossbows were applying twice the intended benefit": R is PoB's, which applies each such modifier ONCE, the intended
+# 1.0 benefit: Item.lua 2511 folds the crossbow's local one into its ReloadTime and calcLocal removes it from the item's
+# mods; real PoB POE2T14316: 40% increased Reload Speed, 0.80 -> 0.57 s, x1.40; nothing to halve. 0.5's game gave twice:
+# the 0.5 path under-reads it, kept as today.)
 def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str, float, float]]
                           ) -> tuple[list[dict], list[dict]]:
     """1.0's background reload for the main ammo skill (comment above): `stats` its PoB output (FiringRate,
