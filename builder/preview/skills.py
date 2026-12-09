@@ -151,6 +151,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += rain_mods
     added += rain_added
     notes += rain_notes
+    from builder.preview.weapon_rule import weapon_rule_model  # (R10 NEWD1: Cyclone's Dual Swords or Two Hand Sword)
+
+    rule_mods, rule_notes = weapon_rule_model(build, main)
+    if rule_mods:  # (a skill the game refuses with these weapons: nothing beside it either)
+        return rule_mods, notes + rule_notes, 0.0
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

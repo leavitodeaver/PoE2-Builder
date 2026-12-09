@@ -110,12 +110,24 @@ if not PREVIEW_1_0_INSTALLED then
 		local levels, setLevels = { }, { }
 		for level = 1, 40 do
 			local r = ref.levels[level]
-			local cost = math.max(1, math.floor(m.mana * r.cost.Mana / shown.cost.Mana + 0.5))
+			-- (R10 NEWD1) a cost a use (Mana), a channelled skill's cost a second (PoB's ManaPerMinute, Data/Costs.lua
+			-- Divisor 60; AUDIT67 A67-8), or none (a Spirit-reserving skill: model.spirit, PoB's spiritReservationFlat
+			-- as act_int.lua's persistent skills; NEWS1's Grim Bargain, Cloak of Darkness, Scrap Collector)
+			local cost = { }
+			if m.mana then
+				local scaled = m.mana * r.cost.Mana / shown.cost.Mana
+				if m.cost_per_second then
+					cost.ManaPerMinute = math.max(1, math.floor(scaled * 60 + 0.5))
+				else
+					cost.Mana = math.max(1, math.floor(scaled + 0.5))
+				end
+			end
 			levels[level] = {
-				baseMultiplier = m.damage_pct / 100 * r.baseMultiplier / shown.baseMultiplier,
+				-- (a buff skill with no damage: no damage_pct, no baseMultiplier)
+				baseMultiplier = m.damage_pct and (m.damage_pct / 100 * r.baseMultiplier / shown.baseMultiplier) or nil,
 				attackSpeedMultiplier = m.attack_speed_pct and (m.attack_speed_pct - 100) or nil,
 				levelRequirement = r.levelRequirement,
-				cost = { Mana = cost },
+				cost = cost, spiritReservationFlat = m.spirit,
 				cooldown = m.cooldown, storedUses = m.storedUses,
 			}
 			setLevels[level] = { actorLevel = refSet.levels[level].actorLevel }
@@ -223,7 +235,7 @@ def _lua_row(row: dict) -> dict:
     out["color"] = COLORS[max(reqs, key=reqs.get)]
     model = dict(row["model"])
     held = model.pop("held_stages", None)
-    if held:  # a staged channel, as one release at its payoff stage (readings.py): the hold's damage over the hold's time
+    if held and model.get("damage_pct") is not None:  # a staged channel, as one release at its payoff stage (readings.py): the hold's damage over the hold's time
         stage = payoff_stage(held["maximum"], held["more_per_additional_pct"])
         model["damage_pct"] = model["damage_pct"] * stage_damage(stage, held["more_per_additional_pct"])
         model["attack_time_ms"] = held["attack_time_ms"] * stage

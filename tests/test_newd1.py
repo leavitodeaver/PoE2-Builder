@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 
 import pytest
+from types import SimpleNamespace
 
 from builder import preview
 from builder.preview.lua import installer
@@ -317,3 +318,64 @@ def test_each_pending_note_names_its_owning_lane_under_1_0(monkeypatch):
     pending = {i["title"]: i["how"] for i in preview.checklist_items(result)}
     assert "(TREE1)" in pending["1.0 changes pending (jewel sockets)"]
     assert "(GEM77 / GEMB1)" in pending["1.0 changes pending (support gems)"]
+
+
+def test_cyclone_needs_dual_swords_or_a_two_hand_sword():
+    """The manager, 8 Dec 19:43: Cyclone's requirement (poe2db: Dual Swords or a Two Hand Sword) is this lane's. PoB's
+    weaponTypes pass a single One Hand Sword: model.weapon_rule refuses it (the main skill's DPS x0)."""
+    from builder.preview.weapon_rule import allowed, weapon_rule_model
+
+    rule = [["Two Hand Sword"], ["One Hand Sword", "One Hand Sword"]]
+    assert allowed(rule, ["Two Hand Sword"]) and allowed(rule, ["One Hand Sword", "One Hand Sword"])
+    assert not allowed(rule, ["One Hand Sword"]) and not allowed(rule, ["One Hand Sword", "Dagger"])
+
+    def build(*types):
+        return SimpleNamespace(equipped={f"Weapon {i}": SimpleNamespace(type=t) for i, t in enumerate(types, 1)})
+
+    cyclone = SimpleNamespace(name="Cyclone")
+    mods, notes = weapon_rule_model(build("One Hand Sword"), cyclone)
+    assert mods[0]["value"] == -100 and "Two Hand Sword" in notes[0]["basis"]
+    assert weapon_rule_model(build("One Hand Sword", "One Hand Sword"), cyclone) == ([], [])
+    assert weapon_rule_model(build("One Hand Sword"), SimpleNamespace(name="Slicing Winds")) == ([], [])
+
+
+def test_pob_charges_cyclone_and_blade_plunge_a_second(engine):
+    """AUDIT67 A67-8: poe2db's 49.3 / 27.9 are Mana a second (channelled): PoB's ManaPerMinute, not a cost a use."""
+    preview.install(engine, BuildRequest(preview_1_0=True))
+    dual = ["Rarity: Normal\nBroadsword\n", "Rarity: Normal\nBroadsword\n"]
+    for skill, items, per_second in (("Cyclone 20/0 1", dual, 49.3),
+                                     ("Blade Plunge 13/0 1", ["Rarity: Normal\nCorroded Longsword\n"], 27.9)):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        for raw in items:
+            engine.call("addItem", raw=raw)
+        engine.call("addSkillGroup", text=skill, main=True)
+        out = engine.call("stats", fields=["ManaCost", "ManaPerSecondCost"])
+        # (PoB floors a cost to whole Mana, CalcOffence 2243 m_floor: 49.3 shows as 49; a cost a use was 49 x 5.1 uses)
+        assert not out.get("ManaCost") and out["ManaPerSecondCost"] == math.floor(per_second), skill
+
+
+def test_the_installer_takes_a_spirit_buff_with_no_damage(engine, monkeypatch):
+    """FROM NEWS1 (the manager, 8 Dec 19:45; PoB's gem-line pattern takes letters only, SkillsTab.lua 700): a row with a Spirit reservation (model.spirit) and no damage_pct / mana
+    installs, and PoB reserves its Spirit (Grim Bargain, Cloak of Darkness, Scrap Collector come this way)."""
+    from builder.preview import lua as preview_lua
+
+    row = {"name": "Newd Test Buff", "grantedEffectId": "PreviewNewd1TestBuffPlayer",
+           "id": "Metadata/Items/Gems/Preview/SkillGemNewd1TestBuff", "gemType": "Buff", "support": False,
+           "tags": ["buff", "persistent", "intelligence", "grants_active_skill"], "tagString": "Buff, Persistent",
+           "skillTypes": ["OngoingSkill", "HasReservation", "Buff", "Persistent"], "reqStr": 0, "reqDex": 0,
+           "reqInt": 50, "tier": 1, "description": "test",
+           "model": {"shown_level": 1, "spirit": 30, "baseFlags": [], "constantStats": [], "stats": []}}
+    monkeypatch.setattr(preview_lua, "gem_rows", lambda: [row])
+    preview_lua.installer.cache_clear()
+    try:
+        engine.lua.run("PREVIEW_1_0_INSTALLED = nil", "newd1_test")
+        engine.lua.run(preview_lua.installer(), "newd1_test_buff")
+    finally:
+        preview_lua.installer.cache_clear()
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    before = engine.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
+    engine.call("addSkillGroup", text="Newd Test Buff 1/0 1")
+    after = engine.call("stats", fields=["SpiritUnreserved", "ManaCost"])
+    assert before - after["SpiritUnreserved"] == pytest.approx(30) and not after.get("ManaCost")
