@@ -123,3 +123,36 @@ def test_essence_harvest_recoup_takes_the_mana_recovery_rate():
     plain, _ = models.essence_harvest_income(8.0, 1000.0, 0.5, "x", 1.0, "y")
     rated, how = models.essence_harvest_income(8.0, 1000.0, 0.5, "x", 1.0, "y", 0.5)
     assert rated["per_second"] == pytest.approx(0.5 * plain["per_second"]) and "Mana Recovery rate" in how
+
+
+def test_plants_made_counts_every_toxic_growth_pustule():
+    """Nature's Archon is gained "when your Plants Overgrow", wherever they land: a Toxic Growth use makes its 5
+    Pustules (the explosions REACHING the boss stay pustules_reaching's)."""
+    assert models.plants_made(models.TOXIC_GROWTH) == models.TOXIC_PUSTULES == 5.0
+    assert models.plants_made("Vine Arrow") == 1.0 and models.plants_made("Thrashing Vines") == 2.0
+    assert models.plants_made("an untabled plant") == 1.0
+    assert models.PLANTS_A_USE["Toxic Growth"][0] == 1.0  # (the fallback on-boss count is unchanged)
+
+
+def test_siphoning_strike_is_a_hits_a_use_main():
+    from builder.search import conditions
+
+    assert "Siphoning Strike" in conditions.HITS_A_USE
+
+
+def test_real_pob_siphoning_strike_hits_a_use_take_its_shocked_share(engine):
+    """Its shockwave, released around a Shocked target, is a second hit: 1 + the Shocked share a use (1 with nothing
+    Shocking the boss: the skill never Shocks itself)."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Siphoning Strike", level=90, objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Siphoning Strike"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    search.conditions.evidence()
+    hits, how = search.conditions._hits_per_use()
+    print(f"MECHD23 Siphoning Strike: {hits:.3f} hits a use; {how}")
+    assert 1.0 <= hits <= 2.0 and "Siphoning Strike" in how

@@ -6154,6 +6154,8 @@ def natures_archon_effects(build: Build, found: list[models.Skill], texts: list[
     share_main = main_time_share(build, main)
     uses = models.number((stats or {}).get("Speed")) * share_main
     per, per_how = models.PLANTS_A_USE.get(main.name, (1.0, "one plant a use (assumed, LOW)"))
+    if main.name == models.TOXIC_GROWTH:  # (MECHD23: every Pustule made is a plant that can Overgrow: models.plants_made)
+        per, per_how = models.plants_made(main.name), "its 5 Pustules a use, each a plant wherever it lands"
     storms = sorted({s.group for s in found if s.name in models.OVERGROW_SKILLS and s.group is not None})
     press = getattr(build.objective, "press_scales", None) or {}
     groups = {r["index"]: {**r, "_press": press.get(r["name"])}
@@ -21000,7 +21002,7 @@ class Assumptions:
                                                     getattr(self.build, "bloom_overgrow", None))
         stats = stats or {}
         main_share = number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0
-        plants = number(stats.get("Speed")) * main_share * models.PLANTS_A_USE.get(main.name, (1.0, ""))[0]
+        plants = number(stats.get("Speed")) * main_share * models.plants_made(main.name)  # (MECHD23)
         expiry = stats.get("_buff_expiry") or (1.0, "")
         archon, archon_how = models.natures_archon_uptime(list(texts), plants * share, stats.get("_archon_x") or {},
                                                           False, number(expiry[0]) or 1.0)

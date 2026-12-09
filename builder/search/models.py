@@ -13016,7 +13016,7 @@ def overgrown_model(skills: list[Skill], main: Skill | None, groups: dict,
     up, parts, conf = overgrown_share(skills, groups, texts, stats.get("_bloom_overgrow"),  # (TRAIN171: one call)
                                       mana=number(stats.get("ManaPerSecondCost")),
                                       uses=number(stats.get("Speed")) * share_main)
-    plants = number(stats.get("Speed")) * share_main * PLANTS_A_USE.get(main.name, (1.0, ""))[0]  # (as MECHC47's)
+    plants = number(stats.get("Speed")) * share_main * plants_made(main.name)  # (as MECHC47's; MECHD23: plants_made)
     expiry = stats.get("_buff_expiry") or (1.0, "")
     archon, archon_how = natures_archon_uptime(list(texts), plants * up, stats.get("_archon_x") or {}, False,
                                                number(expiry[0]) or 1.0)
@@ -18159,19 +18159,33 @@ def fan_the_flames_model(parts: list[dict]) -> tuple[float, list[dict]]:
 # Specific_Skill_Stat_Descriptions): Vine Arrow's plant (one a use: "causing a plant to spring up at the impact
 # location", landing hit or miss), Toxic Growth's Pustules ("Overgrown Pustules grow ..."; "Fires 5 Pustules" into a 4.5
 # m spread (MECHB14's reading of active_skill_base_secondary_area_of_effect_radius 45): one a use counted at the boss,
-# as PoB counts one impact a cast; the other four, whose reach to the boss (and into a 2.3 m Thunderstorm) is
-# UNVERIFIED, not counted: an undercount of up to 5x, said in the note), Entangle's fissure (one a use), Thrashing Vines' vines (awakened_
+# as PoB counts one impact a cast; MECHD23: superseded for the explosions by pustules_reaching (GEM25 / R35-4, the 5
+# landing over the spread against the boss's size); the plants MADE a use, which Nature's Archon's "when your Plants
+# Overgrow" counts wherever they land, are plants_made's 5), Entangle's fissure (one a use), Thrashing Vines' vines (awakened_
 # forest_spawn_vines_per_X%_cast_time 50: two a cast time channelled; LOW). Briarpatch's Thorny Ground (made by your Spell
 # casts from stored damage) and Toxic Domain's Pustules (on your Projectile Attacks in the Bloom) have no rate read here:
 # 0, said (PoB's 0 too, so no overcount). LOW where Thunderstorm or Presence carry the share, MEDIUM otherwise.
 ACCELERATED_GROWTH = "Accelerated Growth"
 ACCELERATED_GROWTH_ENTRY = "model-gem24-accelerated-growth"
 PLANTS_A_USE = {"Vine Arrow": (1.0, "one plant a landed arrow"),
-                "Toxic Growth": (1.0, "one Pustule a use at the boss (it fires 5 into a 4.5 m spread: how many of the "
-                                      "others the 1.8 m explosion or the storm reaches is UNVERIFIED, not counted: up to "
-                                      "5 times this)"),
+                "Toxic Growth": (1.0, "one Pustule a use at the boss (a fallback only: accelerated_growth reads "
+                                      "pustules_reaching, the build's 5 Pustules landing over its spread against the "
+                                      "boss's size, GEM25 / R35-4; plants MADE a use are plants_made's 5)"),
                 "Entangle": (1.0, "one fissure a use"),
                 "Thrashing Vines": (2.0, "two vines a cast time channelled (one per 50% of it; LOW)")}
+
+
+def plants_made(name: str) -> float:
+    """(MECHD23; an UNDERCOUNT of Nature's Archon for a Toxic Growth main) plants a use MADE, wherever they land, for
+    the readers of Plants Overgrowing ("when your Plants Overgrow": Nature's Archon's gain): Toxic Growth's
+    TOXIC_PUSTULES (base_number_of_projectiles 5, each Pustule a plant: "Overgrown Pustules ..."; quality's +1 not read),
+    else PLANTS_A_USE's count (the plants a use, one where untabled). The explosions REACHING the boss stay
+    PLANTS_A_USE / pustules_reaching's."""
+    if name == TOXIC_GROWTH:
+        return TOXIC_PUSTULES
+    return PLANTS_A_USE.get(name, (1.0, ""))[0]
+
+
 # The upper reading, a row not counted (GEM25, the manager's GEM25 brief: the lower reading the headline, overcounts first):
 # all of Toxic Growth's Pustules a use exploding on the boss (LOW).
 PLANTS_A_USE_UPPER = {"Toxic Growth": (5.0, "all 5 Pustules a use, each explosion reaching the boss "

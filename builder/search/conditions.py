@@ -1002,7 +1002,7 @@ NO_POWER_STAT = "cannot_gain_power_charges_during_skill"
 # AverageHit 82.885 x Speed 0.6464, one bolt a cast, and the charge reader read the same 0.65 hits/s). Killing Palm,
 # Siphoning Strike, Wing Blast and Herald of Blood's explosion (probe POE2T4808: no HitSpeed; PoB's Speed is the use
 # rate): one hit on the boss a use as read; the flag lets each enemy hit grant, and a lone boss is one enemy (MEDIUM;
-# Siphoning Strike's strike and shockwave both hitting the boss, two a use, UNVERIFIED: not counted). A side Orb of
+# Siphoning Strike's strike and shockwave: 1 + its Shocked share a use, HITS_A_USE's note, MECHD23). A side Orb of
 # Storms' bolts: the charge readers count the main skill's hits only (an UNDERCOUNT left).
 # (MECHC47, SIDE_TWISTER: MECHC46's labelled undercount) a flagged Twister in another group: its hits and crits a second
 # x recovery.twister_hits' headline from its own group's ProjectileCount and Duration (PoB's setRates for that group; its
@@ -1017,7 +1017,15 @@ NO_POWER_STAT = "cannot_gain_power_charges_during_skill"
 # main skill's reading.
 MULTI_CHARGE_STAT = "skill_can_add_multiple_charges_per_action"
 HELBRYMS_HIDE = "Helbrym's Hide"  # (MECHC44: recovery.HELBRYMS_HIDE; its Rage, Conditions._helbrym_rage)
-HITS_A_USE = {"Twister", "Galvanic Field"}  # (MECHC44: main skills whose hits a use Conditions._hits_per_use reads)
+HITS_A_USE = {"Twister", "Galvanic Field", "Siphoning Strike"}  # (MECHC44: main skills whose hits a use
+# Conditions._hits_per_use reads; MECHD23: Siphoning Strike's shockwave, SIPHON_SHOCKWAVE's note)
+# (MECHD23, the manager's 04:57 grant; was "UNVERIFIED: not counted" above, an UNDERCOUNT of its on-hit charges)
+# Siphoning Strike: "Dash to a target and Strike them ... If the target is Shocked, Consume their Shock to release a
+# Lightning shockwave around the target and grant you a Power Charge" (ActiveSkills siphoning_strike, 26650308): the
+# shockwave is a second Hit, released around the target, so it reaches the boss it was released on (MEDIUM: "around the
+# target" read as centred on it). The skill carries skill_can_add_multiple_charges_per_action (MULTI_CHARGE_STAT's note),
+# so each hit may grant: hits a use = 1 + f, f the share of its strikes that find the boss Shocked
+# (Assumptions.shock_set_share, consumer form: the same share models.shock_set_model scores the Shockwave set at).
 PIN_MORE_SUPPORT, PIN_MORE_STAT = "Pin III", "support_pin_pin_duration_+%_final"  # (MECH66: "Pin caused by Supported
 # Skills has 30% more duration", gem_stat_descriptions.csd; read by models.pin_duration_scale)
 NO_BLIND_STAT = "cannot_inflict_blind"  # Blindside (sup_dex.lua SupportBlindsidePlayer; Stats.json)
@@ -15919,6 +15927,16 @@ class Conditions:
 
         if self.main_skill == models.GALVANIC_FIELD:
             return self._galvanic_bolts()
+        if self.main_skill == "Siphoning Strike":  # (MECHD23: HITS_A_USE's note)
+            from builder.search.assumptions import Assumptions
+
+            main = main_entry(self.build, self.main_skill, self.build.call("activeSkills")["skills"])
+            if main.get("group") is None:
+                return 1.0, "Siphoning Strike: no group read, one a use"
+            f, how = Assumptions(self.build).shock_set_share(main["group"], self.main_skill, True)
+            f = min(max(number(f), 0.0), 1.0)
+            return 1.0 + f, (f"Siphoning Strike: the strike + its shockwave on the {f:.0%} of strikes that find the boss "
+                             f"Shocked ({how}; MEDIUM)")
 
         boss = getattr(getattr(getattr(self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
         seen = self.build.call("stats", fields=list(recovery.TWISTER_FIELDS))
