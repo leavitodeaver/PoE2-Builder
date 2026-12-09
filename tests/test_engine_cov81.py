@@ -56,7 +56,7 @@ def test_blueflame_bracers_1_0_cold_hits_ignite(engine, monkeypatch):
     build.call("equip", slot="Gloves", raw=corrected, fields=[])
     after = build.call("stats", fields=fields)
     print("PROBE blueflame", before, after, flush=True)
-    assert after["IgniteDPS"] > before["IgniteDPS"]
+    assert after.get("IgniteDPS", 0) > before.get("IgniteDPS", 0)  # (POE2T17400: 0 -> 0.0135 on this bare skeleton)
 
 
 def test_group_tagged_minion_speed_raises_the_minion_main(engine):
@@ -67,12 +67,12 @@ def test_group_tagged_minion_speed_raises_the_minion_main(engine):
     group = next(x for x in build.groups() if any(y["name"].startswith("Skeletal Brute") for y in x["gems"]))
     base = list(search.assumptions.mods or [])
     build.call("setAssumptions", mods=base, fields=[])
-    before = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    before = build.call("stats", fields=["Minion.TotalDPS"]).get("Minion.TotalDPS", 0)
     mod = models.raw_mod("Speed", "INC", 50, tag="COV81TecrodUndying", minion=True)
     build.call("setAssumptions", mods=base + [{**mod, "group": group["index"]}], fields=[])
-    after = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    after = build.call("stats", fields=["Minion.TotalDPS"]).get("Minion.TotalDPS", 0)
     build.call("setAssumptions", mods=base + [{**mod, "group": group["index"] + 50}], fields=[])
-    other = build.call("stats", fields=["TotalDPS"])["TotalDPS"]
+    other = build.call("stats", fields=["Minion.TotalDPS"]).get("Minion.TotalDPS", 0)
     print("PROBE tecrod", before, after, other, flush=True)
     assert before > 0 and after > before * 1.2
     assert other == pytest.approx(before, rel=1e-6)
