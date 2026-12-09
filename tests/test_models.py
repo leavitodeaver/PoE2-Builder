@@ -1686,7 +1686,7 @@ def test_rolling_slam_in_a_full_dps_group_counts_both_slams():
 
     a = assumptions.Assumptions(Build())
     mods, notes = a.multi_set_side(models.Skill("Spark", spell=True))
-    assert mods == [models.raw_mod("DPS", "MORE", 50.0, "Rolling Slam")] and "Full DPS group" in notes[0]["label"]
+    assert mods == [models.with_per_use(models.raw_mod("DPS", "MORE", 50.0, "Rolling Slam"), 2)] and "Full DPS group" in notes[0]["label"]
     assert calls == [("setRates", {"index": 2, "active": 1})]  # (group 3 isn't in Full DPS)
     assert a.multi_set_side(models.Skill("Rolling Slam", attack=True)) == ([], [])
 
@@ -4570,7 +4570,7 @@ def test_rolling_slam_counts_both_slams_of_a_use():
     sets = [{"label": "Rolling Slam", "TotalDPS": 0}, {"label": "First Slam", "TotalDPS": 1000},
             {"label": "Second Slam", "TotalDPS": 2000}]
     mods, notes = models.multi_set_model("Rolling Slam", "Second Slam", sets)
-    assert mods == [models.raw_mod("DPS", "MORE", 50.0, "Rolling Slam")] and notes[0]["value"] == "x1.500"
+    assert mods == [models.with_per_use(models.raw_mod("DPS", "MORE", 50.0, "Rolling Slam"), 2)] and notes[0]["value"] == "x1.500"  # (MECHBB5: 2 hits a use)
     assert models.multi_set_model("Rolling Slam", "First Slam", sets)[0][0]["value"] == 200.0
     assert models.multi_set_model("Rolling Slam", "Rolling Slam", sets) == ([], [])
     assert models.multi_set_model("Boneshatter", "Second Slam", sets) == ([], [])

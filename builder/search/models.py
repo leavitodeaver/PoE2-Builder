@@ -42239,10 +42239,14 @@ def multi_set_model(main: str | None, scored: str | None, sets: list[dict], move
                      f"({dps[first]:,.0f} DPS, PoB's). Row, the {want[-1]} on the struck boss too ({parts} DPS): "
                      f"x{more:.3f}",
             "confidence": "MEDIUM-LOW (R60-1: two player reports)"}]
-    return [raw_mod("DPS", "MORE", 100 * (more - 1), main)], [{
+    # (MECHBB5; MECH149's finding, the manager 10:35: a labelled UNDERCOUNT) each set is its own hit on the boss, the skill
+    # used as often: the hits-a-use part (len(want) over PoB's one) goes on HIT_CUT_PER_USE, so the hit readers (ailment
+    # chances, on-hit counts) see 2 hits a Rolling Slam, as GEM33's both_parts_model does for Shield Charge; the rest of
+    # the factor stays damage (each set's ailment size is strongest_ailment_model's, by set shares, not this tag)
+    return [with_per_use(raw_mod("DPS", "MORE", 100 * (more - 1), main), len(want))], [{
         "label": f"{main}: one use performs {' and '.join(want)}*", "value": f"x{more:.3f}",
         "basis": f"PoB scores the {scored} alone ({dps[scored]:,.0f} DPS); each use does both ({parts} DPS, each set "
-                 f"calculated by PoB). {MULTI_SET_WHY[main][0]}",
+                 f"calculated by PoB), {len(want)} hits a use for the hit readers. {MULTI_SET_WHY[main][0]}",
         "confidence": MULTI_SET_WHY[main][1]}]
 
 

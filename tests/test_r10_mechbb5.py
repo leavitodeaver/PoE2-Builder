@@ -232,3 +232,15 @@ def test_side_hammer_with_a_warcry_takes_the_lodged_cycle(monkeypatch):
     # (20 + 1 x 40) x (1 / 9) / 0.125 over the 40 PoB scored
     assert build.objective.entry_scales["Forge Hammer"] == pytest.approx(60 / 40 / 9 / 0.125)
     assert "no cooldown while lodged" in notes[0]["basis"]
+
+
+def test_rolling_slams_two_slams_are_two_hits_a_use_for_the_hit_readers():
+    # (MECH149's finding) the summed-sets MORE carries its hits a use (2), not a time raise: uses unchanged
+    sets = [{"label": "First Slam", "TotalDPS": 100.0}, {"label": "Second Slam", "TotalDPS": 200.0}]
+    mods, notes = models.multi_set_model("Rolling Slam", "Second Slam", sets)
+    assert mods[0]["value"] == pytest.approx(50.0) and mods[0][models.HIT_CUT_PER_USE] == 2
+    build = SimpleNamespace()
+    assumptions.hit_cut(build, mods, "Rolling Slam")
+    assert build.main_hit_cut is None and build.main_hits_per_use == pytest.approx(2.0)
+    assert "2 hits a use" in notes[0]["basis"]
+
