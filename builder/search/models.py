@@ -52821,13 +52821,15 @@ def rage_fraction(read: dict, path: tuple | None, regen: float = 0.0) -> tuple[l
 # stacks come only from the supported skill's perfect releases; read here from the MAIN skill's group (a supported side
 # skill isn't read: an UNDERCOUNT, said). Stack count: Rhythm keeps its stacks while every release is perfect (no duration
 # in its text): the full 5 once 5 releases are done (the first 5 releases of a fight ramp up: not counted, a small
-# OVERCOUNT, said). Perfection: each stack lasts 10 s; whether a new stack refreshes the others is UNVERIFIED (MECHD26
+# OVERCOUNT, said). Perfection: (MECHD26, RESEARCH102 R102-5, MEDIUM: SETTLED, the headline is now the refreshed reading;
+# the popups say "each stack has an independent duration" where that's meant: Druidic Prowess, Puppet Master, Critical
+# Weakness, Khatal's) each stack lasts 10 s; whether a new stack refreshes the others was UNVERIFIED (MECHD26
 # 9 Dec: KeywordPopups PerfectionBuff "Perfection lasts for 10 seconds and can stack up to 4 times" and the patch
 # notes' "the Perfection buff now stacks up to 3 times" (1.0.0 line 1295; 0.3.0c line 70 "couldn't accumulate more
 # than one stack") speak of ONE buff with stacks and one duration, which leans to the refreshed row; no rule says so
 # outright: still open), so the
-# headline takes each stack its own 10 s (min(4, releases a second x 10), the lower reading) with the refreshed
-# reading (4 once a release comes inside every 10 s) a row. Perfection's MORE is on all your damage (its text); Rhythm's on
+# headline took each stack its own 10 s (min(4, releases a second x 10), the lower reading), now the row; the refreshed
+# reading (4 once a release comes inside every 10 s) the headline. Perfection's MORE is on all your damage (its text); Rhythm's on
 # the supported skill.
 PERFECTION, TASALIO = "Perfection", "Tasalio's Rhythm"
 PERFECTION_MORE, PERFECTION_STACKS, PERFECTION_SECONDS = 5.0, 4, 10.0
@@ -52885,17 +52887,20 @@ def perfection_model(main: Skill | None, supports: list[str], speed: float,
     p_more, p_stacks = r10_mechc2.perfection_numbers(PERFECTION_MORE, PERFECTION_STACKS)
     t_more, t_stacks, t_less = r10_mechc2.tasalio_numbers(TASALIO_MORE, TASALIO_STACKS, TASALIO_WINDOW_LESS)
     if PERFECTION in have and speed > 0:
-        own = min(float(p_stacks), speed * PERFECTION_SECONDS)
-        refreshed = float(p_stacks) if speed * PERFECTION_SECONDS >= 1 else own
+        # (MECHD26; RESEARCH102 R102-5, MEDIUM: ONE buff with one duration, a new stack refreshing all: the headline;
+        # each stack its own 10 s the row; was the headline: an UNDERCOUNT for Perfect Timing builds under 0.4 a second)
+        per_stack = min(float(p_stacks), speed * PERFECTION_SECONDS)
+        own = float(p_stacks) if speed * PERFECTION_SECONDS >= 1 else per_stack
         mods.append(raw_mod("Damage", "MORE", p_more * own, tag=PERFECTION_ENTRY))
         notes.append({"label": f"Perfection: {own:.2f} stacks from {main.name}'s perfect releases*",
                       "value": f"{p_more * own:.1f}% more Damage (all your damage)",
                       "confidence": "LOW (a player who never misses a Perfect Timing; the miss rate has no data)",
                       "entry": PERFECTION_ENTRY,
-                      "basis": (f"{speed:.2f} perfect releases a second x {PERFECTION_SECONDS:g} s a stack, at most "
-                                f"{p_stacks} (KeywordPopups PerfectionBuff), each stack its own 10 s (UNVERIFIED, "
-                                f"the lower reading); row, a new stack refreshing the others: {refreshed:.0f} stacks, "
-                                f"{p_more * refreshed:.0f}% more; any missed Perfect Timing clears them (the "
+                      "basis": (f"{speed:.2f} perfect releases a second, one inside every {PERFECTION_SECONDS:g} s keeping "
+                                f"the buff: at most {p_stacks} stacks (KeywordPopups PerfectionBuff: one buff, one "
+                                f"duration, a new stack refreshing all, RESEARCH102 R102-5, MEDIUM); row, each stack its "
+                                f"own {PERFECTION_SECONDS:g} s: {per_stack:.2f} stacks, {p_more * per_stack:.1f}% "
+                                "more; any missed Perfect Timing clears them (the "
                                 "headline: never missed, LOW; rows: " + ", ".join(
                                     f"{k:g} held: {p_more * k:g}% more" for k in (2, 1, 0) if k < own)
                                 + "); without it 0"),

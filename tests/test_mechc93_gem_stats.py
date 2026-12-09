@@ -189,7 +189,11 @@ def test_perfection_stacks_scale_with_perfect_releases_and_tasalio_holds_five(mo
     from builder.search import models
 
     mods, notes = models.perfection_model(_main("Gathering Storm", "Perfect Dash"), ["Perfection"], 0.25)
-    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("Damage", "MORE", 12.5)]  # min(4, 2.5) x 5%
+    # (MECHD26, RESEARCH102 R102-5: a new stack refreshes all, so 2.5 releases a 10 s hold 4 stacks; per stack 12.5 the row)
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("Damage", "MORE", 20.0)]  # 4 x 5%
+    assert "row, each stack its own 10 s: 2.50 stacks, 12.5% more" in notes[0]["basis"]
+    slow = models.perfection_model(_main("Gathering Storm", "Perfect Dash"), ["Perfection"], 0.05)[0]
+    assert slow[0]["value"] == 2.5  # (under one release a 10 s: the stacks lapse, 0.5 x 5%)
     assert "skill" not in mods[0] or not mods[0].get("skill")  # all your damage
     mods, _ = models.perfection_model(_main("Snipe", "Arrow"), ["Perfection", "Tasalio's Rhythm"], 1.0)
     assert sorted((m["value"], bool(m.get("skill"))) for m in mods) == [(20.0, False), (50.0, True)]
