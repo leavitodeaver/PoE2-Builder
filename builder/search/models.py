@@ -49649,6 +49649,52 @@ def lifelong_friend(found: list[Skill], texts: list[str], raw: list[dict], rates
                             "models.minion_deaths); a minion from a source that isn't a skill isn't seen (UNVERIFIED)")}]
 
 
+# (COV77, coverage list B: "Revives Minions" on a tamed beast, 1.62; the manager 9 Dec 00:38: CLAUDE.md step 5, model
+# it with a labelled assumption) MonsterRevivesMinions1 / 2 ("Reviving Minions" / "Empowered Reviving Minions") and
+# MonsterAbyssLightlessFaction1 (Amanamu's Void, the same family MonsterModRevivesMinions) carry no stat and no granted
+# effect (checked: Mods 26650308, GrantedEffectsPerLevel empty, no buff; GrantedEffects ids holding "revive": only
+# ReviveSpecificMonstersTimeScientist / ReviveMonstersInCone, monster skills; the object LightlessWells' script isn't in
+# the export). Players report it does nothing on a companion (GGG forum 3868463, Oct 2025; 3757352, Apr 2025:
+# UNVERIFIED), so 0 is a ROW, not a drop. Headline (LOW): the beast raises your dead Reviving minions near it, so their
+# wait to revive falls from revive_seconds' (7.5 s base over PoB's MinionRevivalSpeed) to BEAST_REVIVE_SECONDS, x the
+# beast's alive share (a dead beast revives nothing); every death taken near it (your minions and the beast fight at the
+# boss, LOW). How often it counts is the build's own minion deaths (models.minion_deaths / minion_boss_kills through
+# minion_alive_model): no deaths, no change (CLAUDE.md: no flat rate on deaths). BEAST_REVIVE_SECONDS is a flat number
+# the game decides and no data gives: LOW, named for the manager (a monster's revive action is taken at 1 s).
+BEAST_REVIVE_MODS = ("MonsterRevivesMinions1", "MonsterRevivesMinions2", "MonsterAbyssLightlessFaction1")
+BEAST_REVIVE_SECONDS = 1.0
+BEAST_REVIVE_ENTRY = "model-cov77-beast-revives-minions"
+
+
+def beast_revive(found: list[Skill], companions: list[dict], forbidden: set[str] = frozenset()
+                 ) -> tuple[list[Skill], list[dict]]:
+    """(COV77, the note above) `found` with its Reviving minion skills' revival sped up by a kept Revives Minions beast
+    mod, and the note."""
+    if BEAST_REVIVE_ENTRY in forbidden:
+        return found, []
+    alive = max((min(max(number(c.get("alive", 1.0)), 0.0), 1.0) for c in companions or []
+                 if set(c.get("mods") or []) & set(BEAST_REVIVE_MODS)), default=None)
+    if alive is None:
+        return found, []
+    reviving = [x for x in found if x.summon and x.summon.get("persistent") and not number(x.summon.get("duration"))]
+    if not reviving or alive <= 0:
+        return found, [{"label": "Tamed beast: Revives Minions*", "value": "no change", "confidence": "LOW",
+                        "entry": BEAST_REVIVE_ENTRY, "basis": "no Reviving minion skill" if not reviving
+                        else "the beast is never alive"}]
+    before, _ = revive_seconds(reviving)
+    after = alive * BEAST_REVIVE_SECONDS + (1 - alive) * before
+    k = before / after if after > 0 else 1.0
+    out = [replace(x, summon={**x.summon, "reviveSpeed": (number(x.summon.get("reviveSpeed")) or 1.0) * k})
+           if x in reviving else x for x in found]
+    return out, [{"label": "Tamed beast: Revives Minions*", "value": f"revive {before:.2f} s -> {after:.2f} s",
+                  "confidence": "LOW", "entry": BEAST_REVIVE_ENTRY,
+                  "basis": (f"your Reviving minions' wait to revive {before:.2f} s falls to {BEAST_REVIVE_SECONDS:g} s "
+                            f"(LOW, a flat number: no data gives the beast's revive) while the beast lives "
+                            f"({alive:.0%}): revival speed x{k:.2f}; it moves damage only where your minions die "
+                            "(the build's own deaths)"),
+                  "rows": ["players report it does nothing on a companion (UNVERIFIED): no change"]}]
+
+
 # Plasma Blast's charge broken by the fight's moves (MECHB85; GEM55's A48-3 finding, the manager 1 Dec 02:35: a possible
 # OVERCOUNT). "Channel to charge an unstable bolt ... cannot be fired at all unless fully charged" (ActiveSkills
 # plasma_blast, game files 26650308). PoB times a shot as its whole charge (the attack time with its +2 s) and counts

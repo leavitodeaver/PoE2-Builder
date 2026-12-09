@@ -7282,6 +7282,10 @@ class Assumptions:
                                                        lifelong_rates(build, skills, line_texts))  # (MECHB87)
         found, umbral_gone_notes = models.umbral_gone(found, line_texts, main)  # (MECHB114: Umbral Well makes no Skeleton)
         lifelong_notes = lifelong_notes + umbral_gone_notes
+        if getattr(self, "beast_choices", None):  # (COV77: a tamed beast's Revives Minions, models.beast_revive)
+            found, revive_notes = models.beast_revive(found, self.beast_alive_choices(), set(getattr(getattr(
+                getattr(build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ()))
+            lifelong_notes = lifelong_notes + revive_notes
         # (MECHB50: "Enemies killed by your Hits are destroyed": the adds the build kills leave no corpse)
         stats[models.KILLS_DESTROYED_STAT] = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts)
         stats[models.CORPSE_KEEP_STAT] = models.corpse_keep_chance(line_texts)  # (GEM67: corpses not destroyed)

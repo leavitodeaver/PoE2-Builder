@@ -380,3 +380,18 @@ def test_spectre_minimum_distance_says_it_reads_high_on_short_moves():
     notes = models.spectre_min_distance_mods([rat], boss="The Aberration")[1]
     moves, metres, _ = models.bosses.relocations({"_boss": "The Aberration"})
     assert (metres < 4.0) == any("reads HIGH" in r for r in notes[0]["rows"])
+
+
+def test_beast_revive_speeds_reviving_minions():
+    skel = models.Skill("Skeletal Warrior", summon={"persistent": True, "limit": 3, "reviveBase": 7.5, "reviveSpeed": 1.0})
+    temp = models.Skill("Summon Wolf", summon={"duration": 10, "limit": 1})
+    beast = {"mods": ["MonsterRevivesMinions1"], "alive": 0.5}
+    out, notes = models.beast_revive([skel, temp], [beast])
+    before = models.revive_seconds([skel])[0]
+    after = 0.5 * models.BEAST_REVIVE_SECONDS + 0.5 * before
+    assert out[0].summon["reviveSpeed"] == pytest.approx(before / after) and out[1] is temp
+    assert "does nothing" in notes[0]["rows"][0]
+    assert models.beast_revive([skel], [{"mods": ["MonsterLastGasp1"]}]) == ([skel], [])
+    assert models.beast_revive([skel], [beast], {models.BEAST_REVIVE_ENTRY}) == ([skel], [])
+    from builder.ledger.coverage import _ledger_texts
+    assert all(m in _ledger_texts() for m in models.BEAST_REVIVE_MODS)

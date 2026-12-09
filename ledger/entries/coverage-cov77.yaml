@@ -433,3 +433,20 @@
             "builder/data/beast_mods.json", "ledger/entries/gems-mechc99.yaml (model-mechc99-beast-shroud-walker)"]
   test_in_game: "Tame a Shade Walker beast that fights in melee on a boss: watch for its blood ground under the boss."
   status: proposed
+- id: model-cov77-beast-revives-minions
+  title: "A tamed beast's Revives Minions (MonsterRevivesMinions1 / MonsterRevivesMinions2 / MonsterAbyssLightlessFaction1): your Reviving minions revive faster while it lives (models.beast_revive, LOW; 'does nothing' a row)"
+  kind: model
+  model: beast_revive
+  match: '^Revives Minions$'
+  confidence: LOW
+  notes: >-
+    The mods carry no stat or granted effect (checked: Mods 26650308; GrantedEffects ids holding "revive" are monster
+    skills only). Players report it does nothing on a companion (GGG forum 3868463, 3757352: UNVERIFIED), so per
+    CLAUDE.md step 5 it is modelled with a labelled assumption and the 0 kept as a row: the beast raises your dead
+    Reviving minions near it, their wait falling from revive_seconds' to BEAST_REVIVE_SECONDS 1 s (a flat number the game
+    decides, no data: LOW, named for the manager) x the beast's alive share. It moves damage only through the build's
+    own minion deaths (minion_deaths / minion_boss_kills, minion_alive_model): no deaths, no change.
+  sources: ["builder/search/models.py (BEAST_REVIVE_MODS, BEAST_REVIVE_SECONDS, beast_revive)",
+            "builder/search/assumptions.py (Assumptions.models: beside lifelong_friend)", "builder/data/beast_mods.json"]
+  test_in_game: "Tame a Reviving Minions beast beside Skeletal Warriors at a boss: do dead skeletons come back sooner than ~8 s?"
+  status: proposed
