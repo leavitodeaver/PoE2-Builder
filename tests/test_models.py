@@ -6986,9 +6986,9 @@ def test_shapeshift_every_second_strike_feeds_empowered_lines(monkeypatch):
     mods, _ = models.ancestral_boost_model(texts, {"Speed": 2.0, "ExertedAttackUptimeRatio": 30}, [shred], shred, types)
     assert [m["scale"] for m in mods] == [pytest.approx(8)]  # (the share above PoB's own 30% Empowered uptime)
     assert models.ancestral_boost_model(texts, {"Speed": 2.0}, [shred], shred, {"Attack", "Melee", "Strike"}) == ([], [])
-    monkeypatch.delenv("POE2_RULES")  # (MECHB118, 1.0.0 line 864: 2 Ancestors at 50% less on the 50% boosted)
+    monkeypatch.delenv("POE2_RULES")  # (MECHB118, 1.0.0 line 864: 1 of 2 Ancestors at 50% less on the 50% boosted)
     mods, _ = models.ancestral_boost_model(texts, {"Speed": 2.0}, [shred], shred, types)
-    assert models.raw_mod("Damage", "MORE", 50.0, "Shred") in mods
+    assert models.raw_mod("Damage", "MORE", 25.0, "Shred") in mods
 
 
 def test_bond_limit_mods_hand_pob_the_doubled_limit_under_the_left_out_tag():
