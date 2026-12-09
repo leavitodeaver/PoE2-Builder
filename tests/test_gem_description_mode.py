@@ -817,12 +817,16 @@ def test_furious_slams_enraged_part_needs_rage(scored, share, factor):
     assert models.gated_set_model(Skill("Furious Slam", 1), scored, SLAM_SETS, share, "", {notes[0]["entry"]}) == ([], [])
 
 
-def test_gated_set_shares_follow_the_builds_resource():
+def test_gated_set_shares_follow_the_builds_resource(monkeypatch):
     assert models.furious_slam_share(5.0, 1.0, 30.0) == pytest.approx(0.5)  # 5 Rage/s over 10 a slam at 1 slam/s
     assert models.furious_slam_share(50.0, 1.0, 30.0) == 1.0
     assert models.furious_slam_share(50.0, 1.0, 5.0) == 0.0  # can't hold 10 Rage
-    assert models.oil_barrage_share(0.4) == pytest.approx(0.6)  # 0.4 charges/s x 1.5 s
+    # (MECHD28, R102-10 (4), 1.0 line 996: no Power Charges gained while the Empowered barrage runs: 0.6 / 1.6)
+    assert models.oil_barrage_share(0.4) == pytest.approx(0.6 / 1.6)
     assert models.oil_barrage_share(0.0) == 0.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.oil_barrage_share(0.4) == pytest.approx(0.6)  # 0.4 charges/s x 1.5 s
+    assert models.oil_barrage_share(1.0) == 1.0
 
 
 SNIPE_SETS = [{"label": "Arrow", "TotalDPS": 45.6}, {"label": "Explosion", "TotalDPS": 308.8},

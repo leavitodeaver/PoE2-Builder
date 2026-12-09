@@ -21442,7 +21442,9 @@ class Assumptions:
             return share, (f"{gains:.2f} Frenzy Charges/s gained ({'; '.join(found[:3]) or 'no source'}), one consumed a "
                            f"lance at {uses:.2f} lances/s; other Frenzy spenders not taken off")
         return models.oil_barrage_share(gains), (f"{gains:.2f} Power Charges/s gained ({'; '.join(found[:3]) or 'no source'})"
-                                                 f", one consumed per {models.OIL_CHARGE_SECONDS:g} s of the barrage")
+                                                 f", one consumed per {models.OIL_CHARGE_SECONDS:g} s of the barrage"
+                                                 + ("; none gained while it runs (1.0 patch notes: R102-10)"
+                                                    if __import__("builder.rules10", fromlist=["on"]).on() else ""))
 
     def chilled_ground_share(self) -> tuple[float, str]:
         """(share of the fight the boss stands on the build's Chilled Ground, how) for BossOnChilledGround (COV32):

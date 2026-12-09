@@ -7055,8 +7055,9 @@ def test_oil_barrage_volley_model():
     mods, notes = models.oil_barrage_volley_model(oil, {"ProjectileCount": 3}, sets, 0.0)
     assert [m["name"] for m in mods] == ["SkillAttackTime"] and mods[0]["value"] == pytest.approx(50)
     assert notes[0]["value"] == "x0.667"
-    mods, notes = models.oil_barrage_volley_model(oil, {"ProjectileCount": 5}, sets, 0.0)  # 5 hits in 6.5
-    assert notes[0]["value"] == "x0.769"
+    # (MECHD28, R102-10 (1): the extra projectiles take no time: 5 hits in 4.5; rows 3.5 + 5/3 and the old 6.5)
+    mods, notes = models.oil_barrage_volley_model(oil, {"ProjectileCount": 5}, sets, 0.0)
+    assert notes[0]["value"] == "x1.111" and "x0.968" in notes[0]["basis"] and "x0.769" in notes[0]["basis"]
     # half the time Empowered at PoB's rate: (0.5 x 100 x 2/3 + 0.5 x 160) / (0.5 x 100 + 0.5 x 160)
     mods, notes = models.oil_barrage_volley_model(oil, {"ProjectileCount": 3}, sets, 0.5)
     assert float(notes[0]["value"][1:]) == pytest.approx((50 / 1.5 + 80) / 130, abs=1e-3)

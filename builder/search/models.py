@@ -13830,8 +13830,14 @@ def furious_slam_share(gain: float, uses: float, maximum: float) -> float:
 
 
 def oil_barrage_share(gains: float) -> float:
-    """The share of Oil Barrage's time spent empowered with `gains` Power Charges a second (one consumed per 1.5 s)."""
-    return min(1.0, max(0.0, gains) * OIL_CHARGE_SECONDS)
+    """The share of Oil Barrage's time spent empowered with `gains` Power Charges a second (one consumed per 1.5 s).
+    (MECHD28; RESEARCH102 R102-10 (4), the 1.0 patch notes line 996: "Empowered Oil Barrage now has You cannot gain Power
+    Charges while using this Skill") Under the 1.0 rules the charges come only in the plain time, so the share s holds
+    gains x (1 - s) = s / 1.5: s = 1.5 g / (1 + 1.5 g); 0.5's rules (POE2_RULES=0.5): min(1, 1.5 g)."""
+    from builder import rules10
+
+    g = max(0.0, gains) * OIL_CHARGE_SECONDS
+    return g / (1.0 + g) if rules10.on() else min(1.0, g)
 
 
 # (GEM61) set models read their stat sets' rows WITHOUT their own line from the previous pass (bridge setRates' `without`),
@@ -42849,14 +42855,19 @@ def entry_cut_scale(entries: list[dict], name: str, removed: float) -> float:
 # projectile an attack time (probe POE2T4663: TotalDPS = AverageDamage x Speed at 3, 4 and 5 projectiles alike).
 # Reading (MEDIUM-LOW): a plain (Base) use is the 350% wind-up and then the group, which together take the tooltip's
 # attack time +350% (display_attack_time_+%), i.e. 4.5 PoB attack times for 3 hits on the target: one hit every 1.5
-# attack times, x0.667. Each additional projectile taken to add a whole attack time (PoB's default barrage penalty where
-# a skill gives no ratio, as crossbow_sequence_model): (N + 1.5) attack times for N hits (UNVERIFIED; row: extra
-# projectiles free, N / 4.5). Applied as attack time x (N + 1.5) / N, so PoB's hit rate (ailments, on-hit) moves with
-# the DPS; "Speed" then reads hits a second, not uses. The 1000% channel end: taken as not spent, since the channel ends
-# after the group (UNVERIFIED; row: if it is, 3 hits in 14.5 attack times). The Empowered barrage ("Consumes a Power
+# attack times, x0.667. (MECHD28; RESEARCH102 R102-10 (1), LOW-MEDIUM, an UNDERCOUNT before: each extra projectile was
+# taken to add a whole attack time, N + 1.5 for N hits) Extra projectiles take no extra time: the tooltip's 4.5 is
+# the 3.5 wind-up + ONE attack time for the group, and no per-projectile time stat exists (the crossbow skills carry
+# crossbow_barrage_attack_time_ratio_%, Oil Barrage none): N hits in 4.5 attack times for any N (rows: 3.5 + N / 3,
+# the group's time growing with N; the old N + 1.5). Applied as attack time x 4.5 / N, so PoB's hit rate (ailments,
+# on-hit) moves with the DPS; "Speed" then reads hits a second, not uses. The 1000% channel end: not spent, since the
+# channel ends after the group (R102-10 (2): no room for it in the tooltip's 4.5; row: if it is, 3 hits in 14.5 attack
+# times). The Empowered barrage ("Consumes a Power
 # Charge every 1.5 seconds to continue Channelling", a sustained channel): kept at PoB's one projectile an attack time,
-# its one wind-up a channel not taken off (UNVERIFIED both ways; row: a group of N every attack time, xN); its share of
-# the time is GEM17's gated_set_model share (oil_barrage_share), and the factor here weighs the two by it.
+# its one wind-up a channel not taken off (R102-10 (3), LOW-MEDIUM: the clock pausing "while barraging" means groups
+# repeat, so it may fire a whole group a cycle, up to N x: kept as the row, the manager's 11:34 call, a re-check line;
+# row: a group of N every attack time, xN); its share of the time is GEM17's gated_set_model share (oil_barrage_share;
+# 1.0: no Power Charges gained while it runs), and the factor here weighs the two by it.
 # (MECHD27 looked at all three UNVERIFIED readings: KeywordPopups defines no barrage timing (Channelling: "held down to
 # gain power or continue using the Skill"); OilBarragePlayer's set has no per-projectile interval stat; the patch archive
 # changes costs and damage only (0.5.0 line 480, 1.0 lines 681 / 996 / 1688). All three stay open; asked RESEARCH102.)
@@ -42877,7 +42888,9 @@ def oil_barrage_volley_model(main: Skill | None, stats: dict, sets: list[dict], 
     if main.stat_set not in (None, "Base", "Empowered"):
         return [], []
     n = number(stats.get("ProjectileCount")) or OIL_GROUP
-    units = OIL_WINDUP + 1 + max(0.0, n - OIL_GROUP)  # attack times a plain use takes
+    units = OIL_WINDUP + 1  # attack times a plain use takes (R102-10 (1): the extra projectiles free)
+    grows = OIL_WINDUP + n / OIL_GROUP  # (the row: the group's time growing with N)
+    old = OIL_WINDUP + 1 + max(0.0, n - OIL_GROUP)  # (the row: one attack time an extra projectile, the reading before)
     k = n / units  # hits an attack time, over PoB's one
     dps = unscale_own(sets, previous, OIL_VOLLEY_ENTRY)
     base, gated = dps.get("Base", 0.0), dps.get("Empowered", 0.0)
@@ -42889,21 +42902,23 @@ def oil_barrage_volley_model(main: Skill | None, stats: dict, sets: list[dict], 
     mods = [raw_mod("SkillAttackTime", "MORE", 100 * (1 / h - 1), main.name, tag=OIL_VOLLEY_ENTRY)]
     if abs(g - 1) > 1e-9:
         mods.append(raw_mod("DPS", "MORE", 100 * (g - 1), main.name, tag=OIL_VOLLEY_ENTRY))
-    free = n / (OIL_WINDUP + 1)
-    ended = OIL_GROUP / (OIL_WINDUP + 1 + OIL_CHANNEL_END) if n <= OIL_GROUP else n / (units + OIL_CHANNEL_END)
+    ended = n / (units + OIL_CHANNEL_END)
     return mods, [{
         "label": f"{main.name}: a plain use is a wind-up, then one group of {n:g} projectiles*", "value": f"x{total:.3f}",
         "confidence": "MEDIUM-LOW", "entry": OIL_VOLLEY_ENTRY,
         "basis": (f"PoB scores one projectile an attack time and no wind-up (probe POE2T4663). The game: a 350% wind-up "
                   f"(channel_start_duration_as_%_of_attack_time), then one group; the tooltip's attack time +350% "
-                  f"(display_attack_time_+%), so {n:g} hits in {units:g} attack times (each projectile past {OIL_GROUP} "
-                  f"taken to add one attack time, UNVERIFIED), all on the target (they fire in sequence): x{k:.3f} on the "
+                  f"(display_attack_time_+%), so {n:g} hits in {units:g} attack times (projectiles past {OIL_GROUP} add "
+                  f"no time: no per-projectile time stat, R102-10, LOW-MEDIUM), all on the target (they fire in "
+                  f"sequence): x{k:.3f} on the "
                   f"plain use" + (f"; the Empowered barrage {s:.0%} of the time kept at PoB's one projectile an attack time "
                                   "(UNVERIFIED), its one wind-up a held channel not taken off (RESEARCH36 R36-10: the "
                                   "held channel ends on release or when a Power Charge is due every 1.5 s and none is "
                                   "left, MEDIUM; the wind-up once a channel, UNVERIFIED)" if s > 0 else "")
-                  + f". Rows (UNVERIFIED): extra projectiles free x{free:.3f}; if each use also spends its 1000% channel "
-                  f"end x{ended:.3f}; Empowered firing a group of {n:g} every attack time x{n:g} on its share"),
+                  + (f". Rows: the group's time growing with its projectiles x{n / grows:.3f}; one attack time each "
+                     f"extra projectile (the reading before) x{n / old:.3f}" if n > OIL_GROUP else ". Rows:")
+                  + f"; if each use also spends its 1000% channel end x{ended:.3f} (R102-10: not); Empowered firing a "
+                  f"group of {n:g} every attack time x{n:g} on its share (R102-10 leans to it, LOW-MEDIUM: a row)"),
         "play": (f"Each plain {main.name} fires its {n:g} projectiles after a long wind-up: x{k:.3f} on PoB's rate "
                  f"(PoB counts one projectile and no wind-up).")}]
 
