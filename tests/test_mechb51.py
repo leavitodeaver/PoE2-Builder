@@ -279,7 +279,8 @@ def test_a_warcry_out_of_reach_counts_no_power():
     assert mods == [] and notes[0]["confidence"] == "LOW"
 
 
-def test_behead_and_beastrite_are_a_labelled_zero_with_rows():
+def test_behead_and_beastrite_are_a_labelled_zero_with_rows(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (Behead I's 0.5 20 s; R10 MECHBC1: 1.0's 30 s, test_r10_mechbc1)
     strike = models.Skill("Quarterstaff Strike", 1, attack=True, melee=True)
     note = models.behead_note(strike, ["Einhar's Beastrite"])[0]
     assert note["value"] == "not counted" and "UNVERIFIED" in note["basis"] and "5 minutes" in note["basis"]

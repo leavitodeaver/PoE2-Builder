@@ -45450,6 +45450,10 @@ def warcry_range_mods(cries: list[tuple[str, float]], distance: float, boss_radi
 # to carry in. Beastrite's "can only Damage Low Life Enemies" is COV-E's support-einhars-beastrite-low-life-only.
 BEHEAD_SUPPORTS = {"Behead I": "one Modifier for 20 s", "Behead II": "two Modifiers for 20 s",
                    "Einhar's Beastrite": "two Modifiers for 5 minutes"}
+# (R10 MECHBC1, 1.0.0 line 1182) "Behead I: Now grants Killing Blows from Supported Strike Skills against Rare Monsters
+# grant one of their Modifiers for 30 seconds (previously 20)": 30 s under the 1.0 rules (Behead II: no change in the
+# notes, 20 s kept). Only the carried-in row reads it (0 in the fight either way).
+BEHEAD_SECONDS_10 = {"Behead I": 30.0}
 
 
 def behead_carried_row(lasts: float = 20.0) -> str:
@@ -45475,12 +45479,16 @@ def behead_note(main: Skill | None, supports: list[str]) -> list[dict]:
     if main is None or not found:
         return []
     name = found[0]
+    steals = BEHEAD_SUPPORTS[name]
+    lasts = BEHEAD_SECONDS_10.get(name) if rules10.on() else None  # (R10 MECHBC1: 1.0.0 line 1182)
+    if lasts:
+        steals = steals.replace("20 s", f"{lasts:g} s")
     row = ("a Rare killed just before the boss: its two Modifiers for 5 minutes may carry into the fight (UNVERIFIED; "
            "random mods, not scored)" if name == "Einhar's Beastrite" else
-           behead_carried_row())  # (BANK2, A45-42: against the per-boss arrival gaps)
+           behead_carried_row(lasts or 20.0))  # (BANK2, A45-42: against the per-boss arrival gaps)
     return [{"label": f"{main.name}: {name}'s stolen Rare Modifiers (0 in the fight)*", "value": "not counted",
              "confidence": "LOW",
-             "basis": (f"{name} steals {BEHEAD_SUPPORTS[name]} from a Rare it kills; no Rare adds are known in the boss "
+             "basis": (f"{name} steals {steals} from a Rare it kills; no Rare adds are known in the boss "
                        "presets' fights (RESEARCH42 R42-21: none of their summon skills sets a rarity; a LABELLED "
                        f"assumption, UNVERIFIED): 0 counted. Row: {row}"),
              "play": f"{name} gives nothing against the boss itself; kill a Rare just before the fight for its Modifiers."}]

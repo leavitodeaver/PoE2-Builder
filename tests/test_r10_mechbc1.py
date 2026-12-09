@@ -239,3 +239,14 @@ def test_xibaquas_rending_explodes_for_10_percent_of_the_corpses_life_in_1_0(mon
     assert data == {"explodeCorpse": True, "corpseExplosionLifeMultiplier": 0.10, "corpseExplosionDamageType": "Fire"}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert {m["key"]: m["value"] for m in models.corpse_explosion_mods([reclaim])}["corpseExplosionLifeMultiplier"] == 0.06
+
+
+def test_behead_i_steals_a_modifier_for_30_s_in_1_0(monkeypatch):
+    """1.0.0 line 1182: Behead I's stolen Rare Modifier lasts 30 s (was 20); Behead II keeps 20 s."""
+    strike = Skill("Quarterstaff Strike", 1, attack=True, melee=True)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    basis = models.behead_note(strike, ["Behead I"])[0]["basis"]
+    assert "one Modifier for 30 s" in basis and "last 30 s" in basis
+    assert "two Modifiers for 20 s" in models.behead_note(strike, ["Behead II"])[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "one Modifier for 20 s" in models.behead_note(strike, ["Behead I"])[0]["basis"]
