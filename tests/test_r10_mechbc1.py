@@ -106,8 +106,11 @@ def test_unbound_avatar_1_0_buff_and_fury(monkeypatch):
 
 def test_doom_blast_comes_from_cursed_kills_in_1_0(monkeypatch):
     """1.0.0 line 1273: Impending Doom triggers Doom Blast when Cursed targets are killed, not when the Curse expires:
-    0 against a lone boss; with the preset's adds, kills x the curse's share x DOOM_ADD_NEAR_BOSS (LOW); the 0.5 expiry
-    rate under POE2_RULES=0.5."""
+    0 against a lone boss; with the preset's adds, kills x the curse's share x the share dying within the blast's 2 m
+    of the boss's edge (RULING A65-24: bosses.adds_near's placement data, not a flat number); the 0.5 expiry rate
+    under POE2_RULES=0.5."""
+    from builder.search import bosses
+
     monkeypatch.delenv("POE2_RULES", raising=False)
     despair = Skill("Despair", group=4, spell=True, cast_time=0.7)
     blast = Skill(models.DOOM_BLAST, group=4, spell=True, triggered=True, cast_time=1.0)
@@ -115,11 +118,20 @@ def test_doom_blast_comes_from_cursed_kills_in_1_0(monkeypatch):
     rate = lambda mods: next(m for m in mods if m["key"] == "triggerRate")["value"]
     mods, notes, groups = models.doom_blast_model([despair, blast], [by_hand], None, {})
     assert rate(mods) == 0 and groups == set() and "no enemy dies before the boss" in notes[0]["basis"]
-    mods, notes, groups = models.doom_blast_model([despair, blast], [by_hand], None, {models.ADD_KILLS_STAT: 0.2})
-    assert rate(mods) == pytest.approx(0.2 * 0.8 * models.DOOM_ADD_NEAR_BOSS, abs=1e-3) and groups == {4}
-    assert notes[0]["confidence"] == "LOW" and "every add killed at the boss" in notes[0]["basis"]
+    king = {models.ADD_KILLS_STAT: 0.2, "_boss": "The King in the Mists"}
+    mods, notes, groups = models.doom_blast_model([despair, blast], [by_hand], None, king)
+    # the King's totems stand 2.5-10 m off (R74-1): none within 2 m + his 0.4 m radius; 25% at the +30% row (3.12 m)
+    reach = models.DOOM_BLAST_REACH + bosses.hit_radius(king)[0]
+    assert rate(mods) == pytest.approx(0.2 * 0.8 * bosses.adds_near("The King in the Mists", reach)[1], abs=1e-3)
+    assert rate(mods) == 0 and notes[0]["confidence"] == "LOW"
+    assert "every add killed at the boss 0.160/s" in notes[0]["basis"] and "0.040/s" in notes[0]["basis"]
+    assert "R74-1" in notes[0]["basis"]
+    # Atziri's acolytes: no placement data, 0, said
+    atziri = {models.ADD_KILLS_STAT: 0.2, "_boss": "Atziri, the Red Queen"}
+    notes = models.doom_blast_model([despair, blast], [by_hand], None, atziri)[1]
+    assert notes[0]["value"] == 0 and "no data on where they die" in notes[0]["basis"]
     meta = models.CurseUse("Despair", 0.5, "triggered by Cast on Crit 0.1 times/s")
-    assert rate(models.doom_blast_model([despair, blast], [meta], None, {models.ADD_KILLS_STAT: 0.2})[0]) == 0
+    assert rate(models.doom_blast_model([despair, blast], [meta], None, king)[0]) == 0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert rate(models.doom_blast_model([despair, blast], [by_hand])[0]) == pytest.approx(0.8 / models.CURSE_DURATION, abs=1e-3)
 

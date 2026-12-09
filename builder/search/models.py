@@ -38059,12 +38059,16 @@ DOOM_BLAST_COOLDOWN = 0.15  # DoomBlastPlayer Cooldown 150 ms (GrantedEffectsPer
 # on the boss, read as the share of adds standing cursed: LOW), at most one per DOOM_BLAST_COOLDOWN. Doom Blast "Deal[s]
 # Chaos damage in an area around the previously Cursed enemy" (PoB DoomBlastPlayer, active_skill_base_area_of_effect_
 # radius 20: 2 m): it hits the BOSS only when the add dies within ~2 m of it. No source gives where adds die relative to
-# the boss, so DOOM_ADD_NEAR_BOSS is a LOW last-resort number (the game decides it: CLAUDE.md's flat-rate exception,
-# named in the report): rows every add at the boss (1) and none (0). The curse-kind exclusions stay (the support takes
+# the boss. (RULING A65-24, the manager 8 Dec: derived, not flat) The share comes from the preset's own placement data:
+# bosses.adds_near(preset, DOOM_BLAST_REACH + the boss's hit radius) (areas hit edge to edge, as bosses.stay_share),
+# i.e. RESEARCH74 R74-1's measured totem distances for the King in the Mists (immobile Affliction Totems, 2.5 / 4.4 /
+# 5.4 / ~10 m: LOW, one fight), and 0 for a row with no placement data (Atziri's acolytes: none seen in six clips,
+# R73-12 / R74-1; CLAUDE.md: no source, 0, said in the note). Rows: every add at the boss (1) and none (0). The curse-kind exclusions stay (the support takes
 # only curses you cast yourself); "infinite Duration" no longer stops it (a kill, not an expiry). The 0.5 path
 # (POE2_RULES=0.5) as before. Imminent Doom (1.0.0 line 1123, a new support) may carry an expiry trigger: UNVERIFIED,
 # not modelled here (new supports: the GEM lanes).
-DOOM_ADD_NEAR_BOSS = 0.5  # LOW, last resort: the share of killed cursed adds whose 2 m Doom Blast reaches the boss
+DOOM_BLAST_REACH = 2.0  # m: DoomBlastPlayer active_skill_base_area_of_effect_radius 20 (around the dead add)
+DOOM_NEAR_SCALE_ERROR = 0.3  # R74-1: its on-screen distances are +-30% (camera tilt), so a row reads the reach 30% wider
 CASCADES_PER_SIDE = "support_spell_cascade_number_of_cascades_per_side"
 
 
@@ -38126,7 +38130,7 @@ def doom_blast_model(skills: list[Skill], curses: list[CurseUse],
 
 def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[CurseUse],
                         stats: dict) -> tuple[list[dict], list[dict], set[int]]:
-    """(R10 MECHBC1, 1.0.0 line 1273) Doom Blast per cursed enemy killed (see DOOM_ADD_NEAR_BOSS's comment)."""
+    """(R10 MECHBC1, 1.0.0 line 1273) Doom Blast per cursed enemy killed (see DOOM_BLAST_REACH's comment)."""
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -38146,13 +38150,18 @@ def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[C
                               "dies before the boss (no adds in its preset), so 0 (0.5's blast per curse expiry is gone)")
         else:
             killed = min(adds * curse.share, cap)
-            rate = min(killed * DOOM_ADD_NEAR_BOSS, cap)
+            boss_r, _ = bosses.hit_radius(stats)
+            reach = DOOM_BLAST_REACH + boss_r
+            _, near, near_how = bosses.adds_near(bosses.of(stats).name, reach)
+            rate = min(killed * near, cap)
             how = (f"1.0: one Doom Blast per cursed enemy killed: the boss's adds killed {adds:.3f} a second (the boss "
                    f"preset's rate, every add taken as killed, LOW) x {curse.share:.0%} of them standing in {curse.name} "
                    f"(its uptime, LOW) = {killed:.3f} a second; its 2 m blast is around the dead add, so it reaches the "
-                   f"boss only when the add dies at the boss: {DOOM_ADD_NEAR_BOSS:.0%} taken (LOW, no source: the game "
-                   f"decides where adds die)")
-            rows = f"; rows: every add killed at the boss {killed:.3f}/s, none {0:.3f}/s"
+                   f"boss only when the add dies within {DOOM_BLAST_REACH:g} m of its {boss_r:g} m edge ({reach:g} m of its "
+                   f"centre): {near:.0%} of the kills (the preset's placement data: {near_how})")
+            _, wide, _ = bosses.adds_near(bosses.of(stats).name, reach * (1 + DOOM_NEAR_SCALE_ERROR))
+            rows = (f"; rows: every add killed at the boss {killed:.3f}/s, the distances read {DOOM_NEAR_SCALE_ERROR:.0%} "
+                    f"short ({reach * (1 + DOOM_NEAR_SCALE_ERROR):.3g} m) {min(killed * wide, cap):.3f}/s, none {0:.3f}/s")
         mods += trigger_rate(DOOM_BLAST, rate)
         if rate > 0:
             groups.add(blast.group)
@@ -38160,7 +38169,7 @@ def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[C
                       "basis": f"{how}{rows}; PoB alone scores it at its own cast speed",
                       "play": ("Curse the boss's adds and kill them next to the boss: each cursed kill triggers one "
                                "Doom Blast around the dead add. Without adds: no Doom Blast."),
-                      "confidence": "LOW" if rate > 0 else "HIGH"})
+                      "confidence": "LOW" if rate > 0 or killed else "HIGH"})
     return mods, notes, groups
 
 
