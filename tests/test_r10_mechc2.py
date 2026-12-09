@@ -259,3 +259,24 @@ def test_ailiths_chimes_grants_a_power_charge_each_combo_expend_in_1_0(rules10):
 def test_ailiths_chimes_05_kept(rules05):
     assert r10_mechc2.ailith_charges(4.0, 2.0, 0.25)[0] == pytest.approx(2.0)
     assert r10_mechc2.ailith_charges(6.0, 2.0, 0.25)[0] == pytest.approx(3.0)
+
+
+def test_combo_finisher_counts_and_decay_in_1_0(rules10):
+    """1.0.0 lines 1210-1211: Combo Finisher I needs 6 Combo (was 3) and loses it after 6 s (was 4); II needs 8 (was
+    5). The count is lifted only where the data still holds the 0.5 value."""
+    from builder.search.usage import combo_decayed, combo_delay, requirements
+    stat = "support_combo_finisher_required_number_of_combo_stacks"
+    one = requirements("Combo Finisher I", {"addsUsageCondition": True, "stats": {stat: 3}})
+    assert [(r.kind, r.amount, r.label) for r in one] == [("combo", 6.0, "6 Combo per use")]
+    assert requirements("Combo Finisher II", {"addsUsageCondition": True, "stats": {stat: 5}})[0].amount == 8.0
+    assert requirements("Combo Finisher II", {"addsUsageCondition": True, "stats": {stat: 9}})[0].amount == 9.0
+    assert combo_delay("Combo Finisher I") == 6.0 and combo_delay("Combo Finisher II") == 4.0
+    assert combo_delay("Combo Finisher I", 20) == pytest.approx(7.5)
+    assert not combo_decayed("Combo Finisher I", 6, 0.2) and combo_decayed("Combo Finisher I", 6, 0.16)
+
+
+def test_combo_finisher_05_kept(rules05):
+    from builder.search.usage import combo_delay, requirements
+    stat = "support_combo_finisher_required_number_of_combo_stacks"
+    assert requirements("Combo Finisher I", {"addsUsageCondition": True, "stats": {stat: 3}})[0].amount == 3.0
+    assert combo_delay("Combo Finisher I") == 4.0

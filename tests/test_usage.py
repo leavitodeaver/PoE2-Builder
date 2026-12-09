@@ -99,9 +99,10 @@ def test_charges_follow_the_resolver_and_flasks_their_generation(fresh_rules):
     assert bond.usable("Spell Totem") and bond.usable("Ancestral Warrior Totem") and not bond.usable("Charged Staff")
 
 
-def test_distance_travelled_and_combo_bar_a_support_with_their_own_amounts():
+def test_distance_travelled_and_combo_bar_a_support_with_their_own_amounts(monkeypatch):
     """AUDIT6 A6-2 / A6-5, AUDIT9 A9-4: Echoing Cry's "move 10 metres before each use" is its own kind (barred until
     its damage is scaled, labelled with the walk); each Combo Finisher carries its own Combo count."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: pins the 0.5 Combo Finisher II count, 5 (1.0: 8, tests/test_r10_mechc2.py))
     echo = requirements("Echoing Cry", {"addsUsageCondition": True,
                                         "stats": {"skill_unusable_until_moved_X_distance": 100}})
     assert [(r.kind, r.amount) for r in echo] == [("travel", 100)] and echo[0].label == "move 10 m before each use"
@@ -137,9 +138,10 @@ def combo_group(index: int, *names: str, set1: bool = True, set2: bool = True) -
             "gems": [{"name": n, "support": n.startswith("Combo Finisher")} for n in names]}
 
 
-def test_combo_finishers_name_the_builds_strikes_and_their_rate(fresh_rules):
+def test_combo_finishers_name_the_builds_strikes_and_their_rate(fresh_rules, monkeypatch):
     """RULE_AUDIT row 2b: Combo comes from the build's Strikes (KeywordPopups 'Combo', 'Strike'). On MECH-B's press
     hook (COVC10): allowed with a builder (the hook caps it at combo_rate), barred without one."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: pins the 0.5 Combo Finisher II count, 5 (1.0: 8, tests/test_r10_mechc2.py))
     rules = {"Combo Finisher II": {"addsUsageCondition": True,
                                    "stats": {"support_combo_finisher_required_number_of_combo_stacks": 5}}}
     types = {"Combo Finisher II": [], "Falling Thunder": ["Attack", "Melee", "Area"],

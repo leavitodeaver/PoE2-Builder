@@ -306,3 +306,25 @@ def ailith_charges(combo: float, uses: float, chance: float) -> tuple[float, str
         return rate, (f"1.0: a Power Charge each use that expends Combo (1.0.0 line 1168; {combo:g} Combo a use) x "
                       f"{uses:.2f} uses/s")
     return chance * combo * uses, f"{chance:.0%} a Combo expended x {combo:g} Combo a use x {uses:.2f} uses/s"
+
+
+# --- Combo Finisher I / II (1.0.0 lines 1210-1211) -------------------------------------------------------------------
+# "Combo Finisher I: ... lose Combo if they generate no Combo for 6 seconds (previously 4), ... deal 40% More Damage
+# (previously 25%), and ... Require 6 Combo to use (previously 3)." "Combo Finisher II: ... deal 50% More Damage
+# (previously 40%), and ... Require 8 Combo to use (previously 5)." The decay is usage.COMBO_DECAY's hand copy; the Combo
+# count is the gem's support_combo_finisher_required_number_of_combo_stacks (bridge data). Under 1.0 the count is lifted
+# only where the data still holds the 0.5 value (3 / 5), so the 1.0 data passes through once PoB carries it. The More
+# Damage is PoB's own gem stat: WAITS-1.0-DATA (PoB's gem data for SupportComboFinisherPlayer / PlayerTwo).
+COMBO_DECAY_10 = {"Combo Finisher I": 6.0}
+COMBO_REQUIRED_10 = {"Combo Finisher I": (3.0, 6.0), "Combo Finisher II": (5.0, 8.0)}  # (0.5 value, 1.0 value)
+
+
+def combo_decay(name: str, old: float | None) -> float | None:
+    """`name`'s Combo decay delay in seconds: the 1.0 value under 1.0 where the notes change it, else `old`."""
+    return COMBO_DECAY_10.get(name, old) if rules10.on() and old is not None else old
+
+
+def combo_required(name: str, value: float) -> float:
+    """The Combo a use of `name` needs: the 1.0 count under 1.0 where the data still holds the 0.5 one, else `value`."""
+    old, new = COMBO_REQUIRED_10.get(name, (None, None))
+    return new if rules10.on() and old is not None and value == old else value

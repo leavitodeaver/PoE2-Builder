@@ -341,7 +341,9 @@ def requirements(name: str, rule: dict) -> list[Requirement]:
             found.append(Requirement("flask", f"{number(value):g}% of the {pool} Flask's charges per use",
                                      number(value), number(value) / 100, pool))
         elif COMBO.search(stat):
-            found.append(Requirement("combo", f"{number(value):g} Combo per use", number(value)))
+            from builder.search import r10_mechc2  # (R10 MECHCB1: Combo Finisher I / II's 1.0 count)
+            need = r10_mechc2.combo_required(name, number(value))
+            found.append(Requirement("combo", f"{need:g} Combo per use", need))
         elif stat == MOVED:
             found.append(Requirement("travel", f"move {number(value) / UNITS_PER_METRE:g} m before each use",
                                      number(value)))
@@ -483,7 +485,7 @@ class Usage:
             if self.combo_decays(name, need.amount):
                 slower = self.combo_slower()
                 return (f"and every builder Strikes less than once per {combo_delay(name, slower):.3g} s"
-                        + (f" ({COMBO_DECAY[name]:g} s, Combo lost {slower:g}% slower: R59-8, MEDIUM-LOW)" if slower
+                        + (f" ({combo_delay(name):g} s, Combo lost {slower:g}% slower: R59-8, MEDIUM-LOW)" if slower
                            else "") + ", so its Combo is lost between Strikes before it reaches the count (the decay "
                         "check)")
             return "and no builder's Strikes reach it (no group of the build Strikes at a use rate PoB gives)"
@@ -808,7 +810,8 @@ def throw_cost(base: float, used_inc: float = 0.0, used_more: float = 1.0, not_c
 def combo_delay(name: str, slower: float = 0.0) -> float | None:
     """(GEM43) `name`'s Combo decay delay in seconds with the build's "lose Combo N% slower" (`slower` = N summed):
     D / (1 - N / 100) (R59-8, MEDIUM-LOW; module docstring); None for a skill with no known delay."""
-    delay = COMBO_DECAY.get(name)
+    from builder.search import r10_mechc2  # (R10 MECHCB1: Combo Finisher I's 1.0 delay, 6 s)
+    delay = r10_mechc2.combo_decay(name, COMBO_DECAY.get(name))
     if delay is None:
         return None
     return delay / (1 - min(max(slower, 0.0), 95.0) / 100)
