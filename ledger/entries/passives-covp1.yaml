@@ -65,8 +65,9 @@
   notes: >-
     flasks.trigger_rate (MECHC48) rates this trigger at 0 events a second on a pinnacle boss: no preset curses you
     (RESEARCH39 R39-1, HIGH on boss skills: all 53 monster rows of the 13 presets; the King in the Mists' "Hex" is a
-    debuff, not a Curse: R65-19, MEDIUM-HIGH); your own reflected Curses (Shackles of the Wretched) are an UNDERCOUNT
-    named there. A link only.
+    debuff, not a Curse: R65-19, MEDIUM-HIGH). (COV78-V8, 9 Dec: this said the build's own Curses were an UNDERCOUNT
+    left open; since MECHC101 (6 Dec) trigger_rate counts the curses you lay on yourself, gain.self_curses: Soul
+    Mantle's random curse a totem death and curses reflected back to you, each new curse once.) A link only.
   sources: ["builder/search/flasks.py (trigger_rate, 'used when you become cursed')"]
   status: proposed
 
