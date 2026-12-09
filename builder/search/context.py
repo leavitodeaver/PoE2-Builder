@@ -223,6 +223,23 @@ ITEM_SKILL_GEMS = {
 CRAFTED_BASES: dict[str, str] = {"Grasping Mail": "60 Breach Rings at the Genesis Tree (Grasping Orchid)"}
 
 
+# 1.0 (ITEMS1): uniques the 1.0 notes bring back, by a word only their 1.0 text holds. 1.0.0 lines 343-346: "Reworked
+# Unique item: Thunderstep. Can once again be obtained ... Now grants the Thunderous Impact Skill": obtainable again once
+# the data's Thunderstep is the 1.0 one (the 0.5 text is a different item no league character can get: not offered).
+# Lines 269-270: "Infernoclasp ... Has been renamed to Molten Tenet, and can once again be obtained": the old name stays
+# gone; the 1.0 data's "Molten Tenet" is a new name GONE_UNIQUES never holds (builder/preview/uniques.json has it now).
+BACK_IN_10 = {"Thunderstep": "Thunderous Impact"}
+
+
+def gone_unique(name: str, raw: str | None) -> bool:
+    """A unique no league character can get (GONE_UNIQUES), unless 1.0 brought it back and `raw` is its 1.0 text."""
+    from builder import rules10
+
+    if name not in GONE_UNIQUES:
+        return False
+    return not (rules10.on() and name in BACK_IN_10 and raw is not None and BACK_IN_10[name] in raw)
+
+
 def crafted_base_unpriced(name: str, ssf: bool) -> bool:
     """True for a recipe-made base (CRAFTED_BASES, by its plain name: "Runeforged Grasping Mail" is a Grasping Mail)
     that has no price, outside SSF."""
@@ -603,7 +620,8 @@ class Context:
         for kind, source, ascendancy in self.granted_by.get(skill, []):
             if kind == "passive" and source not in self.compiled.filters.forbidden_passives:
                 return kind, source, ascendancy
-            if kind == "unique" and source not in self.compiled.filters.forbidden_uniques and source not in GONE_UNIQUES:
+            if kind == "unique" and source not in self.compiled.filters.forbidden_uniques and not gone_unique(
+                    source, next((u["raw"] for u in self.data.uniques if u["name"] == source), None)):
                 return kind, source, ascendancy
         return None
 
@@ -766,7 +784,7 @@ class Context:
         forbidden = self.compiled.filters.forbidden_uniques
         floors = self.requested_floors
         for unique in self.data.uniques:
-            if unique["name"] in forbidden or unique["name"] in GONE_UNIQUES:
+            if unique["name"] in forbidden or gone_unique(unique["name"], unique.get("raw")):
                 continue
             for option in self.copy_options(unique, floors):  # (SEARCH25: Runeforged / Runemastered copies)
                 options.setdefault(option.type, []).append(option)
