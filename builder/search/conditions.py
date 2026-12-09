@@ -7812,7 +7812,10 @@ def dazing_blocks(lines: list[str], stats: dict) -> list[tuple[str, tuple[float,
 # - Combust: Infernal Cry's Triggered effect on an enemy's death, no gem of its own: 0 on a lone boss, as above;
 # - Arctic Armour: Persistent; its burst hits the attacker when a Melee Attack hits you: 0 here (the boss's melee hits on
 #   you aren't read for it; an UNDERCOUNT, labelled);
-# - Briarpatch: Persistent; its Thorny Ground hurts moving enemies: 0 (an UNDERCOUNT if it hits, UNVERIFIED);
+# - Briarpatch: Persistent; its Thorny Ground does hit (MECHD28: KeywordPopups ThornyGround, "deals Spell damage to
+#   enemies upon being created, then continues to damage enemies that move over the Ground"; models.briarpatch_model
+#   counts that creation hit at the build's patch-making Spell casts), but those hits aren't read here: 0, an UNDERCOUNT
+#   of the Daze a build with a global Daze line gets from them (named);
 # - Black Powder Blitz (Shankgonne's "Grants Skill"): item-granted. Its reservation effect is Persistent, but its explosion,
 #   BlackPowderBlitzPlayer, has the Damage and Area types and a cooldown (PoB act_str.lua 1686-1694: 4.5 s at level 1,
 #   3.5 s at 20), so it hits on use. MECH75 (AUDIT35 A35-2): the hitters are looked up in every gem (ctx.all_gems), not
