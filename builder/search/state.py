@@ -62,6 +62,19 @@ MODEL_HOOKED_SUPPORTS: dict[str, tuple[str, ...]] = {
     "SupportSpellEchoPlayer": ("Spell", "Cascadable"),
     "SupportZarokhsRefrainPlayer": ("Spell", "Cascadable"),
 }
+# (SEARCH69; MECHBB4's named gap via the manager 9 Dec 05:37) Supports that trigger a spell OUR models add outside PoB
+# (objective.set_added: Elemental Discharge's discharges, Static Shocks' pulses, Coursing Current's chains,
+# Battershout's explosions): PoB's what-if adds no hit for the triggered spell, so it reads them as no change and the
+# support rounds never give them a real trial (JUDGE, the wide path, is OFF). They join the hooked trials above, on a group
+# whose active skill has the types listed (ANY_ACTIVE: any enabled active skill; PoB's own support rule has already
+# decided the candidate). Kept apart from MODEL_HOOKED_SUPPORTS, whose test pins it to the Echo stat's supports
+MODEL_ADDED_SUPPORTS: dict[str, tuple[str, ...]] = {
+    "SupportElementalDischargePlayer": ("Spell", "Damage"),  # (sup_int.lua: Spell AND Damage)
+    "SupportStaticShocksPlayer": ("*",),  # (Damage OR Attack OR CrossbowSkill: any its rule lets in)
+    "SupportDeadlyCurrentPlayer": ("*",),  # (Coursing Current: skills which Hit)
+    "SupportBattershoutPlayer": ("Warcry",),
+}
+ANY_ACTIVE = ("*",)
 HOOKED_SWITCH = "POE2_SEARCH_HOOKED_RESCORE"  # "0" off; ON by default (it does nothing for a build no hooked support fits)
 HOOKED_GEMS = 3  # LOW, a search-effort setting: hooked support cases per call that get a real trial
 
@@ -619,10 +632,13 @@ class Build:
         types its model needs: for each (support, group), its best put-in case by what-if and its take-out case; at most
         HOOKED_GEMS, put-ins first."""
         def fits(name: str, group: dict) -> bool:
-            need = MODEL_HOOKED_SUPPORTS.get((self.ctx.gems.get(name) or {}).get("grantedEffectId") or "")
+            effect = (self.ctx.gems.get(name) or {}).get("grantedEffectId") or ""
+            need = MODEL_HOOKED_SUPPORTS.get(effect) or MODEL_ADDED_SUPPORTS.get(effect)
             if not need:
                 return False
             actives = [self.ctx.gems.get(g["name"]) or {} for g in group["gems"] if g["enabled"] and not g["support"]]
+            if need == ANY_ACTIVE:
+                return bool(actives)
             return any(set(need) <= set(a.get("skillTypes") or ()) for a in actives)
 
         adds: dict[tuple[str, int], int] = {}
