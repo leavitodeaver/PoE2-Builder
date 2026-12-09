@@ -296,16 +296,45 @@ def _item_trial_snapshot(build: Any) -> dict | None:
     return build.snapshot() if getattr(build, "snapshot_state", None) is not None else None
 
 
+def quiet_build(build: Any, action: Callable[[], Any]) -> None:
+    """(SEARCH67; AUDIT63 A63-6, as SEARCH65's Gems._quiet in c1349781) Run `action` (a put-back) with the build's progress
+    report and its stop time held off: a cancelled task's report raises Cancelled at every later evaluation (Build.tick)
+    and a passed stop_at raises OutOfTime, so a put-back after either must not report. Both are restored after."""
+    saved = (getattr(build, "report", None), getattr(build, "stop_at", None))
+    try:
+        if hasattr(build, "report"):
+            build.report = None
+        if hasattr(build, "stop_at"):
+            build.stop_at = None
+        action()
+    finally:
+        if hasattr(build, "report"):
+            build.report = saved[0]
+        if hasattr(build, "stop_at"):
+            build.stop_at = saved[1]
+
+
 def _after_item_trials(build: Any, before: tuple[float, dict], snap: dict | None) -> None:
     """(SEARCH65) After item trials, the old items back: the build settled again (_trial_settle). With a snapshot, read
     again, and if its score moved from before the trials (a settle that doesn't land where the build was) the snapshot
     is restored, so every later what-if reads the settled state the build's score belongs to. Without one (a build with
-    no search state), its numbers from before are put back, as before."""
-    _trial_settle(build)
-    if snap is None:
-        build.score, build.stats = before
-        return
-    build.refresh()
+    no search state), its numbers from before are put back, as before.
+    (SEARCH67; AUDIT63 A63-6) A cancel or a passed stop time (or any error) inside the settle or the read restores the
+    snapshot quietly (quiet_build) before the exception goes on: the build is left in the settled state it had before
+    the trials, never in a half-settled trial state that a later `except Cancelled: pass` would deliver."""
+    try:
+        _trial_settle(build)
+        if snap is None:
+            build.score, build.stats = before
+            return
+        build.refresh()
+    except BaseException:
+        if snap is None:
+            build.score, build.stats = before
+        else:
+            build.item_rescore_restores = getattr(build, "item_rescore_restores", 0) + 1
+            quiet_build(build, lambda: build.restore(snap))
+        raise
     if abs(build.score - before[0]) > EPSILON:
         build.item_rescore_restores = getattr(build, "item_rescore_restores", 0) + 1
         build.restore(snap)
@@ -862,6 +891,7 @@ class Build:
         before = (self.score, dict(self.stats))
         snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
         tried = 0
+        equipped_once = False
         try:
             for i in best:
                 now = clock.now()
@@ -869,6 +899,7 @@ class Build:
                     break
                 case = cases[i]
                 old = current.get(case["slot"])
+                equipped_once = True  # (SEARCH67, A63-6: a cancel in the first trial still settles / restores below)
                 self.call("equip", slot=case["slot"], raw=case.get("raw"), fields=[])
                 try:
                     _trial_settle(self)  # (SEARCH65: as the build was settled, ITEM_TRIAL_SETTLE)
@@ -881,7 +912,7 @@ class Build:
                 self.rescored += 1
                 self.close_rescored += 1
         finally:
-            if tried:
+            if tried or equipped_once:
                 _after_item_trials(self, before, snap)  # (SEARCH65: settled and, if moved, the snapshot back)
             self.close_seconds += clock.now() - started
         return scored
