@@ -3217,6 +3217,11 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     regens = {k: models.minion_regen(models.number(copy_row(rows, k).get("minionLifeRegen")), lives[k], own,
                                      texts if inside[k] else away_texts, own_base)[0]
               for k in wanted}
+    # (BUILDTEST1, A67-47) PoB's own minionLifeRegen already holds the parsed Presence lines for EVERY minion (ExtraAura
+    # onlyAllies): an outside copy gives that part back (models.presence_regen_in_pob), at least 0
+    pob_presence = {k: models.presence_regen_in_pob(texts, lives[k]) for k in wanted if not inside[k]}
+    for k, (part, _) in pob_presence.items():
+        regens[k] = max(0.0, regens[k] - part)
 
     def deaths(copy: tuple, heal: float) -> float:
         row = copy_row(rows, copy)
@@ -3296,9 +3301,12 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
     for k in wanted:  # (COV78-V7: say which copies stand outside your Presence, with the old reading as a row)
         if gated and not inside[k]:
             heal, how = heals.get(k, (0.0, ""))
+            taken = pob_presence.get(k, (0.0, ""))
             heals[k] = (heal, (how + "; " if how else "") + f"outside your Presence ({presence_how}): no \"Allies in "
-                        "your Presence\" regeneration, heal, leech or Alchemist's Boon recovery (row, every minion "
-                        "in your Presence: the old reading)")
+                        "your Presence\" regeneration, heal, leech or Alchemist's Boon recovery"
+                        + (f" (PoB's own {taken[0]:,.1f} Life a second from those lines, {taken[1]}, taken back from "
+                           "its regeneration)" if taken[0] > 0 else "")
+                        + " (row, every minion in your Presence: the old reading)")
     # (MECHB94) Deathmarch is a support in ONE group: its share and limits per copy (by name, one copy's support stood
     # for every same-named copy)
     share = {(s.name, s.group): models.number(s.support_stats.get(models.DEATHMARCH_STAT)) / 100 for s in reviving}

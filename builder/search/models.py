@@ -1755,6 +1755,23 @@ ALLY_REGEN_BASE = re.compile(r"(?i)^\s*([\d.]+)% of your Base Life Regeneration 
 # (COV78-V7) every line given to "Allies in your Presence" (the three regeneration lines above, Corona of the Red Sun's
 # leech, The Hollow Mask's Remnants): assumptions.minion_heals gives them only to the minions in your Presence.
 ALLY_PRESENCE_LINE = re.compile(r"(?i)\bAllies in your Presence\b")
+# (BUILDTEST1, AUDIT67 A67-47) PoB's flat form, "Allies in your Presence Regenerate N Life per second": ModCache
+# 5622 / 5627 / 5629 parse it to an ExtraAura onlyAllies LifeRegen N, which PoB gives EVERY minion (as it does the
+# "N% of your Maximum Life" form, ModCache 5621 / 5623: LifeRegenPercent N on the minion's own Life).
+ALLY_REGEN_FLAT = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]+) Life per second\s*$")
+
+
+def presence_regen_in_pob(texts: list[str], life: float) -> tuple[float, str]:
+    """(BUILDTEST1, A67-47) The Life a second PoB's own minion regeneration already holds from "Allies in your Presence"
+    lines, which PoB gives every minion wherever it stands: N% of the MINION's `life` per ALLY_REGEN_YOUR line (PoB's
+    reading of it) and the flat N per ALLY_REGEN_FLAT line. A minion outside your Presence gets none of it, so
+    assumptions.minion_heals takes it back. At base: the minion's own increases to regeneration on that part are not
+    undone (they'd make PoB's part larger: what's left stays a small OVERCOUNT, LOW)."""
+    your = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_YOUR.match(t or "")] if m)
+    flat = sum(float(m.group(1)) for t in texts for m in [ALLY_REGEN_FLAT.match(t or "")] if m)
+    part = your / 100 * max(0.0, number(life)) + flat
+    bits = ([f"{your:g}% of its {number(life):,.0f} Life"] if your else []) + ([f"{flat:g} flat"] if flat else [])
+    return part, " + ".join(bits)
 
 
 def own_base_regen(stats: dict) -> float:
