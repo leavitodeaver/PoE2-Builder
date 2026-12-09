@@ -12667,6 +12667,10 @@ FIRESTORM = "Firestorm"
 FIRESTORM_SETS = {"Firestorm": "Fire", "Ice Bolts": "Cold", "Lightning Bolts": "Lightning"}
 FIRESTORM_DELAY, FIRESTORM_LIMIT, FIRESTORM_FREQ = 0.2, 0.15, 1.0  # (s, s, Fire Infusion's +100% bolt frequency)
 FIRESTORM_INC = 100.0
+# 1.0 (R10 MECHBB1; 1.0.0 line 937, an UNDERCOUNT before: "Fire Infusion grants 100% more Damage (previously increased
+# Damage)"): the same 100 as a MORE on Firestorm, x(1 + s_fire) on the average (linear in its share, exact). The line's
+# base damage rises (about x1.2 on all three bolt types at levels 11-20) are gem data with no 0.5 / 1.0 tell in what the
+# model reads: left to PoB's 1.0 data (an UNDERCOUNT until then, named).
 FIRESTORM_STORM, FIRESTORM_GROW = 30.0, 15.0  # (GEM50: base storm radius and the Fire-Infused +1.5 m, tenths of a metre)
 FIRESTORM_ENTRY = "model-gem16-firestorm-infusions"
 FIRESTORM_BOLTS_MARGIN = 0.9  # (a Bolts set scored alone: the storm's total x this, so the fire set wins)
@@ -12771,7 +12775,7 @@ def firestorm_infusion_model(main: Skill | None, scored: str | None, sets: list[
                           scale)]  # (the storm's hits a second: its rate)
             if abs(low - 1) > 1e-9 else [])
     if s["Fire"] > 0:
-        mods.append(raw_mod("Damage", "INC", FIRESTORM_INC * s["Fire"], FIRESTORM))
+        mods.append(raw_mod("Damage", "MORE" if rules10.on() else "INC", FIRESTORM_INC * s["Fire"], FIRESTORM))
     how = "; ".join(f"{e} {s[e]:.0%} ({(shares.get(e) or (0, 'not read'))[1]})" for e in ("Fire", "Cold", "Lightning"))
     return mods, [{
         "label": "Firestorm: its Infusions (fire bolts + ice / lightning bolts)*", "value": f"x{low:.3f}",
@@ -12786,7 +12790,8 @@ def firestorm_infusion_model(main: Skill | None, scored: str | None, sets: list[
                   f"the casts that consume a Cold / Lightning Infusion, all with Fire Infusion's 100% increased Damage and "
                   f"bolt frequency on the casts that consume one. Shares of casts at one storm a Duration: {how}. "
                   f"Headline: one per-target hit limit for the whole storm (x{low:.3f}); one limit per bolt type: "
-                  f"x{high:.3f} (UNVERIFIED which). Fire Infusion's damage as {FIRESTORM_INC * s['Fire']:.0f}% increased"
+                  f"x{high:.3f} (UNVERIFIED which). Fire Infusion's damage as {FIRESTORM_INC * s['Fire']:.0f}% "
+                  + ("more (1.0.0 line 937)" if rules10.on() else "increased")
                   + where),
         "play": ("Keep one Firestorm on the boss and recast it as it ends, with an Infusion of each element ready: Fire for "
                  "a bigger, faster, harder storm, Cold / Lightning for extra bolts; cast it centred on the boss (its "

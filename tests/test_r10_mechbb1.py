@@ -517,3 +517,24 @@ def test_982_the_05_path(rules05):
 
     mods, notes = models.repeat_interval_model([_swarm(9.8)], Skill(name="Boneshatter", melee=True, attack=True), {}, {})
     assert len(mods) == 1 and notes[0]["value"] == "x1.63"
+
+
+# ---- 1.0.0 line 937: Fire Infusion grants 100% MORE Damage (was increased) ----
+
+def _storm(rules_on):
+    from builder.search.models import Skill
+
+    sets = [{"label": "Firestorm", "TotalDPS": 100.0, "Speed": 5.0}, {"label": "Ice Bolts", "TotalDPS": 50.0},
+            {"label": "Lightning Bolts", "TotalDPS": 50.0}]
+    mods, notes = models.firestorm_infusion_model(Skill("Firestorm", group=1, spell=True), "Firestorm", sets,
+                                                  {"Fire": (0.5, "x")})
+    return next(m for m in mods if m["name"] == "Damage"), notes[0]["basis"]
+
+
+def test_937_fire_infusion_is_more(rules10):
+    damage, basis = _storm(True)
+    assert damage["type"] == "MORE" and damage["value"] == pytest.approx(50.0) and "937" in basis
+
+
+def test_937_the_05_path(rules05):
+    assert _storm(False)[0]["type"] == "INC"
