@@ -272,8 +272,8 @@ def test_935_the_notes_numbers_over_05_data(rules10):
     assert models.eye_shard_rate(_eye(900.0), 30.0) == 20.0 and models.eye_shard_rate(_eye(), 0.0) == 20.0
     assert models.eye_shard_rate(_eye(), 32.0) == 22.0  # (a "+2" line kept)
     mods, notes = models.eye_of_winter_1_0_mods(_eye(900.0))
-    assert {m["name"]: round(m["value"], 2) for m in mods} == {"Damage": round(100 * (54 / 99 - 1), 2),
-                                                             "Speed": round(100 * (1.4 / 2 - 1), 2)}
+    assert {m["name"]: round(m["value"], 2) for m in mods} == {"Damage": round(100 * (54 / 99 - 1), 2)}
+    assert not any(m["name"] == "Speed" for m in mods)  # (the cast time is CAST_TIME_10's: cut once, MECHBB3)
     assert "935" in notes[0]["basis"]
 
 
@@ -338,10 +338,10 @@ def test_954_05_keeps_the_overlap_row(rules05):
 
 def test_1042_the_notes_numbers_over_05_data(rules10):
     assert models.grim_pillars_made(8.0) == 5.0 and models.grim_pillars_made(0.0) == 5.0
-    assert models.grim_pillars_made(10.0) == 7.0  # (quality's +2 kept, UNVERIFIED)
+    assert models.grim_pillars_made(10.0) == 7.0  # (quality's +2 kept: R101-50, MEDIUM)
     mods, notes = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Explosion", 8.0, 3)
-    assert {m["name"]: round(m["value"], 2) for m in mods} == {"Damage": round(100 * (319 / 398 - 1), 2),
-                                                             "Speed": round(100 * (0.7 - 1), 2)}
+    assert {m["name"]: round(m["value"], 2) for m in mods} == {"Damage": round(100 * (319 / 398 - 1), 2)}
+    assert not any(m["name"] == "Speed" for m in mods)  # (the cast time is CAST_TIME_10's: cut once, MECHBB3)
     assert all(m["group"] == 3 for m in mods) and "1042" in notes[0]["basis"]
     pillars = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Pillars", 8.0)[0]
     assert pillars[0]["value"] == pytest.approx(100 * (185 / 248 - 1), abs=1e-3)
@@ -598,3 +598,18 @@ def test_984_985_986_command_cooldowns(rules10):
 def test_984_985_986_the_05_path(rules05):
     assert models.command_table() is models.COMMANDS and models.shattering_roar_cooldown() == 8.0
     assert models.ice_armour_seconds() == 6.0 and models.sniper_cooldown_scale() == 1.0
+
+
+# ---- the manager's 21:20 note (MECHBB3): Eye of Winter's and Grim Pillars' 1.0 cast times are cut ONCE ----
+
+def test_935_1042_each_cast_is_cut_once(rules10):
+    """Only the one 1.0 cast-time table (models.CAST_TIME_10, MECHBC1's) may slow these casts: this lane's 1.0 mods
+    carry no Speed MORE; once the table is on the branch (after the train), it holds each new cast time once."""
+    speeds = [m for m in models.eye_of_winter_1_0_mods(_eye(900.0))[0]
+              + models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Pillars", 8.0)[0]
+              + models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Explosion", 8.0)[0]
+              if m["name"] in ("Speed", "CastSpeed", "TotalCastTime")]
+    assert speeds == []
+    table = getattr(models, "CAST_TIME_10", None)
+    if table is not None and "Eye of Winter" in table:
+        assert table["Eye of Winter"][2] == 2.0 and table["Grim Pillars"][2] == 1.0

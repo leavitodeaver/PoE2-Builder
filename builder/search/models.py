@@ -15701,8 +15701,10 @@ EYE, EYE_ENTRY, EYE_FIRST_STAT, EYE_FIRST = "Eye of Winter", "model-gem19-eye-of
 # (previously 900%)." While PoB's gem data is 0.5's (its eye_of_winter_first_hit_damage_+%_final reads 900, or isn't
 # read) the notes' numbers go in here, each ONE named constant the 1.0 data replaces: the first hit 400% (eye_first_more),
 # 20 shards a second (eye_shard_rate: PoB's ProjectileCount less the 10, its "+N" lines kept), and the base damage x54/99
-# (level 20's; level 13's 22/40 is within 1%) and the 2 s cast (x1.4/2 Speed) as "Damage" / "Speed" MOREs on the skill
-# (eye_of_winter_1_0_mods). Once PoB's data reads 400, none of them applies (no double cut). The 50% ground / Orb gain
+# (level 20's; level 13's 22/40 is within 1%) as a "Damage" MORE on the skill (eye_of_winter_1_0_mods). Once PoB's data
+# reads 400, none of them applies (no double cut). The 2 s cast is NOT cut here: the one 1.0 base cast-time table
+# (models.CAST_TIME_10, MECHBC1's, the manager's 20:29 ruling) owns it; cutting it here too cut each cast twice (x0.49,
+# the manager's 21:20 note; MECHBB3 removed the Speed MORE). EYE_CAST_* stay for reference only. The 50% ground / Orb gain
 # is PoB's box (conditions' eyeOfWinter var: not here, FOR its owner). Its cooldown removal (line 930) is MECH-C2's row.
 EYE_FIRST_1_0, EYE_SHARDS_1_0 = 400.0, 20.0
 EYE_DAMAGE_1_0 = (22 + 32) / (40 + 59)  # (the level-20 base damage, 1.0 / 0.5)
@@ -15734,14 +15736,13 @@ def eye_of_winter_1_0_mods(main: Skill | None) -> tuple[list[dict], list[dict]]:
     """1.0's base damage and cast time on the Eye while PoB's data is 0.5's (comment above)."""
     if main is None or main.name != EYE or not eye_data_05(main):
         return [], []
-    speed = EYE_CAST_05 / EYE_CAST_1_0
-    return [raw_mod("Damage", "MORE", 100 * (EYE_DAMAGE_1_0 - 1), main.name, tag="EyeOfWinter10"),
-            raw_mod("Speed", "MORE", 100 * (speed - 1), main.name, tag="EyeOfWinter10")], [{
-        "label": f"{main.name}: 1.0's lower damage and slower cast*",
-        "value": f"x{EYE_DAMAGE_1_0:.3f} damage, x{speed:.3f} casts", "confidence": "HIGH",
-        "basis": ("1.0.0 line 935: 22-32 Cold at gem level 20 (was 40-59), a 2 s cast (was 1.4 s), 20 shards a second "
-                  "(was 30), 400% more first hit (was 900%); PoB's gem data is still 0.5's, so the notes' numbers apply "
-                  "(at level 20's ratio; level 13's is within 1%)")}]
+    return [raw_mod("Damage", "MORE", 100 * (EYE_DAMAGE_1_0 - 1), main.name, tag="EyeOfWinter10")], [{
+        "label": f"{main.name}: 1.0's lower damage*",
+        "value": f"x{EYE_DAMAGE_1_0:.3f} damage", "confidence": "HIGH",
+        "basis": ("1.0.0 line 935: 22-32 Cold at gem level 20 (was 40-59), 20 shards a second (was 30), 400% more first "
+                  "hit (was 900%); PoB's gem data is still 0.5's, so the notes' numbers apply (at level 20's ratio; "
+                  "level 13's is within 1%). Its 2 s cast (was 1.4 s) is the one 1.0 cast-time table's "
+                  "(models.CAST_TIME_10, MECHBC1), not cut here")}]
 
 
 def eye_of_winter_model(main: Skill | None, stats: dict, own: float = 0.0,
@@ -49332,9 +49333,11 @@ def pillar_explosions(made: float, seconds: float, limit: float, boss_hazard: fl
 # (previously 159 to 239 at level 20). Now has a Cast Time of 1.00 second (previously 0.70 seconds), and now creates 5
 # Grim Pillars at all levels (previously 8)." While PoB's gem data is 0.5's (grim_pillars_number_of_pillars_to_create
 # reads 8 or more: 8 plus quality's +0.1 each; 1.0's 5 is below it) the notes' numbers go in, each ONE named constant:
-# 5 spears (grim_pillars_made: the reading's quality extra kept, UNVERIFIED whether 1.0's quality still adds spears),
-# the scored set's base damage (level 20's ratio, GRIM_PILLARS_DAMAGE_1_0) and the 1 s cast (x0.7 Speed) as MOREs on
-# the skill (grim_pillars_1_0_mods). Once PoB's data reads under 8, none applies (no double cut).
+# 5 spears (grim_pillars_made: the reading's quality extra kept: quality still adds up to 2, 7 at 20%, RESEARCH101
+# R101-50, MEDIUM, RE-CHECK at 1.0) and the scored set's base damage (level 20's ratio, GRIM_PILLARS_DAMAGE_1_0) as a
+# Damage MORE on the skill (grim_pillars_1_0_mods). Once PoB's data reads under 8, none applies (no double cut). The 1 s
+# cast is NOT cut here: the one 1.0 cast-time table (models.CAST_TIME_10, MECHBC1's) owns it (the manager's 21:20 note:
+# both cut it, x0.49; MECHBB3 removed the Speed MORE). GRIM_PILLARS_CAST_* stay for reference only.
 GRIM_PILLARS_MADE_1_0 = 5.0
 GRIM_PILLARS_DAMAGE_1_0 = {"Pillars": (74 + 111) / (99 + 149), "Explosion": (128 + 191) / (159 + 239)}
 GRIM_PILLARS_CAST_1_0, GRIM_PILLARS_CAST_05 = 1.0, 0.7
@@ -49360,15 +49363,15 @@ def grim_pillars_1_0_mods(name: str, scored: str | None, made: float, group: int
     above); `group` its socket group (each copy its own set's ratio)."""
     if name != GRIM_PILLARS or not grim_pillars_data_05(made) or scored not in GRIM_PILLARS_DAMAGE_1_0:
         return [], []
-    damage, speed = GRIM_PILLARS_DAMAGE_1_0[scored], GRIM_PILLARS_CAST_05 / GRIM_PILLARS_CAST_1_0
-    mods = in_group([raw_mod("Damage", "MORE", 100 * (damage - 1), name, tag="GrimPillars10"),
-                     raw_mod("Speed", "MORE", 100 * (speed - 1), name, tag="GrimPillars10")], group, {name})
+    damage = GRIM_PILLARS_DAMAGE_1_0[scored]
+    mods = in_group([raw_mod("Damage", "MORE", 100 * (damage - 1), name, tag="GrimPillars10")], group, {name})
     return mods, [{
-        "label": f"{name}: 1.0's lower damage and slower cast*", "value": f"x{damage:.3f} damage, x{speed:.2f} casts",
+        "label": f"{name}: 1.0's lower damage*", "value": f"x{damage:.3f} damage",
         "confidence": "HIGH",
         "basis": (f"1.0.0 line 1042: the {scored} set's base damage x{damage:.3f} at gem level 20 (Eruption 74-111, was "
-                  "99-149; Explosion 128-191, was 159-239), a 1 s cast (was 0.7 s), 5 spears a cast (was 8); PoB's gem "
-                  "data is still 0.5's, so the notes' numbers apply")}]
+                  "99-149; Explosion 128-191, was 159-239), 5 spears a cast (was 8); PoB's gem data is still 0.5's, so "
+                  "the notes' numbers apply. Its 1 s cast (was 0.7 s) is the one 1.0 cast-time table's "
+                  "(models.CAST_TIME_10, MECHBC1), not cut here")}]
 
 
 def grim_pillars_model(main: Skill | None, scored: str | None, sets: list[dict], speed: float, boss: str | None,
