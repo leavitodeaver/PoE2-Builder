@@ -293,3 +293,43 @@ def test_whirling_blades_added_attack_time_scales_with_attack_speed():
     assert stats.get(readings.SCALED) == 600 and "total_attack_time_+_ms" not in stats
     assert row["model"]["added_attack_time_ms"] == 600
     assert "added to the weapon's base time" in readings.rows(row)[0]
+
+
+def test_blade_vortex_scores_blades_only_from_the_builds_own_impales(monkeypatch):
+    # 1.0.0 line 86; best judgment (RE-CHECK at 1.0): 5 blade Hits of 25% x the Impales Extracted, per use
+    from types import SimpleNamespace
+
+    from builder.preview import vortex
+    from builder.search import models
+
+    row = _row("Blade Vortex")
+    assert row["model"]["damage_pct"] == 25 and row["model"]["attack_speed_pct"] == 160
+    assert row["model"]["cost_per_second"] is True and row["weaponTypes"] == ["Dagger"]
+    assert vortex.blade_hits_per_use(0.5, 1.0) == pytest.approx(2.5) and vortex.blade_hits_per_use(0.0, 1.0) == 0
+    build = SimpleNamespace(call=lambda name, **_: {"groups": []})
+    monkeypatch.setattr(vortex, "impale_inflow", lambda build: (0.8, ["Spear Throw 0.80/s"]))
+    mods, notes = vortex.vortex_model(build, SimpleNamespace(name="Blade Vortex"), {"Speed": 2.0})
+    assert mods[0]["value"] == pytest.approx(100 * (5 * 0.8 / 2.0 - 1)) and mods[0][models.HIT_CUT_PER_USE] == 2
+    assert "Spear Throw 0.80/s" in notes[0]["basis"] and "RE-CHECK at 1.0" in notes[0]["basis"]
+    monkeypatch.setattr(vortex, "impale_inflow", lambda build: (0.0, []))
+    mods, notes = vortex.vortex_model(build, SimpleNamespace(name="Blade Vortex"), {"Speed": 2.0})
+    assert mods[0]["value"] == pytest.approx(-100) and "no Impale source" in notes[0]["basis"]  # (no blades: 0)
+    assert vortex.vortex_model(build, SimpleNamespace(name="Viper Strike"), {"Speed": 2.0}) == ([], [])
+
+
+def test_impale_inflow_reads_each_other_groups_impales_at_its_use_rate(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import vortex
+    from builder.search import conditions, models
+
+    groups = [{"index": 1, "gems": [{"name": "Blade Vortex"}]}, {"index": 2, "gems": [{"name": "Spear Throw"}]}]
+    rows = [{"name": "Spear Throw", "speed": 2.0}, {"name": "Blade Vortex", "speed": 3.0}]
+    build = SimpleNamespace(call=lambda name, **_: {"groups": groups} if name == "groups" else {"rates": rows},
+                            main_group=lambda: groups[0])
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices: (0.5, "x", False))
+    monkeypatch.setattr(models, "impale_parts", lambda row: {"inflict": 1.0 if row["name"] == "Spear Throw" else 0.0,
+                                                            "hits": 0.0, "extract": 0.0, "magnitude": 1.0})
+    total, parts = vortex.impale_inflow(build)
+    assert total == pytest.approx(0.5) and parts == ["Spear Throw 0.50/s"]

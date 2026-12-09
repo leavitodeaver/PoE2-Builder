@@ -168,3 +168,12 @@ def test_pob_shortens_whirling_blades_added_time_with_attack_speed(engine):
 
     bare, quick = speed(None), speed(ring)
     assert bare > 0 and quick / bare == pytest.approx(1.10, rel=0.005)
+
+
+def test_pob_scores_blade_vortexs_25_percent_hit_with_a_dagger(engine):
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw=DAGGER)
+    engine.call("addSkillGroup", text="Blade Vortex 13/0 1", main=True)
+    stats = engine.call("stats", fields=["TotalDPS", "Speed"])
+    assert stats["TotalDPS"] > 0 and stats["Speed"] > 0  # (the blades' scaling is vortex.py's, from the build's Impales)

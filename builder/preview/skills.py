@@ -239,6 +239,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     scrap_mods, scrap_notes = scrap_model(build, main, stats)
     mods, notes = mods + scrap_mods, notes + scrap_notes
+    # (NEWS1, 9 Dec) Blade Vortex's blades from the Impales the build's other skills put on the boss (vortex.py)
+    from builder.preview.vortex import vortex_model
+
+    vortex_mods, vortex_notes = vortex_model(build, main, stats)
+    mods, notes = mods + vortex_mods, notes + vortex_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added
