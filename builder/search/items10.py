@@ -93,6 +93,7 @@ DROP_AT_EXPORT_10 = (
     # (AUDIT67 A67-29) the affix tables SCALE / retext 0.5 rows: on 1.0 data they'd apply twice (A67-22's problem)
     "items10.AFFIX_SCALE_10 / AFFIX_SCALE_ONLY_10 (scale the 0.5 tiers)", "items10.AFFIX_LOCAL_CRIT_10 (scales the 0.5 tiers)",
     "items10.AFFIX_REMOVED_10 / AFFIX_REPLACED_10 / AFFIX_NEW_TAG_10", "items10.BASE_IMPLICITS_10",
+    "items10.TWO_HAND_DAMAGE_10 (scales the 0.5 base damage, in our data and PoB's)",
 )
 _TWO_HAND_ADDED = re.compile(r"^LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand\d+_*$")
 
@@ -522,15 +523,39 @@ def implicit_10(base: dict) -> dict:
             text = (text + "\n" + new) if text else new
         else:
             text = text.replace(old, new)
-    return {**base, "implicit": text}
+    return base if text == (base.get("implicit") or "") else {**base, "implicit": text}  # (nothing changed: as it is)
+
+
+# (R10 ITEMS1; 1.0.0 line 1434, the manager 22:05: no owner, now mine) "Two-handed Martial Weapons now deal roughly 1.3
+# times the damage of a One-handed Martial Weapon (previously roughly 1.4 times) ... Quarterstaves, Two-hand Maces, and
+# Crossbows": best judgment (THE USER's rule, RE-CHECK at 1.0): those bases' base damage (every <type>Min / <type>Max
+# weapon field) x 1.3 / 1.4, one-handed unchanged; kept unrounded (the ratio, not a guessed integer). The other reading
+# (one-handed x 1.4 / 1.3, two-handed unchanged) is a labelled row (result_rows_10). The same constant scales PoB's own
+# base table (PobEngine.sync_rules -> BRIDGE_R10.setBaseOverrides). On the drop-at-export list: the 11 Dec bases bring
+# 1.0's damage (and "If a Weapon has had an Attack Speed adjustment made, its base Damage has also received changes":
+# not modelled, the notes give no numbers)
+TWO_HAND_DAMAGE_10 = 1.3 / 1.4
+TWO_HAND_MARTIAL_10 = ("Two Hand Mace", "Crossbow")  # and Staff bases of subType Warstaff (the Quarterstaves)
+ONE_HAND_MARTIAL_10 = ("One Hand Mace", "Spear", "Claw", "Dagger", "One Hand Sword", "One Hand Axe", "Flail")
+_DAMAGE_FIELD = re.compile(r"^[A-Z][a-z]+M(?:in|ax)$")
+
+
+def two_hand_martial_10(base_type: str | None, sub_type: str | None) -> bool:
+    return base_type in TWO_HAND_MARTIAL_10 or (base_type == "Staff" and sub_type == "Warstaff")
 
 
 def base_10(base: dict) -> dict:
-    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10), implicits (BASE_IMPLICITS_10) and shield class
-    (shield_base_10); 0.5: as it is."""
+    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10, TWO_HAND_DAMAGE_10), implicits (BASE_IMPLICITS_10) and
+    shield class (shield_base_10); 0.5: as it is."""
+    from builder import rules10
+
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         base = {**base, "weapon": {**base["weapon"], **over}}
+    if (rules10.on() and isinstance(base.get("weapon"), dict)
+            and two_hand_martial_10(base.get("type"), base.get("subType"))):
+        base = {**base, "weapon": {k: (v * TWO_HAND_DAMAGE_10 if _DAMAGE_FIELD.match(k) and isinstance(v, (int, float))
+                                       else v) for k, v in base["weapon"].items()}}
     return shield_base_10(implicit_10(base))
 
 
@@ -571,8 +596,8 @@ UNIQUE_TEXT_10 = {
         ("(15-25)% reduced Cast Speed", "Spells have +0.1 second to Total Cast Time")], []),
     # (AUDIT67 A67-28's ruling: unique TEXT is COV75's one place: Beetlebite 207, Candlemaker 234, Quatl's Molt 312,
     # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); so is Lifesprig's line
-    # 283 (models.OVERGROW_MANA reads it once COV75's text has it). Pragmatism 295 and Treefingers 527 were in no ruling:
-    # kept, said in the report)
+    # 283 (models.OVERGROW_MANA reads it once COV75's text has it). Pragmatism 295 and Treefingers 527 are mine
+    # (the manager 22:05: COV75's overlay carries neither))
     "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
 }
@@ -661,7 +686,26 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
         rows.append({"label": f"{slot}: 1.0 MORE damage prefixes (assumption)", "value": value, "basis": label,
                      "confidence": "LOW"})
     rows += _cast_time_rows(build, equipped)
+    rows += _two_hand_rows(equipped)
     return rows
+
+
+def _two_hand_rows(equipped: dict) -> list[dict]:
+    """(line 1434) The other reading of "1.3x instead of 1.4x", as a labelled row (not in the headline): one-handed
+    martial bases x 1.4 / 1.3 and two-handed unchanged, i.e. the build's weapon base damage x 1.4 / 1.3 either way."""
+    weapon = equipped.get("Weapon 1")
+    if weapon is None:
+        return []
+    two = two_hand_martial_10(getattr(weapon, "type", None), getattr(weapon, "sub_type", None))
+    if not two and getattr(weapon, "type", None) not in ONE_HAND_MARTIAL_10:
+        return []  # (bows, two-hand swords / axes, caster weapons: the line names neither side for them)
+    return [{"label": "Two-handed vs one-handed weapon damage (1.0, line 1434)",
+             "value": f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} weapon base damage under the other reading",
+             "basis": ("1.0 makes two-handed martial weapons ~1.3x a one-handed one (was ~1.4x). Headline: "
+                       + ("this two-handed weapon's base damage x 1.3/1.4" if two else "one-handed bases unchanged")
+                       + "; the other reading (one-handed raised x 1.4/1.3, two-handed unchanged) gives this weapon "
+                       f"{1 / TWO_HAND_DAMAGE_10 - 1:+.1%} base damage. RE-CHECK at 1.0 (the 11 Dec bases)."),
+             "confidence": "LOW"}]
 
 
 # (AUDIT67 A67-25) Doedre's Tenure's 1.0 line "Spells have +0.1 second to Total Cast Time" (UNIQUE_TEXT_10): PoB parses no
@@ -698,9 +742,9 @@ def _cast_time_rows(build, equipped: dict) -> list[dict]:
 
 
 # (R10 ITEMS1; 1.0.0 line 558, MECHC103's FOR) "You can now have up to a maximum of 6 Charm Slots (previously 3)": the
-# engine has Charm 4-6 and counts up to 6 under 1.0 (bridge.lua BRIDGE_R10.installCharmCap / addCharmSlots). The search's
-# charm slots stay flasks.CHARM_SLOTS (MECH-C's: three) until flasks.py's charge / uptime models read the slots this
-# gives: filling Charm 4-6 before that would score those charms at PoB's always-on reading (an OVERCOUNT)
+# engine has Charm 4-6 and counts up to 6 under 1.0 (bridge.lua BRIDGE_R10.installCharmCap / addCharmSlots), and the
+# search's flasks.CHARM_SLOTS reads this list (the manager 22:05: granted): each charm within the belt's limit is scored
+# by its own charges / uptime (CHARM_SLOTS[:charm_limit], Gear.sync_flasks / counts), never as always on
 CHARM_SLOTS_10 = 6
 
 

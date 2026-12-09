@@ -9009,7 +9009,7 @@ class Assumptions:
                 "confidence": "MEDIUM-LOW (the split and the unscaled grant are the lower readings, UNVERIFIED)",
                 "play": "use the charms and the Life Flask whenever they can be: each feeds the other (without the belt: "
                         "their own charges only)"}]
-        if any((getattr(build, "equipped", None) or {}).get(s) is not None for s in ("Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3")):
+        if any((getattr(build, "equipped", None) or {}).get(s) is not None for s in ("Flask 1", "Flask 2", *flasks_mod.CHARM_SLOTS)):  # (R10 ITEMS1: Charm 4-6 in 1.0)
             from builder.search import flasks  # (MECHC66: flasks.STOCK's note: the starting stock's row)
 
             hand_notes = hand_notes + flasks.stock_note(build, flasks.Charges.of(build))

@@ -3655,7 +3655,7 @@ BRIDGE_R10 = BRIDGE_R10 or { }
 -- this when the rules change (PobEngine.call), so PoB's own base reads (data.itemBases[name].weapon) are 1.0's under 1.0
 -- and put back to 0.5's otherwise. An item already parsed keeps its weapon numbers until PoB parses it again (the rules
 -- are set at the engine's first call, before any build loads).
-function BRIDGE_R10.setBaseOverrides(on, overrides)
+function BRIDGE_R10.setBaseOverrides(on, overrides, damage)
 	for name, saved in pairs(BRIDGE_R10.baseSaved or { }) do
 		local base = data.itemBases[name]
 		if base and base.weapon then
@@ -3677,6 +3677,24 @@ function BRIDGE_R10.setBaseOverrides(on, overrides)
 				base.weapon[key] = value
 			end
 			BRIDGE_R10.baseSaved[name] = saved
+		end
+	end
+	-- (line 1434: items10.TWO_HAND_DAMAGE_10) damage = { factor = x, types = { [type] = true }, subTypes = { [type] =
+	-- subType } }: every such base's <type>Min / <type>Max weapon field x factor (originals saved with the rest)
+	if damage and damage.factor then
+		for name, base in pairs(data.itemBases) do
+			if base.weapon and (damage.types[base.type] or (damage.subTypes[base.type] and damage.subTypes[base.type] == base.subType)) then
+				local saved = BRIDGE_R10.baseSaved[name] or { }
+				for key, value in pairs(base.weapon) do
+					if type(value) == "number" and key:match("^%u%l+M[ia][nx]$") then
+						if saved[key] == nil then
+							saved[key] = value
+						end
+						base.weapon[key] = value * damage.factor
+					end
+				end
+				BRIDGE_R10.baseSaved[name] = saved
+			end
 		end
 	end
 end

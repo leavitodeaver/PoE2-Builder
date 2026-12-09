@@ -18,6 +18,7 @@ generation and scaling from the committed build (bridge `chargeGain`).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import math
 import os
 import re
@@ -31,7 +32,33 @@ from builder.search.boss_hits import land_share, type_taken
 # uptime). Below it the gear side counts the effect at its share (SEARCH5/6: gear.FLASK_ON .. FLASK_WHOLE).
 ACTIVE_UPTIME = 0.995  # = conditions.FULL_UPTIME (not imported: conditions -> objective -> flasks; a test keeps them equal)
 FLASK_SLOTS = {"Flask 1": "Life", "Flask 2": "Mana"}  # PoB: Life flasks in Flask 1, Mana in Flask 2
-CHARM_SLOTS = ["Charm 1", "Charm 2", "Charm 3"]
+
+
+class _CharmSlots(Sequence):
+    """(R10 ITEMS1; 1.0.0 line 558, the manager 22:05: granted) The charm slots under the rules in force, read at each use
+    (items10.charm_slots(): Charm 1-6 in 1.0, Charm 1-3 in 0.5), so every CHARM_SLOTS loop, slice ([:charm_limit]),
+    index and membership test follows a rule switch at run time. Each charm past the belt's limit stays unscored
+    (CHARM_SLOTS[:charm_limit]); each one within it is scored by its own charges / uptime, as Charm 1-3 are."""
+
+    def _now(self) -> list[str]:
+        from builder.search.items10 import charm_slots
+
+        return charm_slots()
+
+    def __getitem__(self, index):
+        return self._now()[index]
+
+    def __len__(self) -> int:
+        return len(self._now())
+
+    def __iter__(self):
+        return iter(self._now())
+
+    def __repr__(self) -> str:
+        return repr(self._now())
+
+
+CHARM_SLOTS = _CharmSlots()
 RECOVERY_FIELDS = {"Life": "FlaskLifeRecoveryRate", "Mana": "FlaskManaRecoveryRate"}  # pseudo-stats
 KILL_TRIGGER = "used when you kill"  # charm triggers that need enemies to die (Golden Charm: a Rare or Unique)
 
