@@ -285,6 +285,13 @@ ADORNED_ROLLS = {100: 20.0, 130: 60.0}
 ADORNED_ROLLS_10 = {100: 20.0, 127: 60.0}
 
 
+def bench_name() -> str:
+    """(R10 TREE1; 1.0.0 line 1654) "The Reforging Bench has been renamed to the Forgemaster's Bench": the name the shown
+    route uses. Whether its jewel recipes (three colours -> a Diamond) still stand in 1.0 isn't stated (UNVERIFIED: the
+    1.0 notes' line 33 adds a new reforge material; no line removes a recipe; checked: 1.0.0.md grep Reforg / Forgemaster)."""
+    return "Forgemaster's Bench" if rules10.on() else "Reforging Bench"
+
+
 def adorned_rolls() -> dict[int, float]:
     """(R10 TREE1, 1.0.0 line 503) The Adorned's offered rolls -> their price floors (div) under the active rules."""
     return ADORNED_ROLLS_10 if rules10.on() else ADORNED_ROLLS
@@ -843,11 +850,11 @@ class Jewels:
                             value -= self.gear.lam * 3 * inputs
                             price += 3 * inputs
                         cost = "" if self.ctx.ssf else f" ({3 * inputs:.3g} div)"
-                        route = ((f"Reforged: one Time-Lost Ruby, Emerald and Sapphire at the Reforging Bench make a rare "
+                        route = ((f"Reforged: one Time-Lost Ruby, Emerald and Sapphire at the {bench_name()} make a rare "
                                   f"Time-Lost Diamond (R59-20, MEDIUM-LOW on the route: one 0.5 guide; a live rare listing "
                                   f"exists, MEDIUM); priced as the three inputs at the rare model's plain-jewel price"
                                   + cost + " plus these mods") if base_name == TIMELOST_DIAMOND else
-                                 (f"Reforged: one Ruby, Emerald and Sapphire at the Reforging Bench make a Diamond (R43-6, "
+                                 (f"Reforged: one Ruby, Emerald and Sapphire at the {bench_name()} make a Diamond (R43-6, "
                                   f"MEDIUM on the route, LOW that a rare input gives a rare out), then crafted like any jewel"
                                   + ("; the effect-of-prefixes / suffixes craft on a Diamond is UNVERIFIED" if boost else "")
                                   + "; priced as the three inputs at the rare model's plain-jewel price" + cost

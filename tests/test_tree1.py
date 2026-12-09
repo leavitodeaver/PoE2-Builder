@@ -72,3 +72,11 @@ def test_1_0_the_adorned_rolls_stop_at_127(monkeypatch):
     assert set(module.adorned_rolls()) == {100, 127} and max(module.adorned_rolls()) <= 127
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert set(module.adorned_rolls()) == {100, 130}
+
+
+def test_1_0_the_bench_is_the_forgemasters_bench(monkeypatch):
+    """(1.0.0 line 1654) The Reforging Bench is renamed the Forgemaster's Bench in 1.0; the shown route says so."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert module.bench_name() == "Forgemaster's Bench"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert module.bench_name() == "Reforging Bench"
