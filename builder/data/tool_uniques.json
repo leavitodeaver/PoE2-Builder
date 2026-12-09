@@ -113,6 +113,46 @@
     "poe2db https://poe2db.tw/us/Unique_item (fetched 1 Dec 2026, GEM59): Bones of Ullr: '+(20-40) to maximum Mana'",
     "NINJA1's 305 saved builds (worn copies, 1 Dec 2026): worn copies +23 / +21 / +30 to maximum Mana"
    ]
+  },
+  {
+   "name": "Empire's Grasp",
+   "base": "Titan Mitts",
+   "type": "Gloves",
+   "key": "Empire's Grasp, Titan Mitts",
+   "replaces": true,
+   "stale": [
+    "Global Physical Damage"
+   ],
+   "raw": "Rarity: UNIQUE\nEmpire's Grasp\nTitan Mitts\nArmour: 436\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Titan Mitts\n{base:1}Titan Mitts\nQuality: 20\nLevelReq: 52\nImplicits: 0\n{range:0.5}(150-200)% increased Armour\n{range:0.5}+(20-30) to Strength\n{range:0.5}Gain (30-50) Life per enemy killed\n{range:0.5}(10-20)% increased Global Physical Damage\nKnockback direction is reversed",
+   "sources": [
+    "game files build 26650308: Words 477 'Empire's Grasp'; the 0.5 Global Physical line is a Unique*IncreasedPhysicalDamagePercent mod (Mods 3132 UniqueIncreasedPhysicalDamagePercent1; the Stonefist copy HandWrapsUniqueIncreasedPhysicalDamagePercent1, Mods 15885)",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nEmpire's Grasp\nTitan Mitts\nArmour: 436\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runemastered Titan Mitts\n{base:1}Titan Mitts\nQuality: 20\nLevelReq: 52\nImplicits: 0\n{range:0.5}(150-200)% increased Armour\n{range:0.5}+(20-30) to Strength\n{range:0.5}Gain (30-50) Life per enemy killed\nKnockback direction is reversed\nInflict Sundered Armour when you Knock Back an Enemy with Fully Broken Armour",
+   "sources_1_0": [
+    "1.0.0 patch notes lines 408-411: 'Rebalanced Unique item: Empire's Grasp. No longer grant 10-20% increased Global Physical Damage. Now grants Sundered Armour on Knocking back enemies with Fully Broken Armour. Existing Items will not have these changes.'",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text without the Global Physical line, plus the new line in a PROVISIONAL wording (the note paraphrases it; PoB applies nothing of it; its model is MECH-A's row 411). Replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Gloomform",
+   "base": "Waxed Jacket",
+   "type": "Body Armour",
+   "key": "Gloomform, Waxed Jacket",
+   "replaces": true,
+   "stale": [
+    "Smoke Cloud"
+   ],
+   "raw": "Rarity: UNIQUE\nGloomform\nWaxed Jacket\nEvasion: 143\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Waxed Jacket\n{base:3}Runemastered Waxed Jacket\n{base:2}Runeforged Waxed Jacket\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion Rating\n{range:0.5}+(10-20) to Dexterity\n{variant:2}{range:0.5}+(10-20)% to Fire Resistance\n20% reduced Light Radius\nYou have a Smoke Cloud around you while stationary",
+   "sources": [
+    "game files build 26650308: Words 1512 'Gloomform'; Mods 3814 UniqueSmokeCloudWhenStationary1 (the 0.5 Smoke Cloud line)",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nGloomform\nWaxed Jacket\nEvasion: 143\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Waxed Jacket\n{base:3}Runemastered Waxed Jacket\n{base:2}Runeforged Waxed Jacket\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion and Energy Shield\n{range:0.5}+(10-20) to Dexterity\n{variant:2}{range:0.5}+(10-20)% to Fire Resistance\n20% reduced Light Radius",
+   "sources_1_0": [
+    "1.0.0 patch notes lines 250-252: 'Reworked Unique item: Gloomform. No longer has Creates a Smoke Cloud when Stationary. Now provides 100-150% increased Evasion and Energy Shield (previously 100-150% increased Evasion Rating), this change affects existing versions of this Unique.'",
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with the Evasion line reworded as the note says and the Smoke Cloud line dropped; the other lines kept (UNVERIFIED that they stay). Replace from the 11 Dec game files."
+   ]
   }
  ]
 }

@@ -83,3 +83,17 @@ def test_aftershock_chance_lines_read_in_both_wordings(line, entry_id):
 
     entry, out = translate(line)
     assert entry.id == entry_id and out and "more DPS" in out[0]
+
+
+# --- Empire's Grasp (1.0.0 lines 408-411) and Gloomform (250-252): 1.0 texts for new drops ------------------------------
+def test_empires_grasp_loses_its_global_physical_line_at_1_0(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rows = {r["name"]: r for r in tool_uniques_for_rules()}
+    assert "Global Physical Damage" not in rows["Empire's Grasp"]["raw"]
+    assert "Knockback direction is reversed" in rows["Empire's Grasp"]["raw"]
+    assert "Smoke Cloud" not in rows["Gloomform"]["raw"]
+    assert "(100-150)% increased Evasion and Energy Shield" in rows["Gloomform"]["raw"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    rows = {r["name"]: r for r in tool_uniques_for_rules()}
+    assert "(10-20)% increased Global Physical Damage" in rows["Empire's Grasp"]["raw"]
+    assert "Smoke Cloud" in rows["Gloomform"]["raw"]

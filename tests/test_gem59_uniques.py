@@ -10,7 +10,8 @@ import pytest
 
 from builder.data import DATA_ROOT, GameData, tool_uniques, tool_uniques_for_rules
 
-REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr"}
+REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr",
+            "Empire's Grasp", "Gloomform"}  # (COV75: 1.0 texts, raw_1_0)
 
 
 def pob_export() -> dict[str, str]:
