@@ -56105,3 +56105,46 @@ def fox_idol_wisdom_row(body_raw: str | None, passive_names: set[str] | None) ->
     return [{"label": "Fox Idol (1.0), row: its own Bonded line off under Wisdom of the Maji too*",
              "value": "-5% Quality of all Skills (the headline keeps it: Wisdom of the Maji unlocks every Bonded line, "
                       "MEDIUM; 1.0.0 line 1427 turns the Fox Idol's own line off in Body Armour and names no exception)"}]
+
+
+# ===================================================================================================================
+# COV77 (8-9 Dec 2026): the coverage ranking's list B (behaviour / defence / recovery). New readers only; each names
+# its ledger entry (ledger/entries/coverage-cov77.yaml).
+# ===================================================================================================================
+
+# Citaqualotl's Thesis (a body-armour Soul Core): "You Recoup 50% of Damage taken by your Offerings as Life" (stat
+# recoup_life_equal_to_%_of_hit_damage_dealt_to_your_offerings; PoB ModRunes.lua parses nothing for it: the audit's
+# "PoB ignores the line"). Its only carrier (checked: the stat's index over every game table, 26650308: SoulCoreStats
+# 349 alone, 50; PoB ModRunes.lua the same). KeywordPopups Recoup: the stated share of the damage comes back over a few
+# seconds, so in a steady fight a second's share is the per-second figure (recovery.FLASK_RECOUP's reading). The hit
+# damage your Offering spikes take comes from MECHB112's spike model (Assumptions.offering_spike_uptimes: the boss's
+# AREA hits reaching the spike where the player places it, models.minion_boss_kills): `rate` deaths a second while a
+# spike stands, `life` its Life, `up` the share of its duration it stands. Read: each death took at least its Life
+# (rate x life a second while it stands, x up of the fight): the LOWER reading (hits a spike survives and overkill not
+# counted, said); Bone Offering's self-shield absorbs a first hit (not Life taken: not counted). No Offering, or one that
+# can't be made (Umbral Well): 0. Moves the Life income of builds with the rune and an Offering (a recovery row; no DPS).
+OFFERING_RECOUP = re.compile(r"^You Recoup (\d+(?:\.\d+)?)% of Damage taken by your Offerings as Life$", re.I)
+OFFERING_RECOUP_OWNER = "cov77-offering-recoup"
+OFFERING_RECOUP_ENTRY = "model-cov77-offering-recoup"
+
+
+def offering_recoup_income(texts: Iterable[str], spikes: dict | None) -> tuple[list[dict], str]:
+    """(OFFERING_RECOUP's note) ([build.extra_income entry], how) from the lines and offering_spike_uptimes' spikes."""
+    pct = sum(float(m.group(1)) for t in texts if (m := OFFERING_RECOUP.match(str(t).strip())))
+    if pct <= 0:
+        return [], ""
+    taken, parts = 0.0, []
+    for name, got in sorted((spikes or {}).items()):
+        if got.get("none"):
+            parts.append(f"{name}: no spike ({got['none']})")
+            continue
+        rate, life, up = number(got.get("rate")), number(got.get("life")), min(max(number(got.get("up")), 0.0), 1.0)
+        each = rate * life * up
+        taken += each
+        parts.append(f"{name}: {rate:.3f} deaths a standing second x {life:,.0f} Life x {up:.0%} up = {each:,.1f}/s")
+    how = (f"You Recoup {pct:g}% of the Hit damage your Offerings take: " + ("; ".join(parts) or "no Offering in the build")
+           + " (each death its spike's Life: the lower reading; hits a spike survives not counted)")
+    if taken <= 0:
+        return [], how + ": 0"
+    return [{"pool": "Life", "label": f"Recoup of the damage your Offerings take ({OFFERING_RECOUP_ENTRY})",
+             "per_second": pct / 100 * taken, "uptime": 1.0, "owner": OFFERING_RECOUP_OWNER}], how

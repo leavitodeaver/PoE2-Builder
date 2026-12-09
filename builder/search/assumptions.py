@@ -3075,7 +3075,8 @@ def offering_spike_uptimes(build: Build, found: list[models.Skill], rows: dict, 
         rate, how, stand, place = min(picks, key=lambda p: p[0])
         up = models.offering_uptime(rate, lasts, safe)
         every_rate = models.minion_boss_kills({}, life, 0.0, place, stand[0], preset, slowed, 1.0, apart, 0.0, **kw)[0]
-        out[name] = {"up": up, "rate": rate, "skeleton": f"your {stand[0]}" if stand[1] is not None else stand[0],
+        out[name] = {"up": up, "rate": rate, "life": life,  # (COV77: "life" for models.offering_recoup_income)
+                     "skeleton": f"your {stand[0]}" if stand[1] is not None else stand[0],
                      "rows": {models.OFFERING_EVERY: models.offering_uptime(every_rate, lasts, safe),
                               models.OFFERING_NEVER: 1.0},
                      "how": (f"its spike: {life_how}; on your {stand[0]} (the Skeleton whose place it dies least at, "
@@ -13903,6 +13904,7 @@ class Assumptions:
         self.full_guard_mods = []  # (MECHC38: Guard up all fight, set by life_mana_income: the manager's ruling (ii))
         self.leech_lift_mods = []  # (MECHC84: PoB's PoE1 per-hit Leech cap lifted, set by life_mana_income; R78-5)
         self.mechd_extra_income(main)  # (MECHD17: build.extra_income's Mana Drain / Feast of Flesh, read by life_mana_income)
+        self.cov77_extra_income(texts)  # (COV77: models.OFFERING_RECOUP's note, Citaqualotl's Thesis)
         calm_mods, calm_notes = self.navira_calming()  # (MECHD17: Navira's Calming at its Commands' uptime)
         mods, notes = mods + calm_mods, notes + calm_notes
         bitter_mods, bitter_notes = self.bitter_rune_slow(main)  # (MECHD18: Bitter Dead's rune Slow on the boss)
@@ -17196,6 +17198,18 @@ class Assumptions:
         up, runes, stay_how = models.bitter_rune_up(per_use, uses, corpses, max(users, 1), held)
         dot_mods, dot_notes = models.bitter_rune_dot_mods(up, f"{runes:.3f} runes a second, {stay_how}")
         return mods + dot_mods, notes + dot_notes
+
+    def cov77_extra_income(self, texts: list[str]) -> list[dict]:
+        """(COV77) build.extra_income with COV77's sources (models.offering_recoup_income: the Offerings' Recoup); its own
+        entries are replaced every settle, other lanes' kept (mechd_extra_income's pattern)."""
+        build = self.build
+        kept = [x for x in getattr(build, "extra_income", None) or ()
+                if (x.get("owner") if isinstance(x, dict) else None) != models.OFFERING_RECOUP_OWNER]
+        added = []
+        if any(models.OFFERING_RECOUP.match(str(t).strip()) for t in texts):
+            added, _ = models.offering_recoup_income(texts, getattr(build, "offering_spikes", None))
+        build.extra_income = kept + added
+        return added
 
     def mechd_extra_income(self, main: str | None) -> list[dict]:
         """(MECHD17) build.extra_income (recovery.extra_income, MECHC94) with MECH-D's sources: Mana Drain's Mana Leech

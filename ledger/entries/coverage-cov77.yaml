@@ -184,3 +184,25 @@
             "ledger/entries/gems-gem67.yaml (model-gem67-corpse-keep)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (BitterDeadPlayer altQualityStats)"]
   test_in_game: "Not needed (the text is plain)."
   status: proposed
+
+- id: model-cov77-offering-recoup
+  title: "Citaqualotl's Thesis: \"You Recoup N% of Damage taken by your Offerings as Life\" from MECHB112's spike deaths (models.offering_recoup_income, a Life income source)"
+  kind: model
+  model: offering_recoup_income
+  match: '^You Recoup (\(\d+-\d+\)|\d+(?:\.\d+)?)% of Damage taken by your Offerings as Life$'
+  confidence: LOW
+  notes: >-
+    Stat recoup_life_equal_to_%_of_hit_damage_dealt_to_your_offerings, 50: its only carrier is the body-armour Soul
+    Core Citaqualotl's Thesis (checked: the stat's index over every game table, 26650308: SoulCoreStats 349 alone; PoB
+    ModRunes.lua the same; PoB parses nothing for it). Assumptions.cov77_extra_income adds it to build.extra_income
+    (recovery.extra_income, MECHC94's hook; Life) every settle: the Hit damage your Offering spikes take a second =
+    each Offering's spike deaths a standing second (Assumptions.offering_spike_uptimes, MECHB112: the boss's AREA hits
+    at the spike's place, minion_boss_kills) x its Life x the share of its duration it stands, x 50%. The lower reading
+    (each death its Life; hits a spike survives and overkill not counted; Bone Offering's absorbed first hit not Life).
+    No Offering or no spike (Umbral Well): 0. Moves Life income / sustain rows of builds with the core and an Offering,
+    no DPS.
+  sources: ["builder/search/models.py (OFFERING_RECOUP, offering_recoup_income)",
+            "builder/search/assumptions.py (cov77_extra_income; offering_spike_uptimes' life)",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua (Citaqualotl's Thesis)"]
+  test_in_game: "With Citaqualotl's Thesis and Pain Offering, let a boss's area hit kill the spike and watch Life recover."
+  status: proposed

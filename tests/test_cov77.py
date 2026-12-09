@@ -115,3 +115,30 @@ def test_bitter_dead_alternate_quality_keeps_corpses():
     dead.level_stats = {models.CORPSE_KEEP_SUPPORT: 10}
     assert models.corpse_keep_support({}, dead) == pytest.approx(1 / 0.9)
     assert _covered("base_chance_to_not_consume_corpse_%", "Bitter Dead")[0] == "model"
+
+
+def test_offering_recoup_from_spike_deaths():
+    line = "You Recoup 50% of Damage taken by your Offerings as Life"
+    spikes = {"Pain Offering": {"rate": 0.1, "life": 2000.0, "up": 0.8}, "Bone Offering": {"none": "Umbral Well"}}
+    entries_, how = models.offering_recoup_income([line], spikes)
+    assert entries_[0]["pool"] == "Life" and entries_[0]["owner"] == models.OFFERING_RECOUP_OWNER
+    assert entries_[0]["per_second"] == pytest.approx(0.5 * 0.1 * 2000 * 0.8)
+    assert "no spike" in how
+    none, none_how = models.offering_recoup_income([line], {})
+    assert none == [] and "no Offering in the build" in none_how and none_how.endswith(": 0")
+    assert models.offering_recoup_income(["10% increased Life"], spikes) == ([], "")
+
+
+def test_offering_recoup_feeds_extra_income_through_recovery():
+    from builder.search.recovery import Income, extra_income
+
+    income = Income()
+    got, _ = models.offering_recoup_income(["You Recoup 50% of Damage taken by your Offerings as Life"],
+                                           {"Soul Offering": {"rate": 0.05, "life": 1000.0, "up": 1.0}})
+    assert extra_income(income, got) == [] and income.rates["LifeExtraIncome"] == pytest.approx(25.0)
+
+
+def test_offering_recoup_line_links_its_entry():
+    from builder.ledger import model_entry
+
+    assert model_entry("You Recoup 50% of Damage taken by your Offerings as Life").id == "model-cov77-offering-recoup"
