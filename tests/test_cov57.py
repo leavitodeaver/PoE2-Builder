@@ -31,8 +31,9 @@ def test_cov57_train140_readers_are_marked():
             ("curse_apply_as_aura", "SupportBlasphemyPlayer", "model-read-cov57-blasphemy-support-aura"),
             ("curse_supported_by_blasphemy", "SupportBlasphemyPlayer", "model-read-cov57-blasphemy-support-aura")):
         assert coverage.stat_covered(covered, stat, skill) == ("model", entry_id), stat
-    # left open: Decompose's cloud Limit has no reader
-    assert coverage.stat_covered(covered, "number_of_poison_cloud_allowed", "Decompose") is None
+    # (was left open: Decompose's cloud Limit had no reader; TRAIN 170: RAMP12's instance-limit presses read it since)
+    assert coverage.stat_covered(covered, "number_of_poison_cloud_allowed", "Decompose") == (
+        "model", "model-ramp12-instance-limit-presses")
 
 
 def test_cov57_voltaic_fulmination_cannot_electrocute_is_no_effect():

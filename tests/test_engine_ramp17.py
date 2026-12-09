@@ -36,7 +36,8 @@ def test_the_removals_ride_the_mana_flasks_uses(engine):
 
     build = spark_with(engine, []).build
     build.equipped.pop("Flask 2", None)
-    assert Assumptions(build).self_curse_removal([FLASK]) == (0.0, f"{FLASK}: 0.000/s (no Mana flask equipped)")
+    # (TRAIN 170: RAMP17's own 25913378 adds a third value, the "remove all" events a second, A64-11)
+    assert Assumptions(build).self_curse_removal([FLASK])[:2] == (0.0, f"{FLASK}: 0.000/s (no Mana flask equipped)")
     belt = chr(10).join(["Rarity: Rare", "Test Belt", "Fine Belt", "Item Level: 82", "Implicits: 0",
                          "Flasks gain 1 charges per Second"])
     mana = chr(10).join(["Rarity: Normal", "Ultimate Mana Flask", "Item Level: 82", "Implicits: 0"])
@@ -45,10 +46,10 @@ def test_the_removals_ride_the_mana_flasks_uses(engine):
     build.equipped["Flask 2"] = SimpleNamespace(name="Ultimate Mana Flask", raw=mana)
     info = build.call("flaskData", raws=[mana])["results"][0]
     expected = flasks.uses_per_second(info, flasks.Charges.of(build), mana, "Mana")[0]
-    rate, how = Assumptions(build).self_curse_removal([FLASK])
+    rate, how, _ = Assumptions(build).self_curse_removal([FLASK])
     print("removals:", rate, how)
     assert expected > 0 and rate == pytest.approx(expected) and "Ultimate Mana Flask" in how
-    assert Assumptions(build).self_curse_removal(["Some other line"]) == (0.0, "")
+    assert Assumptions(build).self_curse_removal(["Some other line"]) == (0.0, "", 0.0)
 
 
 def test_the_rod_bursts_read_the_boss_leaving_the_rod(engine):
