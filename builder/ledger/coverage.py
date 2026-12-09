@@ -875,6 +875,34 @@ ITEM_TEXT_READS = [
 ]
 
 
+# (COV77, 9 Dec 2026; probe POE2T16311, tests/test_engine_cov77_tribute.py pins both sets) Undying Hate's Tribute
+# notables (timeless.json historic_overrides) through PoB's own parser: these lines parse whole with their "if you have
+# at least N Tribute" (ModParser's StatThreshold on stat Tribute, PoB's output.Tribute from the conquered small passives'
+# +3 / +5); TRIBUTE_BRIDGE_READS' bare lines parse only without the suffix, so the bridge's overrideNode adds the same
+# tag to the bare mods.
+TRIBUTE_SUFFIX = re.compile(r",? if you have at least \d+ Tribute$")
+TRIBUTE_POB_READS = frozenset({
+    "+1% to all maximum Resistances if you have at least 100 Tribute",
+    "+1 to Maximum Endurance Charges if you have at least 100 Tribute",
+    "+1 to Maximum Power Charges if you have at least 100 Tribute",
+    "+1 to Maximum Frenzy Charges if you have at least 100 Tribute",
+    "+40% of Armour also applies to Elemental Damage if you have at least 100 Tribute",
+    "5% of Thorns Damage Leeched as Life if you have at least 100 Tribute",
+    "50% increased Curse Duration if you have at least 100 Tribute",
+    "15% increased Aura Magnitudes if you have at least 100 Tribute",
+    "20% increased Block chance if you have at least 100 Tribute",
+    "8% increased Spirit if you have at least 100 Tribute",
+    "5% increased maximum Life if you have at least 100 Tribute",
+    "5% increased Maximum Mana if you have at least 100 Tribute",
+    "50% increased Damage with Hits against Rare and Unique Enemies if you have at least 100 Tribute",
+})
+TRIBUTE_BRIDGE_READS = frozenset({
+    "Ignore all Movement Penalties from Armour", "Warcries Empower an additional Attack",
+    "Targets can be affected by +1 of your Poisons at the same time", "Minions Revive 20% faster", "+1 Charm Slot",
+    "Charms gain 1 charges per Second", "Leech Life 35% faster",
+})
+
+
 def ignored_line_status(line: str, on_passive: bool) -> tuple[str, str | None, str]:
     """Status of a line PoB's parser ignores: a ledger translation, a custom model, or nothing."""
     if RANGE_TEXT.search(line) and cached_templates().get(template(line)):
@@ -2024,14 +2052,25 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
     if timeless_path.exists():
         for row in json.loads(timeless_path.read_text(encoding="utf-8")).get("historic_overrides") or []:
             for line in row.get("lines") or []:
-                if cache.get(template(line)):
-                    status, entry, reason = "pob", None, "PoB parses it (ModCache)"
+                bare = TRIBUTE_SUFFIX.sub("", line)
+                if cache.get(template(line)) or line in TRIBUTE_POB_READS:
+                    status, entry, reason = "pob", None, ("PoB parses it with its Tribute threshold (ModParser's "
+                                                          "StatThreshold Tribute; checked: probe POE2T16311)")
+                elif bare in TRIBUTE_BRIDGE_READS:
+                    status, entry, reason = "pob", None, (
+                        "PoB parses the bare line, not with the Tribute suffix: the bridge's override notable "
+                        "(TIMELESS2 overrideNode, COV77) gives its mods PoB's own StatThreshold Tribute tag "
+                        "(checked: probe POE2T16311)")
                 else:
                     status, entry, reason = ignored_line_status(line, True)
+                    if status == "none":
+                        status, entry, reason = ignored_line_status(bare, True)
+                        reason = (f"{reason} (the bare line's; the Tribute threshold not applied by it)"
+                                  if status != "none" else "PoB parses neither the line nor its bare form (checked: "
+                                  "probe POE2T16311)")
                 add("timeless", f"Undying Hate tribute notable {row.get('name')}", "notable", line, status, entry,
-                    reason + " (an Undying Hate Tribute notable; not in PoB's ModCache: whether PoB's parser reads "
-                    "it, its 'at least N Tribute' tag, is UNVERIFIED until the dump runs it)" * (status != "pob"),
-                    SOURCE_WEIGHT["notable"] * 0.5, new_source="historic override")
+                    reason + " (an Undying Hate Tribute notable)", SOURCE_WEIGHT["notable"] * 0.5,
+                    new_source="historic override")
     # 8. (COV77's blind-spot hunt) Campaign quest rewards (PoB's Data/QuestRewards.lua "Stat" / "Options" strings, each
     # option's lines split on "\n\t"): a few templates no other source holds ("+2 Weapon Set Passive Skill Points",
     # "30% increased Charm Charges Gained", the Presence and Attribute choices). Weight 1.0 (the nearest: corruption's).

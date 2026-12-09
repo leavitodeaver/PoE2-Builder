@@ -410,3 +410,13 @@ def test_blind_spot_sources_are_ranked_quest_rewards_tribute_notables_and_lich_o
     # every option of a class-switch node is read, not only the first (the Abyssal Lich's 13 options, 15 lines)
     options = coverage.class_switch_options()
     assert sum(1 for *_, kind in options if kind == "ascendancy") >= 13
+
+
+def test_tribute_notables_pob_reads_rank_as_pob_and_the_rest_stay_open():
+    """COV77 (9 Dec): probe POE2T16311's parse sets (tests/test_engine_cov77_tribute.py pins them on real PoB)."""
+    rows = {row[3]: (row[4], row[6]) for row in _new_sources("historic override")}
+    assert rows["+1 to Maximum Power Charges if you have at least 100 Tribute"][0] == "pob"
+    assert rows["Warcries Empower an additional Attack if you have at least 100 Tribute"][0] == "pob"
+    assert "bridge" in rows["+1 Charm Slot if you have at least 100 Tribute"][1]
+    assert rows["40% increased Glory generation if you have at least 100 Tribute"][0] != "pob"
+    assert len(coverage.TRIBUTE_POB_READS) == 13 and len(coverage.TRIBUTE_BRIDGE_READS) == 7

@@ -4969,6 +4969,24 @@ do
 		spec.tree:ProcessStats(node)
 		for i, line in ipairs(node.sd) do
 			local parsed = node.mods[i]
+			-- (COV77, 9 Dec 2026; probe POE2T16311) PoB's parser reads "if you have at least N Tribute" on 12 of these
+			-- lines (ModParser's StatThreshold Tribute tag) but not after 7 forms it reads bare ("Warcries Empower an
+			-- additional Attack", "+1 Charm Slot", "Minions Revive 20% faster", ...): those take the bare line's mods
+			-- with the same tag ModParser gives (stat Tribute, the threshold), so the build's own Tribute (PoB's
+			-- output.Tribute: the conquered small passives' +3 / +5) decides them, as it does the 12
+			local bare, need = line:match("^(.-),? if you have at least (%d+) Tribute$")
+			if bare and (not parsed or not parsed.list or parsed.extra) then
+				local list, extra = modLib.parseMod(bare)
+				if list and not extra and #list > 0 then
+					for _, mod in ipairs(list) do
+						local copy = copyTable(mod)
+						copy[#copy + 1] = { type = "StatThreshold", stat = "Tribute", threshold = tonumber(need) }
+						node.modList:AddMod(modLib.setSource(copy, "Tree:" .. tostring(row.name)))
+					end
+					node.mods[i] = { list = list, tribute = tonumber(need) }
+					parsed = node.mods[i]
+				end
+			end
 			if not parsed or not parsed.list or parsed.extra then
 				node.skipped[#node.skipped + 1] = row.name .. ": " .. line .. " (PoB can't read it: not counted)"
 			end
