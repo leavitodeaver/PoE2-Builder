@@ -11490,6 +11490,10 @@ class Assumptions:
                 support_stats["_main_share"] = main_time_share(build, main)
             support_mods, support_notes, preview_added = preview_supports.support_model(build, main, support_stats)
             hand_mods, hand_notes = hand_mods + support_mods, hand_notes + support_notes
+            from builder.preview import supports_gem2  # (R10 GEMB1: the 1.0 supports with published numbers)
+
+            gem2_mods, gem2_notes = supports_gem2.support_model(build)
+            hand_mods, hand_notes = hand_mods + gem2_mods, hand_notes + gem2_notes
             from builder.preview import skills as preview_skills  # (PREVIEW4: Earthrend, Blade of Night, Shade dashes)
 
             skill_stats = {**build.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *preview_skills.FIELDS]))),

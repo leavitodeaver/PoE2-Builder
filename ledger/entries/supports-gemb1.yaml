@@ -1,0 +1,42 @@
+# R10 GEMB1 (the GEM2 lane): 1.0 support gems' lines PoB can't read, on the stats the 1.0 preview rows carry
+# (builder/preview/supports_gem2.json). The stat ids are PROVISIONAL names of ours (gemb1_*) until the 11 Dec export
+# gives 1.0's (GrantedEffectStatSets of each support): then `support_stats` / `match` take the real ids (one place each).
+# They exist only where the preview layer installs the gem (a request with preview_1_0).
+
+- id: support-gemb1-from-the-icy-brink-cold
+  title: From the Icy Brink, minions Gain 40% of Damage as Extra Cold and Convert 100% Physical to Cold if they've Revived Recently (1.0; at the share the build's own minion kills give)
+  kind: gem_stat
+  support: true
+  share: revived_recently
+  skill: [From the Icy Brink]
+  support_stats: ['gemb1_icy_brink_minion_gain_cold_%_if_revived_recently']
+  match: '^gemb1_icy_brink_minion_gain_cold_%_if_revived_recently$'
+  replace: ['Minions Gain 1% of Damage as Extra Cold Damage']
+  confidence: theory
+  notes: >-
+    1.0.0 line 1116 (New Support: From the Icy Brink). poe2db From_the_Icy_Brink (8 Dec 2026, 1.0 datamined): "Supported
+    Minions Gain 40% of Damage as Extra Cold Damage if they have Revived Recently". Counted as Crazed Minions' line is
+    (its family, Category "Crazed Minions"): at models.revived_recently_share (what in the build kills its own minions;
+    0 with its note when nothing does). Provisional until the 1.0 export.
+  sources: ["https://poe2db.tw/us/From_the_Icy_Brink (read 8 Dec 2026)", "1.0.0 patch notes line 1116"]
+  test_in_game: "Sacrifice a supported minion; compare its hits' Cold in the 4 s after it revives with a later hit."
+  status: proposed
+
+- id: support-gemb1-from-the-icy-brink-conversion
+  title: From the Icy Brink, minions Convert 100% of Physical Damage to Cold if they've Revived Recently (1.0; the same share)
+  kind: gem_stat
+  support: true
+  share: revived_recently
+  skill: [From the Icy Brink]
+  support_stats: ['gemb1_icy_brink_minion_physical_to_cold_%_if_revived_recently']
+  match: '^gemb1_icy_brink_minion_physical_to_cold_%_if_revived_recently$'
+  replace: ['Minions Convert 1% of Physical Damage to Cold Damage']
+  confidence: theory
+  notes: >-
+    poe2db From_the_Icy_Brink: "Supported Minions Convert 100% of Physical Damage to Cold Damage if they have Revived
+    Recently": a time share s of conversion taken as s x 100% converted on average (LOW: conversion isn't linear in
+    damage when resistances differ; the boss's Cold vs Physical mitigation decides the direction). Its "200% more
+    Freeze Buildup" is not written (an UNDERCOUNT for Freeze builds; the boss's Freeze buildup is MECH-A's).
+  sources: ["https://poe2db.tw/us/From_the_Icy_Brink (read 8 Dec 2026)", "1.0.0 patch notes line 1116"]
+  test_in_game: "As above."
+  status: proposed

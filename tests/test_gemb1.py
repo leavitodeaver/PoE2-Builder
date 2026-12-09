@@ -139,3 +139,46 @@ def test_retreat_iii_main_presses_a_melee_skill_every_4_s_under_1_0(rules10):
     mods, notes = models.retreat_model([three, WHIRL], {"Speed": 3.0}, three, ROWS, {})
     assert "pressed every 4 s" in notes[0]["value"] and any(m.get("line") == "1% more Projectile Damage" and
                                                              m["scale"] == 35.0 for m in mods)
+
+
+# --- 1.0.0 lines 1076-1157: new supports (builder/preview/supports_gem2.json / .py) --------------------------------
+def test_new_supports_join_the_preview_rows_and_the_catalog_covers_the_queue():
+    from builder import preview
+
+    names = {r["name"] for r in preview.gem_rows()}
+    assert {"Amplification", "Open Wound", "Open Wound II", "From the Icy Brink"} <= names
+    gem = next(g for g in preview.gems() if g["name"] == "Amplification")
+    assert gem["support"] and gem["preview"]
+    cat = preview._gem2_file()["catalog"]
+    assert len(cat) == 67 and len({c["line"] for c in cat}) == 67
+    assert all(c["status"] in {"INSTALLED (preview layer)", "LABELLED 0", "WAITS-1.0-DATA"} for c in cat)
+    amp = next(r for r in preview.gem_rows() if r["name"] == "Amplification")
+    assert amp["model"]["constantStats"] == [["shock_effect_+%", 30]]
+
+
+def test_open_wound_debuffs_the_bleeding_boss_once():
+    from builder.preview import supports_gem2
+
+    def build(gems):
+        return SimpleNamespace(call=lambda name, **kw: {"groups": [{"index": 1, "gems": [{"name": n} for n in gems]},
+                                                                   {"index": 2, "gems": [{"name": "Open Wound II"}]}]})
+    mods, notes = supports_gem2.support_model(build(["Boneshatter", "Open Wound"]))
+    assert len(mods) == 1 and mods[0]["name"] == "PhysicalDamageTaken" and mods[0]["value"] == 15.0
+    assert mods[0]["enemyCondition"] == "Bleeding"
+    none = SimpleNamespace(call=lambda name, **kw: {"groups": [{"index": 1, "gems": [{"name": "Boneshatter"}]}]})
+    assert supports_gem2.support_model(none) == ([], [])
+
+
+def test_from_the_icy_brink_counts_at_the_revived_recently_share():
+    stats = {"gemb1_icy_brink_minion_gain_cold_%_if_revived_recently": 40,
+             "gemb1_icy_brink_minion_physical_to_cold_%_if_revived_recently": 100}
+    zombies = Skill("Raise Zombie", group=1, support_stats=stats, summon={"persistent": True, "duration": 0, "limit": 4})
+    mods, notes = models.gem_stat_model([zombies], main=zombies, stats={})
+    assert mods == [] and any("Icy Brink" in n["label"] for n in notes)  # (nothing kills them: 0, said)
+    arsonist = Skill(models.ARSONIST, group=2, summon={"persistent": True, "duration": 0, "limit": 1})
+    mods, _ = models.gem_stat_model([zombies, arsonist], main=zombies, stats={})
+    got = {m["line"]: round(m["scale"], 6) for m in mods if m.get("skill") == "Raise Zombie"}
+    share = 8.0 / 30  # (test_models' Crazed Minions case: 8 of 30 -> 4/15)
+    assert got == {"Minions Gain 1% of Damage as Extra Cold Damage": pytest.approx(40 * share, rel=1e-3),
+                   "Minions Convert 1% of Physical Damage to Cold Damage": pytest.approx(100 * share, rel=1e-3)}
+    assert "gemb1_icy_brink_minion_gain_cold_%_if_revived_recently" in models.gem_stat_support_stats()

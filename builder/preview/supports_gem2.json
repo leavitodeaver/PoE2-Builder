@@ -1,0 +1,615 @@
+{
+ "about": "R10 GEMB1 (GEM2 lane): 1.0 support gems with published numbers, as builder/preview/gems.json's rows (same shape; merged by preview.gem_rows). Provisional until the 11 Dec export: every row names its poe2db page and patch line. The full 67-support status list is 'catalog'.",
+ "gems": [
+  {
+   "name": "Amplification",
+   "grantedEffectId": "PreviewSupportAmplificationPlayer",
+   "id": "Metadata/Items/Gems/Preview/SupportGemAmplification",
+   "gemType": "Support",
+   "support": true,
+   "tags": [
+    "support",
+    "lightning",
+    "dexterity"
+   ],
+   "tagString": "Lightning",
+   "skillTypes": [],
+   "families": [
+    "Amplification"
+   ],
+   "reqStr": 0,
+   "reqDex": 100,
+   "reqInt": 0,
+   "tier": 1,
+   "description": "Supports any skill that Hits enemies, making its Shocks more effective. (1.0)",
+   "model": {
+    "manaMultiplier": 20,
+    "requireSkillTypes": [
+     "Damage",
+     "Attack",
+     "CrossbowAmmoSkill"
+    ],
+    "excludeSkillTypes": [],
+    "constantStats": [
+     [
+      "shock_effect_+%",
+      30
+     ]
+    ]
+   },
+   "assumptions": [
+    "'30% increased Magnitude of Shocks inflicted with Supported Skills' is the game's shock_effect_+% (Overcharge's 0.5 stat, PoB EnemyShockMagnitude INC): 1.0's own stat id WAITS-1.0-DATA (GrantedEffectStatSets)",
+    "'Supports any skill that Hits enemies' as Overcharge's / Elemental Penetration's require list (Damage, Attack, Crossbow Ammo)",
+    "Cost Multiplier 120% (poe2db) -> manaMultiplier 20"
+   ],
+   "not_modelled": [],
+   "sources": [
+    "https://poe2db.tw/us/Amplification (read 8 Dec 2026 19:45 CST, 1.0 datamined page; numbers exact, text verbatim)",
+    "1.0.0 patch notes line 1090 ('New Support: Amplification.')"
+   ],
+   "confidence": "MEDIUM",
+   "patch_line": 1090
+  },
+  {
+   "name": "Open Wound",
+   "grantedEffectId": "PreviewSupportOpenWoundPlayer",
+   "id": "Metadata/Items/Gems/Preview/SupportGemOpenWound",
+   "gemType": "Support",
+   "support": true,
+   "tags": [
+    "support",
+    "physical",
+    "strength"
+   ],
+   "tagString": "Physical",
+   "skillTypes": [],
+   "families": [
+    "Open Wound"
+   ],
+   "reqStr": 100,
+   "reqDex": 0,
+   "reqInt": 0,
+   "tier": 1,
+   "description": "Supports Attacks that Hit, causing targets to take increased Physical damage from all sources while inflicted with Bleeding from those skills. (1.0)",
+   "model": {
+    "manaMultiplier": 20,
+    "requireSkillTypes": [
+     "Attack",
+     "CrossbowAmmoSkill"
+    ],
+    "excludeSkillTypes": [],
+    "constantStats": []
+   },
+   "assumptions": [
+    "'Supports Attacks that Hit': Attack or Crossbow Ammo skills (UNVERIFIED which types 1.0 lists)",
+    "the debuff ('Targets take 15% increased Physical Damage while they are Bleeding from Supported Skills') is builder/preview/supports_gem2.py's: on the boss while it Bleeds (PoB's enemy Bleeding condition, as the build's other while-Bleeding lines), once however many groups carry it",
+    "Cost Multiplier 120% (poe2db)"
+   ],
+   "not_modelled": [
+    "counted while the boss Bleeds from ANY source, not only the supported skill's: an OVERCOUNT where another skill makes the Bleed (LOW)"
+   ],
+   "sources": [
+    "https://poe2db.tw/us/Open_Wound (read 8 Dec 2026 19:45 CST, 1.0 datamined page; numbers exact, text verbatim)",
+    "1.0.0 patch notes line 1132 ('New Support: Open Wound.')"
+   ],
+   "confidence": "MEDIUM",
+   "patch_line": 1132
+  },
+  {
+   "name": "Open Wound II",
+   "grantedEffectId": "PreviewSupportOpenWoundPlayerTwo",
+   "id": "Metadata/Items/Gems/Preview/SupportGemOpenWoundTwo",
+   "gemType": "Support",
+   "support": true,
+   "tags": [
+    "support",
+    "physical",
+    "strength"
+   ],
+   "tagString": "Physical",
+   "skillTypes": [],
+   "families": [
+    "Open Wound"
+   ],
+   "reqStr": 100,
+   "reqDex": 0,
+   "reqInt": 0,
+   "tier": 1,
+   "description": "Supports Attacks that Hit, increasing the duration of Bleeding they inflict and making targets take increased Physical damage from all sources for as long as that Bleed lasts. (1.0)",
+   "model": {
+    "manaMultiplier": 20,
+    "requireSkillTypes": [
+     "Attack",
+     "CrossbowAmmoSkill"
+    ],
+    "excludeSkillTypes": [],
+    "constantStats": [
+     [
+      "base_bleed_duration_+%",
+      15
+     ]
+    ]
+   },
+   "assumptions": [
+    "'15% increased Bleeding duration' as PoB's base_bleed_duration_+% (EnemyBleedDuration INC); 1.0's id WAITS-1.0-DATA",
+    "the debuff as Open Wound's (one family: a skill takes one of the two)",
+    "Cost Multiplier 120% (poe2db)"
+   ],
+   "not_modelled": [
+    "as Open Wound's"
+   ],
+   "sources": [
+    "https://poe2db.tw/us/Open_Wound_II (read 8 Dec 2026 19:45 CST, 1.0 datamined page; numbers exact, text verbatim)",
+    "1.0.0 patch notes line 1133 ('New Support: Open Wound II.')"
+   ],
+   "confidence": "MEDIUM",
+   "patch_line": 1133
+  },
+  {
+   "name": "From the Icy Brink",
+   "grantedEffectId": "PreviewSupportFromTheIcyBrinkPlayer",
+   "id": "Metadata/Items/Gems/Preview/SupportGemFromTheIcyBrink",
+   "gemType": "Support",
+   "support": true,
+   "tags": [
+    "support",
+    "minion",
+    "persistent",
+    "intelligence"
+   ],
+   "tagString": "Minion, Persistent",
+   "skillTypes": [],
+   "families": [
+    "CrazedMinions"
+   ],
+   "reqStr": 0,
+   "reqDex": 0,
+   "reqInt": 100,
+   "tier": 1,
+   "description": "Supports Minion Skills which summon Reviving Minions. Supported Minions which have Revived Recently are empowered by the icy cold of death. (1.0)",
+   "model": {
+    "manaMultiplier": 0,
+    "requireSkillTypes": [
+     "Minion",
+     "Persistent",
+     "AND"
+    ],
+    "excludeSkillTypes": [
+     "MinionsAreUndamagable"
+    ],
+    "constantStats": [
+     [
+      "gemb1_icy_brink_minion_gain_cold_%_if_revived_recently",
+      40
+     ],
+     [
+      "gemb1_icy_brink_minion_physical_to_cold_%_if_revived_recently",
+      100
+     ],
+     [
+      "gemb1_icy_brink_minion_freeze_buildup_+%_final_if_revived_recently",
+      200
+     ]
+    ]
+   },
+   "assumptions": [
+    "Category 'Crazed Minions' (poe2db): Crazed Minions' family, so the two never share a skill; its require / exclude lists as Crazed Minions' (PoB sup_int.lua: Minion AND Persistent, not MinionsAreUndamagable)",
+    "the three stat ids are PROVISIONAL names of ours (gemb1_*): 1.0's ids WAITS-1.0-DATA (GrantedEffectStatSets SupportFromTheIcyBrink*); their lines are ledger/entries/supports-gemb1.yaml's, at Crazed Minions' Revived-Recently share (models.revived_recently_share)",
+    "no cost multiplier shown (Spirit-reserving minion skill): 0"
+   ],
+   "not_modelled": [
+    "the 200% more Freeze Buildup (the boss's Freeze from minions is MECH-A's buildup; not written: an UNDERCOUNT for Freeze builds)"
+   ],
+   "sources": [
+    "https://poe2db.tw/us/From_the_Icy_Brink (read 8 Dec 2026 19:45 CST, 1.0 datamined page; numbers exact, text verbatim)",
+    "1.0.0 patch notes line 1116 ('New Support: From the Icy Brink.')"
+   ],
+   "confidence": "MEDIUM",
+   "patch_line": 1116
+  }
+ ],
+ "catalog": [
+  {
+   "line": 1076,
+   "name": "Darktongue's Reproach",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportDarktonguesReproachPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1077,
+   "name": "Greatwolf's Bane",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportGreatwolfsBanePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1078,
+   "name": "Hyrri's Draw",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportHyrrisDrawPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1079,
+   "name": "Innocence's Ambition",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportInnocencesAmbitionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1080,
+   "name": "Lundara's Gale",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportLundarasGalePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1081,
+   "name": "Meginord's Pride",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportMeginordsPridePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1082,
+   "name": "Ngamahu's Fire",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportNgamahusFirePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1083,
+   "name": "Sevira's Devotion",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSevirasDevotionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1084,
+   "name": "Sevira's Malice",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSevirasMalicePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1085,
+   "name": "Silas' Hunger",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSilasHungerPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1086,
+   "name": "Solerai's Spite",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSoleraisSpitePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1087,
+   "name": "Viridi's Lead",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportViridisLeadPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1090,
+   "name": "Amplification",
+   "status": "INSTALLED (preview layer)",
+   "note": "see its row in 'gems'"
+  },
+  {
+   "line": 1091,
+   "name": "Ancestral Advantage",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Consuming Parried with a Supported Skill causes your next Strike or Slam to be Ancestrally Boosted, no more than once every 2 seconds' (supports skills that can Consume Parried). NOT installed: Ancestral Boost on a boss is MECH-B's 1.0 rework (1.0.0 line 864, TOP 25 #21); the boost a Parry consume gives waits on it: FOR MECHBB1/MECHB118. 0 with this note."
+  },
+  {
+   "line": 1092,
+   "name": "Ancestral Inferno",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportAncestralInfernoPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1093,
+   "name": "Armour Implosion",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportArmourImplosionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1094,
+   "name": "Atmospheric Mana",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportAtmosphericManaPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1096,
+   "name": "Blade Eruption",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportBladeEruptionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1097,
+   "name": "Blood Reave",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportBloodReavePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1098,
+   "name": "Bloodthirst",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportBloodthirstPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1099,
+   "name": "Breaking Pin",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportBreakingPinPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1100,
+   "name": "Cleaving Stance",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportCleavingStancePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1101,
+   "name": "Cold Inhibitor",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportColdInhibitorPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1102,
+   "name": "Combustion",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportCombustionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1104,
+   "name": "Decay",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (its page is the map 'Decay', not the support); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportDecayPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1105,
+   "name": "Defensive Stance",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (its page is the passive notable 'Defensive Stance' (+4% maximum Block), not the support); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportDefensiveStancePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1106,
+   "name": "Dismember I",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportDismemberIPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1107,
+   "name": "Dismember II",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportDismemberIIPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1108,
+   "name": "Durability II",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Objects created by Supported Skills can be Hit +3 times' (Cost 110%; supports skills that create objects destroyed after a number of Hits; not minions' skills). NOT installed: which 0.5 objects (Ice Crystals, walls) and their hit counts are MECH-B's / GEM's crystal models; an object that lasts longer hits / explodes later, not more often on a boss: small, 0 with this note (UNVERIFIED size)."
+  },
+  {
+   "line": 1110,
+   "name": "Eroding Sands",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Hits from Sand Disks Created by Supported Skills Break 88 Armour' (level copies the gem it's in; 88 at 13). NOT installed: Sand Disks count 0 until 1.0 publishes when a Stance part fires (builder/preview/supports.py NOTE_ONLY Sandstorm, the same carrier); 0 with this note. NEWD1's Stances."
+  },
+  {
+   "line": 1111,
+   "name": "Escalating Totems",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportEscalatingTotemsPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1112,
+   "name": "Excision",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportExcisionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1113,
+   "name": "Explosive Retreat",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportExplosiveRetreatPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1114,
+   "name": "Fire Inhibitor",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportFireInhibitorPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1115,
+   "name": "Font of Anger",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportFontofAngerPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1116,
+   "name": "From the Icy Brink",
+   "status": "INSTALLED (preview layer)",
+   "note": "see its row in 'gems'"
+  },
+  {
+   "line": 1119,
+   "name": "Glorious Carnage",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Supported Skills generate 1 Glory when you kill an enemy' (supports skills which can require Glory). Kill-fed: against a lone boss the kill ends the fight; adds feed it (MECH-C's Glory model owns Glory gains): 0 with this note. FOR MECHCB1: a kill-rate Glory source."
+  },
+  {
+   "line": 1120,
+   "name": "Gouge",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Supported Skills Trigger Flesh Chunks when they inflict Bleeding' (Attacks you use yourself). Flesh Chunks' damage, count and rate are not published (its granted skill has no numbers on poe2db): WAITS-1.0-DATA (GrantedEffects / GrantedEffectStatSetsPerLevel of the Flesh Chunks skill). 0 with this note."
+  },
+  {
+   "line": 1121,
+   "name": "Grounding Rod",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportGroundingRodPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1122,
+   "name": "Growing Storm",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportGrowingStormPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1123,
+   "name": "Imminent Doom",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportImminentDoomPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1127,
+   "name": "Infernal Empowerment",
+   "status": "LABELLED 0",
+   "note": "poe2db: Melee Attacks Empowered by Supported Skills Trigger Combust on Killing Blow (Combust: 122% Attack Damage, 7% crit, 100% Physical to Fire, 10% more Fire per Power of the exploding Corpse, 1.6 m). Killing-blow-fed: 0 against a lone boss (the kill ends the fight); adds aside. 0 with this note."
+  },
+  {
+   "line": 1128,
+   "name": "Infusion Inhibitor",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportInfusionInhibitorPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1129,
+   "name": "Lightning Inhibitor",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportLightningInhibitorPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1130,
+   "name": "Lunar Bombardment",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportLunarBombardmentPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1131,
+   "name": "Multitrap",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportMultitrapPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1132,
+   "name": "Open Wound",
+   "status": "INSTALLED (preview layer)",
+   "note": "see its row in 'gems'"
+  },
+  {
+   "line": 1133,
+   "name": "Open Wound II",
+   "status": "INSTALLED (preview layer)",
+   "note": "see its row in 'gems'"
+  },
+  {
+   "line": 1135,
+   "name": "Overpowering Fury",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportOverpoweringFuryPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1136,
+   "name": "Pinned",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (its page is the the Pinned ailment, not the support); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportPinnedPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1137,
+   "name": "Planned Fuse",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportPlannedFusePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1138,
+   "name": "Prolonged Electrocution",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportProlongedElectrocutionPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1139,
+   "name": "Puppet Master I",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportPuppetMasterIPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1140,
+   "name": "Puppet Master II",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportPuppetMasterIIPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1141,
+   "name": "Quench",
+   "status": "LABELLED 0",
+   "note": "poe2db: supports skills that create Buried Blades: consumes a Frenzy Charge if able, then 'Gain 20% of Damage as Extra Cold Damage if a Frenzy Charge was Consumed'; Chilled Ground 1.4 m, +50% radius a second up to 200%. NOT installed: Buried Blades have one carrier (Earthrend, a preview skill) and the Frenzy consume needs MECH-C's charge model's rate; 0 with this note (an UNDERCOUNT for Earthrend + Frenzy builds)."
+  },
+  {
+   "line": 1142,
+   "name": "Reprieve",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportReprievePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1146,
+   "name": "Searing Flame III",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSearingFlameIIIPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1147,
+   "name": "Sharpened Blades",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSharpenedBladesPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1148,
+   "name": "Shattering Parry",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Break 50 Armour on applying the Parried Debuff with Supported Skills' (level copies the gem it's in; 50 at 1). NOT installed: Armour Break on the boss is MECH-A's model (a parry every models.PARRY_EVERY s x 50 at level 1); FOR MECH146: an Armour Break source per Parried. 0 with this note."
+  },
+  {
+   "line": 1149,
+   "name": "Sitting Duck",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (its page is the anointable notable 'Sitting Duck' (35% increased crit vs Immobilised; Hits can't be Evaded by Pinned), not the support); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSittingDuckPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1150,
+   "name": "Skitterbots",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (its page is the the Skitterbots buff (trap and mine damage), not the support); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSkitterbotsPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1151,
+   "name": "Spectral Staggershot",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSpectralStaggershotPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1152,
+   "name": "Spectral Twinshot",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSpectralTwinshotPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1153,
+   "name": "Splintering Ice",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportSplinteringIcePlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1154,
+   "name": "Unstable Ground",
+   "status": "WAITS-1.0-DATA",
+   "note": "poe2db has no support page yet (404 on 8 Dec 2026 19:40 CST); the patch notes give only the name. Read at the 11 Dec export: Gems / SkillGems (its gem and type list), GrantedEffects + GrantedEffectStatSets + GrantedEffectStatSetsPerLevel (SupportUnstableGroundPlayer*: stats, require / exclude types), StatDescriptions gem_stat_descriptions (its text). Not offered, nothing counted."
+  },
+  {
+   "line": 1155,
+   "name": "Vampirism",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Supported Skills are Vampirically Boosted once every 6 seconds' (Strikes you use yourself). 'Vampiric Boost' has no published definition yet (its keyword popup isn't on poe2db): WAITS-1.0-DATA (KeywordPopups VampiricBoost; GrantedEffectStatSets SupportVampirism*). 0 with this note."
+  },
+  {
+   "line": 1157,
+   "name": "Wind Blades",
+   "status": "LABELLED 0",
+   "note": "poe2db: 'Hits from Supported Skills inflict 1 Wind Blade' (Melee Attacks that Hit with Bladed weapons; Cost 120%). 'Wind Blade' has no published definition yet: WAITS-1.0-DATA (KeywordPopups WindBlade, its buff / debuff stats). 0 with this note."
+  }
+ ]
+}

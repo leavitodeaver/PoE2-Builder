@@ -55,9 +55,15 @@ def _gems_file() -> dict:
     return json.loads((HERE / "gems.json").read_text(encoding="utf-8"))
 
 
+@cache
+def _gem2_file() -> dict:
+    """(R10 GEMB1) 1.0 support gems with published numbers (supports_gem2.json, the GEM2 lane's; gems.json's row shape)."""
+    return json.loads((HERE / "supports_gem2.json").read_text(encoding="utf-8"))
+
+
 def gem_rows() -> list[dict]:
-    """Every preview gem row as gems.json holds it (model, sources, not_modelled ...)."""
-    return list(_gems_file()["gems"])
+    """Every preview gem row as gems.json holds it (model, sources, not_modelled ...), then supports_gem2.json's."""
+    return list(_gems_file()["gems"]) + list(_gem2_file()["gems"])
 
 
 GEM_FIELDS = ("name", "grantedEffectId", "id", "gemType", "support", "tags", "tagString", "skillTypes", "weaponTypes",

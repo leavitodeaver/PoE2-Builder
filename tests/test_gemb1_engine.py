@@ -27,3 +27,21 @@ def test_mirage_archer_alternate_quality_follows_the_rules(engine):
                          "'=' .. tostring(s.altQualityStats[1][2])", "gemb1_mirage")
     text = b"".join(got).decode() if isinstance(got, list) else str(got)
     assert text == ("base_reservation_efficiency_+%=1" if rules10.on() else "base_reservation_efficiency_+%=2")
+
+
+def test_the_gem2_supports_install_into_pob(engine):
+    """(1.0.0 lines 1090, 1116, 1132-1133) The four supports_gem2.json rows install with the preview layer (one Lua
+    error would stop every preview gem), with PoB's own require lists and constant stats."""
+    from builder.preview.lua import installer
+
+    engine.lua.run(installer(), "preview_1_0")
+    got = engine.lua.run(
+        "local out = { } "
+        "for _, id in ipairs({ 'PreviewSupportAmplificationPlayer', 'PreviewSupportOpenWoundPlayer', "
+        "'PreviewSupportOpenWoundPlayerTwo', 'PreviewSupportFromTheIcyBrinkPlayer' }) do "
+        "local s = data.skills[id]; table.insert(out, id .. '=' .. tostring(s and #s.requireSkillTypes)) end "
+        "local amp = data.skills.PreviewSupportAmplificationPlayer.statSets[1].constantStats[1] "
+        "table.insert(out, amp[1] .. '=' .. tostring(amp[2])) return table.concat(out, ',')", "gemb1_install")
+    text = b"".join(got).decode() if isinstance(got, list) else str(got)
+    assert text == ("PreviewSupportAmplificationPlayer=3,PreviewSupportOpenWoundPlayer=2,PreviewSupportOpenWoundPlayerTwo=2,"
+                    "PreviewSupportFromTheIcyBrinkPlayer=3,shock_effect_+%=30")
