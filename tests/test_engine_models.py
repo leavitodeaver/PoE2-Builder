@@ -2704,7 +2704,7 @@ def test_plain_exposure_lines_and_the_exposure_supports_lower_the_bosss_resistan
     assert "inflict_exposure_for_x_ms_on_ignite" in found["conditionEnemyLightningExposure"][1]
     # (MECH69, for GEM5) the evidence publishes the three ailment shares, consumes taken off
     shares = build.ailment_uptimes
-    assert set(shares) == {"Ignited", "Shocked", "Frozen"} and all(0 <= v <= 1 for v in shares.values())
+    assert set(shares) == {"Ignited", "Shocked", "Frozen", "Poisoned"} and all(0 <= v <= 1 for v in shares.values())  # (MECH147: Poisoned too)
 
 
 def test_use_rates_give_a_groups_pre_mitigation_physical_hit(engine):

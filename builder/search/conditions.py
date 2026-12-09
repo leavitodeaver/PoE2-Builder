@@ -12954,6 +12954,31 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
     return min(chance, 1.0), ", ".join(parts)
 
 
+# The Pandemonius under 1.0 (R10 MECH147, 1.0.0 line 303, NEW reading): "Now grants Hits against Frozen Enemies treat
+# Monster Elemental Resistances values as inverted, Blind Chilled enemies on Hit, and 50-100% to Cold Resistance." PoB 0.5
+# has no parse for the Frozen-only wording (ModParser 3831 holds only the unconditional "treats enemy monster elemental
+# resistance values as inverted"). PoB averages each hit's resistance linearly in its invert chance (CalcOffence 4383:
+# normal x (1 - c) + inverted x c), so the boss's Frozen share of the fight (build.ailment_uptimes["Frozen"], the Frozen
+# box's own) as HitsInvertEleResChance gives the fight's mean exactly. The 1.0 item text comes from the 1.0 overlay
+# (COV75 / ITEMS1); whether its 0.5 "Damage Penetrates 75% Cold Resistance" stays is UNVERIFIED (the note lists the three
+# lines it now grants and not the Penetration: best judgment, the Penetration GONE in 1.0; that line is the overlay's).
+FROZEN_INVERT = re.compile(r"^Hits against Frozen Enemies treats? (?:Enemy )?Monster Elemental Resistances? values as "
+                           r"inverted$", re.I)
+
+
+def frozen_invert_mods(texts: list[str], frozen: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for 'Hits against Frozen Enemies treat ... as inverted' at the boss's Frozen share (note above)."""
+    if not rules10.on() or not any(FROZEN_INVERT.match(t.strip()) for t in texts):
+        return [], []
+    share = min(max(frozen, 0.0), 1.0)
+    return ([models.raw_mod("HitsInvertEleResChance", "CHANCE", share)] if share > 0 else []), [{
+        "label": "Hits against Frozen enemies invert their Elemental Resistances (1.0)*", "value": f"{share:.0%} of hits",
+        "confidence": "MEDIUM",
+        "basis": (f"1.0.0 line 303 (The Pandemonius): the boss is Frozen {share:.0%} of the fight, so that share of your "
+                  "hits treat its Elemental Resistances as inverted (PoB averages resistance linearly in the chance)"),
+        "play": "Freeze the boss and hit it while Frozen. Without Freezes: nothing."}]
+
+
 def invert_row(inverted: tuple[float, str] | None) -> str:
     """INVERT_ROW for a note on something that lowers the boss's resistance, or "" when the main hit doesn't invert."""
     if not inverted or inverted[0] <= 0:

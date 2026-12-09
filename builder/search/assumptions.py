@@ -10460,6 +10460,10 @@ class Assumptions:
                                                    models.number(getattr(build, "froze_recently_box", 0.0)), main.name,
                                                    forbidden)
             hand_mods, hand_notes = hand_mods + ib_mods, hand_notes + ib_notes
+        pan_mods, pan_notes = conditions_mod.frozen_invert_mods(  # (R10 MECH147, 1.0.0 line 303: The Pandemonius)
+            [e["text"] for e in source_lines],
+            models.number((getattr(build, "ailment_uptimes", None) or {}).get("Frozen")))
+        hand_mods, hand_notes = hand_mods + pan_mods, hand_notes + pan_notes
         if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 line 1257: Frostfire)
             ff_row = next((s for s in build.call("activeSkills", supportStats=[models.FROSTFIRE_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})

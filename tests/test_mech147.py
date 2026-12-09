@@ -621,3 +621,42 @@ def test_garukhans_resolve_makes_its_supported_main_skill_use_12_combo_under_1_0
     assert c._combo_on_use({"Boneshatter"})[0] == 0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert c._combo_on_use({"Boneshatter", "Garukhan's Resolve"})[0] == 0
+
+
+def test_pandemonius_inverts_resistances_on_the_frozen_share_under_1_0(monkeypatch):
+    """1.0.0 line 303: 'Hits against Frozen Enemies treat Monster Elemental Resistances values as inverted' at the
+    boss's Frozen share (PoB's invert chance, averaged linearly)."""
+    from builder.search import conditions
+
+    line = ["Hits against Frozen Enemies treat Monster Elemental Resistances values as inverted"]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = conditions.frozen_invert_mods(line, 0.3)
+    assert mods[0]["name"] == "HitsInvertEleResChance" and mods[0]["value"] == pytest.approx(0.3)
+    assert conditions.frozen_invert_mods(line, 0.0)[0] == []
+    assert conditions.frozen_invert_mods(["Blind Chilled enemies on Hit"], 0.3) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert conditions.frozen_invert_mods(line, 0.3) == ([], [])
+
+
+def test_pob_averages_the_frozen_share_of_inverted_resistance(engine):
+    """1.0.0 line 303 on real PoB: HitsInvertEleResChance at a share moves a cold hit on a resistant boss between its
+    plain and fully inverted values, linearly."""
+    from builder.search import conditions
+
+    line = ["Hits against Frozen Enemies treat Monster Elemental Resistances values as inverted"]
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Frostbolt", "level": 20, "quality": 0}], main=True, fullDPS=True, fields=[])
+    try:
+        engine.call("setConfig", vars={"enemyColdResist": 30}, fields=[])
+        got = []
+        for share in (0.0, 0.5, 1.0):
+            engine.call("setAssumptions", mods=conditions.frozen_invert_mods(line, share)[0], fields=[])
+            got.append(models.number(engine.call("stats", fields=["TotalDPS"]).get("TotalDPS")))
+        print("PROBE pandemonius", got)
+        assert got[2] > got[0] > 0
+        assert got[1] == pytest.approx((got[0] + got[2]) / 2, rel=1e-3)
+    finally:
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("setConfig", vars={"enemyColdResist": 0}, fields=[])
+        engine.call("newBuild")
