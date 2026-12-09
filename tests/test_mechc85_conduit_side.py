@@ -14,7 +14,8 @@ def _assumptions(rows, groups, share=0.5):
     return SimpleNamespace(build=build, shock_set_share=lambda index, name, consumes: (share, "Shocked Ground"))
 
 
-def test_side_lightning_conduit_publishes_each_groups_own_bolts():
+def test_side_lightning_conduit_publishes_each_groups_own_bolts(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's numbers; 1.0's: tests/test_gemb1.py, R10 GEMB1)
     groups = [{"index": 1, "gems": [{"name": "Spark"}]}, {"index": 2, "fullDPS": True, "gems": [CONDUIT]},
               {"index": 3, "gems": [CONDUIT]}]
     rows = [{"name": models.LIGHTNING_CONDUIT, "group": 2, "levelStats": {models.CONDUIT_BOLTS_STAT: 2}},

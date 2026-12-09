@@ -1844,7 +1844,8 @@ def test_valakos_charge_arc_builds_half_the_electrocute():
     assert "Valako's Charge" in models.gem_stat_skills()
 
 
-def test_lightning_conduit_adds_its_bolts_on_a_shocked_boss():
+def test_lightning_conduit_adds_its_bolts_on_a_shocked_boss(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's numbers; 1.0's: tests/test_gemb1.py, R10 GEMB1)
     """GEM30 (an UNDERCOUNT; PLANS6 kw-conduit): 1-2 additional bolts a cast on a Shocked boss, x(1 + b x share)."""
     lc = Skill(name="Lightning Conduit", spell=True, level_stats={models.CONDUIT_BOLTS_STAT: 2})
     mods, notes = models.lightning_conduit_model(lc, 0.5, "test")
