@@ -222,3 +222,16 @@ def test_926_det_more_scales_the_set_off_part_only():
     _, more = models.detonated_set_model(sb, "Impact", sets, 1.0, 0.0, "x", share=0.5, det_more=1.3)
     print(plain[0]["value"], more[0]["value"])
     assert plain[0]["value"] == "x2.500" and more[0]["value"] == "x2.950"
+
+
+# ---- 1.0.0 line 592: a Hazard's duration ticks only while armed ----
+
+def test_592_a_caltrop_lives_its_arming_time_plus_8_s(rules10, monkeypatch):
+    assert models.caltrops_life() == models.CALTROPS_SECONDS  # (no arming time found: CALTROPS_ARMING 0)
+    monkeypatch.setattr(models, "CALTROPS_ARMING", 0.5)
+    assert models.caltrops_life() == pytest.approx(8.5)
+
+
+def test_592_the_05_path(rules05, monkeypatch):
+    monkeypatch.setattr(models, "CALTROPS_ARMING", 0.5)
+    assert models.caltrops_life() == models.CALTROPS_SECONDS

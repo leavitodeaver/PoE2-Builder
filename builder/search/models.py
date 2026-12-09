@@ -18239,6 +18239,18 @@ TRAIL_OF_CALTROPS = "Trail of Caltrops"
 CALTROPS = "Caltrops"
 TRAIL_CALTROPS_ENTRY = "model-gem26-trail-of-caltrops"
 CALTROPS_A_ROLL, CALTROPS_MAX, CALTROPS_SECONDS = 3.0, 20.0, 8.0
+# 1.0 (R10 MECHBB2; 1.0.0 line 592: "Hazard duration now only ticks down while they are armed"): a Caltrop lives its
+# arming time + its 8 s, so the 20 active hold 20 / (arming + 8) a second (caltrops_life). Caltrops carry no arming
+# time (checked: the game's Stats.json ids holding "arming": briarpatches_arming_time_ms, permafrost_shard_arming_time_ms,
+# rune_hazard_arming_time_ms, ice_spear_arming_distance, mines_hinder_..._on_arming, none for Caltrops; PoB's skill data:
+# the same three times; poe2db not checked: UNVERIFIED), so CALTROPS_ARMING 0 and no number moves until a value is found.
+# Brambles (0.4 s arming) are set off as they arm (brambles' model reads no duration) and Ice Shards' line is 919's.
+CALTROPS_ARMING = 0.0
+
+
+def caltrops_life() -> float:
+    """A Caltrop's life from landing: its 8 s, plus its arming time under 1.0 (line 592; the comment above)."""
+    return CALTROPS_SECONDS + (CALTROPS_ARMING if rules10.on() else 0.0)
 # 1.0 (R10 MECHBB1; 1.0.0 line 1066, an UNDERCOUNT before: "Trail of Caltrops: Now creates 3 Caltrops when you Dodge or
 # Use a Travel Skill (previously only when you Dodged)"): the build's Travel-skill uses a second lay them too
 # (Assumptions' trail_of_caltrops: the main skill's PoB Speed where it is a Travel skill, each other group's Travel skill
@@ -18263,7 +18275,7 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
     per = CALTROPS_A_ROLL * max(number(projectiles), 1.0)
     allowed = max(number(allowed), 1.0)
     travel = max(number(travel), 0.0) if rules10.on() else 0.0
-    laid = min(per * (1 / every + travel), allowed / CALTROPS_SECONDS)
+    laid = min(per * (1 / every + travel), allowed / caltrops_life())
     dps = laid * hit
     moving = min(max(number(moving), 0.0), 1.0)
     busy = 0.0 if charged else min(roll_seconds / every, 0.95)
@@ -18286,7 +18298,7 @@ def trail_of_caltrops_model(hit: float, projectiles: float, moving: float, movin
                   f"projectiles), one roll every {every:g} s (the user's default against a boss)"
                   + (f" and each Travel-skill use, {travel:.2f} a second ({travel_how}; 1.0.0 line 1066)" if travel > 0
                      else "") + ", at most "
-                  f"{allowed:g} active for {CALTROPS_SECONDS:g} s: {laid:.2f} a second, each set off by the boss where "
+                  f"{allowed:g} active for {caltrops_life():g} s: {laid:.2f} a second, each set off by the boss where "
                   f"it stood (RESEARCH35 R35-23: they hit a boss that stands still, MEDIUM-LOW), at {hit:,.1f} each"),
         "play": (f"Roll past a boss that's standing still: your Caltrops land where it was. Boss standing still: {dps:,.1f} "
                  f"DPS; moving as much as it can ({moving_how or f'{moving:.0%} of the fight'}): {dps * (1 - moving):,.1f}; "
@@ -18654,7 +18666,7 @@ def caltrops_support_model(hits: float, end_share: float, end_how: str, projecti
     end_share = min(max(number(end_share), 0.0), 1.0)
     each = max(number(projectiles), 1.0)
     landed = hits * end_share * each
-    held = CALTROPS_MAX / CALTROPS_SECONDS
+    held = CALTROPS_MAX / caltrops_life()
     laid = min(landed, held)
     caltrop = number(radii[0]) if number(radii[0]) > 0 else CALTROP_RADIUS
     landing = number(radii[1]) if number(radii[1]) > 0 else CALTROPS_LAND_RADIUS
@@ -18673,7 +18685,7 @@ def caltrops_support_model(hits: float, end_share: float, end_how: str, projecti
         "basis": (took + f"The game: a spear that ends its flight on the boss drops {each:g} Caltrop(s) within "
                   f"{landing:.2f} m of the impact (RESEARCH36 R36-15, MEDIUM): {hits:.2f} hits a second x "
                   f"{end_share:.0%} ending there ({end_how}) x {each:g} = {landed:.2f} a second"
-                  + (f", held to {CALTROPS_MAX:g} active over {CALTROPS_SECONDS:g} s ({held:.2f})" if landed > held else "")
+                  + (f", held to {CALTROPS_MAX:g} active over {caltrops_life():g} s ({held:.2f})" if landed > held else "")
                   + f"; {share:.1%} land under the boss (({{r}} + {caltrop:.2f}) / {landing:.2f})^2 (PoB's radii "
                   f"with the build's area lines, R38-3) "
                   f"with r = {radius_how}; the scatter uniform over the disc: LOW, geometry no data gives): "
