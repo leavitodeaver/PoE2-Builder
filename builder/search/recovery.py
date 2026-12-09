@@ -3846,7 +3846,10 @@ def regen_burst_income(income: "Income", texts: list[str], regen: float) -> None
 # conditions give PoB (multiplierRage: the Rage model's average, MECH-C2's), as "Regenerate N Life per second" for PoB
 # (Life Recovery rate modifiers then apply, as to any regeneration: MEDIUM). No Rage held (e.g. Valour: valour.py): 0.
 # A line on 0.5 data can't exist (new in 1.0): no switch needed, the text decides.
-RAGE_LIFE_REGEN = re.compile(r"^Rage grants (\d+(?:\.\d+)?) Life Regenerat(?:ed|ion) per second$", re.I)
+# (MECHC103; MECHCB1 09 Dec) also the Legacy of Bristleboar rune's 1.0 wording (1.0.0 line 1399): "Every Rage also grants
+# 1 Life Regeneration per second" (before, unmatched: rune builds read 0, an UNDERCOUNT)
+RAGE_LIFE_REGEN = re.compile(r"^(?:every )?rage (?:also )?grants (\d+(?:\.\d+)?) life regenerat(?:ed|ion) per second\.?$",
+                             re.I)
 
 
 def rage_life_regen(texts: list[str], rage_held: float) -> tuple[float, str]:

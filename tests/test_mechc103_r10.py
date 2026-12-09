@@ -826,3 +826,13 @@ def test_one_totem_cost_call_after_mechbb4s_block_merges(monkeypatch):
 
     monkeypatch.setattr(recovery, "totem_cost_10", mechbb4_version)
     assert assumptions.totem_cost_reader_here() is False
+
+
+def test_legacy_of_bristleboar_runes_1_0_wording_reads_life_per_rage():
+    """1.0.0 line 1399 (MECHCB1's routed item): the rune's 'Every Rage also grants 1 Life Regeneration per second' is
+    read like Bristleboar's own line (before: unmatched, 0)."""
+    regen, how = recovery.rage_life_regen(["Every Rage also grants 1 Life Regeneration per second"], 25.0)
+    assert regen == pytest.approx(25.0)
+    both, _ = recovery.rage_life_regen(["Every Rage also grants 1 Life Regeneration per second",
+                                        "Rage Grants 1 Life Regenerated Per second"], 25.0)
+    assert both == pytest.approx(50.0)
