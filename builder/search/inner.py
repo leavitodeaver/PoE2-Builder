@@ -5682,7 +5682,14 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                 continue
             search.gems.optimize_supports(clock.now() + seconds_each, rounds=4)
             build = search.build
+            # (SEARCHD12) "rank": what the shortlist ranks by: the value without the added sources that don't follow the
+            # main skill (screen_rank.MAIN_FREE: Guiding Palm's shrines ...), so a weapon's fixed damage can't out-rank
+            # the main skills themselves
+            from builder.search import screen_rank
+
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
+                            "rank": screen_rank.rank_value(build.objective, build.stats,
+                                                           getattr(search.assumptions, "mods", None)),
                             "score": build.score, "work": clock.now() - started})
         except Cancelled:
             break

@@ -570,7 +570,8 @@ class Run:
             if isinstance(chunk, list):
                 for entry in chunk:
                     name = entry["skeleton"]["main_skill"]
-                    ranked[name] = max(ranked.get(name, 0.0), entry.get("value", entry["dps"]))
+                    # (SEARCHD12) by what the main skill adds (screen_rank: "rank"), else the setup's whole value
+                    ranked[name] = max(ranked.get(name, 0.0), entry.get("rank", entry.get("value", entry["dps"])))
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
         self.emit("status", message="Shortlisted main skills: " + (", ".join(shortlist) or "none"))
