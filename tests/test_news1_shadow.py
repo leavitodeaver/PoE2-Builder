@@ -246,3 +246,39 @@ def test_contingency_plan_refreshes_a_trap_main_skills_stored_uses_from_the_buil
     assert mods == [] and notes[0]["value"] == 0  # (not a trap skill: 0, said)
     empty = SimpleNamespace(call=lambda name, **_: {"groups": []})
     assert contingency.contingency_model(empty, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6}) == ([], [])
+
+
+def test_grim_bargain_cloak_of_darkness_and_scrap_collector_are_spirit_buffs_with_their_models():
+    # 1.0.0 lines 99 / 87 / 105; NEWD1's installer takes a Spirit reservation with no damage (1d9f3211a)
+    from builder.preview import stealth, traps
+
+    for name, spirit in (("Grim Bargain", 60), ("Cloak of Darkness", 60), ("Scrap Collector", 30)):
+        row = _row(name)
+        assert row["model"]["spirit"] == spirit and "damage_pct" not in row["model"] and "mana" not in row["model"]
+        assert {"Persistent", "HasReservation", "Buff"} <= set(row["skillTypes"]) and row["weaponTypes"] == []
+    assert stealth.cloak_guard(20, 1.0, 8.0) == (200, 0.5) and stealth.cloak_guard(0, 1.0, 8.0) == (0, 0)
+    assert stealth.cloak_guard(20, 1.1, 2.0) == (pytest.approx(220), 1.0)
+    assert traps.scrap_more() == pytest.approx(1 / (1 - 0.58 / 4))
+    assert "NOT given to PoB" in json.dumps(_row("Cloak of Darkness"))
+
+
+def test_scrap_collector_adds_ordnance_throws_past_a_trap_main_skills_cooldown_only():
+    from types import SimpleNamespace
+
+    from builder.preview import traps
+    from builder.search import models
+
+    groups = [{"index": 1, "gems": [{"name": "Fire Trap"}]}, {"index": 2, "gems": [{"name": "Scrap Collector"}]}]
+    rate = {"name": "Fire Trap", "cooldown": 6.0}
+    build = SimpleNamespace(call=lambda name, **_: {"groups": groups} if name == "groups" else {"rates": [rate]})
+    mods, notes = traps.scrap_model(build, SimpleNamespace(name="Fire Trap"), {})
+    assert mods[0]["name"] == "DPS" and mods[0]["value"] == pytest.approx(100 * (traps.scrap_more() - 1), abs=0.01)
+    assert models.HIT_CUT_PER_USE not in mods[0] and "RE-CHECK at 1.0" in notes[0]["basis"]
+    rate["cooldown"] = 0.0  # (nothing for an Ordnance to bypass: 0, said)
+    mods, notes = traps.scrap_model(build, SimpleNamespace(name="Fire Trap"), {})
+    assert mods == [] and notes[0]["value"] == 0
+    groups[0]["gems"] = [{"name": "Shadow Extraction"}]  # (not a trap or grenade: 0, said)
+    mods, notes = traps.scrap_model(build, SimpleNamespace(name="Shadow Extraction"), {})
+    assert mods == [] and "neither" in notes[0]["basis"]
+    groups.pop()  # (no Scrap Collector: nothing)
+    assert traps.scrap_model(build, SimpleNamespace(name="Fire Trap"), {}) == ([], [])

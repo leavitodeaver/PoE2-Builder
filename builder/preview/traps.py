@@ -140,3 +140,62 @@ def note() -> str:
             f"poe2db 1.0's Traps page and both cards, 8 Dec, provisional, inferred from the cards); a trap skill throws "
             f"at the base's {TRAP_THROW_TIME:.2f} s Throw Time (R101-31), not the card's Attacks per Second, and its "
             f"cooldown binds first; the other trap bases wait for the 1.0 game files")
+
+
+# (NEWS1, 9 Dec) Scrap Collector, a 30-Spirit Persistent buff (1.0.0 line 105; poe2db 1.0, 8 Dec 2026, provisional): "58%
+# Surpassing Chance to spawn a Scrap Part Remnant when one of your Grenades or Traps Detonates"; Remnants 8 s; an Ordnance
+# per 4 Scrap Parts (up to 3); "Ordnance bypasses Grenade / Trap cooldowns". Read (best judgment, RE-CHECK at 1.0): one
+# detonation a throw of the main trap / grenade skill, every part picked up (LOW: within 8 s, next to the boss), an
+# Ordnance = one more throw past the cooldown, which detonates too (its own parts): throws x 1 / (1 - 0.58 / 4) when the
+# skill's cooldown is what holds it back. No cooldown, or not a trap / grenade: 0, with a note.
+SCRAP_COLLECTOR = "Scrap Collector"
+SCRAP_PART_CHANCE = 0.58
+SCRAP_PARTS_PER_ORDNANCE = 4
+
+
+def scrap_more(chance: float = SCRAP_PART_CHANCE, parts: int = SCRAP_PARTS_PER_ORDNANCE) -> float:
+    """Throws a second over the cooldown's: each throw adds chance / parts of an Ordnance throw, which adds its own."""
+    each = max(0.0, chance) / parts
+    return 1 / (1 - each) if each < 1 else 1.0
+
+
+def scrap_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods on the main skill, notes) for the build's Scrap Collector."""
+    from builder.search import models
+
+    if main is None or main.name == SCRAP_COLLECTOR:
+        return [], []
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    if not any(gem.get("name") == SCRAP_COLLECTOR and gem.get("enabled", True) for g in groups for gem in g.get("gems") or []):
+        return [], []
+    gem = ((getattr(build, "ctx", None) and build.ctx.gems.get(main.name)) or
+           next((r for r in _preview_rows() if r.get("name") == main.name), {}))
+    label = f"Scrap Collector's Ordnance{ASTERISK}"
+    if TRAP_TYPE not in (gem.get("weaponTypes") or []) and "Grenade" not in (gem.get("skillTypes") or []):
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"its Scrap Parts come from Grenades and Traps detonating; {main.name} is neither: 0{ASTERISK}"}]
+    group = next((g for g in groups if any(x.get("name") == main.name for x in g.get("gems") or [])), None)
+    row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                if r.get("name") == main.name), None) if group else None
+    cooldown = models.number((row or {}).get("cooldown"))
+    if cooldown <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": (f"an Ordnance bypasses the cooldown, and {main.name} has none here (no cooldown read): "
+                               f"0{ASTERISK}")}]
+    k = scrap_more()
+    return ([models.raw_mod("DPS", "MORE", 100 * (k - 1), main.name)],
+            [{"label": label, "value": f"x{k:.3f} throws", "confidence": "LOW",
+              "basis": (f"each detonation of {main.name} (one a throw) has a {SCRAP_PART_CHANCE:.0%} chance of a Scrap "
+                        f"Part; {SCRAP_PARTS_PER_ORDNANCE} make an Ordnance, a throw past its {cooldown:g} s cooldown, "
+                        f"which detonates too: x{k:.3f} throws (poe2db 1.0, 8 Dec, provisional). Every part taken as "
+                        f"picked up within its 8 s (LOW). Rows: parts left on the ground x1.000; side traps' "
+                        f"detonations not counted (an UNDERCOUNT). RE-CHECK at 1.0: one detonation a throw, an Ordnance "
+                        f"= one throw{ASTERISK}"),
+              "play": (f"Throw {main.name} at the boss and walk over the Scrap Parts it leaves: every 4 give an Ordnance "
+                       f"throw that ignores the cooldown. Without them: one throw a cooldown{ASTERISK}")}])
+
+
+def _preview_rows() -> list[dict]:
+    from builder.preview import gem_rows
+
+    return gem_rows()

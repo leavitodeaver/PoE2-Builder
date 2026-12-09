@@ -234,6 +234,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     plan_mods, plan_notes = contingency_model(build, main, stats)
     mods, notes = mods + plan_mods, notes + plan_notes
+    # (NEWS1, 9 Dec) Scrap Collector's Ordnance throws past a trap / grenade main skill's cooldown (traps.scrap_model)
+    from builder.preview.traps import scrap_model
+
+    scrap_mods, scrap_notes = scrap_model(build, main, stats)
+    mods, notes = mods + scrap_mods, notes + scrap_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

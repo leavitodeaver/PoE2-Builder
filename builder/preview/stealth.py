@@ -44,6 +44,19 @@ LABEL = f"Ambush (Stealth, Darkness, Shades){ASTERISK}"
 GRIM_BARGAIN = "Grim Bargain"
 GRIM_DARKNESS_ON_CRIT = 5.0
 GRIM_CONSUME_MORE = 0.10
+# (NEWS1, 9 Dec) Cloak of Darkness, a 60-Spirit Persistent buff (1.0.0 line 87; poe2db 1.0, 8 Dec, provisional): "Gain
+# 10 Guard per Darkness consumed", Guard 4 s. Shown, not counted (an UNDERCOUNT of survival: gems.json's row).
+CLOAK_OF_DARKNESS = "Cloak of Darkness"
+CLOAK_GUARD_PER_DARKNESS = 10.0
+CLOAK_GUARD_SECONDS = 4.0
+
+
+def cloak_guard(darkness: float, consume: float, cycle: float) -> tuple[float, float]:
+    """(Guard gained an Ambush, share of the fight it is up): 10 a Darkness consumed, for 4 s of each cycle."""
+    guard = CLOAK_GUARD_PER_DARKNESS * max(0.0, darkness) * max(0.0, consume)
+    return guard, (min(1.0, CLOAK_GUARD_SECONDS / cycle) if cycle > 0 and guard > 0 else 0.0)
+
+
 
 
 def grim_bargain_darkness(crits_per_second: float, cycle: float) -> float:
@@ -225,4 +238,12 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     note = {"label": LABEL, "value": round(more, 3), "confidence": "LOW", "basis": basis,
             "play": play[:1].upper() + play[1:] + f". Stay close so your Shades can reach the boss. Without a Stealth source: no "
                                        f"Ambush{ASTERISK}"}
+    if _stealth_group(groups, CLOAK_OF_DARKNESS) is not None and name != CLOAK_OF_DARKNESS:
+        guard, up = cloak_guard(darkness, consume, cycle)
+        extra = extra + [{"label": f"Cloak of Darkness's Guard{ASTERISK}", "value": round(guard), "confidence": "LOW",
+                          "basis": (f"10 Guard a Darkness consumed: {darkness:.3g} an Ambush (x{consume:.1f}) = {guard:,.0f} "
+                                    f"Guard for 4 s of each {cycle:.2f} s cycle ({up:.0%} of the fight). Shown only: not "
+                                    f"given to PoB's Guard pool, not in the score (an UNDERCOUNT of survival; RE-CHECK at "
+                                    f"1.0){ASTERISK}"),
+                          "play": f"Ambush with {name}: each one's Darkness becomes Guard for 4 s{ASTERISK}"}]
     return [models.line("1% more Damage", 100 * more, skill=name)], [note] + extra

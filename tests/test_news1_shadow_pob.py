@@ -139,3 +139,15 @@ def test_whispers_of_the_damned_cries_on_its_cooldown_and_feeds_the_main_attack(
                 if r.get("name") == "Whispers of the Damned")
     share = min(1.0, (1 / conditions.cooldown_cycle_10(cry)) * 2 / stats["Speed"])
     assert mods[0]["value"] == pytest.approx(42 * share, rel=0.02)
+
+
+def test_pob_reserves_the_three_shadow_spirit_buffs(engine):
+    # NEWD1's installer (model.spirit -> spiritReservationFlat): Grim Bargain / Cloak of Darkness 60, Scrap Collector 30
+    for name, level, spirit in (("Grim Bargain", 8, 60), ("Cloak of Darkness", 14, 60), ("Scrap Collector", 12, 30)):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        before = engine.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
+        engine.call("addSkillGroup", text=f"{name} {level}/0 1")
+        after = engine.call("stats", fields=["SpiritUnreserved", "ManaCost"])
+        assert before - after["SpiritUnreserved"] == pytest.approx(spirit), name
+        assert not after.get("ManaCost")
