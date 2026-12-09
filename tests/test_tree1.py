@@ -154,3 +154,14 @@ def test_the_adorned_roll_writes_only_its_magic_jewel_line():
     capital = "(13-127)% Increased Effect of Jewel Socket Passive Skills Containing Corrupted Magic Jewels"
     assert module.ADORNED_RANGE.search(capital)
 
+
+def test_1_0_gore_spike_is_never_allocated(monkeypatch):
+    """(1.0.0 line 750) Gore Spike (Blood Mage) is removed in 1.0: ascendancy_round drops allocations holding it under
+    the 1.0 rules; the 0.5 rules keep it."""
+    from builder.search import tree
+
+    nodes = {1: {"name": "Gore Spike"}, 2: {"name": "Sanguimancy"}}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert tree.removed_10({1: [2], 2: [1]}, nodes) == {1}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert tree.removed_10({1: [2], 2: [1]}, nodes) == set()

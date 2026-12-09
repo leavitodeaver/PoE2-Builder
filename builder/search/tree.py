@@ -28,6 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import product
 
+from builder import rules10
 from builder import clock
 from builder.search.state import EPSILON, Build
 
@@ -770,6 +771,8 @@ class Tree:
         restricting = self.restricting(adjacency)
         locked = {i for i, slot in restricting.items() if slot in build.locked_slots and i not in required}
         allocations = [ids for ids in allocations if not locked & set(ids)]
+        gone = removed_10(adjacency, nodes)  # (R10 TREE1, 1.0.0 line 750)
+        allocations = [ids for ids in allocations if not gone & set(ids)]
         if not allocations:
             return False
         scored = list(build.node_deltas([{"add": ids, "remove": self.removal(current, ids)} for ids in allocations]))
@@ -1077,3 +1080,18 @@ class Tree:
                     order.append(other)
                     queue.append(other)
         return order
+
+
+# (R10 TREE1; 1.0.0 line 750: "The Gore Spike Ascendancy Passive Skill has been removed"; the manager's 8 Dec loan of this one
+# change in SEARCH-B's tree.py) Ascendancy notables 1.0 removed: never allocated under the 1.0 rules while the tree data is
+# still 0.5's. Gore Spike is Blood Mage's "1% increased Critical Damage Bonus per 50 current Life" (0.5 tree.json node
+# 52703). Once the 1.0 tree lands it simply isn't in the data. Only the names line 750 states (the 1.0 tree's other
+# removals come with its data)
+REMOVED_ASCENDANCY_10 = frozenset({"Gore Spike"})
+
+
+def removed_10(adjacency, nodes) -> set[int]:
+    """(R10 TREE1, 1.0.0 line 750) The ascendancy nodes of `adjacency` that 1.0 removed (none under the 0.5 rules)."""
+    if not rules10.on():
+        return set()
+    return {i for i in adjacency if nodes[i].get("name") in REMOVED_ASCENDANCY_10}
