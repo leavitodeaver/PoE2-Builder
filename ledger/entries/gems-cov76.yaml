@@ -254,3 +254,105 @@
     the values in the play guide (model-covp1-navira-rows). Djinn level taken as the character's (LOW).
   sources: ["builder/search/models.py (NAVIRA_OASIS_RECOUP, navira_rows)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)"]
   status: proposed
+
+# Tamed-beast object / reported mods (COV76, 9 Dec 2026). Each names its catalog id (builder/data/beast_mods.json), which
+# closes its coverage row. Where the game files hold no rate, the headline stays 0 ("no source = 0", CLAUDE.md) with the
+# family's clock as a labelled row: choosing a stand-in rate is THE USER's question (held, as BEAST12's Soulflame Geysers).
+- id: model-cov76-beast-lightning-mirage
+  title: "Lightning Mirage on a tamed beast (MonsterLightningMirage1 / 2, Abyssal MonsterAbyssApparitionBeamcaster): headline 0 (reported not working; the clone has no player version), a row"
+  kind: model
+  model: models
+  stats: []
+  skill: [Tamed Companion]
+  confidence: LOW-MEDIUM
+  notes: >-
+    RESEARCH94 R93-24 (research/beast-lightning-mirage-r94.md): the player twin's daemon (PlayerLightningCloneRetaliation,
+    when hit, 2 s cooldown) spawns the MONSTER clone (GSMonsterModLightningMirageAOE / AOE2); no player clone exists
+    (checked by R93-24: every GE matching LightningMirage / LightningClone); the one player test reported (GGG forum
+    3868463, Oct 2025) says it does nothing. Headline 0. Row (if it works): at most one clone a 2 s while the boss hits
+    the beast (its hits-taken rate from the boss preset, never flat), Lightning at the monster skill's scale, Shocks.
+    The Abyssal MonsterAbyssApparitionBeamcaster (BeamcasterSpawner) lists no skill or stat in the catalog: nothing to
+    read (0, UNVERIFIED what its beam does on a player's side).
+  sources: ["builder/data/beast_mods.json (MonsterLightningMirage1, MonsterLightningMirage2, MonsterAbyssApparitionBeamcaster)", "research/beast-lightning-mirage-r94.md"]
+  status: proposed
+
+- id: model-cov76-beast-flamewaller
+  title: "Flamewaller on a tamed beast (MonsterFlamewaller1, Abyssal MonsterAbyssGeyserWalls1): headline 0 (wall damage / geyser rate not in the files), rows"
+  kind: model
+  model: models
+  stats: []
+  skill: [Tamed Companion]
+  confidence: LOW
+  notes: >-
+    MonsterFlamewaller1: one fire wall a 10 s (GTPlayerMonsterModFlamewaller cooldown 10 s, shared with Glacial Prison
+    on Elemental Waller: R93-25), but the wall object's damage isn't in the twin set (RESEARCH80, beast-object-mods-r80.md:
+    "wall object's damage not found"): no source, 0. MonsterAbyssGeyserWalls1 (Soulflame Geysers): its burning ground
+    CGEPlayerAbyssGeyserFire (16.18 Fire a second at level 1, 6 s) is known, its rate isn't (server-side; RESEARCH99
+    R99-3 (c), RESEARCH101 R101-25: the Flamewaller family's 10 s as a LOW-MEDIUM stand-in): BEAST12 holds it at 0 with
+    THE USER's question open (model-beast12-plants-geysers). Row: one wall / geyser line a 10 s, the boss inside it its
+    6 s (up to 60% uptime where it stands in it).
+  sources: ["builder/data/beast_mods.json (MonsterFlamewaller1, MonsterAbyssGeyserWalls1)", "research/beast-object-mods-r80.md", "research/tamed-beast-rates-gasp-geysers-plants-barrier-r99.md"]
+  status: proposed
+
+- id: model-cov76-beast-soul-eater
+  title: "Soul Eater on a tamed beast (MonsterSoulEater1, Abyssal MonsterAbyssPitSplitting): the beast's own attack speed from deaths near it; 0 on a lone boss, an add-preset UNDERCOUNT"
+  kind: model
+  model: models
+  stats: []
+  skill: [Tamed Companion]
+  confidence: LOW
+  notes: >-
+    RESEARCH80 (beast-object-mods-r80.md): each monster death within 7 m of the beast gives the BEAST +1% attack speed
+    and 1% less damage taken (up to 50; decays after 4 s without a soul). Its source is deaths near the beast: on a lone
+    boss none (the boss dies once, at the end), so 0 there (CLAUDE.md: no source, 0). On the add presets the adds the
+    build kills near the beast would feed it: NOT modelled (an UNDERCOUNT of the beast's own hits on those presets only;
+    whether the player's own minions' deaths count is UNVERIFIED). MonsterAbyssPitSplitting carries the same aura stats
+    (all 0 in the catalog row) and its object PitSplitting isn't read: 0, UNVERIFIED.
+  sources: ["builder/data/beast_mods.json (MonsterSoulEater1, MonsterAbyssPitSplitting)", "research/beast-object-mods-r80.md"]
+  status: proposed
+
+- id: model-cov76-beast-abyss-meteor
+  title: "Fire Mortar's Abyssal mod on a tamed beast (MonsterAbyssMeteor): headline 0 (no rate in the files), Bombardier's 6 s clock as a row"
+  kind: model
+  model: models
+  stats: []
+  skill: [Tamed Companion]
+  confidence: LOW
+  notes: >-
+    PlayerMonsterAbyssMeteor's daemons (EDSPlayerMonsterModAbyssMeteor: 16-24 Physical at level 1, 60% to Fire;
+    GTPlayerMonsterModAbyssMeteor) carry no cooldown (0 in the catalog, from GrantedEffectsPerLevel 26650308): the rate is
+    server-side. No source: 0. Row: its family's (MonsterModFireMortar) Bombardier clock, one meteor a 6 s on the boss
+    (R93-25's GT cooldown), grown to the beast's level (models.beast_level_scale). The stand-in is THE USER's question.
+    Spawn weight 0 (an Abyss-only mod): never in a search's own beast choice.
+  sources: ["builder/data/beast_mods.json (MonsterAbyssMeteor, MonsterBombardier1)", "research/beast-storms-mines-shells-r94.md"]
+  status: proposed
+
+- id: model-cov76-beast-abyss-soulcano
+  title: "Storm Herald's Abyssal mod on a tamed beast (MonsterAbyssSoulcano1): headline 0 (no rate in the files), Storm Herald's 3.25 s clock as a row"
+  kind: model
+  model: models
+  stats: []
+  skill: [Tamed Companion]
+  confidence: LOW
+  notes: >-
+    PlayerMonsterAbyssSoulcano1's daemon MMSPlayerMonsterModSoulcanoMortar (14-21 Physical at level 1, 50% to Fire,
+    projectile_spread_radius 10) carries no cooldown (catalog 0.0); its spawner's rate is server-side. No source: 0. Row:
+    its family's (MonsterModStormHerald) clock, one volley a 3.25 s (MonsterLightningStorms1's GT, R93-25), one shell on
+    the boss (spread 1 m), grown to the beast's level. The stand-in is THE USER's question. Spawn weight 0 (Abyss-only).
+  sources: ["builder/data/beast_mods.json (MonsterAbyssSoulcano1, MonsterLightningStorms1)", "research/beast-storms-mines-shells-r94.md"]
+  status: proposed
+
+- id: model-cov76-beast-stronger-minions
+  title: "Powerful Minions on a tamed beast (MonsterStrongerMinions1): moves no number (no stat; reported not working)"
+  kind: model
+  model: models
+  stats: []
+  skill: [Tamed Companion]
+  confidence: MEDIUM
+  notes: >-
+    The catalog row and its twin PlayerMonsterStrongerMinions1 carry NO stat, daemon or buff (builder/data/beast_mods.json:
+    stats {}, twin_stats {}, daemon []): the monster version buffs its pack's minions; whether a tamed beast has minions of its
+    own to buff is UNVERIFIED, and players report it does nothing on a companion (GGG forum 3868463, Oct 2025, and 3757352; user reports,
+    UNVERIFIED). Nothing to read: 0.
+  sources: ["builder/data/beast_mods.json (MonsterStrongerMinions1)"]
+  status: proposed
