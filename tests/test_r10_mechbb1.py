@@ -291,3 +291,19 @@ def test_945_spark_rehit(rules10):
 def test_945_spark_rehit_05(rules05):
     assert models.spark_rehit() == 0.66
 
+# ---- 1.0.0 line 1021: Twister's re-hit interval 0.66 -> 1 s (the cap k and the pass term) ----
+
+def test_1021_twister_hits_cap_falls(rules10):
+    from builder.search import recovery
+
+    stats = {"Duration": 3.0, "ProjectileCount": 50.0, "ProjectileSpeedMod": 1.0, "AreaOfEffectRadiusMetres": 0.5}
+    head, open_row, how = recovery.twister_hits(stats, 1.0)
+    assert recovery.twister_interval() == 1.0 and head <= 4.0 + 1e-9 and "at most 4" in how
+
+
+def test_1021_twister_05(rules05):
+    from builder.search import recovery
+
+    stats = {"Duration": 3.0, "ProjectileCount": 50.0, "ProjectileSpeedMod": 1.0, "AreaOfEffectRadiusMetres": 0.5}
+    assert "at most 5" in recovery.twister_hits(stats, 1.0)[2]
+

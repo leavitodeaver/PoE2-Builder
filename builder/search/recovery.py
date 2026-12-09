@@ -2329,6 +2329,17 @@ TWISTER = "Twister"
 TWISTER_FIELDS = ("ProjectileCount", "ProjectileSpeedMod", "Duration", "AreaOfEffectRadiusMetres", "AreaOfEffectMod")
 TWISTER_SPEED, TWISTER_RADIUS, TWISTER_INTERVAL, TWISTER_DURATION = 7.5, 0.5, 0.66, 3.0
 TWISTER_ROAM = 6.0  # metres: the roam space radius (LOW, RESEARCH28's named assumption)
+# 1.0 (R10 MECHBB1; 1.0.0 line 1021, an OVERCOUNT before: "Twister: Twister's fired at the same time can Hit the same
+# target no more than once every 1 second (previously no more than once every 0.66 seconds)"): the cap k = floor(D / 1)
+# + 1 (the base 3 s: k 5 at 0.66 s, k 4 at 1 s) and the pass term's window both read twister_interval().
+TWISTER_INTERVAL_1_0 = 1.0
+
+
+def twister_interval() -> float:
+    """Seconds between one group's hits on a target: 0.66 (0.5), 1.0 (1.0, line 1021)."""
+    from builder import rules10
+
+    return TWISTER_INTERVAL_1_0 if rules10.on() else TWISTER_INTERVAL
 
 
 def twister_stay(boss: dict | None, duration: float) -> tuple[float, float, str]:
@@ -2361,13 +2372,14 @@ def twister_hits(stats: dict, boss_radius: float, boss: dict | None = None) -> t
     outputs. (MECHC68) `boss` (a stats dict naming the boss, {"_boss": name}): when given, the extra hits x
     twister_stay's share (the boss walking out of the roam space); None: the boss standing still (the old reading)."""
     duration = _num(stats.get("Duration")) or TWISTER_DURATION
-    k = math.floor(duration / TWISTER_INTERVAL + 1e-9) + 1
+    interval = twister_interval()  # (R10 MECHBB1: 1.0's 1 s, line 1021)
+    k = math.floor(duration / interval + 1e-9) + 1
     count = max(_num(stats.get("ProjectileCount")), 1.0)
     speed = TWISTER_SPEED * (_num(stats.get("ProjectileSpeedMod")) or 1.0)
     own = _num(stats.get("AreaOfEffectRadiusMetres")) or TWISTER_RADIUS * math.sqrt(_num(stats.get("AreaOfEffectMod")) or 1.0)
     rho = own + max(boss_radius, 0.0)
     area = math.pi * TWISTER_ROAM ** 2
-    still = 1 + (k - 1) * (1 - math.exp(-count * 2 * rho * speed * TWISTER_INTERVAL / area))
+    still = 1 + (k - 1) * (1 - math.exp(-count * 2 * rho * speed * interval / area))
     stay = ""
     if boss is not None and TWISTER_STAY and still > 1 + 1e-9:
         share, fixed, stay_how = twister_stay(boss, duration)
@@ -2380,11 +2392,11 @@ def twister_hits(stats: dict, boss_radius: float, boss: dict | None = None) -> t
     return head, 1.0, (
         f"{still:.2f} hits a cast from your {count:g} twister(s) fired together (the user's observation, 16 Nov: many "
         f"twisters bounce around and hit more than once, \"it depends on the number of twisters\"; MEDIUM-LOW): "
-        f"1 + ({k} - 1) x (1 - e^(-{count:g} x 2 x {rho:.2f} m x {speed:.1f} m/s x {TWISTER_INTERVAL:g} s / "
-        f"{area:.0f} m^2)), at most {k} ({duration:.2f} s / {TWISTER_INTERVAL:g} s + 1, shared by the group: HIGH / "
+        f"1 + ({k} - 1) x (1 - e^(-{count:g} x 2 x {rho:.2f} m x {speed:.1f} m/s x {interval:g} s / "
+        f"{area:.0f} m^2)), at most {k} ({duration:.2f} s / {interval:g} s + 1, shared by the group: HIGH / "
         f"MEDIUM-HIGH); the roam space a {TWISTER_ROAM:g} m radius (LOW, a named assumption); in an open arena 1 a cast "
         f"(a pass crosses the boss in 2 x ({own:.2f} + {boss_radius:.2f}) m / {speed:.1f} m/s = {2 * rho / speed:.2f} s, "
-        f"under one {TWISTER_INTERVAL:g} s window: PoB's number). On-hit charges and ailment buildup still read one hit "
+        f"under one {interval:g} s window: PoB's number). On-hit charges and ailment buildup still read one hit "
         f"a cast (an UNDERCOUNT for those)" + stay)
 
 

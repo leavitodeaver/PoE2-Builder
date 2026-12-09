@@ -1736,11 +1736,12 @@ def test_life_when_you_use_a_mana_flask_at_the_flasks_uses():
     assert empty.pool("Life") == 0.0
 
 
-def test_twister_hits_rise_with_the_number_of_twisters_and_never_pass_the_cap():
+def test_twister_hits_rise_with_the_number_of_twisters_and_never_pass_the_cap(monkeypatch):
     """MECHC35 (the user's answer 16 Nov ~21:10, "it depends on the number of twisters"; RESEARCH28 R28-10): the headline
     is 1 + (k - 1)(1 - e^(-N 2 rho v 0.66 / A)), k = floor(D / 0.66) + 1, A = pi 6^2; the open arena's 1 a row.
     RESEARCH28's table: plain 1.30 on the Arbiter (0.4 m) / 1.27 on the worst case (0.3 m); 7 twisters at 3x speed 4.24.
     Hits rise with the twisters, duration, area and speed, and never pass k."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     from builder.search import recovery
 
     base = {"ProjectileCount": 1, "ProjectileSpeedMod": 1.0, "Duration": 3.0, "AreaOfEffectRadiusMetres": 0.5}

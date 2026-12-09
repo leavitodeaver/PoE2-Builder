@@ -3700,7 +3700,7 @@ def test_twister_hits_on_the_boss_rise_with_its_twisters(engine):
     print("PROBE twister", one_seen, one, one_note["value"], "|", many_seen, many, many_note["value"])
     head_one = float(one_note["value"].split()[0])
     head_many = float(many_note["value"].split()[0])
-    k = int(many_seen.get("Duration", 3.0) / recovery.TWISTER_INTERVAL + 1e-9) + 1
+    k = int(many_seen.get("Duration", 3.0) / recovery.twister_interval() + 1e-9) + 1  # (R10 MECHBB1: 1.0's 1 s)
     assert many_seen["ProjectileCount"] > one_seen["ProjectileCount"]
     assert 1 < head_one < head_many <= k and "open arena: 1" in many_note["value"]
     # (MECHC68: the note shows hits a cast to two decimals, so +-0.5 points; the exact head is twister_hits' with the
