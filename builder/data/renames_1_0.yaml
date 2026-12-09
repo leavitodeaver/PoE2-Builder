@@ -1,0 +1,71 @@
+# Every rename in the Path of Exile 2 1.0.0 patch notes (R10 REL1, 8 Dec 2026).
+# Source: scratch/manager/research/patchnotes/1.0.0.md (archived verbatim; "line" = its line number), found with
+#   grep -n -i "renam|now called|previously (named|called|known)|formerly|(previously [A-Z]" over the whole file;
+#   second source: PATCH1's IMPACT.md TOP 25 #18 / #23 and its row table (same list; nothing extra).
+# Every 0.5 name below was checked against the 0.5 data (data/pob-bb52d6b368 gems.json / uniques.json / tree.json /
+#   runes.json / bases.json), except where "note" says otherwise.
+# Lookup: builder/renames10.py (case-insensitive; a trailing " Support" is ignored). Every lane matches BOTH names.
+# kind: skill, support, unique, unique_preview (a 1.0 unique renamed between the preview notes and launch: the old name
+#   was never in a 0.5 game), ascendancy_node, skill_part (a part of a skill, not a gem), upgrade_base, rune, base_type,
+#   other. "merged" entries are not renames (the old gems stop dropping and copy the new one's benefit): they are kept
+#   apart under merged:, never in the old<->new lookup.
+renames:
+  # Skills (gems)
+  - {old: Mirage Archer, new: Projected Mirage, kind: skill, line: 1062, also: [680]}
+  - {old: Galvanic Shards, new: Shockburst Shards, kind: skill, line: 916, also: [1687],
+     note: "the two crossbow ammo names swap: Galvanic Shards -> Shockburst Shards, Shockburst Rounds -> Galvanic Rounds (lines 1643-1644 on microtransactions say it the other way round; 916 / 925 / 1687 agree)"}
+  - {old: Shockburst Rounds, new: Galvanic Rounds, kind: skill, line: 925}
+  # Ascendancy (Disciple of Varashta): the node and the skill it grants
+  - {old: Ruzhan's Trap, new: Ruzhan's Gambit, kind: ascendancy_node, line: 781, note: "the node and the skill it grants"}
+  - {old: Earthshatter's Spikes, new: Earthen Pillars, kind: skill_part, line: 955}
+  # Supports
+  - {old: Accelerated Growth II, new: Malignant Growth, kind: support, line: 1163}
+  - {old: Ambush, new: Find Weakness, kind: support, line: 1171}
+  - {old: Ammo Conservation III, new: Measured Ammo Conservation, kind: support, line: 1172}
+  - {old: Bidding III, new: Master's Will, kind: support, line: 1184}
+  - {old: Blind I, new: Surprise Attack, kind: support, line: 1188}
+  - {old: Blind II, new: Blinding Potency, kind: support, line: 1189}
+  - {old: Brutality III, new: Pure Brutality, kind: support, line: 1200}
+  - {old: Crescendo III, new: Ancestral Crescendo, kind: support, line: 1223}
+  - {old: Elemental Armament III, new: Elemental Conflux, kind: support, line: 1233}
+  - {old: Empowered Sparks I, new: Charged Sparks, kind: support, line: 1236}
+  - {old: Empowered Sparks II, new: Polar Sparks, kind: support, line: 1237,
+     note: "not in PoB's 0.5 gems.json: the tool adds it by hand (builder/data/tool_gems.json)"}
+  - {old: Eternal Flame III, new: Inferno, kind: support, line: 1243}
+  - {old: Fresh Clip I, new: Fresh Clip, kind: support, line: 1255}
+  - {old: Fresh Clip II, new: Rapid Clip, kind: support, line: 1256}
+  - {old: Inhibitor, new: Charge Inhibitor, kind: support, line: 1277}
+  - {old: Jagged Ground II, new: Tectonic Ground, kind: support, line: 1280}
+  - {old: Nova Projectiles II, new: Burst Nova, kind: support, line: 1291}
+  - {old: Overcharge, new: Overamplification, kind: support, line: 1293}
+  - {old: Pin I, new: Pin, kind: support, line: 1299, note: "Pin II and Pin III 'Can no longer be obtained' (lines 1300-1301): GEM1's removals, not renames"}
+  - {old: Profanity II, new: Pervasive Profanity, kind: support, line: 1309}
+  - {old: Projectile Acceleration II, new: Phasing, kind: support, line: 1311}
+  - {old: Projectile Deceleration I, new: Heavy Projectiles I, kind: support, line: 1313}
+  - {old: Projectile Deceleration II, new: Heavy Projectiles II, kind: support, line: 1314}
+  - {old: Rapid Attacks III, new: Frantic Rapid Attacks, kind: support, line: 1321,
+     note: "line 1320 says 'Rapid Attacks III: Can no longer be obtained.' and 1321 renames it (PATCH1 IMPACT question 7: UNCLEAR; RESEARCH101)"}
+  - {old: Refraction III, new: Subjugation, kind: support, line: 1325}
+  - {old: Remnant Potency II, new: Remnant Resonance, kind: support, line: 1328, note: "the note writes 'Remnant Resonance Support'"}
+  - {old: Stun III, new: Relentless Stun, kind: support, line: 1352}
+  - {old: Swift Affliction III, new: Acute Affliction, kind: support, line: 1356}
+  - {old: Thrill of the Kill, new: Thrill of the Kill I, kind: support, line: 1360}
+  - {old: Upheaval II, new: Seismic Upheaval, kind: support, line: 1365}
+  # Uniques
+  - {old: Aerisvane's Wings, new: Pledge of Absolution, kind: unique, line: 191, also: [1885]}
+  - {old: Infernoclasp, new: Molten Tenet, kind: unique, line: 270, note: "and can once again be obtained"}
+  - {old: Kingsguard, new: The Biting Gale, kind: unique, line: 278}
+  - {old: The Dancing Mirage, new: Vow of Noama, kind: unique, line: 337, also: [1886]}
+  - {old: Keeper's Oblation, new: Benevolence, kind: unique_preview, line: 1881}
+  - {old: Dead Ringer, new: Graveturn Bell, kind: unique_preview, line: 1882}
+  - {old: Rod of Enervation, new: Sable Edge, kind: unique_preview, line: 1883}
+  - {old: Feast of Entropy, new: Vile Communion, kind: unique_preview, line: 1884}
+  - {old: Runeforged Lace Hood, new: Runemastered Lace Hood, kind: upgrade_base, line: 540, note: "Radiant Grief's Runeforged upgrade"}
+  # Runes, bases, other
+  - {old: Legacy of a Worthy Foe, new: Legacy of Eyes of the Runefather, kind: rune, line: 1409, note: "0.5 runes.json writes 'Legacy of A Worthy Foe'"}
+  - {old: Rune of Acrobatics, new: Rune of Liberation, kind: rune, line: 1411}
+  - {old: Sword Spear, new: Bladed Spear, kind: base_type, line: 1555}
+  - {old: Reforging Bench, new: Forgemaster's Bench, kind: other, line: 1654}
+merged:
+  - {old: [Armour Break I, Armour Break II, Armour Break III], into: Break Endurance, kind: support, line: 1174,
+     note: "'Can no longer be obtained. Existing gems now grant the same benefit as Break Endurance, and now have the same family as Break Endurance.'"}
