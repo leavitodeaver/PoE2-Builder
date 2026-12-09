@@ -387,9 +387,12 @@
     Rune set), and PoB's CalcOffence 6174-6180 gives such a skill TotalDot = TotalDotInstance whatever its Speed (only
     DotCanStack skills multiply by Speed x Duration, 6128-6139). So a Bitter Dead scored on its Rune set kept its whole
     DoT with 0 casts a second (no Corpse on a lone boss: corpse_model; COVP1's probe POE2T12504 read 121.75 DoT DPS from
-    that set). models.bitter_rune_dot_mods: a MORE of (up - 1) x 100 on the Rune set only, up = models.bitter_rune_up
-    (MECHD18's rune share for its Slow: min(1, runes a second x 10 s) x the boss's stay, MECHD21). No Corpse: x0.
-    Real PoB: PENDING (the probe that the score takes that set's TotalDot).
+    that set; probe POE2T16208 9 Dec: CombinedDPS 121.75 = TotalDot, Speed 0, on the default lone boss). models.
+    bitter_rune_dot_mods: "N% more Damage over Time" on Bitter Dead at (up - 1) x 100, up = models.bitter_rune_up
+    (MECHD18's rune share for its Slow: min(1, runes a second x 10 s) x the boss's stay, MECHD21). No Corpse: x0. Not a
+    stat-set line: PoB's dotCfg carries no skillCond, so the bridge's BridgeStatSet condition never reaches damage over
+    time (POE2T16208: the Rune-set line left 121.75 whole). Bitter Dead's other sets deal hits; an ailment its hits make
+    would be cut too (an UNDERCOUNT there, said).
   sources: ["builder/search/models.py (bitter_rune_up, bitter_rune_dot_mods)", "builder/search/assumptions.py (bitter_rune_slow)",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (6128-6180)"]
   status: proposed

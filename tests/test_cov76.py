@@ -139,7 +139,8 @@ def test_vine_arrow_and_toxic_growth_make_one_object_a_projectile():
 def test_bitter_dead_rune_dot_goes_with_its_uptime():
     """COV76-V9: PoB keeps a non-stacking DoT whole at any cast rate; the Rune set goes x the rune's share."""
     mods, notes = models.bitter_rune_dot_mods(0.0)
-    assert mods[0]["scale"] == pytest.approx(-100.0) and mods[0]["statSets"] == ["Rune"] and notes[0]["value"] == "x0.00"
+    assert mods[0]["scale"] == pytest.approx(-100.0) and mods[0]["line"] == "1% more Damage over Time"
+    assert "statSets" not in mods[0] and notes[0]["value"] == "x0.00"  # (POE2T16208: a set line misses DoT)
     mods, _ = models.bitter_rune_dot_mods(0.25)
     assert mods[0]["scale"] == pytest.approx(-75.0) and mods[0].get("skill") == "Bitter Dead"
     assert models.bitter_rune_dot_mods(1.0)[0] == []

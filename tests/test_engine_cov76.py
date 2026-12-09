@@ -48,7 +48,7 @@ def test_bitter_dead_rune_dot_goes_with_its_uptime(engine):
     print("PROBE", note, stats, sets)
     assert note["entry"] == "model-cov76-bitter-rune-dot-uptime"
     if note["value"] == "x0.00":  # (no Corpse: the Rune set's DoT is cut to 0)
-        assert all(number_or_zero(t) < 1e-6 for label, t, _ in sets if label == "Rune")
+        assert number_or_zero(stats.get("TotalDot")) < 1e-6  # (POE2T16208 before the fix: 121.75)
 
 
 def number_or_zero(value):

@@ -27454,8 +27454,12 @@ def bitter_rune_up(per_use: float, uses: float, corpses: float, users: int,
 # gives such a skill its whole TotalDotInstance whatever its use rate (CalcOffence 6174-6180: only DotCanStack skills
 # multiply by Speed x Duration, 6128-6139), so a Bitter Dead scored on its Rune set with no Corpse (a lone boss: 0 casts a
 # second from corpse_model) kept its full DoT. The rune hurts the boss only while it stands in one: the same share of
-# the fight as its Slow (bitter_rune_up), so the Rune set's damage goes x that share (a MORE of (up - 1) x 100 on that
-# set only, the bridge's BridgeStatSet condition). MEDIUM-LOW, as the Slow's reading.
+# the fight as its Slow (bitter_rune_up), so its damage over time goes x that share: "N% more Damage over Time" on Bitter
+# Dead (ModParser 741: Damage with ModFlag.Dot), not a stat-set line: PoB's dotCfg (CalcOffence 6040-6048) carries no
+# skillCond, so the bridge's BridgeStatSet<label> condition never reaches damage over time (probe POE2T16208: the Rune
+# set's 121.75 TotalDot stayed whole under a Rune-set line). Bitter Dead's other sets deal hits, so only the Rune is
+# cut; an ailment its own hits inflict (ModFlag.Dot too) would be cut with it (an UNDERCOUNT there, said). MEDIUM-LOW,
+# as the Slow's reading.
 BITTER_DOT_ENTRY = "model-cov76-bitter-rune-dot-uptime"
 BITTER_RUNE_SET = "Rune"
 
@@ -27471,8 +27475,7 @@ def bitter_rune_dot_mods(up: float, how: str = "") -> tuple[list[dict], list[dic
             "play": "Recast Bitter Dead on Corpses near the boss as its rune runs out (10 s); with no Corpse it adds nothing."}
     if up >= 1.0:
         return [], [note]
-    return [line("1% more Damage", (up - 1.0) * 100.0, skill=BITTER_DEAD, sets=[BITTER_RUNE_SET],
-                 tag=BITTER_DOT_ENTRY)], [note]
+    return [line("1% more Damage over Time", (up - 1.0) * 100.0, skill=BITTER_DEAD, tag=BITTER_DOT_ENTRY)], [note]
 
 
 def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,
