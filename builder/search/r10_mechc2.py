@@ -111,6 +111,16 @@ COOLDOWN_REMOVED_10 = ("Flameblast", "Eye of Winter", "Snap", "Lightning Conduit
 COOLDOWN_REMOVED_TAG = "R10CooldownRemoved"
 
 
+# (AUDIT66 A66-20) Their other 1.0 lines, NOT in this change: the train takes it only together with them (the manager's
+# TRAIN binding, 8 Dec 20:47). Without them the three below score 0.5's cast time and damage with no cooldown (OVER).
+COOLDOWN_REMOVED_OTHERS = {
+    "Eye of Winter": "Its 1.0 damage and shard rate (1.0.0 line 935) are MECHBB1's row, applied beside this one",
+    "Lightning Conduit": "Its 1.0 2.4 s cast and lower damage (1.0.0 line 940) are MECHBC1's row, applied beside this one",
+    "Snap": "Its 1.0 0.75 s cast and the lost 50% more against Unique enemies (1.0.0 line 944) are MECHBC1's row, "
+            "applied beside this one",
+    "Flameblast": "No other 1.0 base change in the notes (checked: 1.0.0.md lines 656, 930)"}
+
+
 def cooldown_removed_mods(main: str | None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the main skill's cooldown set to 0 under 1.0 when it is one of COOLDOWN_REMOVED_10."""
     if not rules10.on() or main not in COOLDOWN_REMOVED_10:
@@ -120,7 +130,8 @@ def cooldown_removed_mods(main: str | None) -> tuple[list[dict], list[dict]]:
         "label": f"{main}: no cooldown in 1.0", "value": "its speed is its cast rate",
         "basis": ("1.0.0 line 930: Flameblast, Eye of Winter, Snap and Lightning Conduit had their cooldown removed; "
                   "our 0.5 data still holds one, so it is set to 0 for the main skill (as a side skill each keeps its "
-                  "0.5 cadence, the lower reading). Its other 1.0 changes (cast time, damage) are read elsewhere"),
+                  "0.5 cadence, the lower reading). "
+                  + COOLDOWN_REMOVED_OTHERS.get(main, "")),
         "confidence": "HIGH (the patch note)"}]
 
 

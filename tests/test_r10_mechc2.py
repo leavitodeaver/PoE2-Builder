@@ -121,6 +121,9 @@ def test_the_four_skills_lose_their_cooldown_as_the_main_skill_in_1_0(rules10):
         mods, notes = r10_mechc2.cooldown_removed_mods(name)
         assert mods[0]["name"] == "CooldownRecovery" and mods[0]["type"] == "OVERRIDE" and mods[0]["value"] == 0
         assert mods[0]["skill"] == name and "1.0.0 line 930" in notes[0]["basis"]
+        assert "read elsewhere" not in notes[0]["basis"] and r10_mechc2.COOLDOWN_REMOVED_OTHERS[name] in notes[0]["basis"]
+    # (AUDIT66 A66-20) the note names where each one's other 1.0 lines live
+    assert "MECHBC1" in r10_mechc2.cooldown_removed_mods("Snap")[1][0]["basis"]
     assert r10_mechc2.cooldown_removed_mods("Spark") == ([], [])
     assert r10_mechc2.cooldown_removed_mods(None) == ([], [])
 
