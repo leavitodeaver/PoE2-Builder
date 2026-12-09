@@ -102,7 +102,7 @@ def test_925_galvanic_rounds_damage_by_level(rules10):
     assert ratio(20) == pytest.approx(190 / 36, abs=1e-4)  # (raw_mod keeps 2 places of the percent)
     assert ratio(1) == pytest.approx(3.0, abs=1e-4)
     assert 3.0 < ratio(10) < 190 / 36
-    assert ratio(20, "Pulse") == pytest.approx(1.0)  # (no 1.0 line for its Pulse)
+    assert ratio(20, "Pulse") == pytest.approx(0.0)  # (R101-83: 1.0's Galvanic Rounds has no pulse)
     # the 1.0 name isn't keyed (PoB 0.5's "Galvanic Shards" is 1.0's Shockburst Shards: the names swap)
     assert models.gem_damage_1_0(models.Skill("Galvanic Shards", group=2, attack=True, gem_level=20)) == ([], [])
 

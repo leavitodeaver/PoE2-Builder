@@ -43712,9 +43712,12 @@ GEM_DAMAGE_LEVELS_1_0["Gas Grenade"] = {"Poison Cloud": ((5, 232 / 218), (20, 77
 # 925 (R10 MECHBB4): Galvanic Rounds (PoB 0.5's "Shockburst Rounds", ShockburstRoundsPlayer: the 0.5 / 1.0 names swap
 # with the Shards, so it is keyed by PoB's 0.5 name only, POB_DATA_05) "Now deals 30-190% Attack Damage at gem levels 1-20
 # (previously 10-36%)": PoB's Projectile set reads 0.10 at 1 to 0.36 at 20 (act_str.lua): x3.0 at 1, x5.278 at 20,
-# linear between (LOW between). Its Pulse set (30-109%, on an enemy with a Lightning Ailment): no 1.0 line, x1 (kept:
-# RE-CHECK at 1.0 whether 1.0's Galvanic Rounds still pulses). Its Shock and beams: galvanic_rounds_1_0.
-GEM_DAMAGE_LEVELS_1_0["Shockburst Rounds"] = {"Projectile": ((1, 30 / 10), (20, 190 / 36)), "Pulse": ((20, 1.0),)}
+# linear between (LOW between). Its Pulse set (30-109%, on an enemy with a Lightning Ailment): GONE under 1.0
+# (RESEARCH101 R101-83, MEDIUM, RE-CHECK at 1.0: the pulse moved to the renamed Shockburst Shards, line 916; the names
+# swap with the mechanics): x0 when the Pulse set is the one scored (a group Damage MORE -100 then; the Projectile set,
+# scored, takes its own ratio). Row (the note's): 'beams + the old pulse' (63-109%, 1.8 m), an OVERCOUNT reading.
+# Its Shock and beams: galvanic_rounds_1_0.
+GEM_DAMAGE_LEVELS_1_0["Shockburst Rounds"] = {"Projectile": ((1, 30 / 10), (20, 190 / 36)), "Pulse": ((20, 0.0),)}
 GEM_DAMAGE_LINE_1_0["Shockburst Rounds"] = 925
 
 
@@ -43875,8 +43878,9 @@ def galvanic_rounds_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
                   "Chaining Lightning beams: one a bolt hit, from the enemy hit, chaining to up to 2 others (RESEARCH101 "
                   "R101-57, best judgment, MEDIUM, RE-CHECK at 1.0): no extra hit on a lone boss (counted: none); they "
                   "set Stormblast Bolts off (stormblast_1_0). Rows: each beam also strikes the boss (+1 boss hit a "
-                  "bolt: the Projectile set's DPS again); 3 Stormblast Bolts set off a hit. Its Pulse set: 0.5's, kept "
-                  "(no 1.0 line; RE-CHECK at 1.0)")}]
+                  "bolt: the Projectile set's DPS again); 3 Stormblast Bolts set off a hit. Its 0.5 Pulse set: gone (RESEARCH101 "
+                  "R101-83, MEDIUM, RE-CHECK at 1.0: the pulse went to Shockburst Shards); row 'beams + the old "
+                  "pulse' (an overcount reading)")}]
 
 
 def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
