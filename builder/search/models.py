@@ -1258,9 +1258,10 @@ DODGE_ROLL_SECONDS = 0.75  # DodgeRollPlayer's cast time, 750 ms (game files); m
 # out, a Sanctum relic.) Distance scales with movement speed, in the same 0.75 s (MEDIUM: RESEARCH26 R26-44 (b),
 # poe2wiki and Mobalytics, 0.5.4e fits; RESEARCH 18w had community sources only). "X% faster
 # Dodge Roll" (dodge_roll_speed_+%, one unique) shortens the roll's 0.75 s (assumed: time / (1 + X%), LOW); it doesn't
-# change the distance. Cast on Dodge's alternate quality (cast_on_dodge_dodge_roll_distance_granted_+, +0.05 m a quality):
-# the builder now sets alternate qualities, and Cast on Dodge's Energy reads it (COVU5's 95ad4500; MECHB112 corrects this
-# note, 5 Dec); the roll distance here doesn't read it yet (a GAP, said).
+# change the distance. Cast on Dodge's alternate quality (cast_on_dodge_dodge_roll_distance_granted_+, Gemling
+# Legionnaire's Advanced Thaumaturgy: 0.5: +1 m at 20 quality, +0.05 m a quality; 1.0: +0.5 m at 20 quality, +0.025 m a
+# quality, 1.0.0 line 643, R10 GEM77): the builder now sets alternate qualities, and Cast on Dodge's Energy reads it
+# (COVU5's 95ad4500; MECHB112 corrects this note, 5 Dec); the roll distance here doesn't read it yet (a GAP, said).
 DODGE_DISTANCE = re.compile(r"^([+-]?\d+(?:\.\d+)?) metres? to Dodge Roll distance(?: (.+))?$", re.I)
 DODGE_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% (faster|slower) Dodge Roll$", re.I)
 FEWER_TO_BE_SURROUNDED = re.compile(r"^Require (\d+) fewer (?:enemies|targets) to be Surrounded$", re.I)
