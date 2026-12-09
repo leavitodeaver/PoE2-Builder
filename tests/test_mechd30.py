@@ -263,3 +263,19 @@ def test_riven_armour_lasts_its_5_s_times_skill_effect_duration():
     longer = _riven_cycle(2.0, 0.0, 12.0, 2.0, 7.5)
     assert longer[1] > base[1] and "7.5 s of Riven Armour" in longer[2]
     assert _riven_cycle(2.0, 0.0, 12.0, 2.0, 0.0)[:2] == base[:2]  # (none read: the base 5 s)
+
+
+def test_natures_archon_raises_toxic_growths_pustule_limit_while_up():
+    """(MECHD29's next step) "Plant Skills have +2 to Limit": Toxic Growth's Pustules held (and so bursting a fuse) rise
+    while Nature's Archon is up, a time mix at its uptime."""
+    rates = [{"speed": 0.3, "detonationTime": 15.0, "pustuleLimit": 5}]
+
+    def share(u):
+        mods, notes = models.pustule_cap(rates, "Toxic Growth", 0.0, 1.0, {"_archon_limit": (u, 2.0)})
+        return 1 + next(m["value"] for m in mods if m["name"] == "DPS") / 100, notes
+
+    none, _ = share(0.0)
+    half, notes = share(0.5)
+    full, _ = share(1.0)
+    assert none < half < full and half == pytest.approx((none + full) / 2, rel=1e-2)
+    assert "Nature's Archon's +2 Plant Limit" in notes[0]["basis"]

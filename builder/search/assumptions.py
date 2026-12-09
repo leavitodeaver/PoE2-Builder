@@ -6235,8 +6235,8 @@ def support_dots(build: Build, found: list[models.Skill], curses: list[models.Cu
 # no PoB line reads a plant Limit). So they move only the tool's own counts of plants standing: build.natures_archon_up
 # (the uptime, set here, read by Vine Arrow's plant model in the same round, Assumptions.vine_plant: its plants by the
 # boss min(Limit, plants/s x duration) as a time mix, (1 - u) x the plain count + u x min(Limit + 2, plants/s x 3 x
-# duration); MEDIUM, linear in the uptime). Not read (named): Toxic Growth's Pustule limit and the other plant models
-# (Thrashing Vines' MECH140, Entangle's fissures), which take neither a Limit nor a plant duration from a count of plants.
+# duration); MEDIUM, linear in the uptime). (MECHD30) Toxic Growth's Pustule Limit too (models.pustule_cap's _archon_limit).
+# Not read (named): Thrashing Vines' MECH140 and Entangle's fissures (see their notes).
 NATURES_ARCHON_LIMIT = 2.0  # "Plant Skills have +2 to Limit"
 NATURES_ARCHON_DURATION = 3.0  # "200% more Skill Effect Duration of Plant Skills": x3
 NATURES_ARCHON_MORE = 25.0
@@ -13514,6 +13514,9 @@ class Assumptions:
             from builder.search import bosses  # (MECHB44, R35-4: the boss's hit radius for Toxic Growth's spread)
             boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None)}
             radius = bosses.hit_radius(boss)[0]
+            if name == models.TOXIC_GROWTH:  # (MECHD30: Nature's Archon's +2 Plant Limit; its uptime a pass behind here)
+                boss = {**boss, "_archon_limit": (number(getattr(self.build, "natures_archon_up", 0.0)),
+                                                  NATURES_ARCHON_LIMIT)}
             more, why = models.pustule_cap(rates, name, poison, radius, boss)  # (MECHB70: the boss still there)
             mods, notes = mods + more, notes + why
         # (MECHB71, b11: an UNDERCOUNT) a counted Toxic Growth group PoB calculates at its Pustules set: its Explosion
@@ -13535,6 +13538,8 @@ class Assumptions:
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             from builder.search import bosses
             boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None)}
+            boss = {**boss, "_archon_limit": (number(getattr(self.build, "natures_archon_up", 0.0)),
+                                              NATURES_ARCHON_LIMIT)}  # (MECHD30: Nature's Archon's +2 Plant Limit)
             added, why = models.pustule_explosion_added(rates, explosion, bosses.hit_radius(boss)[0], boss, poison)
             if added > 0:
                 mods, notes = mods + [models.added_input("ToxicGrowthExplosion", added)], notes + why

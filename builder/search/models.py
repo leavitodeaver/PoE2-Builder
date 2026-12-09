@@ -41760,6 +41760,18 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
     limits = [number(r.get("pustuleLimit")) for r in rates if number(r.get("pustuleLimit")) > 0]
     limit = toxic_growth_limit(name, rates) if ground else 1.0  # (R10 MECHBB1: 1.0's 12, line 903)
     reach = pustules_on_boss(limit, radius) if ground else 1.0  # (MECHB44, R35-4: of the Limit, those reaching the boss)
+    # (MECHD30; MECHD29's next step) Nature's Archon's "Plant Skills have +2 to Limit" (Toxic Growth is a Plant skill with
+    # a Limit: MEDIUM) while it is up: `stats`' "_archon_limit" (its uptime u, the +N), the reach a time mix (1 - u) x
+    # the plain Limit's + u x the Limit + N's (linear in the uptime, as Vine Arrow's plants). Its 200% more Skill Effect
+    # Duration isn't read on the fuse (base_skill_detonation_time, not a duration: UNVERIFIED; a longer fuse would burst
+    # less often)
+    archon_u, archon_add = (stats or {}).get("_archon_limit") or (0.0, 0.0)
+    archon_how = ""
+    if ground and archon_u > 0 and archon_add > 0:
+        plain = reach
+        reach = (1 - archon_u) * plain + archon_u * pustules_on_boss(limit + archon_add, radius)
+        archon_how = (f"; Nature's Archon's +{archon_add:g} Plant Limit {archon_u:.0%} of the fight: {plain:.2f} -> "
+                      f"{reach:.2f} a fuse (MEDIUM; without it {plain:.2f})")
     share = min(1.0, reach / fuse / speed)
     still, still_how, still_rows = 1.0, "", ""
     if ground and stats is not None:  # (MECHB70: the reader rule, above)
@@ -41778,7 +41790,7 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
             "basis": f"PoB counts {speed:.2f} explosions/s; the game keeps {limit:g} Pustules at a time "
                      f"(Limit{'' if limits else ', base'}: a new one makes the oldest disappear), each bursting after "
                      f"its {fuse_text}, and of them {reach:.2f} burst on a {radius:g} m boss (a {TOXIC_SPREAD:g} m spread, "
-                     f"{TOXIC_BURST:g} m bursts: RESEARCH35 R35-4, MEDIUM-LOW): at most {reach / fuse:.3f}/s"
+                     f"{TOXIC_BURST:g} m bursts: RESEARCH35 R35-4, MEDIUM-LOW){archon_how}: at most {reach / fuse:.3f}/s"
                      + (f"; each bursts where it fell, a fuse later, on the boss only if it is still there: {still_how} "
                         f"(MECHD9's reader rule){still_rows}" if still_how else "")
                      + f". Rows: with "
