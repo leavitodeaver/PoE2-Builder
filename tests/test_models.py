@@ -6974,8 +6974,9 @@ def test_bonestorm_circle_drops_the_full_channel():
     assert mods == [] and notes[0]["value"] == "x1 (PoB's)" and "20 spikes" in notes[0]["basis"]
 
 
-def test_shapeshift_every_second_strike_feeds_empowered_lines():
+def test_shapeshift_every_second_strike_feeds_empowered_lines(monkeypatch):
     # (MECHB45, COV47's routing) half a Shapeshift Strike's uses boosted; boosted Attacks count as Empowered
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 reading; 1.0 adds the Ancestors' more, below)
     shred = Skill("Shred", group=1, attack=True, melee=True)
     texts = ["Every second Strike Skill you use while Shapeshifted is Ancestrally Boosted",
              "Empowered Attacks deal 40% increased Damage"]
@@ -6985,6 +6986,9 @@ def test_shapeshift_every_second_strike_feeds_empowered_lines():
     mods, _ = models.ancestral_boost_model(texts, {"Speed": 2.0, "ExertedAttackUptimeRatio": 30}, [shred], shred, types)
     assert [m["scale"] for m in mods] == [pytest.approx(8)]  # (the share above PoB's own 30% Empowered uptime)
     assert models.ancestral_boost_model(texts, {"Speed": 2.0}, [shred], shred, {"Attack", "Melee", "Strike"}) == ([], [])
+    monkeypatch.delenv("POE2_RULES")  # (MECHB118, 1.0.0 line 864: 2 Ancestors at 50% less on the 50% boosted)
+    mods, _ = models.ancestral_boost_model(texts, {"Speed": 2.0}, [shred], shred, types)
+    assert models.raw_mod("Damage", "MORE", 50.0, "Shred") in mods
 
 
 def test_bond_limit_mods_hand_pob_the_doubled_limit_under_the_left_out_tag():
