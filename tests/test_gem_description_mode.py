@@ -1577,8 +1577,9 @@ def test_accelerated_growth_toxic_growth_has_a_not_counted_boss_arena_row():
     assert row["value"] == f"{0.5 * 0.5 * 40:,.1f} DPS" and "not counted" in row["label"]
 
 
-def test_magma_spray_fires_once_per_charged_raised_block_and_takes_pobs_flat_entry_out():
+def test_magma_spray_fires_once_per_charged_raised_block_and_takes_pobs_flat_entry_out(monkeypatch):
     """GEM26: sprays a second = MECHC36's magma_barrier_rate x one spray; PoB's flat Full DPS entry out; never raised, 0."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: Magma Barrier's 0.5 8 s; 1.0's 4 s in test_r10_mechc2)
     from builder.search import conditions
     rate, how = conditions.magma_barrier_rate({"_raised_share": 1.0}, 0.5)
     assert rate == pytest.approx(1 / (8.0 + 2.0))

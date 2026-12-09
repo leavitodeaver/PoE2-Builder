@@ -265,3 +265,29 @@ def banner_limit_10() -> tuple[float, str] | None:
         import math
         return math.inf, "1.0: limited to 1 per type of Banner, no shared limit (1.0.0 line 1050)"
     return None
+
+
+# ---- Magma Barrier -------------------------------------------------------------------------------------------------------
+# 1.0.0 line 1059: "Magma Barrier: Now states that Modifiers to Cooldown Recovery Rate also apply to Imbuement Time, this
+# is a descriptional change only. The charge time is now a cooldown modifiable repeat interval. Now becomes fully Imbued
+# after 4 seconds (previously 8)." conditions.MAGMA_CHARGE_UP is 0.5's 8 s (igneous_shield_charge_up_time_ms 8000). Under
+# 1.0: 4 s. Cooldown Recovery Rate shortens it under BOTH rules ("descriptional change only": the game already did so in
+# 0.5): the skill's Cooldown Recovery multiplier from stats[MAGMA_CDR_KEY] when the evidence pass puts it there (FOR
+# MECH146: Conditions.evidence is theirs); until then 1 (not read: an UNDERCOUNT where the build has Cooldown Recovery).
+MAGMA_CHARGE_UP_10 = 4.0  # (1.0.0 line 1059)
+MAGMA_CDR_KEY = "_magma_cooldown_recovery"
+
+
+def magma_charge_up(stats: dict, old: float) -> tuple[float, str]:
+    """(Magma Barrier's seconds to full imbuement, a parenthetical how): 1.0's 4 s (0.5's `old`) / the skill's Cooldown
+    Recovery."""
+    base = MAGMA_CHARGE_UP_10 if rules10.on() else old
+    cdr = stats.get(MAGMA_CDR_KEY)
+    try:
+        cdr = float(cdr) if cdr is not None else None
+    except (TypeError, ValueError):
+        cdr = None
+    src = "; 1.0.0 line 1059" if rules10.on() else ""
+    if cdr and cdr > 0:
+        return base / cdr, f" ({base:g} s / its Cooldown Recovery x{cdr:.2f}{src})"
+    return base, f" ({base:g} s{src}; its Cooldown Recovery not read)"

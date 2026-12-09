@@ -1846,8 +1846,10 @@ def magma_barrier_rate(stats: dict, boss: float) -> tuple[float, str]:
     if blocks <= 0:
         return 0.0, ("0: Magma Barrier's lava is spent by a Block with your shield RAISED, and the build never raises "
                      "it (no channelled shield skill, no Raise Shield taps); before, every Block counted")
-    cycle = MAGMA_CHARGE_UP + 1 / blocks
-    return 1 / cycle, (f"one per {cycle:.1f} s: the lava's {MAGMA_CHARGE_UP:g} s charge-up, then the next of "
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1059, 4 s, Cooldown Recovery applies)
+    charge_up, charge_how = r10_mechc2.magma_charge_up(stats, MAGMA_CHARGE_UP)
+    cycle = charge_up + 1 / blocks
+    return 1 / cycle, (f"one per {cycle:.1f} s: the lava's {charge_up:g} s charge-up{charge_how}, then the next of "
                        f"{blocks:.2f} raised-shield Blocks/s (the boss's {boss:.2f} hits/s x the shield raised "
                        f"{raised:.0%} of the fight; MEDIUM)")
 

@@ -229,3 +229,17 @@ def test_banners_05_numbers_kept(rules05):
     assert r10_mechc2.glory_skill("War Banner", (200, {"attack hit": 20})) == (200, {"attack hit": 20})
     assert r10_mechc2.banner_seconds(9.8, 1.5, 9.8) == 9.8
     assert conditions.banner_limit([])[0] == 1
+
+
+def test_magma_barrier_imbues_in_4_s_and_cooldown_recovery_shortens_it_in_1_0(rules10):
+    """1.0.0 line 1059: fully Imbued after 4 s (was 8); Cooldown Recovery Rate applies."""
+    from builder.search import conditions
+    rate, how = conditions.magma_barrier_rate({"_raised_share": 1.0}, 0.5)
+    assert rate == pytest.approx(1 / (4.0 + 2.0)) and "4 s charge-up" in how and "1059" in how
+    rate, how = conditions.magma_barrier_rate({"_raised_share": 1.0, r10_mechc2.MAGMA_CDR_KEY: 2.0}, 0.5)
+    assert rate == pytest.approx(1 / (2.0 + 2.0)) and "Cooldown Recovery x2.00" in how
+
+
+def test_magma_barrier_05_charge_up_kept(rules05):
+    from builder.search import conditions
+    assert conditions.magma_barrier_rate({"_raised_share": 1.0}, 0.5)[0] == pytest.approx(1 / (8.0 + 2.0))
