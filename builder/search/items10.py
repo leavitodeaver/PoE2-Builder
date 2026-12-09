@@ -595,15 +595,13 @@ UNIQUE_TEXT_10 = {
     "Doedre's Tenure": ("400", [
         ("(15-25)% reduced Cast Speed", "Spells have +0.1 second to Total Cast Time")], []),
     # (AUDIT67 A67-28's ruling: unique TEXT is COV75's one place: Beetlebite 207, Candlemaker 234, Quatl's Molt 312,
-    # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); Killjoy's 442 and
-    # Lifesprig's 283 came back below (A67-32). Pragmatism 295 and Treefingers 527 are mine
+    # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); Lifesprig's 283
+    # came back below (A67-32; Killjoy's 442 went to COV75's entry, the manager 23:24). Pragmatism 295 and Treefingers 527 are mine
     # (the manager 22:05: COV75's overlay carries neither))
     "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
-    # (AUDIT67 A67-32, the manager 23:03: COV75's overlay has neither, so they're mine again; COV75 won't add them) the
-    # two ADDED lines only (Killjoy's value swaps 442-443 stay COV75's, A67-28). Lifesprig's line is read by
-    # models.OVERGROW_MANA from the build's Mana spend (5880f5a89)
-    "Killjoy": ("442", [], ["Gain (25-35) Life per enemy killed"]),
+    # (AUDIT67 A67-32; the manager 23:24: ONE entry per unique, so Killjoy's 442 is in COV75's Killjoy entry, not here)
+    # Lifesprig's line is read by models.OVERGROW_MANA from the build's Mana spend (5880f5a89)
     "Lifesprig": ("283", [], ["After spending 200 Mana your next plant skill will be Overgrown"]),
 }
 # The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
@@ -618,6 +616,13 @@ BASE_MOVES_10 = {
                    "Runemastered Vagabond Armour": "Runemastered Knight Armour"}, 45),
     "Killjoy": ({"Linen Wraps": "Buckled Wraps", "Runeforged Linen Wraps": "Runeforged Buckled Wraps",
                  "Runemastered Linen Wraps": "Buckled Wraps"}, 45),
+    # (line 459; the manager 23:24: mine) "Is now found on the Linen Belt base item type" (its other lines are COV75's
+    # text). Belts carry no level requirement in the data: None (no LevelReq line to change)
+    "Midnight Braid": ({"Rawhide Belt": "Linen Belt"}, None),
+}
+# A moved unique's old base implicit lines -> the new base's (0.5 text; BASE_IMPLICITS_10 then gives the 1.0 numbers)
+BASE_MOVE_IMPLICITS_10 = {
+    "Midnight Braid": [("(20-30)% increased Life Recovery from Flasks", "(20-30)% increased Mana Recovery from Flasks")],
 }
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
@@ -627,14 +632,32 @@ def unique_10(unique: dict) -> dict:
     from builder import rules10
 
     name = unique.get("name")
-    if not rules10.on() or not unique.get("raw") or (name not in UNIQUE_TEXT_10 and name not in BASE_MOVES_10):
+    if not rules10.on() or not unique.get("raw"):
         return unique
     _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
     table = dict(swaps)
     moves, level = BASE_MOVES_10.get(name, ({}, None))
+    # (the manager 23:24) the base's 1.0 implicit changes reach a unique on that base too (its "Implicits: N" lines): the
+    # moved base's own lines first (BASE_MOVE_IMPLICITS_10), then BASE_IMPLICITS_10's swaps for the (new) base and its
+    # type, in order (belts' "+1-2 Charm Slots" on every unique belt: best judgment, the note says "Implicit Modifiers on
+    # Belts"; RE-CHECK at 1.0)
+    base = moves.get(unique.get("base"), unique.get("base"))
+    implicit = list(BASE_MOVE_IMPLICITS_10.get(name, []))
+    for (key, kind), pairs in BASE_IMPLICITS_10.items():
+        if kind == unique.get("type") and key in ("*", base):
+            implicit += [(old, new) for old, new in pairs if old is not None]
+    if not table and not added and not moves and not implicit:
+        return unique
+    raw_lines = unique["raw"].split("\n")
+    start = next((k for k, line in enumerate(raw_lines) if line.startswith("Implicits:")), None)
+    count = int(raw_lines[start].split(":")[1]) if start is not None else 0
     out = []
-    for line in unique["raw"].split("\n"):
+    for k, line in enumerate(raw_lines):
         tags, text = _TAGS.match(line).groups()
+        if start is not None and start < k <= start + count and implicit:
+            for old, new in implicit:
+                text = new if text == old else text
+            line = tags + text
         if text in table:
             if table[text] is None:
                 continue
@@ -644,6 +667,8 @@ def unique_10(unique: dict) -> dict:
         elif level is not None and text.startswith("LevelReq: "):
             line = f"LevelReq: {level}"
         out.append(line)
+    if out == raw_lines and not added and unique.get("base") not in moves:
+        return unique
     moved = {**unique, "raw": "\n".join(out + list(added))}
     if unique.get("base") in moves:
         moved["base"] = moves[unique["base"]]

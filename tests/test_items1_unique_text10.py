@@ -64,17 +64,19 @@ def test_base_moves(monkeypatch, rules):
             assert set(moves) & texts, name
         else:
             assert not set(moves) & texts and set(moves.values()) & texts, name
-            assert f"LevelReq: {level}" in lines and set(moves.values()) <= bases, name
+            assert (level is None or f"LevelReq: {level}" in lines) and set(moves.values()) <= bases, name
             assert by[name]["base"] in moves.values(), name
     if rules == "1.0":
         assert "Ignore Strength requirements of main hand Weapon" in by["Treefingers"]["raw"]
         # (AUDIT67 A67-28) the five value swaps are COV75's: not done here
-        # (A67-32) Killjoy's added line 442 is back (its value swaps stay COV75's)
-        assert "Gain (25-35) Life per enemy killed" in by["Killjoy"]["raw"].split("\n")
-        assert "+(60-90) to maximum Life" not in by["Killjoy"]["raw"]
-        assert not {"Beetlebite", "Candlemaker", "Quatl's Molt", "Irongrasp"} & set(items10.UNIQUE_TEXT_10)
-        assert items10.UNIQUE_TEXT_10["Killjoy"][1] == []
+        # (the manager 23:24) ONE entry per unique: Killjoy's 442 lives in COV75's entry, not this table
+        assert not {"Beetlebite", "Candlemaker", "Quatl's Molt", "Irongrasp", "Killjoy"} & set(items10.UNIQUE_TEXT_10)
+        # (line 459) Midnight Braid on Linen Belt with the Linen Belt's 1.0 implicit and belts' 1-2 Charm Slots
+        braid = by["Midnight Braid"]["raw"].split("\n")
+        assert by["Midnight Braid"]["base"] == "Linen Belt" and "Linen Belt" in braid
+        assert "(30-40)% increased Mana Recovery from Flasks" in braid and "Has (1-2) Charm Slot" in braid
+        assert not any("Life Recovery from Flasks" in x or "(1-3) Charm" in x for x in braid)
         assert "After spending 200 Mana your next plant skill will be Overgrown" in by["Lifesprig"]["raw"].split("\n")
     else:
-        assert "Gain (25-35) Life per enemy killed" not in by["Killjoy"]["raw"]
+        assert by["Midnight Braid"]["base"] == "Rawhide Belt" and "Has (1-3) Charm Slot" in by["Midnight Braid"]["raw"]
         assert "Overgrown" not in by["Lifesprig"]["raw"]
