@@ -4857,6 +4857,16 @@ def _same_mod(a: dict, b: dict, rel: float = 1e-6) -> bool:
     return True
 
 
+def totem_cost_reader_here() -> bool:
+    """(MECHC103) Does the hand-mods block call recovery.totem_cost_10 (True), or does MECHBB4's mana_cap block (its
+    version takes `ratio`: the one call after TRAIN 172)? The Assumptions note at the call."""
+    import inspect
+
+    from builder.search import recovery
+
+    return "ratio" not in inspect.signature(recovery.totem_cost_10).parameters
+
+
 def stun_bar_stats(build: Build, found: list[models.Skill], main: models.Skill | None) -> dict:
     """(MECHC94) {models.STUN_BAR_STAT: the player's Stun Bar's average fill, models.STUN_BAR_HOW: how} when a skill's
     supports read it (models.STUN_BAR_READERS: Retaliate I / II); {} otherwise (recovery.stun_bar_of's note)."""
@@ -9120,10 +9130,15 @@ class Assumptions:
                 hand_mods = hand_mods + [models.line("Regenerate 1 Life per second", boar_regen, tag="RageLifeRegen10")]
             hand_notes = hand_notes + [{"label": "Life Regeneration per Rage held*", "value": f"{boar_regen:,.1f} Life/s",
                                         "basis": boar_how + " (1.0.0 line 384)", "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
-        # (MECHC103, R10, 1.0.0 line 868: Totem skill costs paid by the player each use; recovery.totem_cost_10) own names
-        totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
-            build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), name)
-        hand_mods, hand_notes = hand_mods + totem10_mods, hand_notes + totem10_rows
+        # (MECHC103, R10, 1.0.0 line 868: Totem skill costs paid by the player each use; recovery.totem_cost_10) own names.
+        # ONE call (the manager 09 Dec 09:28): MECHBB4's f40ffd5c4 (r10-mechb2, TRAIN 172) calls totem_cost_10 in
+        # mana_cap's block for every main (its own ratio for the totem mains mana_cap reads; this formula, ratio None, for
+        # the rest), and its totem_cost_10 takes `ratio`. So this call stands down whenever that version is on the tree
+        # (totem_cost_reader_here), and runs only where MECHBB4's block isn't: no double count after the merge.
+        if totem_cost_reader_here():
+            totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
+                build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), name)
+            hand_mods, hand_notes = hand_mods + totem10_mods, hand_notes + totem10_rows
         # (MECHC103, R10, 1.0.0 line 1228: Derange 1.0 is GEM77's PoB data patch alone; recovery.py's Derange note)
         # (MECHC103, R10, 1.0.0 line 828: the keystone Trarthan Ingenuity; flasks.trarthan_ingenuity) own names
         if any(flasks_mod.TRARTHAN.search(t) for t in texts):

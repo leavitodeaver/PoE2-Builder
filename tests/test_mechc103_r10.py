@@ -812,3 +812,17 @@ def test_biting_gale_deflects_the_hits_that_find_an_endurance_charge(monkeypatch
     assert recovery.biting_gale_deflect(["+80 to maximum Life"], (0.6, ""), {"x": 1.2}) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.biting_gale_deflect(texts, (0.6, ""), {"x": 1.2}) == ([], [])
+
+
+def test_one_totem_cost_call_after_mechbb4s_block_merges(monkeypatch):
+    """The manager 09 Dec 09:28: MECHBB4's f40ffd5c4 calls totem_cost_10 (with `ratio`) for every main; the hand-mods
+    call here stands down when that version is on the tree, and runs on this branch alone."""
+    from builder.search import assumptions
+
+    assert assumptions.totem_cost_reader_here() is True  # (this branch: no `ratio`)
+
+    def mechbb4_version(stats, main, ratio=None):
+        return [], []
+
+    monkeypatch.setattr(recovery, "totem_cost_10", mechbb4_version)
+    assert assumptions.totem_cost_reader_here() is False
