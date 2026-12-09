@@ -5458,9 +5458,10 @@ def test_toll_of_agony_retaliates_against_the_bosss_non_melee_hits_at_200_tribut
     assert models.thorns_model(hit, line, unread, None)[0] == 0.0
 
 
-def test_cadiro_diamond_arrows_crit_one_arrow_in_six_and_the_other_kinds_add_nothing_on_a_boss():
+def test_cadiro_diamond_arrows_crit_one_arrow_in_six_and_the_other_kinds_add_nothing_on_a_boss(monkeypatch):
     """(MECHB22; COV20) PoB doesn't read Cadiro's Gambit's line: its Diamond Arrows (1 in 6, always a Critical Hit) count
     as the crit average on that share; Crescendo / Splinter / Covetous add nothing on a lone boss, Blunt is named."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's always-crit Diamond Arrows; 1.0.0 line 388 makes them Lucky)
     line = "Each Arrow fired is a Crescendo, Splinter, Reversing, Diamond, Covetous, or Blunt Arrow"
     bow = Skill("Lightning Arrow", group=1, attack=True)
     stats = {"MainHand.PhysicalHitAverage": 60.0, "MainHand.LightningHitAverage": 40.0,

@@ -28,3 +28,27 @@ def test_mirror_of_refraction_makes_no_copies_in_1_0(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     old, _ = models.mirror_of_refraction_model(skills, spark, stats, {"enemyDistance": 50})
     assert old and old[0]["value"] > 0
+
+
+CADIRO = "Each Arrow fired is a Crescendo, Splinter, Reversing, Diamond, Covetous, or Blunt Arrow"
+
+
+def test_cadiro_diamond_arrows_crit_chance_is_lucky_in_1_0(monkeypatch):
+    """1.0.0 line 388: 'Critical Hit Chance with Diamond Arrows is Lucky' (previously every Diamond hit crit): a Diamond
+    arrow crits at 1 - (1 - c)^2; 0.5 keeps always-crit."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    bow = Skill("Lightning Arrow", group=1, attack=True)
+    stats = {"MainHand.PhysicalHitAverage": 60.0, "MainHand.LightningHitAverage": 40.0,
+             "MainHand.PhysicalCritAverage": 120.0, "MainHand.LightningCritAverage": 80.0, "CritChance": 20.0}
+    mods, notes = models.cadiro_model([CADIRO], stats, bow, {"Attack", "Projectile"}, {"Bow"})
+    average = 100 * 0.8 + 200 * 0.2
+    lucky = 1 - 0.8 ** 2
+    factor = 5 / 6 + (1 / 6) * (100 * (1 - lucky) + 200 * lucky) / average
+    assert [m["scale"] for m in mods] == [pytest.approx(100 * (factor - 1), abs=0.01)]
+    assert "Lucky" in notes[0]["label"] and "1.0.0 line 388" in notes[0]["basis"]
+    # no crit chance: a Lucky 0% is still 0%: nothing
+    none_mods, none_notes = models.cadiro_model([CADIRO], {**stats, "CritChance": 0.0}, bow, {"Attack", "Projectile"}, {"Bow"})
+    assert none_mods == [] and none_notes[0]["value"] == 0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = models.cadiro_model([CADIRO], stats, bow, {"Attack", "Projectile"}, {"Bow"})[0][0]["scale"]
+    assert old == pytest.approx(100 * (5 / 6 + (1 / 6) * 200 / average - 1), abs=0.01) and old > mods[0]["scale"]

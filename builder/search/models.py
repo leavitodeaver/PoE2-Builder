@@ -32954,6 +32954,13 @@ def mirror_return_model(main: Skill | None, return_more: float, mirror_more: flo
 #     / MECH-D's; named in the note as an undercount).
 #   - UniqueArrowModifierRarity, Covetous: item rarity on kill, no damage.
 #   - UniqueArrowModifierPierceReturn, Reversing: return_model.
+#   (R10 MECHBC1; PATCH1 row 388, an OVERCOUNT) 1.0 (1.0.0 line 388): "Critical Hit Chance with Diamond Arrows is Lucky
+#   with 60% increased Critical Damage Bonus (previously All Hits with Diamond Arrows are Critical Hits ...)". Under
+#   rules10.on() a Diamond arrow crits at 1 - (1 - c)^2 (Lucky: the better of two rolls; c = PoB's crit chance for the
+#   main skill), so its hit averages crit x c' + hit x (1 - c'); the 60% increased Critical Damage Bonus stays unadded
+#   (as before: a lower bound). 0.5 (POE2_RULES=0.5): every Diamond hit crits. Whether 1.0 keeps the "Each Arrow fired is
+#   a ..." line's wording (CADIRO_ARROWS) is UNVERIFIED until the 1.0 Mods export; the notes (lines 387-388) change only
+#   the Crescendo and Diamond lines.
 CADIRO_DIAMOND_SHARE = 1 / 6
 CADIRO_FIELDS = [*(f"MainHand.{t}HitAverage" for t in DAMAGE_TYPES), *(f"MainHand.{t}CritAverage" for t in DAMAGE_TYPES),
                  "MainHand.CritChance"]
@@ -32983,14 +32990,28 @@ def cadiro_model(texts: list[str], stats: dict, main: Skill | None, main_types: 
         return [], [{"label": "Cadiro's Gambit's arrow kinds", "value": 0, "confidence": "LOW",
                      "basis": "PoB gave no crit average above the average hit for the main skill, so the Diamond "
                               f"Arrows add nothing here; {others}"}]
-    factor = 1 - CADIRO_DIAMOND_SHARE + CADIRO_DIAMOND_SHARE * crit / average
+    if rules10.on():  # (R10 MECHBC1; 1.0.0 line 388: Lucky crit chance, see CADIRO_LUCKY_10)
+        lucky = 1 - (1 - chance) ** 2
+        factor = 1 - CADIRO_DIAMOND_SHARE + CADIRO_DIAMOND_SHARE * (hit * (1 - lucky) + crit * lucky) / average
+        if factor <= 1:
+            return [], [{"label": "Cadiro's Gambit's arrow kinds", "value": 0, "confidence": "LOW",
+                         "basis": f"no crit chance on the main skill, so a Diamond Arrow's Lucky crit chance adds "
+                                  f"nothing (1.0); {others}"}]
+        label, how = ("Cadiro's Gambit: Diamond Arrows' crit chance is Lucky*",
+                      f"whose Critical Hit chance is Lucky in 1.0 (1.0.0 line 388; previously every hit crit): "
+                      f"{chance:.0%} -> 1 - (1 - c)^2 = {lucky:.0%}, so its hit averages {crit:.4g} (PoB's crit "
+                      f"average) at {lucky:.0%} and {hit:.4g} otherwise, against the average {average:.4g}")
+    else:
+        factor = 1 - CADIRO_DIAMOND_SHARE + CADIRO_DIAMOND_SHARE * crit / average
+        label, how = ("Cadiro's Gambit: Diamond Arrows always Critically Hit*",
+                      f"which always Critically Hits (0.5): its hit {crit:.4g} (PoB's crit average) against the average "
+                      f"{average:.4g} at {chance:.0%} crit chance")
     more = 100.0 * (factor - 1) / (1 + max(returned, 0.0) / 100)
     return [line("1% more Damage", more, skill=main.name)], [{
-        "label": "Cadiro's Gambit: Diamond Arrows always Critically Hit*", "value": round(more, 1),
+        "label": label, "value": round(more, 1),
         "confidence": "LOW",
-        "basis": f"1 arrow in 6 is a Diamond Arrow (the six kinds assumed equally likely, UNVERIFIED), which always "
-                 f"Critically Hits: its hit {crit:.4g} (PoB's crit average) against the average {average:.4g} at "
-                 f"{chance:.0%} crit chance, x{factor:.3f}"
+        "basis": f"1 arrow in 6 is a Diamond Arrow (the six kinds assumed equally likely, UNVERIFIED), "
+                 f"{how}, x{factor:.3f}"
                  + (f" (added to the Reversing Arrows' +{returned:.3g}%, not multiplied: {more:.3g}%)" if returned > 0 else "")
                  + f"; its 60% increased Critical Damage Bonus isn't added (a lower "
                  f"bound) and on-crit effects aren't raised; PoB doesn't read the line at all. {others}"}]
