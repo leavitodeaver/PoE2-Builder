@@ -73,10 +73,24 @@ def caster_level_10(mod: dict) -> list[dict]:
 # 1.0.0 line 1435: "The Physical and Elemental Added Damage Explicit Modifiers on Two-hand Weapons have also been
 # reduced by roughly 9%." PoB's rows: LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand<n> (spawn tags crossbow,
 # warstaff, two-hand sword / axe / mace, talisman; Physical: two_hand_weapon). Every number x TWO_HAND_ADDED_10 (the
-# notes' "roughly": MEDIUM; the 11 Dec export replaces it), rounded, at least 1. Bows roll the one-hand rows in PoB's data
+# notes' "roughly": LOW, as the commit says (AUDIT67 A67-22); the 11 Dec export replaces it), rounded, at least 1. Bows roll the one-hand rows in PoB's data
 # (LocalAddedPhysicalDamage: bow, one_hand_weapon), so they stay as they are (UNVERIFIED whether 1.0 cuts a bow's rows:
 # the note says "Two-hand Weapons"; its 1.3x line names Quarterstaves, Two-hand Maces and Crossbows). Chaos isn't named.
 TWO_HAND_ADDED_10 = 0.91
+# (AUDIT67 A67-22) The 1.0 export brings these rows already cut, so the cut would apply twice: _added_10 cuts only a row
+# that still reads as 0.5's (TWO_HAND_05: the 0.5 data's top Physical row, a fingerprint read from the same pool), and the
+# constant goes with DROP_AT_EXPORT_10 below
+TWO_HAND_05 = ("LocalAddedPhysicalDamageTwoHand9", "Adds (37-55) to (63-94) Physical Damage")
+_TWO_HAND_CUT = True  # (mods_10 sets it from the pool it reads: False once the data's rows are 1.0's)
+# The 1.0 stand-ins to drop (or re-check) when the 1.0 game files land (11 Dec): each was written against 0.5's data.
+# Those that SCALE a 0.5 number (applied twice on 1.0 data) come first; the rest set absolute values or match 0.5 text,
+# so on 1.0 data they do nothing or name a row that's gone (their tests then say so)
+DROP_AT_EXPORT_10 = (
+    "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)", "stonefist.HANDWRAPS_10_SCALE (scales the 0.5 tiers)",
+    "items10.MORE_SPELL_SHARE_10 (an assumption row, until the 1.0 values)", "items10.CASTER_LEVEL_CAPS",
+    "items10.BASE_OVERRIDES_10", "items10.UNIQUE_TEXT_10", "items10.BASE_MOVES_10", "alloys.REMOVED_10 / REPLACED_10",
+    "cultivated.OUTCOMES_REMOVED_10 / OUTCOMES_ADDED_10 / OUTCOME_RANGES_10 / LINES_KEPT_10 / ONE_MODIFIER_10",
+)
 _TWO_HAND_ADDED = re.compile(r"^LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand\d+_*$")
 
 
@@ -86,7 +100,7 @@ def two_hand_added(mod_id: str) -> bool:
 
 def scale_added_10(mod_id: str, line: str) -> str:
     """A two-hand added-damage row's line under 1.0 (numbers x TWO_HAND_ADDED_10); any other line, and 0.5, as it is."""
-    if not rules10.on() or not two_hand_added(mod_id) or not line.startswith("Adds "):
+    if not rules10.on() or not _TWO_HAND_CUT or not two_hand_added(mod_id) or not line.startswith("Adds "):
         return line
     return re.sub(r"\d+", lambda m: str(max(1, round(int(m.group(0)) * TWO_HAND_ADDED_10))), line)
 
@@ -97,11 +111,20 @@ def _added_10(mod: dict) -> dict:
     return {k: (scale_added_10(mod["id"], v) if k.isdigit() else v) for k, v in mod.items()}
 
 
+def two_hand_rows_are_05(mods: list[dict]) -> bool:
+    """Whether the pool's TWO_HAND_05 row still reads as 0.5's (True when the row isn't there: nothing to judge by)."""
+    row = next((m for m in mods if m.get("id") == TWO_HAND_05[0]), None)
+    return row is None or row.get("1") == TWO_HAND_05[1]
+
+
 def mods_10(mods: list[dict]) -> list[dict]:
     """The affix rows under the 1.0 rules (rules10.on()); 0.5: as they are."""
+    global _TWO_HAND_CUT
     if not rules10.on():
         return mods
-    return [_added_10(row) for mod in mods for row in caster_level_10(mod)]
+    if any(m.get("id") == TWO_HAND_05[0] for m in mods):
+        _TWO_HAND_CUT = two_hand_rows_are_05(mods)  # (the Aldur conversion's scale_added_10 reads the same verdict)
+    return [_added_10(row) if _TWO_HAND_CUT else row for mod in mods for row in caster_level_10(mod)]
 
 
 # The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest

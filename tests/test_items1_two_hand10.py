@@ -28,3 +28,21 @@ def test_pool_rows(monkeypatch):
     old = {m["id"]: m["1"] for m in mods if items10.two_hand_added(m["id"])}
     new = {m["id"]: m["1"] for m in items10.mods_10(mods) if items10.two_hand_added(m["id"])}
     assert len(old) >= 36 and old.keys() == new.keys() and all(old[k] != new[k] for k in old if "(" in old[k])
+
+
+def test_the_cut_stops_once_the_rows_read_as_10(monkeypatch):
+    """(AUDIT67 A67-22) data whose fingerprint row isn't 0.5's (the 1.0 export, already cut) isn't cut again."""
+    from builder.search import items10
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    row = {"id": "LocalAddedFireDamageTwoHand5", "type": "Prefix", "1": "Adds (20-30) to (40-50) Fire Damage"}
+    old = {"id": items10.TWO_HAND_05[0], "type": "Prefix", "1": items10.TWO_HAND_05[1]}
+    new = {**old, "1": "Adds (34-50) to (57-86) Physical Damage"}
+    try:
+        assert items10.mods_10([old, row])[1]["1"] != row["1"]
+        assert items10.mods_10([new, row])[1]["1"] == row["1"]
+        assert items10.scale_added_10(row["id"], row["1"]) == row["1"]
+    finally:
+        items10.mods_10([old])
+    assert items10._TWO_HAND_CUT is True
+    assert "items10.TWO_HAND_ADDED_10 (guarded: TWO_HAND_05)" in items10.DROP_AT_EXPORT_10
