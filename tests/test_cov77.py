@@ -380,3 +380,22 @@ def test_spectre_minimum_distance_says_it_reads_high_on_short_moves():
     notes = models.spectre_min_distance_mods([rat], boss="The Aberration")[1]
     moves, metres, _ = models.bosses.relocations({"_boss": "The Aberration"})
     assert (metres < 4.0) == any("reads HIGH" in r for r in notes[0]["rows"])
+
+
+def _new_sources(kind: str):
+    got = []
+    data = coverage.ROOT / "data" / "game-26650308" / "tables"
+    coverage.new_source_records(data, None, lambda *row, **k: got.append(row) if k.get("new_source") == kind else None)
+    return got
+
+
+def test_blind_spot_sources_are_ranked_quest_rewards_tribute_notables_and_lich_options():
+    """COV77's blind-spot hunt (9 Dec 2026): three game sources the ranking never listed now are."""
+    quest = {row[3]: row[4] for row in _new_sources("quest reward")}
+    assert "+2 Weapon Set Passive Skill Points" in quest and "+1 Charm Slot" in quest
+    assert quest["+30 to Spirit"] == "pob"
+    tribute = _new_sources("historic override")
+    assert len(tribute) >= 20 and all(row[0] == "timeless" for row in tribute)
+    # every option of a class-switch node is read, not only the first (the Abyssal Lich's 13 options, 15 lines)
+    options = coverage.class_switch_options()
+    assert sum(1 for *_, kind in options if kind == "ascendancy") >= 13

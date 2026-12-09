@@ -1517,11 +1517,17 @@ def class_switch_options(src: Path = POB_SRC) -> list[tuple[str, str, str, str]]
         if re.search(r"\n\t\t\tisAttribute=true", node):
             continue  # an attribute node's +5 Strength / Dexterity / Intelligence choice, not a class switch
         parent = re.search(r'\n\t\t\tname="([^"]*)"', node)
-        kind = "notable" if re.search(r"\n\t\t\tisNotable=true", node) else "small"
+        # (COV77's blind-spot hunt: an ascendancy node's options are ascendancy lines, weighed as such)
+        kind = ("ascendancy" if re.search(r"\n\t\t\tascendancyName=", node) else
+                "notable" if re.search(r"\n\t\t\tisNotable=true", node) else "small")
         block = node[node.find("options={", m.start() - start):node.find("\n\t\t\t},", m.start() - start)]
-        for name, stats in re.findall(r'name="([^"]*)",\s*stats=\{(.*?)\}', block, re.S):
-            for line in re.findall(r'\]="([^"]*)"', stats):
-                found.append((parent.group(1) if parent else "?", name, line, kind))
+        # (COV77) each option on its own: name= and stats={ read independently (a nodeOverlay={...} between them hid
+        # the 13 Abyssal Lich options from the old one-regex read)
+        for key, option in re.findall(r'\n\t\t\t\t\["([^"]*)"\]=\{(.*?)(?=\n\t\t\t\t\["|\Z)', block, re.S):
+            named = re.search(r'\bname="([^"]*)"', option)
+            stats = re.search(r'\bstats=\{(.*?)\n\t\t\t\t\t\}', option, re.S)
+            for line in re.findall(r'\]="([^"]*)"', stats.group(1) if stats else ""):
+                found.append((parent.group(1) if parent else "?", named.group(1) if named else key, line, kind))
     return found
 
 
@@ -2010,6 +2016,43 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
             new_source="unique-missing")
     # 6. class-switch passive options: lines PoB's tree gives a switchable node per class (its ModCache parses them)
     cache = cached_templates()
+    # 7. (COV77's blind-spot hunt) Undying Hate's Tribute notables: a desecrated Historic override mod
+    # (HistoricAbyssJewelNotableOverride1 / 2) swaps a conquered notable for one of 25 PassiveSkills rows
+    # AbyssJewelHistoricOverrideNotable_T_T_*, whose lines no audit source held (builder/data/timeless.json
+    # historic_overrides, which the Timeless search already uses). Weighed as Timeless (legion) notables.
+    timeless_path = ROOT / "builder" / "data" / "timeless.json"
+    if timeless_path.exists():
+        for row in json.loads(timeless_path.read_text(encoding="utf-8")).get("historic_overrides") or []:
+            for line in row.get("lines") or []:
+                if cache.get(template(line)):
+                    status, entry, reason = "pob", None, "PoB parses it (ModCache)"
+                else:
+                    status, entry, reason = ignored_line_status(line, True)
+                add("timeless", f"Undying Hate tribute notable {row.get('name')}", "notable", line, status, entry,
+                    reason + " (an Undying Hate Tribute notable; not in PoB's ModCache: whether PoB's parser reads "
+                    "it, its 'at least N Tribute' tag, is UNVERIFIED until the dump runs it)" * (status != "pob"),
+                    SOURCE_WEIGHT["notable"] * 0.5, new_source="historic override")
+    # 8. (COV77's blind-spot hunt) Campaign quest rewards (PoB's Data/QuestRewards.lua "Stat" / "Options" strings, each
+    # option's lines split on "\n\t"): a few templates no other source holds ("+2 Weapon Set Passive Skill Points",
+    # "30% increased Charm Charges Gained", the Presence and Attribute choices). Weight 1.0 (the nearest: corruption's).
+    quest_path = POB_SRC / "Data" / "QuestRewards.lua"
+    if quest_path.exists():
+        quest = quest_path.read_text(encoding="utf-8")
+        strings = re.findall(r'\["Stat"\] = "([^"]*)"', quest)
+        for block in re.findall(r'\["Options"\] = \{(.*?)\n\t\t\}', quest, re.S):
+            strings += re.findall(r'"([^"]*)"', block)
+        seen = set()
+        for text in strings:
+            for line in (x.strip() for x in text.replace("\\n\\t", "\n").replace("\\n", "\n").split("\n")):
+                if not line or line in seen or not re.search(r"\d", line):
+                    continue
+                seen.add(line)
+                if cache.get(template(line)):
+                    status, entry, reason = "pob", None, "PoB parses it (ModCache)"
+                else:
+                    status, entry, reason = ignored_line_status(line, True)
+                add("quest", f"Quest reward: {line}", "quest reward", line, status, entry, reason + " (a quest reward)",
+                    1.0, new_source="quest reward")
     for node, option, line, kind in class_switch_options():
         if cache.get(template(line)):
             status, entry, reason = "pob", None, "PoB parses it (ModCache)"
