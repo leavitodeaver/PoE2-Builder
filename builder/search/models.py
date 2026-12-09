@@ -11879,6 +11879,16 @@ STANCE_PERCENT = 10.0  # (VaultingImpactDazedPlayer; KeywordPopups BrokenStance)
 STANCE_SECONDS = 60.0  # (base_skill_effect_duration 60000)
 STANCE_HITS = 10  # (broken_stance_hit_limit; quality raises it)
 STANCE_DAZE_SECONDS = 8.0  # (conditions.DAZE_SECONDS, KeywordPopups Daze: kept here so models needn't import conditions)
+# 1.0 (R10 MECH146, 1.0.0 line 884, UNDER for the Dazed share, OVER for the window): "Broken Stance now refreshes the
+# duration of the existing Daze on targets when applied, and inherits the duration of that Daze (previously lasted 60
+# seconds or until the Daze Debuff ended, and did not refresh the Daze duration)". So each Broken Stance lasts the
+# refreshed Daze's STANCE_DAZE_SECONDS (or its 10 hits), and the boss stays Dazed all through it: it blocks no Daze
+# (the window's "cannot be Dazed again" falls inside a Daze). The Daze's own duration lines not read (the 8 s base, LOW).
+
+
+def stance_rules() -> tuple[float, bool]:
+    """(Broken Stance's longest window in s, whether it refreshes the Daze): (60, False) under 0.5, (8, True) under 1.0."""
+    return (STANCE_DAZE_SECONDS, True) if rules10.on() else (STANCE_SECONDS, False)
 
 
 def broken_stance_window(vault_hits: float, dazed: float, hits: float,
@@ -11891,11 +11901,13 @@ def broken_stance_window(vault_hits: float, dazed: float, hits: float,
     dazed = min(1.0, max(0.0, dazed))
     if vault_hits <= 0 or dazed <= 0 or hits <= 0:
         return 0.0, 0.0, 0.0, 0.0, 0.0
-    gained = min(float(limit), STANCE_SECONDS * hits)  # (hits that gain it before the 10 hits or 60 s end it)
+    seconds, refreshes = stance_rules()
+    gained = min(float(limit), seconds * hits)  # (hits that gain it before the 10 hits or 60 s (1.0: the Daze's 8 s) end it)
     window = gained / hits
     cycle = 1.0 / (vault_hits * dazed) + window
     up = window / cycle
-    return up, up * max(0.0, window - STANCE_DAZE_SECONDS) / window, gained, window, cycle
+    blocked = 0.0 if refreshes else up * max(0.0, window - STANCE_DAZE_SECONDS) / window
+    return up, blocked, gained, window, cycle
 
 
 def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits: float, phys_taken: float,
@@ -11920,7 +11932,9 @@ def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits:
              "the boss's Physical mitigation" + (f"; {how}" if how else ""))
     basis += (f"; while Broken Stance is up ({up:.0%} of the fight, {window:.1f} s each) the boss can't be Dazed again "
               f"(a Daze runs on {STANCE_DAZE_SECONDS:g} s into each window): it blocks {over:.1%} of the fight, taken off "
-              "the Dazed share by conditions._dazed (MECH74, one second pass)")
+              "the Dazed share by conditions._dazed (MECH74, one second pass)") if not stance_rules()[1] else (
+        f"; each Broken Stance refreshes the boss's Daze and lasts as long ({window:.1f} s, up {up:.0%} of the fight; "
+        "1.0.0 line 884), so the boss stays Dazed all through it: it blocks no Daze")
     play = (f"Daze the boss with another skill or line, then hit it with {STANCE_SKILL}'s shockwave (without it: 0; "
             f"with it: {dps:,.0f} DPS)")
     return dps, [{"label": label, "value": f"{dps:,.0f} DPS", "basis": basis, "confidence": conf, "play": play}]

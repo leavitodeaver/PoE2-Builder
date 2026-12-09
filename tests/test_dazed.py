@@ -123,10 +123,11 @@ def test_which_skills_hit_for_daze():
     assert not daze_hitter({"skillTypes": ["Attack"], "support": True}, [{"hitsOnUse": True}])
 
 
-def test_broken_stance_labels_the_dazed_share_it_blocks():
+def test_broken_stance_labels_the_dazed_share_it_blocks(monkeypatch):
     """MECH73 (AUDIT35 A35-3): "Enemies with Broken Stance cannot be Dazed again" (KeywordPopups BrokenStance). With 10
     gained hits at 0.5/s the window is 20 s, up 20 / 22 of the fight; a Daze runs 8 s into it, so the boss is un-Dazed
     12 s of each window: Broken Stance blocks 20/22 x 12/20 = 54.5% of the fight (MECH74: taken off by _dazed)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Broken Stance (60 s, blocks Daze); tests/test_mech146.py the 1.0, 1.0.0 line 884)
     from builder.search import models
 
     _, notes = models.broken_stance_model(10_000.0, 1.0, 0.5, 0.5, 1.0)
@@ -137,9 +138,10 @@ def test_broken_stance_labels_the_dazed_share_it_blocks():
     assert (gained, window, cycle) == pytest.approx((10.0, 20.0, 22.0)) and over == pytest.approx(20 / 22 * 12 / 20)
 
 
-def test_broken_stance_takes_its_blocked_share_off_the_dazed_share():
+def test_broken_stance_takes_its_blocked_share_off_the_dazed_share(monkeypatch):
     """MECH74 (A35-3): _dazed's second pass: Broken Stance's window from the first share, the share it blocks taken off
     at the share the boss would have been Dazed then: up x (1 - blocked)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Broken Stance (60 s, blocks Daze); tests/test_mech146.py the 1.0, 1.0.0 line 884)
     from builder.search import models
 
     lines = ["5% chance to Daze on Hit"]

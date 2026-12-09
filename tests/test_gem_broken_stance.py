@@ -21,7 +21,8 @@ def test_a_dazed_boss_gives_ten_hits_of_the_magnitude_per_cycle():
     assert notes[0]["confidence"] == "LOW" and "without it: 0" in notes[0]["play"]
 
 
-def test_slow_hits_are_capped_by_the_sixty_seconds():
+def test_slow_hits_are_capped_by_the_sixty_seconds(monkeypatch):
     # 0.1 hits/s: 6 hits gain it in 60 s, not 10
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Broken Stance (60 s, blocks Daze); tests/test_mech146.py the 1.0, 1.0.0 line 884)
     dps, _ = models.broken_stance_model(10_000.0, 1.0, 1.0, 0.1, 1.0)
     assert dps == pytest.approx(1_000.0 * 6 / (1.0 + 60.0))

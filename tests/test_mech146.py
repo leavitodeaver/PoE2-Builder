@@ -288,3 +288,18 @@ def test_sunder_and_riven_renew_the_full_break_under_1_0(monkeypatch):
     assert c.sundered_share(0.5, 12.0, 0.0, 6.0) < 1.0  # (0.5: 6 s, from the first hit, renewed)
     old_up, old_riven, _ = c._riven_cycle(4.0, 0.0, 12.0, 1.0)
     assert old_riven < riven
+
+
+def test_broken_stance_lasts_the_refreshed_daze_and_blocks_none_under_1_0(monkeypatch):
+    """1.0.0 line 884: Broken Stance refreshes the Daze and inherits its duration (8 s), not 60 s; the boss stays Dazed."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.stance_rules() == (8.0, True)
+    # 0.1 hits/s: 0.8 hits in the Daze's 8 s (not 6 in 60 s); a 1 s wait
+    dps, notes = models.broken_stance_model(10_000.0, 1.0, 1.0, 0.1, 1.0)
+    assert dps == pytest.approx(1_000.0 * 0.8 / (1.0 + 8.0)) and "blocks no Daze" in notes[0]["basis"]
+    up, blocked, gained, window, _ = models.broken_stance_window(1.0, 1.0, 0.1)
+    assert blocked == 0.0 and window == pytest.approx(8.0) and gained == pytest.approx(0.8)
+    # fast hits: still its 10 hits
+    assert models.broken_stance_window(1.0, 0.5, 2.0)[2] == 10.0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.stance_rules() == (60.0, False) and models.broken_stance_window(1.0, 1.0, 0.1)[1] > 0
