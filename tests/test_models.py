@@ -1394,9 +1394,10 @@ def test_skills_that_need_corpses_use_none_on_a_single_boss_whatever_triggers_th
     assert models.corpse_model([fireball], given) == (given, [])
 
 
-def test_hollow_form_images_follow_the_power_charges_the_build_makes():
+def test_hollow_form_images_follow_the_power_charges_the_build_makes(monkeypatch):
     """Slice 8: Hollow Form's images use the socketed melee Attack; a use that consumes a Power Charge makes 2 more
     images (game files, poe2db). One image per use without one (assumed), which is PoB's number."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's charge images; 1.0.0 line 797 blocks the gains)
     hollow = models.Skill("Hollow Form", group=2, attack=True, melee=True)
     strike = models.Skill("Falling Thunder", group=2, attack=True, melee=True)
     skills = [hollow, strike]
