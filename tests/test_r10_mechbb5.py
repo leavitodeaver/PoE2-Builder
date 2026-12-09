@@ -142,3 +142,93 @@ def test_a_zero_totem_cost_ratio_zeroes_the_cost(monkeypatch):
     assert mods[0]["name"] == "ManaCost" and mods[0]["value"] == pytest.approx(-100.0, abs=0.02)
     assert 1 + mods[0]["value"] / 100 > 0  # (still invertible: mana_cap divides the last pass's MORE out)
     assert recovery.totem_cost_10(stats, "Ancestral Warrior Totem", {})[0] == []  # (no pool read: nothing)
+
+
+HAMMER = Skill("Forge Hammer", 1, attack=True, melee=True)
+
+
+def test_lodged_cycle_with_a_warcry_under_0_5s_pob_rate():
+    # 0.5: PoB's one a cooldown (0.125/s, the 8 s running during the 1 s throw); lodged: 1 + 8 = 9 s: x0.889 (the cry's
+    # own cast is the Warcry time row's, not counted here)
+    mods, notes = models.forge_hammer_loop_model(HAMMER, 0.125, 1.0, 8.0, 0.5, cry_how="a cry")
+    assert mods[0]["value"] == pytest.approx(100 * (1 / 9 / 0.125 - 1), abs=0.01)
+    assert models.USES_RAISE not in mods[0]
+    assert notes[0]["value"] == "x0.889" and "Rows" in notes[0]["basis"] and "Time casting Warcries" in notes[0]["basis"]
+    assert "Without the Warcry" in notes[0]["play"] and "with it" in notes[0]["play"]
+    build = SimpleNamespace()
+    assumptions.hit_cut(build, mods, "Forge Hammer")  # (the readers' hits: a time cut)
+    assert build.main_hit_cut == pytest.approx(1 / 9 / 0.125, rel=1e-4)
+
+
+def test_lodged_cycle_under_1_0_is_pobs_own_cycle():
+    # (POE2T14363: PoB's 1.0 cooldown 8.976 s already holds the 1.685 s throw, line 854: speed 1 / 8.976; own 7.291 s)
+    mods, notes = models.forge_hammer_loop_model(HAMMER, 1 / 8.976, 1 / 1.685, 7.291, 0.2)
+    assert mods == [] and notes[0]["value"] == "x1" and "line 854" in notes[0]["basis"]
+
+
+def test_lodged_cycle_waits_for_a_rarer_warcry():
+    assert models.forge_lodged_rate(1.0, 8.0, 0.05) == pytest.approx(0.05)  # (one cry each 20 s: one hammer a cry)
+    assert models.forge_lodged_rate(1.0, 8.0, 0.0) == 0.0
+    mods, notes = models.forge_hammer_loop_model(HAMMER, 0.125, 1.0, 8.0, 0.05)
+    assert mods[0]["value"] == pytest.approx(100 * (0.05 / 0.125 - 1)) and "held to" in notes[0]["basis"]
+
+
+def test_lodged_cycle_is_not_a_play_the_request_can_ban():
+    # (the game's rule, not a strategy: banning the loop entry leaves it)
+    mods, _ = models.forge_hammer_loop_model(HAMMER, 0.125, 1.0, 8.0, 0.5, {models.FORGE_LOOP_ENTRY})
+    assert mods and mods[0]["value"] < 0
+    assert models.forge_hammer_loop_model(HAMMER, 0.125, 1.0, 8.0, 0.0, {models.FORGE_LOOP_ENTRY}) == ([], [])
+
+
+def test_no_warcry_keeps_the_recall_loop():
+    mods, notes = models.forge_hammer_loop_model(HAMMER, 0.125, 1.0, 8.0, 0.0)
+    assert mods[0][models.USES_RAISE] == pytest.approx(1 / (1 + 1 / 1.7) / 0.125, rel=1e-3)
+    assert "throw and recall" in notes[0]["label"]
+
+
+def test_own_cooldown_takes_out_1_0s_added_use_time():
+    # (line 854: PoB's cooldown carries the throw as CooldownRecovery BASE x the recovery mod; the lodged cycle adds it)
+    row = {"cooldown": 9.0, "cooldownRecoveryMod": 1.25, "cooldownAdded10": 1.25}
+    assert assumptions.forge_own_cooldown(row) == pytest.approx(8.0)
+    assert assumptions.forge_own_cooldown({"cooldown": 8.0}) == pytest.approx(8.0)
+    assert assumptions.forge_own_cooldown({}) == 0.0
+
+
+class _SideHammer:
+    """A fake build: Forge Hammer in a Full DPS side group, throw 1 s, 8 s cooldown, PoB's 0.125/s."""
+
+    def __init__(self):
+        self.objective = SimpleNamespace(full=True, entry_scales={})
+        self.ctx = SimpleNamespace(gems={}, request=None)
+
+    def groups(self):
+        return [{"index": 1, "label": "main", "enabled": True, "fullDPS": True, "skills": [{"name": "Boneshatter"}],
+                 "gems": [{"name": "Boneshatter"}]},
+                {"index": 2, "label": "side", "enabled": True, "fullDPS": True, "skills": [{"name": "Forge Hammer"}],
+                 "gems": [{"name": "Forge Hammer"}]}]
+
+    def call(self, name, **kw):
+        if name == "activeSkills":
+            return {"skills": []}
+        if name == "groups":
+            return {"groups": self.groups()}
+        if name == "useRates":
+            return {"rates": [{"name": "Forge Hammer", "speed": 0.125, "castRate": 1.0, "cooldown": 8.0,
+                               "cooldownRecoveryMod": 1.0}]}
+        if name == "getConfig":
+            return {"input": {}}
+        assert name == "setRates"
+        return {"sets": [{"label": "Impact", "TotalDPS": 20.0}, {"label": "Fissures", "TotalDPS": 40.0}],
+                "chosen": "Fissures"}
+
+
+def test_side_hammer_with_a_warcry_takes_the_lodged_cycle(monkeypatch):
+    from builder.search import bosses, conditions
+    build = _SideHammer()
+    monkeypatch.setattr(conditions, "event_rates", lambda *a, **k: {"Warcry": (0.5, "a cry 0.5/s")})
+    monkeypatch.setattr(bosses, "stay_share", lambda *a, **k: (1.0, "stays"))
+    notes = assumptions.Assumptions(build).side_forge_hammer(Skill("Boneshatter", 1, attack=True), "Boneshatter",
+                                                             set(), 1.0)
+    # (20 + 1 x 40) x (1 / 9) / 0.125 over the 40 PoB scored
+    assert build.objective.entry_scales["Forge Hammer"] == pytest.approx(60 / 40 / 9 / 0.125)
+    assert "no cooldown while lodged" in notes[0]["basis"]

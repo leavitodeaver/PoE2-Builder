@@ -43957,30 +43957,79 @@ def melee_reflect_model(texts: list[str], stats: dict, boss: str, every: float, 
 # loop: a player who throws and recalls lands an Impact every T + T / 1.7 s (T the throw's attack time, PoB's CastRate
 # before the cap: the bridge's castRate), an UNDERCOUNT up to ~x5 for a build with no Warcry to shatter it (a play
 # strategy: the headline there, labelled; the hammer's return delay, if any, UNVERIFIED). With a Warcry the hammer is
-# left lodged for it, so a cycle is T + the Warcry's wait + 8 s (no recovery while lodged): PoB's 1 / 8 s a little high;
-# both are rows there, the headline PoB's (the detonated model's shatter share on it).
+# left lodged for it, so a cycle is T + the Warcry's use + 8 s (no recovery while lodged): PoB's 1 / 8 s too high, an
+# OVERCOUNT; (MECHBB5) that cycle is now the headline there (forge_lodged_rate, below), PoB's rate and the loop rows.
 FORGE_HAMMER, FORGE_RECALL_SPEED = "Forge Hammer", 1.7
 FORGE_LOOP_ENTRY = "model-mechb49-forge-hammer-loop"
 
 
+# (MECHBB5; MECHD25's lead 1, the manager 10:09: an OVERCOUNT with a Warcry) forge_hammer.csd "Cooldown does not recover
+# while the hammer is lodged": with a Warcry to shatter it the hammer stays lodged until the cry, and its cooldown starts
+# only then, so a throw comes every (throw + the cry + the cooldown), never faster than the build's own Warcries (one cry a
+# hammer; a player who took the hammer and a Warcry plays to shatter each one, CLAUDE.md's play rule), and every hammer is
+# shattered (share 1 for the detonated and fissure models). The cry's own cast is already taken off the main skill by the
+# Warcry time ledger (Assumptions.warcry_presses' "Time casting Warcries" row, or press_model / press_sync for a chosen
+# rate; real PoB POE2T14363: x0.900 for Infernal Cry's 0.88 s), so the cycle here is throw + cooldown and the cry is
+# counted once. PoB counts one a cooldown with the cooldown running during the throw (CalcOffence 3005-3009: Speed =
+# min(CastRate, 1 / Cooldown)): 0.5 rules, x cooldown / (throw + cooldown). Under 1.0 PoB's cooldown already carries the
+# throw (line 854, cooldown_at_effect_1_0's CooldownRecovery BASE): the caller passes the cooldown without it, and the
+# cycle equals PoB's (x1 unless the cries come rarer; POE2T14363). Rows: PoB's 0.5 reading; the throw-recall loop (no
+# Fissures). With no Warcry: the loop below.
+FORGE_LODGED_ENTRY = "model-mechbb5-forge-hammer-lodged"
+
+
+def forge_lodged_rate(throw: float, cooldown: float, cries: float) -> float:
+    """Throws a second when each hammer waits lodged for a Warcry (the note above): one every throw + cooldown, at most
+    `cries` (the build's Warcries a second); 0 with no Warcry or no cycle."""
+    if cries <= 0 or throw + cooldown <= 0:
+        return 0.0
+    return min(1.0 / (max(throw, 0.0) + max(cooldown, 0.0)), cries)
+
+
 def forge_hammer_loop_model(main: Skill | None, speed: float, cast_rate: float, cooldown: float, cries: float,
-                            forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                            forbidden: set[str] = frozenset(), cry_how: str = "") -> tuple[list[dict], list[dict]]:
     """The throw-recall loop above on a main Forge Hammer: `speed` PoB's capped uses a second, `cast_rate` one throw's
-    rate before the cap, `cooldown` its cooldown (s), `cries` the build's Warcries a second."""
-    if main is None or main.name != FORGE_HAMMER or FORGE_LOOP_ENTRY in forbidden or speed <= 0 or cast_rate <= 0:
+    rate before the cap, `cooldown` its own cooldown (s; under 1.0 without line 854's added use time), `cries` the
+    build's Warcries a second. (MECHBB5) With a Warcry: the lodged cycle (forge_lodged_rate) is the headline, the loop a
+    row; with none: the loop as before."""
+    if main is None or main.name != FORGE_HAMMER or speed <= 0 or cast_rate <= 0:
         return [], []
     throw = 1.0 / cast_rate
     loop = 1.0 / (throw + throw / FORGE_RECALL_SPEED)
-    lodged = 1.0 / (throw + (1.0 / cries if cries > 0 else 0.0) + cooldown) if cooldown > 0 else speed
+    pob_how = f"PoB scores its Impact at most once per its cooldown ({speed:.3f}/s)"
+    loop_how = (f"throwing and recalling (the recall resets the cooldown, 70% faster, no Impact, so no Fissures) lands "
+                f"one every {throw:.2f} + {throw / FORGE_RECALL_SPEED:.2f} s = {loop:.3f}/s (x{loop / speed:.2f}; the "
+                "hammer's return delay UNVERIFIED)")
+    if cries > 0 and cooldown > 0:
+        lodged = forge_lodged_rate(throw, cooldown, cries)
+        factor = lodged / speed
+        cycle = throw + cooldown
+        label = "Forge Hammer: no cooldown while lodged, a throw per Warcry shatter*"
+        basis = (f"forge_hammer.csd 'Cooldown does not recover while the hammer is lodged': the hammer waits lodged for a "
+                 f"Warcry ({cry_how or f'{cries:.3f} cries/s'}), so a throw comes every {throw:.2f} s throw + "
+                 f"{cooldown:g} s cooldown = {cycle:.2f} s (the cry's own cast: the 'Time casting Warcries' row)"
+                 + (f", held to the build's {cries:.3f} cries/s (one cry a hammer)" if 1.0 / cycle > cries else "")
+                 + f": {lodged:.3f}/s, every hammer shattered. Rows: {pob_how}: x1 (MECHB48's old headline, with the "
+                 f"shatter share); without the Warcry, {loop_how}")
+        if abs(factor - 1) < 1e-6:
+            return [], [{"label": label, "value": "x1", "confidence": "MEDIUM", "entry": FORGE_LODGED_ENTRY,
+                         "basis": basis + " (PoB's cycle already is throw + cooldown: 1.0's line 854)"}]
+        mod = raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=FORGE_LODGED_ENTRY)
+        if factor > 1:  # (MECH100: more uses a second, each one hit)
+            mod[USES_RAISE] = factor
+        return [mod], [{
+            "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM", "entry": FORGE_LODGED_ENTRY,
+            "basis": basis,
+            "play": (f"Throw Forge Hammer, then use your Warcry next to it at once to shatter it; its cooldown starts "
+                     f"only then. Without the Warcry (recall loop): {loop:.3f} Impacts a second, no Fissures; with it: "
+                     f"{lodged:.3f} throws a second, each shattered.")}]
+    if FORGE_LOOP_ENTRY in forbidden:
+        return [], []
     label = "Forge Hammer: throw and recall, an Impact each loop*"
-    rows = (f"PoB scores its Impact at most once per {cooldown:g} s cooldown ({speed:.3f}/s). Throwing and recalling "
-            f"(the recall resets the cooldown, 70% faster, no Impact) lands one every {throw:.2f} + {throw / FORGE_RECALL_SPEED:.2f} s"
-            f" = {loop:.3f}/s (x{loop / speed:.2f}; the hammer's return delay UNVERIFIED); lodged for a Warcry, one every "
-            f"{throw:.2f} s + the Warcry's wait + {cooldown:g} s = {lodged:.3f}/s (x{lodged / speed:.2f})")
-    if cries > 0 or loop <= speed:
+    rows = f"{pob_how}. Throwing and recalling: {loop_how}"
+    if loop <= speed:
         return [], [{"label": label, "value": "rows only", "confidence": "MEDIUM", "entry": FORGE_LOOP_ENTRY,
-                     "basis": rows + ("; the build has a Warcry to shatter it, so it's left lodged: PoB's rate with the "
-                                      "shatter share stays the headline" if cries > 0 else "")}]
+                     "basis": rows}]
     factor = loop / speed
     # (MECHB56; MECH100's USES_RAISE) the loop's Impacts are more uses a second, each one hit: the whole factor
     return [{**raw_mod("DPS", "MORE", 100 * (factor - 1), main.name, tag=FORGE_LOOP_ENTRY), USES_RAISE: factor}], [{

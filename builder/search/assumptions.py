@@ -3399,6 +3399,15 @@ def totem_reach(build: Build, found: list[models.Skill], main: models.Skill | No
     return mods, out, ({summoner.name: k} if k > 0 else {})
 
 
+def forge_own_cooldown(row: dict) -> float:
+    """(MECHBB5, models.forge_lodged_rate) Forge Hammer's cooldown (s) from its useRates `row` without 1.0's added use
+    time (line 854, models.cooldown_at_effect_1_0's CooldownRecovery BASE, the bridge's cooldownAdded10): the lodged
+    cycle adds the throw itself. 0 with no cooldown."""
+    cooldown, recovery = number(row.get("cooldown")), number(row.get("cooldownRecoveryMod"))
+    added = number(row.get("cooldownAdded10")) / recovery if recovery > 0 else 0.0
+    return max(cooldown - added, 0.0)
+
+
 def fissure_distance(build: Build) -> float | None:
     """(MECHB114, models.fissure_branch_reach) your distance from the boss centre in metres: PoB's enemyDistance (10 a
     metre, the conditions' choice), None when unset (the model takes conditions.MELEE_DISTANCE's 2 m)."""
@@ -10853,6 +10862,12 @@ class Assumptions:
                 zap, zap_how = bosses.stay_share(stats, reach, life)
                 zap_fixed, _ = bosses.stay_share(stats, reach, life, moves="fixed")
                 det_lodged = (zap, zap_fixed, f"its {reach:.1f} m reach over its {life:g} s: {zap_how}")
+            fh_row = None
+            if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
+                fh_row = next(iter(build.call("useRates", indices=[group["index"]],
+                                              actives=[group.get("mainActiveSkill") or 1])["rates"]), {})
+                if number(fh_row.get("castRate")) > 0 and forge_own_cooldown(fh_row) > 0:
+                    det_share = 1.0
             det_per_use = 1.0
             if main.name == "Rapid Assault":  # (GEM69: its quality's extra spearhead chance, models.spearheads_a_use)
                 det_per_use = models.spearheads_a_use(
@@ -10869,12 +10884,12 @@ class Assumptions:
                                                 det_per_use)
                          if det_share is None
                          else det_share)
-            if main.name == models.FORGE_HAMMER:  # (MECHB49, R38-6: the throw-recall loop)
-                row = next(iter(build.call("useRates", indices=[group["index"]],
-                                           actives=[group.get("mainActiveSkill") or 1])["rates"]), {})
+            if main.name == models.FORGE_HAMMER:  # (MECHB49, R38-6: the throw-recall loop; MECHBB5: lodged cycle)
+                row = fh_row if fh_row is not None else next(iter(build.call(
+                    "useRates", indices=[group["index"]], actives=[group.get("mainActiveSkill") or 1])["rates"]), {})
                 loop_mods, loop_notes = models.forge_hammer_loop_model(
                     main, number(stats.get("Speed")), number(row.get("castRate")),
-                    number(row.get("cooldown")) or number(main.cooldown), det_rate, forbidden)
+                    forge_own_cooldown(row) or number(main.cooldown), det_rate, forbidden, det_how)
                 hand_mods, hand_notes = hand_mods + loop_mods, hand_notes + loop_notes
                 hit_cut(build, loop_mods, main.name)  # (MECHB56: its loop's Impacts, models.USES_RAISE)
         if main is not None and group and main.name in models.FISSURE_SETS:  # (MECHB48, R37-16: PoB counts one a use)
@@ -22266,6 +22281,16 @@ class Assumptions:
             lambda idx: build.call("useRates", indices=idx)["rates"], ["when you use a Warcry"],
             models.press_choices(build)).get("Warcry", (0.0, "no Warcry in the build"))
         share = models.detonated_share(hammer, uses, cries)
+        # (MECHBB5, models.forge_lodged_rate: no cooldown while lodged) with a Warcry each hammer waits lodged for it:
+        # every hammer shattered, a throw every throw + the cry + its own cooldown (at most one a cry)
+        lodged, lodged_how = 0.0, ""
+        if cries > 0 and number(rate.get("castRate")) > 0 and (own := forge_own_cooldown(rate)) > 0 and uses > 0:
+            lodged = models.forge_lodged_rate(1.0 / number(rate.get("castRate")), own, cries)
+            share = 1.0
+            lodged_how = (f"; no cooldown while lodged (forge_hammer.csd): a throw every {1 / number(rate.get('castRate')):.2f}"
+                          f" s + {own:g} s, at most one a cry (the cry's cast: the Warcry time row): {lodged:.3f}/s "
+                          f"against PoB's {uses:.3f}/s (x{lodged / uses:.3f}), every hammer shattered (MECHBB5; row: "
+                          "PoB's rate)")
         # (MECHB70; MECHD9's reader rule, the manager 12:14: Forge Hammer's site is MECH-B's) the hammer's Fissures spiral
         # from where it lodged, set off by a Warcry up to 1 / d s later: x stay_share(their radius, that wait), as GEM47's
         # DETONATED_STAY reads Earthshatter's spikes; rows in the note: the boss standing still, every move its mean length
@@ -22294,6 +22319,8 @@ class Assumptions:
             if fis_mods:
                 real *= 1 + number(fis_mods[0].get("value")) / 100
                 count_how = f"; {fis_notes[0]['label']} {fis_notes[0]['value']}"
+        if lodged > 0:
+            real *= lodged / uses
         scale = real / dps[chosen]
         if abs(scale - 1) < 1e-6:
             return []
@@ -22304,7 +22331,7 @@ class Assumptions:
                  "basis": (f"PoB scores its {chosen} set every use ({dps[chosen]:,.1f} DPS). The game: its Impact "
                            f"({impact:,.1f}) every use, its Fissures ({fissures:,.1f}) only on the {share:.0%} of hammers a "
                            f"Warcry shatters ({how or 'no Warcry in the build'}; {uses:.2f} throws/s, one hammer lying "
-                           f"{models.DETONATED_SETS[hammer][3]:g} s, UNVERIFIED as its lying time{count_how}{stay_how}): "
+                           f"{models.DETONATED_SETS[hammer][3]:g} s, UNVERIFIED as its lying time{count_how}{stay_how}{lodged_how}): "
                            f"{real:,.1f}, "
                            f"x{scale:.3f} on its Full DPS entry"),
                  "play": "Use a Warcry next to the lodged hammer to shatter it into Fissures."}]

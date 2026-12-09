@@ -150,8 +150,9 @@ def test_forge_hammer_throws_and_recalls_without_a_warcry():
     loop = 1 / (1 + 1 / 1.7)
     assert mods[0]["value"] == pytest.approx(100 * (loop / 0.125 - 1), abs=0.01)  # ~0.63 Impacts/s against PoB's 1 / 8 s
     assert "Throw Forge Hammer" in notes[0]["play"]
-    mods, notes = models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.2)  # (a Warcry: left lodged, rows only)
-    assert mods == [] and notes[0]["value"] == "rows only" and "0.071/s (x0.57)" in notes[0]["basis"]  # (1 + 1 / 0.2 + 8 s)
+    # (MECHBB5: with a Warcry it's left lodged, and that cycle is the headline: 1 s throw + 0 s cry + 8 s, x0.889)
+    mods, notes = models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.2)
+    assert mods[0]["value"] == pytest.approx(100 * (1 / 9 / 0.125 - 1), abs=0.01) and "0.630/s" in notes[0]["basis"]
 
 
 def test_eye_of_winter_counts_the_shards_fired_through_the_boss(monkeypatch):

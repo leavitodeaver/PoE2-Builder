@@ -27,7 +27,11 @@ def test_forge_hammers_loop_raises_its_uses_for_the_readers():
     factor = 1 + mods[0]["value"] / 100
     assert mods[0][models.USES_RAISE] == pytest.approx(factor, rel=1e-3) and factor > 5
     assert _raise(mods, "Forge Hammer") == pytest.approx(factor, rel=1e-3)
-    assert not models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.2)[0]  # (a Warcry: no mod, no raise)
+    lodged = models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.2)[0]  # (MECHBB5: a Warcry: the lodged cut)
+    build = SimpleNamespace()
+    assumptions.hit_cut(build, lodged, "Forge Hammer")
+    assert models.USES_RAISE not in lodged[0] and build.main_uses_raise is None
+    assert build.main_hit_cut == pytest.approx(1 / 9 / 0.125, rel=1e-4)
 
 
 def test_the_last_laments_skipped_reloads_raise_its_uses():
