@@ -523,6 +523,16 @@ def hits_per_second(stats: dict) -> float:
     return number(stats.get("Speed")) * number(stats.get("HitChance")) / 100
 
 
+def hit_fraction(stats: dict) -> float:
+    """(R10 MECH148) The share of a skill's uses that land as hits: 0 for one whose damage is all "as though dealing"
+    (the bridge's LedgerNoHit, on stats reads and useRates rows: it never Hits, 0.3.0 notes line 157), else PoB's
+    HitChance capped at 100% (an unreported one read as 100%). Every on-hit / per-hit reader takes it; the readers of
+    ailment applications keep the skill's uses (its as-though ailments still land)."""
+    if number(stats.get("LedgerNoHit")):
+        return 0.0
+    return min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
+
+
 def crits_per_second(stats: dict) -> float:
     return hits_per_second(stats) * number(stats.get("CritChance")) / 100
 
@@ -5640,7 +5650,7 @@ def feed_events(kind: str, f: dict, summed: bool = False) -> float:
     `summed`: an "ailment" hit's Shock and Ignite gains as one event (hit_events' row reading)."""
     total = 0.0
     for row in [f["row"]] + list(f.get("beside") or ()):
-        hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+        hit = hit_fraction(row)
         if kind == "crit":
             total += hit * min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
         elif kind == "melee hit":
@@ -5987,7 +5997,7 @@ def feed_use_time(f: dict) -> float:
 def feed_hit(kind: str, row: dict, f: dict, power: float, threshold: float) -> tuple[float, float]:
     """(Energy, crits) one hit of a feeder's use gives a `kind` ("crit" / "ailment") meta gem (energy_feed's reading;
     lifted out for side_feed, MECHB101)."""
-    hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+    hit = hit_fraction(row)
     crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
     scale = max(0.0, 1.0 + number(f.get("final")) / 100.0)
     if kind == "cast":  # (MECHB102: "Gains {0} Energy per 0.1 seconds of base cast time of Spells you cast": a use, hit or not)
@@ -8141,7 +8151,7 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
         gain = number((facts.get("groups") or {}).get(index)) or base_gain  # (GEM42: a hit's Combo)
         if main is not None and index == main.group:
             speed = number(stats.get("Speed"))
-            rate = speed * min(number(stats.get("HitChance", 100) or 100), 100.0) / 100
+            rate = speed * hit_fraction(stats)
             name, press, cooldown = main.name, 1.0, 0.0
         else:
             row = groups.get(index)
@@ -8150,7 +8160,7 @@ def vruun_combo_share(skill: Skill, stats: dict, main: Skill | None = None, prev
             press = row.get("_press")
             if press is None:
                 unpressed.append(str(row.get("name")))
-            chance = min(number(row.get("HitChance", 100) or 100), 100.0) / 100
+            chance = hit_fraction(row)
             speed, cooldown = number(row.get("speed")), number(row.get("cooldown"))
             rate = speed * chance * number(press if press is not None else 1.0)
             name = str(row.get("name"))
@@ -10617,7 +10627,7 @@ def retreat_model(skills: list[Skill], stats: dict, main: Skill | None, groups: 
             speed = number(row.get("speed"))
             if speed > 0 and (quickest is None or 1 / speed < quickest[1]):
                 quickest = (s.name, 1 / speed)
-        hit = min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+        hit = hit_fraction(row)
         if uses * hit > 0:
             if row.get("triggered"):
                 random_hits += uses * hit
@@ -10811,7 +10821,7 @@ def bhatair_model(skills: list[Skill], stats: dict, main: Skill | None,
                                    "Freezes aren't counted (an undercount, said)"})
             continue
         uses = number(row.get("speed")) if row.get("triggered") else _skill_rate(s, stats, main, groups or {})[0]
-        fill = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100 * number(row.get("FreezeBuildupAvg")) / 100
+        fill = uses * hit_fraction(row) * number(row.get("FreezeBuildupAvg")) / 100
         supported += fill
         parts.append(f"{s.name} (side) {fill:.3g} bars/s")
         if s.name in PRIMED_FREEZE_SKILLS:
@@ -12620,7 +12630,7 @@ def discharge_element_hits(row: dict) -> dict[str, float]:
     """Each element's crit-weighted hit of the triggered Elemental Discharge, after the boss's mitigation, from a bridge
     useRates row calculated with the three Consumed boxes ticked: {"Fire": .., "Cold": .., "Lightning": ..}."""
     crit = min(1.0, max(0.0, number(row.get("CritChance")) / 100))
-    hit_chance = number(row.get("HitChance", 100) or 100) / 100
+    hit_chance = hit_fraction(row)
     out = {}
     for _, element in DISCHARGE_BOXES.values():
         hit, crit_hit = number(row.get(f"{element}HitAverage")), number(row.get(f"{element}CritAverage"))
@@ -26609,7 +26619,7 @@ def impale_others(main_row: dict | None, others: list[tuple[str, float, dict]]) 
         o = impale_parts(row)
         speed = number(row.get("speed"))
         hits = uses * (o["hits"] / speed if speed > 0 and o["hits"] > 0
-                       else min(number(row.get("HitChance")) or 100.0, 100.0) / 100)
+                       else hit_fraction(row))
         if hits <= 0:
             continue
         if o["inflict"] > 0:
@@ -31789,7 +31799,7 @@ def mana_flare(spell: dict, cooldown: float, recovery: float) -> tuple[float, fl
       second) / rate, puts it back. Before each flare that settles at m = (regen - cost) / (0.25 x rate), capped at maximum
       mana; none if the spell costs more than regen gives."""
     casts = float(spell.get("Speed") or 0.0)
-    crits = casts * min(1.0, float(spell.get("HitChance") or 100.0) / 100.0) * min(1.0, float(spell.get("CritChance") or 0.0) / 100.0)
+    crits = casts * hit_fraction(spell) * min(1.0, float(spell.get("CritChance") or 0.0) / 100.0)
     cap = recovery / cooldown if cooldown else math.inf
     rate = min(cap, crits)
     mana = float(spell.get("Mana") or 0.0)
@@ -35153,7 +35163,7 @@ def ll_hits_a_use(row: dict) -> float:
         # TotalDPS alternates the hands, so their mean stands for one hit (MEDIUM); one hand alone is that hand's
         hands = [h for h in (number(row.get("MainHand.AverageHit")), number(row.get("OffHand.AverageHit"))) if h > 0]
         hit = sum(hands) / len(hands) if hands else 0.0
-    chance = min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+    chance = hit_fraction(row)
     dps = number(row.get("TotalDPS")) / max(number(row.get("cullMultiplier")) or 1.0, 1.0)
     if speed <= 0 or hit <= 0 or chance <= 0 or dps <= 0:
         return 1.0

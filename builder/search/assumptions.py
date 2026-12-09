@@ -194,7 +194,7 @@ def hit_remnant_rate(name: str, stats: dict) -> tuple[float, str]:
     of the main skill's hits that qualifies (on a Bleeding boss; a Critical Hit on an Elementally Ailmented boss; any hit),
     the ailments at their uptime from the main skill's own hits. Other skills' hits aren't counted (an undercount)."""
     cooldown = HIT_REMNANTS[name]
-    hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
     if stats.get("_main_share") is not None:  # (MECHC45, an OVERCOUNT before: at its share of the fight)
         hits *= max(0.0, min(1.0, number(stats["_main_share"])))
     share, how = hit_remnant_condition(name, stats, hits)
@@ -2158,7 +2158,7 @@ def briarpatch(build: Build, main: models.Skill | None, found: list[models.Skill
         got = build.call("stats", fields=["MainHand.PhysicalHitAverage", "PhysicalHitAverage", "Speed", "HitChance"])
         hit = number(got.get("MainHand.PhysicalHitAverage")) or number(got.get("PhysicalHitAverage"))
         physical = (hit * number(got.get("Speed"))
-                    * (number(got.get("HitChance")) or 100.0) / 100.0)
+                    * models.hit_fraction(got))
     spells = [s.name for s in found if s.spell and not s.triggered and s.name != models.BRIARPATCH]
     added, note = models.briarpatch_model(physical, int(number(level)) or 20, spells)
     return added, [note]
@@ -2171,7 +2171,7 @@ def faerie_fire(build: Build, found: list[models.Skill]) -> tuple[list[dict], li
         return [], []
     stats = build.call("stats", fields=[*HIT_REMNANT_FIELDS, "Dex"])
     share, named = elemental_ailment_share(stats)
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
     from builder.search import bosses  # (BEAST8: the on-kill swarms, at the preset's add kills)
 
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
@@ -2593,7 +2593,7 @@ def copy_full_dps(entries: list[dict], copies: list[models.Skill], rows: dict | 
         for k in counted:
             m = copy_row(rows, k).get("minion") or {}
             weight[k] = (models.number(m.get("AverageHit")) * models.number(m.get("Speed"))
-                         * (models.number(m.get("HitChance")) or 100.0) / 100.0 * limit[k])
+                         * models.hit_fraction(m) * limit[k])
         if sum(weight.values()) <= 0:
             weight = limit
         whole = sum(weight.values())
@@ -4027,7 +4027,7 @@ def living_lightning(build: Build) -> tuple[float, list[dict]]:
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         pob = sum(number(e.get("dps")) * (e.get("count") or 1) for e in entries if e.get("name") == models.LIVING_LIGHTNING)
-        uses = number(own.get("speed")) * min(number(own.get("HitChance")) or 100.0, 100.0) / 100
+        uses = number(own.get("speed")) * models.hit_fraction(own)
         parts.append({"source": own.get("name") or skills[src - 1]["name"],
                       "hits": uses * models.ll_hits_a_use(own), "uses": uses,
                       # (an attack's per-type hit is per hand: the row's MainHand.* fields, probe POE2T4628)
@@ -4251,7 +4251,7 @@ def empowered_presses(build: Build, main: models.Skill | None) -> tuple[list[dic
             usage = Usage(build, None)
             per_hit = 1.0 + (1.0 if usage.has_passive(MARTIAL_ADEPT) else 0.0) + min(
                 usage.combo_chance() + usage.group_combo_chance(main.group), 100.0) / 100
-            time, share, how = models.mantra_cycle(speed, min(number(stats.get("HitChance")) or 100.0, 100.0) / 100,
+            time, share, how = models.mantra_cycle(speed, models.hit_fraction(stats),
                                                    number(level.get(models.MANTRA_COMBO)) or 8.0, per_hit, empowers,
                                                    number(mantra.get("castTime")) or 1.0)
         else:  # (MECHB35: the main attack builds no Combo; another of the build's Strikes feeds it, if that trade pays)
@@ -4265,7 +4265,7 @@ def empowered_presses(build: Build, main: models.Skill | None) -> tuple[list[dic
                 usage.combo_chance() + (usage.group_combo_chance(best["index"]) if best else 0.0), 100.0) / 100
             time, share, how = models.mantra_fed_cycle(
                 speed, gain, empowers, number(level.get(models.MANTRA_COMBO)) or 8.0, per_hit,
-                min(number(stats.get("HitChance")) or 100.0, 100.0) / 100,  # (the builder's hit chance taken as the main's)
+                models.hit_fraction(stats),  # (the builder's hit chance taken as the main's)
                 number(best.get("speed")) if best else 0.0, best["name"] if best else "",
                 number(mantra.get("castTime")) or 1.0)
             how = "the main attack isn't a Strike, so it builds no Combo; " + how
@@ -4342,7 +4342,7 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
         (ita.get("supportStats") or {}).get(models.OLROTH_EMPOWERS))
     cooldown = (number(ita.get("cooldown")) or models.ICE_TIPPED_COOLDOWN) / (number(ita.get("cooldownRecovery")) or 1.0)
     stats = build.call("stats", fields=list({"Speed", "HitChance", *LIVING_BOMB_FIELDS}))
-    speed, hit = number(stats.get("Speed")), min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    speed, hit = number(stats.get("Speed")), models.hit_fraction(stats)
     time, share, empowered, how = models.ice_tipped_cycle(speed, empowers, cooldown,
                                                            number(ita.get("castTime")) or models.ICE_TIPPED_CAST)
     if share <= 0:
@@ -4760,7 +4760,7 @@ def _skill_hits(build: Build, group: dict, position: int, press: dict) -> tuple[
     hit chance x the press model's share for its Full DPS entry (objective.press_scales; 1 when it has none, as
     thorns' side skills: Full DPS counts it at PoB's own rate then)."""
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
-    chance = min(models.number(row.get("HitChance", 100) or 100), 100.0) / 100
+    chance = models.hit_fraction(row)
     # (GEM22: the main group's skill also loses the time objective.busy() takes, as objective.dps scores it)
     busy = build.objective.busy() if group["index"] == build.call("groups")["mainSocketGroup"] else 0.0
     return models.number(row.get("speed")) * chance * models.number(press.get(row.get("name"), 1.0)) * (1.0 - busy), row
@@ -5020,7 +5020,7 @@ def herald_of_thunder(build: Build, main: models.Skill | None) -> tuple[float, l
         hits = 0.0
     else:
         got = build.call("stats", fields=["Speed", "HitChance"])
-        hits = (models.number(got.get("Speed")) * min(models.number(got.get("HitChance", 100) or 100), 100) / 100
+        hits = (models.number(got.get("Speed")) * models.hit_fraction(got)
                 * main_time_share(build, main))
     from builder.search import bosses
     request = getattr(getattr(build, "ctx", None), "request", None)
@@ -5144,7 +5144,7 @@ def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) ->
     position = next(i for i, s in enumerate(group["skills"], start=1) if s["name"] == models.VOLTAIC_FULMINATION)
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
     blast = (models.number(row.get("AverageHit"))
-             * min(models.number(row.get("HitChance", 100) or 100), 100) / 100)
+             * models.hit_fraction(row))
     from builder.search import bosses
     request = getattr(getattr(build, "ctx", None), "request", None)
     kills, how = bosses.kills_per_second(bosses.of({"_boss": getattr(request, "boss", None)}).name)
@@ -5230,7 +5230,7 @@ def repulsion_wave(build: Build, main: models.Skill | None, found: list[models.S
     wave_row = rows[0] if rows else {}
     curse_row = rows[1] if len(rows) > 1 else {}
     wave = (models.number(wave_row.get("AverageHit"))
-            * min(models.number(wave_row.get("HitChance", 100) or 100), 100) / 100)
+            * models.hit_fraction(wave_row))
     cast = next((s.cast_time for s in found if s.name == models.REPULSION), 0.0) or 0.5
     got = build.call("stats", fields=["WardRegenRecovery", "CombinedDPS"])
     landings = None
@@ -5314,7 +5314,7 @@ def moonbeam(build: Build, main: models.Skill | None, stats: dict) -> tuple[floa
     cap = models.number(row.get("Speed"))
     beam = models.number(row.get("TotalDPS")) / cap if cap > 0 else 0.0
     got = {**stats, **build.call("stats", fields=["Speed", "HitChance", "MaximumRage"])}
-    hits = (models.number(got.get("Speed")) * min(models.number(got.get("HitChance")) or 100.0, 100.0) / 100.0
+    hits = (models.number(got.get("Speed")) * models.hit_fraction(got)
             * main_time_share(build, main))
     info = next((s for s in build.call("activeSkills", levelStats=[models.LUNAR_BLESSING])["skills"]
                  if s["name"] == models.LUNAR_BLESSING and not s.get("disabled")), None)
@@ -6224,7 +6224,7 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
             main_index = build.call("groups")["mainSocketGroup"]
         busy = build.objective.busy() if group["index"] == main_index else 0.0
         uses = models.number(own.get("speed")) * models.number(press.get(own.get("name"), 1.0)) * (1.0 - busy)
-        chance = min(models.number(blast_row.get("HitChance", 100) or 100), 100.0) / 100
+        chance = models.hit_fraction(blast_row)
         part = {"source": own.get("name") or skills[src - 1]["name"], "uses": uses,
                 "blast": models.number(blast_row.get("AverageHit")) * chance}
         if part["source"] == "Toxic Growth":  # (GEM25, R35-4: the Pustules reaching the boss from the build's spread)
@@ -6579,7 +6579,7 @@ def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[
         phys_taken, taken = after / before, f"the boss takes x{after / before:.2f} of the main skill's Physical hit"
     else:
         phys_taken, taken = 1.0, "the main skill has no Physical hit to read the boss's mitigation from: x1.00 (labelled)"
-    hits = (models.number(main_stats.get("Speed")) * min(models.number(main_stats.get("HitChance", 100) or 100), 100) / 100
+    hits = (models.number(main_stats.get("Speed")) * models.hit_fraction(main_stats)
             * main_time_share(build, main))  # (GEM22: its press scale x the time objective.busy() takes)
     # (its hit limit at the gem's level and quality: GrantedEffectQualityStats gives +1 hit per 10% quality)
     raw_skills = build.call("activeSkills", levelStats=[models.STANCE_SKILL])["skills"]
@@ -6703,7 +6703,7 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
     if main is None or main.name != models.BLOOD_HUNT:
         return 0.0, []
     stats = build.call("stats", fields=["Speed", "HitChance", "PhysicalHitAverage", "MainHand.PhysicalHitAverage"])
-    hits = models.number(stats.get("Speed")) * (models.number(stats.get("HitChance")) or 100.0) / 100.0
+    hits = models.number(stats.get("Speed")) * models.hit_fraction(stats)
     bleed = max((models.number(e.get("dps")) for e in (build.stats or {}).get("SkillDPS") or []
                  if e.get("name") == "Best Bleed DPS"), default=0.0)
     scale, _ = conditions_mod.consumed_ignite_scale(1.0, hits, 0.0, conditions_mod.AILMENT_DURATION["Bleed"], False)
@@ -12701,7 +12701,7 @@ class Assumptions:
             other = self.other_culler(mult) if main_mult < mult - 1e-6 else None
             scale, how, confidence = conditions_mod.cull_window_scale(
                 mult, main_mult, conditions_mod.boss_pool(boss), base,
-                number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0,
+                number(stats.get("Speed")) * models.hit_fraction(stats),
                 number(stats.get("TotalDPS")), number(stats.get("TotalDotDPS")), split, heavy, empowered, other,
                 bars=conditions_mod.life_bars(boss))  # (MECHC31: the Cull on the last Life bar only, R26-64)
             hit_gain = (mult - 1.0) * scale
@@ -12787,7 +12787,8 @@ class Assumptions:
         if m <= 1.0 + 1e-9 or dps <= 0:
             return None
         return m, {"dps": dps, "hit": number(stats.get(prefix + "TotalDPS")), "dot": number(stats.get(prefix + "TotalDotDPS")),
-                   "hits": number(stats.get(prefix + "Speed")) * (number(stats.get(prefix + "HitChance")) or 100.0) / 100.0}
+                   "hits": number(stats.get(prefix + "Speed")) * (0.0 if number(stats.get(prefix + "LedgerNoHit"))  # (R10 MECH148)
+                                                          else (number(stats.get(prefix + "HitChance")) or 100.0) / 100.0)}
 
     def other_culler(self, mult: float) -> dict | None:
         """MECH64: the Full DPS skill other than the main one whose Culling multiplier PoB's Full DPS takes (the largest,
@@ -13090,7 +13091,7 @@ class Assumptions:
                 continue
             fields = ["Speed", "HitChance", f"{ailment}ChancePerHit", f"{ailment}Duration", f"{ailment}StackPotential"]
             stats = build.call("stats", fields=fields)
-            hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+            hits = number(stats.get("Speed")) * models.hit_fraction(stats)
             chance = min(number(stats.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
             for entry in entries:
                 source = entry.get("source") or ""
@@ -13466,7 +13467,7 @@ class Assumptions:
             if row:
                 every = getattr(build.ctx, "all_gems", None) or build.ctx.gems  # (a builder the request didn't name)
                 types = set(((every.get(found[2]) or build.ctx.gems.get(found[2])) or {}).get("skillTypes") or [])
-                builder = (found[2], number(row.get("speed")), number(row.get("HitChance")) or 100.0, "Area" in types)
+                builder = (found[2], number(row.get("speed")), 100.0 * models.hit_fraction(row), "Area" in types)
                 if gain is not None and threshold > 0:  # (MECHB67, R63-3: the builder's Ailments against the Bell's own)
                     rated = next(iter(build.call("useRates", indices=[where], ailmentThreshold=threshold)["rates"]),
                                  None) or {}
@@ -13663,7 +13664,7 @@ class Assumptions:
                 uses, why = number(row.get("speed")), "PoB's trigger rate"
             else:
                 uses, why, _ = conditions_mod.skill_use_rate(row, choices)
-            hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+            hits = uses * models.hit_fraction(row)
             if hits > 0:
                 total += hits
                 parts.append(f"{name} {hits:.2f} hits/s ({why})")
@@ -13703,7 +13704,7 @@ class Assumptions:
             if uses <= 0:
                 continue
             if "Attack" in types:
-                landed = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+                landed = uses * models.hit_fraction(row)
                 hits += landed
                 parts.append(f"{skill} {landed:.2f} hitting uses/s ({why})")
             if len(own_form) == 1 and types & forms and not types & own_form:
@@ -13972,7 +13973,7 @@ class Assumptions:
                 mult = (1.0 + extra) * (2.0 if twice else 1.0) * (1.0 + duplicate)
                 base = supply / mult if mult > 0 else 0.0
                 stats = self.build.call("stats", fields=list(HIT_REMNANT_FIELDS))
-                chance = min(number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
+                chance = models.hit_fraction(stats)
                 others = self.main_group_other_hits("Transmutation Explosion")
                 pressed = self.other_group_hits(skills)  # (MECHC46: MECHB46's review (a))
                 if pressed[0] > 0:
@@ -14685,7 +14686,7 @@ class Assumptions:
                     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]),
                                None) or {}
                     chosen = models.press_choice(row, choices)
-                    side = (number(chosen) * min(number(row.get("HitChance", 100) or 100), 100.0) / 100
+                    side = (number(chosen) * models.hit_fraction(row)
                             if chosen is not None else 0.0)
                 if side > 0:
                     hits += side
@@ -17404,7 +17405,7 @@ class Assumptions:
                   if m.get("tag") == "TemperWeapon" and m.get("name") == "DPS")
         main_dps = number(stats.get("TotalDPS")) / (1 + own / 100) if own > -100 else number(stats.get("TotalDPS"))
         mods, notes = models.temper_weapon_model(
-            main, main_dps, number(stats.get("Speed")), (number(stats.get("HitChance")) or 100.0) / 100, hit,
+            main, main_dps, number(stats.get("Speed")), models.hit_fraction(stats), hit,
             number(temper.get("castTime")) or models.TEMPER_STRIKE,
             number(temper.get("computedCooldown")) or number(temper.get("cooldown")) or models.TEMPER_COOLDOWN, forbidden)
         if any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in mods):
@@ -18656,7 +18657,7 @@ class Assumptions:
         total, parts = 0.0, []
         for row in build.call("useRates", indices=indices)["rates"]:
             per_hit = number(row.get("HeavyStunBuildupAvg"))
-            hits = number(row.get("speed")) * (number(row.get("HitChance", 100)) or 100.0) / 100
+            hits = number(row.get("speed")) * models.hit_fraction(row)
             if per_hit <= 0 or hits <= 0:
                 continue
             share = press.get(row.get("name"))
@@ -19150,7 +19151,7 @@ class Assumptions:
         side = {g["index"] for g in holders if g["index"] != main_index}
         if side:
             for row, uses, why in self._side_rows(main_index, lambda g: g["index"] in side):
-                k = (uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+                k = (uses * models.hit_fraction(row)
                      * min(max(number(row.get("CritChance")), 0.0), 100.0) / 100)
                 crits += k
                 exposure += k * BLAZING_SECONDS  # (its Skill Effect Duration not read: the base 5 s, the lower reading)
@@ -19361,7 +19362,7 @@ class Assumptions:
         uses = number(stats.get("Speed")) * share
         hit = build.call("stats", fields=["Speed", "HitChance"])
         row = next(iter(build.call("useRates", indices=[main.group])["rates"]), {}) if main.group is not None else {}
-        hits = (number(hit.get("Speed")) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100
+        hits = (number(hit.get("Speed")) * models.hit_fraction(hit)
                 * max(number(row.get("repeats")) or 1.0, 1.0) * share)  # (R44-16: one a hit)
         talisman = next((slot for slot in CHARGED_STAFF_WEAPON_SLOTS if getattr(  # (MECHB56: MECHC54's gate on the buff)
             (getattr(build, "equipped", None) or {}).get(slot), "type", None) == CHARGED_STAFF_TALISMAN), None)
@@ -19529,7 +19530,7 @@ class Assumptions:
             "activeSkills", supportStats=[models.KALGUUR_LIMIT_STAT])["skills"] if s.get("name") == main
             and s.get("group") == group["index"]), {})
         stats = build.call("stats", fields=["Speed", "HitChance"])
-        hits = (number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+        hits = (number(stats.get("Speed")) * models.hit_fraction(stats)
                 * main_time_share(build, models.Skill(name=main)))
         from builder.search import bosses as rune_bosses  # (MECHB116: the rune erupts where it was made)
         rune_boss = {"_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or rune_bosses.DEFAULT,
@@ -20727,7 +20728,7 @@ class Assumptions:
         total, parts = 0.0, []
         for row, uses, why in self._side_rows(main_index, spear):
             each = models.SPEAR_HITS_A_USE.get(str(row.get("name")), 1)  # (GEM21, R31-10: one lance a strike that Hits)
-            hits = uses * each * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+            hits = uses * each * models.hit_fraction(row)
             if hits <= 0:
                 parts.append(f"{row.get('name')} not counted (no uses: {why})")
                 continue
@@ -22736,10 +22737,10 @@ class Assumptions:
         staff = main is not None and main.attack and "Staff" in ((build.ctx.gems.get(main.name) or {}).get(
             "weaponTypes") or [])
         if staff:
-            attacks = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+            attacks = number(stats.get("Speed")) * models.hit_fraction(stats)
             who = f"{main.name} ({attacks:.2f} hitting attacks a second)"
         else:
-            attacks = number(palm_row.get("speed")) * min(number(palm_row.get("HitChance")) or 100.0, 100.0) / 100
+            attacks = number(palm_row.get("speed")) * models.hit_fraction(palm_row)
             who = f"Staggering Palm's own uses ({attacks:.2f} hitting a second; the main skill isn't a Quarterstaff attack)"
         keep, uptime, game = models.staggering_palm_keep(stuns, duration, attacks, own_rate)
         self.cut_entries({models.STAGGERING_PROJECTILE: own_dps * (1 - keep)})
@@ -24068,7 +24069,7 @@ class Assumptions:
                 continue
             sets = build.call("setRates", index=g["index"], active=g.get("mainActiveSkill") or 1).get("sets") or []
             crit = max((number(x.get("CritChance")) for x in sets if number(x.get("Speed")) > 0), default=0.0)
-            hit = min(number(row.get("HitChance")) or 100.0, 100.0)
+            hit = 100.0 * models.hit_fraction(row)  # (R10 MECH148: a no-hit skill crits nothing)
             crits = uses * hit / 100 * min(crit, 100.0) / 100
             if crits > 0:
                 total += crits
@@ -24134,7 +24135,7 @@ class Assumptions:
                 uses, used = number(row.get("speed")) * number(scales[skill.name]), "its presses"
             else:
                 uses, used = 0.0, "not used for damage here"
-            hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+            hits = uses * models.hit_fraction(row)
             if each <= 0 or hits <= 0:
                 why = f"{skill.name} builds no Heavy Stun" if each <= 0 else f"{skill.name} isn't used ({used})"
                 rows.append((index, skill.name, 0.0, why))
@@ -24210,7 +24211,7 @@ class Assumptions:
         total, parts = 0.0, []
         if main is not None and main.attack and main.name not in skip and (
                 getattr(main, "projectile_attack", False) or "Projectile" in set(skill_types_of(ctx, main.name))):
-            hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+            hits = number(stats.get("Speed")) * models.hit_fraction(stats)
             # (MECHB83, AUDIT44 A44-4, an UNDERCOUNT: one hit a use was counted) a skill whose projectiles all hit one
             # target (models.SHOTGUN_SKILLS / SEQUENCE_SKILLS, as tornado_copy_model's "direct") lands each of them:
             # its ProjectileCount hits a use; any other, one (the Projectile keyword's one-per-group rule)
@@ -24258,7 +24259,7 @@ class Assumptions:
                     uses = number(row.get("speed")) * number(scales.get(name, 1.0))
                 else:
                     continue
-                hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+                hits = uses * models.hit_fraction(row)
                 if hits > 0:
                     total += hits
                     parts.append(f"{name} {hits:.2f}/s")

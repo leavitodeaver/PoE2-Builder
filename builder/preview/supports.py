@@ -98,7 +98,7 @@ def support_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[
 
     main_types = set((gems.get(main.name) or {}).get("skillTypes") or [])
     uses = _number(models.at_main_share(stats).get("Speed"))
-    hits = uses * min(_number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    hits = 0.0 if _number(stats.get("LedgerNoHit")) else uses * min(_number(stats.get("HitChance")) or 100.0, 100.0) / 100
 
     # Overchannel on the main channel
     if main_group is not None and OVERCHANNEL in supports(main_group) and "Channel" in main_types:

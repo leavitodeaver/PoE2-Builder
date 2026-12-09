@@ -1785,7 +1785,7 @@ local HEAVY_STUN_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
 
 function DERIVED.guidedHand(out, a)
 	local speed = num(out.Speed)
-	local hits = speed * num(out.HitChance) / 100
+	local hits = num(out.LedgerNoHit) == 1 and 0 or speed * num(out.HitChance) / 100  -- (R10 MECH148: no hits)
 	local perHit = num(out.HeavyStunBuildupAvg) / 100
 	if speed <= 0 or hits <= 0 or perHit <= 0 then
 		return 0
@@ -7969,8 +7969,9 @@ function bridge.useRates(args)
 			-- (MECH75: ShockChancePerHit, the group's Shocks: Overcharge reflects them back to you, conditions._self_shocked)
 			-- (MECH76: the Ledger Impale fields, setImpale's, with AverageHit / TotalDPS: another group's Impales, models.impale_model)
 			-- (MECH84: Freeze / Electrocute / Pin BuildupAvg, the Thorns group's buildup, models.thorns_fills)
+			-- (R10 MECH148: LedgerNoHit, a group whose damage is all "as though dealing": its uses aren't hits, models.hit_fraction)
 			for _, field in ipairs({ "HeavyStunBuildupAvg", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
-					"HitChance", "CritChance", "IgniteDuration",
+					"HitChance", "CritChance", "IgniteDuration", "LedgerNoHit",
 					"PhysicalStoredCombinedAvg", "PhysicalStoredHitAvg", "IgniteDPS", "IgniteChancePerHit",
 					"ShockChancePerHit", "LedgerImpaleChance", "LedgerImpaleChanceCrit", "LedgerImpaleEffect",
 					"LedgerImpaleCount", "LedgerImpaleExtract", "AverageHit", "TotalDPS",
@@ -11224,7 +11225,7 @@ function bridge.chargeGain()
 		-- "while at maximum Frenzy Charges" threshold tag evaluated here), the main skill's crits; "reduced / increased Flask
 		-- Charges used" (and "from Mana Flasks"), which change a Concoction throw's cost; Crown of Thorns' Life loss
 		flaskOnCrit = base("FlaskChargeOnCritChance"),
-		critRate = (output.Speed or 0) * (output.HitChance or 100) / 100 * (output.CritChance or 0) / 100,
+		critRate = output.LedgerNoHit == 1 and 0 or (output.Speed or 0) * (output.HitChance or 100) / 100 * (output.CritChance or 0) / 100,
 		manaChargesUsedInc = inc("FlaskChargesUsed") + inc("ManaFlaskChargesUsed"),
 		manaChargesUsedMore = modDB:More(nil, "FlaskChargesUsed", "ManaFlaskChargesUsed"),
 		-- (MECHC19, COV22) "N% increased / reduced Charm Charges used" (belts, passives, Zerphi's Genesis, Ryslatha's

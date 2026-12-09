@@ -1270,7 +1270,7 @@ def consume_gain(build, skill: str, share: float, what: str) -> dict[str, tuple[
     if not text or share <= 0:
         return {}
     got = build.call("stats", fields=["Speed", "HitChance"])
-    hits = number(got.get("Speed")) * (number(got.get("HitChance")) or 100) / 100
+    hits = number(got.get("Speed")) * models.hit_fraction(got)
     return {text: (hits * share, f"{hits:.2f} hits/s x {share:.0%} {what} (GEM19's share, the last resolve's)")}
 
 
@@ -1351,7 +1351,7 @@ def side_hit_rows(rows: dict, groups: list[dict], hitters: set[str], main_index,
             uses, why = number(row.get("speed")), "PoB's trigger rate"
         else:
             uses, why, _ = skill_use_rate(row, choices)
-        landed = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+        landed = uses * models.hit_fraction(row)
         if landed <= 0:
             continue
         crit = min(max(number(row.get("CritChance")), 0.0), 100.0) / 100.0
@@ -1514,7 +1514,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
     chance = float(m.group(1)) / 100 if m.group(1) else 1.0
     chance *= float(m.group("count") or 1)  # ("Gain 3 Power Charges on use": three per event; MECH48, was one)
     when = m.group(3).lower()
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100) / 100
+    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
     hits *= _main_share(stats)  # (MECHC44: MAIN_SHARE's note)
     hits *= models.per_use_factor(stats)  # (MECHC52, MECH99's split: a hits-a-use cut, the hit readers only)
     # (MECHC52: its own key since MECH99's "_hits_per_use" (a float, the per-use cut) took the old one: this tuple there
@@ -4364,7 +4364,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
         events = chance * rate / float(spend.group(1))
         return events * amount, events, (f"{chance:.0%} x {amount:g} Rage per {spend.group(1)} Mana spent, the main skill "
                                          f"spending {rate:.1f}/s (other skills' Mana not counted): {events:.2f} gains/s")
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100) / 100
+    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
     hits *= _main_share(stats) * models.per_use_factor(stats)  # (MECHC44: at its share; MECHC52: MECH99's per-use cut)
     hits, totem = _totem_cut(hits, stats)  # (MECHC64: TOTEM_TYPES' note)
     every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
@@ -5373,7 +5373,7 @@ def _onslaught_source(text: str, lines: list[str], stats: dict) -> tuple[float, 
     d = re.search(r"for (\d+(?:\.\d+)?) seconds?", when)
     duration = float(d.group(1)) if d else ONSLAUGHT_DURATION
     duration *= _buff_scale(stats)  # (MECHC35: "Buffs on you expire N% slower")
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100) / 100
+    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
     hits *= _main_share(stats) * models.per_use_factor(stats)  # (MECHC45: at its share; MECHC52: the per-use cut)
     every = bosses.benefit_skill_time(stats)  # (a "when hit" benefit: one hit per boss skill use, MECHD4 / MECHC11)
     # (red-flash hits always land, MECHC5; MECHC20: a gain, so the worst case reads the lowest real boss's landed hits)
@@ -6311,7 +6311,7 @@ def spectre_maim_share(spectres: list[tuple], minion_rows: dict) -> tuple[float,
         row = (minion_rows or {}).get((index, "minions"))
         if chance <= 0:
             continue
-        hits = number((row or {}).get("speed")) * min(number((row or {}).get("HitChance")) or 100.0, 100.0) / 100.0
+        hits = number((row or {}).get("speed")) * models.hit_fraction((row or {}))
         if hits <= 0:
             parts.append(f"{gem}'s {sid}: {chance:.0%} a hit, no side minion hits read (0)")
             continue
@@ -9723,7 +9723,7 @@ def lodged_zap_source(row: dict, zap_row: dict, stay: float, stay_how: str, uses
     limit = number(zap_row.get("instanceLimit")) or number(row.get("instanceLimit")) or LODGED_SPEAR_LIMIT
     spears = max(number(row.get("projectileCount")), 1.0)  # (COV76-V2: each thrown projectile lodges a spear)
     standing = min(float(limit), uses * spears * life)
-    hit = min(number(zap_row.get("HitChance")) or 100.0, 100.0) / 100.0
+    hit = models.hit_fraction(zap_row)
     share = min(1.0, max(0.0, number(stay)))
     bolts = standing / LODGED_SPEAR_BOLT_SECONDS * hit * share
     if bolts <= 0:
@@ -9854,7 +9854,7 @@ def buildup_others(rows: dict, groups: list[dict], hitters: set[str], main_index
             uses, why = number(row.get("speed")), "PoB's trigger rate"
         else:
             uses, why, _ = skill_use_rate(row, choices)
-        hits = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+        hits = uses * models.hit_fraction(row)
         hits *= max(number(row.get("hitsPerUse")) or 1.0, 1.0)  # (MECH124, A48-17: side_hits_a_use)
         name = row.get("name") or names[index][0]
         if hits <= 0:
@@ -10293,7 +10293,7 @@ def repulsion_wave_fill(row: dict, waves: float, how: str, pin_instead: bool = F
     """{ailment: bars a second at PoB's threshold, "how"} from Repulsion Wave's useRates `row` at `waves` a second
     (REPULSION_FRAGILITY's note); `pin_instead`: Pin I-III on the wave (its Stun buildup modifiers go to Pin);
     `fragility`: repulsion_fragility's (count, how) for the boss (the base 20 when not given); {} when it builds none."""
-    hits = max(number(waves), 0.0) * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+    hits = max(number(waves), 0.0) * models.hit_fraction(row)
     if hits <= 0:
         return {}
     count, count_how = fragility or (float(REPULSION_FRAGILITY), f"{REPULSION_FRAGILITY} Fragility")
@@ -10583,7 +10583,7 @@ def styrn_crush(groups: list[dict], rows: dict, main_index, choices: dict[str, f
             uses, why, _ = skill_use_rate(row, choices)
         else:
             uses, why = 0.0, "no use rate"
-        h = uses * min(number(row.get("HitChance")) or 100.0, 100.0) / 100.0
+        h = uses * models.hit_fraction(row)
         hits += h
         parts.append(f"{name} {h:.2f} hits/s ({why})")
     up = 1.0 - math.exp(-STYRN_CRUSH_SECONDS * hits) if hits > 0 else 0.0
@@ -14166,7 +14166,7 @@ def _divinity(lines: list[str], stats: dict) -> tuple[object, str]:
         return 0.0, ""
     maximum = sum(float(m.group(1)) for t in lines if (m := DIVINE_MAX.search(t.strip())))
     chance = sum(float(m.group(1) or 100) / 100 for t in lines if (m := DIVINE_ON_HIT.search(t.strip())))
-    hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100) / 100
+    hits = number(stats.get("Speed")) * models.hit_fraction(stats)
     if maximum <= 0 or chance * hits <= 0:
         return 0.0, (f"Divinity on reaching maximum Divine Charges, but the build "
                      + ("has no maximum Divine Charges" if maximum <= 0 else "gains no Divine Charges") + ": 0")
@@ -15185,7 +15185,7 @@ class Conditions:
             return 0.0
         rates = self._group_uses(groups, attacks - {self.main_skill})
         main = self.build.call("stats", fields=["Speed", "HitChance"])
-        return sum(number(main.get("Speed")) * min(number(main.get("HitChance")) or 100.0, 100.0) / 100.0
+        return sum(number(main.get("Speed")) * models.hit_fraction(main)
                    if name == self.main_skill else rates.get(name, self._chosen_use(name)) for name in attacks)
 
     def battershout_uses(self, gems: dict) -> float:
@@ -15227,7 +15227,7 @@ class Conditions:
         main = 0.0
         if self.main_skill in eaters:
             got = self.build.call("stats", fields=["Speed", "HitChance"])
-            main = number(got.get("Speed")) * min(number(got.get("HitChance")) or 100.0, 100.0) / 100.0
+            main = number(got.get("Speed")) * models.hit_fraction(got)
         side = sum(rates.get(n, self._chosen_use(n)) for n in eaters if n != self.main_skill)
         return main, side, " and ".join(sorted(eaters.values()))
 
@@ -15410,7 +15410,7 @@ class Conditions:
                 if attacks_only and "Attack" not in main_types:
                     continue
                 own = models.at_main_share(stats)
-                hits = number(own.get("Speed")) * min(number(own.get("HitChance")) or 100.0, 100.0) / 100.0
+                hits = number(own.get("Speed")) * models.hit_fraction(own)
                 where = f"the main skill, {name}"
             else:
                 row = next((r for r in side_rows or () if r.get("index") == group and r.get("name") == name), None)
@@ -15664,7 +15664,7 @@ class Conditions:
             attacks = models.hits_per_second(main) if "HitChance" in main else number(main.get("Speed"))
             who = f"{self.main_skill}'s {attacks:.2f} hitting attacks a second"
         else:
-            attacks = number(row.get("speed")) * min(number(row.get("HitChance")) or 100.0, 100.0) / 100
+            attacks = number(row.get("speed")) * models.hit_fraction(row)
             who = f"Staggering Palm's own {attacks:.2f} hitting uses a second"
         _, uptime, game = models.staggering_palm_keep(stuns, duration, attacks, 0.0)
         if game <= 0:
@@ -16080,7 +16080,7 @@ class Conditions:
         will = 0.0
         if tornado is not None and up > 0:  # (R48-11: its hits are yours, so they Wither while the Archon is up)
             rows = self.build.call("useRates", indices=[tornado["group"]])["rates"]
-            hit = (number((rows or [{}])[0].get("HitChance")) or 100.0) / 100.0
+            hit = models.hit_fraction((rows or [{}])[0])
             inputs = models.read_inputs(lines)
             lasts = models.ARCHON_BUFF_SECONDS * max(0.0, 1 + inputs.total("ArchonDuration") / 100) * (
                 (stats.get("_buff_expiry") or (1.0, ""))[0])
@@ -18326,7 +18326,7 @@ class Conditions:
                                                 self._group_uses(self.build.call("groups")["groups"], {models.SUNDER}).get(
                                                     models.SUNDER) or self._chosen_use(models.SUNDER))
             elif (chance := sunder_on_hit(texts)) > 0:  # (R10 MECH146, 1.0.0 line 1500: SUNDER_ON_HIT's note)
-                hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+                hits = number(stats.get("Speed")) * models.hit_fraction(stats)
                 armour_stats["_sunder_uses"] = hits * chance
                 self.build.sunder_on_hit = (hits * chance, f"{chance:.0%} chance to Sunder on Hit x the main skill's "
                                                            f"{hits:.2f} hits/s")

@@ -149,8 +149,7 @@ def darkness_gain(stats: dict, main_name: str, duplicity: float, explosions: flo
     uptime, how = engulf_uptime(main_name, duplicity, models.number(models.at_main_share(stats).get("Speed")))
     if uptime <= 0:
         return 0.0, ""
-    hits = models.number(models.at_main_share(stats).get("Speed")) * min(models.number(stats.get("HitChance")) or 100.0,
-                                                                     100.0) / 100
+    hits = models.number(models.at_main_share(stats).get("Speed")) * models.hit_fraction(stats)
     impales = hits * min(models.number(stats.get("LedgerImpaleChance")), 100.0) / 100 * uptime
     gain = explosions * REMNANT_DARKNESS + impales * IMPALE_DARKNESS
     parts = []

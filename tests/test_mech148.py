@@ -236,3 +236,35 @@ def test_pob_drops_incinerates_as_though_hit_and_keeps_its_ignite(engine):
     engine.call("setAssumptions", mods=[], fields=[])
     fb = engine.call("stats", fields=F)
     assert fb["TotalDPS"] > 0 and "LedgerNoHit" not in fb
+
+
+def test_hit_fraction_reads_no_hits_for_a_skill_that_doesnt_hit():
+    from builder.search import models
+
+    assert models.hit_fraction({"HitChance": 80.0}) == pytest.approx(0.8)
+    assert models.hit_fraction({}) == 1.0  # (unreported: 100%)
+    assert models.hit_fraction({"HitChance": 100.0, "LedgerNoHit": 1}) == 0.0
+
+
+def test_on_hit_charge_gains_read_no_hits_from_a_no_hit_main():
+    stats = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0}
+    got = conditions._charge_rate("Gain a Frenzy Charge on Hit", "Frenzy", stats)
+    assert got and got[0] > 0
+    none = conditions._charge_rate("Gain a Frenzy Charge on Hit", "Frenzy", {**stats, "LedgerNoHit": 1})
+    assert none is None or none[0] == 0.0
+
+
+def test_a_no_hit_side_rows_hits_and_crits_feed_nothing():
+    from builder.search import models
+
+    row = {"HitChance": 100.0, "CritChance": 50.0}
+    assert models.feed_events("crit", {"name": "Flame Wall", "row": row}) > 0
+    assert models.feed_events("crit", {"name": "Flame Wall", "row": {**row, "LedgerNoHit": 1}}) == 0.0
+
+
+def test_mana_flare_finds_no_crits_on_a_no_hit_spell():
+    from builder.search import models
+
+    spell = {"Speed": 2.0, "CritChance": 50.0, "HitChance": 100.0, "Mana": 100.0}
+    assert models.mana_flare(spell, 1.0, 1.0)[0] > 0
+    assert models.mana_flare({**spell, "LedgerNoHit": 1}, 1.0, 1.0)[0] == 0.0
