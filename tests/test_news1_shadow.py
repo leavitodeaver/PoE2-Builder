@@ -51,8 +51,6 @@ def test_the_trap_weapons_numbers_are_the_unique_cards_less_their_own_lines():
     assert traps.TRAP_BASES["Spike Trap"]["PhysicalMin"] == 19 and traps.TRAP_BASES["Spike Trap"]["PhysicalMax"] == 32
     assert traps.TRAP_BASES["Brazier Trap"]["PhysicalMin"] == 32 - 18 and traps.TRAP_BASES["Brazier Trap"]["PhysicalMax"] == 54 - 35
     assert traps.BRAZIER_TRAP_SPEED == pytest.approx(1.85 / 1.12, abs=0.01)
-    uniques = {u["name"]: u for u in preview.unique_rows()}
-    assert uniques["Rune Gear"]["base"] == "Spike Trap" and uniques["Miracle Apparatus"]["base"] == "Brazier Trap"
     assert not any(b["name"] == "Brazier Trap" for b in preview.base_rows())  # (traps.py makes it, in PoB and GameData)
     assert "ModFlag.Trap" in traps.installer() and '"TrapTool"' in traps.installer()
 

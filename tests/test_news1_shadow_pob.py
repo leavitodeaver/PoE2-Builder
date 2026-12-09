@@ -37,13 +37,38 @@ def test_pob_scores_shadow_extraction_from_its_1_0_numbers(engine):
     assert extraction["Speed"] / assault["Speed"] == pytest.approx(55 / 110, rel=0.02)
 
 
+# The two unique traps' poe2db 1.0 cards (8 Dec, provisional) as item text: the uniques themselves are COV75's
+# (builder/preview/uniques.json, A67-15 / A67-19); Miracle Apparatus without "Adds 7 to 10 Fire" (its base's, R101-33).
+RUNE_GEAR = ("Rarity: Unique\n"
+             "Rune Gear\n"
+             "Spike Trap\n"
+             "LevelReq: 43\n"
+             "Implicits: 1\n"
+             "Grants Skill: Shrapnel Trap\n"
+             "+63 to Accuracy Rating\n"
+             "+1 to Level of all Trap Skills\n"
+             "Impaling Hits with this Weapon Impale +1 time\n"
+             "Leeches 7.18% of Physical Damage as Mana\n"
+             "Gain 16 Mana per enemy killed\n")
+MIRACLE_APPARATUS = ("Rarity: Unique\n"
+                     "Miracle Apparatus\n"
+                     "Brazier Trap\n"
+                     "LevelReq: 53\n"
+                     "Implicits: 1\n"
+                     "Grants Skill: Shrapnel Trap\n"
+                     "Adds 18 to 35 Physical Damage\n"
+                     "12% increased Attack Speed\n"
+                     "Grants 3 Life per Enemy Hit\n"
+                     "Gain 35 Mana per enemy killed\n"
+                     "Ignites you inflict spread to other Enemies that stay within 1.5 metres for 1 second\n")
+
+
 def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     # AUDIT67 A67-9: Rune Gear / Miracle Apparatus carry poe2db's numbers (provisional); a plain trap base has none.
     from builder.preview import traps
 
     traps.install(engine)
     traps.install(engine)  # (a repeat is a no-op)
-    uniques = {u["name"]: u for u in preview.unique_rows()}
 
     def trap(raw: str, skill: str) -> dict:
         engine.call("newBuild")
@@ -52,13 +77,13 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
         engine.call("addSkillGroup", text=skill, main=True)
         return engine.call("stats", fields=["TotalDPS", "MainHand.AverageHit", "Speed"])
 
-    rune = trap(uniques["Rune Gear"]["raw"], "Fire Trap 13/0 1")
+    rune = trap(RUNE_GEAR, "Fire Trap 13/0 1")
     assert rune["TotalDPS"] > 0
     # cooldown 6 s (2 stored uses recharge one at a time): one throw every 6 s on a long fight (PoB's cooldown cap)
     assert rune["Speed"] == pytest.approx(1 / 6, rel=0.01)
-    shrapnel = trap(uniques["Rune Gear"]["raw"], "Shrapnel Trap 1/0 1")
+    shrapnel = trap(RUNE_GEAR, "Shrapnel Trap 1/0 1")
     assert shrapnel["TotalDPS"] > 0 and shrapnel["Speed"] == pytest.approx(1 / 3, rel=0.01)
-    brazier = trap(uniques["Miracle Apparatus"]["raw"], "Fire Trap 13/0 1")
+    brazier = trap(MIRACLE_APPARATUS, "Fire Trap 13/0 1")
     # Miracle Apparatus: its 14-19 base plus 18-35 added hits harder than Rune Gear's 19-32
     assert brazier["TotalDPS"] > 0 and brazier["MainHand.AverageHit"] > rune["MainHand.AverageHit"]
     plain = trap("Rarity: Normal\nClay Trap\n", "Fire Trap 13/0 1")
