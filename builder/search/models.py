@@ -24719,11 +24719,16 @@ JUDGMENT_STAGES, JUDGMENT_PER_STAGE, JUDGMENT_STAGE_SECONDS = 4, 1.25, 0.5  # 4 
 DECEPTION_PER, DECEPTION_CAP, DECEPTION_CLONE, DECEPTION_USES = 0.5, 3.0, 4.0, 3  # +50% a use, at most +300%, 4 s, 3 uses
 BRAND_DETONATION, BRAND_LIMIT = 3.0, 3  # base_skill_detonation_time 3000, living_bomb_base_number_of_bombs_allowed 3
 GRANTS_SKILL = re.compile(r"^Grants Skill: (.+)$", re.I)
+# (R10 MECHBC1, 1.0.0 line 781) "The Ruzhan's Trap Ascendancy Passive Skill and the Skill it grants have been renamed to
+# "Ruzhan's Gambit"": a 1.0 grant line names the Command by its new name; the model keeps the 0.5 name (its key in
+# DJINN_COMMANDS, the press tables and inner.py), so both read as one.
+COMMAND_RENAMED_10 = {"Ruzhan's Gambit": "Ruzhan's Trap"}
 
 
 def djinn_commands_available(djinns: set[str], texts: list[str]) -> list[DjinnCommand]:
     """The Commands the build has: each djinn's own (Brutality / Brand / Zealotry) and the granted ones (see the note)."""
     granted = {m.group(1).strip() for t in texts if (m := GRANTS_SKILL.match(t.strip()))}
+    granted |= {COMMAND_RENAMED_10[n] for n in granted if n in COMMAND_RENAMED_10}  # (R10 MECHBC1: 1.0's names)
     return [c for c in DJINN_COMMANDS if c.djinn in djinns and (not c.granted or c.name in granted)]
 
 

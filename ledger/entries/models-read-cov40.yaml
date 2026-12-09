@@ -8,7 +8,7 @@
   title: 'The Disciple of Varashta''s "Grants Skill: <Command>" notables (models.djinn_commands_model, MECH83 / MECH84)'
   kind: pob_gap
   model: djinn_commands
-  match: '^Grants Skill: (Kelari''s (Deception|Judgment)|Ruzhan''s (Trap|Reckoning|Fury)|Navira''s Fracturing)$'
+  match: '^Grants Skill: (Kelari''s (Deception|Judgment)|Ruzhan''s (Trap|Gambit|Reckoning|Fury)|Navira''s Fracturing)$'
   replace: []
   confidence: theory
   notes: >-
@@ -24,6 +24,7 @@
     LOW by MECH83 ("a moving boss would trigger them"), a modelled zero, not a dropped line. Not in this entry (left
     open): "Grants Skill: Navira's Oasis" and "Navira's Well", which the model's Command list doesn't hold (checked:
     models.DJINN_COMMANDS on d4920ab8; Navira's Oasis named "not counted" in the Overgrown note).
+    Ruzhan's Gambit (R10 MECHBC1, 1.0.0 line 781) is 1.0's name for Ruzhan's Trap (models.COMMAND_RENAMED_10).
   sources: [builder/search/models.py (DJINN_COMMANDS, djinn_commands_available, djinn_commands_model), builder/search/assumptions.py (djinn_commands)]
   status: proposed
 

@@ -299,3 +299,12 @@ def test_voltaic_fulmination_has_no_cooldown_and_takes_15_percent_in_1_0(monkeyp
     assert models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5)[0] == pytest.approx(10000.0)  # (% unread: hit kept)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5, life_percent=5.0)[0] == pytest.approx(2000.0)
+
+
+def test_ruzhans_gambit_grants_the_trap_command():
+    """1.0.0 line 781: Ruzhan's Trap renamed Ruzhan's Gambit: a 1.0 grant line gives the same Command (0.5's name kept)."""
+    djinn = {models.DJINNS["Ruzhan"]}
+    new = {c.name for c in models.djinn_commands_available(djinn, ["Grants Skill: Ruzhan's Gambit"])}
+    old = {c.name for c in models.djinn_commands_available(djinn, ["Grants Skill: Ruzhan's Trap"])}
+    assert "Ruzhan's Trap" in new and new == old
+    assert "Ruzhan's Trap" not in {c.name for c in models.djinn_commands_available(djinn, [])}
