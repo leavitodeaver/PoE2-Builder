@@ -2098,12 +2098,14 @@ class Gear:
                 price = rare_price(slot, kept) + (cost or 0.0)
                 if price <= left + 1e-9:
                     trials.append((alloy, affix, kept, price, None))
-                if kind != "essence":
-                    continue
                 # (R43-7) Omen of Sinistral / Dextral Crystallisation: the essence removes a prefix only / a suffix only
-                # (game ids OmenOnPerfectEssencePrefix / ...Suffix); each side with a modifier to lose, the Omen priced
+                # (game ids OmenOnPerfectEssencePrefix / ...Suffix); each side with a modifier to lose, the Omen priced.
+                # (ITEMS1) Alloys too: 1.0.0 line 1412, "Omen of Sinistral Crystallisation and Omen of Dextral
+                # Crystallisation now state that they also work with Alloys, this is purely a descriptive change" (so
+                # 0.5 as well: both rules). The Omens' prices are in the essence feed (essences.payload_prices)
+                omen_prices = prices if kind == "essence" else (getattr(self.ctx, "essence_prices", None) or {})
                 for side, omen in essences.OMENS.items():
-                    omen_cost = None if ssf else prices.get(omen)
+                    omen_cost = None if ssf else omen_prices.get(omen)
                     if (omen_cost is None and not ssf) or not any(a.type == side for a in kept):
                         continue
                     if price + (omen_cost or 0.0) <= left + 1e-9:
