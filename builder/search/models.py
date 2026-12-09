@@ -2295,11 +2295,15 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
 # Commands are scored apart, an undercount), the movement lines (no damage), presses lost while every minion of a kind
 # is fallen, and the Commands of djinns (MECH-A's), Mirror Breaker, Mad Flight and Death From Above, whose minions this
 # table doesn't map (an undercount), and Sandblast / Ruzhan's Brand (no cooldown: their rate is the presses, not modelled).
-# Whether pressing a Command again while one minion's cooldown runs uses another minion: UNVERIFIED, so one use a
-# cooldown per Command (the lower reading). MECHD27 looked: KeywordPopups Command, "use the corresponding Command skill,
-# which will cause ONE of your Minions to carry out the Command"; the player's Command skills carry no cooldown (above)
-# and each minion's own skill does, which leans toward a second press using another minion (a possible UNDERCOUNT for
-# several minions of a kind); the patch archive's Command lines only change cooldowns. Asked RESEARCH102.
+# (MECHD28; RESEARCH102 R102-8, MEDIUM, an UNDERCOUNT before: one use a cooldown per Command) A press goes to ONE ready
+# minion of the kind (KeywordPopups Command: "will cause one of your Minions to carry out the Command"), each minion has
+# its own cooldown (every cooldown modifier reads "Minions have ... for Command Skills"; 0.2.0 "Revivable Minions now
+# spawn with their skills on cooldown"), and the player's Command skills have none (GrantedEffectsPerLevel 0). So with k
+# minions of a kind the presses a second are min(k / its period, 1 / the player's Command use time) (command_rate; the
+# player's casts PLAYER_COMMAND_CAST, GrantedEffects Command*Player CastTime, 26650308), and the player's time on all
+# Commands together is held to 100% (the extra presses scaled down to fit). A play strategy (pressed as minions come
+# ready); the one-per-cooldown reading is the row POE2_COMMAND_SEVERAL=0. The player's pressing time isn't charged to a
+# player main skill here (as before: a GAP, named; a minion build's player has the time).
 PUPPET_SECONDS = 8.0  # KeywordPopups PuppetMaster: "an independent duration of 8 seconds"
 PUPPET_STACKS = 5  # "Maximum 5 stacks"
 PUPPET_SKILL_SPEED = 3.0  # "Minions have 3% increased Skill Speed" a stack
@@ -2359,6 +2363,32 @@ def sniper_cooldown_scale() -> float:
     return COMMANDS_1_0["Skeletal Sniper"]["Gas Arrow"] / SNIPER_COOLDOWN if rules10.on() and POB_DATA_05 else 1.0
 
 
+PLAYER_COMMAND_CAST = {  # (MECHD28, R102-8) the player's Command use time, s (GrantedEffects Command*Player CastTime)
+    "Skeletal Reaver": 1.0, "Skeletal Sniper": 1.25, "Skeletal Storm Mage": 2.0, "Skeletal Arsonist": 0.6,
+    "Skeletal Frost Mage": 1.25, SKELETAL_BRUTE: 1.0, "Mist Raven": 1.0,
+}
+COMMAND_SEVERAL = os.environ.get("POE2_COMMAND_SEVERAL", "1") != "0"
+
+
+def command_rate(skill: Skill, minion: str, cooldown: float, cast: float,
+                 several: bool | None = None) -> tuple[float, float, str]:
+    """(MECHD28, R102-8) (presses a second, the one-per-cooldown rate, how) for one Command of `skill`'s minions:
+    command_every's rate per minion, times the minions of the kind ready in turn, at most one press per the player's
+    Command use time; a chosen press rate (summon pressRate) or one minion: command_every's alone."""
+    every = command_every(skill, cooldown, cast)
+    if every == math.inf:
+        return 0.0, 0.0, "not pressed"
+    one = 1.0 / every
+    several = COMMAND_SEVERAL if several is None else several
+    k = max(1, int(number((skill.summon or {}).get("limit")) or 1))
+    if not several or k <= 1 or (skill.summon or {}).get("pressRate") is not None:
+        return one, one, f"every {every:.3g} s"
+    player = PLAYER_COMMAND_CAST.get(minion, cast)
+    rate = max(one, min(k * one, 1.0 / player))
+    return rate, one, (f"{rate:.3g}/s ({k} minions each every {every:.3g} s, one ready minion a press, at most one press "
+                       f"per your {player:g} s Command: R102-8; one a cooldown: every {every:.3g} s)")
+
+
 PUPPET_CHANCE = re.compile(r"(\d+(?:\.\d+)?)% surpassing chance to gain a puppet master stack whenever you use a command "
                            r"skill", re.I)
 PUPPET_MAX = re.compile(r"\+(\d+) maximum stacks? of puppet master", re.I)
@@ -2380,6 +2410,7 @@ def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> 
         if number(rate) > 0:
             total += number(rate)
             parts.append(f"{name} every {1 / number(rate):.3g} s (its model's presses)")
+    rows = []  # (rate, one-per-cooldown rate, the player's cast, name, how)
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
             continue
@@ -2388,12 +2419,20 @@ def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> 
                 continue
             seen.add(minion)
             for name, cooldown, cast in commands:
-                every = command_every(skill, cooldown, cast)  # (MECHB68: a chosen press rate, the cast a floor)
-                if every == math.inf:
+                rate, one, how = command_rate(skill, minion, cooldown, cast)  # (MECHB68's chosen rate; R102-8)
+                if rate <= 0:
                     parts.append(f"{name} not pressed")
                     continue
-                total += 1.0 / every
-                parts.append(f"{name} every {every:.3g} s")
+                rows.append((rate, one, PLAYER_COMMAND_CAST.get(minion, cast), name, how))
+    busy = sum(r * c for r, _, c, _, _ in rows)
+    base = sum(o * c for _, o, c, _, _ in rows)
+    # (MECHD28: the extra presses only as far as the player's time allows: the one-per-cooldown presses kept as before)
+    fit = 1.0 if busy <= 1.0 + 1e-12 else max(0.0, min(1.0, (1.0 - base) / (busy - base))) if busy > base else 1.0
+    for rate, one, _, name, how in rows:
+        used = one + (rate - one) * fit
+        total += used
+        parts.append(f"{name} {how}" if fit >= 1.0 - 1e-12 or rate == one else
+                     f"{name} {used:.3g}/s ({how}; scaled to {fit:.0%} of the extra presses: your time on Commands held to 100%)")
     return total, parts
 
 
@@ -2595,8 +2634,8 @@ def puppet_master_model(skills: list[Skill], texts: list[str],
     effect = max(0.0, 1 + _summed(PUPPET_EFFECT, texts, True) / 100)
     stacks = min(most, uses * chance / 100 * duration)
     speed = PUPPET_SKILL_SPEED * stacks * effect
-    basis = (f"{uses:.3f} Command uses/s ({', '.join(parts)}: each pressed on its cooldown over your Cooldown Recovery, "
-             f"one use a cooldown, UNVERIFIED for several minions) x {chance:g}% Surpassing Chance x {duration:g} s a "
+    basis = (f"{uses:.3f} Command uses/s ({', '.join(parts)}: each minion's cooldown over your Cooldown Recovery, a press "
+             f"going to a ready minion of the kind, R102-8, MEDIUM) x {chance:g}% Surpassing Chance x {duration:g} s a "
              f"stack: {stacks:.2f} of {most:g} stacks held on average; x {PUPPET_SKILL_SPEED:g}% Skill Speed x "
              f"{effect:.2f} effect = Minions have {speed:.1f}% increased Skill Speed. Not counted: the Commands' own 10% "
              "Skill Speed and minion damage a stack, movement, presses lost while minions are fallen (labelled)")

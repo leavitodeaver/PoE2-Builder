@@ -5079,12 +5079,12 @@ def test_puppet_master_stacks_follow_the_builds_own_commands_on_cooldown(monkeyp
     brutes = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 2, "persistent": True})
     mages = models.Skill("Skeletal Storm Mage Minion", group=4, cooldown_recovery=1.25, summon={"limit": 1, "persistent": True})
     uses, parts = models.command_uses([brutes, mages])
-    assert uses == pytest.approx(1 / 8 + 1 / 4) and len(parts) == 2
+    assert uses == pytest.approx(2 / 8 + 1 / 4) and len(parts) == 2  # (MECHD28, R102-8: the 2 Brutes in turn)
     texts = ["15% Surpassing Chance to gain a Puppet Master stack whenever you use a Command Skill",
              "25% Chance to revive a random Permanent Minion whenever you use a Command Skill 25% Surpassing Chance to "
              "gain a Puppet Master stack whenever you use a Command Skill"]
     mods, notes = models.puppet_master_model([brutes, mages], texts)
-    stacks = 0.375 * 0.40 * 8
+    stacks = 0.5 * 0.40 * 8
     assert mods[0]["line"] == "Minions have 1% increased Skill Speed" and mods[0]["scale"] == pytest.approx(3 * stacks, abs=1e-3)
     assert "without it 0" in notes[0]["play"]
     # (the cap, duration and effect lines)
