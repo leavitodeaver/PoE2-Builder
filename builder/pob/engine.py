@@ -260,6 +260,7 @@ class PobEngine:
         self._reads: dict[tuple[str, str], bytes] = {}  # (method, arguments) -> PoB's answer since the last other call
         self._reads_at = -1  # self.lua.calls after the last call made here: anything else run in Lua since drops them
         self.read_hits = 0
+        self._rules10: bool | None = None  # (R10 ITEMS1: the rules the bridge was last told, BRIDGE_RULES10)
 
     def _boot(self, pob_dir: Path, src: Path, calcs: str) -> LuaState:
         """A Lua state with PoB and the bridge loaded; calcs: "now" or "late" (calcs_pass_mode)."""
@@ -280,10 +281,25 @@ class PobEngine:
             lua.run(f'BRIDGE_CALCS_PASS = "{calcs}"', "calcs_pass_mode")
         return lua
 
+    def sync_rules(self) -> None:
+        """(R10 ITEMS1) Tell the bridge the rules in force (BRIDGE_RULES10, and the 1.0 base table into PoB's
+        data.itemBases), once per change of builder.rules10.on()."""
+        from builder import rules10
+
+        if (rules := rules10.on()) != self._rules10:
+            from builder.search.items10 import base_overrides_10  # (the one 1.0 base table: GameData.bases reads it too)
+
+            table = ", ".join(f"[{json.dumps(name)}] = {{{', '.join(f'{k} = {v!r}' for k, v in over.items())}}}"
+                              for name, over in base_overrides_10().items())
+            flag = "true" if rules else "false"
+            self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}})", "rules10")
+            self._rules10 = rules
+
     def call(self, method: str, **args: Any) -> Any:
         """Call bridge.<method>(args) and return its decoded JSON result. A repeated read (CACHED_READS) with nothing
         but reads (CACHED_READS, PASSING_READS) called in between is answered from the last answer's bytes (read_cache)."""
         text = json.dumps(args)
+        self.sync_rules()
         if self._read_cache == "off":
             return json.loads(self._dispatch(method, text))
         if self.lua.calls != self._reads_at or (method not in CACHED_READS and method not in PASSING_READS):

@@ -3639,6 +3639,72 @@ local function installNoReservation()
 	end
 end
 
+-- (R10 ITEMS1; 1.0.0 line 1752; THE USER 8 Dec: "Retire it with 1.0"; REL1 via the manager 8 Dec 20:09: this change, in
+-- bridge.lua, under rules10) "Fixed a bug where support gems that applied additional spirit reservation to the skill they
+-- supported would have that additional reservation ignored when socketed into a Purity skill". PoB 0.5 multiplies a
+-- skill's whole Spirit base (its own + its supports' ExtraSpirit) by ReservationMultiplier (CalcDefence 205-260), 0 on
+-- Purity of Fire / Ice / Lightning and Impurity (RESEARCH46 R46-1; Impurity covered by the fix: RESEARCH101 R101-8,
+-- MEDIUM). Under the 1.0 rules (BRIDGE_RULES10, set by the engine from builder.rules10 before each call) such a skill
+-- reserves its supports' ExtraSpirit at full: skillData.SpiritReservationFlatForced (read first by CalcDefence), its own
+-- cost still 0. Reservation efficiency / increased / more aren't applied to it (LOW: the supports' Spirit read a little
+-- high where the build has efficiency, a smaller spare-Spirit reading, never a larger one). Under 0.5: untouched.
+-- (one global table, not new locals: the main chunk is at Lua's 200-local limit)
+BRIDGE_R10 = BRIDGE_R10 or { }
+-- (R10 ITEMS1; 1.0.0 lines 1436-1487; the manager 8 Dec 19:45, THE USER: "stop relying on PoB") 1.0's weapon-base speed /
+-- crit / reload, from builder/search/items10.BASE_OVERRIDES_10 (the one table GameData.bases reads too): the engine calls
+-- this when the rules change (PobEngine.call), so PoB's own base reads (data.itemBases[name].weapon) are 1.0's under 1.0
+-- and put back to 0.5's otherwise. An item already parsed keeps its weapon numbers until PoB parses it again (the rules
+-- are set at the engine's first call, before any build loads).
+function BRIDGE_R10.setBaseOverrides(on, overrides)
+	for name, saved in pairs(BRIDGE_R10.baseSaved or { }) do
+		local base = data.itemBases[name]
+		if base and base.weapon then
+			for key, value in pairs(saved) do
+				base.weapon[key] = value
+			end
+		end
+	end
+	BRIDGE_R10.baseSaved = { }
+	if not on then
+		return
+	end
+	for name, over in pairs(overrides) do
+		local base = data.itemBases[name]
+		if base and base.weapon then
+			local saved = { }
+			for key, value in pairs(over) do
+				saved[key] = base.weapon[key]
+				base.weapon[key] = value
+			end
+			BRIDGE_R10.baseSaved[name] = saved
+		end
+	end
+end
+
+function BRIDGE_R10.installPurityCharge()
+	if BRIDGE_R10.purityChargeInstalled then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local original = calcs.buildActiveSkillModList
+	if not original then
+		return
+	end
+	BRIDGE_R10.purityChargeInstalled = true
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local results = { original(env, activeSkill, ...) }
+		if rawget(_G, "BRIDGE_RULES10") and activeSkill and activeSkill.skillModList and activeSkill.skillCfg
+				and activeSkill.skillData then
+			local mult = activeSkill.skillModList:More(activeSkill.skillCfg, "ReservationMultiplier")
+			local extra = activeSkill.skillModList:Sum("BASE", activeSkill.skillCfg, "ExtraSpirit")
+			if mult < 1e-9 and extra > 0 then
+				activeSkill.skillData.SpiritReservationFlatForced = extra
+			end
+		end
+		return unpack(results)
+	end
+end
+
 -- One stat set, two stats, one skillData slot (PERF21). PoB merges a stat set's stats in `pairs(stats)`
 -- (CalcActiveSkill.lua mergeStatSet, line 87), a text-keyed table whose order LuaJIT picks anew in each Lua state, and
 -- skillData keeps the LAST SkillData mod of a key (CalcActiveSkill.lua 919-920). So where two stats of one set map to
@@ -3894,6 +3960,7 @@ local function installDerived()
 	installExactDpsMore()  -- (GEM40: our DPS MORE lines exact, PoB's own rounded)
 	installGrantedLevel()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
+	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
 	installConcoctionsNotUnarmed()
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
 	-- life_and_mana_flasks_can_be_equipped_in_either_slot; PoB's ModCache leaves it unparsed): PoB's

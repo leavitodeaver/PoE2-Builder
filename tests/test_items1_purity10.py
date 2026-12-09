@@ -26,19 +26,19 @@ def _gems():
     return g
 
 
-def test_10_no_group_is_free_and_the_side_fill_skips_purity_and_impurity(monkeypatch):
+def test_10_no_group_is_free_and_the_side_fill_takes_them_like_any_other(monkeypatch):
+    """1.0: nothing filled for free; with SIDE_SUPPORTS the Purity / Impurity groups are side groups like any other (the
+    bridge charges their supports' Spirit: test_items1_purity10_pob)."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     g = _gems()
     assert g.free_groups() == []
     assert [x["index"] for x in g.zero_groups()] == [2, 3]
-    assert [x["index"] for x in g.side_fill_groups()] == [4]
+    assert [x["index"] for x in g.side_fill_groups()] == [2, 3, 4]
     assert not any(kind == "free" for _, _, kind in g.fill_targets(side=False))
-    assert [i for _, i, _ in g.fill_targets(side=True)] == [None, None, 4]
+    assert [(i, kind) for _, i, kind in g.fill_targets(side=True)][2:] == [(2, "side"), (3, "side"), (4, "side")]
     notes = g.free_notes()
-    assert len(notes) == 2
-    assert notes[0].startswith("Purity of Fire: Vitality II are scored at no Spirit") and "OVERCOUNT" in notes[0]
-    assert notes[1].startswith("Impurity: the search adds no supports") and "UNDERCOUNT" in notes[1]
-    assert all("1.0.0 line 1752" in n for n in notes)
+    assert len(notes) == 1 and notes[0].startswith("Purity of Fire: Vitality II pay their Spirit")
+    assert "1.0.0 line 1752" in notes[0]
 
 
 def test_05_purity_and_impurity_groups_are_free_as_before(monkeypatch):
@@ -49,3 +49,4 @@ def test_05_purity_and_impurity_groups_are_free_as_before(monkeypatch):
     assert [(i, kind) for _, i, kind in g.fill_targets(side=False)][2:] == [(2, "free"), (3, "free")]
     assert g.free_notes() == ["Purity of Fire: Vitality II cost no Spirit (Purity / Impurity's 0% cost multiplier makes "
                               "supports in it free; recheck at 1.0)"]
+

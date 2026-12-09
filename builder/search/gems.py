@@ -1357,14 +1357,9 @@ class Gems:
         return [] if rules10.on() else self.zero_groups()
 
     def side_fill_groups(self) -> list[dict]:
-        """The side groups SIDE_SUPPORTS fills. 1.0 (free_groups): not the zero-multiplier groups, since PoB (0.5) still
-        reserves nothing for their supports' Spirit, so any support there would score free: an OVERCOUNT. Leaving them
-        bare is an UNDERCOUNT where a support would pay its Spirit and still win (free_notes says so; FOR the engine:
-        reserve ExtraSpirit in a Purity / Impurity skill under rules10, then fill them like any side group)."""
-        if not rules10.on():
-            return self.side_groups()
-        zero = {g["index"] for g in self.zero_groups()}
-        return [g for g in self.side_groups() if g["index"] not in zero]
+        """The side groups SIDE_SUPPORTS fills: all of them. Under 1.0 a Purity / Impurity group is filled like any other,
+        its supports paying their Spirit: the bridge reserves it (bridge.lua installPurityCharge, BRIDGE_RULES10)."""
+        return self.side_groups()
 
     def free_notes(self) -> list[str]:
         """(SEARCH36) A plain note for each free group holding a support that adds Spirit (the user, 22 Nov: "that's not
@@ -1374,13 +1369,10 @@ class Gems:
         if rules10.on():
             for g in self.zero_groups():
                 supports = [x["name"] for x in g["gems"] if x["support"]]
-                paid = supports and any(float(x.get("extraSpirit") or 0) > 0 for x in g["skills"])
-                notes.append(f"{g['gems'][0]['name']}: " + (
-                    f"{', '.join(supports)} are scored at no Spirit, but 1.0 charges their Spirit in a Purity / Impurity "
-                    "skill (1.0.0 line 1752; Impurity: MEDIUM): an OVERCOUNT until the engine reserves it" if paid else
-                    "the search adds no supports to it: 1.0 charges their Spirit in a Purity / Impurity skill (1.0.0 "
-                    "line 1752; Impurity: MEDIUM) and the engine can't count that yet, so a support that would pay its "
-                    "way isn't tried (UNDERCOUNT)"))
+                if supports and any(float(x.get("extraSpirit") or 0) > 0 for x in g["skills"]):
+                    notes.append(f"{g['gems'][0]['name']}: {', '.join(supports)} pay their Spirit (1.0 charges supports' "
+                                 "Spirit in a Purity / Impurity skill: 1.0.0 line 1752; Impurity: MEDIUM; reservation "
+                                 "efficiency isn't applied to that Spirit: LOW, a lower spare-Spirit reading)")
             return notes
         for g in self.free_groups():
             supports = [x["name"] for x in g["gems"] if x["support"]]
