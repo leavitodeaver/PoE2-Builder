@@ -78,17 +78,18 @@ def test_side_minions_chill_through_their_own_rows_only():
     assert conditions.side_chill_share({"_side_rows": []}) == (0.0, "")
 
 
-# (R75-4) Repulsion's Fragility: whole stacks rounded down; the unrounded count and the build's own curse-effect
+# (R75-4) Repulsion's Fragility: whole stacks rounded to the nearest (MECHD26: PoB's curse rounding; down a row); the
+# unrounded count and the build's own curse-effect
 # modifiers only (no Unique 50%) as rows; a level-capped Repulsion gives no Fragility, wave or wave damage.
 BLASPHEMY = {"found": True, "inc": 16, "more": 0.59, "bossInc": 0, "bossMore": 0.5}
 
 
-def test_fragility_is_whole_stacks_rounded_down_with_its_rows():
+def test_fragility_is_whole_stacks_rounded_to_the_nearest_with_its_rows():
     count, how = conditions.repulsion_fragility(BLASPHEMY)
-    assert count == 6.0  # (20 x 1.16 x 0.59 x 0.5 = 6.84)
-    assert "6 Fragility" in how and "rounded down to whole stacks" in how
-    assert "row: unrounded 6.84 (x1.68)" in how
-    assert "your own curse-effect modifiers only" in how and ": 13 (x2.3)" in how  # (20 x 1.16 x 0.59 = 13.69)
+    assert count == 7.0  # (20 x 1.16 x 0.59 x 0.5 = 6.84)
+    assert "7 Fragility" in how and "rounded to the nearest whole stack" in how
+    assert "row: unrounded 6.84 (x1.68)" in how and "row: rounded down 6 (x1.6)" in how
+    assert "your own curse-effect modifiers only" in how and ": 14 (x2.4)" in how  # (20 x 1.16 x 0.59 = 13.69)
 
 
 def test_a_whole_count_shows_no_rounding_row():
