@@ -8662,7 +8662,8 @@ class Assumptions:
         if bypass_uses:  # (MECHC40, K2-9: cooldowns bypassed with spare charges, conditions.bypass_share)
             rage = any(g["name"] in conditions_mod.BYPASS_RAGE_SUPPORTS for grp in build.groups()
                        for g in grp.get("gems") or [])
-            by_mods, by_rows, build.bypass_inc = conditions_mod.bypass_mods(bypass_uses, rage)
+            by_mods, by_rows, build.bypass_inc = conditions_mod.bypass_mods(  # (R10 MECHCB1: 1.0's restart, timing)
+                bypass_uses, rage, getattr(build, conditions_mod.BYPASS_TIMING, None))
             hand_mods, hand_notes = hand_mods + by_mods, hand_notes + by_rows
         else:
             build.bypass_inc = {}

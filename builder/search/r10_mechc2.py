@@ -45,3 +45,29 @@ SANGUINE_TIDES_10_NOTE = {
               "grants Blood Reservoir (blood stored from Leech, released as an area hit), not yet modelled: its 1.0 "
               "numbers wait for the 11 Dec game files"),
     "confidence": "HIGH (the patch note)"}
+
+
+# ---- Bypassing a cooldown restarts it ----------------------------------------------------------------------------------
+# 1.0.0 line 855: "Bypassing a skill's cooldown now also restarts its cooldown." In 0.5 a bypass (a use paid with a
+# charge, or Rage with Enraged Warcry, while the skill is on cooldown) left the running cooldown alone, so the cooldown's
+# own uses went on and the bypasses ADDED to them (conditions.bypass_mods: e more uses a second on top of the plain rate
+# p). In 1.0 each bypass starts the cooldown again, so a cooldown use comes only after a full cooldown with no bypass in
+# it. HEADLINE (MEDIUM-LOW): the spare charges arrive at random (the Poisson refresh model the charge code uses) at e a
+# second, each spent at once (the skill is always on cooldown between uses: a cooldown use fires the moment it's ready),
+# so the time between uses is min(cooldown, the wait for a spare charge): mean (1 - e^(-e x c)) / e with c = 1 / p, and
+# the uses a second r = e / (1 - e^(-e / p)), the added uses r - p (at most e: e.g. e = p adds 0.58 p, not p). The charges
+# spent stay e a second. ROW: evenly spaced spares (one every 1 / e s): r = max(p, e), the added uses max(0, e - p).
+def bypass_restart_added(e: float, plain: float) -> float:
+    """Uses a second a bypass at `e` a second adds above the cooldown rate `plain` (1.0.0 line 855: a bypass restarts
+    the cooldown). Under POE2_RULES=0.5 the 0.5 reading: e (the bypasses simply add)."""
+    if e <= 0:
+        return 0.0
+    if not rules10.on() or plain <= 0:
+        return e
+    import math
+    return max(0.0, e / -math.expm1(-e / plain) - plain)
+
+
+def bypass_restart_even(e: float, plain: float) -> float:
+    """The evenly-spaced row of bypass_restart_added: max(0, e - plain) under 1.0, e under 0.5."""
+    return max(0.0, e - plain) if rules10.on() and plain > 0 else max(e, 0.0)

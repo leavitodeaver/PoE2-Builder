@@ -2831,12 +2831,23 @@ def bypass_installed(mods: list[dict] | None) -> dict[str, float]:
     return out
 
 
-def bypass_mods(uses: dict, rage_support: bool = False) -> tuple[list[dict], list[dict], dict[str, float]]:
+def bypass_mods(uses: dict, rage_support: bool = False, timing: dict | None = None
+                ) -> tuple[list[dict], list[dict], dict[str, float]]:
     """(MECHC40, K2-9) (mods, rows, {skill: Cooldown Recovery INC}) from build.bypass_uses: e more uses a second on a
     base cooldown b is +100 x e x b% Cooldown Recovery Rate (PoB's cooldown is b / (1 + increases); tick rounding not
-    followed), so every reader of the skill's rate (PoB's warcry, useRates, the press models) sees them."""
+    followed), so every reader of the skill's rate (PoB's warcry, useRates, the press models) sees them. (R10 MECHCB1,
+    1.0.0 line 855: a bypass now restarts the cooldown, so e bypasses a second add r10_mechc2.bypass_restart_added(e, p)
+    uses, p the plain rate from `timing`, BYPASS_TIMING's {skill: (plain uses/s, most uses/s)}; the charges spent stay e.)"""
+    from builder.search import r10_mechc2
     mods, rows, inc_by = [], [], {}
     for name, (e, how, all_in, base) in sorted(uses.items()):
+        plain = number(((timing or {}).get(name) or (0.0, 0.0))[0])
+        if r10_mechc2.rules10.on() and plain > 0 and e > 0:
+            spent, e = e, r10_mechc2.bypass_restart_added(e, plain)
+            how = (how + f"; 1.0: a bypass restarts the cooldown (1.0.0 line 855), so {spent:.3f} bypasses/s add "
+                   f"{e:.3f} uses/s above its {plain:.3f}/s (random spares; evenly spaced: "
+                   f"{r10_mechc2.bypass_restart_even(spent, plain):.3f}/s; 0.5's: all {spent:.3f}/s)")
+            all_in = r10_mechc2.bypass_restart_added(all_in, plain)
         inc = 100 * e * base
         if inc > 0:
             mods.append(models.raw_mod("CooldownRecovery", "INC", inc, skill=name, tag=BYPASS_TAG))

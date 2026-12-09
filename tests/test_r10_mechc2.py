@@ -57,3 +57,26 @@ def test_sanguine_tides_05_node_kept_under_05(rules05):
             return default
     mods, notes = models.sanguine_model(Inputs(), {"Life": 1000, "LifePerSecondCost": 100}, 60)
     assert mods and "Physical" in notes[0]["label"]
+
+
+def test_a_bypass_restarts_the_cooldown_in_1_0(rules10):
+    """1.0.0 line 855: bypassing a cooldown restarts it. 8 s cooldown (p = 0.125/s), spares at e = 0.125/s: the uses
+    become e / (1 - e^-1) = 0.1977/s, so the bypass adds 0.0727/s, not 0.125/s (0.5)."""
+    import math
+    from builder.search import conditions
+    added = r10_mechc2.bypass_restart_added(0.125, 0.125)
+    assert added == pytest.approx(0.125 / (1 - math.exp(-1)) - 0.125)
+    assert added < 0.125
+    assert r10_mechc2.bypass_restart_added(10.0, 0.125) == pytest.approx(10.0 - 0.125, rel=1e-3)  # (spares swamp it)
+    assert r10_mechc2.bypass_restart_even(0.1, 0.125) == 0.0
+    mods, rows, inc = conditions.bypass_mods({"Infernal Cry": (0.125, "x", 0.5, 8.0)}, False,
+                                             {"Infernal Cry": (0.125, 1.5)})
+    assert inc["Infernal Cry"] == pytest.approx(100 * added * 8.0)
+    assert "restarts the cooldown" in rows[0]["basis"]
+
+
+def test_a_bypass_adds_its_uses_under_05(rules05):
+    from builder.search import conditions
+    assert r10_mechc2.bypass_restart_added(0.125, 0.125) == 0.125
+    _, _, inc = conditions.bypass_mods({"Infernal Cry": (0.125, "x", 0.5, 8.0)}, False, {"Infernal Cry": (0.125, 1.5)})
+    assert inc["Infernal Cry"] == pytest.approx(100.0)
