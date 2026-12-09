@@ -28155,8 +28155,16 @@ def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAM
     for d in m.get("daemon") or []:
         if d.get("hit") and clock > 0:
             hit = sum((lo + hi) / 2 * after(el) for el, (lo, hi) in d["hit"].items())
-            dps += hit * mines / clock
-            parts.append(f"{mines} x {hit:.0f} a hit every {clock:g} s (taken to land on the boss, LOW)")
+            # (MECHD22, the one rule, MECHD21's one_rule.md open row) the mines are placed AT the target (GeometryAttack
+            # origin 4) and land geometry.delay later (0.099 s) in geometry.radius (1.9 m): they hit only a boss still
+            # there (bosses.still_there; ~x0.99 at the worst case's 12 moves a minute). No delay or radius in the row: 1
+            geo = d.get("geometry") or {}
+            there, there_how = (bosses.still_there(stats, number(geo.get("radius")), number(geo.get("delay")))
+                                if number(geo.get("delay")) > 0 else (1.0, ""))
+            dps += hit * mines / clock * there
+            parts.append(f"{mines} x {hit:.0f} a hit every {clock:g} s, placed on the boss (origin: the target)"
+                         + (f", landing {number(geo.get('delay')):g} s later: {there_how}" if there_how else
+                            " (taken to land on the boss, LOW)"))
         elif d.get("dot") and d.get("skill") in AMANAMU_RINGS:  # (MECHD19 fix: a RING about its owner, you)
             inner, outer = AMANAMU_RINGS[d["skill"]]
             r = bosses.hit_radius(stats)[0]
