@@ -28,3 +28,14 @@ def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
     assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.08), 0.0)[2]
     cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.1), 0.0)
     assert not early and value == 1.0 and cycle == pytest.approx(6.0)
+
+
+# ---- A65-152's nit (the manager 06:15): Gas Grenade's 1.0 / 0.5 ratio at the build's gem level ----
+@pytest.mark.parametrize("set_label, level, ratio", [
+    ("Poison Cloud", 5, 232 / 218), ("Poison Cloud", 20, 779 / 612), ("Explosion", 5, 261 / 218),
+    ("Poison Cloud", 12.5, (232 / 218 + 779 / 612) / 2), ("Poison Cloud", 1, 232 / 218), ("Poison Cloud", None, 779 / 612)])
+def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, set_label, level, ratio):
+    from builder.search.models import Skill
+    mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level))
+    assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
+    assert "1.0.0 line 917" in notes[0]["basis"] and "LOW" in notes[0]["basis"]

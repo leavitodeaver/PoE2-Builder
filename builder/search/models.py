@@ -43623,8 +43623,8 @@ GEM_DAMAGE_1_0 = {
     # set's for the whole group (a group mod reaches every set: a scored Poison Cloud's x1.273 reaches its Explosion,
     # 6% over there; a scored Impact's x1 leaves the Explosion's x1.201 out, named). Its 6 cooldown charges at 20 (3):
     # its sustained rate stays one a cooldown (not counted: bursts only); its 1.8 m radius (2 m at 20 before) and the
-    # clouds' faster growth (no number): not read, RE-CHECK at 1.0.
-    "Gas Grenade": {"Poison Cloud": 779 / 612, "Explosion": 735 / 612, "Impact": 1.0},
+    # clouds' faster growth (no number): not read, RE-CHECK at 1.0. Its ratios: by gem level, GEM_DAMAGE_LEVELS_1_0
+    # below (R10 MECHBB4 dd37e5e78; TRAIN171: the cloud-radius reader a09e24410 isn't in this train).
 }
 GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 917, "Essence Drain": 970}
 # 970 (R10 MECHBB3; the notes file's 966): Essence Drain's "Damage over time deals 16.5-454.8 Chaos Damage per second from
@@ -43632,6 +43632,14 @@ GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 917, "E
 # linear between the three given (MEDIUM between; the nearest outside), its DoT set only (its Projectile hit: no line).
 GEM_DAMAGE_LEVELS_1_0 = {"Essence Drain": {"Damage over Time": ((3, 16.5 / 19.3), (20, 454.8 / 443.5),
                                                                 (30, 2368.1 / 1955.8)), "Projectile": ((20, 1.0),)}}
+# 917 (R10 MECHBB4; TRAIN171's A65-152 nit, the manager 06:15: level 20's ratio at every level was an unlabelled
+# OVERCOUNT below 20): Gas Grenade's ratios at the build's gem level, from both ends the note gives (levels 5 and 20;
+# PoB's 0.5 data reads the note's "previously" 218% at 5 and 612% at 20 on both sets: act_str.lua ToxicGrenadePlayer,
+# checked 9 Dec 2026): the Cloud x1.064 at 5 to x1.273 at 20, the Explosion x1.197 to x1.201; linear between (LOW
+# between: the note gives no middle level), level 5's below 5, level 20's above. The Impact: unchanged.
+GEM_DAMAGE_ENDS_ONLY_1_0 = {"Gas Grenade"}  # (no middle level given: LOW between)
+GEM_DAMAGE_LEVELS_1_0["Gas Grenade"] = {"Poison Cloud": ((5, 232 / 218), (20, 779 / 612)),
+                                        "Explosion": ((5, 261 / 218), (20, 735 / 612)), "Impact": ((20, 1.0),)}
 
 
 def gem_damage_level_ratio(points: tuple, level: float | None) -> float:
@@ -43786,7 +43794,8 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
         "label": f"{skill.name}: 1.0's base damage*", "value": f"x{ratio:.3f}", "confidence": "HIGH",
         "basis": (f"1.0.0 line {GEM_DAMAGE_LINE_1_0.get(skill.name, 1004)}: the {label} set's base damage "
                   + (f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the notes' numbers by level over PoB's 0.5 "
-                     "data, POB_DATA_05; linear between the levels given, MEDIUM)"
+                     "data, POB_DATA_05; linear between the levels given, "
+                     + ("LOW: the note gives only both ends)" if skill.name in GEM_DAMAGE_ENDS_ONLY_1_0 else "MEDIUM)")
                      if skill.name in GEM_DAMAGE_LEVELS_1_0 else
                      f"x{ratio:.3f} at gem level 20 (the notes' numbers over PoB's 0.5 data, POB_DATA_05; other levels "
                      "the same ratio, MEDIUM)"))}]
