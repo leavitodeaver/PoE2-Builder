@@ -28,6 +28,7 @@ FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBase
 ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
+SHADOW_EXTRACTION, EXTRACTION_PCT, EXTRACTION_HITS = "Shadow Extraction", 122.0, 2  # (NEWS1: poe2db 1.0, 8 Dec, provisional)
 IMMOBILISE = {"freeze", "electrocute", "pin", "stun"}
 
 
@@ -96,6 +97,16 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                 f"x{(hit * uses + three) / (hit * uses + dps) if hit * uses + dps > 0 else 1:.2f} on the skill "
                                 f"if so){ASTERISK}"),
                       "play": f"Keep the three-strike combo going: every Final Strike sends your Shades through the boss{ASTERISK}"})
+    elif main.name == SHADOW_EXTRACTION:  # (NEWS1, AUDIT67 A67-7: two hits of 122% a use, never one of 244%)
+        mods.append(models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * (EXTRACTION_HITS - 1), main.name),
+                                             EXTRACTION_HITS))
+        notes.append({"label": f"Shadow Extraction's second hit{ASTERISK}", "value": f"x{EXTRACTION_HITS:.2f}",
+                      "confidence": "LOW",
+                      "basis": (f"'Hitting targets around you twice' (poe2db 1.0, 8 Dec, provisional): {EXTRACTION_HITS:g} "
+                                f"hits of {EXTRACTION_PCT:g}% a use; PoB scores one, the other is this x{EXTRACTION_HITS:g} "
+                                f"tagged {EXTRACTION_HITS:g} hits a use (each hit's ailments and Armour as a {EXTRACTION_PCT:g}% "
+                                f"hit). Row: x1 if 'twice' is one hit on each side of the spin. Backstab (177%) and its "
+                                f"Shades not counted (an UNDERCOUNT){ASTERISK}")})
     # (PREVIEW5) Duplicity's Engulf on the boss explodes on the build's own Immobilises (Blade of Night's own counted above)
     from builder.preview import duplicity as dup
 

@@ -29,9 +29,9 @@ def _hit(engine, skill: str) -> dict:
 
 
 def test_pob_scores_shadow_extraction_from_its_1_0_numbers(engine):
-    # poe2db 8 Dec (provisional): 122% a hit, two hits a use (244% as one), 55% of base; Shadow Assault 78% at 110%
+    # poe2db 8 Dec (provisional): 122% a hit (the second hit: skills.py), 55% of base; Shadow Assault 78% at 110%
     extraction = _hit(engine, "Shadow Extraction 13/0 1")
     assault = _hit(engine, "Shadow Assault 13/0 1")
     assert extraction["TotalDPS"] > 0
-    assert extraction["MainHand.AverageHit"] / assault["MainHand.AverageHit"] == pytest.approx(244 / 78, rel=0.02)
+    assert extraction["MainHand.AverageHit"] / assault["MainHand.AverageHit"] == pytest.approx(122 / 78, rel=0.02)
     assert extraction["Speed"] / assault["Speed"] == pytest.approx(55 / 110, rel=0.02)
