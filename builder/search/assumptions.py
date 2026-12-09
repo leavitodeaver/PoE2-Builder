@@ -11464,7 +11464,9 @@ class Assumptions:
         agony, agony_rate, agony_mods, agony_notes = inevitable_agony(build, main)  # (MECHB30: PoB scores it 0)
         hand_mods, hand_notes = hand_mods + agony_mods, hand_notes + agony_notes
         preview_added = 0.0  # (PREVIEW4: the 1.0 preview supports' added hits, set below only with the switch on)
-        if main is not None and getattr(getattr(getattr(build, "ctx", None), "request", None), "preview_1_0", False):
+        from builder import preview as preview_layer  # (R10 NEWD1: on under the 1.0 rules too, preview.on)
+
+        if main is not None and preview_layer.on(getattr(getattr(build, "ctx", None), "request", None)):
             from builder.preview.stealth import ambush_model  # (PREVIEW2, on loan: only with the 1.0 switch on)
 
             ambush_stats = {**stats, **build.call("stats", fields=["Speed", "HitChance"])}
