@@ -182,7 +182,9 @@ class AffixPools:
 
     @cached_property
     def mods(self) -> list[dict]:
-        return [m for m in self.ctx.data.mods.get(self.source, []) if m.get("type") in ("Prefix", "Suffix")]
+        from builder.search import items10  # (ITEMS1: 1.0's caster +Spell level caps / prefixes; 0.5 as it is)
+
+        return [m for m in items10.mods_10(self.ctx.data.mods.get(self.source, [])) if m.get("type") in ("Prefix", "Suffix")]
 
     def pool(self, base_name: str, extra: tuple[str, ...] = ()) -> list[Affix]:
         """`extra`: tags a socketed influence rune adds (SEARCH30, influence_tag); their affixes are marked `influence`."""

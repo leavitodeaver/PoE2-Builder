@@ -93,10 +93,34 @@ def item_class(base: dict) -> str:
 
 
 def rows_for(base: dict, item_level: int, mods: dict[str, dict]) -> list[tuple[str, dict]]:
-    """(Alloy, its PoB mod row) for each Alloy the base's class takes at this item level (the mod's level <= it)."""
+    """(Alloy, its PoB mod row) for each Alloy the base's class takes at this item level (the mod's level <= it); 1.0's
+    changes applied (row_10)."""
     kind = item_class(base)
-    return [(alloy, mods[mod_id]) for mod_id, (alloy, classes) in ALLOYS.items()
-            if kind in classes and mod_id in mods and mods[mod_id].get("level", 0) <= item_level]
+    found = [(alloy, row_10(mod_id, mods[mod_id])) for mod_id, (alloy, classes) in ALLOYS.items()
+             if kind in classes and mod_id in mods and mods[mod_id].get("level", 0) <= item_level]
+    return [(alloy, row) for alloy, row in found if row is not None]
+
+
+# 1.0 (ITEMS1). Rows the 1.0 notes change:
+# - 1.0.0 line 1391: "The Swift Alloy no longer grants Flasks Gain 0.75-1 Charges per Second when used on a Belt." (removed)
+# - 1.0.0 line 1390: "The Celestial Alloy now grants 5-8% increased Critical Hit Chance when used on Martial Weapons
+#   (previously 5-8% increased Attack Speed)." (the line replaced; its Accuracy line kept: the note names only the speed)
+REMOVED_10 = frozenset({"AlloyFlaskChargesPerSecond1"})
+REPLACED_10 = {"AlloyAccuracyAttackSpeedHybrid1": ("(5-8)% increased Attack Speed", "(5-8)% increased Critical Hit Chance")}
+
+
+def row_10(mod_id: str, row: dict) -> dict | None:
+    """An Alloy's mod row as 1.0 has it (None: 1.0 removed it); 0.5 (POE2_RULES=0.5): as it is."""
+    from builder import rules10
+
+    if not rules10.on():
+        return row
+    if mod_id in REMOVED_10:
+        return None
+    if mod_id in REPLACED_10:
+        old, new = REPLACED_10[mod_id]
+        return {k: (new if k.isdigit() and v == old else v) for k, v in row.items()}
+    return row
 
 
 def payload_prices(prices) -> dict[str, float]:

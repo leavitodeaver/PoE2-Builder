@@ -10,8 +10,23 @@ from builder.search.legality import ILLEGAL, UNVERIFIED, Checker
 from builder.search.rares import ALDUR_RUNES, roll
 
 
+@pytest.fixture(scope="module", autouse=True)
+def rules05():
+    """(ITEMS1) These items are 0.5's (THE USER's 24 Nov listing, 0.5 rolls and Alloys): read under 0.5's rules. 1.0's
+    caster level prefixes and Alloy rows: tests/test_items1_caster_levels10.py / test_items1_alloys10.py."""
+    import os
+
+    before = os.environ.get("POE2_RULES")
+    os.environ["POE2_RULES"] = "0.5"
+    yield
+    if before is None:
+        os.environ.pop("POE2_RULES", None)
+    else:
+        os.environ["POE2_RULES"] = before
+
+
 @pytest.fixture(scope="module")
-def check():
+def check(rules05):
     return Checker()
 
 

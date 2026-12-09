@@ -137,7 +137,11 @@ class Checker:
         self.index: dict[str, dict[tuple[str, ...], list[Row]]] = {}
         for pool in ("Item", "Desecrated", "Jewel", "Flask", "Charm"):
             table: dict[tuple[str, ...], list[Row]] = {}
-            for mod in self.data.mods.get(pool, []):
+            from builder.search import items10  # (ITEMS1: 1.0's caster +Spell level rows: capped, prefixes)
+
+            for mod in items10.mods_10(self.data.mods.get(pool, [])):
+                if mod["id"] in alloys.ALLOYS and (mod := alloys.row_10(mod["id"], mod)) is None:
+                    continue  # (ITEMS1: an Alloy row 1.0 removed)
                 if mod.get("type") not in ("Prefix", "Suffix"):
                     continue
                 kind = "desecrated" if pool == "Desecrated" else "alloy" if mod["id"] in alloys.ALLOYS \
