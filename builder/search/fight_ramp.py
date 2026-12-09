@@ -209,6 +209,9 @@ def real_fight(build) -> tuple[float, str]:
 AILMENT_BOXES = {"conditionEnemyShocked": "Shock", "conditionEnemyIgnited": "Ignite",
                  "conditionEnemyPoisoned": "Poison", "conditionEnemyBleeding": "Bleed", "conditionEnemyChilled": "Chill"}
 AILMENT_FALLBACK = {"Shock": 8.0, "Ignite": 4.0, "Poison": 2.0, "Bleed": 5.0, "Chill": 8.0}  # (conditions' constants)
+# (R10 MECH146, 1.0.0 lines 547 / 551 / 552: under 1.0 Poison 4 s, Bleed on a Monster 8 s, Ignite 5 s; conditions'
+# AILMENT_DURATION_10, read through ailment_fallback)
+AILMENT_FALLBACK_10 = {"Ignite": 5.0, "Poison": 4.0, "Bleed": 8.0}
 CHILL_SIDE_SECONDS = 8.0  # (conditions.CHILL_SECONDS: the other groups' Chills)
 TINY = 1e-6  # (a 0 duration reads as "none given" in the readers: the fallback, not 0)
 
@@ -219,7 +222,11 @@ def ailment_window(stats: dict, ailment: str) -> float:
         value = float(stats.get(f"{ailment}Duration") or 0.0)
     except (TypeError, ValueError):
         value = 0.0
-    return value if value > 0 else AILMENT_FALLBACK[ailment]
+    if value > 0:
+        return value
+    from builder import rules10  # (R10 MECH146)
+
+    return AILMENT_FALLBACK_10[ailment] if rules10.on() and ailment in AILMENT_FALLBACK_10 else AILMENT_FALLBACK[ailment]
 
 
 def cut_window(stats: dict, ailment: str, t: float) -> dict:

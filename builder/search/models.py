@@ -21533,6 +21533,12 @@ def fulmination_model(kills: float, life: float, hit: float, shock: float, shock
 BLOCK_POISON = re.compile(r"^blocking damage poisons the (?:enemy|target) as though dealing (\d+(?:\.\d+)?) base chaos damage$", re.I)
 POISON_SHARE_PER_SECOND = 0.20  # KeywordPopups Poison: 20% of the hit's Physical and Chaos damage a second
 POISON_SECONDS = 2.0  # KeywordPopups Poison: 2 seconds by default
+POISON_SECONDS_10 = 4.0  # (R10 MECH146, 1.0.0 line 547: "Poison now has a base duration of 4 seconds (previously 2)")
+
+
+def poison_seconds() -> float:
+    """(R10 MECH146) Poison's base duration under the rules in force (1.0: 4 s; 0.5: 2 s)."""
+    return POISON_SECONDS_10 if rules10.on() else POISON_SECONDS
 
 
 # Deep Venom's extra Poison (MECH114; THE USER, 26 Nov via the manager 14:36: "you know there are ways to get multiple
@@ -21576,31 +21582,32 @@ def deep_venom_model(texts: list[str], tribute: float) -> tuple[list[dict], list
 def block_poison_model(texts: list[str], stats: dict, chaos_resist: float, own_poison: float,
                        stacks_max: float = 1.0) -> tuple[float, list[dict]]:
     """(added DPS, notes) for "Blocking Damage Poisons the Enemy as though dealing N Base Chaos Damage" (the note above)."""
+    seconds = poison_seconds()  # (R10 MECH146: 4 s under 1.0)
     base = sum(float(m.group(1)) for t in texts if (m := BLOCK_POISON.match(t.strip())))
     if base <= 0:
         return 0.0, []
     every = bosses.benefit_skill_time(stats)
     blocks = boss_hits.block_share(stats) / every if every > 0 else 0.0
     poison = POISON_SHARE_PER_SECOND * base * (1 - chaos_resist / 100)
-    up = 1 - math.exp(-blocks * POISON_SECONDS) if blocks > 0 else 0.0
-    stacked = blocks * POISON_SECONDS * poison
+    up = 1 - math.exp(-blocks * seconds) if blocks > 0 else 0.0
+    stacked = blocks * seconds * poison
     # (the manager, 11:45: with room for more than one of your Poisons, PoB's PoisonStacksMax > 1, Lycosidae's run beside
     # the build's own in the free slots: its average count on the boss, blocks x 2 s, up to the slots the build's own
     # Poison leaves, one taken by it when it has one: MEDIUM-LOW, the build's own taken to hold a single slot)
     slots = max(0.0, stacks_max - (1.0 if own_poison > 0 else 0.0)) if stacks_max > 1 else 0.0
-    beside = poison * min(blocks * POISON_SECONDS, slots) if slots > 0 else 0.0
+    beside = poison * min(blocks * seconds, slots) if slots > 0 else 0.0
     gain = beside if slots > 0 else up * max(0.0, poison - own_poison)
     return gain, [{
         "label": "Lycosidae: your Blocks Poison the boss*", "value": f"+{gain:,.1f} DPS",
         "confidence": "MEDIUM-LOW",
         # (MECH115, R68-7: its Poisons on the boss before the shared limit, for poison_pool_model)
-        "poison_pool": ("AddedBlockPoison", poison, up if slots <= 0 else min(blocks * POISON_SECONDS, slots)),
+        "poison_pool": ("AddedBlockPoison", poison, up if slots <= 0 else min(blocks * seconds, slots)),
         "basis": (f"{blocks:.3f} Blocks a second (the boss's blockable hits at its benefit cadence x your Block chance); "
                   f"each Poisons as though dealing {base:g} Chaos: 20% of it a second (KeywordPopups Poison), through the "
                   f"boss's {chaos_resist:g}% Chaos resistance = {poison:,.1f} DPS for 2 s (Poison Duration and Magnitude "
                   f"modifiers not applied: UNVERIFIED, the lower reading); Poisoned by it {up:.0%} of the fight. "
                   + (f"room for {stacks_max:g} of your Poisons at once (PoB's PoisonStacksMax): it runs beside the build's own "
-                   f"in {slots:g} free slot(s), {min(blocks * POISON_SECONDS, slots):.2f} on the boss on average (the "
+                   f"in {slots:g} free slot(s), {min(blocks * seconds, slots):.2f} on the boss on average (the "
                    f"build's own taken to hold one slot), +{beside:,.1f} DPS"
                    if slots > 0 else
                    f"Only your strongest Poison counts unless lines let more stack (PoB's PoisonStacksMax {stacks_max:g}): "

@@ -10546,6 +10546,14 @@ class Assumptions:
                     "basis": "1.0.0 notes: the dual-mace default attack 'actually alternates weapons' and 'displayed "
                              "twice its actual damage per second' (the 0.5 game too); its 1.0 attack speed waits on the "
                              "11 Dec game files (conditions.ALTERNATING_DUAL's note)", "confidence": "HIGH"}]
+        if ad_mods := conditions_mod.ailment_duration_mods(texts):  # (R10 MECH146, 1.0.0 lines 547 / 551 / 552)
+            hand_mods = hand_mods + ad_mods
+            hand_notes = hand_notes + [{
+                "label": "1.0 base ailment durations*", "value": ", ".join(
+                    f"{m['name'].replace('DurationBase', '')} {m['value']:g} s" for m in ad_mods),
+                "basis": "1.0.0 notes: Poison 4 s (was 2), Ignite 5 s (was 4), Bleeding on Monsters 8 s (was 5); "
+                         "PoB's 0.5 constants overridden (CalcOffence's <Ailment>DurationBase override)",
+                "confidence": "HIGH"}]
         soar_mods, soar_notes = models.soaring_ground_mods(conditions_mod.sacred_unity_onslaught(  # (MECH98, MECHC49)
             [e["text"] for e in source_lines], {**stats, "_main_types": main_types, "_main_share": main_time_share(build, main),
                                                 "_fight_moves": conditions_mod._fight_moves_for(  # (MECHC100)

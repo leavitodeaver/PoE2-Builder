@@ -180,3 +180,44 @@ def test_corrupting_cry_under_1_0_inflicts_its_level_amount_x1_5_on_a_unique(mon
     assert any(m.get("name") == "Damage" and m.get("skill") == "Corrupted Cry" and m["value"] == -100 for m in mods)
     note = next(n for n in notes if n.get("entry") == models.CRY_ENTRY)
     assert "1,550 (level 20" in note["basis"] and note["value"].startswith("+")
+
+
+def test_ailment_base_durations_follow_the_1_0_rules(monkeypatch):
+    """1.0.0 lines 547 / 551 / 552: Poison 4 s, Bleeding on Monsters 8 s, Ignite 5 s (0.5: 2 / 5 / 4); Shock unchanged."""
+    from builder.search import conditions, fight_ramp
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert [conditions.AILMENT_DURATION[a] for a in ("Poison", "Bleed", "Ignite", "Shock")] == [4.0, 8.0, 5.0, 8.0]
+    assert conditions.AILMENT_DURATION.get("Poison") == 4.0 and conditions.AILMENT_DURATION.get("Chill") is None
+    assert fight_ramp.ailment_window({}, "Poison") == 4.0 and fight_ramp.ailment_window({"PoisonDuration": 3.1}, "Poison") == 3.1
+    assert models.poison_seconds() == 4.0
+    mods = conditions.ailment_duration_mods([])
+    assert {(m["name"], m["type"], m["value"]) for m in mods} == {
+        ("PoisonDurationBase", "OVERRIDE", 4.0), ("BleedDurationBase", "OVERRIDE", 8.0), ("IgniteDurationBase", "OVERRIDE", 5.0)}
+    own = conditions.ailment_duration_mods(["Base Bleeding Duration is 1 second"])  # (a build's own override wins)
+    assert {m["name"] for m in own} == {"PoisonDurationBase", "IgniteDurationBase"}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert [conditions.AILMENT_DURATION[a] for a in ("Poison", "Bleed", "Ignite")] == [2.0, 5.0, 4.0]
+    assert fight_ramp.ailment_window({}, "Ignite") == 4.0 and models.poison_seconds() == 2.0
+    assert conditions.ailment_duration_mods([]) == []
+
+
+def test_pob_takes_the_1_0_poison_duration_override(engine):
+    """1.0.0 line 547 (CalcOffence 5244: env.modDB:Override(nil, "PoisonDurationBase")): PoB's Poison lasts 4 s with the mod."""
+    from builder.search import conditions
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Poisonburst Arrow", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                fields=[])
+    try:
+        engine.call("setAssumptions", mods=[], fields=[])
+        before = engine.call("stats", fields=["PoisonDuration", "IgniteDuration"])
+        engine.call("setAssumptions", mods=conditions.ailment_duration_mods([]), fields=[])
+        after = engine.call("stats", fields=["PoisonDuration", "IgniteDuration"])
+        print("PROBE poison duration", before, after)
+        p0, p1 = models.number(before.get("PoisonDuration")), models.number(after.get("PoisonDuration"))
+        assert p0 > 0 and p1 == pytest.approx(2 * p0, rel=0.02)
+    finally:
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("newBuild")

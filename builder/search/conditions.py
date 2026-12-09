@@ -46,7 +46,42 @@ FULL_UPTIME = 0.995  # from 99.5%: simply on (and its defences count toward the 
 # Each ailment's own base duration on an enemy, the 0.5 data's game constants as PoB reads them (Data/Misc.lua
 # BaseIgniteDuration ...): the fallback when PoB gives the skill no duration of its own ({Ailment}Duration, with the
 # build's duration modifiers). poe2db's ailment pages not yet read against these.
-AILMENT_DURATION = {"Ignite": 4.0, "Bleed": 5.0, "Poison": 2.0, "Shock": 8.0}
+# (R10 MECH146, 1.0.0 lines 547 / 551 / 552; UNDERCOUNTS under 1.0) "Poison now has a base duration of 4 seconds
+# (previously 2)", "Bleeding now has a base duration of 8 seconds on Monsters (previously 5 seconds). Players and Minions
+# are not affected by this change", "The base duration of Ignite is now 5 seconds (previously 4 seconds)". Under 1.0
+# (rules10.on()) the table reads AILMENT_DURATION_10 (the boss is a Monster: its Bleed 8 s); PoB gets the same through
+# its own override (CalcOffence 5244: env.modDB:Override(nil, "<Ailment>DurationBase"); ailment_duration_mods).
+AILMENT_DURATION_10 = {"Ignite": 5.0, "Bleed": 8.0, "Poison": 4.0}
+
+
+class RulesTable(dict):
+    """(R10 MECH146) A constants table whose `ten` entries replace its own while the 1.0 rules are on (rules10.on())."""
+
+    def __init__(self, values: dict, ten: dict):
+        super().__init__(values)
+        self.ten = dict(ten)
+
+    def __getitem__(self, key):
+        return self.ten[key] if key in self.ten and rules10.on() else super().__getitem__(key)
+
+    def get(self, key, default=None):
+        return self[key] if key in self else default
+
+
+AILMENT_DURATION = RulesTable({"Ignite": 4.0, "Bleed": 5.0, "Poison": 2.0, "Shock": 8.0}, AILMENT_DURATION_10)
+AILMENT_DURATION_BASE_STAT = {"Ignite": "IgniteDurationBase", "Bleed": "BleedDurationBase", "Poison": "PoisonDurationBase"}
+OWN_DURATION_BASE = re.compile(r"^Base (Bleeding|Poison|Ignite) Duration is", re.I)
+
+
+def ailment_duration_mods(texts: list[str]) -> list[dict]:
+    """(R10 MECH146) PoB's base Ignite / Bleed / Poison durations under 1.0, as OVERRIDE mods (AILMENT_DURATION_10's
+    note); none under 0.5, and none for an ailment whose base duration a build line already sets (its own OVERRIDE)."""
+    if not rules10.on():
+        return []
+    own = {m.group(1).lower() for t in texts if (m := OWN_DURATION_BASE.match(t.strip()))}
+    names = {"Ignite": "ignite", "Bleed": "bleeding", "Poison": "poison"}
+    return [models.raw_mod(AILMENT_DURATION_BASE_STAT[a], "OVERRIDE", d) for a, d in AILMENT_DURATION_10.items()
+            if names[a] not in own]
 EVIDENCE_FIELDS = [
     "CritChance", "Speed", "ShockChancePerHit", "IgniteChancePerHit", "PoisonChancePerHit", "BleedChancePerHit",
     *(f"{a}Duration" for a in AILMENT_DURATION),

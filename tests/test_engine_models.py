@@ -3029,7 +3029,7 @@ def test_stoicism_on_the_main_skill_adds_its_averaged_ramp(engine):
     # (MECH145 / MECH146: THE USER's 30 Nov ruling: reset by a roll a move out of the boss's attacks, models.roll_cadence;
     # before: every 5 s, 5.0% at Stoicism II's 2% a second)
     every, how = models.roll_cadence(amod.roll_stats(build))
-    assert mods and mods[0]["value"] == pytest.approx(amod.stoicism_average(2.0, every))
+    assert mods and mods[0]["value"] == pytest.approx(amod.stoicism_average(2.0, every), abs=1e-3)  # (raw_mod rounds)
     assert f"a roll every {every:.2f} s" in notes[0]["basis"]
 
 
