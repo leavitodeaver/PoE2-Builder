@@ -288,6 +288,20 @@ def test_elemental_discharge_keeps_its_0_5_hit_as_a_labelled_low_stand_in_in_1_0
     assert "1.0.0 line 1234" in notes[0]["basis"] and "1.0.0" not in old_notes[0]["basis"]
 
 
+def test_elemental_discharge_stand_in_reads_a_fixed_intelligence_in_1_0(monkeypatch):
+    """AUDIT65 A65-56: 1.0 drops the hit's Intelligence scaling, so the stand-in (linear in Int in PoB 0.5) is read at
+    DISCHARGE_INT_10 whatever the build's Int: more Int buys nothing; 0.5 and an unread Int leave it as PoB has it."""
+    hits = {"Fire": 0.0, "Cold": 0.0, "Lightning": 1500.0}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    low, how = models.discharge_hits_10(hits, 100.0)
+    high, _ = models.discharge_hits_10({"Lightning": 4500.0}, 300.0)  # three times the Int, three times PoB's hit
+    assert low["Lightning"] == pytest.approx(1500.0 * models.DISCHARGE_INT_10 / 100) == pytest.approx(high["Lightning"])
+    assert "PROVISIONAL" in how and "Int buys nothing" in how
+    assert models.discharge_hits_10(hits, 0.0) == (hits, "")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.discharge_hits_10(hits, 100.0) == (hits, "")
+
+
 def test_his_foul_emergence_casts_in_2_4_s_with_no_added_time_in_1_0(monkeypatch):
     """1.0.0 line 524: His Foul Emergence: 2.4 s base cast, no +1 s to Total Cast Time (PoB 0.5 data: 1 s + 1 s). Our
     models read the 1.0 times (Energy 240, was 300) and PoB gets castTimeOverride 2.4 and TotalCastTime -1; data
@@ -473,17 +487,3 @@ def test_primal_bounty_with_olroth_and_mhacha_tracks_each_feather_in_1_0(monkeyp
     assert "R101-45" in notes[0]["basis"] and "all at +4" in notes[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.primal_empowerment(mhacha, 2.0)[:5] == (2.0, 3.0, 4.0, 4.0, 4.0)
-
-
-def test_elemental_discharge_stand_in_reads_a_fixed_intelligence_in_1_0(monkeypatch):
-    """AUDIT65 A65-56: 1.0 drops the hit's Intelligence scaling, so the stand-in (linear in Int in PoB 0.5) is read at
-    DISCHARGE_INT_10 whatever the build's Int: more Int buys nothing; 0.5 and an unread Int leave it as PoB has it."""
-    hits = {"Fire": 0.0, "Cold": 0.0, "Lightning": 1500.0}
-    monkeypatch.delenv("POE2_RULES", raising=False)
-    low, how = models.discharge_hits_10(hits, 100.0)
-    high, _ = models.discharge_hits_10({"Lightning": 4500.0}, 300.0)  # three times the Int, three times PoB's hit
-    assert low["Lightning"] == pytest.approx(1500.0 * models.DISCHARGE_INT_10 / 100) == pytest.approx(high["Lightning"])
-    assert "PROVISIONAL" in how and "Int buys nothing" in how
-    assert models.discharge_hits_10(hits, 0.0) == (hits, "")
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert models.discharge_hits_10(hits, 100.0) == (hits, "")

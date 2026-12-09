@@ -33154,7 +33154,12 @@ def mirror_return_model(main: Skill | None, return_more: float, mirror_more: flo
 #   the Crescendo and Diamond lines.
 CADIRO_DIAMOND_SHARE = 1 / 6
 # (R10) the build's own "Your Critical Hit Chance is Lucky" (PoB's CritChanceLucky flag, ModParser 3804; its CritChance
-# already holds the luck, and Lucky doesn't stack): the Diamond arrow's Lucky then adds nothing. Its conditional forms
+# already holds the luck, and Lucky doesn't stack): the Diamond arrow's Lucky then adds nothing. (AUDIT65 A65-13) "Lucky
+# doesn't stack" (checked, 8 Dec 2026: KeywordPopups Lucky, game 26650308, "Lucky things are rolled twice and the better
+# result used", a state, no count; PoB's CritChanceLucky is a flag applied once, CalcOffence 1 - (1 - c)^2; Stats.json's
+# lucky + crit ids (critical_chance_vs_self_is_unlucky, spell_critical_hit_chance_%_for_lucky_damage) hold no extra crit
+# roll; poe2db /us/Lucky the same definition, silent on two sources. Whether two sources roll three times: UNVERIFIED by
+# a source that says so; the lower reading, it removes value, so nothing is overcounted by it). Its conditional forms
 # ("... while on Low Life" / "while Focused") are not read here (a GAP: a possible small overcount while they hold).
 BUILD_CRIT_LUCKY = re.compile(r"(?:^|\s)Your Critical Hit Chance is Lucky\s*$", re.I)
 CADIRO_FIELDS = [*(f"MainHand.{t}HitAverage" for t in DAMAGE_TYPES), *(f"MainHand.{t}CritAverage" for t in DAMAGE_TYPES),
