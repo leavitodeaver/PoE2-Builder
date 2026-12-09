@@ -6,8 +6,7 @@
   title: "Bone Offering's shield: minions take less from hits and the first big hit a shield is absorbed (models.minion_boss_kills' shield; PoB applies none of it)"
   kind: model
   model: minion_boss_kills
-  stats: ["bone_offering_damage_taken_+%_final", "bone_offering_hit_threshold_%_of_maximum_life",
-          "bone_offering_damage_taken_+%_final_after_shield_loss"]
+  stats: ["bone_offering_damage_taken_+%_final", "bone_offering_hit_threshold_%_of_maximum_life"]
   confidence: MEDIUM-LOW
   notes: >-
     The game (26650308): bone_offering.csd "[Minion|Minions] take {0}% reduced damage from [Hit|Hits] while shielded",
@@ -22,7 +21,8 @@
     boss hit on a minion while shielded (the whole fight: PoB keeps the spike up; the spike's own deaths not read, a GAP);
     of hits over 25% of the minion's Life (after its defences) arriving at b a second, the first in each shield's life
     (one a cast, the spike's duration T) is absorbed: the share (1 - e^(-bT)) / (bT). The 1 s after a shield is lost is
-    not read (a GAP, an UNDERCOUNT of at most 1 s a shield). Rows: "without Bone Offering's shield" (PoB's).
+    not read (a GAP, an UNDERCOUNT of at most 1 s a shield). (COV76-V5, 9 Dec 2026: so bone_offering_damage_taken_+%_final_after_shield_loss
+    is no longer listed under stats: the model doesn't read it, and its coverage row stays open till one does.) Rows: "without Bone Offering's shield" (PoB's).
   sources: ["builder/search/models.py (BONE_OFFERING, bone_offering_shield, _shielded_kills, minion_boss_kills' shield)",
             "builder/search/assumptions.py (bone_offering_stats; minion_boss_kill_rates passes it)"]
   status: proposed
