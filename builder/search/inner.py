@@ -255,6 +255,16 @@ COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
 COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
 COMMAND_REST_PASSES = 6
 
+# (SEARCH70; COV80's bt2 (g), 1.0: finalize's 'press rates' step left the build at the NO-DAMAGE score, timing gain
+# -1,000,006.7, won back only by the supports sweep after it) press_round's bypass, upkeep and press_fit_trim settles can
+# drop the score and nothing put it back. With this switch the round snapshots its start (after press_sync's correction)
+# and restores it when it ends below that. "0" = the old round. ON: a correctness fix (a step that keeps only gains)
+PRESS_RESTORE_SWITCH = "POE2_SEARCH_PRESS_RESTORE"
+
+
+def press_restore_enabled() -> bool:
+    """(SEARCH70) press_round never ends below its start; read at call time (a gate arm or a test sets it)."""
+    return os.environ.get(PRESS_RESTORE_SWITCH, "1") != "0"
 # (SEARCH56) weigh_uptimes refreshes the flask / charm charge state first (Gear.sync_flasks). OFF (SEARCH57): on, it
 # moved no gate build (0238, 234220: equal) but left 2b75d's reference UNSETTLED (POE2T10266: delivered 252,344, at rest
 # 231,131, 8.4%; Blood of the Warrior's share 0.167 -> 0.899) and moved 2b75e's 192,129 -> 184,823 (POE2T10265): to be
@@ -2190,6 +2200,11 @@ class Search:
         # (TIME1 Stage 2) the bypass spam's share first, against the presses as they stand, so a press isn't priced
         # while the spam holds nearly the whole fight (1aa2456756, probe POE2T10402: Lunar Assault dropped at the
         # Warcries' 99%, then the spam was cut, leaving the main skill alone); and again after the rates (below)
+        # (SEARCH70) the round's start, press_sync's correction included; not when its presses already pass the fight
+        # (an overcount press_fit_trim corrects: its loss is the correction, never undone)
+        start = (build.snapshot() if press_restore_enabled() and getattr(build, "snapshot_state", None) is not None
+                 and not (PRESS_FIT and self.time_over() > 1e-6) else None)
+        started = build.score
         self.bypass_round(deadline)
         self.press_passes_run = 0
         for _ in range(PRESS_PASSES):
@@ -2213,6 +2228,10 @@ class Search:
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
             self.upkeep_round()
+        if start is not None and build.score < started - EPSILON:
+            # (SEARCH70) the round lost: its start comes back (the press / upkeep / bypass rows with it: snapshot_state)
+            build.restore(start)
+            self.press_restored = getattr(self, "press_restored", 0) + 1
         return build.score > before + EPSILON
 
     def command_round(self, deadline: float) -> bool:
