@@ -301,3 +301,13 @@ def test_shield_raised_lightning_line_links_its_entry():
 
     line = "35% of Physical Damage taken as Lightning while your Shield is raised"
     assert model_entry(line).id == models.SHIELD_LIGHTNING_ENTRY
+
+
+@pytest.mark.parametrize("stat, skill", [
+    ("water_djinn_mana_wave_mana_regeneration_rate_+%", "Navira's Calming"),
+    ("water_djinn_mana_wave_mana_regeneration_rate_+%", "Navira, the Last Mirage"),
+    ("oasis_x_charges_for_life_and_mana_flasks_per_minute", "Navira's Oasis"),
+])
+def test_navira_stats_link_their_models(stat, skill):
+    assert _covered(stat, skill)[0] == "model"
+    assert models.NAVIRA_OASIS_CHARGES == 30.0

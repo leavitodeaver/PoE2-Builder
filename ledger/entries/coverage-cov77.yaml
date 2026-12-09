@@ -303,3 +303,41 @@
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua (the line's partial parse; the plain line)"]
   test_in_game: "Not needed (the text is plain); the raised share is the build's."
   status: proposed
+
+- id: model-cov77-navira-calming-triggered-set
+  title: "Navira's Calming's own set (PassiveTriggeredManaWaveWaterDjinn) carries water_djinn_mana_wave_mana_regeneration_rate_+%: read by MECHD17's navira_calming_mods from the summon's level stats"
+  kind: model
+  model: navira_calming_mods
+  stats: ["water_djinn_mana_wave_mana_regeneration_rate_+%"]
+  skill: ["Navira's Calming"]
+  confidence: MEDIUM
+  notes: >-
+    The coverage row names the triggered skill (PoB minion.lua PassiveTriggeredManaWaveWaterDjinn, "Navira's Calming",
+    quality +1 a point), while model-mechd17-navira-calming's entry names the summon ("Navira, the Last Mirage") whose
+    level stats give the value. Same stat, same buff: Assumptions.navira_calming reads it and models.navira_calming_mods
+    puts X% increased Mana Regeneration at the Commands' 4 s uptime on PoB. A link entry, no second model.
+  sources: ["builder/search/models.py (NAVIRA_CALMING_STAT, navira_calming_mods)", "builder/search/assumptions.py (navira_calming)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (PassiveTriggeredManaWaveWaterDjinn)"]
+  test_in_game: "Not needed (MECHD17's)."
+  status: proposed
+
+- id: model-cov77-navira-oasis-flask-charges
+  title: "Navira's Oasis's 30 Life and Mana Flask charges a minute: in COVP1's Navira's Oasis play row (a press the search doesn't choose; 0 in the headline)"
+  kind: model
+  model: navira
+  play_row: true
+  stats: ["oasis_x_charges_for_life_and_mana_flasks_per_minute"]
+  skill: ["Navira's Oasis"]
+  confidence: LOW
+  notes: >-
+    ChilledGroundOasisConvertWaterDjinn ("Navira's Oasis", a Command: cooldown 8 s, 15 s, 8 m;
+    oasis_x_charges_for_life_and_mana_flasks_per_minute 30, quality +0.6 a point; djinn_oasis.csd "Oasis grants {0}
+    [Flask] charges per second", per minute to per second) is a Command the search doesn't press (COVP1's ruling for the
+    "Grants Skill: Navira's Oasis" line, model-covp1-navira-rows: a button and the main skill's cast time). models.
+    navira_rows shows "with it, standing in it: 30 Life and Mana Flask charges a minute" (NAVIRA_OASIS_CHARGES) beside the
+    build's Chilled Ground share (0 without). A play row, as the line's; if the search ever presses Oasis, the charges go
+    to the flask model and this flag goes (ledger.play_row_entry's rule). The quality's +0.6 a point isn't read (LOW).
+  sources: ["builder/search/models.py (NAVIRA_OASIS_CHARGES, navira_rows)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (ChilledGroundOasisConvertWaterDjinn)"]
+  test_in_game: "Not needed (the row's)."
+  status: proposed
