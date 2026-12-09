@@ -141,8 +141,10 @@ def test_wall_lengths_that_may_set_a_crystal_count_stay_open(stat, skill):
 
 def test_opening_moves_daze_stays_open_while_its_model_counts_it_as_0():
     """(POE2T11677) conditions' Daze model lists Opening Move but counts it 0 ("only the fight's opening hit, not counted
-    (an UNDERCOUNT, 8 s of the fight)"): not a reader, so the row stays open (routed to MECH-A)."""
-    assert coverage.stat_covered(coverage.stat_entries(), "daze_on_hit_vs_enemies_at_full_life", "Opening Move") is None
+    (an UNDERCOUNT, 8 s of the fight)"): not a reader, so the row stays open (routed to MECH-A).
+    (TRAIN 170: MECH-A's MECH142 reads it since, model-mech142-opening-move-daze; test_mech142 asserts the model)"""
+    assert coverage.stat_covered(coverage.stat_entries(), "daze_on_hit_vs_enemies_at_full_life", "Opening Move") == (
+        "model", "model-mech142-opening-move-daze")
 
 
 BATCH4 = [

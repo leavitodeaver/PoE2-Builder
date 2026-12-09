@@ -1030,10 +1030,13 @@ def test_each_djinn_command_adds_its_hit_a_cooldown_less_the_presses_time():
     brutality = 1000 * 12 * (1.3 / 3) ** 2 / 5 - 500 * 0.4 / 5  # (MECH84, R29-3: the blades on a 0.3 m boss)
     reckoning = 6000 / 12 - 500 * 0.4 / 12
     zealotry = 400 / 4  # (no press: no cost)
-    assert dps == pytest.approx(brutality + reckoning + zealotry)
-    assert set(presses) == {"Kelari's Brutality", "Ruzhan's Reckoning"}
+    # (TRAIN 170: MECH141's 6d645b0f scores Ruzhan's Trap's tornadoes (R95-6), MECH142's d5bcda7d their walk-out; was 0
+    # here before; its own share is the model's, checked against its note)
+    trap = next(n for n in notes if "Ruzhan's Trap" in n["label"])
+    trap_dps = dps - (brutality + reckoning + zealotry)
+    assert trap_dps > 0 and float(str(trap["value"]).replace(",", "")) == pytest.approx(trap_dps, abs=0.1)
+    assert set(presses) == {"Kelari's Brutality", "Ruzhan's Reckoning", "Ruzhan's Trap"}
     assert mods and mods[0]["value"] == pytest.approx(100 * dps, abs=1)
-    assert any("Ruzhan's Trap" in n["label"] and n["value"] == 0 for n in notes)
     with_ground = models.djinn_commands_model(rows, 500.0, chilled=0.5)[0]
     assert with_ground == pytest.approx(dps + 5000 * 0.5 / 5 - 500 * 0.4 / 5)
     # a net loss isn't pressed

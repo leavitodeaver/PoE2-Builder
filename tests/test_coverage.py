@@ -91,7 +91,7 @@ def test_build_blind_spots_list_noops_and_unread_gem_stats():
     found = coverage.build_blind_spots(
         [{"source": "item:Gloves", "text": "10% reduced Trap Duration"},
          {"source": "item:Ring 1", "text": "+30 to maximum Life"}],
-        ["Mana Tempest", "Ember Fusillade", "Volcanic Fissure", "Starborn Onslaught"])
+        ["Mana Tempest", "Ember Fusillade", "Volcanic Fissure", "Starborn Onslaught", "Eye of Winter"])
     kinds = {(b["kind"], b["line"]) for b in found}
     assert ("no-op", "10% reduced Trap Duration") in kinds
     # (GEM67 settled Ember Fusillade's blazing_cluster_subsequent_targeting_radius as no effect on a lone boss
@@ -100,7 +100,10 @@ def test_build_blind_spots_list_noops_and_unread_gem_stats():
     #  Fissure Aftershock model, model-gem69-molten-branches; Starborn's Fissures aren't Molten: still unread)
     assert ("gem stat", "blazing_cluster_subsequent_targeting_radius") not in kinds
     assert ("gem stat", "volcanic_fissure_base_maximum_number_of_fissures") not in kinds
-    assert ("gem stat", "number_of_branching_fissures") in kinds
+    # (TRAIN 170: Starborn's branches are read since MECHB113's model-mechb113-fissure-branches; Eye of Winter's forward
+    # distance override stands in for "an unread gem stat is listed")
+    assert ("gem stat", "number_of_branching_fissures") not in kinds
+    assert ("gem stat", "projectile_firing_forward_distance_override") in kinds
     assert not any(b["source"] == "gem: Mana Tempest" for b in found)  # its stats are counted now
     assert not any("maximum Life" in b["line"] for b in found)
 
@@ -1160,7 +1163,9 @@ def test_mechc40_guard_stats_are_model_read():
     for skill in recovery.VANGUARD:
         for stat in ("gain_X_guard_on_heavy_stun_per_10_strength", "guard_on_stun_guard_duration_ms"):
             assert coverage.stat_covered(covered, stat, skill) == ("model", "model-mechc40-vanguard-heavy-stun-guard")
-        assert coverage.stat_covered(covered, "gain_X_guard_on_stun_per_10_strength", skill) is None
+        # (TRAIN 170: the plain-Stun Guard is read since MECHD16's model-mechd16-vanguard-stun-guard)
+        assert coverage.stat_covered(covered, "gain_X_guard_on_stun_per_10_strength", skill) == (
+            "model", "model-mechd16-vanguard-stun-guard")
     assert recovery.FORTIFY_POWER_CAP == 20 and recovery.VANGUARD == {"Vanguard I": (4.0, 2.0), "Vanguard II": (6.0, 2.0)}
 
 
@@ -2003,9 +2008,8 @@ def test_cov52_cov53_readers_are_model_read():
     # (MECH142: Opening Move's Daze is read since model-mech142-opening-move-daze: test_mech142 asserts it)
     assert coverage.stat_covered(covered, "number_of_branching_fissures", "Volcanic Fissure") == (
         "model", "model-gem69-molten-branches")  # (GEM69: R93-8's branches under the Molten Fissure Aftershocks)
-    for stat, skill in (("number_of_branching_fissures", "Starborn Onslaught"),
-                        # (COV58: Biting Frost II's consumed-Freeze Chill is read since TRAIN 148, MECH108's
-                        # consume_chill_share: test_cov58b asserts it; COV71: Feral Invocation's store is read by
-                        # feral_invocation_model, test_cov71 asserts it)
-                        ):
-        assert coverage.stat_covered(covered, stat, skill) is None, stat
+    # (COV58: Biting Frost II's consumed-Freeze Chill is read since TRAIN 148, MECH108's consume_chill_share: test_cov58b
+    # asserts it; COV71: Feral Invocation's store is read by feral_invocation_model, test_cov71 asserts it; TRAIN 170:
+    # Starborn Onslaught's branches are read since MECHB113's fissure branches)
+    assert coverage.stat_covered(covered, "number_of_branching_fissures", "Starborn Onslaught") == (
+        "model", "model-mechb113-fissure-branches")

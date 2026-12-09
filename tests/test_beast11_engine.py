@@ -62,5 +62,6 @@ def test_magma_barrier_explodes_from_real_boss_hits_on_a_level_read_beast(engine
     body = models.magma_barrier_body(models.beast_catalog()["mods"][models.MAGMA_BARRIER_MOD], level)
     dps, how = a.magma_barrier_dps(beast, {**body, "group": beast, "alive": 1.0})
     print("BEAST11 magma", level, body["limit"], dps, how)
-    assert "land on the beast" in how or "no boss hit" in how
+    # (TRAIN 170: BEAST's 0207b802 / aaabae69 reword it: "... in N landed hits a second ...")
+    assert "land on the beast" in how or "landed hits a second" in how or "no boss hit" in how
     assert dps >= 0

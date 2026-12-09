@@ -119,8 +119,9 @@ def test_skill_zero_rows_closed_by_their_models():
     for name, entry in (("Summon Spectre", "model-mechb50-monster-choice"), ("Tamed Companion", "model-mechb50-monster-choice"),
                         ("Bitter Dead", "model:corpse"), ("Volatile Dead", "model:corpse")):
         assert coverage.MODELED_SKILLS[name] == entry
-    for name in ("Fortifying Cry", "Infernal Cry"):  # (COV47: left open on purpose)
-        assert name not in coverage.MODELED_SKILLS and name not in coverage.NO_OWN_DAMAGE_SKILLS
+    # (COV47 left them open on purpose; TRAIN 170: COVU3's 4312d531 links both to MECHB46's models since)
+    assert coverage.MODELED_SKILLS["Infernal Cry"] == "model-mechb46-warcry-side-triggers"
+    assert coverage.MODELED_SKILLS["Fortifying Cry"] == "model-mechb46-fortifying-cry-shield-wave"
 
 
 def test_dazing_blocks_daze_the_boss_at_the_raised_shield_blocks():

@@ -37546,7 +37546,9 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
             at = {n: (number((v[2] if len(v) > 2 else {}).get(c)), v[1]) for n, v in boss_rates.items()}
             at_copies = minion_alive_copies(skills, main, stats, reviving, forced, at)  # (MECHB96: by copy)
             weight = sum(n for _, n, _ in at_copies.values())
-            what = MINION_CATCH_WORDS.get(c) or f"one target per use (1 / (N + 1) = {c:g} of every use)"
+            # (TRAIN 170: a labelled row's own words, e.g. the Skeletal Reaver Enrage rows, MINION_ENRAGE_*, are its key)
+            what = MINION_CATCH_WORDS.get(c) or (c if isinstance(c, str)
+                                                 else f"one target per use (1 / (N + 1) = {c:g} of every use)")
             cells.append(f"{what}: {sum(a * n for a, n, _ in at_copies.values()) / weight if weight else 1.0:.0%} alive")
         catch_rows = ("; rows, the share of the boss's uses that reach each minion (the headline: THE USER's 'aims at "
                       "you, areas catch', each boss skill's own area, R80-8): " + ", ".join(cells))
