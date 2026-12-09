@@ -1,0 +1,19 @@
+# MECHBB5 (9 Dec 2026): MECH-B2 lane models.
+
+- id: model-mechbb5-forge-hammer-lodged
+  title: "Forge Hammer's cooldown doesn't recover while the hammer is lodged: with a Warcry to shatter it, a throw every (throw + cooldown), at most the build's Warcries a second (models.forge_lodged_rate / forge_hammer_loop_model)"
+  kind: model
+  model: forge_hammer_loop_model
+  stats: []
+  skill: [Forge Hammer]
+  confidence: MEDIUM
+  notes: >-
+    MECHBB5 (MECHD25's lead 1, the manager 9 Dec 10:09; an OVERCOUNT with a Warcry). forge_hammer.csd: "Cooldown does
+    not recover while the hammer is lodged". The hammer stays lodged until a Warcry shatters it, so its cooldown starts
+    only then: a throw every throw time + its own cooldown, never faster than the build's Warcries (one cry a hammer),
+    every hammer shattered. The cry's cast is taken once, by the Warcry time ledger. 0.5: PoB's 1 / cooldown cut to
+    cooldown / (throw + cooldown). 1.0: PoB's cooldown already carries the throw (line 854), so the caller passes the
+    cooldown without it and the cycle equals PoB's (x1 unless the cries come rarer). Real PoB POE2T14363.
+  sources: ["builder/search/models.py (FORGE_LODGED_ENTRY, forge_lodged_rate, forge_hammer_loop_model)",
+            "builder/search/assumptions.py (forge_own_cooldown, side_forge_hammer)"]
+  status: proposed
