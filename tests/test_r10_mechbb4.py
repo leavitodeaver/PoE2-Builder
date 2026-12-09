@@ -2,6 +2,18 @@
 tests, of MECHBB4 commits not in this train, come with those commits.)"""
 import pytest
 
+from builder.search import models
+
+
+@pytest.fixture
+def rules05(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
+@pytest.fixture
+def rules10(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+
 
 # ---- TRAIN171's Flammability under 1.0 (probes POE2T14335 / 14336: Rolling Slam + 20-30 added Fire) ----
 def test_flammability_stacks_on_pobs_own_hit_chance():
