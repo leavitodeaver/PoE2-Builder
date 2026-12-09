@@ -56806,3 +56806,130 @@ def bonebreaker_crush_rate(skills: list[Skill], main: Skill | None, stats: dict)
                   f"cooldown (its only attack, used when ready: MEDIUM)"
                   + (f", {1 - up:.0%} of the time fallen ({fall_how})" if up < 1 else "")
                   + f": {rate:.3f} uses/s; the minions' Cooldown Recovery not counted (an undercount)")
+
+
+# (COV79, coverage list B from the bottom: a spectre / Tamed Companion skill's own use band and count, PoB reading none
+# of them: checked, grep of SkillStatMap.lua, spectre.lua's statMaps and Modules for each id: no hit). From the chosen
+# skill's block in Data/Skills/spectre.lua (the game's GrantedEffectStatSets 26650308 hold the same values):
+# - leap_slam_minimum_distance / projectile_minimum_range (0.1 m units): the skill is used only on a target at least that
+#   far (the USE-BAND reading GEM67 gave projectile_minimum_range on the player's ballistae, "fires at a target 1.6-9 m
+#   away", MEDIUM; read the same for leap_slam_minimum_distance, whose 118 game carriers are monster leaps / dashes / the
+#   Brimstone Crab's fire jet and the player's summoned Bone Construct's dash: UNVERIFIED by text, no .csd has one).
+#   The monster fights from its own attack range (Spectres.lua attackRange / 10 m: MECH139's reading, MEDIUM-LOW). Where
+#   that range is SHORTER than the minimum, the skill is usable only when the boss has moved that far away: at most
+#   once per boss relocation (bosses.relocations, the gain reading: the fewest tallied), never more than PoB's own rate
+#   (one use per the block's castTime: the base, PoB's speed mods unread, so the cut is if anything mild), LOW. A
+#   relocation shorter than the gap (metres + range < minimum) gives none: 0 uses (no source, 0: CLAUDE.md). ROW: the
+#   monster steps back to the minimum and uses it anyway (x1). Carriers today: Brimstone Crab's Firehose (2.0 m vs its
+#   0.9 m), Harano's Dash (2.8 m vs 1.5 m); the Mantis Rat's / Parasites' Leaps (4.0 m) deal no damage (no Damage skill
+#   type, no damage stat: game ActiveSkills dash_to_target), the Black Strider's Mass Mortar (0.5 m) / Web Projectile
+#   (1.5 m) none either (base_deal_no_damage) and stand at 2.8 m besides: nothing to cut.
+# - main_hand_base_maximum_attack_distance: the farthest target it's used on. A monster standing farther than that would
+#   have to close in; the one carrier (Burdened Wretch / Bearer of Penitence's Slam, 5.1 m) stands at 1.8 / 2.0 m: x1.
+# - walk_emerge_extra_distance: where a leap / dash lands against its target (-0.5 m short ... +2.0 m past). Only Harano's
+#   Dash deals damage, landing 0.5 m short with a 1.5 m reach: still in reach, x1; the rest move no damage.
+# - upheaval_number_of_spikes (the Blood Priest's Detonate Dead, 4): PoB scores one area a use. How the 4 spikes lie
+#   isn't in the data (no .csd text for the monster skill; Glacial Cascade's 8 lie along a line, 6 of 8 on a boss beside
+#   you: R42-5). HEADLINE PoB's one (the lower reading, LOW: an UNDERCOUNT if more reach the boss); rows: the Glacial
+#   Cascade share (3 of 4) and every spike (x4). Whether the monster's Detonate Dead needs a corpse (the player's does;
+#   its ActiveSkill monster_detonate_dead_area carries no corpse target type) is UNVERIFIED: not cut here.
+SPECTRE_REACH_ENTRY = "model-cov79-spectre-use-band"
+SPECTRE_MIN_STATS = ("leap_slam_minimum_distance", "projectile_minimum_range")
+SPECTRE_MAX_STAT = "main_hand_base_maximum_attack_distance"
+SPECTRE_EMERGE_STAT = "walk_emerge_extra_distance"
+SPECTRE_SPIKES_STAT = "upheaval_number_of_spikes"
+SPECTRE_SPIKES_ALONG = 6.0 / 8.0  # (the row: Glacial Cascade's share along its line, R42-5; LOW for a monster's)
+
+
+@functools.lru_cache(maxsize=4)
+def spectre_reach_facts(text: str | None = None) -> dict[str, dict]:
+    """{PoB spectre skill id: {"min", "max", "emerge" (m), "spikes", "cast" (s), "damage" (bool)}} for the blocks of
+    Data/Skills/spectre.lua (or a test's `text`) carrying any of the stats above; the first block of an id wins."""
+    if text is None:
+        from builder import POB_DIR
+
+        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
+    out: dict[str, dict] = {}
+    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
+        if sid in out:
+            continue
+        val = lambda stat: (float(m.group(1)) if (m := re.search(r'\{ "' + re.escape(stat) + r'", (-?[\d.]+) \}', body))
+                            else None)
+        mins = [v for s in SPECTRE_MIN_STATS if (v := val(s)) is not None]
+        got = {"min": max(mins) / 10 if mins else None, "max": (v / 10 if (v := val(SPECTRE_MAX_STAT)) is not None
+                                                                  else None),
+               "emerge": (v / 10 if (v := val(SPECTRE_EMERGE_STAT)) is not None else None),
+               "spikes": val(SPECTRE_SPIKES_STAT)}
+        if all(v is None for v in got.values()):
+            continue
+        types = re.search(r"skillTypes = \{(.*?)\}", body)
+        cast = re.search(r"^\tcastTime = ([\d.]+)", body, re.M)
+        flag = lambda name: re.search(r'^\s*"' + name + r'",\s*$', body, re.M) is not None
+        got["cast"] = float(cast.group(1)) if cast else 1.0
+        got["damage"] = (not flag("base_deal_no_damage")) and bool(
+            (types and "SkillType.Damage]" in types.group(1)) or flag("is_area_damage")
+            or re.search(r'"(?:spell|attack)_m(?:in|ax)imum_base_\w+_damage"', body)
+            or (types and "SkillType.Attack]" in types.group(1)))
+        out[sid] = got
+    return out
+
+
+def spectre_band_share(facts: dict, reach: float, rate: float, metres: float) -> tuple[float, str]:
+    """(x of PoB's uses, how) for a skill used only on targets at least facts["min"] m away, its monster standing at
+    `reach` m; `rate` / `metres`: the boss's relocations a second and metres each (see SPECTRE_REACH_ENTRY's note)."""
+    low = facts.get("min")
+    if not facts.get("damage") or low is None or reach >= low:
+        return 1.0, ""
+    if metres > 0 and metres + reach < low:
+        return 0.0, (f"the boss's relocations ({metres:g} m) never take it {low:g} m from a monster at {reach:g} m: "
+                     "no use (0)")
+    share = min(1.0, max(rate, 0.0) * facts.get("cast", 1.0))
+    return share, (f"used only on a target {low:g} m or more away, its monster fighting at {reach:g} m: once per boss "
+                   f"relocation ({rate:.3f}/s) against PoB's one per {facts.get('cast', 1.0):g} s")
+
+
+def spectre_reach_mods(groups: list[dict], forbidden: set[str] = frozenset(),
+                       boss: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(COV79) Each spectre group's chosen skill's use band / landing / spike count against the boss: a Damage MORE on
+    its minion where the band cuts its uses, and a note (see SPECTRE_REACH_ENTRY's note). `boss`: the bosses stats dict
+    ({"_boss": name, ...}) for bosses.relocations."""
+    if SPECTRE_REACH_ENTRY in forbidden:
+        return [], []
+    facts = spectre_reach_facts()
+    mods, notes = [], []
+    rate, metres, reloc_how = None, 0.0, ""
+    for index, gem, mid, sid, reach in spectre_groups(groups):
+        f = facts.get(sid)
+        if not f:
+            continue
+        parts, rows, share = [], [], 1.0
+        if f["min"] is not None:
+            if rate is None:
+                rate, metres, reloc_how = bosses.relocations(boss, gain=True)
+            share, how = spectre_band_share(f, reach, rate, metres)
+            if how:
+                parts.append(f"{how} ({reloc_how}; the use-band reading MEDIUM, the rest LOW)")
+                rows.append("the monster steps back and uses it anyway: x1")
+            else:
+                parts.append(f"used on targets {f['min']:g} m or more away: its monster fights at {reach:g} m"
+                             if f["damage"] else f"a {f['min']:g} m minimum on a skill dealing no damage")
+        if f["max"] is not None:
+            parts.append(f"used on targets up to {f['max']:g} m away: its monster fights at {reach:g} m"
+                         + (" (within it: x1)" if reach <= f["max"] else " (closes in to use it: x1, its walk unread)"))
+        if f["emerge"] is not None:
+            parts.append(f"lands {abs(f['emerge']):g} m {'short of' if f['emerge'] < 0 else 'past'} its target"
+                         + (f", within its {reach:g} m reach: x1" if f["damage"] and -f["emerge"] <= reach
+                            else "" if f["damage"] else ", dealing no damage: nothing to move"))
+        if f["spikes"] and f["spikes"] > 1 and f["damage"]:
+            parts.append(f"{f['spikes']:g} spikes a use, PoB scoring one area (their layout isn't in the data: PoB's "
+                         "one is the lower reading, LOW)")
+            rows += [f"Glacial Cascade's share along a line: x{f['spikes'] * SPECTRE_SPIKES_ALONG:g}",
+                     f"every spike on the boss: x{f['spikes']:g}"]
+        if share < 1 - 1e-9:
+            mods.append({**raw_mod("Damage", "MORE", 100 * (share - 1), tag=SPECTRE_REACH_ENTRY, minion=True),
+                         "group": index})
+        notes.append({"label": f"{gem}: {sid}'s use band on the boss*", "value": f"x{share:.3f}",
+                      "confidence": "LOW", "entry": SPECTRE_REACH_ENTRY,
+                      "basis": f"{mid}'s chosen skill {sid}: " + "; ".join(parts) + " (PoB reads none of these)",
+                      **({"rows": rows} if rows else {})})
+    return mods, notes
