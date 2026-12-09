@@ -21867,6 +21867,9 @@ def presence_lowest_ignite(texts: list[str], resists: dict, presence: dict, main
 # every Ignite on the target (the strongest included); the hits a second are the main skill's Speed x hit chance (one
 # landing hit a use).
 ETERNAL_FLAME_III = "Eternal Flame III"
+# (R10 MECH146, 1.0.0 line 1243: "Eternal Flame III: Has been renamed to Inferno"; both names match, the old one for 0.5
+# builds and PoB 0.5's gem list)
+ETERNAL_FLAME_III_NAMES = (ETERNAL_FLAME_III, "Inferno")
 ETERNAL_FLAME_REFRESH = 0.20  # (refresh_ignite_duration_on_critical_strike_chance_% 20)
 ETERNAL_FLAME_ENTRY = "model-mech116-eternal-flame-iii"
 ETERNAL_FLAME_FIELDS = ["IgniteStackPotential", "IgniteDuration", "IgniteDPS", "Speed", "HitChance", "CritChance"]

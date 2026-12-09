@@ -307,3 +307,11 @@ def test_broken_stance_lasts_the_refreshed_daze_and_blocks_none_under_1_0(monkey
     assert models.broken_stance_window(1.0, 0.5, 2.0)[2] == 10.0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.stance_rules() == (60.0, False) and models.broken_stance_window(1.0, 1.0, 0.1)[1] > 0
+
+
+def test_eternal_flame_iii_is_also_found_as_inferno():
+    """1.0.0 line 1243: Eternal Flame III renamed Inferno; the name table matches both."""
+    assert set(models.ETERNAL_FLAME_III_NAMES) == {"Eternal Flame III", "Inferno"}
+    import inspect
+    from builder.search import assumptions
+    assert "ETERNAL_FLAME_III_NAMES" in inspect.getsource(assumptions)

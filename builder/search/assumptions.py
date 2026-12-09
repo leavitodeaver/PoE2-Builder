@@ -10415,7 +10415,7 @@ class Assumptions:
                 [e["text"] for e in source_lines], build.call("enemyResists"),
                 conditions_mod.boss_in_presence(build, None), main.name, forbidden)
             hand_mods, hand_notes = hand_mods + low_mods, hand_notes + low_notes
-        if main is not None and models.ETERNAL_FLAME_III in main_gems:  # (MECH116: PoB counts its refresh nowhere)
+        if main is not None and any(n in main_gems for n in models.ETERNAL_FLAME_III_NAMES):  # (MECH116; 1.0 Inferno)
             ef_stats = build.call("stats", fields=models.ETERNAL_FLAME_FIELDS + models.STRONG_RANGE_FIELDS)
             ef_mods, ef_notes = models.eternal_flame_refresh(ef_stats, main.name, models.ailment_ranges(ef_stats),
                                                              forbidden)
