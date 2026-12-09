@@ -74,7 +74,7 @@
   title: '"Gain N Druidic Prowess for every M total Rage spent" / "... when you Heavy Stun a Rare or Unique Enemy" (conditions.DRUIDIC_PROWESS_SPENT / _STUN)'
   kind: pob_gap
   model: druidic_prowess
-  match: '^Gain (\(\d+-\d+\)|\d+) Druidic Prowess (for every (\(\d+-\d+\)|\d+) total Rage spent|when you Heavy Stun a Rare or Unique Enemy)$'
+  match: '^Gain (\(\d+-\d+\)|\d+) Druidic Prowess (for every (\(\d+-\d+\)|\d+) total Rage spent|when you Heavy Stun a Rare or Unique (?:Enemy|Target))$'
   replace: []
   confidence: theory
   notes: >-
@@ -226,7 +226,7 @@
 - id: items-cov50-recoup-life-es-open-weakness
   title: Way of the Stonefist's The Master's Reach, N% of damage taken from enemies with an Open Weakness Recouped as Life and Energy Shield, at the boss's Open Weakness share
   kind: pob_gap
-  match: '^(\d+)% of damage taken from enemies with an Open Weakness Recouped as Life and Energy Shield$'
+  match: '^(\d+)% of damage taken from (?:enemies|targets) with an Open Weakness Recouped as Life and Energy Shield$'
   replace: ['share:OpenWeakness {1}% of Damage taken Recouped as Life', 'share:OpenWeakness {1}% of Damage taken Recouped as Energy Shield']
   confidence: theory
   notes: >-

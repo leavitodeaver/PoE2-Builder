@@ -82,7 +82,7 @@
 - id: parse-empowered-kill-explosion
   title: '"Enemies you kill with Empowered Attacks have N% chance to Explode ..." (Explosive Empowerment): the Empowered restriction is lost, but no number the search scores reads the explosion'
   kind: parse_checked
-  match: '^Enemies you kill with Empowered Attacks have a (\(\d+-\d+\)|\d+)% chance to Explode, dealing a tenth of their maximum Life as Fire Damage$'
+  match: '^(?:Enemies|Targets) you kill with Empowered Attacks have a (\(\d+-\d+\)|\d+)% chance to Explode, dealing a tenth of their maximum Life as Fire Damage$'
   confidence: datamined
   notes: >-
     PoB parses it to ExplodeMod (Fire, 10% chance, a tenth of Life) + CanExplode with no Empowered or Attack tag

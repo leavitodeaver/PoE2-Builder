@@ -15,7 +15,7 @@
   title: Recover % of maximum Life / Mana when an Enemy dies in your Presence (recovery model, at the boss preset's kills)
   kind: pob_gap
   model: recovery
-  match: '^Recover (\d+(?:\.\d+)?)% of your maximum (Life|Mana) when an Enemy dies in your Presence$'
+  match: '^Recover (\d+(?:\.\d+)?)% of your maximum (Life|Mana) when an? (?:Enemy|Target) dies in your Presence$'
   replace: []
   confidence: reported
   notes: >-
@@ -88,7 +88,7 @@
   title: Recover % of maximum Life when you Heavy Stun a Rare or Unique Enemy (recovery model, at the boss's Heavy Stuns)
   kind: pob_gap
   model: recovery
-  match: '^Recover (\d+(?:\.\d+)?)% of maximum Life when you Heavy Stun a Rare or Unique Enemy$'
+  match: '^Recover (\d+(?:\.\d+)?)% of maximum Life when you Heavy Stun a Rare or Unique (?:Enemy|Target)$'
   replace: []
   confidence: reported
   notes: "recovery.event_income: x models.heavy_stun_rate (the build's Heavy Stuns of the boss a second)."
@@ -100,7 +100,7 @@
   title: Recover % of maximum Life / N Life when you Ignite an Enemy (recovery model, at the main skill's Ignites)
   kind: pob_gap
   model: recovery
-  match: '^Recover (\d+(?:\.\d+)?)(% of maximum)? Life when you Ignite an Enemy$'
+  match: '^Recover (\d+(?:\.\d+)?)(% of maximum)? Life when you Ignite an? (?:Enemy|Target)$'
   replace: []
   confidence: reported
   notes: "recovery.event_income: x the main skill's hits a second x its Ignite chance (PoB's IgniteChancePerHit, capped at 100%)."
@@ -112,7 +112,7 @@
   title: Recover % of maximum Mana when you Shock an Enemy (recovery model, at the main skill's Shocks)
   kind: pob_gap
   model: recovery
-  match: '^Recover (\d+(?:\.\d+)?)% of maximum Mana when you Shock an Enemy$'
+  match: '^Recover (\d+(?:\.\d+)?)% of maximum Mana when you Shock an? (?:Enemy|Target)$'
   replace: []
   confidence: reported
   notes: "recovery.event_income: x the main skill's hits a second x its Shock chance (PoB's ShockChancePerHit, capped at 100%)."

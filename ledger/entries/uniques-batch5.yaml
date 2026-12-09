@@ -16,7 +16,7 @@
   title: Blackheart / Loreweave, 25% chance to Intimidate Enemies for 4 seconds on Hit (Intimidated uptime)
   kind: pob_gap
   model: debuff_uptimes
-  match: '^(\(\d+-\d+\)|\d+)% chance to Intimidate Enemies for (\d+) seconds on Hit$'
+  match: '^(\(\d+-\d+\)|\d+)% chance to Intimidate (?:Enemies|Targets) for (\d+) seconds on Hit$'
   replace: []
   confidence: datamined
   notes: >-
@@ -35,7 +35,7 @@
   title: Wulfsbane, Intimidate Enemies on Block for 8 seconds (Intimidated uptime)
   kind: pob_gap
   model: debuff_uptimes
-  match: '^Intimidate Enemies on Block for (\d+) seconds$'
+  match: '^Intimidate (?:Enemies|Targets) on Block for (\d+) seconds$'
   replace: []
   confidence: datamined
   notes: >-
@@ -106,7 +106,7 @@
   title: Bristleboar, Gain 10 Rage when Critically Hit by an Enemy (Rage held)
   kind: pob_gap
   model: rage
-  match: '^Gain (\d+) Rage when Critically Hit by an Enemy$'
+  match: '^Gain (\d+) Rage when Critically Hit by an? (?:Enemy|Target)$'
   replace: []
   confidence: datamined
   notes: >-

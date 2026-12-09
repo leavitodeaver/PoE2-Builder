@@ -135,7 +135,7 @@
 - id: veilpiercer-dark-whisper
   title: Veilpiercer, Dark Whispers while a cursed enemy is in your Presence
   kind: pob_gap
-  match: '^Gain (\d+) Dark Whispers? every second there is a Cursed Enemy in your Presence$'
+  match: '^Gain (\d+) Dark Whispers? every second there is a Cursed (?:Enemy|Target) in your Presence$'
   replace: ['40% increased Curse Magnitudes']
   confidence: datamined
   notes: >-
@@ -296,7 +296,7 @@
   title: Melting Maelstrom, chaos damage pulses of the Mana you spend (custom model)
   kind: pob_gap
   model: maelstrom
-  match: '^Every 3 seconds during Effect, deal \d+% of Mana spent in those seconds as Chaos Damage to Enemies within 3 metres$'
+  match: '^Every 3 seconds during Effect, deal \d+% of Mana spent in those seconds as Chaos Damage to (?:Enemies|Targets) within 3 metres$'
   replace: []
   confidence: theory
   notes: >-
@@ -406,7 +406,7 @@
   title: Guided Hand, the next attack after a Heavy Stun is Ancestrally Boosted (custom model)
   kind: pob_gap
   model: guided_hand
-  match: '^The next Attack you use (within \d+ seconds )?after Heavy Stunning a Rare or Unique Enemy is Ancestrally Boosted$'
+  match: '^The next Attack you use (within \d+ seconds )?after Heavy Stunning a Rare or Unique (?:Enemy|Target) is Ancestrally Boosted$'
   replace: ['flag:GuidedHand']
   confidence: theory
   notes: >-
@@ -544,7 +544,7 @@
   title: Sanguine Tides, damage gained as Physical from Life Flask charges your Life spending fills (custom model)
   kind: pob_gap
   model: sanguine
-  match: '^(Gain \d+ Life Flask Charge per \d+% Life spent|On Hitting an Enemy while a Life Flask is at full Charges, \d+% of its Charges are consumed|Gain \d+% of damage as Physical damage for \d+ seconds per Charge consumed this way)$'
+  match: '^(Gain \d+ Life Flask Charge per \d+% Life spent|On Hitting an? (?:Enemy|Target) while a Life Flask is at full Charges, \d+% of its Charges are consumed|Gain \d+% of damage as Physical damage for \d+ seconds per Charge consumed this way)$'
   replace: ['flag:SanguineTides']
   confidence: theory
   notes: >-
@@ -606,7 +606,7 @@
 - id: no-effect-placement-recoup-pierce
   title: Totem placement range, recoup speed, piercing enemies near you (nothing calculated changes)
   kind: pob_gap
-  match: '^(\d+% increased Totem Placement range|\d+% increased speed of Recoup Effects|\d+% chance for Projectiles to Pierce Enemies within \d+m distance of you)$'
+  match: '^(\d+% increased Totem Placement range|\d+% increased speed of Recoup Effects|\d+% chance for Projectiles to Pierce (?:Enemies|Targets) within \d+m distance of you)$'
   replace: []
   confidence: verified_by_you
   notes: >-
@@ -625,7 +625,7 @@
 - id: withered-sources
   title: Blackflame's lasting Withered and chances to inflict Withered (the condition resolver sets the stacks)
   kind: pob_gap
-  match: '^(Withered does not expire on Enemies (Ignited by you|you Ignite)|Spells have a (\(\d+-\d+\)|\d+)% chance to inflict Withered for \d+ seconds on Hit)$'
+  match: '^(Withered does not expire on (?:Enemies|Targets) (Ignited by you|you Ignite)|Spells have a (\(\d+-\d+\)|\d+)% chance to inflict Withered for \d+ seconds on Hit)$'
   replace: []
   absorbed_by: "builder/search/conditions.py sets PoB's Withered stack count from these lines: chance x hits per second x duration, up to 10; all 10 with Blackflame on an Ignited boss"
   confidence: theory

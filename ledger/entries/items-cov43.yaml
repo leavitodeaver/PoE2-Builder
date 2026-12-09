@@ -10,7 +10,7 @@
   title: 'Ulaman''s Gaze, "Critical Hit chance is Lucky against Parried enemies" (models.parry_line_mods, MECH87)'
   kind: pob_gap
   model: parry
-  match: '^Critical Hit chance is Lucky against Parried enemies$'
+  match: '^Critical Hit chance is Lucky against Parried (?:enemies|targets)$'
   replace: []
   confidence: theory
   notes: >-

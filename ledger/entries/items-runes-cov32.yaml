@@ -48,7 +48,7 @@
 - id: wrong-low-runic-ward-spell-penetration
   title: Warding Rune of Desperation (wand / staff), Spell elemental penetration while on Low Runic Ward, at the build's Low Runic Ward share
   kind: pob_wrong
-  match: '^Spell damage Penetrates (\d+)% of enemy Elemental Resistances while on Low Runic Ward$'
+  match: '^Spell damage Penetrates (\d+)% of (?:enemy|target) Elemental Resistances while on Low Runic Ward$'
   replace: ['share:RunicWardLow Spell damage Penetrates {1}% of enemy Elemental Resistances']
   confidence: theory
   notes: >-

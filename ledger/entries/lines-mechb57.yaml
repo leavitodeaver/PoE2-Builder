@@ -1,7 +1,7 @@
 - id: lines-mechb57-spear-projectiles-no-enemies-within
   title: "Focused Thrust: Projectile Damage with Spears while no enemy is within N m (PoB drops it for its condition)"
   kind: pob_gap
-  match: '^(\d+)% increased Projectile Damage with Spears while there are no Enemies within (\d+(?:\.\d+)?)m$'
+  match: '^(\d+)% increased Projectile Damage with Spears while there are no (?:Enemies|Targets) within (\d+(?:\.\d+)?)m$'
   replace: ['{1}% increased Projectile Damage with Spears against enemies further than {2}m']
   confidence: MEDIUM
   notes: >-

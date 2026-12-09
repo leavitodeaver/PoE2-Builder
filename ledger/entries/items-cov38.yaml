@@ -8,7 +8,7 @@
   title: 'Critical Weakness from spell crits, Parry, warcries and consumed Marks (models.critical_weakness_stacks)'
   kind: pob_gap
   model: critical_weakness
-  match: '^(Critical Hits with Spells apply (\(\d+-\d+\)|\d+) Stacks? of Critical Weakness|Parrying applies (\(\d+-\d+\)|\d+) Stacks? of Critical Weakness|Warcries inflict (\(\d+-\d+\)|\d+) Critical Weakness on Enemies|Apply (\(\d+-\d+\)|\d+) Critical Weakness to Enemies when Consuming a Mark on them)$'
+  match: '^(Critical Hits with Spells apply (\(\d+-\d+\)|\d+) Stacks? of Critical Weakness|Parrying applies (\(\d+-\d+\)|\d+) Stacks? of Critical Weakness|Warcries inflict (\(\d+-\d+\)|\d+) Critical Weakness on (?:Enemies|Targets)|Apply (\(\d+-\d+\)|\d+) Critical Weakness to (?:Enemies|Targets) when Consuming a Mark on them)$'
   replace: []
   confidence: theory
   notes: >-
@@ -178,7 +178,7 @@
   title: 'Beira''s Anguish''s and Birth of Fury''s Ignited Ground, "Ignit(ing / es) ... as though dealing Fire Damage equal to N% of your maximum Life" (conditions.ignited_ground, models.ground_life_ignite_model)'
   kind: pob_gap
   model: grounds
-  match: '^(Creates Ignited Ground for \d+ seconds when used, Igniting enemies as though dealing Fire damage equal to (\(\d+-\d+\)|\d+)% of your maximum Life|Drop Ignited Ground while moving, which lasts \d+ seconds and Ignites as though dealing Fire Damage equal to (\(\d+-\d+\)|\d+)% of your maximum Life)$'
+  match: '^(Creates Ignited Ground for \d+ seconds when used, Igniting (?:enemies|targets) as though dealing Fire damage equal to (\(\d+-\d+\)|\d+)% of your maximum Life|Drop Ignited Ground while moving, which lasts \d+ seconds and Ignites as though dealing Fire Damage equal to (\(\d+-\d+\)|\d+)% of your maximum Life)$'
   replace: []
   confidence: theory
   notes: >-

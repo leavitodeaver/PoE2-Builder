@@ -62,7 +62,7 @@
 - id: uniques-blackgleam-pierce-ignited
   title: Blackgleam, Projectiles Pierce all Ignited enemies
   kind: pob_gap
-  match: '^Projectiles Pierce all Ignited enemies$'
+  match: '^Projectiles Pierce all Ignited (?:enemies|targets)$'
   replace: ['Projectiles Pierce all Burning enemies']
   confidence: datamined
   notes: >-
@@ -144,7 +144,7 @@
 - id: uniques-gravebind-kills-count-as-yours
   title: Gravebind, enemies in your Presence killed by anyone count as being killed by you
   kind: pob_gap
-  match: '^Enemies in your Presence killed by anyone count as being killed by you instead$'
+  match: '^(?:Enemies|Targets) in your Presence killed by anyone count as being killed by you instead$'
   replace: []
   absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): 0 extra: every add is already taken as killed by the build (models.kill_rate), so kills by others add none"
   confidence: theory
@@ -156,7 +156,7 @@
 - id: uniques-trampletoe-overkill
   title: Trampletoe, deal a share of Overkill damage to enemies near the enemy killed
   kind: pob_gap
-  match: '^Deal (\(\d+-\d+\)|\d+)% of Overkill damage to enemies within \d+ metres of the enemy killed$'
+  match: '^Deal (\(\d+-\d+\)|\d+)% of Overkill damage to (?:enemies|targets) within \d+ metres of the (?:enemy|target) killed$'
   replace: []
   absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: the Overkill damage of a killed add can reach the boss within its radius; an undercount there, not modelled"
   confidence: theory
@@ -168,7 +168,7 @@
 - id: uniques-es-recharge-on-kill
   title: Deathrattle, chance for Energy Shield Recharge to start when you Kill an Enemy
   kind: pob_gap
-  match: '^(\(\d+-\d+\)|\d+)% chance for Energy Shield Recharge to start when you Kill an Enemy$'
+  match: '^(\(\d+-\d+\)|\d+)% chance for Energy Shield Recharge to start when you Kill an? (?:Enemy|Target)$'
   replace: []
   absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: the chance to start Energy Shield Recharge per add kill; an undercount there, routed to MECH-C (ES recharge)"
   confidence: theory
@@ -179,7 +179,7 @@
 - id: uniques-shatter-on-kill
   title: Sculpted Suffering, Fully Armour Broken enemies you kill with Hits Shatter
   kind: pob_gap
-  match: '^Fully Armour Broken enemies you kill with Hits Shatter$'
+  match: '^Fully Armour Broken (?:enemies|targets) you kill with Hits Shatter$'
   replace: []
   absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: Shattering a Fully Armour Broken add feeds the build's 'on Shatter' / 'Shattered Recently' lines (Stats ids: damage_+%_if_enemy_shattered_recently, critical_strike_multiplier_+_if_enemy_shattered_recently, gain_frenzy_charge_on_enemy_shattered_chance_%, trigger_frozen_vortex_on_shattering_enemy, consecrate_ground_on_shatter_%_chance_for_3_seconds ...) and destroys its corpse (KeywordPopups Shatter); an undercount there for such a build, not modelled"
   confidence: theory
@@ -191,7 +191,7 @@
 - id: uniques-life-on-poisoned-kill
   title: Heart of the Well, Recover a share of maximum Life on Killing a Poisoned Enemy
   kind: pob_gap
-  match: '^Recover (\(\d+-\d+\)|\d+)% of maximum Life on Killing a Poisoned Enemy$'
+  match: '^Recover (\(\d+-\d+\)|\d+)% of maximum Life on Killing a Poisoned (?:Enemy|Target)$'
   replace: []
   absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: Life recovered per Poisoned add killed; an undercount in recovery there, routed to MECH-C"
   confidence: theory

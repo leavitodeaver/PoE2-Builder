@@ -5,7 +5,7 @@
   title: '"Critical Hit chance is Lucky against Parried enemies" (models.parry_line_mods)'
   kind: pob_gap
   model: parry
-  match: '^Critical Hit chance is Lucky against Parried enemies$'
+  match: '^Critical Hit chance is Lucky against Parried (?:enemies|targets)$'
   replace: []
   confidence: theory
   notes: >-
@@ -38,7 +38,7 @@
   title: '"Enemies you Curse cannot Recharge Energy Shield" (Fated End: 0 against a boss under steady damage)'
   kind: pob_gap
   model: none
-  match: '^Enemies you Curse cannot Recharge Energy Shield$'
+  match: '^(?:Enemies|Targets) you Curse cannot Recharge Energy Shield$'
   replace: []
   confidence: theory
   notes: >-
@@ -74,7 +74,7 @@
   title: '"Withered also causes enemies to deal N% reduced Damage" (conditions.dark_entropy_mods)'
   kind: pob_gap
   model: withered
-  match: '^Withered also causes enemies to deal (\(\d+-\d+\)|\d+)% reduced Damage$'
+  match: '^Withered also causes (?:enemies|targets) to deal (\(\d+-\d+\)|\d+)% reduced Damage$'
   replace: []
   confidence: theory
   notes: >-
@@ -88,7 +88,7 @@
   title: '"Enemies near Enemies you Mark are Blinded" (conditions: the Blinded box at the Marked share)'
   kind: pob_gap
   model: blind
-  match: '^Enemies near Enemies you Mark are Blinded$'
+  match: '^(?:Enemies|Targets) near (?:Enemies|Targets) you Mark are Blinded$'
   replace: []
   confidence: theory
   notes: >-

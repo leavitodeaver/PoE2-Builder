@@ -9,7 +9,7 @@
   title: No Mercy, more damage by missing Concentration, from the build's Hit share (custom model)
   kind: pob_gap
   model: no_mercy
-  match: '^Deal up to (\d+)% more Damage to Enemies based on their missing Concentration$'
+  match: '^Deal up to (\d+)% more Damage to (?:Enemies|Targets) based on their missing Concentration$'
   replace: ['flag:NoMercy']
   confidence: theory
   notes: >-

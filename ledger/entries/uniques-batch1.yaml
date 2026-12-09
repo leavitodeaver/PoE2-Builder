@@ -31,7 +31,7 @@
 - id: uniques-yoke-ailment-types
   title: Yoke of Suffering, enemies take increased Damage per Elemental Ailment type on them (first half of a two-line mod)
   kind: pob_gap
-  match: '^Enemies take (\(\d+-\d+\)|\d+)% increased Damage for each Elemental Ailment type among$'
+  match: '^(?:Enemies|Targets) take (\(\d+-\d+\)|\d+)% increased Damage for each Elemental Ailment type among$'
   replace: ['Enemies take {1}% increased Damage for each Elemental Ailment type among your Ailments on them']
   confidence: datamined
   notes: >-
@@ -60,7 +60,7 @@
 - id: uniques-knocks-back-on-hit
   title: Tyranny's Grip, Knocks Back Enemies on Hit
   kind: pob_gap
-  match: '^Knocks Back Enemies on Hit$'
+  match: '^Knocks Back (?:Enemies|Targets) on Hit$'
   replace: ['Knocks Enemies Back on Hit']
   confidence: datamined
   notes: >-
@@ -121,7 +121,7 @@
 - id: uniques-charge-on-kill
   title: Beira's Anguish, Nascent Hope, chance to gain a Charge when you kill an enemy
   kind: pob_gap
-  match: '^(\(\d+-\d+\)|\d+)% Chance to gain a Charge when you kill an enemy$'
+  match: '^(\(\d+-\d+\)|\d+)% Chance to gain a Charge when you kill an? (?:enemy|target)$'
   replace: []
   absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate): not read, an UNDERCOUNT there. CORRECTED by COV74 (6 Dec, re-read by meaning): 'a Charge' here is the CHARM's own charge, not a Power / Frenzy / Endurance Charge as COV12 read it (checked: game 26650308 Mods UniqueFlaskChanceRechargeOnKill1 / 2, domain 2 (flasks and charms), stat local_%_chance_to_gain_flask_charge_on_kill (20-25), the affix forms FlaskChanceRechargeOnKill1-3 21-35; PoB Data/Uniques/flask.lua: Beira's Anguish (Dousing Charm) and Nascent Hope (Thawing Charm)). So it adds chance x the adds killed a second to that charm's charges (flasks.charges_per_second reads only the generic KILL_CHARGES_NORMAL per kill): its uses rise only where charges, not its trigger (becoming Ignited / Frozen), bound them. Routed to MECH-C (flasks.py); small"
   confidence: theory
@@ -144,7 +144,7 @@
 - id: uniques-earthbound-spark-on-kill
   title: Earthbound, Trigger Spark Skill on killing a Shocked Enemy
   kind: pob_gap
-  match: '^Trigger Spark Skill on killing a Shocked Enemy$'
+  match: '^Trigger Spark Skill on killing a Shocked (?:Enemy|Target)$'
   replace: []
   absorbed_by: "0 against a lone boss, where nothing dies before it. On the add presets (the King in the Mists', Atziri's: MECHD1, models.kill_rate) (COV12): not read: the Spark triggered on killing a Shocked add could hit the boss; an undercount there, a triggered-skill model (MECH-B's) not built"
   confidence: theory
@@ -172,7 +172,7 @@
 - id: uniques-rite-of-passage
   title: Rite of Passage, a charm used when you kill a Rare or Unique enemy, and its Possessed by Spirit effects
   kind: pob_gap
-  match: '^(?:Used when you kill a Rare or Unique enemy|Possessed by (?:Spirit Of The \w+|a random Spirit) for (?:\(\d+-\d+\)|\d+) seconds on use)$'
+  match: '^(?:Used when you kill a Rare or Unique (?:enemy|target)|Possessed by (?:Spirit Of The \w+|a random Spirit) for (?:\(\d+-\d+\)|\d+) seconds on use)$'
   replace: []
   absorbed_by: "flasks.py KILL_TRIGGER: a charm used on killing a Rare or Unique counts no uptime in a boss fight"
   confidence: theory
@@ -231,7 +231,7 @@
 - id: uniques-rarity-on-crit-kill
   title: Gifts from Above, increased Rarity of Items Dropped by Enemies killed with a Critical Hit
   kind: pob_gap
-  match: '^(\(\d+-\d+\)|\d+)% increased Rarity of Items Dropped by Enemies killed with a Critical Hit$'
+  match: '^(\(\d+-\d+\)|\d+)% increased Rarity of Items Dropped by (?:Enemies|Targets) killed with a Critical Hit$'
   replace: []
   confidence: datamined
   notes: "Loot only."

@@ -33,7 +33,7 @@
   title: Blessed Bonds, Inflict Cold Exposure on Igniting an Enemy (Exposure uptime)
   kind: pob_gap
   model: debuff_uptimes
-  match: '^Inflict Cold Exposure on Igniting an Enemy$'
+  match: '^Inflict Cold Exposure on Igniting an? (?:Enemy|Target)$'
   replace: []
   confidence: datamined
   notes: >-
@@ -50,7 +50,7 @@
   title: Blessed Bonds, Inflict Fire Exposure on Shocking an Enemy (Exposure uptime)
   kind: pob_gap
   model: debuff_uptimes
-  match: '^Inflict Fire Exposure on Shocking an Enemy$'
+  match: '^Inflict Fire Exposure on Shocking an? (?:Enemy|Target)$'
   replace: []
   confidence: datamined
   notes: >-

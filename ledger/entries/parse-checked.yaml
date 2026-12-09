@@ -31,7 +31,7 @@
 - id: parse-recover-all-life-on-kill
   title: '"X% chance to Recover all Life when you Kill": average gain is X% of Life'
   kind: parse_checked
-  match: '^[(\d.\-)]+% chance to Recover all Life when you Kill an Enemy$'
+  match: '^[(\d.\-)]+% chance to Recover all Life when you Kill an? (?:Enemy|Target)$'
   confidence: datamined
   notes: "ModParser.lua: LifeOnKill BASE 1 with PercentStat Life percent = chance (average) and percent = 100 (maximum). Kills don't happen on a single boss in any case."
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua (chance to recover all life when you kill an enemy)"]
@@ -78,7 +78,7 @@
 - id: parse-unborn-lich-desecrated-magnitude
   title: The Unborn Lich's desecrated lines are parsed boosted by its own "(60-80)% increased Desecrated Modifier magnitudes"
   kind: parse_checked
-  match: '^(\(100-160\)% increased (Chaos|Spell Physical|Elemental) Damage|\+\(40-60\) to Spirit|\(10-20\)% increased Duration of Elemental Ailments on Enemies|Enemies you Curse have -\(8-5\)% to Chaos Resistance|\(20-30\)% chance to inflict Bleeding on Hit|\(6-10\)% increased Spirit Reservation Efficiency)$'
+  match: '^(\(100-160\)% increased (Chaos|Spell Physical|Elemental) Damage|\+\(40-60\) to Spirit|\(10-20\)% increased Duration of Elemental Ailments on (?:Enemies|Targets)|(?:Enemies|Targets) you Curse have -\(8-5\)% to Chaos Resistance|\(20-30\)% chance to inflict Bleeding on Hit|\(6-10\)% increased Spirit Reservation Efficiency)$'
   only_sources: ["The Unborn Lich"]
   confidence: datamined
   notes: >-
@@ -92,7 +92,7 @@
 - id: parse-flags-handled
   title: Keystone and unique flags PoB's calculation handles (no number to keep)
   kind: parse_checked
-  match: '^(Your Life cannot change while you have Energy Shield|Increases and Reductions to Projectile Speed also apply to Damage with Bows|Totems you place grant Embankment Auras|Rage grants Spell damage instead of Attack damage|Enemies have no Critical Damage Bonus for 4 seconds after you Blind them)$'
+  match: '^(Your Life cannot change while you have Energy Shield|Increases and Reductions to Projectile Speed also apply to Damage with Bows|Totems you place grant Embankment Auras|Rage grants Spell damage instead of Attack damage|(?:Enemies|Targets) have no Critical Damage Bonus for 4 seconds after you Blind them)$'
   confidence: datamined
   notes: >-
     Each is one flag or tagged modifier the calculation reads by name (EternalLife, ProjectileSpeedAppliesToBowDamage,

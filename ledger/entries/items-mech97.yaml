@@ -48,7 +48,7 @@
 - id: items-mech97-stonefist-lowest-elemental-resistance
   title: Way of the Stonefist, Elemental Damage from your Hits is Resisted by the enemy's lowest Elemental Resistance, as PoB's own wording
   kind: pob_gap
-  match: '^Elemental Damage from your Hits is Resisted by the enemy''s lowest Elemental Resistance$'
+  match: '^Elemental Damage from your Hits is Resisted by the (?:enemy|target)''s lowest Elemental Resistance$'
   replace: ['Elemental Damage you deal with Hits is Resisted by lowest Elemental Resistance instead']
   confidence: datamined
   notes: >-
@@ -71,7 +71,7 @@
 - id: items-mech97-stonefist-double-damage-full-life
   title: Way of the Stonefist, Deal Double Damage to Enemies that are on Full Life, as a wording PoB parses under the enemy's Full Life
   kind: pob_gap
-  match: '^Deal Double Damage to Enemies that are on Full Life$'
+  match: '^Deal Double Damage to (?:Enemies|Targets) that are on Full Life$'
   replace: ['100% chance to deal Double Damage against Enemies on Full Life']
   confidence: theory
   notes: >-

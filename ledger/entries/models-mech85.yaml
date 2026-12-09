@@ -48,7 +48,7 @@
   title: '"N% chance on Consuming a Shock on an Enemy to reapply it" (conditions.consume_reapply_chances)'
   kind: pob_gap
   model: consumed_ailments
-  match: '^(\(\d+-\d+\)|\d+)% chance on Consuming a Shock on an Enemy to reapply it$'
+  match: '^(\(\d+-\d+\)|\d+)% chance on Consuming a Shock on an? (?:Enemy|Target) to reapply it$'
   replace: []
   confidence: theory
   notes: >-
@@ -78,7 +78,7 @@
   title: '"Pin Enemies which are Primed for Pinning" (models.pins_primed, immobilise_period)'
   kind: pob_gap
   model: immobilise
-  match: '^Pin Enemies which are Primed for Pinning$'
+  match: '^Pin (?:Enemies|Targets) which are Primed for Pinning$'
   replace: []
   confidence: theory
   notes: >-

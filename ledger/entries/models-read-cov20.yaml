@@ -13,7 +13,7 @@
   title: Enemies are Culled on Block (Doomgate), for the Cull model
   kind: pob_gap
   model: cull_on_block
-  match: '^Enemies are Culled on Block$'
+  match: '^(?:Enemies|Targets) are Culled on Block$'
   replace: []
   confidence: datamined
   notes: >-
@@ -49,7 +49,7 @@
   title: Life before being Hit, from Armour on Block, and on casting a Spell (recovery model, at the build's own rates)
   kind: pob_gap
   model: recovery
-  match: '^(Recover (\d+(?:\.\d+)?)% of Missing Life before being Hit by an Enemy|Regenerate (\d+(?:\.\d+)?)% of your Armour as Life over 1 second when you Block|Regenerate (\d+(?:\.\d+)?) Life over 1 second when you Cast a Spell)$'
+  match: '^(Recover (\d+(?:\.\d+)?)% of Missing Life before being Hit by an? (?:Enemy|Target)|Regenerate (\d+(?:\.\d+)?)% of your Armour as Life over 1 second when you Block|Regenerate (\d+(?:\.\d+)?) Life over 1 second when you Cast a Spell)$'
   replace: []
   confidence: reported
   notes: >-

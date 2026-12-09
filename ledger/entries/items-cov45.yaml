@@ -6,7 +6,7 @@
   title: 'Lycosidae, "Blocking Damage Poisons the Enemy as though dealing N Base Chaos Damage" (models.block_poison_model, MECH90)'
   kind: pob_gap
   model: block_poison
-  match: '^Blocking Damage Poisons the Enemy as though dealing \d+(?:\.\d+)? Base Chaos Damage$'
+  match: '^Blocking Damage Poisons the (?:Enemy|Target) as though dealing \d+(?:\.\d+)? Base Chaos Damage$'
   replace: []
   confidence: theory
   notes: >-

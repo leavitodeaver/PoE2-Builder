@@ -4,7 +4,7 @@
 - id: passives-phased-form-delayed-hit-damage
   title: Phased Form, 30% of each Hit's damage taken again 4 seconds later
   kind: pob_gap
-  match: '^4 seconds after being Damaged by an Enemy Hit, take Damage equal to (\d+)% of that Hit''s Damage$'
+  match: '^4 seconds after being Damaged by an? (?:Enemy|Target) Hit, take Damage equal to (\d+)% of that Hit''s Damage$'
   replace: ['43% more Damage taken from Hits']
   confidence: theory
   notes: >-

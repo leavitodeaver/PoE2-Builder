@@ -35,7 +35,7 @@
   title: '"... against Enemies that have exited / entered your Presence Recently" (conditions.PRESENCE_RECENTLY, MECH90) and Intricate Sigils'' "N% more Charm Charges gained" (flasks.CHARM_GAIN_MORE, MECHC41)'
   kind: pob_gap
   model: conditions
-  match: '^(.+ against Enemies that have (exited|entered) your Presence Recently|\d+(?:\.\d+)?% (more|less) Charm Charges gained)$'
+  match: '^(.+ against (?:Enemies|Targets) that have (exited|entered) your Presence Recently|\d+(?:\.\d+)?% (more|less) Charm Charges gained)$'
   replace: []
   confidence: theory
   notes: >-

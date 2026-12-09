@@ -7,7 +7,7 @@
   title: conditions.PRESENCE_SECONDS_LINE reads it
   kind: pob_gap
   model: presence_seconds
-  match: ^Deal (\(\d+-\d+\)|\d+)% increased Damage with Hits to Rare or Unique Enemies for each second they've ever been in
+  match: ^Deal (\(\d+-\d+\)|\d+)% increased Damage with Hits to Rare or Unique (?:Enemies|Targets) for each second they've ever been in
     your Presence, up to a maximum of (\(\d+-\d+\)|\d+)%$
   replace: []
   confidence: theory
@@ -22,7 +22,7 @@
   title: conditions.SHOCK_MAKES_GROUND reads it
   kind: pob_gap
   model: grounds
-  match: ^(\(\d+-\d+\)|\d+)% chance on Shocking Enemies to created Shocked Ground$
+  match: ^(\(\d+-\d+\)|\d+)% chance on Shocking (?:Enemies|Targets) to created Shocked Ground$
   replace: []
   confidence: theory
   notes: 'conditions.SHOCK_MAKES_GROUND (MECH-A): a source of the build''s own Shocked Ground at its Shock rate (I am the
@@ -34,7 +34,7 @@
   title: conditions.CHILLED_ON_FREEZE reads it
   kind: pob_gap
   model: grounds
-  match: ^On Freezing Enemies create Chilled Ground$
+  match: ^On Freezing (?:Enemies|Targets) create Chilled Ground$
   replace: []
   confidence: theory
   notes: 'conditions.CHILLED_ON_FREEZE (MECH-A): a source of the build''s own Chilled Ground at its Freeze rate (I am the
@@ -84,7 +84,7 @@
   title: models.POWER_DOUBLED reads it
   kind: pob_gap
   model: boss_power
-  match: ^Enemies in your Presence count as having double Power$
+  match: ^(?:Enemies|Targets) in your Presence count as having double Power$
   replace: []
   confidence: theory
   notes: 'models.POWER_DOUBLED (MECH67): the boss''s Power doubled inside the Presence (Redblade Banner). This entry only
@@ -96,7 +96,7 @@
   title: models.MADNESS_POWER reads it
   kind: pob_gap
   model: boss_power
-  match: ^Enemies in your Presence have additional Power equal to their Gruelling Madness$
+  match: ^(?:Enemies|Targets) in your Presence have additional Power equal to their Gruelling Madness$
   replace: []
   confidence: theory
   notes: 'models.MADNESS_POWER (MECH67): +Power per Gruelling Madness stack on the boss (Sadist''s Mercy). This entry only
@@ -122,7 +122,7 @@
   title: models.MADNESS_PER_SECOND reads it
   kind: pob_gap
   model: boss_power
-  match: ^Enemies in your Presence gain (\(\d+-\d+\)|\d+) Gruelling Madness each second$
+  match: ^(?:Enemies|Targets) in your Presence gain (\(\d+-\d+\)|\d+) Gruelling Madness each second$
   replace: []
   confidence: theory
   notes: 'models.MADNESS_PER_SECOND (MECH67): Gruelling Madness kept at its maximum (The Auspex), for MADNESS_POWER. Since
@@ -196,7 +196,7 @@
   title: conditions.PRESENCE_IGNITE reads it
   kind: pob_gap
   model: ailments
-  match: ^Enemies in your Presence are Ignited as though dealt (\(\d+-\d+\)|\d+) Base Fire Damage$
+  match: ^(?:Enemies|Targets) in your Presence are Ignited as though dealt (\(\d+-\d+\)|\d+) Base Fire Damage$
   replace: []
   confidence: theory
   notes: 'conditions.PRESENCE_IGNITE (MECH-A): the boss Ignited inside the Presence as the line says (Radiant Grief). This
@@ -233,7 +233,7 @@
   title: models.CHALLENGE_RAISE reads it
   kind: pob_gap
   model: boss_power
-  match: ^Inflicts Runefather's Challenge on enemies (\(\d+-\d+\)|\d+) metres in front of you when raised, no more than once
+  match: ^Inflicts Runefather's Challenge on (?:enemies|targets) (\(\d+-\d+\)|\d+) metres in front of you when raised, no more than once
     every (\(\d+-\d+\)|\d+) seconds$
   replace: []
   confidence: theory

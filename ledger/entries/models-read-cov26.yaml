@@ -10,7 +10,7 @@
   title: N% chance to deal your Thorns Damage to Enemies you Hit with Melee Attacks (Prized Pain, Loreweave), Thorns model
   kind: pob_gap
   model: thorns
-  match: '^(\d+(?:\.\d+)?)% chance to deal your Thorns Damage to Enemies you Hit with Melee Attacks$'
+  match: '^(\d+(?:\.\d+)?)% chance to deal your Thorns Damage to (?:Enemies|Targets) you Hit with Melee Attacks$'
   replace: []
   confidence: datamined
   notes: >-
@@ -25,7 +25,7 @@
   title: Deal your Thorns damage to enemies you Critically Hit with Melee Attacks (hand wraps), Thorns model
   kind: pob_gap
   model: thorns
-  match: '^Deal your Thorns damage to enemies you Critically Hit with Melee Attacks$'
+  match: '^Deal your Thorns damage to (?:enemies|targets) you Critically Hit with Melee Attacks$'
   replace: []
   confidence: datamined
   notes: >-

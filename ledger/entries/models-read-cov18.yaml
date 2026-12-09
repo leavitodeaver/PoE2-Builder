@@ -52,7 +52,7 @@
   title: Blood of the Warrior's Rage lines during the flask's effect (the Rage model)
   kind: pob_gap
   model: rage
-  match: '^(No Inherent loss of Rage during effect|Gain (\d+) Rage when Hit by an Enemy during effect)$'
+  match: '^(No Inherent loss of Rage during effect|Gain (\d+) Rage when Hit by an? (?:Enemy|Target) during effect)$'
   replace: []
   confidence: datamined
   notes: >-

@@ -18,7 +18,7 @@
 - id: passives-desert-scorn-ignited-ground-cold-taken
   title: Desert's Scorn, Enemies standing on Ignited Ground take 25% increased Cold Damage, at the boss's share of the fight in your Ignited Ground
   kind: pob_gap
-  match: '^Enemies standing on Ignited Ground take (\d+)% increased Cold Damage$'
+  match: '^(?:Enemies|Targets) standing on Ignited Ground take (\d+)% increased Cold Damage$'
   replace: ['share:BossOnIgnitedGround Nearby Enemies take {1}% increased Cold Damage']
   confidence: theory
   notes: >-

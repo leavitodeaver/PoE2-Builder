@@ -205,7 +205,7 @@
   title: 'The rare gloves line "Enemies killed by your Hits are destroyed" (models.KILLS_DESTROYED -> add_corpse_rate)'
   kind: pob_gap
   model: corpses
-  match: '^Enemies killed by your Hits are destroyed$'
+  match: '^(?:Enemies|Targets) killed by your Hits are destroyed$'
   replace: []
   confidence: theory
   notes: >-

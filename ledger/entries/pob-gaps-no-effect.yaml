@@ -39,7 +39,7 @@
 - id: no-effect-flee
   title: Making enemies Flee (no effect on a Unique boss)
   kind: pob_gap
-  match: '(?i)\b(cause (bleeding )?(enemies|monsters?) to flee|chance to flee)\b'
+  match: '(?i)\b(cause (bleeding )?((?:enemies|targets)|monsters?) to flee|chance to flee)\b'
   replace: []
   confidence: datamined
   notes: >-
@@ -134,7 +134,7 @@
 - id: no-effect-spread-to-other-enemies
   title: Ignites and curses that spread to other enemies (a single boss has no other enemy)
   kind: pob_gap
-  match: '^(Ignites you inflict spread to other Enemies that stay within .*|Curses you inflict spread to enemies within [\d.]+ metres when Cursed enemy dies)$'
+  match: '^(Ignites you inflict spread to other (?:Enemies|Targets) that stay within .*|Curses you inflict spread to (?:enemies|targets) within [\d.]+ metres when Cursed (?:enemy|target) dies)$'
   replace: []
   confidence: datamined
   notes: >-
@@ -152,7 +152,7 @@
 - id: no-effect-shatter-chilled
   title: Chilled enemies can be Shattered (Shatter happens on kill)
   kind: pob_gap
-  match: '^Enemies Chilled by your Hits can be Shattered as though Frozen$'
+  match: '^(?:Enemies|Targets) Chilled by your Hits can be Shattered as though Frozen$'
   replace: []
   confidence: community_confirmed
   notes: >-

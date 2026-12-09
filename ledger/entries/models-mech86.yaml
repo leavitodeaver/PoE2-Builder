@@ -22,7 +22,7 @@
   title: '"Parried enemies take more Spell Damage instead of more Attack Damage" (models.parry_plan)'
   kind: pob_gap
   model: parry
-  match: '^Parried enemies take more Spell Damage instead of more Attack Damage$'
+  match: '^Parried (?:enemies|targets) take more Spell Damage instead of more Attack Damage$'
   replace: []
   confidence: theory
   notes: >-

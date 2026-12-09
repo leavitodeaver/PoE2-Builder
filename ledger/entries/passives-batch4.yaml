@@ -76,7 +76,7 @@
   title: Lines "against Demons / Humanoids / Beasts / Constructs / Undead" (the Hunter family) against the boss's one Monster Category (custom model)
   kind: pob_gap
   model: monster_category
-  match: '^(\d+)% increased (Damage|Critical Hit Chance|Duration of Ailments|Immobilisation buildup) (against|on) (Demons|Humanoids|Beasts|Constructs|Undead Enemies)$'
+  match: '^(\d+)% increased (Damage|Critical Hit Chance|Duration of Ailments|Immobilisation buildup) (against|on) (Demons|Humanoids|Beasts|Constructs|Undead (?:Enemies|Targets))$'
   replace: ['flag:MonsterCategoryLines']
   confidence: theory
   notes: >-
@@ -105,7 +105,7 @@
 - id: passives-parse-shocking-creates-shocked-ground
   title: '"N% chance on Shocking Enemies to created Shocked Ground": PoB''s 20 is the ground''s own Shock, the chance is the model''s'
   kind: parse_checked
-  match: '^(\d+)% chance on Shocking Enemies to created? Shocked Ground$'
+  match: '^(\d+)% chance on Shocking (?:Enemies|Targets) to created? Shocked Ground$'
   confidence: datamined
   notes: >-
     Invoker's "I am the Thunder..." (node 7621; FIX_QUEUE called it Stormweaver's). ModParser.lua 3433 maps it to

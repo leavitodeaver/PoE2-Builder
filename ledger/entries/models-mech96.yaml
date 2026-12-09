@@ -80,7 +80,7 @@
   title: '"When your Marks are Consumed, they have N% chance to Mark another Enemy within N metres" (0 against the boss)'
   kind: pob_gap
   model: none
-  match: '^When your Marks are Consumed, they have (\(\d+-\d+\)|\d+)% chance to Mark another Enemy within (\d+) metres$'
+  match: '^When your Marks are Consumed, they have (\(\d+-\d+\)|\d+)% chance to Mark another (?:Enemy|Target) within (\d+) metres$'
   replace: []
   confidence: theory
   notes: >-

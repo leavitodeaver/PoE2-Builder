@@ -23,7 +23,7 @@
 - id: items-olrovasara-power-lightning-first-line
   title: Olrovasara, "On Hitting an enemy, gains maximum added Lightning damage equal to" (first half; counted by the second)
   kind: pob_gap
-  match: '^On Hitting an enemy, gains maximum added Lightning damage equal to$'
+  match: '^On Hitting an? (?:enemy|target), gains maximum added Lightning damage equal to$'
   replace: []
   confidence: datamined
   notes: Carried by items-olrovasara-power-lightning (the second half holds the numbers).
@@ -33,7 +33,7 @@
 - id: items-olrovasara-power-lightning
   title: Olrovasara, maximum added Lightning equal to the Power of the enemies hit in the past 20 seconds, at EnemyPowerHit20s's count
   kind: pob_gap
-  match: '^the enemy''s Power for 20 seconds, up to a total of (\d+)$'
+  match: '^the (?:enemy|target)''s Power for 20 seconds, up to a total of (\d+)$'
   replace: ['share:EnemyPowerHit20s Attacks with this Weapon have Adds 0 to 1 Lightning Damage']
   confidence: theory
   notes: >-

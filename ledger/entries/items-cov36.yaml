@@ -49,7 +49,7 @@
   title: models.ignite_self_damage reads it (Fireflower's Fire damage taken per Ignite)
   kind: pob_gap
   model: ignite_self_damage
-  match: '^Take (\d+(?:\.\d+)?) Fire Damage when you Ignite an Enemy$'
+  match: '^Take (\d+(?:\.\d+)?) Fire Damage when you Ignite an? (?:Enemy|Target)$'
   replace: []
   confidence: theory
   notes: >-

@@ -39,7 +39,7 @@
   title: '"Repeatable Attacks with this Bow Repeat +N times if no enemies are in your Presence" (models.lioneye_model)'
   kind: pob_gap
   model: lioneye
-  match: '^Repeatable Attacks with this Bow Repeat \+(\d+) times? if no enemies are in your Presence$'
+  match: '^Repeatable Attacks with this Bow Repeat \+(\d+) times? if no (?:enemies|targets) are in your Presence$'
   replace: []
   confidence: theory
   notes: >-
@@ -70,7 +70,7 @@
   title: '"Projectiles Pierce enemies with Fully Broken Armour" (models.return_model)'
   kind: pob_gap
   model: return
-  match: '^Projectiles Pierce enemies with Fully Broken Armour$'
+  match: '^Projectiles Pierce (?:enemies|targets) with Fully Broken Armour$'
   replace: []
   confidence: theory
   notes: >-

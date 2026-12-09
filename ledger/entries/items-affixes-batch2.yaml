@@ -59,7 +59,7 @@
   title: Carved Cunning, enemies on Full Life can't Evade your Hits (models.full_life_cannot_evade_more, COV73)
   kind: pob_gap
   model: full_life_cannot_evade
-  match: '^Enemies which are on Full Life cannot Evade your Hits$'
+  match: '^(?:Enemies|Targets) which are on Full Life cannot Evade your Hits$'
   replace: []
   confidence: theory
   notes: >-
@@ -142,7 +142,7 @@
 - id: items-claw-life-and-mana-per-hit
   title: Claw implicit "Grants N Life and Mana per Enemy Hit", as PoB's claw implicit form for each
   kind: pob_gap
-  match: '^Grants (\d+) Life and Mana per Enemy Hit$'
+  match: '^Grants (\d+) Life and Mana per (?:Enemy|Target) Hit$'
   replace: ['Grants {1} Life per Enemy Hit', 'Grants {1} Mana per Enemy Hit']
   confidence: datamined
   notes: >-

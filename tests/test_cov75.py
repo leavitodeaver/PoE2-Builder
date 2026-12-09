@@ -125,3 +125,34 @@ def test_new_1_0_uniques_have_bases_pob_knows():
     bases = {b["name"]: b for b in data.bases}
     for row in (r for r in tool_uniques() if r.get("only_1_0")):
         assert row["base"] in bases and bases[row["base"]]["type"] == row["type"], row["name"]
+
+
+# --- The ledger's own match texts take the 1.0 "Target" wording (1.0.0 line 587) ---------------------------------------
+def test_every_ledger_text_match_naming_an_enemy_also_takes_target():
+    """REL1 sweeps the code's regexes; the ledger's match texts are COV-A's (scratch/cov75/target_sweep.py, idempotent).
+    Stat-id matches ("_enemies") are left alone; non-capturing groups only, so the replace lines' {n} keep numbering."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "ledger" / "entries"
+    bare = []
+    for path in sorted(root.glob("*.yaml")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^\s*match:\s*(.*)$", line)
+            if not m:
+                continue
+            for w in re.finditer(r"\b(enem(?:y|ies))\b", m[1], re.I):
+                if not re.match(r"\|targets?\b", m[1][w.end():], re.I):
+                    bare.append(f"{path.name}: {m[1][:80]}")
+    assert not bare, bare[:5]
+
+
+@pytest.mark.parametrize("old, new", [
+    ("Projectiles Pierce all Ignited enemies", "Projectiles Pierce all Ignited targets"),
+    ("Recover 3% of maximum Life on Killing a Poisoned Enemy", "Recover 3% of maximum Life on Killing a Poisoned Target"),
+])
+def test_both_wordings_meet_the_same_entry(old, new):
+    from builder.ledger import translate
+
+    a, b = translate(old), translate(new)
+    assert a is not None and b is not None and a[0].id == b[0].id and a[1] == b[1]

@@ -184,7 +184,7 @@
   title: "Way of the Mountain's Teachings: the gain on Immobilising and the loss line (models.MOUNTAIN_GAIN / MOUNTAIN_LOSS)"
   kind: pob_gap
   model: charges
-  match: '^(?:(\d+(?:\.\d+)?)% Surpassing chance per enemy Power to gain Mountain''s Teachings on Immobilising an enemy(?:, up to a maximum of (\d+)| if you have the Way of the Mountain Ascendancy Passive Skill)|Lose a Mountain''s Teaching when you are Hit, or when you use or Sustain an Attack that benefits from Mountain''s Teachings|you have the Way of the Mountain Ascendancy Passive Skill)$'
+  match: '^(?:(\d+(?:\.\d+)?)% Surpassing chance per (?:enemy|target) Power to gain Mountain''s Teachings on Immobilising an? (?:enemy|target)(?:, up to a maximum of (\d+)| if you have the Way of the Mountain Ascendancy Passive Skill)|Lose a Mountain''s Teaching when you are Hit, or when you use or Sustain an Attack that benefits from Mountain''s Teachings|you have the Way of the Mountain Ascendancy Passive Skill)$'
   replace: []
   confidence: MEDIUM-LOW (the model's note)
   notes: >-

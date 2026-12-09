@@ -17,7 +17,7 @@
 - id: passives-desert-scorn-chilled-ground-fire-taken
   title: Desert's Scorn, Enemies standing on Chilled Ground take 25% increased Fire Damage, at the boss's share of the fight on your Chilled Ground
   kind: pob_gap
-  match: '^Enemies standing on Chilled Ground take (\d+)% increased Fire Damage$'
+  match: '^(?:Enemies|Targets) standing on Chilled Ground take (\d+)% increased Fire Damage$'
   replace: ['share:BossOnChilledGround Nearby Enemies take {1}% increased Fire Damage']
   confidence: theory
   notes: >-

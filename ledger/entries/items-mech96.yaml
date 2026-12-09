@@ -23,7 +23,7 @@
 - id: items-mech96-accumulation-power-cold
   title: Rune of Accumulation, maximum added Cold equal to the Power of the enemies hit in the past 20 seconds, at EnemyPowerHit20sCold32's count
   kind: pob_gap
-  match: '^On Hitting an enemy, gains maximum added Cold damage equal to the enemy''s Power for 20 seconds, up to a total of 32$'
+  match: '^On Hitting an? (?:enemy|target), gains maximum added Cold damage equal to the (?:enemy|target)''s Power for 20 seconds, up to a total of 32$'
   replace: ['share:EnemyPowerHit20sCold32 Attacks with this Weapon have Adds 0 to 1 Cold Damage']
   confidence: theory
   notes: >-

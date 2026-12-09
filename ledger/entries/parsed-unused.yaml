@@ -90,7 +90,7 @@
   kind: parsed_unused
   owner: MECH-B
   direction: overcount
-  match: '^Take 100 Fire Damage when you Ignite an Enemy$'
+  match: '^Take 100 Fire Damage when you Ignite an? (?:Enemy|Target)$'
   replace: []
   confidence: datamined
   why: >-

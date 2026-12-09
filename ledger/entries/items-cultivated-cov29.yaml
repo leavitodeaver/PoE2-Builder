@@ -48,7 +48,7 @@
   title: N% Global chance to Blind Enemies on Hit (Plaguefinger's Cultivated outcome), Blind uptime model
   kind: pob_gap
   model: debuff_uptimes
-  match: '^(\(\d+-\d+\)|\d+)% Global chance to Blind Enemies on Hit$'
+  match: '^(\(\d+-\d+\)|\d+)% Global chance to Blind (?:Enemies|Targets) on Hit$'
   replace: []
   confidence: theory
   notes: >-

@@ -243,7 +243,7 @@
   title: '"Eat a Soul when you Hit ..." and "Reveal Weaknesses against Rare and Unique enemies" (Assumptions.soul_eater)'
   kind: pob_gap
   model: soul_eater
-  match: '^(Eat a Soul when you Hit an enemy with an Open Weakness|Eat a Soul when you Hit a (Rare or )?Unique Enemy, no more than once every (\d+(?:\.\d+)?) seconds|Reveal Weaknesses against Rare and Unique enemies)$'
+  match: '^(Eat a Soul when you Hit an? (?:enemy|target) with an Open Weakness|Eat a Soul when you Hit a (Rare or )?Unique (?:Enemy|Target), no more than once every (\d+(?:\.\d+)?) seconds|Reveal Weaknesses against Rare and Unique (?:enemies|targets))$'
   replace: []
   confidence: theory
   notes: >-
@@ -283,7 +283,7 @@
   title: '"N% chance to create Chilled Ground when you Freeze an Enemy" (conditions'' Chilled Ground share)'
   kind: pob_gap
   model: grounds
-  match: '^(\d+)% chance to create Chilled Ground when you Freeze an Enemy$'
+  match: '^(\d+)% chance to create Chilled Ground when you Freeze an? (?:Enemy|Target)$'
   replace: []
   confidence: theory
   notes: >-
@@ -314,7 +314,7 @@
   title: '"Enemies you Curse have N% to Chaos Resistance" (models.curse_model; The Unborn Lich, the Desecrated Kulemak mod)'
   kind: pob_gap
   model: curses
-  match: '^Enemies you Curse have (-?\(-?\d+-\d+\)|[+-]?\d+)% to Chaos Resistance$'
+  match: '^(?:Enemies|Targets) you Curse have (-?\(-?\d+-\d+\)|[+-]?\d+)% to Chaos Resistance$'
   replace: []
   confidence: theory
   notes: >-

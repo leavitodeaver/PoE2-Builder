@@ -146,7 +146,7 @@
   title: "Blessing of the Moon, Skill Effect Duration per enemy Frozen in the last 8 seconds (models.frozen_count_duration_mods)"
   kind: pob_gap
   model: skill_models
-  match: "^(\\d+(?:\\.\\d+)?)% increased Skill Effect Duration per Enemy you've Frozen in the last (\\d+(?:\\.\\d+)?) seconds, up to (\\d+(?:\\.\\d+)?)%$"
+  match: "^(\\d+(?:\\.\\d+)?)% increased Skill Effect Duration per (?:Enemy|Target) you've Frozen in the last (\\d+(?:\\.\\d+)?) seconds, up to (\\d+(?:\\.\\d+)?)%$"
   replace: []
   confidence: MEDIUM
   notes: >-

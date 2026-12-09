@@ -49,7 +49,7 @@
   title: '"Your Hits cannot Stun enemies" (conditions.cannot_stun_mods, MECH84)'
   kind: pob_gap
   model: cannot_stun
-  match: '^Your Hits cannot Stun enemies$'
+  match: '^Your Hits cannot Stun (?:enemies|targets)$'
   replace: []
   confidence: theory
   notes: >-
@@ -83,7 +83,7 @@
   title: '"Inflict Anaemia on Hit" / "Anaemia allows +N Corrupted Blood debuffs to be inflicted on enemies" (models.anaemia_cap, MECH83)'
   kind: pob_gap
   model: anaemia
-  match: '^(Inflict Anaemia on Hit|Anaemia allows \+(\d+|\(\d+-\d+\)) Corrupted Blood debuffs to be inflicted on enemies)$'
+  match: '^(Inflict Anaemia on Hit|Anaemia allows \+(\d+|\(\d+-\d+\)) Corrupted Blood debuffs to be inflicted on (?:enemies|targets))$'
   replace: []
   confidence: theory
   notes: >-

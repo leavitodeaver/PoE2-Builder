@@ -89,7 +89,7 @@
 - id: witchbane-concentration
   title: Witchbane gives enemies Concentration (needed by No Mercy)
   kind: pob_gap
-  match: '^Enemies have Maximum Concentration equal to \d+% of their Maximum Life$'
+  match: '^(?:Enemies|Targets) have Maximum Concentration equal to \d+% of their Maximum Life$'
   replace: ['flag:Witchbane']
   confidence: datamined
   sources: ["https://poe2db.tw/Witchbane", "https://poe2db.tw/Concentration"]
@@ -98,7 +98,7 @@
 - id: witchbane-rest
   title: Witchbane's Concentration break and regain (part of No Mercy's model)
   kind: pob_gap
-  match: '^(Break enemy Concentration on Hit equal to \d+% of Damage Dealt|Enemies regain \d+% of Concentration every second.*)$'
+  match: '^(Break (?:enemy|target) Concentration on Hit equal to \d+% of Damage Dealt|(?:Enemies|Targets) regain \d+% of Concentration every second.*)$'
   replace: []
   confidence: datamined
   sources: ["https://poe2db.tw/Witchbane"]
@@ -107,7 +107,7 @@
 - id: no-mercy
   title: No Mercy, more damage by missing Concentration
   kind: pob_gap
-  match: '^Deal up to (\d+)% more Damage to Enemies based on their missing Concentration$'
+  match: '^Deal up to (\d+)% more Damage to (?:Enemies|Targets) based on their missing Concentration$'
   replace: ['if:Witchbane {g1*0.9}% more Damage']
   confidence: reported
   notes: >-
@@ -123,7 +123,7 @@
 - id: no-effect-blood-boils
   title: Corrupted Lifeforce, more damage against Boils (non-Unique enemies only)
   kind: pob_gap
-  match: '^\d+% more Damage against Enemies affected by Blood Boils$'
+  match: '^\d+% more Damage against (?:Enemies|Targets) affected by Blood Boils$'
   replace: []
   confidence: community_confirmed
   notes: >-
@@ -202,7 +202,7 @@
   title: 'Beetlebite''s "Aggravate Bleeding on Enemies when they Enter your Presence" (models.BEETLEBITE, the boss re-entering your Presence)'
   kind: pob_gap
   model: aggravate
-  match: '^Aggravate Bleeding on Enemies when they Enter your Presence$'
+  match: '^Aggravate Bleeding on (?:Enemies|Targets) when they Enter your Presence$'
   replace: []
   confidence: theory
   notes: >-
@@ -245,7 +245,7 @@
 - id: unlucky-enemy-damage
   title: Damage of enemies hitting you is Unlucky
   kind: pob_gap
-  match: '^Damage of Enemies Hitting you is Unlucky$'
+  match: '^Damage of (?:Enemies|Targets) Hitting you is Unlucky$'
   replace: ['4% less Damage taken from Hits', '3% less Damage taken from Hits']
   confidence: reported
   notes: >-
@@ -262,7 +262,7 @@
 - id: unlucky-enemy-damage-chance
   title: Chance for damage of enemies hitting you to be Unlucky
   kind: pob_gap
-  match: '^(\(\d+-\d+\)|\d+)% chance for Damage of Enemies Hitting you to be Unlucky$'
+  match: '^(\(\d+-\d+\)|\d+)% chance for Damage of (?:Enemies|Targets) Hitting you to be Unlucky$'
   replace: ['{g1*0.0667}% less Damage taken from Hits']
   confidence: reported
   notes: "Chance x the 6.67% for always Unlucky (boss Damage Spread +-20%: unlucky-enemy-damage)."
@@ -272,7 +272,7 @@
 - id: unlucky-enemy-damage-low-life
   title: Damage of enemies hitting you is Unlucky on Low Life
   kind: pob_gap
-  match: '^Damage of Enemies Hitting you is Unlucky while you are on Low Life$'
+  match: '^Damage of (?:Enemies|Targets) Hitting you is Unlucky while you are on Low Life$'
   replace: ['4% less Damage taken from Hits while on Low Life', '3% less Damage taken from Hits while on Low Life']
   confidence: reported
   sources: ["https://poe2db.tw/Unlucky"]
@@ -281,7 +281,7 @@
 - id: unlucky-enemy-damage-full-life
   title: Damage of enemies hitting you is Unlucky on Full Life
   kind: pob_gap
-  match: '^Damage of Enemies Hitting you is Unlucky while you are on Full Life$'
+  match: '^Damage of (?:Enemies|Targets) Hitting you is Unlucky while you are on Full Life$'
   replace: ['4% less Damage taken from Hits while on Full Life', '3% less Damage taken from Hits while on Full Life']
   confidence: reported
   notes: >-
@@ -300,7 +300,7 @@
   # PoB's rune data (ModRunes.lua 6301-6305, the bonded block) and our audit export hold it as two lines, each parsed
   # alone; the first half and the joined text carry the 4% / 3%, the second half is unlucky-enemy-damage-runic-ward-tail
   # (no effect of its own), so the bonus is applied once whichever way the item holds it (COV22)
-  match: '^Damage of Enemies Hitting you is Unlucky if( your Runic Ward has been damaged Recently)?$'
+  match: '^Damage of (?:Enemies|Targets) Hitting you is Unlucky if( your Runic Ward has been damaged Recently)?$'
   replace: ['share:RunicWardDamaged 4% less Damage taken from Hits', 'share:RunicWardDamaged 3% less Damage taken from Hits']
   confidence: theory
   notes: >-
@@ -364,7 +364,7 @@
 - id: unlucky-enemy-physical
   title: Physical damage of enemies hitting you is Unlucky
   kind: pob_gap
-  match: '^Physical Damage of Enemies Hitting you is Unlucky$'
+  match: '^Physical Damage of (?:Enemies|Targets) Hitting you is Unlucky$'
   replace: ['4% less Physical Damage taken from Hits', '3% less Physical Damage taken from Hits']
   confidence: reported
   sources: ["https://poe2db.tw/Unlucky"]
@@ -373,7 +373,7 @@
 - id: unlucky-enemy-lightning
   title: Lightning damage of enemies hitting you is Unlucky
   kind: pob_gap
-  match: '^Lightning Damage of Enemies Hitting you is Unlucky$'
+  match: '^Lightning Damage of (?:Enemies|Targets) Hitting you is Unlucky$'
   replace: ['4% less Lightning Damage taken when Hit', '3% less Lightning Damage taken when Hit']
   confidence: reported
   notes: >-
@@ -389,7 +389,7 @@
 - id: unlucky-enemy-lightning-charm
   title: The Black Cat, Lightning damage of enemies hitting you is Unlucky during the charm's effect
   kind: pob_gap
-  match: '^Lightning Damage of Enemies Hitting you is Unlucky during effect$'
+  match: '^Lightning Damage of (?:Enemies|Targets) Hitting you is Unlucky during effect$'
   replace: ['7% less Lightning Damage taken when Hit']
   confidence: reported
   notes: >-
@@ -530,7 +530,7 @@
 - id: melting-flames
   title: Melting Flames, Fire damage taken by enemies you've ignited
   kind: pob_gap
-  match: '^Enemies Ignited by you permanently take \d+% increased Fire Damage for each second they have ever been Ignited by you, up to a maximum of (\d+)%$'
+  match: '^(?:Enemies|Targets) Ignited by you permanently take \d+% increased Fire Damage for each second they have ever been Ignited by you, up to a maximum of (\d+)%$'
   replace: ['Enemies Ignited by you take {1}% increased Fire Damage']
   confidence: datamined
   notes: "Permanent once earned; capped after 10 s of total Ignite on the boss."
@@ -614,7 +614,7 @@
 - id: aggravate-bleed-jagged-ground
   title: Bleeding aggravated against enemies on Jagged Ground
   kind: pob_gap
-  match: '^(\d+)% chance for Bleeding to be Aggravated when Inflicted against Enemies on Jagged Ground$'
+  match: '^(\d+)% chance for Bleeding to be Aggravated when Inflicted against (?:Enemies|Targets) on Jagged Ground$'
   replace: ['share:JaggedGround {g1}% more Damage with Bleeding']
   confidence: theory
   notes: >-
@@ -632,7 +632,7 @@
 - id: spike-pit
   title: Spike Pit, enemies in your Jagged Ground take more damage
   kind: pob_gap
-  match: '^Enemies in Jagged Ground you create take (\d+)% increased Damage$'
+  match: '^(?:Enemies|Targets) in Jagged Ground you create take (\d+)% increased Damage$'
   replace: ['share:JaggedGround Nearby Enemies have {g1}% increased Damage taken']
   confidence: theory
   notes: >-
