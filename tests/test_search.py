@@ -3240,11 +3240,13 @@ def test_gems_no_new_league_character_can_get_are_not_offered_and_league_gems_ar
     ctx = context(main_skill="Ice Shot")
     assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 29
     assert not any(ctx.allowed_gem(n) for n in supports) and all(n in ctx.any_gems for n in supports)
-    assert {"Bounty I", "Bounty II", "Rend"} <= set(ctx.gems)
+    assert {"Bounty I", "Rend"} <= set(ctx.gems)  # (Bounty II: offered under 0.5 only, 1.0.0 line 1192: test_gem77)
     assert not {"Coiling Bolts", "Cackling Companions", "Detonate Minion"} & set(ctx.gems)
     assert ctx.skill_source("Coiling Bolts")[1] == "Liminal Coil"
     assert ctx.skill_source("Cackling Companions")[1] == "Hysseg's Claw"
-    assert len(LEAGUE_GEMS) == 30 and set(LEAGUE_GEMS) <= set(ctx.gems) and not set(LEAGUE_GEMS) & set(GONE_GEMS)
+    # (Refutation: offered under 0.5 only, 1.0.0 line 1044: GEM77's GONE_GEMS_10, test_gem77)
+    assert len(LEAGUE_GEMS) == 30 and set(LEAGUE_GEMS) - {"Refutation"} <= set(ctx.gems)
+    assert not set(LEAGUE_GEMS) & set(GONE_GEMS)
 
 
 def test_equal_scoring_distances_keep_the_nearer_one_whatever_order_pob_lists_their_lines():

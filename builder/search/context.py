@@ -115,6 +115,56 @@ GONE_GEMS = {
     "Detonate Minion": "the Skeletal Arsonist's own command, not a gem (PoB's minion skills and the wiki agree)",
 }
 
+# R10 GEM77: the gems PoE2 1.0 (11 Dec 2026) stops giving, out of the search's offers under the 1.0 rules (rules10.on();
+# gone_gems() below). Source: the 1.0.0 notes, each "<name>: Can no longer be obtained." (scratch/manager/research/
+# patchnotes/1.0.0.md, the line beside each name); the names are PoB's / the game's BaseItemTypes names (checked against
+# data/pob-bb52d6b368/gems.json and data/game-26650308/tables/BaseItemTypes.json, 8 Dec: all 49 found). Existing copies
+# keep working in an imported build (any_gems still reads them), except Catharsis and Volatility, which 1.0 DELETES at
+# login (lines 1205, 1371; and line 555: "The Volatility buff is no longer obtainable. All sources of it have been
+# removed"). The second source for each is the 1.0 game files, due 11 Dec (WAITS-1.0-DATA: re-check every name against
+# the 1.0 export's Gemcutting / drop rows then); poe2db 1.0 entries where read are named in GEM77's report.
+# - The notes' "Fire Penetration" is PoB's "Fire Penetration I" (the notes list "Fire Penetration II" on its own line,
+#   1251); "Lighting Penetration" (line 1281, the notes' typo) is "Lightning Penetration". Fire / Cold / Lightning
+#   Penetration copies are converted to the new Elemental Penetration support (lines 1209, 1250, 1281; GEMB1's numbers).
+# - The notes' "Branching Fissures" (line 1194) is read as "Branching Fissures I", by the notes' own pattern (the unsuffixed
+#   name is tier I, as "Fire Penetration" above). Branching Fissures II stays offered: no line names it (UNVERIFIED either
+#   way; never excluded on an unverified claim; settle with the 1.0 files).
+# - Rapid Attacks III is NOT here: line 1320 says it can no longer be obtained, line 1321 that it is renamed to Frantic
+#   Rapid Attacks; the two disagree (UNVERIFIED; settle with the 1.0 files: GEM1 row 39 / 51).
+# - Break Posture (line 1196) and Break Endurance (line 1199) can be obtained again in 1.0; neither is in PoB 0.5's gem list,
+#   so nothing here keeps them out: they come with the 1.0 data (GEMB1 / REL1).
+_GONE_10 = "can no longer be obtained in 1.0 (the 1.0.0 notes, line {}; the 1.0 game files to confirm, 11 Dec)"
+_GONE_10_DELETED = "deleted at login in 1.0 (the 1.0.0 notes, lines {} and 555); an imported copy is gone too"
+GONE_GEMS_10: dict[str, str] = {
+    **{name: _GONE_10.format(line) for name, line in (
+        ("Admixture", 1165), ("Alignment I", 1169), ("Alignment II", 1169), ("Alignment III", 1169),
+        ("Armour Break I", 1174), ("Armour Break II", 1174), ("Armour Break III", 1174), ("Barbs III", 1181),
+        ("Bleed I", 1187), ("Bleed II", 1187), ("Bleed III", 1187), ("Bleed IV", 1187), ("Blindside", 1190),
+        ("Bounty II", 1192), ("Branching Fissures I", 1194), ("Brutus' Brain", 1201), ("Catha's Brilliance", 1204),
+        ("Cold Penetration", 1209), ("Commiserate", 1212), ("Crackling Barrier", 1218), ("Excise", 1244),
+        ("Execrate", 1245), ("Fire Penetration I", 1250), ("Fire Penetration II", 1251), ("Incision", 1274),
+        ("Inexorable Critical I", 1275), ("Inexorable Critical II", 1276), ("Lightning Penetration", 1281),
+        ("Overreach", 1294), ("Persistent Ground III", 1298), ("Pin II", 1300), ("Pin III", 1301),
+        ("Pinpoint Critical", 1302), ("Poison I", 1303), ("Poison II", 1303), ("Poison III", 1303),
+        ("Practical Magic II", 1307), ("Projectile Acceleration III", 1312), ("Reinforced Totems I", 1326),
+        ("Reinforced Totems II", 1326), ("Remnant Potency III", 1329), ("Rending Apex", 1330), ("Syzygy", 1357),
+        ("Upwelling I", 1366), ("Upwelling II", 1366), ("Urgent Totems III", 1367),
+        # a Kalguuran (runeforged) gem: LEAGUE_GEMS offers it under 0.5 only
+        ("Refutation", 1044))},
+    "Catharsis": _GONE_10_DELETED.format(1205),
+    "Volatility": _GONE_10_DELETED.format(1371),
+}
+# Deleted outright in 1.0 (no imported copy survives): GEM77 reads this for imported builds.
+DELETED_GEMS_10 = frozenset(name for name, why in GONE_GEMS_10.items() if why.startswith("deleted"))
+
+
+def gone_gems() -> dict[str, str]:
+    """The gems the search never offers: GONE_GEMS, plus GONE_GEMS_10 under the 1.0 rules (rules10.on(), the default;
+    POE2_RULES=0.5 keeps 0.5's list)."""
+    from builder import rules10
+
+    return {**GONE_GEMS, **GONE_GEMS_10} if rules10.on() else GONE_GEMS
+
 # Gems an expansion mechanic gives, not Gemcutting (AUDIT30 A30-31, AUDIT31 A31-19: the 0.5 Runes of Aldur "runeforged"
 # gems; the game's BaseItemTypes tag "runeforged", none cuttable; the 0.5.0 notes' Kalguuran Supports "crafted from
 # remnants"; all drop-enabled in the wiki's item data). Offered: the mechanic is core since 0.5.5 (AUDIT32 A32-2; the
@@ -409,12 +459,14 @@ class Context:
     @cached_property
     def gems(self) -> dict[str, dict]:
         """Gems a player can socket at the requested level, by name. PoB's legacy gems are left out, except those
-        LIVE_LEGACY names (checked live against the game files and a second source); GONE_GEMS are left out too. PoB's
-        item-granted skills are left out, except the ITEM_SKILL_GEMS the game now gives as gems (Living Bomb)."""
+        LIVE_LEGACY names (checked live against the game files and a second source); GONE_GEMS are left out too (and,
+        under the 1.0 rules, GONE_GEMS_10: gone_gems()). PoB's item-granted skills are left out, except the
+        ITEM_SKILL_GEMS the game now gives as gems (Living Bomb)."""
         gems = {}
+        gone = gone_gems()
         for gem in self.data.gems:
             if (gem.get("fromItem") and gem["name"] not in ITEM_SKILL_GEMS) or gem.get("fromTree") \
-                    or (gem.get("legacy") and gem["name"] not in LIVE_LEGACY) or gem["name"] in GONE_GEMS:
+                    or (gem.get("legacy") and gem["name"] not in LIVE_LEGACY) or gem["name"] in gone:
                 continue
             if (gem.get("levelRequirement") or 0) > self.level:
                 continue
