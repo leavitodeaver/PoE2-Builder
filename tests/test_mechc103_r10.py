@@ -448,3 +448,24 @@ def test_overflow_reads_the_1_0_flask_and_regeneration_wordings():
     assert recovery.overflow_kinds(["Life Recovered from Flasks can Overflow"]) == {"life_flask"}
     assert recovery.overflow_kinds(["Life Recovery from Flasks can Overflow Maximum Life"]) == {"life_flask"}
     assert recovery.overflow_kinds(["Life Regeneration can Overflow Maximum Life"]) == {"life_regen"}
+
+
+def test_spirit_vessel_warcry_counts_at_the_companions_rate_in_1_0(monkeypatch):
+    """1.0.0 line 249 (MECHB118's probe POE2T14202): a Warcry first in a Spirit Vessel group counts at PoB's minion rate
+    (0.1247/s for Arctic Howl); a later copy is a row at 0; 0.5 rules: the player's 0 presses as before."""
+    from builder.search import conditions
+
+    gems = {"Arctic Howl": {"skillTypes": ["Warcry"]}, "Infernal Cry": {"skillTypes": ["Warcry"]},
+            "Spirit Vessel": {"skillTypes": []}}
+    groups = [{"index": 2, "enabled": True, "gems": [{"name": "Spirit Vessel"}, {"name": "Arctic Howl"},
+                                                       {"name": "Infernal Cry"}]}]
+    rates = lambda idx: [{"index": 2, "name": "Spirit Vessel", "minionSpeed": 0.1247}]  # noqa: E731
+    texts = ["Warcries you use explode spikes"]  # (an event line: "you use ... warcr")
+    monkeypatch.setattr(conditions, "EVENT_WORDS", {"Warcry": conditions.EVENT_WORDS["Warcry"]})
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    texts = ["Gain 10 Rage when you use a Warcry"]
+    got, how = conditions.event_rates(groups, gems, "Earthshatter", {"Slam"}, 1.0, rates, texts)["Warcry"]
+    assert got == pytest.approx(0.1247) and "the companion uses it" in how
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    got05 = conditions.event_rates(groups, gems, "Earthshatter", {"Slam"}, 1.0, rates, texts)["Warcry"][0]
+    assert got05 == 0.0

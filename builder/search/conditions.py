@@ -743,6 +743,32 @@ def one_use_rate(rate: dict) -> float:
     return number(rate.get("castRate")) or number(rate.get("speed"))
 
 
+# (MECHC103, R10, 1.0.0 line 249: "Spirit Vessel Minions can now trigger Slam and Warcry effects as if they were a
+# player"; MECHB118's probe POE2T14202) Under 1.0 a Warcry socketed in a Spirit Vessel group (its first gem the Spirit
+# Vessel) counts for event_rates at the companion's own use rate: PoB's minion Speed in the group's useRates row
+# (minionSpeed; cooldown-capped: Arctic Howl 0.1247/s, one every 8.02 s). PoB scores the companion on its FIRST socketed
+# skill only, so only that copy is counted; another copy is a row at 0 (its rate isn't in PoB's output: the safe side).
+# 0.5 rules: the player can't press it, 0 as before. Slam copies: event_rates has no Slam event (slam_feed reads the
+# player's groups); not changed (UNVERIFIED whether a Slam reader needs them: named).
+def rules10_on() -> bool:
+    from builder import rules10
+    return rules10.on()
+
+
+def vessel_firsts(groups: list[dict], gems: dict[str, dict]) -> dict[int, str]:
+    """{group index: the first active skill socketed after the Spirit Vessel} for each enabled Spirit Vessel group."""
+    out = {}
+    for g in groups:
+        listed = [n for n in g.get("gems") or [] if n.get("enabled", True)]
+        if g.get("enabled") is False or not listed or listed[0].get("name") != models.SPIRIT_VESSEL:
+            continue
+        first = next((n["name"] for n in listed[1:] if not n.get("support")
+                      and not (gems.get(n["name"]) or {}).get("support")), None)
+        if first:
+            out[g["index"]] = first
+    return out
+
+
 def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main_types: set[str], speed: float,
                 use_rates: Callable[[list[int]], list[dict]], texts: list[str],
                 choices: dict[str, float] | None = None) -> dict[str, tuple[float, str]]:
@@ -762,9 +788,21 @@ def event_rates(groups: list[dict], gems: dict[str, dict], main_skill: str, main
             out[kind] = (0.0, f"no {EVENT_KIND_LABEL.get(kind, kind)} skill in the build's enabled groups: 0")
             continue
         total, parts, low = 0.0, [], False
+        vessels = vessel_firsts(groups, gems) if rules10_on() else {}  # (MECHC103, R10: VESSEL_EVENTS' note)
         for rate in use_rates(sorted(found)):
             name = found.get(rate.get("index"))
             if name is None:
+                continue
+            if rate.get("index") in vessels:
+                first = vessels[rate["index"]]
+                if kind in ((gems.get(first) or {}).get("skillTypes") or []):
+                    each = max(number(rate.get("minionSpeed")), 0.0)
+                    total += each
+                    parts.append(f"{first} in the Spirit Vessel: the companion uses it, {each:.4f}/s (PoB's minion rate; "
+                                 f"1.0.0 line 249)")
+                else:
+                    parts.append(f"{name} in the Spirit Vessel: not its first skill ({first}), so PoB doesn't rate the "
+                                 f"companion's use of it: 0 (the safe side; the companion may still use it)")
                 continue
             each, why, guess = skill_use_rate(rate, choices)
             low = low or guess
