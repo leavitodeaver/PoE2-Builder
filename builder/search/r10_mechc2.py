@@ -266,7 +266,7 @@ def banner_limit_10() -> tuple[float, str] | None:
     """(the limit, how) under 1.0 (1 per type: no shared cut), None under 0.5."""
     if rules10.on():
         import math
-        return math.inf, "1.0: limited to 1 per type of Banner, no shared limit (1.0.0 line 1050)"
+        return math.inf, "1.0: limited to 1 per type of Banner, no shared limit (1.0.0 lines 625 / 1050)"
     return None
 
 

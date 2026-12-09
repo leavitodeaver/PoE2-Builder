@@ -212,7 +212,9 @@ def test_midnight_braid_arcane_surge_on_using_a_mana_flask_is_read_at_the_flask_
 
     line = "Gain Arcane Surge on using a Mana Flask"
     up, how = conditions._arcane_surge_source(line, [line], {"_events": {"ManaFlask": (0.1, "every 10 s")}})[:2]
-    assert up == pytest.approx(min(1.0, 0.1 * conditions.ARCANE_SURGE_DURATION)) and "mana flask used" in how.lower()
+    from builder.search import r10_mechc2  # (R10 MECHCB1: Arcane Surge lasts 8 s under 1.0, 1.0.0 line 554)
+    assert up == pytest.approx(min(1.0, 0.1 * r10_mechc2.arcane_surge_default_s(conditions.ARCANE_SURGE_DURATION)))
+    assert "mana flask used" in how.lower()
     assert conditions._arcane_surge_source(line, [line], {"_events": {"ManaFlask": (0.0, "none")}})[0] == 0.0
 
 
