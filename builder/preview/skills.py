@@ -141,7 +141,8 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     notes += plunge_notes
     from builder.preview.intimidate import intimidate_model  # (R10 NEWD1: Intimidate's Empowered Shockwaves)
 
-    _intim_mods, intim_notes, intim_added = intimidate_model(build, main, stats)
+    intim_mods, intim_notes, intim_added = intimidate_model(build, main, stats)
+    mods += intim_mods
     added += intim_added
     notes += intim_notes
     from builder.preview.rain import rain_model  # (R10 NEWD1: Rain of Steel, Glory-gated by the build's Heavy Stuns)

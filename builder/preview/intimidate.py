@@ -27,6 +27,7 @@ INTIMIDATE = "Intimidate"
 SHOCKWAVE_PCT = 86.0
 POWER_PER_EMPOWER = 10.0
 POWER_CAP = 50.0
+USE_TIME_S = 0.8  # (poe2db "Use Time: 0.80s"; PoB's castTime where it gives one)
 COOLDOWN_S = 8.0  # the gem's own (gems.json); PoB's Warcry path gives a 0-damage Warcry no Cooldown (probe POE2T15010)
 
 
@@ -70,12 +71,19 @@ def intimidate_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], li
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     own = models.number(stats.get("LedgerBaseMultiplier")) * 100
     dps = shockwave_dps(used, attacks, main_uses, hit, own)
+    # (AUDIT67 A67-13: its use time costs the main skill: the upkeep round leaves Warcries to their own models, and PoB
+    # gives this one speed 0, so it is charged here: uses x its use time (PoB's castTime; Warcry speed not read, LOW),
+    # a DPS MORE on the main skill, the time ledger's PLAYER_TIME_KEY)
+    seconds = models.number(rate.get("castTime")) or USE_TIME_S
+    share = min(1.0, used * seconds)
+    mods = [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name), models.PLAYER_TIME_KEY: "Intimidate's Warcries"}]         if share > 0 else []
     note = {"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
             "basis": (f"{used:.3f} Warcries a second ({how}), each Empowering {attacks} of {main.name}'s attacks (the "
                       f"boss's {power:g} Power, one per 10, up to 50 Power; at most its own {main_uses:.2f} uses a "
                       f"second), each Triggering a Shockwave {SHOCKWAVE_PCT:g}% against {main.name}'s {own:g}% (its "
                       f"damage effectiveness at its gem level; no yardstick: 0), from its hit {hit:,.0f}. NOT here: "
                       f"the Intimidated debuff (MECH-A's), Endurance Charges skipping the cooldown, the 70% more Stun "
-                      f"buildup (UNDERCOUNTs). poe2db 1.0, 8 Dec 2026, provisional{ASTERISK}"),
+                      f"buildup (UNDERCOUNTs). Its {seconds:g} s Warcry costs {main.name} {share:.1%} of the fight "
+                      f"(a DPS MORE on it). poe2db 1.0, 8 Dec 2026, provisional{ASTERISK}"),
             "play": f"Warcry Intimidate on cooldown next to the boss, then attack with {main.name}{ASTERISK}"}
-    return [], [note], dps
+    return mods, [note], dps

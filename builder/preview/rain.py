@@ -90,10 +90,12 @@ def rain_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dic
     sword = models.number(rate.get("AverageHit")) * min(models.number(rate.get("HitChance")) or 100.0, 100.0) / 100
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
-    main_dps = hit * models.number(models.at_main_share(stats).get("Speed"))
-    lost = main_dps * (uses / speed if speed > 0 else 0.0)
-    dps = max(0.0, uses * on_boss * sword - lost)
-    return [], [{"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
-                 "basis": (f"{uses:.3f} uses a second, each {on_boss:.2f} swords of {sword:,.0f}, less the main skill's "
-                           f"{lost:,.0f} DPS for its use time; {base}"),
+    # (AUDIT67 A67-13's rule: its use time charged on the main skill as a DPS MORE, the time ledger's key; not netted
+    # out of the added DPS, where a net loss would vanish)
+    share = min(1.0, uses / speed) if speed > 0 else 0.0
+    dps = uses * on_boss * sword
+    mods = [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name), models.PLAYER_TIME_KEY: "Rain of Steel's uses"}]         if share > 0 else []
+    return mods, [{"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                 "basis": (f"{uses:.3f} uses a second, each {on_boss:.2f} swords of {sword:,.0f}; its use time costs "
+                           f"{main.name} {share:.1%} of the fight (a DPS MORE on it); {base}"),
                  "play": f"Heavy Stun the boss to fill 40 Glory, then call Rain of Steel on it{ASTERISK}"}], dps
