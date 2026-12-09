@@ -63,7 +63,7 @@
     bosses ARE knocked back, at 75% less distance (MonsterUnique12 knockback_distance_+%_final_from_rarity -75; the
     Aberration's no-move stance excepted); no source gives the distance's unit (~0.1-0.75 m a hit, LOW). A pushed boss
     walks back or keeps attacking: the only number knockback moves is the 'pushed out of a melee skill's reach' row
-    (models.knockback_note, MECHB51 / R42-26, kept), and the Expected-Knockback readers that don't need the boss to move
+    (models.knockback_model, MECHB51 / R42-26; counted as the walk back since COV78), and the Expected-Knockback readers that don't need the boss to move
     (Punch Through: gem71-punch-through-easy-target, under 1% of one hit, labelled; Tempest Bell's area). So these
     skill-side distance / speed / limit stats and the no-knockback flags (cannot_knockback on Glacial Cascade's last
     spike and other hits; repulsion_mark_cannot_knockback_special_object; Leap Slam / Pounce's always-knockback within

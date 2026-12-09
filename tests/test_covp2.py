@@ -95,8 +95,7 @@ def test_batch2_ledger_entries():
     assert model_entry("Echoed Spells have 25% increased Area of Effect").id == "model-covp2-echoed-spells-area"
     for text in ("50% chance to Knock Back Bleeding Enemies with Hits",
                  "20% chance to Knock Enemies Back with Hits at Close Range"):
-        found = translate(text)
-        assert found is not None and found[0].id == "no-effect-covp2-knockback-chance" and found[1] == [], text
+        assert model_entry(text).id == "model-cov78-knockback-walk-back", text  # (COV78: now read, the walk back)
 
 
 def test_banner_lines_sight_and_circular_teachings():

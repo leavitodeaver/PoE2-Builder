@@ -91,25 +91,41 @@
   sources: ["builder/search/models.py (ECHOED_AREA, echoed_area_model)", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua 296", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1143"]
   status: proposed
 
-- id: no-effect-covp2-knockback-chance
-  title: '"N% chance to Knock Back Bleeding Enemies with Hits" (Staggering Wounds) and "N% chance to Knock Enemies Back with Hits at Close Range" (Clear Space)'
-  kind: pob_gap
-  match: '^\d+(?:\.\d+)?% chance to (Knock Back Bleeding (?:Enemies|Targets) with Hits|Knock (?:Enemies|Targets) Back with Hits at Close Range)$'
-  replace: []
-  confidence: theory
+- id: model-cov78-knockback-walk-back
+  title: 'Knockback chance lines (Staggering Wounds, Clear Space, "Area Skills have N% chance to Knock Enemies Back on Hit") and every melee knockback: the time walked back to a pushed boss (models.knockback_model)*'
+  kind: model
+  model: knockback_walk_back
+  match: '^(\d+(?:\.\d+)?% chance to (Knock Back Bleeding (?:Enemies|Targets) with Hits|Knock (?:Enemies|Targets) Back with Hits at Close Range)|Area Skills have \d+(?:\.\d+)?% chance to Knock Enemies Back on Hit)$'
+  confidence: LOW
   notes: >-
-    A knockback moves the boss (pinnacles 75% less far, MonsterUnique12; the Aberration immune in one stance: RESEARCH42
-    R42-26); it adds no damage. The tool counts no knockback gain or cost except MECHB51's LOW row for a melee main
-    skill knocking back on every hit (models.knockback_note: "may push the boss out of reach", not counted), so these
-    chance lines move no number. What could read a knockback (checked: the 82 Stats ids holding "knock", game
-    26650308, their users over Mods Stat1-6, PassiveSkills, GrantedEffectStatSets): unique_add_power_charge_on_melee_
-    knockback_% on PowerChargeOnKnockbackUniqueStaff7 alone (no unique in PoB's PoE2 Data/Uniques carries it: `grep -i
-    knock` finds only "Knockback direction is reversed" and "Knocks Back Enemies on Hit"; poe2db not read: UNVERIFIED
-    whether it drops), Punch Through's projectile weakness per metre of knockback (its own knockback, no boss move needed:
-    MECHB51) and Knockback Wave on Stunned (its own wave); trigger_on_deal_knockback_%_chance has no user. GAP (as
-    MECHB51's): the push out of a melee skill's reach and out of placed effects, an OVERCOUNT for those builds, not
-    counted (the base push distance UNVERIFIED, R42-26).
-  sources: ["builder/search/models.py (knockback_note)", "builder/search/bosses.py (the placed-effects knockback GAP)"]
+    COV78 (the manager 9 Dec 00:43, the OVERCOUNT that COVP2's no-effect-covp2-knockback-chance and MECHB51's row named,
+    now counted; this entry replaces that one). A knockback moves the boss (pinnacles 75% less far, MonsterUnique12; the
+    Aberration immune in one stance: RESEARCH42 R42-26, RESEARCH96 R95-20) and adds no damage; its cost is the walk
+    back. models.knockback_model: a melee main skill not usable while moving loses 1 / (1 + uses/s x chance x push /
+    walking speed) of its time (a DPS less with its hit cut). Push 1 m (LOW, a labelled assumption: no data gives a hit's
+    base distance, R94 / R96; the same 1 m GEM71's Punch Through reading uses) x 0.25 on a Unique; walking at usage.
+    BASE_RUN 3.7 m/s x PoB's MovementSpeedMod. Rows: a 0.5 m and a 3 m base push; dodge rolls that end at the boss: 0.
+    The chance: PoB's KnockbackChanceOnHit (100 with a skill's or item's Knockback flag) and these lines, which PoB parses
+    into EnemyKnockbackChance but never adds to its KnockbackChance (CalcOffence 5523 / 5808 read the flag only; checked
+    in the vendored PoB). The Bleeding line counts while the build can Bleed (PoB's BleedChancePerHit > 0: LOW, Bleed's
+    uptime not read); the Area line only for an Area main skill; Clear Space's close range read as met in melee
+    (2 m: LOW). Also read (ModParser's lines): "Knocks Back Enemies if you get a Critical Hit with a Quarterstaff" at
+    PoB's CritChance; a flask's "Adds Knockback to Melee Attacks during Effect" counted 0 (its uptime not read, said).
+    None: "Knockback direction is reversed" (a pull), "Cannot Knock Enemies Back", a main skill usable while moving.
+    The boss doesn't walk back to you (it walks only when you leave its attack range: bosses.MOVING_CEILING's rule).
+    Not counted: a multi-hit use pushing more than once (one push a use, an undercount of this cost); placed effects the
+    boss is pushed out of (bosses.py's GAP, kept). Other knockback readers, unchanged (checked by COVP2: the 82 Stats ids
+    holding "knock", game 26650308, their users over Mods Stat1-6, PassiveSkills, GrantedEffectStatSets):
+    unique_add_power_charge_on_melee_knockback_% (PowerChargeOnKnockbackUniqueStaff7, no PoB unique carries it), Punch
+    Through's projectile weakness (its own Expected Knockback), Knockback Wave on Stunned; trigger_on_deal_knockback_%_
+    chance has no user.
+  sources: ["builder/search/models.py (knockback_model, knockback_chance)",
+            "builder/search/assumptions.py (its call, beside the Ice Shards models)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:5523,5808",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:465,5446-5453",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/pinnacle-knockback-distance-r96.md",
+            "C:/PROJECTS/PoE2 Builder/scratch/manager/research/punch-through-base-knockback-r94.md"]
+  test_in_game: "Optional: a clip of a knockback melee build on a pinnacle, counting the steps back in a minute (sizes the 1 m push)."
   status: proposed
 
 - id: model-covp2-banner-lines

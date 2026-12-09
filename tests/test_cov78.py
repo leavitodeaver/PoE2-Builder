@@ -31,3 +31,32 @@ def test_bonebreaker_zero_without_brutes():
 def test_bonebreaker_feeds_the_side_crushing_rate():
     primed = models.add_primed_stun((0.5, "Boneshatter 0.500 uses/s"), 0.25, "Brutes")
     assert abs(primed[0] - 0.75) < 1e-9
+
+
+def test_knockback_walk_back_cut():
+    """(COV78) 2 uses/s x 100% x 0.25 m = 0.5 m/s walked at 3.7 m/s: 1 / (1 + 0.5 / 3.7) of the time attacking."""
+    slam = Skill("Boneshatter", 1, attack=True, melee=True)
+    mods, notes = models.knockback_model(slam, {"Attack", "Melee"}, 100.0, [], {"Speed": 2.0, "MovementSpeedMod": 1.0})
+    share = 1 / (1 + 2.0 * 0.25 / 3.7)
+    assert abs(mods[0]["value"] - 100 * (share - 1)) < 1e-2 and mods[0]["skill"] == "Boneshatter"
+    assert notes[0]["entry"] == models.KNOCKBACK_ENTRY
+
+
+def test_knockback_chance_lines_join_and_their_conditions():
+    texts = ["20% chance to Knock Enemies Back with Hits at Close Range", "50% chance to Knock Back Bleeding Enemies with Hits",
+             "Area Skills have 20% chance to Knock Enemies Back on Hit"]
+    chance, _ = models.knockback_chance(0.0, texts, bleeding=True, area=False)
+    assert abs(chance - (1 - 0.8 * 0.5)) < 1e-9
+    chance, _ = models.knockback_chance(0.0, texts, bleeding=False, area=True)
+    assert abs(chance - (1 - 0.8 * 0.8)) < 1e-9
+    chance, _ = models.knockback_chance(0.0, ["Knocks Back Enemies if you get a Critical Hit with a Quarterstaff"], crit=0.3)
+    assert abs(chance - 0.3) < 1e-9
+
+
+def test_knockback_none_when_pulled_or_used_while_moving():
+    slam = Skill("Boneshatter", 1, attack=True, melee=True)
+    stats = {"Speed": 2.0, "MovementSpeedMod": 1.0}
+    mods, notes = models.knockback_model(slam, {"Melee"}, 100.0, ["Knockback direction is reversed"], stats)
+    assert mods == [] and notes[0]["value"] == "none"
+    mods, notes = models.knockback_model(slam, {"Melee", "UsableWhileMoving"}, 100.0, [], stats)
+    assert mods == [] and notes[0]["value"] == "none"

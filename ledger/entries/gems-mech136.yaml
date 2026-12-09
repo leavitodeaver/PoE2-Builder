@@ -184,7 +184,7 @@
   notes: >-
     warcries_knock_back_enemies ("Knocks back and Interrupts Enemies in a smaller Area", skill_stat_descriptions.csd
     75968; AncestralCryPlayer's implicit; also the unique mod WarcryKnockbackUnique__1, an item line, not this gem
-    template): one push per Warcry use, not per hit. MECHB51's knockback reading (models.knockback_note; RESEARCH42
+    template): one push per Warcry use, not per hit. MECHB51's knockback reading (models.knockback_note, since COV78 knockback_model, which counts the main skill's pushes only; RESEARCH42
     R42-26, MEDIUM-HIGH, the manager 08:07): pinnacle bosses are pushed 75% less far (MonsterUnique12), the base push is
     UNVERIFIED, no overcount is proven, so PoB's hits stay the headline; its LOW row is for a melee main knocking back on
     EVERY hit, which a Warcry's once-a-use push is not (a step back in after the cry, the same play). The Interrupt is the
@@ -199,7 +199,7 @@
     crystal-explosion readers (A61-5) will; 'moves nothing' was wrong by meaning. Kept at the lower reading (not zeroed),
     claimed WAITS RESEARCH (crystals per metre of wall). (checked: each stat's GrantedEffectStatSets / Mods /
     PassiveSkills rows, 26650308; PoB lists both, maps neither)
-  sources: ["builder/search/models.py (knockback_note)", "builder/search/assumptions.py (Glacial Bolt walls, GEM36)",
+  sources: ["builder/search/models.py (knockback_model)", "builder/search/assumptions.py (Glacial Bolt walls, GEM36)",
             "ledger/entries/gems-gem30.yaml"]
   test_in_game: "Not needed."
   status: proposed

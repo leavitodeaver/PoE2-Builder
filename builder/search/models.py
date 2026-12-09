@@ -46887,16 +46887,98 @@ def hits_per_use_of(mods: list[dict], factor: float | None = None, skill: str | 
 # proven: PoB's hits stay the headline, with a LOW row for a melee main skill that knocks back on every hit (PoB's
 # KnockbackChanceOnHit 100). Reversed-knockback lines pull the boss in (no reach lost); Tempest Bell's area and Punch
 # Through's Expected Knockback Distance don't need the boss to move (not this row).
-def knockback_note(main: Skill | None, chance: float) -> list[dict]:
-    """A LOW row: a melee main skill knocking the boss back on every hit (see above); [] otherwise."""
-    if main is None or not main.melee or chance < 100:
-        return []
-    return [{"label": f"{main.name}: knockback may push the boss out of reach*", "value": "not counted",
-             "confidence": "LOW",
-             "basis": ("every hit knocks back; a pinnacle boss moves 75% less far (MonsterUnique12; the Aberration "
-                       "immune in one stance; RESEARCH42 R42-26), the base distance UNVERIFIED: some hits may push it "
-                       "out of reach, a cost not counted (PoB's hits stay the headline)"),
-             "play": "Step in after a knockback so the boss stays in reach."}]
+# (COV78, the manager 9 Dec 00:43: the OVERCOUNT counted, replacing MECHB51's "not counted" row) A melee main skill that
+# can't be used while moving loses the time it takes to walk back the metres its knockbacks push the boss: per second of
+# attacking, uses a second (PoB's Speed: one push a use, LOW for a multi-hit use) x the knockback chance x the push, walked
+# at usage.BASE_RUN (3.7 m/s, MEDIUM) x PoB's MovementSpeedMod; the share left attacking 1 / (1 + that walk), a DPS "less"
+# with its hit cut. However much reach the skill has, the pushes add up and are walked back in the end (slack only sets
+# when). The boss doesn't walk back to you (bosses.MOVING_CEILING's rule: it walks only when the player leaves its attack
+# range, which is larger than a melee skill's reach: UNVERIFIED per boss). The push: KNOCKBACK_BASE_METRES (1 m, LOW, a
+# labelled assumption: no data gives a hit's base distance, R94 / R96; GEM71's Punch Through reading uses the same 1 m)
+# x UNIQUE_KNOCKBACK (0.25, MonsterUnique12's -75% final, MEDIUM-HIGH); rows 0.5 m and 3 m (R94's). The chance: PoB's
+# KnockbackChanceOnHit (100 with a Knockback flag) and the lines PoB parses into EnemyKnockbackChance but never adds to
+# its KnockbackChance (CalcOffence 5523 / 5808 read the flag only): KNOCKBACK_CHANCE_LINES, independent chances joined.
+# None (0): a reversed-knockback line ("Knockback direction is reversed": a pull), "Cannot Knock Enemies Back", a skill
+# usable while moving (UsableWhileMoving: you walk while attacking), or no melee main skill. The Aberration can't be
+# knocked back in one stance (which phase UNVERIFIED): counted as knocked back, a harm's worst case. Row: a build whose
+# dodge rolls end at the boss walks no metres (0).
+KNOCKBACK_BASE_METRES = 1.0
+UNIQUE_KNOCKBACK = 0.25
+KNOCKBACK_ENTRY = "model-cov78-knockback-walk-back"
+KNOCKBACK_CHANCE_LINES = (  # (pattern, what it needs: "" always, "bleed" the boss Bleeding, "crit" a Critical Hit)
+    (re.compile(r"^(\d+(?:\.\d+)?)% chance to knock enemies back on hit$", re.I), ""),
+    (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Enemies Back with Hits at Close Range$", re.I), ""),
+    (re.compile(r"^(\d+(?:\.\d+)?)% chance to Knock Back Bleeding Enemies with Hits$", re.I), "bleed"),
+    (re.compile(r"^Area Skills have (\d+(?:\.\d+)?)% chance to Knock Enemies Back on Hit$", re.I), "area"),
+)
+KNOCKBACK_ALWAYS_LINES = (  # (a melee hit always knocks back: ModParser's "adds knockback" / quarterstaff crit lines)
+    (re.compile(r"^Adds Knockback to Melee Attacks during (?:Flask )?Effect$", re.I), "flask"),
+    (re.compile(r"^Knocks Back Enemies if you get a Critical Hit with a Quarterstaff$", re.I), "crit"),
+)
+KNOCKBACK_NONE = re.compile(r"^(Knockback direction is reversed|Cannot Knock Enemies Back)$", re.I)
+
+
+def knockback_chance(flag_chance: float, texts: Iterable[str], crit: float = 0.0, bleeding: bool = False,
+                     area: bool = False) -> tuple[float, list[str]]:
+    """(chance 0-1 a hit knocks the boss back, the sources) from PoB's flag chance and the build's lines (see above)."""
+    miss, said = 1.0, []
+    if flag_chance > 0:
+        miss *= 1 - min(flag_chance, 100) / 100
+        said.append(f"PoB {min(flag_chance, 100):g}% (a Knockback flag)")
+    for text in texts:
+        line = text.strip()
+        for pattern, need in KNOCKBACK_CHANCE_LINES:
+            if m := pattern.match(line):
+                held = {"": True, "bleed": bleeding, "area": area}[need]
+                miss *= 1 - min(float(m.group(1)) / 100, 1.0) * held
+                said.append(f"\"{line}\"" + ("" if not need else "" if held else
+                                               " (no Bleeding: 0)" if need == "bleed" else " (not an Area skill: 0)"))
+        for pattern, need in KNOCKBACK_ALWAYS_LINES:
+            if pattern.match(line):
+                p = min(max(crit, 0.0), 1.0) if need == "crit" else 0.0  # (a flask's effect: not read, 0, said)
+                miss *= 1 - p
+                said.append(f"\"{line}\"" + (f" ({p:.0%} crits)" if need == "crit" else " (flask uptime not read: 0)"))
+    return 1 - miss, said
+
+
+def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float, texts: list[str], stats: dict
+                    ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): walking back after knockbacks (see above). `stats`: PoB's Speed, MovementSpeedMod, CritChance (%),
+    BleedChancePerHit (%)."""
+    from builder.search.usage import BASE_RUN  # (usage imports models)
+
+    if main is None or not main.melee:
+        return [], []
+    texts = list(texts)
+    chance, said = knockback_chance(flag_chance, texts, number(stats.get("CritChance")) / 100,
+                                    number(stats.get("BleedChancePerHit")) > 0, "Area" in main_types)
+    if chance <= 0:
+        return [], []
+    label = f"{main.name}: walking back after knockbacks*"
+    if none := [t.strip() for t in texts if KNOCKBACK_NONE.match(t.strip())]:
+        return [], [{"label": label, "value": "none", "confidence": "MEDIUM", "entry": KNOCKBACK_ENTRY,
+                     "basis": f"\"{none[0]}\": the boss isn't pushed away from you ({'; '.join(said)})"}]
+    if "UsableWhileMoving" in main_types:
+        return [], [{"label": label, "value": "none", "confidence": "MEDIUM-LOW", "entry": KNOCKBACK_ENTRY,
+                     "basis": f"{main.name} is used while moving: you follow the boss as you attack ({'; '.join(said)})"}]
+    uses = number(stats.get("Speed"))
+    speed = BASE_RUN * (number(stats.get("MovementSpeedMod")) or 1.0)
+    if uses <= 0 or speed <= 0:
+        return [], []
+
+    def kept(metres: float) -> float:
+        return 1 / (1 + uses * chance * metres * UNIQUE_KNOCKBACK / speed)
+
+    share = kept(KNOCKBACK_BASE_METRES)
+    push = KNOCKBACK_BASE_METRES * UNIQUE_KNOCKBACK
+    rows = ", ".join(f"{m:g} m: {kept(m) - 1:+.1%}" for m in (0.5, 3.0))
+    return [raw_mod("DPS", "MORE", 100 * (share - 1), main.name)], [{
+        "label": label, "value": f"{share - 1:+.1%} DPS", "confidence": "LOW", "entry": KNOCKBACK_ENTRY,
+        "basis": (f"{uses:.2f} uses/s x {chance:.0%} knockback ({'; '.join(said)}) x {push:g} m a push "
+                  f"({KNOCKBACK_BASE_METRES:g} m base, LOW: no data gives it; x{UNIQUE_KNOCKBACK:g} on a Unique, "
+                  f"MonsterUnique12) = {uses * chance * push:.2f} m/s walked back at {speed:.2f} m/s: "
+                  f"{share:.0%} of the time attacking. Rows (base push): {rows}; dodge rolls that end at the boss: 0"),
+        "play": "Walk back into reach after knockbacks (or roll toward the boss when you dodge)."}]
 
 
 # A Warcry's Power only from enemies inside its area (MECHB51; plans/kw-monster-power.md, a possible OVERCOUNT). KeywordPopups

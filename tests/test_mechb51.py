@@ -263,11 +263,14 @@ def test_volcanos_end_is_skipped_by_the_rolls_made_anyway_as_a_row():
     assert f"x{5.5 / (4.5 + 0.5 * (1 - rolled)):.3f} (a row, MEDIUM)" in notes[0]["basis"]
 
 
-def test_knockback_is_a_low_row_for_melee_that_always_knocks_back():
+def test_knockback_is_a_low_cut_for_melee_that_always_knocks_back():
+    """(COV78 replaced MECHB51's "not counted" row with the walk back: models.knockback_model)"""
     slam = models.Skill("Boneshatter", 1, attack=True, melee=True)
-    assert models.knockback_note(slam, 100.0)[0]["confidence"] == "LOW"
-    assert models.knockback_note(slam, 20.0) == []
-    assert models.knockback_note(models.Skill("Spark", 1, spell=True), 100.0) == []
+    stats = {"Speed": 2.0, "MovementSpeedMod": 1.0}
+    mods, notes = models.knockback_model(slam, {"Attack", "Melee"}, 100.0, [], stats)
+    assert notes[0]["confidence"] == "LOW" and mods[0]["value"] < 0
+    assert models.knockback_model(slam, {"Attack", "Melee"}, 0.0, [], stats) == ([], [])
+    assert models.knockback_model(models.Skill("Spark", 1, spell=True), set(), 100.0, [], stats) == ([], [])
 
 
 def test_a_warcry_out_of_reach_counts_no_power():

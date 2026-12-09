@@ -9543,8 +9543,14 @@ class Assumptions:
             hand_mods = hand_mods + shard_mods
             hit_cut(build, shard_mods, main.name)
         hand_notes = hand_notes + models.behead_note(main, supports.get(main.group, []) if main else [])  # (R42-18)
-        hand_notes = hand_notes + models.knockback_note(main, number(build.call("stats", fields=[
-            "KnockbackChanceOnHit"]).get("KnockbackChanceOnHit")))  # (MECHB51: R42-26, a LOW row)
+        if main is not None and main.melee:  # (MECHB51: R42-26; COV78: the walk back counted, models.knockback_model)
+            kb_stats = build.call("stats", fields=["KnockbackChanceOnHit", "Speed", "MovementSpeedMod", "CritChance",
+                                                   "BleedChancePerHit"])
+            kb_mods, kb_notes = models.knockback_model(
+                main, set(skill_types_of(build.ctx, main.name)), number(kb_stats.get("KnockbackChanceOnHit")),
+                [e["text"] for e in source_lines], kb_stats)
+            hand_mods, hand_notes = hand_mods + kb_mods, hand_notes + kb_notes
+            hit_cut(build, kb_mods, main.name)
         if main is not None:  # (MECHB54: the user's check, POE2T4834: a main skill whose damage is another skill's)
             gem_name = next((g["name"] for g in (group or {}).get("gems") or [] if not g.get("support")), main.name)
             main_gem = build.ctx.gems.get(main.name) or build.ctx.gems.get(gem_name) or {}
