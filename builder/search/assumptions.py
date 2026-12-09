@@ -6291,9 +6291,12 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
 # second x ShockChancePerHit at its share of the fight; another group: its use rate (Assumptions._side_rows) x hit chance
 # x its ShockChancePerHit), T = 5 s (the support's buff duration stat) x the main skill's Skill Effect Duration (another
 # group's: the base 5 s, the lower reading). u under conditions.MIN_UPTIME is left out (the off rule). PoB's gain under its
-# box is taken back, gain x u added (all Damage in 1.0: the 0.5 stat's "attack" wording dropped, line 1278). GAP (an
-# UNDERCOUNT, labelled): Electrocutes are not counted (no Electrocute-application rate exists in the tool; MECH-A's
-# buildup model would give one). Caveats checked: the buff's sources are the supported skills' own Shocks / Electrocutes
+# box is taken back, gain x u added (all Damage in 1.0: the 0.5 stat's "attack" wording dropped, line 1278). (After
+# TRAIN 171) The main skill's Electrocutes join: models.buildup_rate(stats, "Electrocute") (the boss's bar filling from
+# PoB's ElectrocuteBuildupAvg x hits at the main skill's share, its threshold, the x6 repeat window, the pause while
+# Electrocuted), evenly spaced, so they cover min(1, rate x T) of the fight; with the Shocks: u = 1 - e^(-shocks) x
+# (1 - that) (the two taken as independent, MEDIUM). A side group's Electrocutes: not read (its buildup isn't
+# published: an UNDERCOUNT, said). Caveats checked: the buff's sources are the supported skills' own Shocks / Electrocutes
 # (line 1278's "with Supported Skills"): each Innervate group is read; Shock chance from PoB's ShockChancePerHit (it
 # carries the build's Shock chance and the boss's threshold as PoB sees them); Skill Effect Duration on the main
 # skill; Buff Duration (UNVERIFIED that it applies) not counted.
@@ -6334,6 +6337,15 @@ def innervate_10(assumptions, skills: list[dict], main, stats: dict) -> tuple[li
         parts.append(f"{main.name}: {k:.2f} Shocks a second ({models.number(stats.get('ShockChancePerHit')):.0f}% a hit"
                      + (f", used {share:.0%} of the fight" if share < 1 else "")
                      + (f"; Skill Effect Duration x{scale:.2f}" if abs(scale - 1) > 1e-6 else "") + ")")
+    electro_cover = 0.0
+    if main_index in held:  # (after TRAIN 171: the main skill's Electrocutes, models.buildup_rate)
+        fields = dict(build.call("stats", fields=list(models.IMMOBILISE_FIELDS)))
+        fields["_main_share"] = share
+        rate = models.buildup_rate(fields, "Electrocute")
+        if rate > 0:
+            electro_cover = min(1.0, rate * seconds * scale)
+            parts.append(f"{main.name}: Electrocutes the boss {rate:.3f}/s (its buildup; evenly spaced): "
+                         f"{electro_cover:.0%} of the fight within {seconds * scale:.1f} s of one")
     side = held - {main_index}
     if side:
         for row, uses, why in assumptions._side_rows(main_index, lambda g: g["index"] in side):
@@ -6342,7 +6354,7 @@ def innervate_10(assumptions, skills: list[dict], main, stats: dict) -> tuple[li
             exposure += k * seconds
             parts.append(f"{row.get('name') or 'a supported skill'}: {k:.2f} Shocks a second ({why}; base "
                          f"{seconds:g} s window)")
-    up = 1.0 - math.exp(-exposure) if exposure > 0 else 0.0
+    up = 1.0 - (math.exp(-exposure) if exposure > 0 else 1.0) * (1.0 - electro_cover)
     counted = up if up >= conditions_mod.MIN_UPTIME else 0.0
     mods = [models.raw_mod("DamageGainAsLightning", "BASE", -gain, condition="KilledShockedLast3Seconds",
                            tag=INNERVATE_TAG)]  # (PoB's whole gain under its box, taken back whenever the box is on)
@@ -6353,10 +6365,10 @@ def innervate_10(assumptions, skills: list[dict], main, stats: dict) -> tuple[li
         "label": "Innervate (1.0): Lightning gain while the boss is freshly Shocked*",
         "value": f"{gain * counted:.1f}% of Damage as Lightning ({counted:.0%} of {gain:g}%)",
         "basis": (f"1.0.0 line 1278: {gain:g}% of Damage as Lightning for {seconds:g} s on Shocking or Electrocuting with "
-                  f"a supported skill: {how}: up 1 - e^(-{exposure:.2f}) = {up:.0%}"
+                  f"a supported skill: {how}: up 1 - e^(-{exposure:.2f}) x (1 - {electro_cover:.2f}) = {up:.0%}"
                   + (f" (under {conditions_mod.MIN_UPTIME:.0%}: left out)" if 0 < up < conditions_mod.MIN_UPTIME else "")
-                  + ". Electrocutes not counted (no Electrocute rate in the tool: an UNDERCOUNT for Electrocute "
-                  "builds); Buff Duration on it UNVERIFIED, not counted; POE2_RULES=0.5 keeps 0.5's kill condition"),
+                  + ". The main skill's Electrocutes counted from its buildup (a side group's not: an UNDERCOUNT); "
+                  "Buff Duration on it UNVERIFIED, not counted; POE2_RULES=0.5 keeps 0.5's kill condition"),
         "confidence": "MEDIUM (1.0 notes' numbers; Shocks as a Poisson stream)",
         "play": (f"Innervate: keep Shocking the boss with the supported skill; up {counted:.0%}, without Shocks 0"
                  if counted > 0 else "Innervate: the supported skill must Shock (or Electrocute) the boss; now 0")}]

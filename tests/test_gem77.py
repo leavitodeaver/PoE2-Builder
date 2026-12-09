@@ -193,7 +193,7 @@ def test_innervate_1_0_buff_at_the_supported_skills_shock_uptime(monkeypatch):
     assert mods[0]["value"] == -25 and mods[0]["name"] == "DamageGainAsLightning"
     gained = [m for m in mods if m is not mods[0]]
     assert len(gained) == 1 and abs(models.number(gained[0].get("value")) - 25 * up) < 1e-3
-    assert "1.0.0 line 1278" in notes[0]["basis"] and "Electrocutes not counted" in notes[0]["basis"]
+    assert "1.0.0 line 1278" in notes[0]["basis"] and "Electrocutes counted from its buildup" in notes[0]["basis"]
     # a side group's Shocks feed it too
     side = [({"name": "Spark", "HitChance": 100.0, "ShockChancePerHit": 50.0}, 1.0, "test")]
     groups2 = groups + [{"index": 1, "enabled": True, "gems": [{"name": "Spark"}, {"name": "Innervate"}]}]
@@ -370,3 +370,24 @@ def test_inferno_has_its_own_family_in_1_0(monkeypatch):
     assert gems["Eternal Flame III"]["families"] == ["Inferno"] and gems["Eternal Flame I"]["families"] == ["EternalFlame"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert _ctx().gems["Eternal Flame III"]["families"] == ["EternalFlame"]
+
+
+def test_innervate_1_0_counts_the_main_skills_electrocutes(monkeypatch):
+    """After TRAIN 171: Innervate's buff also comes on Electrocuting (1.0.0 line 1278): the main skill's Electrocutes a
+    second from models.buildup_rate, evenly spaced, cover min(1, rate x 5 s); with the Shocks' Poisson part:
+    u = 1 - e^(-shocks) x (1 - cover)."""
+    import math
+
+    from builder.search import assumptions, models
+
+    main = models.Skill("Lightning Arrow", 0, attack=True)
+    groups = [{"index": 0, "enabled": True, "gems": [{"name": "Lightning Arrow"}, {"name": "Innervate"}]}]
+    skills = [{"group": 0, "supportStats": {assumptions.INNERVATE_GAIN_STAT: 25,
+                                            assumptions.INNERVATE_SECONDS_STAT: 5000}}]
+    stats = {"Speed": 2.0, "HitChance": 100.0, "ShockChancePerHit": 10.0, "DurationMod": 1.0}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "buildup_rate", lambda s, ailment: 0.1 if ailment == "Electrocute" else 0.0)
+    mods, notes = assumptions.innervate_10(_InnervateAssumptions(groups), skills, main, stats)
+    up = 1 - math.exp(-2.0 * 0.10 * 5.0) * (1 - 0.5)
+    assert mods[1]["value"] == pytest.approx(25 * up, abs=1e-3)  # (raw_mod rounds)
+    assert "Electrocutes the boss 0.100/s" in notes[0]["basis"]
