@@ -504,3 +504,23 @@ def test_trarthan_grenades_take_their_charges_off_the_mana_flask(monkeypatch):
     assert flasks.trarthan_draw(Build(), flasks.Charges(main_skill="Spark"), key) == 0.0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.trarthan_draw(Build(), flasks.Charges(main_skill="Explosive Grenade"), key) == 0.0
+
+
+def test_sanguine_tides_flask_side_off_in_1_0(monkeypatch):
+    """MECHCB1's routed item (1.0.0 line 749): the node's Life Flask charges from Life spent are gone in 1.0, and its
+    "Flasks do not recover Life" is lifted only when the node is the line's one source (the unique's copy keeps it)."""
+    from builder.search import flasks
+
+    class Build:
+        def __init__(self, sources):
+            self.sources = sources
+
+        def call(self, name, **_):
+            return {"lines": [{"source": s, "text": "Flasks do not recover Life"} for s in self.sources]}
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert flasks.sanguine_only_block(Build(["passive:Sanguine Tides"]))
+    assert not flasks.sanguine_only_block(Build(["passive:Sanguine Tides", "item:Some Belt"]))
+    assert flasks.spent_life_charges(None, ["Gain 1 Life Flask Charge per 2% Life spent"], {}) is None
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert not flasks.sanguine_only_block(Build(["passive:Sanguine Tides"]))

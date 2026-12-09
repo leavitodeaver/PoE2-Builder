@@ -221,6 +221,10 @@ class Charges:
             gain = replace(gain, self_curses=_curse_num(curses_on_you[0]), self_curses_how=str(curses_on_you[1]))
         if gain.bloom_rate > 0:  # (MECHC61: BLOOM_REMNANTS' note)
             gain = bloom_remnants(build, gain, texts if texts is not None else _texts(build))
+        if gain.life_flask_blocked and sanguine_only_block(build):  # (MECHC103, R10: SANGUINE_10's note)
+            from dataclasses import replace
+
+            gain = replace(gain, life_flask_blocked=False)
         if gain.add_kills > 0:  # (MECHC62: CORPSE_CHARGES' note; a lone boss leaves no corpses: no bridge call)
             gain = corpse_flask_charges(build, gain)
             gain = brisk_corpse_charges(build, gain, texts if texts is not None else _texts(build))  # (MECHC103, R10)
@@ -995,6 +999,29 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
 # texts only; patch notes 0.3.0 / 0.5.0.) GAPS (labelled): other skills' Life costs (PoB's figure is the main skill's); Life
 # spent on non-skill costs; "Buffs on you expire slower" lengthening the 5 s (sanguine_model reads it; here the 5 s from
 # the line: the lower surplus).
+# (MECHC103, R10; MECHCB1's routed item, 1.0.0 line 749: Sanguine Tides is reworked into Blood Reservoir, MECHCB1's
+# 745bce65d turns models.sanguine_model off under 1.0) Its flask side under 1.0: spent_life_charges returns None (its
+# "Gain 1 Life Flask Charge per 2% Life spent" is on that node only: checked in the note above), and the bridge's
+# "Flasks do not recover Life" block is lifted when the node is its only source (sanguine_only_block: the same line on
+# the unique mod UniqueLifeFlaskNoRecovery1 keeps blocking). 0.5 rules: unchanged.
+SANGUINE_NODE_SOURCE = "passive:Sanguine Tides"
+NO_LIFE_RECOVERY = re.compile(r"^\s*flasks do not recover life\s*$", re.I)
+
+
+def sanguine_only_block(build) -> bool:
+    """Under 1.0: True when every "Flasks do not recover Life" line comes from the Sanguine Tides node (SANGUINE_10)."""
+    from builder import rules10
+
+    if not rules10.on():
+        return False
+    try:
+        lines = (build.call("sourceLines") or {}).get("lines") or []
+    except Exception:  # (a stand-in build without the call: keep PoB's reading)
+        return False
+    sources = {str(line.get("source")) for line in lines if NO_LIFE_RECOVERY.match(str(line.get("text") or ""))}
+    return bool(sources) and sources <= {SANGUINE_NODE_SOURCE}
+
+
 SPENT_LIFE = os.environ.get("POE2_SPENT_LIFE_CHARGES", "1") != "0"  # (=0: the charges go to the buff alone, as before)
 SPENT_LIFE_GAIN = re.compile(r"^Gain (\d+(?:\.\d+)?) Life Flask Charges? per (\d+(?:\.\d+)?)% Life spent$", re.I)
 SPENT_LIFE_CONSUMED = re.compile(r"while a Life Flask is at full Charges, (\d+(?:\.\d+)?)% of its Charges are consumed", re.I)
@@ -1004,6 +1031,10 @@ SPENT_LIFE_BUFF = re.compile(r"for (\d+(?:\.\d+)?) seconds per Charge consumed",
 def spent_life_charges(build, texts: list[str], data: dict) -> tuple[float, float, str] | None:
     """(Life Flask charges a second from Life spent, the charges a second the consuming buff needs, how), or None without
     the line (SPENT_LIFE_CHARGES' note)."""
+    from builder import rules10
+
+    if rules10.on():  # (SANGUINE_10's note: the node's 0.5 lines are gone in 1.0)
+        return None
     found = [m for t in texts if (m := SPENT_LIFE_GAIN.match(t.strip()))]
     if not found:
         return None

@@ -13,6 +13,12 @@ LINES = ["Flasks do not recover Life", "Gain 1 Life Flask Charge per 2% Life spe
 WARRIOR = {"kind": "Flask", "chargesMax": 75, "chargesUsed": 10, "duration": 7.3, "lifeTotal": 873}
 
 
+@pytest.fixture(autouse=True)
+def _rules_05(monkeypatch):
+    """(MECHC103, R10) the 0.5 node: its Life-spent charges are off under 1.0 (flasks.SANGUINE_10's note)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 class Fake:
     equipped = {"Flask 1": SimpleNamespace(name="Blood of the Warrior", raw="r1")}
 
