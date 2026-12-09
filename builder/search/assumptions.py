@@ -14038,6 +14038,7 @@ class Assumptions:
         self.cov77_extra_income(texts)  # (COV77: models.OFFERING_RECOUP's note, Citaqualotl's Thesis)
         calm_mods, calm_notes = self.navira_calming()  # (MECHD17: Navira's Calming at its Commands' uptime)
         mods, notes = mods + calm_mods, notes + calm_notes
+        self.cov79_extra_income(texts)  # (COV79: models.POISON_KILL_OWNER, Snakebite's Life per Poison on kill)
         bitter_mods, bitter_notes = self.bitter_rune_slow(main)  # (MECHD18: Bitter Dead's rune Slow on the boss)
         mods, notes = mods + bitter_mods, notes + bitter_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
@@ -17418,6 +17419,30 @@ class Assumptions:
             added += [entry] if entry else []
         build.extra_income = kept + added
         return build.extra_income
+
+    def cov79_extra_income(self, texts: list[str]) -> list[dict]:
+        """(COV79) build.extra_income with COV79's source (models.poison_kill_income: Snakebite's cultivated Life per
+        Poison on kill, COVU3's reader); its own entry replaced every settle, other lanes' kept (mechd_extra_income's
+        pattern). Kills: the scored boss preset's adds (bosses.kill_stats -> models.kill_rate); Poisons on a dying add:
+        models.poisons_per_kill at the preset's add Life, the main skill's AverageHit and Poison chance, PoB's
+        PoisonStacksMax."""
+        from builder.search import bosses as bosses_mod
+        build = self.build
+        kept = [x for x in getattr(build, "extra_income", None) or ()
+                if (x.get("owner") if isinstance(x, dict) else None) != models.POISON_KILL_OWNER]
+        added: list[dict] = []
+        if any(models.POISON_KILL_LIFE.match(str(t).strip()) for t in texts):
+            cov79_boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses_mod.DEFAULT
+            cov79_kills = models.kill_rate(bosses_mod.kill_stats(cov79_boss))[0]
+            cov79_own = build.call("stats", fields=["Life", "AverageHit", "PoisonChance", "PoisonChanceOnHit",
+                                                   "PoisonStacksMax"])
+            cov79_poisons = models.poisons_per_kill(
+                bosses_mod.add_life(cov79_boss)[0], number(cov79_own.get("AverageHit")),
+                number(cov79_own.get("PoisonChanceOnHit")) or number(cov79_own.get("PoisonChance")),
+                number(cov79_own.get("PoisonStacksMax")))
+            added, _ = models.poison_kill_income(texts, number(cov79_own.get("Life")), cov79_kills, cov79_poisons)
+        build.extra_income = kept + added
+        return added
 
     def life_flask_charges(self) -> float:
         """The equipped Life Flask's maximum charges (Sanguine Tides' cap), 0 with none."""

@@ -33,3 +33,41 @@ def test_spike_note_keeps_pobs_one_area_with_rows():
 def test_the_ledger_entry_names_the_stat():
     entry = next(e for e in entries() if e.id == models.SPECTRE_SPIKES_ENTRY)
     assert entry.raw["stats"] == ["upheaval_number_of_spikes"] and entry.raw["model"] == "spectre_spike_notes"
+
+
+LINE = "Recover 1% of maximum Life per Poison affecting Enemies you Kill"
+
+
+def test_poison_kill_income_is_an_owner_tagged_life_entry():
+    poisons = models.poisons_per_kill(10000.0, 2500.0, 50.0, 0.0)  # 4 hits x 50% = 2 Poisons a kill
+    assert poisons[0] == 2.0
+    entries_, how = models.poison_kill_income([LINE], 5000.0, 0.5, poisons)
+    assert len(entries_) == 1 and entries_[0]["pool"] == "Life" and entries_[0]["owner"] == models.POISON_KILL_OWNER
+    assert entries_[0]["per_second"] == 0.01 * 5000 * 2 * 0.5  # 50 Life/s
+    assert models.poison_kill_income([LINE], 5000.0, 0.0, poisons)[0] == []  # (a lone boss: no kills)
+    assert models.poison_kill_income(["Something else"], 5000.0, 0.5, poisons)[0] == []
+
+
+class _Build:
+    def __init__(self, extra=None):
+        self.extra_income = extra or []
+        self.ctx = None
+
+    def call(self, name, **kw):
+        assert name == "stats"
+        return {"Life": 5000.0, "AverageHit": 2500.0, "PoisonChance": 50.0, "PoisonStacksMax": 0.0}
+
+
+def test_cov79_extra_income_keeps_other_lanes_entries(monkeypatch):
+    from builder.search import assumptions, bosses
+
+    other = {"pool": "Mana", "per_second": 3.0, "owner": "someone-else"}
+    build = _Build([other, {"pool": "Life", "per_second": 9.0, "owner": models.POISON_KILL_OWNER}])
+    monkeypatch.setattr(bosses, "kill_stats", lambda name: {models.ADD_KILLS_STAT: 0.5})
+    monkeypatch.setattr(bosses, "add_life", lambda name: (10000.0, "", []))
+    me = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    me.build = build
+    added = me.cov79_extra_income([LINE])
+    assert len(added) == 1 and added[0]["per_second"] == 50.0
+    assert build.extra_income == [other] + added  # (its own old entry replaced, the other kept)
+    assert me.cov79_extra_income(["no line"]) == [] and build.extra_income == [other]

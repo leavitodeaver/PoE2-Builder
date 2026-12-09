@@ -112,7 +112,7 @@
             "vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:5351", "builder/data/stonefist_uniques.json (Jarngreipr)"]
   status: pending_hook
 
-# (pending_hook: not ACTIVE until MECH-C's one-line hook in life_mana_income; see notes)
+# (ACTIVE since COV79, 9 Dec: delivered as a build.extra_income entry, Assumptions.cov79_extra_income; see notes)
 - id: model-covu3-snakebite-life-per-poison-on-kill
   title: 'Snakebite''s cultivated "Recover N% of maximum Life per Poison affecting Enemies you Kill" (models.poison_kill_life / poisons_per_kill)'
   kind: pob_gap
@@ -126,6 +126,9 @@
     (ceil(add Life / AverageHit), bosses.add_life) x PoisonChancePerHit, at most PoisonStacksMax; x the preset's kills a
     second. Upper side (the Poisons' own damage kills sooner); a lone boss: 0. WAITS MECH-C's one-line hook in
     Assumptions.life_mana_income (named in models.POISON_KILL_LIFE's note); until then pending_hook (the line stays open).
+    DONE BY COV79 (9 Dec): Assumptions.cov79_extra_income adds models.poison_kill_income (the same reader) to
+    build.extra_income (owner cov79-snakebite-poison-kill-life), which life_mana_income's recovery.extra_income reads:
+    HOOKS.md's line must NOT also be applied (the Life would count twice).
   sources: ["builder/search/models.py (POISON_KILL_LIFE, poisons_per_kill, poison_kill_life)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModItemExclusive.lua:4906"]
-  status: pending_hook
+  status: proposed

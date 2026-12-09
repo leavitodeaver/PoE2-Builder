@@ -56857,3 +56857,20 @@ def spectre_spike_notes(groups: list[dict], forbidden: set[str] = frozenset()) -
                       "rows": [f"Glacial Cascade's share along a line: x{n * SPECTRE_SPIKES_ALONG:g}",
                                f"every spike on the boss: x{n:g}"]})
     return [], notes
+
+
+# (COV79; HOOKS.md's "Snakebite Life per Poison on kill" line, COVU3's 0dbc8179) COVU3's poison_kill_life, delivered as an
+# owner-tagged build.extra_income entry (recovery.extra_income, MECHC94; the pattern of MECHD17's mechd_extra_income and
+# COV77's cov77_extra_income), not as a line inside MECH-C's life_mana_income: so HOOKS.md's line must NOT also be applied
+# (it would count the Life twice). Pool Life, kind "on kill" (not one of recovery.EXTRA_KEPT's kinds).
+POISON_KILL_OWNER = "cov79-snakebite-poison-kill-life"
+
+
+def poison_kill_income(texts: list[str], life: float, kills: float, poisons: tuple[float, str]
+                       ) -> tuple[list[dict], str]:
+    """(COV79, above) ([build.extra_income entry] or [], how) from poison_kill_life at `kills` a second."""
+    rate, how = poison_kill_life(texts, life, kills, poisons)
+    if rate <= 0:
+        return [], how
+    return [{"pool": "Life", "per_second": rate, "uptime": 1.0, "kind": "on kill", "owner": POISON_KILL_OWNER,
+             "label": f"Recover Life per Poison on Enemies you Kill (Snakebite): {how}"}], how
