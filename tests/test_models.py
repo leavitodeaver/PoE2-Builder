@@ -1035,7 +1035,8 @@ def test_the_bridge_works_guided_hands_share_out_as_the_model_does():
         lua.close()
 
 
-def test_sanguine_tides_gain_follows_the_life_spent():
+def test_sanguine_tides_gain_follows_the_life_spent(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: the 0.5 node; 1.0 reworked it, tests/test_r10_mechc2.py)
     passive = models.Inputs(flags={"SanguineTides"})
     mods, notes = models.sanguine_model(passive, {"Life": 2000, "LifePerSecondCost": 100})  # 5% of Life per second
     assert effective(mods) == [("Gain 1% of Damage as Extra Physical Damage", 12.5, [{"var": "SanguineTides"}])]
@@ -6075,12 +6076,13 @@ def test_guiding_palms_shrines_are_a_labelled_zero():
     assert models.guided_shrine_notes(["Grants effect of Meteoric Shrine"]) == []
 
 
-def test_buffs_on_you_expire_slower_stretches_lunar_blessing_sanguine_tide_mana_tempests_linger_and_sprint_guard():
+def test_buffs_on_you_expire_slower_stretches_lunar_blessing_sanguine_tide_mana_tempests_linger_and_sprint_guard(monkeypatch):
     """MECHC36 (RESEARCH29; MECHC35's next step): "Buffs on you expire N% slower" slows the timer of Buff-category buffs
     on you, x 1 / (1 - S): Lunar Blessing's whole length (wolf_lunar_blessing), Sanguine Tide's 5 s, Mana Tempest's linger
     after the storm (taken as the buff's timer) and the sprint row's Guard; the bridge's DERIVED args carry it too."""
     from builder.search import conditions, recovery
 
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: Sanguine Tides' 0.5 node; 1.0 reworked it)
     expiry = conditions.buff_expiry(["Buffs on you expire 20% slower"])  # x1.25
     assert expiry[0] == pytest.approx(1.25)
     slow = {"_buff_expiry": expiry}

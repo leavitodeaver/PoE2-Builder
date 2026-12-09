@@ -30,3 +30,30 @@ def test_pinnacle_of_power_holds_12_s_a_press_in_1_0(rules10):
 def test_pinnacle_of_power_05_reading_kept(rules05):
     up, hold = r10_mechc2.pinnacle_uptime(0.15, 3, 5.0, 1.0)
     assert hold == pytest.approx(15.0) and up == pytest.approx(0.75)
+
+
+def test_sanguine_tides_05_node_counts_nothing_in_1_0(rules10):
+    """1.0.0 line 749: Sanguine Tides reworked (Blood Reservoir); the 0.5 Life-Flask-charge buff is gone."""
+    from builder.search import models
+
+    class Inputs:
+        def has(self, name):
+            return name == models.SANGUINE
+
+        def condition(self, name, default):
+            return default
+    mods, notes = models.sanguine_model(Inputs(), {"Life": 1000, "LifePerSecondCost": 100}, 60)
+    assert mods == [] and notes[0]["label"] == "Sanguine Tides (1.0)"
+
+
+def test_sanguine_tides_05_node_kept_under_05(rules05):
+    from builder.search import models
+
+    class Inputs:
+        def has(self, name):
+            return name == models.SANGUINE
+
+        def condition(self, name, default):
+            return default
+    mods, notes = models.sanguine_model(Inputs(), {"Life": 1000, "LifePerSecondCost": 100}, 60)
+    assert mods and "Physical" in notes[0]["label"]

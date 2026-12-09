@@ -31029,6 +31029,9 @@ def sanguine_model(inputs: Inputs, stats: dict, flask_charges: float | None = No
     the equipped Life Flask's maximum charges, 0 with none (no flask to consume: nothing); None leaves it uncapped (tests)."""
     if not inputs.has(SANGUINE):
         return [], []
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 749, the node reworked)
+    if r10_mechc2.rules10.on():
+        return [], [r10_mechc2.SANGUINE_TIDES_10_NOTE]
     life, spent = number(stats.get("Life")), number(stats.get("LifePerSecondCost"))
     when = inputs.condition(SANGUINE, True)
     if when is None:

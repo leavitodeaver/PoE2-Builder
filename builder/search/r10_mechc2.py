@@ -29,3 +29,19 @@ def pinnacle_uptime(spent: float, most: float, per_charge_s: float, scale: float
         return min(1.0, spent / most * hold), hold
     hold = per_charge_s * most * scale
     return min(1.0, spent * per_charge_s * scale), hold
+
+
+# ---- Sanguine Tides (Blood Mage) ----------------------------------------------------------------------------------------
+# 1.0.0 line 749: "The Sanguine Tides Ascendancy Passive Skill has been reworked. It now requires the Vitality Siphon
+# Passive Skill, and grants the Blood Reservoir Skill. While active, this skill stores blood equal to a percentage of the
+# life you recover from Leech. Using this Skill violently expels the stored blood, damaging enemies around you for a short
+# duration." The 0.5 node (Life spent fills Life Flask charges, a full flask's charges consumed on Hit for % of damage as
+# extra Physical: models.sanguine_model) is gone, but our tree data is still 0.5's until the 11 Dec export, so its lines
+# still match the ledger's sanguine-tides entry: under 1.0 sanguine_model counts nothing (an OVERCOUNT taken away). The
+# new Blood Reservoir skill (damage from blood stored out of Leech) is not modelled here yet: WAITS-1.0-DATA (its stats).
+SANGUINE_TIDES_10_NOTE = {
+    "label": "Sanguine Tides (1.0)", "value": "not counted",
+    "basis": ("reworked in 1.0 (1.0.0 line 749): the 0.5 node's Life Flask charges and extra Physical are gone; it now "
+              "grants Blood Reservoir (blood stored from Leech, released as an area hit), not yet modelled: its 1.0 "
+              "numbers wait for the 11 Dec game files"),
+    "confidence": "HIGH (the patch note)"}
