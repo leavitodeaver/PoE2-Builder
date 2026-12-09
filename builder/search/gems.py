@@ -492,6 +492,20 @@ SUPPORT_STRICT_SWITCH = "POE2_SEARCH_SUPPORT_STRICT"
 FILL_MAX_TRIALS = 12  # real trials one open socket may take in finalize's fill, in batches of its FILL_TRIALS (search effort, LOW)
 
 
+# (SEARCH70; MECHD24's mana-cap headline, mechd-r10 908f91395, via the manager 9 Dec 08:56) With the cost cut in the
+# headline, a gem level's gain is no longer monotonic on a Mana-starved build: a higher level's cost cuts the main
+# skill's paid share, so the top level can score LOWER than the gem's own while a level between scores no lower.
+# _relevel_paid stopped at the first "worse" (and never looked below a worse top). With this switch the bisection goes on
+# past a worse level: the highest level in (own, top) that is paid and scores no lower than the gem's own is kept (the
+# levels that score no lower form one interval from the own level up when the gain rises then falls). "0" = the old stop
+RELEVEL_NONMONO_SWITCH = "POE2_SEARCH_RELEVEL_NONMONO"
+
+
+def relevel_nonmono_on() -> bool:
+    """(SEARCH70) Read at call time; "0" = the old bisection (a worse level ends it)."""
+    return os.environ.get(RELEVEL_NONMONO_SWITCH, "1") != "0"
+
+
 def support_strict_on() -> bool:
     """(SEARCH70) Read at call time; "0" = the old rules (a tie kept in an empty socket, no dead-support pass)."""
     return os.environ.get(SUPPORT_STRICT_SWITCH, "1") != "0"
@@ -2667,7 +2681,8 @@ class Gems:
                 state, why = trial(top)
                 kept, low, high = (top if state == "paid" else None), have, top
                 whys = [f"level {top}: {state}{': ' + why if why else ''}"]
-                if state == "unpaid":
+                nonmono = relevel_nonmono_on()
+                if state == "unpaid" or (state == "worse" and nonmono):
                     put_back()
                     high = top - 1
                     while low < high:  # the highest payable level in (have, top)
@@ -2679,7 +2694,7 @@ class Gems:
                         else:
                             put_back()
                             high = mid - 1
-                            if state == "worse":
+                            if state == "worse" and not nonmono:
                                 break  # (paid but worse: lower levels are not tried further)
                     if kept is not None and kept != mid:
                         new = [dict(g) for g in old]
@@ -2790,11 +2805,12 @@ class Gems:
         # nothing said why) every other player skill gem under GEM_LEVEL gets a row naming what holds it: the next
         # level's attribute or character level (the build's Dex 50 there), else the relevel's own choice
         for group in self.build.groups():
-            if group["fromItem"]:
+            if group.get("fromItem"):
                 continue
             for gem in group["gems"]:
                 key = (group["index"], gem["name"])
-                if gem["support"] or key in rows or gem["level"] >= GEM_LEVEL or gem["name"] not in self.ctx.gems:
+                if (gem.get("support") or key in rows or gem["level"] >= GEM_LEVEL
+                        or gem["name"] not in (getattr(getattr(self, "ctx", None), "gems", None) or {})):
                     continue
                 try:
                     row = self.held_row(gem["name"], gem["level"])

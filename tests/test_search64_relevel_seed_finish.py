@@ -7,7 +7,16 @@ from types import SimpleNamespace
 
 from builder.search import gems as gems_module
 from builder.search import inner
+import pytest
+
 from tests.test_gem64 import Build, make
+
+
+@pytest.fixture(autouse=True)
+def _old_relevel_stop(monkeypatch):
+    """(SEARCH70) These stand-ins score levels 4-9 above the own level 3 and pin "a worse top keeps the own level": the
+    old stop (RELEVEL_NONMONO off). test_gem64 tests the new rule (the highest level that scores no lower)."""
+    monkeypatch.setenv(gems_module.RELEVEL_NONMONO_SWITCH, "0")
 
 
 def test_off_runs_nothing(monkeypatch):
