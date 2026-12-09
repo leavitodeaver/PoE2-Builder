@@ -1,0 +1,17 @@
+# R10 MECHBC1 (8 Dec 2026): MECH-B3, the 1.0 rules (1.0.0 patch notes, scratch/manager/research/patchnotes/1.0.0.md).
+
+- id: model-r10-mechbc1-phasing-no-collision
+  title: "Phasing (1.0's Projectile Acceleration II): its projectiles cannot collide with enemies within 6 m, so the main skill hits the boss only where part of it lies beyond 6 m (d + r > 6), else x0 (an OVERCOUNT under 1.0 rules: no rule before)"
+  kind: model
+  model: phasing_model
+  stats: []
+  skill: ["Phasing", "Projectile Acceleration II"]
+  confidence: LOW
+  notes: >-
+    1.0.0 line 1311: "Projectiles from Supported Skills cannot collide with enemies within 6 metres". "Within 6 metres"
+    read from the projectile's origin (you); a projectile still overlapping the boss past 6 m taken to collide (LOW). d
+    = PoB's enemyDistance, else the main skill's natural distance; r = the boss's hit radius. Standing back (d > 6 - r)
+    is the play: the fight distance isn't chosen for it yet (routed to MECH-A, conditions._boss_distance). The gem's
+    speed / pierce numbers are its data (the 11 Dec export). Only under the 1.0 rules (rules10.on()).
+  sources: ["builder/search/r10_mechb3.py (PHASING_NAMES, phasing_model)", "builder/search/assumptions.py (the R10 MECHBC1 Phasing block after the mirror block)"]
+  status: proposed

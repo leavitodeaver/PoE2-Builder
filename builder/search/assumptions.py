@@ -27,11 +27,13 @@ import re
 
 from builder import renames10, rules10
 from builder import rules10
+from builder import rules10
 from builder.ledger import conditions
 from builder.request.constraints import PRESSED_META, PRESSED_TOTEM, presses
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
+from builder.search import r10_mechb3
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
                                        shock_share)
@@ -7252,6 +7254,21 @@ class Assumptions:
                 build.call("getConfig")["input"], forbidden, loop=mir_loop, moves=mir_moves, dodges=mir_dodges)
             stat_mods, stat_notes = stat_mods + mir_mods, stat_notes + mir_notes  # (GEM35: the loop, R47-2)
             mirror_more = sum(m["value"] for m in mir_mods if m.get("name") == "DPS")  # (MECHB69: the copies' returns)
+        # (R10 MECHBC1, 1.0.0 line 1311: Phasing's projectiles can't collide within 6 m; r10_mechb3.phasing_model; own names)
+        if main is not None and rules10.on() and any(g.get("name") in r10_mechb3.PHASING_NAMES
+                                                      for g in ((group or {}).get("gems") or [])):
+            from builder.search import bosses as r10p_bosses
+            from builder.search.conditions import MELEE_DISTANCE as R10P_MELEE, RANGED_DISTANCE as R10P_RANGED
+
+            r10p_units = number(build.call("getConfig")["input"].get("enemyDistance"))
+            r10p_metres, r10p_where = ((r10p_units / 10, "the fight distance this build is calculated at")
+                                       if r10p_units > 0 else (R10P_MELEE if main.melee else R10P_RANGED,
+                                                               "the main skill's natural distance"))
+            r10p_seen = {**stats, "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or r10p_bosses.DEFAULT}
+            r10p_mods, r10p_notes = r10_mechb3.phasing_model(
+                main, set(skill_types_of(build.ctx, main.name)), (group or {}).get("gems") or [], r10p_metres,
+                r10p_where, r10p_bosses.hit_radius(r10p_seen)[0])
+            stat_mods, stat_notes = stat_mods + r10p_mods, stat_notes + r10p_notes
         # (MECHC43) a main skill that spends the Combo other Strikes build (Culmination / Vruun's Inevitability,
         # skill_maximum_number_of_combo_stacks): its Combo on use from the build's own Strikes and the press model's
         # shares (models.vruun_combo_share's math), for PoB's Combo count (conditions.Conditions._combo_on_use, a round

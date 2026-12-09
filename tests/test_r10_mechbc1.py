@@ -122,3 +122,22 @@ def test_doom_blast_comes_from_cursed_kills_in_1_0(monkeypatch):
     assert rate(models.doom_blast_model([despair, blast], [meta], None, {models.ADD_KILLS_STAT: 0.2})[0]) == 0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert rate(models.doom_blast_model([despair, blast], [by_hand])[0]) == pytest.approx(0.8 / models.CURSE_DURATION, abs=1e-3)
+
+
+def test_phasing_projectiles_pass_through_a_boss_wholly_within_6_m(monkeypatch):
+    """1.0.0 line 1311: Phasing (Projectile Acceleration II's 1.0 name) 'cannot collide with enemies within 6 metres':
+    x0 when d + r <= 6, nothing when part of the boss lies beyond; off under 0.5 and without the support."""
+    from builder.search import r10_mechb3
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    bolt = Skill("Spark", group=1, spell=True)
+    types = {"Spell", "Projectile", "Lightning"}
+    gems = [{"name": "Spark"}, {"name": "Projectile Acceleration II"}]
+    mods, notes = r10_mechb3.phasing_model(bolt, types, gems, 5.0, "test", 0.8)
+    assert mods[0]["value"] == -100.0 and notes[0]["value"] == "x0" and "5.2 m" in notes[0]["play"]
+    far, fnotes = r10_mechb3.phasing_model(bolt, types, [{"name": "Phasing"}], 5.5, "test", 0.8)
+    assert far == [] and fnotes[0]["value"] == "x1"
+    assert r10_mechb3.phasing_model(bolt, types, gems[:1], 5.0, "t", 0.8) == ([], [])
+    assert r10_mechb3.phasing_model(bolt, {"Spell"}, gems, 5.0, "t", 0.8) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert r10_mechb3.phasing_model(bolt, types, gems, 5.0, "t", 0.8) == ([], [])
