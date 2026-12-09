@@ -38161,8 +38161,8 @@ def falling_blade_model(groups: list[tuple]) -> tuple[list[dict], list[dict]]:
                                 f"a second on the boss ({hit_how}), the blade's {1 / cap:g} s Cooldown cap {cap:.2f}/s); "
                                 "\"these blades fall on enemies Hit by your Projectile Attacks\" (Rain of Blades). PoB "
                                 "counted Falling Blade at its own attack rate all fight. Held to the Runic Ward the build "
-                                "recovers (the Runic Ward note): each blade costs Ward. Not counted: the fall delay on a "
-                                "moving boss, the 5 stored uses' burst"),
+                                "recovers (the Runic Ward note): each blade costs Ward. Not counted here: the 5 stored "
+                                "uses' burst (the 0.3 s fall on a moving boss: DELAYED_LANDING's own row, MECH149)"),
                       "play": (f"Keep Rain of Blades up (press it on its Cooldown) and hit the boss with Projectile "
                                f"Attacks: without it +0; with it {rate:.2f} blades a second (Runic Ward allowing)")})
     return mods, notes
@@ -43700,6 +43700,14 @@ DELAYED_LANDING["Skyfall"] = 0.47
 # own cut is VOLTAIC_FULMINATION_DELAY. Decompose (CorpseCloudPlayer) carries explosion_delay_ms 400 on its Explosion
 # set too: not cut here (UNVERIFIED what starts its delay: its cloud explodes when ignited; left as it was, said).
 DELAYED_LANDING["Fiery Reclamation"] = 0.4
+# (MECH149; MECH143's one_rule.md OPEN 4, an OVERCOUNT of ~1-3%) Rain of Blades' Falling Blade (RainOfBladesTriggeredPlayer,
+# PoB other.lua 13393 / game 26650308: rain_of_blades_fall_delay_ms 300, its area active_skill_base_area_of_effect_radius
+# 12) falls on the enemy a Projectile Attack hit, 0.3 s later: its PoB entry (falling_blade_model's trigger rate) x the
+# boss still under it then, through side_delayed_landing (a triggered skill, never the main). Placed ON the boss (the
+# enemy hit): the reading is the game's, the boss's moves LOW. (Not cut here, routed: Starborn Onslaught's 20 stars,
+# 0.3 s + 0.3 s each, fall in a 2-6 m ring around the impact (star_fall_hits, MECH-B's): a moving boss walks into the
+# ring as well as out, two-sided; Infernal Cry's 0.2 s and His Foul Emergence's animation-length fall stay as they were.)
+DELAYED_LANDING["Falling Blade"] = 0.3
 
 
 # (MECHB115; AUDIT62 A62-28 via the manager 5 Dec 23:56, MECH142's c07a2cd1 routed "a fall= override" to MECH-B; an

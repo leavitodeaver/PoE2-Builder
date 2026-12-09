@@ -143,3 +143,12 @@ def test_side_parts_stay_takes_each_parts_radius_and_the_larger_stay():
     assert s_stay[0] == pytest.approx(models.bosses.stay_share(boss, 2.0, 4.0)[0]) and s_stay[4] == "Pulse"
     assert models.linger_parts_stay(boss, [], models.LINGER_STAY_PARTS["Storm Lance"], 0.2)[0] == 1.0
     assert "Volcano" not in models.LINGER_STAY  # (its side reach UNVERIFIED: left as it was)
+
+
+def test_falling_blade_lands_its_fall_later():
+    from builder.search import bosses, models
+    assert models.FALLING_BLADE == "Falling Blade" and models.DELAYED_LANDING[models.FALLING_BLADE] == 0.3
+    stats = {"_boss": bosses.DEFAULT}
+    mods, notes = models.delayed_landing_model(models.Skill("Falling Blade", 1, spell=False), stats, 1.2)
+    still = bosses.still_there(stats, 1.2, 0.3)[0]
+    assert still < 1 and notes and notes[0]["value"] == f"x{still:.3f}"
