@@ -20595,7 +20595,8 @@ class Assumptions:
         groups = [g for g in build.groups() if g["enabled"] and any(
             n.get("name") == models.SUNDER and n.get("enabled", True) for n in g.get("gems") or [])]
         if not groups:
-            return 0.0, ""
+            on_hit = getattr(build, "sunder_on_hit", None)  # (R10 MECH146, 1.0.0 line 1500: Morning Star's implicit)
+            return weigh(on_hit[0], "side") if on_hit and on_hit[0] > 0 else (0.0, "")
         choices = models.press_choices(build)
         best, said = 0.0, ""
         for rate in build.call("useRates", indices=[g["index"] for g in groups])["rates"]:
@@ -20839,7 +20840,7 @@ class Assumptions:
         group's chance), and a side Furious Slam's Rage (conditions.rage_held on the build's lines), as
         jagged_ground_share reads them for a main skill; the side skill's press rate as its uses."""
         sources = {"Earthquake", "Stampede", "Furious Slam"}
-        supports = {"Jagged Ground I", "Jagged Ground II"}
+        supports = set(conditions_mod.JAGGED_SUPPORT_NAMES)  # (1.0: Tectonic Ground too, R10 MECH146)
         choices = models.press_choices(self.build)
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
         off, parts, missed = 1.0, [], []
@@ -20866,10 +20867,10 @@ class Assumptions:
                     # (the totem's hits aren't yours: "on Hit" gains read this side skill's own uses only, the
                     # player's other hits not counted, a lower reading)
                     own = {**base, "Speed": rate, "_main_types": types, "_main_skill": name}
-                    if "Jagged Ground I" in gems:
+                    if conditions_mod.has_gem(gems, conditions_mod.JAGGED_I_NAMES):
                         gains = sum(r[0] for t in texts
                                     if (r := conditions_mod._charge_rate(t, "Endurance", dict(own))) is not None)
-                    if "Jagged Ground II" in gems:
+                    if conditions_mod.has_gem(gems, conditions_mod.JAGGED_II_NAMES):
                         aftershock = models.aftershock_chance(texts, g.get("gems") or [], True, True,
                                                               any("Shapeshift" in t for t in types))[0]
                     if name == "Furious Slam":
@@ -20889,7 +20890,7 @@ class Assumptions:
         """conditions.jagged_ground from the build: the main skill's speed, Endurance Charges gained per second (the build's
         own sources, conditions._charge_rate), its Aftershock chance and the Rage it holds."""
         main_gems = {g["name"] for g in (main_group or {}).get("gems") or [] if g.get("enabled", True)}
-        if not main or not ({"Earthquake", "Stampede", "Furious Slam"} & {main} or {"Jagged Ground I", "Jagged Ground II"} & main_gems):
+        if not main or not ({"Earthquake", "Stampede", "Furious Slam"} & {main} or set(conditions_mod.JAGGED_SUPPORT_NAMES) & main_gems):
             return 0.0, "no source of Jagged Ground on the main skill"
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["enemySkillTime", "EvadeChance",
                                                                           "EffectiveBlockChance"]),
@@ -20899,10 +20900,10 @@ class Assumptions:
         stats = with_main_share(self.build, stats, SimpleNamespace(name=main))
         texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
         gains = 0.0
-        if "Jagged Ground I" in main_gems:
+        if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_I_NAMES):
             gains = sum(r[0] for t in texts if (r := conditions_mod._charge_rate(t, "Endurance", stats)) is not None)
         aftershock = 0.0
-        if "Jagged Ground II" in main_gems:
+        if conditions_mod.has_gem(main_gems, conditions_mod.JAGGED_II_NAMES):
             aftershock = models.aftershock_chance(texts, (main_group or {}).get("gems") or [], True, True,
                                                   any("Shapeshift" in t for t in main_types))[0]
         rage = conditions_mod.rage_held(texts, stats)[0] if main == "Furious Slam" else 0.0

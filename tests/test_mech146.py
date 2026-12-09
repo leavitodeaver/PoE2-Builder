@@ -315,3 +315,29 @@ def test_eternal_flame_iii_is_also_found_as_inferno():
     import inspect
     from builder.search import assumptions
     assert "ETERNAL_FLAME_III_NAMES" in inspect.getsource(assumptions)
+
+
+def test_jagged_ground_i_lasts_8_s_and_ii_is_also_tectonic_ground_under_1_0(monkeypatch):
+    """1.0.0 lines 1279 (Jagged Ground I: 8 s base) and 1280 (Jagged Ground II renamed Tectonic Ground)."""
+    from builder.search import conditions as c
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    stats = {"Speed": 0.05, "HitChance": 100, "AreaOfEffectRadius": 1000}  # (a huge patch: the boss stays in it)
+    up, how = c.jagged_ground("Boneshatter", {"Slam", "Attack"}, {"Jagged Ground I"}, stats, endurance_gains=1.0)
+    assert up == pytest.approx(0.05 * 8.0, rel=1e-4) and "8 s each" in how
+    tect, how2 = c.jagged_ground("Boneshatter", {"Slam", "Attack"}, {"Tectonic Ground"}, stats, aftershock_pct=100)
+    old, _ = c.jagged_ground("Boneshatter", {"Slam", "Attack"}, {"Jagged Ground II"}, stats, aftershock_pct=100)
+    assert tect == old == pytest.approx(0.05 * 4.0, rel=1e-4) and "Aftershock" in how2
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert c.jagged_ground("Boneshatter", {"Slam", "Attack"}, {"Jagged Ground I"}, stats,
+                           endurance_gains=1.0)[0] == pytest.approx(0.05 * 4.0, rel=1e-4)
+
+
+def test_a_chance_to_sunder_on_hit_line_is_read():
+    """1.0.0 line 1500: Morning Star's implicit "15-20% chance to Sunder Fully Broken Armour on Hit"."""
+    from builder.search import conditions as c
+
+    assert c.sunder_on_hit(["20% chance to Sunder Fully Broken Armour on Hit"]) == pytest.approx(0.2)
+    assert c.sunder_on_hit(["15% chance to Sunder Fully Broken Armour on Hit", "10% chance to Sunder on Hit"]) == \
+        pytest.approx(0.25)
+    assert c.sunder_on_hit(["Sundered Armour has 20% increased Effect", "20% chance to Blind on Hit"]) == 0.0

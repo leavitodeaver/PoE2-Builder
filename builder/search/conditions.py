@@ -8166,6 +8166,18 @@ SUNDER_GRID = 48  # (points per phase in sundered_share's average)
 # the boss stays Fully Broken (and Sundered from the first hit) until a Consume removes it; with rarer hits, the stint
 # runs on `held` s from the one hit inside it (sunder_stint). Sunder taken to renew on each hit (R89-4's reading, MEDIUM).
 STINT_CAP = 1.0e6  # (s: a stint that never runs out)
+# 1.0 (R10 MECH146, 1.0.0 line 1500, NEW): "Morning Star now has an Implicit Modifier, granting 15-20% chance to Sunder Fully
+# Broken Armour on Hit". Its 1.0 text isn't in the files we hold (UNVERIFIED wording: the regex takes "N% chance to
+# Sunder ... on Hit" in any form). Each of the main skill's hits on the Fully Broken boss Sunders it at that chance, so it
+# feeds the same Sunder applications a second as the Sunder skill (sundered_share, sunder_stint); the main skill's hits
+# only (other groups' hits not counted: a lower reading). No 0.5 line has it (checked: grep -i "chance to sunder" over
+# game 26650308 and PoB's ModCache: none).
+SUNDER_ON_HIT = re.compile(r"(\d+(?:\.\d+)?)% chance to Sunder\b.*\bon Hit", re.I)
+
+
+def sunder_on_hit(texts: list[str]) -> float:
+    """The build's chance (0-1) to Sunder on Hit from its lines (Morning Star's 1.0 implicit), chances adding."""
+    return min(1.0, sum(float(m.group(1)) for t in texts if (m := SUNDER_ON_HIT.search(t))) / 100)
 
 
 def sunder_refreshes() -> bool:
@@ -12577,6 +12589,21 @@ def beast_ground_damage(stats: dict, grounds: list[dict] | None) -> tuple[float,
 # RESEARCH26 R26-19 keeps this headline, ASSUMED, LOW: a "boss moving" row would come from the preset's dash rate x the
 # traversal and the next Earthquake, not modelled).
 JAGGED_GROUND_SECONDS = 4.0
+# 1.0 (R10 MECH146): "Jagged Ground I: Now has a Base Duration of 8 seconds (previously 4 seconds)" (1.0.0 line 1279, UNDER;
+# the support's own patches only, the other sources keep 4 s) and "Jagged Ground II: Has been renamed to Tectonic Ground"
+# (line 1280: both names match)
+JAGGED_I_SECONDS_10 = 8.0
+JAGGED_I_NAMES = ("Jagged Ground I",)
+JAGGED_II_NAMES = ("Jagged Ground II", "Tectonic Ground")
+JAGGED_SUPPORT_NAMES = JAGGED_I_NAMES + JAGGED_II_NAMES
+
+
+def jagged_i_seconds() -> float:
+    return JAGGED_I_SECONDS_10 if rules10.on() else JAGGED_GROUND_SECONDS
+
+
+def has_gem(gems, names: tuple[str, ...]) -> bool:
+    return any(n in gems for n in names)
 # Its duration modifiers (MECH68; AUDIT32 A32-12, an UNDERCOUNT: fixed 4 s / 6 s before): jagged_ground_duration_+%,
 # "N% increased Jagged Ground Duration" (checked: every Stats.json id with "jagged" and the five tables above: its only
 # user is the Perforation notable, PassiveSkills jagged_ground25, 40%); Persistent Ground I-III's "50% increased duration
@@ -12662,16 +12689,17 @@ def jagged_ground(main: str | None, main_types: set[str], main_gems: set[str], s
             off *= 1 - up
         else:
             notes.append(f"Furious Slam makes it only when it spends Rage ({rage:.0f} held: none)")
-    if "Jagged Ground I" in main_gems and slam:
+    if has_gem(main_gems, JAGGED_I_NAMES) and slam:
         rate = min(uses, endurance_gains)
-        up = walk(min(1.0, rate * seconds), seconds, rate)
+        own = jagged_i_seconds() * factor  # (1.0.0 line 1279: 8 s under 1.0)
+        up = walk(min(1.0, rate * own), own, rate)
         if up > 0:
             parts.append(f"Jagged Ground I, a patch per Endurance Charge consumed ({endurance_gains:.2f} gained/s, "
-                         f"{uses:.2f} uses/s): {up:.0%}")
+                         f"{uses:.2f} uses/s, {own:g} s each): {up:.0%}")
             off *= 1 - up
         else:
             notes.append("Jagged Ground I consumes an Endurance Charge for each patch: the build gains none")
-    if "Jagged Ground II" in main_gems and slam:
+    if has_gem(main_gems, JAGGED_II_NAMES) and slam:  # (1.0: Tectonic Ground)
         rate = uses * min(1.0, aftershock_pct / 100)
         up = walk(min(1.0, rate * seconds), seconds, rate)
         if up > 0:
@@ -17511,6 +17539,7 @@ class Conditions:
         self.build.daze_magnitude = stats["_daze_magnitude"]
         broken = None  # Armour Broken first: Exposure on a Full Break reads its rate
         self.build.broken_stint = None  # (MECH133: set below with the Full Break cycle; Assumptions.sunder_share)
+        self.build.sunder_on_hit = None  # (R10 MECH146: set below from a "chance to Sunder on Hit" line)
         self.build.overbreak = None  # (MECH134: set below; Assumptions -> models.overbreak_mods)
         self.riven_share = 0.0  # (share of the fight Riven Armour is up: _riven_cycle)
         self.battershout = (0.0, 0.0, "")  # (MECH72: explosions/s, the boss's Armour, basis: _battershout_cycle)
@@ -17534,6 +17563,11 @@ class Conditions:
                 armour_stats["_sunder_uses"] = (number(stats.get("Speed")) if self.main_skill == models.SUNDER else
                                                 self._group_uses(self.build.call("groups")["groups"], {models.SUNDER}).get(
                                                     models.SUNDER) or self._chosen_use(models.SUNDER))
+            elif (chance := sunder_on_hit(texts)) > 0:  # (R10 MECH146, 1.0.0 line 1500: SUNDER_ON_HIT's note)
+                hits = number(stats.get("Speed")) * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+                armour_stats["_sunder_uses"] = hits * chance
+                self.build.sunder_on_hit = (hits * chance, f"{chance:.0%} chance to Sunder on Hit x the main skill's "
+                                                           f"{hits:.2f} hits/s")
             if RIVEN_SKILL not in gem_types and (shout := self.battershout_uses(gems)):
                 armour_stats["_battershout_uses"] = shout  # (MECH72: its Warcry Consumes the Full Break; _battershout_cycle)
             if RIVEN_SKILL not in gem_types and (blades := self.runeforged_uses(gems)):

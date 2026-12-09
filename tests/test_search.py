@@ -2219,6 +2219,7 @@ def test_steal_charges_and_vaal_lines_count_zero_with_their_evidence():
 def test_jagged_ground_from_the_builds_own_sources(monkeypatch):
     """MECH51 (RESEARCH5 spike-pit.md; FIX_QUEUE RESEARCH12 / AUDIT10): Jagged Ground comes from the main skill's sources,
     not from any gem name or description saying "Jagged Ground"."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Jagged Ground I 4 s; tests/test_mech146.py the 1.0 8 s, 1.0.0 line 1279)
     # (MECH114: the boss standing still in the ground, the reading this test pins; the walk-out: test_mech114.py)
     monkeypatch.setattr("builder.search.conditions.ground_stay", lambda *a, **k: (1.0, 1.0, ""))
     from builder.search.conditions import jagged_ground
