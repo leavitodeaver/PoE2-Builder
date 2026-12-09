@@ -12371,9 +12371,9 @@ def incinerate_ignites(stats: dict) -> tuple[float, float, float, str]:
     return apps * reach, apps, reach, (
         f"an application every {INCINERATE_IGNITE_EVERY * 1000:g} ms ({apps:.1f}/s; 0.4.0 notes, poe2db), each "
         f"{each:.3g}% Flammability, Igniting only while the boss holds 50% (0.3.0's no-Hit rule): {reach:.0%} of the "
-        f"channel (the headline: Flammability builds up across its applications and the build's sources, their live "
-        f"8 s stacks summed) -> {apps * reach:.2f} Ignites/s (rows: not building up, each application must carry 50% "
-        f"itself (RESEARCH101's question) {apps if each >= NO_HIT_IGNITE_AT else 0.0:.2f}/s; each with its Flammability "
+        f"channel (Flammability builds up on the boss across its applications and the build's other sources, their live "
+        f"8 s stacks summed: RESEARCH101 R101-72, HIGH) -> {apps * reach:.2f} Ignites/s (rows: the rejected reading, each "
+        f"application carrying 50% alone, {apps if each >= NO_HIT_IGNITE_AT else 0.0:.2f}/s; each with its Flammability "
         f"as a chance {apps * reach * each / 100:.2f}/s; the interval scaled by cast speed {scaled * reach:.2f}/s)")
 
 
