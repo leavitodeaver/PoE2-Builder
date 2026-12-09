@@ -323,3 +323,13 @@ def test_ancestral_spirits_1_0_extras_are_a_labelled_zero(monkeypatch):
     assert models.ancestral_spirits_model(types, Skill("Spark", group=1, spell=True))[1][1:] == []
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert len(models.ancestral_spirits_model(types, totem)[1]) == 1
+
+
+def test_byrnabas_storm_limit_line_is_read_in_either_wording():
+    """1.0.0 line 231: Byrnabas "grants +1 to Limit of Storm Skills" (1.0 text not out): read like the soul core's
+    "Storm Skills have +1 to Limit", for Storm skills only."""
+    from builder.search import assumptions
+
+    for line in ("+1 to Limit of Storm Skills", "Storm Skills have +1 to Limit", "+1 to Limit for Storm Skills"):
+        assert assumptions.limit_line_adds([line], {"Storm", "Lightning"}) == 1, line
+        assert assumptions.limit_line_adds([line], {"Orb"}) == 0, line

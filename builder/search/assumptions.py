@@ -6731,6 +6731,9 @@ LIMIT_LINES = ((re.compile(r"^Skills have \+(\d+) to Limit$", re.I), ()),
                (re.compile(r"^Fissure Skills have \+(\d+) to Limit$", re.I), ("CreatesFissure",)),
                (re.compile(r"^Orb Skills have \+(\d+) to Limit$", re.I), ("Orb",)),
                (re.compile(r"^Storm Skills have \+(\d+) to Limit$", re.I), ("Storm",)),
+               # (R10 MECHBC1, 1.0.0 line 231: Byrnabas "grants +1 to Limit of Storm Skills", the 1.0 text UNVERIFIED:
+               # the note's wording read too)
+               (re.compile(r"^\+(\d+) to (?:the )?Limit (?:of|for) Storm Skills$", re.I), ("Storm",)),
                (re.compile(r"^\+(\d+) to Limit for Elemental Skills$", re.I), ("Fire", "Cold", "Lightning")))
 LIMIT_SUPPORT_STATS = {"base_limit_+": (), "support_storm_skill_limit_+": ("Storm",)}
 LIMIT_DOUBLE_STAT = "skill_has_double_limit"
