@@ -58,8 +58,10 @@
     Checked in the code (MECHB70, TRAIN 154/155; RESEARCH65 R65-8): models.DELAYED_LANDING {"Comet": 0.55,
     "Siege Cascade": 0.5} (models.py ~28149) in delayed_landing_model: the hit lands only while the boss is still in the
     area after the fall (bosses.still_there; rows: standing still, every move its mean length), called from Assumptions
-    (assumptions.py ~6092). Skyfall's comet_fall_time_ms and Hailstorm Rounds' / Stormblast Bolts'
-    siege_cascade_fall_time_ms are NOT held by this entry (other models or not wired, per MECHB70's comment). A link only.
+    (assumptions.py ~6092). DELAYED_LANDING now also holds Hailstorm Rounds 0.3 and Stormblast Bolts 0.15
+    (siege_cascade_fall_time_ms 300 / 150, PoB act_str.lua 10155 / 12945), Siege Ballista's Artillery 0.8, Conductive
+    Runes 0.3 and Detonate Dead 0.4 (MECH143; COV78-V11: this note said they weren't held). Skyfall's comet_fall_time_ms
+    is not held here. A link only.
   sources: ["builder/search/models.py (DELAYED_LANDING, delayed_landing_model)"]
   status: proposed
 
