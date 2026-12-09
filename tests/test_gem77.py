@@ -188,3 +188,33 @@ def test_innervate_1_0_buff_at_the_supported_skills_shock_uptime(monkeypatch):
                                         {**stats, "ShockChancePerHit": 0.0})[0]) == 1
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.innervate_10(_InnervateAssumptions(groups), skills, main, stats) == ([], [])
+
+
+class _ChainBuild:
+    def __init__(self, groups, rows):
+        self._groups, self.rows = groups, rows
+
+    def groups(self):
+        return self._groups
+
+    def call(self, what, **_):
+        return {"skills": self.rows}
+
+
+def test_chain_penalty_is_off_the_first_hit_in_1_0(monkeypatch):
+    """1.0.0 line 1206: Chain's Damage penalty skips the first hit; every boss hit the tool counts is a first hit (a
+    Chain never targets an enemy twice: KeywordPopups Chain), so PoB's -30% MORE on hits is taken back under 1.0."""
+    from builder.search import assumptions
+
+    groups = [{"index": 0, "enabled": True, "gems": [{"name": "Lightning Arrow"}, {"name": "Chain I"}]},
+              {"index": 1, "enabled": True, "gems": [{"name": "Spark"}]}]
+    rows = [{"group": 0, "name": "Lightning Arrow", "supportStats": {assumptions.CHAIN_HIT_STAT: -30}},
+            {"group": 1, "name": "Spark", "supportStats": {}}]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = assumptions.chain_first_hit_10(_ChainBuild(groups, rows))
+    assert len(mods) == 1 and mods[0]["name"] == "Damage" and mods[0]["type"] == "MORE"
+    assert abs(mods[0]["value"] - 100 * (1 / 0.7 - 1)) < 1e-2  # (0.7 x 1.4286 = 1: the penalty gone)
+    assert "1.0.0 line 1206" in notes[0]["basis"]
+    assert assumptions.chain_first_hit_10(_ChainBuild(groups[1:], rows[1:])) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.chain_first_hit_10(_ChainBuild(groups, rows)) == ([], [])

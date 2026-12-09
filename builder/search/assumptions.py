@@ -6197,6 +6197,55 @@ def innervate_10(assumptions, skills: list[dict], main, stats: dict) -> tuple[li
                  if counted > 0 else "Innervate: the supported skill must Shock (or Electrocute) the boss; now 0")}]
 
 
+# (R10 GEM77) Chain I / II / III in PoE2 1.0, 1.0.0 line 1206: "The Damage penalty now does not apply to the first hit,
+# only the chains." PoB 0.5 (sup_dex.lua SupportChainPlayer / Two / Three) maps support_chain_hit_damage_+%_final (-30 at
+# Chain I) to Damage MORE on every Hit of the supported skill. Every boss hit the tool counts for such a skill is a FIRST
+# hit: "Enemies cannot be targeted more than once in the same Chain" (KeywordPopups Chain, game 26650308), and the tool's
+# models count no chain returning to the struck boss (models.py's notes at Ember Fusillade's beam, Spark / Shockchain:
+# "Its Chains go to other targets (none beside a lone boss)"). So under rules10.on() the penalty is cancelled on the
+# supported skills' hits: Damage MORE 100 x (1 / (1 + v / 100) - 1), v the support's own stat (PoB's), per skill
+# (SkillName), hits only. Caveats checked: terrain chains (projectile_chain_from_terrain_chance_% and the terrain-only
+# chain stats, game Stats) could bring a CHAINED hit back to the boss after a wall; the tool scores none of those extra
+# hits (they are not in PoB's or our counts), so none keeps the penalty here: if a model ever counts them it must keep
+# the penalty on them (said in GEM77's report). Hits on adds (the chains themselves) are not boss damage.
+CHAIN_SUPPORTS = ("Chain I", "Chain II", "Chain III")
+CHAIN_HIT_STAT = "support_chain_hit_damage_+%_final"
+CHAIN_TAG = "GEM77ChainFirstHit"
+
+
+def chain_first_hit_10(build) -> tuple[list[dict], list[dict]]:
+    """(R10 GEM77) (mods, notes): under the 1.0 rules, Chain I / II / III's hit penalty taken off the supported skills'
+    hits (the note above); ([], []) under 0.5's rules or with no Chain support."""
+    from builder import rules10
+
+    if not rules10.on():
+        return [], []
+    held = {g["index"] for g in build.groups() if g.get("enabled", True)
+            and any(n.get("name") in CHAIN_SUPPORTS and n.get("enabled", True) for n in g.get("gems") or [])}
+    if not held:
+        return [], []
+    mods, parts, done = [], [], set()
+    for row in build.call("activeSkills", supportStats=[CHAIN_HIT_STAT])["skills"]:
+        if row.get("disabled") or row.get("group") not in held or row.get("name") in done:
+            continue
+        v = models.number((row.get("supportStats") or {}).get(CHAIN_HIT_STAT))
+        if not -100 < v < 0:
+            continue
+        done.add(row["name"])
+        back = 100 * (1 / (1 + v / 100) - 1)
+        mods.append(models.raw_mod("Damage", "MORE", back, skill=row["name"], tag=CHAIN_TAG, hit_only=True))
+        parts.append(f"{row['name']}: PoB's {v:g}% on every hit taken back (x{1 + back / 100:.3f})")
+    if not mods:
+        return [], []
+    return mods, [{
+        "label": "Chain (1.0): no damage penalty on the first hit*",
+        "value": "; ".join(parts),
+        "basis": ("1.0.0 line 1206: Chain I / II / III's Damage penalty applies only to the chained hits, not the first; "
+                  "every boss hit counted is a first hit (a Chain never targets an enemy twice: KeywordPopups Chain), so "
+                  "none keeps it. Terrain chains bringing a chained hit back to the boss are not counted by the tool "
+                  "(their extra hits would keep the penalty); POE2_RULES=0.5 keeps 0.5's penalty on every hit"),
+        "confidence": "HIGH (1.0 notes; the game's Chain rule)"}]
+
 def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Vaulting Impact's Broken Stance (GEM5's models.broken_stance_model; GEM6 wires it): the
     best Vaulting Impact in an enabled group (its pre-mitigation Physical hit, PoB's PhysicalStoredCombinedAvg, and its
@@ -7813,6 +7862,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + blazing_mods, hand_notes + blazing_notes
         gem77_innervate_mods, gem77_innervate_notes = innervate_10(self, skills, main, stats)  # (R10 GEM77, line 1278)
         hand_mods, hand_notes = hand_mods + gem77_innervate_mods, hand_notes + gem77_innervate_notes
+        gem77_chain_mods, gem77_chain_notes = chain_first_hit_10(self.build)  # (R10 GEM77, line 1206)
+        hand_mods, hand_notes = hand_mods + gem77_chain_mods, hand_notes + gem77_chain_notes
         staff_mods, staff_notes = self.charged_staff(skills, main)  # (MECHC51: CHARGED_STAFF's note)
         hand_mods, hand_notes = hand_mods + staff_mods, hand_notes + staff_notes
         peak_mods, peak_notes = self.pinnacle_of_power(skills, main)  # (MECHC52: PINNACLE_OF_POWER's note)
