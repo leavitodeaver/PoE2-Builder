@@ -216,6 +216,8 @@ if not PREVIEW_1_0_INSTALLED then
 		end
 	end
 	PREVIEW_1_0_INSTALLED = true
+	-- (TRAIN171's blocker) the bridge's gem-name index, if a call built it before this install, is rebuilt
+	GEM_DATA_VERSION = (GEM_DATA_VERSION or 0) + 1
 end
 """
 

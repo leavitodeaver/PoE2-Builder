@@ -459,3 +459,26 @@ def test_pob_reserves_seething_metals_spirit(engine):
     before = engine.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
     engine.call("addSkillGroup", text="Seething Metal 1/0 1")
     assert before - engine.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"] == pytest.approx(30)
+
+
+def test_a_gem_index_built_before_the_preview_install_still_finds_the_preview_gems():
+    """TRAIN171's blocker (POE2T16454, test_usage in file order): a bridge call before Gems() installs the preview
+    (usageRules, gemDeltas on a shared engine) built the bridge's by-name gem index without the preview gems, so the
+    search's support what-ifs raised 'unknown gem Amplification'. The failing order on a fresh engine: index first,
+    then the install, then a what-if with a preview support."""
+    from builder.pob.engine import PobEngine
+
+    fresh = PobEngine()
+    try:
+        fresh.call("newBuild")
+        fresh.call("setLevel", level=90)
+        fresh.call("equip", slot="Weapon 1", raw="Rarity: Normal\nWithered Wand\n", fields=[])
+        fresh.call("addSkillGroup", text="Spark 20/0 1", main=True, fullDPS=True)
+        spark = next(g for g in fresh.call("groups")["groups"] if g["gems"] and g["gems"][0]["name"] == "Spark")
+        case = {"group": spark["index"], "slot": len(spark["gems"]) + 1}
+        fresh.call("gemDeltas", cases=[{**case, "gem": "Precision I"}], fields=["FullDPS"], skipEHP=True)  # (the index)
+        assert preview.install(fresh, BuildRequest(preview_1_0=True))
+        results = fresh.call("gemDeltas", cases=[{**case, "gem": "Overchannel"}], fields=["FullDPS"], skipEHP=True)
+        assert len(results["results"]) == 1
+    finally:
+        fresh.close()

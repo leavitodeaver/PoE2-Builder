@@ -6101,15 +6101,25 @@ local SHARED_GEM_NAMES = {
 }
 
 -- PoB's gems in one order for every process: by name, a shared name's listed skill first, then by gem id
-local orderedGems
+-- (R10 NEWD1, TRAIN171's blocker POE2T16454) the index is rebuilt when a code that adds gems to PoB's data after
+-- it was first built bumps GEM_DATA_VERSION (builder/preview/lua.py's installer: the 1.0 preview gems), so a call
+-- made before the install (usageRules on a shared engine) can't leave the search's gems "unknown"
+-- (one table, not three locals: the main chunk is at Lua's 200-local limit)
+local gemIndex = { }
+function gemIndex.fresh()
+	if gemIndex.version ~= (GEM_DATA_VERSION or 0) then
+		gemIndex.ordered, gemIndex.byName, gemIndex.version = nil, nil, (GEM_DATA_VERSION or 0)
+	end
+end
 local function gemsInOrder()
-	if not orderedGems then
-		orderedGems = { }
+	gemIndex.fresh()
+	if not gemIndex.ordered then
+		gemIndex.ordered = { }
 		for id, gemData in pairs(build.data.gems) do
-			orderedGems[#orderedGems + 1] = { id = id, gem = gemData,
+			gemIndex.ordered[#gemIndex.ordered + 1] = { id = id, gem = gemData,
 				rank = SHARED_GEM_NAMES[gemData.name] == gemData.grantedEffectId and 0 or 1 }
 		end
-		table.sort(orderedGems, function(a, b)
+		table.sort(gemIndex.ordered, function(a, b)
 			if a.gem.name ~= b.gem.name then
 				return a.gem.name < b.gem.name
 			elseif a.rank ~= b.rank then
@@ -6118,24 +6128,33 @@ local function gemsInOrder()
 			return a.id < b.id
 		end)
 	end
-	return orderedGems
+	return gemIndex.ordered
 end
 
-local gemsByName
 local function gemByName(name)
-	if not gemsByName then
-		gemsByName = { }
+	gemIndex.fresh()
+	if not gemIndex.byName then
+		gemIndex.byName = { }
 		for _, entry in ipairs(gemsInOrder()) do
 			local gemData = entry.gem
 			local effect = gemData.grantedEffect
-			local known = gemsByName[gemData.name]
+			local known = gemIndex.byName[gemData.name]
 			-- Prefer the socketable gem when an item- or tree-granted skill shares the name
 			if not known or (known.grantedEffect.fromItem or known.grantedEffect.fromTree) and not (effect.fromItem or effect.fromTree) then
-				gemsByName[gemData.name] = gemData
+				gemIndex.byName[gemData.name] = gemData
 			end
 		end
 	end
-	local gemData = gemsByName[name]
+	local gemData = gemIndex.byName[name]
+	if not gemData and build.data.gems and next(build.data.gems) then
+		-- (a gem added by a code that didn't bump GEM_DATA_VERSION: one rebuild before calling it unknown)
+		for _, candidate in pairs(build.data.gems) do
+			if candidate.name == name then
+				GEM_DATA_VERSION = (GEM_DATA_VERSION or 0) + 1
+				return gemByName(name)
+			end
+		end
+	end
 	if not gemData then
 		error("unknown gem " .. tostring(name))
 	end
