@@ -44,10 +44,18 @@ def pinnacle_uptime(spent: float, most: float, per_charge_s: float, scale: float
 # new Blood Reservoir skill (damage from blood stored out of Leech) is not modelled here yet: WAITS-1.0-DATA (its stats).
 SANGUINE_TIDES_10_NOTE = {
     "label": "Sanguine Tides (1.0)", "value": "not counted",
-    "basis": ("reworked in 1.0 (1.0.0 line 749): the 0.5 node's Life Flask charges and extra Physical are gone; it now "
+    "basis": ("reworked in 1.0 (1.0.0 line 749): the 0.5 node's Life Flask charges and extra Physical read as gone; it now "
               "grants Blood Reservoir (blood stored from Leech, released as an area hit), not yet modelled: its 1.0 "
               "numbers wait for the 11 Dec game files"),
-    "confidence": "HIGH (the patch note)"}
+    "confidence": ("MEDIUM (the patch note's 'reworked ... now grants'; poe2db's page still shows the 0.5 lines, no 1.0 "
+                   "stat block: UNVERIFIED that they're gone, AUDIT66 A66-3)")}
+
+
+def sanguine_tides_10_note(kept: list[dict]) -> dict:
+    """SANGUINE_TIDES_10_NOTE with the 0.5 model's own result (`kept`: models._sanguine_05's notes) as the row "if 1.0
+    keeps the 0.5 lines beside Blood Reservoir" (AUDIT66 A66-3, CLAUDE.md rule 5: a labelled assumption, not a drop)."""
+    row = next((f"{n.get('value')} ({n.get('label')})" for n in kept), "nothing (the 0.5 model counts none here)")
+    return {**SANGUINE_TIDES_10_NOTE, "row": f"if 1.0 keeps the 0.5 lines beside Blood Reservoir: {row}"}
 
 
 # ---- Bypassing a cooldown restarts it ----------------------------------------------------------------------------------

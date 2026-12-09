@@ -44,6 +44,9 @@ def test_sanguine_tides_05_node_counts_nothing_in_1_0(rules10):
             return default
     mods, notes = models.sanguine_model(Inputs(), {"Life": 1000, "LifePerSecondCost": 100}, 60)
     assert mods == [] and notes[0]["label"] == "Sanguine Tides (1.0)"
+    # (AUDIT66 A66-3) MEDIUM, and the 0.5 model's gain as a row: 2.5 x 10% of Life a second = 25%, capped at 40% x 60
+    assert notes[0]["confidence"].startswith("MEDIUM") and "if 1.0 keeps the 0.5 lines" in notes[0]["row"]
+    assert "24.0%" in notes[0]["row"]
 
 
 def test_sanguine_tides_05_node_kept_under_05(rules05):
