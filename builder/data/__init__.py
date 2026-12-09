@@ -168,7 +168,11 @@ class GameData:
 
     @cached_property
     def bases(self) -> list[dict]:
-        return self._part("bases")["bases"]
+        # (ITEMS1; 1.0.0 line 1431) 1.0's Tower / Crest Shields, Targes and Bucklers read as type "Shield" (their class in
+        # "shieldClass"), so every "Shield" check holds whatever the data calls them (builder/search/items10.py)
+        from builder.search.items10 import shield_base_10
+
+        return [shield_base_10(b) for b in self._part("bases")["bases"]]
 
     @cached_property
     def uniques(self) -> list[dict]:

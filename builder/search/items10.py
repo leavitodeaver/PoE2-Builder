@@ -76,3 +76,28 @@ def mods_10(mods: list[dict]) -> list[dict]:
         return mods
     return [row for mod in mods for row in caster_level_10(mod)]
 
+
+# The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest
+# Shields, and Targes. All three, as well as Bucklers, are still considered Shields. Existing items have been updated to
+# their new respective item class." The tool's ~26 checks of an item's type against "Shield" (off-hand rules, rune
+# categories, Alloy classes, Desecrated armour types, Emergent Vigour, skeleton off-hands, trade categories) stay right
+# whatever PoB's 1.0 data calls the classes: GameData.bases gives every shield class the type "Shield" and keeps the
+# class in "shieldClass" (shield_base_10). Singular and plural spellings both (the game's ItemClasses use the plural
+# "Tower Shields"; PoB's bases a singular type). Targes "grant Parry instead of Raise Shield" (line 1432): the base's own
+# implicit text carries it (data), nothing to change here.
+SHIELD_CLASSES = frozenset({"Shield", "Shields", "Tower Shield", "Tower Shields", "Crest Shield", "Crest Shields", "Targe",
+                            "Targes", "Buckler", "Bucklers"})
+
+
+def is_shield(item_type: str | None) -> bool:
+    """Whether an item type / class is a Shield (1.0's Tower / Crest Shields, Targes and Bucklers included)."""
+    return (item_type or "") in SHIELD_CLASSES
+
+
+def shield_base_10(base: dict) -> dict:
+    """A base whose type is one of the shield classes, as the tool's checks read it (type "Shield", the class in
+    "shieldClass"); any other base the same dict. Done under both rules: a 0.5 base is already "Shield"."""
+    kind = base.get("type")
+    if kind == "Shield" or not is_shield(kind):
+        return base
+    return {**base, "type": "Shield", "shieldClass": kind}

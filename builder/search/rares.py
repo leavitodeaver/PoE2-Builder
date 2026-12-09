@@ -1115,6 +1115,9 @@ def only_augment(raw: str | None) -> str | None:
 
 
 def rune_categories(base: dict) -> set[str]:
+    from builder.search.items10 import shield_base_10  # (ITEMS1: 1.0's shield classes read as "Shield", line 1431)
+
+    base = shield_base_10(base)
     kind = base["type"]
     sub = base.get("subType")
     if kind in ("Amulet", "Ring", "Belt"):  # (SEARCHC1: a Genesis Tree base's socket counts as its implicit's type)
