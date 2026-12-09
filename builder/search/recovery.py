@@ -173,8 +173,10 @@ STUNNED_ES = re.compile(rf"regenerate {NUM}% of maximum energy shield over 1 sec
 # no-effect (no-effect-dot-and-recoup-defences, and the Life entry) while recovery wasn't checked, which it is now (the
 # user's rule, memory recovery-every-source). "Prevented" (KeywordPopups Premitigation: "the target's mitigation, such as
 # Armour, Resistances or Blocking, prevents any of that damage"): the Physical damage the build's Armour and flat
-# reduction keep from the boss's landed hits (Assumptions.hit_rates); damage Blocked isn't counted (a lower reading:
-# whether Block counts as prevented for these lines is UNVERIFIED). Recoup returns over 4 s: in a steady fight the second's
+# reduction keep from the boss's landed hits, and Deflection's share (MECHD23: KeywordPopups Deflect "preventing 40% of
+# the damage from those Hits"; it was not counted, an UNDERCOUNT for Deflection builds) (Assumptions.hit_rates); damage
+# Blocked isn't counted (checked, MECHD23: KeywordPopups Recoup "When you take damage from a Hit, Recoup causes you to
+# recover ..." and Block "completely prevents the damage": a Blocked hit leaves no damage taken to Recoup). Recoup returns over 4 s: in a steady fight the second's
 # share of what's prevented. "per enemy Power" at the boss's Power (models.boss_power, with the build's Power lines).
 # Scarred Faith's "You cannot Recover Energy Shield to above Armour" caps the pool, not the rate: not applied (LOW).
 # The "if you have at least N Tribute" form (Twice Bled, PREVENTED_LIFE_TRIBUTE; MECHC25, COV27 (c): before, unread, an
@@ -226,10 +228,10 @@ BLOCK_RECOUP_MANA = re.compile(rf"^(?:{NUM}% of )?damage blocked is recouped as 
 # with prevent / recoup over Mods, PassiveSkills, SoulCoreStats and GrantedEffectStatSets, game 26650308: one Mods row,
 # UniqueCharmRecoupChaosDamagePrevented1; the non-charm twin x%_of_chaos_damage_from_hits_prevented_recouped_as_life_and_
 # mana has no user; second source PoB's Uniques/flask.lua 124). The Chaos you prevent per hit: PoB's ChaosEnemyDamage (the hit before your mitigation) less ChaosTakenHit
-# (after it), at Deflection's expected share and the boss's Chaos share of hits, at its landed hits (the gain pace, as the
-# Physical line); what Deflection itself prevents isn't counted (UNVERIFIED whether it is "prevented": the lower
-# reading). x the charm's uptime (flasks.uptime with its trigger); the same amount to Life and to Mana. Recovery-rate
-# modifiers not applied (UNVERIFIED).
+# (after it, x Deflection's expected kept share): what Deflection prevents counts (MECHD23: KeywordPopups Deflect
+# "preventing 40% of the damage from those Hits"), at the boss's Chaos share of hits, at its landed hits (the gain pace,
+# as the Physical line). x the charm's uptime (flasks.uptime with its trigger); the same amount to Life and to Mana, each
+# x its Recovery rate (RECOUP_RATE).
 CHAOS_PREVENTED = re.compile(rf"^{NUM}% of chaos damage you prevent when hit recouped as life and mana during effect$",
                              re.I)
 # Recoup of the damage your totems take (MECHD23; COV78's gap-cov78-totem-recoup, an UNDERCOUNT of your Life recovery

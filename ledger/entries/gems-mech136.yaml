@@ -153,8 +153,10 @@
     steady hits a second are PoB's; the boss moving out during a 0.15-0.8 s fall is not modelled, an overcount bound
     LOW, labelled). tornado_pull_interval_ms: the tornado pulls enemies toward it every 50 ms; PoB already counts every
     Tornado hit on the boss and no model of ours cuts Tornado for the boss leaving it, so the pull moves no number
-    (whether a pinnacle boss is pulled at all: UNVERIFIED; if it isn't, PoB's full count would be the overcount, not
-    this stat). lightning_strike_maximum_action_distance_+_when_empowered: Falling Thunder reaches 12 m further when
+    (whether a pinnacle boss is pulled: settled, it isn't meaningfully: RESEARCH98 R98-4, the manager 6 Dec 04:32: unique
+    enemies resist knockback, Wind Serpent's Fury's "200% more Knockback Distance against Unique Enemies", a failed
+    pull's 1 s cooldown, Tornado's pull offset 0 (LOW); checked again MECHD23. So the pull adds nothing; the Tornado's
+    own stay on a still boss is gem-gem74's storm-drift entry: over its 8 s duration it doesn't leave a 3 m radius). lightning_strike_maximum_action_distance_+_when_empowered: Falling Thunder reaches 12 m further when
     Empowered (Power Charges, GEM16's falling_thunder model reads its charges and projectiles): reach, not damage (as
     usage.py's note: on attacks that don't move the player it's reach); a longer standoff would change only the boss-hit
     / distance readings (defence, secondary; not taken, labelled). NINJA1 carriers: Tornado 29, Falling Thunder 24,

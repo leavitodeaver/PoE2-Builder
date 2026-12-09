@@ -16860,10 +16860,13 @@ class Assumptions:
             _, _, deflect = objective.boss_taken(hit)
             share = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Chaos", 0.0)
             raw, kept = number(more.get("ChaosEnemyDamage")), max(number(more.get("ChaosTakenHit")), 0.0)
-            per = max(raw - kept, 0.0) * deflect
+            # (MECHD23: what Deflection prevents counts: KeywordPopups Deflect "preventing 40% of the damage from those
+            # Hits"; a Deflected hit still deals damage, so it is a Hit you take damage from, Recoup's own condition)
+            per = max(raw - kept * deflect, 0.0)
             out["chaos_prevented"] = per * share * landed
-            out["chaos_how"] = (f"the boss's {raw:,.0f} Chaos a hit less the {kept:,.0f} you take, x {share:.0%} of its hits "
-                                f"Chaos x {landed:.3f} landing/s; what Deflection prevents not counted (UNVERIFIED)")
+            out["chaos_how"] = (f"the boss's {raw:,.0f} Chaos a hit less the {kept:,.0f} you take x {deflect:.3f} kept after "
+                                f"Deflection, x {share:.0%} of its hits Chaos x {landed:.3f} landing/s (Deflection's "
+                                "share counted as prevented: KeywordPopups Deflect)")
             infos = build.call("flaskData", raws=[o.raw for o, _ in chaos])["results"]
             out["chaos_recoup"] = [(float(m.group(1)), flasks.uptime(info or {}, gain, None, o.raw),
                                     str(getattr(o, "name", "") or "the charm")) for (o, m), info in zip(chaos, infos)]
@@ -16880,10 +16883,15 @@ class Assumptions:
             raw, cut = number(more.get("PhysicalEnemyDamage")), min(max(number(more.get("PhysicalDamageReduction")), 0.0), 100)
             _, _, deflect = objective.boss_taken(hit)
             physical = boss_hits.type_shares(boss_hits.boss_name(hit)).get("Physical", 1.0)
-            out["prevented"] = raw * deflect * cut / 100 * physical * landed
-            out["prevented_how"] = (f"the boss's {raw:,.0f} Physical a hit x {cut:.0f}% prevented by Armour and flat "
-                                    f"reduction x {physical:.0%} of its hits Physical x {landed:.3f} landing/s; Blocked "
-                                    "damage not counted (UNVERIFIED whether it counts as prevented)")
+            # (MECHD23) Deflection's share is prevented too (KeywordPopups Deflect: "preventing 40% of the damage from
+            # those Hits"): raw - raw x deflect x (1 - cut). Blocked hits: not counted (checked: KeywordPopups Recoup,
+            # "When you take damage from a Hit, Recoup causes you to recover ..."; Block "completely prevents the
+            # damage", so a Blocked hit gives no damage taken to Recoup from)
+            out["prevented"] = raw * (1 - deflect * (1 - cut / 100)) * physical * landed
+            out["prevented_how"] = (f"the boss's {raw:,.0f} Physical a hit, {1 - deflect * (1 - cut / 100):.0%} of it "
+                                    f"prevented ({cut:.0f}% by Armour and flat reduction, Deflection's {1 - deflect:.0%} "
+                                    f"before it) x {physical:.0%} of its hits Physical x {landed:.3f} landing/s; Blocked "
+                                    "hits not counted (Recoup needs damage taken from a Hit: KeywordPopups Recoup)")
             metres = number(build.call("getConfig")["input"].get("enemyDistance"))
             out["power"], power_how = models.boss_power(texts, {**hit, **more, "_main_types": types}, metres or None,
                                                         "Attack" in types)

@@ -84,6 +84,13 @@ class Boss(NamedTuple):
     # stat's "convert" wording read conversion, so ours stays; at Unique rarity poe2db's reading is ES = 5f / 29 of Life
     # (Atziri 5.7% vs our 8.5%: Culling at 4.73% vs our 4.61% of the pool; ours is the smaller Cull gain). Both written
     # down, as CLAUDE.md asks; still MEDIUM-LOW (an in-game Life / ES readout would settle it).
+    # Re-searched (MECHD23, 9 Dec, the verification job): the game has both kinds of stat, "convert" (Stats 11204 /
+    # 11205 unscaled_ / scaled_maximum_life_%_to_convert_to_maximum_energy_shield) and "gain as" (21026-21029
+    # normal / magic / rare / unique_monster_maximum_life_%_to_gain_as_total_energy_shield), and NO table row uses any
+    # of them (every table of game 26650308 scanned for their ids: none), so the MonsterTypes column feeds one inside
+    # the engine and the files can't say which. PoB's own monster reading is conversion (Export/Scripts/minions.lua 276
+    # energyShield; CalcPerform 1066 LifeConvertToEnergyShield BASE). Still open: the pool's headline (conversion) vs
+    # poe2db's row (added) differ by up to ~45% for Atziri's 33%: a RESEARCH question (an in-game readout).
     es_from_life: int = 0
     immune: frozenset = frozenset()  # ailments the boss can't have (AUDIT9 A9-7: Zarokh's own monster mod)
     kills: tuple = ()  # Kills rows (empty: no killable adds with a known rate; see the comment under PRESETS)

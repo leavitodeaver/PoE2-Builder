@@ -36875,8 +36875,10 @@ def storm_stay(boss: dict | None, radius: float, duration: float) -> tuple[float
 # 26650308 (ActiveSkills / GrantedEffectStatSets): {name: (base radius m, base duration s, what, confidence)}:
 #   - Tornado (TornadoPlayer: radius 30, base_skill_effect_duration 8000, number_of_tornados_allowed 1): "Create a storm
 #     that sucks in enemies"; it carries tornado_movement_speed_+%_final -50, so it moves: whether it follows the boss is
-#     UNVERIFIED (MECHD21's one_rule.md: "a placed Tornado: UNVERIFIED whether it moves"): the lower reading (it stays)
-#     the headline, a row "it follows the boss" x1;
+#     not stated in its text (MECHD21's one_rule.md asked): the reading that it doesn't follow is the headline (checked,
+#     MECHD23: ActiveSkills tornado "Create a storm that sucks in enemies" names no chase, while archon_of_chayula_tornado,
+#     the same family, says "chases down"; its stats hold movement speed / pull but no seek or homing stat (every Stats id
+#     holding tornado, game 26650308); MEDIUM, the server path not in the files), a row "it follows the boss" x1;
 #   - Thunderstorm (radius 23, 12000 ms, Limit 1 as conditions' LINGERING_HITS): "Conjure a thunderstorm ... in an area";
 #   - Solar Orb (radius 25, 10000 ms, solar_orb_base_maximum_number_of_orbs 1): "Create a fiery Orb that periodically
 #     releases fiery pulses";

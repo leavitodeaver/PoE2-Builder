@@ -70,7 +70,9 @@ def test_hit_rates_read_the_prevented_damage_and_the_bosss_power(engine):
     rates = hook.hit_rates("Spark", {})
     more = build.call("stats", fields=["PhysicalEnemyDamage", "PhysicalDamageReduction"])
     assert more["PhysicalDamageReduction"] > 0 and rates["landed"] > 0
-    assert 0 < rates["prevented"] <= more["PhysicalEnemyDamage"] * more["PhysicalDamageReduction"] / 100 * rates["landed"]
+    # (MECHD23: Deflection's share counts as prevented too, so the bound is the whole Physical hit)
+    assert 0 < rates["prevented"] <= more["PhysicalEnemyDamage"] * rates["landed"]
     assert rates["power"] == 20  # a Unique boss, no Power lines
     hook.life_mana_income(build.call("activeSkills")["skills"], "Spark")
-    assert build.recovery_sources["LifePreventedRecoup"] == pytest.approx(0.1 * rates["prevented"], rel=1e-3)
+    assert build.recovery_sources["LifePreventedRecoup"] == pytest.approx(  # (MECHD23: x the Life Recovery rate)
+        0.1 * rates["prevented"] * rates["recoup_mods"]["Life"], rel=1e-3)
