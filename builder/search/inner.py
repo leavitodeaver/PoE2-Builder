@@ -35,7 +35,7 @@ from builder.search.conditions import (
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
-from builder.search import complements
+from builder.search import complements, import10
 from builder.search.gems import META_LABEL, Gems
 from builder.search.jewels import Jewels
 from builder.search import jewels as jewels_module  # (JEWEL10: the last task's jewel round)
@@ -705,6 +705,7 @@ class Search:
         self.put_back: list[str] = []  # (SEARCHD3) required items / mechanics a round took out and ensure_required_items put back
         self.mechanic_notes: dict[str, str] = {}  # (SEARCHD3) required mechanic -> the gem chosen to carry it
         self.seed_notes: list[str] = []  # what setup_seed took out of the PoB code, and why
+        self.radius_lost: list[dict] = []  # (R10 REL1) the code's passives the 1.0 load dropped (import10.radius_losses)
         self.kicks = 0
         self.kicks_kept = 0
         self.escalations = 0
@@ -1007,7 +1008,11 @@ class Search:
         build, sk, ctx = self.build, self.skeleton, self.ctx
         build.phase = "seed"
         filters = ctx.compiled.filters
-        build.call("loadXml", xml=codes.decode(ctx.request.seed_code))
+        seed_xml = codes.decode(ctx.request.seed_code)
+        build.call("loadXml", xml=seed_xml)
+        # (R10 REL1; 1.0.0 line 1514) what the 1.0 load dropped from a 0.5 code: the 30% smaller jewel radius's passives
+        self.radius_lost = import10.radius_losses(build, seed_xml)
+        self.seed_notes.extend(import10.radius_notes(self.radius_lost))
         # The code's configuration isn't trusted: a new build's, then the resolver turns on what
         # the build sustains (the code's quest choices stay, choose_quests revisits them)
         build.call("resetConfig", **boss_config(ctx.request))
@@ -5350,6 +5355,8 @@ def optimize_task(engine: Any, report: Any, payload: dict, skeleton: dict, secon
     summary["wall"] = round(time.perf_counter() - wall, 2)
     summary["ran"] = [round(time.time() - summary["wall"], 2), round(time.time(), 2)]  # when, across processes
     summary["left_out"] = round(clock.paused() - left_out, 2)
+    if getattr(search, "radius_lost", None):  # (R10 REL1: the code's passives the 1.0 load dropped, 1.0.0 line 1514)
+        summary["radius_lost"] = search.radius_lost
     if start is not None:
         objective = search.build.objective
         summary["seed_start"] = {"dps": objective.dps(start["stats"]), "value": objective.value(start["stats"]),

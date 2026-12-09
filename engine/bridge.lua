@@ -12103,3 +12103,57 @@ BRIDGE_UNRAVELLING_OPTION = 1
 			lines = sh and sh.unr.sd or { }, count = #OPTIONS }
 	end
 end)()
+
+-- (R10 REL1, the manager 9 Dec 08:02, TREE1's turn 6; 1.0.0 line 1514) An imported 0.5 build under the 1.0 rules: the
+-- passives its code allocated (args.ids) that PoB no longer holds after the load, each with the radius jewel that held it
+-- at the 0.5 radius and not at the 1.0 one. PoB prunes an allocated passive it can't connect to the start unless an
+-- Intuitive Leap-like jewel's or a From Nothing keystone's radius covers it (PassiveSpec BuildAllDependsAndPaths
+-- 1953-2005), so the 30% smaller radius (TREE1's block above: BRIDGE_RADIUS_SCALE) drops such passives at load. `jewel`
+-- is nil for a passive dropped for another reason (e.g. an ascendancy passive 1.0 removed).
+function bridge.radiusDropped(args)
+	local spec = build.spec
+	local scale = BRIDGE_RADIUS_SCALE or 1
+	local holders = { }
+	for socketId, itemId in pairs(spec.jewels or { }) do
+		local socket = spec.nodes[socketId]
+		local item = itemId and itemId ~= 0 and build.itemsTab.items[itemId]
+		local jd = item and item.jewelData
+		local info = item and item.jewelRadiusIndex and data.jewelRadius and data.jewelRadius[item.jewelRadiusIndex]
+		if socket and socket.alloc and jd and info then
+			if jd.intuitiveLeapLike then
+				holders[#holders + 1] = { centre = socket, item = item, info = info }
+			end
+			for keyName in pairs(jd.fromNothingKeystones or { }) do
+				for _, node in pairs(spec.nodes) do
+					if node.type == "Keystone" and node.name and node.name:lower() == keyName then
+						holders[#holders + 1] = { centre = node, item = item, info = info }
+					end
+				end
+			end
+		end
+	end
+	local out = { }
+	for _, id in ipairs(args.ids or { }) do
+		local node = spec.nodes[id]
+		if node and not spec.allocNodes[id] then
+			local row = { id = id, name = node.dn or node.name, type = node.type }
+			for _, h in ipairs(holders) do
+				if node.x and h.centre.x then
+					local dx, dy = node.x - h.centre.x, node.y - h.centre.y
+					local d2 = dx * dx + dy * dy
+					local s2 = scale * scale
+					local inOld = d2 <= h.info.outerSquared / s2 and h.info.innerSquared / s2 <= d2
+					local inNow = d2 <= h.info.outerSquared and h.info.innerSquared <= d2
+					if inOld and not inNow then
+						row.jewel = h.item.title or h.item.name
+						row.centre = h.centre.dn or h.centre.name
+						break
+					end
+				end
+			end
+			out[#out + 1] = row
+		end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return { dropped = out, scale = scale }
+end
