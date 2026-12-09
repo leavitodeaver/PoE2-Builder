@@ -20890,10 +20890,14 @@ class Assumptions:
         """conditions.jagged_ground from the build: the main skill's speed, Endurance Charges gained per second (the build's
         own sources, conditions._charge_rate), its Aftershock chance and the Rage it holds."""
         main_gems = {g["name"] for g in (main_group or {}).get("gems") or [] if g.get("enabled", True)}
-        texts = [line["text"] for line in self.build.call("sourceLines")["lines"]]
-        if not main or not ({"Earthquake", "Stampede", "Furious Slam"} & {main} or set(conditions_mod.JAGGED_SUPPORT_NAMES) & main_gems
-                            or any(conditions_mod.JAGGED_SLAM_LINE.search(t) for t in texts)):  # (1.0.0 line 1501)
+        if not main:
             return 0.0, "no source of Jagged Ground on the main skill"
+        if not ({"Earthquake", "Stampede", "Furious Slam"} & {main} or set(conditions_mod.JAGGED_SUPPORT_NAMES) & main_gems):
+            # (R10 MECH146, 1.0.0 line 1501: a hammer's "chance for Slam Skills to create Jagged Ground" line; the lines
+            # read only for a Slam with no named source)
+            if "Slam" not in main_types or not any(conditions_mod.JAGGED_SLAM_LINE.search(line["text"])
+                                                   for line in self.build.call("sourceLines")["lines"]):
+                return 0.0, "no source of Jagged Ground on the main skill"
         stats = {**self.build.call("stats", fields=models.MODEL_FIELDS + ["enemySkillTime", "EvadeChance",
                                                                           "EffectiveBlockChance"]),
                  "_main_types": main_types}

@@ -141,9 +141,10 @@ def test_radiant_griefs_presence_ignite_keeps_the_boss_ignited_inside_your_prese
     assert c.ailment_uptime(consumed, "Ignite") == pytest.approx(last / (last + models.CONSUME_IMMUNE))
 
 
-def test_bleed_consumers_are_read_by_their_text_and_stats():
+def test_bleed_consumers_are_read_by_their_text_and_stats(monkeypatch):
     """MECH75: Blood Hunt (by type) and the Haemocrystals support (consume_bleed_to_create_X_haemocrystals) consume
     Bleeding; the Heralds that explode on a kill name no Consume."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: the 0.5 Haemocrystals Bleed consume; tests/test_mech146.py the 1.0, 1.0.0 line 1261)
     hunt = ("Lunge at a target and skewers them. Hitting an enemy that has suffered Blood Loss will cause a blood explosion "
             "and also Consume Bleeding. This skill cannot be Ancestrally Boosted.")
     haemo = ("Supports Attack Skills you use yourself which can cause Damaging Hits. Supported Skills Consume Bleeding on "

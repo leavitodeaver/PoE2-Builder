@@ -67,6 +67,12 @@ class RulesTable(dict):
     def get(self, key, default=None):
         return self[key] if key in self else default
 
+    def items(self):
+        return [(k, self[k]) for k in self.keys()]
+
+    def values(self):
+        return [self[k] for k in self.keys()]
+
 
 AILMENT_DURATION = RulesTable({"Ignite": 4.0, "Bleed": 5.0, "Poison": 2.0, "Shock": 8.0}, AILMENT_DURATION_10)
 AILMENT_DURATION_BASE_STAT = {"Ignite": "IgniteDurationBase", "Bleed": "BleedDurationBase", "Poison": "PoisonDurationBase"}
@@ -8978,7 +8984,7 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
 # the boss's own Shock: MEDIUM. The rest scale by Charges, Incision, Heat, flasks or corpses, or are Bleed / Poison stats,
 # not modelled here). Consumed, the ailment ends on the main skill's next hit and the boss is immune to it for 1 s
 # (models.CONSUME_IMMUNE): the boss carries it last / (last + 1 s + the wait to reapply it).
-CONSUME_STATS = {
+CONSUME_STATS_05 = {
     "Freeze": ("consume_enemy_freeze_to_trigger_morrigan_ward",
                "active_skill_consume_enemy_freeze_to_gain_damage_against_non_unique_+%_final",
                "consume_ignite_freeze_shock_on_hit_to_trigger_elemental_discharge", "base_consume_enemy_freeze_on_hit",
@@ -9027,6 +9033,10 @@ CONSUME_STATS = {
     # Loss", 0 against a lone boss) and its description names no Consume, so it isn't a candidate (CONSUME_TEXT).
     "Bleed": ("consume_bleed_to_create_X_haemocrystals",),
 }
+# 1.0 (R10 MECH146, 1.0.0 line 1261, OVER under 0.5's data): "Haemocrystals: No longer causes Supported Skills to consume
+# Bleeding, and Triggers the Skill which creates the crystals when hitting a bleeding enemy instead": no Bleed consumer
+# by stat under 1.0 (Blood Hunt's, by type, stays). The crystals' own damage stays uncounted (an UNDERCOUNT, as before).
+CONSUME_STATS = RulesTable(CONSUME_STATS_05, {"Bleed": ()})
 CONSUME_TEXT = re.compile(r"\bconsum\w*\b[^.]*\b(?:freez|frozen|shock|ignit|chill|elemental ailment|bleed)|"
                           r"\b(?:chill|freeze|shock|ignite|bleeding)\b[^.]*\bconsumed\b", re.I)  # (Icestorm: "... Freeze ... are Consumed")
 # Skills that consume an ailment by their skill types alone, no CONSUME_STATS stat (Snap, Elemental Sundering, Snipe,

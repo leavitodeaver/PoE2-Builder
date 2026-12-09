@@ -416,3 +416,14 @@ def test_mark_for_death_under_1_0_raises_every_break_on_the_marked_boss(monkeypa
     marked = {**stats, "_mark_break_taken": (40.0, 0.5, "test")}
     _, how = c._armour_broken(lines, marked)
     assert marked["_break_rate_all"] == pytest.approx(plain["_break_rate_all"] * 1.2) and "x1.200" in how
+
+
+def test_haemocrystals_consumes_no_bleeding_under_1_0(monkeypatch):
+    """1.0.0 line 1261: Haemocrystals no longer consumes Bleeding."""
+    from builder.search import conditions as c
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert c.CONSUME_STATS["Bleed"] == () and dict(c.CONSUME_STATS.items())["Bleed"] == ()
+    assert "consume_bleed_to_create_X_haemocrystals" not in [s for ids in c.CONSUME_STATS.values() for s in ids]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert c.CONSUME_STATS["Bleed"] == ("consume_bleed_to_create_X_haemocrystals",)
