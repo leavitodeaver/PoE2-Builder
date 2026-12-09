@@ -3264,6 +3264,14 @@ def test_impale_counts_the_main_skills_own_extractions(engine):
     build.call("equip", slot="Ring 1", raw=ring, fields=[])
     row = build.call("stats", fields=models.IMPALE_FIELDS)
     print("PROBE impale row", row)
+    from builder import rules10
+    if rules10.on():
+        # (R10 MECHBB1, 1.0.0 line 565: a hit that can Impale can't Extract: the ring's Boneshatter Extracts nothing of
+        # its own; the 0.5 path below runs with POE2_RULES=0.5)
+        assert row["LedgerImpaleChance"] == pytest.approx(100) and row["LedgerImpaleExtract"] == 0
+        own, other, mods, notes = amod.impale(build, models.Skill.of({"name": "Boneshatter"}), [])
+        assert own == 0 and "can't Extract" in notes[0]["basis"]
+        return
     assert row["LedgerImpaleChance"] == pytest.approx(100) and row["LedgerImpaleExtract"] == pytest.approx(1)
     assert row["LedgerImpaleEffect"] == pytest.approx(1) and row["LedgerImpaleCount"] == pytest.approx(1)
     skill = models.Skill.of({"name": "Boneshatter"})

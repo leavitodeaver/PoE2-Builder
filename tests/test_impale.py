@@ -6,6 +6,12 @@ import pytest
 from builder.search import models
 
 
+@pytest.fixture(autouse=True)
+def _rules05(monkeypatch):
+    """These pin 0.5's Impale (an Impaling hit Extracts); 1.0's (1.0.0 line 565) is in tests/test_r10_mechbb1.py."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
 def _row(chance=100.0, crit_chance=None, critc=0.0, effect=1.0, count=1.0, extract=1.0, hit=1000.0, crit=2000.0,
          hits=2.0, speed=2.0):
     return {"LedgerImpaleChance": chance, "LedgerImpaleChanceCrit": chance if crit_chance is None else crit_chance,

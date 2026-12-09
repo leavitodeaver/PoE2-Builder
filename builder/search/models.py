@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from builder import wording10
 from builder import rules10
 from builder import rules10
+from builder import rules10
 from builder.ledger import model_entry
 from builder.search import boss_hits, bosses
 
@@ -24786,6 +24787,11 @@ def blood_hunt_model(pct: float, bleed_dps: float, bleed_scale: float, phys_hit_
 # (--history "Impale", newest wins): 0.2.0 made it a general mechanic (30%); 0.2.0g "Impale inflicted on players now
 # lasts 4 seconds ... Impale inflicted on non-players is not affected" (they never expire on the boss); 0.5.0 His Vile
 # Intrusion 100% increased Impale Magnitude, 2 Impales at gem level 20, 3 at 25.
+# 1.0 (1.0.0 line 563): the default limit is 20 Impales (previously 60). No number here reads the limit (checked: grep
+# -i "impale" with limit / maximum / stack / 60 / 20 over builder/ and engine/bridge.lua: the 60 only in the quote above;
+# PoB's ImpaleMaximumStacks 60 is unused by PoB-PoE2, which forces ImpaleChance 0): the steady state takes min(inflow,
+# Extractions), and a stack builds only where the inflow exceeds the Extractions, whose excess is never taken anyway
+# (the strongest-first pick keeps far fewer than 20 strong ones in practice: UNVERIFIED, a small OVERCOUNT at most).
 # The bridge publishes the main skill's numbers on every calculation (bridge.setImpale's Ledger fields; the gem stats
 # PoB doesn't map are read there) and DERIVED.impale works the main skill's own Impales out per what-if; impale_model
 # below is the same sum for the resolve. Per hit: min(Impales inflicted a hit, the hit's Extracting share) Impales of
@@ -24846,8 +24852,36 @@ def impale_parts(row: dict) -> dict:
               / p if p > 0 else 0.0)
     count = number(row.get("LedgerImpaleCount"))
     return {"hits": hits, "inflict": p * count, "chance": p, "count": count,
-            "extract": number(row.get("LedgerImpaleExtract")),
+            "extract": impale_extract_share(number(row.get("LedgerImpaleExtract")), pn, pc, c),
             "magnitude": IMPALE_STORED * number(row.get("LedgerImpaleEffect")) * stored}
+
+
+def impale_extract_share(extract: float, chance: float, crit_chance: float, crit: float) -> float:
+    """The share of a skill's hits that Extract Impale. 1.0 (R10 MECHBB1; 1.0.0 line 565, OVERCOUNT before: "Hits that
+    can inflict Impale are now always prevented from extracting Impale", and Dreadfist's "Critical Hits cannot Extract
+    Impale" is "now an automatic consequence of their Critical Hits inflict Impale modifier"): a non-critical hit with
+    any Impale `chance` (0-1) and a critical hit with any `crit_chance` can't Extract; `crit` the crit share. Read as
+    "can" = a chance above 0 (the lower reading; a per-roll reading would let the hits that didn't Impale Extract:
+    MEDIUM, RESEARCH asked). bridge.lua setImpale applies the same cap, so this is idempotent on its field; 0.5: as the
+    bridge gave it."""
+    if not rules10.on():
+        return extract
+    allowed = (0.0 if chance > 0 else 1 - crit) + (0.0 if crit_chance > 0 else crit)
+    return min(extract, allowed)
+
+
+# 1.0 (R10 MECHBB1; 1.0.0 line 564, an UNDERCOUNT before, a new mechanic): "Extracting Impale from a Poisoned target now
+# causes an explosion, dealing unscalable secondary Physical Damage equal to the Impale's stored damage to the target
+# and all other targets within 1.5 metres". On the lone boss each Extraction while it is Poisoned deals the stored damage
+# once more: x(1 + the boss's Poisoned share). "Unscalable": no modifier of the build; taken at the Impaling hit's own
+# mitigation as the Extraction is (MEDIUM). The Poisoned share: MECH-A's build.ailment_uptimes["Poisoned"] where
+# published (FOR MECH146), else conditions.ailment_uptime on the main skill's Poison (and the other groups' found by
+# evidence()); 0 with no Poison source (a note). 0.5: no explosion.
+def impale_explosion_factor(poisoned: float) -> float:
+    """x on Impale's Extracted damage for the 1.0 explosion on a Poisoned target (`poisoned` the boss's share)."""
+    if not rules10.on():
+        return 1.0
+    return 1.0 + min(max(poisoned, 0.0), 1.0)
 
 
 def impale_model(row: dict) -> tuple[float, str]:
@@ -24857,7 +24891,9 @@ def impale_model(row: dict) -> tuple[float, str]:
         return 0.0, ""
     if part["extract"] <= 0:
         gem = row.get("LedgerImpaleNoExtractGem")
-        why = f"its {gem} gem: 'cannot Extract Impale'" if gem else "not an Attack, or a gem with 'cannot Extract Impale'"
+        why = (f"its {gem} gem: 'cannot Extract Impale'" if gem
+               else "1.0: hits that can Impale can't Extract, or not an Attack" if rules10.on()
+               else "not an Attack, or a gem with 'cannot Extract Impale'")
         return 0.0, (f"the main skill Impales ({part['chance']:.0%} a hit) but can't Extract ({why}): its Impales "
                      "count only where an Attack beside it Extracts them")
     taken = min(part["inflict"], part["extract"])

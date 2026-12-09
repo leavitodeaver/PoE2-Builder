@@ -2952,8 +2952,17 @@ local function setImpale(env)
 			output.LedgerImpaleNoExtractGem = effect.grantedEffect.name  -- (which gem stops it, for the note)
 		end
 	end
-	if extract > 0 and mods:Flag(cfg, "LedgerImpaleNoCritExtract") then
-		extract = 1 - math.min(num(output.CritChance or (type(output.MainHand) == "table" and output.MainHand.CritChance)), 100) / 100
+	local critShare = math.min(num(output.CritChance or (type(output.MainHand) == "table" and output.MainHand.CritChance)), 100) / 100
+	if (os.getenv("POE2_RULES") or "1.0"):gsub("%s", "") ~= "0.5" then
+		-- (R10 MECHBB1, 1.0.0 line 565: "Hits that can inflict Impale are now always prevented from extracting Impale";
+		-- Dreadfist's "Critical Hits cannot Extract Impale" became "an automatic consequence" of its crit Impale line.
+		-- Read per hit kind: a non-critical hit with any Impale chance, a critical hit with any crit Impale chance, can't
+		-- Extract (the "can" = a chance above 0 reading, the lower one; a per-roll reading would let the hits that didn't
+		-- Impale Extract: MEDIUM, RESEARCH asked). models.impale_parts applies the same cap (idempotent).)
+		local allowed = (chance > 0 and 0 or (1 - critShare)) + (crit > 0 and 0 or critShare)
+		extract = math.min(extract, allowed)
+	elseif extract > 0 and mods:Flag(cfg, "LedgerImpaleNoCritExtract") then
+		extract = 1 - critShare
 	end
 	output.LedgerImpaleExtract = extract
 	if chance <= 0 and crit <= 0 then

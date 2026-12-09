@@ -26,6 +26,7 @@ import os
 import re
 
 from builder import renames10, rules10
+from builder import rules10
 from builder.ledger import conditions
 from builder.request.constraints import PRESSED_META, PRESSED_TOTEM, presses
 from builder import rules10
@@ -6095,6 +6096,12 @@ def impale(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[f
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         others.append((str(rate.get("name") or "another skill"), uses, rate))
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
+    poisoned, poisoned_how = impale_poisoned_share(build) if (own > 0 or other > 0) and rules10.on() else (0.0, "")
+    blast = models.impale_explosion_factor(poisoned)
+    if blast > 1.0:  # (R10 MECHBB1, 1.0.0 line 564: the Extraction's explosion on a Poisoned boss)
+        own, other = own * blast, other * blast
+        how = (how + "; " if how else "") + (f"1.0: each Extraction on a Poisoned boss explodes for the stored damage "
+                                              f"again (unscalable): x{blast:.2f} ({poisoned_how})")
     notes = []
     if how or other_how:
         notes.append({"label": "Impale: Extracted by Attack hits (PoB counts none)*",
@@ -6102,8 +6109,28 @@ def impale(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[f
                       "basis": "; ".join(part for part in (how, other_how) if part),
                       "confidence": "MEDIUM"})
     if own > 0:
-        mods.append(models.derived("AddedImpale", "impale", own * 100, base=models.IMPALE_STORED))
+        mods.append(models.derived("AddedImpale", "impale", own * 100, base=models.IMPALE_STORED * blast))
     return own, other, mods, notes
+
+
+def impale_poisoned_share(build: Build) -> tuple[float, str]:
+    """(the boss's Poisoned share, how) for Impale's 1.0 explosion (models.impale_explosion_factor's note): MECH-A's
+    build.ailment_uptimes["Poisoned"] where published, else conditions.ailment_uptime on the main skill's Poison with
+    the other groups' (build.ailment_others) at the main skill's share of the fight; 0 with no Poison source."""
+    published = (getattr(build, "ailment_uptimes", None) or {}).get("Poisoned")
+    if published is not None:
+        value = published[0] if isinstance(published, (tuple, list)) else published
+        return models.number(value), "the resolver's Poisoned share"
+    stats = build.call("stats", fields=["Speed", "HitChance", "PoisonChancePerHit", "PoisonDuration"])
+    group = build.main_group() if callable(getattr(build, "main_group", None)) else None
+    if group and group.get("skills"):
+        name = group["skills"][min(group.get("mainActiveSkill") or 1, len(group["skills"])) - 1]["name"]
+        stats = with_main_share(build, stats, SimpleNamespace(name=name))
+    if others := getattr(build, "ailment_others", None):
+        stats = {**stats, "_ailment_others": others}
+    up = ailment_uptime(stats, "Poison")
+    return up, (f"the boss Poisoned {up:.0%} of the fight (the main skill's Poison chance and the other groups')" if up > 0
+                else "no Poison on the boss: no explosion")
 
 
 def sacrifice_life(build: Build, found: list[models.Skill], main: models.Skill | None,
