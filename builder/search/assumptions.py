@@ -9837,6 +9837,13 @@ class Assumptions:
                                                       models.main_area_stay(stats) if main is not None
                                                       and main.name in models.MOVE_SLOWS else None, line_texts)
             hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
+        if main is not None:  # (MECHD20, A62-15 / R97-1: a melee main out of reach after the boss's away moves)
+            from builder.search import bosses as mc_bosses
+
+            mc_types = set(skill_types_of(build.ctx, main.name))
+            mc_mods, mc_notes = models.melee_catch_up(main, mc_types, stats, [e["text"] for e in source_lines],
+                                                      mc_bosses.held_boss(build), forbidden)
+            hand_mods, hand_notes = hand_mods + mc_mods, hand_notes + mc_notes
         catalysing_groups: set[int] = set()
         if any(s.name == models.CATALYSING_DISCHARGE and s.group is not None for s in found):
             # (GEM51: models.catalysing_discharge_model; the bridge gives it damage, so every copy gets a rate)
