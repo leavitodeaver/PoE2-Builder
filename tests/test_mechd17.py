@@ -28,8 +28,16 @@ def test_mana_drain_leeches_its_amount_over_its_stretched_leech_one_at_a_time():
     duration = 1 / 0.3
     assert entry["pool"] == "Mana" and entry["kind"] == "leech"
     assert entry["uptime"] == pytest.approx(0.2 * duration)
-    assert entry["per_second"] * entry["uptime"] == pytest.approx(408 * 0.5 * 0.2)  # the resisted amount a use
-    assert "UNVERIFIED" in how and "row unresisted" in how
+    # (MECHD25) the whole amount a use: Mana Drain deals no damage, so no Hit's Leech resistance; resisted the row
+    assert entry["per_second"] * entry["uptime"] == pytest.approx(408 * 0.2)
+    assert "deals no damage" in how and "50% resisted" in how
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(models, "MANA_DRAIN_RESISTED", True)
+    try:
+        old = models.mana_drain_income(408, -70, 0.2, "0.2 presses", 0.5)[0]
+        assert old["per_second"] * old["uptime"] == pytest.approx(408 * 0.5 * 0.2)  # the old resisted headline
+    finally:
+        monkey.undo()
     fast = models.mana_drain_income(408, -70, 2.0, "2 presses", 0.0)[0]
     assert fast["uptime"] == 1.0 and fast["per_second"] == pytest.approx(408 * 0.3)  # one Leech at a time: capped
 
@@ -91,8 +99,8 @@ def test_assumptions_puts_mana_drain_into_extra_income_and_keeps_other_lanes_ent
     me = _me(build)
     got = Assumptions.mechd_extra_income(me, "Fireball")
     assert got[0] is other and len(got) == 2
-    resist = recovery.leech_resistance(82)
-    assert got[1]["per_second"] * got[1]["uptime"] == pytest.approx(408 * (1 - resist) * 0.25)
+    assert recovery.leech_resistance(82) > 0  # (MECHD25: not applied to Mana Drain, which deals no Hit)
+    assert got[1]["per_second"] * got[1]["uptime"] == pytest.approx(408 * 0.25)
     Assumptions.mechd_extra_income(me, "Fireball")  # a second settle replaces its own entry
     assert len(build.extra_income) == 2
     unpressed = _DrainBuild([skill], [{"name": models.MANA_DRAIN}], {})

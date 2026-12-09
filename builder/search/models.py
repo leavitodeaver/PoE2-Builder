@@ -5451,7 +5451,11 @@ def cadence_rate(fed: float, every: float, no_gain: bool) -> float:
 # act_int.lua for Elemental Invocation, Spellslinger, Barrier Invocation and Reaper's Invocation, from the game files'
 # levels; patch 0.4.0: "Invocation skills now have 0.2 second cooldowns"; cooldown recovery shortens it). How often it's pressed is a play choice: the search's chosen rate
 # (press_choices) when it set one, else on its cooldown (a player who takes it plays to feed it; MEDIUM: that's 5 presses
-# a second at the base cooldown). An instant press is taken to cost the main skill no time (UNVERIFIED, as before).
+# a second at the base cooldown). A press is taken to cost the main skill no time (MEDIUM; checked, MECHD25: all five
+# Invocations' GrantedEffects have CastTime 0 and no Animation, as the toggled Heralds / Purities, where every Command
+# has both; no Instant skill type on them (ActiveSkills), but the game's Instant types also sit on skills with a cast
+# time, so the type doesn't decide it; poe2db's four Invocation pages list a 0.20 s cooldown and no cast time; no
+# patch note names one. Open: whether the press interrupts a channel or a cast in progress, in no file).
 # Triggers per second = min(the rate the build's Energy gain feeds, presses per second x rounds per press). With no
 # cooldown and no chosen rate, nothing caps it (the old reading: pressed before the store fills; UNVERIFIED).
 def invocation_release(meta: Skill, x: dict, cost: float, store: float,
@@ -17339,7 +17343,12 @@ def frozen_locus_model(main: Skill | None, scored: str | None, sets: list[dict],
 # Rod ("The arrow remains in the ground", 20 s, limit 10: HIGH; one arrow a use, base_number_of_projectiles absent) and
 # Shockchain Arrow ("After the final Chain, the arrow lodges into the ground as a Lightning Rod": MEDIUM, one a use);
 # Stormcaller Arrow (embeds 1.5 s, then a bolt destroys it) and Stormblast Bolts (3 bolts a shot; a crossbow, so a weapon
-# swap) MEDIUM-LOW: a row, not counted in the headline; Storm Lance (a spear, LOW that it counts) and Lightning Arrow (leaves nothing) not counted (R30-2 (c), by ActiveSkills descriptions; UNVERIFIED beyond them). Each explosion destroys one
+# swap) MEDIUM-LOW: a row, not counted in the headline; Storm Lance (a spear, LOW that it counts) and Lightning Arrow (leaves nothing) not counted (R30-2 (c), by ActiveSkills descriptions; checked, MECHD25: every ActiveSkills description holding
+# linger / remains in the ground / lodge / embed / sticks / Lightning Rod, by its Lightning and Attack types: the six
+# above, plus Storm Rain ('The arrow sticks in the ground'), which has no GrantedEffect, is HideOnWebsite and isn't in
+# PoB (no live skill), and Siege Cascade / Explosive Spear / Ensnaring / Phantasmal Arrow, which aren't Lightning; the
+# 13 Stats ids holding lightning_rod / lingering / lodge / embed set rod limits, chains and bursts, none makes a rod
+# from another source; poe2db Magnetic_Salvo names no source either (R30-2)). Each explosion destroys one
 # arrow, so explosions a second = min(Salvo's missiles a second, the arrows made a second); the share of missiles that
 # explode e = min(1, arrows / (uses x missiles)), missiles PoB's ProjectileCount (8 when absent). DPS = Impact x (1 - e) +
 # Explosion x e (the missile explodes instead of its plain impact). MECHB38 (the manager's brief, from GEM20's own
@@ -18583,7 +18592,10 @@ def profane_decay_1_0(best: float, counted: float, note: dict) -> tuple[float, l
 # CorruptedBlood), so the stacks are cry_stacks' with 5 a warcry (each new stack refreshing all, R26-15's MEDIUM-LOW rule,
 # the climb over the fight counted; each its own 5 s timer the "without it" row), the cap shared with Corrupted Cry's
 # stacks (theirs first: the lower reading; the shared cap RESEARCH35 R35-21, MEDIUM-HIGH: KeywordPopups CorruptedBlood "Up to
-# 10 ... on each target", one corrupted_blood debuff; what happens at the cap UNVERIFIED, refresh-all kept MEDIUM-LOW). An added source, PoB's one-stack Corrupted Blood x the stacks, less the one
+# 10 ... on each target", one corrupted_blood debuff; what happens at the cap: refresh-all kept MEDIUM-LOW, R26-15's
+# wiki + PoE1 rule; checked, MECHD25: KeywordPopups CorruptedBlood, the 29 Stats ids holding corrupted_blood (no refresh
+# or own-timer stat; Anaemia's raised cap is read: anaemia_cap), BuffDefinitions not in the export: open for an
+# in-game test, as GEM15's note above says). An added source, PoB's one-stack Corrupted Blood x the stacks, less the one
 # stack PoB counts itself where the score reads it (the group in Full DPS and the objective reading Full DPS: probe
 # POE2T3565, with the objective on main DPS a Full DPS group's damage isn't scored). PoB's "Best Corr. Blood" counts one
 # source, so where another Corrupted Blood beats Twisted Pact's one stack PoB counts that one instead and the stack taken
@@ -20327,7 +20339,9 @@ def added_total(mods: list[dict]) -> float:
 # clouds a second x a cloud's life) for the build's Gas Arrow / Gas Grenade (main, or pressed at the search's rate;
 # the best one). (GEM48, R67-1) a cloud's Poisons cover 2 s x its applications, not its life: c = min(1, clouds a second x
 # cloud_cover(its life)), 8.0 s for a 7.02 s cloud (x1.14 where c < 1), 4.0 s for a base 4 s one (no change). Headline: one Poison on the plant (R63-2: "only 1 stack", Dec 2024, hedged); rows: up to the build's
-# Poison limit, scaled again by the vines' own modifiers (UNVERIFIED); poison_vine_arrow_visual_max_poison is no cap
+# Poison limit, scaled again by the vines' own modifiers (open, rows only: no stat or text on the Vines set says whether
+# the stored share takes the vines' modifiers again; MECHD25 read vine_arrow/statset_1.csd and the Vine Arrow stat ids;
+# the headline doesn't use it); poison_vine_arrow_visual_max_poison is no cap
 # (GEM76: RESEARCH98 R98-7, MEDIUM: a visual scale only, no description, no other user, no cap in the gem text or patch
 # notes; before, the row named it as a cap). No cloud
 # source: 0, with a note (CLAUDE.md: no flat rate). Not read (named): other cloud sources (the Sniper's, Decompose,
@@ -23797,7 +23811,9 @@ VOLATILITY_SECONDS, VOLATILE_POWER_SECONDS, VOLATILITY_EVERY, VOLATILITY_CAP = 4
 # explode: (MECH92, R35-2, MEDIUM: the explosion is a Hit, so Armour and other Physical Damage Reduction reduce it; the
 # manager's ruling 22:40) the headline takes one hit of 100 x stacks after Armour (PoB's formula, armour / (armour +
 # 10 x hit), plus BasePhysicalDamageReduction, to the cap), the rows MECH91's unreduced cap and one hit per stack
-# (UNVERIFIED); Dream Fragments' "taken as Cold" part resisted, not armoured. Other gains not counted (an UNDERCOUNT,
+# (the row: KeywordPopups names ONE explosion "dealing 100 Physical Damage to you per Volatility"; checked, MECHD25: no
+# GrantedEffect for the explosion, and its Stats ids (is_volatility_damage, immune_to_volatility_damage, damage taken
+# from it, taken as Cold) name one damage event, none per stack); Dream Fragments' "taken as Cold" part resisted, not armoured. Other gains not counted (an UNDERCOUNT,
 # said): on minion death (MECH-B), Catharsis' spending (on Kill and the refresh
 # chance: MECH92, below). The Volatile Power support's "Volatility on Empowered use" has no league source (R35-8's side
 # finding, MEDIUM-HIGH: no engraving recipe, not in PoB's gem list, a 0.3.0 notes translation lists it removed):
@@ -24002,7 +24018,7 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
     rows = [(f"if a later explosion's Volatile Power replaces the earlier one's (R35-8's other reading)", play(cap, False))]
     if not immune:
         rows += [(f"the cap {caps[k]:g} with {k} (" + ("MECH91's, no Armour" if k == "unreduced" else
-                                                       "R35-2's UNVERIFIED reading") + ")", play(caps[k], True))
+                                                       "the row against R35-2's one hit") + ")", play(caps[k], True))
                  for k in ("unreduced", "a hit per stack") if caps[k] != cap]
     row_text = "".join(f"; row, {label}: " + (f"x{v:.3f} (attack {a:g} s, {e:.0f} explode)" if a > 0 else "not played")
                        for label, (v, a, e) in rows)
@@ -25134,7 +25150,10 @@ def thrashing_vines_model(skills: list[Skill], main: Skill | None, stats: dict,
 # (it can't be used: CLAUDE.md, no flat rate). A "DPS" MORE of u / PoB's rate (its hit part). Not counted (an
 # UNDERCOUNT, said): each explosion's Volatile Power (1% of Damage as Chaos per Volatility exploded, 10 s) and its 100
 # Physical damage a Volatility to you; volatility_model's stop-and-explode cycle, if it also plays, cuts the same uses
-# again (UNVERIFIED interplay, the lower reading). A side skill with Catharsis: not capped, said (its own rate unread).
+# again (the lower reading; a choice between two models, not a game fact no file could settle: MECHD25 found both run
+# on a Catharsis + Inner Turmoil build (assumptions 10484 / 10500) and the cycle is played only where it pays; with
+# Catharsis exploding Volatility each use the stop is likely not how it's played: an UNDERCOUNT lead, MECHD25's report).
+# A side skill with Catharsis: not capped, said (its own rate unread).
 CATHARSIS = "Catharsis"
 CATHARSIS_ENTRY = "model-mech140-catharsis"
 CATHARSIS_GATE = 20.0  # (skill_conditional_requires_X_volatility)
@@ -25696,7 +25715,9 @@ def blades_on_boss(radius: float) -> float:
 # The spaced chain (MECH104; RESEARCH54 R54-3, a likely UNDERCOUNT at a cooldown over the clone's 4 s): the old reading spent
 # the stored uses together (x1.5 with 3). A player can instead use it again just before the clone expires, drawing the
 # store down while it refills, so one chain runs ~11 uses at the base 5 s (x2.95): the same uses a second, a higher bonus.
-# A play strategy within the button cap (CLAUDE.md), MEDIUM-LOW. UNVERIFIED: that one stored use refills per cooldown, and
+# A play strategy within the button cap (CLAUDE.md), MEDIUM-LOW. Open: that one stored use refills per cooldown (MECHD25:
+# KeywordPopups' Cooldown Recovery / Cooldown entries define no refill rule; PoB shows StoredUses only and runs one use
+# a cooldown, CalcOffence 425 / 1838-1846, the same reading; no data settles it), and
 # what resets "consecutively" (no source defines it: reading A, the chain lasts while the last clone lives, is the
 # headline; reading B, while Kelari is summoned, x4, one player guide, and the bunched x1.5 are rows).
 DECEPTION_SPACING = 0.98  # of the clone's life between uses: "just before it expires" (R54-3's script)
@@ -27333,7 +27354,11 @@ def add_primed_stun(primed: tuple[float, str] | None, rate: float, how: str) -> 
 # Mana Leech the build's hits already recover (PoB's ManaLeechRate) while both run (the larger one recovers; which one
 # the game keeps is UNVERIFIED: the lower reading). The boss's Leech resistance (recovery.leech_resistance, KeywordPopups
 # ManaLeech "Monsters have Leech Resistance ... reducing how much you recover from Leech from Hits against them"):
-# whether a skill's flat Leech is a Hit's is UNVERIFIED: the resisted amount is the headline (lower), unresisted a row.
+# (MECHD25, an UNDERCOUNT before: the resisted amount was the headline) Mana Drain deals no damage, so its Leech is no
+# Hit's: unresisted is the headline (MEDIUM), resisted the row (checked: ActiveSkills mana_drain's types are Spell /
+# Totemable / Trappable / Mineable / UsableWhileMoving, no Damage type, where Fireball / Spark / Essence Drain carry it;
+# PoB's ManaDrainPlayer the same; KeywordPopups Hit "Any damage that isn't damage over time is Hit damage", and
+# ManaLeech's resistance reduces "Leech from Hits against them"; POE2_MANA_DRAIN_RESISTED=1: the old headline).
 # Uses: Assumptions.mana_drain_income (the group's use rate, conditions.skill_use_rate: no cooldown or duration on it,
 # so the rate the search chose as a play, else 0 with its note), into recovery's build.extra_income (MECHC94's
 # d6a1d674: read once it reaches main; until then the entry is carried and nothing moves).
@@ -27345,6 +27370,7 @@ def add_primed_stun(primed: tuple[float, str] | None, rate: float, how: str) -> 
 MANA_DRAIN = "Mana Drain"
 MANA_DRAIN_AMOUNT_STAT, MANA_DRAIN_RATE_STAT = "mana_drain_base_mana_leech_amount", "base_mana_leech_rate_+%"
 MANA_DRAIN_OWNER = "MECHD17 Mana Drain"  # (the extra_income entry's owner key: replaced every settle)
+MANA_DRAIN_RESISTED = os.environ.get("POE2_MANA_DRAIN_RESISTED", "0") == "1"  # (MECHD25: the old resisted headline)
 
 
 def mana_drain_income(amount: float, rate_inc: float, uses: float, uses_how: str, resist: float,
@@ -27354,14 +27380,17 @@ def mana_drain_income(amount: float, rate_inc: float, uses: float, uses_how: str
     if amount <= 0 or uses <= 0:
         return None, (f"{MANA_DRAIN}: no Mana Leech ({uses_how})" if amount > 0 else "")
     duration = 1.0 / max(1e-9, 1 + rate_inc / 100)
-    kept = amount * (1 - min(max(resist, 0.0), 1.0))
+    resisted = amount * (1 - min(max(resist, 0.0), 1.0))
+    kept = resisted if MANA_DRAIN_RESISTED else amount
     while_on = kept / duration
     extra = max(0.0, while_on - max(other_leech, 0.0))
     uptime = min(1.0, uses * duration)
     how = (f"{MANA_DRAIN} Leeches {amount:,.0f} Mana a use over {duration:.2f} s ({rate_inc:+g}% Leech rate), "
            f"{uses:.3f} uses a second ({uses_how}): running {uptime:.0%} of the fight, one Mana Leech at a time; "
-           f"{resist:.0%} taken off by the boss's Leech resistance (UNVERIFIED for a skill's flat Leech: the lower "
-           f"reading; row unresisted {amount / duration * uptime:,.1f}/s)"
+           + (f"{resist:.0%} taken off by the boss's Leech resistance (the old reading; row unresisted "
+              f"{amount / duration * uptime:,.1f}/s)" if MANA_DRAIN_RESISTED else
+              f"not cut by the boss's Leech resistance, which reduces Leech from Hits, and Mana Drain deals no damage "
+              f"(MEDIUM; row, {resist:.0%} resisted: {resisted / duration * uptime:,.1f}/s)")
            + (f"; less the {other_leech:,.1f}/s your hits already Leech while both run" if other_leech > 0 else ""))
     if extra <= 0:
         return None, how + ": adds nothing"
