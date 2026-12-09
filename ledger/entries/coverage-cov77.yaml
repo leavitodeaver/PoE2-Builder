@@ -159,3 +159,28 @@
             "ledger/entries/models-mechd19.yaml", "ledger/entries/models-beast11.yaml"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: model-cov77-corpse-keep-lines
+  title: "\"N% chance to not destroy Corpses when Consuming Corpses\" (Meat Recycling, the Corpses smalls, Enezun's Charge, its Exclusive mod) and Bitter Dead's alternate quality: GEM67's corpse_keep_factor"
+  kind: model
+  model: corpse_keep_factor
+  match: '^(?:(\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to not destroy|Don''t destroy) Corpses when Consuming Corpses$'
+  stats: ["base_chance_to_not_consume_corpse_%"]
+  skill: [Bitter Dead]
+  confidence: MEDIUM
+  notes: >-
+    A link to GEM67's model-gem67-corpse-keep, which already reads the line (models.CORPSE_KEEP_LINE, corpse_keep_chance:
+    Assumptions.models puts the build's lines' chance in stats[CORPSE_KEEP_STAT], and corpse_supply multiplies every
+    corpse user's supply by 1 / (1 - p), held to 99%) but had no `match`, so the audit kept the passive / unique / affix
+    rows open. Carriers (GEM67's check, game 26650308): PassiveSkills corpses7 / corpses8 / corpses10 (Meat Recycling 15,
+    the Corpses smalls 5 each), Mods UniqueChanceToNotConsumeCorpse1 25 (Enezun's Charge and its Exclusive row),
+    SupportCorpseConservationPlayer 25, the quality of Profane Ritual / Volatile Dead. COV77 adds Bitter Dead's
+    ALTERNATE quality (altQualityStats base_chance_to_not_consume_corpse_% 0.5 a point, 10% at 20: PoB other.lua;
+    Gemling Legionnaire's Advanced Thaumaturgy only): models.CORPSE_KEEP_SKILLS now lists it, so its levelStats (built
+    with PoB's altGemQuality(), 0 without the alternate quality) feed corpse_keep_support on its own uses. Moves
+    supply-limited corpse builds holding these lines (up, x1 / (1 - p)); a Gemling Bitter Dead with 20% quality: x1.11
+    on its own corpse uses.
+  sources: ["builder/search/models.py (CORPSE_KEEP_LINE, CORPSE_KEEP_SKILLS, corpse_keep_factor, corpse_keep_support)",
+            "ledger/entries/gems-gem67.yaml (model-gem67-corpse-keep)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (BitterDeadPlayer altQualityStats)"]
+  test_in_game: "Not needed (the text is plain)."
+  status: proposed

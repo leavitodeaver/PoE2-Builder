@@ -3398,7 +3398,10 @@ CORPSE_KEEP_ALL = re.compile(r"^Don't destroy Corpses when Consuming Corpses$", 
 CORPSE_KEEP_SUPPORT = "base_chance_to_not_consume_corpse_%"
 # (the same stat as a QUALITY stat, 0.5 a point, 10% at 20: GrantedEffectQualityStats 53 / 146, game 26650308; PoB
 # act_int.lua qualityStats of ProfaneRitualPlayer and VolatileDeadPlayer; read from their level stats, gem_stat_skills)
-CORPSE_KEEP_SKILLS = ("Profane Ritual", "Volatile Dead")
+# (COV77) and Bitter Dead's ALTERNATE quality (altQualityStats base_chance_to_not_consume_corpse_% 0.5 a point: PoB
+# other.lua; Gemling Legionnaire's Advanced Thaumaturgy only): the bridge's levelStats build each set with PoB's
+# altGemQuality(), so its level stats hold it exactly when the alternate quality is on, 0 otherwise
+CORPSE_KEEP_SKILLS = ("Profane Ritual", "Volatile Dead", "Bitter Dead")
 CORPSE_KEEP_MAX = 99.0
 
 

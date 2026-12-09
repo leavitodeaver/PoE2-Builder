@@ -96,3 +96,22 @@ def test_beast_object_mods_named_are_modelled():
         assert mod in text and mod in models.BEAST_OBJECT_READERS
     for mod in (models.MAGMA_BARRIER_MOD, models.FINAL_GASP_MOD, models.KURGAL_MOD):
         assert mod in text
+
+
+@pytest.mark.parametrize("line", ["15% chance to not destroy Corpses when Consuming Corpses",
+                                  "25% chance to not destroy Corpses when Consuming Corpses",
+                                  "Don't destroy Corpses when Consuming Corpses"])
+def test_corpse_keep_lines_link_to_gem67s_model(line):
+    from builder.ledger import model_entry
+
+    entry = model_entry(line)
+    assert entry is not None and entry.id == "model-cov77-corpse-keep-lines"
+    assert models.corpse_keep_chance([line]) > 0
+
+
+def test_bitter_dead_alternate_quality_keeps_corpses():
+    assert "Bitter Dead" in models.CORPSE_KEEP_SKILLS and "Bitter Dead" in models.gem_stat_skills()
+    dead = models.Skill("Bitter Dead", spell=True)
+    dead.level_stats = {models.CORPSE_KEEP_SUPPORT: 10}
+    assert models.corpse_keep_support({}, dead) == pytest.approx(1 / 0.9)
+    assert _covered("base_chance_to_not_consume_corpse_%", "Bitter Dead")[0] == "model"
