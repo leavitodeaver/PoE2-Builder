@@ -1044,11 +1044,12 @@ class Run:
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "
                                  f"one ({len(reasons)} requirement{'s' if len(reasons) > 1 else ''} not met, listed below). The cheapest "
                                  "relaxations say what to change; more search time can also help.")
+        unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({
             "feasible": not reasons,
             "reasons": reasons,
-            "relaxations": relaxations(failing),
+            "relaxations": relaxations(failing, unfinished_rows),
             "skeleton": final["skeleton"], "label": final["label"],
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
@@ -1074,7 +1075,7 @@ class Run:
             "open_sockets": final.get("open_sockets") or [],  # (SEARCH34: Gems.open_sockets)
             "why_items": final.get("why_items") or {},  # (SEARCHC1: Gear.why_items, the per-slot "why this item")
             "final_regrow": final.get("final_regrow") or [],  # (SEARCH35: Tree.final_regrow's tries, what it kept)
-            "unfinished": self.unfinished_rows(final),  # (SEARCHD1: the "Not finished" section, unfinished.py)
+            "unfinished": unfinished_rows,  # (SEARCHD1: the "Not finished" section, unfinished.py)
             "floor": getattr(self, "floor_check", None),  # (SEARCHD1: a Continue / focus run against its seed)
         })
         result["shopping"] = shopping_list(result, self.ctx.data, self.report_prices(), TradeClient().stats(offline=True),
@@ -1321,16 +1322,23 @@ def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict
     return out
 
 
-def relaxations(failing: list[dict]) -> list[str]:
-    """The smallest change to the request that the delivered build would satisfy."""
+def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) -> list[str]:
+    """The smallest change to the request that the delivered build would satisfy.
+
+    (COV80 build test bt2, 09 Dec: the old text said rare gear "arrives in Phase 3", stale since rares joined the search;
+    a run whose gear round the deadline cut kept filler items in the slots after the cut, so its "most found" is a
+    time limit, not the best the request allows: the hint says so when an unfinished row is a gear step.)"""
+    gear_cut = any(str(row.get("step") or "").lower().startswith("gear") for row in unfinished_rows or [])
+    more = ("; the gear round didn't finish (see Not finished), so Continue or a longer search can raise it"
+            if gear_cut else "")
     hints = []
     for check in failing:
         label, delivered = check["label"], check["delivered"]
         if label == "DPS gate":
-            hints.append(f"lower the DPS gate to {delivered} (rares arrive in Phase 3)")
+            hints.append(f"lower the DPS gate to {delivered}{more}")
         elif check["requested"].startswith("≥"):
-            hints.append(f"lower the {label.lower()} floor to {delivered}, the most found while meeting the other "
-                         "requirements with uniques and passives (rare gear, Phase 3, can add more)")
+            hints.append(f"lower the {label.lower()} floor to {delivered}, the most found in this search while "
+                         f"meeting the other requirements{more}")
         elif label == "Buttons":
             hints.append(f"allow {delivered.split()[0]} buttons")
         elif label == "Budget":

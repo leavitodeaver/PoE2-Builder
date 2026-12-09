@@ -156,3 +156,17 @@ def test_small_innate_stats_are_ruled_with_their_evidence():
         assert status == "ledger" and why.startswith("no effect") and "checked" in why
     assert "12%" in INNATE_RULINGS["start_at_zero_energy_shield"][3]  # (the bounded row)
     assert INNATE_RULINGS["how_stunning"][0] == "ledger" and "R101-89" in INNATE_RULINGS["how_stunning"][3]
+
+
+# --- COV80 build test bt2 (09 Dec): the relaxation hints' stale "Phase 3" text, and a gear round the deadline cut ---
+def test_relaxations_no_phase3_and_gear_cut():
+    from builder.search.run import relaxations
+    failing = [{"label": "Life + Energy shield", "requested": "≥ 5,000", "delivered": "2,668"},
+               {"label": "DPS gate", "requested": "≥ 10,000", "delivered": "889"}]
+    plain = relaxations(failing)
+    assert all("Phase 3" not in h and "Continue" not in h for h in plain)
+    assert plain[0].startswith("lower the life + energy shield floor to 2,668, the most found in this search")
+    cut = relaxations(failing, [{"step": "gear round", "part": "Helmet and the slots after it"}])
+    assert all("the gear round didn't finish" in h for h in cut)
+    other = relaxations(failing, [{"step": "skill screen", "part": "main skill choice"}])
+    assert other == plain
