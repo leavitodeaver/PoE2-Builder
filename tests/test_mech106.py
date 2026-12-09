@@ -102,7 +102,8 @@ def test_malice_holds_duration_over_interval_stacks_inside_the_presence(monkeypa
     assert models.critical_weakness_stacks([], [], {"PresenceRadius": 40}, None, 2.0, malice=(500, 0.0))[0] == 8.0
 
 
-def test_pursuit_counts_its_more_at_the_builds_projectile_attack_share():
+def test_pursuit_counts_its_more_at_the_builds_projectile_attack_share(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's numbers; 1.0's: tests/test_gemb1.py, R10 GEMB1)
     eight = "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_8_seconds"
     two = "support_advancing_assault_melee_damage_+%_final_if_projectile_attack_damage_hit_in_past_2_seconds"
     mods, notes = models.pursuit_model({"Rapid Assault": {eight: 20}}, {"Lightning Spear": (0.25, "pressed")})

@@ -33,6 +33,7 @@ from builder import rules10
 from builder import rules10
 from builder import rules10
 from builder.ledger import model_entry
+from builder.search import support10  # (R10 GEMB1: 1.0 changes to existing supports)
 from builder.search import boss_hits, bosses
 
 BOSS_POWER = 20  # "Unique monsters always have 20 Power" (https://poe2db.tw/us/Monster_Power)
@@ -6958,6 +6959,8 @@ def gem_stat_model(skills: list[Skill], forbidden: set[str] = frozenset(), stats
                       if entry.pattern is not None and entry.pattern.search(stat) and number(v)}
             if support and not values:  # (none of the entry's supports is on this skill)
                 continue
+            if support:  # (R10 GEMB1: 1.0's line, value and share for the supports 1.0 changed: support10.gem_stat_10)
+                entry, values = support10.gem_stat_10(entry, skill, values)
             if support and skill.group is not None and entry.pattern is not None and any(
                     {stat: number(v) for stat, v in c.support_stats.items() if entry.pattern.search(stat) and number(v)}
                     != values for c in skills if c.name == name and c.group not in (None, skill.group)):
@@ -10480,8 +10483,8 @@ PRESS_CHOICES_KEY = "_press_choices"  # (GEM55) models.press_choices(build), han
 def _retreat(skill: Skill) -> tuple[float, float]:
     """(more %, window seconds) of the skill's Retreat support, or (0, 0)."""
     for stat, window in RETREAT_STATS.items():
-        if number(skill.support_stats.get(stat)) > 0:
-            return number(skill.support_stats.get(stat)), window
+        if number(skill.support_stats.get(stat)) > 0:  # (R10 GEMB1: Retreat III's 1.0 35% Recently, line 1333)
+            return support10.recently_10(stat, number(skill.support_stats.get(stat)), window)
     return 0.0, 0.0
 
 
@@ -10504,8 +10507,19 @@ def retreat_model(skills: list[Skill], stats: dict, main: Skill | None, groups: 
         return [], []
     groups, notes, mods = groups or {}, [], []
     if (config or {}).get("conditionHitMeleeRecently"):
-        return [], [{"label": RETREAT_LABEL, "value": "as PoB", "confidence": "MEDIUM", "entry": RETREAT_ENTRY,
-                     "basis": "PoB's \"Melee Hit Recently\" box is on (a Melee main skill): PoB counts Retreat in full"}]
+        # (R10 GEMB1, 1.0.0 line 1333) PoB counts its 0.5 value in full (Retreat III's 30%); 1.0's is 35%: the
+        # difference as one more line on each Retreat III carrier, x1.35 / x1.30
+        top = [s for s in carriers if number(s.support_stats.get(support10.RETREAT_III_STAT)) > 0]
+        fix = []
+        for s in top if support10.rules10.on() else ():
+            pob = number(s.support_stats.get(support10.RETREAT_III_STAT))
+            fix += copy_only([line("1% more Projectile Damage",
+                                   100 * ((1 + support10.RETREAT_III_MORE_1_0 / 100) / (1 + pob / 100) - 1),
+                                   skill=s.name)], skills, s, lambda c: _retreat(c)[0] > 0)
+        return fix, [{"label": RETREAT_LABEL, "value": "as PoB", "confidence": "MEDIUM", "entry": RETREAT_ENTRY,
+                     "basis": "PoB's \"Melee Hit Recently\" box is on (a Melee main skill): PoB counts Retreat in full"
+                              + (f"; Retreat III at 1.0's {support10.RETREAT_III_MORE_1_0:g}% (PoB's data holds 0.5's "
+                                 f"30%: the rest added)" if fix else "")}]
     choices = stats.get(PRESS_CHOICES_KEY) or {}
     hitters, random_hits, parts = 0.0, 0.0, []
     quickest = None  # (the side melee skill with the shortest use time: the one pressed on purpose)
@@ -12302,6 +12316,8 @@ SHARES = {"alignment": alignment_match_share, "cadence": cadence_share, "heavy_s
           "kill_reload": kill_reload_share,
           "descent_fragments": descent_fragments_share,
           "cooldown_skills": cooldown_skills_share}
+SHARES[support10.STUN_BUILDUP_SHARE] = support10.stun_buildup_share  # (R10 GEMB1: Retaliate's 1.0 share)
+SKILLS_SHARES.add(support10.STUN_BUILDUP_SHARE)
 MODEL_FIELDS.extend(f for f in ("ProjectileSpeedMod",) if f not in MODEL_FIELDS)  # (rain_landing_share)
 MODEL_FIELDS.extend(f for f in ("BoltCount", "EffectiveBoltCount", "ChanceToNotConsumeAmmo", "FiringRate", "EffectiveReloadTime",
                                   "Minion.Speed") if f not in MODEL_FIELDS)  # (emergency_reload_share, kelari_beetles_share)
@@ -41001,6 +41017,7 @@ def pursuit_model(supported: dict[str, dict[str, float]], rates: dict[str, tuple
             more = number(got.get(stat))
             if more <= 0:
                 continue
+            more, window = support10.recently_10(stat, more, window)  # (R10 GEMB1: Pursuit III's 1.0, line 1316)
             share = 1 - math.exp(-hits * window)
             if more * share > 0:
                 mods.append(line("1% more Melee Damage", more * share, skill=skill))

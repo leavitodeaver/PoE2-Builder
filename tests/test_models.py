@@ -858,7 +858,8 @@ def test_steadfast_counts_while_channelling_the_main_skill_only():
     assert mods == [] and all("not on the main skill" in n["basis"] for n in notes if "Steadfast" in n["label"])
 
 
-def test_thrill_of_the_kill_is_fed_by_culled_adds_and_0_against_a_lone_boss():
+def test_thrill_of_the_kill_is_fed_by_culled_adds_and_0_against_a_lone_boss(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's line; 1.0's: tests/test_gemb1.py)
     stats = {"support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage": 25,
              "support_thrill_of_the_kill_buff_base_duration_ms": 8000, "support_thrill_of_the_kill_buff_shock_chance_+%": 40}
     attack = models.Skill("Lightning Arrow", group=1, attack=True, support_stats=stats)
@@ -3064,7 +3065,8 @@ def test_profanity_needs_the_builds_own_corpses_and_is_0_without():
         assert mods == [] and any("single boss" in n["basis"] for n in notes if label in n["label"])
 
 
-def test_retaliate_waits_for_the_players_stun_bar_and_scales_with_it():
+def test_retaliate_waits_for_the_players_stun_bar_and_scales_with_it(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's line; 1.0's: tests/test_gemb1.py)
     ret = {"support_max_attack_damage_+%_final_from_current_poise": 40}
     strike = models.Skill("Falling Thunder", group=1, attack=True, support_stats=ret)
     mods, notes = models.gem_stat_model([strike], main=strike, stats={})

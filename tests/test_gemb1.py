@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from builder.search import assumptions, models
+from builder.search import assumptions, models, support10
 from builder.search.models import Skill
 
 
@@ -48,3 +48,94 @@ def test_side_conduit_reads_1_0_bolts(rules10):
     mods, notes = assumptions.Assumptions.side_lightning_conduit(me, 1, set())
     assert [m["value"] for m in mods] == [pytest.approx(100.0)]  # (4 bolts x 25%)
     assert build.conduit_side[2][0] == pytest.approx(2.0)
+
+
+# --- 1.0.0 lines 1306, 1331-1332, 1333, 1316, 1360-1361: changed supports (builder/search/support10.py) ---------------
+PM = {"support_stunning_magic_grant_spell_damage_+%_buff_on_heavy_stunning": 30,
+      "support_stunning_magic_buff_duration_ms": 8000}
+BOSS = {"HeavyStunBuildupAvg": 10, "Speed": 2, "HitChance": 100, "PhysicalHitAverage": 1000, "CritChance": 0}
+
+
+def test_practical_magic_i_is_15_more_spell_damage_under_1_0(rules10):
+    axe = Skill("Boneshatter", group=1, attack=True, support_stats=PM)
+    rate = models.heavy_stun_rate(BOSS)[0]
+    mods, notes = models.gem_stat_model([axe], stats=BOSS, main=axe)
+    assert mods[0]["line"] == "1% more Spell Damage"
+    assert mods[0]["scale"] == pytest.approx(15 * min(1.0, 8 * rate), rel=1e-4)
+    legacy = Skill("Boneshatter", group=1, attack=True, support_stats={**PM, PM_STAT: 40})  # (Practical Magic II: 0.5)
+    assert models.gem_stat_model([legacy], stats=BOSS, main=legacy)[0][0]["line"] == "1% increased Spell Damage"
+
+
+PM_STAT = "support_stunning_magic_grant_spell_damage_+%_buff_on_heavy_stunning"
+
+
+def test_practical_magic_i_keeps_0_5s_increased_line(rules05):
+    axe = Skill("Boneshatter", group=1, attack=True, support_stats=PM)
+    mods, _ = models.gem_stat_model([axe], stats=BOSS, main=axe)
+    assert mods[0]["line"] == "1% increased Spell Damage"
+
+
+def test_thrill_of_the_kill_is_all_damage_under_1_0(rules10):
+    stats = {"support_thrill_of_the_kill_buff_grant_%_added_lightning_attack_damage": 25,
+             "support_thrill_of_the_kill_buff_base_duration_ms": 8000}
+    attack = Skill("Lightning Arrow", group=1, attack=True, support_stats=stats)
+    mods, _ = models.gem_stat_model([attack], main=attack, stats={models.CULLS_STAT: 1 / 25})
+    assert [(m["line"], round(m["scale"], 6)) for m in mods] == [("Gain 1% of Damage as Extra Lightning Damage", 8.0)]
+
+
+RET = {"support_max_attack_damage_+%_final_from_current_poise": 40}
+
+
+def test_retaliate_under_1_0_counts_the_share_with_buildup_from_parries(rules10):
+    strike = Skill("Falling Thunder", group=1, attack=True, support_stats=RET)
+    mods, notes = models.gem_stat_model([strike], main=strike, stats={})
+    assert mods == [] and "no buildup source" in notes[0]["basis"]  # (no Parry / shield: 0)
+    parry = Skill("Parry", group=2, attack=True)
+    mods, notes = models.gem_stat_model([strike, parry], main=strike, stats={})
+    share = 2.0 / models.PARRY_EVERY  # (the 2 s delay alone: the lower reading, no buildup size reported)
+    assert [(m["line"], m["scale"], m.get("skill")) for m in mods] == [
+        ("1% more Attack Damage", pytest.approx(35 * share), "Falling Thunder")]
+    two = Skill("Falling Thunder", group=1, attack=True,
+                support_stats={**RET, "support_hit_damage_stun_multiplier_+%_final_from_current_poise": 100})
+    mods, _ = models.gem_stat_model([two, parry], main=two, stats={})
+    assert mods[0]["scale"] == pytest.approx(40 * share)
+
+
+def test_retaliate_keeps_0_5s_stun_bar_reading(rules05):
+    strike = Skill("Falling Thunder", group=1, attack=True, support_stats=RET)
+    mods, _ = models.gem_stat_model([strike], main=strike, stats={models.STUN_BAR_STAT: 0.25})
+    assert mods[0]["scale"] == 10.0
+
+
+def test_retaliate_ii_marker_is_asked_of_the_bridge():
+    assert support10.RETALIATE_II_MARK in models.gem_stat_support_stats()
+
+
+def test_pursuit_and_retreat_iii_are_35_recently_under_1_0(rules10):
+    assert support10.recently_10(support10.RETREAT_III_STAT, 30, 2.0) == (35.0, 4.0)
+    assert support10.recently_10(support10.PURSUIT_III_STAT, 30, 2.0) == (35.0, 4.0)
+    eight = next(s for s in models.RETREAT_STATS if "8_seconds" in s)
+    assert support10.recently_10(eight, 25, 8.0) == (25, 8.0)
+    mods, notes = models.pursuit_model({"Boneshatter": {support10.PURSUIT_III_STAT: 30}}, {"Spear Throw": (0.5, "x")})
+    import math
+    assert mods[0]["scale"] == pytest.approx(35 * (1 - math.exp(-0.5 * 4)), rel=1e-3)
+    assert models._retreat(Skill("Twister", support_stats={support10.RETREAT_III_STAT: 30})) == (35.0, 4.0)
+
+
+def test_pursuit_and_retreat_iii_keep_0_5(rules05):
+    assert support10.recently_10(support10.RETREAT_III_STAT, 30, 2.0) == (30, 2.0)
+
+
+def test_retreat_iii_with_pobs_box_on_adds_1_0s_rest(rules10):
+    twister = Skill("Twister", group=1, support_stats={support10.RETREAT_III_STAT: 30})
+    mods, notes = models.retreat_model([twister], {}, twister, {}, {"conditionHitMeleeRecently": True})
+    assert mods[0]["scale"] == pytest.approx(100 * (1.35 / 1.30 - 1), rel=1e-3)
+
+
+def test_retreat_iii_main_presses_a_melee_skill_every_4_s_under_1_0(rules10):
+    # (test_gem55's Twister + Whirling Slash at 0.5 s a press: 1.0's 4 s window costs 12.5% for 35%: x1.18, pressed)
+    from tests.test_gem55 import ROWS, WHIRL
+    three = Skill("Twister", 1, attack=True, support_stats={support10.RETREAT_III_STAT: 30})
+    mods, notes = models.retreat_model([three, WHIRL], {"Speed": 3.0}, three, ROWS, {})
+    assert "pressed every 4 s" in notes[0]["value"] and any(m.get("line") == "1% more Projectile Damage" and
+                                                             m["scale"] == 35.0 for m in mods)

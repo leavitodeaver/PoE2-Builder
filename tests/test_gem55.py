@@ -192,7 +192,8 @@ def test_retreat_reads_the_searchs_melee_presses_as_random_hits_the_lower_readin
     assert "up 80%" in notes[0]["basis"] and "a row: 100%" in notes[0]["basis"]
 
 
-def test_retreat_on_a_main_presses_a_melee_skill_on_purpose_when_it_pays():
+def test_retreat_on_a_main_presses_a_melee_skill_on_purpose_when_it_pays(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's Retreat III, 30% in 2 s; 1.0's 35% Recently: tests/test_gemb1.py)
     mods, notes = models.retreat_model([TWISTER, WHIRL], {"Speed": 3.0}, TWISTER, ROWS, {})
     less = [m for m in mods if m.get("name") == "DPS"]
     assert projectile(mods, "Twister") == [20.0] and less[0]["value"] == pytest.approx(-6.25) and less[0]["hit_cut"] < 1
