@@ -75,9 +75,12 @@ def test_the_bridge_reads_a_bare_only_tribute_override_with_its_threshold(engine
     assert "Calloused Marrow" in skipped  # (neither form parses: still listed, never guessed)
 
 
-def test_source_lines_hand_an_expected_jewels_override_lines_apart_with_their_share(engine):
+def test_source_lines_hand_an_expected_jewels_override_lines_apart_with_their_share(engine, monkeypatch):
     """(COV77) bridge.sourceLines' `overrides`: the jewel's Historic override lines on an expected-mode conquered notable,
     each at A/N (the allocated conquered notables over all in the radius), never in `lines`."""
+    # (TRAIN172: under 0.5's radius. The 1.0 radius (TREE1, 30% smaller) holds 10 of this build's conquered notables, none
+    # allocated, so no override line, rightly; 0.5's holds 19, 1 allocated: real PoB probe POE2T16490)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     from builder.pob import codes
     from builder.search.jewels import SEED_RANGE
     from builder.search.radius import compact
