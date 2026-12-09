@@ -596,7 +596,7 @@ end
 do
 	local MIRAGE_ALT_PER_POINT_1_0 = 1
 	local skill = data.skills.MetaMirageArcherPlayer
-	if MIRAGE_ALT_PER_POINT_1_0 and os.getenv("POE2_RULES") ~= "0.5" and skill and skill.altQualityStats then
+	if MIRAGE_ALT_PER_POINT_1_0 and rules10_on() and skill and skill.altQualityStats then
 		for _, row in ipairs(skill.altQualityStats) do
 			if row[1] == "base_reservation_efficiency_+%" and row[2] == 2 then
 				row[2] = MIRAGE_ALT_PER_POINT_1_0
@@ -689,7 +689,7 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 	local canSupport = calcLib.canGrantedEffectSupportActiveSkill
 	local widened = setmetatable({ }, { __mode = "k" })
 	local function rules10()
-		return (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
+		return rules10_on()  -- (TRAIN171: REL1's one accessor, the manager's 21:11 ruling)
 	end
 	local function plain(list)
 		for _, t in ipairs(list) do
@@ -732,7 +732,7 @@ end
 --   gemFamily becomes its own, so PoB's CalcSetup (addBestSupport: one support a family on a skill) keeps it beside
 --   Eternal Flame I / II (the search's own family check: context.py's Context.gems, the same rule).
 do
-	if (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5" and data and data.skills then
+	if rules10_on() and data and data.skills then  -- (TRAIN171: the one accessor)
 		local derange = data.skills.SupportDerangePlayer
 		local set = derange and derange.statSets and derange.statSets[1]
 		if set then
@@ -1971,7 +1971,7 @@ end
 -- (MECHB118, AUDIT65 A65-50 (a)) bridge.rules10On: the one Lua copy of the R10 rules switch: true unless POE2_RULES is "0.5", as
 -- builder/rules10.py on(). FOR REL1: every Lua 1.0 branch reads this helper (A65-12 (b)); none reads the variable itself. (A field, not a local: the main chunk is at Lua's 200-local limit.)
 function bridge.rules10On()
-	return (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
+	return rules10_on()  -- (TRAIN171: a pass-through to REL1's one accessor, the manager's 21:11 ruling)
 end
 
 -- (MECHB118, R10: 1.0.0 line 754; AUDIT65 A65-50 (c)) "The Summoned Infernal Hound granted by the Loyal Hellhound
@@ -3106,8 +3106,7 @@ local function setImpale(env)
 	end
 	local critShare = math.min(num(output.CritChance or (type(output.MainHand) == "table" and output.MainHand.CritChance)), 100) / 100
 	-- (AUDIT65 A65-12 (b): REL1's one accessor rules10_on() once the train brings it; until then the env read it replaces)
-	if (type(rules10_on) == "function" and rules10_on())
-			or (type(rules10_on) ~= "function" and (os.getenv("POE2_RULES") or "1.0"):gsub("%s", "") ~= "0.5") then
+	if rules10_on() then  -- (TRAIN171: REL1's accessor is on the train; the env fallback dropped)
 		-- (R10 MECHBB1, 1.0.0 line 565: "Hits that can inflict Impale are now always prevented from extracting Impale";
 		-- Dreadfist's "Critical Hits cannot Extract Impale" became "an automatic consequence" of its crit Impale line.
 		-- Read per hit kind: a non-critical hit with any Impale chance, a critical hit with any crit Impale chance, can't
@@ -3407,15 +3406,7 @@ end
 -- 443facbc8, which reads ITEMS1's BRIDGE_RULES10 flag first, else POE2_RULES.) A pass-through only: it calls rules10_on()
 -- once the train merges r10-rel; until then the same two reads in the same order. TRAIN170 may drop it for rules10_on().
 function bridge.cov75Rules10()
-	local accessor = rawget(_G, "rules10_on")
-	if accessor then
-		return accessor()
-	end
-	local flag = rawget(_G, "BRIDGE_RULES10")
-	if flag ~= nil then
-		return flag and true or false
-	end
-	return os.getenv("POE2_RULES") ~= "0.5"
+	return rules10_on()  -- (TRAIN171: the pass-through, the fallback dropped)
 end
 
 function bridge.installFoxIdolOwnBonded()
@@ -3752,11 +3743,7 @@ end
 -- (the manager 21:11, A67-30) the ONE Lua read of the 1.0 switch is REL1's global rules10_on() (r10-rel 443facbc8; it
 -- honours BRIDGE_RULES10): called when present; on a base without it, the per-call flag PobEngine.sync_rules sets
 function BRIDGE_R10.on()
-	local shared = rawget(_G, "rules10_on")
-	if shared then
-		return shared() and true or false
-	end
-	return rawget(_G, "BRIDGE_RULES10") and true or false
+	return rules10_on()  -- (TRAIN171: the one accessor; the base-without-it fallback dropped)
 end
 
 function BRIDGE_R10.installPurityCharge()
@@ -11227,15 +11214,12 @@ BRIDGE_RADIUS_SCALE = 1
 	-- (the manager 21:11: the ONE accessor is REL1's global rules10_on(), which honours BRIDGE_RULES10; until r10-rel is
 	-- on this branch, the same reading here; delete the fallback at the merge)
 	local function rulesOn()
-		local one = rawget(_G, "rules10_on")
-		if type(one) == "function" then
-			return one() and true or false
+		-- (TRAIN171: through REL1's one accessor; the per-call flag first, else TREE1's start value read through the
+		-- Windows API, passed to the accessor as its value)
+		if rawget(_G, "BRIDGE_RULES10") ~= nil then
+			return rules10_on()
 		end
-		local flag = rawget(_G, "BRIDGE_RULES10")
-		if flag ~= nil then
-			return flag and true or false
-		end
-		return startRules ~= "0.5"
+		return rules10_on(startRules)
 	end
 	local function radiiOf05()
 		local list = data.jewelRadius
