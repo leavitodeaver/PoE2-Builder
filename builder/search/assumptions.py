@@ -9846,6 +9846,11 @@ class Assumptions:
             mc_mods, mc_notes = models.melee_catch_up(main, mc_types, stats, [e["text"] for e in source_lines],
                                                       mc_bosses.held_boss(build), forbidden, mc_area)
             hand_mods, hand_notes = hand_mods + mc_mods, hand_notes + mc_notes
+        # (R10 MECHD22, 1.0.0 line 550: a Bleed's base Magnitude 30%, was 15%; mechd10.bleed_magnitude_mods)
+        from builder.search import mechd10 as r10_mechd
+
+        bm_mods, bm_notes = r10_mechd.bleed_magnitude_mods()
+        hand_mods, hand_notes = hand_mods + bm_mods, hand_notes + bm_notes
         catalysing_groups: set[int] = set()
         if any(s.name == models.CATALYSING_DISCHARGE and s.group is not None for s in found):
             # (GEM51: models.catalysing_discharge_model; the bridge gives it damage, so every copy gets a rate)

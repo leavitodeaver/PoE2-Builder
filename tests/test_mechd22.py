@@ -27,3 +27,22 @@ def test_bleed_on_you_takes_the_1_0_magnitude(monkeypatch):
     old, _ = boss_hits.self_bleed(texts, stats)
     assert old == pytest.approx(bleeding * 0.15 * 1000) and new == pytest.approx(2 * old)
     assert boss_hits.BLEED_SECONDS == 5.0
+
+
+def test_player_bleed_magnitude_takes_1_0s_base_against_pobs(monkeypatch):
+    """1.0.0 line 550 on YOUR Bleeds: PoB's base is a plain factor (data.misc.BleedPercentBase x AilmentMagnitude), so
+    1.0's 30% against PoB's 15% is 100% more AilmentMagnitude for Bleed, on you and on your minions; none under 0.5's rules
+    and none once PoB's own data says 30% (no double count)."""
+    from builder.search import mechd10
+
+    assert mechd10.pob_bleed_per_minute() == 900  # (the vendored PoB 0.5 data: 15% a second)
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    mods, notes = mechd10.bleed_magnitude_mods()
+    assert len(mods) == 2 and all(m["name"] == "AilmentMagnitude" and m["type"] == "MORE" and m["value"] == 100
+                                  and m["keywordFlags"] == ["Bleed"] for m in mods)
+    assert [bool(m.get("minion")) for m in mods] == [False, True] and "x2" in notes[0]["value"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mechd10.bleed_magnitude_mods() == ([], [])
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    monkeypatch.setattr(mechd10, "pob_bleed_per_minute", lambda: 1800.0)  # (PoB 1.0's data)
+    assert mechd10.bleed_magnitude_mods() == ([], [])
