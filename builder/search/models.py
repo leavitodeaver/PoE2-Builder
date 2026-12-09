@@ -44867,7 +44867,7 @@ GEM_DAMAGE_1_0 = {
     # its sustained rate stays one a cooldown (not counted: bursts only); its 1.8 m radius (2 m at 20 before) and the
     # clouds' faster growth (no number): RE-CHECK at 1.0 (R10 MECHBB4: both now read where the cloud's radius matters,
     # gas_grenade_cloud_radius_1_0). Its ratios: by gem level, GEM_DAMAGE_LEVELS_1_0
-    # below (R10 MECHBB4 dd37e5e78; TRAIN171: the cloud-radius reader a09e24410 isn't in this train).
+    # below (R10 MECHBB4 dd37e5e78; TRAIN 172: its cloud-radius reader a09e24410 is in now).
 }
 GEM_DAMAGE_LINE_1_0 = {"Firestorm": 937, "Volcano": 1004, "Gas Grenade": 917, "Essence Drain": 970}
 # 970 (R10 MECHBB3; the notes file's 966): Essence Drain's "Damage over time deals 16.5-454.8 Chaos Damage per second from
