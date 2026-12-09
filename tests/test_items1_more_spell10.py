@@ -61,3 +61,16 @@ def test_result_rows_score_the_assumption_and_label_fists_of_stone(monkeypatch):
     assert seen[0]["slot"] == "Weapon 1" and "40% more Fire Damage" in seen[0]["raw"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.result_rows_10(Build(), {"Weapon 1": wand, "Gloves": gloves}, {}) == []
+
+
+def test_doedres_added_cast_time_is_a_labelled_row(monkeypatch):
+    """(AUDIT67 A67-25) PoB reads no "Total Cast Time" line: the row says what it costs at the main skill's speed."""
+    from types import SimpleNamespace
+
+    gloves = SimpleNamespace(type="Gloves", raw="Rarity: UNIQUE\nDoedre's Tenure\nStitched Gloves\nImplicits: 0\n"
+                                                 "100% increased Spell Damage\nSpells have +0.1 second to Total Cast Time")
+    build = SimpleNamespace(stats={"Speed": 2.0}, _has_stonefist=lambda: False)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rows = items10.result_rows_10(build, {"Gloves": gloves}, {})
+    assert [r["label"] for r in rows] == ["Gloves: +0.1 s to Total Cast Time (1.0)"]
+    assert rows[0]["value"].startswith("-16.7% DPS if the main skill is a Spell (2.00 -> 1.67")

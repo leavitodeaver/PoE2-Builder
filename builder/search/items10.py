@@ -476,4 +476,34 @@ def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
             value = f"not scored ({type(exc).__name__}: {exc})"
         rows.append({"label": f"{slot}: 1.0 MORE damage prefixes (assumption)", "value": value, "basis": label,
                      "confidence": "LOW"})
+    rows += _cast_time_rows(build, equipped)
+    return rows
+
+
+# (AUDIT67 A67-25) Doedre's Tenure's 1.0 line "Spells have +0.1 second to Total Cast Time" (UNIQUE_TEXT_10): PoB parses no
+# "Total Cast Time" line, so nothing reads it until MECHBB1's general added-time mechanism (line 852's, extended to cast
+# time) takes it as a source. Until then a labelled row: the main skill's uses per second (PoB's Speed) with 0.1 s added
+# to each use, as a share of DPS, if the main skill is a Spell (an OVERCOUNT of that size in the headline)
+ADDED_CAST_TIME = re.compile(r"^Spells have \+(\d+(?:\.\d+)?) seconds? to Total Cast Time$")
+
+
+def _cast_time_rows(build, equipped: dict) -> list[dict]:
+    rows = []
+    for slot, option in equipped.items():
+        raw = getattr(option, "raw", "") if option is not None else ""
+        added = sum(float(m.group(1)) for line in raw.split("\n")
+                    if (m := ADDED_CAST_TIME.match(_TAGS.match(line).group(2).strip())))
+        if not added:
+            continue
+        speed = float((build.stats or {}).get("Speed") or 0)
+        if speed > 0:
+            slower = 1 / (1 / speed + added)
+            value = (f"{slower / speed - 1:+.1%} DPS if the main skill is a Spell ({speed:.2f} -> {slower:.2f} casts a "
+                     "second): not in the headline (OVERCOUNT of that size)")
+        else:
+            value = "not scored: no main-skill speed"
+        rows.append({"label": f"{slot}: +{added:g} s to Total Cast Time (1.0)", "value": value,
+                     "basis": "Doedre's Tenure's 1.0 line (1.0.0 line 400); PoB reads no Total Cast Time line, so the "
+                              "headline doesn't count it until the general added-time mechanism reads it (MECHBB1)",
+                     "confidence": "MEDIUM"})
     return rows
