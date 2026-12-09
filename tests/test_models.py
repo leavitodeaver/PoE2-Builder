@@ -6933,7 +6933,8 @@ def test_runic_tempering_backlashes_on_plated_hits_and_adds_the_plates_thorns():
     dps, mods, notes = models.runic_tempering_model(rate, [plate], stats, 10.0, "Boneshatter")
     cycle = 4.5 + max(5.0, 20 / landed)
     assert notes[0]["every"] == pytest.approx(cycle)
-    backlash = 20 * min(1.0, 1 / (0.4 * landed)) * 1000.0 / cycle
+    backlash = 20 / (1 + 0.4 * landed) * 1000.0 / cycle  # (COV78-V10: random arrivals)
+    assert "evenly spaced" in notes[0]["basis"]
     # (turn 4: the backlash is the added source; the channel's time is the main skill's own "less Damage")
     assert dps == pytest.approx(backlash) and notes[0]["value"] == pytest.approx(backlash - 10.0 * 4.5 / cycle, abs=0.06)
     held = 2.5 * 20 / (landed * cycle)

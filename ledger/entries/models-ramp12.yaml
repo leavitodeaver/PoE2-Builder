@@ -170,7 +170,9 @@
   confidence: MEDIUM
   notes: >-
     RunicTemperingPlayer runic_tempering_backlash_cooldown_ms 400 (game 26650308; MECHB44's note).
-    models.runic_tempering_model: backlashes = plated hits x min(1, 1 / (0.4 s x hits landed a second)). No other
+    models.runic_tempering_model: backlashes = plated hits / (1 + 0.4 s x hits landed a second) (the boss's hits
+    as random arrivals, the lower reading; COV78-V10: before, x min(1, 1 / (0.4 s x hits)), evenly spaced, now a row:
+    an OVERCOUNT of up to 40% at a hit a second). No other
     source carries the stat (checked: its stat index in every table's stat columns: the RunicTempering stat set only). PoB
     reads it nowhere.
   sources: ["builder/search/models.py (RUNIC_BACKLASH_EVERY, runic_tempering_model)"]

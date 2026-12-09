@@ -30842,7 +30842,10 @@ QUILL_BURST = "Quill Burst"
 # plates (one per 1.125 s channel interval, MEDIUM-LOW: the plate rate isn't stated), they cover P x 5 of the boss's hits
 # that land on you (bosses.benefit_skill_time / boss_hits.land_share; Blocked hits not counted as "Hit": a lower reading,
 # row), channel again when they're spent and the cooldown is up: a cycle C = Tc + max(5 s, P x 5 / h). Backlash: one per
-# plated hit, at most one per 0.4 s, each your Thorns hit (PoB's Thorns group). The plates' added Thorns (PoB's
+# plated hit, at most one per 0.4 s, each your Thorns hit (PoB's Thorns group): of the boss's hits landing at h a second
+# (random arrivals, the lower reading as for every random event here; its combos' hits come closer still) a share
+# 1 / (1 + 0.4 h) finds the backlash ready (COV78-V10; before, min(1, 1 / (0.4 h)), the evenly spaced reading, a row:
+# an OVERCOUNT of up to 40% at a hit a second). The plates' added Thorns (PoB's
 # "N to M Physical Thorns damage", which it parses whole) at the plates held when hit, averaged over every hit the boss
 # lands: (P + 1) / 2 on a plated hit x the plated share. Cost: the channel's time off the main skill (Tc / C of its DPS);
 # not played (0) when the backlash doesn't pay that back (the plates' Retaliation gain left out of that choice: lower).
@@ -30870,7 +30873,8 @@ def runic_tempering_model(rate: dict | None, texts: list[str], stats: dict, main
     channel = RUNIC_PLATES * RUNIC_CHANNEL
     plated = covered / landed
     cycle = channel + max(RUNIC_COOLDOWN, plated)
-    backlashes = covered * min(1.0, 1 / (RUNIC_BACKLASH_EVERY * landed))
+    backlashes = covered / (1 + RUNIC_BACKLASH_EVERY * landed)  # (COV78-V10: random arrivals; row evenly spaced)
+    spaced = covered * min(1.0, 1 / (RUNIC_BACKLASH_EVERY * landed))
     hit = thorns_hit(rate)
     backlash = backlashes * hit / cycle
     lost = main_dps * channel / cycle
@@ -30878,8 +30882,9 @@ def runic_tempering_model(rate: dict | None, texts: list[str], stats: dict, main
     held = (RUNIC_PLATES + 1) / 2 * covered / (landed * cycle)  # (plates at a hit, averaged over every landed hit)
     base = (f"{boss}'s hits landing on you {landed:.3g}/s; {RUNIC_PLATES} plates channelled in {channel:g} s (one per "
             f"{RUNIC_CHANNEL:g} s channel interval, MEDIUM-LOW) cover {covered} hits ({plated:.1f} s), then again after "
-            f"the {RUNIC_COOLDOWN:g} s cooldown: a {cycle:.1f} s cycle; {backlashes:.0f} backlashes a cycle (one per plated "
-            f"hit, at most one per {RUNIC_BACKLASH_EVERY:g} s) x your Thorns hit {hit:,.0f} (PoB's Thorns group) = "
+            f"the {RUNIC_COOLDOWN:g} s cooldown: a {cycle:.1f} s cycle; {backlashes:.1f} backlashes a cycle (one per plated "
+            f"hit, at most one per {RUNIC_BACKLASH_EVERY:g} s: the boss's hits taken as random arrivals, 1 / (1 + "
+            f"{RUNIC_BACKLASH_EVERY:g} x {landed:.3g}) of them, MEDIUM-LOW; row, hits evenly spaced: {spaced:.1f}) x your Thorns hit {hit:,.0f} (PoB's Thorns group) = "
             f"{backlash:,.1f} DPS, less {lost:,.1f} DPS for the channel's time off the main skill ({main_dps:,.0f} DPS)")
     if blocked > 0:
         base += (f"; Blocked hits ({blocked:.3g}/s) not counted as \"Hit\" (a lower reading; if they count, more plates "
