@@ -79,3 +79,14 @@ def test_heartbound_loops_self_hit_is_cut_by_your_armour_at_its_own_size():
     kept = 300 * (1 - 3000 / 6000) + 1000 * (1 - 3000 / 13000)
     assert taken == pytest.approx(0.5 * kept) and "R102-25" in notes[0]["basis"] and "row unreduced 650" in notes[0]["basis"]
     assert models.heartbound_damage(lines[:1], (1.0, "x"), armour=1e9, cap=75.0)[0] == pytest.approx(75.0)
+
+
+def test_resonance_fill_to_maximum_lines_key_on_the_gains_original_kind():
+    """R102-28 (MEDIUM): 'if you would gain <K> Charges, you instead gain up to your maximum' rolls on the original kind
+    before Resonance changes it, as the extra-charge chances (0.4.0): weighted by each kind's share of the gains."""
+    from builder.search.conditions import _extra_charges_before_resonance
+    line = "20% chance that if you would gain Frenzy Charges, you instead gain up to your maximum number of Frenzy Charges"
+    # (Power gains, all from Frenzy sources turned by Resonance: the Frenzy line's 20%; half from each: 10%)
+    _, fill, how = _extra_charges_before_resonance([line], "Power", {"Frenzy": 1.0, "Power": 0.0}, 1.0)
+    assert fill == pytest.approx(0.2) and any("R102-28" in h for h in how)
+    assert _extra_charges_before_resonance([line], "Power", {"Frenzy": 0.5, "Power": 0.5}, 1.0)[1] == pytest.approx(0.1)

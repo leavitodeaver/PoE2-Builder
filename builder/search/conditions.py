@@ -2396,20 +2396,26 @@ def _extra_charges_before_resonance(lines: list[str], kind: str, by_kind: dict, 
     kind's ("additional Frenzy Charge" for a Frenzy source Resonance turns into Power), not the final kind's: each
     original kind's chance weighted by its share of the gains. Before, the final kind's lines were read for every gain:
     an OVERCOUNT where only the final kind has extras, an UNDERCOUNT where only the original has. The "fill to the
-    maximum" lines ("if you would gain <K> Charges, you instead gain up to your maximum") aren't "additional charges":
-    still read for the final kind (UNVERIFIED which kind they key on under Resonance; the note names only extras)."""
+    maximum" lines ("if you would gain <K> Charges, you instead gain up to your maximum") key on the ORIGINAL kind too
+    (MECHD29; RESEARCH102 R102-28, MEDIUM: 0.4.0 line 808, "only the original charge generator's stats affect the type and
+    number"): each original kind's fill chance weighted by its share of the gains (the final kind's lines were read for
+    every gain before). The maximum it fills to is the final kind's here (which maximum: UNVERIFIED, R102-28 leans the
+    original's; a row)."""
     extra, fill, how = _extra_charges(lines, kind)
     moved = {k: g for k, g in by_kind.items() if k != kind and g > 0}
     if not moved or gains <= 0:
         return extra, fill, how
-    total, how = 0.0, []
+    total, fills, how = 0.0, 0.0, []
     for k, g in by_kind.items():
-        e, _, h = _extra_charges(lines, k)
+        e, f, h = _extra_charges(lines, k)
         total += g / gains * e
+        fills += g / gains * f
+        if f > 0:
+            h = h + [f"{f:.0%} fill to the maximum (R102-28: the original kind's line)"]
         if h:
             how.append(f"{k} sources {g / gains:.0%} of gains: {', '.join(h)}"
                        + (" (rolled as {0} before Resonance, patch 0.4.0)".format(k) if k != kind else ""))
-    return min(total, 1.0), fill, how
+    return min(total, 1.0), min(fills, 1.0), how
 
 
 def charges_with_refresh(gains: float, duration: float, most: float, extra: float = 0.0, fill: float = 0.0) -> float:
