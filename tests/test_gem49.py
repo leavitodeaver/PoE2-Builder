@@ -56,11 +56,13 @@ def test_shattering_palms_explosion_comes_from_a_shattered_coat_not_its_own_cast
     # (POE2T9792's skeleton: the Strike's 49 a hit is far under the 12,788 threshold: about one explosion a minute)
     mods, notes = models.shattering_palm_model("Freezing Explosion", palm, blast, 12788.0)
     melee = 49.056 * 0.68721765
-    total = melee + 165.5403288 * 0.68721765 * 49.056 / 12788.0
+    total = melee + 165.5403288 * 0.68721765 / (1 + 12788.0 / 49.056)  # (MECHD27: a coating Strike, then the threshold)
     assert mods[0]["value"] == pytest.approx(100 * (total / (165.5403288 * 1.036) - 1), abs=0.01)
     assert "Freezing Explosion" in notes[0]["basis"]
-    # (a build whose Strike passes the threshold: every Strike explodes; the Strike scored gains the explosions)
-    mods, _ = models.shattering_palm_model("Shattering Palm", [{**palm[0], "AverageDamage": 20000.0}], blast, 12788.0)
-    assert mods[0]["value"] == pytest.approx(100 * ((20000.0 + 165.5403288) / 20000.0 - 1), abs=0.01)
+    # (a build whose Strike passes the threshold: every OTHER Strike explodes (MECHD27: patch 0.2.0, a Strike that breaks
+    # a coat can't coat again; every Strike before, an OVERCOUNT x2); the Strike scored gains the explosions)
+    mods, notes = models.shattering_palm_model("Shattering Palm", [{**palm[0], "AverageDamage": 20000.0}], blast, 12788.0)
+    assert mods[0]["value"] == pytest.approx(100 * ((20000.0 + 165.5403288 / 2) / 20000.0 - 1), abs=0.01)
+    assert "0.2.0" in notes[0]["basis"] and "coating again" in notes[0]["basis"]
     assert models.shattering_palm_model("Freezing Explosion", palm, blast, 12788.0,
                                         {models.SHATTERING_PALM_ENTRY}) == ([], [])

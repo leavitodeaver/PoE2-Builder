@@ -17303,6 +17303,17 @@ def gas_arrow_model(main: Skill | None, scored: str | None, sets: list[dict], sh
 # Shattering Palm x (that / the Melee DPS)). The explosion hits the coated boss where it stands (no wait to move off).
 # Rows: every Strike shatters its coat (the upper reading where h < threshold); PoB's own (x1). Full DPS with both
 # groups summed at PoB's rates isn't corrected here (named). MEDIUM.
+# (MECHD27; an OVERCOUNT of up to x2 on the explosions where a Strike passes the threshold) A Strike that shatters a
+# coat can't coat again: patch 0.2.0 line 377, "The shards of ice now cannot be applied to targets if the Shattering Palm
+# damaging strike broke an existing ice shard on them" (no later note reverses it: checked the archive's every
+# Shattering Palm line, 0.2.0-1.0.0). And the coating Strike's own damage isn't toward its coat: the Strike "manifests
+# a wave of cold, coating nearby enemies" (ActiveSkills shattering_palm), so the coat comes after its hit (MEDIUM-LOW,
+# the order isn't stated in numbers). So each explosion takes one coating Strike plus the Strikes that deal the
+# threshold, at least one: explosions a Strike = 1 / (1 + max(1, threshold / hit)) (1/2 where a Strike passes it, was 1;
+# about hit / (hit + threshold) below it, was hit / threshold). Rows: the old min(1, hit / threshold) (a breaking Strike
+# coating again, the rule before 0.2.0) and every Strike. The coat's duration stays UNVERIFIED (no duration stat on
+# ShatteringPalmPlayer / ShatteringPalmExplosionPlayer: checked MECHD27); 0.2.0's "additional random delay" on the
+# explosion moves no rate.
 SHATTERING_PALM = "Shattering Palm"
 SHATTERING_PALM_EXPLOSION = "Freezing Explosion"
 SHATTERING_PALM_THRESHOLD = "shattering_palm_debuff_damage_threshold"
@@ -17323,14 +17334,17 @@ def shattering_palm_model(scored: str | None, palm_sets: list[dict], blast_sets:
     own = melee_dps if scored == SHATTERING_PALM else blast_dps
     if uses <= 0 or own <= 0:
         return [], []
-    share = min(1.0, hit / threshold) if threshold > 0 else 1.0
+    share = 1.0 / (1.0 + max(1.0, threshold / hit)) if threshold > 0 and hit > 0 else 0.5  # (MECHD27, 0.2.0 line 377)
+    old = min(1.0, hit / threshold) if threshold > 0 else 1.0  # (a breaking Strike coating again: the row)
     rate = uses * share
     total = melee_dps + blast_hit * rate
     every = melee_dps + blast_hit * uses
+    recoat = melee_dps + blast_hit * uses * old
     factor = max(total / own, AILMENT_FLOOR)
     mods = [raw_mod("DPS", "MORE", 100 * (factor - 1), scored, tag=SHATTERING_PALM_ENTRY)] if abs(factor - 1) > 1e-9 else []
-    where = (f"a Strike's {hit:,.0f} against the coat's {threshold:,.0f} threshold: {share:.0%} of Strikes shatter it"
-             if threshold > 0 else "the coat's threshold not read: every Strike taken to shatter it")
+    where = (f"a Strike's {hit:,.0f} against the coat's {threshold:,.0f} threshold: one coating Strike, then the Strikes "
+             f"that deal it (at least one), so {share:.1%} of Strikes shatter one"
+             if threshold > 0 else "the coat's threshold not read: every other Strike taken to shatter it")
     return mods, [{
         "label": f"{SHATTERING_PALM}: one Freezing Explosion a shattered coat*", "value": f"x{factor:.3f}",
         "confidence": "MEDIUM", "entry": SHATTERING_PALM_ENTRY,
@@ -17339,7 +17353,9 @@ def shattering_palm_model(scored: str | None, palm_sets: list[dict], blast_sets:
                   f"{melee_dps:,.1f} DPS) coats the boss, and the coat shatters into the explosion once it has taken "
                   f"{SHATTERING_PALM_THRESHOLD} damage ({where}, the coat taken to last until it shatters: UNVERIFIED), "
                   f"so {rate:.3f} explosions a second at {blast_hit:,.1f}: Melee + explosions = {total:,.1f} DPS, "
-                  f"x{factor:.3f} on {scored}. Rows: every Strike shattering its coat {every:,.1f}; PoB's own x1. "
+                  f"x{factor:.3f} on {scored}. A Strike that shatters a coat can't coat again (patch 0.2.0) and the coat comes "
+                  f"after the coating Strike's hit (MEDIUM-LOW). Rows: a breaking Strike coating again (before 0.2.0) "
+                  f"{recoat:,.1f}; every Strike shattering a coat {every:,.1f}; PoB's own x1. "
                   "Damage from your other skills toward the threshold not counted (the lower reading); Full DPS with "
                   "both groups at PoB's rates not corrected"),
         "play": (f"Strike with {SHATTERING_PALM}: each coat explodes once the boss takes {threshold:,.0f} damage. "
