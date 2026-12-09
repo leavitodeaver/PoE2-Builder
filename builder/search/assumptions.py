@@ -2699,12 +2699,14 @@ def undamageable_minions(build: Build, found: list[models.Skill]) -> set[str]:
     Azmerian Swarms by name (R70-3b). (COV79) The Djinns, Corpse Beetles, Living Lightning and Manifest Weapon are typed
     so; their monsters' set_cannot_die / untargetable_by_monster_ai rows, which PoB leaves as comments, say the same."""
     out = set()
+    ctx = getattr(build, "ctx", None)  # (a test's stand-in build may carry neither)
+    groups = build.groups() if callable(getattr(build, "groups", None)) else []
     for s in found:
         if not s.summon:
             continue
-        group = next((g for g in build.groups() if g.get("enabled") is not False
+        group = next((g for g in groups if g.get("enabled") is not False
                       and any(x["name"] == s.name and not x.get("support") for x in g.get("gems") or [])), None)
-        if (models.MINIONS_UNDAMAGEABLE in skill_types_of(build.ctx, s.name)
+        if (models.MINIONS_UNDAMAGEABLE in skill_types_of(ctx, s.name)
                 or s.name in (models.RAVENOUS_SWARM, models.AZMERIAN_SWARMS)
                 or any(x.get("enabled", True) and x["name"] == models.BRUTUS_BRAIN
                        for x in (group or {}).get("gems") or [])):
