@@ -59,7 +59,10 @@ def test_a_warcry_on_its_cooldown_takes_its_cast_time_from_the_main_skill(engine
     row = build.call("useRates", indices=[group["index"]])["rates"][0]
     mods, notes = search.assumptions.warcry_presses(found, main)
     print(row, mods, notes)
-    expected = (number := models.number)(row.get("repeats") or 1) / number(row["cooldown"]) / number(row["castRate"])
+    from builder.search import conditions  # (R10 MECH148, 1.0.0 line 854: a cry's cycle is cast + cooldown under 1.0)
+
+    expected = ((number := models.number)(row.get("repeats") or 1) / conditions.cooldown_cycle_10(row)
+                / number(row["castRate"]))
     assert number(row["cooldown"]) > 0 and number(row["castRate"]) > 0
     assert len(mods) == 1 and mods[0]["skill"] == "Boneshatter"
     assert -mods[0]["scale"] == pytest.approx(100 * expected, abs=1e-3)  # (line() rounds to 3 decimals)
