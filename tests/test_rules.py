@@ -3,6 +3,8 @@ Needs the game-data dump."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from builder.data import GameData
@@ -98,3 +100,14 @@ def test_items_that_pin_a_stat_are_never_proposed_under_a_floor_on_it(data):
     assert "Veil of the Night" in names and "Kaom's Heart" not in names
     # A unique the request requires is still found (unique_option doesn't filter)
     assert with_floors.unique_option("Veil of the Night") is not None
+
+
+def test_a65_35_claws_axes_flails_claim_carries_two_sources():
+    """AUDIT65 A65-35: the 1.0 'Claws, Axes and Flails STAY OUT' none-claim names its second source (RESEARCH101 R101-21,
+    poe2db's 1.0 menu) and stays UNVERIFIED until the 1.0 data; its grep pattern loads as text (no YAML backspace)."""
+    import yaml
+
+    data = yaml.safe_load((Path(__file__).resolve().parents[1] / "builder" / "data" / "game_rules.yaml")
+                          .read_text(encoding="utf-8"))
+    note = next(n for n in data["rules_1_0"]["sources"] if "STAY OUT" in n)
+    assert "R101-21" in note and "UNVERIFIED" in note and "\x08" not in note

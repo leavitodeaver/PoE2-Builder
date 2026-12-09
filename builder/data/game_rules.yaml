@@ -162,7 +162,7 @@ rules_1_0:
   not_offered_tags: [not_for_sale]
   sources:
     - "1.0.0 line 52 'Added over 20 One Hand Sword base item types', 53 '... Two Hand Sword ...', 83 '... Dagger ...', 84 '... Trap ...'; 1577 'Added Swords, Daggers and Traps as reward options for the Corrupted Precursor Beacon'"
-    - "the manager's ruling (REL1 brief, 8 Dec 2026), under THE USER's league-obtainable rule (24 Nov card: 'Not yet: exclude'): Claws, Axes and Flails STAY OUT: the notes never release them (checked: grep -n -i -E '\b(claw|axe|flail)s?\b' over 1.0.0.md: 0 hits); recheck on the 1.0 data / trade after 11 Dec"
+    - "the manager's ruling (REL1 brief, 8 Dec 2026), under THE USER's league-obtainable rule (24 Nov card: 'Not yet: exclude'): Claws, Axes and Flails STAY OUT: the notes never release them (checked: grep -n -i -E '\\b(claw|axe|flail)s?\\b' over 1.0.0.md: 0 hits; second source RESEARCH101 R101-21: poe2db's 1.0 menu lists only Duelist One / Two Hand Swords and Shadow Daggers, Traps as new weapon types, scratch/manager/research/weapon-bases-classes-1-0-r101.md; silence is not proof they stay unreleased, so UNVERIFIED until the 1.0 data, A65-35); recheck on the 1.0 data / trade after 11 Dec"
   confidence: high
   off_hand:
     # Beside the newly released one-handers: as One Hand Mace's (shield, focus, sceptre, the same class dual wielded).
