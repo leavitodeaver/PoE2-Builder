@@ -87,4 +87,12 @@ def plunge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                       f"(UNDERCOUNTs). poe2db 1.0, 8 Dec 2026, provisional{ASTERISK}"),
             "play": (f"Channel Blade Plunge for {k} plunge(s), then release next to the boss (all but the last "
                      f"plunge's Blades are primed){ASTERISK}")}
-    return [], [note], dps
+    from builder.preview.buried import plunge_combo_dps  # (R101-52 / -53: other makers' Blades, each exploded once)
+
+    combo, combo_how = plunge_combo_dps(build, main, stats, hit)
+    if combo > 0:
+        note["value"] = f"{dps + combo:,.0f} DPS"
+        note["basis"] = note["basis"].replace(ASTERISK, "", 1).rstrip() + (
+            f"; plus {combo:,.0f} DPS from the build's other Buried Blades: {combo_how} (RESEARCH101 R101-52 / -53, "
+            f"MEDIUM-LOW){ASTERISK}")
+    return [], [note], dps + combo

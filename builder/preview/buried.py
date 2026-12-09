@@ -8,14 +8,20 @@ Sources (poe2db 1.0 pages read 8 Dec 2026, provisional until the 11 Dec game fil
   - Earthrend: its fissure ends in one Buried Blade a use (builder/preview/skills.py).
   - Rain of Steel: 18 swords a use, "each Triggering Buried Blade (+10 to its limit)"; its uses are Glory-gated by the
     build's Heavy Stuns (builder/preview/rain.py), never its bare attack speed.
-  - Blade Plunge: 3 Blades a plunge (one a fissure), which explode when the channel ends (builder/preview/plunge.py):
-    alive for half the channel on average, never past it (LOW reading).
-  Every Blade made is taken to be within reach (2 m for Galvanising Blades, your Presence for Seething Metal: LOW, an
-  OVERCOUNT where a Blade lands farther: Rain of Steel's 9 m storm).
-- Sand Disks: all the Duelist's Sand Disks are Sand Stance parts (Sand Scour 3 disks a use; Cyclone's Sand-Enhanced 1 disk
-  every 0.33 s; Blade Plunge's "Sand Disks every 0.15 s", UNVERIFIED as a disk count). When Sand Stance is up isn't
-  published (poe2db's Sand Stance page has stat ids, no numbers or duration; Stance / Ready Stance pages 404; checked
-  8 Dec 2026), so the headline counts 0 Disks and `with_stance` gives the rate while in Sand Stance (a "with it" row).
+  - Blade Plunge: 3 Blades a plunge (one a fissure). RESEARCH101 R101-52 (MEDIUM-LOW): releasing the channel explodes
+    EVERY Buried Blade (its own and those already on the ground: Rain of Steel's, Earthrend's), each ONCE, used up; the
+    8 s is an unexploded Blade's life. So with Blade Plunge in the build a Blade lives until the next release (half a
+    channel on average), and plunge_combo_dps counts each other maker's Blade in reach exploding once (row: Blades
+    survive and re-explode, an upper reading, not counted).
+  Reach (R101-53, MEDIUM-LOW): Rain of Steel's 18 Blades spread evenly over its 9 x 3 m storm centred on the boss; only
+  those within the reach (explosion radius 1.7 m, 2.3 m primed; 2 m of you for Galvanising Blades and Seething Metal,
+  you taken to stand at the boss, LOW) + the boss preset's hit radius count (rain.in_storm: ~7-8 / ~10-11 of 18). The
+  other makers' Blades are taken to land at the boss (LOW: the aimed fissure's end).
+- Sand Disks: the Duelist's Sand Disks are Sand Stance parts (Sand Scour 3 disks a use from Sand Stance; Cyclone's
+  Sand-Enhanced 1 disk every 0.33 s for the first 8 s of a channel; Blade Plunge's "every 0.15 s" not read as a count).
+  R101-54 (MEDIUM-HIGH): Sand Stance is not timed: ONE Sand Scour that consumed a Frenzy Charge or Heavy Stunned, held,
+  puts you in it, and the next skill is used from it. Uses from Sand Stance a second = min(the Sand Scour + payoff pair's
+  rate, Frenzy Charges reaching Sand Scour + Heavy Stuns a second); no Frenzy and no Heavy Stun: 0.
 """
 
 from __future__ import annotations
@@ -29,6 +35,8 @@ BLADE_SECONDS, BLADE_LIMIT = 8.0, 10.0
 EARTHREND, RAIN, PLUNGE = "Earthrend", "Rain of Steel", "Blade Plunge"
 RAIN_BLADES, RAIN_LIMIT_BONUS = 18.0, 10.0
 PLUNGE_BLADES = 3.0
+EXPLODE_REACH, PRIMED_REACH, NEAR_YOU = 1.7, 2.3, 2.0  # (m: Blade Plunge's explosion, primed; Galvanising's 2 m)
+CYCLONE_SAND_S = 8.0  # (Cyclone's Sand-Enhanced part: the first 8 s of a channel, at most)
 SAND_SCOUR, CYCLONE = "Sand Scour", "Cyclone"
 SCOUR_DISKS = 3.0  # a use, in Sand Stance
 CYCLONE_DISK_S = 0.33  # one disk every 0.33 s while Sand-Enhanced
@@ -44,7 +52,7 @@ class Supply:
     alive: float = 0.0
     limit: float = BLADE_LIMIT
     makers: list[tuple[str, float, str]] = field(default_factory=list)
-    with_stance: float = 0.0  # (Sand Disks only: the rate while in Sand Stance)
+    with_stance: float = 0.0  # (Sand Disks only: uses from Sand Stance a second)
 
     def how(self) -> str:
         return "; ".join(f"{name} {rate:.2f}/s ({how})" for name, rate, how in self.makers) or "no maker in the build: 0"
@@ -58,6 +66,8 @@ def _uses(build: Any, main: Any, stats: dict, name: str) -> tuple[float, str, di
 
     if main is not None and main.name == name:
         return models.number(models.at_main_share(stats).get("Speed")), f"{name}'s own uses", {}
+    if build is None:  # (no build to read its other skills from)
+        return 0.0, "", {}
     group = _group(build, name)
     if group is None:
         return 0.0, "", {}
@@ -85,50 +95,104 @@ def _rain_uses(build: Any, main: Any, stats: dict) -> tuple[float, str]:
     return rain.gated_uses(heavy, power, own), f"Glory-gated by the build's Heavy Stuns ({heavy:.3f}/s: {heavy_how})"
 
 
-def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None) -> Supply:
-    """The build's Buried Blades (only: the makers to count, e.g. a support's own group; None: all)."""
-    from builder.preview import plunge
+def _boss_radius(stats: dict) -> float:
+    from builder.search import bosses
+
+    return bosses.hit_radius(stats)[0]
+
+
+def blade_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None, reach: float = NEAR_YOU) -> Supply:
+    """The build's Buried Blades within `reach` of the boss (only: the makers to count, e.g. a support's own group;
+    None: all). With Blade Plunge in the build, each lives until its next release (R101-52)."""
+    from builder.preview import plunge, rain
 
     out = Supply()
+    plunge_uses, plunge_how, _ = _uses(build, main, stats, PLUNGE)
+    n = plunge.best_channel(plunge_uses)[0] if plunge_uses > 0 else 0
+    channel_s = n / plunge_uses if n else 0.0
+    life = min(BLADE_SECONDS, channel_s / 2) if n else BLADE_SECONDS
     alive = 0.0
     if only is None or EARTHREND in only:
         uses, how, _ = _uses(build, main, stats, EARTHREND)
         if uses > 0:
             out.makers.append((EARTHREND, uses, f"one a use, {how}"))
-            alive += uses * BLADE_SECONDS
+            alive += uses * life
     if only is None or RAIN in only:
         uses, how = _rain_uses(build, main, stats)
         if uses > 0 or how:
-            out.makers.append((RAIN, uses * RAIN_BLADES, f"18 a use at {uses:.3f} uses/s, {how}"))
+            near = rain.in_storm(_boss_radius(stats) + reach)
+            out.makers.append((RAIN, uses * near, f"{near:.1f} of 18 a use within {reach:g} m of the boss at "
+                                                    f"{uses:.3f} uses/s, {how}"))
             out.limit += RAIN_LIMIT_BONUS
-            alive += uses * RAIN_BLADES * BLADE_SECONDS
-    if only is None or PLUNGE in only:
-        uses, how, _ = _uses(build, main, stats, PLUNGE)
-        if uses > 0:
-            n, _units = plunge.best_channel(uses)
-            channel_s = n / uses
-            made = min(plunge.LIMIT, PLUNGE_BLADES * n) / channel_s if channel_s > 0 else 0.0
-            out.makers.append((PLUNGE, made, f"3 a plunge up to 10, {n} plunges a channel ({how}); each explodes at the "
-                                             f"channel's end ({channel_s:.1f} s)"))
-            alive += made * min(BLADE_SECONDS, channel_s / 2)
+            alive += uses * near * life
+    if (only is None or PLUNGE in only) and n:
+        made = min(plunge.LIMIT, PLUNGE_BLADES * n) / channel_s
+        out.makers.append((PLUNGE, made, f"3 a plunge up to 10, {n} plunges a channel ({plunge_how}); every Blade "
+                                         f"explodes, used up, at the channel's end ({channel_s:.1f} s)"))
+        alive += made * min(BLADE_SECONDS, channel_s / 2)
     out.rate = sum(rate for _, rate, _ in out.makers)
     out.alive = min(out.limit, alive)
     return out
 
 
+def plunge_combo_dps(build: Any, main: Any, stats: dict, hit: float) -> tuple[float, str]:
+    """(added DPS, how) of Blade Plunge's releases exploding the OTHER makers' Blades in reach, each once (R101-52 / -53):
+    primed (2.3 m, 100% more) when the channel lasts more than one plunge, else 1.7 m. `hit` is the plunge's own hit."""
+    from builder.preview import plunge
+
+    uses = models_number(stats)
+    n = plunge.best_channel(uses)[0] if uses > 0 else 0
+    if not n:
+        return 0.0, ""
+    primed = n > 1
+    reach = PRIMED_REACH if primed else EXPLODE_REACH
+    others = blade_supply(build, main, stats, only={EARTHREND, RAIN}, reach=reach)
+    if others.rate <= 0:
+        return 0.0, ""
+    each = max(0.0, hit) * plunge.EXPLOSION_PCT / plunge.PLUNGE_PCT * (plunge.PRIMED_MORE if primed else 1.0)
+    return others.rate * each, (f"{others.rate:.2f} other Blades a second in its {reach:g} m reach explode once each "
+                                f"({'primed' if primed else 'unprimed'}, {each:,.0f}): {others.how()}")
+
+
+def models_number(stats: dict) -> float:
+    from builder.search import models
+
+    return models.number(models.at_main_share(stats).get("Speed"))
+
+
+def sand_stance_rate(build: Any, main: Any, stats: dict) -> tuple[float, str]:
+    """(uses from Sand Stance a second, how) (R101-54): min(Sand Scour's uses / 2, the pair Sand Scour + the payoff
+    skill, Frenzy Charges reaching Sand Scour + Heavy Stuns a second (the main skill's: Sand Scour's own when it is the
+    main)); no Sand Scour, or no Frenzy and no Heavy Stun: 0."""
+    from builder.search import conditions, models
+
+    uses, how, _ = _uses(build, main, stats, SAND_SCOUR)
+    if uses <= 0:
+        return 0.0, "no Sand Scour: 0"
+    frenzy, frenzy_how = conditions.charges_reaching(build, "Frenzy", SAND_SCOUR) if build is not None else (0.0, "")
+    heavy, heavy_how = models.heavy_stun_rate(stats) if main is not None and main.name == SAND_SCOUR else (0.0, "")
+    rate = min(uses / 2, frenzy + heavy)
+    return rate, (f"min(Sand Scour's {uses:.2f} uses/s / 2 (it and the payoff skill), Frenzy {frenzy:.3f}/s "
+                  f"({frenzy_how or 'none'}) + Heavy Stuns {heavy:.3f}/s ({heavy_how or 'not the main skill'}))")
+
+
 def disk_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None) -> Supply:
-    """The build's Sand Disks: rate 0 in the headline (Sand Stance's uptime is unpublished); with_stance = the rate in
-    Sand Stance."""
+    """The build's Sand Disks a second, from its uses from Sand Stance (sand_stance_rate; with_stance holds that rate):
+    the payoff skill is the one that makes the most disks (the player picks it): Sand Scour 3 a use, Cyclone 1 / 0.33 s
+    for the first 8 s of its channel (LOW: a channel held 8 s)."""
     out = Supply(limit=0.0)
+    stance, stance_how = sand_stance_rate(build, main, stats)
+    out.with_stance = stance
+    payoffs = []
     if only is None or SAND_SCOUR in only:
-        uses, how, _ = _uses(build, main, stats, SAND_SCOUR)
-        if uses > 0:
-            out.makers.append((SAND_SCOUR, uses * SCOUR_DISKS, f"3 a use in Sand Stance, {how}"))
+        payoffs.append((SAND_SCOUR, SCOUR_DISKS, "3 a use from Sand Stance"))
     if only is None or CYCLONE in only:
-        uses, how, _ = _uses(build, main, stats, CYCLONE)
-        if uses > 0:
-            out.makers.append((CYCLONE, 1 / CYCLONE_DISK_S, "one every 0.33 s while channelling Sand-Enhanced"))
-    out.with_stance = sum(rate for _, rate, _ in out.makers)
+        if _uses(build, main, stats, CYCLONE)[0] > 0:
+            payoffs.append((CYCLONE, CYCLONE_SAND_S / CYCLONE_DISK_S, "1 / 0.33 s for the first 8 s of a channel, LOW"))
+    if stance > 0 and payoffs:
+        name, disks, how = max(payoffs, key=lambda p: p[1])
+        out.makers.append((name, stance * disks, f"{how}, {stance_how}"))
+    out.rate = sum(rate for _, rate, _ in out.makers)
     return out
 
 

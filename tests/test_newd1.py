@@ -223,7 +223,8 @@ def test_rain_of_steel_is_gated_by_the_builds_heavy_stuns(monkeypatch):
 
     assert rain.swords_on_boss(0.5) == pytest.approx(18 * math.pi * 1.3 ** 2 / 27)
     assert rain.swords_on_boss(5.0) == 18  # (a boss wider than the storm: every sword, capped at 18)
-    assert rain.swords_on_boss(1.2) == pytest.approx(18 * 2 * 2.0 * 3 / 27)  # (the disc clipped to the 3 m width)
+    # (the disc clipped exactly to the 3 m width, R101-53: 2 (h sqrt(R^2 - h^2) + R^2 asin(h / R)), h 1.5, R 2.0)
+    assert rain.swords_on_boss(1.2) == pytest.approx(18 * 2 * (1.5 * math.sqrt(4 - 2.25) + 4 * math.asin(0.75)) / 27)
     # one Heavy Stun of a 20-Power boss = 40 Glory = one use; never faster than its own speed
     assert rain.gated_uses(0.1, 20, 0.6) == pytest.approx(0.1) and rain.gated_uses(5, 20, 0.6) == 0.6
     monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.5, ""))
@@ -312,7 +313,7 @@ def test_each_pending_note_names_its_owning_lane_under_1_0(monkeypatch):
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert {f["key"]: f["owner"] for f in flags.FLAGS} == {
-        "tree": "TREE1", "jewel_sockets": "TREE1", "supports": "GEM77 / GEMB1", "jewel_craft": "ITEMS1 / TREE1",
+        "tree": "TREE1", "jewel_sockets": "TREE1", "supports": "GEM77 / GEMB1", "jewel_craft": "TREE1",
         "balance": "every R10 lane"}
     result = {"summary": {}, "radius_jewels": [1], "groups": [{"gems": [{"name": "Chain II"}]}]}
     pending = {i["title"]: i["how"] for i in preview.checklist_items(result)}
@@ -394,31 +395,50 @@ def test_pob_scales_the_added_attack_time_with_attack_speed(engine):
 
 def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatch):
     """The manager, 8 Dec: BUILD the Buried Blades model (Rain of Steel's swords leave them) and Sand Disks, for
-    Seething Metal (row 72) and GEMB1's Eroding Sands / Quench. No maker: 0; Sand Disks only with Sand Stance."""
-    from builder.preview import buried
+    Seething Metal (row 72) and GEMB1's Eroding Sands / Quench. No maker: 0. RESEARCH101 R101-52..54: a Blade Plunge
+    release explodes every Blade once (used up); Rain of Steel's Blades count only within reach of the boss; Sand Stance
+    comes from the Sand Scour cycle, fed by Frenzy Charges and Heavy Stuns, 0 without."""
+    from builder.preview import buried, rain
+    from builder.search import models
 
+    # R101-53's table (even spread, storm centred on the boss): 0.4 m boss: 7.6 / 10.2 / 3.0; 0.3 m: 7.2
+    assert rain.in_storm(0.4 + 1.7) == pytest.approx(7.6, abs=0.1)
+    assert rain.in_storm(0.4 + 2.3) == pytest.approx(10.2, abs=0.1)
+    assert rain.swords_on_boss(0.4) == pytest.approx(3.0, abs=0.1) and rain.in_storm(0.3 + 1.7) == pytest.approx(7.2, abs=0.1)
     rates = {}
     monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (rates.get(name, 0.0), "test", {}))
     monkeypatch.setattr(buried, "_rain_uses", lambda build, main, stats: (rates.get("Rain of Steel", 0.0),
                                                                            "test" if "Rain of Steel" in rates else ""))
+    monkeypatch.setattr(buried, "_boss_radius", lambda stats: 0.4)
     main = SimpleNamespace(name="Slicing Winds")
     none = buried.blade_supply(None, main, {})
     assert none.rate == 0 and none.alive == 0 and "0" in none.how()
     rates.update({"Earthrend": 0.5})
     one = buried.blade_supply(None, main, {})
     assert one.rate == 0.5 and one.alive == pytest.approx(4.0) and one.limit == 10
-    rates.update({"Rain of Steel": 0.1})  # 18 a use, +10 to the limit
+    rates.update({"Rain of Steel": 0.1})  # only the Blades within 2 m of the boss (not all 18); +10 to the limit
+    near = rain.in_storm(0.4 + 2.0)
     both = buried.blade_supply(None, main, {})
-    assert both.rate == pytest.approx(0.5 + 1.8) and both.limit == 20 and both.alive == pytest.approx(min(20, 4 + 14.4))
-    assert buried.blade_supply(None, main, {}, only={"Earthrend"}).rate == 0.5
-    rates.clear()
-    rates["Blade Plunge"] = 2.0  # best channel 3 plunges in 1.5 s: 9 Blades, alive ~0.75 s each
-    plunge = buried.blade_supply(None, main, {})
-    assert plunge.rate == pytest.approx(9 / 1.5) and plunge.alive == pytest.approx(6 * 0.75)
+    assert near < 18 and both.rate == pytest.approx(0.5 + 0.1 * near) and both.limit == 20
+    assert both.alive == pytest.approx(4 + 0.1 * near * 8)
+    rates["Blade Plunge"] = 2.0  # 3 plunges in 1.5 s: every Blade lives until the release (0.75 s on average)
+    plunged = buried.blade_supply(None, main, {})
+    assert plunged.alive == pytest.approx((0.5 + 0.1 * near + 6.0) * 0.75)
+    # the release explodes the other makers' Blades once each, primed (3 plunges): 2.3 m reach, 100% more
+    monkeypatch.setattr(buried, "models_number", lambda stats: 2.0)
+    combo, how = buried.plunge_combo_dps(None, SimpleNamespace(name="Blade Plunge"), {}, 155.0)
+    assert combo == pytest.approx((0.5 + 0.1 * rain.in_storm(0.4 + 2.3)) * 244 * 2) and "primed" in how
+    del rates["Rain of Steel"], rates["Earthrend"]
+    assert buried.plunge_combo_dps(None, SimpleNamespace(name="Blade Plunge"), {}, 155.0)[0] == 0
     rates.clear()
     rates["Sand Scour"] = 2.0
     disks = buried.disk_supply(None, main, {})
-    assert disks.rate == 0 and disks.with_stance == pytest.approx(6.0)  # (headline 0: Sand Stance's uptime unpublished)
+    assert disks.rate == 0 and disks.with_stance == 0  # (no Frenzy Charge and no Heavy Stun: 0)
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.4, "test"))
+    scour = buried.disk_supply(None, SimpleNamespace(name="Sand Scour"), {})
+    assert scour.with_stance == pytest.approx(0.4) and scour.rate == pytest.approx(1.2)
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (5.0, "test"))
+    assert buried.disk_supply(None, SimpleNamespace(name="Sand Scour"), {}).with_stance == pytest.approx(1.0)  # (uses / 2)
 
 
 def test_seething_metal_installs_as_a_spirit_buff_and_counts_0_dps_until_its_damage_is_known(monkeypatch):

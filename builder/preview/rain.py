@@ -18,7 +18,7 @@ The model (no flat rates):
 - as the main skill: PoB scores it unbounded by Glory (one sword a use at its full attack speed). Its own Heavy Stuns
   feed it: one use earns (Heavy Stuns a sword x swords on the boss) x 200% Power Glory; 40 or more: it keeps going at its
   speed, x swords on the boss; less: the Glory runs out, 0 (a DPS MORE on PoB's number; an OVERCOUNT guard).
-Not counted, said: the Buried Blades it leaves (they feed Galvanising Blades / Seething Metal, not modelled here), its
+Its Buried Blades are builder/preview/buried.py's (a Blade Plunge release explodes those in reach once). Not counted: its
 own swords' Heavy Stun buildup feeding Glory (an UNDERCOUNT).
 """
 
@@ -36,12 +36,23 @@ SWORDS = 18
 STORM_LENGTH, STORM_WIDTH, IMPACT_RADIUS = 9.0, 3.0, 0.8
 
 
+def in_storm(reach: float) -> float:
+    """Of the 18 swords (or the Buried Blades they leave), spread evenly over the 9 x 3 m storm centred on the boss, how
+    many lie within `reach` of its centre: 18 x area(disc of radius reach, clipped to the storm's 3 m width) / 27 m^2
+    (RESEARCH101 R101-53: 0.4 m boss + 1.7 m explosion: 7.6; + 2.3 m primed: 10.2; + 0.8 m impact: 3.0)."""
+    reach = max(0.0, reach)
+    half = STORM_WIDTH / 2
+    if reach <= half:
+        area = math.pi * reach * reach
+    else:  # (the disc between |y| <= 1.5 m: 2 x (h sqrt(R^2 - h^2) + R^2 asin(h / R)))
+        area = 2 * (half * math.sqrt(reach * reach - half * half) + reach * reach * math.asin(half / reach))
+    area = min(area, 2 * min(reach, STORM_LENGTH / 2) * STORM_WIDTH)
+    return min(float(SWORDS), SWORDS * area / (STORM_LENGTH * STORM_WIDTH))
+
+
 def swords_on_boss(boss_radius: float) -> float:
-    """Swords of a use landing on the boss: 18 spread evenly over the storm, those within boss radius + 0.8 m."""
-    reach = max(0.0, boss_radius) + IMPACT_RADIUS
-    disc = math.pi * reach * reach
-    strip = 2 * reach * STORM_WIDTH  # (the disc's part inside the storm's 3 m width, at most)
-    return min(float(SWORDS), SWORDS * min(disc, strip) / (STORM_LENGTH * STORM_WIDTH))
+    """Swords of a use landing on the boss: those within boss radius + 0.8 m (R101-53: ~2.5-3.5 of 18 for the presets)."""
+    return in_storm(max(0.0, boss_radius) + IMPACT_RADIUS)
 
 
 def gated_uses(heavy_stuns: float, power: float, own_speed: float) -> float:

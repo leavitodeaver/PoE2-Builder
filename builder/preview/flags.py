@@ -46,7 +46,7 @@ FLAGS: list[dict] = [
     },
     {
         "key": "jewel_craft",
-        "owner": "ITEMS1 / TREE1",
+        "owner": "TREE1",  # (the manager, 8 Dec 20:53: ITEMS1's legality follows TREE1's constant)
         "what": "the 4-mod + increased-effect jewel craft",
         "note": "applies IF a rare jewel in this build uses the 0.5 craft (a bought or dropped rare may not): no 1.0 "
                 "statement found on the Liquid Emotion jewel craft; third parties say jewels give 'less excessive "
