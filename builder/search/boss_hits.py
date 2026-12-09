@@ -427,7 +427,10 @@ def elemental_shares(name: str | None = None) -> dict[str, float]:
 # matching count is 2 x s_e x E[min(N, 3)] (the doubling folded into the count Reactive Growth's line multiplies;
 # Reactive Growth's flat "10% less Elemental Damage taken" isn't an Adaptation, so it isn't doubled: R40-3). Under Avatar
 # every Physical hit carries elemental damage and adapts too; a pure Physical hit's element is taken as a third each
-# (R40-3's headline; the tie-break UNVERIFIED). H: the boss's landed hits a second of the adapting types at its own
+# (R40-3's headline; the tie-break UNVERIFIED: MECHD26 9 Dec, the rule is "Adapt to the highest Elemental Damage Type"
+# (gain_X_adaptation_matching_type_when_hit_by_elemental_damage, research adaptations-reactive-growth-adaptive-skin.md)
+# and a pure Physical hit's three 5% parts tie; KeywordPopups Adaptation, every *adapt* stat (gf.py stats adapt) and the
+# patch notes (0.4.0b line 49 only) give no tie rule: still open; thirds is the neutral reading). H: the boss's landed hits a second of the adapting types at its own
 # per-use cadence (ailment_hits: half the dodgeable ones dodged, red-flash always land); on the worst-case pinnacle the
 # lowest real preset's (a defence benefit: AUDIT29 A29-1's gain rule). Break-even with no Avatar at H ~ 0.32 a second.
 AVATAR_ADAPT = re.compile(r"^adaptations have a duration of (\d+(?:\.\d+)?) seconds$", re.I)
