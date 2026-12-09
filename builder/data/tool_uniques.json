@@ -435,6 +435,266 @@
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
     "The leech line's wording is PROVISIONAL (the note's, in PoB's '...Leeched as Life' form)."
    ]
+  },
+  {
+   "name": "Candlemaker",
+   "base": "Sombre Gloves",
+   "type": "Gloves",
+   "key": "Candlemaker, Sombre Gloves",
+   "replaces": true,
+   "stale": [
+    "(20-40)% increased Fire Damage"
+   ],
+   "raw": "Rarity: UNIQUE\nCandlemaker\nSombre Gloves\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Sombre Gloves\n{base:3}Runemastered Sombre Gloves\n{base:1}Sombre Gloves\nQuality: 20\nLevelReq: 12\nImplicits: 0\n{range:0.5}(50-80)% increased Energy Shield\n{variant:2}{range:0.5}(20-40)% increased Fire Damage\n{variant:2}{range:0.5}(10-20)% reduced Cold Damage\n{variant:1}{range:0.5}+(15-30)% to Fire Resistance\n{variant:2}{range:0.5}+(20-40)% to Fire Resistance\n{variant:1}{range:0.5}-(30-15)% to Cold Resistance\n{variant:2}{range:0.5}-(20-10)% to Cold Resistance\nFlammability Magnitude is doubled",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 86 (Words 1487 'Candlemaker'); Mods 3572 UniqueFireDamagePercent2 fire_damage_+% [20, 40]",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nCandlemaker\nSombre Gloves\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Sombre Gloves\n{base:3}Runemastered Sombre Gloves\n{base:1}Sombre Gloves\nQuality: 20\nLevelReq: 12\nImplicits: 0\n{range:0.5}(50-80)% increased Energy Shield\n{variant:2}{range:0.5}(30-50)% increased Fire Damage\n{variant:2}{range:0.5}(10-20)% reduced Cold Damage\n{variant:1}{range:0.5}+(15-30)% to Fire Resistance\n{variant:2}{range:0.5}+(20-40)% to Fire Resistance\n{variant:1}{range:0.5}-(30-15)% to Cold Resistance\n{variant:2}{range:0.5}-(20-10)% to Cold Resistance\nFlammability Magnitude is doubled",
+   "sources_1_0": [
+    "1.0.0 patch notes line 234: Now grants 30-50% increased Fire Damage (previously 20-40%). [line 235: also grants the Candlemaker's Incinerate Skill]",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The Incinerate skill (line 235) is not in this text: UNDER, WAITS-1.0-DATA."
+   ]
+  },
+  {
+   "name": "Tidebreaker",
+   "base": "Pointed Maul",
+   "type": "Two Hand Mace",
+   "key": "Tidebreaker, Pointed Maul",
+   "replaces": true,
+   "stale": [
+    "(120-150)% increased Physical Damage"
+   ],
+   "raw": "Rarity: UNIQUE\nTidebreaker\nPointed Maul\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\n{base:2}Runeforged Pointed Maul\n{base:1}Pointed Maul\nQuality: 20\nLevelReq: 45\nImplicits: 1\n{tags:attack}{base:2}Strikes deal Splash Damage\n{range:0.5}(120-150)% increased Physical Damage\n{range:0.5}+(2-3) to Level of all Melee Skills\n{range:0.5}+(20-30) to Intelligence\n{range:0.5}Causes (150-200)% increased Stun Buildup\nAll Damage from Hits with this Weapon Contributes to Chill Magnitude",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 334 (Words 902 'Tidebreaker'); Mods 3145 UniqueLocalIncreasedPhysicalDamagePercent13 local_physical_damage_+% [120, 150]",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nTidebreaker\nPointed Maul\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\n{base:2}Runeforged Pointed Maul\n{base:1}Pointed Maul\nQuality: 20\nLevelReq: 45\nImplicits: 1\n{tags:attack}{base:2}Strikes deal Splash Damage\n{range:0.5}(140-180)% increased Physical Damage\n{range:0.5}+(2-3) to Level of all Melee Skills\n{range:0.5}+(20-30) to Intelligence\n{range:0.5}Causes (150-200)% increased Stun Buildup\nAll Damage from Hits with this Weapon Contributes to Chill Magnitude",
+   "sources_1_0": [
+    "1.0.0 patch notes line 348: Now has 140-180% increased Physical Damage (previously 120-150%). [line 349: also grants the Anchor Drop Skill]",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The Anchor Drop skill (line 349) is not in this text: UNDER, WAITS-1.0-DATA."
+   ]
+  },
+  {
+   "name": "Edyrn's Tusks",
+   "base": "Iron Cuirass",
+   "type": "Body Armour",
+   "key": "Edyrn's Tusks, Iron Cuirass",
+   "replaces": true,
+   "stale": [
+    "{variant:2}50% chance to inflict Bleeding on Hit"
+   ],
+   "raw": "Rarity: UNIQUE\nEdyrn's Tusks\nIron Cuirass\nArmour: 331\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Iron Cuirass\n{base:2}Runeforged Iron Cuirass\n{base:3}Runemastered Iron Cuirass\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(120-160)% increased Armour\n{variant:1}10% chance to inflict Bleeding on Hit\n{variant:2}50% chance to inflict Bleeding on Hit\n50% reduced Slowing Potency of Debuffs on You\n{range:0.5}(15-20) to (25-30) Physical Thorns damage",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 2 (Words 1530 'Edyrn's Tusks'); Mods 4022 UniqueGlobalChanceToBleed1 base_chance_to_inflict_bleeding_% [50, 50]",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nEdyrn's Tusks\nIron Cuirass\nArmour: 331\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Iron Cuirass\n{base:2}Runeforged Iron Cuirass\n{base:3}Runemastered Iron Cuirass\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(120-160)% increased Armour\n{variant:1}10% chance to inflict Bleeding on Hit\nCannot be Heavy Stunned while Sprinting\nPossessed by Spirit Of The Boar\n{range:0.5}(15-20) to (25-30) Physical Thorns damage",
+   "sources_1_0": [
+    "1.0.0 patch notes line 407: Now grants Cannot be Heavy Stunned While Sprinting, and Possessed by Spirit of the Boar. No longer has 50% reduced Slowing Potency of Debuffs on You. No longer grants 50% chance to inflict Bleeding on Hit. (lines 405-407)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The two new lines' wording is PROVISIONAL (the note's). PoB reads 'Possessed by Spirit Of The Boar' only with a duration ('... for N seconds on use'), so it applies nothing of the bare line: UNDER, its model is not this lane's."
+   ]
+  },
+  {
+   "name": "Guiding Palm of the Eye",
+   "base": "Shrine Sceptre",
+   "type": "Sceptre",
+   "key": "Guiding Palm of the Eye, Shrine Sceptre",
+   "replaces": true,
+   "stale": [],
+   "raw": "Guiding Palm of the Eye\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Ice\nGain 25% of Damage as Extra Cold Damage\nAllies in your Presence deal (15-23) to (28-35) added Attack Cold Damage\n50% of your Base Life Regeneration is granted to Allies in your Presence\n+(20-30) to Intelligence\n25% increased Light Radius\nGrants effect of Guided Freezing Shrine\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 223 (Words 1505 'Guiding Palm of the Eye')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Guiding Palm of the Eye\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Ice\nGain 25% of Damage as Extra Cold Damage\nAllies in your Presence deal (15-23) to (28-35) added Attack Cold Damage\n50% of your Base Life Regeneration is granted to Allies in your Presence\n+(20-30) to Intelligence\n25% increased Light Radius\n50% reduced Spirit\nGrants effect of Guided Freezing Shrine\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 423: Now has 50% reduced Spirit.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "PoB applies a sceptre's own '% increased/reduced Spirit' to its Spirit (checked: Classes/Item.lua 2493-2496 calcLocal Spirit INC; Data/Uniques/sceptre.lua 22 and 121 carry '% increased Spirit' the same way)."
+   ]
+  },
+  {
+   "name": "Guiding Palm of the Heart",
+   "base": "Shrine Sceptre",
+   "type": "Sceptre",
+   "key": "Guiding Palm of the Heart, Shrine Sceptre",
+   "replaces": true,
+   "stale": [],
+   "raw": "Guiding Palm of the Heart\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Fire\nGain 25% of Damage as Extra Fire Damage\nAllies in your Presence deal (15-23) to (28-35) added Attack Fire Damage\n50% of your Base Life Regeneration is granted to Allies in your Presence\n+(20-30) to Strength\n25% increased Light Radius\nGrants effect of Guided Meteoric Shrine\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 222 (Words 1503 'Guiding Palm of the Heart')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Guiding Palm of the Heart\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Fire\nGain 25% of Damage as Extra Fire Damage\nAllies in your Presence deal (15-23) to (28-35) added Attack Fire Damage\n50% of your Base Life Regeneration is granted to Allies in your Presence\n+(20-30) to Strength\n25% increased Light Radius\n50% reduced Spirit\nGrants effect of Guided Meteoric Shrine\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 425: Now has 50% reduced Spirit.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "PoB applies a sceptre's own '% increased/reduced Spirit' to its Spirit (checked: Classes/Item.lua 2493-2496 calcLocal Spirit INC; Data/Uniques/sceptre.lua 22 and 121 carry '% increased Spirit' the same way)."
+   ]
+  },
+  {
+   "name": "Guiding Palm of the Mind",
+   "base": "Shrine Sceptre",
+   "type": "Sceptre",
+   "key": "Guiding Palm of the Mind, Shrine Sceptre",
+   "replaces": true,
+   "stale": [],
+   "raw": "Guiding Palm of the Mind\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Lightning\nGain 25% of Damage as Extra Lightning Damage\nAllies in your Presence deal 1 to (56-70) added Attack Lightning Damage\n50% of your Base Life Regeneration is granted to Allies in your Presence\n+(20-30) to Dexterity\n25% increased Light Radius\nGrants effect of Guided Tempest Shrine\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 224 (Words 1504 'Guiding Palm of the Mind')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Guiding Palm of the Mind\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Lightning\nGain 25% of Damage as Extra Lightning Damage\nAllies in your Presence deal 1 to (56-70) added Attack Lightning Damage\n50% of your Base Life Regeneration is granted to Allies in your Presence\n+(20-30) to Dexterity\n25% increased Light Radius\n50% reduced Spirit\nGrants effect of Guided Tempest Shrine\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 427: Now has 50% reduced Spirit.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "PoB applies a sceptre's own '% increased/reduced Spirit' to its Spirit (checked: Classes/Item.lua 2493-2496 calcLocal Spirit INC; Data/Uniques/sceptre.lua 22 and 121 carry '% increased Spirit' the same way)."
+   ]
+  },
+  {
+   "name": "Sacred Flame",
+   "base": "Shrine Sceptre",
+   "type": "Sceptre",
+   "key": "Sacred Flame, Shrine Sceptre",
+   "replaces": true,
+   "stale": [],
+   "raw": "Sacred Flame\nShrine Sceptre\nSource: Drops from unique{Arbiter of Ash} in normal{The Burning Monolith}\nRequires Level 55\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Fire\nGain (40-60)% of Damage as Extra Fire Damage\nAllies in your Presence Regenerate (2-3)% of their Maximum Life per second\nAllies in your Presence Gain (20-30)% of Damage as Extra Fire Damage\nEnemies in your Presence Resist Elemental Damage based on their Lowest Resistance\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 229 (Words 1581 'Sacred Flame')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Sacred Flame\nShrine Sceptre\nSource: Drops from unique{Arbiter of Ash} in normal{The Burning Monolith}\nRequires Level 55\nImplicits: 1\nGrants Skill: Level (1-20) Purity of Fire\nGain (40-60)% of Damage as Extra Fire Damage\nAllies in your Presence Regenerate (2-3)% of their Maximum Life per second\nAllies in your Presence Gain (20-30)% of Damage as Extra Fire Damage\n50% reduced Spirit\nEnemies in your Presence Resist Elemental Damage based on their Lowest Resistance\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 497: Now has 50% reduced Spirit.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "PoB applies a sceptre's own '% increased/reduced Spirit' to its Spirit (checked: Classes/Item.lua 2493-2496 calcLocal Spirit INC; Data/Uniques/sceptre.lua 22 and 121 carry '% increased Spirit' the same way)."
+   ]
+  },
+  {
+   "name": "Palm of the Dreamer",
+   "base": "Shrine Sceptre",
+   "type": "Sceptre",
+   "key": "Palm of the Dreamer, Shrine Sceptre",
+   "replaces": true,
+   "stale": [],
+   "raw": "Palm of the Dreamer\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Impurity\nAllies in your Presence deal (13-17) to (25-37) added Attack Chaos Damage\n+(7-13) to all Attributes\n23% reduced Light Radius\n(-13-13)% reduced Skill Effect Duration\nGain 27% of Damage as Extra Chaos Damage\nGrants effect of Dreaming Gloom Shrine\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 374 (Words 1506 'Palm of the Dreamer'); the Gain 27% as Chaos line is Mods 3590 UniqueDamageGainedAsChaos1",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Palm of the Dreamer\nShrine Sceptre\nLeague: Dawn of the Hunt\nRequires Level 65\nImplicits: 1\nGrants Skill: Level (1-20) Impurity\nAllies in your Presence deal (13-17) to (25-37) added Attack Chaos Damage\n+(7-13) to all Attributes\n23% reduced Light Radius\n(-13-13)% reduced Skill Effect Duration\nGain 27% of Damage as Extra Chaos Damage\n100% reduced Spirit\nGrants effect of Dreaming Gloom Shrine\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 471: Now has 100% reduced Spirit.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "PoB applies a sceptre's own '% increased/reduced Spirit' to its Spirit (checked: Classes/Item.lua 2493-2496 calcLocal Spirit INC; Data/Uniques/sceptre.lua 22 and 121 carry '% increased Spirit' the same way)."
+   ]
+  },
+  {
+   "name": "Ryslatha's Coil",
+   "base": "Ornate Belt",
+   "type": "Belt",
+   "key": "Ryslatha's Coil, Ornate Belt",
+   "replaces": true,
+   "stale": [
+    "(30-40)% less minimum Physical Attack Damage"
+   ],
+   "raw": "Ryslatha's Coil\nOrnate Belt\nImplicits: 2\nHas (1-3) Charm Slot\n(10-15)% reduced Charm Charges used\n+(80-100) to maximum Life\n(30-50)% increased Flask Life Recovery rate\n(30-40)% more maximum Physical Attack Damage\n(30-40)% less minimum Physical Attack Damage\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 187 (Words 916 'Ryslatha's Coil'); Mods 3955 UniquePhysicalMinimumDamageModifier1 unique_ryslathas_coil_minimum_physical_attack_damage_+%_final [-40, -30]",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Ryslatha's Coil\nOrnate Belt\nImplicits: 2\nHas (1-3) Charm Slot\n(10-15)% reduced Charm Charges used\n+(80-100) to maximum Life\n(30-50)% increased Flask Life Recovery rate\n(30-40)% more maximum Physical Attack Damage\n30% less minimum Physical Attack Damage\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 495: Now has 30% Less Minimum Physical Attack Damage (previously 30-40%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Venopuncture",
+   "base": "Iron Ring",
+   "type": "Ring",
+   "key": "Venopuncture, Iron Ring",
+   "replaces": true,
+   "stale": [
+    "(10-20)% chance to inflict Bleeding on Hit"
+   ],
+   "raw": "Venopuncture\nIron Ring\nLeague: Dawn of the Hunt\nRequires Level 36\nImplicits: 1\n{tags:physical,attack}Adds 1 to 4 Physical Damage to Attacks\n{tags:physical,attack}Adds (5-7) to (9-13) Physical Damage to Attacks\n{tags:attribute}+(20-30) to Strength\n{tags:cold}All Damage taken from Hits while Bleeding Contributes to Magnitude of Chill on you\n{tags:cold}All Damage from Hits against Bleeding targets Contributes to Chill Magnitude\n(10-20)% chance to inflict Bleeding on Hit\n{tags:physical,attack}(15-25)% increased Magnitude of Bleeding you inflict\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 271 (Words 1202 'Venopuncture'); Mods 4023 UniqueGlobalChanceToBleed2 base_chance_to_inflict_bleeding_% [10, 20] (or 4364 UniqueLocalChanceToBleed1)",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Venopuncture\nIron Ring\nLeague: Dawn of the Hunt\nRequires Level 36\nImplicits: 1\n{tags:physical,attack}Adds 1 to 4 Physical Damage to Attacks\n{tags:physical,attack}Adds (5-7) to (9-13) Physical Damage to Attacks\n{tags:attribute}+(20-30) to Strength\n{tags:cold}All Damage taken from Hits while Bleeding Contributes to Magnitude of Chill on you\n{tags:cold}All Damage from Hits against Bleeding targets Contributes to Chill Magnitude\nBleeding Enemies you Kill with Hits Shatter\n{tags:physical,attack}(15-25)% increased Magnitude of Bleeding you inflict\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 531: No longer has 10-20% chance to inflict bleeding on Hit. It instead now has Bleeding Enemies you Kill with Hits Shatter. (lines 531-532)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "The Shatter line's wording is PROVISIONAL (the note's)."
+   ]
+  },
+  {
+   "name": "Glowswarm",
+   "base": "Lazuli Ring",
+   "type": "Ring",
+   "key": "Glowswarm, Lazuli Ring",
+   "replaces": true,
+   "stale": [
+    "Mana Flasks gain (0.17-0.25) charges per Second"
+   ],
+   "raw": "Glowswarm\nLazuli Ring\nVariant: Pre 0.5.0\nVariant: Current\nImplicits: 1\n{tags:mana}+(20-30) to maximum Mana\n{tags:mana}+(40-60) to maximum Mana\n{tags:mana}(20-30)% increased Flask Mana Recovery rate\nMana Flasks gain (0.17-0.25) charges per Second\n{variant:2}Using a Mana Flask grants Guard equal to 100% of Flask's recovery amount for 4 seconds\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 158 (Words 1668 'Glowswarm')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Glowswarm\nLazuli Ring\nVariant: Pre 0.5.0\nVariant: Current\nImplicits: 1\n{tags:mana}+(20-30) to maximum Mana\n{tags:mana}+(40-60) to maximum Mana\n{tags:mana}(20-30)% increased Flask Mana Recovery rate\nMana Flasks gain (0.3-0.5) charges per Second\n{variant:2}Using a Mana Flask grants Guard equal to 100% of Flask's recovery amount for 4 seconds\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 421: Now grants Mana Flasks gain 0.3-0.5 Charges per second (previously 0.17-0.25).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Revered Resin",
+   "base": "Amber Amulet",
+   "type": "Amulet",
+   "key": "Revered Resin, Amber Amulet",
+   "replaces": true,
+   "stale": [
+    "Life Flasks gain (0.17-0.25) charges per Second"
+   ],
+   "raw": "Revered Resin\nAmber Amulet\nImplicits: 1\n{tags:attribute}+(10-15) to Strength\n{tags:life}+(40-60) to maximum Life\n{tags:life}(20-30)% increased Flask Life Recovery rate\nLife Flasks gain (0.17-0.25) charges per Second\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 144 (Words 1691 'Revered Resin')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Revered Resin\nAmber Amulet\nImplicits: 1\n{tags:attribute}+(10-15) to Strength\n{tags:life}+(40-60) to maximum Life\n{tags:life}(20-30)% increased Flask Life Recovery rate\nLife Flasks gain (0.3-0.5) charges per Second\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 478: Now grants Life Flasks gain 0.3-0.5 Charges per second (previously 0.17-0.25).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Bristleboar",
+   "base": "Leather Vest",
+   "type": "Body Armour",
+   "key": "Bristleboar, Leather Vest",
+   "replaces": true,
+   "stale": [
+    "(3-5) Life Regeneration per second"
+   ],
+   "raw": "Rarity: UNIQUE\nBristleboar\nLeather Vest\nEvasion: 18\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Leather Vest\n{base:3}Runemastered Leather Vest\n{base:1}Leather Vest\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{variant:1}{range:0.5}(40-80)% increased Evasion Rating\n{variant:2}50% reduced Evasion Rating\n{range:0.5}+(40-60) to maximum Life\n{variant:2}{range:0.5}(3-5) Life Regeneration per second\n{variant:1}Gain 3 Rage when Hit by an Enemy\n{variant:2}Gain 5 Rage when Hit by an Enemy\nGain 10 Rage when Critically Hit by an Enemy",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 10 (Words 1497 'Bristleboar')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nBristleboar\nLeather Vest\nEvasion: 18\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Leather Vest\n{base:3}Runemastered Leather Vest\n{base:1}Leather Vest\nQuality: 20\nLevelReq: 0\nImplicits: 0\n{variant:1}{range:0.5}(40-80)% increased Evasion Rating\n{variant:2}50% reduced Evasion Rating\n{range:0.5}+(40-60) to maximum Life\n{variant:2}{range:0.5}+(15-20) to Maximum Rage\n{variant:2}Rage grants 1 Life Regeneration per second\n{variant:1}Gain 3 Rage when Hit by an Enemy\n{variant:2}Gain 5 Rage when Hit by an Enemy\nGain 30 Rage when Critically Hit by an Enemy",
+   "sources_1_0": [
+    "1.0.0 patch notes line 383: No longer grants 3-5 Life Regenerated Per Second. Now grants +15-20 to Maximum Rage, and Rage Grants 1 Life Regenerated Per second. Also now has Gain 30 Rage when Critically Hit by an enemy (previously +10). (lines 383-385)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
+    "'Rage grants 1 Life Regeneration per second' is a PROVISIONAL wording PoB has no parse for (checked: ModCache has no 'Rage grants' key): applies nothing, UNDER, FOR MECH-B (rage) to model."
+   ]
   }
  ]
 }

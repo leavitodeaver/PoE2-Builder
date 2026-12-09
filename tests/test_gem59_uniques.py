@@ -13,7 +13,10 @@ from builder.data import DATA_ROOT, GameData, tool_uniques, tool_uniques_for_rul
 REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr",
             "Empire's Grasp", "Gloomform",  # (COV75: 1.0 texts, raw_1_0)
             "Rondel of Fragility", "Seed of Cataclysm", "Tangletongue", "The Ordained", "Rathpith Globe", "Nightscale",
-            "Powertread", "Idle Hands", "Carnage Heart"}  # (COV75 row 122: 1.0 cuts to damage lines)
+            "Powertread", "Idle Hands", "Carnage Heart",  # (COV75 row 122: 1.0 cuts to damage lines)
+            "Candlemaker", "Tidebreaker", "Edyrn's Tusks", "Guiding Palm of the Eye", "Guiding Palm of the Heart",
+            "Guiding Palm of the Mind", "Sacred Flame", "Palm of the Dreamer", "Ryslatha's Coil", "Venopuncture",
+            "Glowswarm", "Revered Resin", "Bristleboar"}  # (COV75 row 122 batch B)
 
 
 def pob_export() -> dict[str, str]:
@@ -56,7 +59,8 @@ def test_pob_has_not_caught_up_yet():
         if entry["stale"]:
             assert any(s in theirs for s in entry["stale"]), f"{entry['name']}: PoB caught up (stale text gone)"
         else:
-            missing = {line for line in lines(entry["raw"]) if line not in lines(theirs)}
+            ours = entry.get("raw_1_0") or entry["raw"]  # (COV75: a 1.0 text is caught up once PoB carries its lines)
+            missing = {line for line in lines(ours) if line not in lines(theirs)}
             assert missing, f"{entry['name']}: PoB caught up (it now carries every line of ours)"
 
 

@@ -137,6 +137,35 @@ def test_the_1_0_texts_reach_game_data(monkeypatch):
     assert "(100-150)% increased Physical Damage" in raws["The Ordained"]
 
 
+# --- Row 122 batch B: Spirit cuts, removed ailment chances, numeric rebalances (1.0.0 lines 234-531) ----------------------
+CHANGES_1_0_B = {  # name: (a 0.5 line gone at 1.0 or None, a 1.0 line or None)
+    "Candlemaker": ("(20-40)% increased Fire Damage", "(30-50)% increased Fire Damage"),
+    "Tidebreaker": ("(120-150)% increased Physical Damage", "(140-180)% increased Physical Damage"),
+    "Edyrn's Tusks": ("50% chance to inflict Bleeding on Hit", "Cannot be Heavy Stunned while Sprinting"),
+    "Guiding Palm of the Eye": (None, "50% reduced Spirit"),
+    "Guiding Palm of the Heart": (None, "50% reduced Spirit"),
+    "Guiding Palm of the Mind": (None, "50% reduced Spirit"),
+    "Sacred Flame": (None, "50% reduced Spirit"),
+    "Palm of the Dreamer": (None, "100% reduced Spirit"),
+    "Ryslatha's Coil": ("(30-40)% less minimum", "30% less minimum Physical Attack Damage"),
+    "Venopuncture": ("chance to inflict Bleeding on Hit", "Bleeding Enemies you Kill with Hits Shatter"),
+    "Glowswarm": ("(0.17-0.25)", "Mana Flasks gain (0.3-0.5) charges per Second"),
+    "Revered Resin": ("(0.17-0.25)", "Life Flasks gain (0.3-0.5) charges per Second"),
+    "Bristleboar": ("(3-5) Life Regeneration per second", "Gain 30 Rage when Critically Hit by an Enemy"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CHANGES_1_0_B))
+def test_rebalanced_uniques_offer_their_1_0_text_under_1_0_only(name, monkeypatch):
+    old, new = CHANGES_1_0_B[name]
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw10 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    assert (old is None or old not in raw10) and new in raw10
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    raw05 = {r["name"]: r for r in tool_uniques_for_rules()}[name]["raw"]
+    assert (old is None or old in raw05) and new not in raw05
+
+
 # --- New 1.0 uniques with a poe2db 1.0 card (1.0.0 lines 142-188) ------------------------------------------------------
 NEW_WITH_TEXT = {"Elysium", "Hand of Weeping Black", "Kaom's Roots", "Siegebreaker", "The Leviathan", "The Wanderer",
                  "Winter's Bite", "Redbeak"}
