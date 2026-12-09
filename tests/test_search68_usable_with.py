@@ -40,3 +40,24 @@ def test_a_required_staff_only_buff_beside_a_wand_gets_a_staff_in_weapon_set_two
     assert skeletons, problems
     assert all(s.swap and s.swap_weapon == "Staff" for s in skeletons), [(s.swap, s.swap_weapon) for s in skeletons]
     assert swap_skills(ctx, skeletons[0]) == ["Charged Staff"]
+
+
+def test_a_required_persistent_skill_set_one_cant_use_never_goes_to_weapon_set_two():
+    """Persistent skills are off on set 2 while set 1 is held (R88-3), so a required Herald of Ash (martial weapons only)
+    beside Spark keeps only the skeletons whose set 1 holds a weapon it can use (a Staff), none swapped for it."""
+    ctx = Context(make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"],
+                                            require={"skills": ["Herald of Ash"]})))
+    gem = ctx.gems["Herald of Ash"]
+    assert "Persistent" in gem["skillTypes"] and "Wand" not in gem["weaponTypes"] and "Staff" in gem["weaponTypes"]
+    skeletons, problems = enumerate_skeletons(ctx, ["Spark"])
+    assert skeletons, problems
+    assert all(usable_with(gem, s.weapon) and not s.swap for s in skeletons), [(s.weapon, s.swap) for s in skeletons]
+    assert all(swap_skills(ctx, s) == [] for s in skeletons)
+
+
+def test_when_no_set_one_can_hold_a_required_persistent_skill_the_problem_is_named():
+    ctx = Context(make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"], weapon_type="Wand",
+                                            require={"skills": ["Herald of Ash"]})))
+    skeletons, problems = enumerate_skeletons(ctx, ["Spark"])
+    assert not any(s.swap for s in skeletons)
+    assert any("Herald of Ash (persistent) can't be used from weapon set 2" in p for p in problems), problems

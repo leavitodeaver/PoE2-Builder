@@ -331,7 +331,23 @@ def usable_with(gem: dict, weapon: str | None, offhands: tuple[str, ...] = ()) -
 
 
 def swap_skills(ctx: Context, skeleton: Skeleton) -> list[str]:
-    """Required skills (besides the main skill) weapon set 1 can't use: they need weapon set 2."""
+    """Required skills (besides the main skill) weapon set 1 can't use: they need weapon set 2. Persistent skills are
+    left out (set_one_skills): on set 2 they are off while set 1 is held (R88-3; the disabled-weapon-set grant was
+    removed in 0.5.5), so set 2 can't carry them."""
+    return [name for name in _unusable_required(ctx, skeleton) if not _persistent(ctx.gems[name])]
+
+
+def set_one_skills(ctx: Context, skeleton: Skeleton) -> list[str]:
+    """(SEARCH68) Required Persistent skills weapon set 1 can't use (a Herald, Wind Dancer, Mirage Archer ... beside a
+    weapon not in its gem's list): set 2 can't carry them (swap_skills), so this skeleton can't run them at all."""
+    return [name for name in _unusable_required(ctx, skeleton) if _persistent(ctx.gems[name])]
+
+
+def _persistent(gem: dict) -> bool:
+    return "Persistent" in (gem.get("skillTypes") or [])
+
+
+def _unusable_required(ctx: Context, skeleton: Skeleton) -> list[str]:
     held = offhand_types(ctx, skeleton.weapon, skeleton.offhand)
     return [name for name in ctx.request.require.skills
             if name != skeleton.main_skill and name in ctx.gems and not usable_with(ctx.gems[name], skeleton.weapon, held)]
@@ -795,6 +811,15 @@ def enumerate_skeletons(ctx: Context, skills: list[str]) -> tuple[list[Skeleton]
         skeleton, found = with_swap(ctx, skeleton)
         swapped.append(skeleton)
         problems += found
+    # (SEARCH68) a required Persistent skill set 1 can't use (set 2 can't carry it): those skeletons go when another
+    # holds it in set 1; when none does, they stay with the problem named (the skill is off there: PoB disables it)
+    runs_all = [s for s in swapped if not set_one_skills(ctx, s)]
+    if swapped and not runs_all:
+        names = sorted({n for s in swapped for n in set_one_skills(ctx, s)})
+        problems.append(f"{', '.join(names)} (persistent) can't be used from weapon set 2, and no weapon setup for the "
+                        f"main skill holds a weapon {'they' if len(names) > 1 else 'it'} can use in weapon set 1")
+    elif runs_all:
+        swapped = runs_all
     # (SEARCHD3) required items before the weapons: only skeletons that hold every required weapon / off-hand item (set 1,
     # else weapon set 2 when the request allows a swap); none can: the closest, and the game rule that stops the rest
     swapped, found = required_items.choose(ctx, swapped)
