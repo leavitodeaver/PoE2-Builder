@@ -43090,11 +43090,74 @@ STAR_COUNT_STAT, STAR_INNER_STAT, STAR_OUTER_STAT = ("empyrean_descent_number_of
                                                      "empyrean_descent_secondary_explosions_inner_radius",
                                                      "empyrean_descent_secondary_explosions_outer_radius")
 STAR_BASE = (20.0, 2.0, 6.0, 2.0)  # (count, inner m, outer m, the star's own radius m: the stat sets' constants)
+# (MECHBB5; MECH149's item via the manager 09 Dec 13:37 / 14:55) The stars fall over ~6 s while the boss moves: a boss
+# that walks INTO the 2-6 m ring stands under far more of it (a 2.3 m reach inside the ring covers ~16% of its area;
+# at the impact only the ~4% sliver inside 2.3 m), and one that walks past it leaves. So the headline follows the boss's
+# path: star i falls at initial delay + i x delay (empyrean_descent_secondary_explosions_initial_delay_ms 300 /
+# _delay_ms 300, PoB other.lua), at a point spread evenly over the ring's area (as above, LOW), and hits when it falls
+# within reach of where the boss IS then. The boss starts at the impact (it lands on the target) and moves as the preset
+# does (bosses.relocations: L a second, M m each), each move a random direction, its length exponential (LOW, MECHD9's
+# yardstick), so it can come back as well as go: averaged over STAR_PATHS paths drawn with a fixed seed (the same
+# answer every call). Movement both helps and harms here, so the caller passes both ends of the tally (gain and harm)
+# and the headline is the LOWER of the two (the lower reading); the boss standing at the impact (the old headline) a row.
+STAR_DELAY_STAT, STAR_FIRST_STAT = ("empyrean_descent_secondary_explosions_delay_ms",
+                                    "empyrean_descent_secondary_explosions_initial_delay_ms")
+STAR_TIMES = (0.3, 0.3)  # (initial delay, delay between stars, s: the stat set's constants)
+STAR_PATHS, STAR_SEED = 2000, 20261209
 
 
-def star_fall_hits(level_stats: dict, star_radius: float, boss_radius: float) -> tuple[float, float, float, str]:
-    """(stars landing on the boss a use: the headline (the ring fixed), the ring-scaled row, the even-in-distance row,
-    how) (above)."""
+def _circle_overlap(d: float, r: float, big: float) -> float:
+    """The area two circles of radius `r` and `big` share, their centres `d` apart."""
+    if r <= 0 or big <= 0 or d >= r + big:
+        return 0.0
+    if d <= abs(big - r):
+        return math.pi * min(r, big) ** 2
+    a = r * r * math.acos(max(-1.0, min(1.0, (d * d + r * r - big * big) / (2 * d * r))))
+    b = big * big * math.acos(max(-1.0, min(1.0, (d * d + big * big - r * r) / (2 * d * big))))
+    c = 0.5 * math.sqrt(max(0.0, (-d + r + big) * (d + r - big) * (d - r + big) * (d + r + big)))
+    return a + b - c
+
+
+def star_ring_share(d: float, reach: float, inner: float, outer: float) -> float:
+    """The share of a ring (`inner`-`outer` m about the impact) within `reach` of a boss `d` m from the impact: the chance
+    a star spread evenly over the ring's area hits it."""
+    ring = math.pi * (outer * outer - inner * inner)
+    if ring <= 0:
+        return 1.0 if d <= reach else 0.0
+    return max(0.0, _circle_overlap(d, reach, outer) - _circle_overlap(d, reach, inner)) / ring
+
+
+@functools.lru_cache(maxsize=4096)
+def star_path_hits(n: float, inner: float, outer: float, reach: float, first: float, every: float, rate: float,
+                   metres: float) -> float:
+    """Stars of `n` landing on a boss that starts at the impact and moves `rate` times a second, `metres` each on
+    average (exponential lengths, random directions), star i falling at `first` + i x `every` s (the note above)."""
+    import random
+    count = max(int(math.ceil(n - 1e-9)), 0)
+    if count == 0:
+        return 0.0
+    times = [first + i * every for i in range(count)]
+    if rate <= 0 or metres <= 0:
+        return n * star_ring_share(0.0, reach, inner, outer)
+    rng = random.Random(STAR_SEED)
+    total = 0.0
+    for _ in range(STAR_PATHS):
+        x = y = 0.0
+        move = rng.expovariate(rate)
+        for t in times:
+            while move <= t:
+                step, angle = rng.expovariate(1.0 / metres), rng.uniform(0.0, 2 * math.pi)
+                x, y = x + step * math.cos(angle), y + step * math.sin(angle)
+                move += rng.expovariate(rate)
+            total += star_ring_share(math.hypot(x, y), reach, inner, outer)
+    return n * total / (STAR_PATHS * count)
+
+
+def star_fall_hits(level_stats: dict, star_radius: float, boss_radius: float,
+                   moves: tuple = ()) -> tuple[float, float, float, str]:
+    """(stars landing on the boss a use: the headline, the ring-scaled row, the even-in-distance row, how) (above).
+    (MECHBB5) `moves`: ((what, relocations a second, metres each), ...), the boss's moves (bosses.relocations' gain and
+    harm ends): the headline the fewest stars over those paths; none given, the boss standing at the impact."""
     n = number(level_stats.get(STAR_COUNT_STAT)) or STAR_BASE[0]
     inner = number(level_stats.get(STAR_INNER_STAT)) / 10 or STAR_BASE[1]
     outer = number(level_stats.get(STAR_OUTER_STAT)) / 10 or STAR_BASE[2]
@@ -43108,6 +43171,19 @@ def star_fall_hits(level_stats: dict, star_radius: float, boss_radius: float) ->
     by_distance = n * (min(1.0, max(0.0, (reach - inner) / (outer - inner))) if outer > inner else 1.0)
     how = (f"{n:g} stars a use fall {inner:g}-{outer:g} m from the impact on the boss; each hits it within its "
            f"{r:.2f} m + the boss's {boss_radius:g} m")
+    paths = [(what, rate, metres) for what, rate, metres in moves if rate > 0 and metres > 0]
+    if paths:
+        first = number(level_stats.get(STAR_FIRST_STAT)) / 1000 or STAR_TIMES[0]
+        every = number(level_stats.get(STAR_DELAY_STAT)) / 1000 or STAR_TIMES[1]
+        walked = [(star_path_hits(n, inner, outer, reach, first, every, rate, metres), what, rate, metres)
+                  for what, rate, metres in paths]
+        low = min(walked)
+        how += (f"; the boss's path over the {first + every * (math.ceil(n) - 1):.1f} s fall (it starts at the impact; "
+                f"into the ring and out of it: {STAR_PATHS} paths, random directions, exponential lengths, LOW): "
+                + "; ".join(f"{what} ({rate * 60:.1f} moves a minute, {metres:g} m each) {hits:.2f} land"
+                            for hits, what, rate, metres in walked)
+                + f"; the headline the fewer, {low[0]:.2f}; the boss standing at the impact (the old headline) {head:.2f}")
+        head = low[0]
     return head, scaled, by_distance, how
 # (RESEARCH39 R39-7) Molten Crash's base with no Rage isn't settled (no base-count stat): headline 1 (Volcanic Fissure's
 # analogy), rows 2 (one a slam of its two) and 8 (one guide's "8 around you"), each + the Rage one inside its Limit 8
@@ -43546,6 +43622,7 @@ def fissure_branch_reach(layout: str, boss_radius: float, distance: float | None
 def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict], level_stats: dict,
                         support_stats: dict, texts: list[str], boss_radius: float,
                         det_share: float | None = None, forbidden: set[str] = frozenset(),
+                        star_moves: tuple = (),
                         previous: list[dict] | None = None,
                         rage_paid: dict | None = None, cap: float | None = None,
                         overgrown: tuple[float, str] | None = None,
@@ -43606,7 +43683,8 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
             return [], []
         star_set = next((x for x in sets if x.get("label") == STAR_FALL[main.name]), {})
         star_dps = dps.get(STAR_FALL[main.name], 0.0)
-        stars = star_fall_hits(level_stats, number(star_set.get("AreaOfEffectRadius")) / 10, boss_radius)
+        stars = star_fall_hits(level_stats, number(star_set.get("AreaOfEffectRadius")) / 10, boss_radius,
+                               star_moves)  # (MECHBB5: the boss's path through the ring)
         beside = stars[0] * star_dps
         fissure, total = dps.get(labels[0], 0.0), dps.get(scored or "", 0.0)
     elif main.name in FISSURE_VINES and scored in labels + (FISSURE_VINES[main.name][0],):  # (MECHB51: R42-8)
@@ -43685,7 +43763,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
             def with_stars(n_star: float, n: float = count * share + branch_n) -> float:
                 return (n_star * star_dps + n * fissure) / total
             star_part = (f"; and its Star Fall: {stars[3]}: {stars[0]:.2f} land spread evenly over the ring's area "
-                         f"(the ring fixed, R40-16), at {star_dps:,.1f} DPS each (the Star Fall set; LOW, the "
+                         f"(the ring fixed, R40-16; the next two rows with the boss standing at the impact), at {star_dps:,.1f} DPS each (the Star Fall set; LOW, the "
                          f"placement isn't in the data). PoB scores the {scored} set alone ({total:,.1f}; an "
                          f"UNDERCOUNT): x{factor:.3f}. Rows: the ring scaled with the star, {stars[1]:.2f} stars, "
                          f"x{with_stars(stars[1]):.3f}; spread evenly over the distance, {stars[2]:.2f}, "

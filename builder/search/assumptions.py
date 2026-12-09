@@ -10901,6 +10901,9 @@ class Assumptions:
             fis_mods, fis_notes = models.fissure_count_model(
                 main, main.stat_set, sets, got.get("levelStats") or {}, got.get("supportStats") or {},
                 [e["text"] for e in source_lines], bosses.hit_radius(stats)[0], det_split, forbidden,
+                star_moves=(tuple((what, *bosses.relocations(stats, gain=gain)[:2])
+                                  for what, gain in (("the tally's low end", True), ("its high end", False)))
+                            if main.name in models.STAR_FALL else ()),  # (MECHBB5: the boss's path through the ring)
                 previous=self.mods, rage_paid=getattr(build, "rage_paid", None),  # (MECHB50: Molten Crash's Rage, MECHC48)
                 cap=self.fissure_limit(main.name, [e["text"] for e in source_lines]),  # (GEM41: the build's Limit)
                 overgrown=self.fissure_overgrown(found, main, [e["text"] for e in source_lines],  # (MECHB65)

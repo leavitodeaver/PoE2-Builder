@@ -337,3 +337,38 @@ def test_midnight_zenith_model_walk_rows():
     # no leave: no walk text, the old value
     _, still_notes = models.midnight_zenith_model(**kw)
     assert "walking out" not in still_notes[0]["basis"]
+
+
+# --- Starborn Onslaught's ring of stars against the boss's path (MECHBB5; MECH149's item) ---
+
+def test_star_ring_share_at_the_impact_is_the_old_area_reading():
+    # the boss at the impact: the ring's sliver within reach, (reach^2 - inner^2) / (outer^2 - inner^2)
+    assert models.star_ring_share(0.0, 2.3, 2.0, 6.0) == pytest.approx((2.3 ** 2 - 4) / (36 - 4), rel=1e-9)
+    # inside the ring with the whole reach in it: pi reach^2 over the ring's area
+    assert models.star_ring_share(4.0, 1.5, 2.0, 6.0) == pytest.approx(1.5 ** 2 / 32, rel=1e-9)
+    # far outside: nothing
+    assert models.star_ring_share(9.0, 2.3, 2.0, 6.0) == 0.0
+
+
+def test_star_path_hits_standing_boss_and_determinism():
+    still = models.star_path_hits(20.0, 2.0, 6.0, 2.3, 0.3, 0.3, 0.0, 0.0)
+    assert still == pytest.approx(20 * (2.3 ** 2 - 4) / 32, rel=1e-9)
+    a = models.star_path_hits(20.0, 2.0, 6.0, 2.3, 0.3, 0.3, 0.2, 4.0)
+    models.star_path_hits.cache_clear()
+    assert models.star_path_hits(20.0, 2.0, 6.0, 2.3, 0.3, 0.3, 0.2, 4.0) == a  # (fixed seed: the same answer)
+    # walking into the ring lands more stars than standing at the impact; huge moves carry it past the ring
+    assert a > still
+    far = models.star_path_hits(20.0, 2.0, 6.0, 2.3, 0.3, 0.3, 2.0, 40.0)
+    assert far < still
+
+
+def test_star_fall_hits_headline_is_the_fewer_of_the_two_ends():
+    head0, scaled0, dist0, _ = models.star_fall_hits({}, 2.0, 0.3)
+    head, scaled, dist, how = models.star_fall_hits({}, 2.0, 0.3, (("low", 8 / 60, 4.0), ("high", 12 / 60, 4.0)))
+    lo = models.star_path_hits(20.0, 2.0, 6.0, 2.3, 0.3, 0.3, 8 / 60, 4.0)
+    hi = models.star_path_hits(20.0, 2.0, 6.0, 2.3, 0.3, 0.3, 12 / 60, 4.0)
+    assert head == pytest.approx(min(lo, hi)) and (scaled, dist) == (scaled0, dist0)
+    assert head0 == pytest.approx(20 * (2.3 ** 2 - 4) / 32, rel=1e-9)  # (no moves: the old headline)
+    assert "into the ring and out of it" in how and "standing at the impact" in how
+    # a boss that doesn't move (rate 0) reads as standing
+    assert models.star_fall_hits({}, 2.0, 0.3, (("none", 0.0, 4.0),))[0] == pytest.approx(head0)
