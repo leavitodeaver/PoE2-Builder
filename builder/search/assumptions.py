@@ -4925,7 +4925,7 @@ def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) ->
     took = models.pob_monster_life(enemy_level(build))
     percent = 0.0
     if rules10.on():  # (R10 MECHBC1, 1.0.0 line 1241: the level's % PoB used, to rescale to 1.0's 15%)
-        got = next((x for x in build.call("activeSkills", levelStats=["skill_specific_stat_description_mode"])["skills"]
+        got = next((x for x in build.call("activeSkills", levelStats=[models.VOLTAIC_FULMINATION])["skills"]
                     if x["name"] == models.VOLTAIC_FULMINATION and not x.get("disabled")), {})
         percent = models.number((got.get("levelStats") or {}).get("skill_specific_stat_description_mode"))
     return models.voltaic_fulmination_model(blast, kills, share, models.number(row.get("cooldown")), how, side,
