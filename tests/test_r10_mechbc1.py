@@ -197,3 +197,18 @@ def test_shock_supports_also_trigger_on_electrocute_in_1_0(monkeypatch):
     assert with_e > 0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert r10_mechb3.electrocute_source("Lightning Spear", spear, {}) is None
+
+
+def test_catalysing_discharge_1_0_damage_more(monkeypatch):
+    """1.0.0 line 1203: 25% more damage (the level-1 figure, a lower bound) and a 0.5 s base cooldown (read by
+    Assumptions.catalysing_discharges: CATALYSING_COOLDOWN_10); 0.5 rules: neither."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    name = models.CATALYSING_DISCHARGE
+    mods, notes = models.catalysing_discharge_model(2.0, "x", {"Cold": (0.5, "Frost Wall")}, models.CATALYSING_COOLDOWN_10)
+    assert {"kind": "Raw", "name": "Damage", "type": "MORE", "value": 25.0, "skill": name} in mods
+    assert "1.0.0 line 1203" in notes[0]["basis"] and models.CATALYSING_COOLDOWN_10 == 0.5
+    rate = next(m["value"] for m in mods if m.get("key") == "triggerRate")
+    assert rate == pytest.approx(models.cooldown_trigger_rate(2.0, 0.5, 0.5), abs=1e-3)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old, _ = models.catalysing_discharge_model(2.0, "x", {"Cold": (0.5, "Frost Wall")}, 1.0)
+    assert not any(m.get("name") == "Damage" for m in old)

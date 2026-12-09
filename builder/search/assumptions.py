@@ -18423,7 +18423,9 @@ class Assumptions:
         copies = [s for s in found if s.name == models.CATALYSING_DISCHARGE and s.group is not None]
         for skill in copies:
             rate, how = uses.get(skill.group, (0.0, "the supported skill isn't used"))
-            cooldown = (number(skill.cooldown) or models.CATALYSING_COOLDOWN) / max(number(skill.cooldown_recovery), 1e-9)
+            cooldown = ((models.CATALYSING_COOLDOWN_10 if rules10.on()  # (R10 MECHBC1, 1.0.0 line 1203: 0.5 s)
+                         else number(skill.cooldown) or models.CATALYSING_COOLDOWN)
+                        / max(number(skill.cooldown_recovery), 1e-9))
             # (POE2T9813: a group-tagged SkillData (models.in_group) never reached PoB's Full DPS pass: the Discharge's
             # hit dropped out of Full DPS (146.08 against 209.74 name-wide). So the mods go name-wide for one copy; only
             # two or more copies, each with its own rate, are tagged by group)

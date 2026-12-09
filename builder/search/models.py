@@ -46610,6 +46610,14 @@ CATALYSING_ELEMENTS = "Catalysing Elements"
 CATALYSING_DISCHARGE = "Catalysing Discharge"
 CATALYSING_ENTRY = "model-gem51-catalysing-discharge"
 CATALYSING_COOLDOWN = 1.0  # s, TriggeredCatalysingDischargePlayer (PoB levels cooldown = 1)
+# (R10 MECHBC1; PATCH1 row 1203, an UNDERCOUNT) 1.0 (1.0.0 line 1203): "Catalysing Elements: Triggered skill now has a
+# cooldown of 0.5 seconds at all levels (previously 1 second), and now deals 25% more damage at level 1 and has greater
+# damage growth at subsequent levels." Under rules10.on(): the base cooldown 0.5 s replaces PoB's 1 s level data (the
+# build's Cooldown Recovery still divides it), and the Discharge deals CATALYSING_MORE_10 % more: the level-1 25% taken
+# at every level, a LOWER bound ("greater damage growth" above level 1: the per-level 1.0 numbers come with the 11 Dec
+# export, which replaces the bridge's table and this constant; poe2db 8 Dec has no 1.0 values, only the note).
+CATALYSING_COOLDOWN_10 = 0.5
+CATALYSING_MORE_10 = 25.0  # (provisional lower bound: 1.0.0 line 1203's level-1 figure)
 # element: (PoB damage name for the weighting MORE, the set's spell crit chance %, the ground's name)
 CATALYSING_ELEMENTS_DATA = {"Fire": ("FireDamage", 6.0, "Ignited Ground"),
                             "Lightning": ("LightningDamage", 9.0, "Shocked Ground"),
@@ -46643,6 +46651,10 @@ def catalysing_discharge_model(uses: float, uses_how: str, grounds: dict[str, tu
         crit = sum(weights[e] * CATALYSING_ELEMENTS_DATA[e][1] for e in weights)
         mods.append({"kind": "SkillData", "skill": CATALYSING_DISCHARGE, "key": "CritChance", "value": _round(crit)})
         mix = ", ".join(f"{e} {w:.0%}" for e, w in weights.items() if w > 0)
+        if rules10.on():  # (R10 MECHBC1, 1.0.0 line 1203: see CATALYSING_MORE_10)
+            mods.append(raw_mod("Damage", "MORE", CATALYSING_MORE_10, CATALYSING_DISCHARGE))
+            mix += (f"; 1.0: {CATALYSING_MORE_10:g}% more damage (1.0.0 line 1203's level-1 figure, a lower bound at "
+                    f"higher levels: provisional until the 1.0 export)")
     else:
         # (POE2T9812: at rate 0 PoB still took the unweighted hit's Ignite as the build's "Best Ignite": no damage at all)
         mods.append(raw_mod("Damage", "MORE", -100.0, CATALYSING_DISCHARGE))

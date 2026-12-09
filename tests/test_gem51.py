@@ -20,7 +20,8 @@ def test_no_own_ground_gives_rate_zero_with_a_note():
     assert "never a flat rate" in notes[0]["basis"] and notes[0]["confidence"] == "LOW"
 
 
-def test_one_ground_rate_through_the_cooldown_and_its_element_only():
+def test_one_ground_rate_through_the_cooldown_and_its_element_only(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's damage; 1.0.0 line 1203 adds 25% more)
     mods, notes = models.catalysing_discharge_model(2.0, "x", {"Cold": (0.5, "Frost Wall")}, 1.0, 2)
     # 2 uses a second, half boosted, at most one per 1 s: 2 / (ceil(1 x 2) + 1 / 0.5 - 1) = 2 / 3
     assert rate_of(mods) == pytest.approx(2 / 3, abs=1e-3)
@@ -31,7 +32,8 @@ def test_one_ground_rate_through_the_cooldown_and_its_element_only():
     assert "Chilled Ground 50%" in notes[0]["basis"]
 
 
-def test_two_grounds_mix_on_one_shared_cooldown():
+def test_two_grounds_mix_on_one_shared_cooldown(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's damage; 1.0.0 line 1203 adds 25% more)
     grounds = {"Fire": (0.3, "a"), "Lightning": (0.3, "b")}
     mods, notes = models.catalysing_discharge_model(1.5, "x", grounds, 1.0)
     chance = 1 - 0.7 * 0.7
