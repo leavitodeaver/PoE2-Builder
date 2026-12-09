@@ -79,8 +79,9 @@ def test_weapon_set_pairs_cost_one_point_and_a_legal_tree_is_not_trimmed(engine,
     # (the one point over is the request's own extra passive point: default 1 since TRAIN 159, SEARCH47)
     assert not any("passive point(s) beyond" in n for n in found["notes"])
     assert "Int requirement" not in deficits and "Passive points over the level's budget" not in deficits
-    # Pyromantic Pact pays no Mana: its The Stars Answer isn't switched off for its cost
-    assert not any("can't pay its cost" in n for n in search.seed_notes)
+    # Pyromantic Pact pays no Mana: its The Stars Answer isn't switched off for its cost (TRAIN171: 0.5 only; under 1.0
+    # the Pact is reworked and its no-Mana line reads nothing, MECHC103 a18840306 line 753, so the cost is the build's)
+    assert rules10.on() or not any("can't pay its cost" in n for n in search.seed_notes)
     assert "Spirit" not in deficits
 
 
