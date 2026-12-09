@@ -140,6 +140,8 @@ def raw_mod(name: str, kind: str, value: float, skill: str | None = None, tag: s
             mod["enemyCondition"] = enemy_condition
         if hit_only:
             mod["hitOnly"] = True
+    elif enemy_condition:  # (R10 MECH147: a player mod under the ENEMY's condition: PoB's ActorCondition enemy tag)
+        mod["enemyCondition"] = enemy_condition
     if minion:  # (BEAST2: a mod on the minions, as PoB's MinionModifier lines; for what no "Minions ..." line parses)
         mod["minion"] = True
     if keywords:  # (GEM22: PoB KeywordFlag names, e.g. ["Ignite"]: the mod applies only where its cfg carries one)
@@ -52712,3 +52714,42 @@ def ice_bite_10(gain: float, freeze_rate: float, box: float, skill: str,
     return ([raw_mod("DamageGainAsCold", "BASE", delta, skill=skill)],
             [{"label": "Ice Bite's buff, at its own 1.0 duration*", "value": f"{own:.0%} of the fight",
              "confidence": "MEDIUM", "entry": ICE_BITE_ENTRY, "basis": text, "share": own, "box": weight}])
+
+
+# Find Weakness (R10 MECH147, 1.0.0 line 1171, OVER/UNDER): "Ambush Support: Has been renamed to Find Weakness. No longer
+# grants Supported Skill has 100% more Critical Hit Chance against Enemies that are on Full Life. It now has Supported
+# Skill inflicts 5 Critical Weakness on Hit against Enemies on Full Life." PoB 0.5 still applies Ambush's CritChance MORE
+# under the enemy's FullLife condition (sup_int SupportAmbushPlayer), which the Full Life box (conditions'
+# enemy_full_life_share: the boss's shield phase) weighs: under 1.0 that MORE is cancelled (a MORE of 1 / (1 + v) - 1
+# under the same condition) and the stacks go to critical_weakness_stacks' on-hit list. While the boss is on Full Life
+# (its shield phase; the opening hit only without a shield) each supported hit inflicts 5: with two hits in a stack's
+# 8 s the cap (10) is held, else 5 x hits x 8 s. Average stacks over the fight = that x the Full Life share; the 8 s the
+# stacks outlast the window aren't counted (an UNDERCOUNT, labelled; the fight's length isn't read here). The gem keeps
+# its 0.5 name in PoB / the game files until 1.0 (renames: FOR REL1).
+FIND_WEAKNESS_STAT = "support_ambush_critical_strike_chance_vs_enemies_on_full_life_+%_final"
+FIND_WEAKNESS_STACKS_10 = 5.0
+FIND_WEAKNESS_ENTRY = "model-mech147-find-weakness"
+
+
+def find_weakness_10(more: float, full_life: float, hits: float, skill: str,
+                     forbidden: set[str] = frozenset()) -> tuple[list[dict], list[tuple[str, float]], list[dict]]:
+    """(mods cancelling Ambush's 0.5 MORE, on-hit Critical Weakness entries (how, stacks a second) for
+    critical_weakness_stacks, notes) for a skill supported by Ambush / Find Weakness under 1.0 (note above)."""
+    if not rules10.on() or more <= 0 or FIND_WEAKNESS_ENTRY in forbidden:
+        return [], [], []
+    mods = [raw_mod("CritChance", "MORE", 100.0 / (1.0 + more / 100.0) - 100.0, skill=skill,
+                    enemy_condition="FullLife")]
+    seconds, most = CRIT_WEAKNESS_SECONDS_10, CRIT_WEAKNESS_MAX_10
+    window = min(most, FIND_WEAKNESS_STACKS_10 * max(hits, 0.0) * seconds)
+    share = min(max(full_life, 0.0), 1.0)
+    held = window * share
+    how = (f"Find Weakness (1.0): {FIND_WEAKNESS_STACKS_10:g} a hit on the boss on Full Life ({share:.0%} of the fight, "
+           f"its shield phase; {hits:.2f} hits/s hold {window:.1f}): {held:.2f} on average (the 8 s after the window not "
+           f"counted: an UNDERCOUNT)")
+    note = {"label": "Find Weakness (Ambush renamed, 1.0): Critical Weakness on Full Life*", "value": f"{held:.2f} stacks",
+            "confidence": "MEDIUM", "entry": FIND_WEAKNESS_ENTRY,
+            "basis": (f"1.0.0 line 1171: the 100% more Critical Hit Chance against Full Life enemies is gone (PoB's MORE "
+                      f"cancelled), and each hit inflicts 5 Critical Weakness on an enemy on Full Life. {how}"),
+            "play": ("Open on the boss with the supported skill while its shield (or Life) is full: it carries the "
+                     "Critical Weakness into the fight. Without Full Life on the boss: nothing.")}
+    return mods, ([(how, held / seconds)] if held > 0 else []), [note]

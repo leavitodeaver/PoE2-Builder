@@ -17920,6 +17920,8 @@ class Conditions:
         self.build.freeze_rate = (models.buildup_rate(stats, "Freeze"), "the build's Freeze buildup on the boss")
         # (R10 MECH147, for models.ice_bite_10: the weight the 'Frozen an Enemy Recently' box gives Ice Bite's buff)
         self.build.froze_recently_box = number(uptimes.get("conditionFrozenEnemyRecently"))
+        # (R10 MECH147, for models.find_weakness_10: the boss's Full Life share of the fight, the box's own)
+        self.build.full_life_share = number(uptimes.get(ENEMY_FULL_LIFE_VAR))
         # (MECH124, A45-20: Rusted Spikes' "when Pinning them" on the main skill, models.saitha_aggravation) the boss's
         # Pins a second that the main skill's own hits make: the Pin rate x the main skill's share of the bar's fill
         own_pin = models.hits_per_second(stats) * number(stats.get("PinBuildupAvg")) / 100

@@ -6435,6 +6435,11 @@ local function installAssumptions()
 				if mod.notCondition then
 					tags[#tags + 1] = { type = "Condition", var = mod.notCondition, neg = true }
 				end
+				-- (R10 MECH147: a player mod under a condition of the enemy's, as PoB's own ActorCondition enemy tags, e.g.
+				-- Ambush's FullLife; models.raw_mod's enemy_condition without enemy)
+				if mod.enemyCondition and not mod.enemy then
+					tags[#tags + 1] = { type = "ActorCondition", actor = "enemy", var = mod.enemyCondition }
+				end
 				if mod.slots then
 					tags[#tags + 1] = { type = "SlotName", slotNameList = mod.slots }
 				end

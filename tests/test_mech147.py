@@ -431,3 +431,49 @@ def test_static_shocks_also_attach_on_electrocuting_the_boss_under_1_0(monkeypat
     # an Electrocute-only build (no Shock chance) with no hits read doesn't divide by zero
     only = {**part, "sources": []}
     assert models.static_shocks_model([only])[0] == pytest.approx(6 / (4.0 + 1 / 0.3) * 100.0)
+
+
+def test_find_weakness_under_1_0_trades_the_more_crit_for_critical_weakness_on_full_life(monkeypatch):
+    """1.0.0 line 1171: Ambush (renamed Find Weakness) loses its 100% more crit vs Full Life (cancelled: x0.5 under the
+    same condition) and inflicts 5 Critical Weakness a hit on a Full Life boss: 2 hits a second hold the cap (10) in its
+    window, 30% of the fight -> 3 stacks on average (3 / 8 s as an on-hit rate)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, hits, notes = models.find_weakness_10(100, 0.3, 2.0, "Spark")
+    assert mods[0]["value"] == pytest.approx(-50) and mods[0]["enemyCondition"] == "FullLife"
+    assert hits[0][1] == pytest.approx(3.0 / 8)
+    stacks, _ = models.critical_weakness_stacks([], [], {}, None, 1.0, on_hit=hits)
+    assert stacks == pytest.approx(3.0)
+    _, slow, _ = models.find_weakness_10(100, 0.3, 0.1, "Spark")  # (0.1 hits/s: 5 x 0.8 = 4 held in the window)
+    assert slow[0][1] * 8 == pytest.approx(4 * 0.3)
+    _, none, _ = models.find_weakness_10(100, 0.0, 2.0, "Spark")  # (no Full Life window: the MORE still cancelled)
+    assert none == []
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.find_weakness_10(100, 0.3, 2.0, "Spark") == ([], [], [])
+
+
+def test_pob_drops_ambushs_more_crit_on_full_life_with_the_1_0_cancel(engine):
+    """1.0.0 line 1171 on real PoB: with the Full Life box on, Ambush's 100% more crit is cancelled by find_weakness_10's
+    mod (the crit chance back to the unsupported value's)."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Spark", "level": 20, "quality": 0},
+                                  {"name": "Ambush", "level": 1, "quality": 0}], main=True, fullDPS=True, fields=[])
+    try:
+        engine.call("setConfig", vars={"conditionEnemyFullLife": True}, fields=[])
+        row = next(s for s in engine.call("activeSkills", supportStats=[models.FIND_WEAKNESS_STAT])["skills"]
+                   if s.get("name") == "Spark")
+        more = models.number((row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STAT))
+        engine.call("setAssumptions", mods=[], fields=[])
+        on = models.number(engine.call("stats", fields=["CritChance"]).get("CritChance"))
+        engine.call("setAssumptions", mods=models.find_weakness_10(more, 0.3, 2.0, "Spark")[0], fields=[])
+        cut = models.number(engine.call("stats", fields=["CritChance"]).get("CritChance"))
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("setConfig", vars={"conditionEnemyFullLife": False}, fields=[])
+        off = models.number(engine.call("stats", fields=["CritChance"]).get("CritChance"))
+        print("PROBE find weakness", more, on, cut, off)
+        assert more == 100 and on > off
+        assert cut == pytest.approx(off, rel=1e-3)
+    finally:
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("setConfig", vars={"conditionEnemyFullLife": False}, fields=[])
+        engine.call("newBuild")

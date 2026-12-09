@@ -10540,6 +10540,15 @@ class Assumptions:
             cw_rate, cw_how = models.kelari_beetle_explosions(beetle, {**stats, "_skills": found})
             cw_hits.append((f"Kelari's Malediction's beetles: {cw_rate:.3g} explosions/s x {models.CW_BEETLE:g} ({cw_how})",
                             cw_rate * models.CW_BEETLE))
+        if rules10.on() and main is not None:  # (R10 MECH147, 1.0.0 line 1171: Ambush -> Find Weakness)
+            fw_row = next((s for s in build.call("activeSkills", supportStats=[models.FIND_WEAKNESS_STAT])["skills"]
+                           if s.get("name") == main.name and not s.get("disabled")), {})
+            fw_more = models.number((fw_row.get("supportStats") or {}).get(models.FIND_WEAKNESS_STAT))
+            if fw_more > 0:
+                fw_mods, fw_hits, fw_notes = models.find_weakness_10(
+                    fw_more, models.number(getattr(build, "full_life_share", 0.0)), models.hits_per_second(stats),
+                    main.name, forbidden)
+                hand_mods, hand_notes, cw_hits = hand_mods + fw_mods, hand_notes + fw_notes, cw_hits + fw_hits
         if malice or cw_hits or any(p.match(t.strip()) for t in texts for p in (
                 models.CW_PRESENCE, models.CW_SPELL_CRIT, models.CW_PARRY, models.CW_WARCRY, models.CW_MARK)):
             cries = (0.0, "")
