@@ -172,6 +172,7 @@ def test_1055_an_ignites_energy_reads_the_whole_ignite_capped_without_pattomans_
     monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)
     assert models.energy_gain("Cast on Elemental Ailment", big, "Fireball")[0] == pytest.approx(2.0 * models.BOSS_POWER)
 
+
 # ---- 1.0.0 line 910: one cooldown use a grenade fired (OVERCOUNT before) ----
 
 def test_910_a_cooldown_capped_throw_gets_one_grenade_a_cooldown_use(rules10):
@@ -226,15 +227,6 @@ def test_910_cluster_grenades_primaries_spend_uses_its_minis_dont(rules10):
     assert cut[0][models.HIT_CUT_PER_USE] == pytest.approx(free[0][models.HIT_CUT_PER_USE] * 0.5)
     assert "910" in notes[0]["basis"]
 
-# ---- 1.0.0 line 892: Ice Fragments once per enemy per skill use (the lower reading: per Ice-Tipped Arrows use) ----
-
-def test_892_one_burst_per_ice_tipped_use(rules10):
-    bursts, how = models.ice_tipped_bursts(0.4, 4.0)
-    assert bursts == pytest.approx(0.1) and "892" in how and "row" in how
-
-
-def test_892_the_05_path(rules05):
-    assert models.ice_tipped_bursts(0.4, 4.0) == (0.4, "")
 
 # ---- 1.0.0 line 903: Toxic Growth fires 4 Pustules (was 5), Limit 12 (was 5) ----
 
@@ -253,6 +245,18 @@ def test_903_the_05_path(rules05):
     assert models.toxic_growth_limit("Toxic Growth", [{"pustuleLimit": 6, "pustuleLimitBase": 5}]) == 6.0
     assert models.toxic_growth_limit("Toxic Growth", []) == 5.0
     assert models.plants_upper("Toxic Growth")[0] == 5.0
+
+
+# ---- 1.0.0 line 892: Ice Fragments once per enemy per skill use (the lower reading: per Ice-Tipped Arrows use) ----
+
+def test_892_one_burst_per_ice_tipped_use(rules10):
+    bursts, how = models.ice_tipped_bursts(0.4, 4.0)
+    assert bursts == pytest.approx(0.1) and "892" in how and "row" in how
+
+
+def test_892_the_05_path(rules05):
+    assert models.ice_tipped_bursts(0.4, 4.0) == (0.4, "")
+
 
 # ---- 1.0.0 line 935: Eye of Winter's numbers over PoB's 0.5 gem data ----
 
@@ -282,6 +286,7 @@ def test_935_the_05_path(rules05):
     assert models.eye_first_more(_eye()) == 900.0 and models.eye_shard_rate(_eye(), 30.0) == 30.0
     assert models.eye_of_winter_1_0_mods(_eye(900.0)) == ([], [])
 
+
 # ---- 1.0.0 line 945: Spark's re-hit interval 0.66 -> 1 s (rows only; the headline is one hit a cast) ----
 
 def test_945_spark_rehit(rules10):
@@ -290,6 +295,7 @@ def test_945_spark_rehit(rules10):
 
 def test_945_spark_rehit_05(rules05):
     assert models.spark_rehit() == 0.66
+
 
 # ---- 1.0.0 line 1021: Twister's re-hit interval 0.66 -> 1 s (the cap k and the pass term) ----
 
@@ -306,6 +312,7 @@ def test_1021_twister_05(rules05):
 
     stats = {"Duration": 3.0, "ProjectileCount": 50.0, "ProjectileSpeedMod": 1.0, "AreaOfEffectRadiusMetres": 0.5}
     assert "at most 5" in recovery.twister_hits(stats, 1.0)[2]
+
 
 # ---- 1.0.0 line 954: Earthquake's eruption delay is a detonation time ----
 

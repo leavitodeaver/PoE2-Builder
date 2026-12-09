@@ -5878,9 +5878,10 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
             area = models.number((stats or {}).get("AreaOfEffectMod")) if main else 0.0
             n = models.toxic_pustules()  # (PoB's ProjectileCount is its number_of_projectiles_override 1; 1.0: 4, line 903)
             per, how = models.pustules_reaching(n, bosses.hit_radius(stats)[0], area or 1.0)
-            part.update(per=per, most=n, per_how=how + ("; the game's base 5 (Quality's +0-1 and extra-Pustule supports "
-                                                        "not read: an undercount)" if main else "; a side group: its base 5 "
-                                                        "and no area modifiers read"))
+            base = ("1.0's base 4 (1.0.0 line 903; extra-Pustule supports not read" if rules10.on() else
+                    "the game's base 5 (Quality's +0-1 and extra-Pustule supports not read")
+            part.update(per=per, most=n, per_how=how + (f"; {base}: an undercount)" if main else
+                                                        f"; a side group: {base.split(' (')[0]} and no area modifiers read"))
         parts.append(part)
     if not parts:
         return 0.0, []

@@ -1445,8 +1445,9 @@ def test_fan_the_flames_explodes_on_hits_against_an_ignited_boss_up_to_its_coold
     assert models.fan_the_flames_model([]) == (0.0, [])
 
 
-def test_accelerated_growth_explodes_each_overgrown_plant_of_the_supported_skill():
+def test_accelerated_growth_explodes_each_overgrown_plant_of_the_supported_skill(monkeypatch):
     """GEM24: explosions a second = plants a second (per skill) x the Overgrown share x one explosion; no source, 0."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     dps, notes = models.accelerated_growth_model([{"source": "Vine Arrow", "uses": 0.6, "blast": 40.0}], 0.2,
                                                  ["20% chance to immediately Overgrow"])
     assert dps == pytest.approx(0.6 * 1 * 0.2 * 40.0)
