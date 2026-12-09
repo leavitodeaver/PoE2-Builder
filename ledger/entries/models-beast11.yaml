@@ -121,7 +121,6 @@
   notes: >-
     Plants: burst count 2 (tools/build_beast_mods.py PLANT_ORB_COUNT), near_beast dropped (the orbs seek enemies).
     Geysers: no rate in the game files (server-driven): 0 with a note (CLAUDE.md 'no source = 0'); THE USER's question held.
-    SUPERSEDED for the geysers by model-beast13-soulflame-geysers (the manager's 8 Dec ruling from a clip).
   sources: ["tools/build_beast_mods.py", "builder/data/beast_mods.json", "builder/search/conditions.py (beast_ground_damage)", "builder/search/models.py (GEYSER_MOD, beast_mod_lines)", "tests/test_beast11_coverage.py"]
 
 - id: model-beast12-volatile-crag
@@ -139,17 +138,3 @@
     with an enemy in range, UNVERIFIED). Abyssal burning ground and Empowering's player buff: rows in the basis text.
     BEAST10's 'no rate, 0' (03:21) replaced: the clip is a source (CLAUDE.md: no source = 0 only where none exists).
   sources: ["tools/build_beast_mods.py (ROCK_SKILLS, ROCK_EVERY, ROCK_ROWS)", "builder/data/beast_mods.json", "builder/search/conditions.py (beast_ground_damage every_rows, near_beast)", "research/beast-volatile-rocks-r94.md", "tests/test_beast11_coverage.py"]
-
-- id: model-beast13-soulflame-geysers
-  title: "Soulflame Geysers (the Abyss Flamewaller) on a tamed beast: a line of 3-5 geysers every 8 s aimed at the boss, each a 6 s Fire ground (the manager's 8 Dec 20:14 ruling, MEDIUM-LOW); rows 10 s, 0 (was HEADLINE 0, an UNDERCOUNT)"
-  kind: model
-  model: beast_ground_damage
-  stats: []
-  skill: ["Tamed Companion"]
-  confidence: "MEDIUM-LOW (a 0.3 clip of the monster version; the tamed copy's pace UNVERIFIED)"
-  notes: >-
-    models.geyser_ground_body: an Ignited Ground (CGEPlayerAbyssGeyserFire's level-1 Fire DoT grown by beast_level_scale)
-    every GEYSER_EVERY 8 s for 6 s (base_skill_effect_duration 6000), reach None (aimed at the beast's target), x alive;
-    one ground on the boss (a line's geysers don't stack). Rows in beast_mod_lines' note: every 10 s (R99-3's stand-in), 0.
-    Source: research/soulflame-geysers-clip-r101.md (clip uId8aZv7Wlw), HOLD.tsv's row.
-  sources: ["builder/search/models.py (geyser_ground_body, beast_grounds, GEYSER_EVERY)", "builder/search/conditions.py (beast_ground_damage)", "tests/test_beast13.py", "tests/test_beast11_coverage.py"]
