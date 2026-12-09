@@ -145,3 +145,17 @@ def test_molten_blasts_ignite_breaks_armour_from_pobs_ignite(engine):
     got = conditions._armour_break_source(line, stats)
     assert got is not None
     assert got[0] == pytest.approx(0.5 * float(stats.get("IgniteDPS") or 0)), (got, stats)
+
+
+def test_parried_duration_reads_pobs_base_and_the_parry_skills_more_duration(engine):
+    """1.0.0 line 1713 (bridge.parriedDuration, mecha2.parried_seconds): Parry's 2 s from PoB, x its more Duration."""
+    from builder.search import mecha2
+
+    build = _build(engine, "Parry", "Titan")
+    got = build.call("parriedDuration", names=["Parry", "Refutation"])["skills"]
+    assert got["Parry"]["ParryDebuffDuration"] == pytest.approx(2.0)
+    assert got["Parry"]["DurationMore"] == pytest.approx(1.0)
+    build.call("setAssumptions", mods=[models.raw_mod("Duration", "MORE", 50, "Parry")], fields=[])
+    seconds, how = mecha2.parried_seconds(build)
+    build.call("setAssumptions", mods=[], fields=[])
+    assert seconds["Parry"] == pytest.approx(3.0), (seconds, how)

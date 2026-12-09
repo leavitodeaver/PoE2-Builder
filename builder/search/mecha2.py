@@ -414,3 +414,27 @@ def ignite_break(text: str, stats: dict) -> tuple[float, str] | None:
     ignite = number(stats.get("IgniteDPS"))
     return (float(m.group(1)) / 100 * ignite,
             f"{m.group(1)}% of its Ignite damage, {ignite:,.0f} a second (PoB's IgniteDPS; MEDIUM; 1.0.0 line 960)")
+
+
+# The Parried debuff's duration (1.0.0 line 1713; the manager 08 Dec 23:05): "Fixed a bug where multiplicative skill
+# effect duration modifiers did not apply to the duration of the Parried debuff". models.PARRIED_SECONDS (2 s,
+# base_parry_duration_ms) was used with no modifier at all (an UNDERCOUNT, labelled LOW). Now each Parry skill's (Parry,
+# Refutation) Parried seconds come from PoB (bridge.parriedDuration): its ParryDebuffDuration (the base x the build's
+# "Parried Debuff Duration" modifiers, which the game applied before 1.0 too), and under 1.0 x the skill's MORE Duration
+# modifiers (the fix). Read whether "skill effect duration" means the skill's Duration stat (PoB's "Duration" /
+# "PrimaryDuration" MORE; MEDIUM). Where PoB gives nothing, models.PARRIED_SECONDS stays.
+PARRY_SKILL_NAMES = ("Parry", "Refutation")
+
+
+def parried_seconds(build) -> tuple[dict[str, float], str]:
+    """({Parry skill: Parried seconds}, how) for the build (see the note above); ({}, "") with neither skill."""
+    got = (build.call("parriedDuration", names=list(PARRY_SKILL_NAMES)) or {}).get("skills") or {}
+    if not isinstance(got, dict):  # (an empty Lua table reaches Python as a list)
+        return {}, ""
+    out, parts = {}, []
+    for name, row in sorted(got.items()):
+        base = number(row.get("ParryDebuffDuration")) or models.PARRIED_SECONDS
+        more = (number(row.get("DurationMore")) or 1.0) if rules10.on() else 1.0
+        out[name] = base * more
+        parts.append(f"{name} {base:g} s" + (f" x{more:.2f} (its more Duration, 1.0.0 line 1713)" if more != 1.0 else ""))
+    return out, "Parried lasts " + "; ".join(parts) if parts else ""

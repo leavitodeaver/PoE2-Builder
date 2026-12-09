@@ -27328,7 +27328,7 @@ def parried_keep(build, main_name: str | None) -> float:
     raw = build.call("activeSkills", levelStats=[main_name])
     got = next((s for s in raw["skills"] if s["name"] == main_name and not s.get("disabled")), {})
     return min(max(number((got.get("levelStats") or {}).get(PARRIED_KEEP_STAT)) / 100, 0.0), 0.99)
-PARRIED_SECONDS = 2.0  # base_parry_duration_ms; "increased Parried Debuff Duration" lines aren't read (LOW, an undercount)
+PARRIED_SECONDS = 2.0  # base_parry_duration_ms; the build's own: stats["_parried_seconds"] (R10 MECHAB1, mecha2.parried_seconds)
 PARRIED_MORE = 0.5  # base magnitude; magnitude modifiers are PoB's own
 PARRY_ACTION = 0.75  # Parry's retaliation (attackTime 750 ms); attack speed isn't counted (an undercount of its rate)
 REFUTATION_BUFF = 4.0  # base_skill_effect_duration; duration modifiers aren't read
@@ -27398,24 +27398,29 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
         eaten += (f"; each consuming hit also makes the main skill's own extra part, x{payoff:.2f} of its plain hit "
                   "(MECH87; weighed in whether parrying pays)")
     options = []
+    # (R10 MECHAB1, 1.0.0 line 1713: each skill's Parried seconds from PoB with its duration modifiers, mecha2.parried_seconds;
+    # PARRIED_SECONDS where none was read)
+    lasts = {k: number(v) for k, v in (stats.get("_parried_seconds") or {}).items() if number(v) > 0}
     if "Parry" in names:  # the user (11 Nov): attack as often as possible, parry only the boss's telegraphed hits
+        lasting = lasts.get("Parry", PARRIED_SECONDS)
         stunned = min(max(stun[0], 0.0), 1.0)  # (MECHC30: Heavy Stun from parrying, recovery.parry_heavy_stun)
         stun_lost = stunned * PLAYER_HEAVY_STUN_SECONDS
         lost = (PARRY_ACTION + stun_lost) / PARRY_EVERY
         attacking = max(PARRY_EVERY - PARRY_ACTION - stun_lost, 1e-9)
-        share = min(1.0, (1 - stunned) * (PARRIED_SECONDS - PARRY_ACTION / 2) / attacking)
+        share = min(1.0, (1 - stunned) * (lasting - PARRY_ACTION / 2) / attacking)
         box = min(share, (1 - stunned) * per / (hps * attacking)) if consumes and hps > 0 else share
         options.append(((1 + more * box) * (1 - lost), ParryPlan(
             box, lost, parries=(1 - stunned) / PARRY_EVERY, how=f"Parry the boss's telegraphed hits (one every {PARRY_EVERY:g} s, assumed; the user called it fair, MEDIUM) and attack the rest "
                        f"of the time: each parry costs its {PARRY_ACTION:g} s retaliation ({lost:.0%} of the main skill's "
-                       f"time) and leaves the boss Parried {PARRIED_SECONDS:g} s from the parry, taken as half-way through "
+                       f"time) and leaves the boss Parried {lasting:g} s from the parry, taken as half-way through "
                        f"the retaliation (LOW), so {share:.0%} of the main skill's hits land on a Parried boss (the play "
                        "guide shows the DPS while Parried and while not; the retaliation's own damage, attack speed "
-                       "and Parried duration modifiers aren't counted, LOW)"
+                       "aren't counted, LOW; the Parried seconds PoB's with the build's duration modifiers where read)"
                        + (f"; Heavy Stun from parrying: {stunned:.0%} of parries ({stun[1]}), {stun_lost:.1f} s more lost a "
                           "parry and that parry's Parried window spent stunned" if stunned > 0 else
                           f"; Heavy Stun from parrying: none ({stun[1]})" if stun[1] else ""))))
     if (ref := names.get("Refutation")) is not None:
+        lasting = lasts.get("Refutation", PARRIED_SECONDS)
         if number(stats.get("Ward")) <= 0:
             options.append((0.0, ParryPlan(0.0, 0.0, "Refutation spends Runic Ward, and the build has none: not used")))
         elif number(ref.cooldown) <= 0:
@@ -27429,7 +27434,7 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
                 up = min(1.0, max(stun_at - wait, 0.0) / period)
             else:
                 buff_up = REFUTATION_BUFF
-                up = min(1.0, (REFUTATION_BUFF - wait + PARRIED_SECONDS) / period)
+                up = min(1.0, (REFUTATION_BUFF - wait + lasting) / period)
             if consumes and hps > 0:  # re-applied by each blocked boss hit in the buff, eaten by the next main-skill hit
                 up = min(up, per * (min(hps, 1 / every) * max(buff_up - wait, 0.0) + (0 if stun_at else 1))
                          / (hps * period))
@@ -27438,7 +27443,7 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
             options.append(((1 + more * up) * (1 - lost), ParryPlan(
                 up, lost, f"Refutation cast on its cooldown ({cooldown:.2f} s, not recovering during its {REFUTATION_BUFF:g} s "
                           f"buff): the boss Parried from its first blocked hit ({wait:.2f} s in, one every {every:g} s) until "
-                          f"{PARRIED_SECONDS:g} s after the buff, {up:.0%} of the fight; the {cast:.2f} s cast takes {lost:.0%} of "
+                          f"{lasting:g} s after the buff, {up:.0%} of the fight; the {cast:.2f} s cast takes {lost:.0%} of "
                           "the main skill's time (Runic Ward assumed back by each cast, LOW; duration modifiers not read)"
                           + (f"; Heavy Stun from its blocks: {refute[1]}" + ("" if not stun_at else
                              f", so the boss is Parried {up:.0%} of the fight and the stun's {PLAYER_HEAVY_STUN_SECONDS:g} s "

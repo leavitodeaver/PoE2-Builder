@@ -263,3 +263,29 @@ def test_molten_blasts_ignite_breaks_half_its_ignite_damage_in_armour_under_10_o
     assert mecha2.ignite_break("Hits Break 50 Armour", stats) is None
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert mecha2.molten_blast_break_lines("Molten Blast") == []
+
+
+def test_parried_seconds_take_the_skills_more_duration_under_10_only(monkeypatch):
+    """1.0.0 line 1713 (mecha2.parried_seconds; models.parry_plan reads stats["_parried_seconds"])."""
+    from builder.search import mecha2, models
+
+    class Fake:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def call(self, method, **args):
+            assert method == "parriedDuration"
+            return {"skills": self.rows}
+
+    fake = Fake({"Parry": {"ParryDebuffDuration": 2.4, "DurationMore": 1.5}})
+    got, how = mecha2.parried_seconds(fake)
+    assert got == {"Parry": pytest.approx(3.6)} and "1713" in how
+    assert mecha2.parried_seconds(Fake([])) == ({}, "")
+    assert mecha2.parried_seconds(Fake({"Parry": {"DurationMore": 1.0}}))[0] == {"Parry": models.PARRIED_SECONDS}
+    parry = models.Skill.of({"name": "Parry", "skillTypes": []})
+    stats = {"Speed": 2.0, "HitChance": 100.0}
+    short = models.parry_plan([parry], dict(stats), True)
+    long = models.parry_plan([parry], {**stats, "_parried_seconds": got}, True)
+    assert long.box > short.box and "3.6 s" in long.how
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert mecha2.parried_seconds(fake)[0] == {"Parry": pytest.approx(2.4)}

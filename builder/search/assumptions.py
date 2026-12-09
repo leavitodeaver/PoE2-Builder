@@ -8375,6 +8375,7 @@ class Assumptions:
                       else (0.0, ""))  # (MECH-C: Heavy Stun from parrying, MECHC30)
         refute_stun = (recovery_mod.refutation_stun_of(build) if any(s.name == "Refutation" for s in found)
                        else (0.0, ""))  # (MECH-C: Heavy Stun from Refutation's blocks, MECHC30)
+        parried_s = (getattr(build, "parried_seconds", None) or ({}, ""))[0]  # (R10 MECHAB1, 1.0.0 line 1713)
         parried_payoff = 0.0  # (MECH87: a PARRIED_SETS main skill's own extra part, weighed by the plan)
         if main is not None and group and main.name in models.PARRIED_SETS and any(s.name in models.PARRY_SKILLS for s in found):
             parried_payoff = models.parried_payoff(main.name, build.call(
@@ -8385,6 +8386,7 @@ class Assumptions:
         parry_keep = (models.parried_keep(build, name) if parry_eats and any(s.name in models.PARRY_SKILLS for s in found)
                       else 0.0)  # (MECH89: Fangs of Frost's chance not to consume Parried)
         parry_mods, parry_notes = models.parry_model(found, {**stats, "_texts": texts, "_main_types": main_types,
+                                                             "_parried_seconds": parried_s,
                                                              "_distance": parry_metres}, main, parry_eats,
                                                      parry_stun, refute_stun, parried_payoff, parry_keep)
         hand_mods, hand_notes = hand_mods + parry_mods, hand_notes + parry_notes
@@ -9858,7 +9860,7 @@ class Assumptions:
         if main is not None and group and main.name in models.PARRIED_SETS:  # (GEM19: a part only on a Parried boss)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.PARRIED_SETS[main.name][3]))["sets"]
-            plan = models.parry_plan(found, {**stats, "_texts": texts}, main.attack, True,
+            plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s}, main.attack, True,
                                      parry_stun, refute_stun, models.parried_payoff(main.name, sets),
                                      models.parried_keep(build, main.name))  # (as parry_model's)
             pa_mods, pa_notes = models.shock_set_model(main, main.stat_set, sets, plan.box,
@@ -9877,7 +9879,8 @@ class Assumptions:
             # hit a Parried, or 1 / (1 - keep)); no Parry / Refutation (or the plan doesn't parry): 0. Before, the charge
             # reader scored its gain 0 (conditions' EVENT_GAIN: "a consume ... not modelled"). The plan doesn't weigh
             # the Frenzy Charges in whether parrying pays (payoff 0: an UNDERCOUNT where they'd tip it, said)
-            riposte_plan = models.parry_plan(found, {**stats, "_texts": texts}, main.attack, True, parry_stun,
+            riposte_plan = models.parry_plan(found, {**stats, "_texts": texts, "_parried_seconds": parried_s},
+                                             main.attack, True, parry_stun,
                                              refute_stun, 0.0, models.parried_keep(build, main.name))
             consume_gains.update(conditions_mod.consume_gain(
                 build, FRENZIED_RIPOSTE, riposte_plan.box,

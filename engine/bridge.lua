@@ -7674,6 +7674,44 @@ function bridge.grantedAttackHit(args)
 	return row
 end
 
+-- (R10 MECHAB1, 1.0.0 line 1713; mecha2.parried_seconds) the Parried debuff's duration from each enabled group's
+-- args.names skill (Parry, Refutation) calculated as the main skill: PoB's ParryDebuffDuration (CalcOffence 6316-6330:
+-- base_parry_duration_ms x its own "Parried Debuff Duration" modifiers x the expiration multiplier) and the skill's
+-- multiplicative Duration modifiers (skillModList:More "Duration" / "PrimaryDuration"), which 1.0 applies to it ("Fixed a
+-- bug where multiplicative skill effect duration modifiers did not apply to the duration of the Parried debuff"). Gives
+-- { name = { ParryDebuffDuration, DurationMore } }; the main group and each group's chosen skill are put back.
+function bridge.parriedDuration(args)
+	local calcs = require("Modules.CalcBase")
+	local want = { }
+	for _, name in ipairs(args.names or { }) do
+		want[name] = true
+	end
+	local out = { }
+	local saved = build.mainSocketGroup
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		for at, activeSkill in ipairs(group.enabled and group.displaySkillList or { }) do
+			local name = activeSkill.activeEffect.grantedEffect.name
+			if want[name] and not out[name] then
+				local oldActive = group.mainActiveSkill
+				build.mainSocketGroup, group.mainActiveSkill = index, at
+				local ok, env = pcall(calcs.initEnv, build, "CALCULATOR")
+				local skill = ok and env and env.player.mainSkill
+				if skill and skill.activeEffect.grantedEffect.name == name and pcall(calcs.perform, env, true) then
+					local output = env.player.output or { }
+					out[name] = {
+						ParryDebuffDuration = type(output.ParryDebuffDuration) == "number"
+							and jsonNumber(output.ParryDebuffDuration) or nil,
+						DurationMore = jsonNumber(skill.skillModList:More(skill.skillCfg, "Duration", "PrimaryDuration")),
+					}
+				end
+				group.mainActiveSkill = oldActive
+			end
+		end
+	end
+	build.mainSocketGroup = saved
+	return { skills = out }
+end
+
 -- (MECHB15, models.multi_set_model) Each stat set of a group's active skill calculated in its own environment, as
 -- useRates does: one use of Rolling Slam performs its First Slam and its Second Slam, and PoB scores one set. Gives each
 -- set's label, TotalDPS, AverageDamage and Speed; the group's chosen set, main group and outputs are put back.
