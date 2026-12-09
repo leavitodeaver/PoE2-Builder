@@ -93,7 +93,10 @@ def test_the_toad_rows_take_the_raised_area_limit():
     assert "2 areas kept on the boss" in plain[1][0]["basis"]
 
 
-def test_an_item_limit_line_raises_cursed_grounds_areas(engine):
+def test_an_item_limit_line_raises_cursed_grounds_areas(engine, monkeypatch):
+    # (TRAIN 170 merge: MECH143's models.annihilation_landing cuts the rate by the boss still in the column 7 s on; the
+    # Limit's step is read here at "the boss standing still", as tests/test_engine_models.py's Hayoxi test)
+    monkeypatch.setattr(models, "annihilation_landing", lambda boss, moves="exponential": (1.0, ""))
     from builder.request.schema import BuildRequest
     from builder.search.context import Context, make_payload
     from builder.search.inner import Search
