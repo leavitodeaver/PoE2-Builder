@@ -20104,7 +20104,7 @@ class Assumptions:
         # 'keep a classified totem main's last-pass cost_scale' (5fe124cec, A65-191): the held cut covers totem mains too)
         installed = next((m for m in getattr(self, "mods", None) or [] if m.get("tag") == MANA_CAP_TAG
                           and main is not None and m.get("skill") == main.name), None)
-        held = (1 + number(installed["value"]) / 100 if installed is not None
+        cut_held = (1 + number(installed["value"]) / 100 if installed is not None
                 else number(getattr(self, "count_held", 1.0)) or 1.0)
         self.cost_scale, self.count_held = 1.0, 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
@@ -20290,7 +20290,7 @@ class Assumptions:
             seconds, fight_how = flasks_mod.fight_length(self.build, named, stats=stats)
         except Exception as exc:  # (no PoB behind the build: the steady state)
             seconds, fight_how = 0.0, f"no fight length read ({type(exc).__name__})"
-        last = max(held, 1e-6)  # (MECHD30: the cut installed in the PoB state the DPS was read from)
+        last = max(cut_held, 1e-6)  # (MECHD30: the cut installed in the PoB state the DPS was read from)
         fight = ((1.0 / (seconds * last), f"{boss}: {fight_how}" + (f", at x{last:.3f} of the full pace" if last < 1
                                                                       else "")) if seconds > 0 else None)
         # (MECHB72; RESEARCH69 R69-8, A41-42) a gated boss (bosses.GATES; the default worst case has the Arbiter of Ash's
