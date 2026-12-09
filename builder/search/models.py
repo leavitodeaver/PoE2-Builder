@@ -36689,16 +36689,35 @@ TREMORS_PARTS = {"AftershockChanceOne": 1, "AftershockChanceTwo": 2, "Aftershock
 # slam's 1 / Speed from PoB (its attack time after speed modifiers; whether the game uses the base time instead:
 # UNVERIFIED, MEDIUM). Aftershock III supports only "Slams you use yourself"; Reverberate any slam with a chance.
 AFTERSHOCK_SUPPORTS = {"Aftershock I": 25.0, "Aftershock II": 35.0, "Aftershock III": 15.0}  # slam_aftershock_chance_%
+# (R10 MECHBC1; PATCH1 row 1497, an UNDERCOUNT) 1.0 (1.0.0 line 1497): "Plated Mace, Marching Mace, Runeforged Marching
+# Mace, and Crown Mace now have an Implicit Modifier, granting 20-25% chance for Empowered Slams to cause an Aftershock.
+# Existing items are not affected" (old copies keep no implicit: the line is read only where the item carries it). Only
+# Empowered slams get it: + share x c / 100 to the Surpassing A (1.0.0 line 838: every Slam Aftershock source Surpasses),
+# share = the slams Empowered (aftershock_model's `empowered`: Seismic Cry's, GEM44's reading; no Empowered source: 0,
+# said). The implicit's exact 1.0 wording is UNVERIFIED until the 1.0 base-item export (matched with or without
+# "Surpassing" and "additional"); under 0.5 rules nothing (the line doesn't exist in 0.5).
+EMPOWERED_AFTERSHOCK = re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Empowered Slams? (?:Skills )?to cause an "
+                                  r"(?:additional )?Aftershock$", re.I)
 AFTERSHOCK_PER_QUARTER = {"Aftershock III": 15.0, "Reverberate": 15.0}  # chance_to_aftershock_+%_per_250_ms_attack_time
+# (R10 MECHBC1; PATCH1 rows 617 / 838, UNDERCOUNTS) 1.0 (1.0.0 line 838): "All sources of Slam Aftershock chance are now
+# Surpassing, and the amount of these stats available has been increased"; line 617: Earthbreaker "now grants 35%
+# Surpassing chance for Slam Skills you use yourself to cause an additional Aftershock (previously 25%)". The lines'
+# 1.0 wording carries "Surpassing" (matched with or without it, so 0.5 texts still read). Under rules10.on() the summed
+# chance Surpasses (KeywordPopups SurpassChance: once for each 100%, then the rest as a chance), so A = total / 100,
+# uncapped (0.5: min(1, total / 100)); a one-slot ailment's applications read floor(A) sure extra hits and the rest
+# as a chance. The increased amounts are each source's own number: Earthbreaker's 35 and the supports' new values come
+# with the 1.0 tree / gem data (11 Dec export: WAITS-1.0-DATA); AFTERSHOCK_SUPPORTS keeps 0.5's 25 / 35 / 15 until then
+# (a labelled undercount under 1.0).
 AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the condition it needs)
-    (re.compile(r"^(\d+(?:\.\d+)?)% chance for Slam Skills you use yourself to cause an additional Aftershock$", re.I),
-     "self", ""),
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an additional "
+                r"Aftershock$", re.I), "self", ""),
     (re.compile(r"^Slam Skills you use yourself cause an additional Aftershock$", re.I), "self", ""),
-    (re.compile(r"^(\d+(?:\.\d+)?)% chance for Mace Slam Skills you use yourself to cause an additional Aftershock$",
-                re.I), "self", "Mace"),
-    (re.compile(r"^(\d+(?:\.\d+)?)% chance for Shapeshift Slam Skills you use yourself to cause an additional "
-                r"Aftershock$", re.I), "self", "Shapeshift"),
-    (re.compile(r"^(\d+(?:\.\d+)?)% chance for Slam Skills to cause an additional Aftershock$", re.I), "any", ""),
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an additional "
+                r"Aftershock$", re.I), "self", "Mace"),
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Shapeshift Slam Skills you use yourself to cause an "
+                r"additional Aftershock$", re.I), "self", "Shapeshift"),
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills to cause an additional Aftershock$", re.I),
+     "any", ""),
 )
 # (MECHB71; GEM49's unread-stat ranking, the manager 27 Nov 03:10 / 05:35: a possible OVERCOUNT; MECHD9's reader rule)
 # Some slams' Aftershocks land LATER than the impact: aftershock_delay_ms on their own stat sets (game 26650308
@@ -36825,9 +36844,17 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
         why.append(f"Seismic Cry Empowers {seismic:.0%} of the slams to perform an additional Aftershock ({empowered[1]}; "
                    "GEM44, MEDIUM-LOW: on top of the chance roll)")
     extra += seismic
-    if total <= 0 and damage == 1.0 and dps == 1.0 and not extra:
+    if total <= 0 and damage == 1.0 and dps == 1.0 and not extra and not (
+            rules10.on() and number(empowered[0]) > 0 and any(EMPOWERED_AFTERSHOCK.match(t.strip()) for t in texts)):
         return [], []
-    a = min(1.0, total / 100)
+    a = total / 100 if rules10.on() else min(1.0, total / 100)  # (R10: Surpassing in 1.0, 1.0.0 line 838)
+    empowered_c = sum(float(m.group(1)) for t in texts if (m := EMPOWERED_AFTERSHOCK.match(t.strip())))
+    if rules10.on() and empowered_c > 0:  # (R10: the 1.0 maces' implicit, EMPOWERED_AFTERSHOCK's note)
+        share_e = min(1.0, max(0.0, number(empowered[0])))
+        a += share_e * empowered_c / 100
+        why.append(f"{empowered_c:g}% chance for Empowered Slams (the 1.0 mace implicit) on the {share_e:.0%} of slams "
+                   f"Empowered" + (f" ({empowered[1]})" if share_e > 0 else ": no Empowered source in the build, 0")
+                   + f": +{share_e * empowered_c / 100:.2f} (1.0.0 line 1497)")
     delay = AFTERSHOCK_DELAY.get(main.name, 0.0)
     radius = number(stats.get("AreaOfEffectRadius")) / 10
     still, fixed = 1.0, 1.0
@@ -36866,8 +36893,10 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
                                      + " and ".join(x for x, on in (("Tremors", extra - seismic > 1e-9),
                                                                     ("Seismic Cry", seismic > 0)) if on) + ")"
                                      if extra else ""),
-              "basis": f"{'; '.join(why) or 'no source'}; the game sums the chances and rolls once (capped at one extra "
-                       f"Aftershock, UNVERIFIED), so the slam's hits are x{target:.2f}; the ledger's per-line mores gave "
+              "basis": f"{'; '.join(why) or 'no source'}; the game sums the chances and rolls once ("
+                       + ("Surpassing in 1.0, 1.0.0 line 838: one Aftershock for each 100%, the rest as a chance"
+                          if rules10.on() else "capped at one extra Aftershock, UNVERIFIED")
+                       + f"), so the slam's hits are x{target:.2f}; the ledger's per-line mores gave "
                        f"x{applied:.2f} (Damage x{damage:.2f}, DPS x{dps:.2f}), corrected by x{target / applied:.3f}; "
                        f"the slam is {whose}",
               "confidence": "MEDIUM"}]
@@ -36880,7 +36909,9 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
         slots = number(stats.get(f"{ailment}StacksMax")) or 1.0
         # applications per slam against a slam without Aftershocks: P(any hit applies it) / p with one slot, where the
         # extra hits are the single roll (a) and Tremors' one roll (k more at chance c_k)
-        miss = (1 - a * p) * (1 - sum(tremors.values()) + sum(c * (1 - p) ** k for k, c in tremors.items()))
+        sure, rest = (math.floor(a), a - math.floor(a)) if a > 1 else (0, a)  # (R10: Surpassing past 100%)
+        miss = ((1 - p) ** sure * (1 - rest * p)
+                * (1 - sum(tremors.values()) + sum(c * (1 - p) ** k for k, c in tremors.items())))
         real = (1 - (1 - p) * miss) / p if slots <= 1 else target
         counted = target / damage  # what PoB counts after the DPS correction (the "more Damage" form adds none)
         if abs(real / counted - 1) <= 1e-6:

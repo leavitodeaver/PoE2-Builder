@@ -2870,10 +2870,11 @@ def test_repeatable_spell_is_off_for_triggered_instant_or_channelled_main_spells
     assert "RepeatableSpell" not in found("Spark", triggered=False, extra_types=["Channel"])
 
 
-def test_aftershock_chances_add_up_and_their_ailments_land_together():
+def test_aftershock_chances_add_up_and_their_ailments_land_together(monkeypatch):
     """MECHB5 (COVD8, RESEARCH7): the game sums every Aftershock chance and rolls once (capped at one extra, UNVERIFIED);
     the Aftershock I-III supports PoB never reads count; with one Ignite slot the impact and its Aftershock apply it
     1 - (1-p)(1-Ap) times a slam, where PoB's DPS form counts 1 + A."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's cap at one Aftershock; 1.0.0 line 838 Surpasses)
     sunder = models.Skill("Sunder", group=1, attack=True)
     slam = {"Attack", "Slam", "Melee", "Area"}
     hymn = ["Slam Skills you use yourself cause an additional Aftershock"]

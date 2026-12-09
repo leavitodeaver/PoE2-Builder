@@ -141,3 +141,41 @@ def test_phasing_projectiles_pass_through_a_boss_wholly_within_6_m(monkeypatch):
     assert r10_mechb3.phasing_model(bolt, {"Spell"}, gems, 5.0, "t", 0.8) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert r10_mechb3.phasing_model(bolt, types, gems, 5.0, "t", 0.8) == ([], [])
+
+
+def test_slam_aftershock_chance_surpasses_in_1_0(monkeypatch):
+    """1.0.0 lines 838 / 617: every Slam Aftershock chance is Surpassing (one per 100%, the rest a chance), the lines'
+    'Surpassing' wording read; one Ignite slot: floor(A) sure extra hits and the rest a chance."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    sunder = Skill("Sunder", group=1, attack=True)
+    slam = {"Attack", "Slam", "Melee", "Area"}
+    both = ["Slam Skills you use yourself cause an additional Aftershock",
+            "35% Surpassing chance for Slam Skills you use yourself to cause an additional Aftershock"]
+    mods, notes = models.aftershock_model(both, {}, sunder, slam, [], {"Two Hand Mace"}, translate=lambda t: None)
+    assert mods == [models.with_per_use(models.raw_mod("DPS", "MORE", 135.0, "Sunder"), 2.35)]
+    assert notes[0]["value"] == "135%" and "Surpassing" in notes[0]["basis"]
+    mods, notes = models.aftershock_model(both, {"IgniteChanceOnHit": 50, "IgniteStacksMax": 1}, sunder, slam, [],
+                                          {"Two Hand Mace"}, translate=lambda t: None)
+    real = (1 - 0.5 * 0.5 * (1 - 0.35 * 0.5)) / 0.5
+    assert mods[1] == models.raw_mod("EnemyIgniteDuration", "MORE", 100 * (real / 2.35 - 1), "Sunder")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old, _ = models.aftershock_model(both, {}, sunder, slam, [], {"Two Hand Mace"}, translate=lambda t: None)
+    assert old == [models.with_per_use(models.raw_mod("DPS", "MORE", 100.0, "Sunder"), 2.0)]
+
+
+def test_mace_implicit_aftershock_only_on_empowered_slams(monkeypatch):
+    """1.0.0 line 1497: '20-25% chance for Empowered Slams to cause an Aftershock' (the 1.0 maces' implicit): + share x c
+    on the Empowered share only; no Empowered source: nothing; 0.5 rules: nothing."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    sunder = Skill("Sunder", group=1, attack=True)
+    slam = {"Attack", "Slam", "Melee", "Area"}
+    line = ["25% chance for Empowered Slams to cause an Aftershock"]
+    mods, notes = models.aftershock_model(line, {}, sunder, slam, [], {"Two Hand Mace"}, translate=lambda t: None,
+                                          empowered=(0.4, "Seismic Cry test"))
+    # the Empowered share itself adds one Aftershock each (Seismic Cry, GEM44): 0.4; the implicit 0.4 x 0.25 = 0.1
+    assert mods[0]["value"] == pytest.approx(50.0) and "1.0.0 line 1497" in notes[0]["basis"]
+    assert models.aftershock_model(line, {}, sunder, slam, [], {"Two Hand Mace"}, translate=lambda t: None) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old, _ = models.aftershock_model(line, {}, sunder, slam, [], {"Two Hand Mace"}, translate=lambda t: None,
+                                     empowered=(0.4, "Seismic Cry test"))
+    assert old[0]["value"] == pytest.approx(40.0)
