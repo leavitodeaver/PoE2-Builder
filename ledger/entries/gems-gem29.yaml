@@ -5,7 +5,7 @@
   kind: model
   model: nova_projectiles
   stats: ["projectiles_nova"]
-  skill: [Nova Projectiles I, Nova Projectiles II]
+  skill: [Nova Projectiles I, Nova Projectiles II, Burst Nova]  # (Burst Nova: 1.0's name for Nova II, 1.0.0 line 1291; R10 MECHBC1)
   confidence: theory
   notes: >-
     models.nova_projectiles_model and _shotgun_count (GEM29). "Supported Skills fire Projectiles in a circle"

@@ -15,3 +15,19 @@
     speed / pierce numbers are its data (the 11 Dec export). Only under the 1.0 rules (rules10.on()).
   sources: ["builder/search/r10_mechb3.py (PHASING_NAMES, phasing_model)", "builder/search/assumptions.py (the R10 MECHBC1 Phasing block after the mirror block)"]
   status: proposed
+
+- id: model-r10-mechbc1-burst-nova-cooldown
+  title: "Burst Nova (1.0's Nova Projectiles II): 4 s cooldown in place of PoB 0.5 data's 8 s on the supported main skill (an UNDERCOUNT under 1.0 rules)"
+  kind: model
+  model: burst_nova_model
+  stats: []
+  skill: ["Burst Nova", "Nova Projectiles II"]
+  confidence: HIGH
+  notes: >-
+    1.0.0 line 1291: "Nova Projectiles II: Has been renamed Burst Nova, and now adds a 4 second cooldown (previously
+    8)." PoB 0.5 data (sup_dex.lua SupportNovaProjectilesTwoPlayer: cooldown = 8) keeps 8 s; the gem can't support a
+    skill with its own cooldown, so CooldownRecovery MORE 100 on the main skill halves its whole cooldown to 4 s.
+    Keyed on the 0.5 name, so it stops once PoB's 1.0 data (Burst Nova, 4 s) arrives. A side skill supported by it
+    keeps 8 s (not counted). Only under the 1.0 rules (rules10.on()).
+  sources: ["builder/search/r10_mechb3.py (BURST_NOVA_OLD, burst_nova_model)", "builder/search/assumptions.py (after the Phasing block)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_dex.lua (SupportNovaProjectilesTwoPlayer)"]
+  status: proposed

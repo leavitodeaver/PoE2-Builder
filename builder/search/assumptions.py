@@ -7287,6 +7287,9 @@ class Assumptions:
                 main, set(skill_types_of(build.ctx, main.name)), (group or {}).get("gems") or [], r10p_metres,
                 r10p_where, r10p_bosses.hit_radius(r10p_seen)[0])
             stat_mods, stat_notes = stat_mods + r10p_mods, stat_notes + r10p_notes
+        # (R10 MECHBC1, 1.0.0 line 1291: Burst Nova's 4 s cooldown over PoB 0.5's 8 s; r10_mechb3.burst_nova_model)
+        r10n_mods, r10n_notes = r10_mechb3.burst_nova_model(main, (group or {}).get("gems") or [])
+        stat_mods, stat_notes = stat_mods + r10n_mods, stat_notes + r10n_notes
         # (MECHC43) a main skill that spends the Combo other Strikes build (Culmination / Vruun's Inevitability,
         # skill_maximum_number_of_combo_stacks): its Combo on use from the build's own Strikes and the press model's
         # shares (models.vruun_combo_share's math), for PoB's Combo count (conditions.Conditions._combo_on_use, a round

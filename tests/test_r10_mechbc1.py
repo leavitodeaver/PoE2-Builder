@@ -212,3 +212,20 @@ def test_catalysing_discharge_1_0_damage_more(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     old, _ = models.catalysing_discharge_model(2.0, "x", {"Cold": (0.5, "Frost Wall")}, 1.0)
     assert not any(m.get("name") == "Damage" for m in old)
+
+
+def test_burst_nova_halves_nova_projectiles_ii_cooldown_in_1_0(monkeypatch):
+    """1.0.0 line 1291: Nova Projectiles II renamed Burst Nova with a 4 s cooldown (was 8): PoB 0.5 data's name gets a
+    100% MORE CooldownRecovery on the main skill; the 1.0 data name (its 4 s already in) and 0.5 rules get nothing."""
+    from builder.search import r10_mechb3
+
+    spark = Skill(name="Spark", spell=True)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = r10_mechb3.burst_nova_model(spark, [{"name": "Spark"}, {"name": "Nova Projectiles II"}])
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("CooldownRecovery", "MORE", 100.0)]
+    assert notes[0]["entry"] == r10_mechb3.BURST_NOVA_ENTRY and "4 s" in notes[0]["label"]
+    assert r10_mechb3.burst_nova_model(spark, [{"name": "Burst Nova"}]) == ([], [])
+    assert r10_mechb3.burst_nova_model(spark, [{"name": "Nova Projectiles II", "enabled": False}]) == ([], [])
+    assert r10_mechb3.burst_nova_model(None, [{"name": "Nova Projectiles II"}]) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert r10_mechb3.burst_nova_model(spark, [{"name": "Nova Projectiles II"}]) == ([], [])

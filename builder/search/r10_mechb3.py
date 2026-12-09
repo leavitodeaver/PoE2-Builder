@@ -74,3 +74,35 @@ def electrocute_source(name: str, main: Skill | None, main_stats: dict) -> tuple
         return None
     rate = buildup_rate(main_stats, "Electrocute")
     return (f"{name} Electrocutes (1.0: they trigger it too)", rate, 1.0) if rate > 0 else None
+
+
+# Burst Nova (1.0.0 line 1291; PATCH1 row 1291, an UNDERCOUNT): "Nova Projectiles II: Has been renamed Burst Nova, and now
+# adds a 4 second cooldown (previously 8)." The cooldown is the gem's data (sup_dex.lua SupportNovaProjectilesTwoPlayer:
+# cooldown = 8, storedUses = 1), which PoB 0.5 data still holds, so a Nova II main skill's uses are capped at one per 8 s
+# in place of 4 s. The gem "Cannot Support Skills which already have a cooldown" (its description; excludeSkillTypes
+# SkillType.Cooldown), so the support's 8 s is the supported skill's whole cooldown, and a 100% MORE CooldownRecovery
+# (CalcOffence: cooldownBase / calcLib.mod(..., "CooldownRecovery"), mod = (1 + inc) x more) halves it exactly to 4 s
+# with the build's own recovery kept. Keyed on the 0.5 name only: once PoB's 1.0 data names it Burst Nova with its 4 s,
+# the fix switches itself off (no double count). The circle (GEM29's nova_projectiles_model) keys on the stat, not the
+# name: unchanged. Not counted: a side skill supported by it (its own use rate is the side model's; named in the note).
+BURST_NOVA_OLD = "Nova Projectiles II"  # (PoB 0.5 data's name, with the 8 s cooldown)
+BURST_NOVA_COOLDOWN_05, BURST_NOVA_COOLDOWN_10 = 8.0, 4.0
+BURST_NOVA_ENTRY = "model-r10-mechbc1-burst-nova-cooldown"
+
+
+def burst_nova_model(main: Skill | None, group_gems: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(R10, 1.0.0 line 1291) Burst Nova's 4 s cooldown on a main skill PoB 0.5 data gives Nova Projectiles II's 8 s:
+    CooldownRecovery MORE 100 on it (see above); nothing under 0.5 rules or once the data is 1.0's."""
+    if not rules10.on() or main is None:
+        return [], []
+    if not any(g.get("name") == BURST_NOVA_OLD and g.get("enabled", True) for g in group_gems):
+        return [], []
+    more = 100.0 * (BURST_NOVA_COOLDOWN_05 / BURST_NOVA_COOLDOWN_10 - 1)
+    return [raw_mod("CooldownRecovery", "MORE", more, main.name, tag=BURST_NOVA_ENTRY)], [{
+        "label": f"Burst Nova: {main.name}'s cooldown {BURST_NOVA_COOLDOWN_10:g} s (was {BURST_NOVA_COOLDOWN_05:g})",
+        "value": f"x{BURST_NOVA_COOLDOWN_05 / BURST_NOVA_COOLDOWN_10:g} cooldown recovery", "confidence": "HIGH",
+        "entry": BURST_NOVA_ENTRY,
+        "basis": ("1.0 (patch 1.0.0 line 1291): Nova Projectiles II is renamed Burst Nova and its cooldown is 4 s "
+                  "(previously 8); PoB's 0.5 data still has 8 s, so the supported skill's cooldown recovery is doubled "
+                  "(the gem can't support a skill with its own cooldown, so this is its whole cooldown). A side skill "
+                  "supported by it keeps 8 s (not counted)")}]
