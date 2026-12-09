@@ -345,12 +345,12 @@ def test_bounty_1_0_gives_15_of_each_charge_per_kill_by_the_supported_skill(monk
     gain = flasks.Charges(add_kills=0.2)
     got = flasks.bounty_charges(FakeBuild(["Spark", "Bounty"]), gain)
     assert got.bounty == pytest.approx(3.0) and (got.gorge_life, got.gorge_mana, got.charm) == (0.0, 0.0, 0.0)
-    # (the manager's 8 Dec ruling: NOT raised by increased Charges gained in the headline; the raised reading a row)
+    # (RESEARCH101 R101-38: raised by increased Charges gained in the headline; the unraised reading a row)
     raised = flasks.bounty_charges(FakeBuild(["Spark", "Bounty"]), flasks.Charges(add_kills=0.2, flask_gain_inc=50.0))
-    # (plus the adds' own kill charges, 0.2 x 0.5, which ARE raised: 0.15 flask, 0.1 charm)
-    assert flasks.charges_per_second({"kind": "Flask"}, raised, "Mana") == pytest.approx(3.15)
+    # (3 x 1.5 = 4.5, plus the adds' own kill charges 0.2 x 0.5 x 1.5 = 0.15; the charm: no charm increase, 3 + 0.1)
+    assert flasks.charges_per_second({"kind": "Flask"}, raised, "Mana") == pytest.approx(4.65)
     assert flasks.charges_per_second({"kind": "Charm"}, raised, None) == pytest.approx(3.1)
-    assert "4.500 a flask" in raised.corpse_how and "RESEARCH101 (t)" in raised.corpse_how
+    assert "4.500 a flask" in raised.corpse_how and "R101-38" in raised.corpse_how
     assert "Bounty (1.0)" in got.corpse_how
     assert flasks.bounty_charges(FakeBuild(["Spark"]), gain) is gain
     assert flasks.bounty_charges(FakeBuild(["Spark", "Bounty"]), flasks.Charges()).bounty == 0.0
