@@ -1,0 +1,97 @@
+"""BEAST13 on real PoB (R10): bridge.installBeastDamage10 under the 1.0 rules.
+- 1.0.0 line 875: a Tamed Companion's "Hidden Level Scaling" (ally / monster damage table ratio) moves from ALL its damage
+  to its base Physical Attack Damage only; the 1.25 stays on all damage.
+- 1.0.0 lines 1593-1595: Mighty Silverfist tamed: 15% base crit (was 25%), no extra Critical Hit Damage.
+- 1.0.0 lines 733-737 (best judgment, LOW): tamed Ashar loses its Impale chance and gains 25% of damage as extra Chaos
+  (PoB shows no Minion Impale chance stat, so only the Chaos gain is read).
+One engine; bridge.setBeastDamage10 holds the rule reading per call (rules "0.5" / "1.0")."""
+from __future__ import annotations
+
+import faulthandler
+
+import pytest
+
+from builder.data import GameData
+from builder.request.schema import BuildRequest
+from builder.search import models
+from builder.search.context import Context, make_payload
+from builder.search.inner import Search
+from builder.search.skeletons import enumerate_skeletons
+
+SILVERFIST = "Metadata/Monsters/Quadrilla/QuadrillaBossMinion1"
+ASHAR = "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_"
+FIELDS = ["Minion.TotalDPS", "Minion.CritChance"]
+CASTER = "Metadata/Monsters/BrineMaiden/BrineMaiden"  # (Brine Maiden, a Beast: its spell MPSBrineMaidenIceProjectile)
+CASTER_SPELLS = ("MPSBrineMaidenIceProjectile", "GSStarFishSpitImpact")
+
+
+@pytest.fixture(scope="module")
+def build():
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()  # LuaJIT's Lua errors are Windows exceptions PoB's pcall catches
+    engine = PobEngine()
+    payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    yield search.build
+    engine.call("setBeastDamage10")
+    if enabled:
+        faulthandler.enable()
+
+
+def reading(build, monster: str, rules: str, **swap) -> dict:
+    build.call("setBeastDamage10", rules=rules, **swap)
+    index = build.set_group(gems=[{"name": "Tamed Companion", "level": 20}], fullDPS=True)["index"]
+    build.call("setMonster", index=index, id=monster)
+    build.call("setGroup", index=index, main=True, fullDPS=True, fields=[])
+    build.call("recalc")
+    out = {f: models.number(v) for f, v in build.call("stats", fields=FIELDS).items()}
+    build.remove_group(index)
+    print("BEAST13", monster.rsplit("/", 1)[-1], rules, swap, out)
+    return out
+
+
+def test_silverfist_loses_crit_and_spell_scaling_under_1_0(build):
+    old = reading(build, SILVERFIST, "0.5")
+    new = reading(build, SILVERFIST, "1.0")
+    assert old["Minion.TotalDPS"] > 0
+    assert new["Minion.CritChance"] < old["Minion.CritChance"]
+    assert new["Minion.TotalDPS"] < old["Minion.TotalDPS"]
+
+
+def test_ashar_swaps_impale_for_chaos_under_1_0(build):
+    old = reading(build, ASHAR, "0.5")
+    zero = reading(build, ASHAR, "1.0", chaos=0)
+    new = reading(build, ASHAR, "1.0", chaos=25)
+    # an attack beast keeps the ratio on its base hit: the 1.0 change alone moves it little (POE2T17200: 496.1 -> 496.4)
+    assert abs(zero["Minion.TotalDPS"] - old["Minion.TotalDPS"]) < 0.1 * old["Minion.TotalDPS"]
+    assert new["Minion.TotalDPS"] > zero["Minion.TotalDPS"] > 0
+
+
+def caster_spell_hits(build, rules: str) -> dict:
+    build.call("setBeastDamage10", rules=rules)
+    index = build.set_group(gems=[{"name": "Tamed Companion", "level": 20}], fullDPS=True)["index"]
+    build.call("setMonster", index=index, id=CASTER)
+    build.call("setGroup", index=index, main=True, fullDPS=True, fields=[])
+    out = {}
+    for skill in CASTER_SPELLS:
+        got = build.call("minionSkillHit", index=index, skill=skill)
+        out[skill] = models.number(got.get("AverageHit"))
+        print("BEAST13 caster", rules, skill, got)
+    build.remove_group(index)
+    return out
+
+
+def test_a_casting_beast_loses_the_hidden_scaling_under_1_0(build):
+    old, new = caster_spell_hits(build, "0.5"), caster_spell_hits(build, "1.0")
+    hit = [s for s in CASTER_SPELLS if old[s] > 0]
+    assert hit, old
+    for skill in hit:  # gem 20 = minion level 40: ally / monster 2.27, so ~0.44 of the 0.5 hit
+        assert 0 < new[skill] < 0.7 * old[skill], (skill, old[skill], new[skill])

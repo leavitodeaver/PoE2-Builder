@@ -4066,6 +4066,138 @@ local function installConcoctionsNotUnarmed()
 	end
 end
 
+-- (BEAST13, R10; 1.0.0 lines 874-875, OVERCOUNT) "Calculations intended to set the base Physical Attack Damage of a
+-- Spectre or Tamed Beast were instead applying to all of their damage ... approximately 25% less at gem level 10, 55%
+-- less at gem level 20, and 70% less at gem level 30." PoB holds that calculation as "Hidden Level Scaling"
+-- (CalcActiveSkill 984-986, CalcPerform 1093): a Spectre's / Companion's base hit uses the hostile monster damage table,
+-- then ALL its damage takes a MORE of (ally table / monster table at its level) x data.misc.SpectreBeastDamageFixup
+-- (1.25) - 1. The note's figures are that ratio without the 1.25 (checked: Data/Misc.lua tables at the minion level,
+-- 2 x gem level: gem 10 -> 1.35 = 26% less, gem 20 -> 2.26 = 56% less, gem 30 -> 3.51 = 72% less; the note's 25 / 55
+-- / 70). So under the 1.0 rules the ratio multiplies only the minion's own base Physical Attack Damage (its default
+-- weapon: weaponData1's PhysicalMin / Max), not spells, not flat added damage; the 1.25 stays on all its damage (PoB's
+-- "server side mod added in 0.3": best judgment, MEDIUM, RE-CHECK at 1.0). Line 876 (high-power minions' flat added
+-- Attack damage, Quadrillas +100%, Silverfist +363% = its damage 4.63 - 1) is PoB's own AddedDamage MORE
+-- (CalcActiveSkill 722-724) already (checked: Spectres.lua QuadrillaBossMinion1 damage = 4.63).
+-- (BEAST13, R10; 1.0.0 lines 1593-1595, OVERCOUNT) Mighty Silverfist, Zekoa, the Headcrusher and Quadrilla Sergeant
+-- "now ha[ve] 15% base Critical Hit chance when tamed as a beast (previously 25%), and no longer ha[ve] additional
+-- Critical Hit Damage": as a Companion (not a Spectre) their critChance is 15 and TamedMonsterCritDamage's
+-- CritMultiplier INC 150 leaves their modList (a copy of the data entry, so a Spectre and 0.5 keep PoB's).
+-- A bridge field (the main chunk is at LuaJIT's 200 locals).
+function bridge.installBeastDamage10()
+	local calcs = require("Modules.CalcBase")
+	if calcs.ledgerBeastDamage10 or not calcs.buildActiveSkillModList then
+		return
+	end
+	calcs.ledgerBeastDamage10 = true
+	-- (1.0.0 lines 733-737) the tamed Ashar / Akthi / Karash deal added Chaos damage instead of Impaling, the tamed
+	-- Chetza / Scourge of the Skies more Physical damage instead of Corrupted Blood. No 1.0 numbers anywhere yet (checked:
+	-- poe2db's pages for all five, 9 Dec 2026, still show the 0.x Impale mod, no TamedMonster chaos / physical mod;
+	-- Monster_mods 404). Best judgment, LOW, RE-CHECK at 1.0 (scratch/manager/r10/recheck/BEAST13.md): the other tamed
+	-- uniques' own templates, the lowest tier: added Chaos = 25% of its damage gained as extra Chaos
+	-- (TamedMonsterDamageAsRandomElement1's non_skill_base_all_damage_%_to_gain_as_* = 25), more Physical = 20% MORE
+	-- (TamedMonsterArmourBreak's active_skill_physical_damage_+%_final = 20). Impale's ImpaleChance leaves the modList;
+	-- Corrupted Blood was never parsed by PoB (nothing to drop). The other row, 0 (the swap mod not counted): bridge.BEAST_SWAP_10_VALUE at 0 (the real-PoB test reads both).
+	bridge.BEAST_SWAP_10 = {
+		["Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_"] = "chaos",  -- Ashar, the Sand Mother
+		["Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariDuoMinion"] = "chaos",  -- Akthi, the Final Sting
+		["Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion2"] = "chaos",  -- Karash, The Dune Dweller
+		["Metadata/Monsters/Bird2/MutantBird2Minion2"] = "physical",  -- Chetza, the Feathered Plague
+		["Metadata/Monsters/Bird2/MutantBird2Minion1"] = "physical",  -- Scourge of the Skies
+	}
+	bridge.BEAST_SWAP_10_VALUE = { chaos = 25, physical = 20 }  -- (LOW, RE-CHECK at 1.0: the game's 1.0 TamedMonster mods)
+	bridge.BEAST_CRIT_10 = {
+		["Metadata/Monsters/Quadrilla/QuadrillaBossMinion1"] = 15,  -- Mighty Silverfist
+		["Metadata/Monsters/Quadrilla/QuadrillaBossMinion2"] = 15,  -- Zekoa, the Headcrusher
+		["Metadata/Monsters/LeagueIncursionNew/MiniBosses/SoulCoreQuadrillaBoss/SoulCoreQuadrillaMinion"] = 15,  -- Quadrilla Sergeant
+	}
+	local buildModList = calcs.buildActiveSkillModList
+	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
+		local result = buildModList(env, activeSkill, ...)
+		local minion = activeSkill.minion
+		if not (minion and minion.minionData and not minion.beastDamage10 and bridge.rules10Live()) then
+			return result
+		end
+		minion.beastDamage10 = true
+		local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+		local name = effect and effect.name or ""
+		local tamed = name:match("^Companion") ~= nil
+		if (tamed or name:match("^Spectre")) and (minion.hiddenDamageFixup or 0) ~= 0 then
+			local ally = env.data.monsterAllyDamageTable[minion.level]
+			local hostile = env.data.monsterDamageTable[minion.level]
+			local weapon = minion.weaponData1
+			if ally and hostile and hostile > 0 and weapon and weapon ~= env.player.weaponData1 and not minion.itemSet then
+				local ratio = ally / hostile
+				weapon.PhysicalMin = (weapon.PhysicalMin or 0) * ratio
+				weapon.PhysicalMax = (weapon.PhysicalMax or 0) * ratio
+				minion.hiddenDamageFixup = (data.misc.SpectreBeastDamageFixup or 1) - 1
+				minion.baseDamage10 = ratio
+			end
+		end
+		local crit = tamed and bridge.BEAST_CRIT_10[minion.type]
+		local swap = tamed and bridge.BEAST_SWAP_10[minion.type]
+		if crit or swap then
+			local copy = { }
+			for k, v in pairs(minion.minionData) do
+				copy[k] = v
+			end
+			copy.critChance = crit or copy.critChance
+			copy.modList = { }
+			for _, mod in ipairs(minion.minionData.modList or { }) do
+				local drop = (crit and mod.name == "CritMultiplier" and mod.type == "INC" and mod.value == 150)
+					or (swap and mod.name == "ImpaleChance")
+				if not drop then
+					table.insert(copy.modList, mod)
+				end
+			end
+			local value = swap and bridge.BEAST_SWAP_10_VALUE[swap]
+			if swap == "chaos" and value and value ~= 0 then
+				table.insert(copy.modList, modLib.createMod("DamageGainAsChaos", "BASE", value, "Tamed: added Chaos (1.0, LOW)"))
+			elseif swap == "physical" and value and value ~= 0 then
+				table.insert(copy.modList, modLib.createMod("PhysicalDamage", "MORE", value, "Tamed: more Physical (1.0, LOW)"))
+			end
+			minion.minionData = copy
+			if crit and minion.weaponData1 and minion.weaponData1 ~= env.player.weaponData1 then
+				minion.weaponData1.CritChance = crit
+			end
+		end
+		return result
+	end
+end
+
+-- The 1.0 rules switch in Lua (builder/rules10.py on()): true unless POE2_RULES is "0.5". Reads REL1's / MECHB118's
+-- shared accessor when the train brings it (bridge.rules10On / rules10_on), else the variable itself.
+function bridge.rules10Live()
+	if bridge.rules10Override ~= nil then
+		return bridge.rules10Override
+	end
+	if type(bridge.rules10On) == "function" then
+		return bridge.rules10On()
+	end
+	if type(rules10_on) == "function" then
+		return rules10_on()
+	end
+	return (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
+end
+
+-- (BEAST13) Tests and rows: args.rules "0.5" / "1.0" holds this engine's reading of bridge.rules10Live (nil: the
+-- environment again); args.chaos / args.physical set bridge.BEAST_SWAP_10_VALUE (0: the swap mod's 0 row).
+function bridge.setBeastDamage10(args)
+	args = args or { }
+	if args.rules == nil then
+		bridge.rules10Override = nil
+	else
+		bridge.rules10Override = tostring(args.rules) ~= "0.5"
+	end
+	bridge.BEAST_SWAP_10_VALUE = bridge.BEAST_SWAP_10_VALUE or { chaos = 25, physical = 20 }
+	if args.chaos ~= nil then
+		bridge.BEAST_SWAP_10_VALUE.chaos = tonumber(args.chaos)
+	end
+	if args.physical ~= nil then
+		bridge.BEAST_SWAP_10_VALUE.physical = tonumber(args.physical)
+	end
+	return { live = bridge.rules10Live(), swap = bridge.BEAST_SWAP_10_VALUE }
+end
+
 local function installDerived()
 	-- (GEM51, the manager 27 Nov 10:42; an UNDERCOUNT) Catalysing Discharge, the skill Catalysing Elements grants
 	-- (TriggeredCatalysingDischargePlayer), has in PoB one stat set and NO damage, so it scored 0. The game gives it three
@@ -4134,6 +4266,7 @@ local function installDerived()
 	installNoReservation()  -- (MECHC52: the skill amulets' granted skills reserve nothing)
 	BRIDGE_R10.installPurityCharge()  -- (R10 ITEMS1: 1.0's Purity / Impurity supports pay their Spirit)
 	installConcoctionsNotUnarmed()
+	bridge.installBeastDamage10()  -- (BEAST13, R10: 1.0.0 lines 875 / 1593-1595)
 	-- (MECHC96; the manager's ruling 2, 5 Dec) Waistgate's "Life and Mana Flasks can be equipped in either slot" (stat
 	-- life_and_mana_flasks_can_be_equipped_in_either_slot; PoB's ModCache leaves it unparsed): PoB's
 	-- ItemsTab:IsItemValidForSlot (2677-2682) lets only a Life flask into Flask 1 and a Mana flask into Flask 2, so a build
