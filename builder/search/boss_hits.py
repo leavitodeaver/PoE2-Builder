@@ -1032,6 +1032,22 @@ def bleed_length(uses: float) -> float:
     return (1 - math.exp(-uses * BLEED_SECONDS)) / uses if uses > 0 else BLEED_SECONDS
 
 
+# (MECHD30, A66-55: objective.heartstopper_together) a self-DoT note's hidden (kind, uptime on you, length s), popped by
+# the Assumptions (pop_dot_uptimes) before the note is shown
+DOT_UPTIME_KEY = "_dot_uptime"
+
+
+def pop_dot_uptimes(notes: list[dict]) -> dict[str, tuple[float, float]]:
+    """{kind: (uptime, length)} from `notes`' hidden DOT_UPTIME_KEY entries (removed from the notes); the highest uptime of
+    a kind kept (only the strongest Ignite burns; a Poison from two lines is one process read twice: the larger)."""
+    out: dict[str, tuple[float, float]] = {}
+    for n in notes:
+        got = n.pop(DOT_UPTIME_KEY, None)
+        if got and got[1] > out.get(got[0], (0.0, 0.0))[0]:
+            out[got[0]] = (float(got[1]), float(got[2]))
+    return out
+
+
 def self_bleed(texts: list[str], stats: dict, flask_uses: tuple[float, str] | None = None) -> tuple[float, list[dict]]:
     """(Physical damage a second, before your damage-over-time modifiers, notes) from "N% chance to be inflicted with
     Bleeding when Hit" lines; (0.0, []) without one. `flask_uses`: (Life flask uses a second, how) when the build holds
@@ -1087,7 +1103,8 @@ def self_bleed(texts: list[str], stats: dict, flask_uses: tuple[float, str] | No
                     "basis": basis, "confidence": "MEDIUM (rate, the game's numbers) / MEDIUM-LOW (only hits reaching "
                                                   "Life) / LOW (the Energy Shield left below full, the moving share)",
                     "play": (f"you Bleed {bleeding:.0%} of the fight from your own item: {taken:,.0f} a second "
-                             "(without it: none)") if taken > 0 else ""}]
+                             "(without it: none)") if taken > 0 else "",
+                    DOT_UPTIME_KEY: ("Bleed", bleeding, length)}]
 
 
 # The share of the fight you're Bleeding (MECHC42; for the "while Bleeding" lines: Venopuncture's Chill downside in
@@ -1209,7 +1226,8 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
                                 "Without it: 0"),
                       "confidence": "MEDIUM-LOW (the chance read as flat, the stacking UNVERIFIED)",
                       "play": (f"you are Poisoned by your own item: {poison:,.0f} a second (without it: none)"
-                               if poison > 0 else "")})
+                               if poison > 0 else ""),
+                      DOT_UPTIME_KEY: ("Poison", up(rate, length), length)})
     if (x := chances.get("Ignite", 0.0)) > 0:
         fire = shares.get("Fire", 0.0)
         own, own_how = ignite_chance(stats, land) if fire > 0 else (0.0, "")
@@ -1229,7 +1247,8 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
                                 f"for the extra share = {ignite:,.0f} a second, as Fire damage taken (your resistance and "
                                 "Energy Shield apply), counted in the boss's damage per second beside the boss's own Ignites "
                                 "(boss_ailments_on_you, every build); without the line: 0"),
-                      "confidence": "MEDIUM-LOW (the chance read as flat)"})
+                      "confidence": "MEDIUM-LOW (the chance read as flat)",
+                      DOT_UPTIME_KEY: ("Ignite", with_line, length)})
     if (x := chances.get("Shock", 0.0)) > 0:
         lightning = shares.get("Lightning", 0.0)
         threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))

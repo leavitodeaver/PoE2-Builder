@@ -440,6 +440,44 @@ def heartstopper_scale(stats: dict, seconds: float) -> float:
     return ((1 - less / 100) * min(1.0, seconds) + (1 + more / 100) * max(0.0, seconds - 1)) / seconds
 
 
+# (MECHD30; AUDIT66 A66-55, an OVERCOUNT of survival where DoTs overlap) The keystone's condition is about YOU ("if
+# you've started taking Damage over Time in the past second"): while any DoT is already running, a new Bleed / Ignite /
+# Poison doesn't start your DoT. So each DoT's factor is read over the build's own DoTs together, as one Poisson process
+# (each source's own uptime model: boss_hits' 1 - exp(-rate x length)): type i with uptime u_i and length L_i has
+# rho_i = -ln(1 - u_i) and starts lambda_i = rho_i / L_i a second; you take no DoT e^-rho of the time (rho = sum rho_i);
+# a DoT-taking stretch starts at each start that finds none running, and its first second is "fresh" (every DoT is at
+# least 1 s long: Bleed 5, Ignite 4, Poison 2). Per application of type i, its own time inside a fresh second is
+# e^-rho min(1, L_i) (it opened the stretch) + Lambda e^-rho g(L_i) (it came in during one: Lambda = sum lambda_j,
+# g(L) = integral_0^1 min(L, 1 - u) du = 1/2 for L >= 1), so its fresh share q_i is that / L_i and its factor
+# (1 - less) q_i + (1 + more) (1 - q_i). Alone (Lambda -> 0): the old 1 / L reading; near-constant DoT: (1 + more). Rows:
+# each alone (the old headline), constant. MEDIUM-LOW (the Poisson starts, each source's own reading).
+HEARTSTOPPER_KIND = {"Bleed": "HeartstopperBleed", "Poison": "HeartstopperPoison", "Ignite": "HeartstopperIgnite"}
+
+
+def heartstopper_together(dots: dict[str, tuple[float, float]], less: float, more: float) -> dict[str, float]:
+    """{kind: Heartstopper's mean factor on that DoT} for `dots` {kind: (its uptime on you, its length s)} taken together
+    (the note above); kinds with no uptime are left out."""
+    rho_of = {k: -math.log(1 - min(max(u, 0.0), 0.999)) for k, (u, L) in dots.items() if u > 0 and L > 0}
+    if not rho_of:
+        return {}
+    rho = sum(rho_of.values())
+    starts = sum(r / dots[k][1] for k, r in rho_of.items())
+    idle = math.exp(-rho)
+    out = {}
+    for k in rho_of:
+        length = dots[k][1]
+        g = 0.5 if length >= 1 else length - length * length / 2
+        fresh = min(1.0, (idle * min(1.0, length) + starts * idle * g) / length)
+        out[k] = (1 - less / 100) * fresh + (1 + more / 100) * (1 - fresh)
+    return out
+
+
+def _heart(stats: dict, kind: str, seconds: float) -> float:
+    """The factor read together (HEARTSTOPPER_KIND) where the assumptions set it, else the DoT alone (heartstopper_scale)."""
+    key = HEARTSTOPPER_KIND[kind]
+    return number(stats[key]) if key in stats and number(stats.get(key)) > 0 else heartstopper_scale(stats, seconds)
+
+
 def self_bleed_taken(stats: dict) -> float:
     """Life lost a second to the Bleed and Poison your own items inflict on you (the comments above), after your DoT
     modifiers (and Heartstopper's, heartstopper_scale)."""
@@ -450,9 +488,9 @@ def self_bleed_taken(stats: dict) -> float:
     if bleed <= 0 and poison <= 0:
         return 0.0
     return (bleed * (number(stats.get("PhysicalTakenDotMult")) if "PhysicalTakenDotMult" in stats else 1.0)
-            * heartstopper_scale(stats, boss_hits.BLEED_SECONDS)
+            * _heart(stats, "Bleed", boss_hits.BLEED_SECONDS)
             + poison * (number(stats.get("ChaosTakenDotMult")) if "ChaosTakenDotMult" in stats else 1.0)
-            * heartstopper_scale(stats, boss_hits.POISON_SECONDS))
+            * _heart(stats, "Poison", boss_hits.POISON_SECONDS))
 
 
 # (MECHC37) The boss's Ignites on you (boss_hits.boss_ailments_on_you, every build; plus the extra a "+N% chance to be
@@ -471,7 +509,7 @@ def boss_ignite_taken(stats: dict) -> float:
     if burn <= 0:
         return 0.0
     return (burn * (number(stats.get("FireTakenDotMult")) if "FireTakenDotMult" in stats else 1.0)
-            * heartstopper_scale(stats, boss_hits.IGNITE_SECONDS))  # (MECHD22: Heartstopper)
+            * _heart(stats, "Ignite", boss_hits.IGNITE_SECONDS))  # (MECHD22: Heartstopper; MECHD30: together)
 
 
 # (MECHC35; COV38's sweep, an UNDERCOUNT) Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (PoB

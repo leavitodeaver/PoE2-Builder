@@ -945,7 +945,9 @@ class Build:
             own["DotBypassesEnergyShield"] = 1
         # (MECHD22: the Heartstopper keystone's two lines, objective.heartstopper_scale)
         if (heart := getattr(self, "heartstopper", None)):
-            own["HeartstopperDotLess"], own["HeartstopperDotMore"] = heart
+            own["HeartstopperDotLess"], own["HeartstopperDotMore"] = heart[0], heart[1]
+            for kind, factor in (heart[2] if len(heart) > 2 else {}).items():  # (MECHD30, A66-55: the DoTs together)
+                own[f"Heartstopper{kind}"] = factor
         # (MECHC35: Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield", objective.DOT_HITS_ES)
         if getattr(self, "dot_hits_es", False):
             own["DotCannotBypassEnergyShield"] = 1

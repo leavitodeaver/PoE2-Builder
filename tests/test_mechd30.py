@@ -167,3 +167,35 @@ def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
     assert flasks.bounty_10(fake("Charm Bounty")) == (None, 0.0)  # (not in the 1.0 notes: it stands)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.bounty_10(fake("Bounty I")) == (None, 0.0)
+
+
+def test_heartstopper_reads_your_dots_together():
+    """(AUDIT66 A66-55) one DoT already running means a new one doesn't 'start' your DoT: each DoT's fresh share comes from
+    the starts of all of them (objective.heartstopper_together); alone it is the old 1 / L reading."""
+    import math
+
+    from builder.search import boss_hits, objective
+
+    hs = {objective.HEARTSTOPPER_LESS: 50.0, objective.HEARTSTOPPER_MORE: 50.0}
+    # alone and rare: the old per-DoT reading (5 s Bleed 1.3x)
+    alone = objective.heartstopper_together({"Bleed": (0.001, 5.0)}, 50.0, 50.0)["Bleed"]
+    assert alone == pytest.approx(objective.heartstopper_scale(hs, 5.0), abs=2e-3)
+    # a Bleed 60% of the fight and a boss Ignite 50%: both nearer the constant 1.5x than alone
+    both = objective.heartstopper_together({"Bleed": (0.6, 5.0), "Ignite": (0.5, 4.0)}, 50.0, 50.0)
+    assert 1.3 < both["Bleed"] < 1.5 and 1.25 < both["Ignite"] < 1.5
+    # by hand for the Bleed: rho = -ln 0.4 - ln 0.5, starts = -ln0.4/5 - ln0.5/4
+    rho = -math.log(0.4) - math.log(0.5)
+    starts = -math.log(0.4) / 5 - math.log(0.5) / 4
+    fresh = (math.exp(-rho) * 1 + starts * math.exp(-rho) * 0.5) / 5
+    assert both["Bleed"] == pytest.approx(0.5 * fresh + 1.5 * (1 - fresh))
+    assert objective.heartstopper_together({}, 50.0, 50.0) == {}
+    # the factor reaches the DoT taken; without it, the DoT alone
+    stats = {**hs, objective.SELF_BLEED_PER_SECOND: 100.0}
+    assert objective.self_bleed_taken(stats) == pytest.approx(130.0)
+    stats[objective.HEARTSTOPPER_KIND["Bleed"]] = both["Bleed"]
+    assert objective.self_bleed_taken(stats) == pytest.approx(100.0 * both["Bleed"])
+    # the sources' hidden uptimes are popped from the notes, the largest of a kind kept
+    notes = [{"label": "a", boss_hits.DOT_UPTIME_KEY: ("Ignite", 0.2, 4.0)},
+             {"label": "b", boss_hits.DOT_UPTIME_KEY: ("Ignite", 0.3, 4.0)}, {"label": "c"}]
+    assert boss_hits.pop_dot_uptimes(notes) == {"Ignite": (0.3, 4.0)}
+    assert all(boss_hits.DOT_UPTIME_KEY not in n for n in notes)

@@ -9006,6 +9006,25 @@ class Assumptions:
         else:
             build.commiserate_cut = {}
         build.boss_ignite += on_you["ignite"]
+        # (MECHD30; AUDIT66 A66-55) Heartstopper over the build's own DoTs on you TOGETHER (objective.heartstopper_together):
+        # each source's uptime and length (boss_hits.DOT_UPTIME_KEY), the boss's own Ignites beside your items' extra
+        dots = boss_hits.pop_dot_uptimes(hand_notes)
+        ignite_len = boss_hits._self_seconds(seen, "Ignite", boss_hits.IGNITE_SECONDS)
+        if number(on_you.get("ignited")) > dots.get("Ignite", (0.0, 0.0))[0]:
+            dots["Ignite"] = (number(on_you.get("ignited")), ignite_len)
+        if build.heartstopper:
+            hs_less, hs_more = build.heartstopper[0], build.heartstopper[1]
+            together = objective.heartstopper_together(dots, hs_less, hs_more)
+            build.heartstopper = (hs_less, hs_more, together)
+            row = next((n for n in hand_notes if str(n.get("label", "")).startswith("Heartstopper:")), None)
+            if row is not None and together:
+                words = ", ".join(f"{k} {f:.2f}x (on you {dots[k][0]:.0%} of the fight, {dots[k][1]:g} s)"
+                                  for k, f in together.items())
+                row["value"] = f"together: {words}; rows: each alone {row['value']}; constant {1 + hs_more / 100:.2f}x"
+                row["basis"] += (f"; HEADLINE: your DoTs on you read TOGETHER (AUDIT66 A66-55): one already running means "
+                                 f"a new one doesn't 'start' your DoT, so each DoT's share inside a fresh second comes "
+                                 f"from the starts of all of them (a Poisson process from each one's own uptime, "
+                                 f"objective.heartstopper_together): {words}")
         # (MECHC38, the manager's ruling (i), 18 Nov 02:30) the floors read the boss's Shock IN FULL from 7% of the fight
         # (boss_hits.BOSS_SHOCK_FLOOR_KEY: one more part-time effect, switched to "in full" by the floors' recalculation)
         shock_taken, self.boss_shock_part_time = boss_hits.boss_shock_for_floors(
@@ -16902,7 +16921,9 @@ class Assumptions:
                  "kills, Remnants, charms, events and spending": max(before, 0.0)}
         dot_share = 1.0 if getattr(build, "dot_bypasses_es", False) else share  # (MECHC37: The Black Doubt, all on Life)
         heart = getattr(build, "heartstopper", None)  # (MECHD22: Heartstopper, objective.heartstopper_scale)
-        hit = {**hit, **({objective.HEARTSTOPPER_LESS: heart[0], objective.HEARTSTOPPER_MORE: heart[1]} if heart else {})}
+        hit = {**hit, **({objective.HEARTSTOPPER_LESS: heart[0], objective.HEARTSTOPPER_MORE: heart[1],
+                          **{objective.HEARTSTOPPER_KIND[k]: f for k, f in (heart[2] if len(heart) > 2 else {}).items()}}
+                         if heart else {})}  # (MECHD30: the DoTs together, A66-55)
         costs = (number(hit.get("LifePerSecondCost")) + max(number(hit.get(objective.BUILD_DEGEN)), 0.0) * dot_share
                  + (0.0 if getattr(build, "dot_hits_es", False) and es > 0 else objective.self_bleed_taken(
                      {**hit, objective.SELF_BLEED_PER_SECOND: getattr(build, "self_bleed", 0.0),
