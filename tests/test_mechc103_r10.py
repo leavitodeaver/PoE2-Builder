@@ -795,3 +795,20 @@ def test_recheck_labels_reach_the_output(monkeypatch):
     assert rows and all("RE-CHECK at 1.0" in r["confidence"] for r in rows)
     regen, how = recovery.lifesprig_10(1, 1.0)
     assert regen > 0 and "RE-CHECK at 1.0" in how
+
+
+def test_biting_gale_deflects_the_hits_that_find_an_endurance_charge(monkeypatch):
+    """1.0.0 line 279 (MECH148's routed defence side): the share of landing hits deflected = the share of the item's
+    spends that find a charge (charge_flow consumed / charge_wanted), handed to PoB as MECHC103_DEFLECT_ALL_SHARE;
+    no spending read: 0; 0.5 rules: none."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    texts = ["Deflect all Hits you take while you have Endurance Charges"]
+    mods, rows = recovery.biting_gale_deflect(texts, (0.6, "made 0.6/s"), {"The Biting Gale": 1.2})
+    assert mods[0]["name"] == recovery.DEFLECT_ALL_SHARE and mods[0]["value"] == pytest.approx(50.0)
+    assert "50% of the boss's landing hits" in rows[0]["value"] and "RE-CHECK at 1.0" in rows[0]["confidence"]
+    assert recovery.biting_gale_deflect(texts, (2.0, ""), {"The Biting Gale": 1.2})[0][0]["value"] == pytest.approx(100.0)
+    none_mods, none_rows = recovery.biting_gale_deflect(texts, None, None)
+    assert none_mods == [] and "0 (no flat guess)" in none_rows[0]["basis"]
+    assert recovery.biting_gale_deflect(["+80 to maximum Life"], (0.6, ""), {"x": 1.2}) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.biting_gale_deflect(texts, (0.6, ""), {"x": 1.2}) == ([], [])

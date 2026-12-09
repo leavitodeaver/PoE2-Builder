@@ -8137,6 +8137,11 @@ class Assumptions:
                 consume_all=(getattr(build, "consume_all", None) or {}).get("Endurance"), wanted=wanted,
                 forbidden=set(build.ctx.request.forbid_ledger_entries))
             hand_mods, hand_notes = hand_mods + recent_mods, hand_notes + recent_notes
+        # (MECHC103, R10, 1.0.0 line 279: The Biting Gale's Deflect all Hits; recovery.BITING_GALE_DEFLECT's note) own names
+        gale_mods, gale_notes = recovery_mod.biting_gale_deflect(
+            texts, (getattr(build, "charge_flow", None) or {}).get("Endurance"),
+            (getattr(build, "charge_wanted", None) or {}).get("Endurance"))
+        hand_mods, hand_notes = hand_mods + gale_mods, hand_notes + gale_notes
         if any(conditions_mod.FEAR_ON_CULL.match(t.strip()) for t in texts):
             # (MECHC48) Fear Incarnate / Overwhelming from the adds' Culls (conditions.FEAR_ON_CULL's note)
             from builder.search import bosses

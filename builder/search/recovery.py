@@ -2111,6 +2111,41 @@ def rift_income(income: Income, stats: dict, uses: float, how: str) -> None:
 # change nothing below: a channel never decays, and 5 s between parries already empties the bar at the base rate.
 # Not counted yet (named in the notes): Refutation's blocks during its buff, Raise Shield taps, Runic Reprieve's channel,
 # Hazardous Holdout. Block and Evasion while channelling: assumptions.heavy_stunned_self.
+# (MECHC103, R10, 1.0.0 line 279; MECH148's charge side: conditions.BITING_GALE) The Biting Gale's DEFENCE side: "Deflect
+# all Hits you take while you have Endurance Charges". Each landing boss hit takes a charge (MECH148), so a hit is
+# deflected when it finds one: the share of the item's spends that find a charge, conditions._charges_held's "share of
+# their uses that find a charge" (= build.charge_flow's consumed / build.charge_wanted's sum, the same for every
+# consumer: MEDIUM-LOW, as MECH148's side). PoB gets it as MECHC103_DEFLECT_ALL_SHARE (engine/bridge.lua
+# installBitingGaleDeflect: Deflect chance = share x 100% + the rest x PoB's own). Its "-10% to Amount of Damage Prevented
+# by Deflection" is PoB's (ModParser 370, DeflectEffect). The boss's adds' hits aren't counted (MECH148's note). Text from
+# the notes (RE-CHECK at 1.0). 0.5 rules: none (Kingsguard's 0.5 lines are PoB's).
+BITING_GALE_DEFLECT = re.compile(r"^Deflect all Hits you take while you have Endurance Charges\.?$", re.I)
+DEFLECT_ALL_SHARE = "MECHC103_DEFLECT_ALL_SHARE"
+
+
+def biting_gale_deflect(texts: list[str], flow: tuple | None, wanted: dict | None) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for The Biting Gale's Deflect-all line (the note above); ([], []) under 0.5 or without it."""
+    from builder import rules10
+    from builder.search import models
+
+    if not rules10.on() or not any(BITING_GALE_DEFLECT.match(t.strip()) for t in texts):
+        return [], []
+    spent = sum(_num(u) for u in (wanted or {}).values())
+    consumed = _num((flow or (0.0,))[0])
+    share = min(1.0, consumed / spent) if spent > 0 else 0.0
+    mods = [models.raw_mod(DEFLECT_ALL_SHARE, "BASE", 100 * share, tag="BitingGale10")] if share > 0 else []
+    how = (f"{share:.0%} of the landing hits find an Endurance Charge ({consumed:.2f} of the {spent:.2f} charges a second "
+           f"wanted are there: {(flow or (0, ''))[1]})" if spent > 0 else
+           "no Endurance Charge spending read, so the held share isn't known: 0 (no flat guess)")
+    return mods, [{"label": "The Biting Gale: every Hit Deflected while you hold an Endurance Charge (1.0)*",
+                   "value": f"{share:.0%} of the boss's landing hits Deflected",
+                   "basis": (f"1.0.0 line 279; {how}; each such hit takes a charge (MECH148's side); the rest use PoB's "
+                             "own Deflect chance; 10% less damage prevented by Deflection (PoB's DeflectEffect)"),
+                   "confidence": "MEDIUM-LOW (RE-CHECK at 1.0)",
+                   "play": ("hold Endurance Charges: each deflected hit takes one (without them: your own Deflect chance "
+                            "only)")}]
+
+
 HEAVY_STUN_SCALE_PLAYER = 0.65
 PLAYER_HEAVY_STUN_SECONDS = 3.0
 HEAVY_DECAY_DELAY, HEAVY_DECAY_PER_SECOND = 2.0, 0.5

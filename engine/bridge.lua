@@ -2525,6 +2525,40 @@ local function chainsCurseInc(player, enemyDB)
 	end
 	return nil
 end
+-- (MECHC103, R10, 1.0.0 line 279: The Biting Gale's DEFENCE side; MECH148's conditions.BITING_GALE note) "Deflect all
+-- Hits you take while you have Endurance Charges": PoB 0.5 has no such line, and its Deflect chance comes from Deflection
+-- Rating alone (CalcDefence 1565-1570, capped at data.misc.DeflectionChanceCap 95). The tool hands PoB the share of the
+-- landing hits that find an Endurance Charge held (the item's own spending: conditions._charges_held's "share of their
+-- uses that find a charge") as the player mod MECHC103_DEFLECT_ALL_SHARE (BASE, in %); while calcs.defence runs for
+-- that actor, calcs.deflectChance returns share x 100 + (1 - share) x PoB's own chance, so every Deflection reader
+-- (PoB's EHP, DeflectChance, the tool's boss_taken and its other readers) sees the blend. Its "-10% to Amount of Damage
+-- Prevented by Deflection" is PoB's own (ModParser 370: DeflectEffect BASE).
+bridge.installBitingGaleDeflect = function()
+	if bridge.bitingGaleDeflectInstalled then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local defence, chance = calcs.defence, calcs.deflectChance
+	if not defence or not chance then
+		return
+	end
+	bridge.bitingGaleDeflectInstalled = true
+	calcs.defence = function(env, actor)
+		local share = actor and actor.modDB and actor.modDB:Sum("BASE", nil, "MECHC103_DEFLECT_ALL_SHARE") or 0
+		if share <= 0 then
+			return defence(env, actor)
+		end
+		share = math.min(share, 100) / 100
+		calcs.deflectChance = function(deflection, accuracy)
+			return share * 100 + (1 - share) * chance(deflection, accuracy)
+		end
+		local ok, err = pcall(defence, env, actor)
+		calcs.deflectChance = chance
+		if not ok then
+			error(err, 0)
+		end
+	end
+end
 local function installBossSlow()
 	if bossSlowInstalled then
 		return
@@ -4341,6 +4375,7 @@ local function installDerived()
 	installCorpseExplosionHits()
 	installAttackSetFlags()
 	installBossSlow()
+	bridge.installBitingGaleDeflect()  -- (MECHC103, R10: The Biting Gale's Deflect all Hits)
 	installNoCritReroll()
 	installBaseChanceSwap()
 	installExactDpsMore()  -- (GEM40: our DPS MORE lines exact, PoB's own rounded)
