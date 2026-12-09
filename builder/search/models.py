@@ -2296,7 +2296,10 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
 # is fallen, and the Commands of djinns (MECH-A's), Mirror Breaker, Mad Flight and Death From Above, whose minions this
 # table doesn't map (an undercount), and Sandblast / Ruzhan's Brand (no cooldown: their rate is the presses, not modelled).
 # Whether pressing a Command again while one minion's cooldown runs uses another minion: UNVERIFIED, so one use a
-# cooldown per Command (the lower reading).
+# cooldown per Command (the lower reading). MECHD27 looked: KeywordPopups Command, "use the corresponding Command skill,
+# which will cause ONE of your Minions to carry out the Command"; the player's Command skills carry no cooldown (above)
+# and each minion's own skill does, which leans toward a second press using another minion (a possible UNDERCOUNT for
+# several minions of a kind); the patch archive's Command lines only change cooldowns. Asked RESEARCH102.
 PUPPET_SECONDS = 8.0  # KeywordPopups PuppetMaster: "an independent duration of 8 seconds"
 PUPPET_STACKS = 5  # "Maximum 5 stacks"
 PUPPET_SKILL_SPEED = 3.0  # "Minions have 3% increased Skill Speed" a stack
@@ -7903,6 +7906,12 @@ def seal_echo_share(skill: Skill, stats: dict, main: Skill | None = None, prev: 
 # Permafrost Bolts / Galvanic Shards 0.19-0.32, at a 0.3-0.5 m boss). Close range for a shotgun main is a play the
 # build takes everywhere or nowhere: conditions.natural_distance already stands it at 2 m; conditions._boss_distance
 # (MECH-A's, which sets PoB's enemyDistance) still puts it at 5 m: the one-line hook is routed (GEM72's hand-back).
+# (MECHD27) The fragments that reach the boss land TOGETHER and Merge: KeywordPopups Merging, "[Crossbow] bolts have
+# fragments that can hit the same target at the same time to combine their damage into a single [Hit]". They leave at
+# once at one speed (none of the four sets carries projectile_speed_variation_+% or its decelerating twin: checked, gf.py
+# uses, every user is a monster skill), and the path to a boss within the spread differs by d (1 / cos a - 1), a few cm,
+# so those that reach it arrive together (checked: KeywordPopups Merging; the four stat sets; no second source states
+# a timing window, so the window's size is (UNVERIFIED), its effect on a standing boss nil at these angles).
 SHOTGUN_PLAY = ("Stand point-blank against the boss when you fire, so all of a bolt's fragments land together and Merge "
                 "into one hit")
 
@@ -7938,7 +7947,8 @@ def _shotgun_count(skill: Skill, stats: dict, main: Skill | None) -> tuple[float
         return hits, (f"{count:g} fragments a use, spread round the aim (projectiles_normal_distribution_spread_standard_"
                       f"deviation {sd:g}, read as degrees: MEDIUM-LOW, the unit isn't stated): {hits:.2f} reach a boss "
                       f"{radius:g} m in radius from {metres:g} m ({where}; {100 * share:.0f}%; RESEARCH96 R95-21: "
-                      f"erf(asin(r / d) / (sd sqrt 2))), all assumed to land together and Merge into one hit (LOW). "
+                      f"erf(asin(r / d) / (sd sqrt 2))), those land together and Merge into one hit (KeywordPopups Merging; "
+                      f"one speed, no speed variation in the set). "
                       f"Rows: {rows}; {count * shotgun_spread_share(sd, upper, metres):.2f} at the boss's upper size "
                       f"({upper:g} m); all {count:g} if every fragment lands (the reading before GEM66); "
                       "Without it: x1, PoB's one fragment")
@@ -8001,8 +8011,8 @@ def shotgun_fragments_share(skill: Skill, stats: dict, main: Skill | None = None
     if why:  # (GEM29: Nova's circle, some still land together)
         return 100 * (count - 1), why + f": x{count:g} the hit", SHOTGUN_PLAY + f" (x{count:g} the hit with Nova Projectiles.)"
     return 100 * (count - 1), (f"{count:g} fragments a use, all assumed to land together at point-blank and Merge into "
-                               f"one hit: x{count:g} the hit PoB scores for one (LOW: the share that lands together is "
-                               f"UNVERIFIED). Without it: x1, PoB's one fragment; with it: x{count:g}"), \
+                               f"one hit: x{count:g} the hit PoB scores for one (the ones that reach it arrive together: "
+                               f"KeywordPopups Merging, one speed, no speed variation). Without it: x1, PoB's one fragment; with it: x{count:g}"), \
         SHOTGUN_PLAY + f" (x{count:g} the hit; if they don't Merge, x1)."
 
 
@@ -12547,7 +12557,10 @@ def gem_stat_side_groups(skills: list[Skill], main: Skill | None, any_attack: bo
 # mitigation of the added damage is `phys_taken` (the main hit's own Physical post- / pre-mitigation). The note says "5% of
 # the Physical damage dealt", the keyword "Pre-mitigation Physical Hit damage": the keyword (game files) is read, both
 # written. Counted on the main skill's Attack hits only (other Attack skills' hits: not counted, an undercount,
-# labelled). "Unscaleable": no crit multiplier on it (UNVERIFIED). LOW. Skill Effect Duration on the 5 s: not read (as MECH69).
+# labelled). "Unscaleable": no crit multiplier on it (UNVERIFIED, the lower reading; MECHD27 looked: no KeywordPopup
+# defines unscaleable; the patch archive uses it for values no modifier changes (0.2.0 Northpaw's crit chance, 1.0 line
+# 957 Hammerfall's duration, 1.0 line 564's Impale explosion) and never says whether a Critical Hit's bonus multiplies
+# it; asked RESEARCH102; an UNDERCOUNT on a critting build if it does). LOW. Skill Effect Duration on the 5 s: not read (as MECH69).
 RIVEN_SKILL = "High Velocity Rounds"
 RIVEN_STAT = "exploit_debuff_attack_damage_to_convert_to_magnitude_%"
 RIVEN_PERCENT = 5.0  # (its HighVelocityRoundsArmourBroken statset; the keyword's 5%)
@@ -12836,7 +12849,7 @@ def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None,
 # conditions.DAZE_SECONDS, so the boss is un-Dazed for max(0, window - DAZE_SECONDS) of each window and the Dazed share
 # is overstated by s x that / window (an OVERCOUNT of the "against Dazed" lines and the 50% Stun Buildup share by that
 # much, labelled; the Daze's own duration modifiers aren't read here, the 8 s base).
-# "Unscaleable": no crit multiplier on it (UNVERIFIED, as Riven Armour's). Not wired: no number moves.
+# "Unscaleable": no crit multiplier on it (UNVERIFIED, as Riven Armour's: the same open question). Not wired: no number moves.
 STANCE_SKILL = "Vaulting Impact"
 STANCE_PERCENT = 10.0  # (VaultingImpactDazedPlayer; KeywordPopups BrokenStance)
 STANCE_PERCENT_10 = 20.0  # (R10 MECH146, 1.0.0 line 1036, UNDER: "Broken Stance now stores 20% of the hit's physical damage")
@@ -14343,6 +14356,11 @@ def reaver_rage_area(hits: float, inc: float, effect: float, life: float, cap: f
     return area, (rage_area / life if life > 0 else 0.0)
 
 
+# (MECHD27) The minion's 30 maximum Rage: KeywordPopups Rage "By default, you have 30 maximum Rage"; PoB gives every
+# minion the same base (CalcSetup.initModDB line 42 MaximumRage = gameConstants BaseMaximumRage, run on minion.modDB at
+# CalcPerform 1059); the only other maximum_rage sources for minions are the passives minion_attack3 / 4 ("Maximum
+# Rage", PassiveSkills 4963 / 4964), not read here (an UNDERCOUNT where a build takes them). (checked: gf.py uses
+# maximum_rage over every table; PoB src; no Reaver set carries a Rage cap stat.)
 def reaver_enrage_cycle(hits: float, inc: float, effect: float = 1.0, life: float | None = None,
                         resummon: float = ENRAGE_RESUMMON, cap: float = RAGE_MAXIMUM, step: float = 0.01
                         ) -> tuple[float, float]:
@@ -14382,7 +14400,7 @@ def reaver_enrage_model(hits: float, inc: float, quality: float, group: int | No
     head, rage = reaver_enrage_cycle(hits, inc, effect)
     lin, _ = reaver_enrage_cycle(hits, inc, effect, life_lin)
     rage_words = (f"enraged, a Reaver gains {ENRAGE_RAGE_ON_HIT:g} Rage a hit (one gain per {RAGE_HIT_GAP:g} s, "
-                  f"{RAGE_MAXIMUM:g} max: UNVERIFIED for a minion) at {hits:.2f} hits a second ({inc:.0%} increased "
+                  f"{RAGE_MAXIMUM:g} max, the default for a minion too as PoB's own minions take it) at {hits:.2f} hits a second ({inc:.0%} increased "
                   f"attack speed read from PoB's rate), each Rage 1% more Attack damage and {ENRAGE_SPEED_PER_RAGE:g}% "
                   f"increased attack speed (x{effect:.2f} Rage effect from quality)")
     label = "Skeletal Reavers' Enrage: Rage against a timed death*"
@@ -21115,8 +21133,8 @@ def ancestral_spirits_model(types: list[dict], main: Skill | None,
 #     that range; MECHB24, replacing MECHB20's one-wolf LOW reading, an UNDERCOUNT), with "1 wolf / all 7" rows;
 #     a spirit wolf's hit taken as the Azmerian Wolf's own hit with the hunt chosen (its stats: UNVERIFIED);
 #   - one use per cooldown (a press under the button cap; the search's press rules don't see it yet: SEARCH's);
-#   - charged: the main skill's time for the Command's 1 s cast (whether a Command stops your skill is UNVERIFIED: the
-#     safe side), and the wolf's own attacks for its 4 s howl where the score counts the wolf (the howl's speed scaling,
+#   - charged: the main skill's time for the Command's 1 s cast (a Command stops your skill: MECHD24's check below,
+#     MEDIUM), and the wolf's own attacks for its 4 s howl where the score counts the wolf (the howl's speed scaling,
 #     "uses animation length", UNVERIFIED). A net loss: not pressed, 0.
 ETERNAL_HUNT = "GreatHuntPackleaderMinion"
 AZMERIAN_WOLF = "Azmerian Wolf"
@@ -21148,14 +21166,14 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float) -> tuple[
              f"1000% of base) per use (of the {ETERNAL_HUNT_WOLVES} summoned: the user's play experience, 14 Nov, \"you could "
              "safely assume 5 or 6 will hit a single target\"; the low end), "
              f"one use every {every:.3g} s (its cooldown: a press under the button cap), less {lost:,.1f} DPS for the "
-             f"Command's {COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS; whether a Command stops your skill is "
-             f"UNVERIFIED) and the wolf's {ETERNAL_HUNT_HOWL:g} s howl ({wolf_dps:,.0f} wolf DPS where the score counts it): "
+             f"Command's {COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS; a Command takes your own action time: its CastTime and "
+             f"Animation, MEDIUM) and the wolf's {ETERNAL_HUNT_HOWL:g} s howl ({wolf_dps:,.0f} wolf DPS where the score counts it): "
              f"{five:,.1f} DPS. With 1 wolf: {one:,.1f} DPS; with all {ETERNAL_HUNT_WOLVES}: {seven:,.1f} DPS. A spirit "
              "wolf's hit taken as the Azmerian Wolf's own (UNVERIFIED)")
     if five <= 0:
         basis += f"; a net loss with {ETERNAL_HUNT_HITTING} wolves, so not pressed (0)"
     note = {"label": "Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)", "value": round(dps, 1),
-            "basis": basis, "confidence": "LOW",  # (the wolf count is the user's; the spirit wolf's hit and the Command's stop stay UNVERIFIED)
+            "basis": basis, "confidence": "LOW",  # (the wolf count is the user's; the spirit wolf's hit stays UNVERIFIED: GAPackleaderGreatHuntDash carries only maim_on_hit_% 100 and the area / animation flags, no damage-source stat, checked MECHD27; the Command's stop: MECHD24, MEDIUM)
             "play": (f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s): with it +{dps:,.1f} DPS "
                      f"({ETERNAL_HUNT_HITTING} wolves hitting the boss), +{max(one, 0.0):,.1f} DPS with 1 wolf, "
                      f"+{max(seven, 0.0):,.1f} DPS with all {ETERNAL_HUNT_WOLVES}; without it +0.")}
@@ -21879,7 +21897,9 @@ EMPOWERMENT_MORE = re.compile(r"spells for which this sacrifice was fully made d
 # landed hits past the recharge delay (the sacrifice doesn't interrupt it), less the ES those hits take (an average
 # landed hit, boss_hits.type_taken, at most the pool). Handed to PoB as "N% more Spell Damage" at 30% x the share.
 # Not counted (labelled): other spells' casts (theirs spend ES too: an overcount of the share where other spells are
-# cast, and their own bonus an undercount), triggered spells (whether a trigger is "Cast" here: UNVERIFIED, left out),
+# cast, and their own bonus an undercount), triggered spells (left out: KeywordPopups Trigger, "A Triggered Skill occurs immediately, without an attack or cast
+# time ... Triggering a Skill does not count as using it", so a trigger is no Cast; checked MECHD27: no KeywordPopup
+# defines Cast, the same ruling MECHD25 applied to Rising Tempest, MEDIUM),
 # and the ES the sacrifice keeps off your defences (the floors read PoB's full pool: an OVERCOUNT of defence, MECH-C's).
 def eldritch_empowerment_model(texts: list[str], stats: dict, main: Skill | None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): the main Spell's 30% more damage at the share of its casts the build's ES pays for."""
@@ -21911,7 +21931,8 @@ def eldritch_empowerment_model(texts: list[str], stats: dict, main: Skill | None
     basis = (f"{casts:.2f} casts/s x {cost:g}% of {pool:,.0f} ES = {spent:,.0f} ES/s spent; back {back:,.0f}/s "
              f"({regen:,.0f} regenerated + {recharging:,.0f} recharge between the boss's landed hits, {hits:.2f}/s past "
              f"the {delay:g} s delay, - {taken:,.0f} the hits take): {share:.0%} of casts fully made, so {value:.1f}% more "
-             "Spell damage. Not counted: other spells' casts, triggered spells (UNVERIFIED), the ES kept off your defences")
+             "Spell damage. Not counted: other spells' casts, triggered spells (no Cast: KeywordPopups Trigger), the ES kept off your "
+             "defences")
     note = {"label": label, "value": round(value, 2), "basis": basis, "confidence": "MEDIUM"}
     return ([line("1% more Spell Damage", value)] if value > 0 else []), [note]
 
@@ -41862,7 +41883,11 @@ def ward_share_input(use: WardUse, others: float, income: float, share: float) -
 # expires". PoB scores the set as one hit per cast (ShowAverage, at the cast rate) whether or not the boss is Ignited. The
 # model (MEDIUM-LOW): 2 hits a second while the boss carries an Ignite, at the share of the fight it does from every Full
 # DPS group's Ignites (each group's PoB Ignite stack potential at its use rate, 1 - e^-potential, combined as
-# independent); 0 with no Ignite source. One ice at a time (whether a second cast's ice latches too: UNVERIFIED). Left
+# independent); 0 with no Ignite source. One ice at a time (whether a second cast's ice latches too: UNVERIFIED; MECHD27
+# looked: FrostflameNovaColdHitPlayer's set carries no limit, maximum or "already has" stat (only the Freeze multiplier
+# and display stats), KeywordPopups defines no Volatile Ice, and the patch archive's Frostflame lines say nothing; 1.0
+# line 224's Blue Flame Bracers ice is "inflicted" on an Ignited enemy, which reads as one debuff, a lean to one at a
+# time only. Asked RESEARCH102; a possible UNDERCOUNT if each cast's ice hits on its own). Left
 # out: the refreshed Ignite's longer uptime and the Ignites it blocks (MECH-A's Ignite model), its Freeze buildup bonus.
 FROSTFLAME = "Frostflame Nova"
 FROSTFLAME_HITS = 2.0  # "every 0.5 seconds"
@@ -42755,6 +42780,9 @@ def entry_cut_scale(entries: list[dict], name: str, removed: float) -> float:
 # Charge every 1.5 seconds to continue Channelling", a sustained channel): kept at PoB's one projectile an attack time,
 # its one wind-up a channel not taken off (UNVERIFIED both ways; row: a group of N every attack time, xN); its share of
 # the time is GEM17's gated_set_model share (oil_barrage_share), and the factor here weighs the two by it.
+# (MECHD27 looked at all three UNVERIFIED readings: KeywordPopups defines no barrage timing (Channelling: "held down to
+# gain power or continue using the Skill"); OilBarragePlayer's set has no per-projectile interval stat; the patch archive
+# changes costs and damage only (0.5.0 line 480, 1.0 lines 681 / 996 / 1688). All three stay open; asked RESEARCH102.)
 OIL_BARRAGE = "Oil Barrage"
 OIL_VOLLEY_ENTRY = "model-mechb46-oil-barrage-volley"
 OIL_WINDUP = 3.5  # channel_start_duration_as_%_of_attack_time 350
