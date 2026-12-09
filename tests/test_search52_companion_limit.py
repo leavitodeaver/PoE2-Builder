@@ -57,6 +57,12 @@ def test_a_dropped_companion_copy_leaves_the_kept_one_its_damage(engines, monkey
         search.settle()
 
     monkeypatch.setattr(gate4, "_score_finished", one_settle)
+    # (BEAST13, TRAIN 172: since choose_monsters shortlists within the Spirit room (beast-r10 8cd46f70e), BEAST6's re-pick of
+    # the second Diretusk Boar (two of one species: illegal, R84-7) finds an affordable species, so no same-type copy is
+    # left to drop (POE2T17218 fails / 17219 passes with only that change undone). This test is about the drop's scope:
+    # no candidate is offered, so the import's duplicate stays and is dropped, as before)
+    from builder.search import models as search_models
+    monkeypatch.setattr(search_models, "monster_candidates", lambda kind, natural_order=False, catalog=None: [])
     gate4.fair_reference(fair_engine, xml, request)
     search = seen["search"]
     zeroing = [m for m in search.assumptions.mods
