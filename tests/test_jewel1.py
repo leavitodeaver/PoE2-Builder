@@ -592,6 +592,7 @@ def test_the_very_large_radius_craft_makes_a_whole_time_lost_rare(search, monkey
     from builder.search.rares import rare_text
 
     jewels, build = search.jewels, search.build
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 TREE1: the 0.5 route; 1.0.0 line 1521 closes it in 1.0: test_tree1)
     monkeypatch.setattr(module, "RADIUS_JEWEL", True)
     monkeypatch.setitem(search.ctx.payload, "ancient_emotion_prices",
                         {module.ANCIENT_MELANCHOLY: 0.2, module.ANCIENT_CONTEMPT: 0.3})
@@ -758,6 +759,7 @@ def test_the_radius_resistance_craft_makes_a_whole_time_lost_rare_pob_reads(sear
 
     jewels, build, engine = search.jewels, search.build, search.build.engine
     assert not module.RESIST_JEWEL  # (OFF until gated)
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 TREE1: the 0.5 route; 1.0.0 line 1521 closes it in 1.0: test_tree1)
     monkeypatch.setattr(module, "RESIST_JEWEL", True)
     monkeypatch.setitem(search.ctx.payload, "ancient_emotion_prices",
                         {module.ANCIENT_FEROCITY: 0.25, module.ANCIENT_CONTEMPT: 12.7})

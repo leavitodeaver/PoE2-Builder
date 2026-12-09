@@ -40,7 +40,7 @@ import re
 import time
 from collections.abc import Callable
 
-from builder import clock
+from builder import clock, rules10
 from builder.data import rare_prices, unique_versions
 from builder.search import anoints, desecrated
 from builder.search.context import ItemOption
@@ -236,6 +236,23 @@ RADIUS_TRIES = 2.0  # (LOW) the lone emotion keeps the chosen mods about half th
 # frees gear affixes from resistances. OFF until gated
 RESIST_SHAPES = ({"Prefix": 3, "Suffix": 1}, {"Prefix": 2, "Suffix": 1})
 ANCIENT_FEROCITY = "Ancient Potent Liquid Ferocity"
+
+
+def contempt_route_shapes(shapes: tuple[dict[str, int], ...]) -> tuple[dict[str, int], ...]:
+    """(R10 TREE1; 1.0.0 line 1521, an OVERCOUNT fix) The Time-Lost shapes a route can still make. In 1.0 the "+1 Prefix /
+    Suffix Modifier(s) Allowed" lines Ancient Potent Liquid Contempt grants are Fractured: "locked onto the item
+    permanently. It cannot be removed or altered" (KeywordPopups Fracture, 0.5 data). The 4-mod + craft shapes (a side at 3:
+    RADIUS_SHAPES[0], RESIST_SHAPES[0]) need that line gone (removed by a Chaos Orb + Erasure Omen, then the Ancient
+    emotion's craft); it now stays and holds its own slot on the other side (CraftedJewelAdditionalSuffixAllowed is a
+    PREFIX, ...PrefixAllowed a SUFFIX, game Mods GenerationType; a jewel side holds 2: JEWEL_LIMIT), so the craft has no
+    room beside 1 natural mod there and 3 on the boosted side, in any reading of the one-crafted-mod rule. (checked: Stats
+    local_maximum_{prefixes,suffixes}_allowed_+ and their hidden twins: on jewels only these two crafts (the rest are amulet
+    / ring implicits), so no other route to a third jewel prefix / suffix in 0.5 data; 1.0.0.md grep Contempt / Prefix
+    Modifier / Fractur: lines 1393-1395, 1521, 1551 only; a Desecrated line over the limit (AUDIT38 F9 (b)) is the Cranium
+    trial's, not offered on these shapes.) The emotion-alone shapes (a side at 2) stay. 0.5 rules: every shape."""
+    if not rules10.on():
+        return shapes
+    return tuple(limits for limits in shapes if max(limits.values()) < 3)
 RESIST_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_RES", "0") == "1"
 JEWEL_CATALYST = os.environ.get("POE2_SEARCH_JEWEL_CATALYST", "0") == "1"  # (JEWEL3) OFF until gated
 RADIUS_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_CRAFT", "0") == "1"  # (JEWEL3) the Very Large radius shapes; OFF until gated
@@ -748,10 +765,10 @@ class Jewels:
                     other = next(k for k in JEWEL_LIMIT if k != kind)
                     shapes.append(({kind: 3, other: 1}, [crafted[0]] + ([forced] if forced else []), (kind, crafted[1])))
             radius = self.radius_affix() if base_name in RADIUS_BASES and RADIUS_JEWEL else None
-            for limits in RADIUS_SHAPES if radius is not None else ():
+            for limits in contempt_route_shapes(RADIUS_SHAPES) if radius is not None else ():
                 shapes.append((limits, [radius] + ([forced] if forced else []), "radius"))
             resist = self.resist_affix(base_name) if base_name in RADIUS_BASES and RESIST_JEWEL else None
-            for limits in RESIST_SHAPES if resist is not None else ():
+            for limits in contempt_route_shapes(RESIST_SHAPES) if resist is not None else ():
                 shapes.append((limits, [resist] + ([forced] if forced else []), "resist"))
             for limits, fixed, boost in shapes:
                 shortlist = [a for kind in limits for a in [x for x in ranked if x.type == kind][:SCREEN_KEEP]]
@@ -849,6 +866,8 @@ class Jewels:
         level = self.pools.item_level
         emotion, third = (ANCIENT_MELANCHOLY, "Suffix") if craft == "radius" else (ANCIENT_FEROCITY, "Prefix")
         line = next((" / ".join(a.lines) for a in chosen if a.crafted), "")
+        if limits not in contempt_route_shapes((limits,)):
+            return None  # (R10 TREE1, 1.0.0 line 1521: no 1.0 route makes this shape)
         if self.ctx.ssf:
             price, route = None, f"the {emotion} craft (SSF: unpriced)"
         elif emotion not in prices or (limits[third] == 3 and ANCIENT_CONTEMPT not in prices):
