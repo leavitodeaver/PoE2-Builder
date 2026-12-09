@@ -19,7 +19,7 @@ def test_explosive_demise_charges_your_main_skill_the_commands_own_cast():
 
 def test_ruzhan_recent_keeps_its_headline_and_names_the_naming_evidence():
     head, uses, how = models.ruzhan_recent(2.0)
-    assert head == 1.0 and uses == 8.0 and "naming leans to it" in how
+    assert head == 1.0 and uses == 8.0 and "R101-97" in how  # (MECHD26: RESEARCH101 settled it per distinct skill)
 
 
 def test_ancestral_bond_still_consumes_the_charges_the_build_makes():

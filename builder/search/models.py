@@ -25990,18 +25990,33 @@ def djinn_use_seconds(command: DjinnCommand, hits: dict) -> float:
 # you've Warcried Recently", num_warcries_used_recently, number_of_skills_used_recently); Ruzhan's text and trackers
 # (number_of_damaging_skills_my_parent_has_used_recently, track_number_of_damaging_skills_used_recently_for_minions)
 # carry no "different", and no Stats id caps them. Second source: none reached (poe2db has no Ruzhan page; reddit
-# refuses fetches, 9 Dec). The manager 05:30: the headline stays one skill; RESEARCH101 (xxx) asks; swap only on its yes. On Ruzhan's Commands only (the ones scored here); PoB's own Ruzhan minion hits aren't scaled (an undercount).
+# refuses fetches, 9 Dec). The manager 05:30: the headline stays one skill; RESEARCH101 (xxx) asks; swap only on its yes.
+# (MECHD26; RESEARCH101 R101-97, MEDIUM, research/ruzhan-per-damaging-skill-r101.md) SETTLED the other way: per DISTINCT
+# damaging skill (every translation of the per-use support line counts times, 回数 / 횟수 / 每次; every translation of
+# Ruzhan's counts skills, スキルごと / 스킬 하나당 / 每个伤害技能 / TC 一種 "kind"), so the headline's reading stands and the
+# each-use row is the OVER side. NEW: the build's other damaging skills count too (were a floor, not added): each
+# pressed damaging group beside the main one at its use rate (conditions.skill_use_rate: cooldown, duration, the chosen
+# rate, else 0), min(1, 4 s x its rate) each (Assumptions' djinn_commands; triggered groups don't count: KeywordPopups
+# Trigger "does not count as using it"; the djinn Commands themselves not counted, LOW). On Ruzhan's Commands only (the ones scored here); PoB's own Ruzhan minion hits aren't scaled (an undercount).
 RUZHAN_RECENT_MORE, RECENTLY_SECONDS = 10.0, 4.0
 
 
-def ruzhan_recent(main_speed: float) -> tuple[float, float, str]:
-    """(damaging skills counted Recently: the headline, the each-use row, how) for Ruzhan's bonus (above)."""
-    if main_speed <= 0:
-        return 0.0, 0.0, "no damaging main skill used: 0"
-    head, uses = min(1.0, RECENTLY_SECONDS * main_speed), RECENTLY_SECONDS * main_speed
-    return head, uses, (f"the main skill at {main_speed:.3g} uses a second: {head:.2g} different damaging skill(s) used "
-                        f"in the last {RECENTLY_SECONDS:g} s (headline; side skills not added); counting each use: "
-                        f"{uses:.3g} (a row: the game files' naming leans to it, no second source; no cap stated; RESEARCH101 (xxx) asks: swapped only if it confirms)")
+def ruzhan_recent(main_speed: float, side: dict[str, float] | None = None) -> tuple[float, float, str]:
+    """(damaging skills counted Recently: the headline, the each-use row, how) for Ruzhan's bonus (above). `side`:
+    {other damaging skill: its uses a second} (MECHD26)."""
+    side = {n: r for n, r in (side or {}).items() if r > 0}
+    if main_speed <= 0 and not side:
+        return 0.0, 0.0, "no damaging skill used: 0"
+    main = min(1.0, RECENTLY_SECONDS * main_speed) if main_speed > 0 else 0.0
+    others = {n: min(1.0, RECENTLY_SECONDS * r) for n, r in side.items()}
+    head = main + sum(others.values())
+    uses = RECENTLY_SECONDS * (max(main_speed, 0.0) + sum(side.values()))
+    parts = ", ".join(f"{n} {c:.2g}" for n, c in sorted(others.items()))
+    return head, uses, (f"the main skill at {main_speed:.3g} uses a second ({main:.2g})"
+                        + (f" and the other damaging skills ({parts})" if parts else "")
+                        + f": {head:.2g} different damaging skills used in the last {RECENTLY_SECONDS:g} s (headline: "
+                        f"per distinct skill, RESEARCH101 R101-97, MEDIUM); counting each use: {uses:.3g} (a row, the "
+                        "OVER side; no cap stated)")
 
 
 def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: float, chilled: float = 0.0,

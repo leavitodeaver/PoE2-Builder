@@ -4168,8 +4168,27 @@ def djinn_commands(build: Build, main: models.Skill | None) -> tuple[float, list
     boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
     radius = bosses.hit_radius({"_boss": boss})  # (MECH84: Brutality's blades on the boss, RESEARCH29 R29-3)
     speed = 0.0 if minion_main else models.number((build.call("stats", fields=["Speed"]) or {}).get("Speed"))
+    # (MECHD26, R101-97: per distinct damaging skill, so the build's other pressed damaging skills count too)
+    side_rates: dict[str, float] = {}
+    if models.DJINNS["Ruzhan"] in where:
+        main_group = build.call("groups").get("mainSocketGroup")
+        choices = models.press_choices(build)
+        side_groups = {}
+        for group in build.groups():
+            if group.get("enabled") is False or group["index"] == main_group or group["index"] in {
+                    i for i, _ in where.values()}:
+                continue
+            first = next(iter(group.get("skills") or []), None)
+            if (first is None or not pressed_group(group, build.ctx.gems, getattr(build.ctx, "all_gems", None))
+                    or not set(skill_types_of(build.ctx, first["name"])) & {"Damage", "Attack", "DamageOverTime"}):
+                continue  # (a meta / totem / triggered group isn't a use of yours: KeywordPopups Trigger)
+            side_groups[group["index"]] = first["name"]
+        if side_groups:
+            for r in build.call("useRates", indices=sorted(side_groups))["rates"]:
+                if r.get("index") in side_groups:
+                    side_rates[side_groups[r["index"]]] = conditions_mod.skill_use_rate(r, choices)[0]
     dps, mods, notes, presses = models.djinn_commands_model(rows, player, chilled, radius,
-                                                            models.ruzhan_recent(speed),  # (RAMP13)
+                                                            models.ruzhan_recent(speed, side_rates),  # (RAMP13)
                                                             boss={"_boss": boss})  # (MECH142, A62-2: Ruzhan's stay)
     fit = models.time_fit(mods, time_scales(build))  # (TIME2: held to the ledger's share, its presses with it)
     dps, mods, notes = models.fit_added(dps, mods, notes, time_scales(build))

@@ -76,3 +76,15 @@ def test_grim_feast_revives_no_minion_above_its_stored_life_cap():
     capped, how = models.grim_feast_revives(skills, 1.0, (10643.0, {1: 4000.0, 2: 50000.0}, 35), reviving)
     assert capped == __import__("pytest").approx(0.35 * 6 / 8) and "Bone Construct (50,000 Life)" in how
     assert models.grim_feast_revives(skills, 1.0, (10643.0, {}, None), reviving)[0] == plain  # (no Life read: as before)
+
+
+def test_ruzhan_counts_each_distinct_damaging_skill_used_recently():
+    """RESEARCH101 R101-97 (MEDIUM): Ruzhan's "for each damaging Skill you've used Recently" counts distinct skills, so
+    the build's other pressed damaging skills add to the main one's (each min(1, 4 s x its rate)); each use is the row."""
+    from builder.search import models
+
+    head, uses, how = models.ruzhan_recent(2.0, {"Flame Wall": 0.125, "Comet": 1.0})
+    assert head == __import__("pytest").approx(1.0 + 0.5 + 1.0) and uses == __import__("pytest").approx(4 * 3.125)
+    assert "Flame Wall 0.5" in how and "R101-97" in how
+    assert models.ruzhan_recent(0.0, {"Comet": 1.0})[0] == 1.0  # (a minion main: its side skills still count)
+    assert models.ruzhan_recent(0.0, {})[0] == 0.0
