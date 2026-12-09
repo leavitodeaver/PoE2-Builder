@@ -17962,12 +17962,34 @@ def profane_decay_model(parts: list[dict]) -> tuple[float, list[dict]]:
         "play": (f"Keep the Decaying Hex curse on the boss: recast it by hand before Profane Decay's "
                  f"{PROFANE_DECAY_SECONDS:g} s run out (not through Blasphemy: no Decay there). With it: {best:,.1f} DPS; "
                  f"without a curse landing: 0.")}]
+    if rules10.on():  # (R10 MECHBB2, 1.0.0 line 1226: no damage of its own under 1.0; comment above profane_decay_1_0)
+        return profane_decay_1_0(best, counted, notes[0])
     if len(parts) > 1 and total > best + 1e-9:
         notes.append({"label": "Profane Decay if each curse's Decay stacks (not counted)", "value": f"{total:,.1f} DPS",
                       "confidence": "LOW", "entry": PROFANE_DECAY_ENTRY,
                       "basis": (f"the upper reading: every supported curse's Decay at once, {total:,.1f} instead of "
                                 f"{best:,.1f} (RESEARCH35 R35-19: one Decay, MEDIUM)")})
     return best - counted, notes + extra
+
+
+# 1.0 (R10 MECHBB2; 1.0.0 line 1226, an OVERCOUNT before: "Decaying Hex: Profane Decay now instead applies a
+# non-damaging Debuff that inflicts Decay over Time (previously dealt Chaos Damage over Time)"; line 545: "Decay is a
+# Debuff applied by certain Chaos skills ... which can then be removed by skills that interact with Decay such as Soul
+# Extraction"): Profane Decay deals no damage of its own, so 0 is added and PoB's own Full DPS count of its 0.5 DoT is
+# taken off. The Decay it inflicts (its 0.5 DoT a second read as the Decay a second: UNVERIFIED, the notes give no
+# number) is named in the note for whatever consumes Decay (Soul Extraction, Soul Rend, Herald of Chayula: the new Decay
+# mechanic's own lane, not modelled here: an UNDERCOUNT for a build that consumes it).
+def profane_decay_1_0(best: float, counted: float, note: dict) -> tuple[float, list[dict]]:
+    """1.0's Profane Decay (see above): (added DPS: PoB's counted DoT off, notes)."""
+    return -counted, [{
+        "label": "Decaying Hex: Profane Decay deals no damage in 1.0*", "value": "0 DPS" + (
+            f" ({-counted:+,.1f}: PoB's 0.5 DoT off)" if counted > 0 else ""),
+        "confidence": "HIGH", "entry": note.get("entry"),
+        "basis": ("1.0.0 line 1226: Profane Decay now applies a non-damaging Debuff that inflicts Decay over Time "
+                  "(previously Chaos Damage over Time); Decay is removed by Decay skills for their damage (line 545), "
+                  f"not modelled here. The Decay it inflicts, read from its 0.5 DoT: ~{best:,.1f} a second "
+                  "(UNVERIFIED). Before (0.5): " + note.get("basis", "")),
+        "play": "Decaying Hex's Profane Decay only feeds Decay to skills that consume it (Soul Extraction, ...)."}]
 
 
 # Twisted Pact (GEM25; an UNDERCOUNT out of Full DPS, an UNDERCOUNT of its stacks in it). Paquate's Pact

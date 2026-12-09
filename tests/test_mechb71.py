@@ -18,10 +18,11 @@ def _sniper(own: float):
     return models.sniper_gas_arrow_model(impact, cloud, {}, 0, "", False, 0, 0, 0, own)
 
 
-def test_sniper_cloud_shared_is_the_headline_the_separate_sum_a_row():
+def test_sniper_cloud_shared_is_the_headline_the_separate_sum_a_row(monkeypatch):
     """R68-10 (the manager's ruling): with your own Poison on the boss, the cloud's Poison SHARES the slot (headline):
     your own 150 beats the cloud's 100, so the hit alone (100); against your own 40 it adds 60 (160); the separate sum
     (200) a row. Without your own Poison: 200 as before."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB2: pins 0.5's 6 s cooldown; 1.0's 4 s: test_r10_mechbb1.py)
     dps, _, notes = _sniper(150.0)
     assert abs(dps - 100.0) < 1e-6
     assert "SHARED" in notes[0]["basis"] and "200.0 DPS" in notes[0]["basis"].split("SHARED")[1]

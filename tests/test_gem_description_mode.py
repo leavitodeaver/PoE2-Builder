@@ -1478,8 +1478,9 @@ def test_accelerated_growth_explodes_each_overgrown_plant_of_the_supported_skill
     assert share == pytest.approx(0.2)
 
 
-def test_profane_decay_is_up_while_its_curse_lands_and_less_what_pob_counts():
+def test_profane_decay_is_up_while_its_curse_lands_and_less_what_pob_counts(monkeypatch):
     """GEM25: one Decay at PoB's DoT x min(1, landings x duration); PoB's always-up figure in Full DPS taken off."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB2: pins 0.5's rule; 1.0's in tests/test_r10_mechbb2.py)
     use = models.CurseUse("Despair", 1.0, "cast by hand", True, 7.4)
     landings, _ = models.curse_landings(use, 0.7, None)
     assert landings == pytest.approx(1 / 7.4)

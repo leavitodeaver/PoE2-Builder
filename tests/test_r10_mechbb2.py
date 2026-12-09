@@ -267,3 +267,20 @@ def test_980_the_model_weights_the_detonations_by_their_damage(rules10):
 
 def test_980_the_05_path(rules05):
     assert not models.hexblast_play(_curse(by_hand=False), 0.0)[2]
+
+
+# ---- 1.0.0 line 1226: Profane Decay deals no damage (it inflicts Decay) ----
+
+def _decay_parts(in_full=True):
+    return [{"curse": "Despair", "dot": 300.0, "seconds": 8.0, "landings": 0.2, "how": "x", "in_full": in_full}]
+
+
+def test_1226_profane_decay_adds_nothing_and_takes_pobs_count_off(rules10):
+    added, notes = models.profane_decay_model(_decay_parts())
+    assert added == pytest.approx(-300.0) and "no damage" in notes[0]["label"] and "1226" in notes[0]["basis"]
+    assert models.profane_decay_model(_decay_parts(in_full=False))[0] == 0.0
+
+
+def test_1226_the_05_path(rules05):
+    added, _ = models.profane_decay_model(_decay_parts(in_full=False))
+    assert added == pytest.approx(300.0)
