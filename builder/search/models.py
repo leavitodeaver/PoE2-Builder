@@ -11878,6 +11878,11 @@ def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None,
 # "Unscaleable": no crit multiplier on it (UNVERIFIED, as Riven Armour's). Not wired: no number moves.
 STANCE_SKILL = "Vaulting Impact"
 STANCE_PERCENT = 10.0  # (VaultingImpactDazedPlayer; KeywordPopups BrokenStance)
+STANCE_PERCENT_10 = 20.0  # (R10 MECH146, 1.0.0 line 1036, UNDER: "Broken Stance now stores 20% of the hit's physical damage")
+
+
+def stance_percent() -> float:
+    return STANCE_PERCENT_10 if rules10.on() else STANCE_PERCENT
 STANCE_SECONDS = 60.0  # (base_skill_effect_duration 60000)
 STANCE_HITS = 10  # (broken_stance_hit_limit; quality raises it)
 STANCE_DAZE_SECONDS = 8.0  # (conditions.DAZE_SECONDS, KeywordPopups Daze: kept here so models needn't import conditions)
@@ -11919,7 +11924,8 @@ def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits:
     boss is Dazed by the build's other sources (build.dazed_up); `hits`: the build's hits a second on the boss that
     gain the magnitude (the main skill's); `phys_taken`: the boss's x on Physical hit damage."""
     label, conf = "Broken Stance (Vaulting Impact)*", "LOW"
-    magnitude = STANCE_PERCENT / 100 * max(vault_hit, 0.0)
+    percent = stance_percent()
+    magnitude = percent / 100 * max(vault_hit, 0.0)
     dazed = min(1.0, max(0.0, dazed))
     if magnitude <= 0 or vault_hits <= 0 or dazed <= 0 or hits <= 0:
         why = ("the boss is never Dazed by the build's other skills (the player's Vaulting Impact cannot Daze)"
@@ -11928,7 +11934,7 @@ def broken_stance_model(vault_hit: float, vault_hits: float, dazed: float, hits:
                       "confidence": conf}]
     up, over, gained, window, cycle = broken_stance_window(vault_hits, dazed, hits, limit)
     dps = magnitude * gained / cycle * max(phys_taken, 0.0)
-    basis = (f"{STANCE_PERCENT:g}% of {STANCE_SKILL}'s pre-mitigation Physical hit ({vault_hit:,.0f}) = {magnitude:,.0f} "
+    basis = (f"{percent:g}% of {STANCE_SKILL}'s pre-mitigation Physical hit ({vault_hit:,.0f}) = {magnitude:,.0f} "
              f"on each of the next {gained:g} hits; a new one every {cycle:.1f} s (the wait for a {STANCE_SKILL} hit on "
              f"the boss while it's Dazed {dazed:.0%} of the fight, then {gained:g} hits at {hits:.2f}/s), x{phys_taken:.2f} "
              "the boss's Physical mitigation" + (f"; {how}" if how else ""))
