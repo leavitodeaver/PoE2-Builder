@@ -60,20 +60,29 @@ def test_cadiro_diamond_arrows_crit_chance_is_lucky_in_1_0(monkeypatch):
 
 
 def test_hollow_form_gains_no_power_charges_while_channelled_in_1_0(monkeypatch):
-    """1.0.0 line 797: 'You cannot gain Power Charges while using this Skill': no sustained +2 images; each image still
-    spends 80% of the cost (MECHC50), now on one image a use; 0.5 keeps the charge-fed images."""
+    """1.0.0 line 797: 'You cannot gain Power Charges while using this Skill', read through conditions' one rule for
+    that line (AUDIT65 A65-15: `_main_no_power`, only the time away from the skill feeds the gains): the images get the
+    charges made away from the channel; each image still spends 80% of the cost (MECHC50); 0.5 keeps the old images."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     strike = Skill("Quarterstaff Strike", 2, attack=True, melee=True)
     hollow = Skill("Hollow Form", 2)
     texts = ["Gain a Power Charge every second"]
-    stats = {"Speed": 2.0, "PowerChargesMax": 3}
+    stats = {"Speed": 2.0, "PowerChargesMax": 3, "_rolling": 0.1}
     import builder.search.conditions as cond
-    monkeypatch.setattr(cond, "_charge_rate", lambda t, kind, st: (1.0, "test") if kind == "Power" else None)
+
+    def rate(t, kind, st):  # 1 a second, x the time away when the main skill can't gain them (conditions' rule)
+        if kind != "Power":
+            return None
+        return (st["_rolling"], "away") if st.get("_main_no_power") else (1.0, "test")
+
+    monkeypatch.setattr(cond, "_charge_rate", rate)
     mods, notes = models.hollow_model([strike, hollow], stats, texts, strike)
-    assert [m for m in mods if m.get("line") == "1% more Damage"] == []
-    assert notes[0]["value"] == 1 and "cannot gain Power Charges" in notes[0]["basis"]
+    more = [m for m in mods if m.get("line") == "1% more Damage"]
+    assert more and more[0]["scale"] == pytest.approx(100.0 * 2 * 0.1 / 2.0)
+    assert notes[0]["value"] == pytest.approx(1.1) and "cannot gain Power Charges" in notes[0]["basis"]
+    assert cond.NO_POWER_STAT in notes[0]["basis"] and "A65-15" in notes[0]["basis"]
     cost = [m for m in mods if m.get("name") == "Cost"]
-    assert cost and cost[0]["value"] == pytest.approx(-20.0)
+    assert cost and cost[0]["value"] == pytest.approx(100.0 * (0.8 * 1.1 - 1))
     monkeypatch.setenv("POE2_RULES", "0.5")
     old, onotes = models.hollow_model([strike, hollow], stats, texts, strike)
     assert old[0]["scale"] == pytest.approx(100.0) and onotes[0]["value"] == 2.0

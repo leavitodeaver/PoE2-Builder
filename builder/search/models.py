@@ -2920,8 +2920,9 @@ HOLLOW_FORM = "Hollow Form"
 # Technique Ascendancy Skill now has You cannot gain Power Charges while using this Skill". The images' Power Charges
 # came from the build's charge gains while channelling (made / uses below); under rules10.on() none come, so the +2
 # images a charge add nothing sustained (the charges held at the channel's start: a burst row, not counted). 0.5
-# (POE2_RULES=0.5) as before. Holding no Power Charges while channelling (for the build's "per Power Charge" lines) is
-# the charge readers' (conditions, MECH-C / CHARGE_BLOCKERS' owner): routed, not done here.
+# (POE2_RULES=0.5) as before. (AUDIT65 A65-15) The gains read through conditions' one rule for that line (NO_POWER_STAT,
+# `_main_no_power`: only the time away from the skill feeds them). Holding no Power Charges while channelling (for the
+# build's "per Power Charge" lines, conditions' setter for the main skill) is MECH-C's: routed, not done here.
 HOLLOW_IMAGES_PER_POWER = 2
 # (MECHC50; plans/gs-meta-copy-costs.md item 1, PLANS7) "Creating an Image spends Socketed Skill's Cost", "Percent of
 # Socketed Skill Cost spent@80%" (hollow_form.csd; MetaHollowFormPlayer mantra_of_illusions_cloned_skill_mana_cost_% 80,
@@ -2944,7 +2945,7 @@ def hollow_model(skills: list[Skill], stats: dict, texts: list[str], main: Skill
     """The images Hollow Form's Power Charges add: 2 per use that finds a charge (one use per hit PoB counts).
     `inhibited` conditions.inhibited_skills: (MECHB51, the manager 09:10) Hollow Form supported by Inhibitor ("Supported
     Skills cannot consume Charges") consumes none, so it adds no images (an OVERCOUNT before)."""
-    from builder.search.conditions import _charge_rate, _extra_charges
+    from builder.search.conditions import NO_POWER_STAT, _charge_rate, _extra_charges
 
     if not in_hollow_form(skills, main):
         return [], []
@@ -2959,16 +2960,23 @@ def hollow_model(skills: list[Skill], stats: dict, texts: list[str], main: Skill
             if number(stats.get("PowerChargesMax")) > 0 else 0.0)
     gone10 = ""
     if rules10.on() and made > 0:  # (R10 MECHBC1, 1.0.0 line 797: no Power Charge gains while channelling it)
+        # (AUDIT65 A65-15: one rule per mechanic) the same reading conditions gives Flicker Strike's identical line
+        # (MECHC33, NO_POWER_STAT / `_main_no_power` in _charge_rate): the channelled skill's own hits make none, and
+        # every other gain lands only in the share of the fight spent away from it (dodge rolls as read), those charges
+        # then spent by the images when the channel resumes
         held = number(stats.get("PowerChargesMax"))
         old_share = min(1.0, made / uses) if uses > 0 else 0.0
-        gone10 = (f"1.0 (patch 1.0.0): Hollow Form has \"You cannot gain Power Charges while using this Skill\", so the "
-                  f"{made:.2f} Power Charges a second the build makes elsewhere don't come while you channel it: no "
-                  f"sustained +{HOLLOW_IMAGES_PER_POWER} images, PoB's one per use stands. Rows: the {held:g} Power "
-                  f"Charges held when the channel starts give +{HOLLOW_IMAGES_PER_POWER} images to its first {held:g} "
-                  f"uses only (a burst, not counted); stopping the channel to regain charges (a play, its lost channel "
+        away = {**stats, "_main_no_power": stats.get("_main_no_power") or NO_POWER_STAT}
+        found = [r for r in (_charge_rate(t, "Power", away) for t in texts) if r is not None]
+        made = sum(r[0] for r in found) * (1 + _extra_charges(texts, "Power")[0])
+        gone10 = (f"1.0 (patch 1.0.0): Hollow Form has \"You cannot gain Power Charges while using this Skill\" "
+                  f"({NO_POWER_STAT}), read as conditions reads it for Flicker Strike (AUDIT65 A65-15): its hits make "
+                  f"none, and the build's other gains land only in the time away from it, {made:.2f} Power Charges a "
+                  f"second, spent by the images when the channel resumes. Rows: the {held:g} Power Charges held when "
+                  f"the channel starts give +{HOLLOW_IMAGES_PER_POWER} images to its first {held:g} uses (a burst, "
+                  f"counted only through that rate); stopping the channel to regain charges (a play, its lost channel "
                   f"time unpriced: a GAP); 0.5's reading (charges gained while channelling) "
                   f"x{1 + HOLLOW_IMAGES_PER_POWER * old_share:.2f} images a use. ")
-        made = 0.0
     share = min(1.0, made / uses) if uses > 0 else 0.0
     more = 100.0 * HOLLOW_IMAGES_PER_POWER * share
     mods = [line("1% more Damage", more, skill=main.name)] if more else []
