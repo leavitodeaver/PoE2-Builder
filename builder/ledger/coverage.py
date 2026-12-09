@@ -834,13 +834,36 @@ def tool_unique_gaps() -> dict[str, frozenset[str]]:
     """(COVU3, above) {tool unique name: its lines (variant tags stripped) PoB ignores}."""
     from builder.data import tool_uniques
 
+    return _unique_gaps_of(tool_uniques())
+
+
+# (COV81, 9 Dec 2026; coverage ColdDamageIgnitesUnique__1) The 1.0 preview uniques (builder/preview/uniques.json: new in
+# 1.0, or "changed": their 1.0 text replaces PoB's 0.5.5 one; preview.add_uniques, in the search under the 1.0 rules)
+# have no rows in PoB's dumped gaps.json for their 1.0 text either, so context.corrected_raw added no ledger stand-in for
+# their lines PoB ignores: Blueflame Bracers' 1.0 rework (1.0.0 line 222) "Cold Damage from Hits also Contributes to
+# Flammability and Ignite Magnitudes" (items-cold-contributes-to-ignite: "Your Cold Damage can Ignite") was never applied.
+# Their ignored lines are read as the tool uniques' (_unique_gaps_of). Added for every row whatever the rules: a name the
+# search's unique list doesn't hold (0.5 without the preview switch) is never looked up, and a changed unique's 0.5.5
+# gap lines aren't in its 1.0 text.
+@lru_cache(maxsize=1)
+def preview_unique_gaps() -> dict[str, frozenset[str]]:
+    """{preview unique name: its 1.0 lines (variant tags stripped) PoB ignores} (the note above)."""
+    from builder import preview
+
+    return _unique_gaps_of(preview.unique_rows())
+
+
+def _unique_gaps_of(uniques: list[dict]) -> dict[str, frozenset[str]]:
+    """{unique name: its lines PoB ignores} for uniques with no rows in PoB's gaps.json (COVU3's reading)."""
     cached = cached_templates()
     tag = re.compile(r"\{[^}]*\}")
     out: dict[str, set[str]] = {}
-    for unique in tool_uniques():
+    for unique in uniques:
         if unique.get("replaces"):  # (GEM59's newer copies of PoB's own uniques: PoB's gaps rows hold those)
             continue
-        for line in unique["raw"].splitlines()[2:]:
+        body = unique["raw"].splitlines()
+        body = body[1:] if body and body[0].startswith("Rarity:") else body  # (COV81: preview rows open with a Rarity line)
+        for line in body[2:]:
             text = tag.sub("", line).strip()
             if not text or TOOL_UNIQUE_SKIP.match(text) or any(rx.match(text) for rx, _ in ITEM_TEXT_READS):
                 continue
@@ -1904,9 +1927,12 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
             popularity.get(gap["unique"], SOURCE_WEIGHT["unique"]))
 
     if raw:
+        from builder import rules10  # (COV81: the 1.0 preview uniques' lines under the 1.0 rules)
         # (COV72, SEARCHB21's find) and two split lines of one unique joined, as the game's Exclusive row holds them
         unique_templates = frozenset(template(gap["line"]) for gap in gaps["uniques"]) | joined_unique_templates(gaps) | frozenset(
-            template(line) for lines in tool_unique_gaps().values() for line in lines)  # (COVU3: tool uniques' text)
+            template(line) for lines in tool_unique_gaps().values() for line in lines) | (  # (COVU3: tool uniques' text)
+            frozenset(template(line) for lines in preview_unique_gaps().values() for line in lines)  # (COV81: 1.0's)
+            if rules10.on() else frozenset())
         # b. affixes, runes, jewel mods
         for affix in raw["affixes"]:
             kind = POOLS.get(affix["pool"], "affix")

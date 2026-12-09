@@ -126,3 +126,18 @@ def test_innervate_0_5_from_killing_shocked_adds(monkeypatch):
     assert len(side[0]) == 1 and "side group" in side[1][0]["basis"]
     monkeypatch.delenv("POE2_RULES")
     assert cov81.innervate_05_mods(_InnBuild(0.5), skills, main, stats) == ([], [])
+
+
+def test_preview_uniques_lines_pob_ignores_get_their_ledger_stand_ins():
+    """Blueflame Bracers' 1.0 rework (1.0.0 line 222): its "Cold Damage from Hits also Contributes to Flammability and
+    Ignite Magnitudes" is a line PoB ignores; the preview uniques' gaps now carry it, so context.corrected_raw adds the
+    ledger's stand-in ("Your Cold Damage can Ignite", PoB's ColdCanIgnite); the Rarity line and base aren't lines."""
+    from builder.ledger import coverage, item_lines, translate
+
+    gaps = coverage.preview_unique_gaps()
+    line = "Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes"
+    assert line in gaps["Blueflame Bracers"]
+    assert not any(t.startswith(("Rarity:", "Goldcast Cuffs")) for t in gaps["Blueflame Bracers"])
+    entry, values = translate(line)
+    assert entry.on_items and item_lines(values) == ["Your Cold Damage can Ignite"]
+    assert coverage.tool_unique_gaps() is not None  # (the tool uniques' reading unchanged in shape)

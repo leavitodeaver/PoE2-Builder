@@ -693,6 +693,10 @@ class Context:
         from builder.ledger.coverage import tool_unique_gaps
         for name, lines in tool_unique_gaps().items():
             found.setdefault(name, set()).update(lines)
+        # (COV81) and the 1.0 preview uniques' 1.0 text (coverage.preview_unique_gaps: Blueflame Bracers' Cold to Ignite)
+        from builder.ledger.coverage import preview_unique_gaps
+        for name, lines in preview_unique_gaps().items():
+            found.setdefault(name, set()).update(lines)
         return found
 
     def corrected_raw(self, name: str, raw: str) -> str:
