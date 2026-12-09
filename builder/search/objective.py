@@ -702,6 +702,25 @@ def with_life_es(stats: dict) -> dict:
     return stats
 
 
+# (SEARCH68; COV78's Jarngreipr, the manager 9 Dec 00:34) A model that lowers an attribute requirement PoB can't
+# (models.dex_satisfied_requirements: Jarngreipr as Way of the Stonefist transforms it) computes it at a models() pass,
+# from the build's sources then. Laid over later readings as it is, a what-if or commit that RAISES the requirement (a new
+# gem, a heavier weapon) would read as met: a build that can't use its gear or gems. So the build carries
+# {"ReqStr" / "ReqDex" / "ReqInt": (PoB's number it was computed from, the lowered need)} (Build.req_overrides, through
+# added_stats under this key), and a reading takes the lowered need only while PoB's own number still equals the one it
+# was computed from; otherwise PoB's stands until the next resolve recomputes it (never an unmet requirement read as met).
+REQ_OVERRIDES_FIELD = "_req_overrides"
+REQ_MATCH = 0.5  # (attribute requirements are whole numbers: "the same number" within rounding)
+
+
+def with_req_overrides(stats: dict) -> dict:
+    for key, pair in (stats.get(REQ_OVERRIDES_FIELD) or {}).items():
+        at, lowered = number(pair[0]), number(pair[1])
+        if key in stats and abs(number(stats.get(key)) - at) <= REQ_MATCH and lowered < number(stats.get(key)):
+            stats[key] = lowered
+    return stats
+
+
 def with_movement(stats: dict) -> dict:
     """MovementSpeedIncrease: the movement speed floor's stat (Floors.movement_speed, THE USER 23 Nov): increased movement
     speed net of armour penalties, (PoB's MovementSpeedMod - 1) x 100; not the fight's Chill- / action-speed-adjusted
@@ -956,7 +975,7 @@ class Objective:
     @staticmethod
     def prepare(stats: dict) -> dict:
         """Corrections to PoB's stats that every score and check sees (Darkness in max hit, recovery against a boss)."""
-        return with_movement(with_life_es(with_boss_recovery(with_darkness(stats))))
+        return with_movement(with_life_es(with_boss_recovery(with_darkness(with_req_overrides(stats)))))
 
     def set_added(self, parts: dict[str, float]) -> None:
         """The build's damage computed outside PoB, by source (Assumptions.models at each resolve): added_dps is their sum

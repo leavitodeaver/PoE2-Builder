@@ -15,7 +15,7 @@ from builder import clock
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
-                                      TOTEM_PLACING_MANA,
+                                      REQ_OVERRIDES_FIELD, TOTEM_PLACING_MANA,
                                       Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
@@ -1070,6 +1070,11 @@ class Build:
         # (SEARCH48: a pool that pays no Skill cost, MECHC51's build.cost_pools_replaced: objective.COST_REPLACED)
         for pool in getattr(self, "cost_pools_replaced", None) or {}:
             own[COST_REPLACED + pool] = 1
+        # (SEARCH68; COV78's Jarngreipr via the manager 9 Dec 00:34) a model's lowered attribute requirement
+        # (build.req_overrides = {"ReqStr": (PoB's ReqStr it was computed from, the lowered need)}): Objective.prepare
+        # applies it only while PoB's own requirement still reads that number (objective.with_req_overrides)
+        if overrides := getattr(self, "req_overrides", None):
+            own[REQ_OVERRIDES_FIELD] = {k: tuple(v) for k, v in overrides.items()}
         return {**self.recovery_sources, **self.extra_stats, **self.boss_stats, **own}
 
     def alloy_product(self, skip: str | None = None) -> float:
