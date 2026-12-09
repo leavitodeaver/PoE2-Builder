@@ -2701,7 +2701,7 @@ def uhtred_rite_10(build, main: str | None) -> tuple[list[dict], list[dict]]:
              "value": f"{UHTRED_RITE_MORE * share:.1f}% more damage on average ({share:.0%} of the fight)",
              "basis": (f"1.0.0 line 1364: 20% more Damage if you've used a Life Flask in the past 8 seconds; {how}: "
                        f"min(1, {rate:.3f} uses/s x 8 s) = {share:.0%}; PoB's during-effect 20% cancelled on {main}"),
-             "confidence": "MEDIUM (uses paced by charges)", "play": "Drink the Life flask at least every 8 s"}]
+             "confidence": "MEDIUM (uses paced by charges) (RE-CHECK at 1.0)", "play": "Drink the Life flask at least every 8 s"}]
     return mods, rows
 
 
@@ -2767,7 +2767,7 @@ def brisk_corpse_charges(build, gain: "Charges", texts: list[str]) -> "Charges":
         return gain
     return replace(gain, gorge_life=gain.gorge_life + took * each["Life"], gorge_mana=gain.gorge_mana + took * each["Mana"],
                    corpse_how="; ".join(p for p in (gain.corpse_how, f"Briskwrap: {how}, x {each['Life']:g} Life / "
-                                                    f"{each['Mana']:g} Mana Flask charges") if p))
+                                                    f"{each['Mana']:g} Mana Flask charges (1.0 text, RE-CHECK at 1.0)") if p))
 
 
 # (MECHC103, R10, 1.0.0 line 1191) Bounty reworked: "Gain 5 Life Flask, Mana Flask and Charm Charges when you kill an
@@ -2805,7 +2805,7 @@ def bounty_charges(build, gain: "Charges") -> "Charges":
                        f"{BOUNTY_10_CHARGES:g} Life Flask, Mana Flask and Charm charges (5 on the kill, 10 four seconds "
                        f"after; MEDIUM) = {each:.3f} a second each before increases, {each * raised:.3f} a flask at "
                        f"your {gain.flask_gain_inc:g}% increased Flask Charges gained (RESEARCH101 R101-38: raised, the "
-                       f"headline); unraised (the other reading, row only): {each:.3f}")) if p))
+                       f"headline); unraised (the other reading, row only): {each:.3f}; RE-CHECK at 1.0")) if p))
 
 
 # (MECHC103, R10, 1.0.0 line 828) the new keystone Trarthan Ingenuity: "You can use Grenade Skills with any Main Hand
@@ -2853,9 +2853,9 @@ def trarthan_ingenuity(build, texts: list[str], main: str | None, speed: float,
     if cap >= speed:
         return [], [{"label": "Trarthan Ingenuity (1.0)*", "value": f"no cap: {cap:.2f} grenades a second allowed",
                      "basis": f"1.0.0 line 828: {need} Mana Flask charges a Grenade; {how}; PoB's rate {speed:.2f}/s",
-                     "confidence": "MEDIUM", "play": ""}]
+                     "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
     return [models.raw_mod("DPS", "MORE", (cap / speed - 1) * 100, skill=main, tag="Trarthan10")], [{
         "label": "Trarthan Ingenuity (1.0)*", "value": f"{main} capped at {cap:.2f} uses a second (PoB: {speed:.2f})",
         "basis": (f"1.0.0 line 828: {need} Mana Flask charges a Grenade; {how}; the grenades' charges are taken off the "
                   "Mana flask before it is drunk (flasks.trarthan_draw, AUDIT66 A66-28)"),
-        "confidence": "MEDIUM", "play": "Feed the Mana flask: every grenade spends 10 of its charges"}]
+        "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": "Feed the Mana flask: every grenade spends 10 of its charges"}]

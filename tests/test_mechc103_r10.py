@@ -730,3 +730,57 @@ def test_sanguine_tides_flask_side_row_carries_medium_recheck_and_the_other_read
     assert flasks.spent_life_charges_05(None, ["Gain 1 Life Flask Charge per 2% Life spent"], {})[0] == 0.0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert flasks.sanguine_10_note(Build(), gain) == []
+
+
+# (the manager 8 Dec 23:27: every provisional 1.0 output row of MECHC103's carries "RE-CHECK at 1.0"; the readings are
+# scratch/manager/r10/recheck/MECHC103.md's) (file, an anchor in the row or its how text): the label follows within it
+RECHECK_ROWS = [
+    ("recovery.py", '"label": "Totem skill costs paid by you each use (1.0)*"'),
+    ("recovery.py", '"label": "Pain Attunement (1.0): more Damage when Hit on Low Life*"'),
+    ("recovery.py", "f\"{MYSTICISM_10[best]:g}% more Spell Damage"),
+    ("recovery.py", '"label": "Indomitable Will (1.0)*"'),
+    ("recovery.py", '"label": "Divinity pays your skill costs*"'),
+    ("recovery.py", "return regen, (f\"Lifesprig (1.0)"),
+    ("assumptions.py", '"label": "Life Regeneration per Rage held*"'),
+    ("assumptions.py", '"label": "Raise Shield taps for Retaliate (1.0)*"'),
+    ("assumptions.py", '"label": "Toxic Domain: Life regeneration in the Bloom*"'),
+    ("assumptions.py", "f\"1.0 (1.0.0 lines 1369-1370): by the parent gem's level"),
+    ("assumptions.py", "{olroth_lost:g}% of the current Runic Ward lost at its end"),
+    ("flasks.py", '"label": "Uhtred\'s Rite (1.0): a Life flask in the past 8 s*"'),
+    ("flasks.py", 'return [], [{"label": "Trarthan Ingenuity (1.0)*"'),
+    ("flasks.py", '"label": "Trarthan Ingenuity (1.0)*", "value": f"{main} capped'),
+    ("flasks.py", 'f"Briskwrap: {how}'),
+    ("flasks.py", 'f"Bounty (1.0): {gain.add_kills:.3f}'),
+    ("flasks.py", '"label": "Sanguine Tides\' flask side under 1.0*"'),
+    ("pact10.py", '"label": "Pyromantic Pact (1.0): Mana for Fire*"'),
+    ("valour.py", '"label": "Valour: more Armour and Evasion; no Rage*"'),
+    ("valour.py", '"label": "Alternating defences (Knight-errant)*"'),
+]
+
+
+@pytest.mark.parametrize("name,anchor", RECHECK_ROWS)
+def test_every_provisional_1_0_row_carries_recheck(name, anchor):
+    import pathlib
+
+    import builder.search as search
+
+    text = (pathlib.Path(search.__file__).parent / name).read_text(encoding="utf-8")
+    assert text.count(anchor) == 1, anchor
+    at = text.index(anchor)
+    end = text.find("\n\n", at)
+    assert "RE-CHECK at 1.0" in text[at:end if end > 0 else len(text)], anchor
+
+
+def test_recheck_labels_reach_the_output(monkeypatch):
+    """Behaviour for three of them: the label is in the rows the readers return under 1.0."""
+    from builder.search import valour
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    stats = {"ManaCost": 20.0, "ManaPerSecondCost": 10.0, "LifeCost": 0.0, "Speed": 2.0, "TotemsSummoned": 3.0,
+             "TotemPlacementSpeed": 0.5}
+    rows = recovery.totem_cost_10(stats, "Shockwave Totem")[1]
+    assert rows and "RE-CHECK at 1.0" in rows[0]["confidence"]
+    rows = valour.valour_model(KNIGHT_ERRANT_10, 0.5)[1]
+    assert rows and all("RE-CHECK at 1.0" in r["confidence"] for r in rows)
+    regen, how = recovery.lifesprig_10(1, 1.0)
+    assert regen > 0 and "RE-CHECK at 1.0" in how

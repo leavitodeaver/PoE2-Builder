@@ -94,7 +94,7 @@ def pact_10(texts: list[str], max_mana: float, regen: float, cost: float, casts:
                            f"at {HIGH_MANA:.0%}, MEDIUM-LOW: RESEARCH101 R101-39). Numbers: poe2db 1.0, provisional. On / off chosen by share paid x "
                            f"(1 + Fire): on {paid_on:.0%} x {1 + fire / 100:.3f}, off {paid_off:.0%}. Plus the node's "
                            f"{PACT_NODE_FIRE:g}% of Damage as extra Fire (1.0.0 line 753)"),
-                 "confidence": "MEDIUM (provisional numbers; High Mana MEDIUM-LOW)",
+                 "confidence": "MEDIUM (provisional numbers; High Mana MEDIUM-LOW) (RE-CHECK at 1.0)",
                  "play": ("Keep Pyromantic Pact's buff on" + (" and Mana above High" if share > 0 else "") if on
                           else "Leave Pyromantic Pact's buff off")})
     return mods, rows

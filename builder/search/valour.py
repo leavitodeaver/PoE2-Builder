@@ -109,7 +109,7 @@ def valour_model(lines: list[str], moves: float) -> tuple[list[dict], list[dict]
                        "build's Rage sources give nothing. Row: standing still 20 s+ at a time loses 1 Valour per 20 s"
                        + (f". Effect capped at {VALOUR_EFFECT_CAP:g}% (\"up to a maximum of 40%\", the lower reading); with "
                           f"the raised maximum uncapped (the other reading): {raised:g}%" if raised > more else "")),
-             "confidence": "MEDIUM (1.0 preview numbers, provisional)", "play": "Keep moving: a dodge roll or a step "
+             "confidence": "MEDIUM (1.0 preview numbers, provisional) (RE-CHECK at 1.0)", "play": "Keep moving: a dodge roll or a step "
                        "every 20 s keeps Valour full"}]
     alternating = [str(t).strip() for t in lines or () if VALOUR_ALTERNATING.search(str(t))]
     if alternating:
@@ -117,5 +117,5 @@ def valour_model(lines: list[str], moves: float) -> tuple[list[dict], list[dict]
                      "basis": ("\"" + "; ".join(alternating) + "\": the effects alternate, so none holds all fight; the "
                                "defence headline takes the always-on part (the lower reading). Row: each effect for its "
                                "share of the time (which effects pair is UNVERIFIED until the 1.0 item text)"),
-                     "confidence": "UNVERIFIED (the 1.0 wording)", "play": ""})
+                     "confidence": "UNVERIFIED (the 1.0 wording) (RE-CHECK at 1.0)", "play": ""})
     return mods, rows

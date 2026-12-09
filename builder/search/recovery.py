@@ -3475,7 +3475,8 @@ def divinity(texts: list[str], max_es: float, corrupted: int, mana_cost: float, 
                        "less) and the Mana pool stays full; Mana / Energy Shield recovery read as not refilling Divinity "
                        "(MEDIUM-LOW); other skills' costs not counted; you have no Energy Shield (PoB applies it). "
                        "Without the model: PoB charges the costs to Mana / Life as if the amulet had no cost line"),
-             "confidence": "MEDIUM (costs 1:1; the increases adding)", "play": ""},
+             "confidence": "MEDIUM (costs 1:1; the increases adding)" + (" (RE-CHECK at 1.0)" if rules10.on() else ""),
+             "play": ""},
             {"label": "Mana-spent effects under Divinity*", "value": "0: no Mana is spent or cost",
              "basis": ("Divinity spent is not Mana spent (R32-1 / R31-8b, MEDIUM: the game tracks divinity_spent_per_minute apart and bridges another resource into Mana spent only with its own stat or wording; none for Divinity). So "
                        "Arcane Surge, Archon of the Storm and \"per N Mana spent\" lines get nothing; Incinerate gains no fuel; "
@@ -4915,7 +4916,7 @@ def totem_cost_10(stats: dict, main: str | None) -> tuple[list[dict], list[dict]
                              "they are used; PoB charged once per placement. Given as a MORE on the skill's cost (a single "
                              "use's cost then reads high: an OVERCOUNT for the single-use readers named in "
                              "recovery.totem_cost_10's note, LOW)"),
-                   "confidence": "MEDIUM", "play": ""}]
+                   "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
 
 
 # (MECHC103, R10, 1.0.0 line 1228) Derange 1.0: ONE OWNER, GEM77's data patch (gems 737037791, engine/bridge.lua's
@@ -4976,7 +4977,7 @@ def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[
                    "basis": (f"1.0.0 line 833: {more:g}% more Damage for {seconds:g} s when Hit on Low Life; {how}; the "
                              f"boss's landed hits {rate:.2f}/s (Poisson, MEDIUM). PoB's 0.5 Critical Damage Bonus lines "
                              "cancelled. Not read: 'Hits against you have 50% more Critical Damage Bonus' (LOW)"),
-                   "confidence": "MEDIUM", "play": "Fight on Low Life (reserve Life) and take hits to keep it up"}]
+                   "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": "Fight on Low Life (reserve Life) and take hits to keep it up"}]
 
 
 # (MECHC103, R10, 1.0.0 lines 1289-1290) Mysticism I / II reworked: "You have Mysticism while on full Energy Shield while
@@ -5050,7 +5051,7 @@ def mysticism_10(stats: dict, main: str | None, gems: list[str]) -> tuple[list[d
                        f"{MYSTICISM_INC_05[g]:g}% increased" for g in have) + " Spell Damage on Full Energy Shield) "
                              "replaced; one buffed cast per Energy Shield refill cycle (recovery.mysticism_cycle)"),
                    "confidence": ("MEDIUM; an Energy Shield cost restarts Recharge's delay (RESEARCH101 "
-                                  "R101-37, MEDIUM-HIGH)"),
+                                  "R101-37, MEDIUM-HIGH) (RE-CHECK at 1.0)"),
                    "play": "Stay on full Energy Shield: each spell's cost comes off it"}]
 
 
@@ -5082,7 +5083,7 @@ def lifesprig_10(lifesprigs: int, casts: float) -> tuple[float, str]:
     if regen <= 0:
         return 0.0, "Lifesprig (1.0): its Leech on cast gone, its Life Regeneration needs a spell used recently: none cast"
     return regen, (f"Lifesprig (1.0): {LIFESPRIG_REGEN_10:g} Life Regeneration a second (the (5-10) roll's low end; "
-                   f"10 at the top; UNVERIFIED, the manager's 8 Dec ruling until RESEARCH101 answers) while you've used a spell recently ({share:.0%} of the fight at {casts:.2f} casts/s), "
+                   f"10 at the top; UNVERIFIED, RE-CHECK at 1.0, the manager's 8 Dec ruling until RESEARCH101 answers) while you've used a spell recently ({share:.0%} of the fight at {casts:.2f} casts/s), "
                    f"its 0.5 Leech of 1% of maximum Life a cast gone")
 
 
@@ -5126,4 +5127,4 @@ def indomitable_will(texts: list[str], stats: dict) -> tuple[list[dict], list[di
                                                "Threshold is based on N% of Energy Shield instead of Life' not moved "
                                                "(UNVERIFIED whether the keystone counts it; the manager's 8 Dec "
                                                "ruling until RESEARCH101 answers)"),
-                   "confidence": "MEDIUM", "play": ""}]
+                   "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]

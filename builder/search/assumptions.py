@@ -8570,7 +8570,7 @@ class Assumptions:
             if boar_regen > 0:
                 hand_mods = hand_mods + [models.line("Regenerate 1 Life per second", boar_regen, tag="RageLifeRegen10")]
             hand_notes = hand_notes + [{"label": "Life Regeneration per Rage held*", "value": f"{boar_regen:,.1f} Life/s",
-                                        "basis": boar_how + " (1.0.0 line 384)", "confidence": "MEDIUM", "play": ""}]
+                                        "basis": boar_how + " (1.0.0 line 384)", "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
         # (MECHC103, R10, 1.0.0 line 868: Totem skill costs paid by the player each use; recovery.totem_cost_10) own names
         totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
             build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), name)
@@ -8819,7 +8819,7 @@ class Assumptions:
                                           models.PLAYER_TIME_KEY: "Raise Shield taps for Retaliate"}]
             hand_notes = hand_notes + [{"label": "Raise Shield taps for Retaliate (1.0)*", "value": f"{rt.extra:.2f}/s",
                                         "basis": rt.how + " (RE-CHECK at 1.0: the bar's drain after a tap)",
-                                        "confidence": "MEDIUM-LOW", "play": rt.row}]
+                                        "confidence": "MEDIUM-LOW (RE-CHECK at 1.0)", "play": rt.row}]
         setattr(build, models.ITEM_PRESSES, presses)
         if any(s.name == RUNIC_REPRIEVE for s in found) and any(
                 "Runic Ward has been damaged Recently" in e["text"] for e in source_lines):
@@ -14701,7 +14701,7 @@ class Assumptions:
             out.append(recovery.event_guard(
                 name, amount, rate, recovery.VANGUARD_SECONDS, texts, guard_pool,
                 (f"1.0 (1.0.0 lines 1369-1370): by the parent gem's level {vanguard_level:g} (the note's ends read "
-                 f"linearly, LOW): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the Heavy amount alone: "
+                 f"linearly, LOW; RE-CHECK at 1.0): {light_amt:,.0f} a Light Stun, {heavy_amt:,.0f} a Heavy Stun (the Heavy amount alone: "
                  f"1.0 drops \"additional\", the lower reading, A66-25; ROW, the two added: "
                  f"{light_amt + heavy_amt:,.0f} a Heavy Stun)" if vanguard_rules.on() else
                  f"{per_stun:g} Guard per 10 Strength when you Stun, {heavy:g} more if Heavily Stunning, x your "
@@ -14847,7 +14847,8 @@ class Assumptions:
                     getattr(build, "ward_sustain", None) or {}, rate, olroth_lost, pool))
                 amount = olroth_lost / 100 * olroth_gain / 100 * now_ward
                 how = (f"{olroth_flask.name}, used {used}; {olroth_lost:g}% of the current Runic Ward lost at its end, "
-                       f"{olroth_gain:g}% of that as Guard; the current Ward then (its own losses counted as a spend): {now}")
+                       f"{olroth_gain:g}% of that as Guard; the current Ward then (its own losses counted as a spend): {now}; "
+                       "the 1.0 text and numbers provisional, RE-CHECK at 1.0")
             elif olroth_flask is not None:
                 how = f"the line isn't on the Life flask in use ({olroth_flask.name})"
             out.append(recovery.event_guard("Olroth's Resolve (its Effect ending, 1.0)", amount, rate, float(m.group(3)),
@@ -18266,7 +18267,8 @@ class Assumptions:
                       (f"{how}; toxic_domain_healing_per_minute_+ {per_minute:g} (the game files; PoB applies 0: an "
                        f"UNDERCOUNT before). Row: patch 0.4.0's figure, in no datamined source (UNVERIFIED): "
                        f"{regen * TOXIC_HEAL_PATCH_FACTOR:.1f} Life/s")),
-            "confidence": "MEDIUM (the files' value; the patch note's double UNVERIFIED)",
+            "confidence": ("MEDIUM (the 1.0 range mapped by level, LOW outside 13-20) (RE-CHECK at 1.0)" if rules10.on()
+                           else "MEDIUM (the files' value; the patch note's double UNVERIFIED)"),
             "play": (f"stand in the Bloom: {regen:.1f} Life/s (without it: 0)" if regen > 0 else "")}]
         inc = TOXIC_COST_PCT * share
         return ([models.raw_mod("Cost", "INC", inc, tag=TOXIC_TAG)] if inc > 0 else []) + heal_mods, heal_notes + [{
