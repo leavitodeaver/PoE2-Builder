@@ -536,6 +536,8 @@ UNIQUE_TEXT_10 = {
     "Killjoy": ("442-443", [("(30-60)% increased Evasion and Energy Shield", "(70-100)% increased Evasion and Energy Shield"),
                             ("+(30-50) to maximum Life", "+(60-90) to maximum Life")], ["Gain (25-35) Life per enemy killed"]),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
+    # (MECHBC1's FOR; line 283; read by models.OVERGROW_MANA from the build's Mana spend. Lines 281-282 are MECH-C's)
+    "Lifesprig": ("283", [], ["After spending 200 Mana your next plant skill will be Overgrown"]),
 }
 # The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
 # Runeforged / Runemastered copy; a copy 0.5 lacks reads as the plain base): name -> ({0.5 base: 1.0 base}, level req).

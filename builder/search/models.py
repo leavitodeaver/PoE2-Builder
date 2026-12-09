@@ -12827,6 +12827,11 @@ OVERGROW_SKILLS = ("Thunderstorm",)
 OVERGROWN_MORE = {"Vine Arrow": 50.0, "Thrashing Vines": 50.0, "Brambles": 50.0}
 OVERGROWN_ENTRY = "model-gem15-overgrown-plants"
 OVERGROW_CHANCE = re.compile(r"^Plants have an? (\d+(?:\.\d+)?)% chance to immediately Overgrow$", re.I)
+# (R10 ITEMS1, MECHBC1's FOR; 1.0.0 line 283, Lifesprig) "After spending N Mana your next plant skill will be Overgrown":
+# Overgrown uses a second = the Mana spent a second / N; as a share of the main Plant skill's uses a second, at most 1
+# (overgrown_share's mana / uses). The spend read is the main skill's (PoB's ManaPerSecondCost): other skills' Mana isn't
+# counted here (an UNDERCOUNT where they spend; MEDIUM); no spend means 0 from this line, said.
+OVERGROW_MANA = re.compile(r"^After spending (\d+(?:\.\d+)?) Mana,? your next [Pp]lant [Ss]kill will be Overgrown$")
 OVERGROW_PRESENCE = re.compile(r"^Plants have an? (\d+(?:\.\d+)?)% chance to immediately Overgrow when they enter your "
                                r"Presence for the first time$", re.I)
 
@@ -12839,7 +12844,8 @@ def overgrow_groups(skills: list[Skill], main: Skill | None) -> set[int]:
 
 
 def overgrown_share(skills: list[Skill], groups: dict, texts: list[str] = (),
-                    bloom: tuple[float, str] | None = None) -> tuple[float, list[str], str]:
+                    bloom: tuple[float, str] | None = None, mana: float = 0.0,
+                    uses: float = 0.0) -> tuple[float, list[str], str]:
     """(share of the main skill's plants that are Overgrown, how, confidence): the build's Thunderstorm (its share of the
     fight over the boss), "Plants have N% chance to immediately Overgrow" and its Presence form (each plant one roll);
     1.0 (R10 MECHBB1; 1.0.0 line 901, "Toxic Domain: Plant skills are now overgrown when performed from within Toxic
@@ -12873,6 +12879,13 @@ def overgrown_share(skills: list[Skill], groups: dict, texts: list[str] = (),
             up = 1 - (1 - up) * (1 - chance / 100)
             parts.append(f"{chance:g}% {what}")
             conf = "LOW" if rx is OVERGROW_PRESENCE else conf
+    for t in texts:
+        if m := OVERGROW_MANA.match(t.strip()):
+            need = float(m.group(1))
+            share = min(1.0, (mana / need) / uses) if mana > 0 and uses > 0 and need > 0 else 0.0
+            up = 1 - (1 - up) * (1 - share)
+            parts.append(f"after each {need:g} Mana spent ({mana:.3g} Mana/s by the main skill over {uses:.3g} plant uses/s)"
+                         f" = {share:.0%}" if share > 0 else f"after each {need:g} Mana spent: no Mana spent read, 0")
     return up, parts, conf
 
 
@@ -12886,8 +12899,10 @@ def overgrown_model(skills: list[Skill], main: Skill | None, groups: dict,
     more = OVERGROWN_MORE[main.name]
     label = f"{main.name}: Overgrown Plants deal more damage*"
     stats = stats or {}
-    up, parts, conf = overgrown_share(skills, groups, texts, stats.get("_bloom_overgrow"))
     share_main = number(stats.get("_main_share")) if stats.get("_main_share") is not None else 1.0
+    up, parts, conf = overgrown_share(skills, groups, texts, stats.get("_bloom_overgrow"),  # (TRAIN171: one call)
+                                      mana=number(stats.get("ManaPerSecondCost")),
+                                      uses=number(stats.get("Speed")) * share_main)
     plants = number(stats.get("Speed")) * share_main * PLANTS_A_USE.get(main.name, (1.0, ""))[0]  # (as MECHC47's)
     expiry = stats.get("_buff_expiry") or (1.0, "")
     archon, archon_how = natures_archon_uptime(list(texts), plants * up, stats.get("_archon_x") or {}, False,
@@ -12897,7 +12912,7 @@ def overgrown_model(skills: list[Skill], main: Skill | None, groups: dict,
         parts = parts + [archon_how + f" ({plants:.3g} plants a second; Dominion's no-recovery not read: the lower "
                          "reading)"]
     play = ("Cast Thunderstorm on the boss and make your plants inside it, or take Boundless Growth / an Idol of Yeena "
-            f"(a chance for each plant to Overgrow): Overgrown plants deal {more:g}% more damage.")
+            f"(a chance for each plant to Overgrow), or (1.0) Lifesprig (the next plant skill after each 200 Mana spent): Overgrown plants deal {more:g}% more damage.")
     if up <= 0:
         return [], [{"label": label, "value": "not counted", "confidence": "LOW", "entry": OVERGROWN_ENTRY,
                      "basis": (f"{more:g}% more damage while its Plants are Overgrown (PoB never reads it); nothing the "
