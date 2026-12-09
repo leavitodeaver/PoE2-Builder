@@ -23679,6 +23679,37 @@ def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[lis
                            "scores it as 0.5 did")}]
 
 
+# (R10 GEM77; MECHCB1's routed row 38) Growing Peril in PoE2 1.0, 1.0.0 line 847: "The Growing Peril Annoint-Only Notable
+# now grants 1% increased Chaos Damage over Time per Capped Chaos Resistance (previously 1% increased Chaos Damage over
+# Time per Volatility)". Under rules10.on() its line (0.5's "per volatility" wording from PoB 0.5's tree, or 1.0's "per
+# capped chaos resistance") is PoB's "1% increased Chaos Damage over Time" scaled by the build's PoB ChaosResist, which
+# is already capped at its maximum (CalcDefence.lua: final = max(min(total, max), min)): read on every calculation, so
+# gear that moves the resistance moves it. A negative Chaos Resistance gives a negative value here (UNVERIFIED whether the
+# game floors "per Capped Chaos Resistance" at 0: the lower reading). Under 0.5 MECH91's peril_factor keeps it in the
+# Volatility cycle; under 1.0 that cycle is gone (volatility_gone_10), so no double count.
+GROWING_PERIL_10 = re.compile(r"^(\d+(?:\.\d+)?)% increased chaos damage over time per capped chaos resistance$", re.I)
+
+
+def growing_peril_10(texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(R10 GEM77) (mods, notes): under the 1.0 rules, Growing Peril per the build's capped Chaos Resistance (the note
+    above); ([], []) under 0.5's rules or without the line."""
+    from builder import rules10
+
+    if not rules10.on():
+        return [], []
+    peril = sum(float(m.group(1)) for t in texts
+                if (m := GROWING_PERIL.match(t.strip()) or GROWING_PERIL_10.match(t.strip())))
+    if peril <= 0:
+        return [], []
+    return [line("1% increased Chaos Damage over Time", peril, stat="ChaosResist", tag="GEM77GrowingPeril")], [{
+        "label": "Growing Peril (1.0): increased Chaos DoT per capped Chaos Resistance*",
+        "value": f"{peril:g}% x the build's Chaos Resistance (PoB's, capped)",
+        "basis": ("1.0.0 line 847: 1% increased Chaos Damage over Time per Capped Chaos Resistance (was per "
+                  "Volatility, which 1.0 removes); a negative resistance counts negative (UNVERIFIED); POE2_RULES=0.5 "
+                  "keeps 0.5's Volatility reading"),
+        "confidence": "MEDIUM (1.0 notes)"}]
+
+
 def volatility_on_kill_alone(texts: list[str], chance: float, killed: float, how: str,
                              refresh: float) -> tuple[list[dict], list[dict]]:
     """(MECH92) Volatility on Kill without Inner Turmoil or crit gains: each kill's Volatility explodes by itself (the

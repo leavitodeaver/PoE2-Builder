@@ -11300,6 +11300,8 @@ class Assumptions:
             turmoil_mods, turmoil_notes = models.volatility_model(  # (MECH92: + Instability, on Kill at build.kills)
                 turmoil_texts, turmoil_stats, volatility_crit, getattr(build, "kills", None), bond_deaths)
             hand_mods, hand_notes = hand_mods + turmoil_mods, hand_notes + turmoil_notes
+        gem77_peril_mods, gem77_peril_notes = models.growing_peril_10(turmoil_texts)  # (R10 GEM77, line 847)
+        hand_mods, hand_notes = hand_mods + gem77_peril_mods, hand_notes + gem77_peril_notes
         if any(models.UNSTABLE_BOND.match(t.strip()) for t in turmoil_texts):  # (MECHB44: Volatility on minion death)
             bond_mods, bond_notes = models.unstable_bond_model(turmoil_texts, models.minion_deaths(found, main, stats))
             hand_mods, hand_notes = hand_mods + bond_mods, hand_notes + bond_notes

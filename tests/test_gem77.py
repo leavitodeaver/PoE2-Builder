@@ -332,3 +332,20 @@ def test_imported_penetration_supports_score_as_elemental_penetration_in_1_0(mon
     assert notes[1]["value"] == "Volatility"
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.converted_gems_10(_ChainBuild(groups, rows)) == ([], [])
+
+
+def test_growing_peril_reads_capped_chaos_resistance_in_1_0(monkeypatch):
+    """MECHCB1's routed row, 1.0.0 line 847: Growing Peril is 1% increased Chaos DoT per Capped Chaos Resistance (was
+    per Volatility): PoB's line scaled by its (capped) ChaosResist, for either wording; 0.5 leaves it to the Volatility
+    cycle."""
+    from builder.search import models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    for text in ("1% increased Chaos Damage over Time per Volatility",
+                 "1% increased Chaos Damage over Time per Capped Chaos Resistance"):
+        mods, notes = models.growing_peril_10([text])
+        assert mods[0]["line"] == "1% increased Chaos Damage over Time" and mods[0]["stat"] == "ChaosResist"
+        assert mods[0]["scale"] == 1 and "1.0.0 line 847" in notes[0]["basis"]
+    assert models.growing_peril_10(["10% increased Chaos Damage"]) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.growing_peril_10(["1% increased Chaos Damage over Time per Volatility"]) == ([], [])
