@@ -138,10 +138,14 @@ PRESETS: dict[str, Boss] = {b.name: b for b in (
                       # and a 0.1 guide video shows two fresh totems after "Marked for death!" (MEDIUM-LOW; was 1, the
                       # lower bound: an UNDERCOUNT of the King's add kills x2). The totems are immobile (InanimateObject,
                       # the VoodooPole AI) and die where they spawn: 2.5 / 4.4 / 5.4 / ~10 m from the King in one fight
-                      # (LOW, +-30%)
+                      # (LOW, +-30%). (MECHD22) RESEARCH101 R101-82 (9 Dec, LOW): placed around the KING, 2.5-10 m, a
+                      # pair a summon (server AI, not shipped: no file settles it; no new clip readable): the points stand
                       wave=2, near=((1.5, 0.0), (2.0, 0.0), (3.0, 0.25), (5.0, 0.5)),
                       near_how="R74-1: the totems stand where they spawn; one 0.1 guide fight, 4 readings 2.5 / 4.4 / "
-                               "5.4 / ~10 m from the King, LOW"),),
+                               "5.4 / ~10 m from the King, LOW; placed around the King, 2.5-10 m, two a summon "
+                               "(RESEARCH101 R101-82, LOW: the placement is server AI, not shipped; re-check at 1.0); "
+                               "rows: placed around you instead (a build fighting at the King sees about the same "
+                               "share), all within 3 m of the King (OVER)"),),
          inflicts=("Withered", "Ignite", "Slow")),
     Boss("Zarokh, the Temporal", 15, 15, 15, 0, 7167930, "Construct",
          "Sekhemas; can't be Frozen or Electrocuted (its own monster mod, AUDIT9 A9-7); EnergyShieldFromLife 7 (its meaning UNVERIFIED, A22-5); its "
