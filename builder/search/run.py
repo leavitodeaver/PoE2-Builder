@@ -40,6 +40,21 @@ from builder.search import coarse  # (SEARCHB18: POE2_SEARCH_COARSE_FLOORS, the 
 from builder.search.jewels import final_round_on  # (JEWEL7: the finishing jewel round's time, plan)
 
 FINALIZE_SHARE = 0.12
+def error_text(error: object, limit: int | None = None) -> str:
+    """(SEARCH69; COV76's bt1 (c) via the manager 9 Dec 05:37) An error for a note: its FIRST line (a Lua error's own
+    message) with its LAST (the dispatcher frame a Lua traceback ends on); a Python traceback's last line alone (the
+    exception). Before, only the last line was kept: "finalizing failed once:
+    bridge.lua:10353" (bridge_dispatch's xpcall frame) lost the Lua message, so the failure couldn't be diagnosed."""
+    lines = [line.strip() for line in str(error).strip().splitlines() if line.strip()]
+    if not lines:
+        return ""
+    if lines[0].startswith("Traceback"):
+        return lines[-1][:limit] if limit else lines[-1]  # (a Python traceback: its last line is the exception)
+    first, last = lines[0], lines[-1]
+    text = last if first == last else f"{first} ... {last}"
+    return text[:limit] if limit else text
+
+
 def sustain_only_note(failing: list[str]) -> str | None:
     """A build short only on skill-cost sustain says what that share leaves out, never a silent rejection (the user, 12
     Nov: "regen is not the only source of recovery, not by a longshot"; SEARCH9)."""
@@ -415,7 +430,7 @@ class Run:
         good = []
         for result in results:
             if isinstance(result, WorkerError):
-                self.notes.append(f"a search task failed: {str(result).strip().splitlines()[-1][:300]}")
+                self.notes.append(f"a search task failed: {error_text(result, 300)}")
                 # (SEARCH46; the manager 28 Nov 15:40: gate4 tasks died with "ZeroDivisionError" and no one had the
                 # traceback) the whole worker traceback goes to the run log (stderr) and the event stream
                 print("a search task failed:", str(result).strip(), sep="\n", file=sys.stderr, flush=True)
@@ -662,7 +677,7 @@ class Run:
         ends below it."""
         found = pool.run_tasks([("builder.search.inner:seed_task", {"payload": self.payload})])[0]
         if isinstance(found, WorkerError):
-            self.notes.append(f"Your PoB code couldn't be loaded ({str(found).strip().splitlines()[-1][:200]}); "
+            self.notes.append(f"Your PoB code couldn't be loaded ({error_text(found, 200)}); "
                               "the search started from scratch.")
             return skeletons
         if found["skeleton"] is None:
@@ -858,14 +873,14 @@ class Run:
                     self.handed_out += polish + regrow + complement
                 if not isinstance(final, WorkerError):
                     break
-                self.notes.append(f"finalizing failed once: {str(final).strip().splitlines()[-1][:200]}")
+                self.notes.append(f"finalizing failed once: {error_text(final, 200)}")
             if pool.replaced:
                 self.notes.append(f"{pool.replaced} PoB worker(s) ran away and were replaced; their "
                                   "searches were lost, the rest continued.")
             self.finalize_wall = round(clock.now() - finalize_started, 1)  # (SEARCHD1: the floor's cost, measured)
             final = self.at_least_seed(final, seed_final)
             if isinstance(final, WorkerError):
-                return self.result_infeasible(problems + [f"finalizing failed: {str(final).strip().splitlines()[-1]}"])
+                return self.result_infeasible(problems + [f"finalizing failed: {error_text(final)}"])
             self.evals_done += final.get("evals", 0)
             # The last "best" line is the delivered build: finalize measures PoB's Full DPS and polishes,
             # while searching measured the main skill, so the two can differ
@@ -899,7 +914,7 @@ class Run:
             row = {"searched_rank": rank, "searched_dps": searched.get("dps"), "searched_score": searched.get("score"),
                    "searched_short": [d["label"] for d in searched.get("deficits") or []], "delivered": rank == chosen}
             if final is None or isinstance(final, WorkerError):
-                row["error"] = str(final).strip().splitlines()[-1][:200] if final is not None else "no result"
+                row["error"] = error_text(final, 200) if final is not None else "no result"
             else:
                 row.update({"dps": final["dps"], "score": final["score"],
                             "short": [d["label"] for d in final["deficits"]], "key": list(self.floor_key(final))})
@@ -933,7 +948,7 @@ class Run:
             return final
         if isinstance(seed_final, WorkerError):
             self.notes.append("The starting build couldn't be finalized for the never-worse check "
-                              f"({str(seed_final).strip().splitlines()[-1][:200]}); the search's result stands.")
+                              f"({error_text(seed_final, 200)}); the search's result stands.")
             return final
         self.seed_final = seed_final
         kept = isinstance(final, WorkerError) or self.floor_key(seed_final) < self.floor_key(final)
@@ -995,7 +1010,7 @@ class Run:
                                                             "state": best["seed_state"]})], on_progress=self._progress())
             final = self.at_least_seed(finals[0], finals[1])
             if isinstance(final, WorkerError):
-                return self.result_infeasible([f"finalizing failed: {str(final).strip().splitlines()[-1]}"])
+                return self.result_infeasible([f"finalizing failed: {error_text(final)}"])
             self.evals_done += final.get("evals", 0)
             self.emit("best", skeleton=final["label"], dps=final["dps"], clear=final.get("clear"),
                       value=self.goal_of(final), score=final["score"],
