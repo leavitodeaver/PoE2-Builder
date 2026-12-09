@@ -1,6 +1,30 @@
 # MECH140 (5 Dec 2026): MECH-A lane, the damage slice (coverage claims) and MECH139's open GAP.
 
-# (TRAIN 170: model-mech140-lightning-dot-per-minute dropped with its commit 7500392d: its real-PoB test failed, POE2T15646 / 15647)
+- id: model-mech140-lightning-dot-per-minute
+  title: "base_lightning_damage_to_deal_per_minute: PoB's SkillStatMap has no entry, so a skill's lightning damage over time scored 0 (bridge.installLightningDotPerMinute maps it to SkillData LightningDot)"
+  kind: model
+  model: lightning_dot_per_minute
+  stats: ["base_lightning_damage_to_deal_per_minute"]
+  confidence: HIGH
+  notes: >-
+    MECH140 (MECH139's claimed GAP; an UNDERCOUNT). PoB's Data/SkillStatMap.lua maps base_physical / fire / cold /
+    chaos_damage_to_deal_per_minute to SkillData <Type>Dot (div 60) but not the lightning one, though CalcOffence's DoT
+    loop (6076-6125) reads skillData.LightningDot exactly as the others. The bridge now maps it as the cold one is, key
+    LightningDot. In PoB's data only The Ravenous Fang's Sulphur Gas (spectre.lua CGEArenaBeastBossSulpurGas; the Fang,
+    ArenaBeastBossMinion1_ / 2, recommendedBeast: a Tamed Companion) carries it, beside an equal physical part PoB
+    already scored, so that skill's lightning half was 0 (checked: grep of PoB's Data/Skills for the stat id). In the
+    game (26650308 GrantedEffectStatSetsPerLevel FloatStats) 31 stat sets carry it: monster-only skills (Sulphite
+    Vomit, Rooted Spore Lightning, Cocoon Spores, Atziri's lightning ground, Delirium demons, ...) and the tamed-beast
+    twins PlayerMonsterMod* auras (Mana Siphoner, Energy Shield / Resistance / Temporal / Hinder / Flask Removal /
+    Increased Speed / Physical Damage / Prevent Recovery auras), none of which is in PoB's data: a tamed beast's aura
+    damage is the beast lane's (ROUTED: BEAST). MECH139's claim text "only Sulphur Gas" holds for PoB's data only.
+    Second source: poe2db not read (UNVERIFIED).
+  sources: ["engine/bridge.lua (bridge.installLightningDotPerMinute)", "vendor/PathOfBuilding-PoE2/src/Data/SkillStatMap.lua",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (6076-6125)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (CGEArenaBeastBossSulpurGas)",
+            "data/game-26650308/tables/GrantedEffectStatSetsPerLevel.json"]
+  test_in_game: "Tame The Ravenous Fang on its Sulphur Gas: the gas cloud deals lightning and physical damage over time."
+  status: proposed
 
 - id: model-mech140-thrashing-vines
   title: "Thrashing Vines: one cast keeps a vine area spawning for 8 s; vines on one boss a second (models.thrashing_vines_model)"

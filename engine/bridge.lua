@@ -3289,6 +3289,22 @@ local function installArcticArmourBurst()
 	end
 end
 
+-- (MECH140; MECH139's claimed GAP, an UNDERCOUNT) base_lightning_damage_to_deal_per_minute: PoB's SkillStatMap maps the
+-- physical / fire / cold / chaos per-minute stats to SkillData <Type>Dot (div 60) but not the lightning one, though
+-- CalcOffence's DoT loop (6076-6125) reads skillData.LightningDot like the others. In PoB's data only The Ravenous Fang's
+-- Sulphur Gas (spectre.lua CGEArenaBeastBossSulpurGas, ArenaBeastBossMinion1_ / 2) carries it, beside an equal
+-- physical part PoB already scores, so its lightning half scored 0 (checked: grep of Data/Skills for the stat; game
+-- 26650308 GrantedEffectStatSetsPerLevel FloatStats holds it on 31 stat sets: monster-only skills and the tamed-beast
+-- PlayerMonsterMod* auras, none of them in PoB's data). Mapped as the cold one is, with the key LightningDot.
+function bridge.installLightningDotPerMinute()  -- (a bridge field: the main chunk is at LuaJIT's 200 locals)
+	local cold = data and data.skillStatMap and data.skillStatMap.base_cold_damage_to_deal_per_minute
+	if cold and not data.skillStatMap.base_lightning_damage_to_deal_per_minute then
+		local entry = copyTable(cold)
+		entry[1].value.key = "LightningDot"
+		data.skillStatMap.base_lightning_damage_to_deal_per_minute = entry
+	end
+end
+
 -- Damage a skill deals only "as though" (R10 MECH148, the manager's ruling 9 Dec 00:16; an OVERCOUNT before): the game's
 -- text for a stat set's base damage reads "Ignites as though dealing {0} to {1} Fire damage" (Chills, for Bitter Dead), so
 -- that damage never Hits (0.3.0 notes line 157: Incinerate doesn't Hit and Ignites only through the 50% Flammability gate),
@@ -4457,6 +4473,7 @@ local function installDerived()
 	installSkyfallMinion()
 	installCannotChill()
 	installArcticArmourBurst()
+	bridge.installLightningDotPerMinute()
 	installAreaDamageFlag()
 	bridge.installSupportBuffDurations()  -- (MECHB76, A42-39: a support's buff seconds kept off every skill's duration)
 	installCorpseExplosionHits()
