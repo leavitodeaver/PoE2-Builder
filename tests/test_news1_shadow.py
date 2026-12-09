@@ -27,3 +27,11 @@ def test_shroud_is_1_0s_attack_not_the_unused_0_5_stealth_buff():
     source = (ROOT / "builder" / "preview" / "stealth.py").read_text(encoding="utf-8")
     assert "Shroud's reserved buff" not in source and "[DNT-UNUSED] Shroud" in source
     assert stealth.STEALTH_SKILL == "Shroud"
+
+
+def test_every_announced_trap_skill_is_held_until_trap_weapons_have_damage():
+    # 1.0.0 lines 88, 90, 92, 95, 97, 98, 102, 104, 111: the trap skills; Weaver's Trap was missing (PATCH1).
+    for name in ("Cluster Trap", "Concussive Trap", "Detonate", "Electrocution Trap", "Fire Trap", "Freezing Trap",
+                 "Null Trap", "Poison Trap", "Weaver's Trap", "Shrapnel Trap", "Dart Traps"):
+        assert name in preview.TRAP_SKILLS, name
+    assert "damage" in preview.TRAP_HOLD

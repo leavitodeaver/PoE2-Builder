@@ -40,9 +40,13 @@ PREVIEW_OFF_HANDS = {
 # Traps: "Attack Damage N%" needs a damage value to scale. Checked: the game's WeaponTypes table has no row for any of the
 # 13 trap bases (build 26650308); PoB's trap bases carry no weapon data; poe2db's Traps, Refined Trap, Fire Trap and Null
 # Trap pages (read 23 Nov 2026) show no damage range and don't say what the percentage scales. UNVERIFIED until the 1.0
-# files or patch notes say.
+# files or patch notes say. (NEWS1, 8 Dec: still so on poe2db's 13 plain trap base pages; only the two unique traps show
+# weapon numbers (Rune Gear 19-32 Physical, 10% crit, 1.70 a second); scratch/news1/poe2db_08dec.md. Weaver's Trap
+# (1.0.0 line 111) added: it was missing (PATCH1); poe2db has no page for it yet. Shrapnel Trap stays: 1.0.0 doesn't list
+# it as a New Skill, but poe2db shows it granted by the Shrapnel Trap base and both unique traps. Dart Traps: the
+# Infiltrator's skill on poe2db (120%, 5 uses), the same trap-weapon question.)
 TRAP_SKILLS = frozenset({"Freezing Trap", "Concussive Trap", "Fire Trap", "Poison Trap", "Electrocution Trap",
-                         "Null Trap", "Cluster Trap", "Shrapnel Trap", "Detonate"})
+                         "Null Trap", "Cluster Trap", "Shrapnel Trap", "Detonate", "Weaver's Trap", "Dart Traps"})
 TRAP_HOLD = ("It is announced 1.0 content, but can't be scored yet: 1.0 hasn't published the damage its trap weapons' "
              "skills scale from.")
 
