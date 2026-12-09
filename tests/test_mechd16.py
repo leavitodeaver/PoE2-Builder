@@ -121,23 +121,25 @@ def test_boss_use_damage_per_preset_and_worst_case():
 
 
 class _HinderBuild:
-    def __init__(self, skills):
-        self._skills = skills
+    def __init__(self, skills, rates=None):
+        self._skills, self._rates = skills, rates or {}
 
     def call(self, what, **kw):
         if what == "groups":
             return {"mainSocketGroup": 1, "groups": []}
+        if what == "useRates":  # (MECHD22: the storm's duration and radius)
+            return {"rates": [self._rates[i] for i in kw.get("indices") or () if i in self._rates]}
         assert what == "activeSkills"
         return {"skills": self._skills}
 
 
-def _hinder(skills, side_rows, main="Fireball"):
+def _hinder(skills, side_rows, main="Fireball", rates=None, stats=None):
     from builder.search import conditions
 
     me = conditions.Conditions.__new__(conditions.Conditions)
-    me.build, me.main_skill = _HinderBuild(skills), main
+    me.build, me.main_skill = _HinderBuild(skills, rates), main
     return conditions.Conditions._storm_hinder(  # (TRAIN 170 merge: renamed)
-        me, {"Speed": 1.0}, {"Spell"}, [], side_rows)
+        me, stats or {"Speed": 1.0}, {"Spell"}, [], side_rows)
 
 
 def test_elemental_storm_hinders_the_boss_while_inside():
@@ -146,7 +148,7 @@ def test_elemental_storm_hinders_the_boss_while_inside():
     storm = {"name": "Elemental Storm", "group": 3,
              "levelStats": {conditions.HINDER_STORM_STAT: 1, conditions.HINDER_STORM_INTERVAL: 250}}
     up, how = _hinder([storm], [{"index": 3, "name": "Elemental Storm", "hits": 2.0, "how": "toy"}])
-    assert up == pytest.approx(0.5) and "inside a storm" in how
+    assert up == pytest.approx(0.5) and "inside a storm" in how  # (no storm duration read: one pulse a storm)
     assert _hinder([storm], []) is None  # no pulses read on the boss: none
 
 

@@ -1080,7 +1080,10 @@ SURPRISE_ATTACK = ("Blind I", "Surprise Attack")
 # (other templates, not read here); the passives' / corruption's spells_chance_to_hinder_on_hit_% and the uniques' lines
 # are text lines debuff_uptime already reads; Tornado / Chayula's Will carry no hinder stat; monster rows aside). Readings: the storm Hinders the boss while it stands inside: each pulse that hits
 # the boss stands for one interval inside, min(1, its pulses on the boss a second x 0.25 s) (the side row's hits, the
-# storms' rate and the boss staying already in them; leaving lingers no 4 s: the lower reading, LOW-MEDIUM); Briarpatch
+# storms' rate and the boss staying already in them; leaving lingers no 4 s: the lower reading, LOW-MEDIUM). MECHD22 (an
+# UNDERCOUNT: the side row's hits are the storms PLACED a second, one hit a cast, not the pulses): min(1, storms a second x
+# the storm's Duration D) x bosses.stay_share(its radius, D) (the useRates row's duration and areaRadius; 5 s, 1.8 m base);
+# with no duration read, the old one-interval reading, labelled; Briarpatch
 # at its quality chance a hit x its hits a second, 4 s x the "increased Hinder Duration" lines (as _skill_blind).
 # Combined as independent with the text lines' Hinder (debuff_uptime's _debuff_extra).
 HINDER_STORM, HINDER_STORM_STAT = "Elemental Storm", "tornado_hinder"
@@ -15487,9 +15490,24 @@ class Conditions:
         for name, group, interval in storms:
             got = self._on_hit_events([(name, group, 1.0)], stats, main_types, side_rows, main_index, attacks_only=False)
             if got:
-                share = min(1.0, got[0][0][1] * interval)
+                # (MECHD22: the side row's hits are the storms placed a second; each lasts its Duration, the boss
+                # Hindered while it stays inside: min(1, storms a second x D) x bosses.stay_share(R, D). Before: x the
+                # 0.25 s pulse interval, an undercount of D / 0.25 = 20x at 5 s)
+                casts = got[0][0][1]
+                row = next(iter(self.build.call("useRates", indices=[group])["rates"] if group is not None else []), {})
+                life, radius = number(row.get("duration")), number(row.get("areaRadius")) / 10
+                if life > 0:
+                    from builder.search import bosses
+
+                    stay, stay_how = bosses.stay_share(stats, radius, life)
+                    share = min(1.0, casts * life) * stay
+                    parts.append(f"{got[1][0]} storms placed on the boss x {life:.2f} s each: {min(1.0, casts * life):.0%}"
+                                 f" covered x {stay:.0%} the boss stays inside ({stay_how}): {share:.0%} inside a storm")
+                else:  # (no duration read: the one pulse interval a storm, the lower reading, labelled)
+                    share = min(1.0, casts * interval)
+                    parts.append(f"{got[1][0]} storms x {interval:g} s (no storm duration read: one pulse each, the "
+                                 f"lower reading): {share:.0%} inside a storm")
                 inside = 1 - (1 - inside) * (1 - share)
-                parts.append(f"{got[1][0]} pulses on the boss x {interval:g} s inside each: {share:.0%} inside a storm")
         duration = DEBUFF_DURATION * models.duration_scale(list(texts), "hinder")
         hit_up = 0.0
         if found and (got := self._on_hit_events(found, stats, main_types, side_rows, main_index, attacks_only=False)):

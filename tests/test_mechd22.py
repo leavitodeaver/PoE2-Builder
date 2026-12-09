@@ -111,3 +111,22 @@ def test_guatelitzi_regenerates_from_the_first_offering_death():
     mods, _ = models.gem_stat_model([o], stats=main_stats, main=o)
     got = [m["scale"] for m in mods if m.get("line") == "Regenerate 1% of maximum Life per second"]
     assert math.isclose(got[0], 5 * (1 - 6.5 / 26) * (6 / 6.5), abs_tol=1e-3)
+
+
+def test_elemental_storm_hinders_for_the_storm_duration_times_the_stay():
+    """(MECHD22; an UNDERCOUNT) The side row's hits are Elemental Storms placed a second, not pulses: the boss is Hindered
+    min(1, storms a second x the storm's Duration) x bosses.stay_share(its radius, Duration) of the fight (before: x the
+    0.25 s pulse interval, 20x low at 5 s)."""
+    from builder.search import bosses, conditions
+    from tests.test_mechd16 import _hinder
+
+    storm = {"name": "Elemental Storm", "group": 3,
+             "levelStats": {conditions.HINDER_STORM_STAT: 1, conditions.HINDER_STORM_INTERVAL: 250}}
+    rows = [{"index": 3, "name": "Elemental Storm", "hits": 0.1, "how": "toy"}]
+    stats = {"Speed": 1.0, "_boss": bosses.DEFAULT}
+    up, how = _hinder([storm], rows, rates={3: {"duration": 5.0, "areaRadius": 18}}, stats=stats)
+    stay = bosses.stay_share(stats, 1.8, 5.0)[0]
+    assert up == pytest.approx(0.5 * stay) and "storms placed on the boss" in how
+    assert up > 0.1 * 0.25  # (the old reading)
+    full, _ = _hinder([storm], [{**rows[0], "hits": 1 / 3}], rates={3: {"duration": 5.0, "areaRadius": 18}}, stats=stats)
+    assert full == pytest.approx(stay)  # (a storm every 3 s cooldown, 5 s each: covered, capped at 1)
