@@ -4140,7 +4140,9 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
     # this Triggered attack, probe POE2T3218)
     fragment = (number(rows[0].get("TotalDPS")) / number(rows[0].get("speed"))
                 if rows and number(rows[0].get("speed")) > 0 else 0.0)
-    added = empowered * hit * fragment
+    bursts, bursts_how = models.ice_tipped_bursts(empowered, empowers)  # (R10 MECHBB1: line 892)
+    added = bursts * hit * fragment
+    how += bursts_how
     lost = (1 - time) * per_second(stats)
     if added < lost:  # (its cast costs more of the main attack than the fragments give: not pressed, as barrage_model)
         return 0.0, [], [{"label": "Ice-Tipped Arrows: Empowered attacks*", "value": "not pressed",
@@ -4148,7 +4150,7 @@ def ice_tipped(build: Build, main: models.Skill | None) -> tuple[float, list[dic
                                     f"main attack ({lost:,.1f} DPS; the Cold conversion's change not weighed: MEDIUM)"),
                           "confidence": "MEDIUM", "play": "Ice-Tipped Arrows costs more than it gives here: not pressed",
                           **({"entry_cut": cut} if cut else {})}]
-    build.ice_tipped_hits = (empowered * hit, group["index"])  # (MECHB83: each Empowered hit makes a group of 5)
+    build.ice_tipped_hits = (bursts * hit, group["index"])  # (MECHB83: each burst a group of 5; 1.0: line 892)
     mods = [models.raw_mod("DPS", "MORE", (time - 1) * 100, skill=main.name),
             models.line("1% of Physical Damage Converted to Cold Damage", convert * share, skill=main.name)]
     note = {"label": "Ice-Tipped Arrows: Empowered attacks convert to Cold and Trigger Ice Fragments*",

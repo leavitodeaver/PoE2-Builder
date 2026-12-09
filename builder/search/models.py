@@ -21654,6 +21654,22 @@ ICE_TIPPED_COOLDOWN = 12.0  # s (its level cooldown)
 ICE_TIPPED_CAST = 0.7  # s
 
 
+# 1.0 (R10 MECHBB1; 1.0.0 line 892: "Ice Fragments can now only trigger once per enemy per skill use"; poe2db's Ice
+# Fragments history quotes the same line, its gem page no more, 8 Dec 2026). Whose "skill use" is open: Ice-Tipped Arrows'
+# own use (one burst of fragments on the boss per press, across its Empowered attacks) or each Empowered attack's use
+# (one burst per Empowered attack, as counted before: the model never counted several bursts from one attack's several
+# hits). The headline takes the LOWER reading (one burst per Ice-Tipped Arrows use: x1 / the Empowered attacks a use),
+# the per-attack reading a row (MEDIUM-LOW; RESEARCH asked). 0.5: one burst per Empowered hit.
+def ice_tipped_bursts(empowered: float, empowers: float) -> tuple[float, str]:
+    """(fragment bursts on the boss a second, words) from `empowered` Empowered attacks a second, `empowers` a use."""
+    if not rules10.on() or empowers <= 1:
+        return empowered, ""
+    bursts = empowered / empowers
+    return bursts, (f"; 1.0: Ice Fragments trigger once per enemy per skill use (1.0.0 line 892), read as once per "
+                    f"Ice-Tipped Arrows use (the lower reading): {bursts:.3f} bursts/s, not {empowered:.3f}; row, once "
+                    f"per Empowered attack: x{empowers:g} the fragments (MEDIUM-LOW)")
+
+
 def ice_tipped_cycle(speed: float, empowers: float, cooldown: float, cast: float = ICE_TIPPED_CAST
                      ) -> tuple[float, float, float, str]:
     """(the main attack's time share, the share of its attacks Empowered, Empowered attacks a second, how) for

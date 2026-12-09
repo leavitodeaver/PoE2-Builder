@@ -226,3 +226,13 @@ def test_910_cluster_grenades_primaries_spend_uses_its_minis_dont(rules10):
     assert cut[0][models.HIT_CUT_PER_USE] == pytest.approx(free[0][models.HIT_CUT_PER_USE] * 0.5)
     assert "910" in notes[0]["basis"]
 
+# ---- 1.0.0 line 892: Ice Fragments once per enemy per skill use (the lower reading: per Ice-Tipped Arrows use) ----
+
+def test_892_one_burst_per_ice_tipped_use(rules10):
+    bursts, how = models.ice_tipped_bursts(0.4, 4.0)
+    assert bursts == pytest.approx(0.1) and "892" in how and "row" in how
+
+
+def test_892_the_05_path(rules05):
+    assert models.ice_tipped_bursts(0.4, 4.0) == (0.4, "")
+
