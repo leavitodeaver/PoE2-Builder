@@ -5034,7 +5034,8 @@ def test_death_storm_strikes_the_builds_own_fallen_skeletons():
     assert rate == pytest.approx(killed * 6 / 12) and fallen == pytest.approx(rate * revive) and "LOW" in how
     uses, struck, some, how = models.death_storm(skills, detonate, stats)
     down = (fallen / 6) ** 2
-    assert uses == pytest.approx((1 - down) / (5 / 1.25)) and struck == pytest.approx(fallen)
+    # (MECHD28, R102-8: the 2 Storm Mages in turn, at most one press per the player's 2 s Command)
+    assert uses == pytest.approx((1 - down) * min(2 / (5 / 1.25), 1 / 2.0)) and struck == pytest.approx(fallen)
     assert some == pytest.approx(1 - math.exp(-fallen)) and "button cap" in how
     # (the name decides without the bridge's flag; a hound isn't a Skeleton)
     assert models.is_skeleton(models.Skill("Summon Skeletons", summon={"limit": 1})) and not models.is_skeleton(hounds)

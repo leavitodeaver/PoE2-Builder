@@ -2209,6 +2209,11 @@ def death_storm(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[f
     if mage is None:
         return 0.0, 0.0, 0.0, "no Skeletal Storm Mages, so no Death Storm"
     every = max(DEATH_STORM_COOLDOWN / (mage.cooldown_recovery or 1.0), DEATH_STORM_CAST)
+    # (MECHD28, R102-8, an UNDERCOUNT before: one use a cooldown however many Storm Mages) a press Commands a Storm Mage
+    # whose cooldown is up: min(mages / period, 1 / your 2 s Command), command_rate; one a cooldown the row
+    pressed, _, press_how = command_rate(replace(mage, summon={k: v for k, v in (mage.summon or {}).items()
+                                                               if k != "pressRate"}),
+                                         "Skeletal Storm Mage", DEATH_STORM_COOLDOWN, DEATH_STORM_CAST)
     fallen, rate, how = fallen_skeletons(skills, main, stats)
     if fallen <= 0:
         return 0.0, 0.0, 0.0, f"Death Storm strikes fallen Skeletons, and none fall: {how} (0, not a flat guess)"
@@ -2217,10 +2222,10 @@ def death_storm(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[f
                 and not number(s.summon.get("duration")) and is_skeleton(s))
     # a Command needs a living Storm Mage: all of them fallen at once, taken as independent, is (fallen / Skeletons)^mages
     down = (fallen / bones) ** mages if bones > 0 and mages > 0 else 0.0
-    uses = (1.0 - down) / every if every > 0 else 0.0
+    uses = (1.0 - down) * pressed
     some = 1.0 - math.exp(-fallen)
     return uses, fallen, some, (
-        f"Death Storm (a Command: one press every {every:.3g} s, its {DEATH_STORM_COOLDOWN:g} s cooldown over your "
+        f"Death Storm (a Command: {press_how}; each Storm Mage's {DEATH_STORM_COOLDOWN:g} s cooldown over your "
         f"Cooldown Recovery; a press under the button cap) strikes each fallen Skeleton in its 2 m area: {fallen:.2f} on "
         f"average, at least one on {some:.0%} of presses (deaths at random times: Poisson; a press timed just after a "
         f"kill finds more); {down:.1%} of presses lost to every Storm Mage being fallen; {how}. Not counted: the boss "
