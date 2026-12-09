@@ -10634,6 +10634,9 @@ class Assumptions:
                                                        previous=self.mods)
             consume_gains.update(conditions_mod.consume_gain(build, main.name, shock, "of its hits Consume a Shock"))
             hand_mods, hand_notes = hand_mods + sh_mods, hand_notes + sh_notes
+            if main.name == models.SHOCKCHAIN_ROD:  # (COV77, R101-74: its later arrows' chains to its own lodged rods)
+                rod_mods, rod_notes = self.shockchain_rods(main, sets, shock, shock_how, forbidden)
+                hand_mods, hand_notes = hand_mods + rod_mods, hand_notes + rod_notes
         if main is not None and group and main.name == models.LIGHTNING_CONDUIT:  # (GEM30: extra bolts if Shocked)
             shock, shock_how = self.shock_set_share(group["index"], main.name, False)
             lc_mods, lc_notes = models.lightning_conduit_model(main, shock, shock_how, forbidden)
@@ -20435,18 +20438,44 @@ class Assumptions:
             radius = max((number(r.get("AreaOfEffectRadius")) for r, _, _ in rows), default=0.0) / 10 or models.ROD_RADIUS
             return arrows, hit, how, life, limit, rod_chains, radius
 
-        without = None
+        with_rods = None
         if any(r.get("name") == models.SHOCKCHAIN_ROD for r, _, _ in every):
-            plain = [x for x in every if x[0].get("name") == models.LIGHTNING_ROD]
-            if plain:
-                a, h, w, li, lm, rc, rad = run(plain)
-                without = models.added_total(models.rod_burst_model(main, hits, beams, chains, a, h, w, li, lm, rc, forbidden,
-                                                       boss, rad)[0])
-            else:
-                without = 0.0
+            # (COV77; RESEARCH101 R101-74) a Shockchain rod has no damage of its own: the headline counts Lightning Rod's
+            # arrows only, Shockchain's rods bursting at its arrow's hit a row (models.rod_burst_model's row)
+            a, h, w, li, lm, rc, rad = run(every)
+            with_rods = models.added_total(models.rod_burst_model(main, hits, beams, chains, a, h, w, li, lm, rc,
+                                                                  forbidden, boss, rad)[0])
+            every = [x for x in every if x[0].get("name") == models.LIGHTNING_ROD]
+            if not every:
+                return [], []
         arrows, hit, how, life, limit, rod_chains, radius = run(every)
         return models.rod_burst_model(main, hits, beams, chains, arrows, hit, how, life, limit, rod_chains,
-                                      forbidden, boss, radius, without_shockchain=without)
+                                      forbidden, boss, radius, without_shockchain=with_rods)
+
+    def shockchain_rods(self, main: "models.Skill", sets: list[dict], shock: float, shock_how: str,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+        """(COV77, R101-74) models.shockchain_rod_model's inputs: its hits a second (PoB's Speed x hit chance) x the
+        Shocked share (shock_set_share), its chains / rod stats from its level stats, one Shockwave's and one
+        projectile's hit from the group's setRates (each set's DPS over the use rate), the scored boss for the stay."""
+        build = self.build
+        stats = build.call("stats", fields=["Speed", "HitChance"])
+        speed = number(stats.get("Speed"))
+        if speed <= 0 or shock <= 0:
+            return [], []
+        hits = speed * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+        level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
+                      if x["name"] == main.name and x.get("levelStats")), {})
+        dps = {x.get("label"): number(x.get("TotalDPS")) for x in sets or ()}
+        plain, extra = models.SHOCK_SETS[main.name][:2]
+        from builder.search import bosses
+        boss = {"_boss": getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+                or bosses.DEFAULT, bosses.HELD_INPUT: getattr(build, "boss_held", None)}
+        return models.shockchain_rod_model(
+            main, hits * shock, number(level.get(models.ROD_CHAINS_STAT)), dps.get(extra, 0.0) / speed,
+            dps.get(plain, 0.0) / speed, f"{shock:.0%} Shocked: {shock_how}", boss,
+            rod_limit=number(level.get("number_of_lightning_rods_allowed")) or models.ROD_LIMIT,
+            rod_chains=number(level.get("lightning_rod_number_of_chains_allowed")) or models.ROD_CHAINS,
+            forbidden=forbidden)
 
     def lingering_arrows(self, main_index: int) -> tuple[float, float, str, float]:
         """(headline arrows a second, the MEDIUM-LOW row's arrows a second, how, the fastest headline maker's PoB speed)

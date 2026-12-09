@@ -4688,7 +4688,7 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                 rate, fed = number(deaths[name][0]), str(deaths[name][1])
                 up = min(1.0, rate * duration)
                 uses.append(CurseUse(name, up, f"triggered by {meta} {rate:.3f} times/s ({fed}), {lasts} each: "
-                                               f"{up:.0%} of the fight", duration=duration))
+                                               f"{up:.0%} of the fight", duration=duration, rate=rate))
             elif (meta is not None and rates is not None and name in rates
                   and not curse_rate_gap(meta, rates[name])):
                 rate = number(rates[name])
@@ -13965,9 +13965,9 @@ def lone_boss_set_model(main: Skill | None, scored: str | None, sets: list[dict]
 # created by Shockchain Arrow"); ShockchainArrowPlayer carries the same lightning_rod_number_of_chains_allowed 8 and
 # number_of_lightning_rods_allowed 10 (both its stat sets). So a Shockchain Arrow group outside the main one is a Rod
 # maker too: one Rod an arrow (LINGERING_ARROWS' reading, GEM20), its own chains-allowed stat read from its level stats.
-# Its burst's damage has no stat set of its own (Shockchain's sets are Projectile and Shockwave): taken LOW as the
-# Shockchain group's PoB average hit x hit chance (UNVERIFIED which hit the game uses); a row gives the bursts without
-# Shockchain's Rods (Lightning Rod's alone, 0 where it has none). On a lone boss the arrow lodges at its last hit (no
+# Its rod has no damage of its own (RESEARCH101 R101-74, 9 Dec: Shockchain's sets are Projectile and Shockwave; only a
+# Shockchain arrow's chain to the rod releases a Shockwave, shockchain_rod_model below), so here the headline counts
+# Lightning Rod's arrows alone and a row gives Shockchain's rods bursting at its arrow's hit (UNVERIFIED). On a lone boss the arrow lodges at its last hit (no
 # further Chain targets: UNVERIFIED that it lodges then, the reading of "after the final Chain").
 LIGHTNING_ROD = "Lightning Rod"
 SHOCKCHAIN_ROD = "Shockchain Arrow"  # (COV77: its arrow lodges as a Lightning Rod)
@@ -14023,8 +14023,8 @@ def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: 
                     ) -> tuple[list[dict], list[dict]]:
     """Lightning Rod's chain bursts on the boss beside PoB (see above): (an added source, notes). `boss`: the scored
     boss (bosses' stats dict) for the one-rule stay (rod_stay); None: the boss taken to stand still.
-    `without_shockchain` (COV77): the added DPS with Lightning Rod's own arrows only, where Shockchain Arrow's lodged
-    Rods are counted in `rod_arrows` (a row); None: none counted."""
+    `without_shockchain` (COV77; R101-74): the row's added DPS WITH Shockchain Arrow's lodged Rods counted as bursting
+    Rods (the headline counts Lightning Rod's own arrows only: the rod has no damage of its own); None: no row."""
     if main is None or main.name not in ROD_BEAM_MAKERS or ROD_ENTRY in forbidden or rod_arrows <= 0:
         return [], []
     bursts, up = rod_chain_bursts(main_hits, beams, chains, rod_arrows, rod_life, rod_limit, rod_chains)
@@ -14047,11 +14047,61 @@ def rod_burst_model(main: Skill | None, main_hits: float, beams: float, chains: 
                   f"added. Rows: one chain a Rod (the beams' first targets not Rods) +{row:,.1f}"
                   + (f"; the boss standing still +{still:,.1f}; every move its mean length +{still * fixed:,.1f}"
                      if stay_how else "")
-                  + (f"; without Shockchain Arrow's lodged Rods (their burst taken LOW as its arrow's hit, UNVERIFIED) "
-                     f"+{max(without_shockchain, 0.0):,.1f}" if without_shockchain is not None else "")
+                  + (f"; with Shockchain Arrow's lodged Rods bursting too when these beams chain to them (at its "
+                     f"arrow's hit, UNVERIFIED: R101-74 gives the rod no damage of its own, only a Shockchain arrow's "
+                     f"chain to it a Shockwave) +{max(without_shockchain, 0.0):,.1f}" if without_shockchain is not None
+                     else "")
                   + "; the build's added Chains not counted"),
         "play": (f"Fire {LIGHTNING_ROD} at the boss (its 2 m burst must reach it), then {main.name}: its beams chain to "
                  f"the Rods. Without Rods: +0; with them: +{added:,.1f} DPS")}]
+
+
+# (COV77; RESEARCH101 R101-74, 9 Dec 2026, MEDIUM-LOW) Shockchain Arrow's own Rods. The lodged arrow has no damage of
+# its own (no stat set: the rod is a chain target, up to 8 chains in its 20 s, at most 10). A later Shockchain arrow
+# hitting a Shocked boss releases its Shockwave and Chains (number_of_chains 3); "those Chaining Hits also releasing a
+# shockwave": a chain landing on a rod releases the Shockwave set's hit at the rod (507% at level 20, 2.5 m), which
+# reaches the boss when the rod stands within reach of it. On a lone boss each such arrow lodges at the boss after its
+# final Chain (no other target: UNVERIFIED), so rods stand there: up = min(Limit, rods made a second x life), each
+# taking min(chains, rods up) chains an arrow, at most 8 a rod (rod_chain_bursts with one beam and chains - 1). PoB
+# scores the projectile and one Shockwave a use (GEM19's SHOCK_SETS share of a Shocked boss) and no chains to rods:
+# so x the share of its hits finding the boss Shocked, x rod_stay's one-rule stay (radius the Shockwave's). Rows: the
+# burst re-using the projectile's hit; the rods only extending chains, never bursting (0). An UNDERCOUNT before.
+SHOCKCHAIN_ROD_ENTRY = "model-cov77-shockchain-lodged-rods"
+SHOCKCHAIN_CHAINS, SHOCKCHAIN_WAVE_RADIUS = 3.0, 2.5
+
+
+def shockchain_rod_model(main: Skill | None, shocked_hits: float, chains: float, wave_hit: float, arrow_hit: float,
+                         shock_how: str, boss: dict | None = None, rod_life: float = ROD_LIFE,
+                         rod_limit: float = ROD_LIMIT, rod_chains: float = ROD_CHAINS,
+                         radius: float = SHOCKCHAIN_WAVE_RADIUS, forbidden: set[str] = frozenset()
+                         ) -> tuple[list[dict], list[dict]]:
+    """(COV77, R101-74) A Shockchain Arrow main skill's chains to its own lodged rods at the boss, each releasing its
+    Shockwave at the rod (see above): (an added source, notes). `shocked_hits`: its arrows a second hitting a Shocked
+    boss; `wave_hit` / `arrow_hit`: one Shockwave's / one projectile's hit (PoB's set DPS over its use rate)."""
+    if main is None or main.name != SHOCKCHAIN_ROD or SHOCKCHAIN_ROD_ENTRY in forbidden or shocked_hits <= 0:
+        return [], []
+    chains = chains if chains > 0 else SHOCKCHAIN_CHAINS
+    bursts, up = rod_chain_bursts(shocked_hits, 1.0, chains - 1, shocked_hits, rod_life, rod_limit, rod_chains)
+    stay, stay_how, fixed = rod_stay(boss, radius, bursts, up, rod_life, rod_chains) if boss is not None else (
+        1.0, "", 1.0)
+    added = bursts * max(wave_hit, 0.0) * stay
+    if added <= 0:
+        return [], []
+    return [added_input("ShockchainRodChains", added)], [{
+        "label": f"{SHOCKCHAIN_ROD}: its chains to its own lodged Rods release Shockwaves*", "value": f"+{added:,.1f} DPS",
+        "confidence": "MEDIUM-LOW (RESEARCH101 R101-74: the Shockwave of the chaining arrow, best judgment)",
+        "entry": SHOCKCHAIN_ROD_ENTRY,
+        "basis": (f"{shocked_hits:.2f} arrows a second hit the boss Shocked ({shock_how}); each chains {chains:g} times, "
+                  f"to the rods lodged at the boss ({up:.1f} up: Limit {rod_limit:g}, {rod_life:g} s, at most "
+                  f"{rod_chains:g} chains a rod): {bursts:.2f} chains a second, each a {wave_hit:,.0f} Shockwave at "
+                  f"its rod" + (f" x{stay:.3f} in reach ({stay_how})" if stay_how else "") + f" = +{added:,.1f} DPS "
+                  f"(PoB scores no chain to a rod). Rows: the burst as the projectile's hit "
+                  f"+{bursts * max(arrow_hit, 0.0) * stay:,.1f}; the rods only extending chains, never bursting +0"
+                  + (f"; the boss standing still +{bursts * max(wave_hit, 0.0):,.1f}; every move its mean length "
+                     f"+{bursts * max(wave_hit, 0.0) * fixed:,.1f}" if stay_how else "")),
+        "play": (f"Shock the boss and keep firing {SHOCKCHAIN_ROD}: each Shocked hit lodges an arrow at the boss, and "
+                 f"later arrows chain to those rods, each chain a Shockwave. Without rods: +0; with them: "
+                 f"+{added:,.1f} DPS")}]
 
 
 # (RAMP15; COVU4 family 1's reaver_enrage_base_life_%_degen_per_minute, an UNDERCOUNT / a missing play choice before)
@@ -24605,15 +24655,18 @@ def spectre_spread_mods(groups: list[dict], forbidden: set[str] = frozenset(),
         if share < 1 - 1e-9:
             mods.append({**raw_mod("Damage", "MORE", 100 * (share - 1), tag=SPECTRE_SPREAD_ENTRY, minion=True),
                          "group": index})
-        rows = [f"the biggest boss ({big:g} m): x{spectre_spread_share(f, big):.3f}"]
+        rows = [f"the biggest boss ({big:g} m): x{spectre_spread_share(f, big):.3f}",
+                "all aimed at the boss (R101-75's row; even spacing gives a landing volley the same mean): x1.000"]
         if f["area"]:
             rows.append(f"the blast's lower bound (a point): x{1 - (1 - spread_hit_share(f['spread'], radius, True)) ** f['count']:.3f}")
         notes.append({"label": f"{gem}: {sid}'s projectile spread on the boss*", "value": f"x{share:.3f}",
-                      "confidence": "LOW", "entry": SPECTRE_SPREAD_ENTRY,
+                      "confidence": "MEDIUM-LOW", "entry": SPECTRE_SPREAD_ENTRY,
                       "basis": (f"{mid}'s chosen skill {sid} aims each of its {f['count']} projectile(s) within "
-                                f"{f['spread']:g} m of the boss ({SPECTRE_SPREAD_STAT}, read as 0.1 m units, UNVERIFIED; "
-                                f"uniform, LOW), {kind}; the boss's {radius:g} m hit radius; one projectile of a group "
-                                "hits a target at most (R35-15): PoB scores every use as a hit (it reads no spread)"),
+                                f"{f['spread']:g} m of the boss ({SPECTRE_SPREAD_STAT} / 10 = metres, R101-75 MEDIUM-HIGH; "
+                                f"uniform over the disc, R101-75 best judgment MEDIUM-LOW), {kind}; the boss's {radius:g} m "
+                                "hit radius (the projectile's own radius not in the data: not added, a lower reading); "
+                                "one projectile of a group hits a target at most (R35-15): PoB scores every use as a hit "
+                                "(it reads no spread)"),
                       "rows": rows})
     return mods, notes
 
@@ -38959,10 +39012,13 @@ TOAD_SECONDS, TOAD_SECONDS_ROW = 1.2, 1.1
 # with no press of yours: each its own Limit of 4 toads (max_toads_per_doedre_cursed_ground: "per" ground), all leaping
 # at the boss in them. Headline (MEDIUM-LOW): explosions x that count (at least 1), the Limit with the build's Limit
 # sources (curse_areas, GEM43). A curse cast by hand stays one area (a second costs a cast each duration: the row
-# before), and a curse triggered by minion deaths too (its areas land at the dying minion: UNVERIFIED that they stack
-# on the boss). (checked, grep of curse_areas / CURSE_AREAS over builder/search: the other readers, doom_blast_model
+# before). A curse triggered by minion deaths stacks the same way (RESEARCH101 R101-76, 9 Dec: "Limit 2 areas" HIGH,
+# both under the boss at once; the toad Limit of 4 per area best judgment MEDIUM-LOW, up to 8; the curse itself applies
+# once: a second area adds toads, not curse effect; the death rate decides how often areas are refreshed, and how many
+# while it is below one an area's duration). Rows: one area / 4 toads in total (the same number). (checked, grep of curse_areas / CURSE_AREAS over builder/search: the other readers, doom_blast_model
 # and annihilation_model (Hayoxi's), are unchanged.)
-TOAD_AREAS_WHY = "a triggered curse's areas kept up: min(Limit, its rate x duration), each its own 4 toads (COV77)"
+TOAD_AREAS_WHY = ("a triggered curse's areas kept up: min(Limit, its rate x duration), each its own 4 toads (COV77; "
+                  "RESEARCH101 R101-76: per-area toads MEDIUM-LOW)")
 
 
 def toad_areas_up(curse: "CurseUse | None", limit: float) -> float:
@@ -39036,8 +39092,8 @@ def toad_model(skills: list[Skill], curses: list[CurseUse],
                                 f"{TOADS_PER_AREA} live toads holds an area to {toads_per_second():.2f} a second (PoB alone: "
                                 f"4 a second whether or not an area is up). Rows: {TOAD_SECONDS_ROW:g} s a toad, "
                                 f"{share * toads_per_second(TOAD_SECONDS_ROW) * kept:.2f} a second"
-                                + (f"; {kept:.2f} areas under the boss counted ({TOAD_AREAS_WHY}), one area "
-                                   f"{per_second / kept:.2f}" if kept > 1 else
+                                + (f"; {kept:.2f} areas under the boss counted ({TOAD_AREAS_WHY}), one area or 4 "
+                                   f"toads in total (R101-76's rows) {per_second / kept:.2f}" if kept > 1 else
                                    f"; {limit:g} areas kept on the boss, {limit * per_second:.2f} (another cast each "
                                    "duration for each; UNVERIFIED whether every area's toads reach it)")
                                 + (f"; {limit:g} areas: {limit_how}" if limit_how else "")),

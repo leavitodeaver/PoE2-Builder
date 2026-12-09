@@ -157,10 +157,11 @@ def test_shockchain_arrow_carries_the_rod_stats_in_pob():
     assert models.SHOCKCHAIN_ROD in models.ROD_MAKERS and models.LIGHTNING_ROD in models.ROD_MAKERS
 
 
-def test_rod_model_gives_the_without_shockchain_row():
+def test_rod_model_gives_the_with_shockchain_row():
     la = models.Skill(name="Lightning Arrow")
     mods, notes = models.rod_burst_model(la, 3.0, 3, 2, 1.0, 5000.0, "t", without_shockchain=1234.5)
-    assert mods and "without Shockchain Arrow's lodged Rods" in notes[0]["basis"] and "+1,234.5" in notes[0]["basis"]
+    assert mods and "with Shockchain Arrow's lodged Rods bursting too" in notes[0]["basis"]
+    assert "+1,234.5" in notes[0]["basis"]
     plain = models.rod_burst_model(la, 3.0, 3, 2, 1.0, 5000.0, "t")[1][0]["basis"]
     assert "Shockchain" not in plain
 
@@ -196,19 +197,29 @@ def _rod_bursts(rows):
     return a.rod_bursts({"index": 0}, la, {"Speed": 3.0, "HitChance": 100.0})
 
 
-def test_rod_bursts_count_shockchain_arrows_as_rods():
+def test_rod_bursts_give_shockchain_rods_to_lightning_arrow_as_a_row_only():
+    """R101-74: a Shockchain rod has no damage of its own: Lightning Arrow chaining to it is the row, not the headline."""
     sc = {"index": 2, "name": models.SHOCKCHAIN_ROD, "triggered": True, "speed": 0.5, "AverageHit": 4000.0,
           "HitChance": 100.0, "instanceLimit": 10}
     rod = {"index": 1, "name": models.LIGHTNING_ROD, "triggered": True, "speed": 0.5, "AverageHit": 6000.0,
            "HitChance": 100.0, "instanceLimit": 10}
-    mods, notes = _rod_bursts([sc])
-    assert mods and models.added_total(mods) > 0, notes
-    assert "without Shockchain Arrow's lodged Rods" in notes[0]["basis"] and "+0.0" in notes[0]["basis"]
-    assert "each lodging as a Rod" in notes[0]["basis"]
+    assert _rod_bursts([sc]) == ([], [])
     both, both_notes = _rod_bursts([rod, sc])
     alone = models.added_total(_rod_bursts([rod])[0])
-    assert models.added_total(both) > alone > 0
-    assert f"+{alone:,.1f}" in both_notes[0]["basis"]
+    assert models.added_total(both) == pytest.approx(alone) and alone > 0
+    assert "with Shockchain Arrow's lodged Rods bursting too" in both_notes[0]["basis"]
+
+
+def test_shockchain_chains_to_its_own_rods_release_shockwaves():
+    sc = models.Skill(name=models.SHOCKCHAIN_ROD)
+    mods, notes = models.shockchain_rod_model(sc, 1.0, 3, 5000.0, 2000.0, "t")
+    # one Shocked hit a second makes one rod a second: up min(10, 20) = 10; 3 chains an arrow, at most 8 a rod
+    assert models.added_total(mods) == pytest.approx(3 * 5000.0)
+    assert "+6,000.0" in notes[0]["basis"] and "never bursting +0" in notes[0]["basis"]
+    assert models.shockchain_rod_model(sc, 0.0, 3, 5000.0, 2000.0, "t") == ([], [])
+    assert models.shockchain_rod_model(models.Skill(name="Lightning Arrow"), 1.0, 3, 5000.0, 2000.0, "t") == ([], [])
+    slow = models.added_total(models.shockchain_rod_model(sc, 0.05, 3, 5000.0, 2000.0, "t")[0])
+    assert slow == pytest.approx(0.05 * 1 * 5000.0)  # (one rod up: one chain an arrow)
 
 
 def test_doedre_triggered_curse_keeps_its_areas_under_the_boss():

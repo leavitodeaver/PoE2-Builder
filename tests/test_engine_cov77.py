@@ -61,6 +61,30 @@ def test_assumptions_count_shockchain_rods_on_a_lightning_arrow_build(engine):
     stats = build.call("stats", fields=models.MODEL_FIELDS)
     mods, notes = search.assumptions.rod_bursts(group, main, stats)
     print(notes)
-    # (a positive press rate: the lodged-Rod row; none chosen: no model, CLAUDE.md's no source, 0)
-    assert (mods and models.added_total(mods) > 0 and "without Shockchain Arrow's lodged Rods" in notes[0]["basis"]
-            ) or (mods, notes) == ([], [])
+    # (R101-74: a Shockchain rod has no damage of its own, so with no Lightning Rod group Lightning Arrow's chains to
+    # Shockchain's rods give no headline burst: no model)
+    assert (mods, notes) == ([], [])
+
+
+def test_a_shockchain_arrow_main_scores_its_own_rods_from_its_shocked_share(engine):
+    from builder.request.schema import BuildRequest
+    from builder.search import models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Shockchain Arrow", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Shockchain Arrow"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    group = next(g for g in build.groups() if g["main"])
+    main = next(models.Skill.of(s) for s in build.call("activeSkills")["skills"]
+                if not s["disabled"] and s["name"] == models.SHOCKCHAIN_ROD)
+    sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
+                      without=models.clean_rows(models.SHOCK_SETS[main.name][3]))["sets"]
+    print(sets)
+    assert {"Projectile", "Shockwave"} <= {x.get("label") for x in sets}
+    mods, notes = search.assumptions.shockchain_rods(main, sets, 0.5, "t")
+    print(notes)
+    assert mods and models.added_total(mods) > 0 and "Shockwave" in notes[0]["basis"]

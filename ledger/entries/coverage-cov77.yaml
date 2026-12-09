@@ -208,28 +208,33 @@
   status: proposed
 
 - id: model-cov77-shockchain-lodged-rods
-  title: "Shockchain Arrow's arrow lodges as a Lightning Rod that Lightning Arrow / Galvanic Shards chain to, up to 8 bursts a Rod (models.rod_burst_model, Assumptions.rod_bursts)"
+  title: "Shockchain Arrow's arrow lodges as a Lightning Rod: its own later arrows chain to it, each chain a Shockwave at the rod (models.shockchain_rod_model, R101-74); Lightning Arrow chaining to it a row (models.rod_burst_model)"
   kind: model
   model: lightning_rod_chains
   stats: ["lightning_rod_number_of_chains_allowed"]
   skill: [Shockchain Arrow]
-  confidence: LOW
+  confidence: MEDIUM-LOW
   notes: >-
-    Game text (ActiveSkills shockchain_arrow, 26650308): "After the final Chain, the arrow lodges into the ground as a
-    Lightning Rod"; patch 0.5.4b: "Fixed a bug where Lightning Arrow could not chain to Lightning Rods created by
-    Shockchain Arrow". ShockchainArrowPlayer carries lightning_rod_number_of_chains_allowed 8 and
-    number_of_lightning_rods_allowed 10 on both its stat sets (PoB act_dex.lua); PoB reads neither (RAMP14's check).
-    RAMP14's model counted Lightning Rod's arrows only; Assumptions.rod_bursts now also takes a Shockchain Arrow group
-    outside the main one as a Rod maker at its own use rate (_side_rows: the search's presses, no flat rate), one Rod an
-    arrow (LINGERING_ARROWS' reading), its chains allowed read from its own level stats. The burst's damage has no stat
-    set (Shockchain's are Projectile and Shockwave): taken LOW as the Shockchain group's PoB average hit x hit chance
-    (UNVERIFIED which hit the game uses). On a lone boss the arrow is read to lodge at its last hit (UNVERIFIED). Row:
-    the bursts without Shockchain's Rods (Lightning Rod's alone; 0 with none). The one-rule stay (rod_stay) applies.
-  sources: ["builder/search/models.py (SHOCKCHAIN_ROD, ROD_MAKERS, rod_burst_model's without_shockchain)",
-            "builder/search/assumptions.py (Assumptions.rod_bursts)",
+    Game text (ActiveSkills shockchain_arrow, 26650308): "Hitting such an enemy will cause your arrow to release a
+    damaging shockwave and Chain towards nearby targets, with those Chaining Hits also releasing a shockwave. After the
+    final Chain, the arrow lodges into the ground as a Lightning Rod"; "Arrow disappears after being Chained to 8 times"
+    (lightning_rod_number_of_chains_allowed 8), "Maximum 10 active Arrows" (number_of_lightning_rods_allowed 10). PoB
+    reads neither (RAMP14's check). RESEARCH101 R101-74 (9 Dec, best judgment MEDIUM-LOW): the rod has no damage stat
+    set of its own; a later Shockchain arrow's chain landing on it releases the Shockwave set's hit (507% at 20, 2.5 m)
+    at the rod. So for a Shockchain Arrow main (Assumptions.shockchain_rods, beside GEM19's SHOCK_SETS): its hits a
+    second x the Shocked share (shock_set_share) lodge rods at the boss (on a lone boss the arrow lodges there:
+    UNVERIFIED), up min(Limit, rate x 20 s); each Shocked arrow chains min(number_of_chains, rods up) times, at most 8 a
+    rod, each the Shockwave's hit (setRates' Shockwave DPS / Speed), x the one-rule stay (rod_stay, 2.5 m). Rows: the
+    burst as the projectile's hit; the rods only extending chains, never bursting (0). For Lightning Arrow / Galvanic
+    Shards (RAMP14's rod_burst_model), a Shockchain rod no longer counts as a bursting Rod in the headline (no damage of
+    its own); counted at its arrow's hit it is a row (UNVERIFIED; patch 0.5.4b: "Fixed a bug where Lightning Arrow could
+    not chain to Lightning Rods created by Shockchain Arrow"). Settles it: a clip of chains landing on a rod.
+  sources: ["builder/search/models.py (SHOCKCHAIN_ROD, ROD_MAKERS, shockchain_rod_model, rod_burst_model's row)",
+            "scratch/manager/research/shockchain-rod-spectre-spread-doedre-undoing-r101.md (R101-74)",
+            "builder/search/assumptions.py (Assumptions.rod_bursts, Assumptions.shockchain_rods)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (ShockchainArrowPlayer)",
             "scratch/manager/research/patchnotes (0.5.4b)"]
-  test_in_game: "Shockchain Arrow a lone shocked boss, then Lightning Arrow it: watch for a Rod at the boss and its bursts."
+  test_in_game: "Shockchain Arrow a lone Shocked boss again and again: do later arrows chain to the rods at the boss, each with a Shockwave?"
   status: proposed
 
 - id: model-cov77-doedre-areas-kept
@@ -247,8 +252,10 @@
     it hit), each trigger lays an area and past the Limit the oldest goes (MECHB34's reading, poe-vault 0.5: "new areas
     overwrite existing ones"), so min(Limit, rate x duration) areas stand under the boss, each spawning its own toads:
     Dark Consequences' explosions x that count (at least 1). A curse cast by hand stays one area (a second costs a cast
-    each duration: the row, as before); a curse triggered by minion deaths too (its areas land at the minion: UNVERIFIED
-    that they stack on the boss). The Limit includes the build's Limit sources (curse_areas). Moves Dark Consequences'
+    each duration: the row, as before). A curse triggered by minion deaths stacks the same way (CurseUse.rate set in
+    curse_uses' death branch too): RESEARCH101 R101-76 (9 Dec): "Limit 2 areas" HIGH, both under the boss at once, the
+    toad Limit of 4 per area (best judgment MEDIUM-LOW, up to 8), the curse itself once (a second area adds toads, not
+    curse effect); rows: one area / 4 toads in total. The Limit includes the build's Limit sources (curse_areas). Moves Dark Consequences'
     rate and the Witchtoad deaths on builds with Doedre's Undoing on a meta-triggered curse.
   sources: ["builder/search/models.py (TOAD_AREAS_WHY, toad_areas_up, toad_model, CurseUse.rate, curse_uses)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportDoedresUndoingPlayer)"]
@@ -264,20 +271,23 @@
           "Chaos Spark", "Death Mortar", "Explosive Grenade", "Goop Ball", "Ice Projectile", "Large Ball Spit",
           "Large Goop Ball", "Mortar", "Napalm Cannon", "Rock Throw", "Spear Throw", "Spike Burst", "Spike Mortar",
           "Spike Nova", "Spike Shrapnel", "Triple Mortar", "Vomit", "Web Projectile"]
-  confidence: LOW
+  confidence: MEDIUM-LOW
   notes: >-
-    35 spectre.lua blocks carry projectile_spread_radius (0.3-2.5 m read as 0.1 m units; no stat text: checked, every
+    35 spectre.lua blocks carry projectile_spread_radius (0.3-2.5 m: value / 10 = metres, RESEARCH101 R101-75
+    MEDIUM-HIGH, as every distance stat; no stat text: checked, every
     26650308 .csd, JEWEL18's check); PoB reads it nowhere (checked: SkillStatMap.lua, spectre.lua statMaps) and scores
     every use as a hit on the boss. models.spectre_spread_facts reads each block: the spread, projectiles a use
     (number_of_projectiles_override, else base + additional), LOBBED (a projectile_ballistic_angle_* flag in its stats
     list), AREA (PoB's area flag, is_area_damage or base_skill_area_of_effect_+%), no damage (base_deal_no_damage).
-    The aim uniform over the spread disc (LOW). A lobbed non-area projectile hits when it lands within the boss's hit
+    The aim uniform over the spread disc (R101-75's best judgment, MEDIUM-LOW: no even-spacing stat beside it). A lobbed non-area projectile hits when it lands within the boss's hit
     radius b: (b/s)^2; a flying one when its line passes within b: (2/pi)(asin q + q sqrt(1-q^2)), q = b/s; at most one
     of a group hits a target (R35-15, MEDIUM): 1 - (1-p)^N. Area skills: no cut (the blast radius isn't in the data;
     a row at the point lower bound); damage-free ones: nothing. b = the scored boss's (bosses.hit_radius; default
-    Pinnacle worst case 0.3 m); row: the biggest boss 1.0 m. Sizes at 0.3 m / 1.0 m: Goblin Spear Throw x0.04 / x0.44,
+    Pinnacle worst case 0.3 m; the projectile's own radius, R101-75's a = b + p, isn't in the data: not added, a lower
+    reading); rows: the biggest boss 1.0 m; all aimed at the boss (x1; even spacing gives a landing volley the same mean). Sizes at 0.3 m / 1.0 m: Goblin Spear Throw x0.04 / x0.44,
     Quill Crab Spike Burst x0.053 / x0.59, Rock Throw x0.25 / x1. Moves spectre / Tamed Companion builds whose chosen
-    skill carries the stat. Second source: none for the unit or the distribution (UNVERIFIED; an in-game look settles it).
+    skill carries the stat. Second source: RESEARCH101 R101-75 (the unit from the 10-a-metre distance stats' card
+    texts); the distribution best judgment (a clip of a spectre's volley at a boss settles it).
   sources: ["builder/search/models.py (SPECTRE_SPREAD_STAT, spectre_spread_facts, spread_hit_share, spectre_spread_share, spectre_spread_mods)",
             "builder/search/assumptions.py (spread_boss_radius; spectre_stat_mods' boss_radius)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua"]
