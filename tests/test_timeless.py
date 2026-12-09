@@ -107,19 +107,20 @@ def engine():
 
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
-    # (R10 TREE1) These pins were made on 0.5's jewel radii: the engine starts under the 0.5 rules (1.0.0 line 1514's -30%
-    # radius is pinned in test_tree1's PoB test); the bridge reads POE2_RULES once, at its start
+    # (R10 TREE1) These pins were made on 0.5's jewel radii: the module runs under the 0.5 rules (1.0.0 line 1514's -30%
+    # radius is pinned in test_tree1's PoB test). For the module's whole life: the bridge follows the rules at each call
+    # (BRIDGE_RULES10 from builder.rules10, AUDIT67 A67-30), at its start until that flag is set
     held = os.environ.get("POE2_RULES")
     os.environ["POE2_RULES"] = "0.5"
     try:
         engine = PobEngine()
+        assert engine.call("radiusScale")["scale"] == 1
+        yield engine
     finally:
         if held is None:
             os.environ.pop("POE2_RULES", None)
         else:
             os.environ["POE2_RULES"] = held
-    assert engine.call("radiusScale")["scale"] == 1
-    yield engine
     if enabled:
         faulthandler.enable()
 

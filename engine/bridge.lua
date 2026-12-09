@@ -11143,7 +11143,7 @@ end
 -- lowered by 30%. This includes Unique items, and existing items will be affected by this change." PoB (0.5 code) keeps
 -- the 0.5 radii (Data.lua jewelRadii "0_1": Small 1000 / Medium 1150 / Large 1300 / Very Large 1500, x the game constant
 -- PassiveTreeJewelDistanceMultiplier 1.2) and builds each socket's and keystone's nodesInRadius from them when a tree
--- loads. Under the 1.0 rules (POE2_RULES unset or not "0.5", read once when the engine starts: builder/rules10.py's switch)
+-- loads. Under the 1.0 rules (BRIDGE_RULES10 before each call; until it is set, POE2_RULES at start: builder/rules10.py)
 -- every radius's squared bounds are taken x 0.7^2 (the radius x 0.7), the "Variable" rings' inner bound too (the HEADLINE:
 -- RESEARCH101 R101-29, MEDIUM-LOW: PassiveJewelRadii holds a ring's inner and outer edges in one row, e.g. Small ring
 -- 800-1100 -> 560-770; cutting only the outer edge would empty every ring from Small up), and the trees already loaded
@@ -11170,26 +11170,39 @@ BRIDGE_RADIUS_SCALE = 1
 		end
 		return os.getenv(name)
 	end
-	local rules = (env("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$")
+	local startRules = (env("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$")
+	-- (AUDIT67 A67-30, the manager's ruling: ONE switch) The rules in force: BRIDGE_RULES10, which the engine sets from
+	-- builder.rules10 before each call (ITEMS1's PobEngine.sync_rules), and until that flag is set, POE2_RULES at start
+	local function rulesOn()
+		local flag = rawget(_G, "BRIDGE_RULES10")
+		if flag ~= nil then
+			return flag and true or false
+		end
+		return startRules ~= "0.5"
+	end
 	local function radiiOf05()
 		local list = data.jewelRadius
 		return list and list[1] and list[1].outer == 1000 and list[2] and list[2].outer == 1150 and list[3]
 			and list[3].outer == 1300 and list[4] and list[4].outer == 1500
 			and data.gameConstants["PassiveTreeJewelDistanceMultiplier"] == 1.2
 	end
+	local function wanted()
+		return (rulesOn() and radiiOf05()) and SCALE or 1
+	end
+	-- the squared bounds at the wanted scale (at 1: PoB's own numbers again, so a switch back to 0.5 restores them)
 	local function scaleRadii()
-		BRIDGE_RADIUS_SCALE = 1
-		if rules == "0.5" or not radiiOf05() then
-			return
+		local scale = wanted()
+		if data.jewelRadius and radiiOf05() then
+			local m = data.gameConstants["PassiveTreeJewelDistanceMultiplier"]
+			for _, info in ipairs(data.jewelRadius) do
+				info.outerSquared = (info.outer * scale * m) ^ 2
+				info.innerSquared = (info.inner * scale * m) ^ 2
+				local ring = scale ~= 1 and info.inner > 0  -- (R101-29's ROW: the 0.5 ring)
+				info.ringRowInnerSquared = ring and (info.inner * m) ^ 2 or nil
+				info.ringRowOuterSquared = ring and (info.outer * m) ^ 2 or nil
+			end
 		end
-		local m = data.gameConstants["PassiveTreeJewelDistanceMultiplier"]
-		for _, info in ipairs(data.jewelRadius) do
-			info.outerSquared = (info.outer * SCALE * m) ^ 2
-			info.innerSquared = (info.inner * SCALE * m) ^ 2
-			info.ringRowInnerSquared = info.inner > 0 and (info.inner * m) ^ 2 or nil  -- (R101-29's ROW: the 0.5 ring)
-			info.ringRowOuterSquared = info.inner > 0 and (info.outer * m) ^ 2 or nil
-		end
-		BRIDGE_RADIUS_SCALE = SCALE
+		BRIDGE_RADIUS_SCALE = scale
 	end
 	local function inRadius(centre, tree, sockets)
 		local out = { }
@@ -11223,17 +11236,15 @@ BRIDGE_RADIUS_SCALE = 1
 			end
 		end
 	end
-	-- a tree PoB built before the radii were scaled (main:Init loads the latest tree before this file) is re-read once
+	-- each loaded tree is re-read when its radius sets were read at another scale (main:Init loads the latest tree before
+	-- this file, at PoB's 1; a rules switch changes the scale): done[tree] = the scale its sets hold
 	local done = setmetatable({ }, { __mode = "k" })
 	local function rereadLoaded()
-		if BRIDGE_RADIUS_SCALE == 1 then
-			return
-		end
 		for _, tree in pairs(__mainObject__.main.tree or { }) do
-			if not done[tree] then
+			if (done[tree] or 1) ~= BRIDGE_RADIUS_SCALE then
 				reread(tree)
-				done[tree] = true
 			end
+			done[tree] = BRIDGE_RADIUS_SCALE
 		end
 	end
 	local realSet = data.setJewelRadiiGlobally
@@ -11248,6 +11259,22 @@ BRIDGE_RADIUS_SCALE = 1
 	elseif data.jewelRadius then
 		scaleRadii()
 		rereadLoaded()
+	end
+	-- (A67-30) before each bridge call: a rules switch since the last call re-scales, re-reads the trees, drops the
+	-- bridge's enlarged-radius sets and recalculates the build
+	local realDispatch = bridge_dispatch
+	function bridge_dispatch(method, jsonArgs)
+		if data.jewelRadius and wanted() ~= BRIDGE_RADIUS_SCALE then
+			scaleRadii()
+			rereadLoaded()
+			for spec in pairs(enlargedCache) do
+				enlargedCache[spec] = nil
+			end
+			if build then
+				recalc()
+			end
+		end
+		return realDispatch(method, jsonArgs)
 	end
 end)()
 

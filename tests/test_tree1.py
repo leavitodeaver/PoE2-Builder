@@ -124,6 +124,15 @@ def test_1_0_jewel_radii_are_30_percent_smaller_in_pob():
             counts[index] = len(same["base"])
         print("PROBE radius 1.0", counts)
         assert counts[1] < counts[2] <= counts[3] < counts[4] and 0.35 * 88 <= counts[4] <= 0.65 * 88
+        # (AUDIT67 A67-30) a rules switch after start: the bridge follows BRIDGE_RULES10 (the engine sets it from
+        # builder.rules10 before each call once ITEMS1's helper is in): 0.5's radius back, then 1.0's again
+        def very_large() -> int:
+            return len(engine.call("enlargedRadius", socket=7960, index=4, percent=0)["base"])
+
+        engine.lua.run("BRIDGE_RULES10 = false", "tree1_rules05")
+        assert engine.call("radiusScale")["scale"] == 1 and very_large() > 1.5 * counts[4] and not engine.call("radiusScale")["rings"][0].get("rowInner")
+        engine.lua.run("BRIDGE_RULES10 = true", "tree1_rules10")
+        assert engine.call("radiusScale")["scale"] == 0.7 and very_large() == counts[4]
     finally:
         if enabled:
             faulthandler.enable()
