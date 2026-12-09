@@ -308,3 +308,18 @@ def test_ruzhans_gambit_grants_the_trap_command():
     old = {c.name for c in models.djinn_commands_available(djinn, ["Grants Skill: Ruzhan's Trap"])}
     assert "Ruzhan's Trap" in new and new == old
     assert "Ruzhan's Trap" not in {c.name for c in models.djinn_commands_available(djinn, [])}
+
+
+def test_ancestral_spirits_1_0_extras_are_a_labelled_zero(monkeypatch):
+    """1.0.0 lines 605-607: the Jadecaster's Pin -> 20% increased Physical taken and the Jade Hulk's warcry Aftershock
+    chance need rates nothing reads: two labelled 0 notes beside the spirits' DPS, no score change; none under 0.5."""
+    types = [{"name": "Ancestral Spirit Turtle", "CombinedDPS": 81.9}, {"name": "Ancestral Jadecaster", "CombinedDPS": 65.5}]
+    totem = Skill("Shockwave Totem", group=1, attack=True, totem_limit=2)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    dps, notes = models.ancestral_spirits_model(types, totem)
+    assert dps == pytest.approx(2 * (81.9 + 65.5) / 2)
+    extra = [n for n in notes if "(1.0)" in n["label"]]
+    assert len(extra) == 2 and all(n["value"] == 0 and "no flat guess" in n["basis"] for n in extra)
+    assert models.ancestral_spirits_model(types, Skill("Spark", group=1, spell=True))[1][1:] == []
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert len(models.ancestral_spirits_model(types, totem)[1]) == 1

@@ -20279,6 +20279,29 @@ def crushing_fear_adds_row(kills: float, uses: float, strike_hit: float, how: st
 # at the resolve, like Thorns), PoB's own one-Turtle entry taken out of Full DPS. Not counted (labelled): spirits from
 # side totem skills (an undercount), the Turtle's Paua Shell Aura (defences) and the Warhorn's buffs.
 ANCESTRAL_SPIRITS = "Ancestral Spirits"
+# (R10 MECHBC1, 1.0.0 lines 605-607; UNDERCOUNTS) "The Ancestral Spirits Skill granted by the Answered Call Ascendancy
+# Passive Skill now have additional effects": the Jadecaster "causes enemies it pins to take 20% increased Physical
+# damage"; the Jade Hulk "also grants 25% surpassing chance for slams to cause Aftershocks to allies buffed by its
+# warcry". Neither is counted: the Jadecaster's Pin of the boss needs its Pin buildup (no lane reads a spirit's), and the
+# Hulk's warcry buff on you needs its cry rate and duration (neither in PoB 0.5 data nor the notes); which type each
+# summon makes is UNVERIFIED (above). No source: 0 with this note and "with it" rows (CLAUDE.md), under the 1.0 rules.
+SPIRITS_EXTRAS_10 = (("Ancestral Jadecaster", "enemies it Pins take 20% increased Physical damage",
+                      "x1.2 on your Physical hits while it holds the boss Pinned"),
+                     ("Ancestral Jade Hulk", "25% Surpassing chance for your Slams to cause Aftershocks while its warcry "
+                      "buffs you", "+25% Aftershock chance on your Slams while buffed"))
+
+
+def ancestral_spirits_extras_10(spirits: float) -> list[dict]:
+    """(R10, 1.0.0 lines 605-607) A labelled 0 for the 1.0 Jadecaster / Jade Hulk effects when spirits are counted."""
+    if not rules10.on() or spirits <= 0:
+        return []
+    return [{"label": f"{name} (1.0): {what} (not counted)*", "value": 0, "confidence": "LOW",
+             "basis": (f"1.0 (patch 1.0.0 lines 605-607): the {name} {what}. Not counted: it needs the spirit's "
+                       + ("Pin buildup on the boss" if "Pins" in what else "warcry's rate and duration on you")
+                       + ", which nothing reads yet, and which type each summon makes is UNVERIFIED: 0, no flat guess. "
+                       f"Row: with it, {row}"),
+             "play": f"Ancestral Spirits in 1.0: the {name} adds {row}; not in the score."}
+            for name, what, row in SPIRITS_EXTRAS_10]
 
 
 def ancestral_spirits_model(types: list[dict], main: Skill | None,
@@ -20310,7 +20333,7 @@ def ancestral_spirits_model(types: list[dict], main: Skill | None,
                             "scores none outside Full DPS, one Turtle inside it (taken out)"),
                   "play": (f"Keep your {limit:g} Totem{'s' if limit != 1 else ''} up: each brings an Ancestral Spirit "
                            f"(without them 0, with them {dps:.0f} DPS)"),
-                  "confidence": "LOW", "full_dps": {ANCESTRAL_SPIRITS: 0.0}}]
+                  "confidence": "LOW", "full_dps": {ANCESTRAL_SPIRITS: 0.0}}] + ancestral_spirits_extras_10(limit)
 
 
 # Eternal Hunt (MECHB20; MECHB19's research): the Azmerian Wolf's Command. The game: packleader_great_hunt.csd mode 7,
