@@ -5,6 +5,8 @@ words and the game data; every one is on only under the 1.0 rules (builder.rules
 """
 from __future__ import annotations
 
+import re
+
 from builder import rules10
 from builder.search.models import Skill, number, raw_mod
 
@@ -129,3 +131,85 @@ def cast_time_10_mods(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
                                 f"+{added:g} s to Total Cast Time (PoB's 0.5 data: {old:g} s + {added:g} s); its use rate "
                                 f"and Energy cost read the 1.0 time")})
     return mods, notes
+
+
+# Inevitable Attack Critical Hits (1.0.0 line 257; Hinekora's Sight's new line, new drops only; an UNDERCOUNT): PoB 0.5's
+# ModParser reads "Inevitable Critical Hits" (flag InevitableCriticalHits, CalcOffence 3909: CritChance 100% with the
+# re-roll penalty on crit damage) but not the Attack-only wording, so the line is given to PoB as that flag on Attacks
+# (KeywordFlag Attack). The keyword's meaning is taken as the Oracle's (Forced Outcome's "Inevitable Critical Hits",
+# KeywordPopups InevitableCriticalHits) narrowed to Attacks (the 1.0 popup: UNVERIFIED until the 11 Dec export). Read
+# under both rules (the 0.5 data has no such line).
+INEVITABLE_ATTACK_CRITS = re.compile(r"^Inevitable Attack Critical (?:Hits|Strikes)$", re.I)
+INEVITABLE_ATTACK_ENTRY = "model-r10-mechbc1-inevitable-attack-crits"
+
+
+def inevitable_attack_crits(texts: list[str]) -> tuple[list[dict], list[dict]]:
+    """(R10, 1.0.0 line 257) The InevitableCriticalHits flag on Attacks for each "Inevitable Attack Critical Hits"
+    line PoB doesn't parse (see above)."""
+    if not any(INEVITABLE_ATTACK_CRITS.match(t.strip()) for t in texts):
+        return [], []
+    return [raw_mod("InevitableCriticalHits", "FLAG", 1, tag=INEVITABLE_ATTACK_ENTRY, keywords=["Attack"])], [{
+        "label": "Inevitable Attack Critical Hits", "value": "on Attacks", "confidence": "MEDIUM",
+        "entry": INEVITABLE_ATTACK_ENTRY,
+        "basis": ("1.0 (patch 1.0.0 line 257, Hinekora's Sight): PoB reads only 'Inevitable Critical Hits'; given to it as "
+                  "that flag on Attacks (CritChance 100% with the crit-damage re-roll penalty, as Forced Outcome's; the "
+                  "1.0 keyword text UNVERIFIED)")}]
+
+
+# Rain Skills fire an additional Projectile (1.0.0 line 1460; the Dyad / Twin / Gemini Crossbow implicit, new drops only,
+# replacing "Loads an additional Bolt"; an UNDERCOUNT): PoB 0.5's ModParser has "skills fire an additional projectile"
+# and the Grenade / Wand / Attack forms, no Rain form (checked: ModParser.lua grep "fire an additional projectile"; what it
+# makes of the line: tests/test_r10_mechbc1_pob.py). Given to PoB as ProjectileCount BASE +N on the main skill when it is a
+# Rain skill (SkillType Rain); a Rain side skill isn't read (named). The bases' implicit itself is ITEMS1's (the bases).
+RAIN_PROJECTILES = re.compile(r"^Rain Skills fire (an|\d+) additional Projectiles?$", re.I)
+RAIN_PROJECTILES_ENTRY = "model-r10-mechbc1-rain-projectiles"
+
+
+def rain_projectiles(texts: list[str], main: Skill | None, main_types: set[str]) -> tuple[list[dict], list[dict]]:
+    """(R10, 1.0.0 line 1460) ProjectileCount +N on a Rain main skill for each "Rain Skills fire N additional
+    Projectiles" line (see above)."""
+    count = sum(1 if m.group(1).lower() == "an" else int(m.group(1))
+                for t in texts if (m := RAIN_PROJECTILES.match(t.strip())))
+    if count <= 0 or main is None:
+        return [], []
+    if "Rain" not in main_types:
+        return [], [{"label": f"Rain Skills fire {count} additional Projectile(s): not the main skill's", "value": 0,
+                     "confidence": "HIGH", "entry": RAIN_PROJECTILES_ENTRY,
+                     "basis": f"{main.name} isn't a Rain skill (a Rain side skill isn't read)"}]
+    return [raw_mod("ProjectileCount", "BASE", count, main.name, tag=RAIN_PROJECTILES_ENTRY)], [{
+        "label": f"{main.name}: +{count} Projectile(s) (Rain Skills line)", "value": f"+{count}", "confidence": "HIGH",
+        "entry": RAIN_PROJECTILES_ENTRY,
+        "basis": ("1.0 (patch 1.0.0 line 1460): the Dyad / Twin / Gemini Crossbow implicit 'Rain Skills fire an "
+                  "additional Projectile', which PoB 0.5 doesn't parse")}]
+
+
+# Blood Price (1.0.0 line 220; new copies only; an UNDERCOUNT): "Attacks gain added Physical Damage equal to 25-33% of
+# their Life Cost, and Blood Magic". PoB 0.5 parses "Attacks have Blood Magic" (CostLifeInsteadOfMana on Attacks) but has
+# no added-damage-from-Life-Cost form, so the main Attack gets PhysicalMin / PhysicalMax BASE = N% of PoB's LifeCost for
+# it (the added damage doesn't change the cost, so one read is exact). The 1.0 line's exact wording is UNVERIFIED (the
+# unique's text is COV75's, raw_1_0); a Blood Magic line PoB can't parse is the text's, not modelled here.
+LIFE_COST_PHYSICAL = re.compile(r"^Attacks gain (?:added Physical Damage|Physical Damage added) equal to "
+                                r"(\d+(?:\.\d+)?)% of their Life Cost$", re.I)
+LIFE_COST_PHYSICAL_ENTRY = "model-r10-mechbc1-life-cost-physical"
+
+
+def life_cost_percent(texts: list[str]) -> float:
+    """(R10, 1.0.0 line 220) The build's "Attacks gain added Physical Damage equal to N% of their Life Cost", summed."""
+    return sum(float(m.group(1)) for t in texts if (m := LIFE_COST_PHYSICAL.match(t.strip())))
+
+
+def life_cost_physical(percent: float, main: Skill | None, life_cost: float) -> tuple[list[dict], list[dict]]:
+    """(R10, 1.0.0 line 220) Added Physical on the main Attack equal to `percent`% of its Life Cost (PoB's LifeCost)."""
+    if percent <= 0 or main is None or not main.attack:
+        return [], []
+    added = percent / 100 * max(life_cost, 0.0)
+    label = f"{main.name}: added Physical equal to {percent:g}% of its Life Cost"
+    if added <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "HIGH", "entry": LIFE_COST_PHYSICAL_ENTRY,
+                     "basis": f"{main.name} costs no Life (PoB's LifeCost 0): nothing added"}]
+    return [raw_mod("PhysicalMin", "BASE", added, main.name, tag=LIFE_COST_PHYSICAL_ENTRY, keywords=["Attack"]),
+            raw_mod("PhysicalMax", "BASE", added, main.name, tag=LIFE_COST_PHYSICAL_ENTRY, keywords=["Attack"])], [{
+        "label": label, "value": f"+{added:.0f}", "confidence": "MEDIUM", "entry": LIFE_COST_PHYSICAL_ENTRY,
+        "basis": (f"1.0 (patch 1.0.0 line 220, Blood Price): {percent:g}% of {main.name}'s {life_cost:.0f} Life cost "
+                  f"(PoB's) = {added:.0f} added Physical damage; PoB 0.5 has no such line (its exact 1.0 wording "
+                  "UNVERIFIED)")}]

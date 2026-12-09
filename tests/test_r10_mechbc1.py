@@ -335,6 +335,16 @@ def test_byrnabas_storm_limit_line_is_read_in_either_wording():
         assert assumptions.limit_line_adds([line], {"Orb"}) == 0, line
 
 
+def test_inevitable_attack_critical_hits_is_pobs_flag_on_attacks():
+    """1.0.0 line 257: Hinekora's Sight's "Inevitable Attack Critical Hits" -> InevitableCriticalHits FLAG, Attack only."""
+    from builder.search import r10_mechb3
+
+    mods, notes = r10_mechb3.inevitable_attack_crits(["+500 to Accuracy Rating", "Inevitable Attack Critical Hits"])
+    assert [(m["name"], m["type"], m.get("keywordFlags")) for m in mods] == [("InevitableCriticalHits", "FLAG", ["Attack"])]
+    assert notes[0]["entry"] == r10_mechb3.INEVITABLE_ATTACK_ENTRY
+    assert r10_mechb3.inevitable_attack_crits(["Inevitable Critical Hits"]) == ([], [])  # (PoB parses that one)
+
+
 def test_kelaris_malediction_consumes_faster_with_cooldown_recovery_in_1_0(monkeypatch):
     """1.0.0 line 780: Kelari's Malediction's corpse interval scales with Cooldown Recovery (0.9 s / 1.5 = 0.6 s)."""
     stats = {"base_secondary_skill_effect_duration": 900, "skill_specific_stat_description_mode": 2}
@@ -344,3 +354,33 @@ def test_kelaris_malediction_consumes_faster_with_cooldown_recovery_in_1_0(monke
     assert models.kelari_beetle_explosions(kelari, {models.ADD_KILLS_STAT: 5.0})[0] == pytest.approx(2 / 0.6)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.kelari_beetle_explosions(kelari, {models.ADD_KILLS_STAT: 5.0})[0] == pytest.approx(2 / 0.9)
+
+
+def test_rain_skills_extra_projectile_reaches_a_rain_main_skill_only():
+    """1.0.0 line 1460: the 1.0 crossbow implicit "Rain Skills fire an additional Projectile" -> ProjectileCount +1 on
+    a Rain main skill; a non-Rain main skill gets a 0 note."""
+    from builder.search import r10_mechb3
+
+    rain = Skill("Rain of Arrows", 1, attack=True)
+    line = ["Rain Skills fire an additional Projectile"]
+    mods, notes = r10_mechb3.rain_projectiles(line, rain, {"Attack", "Projectile", "Rain"})
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("ProjectileCount", "BASE", 1)]
+    assert r10_mechb3.rain_projectiles(["Rain Skills fire 2 additional Projectiles"], rain, {"Rain"})[0][0]["value"] == 2
+    mods, notes = r10_mechb3.rain_projectiles(line, Skill("Spark", 1, spell=True), {"Spell", "Projectile"})
+    assert mods == [] and notes[0]["value"] == 0
+    assert r10_mechb3.rain_projectiles(["Skills fire an additional Projectile"], rain, {"Rain"}) == ([], [])
+
+
+def test_blood_price_adds_physical_equal_to_a_share_of_the_attacks_life_cost():
+    """1.0.0 line 220: "Attacks gain added Physical Damage equal to 30% of their Life Cost": PhysicalMin / Max +30% of
+    PoB's LifeCost on the main Attack; a spell or no Life cost: nothing."""
+    from builder.search import r10_mechb3
+
+    assert r10_mechb3.life_cost_percent(["Attacks gain added Physical Damage equal to 30% of their Life Cost",
+                                         "Attacks have Blood Magic"]) == 30
+    slam = Skill("Leap Slam", 1, attack=True, melee=True)
+    mods, notes = r10_mechb3.life_cost_physical(30, slam, 50.0)
+    assert [(m["name"], m["value"], m.get("keywordFlags")) for m in mods] == [("PhysicalMin", 15, ["Attack"]),
+                                                                             ("PhysicalMax", 15, ["Attack"])]
+    assert r10_mechb3.life_cost_physical(30, slam, 0.0)[0] == []
+    assert r10_mechb3.life_cost_physical(30, Skill("Spark", 1, spell=True), 50.0) == ([], [])

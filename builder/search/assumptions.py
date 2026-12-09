@@ -7301,6 +7301,17 @@ class Assumptions:
         # (R10 MECHBC1, 1.0.0 line 524: 1.0 base cast times over PoB 0.5 data's; models.CAST_TIME_10)
         r10c_mods, r10c_notes = r10_mechb3.cast_time_10_mods(found)
         stat_mods, stat_notes = stat_mods + r10c_mods, stat_notes + r10c_notes
+        # (R10 MECHBC1, 1.0.0 line 257: Hinekora's Sight's "Inevitable Attack Critical Hits"; r10_mechb3)
+        r10i_mods, r10i_notes = r10_mechb3.inevitable_attack_crits(line_texts)
+        stat_mods, stat_notes = stat_mods + r10i_mods, stat_notes + r10i_notes
+        if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
+            r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
+            stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes
+        # (R10 MECHBC1, 1.0.0 line 220: Blood Price's added Physical from the Attack's Life Cost; r10_mechb3)
+        if (r10l_percent := r10_mechb3.life_cost_percent(line_texts)) > 0 and main is not None and main.attack:
+            r10l_mods, r10l_notes = r10_mechb3.life_cost_physical(
+                r10l_percent, main, number(build.call("stats", fields=["LifeCost"]).get("LifeCost")))
+            stat_mods, stat_notes = stat_mods + r10l_mods, stat_notes + r10l_notes
         # (MECHC43) a main skill that spends the Combo other Strikes build (Culmination / Vruun's Inevitability,
         # skill_maximum_number_of_combo_stacks): its Combo on use from the build's own Strikes and the press model's
         # shares (models.vruun_combo_share's math), for PoB's Combo count (conditions.Conditions._combo_on_use, a round

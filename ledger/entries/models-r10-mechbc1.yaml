@@ -47,3 +47,51 @@
     MECHBB1's rows and can join the table. Only under the 1.0 rules (rules10.on()).
   sources: ["builder/search/models.py (CAST_TIME_10, cast_time_10, Skill.of)", "builder/search/r10_mechb3.py (cast_time_10_mods)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (HisFoulEmergencePlayer)"]
   status: proposed
+
+- id: model-r10-mechbc1-inevitable-attack-crits
+  title: "\"Inevitable Attack Critical Hits\" (1.0 Hinekora's Sight): PoB's InevitableCriticalHits flag on Attacks (PoB parses only the unqualified line)"
+  kind: model
+  model: inevitable_attack_crits
+  match: '^Inevitable Attack Critical (?:Hits|Strikes)$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    1.0.0 line 257: Hinekora's Sight "No longer grants the Future-Past Skill, and now has Inevitable Attack Critical
+    Hits. Existing Items will not have these changes." PoB 0.5's ModParser reads "inevitable critical hits" (flag
+    InevitableCriticalHits; CalcOffence 3909) but not the Attack-only form: the flag is given with KeywordFlag Attack.
+    The keyword's meaning taken as Forced Outcome's narrowed to Attacks (the 1.0 popup UNVERIFIED). The unique's text
+    is COV75's (tool_uniques raw_1_0); Future-Past stays on old copies.
+  sources: ["builder/search/r10_mechb3.py (INEVITABLE_ATTACK_CRITS, inevitable_attack_crits)", "builder/search/assumptions.py (after the Phasing block)"]
+  status: proposed
+
+- id: model-r10-mechbc1-rain-projectiles
+  title: "\"Rain Skills fire an additional Projectile\" (1.0 Dyad / Twin / Gemini Crossbow implicit): ProjectileCount +N on a Rain main skill (PoB 0.5 parses no Rain form)"
+  kind: model
+  model: rain_projectiles
+  match: '^Rain Skills fire (an|\d+) additional Projectiles?$'
+  stats: []
+  skill: []
+  confidence: HIGH
+  notes: >-
+    1.0.0 line 1460: "The Implicit Modifier on Dyad Crossbow, Twin Crossbow and Gemini Crossbow is now Rain Skills fire
+    an additional Projectile (previously Loads an additional Bolt). This does not affect existing items." The bases'
+    implicit is ITEMS1's (FOR ITEMS1). A Rain side skill isn't read (named in the note).
+  sources: ["builder/search/r10_mechb3.py (RAIN_PROJECTILES, rain_projectiles)", "builder/search/assumptions.py (after the Phasing block)"]
+  status: proposed
+
+- id: model-r10-mechbc1-life-cost-physical
+  title: "\"Attacks gain added Physical Damage equal to N% of their Life Cost\" (1.0 Blood Price): added Physical on the main Attack from PoB's LifeCost"
+  kind: model
+  model: life_cost_physical
+  match: '^Attacks gain (?:added Physical Damage|Physical Damage added) equal to (\d+(?:\.\d+)?)% of their Life Cost$'
+  stats: []
+  skill: []
+  confidence: MEDIUM
+  notes: >-
+    1.0.0 line 220: Blood Price "now grants Attacks gain added Physical Damage equal to 25-33% of their Life Cost, and
+    Blood Magic. Existing versions of this Unique are unaffected". PoB 0.5 parses "Attacks have Blood Magic" but no
+    added-from-Life-Cost line: PhysicalMin / PhysicalMax BASE = N% of PoB's LifeCost on the main Attack. The 1.0 text's
+    exact wording UNVERIFIED (COV75's raw_1_0). A side Attack isn't read.
+  sources: ["builder/search/r10_mechb3.py (LIFE_COST_PHYSICAL, life_cost_physical)", "builder/search/assumptions.py (after the Phasing block)"]
+  status: proposed
