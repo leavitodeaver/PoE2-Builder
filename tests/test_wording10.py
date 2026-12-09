@@ -56,3 +56,17 @@ def test_a65_31_bell_eaters_and_aggravated_on_take_both_wordings():
     m = models.SOME_BLEEDS_AGGRAVATED.match("Bleeding you inflict on Pinned Targets is Aggravated")
     assert models.AGGRAVATED_ON[m.group(1).lower()] == "Pinned"
     assert models.AGGRAVATED_ON["shocked enemies"] == "Shocked" and models.AGGRAVATED_ON["shocked targets"] == "Shocked"
+
+
+def test_regexes_added_since_the_sweep_take_both_wordings():
+    """(A66-38, after TRAIN171) the re-sweep of game-text regexes added since 568d97f29: a sample, both wordings."""
+    from builder.search import flasks
+
+    for word in ("Enemies", "Targets"):
+        assert conditions.DAZING_BLOCKS.match(f"20% chance to Daze {word} whose Hits you Block with a raised Shield")
+        assert models.POISON_VS_SLOWED.match(f"25% increased Duration of Poisons you inflict against Slowed {word}")
+        assert models.HERALD_POISON_VS_SLOWED.match(f"25% increased Duration of Poisons you inflict against Slowed {word}")
+        assert models.FULL_LIFE_EVADE_LINE.match(f"{word} which are on Full Life cannot Evade your Hits")
+        assert models.POISON_KILL_LIFE.match(f"Recover 1% of maximum Life per Poison affecting {word} you Kill")
+    for who in ("an enemy", "a target"):
+        assert flasks.LOCAL_KILL_CHARGE.search(f"20% chance to gain a charge when you kill {who}")

@@ -2715,7 +2715,7 @@ def damage_flasks_of(search) -> list[dict]:
 # it as a Power / Frenzy / Endurance one: corrected in ledger uniques-charge-on-kill). Kills are the boss preset's adds
 # the build kills (gain.add_kills, models.kill_rate); Devour's corpses (corpse_kills) are not kills: not counted. A lone
 # boss gives none (its death ends the fight).
-LOCAL_KILL_CHARGE = re.compile(r"^\s*(\d+(?:\.\d+)?)% chance to gain a charge when you kill an enemy\s*$", re.I | re.M)
+LOCAL_KILL_CHARGE = re.compile(r"^\s*(\d+(?:\.\d+)?)% chance to gain a charge when you kill (?:an enemy|a target)\s*$", re.I | re.M)
 
 
 def local_kill_charges(raw: str, gain: Charges) -> float:

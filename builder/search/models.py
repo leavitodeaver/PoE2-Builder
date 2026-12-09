@@ -28075,7 +28075,7 @@ BITTER_RUNE_RADIUS = 1.5
 # taken back to its share: an EnemyPoisonDuration INC of -N x (1 - u) beside PoB's +N (which applies, since the rune's
 # own mod makes the boss Slowed). The lower reading: if another Slow (a Chill, Temporal Chains, Maim) already keeps the
 # boss Slowed all fight, the take-back is an undercount (said; the row 'Slowed all fight' is PoB's +N).
-POISON_VS_SLOWED = re.compile(r"^(\d+(?:\.\d+)?)% increased Duration of Poisons you inflict against Slowed Enemies$", re.I)
+POISON_VS_SLOWED = re.compile(r"^(\d+(?:\.\d+)?)% increased Duration of Poisons you inflict against Slowed (?:Enemies|Targets)$", re.I)
 
 
 def bitter_rune_up(per_use: float, uses: float, corpses: float, users: int,
@@ -53113,7 +53113,7 @@ def one_of_charge_share(text: str, kind: str) -> float:
 # the same line also says "Share Charges with you" (the PoB ModCache joins it so on one item: what the shared charges
 # give you is UNVERIFIED). Which items carry these three lines in 0.5 is UNVERIFIED (none in PoB's Uniques files; poe2db's
 # Modifiers / Unique_item / Essence pages show none, 6 Dec): the fix moves no build unless one does.
-ENEMY_GAINS_CHARGE = re.compile(r"^\s*Enemies\b[^.]*?\bhave\b[^.]*?\bchance to gain\b", re.I)
+ENEMY_GAINS_CHARGE = re.compile(r"^\s*(?:Enemies|Targets)\b[^.]*?\bhave\b[^.]*?\bchance to gain\b", re.I)
 
 
 def enemy_gains_charge(text: str) -> bool:
@@ -53135,7 +53135,7 @@ def enemy_gains_charge(text: str) -> bool:
 # bridge.lua's useRates field list; COV73's first note said they don't: WRONG, GEM71 caught it). Not counted: the shield
 # stripped faster by the extra hits (second order). A group holding Heightened Accuracy II gets the gem form's reading
 # instead (one count).
-FULL_LIFE_EVADE_LINE = re.compile(r"^Enemies which are on Full Life cannot Evade your Hits$", re.I)
+FULL_LIFE_EVADE_LINE = re.compile(r"^(?:Enemies|Targets) which are on Full Life cannot Evade your Hits$", re.I)
 FULL_LIFE_EVADE_ENTRY = "items-full-life-enemies-cannot-evade"
 
 
@@ -53740,7 +53740,7 @@ def sprint_line_values(lines: Iterable[str], each: float, share: float, reps: fl
 #   DeflectEffect); no Deflection: 0.
 ARMOUR_VS_CRIT = re.compile(r"^Defend with (\d+(?:\.\d+)?)% of Armour against Critical Hits$", re.I)
 ARMOUR_VS_PROJ_ATTACK = re.compile(r"^Defend with (\d+(?:\.\d+)?)% of Armour against Projectile Attacks$", re.I)
-ARMOUR_VS_FAR = re.compile(r"^Defend with (\d+(?:\.\d+)?)% of Armour against Hits from Enemies that are further than "
+ARMOUR_VS_FAR = re.compile(r"^Defend with (\d+(?:\.\d+)?)% of Armour against Hits from (?:Enemies|Targets) that are further than "
                            r"(\d+(?:\.\d+)?)m away$", re.I)
 DEFLECT_CRIT = re.compile(r"^Prevent \+?(\d+(?:\.\d+)?)% of Damage from Deflected Critical Hits$", re.I)
 DEFLECT_RECOUP = re.compile(r"^(\d+(?:\.\d+)?)% of Damage taken from Deflected Hits Recouped as Life$", re.I)
@@ -54307,7 +54307,7 @@ def dex_satisfied_requirements(texts: list[str], stats: dict, sources: list[tupl
 # sooner (fewer hits: the count is the UPPER side, MEDIUM-LOW), and a Poison from the killing hit counts (UNVERIFIED);
 # a lone boss: no kills, 0. WAITS a one-line hook in MECH-C's Assumptions.life_mana_income (claims rule 5): add
 # `income.add("LifeOnKillRecovery", *models.poison_kill_life(texts, stats["Life"], enemies, poisons_per_kill(...))[:2])`.
-POISON_KILL_LIFE = re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum Life per Poison affecting Enemies you Kill$", re.I)
+POISON_KILL_LIFE = re.compile(r"^Recover (\d+(?:\.\d+)?)% of maximum Life per Poison affecting (?:Enemies|Targets) you Kill$", re.I)
 
 
 def poisons_per_kill(add_life: float, hit: float, chance: float, cap: float = 0.0) -> tuple[float, str]:
@@ -54351,7 +54351,7 @@ def poison_kill_life(texts: list[str], life: float, kills: float, poisons: tuple
 # Way of the Mountain's texts are built (assumptions.py ~5651 on TRAIN 168), `texts = models.join_split_lines([e["text"]
 # for e in source_lines])`, so both the MOUNTAIN_GAIN gate there and models.mountain_chance see the joined line.
 SPLIT_LINES = (  # (each fragment's pattern, in order); the joined line is the fragments joined by single spaces
-    (r"\d+(?:\.\d+)?% Surpassing chance per enemy Power to gain", r"Mountain's Teachings on Immobilising an enemy if",
+    (r"\d+(?:\.\d+)?% Surpassing chance per (?:enemy|target) Power to gain", r"Mountain's Teachings on Immobilising (?:an enemy|a target) if",
      r"you have the Way of the Mountain Ascendancy Passive Skill"),
 )
 _SPLIT_LINES = tuple(tuple(re.compile(f"^{p}$", re.I) for p in run) for run in SPLIT_LINES)
@@ -54840,7 +54840,7 @@ def cone_hazard_scale(main: Skill | None, texts: list[str], read: dict | None) -
 # by one in the past 4 s = 1 - exp(-rate x 4) (hits spread as a Poisson clock, MEDIUM; evenly spaced would give
 # min(1, rate x 4), the upper row). Given to PoB as the enemy's Armour / Evasion INC times that share (raw enemy mods,
 # never through the condition, so no double count). A Permafrost Bolts main counts its cones (is_hazard) one a use.
-HAZARD_SHRED_LINE = re.compile(r"^Enemies affected by your Hazards Recently have (\d+(?:\.\d+)?)% (reduced|increased) "
+HAZARD_SHRED_LINE = re.compile(r"^(?:Enemies|Targets) affected by your Hazards Recently have (\d+(?:\.\d+)?)% (reduced|increased) "
                                r"(Armour|Evasion Rating)$", re.I)
 HAZARD_SHRED_ENTRY = "model-covu6-hazard-shred"
 
@@ -54910,7 +54910,7 @@ def hazard_shred_model(texts: list[str], stats: dict, main: Skill | None, rates:
 # (checked: as above; second source for the acolyte: AUDIT22 A22-15; the totem's category from the table only). An add
 # not in ZEALOUS_ADD_CATEGORY: its doubled chance a row (UNVERIFIED), never the headline. Not counted (labelled): the
 # King's second-form totems (bosses.KILL_ROWS, a row there), the maze cultists (bosses.EVENT_KILLS: far from the King).
-ZEALOUS_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance for Enemies you Kill to Explode, dealing (\d+(?:\.\d+)?)%"
+ZEALOUS_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance for (?:Enemies|Targets) you Kill to Explode, dealing (\d+(?:\.\d+)?)%"
                           r"(?: of their maximum Life as Physical Damage)?$", re.I)
 ZEALOUS_DOUBLED = re.compile(r"^Chance is doubled against Undead and Demons$", re.I)
 ZEALOUS_ENTRY = "model-covu8-zealous-explode-on-kill"
@@ -55598,7 +55598,7 @@ def offering_target_model(skills: list[Skill], supports: dict[int, list[str]] | 
 # dies within the LARGEST distance the preset records (no placement data = 0), before the boss's resistances. The bound is a
 # few DPS on the one preset with data (the King's totems, 1,318 Life), so the line moves no build (pinned by a test); it is
 # re-checked whenever a preset gains add Life / placement data.
-RUPTURE_EXPLODE = re.compile(r"^cursed enemies killed by you, or by allies in your presence, have a (\d+(?:\.\d+)?)% chance "
+RUPTURE_EXPLODE = re.compile(r"^cursed (?:enemies|targets) killed by you, or by allies in your presence, have a (\d+(?:\.\d+)?)% chance "
                              r"to explode, dealing a quarter of their maximum life as (chaos|physical) damage$", re.I)
 RUPTURE_ENTRY = "no-effect-jewel17-rupture-cursed-kill-explosions"
 
@@ -56072,7 +56072,7 @@ HERALD_HINDER_ENTRY = "model-beast11-herald-plague-hinder"
 HINDER_SLOW = 30.0  # % movement speed (KeywordPopups Hinder)
 HINDER_SECONDS = 4.0  # s (KeywordPopups Hinder)
 HERALD_POISON_VS_SLOWED = re.compile(r"^(\d+(?:\.\d+)?)% increased Duration of Poisons you inflict against Slowed "
-                                     r"Enemies$", re.I)  # (MECHD18's POISON_VS_SLOWED, mech4; the same wording)
+                                     r"(?:Enemies|Targets)$", re.I)  # (MECHD18's POISON_VS_SLOWED, mech4; the same wording)
 
 
 def herald_hinder_share(kills: float, poison_chance: float, quality_chance: float,
@@ -56532,7 +56532,7 @@ def weapon_ward_mods(read: dict) -> tuple[list[dict], list[dict]]:
 # 20) stands in. Each hit: a tenth of an add's Life (bosses.add_life) less the boss's Fire resistance; the build's damage
 # modifiers are NOT applied (UNVERIFIED whether they scale it: row). Rows: every exploding add beside the boss (the play),
 # none in reach (0), the build's increased / more Fire scaling it (not read: said).
-BURNING_EXPLODE = re.compile(r"^Burning Enemies you kill have a (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to Explode, dealing a"
+BURNING_EXPLODE = re.compile(r"^Burning (?:Enemies|Targets) you kill have a (\(\d+-\d+\)|\d+(?:\.\d+)?)% chance to Explode, dealing a"
                              r"(?: tenth of their maximum Life as Fire Damage)?$", re.I)
 BURNING_EXPLODE_ENTRY = "model-searchb20-burning-explode-on-kill"
 EXPLODE_REACH = 2.0  # (LOW; see above)
@@ -56695,7 +56695,7 @@ def heart_ward_regen_mods(texts: list[str], paid: float, per_hit: float, pool: f
 # dies at the main skill's chance to inflict it on a hit (the lower reading: one hit), always exploding (no chance roll),
 # N% of an add's Life (bosses.add_life), less the boss's Lightning resistance, or for Physical its Armour against that
 # hit (PoB's armour / (armour + 10 x hit)) and Physical damage reduction. The build's modifiers not applied (UNVERIFIED).
-AILMENT_EXPLODE = re.compile(r"^(Bleeding|Shocked) Enemies you Kill Explode, dealing (\(\d+-\d+\)|\d+(?:\.\d+)?)% of"
+AILMENT_EXPLODE = re.compile(r"^(Bleeding|Shocked) (?:Enemies|Targets) you Kill Explode, dealing (\(\d+-\d+\)|\d+(?:\.\d+)?)% of"
                              r"(?: their (?:Maximum )?Life as (?:Physical|Lightning) Damage(?: which cannot Shock)?)?$", re.I)
 AILMENT_EXPLODE_TAIL = re.compile(r"^their (?:Maximum Life as Physical Damage|Life as Lightning Damage which cannot Shock)$",
                                   re.I)

@@ -7781,7 +7781,7 @@ DAZE_WORD = re.compile(r"\bdaz(?:e|es|ed|ing)\b", re.I)
 # (stats["_raised_share"]: 1 for a main skill that holds it raised all fight, else Raise Shield taps x 0.55 s, else 0),
 # every Blockable hit Blocked while raised (as recovery.raised_block_taken and magma_barrier_rate read it; MEDIUM). Not the
 # main skill's hits, so cannot_daze doesn't stop it. No raised shield: 0 (a play row: raise it to feed the Daze).
-DAZING_BLOCKS = re.compile(r"^(\d+(?:\.\d+)?)% chance to Daze Enemies whose Hits you Block with a raised Shield$", re.I)
+DAZING_BLOCKS = re.compile(r"^(\d+(?:\.\d+)?)% chance to Daze (?:Enemies|Targets) whose Hits you Block with a raised Shield$", re.I)
 
 
 def dazing_blocks(lines: list[str], stats: dict) -> list[tuple[str, tuple[float, float, str]]]:
@@ -13378,7 +13378,7 @@ def inverted_chance(support_stat: float, texts: list[str]) -> tuple[float, str]:
 # box's own) as HitsInvertEleResChance gives the fight's mean exactly. The 1.0 item text comes from the 1.0 overlay
 # (COV75 / ITEMS1); whether its 0.5 "Damage Penetrates 75% Cold Resistance" stays is UNVERIFIED (the note lists the three
 # lines it now grants and not the Penetration: best judgment, the Penetration GONE in 1.0; that line is the overlay's).
-FROZEN_INVERT = re.compile(r"^Hits against Frozen Enemies treats? (?:Enemy )?Monster Elemental Resistances? values as "
+FROZEN_INVERT = re.compile(r"^Hits against Frozen (?:Enemies|Targets) treats? (?:(?:Enemy|Target) )?Monster Elemental Resistances? values as "
                            r"inverted$", re.I)
 
 
