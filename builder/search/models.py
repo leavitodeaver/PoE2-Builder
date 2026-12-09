@@ -28139,8 +28139,8 @@ def tithe_mod_value(mod_id: str, stats: dict, metres: float, mines: int = AMANAM
     """(damage a second on the boss, Movement Speed % held, how) of one Abyssal modifier held by you (its player twin's
     daemons, beast_mods.json; see above). `level` (MECHD22): the daemons' actor level, YOUR character level (the twin
     is a modifier on you): each daemon's level-1 hit / damage over time grown by beast_level_scale (BEAST11's growth,
-    the game's skill effectiveness by actor level, MEDIUM; MEDIUM-LOW that the twin's daemons take the owner's level;
-    row: level 1, the old reading); None: level 1."""
+    the game's skill effectiveness by actor level, MEDIUM; UNVERIFIED that the twin's daemons take the owner's level,
+    RESEARCH101 (fff): amanamu_tithe_model reads it as a ROW, level 1 the headline); None: level 1."""
     m = (catalog or beast_catalog())["mods"].get(mod_id) or {}
     plate = m.get("plate") or mod_id
     boss = bosses.of(stats)
@@ -28204,9 +28204,12 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
     held = kept if reading == "replace" else lost
     pool = AMANAMU_WEIGHTED if reading == "weighted" else AMANAMU_POOL
     mines = {"mines3": 3, "mines12": 12}.get(reading, AMANAMU_MINES)
-    values = [tithe_mod_value(x, stats, metres, mines, catalog, level) for x in pool]
+    # (MECHD22; the manager 9 Dec 00:42) the daemons' LEVEL-1 values lead until RESEARCH101 (fff) settles whether a
+    # player twin's daemons take your level; your character level (beast_level_scale) is a row, `level` only for it
+    values = [tithe_mod_value(x, stats, metres, mines, catalog) for x in pool]
     dps = held * sum(v[0] for v in values) / len(pool)
-    low = held * sum(tithe_mod_value(x, stats, metres, mines, catalog)[0] for x in pool) / len(pool) if level else dps
+    high = (held * sum(tithe_mod_value(x, stats, metres, mines, catalog, level)[0] for x in pool) / len(pool)
+            if level else dps)
     speed = held * sum(v[1] for v in values) / len(pool)
     names = ", ".join(sorted({s.name for s in supported}))
     if held <= 0:
@@ -28225,8 +28228,9 @@ def amanamu_tithe_model(skills: list[Skill], main: Skill | None, stats: dict, su
                   f"{lost:.2f} held (a gain at the cap lost; row 'replaces the oldest': {kept:.2f}). Each one of "
                   f"{len(pool)} equal draws (RESEARCH93 R93-3; row: the 12 weighted): "
                   + "; ".join(v[2] for v in values) + ". The daemons' damage is their own, not scaled by yours (LOW)"
-                  + (f"; grown to your character level {level:g} (MECHD22; row, their level-1 values: +{low:.1f} a "
-                     "second)" if level and low != dps else "")),
+                  + (f"; row, the daemons grown to your character level {level:g} (beast_level_scale, MECHD22; "
+                     f"UNVERIFIED that a player twin's daemons take your level, RESEARCH101 (fff)): +{high:.1f} a "
+                     "second" if level and high != dps else "")),
         "play": (f"Keep killing your {names} (the build's own sources above): each death has a 50% chance to give you an "
                  "Abyssal Monster Modifier for 20 s, up to 3.")}]
 

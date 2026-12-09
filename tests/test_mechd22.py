@@ -64,3 +64,18 @@ def test_tithe_daemons_grow_to_your_character_level():
     assert models.tithe_mod_value("MonsterAbyssSiphonAura1", {}, 4.0, level=90)[0] == 0  # (between the rings)
     assert models.tithe_mod_value(models.AMANAMU_SHADE, {}, 10.0, level=90)[:2] == \
         models.tithe_mod_value(models.AMANAMU_SHADE, {}, 10.0)[:2]  # (a speed buff: no damage to grow)
+
+
+def test_tithe_headline_stays_at_level_1_with_your_level_a_row():
+    """(the manager 9 Dec 00:42) Until RESEARCH101 (fff) says a player twin's daemons take your level, the Tithe's
+    headline (its mods) reads their level-1 values; your character level is a row in the note."""
+    from builder.search import models
+    from tests.test_mechd19 import _skeletons
+
+    skel, offering = _skeletons(), models.Skill("Pain Offering", 3)
+    supports = {4: [models.AMANAMU]}
+    plain = models.amanamu_tithe_model([skel, offering], None, {}, supports, {}, 10.0)
+    at90 = models.amanamu_tithe_model([skel, offering], None, {}, supports, {}, 10.0, level=90)
+    assert at90[0] == plain[0]  # (the headline: level 1)
+    assert "row, the daemons grown to your character level 90" in at90[1][0]["basis"]
+    assert "RESEARCH101 (fff)" in at90[1][0]["basis"]
