@@ -48,7 +48,8 @@ def test_bitter_dead_rune_dot_goes_with_its_uptime(engine):
     print("PROBE", note, stats, sets)
     assert note["entry"] == "model-cov76-bitter-rune-dot-uptime"
     if note["value"] == "x0.00":  # (no Corpse: the Rune set's DoT is cut to 0)
-        assert number_or_zero(stats.get("TotalDot")) < 1e-6  # (POE2T16208 before the fix: 121.75)
+        rune = next(dot for label, dot, _ in sets if label == "Rune")  # (the main set, Bitter Dead, has no DoT)
+        assert number_or_zero(rune) < 1e-6  # (POE2T16208 before the fix: 121.75)
 
 
 def number_or_zero(value):
@@ -66,17 +67,15 @@ def test_set_and_group_limited_lines_reach_a_skills_own_damage_over_time(engine)
     search = _settled(engine, "Bitter Dead")
     build = search.assumptions.build
     base = [m for m in search.assumptions.mods if m.get("tag") != models.BITTER_DOT_ENTRY]
-    def dot(mods):  # (read as the uptime test does: the stats call after the assumptions are set)
+    index = next(g["index"] for g in build.groups() if any(k["name"] == "Bitter Dead" for k in g["skills"]))
+
+    def dot(mods):  # (the Rune set's own TotalDot from setRates: the build's main set, Bitter Dead, has none;
+        # POE2T16212: Rune 121.75 with the uptime line left out)
         build.call("setAssumptions", mods=mods, fields=[])
-        return number_or_zero(build.call("stats", fields=["TotalDot"]).get("TotalDot"))
+        return number_or_zero(next((r.get("TotalDot") for r in build.call("setRates", index=index, active=1)["sets"]
+                                    or [] if r.get("label") == "Rune"), 0))
 
     tags = sorted({str(m.get("tag")) for m in search.assumptions.mods})
-    whole = dot(base)
-    bare = dot([])
-    own = [m for m in base if m.get("skill") == "Bitter Dead" or m.get("statSets") or m.get("group") is not None]
-    index = next(g["index"] for g in build.groups() if any(k["name"] == "Bitter Dead" for k in g["skills"]))
-    by_sets = [(r.get("label"), r.get("TotalDot")) for r in build.call("setRates", index=index, active=1)["sets"] or []]
-    print("DIAG", bare, by_sets, own)
     whole = dot(base)
     group = next(g["index"] for g in build.groups() if any(k["name"] == "Bitter Dead" for k in g["skills"]))
     by_set = models.line("1% less Damage", 50.0, skill="Bitter Dead", sets=["Rune"])
