@@ -751,8 +751,8 @@ def one_use_rate(rate: dict) -> float:
 # Vessel) counts for event_rates at the companion's own use rate: PoB's minion Speed in the group's useRates row
 # (minionSpeed; cooldown-capped: Arctic Howl 0.1247/s, one every 8.02 s). PoB scores the companion on its FIRST socketed
 # skill only, so only that copy is counted; another copy is a row at 0 (its rate isn't in PoB's output: the safe side).
-# 0.5 rules: the player can't press it, 0 as before. Slam copies: event_rates has no Slam event (slam_feed reads the
-# player's groups); not changed (UNVERIFIED whether a Slam reader needs them: named).
+# 0.5 rules: the player can't press it, 0 as before. Slam copies: event_rates has no Slam event; the Slam reader is
+# Assumptions.slam_feed (Molten Fissures' spray rows), which counts a vessel's first Slam the same way (AUDIT66 A66-34).
 def rules10_on() -> bool:
     from builder import rules10
     return rules10.on()

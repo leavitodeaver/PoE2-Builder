@@ -595,3 +595,43 @@ def test_life_flask_up_for_meginords_glory(monkeypatch):
     assert conditions.Conditions.life_flask_up(stub({"Flask 2": "mana"}))[0] == 0.0
     assert conditions.DURING_LIFE_FLASK.search("Gain 10 Glory per second during Life Flasks")
     assert conditions.DURING_LIFE_FLASK.search("20% increased Armour during any Life Flask Effect")
+
+
+def test_spirit_vessel_slam_feeds_slam_effects_at_the_companions_rate_in_1_0(monkeypatch):
+    """AUDIT66 A66-34 (1.0.0 line 249): a Slam first in a Spirit Vessel group feeds slam_feed (Molten Fissures' spray
+    rows) at PoB's minion rate under 1.0; 0.5 rules: 0 (the companion's, not a player press); a player's own Slam group
+    keeps its press rate."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, conditions
+
+    gems = {"Earthshatter": {"skillTypes": ["Slam", "Attack"]}, "Spirit Vessel": {"skillTypes": []},
+            "Boneshatter": {"skillTypes": ["Slam", "Attack"]}}
+    groups = [{"index": 2, "enabled": True, "gems": [{"name": "Spirit Vessel"}, {"name": "Earthshatter"}]},
+              {"index": 3, "enabled": True, "gems": [{"name": "Boneshatter"}]}]
+
+    class Build:
+        ctx = SimpleNamespace(gems=gems)
+
+        def call(self, name, **kw):
+            if name == "activeSkills":
+                return {"skills": [{"name": "Earthshatter", "group": 2, "slam": True},
+                                   {"name": "Boneshatter", "group": 3, "slam": True}]}
+            if name == "groups":
+                return {"groups": groups}
+            if name == "useRates":
+                rows = {2: {"index": 2, "name": "Spirit Vessel", "minionSpeed": 0.4},
+                        3: {"index": 3, "name": "Boneshatter", "speed": 1.0}}
+                return {"rates": [rows[i] for i in kw["indices"]]}
+            raise KeyError(name)
+
+    monkeypatch.setattr(assumptions.models, "press_choices", lambda build: {})
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, choices: (0.25, "pressed", False))
+    me = SimpleNamespace(build=Build())
+    main = SimpleNamespace(group=1)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    total, names = assumptions.Assumptions.slam_feed(me, main)
+    assert total == pytest.approx(0.4 + 0.25) and "companion" in names and "Boneshatter" in names
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    total05, names05 = assumptions.Assumptions.slam_feed(me, main)
+    assert total05 == pytest.approx(0.25) and "Earthshatter" not in names05

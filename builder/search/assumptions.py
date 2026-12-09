@@ -11502,14 +11502,35 @@ class Assumptions:
 
     def slam_feed(self, main) -> tuple[float, str]:
         """(MECHB60, models.volcano_channel_model's spray rows) (the Slams a second the build's other groups use, their
-        names): each group whose selected skill is a Slam, at its use rate (skill_use_rate at the press choices)."""
+        names): each group whose selected skill is a Slam, at its use rate (skill_use_rate at the press choices).
+        (MECHC103, R10, 1.0.0 line 249; AUDIT66 A66-34) A Spirit Vessel group (conditions.vessel_firsts): the companion,
+        not the player, uses its skills. Under 1.0 its minions "trigger Slam and Warcry effects as if they were a player
+        (notably for Molten Fissures and Earthshatter)", so a Slam first in the vessel counts at the companion's own
+        rate, PoB's minion Speed in the group's useRates row (minionSpeed; as event_rates' Warcries, VESSEL_EVENTS'
+        note); a Slam later in the vessel: 0 (PoB rates only the first: the safe side, named). 0.5 rules: a vessel's
+        Slam is the companion's, not the player's, so 0 (before, it was rated as a player press: an OVERCOUNT)."""
         build = self.build
         raw = [s for s in build.call("activeSkills")["skills"] if not s.get("disabled") and s.get("slam")
                and not s.get("triggered") and s.get("group") is not None and s.get("group") != getattr(main, "group", None)]
-        if not raw:
+        gems = getattr(build.ctx, "gems", None) or {}
+        groups = build.call("groups")["groups"]
+        vessels = {i: first for i, first in conditions_mod.vessel_firsts(groups, gems).items()
+                   if i != getattr(main, "group", None)}
+        vessel_slams = {i for i, first in vessels.items() if "Slam" in ((gems.get(first) or {}).get("skillTypes") or [])}
+        indices = {s["group"] for s in raw} | vessel_slams
+        if not indices:
             return 0.0, ""
         choices, total, names = models.press_choices(build), 0.0, []
-        for row in build.call("useRates", indices=sorted({s["group"] for s in raw}))["rates"]:
+        ten = conditions_mod.rules10_on()
+        for row in build.call("useRates", indices=sorted(indices))["rates"]:
+            if row.get("index") in vessels:
+                first = vessels[row["index"]]
+                if ten and row["index"] in vessel_slams:
+                    each = max(number(row.get("minionSpeed")), 0.0)
+                    if each > 0:
+                        total += each
+                        names.append(f"{first} (the Spirit Vessel's companion, {each:.4f}/s: 1.0.0 line 249)")
+                continue
             rate = conditions_mod.skill_use_rate(row, choices)[0]
             if rate > 0:
                 total += rate
