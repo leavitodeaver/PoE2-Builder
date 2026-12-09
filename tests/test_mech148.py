@@ -96,6 +96,41 @@ def test_1148_shattering_parry_breaks_at_the_builds_parries():
                                            {"Speed": 1.0, "_parry_plan": plan})[0] == 0.0
 
 
+def test_incinerate_ignites_every_75_ms_through_the_50_percent_gate():
+    # 20% Flammability an application, 13.3 a second, live 8 s: the boss sits far above 50%: every application Ignites.
+    rate, apps, reach, how = conditions.incinerate_ignites({"IgniteChancePerHit": 20.0, "Speed": 4.0})
+    assert apps == pytest.approx(1 / 0.075) and reach == pytest.approx(1.0) and rate == pytest.approx(1 / 0.075)
+    assert "75 ms" in how
+    # A tiny Flammability (an unscaled gem on a boss: 0.03% each, ~3% held) never reaches 50%: no Ignite at all.
+    assert conditions.incinerate_ignites({"IgniteChancePerHit": 0.03, "Speed": 4.0})[0] == 0.0
+    # Another group's Ignites lift the boss over 50% so the beam's applications can Ignite (Poisson reach in (0, 1)).
+    other = {"IgniteChancePerHit": 0.3, "Speed": 4.0, "_ailment_others": {"Ignite": [("Fireball", 1.0, 0.05, "x")]}}
+    mid = conditions.incinerate_ignites(other)
+    assert 0 < mid[2] < 1 and mid[0] == pytest.approx(mid[1] * mid[2])
+
+
+def test_an_incinerate_mains_ignite_readers_take_its_gated_75_ms_rate():
+    # PoB: 4 'hits' a second at 0.95% each, its own uptime 4 x 0.0095 x 4 s = 15%. The game: 13.3 applications a
+    # second, ~101% Flammability held, every application Ignites: Ignited all the time it channels.
+    stats = {"_main_skill": "Incinerate", "Speed": 4.0, "IgniteChancePerHit": 0.95, "IgniteDuration": 4.0}
+    assert conditions.incinerate_fight_ignites(stats)[0] == pytest.approx(1 / 0.075, rel=1e-3)
+    assert conditions.ailment_uptime(stats, "Ignite") == pytest.approx(1.0)
+    scale, how = conditions.flammability_ignite_scale(stats)
+    assert scale == pytest.approx(1 / min(1.0, 4 * 0.0095 * 4), rel=1e-3) and "doesn't Hit" in how
+    # Below the gate (a bare gem on a boss): no Ignite at all, whatever PoB's chance-weighted one says.
+    bare = {**stats, "IgniteChancePerHit": 0.03}
+    assert conditions.ailment_uptime(bare, "Ignite") == 0.0
+    assert conditions.incinerate_fight_ignites({**stats, "_main_skill": "Fireball"}) is None
+
+
+def test_a_full_tank_compounds_over_its_75_ms_ignites():
+    # 5 s channels, 4 s Ignites, a long gap: 67 Ignites a channel against PoB's 4 a second's 20.
+    fast, n_fast = conditions.compounding_factor(1 / 0.075, 5.0, 20.0, 4.0)
+    slow, n_slow = conditions.compounding_factor(4.0, 5.0, 20.0, 4.0)
+    assert (n_fast, n_slow) == (67, 20)
+    assert fast / slow == pytest.approx(67 / 20, rel=0.05)
+
+
 def test_830_the_chaos_hit_line_alone_is_not_the_keystone(rules10):
     hit = "Withered you inflict also causes increased Chaos Hit Damage Taken"
     alone = conditions.withered_10_mods([hit], 10, False)[0]
@@ -105,19 +140,6 @@ def test_830_the_chaos_hit_line_alone_is_not_the_keystone(rules10):
     assert any(m["name"] == "Damage" for m in both) and not any(m["name"] == "ChaosDamageTaken" for m in both)
     named = conditions.withered_10_mods([], 10, False, notables={"Withering Disintegration"})[0]
     assert any(m["name"] == "Damage" for m in named)
-
-
-@pytest.fixture(scope="module")
-def engine():
-    import faulthandler
-
-    from builder.pob.engine import PobEngine
-
-    enabled = faulthandler.is_enabled()
-    faulthandler.disable()
-    yield PobEngine()
-    if enabled:
-        faulthandler.enable()
 
 
 @pytest.fixture(scope="module")
@@ -175,3 +197,4 @@ def test_854_the_warcry_cycle_follows_mechbb3s_pob_switch(rules10, monkeypatch):
     row = {**CRY, "cooldown": 2.0}
     monkeypatch.setattr(models, "POB_COOLDOWN_AT_USE", False, raising=False)
     assert conditions.cooldown_cycle_10(row) == 2.0  # (PoB starts cooldowns at the effect itself: nothing added)
+

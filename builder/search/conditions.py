@@ -9084,11 +9084,14 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
     groups' applications (stats["_ailment_others"], MECH75: Ignite, ignite_others) are added, each source taken as
     independent; a consumer then waits for the next application from any of them."""
     together = models.hits_raise(stats)  # (MECH99: hits a use beyond one land together: the use's chance, hits_raise)
+    gated = incinerate_fight_ignites(stats) if ailment == "Ignite" else None  # (R10 MECH148: Incinerate doesn't Hit)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     chance = min(number(stats.get(f"{ailment}ChancePerHit")) / 100.0, 1.0)
     if together > 1.0 and chance > 0:
         chance = 1.0 - (1.0 - chance) ** together
     hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    if gated is not None:  # (its 75 ms applications through the 50% gate: the reach is in the rate, each Ignites)
+        hits, chance = gated if gated[0] > 0 else (0.0, 0.0)
     duration = number(stats.get(f"{ailment}Duration")) or AILMENT_DURATION[ailment]
     others = [o for o in (stats.get("_ailment_others") or {}).get(ailment) or () if o[1] > 0 and o[2] > 0 and o[3] > 0]
     # (MECH75: an aura that keeps it on the boss the share of the fight it stands in it: Radiant Grief, presence_ignite)
@@ -9101,7 +9104,7 @@ def ailment_uptime(stats: dict, ailment: str) -> float:
     extra = sum(h * c for h, c, _ in ignite_events(others, stats.get("_vivid"))) if ailment == "Ignite" else landed
     if ailment in (stats.get("_consumes") or {}):
         return consumed_share(hits, chance, ground, extra=extra, kept=consume_reapply(stats, ailment))
-    if ailment == "Ignite" and ailment not in (stats.get("_side_consumes") or {}):
+    if ailment == "Ignite" and ailment not in (stats.get("_side_consumes") or {}) and gated is None:
         # (MECH81: a hit's chance is all the live Flammability on the boss, stacked_ignite_chance; a consumer beside the
         # main skill clears it with each Ignite it consumes, patch 0.3.0, so the per-hit chance stays there)
         live = stacked_ignite_chance(chance if own else 0.0, hits, landed)[1]
@@ -9174,6 +9177,7 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     """(x on PoB's own Ignite DPS for the main skill, how): the Ignited uptime with stacked Flammability over PoB's
     activeAilments, min(1, IgniteStackPotential). (1.0, "") where it doesn't apply (no Ignite chance, a consumed Ignite)."""
     full_hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
+    raw_stats = stats
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     chance = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
     hits = number(stats.get("Speed")) * (number(stats.get("HitChance")) or 100.0) / 100.0
@@ -9192,6 +9196,13 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     if potential > 0 and full_hits > 0:
         chance = min(1.0, potential / (duration * full_hits))
     pob = min(1.0, potential) if potential > 0 else min(1.0, hits * chance * duration)
+    if (gated := incinerate_fight_ignites(raw_stats)) is not None:  # (R10 MECH148: 75 ms through the 50% gate)
+        up = 1.0 - periodic_absent(1.0, gated[0] * duration) if gated[0] > 0 else 0.0
+        if pob <= 0 or abs(up / pob - 1.0) < 1e-3:
+            return 1.0, ""
+        return up / pob, (f"Incinerate doesn't Hit: {gated[0]:.2f} gated Ignites a fight second (75 ms applications "
+                          f"through the 50% Flammability gate, incinerate_ignites), Ignited {up:.0%} of the fight vs "
+                          f"PoB's {pob:.0%} (its {hits:.2f} 'hits' x {chance:.1%}): x{up / pob:.2f} on its Ignite (MEDIUM)")
     others = [o for o in (stats.get("_ailment_others") or {}).get("Ignite") or () if o[1] > 0 and o[2] > 0]
     eff, live = stacked_ignite_chance(chance, hits, sum(o[1] * o[2] for o in others))
     own = min(number(stats.get("IgniteChancePerHit")) / 100.0, 1.0)
@@ -12322,6 +12333,50 @@ def incinerate_channel(mana_per_second: float, ms_per_mana: float, max_ms: float
 # free window where no cut is set; the gap = cycle - channel. Ignites land at PoB's in-channel rate (its nonstop Speed,
 # the rate during the channel: the cut carries the time off, MEDIUM).
 COMPOUNDING_SKILLS = {INCINERATE, "Flame Breath"}
+# Incinerate's Ignite applications (R10 MECH148, the manager's 23:56 order; an UNDERCOUNT of its Ignites a channel, and a
+# missing gate). Patch 0.4.0 (0.4.0.md lines 331 / 1002): "Incinerate ignites every 75ms, this will be described on the
+# skill gem in a future patch"; poe2db's gem text (fetched 9 Dec 2026): "Ignites as though dealing (16-83) to (24-124)
+# Fire damage, every 0.075 seconds" (checked: no game stat holds the interval (the manager's / the other session's grep of
+# Stats.json 'incinerate'); no later note changes it, 0.4.0b..1.0.0; PoB times it at its 0.25 s stage interval,
+# incinerate_gain_stage_every_x_ms 250 -> channelTimeOverride, CalcOffence 2992, scaled by cast speed). Read: a FIXED
+# 75 ms, cast speed not applied (0.3.0: "Its cast speed is now fixed"; the gem names seconds, not a cast time: MEDIUM;
+# the other reading, scaled by PoB's cast-speed factor Speed x 0.25, is a row). Incinerate doesn't Hit (0.3.0 line 157:
+# "Effects which don't Hit but Ignite targets as though they did (such as from Incinerate or Ignited Ground) also inflict
+# Flammability, but are not able to ignite targets until the target has 50% Flammability"), so each application adds a
+# Flammability stack (PoB's IgniteChancePerHit for its as-though hit, with the build's modifiers, as no_hit_ignite's
+# note) and Ignites only while the boss holds 50%: the in-channel Ignites a second = 1 / 75 ms x the share of the
+# channel the boss's stacks (its own at 13.3 a second plus the build's other Flammability sources, live 8 s) reach 50%
+# (flammability_reach). Each gated application Ignites (Ignited Ground's KeywordPopup "Igniting them when it reaches
+# 50%", and "ignites every 75ms": MEDIUM); the lower reading, each with its Flammability as a chance, is a row.
+INCINERATE_IGNITE_EVERY = 0.075  # s (0.4.0 notes; poe2db gem text "every 0.075 seconds")
+INCINERATE_STAGE_EVERY = 0.25  # s (PoB's castTime / stage interval: its Speed x this = its cast-speed factor)
+
+
+def incinerate_ignites(stats: dict) -> tuple[float, float, float, str]:
+    """(Ignites a second while channelling, applications a second, the gate's reach, how) for Incinerate (the note
+    above): 1 / 75 ms applications, each Igniting while the boss holds 50% Flammability."""
+    apps = 1.0 / INCINERATE_IGNITE_EVERY
+    each = min(number(stats.get("IgniteChancePerHit")), 100.0)
+    others = [src for src in flammability_sources(stats) if src[0] != "the main skill's hits"]
+    reach = flammability_reach(others + ([("its own", apps, each)] if each > 0 else []))
+    scaled = apps * number(stats.get("Speed")) * INCINERATE_STAGE_EVERY
+    return apps * reach, apps, reach, (
+        f"an application every {INCINERATE_IGNITE_EVERY * 1000:g} ms ({apps:.1f}/s; 0.4.0 notes, poe2db), each "
+        f"{each:.3g}% Flammability, Igniting only while the boss holds 50% (0.3.0's no-Hit rule): {reach:.0%} of the "
+        f"channel -> {apps * reach:.2f} Ignites/s (rows: each with its Flammability as a chance "
+        f"{apps * reach * each / 100:.2f}/s; the interval scaled by cast speed {scaled * reach:.2f}/s)")
+
+
+def incinerate_fight_ignites(stats: dict) -> tuple[float, float] | None:
+    """(R10 MECH148) (gated Ignite applications a second of the fight, 1) for an Incinerate main: its 75 ms
+    applications at the share of the fight it channels (at_main_share's Speed over PoB's), each Igniting while the
+    boss holds 50% Flammability (incinerate_ignites); None for any other main skill. The chance is 1 a gated
+    application (the reach is in the rate)."""
+    if stats.get("_main_skill") != INCINERATE or number(stats.get("Speed")) <= 0:
+        return None
+    share = number(models.at_main_share(stats).get("Speed")) / number(stats.get("Speed"))
+    rate = incinerate_ignites(stats)[0]
+    return rate * share, 1.0
 FLAME_BREATH_FREE_STAT = "channelled_skill_suppress_ongoing_rage_cost_for_first_X_ms"
 COMPOUND_STEP = 0.01  # s, the sampling step of compounding_factor
 
@@ -16895,6 +16950,9 @@ class Conditions:
             speed = raw_speed * models.per_use_factor(stats_in)
         rate = speed * min(number(stats.get("IgniteChancePerHit")), 100.0) / 100.0 * min(
             number(stats.get("HitChance")) or 100.0, 100.0) / 100.0
+        gated = ""
+        if self.main_skill == INCINERATE:  # (R10 MECH148: every 75 ms, through the 50% gate; incinerate_ignites)
+            rate, _, _, gated = incinerate_ignites(stats_in)
         duration = (number(self.build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration"))
                     or AILMENT_DURATION["Ignite"])
         if self.main_skill == INCINERATE:
@@ -16913,6 +16971,9 @@ class Conditions:
                     number(self.build.call("stats", fields=["Cooldown"]).get("Cooldown")), base_cd), raw_speed,
                 getattr(self.build, "main_hit_cut", None))
         factor, n = compounding_factor(rate, channel, gap, duration)
+        if gated:
+            return factor, (f"{gated}; {n} a channel, each {duration:g} s; {play}: the Ignite averages x{factor:.2f} its "
+                            "magnitude (the k-th Ignite of a use x k, one live at a time; MEDIUM)")
         return factor, (f"{rate:.2f} Ignites/s ({number(stats.get('IgniteChancePerHit')):.0f}% a hit), {n} a channel, "
                         f"each {duration:g} s; {play}: the Ignite averages x{factor:.2f} its magnitude (the k-th Ignite "
                         "of a use x k, one live at a time; MEDIUM)")
