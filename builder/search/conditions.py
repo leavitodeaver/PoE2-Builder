@@ -635,6 +635,9 @@ EVENT_NAMES = {"Warcry": "a Warcry used", "SummonsTotem": "a Totem summoned", "M
 # A flask used (MECH48; before, one per 4 s): the build's equipped flasks at the uses their generated charges pay for
 # (flasks.uses_per_second; Conditions._item_uses), 0 with none. A flask's or charm's own "on use" line reads that item's
 # uses the same way (stats["_item_uses"], by line text).
+# (MECHC103) a line "during Life Flasks" / "during (any) Life Flask effect" (Meginord's Girdle's 1.0 Glory; MECHCB1's
+# glory_lines reads stats["_life_flask_up"]): Conditions.life_flask_up sets it
+DURING_LIFE_FLASK = re.compile(r"\bduring (?:any )?life flasks?(?: effect)?\b", re.I)
 FLASK_EVENT = re.compile(r"\b(?:use|using|uses) an? (life |mana )?flask", re.I)
 ON_USE = re.compile(r"\bon use\s*$", re.I)
 USED_SLOTS = ("item:Flask", "item:Charm")
@@ -16784,6 +16787,28 @@ class Conditions:
             out[text] = uses_per_second(info, gain, option.raw, slot_pool(slot, option.raw))  # (MECHC96: by base)
         return out
 
+    def life_flask_up(self) -> tuple[float, str]:
+        """(MECHC103, R10; MECHCB1's 40c7fab67 asks for it: Meginord's Girdle's 1.0 "Gain N Glory per second during Life
+        Flasks") (share of the fight a Life Flask's effect is up, how): each equipped Life flask at flasks.uptime (its
+        charges, duration, the full-Life cap, Reverie / constant effects), the flasks taken as up at independent times,
+        1 - the product of their down shares (MEDIUM: a player who wants the line staggers them, which would be more).
+        No Life flask equipped: 0, said."""
+        from builder.search.flasks import FLASK_SLOTS, Charges, slot_pool, uptime
+
+        slots = [s for s in FLASK_SLOTS if (o := self.build.equipped.get(s)) is not None and slot_pool(s, o.raw) == "Life"]
+        if not slots:
+            return 0.0, "no Life flask equipped: 0"
+        gain = Charges.of(self.build)
+        raws = [self.build.equipped[s].raw for s in slots]
+        infos = self.build.call("flaskData", raws=raws)["results"]
+        ups = [(s, uptime(info, gain, "Life", raw)) for s, raw, info in zip(slots, raws, infos)]
+        down = 1.0
+        for _, up in ups:
+            down *= 1 - min(max(up, 0.0), 1.0)
+        return 1 - down, ("; ".join(f"{s} up {u:.0%}" for s, u in ups)
+                          + (" (two flasks at independent times, MEDIUM)" if len(ups) > 1 else "")
+                          + " (flasks.uptime: its charges, duration and the full-Life cap)")
+
     def _item_uses(self, lines: list[dict], events: dict) -> dict[str, tuple[float, str]]:
         """{line text: (uses per second, how)} for the equipped flasks' and charms' own "on use" lines, and the flask
         events (Flask, LifeFlask, ManaFlask) added to `events`: each item at flasks.uses_per_second."""
@@ -17313,6 +17338,7 @@ class Conditions:
                              number(stats.get("Speed")) * _main_share(stats),
                              lambda idx: self.build.call("useRates", indices=idx)["rates"], texts,
                              models.press_choices(self.build)) if groups_now else {}
+        life_flask_up = self.life_flask_up() if any(DURING_LIFE_FLASK.search(t) for t in texts) else None
         item_uses = self._item_uses(lines, events) if any(
             ON_USE.search(line["text"]) and line["source"].startswith(USED_SLOTS) for line in lines) or any(
             FLASK_EVENT.search(t) for t in texts) else {}
@@ -17324,7 +17350,7 @@ class Conditions:
         self.nova_reach = nova_reach(self.build, boss)
         stats = {**stats, "_has_ally": any(t & {"Minion", "CreatesMinion"} for t in gem_types.values()),  # (MECHC31, Conduit)
                  "_minion_gems": {n for n, t in gem_types.items() if "CreatesMinion" in t},  # (MECHC41, minions_in_presence)
-                 "_gem_names": set(gem_types), "_boss": boss, "_events": events, "_item_uses": item_uses, "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
+                 "_gem_names": set(gem_types), "_boss": boss, "_events": events, "_item_uses": item_uses, **({"_life_flask_up": life_flask_up} if life_flask_up else {}), "_texts": texts, "_weapon": getattr(self.build.equipped.get("Weapon 1"), "type", ""), "_consumers": consumers, "_own_kept": own_kept, "_rage_spend": rage_spend, "_consume_gains": dict(getattr(self.build, "consume_gains", None) or {}), "_side_orb_bolts": getattr(self.build, "orb_bolts", None), "_main_share": stats["_main_share"],
                  "_main_channel_rage": self.main_skill in RAGE_PER_SECOND, "_main_types": main_types, "_main_skill": self.main_skill, "_distance_choice": self.distance, "_nova_reach": self.nova_reach,
                  "_weapon_types": [o.type for slot in ("Weapon 1", "Weapon 2")
                                    if (o := (getattr(self.build, "equipped", None) or {}).get(slot)) is not None],

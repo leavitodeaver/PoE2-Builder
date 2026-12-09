@@ -555,3 +555,29 @@ def test_retaliate_raise_shield_taps():
     assert models.retaliate_taps(stats, 0.35, taps_on=False).share == 0.0
     held = SimpleNamespace(name="Resonating Shield")
     assert models.retaliate_taps(stats, 0.35, main=held).share == 0.0
+
+
+def test_life_flask_up_for_meginords_glory(monkeypatch):
+    """The manager's turn-4 item 2: stats["_life_flask_up"] (MECHCB1's 40c7fab67 reads it for Meginord's Girdle's 1.0
+    "Gain N Glory per second during Life Flasks"): each Life flask at flasks.uptime, two at independent times."""
+    from types import SimpleNamespace
+
+    from builder.search import conditions, flasks
+
+    ups = {"life1": 0.5, "life2": 0.4}
+    monkeypatch.setattr(flasks, "uptime", lambda info, gain, pool, raw: ups[raw])
+    monkeypatch.setattr(flasks.Charges, "of", staticmethod(lambda build: flasks.Charges()))
+    monkeypatch.setattr(flasks, "slot_pool", lambda slot, raw=None: "Life" if raw.startswith("life") else "Mana")
+
+    def stub(equipped):
+        build = SimpleNamespace(equipped={s: SimpleNamespace(raw=r) for s, r in equipped.items()},
+                                call=lambda name, raws: {"results": [{} for _ in raws]})
+        return SimpleNamespace(build=build)
+
+    up, how = conditions.Conditions.life_flask_up(stub({"Flask 1": "life1", "Flask 2": "mana"}))
+    assert up == pytest.approx(0.5) and "Flask 1 up 50%" in how
+    up, _ = conditions.Conditions.life_flask_up(stub({"Flask 1": "life1", "Flask 2": "life2"}))
+    assert up == pytest.approx(1 - 0.5 * 0.6)
+    assert conditions.Conditions.life_flask_up(stub({"Flask 2": "mana"}))[0] == 0.0
+    assert conditions.DURING_LIFE_FLASK.search("Gain 10 Glory per second during Life Flasks")
+    assert conditions.DURING_LIFE_FLASK.search("20% increased Armour during any Life Flask Effect")
