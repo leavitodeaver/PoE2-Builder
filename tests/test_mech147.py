@@ -601,3 +601,23 @@ def test_pob_reads_withered_dot_taken_and_the_no_dot_zero(engine):
     finally:
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("newBuild")
+
+
+def test_garukhans_resolve_makes_its_supported_main_skill_use_12_combo_under_1_0(monkeypatch):
+    """1.0.0 line 1260: Garukhan's Resolve (a support, now a Combo Finisher) 'requires 12 Combo to use Supported Skills';
+    its 0.5 stats carry no Combo need, so the main skill it supports reads 12 under 1.0 (0 under 0.5)."""
+    from builder.search import conditions
+
+    class Build:
+        def call(self, name, **_):
+            return {"skills": [{"name": "Boneshatter"}]}
+
+    monkeypatch.setattr(conditions, "main_entry", lambda build, name, rows: rows[0])
+    c = conditions.Conditions.__new__(conditions.Conditions)
+    c.build, c.main_skill = Build(), "Boneshatter"
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    need, how = c._combo_on_use({"Boneshatter", "Garukhan's Resolve"})
+    assert need == 12 and "Garukhan's Resolve" in how
+    assert c._combo_on_use({"Boneshatter"})[0] == 0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert c._combo_on_use({"Boneshatter", "Garukhan's Resolve"})[0] == 0

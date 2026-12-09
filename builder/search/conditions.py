@@ -5739,6 +5739,7 @@ COMBO_GEMS = ("Tempest Bell", "Mantra of Destruction", "Combo Finisher I", "Comb
 # requires 12 Combo to use Supported Skills": a Combo gem under 1.0, so its main skill's Combo on use is read; MECHCB1's
 # 529cf7578 holds the requirement in usage's 1.0 overlay)
 GARUKHANS_RESOLVE = "Garukhan's Resolve"
+GARUKHANS_COMBO_10 = 12.0  # (1.0.0 line 1260: a Combo Finisher support, "requires 12 Combo to use Supported Skills")
 MAGMA_BARRIER_NAME = "Magma Barrier"  # (R10 MECH147: evidence's _magma_cooldown_recovery for MECHCB1's 1.0 imbue)
 
 
@@ -14829,7 +14830,7 @@ class Conditions:
         return limit, (f"one Ancestral Spirit a Totem up: {self.main_skill}'s Totem Limit {limit:g}, kept up (MEDIUM; "
                        "Ancestral Bond's doubling not read here)")
 
-    def _combo_on_use(self) -> tuple[float, str]:
+    def _combo_on_use(self, main_gems: set[str] = frozenset()) -> tuple[float, str]:
         """(the main skill's Combo on use, how) (COMBO_REQUIRED_STATS' note)."""
         wanted = [*COMBO_REQUIRED_STATS, COMBO_MAX_STAT]
         raw = self.build.call("activeSkills", levelStats=[self.main_skill], supportStats=wanted)["skills"]
@@ -14848,6 +14849,10 @@ class Conditions:
                              "read yet (the assumptions' first round), 0")
             return float(built[0]), (f"{self.main_skill} spends the Combo the build's other Strikes built since its last "
                                      f"use: {built[0]:.1f} (R33-16: all of it, HIGH; {built[1]}; the last round's, MEDIUM)")
+        if rules10.on() and GARUKHANS_RESOLVE in main_gems:  # (R10 MECH147, 1.0.0 line 1260: the 0.5 stats hold none)
+            return GARUKHANS_COMBO_10, (f"{self.main_skill} (supported by {GARUKHANS_RESOLVE}) is used at "
+                                        f"{GARUKHANS_COMBO_10:g} Combo under 1.0 (line 1260: 'requires 12 Combo to use "
+                                        "Supported Skills'; its 0.5 stats carry none; MEDIUM, RE-CHECK)")
         return 0.0, ""
 
     def _raging_cry(self, power: float) -> list[tuple[str, float, float, str]]:
@@ -17309,7 +17314,7 @@ class Conditions:
         if models.ANCESTRAL_SPIRITS in gem_types:  # (R10 MECH147, MECHCB1's ask: 1.0.0 line 609, the Turtle's charges)
             stats["_ancestral_spirits"] = self._ancestral_spirits_alive()
         if any(n in gem_types for n in (*combo_gems(), AILITH)) and self.main_skill:  # (MECHC43: COMBO_REQUIRED_STATS' note; MECHC54: Ailith's Chimes)
-            stats["_combo_on_use"] = self._combo_on_use()
+            stats["_combo_on_use"] = self._combo_on_use(main_gems)
         if any("Warcry" in (types or ()) for types in gem_types.values()):  # (MECHC43: RAGING_CRY_STAT's note; any
             # Warcry, so a carrier other than Raging Cry counts too: its exclusivity is UNVERIFIED beyond the game files)
             stats["_raging_cry"] = self._raging_cry(models.power_of(stats))

@@ -10452,7 +10452,7 @@ class Assumptions:
             sum(models.number(n.get("cb_inflict")) for n in stat_notes + dot_notes))
         hand_mods += [models.added_input("Bloodbarrier", bb_gain)] if bb_gain > 0 else []
         hand_notes += bb_notes
-        if rules10.on() and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
+        if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 lines 1268 / 1269: Ice Bite)
             ib_row = next((s for s in build.call("activeSkills", supportStats=[models.ICE_BITE_GAIN_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
             ib_gain = models.number((ib_row.get("supportStats") or {}).get(models.ICE_BITE_GAIN_STAT))
@@ -10460,7 +10460,7 @@ class Assumptions:
                                                    models.number(getattr(build, "froze_recently_box", 0.0)), main.name,
                                                    forbidden)
             hand_mods, hand_notes = hand_mods + ib_mods, hand_notes + ib_notes
-        if rules10.on() and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 line 1257: Frostfire)
+        if rules10.on() and main is not None and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 line 1257: Frostfire)
             ff_row = next((s for s in build.call("activeSkills", supportStats=[models.FROSTFIRE_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
             ff_more = models.number((ff_row.get("supportStats") or {}).get(models.FROSTFIRE_STAT))
