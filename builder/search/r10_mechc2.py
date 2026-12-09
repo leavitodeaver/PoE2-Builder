@@ -319,8 +319,9 @@ def banner_limit_10() -> tuple[float, str] | None:
 # is a descriptional change only. The charge time is now a cooldown modifiable repeat interval. Now becomes fully Imbued
 # after 4 seconds (previously 8)." conditions.MAGMA_CHARGE_UP is 0.5's 8 s (igneous_shield_charge_up_time_ms 8000). Under
 # 1.0: 4 s. Cooldown Recovery Rate shortens it under BOTH rules ("descriptional change only": the game already did so in
-# 0.5): the skill's Cooldown Recovery multiplier from stats[MAGMA_CDR_KEY] when the evidence pass puts it there (FOR
-# MECH146: Conditions.evidence is theirs); until then 1 (not read: an UNDERCOUNT where the build has Cooldown Recovery).
+# 0.5): the skill's Cooldown Recovery MULTIPLIER (PoB's cooldownRecovery: 1.3 = 30% faster, not a percent) from
+# stats[MAGMA_CDR_KEY], which the evidence pass fills from Magma Barrier's own skill (R10 MECH147, conditions.py's
+# MAGMA_BARRIER_NAME); where it is absent, 1 (said: an UNDERCOUNT where the build has Cooldown Recovery).
 MAGMA_CHARGE_UP_10 = 4.0  # (1.0.0 line 1059)
 MAGMA_CDR_KEY = "_magma_cooldown_recovery"
 
