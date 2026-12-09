@@ -188,7 +188,9 @@ class GameData:
         for extra in tool_uniques():
             if extra["name"] not in names:
                 uniques.append({key: extra[key] for key in ("base", "key", "name", "raw", "type")})
-        return uniques
+        from builder.search.items10 import unique_10  # (ITEMS1: 1.0's delta-specified unique text changes)
+
+        return [unique_10(u) for u in uniques]
 
     @cached_property
     def runes(self) -> list[dict]:

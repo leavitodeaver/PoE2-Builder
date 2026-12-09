@@ -321,3 +321,62 @@ def base_10(base: dict) -> dict:
     if over and isinstance(base.get("weapon"), dict):
         base = {**base, "weapon": {**base["weapon"], **over}}
     return shield_base_10(base)
+
+
+# (R10 ITEMS1) 1.0's unique reworks whose new text the notes give line by line: under 1.0 GameData.uniques carries the
+# changed text (a removed line is dropped with its variant / range tags; a changed line keeps its tags; an added line
+# goes at the end). What the notes don't give in full stays as 0.5 and is said here, never dropped:
+# - Aerisvane's Wings (1.0.0 lines 190-194; renamed Pledge of Absolution: FOR REL1's rename table): lines 192-194.
+# - Idle Hands (264-265): the line 265 swap (written "while on Full Mana", the form PoB's other Full Mana lines
+#   take; the notes say "when"); the granted Idle Hands Skill (264) waits for 1.0's skill data
+#   (WAITS-1.0-DATA: GrantedEffects / ActiveSkills, 11 Dec): an UNDERCOUNT until then.
+# - Nightscale (290-292): lines 291-292; the Siren's Scales Skill (290): WAITS-1.0-DATA, as above.
+# - Powertread (307-309): line 308 (both variant copies of the per-Power-Charge line); the Power Leylines Skill (307):
+#   WAITS-1.0-DATA. "Existing items will not be affected": a 1.0 drop / purchase is the new text.
+# - Doedre's Tenure (400): the cast-speed line becomes "+0.1 second to Total Cast Time" ("Existing versions ... not
+#   affected": the new text, as above). PoB 0.5 has no parse for that line (UNVERIFIED: the ledger's item gap audit names
+#   it): the 0.5 penalty is gone either way, so an unread line is an OVERCOUNT of up to the 0.1 s.
+# name -> (notes lines, [(a line's text without its tags, matched exactly, -> its 1.0 text or None to drop)], [added])
+UNIQUE_TEXT_10 = {
+    "Aerisvane's Wings": ("190-194", [
+        ("Decimating Strike", None),
+        ("+(20-30) to Intelligence", None),
+        ("(50-70)% increased Armour and Evasion", "(80-120)% increased Armour and Evasion"),
+        ("(5-10)% increased Attack Speed", "(8-14)% increased Attack Speed")], [
+        "Gain Deflection Rating equal to 100% of Missing Armour",
+        "(80-100)% increased Armour Break Duration",
+        "Break your Armour equal to 1% of Physical Damage you deal with Hits"]),
+    "Idle Hands": ("264-265", [
+        ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana")], []),
+    "Nightscale": ("290-292", [
+        ("Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently", None),
+        ("150% increased Mana Regeneration Rate if you've dealt a Critical Hit Recently",
+         "100% increased Mana Regeneration Rate if you've dealt a Critical Hit Recently"),
+        ("(30-50)% increased Critical Hit Chance", "(30-40)% increased Critical Hit Chance")], []),
+    "Powertread": ("307-309", [
+        ("8% increased Critical Damage Bonus per Power Charge", None),
+        ("12% increased Critical Damage Bonus per Power Charge", None)], []),
+    "Doedre's Tenure": ("400", [
+        ("(15-25)% reduced Cast Speed", "Spells have +0.1 second to Total Cast Time")], []),
+}
+_TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
+
+
+def unique_10(unique: dict) -> dict:
+    """A unique with its 1.0 text (UNIQUE_TEXT_10); 0.5, or a unique not listed: as it is."""
+    from builder import rules10
+
+    entry = UNIQUE_TEXT_10.get(unique.get("name")) if rules10.on() else None
+    if entry is None or not unique.get("raw"):
+        return unique
+    _, swaps, added = entry
+    table = dict(swaps)
+    out = []
+    for line in unique["raw"].split("\n"):
+        tags, text = _TAGS.match(line).groups()
+        if text in table:
+            if table[text] is None:
+                continue
+            line = tags + table[text]
+        out.append(line)
+    return {**unique, "raw": "\n".join(out + list(added))}
