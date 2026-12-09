@@ -5042,49 +5042,6 @@ def navira_embrace_row(texts: list[str], mana: float, level: int, metres: float)
                      f"{life:,.0f} of its hits absorbed per bubble (without it: none)" if outside else "")}
 
 
-# (MECHC103, R10, 1.0.0 line 868, an UNDERCOUNT of the cost under 1.0) "The costs of skills used by Totems now must be
-# spent by the player each time they are used." PoB (0.5) charges a totem skill's cost once per PLACEMENT (CalcOffence
-# 6203: useSpeed = the totem placement speed). Under 1.0 the player pays it at every use of every totem: cost per use x
-# one totem's uses a second (PoB's Speed for a totem skill) x the totems up (PoB's TotemsSummoned, the totem models' own
-# count). Given to PoB as a MORE on the main skill's ManaCost / LifeCost by the ratio new / PoB's per-second cost, so
-# every sustain reader (ManaPerSecondCost / LifePerSecondCost, 66 readers) sees the 1.0 spend. The cost a use then reads
-# that much higher too (AUDIT66 A66-21: an OVERCOUNT in the readers of a SINGLE use's cost, which this moves: objective's
-# cost-vs-pool warnings (ManaCost / LifeCost against the unreserved pool), conditions' Full-Mana share (FULL_MANA_FIELDS),
-# Mysticism's ES cost a cast, Pyromantic Pact's, and assumptions' Mana-cost readers at ~12996 / ~14569 / ~15017 / ~15661;
-# LOW, named in the row). Placing the totems keeps its own cost (PoB's per-placement figure, added to the uses' cost:
-# A66-21 / CLAUDE.md rule 5, "costs nothing to place" is UNVERIFIED, so not zeroed; small: placements are rare).
-TOTEM_COST_FIELDS = ("ManaCost", "LifeCost", "ManaPerSecondCost", "LifePerSecondCost", "Speed", "TotemsSummoned",
-                     "TotemPlacementSpeed")
-
-
-def totem_cost_10(stats: dict, main: str | None) -> tuple[list[dict], list[dict]]:
-    """(PoB mods, rows) for 1.0's per-use totem costs on a totem main skill (the note above); ([], []) under the 0.5
-    rules, for a non-totem main, or a skill with no cost."""
-    from builder import rules10
-    from builder.search import models
-
-    if not rules10.on() or not main or _num(stats.get("TotemPlacementSpeed")) <= 0:
-        return [], []
-    speed, totems = max(_num(stats.get("Speed")), 0.0), max(_num(stats.get("TotemsSummoned")), 1.0)
-    mods, parts = [], []
-    for pool in ("Mana", "Life"):
-        each, per_second = _num(stats.get(f"{pool}Cost")), _num(stats.get(f"{pool}PerSecondCost"))
-        if each <= 0 or per_second <= 0:
-            continue
-        new = each * speed * totems + per_second  # (A66-21: the placements' own cost kept, PoB's per_second)
-        mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (new / per_second - 1), main, tag="TotemCost10"))
-        parts.append(f"{pool}: {each:,.1f} a use x {speed:.2f} uses/s x {totems:g} totems = {new:,.1f}/s "
-                     f"+ PoB's per-placement {per_second:,.1f}/s kept (UNVERIFIED whether placing still costs)")
-    if not parts:
-        return [], []
-    return mods, [{"label": "Totem skill costs paid by you each use (1.0)*", "value": "; ".join(parts),
-                   "basis": ("1.0.0 line 868: the costs of skills used by Totems must be spent by the player each time "
-                             "they are used; PoB charged once per placement. Given as a MORE on the skill's cost (a single "
-                             "use's cost then reads high: an OVERCOUNT for the single-use readers named in "
-                             "recovery.totem_cost_10's note, LOW)"),
-                   "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]
-
-
 # (MECHC103, R10, 1.0.0 line 1228) Derange 1.0: ONE OWNER, GEM77's data patch (gems 737037791, engine/bridge.lua's
 # load-time block: PoB's own Derange Dot MORE reads 30 with no per-Intelligence tag, gain_energy_shield_cost_equal_to_
 # intelligence removed, ManaCostAsEnergyShieldCost 100 added). The tool-side layer that stood here (derange_10, ac7b9c68e)
@@ -5353,4 +5310,4 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> t
                              "they are used; PoB charged once per placement. Given as a MORE on the skill's cost (a single "
                              "use's cost then reads high: an OVERCOUNT for the single-use readers named in "
                              "recovery.totem_cost_10's note, LOW)"),
-                   "confidence": "MEDIUM", "play": ""}]
+                   "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]  # (MECHC103 682a7fd6b's label; TRAIN 172 merge)
