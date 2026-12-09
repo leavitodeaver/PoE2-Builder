@@ -8,8 +8,11 @@ Rules from poe2db's Stealth, Ambushing, Darkness, Shade, Shroud and Conceal page
 
 No flat rate (CLAUDE.md): the Ambush rate is the build's own Stealth source. Counted: Shroud, at its use rate;
 Duplicity (PREVIEW5), at its triggers: pressed and then Hit by the boss (builder/preview/duplicity.py). Not counted (each
-an UNDERCOUNT, with no published rate): Shroud's reserved buff ("after not using Skills or being Hit for a short time"),
-Eclipse. No source in the build: 0, with a note. Darkness (PREVIEW5): Conceal's 10 on the Stealth it supports, plus
+an UNDERCOUNT, with no published rate): Eclipse. (NEWS1, 8 Dec: the 25-Spirit "Gain Stealth after not using Skills or
+being Hit for a short time" buff poe2db shows on Shroud's page is a DIFFERENT, unused 0.5 skill, not 1.0's Shroud, and is
+no Stealth source here; checked: data/game-26650308 ActiveSkills row 693 Id "shroud", DisplayedName "[DNT-UNUSED] Shroud",
+HideOnWebsite; PoB 0.5 gems.json has no Shroud; 1.0.0.md line 108 lists Shroud as a New Skill; poe2db's Shroud page shows
+the two as separate cards. Whether 1.0 brings that effect back under another name: UNVERIFIED until the 11 Dec files.) No source in the build: 0, with a note. Darkness (PREVIEW5): Conceal's 10 on the Stealth it supports, plus
 Engulf in Darkness's Remnants (+5 an explosion) and Impales on an Engulfed boss (+1 each) over the cycle, at most 30.
 """
 
@@ -108,8 +111,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
             return [], []
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{name} can Ambush, but the build has no skill counted as entering Stealth (Shroud, "
-                              "Duplicity): 0. Shroud's reserved buff and Eclipse have no published rate and aren't "
-                              "counted (an UNDERCOUNT if the build uses them)"}]
+                              "Duplicity): 0. Eclipse has no published rate and isn't "
+                              "counted (an UNDERCOUNT if the build uses it)"}]
     if "Attack" not in types or "Channel" in types:
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{name} can't Ambush: an Ambush is an Attack and Channelling skills can't (poe2db "

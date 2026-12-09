@@ -360,7 +360,6 @@
    },
    "not_modelled": [
     "the Blind it inflicts",
-    "its reserved buff (25 Spirit: Stealth after not using Skills or being Hit for a short time; no time published): an UNDERCOUNT",
     "a kill resetting its cooldown (a single boss gives none)",
     "stored uses: poe2db shows none, read as 1 (UNVERIFIED)"
    ],
@@ -416,7 +415,7 @@
     "requireSkillTypes": ["PreviewStealth"],
     "constantStats": []
    },
-   "assumptions": ["Supports only skills that enter Stealth (poe2db: supported skills that enter Stealth gain 10 Darkness; paraphrased). PoB has no Stealth skill type, so the preview adds PreviewStealth, carried by Shroud only. Whether other 1.0 gems enter Stealth is UNVERIFIED (of the gem pages read, only Shroud's says so); Shroud's reserved buff, Duplicity and Eclipse are not counted as Stealth sources (stealth.py)", "Cost Multiplier 110% from poe2db; no other line shown there"],
+   "assumptions": ["Supports only skills that enter Stealth (poe2db: supported skills that enter Stealth gain 10 Darkness; paraphrased). PoB has no Stealth skill type, so the preview adds PreviewStealth, carried by Shroud only. Whether other 1.0 gems enter Stealth is UNVERIFIED (of the gem pages read, only Shroud's says so); Duplicity and Eclipse are not counted as Stealth sources (stealth.py)", "Cost Multiplier 110% from poe2db; no other line shown there"],
    "not_modelled": [
     "its other lines, if any: poe2db shows only the Darkness line"
    ],
