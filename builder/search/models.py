@@ -28,6 +28,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 
 from builder import wording10
+from builder import rules10
 from builder.ledger import model_entry
 from builder.search import boss_hits, bosses
 
@@ -23758,6 +23759,25 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
 # (MECH107: before, a player "CritChance BASE" mod, which the minions' hits never read: an UNDERCOUNT on minion builds;
 # CalcActiveSkill 964-967 gives a non-hostile minion env.enemy as its enemy; probe POE2T8801: b06 x1.785).
 CRIT_WEAKNESS_SECONDS, CRIT_WEAKNESS_MAX, CRIT_WEAKNESS_PER = 4.0, 20.0, 0.5
+# (R10 MECH146, 1.0.0 line 559, an OVERCOUNT under 1.0) "The Critical Weakness Debuff now grants +1% to Total Critical
+# Hit Chance (previously Base Critical Hit Chance), meaning that it no longer scales with percentage modifiers to the Hit's
+# Critical Hit Chance. It now lasts 8 seconds by default (previously 4), and now has a maximum of 10 stacks (previously
+# 20)." So under the 1.0 rules (rules10.on()) a stack is +1% added AFTER the hit's increases and more multipliers, lasts
+# 8 s where its source names no duration, and at most 10 are held. PoB's crit sum has no slot after the multipliers
+# (CalcOffence 3881-3886: (base + enemy SelfCritChance BASE) x (1 + inc) x more), so the total add goes to PoB as the BASE
+# that gives it on the MAIN skill: stacks x 1% / the main skill's own crit scale ((1 + its INC CritChance + the boss's INC
+# SelfCritChance) x its MORE CritChance: bridge activeSkills' critScale). Other hits on the boss (minions, side skills)
+# read the same BASE, scaled by their own multipliers, so they gain their scale / the main's x the 1% (MEDIUM: exact for
+# the main skill only). The 0.5 rules keep 0.5% BASE, 4 s, 20 stacks.
+CRIT_WEAKNESS_SECONDS_10, CRIT_WEAKNESS_MAX_10, CRIT_WEAKNESS_PER_10 = 8.0, 10.0, 1.0
+
+
+def crit_weakness_rules() -> tuple[float, float, float, bool]:
+    """(R10 MECH146) (default seconds a stack lasts, the most stacks held, Critical Hit Chance a stack, whether that is
+    TOTAL Critical Hit Chance, added after the hit's modifiers) under the rules in force (rules10; see the note above)."""
+    if rules10.on():
+        return CRIT_WEAKNESS_SECONDS_10, CRIT_WEAKNESS_MAX_10, CRIT_WEAKNESS_PER_10, True
+    return CRIT_WEAKNESS_SECONDS, CRIT_WEAKNESS_MAX, CRIT_WEAKNESS_PER, False
 CW_PRESENCE = re.compile(r"^Every second, inflicts Critical Weakness on (?:enemies|targets) in your Presence for (\d+(?:\.\d+)?) "
                          r"seconds?$", re.I)
 CW_SPELL_CRIT = re.compile(r"^Critical Hits with Spells apply (\d+) Stacks? of Critical Weakness$", re.I)
@@ -23792,10 +23812,11 @@ def critical_weakness_stacks(texts: list[str], skills: list[Skill], stats: dict,
     def total(pattern: re.Pattern) -> float:
         return sum(float(m.group(1)) for t in texts if (m := pattern.match(t.strip())))
 
+    seconds, most = crit_weakness_rules()[:2]  # (R10 MECH146: 8 s / 10 stacks under 1.0; 4 s / 20 under 0.5)
     held, parts = 0.0, []
     if malice and malice[0] > 0:
         radius = number(stats.get("PresenceRadius")) / 10
-        every, lasts = malice[0] / 1000, malice[1] if malice[1] > 0 else CRIT_WEAKNESS_SECONDS
+        every, lasts = malice[0] / 1000, malice[1] if malice[1] > 0 else seconds
         if radius >= metres:
             held += lasts / every
             parts.append(f"Malice: a stack every {every:.2f} s while the boss is in your Presence ({radius:.1f} m, the boss "
@@ -23815,44 +23836,52 @@ def critical_weakness_stacks(texts: list[str], skills: list[Skill], stats: dict,
                  if main is not None and main.spell else 0.0)
         side = [(name, max(rate, 0.0)) for name, rate in side_spell_crits if rate > 0]
         crits += sum(rate for _, rate in side)
-        held += n * crits * CRIT_WEAKNESS_SECONDS
+        held += n * crits * seconds
         parts.append(f"{n:g} a spell crit x {crits:.2f} spell crits/s" + ("" if main is not None and main.spell
                                                                           else " (the main skill isn't a spell)")
                      + (" (with your other spells': " + ", ".join(f"{k} {v:.2f}/s" for k, v in side) + ")" if side
                         else ""))
     if n := total(CW_PARRY):
         parry = 1 / PARRY_EVERY if any(s.name in PARRY_SKILLS for s in skills) else 0.0
-        held += n * parry * CRIT_WEAKNESS_SECONDS
+        held += n * parry * seconds
         parts.append(f"{n:g} a parry x {parry:.2f} parries/s" + (f" (a telegraphed hit every {PARRY_EVERY:g} s, the "
                                                                  "user's cadence, MEDIUM)" if parry else
                                                                  " (no Parry / Refutation in the build)"))
     if n := total(CW_WARCRY):
-        held += n * warcries[0] * CRIT_WEAKNESS_SECONDS
+        held += n * warcries[0] * seconds
         parts.append(f"{n:g} a warcry x {warcries[0]:.2f} warcries/s ({warcries[1] or 'none read'})")
     if n := total(CW_MARK):
         rate, which = glory_mark_rate(skills, stats)
-        held += n * rate * CRIT_WEAKNESS_SECONDS
+        held += n * rate * seconds
         parts.append(f"{n:g} a consumed Mark x {rate:.2f} Activations/s ({which or 'no Mark'})")
     for how, rate in on_hit:
-        held += max(rate, 0.0) * CRIT_WEAKNESS_SECONDS
+        held += max(rate, 0.0) * seconds
         parts.append(how)
     if not parts:
         return 0.0, ""
-    stacks = min(CRIT_WEAKNESS_MAX, held)
-    return stacks, (f"{stacks:.1f} of {CRIT_WEAKNESS_MAX:g} stacks held ({'; '.join(parts)}; each stack "
-                    f"{CRIT_WEAKNESS_SECONDS:g} s unless the line says, own timers, MEDIUM)")
+    stacks = min(most, held)
+    return stacks, (f"{stacks:.1f} of {most:g} stacks held ({'; '.join(parts)}; each stack "
+                    f"{seconds:g} s unless the line says, own timers, MEDIUM)")
 
 
-def critical_weakness_mods(stacks: tuple[float, str]) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): +0.5% base Critical Hit Chance a stack held, on the boss (PoB's enemy SelfCritChance BASE, as its
-    Critical Weakness box: the player's and the minions' hits read it)."""
+def critical_weakness_mods(stacks: tuple[float, str], scale: float = 1.0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the stacks held as Critical Hit Chance on the boss (PoB's enemy SelfCritChance BASE, as its Critical
+    Weakness box: the player's and the minions' hits read it). 0.5: +0.5% BASE a stack. 1.0 (R10 MECH146, 1.0.0 line
+    559): +1% TOTAL a stack, given to PoB as the BASE that adds it on the main skill: / `scale`, the main skill's own
+    (1 + increased) x more Critical Hit Chance (bridge activeSkills critScale; 1 when unread)."""
     if not stacks[1]:
         return [], []
-    note = [{"label": "Critical Weakness on the boss*", "value": f"{stacks[0]:.1f} stacks, "
-             f"+{stacks[0] * CRIT_WEAKNESS_PER:.1f}% Critical Hit Chance", "basis": stacks[1], "confidence": "MEDIUM"}]
+    per, total = crit_weakness_rules()[2:]
+    added = stacks[0] * per
+    base = added / scale if total and scale > 0 else added
+    how = (f"+{added:.1f}% total Critical Hit Chance (1.0: added after the hit's modifiers; to PoB as +{base:.2f}% base "
+           f"over the main skill's x{scale:.2f} crit scale, MEDIUM for other hits)" if total else
+           f"+{added:.1f}% Critical Hit Chance")
+    note = [{"label": "Critical Weakness on the boss*", "value": f"{stacks[0]:.1f} stacks, {how}", "basis": stacks[1],
+             "confidence": "MEDIUM"}]
     if stacks[0] <= 0:
         return [], note
-    return [raw_mod("SelfCritChance", "BASE", stacks[0] * CRIT_WEAKNESS_PER, enemy=True)], note
+    return [raw_mod("SelfCritChance", "BASE", base, enemy=True)], note
 
 
 # Critical Weakness from minions' and the djinn's Hits (MECH107; an UNDERCOUNT: every source below scored 0). The game's

@@ -10495,8 +10495,14 @@ class Assumptions:
             cw_spells = {s.name for s in found if s.spell and s.name != (name or "")}  # (MECH141: side spells' crits)
             cw_side = [(r.get("name"), models.number(r.get("crits")) * max(models.number(r.get("per_use")) or 1.0, 1.0))
                        for r in getattr(build, "side_rows", None) or () if r.get("name") in cw_spells]
+            cw_scale = 1.0  # (R10 MECH146, 1.0.0 line 559: 1.0's total crit, over the main skill's own crit scale)
+            if models.crit_weakness_rules()[3] and main is not None:
+                cw_row = main_row([s for s in build.call("activeSkills", critScale=True)["skills"]
+                                   if not s.get("disabled")], main.name, getattr(main, "group", None)) or {}
+                cw_scale = models.number(cw_row.get("critScale")) or 1.0
             cw_mods, cw_notes = models.critical_weakness_mods(
-                models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits, cw_side))
+                models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits, cw_side),
+                cw_scale)
             hand_mods, hand_notes = hand_mods + cw_mods, hand_notes + cw_notes
         soar_mods, soar_notes = models.soaring_ground_mods(conditions_mod.sacred_unity_onslaught(  # (MECH98, MECHC49)
             [e["text"] for e in source_lines], {**stats, "_main_types": main_types, "_main_share": main_time_share(build, main),

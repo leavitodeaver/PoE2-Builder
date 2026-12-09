@@ -5863,9 +5863,10 @@ def test_freeze_buildup_during_the_consume_immunity_is_lost():
     assert "taken as lost" in side_how
 
 
-def test_critical_weakness_stacks_come_from_the_builds_own_sources():
+def test_critical_weakness_stacks_come_from_the_builds_own_sources(monkeypatch):
     """MECH81 (PATCH_CHECK K3-1, an UNDERCOUNT before: nothing set PoB's box and PoB doesn't parse most source lines):
     stacks held = min(20, stacks a second x their seconds), each source at the build's own rate."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     from builder.search import models as m
 
     spell = m.Skill(name="Spark", spell=True)

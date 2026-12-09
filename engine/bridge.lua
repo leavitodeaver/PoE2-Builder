@@ -7931,6 +7931,13 @@ function bridge.activeSkills(args)
 		local computed = skillCooldown(activeSkill)
 		skills[#skills + 1] = {
 			name = effect.name,
+			-- (R10 MECH146, 1.0.0 line 559; models.crit_weakness_rules) only when asked: the skill's own crit scale,
+			-- (1 + its INC CritChance + the enemy's INC SelfCritChance / 100) x its MORE CritChance, as CalcOffence
+			-- 3881-3886 multiplies the base by (skillCfg: a weapon pass's own flags aren't read, MEDIUM); 1.0's
+			-- Critical Weakness adds after it
+			critScale = args and args.critScale and env and jsonNumber((1 + (activeSkill.skillModList:Sum("INC",
+				activeSkill.skillCfg, "CritChance") + env.enemyDB:Sum("INC", nil, "SelfCritChance")) / 100)
+				* activeSkill.skillModList:More(activeSkill.skillCfg, "CritChance")) or nil,
 			skillId = effect.id,  -- (COV31) the granted effect: four names are shared by two gems
 			cooldown = activeSkill.skillData.cooldown,
 			-- (MECHB30, PATCH_CHECK M1-2) PoB's own cooldown (CalcOffence calcSkillCooldown: the base plus added

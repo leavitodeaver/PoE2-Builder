@@ -93,7 +93,8 @@ def test_an_icestorm_main_skill_leaves_the_boss_unchilled_after_each_consume():
     assert abs(conditions.chilled_share(ground) - 0.25) < 1e-9
 
 
-def test_malice_holds_duration_over_interval_stacks_inside_the_presence():
+def test_malice_holds_duration_over_interval_stacks_inside_the_presence(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     inside = models.critical_weakness_stacks([], [], {"PresenceRadius": 40}, None, 2.0, malice=(510, 4.0))
     assert abs(inside[0] - 4.0 / 0.51) < 1e-9 and "Malice" in inside[1] and "refreshed" in inside[1]
     assert models.critical_weakness_stacks([], [], {"PresenceRadius": 40}, None, 6.0, malice=(510, 4.0))[0] == 0.0

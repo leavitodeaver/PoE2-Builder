@@ -20,7 +20,8 @@ def engine():
         faulthandler.enable()
 
 
-def test_the_critical_weakness_mod_is_on_the_enemy():
+def test_the_critical_weakness_mod_is_on_the_enemy(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     mods, notes = models.critical_weakness_mods((8.0, "x"))
     assert mods == [models.raw_mod("SelfCritChance", "BASE", 4.0, enemy=True)] and mods[0]["enemy"] is True
     assert notes and "Critical Hit Chance" in notes[0]["value"]
@@ -86,7 +87,8 @@ def test_beetle_explosions_follow_the_builds_corpses():
     assert models.kelari_beetle_explosions(kelari, {})[0] == 0.0  # (no corpse source: 0)
 
 
-def test_on_hit_stacks_add_to_the_held_stacks():
+def test_on_hit_stacks_add_to_the_held_stacks(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     stacks, how = models.critical_weakness_stacks([], [], {}, None, 2.0, on_hit=[("Kelari's Judgment: x", 1.0)])
     assert stacks == pytest.approx(4.0) and "Kelari's Judgment" in how
     assert models.critical_weakness_stacks([], [], {}, None, 2.0, on_hit=[("a", 3.0), ("b", 3.0)])[0] == 20.0

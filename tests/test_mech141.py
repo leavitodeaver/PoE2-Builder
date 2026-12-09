@@ -167,7 +167,8 @@ def test_a_shotgun_main_stands_point_blank_in_pobs_distance_too():
     assert conditions._boss_distance([], chosen)[0] == 40.0
 
 
-def test_side_spells_crits_feed_critical_weakness_on_spell_crit():
+def test_side_spells_crits_feed_critical_weakness_on_spell_crit(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: these pin the 0.5 rules; tests/test_mech146.py the 1.0)
     line = ["Critical Hits with Spells apply 2 Stacks of Critical Weakness"]
     attack = models.Skill(name="Bow Shot", attack=True) if "attack" in models.Skill.__dataclass_fields__ else None
     stats = {"Speed": 2.0, "HitChance": 100.0, "CritChance": 50.0}
