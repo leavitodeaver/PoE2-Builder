@@ -43661,6 +43661,13 @@ GEM_DAMAGE_LEVELS_1_0 = {"Essence Drain": {"Damage over Time": ((3, 16.5 / 19.3)
 GEM_DAMAGE_ENDS_ONLY_1_0 = {"Gas Grenade"}  # (no middle level given: LOW between)
 GEM_DAMAGE_LEVELS_1_0["Gas Grenade"] = {"Poison Cloud": ((5, 232 / 218), (20, 779 / 612)),
                                         "Explosion": ((5, 261 / 218), (20, 735 / 612)), "Impact": ((20, 1.0),)}
+# 925 (R10 MECHBB4): Galvanic Rounds (PoB 0.5's "Shockburst Rounds", ShockburstRoundsPlayer: the 0.5 / 1.0 names swap
+# with the Shards, so it is keyed by PoB's 0.5 name only, POB_DATA_05) "Now deals 30-190% Attack Damage at gem levels 1-20
+# (previously 10-36%)": PoB's Projectile set reads 0.10 at 1 to 0.36 at 20 (act_str.lua): x3.0 at 1, x5.278 at 20,
+# linear between (LOW between). Its Pulse set (30-109%, on an enemy with a Lightning Ailment): no 1.0 line, x1 (kept:
+# RE-CHECK at 1.0 whether 1.0's Galvanic Rounds still pulses). Its Shock and beams: galvanic_rounds_1_0.
+GEM_DAMAGE_LEVELS_1_0["Shockburst Rounds"] = {"Projectile": ((1, 30 / 10), (20, 190 / 36)), "Pulse": ((20, 1.0),)}
+GEM_DAMAGE_LINE_1_0["Shockburst Rounds"] = 925
 
 
 def gem_damage_level_ratio(points: tuple, level: float | None) -> float:
@@ -43791,6 +43798,37 @@ def lost_abilities_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
         "label": f"{skill.name}: 1.0 {lost}*", "value": "removed", "confidence": "HIGH",
         "basis": (f"1.0.0 line {line}: {skill.name} {lost}: PoB's {' / '.join(flags)} on it. Its new damage, {new}, has "
                   "no number in the notes yet: not counted (an undercount, RE-CHECK at 1.0)")}]
+
+
+# 925 (R10 MECHBB4; RESEARCH101 R101-57): Galvanic Rounds "No longer has Cannot Shock. It now emits Chaining Lightning
+# beams when they hit enemies ... and has 400% more chance to Shock. The beams deal the same amount of damage as the
+# projectile, and chain twice." While POB_DATA_05 (PoB's ShockburstRoundsPlayer, both sets never_shock -> CannotShock):
+# the bridge drops the skill's own CannotShock under 1.0 (engine/bridge.lua installRegainedAbilities10), and here its
+# group takes EnemyShockChance MORE 400 (x5 on PoB's Shock chance from the hit over the boss's ailment threshold). The
+# beams (R101-57 best judgment, MEDIUM, RE-CHECK at 1.0): one a bolt hit, from the enemy hit, chaining to up to 2 OTHER
+# targets: no extra hit on a lone boss (the headline adds none); they set Stormblast Bolts off (stormblast_1_0's
+# ARC_BOLTS_A_HIT 2). Rows (the note): each beam also hits the boss (+1 boss hit a bolt: x2 the Projectile set's hits);
+# 3 bolts set off a hit (stormblast_1_0's row).
+GALVANIC_ROUNDS_05_DATA = "Shockburst Rounds"  # (PoB 0.5's name for 1.0's Galvanic Rounds)
+GALVANIC_SHOCK_MORE_1_0 = 400.0  # % more chance to Shock (925)
+
+
+def galvanic_rounds_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
+    """1.0's Galvanic Rounds over PoB's 0.5 data (the comment above): its group's 400% more chance to Shock, and the
+    note on the beams (no boss hit on a lone boss; rows)."""
+    if skill is None or not rules10.on() or not POB_DATA_05 or skill.name != GALVANIC_ROUNDS_05_DATA:
+        return [], []
+    return in_group([raw_mod("EnemyShockChance", "MORE", GALVANIC_SHOCK_MORE_1_0, skill.name, tag="Galvanic10")],
+                    skill.group, {skill.name}), [{
+        "label": "Galvanic Rounds (PoB 0.5's Shockburst Rounds): 1.0's Shock and beams*",
+        "value": f"x{1 + GALVANIC_SHOCK_MORE_1_0 / 100:g} Shock chance", "confidence": "MEDIUM",
+        "basis": ("1.0.0 line 925: no longer Cannot Shock (PoB 0.5's never_shock dropped from the skill) and 400% more "
+                  "chance to Shock (HIGH: the notes' words); its 30-190% damage by gem level: gem_damage_1_0. Its "
+                  "Chaining Lightning beams: one a bolt hit, from the enemy hit, chaining to up to 2 others (RESEARCH101 "
+                  "R101-57, best judgment, MEDIUM, RE-CHECK at 1.0): no extra hit on a lone boss (counted: none); they "
+                  "set Stormblast Bolts off (stormblast_1_0). Rows: each beam also strikes the boss (+1 boss hit a "
+                  "bolt: the Projectile set's DPS again); 3 Stormblast Bolts set off a hit. Its Pulse set: 0.5's, kept "
+                  "(no 1.0 line; RE-CHECK at 1.0)")}]
 
 
 def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:

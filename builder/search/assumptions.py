@@ -9711,6 +9711,9 @@ class Assumptions:
             # (R10 MECHBB3, 1.0.0 lines 915 / 916: what Explosive Shot / Shockburst Shards no longer do)
             lost_mods, lost_notes = models.lost_abilities_1_0(timed)
             hand_mods, hand_notes = hand_mods + lost_mods, hand_notes + lost_notes
+            # (R10 MECHBB4, 1.0.0 line 925: Galvanic Rounds' Shock; the bridge drops its CannotShock)
+            gr_mods, gr_notes = models.galvanic_rounds_1_0(timed)
+            hand_mods, hand_notes = hand_mods + gr_mods, hand_notes + gr_notes
         # (R10 MECHBB3; AUDIT66 A66-9, 1.0.0 line 854: a cooldown starts when the effect begins: use time + cooldown)
         cae_mods, cae_notes = models.cooldown_at_effect_mods(build.call, found)
         hand_mods, hand_notes = hand_mods + cae_mods, hand_notes + cae_notes

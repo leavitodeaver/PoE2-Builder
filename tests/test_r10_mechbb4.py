@@ -90,3 +90,32 @@ def test_872_makers_slam_aftershocks_0_5_unchanged(rules05):
     fissure = models.Skill("Volcanic Fissure", group=1, attack=True)
     assert models.aftershock_model(hymn, {}, fissure, slam, [], {"Two Hand Mace"})[0] == [
         models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, "Volcanic Fissure"), 2.0)]
+
+
+# ---- 1.0.0 line 925: Galvanic Rounds (PoB 0.5's Shockburst Rounds): 30-190%, Shock again, 400% more chance ----
+def test_925_galvanic_rounds_damage_by_level(rules10):
+    def ratio(level, stat_set="Projectile"):
+        skill = models.Skill("Shockburst Rounds", group=2, attack=True, gem_level=level, stat_set=stat_set)
+        mods, notes = models.gem_damage_1_0(skill)
+        assert not mods or "925" in notes[0]["basis"]
+        return 1 + mods[0]["value"] / 100 if mods else 1.0
+    assert ratio(20) == pytest.approx(190 / 36, abs=1e-4)  # (raw_mod keeps 2 places of the percent)
+    assert ratio(1) == pytest.approx(3.0, abs=1e-4)
+    assert 3.0 < ratio(10) < 190 / 36
+    assert ratio(20, "Pulse") == pytest.approx(1.0)  # (no 1.0 line for its Pulse)
+    # the 1.0 name isn't keyed (PoB 0.5's "Galvanic Shards" is 1.0's Shockburst Shards: the names swap)
+    assert models.gem_damage_1_0(models.Skill("Galvanic Shards", group=2, attack=True, gem_level=20)) == ([], [])
+
+
+def test_925_galvanic_rounds_shock(rules10):
+    skill = models.Skill("Shockburst Rounds", group=2, attack=True, gem_level=20)
+    mods, notes = models.galvanic_rounds_1_0(skill)
+    assert mods == [{**models.raw_mod("EnemyShockChance", "MORE", 400.0, "Shockburst Rounds", tag="Galvanic10"),
+                     "group": 2}]
+    assert "R101-57" in notes[0]["basis"] and "RE-CHECK at 1.0" in notes[0]["basis"]
+    assert models.galvanic_rounds_1_0(models.Skill("Galvanic Shards", group=2, attack=True)) == ([], [])
+
+
+def test_925_galvanic_rounds_0_5(rules05):
+    skill = models.Skill("Shockburst Rounds", group=2, attack=True, gem_level=20)
+    assert models.galvanic_rounds_1_0(skill) == ([], []) and models.gem_damage_1_0(skill) == ([], [])

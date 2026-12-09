@@ -4300,6 +4300,39 @@ local function installDerived()
 			end
 		end
 	end
+	-- (R10 MECHBB4, 1.0.0 line 925) What a skill can do again under 1.0 that PoB's 0.5 data still forbids: Galvanic Rounds
+	-- (PoB 0.5's Shockburst Rounds, ShockburstRoundsPlayer) "No longer has Cannot Shock": both its stat sets carry
+	-- never_shock (SkillStatMap: flag CannotShock), so under 1.0 the skill's OWN CannotShock flags (source "Skill:<id>")
+	-- are dropped from its mod list after PoB builds it; the build's other Cannot Shock lines (items, the tree) stay.
+	-- Its 400% more chance to Shock: models.galvanic_rounds_1_0. Reads the 1.0 switch as setImpale does (REL1's
+	-- rules10_on() when present, else POE2_RULES).
+	do  -- (inside installDerived: the bridge's main chunk is at Lua's 200-local limit)
+		local REGAINED_10 = { ShockburstRoundsPlayer = { CannotShock = true } }
+		local calcs = require("Modules.CalcBase")
+		if not calcs.regainedAbilities10 and calcs.buildActiveSkillModList then
+			calcs.regainedAbilities10 = true
+			local buildModList = calcs.buildActiveSkillModList
+			calcs.buildActiveSkillModList = function(env, activeSkill)
+				buildModList(env, activeSkill)
+				local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+				local drop = effect and REGAINED_10[effect.id]
+				if not drop or not activeSkill.skillModList then
+					return
+				end
+				if not ((type(rules10_on) == "function" and rules10_on())
+						or (type(rules10_on) ~= "function" and (os.getenv("POE2_RULES") or "1.0"):gsub("%s", "") ~= "0.5")) then
+					return
+				end
+				local list, own = activeSkill.skillModList, "Skill:" .. effect.id
+				for i = #list, 1, -1 do
+					local mod = list[i]
+					if drop[mod.name] and mod.type == "FLAG" and mod.source == own then
+						table.remove(list, i)
+					end
+				end
+			end
+		end
+	end
 	-- (COV65, an UNDERCOUNT; NINJA1's Megalomaniac list) An item's "Allocates X" (an anoint, Megalomaniac) never granted a
 	-- notable whose tree name has a stray space: PassiveSpec:ResolveGrantedPassiveNodes trims the line's name
 	-- (normalisePassiveName) but looks it up in tree.notableMap, keyed on the untrimmed name (PassiveTree.lua 260). In

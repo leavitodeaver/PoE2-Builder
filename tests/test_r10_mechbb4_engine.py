@@ -158,3 +158,34 @@ def test_917_gas_grenade_cloud_radius_on_real_pob(engine, monkeypatch):
     assert got10 is not None and got05 is not None  # (the default boss moves)
     assert "917" in got10[3] and "917" not in got05[3]
     assert got10[1] >= got05[1]  # a bigger cloud: the boss stays in it at least as long
+
+
+def test_925_galvanic_rounds_can_shock_under_1_0_on_real_pob(engine, monkeypatch):
+    """1.0.0 line 925: the bridge drops Galvanic Rounds' (PoB 0.5's Shockburst Rounds) own CannotShock under 1.0
+    (installRegainedAbilities10); under 0.5 it still can't Shock. Then models.galvanic_rounds_1_0's 400% more chance."""
+    from builder.request.schema import BuildRequest
+    from builder.search import models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    payload = make_payload(BuildRequest(main_skill="Shockburst Rounds", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Shockburst Rounds"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    fields = ["ShockChancePerHit", "TotalDPS"]
+    build.call("setAssumptions", mods=[], fields=[])
+    on10 = build.call("stats", fields=fields)
+    skill = next(models.Skill.of(s) for s in build.call("activeSkills")["skills"] if s["name"] == "Shockburst Rounds")
+    mods, _ = models.galvanic_rounds_1_0(skill)
+    build.call("setAssumptions", mods=mods, fields=[])
+    more10 = build.call("stats", fields=fields)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    build.call("setAssumptions", mods=[], fields=[])
+    on05 = build.call("stats", fields=fields)
+    print({"1.0": on10, "1.0 + 400% more": more10, "0.5": on05})
+    assert on05.get("ShockChancePerHit", 0) == 0
+    assert on10["ShockChancePerHit"] > 0
+    assert more10["ShockChancePerHit"] > on10["ShockChancePerHit"]  # (x5 before the 100% cap and the roll mean)
