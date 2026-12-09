@@ -99,3 +99,65 @@ def test_beast_mod_lines_adds_the_corpse_line(monkeypatch):
     except (AttributeError, TypeError) as e:  # (later steps of the loop read more state: the hook runs first)
         pytest.skip(f"beast_mod_lines needs more state past the hook: {e}")
     assert any(m.get("name") == "CORPSE" for m in mods)
+
+
+# --- AUDIT67 A67-42: Rolling Magma's and Magma Barrier's entries each switch only their own model ---
+
+def test_the_two_magma_entries_are_distinct_and_switch_only_their_own():
+    from builder.search.assumptions import Assumptions
+    from builder.search.models import Skill
+
+    assert models.MAGMA_ENTRY == "model-covp2-rolling-magma-bounces"
+    assert models.BEAST_MAGMA_ENTRY == "model-beast11-magma-barrier"
+    magma = Skill(models.ROLLING_MAGMA, spell=True)
+    on = models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5, forbidden={models.BEAST_MAGMA_ENTRY})
+    assert on[0] and on[1][0]["entry"] == models.MAGMA_ENTRY
+    assert models.rolling_magma_model(magma, 3, 10.0, 1.4, 1.5, forbidden={models.MAGMA_ENTRY}) == ([], [])
+
+    def barrier(forbid: set) -> str:
+        a = Assumptions.__new__(Assumptions)
+        req = type("R", (), {"forbid_ledger_entries": forbid})()
+        a.build = type("B", (), {"ctx": type("C", (), {"request": req})()})()
+        a.beast_rows_used = {}
+        return a.magma_barrier_dps(3, {"hit": {"Fire": [1, 2]}})[1]
+    assert "forbidden" in barrier({models.BEAST_MAGMA_ENTRY})
+    assert "forbidden" not in barrier({models.MAGMA_ENTRY})  # (reaches its own reading: here no row read)
+
+
+# --- choose_monsters' shortlist within the Spirit room (the manager's grant 9 Dec 01:01; an UNDERCOUNT under 1.0) ---
+
+def test_choose_monsters_shortlists_within_the_spirit_room(monkeypatch):
+    from builder.search.assumptions import Assumptions
+
+    pool = {f"big{k}": (1000.0 - k, 60.0) for k in range(12)}  # the 12 best by DPS, each 60 Spirit
+    pool["cheap"] = (100.0, 40.0)  # 13th by DPS, within a 50 room
+    calls = []
+
+    class B:
+        objective = None
+
+        def groups(self):
+            return [{"index": 1, "enabled": True, "skills": [{"id": "SummonSpectrePlayer", "name": "Summon Spectre"}],
+                     "gems": []}]
+
+        def call(self, method, **kw):
+            calls.append((method, kw))
+            if method == "monsterRates":
+                return {"rates": [{"id": i, "name": i, "CombinedDPS": pool[i][0], "spiritFlat": pool[i][1],
+                                   "skills": [{"index": 1, "name": "Basic Attack", "TotalDPS": pool[i][0]}]
+                                   if kw.get("skills") else None} for i in kw["ids"] if i in pool]}
+            if method == "stats":
+                return {"Spirit": 100.0, "SpiritUnreserved": 50.0}
+            return {}
+
+    monkeypatch.setattr(models, "monster_candidates", lambda kind, natural=False, catalog=None: list(pool))
+    monkeypatch.setattr(models, "monster_source_label", lambda mid, catalog=None: ("placed", "HIGH"))
+    a = Assumptions.__new__(Assumptions)
+    a.build = B()
+    a.monster_choices, a.monster_picked, a.monster_short, a.monster_rated = {}, set(), {}, {}
+    a.monster_notes, a.monster_seen = [], False
+    monkeypatch.setattr(a, "choose_beast_mods", lambda beasts, notes=None: False, raising=False)
+    assert a.choose_monsters() is True
+    assert ("setMonster", {"index": 1, "active": 1, "id": "cheap", "skill": 1}) in calls
+    skilled = [kw["ids"] for m, kw in calls if m == "monsterRates" and kw.get("skills")]
+    assert skilled == [["cheap"]]  # (only the candidates within the room are re-rated)

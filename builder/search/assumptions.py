@@ -7130,6 +7130,7 @@ class Assumptions:
         self.monster_choices: dict[int, tuple] = {}
         self.monster_picked: set[str] = set()
         self.monster_short: dict[tuple, list[str]] = {}
+        self.monster_rated: dict[tuple, list[dict]] = {}  # (BEAST13: every candidate's rating, choose_monsters)
         self.monster_notes: list[dict] = []
         self.damage_set_notes: list[dict] = []  # (MECHB104: damage_sets' rows)
         self.monster_seen = False
@@ -22137,23 +22138,38 @@ class Assumptions:
                 if kind == "beastList":
                     beasts.append((group["index"], active, chosen, skill.get("name") or "", key))
                 continue
-            short = self.monster_short.get((pool, bool(natural)))
-            if short is None:
+            # (BEAST13, the manager's grant 9 Dec 01:01: an UNDERCOUNT) The shortlist is the best MONSTER_SHORTLIST by DPS
+            # among the candidates WITHIN the Spirit room, not the best 12 overall: under 1.0 (line 875) the cheap spell
+            # Spectres fell out of the overall top 12 and every one left cost more than the room, so no Spectre was chosen
+            # (probe POE2T17215: 50 free, all 12 at 53-84). The rating of all candidates is still made once a search
+            # (monster_rated: each one's DPS and Spirit); the room is read each call (it moves with the build).
+            rated = self.monster_rated.get((pool, bool(natural)))
+            if rated is None:
                 rates = build.call("monsterRates", index=group["index"], active=active,
                                    ids=models.monster_candidates(pool, bool(natural)))["rates"]
                 rated = sorted((r for r in rates if number(r.get("CombinedDPS")) > 0),
                                key=lambda r: -number(r.get("CombinedDPS")))
-                short = [r["id"] for r in rated[:self.MONSTER_SHORTLIST]]
-                self.monster_short[(pool, bool(natural))] = short
-            if not short:
+                self.monster_rated[(pool, bool(natural))] = rated
+                self.monster_short[(pool, bool(natural))] = [r["id"] for r in rated[:self.MONSTER_SHORTLIST]]
+            if not rated:
                 continue
-            rates = build.call("monsterRates", index=group["index"], active=active, ids=[m for m in short if m not in taken]
-                               + ([default] if default and default not in short else []), skills=True)["rates"]
             spirit = build.call("stats", fields=["Spirit", "SpiritUnreserved"])
             total, free = number(spirit.get("Spirit")), number(spirit.get("SpiritUnreserved"))
-            own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == default), 0.0)
-            rates = [r for r in rates if r.get("id") not in taken]  # (BEAST6: never another group's species)
+            known = next((r for r in rated if r.get("id") == default), None) if default else None
+            if default and known is None:  # (the gem's present monster outside the candidates: its Spirit read alone)
+                known = next(iter(build.call("monsterRates", index=group["index"], active=active,
+                                             ids=[default])["rates"]), None)
+            own = models.monster_spirit(known, total) if known else 0.0
             room = float("inf") if soul else free + own  # (BEAST4: a Soul Crystal reserves no Spirit, 0.5.3)
+            short = [r["id"] for r in rated if r.get("id") not in taken
+                     and models.monster_spirit(r, total) <= room + 1e-6][:self.MONSTER_SHORTLIST]
+            if not short:
+                continue
+            rates = build.call("monsterRates", index=group["index"], active=active, ids=short
+                               + ([default] if default and default not in short else []), skills=True)["rates"]
+            own = next((models.monster_spirit(r, total) for r in rates if r.get("id") == default), own)
+            rates = [r for r in rates if r.get("id") not in taken]  # (BEAST6: never another group's species)
+            room = float("inf") if soul else free + own
             best = models.monster_best(rates, total, room, kind)
             if best is None:
                 continue
@@ -22286,6 +22302,10 @@ class Assumptions:
         from builder.search import bosses
 
         build = self.build
+        forbidden = set(getattr(getattr(getattr(build, "ctx", None), "request", None), "forbid_ledger_entries", None)
+                        or ())
+        if models.BEAST_MAGMA_ENTRY in forbidden:  # (BEAST13, AUDIT67 A67-42: its own entry switches it off)
+            return 0.0, f"Magma Barrier: its entry {models.BEAST_MAGMA_ENTRY} is forbidden (0)"
         row = (getattr(self, "beast_rows_used", None) or {}).get(index) or {}
         if not row:
             return 0.0, "Magma Barrier: the beast's row wasn't read (0)"

@@ -54467,7 +54467,9 @@ def geyser_ground_body(m: dict, level: float | None) -> dict | None:
 MAGMA_BARRIER_SKILL = "MonsterModMagmaBarrierPlayer"
 MAGMA_LIMIT_STAT = "quick_guard_damage_absorb_limit"
 MAGMA_ABSORB_STAT = "quick_guard_damage_absorbed_%"
-MAGMA_ENTRY = "model-beast11-magma-barrier"
+# (BEAST13, AUDIT67 A67-42) Was a second MAGMA_ENTRY, which overwrote COVP2's Rolling Magma id above: forbidding
+# Rolling Magma did nothing, forbidding the Barrier switched Rolling Magma off, and the Barrier read no id at all.
+BEAST_MAGMA_ENTRY = "model-beast11-magma-barrier"
 
 
 def magma_barrier_body(m: dict, level: float | None) -> dict | None:
