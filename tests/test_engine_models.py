@@ -626,9 +626,11 @@ def test_the_spirit_step_puts_a_curse_in_blasphemy(engine, monkeypatch):
     # (SEARCH6: fresh builds now face the boss preset, not PoB's 50% placeholder resistances. Elemental Conflux and
     # Archmage then outscore Blasphemy + Elemental Weakness for the same 100 Spirit, against the Arbiter of Ash's -15%
     # Cold and Olroth's 45% alike (POE2T753-755), as the search should find; the test bans both to keep checking the
-    # Blasphemy step)
+    # Blasphemy step. TRAIN 170: with BEAST11's af8df321 (a tamed beast's helper monsters grown to its level) the
+    # persistent step below keeps a Tamed Companion, whose Spirit leaves Blasphemy's 60 short (probe POE2T15641: 26 left,
+    # -29 with Blasphemy); banned too, for the same reason)
     payload = make_payload(BuildRequest(main_skill="Ice Nova", ascendancies=["Stormweaver"],
-                                        forbid=Choices(skills=["Elemental Conflux", "Archmage"])))
+                                        forbid=Choices(skills=["Elemental Conflux", "Archmage", "Tamed Companion"])))
     skeleton = enumerate_skeletons(Context(payload), ["Ice Nova"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
     search.setup()
@@ -1748,10 +1750,14 @@ def test_doedres_witchtoads_count_in_full_dps_at_their_curse_areas_share(engine,
     group, outside Full DPS; the toad model puts the group in it, and a trigger rate r gives 4r explosions a second.
     (RAMP5: the toads read at the curse's STEADY share here, fight_ramp off: RAMP2's 32e4aae2 (family 7) puts a hand-cast
     curse at its real-fight mean, its first cast landing one cast + delay in, which lowers the toads a little; that
-    reading is fight_ramp's, tested in tests/test_ramp1_fight.py.)"""
+    reading is fight_ramp's, tested in tests/test_ramp1_fight.py.)
+    (TRAIN 170: MECHB116's 6d7a43fe (the one rule) reads the toads at the curse's on_boss, its share x MECH114's stay in
+    the cursed area; the counts below are the row "the boss standing still" (stay 1, MECH114's curse_zone_walk held at
+    x1), and the end checks the boss's own walk-out lowers them: POE2T15604 read 2.470 = 3.333 x 0.741)"""
     from builder.search import fight_ramp
 
     monkeypatch.setattr(fight_ramp, "ON", False)
+    monkeypatch.setattr(models, "curse_zone_walk", lambda use, zone, stats: replace(use, zone=zone))
     payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"]))
     skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -1769,12 +1775,20 @@ def test_doedres_witchtoads_count_in_full_dps_at_their_curse_areas_share(engine,
     half = build.call("setGroup", index=group, main=True, mainActiveSkill=names.index(models.DARK_CONSEQUENCES) + 1,
                       fields=["HitTime"])["stats"]
     assert half["HitTime"] == pytest.approx(0.5)  # 2 explosions a second at half the share
+    still = build.minion_died[0]
+    monkeypatch.undo()  # MECH114's walk-out back on (fight_ramp too): the toads fall with the boss's stay
+    search.assumptions.apply()
+    assert 0 < build.minion_died[0] < still
 
 
-def test_hayoxis_annihilation_counts_in_full_dps_and_its_curse_isnt_charged_as_a_press(engine):
+def test_hayoxis_annihilation_counts_in_full_dps_and_its_curse_isnt_charged_as_a_press(engine, monkeypatch):
     """MECHB29 (probes POE2T1146-1148): PoB gives Annihilation no rate (0); the model's trigger rate (2 eruptions per 7 s,
     6 hits each) gives PoB that many hits; its curse's group in Full DPS isn't charged again by press_model (before, a
-    second pass charged Despair at its 2 s cooldown, 2 s a cast, and Spark fell to 0)."""
+    second pass charged Despair at its 2 s cooldown, 2 s a cast, and Spark fell to 0).
+    (TRAIN 170: MECH143's 420b3d26 (and MECHB116's copy, the one rule) lands Annihilation's hits only while the boss is
+    still in the 1.7 m column 7 s on (models.annihilation_landing); the rate below is the row "the boss standing still"
+    (the landing held at x1), and the end checks the boss's moves lower it: POE2T15604 read 0.651 = 1.714 x 0.380)"""
+    monkeypatch.setattr(models, "annihilation_landing", lambda boss, moves="exponential": (1.0, ""))
     payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"]))
     skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -1796,6 +1810,10 @@ def test_hayoxis_annihilation_counts_in_full_dps_and_its_curse_isnt_charged_as_a
     assert dps["Annihilation"] > 0 and dps["Spark"] > 0
     rate = next(m for m in search.assumptions.mods if m.get("skill") == models.ANNIHILATION and m.get("key") == "triggerRate")
     assert rate["value"] == pytest.approx(2 / 7 * 6, abs=1e-3)
+    monkeypatch.undo()  # the landing share back on
+    search.assumptions.apply()
+    landed = next(m for m in search.assumptions.mods if m.get("skill") == models.ANNIHILATION and m.get("key") == "triggerRate")
+    assert 0 < landed["value"] < 2 / 7 * 6
 
 
 def test_a_side_orb_of_storms_rate_is_published_on_the_build_for_its_remnants(engine):
