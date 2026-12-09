@@ -24,3 +24,42 @@ def test_1_0_fractured_contempt_line_closes_the_time_lost_four_mod_craft_shapes(
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert module.contempt_route_shapes(module.RADIUS_SHAPES) == module.RADIUS_SHAPES
     assert module.contempt_route_shapes(module.RESIST_SHAPES) == module.RESIST_SHAPES
+
+
+def test_1_0_melancholy_craft_gives_large_radius_and_its_small_passive_reduction(monkeypatch):
+    """(1.0.0 lines 1430 / 1520, OVERCOUNT) Ancient Potent Liquid Melancholy in 1.0: "Upgrades Radius to Large" (was Very
+    Large) and "25% reduced effect of Small Passive Skills in Radius"; the 0.5 rules keep the 0.5 craft."""
+    from builder.search import rares
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mod = {"id": rares.RADIUS_CRAFT, "group": "JewelRadius", "type": "Prefix", "1": "Upgrades Radius to Very Large"}
+    fake = SimpleNamespace(pools=SimpleNamespace(mods=[mod]))
+    affix = module.Jewels.radius_affix(fake)
+    assert affix.lines == ("Upgrades Radius to Large", "25% reduced Effect of Small Passive Skills in Radius")
+    assert rares.radius_craft_label() == "Large"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert module.Jewels.radius_affix(fake).lines == ("Upgrades Radius to Very Large",)
+    assert rares.radius_craft_label() == "Very Large"
+
+
+def test_1_0_small_passive_penalty_is_a_quarter_of_the_small_passives_and_never_counted_twice():
+    """(1.0.0 line 1520) The penalty is 25% of what the allocated Small Passives in the radius give (the score with the line
+    dropped less the score with "grant nothing"), only when PoB scores the reduction line as nothing; none without it."""
+    line = module.MELANCHOLY_10_LINES[1]
+    raw = "Rarity: Rare\nOptimizer Jewel\nTime-Lost Sapphire\nUpgrades Radius to Large\n" + line
+
+    def fake(scores):
+        def item_deltas(cases):
+            out = []
+            for case in cases:
+                text = case["raw"]
+                key = "nothing" if module.SMALL_NOTHING_LINE in text else ("held" if line in text else "dropped")
+                out.append((scores[key], {}))
+            return out
+        return SimpleNamespace(build=SimpleNamespace(item_deltas=item_deltas))
+
+    ignored = fake({"held": 100.0, "dropped": 100.0, "nothing": 60.0})
+    assert abs(module.Jewels.small_passive_penalty(ignored, "Jewel 1", raw) - 10.0) < 1e-9
+    read = fake({"held": 90.0, "dropped": 100.0, "nothing": 60.0})  # (a PoB that reads the line: already scored)
+    assert module.Jewels.small_passive_penalty(read, "Jewel 1", raw) == 0.0
+    assert module.Jewels.small_passive_penalty(ignored, "Jewel 1", raw.replace("\n" + line, "")) == 0.0

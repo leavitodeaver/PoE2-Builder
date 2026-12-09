@@ -230,6 +230,18 @@ JEWEL_CATALYSTS = {"Refined " + name: name for name in CATALYSTS}
 RADIUS_SHAPES = ({"Prefix": 1, "Suffix": 3}, {"Prefix": 1, "Suffix": 2})
 ANCIENT_MELANCHOLY, ANCIENT_CONTEMPT = "Ancient Potent Liquid Melancholy", "Ancient Potent Liquid Contempt"
 RADIUS_TRIES = 2.0  # (LOW) the lone emotion keeps the chosen mods about half the time: which one it removes is random
+# (R10 TREE1; 1.0.0 lines 1430 / 1520, an OVERCOUNT fix) Ancient Potent Liquid Melancholy in 1.0: "Any Time-lost Jewel:
+# Upgrades Radius to Large and 25% reduced effect of Small Passive Skills in Radius (previously no reduced effect)". PoB
+# parses "upgrades radius to large" (ModParser: timeLostJewelRadiusOverride 3), but its "Small Passive Skills in Radius"
+# pattern reads only "increased", and CalcSetup scales a node only when the sum is above 0, so PoB (0.5 code) drops the
+# reduction. small_passive_penalty takes it off the score instead: SMALL_IN_RADIUS_REDUCED of what the jewel's allocated
+# Small Passives give (measured with PoB's "Allocated Small Passive Skills in Radius grant nothing"), linear in their
+# effect (MEDIUM-LOW: a 25% smaller effect taken as 25% of their score; that line also nulls attribute nodes, which the
+# game's "Small Passive Skills" wording may not cover: an UPPER bound on the loss, UNVERIFIED). Only when PoB scores the
+# line as nothing, so a PoB that reads it isn't counted twice
+SMALL_IN_RADIUS_REDUCED = 25
+MELANCHOLY_10_LINES = ("Upgrades Radius to Large", f"{SMALL_IN_RADIUS_REDUCED}% reduced Effect of Small Passive Skills in Radius")
+SMALL_NOTHING_LINE = "Allocated Small Passive Skills in Radius grant nothing"
 # (JEWEL4) Ancient Potent Liquid Ferocity's radius resistance (rares.RESIST_CRAFTS, a SUFFIX: the mirror of the radius craft):
 # 3 prefixes + 1 suffix + the craft by the 0.5 route with Ancient Potent Liquid Contempt's "+1 Prefix Modifier allowed" first,
 # and 2 prefixes + 1 suffix + the craft by the emotion alone (RADIUS_TRIES x (the jewel + the emotion), LOW). Defence: it
@@ -777,6 +789,13 @@ class Jewels:
                     found = self.greedy(slot, base, shortlist, limits, fixed, left, deadline, required is not None,
                                         full=True, free=(craft,))
                     option = self.radius_rare(base, limits, found, boost) if found else None
+                    penalty = self.small_passive_penalty(slot, option[1].raw) if option is not None else 0.0
+                    if penalty > 0:  # (R10 TREE1, 1.0.0 line 1520)
+                        found = (found[0] - penalty, *found[1:])
+                        option = (option[0], dataclasses.replace(option[1], craft_route=option[1].craft_route + (
+                            f"1.0: its \"{MELANCHOLY_10_LINES[1]}\" taken off the score by our model ({penalty:.4g} of "
+                            f"score: {SMALL_IN_RADIUS_REDUCED}% of what the allocated Small Passives in its radius give; "
+                            "MEDIUM-LOW, PoB drops the line).",)))
                     if option is not None and not shape_full(found[1], limits):  # (kept, with the note: THE USER 24 Nov)
                         self.mark_unfinished(option[1].raw, found[1], limits, deadline)
                     if option is not None and (option[0] <= left + 1e-9 or self.ctx.ssf):
@@ -842,7 +861,23 @@ class Jewels:
         mod = next((m for m in self.pools.mods if m["id"] == RADIUS_CRAFT), None)
         if mod is None:
             return None
-        return Affix(mod["id"], mod["group"], mod["type"], 1, tuple(mod_lines(mod)), crafted=True)
+        lines = MELANCHOLY_10_LINES if rules10.on() else tuple(mod_lines(mod))  # (R10 TREE1, 1.0.0 lines 1430 / 1520)
+        return Affix(mod["id"], mod["group"], mod["type"], 1, lines, crafted=True)
+
+    def small_passive_penalty(self, slot: str, raw: str) -> float:
+        """(R10 TREE1; 1.0.0 line 1520) The score the 1.0 Melancholy craft's "25% reduced effect of Small Passive Skills in
+        Radius" takes, when PoB scores that line as nothing: SMALL_IN_RADIUS_REDUCED% of what the jewel's allocated Small
+        Passives in its radius give. 0 without the line (0.5 rules, other crafts) or when PoB reads it itself."""
+        line = MELANCHOLY_10_LINES[1]
+        if line not in raw.splitlines():
+            return 0.0
+        without = "\n".join(l for l in raw.splitlines() if l != line)
+        (held, _), (dropped, _), (nothing, _) = self.build.item_deltas(
+            [{"slot": slot, "raw": raw}, {"slot": slot, "raw": without},
+             {"slot": slot, "raw": without + "\n" + SMALL_NOTHING_LINE}])
+        if abs(held - dropped) > EPSILON:
+            return 0.0  # (PoB reads the line: it is in the score already)
+        return SMALL_IN_RADIUS_REDUCED / 100 * max(0.0, dropped - nothing)
 
     def resist_affix(self, base_name: str) -> Affix | None:
         """(JEWEL4) Ancient Potent Liquid Ferocity's radius resistance for this Time-Lost colour as a crafted affix, rolled

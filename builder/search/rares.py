@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from functools import cache, cached_property
 from pathlib import Path
 
+from builder import rules10
 from builder.data import rare_prices
 from builder.search import desecrated
 from builder.ledger.items import corrected_item  # ledger translations on affix, implicit and rune lines (COV2)
@@ -97,6 +98,14 @@ JEWEL_CRAFTS = {"Prefix": ("CraftedJewelAdditionalPrefixAllowed", "CraftedJewelP
 # (JEWEL3) Potent Liquid Melancholy's crafted suffixes, one per jewel colour (PoB Data/LiquidEmotions.lua, RESEARCH51
 # R51-11): Sapphire -> Exposure (jewels.exposure_rare offers it), Emerald -> Blind, Ruby -> Debilitate
 RADIUS_CRAFT = "CraftedJewelRadiusExtraLargeSize"  # (JEWEL3) Ancient Potent Liquid Melancholy, a prefix, Time-Lost only
+
+
+def radius_craft_label() -> str:
+    """(R10 TREE1; 1.0.0 lines 1430 / 1520, an OVERCOUNT fix) The radius Ancient Potent Liquid Melancholy's craft gives:
+    "Large" in 1.0 ("now grants the Upgrades Radius to Large crafted Modifier (previously Very Large)"), "Very Large" under
+    the 0.5 rules. The 1.0 craft's mod id is unknown until the 11 Dec export (Mods / LiquidEmotionOutcomes): RADIUS_CRAFT
+    stays the 0.5 id, its lines are rewritten (jewels.MELANCHOLY_10_LINES)."""
+    return "Large" if rules10.on() else "Very Large"
 # (JEWEL4) Ancient Potent Liquid Ferocity's crafted SUFFIX on a Time-Lost rare, one per colour: "Notable Passive Skills in
 # Radius also grant +(5-7)% to <element> Resistance" (PoB Data/LiquidEmotions.lua EndgameDistilledEmotionTimeLost2, the
 # vendor copy the engine loads; RESEARCH53's table from poe2db agrees; the old v0.23.1 copy swapped Sapphire / Emerald).
@@ -471,8 +480,9 @@ def rare_text(slot: str, base: dict, item_level: int, affixes: list[Affix], rune
         # Time-Lost jewels: PoB applies "in Radius" lines only with a radius (Small unless a mod
         # upgrades it), and a parsed item without this line has none. (JEWEL3) The Ancient Potent Liquid Melancholy craft
         # (RADIUS_CRAFT, "Upgrades Radius to Very Large") is written as the radius it gives, as the game shows the item
+        # (R10 TREE1; 1.0.0 lines 1430 / 1520) In 1.0 the craft "Upgrades Radius to Large" (was Very Large): radius_craft_label
         very_large = any(a.id == RADIUS_CRAFT for a in affixes)
-        lines.append("Radius: Very Large" if very_large else "Radius: Small")
+        lines.append(f"Radius: {radius_craft_label()}" if very_large else "Radius: Small")
     lines += socket_lines(runes)
     implicits = implicit_lines(base, item_level=item_level)
     lines += [f"Implicits: {len(implicits)}", *implicits]
