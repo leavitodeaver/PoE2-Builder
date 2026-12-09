@@ -3176,7 +3176,8 @@ def pact_self_hit(texts: list[str], stats: dict) -> tuple[float, float, list[dic
 # through Build.added_stats' SelfPoisonPerSecond, then your Chaos damage-over-time multiplier. Other skills' Poisons
 # not counted (an undercount, named).
 REFLECT_POISON = re.compile(r"^Poison you inflict is Reflected to you$", re.I)
-REFLECT_POISON_FIELDS = ("TotalPoisonDPS", "PoisonDPS")
+REFLECT_POISON_FIELDS = ("TotalPoisonDPS", "PoisonDPS", "PoisonStackPotential", "PoisonStacksMax", "SelfPoisonDuration",
+                         "PoisonAvoidChance")  # (MECHD30: the Poisoned share for Heartstopper, below)
 
 
 def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
@@ -3184,7 +3185,15 @@ def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
     if not any(REFLECT_POISON.match(t.strip()) for t in texts):
         return 0.0, []
     dps = max(_num(stats.get("TotalPoisonDPS")) or _num(stats.get("PoisonDPS")), 0.0)
-    return dps, [{
+    # (MECHD30; Heartstopper's DoTs together, objective.heartstopper_together) the share of the fight you're Poisoned:
+    # poisons_on_you's uncapped count n on you on average, P(at least one) = 1 - e^-n (Poisson, LOW-MEDIUM), each
+    # Poison's length the base 2 s x your Poison duration on you; no stack read: no uptime handed out (the DoT alone)
+    from builder.search import boss_hits
+
+    count = poisons_on_you(stats)[1]
+    hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.POISON_SECONDS * (
+        (_num(stats.get("SelfPoisonDuration")) or 100.0) / 100))} if dps > 0 and count > 0 else {})
+    return dps, [{**hidden,
         "label": "Your Poisons reflected to you*", "value": f"{dps:,.0f} Chaos damage a second on Life",
         "basis": (f"your main skill's Poison on the boss, {dps:,.0f} a second (PoB's), lands on you too: Life only (Poison "
                   "bypasses Energy Shield), before your Chaos resistance and damage-over-time modifiers; PoB's figure is "

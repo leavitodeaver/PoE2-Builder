@@ -235,3 +235,20 @@ def test_recap_reinstalls_the_cut_read_under_the_mods_just_installed():
     assert fake.mods[1]["value"] == pytest.approx(-60.3) and fake.mods[1]["group"] == 1 and len(fake.mods) == 3
     assert fake.active == ["x", new_row, "y"] and len(installs) == 1  # (the second read matched: one install)
     assert build.mana_cap_scale == pytest.approx(0.397)
+
+
+def test_your_reflected_poison_hands_its_uptime_to_heartstopper():
+    """(the manager 15:17) the reflected Poison's Poisoned share, 1 - e^-n of poisons_on_you's count, joins Heartstopper's
+    DoTs-together reading; no stack read: none."""
+    import math
+
+    from builder.search import boss_hits, recovery
+
+    line = ["Poison you inflict is Reflected to you"]
+    stats = {"TotalPoisonDPS": 500.0, "PoisonStackPotential": 0.5, "PoisonStacksMax": 2.0, "SelfPoisonDuration": 150.0}
+    dps, notes = recovery.reflected_poison(line, stats)
+    kind, up, length = notes[0][boss_hits.DOT_UPTIME_KEY]
+    n = recovery.poisons_on_you(stats)[1]
+    assert kind == "Poison" and up == pytest.approx(1 - math.exp(-n)) and length == pytest.approx(3.0)
+    assert boss_hits.pop_dot_uptimes(notes) == {"Poison": (pytest.approx(up), pytest.approx(3.0))}
+    assert boss_hits.DOT_UPTIME_KEY not in recovery.reflected_poison(line, {"TotalPoisonDPS": 500.0})[1][0]
