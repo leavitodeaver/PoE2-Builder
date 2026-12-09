@@ -132,6 +132,7 @@ def test_volatility_taken_as_cold_raises_the_survival_cap():
     assert "up to 114" in notes[0]["basis"] and "4988 Damage to you after Armour" in notes[0]["basis"]
 
 
+@pytest.mark.usefixtures("rules_05")
 def test_the_volatility_supports_chance_is_read_on_a_real_build(engine):
     """MECH91 probe: the Volatility support in Fireball's group gives instability_on_critical_%_chance 100 through the
     bridge's supportStats (assumptions.volatility_support), and the model plays on PoB's own stats."""
