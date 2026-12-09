@@ -135,7 +135,7 @@ GONE_GEMS = {
 #   copies renamed, new ones unobtainable; poe2db 8 Dec: Frantic_Rapid_Attacks 404, no "Frantic" on its 1.0 gem pages).
 #   Imported copies keep working (REL1's alias table maps the names). RE-CHECK 11 Dec: if the 1.0 files put Frantic Rapid
 #   Attacks in an uncut-gem tier pool, it goes back on offer.
-# - Break Posture (line 1196) and Break Endurance (line 1199) can be obtained again in 1.0; neither is in PoB 0.5's gem list,
+# - Break Posture (line 1196) and Break Endurance (line 1195) can be obtained again in 1.0; neither is in PoB 0.5's gem list,
 #   so nothing here keeps them out: they come with the 1.0 data (GEMB1 / REL1).
 _GONE_10 = "can no longer be obtained in 1.0 (the 1.0.0 notes, line {}; the 1.0 game files to confirm, 11 Dec)"
 _GONE_10_DELETED = "deleted at login in 1.0 (the 1.0.0 notes, lines {} and 555); an imported copy is gone too"
