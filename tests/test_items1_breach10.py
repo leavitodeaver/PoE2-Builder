@@ -48,8 +48,9 @@ def trial(ctx, chosen):
 def test_10_the_essence_line_stays_fractured_no_annulment_bought(ctx, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     out = trial(ctx, [LIGHT])
-    assert out is not None and "CatalystQuality: 60" in out.raw
-    assert out.price == pytest.approx(rare_price("Ring 1", [LIGHT]) + 60 * 0.03 + 0.9941)
+    # (Breach Ring 40 + the Essence's 20 = 60, held at 1.0's 50% quality cap: 1.0.0 line 1556)
+    assert out is not None and "CatalystQuality: 50" in out.raw
+    assert out.price == pytest.approx(rare_price("Ring 1", [LIGHT]) + 50 * 0.03 + 0.9941)
     assert "Fractured prefix" in out.craft_route[0] and "Annulment" not in " ".join(out.craft_route)
 
 

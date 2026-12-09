@@ -332,6 +332,7 @@ def catalyst_body_enabled() -> bool:
 BREACH_ESSENCE = "Essence of the Breach"
 BREACH_ESSENCE_QUALITY = 20
 BREACH_ANNULS = 3  # Orbs of Annulment to take its line off a 3-mod ring, the most it needs (R55-12)
+QUALITY_CAP_10 = 50  # (ITEMS1; 1.0.0 line 1556) the hard cap on an item's own quality in 1.0 (catalyst_trial)
 BREACH_INFUSER = "Vaal Catalysing Infuser"  # (75%: a labelled row only, its step and corruption chance UNVERIFIED)
 
 
@@ -1456,6 +1457,16 @@ class Gear:
                 routes.append((top + BREACH_ESSENCE_QUALITY, 0.0 if self.ctx.ssf else extra))
         elif jewellery and (self.ctx.ssf or (extra is not None and annul is not None)):
             routes.append((top + BREACH_ESSENCE_QUALITY, 0.0 if self.ctx.ssf else extra + BREACH_ANNULS * annul))
+        if rules10.on():
+            # 1.0.0 line 1556: "The hard cap on item quality is now 50% (previously 40%) ... this cap only applies to
+            # quality on the item itself" (ITEMS1): a route above it stops at it (the cheaper route kept on a tie).
+            # UNVERIFIED that it binds catalyst quality: 0.5's live Breach Rings showed +60 / +75 under a 40% cap
+            # (research breach-ring-quality-route-r55.md); the notes' plain words are the headline (RESEARCH asked)
+            capped = {}
+            for quality, steps in routes:
+                quality = min(quality, QUALITY_CAP_10)
+                capped[quality] = min(steps, capped.get(quality, steps))
+            routes = sorted(capped.items())
         cases = []
         for name in names:
             for quality, steps in routes:
