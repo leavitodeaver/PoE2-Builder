@@ -347,7 +347,8 @@ def test_a_plain_ring_stays_at_20_without_the_essence_price(engine):
     assert out is not None and "CatalystQuality: 20" in out.raw
 
 
-def test_an_amulet_takes_the_essence_route_to_40(engine):
+def test_an_amulet_takes_the_essence_route_to_40(engine, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's annulled Essence line; 1.0's Fractured one: test_items1_breach10)
     ctx, gear, _, level, _, _, _ = breach_case(engine, "Breach Ring")
     base = next(b for b in ctx.data.bases if b["type"] == "Amulet" and b["name"] == "Gold Amulet")
     pool = gear.pools.pool(base["name"])
