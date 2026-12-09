@@ -5054,9 +5054,12 @@ def test_shattering_roar_intimidates_for_four_seconds_a_command_on_its_cooldown(
                           summon={"limit": 2, "persistent": True, "undead": True, "skeleton": True, "reviveBase": 12})
     spark = models.Skill("Spark", group=1, spell=True)
     stats = {"Speed": 1.0}
+    # (MECHD28, R102-8: a press Commands a Brute whose cooldown is up: 2 Brutes, 2 Roars an 8 s; one a cooldown the row)
     up, how = models.shattering_roar([brutes, spark], spark, stats)
-    assert up == pytest.approx(0.5) and "button cap" in how and "UNVERIFIED" in how and "100%" in how
-    up, _ = models.shattering_roar([brutes, spark], spark, stats, ["50% increased Intimidate Duration"])
+    assert up == pytest.approx(1.0) and "button cap" in how and "R102-8" in how and "50%" in how
+    one = models.Skill("Skeletal Brute Minion", group=3, cooldown_recovery=1.0, summon={**brutes.summon, "limit": 1})
+    assert models.shattering_roar([one, spark], spark, stats)[0] == pytest.approx(0.5)
+    up, _ = models.shattering_roar([one, spark], spark, stats, ["50% increased Intimidate Duration"])
     assert up == pytest.approx(0.75)
     fast = models.Skill("Skeletal Brute Minion", group=3, cooldown_recovery=2.0, summon=brutes.summon)
     assert models.shattering_roar([fast, spark], spark, stats)[0] == pytest.approx(1.0)
@@ -5066,7 +5069,7 @@ def test_shattering_roar_intimidates_for_four_seconds_a_command_on_its_cooldown(
     skills = [brutes, sacrifice, detonate]
     fallen, _, _ = models.fallen_skeletons(skills, detonate, stats)
     up, how = models.shattering_roar(skills, detonate, stats)
-    assert fallen > 0 and up == pytest.approx((1 - (fallen / 2) ** 2) * 0.5) and "fallen" in how
+    assert fallen > 0 and up == pytest.approx(min(1.0, (1 - (fallen / 2) ** 2) * 1.0)) and "fallen" in how
     nothing = models.shattering_roar([spark], spark, stats)
     assert nothing[0] == 0.0 and "no Skeletal Brutes" in nothing[1]
 

@@ -2235,9 +2235,10 @@ def death_storm(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[f
 # (4 m). Intimidate (KeywordPopups): "a Debuff that inflicts 10% increased damage taken and 10% reduced damage dealt"
 # (PoB's conditionEnemyIntimidated: DamageTaken INC 10; MECH-A's debuff box wires this rate in).
 # The rate: one Command press each time the cooldown is up (a play strategy under the button cap, shown with and without
-# it in the play guide), over your Cooldown Recovery, the Brute's 1 s cast a floor. One Roar a cooldown however many
-# Brutes you keep: whether a second press Commands another Brute whose cooldown is up is UNVERIFIED (the text says "a
-# Skeletal Brute"), so the lower reading is used and the other (min(1, Brutes x 4 / 8)) is in the note. The Brutes are
+# it in the play guide), over your Cooldown Recovery, the Brute's 1 s cast a floor. (MECHD28; RESEARCH102 R102-8,
+# MEDIUM, an UNDERCOUNT before: one Roar a cooldown however many Brutes) A press Commands a Brute whose cooldown is up,
+# so k Brutes give min(k / period, 1 / your 1 s Command) Roars a second (command_rate); one a cooldown is the row
+# (POE2_COMMAND_SEVERAL=0). The Brutes are
 # melee, so the boss is taken to be within the 4 m (MEDIUM). Presses lost while every Brute is fallen are taken off as
 # death_storm does ((fallen / Skeletons)^Brutes). Not counted: the minion's own Skill Effect Duration modifiers (an
 # undercount; the player's "increased Intimidate Duration" lines are counted through duration_scale).
@@ -2258,19 +2259,22 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
     if brutes <= 0:
         return 0.0, "your Skeletal Brute skill keeps no Brutes up (0)"
     every = max(shattering_roar_cooldown() / (brute.cooldown_recovery or 1.0), SHATTERING_ROAR_CAST)  # (1.0: 3 s, 984)
+    rate, one, rate_how = command_rate(replace(brute, summon={k: v for k, v in (brute.summon or {}).items()
+                                                               if k != "pressRate"}),
+                                       SKELETAL_BRUTE, shattering_roar_cooldown(), SHATTERING_ROAR_CAST)
     duration = SHATTERING_ROAR_SECONDS * duration_scale(list(texts), "Intimidate")
     fallen, _, fall_how = fallen_skeletons(skills, main, stats)
     bones = sum(number(s.summon.get("limit")) for s in skills if s.summon and s.summon.get("persistent")
                 and not number(s.summon.get("duration")) and is_skeleton(s))
     down = (fallen / bones) ** brutes if bones > 0 and fallen > 0 else 0.0
-    up = min(1.0, (1.0 - down) * duration / every)
-    other = min(1.0, (1.0 - down) * brutes * duration / every)
-    return up, (f"Shattering Roar (your Skeletal Brutes' Command: one press every {every:.3g} s, its "
+    up = min(1.0, (1.0 - down) * duration * rate)
+    other = min(1.0, (1.0 - down) * duration / every)
+    return up, (f"Shattering Roar (your Skeletal Brutes' Command, {rate_how}; each Brute's "
                 f"{shattering_roar_cooldown():g} s cooldown over your Cooldown Recovery; a press under the button cap) "
                 f"Intimidates the boss for {duration:g} s: {up:.0%} of the fight"
                 + (f", {down:.1%} of presses lost to every Brute being fallen ({fall_how})" if down > 0 else "")
-                + (f". If each press Commands another Brute whose cooldown is up (UNVERIFIED), {brutes:g} Brutes give "
-                   f"{other:.0%}" if other > up else "")
+                + (f". Row, one Roar a cooldown however many Brutes (the reading before R102-8): {other:.0%}"
+                   if other < up else "")
                 + ". The Brutes are melee, so the boss is taken to be in its 4 m (MEDIUM); the minion's own Skill Effect "
                   "Duration isn't counted (an undercount)")
 
