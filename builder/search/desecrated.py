@@ -70,6 +70,9 @@ WEAPON_TYPES = {"Bow", "Crossbow", "Quiver", "Wand", "Staff", "Sceptre", "Spear"
                 "One Hand Mace", "Two Hand Mace", "One Hand Sword", "Two Hand Sword", "One Hand Axe", "Two Hand Axe"}
 # (Shields and Foci take a Rib as Armour: MEDIUM-HIGH, RESEARCH34 R33-24: the game's ItemClasses give them the armour
 # flag 5; their rows' weightKeys decide which mods they can take)
+# (R10 ITEMS1, for REL1 via the manager 8 Dec 20:09) 1.0's new Trap weapon type (PoB / NEWS1's name TrapTool) is a
+# weapon for Desecration under 1.0 (UNVERIFIED: its ItemClasses flags aren't in 0.5's data; the 11 Dec export says)
+WEAPON_TYPES_10 = frozenset({"TrapTool"})
 ARMOUR_TYPES = {"Helmet", "Body Armour", "Gloves", "Boots", "Shield", "Focus"}
 JEWELLERY_TYPES = {"Ring", "Amulet", "Belt"}
 BONES = {"weapon": ("Preserved Jawbone", "Ancient Jawbone"), "armour": ("Preserved Rib", "Ancient Rib"),
@@ -132,6 +135,10 @@ def family(item_type: str) -> str | None:
     if item_type in ARMOUR_TYPES:
         return "armour"
     if item_type in WEAPON_TYPES:
+        return "weapon"
+    from builder import rules10
+
+    if rules10.on() and item_type in WEAPON_TYPES_10:
         return "weapon"
     return None
 
