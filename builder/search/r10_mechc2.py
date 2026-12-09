@@ -121,6 +121,7 @@ def cooldown_removed_mods(main: str | None) -> tuple[list[dict], list[dict]]:
         "confidence": "HIGH (the patch note)"}]
 
 
+
 # ---- Infusions collected wherever they fall: Living Bomb, Frost Bomb, Orb of Storms --------------------------------------
 # 1.0.0 line 929: "Infusions generated with Living Bomb, Frost Bomb and Orb of Storms are now automatically collected by
 # the caster, no matter how far away they are." assumptions.BOSS_SPOT_INFUSIONS (MECHC33, R26-35) left Living Bomb's and

@@ -1704,11 +1704,11 @@ def test_standing_still_at_range_leaves_the_boss_spot_infusion_remnants(monkeypa
     standing still at a ranged distance can't collect them (an OVERCOUNT before); Orb of Storms cast at your feet can."""
     from builder.search.assumptions import infusion_supply, still_far
 
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 1.0 collects Living Bomb's anywhere: test_r10_mechc2)
+
     present = {"Living Bomb": {}, "Orb of Storms": {}}
     near, _ = infusion_supply(present, [], set(), bomb=(0.5, ""), orb=(0.2, ""))
     far, used = infusion_supply(present, [], set(), bomb=(0.5, ""), orb=(0.2, ""), far=True)
-    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 1.0 collects Living Bomb's anywhere: test_r10_mechc2)
-
     assert near["Fire"] == pytest.approx(0.5) and far["Fire"] == 0.0
     assert far["Lightning"] == near["Lightning"] == pytest.approx(0.2)
     assert any("out of reach" in u for u in used) and any("at your feet" in u for u in used)
