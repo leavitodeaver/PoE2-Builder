@@ -1,5 +1,7 @@
 """1.0's "Enemy" -> "Target" wording (1.0.0 line 587; R10 REL1's one sweep): the swept regexes and plain-text checks take
 the 0.5 ("Enemy") and the 1.0 ("Target") wording alike."""
+from pathlib import Path
+
 from builder import wording10
 from builder.search import bosses, conditions, models, passive_models, recovery
 
@@ -42,3 +44,15 @@ def test_plain_text_checks_take_both_wordings():
     assert bosses.pin_stops_actions({"_texts": ["Pinned Targets cannot perform actions"]})
     key = next(k for k, v in conditions.ENDURANCE_SUPPORT_TEXT.items() if v == "stun")
     assert conditions.ENDURANCE_SUPPORT_TEXT[wording10.target_wording(key)] == "stun"
+
+
+def test_a65_31_bell_eaters_and_aggravated_on_take_both_wordings():
+    """AUDIT65 A65-31: Devour / Killing Palm's bell descriptions were a plain `in` check (an UNDERCOUNT once 1.0 says
+    'target'); models.AGGRAVATED_ON is keyed by a captured line part."""
+    words = conditions.BELL_EATER_TEXT["Devour"]
+    full = "Devour a corpse or Cullable Target in front of you".lower()
+    assert wording10.contains(full, words) and words not in full
+    assert "wording10.contains(full, words)" in Path(conditions.__file__).read_text(encoding="utf-8")
+    m = models.SOME_BLEEDS_AGGRAVATED.match("Bleeding you inflict on Pinned Targets is Aggravated")
+    assert models.AGGRAVATED_ON[m.group(1).lower()] == "Pinned"
+    assert models.AGGRAVATED_ON["shocked enemies"] == "Shocked" and models.AGGRAVATED_ON["shocked targets"] == "Shocked"

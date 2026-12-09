@@ -23109,7 +23109,8 @@ SOME_BLEEDS_AGGRAVATED = re.compile(r"^bleeding you inflict on ([\w ]+?) is aggr
 # not modelled takes 0 (the spear counts on every Bleed: the HIGHER reading) with the other extreme as a row: the
 # condition always on, every Bleed already Aggravated, the line never firing (x1.00) (the brief, MECH91: both readings,
 # overcounts first)
-AGGRAVATED_ON = {"cursed targets": "Cursed", "pinned enemies": "Pinned", "shocked enemies": "Shocked"}
+# (R10 REL1, A65-31's search: a dict keyed by a captured line part) 1.0 wording twins, "pinned targets" ... (line 587)
+AGGRAVATED_ON = wording10.with_target_keys({"cursed targets": "Cursed", "pinned enemies": "Pinned", "shocked enemies": "Shocked"})
 # (MECH124; AUDIT45 A45-20, an UNDERCOUNT of the spear's trigger, 0 NINJA1 carriers today) The spear fires whenever its
 # hit "directly causes at least one Bleeding Debuff on the target to become Aggravated" (KeywordPopups
 # LocalOnAggravateBleeding), whatever Aggravates it, but p read only the two chance lines above. Every Aggravate-Bleeding

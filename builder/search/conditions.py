@@ -1449,7 +1449,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
                      "outside the main skill's own parts): 0, an UNDERCOUNT where it's used")
     if re.search(r"\bkill|\bcull", before):
         rate, how = kill_events(before, stats)
-        eater = next((name for name, words in BELL_EATER_TEXT.items() if words in full), None)
+        eater = next((name for name, words in BELL_EATER_TEXT.items() if wording10.contains(full, words)), None)  # (A65-31)
         bells = (stats.get("_bell_charges") or {}).get(eater) if eater else None
         if bells and number(bells[0]) > 0:  # (MECHC54: assumptions.BELL_EATERS' note)
             return chance * (rate + number(bells[0])), f"{chance:.0%} x ({how}) + {bells[1]}"
