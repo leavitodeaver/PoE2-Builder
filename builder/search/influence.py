@@ -193,7 +193,8 @@ def deterministic_price(market: float, rune_price: float | None, prices: dict[st
 FRACTURE = "Fracturing Orb"
 WHITTLING = "Omen of Whittling"
 ERASURE = {"Prefix": "Omen of Sinistral Erasure", "Suffix": "Omen of Dextral Erasure"}
-FRACTURE_MIN = 4  # "Fracture a random modifier on a rare item with at least 4 modifiers" (poe2db): 1 / N, 1 / 4 at best
+FRACTURE_MIN = 4  # "Fracture a random modifier on a rare item with at least 4 modifiers" (poe2db): 1 / N, 1 / 4 at best;
+# 1.0: at least 4 FRACTURABLE modifiers (1.0.0 line 1393; fracturable_count)
 SAFE_LEVEL = 65  # (LOW) with no other affix on the finished item, a landed mod at this level or above is taken to sit
 # above the random filler mods a Chaos-spammed item carries while it's crafted, so Whittling passes it over
 
@@ -236,6 +237,18 @@ def protected_try(affix, landed: list, others: list, prices: dict[str, float], i
     return min(found, key=lambda f: f[0] / f[1]) if found else None
 
 
+def fracturable_count(affixes) -> int:
+    """(ITEMS1; 1.0.0 lines 1393-1394) The modifiers a Fracturing Orb counts and can pick: 1.0 "can now only be used on a
+    Rare item with at least 4 Fracturable Modifiers (previously 4 Modifiers)" and "Desecrated Modifiers now state that
+    they cannot be Fractured": a Desecrated affix (Affix.desecrated) is left out in 1.0. Other kinds the 1.0 files may
+    mark unfracturable (influence-rune rows, Essence / crafted lines) stay counted: UNVERIFIED, the notes name only
+    Desecrated (checked: grep_notes 'Fractur' over every version: 0.1.0-0.5.x name no other kind; 1.0.0 lines 1393-1395).
+    0.5: every modifier."""
+    from builder import rules10
+
+    return sum(1 for a in affixes if not (rules10.on() and getattr(a, "desecrated", "")))
+
+
 def fracture_lock(n_mods: int, redo: float, prices: dict[str, float]) -> tuple[float, str] | None:
     """(R35-17) Fracturing the landed mod: a random one of the item's N modifiers (at least 4) fractures, so 1 / N; a miss
     locks a wrong mod for good (the item can't be fractured again): counted as a lost item, redone (`redo`: the rune and
@@ -244,7 +257,7 @@ def fracture_lock(n_mods: int, redo: float, prices: dict[str, float]) -> tuple[f
         return None
     n = max(FRACTURE_MIN, n_mods)
     cost = n * prices[FRACTURE] + (n - 1) * redo
-    return cost, (f"a Fracturing Orb (1 in {n}: it fractures a random one of the item's {n} modifiers; each miss locks a "
+    return cost, (f"a Fracturing Orb (1 in {n}: it fractures a random one of the item's {n} fracturable modifiers; each miss locks a "
                   f"wrong one for good, so the item is redone): {cost:.3f} div (LOW)")
 
 
@@ -279,7 +292,7 @@ def chaos_price(market: float, rune_price: float | None, prices: dict[str, float
 
     def lock_now() -> bool:
         nonlocal total, locked
-        lock = fracture_lock(len(affixes), rune_price + spam, prices)
+        lock = fracture_lock(fracturable_count(affixes), rune_price + spam, prices)
         if lock is None:
             return False
         total += lock[0]
