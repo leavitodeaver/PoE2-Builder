@@ -325,9 +325,25 @@ FILL_KINDS = ("main",) if os.environ.get("POE2_SEARCH_FILL", "1") != "0" else ()
 SIDE_FILL_SWITCH = "POE2_SEARCH_SIDE_FILL"
 
 
+# (SEARCH69; COV76's bt1 / bt2 and COV78's bt01 via the manager 9 Dec 05:37, THE USER's red flag on empty sockets) The
+# meta group (Cast on Dodge 1-3 open in all three build tests, "not tried: the fill covers the main group only") and each
+# granted meta holding a spell join finalize's fill: fill_open's REAL trials (commit + resolve: a meta support's Energy
+# or the triggered spell's damage counts only then), FILL_TRIALS a socket, each kept only if the score rises.
+# POE2_SEARCH_META_FILL=0 leaves them out (the old reach)
+META_FILL_SWITCH = "POE2_SEARCH_META_FILL"
+
+
 def fill_kinds() -> tuple[str, ...]:
-    """The groups finalize's fill covers: FILL_KINDS, and the side groups with SIDE_FILL_SWITCH on (read at call time)."""
-    return FILL_KINDS + ("side",) if FILL_KINDS and os.environ.get(SIDE_FILL_SWITCH, "1") != "0" else FILL_KINDS
+    """The groups finalize's fill covers: FILL_KINDS, the side groups with SIDE_FILL_SWITCH on and the meta / granted
+    meta groups with META_FILL_SWITCH on (read at call time)."""
+    if not FILL_KINDS:
+        return FILL_KINDS
+    kinds = FILL_KINDS
+    if os.environ.get(SIDE_FILL_SWITCH, "1") != "0":
+        kinds += ("side",)
+    if os.environ.get(META_FILL_SWITCH, "1") != "0":
+        kinds += ("meta", "granted")
+    return kinds
 
 
 SIDE_GAP = ("not tried: a side group's support what-ifs all read 0 (its buff or debuff counts only after a resolve), so "
@@ -1446,6 +1462,8 @@ class Gems:
         """One open socket at a time: real trials of its best legal supports by what-if, the best kept if it scores
         higher; `entry` keeps the last socket's trials (the reason it stays open)."""
         build = self.build
+        # (SEARCH69: a meta / granted meta group gets the main group's FILL_TRIALS: its what-ifs rank by the triggered
+        # spell's damage, and probe POE2T16928's 2 trials went to the two what-if over-reads, Fiery Death / Mana Flare)
         trials = FILL_SIDE_TRIALS if kind in ("side", "free") else FILL_TRIALS
         improved = False
         while True:
