@@ -52,6 +52,8 @@ def test_molten_aftershocks_need_another_slam_and_a_maker():
                                           [("Earthquake", 2.0)], {models.MOLTEN_ENTRY}) == ([], [])
 
 
-def test_molten_makers_are_the_three_molten_fissure_skills():
-    assert set(models.MOLTEN_MAKERS) == {"Volcanic Fissure", "Molten Crash", "Fury of the Mountain"}
+def test_molten_makers_are_the_five_molten_fissure_skills():
+    # (MECHBB5, R101-85: Forge Hammer's shattered hammer and Starborn Onslaught's impact make them too)
+    assert set(models.MOLTEN_MAKERS) == {"Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer",
+                                         "Starborn Onslaught"}
     assert all(name in models.FISSURE_SETS for name in models.MOLTEN_MAKERS)

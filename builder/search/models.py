@@ -20625,9 +20625,23 @@ def harbinger_model(per_hit: float, hits: float, how: str,
 # source (models.added_input, fixed at the resolve). Not counted (named): the Aftershock's ailments, Aftershock-chance
 # supports on these hits. (Until GEM69 also: a maker's own slam on another maker's Fissures, branches, triggered / totem
 # Slams: RESEARCH93 R93-8 / R93-9 settled them, see below.) Rows: the boss standing still (stay 1); none (PoB's).
+# (MECHBB5; RESEARCH101 R101-85 lll, the manager 09 Dec 14:55, an UNDERCOUNT: two makers were missing) Forge Hammer
+# ("using a [Warcry] near the lodged hammer causes it to shatter, releasing a number of [MoltenFissure|Molten Fissures]
+# in a spiral") and Starborn Onslaught ("The impact releases [MoltenFissure|Fissures]", Twisted Empyrean's skill) make
+# them too (checked: every ActiveSkills description naming [MoltenFissure] in 26650308: these five makers, and Rolling
+# Magma, which only activates them; R101-85's item / rune / soul-core sweep: no item makes one beyond the two uniques'
+# skills). Forge Hammer's Limit forge_hammer_base_maximum_number_of_fissures 10, its Fissures 8 s (the "Fissures" set's
+# base_skill_effect_duration; the hammer's own 12 s is the Impact set's: MOLTEN_OWN_SET_DURATION), made only when a
+# Warcry shatters the hammer (its shatters a second: build.forge_shatters, set by the Forge Hammer blocks; 0 with no
+# Warcry). Starborn Onslaught's Limit volcanic_fissure_base_maximum_number_of_fissures 8 (its stat set carries that
+# stat, PoB other.lua), 8 s, its uses held to the Glory it builds (Assumptions.glory_caps). Both lay their Fissures at
+# the boss (fissure_count_model's spiral / nova: all hit, MEDIUM-LOW).
 MOLTEN_MAKERS = {"Volcanic Fissure": ("volcanic_fissure_base_maximum_number_of_fissures", 8.0),
                  "Molten Crash": ("molten_crash_max_number_of_fissures", 8.0),
-                 "Fury of the Mountain": ("fury_of_the_mountain_base_maximum_number_of_fissures", 12.0)}
+                 "Fury of the Mountain": ("fury_of_the_mountain_base_maximum_number_of_fissures", 12.0),
+                 "Forge Hammer": ("forge_hammer_base_maximum_number_of_fissures", 10.0),
+                 "Starborn Onslaught": ("volcanic_fissure_base_maximum_number_of_fissures", 8.0)}
+MOLTEN_OWN_SET_DURATION = {"Forge Hammer": 8.0}
 MOLTEN_AFTERSHOCK_GAP = 0.2  # s: "no more than once every 0.2 seconds" (KeywordPopups MoltenFissure)
 MOLTEN_ENTRY = "model-gem68-molten-fissure-aftershock"
 BRANCH_STAT = "number_of_branching_fissures"  # (GEM69, R93-8) Volcanic Fissure 2, Molten Crash 2, Branching Fissures 2

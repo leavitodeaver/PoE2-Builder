@@ -10892,6 +10892,14 @@ class Assumptions:
                     forge_own_cooldown(row) or number(main.cooldown), det_rate, forbidden, det_how)
                 hand_mods, hand_notes = hand_mods + loop_mods, hand_notes + loop_notes
                 hit_cut(build, loop_mods, main.name)  # (MECHB56: its loop's Impacts, models.USES_RAISE)
+                # (MECHBB5: its hammers shattered a second, the Molten Fissures' rate for molten_aftershock)
+                speed_fh, own_fh = number(stats.get("Speed")), forge_own_cooldown(row)
+                shatters = (models.forge_lodged_rate(1.0 / number(row.get("castRate")), own_fh, det_rate)
+                            if det_rate > 0 and number(row.get("castRate")) > 0 and own_fh > 0
+                            else speed_fh * models.detonated_share(models.FORGE_HAMMER, speed_fh, det_rate))
+                build.forge_shatters = {**(getattr(build, "forge_shatters", None) or {}), group["index"]: (
+                    shatters, f"its hammers shattered by your Warcries, {det_how}" if det_rate > 0
+                    else "no Warcry shatters its hammer: no Molten Fissure")}
         if main is not None and group and main.name in models.FISSURE_SETS:  # (MECHB48, R37-16: PoB counts one a use)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1,
                               without=models.clean_rows(models.FISSURE_ENTRY))["sets"]
@@ -14731,6 +14739,12 @@ class Assumptions:
                 types = set(skill_types_of(build.ctx, name))
                 if name in models.MOLTEN_MAKERS:
                     rate, row, position = molten_uses(group, name)
+                    if name == models.FORGE_HAMMER:  # (MECHBB5: Fissures only from a shattered hammer)
+                        rate = number(((getattr(build, "forge_shatters", None) or {}).get(group["index"]) or (0.0,))[0])
+                    elif name in models.GLORY_SKILLS:  # (MECHBB5: Starborn Onslaught's uses, held to its Glory)
+                        cap = self.glory_caps().get(name)
+                        if cap is not None:
+                            rate = min(rate, number(cap[0]))
                     got = main_row(build.call("activeSkills", levelStats=[name, models.BRANCH_STAT], supportStats=[
                         models.FISSURE_EXTRA_STAT, models.BRANCH_STAT, models.BRANCH_DAMAGE_STAT]
                         + ([branch_area_stat] if branch_area_stat else []))["skills"],
@@ -14747,8 +14761,10 @@ class Assumptions:
                     seconds = number(row.get("duration"))
                     sets = build.call("setRates", index=group["index"], active=position)["sets"]
                     label = models.FISSURE_SETS[name][0][0]
-                    hit = number(next((s for s in sets if s.get("label") == label), sets[0] if sets else {})
-                                 .get("AverageDamage"))
+                    fset = next((s for s in sets if s.get("label") == label), sets[0] if sets else {})
+                    hit = number(fset.get("AverageDamage"))
+                    if name in models.MOLTEN_OWN_SET_DURATION:  # (MECHBB5: Forge Hammer's Fissures 8 s, its hammer 12 s)
+                        seconds = number(fset.get("Duration")) or models.MOLTEN_OWN_SET_DURATION[name]
                     _, lies = models.molten_live(rate, count, seconds, limit)
                     stay = bosses_mod.stay_share(boss_stats, models.FISSURE_HALF_WIDTH, lies)[0] if lies > 0 else 1.0
                     makers.append((name, rate, count, seconds, limit, hit, stay))
@@ -22312,6 +22328,9 @@ class Assumptions:
                           f" s + {own:g} s, at most one a cry (the cry's cast: the Warcry time row): {lodged:.3f}/s "
                           f"against PoB's {uses:.3f}/s (x{lodged / uses:.3f}), every hammer shattered (MECHBB5; row: "
                           "PoB's rate)")
+        build.forge_shatters = {**(getattr(build, "forge_shatters", None) or {}), group["index"]: (  # (MECHBB5)
+            lodged if lodged > 0 else uses * share,
+            f"its hammers shattered by your Warcries, {how}" if cries > 0 else "no Warcry shatters its hammer: no Molten Fissure")}
         # (MECHB70; MECHD9's reader rule, the manager 12:14: Forge Hammer's site is MECH-B's) the hammer's Fissures spiral
         # from where it lodged, set off by a Warcry up to 1 / d s later: x stay_share(their radius, that wait), as GEM47's
         # DETONATED_STAY reads Earthshatter's spikes; rows in the note: the boss standing still, every move its mean length

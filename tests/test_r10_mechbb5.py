@@ -379,3 +379,14 @@ def test_cloud_growth_reads_radius_by_default():
     assert models.CLOUD_GROWTH_MODE == "radius"
     assert models.cloud_grown_radius(1.0, 4.0, 20.0, 80.0, models.CLOUD_GROWTH_MODE) == pytest.approx(1.8)
     assert models.cloud_grown_radius(1.0, 4.0, 20.0, 80.0, "area") == pytest.approx(math.sqrt(1.8))
+
+
+def test_forge_hammer_and_starborn_make_molten_fissures():
+    # (MECHBB5, R101-85 lll) their limits and Forge Hammer's Fissures' own 8 s (its hammer's 12 s is the Impact set's)
+    assert models.MOLTEN_MAKERS["Forge Hammer"] == ("forge_hammer_base_maximum_number_of_fissures", 10.0)
+    assert models.MOLTEN_MAKERS["Starborn Onslaught"] == ("volcanic_fissure_base_maximum_number_of_fissures", 8.0)
+    assert models.MOLTEN_OWN_SET_DURATION == {"Forge Hammer": 8.0}
+    assert {"Forge Hammer", "Starborn Onslaught"} <= models.MOLTEN_FISSURE_SKILLS_1_0
+    # both lay every Fissure at the boss (spiral / nova): no arc share
+    for name in ("Forge Hammer", "Starborn Onslaught"):
+        assert models.molten_fissures_a_use(name, {"base_number_of_fissures": 5}, {}, [], 0.5) == 5
