@@ -6853,7 +6853,8 @@ def minion_impale_sources(build: Build) -> list[tuple[str, float, dict]]:
     return out
 
 
-def impale(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, float, list[dict], list[dict]]:
+def impale(build: Build, main: models.Skill | None, texts: list[str],
+           breakers_of=None) -> tuple[float, float, list[dict], list[dict]]:
     """(the main skill's own Impale DPS, the other groups' Impale DPS, mods, notes) (MECH76; models.impale_model's note:
     PoB forces Impale to 0). The main skill's own goes in as a derived input the bridge works out again per what-if
     (DERIVED.impale); the other groups' Impales and Extractions (every enabled group's useRates row at its use rate:
@@ -6875,6 +6876,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[f
             continue
         uses = number(rate.get("speed")) if rate.get("triggered") else conditions_mod.skill_use_rate(rate, choices)[0]
         others.append((str(rate.get("name") or "another skill"), uses, rate))
+    if wanted:  # (R10 MECH149, GEM74's hook: GEM70's Crystalline Shards sources, each Ice Crystal explosion an Impaling
+        # hit, the breakers at their own rates (Assumptions.crystal_breakers); PoB reads neither of its stats, so no row
+        # above carries these Impales: no double count. Before, defined and never called: an UNDERCOUNT)
+        others += crystal_impale_sources(build, choices, breakers_of)
     other, other_how = models.impale_others(row, others) if others else (0.0, "")
     poisoned, poisoned_how = impale_poisoned_share(build) if (own > 0 or other > 0) and rules10.on() else (0.0, "")
     blast = models.impale_explosion_factor(poisoned)
@@ -11622,7 +11627,8 @@ class Assumptions:
         blood, blood_notes = blood_hunt(build, main, [e["text"] for e in source_lines])  # (MECH75: Blood Loss explosions)
         hand_mods += [models.added_input("BloodHunt", blood)] if blood > 0 else []
         hand_notes += blood_notes
-        impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines])  # (MECH76)
+        impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines],
+                                                                            self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
         hand_notes += impale_notes
         from builder.search import r10_mechc2  # (R10 MECHCB1 block: 1.0.0 line 749, Blood Reservoir; AUDIT66 A66-4)

@@ -39,3 +39,26 @@ def test_creeping_chills_grim_pillars_crystals_read_the_gems_own_count(engine, m
     read, made = seen[-1]
     assert read == pytest.approx(10.0)  # (8 + quality 20 x 0.1)
     assert made == pytest.approx(7.0)  # (1.0: 5 + the quality's 2)
+
+
+def test_crystalline_shards_impales_reach_the_impale_reader(engine):  # noqa: F811
+    """GEM74's hook (GEM70's crystal_impale_sources, defined but never called): a Frost Wall group with Crystalline
+    Shards now gives the Impale reader its explosions' Impales (was 0, an UNDERCOUNT)."""
+    from builder.request.schema import BuildRequest
+    from builder.search.assumptions import impale
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Frost Wall", level=90, budget={"gear_tier": "endgame"},
+                                        objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Frost Wall"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 1)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[{"name": "Frost Wall"}, {"name": "Crystalline Shards"}], main=True, fullDPS=True)
+    main = next((s for s in search.assumptions.skills() if s.name == "Frost Wall"), None) \
+        if hasattr(search.assumptions, "skills") else None
+    own, other, _, notes = impale(build, main, [], search.assumptions.crystal_breakers)
+    print("PROBE crystal impale", own, other, notes)
+    assert other > 0
