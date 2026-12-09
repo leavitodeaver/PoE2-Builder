@@ -14967,10 +14967,11 @@ LIMIT_SET = {"Storm Lance": "Projectile", "Gas Grenade": "Poison Cloud", "Gas Ar
 # (0.5's Shockburst Rounds, renamed; PoB 0.5's name, ShockburstRoundsPlayer) "now emits Chaining Lightning beams when
 # they hit enemies ... chain twice". stormblast_1_0:
 # - the arcing set-offs: each hit of the build's Galvanic Rounds (ARCING_SOURCES, its rate as a Detonator's,
-#   Assumptions.arcing_rate) chains to ARC_BOLTS_A_HIT bolts (one beam a hit, its 2 chains: UNVERIFIED, LOW: the beams a
-#   hit aren't given), a shot being STORMBLAST_BOLTS_A_SHOT bolts: a share arc rate x 2 / 3 / uses beside the
-#   Detonators' (detonated_share), the two capped at 1 together. Other "arcing shots" (UNVERIFIED which: "such as"
-#   names one) not counted: a labelled UNDERCOUNT.
+#   Assumptions.arcing_rate) chains to ARC_BOLTS_A_HIT bolts (one beam a bolt hit, from the enemy hit, chaining to up
+#   to 2 others: RESEARCH101 R101-57, best judgment, RE-CHECK at 1.0; rows 3 bolts a hit / +1 boss hit), a shot being
+#   STORMBLAST_BOLTS_A_SHOT bolts: a share arc rate x 2 / 3 / uses beside the Detonators' (detonated_share), the two
+#   capped at 1 together. Other "arcing shots" (R101-57's reading: any hit reaching a bolt through a Chain; row: every
+#   Lightning chain from any source) not counted: a labelled UNDERCOUNT.
 # - 30% more Damage on the Detonator-set part (its share of the set-off ones);
 # - the Explosion's 1.0 base damage over PoB's 0.5 data (POB_DATA_05; checked: PoB act_str.lua StormblastBoltsPlayer
 #   Explosion baseMultiplier 2.22 at level 9, 4.7 at 20): x267/222 at 9 to x632/470 at 20, the ratio taken linear in
@@ -15021,8 +15022,9 @@ def stormblast_1_0(uses: float, detonations: float, arcs: float, limit: float | 
 # support 1300, PoB sup_str.lua) is one more set-off event. An Echo d s after the cry (or the Echo before it) finds the
 # spikes slammed since: min(Limit, slams/s x min(d, their life)); the extra share = cry uses/s x sum over its Echoes of
 # that / slams/s, added to detonated_share's and capped at 1 (the cry's own term keeps detonated_share's reading; the
-# sum checked against a cycle's gaps in tests/test_r10_mechbb2.py). The Echo is taken to be used where the cry was
-# (beside the spikes: the cry's own MEDIUM-LOW). Each Warcry group's rate as event_rates reads it, its own echoes.
+# sum checked against a cycle's gaps in tests/test_r10_mechbb2.py). The Echo is used where the cry was (RESEARCH101
+# R101-60, MEDIUM-HIGH: the Cascadable keyword's "affecting the same targeted location again after a delay"; it doesn't
+# follow you), beside the spikes as the cry is (the cry's own MEDIUM-LOW). Each Warcry group's rate as event_rates reads it, its own echoes.
 ECHO_DELAY_STAT = "warcry_echo_delay_ms_from_support"
 ECHO_DELAY_DEFAULT = 1.3  # s (Echoing Cry's 1300 ms)
 
@@ -42816,8 +42818,9 @@ def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
 # grep "cast time" / "attack time" / "Total Cast" / "Added Attack": only an unrelated "if attack time is longer than 1
 # second" line; 8 Dec 2026), so while vendor PoB is 0.5 (POB_DATA_05) each line becomes a TotalCastTime /
 # TotalAttackTime BASE on each skill it reaches: "Total" as written, unscaled (as 0.5's Total Attack Time was, the
-# reason line 852 renamed the skills'); "Added" / the speed multiplier (852). Whether Doedre's 1.0 "Total" stays
-# unscaled is the line's wording only: MEDIUM, with an "if it scaled" row. Triggered skills: none (their rate isn't
+# reason line 852 renamed the skills'); "Added" / the speed multiplier (852). Doedre's 1.0 "Total" is unscaled:
+# RESEARCH101 R101-58, HIGH (total_cast_time_+_ms, the TotalPlus keyword: "occurs after all other calculations"); the
+# "if it scaled" row stays in the words. Triggered skills: none (their rate isn't
 # their time).
 ITEM_USE_TIME = re.compile(r"^(?:(Spells|Attacks|Skills) have )?\+(\d+(?:\.\d+)?) seconds? to (Total|Added) "
                            r"(Cast|Attack) Time$", re.I)
@@ -42855,7 +42858,7 @@ def item_use_time_1_0(skill: Skill | None, texts: Iterable[str]) -> tuple[list[d
         return [], []
     return in_group(mods, skill.group, {skill.name}), [{
         "label": f"{skill.name}: added use time from the build's lines*", "value": "; ".join(rows),
-        "confidence": "MEDIUM",
+        "confidence": "HIGH",  # (R101-58: 'Total' after all calculations; 'Added' R101-5)
         "basis": ("PoB 0.5 parses no '+N second to Total / Added Cast / Attack Time' line (checked: ModParser / "
                   "ModCache); 1.0.0 lines 399-400 (Doedre's Tenure) and 852. 'Total' read as written: unscaled by "
                   "speed; "
