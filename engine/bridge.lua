@@ -3705,6 +3705,102 @@ function BRIDGE_R10.installPurityCharge()
 	end
 end
 
+-- (R10 ITEMS1; 1.0.0 line 558: "You can now have up to a maximum of 6 Charm Slots (previously 3)"; MECHC103's FOR) Under
+-- BRIDGE_RULES10 the charm cap is 6: PoB's calcs.perform caps the count at 3 (CalcPerform 1781: m_min(..., 3)) and its
+-- ItemsTab has only Charm 1-3 (ItemsTab.lua 32, baseSlots). 0.5: 3, and no slots added.
+BRIDGE_R10.CHARM_CAP_10 = 6
+function BRIDGE_R10.charmCap()
+	return rawget(_G, "BRIDGE_RULES10") and BRIDGE_R10.CHARM_CAP_10 or 3
+end
+
+-- The charm slots this build has (Charm 1-3, and 4-6 once addCharmSlots made them)
+function BRIDGE_R10.charmSlotNames()
+	local names = { }
+	for i = 1, BRIDGE_R10.CHARM_CAP_10 do
+		if build.itemsTab.slots["Charm " .. i] then
+			names[#names + 1] = "Charm " .. i
+		end
+	end
+	return names
+end
+
+-- calcs.perform from PoB's own CalcPerform.lua with only the cap line changed to read charmCap(); loaded once, at the
+-- bridge's load (before the bridge wraps calcs.perform), into a table whose misses fall back to PoB's calcs, and only its
+-- perform taken: the module's other functions (and the bridge's wrappers of them, e.g. actionSpeedMod) stay PoB's. A
+-- source without the cap line exactly once keeps PoB's perform (cap 3; logged).
+function BRIDGE_R10.installCharmCap()
+	if BRIDGE_R10.charmCapPerform ~= nil then
+		return
+	end
+	BRIDGE_R10.charmCapPerform = false
+	local calcs = require("Modules.CalcBase")
+	local path = GetScriptPath() .. "/Modules/CalcPerform.lua"
+	local f = io.open(path, "rb")
+	local src = f and f:read("*a")
+	if f then
+		f:close()
+	end
+	local cap = 'm_min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), 3)'
+	local head = 'local calcs = require("Modules.CalcBase")'
+	local at, done = (src or ""):find(cap, 1, true)
+	if not at or src:find(cap, done + 1, true) or not src:find(head, 1, true) then
+		engineLog[#engineLog + 1] = "R10 charm cap: PoB's cap line not found once; PoB's perform kept (cap 3)"
+		return
+	end
+	src = src:sub(1, at - 1) .. cap:sub(1, -3) .. "BRIDGE_R10.charmCap())" .. src:sub(done + 1)
+	local h1, h2 = src:find(head, 1, true)
+	src = src:sub(1, h1 - 1) .. "local calcs = BRIDGE_R10.charmCapCalcs" .. src:sub(h2 + 1)
+	BRIDGE_R10.charmCapCalcs = setmetatable({ }, { __index = calcs })
+	local chunk, err = loadstring(src, "@" .. path)
+	local ok = chunk and pcall(chunk)
+	local perform = ok and rawget(BRIDGE_R10.charmCapCalcs, "perform")
+	if not perform then
+		engineLog[#engineLog + 1] = "R10 charm cap: " .. tostring(err or "the patched CalcPerform didn't load")
+		return
+	end
+	for key in pairs(BRIDGE_R10.charmCapCalcs) do
+		if key ~= "perform" then
+			BRIDGE_R10.charmCapCalcs[key] = nil
+		end
+	end
+	BRIDGE_R10.charmCapPerform = perform
+	calcs.perform = perform
+end
+BRIDGE_R10.installCharmCap()
+
+-- Charm 4-6 slots (and their entries in every item set) under BRIDGE_RULES10, made as PoB makes Charm 1-3 (ItemsTab.lua
+-- 229: an ItemSlotControl each, in slots / orderedSlots / slotOrder / controls). Called by PoB's own SetActiveItemSet,
+-- which its ItemsTab constructor runs (ItemsTab.lua 1213) before any build XML is read, so a saved Charm 4-6 loads.
+function BRIDGE_R10.addCharmSlots(itemsTab)
+	if not rawget(_G, "BRIDGE_RULES10") or not itemsTab.slots or itemsTab.slots["Charm 4"] or not itemsTab.slots["Charm 3"] then
+		return
+	end
+	local prev = itemsTab.slots["Charm 3"]
+	for i = 4, BRIDGE_R10.CHARM_CAP_10 do
+		local name = "Charm " .. i
+		local slot = new("ItemSlotControl"):ItemSlotControl({ "TOPLEFT", prev, "BOTTOMLEFT" }, 0, 2, itemsTab, name)
+		itemsTab.slots[name] = slot
+		table.insert(itemsTab.orderedSlots, slot)
+		itemsTab.slotOrder[name] = #itemsTab.orderedSlots
+		table.insert(itemsTab.controls, slot)
+		for _, itemSet in pairs(itemsTab.itemSets or { }) do
+			itemSet[name] = itemSet[name] or { selItemId = 0 }
+		end
+		prev = slot
+	end
+end
+do
+	local class = common.classes["ItemsTab"]
+	local original = class and class.SetActiveItemSet
+	if original and not BRIDGE_R10.charmSlotsInstalled then
+		BRIDGE_R10.charmSlotsInstalled = true
+		class.SetActiveItemSet = function(self, ...)
+			BRIDGE_R10.addCharmSlots(self)
+			return original(self, ...)
+		end
+	end
+end
+
 -- One stat set, two stats, one skillData slot (PERF21). PoB merges a stat set's stats in `pairs(stats)`
 -- (CalcActiveSkill.lua mergeStatSet, line 87), a text-keyed table whose order LuaJIT picks anew in each Lua state, and
 -- skillData keeps the LAST SkillData mod of a key (CalcActiveSkill.lua 919-920). So where two stats of one set map to
@@ -10316,7 +10412,7 @@ end
 function bridge.stunAvoidWithoutCharms()
 	local modDB, output = build.calcsTab.mainEnv.modDB, build.calcsTab.mainOutput or { }
 	local charmSource = { }
-	for _, name in ipairs({ "Charm 1", "Charm 2", "Charm 3" }) do
+	for _, name in ipairs(BRIDGE_R10.charmSlotNames()) do  -- (R10 ITEMS1: Charm 4-6 under 1.0)
 		local slot = build.itemsTab.slots[name]
 		local item = slot and slot.selItemId and build.itemsTab.items[slot.selItemId]
 		if item and item.modSource then
@@ -10353,7 +10449,7 @@ function bridge.chargeGain()
 		return modDB:Sum("INC", nil, name)
 	end
 	local active = setmetatable({ }, { __jsontype = "object" })
-	for _, name in ipairs({ "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }) do
+	for _, name in ipairs({ "Flask 1", "Flask 2", unpack(BRIDGE_R10.charmSlotNames()) }) do  -- (R10 ITEMS1: Charm 4-6)
 		active[name] = build.itemsTab.slots[name].active and true or false
 	end
 	-- "Flasks do not recover Life" (Sanguine Tides; the unique mod UniqueLifeFlaskNoRecovery1): PoB doesn't parse it
@@ -10513,7 +10609,7 @@ function bridge.chargeGain()
 		flaskDurationInc = inc("FlaskDuration"), charmDurationInc = inc("CharmDuration"),
 		lifeRecoveryInc = inc("FlaskRecovery") + inc("FlaskLifeRecovery"),
 		manaRecoveryInc = inc("FlaskRecovery") + inc("FlaskManaRecovery"),
-		charmLimit = math.min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), 3),
+		charmLimit = math.min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), BRIDGE_R10.charmCap()),
 		-- (MECHC5, AUDIT14 A14-2) "Gain a Flask Charge when you deal a Critical Hit" (PoB's FlaskChargeOnCritChance, its
 		-- "while at maximum Frenzy Charges" threshold tag evaluated here), the main skill's crits; "reduced / increased Flask
 		-- Charges used" (and "from Mana Flasks"), which change a Concoction throw's cost; Crown of Thorns' Life loss
@@ -10560,7 +10656,7 @@ end
 function bridge.noFlaskDps(args)
 	local calcFunc = calculator()
 	local saved = { }
-	for _, name in ipairs({ "Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3" }) do
+	for _, name in ipairs({ "Flask 1", "Flask 2", unpack(BRIDGE_R10.charmSlotNames()) }) do  -- (R10 ITEMS1: Charm 4-6)
 		local slot = build.itemsTab.slots[name]
 		if slot then
 			saved[name] = slot.active

@@ -691,3 +691,17 @@ def _cast_time_rows(build, equipped: dict) -> list[dict]:
                               "headline doesn't count it until the general added-time mechanism reads it (MECHBB1)",
                      "confidence": "MEDIUM"})
     return rows
+
+
+# (R10 ITEMS1; 1.0.0 line 558, MECHC103's FOR) "You can now have up to a maximum of 6 Charm Slots (previously 3)": the
+# engine has Charm 4-6 and counts up to 6 under 1.0 (bridge.lua BRIDGE_R10.installCharmCap / addCharmSlots). The search's
+# charm slots stay flasks.CHARM_SLOTS (MECH-C's: three) until flasks.py's charge / uptime models read the slots this
+# gives: filling Charm 4-6 before that would score those charms at PoB's always-on reading (an OVERCOUNT)
+CHARM_SLOTS_10 = 6
+
+
+def charm_slots() -> list[str]:
+    """The charm slots under the rules in force: Charm 1-6 in 1.0, Charm 1-3 in 0.5."""
+    from builder import rules10
+
+    return [f"Charm {i}" for i in range(1, (CHARM_SLOTS_10 if rules10.on() else 3) + 1)]
