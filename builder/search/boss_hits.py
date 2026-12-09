@@ -1241,7 +1241,7 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
                       "value": (f"{shock:.1f}% increased damage taken on average (Shocked {every_hit:.0%} of the fight, "
                                 f"{without:.0%} without it)"),
                       "basis": (f"+{x:.0%} chance to be Shocked on each of the boss's {land:.2f} landed hits/s (the "
-                                f"defence cadence; every hit, as Shock's magnitude doesn't depend on the hit: UNVERIFIED), "
+                                f"defence cadence; every hit, as Shock's magnitude doesn't depend on the hit: open; KeywordPopups Shock says Lightning Hit damage adds to the chance and names no rule for a flat chance on other hits; chance_to_be_shocked_%'s text is '{0:+d}% chance to be Shocked', no damage type: MECHD25), "
                                 f"its Lightning hits ({lightning:.0%}) adding their own {own:.0%} (1% per 4% of your "
                                 f"Ailment Threshold), x {avoid('Shock'):.0%} not avoided, {length:g} s each: Shocked "
                                 f"{every_hit:.0%} of the fight instead of {without:.0%}; 20% increased damage taken x "

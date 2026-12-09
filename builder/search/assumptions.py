@@ -1043,8 +1043,9 @@ def orb_stay(orbs: float, row: dict, boss: dict) -> tuple[float, str]:
 # boss (LOW, an inference); Orb of Storms' where the Orb is, which can be cast at your own feet (its bolts still reach the
 # boss: the play row). "Walking over a Remnant collects it" (KeywordPopups Remnant). So a build that counts standing
 # still at a ranged distance (PoB's conditionStationary with enemyDistance beyond melee) can't collect the boss-spot
-# ones: before, both were counted (an OVERCOUNT). A melee build next to the boss collects them (radius UNVERIFIED,
-# labelled). inner.choose_stationary already scores standing still against moving, so the search keeps the better of
+# ones: before, both were counted (an OVERCOUNT). A melee build next to the boss collects them (checked, MECHD25: the
+# base pickup radius is remnant_walk.BASE_PICKUP 2.6 m, R66-1 from THE USER's recording, MEDIUM, past the 2.0 m
+# melee distance; the game files hold only remnant_pickup_range_+%, no base). inner.choose_stationary already scores standing still against moving, so the search keeps the better of
 # the two. Without the rule: every Remnant collected.
 BOSS_SPOT_INFUSIONS = ("Snap", "Living Bomb", "Frost Bomb", "Siphon Elements")
 
