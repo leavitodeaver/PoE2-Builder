@@ -63,13 +63,17 @@ def seeded(engine, fixture: str, level: int, class_name: str, ascendancy: str):
 def test_weapon_set_pairs_cost_one_point_and_a_legal_tree_is_not_trimmed(engine, monkeypatch):
     from builder.pob import codes
 
-    # (TRAIN 171: a 0.5 build's point count, read under the 0.5 rules: under 1.0 this example's tree counts 119 used, not
-    # 123 (the 1.0 tree's changes, TREE1's lane; passes under 0.5: POE2T16444). Flagged for TREE1 / SEARCH-D.)
-    monkeypatch.setenv("POE2_RULES", "0.5")
+    from builder import rules10
 
     engine.call("loadXml", xml=codes.decode((CODES / "example15_comet_three_meta_groups.txt").read_text().strip()))
     budget = engine.call("pointBudget")
-    assert budget["used"] - budget["passives"] == 1  # (142 nodes, 19 pairs: 123 against 122; one extra point)
+    if rules10.on():
+        # (TRAIN171, the manager 06:15; TREE1 f5007b28d, 1.0.0 line 1514: every jewel radius 30% smaller) From Nothing's
+        # Small radius no longer reaches Brain Storm, Chakra of Elements, Brain Freeze and Tempered Mind, which PoB then
+        # leaves unallocated: 119 against 122 (POE2T16457-16460). TREE1 to confirm.
+        assert budget["used"] == 119 and budget["passives"] == 122
+    else:
+        assert budget["used"] - budget["passives"] == 1  # (142 nodes, 19 pairs: 123 against 122; one extra point)
     found, search, _, deficits = seeded(engine, "example15_comet_three_meta_groups.txt", 99, "Witch", "Infernalist")
     assert not any("over a level" in n for n in search.seed_notes)
     # (the one point over is the request's own extra passive point: default 1 since TRAIN 159, SEARCH47)
