@@ -56,11 +56,15 @@ def test_854_cooldown_at_effect_on_real_pob(engine, monkeypatch):
         assert not before[name].get("cooldownAdded10") and not before[name].get("cooldownTriggered")
     mods, notes = models.cooldown_at_effect_mods(build.call, skills)
     print(mods, notes)
-    assert {m["skill"] for m in mods} == set(cd)
+    # (a Warcry gets no line: PoB already times its Empower share as cooldown + cast; warcry_cooldown_cycle instead)
+    assert {m["skill"] for m in mods} == {"Frost Bomb"}
+    assert models.warcry_cooldown_cycle(before["Infernal Cry"]) == pytest.approx(
+        before["Infernal Cry"]["cooldown"] + 1 / before["Infernal Cry"]["castRate"])
     build.call("setAssumptions", mods=mods, fields=[])
     after = {r["name"]: r for r in build.call("useRates", indices=groups)["rates"]}
     print({k: {f: v.get(f) for f in ("cooldown", "castRate", "speed", "cooldownAdded10")} for k, v in after.items()})
-    for name in cd:
+    assert after["Infernal Cry"]["cooldown"] == pytest.approx(before["Infernal Cry"]["cooldown"])
+    for name in ("Frost Bomb",):
         use = 1 / before[name]["castRate"]
         # (PoB rounds a cooldown up to server ticks: within one tick)
         assert after[name]["cooldown"] == pytest.approx(before[name]["cooldown"] + use, abs=0.04)
@@ -73,3 +77,34 @@ def test_854_cooldown_at_effect_on_real_pob(engine, monkeypatch):
     again, _ = models.cooldown_at_effect_mods(build.call, skills)
     assert [round(m["value"], 4) for m in again] == [round(m["value"], 4) for m in mods]
     build.call("setAssumptions", mods=[], fields=[])
+
+
+def test_r101_56_impale_takes_the_bosss_damage_taken(engine, monkeypatch):
+    """RESEARCH101 R101-56: the Impale explosion (1.0.0 line 564) and Extraction take the boss's damage-TAKEN modifiers
+    besides Armour. impale_parts' magnitude is PoB's Physical hit average, which carries the enemy's DamageTaken /
+    PhysicalDamageTaken (CalcOffence 4290-4391; Fully Broken Armour is one, CalcPerform 727-731): +25% Physical damage
+    taken on the boss (Sundered's / 1.0's Fully Broken size) gives x1.25 on one Impale, Armour unchanged."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Boneshatter", ascendancies=["Titan"]))
+    skeleton = enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    ring = chr(10).join(["Rarity: Rare", "Test Ring", "Ruby Ring", "Item Level: 82", "Implicits: 0",
+                         "100% chance to Impale Enemies on Hit with Attacks"])
+    build.call("equip", slot="Ring 1", raw=ring, fields=[])
+    build.call("setAssumptions", mods=[], fields=[])
+    before = models.impale_parts(build.call("stats", fields=models.IMPALE_FIELDS))
+    taken = models.raw_mod("PhysicalDamageTaken", "INC", 25, enemy=True, hit_only=True)
+    build.call("setAssumptions", mods=[taken], fields=[])
+    after = models.impale_parts(build.call("stats", fields=models.IMPALE_FIELDS))
+    build.call("setAssumptions", mods=[], fields=[])
+    print(before, after)
+    assert before["magnitude"] > 0
+    assert after["magnitude"] == pytest.approx(before["magnitude"] * 1.25, rel=0.01)
+    assert models.impale_explosion_factor(1.0) == 2.0  # (the explosion is the same magnitude again: x1.25 too)
