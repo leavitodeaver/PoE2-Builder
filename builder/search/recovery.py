@@ -2790,11 +2790,32 @@ def reprieve_heavy_stun(stats: dict, scale: float, paid: float) -> tuple[float, 
                    "empty at each channel)")
 
 
+# (COV77; the coverage ranking's active_skill_stun_threshold_+%_while_performing_action on Runic Reprieve, MECHD14's routed
+# item) Runic Reprieve's OWN "increased Stun Threshold while performing this action" (RunicReprievePlayer's level stat,
+# 5 at level 1 to 100 at 20, +2 a quality: PoB act_str.lua's levels; PoB has no statMap entry for it) raises the
+# threshold its channels' blocked hits are measured against, as MECHD14's Light Stun reader reads the same stat on the
+# other carriers: x(1 + N%), the upper reading (in the game the N% adds to your other increases: MEDIUM).
+def reprieve_own_threshold(level_stats: dict | None) -> tuple[float, str]:
+    """(Runic Reprieve's own threshold multiplier, what) from its levelStats (level and quality, as the bridge reports)."""
+    from builder.search import models
+
+    own = _num((level_stats or {}).get(models.ACTION_STUN_STAT))
+    if own <= 0:
+        return 1.0, ""
+    return 1 + own / 100, f"x{1 + own / 100:.2f} its own {own:g}% increased while channelling (MEDIUM: the upper reading)"
+
+
 def reprieve_stun_of(build, paid: float) -> tuple[float, str]:
     if paid <= 0:
         return 0.0, ""
     stats, support, texts = _heavy_stun_reads(build, "Runic Reprieve")
     scale, what = heavy_stun_scale(texts, support, channel=True)
+    own_level = next((s.get("levelStats") or {} for s in build.call("activeSkills", levelStats=["Runic Reprieve"])["skills"]
+                      if s.get("name") == "Runic Reprieve" and not s.get("disabled")), {})
+    own_scale, own_what = reprieve_own_threshold(own_level)
+    if own_what:
+        scale *= own_scale
+        what = [*what, own_what]
     share, how = reprieve_heavy_stun(stats, scale, paid)
     how += _biggest_row(stats, lambda s: reprieve_heavy_stun(s, scale, paid)[0], lambda v: f"{v:.1%} of the fight")
     return share, how + (f" (threshold: {', '.join(what)})" if what else "")

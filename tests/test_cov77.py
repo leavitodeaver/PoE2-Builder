@@ -1,0 +1,98 @@
+"""COV77 (8-9 Dec 2026): the coverage ranking's list B (behaviour / defence / recovery). Pure: no PoB engine."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from builder.ledger import coverage, entries
+from builder.search import models, recovery
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Skills"
+
+
+def _covered(stat: str, skill: str):
+    return coverage.stat_covered(coverage.stat_entries(), stat, skill)
+
+
+@pytest.mark.parametrize("stat, skill, status", [
+    ("skill_cannot_be_stunned", "Charge", "ledger"),
+    ("skill_cannot_be_knocked_back", "Eternal Hunt", "ledger"),
+    ("skill_cannot_be_stunned", "Gas Arrow", "ledger"),
+    ("base_is_projectile", "Basic Attack", "ledger"),
+    ("base_is_projectile", "", "ledger"),
+    ("active_skill_stun_threshold_+%_while_performing_action", "Runic Reprieve", "model"),
+    ("projectile_firing_forward_distance_override", "Eye of Winter", "ledger"),
+    ("magma_orb_impact_distance_%", "Rolling Magma", "model"),
+    ("magma_orb_base_projectile_range", "Rolling Magma", "model"),
+    ("magma_orb_minimum_action_distance", "Rolling Magma", "model"),
+    ("chance_%_to_create_additional_remnant", "", "model"),
+])
+def test_cov77_entries_cover_their_stats(stat, skill, status):
+    found = _covered(stat, skill)
+    assert found is not None and found[0] == status, (stat, skill, found)
+
+
+def test_unstunnable_minion_ruling_rests_on_no_minion_stun_reader():
+    """The ruling's evidence: no Stun / Knockback reader in builder/search takes a minion (the MECHD14 note's claim)."""
+    text = (ROOT / "builder" / "search" / "models.py").read_text(encoding="utf-8")
+    assert "the boss's stuns on your minions aren't read anywhere" in text
+
+
+def _skill_blocks() -> dict[str, str]:
+    text = "".join(p.read_text(encoding="utf-8") for p in sorted(SKILLS.glob("*.lua")))
+    return {b.split('"', 1)[0]: b for b in re.split(r'\nskills\["', text)[1:]}
+
+
+def test_minion_projectile_sets_list_the_stat_where_the_bridge_reads_it():
+    """Every open minion / spectre carrier lists base_is_projectile in a set's `stats` (installAreaDamageFlag reads
+    set.stats), so the bridge flags any set PoB's data left unflagged."""
+    ids = {"MPWExpeditionArbalestProjectile", "RisenArbalestBasicProjectile", "GSAbyssPitArtilleryMortarImpact",
+           "SkelemancerSkelenado", "FireBombSkeletonMinion", "ShellMonsterDeathMortar", "QuillCrabSpikeBurst"}
+    blocks = _skill_blocks()
+    for sid in ids:
+        sets = re.findall(r'\n\t\t\tstats = \{(.*?)\n\t\t\t\},', blocks[sid], re.S)
+        assert any('"base_is_projectile"' in s for s in sets), sid
+    bridge = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert 'if stat == "base_is_projectile" then' in bridge and "set.baseFlags.projectile = true" in bridge
+
+
+def test_runic_reprieve_own_threshold_from_its_level_stats():
+    scale, how = recovery.reprieve_own_threshold({models.ACTION_STUN_STAT: 100})
+    assert scale == pytest.approx(2.0) and "100% increased" in how
+    assert recovery.reprieve_own_threshold({}) == (1.0, "")
+    assert recovery.reprieve_own_threshold(None) == (1.0, "")
+
+
+def test_runic_reprieve_own_threshold_lowers_its_heavy_stun_share():
+    from builder.search import bosses
+
+    stats = {"PhysicalTakenHit": 3000, "FireTakenHit": 100, "StunThreshold": 2000, "enemySkillTime": 0.7,
+             "_boss": bosses.DEFAULT}
+    plain = recovery.reprieve_heavy_stun(stats, 1.0, 0.2)[0]
+    raised = recovery.reprieve_heavy_stun(stats, recovery.reprieve_own_threshold({models.ACTION_STUN_STAT: 100})[0], 0.2)[0]
+    assert 0 < raised < plain  # a doubled threshold: fewer of the boss's hits fill the bar alone
+
+
+def test_rolling_magma_reads_the_impact_share_and_the_measured_hop():
+    magma = models.Skill("Rolling Magma", attack=True)
+    level = {models.MAGMA_IMPACT_STAT: 40, models.MAGMA_RANGE_STAT: 25, models.MAGMA_ACTION_MIN_STAT: 25}
+    # boss 2 m away (melee), 1.0 m hit radius + 1.8 m impact (gem 20): the first impact 0.8 m from you (1.2 m short),
+    # hops of 1.6 m: -1.2, 0.4, 2.0 land, 3.6 misses (R93-1's table: 3 a cast on a man-sized boss at melee)
+    mods, notes = models.rolling_magma_model(magma, 5, 0.0, 1.8, 1.0, distance=2.0, level=level)
+    assert mods[0]["value"] == pytest.approx(200.0)
+    basis = notes[0]["basis"]
+    assert "40% of the aim" in basis and "2.5 m hops (the range stat)" in basis and "the aim at least 2.5 m" in basis
+    # the impact share read from the level stats: 100% puts the first impact on the boss
+    on = models.magma_aim(2.0, {models.MAGMA_IMPACT_STAT: 100})[0]
+    assert on == pytest.approx(0.0)
+
+
+def test_beast_object_mods_named_are_modelled():
+    entry = next(e for e in entries() if e.id == "cov77-beast-object-mods-named")
+    text = json.dumps(entry.raw)
+    for mod in ("MonsterManaSiphonAura2", "MonsterImmuneAura2"):
+        assert mod in text and mod in models.BEAST_OBJECT_READERS
+    for mod in (models.MAGMA_BARRIER_MOD, models.FINAL_GASP_MOD, models.KURGAL_MOD):
+        assert mod in text

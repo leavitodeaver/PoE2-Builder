@@ -1,0 +1,161 @@
+# COV77 (8-9 Dec 2026): the coverage ranking's list B (behaviour / defence / recovery; scratch/manager/r10/coverage82_B.tsv).
+# Each entry: the game definition, every carrier, the decision (PoB right / a model of ours / no number moves) and its
+# evidence. Game data: data/game-26650308 (GrantedEffectStatSets), PoB: vendor/PathOfBuilding-PoE2.
+
+- id: cov77-minion-skills-unstunnable-unknockable
+  title: "Minion / spectre skills that can't be Stunned or Knocked Back while used: no number moves (the tool charges no minion a Stun or Knockback from the boss)"
+  kind: gem_stat
+  match: '^(?:skill_cannot_be_stunned|skill_cannot_be_knocked_back)$'
+  replace: []
+  stats: ["skill_cannot_be_stunned", "skill_cannot_be_knocked_back"]
+  skill: [Charge, Death From Above, Death Storm, Enrage, Eternal Hunt, Gas Arrow, Orb Charge]
+  confidence: MEDIUM
+  notes: >-
+    The open rows: DeathFromAboveDaemonMinion, DeathStormSkeletonStormMageMinion, EnrageSkeletonReaverMinion,
+    GasShotSkeletonSniperMinion (its Impact / Poison Cloud / Explosion sets), GreatHuntPackleaderMinion (minion skills),
+    TCExcavatorOrbCharge, TCRathbreakerDrivebyCharge, TCTwilghtOrderSoldierCharge (spectre skills). Neither stat has text
+    in any .csd (MECHD14's search; the player twins read by MECHD14 / GEM66 by their carriers' meaning: an action the
+    user finishes whatever hits it). They protect a MINION from losing its action to the boss's Stun or Knockback, a loss
+    the tool never charges a minion (checked: grep of builder/search for Light / Heavy Stun and Knockback readers that
+    take minions: none; models.py's MECHD14 note at UNSTUNNABLE_STAT says the same; recovery.light_stun_lost and the
+    Heavy Stun readers act on the player's own Speed), so the immunity has nothing to remove: x1. Second source: PoB
+    reads neither stat (no statMap entry; its minion calcs have no stun-on-minion term). The GAP is the missing
+    minion-stun model itself (an OVERCOUNT for every minion that CAN be stunned): FOR MECH-B, when it models the boss's
+    Stuns / Knockbacks on minions, these skills read as immune.
+  sources: ["builder/search/models.py (UNSTUNNABLE_STAT's note)", "data/game-26650308/tables/GrantedEffectStatSets.json"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: cov77-minion-skills-projectile-flag
+  title: "base_is_projectile on minion / spectre skills: PoB's projectile flag (its own data on 82 of the 100 sets, the bridge's GEM66 fill on the other 18)"
+  kind: gem_stat
+  match: '^base_is_projectile$'
+  replace: []
+  stats: ["base_is_projectile"]
+  skill: ["", "Artillery Impact", "Basic Attack", "Basic Spell", "Basic Spell (Chaos)", "Basic Spell (Cold)",
+          "Basic Spell (Fire)", "Basic Spell (Lightning)", "Basic Spell (Physical)", "Blood Projectile", "Blood Spit",
+          "Blood Spit Impact", "Blood Spray", "Blood Spray Impact", "Blow Dart", "Burning Arrow", "Cannon",
+          "Death From Above", "Death Mortar", "Fire Bomb", "Goop Ball", "Goop Ball Impact", "Goop Explosion",
+          "Grenade Explosion", "Ice Projectile", "Ice Shard", "Kelari's Brutality", "Large Ball Impact", "Large Ball Spit",
+          "Large Goop Ball", "Laser", "Mass Mortar", "Mortar", "Napalm Cannon", "Projectile Spell", "Puncture", "Pustule",
+          "Rail Gun", "Railgun", "Rend", "Rock Throw", "Ruzhan's Fury", "Ruzhan's Trap", "Shock Rifle", "Skull Throw",
+          "Sling Rock", "Small Ball Impact", "Small Ball Spit", "Snowball", "Sonic Projectile", "Spark Nova", "Spike Burst",
+          "Spike Mortar", "Spike Nova", "Spike Shrapnel", "Spit", "Toxic Rain", "Triple Mortar", "Vomit", "Vomit Impact",
+          "Wave", "Web Impact", "Web Projectile"]
+  confidence: datamined
+  notes: >-
+    The 96 minion / spectre skills the coverage ranking lists (COV72's family 1). PoB's projectile ModFlag comes from a
+    stat set's baseFlags.projectile only (CalcActiveSkill 170-179). Every one of the 96 lists base_is_projectile in a
+    set's `stats` (checked: tests/test_cov77.py parses PoB's Data/Skills for each id), 82 of their 100 such sets carry
+    baseFlags.projectile in PoB's own data, and engine/bridge.lua installAreaDamageFlag (GEM66) gives the flag to every
+    data.skills set (minion and spectre skills included) that lists the stat without it: the other 18. So "increased
+    Projectile Damage" and the projectile lines reach these skills as the game marks them. PoB right through the bridge.
+  sources: ["engine/bridge.lua (installAreaDamageFlag)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua, minion.lua",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 170-179", "tests/test_cov77.py"]
+  test_in_game: "Not needed (game data)."
+  status: proposed
+
+- id: model-cov77-runic-reprieve-own-threshold
+  title: "Runic Reprieve's own increased Stun Threshold while channelling, in its channels' Heavy Stun reading (recovery.reprieve_own_threshold; MECHD14's routed item)"
+  kind: model
+  model: heavy_stun_scale
+  stats: ["active_skill_stun_threshold_+%_while_performing_action"]
+  skill: [Runic Reprieve]
+  confidence: MEDIUM
+  notes: >-
+    RunicReprievePlayer's level stat (5 at level 1 to 100 at 20, +2 a quality: PoB act_str.lua's levels / qualityStats;
+    PoB has no statMap entry). recovery.reprieve_stun_of now reads it from the skill's levelStats (the bridge's
+    activeSkills levelStats) and multiplies the threshold its channels' blocked hits are measured against by (1 + N%),
+    as MECHD14's Light Stun reader does for the other carriers (the upper reading: in the game the N% adds to your
+    other increases, MEDIUM). Moves: builds pressing Runic Reprieve (its Heavy Stun share falls; the play-guide row's
+    time lost). Carriers: MECHD14's list (Black Powder Blitz, Furious Slam, Rolling Slam, Runic Reprieve; checked there).
+  sources: ["builder/search/recovery.py (reprieve_own_threshold, reprieve_stun_of)", "ledger/entries/models-mechd14.yaml"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: cov77-eye-of-winter-forward-aim
+  title: "Eye of Winter's projectile_firing_forward_distance_override: the aim point of a forward-fired Eye (10 m), not its range: no number moves for an Eye aimed through the boss"
+  kind: gem_stat
+  match: '^projectile_firing_forward_distance_override$'
+  replace: []
+  stats: ["projectile_firing_forward_distance_override"]
+  skill: [Eye of Winter]
+  confidence: MEDIUM
+  notes: >-
+    100 (tenths of a metre: 10 m) on EyeOfWinterPlayer and its monster copy VaalZealotColdEyeOfWinter only (checked:
+    every GrantedEffectStatSets row, game 26650308); no text in any .csd. Read as where a Projectile fired "forward" (no
+    target under the cursor) is aimed. It isn't the Eye's range: patch 0.4.0 "Eye Projectile now travels a much longer
+    distance" (grep_notes --history "Eye of Winter"; no later change of range: no hit is not proof), and the Eye is
+    aimed (precise_cursor_targeting_uses_contact_point_height_offset). models.eye_shards_model aims the Eye through the
+    boss from the build's fighting distance (MECHB49, RESEARCH38 R38-14), so where a forward-fired Eye would aim moves
+    nothing it counts: x1. If the stat capped the Eye's flight at 10 m it would bound the model's exit leg (taken as
+    long as the approach, LOW): at the tool's fighting distances (<= 10 m) that leg ends inside 10 m + the approach
+    either way (UNVERIFIED reading, named).
+  sources: ["data/game-26650308/tables/GrantedEffectStatSets.json", "scratch/manager/research/patchnotes (0.4.0)",
+            "builder/search/models.py (eye_shards_model)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: model-cov77-rolling-magma-r93
+  title: "Rolling Magma's first impact at 40% of the aim and ~1.6 m hops (R93-1's clip): magma_orb_impact_distance_%, _base_projectile_range, _minimum_action_distance read in rolling_magma_model"
+  kind: model
+  model: rolling_magma
+  stats: ["magma_orb_impact_distance_%", "magma_orb_base_projectile_range", "magma_orb_minimum_action_distance"]
+  skill: [Rolling Magma]
+  confidence: MEDIUM-LOW
+  notes: >-
+    RollingMagmaPlayer constants (game 26650308): magma_orb_impact_distance_% 40, magma_orb_base_projectile_range 25,
+    magma_orb_minimum_action_distance 25, magma_orb_base_bounce_range 10; no text in any .csd (checked: csd search
+    "magma_orb": only magma_orb_%_chance_to_big_explode_instead_of_chaining has one). RESEARCH93 R93-1
+    (research/rolling-magma-bounce-geometry-r93.md; GGG's 0.4 reveal and a boss clip): the first impact lands SHORT of
+    the aim, ~0.5 of the way (MEDIUM short, LOW the fraction: fits the 40%), hops ~1.6 m straight on (LOW; between the
+    1.0 m bounce stat and the 2.5 m range stat), "every chain hits the boss" an OVERCOUNT. models.magma_aim now puts
+    impact 0 at the impact share x the held aim (clamp(d, 0.8, 5)); rolling_magma_model hops MAGMA_HOP_METRES 1.6 m
+    (was 1.0 m from the boss's centre). Rows (in the note): 1.0 m hops, 2.5 m hops, the aim not held at 5 m (R93-1's own
+    headline), the aim at least 2.5 m (the minimum action distance read as a least aim: UNVERIFIED; the monster copy's
+    1.2 m looks an AI distance). Moves Rolling Magma mains: e.g. a 1.5 m boss, 1.4 m impacts, no distance 3 -> 2 impacts
+    a use; at 3 m 3; at 8 m 2.
+  sources: ["builder/search/models.py (MAGMA_HOP_METRES, magma_aim, rolling_magma_model)",
+            "scratch/manager/research/rolling-magma-bounce-geometry-r93.md"]
+  test_in_game: "Stand 3 m and 8 m from a dummy, cursor on it, and count the Rolling Magma impacts that hit."
+  status: proposed
+
+- id: model-cov77-lingering-illusion-copy-remnant-chance
+  title: "Lingering Illusion's copy (its blank-named stat set) and its chance to create an additional Remnant: MECHD14's Remnant reading (LINGERING_OWN_CHANCE, level 20's 76%)"
+  kind: model
+  model: remnants
+  stats: ["chance_%_to_create_additional_remnant"]
+  skill: [""]
+  confidence: LOW
+  notes: >-
+    The coverage dump names LingeringIllusionSpawnPlayer's skill "" (PoB act_int.lua: name = ""), so MECHD14's
+    model-mechd14-lingering-illusion-remnants (skill [Lingering Illusion]) never matched its row. The same reading:
+    assumptions.REMNANT_SOURCES' "Lingering Illusion" 1.76 Remnants a destroyed copy (LINGERING_OWN_CHANCE 0.76) and the
+    supports' scale over it. Its value by level (PoB's levels): 4 x (level - 1), +1 a quality point: 0 at level 1, 76 at
+    20 (96 at 20 / 20%), 104+ with +levels. Read at 76 whatever the gem (an overcount below level 20, an UNDERCOUNT at
+    20% quality or +levels: 1.96 vs 1.76 Remnants a copy, x1.11). FOR MECH-C (MECHC103 / MECHCB1): read the gem's own
+    level / quality (its levelStats chance) in REMNANT_SOURCES' three readers (assumptions 5409, 12318; conditions 1484),
+    with over 100% read as one sure extra plus the rest's chance of a second (UNVERIFIED: whether more than one extra
+    can come; row: at most one).
+  sources: ["builder/search/assumptions.py (REMNANT_SOURCES, LINGERING_OWN_CHANCE)", "ledger/entries/models-mechd14.yaml",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (LingeringIllusionSpawnPlayer)"]
+  test_in_game: "Not needed."
+  status: proposed
+
+- id: cov77-beast-object-mods-named
+  title: "Tamed-beast mods already modelled, named by id for the coverage audit: Mana Siphon 2, Benevolent Guardian (Periodic Invulnerability 2), Magma Barrier, Final Gasp, Kurgal's Last Gasp"
+  kind: model
+  model: beast_mod_lines
+  confidence: LOW
+  notes: >-
+    A link only (no stats): the coverage audit closes a beast row when a ledger entry names its mod id or player twin.
+    MonsterManaSiphonAura2 (PlayerMonsterManaSiphonAura2) and MonsterImmuneAura2 (PlayerMonsterImmuneAura2) are in
+    models.BEAST_OBJECT_READERS (MECHD19's beast_object_lines, model-mechd19-beast-object-auras: the Siphon ring and the
+    invulnerability pulse); MonsterMagmaBarrier1 (PlayerMonsterMagmaBarrier1) is models.MAGMA_BARRIER_MOD
+    (model-beast11-magma-barrier); MonsterLastGasp1 (PlayerMonsterLastGasp1) is FINAL_GASP_MOD and MonsterAbyssLastGasp1
+    (PlayerMonsterAbyssLastGasp1, Kurgal's Last Gasp) KURGAL_MOD (model-beast11-final-gasp, model-beast12-beast-life-share:
+    the beast's time acting). Each branch checked in models.beast_mod_lines' 'object' kind (tests/test_cov77.py).
+  sources: ["builder/search/models.py (BEAST_OBJECT_READERS, MAGMA_BARRIER_MOD, FINAL_GASP_MOD, KURGAL_MOD, beast_mod_lines)",
+            "ledger/entries/models-mechd19.yaml", "ledger/entries/models-beast11.yaml"]
+  test_in_game: "Not needed."
+  status: proposed

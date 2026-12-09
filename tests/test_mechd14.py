@@ -40,9 +40,10 @@ def test_mechd14_ledger_entries_cover_their_stats(stat, skill):
     assert found is not None and found[0] == "model"
 
 
-def test_runic_reprieve_stun_threshold_left_open_for_its_heavy_stun_reader():
+def test_runic_reprieve_stun_threshold_read_by_its_heavy_stun_reader():
+    """(COV77: was 'left open for its heavy stun reader'; recovery.reprieve_own_threshold now reads it)"""
     found = coverage.stat_covered(coverage.stat_entries(), models.ACTION_STUN_STAT, "Runic Reprieve")
-    assert found is None
+    assert found is not None and found[0] == "model"
 
 
 def test_unstunnable_main_skill_loses_no_light_stun_time_in_its_share():
