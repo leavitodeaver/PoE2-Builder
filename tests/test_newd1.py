@@ -390,3 +390,52 @@ def test_pob_scales_the_added_attack_time_with_attack_speed(engine):
     for name, added in (("Sand Scour", 0.25), ("Bloodied Blade", 0.5)):
         speed = _stats(engine, f"{name} 20/0 1", ["Rarity: Normal\nDark Blade\n", gloves])["Speed"]
         assert speed == pytest.approx(1.2 / (1 / 1.55 + added), rel=0.01), name
+
+
+def test_buried_blades_and_sand_disks_come_from_the_builds_own_makers(monkeypatch):
+    """The manager, 8 Dec: BUILD the Buried Blades model (Rain of Steel's swords leave them) and Sand Disks, for
+    Seething Metal (row 72) and GEMB1's Eroding Sands / Quench. No maker: 0; Sand Disks only with Sand Stance."""
+    from builder.preview import buried
+
+    rates = {}
+    monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (rates.get(name, 0.0), "test", {}))
+    monkeypatch.setattr(buried, "_rain_uses", lambda build, main, stats: (rates.get("Rain of Steel", 0.0),
+                                                                           "test" if "Rain of Steel" in rates else ""))
+    main = SimpleNamespace(name="Slicing Winds")
+    none = buried.blade_supply(None, main, {})
+    assert none.rate == 0 and none.alive == 0 and "0" in none.how()
+    rates.update({"Earthrend": 0.5})
+    one = buried.blade_supply(None, main, {})
+    assert one.rate == 0.5 and one.alive == pytest.approx(4.0) and one.limit == 10
+    rates.update({"Rain of Steel": 0.1})  # 18 a use, +10 to the limit
+    both = buried.blade_supply(None, main, {})
+    assert both.rate == pytest.approx(0.5 + 1.8) and both.limit == 20 and both.alive == pytest.approx(min(20, 4 + 14.4))
+    assert buried.blade_supply(None, main, {}, only={"Earthrend"}).rate == 0.5
+    rates.clear()
+    rates["Blade Plunge"] = 2.0  # best channel 3 plunges in 1.5 s: 9 Blades, alive ~0.75 s each
+    plunge = buried.blade_supply(None, main, {})
+    assert plunge.rate == pytest.approx(9 / 1.5) and plunge.alive == pytest.approx(6 * 0.75)
+    rates.clear()
+    rates["Sand Scour"] = 2.0
+    disks = buried.disk_supply(None, main, {})
+    assert disks.rate == 0 and disks.with_stance == pytest.approx(6.0)  # (headline 0: Sand Stance's uptime unpublished)
+
+
+def test_seething_metal_installs_as_a_spirit_buff_and_counts_0_dps_until_its_damage_is_known(monkeypatch):
+    from builder.preview import buried
+
+    row = next(r for r in preview.gem_rows() if r["name"] == "Seething Metal")
+    assert row["model"]["spirit"] == 30 and "damage_pct" not in row["model"]
+    monkeypatch.setattr("builder.preview.duplicity._group", lambda build, name: {"index": 2} if name == "Seething Metal" else None)
+    monkeypatch.setattr(buried, "blade_supply", lambda *a, **k: buried.Supply(rate=1.8, makers=[("Rain of Steel", 1.8, "t")]))
+    mods, notes, added = buried.seething_model(None, SimpleNamespace(name="Slicing Winds"), {})
+    assert not mods and added == 0 and "0.50 swords a second" in notes[0]["basis"] and "WAITS-1.0-DATA" in notes[0]["basis"]
+
+
+def test_pob_reserves_seething_metals_spirit(engine):
+    preview.install(engine, BuildRequest(preview_1_0=True))
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    before = engine.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"]
+    engine.call("addSkillGroup", text="Seething Metal 1/0 1")
+    assert before - engine.call("stats", fields=["SpiritUnreserved"])["SpiritUnreserved"] == pytest.approx(30)

@@ -151,6 +151,10 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += rain_mods
     added += rain_added
     notes += rain_notes
+    from builder.preview.buried import seething_model  # (R10 NEWD1: Seething Metal's swords from the build's Blades)
+
+    _seething_mods, seething_notes, _seething_added = seething_model(build, main, stats)
+    notes += seething_notes
     from builder.preview.weapon_rule import weapon_rule_model  # (R10 NEWD1: Cyclone's Dual Swords or Two Hand Sword)
 
     rule_mods, rule_notes = weapon_rule_model(build, main)
