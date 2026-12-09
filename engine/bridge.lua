@@ -14,8 +14,16 @@ bridge = { }
 -- (R10 REL1, AUDIT65 A65-12(b) / A65-50(a)) THE one Lua copy of builder/rules10.py on(): true (the 1.0 rules, the
 -- default) unless POE2_RULES is 0.5 (end spaces trimmed, as Python's .strip()). Every Lua reader of the rules switch calls
 -- this; no other line reads the environment variable itself. `value` (tests only) stands in for the environment's.
+-- (The manager 8 Dec, TRAIN_BINDINGS: THE one Lua accessor.) The per-call flag comes first: BRIDGE_RULES10 (true / false),
+-- which ITEMS1's PobEngine.sync_rules sets from builder.rules10.on() before each call, so a Python-side switch reaches this
+-- engine. Unset (nil), the engine's own POE2_RULES as at its start: each PoB engine is a separate LuaJIT process, so an
+-- environment change after start never reaches it.
 function rules10_on(value)
 	if value == nil then
+		local flag = rawget(_G, "BRIDGE_RULES10")
+		if flag ~= nil then
+			return flag and true or false
+		end
 		value = os.getenv("POE2_RULES")
 	end
 	return (value or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
