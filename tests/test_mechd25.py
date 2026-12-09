@@ -53,3 +53,29 @@ def test_custom_lines_are_the_builds_source_lines(engine):
     finally:
         build.call("setConfig", vars={"customMods": "nil"}, fields=[])
     assert custom() == []
+
+
+class _CryBuild:
+    """Two Warcry groups (2 pressed on a 4 s cooldown, 3 triggered) for Assumptions.warcry_uses."""
+
+    def __init__(self):
+        self.ctx = type("C", (), {"all_gems": {"Infernal Cry": {"skillTypes": ["Warcry"]},
+                                           "Seismic Cry": {"skillTypes": ["Warcry"]}}})()
+        self.objective = type("O", (), {})()
+
+    def groups(self):
+        return [{"index": 2, "gems": [{"name": "Infernal Cry"}]}, {"index": 3, "gems": [{"name": "Seismic Cry"}]}]
+
+    def call(self, what, **kw):
+        assert what == "useRates"
+        return {"rates": [{"index": 2, "name": "Infernal Cry", "cooldown": 4.0, "speed": 1.0},
+                          {"index": 3, "name": "Seismic Cry", "cooldown": 4.0, "speed": 1.0, "triggered": True}]}
+
+
+def test_a_triggered_warcry_is_no_warcry_use():
+    from builder.search.assumptions import Assumptions
+
+    me = type("A", (), {"build": _CryBuild()})()
+    uses, how = Assumptions.warcry_uses(me)
+    assert uses == pytest.approx(0.25, rel=0.2)  # (the pressed cry alone: its cooldown, the fight's ramp aside)
+    assert "Seismic Cry triggered: not a use" in how

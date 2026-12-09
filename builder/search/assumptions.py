@@ -22447,6 +22447,9 @@ class Assumptions:
             name = found.get(rate.get("index"))
             if name is None:
                 continue
+            if rate.get("triggered"):  # (MECHD25: "Triggering a Skill does not count as using it", KeywordPopups Trigger)
+                parts.append(f"{name} triggered: not a use (KeywordPopups Trigger)")
+                continue
             each, why, low = conditions_mod.skill_use_rate(rate, models.press_choices(self.build))
             total += each
             parts.append(f"{name} {each:.3f}/s on {why}" + (" (LOW)" if low else ""))
