@@ -18,7 +18,7 @@ import re
 from collections import Counter
 from typing import Callable
 
-from builder import clock, preview
+from builder import clock, preview, rules10
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit
 from builder.search.objective import main_dps
@@ -1143,7 +1143,7 @@ class Gems:
 
         improved = False
         granted = [g["index"] for g in self.filled_granted_groups()]
-        side = self.side_groups() if SIDE_SUPPORTS else self.free_groups()
+        side = self.side_fill_groups() if SIDE_SUPPORTS else self.free_groups()
         for meta, index in [(False, None), (True, None), *((True, i) for i in granted), *((True, g["index"]) for g in side)]:
             is_side = index is not None and index not in granted
             if is_side:
@@ -1194,7 +1194,7 @@ class Gems:
         targets += [(True, i, "granted") for i in granted]
         free = {g["index"] for g in self.free_groups()}
         if SIDE_SUPPORTS if side is None else side:
-            targets += [(True, g["index"], "free" if g["index"] in free else "side") for g in self.side_groups()
+            targets += [(True, g["index"], "free" if g["index"] in free else "side") for g in self.side_fill_groups()
                         if g["index"] not in granted]
         else:
             targets += [(True, i, "free") for i in sorted(free) if i not in granted]
@@ -1342,17 +1342,46 @@ class Gems:
             build.restore(snap)
         return best
 
-    def free_groups(self) -> list[dict]:
+    def zero_groups(self) -> list[dict]:
         """(SEARCH36; FREE_DEFENCE_FIELDS' comment) The side groups whose every skill has a 0 Cost & Reservation
-        multiplier as PoB applies it."""
+        multiplier as PoB applies it (Purity of Fire / Ice / Lightning, Impurity)."""
         return [g for g in self.side_groups() if g["skills"]
                 and all(isinstance(x.get("reservationMultiplier"), (int, float)) and abs(x["reservationMultiplier"]) < 1e-9
                         for x in g["skills"])]
 
+    def free_groups(self) -> list[dict]:
+        """The zero-multiplier groups whose supports cost no Spirit, filled on every request: 0.5 only. 1.0 (ITEMS1;
+        1.0.0 line 1752, the user 8 Dec: "Retire it with 1.0"): "Fixed a bug where support gems that applied additional
+        spirit reservation to the skill they supported would have that additional reservation ignored when socketed into
+        a Purity skill": none are free (Impurity too: RESEARCH101 R101-8, MEDIUM: one 0% multiplier serves all four)."""
+        return [] if rules10.on() else self.zero_groups()
+
+    def side_fill_groups(self) -> list[dict]:
+        """The side groups SIDE_SUPPORTS fills. 1.0 (free_groups): not the zero-multiplier groups, since PoB (0.5) still
+        reserves nothing for their supports' Spirit, so any support there would score free: an OVERCOUNT. Leaving them
+        bare is an UNDERCOUNT where a support would pay its Spirit and still win (free_notes says so; FOR the engine:
+        reserve ExtraSpirit in a Purity / Impurity skill under rules10, then fill them like any side group)."""
+        if not rules10.on():
+            return self.side_groups()
+        zero = {g["index"] for g in self.zero_groups()}
+        return [g for g in self.side_groups() if g["index"] not in zero]
+
     def free_notes(self) -> list[str]:
         """(SEARCH36) A plain note for each free group holding a support that adds Spirit (the user, 22 Nov: "that's not
-        an exploit, that's just how the game is built")."""
+        an exploit, that's just how the game is built"). 1.0: a note for each Purity / Impurity group instead
+        (free_groups, side_fill_groups)."""
         notes = []
+        if rules10.on():
+            for g in self.zero_groups():
+                supports = [x["name"] for x in g["gems"] if x["support"]]
+                paid = supports and any(float(x.get("extraSpirit") or 0) > 0 for x in g["skills"])
+                notes.append(f"{g['gems'][0]['name']}: " + (
+                    f"{', '.join(supports)} are scored at no Spirit, but 1.0 charges their Spirit in a Purity / Impurity "
+                    "skill (1.0.0 line 1752; Impurity: MEDIUM): an OVERCOUNT until the engine reserves it" if paid else
+                    "the search adds no supports to it: 1.0 charges their Spirit in a Purity / Impurity skill (1.0.0 "
+                    "line 1752; Impurity: MEDIUM) and the engine can't count that yet, so a support that would pay its "
+                    "way isn't tried (UNDERCOUNT)"))
+            return notes
         for g in self.free_groups():
             supports = [x["name"] for x in g["gems"] if x["support"]]
             if supports and any(float(x.get("extraSpirit") or 0) > 0 for x in g["skills"]):

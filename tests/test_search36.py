@@ -46,7 +46,8 @@ def _search(engine, exploits: bool, sceptre: bool = True, spare: int | None = No
     return search
 
 
-def test_a_purity_groups_supports_cost_no_spirit_and_it_is_filled_on_every_request(engine):
+def test_a_purity_groups_supports_cost_no_spirit_and_it_is_filled_on_every_request(engine, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's free supports; 1.0 retires them: test_items1_purity10)
     search = _search(engine, True)
     build, gems = search.build, search.gems
     group = next(g for g in build.groups() if g["gems"] and g["gems"][0]["name"] == "Purity of Fire")

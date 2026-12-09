@@ -3769,7 +3769,7 @@ class Gear:
             # to the skill they supported would have that additional reservation ignored when socketed into a Purity
             # skill": the free supports this trial exists for are gone, and PoB (its 0 multiplier on the whole skill,
             # bridge.lua's reservationMultiplier) still makes them free: an OVERCOUNT if tried. Off in 1.0 until the
-            # engine reserves a Purity group's support Spirit (routed: FOR REL1, the Purity retirement)
+            # engine reserves a Purity group's support Spirit (the rest of the retirement: gems.free_groups)
             return False
         for slot, spec in self.slots.items():
             if "Sceptre" not in spec.types or slot in build.locked_slots or clock.now() > deadline:
