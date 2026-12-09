@@ -194,6 +194,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from builder import rules10
 from builder.search.conditions import UPTIME
 from builder.search.context import gem_of
 from builder.search.flasks import THROW_CHARGES, THROW_POOL
@@ -265,6 +266,10 @@ OWN_TRAVEL: dict[str, tuple[float, str]] = {
     "Leap Slam": (30, "its leap, taken as 3 m (leap_slam_animation_distance_threshold 30; no range stat: LOW)"),
     "Molten Crash": (30, "its leap, taken as 3 m (leap_slam_animation_distance_threshold 30; no range stat: LOW)"),
 }
+# 1.0 (R10 MECHBB1; 1.0.0 line 1019, "Thunderous Leap: ... Maximum travel distance reduced by 15%"): its own travel a
+# use in the own-travel row x0.85 (that row only: small, as the queue's note). Its 1.1 s Total -> Added Attack Time:
+# models.added_attack_time_1_0 (line 852). (Escape Shot's 15% less, line 889, has no OWN_TRAVEL entry to cut.)
+OWN_TRAVEL_LESS_1_0 = {"Thunderous Leap": 0.85}
 # "N% chance to build an additional Combo on Hit" (module docstring; A13-2)
 COMBO_CHANCE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to build|build) an additional combo on hit$", re.I)
 ANCESTRAL_BOND = "Ancestral Bond"  # the keystone (module docstring: totems' charges)
@@ -702,6 +707,8 @@ class Usage:
         if skill is None:
             return None
         own, how = OWN_TRAVEL[skill]
+        if rules10.on() and skill in OWN_TRAVEL_LESS_1_0:  # (R10 MECHBB1: lines 1019 / 889, 15% less travel)
+            own, how = own * OWN_TRAVEL_LESS_1_0[skill], how + f" x{OWN_TRAVEL_LESS_1_0[skill]:g} (1.0: 15% less travel)"
         uses = travel_rotation(max(0.0, distance - own), movement, speed, cooldown)[0]
         return uses, min(own, distance) / UNITS_PER_METRE, skill, how
 

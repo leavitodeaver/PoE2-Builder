@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from builder.search import models
+from tests.test_usage import fresh_rules  # noqa: F401 (a fixture: line 1019)
 
 
 @pytest.fixture
@@ -355,6 +356,7 @@ def test_1042_the_05_path(rules05):
     assert models.grim_pillars_made(8.0) == 8.0 and models.grim_pillars_made(0.0) == 8.0
     assert models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Explosion", 8.0) == ([], [])
 
+
 # ---- 1.0.0 lines 912 / 914 / 920: the Heat spenders consume 5 Heat (was 15) ----
 
 def test_912_914_920_spenders_take_5_heat(rules10):
@@ -369,6 +371,7 @@ def test_912_914_920_spenders_take_5_heat(rules10):
 
 def test_912_914_920_the_05_path(rules05):
     assert models.heat_cost("Cluster Grenade") == 15.0
+
 
 # ---- 1.0.0 line 924: Rapid Shot no longer overheats (no 10 s lockout) ----
 
@@ -389,6 +392,7 @@ def test_924_the_05_lockout(rules05):
 
     main = Skill("Rapid Shot", group=1, attack=True)
     assert models.heat_model(main, {"Speed": 8}, None, [])[0][0]["scale"] < 0
+
 
 # ---- 1.0.0 lines 852 / 959 / 515: Total Attack Time becomes Added Attack Time (scales with attack speed) ----
 
@@ -424,6 +428,24 @@ def test_852_the_05_path(rules05):
     leap = Skill("Leap Slam", group=1, attack=True, melee=True, attack_time_added=0.65, speed_mult=2.0)
     assert models.leap_time_model(leap, 3.0, 1.0, 1.0)[0][0]["value"] == pytest.approx(0.5)
 
+
+# ---- 1.0.0 line 1019: Thunderous Leap travels 15% less (the own-travel row) ----
+
+def _leap_usage():
+    from tests.test_gem37 import _usage
+
+    return _usage("Thunderous Leap", 1.0)
+
+
+def test_1019_thunderous_leap_travels_less(rules10, fresh_rules):
+    metres, how = _leap_usage().own_travel_rate("Hit and Run")[1:4:2]
+    assert metres == pytest.approx(5.1) and "1.0: 15% less travel" in how
+
+
+def test_1019_the_05_path(rules05, fresh_rules):
+    assert _leap_usage().own_travel_rate("Hit and Run")[1] == pytest.approx(6.0)
+
+
 # ---- 1.0.0 lines 934 / 946 / 978 / 987: the four curses last 8.4-9 s (Enfeeble 8-9 s) ----
 
 def test_934_946_978_987_curse_durations(rules10):
@@ -441,6 +463,7 @@ def test_934_946_978_987_the_05_path(rules05):
     assert models.curse_duration_1_0("Vulnerability", 7.4, 7.4) == 7.4
     assert models.curse_fallback("Vulnerability") == models.CURSE_DURATION
 
+
 # ---- 1.0.0 line 992: Flame Breath's cooldown 10 -> 6 s ----
 
 def test_992_flame_breath_cooldown(rules10):
@@ -457,6 +480,7 @@ def test_992_flame_breath_cooldown(rules10):
 def test_992_the_05_path(rules05):
     assert models.flame_breath_cooldown_1_0(10.0, 10) == 10.0
 
+
 # ---- 1.0.0 line 1070: Galvanic Field's Orb lasts 8 s (was 6) ----
 
 def test_1070_galvanic_orb_lasts_8_s(rules10):
@@ -466,6 +490,7 @@ def test_1070_galvanic_orb_lasts_8_s(rules10):
 
 def test_1070_the_05_path(rules05):
     assert models.galvanic_orb_uptime(0.65, 1.0) == pytest.approx(6.0 / (0.65 + 1.0 + 6.0))
+
 
 # ---- 1.0.0 line 982: Ravenous Swarm's swarms no longer expire and attack 40% faster ----
 
