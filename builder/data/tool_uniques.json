@@ -652,7 +652,8 @@
    "sources_1_0": [
     "1.0.0 patch notes line 200: Now grants 100-150% Increased Evasion and Energy Shield (previously 30-50%).",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Its other 1.0 line (199-200, MECH-B3's) is not changed here."
+    "Its other 1.0 line (199-200, MECH-B3's) is not changed here.",
+    "Correction (COV75, 8 Dec 23:2x): the 'other 1.0 line (199-200)' named above doesn't exist: line 199 is the 'Reworked Unique item' heading and 200 its only line (done here). Nothing is left to another lane."
    ]
   },
   {
@@ -710,11 +711,13 @@
     "game files build 26650308: UniqueStashLayout 381 (Words 735 'Hinekora's Sight')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Hinekora's Sight\nStellar Amulet\nLeague: Rise of the Abyssal\nRequires Level 44\nImplicits: 2\nGrants Skill: Level (1-20) Future-Past\n{tags:attribute}+(5-7) to all Attributes\n{tags:attack}+(500-1000) to Accuracy Rating\n{tags:defences}+(500-1000) to Evasion Rating\nCannot be Blinded\n",
+   "raw_1_0": "Hinekora's Sight\nStellar Amulet\nLeague: Rise of the Abyssal\nRequires Level 44\nImplicits: 2\n{tags:attribute}+(5-7) to all Attributes\n{tags:attack}+(500-1000) to Accuracy Rating\n{tags:defences}+(500-1000) to Evasion Rating\nCannot be Blinded\nInevitable Attack Critical Hits\n",
    "sources_1_0": [
     "1.0.0 patch notes line 256: Now grants +500-1000 Accuracy rating and +500-1000 Evasion Rating (both previously 300-600).",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Its line 257 (no Future-Past, Inevitable Attack Critical Hits) is MECH-B3's: not changed here."
+    "Its line 257 (no Future-Past, Inevitable Attack Critical Hits) is MECH-B3's: not changed here.",
+    "AUDIT66 A66-33 (1.0.0 line 257): 'No longer grants the Future-Past Skill, and now has Inevitable Attack Critical Hits.'",
+    "Read by r10-mechb3's r10_mechb3.INEVITABLE_ATTACK_CRITS (^Inevitable Attack Critical (?:Hits|Strikes)$)."
    ]
   },
   {
@@ -752,11 +755,12 @@
     "game files build 26650308: UniqueStashLayout 16 (Words 1519 'Quatl's Molt')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nQuatl's Molt\nSerpentscale Coat\nEvasion: 530\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runeforged Serpentscale Coat\n{base:1}Serpentscale Coat\n{base:3}Runemastered Serpentscale Coat\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{variant:2,3}{range:0.5}(60-80)% increased Evasion Rating\n{variant:1}{range:0.5}+(30-50) to maximum Life\n{variant:2,3}{range:0.5}+(60-80) to maximum Life\n{range:0.5}+(17-31)% to Chaos Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (40-60)% of Evasion Rating\n{range:0.5}(10-20) Life Regeneration per second\nCannot be Poisoned",
+   "raw_1_0": "Rarity: UNIQUE\nQuatl's Molt\nSerpentscale Coat\nEvasion: 530\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runeforged Serpentscale Coat\n{base:1}Serpentscale Coat\n{base:3}Runemastered Serpentscale Coat\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{variant:2,3}{range:0.5}(60-80)% increased Evasion Rating\n{variant:1}{range:0.5}+(30-50) to maximum Life\n{variant:2,3}{range:0.5}+(60-80) to maximum Life\n{range:0.5}+(17-31)% to Chaos Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (40-60)% of Evasion Rating\n{range:0.5}(10-20) Life Regeneration per second\nCannot be Poisoned\nGrants Skill: Level 19 Serpent Bearer",
    "sources_1_0": [
     "1.0.0 patch notes line 312: It also now grants +17-31% Chaos Resistance (previously +17-23%).",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Its line 311 is MECH-B1's: not changed here."
+    "Its line 311 is MECH-B1's: not changed here.",
+    "AUDIT66 A66-33 (1.0.0 line 311): 'Now grants the Serpent Bearer Skill' (stores Venom while you Sprint; Triggered when the sprint ends). PoB 0.5 has no Serpent Bearer skill (checked: vendor Data/Skills grep), so the Grants Skill line parses to nothing (ModParser 2198-2205); level 19 as MECHAB1's other granted skills: RE-CHECK at 1.0 (scratch/manager/r10/recheck/COV75.md). No lane reads it yet (checked: git grep 'serpent' on r10-mechb2 / r10-mechb3 / mech3-rb)."
    ]
   },
   {
@@ -1083,11 +1087,12 @@
     "game files build 26650308: UniqueStashLayout 180 (Words 99 'Meginord's Girdle')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Meginord's Girdle\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(40-50) to Strength\n+(30-45)% to Cold Resistance\n50% increased Flask Charges used\n100% increased Flask Charges gained\n",
+   "raw_1_0": "Meginord's Girdle\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(40-50) to Strength\n+(30-45)% to Cold Resistance\nGain 10 Glory per second during Life Flasks\n{range:0}Gain (5-30) Rage when a Life Flask Ends if you have at least 200 Strength\n50% increased Flask Charges used\n100% increased Flask Charges gained\n",
    "sources_1_0": [
     "1.0.0 patch notes line 454: Now grants 30-45% to Cold Resistance (previously +10-15%).",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Its level requirement 40 (line 453) and line 455 (MECH-C1's) are not changed here."
+    "Its level requirement 40 (line 453) and line 455 (MECH-C1's) are not changed here.",
+    "AUDIT66 A66-33 (1.0.0 line 455): 'Now grants Gain 10 Glory per second during Life Flasks, and Gain 5-30 Rage when a Life Flask Ends if you have at least 200 Strength.' Read by r10-mechc2's r10_mechc2.GLORY_DURING_LIFE_FLASK and conditions._named_event (FLASK_ENDS, ATTRIBUTE_AT_LEAST); the Rage at its low end 5 (range 0, the audit's headline). Existing items lack both (the note)."
    ]
   },
   {
@@ -1104,11 +1109,12 @@
     "game files build 26650308: UniqueStashLayout 181 (Words 1617 'Midnight Braid')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Midnight Braid\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(30-50) to maximum Mana\n+(10-15)% to all Elemental Resistances\n50% of Damage taken Recouped as Mana\n",
+   "raw_1_0": "Midnight Braid\nRawhide Belt\nImplicits: 2\n(20-30)% increased Life Recovery from Flasks\nHas (1-3) Charm Slot\n+(30-50) to maximum Mana\n+(10-15)% to all Elemental Resistances\n50% of Damage taken Recouped as Mana\nGain Arcane Surge on using a Mana Flask\n",
    "sources_1_0": [
     "1.0.0 patch notes line 460: Now grants +10-15% to all Elemental Resistances (previously +5-10).",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Its line 459 is MECH-C1's: not changed here."
+    "Its line 459 is MECH-C1's: not changed here.",
+    "AUDIT66 A66-33 (1.0.0 line 459): 'grants Gain Arcane Surge on using a Mana Flask'; its new base Linen Belt is ITEMS1's. Whether PoB parses it is UNVERIFIED (ModCache has no key for the line, which only shows no PoB unique carries it; ModParser has 'arcane surge' as a condition, 975 / 4278); no lane reads it yet (checked: git grep 'arcane surge on' on the MECH branches)."
    ]
   },
   {
@@ -1562,6 +1568,48 @@
     "1.0.0 patch notes line 344: Can once again be obtained. They now have 80-100% increased Evasion Rating, 15-25% increased Movement Speed, +10-15 to Dexterity, and +30-50% Lightning Resistance. (lines 344-345)",
     "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the named lines changed; replace from the 11 Dec game files.",
     "MECHAB1's FOR COV75: the Thunderous Impact lines are MECHAB1's wording (poe2db 1.0 preview); PoB 0.5 has no Thunderous Impact skill (MECHAB1 checked vendor Data/Skills), so the Grants Skill line parses to nothing (ModParser 2198-2205: grantedExtraSkill returns no mod without a gem id); its level 19 is MECHAB1's best judgment (no 1.0 level published). MECHAB1's mecha2.py models it. The 0.5 '+(3-5)% to Maximum Lightning Resistance' is dropped (the note's list of what 'they now have' leaves it out: UNVERIFIED). Under rules10 it is off context.GONE_UNIQUES (gone_uniques(): line 344 'Can once again be obtained')."
+   ]
+  },
+  {
+   "name": "Blackflame",
+   "base": "Amethyst Ring",
+   "type": "Ring",
+   "key": "Blackflame, Amethyst Ring",
+   "replaces": true,
+   "stale": [
+    "Withered you inflict also increases Fire Damage taken"
+   ],
+   "raw": "Blackflame\nAmethyst Ring\nVariant: Pre 0.5.0\nVariant: Current\nImplicits: 1\n{tags:chaos}+(7-13)% to Chaos Resistance\n{tags:mana}(15-30)% increased Mana Regeneration Rate\n{tags:fire}Ignite you inflict deals Chaos Damage instead of Fire Damage\n{variant:1}{tags:fire}50% increased Ignite Magnitude\n{variant:2}{tags:fire}(80-100)% increased Ignite Magnitude\n{variant:1}{tags:fire}50% increased Ignite Duration on Enemies\n{variant:2}{tags:fire}(60-75)% reduced Ignite Duration on Enemies\n{variant:2}{tags:fire,chaos}Withered you inflict also increases Fire Damage taken\n{variant:2}{tags:fire}Withered does not expire on Enemies Ignited by you\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 170 (Words 1326 'Blackflame')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Blackflame\nAmethyst Ring\nVariant: Pre 0.5.0\nVariant: Current\nImplicits: 1\n{tags:chaos}+(7-13)% to Chaos Resistance\n{tags:mana}(15-30)% increased Mana Regeneration Rate\n{tags:fire}Ignite you inflict deals Chaos Damage instead of Fire Damage\n{variant:1}{tags:fire}50% increased Ignite Magnitude\n{variant:2}{tags:fire}(80-100)% increased Ignite Magnitude\n{variant:1}{tags:fire}50% increased Ignite Duration on Enemies\n{variant:2}{tags:fire}(60-75)% reduced Ignite Duration on Enemies\n{variant:2}{tags:fire,chaos}Withered you inflict also increased Fire Hit Damage Taken\n{variant:2}{tags:fire}Withered does not expire on Enemies Ignited by you\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 381: Now has Withered you inflict also increased Fire Hit Damage Taken (previously all Fire Damage Taken).",
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the named lines changed; replace from the 11 Dec game files.",
+    "MECH147's note (8 Dec 23:07): its Withered model (master 1947a3c22) reads the 1.0 line; the ledger's uniques-batch8 entry matches both wordings (8ba946ff). The wording is the note's (PROVISIONAL)."
+   ]
+  },
+  {
+   "name": "Doedre's Tenure",
+   "base": "Stitched Gloves",
+   "type": "Gloves",
+   "key": "Doedre's Tenure, Stitched Gloves",
+   "replaces": true,
+   "stale": [
+    "(15-25)% reduced Cast Speed"
+   ],
+   "raw": "Rarity: UNIQUE\nDoedre's Tenure\nStitched Gloves\nEnergy Shield: 52\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Stitched Gloves\n{base:3}Runemastered Stitched Gloves\n{base:1}Stitched Gloves\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{variant:2}{range:0.5}+(20-30) to maximum Energy Shield\n100% increased Spell Damage\n{range:0.5}(15-25)% reduced Cast Speed\n{range:0.5}+(10-15) to Intelligence",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 87 (Words 91 'Doedre's Tenure')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nDoedre's Tenure\nStitched Gloves\nEnergy Shield: 52\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Stitched Gloves\n{base:3}Runemastered Stitched Gloves\n{base:1}Stitched Gloves\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{variant:2}{range:0.5}+(20-30) to maximum Energy Shield\n100% increased Spell Damage\nSpells have +0.1 second to Total Cast Time\n{range:0.5}+(10-15) to Intelligence",
+   "sources_1_0": [
+    "1.0.0 patch notes line 400: Now has Spells have +0.1 second to Total Cast Time (previously 15-25% reduced cast speed). Existing versions of these Gloves will not be affected.",
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the named lines changed; replace from the 11 Dec game files.",
+    "MECHBB2's note (8 Dec 21:48): its added-time mechanism (r10-mechb2 c75a0c8ed ITEM_USE_TIME) reads the line. The row is ITEMS1's (line 400); ITEMS1's 1.0 table on r10-items has no Doedre's Tenure (checked: git grep), so this is the one copy."
    ]
   }
  ]

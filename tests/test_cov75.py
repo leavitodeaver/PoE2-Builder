@@ -423,7 +423,8 @@ def test_the_bridge_marks_the_fox_idols_own_line_under_1_0_only():
     body = lua.split("function bridge.installFoxIdolOwnBonded()", 1)[1].split("\nend", 1)[0]
     assert "bridge.cov75Rules10()" in body and "not canUseBonded" in body and "os.getenv" not in body
     rules = lua.split("function bridge.cov75Rules10()", 1)[1].split(chr(10) + "end", 1)[0]  # (AUDIT67 A67-30: ITEMS1's flag first)
-    assert 'rawget(_G, "BRIDGE_RULES10")' in rules and 'os.getenv("POE2_RULES") ~= "0.5"' in rules
+    assert rules.index('rawget(_G, "rules10_on")') < rules.index('rawget(_G, "BRIDGE_RULES10")')  # (REL1's accessor first)
+    assert 'os.getenv("POE2_RULES") ~= "0.5"' in rules
     assert '"Fox Idol"' in body and '"to quality of all skills"' in body and 'augmentType = "IdolFoxOwn"' in body
     assert "bridge.installFoxIdolOwnBonded()  -- (COV75" in lua
 
@@ -546,3 +547,35 @@ def test_thunderstep_is_offered_again_under_1_0_only(monkeypatch):
     assert "Thunderstep" not in context.gone_uniques() and "Forbidden Gaze" in context.gone_uniques()
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "Thunderstep" in context.gone_uniques()
+
+
+# --- AUDIT66 A66-33's lines and MECH147's line 381 note (the manager 8 Dec 23:16): each reader's regex, copied -----------
+A66_33_READERS = {
+    "Meginord's Girdle": [r"^gain (\d+(?:\.\d+)?) glory per second during (?:any )?life flasks?(?: effect)?$",  # r10-mechc2 GLORY_DURING_LIFE_FLASK
+                          r"\bwhen an? (life |mana )?flask(?:'s effect)? ends\b",  # r10-mechc2 FLASK_ENDS
+                          r"\bif you have at least (\d+) (Strength|Dexterity|Intelligence)\b"],  # r10-mechc2 ATTRIBUTE_AT_LEAST
+    "Hinekora's Sight": [r"^Inevitable Attack Critical (?:Hits|Strikes)$"],  # r10-mechb3 INEVITABLE_ATTACK_CRITS
+    "Doedre's Tenure": [r"^(?:(Spells|Attacks|Skills) have )?\+(\d+(?:\.\d+)?) seconds? to (Total|Added) (Cast|Attack) Time$"],  # r10-mechb2 ITEM_USE_TIME
+    "Quatl's Molt": [r"^Grants Skill: Level (\d+) Serpent Bearer$"],
+    "Midnight Braid": [r"^Gain Arcane Surge on using a Mana Flask$"],
+    "Blackflame": [r"^Withered you inflict also increased Fire Hit Damage Taken$"],  # (MECH147 conditions.py:10021, line 381)
+}
+
+
+@pytest.mark.parametrize("name", sorted(A66_33_READERS))
+def test_a66_33s_lines_are_in_the_1_0_text_only(name, monkeypatch):
+    import re
+    lines10, lines05 = _resolved(_raws(monkeypatch, None)[name]), _resolved(_raws(monkeypatch, "0.5")[name])
+    for pattern in A66_33_READERS[name]:
+        assert any(re.search(pattern, line, re.I) for line in lines10), (name, pattern)
+        assert not any(re.search(pattern, line, re.I) for line in lines05), (name, pattern)
+
+
+def test_a66_33s_1_0_texts_drop_the_old_lines(monkeypatch):
+    import re
+    raws = _raws(monkeypatch, None)
+    assert "Future-Past" not in raws["Hinekora's Sight"]
+    assert "reduced Cast Speed" not in raws["Doedre's Tenure"]
+    assert "increases Fire Damage taken" not in raws["Blackflame"]
+    ledger = r"^Withered you inflict also increase[sd] Fire (?:Hit )?Damage taken(?: from Hits)?$"  # (uniques-batch8's match)
+    assert any(re.search(ledger, line, re.I) for line in _resolved(raws["Blackflame"]))

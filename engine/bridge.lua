@@ -3403,9 +3403,14 @@ end
 -- the Fox Idol's own Bonded line is marked off before PoB picks the lines. Which line is its own: the item holds a Fox
 -- Idol and the Idol line reads "to Quality of all Skills" (checked: runes.json, every augment's Bonded lines: only the
 -- Fox Idol's Body Armour row has "Quality of all Skills"). A bridge.* field, not a local (the 200-locals rule).
--- (COV75; AUDIT67 A67-30's ruling: one read of the rules) ITEMS1's BRIDGE_RULES10 flag, which Python sets before each call
--- (r10-items builder/pob/engine.py), once it is there; until the train merges it, the process's POE2_RULES as before.
+-- (COV75; AUDIT67 A67-30 and the manager's 21:11 ruling: THE one Lua accessor is REL1's global rules10_on(), r10-rel
+-- 443facbc8, which reads ITEMS1's BRIDGE_RULES10 flag first, else POE2_RULES.) A pass-through only: it calls rules10_on()
+-- once the train merges r10-rel; until then the same two reads in the same order. TRAIN170 may drop it for rules10_on().
 function bridge.cov75Rules10()
+	local accessor = rawget(_G, "rules10_on")
+	if accessor then
+		return accessor()
+	end
 	local flag = rawget(_G, "BRIDGE_RULES10")
 	if flag ~= nil then
 		return flag and true or false
