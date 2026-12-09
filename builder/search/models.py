@@ -30517,15 +30517,15 @@ ANCESTRAL_SPELL_MORE = 30  # AncestralBoostSpell: "30% more damage" (KeywordPopu
 # enemies: nothing on one boss.) Spirit Strikes "are now always created rather than requiring an enemy to target, and
 # now attack shortly after the player" (line 863). "Skills with a usage condition (such as a Glory requirement) can no
 # longer be used by the ancestral spirits" (line 866). So each boosted Strike adds ANCESTOR_COUNT x (1 - 50%) of its own
-# damage for the Ancestors that reach the boss: ANCESTOR_HITS_BOSS of the 2 (the headline 1: the note's "often allowing
-# you to hit the same target" gives no measure of "often", so the lower reading leads, AUDIT65 A65-34, LOW, a
-# game-decided share for the manager to ask THE USER about; rows 2 and 0). Counted as Damage MORE on the main Strike at the
-# boosted share (its hits and the ailments they carry: "as if they were you", MEDIUM-LOW). Slams keep their 30% more (the
+# damage for the Ancestors that reach the boss: ANCESTOR_HITS_BOSS of the 2 (the headline 2: the manager's
+# R101-55 ruling under THE USER's 8 Dec best-judgment rule, superseding AUDIT65 A65-34's lower headline: the 1.0 rework's
+# intent, "always created", "often allowing you to hit the same target"; RE-CHECK at 1.0 with gameplay; rows 1 and 0).
+# Counted as Damage MORE on the main Strike at the boosted share (its hits and the ailments they carry: "as if they were you", MEDIUM-LOW). Slams keep their 30% more (the
 # notes change Strikes only: UNVERIFIED for Slams). Channelled Strikes (line 865): the channel gate is not coded here;
 # a Channelling main reaches this branch only through its Strike type (UNVERIFIED: its spirits channel as long as you).
 ANCESTOR_COUNT = 2  # (1.0.0 line 864)
 ANCESTOR_LESS = 50.0  # (1.0.0 line 864: "deal 50% Less Damage")
-ANCESTOR_HITS_BOSS = 1.0  # (of ANCESTOR_COUNT; LOW, the lower reading: "often allowing you to hit the same target")
+ANCESTOR_HITS_BOSS = 2.0  # (of ANCESTOR_COUNT; the manager's R101-55 ruling, RE-CHECK at 1.0: both hit a boss in range)
 
 
 def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, main_types: set[str],
@@ -30666,11 +30666,11 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
             factor = 1 + share * ANCESTOR_HITS_BOSS * per
             if factor > 1:
                 mods.append(raw_mod("Damage", "MORE", 100 * (factor - 1), main.name))
-            rows = ", ".join(f"{k:g} reaching it x{1 + share * k * per:.3f}" for k in (2.0, 0.0))
+            rows = ", ".join(f"{k:g} reaching it x{1 + share * k * per:.3f}" for k in (1.0, 0.0))
             ancestors = ("; 1.0 (1.0.0 line 866): a skill with a usage condition is used by no Ancestor: x1.000"
                          if conditioned else
                          f"; 1.0 (1.0.0 line 864): each boosted Strike makes {ANCESTOR_COUNT} Ancestors hitting as you "
-                         f"at {ANCESTOR_LESS:g}% less, {ANCESTOR_HITS_BOSS:g} of them taken to reach the boss (LOW: "
+                         f"at {ANCESTOR_LESS:g}% less, {ANCESTOR_HITS_BOSS:g} of them taken to reach the boss (LOW, RE-CHECK at 1.0: "
                          f"\"often allowing you to hit the same target\"): x{factor:.3f} on the main; rows: {rows}")
             return mods, [{"label": label, "value": f"{share:.0%} of {main.name}'s uses boosted: x{factor:.3f}",
                            "basis": (f"{how}{ancestors}"
