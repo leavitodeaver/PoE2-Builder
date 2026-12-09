@@ -369,3 +369,13 @@ def test_ice_bite_buff_lasts_9_seconds_on_the_boss_in_1_0(monkeypatch):
     assert assumptions.ice_bite_10(_ChainBuild(groups, rows), main, rate=0.0)[0] == []
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.ice_bite_10(_ChainBuild(groups, rows), main, rate=0.1) == ([], [])
+
+
+def test_inferno_has_its_own_family_in_1_0(monkeypatch):
+    """1.0.0 line 1243 (AUDIT65 A65-96): Inferno no longer shares Eternal Flame's support category, so the search's
+    one-a-family check lets it beside Eternal Flame I / II; 0.5 keeps the shared family."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    gems = _ctx().gems
+    assert gems["Eternal Flame III"]["families"] == ["Inferno"] and gems["Eternal Flame I"]["families"] == ["EternalFlame"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert _ctx().gems["Eternal Flame III"]["families"] == ["EternalFlame"]

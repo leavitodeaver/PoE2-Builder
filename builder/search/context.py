@@ -159,8 +159,28 @@ GONE_GEMS_10: dict[str, str] = {
     "Catharsis": _GONE_10_DELETED.format(1205),
     "Volatility": _GONE_10_DELETED.format(1371),
 }
-# Deleted outright in 1.0 (no imported copy survives): GEM77 reads this for imported builds.
+# Deleted outright in 1.0 (no imported copy survives). One list (AUDIT65 A65-101, REL1 0aad82d8f): REL1's
+# renames10.deleted() where the branch has it (after r10-rel merges), else this file's two (the same names: lines 1205,
+# 1371; checked by A65-101: every "deleted ... logging in" line in 1.0.0.md is 555, 1205 or 1371).
 DELETED_GEMS_10 = frozenset(name for name, why in GONE_GEMS_10.items() if why.startswith("deleted"))
+try:  # (R10 GEM77: one list once REL1's renames10 is on the branch)
+    from builder import renames10 as _renames10
+
+    DELETED_GEMS_10 = frozenset(_renames10.deleted()) or DELETED_GEMS_10
+except ImportError:
+    pass
+
+# (R10 GEM77; AUDIT65 A65-96) 1.0.0 line 1243: "Eternal Flame III: Has been renamed to Inferno, and no longer shares the
+# same Support gem category as Eternal Flame" (poe2db's Eternal Flame I page, 1.0.0 row: the same). Under rules10.on()
+# its gem's families are its own, so the search's one-a-family check (gems.Gems.families) lets it sit beside Eternal
+# Flame I / II on one skill; PoB's calc gets the same (engine/bridge.lua: SupportIgniteDurationPlayerThree's gemFamily).
+OWN_FAMILY_10 = {"Eternal Flame III": ["Inferno"], "Inferno": ["Inferno"]}
+
+
+def _rules10_on() -> bool:
+    from builder import rules10
+
+    return rules10.on()
 
 
 def gone_gems() -> dict[str, str]:
@@ -475,6 +495,8 @@ class Context:
                 continue
             if (gem.get("levelRequirement") or 0) > self.level:
                 continue
+            if gem["name"] in OWN_FAMILY_10 and _rules10_on():  # (R10 GEM77: Inferno's own category, line 1243)
+                gem = {**gem, "families": list(OWN_FAMILY_10[gem["name"]])}
             gems.setdefault(gem["name"], gem)
         return gems
 
