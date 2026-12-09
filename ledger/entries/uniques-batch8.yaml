@@ -10,10 +10,15 @@
 - id: uniques-blackflame-withered-fire-taken
   title: Blackflame, Withered you inflict also increases Fire Damage taken (5% per Withered, the build's stacks)
   kind: pob_gap
-  match: '^Withered you inflict also increases Fire Damage taken$'
+  match: '^Withered you inflict also increase[sd] Fire (?:Hit )?Damage taken(?: from Hits)?$'
   replace: ['Enemies take 5% increased Elemental Damage from your Hits for each Withered you have inflicted on them']
   confidence: theory
   notes: >-
+    COV75 (R10; 1.0.0 line 381, Rebalanced Blackflame: "Now has Withered you inflict also increased Fire Hit Damage Taken
+    (previously all Fire Damage Taken)"): the match takes the 0.5 line and the 1.0 one ("Fire Hit Damage"; the exact
+    1.0 wording is UNVERIFIED: the note paraphrases it, poe2db shows the 0.5 card on 8 Dec, so "increases / increased"
+    and a trailing "from Hits" are taken too). The stand-in already counts Hits only ("from your Hits"), which IS the
+    1.0 rule: no change to what it adds. Recheck the wording against the 11 Dec Mods (UniqueWitherInflictedAlso*).
     The line is Mods UniqueWitherInflictedAlsoIncreasesFireDamageTaken1 (and the Loreweave copy
     UniqueLoreweaveBlackflameWitherAlsoIncreasesFireDamage1): stat 25332 wither_inflicted_also_does_fire, a flag (1),
     so each Withered's own effect applies to Fire as well as Chaos. KeywordPopups Withered: "Withered applies 5%

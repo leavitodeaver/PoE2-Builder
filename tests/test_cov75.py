@@ -56,3 +56,15 @@ def test_the_ledger_entry_feeds_the_1_0_line_to_its_model():
 
     entry = model_entry(NEB_10_LINE)
     assert entry is not None and entry.id == models.NEBULOCH_CHAOS_ENTRY
+
+
+# --- Blackflame (1.0.0 line 381) --------------------------------------------------------------------------------------
+@pytest.mark.parametrize("line", ["Withered you inflict also increases Fire Damage taken",  # (0.5)
+                                  "Withered you inflict also increases Fire Hit Damage taken",  # (1.0, provisional)
+                                  "Withered you inflict also increased Fire Hit Damage Taken"])
+def test_blackflames_line_is_read_in_both_wordings(line):
+    from builder.ledger import translate
+
+    entry, out = translate(line)
+    assert entry.id == "uniques-blackflame-withered-fire-taken"
+    assert out == ["Enemies take 5% increased Elemental Damage from your Hits for each Withered you have inflicted on them"]
