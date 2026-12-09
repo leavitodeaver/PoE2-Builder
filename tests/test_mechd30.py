@@ -128,3 +128,17 @@ def test_two_settles_agree_and_a_paying_amulet_lifts_the_cut_at_once(engine):
     assert back[0] == pytest.approx(first[0], rel=1e-6, abs=1e-6)
     if old is not None:
         build.call("equip", slot="Amulet", raw=old, fields=[])
+
+
+def test_the_charm_path_reads_the_empowered_threshold_too(monkeypatch):
+    """(AUDIT66 A66-64, an OVERCOUNT) flasks.Charges.from_bridge hands boss_stuns the same (N, q) Empowered threshold as
+    the Assumptions' stun reader, so "when you become Stunned" charms read the cut Light Stun rate."""
+    from builder.search import flasks, recovery
+
+    seen = []
+    monkeypatch.setattr(recovery, "boss_stuns", lambda hit: (seen.append(dict(hit)), (0.0, "test"))[1])
+    data = {"enemySkillTime": 2.0, "stunThreshold": 100.0}
+    flasks.Charges.from_bridge(data, empowered=(50.0, 0.25))
+    assert seen and seen[-1]["_empowered_threshold"] == (50.0, 0.25)
+    flasks.Charges.from_bridge(data, empowered=(50.0, 0.0))  # (no Empowered uses: nothing)
+    assert "_empowered_threshold" not in seen[-1]

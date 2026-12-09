@@ -16885,6 +16885,8 @@ class Assumptions:
             emp_uses, _ = self.empowered_uses(stats, None)
             emp_share = min(1.0, emp_uses / number(hit.get("Speed"))) * main_time_share(self.build, None, hits=False)
             emp_read = {"_empowered_threshold": (emp_inc, emp_share)}
+        build.empowered_threshold_share = emp_read["_empowered_threshold"][1] if emp_read else 0.0  # (MECHD30, A66-64:
+        # the same q for the charm path, flasks.Charges.of)
         stunned, stunned_how = recovery.boss_stuns({**hit, **emp_read, "_texts": list(texts)} if texts else hit)
         # (MECHC16, A28-1) the net Life refilled a second between the boss's hits: the build's other Life recovery less
         # its Life costs and its own damage over time on Life (TotalBuildDegen at the Life share, LOW)

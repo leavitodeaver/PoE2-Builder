@@ -246,10 +246,17 @@ class Charges:
             cached = getattr(build, "_build_texts", None)  # (state.Build's per-commit cache of the same lines)
             texts = cached() if callable(cached) else [line["text"] for line in build.call("sourceLines")["lines"]]
         kills, stops = bosses.kill_stats(boss).get(bosses.KILLS_STAT) or 0.0, deflect_stops(texts or [])
-        from builder.search.recovery import LIGHT_IMMUNE_RECENT  # (MECHD22)
+        from builder.search.recovery import EMPOWERED_THRESHOLD, LIGHT_IMMUNE_RECENT  # (MECHD22)
 
         immune = any(LIGHT_IMMUNE_RECENT.match(str(t).strip()) for t in texts or ())
-        gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune)
+        # (MECHD30; AUDIT66 A66-64, an OVERCOUNT of the charms' "when you become Stunned"): "N% increased Stun Threshold
+        # during Empowered Attacks" reaches the charm path too, at the share of the fight in Empowered attacks the
+        # Assumptions' stun reader worked out (build.empowered_threshold_share: the same q, a pass behind here; 0 before
+        # the first pass, said)
+        emp_inc = sum(float(m.group(1)) for t in texts or () if (m := EMPOWERED_THRESHOLD.match(str(t).strip())))
+        emp_share = float(getattr(build, "empowered_threshold_share", 0.0) or 0.0) if emp_inc > 0 else 0.0
+        gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune,
+                               empowered=(emp_inc, emp_share))
         if OWN_OFF:  # (MECHC88: OWN_OFF's note) each switched-on charm's own trigger, read with its effect down
             gain = own_off_readings(build, gain, data, kills, boss, stops)
         if (curses_on_you := getattr(build, "self_curses", None)) and _curse_num(curses_on_you[0]) > 0:
@@ -354,7 +361,8 @@ class Charges:
 
     @classmethod
     def from_bridge(cls, data: dict, add_kills: float = 0.0, boss: str | None = None,
-                    deflect_stops: tuple = (), light_immune: bool = False) -> Charges:
+                    deflect_stops: tuple = (), light_immune: bool = False,
+                    empowered: tuple[float, float] = (0.0, 0.0)) -> Charges:
         every = float(data.get("enemySkillTime") or 0.0)
         # (red-flash hits land whatever the evade and block: builder/search/boss_hits.py, MECHC5). `boss`: the request's
         # (MECHC13, an over- or undercount for a named boss: before, the shares and the per-type weights in taken_per_hit
@@ -374,6 +382,8 @@ class Charges:
             hit["_deflect_stops"] = tuple(deflect_stops)
         if light_immune:  # (MECHD22: recovery.LIGHT_IMMUNE_RECENT, the charms' "when you become Stunned")
             hit["_light_immune_recent"] = True
+        if empowered[0] > 0 and empowered[1] > 0:  # (MECHD30, A66-64: recovery.EMPOWERED_THRESHOLD, (N, q))
+            hit["_empowered_threshold"] = (float(empowered[0]), float(empowered[1]))
         stuns, stuns_how = boss_stuns(hit) if every > 0 else (0.0, "no boss hit lands")
         own_avoid = data.get("stunAvoidNoCharm") if CHARM_OWN_STUNS else None
         charm_stuns = (boss_stuns({**hit, "StunAvoidChance": float(own_avoid)})
