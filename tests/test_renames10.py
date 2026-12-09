@@ -70,3 +70,12 @@ def test_a65_7_behaviour_changed_renames_are_not_merged_for_behaviour_tables():
     assert all(row.get("why") for row in rows if row.get("behaviour"))
     assert {r["old"] for r in rows if r.get("behaviour") == "changed"} >= {
         "Galvanic Shards", "Shockburst Rounds", "Ambush", "Blind I", "Blind II", "Thrill of the Kill", "Inhibitor"}
+
+
+def test_a65_100_inferno_left_eternal_flames_category():
+    """AUDIT65 A65-100's NIT (1.0.0 line 1243): Eternal Flame III -> Inferno also leaves Eternal Flame's support category:
+    flagged for legality tables, still merged for models (its behaviour is unchanged)."""
+    row = renames10.category_changed("Inferno Support")
+    assert row and row["line"] == 1243 and renames10.category_changed("Eternal Flame III") is row
+    assert renames10.category_changed("Eternal Flame I") is None and renames10.category_changed("Overcharge") is None
+    assert renames10.same("Inferno", "Eternal Flame III") and renames10.behaviour_changed("Inferno") is None

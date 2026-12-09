@@ -11,6 +11,8 @@ same() / names() are for tables keyed by what a gem DOES, so a rename the table 
 pair, Ambush, Blind I / II, Thrill of the Kill, the reworked uniques, ...; AUDIT65 A65-7) is NOT merged: a behaviour table
 must not carry a 0.5 model to such a row, the owning lane re-models it from the 1.0 line. Gem identity (imports, offers,
 exclusion lists) passes behaviour=False. new_name() / old_name() / current() are always identity.
+A rename flagged `category: changed` (Eternal Flame III -> Inferno, line 1243) left its old support category: a
+legality table (one support per category, exclusion lists) asks category_changed() and never merges across it.
 """
 from __future__ import annotations
 
@@ -87,6 +89,14 @@ def behaviour_changed(name: str) -> dict | None:
     if key not in _changed():
         return None
     return next(row for row in entries() if key in (_key(row["old"]), _key(row["new"])))
+
+
+def category_changed(name: str) -> dict | None:
+    """The rename row if `name` (either side) is a rename flagged category: changed (its support category / family moved
+    with the name), else None."""
+    key = _key(name)
+    return next((row for row in entries() if row.get("category") == "changed"
+                 and key in (_key(row["old"]), _key(row["new"]))), None)
 
 
 def names(name: str, behaviour: bool = True) -> set[str]:

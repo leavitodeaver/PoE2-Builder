@@ -15,6 +15,9 @@
 #   behaviour=False. "numbers" = the same mechanic with new numbers (they come from the 1.0 data) or a stat added beside
 #   the 0.5 one: merged, the owner rechecks any hard-coded number. No flag = a name change only (also Eternal Flame III:
 #   only its support category changes, line 1243; and the four unique_preview rows, never in a 0.5 game).
+# category: changed (AUDIT65 A65-100's NIT) = the gem's support category / family changed with the name: a legality table
+#   (one support per category, exclusion lists) must not carry the old name's category to the new one
+#   (renames10.category_changed()); its model is unchanged, so same() / names() still merge it.
 renames:
   # Skills (gems)
   - {old: Mirage Archer, new: Projected Mirage, kind: skill, behaviour: numbers, why: "20% increased Reservation Efficiency (was 40%)", line: 1062, also: [680]}
@@ -37,7 +40,7 @@ renames:
   - {old: Empowered Sparks I, new: Charged Sparks, kind: support, behaviour: changed, why: "triggers on the next 3 Spell casts (was Empowered Attacks); no Cold Infusion", line: 1236}
   - {old: Empowered Sparks II, new: Polar Sparks, kind: support, behaviour: changed, why: "reworked: triggers on the next 3 Spell casts", line: 1237,
      note: "not in PoB's 0.5 gems.json: the tool adds it by hand (builder/data/tool_gems.json)"}
-  - {old: Eternal Flame III, new: Inferno, kind: support, line: 1243}
+  - {old: Eternal Flame III, new: Inferno, kind: support, category: changed, why: "no longer shares the same Support gem category as Eternal Flame (I / II), so it may sit beside them on one skill", line: 1243}
   - {old: Fresh Clip I, new: Fresh Clip, kind: support, behaviour: numbers, why: "8 s window (was 6)", line: 1255}
   - {old: Fresh Clip II, new: Rapid Clip, kind: support, behaviour: numbers, why: "2% per bolt in 4 s (was 1% in 8 s)", line: 1256}
   - {old: Inhibitor, new: Charge Inhibitor, kind: support, behaviour: changed, why: "reworked: any skill, more damage while you have a Charge, prevents consuming Charges", line: 1277}
