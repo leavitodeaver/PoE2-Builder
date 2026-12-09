@@ -19,7 +19,8 @@ def _context(**request) -> Context:
     return Context(make_payload(BuildRequest(**request)))
 
 
-def test_preview_is_off_by_default_and_changes_nothing():
+def test_preview_is_off_by_default_and_changes_nothing(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # the preview switch acts on 0.5.5's rules (under 1.0 rules they're released)
     assert BuildRequest().preview_1_0 is False
     ctx = _context(main_skill="Boneshatter")
     assert not preview.names() & set(ctx.gems) and not preview.names() & set(ctx.all_gems)
@@ -27,7 +28,8 @@ def test_preview_is_off_by_default_and_changes_nothing():
     assert rules().patch == "0.5.5"
 
 
-def test_preview_on_offers_the_gems_and_weapons_then_off_puts_them_back():
+def test_preview_on_offers_the_gems_and_weapons_then_off_puts_them_back(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # the preview switch acts on 0.5.5's rules (under 1.0 rules they're released)
     ctx = _context(main_skill="Charged Slash", preview_1_0=True)
     assert {"Charged Slash", "Viper Strike", "Elemental Penetration"} <= set(ctx.gems)
     assert ctx.gems["Charged Slash"]["preview"] is True and ctx.gems["Charged Slash"]["weaponTypes"] == [

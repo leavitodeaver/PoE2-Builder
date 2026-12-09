@@ -22,6 +22,8 @@ ASTERISK = "*1.0 preview, subject to change"
 # Weapon classes 1.0 brings (RESEARCH53 R53-1 A / G, GGG's 7 Nov press release: the Shadow's daggers and the Duelist's
 # swords; PoB already holds their bases, builder/data/game_rules.yaml keeps them 'unreleased' for 0.5.5). Traps (a new
 # two-handed weapon) wait for their skills: PoB has the TrapTool bases but no weapon type for them.
+# (R10 REL1) These two tables act only under POE2_RULES=0.5 (0.5.5's rules + the preview switch): under the 1.0 rules
+# (builder/rules10.py, the default) game_rules.yaml's rules_1_0 block releases Dagger, both Swords and Trap itself.
 PREVIEW_WEAPON_CLASSES = frozenset({"Dagger", "One Hand Sword", "Two Hand Sword"})
 # Off hands beside them: taken as One Hand Mace's today (shield, focus, sceptre, the same class dual wielded), LOW: 1.0's
 # rules for daggers and swords are unpublished (Duplicity's "a dagger with a parrying shield, or dual daggers" agrees

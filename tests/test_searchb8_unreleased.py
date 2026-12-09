@@ -20,7 +20,8 @@ def _held(preview: bool) -> tuple[set[str], set[str], set[str]]:
     return hands & unreleased, items & unreleased, set(rules().unreleased)
 
 
-def test_the_unreleased_weapon_classes_stay_out_and_the_preview_brings_back_1_0s():
+def test_the_unreleased_weapon_classes_stay_out_and_the_preview_brings_back_1_0s(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # 0.5.5's table and its preview switch (1.0's: the test below)
     gem = Context(make_payload(BuildRequest(main_skill=SKILL))).gems[SKILL]
     assert {"Claw", "Dagger", "Flail", "One Hand Axe", "Two Hand Axe", "One Hand Sword", "Two Hand Sword"} \
         <= set(gem["weaponTypes"])
@@ -34,3 +35,13 @@ def test_the_unreleased_weapon_classes_stay_out_and_the_preview_brings_back_1_0s
     finally:
         _held(False)  # (a request without the switch puts the 0.5 rules back)
     assert not rules().weapon_in_game("Dagger")
+
+
+def test_under_1_0_rules_daggers_and_swords_are_held_and_claws_axes_flails_never(monkeypatch):
+    """R10 REL1 (1.0.0 lines 52, 53, 83): with the 1.0 rules (the default) and no preview switch, the open search holds
+    1.0's classes; Claws, Axes and Flails stay out (the manager's ruling: no 1.0 note releases them)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    hands, items, unreleased = _held(False)
+    assert unreleased == {"Claw", "Flail", "One Hand Axe", "Two Hand Axe"}
+    assert hands and hands <= set(PREVIEW_WEAPON_CLASSES)  # held: only the 1.0 classes of the 7
+    assert not hands & unreleased and not items & unreleased

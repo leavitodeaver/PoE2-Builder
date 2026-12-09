@@ -140,3 +140,26 @@ unique_only_bases:
   tags: [demigods]
   confidence: high
   sources: ["PoB2 data: Data/Bases/*.lua (tags demigods, not_for_sale)"]
+
+rules_1_0:
+  # (R10 REL1, 8 Dec 2026) Under the 1.0 rules (builder/rules10.py on(), the default; POE2_RULES=0.5 keeps 0.5.5's table
+  # above) these weapon classes are in the game: rules.rules() moves them from 'unreleased' to 'released'.
+  patch: "1.0.0"
+  released: [Dagger, One Hand Sword, Two Hand Sword, Trap]
+  # Trap: the new two-handed weapon (1.0.0 line 84 "Added over 20 Trap base item types"). The game's item class is Id
+  # 'TrapTool', Name 'Traps' (ItemClasses, build 26650308); PoB 0.5 has no trap base, so PoB 1.0's type name is UNVERIFIED:
+  # 'Trap' is the guess (PoB names its types in the singular); recheck on the 1.0 bases.json (11 Dec).
+  stays_unreleased: [Claw, Flail, One Hand Axe, Two Hand Axe]
+  sources:
+    - "1.0.0 line 52 'Added over 20 One Hand Sword base item types', 53 '... Two Hand Sword ...', 83 '... Dagger ...', 84 '... Trap ...'; 1577 'Added Swords, Daggers and Traps as reward options for the Corrupted Precursor Beacon'"
+    - "the manager's ruling (REL1 brief, 8 Dec 2026), under THE USER's league-obtainable rule (24 Nov card: 'Not yet: exclude'): Claws, Axes and Flails STAY OUT: the notes never release them (checked: grep -n -i -E '\b(claw|axe|flail)s?\b' over 1.0.0.md: 0 hits); recheck on the 1.0 data / trade after 11 Dec"
+  confidence: high
+  off_hand:
+    # Beside the newly released one-handers: as One Hand Mace's (shield, focus, sceptre, the same class dual wielded).
+    # LOW: the notes publish no off-hand rule for daggers or swords (checked: grep 'dual wield|off.hand' over 1.0.0.md:
+    # lines 573-574 / 595 / 1676 are about dual-wield attack speed and alternation only); the same LOW reading as
+    # builder/preview PREVIEW_OFF_HANDS (RESEARCH53 R53-1 C). Trap and Two Hand Sword are two-handed: no off hand.
+    by_main_hand:
+      Dagger: [Shield, Focus, Sceptre, Dagger]
+      One Hand Sword: [Shield, Focus, Sceptre, One Hand Sword]
+    confidence: low

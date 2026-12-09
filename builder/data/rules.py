@@ -59,8 +59,29 @@ def set_preview(on: bool) -> None:
 
 
 def rules(path: Path = RULES_FILE) -> GameRules:
-    """The patch's rules; with the 1.0 preview switch on, the 1.0 weapon classes (builder/preview) are released."""
+    """The patch's rules. Under the 1.0 rules (builder/rules10.py, the default) game_rules.yaml's rules_1_0 block releases
+    Dagger, both Swords and Trap (R10 REL1); under POE2_RULES=0.5, 0.5.5's table, where the 1.0 preview switch releases
+    the 1.0 weapon classes (builder/preview)."""
+    from builder import rules10
+
+    if rules10.on():
+        return _rules_1_0(path)
     return _preview_rules(path) if _preview else _load(path)
+
+
+@cache
+def _rules_1_0(path: Path) -> GameRules:
+    """0.5.5's table with rules_1_0's classes released and their off hands (1.0.0 lines 52, 53, 83, 84; R10 REL1)."""
+    from dataclasses import replace
+
+    block = yaml.safe_load(path.read_text(encoding="utf-8"))["rules_1_0"]
+    base = _load(path)
+    released = frozenset(block["released"])
+    off_hand = dict(base.off_hand)
+    for main, offs in block["off_hand"]["by_main_hand"].items():
+        off_hand.setdefault(main, tuple(offs))
+    return replace(base, patch=str(block["patch"]), released=base.released | released,
+                   unreleased=base.unreleased - released, off_hand=off_hand)
 
 
 @cache
