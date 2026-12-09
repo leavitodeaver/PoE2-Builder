@@ -559,8 +559,10 @@
     leave together, and KeywordPopups 74 (Projectile): "When a group of multiple Projectiles is fired from the same source
     at the same time, only one Projectile in the group can hit each target unless otherwise specified": one hits the
     boss, PoB's count (no model of ours multiplies Molten Blast by its projectiles: it is in neither SHOTGUN_SKILLS nor
-    SEQUENCE_SKILLS). UNVERIFIED: whether the two hands' projectiles count as one group (if both hit, an UNDERCOUNT up to
-    x2: a research question). None of the three has a Mod or passive carrier (checked: Mods, PassiveSkills); PoB reads
+    SEQUENCE_SKILLS). Settled by RESEARCH101 R101-81 (MEDIUM-HIGH, research/maim-slowed-molten-blast-dual-wield-r101.md;
+    the keyword above and GGG forum report 3626000): the two hands' projectiles are one group, one main hit an attack,
+    x0.85 its hit rate (15% less attack speed): PoB's own number. COV78's models.molten_blast_dual_note shows the rows
+    (both exploding on the boss x2, an OVER ceiling; the second explosion's shrapnel) and the play line. None of the three has a Mod or passive carrier (checked: Mods, PassiveSkills); PoB reads
     none of them (grep outside Data/Skills: no hit).
   sources: ["data/game-26650308/tables/KeywordPopups.json (Projectile, 74)", "builder/search/conditions.py (SKILL_RANGE_OVERRIDE)",
             "ledger/entries/items-cov49.yaml"]

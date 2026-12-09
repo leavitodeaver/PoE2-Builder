@@ -9594,6 +9594,9 @@ class Assumptions:
                 [e["text"] for e in source_lines], kb_stats)
             hand_mods, hand_notes = hand_mods + kb_mods, hand_notes + kb_notes
             hit_cut(build, kb_mods, main.name)
+        if main is not None and main.name == models.MOLTEN_BLAST:  # (COV78, R101-81: its dual-wield rows; PoB's headline)
+            dual = bool(build.call("stats", fields=["Flag:Condition:DualWielding"]).get("Flag:Condition:DualWielding"))
+            hand_notes = hand_notes + models.molten_blast_dual_note(main, dual)
         if main is not None:  # (MECHB54: the user's check, POE2T4834: a main skill whose damage is another skill's)
             gem_name = next((g["name"] for g in (group or {}).get("gems") or [] if not g.get("support")), main.name)
             main_gem = build.ctx.gems.get(main.name) or build.ctx.gems.get(gem_name) or {}

@@ -47036,6 +47036,33 @@ def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float
         "play": "Walk back into reach after knockbacks (or roll toward the boss when you dodge)."}]
 
 
+# Molten Blast while dual wielding (COV78; RESEARCH101 R101-81, MEDIUM-HIGH, research/maim-slowed-molten-blast-dual-
+# wield-r101.md): "While Dual Wielding, fires twice as many Projectiles with 15% less attack speed". The doubled
+# projectiles leave together from you, one group (KeywordPopups Projectile: "only one Projectile in the group can hit
+# each target unless otherwise specified"; GGG forum report 3626000: "the target only takes the damage of one"), so the
+# boss takes ONE main explosion an attack at 15% less attack speed: x0.85 on its main hit rate. That is PoB's own number
+# (it maps active_skill_attack_speed_+%_final_while_dual_wielding, SkillStatMap 2063, and not the doubled count: one
+# projectile, one hit), so the headline moves nothing. Rows (said, not counted): both projectiles exploding on the boss as
+# separate hits, x2 (an OVER ceiling: the keyword and the forum report contradict it); the second explosion's 8-shrapnel
+# group hitting the boss like the first's (it explodes beyond the boss, its cone pointing away from you: rarely).
+MOLTEN_BLAST = "Molten Blast"
+MOLTEN_DUAL_ENTRY = "gem67-blood-explosion-area-molten-blast"
+
+
+def molten_blast_dual_note(main: Skill | None, dual: bool) -> list[dict]:
+    """(COV78, R101-81) The dual-wield row for a Molten Blast main skill (see above); [] otherwise."""
+    if main is None or main.name != MOLTEN_BLAST or not dual:
+        return []
+    return [{"label": "Molten Blast: twice the projectiles while dual wielding*", "value": "one hit an attack (PoB's)",
+             "confidence": "MEDIUM-HIGH", "entry": MOLTEN_DUAL_ENTRY,
+             "basis": ("the doubled projectiles are one group, so only one hits the boss (KeywordPopups Projectile; "
+                       "RESEARCH101 R101-81): x0.85 its main hit rate (15% less attack speed, PoB's). Rows: both "
+                       "explode on the boss x2 (OVER, contradicted); the second explosion's shrapnel also hits it (rare: "
+                       "it explodes beyond the boss)"),
+             "play": "Dual wielding buys Molten Blast coverage, not single-target damage: against the boss one weapon "
+                     "set without it attacks 15% faster for the same hits."}]
+
+
 
 # A Warcry's Power only from enemies inside its area (MECHB51; plans/kw-monster-power.md, a possible OVERCOUNT). KeywordPopups
 # Warcry: Warcries "count enemy Power within their area"; PoB's Boss config adds WarcryPower 20 with no range check

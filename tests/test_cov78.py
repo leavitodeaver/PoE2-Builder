@@ -99,3 +99,10 @@ def test_parry_retaliation_adds_the_sweep_per_successful_parry():
     assert abs(dps - 200.0) < 1e-9 and notes[0]["entry"] == models.PARRY_RETALIATION_ENTRY
     assert models.parry_retaliation(0.0, 1000.0) == (0.0, [])
     assert abs(models.parry_retaliation(0.2, 1000.0, 50.0)[0] - 100.0) < 1e-9
+
+
+def test_molten_blast_dual_wield_is_a_row_only():
+    blast = Skill(models.MOLTEN_BLAST, 1, attack=True)
+    notes = models.molten_blast_dual_note(blast, True)
+    assert notes[0]["entry"] == models.MOLTEN_DUAL_ENTRY and "x2" in notes[0]["basis"]
+    assert models.molten_blast_dual_note(blast, False) == [] and models.molten_blast_dual_note(None, True) == []
