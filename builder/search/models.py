@@ -3530,9 +3530,15 @@ GRANTED_RANGE = re.compile(r"^(?:\{range:([\d.]+)\})?(?:\{[^}]*\})*Grants Skill:
 def granted_level(m: re.Match) -> tuple[int, int, int, str]:
     """(level, low, high, skill) for a GRANTED_RANGE match: the level PoB loads 'Grants Skill: Level (low-high)' at, the
     line's {range:} or else the middle roll (defaultItemAffixQuality 0.5), rounded half up (Mjolner's (1-20)
-    Thundergod's Wrath at 11)."""
+    Thundergod's Wrath at 11).
+    (BUILDTEST1, 9 Dec) The LAST {range:} among the line's tags, wherever it sits: PoB reads every {tag} in order and a
+    later {range:} overwrites an earlier one (Item.lua 982-997). A base-variant copy's text (base_variants, PoB's own
+    export) carries `{variant:2}{range:0.5}Grants Skill`, where group(1) (a {range:} FIRST) misses it: bt01's Runeforged
+    The Covenant loaded Life Remnants at 11 while its note said 18."""
     low, high = int(m.group(2)), int(m.group(3))
-    return int(low + (high - low) * float(m.group(1) or 0.5) + 0.5), low, high, m.group(4)
+    tags = m.group(0)[:m.group(0).index("Grants Skill:")]
+    ranges = re.findall(r"\{range:([\d.]+)\}", tags)
+    return int(low + (high - low) * float(ranges[-1] if ranges else 0.5) + 0.5), low, high, m.group(4)
 
 
 def granted_level_notes(items: list[tuple]) -> list[dict]:

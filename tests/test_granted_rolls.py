@@ -179,3 +179,23 @@ def test_the_auspex_unpriced_assumes_the_level_20_roll():
     assert "roll up to level 20" in note["basis"] and "fixed Level 15" in note["basis"] and "RE-CHECK" in note["basis"]
     shop = granted_roll_note(raw, None, unpriced[0].describe()["granted_level"])
     assert shop.startswith("* The build assumes Mist Raven at level 20 of 1-20: the level-20 roll")
+
+
+def test_a_range_after_other_tags_is_the_one_pob_keeps(data) -> None:
+    """BUILDTEST1 (bt01, 9 Dec): a base-variant copy's text (PoB's export) carries `{variant:2}{range:0.5}Grants Skill`.
+    with_level used to put its {range:} in front and leave the 0.5, which PoB (the LAST {range:} wins, Item.lua 982-997)
+    loaded: Runeforged The Covenant's Life Remnants at 11, while the note read the front tag and said 18."""
+    from builder.search import base_variants
+    line = "{variant:2}{range:0.5}Grants Skill: Level (1-20) Life Remnants"
+    assert models.granted_level(next(models.GRANTED_RANGE.finditer(line)))[0] == 11  # PoB's reading of it
+    set_18 = granted_rolls.with_level(line, 18)
+    assert set_18.count("{range:") == 1 and "{variant:2}" in set_18
+    assert models.granted_level(next(models.GRANTED_RANGE.finditer(set_18)))[0] == 18
+    covenant = next(u for u in data.uniques if u["name"] == "The Covenant")
+    copies = base_variants.offered_copies(covenant, {b["name"] for b in data.bases})
+    assert copies, "The Covenant's Runeforged / Runemastered copies"
+    for copy in copies:
+        raw = granted_rolls.with_level(copy["raw"], 18)
+        line = next(x for x in raw.splitlines() if "Life Remnants" in x)
+        assert line.count("{range:") == 1, line
+        assert [n["value"] for n in models.granted_level_notes([("The Covenant", raw, "endgame")])] == [18]

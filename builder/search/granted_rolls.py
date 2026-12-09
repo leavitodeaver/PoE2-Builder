@@ -93,9 +93,11 @@ def with_level(raw: str, level: int) -> str:
             return m.group(0)
         rank = (min(max(level, low), high) - low) / (high - low)
         line = m.group(0)
-        if m.group(1) is not None:
-            line = line.replace(f"{{range:{m.group(1)}}}", "", 1)
-        return f"{{range:{rank:.4f}}}{line}"
+        at_text = line.index("Grants Skill:")
+        # Every {range:} among the tags goes, not only a leading one: PoB keeps the LAST (models.granted_level), and a
+        # base-variant copy's `{variant:2}{range:0.5}` kept the middle roll under ours (BUILDTEST1, bt01's The Covenant)
+        tags = re.sub(r"\{range:[\d.]+\}", "", line[:at_text])
+        return f"{{range:{rank:.4f}}}{tags}{line[at_text:]}"
     return models.GRANTED_RANGE.sub(at, raw)
 
 
