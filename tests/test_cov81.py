@@ -92,3 +92,37 @@ def test_tecrod_mods_go_on_the_supported_group(monkeypatch):
                    [{"name": copy[0], "group": 3, "supportStats": {m.LAST_GASP_STAT: 4000.0}}])
     assert cov81.tecrod_undying_mods(plain) == ([], [])
     assert cov81.tecrod_undying_mods(_Build({}, [])) == ([], [])
+
+
+class _InnBuild:
+    def __init__(self, shocked):
+        self.ailment_uptimes = {"Shocked": shocked} if shocked is not None else {}
+
+    def groups(self):
+        return [{"index": 1, "enabled": True, "gems": [{"name": "Spark"}, {"name": "Innervate"}]}]
+
+
+def test_innervate_0_5_from_killing_shocked_adds(monkeypatch):
+    """0.5: the buff on killing a Shocked add: up 1 - e^(-K x s x T); PoB's box gain taken back; a lone boss or an
+    unread Shocked share: 0; under 1.0 nothing (GEM77's innervate_10 reads it)."""
+    import math
+
+    from builder.search import bosses, cov81
+    from builder.search.models import Skill
+
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    main = Skill("Spark", group=1)
+    skills = [{"name": "Spark", "group": 1, "supportStats": {cov81.INNERVATE_GAIN_STAT: 25,
+                                                             cov81.INNERVATE_SECONDS_STAT: 5000}}]
+    stats = {bosses.KILLS_STAT: 0.1}
+    mods, notes = cov81.innervate_05_mods(_InnBuild(0.5), skills, main, stats)
+    up = 1 - math.exp(-0.1 * 0.5 * 5)
+    assert mods[0]["value"] == -25 and mods[0]["condition"] == "KilledShockedLast3Seconds"
+    assert mods[1]["value"] == pytest.approx(25 * up, rel=1e-3) and "Shocked" in notes[0]["basis"]
+    lone = cov81.innervate_05_mods(_InnBuild(0.5), skills, main, {bosses.KILLS_STAT: 0.0})
+    assert len(lone[0]) == 1 and "no adds die" in lone[1][0]["basis"]
+    assert len(cov81.innervate_05_mods(_InnBuild(None), skills, main, stats)[0]) == 1
+    side = cov81.innervate_05_mods(_InnBuild(0.5), skills, Skill("Arc", group=2), stats)
+    assert len(side[0]) == 1 and "side group" in side[1][0]["basis"]
+    monkeypatch.delenv("POE2_RULES")
+    assert cov81.innervate_05_mods(_InnBuild(0.5), skills, main, stats) == ([], [])

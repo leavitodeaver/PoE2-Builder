@@ -92,3 +92,68 @@ def tecrod_undying_mods(build) -> tuple[list[dict], list[dict]]:
             "confidence": "MEDIUM-LOW",
             "play": "Tecrod's Revenge: the boost comes only while a minion fights on at 0 Life; no boss kills of it: none"})
     return mods, notes
+
+
+# Innervate under the 0.5 rules (COV81; coverage template support_innervate_buff_grant_%_added_lightning_attack_damage,
+# 8.0: "PoB counts it only under ... conditionKilledShockedLast3Seconds ... which the optimizer never ticks"). Under 1.0
+# (rules10.on()) GEM77's assumptions.innervate_10 reads it (1.0.0 line 1278: on Shocking / Electrocuting); this is the
+# 0.5 side (POE2_RULES=0.5, imported 0.5 builds). The game (26650308, gem_stat_descriptions.csd): "Gain {0}% of Damage as
+# Lightning Damage for {1} seconds on killing a Shocked enemy with Supported Skills" (25, 5000 ms: SupportInnervatePlayer's
+# constant stats; PoB sup_dex.lua puts DamageGainAsLightning BASE behind Condition:KilledShockedLast3Seconds, which only
+# its config box sets). (checked: Stats.json / every 26650308 stat-set table for innervate ids: the support's own set
+# alone; second source: 1.0.0 line 1278 "instead of when killing a shocked enemy", and 1.0.0's "Updated the descriptions
+# of Innervate ... to clarify that they require Killing Blows".) The boss dies once, at the end, so only the preset's adds
+# feed it (bosses.kill_stats' AddKillsPerSecond, merged into the stats; counted as the build's kills, the main skill's
+# killing blows: Innervate in the main skill's group; a side group's killing blows not read, said), each Shocked when it
+# dies at the boss's Shocked share (build.ailment_uptimes, as COV76-V6 reads Frozen for Frozen Spite's adds: LOW); the
+# buff then lasts 5 s (x the main skill's Skill Effect Duration, PoB's DurationMod): up u = 1 - e^(-K x s x T) (Poisson,
+# as GEM77's 1.0 reading). PoB's box gain is taken back and gain x u added (GEM77's form). A lone boss: 0, said.
+INNERVATE = "Innervate"
+INNERVATE_GAIN_STAT = "support_innervate_buff_grant_%_added_lightning_attack_damage"
+INNERVATE_SECONDS_STAT = "support_innervate_buff_base_duration_ms"
+INNERVATE_05_TAG = "COV81Innervate05"
+
+
+def innervate_05_uptime(kills: float, shocked: float, seconds: float) -> float:
+    """The buff's share of the fight: 1 - e^(-K x s x T) (the note above)."""
+    import math
+
+    rate = max(number(kills), 0.0) * min(max(number(shocked), 0.0), 1.0) * max(number(seconds), 0.0)
+    return 1.0 - math.exp(-rate) if rate > 0 else 0.0
+
+
+def innervate_05_mods(build, skills: list[dict], main, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for Innervate under the 0.5 rules (the note above); ([], []) under 1.0 or without it."""
+    from builder import rules10
+    from builder.search import bosses
+
+    if rules10.on():
+        return [], []
+    holders = {g["index"] for g in build.groups() if g.get("enabled", True)
+               and any(n.get("name") == INNERVATE and n.get("enabled", True) for n in g.get("gems") or [])}
+    if not holders:
+        return [], []
+    support = [s.get("supportStats") or {} for s in skills if not s.get("disabled") and s.get("group") in holders]
+    gain = max((number(x.get(INNERVATE_GAIN_STAT)) for x in support), default=0.0) or 25.0
+    seconds = (max((number(x.get(INNERVATE_SECONDS_STAT)) for x in support), default=0.0) or 5000.0) / 1000
+    on_main = main is not None and main.group in holders
+    kills = number(stats.get(bosses.KILLS_STAT)) if on_main else 0.0
+    shocked = (getattr(build, "ailment_uptimes", None) or {}).get("Shocked")
+    scale = number(stats.get("DurationMod")) or 1.0
+    up = innervate_05_uptime(kills, shocked or 0.0, seconds * scale)
+    mods = [models.raw_mod("DamageGainAsLightning", "BASE", -gain, condition="KilledShockedLast3Seconds",
+                           tag=INNERVATE_05_TAG)]  # (PoB's box gain taken back whenever the box is on)
+    if up > 0:
+        mods.append(models.raw_mod("DamageGainAsLightning", "BASE", gain * up, tag=INNERVATE_05_TAG))
+    why = ("Innervate isn't in the main skill's group: a side group's killing blows on adds aren't read (0)"
+           if not on_main else
+           "no adds die in this fight (the boss dies once, at the end): 0" if kills <= 0 else
+           "the boss's Shocked share isn't read: 0" if shocked is None else
+           f"{kills:.3g} add kills/s x {number(shocked):.0%} Shocked (the boss's share, taken for the adds, LOW) x "
+           f"{seconds * scale:.1f} s: up {up:.0%}")
+    return mods, [{
+        "label": "Innervate (0.5 rules): Lightning gain after killing a Shocked add*",
+        "value": f"{gain * up:.1f}% of Damage as Lightning ({up:.0%} of {gain:g}%)",
+        "basis": f"0.5: {gain:g}% of Damage as Lightning for {seconds:g} s on killing a Shocked enemy: {why}",
+        "confidence": "LOW",
+        "play": ("Innervate: kill Shocked adds with the supported skill" + (f"; up {up:.0%}" if up > 0 else "; now 0"))}]

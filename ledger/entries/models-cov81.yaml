@@ -66,3 +66,26 @@
     Tecrod's Revenge builds against a preset with adds.
   sources: ["builder/search/cov81.py (undying_souls, tecrod_undying_mods)"]
   status: proposed
+
+- id: model-cov81-innervate
+  title: "Innervate's Lightning gain: 1.0 while the supported skills keep Shocking / Electrocuting the boss (GEM77's innervate_10); 0.5 after killing a Shocked add (cov81.innervate_05_mods)"
+  kind: model
+  model: innervate
+  stats: ["support_innervate_buff_grant_%_added_lightning_attack_damage"]
+  confidence: MEDIUM (1.0) / LOW (0.5)
+  notes: >-
+    PoB (sup_dex.lua SupportInnervatePlayer) holds DamageGainAsLightning BASE behind Condition:KilledShockedLast3Seconds,
+    set only by its config box, so 0 in our scores before (coverage.box_only_vars). Both rule sets read now, PoB's box gain
+    taken back in each. 1.0 (rules10.on(), 1.0.0 line 1278 "Gain 25% of Damage as Lightning Damage for 5 seconds when
+    shocking or electrocuting an enemy with Supported Skills, instead of when killing a shocked enemy"): GEM77's
+    assumptions.innervate_10 (its commit 87e5942f4 / d7897b826): up 1 - e^(-sum k T) from the supported skills' Shocks on
+    the boss, the main skill's Electrocutes from its buildup. 0.5 (POE2_RULES=0.5; gem_stat_descriptions.csd "Gain {0}% of
+    Damage as Lightning Damage for {1} seconds on killing a Shocked enemy with Supported Skills", 25 / 5000 ms): the boss
+    dies once, at the end, so only the preset's add kills feed it (bosses.kill_stats, counted as the main skill's killing
+    blows when Innervate is in its group; a side group's not read), each Shocked at the boss's Shocked share
+    (build.ailment_uptimes, LOW): up 1 - e^(-K x s x T), T x the main skill's Skill Effect Duration. A lone boss: 0, said.
+    (checked: Stats.json / every 26650308 stat-set table for innervate ids: the support's own set alone; second source:
+    1.0.0 line 1278 and its 'require Killing Blows' clarification.)
+  sources: ["builder/search/assumptions.py (innervate_10, R10 GEM77)", "builder/search/cov81.py (innervate_05_mods)",
+            "1.0.0 line 1278"]
+  status: proposed

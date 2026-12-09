@@ -8270,6 +8270,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + blazing_mods, hand_notes + blazing_notes
         gem77_innervate_mods, gem77_innervate_notes = innervate_10(self, skills, main, stats)  # (R10 GEM77, line 1278)
         hand_mods, hand_notes = hand_mods + gem77_innervate_mods, hand_notes + gem77_innervate_notes
+        cov81_inn_mods, cov81_inn_notes = cov81.innervate_05_mods(self.build, skills, main, stats)  # (R10 COV81: 0.5)
+        hand_mods, hand_notes = hand_mods + cov81_inn_mods, hand_notes + cov81_inn_notes
         gem77_chain_mods, gem77_chain_notes = chain_first_hit_10(self.build)  # (R10 GEM77, line 1206)
         hand_mods, hand_notes = hand_mods + gem77_chain_mods, hand_notes + gem77_chain_notes
         gem77_conflux_mods, gem77_conflux_notes = elemental_conflux_more_10(self.build)  # (R10 GEM77, line 1233)
