@@ -7938,6 +7938,14 @@ function bridge.activeSkills(args)
 			critScale = args and args.critScale and env and jsonNumber((1 + (activeSkill.skillModList:Sum("INC",
 				activeSkill.skillCfg, "CritChance") + env.enemyDB:Sum("INC", nil, "SelfCritChance")) / 100)
 				* activeSkill.skillModList:More(activeSkill.skillCfg, "CritChance")) or nil,
+			-- (MECH147, AUDIT65 A65-16) a summoning skill's minions hit with their OWN main skill, whose crit scale holds
+			-- the "Minions have N% increased Critical Hit Chance" lines (the minion's modDB under its skillModList): the
+			-- same formula on activeSkill.minion.mainSkill, so a minion main's 1.0 Critical Weakness is exact for its hits
+			minionCritScale = args and args.critScale and env and activeSkill.minion and activeSkill.minion.mainSkill
+				and activeSkill.minion.mainSkill.skillModList and jsonNumber((1 + (activeSkill.minion.mainSkill.skillModList:Sum(
+				"INC", activeSkill.minion.mainSkill.skillCfg, "CritChance") + env.enemyDB:Sum("INC", nil, "SelfCritChance"))
+				/ 100) * activeSkill.minion.mainSkill.skillModList:More(activeSkill.minion.mainSkill.skillCfg, "CritChance"))
+				or nil,
 			skillId = effect.id,  -- (COV31) the granted effect: four names are shared by two gems
 			cooldown = activeSkill.skillData.cooldown,
 			-- (MECHB30, PATCH_CHECK M1-2) PoB's own cooldown (CalcOffence calcSkillCooldown: the base plus added

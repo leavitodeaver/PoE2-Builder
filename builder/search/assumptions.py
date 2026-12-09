@@ -10532,7 +10532,7 @@ class Assumptions:
             if models.crit_weakness_rules()[3] and main is not None:
                 cw_row = main_row([s for s in build.call("activeSkills", critScale=True)["skills"]
                                    if not s.get("disabled")], main.name, getattr(main, "group", None)) or {}
-                cw_scale = models.number(cw_row.get("critScale")) or 1.0
+                cw_scale = models.crit_weakness_scale(cw_row, bool(main.summon or main.minion))  # (MECH147, A65-16)
             cw_mods, cw_notes = models.critical_weakness_mods(
                 models.critical_weakness_stacks(texts, found, stats, main, cw_metres, cries, malice, cw_hits, cw_side),
                 cw_scale)

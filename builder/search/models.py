@@ -23928,6 +23928,18 @@ def crit_weakness_rules() -> tuple[float, float, float, bool]:
     if rules10.on():
         return CRIT_WEAKNESS_SECONDS_10, CRIT_WEAKNESS_MAX_10, CRIT_WEAKNESS_PER_10, True
     return CRIT_WEAKNESS_SECONDS, CRIT_WEAKNESS_MAX, CRIT_WEAKNESS_PER, False
+
+
+def crit_weakness_scale(row: dict, minion_main: bool) -> float:
+    """(MECH147, AUDIT65 A65-16) The crit scale 1.0's total Critical Weakness is divided by: the main skill's own
+    (bridge activeSkills critScale); for a minion main skill (a summon), its minions' main skill's (minionCritScale: the
+    minions carry the DPS, and their "Minions have N% increased Critical Hit Chance" scale the BASE, so the summoning gem's
+    own x1 overcounted by that scale). 1 when unread."""
+    if minion_main and number(row.get("minionCritScale")) > 0:
+        return number(row.get("minionCritScale"))
+    return number(row.get("critScale")) or 1.0
+
+
 CW_PRESENCE = re.compile(r"^Every second, inflicts Critical Weakness on (?:enemies|targets) in your Presence for (\d+(?:\.\d+)?) "
                          r"seconds?$", re.I)
 CW_SPELL_CRIT = re.compile(r"^Critical Hits with Spells apply (\d+) Stacks? of Critical Weakness$", re.I)
