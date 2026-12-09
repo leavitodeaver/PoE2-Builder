@@ -4988,8 +4988,10 @@ def bounded_ratio(ratio: float) -> float:
     reading, so each row's share up + (1 - up) x ratio lies between the ratio and 1: a ratio above 1 (the 'without' state
     reads MORE than the 'with' state) is counted as 1 and its row flagged. 68b6d904a1's press-fit state: Meteors (the main's
     damage) out of Full DPS, two chill rows read 249.18 / 213.22, factors 66.6 / 55.9 multiplied: headline 689,383 ->
-    30,129,356, score 9.36 -> 13.14. A real effect that costs DPS while up (UNVERIFIED whether any part-time one exists) is
-    then read always on: a bounded undercount, never the overcount. (SEARCH58) The readings fed to the group corrections
+    30,129,356, score 9.36 -> 13.14. A real effect that costs DPS while up is
+    then read always on (MECHD28: such part-time effects exist: the Archon Buffs, KeywordPopups ElementalArchon "Cannot
+    deal Non-Elemental Damage with Spells" and Ice / Flame / Lightning Archon's conversion and "Cannot deal" lines, cost a
+    spell of another kind its damage while up; whether any is weighed through this path is not traced): a bounded undercount, never the overcount. (SEARCH58) The readings fed to the group corrections
     (_weigh_shared_flags' all-off, _weigh_or_groups' states, and the singles both take) are bounded the same way, so a
     group's expected value is an average of readings <= 1 and its correction can't lift another effect's weight.
     POE2_SEARCH_UPTIME_BOUND=0 = the old reading."""
