@@ -45362,14 +45362,32 @@ BEAST_STAT_RAWS: dict[str, tuple[list[tuple[str, str, float]], str]] = {
     "all_damage_can_chill": ([(f"{t}CanChill", "FLAG", 1) for t in ("Physical", "Fire", "Lightning", "Chaos")], "defence"),
 }
 # Stats PoB has no line for (probe POE2T0050: the minion forms of these didn't parse), each a GAP: (what it misses, side).
-BEAST_GAPS: dict[str, tuple[str, str]] = {
-    "chill_minimum_slow_%": ("Chill at least 10%: no minion form", "defence"),
-    "monster_slow_potency_+%_final": ("50% less Slow on it: no minion line parses", "defence"),
-    "base_self_critical_strike_multiplier_-%": ("80% less extra damage from Critical Hits: no minion line parses",
-                                                "defence"),
-    "life_leeched_from_-permyriad": ("enemies leech less from it: nothing for a minion", "defence"),
-    "mana_leeched_from_-permyriad": ("enemies leech less from it: nothing for a minion", "defence"),
-    "energy_shield_leeched_from_-permyriad": ("enemies leech less from it: nothing for a minion", "defence"),
+BEAST_GAPS: dict[str, tuple[str, str]] = {}
+# (COV77, coverage list B: the six BEAST_GAPS stats, 1.5 each) Ruled to move no number the tool calculates, each checked;
+# stat -> (what, side, why). The audit lists them closed under BEAST_NO_EFFECT_ENTRY (ledger.coverage). If a model ever
+# charges what a "why" says nothing charges, the stat goes back to BEAST_GAPS (or to a reader).
+BEAST_NO_EFFECT_ENTRY = "cov77-beast-gap-stats-no-effect"
+BEAST_NO_EFFECT: dict[str, tuple[str, str, str]] = {
+    "chill_minimum_slow_%": (
+        "Chill at least 10% (Always Chill)", "defence",
+        "a 10% Chill is under the game's 30% floor (KeywordPopups Chill: 'Chills smaller than 30% will be ignored', "
+        "conditions.CHILL_FLOOR), so the minimum never makes a Chill that counts (which the game applies first: "
+        "UNVERIFIED)"),
+    "monster_slow_potency_+%_final": (
+        "50% less Slow on it (Slow Resist)", "defence",
+        "no model slows a minion (checked: grep of slow over builder/search for minion readers; PoB applies no boss "
+        "Slow to minions); FOR MECH-B with a minion-slow model"),
+    "base_self_critical_strike_multiplier_-%": (
+        "80% less extra damage from Critical Hits (Reduced Crit Multi)", "defence",
+        "the boss's hits on minions are charged without crits (checked: models._minion_hit_taken has no crit term); "
+        "FOR MECH-B: a crit term there (5% for +30% on attacks) would make it count"),
+    "life_leeched_from_-permyriad": (
+        "enemies leech less from it (Cannot Leech)", "defence",
+        "no boss preset leeches (checked: grep of leech over bosses.py / boss_hits.py: none charged) and your own "
+        "leech never takes from your minion"),
+    "mana_leeched_from_-permyriad": ("enemies leech less from it (Cannot Leech)", "defence", "as life_leeched_from"),
+    "energy_shield_leeched_from_-permyriad": ("enemies leech less from it (Cannot Leech)", "defence",
+                                              "as life_leeched_from"),
 }
 # (BEAST3, item 3) Far Shot (MonsterProjectilesGainDamage1: projectile_damage_+%_max_as_distance_travelled_increases 60,
 # "Projectiles deal up to 60% more damage as distance travelled increases"): a "more Projectile Damage" line on the beast's
@@ -45915,6 +45933,8 @@ def beast_mod_lines(mod_id: str, skill: str, group: int | None, near: dict[tuple
                             raw["group"] = group
                         mods.append(raw)
                 how.append(f"{stat} {value:g} -> {', '.join(n for n, _, _ in raws)} on {skill}")
+            elif stat in BEAST_NO_EFFECT:  # (COV77)
+                how.append(f"{stat} {value:g}: no effect in the tool ({BEAST_NO_EFFECT[stat][2]})")
             else:
                 gap = BEAST_GAPS.get(stat, ("no PoB line known", "offence"))[0]
                 how.append(f"{stat} {value:g}: GAP, {gap}")

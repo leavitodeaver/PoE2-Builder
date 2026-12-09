@@ -342,3 +342,17 @@ def test_spectre_minimum_distance_mods_cut_a_chosen_firehose():
 ])
 def test_spectre_reach_entries_cover(stat, skill, status):
     assert _covered(stat, skill)[0] == status
+
+
+def test_beast_gap_stats_ruled_and_listed_closed():
+    assert models.BEAST_GAPS == {}
+    assert set(models.BEAST_NO_EFFECT) == {"chill_minimum_slow_%", "monster_slow_potency_+%_final",
+                                           "base_self_critical_strike_multiplier_-%", "life_leeched_from_-permyriad",
+                                           "mana_leeched_from_-permyriad", "energy_shield_leeched_from_-permyriad"}
+    from builder.search import conditions
+    assert 10 < conditions.CHILL_FLOOR  # (the Chill minimum's ruling)
+    got = []
+    coverage.new_source_records(ROOT / "data" / "game-26650308" / "tables", None,
+                                lambda *a, **k: got.append(a) if str(a[1]).startswith("Beast stat") else None)
+    assert got and all(a[4] == "ledger" and a[5] == models.BEAST_NO_EFFECT_ENTRY for a in got)
+    assert any(e.id == models.BEAST_NO_EFFECT_ENTRY for e in entries())

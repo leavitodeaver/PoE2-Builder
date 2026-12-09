@@ -36,7 +36,7 @@ def test_every_stat_a_kept_mod_carries_is_mapped_or_a_named_gap():
     for mod_id, m in cat["mods"].items():
         for stat in m["twin_stats"]:
             if m["kind"] == "stat":
-                assert (stat in models.BEAST_STAT_LINES or stat in models.BEAST_STAT_RAWS or stat in models.BEAST_GAPS
+                assert (stat in models.BEAST_STAT_LINES or stat in models.BEAST_STAT_RAWS or stat in models.BEAST_GAPS or stat in models.BEAST_NO_EFFECT
                         or stat in models.BEAST_RATIO_STATS  # (BEAST11)
                         or stat in (models.BEAST_FAR_SHOT_STAT, models.BEAST_BREAK_STAT)), (mod_id, stat)  # (BEAST3)
             elif m["kind"] == "ally_aura":

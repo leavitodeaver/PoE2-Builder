@@ -388,3 +388,23 @@
             "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua", "ledger/entries/gems-gem67.yaml"]
   test_in_game: "Not needed."
   status: proposed
+
+- id: cov77-beast-gap-stats-no-effect
+  title: "Six tamed-beast defence stats (Always Chill's minimum, Slow Resist, Reduced Crit Multi, Cannot Leech) move no number the tool calculates (models.BEAST_NO_EFFECT)"
+  kind: gem_stat
+  match: '^(?:chill_minimum_slow_%|monster_slow_potency_\+%_final|base_self_critical_strike_multiplier_-%|(?:life|mana|energy_shield)_leeched_from_-permyriad)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    Beast mods (builder/data/beast_mods.json, their PlayerMonster* twins): MonsterFreezeDamageIncrease1 "Always Chill"
+    (all_damage_can_chill, read; chill_minimum_slow_% 10), MonsterImmuneToSlow1 (monster_slow_potency_+%_final -50),
+    MonsterModReducedCritMulti1 (base_self_critical_strike_multiplier_-% 80), MonsterCannotLeech1 (life / energy_shield
+    leeched_from 6000, mana 4000). Each checked: a 10% Chill minimum is under the game's 30% Chill floor (KeywordPopups
+    Chill; conditions.CHILL_FLOOR; which applies first UNVERIFIED); no model slows a minion; the boss's hits on minions
+    carry no crit term (models._minion_hit_taken); no boss preset leeches and your own leech never takes from your
+    minion. FOR MECH-B: a minion-slow model, and a crit term in the minion kill model, would make two of them count.
+    The audit lists the six under this entry (ledger.coverage's BEAST_NO_EFFECT loop); they left models.BEAST_GAPS.
+  sources: ["builder/search/models.py (BEAST_NO_EFFECT)", "builder/ledger/coverage.py (new_source_records)",
+            "builder/search/conditions.py (CHILL_FLOOR)"]
+  test_in_game: "Not needed."
+  status: proposed

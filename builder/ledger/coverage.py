@@ -1993,6 +1993,14 @@ def new_source_records(data_dir: Path, raw: dict | None, add) -> None:
         add("beast", f"Beast stat {stat}", "beast mod", stat, "none", None,
             f"a tamed beast's modifier stat nothing reads (models.BEAST_GAPS: {what})", NEW_SOURCE_WEIGHT["beast mod"],
             mechanic=kind, group=f"BeastGap:{stat}", new_source="beast mod")
+    try:  # (COV77) the stats ruled to move no number, closed under their ledger entry
+        from builder.search.models import BEAST_NO_EFFECT, BEAST_NO_EFFECT_ENTRY
+    except Exception:  # pragma: no cover
+        BEAST_NO_EFFECT, BEAST_NO_EFFECT_ENTRY = {}, ""
+    for stat, (what, kind, why) in sorted(BEAST_NO_EFFECT.items()):
+        add("beast", f"Beast stat {stat}", "beast mod", stat, "ledger", BEAST_NO_EFFECT_ENTRY,
+            f"a tamed beast's modifier stat ruled no effect (models.BEAST_NO_EFFECT: {what}; {why})",
+            NEW_SOURCE_WEIGHT["beast mod"], mechanic=kind, group=f"BeastGap:{stat}", new_source="beast mod")
     # 5. uniques the game's unique stash lists that PoB has no record of: no lines to read, so one row each, open
     known = pob_unique_names() | frozenset(line["unique"] for line in (raw or {}).get("uniques", ()))
     for name in missing_uniques(tables, known):
