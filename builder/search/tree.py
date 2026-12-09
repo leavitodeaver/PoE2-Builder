@@ -771,7 +771,7 @@ class Tree:
         restricting = self.restricting(adjacency)
         locked = {i for i, slot in restricting.items() if slot in build.locked_slots and i not in required}
         allocations = [ids for ids in allocations if not locked & set(ids)]
-        gone = removed_10(adjacency, nodes)  # (R10 TREE1, 1.0.0 line 750)
+        gone = removed_10(adjacency, nodes)  # (R10 TREE1, 1.0.0 lines 750 / 763 / 792)
         allocations = [ids for ids in allocations if not gone & set(ids)]
         if not allocations:
             return False
@@ -1082,16 +1082,21 @@ class Tree:
         return order
 
 
-# (R10 TREE1; 1.0.0 line 750: "The Gore Spike Ascendancy Passive Skill has been removed"; the manager's 8 Dec loan of this one
-# change in SEARCH-B's tree.py) Ascendancy notables 1.0 removed: never allocated under the 1.0 rules while the tree data is
-# still 0.5's. Gore Spike is Blood Mage's "1% increased Critical Damage Bonus per 50 current Life" (0.5 tree.json node
-# 52703). Once the 1.0 tree lands it simply isn't in the data. Only the names line 750 states (the 1.0 tree's other
-# removals come with its data)
-REMOVED_ASCENDANCY_10 = frozenset({"Gore Spike"})
+# (R10 TREE1; the manager's 8 Dec loan of this one change in SEARCH-B's tree.py; AUDIT67: ONE list for every lane) The
+# ascendancy passives 1.0 removes, never allocated under the 1.0 rules while the tree data is still 0.5's (the 1.0 tree
+# simply lacks them). From the notes' own lines (0.5 tree.json node ids):
+# - line 750 "The Gore Spike Ascendancy Passive Skill has been removed": Gore Spike (Blood Mage, 52703);
+# - line 763 "The Bringer of Flame, Grinning Immolation and Seething Body Ascendancy Passive Skills have been removed"
+#   (Infernalist: 18158, 34419, 10694);
+# - line 792 "The Inner Turmoil Ascendancy Passive Skill has been removed" (Acolyte of Chayula, 18826).
+# (checked: 1.0.0.md grep -i "has been removed|have been removed|no longer exists|been replaced" and every "Ascendancy" line
+# with remov / replac / renam / no longer: only 750, 763, 792 remove an ascendancy passive; 781 renames Ruzhan's Trap to
+# Ruzhan's Gambit (not removed: REL1's alias table); 839 removes main-tree crit sources (the 1.0 tree data's).)
+REMOVED_ASCENDANCY_10 = frozenset({"Gore Spike", "Bringer of Flame", "Grinning Immolation", "Seething Body", "Inner Turmoil"})
 
 
 def removed_10(adjacency, nodes) -> set[int]:
-    """(R10 TREE1, 1.0.0 line 750) The ascendancy nodes of `adjacency` that 1.0 removed (none under the 0.5 rules)."""
+    """(R10 TREE1, 1.0.0 lines 750 / 763 / 792) The ascendancy nodes of `adjacency` 1.0 removed (none under 0.5 rules)."""
     if not rules10.on():
         return set()
     return {i for i in adjacency if nodes[i].get("name") in REMOVED_ASCENDANCY_10}

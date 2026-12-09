@@ -161,17 +161,19 @@ def test_the_adorned_roll_writes_only_its_magic_jewel_line():
     assert module.ADORNED_RANGE.search(capital)
 
 
-def test_1_0_gore_spike_is_never_allocated(monkeypatch):
-    """(1.0.0 line 750) Gore Spike (Blood Mage) is removed in 1.0: ascendancy_round drops allocations holding it under
-    the 1.0 rules; the 0.5 rules keep it."""
+def test_1_0_removed_ascendancy_passives_are_never_allocated(monkeypatch):
+    """(1.0.0 lines 750 / 763 / 792) Gore Spike, Bringer of Flame, Grinning Immolation, Seething Body and Inner Turmoil are
+    removed in 1.0: ascendancy_round drops allocations holding them under the 1.0 rules; the 0.5 rules keep them."""
     from builder.search import tree
 
-    nodes = {1: {"name": "Gore Spike"}, 2: {"name": "Sanguimancy"}}
+    names = ["Gore Spike", "Bringer of Flame", "Grinning Immolation", "Seething Body", "Inner Turmoil", "Sanguimancy"]
+    nodes = {i: {"name": name} for i, name in enumerate(names, 1)}
+    adjacency = {i: [] for i in nodes}
+    assert tree.REMOVED_ASCENDANCY_10 == frozenset(names[:5])
     monkeypatch.delenv("POE2_RULES", raising=False)
-    assert tree.removed_10({1: [2], 2: [1]}, nodes) == {1}
+    assert tree.removed_10(adjacency, nodes) == {1, 2, 3, 4, 5}
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert tree.removed_10({1: [2], 2: [1]}, nodes) == set()
-
+    assert tree.removed_10(adjacency, nodes) == set()
 
 def _affix(name: str, kind: str, odds: float, crafted: bool = False):
     from builder.search.rares import Affix
