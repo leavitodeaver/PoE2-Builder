@@ -91,3 +91,22 @@ def test_an_added_line_already_held_is_not_added_again(monkeypatch):
     for raw in (head, head + [line], head + ["{variant:2}" + line]):
         out = items10.unique_10({"name": "Lifesprig", "raw": chr(10).join(raw)})["raw"].split(chr(10))
         assert sum(1 for x in out if x.endswith(line)) == 1, raw
+
+
+@pytest.mark.parametrize("rules, slots, minimum", [
+    ("1.0", "Has (1-2) Charm Slot", "30% less minimum Physical Attack Damage"),
+    ("0.5", "Has (1-3) Charm Slot", "(30-40)% less minimum Physical Attack Damage"),
+])
+def test_ryslathas_coil_charm_slots(monkeypatch, rules, slots, minimum):
+    """(TRAIN171's item, ITEMS1 / COV75) Ryslatha's Coil under 1.0: COV75's overlay text (its 30% minimum line, line 495)
+    with the belt Charm Slot implicit at (1-2) (line 1534, items10.unique_10). Why (1-2) (checked: game files build
+    26650308: the "(1-3) Charm Slot" line is the belt-wide implicit family BeltImplicitCharmSlots1/2/3 (Mods 1628-1630:
+    1, 1-2, 1-3), in no 0.5 belt's own BaseItemTypes Implicit_Mods (Ornate Belt's is BeltImplicitReducedCharmChargesUsed1
+    only), so a unique belt carries the family the note changes; poe2db's Ryslatha / Ornate Belt pages, 9 Dec, still show
+    0.5's numbers on every line (30-40% minimum too): no 1.0 data there yet. RE-CHECK at 1.0 (11 Dec files)."""
+    from builder.data import GameData
+
+    monkeypatch.setenv("POE2_RULES", rules)
+    raw = next(u for u in GameData().uniques if u["name"] == "Ryslatha's Coil")["raw"].split(chr(10))
+    assert slots in raw and minimum in raw
+    assert sum(1 for line in raw if "Charm Slot" in line) == 1
