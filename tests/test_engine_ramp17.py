@@ -36,8 +36,10 @@ def test_the_removals_ride_the_mana_flasks_uses(engine):
 
     build = spark_with(engine, []).build
     build.equipped.pop("Flask 2", None)
-    # (TRAIN 170: RAMP17's own 25913378 adds a third value, the "remove all" events a second, A64-11)
-    assert Assumptions(build).self_curse_removal([FLASK])[:2] == (0.0, f"{FLASK}: 0.000/s (no Mana flask equipped)")
+    # (TRAIN 170: RAMP17's own 25913378 adds a third value, the "remove all" events a second, A64-11, and words the rate
+    # as curses a second)
+    assert Assumptions(build).self_curse_removal([FLASK])[:2] == (
+        0.0, f"{FLASK}: 0.000 curses/s (no Mana flask equipped)")
     belt = chr(10).join(["Rarity: Rare", "Test Belt", "Fine Belt", "Item Level: 82", "Implicits: 0",
                          "Flasks gain 1 charges per Second"])
     mana = chr(10).join(["Rarity: Normal", "Ultimate Mana Flask", "Item Level: 82", "Implicits: 0"])
