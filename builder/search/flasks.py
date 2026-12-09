@@ -233,6 +233,8 @@ class Charges:
     # (MECHC95, kept LAST: from_bridge fills the fields by position)
     corrupted_charm_duration_inc: float = 0.0  # (MECHC95: CORRUPTED_CHARM_DURATION's note) for a charm flaskData marks corrupted
     sanguine_alt: tuple = ()  # (MECHC103, A66-3) under 1.0: spent_life_charges' 0.5 reading, (made, need, how), for the row (after the positional fields)
+    # (MECHD30, A66-56: BOUNTY_10's note) flat Life Flask, Mana Flask and Charm charges per add kill (each pool), 1.0's Bounty
+    bounty_flat: float = 0.0
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -991,7 +993,8 @@ def kill_charges(gain: Charges, pool: str | None = None) -> float:
     from builder.search.models import ADD_POWER
 
     more = {"Life": gain.kill_more_life, "Mana": gain.kill_more_mana, "Charm": gain.kill_more_charm}.get(pool, 0.0)
-    return (gain.add_kills * (1 + more / 100) + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER
+    flat = gain.add_kills * gain.bounty_flat if pool in ("Life", "Mana", "Charm") else 0.0  # (MECHD30: BOUNTY_10)
+    return (gain.add_kills * (1 + more / 100) + gain.corpse_kills) * KILL_CHARGES_NORMAL * ADD_POWER + flat
 
 
 # (MECHD22; MECHC9's open UNDERCOUNT, the manager 9 Dec 01:37) Bounty I / II, Charm / Life / Mana Bounty: "Enemies killed
@@ -1006,12 +1009,44 @@ BOUNTY_STATS = {"Charm": "support_charm_charges_gained_+%_final_from_killing_blo
                 "Mana": "support_mana_flask_charges_gained_+%_final_from_killing_blow"}
 
 
+# (MECHD30; AUDIT66 A66-56, an OVER and an UNDER under 1.0) 1.0.0 line 1191: "Bounty: Has been reworked, it now grants
+# Gain 5 Life Flask, Mana Flask and Charm Charges when you kill an enemy with Supported Skills, and Gain 10 Life Flask,
+# Mana Flask and Charm Charges 4 seconds after you kill an enemy with Supported Skills"; line 1192: "Bounty II: Can no
+# longer be obtained". PoB's data is 0.5's (Bounty I's 50% more stats), so under rules10.on() a main group holding Bounty
+# (I) or Bounty II reads NO more and BOUNTY_10_FLAT charges per add kill in each of the three pools (the 10 come 4 s
+# later: lost only for the last 4 s of a fight, not taken off, LOW). Bounty II takes nothing at 1.0 (UNVERIFIED whether
+# a socketed old copy keeps its 0.5 stats; row: its 0.5 100% more). The flat charges go through "increased Flask / Charm
+# Charges gained" as the kill charges do (UNVERIFIED, MEDIUM-LOW). Charm / Life / Mana Bounty aren't in the 1.0 notes:
+# they stand (checked: 1.0.0.md 'Bounty' lines 739-740 Primal Bounty, 1191-1192 only). One Bounty-family support per
+# skill (R102-17), so a group with the reworked Bounty has no other Bounty more.
+BOUNTY_10_NAMES = {"Bounty", "Bounty I", "Bounty II"}
+BOUNTY_10_FLAT = 5.0 + 10.0
+
+
+def bounty_10(build) -> tuple[str | None, float]:
+    """(the 1.0-reworked Bounty gem in the main group, or None; its flat charges per kill per pool) under rules10.on()."""
+    from builder import rules10
+
+    if not rules10.on():
+        return None, 0.0
+    group = build.main_group() if hasattr(build, "main_group") else None
+    names = [g.get("name") for g in (group or {}).get("gems") or []
+             if g.get("support") and g.get("enabled", True) and g.get("name") in BOUNTY_10_NAMES]
+    if not names:
+        return None, 0.0
+    return names[0], (0.0 if names[0] == "Bounty II" else BOUNTY_10_FLAT)
+
+
 def bounty_kill_more(build, gain: Charges) -> Charges:
-    """`gain` with kill_more_* from the main skill's Bounty supports (BOUNTY_STATS' note)."""
+    """`gain` with kill_more_* from the main skill's Bounty supports (BOUNTY_STATS' note); under 1.0, the reworked
+    Bounty's flat charges instead (BOUNTY_10's note)."""
     from dataclasses import replace
 
     from builder.search.conditions import main_entry
 
+    reworked, flat = bounty_10(build)
+    if reworked is not None:
+        return replace(gain, kill_more_life=0.0, kill_more_mana=0.0, kill_more_charm=0.0, bounty_flat=flat)
     rows = build.call("activeSkills", levelStats=[gain.main_skill], supportStats=list(BOUNTY_STATS.values()))["skills"]
     sup = main_entry(build, gain.main_skill, rows).get("supportStats") or {}
     more = {pool: max(float(sup.get(stat) or 0.0), 0.0) for pool, stat in BOUNTY_STATS.items()}

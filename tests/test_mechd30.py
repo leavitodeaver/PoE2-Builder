@@ -142,3 +142,28 @@ def test_the_charm_path_reads_the_empowered_threshold_too(monkeypatch):
     assert seen and seen[-1]["_empowered_threshold"] == (50.0, 0.25)
     flasks.Charges.from_bridge(data, empowered=(50.0, 0.0))  # (no Empowered uses: nothing)
     assert "_empowered_threshold" not in seen[-1]
+
+
+def test_bounty_under_1_0_gives_flat_charges_per_kill_and_no_more(monkeypatch):
+    """(AUDIT66 A66-56; 1.0.0 lines 1191-1192) the reworked Bounty: no "more", 5 + 10 charges per add kill in each of the
+    Life Flask, Mana Flask and Charm pools; Bounty II nothing; under 0.5 the old more stands."""
+    from dataclasses import replace
+
+    from builder.search import flasks
+
+    def fake(name):
+        group = {"index": 1, "gems": [{"name": "Spark", "support": False},
+                                      {"name": name, "support": True, "enabled": True}]}
+        return SimpleNamespace(main_group=lambda: group)
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    base = replace(flasks.Charges.from_bridge({}), add_kills=0.2, kill_more_life=50.0, main_skill="Spark")
+    got = flasks.bounty_kill_more(fake("Bounty I"), base)
+    assert got.kill_more_life == 0.0 and got.bounty_flat == pytest.approx(15.0)
+    plain = flasks.kill_charges(replace(base, kill_more_life=0.0))
+    assert flasks.kill_charges(got, "Life") == pytest.approx(plain + 0.2 * 15.0)
+    assert flasks.kill_charges(got, "Charm") == pytest.approx(plain + 0.2 * 15.0)
+    assert flasks.bounty_kill_more(fake("Bounty II"), base).bounty_flat == 0.0
+    assert flasks.bounty_10(fake("Charm Bounty")) == (None, 0.0)  # (not in the 1.0 notes: it stands)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert flasks.bounty_10(fake("Bounty I")) == (None, 0.0)
