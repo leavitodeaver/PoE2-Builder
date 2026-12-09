@@ -29800,7 +29800,7 @@ PARRY_RETALIATION_ENTRY = "model-cov78-parry-retaliation"
 def parry_retaliation(parries: float, hit: float, chance: float = 100.0) -> tuple[float, list[dict]]:
     """(added DPS, notes): the retaliation's sweep once a successful Parry (see above)."""
     per = max(number(parries), 0.0)
-    each = max(number(hit), 0.0) * min(max(number(chance) or 100.0, 0.0), 100.0) / 100
+    each = max(number(hit), 0.0) * min(max(number(chance), 0.0), 100.0) / 100  # (A66-58: a 0 chance is 0, hit_fraction's)
     if per <= 0 or each <= 0:
         return 0.0, []
     dps = per * each
@@ -31845,7 +31845,8 @@ def mana_flare_standing(rows: list[dict], cooldown: float = 1.0, recovery: float
     for row in rows:
         if not row.get("spell") or row.get("name") in SUPPORT_TRIGGERED_SPELLS:
             continue
-        hit = min(1.0, (number(row.get("hitChanceUse")) or 100.0) / 100.0)
+        hit = hit_fraction({"LedgerNoHit": row.get("LedgerNoHit"),  # (A66-58: a no-hit spell makes no Critical Hit)
+                            "HitChance": row.get("hitChanceUse") or row.get("HitChance")})
         best = max(best, number(row.get("speed")) * hit * min(1.0, number(row.get("critChance")) / 100.0))
     return min(recovery / cooldown if cooldown else math.inf, best)
 

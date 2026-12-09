@@ -5157,7 +5157,7 @@ def parry_retaliation(build: Build, found: list[models.Skill], main: models.Skil
     position = next(i for i, s in enumerate(group["skills"], start=1) if s["name"] == "Parry")
     row = next(iter(build.call("useRates", indices=[group["index"]], actives=[position])["rates"]), None) or {}
     dps, notes = models.parry_retaliation(plan.parries, models.number(row.get("AverageHit")),
-                                          models.number(row.get("HitChance", 100) or 100))
+                                          100.0 * models.hit_fraction(row))  # (A66-58: a no-hit Parry row hits 0)
     if dps > 0 and notes:
         entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
         own = sum(models.number(e.get("dps")) * (models.number(e.get("count")) or 1.0) for e in entries
@@ -20880,7 +20880,7 @@ class Assumptions:
         speed = number(stats.get("Speed"))
         if speed <= 0 or shock <= 0:
             return [], []
-        hits = speed * min(number(stats.get("HitChance")) or 100.0, 100.0) / 100
+        hits = speed * models.hit_fraction(stats)  # (A66-58: MECH148's hit_fraction, a no-hit use isn't a hit)
         level = next((x.get("levelStats") or {} for x in build.call("activeSkills", levelStats=[main.name])["skills"]
                       if x["name"] == main.name and x.get("levelStats")), {})
         dps = {x.get("label"): number(x.get("TotalDPS")) for x in sets or ()}
