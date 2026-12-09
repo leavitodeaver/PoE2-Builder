@@ -8196,7 +8196,8 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
     stats["_break_cycle"] = (to_break, stint, full)  # (RAMP2, fight_ramp family 8: the cycle over the real fight)
     if (uses := number(stats.get("_riven_uses"))) > 0 and armour > 0:
         stats["_break_cycle"] = None  # (RAMP2: Riven Armour's cycle keeps its steady reading over the real fight)
-        up, stats["_riven_share"], riven = _riven_cycle(to_break, full, held, uses)
+        up, stats["_riven_share"], riven = _riven_cycle(to_break, full, held, uses,
+                                                        number(stats.get("_riven_seconds")) or RIVEN_SECONDS)
         how.insert(0, riven)
     elif ((shouts := number(stats.get("_battershout_uses"))) + number(stats.get("_runeforged_uses"))
           + sum(number(x) for x in (stats.get("_fba_consumers") or (0.0, 0.0, ""))[:2])) > 0 and armour > 0:
@@ -8232,17 +8233,22 @@ def _armour_broken(lines: list[str], stats: dict) -> tuple[float, str]:
 # next hit after it ends while the boss is still Fully Broken. Whether a hit renews it while it is up isn't known: not
 # renewed here (the lower reading, UNVERIFIED). When the Full Break ends with Riven Armour still up, the boss can't be
 # Broken again until it expires: that tail is added to the cycle. HVR's uses: the main skill's speed, or its group's
-# rate (Conditions.evidence, stats["_riven_uses"]). Skill Effect Duration on the 5 s isn't read (UNVERIFIED). MEDIUM.
+# rate (Conditions.evidence, stats["_riven_uses"]). Skill Effect Duration on the 5 s: read (MECHD30, R102-45). MEDIUM.
 # The share of the fight Riven Armour is up goes to stats["_riven_share"] (Conditions.riven_share) for GEM3's
 # models.riven_armour_model (its damage).
 RIVEN_SKILL = "High Velocity Rounds"
 RIVEN_SECONDS = 5.0
 
 
-def _riven_cycle(to_break: float, full: float, held: float, uses: float) -> tuple[float, float, str]:
+# (MECHD30; RESEARCH102 R102-45, MEDIUM-HIGH) the 5 s is base_skill_effect_duration, so Skill Effect Duration scales it:
+# `seconds` = RIVEN_SECONDS x High Velocity Rounds' own DurationMod (the bridge's useRates durationMod; none read: the
+# base 5 s, said). Not renewed while up is now HIGH (R102-45: 'cannot get their Armour Broken further').
+def _riven_cycle(to_break: float, full: float, held: float, uses: float,
+                 seconds: float = RIVEN_SECONDS) -> tuple[float, float, str]:
     """(share of the fight Fully Broken, share with Riven Armour up, how) with High Velocity Rounds hitting at `uses` per
     second: `to_break` s of Breaking per Full Break (inf if none), `full` Full Breaks per second from other events,
-    `held` s each Full Break lasts."""
+    `held` s each Full Break lasts, `seconds` each Riven Armour lasts."""
+    seconds = seconds if seconds > 0 else RIVEN_SECONDS
     breaks = (1 / to_break if 0 < to_break < float("inf") else 0.0) + full
     if breaks <= 0:
         return 0.0, 0.0, f"{RIVEN_SKILL}: no Full Break happens, so no Riven Armour"
@@ -8264,16 +8270,16 @@ def _riven_cycle(to_break: float, full: float, held: float, uses: float) -> tupl
             f"{riven / cycle:.0%}); a Full Break every {1 / breaks:.2f} s of Breaking (MEDIUM)")
     t, riven, last_end = wait, 0.0, 0.0
     while t < held:  # (applications while Fully Broken, each 5 s, not renewed while up)
-        last_end = t + RIVEN_SECONDS
-        riven += RIVEN_SECONDS
+        last_end = t + seconds
+        riven += seconds
         t = last_end + wait
     tail = max(0.0, last_end - held)
     cycle = 1 / breaks + held + tail
     up, riven_up = held / cycle, riven / cycle
-    return up, riven_up, (f"{RIVEN_SKILL} at {uses:.2f}/s applies {RIVEN_SECONDS:g} s of Riven Armour to the Fully Broken "
-                          f"boss (up {riven_up:.0%}); it outlasts each {held:g} s Full Break by {tail:.2f} s, when the "
-                          f"Armour can't be Broken; a Full Break every {1 / breaks:.2f} s of Breaking (MEDIUM; not "
-                          "renewed while up, UNVERIFIED)")
+    return up, riven_up, (f"{RIVEN_SKILL} at {uses:.2f}/s applies {seconds:.3g} s of Riven Armour to the Fully Broken "
+                          f"boss (up {riven_up:.0%}; its {RIVEN_SECONDS:g} s x Skill Effect Duration, R102-45); it outlasts "
+                          f"each {held:g} s Full Break by {tail:.2f} s, when the Armour can't be Broken; a Full Break every "
+                          f"{1 / breaks:.2f} s of Breaking (MEDIUM; not renewed while up, HIGH: R102-45)")
 
 
 # Battershout (MECH72; MECH70's design; an UNDERCOUNT before, PoB maps neither of its stats): game files 26476662,
@@ -15022,6 +15028,18 @@ class Conditions:
         self.found_uptimes: dict[str, float] = {}  # var -> share of the fight, from the last evidence
         self.uptimes: dict[str, float] = {}  # the active ones up for only part of it (Search.weigh_uptimes)
 
+    def _riven_duration_mod(self) -> float:
+        """(MECHD30, R102-45) High Velocity Rounds' Skill Effect Duration multiplier (the bridge's useRates durationMod
+        of its first enabled group); 1 where none is read."""
+        groups = self.build.call("groups")["groups"]
+        index = next((g["index"] for g in groups if g.get("enabled") is not False
+                      for n in g.get("gems") or [] if n.get("enabled", True) and n["name"] == RIVEN_SKILL), None)
+        if index is None:
+            return 1.0
+        row = next((r for r in self.build.call("useRates", indices=[index])["rates"]
+                    if r.get("name") == RIVEN_SKILL), {})
+        return number(row.get("durationMod")) or 1.0
+
     def _group_uses(self, groups: list[dict], names: set[str], rows: dict | None = None) -> dict[str, float]:
         """{gem name: uses per second} for skills beside the main one, each at its enabled group's rate
         (skill_use_rate, at the search's chosen rate where nothing else sets it); a name in no enabled group is left
@@ -18484,6 +18502,7 @@ class Conditions:
                 armour_stats["_riven_uses"] = (number(stats.get("Speed")) if self.main_skill == RIVEN_SKILL else
                                                self._group_uses(self.build.call("groups")["groups"], {RIVEN_SKILL}).get(
                                                    RIVEN_SKILL) or self._chosen_use(RIVEN_SKILL))
+                armour_stats["_riven_seconds"] = RIVEN_SECONDS * self._riven_duration_mod()  # (MECHD30, R102-45)
             if models.SUNDER in gem_types:  # (MECH133: Sundered Armour blocks Full Break events while up; sundered_share)
                 armour_stats["_sunder_uses"] = (number(stats.get("Speed")) if self.main_skill == models.SUNDER else
                                                 self._group_uses(self.build.call("groups")["groups"], {models.SUNDER}).get(
