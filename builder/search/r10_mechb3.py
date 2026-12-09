@@ -19,20 +19,24 @@ from builder.search.models import Skill, number, raw_mod
 # the boss lies beyond 6 m: the boss's centre d m from you, its hit radius r: d + r > 6 (LOW reading: "within 6 metres"
 # taken from the projectile's origin, you, and a projectile still overlapping the boss past 6 m taken to collide). d is
 # the fight distance the build is calculated at (PoB's enemyDistance, else the main skill's natural distance), so at the
-# tool's natural 5 m ranged distance a Phasing main skill hits only bosses with r > 1 m; standing back (d > 6 - r) is the
-# play, which the distance rule (conditions._boss_distance, MECH-A's) doesn't choose yet: routed, the note's row.
+# tool's natural 5 m ranged distance a Phasing main skill would hit only bosses with r > 1 m. The manager's RULING A65-25
+# (8 Dec): the build stands back past 6 - r (the play it chooses): the HEADLINE is x1 there; "at d: x0" and the distance
+# cost (not counted) are rows (the distance rule, conditions._boss_distance, MECH-A's, doesn't choose it yet: FOR MECH146).
 # Not counted: Phasing on a side / triggered skill (named), returning projectiles' second pass (their return starts far
 # away: it may collide; LOW, not counted either way).
 PHASING_NAMES = ("Phasing", "Projectile Acceleration II")  # (the 1.0 name; the 0.5 gem it replaces, under 1.0 rules)
 PHASING_METRES = 6.0
 PHASING_ENTRY = "model-r10-mechbc1-phasing-no-collision"
+PHASING_DATA = ("; its 1.0 40% increased Projectile Speed and lost 40% Pierce are the gem's data: until the 11 Dec "
+                "export PoB keeps 0.5's 40% more speed and 40% Pierce (WAITS-1.0-DATA)")
+PHASING_MARGIN = 0.5  # (m past 6 - r where the headline stands: a reading of "past", only in the note's words)
 
 
 def phasing_model(main: Skill | None, main_types: set[str], group_gems: list[dict], metres: float, where: str,
                   radius: float) -> tuple[list[dict], list[dict]]:
     """(R10, 1.0.0 line 1311) Phasing's 'cannot collide with enemies within 6 metres' on the main skill's projectiles
-    (see above): a -100% DPS more when the boss lies wholly within 6 m (d + r <= 6), else nothing; a note either way
-    when the main skill is supported by it. `metres`: the boss's centre from you (`where`: how it was set); `radius`:
+    (see above): no mod (the headline stands back past 6 - r, RULING A65-25), a note with the x0-at-d row when the boss
+    lies wholly within 6 m at d, an x1 note otherwise. `metres`: the boss's centre from you (`where`: how it was set); `radius`:
     the boss's hit radius (m)."""
     if not rules10.on() or main is None or "Projectile" not in main_types:
         return [], []
@@ -46,15 +50,21 @@ def phasing_model(main: Skill | None, main_types: set[str], group_gems: list[dic
                      "basis": (f"1.0 (patch 1.0.0): Phasing's projectiles cannot collide with enemies within "
                                f"{PHASING_METRES:g} m; the boss stands {metres:g} m away ({where}) with a {radius:g} m "
                                f"hit radius, so part of it lies beyond {PHASING_METRES:g} m and the projectiles still hit "
-                               "(LOW: a projectile overlapping the boss past 6 m taken to collide)")}]
-    mods = [raw_mod("DPS", "MORE", -100.0, main.name, tag=PHASING_ENTRY)]
-    return mods, [{"label": label, "value": "x0", "confidence": "LOW", "entry": PHASING_ENTRY,
-                   "basis": (f"1.0 (patch 1.0.0): Phasing's projectiles cannot collide with enemies within "
-                             f"{PHASING_METRES:g} m, and the boss stands {metres:g} m away ({where}) with a {radius:g} m "
-                             f"hit radius, wholly inside it: the projectiles pass through it, x0. Row: standing over "
-                             f"{back:.1f} m from the boss's centre they hit (the fight distance isn't chosen for it yet)"),
-                   "play": (f"Phasing: stand more than {back:.1f} m from the boss's centre, or its projectiles fly "
-                            f"through the boss. At {metres:g} m: x0; beyond {back:.1f} m: x1.")}]
+                               "(LOW: a projectile overlapping the boss past 6 m taken to collide)" + PHASING_DATA)}]
+    # (the manager's RULING A65-25, 8 Dec: never zero a main skill on a LOW reading and an unchosen play; a build
+    # socketing Phasing stands back past 6 m - the boss's radius: that is the HEADLINE, x1; "within 6 m: x0" and the
+    # distance cost are ROWS, said in the play guide. The cost of standing back isn't counted: the main skill's
+    # readings at its natural distance are kept, a row.)
+    stand = back + PHASING_MARGIN
+    return [], [{"label": label, "value": "x1 (standing back)", "confidence": "LOW", "entry": PHASING_ENTRY,
+                 "basis": (f"1.0 (patch 1.0.0): Phasing's projectiles cannot collide with enemies within "
+                           f"{PHASING_METRES:g} m. Headline: the build stands about {stand:.1f} m from the boss's centre "
+                           f"(past {PHASING_METRES:g} m less its {radius:g} m hit radius), the play a Phasing build "
+                           f"chooses: x1. Rows: at {metres:g} m ({where}) the boss lies wholly within {PHASING_METRES:g} m "
+                           "and the projectiles pass through it: x0; what standing back costs isn't counted (the main "
+                           "skill's readings at its natural distance kept; LOW)" + PHASING_DATA),
+                 "play": (f"Phasing: stand more than {back:.1f} m from the boss's centre (about {stand:.1f} m), or its "
+                          f"projectiles fly through the boss: with it x1; at {metres:g} m x0.")}]
 
 
 # Shock-or-Electrocute supports (1.0.0 line 1160; PATCH1 row 1160, an UNDERCOUNT): "A number of Support Gems that required

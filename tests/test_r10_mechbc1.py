@@ -126,7 +126,8 @@ def test_doom_blast_comes_from_cursed_kills_in_1_0(monkeypatch):
 
 def test_phasing_projectiles_pass_through_a_boss_wholly_within_6_m(monkeypatch):
     """1.0.0 line 1311: Phasing (Projectile Acceleration II's 1.0 name) 'cannot collide with enemies within 6 metres':
-    x0 when d + r <= 6, nothing when part of the boss lies beyond; off under 0.5 and without the support."""
+    the RULING A65-25 headline is the build standing back past 6 - r (x1, no mod), "at d: x0" a row; part of the boss
+    beyond 6 m: x1 too; off under 0.5 and without the support."""
     from builder.search import r10_mechb3
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -134,7 +135,8 @@ def test_phasing_projectiles_pass_through_a_boss_wholly_within_6_m(monkeypatch):
     types = {"Spell", "Projectile", "Lightning"}
     gems = [{"name": "Spark"}, {"name": "Projectile Acceleration II"}]
     mods, notes = r10_mechb3.phasing_model(bolt, types, gems, 5.0, "test", 0.8)
-    assert mods[0]["value"] == -100.0 and notes[0]["value"] == "x0" and "5.2 m" in notes[0]["play"]
+    assert mods == [] and notes[0]["value"] == "x1 (standing back)" and "5.2 m" in notes[0]["play"]
+    assert "x0" in notes[0]["basis"] and "about 5.7 m" in notes[0]["basis"]
     far, fnotes = r10_mechb3.phasing_model(bolt, types, [{"name": "Phasing"}], 5.5, "test", 0.8)
     assert far == [] and fnotes[0]["value"] == "x1"
     assert r10_mechb3.phasing_model(bolt, types, gems[:1], 5.0, "t", 0.8) == ([], [])
