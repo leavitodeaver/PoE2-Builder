@@ -46928,7 +46928,7 @@ def hits_per_use_of(mods: list[dict], factor: float | None = None, skill: str | 
 # usable while moving (UsableWhileMoving: you walk while attacking), or no melee main skill. The Aberration can't be
 # knocked back in one stance (which phase UNVERIFIED): counted as knocked back, a harm's worst case. Row: a build whose
 # dodge rolls end at the boss walks no metres (0).
-KNOCKBACK_BASE_METRES = 1.0
+KNOCKBACK_BASE_METRES = 1.0  # (the knockback note above; COV78's Mini Flask model sits after knockback_model)
 UNIQUE_KNOCKBACK = 0.25
 KNOCKBACK_ENTRY = "model-cov78-knockback-walk-back"
 KNOCKBACK_CHANCE_LINES = (  # (pattern, what it needs: "" always, "bleed" the boss Bleeding, "crit" a Critical Hit)
@@ -47005,6 +47005,52 @@ def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float
                   f"MonsterUnique12) = {uses * chance * push:.2f} m/s walked back at {speed:.2f} m/s: "
                   f"{share:.0%} of the time attacking. Rows (base push): {rows}; dodge rolls that end at the boss: 0"),
         "play": "Walk back into reach after knockbacks (or roll toward the boss when you dodge)."}]
+
+
+# Explosive Concoction's Mini Flask on the boss (COV78, the manager 9 Dec 00:43; BEAST8's named gap, an UNDERCOUNT: PoB's
+# ExplosiveConcoctionPlayer has only its "Flask" set, other.lua 5926, so the game's second set 7613
+# ExplosiveConcoctionSecondPlayer deals nothing in PoB). The game: ActiveSkills 844 "Additional smaller flasks are thrown
+# at nearby Ignited Enemies"; the set's explosive_concoction_number_of_secondary_projectiles 4: "Throw additional
+# Projectiles at up to {0} Ignited Enemies", one each (RESEARCH95 R95-5b, MEDIUM-HIGH: ONE Mini Flask a throw at a lone
+# Ignited boss; read as needing the boss Ignited when thrown). Its hit: the set's BaseMultiplier against the main set's
+# (GrantedEffectStatSetsPerLevel 7612 / 7613, game 26650308: x1.85 / x1.45 at gem level 20, MINI_FLASK_MULTIPLIERS),
+# the same weapon-free Fire damage otherwise (its set ignores only the radius, charges and Ignite-chance stats); radius
+# 1.2 m, thrown at the boss (it hits). It never Ignites (never_ignite). Counted: a "DPS" MORE on the main skill of
+# mini / main x the boss's Ignited share (build.ailment_uptimes, Conditions'). Not counted (said): Ignited adds' own
+# Mini Flasks (1.2 m from the add, LOW that one reaches the boss), extra projectiles (UNVERIFIED that they add Mini
+# Flasks: R95-5b). PoB's Ignite stack potential reads its DPS multiplier too (CalcOffence 5254): a small overcount
+# there, the Mini Flask never Igniting (PoE2 keeps the strongest Ignite: said, not taken off).
+MINI_FLASK_MULTIPLIERS = {  # gem level: (main flask, Mini Flask) BaseMultiplier (1 + value / 10000)
+    1: (0.70, 0.50), 2: (0.77, 0.55), 3: (0.84, 0.60), 4: (0.92, 0.66), 5: (0.99, 0.71), 6: (1.05, 0.76),
+    7: (1.12, 0.81), 8: (1.18, 0.86), 9: (1.23, 0.90), 10: (1.28, 0.94), 11: (1.34, 0.99), 12: (1.39, 1.03),
+    13: (1.44, 1.08), 14: (1.50, 1.13), 15: (1.55, 1.18), 16: (1.61, 1.23), 17: (1.67, 1.28), 18: (1.73, 1.34),
+    19: (1.79, 1.39), 20: (1.85, 1.45), 21: (1.91, 1.51), 22: (1.97, 1.58), 23: (2.04, 1.64), 24: (2.10, 1.71),
+    25: (2.17, 1.78), 26: (2.24, 1.86), 27: (2.32, 1.93), 28: (2.40, 2.02), 29: (2.48, 2.10), 30: (2.56, 2.19),
+    31: (2.64, 2.28), 32: (2.73, 2.38), 33: (2.82, 2.48), 34: (2.91, 2.58), 35: (3.01, 2.69), 36: (3.11, 2.80),
+    37: (3.21, 2.92), 38: (3.32, 3.04), 39: (3.43, 3.17), 40: (3.55, 3.30)}
+MINI_FLASK_ENTRY = "model-cov78-concoction-mini-flask"
+
+
+def mini_flask_mods(main: Skill | None, gem_level: int, ignited: float) -> tuple[list[dict], list[dict]]:
+    """(COV78, the note above) (mods, notes): Explosive Concoction's one Mini Flask a throw at the Ignited boss."""
+    if main is None or main.name != CONCOCTION:
+        return [], []
+    level = min(max(int(gem_level or 20), 1), max(MINI_FLASK_MULTIPLIERS))
+    whole, mini = MINI_FLASK_MULTIPLIERS[level]
+    up = min(max(number(ignited), 0.0), 1.0)
+    label = "Explosive Concoction: a Mini Flask at the Ignited boss*"
+    if up <= 0:
+        return [], [{"label": label, "value": "none", "confidence": "MEDIUM", "entry": MINI_FLASK_ENTRY,
+                     "basis": "Mini Flasks fly only at Ignited enemies (the game's text) and the boss is never Ignited "
+                              "here: none (R95-5b)"}]
+    more = mini / whole * up
+    return [raw_mod("DPS", "MORE", 100 * more, main.name)], [{
+        "label": label, "value": f"+{more:.1%} DPS", "confidence": "MEDIUM", "entry": MINI_FLASK_ENTRY,
+        "basis": (f"one Mini Flask a throw at a lone Ignited boss (R95-5b, MEDIUM-HIGH), x{mini:.2f} against the main "
+                  f"flask's x{whole:.2f} (gem level {level}; game stat sets 7613 / 7612; PoB has no Mini Flask set) x "
+                  f"{up:.0%} of throws with the boss Ignited. It never Ignites. Ignited adds' Mini Flasks not counted "
+                  "(an UNDERCOUNT where adds burn beside the boss)"),
+        "play": "Keep the boss Ignited: each throw then also sends a Mini Flask at it."}]
 
 
 # A Warcry's Power only from enemies inside its area (MECHB51; plans/kw-monster-power.md, a possible OVERCOUNT). KeywordPopups

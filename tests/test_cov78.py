@@ -79,3 +79,12 @@ def test_totem_regeneration_lowers_boss_kills():
     plain, _ = models.minion_boss_kills(*args, 0.0, place, "Shockwave Totem", "Arbiter of Ash", **kw)
     regen, _ = models.minion_boss_kills(*args, 3000.0 * 0.05, place, "Shockwave Totem", "Arbiter of Ash", **kw)
     assert regen <= plain
+
+
+def test_mini_flask_at_the_ignited_boss():
+    flask = Skill(models.CONCOCTION, 1, attack=True)
+    mods, notes = models.mini_flask_mods(flask, 20, 0.5)
+    assert abs(mods[0]["value"] - 100 * 1.45 / 1.85 * 0.5) < 1e-2 and notes[0]["entry"] == models.MINI_FLASK_ENTRY
+    assert models.mini_flask_mods(flask, 20, 0.0)[0] == [] and "never Ignited" in models.mini_flask_mods(flask, 20, 0.0)[1][0]["basis"]
+    assert models.mini_flask_mods(Skill("Spark", 1, spell=True), 20, 1.0) == ([], [])
+    assert models.MINI_FLASK_MULTIPLIERS[1] == (0.70, 0.50)

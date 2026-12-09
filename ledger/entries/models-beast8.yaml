@@ -139,8 +139,8 @@
     explosive_concoction_number_of_secondary_projectiles (quality 0.1 a point: +2 at 20; poe2db Explosive_Concoction,
     read 5 Dec 16:10: Mini Flasks "Throw additional Projectiles at up to 4 Ignited Enemies", quality "Throw additional
     Projectiles at up to (0-2) Ignited Enemies"): it raises how many Ignited ENEMIES get a Mini Flask, one each; one boss
-    is one enemy, so 4 or 6 reach it the same. Not this stat's, and not counted (UNVERIFIED, an open gap): whether the
-    boss itself takes a Mini Flask beside the main flask (no model reads the Mini Flasks set).
+    is one enemy, so 4 or 6 reach it the same. Not this stat's: the boss's own Mini Flask (one a throw while it is
+    Ignited, RESEARCH95 R95-5b) is counted since COV78 by models.mini_flask_mods (model-cov78-concoction-mini-flask).
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/act_dex.lua (ElementalSunderingPlayer)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua 5939 (ExplosiveConcoctionPlayer)", "https://poe2db.tw/us/Explosive_Concoction", "builder/search/models.py (AILMENT_SETS, SUNDERING_SETS)"]
   status: proposed
 
