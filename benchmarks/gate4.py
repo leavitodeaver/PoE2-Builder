@@ -621,6 +621,9 @@ def main() -> None:
         print(f"{path.stem}: default floors: {default_floors_note(fair['short'])['note']}", flush=True)
         print(f"{path.stem}: floors from the fair scoring {request.floors.model_dump(mode='json', exclude_none=True)}; "
               f"PoB's own (before our models) were {fair['pob_floors']}", flush=True)
+        # (SEARCH68) the main-skill reading goes with the reference: the rows below run outside this function (since
+        # the memory retry wrapped it), where saved_main / main_group don't exist (POE2T12214 / 12217 / 12227: NameError)
+        fair["reference_main"] = {"skill": request.main_skill, "saved": saved_main, "group": main_group}
         return (path.stem, request, reference_dps, fair)
 
     fresh_engines()
@@ -670,7 +673,7 @@ def main() -> None:
                          "reference_default_floors": default_floors_note(fair["short"]),
                          "reference_credited_points": fair.get("credited_points", 0),
                          "reference_uptime_drift": fair.get("uptime_drift"),  # (SEARCH55: inner.uptime_drift)
-                         "reference_main": {"skill": request.main_skill, "saved": saved_main, "group": main_group}})
+                         "reference_main": fair.get("reference_main")})
         if legal := fair.get("legal"):  # (SEARCH35: the reference within the search's own limits, beside the raw one)
             rows[-1].update({"reference_dps_legal": legal["dps"], "ratio_legal": dps / legal["dps"] if legal["dps"] else None,
                              "reference_legal_broken": legal["broken"], "reference_legal_changes": legal["changes"],
