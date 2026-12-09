@@ -43284,7 +43284,10 @@ VOLCANO_SPRAY_EVERY, VOLCANO_SLAM_LIMIT, VOLCANO_SECONDS = 0.5, 10.0, 8.0
 # 6 (spike_slam_max_spikes, the tell) and POB_DATA_05, the base Limit at the gem's level (6 to level 7, 9 at 20; whole
 # pillars, linear between, rounded down: LOW between, RE-CHECK at 1.0) and the duration x 8 / 6 (the build's own
 # duration modifiers kept). Its "Attack Speed of 100% of Base" and "0.1 seconds Added Attack Time": SPEED_OF_BASE_1_0 /
-# ADDED_ATTACK_TIME_1_0. The step forward: no damage.
+# ADDED_ATTACK_TIME_1_0. The step forward: no damage. (R10 MECHBB4: RESEARCH101 R101-69, MEDIUM-LOW, best judgment, takes
+# the same even split, 6 + floor(3 (L - 7) / 13): 6 at 7-11, 7 at 12-15, 8 at 16-19, 9 at 20: as coded; its rows, an
+# Arc-like step (6 at 7-10, 7 at 11-14, 8 at 15-19) and rounded to nearest (6 at 7-9, 7 at 10-13, 8 at 14-17, 9 at 18-20),
+# are in scratch/manager/r10/recheck/MECHBB4.md.)
 EARTHSHATTER_PILLARS_1_0 = (7, 6, 20, 9)  # (from level, pillars, to level, pillars)
 EARTHSHATTER_SECONDS_1_0, EARTHSHATTER_SECONDS_05 = 8.0, 6.0
 
@@ -43698,8 +43701,11 @@ def shattering_roar_hit_scale(level: float | None) -> float:
 # (the same press shattering_roar's Intimidate already assumes), x the share of the fight the boss is Frozen
 # (build.ailment_uptimes: a press at a random moment; LOW). Charged: the player's Command cast (COMMAND_CAST, 0 when a
 # minion skill is the main) and the Brute's own attacks for the Roar's 1 s cast, where the score counts them; a net loss
-# isn't pressed for the hit (0). Rows: every press timed into a Freeze (the play a Freeze build makes); a hit without a
-# Freeze (UNVERIFIED reading of the text). Not counted, named: Frozen allies (a party's), the Freeze the Roar consumes
+# isn't pressed for the hit (0). Rows: every press timed into a Freeze (the play a Freeze build makes). (R10 MECHBB4,
+# RESEARCH101 R101-66, HIGH: no damage without a Frozen target in its area: it only Intimidates then (its 0.5 stat set: a
+# 4 m area finds the targets, a 2.4 m burst around each consumed Freeze); the old "a hit without a Freeze" row is gone.)
+# Not counted, named: Frozen allies (a party's; an Ice-Armoured minion within 2.4 m of the boss counts as Frozen under 1.0,
+# R101-66 MEDIUM-HIGH: the R10 post-merge item on r10-mecha2's build.ice_armour_frozen), the Freeze the Roar consumes
 # ending sooner for the build's other Frozen readers (0.5: one consume ends it; 1.0 line 566: a Unique boss three).
 # RE-CHECK at 1.0 (scratch/manager/r10/recheck/MECHBB3.md).
 def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, frozen: float, frozen_how: str = "",
@@ -43737,8 +43743,9 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
              f"press at a random moment (LOW): {gross:,.1f} DPS, less {lost:,.1f} DPS for the Command's "
              f"{COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS) and the Brute's {SHATTERING_ROAR_CAST:g} s Roar "
              f"off its attacks ({brute_dps:,.0f} DPS where the score counts them): {dps:,.1f} DPS. Rows: every press "
-             f"timed into a Freeze: {timed:,.1f} DPS; if the Roar hit without a Freeze (UNVERIFIED reading of 'Consuming "
-             f"Freeze ... to deal damage'): {timed:,.1f} DPS. Not counted: Frozen allies; the consumed Freeze ending "
+             f"timed into a Freeze: {timed:,.1f} DPS; with no Frozen target it deals nothing (RESEARCH101 R101-66, HIGH: it "
+             f"Consumes Freeze to deal damage). Not counted: Frozen allies (an Ice-Armoured minion near the boss, 1.0, "
+             f"R101-66 MEDIUM-HIGH); the consumed Freeze ending "
              "sooner for the build's other Frozen readers. Provisional (RE-CHECK at 1.0)")
     if gross - lost <= 0:
         basis += "; a net loss for the hit, so not pressed for it (0)"
