@@ -241,9 +241,20 @@ def test_592_a_caltrop_lives_its_arming_time_plus_8_s(rules10, monkeypatch):
     assert models.caltrops_life() == pytest.approx(8.5)
 
 
+def test_592_r101_59_a_caltrop_arms_as_it_lands(rules10):
+    # (R10 MECHBB3: its flight at 4 m/s, the support's 3 m ~0.75 s, Trail's 0.8 m 0.2 s; Controlled Hazard +3 s)
+    assert models.caltrops_life(3.0) == pytest.approx(8.75)
+    assert models.caltrops_life(models.TRAIL_CALTROPS_SPREAD) == pytest.approx(8.2)
+    assert models.caltrops_life(3.0, controlled=True) == pytest.approx(11.75)
+    # the support's cap (20 active over the life) binds on a fast spear: 20 / 11.75 a second with Controlled Hazard
+    dps, notes = models.caltrops_support_model(100.0, 1.0, "", 3.0, 2.0, "", 10.0, 100.0, "Spear", controlled=True)
+    assert "11.75 s" in " ".join(n.get("basis", "") + n.get("value", "") for n in notes)
+
+
 def test_592_the_05_path(rules05, monkeypatch):
     monkeypatch.setattr(models, "CALTROPS_ARMING", 0.5)
     assert models.caltrops_life() == models.CALTROPS_SECONDS
+    assert models.caltrops_life(3.0, controlled=True) == models.CALTROPS_SECONDS
 
 
 # ---- 1.0.0 line 980: Hexblast may detonate a curse early, at 65% less damage ----

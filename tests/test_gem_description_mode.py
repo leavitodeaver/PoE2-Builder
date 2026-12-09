@@ -1588,9 +1588,10 @@ def test_magma_spray_fires_once_per_charged_raised_block_and_takes_pobs_flat_ent
     assert dps == 0.0 and notes[0]["entry_cut"] == {} and "without raising it: 0" in notes[0]["play"]
 
 
-def test_trail_of_caltrops_three_a_roll_under_a_still_boss_with_moving_and_zero_rows():
+def test_trail_of_caltrops_three_a_roll_under_a_still_boss_with_moving_and_zero_rows(monkeypatch):
     """GEM26, RESEARCH35 R35-23: Caltrops a second = rolls a second x 3 x projectiles (held to 20 active over 8 s), each
     at PoB's hit; the boss standing still the headline; moving-ceiling and 0 rows."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB3 (R101-59 Caltrops arming): pins 0.5's rule; 1.0's in tests/test_r10_mechbb2.py 592)
     dps, mods, notes = models.trail_of_caltrops_model(40.0, 1.0, 0.2, "test", main_dps=20.0, main="Spark")
     assert dps == pytest.approx(3 / models.DODGE_EVERY * 40.0)
     assert notes[0]["label"].startswith("Time spent dodge rolling")  # (the user, 7 Nov: the rolls' time off the main)
@@ -1738,10 +1739,11 @@ def test_stomping_ground_counts_shield_charges_footsteps_at_the_boss():
     assert models.stomping_ground_model(0.5, 40.0, "Whirling Slash") == (0.0, [])
 
 
-def test_caltrops_support_lands_a_share_under_the_boss_and_none_with_pierce():
+def test_caltrops_support_lands_a_share_under_the_boss_and_none_with_pierce(monkeypatch):
     """GEM28 (RESEARCH36 R36-15): a spear ending its flight on the boss drops its Caltrops within 3 m; ((r + 0.5) / 3)^2
     land under a boss of radius r (LOW), held to 20 active over 8 s; with Pierce / Chain / Fork none end on the boss;
     PoB's one-a-use entry out."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB3 (R101-59 Caltrops arming): pins 0.5's rule; 1.0's in tests/test_r10_mechbb2.py 592)
     assert models.caltrops_under_boss_share(0.4) == pytest.approx(0.09)
     assert models.caltrops_under_boss_share(5.0) == 1.0
     dps, notes = models.caltrops_support_model(1.0, 1.0, "none", 1, 0.4, "0.4 m", 100.0, 1.2, "Explosive Spear",

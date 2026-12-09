@@ -5423,13 +5423,15 @@ def caltrops_support(build: Build, stats: dict, cut=None) -> tuple[float, list[d
         own_set = (build.call("setRates", index=group["index"], active=n)["sets"] or [{}])[0]
         radii = (models.number(own_set.get("AreaOfEffectRadius")) / 10,
                  models.number(own_set.get("AreaOfEffectRadiusSecondary")) / 10)
+        controlled = models.CONTROLLED_HAZARD in gems  # (R10 MECHBB3, R101-59: its 3 s arming, line 592)
         dps, these = models.caltrops_support_model(hits, end, end_how, each, radius, radius_how, hit, uses, source,
                                                    models.number(row.get("TotalDPS")) if in_full else 0.0, radii,
-                                                   0.0 if chain > 0 else None)
+                                                   0.0 if chain > 0 else None, controlled)
         press_add(build, group, source, press, "CaltropsSupport",
                   lambda f, a=(hits, end, end_how, each, radius, radius_how, hit, uses, source,
-                               models.number(row.get("TotalDPS")) if in_full else 0.0, radii, 0.0 if chain > 0 else None):
-                  models.caltrops_support_model(a[0] * f, *a[1:7], a[7] * f, *a[8:])[0], main_index)
+                               models.number(row.get("TotalDPS")) if in_full else 0.0, radii, 0.0 if chain > 0 else None),
+                  c=controlled: models.caltrops_support_model(a[0] * f, *a[1:7], a[7] * f, *a[8:], controlled=c)[0],
+                  main_index)
         for note in these:
             note.pop("entry_cut", None)  # (cut above, by this group's share)
         total, notes = total + dps, notes + these

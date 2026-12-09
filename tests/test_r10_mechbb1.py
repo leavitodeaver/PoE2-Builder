@@ -552,7 +552,8 @@ def test_1066_travel_uses_lay_caltrops(rules10):
     assert base == pytest.approx(3 / 4 * 100) and more == pytest.approx(3 * (1 / 4 + 0.5) * 100)
     assert "1066" in notes[-1]["basis"]
     # the 20-active cap over 8 s holds
-    assert models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0, travel=5.0)[0] == pytest.approx(20 / 8 * 100)
+    assert models.trail_of_caltrops_model(100.0, 1.0, 0.0, every=4.0, travel=5.0)[0] == pytest.approx(
+        20 / models.caltrops_life(models.TRAIL_CALTROPS_SPREAD) * 100)  # (R10 MECHBB3: 8.2 s, R101-59)
 
 
 def test_1066_the_05_path(rules05):
