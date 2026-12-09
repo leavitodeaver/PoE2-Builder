@@ -114,7 +114,7 @@ def test_sacrifice_of_sight_leaves_ball_lightning_whole_and_labels_landing_proje
     mods, notes = models.sacrifice_sight_model(texts, SimpleNamespace(name="Ball Lightning"), True)
     assert mods == [] and notes[0]["value"] == "x1.00" and "moves through" in notes[0]["basis"]
     mods, notes = models.sacrifice_sight_model(texts, SimpleNamespace(name="Gas Arrow"), True)
-    assert mods and "fired at the ground" in notes[0]["basis"]
+    assert mods == [] and notes[0]["value"] == "x1.00" and "R101-88" in notes[0]["basis"]  # (landing whole)
     mods, notes = models.sacrifice_sight_model(texts, SimpleNamespace(name="Lightning Arrow"), True)
     assert mods and "fired at the ground" not in notes[0]["basis"]
 

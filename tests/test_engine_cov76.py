@@ -56,3 +56,26 @@ def number_or_zero(value):
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def test_set_and_group_limited_lines_reach_a_skills_own_damage_over_time(engine):
+    """COV76 (the manager 9 Dec 02:09): PoB's dotCfg carries no skillCond, so the bridge mirrors its BridgeStatSet /
+    BridgeGroup flags onto the skill's own ModList conditions; a Rune-set or group-scoped line now moves the Rune DoT."""
+    from builder.search import models
+
+    search = _settled(engine, "Bitter Dead")
+    build = search.assumptions.build
+    base = [m for m in search.assumptions.mods if m.get("tag") != models.BITTER_DOT_ENTRY]
+    whole = build.call("setAssumptions", mods=base, fields=["TotalDot"])["stats"]["TotalDot"]
+    group = next(g["index"] for g in build.groups() if any(k["name"] == "Bitter Dead" for k in g["skills"]))
+    by_set = models.line("1% less Damage", 50.0, skill="Bitter Dead", sets=["Rune"])
+    by_group = {**models.line("1% less Damage", 50.0, skill="Bitter Dead"), "group": group}
+    other_set = models.line("1% less Damage", 50.0, skill="Bitter Dead", sets=["Explosion"])
+    got = {name: build.call("setAssumptions", mods=base + [m], fields=["TotalDot"])["stats"]["TotalDot"]
+           for name, m in (("set", by_set), ("group", by_group), ("other", other_set))}
+    build.call("setAssumptions", mods=search.assumptions.mods, fields=[])
+    print("PROBE", whole, got)
+    assert whole > 0
+    assert got["set"] == pytest.approx(whole * 0.5, rel=1e-3)
+    assert got["group"] == pytest.approx(whole * 0.5, rel=1e-3)
+    assert got["other"] == pytest.approx(whole, rel=1e-3)  # (another set's line stays off the Rune)

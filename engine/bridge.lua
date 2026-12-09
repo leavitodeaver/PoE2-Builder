@@ -7032,6 +7032,20 @@ local function installGroupAssumptions()
 			cfg.skillCond["BridgeStatSet" .. holder.statSet.label] = true
 		end
 		calcs.bridgeGroupSkillData(activeSkill)
+		-- (COV76, the manager 9 Dec 02:09; probe POE2T16208) PoB builds a skill's own damage-over-time cfg with no
+		-- skillCond (CalcOffence 6040-6048 dotCfg, 6080 the per-type one, 5969 decayCfg), so a line tagged with the
+		-- BridgeStatSet<label> / BridgeGroup<index> conditions never reached that DoT (Bitter Dead's Rune set kept its
+		-- whole 121.75). ModStore's Condition tag also reads GetCondition on the store being summed (ModList.SumInternal
+		-- evaluates the parent's mods in the skill's context), so mirror those flags onto this copy's own skillModList:
+		-- every cfg of this skill copy (hit, ailment, DoT) now sees them, and no other skill does
+		local own = activeSkill and activeSkill.skillModList
+		if own and own.conditions and cfg and cfg.skillCond then
+			for var, on in pairs(cfg.skillCond) do
+				if on and type(var) == "string" and (var:sub(1, 13) == "BridgeStatSet" or var:sub(1, 11) == "BridgeGroup") then
+					own.conditions[var] = true
+				end
+			end
+		end
 		return unpack(results)
 	end
 end
