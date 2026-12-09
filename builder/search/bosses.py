@@ -35,6 +35,8 @@ import os
 import re
 from typing import NamedTuple
 
+from builder import wording10
+
 
 class Kills(NamedTuple):
     """Killable adds in a boss fight (MECHD1; AUDIT16 A16-2, the manager's ruling): one add every `every` s while the
@@ -722,7 +724,7 @@ PIN_STOPS_LINE = "pinned enemies cannot perform actions"
 
 
 def pin_stops_actions(stats: dict) -> bool:
-    return any(PIN_STOPS_LINE in str(t).strip().lower() for t in (stats.get("_texts") or ()))
+    return any(wording10.contains(str(t).strip().lower(), PIN_STOPS_LINE) for t in (stats.get("_texts") or ()))
 
 
 # (MECHD10 turn 2; RESEARCH77 R76-9 (2), LEAN MEDIUM-LOW) "N% increased Stun Duration" (local_base_stun_duration_+%,
@@ -735,7 +737,7 @@ def pin_stops_actions(stats: dict) -> bool:
 # lines lengthen the boss's HEAVY Stun too: heavy_stun_seconds = the boss's own Heavy Stun (BossBase.ot 4 s; Olroth
 # 6.07 s) x the same scale. models.heavy_stun_rate's cycle (the stun + the refill) and heavy_stunned_share /
 # stunned_or_primed_share read it. Rows: each kind at its base length (if the lines lengthen only the other kind).
-STUN_DURATION_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Stun Duration(?: on Enemies)?$", re.I)
+STUN_DURATION_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Stun Duration(?: on (?:Enemies|Targets))?$", re.I)
 STUN_DOUBLE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to double Stun Duration$", re.I)
 
 

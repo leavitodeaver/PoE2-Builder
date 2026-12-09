@@ -2361,7 +2361,7 @@ def no_life_uses_model(build, texts: list[str], gain: Charges | None = None) -> 
 DAMAGE_OWN = [
     (re.compile(r"^Every \d+(?:\.\d+)? seconds during Effect, deal \d+(?:\.\d+)?% of Mana spent", re.I),
      "deals Chaos damage to enemies near you (its own line)"),
-    (re.compile(r"^Gain \(?[\d.]+(?:-[\d.]+)?\)? Rage when Hit by an Enemy during effect$", re.I),
+    (re.compile(r"^Gain \(?[\d.]+(?:-[\d.]+)?\)? Rage when Hit by (?:an Enemy|a Target) during effect$", re.I),
      "Rage when hit during its effect (1% more Attack damage per Rage)"),
     (re.compile(r"^No Inherent loss of Rage during effect$", re.I), "no Rage loss during its effect"),
 ]

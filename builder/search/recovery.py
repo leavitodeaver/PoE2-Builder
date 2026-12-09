@@ -106,16 +106,16 @@ MANA_ON_KILL = "mana_remnants_chance_to_spawn_orb_on_killing_enemy_with_elementa
 REMNANT_DEFAULTS = {LIFE_EVERY: 3000.0, LIFE_ON_KILL: 25.0, MANA_EVERY: 2000.0, MANA_ON_KILL: 25.0}
 
 NUM = r"(\d+(?:\.\d+)?)"
-PRESENCE_DEATH = re.compile(rf"recover {NUM}% of your maximum (life|mana) when an enemy dies in your presence", re.I)
+PRESENCE_DEATH = re.compile(rf"recover {NUM}% of your maximum (life|mana) when (?:an enemy|a target) dies in your presence", re.I)
 REMNANT_PICKUP = re.compile(rf"recover {NUM}% of maximum (life|mana) when you collect a remnant", re.I)
 CHARM_OWN = re.compile(rf"^recover {NUM} (life|mana) when used$", re.I)
 CHARM_ANY = re.compile(rf"recover {NUM}% of maximum mana when a charm is used", re.I)
 WARCRY_BOTH = re.compile(rf"recover {NUM}% of maximum life and mana when you use a warcry", re.I)
 WARCRY_LIFE = re.compile(rf"recover {NUM}% of maximum life when you use a warcry", re.I)
-HEAVY_STUN_UNIQUE = re.compile(rf"recover {NUM}% of maximum life when you heavy stun a rare or unique enemy", re.I)
-IGNITE_PCT = re.compile(rf"recover {NUM}% of maximum life when you ignite an enemy", re.I)
-IGNITE_FLAT = re.compile(rf"recover {NUM} life when you ignite an enemy", re.I)
-SHOCK_PCT = re.compile(rf"recover {NUM}% of maximum mana when you shock an enemy", re.I)
+HEAVY_STUN_UNIQUE = re.compile(rf"recover {NUM}% of maximum life when you heavy stun a rare or unique (?:enemy|target)", re.I)
+IGNITE_PCT = re.compile(rf"recover {NUM}% of maximum life when you ignite (?:an enemy|a target)", re.I)
+IGNITE_FLAT = re.compile(rf"recover {NUM} life when you ignite (?:an enemy|a target)", re.I)
+SHOCK_PCT = re.compile(rf"recover {NUM}% of maximum mana when you shock (?:an enemy|a target)", re.I)
 # Spent and consumed (MECHC13; game files' stat descriptions, build 26476662, exact wording without the markup)
 ENDURANCE_SPENT = re.compile(rf"recover {NUM}% of maximum life for each endurance charge consumed", re.I)
 POWER_SPENT = re.compile(rf"recover {NUM}% of maximum mana when you consume a power charge", re.I)
@@ -149,7 +149,7 @@ SPENT_LINES = (ENDURANCE_SPENT, POWER_SPENT, GLORY_SPENT, COMBO_SPENT, CORPSE_LI
 # regenerate_%_armour_as_life_over_1_second_on_block (ArmourAsLifeRegnerationOnBlockUniqueShieldStrInt6),
 # regenerate_X_life_over_1_second_on_cast (RegenerateLifeOnCastUniqueWand4) and PoB's Lifesprig wording "Leeches 1% of
 # maximum Life when you Cast a Spell")
-MISSING_BEFORE_HIT = re.compile(rf"recover {NUM}% of missing life before being hit by an enemy", re.I)
+MISSING_BEFORE_HIT = re.compile(rf"recover {NUM}% of missing life before being hit by (?:an enemy|a target)", re.I)
 ARMOUR_ON_BLOCK = re.compile(rf"regenerate {NUM}% of your armour as life over 1 second when you block", re.I)
 CAST_REGEN = re.compile(rf"regenerate {NUM} life over 1 second when you cast a spell", re.I)  # (no PoE2 carrier either: RESEARCH26 R26-69, HIGH;
 # PoE2's Lifesprig has the Leech line below instead; kept, harmless)
@@ -176,7 +176,7 @@ STUNNED_ES = re.compile(rf"regenerate {NUM}% of maximum energy shield over 1 sec
 # Scarred Faith's "You cannot Recover Energy Shield to above Armour" caps the pool, not the rate: not applied (LOW).
 # The "if you have at least N Tribute" form (Twice Bled, PREVENTED_LIFE_TRIBUTE; MECHC25, COV27 (c): before, unread, an
 # UNDERCOUNT) counts when PoB's Tribute output (CalcPerform 493, the summed "+N to Tribute") reaches N, else 0, noted.
-PREVENTED_ES = re.compile(rf"^{NUM}% of physical damage prevented recouped as energy shield per enemy power$", re.I)
+PREVENTED_ES = re.compile(rf"^{NUM}% of physical damage prevented recouped as energy shield per (?:enemy|target) power$", re.I)
 PREVENTED_LIFE = re.compile(rf"^{NUM}% of physical damage prevented recouped as life$", re.I)
 PREVENTED_LIFE_TRIBUTE = re.compile(rf"^{NUM}% of physical damage prevented recouped as life if you have at least {NUM} "
                                     r"tribute$", re.I)

@@ -284,7 +284,7 @@ def never_on(mods: list[dict], setters: Setters) -> list[tuple[str, str, str]]:
 
 NUM = re.compile(r"(?<![\w.])[+-]?\d+(?:\.\d+)?")
 CONDITION_WORDS = re.compile(r"\b(?:while|if|recently|for each|during|whilst|unless)\b"
-                             r"|\bper (?!second|minute|hit\b|enemy hit|enemy killed|cast\b|use\b)\w+"
+                             r"|\bper (?!second|minute|hit\b|(?:enemy|target) hit|(?:enemy|target) killed|cast\b|use\b)\w+"
                              r"|\bagainst (?!you\b)\w+", re.I)
 # Names that carry the condition themselves (life on hit or kill, recovery on block, damage taken, charges per use ...)
 SELF_CONDITIONED = re.compile(r"On(?:Hit|Block|Kill|Crit|Use)|Taken|Regen|PerSecond|Leech|Recoup|Reflect|Gain|Cost|Duration|"
@@ -372,7 +372,7 @@ def lost(text: str, mods: list[dict]) -> list[dict]:
         if kind == "damage type":
             continue  # PoB keeps damage types in the modifier's name (FireDamage), checked below
         if re.search(pattern, lower) and not restricted and RESTRICTION_NAMES[kind].lower() not in names.lower() \
-                and not re.search(r"attack and cast|level of all|base critical hit chance|unarmed|attack hits to apply|enemy attacks|with this weapon|taken on minion", lower) \
+                and not re.search(r"attack and cast|level of all|base critical hit chance|unarmed|attack hits to apply|(?:enemy|target) attacks|with this weapon|taken on minion", lower) \
                 and not re.search(r"Gem|Level|Weapon|Local|ExtraSkill|Base|Block", names):
             found.append({"kind": "restriction lost", "detail": f"{kind} restriction in the text, none parsed", "inflates": True})
             break

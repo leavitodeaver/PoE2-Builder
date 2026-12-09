@@ -23,9 +23,9 @@ from builder.search.models import UNIT, Inputs, Skill, derived, line, number
 NO_MERCY = "NoMercy"  # flag (the passive) and, as NoMercyMore, the derived "more Damage" % x UNIT
 NO_MERCY_MORE = "NoMercyMore"
 WITCHBANE = "Witchbane"  # the condition Witchbane's ledger entry switches on (pob-gaps-boss.yaml witchbane-concentration)
-NO_MERCY_LINE = re.compile(r"^Deal up to (\d+)% more Damage to Enemies based on their missing Concentration$", re.I)
-CONCENTRATION = re.compile(r"^Enemies have Maximum Concentration equal to (\d+)% of their Maximum Life$", re.I)
-BREAK = re.compile(r"^Break enemy Concentration on Hit equal to (\d+)% of Damage Dealt$", re.I)
+NO_MERCY_LINE = re.compile(r"^Deal up to (\d+)% more Damage to (?:Enemies|Targets) based on their missing Concentration$", re.I)
+CONCENTRATION = re.compile(r"^(?:Enemies|Targets) have Maximum Concentration equal to (\d+)% of their Maximum Life$", re.I)
+BREAK = re.compile(r"^Break (?:enemy|target) Concentration on Hit equal to (\d+)% of Damage Dealt$", re.I)
 
 
 def no_mercy_more(maximum: float, hit_share: float, concentration: float = 30.0, broken: float = 100.0) -> float:
@@ -422,12 +422,12 @@ def flask_used_model(tree_texts: list[str], uses: dict[str, tuple[float, str]]) 
 # wording: none (checked: Mods' stats with _vs_ / against_ a category: only physical damage taken from Beasts, COV-A's).
 CATEGORY = "MonsterCategoryLines"  # the ledger flag (passives-batch4.yaml passives-model-monster-category)
 CATEGORY_LINE = re.compile(r"^(\d+)% increased (Damage|Critical Hit Chance|Duration of Ailments|Immobilisation buildup) "
-                           r"(?:against|on) (Demons|Humanoids|Beasts|Constructs|Undead Enemies)$", re.I)
+                           r"(?:against|on) (Demons|Humanoids|Beasts|Constructs|Undead (?:Enemies|Targets))$", re.I)
 CATEGORY_TEXT = {"damage": "1% increased Damage", "critical hit chance": "1% increased Critical Hit Chance",
                  "duration of ailments": "1% increased Duration of Ailments on Enemies",
                  "immobilisation buildup": "1% increased Immobilisation buildup"}
 CATEGORY_NAME = {"demons": "Demon", "humanoids": "Humanoid", "beasts": "Beast", "constructs": "Construct",
-                 "undead enemies": "Undead"}
+                 "undead enemies": "Undead", "undead targets": "Undead"}
 # The manager's ruling on RESEARCH23 #138 (monster-category-one-per-boss.md) and #147 (the King's split), until the
 # presets carry `category` themselves (asked of MECH-A).
 BOSS_CATEGORY = {

@@ -21,6 +21,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from builder import wording10
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search.context import gem_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
@@ -74,7 +75,7 @@ def _hit_recently(stats: dict) -> bool:
 WITHERED_MAX = 10  # "Withered applies 5% increased Chaos damage Taken, and can be inflicted up to 10 times" (poe2db)
 WITHER_CHANCE = re.compile(r"(\d+)% chance to inflict Withered for (\d+(?:\.\d+)?) seconds on Hit", re.I)
 WITHER_SPELLS = re.compile(r"^Spells have\b", re.I)  # (the unique's "Spells have a 25% chance ...": not for an Attack)
-WITHER_KEEP = re.compile(r"Withered does not expire on Enemies (Ignited by you|you Ignite)", re.I)
+WITHER_KEEP = re.compile(r"Withered does not expire on (?:Enemies|Targets) (Ignited by you|you Ignite)", re.I)
 WITHER_FOREVER = re.compile(r"^Withered you inflict has infinite Duration$", re.I)
 # Withered from gems (RULE_AUDIT #1, MECH42, 11 Nov 2026). Game files (build 26476662), every stat whose id holds "wither"
 # and where it's used (scratch/mech42/wither_scan.py): skill stat sets WitherPlayer (active_skill_withered_base_duration_ms,
@@ -131,7 +132,7 @@ WITHER_MINIONS = re.compile(r"^Minions have (\d+)% chance to inflict Withered on
 # the fight (curse_uses' share = rate x duration < 1) finds it uncursed at every trigger: share / duration applications a
 # second (the triggers taken as evenly spaced, MEDIUM), each x the share the build's other curses are off. Not offered:
 # letting a hand-cast curse lapse on purpose (5 stacks every duration + CURSE_DELAY, the curse off the delay each time).
-WITHER_HEX = re.compile(r"^Non-Cursed enemies you Curse have (\d+) Withered stacks inflicted on them$", re.I)
+WITHER_HEX = re.compile(r"^Non-Cursed (?:enemies|targets) you Curse have (\d+) Withered stacks inflicted on them$", re.I)
 # Wither Away (MECH83; MECH82's Handover step 3, RESEARCH26 R26-34's "same for WITHER_UNCOUNTED's entry line"; before, the
 # line counted 0: an UNDERCOUNT). The passive chaos38 (PassiveSkills, 26650308: withered_magnitude_+% 20
 # and inflict_withered_for_x_seconds_on_unwithered_enemies_when_they_enter_your_presence 8; stat_descriptions "Unwithered
@@ -148,7 +149,7 @@ WITHER_HEX = re.compile(r"^Non-Cursed enemies you Curse have (\d+) Withered stac
 # of the fight (the lower reading: an entry while the others' stacks are up is lost). Only that "at least one" matters to
 # PoB's whole count when s < 1: the box is 1 stack for that share (the uptime weighting, Blackflame's way); from s >= 1 the
 # entry's expected stacks join the others'. Duration modifiers on Withered aren't read (as the other lines).
-WITHER_ENTRY = re.compile(r"^Unwithered enemies are Withered for (\d+(?:\.\d+)?) seconds? when they enter your Presence$",
+WITHER_ENTRY = re.compile(r"^Unwithered (?:enemies|targets) are Withered for (\d+(?:\.\d+)?) seconds? when they enter your Presence$",
                           re.I)
 
 
@@ -778,7 +779,7 @@ def kill_events(when: str, stats: dict, twice: bool = True) -> tuple[float, str]
         held = [t.lower() for t in (stats.get("_weapon_types") or [stats.get("_weapon") or ""]) if t]
         if not any(word in t for t in held):
             return 0.0, f"on kills with a {word.capitalize()}, and none is held: 0"
-    enemy_only = bool(re.search(r"\benem(?:y|ies)\b|\bmonsters?\b", when))
+    enemy_only = bool(re.search(r"\b(?:enem(?:y|ies)|targets?)\b|\bmonsters?\b", when))
     rate = enemies if enemy_only else total
     label = (f"{rate:.3f} kills/s" + (" (enemies only: the line says 'enemy')" if enemy_only and total > enemies else "")
              + f": {how}")
@@ -1475,7 +1476,7 @@ def _charge_rate_uncapped(text: str, kind: str, stats: dict) -> tuple[float, str
         return endurance_support_rate(support, stats)
     if (support := POWER_SUPPORT_TEXT.get(text.strip())) is not None:  # (MECHC54: POWER_SUPPORTS' note)
         return power_support_rate(support, stats)
-    if "destroyed by an enemy will drop a remnant" in full:
+    if wording10.contains(full, "destroyed by an enemy will drop a remnant"):
         # (MECHC54; THE USER'S RULING, 9 Nov, reconfirmed 20 Nov for Void Illusion "Yes, same 5 s", via the manager 19:45
         # 22 Nov: the boss destroys a dodge-roll copy every 5 s) Lingering Illusion's Power Charge Remnants, as
         # assumptions.REMNANT_SOURCES reads them (GEM's Empowered Sparks code too): 1.76 Remnants a copy, LOW
@@ -1567,11 +1568,11 @@ def power_support_rate(name: str, stats: dict) -> tuple[float, str]:
 # side skills' Heavy Stuns aren't rated: they share the boss's one stun bar, SIDE_BREAK_SKIP).
 ENDURANCE_SUPPORTS = {"Enduring Impact I": ("stun", 1.0), "Enduring Impact II": ("stun", 3.0),
                       "Armour Break II": ("break", 0.15), "Armour Break III": ("break", 0.20)}
-ENDURANCE_SUPPORT_TEXT = {
+ENDURANCE_SUPPORT_TEXT = wording10.with_target_keys({
     "Supports any skill that Hits enemies, giving it a chance to gain an Endurance Charge when causing a Heavy Stun.":
         "stun",
     "Supports Skills that Hit Enemies, causing those Hits to Break Armour based on a portion of Physical Damage dealt. On "
-    "Fully Breaking Armour with Supported Skills, you have a chance to gain an Endurance Charge.": "break"}
+    "Fully Breaking Armour with Supported Skills, you have a chance to gain an Endurance Charge.": "break"})
 
 
 # Perfected Endurance (MECHC65, GEM44's MECH-C row; an OVERCOUNT before): its description, "Supported Skills grant at
@@ -1582,7 +1583,7 @@ ENDURANCE_SUPPORT_TEXT = {
 # such skills: an upper bound, MEDIUM), the main skill at its uses x its share, another at its group's rate; split over
 # the copies of the description in the build's lines (stats["_perfected_endurance"], set by Conditions.evidence).
 PERFECTED_ENDURANCE = "Perfected Endurance"
-PERFECTED_ENDURANCE_TEXT = re.compile(r"grant at least one Endurance Charge when Hitting an enemy with Perfect Timing", re.I)
+PERFECTED_ENDURANCE_TEXT = re.compile(r"grant at least one Endurance Charge when Hitting (?:an enemy|a target) with Perfect Timing", re.I)
 
 
 def perfected_endurance_rate(stats: dict) -> tuple[float, str]:
@@ -1764,7 +1765,7 @@ DISTANCE_LINE = re.compile(r"\bin your presence\b|\bclose range\b|\bwithin \d+(?
                            r"\bsurrounded\b", re.I)
 
 PRESENCE_LINE = re.compile(r"\bin your presence\b", re.I)
-OUTSIDE_PRESENCE_LINE = re.compile(r"\bno enemies are in your presence\b|\boutside (?:of )?your presence\b", re.I)  # (MECH88)
+OUTSIDE_PRESENCE_LINE = re.compile(r"\bno (?:enemies|targets) are in your presence\b|\boutside (?:of )?your presence\b", re.I)  # (MECH88)
 
 
 def natural_distance(main_types: set[str], skill: str = "", reach: float | None = None) -> float:
@@ -2847,7 +2848,7 @@ def rage_max_charges(lines: list[str], stats: dict, kinds: list[str]) -> list[tu
 # on no unique, R37-8, so no Buff Effect scaling; duration modifiers not read). Its "Hits with Spell Damage grant
 # 3 Rage per stack" isn't fed back into Rage (an undercount for a Spell build that spends Rage). MEDIUM.
 DRUIDIC_PROWESS_SPENT = re.compile(r"^Gain (\d+) Druidic Prowess for every (\d+) total Rage spent$", re.I)
-DRUIDIC_PROWESS_STUN = re.compile(r"^Gain (\d+) Druidic Prowess when you Heavy Stun a Rare or Unique Enemy$", re.I)
+DRUIDIC_PROWESS_STUN = re.compile(r"^Gain (\d+) Druidic Prowess when you Heavy Stun a Rare or Unique (?:Enemy|Target)$", re.I)
 DRUIDIC_PROWESS_MAX, DRUIDIC_PROWESS_SECONDS, DRUIDIC_PROWESS_SPEED = 3, 10.0, 10.0
 
 
@@ -3824,7 +3825,7 @@ RAGE_PER_SPENT = re.compile(r"\bregenerate (\d+(?:\.\d+)?) Rage per second per (
 RELENTLESS_RAGE = "Relentless Rage"
 RELENTLESS_SPEND, RELENTLESS_GAIN = 30.0, 10.0
 RAGE_NOT_SOURCE = re.compile(r"cannot gain|instead|\ballies\b|companions|benefits|per (?:\d+ )?Rage|when you lose|"
-                             r"per enemy power|if you have gained", re.I)
+                             r"per (?:enemy|target) power|if you have gained", re.I)
 # Rage spent per use (molten_crash_optionally_consume_X_rage_for_fissures 10, bear_slam_spend_X_rage_for_stronger_slam 10,
 # support_rageforged_consumes_X_rage_to_enrage_skill_use 10; Fury of the Mountain's own amount isn't in its stat set: 10
 # assumed like the others) and per second while channelled (CostAmounts: Rampage 300, Flame Breath 360 Rage a minute;
@@ -5074,7 +5075,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
 # model decides whether the flask counts). "While at maximum Frenzy Charges": only when the Frenzy Charges held reach it.
 ONSLAUGHT_DURATION = 4.0
 ONSLAUGHT_SOURCE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?\b(?:you )?(?:gain|grants?)\b (?:you )?Onslaught\b(.*)$", re.I)
-ONSLAUGHT_NOT_SOURCE = re.compile(r"companions|minions (?:have|gain)|onslaught to (?:nearby )?enemies|enemies gain|\ballies\b|"
+ONSLAUGHT_NOT_SOURCE = re.compile(r"companions|minions (?:have|gain)|onslaught to (?:nearby )?(?:enemies|targets)|(?:enemies|targets) gain|\ballies\b|"
                                   r"grants skill|per onslaught|"
                                   r"while you have onslaught|instead", re.I)
 
@@ -5306,7 +5307,7 @@ def current_es_percent(lines: list[str], stats: dict) -> tuple[float, str]:
 # per / each / time, their Mods and PassiveSkills users in game 26650308: Unbending's
 # stun_threshold_+%_for_each_time_hit_recently_up_to_100% is the one source; number_of_times_have_been_hit_recently has
 # no Mods / passive user; PoB's ModCache: line 1697 the one Multiplier:BeenHitRecently user.)
-HIT_RECENTLY_COUNT = re.compile(r"for each time you've been Hit by an Enemy Recently", re.I)
+HIT_RECENTLY_COUNT = re.compile(r"for each time you've been Hit by (?:an Enemy|a Target) Recently", re.I)
 
 
 def hits_recently(lines: list[str], stats: dict) -> tuple[float, str]:
@@ -5774,7 +5775,7 @@ def onslaught_carried(lines: list[str], stats: dict, main_types: set) -> tuple[f
     """(the share of the fight Onslaught carried in from a kill before the arena covers, how), or None without an
     on-kill Onslaught line (ONSLAUGHT_CARRIED's note)."""
     found = [t for t in lines if re.search(r"\bkill", t, re.I) and ONSLAUGHT_SOURCE.search(t) and qualifies(t, main_types)
-             and not re.search(r"nearby enemies|minion|companion", t, re.I)]
+             and not re.search(r"nearby (?:enemies|targets)|minion|companion", t, re.I)]
     if not found:
         return None
     expiry = stats.get("_buff_expiry")
@@ -6285,7 +6286,7 @@ def _debuff_pattern(var: str) -> re.Pattern:
     # (MECH90: "N% chance for Attacks to <verb>" too; the line's "Attacks" asks for an Attack main skill, qualifies)
     return re.compile(rf"(?:(\d+(?:\.\d+)?)% (?:global )?chance (?:for (?:attacks|spells|hits) )?to )?"
                       rf"\b(?:permanently )?{verb}\b{where}(.*)$|"
-                      rf"\benemies\b(.*?)\b(?:are|become) {participle}\b(.*)$", re.I)
+                      rf"\b(?:enemies|targets)\b(.*?)\b(?:are|become) {participle}\b(.*)$", re.I)
 
 
 # (MECH92; the catalog's kw-debilitate / parry-blind rows and an OVERCOUNT) The crafted jewel suffixes "Blind Enemies on
@@ -6376,7 +6377,7 @@ def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[
         return up, f"the boss {metres:g} m away, your Presence {radius:.1f} m"
     if "you curse" in when:
         return models.curse_share(stats.get("_curse_uses") or [])
-    if "near enemies you mark" in when:  # (MECH87: MARK_BLIND, the boss's Marked share)
+    if wording10.contains(when, "near enemies you mark"):  # (MECH87: MARK_BLIND, the boss's Marked share)
         return stats.get("_marked") or (0.0, "the boss's Marked share wasn't read (0, labelled)")
     if "shield is raised" in when and var == "conditionEnemyBlinded":  # (Bastion of Light: models.raised_plan, MECHC21)
         plan = stats.get("_raised_plan")
@@ -6922,7 +6923,7 @@ def _self_ignited(lines: list[str], stats: dict) -> tuple[object, str, float] | 
 # "Enemies near Enemies you Mark are Blinded" (marks27: enemies_near_marked_enemy_are_blinded; MECH87, an UNDERCOUNT:
 # the Blinded box counted it 0): the Marked boss counts as near itself (RESEARCH30 R30-8 (2), MEDIUM-LOW), so it is
 # Blinded while Marked (Conditions._marked_share, mark_model's share); "not Blinded" is the row in the basis.
-MARK_BLIND = re.compile(r"^enemies near enemies you mark are blinded$", re.I)
+MARK_BLIND = re.compile(r"^(?:enemies|targets) near (?:enemies|targets) you mark are blinded$", re.I)
 SELF_IMMOLATION_LINE = re.compile(r"^ignites you cause are reflected back to you$", re.I)
 # Buildup on Empowered Attacks (MECH86; the catalog's kw-stun / kw-freeze entries, UNDERCOUNTS of the boss's Heavy Stuns
 # and Freezes): "Empowered Attacks have 50% increased Stun Buildup" (Bravado, warcries16:
@@ -6973,7 +6974,7 @@ GRINNING_FIELDS = ("Life", "EnergyShield", "CritChance", "Speed", "HitChance", "
 # your Presence and a roll reaches past its edge; else never). Recently = 4 s (RECENTLY); the events taken as random in
 # time (as her_declaration: the lower reading), the share 1 - e^(-4 r). The line goes to PoB without its condition, x
 # that share (a single boss: every hit is against it). Row: without rolling out of the Presence, none.
-PRESENCE_RECENTLY = re.compile(r"^(.+?) against Enemies that have (exited|entered) your Presence Recently$", re.I)
+PRESENCE_RECENTLY = re.compile(r"^(.+?) against (?:Enemies|Targets) that have (exited|entered) your Presence Recently$", re.I)
 
 
 def presence_recently_mods(texts: list[str], stats: dict, metres: float) -> tuple[list[dict], list[dict]]:
@@ -7350,7 +7351,7 @@ def reflected_curse_mods(texts: list[str], curses: list[dict]) -> tuple[list[dic
 # grep over PoB's Modules) and the bridge's "Flag:CannotStun" stat hands to models.light_stun_rate. Freeze, Electrocute,
 # Pin and Daze aren't Stuns and keep their buildup. Read as all your skills' hits (totems' too, as PoB's flag does: LOW
 # for a totem's hits); minions' hits aren't yours.
-CANNOT_STUN = re.compile(r"^your hits cannot stun enemies$", re.I)
+CANNOT_STUN = re.compile(r"^your hits cannot stun (?:enemies|targets)$", re.I)
 
 
 def cannot_stun_mods(texts: list[str]) -> tuple[list[dict], str]:
@@ -7484,7 +7485,7 @@ def opening_move_dazed(window: float, fight_seconds: float, duration: float) -> 
     return up, (f"the boss on Full Life {window:.0%} of a {fight:.0f} s fight"
                 + (" (no Energy Shield: before your first hit only)" if window <= 0 else "")
                 + f", then {duration:g} s more of the last Daze: {up:.0%}")
-DAZE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to (?:inflict )?daze(?: enemies)? (?:on hit|with hits)(.*)|dazes on hit)$",
+DAZE_LINE = re.compile(r"^(?:(\d+(?:\.\d+)?)% chance to (?:inflict )?daze(?: (?:enemies|targets))? (?:on hit|with hits)(.*)|dazes on hit)$",
                        re.I)
 DAZE_SKILL_STATS = ("base_chance_to_daze_%", "cannot_daze", "spell_daze_on_critical_hit_dealing_physical_damage",
                     "daze_on_hit_vs_enemies_at_full_life")
@@ -7690,7 +7691,7 @@ def _dazed(lines: list[str], stats: dict) -> tuple[object, str]:
 # once per 12 s would lose it, not modelled, an edge case no repeated-hit main skill meets). Full Breaks on Heavy Stun at heavy_stun_rate; "Break #% of Armour
 # when Freezing or Electrocuting" at buildup_rate. Minions' breaks, Parried, Maimed and Poison wordings, and Frenzy Charge
 # consumption: not rated (0, labelled). The box is on at UPTIME, else explicitly off with its basis.
-ARMOUR_BREAK_LINE = re.compile(r"\bbreaks? (?:enemy )?armour\b|\bbreaks? [\d,.]+ armour|\bfully break\w* armour|"
+ARMOUR_BREAK_LINE = re.compile(r"\bbreaks? (?:(?:enemy|target) )?armour\b|\bbreaks? [\d,.]+ armour|\bfully break\w* armour|"
                                r"\bbreak [\d.]+% of armour", re.I)
 ARMOUR_BREAK_NOT_SOURCE = re.compile(r"to below 0|when this weapon fully breaks|cannot break|dnt-unused", re.I)
 # The main skill's own and its supports' stats that Break Armour, as the line each would be (Armour Break I-III, Chaos
@@ -8085,7 +8086,7 @@ def sundered_share(uses: float, held: float, gap: float, duration: float, renewe
 # no Mods row; second source poe2db Warbringer (verbatim the same two lines) and Armour Break pages (no other below-0
 # source listed); patch 0.4.0 "Imploding Impacts now also grants Fully Broken Armour you inflict increases all Damage
 # Taken from Hits instead").
-OVERBREAK_LINE = re.compile(r"\bbreak enemy armour to below 0\b", re.I)
+OVERBREAK_LINE = re.compile(r"\bbreak (?:enemy|target) armour to below 0\b", re.I)
 OVERBREAK_ON = os.environ.get("POE2_OVERBREAK", "1") != "0"  # (=0: PoB's deepest overbreak all Full Break, as before)
 OVERBREAK_GRID = 48
 ARMOUR_RATIO = 10.0  # (PoB Data.lua misc.ArmourRatio)
@@ -9041,7 +9042,7 @@ def side_consumes(build, main_skill: str, groups: dict | None = None,
 # finds it reapplied after its 1 s immunity, as a ground (consumed_share's `ground`). Its own Ignite damage (20% of 200 Fire
 # a second, scaled) isn't added: only the strongest Ignite deals damage, and a build's own hits' Ignite is usually far
 # stronger (an UNDERCOUNT only where the build has no Ignite of its own, labelled).
-PRESENCE_IGNITE = re.compile(r"^Enemies in your Presence are Ignited as though dealt (\d+) Base Fire Damage$", re.I)
+PRESENCE_IGNITE = re.compile(r"^(?:Enemies|Targets) in your Presence are Ignited as though dealt (\d+) Base Fire Damage$", re.I)
 
 
 def presence_ignite(texts: list[str], stats: dict) -> tuple[float, str]:
@@ -10016,7 +10017,7 @@ def break_others(skills: list[dict], rows: dict, groups: list[dict], hitters: se
 STYRNS_FEROCITY = "Styrn's Ferocity"
 STYRN_CRUSH_SECONDS = 8.0  # support_knights_ferocity_crush_on_hit_ms 8000 (GrantedEffectStatSets, 26650308)
 CRUSH_PDR = 15.0  # KeywordPopups Crushed: "lowers Physical Damage Reduction by 15%"; PoB CalcSetup 106
-OTHER_CRUSH = re.compile(r"\bcrush(?:es)? enemies on hit\b|\benemies are crushed\b", re.I)
+OTHER_CRUSH = re.compile(r"\bcrush(?:es)? (?:enemies|targets) on hit\b|\b(?:enemies|targets) are crushed\b", re.I)
 
 
 # Dark Entropy (an anoint, DeliriumAnoint_DarkEntropy: withered_enemies_deal_+%_damage -1, "Withered also causes enemies to
@@ -10025,7 +10026,7 @@ OTHER_CRUSH = re.compile(r"\bcrush(?:es)? enemies on hit\b|\benemies are crushed
 # applies), so the boss deals N x 1% reduced Damage with N the Withered stacks the resolver keeps on it (PoB's
 # multiplierWitheredStackCount, _withered_stacks): handed to PoB as "Nearby Enemies deal 1% reduced Damage" x N (parses
 # whole to the enemy's Damage INC: probe POE2T4088). The row: 1% once while Withered (the lower reading).
-DARK_ENTROPY = re.compile(r"^Withered also causes enemies to deal (\d+(?:\.\d+)?)% reduced Damage$", re.I)
+DARK_ENTROPY = re.compile(r"^Withered also causes (?:enemies|targets) to deal (\d+(?:\.\d+)?)% reduced Damage$", re.I)
 
 
 def dark_entropy_mods(texts: list[str], stacks: float) -> tuple[list[dict], list[dict]]:
@@ -10114,7 +10115,7 @@ def side_consumed(share: float, stats: dict, ailment: str, hits: float, chance: 
 # carries it (checked: Stats.json ids holding reapply / re_appl / not_consume: one, reapply_enemy_shock_on_consuming_enemy_
 # shock_chance_%, used by PassiveSkills lightning38__ alone, no Mods or GrantedEffectStatSets row; tree.json, uniques.json
 # and mods.json for "on Consuming a ... reapply"; patch notes: 0.3.0 took it off Lightning Conduit's quality).
-CONSUME_REAPPLY = re.compile(r"^(\d+(?:\.\d+)?)% chance on Consuming an? (Shock) on an Enemy to reapply it$", re.I)
+CONSUME_REAPPLY = re.compile(r"^(\d+(?:\.\d+)?)% chance on Consuming an? (Shock) on (?:an Enemy|a Target) to reapply it$", re.I)
 
 
 def consume_reapply_chances(texts: list[str]) -> dict[str, float]:
@@ -10332,7 +10333,7 @@ def cull_window_scale(full_mult: float, main_mult: float, pool: float, dps: floa
 # bosses.benefit_skill_time, the "when hit" benefit pace: the fewest hits the tables allow, LOW); with W = t x T seconds
 # left once the boss is under t, the first Block comes at an exponential wait, so the Cull saves W - (1 - e^(-rW)) / r
 # (exact for Poisson blocks). Where the build Culls by hits too, the larger of the two savings counts (a small undercount).
-CULL_ON_BLOCK_LINE = re.compile(r"^Enemies are Culled on Block\s*$", re.I | re.M)
+CULL_ON_BLOCK_LINE = re.compile(r"^(?:Enemies|Targets) are Culled on Block\s*$", re.I | re.M)
 CULL_ON_BLOCK_FIELDS = ("EvadeChance", "EffectiveBlockChance", "enemySkillTime")
 
 
@@ -10718,7 +10719,7 @@ def _element_gain(var: str, element: str) -> Callable[[list[str], dict], tuple[o
 # the current game (checked: Stats ids holding nearby_enem / close_range + enem, 93, and their Mods / PassiveSkills /
 # GrantedEffectStatSets users: only Viciousness counts enemies (Predator's Mark's per_nearby_enemy stat is PoB's
 # MinionPresenceCount); PoB ModCache, uniques and the 0.5 tree: Viciousness's line only; poe2db not checked).
-NEARBY_ENEMY_LINE = re.compile(r"\bper (?:nearby )?enemy in close range\b|\b(?:per|for each) nearby enemy\b", re.I)
+NEARBY_ENEMY_LINE = re.compile(r"\bper (?:nearby )?(?:enemy|target) in close range\b|\b(?:per|for each) nearby (?:enemy|target)\b", re.I)
 
 
 def _nearby_enemies(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -10766,7 +10767,7 @@ def _poisons_recently(lines: list[str], stats: dict) -> tuple[object, str]:
 # 50% line, so this box no longer moves that line: no line counts twice). Those stand-ins read the share through
 # open_weakness_up(build) once COV-A switches them (COV34), and the probe puts the stand-in's MORE back into the DPS
 # inside (Conditions._open_weakness), so the share stays the time share either way.
-REVEAL_WEAKNESS =re.compile(r"^Reveal Weaknesses against Rare and Unique enemies$", re.I)
+REVEAL_WEAKNESS =re.compile(r"^Reveal Weaknesses against Rare and Unique (?:enemies|targets)$", re.I)
 OPEN_WEAKNESS_LIFE = 0.45  # (KeywordPopups RevealWeakness)
 OPEN_WEAKNESS_VARS = ("conditionEnemyHasOpenWeakness", "conditionOpenWeaknessEnemyPresence")
 
@@ -10778,7 +10779,7 @@ def open_weakness_share(ratio: float) -> float:
     return inside / (inside + 1.0 - OPEN_WEAKNESS_LIFE) if inside > 0 else 0.0
 
 
-OPEN_WEAKNESS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more damage against enemies with an Open Weakness$", re.I)
+OPEN_WEAKNESS_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more damage against (?:enemies|targets) with an Open Weakness$", re.I)
 
 
 def open_weakness_up(build) -> tuple[float, str]:
@@ -10812,7 +10813,7 @@ def open_weakness_up(build) -> tuple[float, str]:
 # enemy (enemy_extra_damage_rolls_when_on_full_life, local_flask_hinder_..._if_not_on_full_life): not readers. The
 # probe reads whatever PoB applies under the box, so a reader missed here still counts if the line or gem passes the
 # gate below (the text pattern or the support names).
-ENEMY_FULL_LIFE_TEXT = re.compile(r"\b(?:enem(?:y|ies)|targets?)\b[^.]*\bon full life\b|\bfull life enem", re.I)
+ENEMY_FULL_LIFE_TEXT = re.compile(r"\b(?:enem(?:y|ies)|targets?)\b[^.]*\bon full life\b|\bfull life (?:enem|target)", re.I)
 ENEMY_FULL_LIFE_SUPPORTS = frozenset({"SupportAmbushPlayer", "SupportFirstBloodPlayer",
                                       "SupportHeightenedAccuracyPlayerTwo", "SupportOpeningMovePlayer",
                                       "SupportIntenseAgonyPlayer"})
@@ -11015,7 +11016,7 @@ SHOCKED_GROUND_DURATION_STAT = {"Lightning Warp": "base_secondary_skill_effect_d
 SHOCKED_GROUND_SKILLS = ("Storm Lance", "Lightning Warp", "Vivid Stampede", "Gathering Storm", "Blade Conduit")
 SHOCKED_GROUND_SUPPORT = "Shocking Leap"
 SHOCKED_GROUND_SUPPORT_STATS = ("support_shocking_leap_shocked_ground_duration_ms",)
-SHOCK_MAKES_GROUND = re.compile(r"(\d+)% chance on shocking enemies to creat\w* shocked ground", re.I)
+SHOCK_MAKES_GROUND = re.compile(r"(\d+)% chance on shocking (?:enemies|targets) to creat\w* shocked ground", re.I)
 GROUND_WHILE_MOVING = re.compile(r"drops? shocked ground while moving, lasting (\d+) seconds", re.I)
 ON_SHOCKED_GROUND = re.compile(r"\bon shocked ground\b", re.I)
 CHARGED_MARK = "Charged Mark"
@@ -11117,8 +11118,8 @@ def frost_nexus_share(stats: dict, main_has: bool, side_groups) -> tuple[float, 
     return share, (f"{share:.0%} of the boss's Freezes, its supported skills' part of the bar ({' + '.join(parts)} of "
                    f"{total:.3g} bars/s: the Freezing hit taken to come from each skill by its share, MEDIUM)"
                    + (f"; group {', '.join(unread)} with it adds no Freeze buildup read" if unread else ""))
-CHILLED_ON_FREEZE = re.compile(r"^On Freezing Enemies create Chilled Ground$", re.I)
-CHILLED_CHANCE_ON_FREEZE = re.compile(r"^(\d+)% chance to create Chilled Ground when you Freeze an Enemy$", re.I)
+CHILLED_ON_FREEZE = re.compile(r"^On Freezing (?:Enemies|Targets) create Chilled Ground$", re.I)
+CHILLED_CHANCE_ON_FREEZE = re.compile(r"^(\d+)% chance to create Chilled Ground when you Freeze (?:an Enemy|a Target)$", re.I)
 CHILLED_CHANCE_SECONDS = 3.0  # (the stat id: "_for_3_seconds")
 # Creeping Chill (MECH93; GEM25's routed UNDERCOUNT: nothing read it). The support (SupportCreepingChillPlayer:
 # AllowedActiveSkillTypes [168] = IceCrystal; PoB requireSkillTypes IceCrystal, addSkillTypes
@@ -12578,7 +12579,7 @@ def consume_stats(stats: dict) -> dict:
 # reading (the game inverts the BASE resistance, so lowering still helps) is a TEXT row on the notes of what lowers the
 # boss's resistance (the Exposure boxes here, the curse notes in Assumptions), as the manager ruled (no second reading).
 INVERT_STAT = "treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance"
-INVERT_LINE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?treats? enemy monster elemental resistance values as inverted",
+INVERT_LINE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?treats? (?:enemy|target) monster elemental resistance values as inverted",
                          re.IGNORECASE)
 INVERT_ROW = ("; ROW (UNVERIFIED, RESEARCH90 R90-5): your main hit treats the boss's Elemental Resistances as inverted "
               "({chance:.0%} of hits: {how}); the headline lowers the resistance before inverting it (PoB's order, "
@@ -12631,7 +12632,7 @@ def main_inverted(build, main_skill: str, texts: list[str]) -> tuple[float, str]
 # Chilled?" box adds one Chill row of its own, so the boss was slowed by one Chill, not none (MECH84's probe POE2T4043
 # refuted MECH83's "no boss slow at all"); the second Chill's Slow is added in the bridge's boss-slow wrapper (MECH84).
 STACKS_TWO = re.compile(r"^Targets can be affected by two of your (Shocks|Chills) at the same time$", re.I)
-STACKS_UP_TO = re.compile(r"^You can apply up to (\d+) (Shocks|Chills) to each Enemy$", re.I)
+STACKS_UP_TO = re.compile(r"^You can apply up to (\d+) (Shocks|Chills) to each (?:Enemy|Target)$", re.I)
 
 
 def ailment_stack_cap(lines: list[str], kind: str) -> int:
@@ -13022,7 +13023,7 @@ def _heavy_stunned(lines: list[str], stats: dict) -> tuple[object, str]:
 # 5470 and its one ModCache line). The box goes on when the build has the line and Heavy Stuns the boss
 # (models.heavy_stun_rate > 0); the Cull is then priced at the next Heavy Stun, not the next hit (cull_window_scale's
 # `heavy`, bridge.cullSplit's heavyOnly), so switching the box on can't count every hit as culling.
-HEAVY_CONTACT_LINE = re.compile(r"hits that heavy stun enemies have culling strike", re.I)
+HEAVY_CONTACT_LINE = re.compile(r"hits that heavy stun (?:enemies|targets) have culling strike", re.I)
 
 
 def _heavy_contact(lines: list[str], stats: dict) -> tuple[object, str]:
@@ -13422,7 +13423,7 @@ def _parried_recently(lines: list[str], stats: dict) -> tuple[object, str]:
 # from heavy_stun_rate, one every so many seconds, so on min(1, 4 x rate) of the fight; Light Stuns from light_stun_rate,
 # taken as random in time, 1 - e^(-4 x rate)); the two combined as independent. Other skills' Stuns aren't read (an
 # undercount, LOW). No Stuns (the 15% Light Stun floor, a bar that never fills, "Your Hits cannot Stun"): off.
-STUNNED_ENEMY_RECENTLY = re.compile(r"\bstunned an enemy\b[^.]*\brecently\b", re.I)
+STUNNED_ENEMY_RECENTLY = re.compile(r"\bstunned (?:an enemy|a target)\b[^.]*\brecently\b", re.I)
 STUN_FIELDS = (*models.IMMOBILISE_FIELDS, "Flag:CannotStun", f"Flag:{models.MECH_BRINK}")  # (light_stun_rate reads the hit / crit averages too)
 
 

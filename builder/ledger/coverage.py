@@ -687,7 +687,7 @@ def mechanic(text: str) -> str:
         return "flavour"
     if re.search(r"recover|regenerat|leech|recoup", text, re.I):
         return "recovery"
-    if re.search(r"taken|on you\b|you take|^take |prevented|hits against you|enemies hitting you|resistances?\b|"
+    if re.search(r"taken|on you\b|you take|^take |prevented|hits against you|(?:enemies|targets) hitting you|resistances?\b|"
                  r"armour|evasion|energy shield|block|guard|maximum life|deflect|avoid", text, re.I):
         return "defence"
     for name, pattern in MECHANICS:

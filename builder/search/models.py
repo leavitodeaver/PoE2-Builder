@@ -27,6 +27,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 
+from builder import wording10
 from builder.ledger import model_entry
 from builder.search import boss_hits, bosses
 
@@ -1146,7 +1147,7 @@ DODGE_ROLL_SECONDS = 0.75  # DodgeRollPlayer's cast time, 750 ms (game files); m
 # note, 5 Dec); the roll distance here doesn't read it yet (a GAP, said).
 DODGE_DISTANCE = re.compile(r"^([+-]?\d+(?:\.\d+)?) metres? to Dodge Roll distance(?: (.+))?$", re.I)
 DODGE_SPEED = re.compile(r"^(\d+(?:\.\d+)?)% (faster|slower) Dodge Roll$", re.I)
-FEWER_TO_BE_SURROUNDED = re.compile(r"^Require (\d+) fewer enemies to be Surrounded$", re.I)
+FEWER_TO_BE_SURROUNDED = re.compile(r"^Require (\d+) fewer (?:enemies|targets) to be Surrounded$", re.I)
 SURROUNDED_NEEDS = 5  # KeywordPopups Surrounded: "at least 5 enemies within 3 metres of you"
 
 
@@ -2975,7 +2976,7 @@ CORPSE_OPTIONAL = {
 # destroyed enemy leaves no corpse, so with the line the adds the build kills give none. All its add kills are taken to
 # be by Hits (the full cut: kills by damage over time or minions would still leave corpses, UNVERIFIED share, labelled).
 # The explosion's own damage to the boss is not counted (an undercount, labelled).
-KILLS_DESTROYED = re.compile(r"^Enemies killed by your Hits are destroyed$", re.I)
+KILLS_DESTROYED = re.compile(r"^(?:Enemies|Targets) killed by your Hits are destroyed$", re.I)
 KILLS_DESTROYED_STAT = "_kills_destroyed"
 
 
@@ -3572,10 +3573,10 @@ def mark_use(mark: Skill, skills: list[Skill], disabled: list[Skill] | None = No
 # (mark_model): the damage-taken one adds into the enemy's DamageTaken INC, so scaling it is exactly its time-weighted
 # DPS; the crit chance and ailment magnitude ones are scaled the same way (an approximation, labelled).
 MARKED_LINES = (
-    (re.compile(r"Enemies you Mark take (\d+)% increased Damage", re.I), "Enemies you Mark take 1% increased Damage"),
-    (re.compile(r"(\d+)% increased Critical Hit Chance against Marked Enemies", re.I),
+    (re.compile(r"(?:Enemies|Targets) you Mark take (\d+)% increased Damage", re.I), "Enemies you Mark take 1% increased Damage"),
+    (re.compile(r"(\d+)% increased Critical Hit Chance against Marked (?:Enemies|Targets)", re.I),
      "1% increased Critical Hit Chance against Marked Enemies"),
-    (re.compile(r"(\d+)% increased Magnitude of Ailments you inflict against Marked Enemies", re.I),
+    (re.compile(r"(\d+)% increased Magnitude of Ailments you inflict against Marked (?:Enemies|Targets)", re.I),
      "1% increased Magnitude of Ailments you inflict against Marked Enemies"),
     (re.compile(r"Companions deal (\d+)% increased damage to your Marked targets", re.I),
      "Companions deal 1% increased damage to your Marked targets"),
@@ -3992,18 +3993,18 @@ CURSE_LAPSE_GAP = 0.5
 # so it costs the main skill no time (the first cast and its 1.5 s delay at the fight's start aren't counted). Before, the
 # ledger dropped the line as "PoB already counts a curse as always applied", which no longer held once recasts cost time.
 CURSE_FOREVER = re.compile(r"^Curses you inflict have infinite Duration$", re.I)
-CURSE_ON_HIT = re.compile(r"\bcurse (?:non-cursed )?enemies with (.+?) on hit\b", re.I)
+CURSE_ON_HIT = re.compile(r"\bcurse (?:non-cursed )?(?:enemies|targets) with (.+?) on hit\b", re.I)
 # Lines that apply only while the boss is cursed, each scaled to the share of the fight it is (exact for the taken and
 # resistance ones, linear for the ailment duration one: an approximation)
 CURSED_LINES = (
-    (re.compile(r"Enemies you Curse take (\d+)% increased Damage", re.I), "Enemies you Curse take 1% increased Damage"),
-    (re.compile(r"Enemies you Curse have ([+-]?\d+)% to Chaos Resistance", re.I),
+    (re.compile(r"(?:Enemies|Targets) you Curse take (\d+)% increased Damage", re.I), "Enemies you Curse take 1% increased Damage"),
+    (re.compile(r"(?:Enemies|Targets) you Curse have ([+-]?\d+)% to Chaos Resistance", re.I),
      # (MECH80, COV35's probe POE2T2588: PoB never applies "Enemies you Curse have N% to Chaos Resistance": 330.2 DPS with
      # or without it at -50%, against 462.3 for the "Nearby Enemies" form; this template counted 0 before, an UNDERCOUNT.
      # The line is scaled to the cursed share here, so the unconditional enemy form is exact; the sign is needed by PoB's
      # "to" form, ModParser "^([%+%-]...)%? to")
      "Nearby Enemies have +1% to Chaos Resistance"),
-    (re.compile(r"(\d+)% increased duration of Ailments you inflict against Cursed Enemies", re.I),
+    (re.compile(r"(\d+)% increased duration of Ailments you inflict against Cursed (?:Enemies|Targets)", re.I),
      "1% increased duration of Ailments you inflict against Cursed Enemies"),
 )
 # (MECH82; the manager 09:09, COV37's find, a SIGN ERROR since MECH80's template) How each template is scaled. PoB applies
@@ -4016,7 +4017,7 @@ CURSED_LINES = (
 # Resistance ADDED to the boss) when it was cursed part of the fight.
 CURSED_UNAPPLIED = {"Nearby Enemies have +1% to Chaos Resistance"}
 # Chance lines against a cursed enemy: not scaled (a chance doesn't scale linearly), listed in the note
-CURSED_UNSCALED = re.compile(r"against cursed enemies|hitting cursed enemies|poison cursed enemies", re.I)
+CURSED_UNSCALED = re.compile(r"against cursed (?:enemies|targets)|hitting cursed (?:enemies|targets)|poison cursed (?:enemies|targets)", re.I)
 # Supports that make a curse an area on the ground instead of a cast on enemies (curse_apply_as_curse_zone; MECH73, GEM7's
 # item): Cursed Ground, Doedre's Undoing and Hayoxi's Fulmination (checked: every game-table stat column for stat 11600
 # curse_apply_as_curse_zone: GrantedEffectStatSets SupportCursedGroundPlayer, SupportDoedresUndoingPlayer,
@@ -8133,7 +8134,7 @@ def inexorable_model(skills: list[Skill], stats: dict, main: Skill | None,
 # every .csd, poe2db): ASSUMED 4 s, the usual on-Hit debuff default (LOW), so it is up min(1, the main skill's hits a
 # second x 4 s) of the fight (other skills' hits not counted: an undercount for a slow main skill), and the cap is 10 +
 # N x that share (the average; whether extra stacks fall off when it lapses is UNVERIFIED, moot at 100%).
-ANAEMIA = re.compile(r"Anaemia allows \+(\d+) Corrupted Blood debuffs to be inflicted on enemies", re.I)
+ANAEMIA = re.compile(r"Anaemia allows \+(\d+) Corrupted Blood debuffs to be inflicted on (?:enemies|targets)", re.I)
 ANAEMIA_SECONDS = 4.0
 
 
@@ -18470,7 +18471,7 @@ UPTIME_INPUTS = {  # (skill, stats): the bridge's DERIVED args (stats carries "_
 # crit (no source says either way), the boss within 3 metres, and the flask's effect up while the search has it on (it
 # switches a flask on only when charges keep it up most of the fight). Counted from the next resolve.
 
-MAELSTROM = re.compile(r"^Every 3 seconds during Effect, deal (\d+)% of Mana spent in those seconds as Chaos Damage to Enemies within 3 metres$", re.I)
+MAELSTROM = re.compile(r"^Every 3 seconds during Effect, deal (\d+)% of Mana spent in those seconds as Chaos Damage to (?:Enemies|Targets) within 3 metres$", re.I)
 MAELSTROM_ENTRY = "melting-maelstrom-pulse"
 
 
@@ -21414,7 +21415,7 @@ def fulmination_model(kills: float, life: float, hit: float, shock: float, shock
 # applied: the lower reading, UNVERIFIED whether they apply); up 1 - e^(-blocks/s x 2 s) of the fight (blocks taken as
 # random in time); only by what it beats the build's own Poison (PoB's PoisonDPS) by, the strongest one counting (the
 # lower reading for a build that stacks Poisons: the stacked reading is in the basis). No Block: 0.
-BLOCK_POISON = re.compile(r"^blocking damage poisons the enemy as though dealing (\d+(?:\.\d+)?) base chaos damage$", re.I)
+BLOCK_POISON = re.compile(r"^blocking damage poisons the (?:enemy|target) as though dealing (\d+(?:\.\d+)?) base chaos damage$", re.I)
 POISON_SHARE_PER_SECOND = 0.20  # KeywordPopups Poison: 20% of the hit's Physical and Chaos damage a second
 POISON_SECONDS = 2.0  # KeywordPopups Poison: 2 seconds by default
 
@@ -21653,7 +21654,7 @@ def poison_pool_model(mods: list[dict], notes: list[dict], base: tuple[float, fl
 # other line, "Elemental Damage you deal with Hits is Resisted by lowest Elemental Resistance instead" (stat elemental_
 # damage_resisted_by_lowest_elemental_resistance; carrier HandWrapsUniqueElementalPenetrationBelowZero1), says Hits:
 # not applied to Ignite. At the default boss (45 / 45 / 45) nothing moves.
-PRESENCE_LOWEST = re.compile(r"^Enemies in your Presence Resist Elemental Damage based on their Lowest Resistances?$", re.I)
+PRESENCE_LOWEST = re.compile(r"^(?:Enemies|Targets) in your Presence Resist Elemental Damage based on their Lowest Resistances?$", re.I)
 PRESENCE_LOWEST_ENTRY = "model-mech116-presence-lowest-ignite"
 
 
@@ -21751,7 +21752,7 @@ def eternal_flame_refresh(stats: dict, main_name: str | None, ranges: dict | Non
 # the count is 1 when you've Ignited it in the last 8 s (its adds not counted): N% Attack Area of Effect, at the share
 # of the fight the boss is Ignited (build.ailment_uptimes "Ignited": the lower reading, as a boss Ignited within 8 s
 # also counts after its Ignite ends).
-ENGINEERED_BLAZE = re.compile(r"^(\d+(?:\.\d+)?)% increased area of effect for attacks per enemy you've ignited in the "
+ENGINEERED_BLAZE = re.compile(r"^(\d+(?:\.\d+)?)% increased area of effect for attacks per (?:enemy|target) you've ignited in the "
                               r"last 8 seconds, up to (\d+(?:\.\d+)?)%$", re.I)
 ATTACK_AREA_LINE = "1% increased Area of Effect for Attacks"
 
@@ -23728,12 +23729,12 @@ def djinn_commands_model(rows: list[tuple[DjinnCommand, dict]], player_dps: floa
 # (MECH107: before, a player "CritChance BASE" mod, which the minions' hits never read: an UNDERCOUNT on minion builds;
 # CalcActiveSkill 964-967 gives a non-hostile minion env.enemy as its enemy; probe POE2T8801: b06 x1.785).
 CRIT_WEAKNESS_SECONDS, CRIT_WEAKNESS_MAX, CRIT_WEAKNESS_PER = 4.0, 20.0, 0.5
-CW_PRESENCE = re.compile(r"^Every second, inflicts Critical Weakness on enemies in your Presence for (\d+(?:\.\d+)?) "
+CW_PRESENCE = re.compile(r"^Every second, inflicts Critical Weakness on (?:enemies|targets) in your Presence for (\d+(?:\.\d+)?) "
                          r"seconds?$", re.I)
 CW_SPELL_CRIT = re.compile(r"^Critical Hits with Spells apply (\d+) Stacks? of Critical Weakness$", re.I)
 CW_PARRY = re.compile(r"^Parrying applies (\d+) Stacks? of Critical Weakness$", re.I)
-CW_WARCRY = re.compile(r"^Warcries inflict (\d+) Critical Weakness on Enemies$", re.I)
-CW_MARK = re.compile(r"^Apply (\d+) Critical Weakness to Enemies when Consuming a Mark on them$", re.I)
+CW_WARCRY = re.compile(r"^Warcries inflict (\d+) Critical Weakness on (?:Enemies|Targets)$", re.I)
+CW_MARK = re.compile(r"^Apply (\d+) Critical Weakness to (?:Enemies|Targets) when Consuming a Mark on them$", re.I)
 # Malice (MECH106; COV56's U2, an UNDERCOUNT: no reader). ActiveSkills malice "While active, emits an Aura that continuously
 # inflicts Critical Weakness on enemies in your Presence" (the Omen Sceptre's and Font of Power's skill); MalicePlayer
 # critical_chance_against_aura_apply_brittle_every_x_ms 700 (level 1) .. 510 (level 20), base_skill_effect_duration 4000,
@@ -24480,7 +24481,7 @@ def heavy_stun_rate(stats: dict) -> tuple[float, str]:
 PRIMED_UNIQUE = 0.70  # KeywordPopups PrimedStun / PrimedPin, Unique enemies
 CRUSHING_BLOW_LINE = re.compile(r"^your hits are crushing blows$", re.I)
 CRUSHING_BLOW_SKILLS = ("Boneshatter", "Staggering Palm", "Wing Blast", "Seismic Cry")  # (crushing_blow, game files)
-PIN_PRIMED_LINE = re.compile(r"^pin enemies which are primed for pinning$", re.I)
+PIN_PRIMED_LINE = re.compile(r"^pin (?:enemies|targets) which are primed for pinning$", re.I)
 
 
 def crushing_source(texts, main: str) -> tuple[bool, str]:
@@ -25823,7 +25824,7 @@ def primed_refill(refill: float, rate: float, primed: float = PRIMED_FREEZE_UNIQ
 # (8%). Freeze rate: the build's buildup on the boss (Conditions publishes build.freeze_rate; the other groups' and
 # Thorns' buildup and Arctic Howl's Primed Freeze included, as the Frozen box). Adds aren't modelled (an UNDERCOUNT in a
 # fight with adds: up to 40% there). No Freeze source: 0, named.
-FROZEN_COUNT_DURATION = re.compile(r"^(\d+(?:\.\d+)?)% increased skill effect duration per enemy you've frozen in the "
+FROZEN_COUNT_DURATION = re.compile(r"^(\d+(?:\.\d+)?)% increased skill effect duration per (?:enemy|target) you've frozen in the "
                                    r"last (\d+(?:\.\d+)?) seconds, up to (\d+(?:\.\d+)?)%$", re.I)
 
 
@@ -26103,7 +26104,7 @@ AGGRAVATE_ALWAYS = re.compile(r"^Bleeding you inflict is Aggravated$", re.I)
 # aggravated_share (the periodic (D - T/2) / D of RESEARCH8 is a little higher: the lower reading). The other Presence-
 # entry lines read the same rate elsewhere: Wither Away's Withered on entering (conditions.WITHER_ENTRY, MECH83) and Her
 # Declaration's Intimidate (conditions.her_declaration, MECH83); crit vs entered Recently is MECH-C's (MD-9).
-BEETLEBITE = re.compile(r"^Aggravate Bleeding on Enemies when they Enter your Presence$", re.I)
+BEETLEBITE = re.compile(r"^Aggravate Bleeding on (?:Enemies|Targets) when they Enter your Presence$", re.I)
 
 
 # (MECHC65) The boss's forced moves as a second way in (the manager's brief, 25 Nov 20:3x; her_declaration's note said
@@ -26355,7 +26356,7 @@ def aggravated_share(duration: float, rate: float, older: float | None, hits: fl
 # The extra's SIZE follows R54-1's working rule (Mark_GGG's PoE1 answer, LOW-MEDIUM for PoE2, readings B / C open): the boss
 # takes the strongest Bleed's base + the strongest AGGRAVATED Bleed's extra, a Bleed being a crit's (k x a hit's) or a
 # hit's. Only "when Inflicted" lines (Perforation) roll per Bleed (`rolled`: MEDIUM, from the wording).
-PERFORATION = re.compile(r"^(\d+(?:\.\d+)?)% chance for Bleeding to be Aggravated when Inflicted against Enemies on Jagged "
+PERFORATION = re.compile(r"^(\d+(?:\.\d+)?)% chance for Bleeding to be Aggravated when Inflicted against (?:Enemies|Targets) on Jagged "
                          r"Ground$", re.I)
 
 
@@ -26834,7 +26835,7 @@ class ParryPlan:
 # boss takes more Spell damage instead, so an Attack main skill gains nothing from parrying: the plan doesn't parry (the
 # box stays off, no time lost). A Spell main skill would gain; PoB has no Spell form of the box, so that gain isn't
 # modelled (an UNDERCOUNT, named in the plan's text). Read from stats["_texts"] (conditions' stats; assumptions passes it).
-PARRIED_SPELL_INSTEAD = re.compile(r"^Parried enemies take more Spell Damage instead of more Attack Damage$", re.I)
+PARRIED_SPELL_INSTEAD = re.compile(r"^Parried (?:enemies|targets) take more Spell Damage instead of more Attack Damage$", re.I)
 
 
 def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = False,
@@ -26998,7 +26999,7 @@ def projectile_share(stats: dict | None = None) -> tuple[float, str]:
                    "not weighted by use (LOW)")
 
 
-ULAMANS_GAZE = re.compile(r"^Critical Hit chance is Lucky against Parried enemies$", re.I)
+ULAMANS_GAZE = re.compile(r"^Critical Hit chance is Lucky against Parried (?:enemies|targets)$", re.I)
 COUNTERSTANCING = re.compile(r"^Successfully Parrying a (Melee|Projectile) Hit grants (\d+)% increased Damage to your next "
                              r"(Ranged|Melee) Attack$", re.I)
 
@@ -28269,7 +28270,7 @@ def boss_melee_share(boss: str, gain: bool = True) -> tuple[float, str]:
 # "thorn" (125), and which Mods / GrantedEffectStatSets / PassiveSkills rows use the proc stats: the sources above are
 # every row there; PoB's Uniques for the line texts; the second source RESEARCH #149's poe2db reads.)
 THORNS_GROUP = "Thorns"
-THORNS_ON_HIT = re.compile(r"(\d+(?:\.\d+)?)% chance to deal your Thorns Damage to Enemies you Hit with Melee Attacks",
+THORNS_ON_HIT = re.compile(r"(\d+(?:\.\d+)?)% chance to deal your Thorns Damage to (?:Enemies|Targets) you Hit with Melee Attacks",
                            re.IGNORECASE)
 THORNS_ON_CRIT = "deal your thorns damage to enemies you critically hit with melee attacks"
 THORNS_ANY_HIT = "thorns can retaliate against all hits"
@@ -28482,7 +28483,7 @@ def thorns_model(rate: dict | None, texts: list[str], stats: dict, main: Skill |
     melee_main = main is not None and main.attack and main.melee and not main.triggered
     chance = min(sum(float(m.group(1)) for t in texts for m in THORNS_ON_HIT.finditer(t)), 100.0) / 100
     on_hit = chance * hits_per_second(stats) if melee_main else 0.0
-    crit_line = any(THORNS_ON_CRIT in t for t in lower)
+    crit_line = any(wording10.contains(t, THORNS_ON_CRIT) for t in lower)
     on_crit = crits_per_second(stats) if melee_main and crit_line else 0.0
     procs = retaliations + on_hit + on_crit
     barbs_dps, barbs_parts, scales = 0.0, [], {}
@@ -28520,7 +28521,7 @@ def thorns_model(rate: dict | None, texts: list[str], stats: dict, main: Skill |
                      + ("" if melee_main else " (0: the main skill isn't a Melee Attack)"))
     if crit_line:
         parts.append(f"on its melee crits {on_crit:.3g}/s" + ("" if melee_main else " (0: not a Melee Attack)"))
-    missing = sorted({what for t in lower for key, what in THORNS_NOT_COUNTED.items() if key in t})
+    missing = sorted({what for t in lower for key, what in THORNS_NOT_COUNTED.items() if wording10.contains(t, key)})
     if barbs_parts:
         parts.append("Barbs / Quill Burst: " + "; ".join(barbs_parts))
     lucky, lucky_how = thorns_lucky_factor(texts, full_broken, stats)  # (MECH118: Emergent Instinct)
@@ -30396,14 +30397,14 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
 # distance vs PoB's PresenceRadius). Read by energy_gain, glory_plan, roar_model / roar_break and PoB's own EnemyPower /
 # WarcryPower (power_mods, from Assumptions.models). Not yet: Siphon Elements' Cold Remnant chance (5% per Power, already
 # 100% at 20 Power: no change).
-POWER_DOUBLED = re.compile(r"^Enemies in your Presence count as having double Power$", re.I)
+POWER_DOUBLED = re.compile(r"^(?:Enemies|Targets) in your Presence count as having double Power$", re.I)
 POWER_DOUBLED_WASTED = re.compile(r"^Targets affected by Abyssal Wasting in your Presence have double Power$", re.I)
 WASTING_ON_HIT = re.compile(r"^Inflict Abyssal Wasting on Hit$", re.I)
 WASTING_INFINITE = re.compile(r"^Abyssal Wasting you inflict has Infinite Duration$", re.I)
 WASTING_DURATION = 6.0
-MADNESS_POWER = re.compile(r"^Enemies in your Presence have additional Power equal to their Gruelling Madness$", re.I)
+MADNESS_POWER = re.compile(r"^(?:Enemies|Targets) in your Presence have additional Power equal to their Gruelling Madness$", re.I)
 MADNESS_ON_HIT = re.compile(r"^Hits with this Weapon inflict (\d+) Gruelling Madness$", re.I)
-MADNESS_PER_SECOND = re.compile(r"^Enemies in your Presence gain (\d+) Gruelling Madness each second$", re.I)
+MADNESS_PER_SECOND = re.compile(r"^(?:Enemies|Targets) in your Presence gain (\d+) Gruelling Madness each second$", re.I)
 MADNESS_MAX, MADNESS_DECAY = 10, 2.0
 POWER_FALLBACK_DISTANCE = 50.0  # (units: conditions.RANGED_DISTANCE 5 m, when the boss's distance isn't known: the far
 # reading, so a Presence line counts only when the Presence reaches 5 m)
@@ -30434,7 +30435,7 @@ CHALLENGE_POWER = 5
 CHALLENGE_DURATION = 10.0  # LOW: poe2wiki "approximately 10 seconds" and Mobalytics; no game data (AUDIT32 A32-9)
 CHALLENGE_RAISE_RANGE = 60.0  # units: "6 metres in front of you when raised"
 CHALLENGE_OFF_HAND = re.compile(r"^Off-hand Hits inflict Runefather's Challenge$", re.I)
-CHALLENGE_RAISE = re.compile(r"^Inflicts Runefather's Challenge on enemies ([\d.]+) metres in front of you when raised", re.I)
+CHALLENGE_RAISE = re.compile(r"^Inflicts Runefather's Challenge on (?:enemies|targets) ([\d.]+) metres in front of you when raised", re.I)
 # Raise Shield's own hit (AUDIT31 A31-5, an UNDERCOUNT): "Release immediately after Blocking when an enemy is close to
 # perform a Shield Bash, damaging and Stunning enemies" (PoB's ShieldBlockPlayer description; it's a shieldAttack skill):
 # an off-hand Hit per blocked hit. Blocks against the boss: one telegraphed hit every PARRY_EVERY s (the user's Parry
@@ -31202,7 +31203,7 @@ PIERCE_TIMES_RETURN = re.compile(r"^Attack Projectiles Return if they Pierced at
 # every projectile pierces it, so Ironbound's row (already only against Fully Broken Armour) pierces at 100%, and the other
 # return sources get the missing pierce share as "1% more Damage against Enemies with Fully Broken Armour" (the search
 # weighs it by the boss's Fully Broken uptime, as Ironbound's).
-PIERCE_BROKEN = re.compile(r"^Projectiles Pierce enemies with Fully Broken Armour$", re.I)
+PIERCE_BROKEN = re.compile(r"^Projectiles Pierce (?:enemies|targets) with Fully Broken Armour$", re.I)
 AFTER_PIERCE_MORE = {"Pierce I": -20.0, "Pierce III": -20.0}  # the gems' game-file values, at one pierced target
 AFTER_PIERCE_QUALITY = frozenset({"Frostbolt", "High Velocity Rounds"})  # +1% more per quality after piercing
 # (MECHB63; RESEARCH59 R59-1, research/return-rehit-r59.md, MEDIUM: a 0.5.4 projectile guide, three 0.5.x build guides
@@ -32814,7 +32815,7 @@ METEOR_RADIUS = 1.5
 # line is one of your modifiers, so the headline keeps the boss's resistance as it is and the inverted reading is a ROW
 # (expected factor (1 - c) (1 - r) + c (1 + r) over (1 - r), c the summed chance capped at 100%). A skill's own inverting
 # support (Rakiata's Flow, skill-local) never reaches it. Research question in MECHB106's report.
-METEOR_INVERT = re.compile(r"(?i)^\s*Hits have ([\d.]+)% chance to treat Enemy Monster Elemental Resistance values as inverted")
+METEOR_INVERT = re.compile(r"(?i)^\s*Hits have ([\d.]+)% chance to treat (?:Enemy|Target) Monster Elemental Resistance values as inverted")
 
 
 def meteor_hit(level: float) -> float:
@@ -34558,7 +34559,7 @@ def falling_blade_model(groups: list[tuple]) -> tuple[list[dict], list[dict]]:
 # DPS), so the hits are a DPS "more" x (1 + N) here. Each Repeat taken to hit the boss as the use does
 # (aimed where the use was: MEDIUM). Not counted (labelled): adds inside the Presence switch it off (one boss taken);
 # Freezing Salvo's own Seal Repeats model isn't combined with it (an undercount there).
-LIONEYE = re.compile(r"^Repeatable Attacks with this Bow Repeat \+(\d+) times? if no enemies are in your Presence$", re.I)
+LIONEYE = re.compile(r"^Repeatable Attacks with this Bow Repeat \+(\d+) times? if no (?:enemies|targets) are in your Presence$", re.I)
 LIONEYE_SKIP = ("Freezing Salvo",)
 
 
@@ -36744,7 +36745,7 @@ def heartbound_damage(texts: list[str], died: tuple[float, str]) -> tuple[float,
 # as Heartbound Loop's does, so recovery and the Life flask see it; PoB treats that as damage over time, though the game
 # deals it as one Hit per Ignite (KeywordPopups Hit), so how resistances and "damage taken over time" lines apply to it
 # is UNVERIFIED (as for Heartbound Loop, MECHB20).
-FIREFLOWER = re.compile(r"^Take (\d+(?:\.\d+)?) Fire Damage when you Ignite an Enemy$", re.I)
+FIREFLOWER = re.compile(r"^Take (\d+(?:\.\d+)?) Fire Damage when you Ignite (?:an Enemy|a Target)$", re.I)
 
 
 def ignite_self_damage(texts: list[str], stats: dict) -> tuple[float, float, list[dict]]:
@@ -44578,8 +44579,8 @@ def finality_model(main: str | None, scored: str | None, sets: list[dict], share
 # attacks made with them (MEDIUM-LOW: Poisson timing, the main skill's own Immobilises and Attacks). The 15% more is
 # counted on that share as an equivalent more on the main skill's Attack damage (fixed per resolve, as Guided Hand's
 # share). Its defence parts (40% less damage from small hits, 50% more Stun Threshold) aren't counted (no DPS).
-MOUNTAIN_GAIN = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per enemy Power to gain Mountain's Teachings on "
-                           r"Immobilising an enemy(?:, up to a maximum of (\d+)| if you have the Way of the Mountain "
+MOUNTAIN_GAIN = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per (?:enemy|target) Power to gain Mountain's Teachings on "
+                           r"Immobilising (?:an enemy|a target)(?:, up to a maximum of (\d+)| if you have the Way of the Mountain "
                            r"Ascendancy Passive Skill)$", re.I)
 MOUNTAIN_LOSS = re.compile(r"^Lose a Mountain's Teaching when you are Hit, or when you use or Sustain an Attack that "
                            r"benefits from Mountain's Teachings$", re.I)

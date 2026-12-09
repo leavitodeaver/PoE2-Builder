@@ -647,7 +647,7 @@ VERISIUM_EVERY = re.compile(r"Every (?:(\d+(?:\.\d+)?) )?seconds?, gain an? Veri
 GRANTED_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+?)\s*$")  # (context.granted_by's pattern)
 HIS_GRAVE_COMMAND = "His Grave Command"  # (MECH105: the Unborn Lich's; unbuilt_grants' own note for it)
 # (COV51, R39-8) Way of the Stonefist's Life-and-ES form of The Master's Reach (Assumptions.stonefist_recoup_split_rows)
-STONEFIST_RECOUP_SPLIT = re.compile(r"^(\d+(?:\.\d+)?)% of damage taken from enemies with an Open Weakness Recouped as "
+STONEFIST_RECOUP_SPLIT = re.compile(r"^(\d+(?:\.\d+)?)% of damage taken from (?:enemies|targets) with an Open Weakness Recouped as "
                                     r"Life and Energy Shield$")
 SECOND_WIND, SECOND_WIND_PCT = "Second Wind III", 1.0  # (MECHC29, G4-6: restore_%_life_on_skill_use_per_1000_ms_cooldown)
 NEBULOCH_TAG = "NebulochCrit"  # (MECHC46: conditions.NEBULOCH_CRIT's note)
@@ -1969,12 +1969,12 @@ SOUL_MAX, SOUL_WAIT, SOUL_LOSS_EVERY, SOUL_SEGMENTS = 50, 4.0, 0.5, (3, 4)
 # bosses.ARRIVAL; 44 left at the King's 7 s, none past 29 s): read through bank.fight_start, carried in the HEADLINE (the
 # manager's 30 Nov ruling 1; POE2_BANK_CARRY_IN=0 swaps it with the from-0 row). The plain Soul
 # Eater line's eating from deaths in your Presence (A45-33's other half) is not read here (0 carriers in NINJA1).
-SOUL_OPEN_WEAKNESS = re.compile(r"^Eat a Soul when you Hit an enemy with an Open Weakness$", re.I)
-SOUL_UNIQUE = re.compile(r"^Eat a Soul when you Hit a (?:Rare or )?Unique Enemy, no more than once every "
+SOUL_OPEN_WEAKNESS = re.compile(r"^Eat a Soul when you Hit (?:an enemy|a target) with an Open Weakness$", re.I)
+SOUL_UNIQUE = re.compile(r"^Eat a Soul when you Hit a (?:Rare or )?Unique (?:Enemy|Target), no more than once every "
                          r"(\d+(?:\.\d+)?) seconds?$", re.I)
 SOUL_MAX_PLUS = re.compile(r"^([+-]\d+) to maximum number of eaten souls$", re.I)
 SOUL_MAX_SET = re.compile(r"^maximum (\d+) eaten souls$", re.I)
-SOUL_REVEAL = re.compile(r"^Reveal Weaknesses against Rare and Unique enemies$", re.I)
+SOUL_REVEAL = re.compile(r"^Reveal Weaknesses against Rare and Unique (?:enemies|targets)$", re.I)
 SOUL_LINE = "1% increased Skill Speed"
 
 
@@ -19343,7 +19343,7 @@ class Assumptions:
     # UniqueRevealWeakness1 (The Master's Reach, Fists of Stone) and PassiveSkills AscendancyHuntress1Notable3 Predatory
     # Instinct (bloodlust_reveal_weakness); reveal_weakness_for_%_of_max_health has no carrier; poe2db's The Master's
     # Reach agrees). Only the item line is read here: Predatory Instinct is a tree line (for COV-B / MECH-A, named).
-    REVEAL_WEAKNESS = r"^Reveal Weaknesses against Rare and Unique enemies$"
+    REVEAL_WEAKNESS = r"^Reveal Weaknesses against Rare and Unique (?:enemies|targets)$"
 
     def open_weakness_share(self) -> tuple[float, str]:
         """(share of the fight the boss has an Open Weakness, how) for the OpenWeakness condition (COV33, H5-3; COV34:

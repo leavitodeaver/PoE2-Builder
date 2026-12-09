@@ -893,7 +893,9 @@ def test_endurance_supports_text_is_pobs_gem_description():
     for name in conditions.ENDURANCE_SUPPORTS:
         block = src[src.index(f'name = "{name}"'):]
         found.add(re_mod.search(r'description = "([^"]*)"', block).group(1).strip())
-    assert found == set(conditions.ENDURANCE_SUPPORT_TEXT)
+    # (R10 REL1's Enemy -> Target sweep, 1.0.0 line 587: each key also has its 1.0-worded twin, wording10)
+    from builder import wording10
+    assert set(conditions.ENDURANCE_SUPPORT_TEXT) == found | {wording10.target_wording(t) for t in found}
     stats = {"Speed": 1.5, "HitChance": 100, "CritChance": 10, "enemySkillTime": 1.0, "_full_break_rate": 0.1}
     texts = sorted(conditions.ENDURANCE_SUPPORT_TEXT)
     assert all(conditions._charge_rate(t, "Endurance", stats)[0] == 0 for t in texts)  # (not on the main skill)
