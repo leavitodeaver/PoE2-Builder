@@ -37,7 +37,7 @@ def test_entries_name_the_stats(stat, entry_id):
 
 def test_frozen_spite_headline_zero_upper_row():
     notes = models.frozen_spite_model(0.2, 5000.0, None, "test")
-    assert notes[0]["value"] == "0.0 DPS" and "no Freeze share" in notes[0]["basis"]
+    assert notes[0]["value"] == "0.0 DPS" and "no Frozen share" in notes[0]["basis"]
     # 0.2 kills/s near the boss x one fragment hit x 10% of 5,000 Life = 100 DPS
     assert notes[1]["value"] == "100.0 DPS" and notes[1]["confidence"] == "LOW"
     assert models.frozen_spite_model(0.2, 5000.0, 0.5)[0]["value"] == "50.0 DPS"

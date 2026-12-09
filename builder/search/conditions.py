@@ -913,15 +913,29 @@ def kill_events(when: str, stats: dict, twice: bool = True) -> tuple[float, str]
     # (MECH98; PLANS6's open overcount, the manager 03:48: "no Shock check on 'on killing a Shocked Enemy' lines", e.g.
     # Earthbound's socketed-spell trigger: every add kill counted, Shocked or not.) A kill of an enemy "<ailment>"
     # counts at the share of the fight your hits keep that ailment on the boss (ailment_uptime: the main skill and the
-    # other groups, the same hits reaching the adds, MEDIUM-LOW); no source of it: 0. Chilled / Frozen / Cursed and
-    # other states aren't gated (an overcount kept, labelled).
+    # other groups, the same hits reaching the adds, MEDIUM-LOW); no source of it: 0. (COV76-V6, the manager 9 Dec 01:26:
+    # an OVERCOUNT before, every kill counted) Frozen / Chilled the same way: the boss's Frozen share (the Frozen box's
+    # models.immobilised_share) and Chilled share (chilled_share: hits, grounds, auras, other groups). Cursed and other
+    # states aren't gated (an overcount kept, labelled).
     if rate > 0 and (state := re.search(r"\b(shocked|ignited|bleeding|poisoned)\b", when)):
         ailment = {"shocked": "Shock", "ignited": "Ignite", "bleeding": "Bleed", "poisoned": "Poison"}[state.group(1)]
         share = ailment_uptime(stats, ailment)
         rate *= share
         label += (f"; only kills of {state.group(1).capitalize()} enemies count: x{share:.0%}, the share your hits keep "
                   f"{ailment} on the boss, taken for the adds too (MEDIUM-LOW)")
-    elif rate > 0 and re.search(r"\b(chilled|frozen|cursed)\b", when):
+    elif rate > 0 and (states := sorted(set(re.findall(r"\b(chilled|frozen)\b", when)))):
+        # ("Chilled or Frozen": either state, taken as independent)
+        ups = {"frozen": lambda: number(models.immobilised_share(stats, "Freeze")[0]),
+               "chilled": lambda: number(chilled_share(stats))}
+        absent = 1.0
+        for state in states:
+            absent *= 1.0 - min(max(ups[state](), 0.0), 1.0)
+        share = 1.0 - absent
+        rate *= share
+        named = " or ".join(s.capitalize() for s in states)
+        label += (f"; only kills of {named} enemies count: x{share:.0%}, the share the boss is {named}, taken for the "
+                  f"adds too (MEDIUM-LOW)")
+    elif rate > 0 and re.search(r"\bcursed\b", when):
         label += "; the line's enemy state isn't checked (every kill counted: an overcount where it isn't met, LOW)"
     if rate > 0 and re.search(r"affected by|culling strike|\bcull", when):
         label += "; every kill taken to meet the line's condition (LOW: an overcount if the build doesn't)"

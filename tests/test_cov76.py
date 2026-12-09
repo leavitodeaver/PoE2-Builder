@@ -85,3 +85,23 @@ def test_lodged_spears_count_every_thrown_projectile():
     zap = {"ShockChancePerHit": 50, "duration": 6.0, "instanceLimit": 10, "HitChance": 100}
     got = conditions.lodged_zap_source(row, zap, 1.0, "always", 0.5)
     assert got[1] == pytest.approx(min(10, 0.5 * 2 * 6) / 0.8) and "2 spears" in got[5]
+
+
+def test_frozen_spite_headline_reads_the_bosss_frozen_share():
+    """COV76-V6 (the manager 9 Dec 01:26): an UNDERCOUNT before (headline 0 with a source at hand)."""
+    notes = models.frozen_spite_model(0.2, 5000.0, 0.3, "test")
+    assert notes[0]["value"] == "30.0 DPS" and notes[0]["confidence"] == "MEDIUM-LOW" and "Frozen" in notes[0]["basis"]
+    assert models.frozen_spite_model(0.2, 5000.0, 0.0)[0]["value"] == "0.0 DPS"  # (no Freeze source: 0)
+
+
+def test_kills_of_frozen_or_chilled_enemies_are_gated_by_those_shares(monkeypatch):
+    from builder.search import conditions
+    base = {"_kills": (0.5, 0.5, "the adds")}
+    monkeypatch.setattr(conditions.models, "immobilised_share", lambda stats, ailment: (0.2, "x"))
+    monkeypatch.setattr(conditions, "chilled_share", lambda stats: 0.5)
+    rate, how = conditions.kill_events("on killing a frozen enemy", dict(base))
+    assert rate == pytest.approx(0.1) and "Frozen" in how
+    assert conditions.kill_events("on killing a chilled enemy", dict(base))[0] == pytest.approx(0.25)
+    both, how = conditions.kill_events("on killing a chilled or frozen enemy", dict(base))
+    assert both == pytest.approx(0.5 * (1 - 0.8 * 0.5)) and "Chilled or Frozen" in how
+    assert conditions.kill_events("on killing a cursed enemy", dict(base))[0] == 0.5  # (still ungated, labelled)

@@ -9788,12 +9788,14 @@ class Assumptions:
             # reason until the presets carry add Life and a Pin share on the adds, never a flat guess)
             hand_notes = hand_notes + models.bone_shrapnel_model(
                 models.number(stats.get(bosses.KILLS_STAT)), None, None, None, 1.0)[1]
-        if any(models.FROZEN_SPITE in names for names in supports.values()):  # (MECHB108: 0 in the headline until a
-            # Freeze share on the adds is published; the upper reading a row)
+        if any(models.FROZEN_SPITE in names for names in supports.values()):  # (MECHB108; COV76-V6: the headline at
+            # the boss's Frozen share, taken for the adds; the upper reading a row)
             spite_boss = stats.get("_boss") or bosses.DEFAULT
             spite_adds = bosses.adds_near(spite_boss, models.FROZEN_SPITE_REACH)
             spite_life = bosses.add_life(spite_boss)
-            hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], None,
+            # (COV76-V6: the boss's Frozen share, as MECH98 reads an ailment for kills of the adds; None if unread)
+            spite_frozen = (getattr(build, "ailment_uptimes", None) or {}).get("Frozen")
+            hand_notes = hand_notes + models.frozen_spite_model(spite_adds[0], spite_life[0], spite_frozen,
                                                                 f"{spite_adds[2]}; {spite_life[1]}")
         if any(models.BURNING_EXPLODE.match(t.strip()) for t in texts):  # (SEARCHB20: burning adds explode on kill)
             from builder.search import bosses as bx_bosses

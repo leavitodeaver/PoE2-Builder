@@ -12611,10 +12611,13 @@ def bone_shrapnel_model(kills: float, add_life: float | None, pinned: float | No
 # ice_fragment stat ids; PoB sup_int.lua lists them with no stat map; patch notes: no Frozen Spite hit, not proof).
 # On-kill: the boss dies once, at the end, so only the preset's adds count (bosses.kill_stats: AddKillsPerSecond, AddLife;
 # bosses.adds_near: the kills within 1.5 m of the boss, the lower reading of where 3 fragments thrown up to 3.5 m land).
-# The kill must be by a supported skill on a FROZEN add: no lane publishes a Freeze share on the adds (MECH-A's Freeze is
-# the boss's), so the HEADLINE is 0 with that reason (CLAUDE.md: no source, 0), and a LOW row gives the upper reading
-# (every near add Frozen and killed by the supported skill), before the build's Cold modifiers and the boss's Cold
-# resistance (neither read here: the row's own words).
+# The kill must be by a supported skill on a FROZEN add. (COV76-V6, the manager 9 Dec 01:26: an UNDERCOUNT before, the
+# headline 0 as "no source") The boss's Frozen share (Conditions' build.ailment_uptimes "Frozen", the Frozen box's own
+# reading) is taken for the adds, as MECH98's kill_events reads "kills of Shocked / Ignited / Frozen enemies" (the same
+# hits reaching the adds, MEDIUM-LOW): the HEADLINE is near kills x that share; the kills taken as the supported skill's
+# (an overcount where other skills land the killing blow, said); a LOW row gives the upper reading (every near add
+# Frozen), both before the build's Cold modifiers and the boss's Cold resistance (neither read here: the rows' words).
+# None (no uptimes read): 0, as before.
 FROZEN_SPITE = "Frozen Spite"
 FROZEN_SPITE_ENTRY = "model-mechb108-frozen-spite"
 FROZEN_SPITE_PERCENT = 10.0  # (support_frozen_spite_%_enemy_maximum_life_dealt_as_cold_damage)
@@ -12624,7 +12627,7 @@ FROZEN_SPITE_REACH = 1.5  # m (active_skill_base_area_of_effect_radius 15): the 
 def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None, how: str = "") -> list[dict]:
     """Notes for Frozen Spite's Ice Fragments on the boss (above): `near_kills` adds killed a second within
     FROZEN_SPITE_REACH of the boss (bosses.adds_near), `add_life` one add's maximum Life (bosses.add_life), `frozen` the
-    share of those kills Frozen and made by the supported skill (None: not published). The headline adds nothing."""
+    share of those kills Frozen (the boss's Frozen share; None: not read, the headline 0)."""
     label = "Frozen Spite: Ice Fragments from Frozen adds slain next to the boss*"
     hit = FROZEN_SPITE_PERCENT / 100 * max(number(add_life), 0.0)
     upper = max(number(near_kills), 0.0) * hit
@@ -12640,9 +12643,12 @@ def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None,
              f"(only one fragment of a group damages an enemy) x {FROZEN_SPITE_PERCENT:g}% of an add's {add_life:,.0f} "
              f"Life = {upper:,.1f} DPS if every one were Frozen and killed by the supported skill"
              + (f"; {how}" if how else ""))
-    return [{"label": label, "value": f"{value:,.1f} DPS", "confidence": "LOW", "entry": FROZEN_SPITE_ENTRY,
-             "basis": basis + ("; no Freeze share on the adds is published, so the headline counts 0 (CLAUDE.md: no "
-                               "source, 0)" if share is None else f"; {share:.0%} of them Frozen"),
+    return [{"label": label, "value": f"{value:,.1f} DPS", "confidence": "LOW" if share is None else "MEDIUM-LOW",
+             "entry": FROZEN_SPITE_ENTRY,
+             "basis": basis + ("; no Frozen share was read, so the headline counts 0 (CLAUDE.md: no source, 0)"
+                               if share is None else
+                               f"; x{share:.0%}: the share of the fight the boss is Frozen, taken for the adds (COV76-V6, "
+                               "as MECH98's kills of Frozen enemies; the kills taken as the supported skill's)"),
              "play": (f"Freeze the adds and kill them next to the boss with the supported skill: without it 0; if every "
                       f"near add is Frozen when it dies, up to {upper:,.1f} DPS before your Cold modifiers and the boss's "
                       f"Cold resistance.")},

@@ -24,7 +24,7 @@
   status: proposed
 
 - id: model-mechb108-frozen-spite
-  title: "Frozen Spite: Ice Fragments on killing Frozen enemies (the preset's adds near the boss; 0 in the headline until a Freeze share on the adds is published, the upper reading a LOW row)"
+  title: "Frozen Spite: Ice Fragments on killing Frozen enemies (the preset's adds near the boss at the boss's Frozen share, COV76-V6; the upper reading a LOW row)"
   kind: model
   model: frozen_spite
   stats: ["triggered_by_frozen_spite_support_%", "support_frozen_spite_%_enemy_maximum_life_dealt_as_cold_damage",
@@ -37,9 +37,11 @@
     frozen_spite / ballistic_ice_chunk / ice_fragment stat ids; PoB sup_int.lua with no stat map; patch notes: no Frozen
     Spite hit, not proof). KeywordPopups IceFragment: only one fragment of a group damages an enemy, so one hit a kill.
     models.frozen_spite_model: the preset's add kills within 1.5 m of the boss (bosses.adds_near) x 10% of an add's Life
-    (bosses.add_life); a kill must be of a FROZEN add by the supported skill, and no lane publishes a Freeze share on the
-    adds, so the headline is 0 with that reason (CLAUDE.md) and the every-add-Frozen reading is a LOW row (before the
-    build's Cold modifiers and the boss's Cold resistance).
+    (bosses.add_life); a kill must be of a FROZEN add by the supported skill. (COV76-V6, 9 Dec: the headline was 0 as "no
+    source", an UNDERCOUNT: the boss's Frozen share exists) The headline takes the boss's Frozen share (Conditions'
+    build.ailment_uptimes "Frozen") for the adds, as MECH98's kill_events reads kills of an ailing enemy (MEDIUM-LOW; the
+    kills taken as the supported skill's, an overcount where another skill lands the blow); the every-add-Frozen reading
+    is a LOW row (both before the build's Cold modifiers and the boss's Cold resistance).
   sources: ["builder/search/models.py (FROZEN_SPITE, frozen_spite_model)", "builder/search/assumptions.py (its call beside
             bone_shrapnel_model)", "builder/search/bosses.py (adds_near, add_life)"]
   status: proposed
