@@ -108,6 +108,46 @@
    "not_modelled": ["Burning Effigy and Spirits of Ngamahu (granted skills with no data yet)", "the Fire Infusion Ancestral Boost lines: an UNDERCOUNT until the build's Infusion cadence feeds them"],
    "sources": ["https://poe2db.tw/us/Ashcaller (read 23 Nov 2026; top block; the '###' block shows Level 12 grants)", "RESEARCH53 R53-1 E"],
    "confidence": "MEDIUM (one roll shown per line)"
+  },
+  {
+   "name": "Rune Gear",
+   "base": "Spike Trap",
+   "type": "TrapTool",
+   "key": "Rune Gear, Spike Trap",
+   "raw": "Rune Gear\nSpike Trap\nLevelReq: 43\nImplicits: 1\nGrants Skill: Shrapnel Trap\n+63 to Accuracy Rating\n+1 to Level of all Trap Skills\nImpaling Hits with this Weapon Impale +1 time\nLeeches 7.18% of Physical Damage as Mana\nGain 16 Mana per enemy killed\n",
+   "assumptions": [
+    "its weapon numbers (19-32 Physical, 10% crit, 1.70 a second) are taken as the Spike Trap base's (no line on the card changes them): builder/preview/traps.py (MEDIUM-LOW)",
+    "Grants Skill: Shrapnel Trap read as the base's implicit (the Shrapnel Trap base grants it too)",
+    "requirements 43 / 34 Dex / 34 Int from the card; the rolls shown are one card's (ranges unpublished)"
+   ],
+   "not_modelled": [
+    "'Impaling Hits with this Weapon Impale +1 time': counted only if PoB parses it"
+   ],
+   "sources": [
+    "https://poe2db.tw/us/Rune_Gear (read 8 Dec 2026, poe2db 1.0, provisional: Spike Trap, Requires Level 43, 34 Dex, 34 Int, Physical Damage 19-32, Critical Hit Chance 10.00%, Attacks per Second 1.70, Grants Skill: Shrapnel Trap, and the lines above)",
+    "(COV75, the manager's 8 Dec 22:27 decision on A67-19) adopted from NEWS1's 9fb70bf28 into COV75's file (A67-15: builder/preview/uniques.json is COV75's); NEWS1 removes its copy on r10-news"
+   ],
+   "confidence": "MEDIUM-LOW"
+  },
+  {
+   "name": "Miracle Apparatus",
+   "base": "Brazier Trap",
+   "type": "TrapTool",
+   "key": "Miracle Apparatus, Brazier Trap",
+   "raw": "Miracle Apparatus\nBrazier Trap\nLevelReq: 53\nImplicits: 1\nGrants Skill: Shrapnel Trap\nAdds 18 to 35 Physical Damage\n12% increased Attack Speed\nGrants 3 Life per Enemy Hit\nGain 35 Mana per enemy killed\nIgnites you inflict spread to other Enemies that stay within 1.5 metres for 1 second\n",
+   "assumptions": [
+    "the Brazier Trap base (not among poe2db's 13 plain trap bases) is inferred from the card: 32-54 Physical less 'Adds 18 to 35' = 14-19, 1.85 a second over 12% increased = 1.65, crit 10% (builder/preview/traps.py, LOW)",
+    "the card's 'Fire Damage: 7-10' is the Brazier Trap base's own damage, not a line (RESEARCH101 R101-33): no 'Adds' line here; NEWS1 gives Brazier Trap its 7-10 Fire (builder/preview/traps.py)",
+    "requirements 53 / 23 Dex / 23 Int from the card; the rolls shown are one card's"
+   ],
+   "not_modelled": [
+    "the Ignite spread (one boss: nothing to spread to)"
+   ],
+   "sources": [
+    "https://poe2db.tw/us/Miracle_Apparatus (read 8 Dec 2026, poe2db 1.0, provisional: header Brazier Trap, Requires Level 53, 23 Dex, 23 Int, Physical Damage 32-54, Fire Damage 7-10, Critical Hit Chance 10.00%, Attacks per Second 1.85, Grants Skill: Shrapnel Trap, and the lines above)",
+    "(COV75, the manager's 8 Dec 22:27 decision on A67-19) adopted from NEWS1's 9fb70bf28 into COV75's file (A67-15: builder/preview/uniques.json is COV75's); NEWS1 removes its copy on r10-news"
+   ],
+   "confidence": "LOW"
   }
  ],
  "left_out_for_now": {

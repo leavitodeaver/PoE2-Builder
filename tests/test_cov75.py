@@ -487,3 +487,24 @@ def test_batch_e_rebalances_carry_their_1_0_lines(monkeypatch):
     assert "chance to inflict Bleeding on Hit" not in raws["The Unborn Lich"]
     old = _raws(monkeypatch, "0.5")
     assert "while Sprinting" not in old["Legionstride"] and "chance to inflict Bleeding on Hit" in old["The Unborn Lich"]
+
+
+# --- A67-19 (the manager's 22:27 decision): Rune Gear and Miracle Apparatus adopted into builder/preview/uniques.json ---
+def test_the_two_trap_uniques_are_offered_under_the_1_0_preview_only():
+    from builder import preview
+    from builder.data import GameData
+
+    rows = {r["name"]: r for r in preview.unique_rows()}
+    assert {"Rune Gear", "Miracle Apparatus"} <= set(rows)
+    assert not rows["Rune Gear"].get("changed") and not rows["Miracle Apparatus"].get("changed")
+    # (R101-33) the 7-10 Fire is the Brazier Trap base's own damage, not a line
+    assert "Fire Damage" not in rows["Miracle Apparatus"]["raw"]
+    assert "Adds 18 to 35 Physical Damage" in rows["Miracle Apparatus"]["raw"]
+    try:
+        plain = {u["name"] for u in GameData().uniques}
+        data = preview.add_uniques(GameData())
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    assert not plain & {"Rune Gear", "Miracle Apparatus"}  # (0.5 / switch off: not there)
+    names = [u["name"] for u in data.uniques]
+    assert names.count("Rune Gear") == 1 and names.count("Miracle Apparatus") == 1  # (one copy, with the switch on)
