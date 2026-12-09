@@ -57,7 +57,7 @@ from builder.search.objective import (
     SKILL_SLOTS_POB, SUSTAIN_FIELDS,
     Objective,
     main_dps, negated_boxes,
-    number, shortfall,
+    number, per_second, shortfall,
     with_boss_recovery,
     with_life_es,
 )
@@ -5690,7 +5690,9 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             results.append({"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
                             "rank": screen_rank.rank_value(build.objective, build.stats,
                                                            getattr(search.assumptions, "mods", None)),
-                            "score": build.score, "work": clock.now() - started})
+                            "score": build.score, "work": clock.now() - started,
+                            # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
+                            "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
         except Cancelled:
             break
         except Exception as error:  # a skill PoB can't set up is simply not shortlisted

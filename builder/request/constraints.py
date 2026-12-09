@@ -174,6 +174,22 @@ def main_skill(facts: dict) -> str | None:
     return None
 
 
+# (SEARCHD12; THE USER's ruling 9 Dec ~12:00, via the manager 12:02) 'minions required' on a request with NO named main
+# skill means a MINION-DAMAGE build: the build's main damage comes from minions; a utility minion (Pain Offering, COV76's
+# bt3) or a token minion beside a non-minion main doesn't meet it. Read: the main skill carries the minion mechanic (tag
+# or skill type, as the mechanics check) and PoB's minion DPS for it (Minion.CombinedDPS) is above 0 and at least the
+# player's own (CombinedDPS) on that main.
+MINION_MECHANIC = "minion"
+
+
+def minion_damage_main(facts: dict, carriers: dict[str, set[str]]) -> bool:
+    main = main_skill(facts)
+    if not main or MINION_MECHANIC not in carriers.get(main, ()):
+        return False
+    minion = stat(facts, "Minion.CombinedDPS")
+    return minion > 0 and minion >= stat(facts, "CombinedDPS")
+
+
 def presses(gem: dict) -> bool:
     """Is this gem (from facts or game data) a skill the player presses? Invocations and
     persistent buffs released by using them are; other persistent, meta and triggered skills and
@@ -553,11 +569,16 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     if required["mechanics"]:  # (SEARCHD3: never checked before; a gem the build uses that carries it, by tag or type)
         carriers = {g["name"]: {t.lower() for t in g["tags"] + g["skillTypes"]} for g in data.gems}
 
+        minion_main = not main and MINION_MECHANIC in {m.lower() for m in required["mechanics"]}
+
         def mechanics_check(f: dict) -> CheckResult:
             used = [g["name"] for g in enabled_gems(f)]
             found = {m for m in required["mechanics"] if any(m.lower() in carriers.get(n, ()) for n in used)}
-            return CheckResult("Required mechanics", "all of: " + listing(required["mechanics"]), listing(found),
-                               found == set(required["mechanics"]))
+            if minion_main:  # (SEARCHD12; THE USER 9 Dec ~12:00) no main named: minions = the main's damage is minions'
+                found = {m for m in found if m.lower() != MINION_MECHANIC or minion_damage_main(f, carriers)}
+            wanted = "all of: " + listing(required["mechanics"]) + (" (minion: the main skill's damage from its minions)"
+                                                                     if minion_main else "")
+            return CheckResult("Required mechanics", wanted, listing(found), found == set(required["mechanics"]))
         checks.append(mechanics_check)
     if forbidden["mechanics"]:
         checks.append(lambda f: (lambda hit: CheckResult(

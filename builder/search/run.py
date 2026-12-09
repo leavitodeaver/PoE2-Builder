@@ -497,6 +497,11 @@ class Run:
         if self.request.main_skill:
             return enumerate_skeletons(self.ctx, [self.request.main_skill])
         skills = candidate_skills(self.ctx)
+        minion_main = screen_rank.minion_main_wanted(self.request)  # (SEARCHD12; THE USER 9 Dec: a minion-damage main)
+        if minion_main:
+            skills = [s for s in skills if screen_rank.minion_carrier(self.ctx, s)]
+            self.notes.append("Minions are required and no main skill is named: the main skill is chosen among minion "
+                              "skills, by the damage their minions deal (THE USER's ruling: a minion-damage build).")
         self.emit("status", message=f"No main skill given: screening {len(skills)} skills")
         ascendancy = self.ctx.compiled.filters.ascendancies[0] if self.ctx.compiled.filters.ascendancies else None
         screen = []
@@ -512,6 +517,8 @@ class Run:
         # (SEARCHD7, AUDIT49 A49-7) skills an item base, a unique or a passive grants: their source's setups (two, as a
         # gem's), so the screen sets up the source with the skill
         granted = granted_candidates(self.ctx) if ascendancy else []
+        if minion_main:
+            granted = [s for s in granted if screen_rank.minion_carrier(self.ctx, s)]
         for skill in granted:
             found, _ = enumerate_skeletons(self.ctx, [skill])
             screen += [s for s in found if s.ascendancy == ascendancy][:2]
@@ -571,7 +578,9 @@ class Run:
                 for entry in chunk:
                     name = entry["skeleton"]["main_skill"]
                     # (SEARCHD12) by what the main skill adds (screen_rank: "rank"), else the setup's whole value
-                    ranked[name] = max(ranked.get(name, 0.0), entry.get("rank", entry.get("value", entry["dps"])))
+                    rank = (screen_rank.minion_rank(entry) if minion_main
+                            else entry.get("rank", entry.get("value", entry["dps"])))
+                    ranked[name] = max(ranked.get(name, 0.0), rank)
         shortlist = [name for name, value in sorted(ranked.items(), key=lambda x: -x[1]) if value > 0][:SHORTLIST_SKILLS]
         self.payload["screen_shortlist"] = shortlist  # (SEARCHD4: an import's free main skill starts from these too)
         self.emit("status", message="Shortlisted main skills: " + (", ".join(shortlist) or "none"))

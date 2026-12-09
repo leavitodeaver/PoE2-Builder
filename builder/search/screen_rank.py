@@ -94,3 +94,33 @@ def rank_value(objective: Any, stats: dict, mods: Iterable[dict] | None) -> floa
     added = stats.get(ADDED_FIELD)
     added = float(added) if added is not None else float(getattr(objective, "added_dps", 0.0) or 0.0)
     return objective.value({**stats, ADDED_FIELD: max(added - free, 0.0)})
+
+
+# (SEARCHD12; THE USER's ruling 9 Dec ~12:00, via the manager 12:02) 'minions required' with NO named main skill means a
+# MINION-DAMAGE build (constraints.minion_damage_main: the main carries the minion mechanic and its minions deal its
+# damage). The free-main screen then screens only skills carrying the mechanic (tag or skill type, as the requirement
+# check reads it) and ranks each setup by its minions' damage: a setup whose damage is the player's own (Unearth's bone
+# spikes, a utility minion: Pain Offering) ranks 0, so the shortlist holds minion-damage mains only.
+MINION = "minion"
+
+
+def minion_main_wanted(request: Any) -> bool:
+    """No main skill named and the minion mechanic required."""
+    if getattr(request, "main_skill", None):
+        return False
+    wanted = getattr(getattr(request, "require", None), "mechanics", None) or []
+    return MINION in {str(m).lower() for m in wanted}
+
+
+def minion_carrier(ctx: Any, name: str) -> bool:
+    gem = (getattr(ctx, "gems", None) or {}).get(name) or (getattr(ctx, "any_gems", None) or {}).get(name) or {}
+    found = {str(t).lower() for t in list(gem.get("tags") or []) + list(gem.get("skillTypes") or [])}
+    return MINION in found
+
+
+def minion_rank(entry: dict) -> float:
+    """A screened setup's rank on a minion-damage request: its rank while its minions out-damage the player, else 0."""
+    minion, player = float(entry.get("minion") or 0.0), float(entry.get("player") or 0.0)
+    if minion <= 0 or minion < player:
+        return 0.0
+    return float(entry.get("rank", entry.get("value", entry.get("dps", 0.0))) or 0.0)
