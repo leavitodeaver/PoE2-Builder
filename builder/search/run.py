@@ -33,6 +33,7 @@ from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
 from builder.search import screen_order
+from builder.search import involvement as involvement_mod  # (SEARCH71: the named main's share)
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
@@ -1129,6 +1130,10 @@ class Run:
                     check.update(delivered=recovery_text(min((boss_recovery(case) for case in cases),
                                                              key=lambda found: found["share"])), note=RECOVERY_NOTE)
         floors_at_full_uptime(checks, self.ctx.compiled.penalties, facts["stats"], final.get("floor_deltas") or [])
+        inv = final.get("involvement")
+        if self.request.main_skill and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
+            # (SEARCH71; THE USER 9 Dec: a named main must be involved in the majority of the damage, a requirement)
+            checks.append(involvement_mod.check_row(self.request.main_skill, inv))
         failing = [c for c in checks if c["ok"] is False]
         reasons = [f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):
@@ -1206,6 +1211,7 @@ class Run:
             "relaxations": relaxations(failing, unfinished_rows),
             "skeleton": final["skeleton"], "label": label, "skeleton_label": final["label"],
             "dps_sources": final.get("dps_sources") or [],  # (SEARCH70: the boss DPS by source, largest first)
+            "main_involvement": final.get("involvement"),  # (SEARCH71: the named main's share, each source's part)
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
             "dps": {"full": final["dps"], "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
@@ -1540,6 +1546,9 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
                          f"meeting the other requirements{more}")
         elif label == "Buttons":
             hints.append(f"allow {delivered.split()[0]} buttons")
+        elif label == involvement_mod.LABEL:  # (SEARCH71)
+            hints.append(f"name no main skill (let the search choose it): {delivered} of the damage involves the one "
+                         "named")
         elif label == "Budget":
             hints.append(f"raise the budget to {delivered}")
         else:

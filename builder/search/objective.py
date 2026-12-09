@@ -22,7 +22,7 @@ import os
 import re
 
 from builder.request.schema import DefenceStyle, Objective as Goal
-from builder.search import boss_hits, flasks, recovery
+from builder.search import boss_hits, flasks, involvement, recovery
 from builder.search.context import DEFENCE_LAYERS, Context
 from builder.search.flasks import RECOVERY_FIELDS
 from builder.search.models import DAMAGE_TYPES, MAIN_TIME, press_key, with_darkness
@@ -969,6 +969,10 @@ class Objective:
         # count). SEARCH48's seeded-line rule read groups_enforced False as "an imported build", and fair_reference sets
         # False for every reference: 2b75b's read 11 groups of 9, a hard shortfall, 255,587 -> 173,366
         self.slots_hard = True
+        # (SEARCH71; THE USER 9 Dec: a NAMED main must be involved in the majority of the damage) {"main", "weights",
+        # "main_gems"} set at each resolve (Assumptions.involvement_round; involvement.classify), None with no main named:
+        # _deficits then holds the involved share above involvement.INVOLVED_SHARE as a request floor
+        self.involvement: dict | None = None
 
     @property
     def full(self) -> bool:
@@ -1152,6 +1156,9 @@ class Objective:
         if unreserved < 0:
             found.append(("Spirit", -unreserved / max(number(stats.get("Spirit")), 1.0), True))
         found += reservation_short(stats)
+        short = Objective.involved_short(self, stats) if getattr(self, "involvement", None) else 0.0
+        if short > 0:  # (SEARCH71: the named main's share of the damage, a request floor)
+            found.append((involvement.LABEL, short, False))
         if self.style != DefenceStyle.ANY:
             layers = DEFENCE_LAYERS[self.style]
             values = {name: number(stats.get(name)) for name in ("Armour", "Evasion", "EnergyShield")}
@@ -1164,6 +1171,27 @@ class Objective:
                 elif biggest > 0 and value >= 0.1 * biggest:
                     found.append((f"Defence style: no {name}", (value - 0.1 * biggest) / biggest + 0.05, False))
         return found
+
+    def involved_rows(self, stats: dict) -> list[dict] | None:
+        """(SEARCH71) The boss DPS by source with the named main's part of each (involvement.entry_rows); None with no
+        main named or the switch off."""
+        inv = getattr(self, "involvement", None)
+        if not inv or not involvement.NAMED_MAIN_SHARE:
+            return None
+        # (the added sources as dps() counts them: the stats' own total when they carry it, split as the last resolve's
+        # parts; else the last resolve's)
+        total = number(stats[ADDED_FIELD]) if ADDED_FIELD in stats else number(getattr(self, "added_dps", 0.0))
+        parts = {k: number(v) for k, v in (getattr(self, "added_parts", None) or {}).items() if number(v) > 0}
+        whole = sum(parts.values())
+        added = ({k: v * total / whole for k, v in parts.items()} if whole > 0 else
+                 {"computed outside PoB": total}) if total > 0 else {}
+        return involvement.entry_rows(self, stats, added, inv["main"], inv.get("weights") or {}, inv.get("main_gems") or ())
+
+    def involved_short(self, stats: dict) -> float:
+        """(SEARCH71) The named main's involved-share floor's normalized shortfall (0 when met, no main named, or no
+        damage)."""
+        rows = Objective.involved_rows(self, stats)
+        return involvement.deficit(involvement.share(rows)) if rows else 0.0
 
     def penalty(self, stats: dict) -> float:
         return self._weight(self.deficits(stats))

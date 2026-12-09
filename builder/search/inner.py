@@ -1642,7 +1642,7 @@ class Search:
     # search, and a restore must not undo it)
     SCORING_FIELDS = ("extra", "added_dps", "added_parts", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
-                      "floor_deltas")
+                      "floor_deltas", "involvement")  # (SEARCH71: involvement, the named main's weights)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
     # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
     # headline, fight_ramp.real_fight's; 1aa2456756 ended on 47,504.16 vs its headline 47,828.31), minion_alive and
@@ -6322,6 +6322,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
         "added_dps": added,  # (each source of damage computed outside PoB, SEARCH14; SEARCH70: none left unlisted)
         "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
+        "involvement": involvement_report(build.objective, build.stats),  # (SEARCH71: the named main's share)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,
@@ -6411,6 +6412,20 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
     total = sum(v for v in rows.values() if v > 0)
     return [{"name": n, "dps": round(v, 1), "share": round(v / total, 4) if total > 0 else 0.0}
             for n, v in sorted(rows.items(), key=lambda x: -x[1]) if v > 0]
+
+
+def involvement_report(objective: Any, stats: dict) -> dict | None:
+    """(SEARCH71; THE USER 9 Dec) The named main's involved share of the boss DPS and each source's part
+    (involvement.report), None with no main named. Never fails the finish: a reading error is a None and a note-free
+    result (the check row then isn't written)."""
+    try:
+        rows = objective.involved_rows(stats)
+    except Exception:  # noqa: BLE001
+        return None
+    if not rows:
+        return None
+    from builder.search import involvement
+    return {**involvement.report(rows), "main": (getattr(objective, "involvement", None) or {}).get("main")}
 
 
 def skill_slot_notes(stats: dict) -> list[dict]:

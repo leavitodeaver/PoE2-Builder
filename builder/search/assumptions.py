@@ -8736,6 +8736,7 @@ class Assumptions:
                 (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
+        build.objective.involvement = self.involvement_weights(found)  # (SEARCH71: the named main's share, a floor)
         hand_notes = hand_notes + self.minion_counts(found, stats)  # (MECHB50: PoB scores one minion a skill)
         sky_mods, sky_notes = self.skyfall_minions(found)  # (MECHB62: R58-7)
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
@@ -20747,6 +20748,27 @@ class Assumptions:
         if objective is None or not hasattr(build, "added_stats"):
             return getattr(build, "stats", None) or {}
         return objective.prepare({**build.call("stats", fields=objective.fields), **build.added_stats()})
+
+    def involvement_weights(self, found: list) -> dict | None:
+        """(SEARCH71; THE USER 9 Dec, memory named-main-involvement) {"main", "weights", "main_gems"} for the request's
+        NAMED main (involvement.classify over the build's active skills; the feeder weights from the last stats' Full
+        DPS entries), None with no main named or POE2_SEARCH_NAMED_MAIN_SHARE=0."""
+        from builder.search import involvement
+
+        build = self.build
+        named = getattr(build.ctx.request, "main_skill", None)
+        if not named or not involvement.NAMED_MAIN_SHARE:
+            return None
+        group_gems = {g.get("index"): [x.get("name") for x in g.get("gems") or [] if x.get("name")]
+                      for g in build.groups()}
+        own: dict[str, float] = {}
+        for e in (getattr(build, "stats", None) or {}).get("SkillDPS") or []:
+            own[e.get("name")] = own.get(e.get("name"), 0.0) + models.number(e.get("dps")) * (e.get("count") or 1)
+        gems = getattr(build.ctx, "all_gems", None) or build.ctx.gems
+        weights = involvement.classify(named, found, group_gems, gems, own)
+        main_groups = {s.group for s in found if involvement.is_main(named, s.name)}
+        return {"main": named, "weights": weights,
+                "main_gems": [n for g in main_groups for n in group_gems.get(g, [])]}
 
     def energy_feeders(self, found: list, main, stats: dict | None = None) -> dict[int, list[dict]]:
         """(MECHB59: models.energy_feed's note) {meta group: [{name, uses, speed, why, row, final}]} for a Cast on Critical /
