@@ -35,6 +35,7 @@ from builder.search.conditions import (
 )
 from builder.search.context import GEM_LEVEL, GEM_QUALITY, Context, ItemOption, context_for, gem_group_limit
 from builder.search.gear import CHARM_SLOTS, Gear, SlotSpec, extra_ring_passive, is_flask_slot, owned_option
+from builder.search import gear as gear_module  # (SEARCHB18 hook: with_extra_gear_pass, when SEARCH-B's gear.py has it)
 from builder.search import complements, import10
 from builder.search.gems import META_LABEL, Gems
 from builder.search.jewels import Jewels
@@ -4398,6 +4399,12 @@ class Search:
             steps.insert(at, ("meta main spell", self.gems.meta_main_round, (deadline,)))
         if self.skeleton.swap:
             steps.insert(3, ("weapon sets", self.weapon_set_round, ()))
+        # (SEARCHB18's hook c0f662435, landed by SEARCH69 on the manager's 9 Dec 01:39 note: POE2_SEARCH_EXTRA_GEAR_PASS,
+        # OFF; off, `steps` itself comes back.) Guarded: gear.with_extra_gear_pass is SEARCH-B's (f5a13ceb1, searchb-r10),
+        # not in t170, so until that lands the steps are exactly as before
+        extra_gear_pass = getattr(gear_module, "with_extra_gear_pass", None)
+        if extra_gear_pass is not None:
+            steps = extra_gear_pass(steps, self.gear, deadline, sweep or "gear" in self.kicked)
         improved = False
         finished = True
         limit = deadline  # (the steps' own stop; GEAR_FIRST_LAST moves it earlier)
