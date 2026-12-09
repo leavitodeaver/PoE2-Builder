@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from builder import rules10
 from builder.data import GameData
 from builder.search import alloys, essences
 from builder.search.context import implicit_variants
@@ -87,6 +88,17 @@ def aldur_shape(line: str, target: str) -> bool:
     return bool(_ALDUR_ADDS.match(probe) or _ALDUR_ALLIES.match(probe) or any(p.match(probe) for _, p in _ALDUR_SAME))
 JEWEL_MOST = 6  # (AUDIT38 F9: the most modifiers a crafted jewel route makes; MEDIUM-LOW)
 JEWEL_SIDE_MOST = 4
+# (R10 ITEMS1, for TREE1; 1.0.0 lines 1521 / 1551) In 1.0 the "+1 Prefix / Suffix Modifier(s) Allowed" lines (Ancient
+# Potent Liquid Contempt / Ancient Liquid Contempt) are Fractured: "cannot be removed or altered" (KeywordPopups Fracture),
+# so no later craft (Melancholy's radius, the Radius resistances) stands where the +1 stood, and the other side's third
+# slot belongs to the +1 line itself. The "Effect of Prefixes / Suffixes" crafts keep their 0.5 reading (Potent Liquid
+# Contempt, not named by the note; TREE1's cbbf50c8d). 0.5: every crafted jewel line may stand in the +1's place
+JEWEL_SLOT_ROWS_10 = ("CraftedJewelAdditional", "CraftedJewelPrefixEffect", "CraftedJewelSuffixEffect")
+
+
+def holds_slot_10(row) -> bool:
+    """Whether a crafted jewel row may hold the other side's extra slot (JEWEL_SLOT_ROWS_10)."""
+    return not rules10.on() or row.id.startswith(JEWEL_SLOT_ROWS_10)
 PRUNE = True  # (False: every reading tried, as before SEARCHC5; the test compares the two)
 MAX_READINGS = 20000  # how many complete readings one item may try (never reached by a 3 + 3 rare; a safety limit)
 
@@ -296,7 +308,7 @@ class Checker:
             # (AUDIT38 F9) a crafted jewel's sides can't be judged from the finished jewel: a "+1 Prefix / Suffix allowed"
             # craft may have stood in the crafted line's place, and a Desecration may sit above it. ILLEGAL only past what
             # no route makes (over 6 modifiers, or a side over 4), UNVERIFIED in between (MEDIUM-LOW: 5 listings)
-            shaped_jewel = crafted_jewel and any(row.kind == "crafted" for row, _, _ in reading)
+            shaped_jewel = crafted_jewel and any(row.kind == "crafted" and holds_slot_10(row) for row, _, _ in reading)
             # (AUDIT38 F9 (a), MEDIUM-LOW) a jewel's crafted line stands where a "+1 <other side> Modifier allowed" craft
             # of its own side may have stood (game Mods: CraftedJewelAdditionalSuffixAllowed is a PREFIX,
             # CraftedJewelAdditionalPrefixAllowed a SUFFIX; one crafted modifier at a time, so a later craft replaces
@@ -305,7 +317,7 @@ class Checker:
             side_limits = dict(limits)
             if crafted_jewel:
                 for row, _, _ in reading:
-                    if row.kind == "crafted" and row.type in side_limits:
+                    if row.kind == "crafted" and row.type in side_limits and holds_slot_10(row):
                         other = "Suffix" if row.type == "Prefix" else "Prefix"
                         side_limits[other] = max(side_limits[other], plain[other] + 1)
             for side, limit in side_limits.items():
