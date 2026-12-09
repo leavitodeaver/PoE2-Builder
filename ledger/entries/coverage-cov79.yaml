@@ -1,0 +1,28 @@
+# COV79 (9 Dec 2026): the coverage ranking's list B from the bottom (scratch/manager/r10/coverage82_B.tsv), beside
+# COV77 working it from the top (claims: scratch/manager/r10/coverage82_B_claims.tsv). Each entry: the game definition,
+# every carrier, the decision (PoB right / a model of ours / no number moves) and its evidence. Game data:
+# data/game-26650308 (Mods), builder/data/beast_mods.json (the BEAST catalog).
+
+- id: cov79-beast-revives-minions-no-effect
+  title: "Tamed-beast / Bound Undead \"Revives Minions\" (MonsterAbyssLightlessFaction1, MonsterRevivesMinions1, MonsterRevivesMinions2): no number the tool calculates moves"
+  kind: gem_stat
+  match: '^Revives Minions$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    The rank-20 rows COV77's cov77-beast-object-mods-named left open (it named MonsterAbyssLastGasp1, Kurgal's Last Gasp,
+    the family's one twin with an object file). What a kept mod does is its PLAYER twin's (BEAST_MODS_DESIGN.md, R79-3).
+    PlayerMonsterAbyssLightlessFaction1 (Mods row 14359) and PlayerMonsterRevivesMinions1 (row 4718) carry NO stat, NO
+    MonsterMetadata object file and NO ArchnemesisMinionMod (checked: Mods.json 26650308, every column; the monster-side
+    LightlessFaction1 has the LightlessWells object, its twin none): nothing for a companion to do. PlayerMonsterRevivesMinions2
+    (row 4720) carries only ArchnemesisMinionMod 4722 = MonsterRevivesMinionsMinionMod2 (object
+    Metadata/Monsters/MonsterMod/RevivingMinions2, no stats): it marks the COMPANION's OWN summoned minions to revive. The
+    tool scores no monster's summoned minions (models.SPECTRE_SUMMON_ENTRY, MECH141: a spectre / companion summon skill
+    scores 0 and its summons are a labelled GAP), so reviving them moves nothing the tool computes; its real value is
+    inside that GAP. Second source: players report Reviving Minions doing nothing on a companion (GGG forum 3868463, Oct
+    2025; 3757352, Apr 2025: the catalog's "reported" basis, UNVERIFIED). So: no effect on the tool's numbers (checked:
+    the Mods rows above; builder/search grep for a companion's summoned minions: only spectre_summon_notes' GAP note).
+  sources: ["data/game-26650308/tables/Mods.json (rows 4717-4722, 14358-14359)", "builder/data/beast_mods.json",
+            "builder/search/models.py (SPECTRE_SUMMON_ENTRY, spectre_summon_notes)"]
+  test_in_game: "Tame a beast with Reviving Minions that summons, let its summons die beside a boss: do they come back?"
+  status: proposed

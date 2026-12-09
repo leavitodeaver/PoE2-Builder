@@ -39,3 +39,14 @@ def test_cov79_extra_income_keeps_other_lanes_entries(monkeypatch):
     assert len(added) == 1 and added[0]["per_second"] == 50.0
     assert build.extra_income == [other] + added  # (its own old entry replaced, the other kept)
     assert me.cov79_extra_income(["no line"]) == [] and build.extra_income == [other]
+
+
+def test_revives_minions_rows_are_named_by_a_ledger_entry():
+    from builder.ledger import entries
+    from builder.ledger.coverage import _ledger_texts
+
+    text = _ledger_texts()
+    for mod_id in ("MonsterAbyssLightlessFaction1", "MonsterRevivesMinions1", "MonsterRevivesMinions2"):
+        assert mod_id in text
+    entry = next(e for e in entries() if e.id == "cov79-beast-revives-minions-no-effect")
+    assert entry.raw["replace"] == []
