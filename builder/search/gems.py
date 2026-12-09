@@ -2644,7 +2644,43 @@ class Gems:
             rows.pop(key, None)
             if note.get("row") and now.get(key) == note["kept"]:
                 rows[key] = note["row"]
+        # (SEARCH69; COV78's bt01 F3 via the manager 9 Dec 05:37: Tamed Companion 7 and Cast on Dodge 12 at 400 divines, and
+        # nothing said why) every other player skill gem under GEM_LEVEL gets a row naming what holds it: the next
+        # level's attribute or character level (the build's Dex 50 there), else the relevel's own choice
+        for group in self.build.groups():
+            if group["fromItem"]:
+                continue
+            for gem in group["gems"]:
+                key = (group["index"], gem["name"])
+                if gem["support"] or key in rows or gem["level"] >= GEM_LEVEL or gem["name"] not in self.ctx.gems:
+                    continue
+                try:
+                    row = self.held_row(gem["name"], gem["level"])
+                except Exception:  # (a reading aid: never stops the result)
+                    row = None
+                if row:
+                    rows[key] = row
         return list(dict.fromkeys(rows.values()))
+
+    def held_row(self, name: str, level: int) -> str | None:
+        """(SEARCH69) Why skill gem `name` sits at `level` under GEM_LEVEL: the next level's requirement the build doesn't
+        meet (attributes, character level), or, when it could be used higher, that the higher levels weren't kept."""
+        usable = self.usable_level(name)
+        levels = {e["level"]: e for e in self._requirements.get(name) or []}
+        if usable is not None and usable > level:
+            return (f"{name} at level {level} (it could be used at {usable}): the relevel step kept the lower level "
+                    "(a higher one cost more than it gave, or wasn't paid for)")
+        entry = levels.get(level + 1)
+        if entry is None:
+            return None
+        stats = self.build.stats
+        short = [f"{field} {entry[key]:.0f} (the build has {float(stats.get(field) or 0):.0f})"
+                 for key, field in ATTRIBUTES.items() if entry[key] > float(stats.get(field) or 0)]
+        if entry["levelRequirement"] > self.ctx.level:
+            short.append(f"character level {entry['levelRequirement']} (the build is {self.ctx.level})")
+        if not short:
+            return None
+        return f"{name} at level {level}: level {level + 1} needs " + " and ".join(short)
 
     def soul_crystal_option(self, groups: list[dict]) -> float | None:
         """(BEAST4, on loan from SEARCH; the manager's 2 Dec 08:38 job) With POE2_SEARCH_COMPANIONS on, a build that
