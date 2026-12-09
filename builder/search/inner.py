@@ -6011,6 +6011,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     assumptions += search.jewels.radius_notes()  # the larger Time-Lost radius (custom model)
     assumptions += list(search.play_notes.values())  # standing still not counted, the Low Life weighting
     assumptions += skill_slot_notes(build.call("stats", fields=[SKILL_SLOTS, SKILL_SLOTS_POB]))  # (SEARCH39, R56-14)
+    from builder.search.items10 import result_rows_10  # (R10 ITEMS1: 1.0's provisional / assumed item rows)
+
+    assumptions += result_rows_10(build, equipped, build.ctx.data.mods)
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
     why_items, why_items_error = why_items_safe(search.gear)

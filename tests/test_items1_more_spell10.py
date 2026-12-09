@@ -13,11 +13,11 @@ def test_10_label_and_assumption_text(monkeypatch):
     explicits = RAW.split("\n")[6:]
     label = items10.more_spell_label_10("Wand", explicits)
     assert label.startswith("80% increased Fire Damage; 61% increased Spell Physical Damage: 0.5 value; 1.0 makes this")
-    assert "1.0.0 line 1387" in label and "40% more Fire Damage with Spells" in label and "LOW" in label
+    assert "1.0.0 line 1387" in label and "40% more Fire Damage" in label and "LOW" in label
     text = items10.more_spell_text_10("Wand", RAW)
     lines = text.split("\n")
     assert lines[5] == "12% increased Spell Damage"  # (the implicit stays)
-    assert "40% more Fire Damage with Spells" in lines and "30% more Physical Damage with Spells" in lines
+    assert "40% more Fire Damage" in lines and "30% more Spell Physical Damage" in lines
     assert "80% increased Fire Damage" not in lines and "20% increased Cast Speed" in lines
     assert items10.more_spell_label_10("Bow", explicits) is None
     assert items10.more_spell_text_10("Staff", RAW.replace("80% increased Fire Damage", "+5 to Strength")
@@ -28,3 +28,36 @@ def test_05_no_label_no_row(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert items10.more_spell_label_10("Wand", RAW.split("\n")[6:]) is None
     assert items10.more_spell_text_10("Wand", RAW) is None
+
+
+def test_result_rows_score_the_assumption_and_label_fists_of_stone(monkeypatch):
+    """(AUDIT67 A67-24) the rows inner.finalize adds: the wand's MORE row scored by an item what-if, Fists of Stone's
+    PROVISIONAL label; none under 0.5."""
+    from types import SimpleNamespace
+
+    from builder.search import stonefist
+
+    seen = []
+
+    class Build:
+        stats = {"dps": 1000.0}
+        objective = SimpleNamespace(dps=lambda stats: stats["dps"])
+
+        def item_deltas(self, cases):
+            seen.extend(cases)
+            return [(0.0, {"dps": 900.0})]
+
+        def _has_stonefist(self):
+            return True
+
+    wand = SimpleNamespace(type="Wand", raw=RAW)
+    gloves = SimpleNamespace(type="Gloves", raw="Rarity: Rare\nG\nGauze Wraps\nImplicits: 0\n+5 to Strength")
+    monkeypatch.setattr(stonefist, "transform", lambda raw, mods: ("x\n(5-7)% increased Area of Effect for Attacks", []))
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rows = items10.result_rows_10(Build(), {"Weapon 1": wand, "Gloves": gloves, "Ring 1": None}, {})
+    assert [r["label"] for r in rows] == ["Fists of Stone (1.0)", "Weapon 1: 1.0 MORE damage prefixes (assumption)"]
+    assert "PROVISIONAL" in rows[0]["basis"]
+    assert rows[1]["value"].startswith("-10.0% DPS") and rows[1]["confidence"] == "LOW"
+    assert seen[0]["slot"] == "Weapon 1" and "40% more Fire Damage" in seen[0]["raw"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert items10.result_rows_10(Build(), {"Weapon 1": wand, "Gloves": gloves}, {}) == []

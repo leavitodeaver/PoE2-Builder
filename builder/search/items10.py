@@ -155,8 +155,9 @@ def _more_spell_lines(item_type: str | None, explicits: list[str]) -> list[tuple
     for line in explicits:
         if found := _INCREASED_SPELL.match(line.strip()):
             value = int(round(int(found.group(1)) * MORE_SPELL_SHARE_10))
-            kind = "Physical Damage" if found.group(2) == "Spell Physical Damage" else found.group(2)
-            out.append((line, f"{value}% more {kind}" + ("" if kind == "Spell Damage" else " with Spells")))
+            # "more damage of the appropriate type" (line 1387): the same damage the 0.5 line raised, no narrower (an
+            # element line raised that element's attack damage too; AUDIT67 A67-24 asked why the earlier "with Spells")
+            out.append((line, f"{value}% more {found.group(2)}"))
     return out
 
 
@@ -410,3 +411,46 @@ def unique_10(unique: dict) -> dict:
     if unique.get("base") in moves:
         moved["base"] = moves[unique["base"]]
     return moved
+
+
+def result_rows_10(build, equipped: dict, mods: dict) -> list[dict]:
+    """(AUDIT67 A67-24; the manager's 20:02 ruling) The build result's 1.0 item rows (inner.finalize's assumptions):
+    Fists of Stone's PROVISIONAL lines (stonefist.provisional_10), and for each staff / wand / focus holding an increased
+    damage prefix the label plus the assumption row SCORED: the item re-scored with each such line as MORE at
+    MORE_SPELL_SHARE_10 (an item what-if, build.item_deltas). 0.5: none."""
+    from builder import rules10
+
+    if not rules10.on():
+        return []
+    rows = []
+    gloves = equipped.get("Gloves")
+    if gloves is not None and getattr(gloves, "raw", "") and build._has_stonefist():
+        from builder.search import stonefist
+
+        label = stonefist.provisional_10(stonefist.transform(gloves.raw, mods)[0])
+        if label:
+            rows.append({"label": "Fists of Stone (1.0)", "value": "provisional numbers", "basis": label,
+                         "confidence": "LOW"})
+    for slot, option in equipped.items():
+        raw = getattr(option, "raw", "") if option is not None else ""
+        if not raw:
+            continue
+        lines = raw.split("\n")
+        start = next((k for k, line in enumerate(lines) if line.startswith("Implicits:")), None)
+        if start is None:
+            continue
+        label = more_spell_label_10(option.type, lines[start + 1 + int(lines[start].split(":")[1]):])
+        text = more_spell_text_10(option.type, raw)
+        if not label or text is None:
+            continue
+        before = build.objective.dps(build.stats)
+        try:
+            (_, stats), = build.item_deltas([{"slot": slot, "raw": text}])
+            after = build.objective.dps(stats)
+            value = (f"{after / before - 1:+.1%} DPS if 1.0's MORE lines are half the 0.5 value ({before:,.0f} -> "
+                     f"{after:,.0f}); the headline keeps the 0.5 value") if before > 0 else "not scored: no DPS"
+        except Exception as exc:  # (a row must never stop the result; the failure is said in the row)
+            value = f"not scored ({type(exc).__name__}: {exc})"
+        rows.append({"label": f"{slot}: 1.0 MORE damage prefixes (assumption)", "value": value, "basis": label,
+                     "confidence": "LOW"})
+    return rows
