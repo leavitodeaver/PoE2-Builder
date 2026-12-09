@@ -93,3 +93,21 @@ def test_battershout_adds_its_1_0_flat_physical_part_at_the_warcrys_level(monkey
     assert mecha2.battershout_flat(20) == (0.0, "")
     assumptions.battershout(Build())
     assert asked["battershoutHit"]["base"] == pytest.approx(3200.0)
+
+
+def test_thunderstep_triggers_thunderous_impact_at_the_builds_own_leaps():
+    """1.0.0 line 346: "Skills which Leap into the air Trigger Thunderous Impact when you land ... leaving Shocked Ground"."""
+    from builder.search import mecha2
+
+    line = ["Skills which leap into the air Trigger Thunderous Impact when you land"]
+    leapers = {"Leap Slam": ({"Attack", "Jumping", "Slam"}, 0.5), "Escape Shot": ({"Attack", "Jumping"}, 0.2),
+               "Fireball": ({"Spell"}, 2.0)}
+    rate, how = mecha2.thunderous_landings(line, leapers)
+    assert rate == pytest.approx(0.5) and "Leap Slam 0.50/s" in how and "Escape Shot leap backwards" in how
+    assert mecha2.thunderous_landings([], leapers) == (0.0, "")  # (no Thunderstep: nothing)
+    assert mecha2.thunderous_landings(line, {"Fireball": ({"Spell"}, 2.0)})[0] == 0.0  # (no leap: 0, said)
+    # one 8 s patch a landing: 0.1 landings/s keep the ground under a still boss 80% of the fight
+    stats = {"Speed": 0.0, "HitChance": 100, "_sg_thunderous": (0.1, "Thunderous Impact on landing (Leap Slam 0.10/s)")}
+    share, basis = conditions.shocked_ground(stats, [])
+    assert 0 < share <= 0.8 + 1e-9 and "Thunderous Impact" in basis and "8 s, 2.2 m" in basis
+    assert conditions.shocked_ground({"Speed": 0.0, "HitChance": 100}, [])[0] == 0.0

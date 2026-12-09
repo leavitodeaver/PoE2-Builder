@@ -5,6 +5,8 @@ named constant each, for the 11 Dec game-file export to replace; readings that c
 scratch/manager/r10/recheck/MECHAB1.md. Pure functions: the Conditions / Assumptions hooks hand them the build's numbers."""
 from __future__ import annotations
 
+import re
+
 from builder import rules10
 from builder.search import models
 from builder.search.objective import number
@@ -79,3 +81,46 @@ def battershout_flat(level: float) -> tuple[float, str]:
     low, high = (v * scale for v in BATTERSHOUT_FLAT_20)
     return (low + high) / 2, (f"+ the 1.0 flat {low:,.0f}-{high:,.0f} Physical (the Warcry at level {level:g}; 215-322 at 20, "
                               f"{BATTERSHOUT_FLAT_GROWTH - 1:.1%} a level otherwise, LOW, RE-CHECK at 1.0)")
+
+
+# Thunderstep's Thunderous Impact (1.0.0 lines 343-346; an UNDERCOUNT: Shocked Ground the tool never made): "Now grants the
+# Thunderous Impact Skill, and Skills which Leap into the air Trigger Thunderous Impact when you land. Thunderous Impact
+# slams the ground with thunderous force, dealing attack damage which isn't based on your equipped weapon, and leaving
+# Shocked Ground in the area." poe2db 8 Dec (Thunderous_Impact, level 19 as Thunderstep grants it: "Grants Skill: Level 19
+# Thunderous Impact"): "Impact radius is 2.2 metres", "Shocked Ground duration is 8 seconds" (provisional). Counted here:
+# the Shocked Ground, one patch a landing, at the build's own leaps (THE USER's no-flat-rates rule): every skill of the
+# build whose type is Jumping (PoB's / the game's SkillType for skills that leap: Leap Slam, Pounce, Vaulting Impact,
+# Molten Crash, Thunderous Leap, Stampede, Devour, Wave of Frost, Escape Shot, Disengage in today's gem data; MEDIUM that
+# the 1.0 trigger reads that type), at its uses a second (the main skill at its share of the fight, the others at their
+# group's rate / the search's press choice, as _human_shifts reads presses). A leap that lands AWAY from the boss lays its
+# patch there: Escape Shot and Disengage leap backwards (their descriptions), so their landings are not taken to reach the
+# boss (0, said; LOW). The patch is laid at the boss for the others (a leap at the target, LOW), and the boss walks out of
+# it as from every ground (ground_stay). Its own hit (443% Attack Damage, 139-208 Physical + 35-659 Lightning base at level
+# 19, 9% crit, "68% more Area of Effect" / "2 additional Aftershocks if you've sprinted Recently"): MECH-B's (the triggered
+# hit; Conditions publishes build.thunderous_impact = (landings a second, how) for it). Sprinting isn't modelled: the
+# larger area not read (an UNDERCOUNT, LOW).
+THUNDEROUS_IMPACT = "Thunderous Impact"
+THUNDEROUS_IMPACT_SECONDS = 8.0  # (poe2db 1.0, 8 Dec 2026, provisional)
+THUNDEROUS_IMPACT_RADIUS = 2.2  # m (poe2db 1.0, 8 Dec 2026, provisional)
+THUNDEROUS_IMPACT_LINE = re.compile(r"Skills which leap into the air Trigger Thunderous Impact when you land", re.I)
+LEAPS_AWAY = ("Escape Shot", "Disengage")  # (their descriptions: a leap backwards)
+JUMPING = "Jumping"
+
+
+def thunderous_landings(texts: list[str], leapers: dict[str, tuple[set, float]]) -> tuple[float, str]:
+    """(landings a second that Trigger Thunderous Impact at the boss, how): `leapers` {skill: (its skill types, uses a
+    second)} for the build's skills (the main one at its share); (0.0, "") without Thunderstep's line."""
+    if not any(THUNDEROUS_IMPACT_LINE.search(t) for t in texts):
+        return 0.0, ""
+    rate, parts, away = 0.0, [], []
+    for name, (types, uses) in sorted(leapers.items()):
+        if JUMPING not in (types or ()) or number(uses) <= 0:
+            continue
+        if name in LEAPS_AWAY:
+            away.append(name)
+            continue
+        rate += number(uses)
+        parts.append(f"{name} {number(uses):.2f}/s")
+    how = ("; ".join(parts) or "the build uses no skill that leaps into the air: 0") + (
+        f"; {', '.join(away)} leap backwards, landing away from the boss: not counted" if away else "")
+    return rate, f"{THUNDEROUS_IMPACT} on landing from a leap ({how})"

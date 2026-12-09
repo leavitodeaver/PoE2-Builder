@@ -12630,6 +12630,18 @@ def shocked_ground(stats: dict, texts: list[str]) -> tuple[float, str]:
             radii.append((up0, SHOCKED_GROUND_RADIUS))
         else:
             notes.append(f"{THUNDEROUS_LEAP}'s ground ({how}: 0)")
+    if (thunder := stats.get("_sg_thunderous")) and thunder[1]:  # (R10 MECHAB1, 1.0.0 line 346: Thunderous Impact)
+        rate, how = thunder
+        seconds, radius = mecha2.THUNDEROUS_IMPACT_SECONDS, mecha2.THUNDEROUS_IMPACT_RADIUS
+        up0 = _covered(rate, 1.0, seconds)
+        up = walk(up0, radius, seconds, rate)
+        if up > 0:
+            parts.append(f"{how}: its Shocked Ground ({seconds:g} s, {radius:g} m, poe2db 1.0 provisional; laid at the "
+                         f"boss, LOW): {up:.0%}")
+            off *= 1 - up
+            radii.append((up0, radius))
+        else:
+            notes.append(f"{how}: 0")
     if storm := stats.get("_sg_death_storm"):  # (MECH65: counted; MECH61 had it as a note, an undercount)
         rate, chance, how = storm
         up0 = _covered(rate, chance, models.DEATH_STORM_SECONDS)
@@ -15443,6 +15455,22 @@ class Conditions:
                 spears, how = 0.0, f"the main skill, {self.main_skill}, leaves no Spear here"
         return leap_ground_rate(leaps, chance, spears, how + "; other Detonators clearing them first not taken off")
 
+    def _thunderous_landings(self, stats: dict, texts: list[str]) -> tuple[float, str]:
+        """(R10 MECHAB1) mecha2.thunderous_landings for the build: its Jumping skills, the main one at its share of the
+        fight, the others at their group's rate (_group_uses; else the search's chosen rate, else 0)."""
+        if not any(mecha2.THUNDEROUS_IMPACT_LINE.search(t) for t in texts):
+            return 0.0, ""
+        groups = [g for g in self.build.call("groups")["groups"] if g.get("enabled") is not False]
+        gems = self.build.ctx.gems
+        names = {n["name"] for g in groups for n in g.get("gems") or [] if n.get("enabled", True)
+                 and n["name"] != self.main_skill and (gem := gems.get(n["name"])) and not gem.get("support")
+                 and mecha2.JUMPING in (gem.get("skillTypes") or ())}
+        uses = self._group_uses(groups, names) if names else {}
+        leapers = {n: (set(gems[n].get("skillTypes") or []), uses.get(n, self._chosen_use(n))) for n in names}
+        if self.main_skill and mecha2.JUMPING in (self.main_types or ()):
+            leapers[self.main_skill] = (set(self.main_types), number(models.at_main_share(stats).get("Speed")))
+        return mecha2.thunderous_landings(texts, leapers)
+
     def _chosen_use(self, name: str) -> float:
         """Uses per second of a skill beside the main one that no group rate covers: the search's chosen press rate for
         it (models.press_choices), else 0 (no source, 0; MECH56: before, one use every models.PRESS_EVERY s)."""
@@ -17527,6 +17555,8 @@ class Conditions:
             stats["_helbrym_rage"] = self._helbrym_rage(stats.get("_boss"))
         if THUNDEROUS_LEAP in gem_types:  # (MECH105, R54-6: its quality ground at the Leaps that Detonate a Spear)
             stats["_sg_leap"] = self._leap_ground(stats)
+        # (R10 MECHAB1, 1.0.0 line 346: Thunderstep's Thunderous Impact on the build's landings; MECH-B reads the rate)
+        stats["_sg_thunderous"] = self.build.thunderous_impact = self._thunderous_landings(stats, texts)
         stats["_shocked_ground"] = shocked_ground(stats, texts)
         beast_live_grounds = self.live_beast_entries("beast_grounds")  # (BEAST5: only beasts still in the build)
         stats["_beast_ground"] = beast_ground_share(stats, beast_live_grounds)  # (BEAST2)
