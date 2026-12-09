@@ -51,6 +51,9 @@ def test_the_trap_weapons_numbers_are_the_unique_cards_less_their_own_lines():
     assert traps.TRAP_BASES["Spike Trap"]["PhysicalMin"] == 19 and traps.TRAP_BASES["Spike Trap"]["PhysicalMax"] == 32
     assert traps.TRAP_BASES["Brazier Trap"]["PhysicalMin"] == 32 - 18 and traps.TRAP_BASES["Brazier Trap"]["PhysicalMax"] == 54 - 35
     assert traps.BRAZIER_TRAP_SPEED == pytest.approx(1.85 / 1.12, abs=0.01)
+    # R101-33 (MEDIUM): Miracle Apparatus's Fire 7-10 has no line on its card: the Brazier Trap base's own local Fire
+    assert (traps.TRAP_BASES["Brazier Trap"]["FireMin"], traps.TRAP_BASES["Brazier Trap"]["FireMax"]) == (7, 10)
+    assert "FireMin" not in traps.TRAP_BASES["Spike Trap"]  # (Rune Gear's card shows no Fire)
     assert not any(b["name"] == "Brazier Trap" for b in preview.base_rows())  # (traps.py makes it, in PoB and GameData)
     assert "ModFlag.Trap" in traps.installer() and '"TrapTool"' in traps.installer()
 

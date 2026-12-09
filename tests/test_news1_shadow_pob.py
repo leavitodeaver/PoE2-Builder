@@ -86,6 +86,10 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     brazier = trap(MIRACLE_APPARATUS, "Fire Trap 13/0 1")
     # Miracle Apparatus: its 14-19 base plus 18-35 added hits harder than Rune Gear's 19-32
     assert brazier["TotalDPS"] > 0 and brazier["MainHand.AverageHit"] > rune["MainHand.AverageHit"]
+    # R101-33: the Brazier Trap base carries its own local Fire 7-10 in PoB (Miracle Apparatus has no Fire line)
+    fire = engine.lua.run('local w = data.itemBases["Brazier Trap"].weapon return tostring(w.FireMin) .. "-" .. '
+                          'tostring(w.FireMax) .. "/" .. tostring(data.itemBases["Spike Trap"].weapon.FireMin)', "r101_33")
+    assert fire[0] == b"7-10/nil"
     plain = trap("Rarity: Normal\nClay Trap\n", "Fire Trap 13/0 1")
     assert (plain.get("TotalDPS") or 0) == 0  # (no published damage: PoB disables it, never a guess)
     dagger = trap("Rarity: Normal\nCinquedea\n", "Fire Trap 13/0 1")
