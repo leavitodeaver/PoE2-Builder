@@ -8509,6 +8509,10 @@ class Assumptions:
                 hand_mods = hand_mods + [models.line("Regenerate 1 Life per second", boar_regen, tag="RageLifeRegen10")]
             hand_notes = hand_notes + [{"label": "Life Regeneration per Rage held*", "value": f"{boar_regen:,.1f} Life/s",
                                         "basis": boar_how + " (1.0.0 line 384)", "confidence": "MEDIUM", "play": ""}]
+        # (MECHC103, R10, 1.0.0 line 868: Totem skill costs paid by the player each use; recovery.totem_cost_10) own names
+        totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
+            build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), name)
+        hand_mods, hand_notes = hand_mods + totem10_mods, hand_notes + totem10_rows
         # (MECHC103, R10, 1.0.0 line 1364: Uhtred's Rite, a Life flask in the past 8 s; flasks.uhtred_rite_10) own names
         uhtred10_mods, uhtred10_rows = flasks_mod.uhtred_rite_10(build, name)
         hand_mods, hand_notes = hand_mods + uhtred10_mods, hand_notes + uhtred10_rows

@@ -226,3 +226,16 @@ def test_midnight_braid_arcane_surge_on_using_a_mana_flask_is_read_at_the_flask_
     up, how = conditions._arcane_surge_source(line, [line], {"_events": {"ManaFlask": (0.1, "every 10 s")}})[:2]
     assert up == pytest.approx(min(1.0, 0.1 * conditions.ARCANE_SURGE_DURATION)) and "mana flask used" in how.lower()
     assert conditions._arcane_surge_source(line, [line], {"_events": {"ManaFlask": (0.0, "none")}})[0] == 0.0
+
+
+def test_totem_costs_are_paid_each_use_in_1_0(monkeypatch):
+    """1.0.0 line 868: the player pays a totem skill's cost at every use of every totem (PoB: per placement)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    stats = {"ManaCost": 20.0, "ManaPerSecondCost": 10.0, "LifeCost": 0.0, "Speed": 2.0, "TotemsSummoned": 3.0,
+             "TotemPlacementSpeed": 0.5}
+    mods, rows = recovery.totem_cost_10(stats, "Shockwave Totem")
+    assert len(mods) == 1 and mods[0]["name"] == "ManaCost" and mods[0]["skill"] == "Shockwave Totem"
+    assert mods[0]["value"] == pytest.approx(100 * (120.0 / 10.0 - 1))  # (20 x 2 x 3 = 120/s, not 10)
+    assert recovery.totem_cost_10({**stats, "TotemPlacementSpeed": 0.0}, "Spark") == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.totem_cost_10(stats, "Shockwave Totem") == ([], [])

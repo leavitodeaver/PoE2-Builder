@@ -4811,3 +4811,42 @@ def navira_embrace_row(texts: list[str], mana: float, level: int, metres: float)
             "confidence": "LOW (the bubble's placement and the djinn's level)", "entry": NAVIRA_EMBRACE_ENTRY,
             "play": (f"Command Navira's Embrace on cooldown while the boss is more than {e['radius']:g} m away: "
                      f"{life:,.0f} of its hits absorbed per bubble (without it: none)" if outside else "")}
+
+
+# (MECHC103, R10, 1.0.0 line 868, an UNDERCOUNT of the cost under 1.0) "The costs of skills used by Totems now must be
+# spent by the player each time they are used." PoB (0.5) charges a totem skill's cost once per PLACEMENT (CalcOffence
+# 6203: useSpeed = the totem placement speed). Under 1.0 the player pays it at every use of every totem: cost per use x
+# one totem's uses a second (PoB's Speed for a totem skill) x the totems up (PoB's TotemsSummoned, the totem models' own
+# count). Given to PoB as a MORE on the main skill's ManaCost / LifeCost by the ratio new / PoB's per-second cost, so
+# every sustain reader (ManaPerSecondCost / LifePerSecondCost, 66 readers) sees the 1.0 spend; the cost a use then reads
+# that much higher too (lines reading "% of Mana Cost" / a single use's cost: an overcount there, LOW, named). Placing
+# the totems is read as costing nothing in 1.0 (the note moves the cost to the uses; UNVERIFIED until the 1.0 data).
+TOTEM_COST_FIELDS = ("ManaCost", "LifeCost", "ManaPerSecondCost", "LifePerSecondCost", "Speed", "TotemsSummoned",
+                     "TotemPlacementSpeed")
+
+
+def totem_cost_10(stats: dict, main: str | None) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's per-use totem costs on a totem main skill (the note above); ([], []) under the 0.5
+    rules, for a non-totem main, or a skill with no cost."""
+    from builder import rules10
+    from builder.search import models
+
+    if not rules10.on() or not main or _num(stats.get("TotemPlacementSpeed")) <= 0:
+        return [], []
+    speed, totems = max(_num(stats.get("Speed")), 0.0), max(_num(stats.get("TotemsSummoned")), 1.0)
+    mods, parts = [], []
+    for pool in ("Mana", "Life"):
+        each, per_second = _num(stats.get(f"{pool}Cost")), _num(stats.get(f"{pool}PerSecondCost"))
+        if each <= 0 or per_second <= 0:
+            continue
+        new = each * speed * totems
+        mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (new / per_second - 1), main, tag="TotemCost10"))
+        parts.append(f"{pool}: {each:,.1f} a use x {speed:.2f} uses/s x {totems:g} totems = {new:,.1f}/s "
+                     f"(PoB's per placement: {per_second:,.1f}/s)")
+    if not parts:
+        return [], []
+    return mods, [{"label": "Totem skill costs paid by you each use (1.0)*", "value": "; ".join(parts),
+                   "basis": ("1.0.0 line 868: the costs of skills used by Totems must be spent by the player each time "
+                             "they are used; PoB charged once per placement. Given as a MORE on the skill's cost (a single "
+                             "use's cost then reads high: LOW for lines reading it)"),
+                   "confidence": "MEDIUM", "play": ""}]
