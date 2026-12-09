@@ -351,24 +351,15 @@ def test_growing_peril_reads_capped_chaos_resistance_in_1_0(monkeypatch):
     assert models.growing_peril_10(["1% increased Chaos Damage over Time per Volatility"]) == ([], [])
 
 
-def test_ice_bite_buff_lasts_9_seconds_on_the_boss_in_1_0(monkeypatch):
-    """1.0.0 lines 1268-1269: Ice Bite's 6 s buff x1.5 on a Unique = 9 s; PoB weighs it at the 4 s Frozen-recently box:
-    the missing share added as an average. Freezes 0.1/s, evenly spaced: 4 s 40%, 9 s 90%: +25 x 0.5."""
-    from types import SimpleNamespace
+def test_ice_bite_unique_duration_is_masters_model_not_gems(monkeypatch):
+    """AUDIT66 A66-37 (ruled): Ice Bite's 9 s buff against a Unique (lines 1268-1269) is MECH147's on master; GEM77's
+    own uptime function is gone, so nothing on this branch adds the buff's share a second time."""
+    import inspect
 
     from builder.search import assumptions
 
-    groups = [{"index": 0, "enabled": True, "gems": [{"name": "Ice Shot"}, {"name": "Ice Bite I"}]}]
-    rows = [{"group": 0, "name": "Ice Shot", "supportStats": {assumptions.ICE_BITE_STAT: 25}}]
-    main = SimpleNamespace(group=0, name="Ice Shot")
-    monkeypatch.delenv("POE2_RULES", raising=False)
-    mods, notes = assumptions.ice_bite_10(_ChainBuild(groups, rows), main, rate=0.1)
-    assert [(m["name"], m["type"]) for m in mods] == [("DamageGainAsCold", "BASE")]
-    assert mods[0]["value"] == pytest.approx(12.5, abs=0.01)
-    assert "9 s" in notes[0]["label"] and "1.0.0 lines 1268-1269" in notes[0]["basis"]
-    assert assumptions.ice_bite_10(_ChainBuild(groups, rows), main, rate=0.0)[0] == []
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert assumptions.ice_bite_10(_ChainBuild(groups, rows), main, rate=0.1) == ([], [])
+    assert not hasattr(assumptions, "ice_bite_10")
+    assert "GEM77IceBite" not in inspect.getsource(assumptions)
 
 
 def test_inferno_has_its_own_family_in_1_0(monkeypatch):
