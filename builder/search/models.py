@@ -20951,6 +20951,24 @@ def totem_charge_supply(stats: dict, texts: list[str], kind: str) -> tuple[float
                   "own skill's hits") + (f", x{1 + extra:g} extra a gain" if extra and rate > 0 else "")
 
 
+# (R10 MECHBB5; AUDIT66 A66-73 / A66-75, UNDERCOUNTS under 1.0, unqueued until the manager's 09 Dec 14:06 rows 952 / 963)
+# 1.0.0.md line 952 "Ancestral Warrior Totem: No longer has a Mana cost to place" and line 963 "Shockwave Totem: Mana cost
+# has been reduced by 70%". PoB's 0.5 data charges both their 0.5 placement Mana (its ManaCost on the summoner), which the
+# Mana cap, the totems kept up and the placing spend read: under rules10 that cost is x0 / x0.3 (HIGH: stated numbers).
+# A totem's other costs (its skill's cost a use, line 868) aren't these. 0.5: x1.
+TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Totem": (0.3, "963")}
+
+
+def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
+    """(the factor on a totem skill's 0.5 placement Mana cost under the rules in force, how): TOTEM_PLACE_COST_1_0's under
+    1.0, else (1, "")."""
+    if not rules10.on() or name not in TOTEM_PLACE_COST_1_0:
+        return 1.0, ""
+    k, line = TOTEM_PLACE_COST_1_0[name]
+    return k, (f"1.0.0 line {line}: {name} " + ("has no Mana cost to place" if k == 0 else
+                                                  f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
+
+
 def totem_place_rate(stats: dict) -> tuple[float, str]:
     """(MECHBB4, the note above) the totem main's placements a second as PoB charges its cost: (rate, how); 0 with no
     cost read (no placement cap then). PoB charges every totem's cost at its TotemPlacementSpeed (CalcOffence 6202-6204:

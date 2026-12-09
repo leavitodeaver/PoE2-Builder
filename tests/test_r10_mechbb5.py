@@ -88,6 +88,25 @@ def number_of(mod):
     return models.number(mod.get("value"))
 
 
+def test_a66_73_75_totem_place_costs_under_1_0(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert models.totem_place_cost_1_0("Ancestral Warrior Totem")[0] == 0.0
+    assert models.totem_place_cost_1_0("Shockwave Totem")[0] == pytest.approx(0.3)
+    assert models.totem_place_cost_1_0("Spell Totem") == (1.0, "")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.totem_place_cost_1_0("Ancestral Warrior Totem") == (1.0, "")
+
+
+@pytest.mark.parametrize("rules, spend", [("1.0", None), ("0.5", 50.0 * 2.0 * 3.0)])
+def test_a66_73_awts_placement_cost_is_no_per_use_spend_under_1_0(monkeypatch, rules, spend):
+    # (Ancestral Warrior Totem a "both" main: PoB's ManaCost 50 is its placement cost; 1.0 line 952: none)
+    monkeypatch.setenv("POE2_RULES", rules)
+    fake = SimpleNamespace(mods=[], totem_cut="both")
+    awt = Skill("Ancestral Warrior Totem", 1, attack=True)
+    got, _, _ = assumptions.Assumptions.totem_use_spend(fake, awt, {"ManaCost": 50.0, "Speed": 2.0}, 3.0)
+    assert got.get("Mana") == (pytest.approx(spend) if spend else None)
+
+
 class _CapBuild:
     stats = {}
 

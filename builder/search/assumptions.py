@@ -20026,8 +20026,11 @@ class Assumptions:
             if uses > shared:
                 uses, words = shared, words + f", held to one cooldown's {shared:.3f} a second (line 869: your cooldown)"
         spend, parts = {}, []
+        # (MECHBB5, A66-73 / 75) a summoner main's own cost IS its placement cost (Ancestral Warrior Totem's attacks cost
+        # nothing): 1.0's placement cost (952: none; 963: x0.3) on it, so no per-use spend from a placement cost
+        own_k = models.totem_place_cost_1_0(main.name)[0] if self.totem_cut == "both" else 1.0
         for pool in ("Mana", "Life"):
-            each = number(own.get(f"{pool}Cost")) / held[pool]
+            each = number(own.get(f"{pool}Cost")) / held[pool] * (own_k if pool == "Mana" else 1.0)
             if each > 0 and uses > 0:
                 spend[pool] = each * uses
                 parts.append(f"{pool} {each:,.1f} a use, {spend[pool]:,.1f} a second")
@@ -20137,7 +20140,7 @@ class Assumptions:
             # bolt) carries no placement: PoB's stats for it give TotemDuration 0 and its own cost (0: the totem's). The
             # summoner's own useRates row gives them (totem_reach's way): its TotemPlacementTime, TotemDuration and Mana
             # cost a placement, which the player pays at the placements a second (added to the spend below)
-            summoner_cost = 0.0
+            summoner_cost, place_how = 0.0, ""
             # (MECHBB4, POE2T14350) PoB charges a totem-cast main's OWN cost at its placement speed too (a Spell Totem's
             # Fireball: 104 Mana x 1.495 = 155.5 a second, placing nonstop): that cost goes at the replacement rate as
             # well, beside the summoner's. (checked, the manager 07:21: 1.0.0.md line 868, the costs of skills used by
@@ -20159,6 +20162,8 @@ class Assumptions:
                 own = {**own, "TotemDuration": number(row.get("totemDuration")),
                        "TotemPlacementSpeed": 1 / placing if placing > 0 else 0.0}
                 summoner_cost = number(row.get("manaCost"))
+                place_k, place_how = models.totem_place_cost_1_0(summoner_skill.name)  # (MECHBB5: lines 952 / 963)
+                summoner_cost *= place_k
             rate, rate_how = models.totem_place_rate(own)
             duration = number(own.get("TotemDuration"))
             up, placements, how = models.totems_kept(
@@ -20192,6 +20197,10 @@ class Assumptions:
                             "that rate (added to the Mana spend)")
             else:  # (the main is the summoner, as Ancestral Warrior Totem: PoB's cost is its placing nonstop)
                 placed_share = models.totem_cost_share(rate, placements) if duration > 0 else 1.0
+                place_k, place_how = models.totem_place_cost_1_0(main.name)  # (MECHBB5: lines 952 / 963)
+                placed_share *= place_k
+            if place_how:
+                how += f"; {place_how}"
             if summoner_skill is not None and duration > 0:  # (MECHBB5, A65-185: main_totem_placing's placements)
                 self.build.totem_placements = {summoner_skill.name: placements}
             self.build.main_cost_share = placed_share  # (objective.sustain's floor reads it: MAIN_COST_SHARE)
