@@ -317,14 +317,12 @@ def ailith_charges(combo: float, uses: float, chance: float) -> tuple[float, str
 # (previously 40%), and ... Require 8 Combo to use (previously 5)." The decay is usage.COMBO_DECAY's hand copy; the Combo
 # count is the gem's support_combo_finisher_required_number_of_combo_stacks (bridge data). Under 1.0 the count is lifted
 # only where the data still holds the 0.5 value (3 / 5), so the 1.0 data passes through once PoB carries it. The More
-# Damage is PoB's own gem stat: WAITS-1.0-DATA (PoB's gem data for SupportComboFinisherPlayer / PlayerTwo).
-COMBO_DECAY_10 = {"Combo Finisher I": 6.0}
+# Damage is PoB's own gem stat, read at 0.5's value: combo_finisher_mods lifts it by the ratio under 1.0 while the data is
+# 0.5's (the tell: the gem's Combo count still 0.5's; AUDIT66 A66-26). The decay half (6 s) is GEM77's general rule
+# (usage.combo_base_delay, 1.0.0 line 572; A66-26's ruling): not here.
 COMBO_REQUIRED_10 = {"Combo Finisher I": (3.0, 6.0), "Combo Finisher II": (5.0, 8.0)}  # (0.5 value, 1.0 value)
-
-
-def combo_decay(name: str, old: float | None) -> float | None:
-    """`name`'s Combo decay delay in seconds: the 1.0 value under 1.0 where the notes change it, else `old`."""
-    return COMBO_DECAY_10.get(name, old) if rules10.on() and old is not None else old
+COMBO_MORE_10 = {"Combo Finisher I": (25.0, 40.0), "Combo Finisher II": (40.0, 50.0)}  # (% more: 0.5, 1.0)
+COMBO_MORE_TAG = "R10ComboFinisherMore"
 
 
 def combo_required(name: str, value: float) -> float:
@@ -420,3 +418,28 @@ def usage_rules_10(rules: dict):
         return rules
     entry = {**own, "addsUsageCondition": True, "stats": {**(own.get("stats") or {}), COMBO_STAT: GARUKHAN_COMBO_10}}
     return ChainMap({GARUKHAN: entry}, rules)
+
+
+def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Combo Finisher I / II on the main skill's group, under 1.0, while PoB's data still holds 0.5's
+    count (so 0.5's More): a Damage MORE on the main skill of (1 + new) / (1 + old) - 1, one each."""
+    if not rules10.on() or not main:
+        return [], []
+    from builder.search import models
+    mods, notes = [], []
+    for name in gems:
+        if name not in COMBO_MORE_10:
+            continue
+        old_count = COMBO_REQUIRED_10[name][0]
+        count = next((v for k, v in ((rules.get(name) or {}).get("stats") or {}).items()
+                      if k.endswith("required_number_of_combo_stacks")), None)
+        if count is not None and float(count) != old_count:
+            continue  # (the 1.0 data: PoB's own More is 1.0's)
+        old, new = COMBO_MORE_10[name]
+        lift = ((1 + new / 100) / (1 + old / 100) - 1) * 100
+        mods.append(models.raw_mod("Damage", "MORE", lift, skill=main, tag=COMBO_MORE_TAG))
+        notes.append({"label": f"{name}: {new:g}% more Damage in 1.0*", "value": f"x{1 + lift / 100:.3f} on {main}",
+                      "basis": (f"1.0.0 lines 1210-1211: {new:g}% More (was {old:g}%); PoB's 0.5 data applies {old:g}%, "
+                                f"so x{(1 + new / 100):.2f} / x{(1 + old / 100):.2f} is added (provisional, the note's "
+                                "number)"), "confidence": "HIGH (the patch note)"})
+    return mods, notes

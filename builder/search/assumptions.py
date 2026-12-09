@@ -8673,6 +8673,10 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + r10c2_nocd_mods, hand_notes + r10c2_nocd_notes
         r10c2_rampage_mods, r10c2_rampage_notes = r10_mechc2.rampage_mods(self.main_skill())  # (1.0.0 line 998)
         hand_mods, hand_notes = hand_mods + r10c2_rampage_mods, hand_notes + r10c2_rampage_notes
+        r10c2_combo_gems = [g.get("name") for g in ((build.main_group() or {}).get("gems") or []) if g.get("support")]
+        r10c2_combo_mods, r10c2_combo_notes = r10_mechc2.combo_finisher_mods(  # (1.0.0 lines 1210-1211, A66-26)
+            self.main_skill(), r10c2_combo_gems, usage_rules(build) if r10c2_combo_gems else {})
+        hand_mods, hand_notes = hand_mods + r10c2_combo_mods, hand_notes + r10c2_combo_notes
         jade, jade_row = recovery_mod.jade_heritage(texts, number(seen.get("Life")), expiry=stats.get("_buff_expiry"))
         if jade_row:  # (MECHC37, PATCH_CHECK L1-3: Jade Heritage's 10 Jade; Encase in Jade's Guard a row only)
             hand_mods = hand_mods + [models.raw_mod("PhysicalDamageReduction", "BASE", jade, tag="JadeHeritage")]

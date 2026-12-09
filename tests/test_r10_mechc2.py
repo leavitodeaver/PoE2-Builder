@@ -261,18 +261,31 @@ def test_ailiths_chimes_05_kept(rules05):
     assert r10_mechc2.ailith_charges(6.0, 2.0, 0.25)[0] == pytest.approx(3.0)
 
 
-def test_combo_finisher_counts_and_decay_in_1_0(rules10):
-    """1.0.0 lines 1210-1211: Combo Finisher I needs 6 Combo (was 3) and loses it after 6 s (was 4); II needs 8 (was
-    5). The count is lifted only where the data still holds the 0.5 value."""
+def test_combo_finisher_counts_in_1_0(rules10):
+    """1.0.0 lines 1210-1211: Combo Finisher I needs 6 Combo (was 3); II needs 8 (was 5). The count is lifted only where
+    the data still holds the 0.5 value."""
     from builder.search.usage import combo_decayed, combo_delay, requirements
     stat = "support_combo_finisher_required_number_of_combo_stacks"
     one = requirements("Combo Finisher I", {"addsUsageCondition": True, "stats": {stat: 3}})
     assert [(r.kind, r.amount, r.label) for r in one] == [("combo", 6.0, "6 Combo per use")]
     assert requirements("Combo Finisher II", {"addsUsageCondition": True, "stats": {stat: 5}})[0].amount == 8.0
     assert requirements("Combo Finisher II", {"addsUsageCondition": True, "stats": {stat: 9}})[0].amount == 9.0
-    assert combo_delay("Combo Finisher I") == 6.0 and combo_delay("Combo Finisher II") == 4.0
-    assert combo_delay("Combo Finisher I", 20) == pytest.approx(7.5)
-    assert not combo_decayed("Combo Finisher I", 6, 0.2) and combo_decayed("Combo Finisher I", 6, 0.16)
+    # (the 6 s falloff is GEM77's general rule, usage.combo_base_delay: AUDIT66 A66-26; not changed here)
+    assert combo_delay("Combo Finisher I") == 4.0 and not combo_decayed("Combo Finisher I", 6, 0.3)
+
+
+def test_combo_finisher_more_damage_lifted_in_1_0(rules10):
+    """1.0.0 lines 1210-1211 (AUDIT66 A66-26): 40% more (was 25%), 50% more (was 40%), while PoB's data is 0.5's."""
+    stat = r10_mechc2.COMBO_STAT
+    rules = {"Combo Finisher I": {"stats": {stat: 3}}, "Combo Finisher II": {"stats": {stat: 5}}}
+    mods, notes = r10_mechc2.combo_finisher_mods("Falling Thunder", ["Combo Finisher I", "Fork"], rules)
+    assert [(m["name"], m["type"], round(m["value"], 3), m.get("skill")) for m in mods] == [
+        ("Damage", "MORE", 12.0, "Falling Thunder")] and "40% more" in notes[0]["label"]
+    mods, _ = r10_mechc2.combo_finisher_mods("Falling Thunder", ["Combo Finisher II"], rules)
+    assert mods[0]["value"] == pytest.approx((1.5 / 1.4 - 1) * 100, abs=1e-3)
+    new = {"Combo Finisher I": {"stats": {stat: 6}}}  # (1.0 data: PoB's own More is 1.0's)
+    assert r10_mechc2.combo_finisher_mods("Falling Thunder", ["Combo Finisher I"], new) == ([], [])
+    assert r10_mechc2.combo_finisher_mods(None, ["Combo Finisher I"], rules) == ([], [])
 
 
 def test_combo_finisher_05_kept(rules05):
@@ -280,6 +293,7 @@ def test_combo_finisher_05_kept(rules05):
     stat = "support_combo_finisher_required_number_of_combo_stacks"
     assert requirements("Combo Finisher I", {"addsUsageCondition": True, "stats": {stat: 3}})[0].amount == 3.0
     assert combo_delay("Combo Finisher I") == 4.0
+    assert r10_mechc2.combo_finisher_mods("Falling Thunder", ["Combo Finisher I"], {}) == ([], [])
 
 
 NEBULOCH_10 = "Attacks consume an Endurance Charge to gain 150% of Damage as extra Chaos Damage"  # (COV75's raw_1_0)
