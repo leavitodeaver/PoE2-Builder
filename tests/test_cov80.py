@@ -67,6 +67,9 @@ def test_corrupted_blood_rows_are_modelled_with_one_ledger_entry():
 def test_minion_innate_hit_lines_reads_a_chetza_companion(monkeypatch):
     """The assumptions wiring: a Tamed Companion group whose monster carries the mod, counted as the main group."""
     from builder.search import assumptions, models
+    # (BEAST13, A67-48: the 0.5 rules; under 1.0 a tamed Chetza / Scourge has no Corrupted Blood (1.0.0 lines 735 /
+    # 737): tests/test_beast13.py pins that side)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     mid = "Metadata/Monsters/Bird2/MutantBird2Minion1"
     sample = {mid: {"corrupted_blood_on_hit_num_stacks": 1.0, "corrupted_blood_on_hit_duration": 4000.0,
                     "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": 600.0}}

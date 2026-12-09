@@ -139,3 +139,50 @@ def test_choose_monsters_shortlists_within_the_spirit_room(monkeypatch):
     assert ("setMonster", {"index": 1, "active": 1, "id": "cheap", "skill": 1}) in calls
     skilled = [kw["ids"] for m, kw in calls if m == "monsterRates" and kw.get("skills")]
     assert skilled == [["cheap"]]  # (only the candidates within the room are re-rated)
+
+
+# --- AUDIT66 A66-60 / A66-61 = AUDIT67 A67-48: the 1.0 swap counts once (bridge's replacement, COV80's 0.5 rows off) ---
+
+def test_the_python_swap_table_is_the_bridges():
+    text = BRIDGE.read_text(encoding="utf-8")
+    body = text[text.index("bridge.BEAST_SWAP_10 = {"):]
+    body = body[:body.index("}")]
+    lua = dict(re.findall(r'\["([^"]+)"\] = "(\w+)"', body))
+    assert lua == models.BEAST_SWAP_10
+
+
+def test_a_tamed_swap_beast_skips_the_0_5_impale_and_corrupted_blood_under_1_0(monkeypatch):
+    from builder.search import assumptions
+
+    ashar = "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_"
+    chetza = "Metadata/Monsters/Bird2/MutantBird2Minion2"
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert models.beast_swap_10("SummonBeastPlayer", ashar) == "chaos"
+    assert models.beast_swap_10("SummonBeastPlayer", chetza) == "physical"
+    assert models.beast_swap_10("SummonSpectrePlayer", ashar) is None  # (a Spectre copy: best judgment, kept)
+    calls = []
+
+    class B:
+        minion_alive = None
+        monster_skill_index = {}
+
+        def __init__(self, mid):
+            self.mid = mid
+
+        def groups(self):
+            return [{"index": 2, "enabled": True,
+                     "skills": [{"name": "Companion: X", "id": "SummonBeastPlayer", "minion": self.mid}]}]
+
+        def call(self, method, **kw):
+            calls.append(method)
+            return {"FullDPS": 1000.0} if method == "stats" else {"AverageHit": 1000.0, "Speed": 1.0, "HitChance": 100}
+
+    monkeypatch.setattr(assumptions, "pob_disabled", lambda build: set())
+    assert assumptions.minion_impale_sources(B(ashar)) == [] and calls == []
+    a = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    a.build = B(chetza)
+    mods, notes = a.minion_innate_hit_lines()
+    assert mods == [] and "minionSkillHit" not in calls and "0 under 1.0" in notes[0]["value"]
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5: COV80's rows read as before)
+    assert models.beast_swap_10("SummonBeastPlayer", ashar) is None
+    assert assumptions.minion_impale_sources(B(ashar)) and "minionSkillHit" in calls

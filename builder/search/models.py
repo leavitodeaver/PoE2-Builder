@@ -57338,6 +57338,31 @@ def monster_innate_stats(text: str | None = None) -> dict[str, dict[str, float]]
     return out
 
 
+# (BEAST13; AUDIT66 A66-60 / A66-61 = AUDIT67 A67-48, OVERCOUNT under 1.0) 1.0.0 lines 733-737: as Tamed Companions,
+# Ashar / Akthi / Karash "deal added Chaos Damage instead of inflicting Impale" and Chetza / Scourge of the Skies "more
+# Physical Damage instead of inflicting Corrupted Blood". bridge.installBeastDamage10 (engine/bridge.lua
+# bridge.BEAST_SWAP_10, the same ids: tests/test_beast13.py pins the two equal) gives the replacement and takes PoB's
+# ImpaleChance away; COV80's innate Impale row (minion_impale_row) and Corrupted Blood (minion_corrupted_blood_model) are
+# the 0.5 mechanics: under 1.0 they are skipped for a Companion copy of these five, so the swap counts once. A Spectre
+# copy (the note names only "Tamed"; Summon Spectre doesn't offer them, UNIQUE_BEASTS, but an imported build may hold
+# one) keeps its 0.5 Impale / Corrupted Blood on both sides: best judgment, RE-CHECK at 1.0 (r10/recheck/BEAST13.md).
+BEAST_SWAP_10 = {
+    "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_": "chaos",  # Ashar, the Sand Mother
+    "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariDuoMinion": "chaos",  # Akthi, the Final Sting
+    "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion2": "chaos",  # Karash, The Dune Dweller
+    "Metadata/Monsters/Bird2/MutantBird2Minion2": "physical",  # Chetza, the Feathered Plague
+    "Metadata/Monsters/Bird2/MutantBird2Minion1": "physical",  # Scourge of the Skies
+}
+
+
+def beast_swap_10(skill_id: str | None, mid: str | None) -> str | None:
+    """(BEAST13, above) "chaos" / "physical" when, under the 1.0 rules, a Tamed Companion copy of `mid` has 1.0's swap
+    (its 0.5 Impale / Corrupted Blood gone), else None."""
+    if not rules10.on() or skill_id not in BEAST_GEM_IDS:
+        return None
+    return BEAST_SWAP_10.get(mid or "")
+
+
 def minion_corrupted_blood_model(label: str, innate: dict, hit: dict, fight: float | None, counted: bool,
                                  alive: float = 1.0, key: object = "") -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for a minion's innate Corrupted Blood on hit (the note above). `innate`: the monster's

@@ -6774,6 +6774,8 @@ def minion_impale_sources(build: Build) -> list[tuple[str, float, dict]]:
             stats = innate.get(skill.get("minion") or "") or {}
             if not number(stats.get(models.MINION_IMPALE_CHANCE)) or (group["index"], skill["name"]) in pob_disabled(build):
                 continue
+            if models.beast_swap_10(skill.get("id"), skill.get("minion")):  # (BEAST13, A67-48: 1.0's Chaos instead)
+                continue
             counted, _ = models.counted_minion_skill(skill.get("id"), skill.get("minion"),
                                                      (getattr(build, "monster_skill_index", None) or {}).get(group["index"]))
             hit = build.call("minionSkillHit", index=group["index"], active=n, skill=counted) if counted else {}
@@ -23619,6 +23621,12 @@ class Assumptions:
             for n, skill in enumerate(group.get("skills") or [], 1):
                 stats = innate.get(skill.get("minion") or "") or {}
                 if not number(stats.get(models.MONSTER_CB_STATS[2])) or (group["index"], skill["name"]) in pob_disabled(build):
+                    continue
+                if models.beast_swap_10(skill.get("id"), skill.get("minion")):  # (BEAST13, A67-48: 1.0's more Physical
+                    notes.append({"label": f"{skill['name']}: its Corrupted Blood*", "value": "0 under 1.0",  # instead)
+                                  "confidence": "HIGH", "basis": "1.0.0 lines 735 / 737: the Tamed Chetza / Scourge of "
+                                  "the Skies deal more Physical Damage instead of inflicting Corrupted Blood (the bridge's "
+                                  "installBeastDamage10 swap, models.BEAST_SWAP_10)"})
                     continue
                 if fight is None:
                     got = build.call("stats", fields=["FullDPS"])
