@@ -18762,9 +18762,11 @@ class Assumptions:
         OVERCOUNT). Here: the attacks a second the Life Flask's own charge gain pays for (flasks.charge_use_rate: its
         generation and the boss's adds killed; the stock a fight starts with isn't counted, an undercount for a short
         fight) over the main skill's attacks a second, at most 1. No Bow Attack main skill, no Life Flask or no charge
-        gain: 0. Labelled: the same charges may also be counted for drinking the flask (MECH-C's recovery model), an
-        OVERCOUNT where both are counted; "Flask Charges used" lines aren't applied to the cost (UNVERIFIED that they
-        apply); other Bow Attacks in Full DPS get the main skill's share."""
+        gain: 0. The same charges aren't counted twice: the drinking side takes The Lethal Draw's charges first
+        (flasks.drink_charges, MECHC27; MECHD28: this note's old "an OVERCOUNT where both are counted" was stale).
+        "Flask Charges used" lines aren't applied to the cost (UNVERIFIED that they apply: the consumption isn't a flask
+        use; applied, they'd lower it, so not applying is the lower reading); other Bow Attacks in Full DPS get the main
+        skill's share."""
         from builder.search.flasks import FLASK_SLOTS, Charges, charge_use_rate
 
         if not main or "Bow" not in main_types or "Attack" not in main_types:
