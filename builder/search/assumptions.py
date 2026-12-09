@@ -11224,6 +11224,19 @@ class Assumptions:
                 forbidden=forbidden)
             hand_mods += [models.added_input("HeraldOfAsh", hoa_dps)] if hoa_dps > 0 else []
             hand_notes += hoa_notes
+        if main is not None:  # (COV76 bt1: the main skill's own DoT at its uptime; models.OWN_DOT_ENTRY's note)
+            own_dot_out = build.call("stats", fields=["TotalDot", "Duration", "Speed", "TrapThrowingSpeed",
+                                                      "MineLayingSpeed"])
+            own_dot_types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(main.name) or {}).get("skillTypes")
+                                or ())
+            own_dot_mods, own_dot_notes = models.own_dot_uptime_mods(
+                main.name, number(own_dot_out.get("TotalDot")), number(own_dot_out.get("Duration")),
+                number(own_dot_out.get("TrapThrowingSpeed")) if "Trap" in own_dot_types
+                else number(own_dot_out.get("MineLayingSpeed")) if "Mine" in own_dot_types
+                else number(own_dot_out.get("Speed")),
+                via="trap" if "Trap" in own_dot_types else "mine" if "Mine" in own_dot_types else None,
+                forbidden=forbidden)
+            hand_mods, hand_notes = hand_mods + own_dot_mods, hand_notes + own_dot_notes
         if any(s.name == models.FULMINATION and s.group is not None for s in found) and main is not None:
             # (COV70: Fulmination's extra hits on the Shocked boss from Shocked adds; PoB scores the aura 0)
             fulm_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[

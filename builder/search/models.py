@@ -20124,7 +20124,7 @@ def maelstrom_inputs(lines: list[dict], dps: float, enemy_chaos_resist: float = 
 # unchanged until the next resolve (a real trial only with BUILDER_RESCORE_MODELS=1: Assumptions.models_on_stats), so an
 # item that moves the source is valued without that move until then (labelled where a source is fixed).
 ADDED_FN = "added"
-ADDED_FNS = {ADDED_FN, "maelstrom", "impale"}  # (MECH76: the main skill's own Impales, bridge DERIVED.impale)
+ADDED_FNS = {ADDED_FN, "maelstrom", "impale", "owndot"}  # (MECH76: the main skill's own Impales, bridge DERIVED.impale; COV76: DERIVED.owndot)
 
 
 def added_input(name: str, dps: float, field: str | None = None, factor: float = 1.0) -> dict:
@@ -27476,6 +27476,46 @@ def bitter_rune_dot_mods(up: float, how: str = "") -> tuple[list[dict], list[dic
     if up >= 1.0:
         return [], [note]
     return [line("1% more Damage over Time", (up - 1.0) * 100.0, skill=BITTER_DEAD, tag=BITTER_DOT_ENTRY)], [note]
+
+
+# The main skill's own damage over time at its uptime (COV76 build test bt1, 9 Dec: an OVERCOUNT). PoB PoE2 scores a skill
+# DoT as one instance up all fight: CalcOffence 6174-6180 sets TotalDot = TotalDotInstance unless the skill has
+# DotCanStack, and nothing in PoB PoE2 sets DotCanStack (checked: grep over PoB's Modules, Data and Classes: only
+# CalcOffence reads the flag). So a DoT used less often than it lasts scored in full: bt1's Essence Drain (Lich) with
+# Hourglass ("significantly more damage but gain a long cooldown", 10 s; sup_int.lua) cast once per 10.03 s for a 4.75 s
+# drain kept 47,360 DPS while the boss was drained ~47% of the fight, and the search took Hourglass for it. The game: a
+# skill's DoT debuff lasts its duration and a re-application refreshes it (not stacking: PoB's own reading). Counted from
+# each what-if's own output (bridge DERIVED.owndot, an added source <= 0): TotalDot x (min(1, Duration x uses a second)
+# - 1), the uses PoB's Speed (a trap / mine its throwing / laying speed). MEDIUM: PoB's Duration taken as the DoT's
+# (Essence Drain's base_skill_effect_duration); the first use's ramp-in and a cooldown's stored use at the start not
+# counted (both small over a fight). Ailments are not touched (their own magnitude and duration rules).
+OWN_DOT_ENTRY = "model-cov76-own-dot-uptime"
+OWN_DOT_FN = "owndot"
+
+
+def own_dot_uptime_mods(name: str, dot: float, duration: float, rate: float, via: str | None = None,
+                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill `name`'s own DoT (PoB's TotalDot `dot`) at min(1, `duration` x `rate`) of the fight
+    (the note above). The bridge works it out again from each what-if's output, so the source is kept for every DoT main
+    (0 while the DoT is always up); a note only when it cuts."""
+    if OWN_DOT_ENTRY in forbidden or number(dot) <= 0 or number(duration) <= 0:
+        return [], []
+    rate = number(rate)
+    up = min(1.0, number(duration) * rate) if rate > 0 else 1.0
+    cut = number(dot) * (up - 1.0)
+    args = {"via": via} if via in ("trap", "mine") else {}
+    mods = [derived("AddedOwnDot", OWN_DOT_FN, cut * 100, **args)]
+    if up >= 1.0:
+        return mods, []
+    every = 1 / rate
+    return mods, [{
+        "label": f"{name}'s own damage over time at its uptime*", "value": f"x{up:.2f} ({cut:+,.0f} DPS)",
+        "confidence": "MEDIUM", "entry": OWN_DOT_ENTRY,
+        "basis": (f"PoB counts a skill's damage over time as up all fight whatever its uses a second (no PoB PoE2 skill "
+                  f"stacks its DoT); {name}'s lasts {duration:.2f} s and it is used every {every:.2f} s, so the boss "
+                  f"takes it {up:.0%} of the fight: {number(dot):,.0f} DoT DPS x {up:.2f}"),
+        "play": (f"Reapply {name} before its {duration:.2f} s runs out; it is used every {every:.2f} s here (a cooldown "
+                 "or slow casts leave gaps). Without the gaps (a use at least every duration) x1.00.")}]
 
 
 def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,

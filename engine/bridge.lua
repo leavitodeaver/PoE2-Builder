@@ -1806,7 +1806,26 @@ end
 -- a.field x a.factor from the what-if's own output, else the resolve's fixed a.fixed. Every function in ADDED_DPS is
 -- summed into LedgerAddedDPS, which the objective adds to the boss DPS. No modifier reads them (their Ledger<name>
 -- multipliers are set but unused), so a moved value never calculates the what-if a second time.
-local ADDED_DPS = { maelstrom = true, added = true, impale = true }  -- (MECH76: impale)
+local ADDED_DPS = { maelstrom = true, added = true, impale = true, owndot = true }  -- (MECH76: impale; COV76: owndot)
+
+-- (COV76 build test bt1) The main skill's own damage over time at its uptime, in hundredths of DPS (<= 0): PoB scores a
+-- skill DoT as one instance up all fight (CalcOffence 6174-6180: TotalDot = TotalDotInstance; nothing in PoB PoE2 sets
+-- DotCanStack), whatever its uses a second, so a DoT on a cooldown (Hourglass: 10 s) counted in full while it is up
+-- Duration x uses a second of the fight. From the what-if's own output: TotalDot x (min(1, Duration x rate) - 1), the
+-- rate PoB's Speed (a.via "trap" / "mine": its throwing / laying speed). No duration or no rate: 0 (no cut, no source).
+function DERIVED.owndot(out, a)
+	local dot, duration = num(out.TotalDot), num(out.Duration)
+	local rate = num(out.Speed)
+	if a.via == "trap" and num(out.TrapThrowingSpeed) > 0 then
+		rate = num(out.TrapThrowingSpeed)
+	elseif a.via == "mine" and num(out.MineLayingSpeed) > 0 then
+		rate = num(out.MineLayingSpeed)
+	end
+	if dot <= 0 or duration <= 0 or rate <= 0 then
+		return 0
+	end
+	return math.floor(dot * (math.min(1, duration * rate) - 1) * 100 + 0.5)
+end
 
 -- (SEARCH29, MECHC40's item (a): the manager's 18 Nov 17:55 ruling, "commits and what-ifs must compute the same way")
 -- The sum derivedCalc gives a what-if, from a committed build's own output (pickStats' LedgerAddedDPS): before it, a

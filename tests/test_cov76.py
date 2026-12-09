@@ -171,3 +171,33 @@ def test_fluke_refunds_a_meta_triggered_skill_at_its_trigger_rate():
                               {"name": "Frostbolt", "manaCost": 30.0, "speed": 2.0}]}
 
     assert sum(r.per_second for r in assumptions.fluke_refunds(Untriggered(), "Spark", 1.0)) == pytest.approx(0.0)
+
+
+def test_own_dot_goes_with_its_uptime():
+    """COV76 bt1: a DoT main used less often than it lasts (Essence Drain + Hourglass: every 10.03 s, 4.75 s) keeps
+    min(1, Duration x rate) of PoB's whole TotalDot, through the bridge's DERIVED.owndot."""
+    mods, notes = models.own_dot_uptime_mods("Essence Drain", 47360.0, 4.752, 1 / 10.032)
+    up = 4.752 / 10.032
+    assert mods[0]["fn"] == models.OWN_DOT_FN and mods[0]["fn"] in models.ADDED_FNS
+    assert mods[0]["value"] == round(47360.0 * (up - 1) * 100)
+    assert models.added_total(mods) == pytest.approx(47360.0 * (up - 1), abs=0.01)
+    assert notes and notes[0]["entry"] == models.OWN_DOT_ENTRY and "x0.47" in notes[0]["value"]
+    # always up: the source stays (what-ifs can still cut it), no note
+    kept, none = models.own_dot_uptime_mods("Essence Drain", 47360.0, 4.752, 0.355)
+    assert kept and kept[0]["value"] == 0 and none == []
+    # no DoT, no duration, or forbidden: nothing
+    assert models.own_dot_uptime_mods("Spark", 0.0, 4.0, 1.0) == ([], [])
+    assert models.own_dot_uptime_mods("Essence Drain", 100.0, 0.0, 1.0) == ([], [])
+    assert models.own_dot_uptime_mods("Essence Drain", 100.0, 4.0, 0.1, forbidden={models.OWN_DOT_ENTRY}) == ([], [])
+    # a trap passes its via
+    assert models.own_dot_uptime_mods("X", 100.0, 1.0, 0.5, via="trap")[0][0]["args"] == {"via": "trap"}
+
+
+def test_bridge_owndot_matches_the_model():
+    import re
+    from pathlib import Path
+
+    lua = Path(__file__).resolve().parents[1].joinpath("engine", "bridge.lua").read_text(encoding="utf-8")
+    assert re.search(r"local ADDED_DPS = \{[^}]*owndot = true", lua)
+    assert "function DERIVED.owndot(out, a)" in lua
+    assert "dot * (math.min(1, duration * rate) - 1) * 100" in lua

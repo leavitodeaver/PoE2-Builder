@@ -396,3 +396,22 @@
   sources: ["builder/search/models.py (bitter_rune_up, bitter_rune_dot_mods)", "builder/search/assumptions.py (bitter_rune_slow)",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (6128-6180)"]
   status: proposed
+- id: model-cov76-own-dot-uptime
+  title: "The main skill's own damage over time at its uptime (min(1, Duration x uses a second)), not PoB's whole DoT at any use rate (COV76 build test bt1)"
+  kind: model
+  model: own_dot_uptime
+  confidence: MEDIUM
+  notes: >-
+    COV76 build test bt1 (9 Dec; an OVERCOUNT). PoB PoE2 scores a skill's damage over time as one instance up all fight:
+    CalcOffence 6174-6180 sets TotalDot = TotalDotInstance unless the skill has DotCanStack, and nothing in PoB PoE2 sets
+    DotCanStack (checked: grep over PoB's Modules, Data and Classes, 9 Dec: only CalcOffence 6129 / 6176 read it). So a
+    DoT used less often than it lasts counted in full: bt1's Lich Essence Drain with Hourglass (10 s cooldown, "deal
+    significantly more damage", sup_int.lua 5609-5618) cast every 10.03 s for a 4.75 s drain kept 47,360 DPS, the boss
+    drained ~47% of the fight, and the search picked Hourglass for it. Counted from each what-if's own output in the
+    bridge (DERIVED.owndot, an added source <= 0): TotalDot x (min(1, Duration x PoB's Speed) - 1) (a trap / mine: its
+    throwing / laying speed), so the search sees the cut while it weighs Hourglass. MEDIUM: PoB's Duration taken as the
+    DoT's; the first use's ramp-in and a cooldown's stored use not counted. Ailments untouched.
+  sources: ["builder/search/models.py (own_dot_uptime_mods)", "builder/search/assumptions.py (the own-DoT block after Herald of Ash)",
+            "engine/bridge.lua (DERIVED.owndot)", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua (6128-6180)"]
+  test_in_game: "Cast Essence Drain with Hourglass on a boss dummy and time how long the drain stays on it between casts."
+  status: proposed
