@@ -610,6 +610,17 @@ def _finish_rankings():
         COMPLEMENTS, SETUP_PAYOFF, SETUP_CHAIN = saved
 
 
+def granted_skill_is(group: dict, active: dict, skill: str) -> bool:
+    """Whether `active` (a group's skills[] row) is the skill the request names. PoB's skill name and the gem's name can
+    differ: The Dark Defiler grants "Skeletal Warrior Minion" (the skill), which the request and the gem call "Skeletal
+    Warrior" (BUILDTEST1's bt03, POE2T16614: a false "didn't appear" made the build INFEASIBLE). So the group's gem of
+    the same skill id counts too."""
+    if active.get("name") == skill:
+        return True
+    return any(gem.get("name") == skill and gem.get("skillId") and gem.get("skillId") == active.get("id")
+               for gem in group.get("gems") or [])
+
+
 class Search:
     def __init__(self, engine: Any, report: Any, payload: dict, skeleton: dict, seed: int, full: bool = False,
                  goal: str | None = None) -> None:
@@ -1515,11 +1526,11 @@ class Search:
     def adopt_granted_skill(self, source: str) -> None:
         """Make the group of a skill a passive or unique grants the main group."""
         build, skill = self.build, self.skeleton.main_skill
-        if not any(s["name"] == skill for g in build.groups() for s in g["skills"]):
+        if not any(granted_skill_is(g, s, skill) for g in build.groups() for s in g["skills"]):
             self.tree.ascendancy_round()  # an ascendancy passive arrives with the ascendancy allocation
         for group in build.groups():
             for position, active in enumerate(group["skills"], start=1):
-                if active["name"] == skill:
+                if granted_skill_is(group, active, skill):
                     build.set_group(index=group["index"], main=True, fullDPS=True, mainActiveSkill=position)
                     return
         self.problems.append(f"{skill} didn't appear after taking {source}")
