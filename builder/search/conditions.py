@@ -11753,18 +11753,24 @@ CREEPING_CHILL_MAKERS = CREEPING_CHILL_AT_BOSS | CREEPING_CHILL_AT_YOU
 CREEPING_CRYSTALS = RulesTable({"Frozen Locus": 1, "Grim Pillars": 8, "Frost Wall": None, "Glacial Bolt": None},
                                {"Grim Pillars": 5})
 CREEPING_CHILL_RADIUS = 1.2  # m (active_skill_base_area_of_effect_radius 12)
-CREEPING_CHILL_GROWTH = 0.5  # area +50% a second (active_skill_ground_effect_area_of_effect_+%_final_per_second 50)
+CREEPING_CHILL_GROWTH = 0.5  # RADIUS +50% a second (active_skill_ground_effect_area_of_effect_+%_final_per_second 50)
 CREEPING_CHILL_GROWTH_MAX = 3.0  # to +300% (..._per_second_max 300)
-# (MECH114) its radius for the boss walking out (ground_stay): at half its 6 s life, 1.2 m x sqrt(1 + 0.5 x 3) (LOW)
-CREEPING_CHILL_MID_RADIUS = CREEPING_CHILL_RADIUS * math.sqrt(1 + CREEPING_CHILL_GROWTH * 3.0)
+# (MECHBB5, an UNDERCOUNT before; the manager 09 Dec 15:54, the gas clouds' fix, models.CLOUD_GROWTH_MODE) The stat reads
+# "Gains {0:+d}% more Radius per second, up to a maximum of {1:+d}%" (skill_stat_descriptions, 26650308), while the
+# support_ / virtual_ forms of the same stat in that file read "more Area of Effect per second": the game tells radius
+# and area apart (checked: the description file's three blocks; the 0.2.0 notes word the same stat "more Radius per
+# second" for Gas Arrow / Gas Grenade / Decompose / Frozen Locus; poe2db not checked). So the radius grows 1.2 m x
+# (1 + min(0.5 t, 3)), to 4.8 m (was read as area: 1.2 m x sqrt(1 + 0.5 t), to 2.4 m).
+# (MECH114) its radius for the boss walking out (ground_stay): at half its 6 s life, 1.2 m x (1 + 0.5 x 3) (LOW)
+CREEPING_CHILL_MID_RADIUS = CREEPING_CHILL_RADIUS * (1 + min(CREEPING_CHILL_GROWTH * 3.0, CREEPING_CHILL_GROWTH_MAX))
 
 
 def creeping_chill_reach(metres: float, seconds: float = CHILLED_GROUND_SECONDS) -> float:
     """(MECH93) Seconds of a Creeping Chill ground made at you that reach a boss `metres` away: its radius
-    1.2 m x sqrt(1 + 0.5 t) (area +50% a second, to +300%), over its `seconds`."""
+    1.2 m x (1 + 0.5 t) (radius +50% a second, to +300%: MECHBB5, CREEPING_CHILL_GROWTH's note), over its `seconds`."""
     if metres <= CREEPING_CHILL_RADIUS:
         return seconds
-    grown = (metres / CREEPING_CHILL_RADIUS) ** 2 - 1
+    grown = metres / CREEPING_CHILL_RADIUS - 1
     if grown > CREEPING_CHILL_GROWTH_MAX:
         return 0.0
     return max(0.0, seconds - grown / CREEPING_CHILL_GROWTH)

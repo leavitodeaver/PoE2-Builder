@@ -14,10 +14,11 @@ def test_creeping_chill_reach_grows_to_the_boss():
     from builder.search import conditions as c
 
     assert c.creeping_chill_reach(1.0) == pytest.approx(6.0)  # inside 1.2 m from the start
-    # 2.0 m: (2 / 1.2)^2 - 1 = 1.778 area growth, reached after 3.56 s: 2.44 s of 6 s
-    assert c.creeping_chill_reach(2.0) == pytest.approx(6.0 - ((2.0 / 1.2) ** 2 - 1) / 0.5)
-    assert c.creeping_chill_reach(2.4) == pytest.approx(0.0, abs=1e-9)  # the +300% cap: radius 2.4 m at 6 s
+    # (MECHBB5: radius growth) 2.0 m: 2 / 1.2 - 1 = 0.667 radius growth, reached after 1.33 s: 4.67 s of 6 s
+    assert c.creeping_chill_reach(2.0) == pytest.approx(6.0 - (2.0 / 1.2 - 1) / 0.5)
+    assert c.creeping_chill_reach(4.8) == pytest.approx(0.0, abs=1e-9)  # the +300% cap: radius 4.8 m at 6 s
     assert c.creeping_chill_reach(5.0) == 0.0
+    assert c.CREEPING_CHILL_MID_RADIUS == pytest.approx(1.2 * 2.5)  # (at 3 s: +150% radius)
 
 
 def test_chilled_ground_counts_creeping_chill_where_it_is_made(monkeypatch):
