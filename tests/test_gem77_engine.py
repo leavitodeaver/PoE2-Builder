@@ -73,4 +73,11 @@ def test_inferno_sits_beside_eternal_flame_in_1_0(engine):
     skill (0.5: one Eternal Flame a skill, the other superseded)."""
     got = _support_stats(engine, "Fireball 20/0 1\nEternal Flame I 20/0 1\nEternal Flame III 20/0 1", "Fireball",
                          ["ignite_duration_+%", "refresh_ignite_duration_on_critical_strike_chance_%"])
-    assert got.get("ignite_duration_+%") == 100 and got.get("refresh_ignite_duration_on_critical_strike_chance_%") == 20
+    assert got.get("ignite_duration_+%") == 75 and got.get("refresh_ignite_duration_on_critical_strike_chance_%") == 20
+
+
+def test_eternal_flame_i_has_its_1_0_numbers(engine):
+    """1.0.0 line 1242: 75% increased Ignite duration (was 100%), no 25% less Flammability Magnitude."""
+    got = _support_stats(engine, "Fireball 20/0 1\nEternal Flame I 20/0 1", "Fireball",
+                         ["ignite_duration_+%", "support_eternal_flame_chance_to_ignite_+%_final"])
+    assert got.get("ignite_duration_+%") == 75 and "support_eternal_flame_chance_to_ignite_+%_final" not in got

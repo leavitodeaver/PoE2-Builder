@@ -750,6 +750,18 @@ do
 		if inferno then
 			inferno.gemFamily = { "Inferno" }
 		end
+		-- Eternal Flame I (1.0.0 line 1242; poe2db's 1.0 row the same): "No longer has 25% less Flammability Magnitude. It
+		-- now has 75% increased duration of Ignites on Enemies (previously 100%)": ignite_duration_+% 75, and its
+		-- support_eternal_flame_chance_to_ignite_+%_final (-25, PoB's EnemyIgniteChance MORE) goes.
+		local flame = data.skills.SupportIgniteDurationPlayer
+		local rows = (flame and flame.statSets and flame.statSets[1] or { }).constantStats or { }
+		for k = #rows, 1, -1 do
+			if rows[k][1] == "ignite_duration_+%" then
+				rows[k][2] = 75
+			elseif rows[k][1] == "support_eternal_flame_chance_to_ignite_+%_final" then
+				table.remove(rows, k)
+			end
+		end
 	end
 end
 
