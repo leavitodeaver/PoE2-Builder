@@ -196,6 +196,12 @@ MAIN_COST_POOLS = {
     "ESCostWarningList": ("EnergyShield", "ESCost"), "WardCostWarningList": ("Ward", "WardCost"),
     "RageCostWarningList": ("Rage", "RageCost"),
 }
+# (SEARCH69; COV78's bt01 F2 via the manager 9 Dec 05:37) PoB's "You cannot pay Life costs of skills while You have Energy
+# Shield and have Eternal Life allocated" (Build.lua 2503): output.EternalLifeWarning, set in the same main-mode cost pass
+# as the lists above (Calcs.lua 561: the EternalLife flag, a skill with a LifeCost > 0, EnergyShieldRecoveryCap > 0). A
+# skill you can't pay for can't be used: a hard limit like COST_WARNINGS. bt01 (Lich, 400 div) ended INFEASIBLE on it:
+# no step read it, so nothing removed the Life-cost source or Eternal Life. Seen on a commit (main mode), not in a what-if.
+ETERNAL_LIFE_WARNING = "EternalLifeWarning"
 MAIN_COST_FIELDS = sorted({f for pair in MAIN_COST_POOLS.values() for f in pair}
                           | {"EnergyShieldProtectsMana", "LifeReservedPercent", "ManaReservedPercent"})
 
@@ -945,7 +951,7 @@ class Objective:
         # The request's goal unless overridden: balanced runs some searches on boss DPS (run.py)
         self.goal = Goal(goal or ctx.request.objective)
         # Clear fields in every mode, so a boss result can still show its clear estimate
-        fields = set(BASE_FIELDS) | set(DARKNESS_FIELDS) | set(COST_WARNINGS) | set(MAIN_COST_FIELDS) | set(SUSTAIN_FIELDS) | set(CLEAR_FIELDS) | {POINTS_OVER, SKILL_SLOTS, GEM_GROUPS, GEM_GROUPS_POB, ADDED_FIELD}
+        fields = set(BASE_FIELDS) | set(DARKNESS_FIELDS) | set(COST_WARNINGS) | {ETERNAL_LIFE_WARNING} | set(MAIN_COST_FIELDS) | set(SUSTAIN_FIELDS) | set(CLEAR_FIELDS) | {POINTS_OVER, SKILL_SLOTS, GEM_GROUPS, GEM_GROUPS_POB, ADDED_FIELD}
         if any(p.stat == "BossRecoveryPercent" for p in self.penalties):
             fields |= set(RECOVERY_INPUTS)
         fields |= {"Missing" + p.stat for p in self.penalties if p.stat in RESIST_FIELDS}  # (maximum_resist)
@@ -1130,6 +1136,8 @@ class Objective:
             count = cost_short(stats, field)
             if count > 0:
                 found.append((f"Skill costs: not enough {pool}", count, True))
+        if number(stats.get(ETERNAL_LIFE_WARNING)) > 0:
+            found.append(("Skill costs: Life costs can't be paid with Eternal Life and Energy Shield", 1.0, True))
         over = number(stats.get(POINTS_OVER)) - self.points_slack
         if over > 0:
             found.append(("Passive points over the level's budget", over, True))
