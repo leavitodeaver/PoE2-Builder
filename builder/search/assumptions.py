@@ -13619,6 +13619,7 @@ class Assumptions:
             models.IRON_WARD, models.FEROCIOUS_ROAR, models.SUMMON_WOLF, models.RAPID_SHOT, models.APOCALYPSE,
             KALGUUR, models.TAWHOA, models.ARCTIC_HOWL, models.ETERNAL_MARCH, BREACH, *models.gem_stat_skills(),
             "Spear of Solaris",  # (MECHC65: its quality's Glory retain, models.GLORY_RETAIN_STAT)
+            "Hammer of the Gods", "Walking Calamity",  # (COV76: their alternate quality's Glory keep, models.ALT_KEEP_GLORY)
             *models.curse_gem_names(getattr(getattr(self.build, "ctx", None), "gems", None))],  # (MECH100: each curse's level cap)
             supportStats=[*models.gem_stat_support_stats(), models.TOTEM_ONE_STAT, models.FLAME_PILLAR_STAT,
                           models.CASCADES_PER_SIDE, models.ECHO_POWER_STAT, models.ECHO_COUNT_STAT,
@@ -17404,6 +17405,9 @@ class Assumptions:
                                        verisium=verisium_infusions(build) if VERISIUM in present else (0.0, ""),
                                        delays=models.remnant_delays(build))  # (MECHD20: Remnant Potency's delay)
         keep = infusion_keep(lines, getattr(build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
+        # (COV76: COVU4's hook, models.ALT_KEEP_INFUSION's note) the main skill's own alternate-quality keep (Ice Nova,
+        # Firestorm under Advanced Thaumaturgy), added to the build's lines' chance (one chance, MEDIUM), at most 1
+        keep = min(1.0, keep + models.own_infusion_keep(build, self.main_skill()))
         if casts is not None:
             uses = max(0.0, float(casts))
         else:

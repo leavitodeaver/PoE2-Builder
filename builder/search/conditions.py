@@ -16299,6 +16299,7 @@ class Conditions:
         have = supply[element] + supply["Any"]
         texts = [line["text"].strip() for line in lines]
         keep = infusion_keep(texts, getattr(self.build, "archon_losses", None))[0]  # (MECHC75: models.ARCHON_LOST)
+        keep = min(1.0, keep + models.own_infusion_keep(self.build, skill))  # (COV76: its alternate quality's keep)
         total = sum(uses.values())
         cap = infusion_cap(texts, element, supply["Any"] > 0)
         share = infusion_found(have, total, keep, cap, infusion_pool_seconds(texts, element, supply))  # (MECHC63)

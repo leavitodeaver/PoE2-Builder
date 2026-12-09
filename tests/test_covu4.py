@@ -74,3 +74,17 @@ def test_tempest_flurry_alt_quality_marked():
     from builder.ledger import coverage
     found = coverage.gem_stat_pattern_entry("final_strike_number_of_spirit_strikes", "Tempest Flurry")
     assert found is not None and found.id == "gem-covu4-tempest-flurry-alt-quality-extra-targets" and not found.replace
+
+
+def test_cov76_alternate_quality_glory_keep_is_read_by_the_glory_plan():
+    """(COV76: COVU4's ALT_KEEP_GLORY hook in models.glory_plan) a Glory skill's own alternate-quality chance not to consume
+    Glory (Hammer of the Gods / Walking Calamity carry it; the reader is by stat, shown on Spear of Solaris' Ignite feed as
+    test_mechc65 does): 50% halves the Glory a use needs, so more uses are paid."""
+    stats = {"Speed": 2.0, "HitChance": 100, "IgniteChanceOnHit": 50, "ShockChanceOnHit": 50}
+    main = models.Skill(name="Fireball")
+    bare = models.glory_uses(["Spear of Solaris"], dict(stats), main, [models.Skill(name="Spear of Solaris")], [])
+    kept = models.glory_uses(["Spear of Solaris"], dict(stats), main,
+                             [models.Skill(name="Spear of Solaris", level_stats={models.ALT_KEEP_GLORY: 50})], [])
+    assert "alternate quality's 50% chance not to consume Glory" in kept[1] and "10 Glory needed a use" in kept[1]
+    assert kept[0] > bare[0] and "alternate quality" not in bare[1]
+

@@ -31395,7 +31395,13 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         retain = min(1.0, lines["retain"] + own_retain)
         if own_retain:
             extra.append(f"its quality's {own_retain:.0%} chance to retain 40% of Glory on use")
-        consumed = cost * (1 - lines["not_consume"]) * (1 - 0.4 * retain)
+        # (COV76: COVU4's ALT_KEEP_GLORY hook, ALT_KEEP_INFUSION's note) the skill's own alternate-quality chance not to
+        # consume Glory (Hammer of the Gods, Walking Calamity), one more independent chance beside the build's lines
+        own_keep = min(1.0, max((number(sk.level_stats.get(ALT_KEEP_GLORY)) for sk in skills or [] if sk.name == name),
+                                default=0.0) / 100)
+        if own_keep:
+            extra.append(f"its alternate quality's {own_keep:.0%} chance not to consume Glory (Advanced Thaumaturgy)")
+        consumed = cost * (1 - lines["not_consume"]) * (1 - own_keep) * (1 - 0.4 * retain)
         needed = consumed * (1 - lines["refund"] if banner else 1.0)
         if needed != cost:
             extra.append(f"{needed:.0f} Glory needed a use (chance not to consume / retain"
