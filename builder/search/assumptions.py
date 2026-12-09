@@ -9113,6 +9113,9 @@ class Assumptions:
             timed_seen.add((timed.name, timed.group))
             aat_mods, aat_notes = models.added_attack_time_1_0(timed)
             hand_mods, hand_notes = hand_mods + aat_mods, hand_notes + aat_notes
+            # (R10 MECHBB2, A67-25: the build's "+N second to Total / Added Cast / Attack Time" lines, one mechanism)
+            iut_mods, iut_notes = models.item_use_time_1_0(timed, line_texts)
+            hand_mods, hand_notes = hand_mods + iut_mods, hand_notes + iut_notes
         if main is not None and main.name in models.LEAP_ADDED_TIME:  # (MECHB51: R42-14, the distance leapt)
             leap_metres = (models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                            or conditions_mod.natural_distance({"Melee"} if main.melee else set(), main.name))

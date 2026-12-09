@@ -8335,7 +8335,14 @@ function bridge.activeSkills(args)
 				return total, calcLib.mod(list, cfg, "Speed")
 			end)
 			skills[#skills].attackTimeAdded = okA and attackAdded ~= 0 and jsonNumber(attackAdded) or nil
-			skills[#skills].speedMult = okA and attackAdded ~= 0 and jsonNumber(math.floor(speedMult * 100 + 0.5) / 100) or nil
+			-- (R10 MECHBB2, 1.0.0 lines 852 / 949 ff. and A67-25) the speed multiplier for every skill: the Mace skills'
+			-- new Added Attack Time (no Total Attack Time in 0.5's data) and an item's Added Cast Time divide by it too
+			skills[#skills].speedMult = okA and jsonNumber(math.floor(speedMult * 100 + 0.5) / 100) or nil
+			-- (R10 MECHBB2, 1.0.0 lines 951 / 956 / 965 / 967 / 1030: "an Attack Speed of 100% of Base (previously N%)")
+			-- the data's own attack speed multiplier (CalcOffence 2874: the weapon's rate x (1 + it / 100)) and own base
+			-- attack time in ms (CalcOffence 2579; Embrace the Fall, line 466): models.added_attack_time_1_0's 0.5 tells
+			skills[#skills].attackSpeedMultiplier = activeSkill.skillData and activeSkill.skillData.attackSpeedMultiplier
+			skills[#skills].baseAttackTime = activeSkill.skillData and activeSkill.skillData.attackTime
 		end
 		-- (GEM15) "Modifiers to cast speed also affect this skill's cost" (cast_speed_modifiers_apply_to_over_time_cost,
 		-- PoB "Display Only": Bonestorm, Flameblast, Volcano): the skill's raw per-minute costs from its level data (never

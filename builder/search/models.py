@@ -367,6 +367,10 @@ class Skill:
     attack_time_added: float = 0.0
     speed_mult: float = 0.0
     gem_level: int | None = None  # (R10 MECHBB1) its gem level (bridge activeSkills gemLevel): volcano_limit
+    # (R10 MECHBB2, 1.0.0 lines 466 / 951 ff.) its data's own attack speed multiplier (%, bridge attackSpeedMultiplier)
+    # and own base attack time (ms, bridge baseAttackTime): added_attack_time_1_0's 0.5 tells
+    attack_speed_multiplier: float | None = None
+    base_attack_time: float | None = None
 
     @classmethod
     def of(cls, raw: dict) -> Skill:
@@ -383,7 +387,7 @@ class Skill:
                    number(raw.get("totemLimitOwn")), bool(raw.get("byTotem")), bool(raw.get("projectileAttack")),
                    number(raw.get("meleeAttackTotemAdded")), number(raw.get("attackTotemAdded")), raw.get("skillId"),
                    bool(raw.get("swapSet")), number(raw.get("attackTimeAdded")), number(raw.get("speedMult")),
-                   raw.get("gemLevel"))
+                   raw.get("gemLevel"), raw.get("attackSpeedMultiplier"), raw.get("baseAttackTime"))
 
 
 # (MECH93, an OVERCOUNT before; the manager 07:25, MECHC45's list) AT_MAIN_SHARE: the main skill's share of the fight
@@ -42516,37 +42520,133 @@ LEAP_SIDE = os.environ.get("POE2_LEAP_SIDE", "1") != "0"
 # the minimum use times (MIN_USE_TIME_1_0; "not expected to be reached by normal builds", the note itself: an OVERCOUNT
 # only past them); Embrace the Fall's base-time rework (line 466); a skill's own other changes in the same line (Hand of
 # Chayula's 100% of base, line 1030; the Mace skills' new added times, line 949 ff.: their rows').
-ADDED_ATTACK_TIME_1_0 = {  # (1.0.0 lines: the new added time where the value changed too)
+ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line of 852's rule, one entry each)
+    "Shattering Spite": 0.45,  # 377, Atziri's Contempt (was 0.35 s Total)
+    # 466, Soaring Midnight: a 1.5 s BASE time, no added time (BASE_ATTACK_TIME_1_0)
+    "Embrace The Fall": 0.0, "Embrace the Fall": 0.0,
     "Righteous Descent": 2.5,  # 515 (was 2 s Total)
     "Molten Crash": 0.65,  # 419 (was 0.55)
-    "Shattering Spite": 0.45,  # 377 (was 0.35)
     "Starborn Onslaught": 1.5,  # 529 (was 1.2)
+    "Escape Shot": 0.4,  # 889 (same value)
+    "Spiral Volley": 0.4,  # 899 (same)
+    "Armour Breaker": 0.15,  # 951 (new: none in 0.5)
+    "Forge Hammer": 0.3,  # 956 (new)
+    "Leap Slam": 0.65,  # 959 (same; its distance part: leap_time_model)
+    "Sunder": 0.7,  # 965 (new)
+    "Volcanic Fissure": 0.15,  # 967 (new)
     "Pounce": 0.35,  # 997 (was 0.2)
+    "Wing Blast": 0.3,  # 1005 (same)
+    "Blood Hunt": 0.15,  # 1009 (same)
+    "Disengage": 0.2,  # 1011 (same)
+    "Rake": 0.4,  # 1015 (same)
+    "Spear of Solaris": 1.4,  # 1017 (same)
+    "Thunderous Leap": 1.1,  # 1019 (same)
     "Hand of Chayula": 0.5,  # 1030 (was 0.35)
+    "Whirling Assault": 1.5,  # 1038 (was 1 s Total)
 }
+# The rest of 0.5's Total Attack Time skills (Gathering Storm, Vaulting Impact, Plasma Blast, Rolling Slam; PoB's data,
+# total_attack_time_+_ms) have no line of their own: 852's "all Skills" moves them with the same value (the default).
+# (R10 MECHBB2; 1.0.0 lines 949 / 951 / 956 / 965 / 967 / 1030) "Now has an Attack Speed of 100% of Base (previously
+# N%)": 0.5's data gives these an attack speed multiplier (Armour Breaker -20, Forge Hammer -30, Sunder -60, Volcanic
+# Fissure -20, Hand of Chayula -11; CalcOffence 2874 scales the weapon's rate by it); 1.0's is 0. While the data still
+# reads below 0 (bridge attackSpeedMultiplier: the tell), a SkillData attackSpeedMultiplier 0 on the skill's group, and
+# the Mace skills' new Added Attack Time (0.5's data has no Total Attack Time for them: A = 0) as A' / m. An UNDERCOUNT
+# of their use rate before (Sunder 2.5x the base rate; the added time takes part of it back).
+SPEED_OF_BASE_1_0 = {"Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure", "Hand of Chayula"}
+# (R10 MECHBB2; 1.0.0 line 466) Embrace the Fall: "1.5 seconds Base Attack Time (previously 0.6 seconds Base Attack Time
+# and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
+# time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.
+BASE_ATTACK_TIME_1_0 = {"Embrace The Fall": 1.5, "Embrace the Fall": 1.5}
 MIN_USE_TIME_1_0 = {"Leap Slam": 0.65, "Escape Shot": 0.5, "Pounce": 0.5, "Thunderous Leap": 0.7}  # (959/889/997/1019)
 
 
 def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
-    """1.0's Added Attack Time on an attack whose PoB data carries a Total Attack Time (comment above)."""
-    if (skill is None or not rules10.on() or not skill.attack or skill.attack_time_added <= 0
-            or skill.speed_mult <= 0):
+    """1.0's Added Attack Time (and the base-speed and base-time changes of its lines) on an attack whose PoB data is
+    still 0.5's (comments above)."""
+    if skill is None or not rules10.on() or not skill.attack or skill.speed_mult <= 0 or skill.triggered:
         return [], []
     old = skill.attack_time_added
-    new = ADDED_ATTACK_TIME_1_0.get(skill.name, old)
-    delta = new / skill.speed_mult - old
-    if abs(delta) < 1e-6:
+    asm = number(skill.attack_speed_multiplier)
+    slow05 = skill.name in SPEED_OF_BASE_1_0 and asm < 0
+    if old <= 0 and not slow05:
         return [], []
-    mods = in_group([raw_mod("TotalAttackTime", "BASE", delta, skill.name, tag="AddedAttackTime10")], skill.group,
-                    {skill.name})
+    new = ADDED_ATTACK_TIME_1_0.get(skill.name, old)
+    m = skill.speed_mult
+    mods, parts = [], []
+    if slow05:  # (the data's own penalty goes: the weapon's rate x 1 / (1 + asm / 100))
+        mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackSpeedMultiplier", "value": 0})
+        parts.append(f"an Attack Speed of 100% of base (0.5's data: {100 + asm:g}%), x{100 / (100 + asm):.2f} its base "
+                     "rate")
+    base_new = BASE_ATTACK_TIME_1_0.get(skill.name)
+    if base_new and old > 0:
+        mods.append({"kind": "SkillData", "skill": skill.name, "key": "attackTime", "value": base_new * 1000})
+        parts.append(f"a {base_new:g} s base attack time (0.5's data: "
+                     f"{number(skill.base_attack_time) / 1000 or 0.65:g} s base + {old:g} s Total)")
+    delta = new / m - old
+    if abs(delta) >= 1e-6:
+        mods.append(raw_mod("TotalAttackTime", "BASE", delta, skill.name, tag="AddedAttackTime10"))
+        parts.append((f"its {old:g} s Total Attack Time is now {new:g} s Added Attack Time" if old > 0 else
+                      f"a new {new:g} s Added Attack Time") + f", / x{m:.2f} attack speed: {new / m:.3f} s a use"
+                     + (f", not {old:g} s" if old > 0 else ""))
+    if not mods:
+        return [], []
     floor = MIN_USE_TIME_1_0.get(skill.name)
-    return mods, [{
-        "label": f"{skill.name}: 1.0's Added Attack Time scales with attack speed*", "value": f"{delta:+.3f} s a use",
+    return in_group(mods, skill.group, {skill.name}), [{
+        "label": f"{skill.name}: 1.0's attack time*",
+        "value": f"{delta:+.3f} s a use" + (" + base speed" if slow05 else ""),
         "confidence": "MEDIUM",
-        "basis": (f"1.0.0 line 852: its {old:g} s Total Attack Time is now {new:g} s Added Attack Time"
-                  + ("" if new == old else " (the skill's own line)") + f", divided by its attack speed multiplier "
-                  f"x{skill.speed_mult:.2f} (PoB's, the skill's own config): {new / skill.speed_mult:.3f} s, not {old:g} s"
+        "basis": ("1.0.0 line 852 (Total Attack Time becomes Added Attack Time, which scales with attack speed; R101-5"
+                  " HIGH) and the skill's own line: " + "; ".join(parts) + f" (x{m:.2f}: PoB's attack speed multiplier"
+                  " with the skill's own config, MEDIUM)"
                   + (f"; its 1.0 minimum use time {floor:g} s not applied (reached only at extreme speed)" if floor else ""))}]
+
+
+# (R10 MECHBB2; AUDIT67 A67-25, 1.0.0 lines 399-400 and 852) ONE mechanism for every "+N second(s) to Total / Added
+# Cast / Attack Time" line a build's ITEMS (or tree) carry: Doedre's Tenure 1.0, "Spells have +0.1 second to Total Cast
+# Time" (ITEMS1 registers the item's 1.0 text). PoB 0.5 parses no such line (checked: ModParser.lua and ModCache.lua,
+# grep "cast time" / "attack time" / "Total Cast" / "Added Attack": only an unrelated "if attack time is longer than 1
+# second" line; 8 Dec 2026), so while vendor PoB is 0.5 (POB_DATA_05) each line becomes a TotalCastTime /
+# TotalAttackTime BASE on each skill it reaches: "Total" as written, unscaled (as 0.5's Total Attack Time was, the
+# reason line 852 renamed the skills'); "Added" / the speed multiplier (852). Whether Doedre's 1.0 "Total" stays
+# unscaled is the line's wording only: MEDIUM, with an "if it scaled" row. Triggered skills: none (their rate isn't
+# their time).
+ITEM_USE_TIME = re.compile(r"^(?:(Spells|Attacks|Skills) have )?\+(\d+(?:\.\d+)?) seconds? to (Total|Added) "
+                           r"(Cast|Attack) Time$", re.I)
+
+
+def item_use_time_lines(texts: Iterable[str]) -> list[tuple[str, float, bool, str]]:
+    """Every such line of `texts`: (the kind it reaches, "Cast" or "Attack"; seconds; scales with speed; its text)."""
+    found = []
+    for text in texts:
+        m = ITEM_USE_TIME.match(str(text).strip())
+        if m:
+            found.append((m.group(4).capitalize(), float(m.group(2)), m.group(3).lower() == "added", str(text).strip()))
+    return found
+
+
+def item_use_time_1_0(skill: Skill | None, texts: Iterable[str]) -> tuple[list[dict], list[dict]]:
+    """The build's item lines' added time on `skill` (the comment above)."""
+    if skill is None or not rules10.on() or not POB_DATA_05 or skill.triggered or skill.minion:
+        return [], []
+    mods, rows = [], []
+    for kind, seconds, scales, text in item_use_time_lines(texts):
+        if (kind == "Cast" and not skill.spell) or (kind == "Attack" and not skill.attack):
+            continue
+        m = skill.speed_mult if skill.speed_mult > 0 else 1.0
+        value = seconds / m if scales else seconds
+        mods.append(raw_mod("TotalCastTime" if kind == "Cast" else "TotalAttackTime", "BASE", value, skill.name,
+                            tag="ItemUseTime10"))
+        rows.append(f"'{text}': +{value:.3f} s a use" + (f" (/ x{m:.2f} speed)" if scales else
+                                                          f" (if it scaled with speed: +{seconds / m:.3f} s)"))
+    if not mods:
+        return [], []
+    return in_group(mods, skill.group, {skill.name}), [{
+        "label": f"{skill.name}: added use time from the build's lines*", "value": "; ".join(rows),
+        "confidence": "MEDIUM",
+        "basis": ("PoB 0.5 parses no '+N second to Total / Added Cast / Attack Time' line (checked: ModParser / "
+                  "ModCache); 1.0.0 lines 399-400 (Doedre's Tenure) and 852. 'Total' read as written: unscaled by "
+                  "speed; "
+                  "'Added': divided by the skill's speed multiplier")}]
 
 
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,

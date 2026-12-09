@@ -1,0 +1,114 @@
+"""R10 MECHBB2 (MECH-B2): the 1.0 rules of the MECHB2 queue's rows, each with its 0.5 path (POE2_RULES=0.5)."""
+from __future__ import annotations
+
+import pytest
+
+from builder.search import models
+from builder.search.models import Skill
+
+
+@pytest.fixture
+def rules05(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+
+
+@pytest.fixture
+def rules10(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+
+
+# ---- AUDIT67 A67-21: 852's per-skill lines, one table; the Mace skills' 100% of base; Embrace the Fall's base ----
+
+def test_a67_21_every_line_is_a_table_entry():
+    for name in ("Shattering Spite", "Embrace the Fall", "Starborn Onslaught", "Escape Shot", "Spiral Volley", "Pounce",
+                 "Wing Blast", "Blood Hunt", "Disengage", "Rake", "Spear of Solaris", "Hand of Chayula",
+                 "Whirling Assault", "Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure",
+                 "Righteous Descent"):
+        assert name in models.ADDED_ATTACK_TIME_1_0, name
+
+
+def test_1038_whirling_assault_1_s_total_to_1_5_s_added(rules10):
+    wa = Skill("Whirling Assault", group=3, attack=True, attack_time_added=1.0, speed_mult=2.0,
+               attack_speed_multiplier=-15)
+    mods, notes = models.added_attack_time_1_0(wa)
+    assert [m["name"] for m in mods if m.get("name")] == ["TotalAttackTime"]
+    assert mods[0]["value"] == pytest.approx(1.5 / 2.0 - 1.0, abs=1e-6)
+    # (its -15% isn't one of the "100% of base" lines: no SkillData)
+    assert not any(m.get("kind") == "SkillData" for m in mods)
+
+
+def test_965_sunder_loses_its_penalty_and_gains_0_7_s_added(rules10):
+    sunder = Skill("Sunder", group=4, attack=True, melee=True, speed_mult=1.4, attack_speed_multiplier=-60)
+    mods, notes = models.added_attack_time_1_0(sunder)
+    data = [m for m in mods if m.get("kind") == "SkillData"]
+    assert data == [{"kind": "SkillData", "skill": "Sunder", "key": "attackSpeedMultiplier", "value": 0, "group": 4}]
+    added = [m for m in mods if m.get("name") == "TotalAttackTime"]
+    assert added[0]["value"] == pytest.approx(0.7 / 1.4, abs=1e-6) and added[0]["group"] == 4
+    assert "100% of base" in notes[0]["basis"] and "40%" in notes[0]["basis"]
+
+
+def test_the_mace_lines_wait_on_05_data_only(rules10):
+    # 1.0 data: no penalty, no Total Attack Time read: nothing (no double count)
+    assert models.added_attack_time_1_0(Skill("Sunder", group=4, attack=True, speed_mult=1.4,
+                                              attack_speed_multiplier=None)) == ([], [])
+    assert models.added_attack_time_1_0(Skill("Forge Hammer", group=4, attack=True, speed_mult=1.4,
+                                              attack_speed_multiplier=0)) == ([], [])
+
+
+def test_1030_hand_of_chayula_both_parts(rules10):
+    hoc = Skill("Hand of Chayula", group=1, attack=True, attack_time_added=0.35, speed_mult=2.0,
+                attack_speed_multiplier=-11)
+    mods, _ = models.added_attack_time_1_0(hoc)
+    assert any(m.get("key") == "attackSpeedMultiplier" for m in mods)
+    assert next(m for m in mods if m.get("name") == "TotalAttackTime")["value"] == pytest.approx(0.25 - 0.35)
+
+
+def test_466_embrace_the_fall_1_5_s_base(rules10):
+    etf = Skill("Embrace The Fall", group=5, attack=True, attack_time_added=0.6, speed_mult=1.25, base_attack_time=650)
+    mods, notes = models.added_attack_time_1_0(etf)
+    assert {"kind": "SkillData", "skill": "Embrace The Fall", "key": "attackTime", "value": 1500.0, "group": 5} in mods
+    assert next(m for m in mods if m.get("name") == "TotalAttackTime")["value"] == pytest.approx(-0.6)
+    assert "0.65 s base" in notes[0]["basis"]
+    # 1.0 data (no Total read): nothing
+    assert models.added_attack_time_1_0(Skill("Embrace The Fall", group=5, attack=True, speed_mult=1.25)) == ([], [])
+
+
+def test_a67_21_the_05_path(rules05):
+    sunder = Skill("Sunder", group=4, attack=True, speed_mult=1.4, attack_speed_multiplier=-60)
+    assert models.added_attack_time_1_0(sunder) == ([], [])
+
+
+def test_a67_21_a_triggered_attack_is_not_timed(rules10):
+    rake = Skill("Rake", group=1, attack=True, triggered=True, attack_time_added=0.4, speed_mult=2.0)
+    assert models.added_attack_time_1_0(rake) == ([], [])
+
+
+# ---- AUDIT67 A67-25: the build's "+N second to Total / Added Cast / Attack Time" lines, one mechanism ----
+
+def test_a67_25_doedres_total_cast_time_on_spells(rules10):
+    texts = ["Spells have +0.1 second to Total Cast Time", "100% increased Spell Damage"]
+    comet = Skill("Comet", group=2, spell=True, speed_mult=1.3)
+    mods, notes = models.item_use_time_1_0(comet, texts)
+    assert mods == [{**models.raw_mod("TotalCastTime", "BASE", 0.1, "Comet", tag="ItemUseTime10"), "group": 2}]
+    assert "if it scaled" in notes[0]["value"]
+    # an attack: not reached
+    assert models.item_use_time_1_0(Skill("Sunder", group=3, attack=True, speed_mult=1.3), texts) == ([], [])
+
+
+def test_a67_25_an_added_line_scales(rules10):
+    texts = ["Attacks have +0.2 seconds to Added Attack Time"]
+    mods, _ = models.item_use_time_1_0(Skill("Sunder", group=3, attack=True, speed_mult=2.0), texts)
+    assert mods[0]["name"] == "TotalAttackTime" and mods[0]["value"] == pytest.approx(0.1)
+
+
+def test_a67_25_gates(rules10, monkeypatch):
+    texts = ["Spells have +0.1 second to Total Cast Time"]
+    assert models.item_use_time_1_0(Skill("Comet", group=2, spell=True, triggered=True), texts) == ([], [])
+    monkeypatch.setattr(models, "POB_DATA_05", False)
+    assert models.item_use_time_1_0(Skill("Comet", group=2, spell=True), texts) == ([], [])
+
+
+def test_a67_25_the_05_path(rules05):
+    texts = ["Spells have +0.1 second to Total Cast Time"]
+    assert models.item_use_time_1_0(Skill("Comet", group=2, spell=True), texts) == ([], [])
+
