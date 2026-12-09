@@ -1,0 +1,81 @@
+"""ITEMS1 (1.0.0 lines 1505-1553, in no R10 queue): 1.0's affix tier rescales, removals, the replaced Desecrated wand
+line, and the belt / quiver implicits, under 1.0; 0.5 unchanged."""
+import pytest
+
+from builder.search import items10
+
+
+@pytest.fixture(scope="module")
+def pools():
+    from builder.data import GameData
+
+    import os
+
+    before = os.environ.get("POE2_RULES")
+    os.environ["POE2_RULES"] = "0.5"
+    try:
+        data = GameData()
+        return {k: list(v) for k, v in data.mods.items()}, list(data.bases)
+    finally:
+        if before is None:
+            os.environ.pop("POE2_RULES", None)
+        else:
+            os.environ["POE2_RULES"] = before
+
+
+def _by_id(rows):
+    return {m["id"]: m for m in rows}
+
+
+def test_each_scaled_family_spawns_only_on_its_named_classes(pools):
+    """(the check AFFIX_SCALE_10's comment cites) no scaled row also rolls on a class the line doesn't name."""
+    mods, _ = pools
+    for line, (prefix, tags, _, _) in items10.AFFIX_SCALE_10.items():
+        family = [m for m in mods["Item"] if (t := items10._TIER.match(m["id"])) and t.group(1) == prefix
+                  and items10._spawns_on(m, tags)]
+        assert family, line
+        for m in family:
+            spawn = {k for k, v in zip(m.get("weightKey") or (), m.get("weightVal") or ()) if v > 0}
+            assert spawn <= tags, (line, m["id"], spawn)
+
+
+def test_10_rows(pools, monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, _ = pools
+    item = _by_id(items10.mods_10(mods["Item"]))
+    assert item["SpellDamage6"]["1"] == "(39-45)% increased Spell Damage"
+    assert item["SpellDamage5"]["1"] == "(34-39)% increased Spell Damage"  # (23-26) x 45/30, round half to even
+    assert item["FireDamagePercent6"]["1"] == "(35-40)% increased Fire Damage"
+    assert item["CastSpeedJewellery6"]["1"] == "(21-24)% increased Cast Speed"
+    assert item["IncreasedCastSpeedTwoHand7"]["1"] == "(43-48)% increased Cast Speed"
+    assert item["DamageWithBows6"]["1"] == "(41-45)% increased Damage with Bow Skills"
+    assert item["IncreasedLife13"]["1"] == "+(225-250) to maximum Life"
+    assert item["IncreasedLife12"]["1"] == "+(222-232) to maximum Life" and item["IncreasedLife11"]["1"] == "+(175-189) to maximum Life"
+    crit = dict(zip(item["CriticalMultiplier5"]["weightKey"], item["CriticalMultiplier5"]["weightVal"]))
+    assert crit["gloves"] == 0
+    fire9 = dict(zip(item["AddedFireDamage9"]["weightKey"], item["AddedFireDamage9"]["weightVal"]))
+    assert fire9["quiver"] == 0 and fire9["ring"] == 1
+    des = _by_id(items10.mods_10(mods["Desecrated"]))
+    assert des["AbyssModWandUlamanPrefixBleedMagnitude"]["1"] == "(74-89)% increased Damage over Time"
+    assert not any(v for v in des["AbyssModGlovesAmanamuSuffixDazeChance"]["weightVal"])
+
+
+def test_05_rows_unchanged(pools, monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    mods, _ = pools
+    assert items10.mods_10(mods["Item"]) is mods["Item"]
+
+
+def test_implicits(pools, monkeypatch):
+    _, bases = pools
+    by = {b["name"]: b for b in bases}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    for name, (old, new) in [("Wide Belt", ("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")),
+                             ("Fine Belt", ("0.17 charges", "(0.25-0.33) charges")),
+                             ("Rawhide Belt", ("(20-30)% increased Life", "(30-40)% increased Life")),
+                             ("Serrated Quiver", ("chance to cause Bleeding", "chance to Maim on Hit")),
+                             ("Toxic Quiver", ("chance to Poison", "Magnitude of Poison"))]:
+        assert old in by[name]["implicit"], name  # (0.5's text is what the table names)
+        assert new in items10.base_10(by[name])["implicit"] and old not in items10.base_10(by[name])["implicit"], name
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert items10.base_10(by["Wide Belt"]) == by["Wide Belt"]

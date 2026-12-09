@@ -111,6 +111,96 @@ def _added_10(mod: dict) -> dict:
     return {k: (scale_added_10(mod["id"], v) if k.isdigit() else v) for k, v in mod.items()}
 
 
+# (R10 ITEMS1) 1.0's affix changes on items the notes give line by line (1.0.0 lines 1505-1549; in no R10 queue: this
+# lane's topic). Read by mods_10, so the rare pool (rares.AffixPools.mods), the Desecration pools and legality all see them.
+# AFFIX_SCALE_10: "now have values of A-B at Tier 1 (previously C-D), with lower Tiers being adjusted accordingly": the
+# family's top row (highest level among rows spawning on those classes) gets exactly (A-B); every lower row's numbers x
+# B / D, rounded, at least 1 (LOW: "adjusted accordingly" doesn't say how; the 11 Dec export replaces it). Rows: their id
+# prefix + a trailing tier number, spawning (weight > 0) on the named tags (checked: tests/test_items1_affixes10.py lists
+# each family's rows and their tags). 1547's old top: the notes say 51-58, 0.5's data DamageWithBows6 is (51-59).
+# line -> (id prefix, spawn tags, (new top lo, new top hi), old top hi)
+AFFIX_SCALE_10 = {
+    1535: ("SpellDamage", {"amulet"}, (39, 45), 30),
+    1536: ("FireDamagePercent", {"ring"}, (35, 40), 30),
+    1537: ("ColdDamagePercent", {"ring"}, (35, 40), 30),
+    1538: ("LightningDamagePercent", {"ring"}, (35, 40), 30),
+    1539: ("ChaosDamagePercent", {"ring"}, (35, 40), 30),
+    1540: ("CastSpeedJewellery", {"ring", "amulet"}, (21, 24), 28),
+    1541: ("IncreasedCastSpeed", {"wand", "focus"}, (28, 30), 35),
+    1542: ("IncreasedCastSpeedTwoHand", {"staff"}, (43, 48), 52),
+    1546: ("ProjectileSpeed", {"quiver"}, (36, 40), 46),
+    1547: ("DamageWithBows", {"quiver"}, (41, 45), 59),
+}
+# Line 1507 ("Maximum Life Modifiers on Armour now have values of +225-250 at Tier 1 for Body Armour (previously
+# +200-214)"): only the rows that roll on Body Armour ALONE (IncreasedLife12-13) are changed; the lower rows are shared
+# with helmets, gloves, boots, shields, belts and jewellery, and the note doesn't say whether those change (UNVERIFIED:
+# left as 0.5, the smaller reading)
+AFFIX_SCALE_ONLY_10 = {1507: ("IncreasedLife", {"body_armour"}, (225, 250), 214)}
+# Rows that "can no longer roll" on those tags (their weight there set to 0): line -> (ids, tags)
+AFFIX_REMOVED_10 = {
+    1505: ({f"CriticalMultiplier{n}" for n in range(1, 10)}, {"gloves"}),
+    1531: ({"AbyssModGlovesUlamanSuffixIncisionChance"}, None),
+    1543: ({"AddedFireDamage9"}, {"quiver"}),
+    1544: ({"AddedColdDamage9"}, {"quiver"}),
+    1545: ({"AddedLightningDamage9"}, {"quiver"}),
+    1549: ({"AbyssModGlovesAmanamuSuffixDazeChance"}, None),
+}
+# A row's line replaced: line -> (id, the 1.0 line)
+AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% increased Damage over Time")}
+_TIER = re.compile(r"^(.*?)(\d+)_*$")
+
+
+def _spawns_on(mod: dict, tags: set[str]) -> bool:
+    weights = dict(zip(mod.get("weightKey") or (), mod.get("weightVal") or ()))
+    return any(weights.get(t, 0) > 0 for t in tags)
+
+
+def _scale_numbers(text: str, factor: float) -> str:
+    return re.sub(r"\d+", lambda m: str(max(1, round(int(m.group(0)) * factor))), text)
+
+
+def affixes_10(mods: list[dict]) -> list[dict]:
+    """The pool's rows with AFFIX_SCALE_10 / AFFIX_REMOVED_10 / AFFIX_REPLACED_10 applied (1.0 only: mods_10)."""
+    tops: dict[int, str] = {}
+    scales = {**AFFIX_SCALE_10, **AFFIX_SCALE_ONLY_10}
+
+    def member(mod: dict, line: int) -> bool:
+        prefix, tags = scales[line][0], scales[line][1]
+        if not ((t := _TIER.match(mod.get("id") or "")) and t.group(1) == prefix and _spawns_on(mod, tags)):
+            return False
+        if line in AFFIX_SCALE_ONLY_10:
+            return {k for k, v in zip(mod.get("weightKey") or (), mod.get("weightVal") or ()) if v > 0} <= tags
+        return True
+
+    for line in scales:
+        family = [m for m in mods if member(m, line)]
+        if family:
+            tops[line] = max(family, key=lambda m: (m.get("level") or 0, m["id"]))["id"]
+    removed = {i: tags for ids, tags in AFFIX_REMOVED_10.values() for i in ids}
+    replaced = dict(AFFIX_REPLACED_10.values())
+    out = []
+    for mod in mods:
+        mid = mod.get("id") or ""
+        if mid in removed:
+            tags = removed[mid]
+            keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
+            vals = [0 if tags is None or k in tags else v for k, v in zip(keys, vals)]
+            mod = {**mod, "weightVal": vals}
+        if mid in replaced:
+            mod = {**mod, "1": replaced[mid]}
+        for line, (_, _, (lo, hi), old) in scales.items():
+            if line in tops and member(mod, line):
+                text = str(mod.get("1"))
+                if mid == tops[line]:
+                    sign = "+" if text.startswith("+") else ""
+                    text = re.sub(r"^[+]?\(?\d+(?:-\d+)?\)?", f"{sign}({lo}-{hi})", text)
+                else:
+                    text = _scale_numbers(text, hi / old)
+                mod = {**mod, "1": text}
+        out.append(mod)
+    return out
+
+
 def two_hand_rows_are_05(mods: list[dict]) -> bool:
     """Whether the pool's TWO_HAND_05 row still reads as 0.5's (True when the row isn't there: nothing to judge by)."""
     row = next((m for m in mods if m.get("id") == TWO_HAND_05[0]), None)
@@ -124,7 +214,7 @@ def mods_10(mods: list[dict]) -> list[dict]:
         return mods
     if any(m.get("id") == TWO_HAND_05[0] for m in mods):
         _TWO_HAND_CUT = two_hand_rows_are_05(mods)  # (the Aldur conversion's scale_added_10 reads the same verdict)
-    return [_added_10(row) if _TWO_HAND_CUT else row for mod in mods for row in caster_level_10(mod)]
+    return [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(mods) for row in caster_level_10(mod)]
 
 
 # The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest
@@ -339,12 +429,42 @@ def base_overrides_10() -> dict[str, dict[str, float]]:
     return {name: dict(values) for name, (_, values) in BASE_OVERRIDES_10.items()} if rules10.on() else {}
 
 
+# (R10 ITEMS1) 1.0's base implicit changes the notes give (1.0.0 lines 1530, 1533, 1534, 1548, 1552, 1553; in no R10
+# queue): (base name or "*" for every base of the type, the type) -> [(0.5 implicit line, 1.0 line)]. "Existing items are
+# unaffected" on the quivers: a 1.0 base is the new text. 1.0 also allows up to 6 Charm Slots (line 558, MECHC1's row;
+# PoB's engine has 3: FOR MECHC103 / the engine)
+BASE_IMPLICITS_10 = {
+    ("*", "Belt"): [("Has (1-3) Charm Slot", "Has (1-2) Charm Slot")],
+    ("Fine Belt", "Belt"): [("Flasks gain 0.17 charges per Second", "Flasks gain (0.25-0.33) charges per Second")],
+    ("Rawhide Belt", "Belt"): [("(20-30)% increased Life Recovery from Flasks", "(30-40)% increased Life Recovery from Flasks")],
+    ("Linen Belt", "Belt"): [("(20-30)% increased Mana Recovery from Flasks", "(30-40)% increased Mana Recovery from Flasks")],
+    ("Serrated Quiver", "Quiver"): [("Attacks have (20-30)% chance to cause Bleeding",
+                                     "Attacks have (15-20)% chance to Maim on Hit")],
+    ("Toxic Quiver", "Quiver"): [("(20-30)% chance to Poison on Hit with Attacks",
+                                  "(15-25)% increased Magnitude of Poison you inflict")],
+}
+
+
+def implicit_10(base: dict) -> dict:
+    """A base with its 1.0 implicit lines (BASE_IMPLICITS_10); 0.5 and others: as it is."""
+    if not rules10.on() or not base.get("implicit"):
+        return base
+    swaps = BASE_IMPLICITS_10.get(("*", base.get("type")), []) + BASE_IMPLICITS_10.get((base.get("name"), base.get("type")), [])
+    if not swaps:
+        return base
+    text = base["implicit"]
+    for old, new in swaps:
+        text = text.replace(old, new)
+    return {**base, "implicit": text}
+
+
 def base_10(base: dict) -> dict:
-    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10) and 1.0 shield class (shield_base_10); 0.5: as it is."""
+    """A base with its 1.0 weapon numbers (BASE_OVERRIDES_10), implicits (BASE_IMPLICITS_10) and shield class
+    (shield_base_10); 0.5: as it is."""
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         base = {**base, "weapon": {**base["weapon"], **over}}
-    return shield_base_10(base)
+    return shield_base_10(implicit_10(base))
 
 
 # (R10 ITEMS1) 1.0's unique reworks whose new text the notes give line by line: under 1.0 GameData.uniques carries the
