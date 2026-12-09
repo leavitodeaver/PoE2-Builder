@@ -180,3 +180,69 @@ def test_908_the_assumptions_reader(rules10, monkeypatch):
     mods, notes = amod.background_reload(build, found, found[0])
     # (0.4 x 2.0 = 0.8 presses/s x 0.25 s = 0.2 of the fight: x1.25)
     assert mods and mods[0]["value"] == pytest.approx(25.0)
+
+
+# Shattering Roar's own hit (provisional Command-damage model; 1.0.0 line 984)
+def test_roar_hit_scale_by_level():
+    assert models.shattering_roar_hit_scale(20) == pytest.approx(815 / 470)
+    assert models.shattering_roar_hit_scale(13) == pytest.approx(312 / 197)
+    assert models.shattering_roar_hit_scale(1) == pytest.approx(312 / 197)
+    assert 312 / 197 < models.shattering_roar_hit_scale(16) < 815 / 470
+
+
+def test_roar_hit_needs_a_frozen_boss_and_takes_1_0s_numbers(rules10):
+    roar = {"AverageDamage": 1000.0, "Cooldown": 8.0}
+    dps, mods, notes = models.shattering_roar_hit_model(roar, 0.0, 0.0, 0.5, "test", 20)
+    # 1.0: x1.734 hit, 3 s cooldown, half the presses find a Frozen boss
+    assert dps == pytest.approx(1000 * 815 / 470 * 0.5 / 3.0)
+    assert notes[0]["confidence"] == "LOW" and "RE-CHECK at 1.0" in notes[0]["basis"]
+    assert notes[0]["uses"] == pytest.approx(1 / 3.0)
+    assert any(m.get("name") == "AddedShatteringRoarHit" for m in mods)
+    assert models.shattering_roar_hit_model(roar, 0.0, 0.0, 0.0, "", 20)[0] == 0.0  # never Frozen: no hit
+
+
+def test_roar_hit_under_0_5(rules05):
+    dps, _, _ = models.shattering_roar_hit_model({"AverageDamage": 1000.0, "Cooldown": 8.0}, 0.0, 0.0, 1.0, "", 20)
+    assert dps == pytest.approx(1000 / 8.0)
+
+
+def test_roar_hit_charges_the_command_and_the_brutes_roar(rules10):
+    roar = {"AverageDamage": 600.0, "Cooldown": 8.0}
+    dps, _, notes = models.shattering_roar_hit_model(roar, 300.0, 100.0, 1.0, "", 20)
+    gross = 600 * 815 / 470 / 3.0
+    assert dps == pytest.approx(gross - 300 * 1.0 / 3.0 - 100 * 1.0 / 3.0)
+    # a net loss isn't pressed for the hit
+    dps, mods, notes = models.shattering_roar_hit_model(roar, 5000.0, 0.0, 1.0, "", 20)
+    assert dps == 0.0 and mods == [] and "net loss" in notes[0]["basis"]
+
+
+def test_roar_hit_no_pob_hit_is_zero(rules10):
+    dps, mods, notes = models.shattering_roar_hit_model({}, 0.0, 0.0, 1.0)
+    assert dps == 0.0 and mods == [] and notes[0]["value"] == 0
+
+
+# ---- 1.0.0 line 894 (row 895): Pustules grow with the target's limit-bound Poison damage taken ----
+def _pustule_rates():
+    return [{"speed": 1.0, "repeats": 1, "detonationTime": 15.0, "storedPoisonPerPercent": 969,
+             "storedPoisonMaxMore": 300}]
+
+
+def test_895_pustule_store_cites_1_0_and_is_medium(rules10):
+    _, notes = models.pustule_cap(_pustule_rates(), "Poison Spores", poison_dps=5000.0)
+    stored = next(n for n in notes if "stored Poison" in n["label"])
+    assert stored["confidence"] == "MEDIUM" and "1.0.0 line 894" in stored["basis"]
+
+
+def test_895_pustule_store_under_0_5_unchanged(rules05):
+    _, notes = models.pustule_cap(_pustule_rates(), "Poison Spores", poison_dps=5000.0)
+    stored = next(n for n in notes if "stored Poison" in n["label"])
+    assert stored["confidence"] == "LOW-MEDIUM" and "1.0.0" not in stored["basis"]
+
+
+def test_roar_hit_reads_the_minions_level_row(rules05):
+    # PoB read row 1 (5-7); the minion's level row is 188-282
+    roar = {"AverageDamage": 6.0, "Cooldown": 8.0, "skillBaseMin": 5, "skillBaseMax": 7, "levelBaseMin": 188,
+            "levelBaseMax": 282}
+    dps, _, notes = models.shattering_roar_hit_model(roar, 0.0, 0.0, 1.0, "", 20)
+    assert dps == pytest.approx(6.0 * 470 / 12 / 8.0)
+    assert "first row" in notes[0]["basis"]

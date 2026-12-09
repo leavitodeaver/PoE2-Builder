@@ -3750,6 +3750,34 @@ def mist_raven(build: Build, main: models.Skill | None) -> tuple[float, list[dic
     return 0.0, [], []
 
 
+def shattering_roar_hit(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for the Skeletal Brute's Shattering Roar hit (models.shattering_roar_hit_model, R10
+    MECHBB3): the bridge's minionSkillHit scores the Brute with the Roar chosen; the boss's Frozen share from
+    build.ailment_uptimes; costs as eternal_hunt's (a minion main loses no time to the press)."""
+    for group in build.groups():
+        if group.get("enabled") is False:
+            continue
+        for n, skill in enumerate(group["skills"], 1):
+            if models.SKELETAL_BRUTE not in skill["name"] or (group["index"], skill["name"]) in pob_disabled(build):
+                continue
+            roar = build.call("minionSkillHit", index=group["index"], active=n, skill=models.SHATTERING_ROAR_ID)
+            roar = roar if isinstance(roar, dict) else {}  # (an empty Lua table reaches Python as a list)
+            if roar.get("reason"):
+                return 0.0, [], []
+            brute_main = main is not None and models.SKELETAL_BRUTE in main.name
+            minion_main = main is not None and bool(main.summon)
+            full = bool(getattr(getattr(build, "objective", None), "full", False))
+            counted = brute_main or (full and group.get("fullDPS"))
+            player = 0.0 if minion_main else per_second(build.call("stats", fields=HUNT_FIELDS))
+            frozen = (getattr(build, "ailment_uptimes", None) or {}).get("Frozen")
+            share, how = (frozen[0], str(frozen[1])) if isinstance(frozen, (tuple, list)) else (number(frozen), "")
+            level = next((g.get("level") for g in group.get("gems") or [] if g.get("name") == skill["name"]), None)
+            return models.fit_added(*models.shattering_roar_hit_model(
+                roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level),
+                time_scales(build))
+    return 0.0, [], []
+
+
 def sniper_gas_arrow(build: Build, main: models.Skill | None, explode) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Skeletal Sniper's Gas Arrow Command (models.sniper_gas_arrow_model, MECHB66): the
     bridge's minionSkillHit scores the Sniper with Gas Arrow chosen, each of its three sets; its group's support stats
@@ -10359,6 +10387,12 @@ class Assumptions:
                     f"cloud's {life:.1f} s {within:.0%}; Detonators {det:.2f} uses/s: {detonated:.0%} ({det_how})")
         sniper, sniper_mods, sniper_notes = sniper_gas_arrow(build, main, sniper_explode)  # (MECHB66: a Command)
         hand_mods, hand_notes = hand_mods + sniper_mods, hand_notes + sniper_notes
+        roar_hit, roar_mods, roar_notes = shattering_roar_hit(build, main)  # (R10 MECHBB3: a Command's hit)
+        hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
+        if roar_hit > 0:  # (a Command press: the button cap counts it, as the Skeletal Sniper's)
+            presses = getattr(build, models.ITEM_PRESSES, None)
+            if isinstance(presses, dict):
+                presses["Command: Shattering Roar"] = (roar_notes[-1]["uses"], roar_notes[-1]["play"])
         if sniper > 0:  # (a Command press: the button cap counts it, as the Mist Raven's)
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):

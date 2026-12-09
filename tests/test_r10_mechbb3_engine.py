@@ -143,3 +143,42 @@ def test_908_background_reload_on_real_pob(engine, monkeypatch):
     print(mods, notes)
     assert len(mods) == 1 and mods[0]["value"] > 0 and mods[0]["skill"] == "Permafrost Bolts"
     assert notes[0]["confidence"] == "MEDIUM"
+
+
+def test_shattering_roar_hit_on_real_pob(engine, monkeypatch):
+    """Shattering Roar's own hit (provisional; 1.0.0 line 984): the bridge's minionSkillHit scores the Skeletal Brute with
+    the Roar chosen, and assumptions.shattering_roar_hit adds it at the boss's Frozen share (0 when never Frozen)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    from builder.request.schema import BuildRequest
+    from builder.search import assumptions
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Fireball", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Fireball"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[_gem("Skeletal Brute")])
+    build.call("setAssumptions", mods=[], fields=[])
+    skills = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s.get("disabled")]
+    main = next(s for s in skills if s.name == "Fireball")
+    group = next(g for g in build.groups() if any(models.SKELETAL_BRUTE in s["name"] for s in g["skills"]))
+    n = next(i for i, s in enumerate(group["skills"], 1) if models.SKELETAL_BRUTE in s["name"])
+    roar = build.call("minionSkillHit", index=group["index"], active=n, skill=models.SHATTERING_ROAR_ID)
+    print(roar)
+    assert isinstance(roar, dict) and not roar.get("reason")
+    assert (roar.get("AverageDamage") or roar.get("AverageHit") or 0) > 0
+    # PoB reads the level table's row 1 (5-7, POE2T14313); the bridge's levelBase is the minion level's row (gem 20:
+    # minion level 40, ~188-282, 0.5's notes for gem level 20)
+    assert (roar["skillBaseMin"], roar["skillBaseMax"]) == (5, 7)
+    if roar.get("level") == 40:
+        assert roar["levelBaseMin"] == pytest.approx(188, abs=4) and roar["levelBaseMax"] == pytest.approx(282, abs=6)
+    monkeypatch.setattr(build, "ailment_uptimes", {"Frozen": 0.0}, raising=False)
+    dps0, mods0, notes0 = assumptions.shattering_roar_hit(build, main)
+    assert dps0 == 0.0 and mods0 == []
+    monkeypatch.setattr(build, "ailment_uptimes", {"Frozen": (1.0, "test")}, raising=False)
+    dps, mods, notes = assumptions.shattering_roar_hit(build, main)
+    print(dps, notes)
+    assert notes and notes[-1]["confidence"] == "LOW" and "first row" in notes[-1]["basis"]

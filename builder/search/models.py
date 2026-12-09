@@ -2148,6 +2148,7 @@ def death_storm(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[f
 # death_storm does ((fallen / Skeletons)^Brutes). Not counted: the minion's own Skill Effect Duration modifiers (an
 # undercount; the player's "increased Intimidate Duration" lines are counted through duration_scale).
 SKELETAL_BRUTE = "Skeletal Brute"
+SHATTERING_ROAR_ID = "ShatteringRoarSkeletalBruteMinion"  # (PoB minion.lua; its hit: shattering_roar_hit_model)
 SHATTERING_ROAR_COOLDOWN = 8.0  # s (GrantedEffectsPerLevel ShatteringRoarSkeletalBruteMinion Cooldown 8000)
 SHATTERING_ROAR_SECONDS = 4.0  # its Intimidate's duration (base_skill_effect_duration 4000)
 SHATTERING_ROAR_CAST = 1.0  # s (GrantedEffects CastTime 1000)
@@ -39314,6 +39315,21 @@ def pustules_on_boss(n: float, radius: float, burst: float = TOXIC_BURST) -> flo
     return min(n, n * ((radius + burst) / TOXIC_SPREAD) ** 2)
 
 
+# 1.0 (R10 MECHBB3; 1.0.0 line 894, queue row 895): Pustules of Toxic Domain and Poison Spores "no longer predict how much
+# Poison damage the target would take from a Poison at the moment it's applied, and instead gain bonuses over time as
+# the target takes damage from that Poison normally ... restricted as normal by the maximum number of Poisons ...
+# being Shocked or lowering Chaos Resistance ... affect how quickly the Pustules grow ... Poisons already on the target
+# before a Pustule is applied can affect its growth". The tool's store already is that (checked: pustule_stored /
+# pustule_growth_model read PoB's PoisonDPS on the boss x the time, and PoB caps PoisonDPS at the Poison limit,
+# CalcOffence 5064-5067 / 5234, with the boss's damage taken and Chaos resistance in it): so under 1.0 the reading R26-79
+# assumed is the game's own (MEDIUM); 0.5's limit-bypassing "prediction" was the larger store (the tool undercounted it,
+# 0.5 only). Not read yet (WAITS 1.0 data, RE-CHECK at 1.0): the new per-level store thresholds of the "smoother
+# progression" lines 901 / 902 / 1293 (PoB's 0.5 X per 1% kept).
+PUSTULE_GROWTH_1_0 = ("1.0.0 line 894: Pustules now grow as the target takes damage from Poison, limited by the Poison "
+                      "limit, faster with Shock and lower Chaos resistance: PoB's Poison DPS on the boss, as read here "
+                      "(the 1.0 store thresholds not in PoB yet: 0.5's kept, RE-CHECK at 1.0). ")
+
+
 def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float = 0.0,
                 radius: float = 0.3, stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """The Pustule Explosion held to one a fuse (Poison Spores, Toxic Domain: one per enemy) or to its Limit a fuse
@@ -39342,6 +39358,8 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
             "play": f"Poison the boss while its Pustule waits. Without it: x1; with it: the explosion x"
                     f"{1 + stored_more / 100:.2f}, sooner too",
             "confidence": "LOW-MEDIUM"}]
+        if rules10.on():  # (R10 MECHBB3, 1.0.0 line 894: the reading confirmed, PUSTULE_GROWTH_1_0 below)
+            stored[0] = {**stored[0], "confidence": "MEDIUM", "basis": PUSTULE_GROWTH_1_0 + stored[0]["basis"]}
     else:
         stored = [] if stored_more <= 0 else [{
             "label": f"{name}: stored Poison's harder burst, not counted*",
@@ -42882,11 +42900,92 @@ GEM_DAMAGE_1_0 = {
     "Volcano": {"Eruption": (129 + 194) / (121 + 181), "Projectiles": (99 + 149) / (92 + 138)},
 }
 # 984: "Skeletal Brute: Now deals 20% more damage in general" (a minion Damage MORE on the summoning skill, as the
-# Ravenous Swarm line's Speed MORE). Command: Shattering Roar's own hit (326-489 at gem level 20, was 188-282) has no
-# score in the tool to scale (checked: grep "Shattering Roar" / "ShatteringRoar" in builder/: only its Intimidate
-# uptime, models.shattering_roar / conditions.shattering_roar; 8 Dec 2026): a named UNDERCOUNT in 0.5 and 1.0 alike.
+# Ravenous Swarm line's Speed MORE). Command: Shattering Roar's own hit (326-489 at gem level 20, was 188-282; 125-187
+# at 13, was 79-118): scored by shattering_roar_hit_model below (R10 MECHBB3, provisional), x these ratios on PoB's 0.5
+# hit while POB_DATA_05.
 MINION_DAMAGE_1_0 = {"Skeletal Brute": 20.0}
-SHATTERING_ROAR_HIT_1_0 = (326 + 489) / (188 + 282)  # (984; for whoever scores the Roar's hit: x1.734 at level 20)
+SHATTERING_ROAR_HIT_1_0 = (326 + 489) / (188 + 282)  # (984: x1.734 at level 20)
+SHATTERING_ROAR_HIT_LEVELS_1_0 = {13: (125 + 187) / (79 + 118), 20: SHATTERING_ROAR_HIT_1_0}  # (984: x1.584 at 13)
+
+
+def shattering_roar_hit_scale(level: float | None) -> float:
+    """1.0's Shattering Roar hit over 0.5's at the Brute gem's `level` (line 984 gives levels 13 and 20; linear between,
+    the nearest outside: LOW there)."""
+    lo, hi = SHATTERING_ROAR_HIT_LEVELS_1_0[13], SHATTERING_ROAR_HIT_LEVELS_1_0[20]
+    at = number(level) or 20.0
+    if at <= 13:
+        return lo
+    if at >= 20:
+        return hi
+    return lo + (hi - lo) * (at - 13) / 7
+
+
+# Shattering Roar's own hit (R10 MECHBB3, the manager's brief item 6: a provisional Command-damage model; an UNDERCOUNT
+# before, 0.5 and 1.0 alike: only its Intimidate was counted, models.shattering_roar). The skill's text (ActiveSkills
+# brute_warcry, PoB minion.lua ShatteringRoarSkeletalBruteMinion): "Intimidating nearby enemies and Consuming Freeze on
+# enemies and allies to deal damage in an Area around them": its Cold damage (secondary_*_base_cold_damage) comes from a
+# consumed Freeze, so a press deals it only when a Frozen target is in its 4 m. Counted: PoB's hit for the Brute with
+# the Roar chosen (bridge minionSkillHit: the Brute's modifiers, the boss's resistance) x the skill's base damage at the
+# minion's level over the base PoB read (PoB reads the level table's row 1, 5-7, at any minion level: POE2T14313, an
+# UNDERCOUNT of ~39x at gem level 20 inside PoB; the bridge's levelBase. CalcTools 178 takes statSet.levels[the skill's
+# level, 1], and only interpolation 3 rescales by the minion's level; the Roar's rows are interpolation 1. Checked: a scan
+# of every minion.lua stat set with over 5 level rows and a minimum / maximum base damage stat finds this one alone with
+# static rows, 8 Dec 2026; FOR the minion lane), x1.0's line 984 ratio while
+# POB_DATA_05, one press per its cooldown (1.0: 3 s, the minion's Cooldown Recovery in PoB's) under the button cap
+# (the same press shattering_roar's Intimidate already assumes), x the share of the fight the boss is Frozen
+# (build.ailment_uptimes: a press at a random moment; LOW). Charged: the player's Command cast (COMMAND_CAST, 0 when a
+# minion skill is the main) and the Brute's own attacks for the Roar's 1 s cast, where the score counts them; a net loss
+# isn't pressed for the hit (0). Rows: every press timed into a Freeze (the play a Freeze build makes); a hit without a
+# Freeze (UNVERIFIED reading of the text). Not counted, named: Frozen allies (a party's), the Freeze the Roar consumes
+# ending sooner for the build's other Frozen readers (0.5: one consume ends it; 1.0 line 585: a Unique boss three).
+# RE-CHECK at 1.0 (scratch/manager/r10/recheck/MECHBB3.md).
+def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, frozen: float, frozen_how: str = "",
+                              level: float | None = None) -> tuple[float, list[dict], list[dict]]:
+    """(added DPS, mods, notes) for Shattering Roar's hit (the comment above). `roar`: the bridge's minionSkillHit for it;
+    `player_dps`: the main skill's DPS a Command press costs time from (0 for a minion main); `brute_dps`: the Brutes'
+    own counted DPS (0 when the score doesn't count it); `frozen`: the boss's Frozen share; `level`: the Brute gem's."""
+    label = "Shattering Roar's hit (the Skeletal Brute's Command, added to the boss DPS)*"
+    hit = number(roar.get("AverageDamage")) or number(roar.get("AverageHit"))
+    if hit <= 0:
+        return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW",
+                          "basis": "PoB gave no hit for the Skeletal Brute with Shattering Roar chosen: not counted (0)"}]
+    # (POE2T14313: PoB reads the Roar's damage at its level table's row 1, 5-7, whatever the minion's level; the bridge's
+    # levelBase is the row at the minion's level, ~188-282 at minion level 40 as 0.5's notes give for gem level 20)
+    pob_base = number(roar.get("skillBaseMin")) + number(roar.get("skillBaseMax"))
+    at_level = number(roar.get("levelBaseMin")) + number(roar.get("levelBaseMax"))
+    fix = at_level / pob_base if pob_base > 0 and at_level > pob_base else 1.0
+    ratio = shattering_roar_hit_scale(level) if rules10.on() and POB_DATA_05 else 1.0
+    hit *= fix * ratio
+    cooldown = number(roar.get("Cooldown")) or SHATTERING_ROAR_COOLDOWN
+    if rules10.on() and POB_DATA_05:  # (PoB's data holds 0.5's 8 s; 1.0's 3 s, the minion's recovery kept)
+        cooldown *= shattering_roar_cooldown() / SHATTERING_ROAR_COOLDOWN
+    every = max(cooldown, SHATTERING_ROAR_CAST, COMMAND_CAST)
+    frozen = min(max(number(frozen), 0.0), 1.0)
+    lost = player_dps * COMMAND_CAST / every + brute_dps * min(SHATTERING_ROAR_CAST / every, 1.0)
+    timed = max(hit / every - lost, 0.0)
+    gross = hit * frozen / every
+    dps = max(gross - lost, 0.0)
+    basis = (f"one Cold hit on the boss a press ({hit:,.0f}: PoB's Skeletal Brute with Shattering Roar chosen"
+             + (f", x{fix:.1f} its base damage at the minion's level ({at_level / 2:,.0f} on average, the skill's level "
+                f"table; PoB reads its first row, {pob_base / 2:,.0f})" if fix != 1.0 else "")
+             + (f", x{ratio:.3f} 1.0's base damage, line 984" if ratio != 1.0 else "")
+             + f"), one press every {every:.3g} s (its cooldown: a press under the button cap), dealt only through a "
+             f"consumed Freeze: the boss Frozen {frozen:.0%} of the fight{f' ({frozen_how})' if frozen_how else ''}, a "
+             f"press at a random moment (LOW): {gross:,.1f} DPS, less {lost:,.1f} DPS for the Command's "
+             f"{COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS) and the Brute's {SHATTERING_ROAR_CAST:g} s Roar "
+             f"off its attacks ({brute_dps:,.0f} DPS where the score counts them): {dps:,.1f} DPS. Rows: every press "
+             f"timed into a Freeze: {timed:,.1f} DPS; if the Roar hit without a Freeze (UNVERIFIED reading of 'Consuming "
+             f"Freeze ... to deal damage'): {timed:,.1f} DPS. Not counted: Frozen allies; the consumed Freeze ending "
+             "sooner for the build's other Frozen readers. Provisional (RE-CHECK at 1.0)")
+    if gross - lost <= 0:
+        basis += "; a net loss for the hit, so not pressed for it (0)"
+    note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "LOW",
+            "uses": 1 / every if dps > 0 else 0.0,
+            "play": (f"Command Shattering Roar while the boss is Frozen, each time its cooldown is up (every {every:.3g} "
+                     f"s): with it +{dps:,.1f} DPS (+{timed:,.1f} DPS if every press lands in a Freeze); without it +0.")}
+    return dps, ([added_input("ShatteringRoarHit", dps)] + deducted_time(
+        "Shattering Roar's Command", COMMAND_CAST / every, player_dps > 0, dps + player_dps * COMMAND_CAST / every)
+        if dps > 0 else []), [note]
 
 
 def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
@@ -42900,8 +42999,7 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
             "label": f"{skill.name}: 1.0's {more:g}% more damage*", "value": f"x{1 + more / 100:.2f} minion damage",
             "confidence": "HIGH",
             "basis": ("1.0.0 line 984: 'Now deals 20% more damage in general'; PoB's minion data is still 0.5's "
-                      "(POB_DATA_05). Its Command: Shattering Roar's own hit isn't scored by the tool (an undercount, "
-                      "0.5 and 1.0)")}]
+                      "(POB_DATA_05). Its Command: Shattering Roar's own hit: shattering_roar_hit_model's note")}]
     sets = GEM_DAMAGE_1_0.get(skill.name)
     if not sets:
         return [], []

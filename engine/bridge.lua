@@ -7384,6 +7384,47 @@ function bridge.minionSkillHit(args)
 		result.name = env.minion.mainSkill and env.minion.mainSkill.activeEffect.grantedEffect.name or nil
 		local set = env.minion.mainSkill and env.minion.mainSkill.activeEffect.statSet
 		result.statSet = set and set.index or nil  -- (MECH83: the stat set PoB used)
+		-- (R10 MECHBB3) the skill's own base damage PoB used (skillData's <Type>Min / Max, summed over types): a Command's
+		-- hit read against the game's level table (models.shattering_roar_hit_model)
+		local skillData = env.minion.mainSkill and env.minion.mainSkill.skillData or { }
+		local baseMin, baseMax = 0, 0
+		for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+			baseMin = baseMin + (tonumber(skillData[kind .. "Min"]) or 0)
+			baseMax = baseMax + (tonumber(skillData[kind .. "Max"]) or 0)
+		end
+		result.skillBaseMin, result.skillBaseMax = jsonNumber(baseMin), jsonNumber(baseMax)
+		-- the same stats from the stat set's level table at the minion's level (its rows' actorLevel, linear between):
+		-- PoB reads a Command's row 1 (Shattering Roar 5-7) whatever the minion's level (POE2T14313)
+		local setData = set and data.skills[args.skill] and data.skills[args.skill].statSets
+			and data.skills[args.skill].statSets[set.index]
+		local level = tonumber(env.minion.level)
+		if setData and setData.levels and setData.stats and level then
+			local lo, hi
+			for _, row in ipairs(setData.levels) do
+				if tonumber(row.actorLevel) then
+					if row.actorLevel <= level then
+						lo = row
+					elseif not hi then
+						hi = row
+					end
+				end
+			end
+			lo = lo or hi
+			hi = hi or lo
+			if lo then
+				local t = (hi.actorLevel > lo.actorLevel) and (level - lo.actorLevel) / (hi.actorLevel - lo.actorLevel) or 0
+				local atMin, atMax = 0, 0
+				for i, stat in ipairs(setData.stats) do
+					local a, b = tonumber(lo[i]), tonumber(hi[i])
+					if a and b and stat:find("damage") and stat:find("minimum_base_") then
+						atMin = atMin + a + (b - a) * t
+					elseif a and b and stat:find("damage") and stat:find("maximum_base_") then
+						atMax = atMax + a + (b - a) * t
+					end
+				end
+				result.levelBaseMin, result.levelBaseMax = jsonNumber(atMin), jsonNumber(atMax)
+			end
+		end
 		-- (MECHB69) the minion's weapon base (its Physical min / max before any modifier), for a hit's scale
 		local weapon = env.minion.weaponData1
 		if weapon and type(weapon.PhysicalMin) == "number" and type(weapon.PhysicalMax) == "number" then

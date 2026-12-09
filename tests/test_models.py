@@ -3483,7 +3483,9 @@ def test_pustule_stored_poison_is_scored_for_a_carried_pustule():
     scored, _ = models.pustule_cap([rate], "Poison Spores")
     assert mods[:1] == scored and mods[1] == models.line("1% more Damage", 150_000 / 969, skill="Poison Spores")
     assert len(notes) == 2 and notes[1]["value"] == "x2.55 (without it: x1)" and "R26-79" in notes[1]["basis"]
-    assert notes[1]["confidence"] == "LOW-MEDIUM" and "Without it: x1" in notes[1]["play"]
+    # (R10 MECHBB3: 1.0.0 line 894 confirms the reading under 1.0: MEDIUM there, LOW-MEDIUM under 0.5)
+    assert notes[1]["confidence"] == ("MEDIUM" if models.rules10.on() else "LOW-MEDIUM")
+    assert "Without it: x1" in notes[1]["play"]
     mods, notes = models.pustule_cap([{**rate, "speed": 0.05}], "Poison Spores", 10_000)  # (under 1 / 15 a second)
     assert mods == [models.line("1% more Damage", 150_000 / 969, skill="Poison Spores")] and len(notes) == 1
     mods, notes = models.pustule_cap([{**rate, "pustuleLimit": 6}], "Toxic Growth", 10_000)  # (ground: not scored)
