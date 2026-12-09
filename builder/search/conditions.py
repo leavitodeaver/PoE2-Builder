@@ -18174,6 +18174,8 @@ class Conditions:
             stats, any(models.CRUSHING_BLOW_LINE.match(t.strip()) for t in texts))
         stats["_primed_stun"] = models.add_primed_stun(  # (MECHD16: Hollow Focus's shockwaves, models.bell_crush_rate)
             stats["_primed_stun"], *self._bell_crush(stats, texts))
+        stats["_primed_stun"] = models.add_primed_stun(  # (COV78: the Skeletal Brutes' Bonebreaker, models' note)
+            stats["_primed_stun"], *models.bonebreaker_crush_rate(*self._minion_inputs()))
         self.build.primed_stun = stats["_primed_stun"]
         main_group = self.build.main_group()  # (MECH100: Neural Overload / Voltaic Mark Electrocute the Primed boss)
         stats["_electrocute_primed"] = models.electrocute_primer(

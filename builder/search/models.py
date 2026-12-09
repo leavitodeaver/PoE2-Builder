@@ -56549,3 +56549,40 @@ def shield_lightning_mods(texts, raised: float, how: str) -> tuple[list[dict], l
                              f"{share:.0%} of the fight raised ({how}) = {value:g}% on PoB's PhysicalDamageTakenAsLightning"),
                    "rows": [f"raised all fight: {total:g}%", "never raised: 0%"]}]
 
+
+
+# The Skeletal Brutes' Bonebreaker (COV78; coverage template crushing_blow on BoneshatterBruteMinion, an UNDERCOUNT of
+# Heavy Stuns: PoB never reads crushing_blow, and conditions._primed_stun counted only the PLAYER's Crushing Blow skills).
+# Game 26650308: ActiveSkills summon_skeleton_brute "Skeletal Brutes that can Stun Primed enemies"; PoB minion.lua
+# BoneshatterBruteMinion "A Strike that causes a Heavy Stun on enemies that are Primed for Stun" (both its sets carry
+# crushing_blow; KeywordPopups CrushingBlow: "Crushing Blows cause a Heavy Stun on enemies that are Primed for Stun");
+# GrantedEffectsPerLevel: Cooldown 4000 ms, StoredUses 1, CastTime 1000. The Brute's skill list (PoB Minions.lua
+# SkeletalBrute) is MinionMeleeStep, Bonebreaker and the Shattering Roar Command: Bonebreaker is its only attack, so a
+# Brute is taken to use it each time its cooldown is up (MEDIUM: the minion AI; no data says it waits), at the boss (a
+# melee minion; MEDIUM, as shattering_roar). Brutes lying fallen are taken off at the build's own Skeleton deaths
+# (fallen_skeletons, as shattering_roar does). Not counted: the minions' own Cooldown Recovery modifiers (an undercount,
+# said); whether a Command's Shattering Roar delays a Bonebreaker (UNVERIFIED, not taken off). The uses feed
+# heavy_stun_rate's side Crushing Blows (add_primed_stun), so they move a number only when the boss gets Primed.
+# (checked: every crushing_blow holder in the vendored PoB's Skills/*.lua: the player's Seismic Cry, Boneshatter,
+# Staggering Palm, Wing Blast, Hollow Focus (all read by _primed_stun / _bell_crush) and, among minion skills, only
+# BoneshatterBruteMinion; second source: the game's ActiveSkills description above.)
+BONEBREAKER_COOLDOWN = 4.0  # s (GrantedEffectsPerLevel BoneshatterBruteMinion Cooldown 4000)
+
+
+def bonebreaker_crush_rate(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[float, str]:
+    """(Crushing Blow uses a second from your Skeletal Brutes' Bonebreaker, how); 0 with a note without Brutes."""
+    brute = next((s for s in skills if SKELETAL_BRUTE in s.name and s.summon), None)
+    if brute is None:
+        return 0.0, "no Skeletal Brutes"
+    brutes = number(brute.summon.get("limit"))
+    if brutes <= 0:
+        return 0.0, "your Skeletal Brute skill keeps no Brutes up (0)"
+    fallen, _, fall_how = fallen_skeletons(skills, main, stats)
+    bones = sum(number(s.summon.get("limit")) for s in skills if s.summon and s.summon.get("persistent")
+                and not number(s.summon.get("duration")) and is_skeleton(s))
+    up = max(0.0, 1.0 - fallen / bones) if bones > 0 and fallen > 0 else 1.0
+    rate = brutes * up / BONEBREAKER_COOLDOWN
+    return rate, (f"your {brutes:g} Skeletal Brute(s)' Bonebreaker, a Crushing Blow each {BONEBREAKER_COOLDOWN:g} s "
+                  f"cooldown (its only attack, used when ready: MEDIUM)"
+                  + (f", {1 - up:.0%} of the time fallen ({fall_how})" if up < 1 else "")
+                  + f": {rate:.3f} uses/s; the minions' Cooldown Recovery not counted (an undercount)")

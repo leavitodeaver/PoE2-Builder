@@ -1125,6 +1125,13 @@ def read_in_sets(skill: dict, reads: dict) -> dict[str, list[str]]:
     return found
 
 
+def ledger_names(skill: dict, gems: list) -> list[str]:
+    """(COV72; COV78) the names a `skill:`-scoped ledger entry may give a dumped skill by: its name, its gems' names and
+    its own id (a hidden spectre / minion skill has no name, "" in PoB's data, so an entry can scope to it only by id:
+    gem-mech141-spectre-misc-flags' SkelemancerSkelenado)."""
+    return [skill["name"], *[g for g in gems if isinstance(g, str)], skill["id"]]
+
+
 def gem_stat_pattern_entry(stat: str, skill: str | None = None):
     for entry in entries():
         if (entry.kind == "gem_stat" and entry.pattern is not None and entry.pattern.search(stat)
@@ -1658,7 +1665,7 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                     "hidden" if skill.get("hidden") else "granted skill"
             source = f"{skill['name']} ({skill['id']})"
             elsewhere = read_in_sets(skill, reads)  # (GEM59)
-            names_for_ledger = [skill["name"], *[g for g in gems if isinstance(g, str)]]
+            names_for_ledger = ledger_names(skill, gems)
 
             def ledger_status(name):
                 """(COV72, COVU4's find) a ledger entry limited by `skill:` to the gem's name matches too."""
@@ -1679,12 +1686,8 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
                     name = stat["stat"]
                     names = stat.get("names") or []
                     dumped.add(name)
-                    if found_entry := stat_covered(covered, name, skill["name"]):
-                        status, entry = found_entry
-                        reason = "fed to a custom model" if status == "model" else "ledger entry"
-                    elif found := gem_stat_pattern_entry(name, skill["name"]):
-                        status, entry = "ledger", found.id
-                        reason = "translated" if found.replace else "no effect on what's calculated"
+                    if found := ledger_status(name):
+                        status, entry, reason = found
                     elif not stat.get("mapped") and stat.get("source") == "quality" and elsewhere.get(name):
                         status, entry, reason = "pob", None, (f"a quality stat (added to every set), read through the "
                                                               f"{' / '.join(elsewhere[name])} set's map")

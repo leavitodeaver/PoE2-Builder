@@ -1,0 +1,32 @@
+# Gem stats closed by COV78 (9 Dec 2026; the coverage ranking's list coverage82_A.tsv worked from the bottom up,
+# scratch/manager/r10). Game files 26650308, vendored PoB bb52d6b368. Kind `model` with `stats`: the stat is read by the
+# model named; kind `gem_stat` with an empty replace: a ruling that the stat moves no number (each with its evidence).
+
+- id: model-read-cov78-bonebreaker-crushing-blow
+  title: "The Skeletal Brutes' Bonebreaker is a Crushing Blow (crushing_blow): its uses Heavy Stun the Primed boss beside the player's own*"
+  kind: model
+  model: heavy_stun_rate
+  stats: ["crushing_blow"]
+  skill: [Bonebreaker]
+  confidence: MEDIUM-LOW
+  notes: >-
+    BoneshatterBruteMinion (the Skeletal Brute's attack; PoB minion.lua: both its sets, Initial Strike and Shockwave,
+    carry crushing_blow, which PoB never reads). KeywordPopups CrushingBlow: "Crushing Blows cause a Heavy Stun on
+    enemies that are Primed for Stun"; ActiveSkills summon_skeleton_brute: "Skeletal Brutes that can Stun Primed
+    enemies". conditions._primed_stun counted only the PLAYER's Crushing Blow skills (Seismic Cry, Boneshatter,
+    Staggering Palm, Wing Blast, Hollow Focus). Now models.bonebreaker_crush_rate adds each Brute's Bonebreaker once a
+    4 s cooldown (GrantedEffectsPerLevel Cooldown 4000, StoredUses 1; its only attack in PoB's Minions.lua skill list,
+    used when ready: MEDIUM), less the time Brutes lie fallen (fallen_skeletons, the build's own Skeleton deaths), into
+    stats["_primed_stun"] (models.add_primed_stun), which heavy_stun_rate's Primed refill reads. It moves a number only
+    when the boss gets Primed (the build's buildup). Not counted: the minions' own Cooldown Recovery lines (an
+    undercount); a Shattering Roar Command delaying a Bonebreaker (UNVERIFIED, not taken off). PoB's scoring of the
+    Shockwave set's damage (it deals damage only "upon causing a Heavy Stun") is a separate question, untouched here.
+    (checked: crushing_blow in every vendored PoB Skills/*.lua: player skills SeismicCry, Boneshatter, StaggeringPalm,
+    WingBlast, HollowFocus and, among minion skills, only BoneshatterBruteMinion; second source: the game's ActiveSkills
+    text above.)
+  sources: ["builder/search/models.py (bonebreaker_crush_rate, BONEBREAKER_COOLDOWN)",
+            "builder/search/conditions.py (the _primed_stun hook)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (BoneshatterBruteMinion)",
+            "data/game-26650308/tables/KeywordPopups.json (CrushingBlow)"]
+  test_in_game: "Skeletal Brutes on a boss Primed by your hits: count Heavy Stuns with and without the Brutes (about one more chance every 4 s a Brute)."
+  status: proposed
