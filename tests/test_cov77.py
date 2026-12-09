@@ -372,12 +372,11 @@ def test_beast_soul_siphoner_and_shade_walker_lines():
         assert mod in text, mod
 
 
-def test_mountain_teachings_fragment_links_the_reader():
-    from builder.ledger import model_entry
-
-    assert model_entry("Mountain's Teachings on Immobilising an enemy if").id == "cov77-mountain-teachings-fragment"
-
-
-def test_detonate_dead_spikes_reading_covered():
-    assert _covered("upheaval_number_of_spikes", "Detonate Dead")[0] == "ledger"
-    assert _covered("upheaval_number_of_spikes", "Glacial Cascade")[0] == "model"
+def test_spectre_minimum_distance_says_it_reads_high_on_short_moves():
+    rat = _spectre(3, "Metadata/Monsters/MantisRat/MantisRat", 2)
+    groups = models.spectre_groups([rat])
+    if not groups or groups[0][3] != "DTTMantisRatLeap":
+        pytest.skip(f"the Mantis Rat's id differs here: {groups}")
+    notes = models.spectre_min_distance_mods([rat], boss="The Aberration")[1]
+    moves, metres, _ = models.bosses.relocations({"_boss": "The Aberration"})
+    assert (metres < 4.0) == any("reads HIGH" in r for r in notes[0]["rows"])

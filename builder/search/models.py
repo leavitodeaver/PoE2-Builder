@@ -24690,7 +24690,10 @@ def spectre_min_distance_mods(groups: list[dict], forbidden: set[str] = frozense
                                 + (f"; it lands {emerge:+g} m from its target ({SPECTRE_EMERGE_STAT}: its hit taken "
                                    "on the target, not read)" if emerge else "")),
                       "rows": ["kept that far off all fight (the minion AI stepping back): x1",
-                               "the boss standing still: 0 after its first use"]})
+                               "the boss standing still: 0 after its first use"]
+                      + ([f"reads HIGH here: the boss's moves average {metres:.1f} m, under the {least:g} m it needs "
+                          f"(each move counted anyway; only moves that long: down to 0) (AUDIT67 A67-38)"]
+                         if least > reach and metres < least else [])})
     return mods, notes
 
 
@@ -27536,8 +27539,9 @@ BEAST_OBJECT_READERS = ("MonsterImmuneAura1", "MonsterImmuneAura2", "MonsterHeal
                         "MonsterAbyssShadeWalker1")
 # (COV77, coverage list B: Shroud Walker, 1.62) MonsterShroudWalker1 / 2 and MonsterAbyssShadeWalker1 run
 # PlayerMonsterModShroudWalker(2): every 6 s (4 s) the beast is shrouded for 3 s with +20% movement speed and +10% area
-# (the catalog's daemon stats): movement only, which no number reads (the beast's place at the boss is beast_at_boss's
-# attack range): no effect (checked: the daemon carries no damage, no defence stat). The Abyssal Shade Walker also lays
+# (the catalog's daemon stats). The movement is MECHC99's (models.beast_mod_speed, the beast's catch-up; AUDIT67 A67-38);
+# the +10% area sits on the shroud daemon skill itself, which deals no damage: no effect (checked: its catalog row has no
+# dot or hit). The Abyssal Shade Walker also lays
 # CGEMonsterModShadeWalkerGround, a blood ground doing 9.72 Physical a second at level 1 (the catalog's dot, the same
 # growth as the Siphon's) for 5 s, +50% area: counted under the boss when the beast fights in melee (attack range <= 1.5
 # m: it stands at the boss), its ground up min(1, (3 s shrouded + 5 s ground) / 6 s) of the fight, LOW (where the trail
@@ -27635,7 +27639,7 @@ def beast_object_lines(mod_id: str, group: int | None, player_near: bool, reach:
         how.append(f"Shade Walker (COV77): its blood ground {dot:g} Physical a second x{grow:.3g} (the beast's level) "
                    f"under the boss {up:.0%} of the fight " + (f"(a melee beast): {dps:.1f} a second" if near else
                    "(the beast fights from range: its trail isn't under the boss, 0)")
-                   + f"; row: only while shrouded {shroud / every:.0%}; its shroud (movement) no effect (LOW)")
+                   + f"; row: only while shrouded {shroud / every:.0%}; its shroud's movement: beast_mod_speed (MECHC99) (LOW)")
     return mods, how
 
 

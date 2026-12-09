@@ -410,59 +410,26 @@
   status: proposed
 
 - id: model-cov77-beast-soul-siphoner-shade-walker
-  title: "Tamed-beast object mods: the Abyssal Soul Siphoner's Physical ring (MonsterAbyssSiphonAura1) and Shade Walker's blood ground (MonsterAbyssShadeWalker1) as added damage; Shroud Walker's shroud (MonsterShroudWalker1 / 2) moves no number (models.beast_object_lines)"
+  title: "Tamed-beast object mods: the Abyssal Soul Siphoner's Physical ring (MonsterAbyssSiphonAura1) and Shade Walker's blood ground (MonsterAbyssShadeWalker1) as added damage (models.beast_object_lines); the Shroud Walker shroud's +10% area ruled no effect (its +20% movement is MECHC99's beast_mod_speed)"
   kind: model
   model: beast_object_lines
-  match: '^(?:Soul Siphoner|Shroud Walker)$'
+  match: '^Soul Siphoner$'
   confidence: LOW
   notes: >-
     MonsterAbyssSiphonAura1 (twin PlayerMonsterAbyssSiphonAura1, object LeagueAbyss/Player/ManaSiphoner): two rings
     PlayerMonsterModAbyssManaSiphonerRing1 / Ring2, 145.7 Physical a second each at level 1 (grown to the beast's level
     as the Lightning siphon, MECHD21), outer radius 2.4 m; inner edge read at 2.4 x 2.8 / 3.8 = 1.77 m (the Lightning
-    ring's proportion, LOW); one ring counted (rows: both; a full disc). MonsterShroudWalker1 / MonsterShroudWalker2 (twins
-    PlayerMonsterShroudWalker1 / 2) and MonsterAbyssShadeWalker1 (PlayerMonsterAbyssShadeWalker1): shrouded 3 s every
-    6 s (4 s) with +20% movement speed and +10% area: movement only, no damage or defence stat (checked: the catalog's
-    daemon stats), so no number moves. The Shade's ground CGEMonsterModShadeWalkerGround: 9.72 Physical a second (level 1,
-    grown), 5 s, +50% area, counted under the boss for a melee beast (attack range <= 1.5 m) at min(1, (3 + 5) / 6) of
-    the fight (LOW; row: while shrouded only). Both added beside PoB (added_input), the beast's own damage unscaled by
-    yours.
+    ring's proportion, LOW); one ring counted (rows: both; a full disc). Shroud Walker (MonsterShroudWalker1 /
+    MonsterShroudWalker2, twins PlayerMonsterShroudWalker1 / 2; MonsterAbyssShadeWalker1, twin
+    PlayerMonsterAbyssShadeWalker1): the shroud's +20% movement for 3 s every 6 s (4 s) is MECHC99's
+    (model-mechc99-beast-shroud-walker, models.beast_mod_speed: the beast's catch-up x1.091 / x1.143; AUDIT67 A67-38).
+    Its +10% area (active_skill_area_of_effect_radius_+%_final 10) moves no number (checked: the stat sits on the shroud
+    daemon skill's own stats, PlayerMonsterModShroudWalker(2) in builder/data/beast_mods.json, a skill with no dot or
+    hit of its own, so it widens nothing that deals damage; the beast's attacks don't carry it). The Shade's ground
+    CGEMonsterModShadeWalkerGround: 9.72 Physical a second (level 1, grown), 5 s, +50% area, counted under the boss for a
+    melee beast (attack range <= 1.5 m) at min(1, (3 + 5) / 6) of the fight (LOW; row: while shrouded only). Both damage
+    sources added beside PoB (added_input), the beast's own damage unscaled by yours.
   sources: ["builder/search/models.py (BEAST_OBJECT_READERS, BEAST_ABYSS_SIPHON_RING, BEAST_SHADE_GROUND, beast_object_lines)",
-            "builder/data/beast_mods.json"]
+            "builder/data/beast_mods.json", "ledger/entries/gems-mechc99.yaml (model-mechc99-beast-shroud-walker)"]
   test_in_game: "Tame a Shade Walker beast that fights in melee on a boss: watch for its blood ground under the boss."
-  status: proposed
-
-- id: cov77-mountain-teachings-fragment
-  title: "Sine Aequo's split line's middle fragment \"Mountain's Teachings on Immobilising an enemy if\": the whole line is read by the Mountain's Teachings reader (way-of-the-mountain, models.MOUNTAIN_GAIN's second form)"
-  kind: pob_gap
-  model: charges
-  match: '^Mountain''s Teachings on Immobilising an enemy if$'
-  replace: []
-  confidence: MEDIUM-LOW (the model's note)
-  notes: >-
-    Sine Aequo (HandWrapsUniqueImmobiliseIncreasedDamageTaken1; builder/data/stonefist_uniques.json) carries "(25-35)%
-    Surpassing chance per enemy Power to gain / Mountain's Teachings on Immobilising an enemy if / you have the Way of
-    the Mountain Ascendancy Passive Skill", one line split in three by PoB. way-of-the-mountain (models-cov66.yaml)
-    matches the third fragment and the joined line (MOUNTAIN_GAIN's "if you have the Way of the Mountain" form, which
-    stonefist.py applies as the Stonefist transform); this middle fragment is the same line: a link, no second reader.
-  sources: ["ledger/entries/models-cov66.yaml (way-of-the-mountain)", "builder/data/stonefist_uniques.json (Sine Aequo)"]
-  test_in_game: "Not needed."
-  status: proposed
-
-- id: cov77-spectre-detonate-dead-spikes
-  title: "The Vaal Blood Priest spectre's Detonate Dead upheaval_number_of_spikes 4: PoB's one hit a use kept as the labelled reading (one spike on the boss), all four a row"
-  kind: gem_stat
-  match: '^upheaval_number_of_spikes$'
-  replace: []
-  skill: [Detonate Dead]
-  stats: ["upheaval_number_of_spikes"]
-  confidence: LOW
-  notes: >-
-    VaalBloodPriestDetonateDead (spectre.lua: area, is_area_damage, 1.25 s, base_skill_effect_duration 2000,
-    upheaval_number_of_spikes 4): its spikes' layout (a line, a ring, round the corpse?) isn't in the data (no
-    radius or spacing stat: checked, its block). PoB scores one hit a use; the labelled reading here is that one spike
-    reaches a lone boss (LOW, UNVERIFIED), so no number moves; the row is all four on a big boss (x4, an UNDERCOUNT
-    then). Not this template's (FOR MECH-B): the monster skill needs a corpse to detonate, which PoB doesn't ask for.
-    The player's Glacial Cascade carries the same stat, read by model-gem66-read-limits-and-counts.
-  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (VaalBloodPriestDetonateDead)"]
-  test_in_game: "Spectre a Vaal Blood Priest at a boss with corpses near: how many spikes hit it a cast?"
   status: proposed
