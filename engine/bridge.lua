@@ -1816,6 +1816,30 @@ local function setDerived(env)
 	end
 end
 
+-- (MECHB118, AUDIT65 A65-50 (a)) bridge.rules10On: the one Lua copy of the R10 rules switch: true unless POE2_RULES is "0.5", as
+-- builder/rules10.py on(). FOR REL1: every Lua 1.0 branch reads this helper (A65-12 (b)); none reads the variable itself. (A field, not a local: the main chunk is at Lua's 200-local limit.)
+function bridge.rules10On()
+	return (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5"
+end
+
+-- (MECHB118, R10: 1.0.0 line 754; AUDIT65 A65-50 (c)) "The Summoned Infernal Hound granted by the Loyal Hellhound
+-- Ascendancy Passive Skill is no longer considered a Companion": under the 1.0 rules its skill loses the Companion and
+-- CreatesCompanion types in PoB's data, so PoB's own "Companions ..." mods (ModParser's addToMinionTag SkillType
+-- CreatesCompanion), the Companion life pool and Strength / Dexterity to Companions leave it out, and so do the tool's
+-- Companion readers (activeSkills' companion flag, read from the same types).
+function bridge.installNotCompanions()
+	if not (data and data.skills and bridge.rules10On()) then
+		return
+	end
+	for _, id in ipairs({ "SummonInfernalHoundPlayer" }) do
+		local skill = data.skills[id]
+		if skill and skill.skillTypes then
+			skill.skillTypes[SkillType.Companion] = nil
+			skill.skillTypes[SkillType.CreatesCompanion] = nil
+		end
+	end
+end
+
 local wrappedPerform
 -- Spirit Vessel (Forgotten Warden's granted skill): a companion that uses copies of the Bear, Werewolf and Wyvern
 -- skills socketed with it, 20% more damage per different socketed skill. PoB has neither its monster nor a minion list
@@ -3692,6 +3716,7 @@ local function installDerived()
 	installLedgerShare()
 	installLedgerSkill()
 	installSpiritVessel()
+	bridge.installNotCompanions()  -- (MECHB118, 1.0.0 line 754: the Infernal Hound is no Companion)
 	installSkyfallMinion()
 	installCannotChill()
 	installArcticArmourBurst()
@@ -8173,12 +8198,9 @@ function bridge.activeSkills(args)
 			minions = types[SkillType.CreatesMinion] and true or nil,
 			-- (MECHB33) a Companion skill (the game's Companion / CreatesCompanion types): models.companion_plan's limit
 			-- (MECHB118, R10: 1.0.0 line 754) "The Summoned Infernal Hound granted by the Loyal Hellhound Ascendancy
-			-- Passive Skill is no longer considered a Companion": under the 1.0 rules (POE2_RULES not "0.5", as
-			-- builder/rules10.py) its skill carries no Companion flag, so the Companion limit, the Companion readers
-			-- and the 15 s Companion revival leave it out
-			companion = (types[SkillType.Companion] or types[SkillType.CreatesCompanion])
-				and not (activeSkill.activeEffect.grantedEffect.id == "SummonInfernalHoundPlayer"
-					and (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5") and true or nil,
+			-- Passive Skill is no longer considered a Companion": bridge.installNotCompanions takes its Companion types off
+			-- under the 1.0 rules, so this flag, the Companion limit and the 15 s Companion revival leave it out
+			companion = (types[SkillType.Companion] or types[SkillType.CreatesCompanion]) and true or nil,
 			-- current PoB keeps the flags on the stat set (activeSkill.skillFlags is v0.23's)
 			disabled = (activeSkill.skillFlags or (activeSkill.activeEffect.statSet or { }).skillFlags or { }).disable or false,
 			-- for the custom models: what kind of skill, its base cast time, its group, and
