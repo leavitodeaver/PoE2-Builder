@@ -505,3 +505,39 @@ def test_a_cut_off_recording_reads_as_none(pob):
     assert replay.Store("unit", pob).entries == {}
     store.path.write_bytes(store.path.read_bytes()[:-3])
     assert replay.Store("unit", pob).entries == {}
+
+
+def test_the_rules_are_part_of_the_fingerprint_and_of_each_chain_link(pob, monkeypatch):
+    """(R10 REL1, the manager 8 Dec 22:05) The bridge answers differently under the 1.0 rules (Purity's Spirit, the
+    weapon bases, the charm cap), so a 1.0 test never replays a 0.5 recording: 0.5 and 1.0 sit under different
+    fingerprints, unset = 1.0, the same calls under the other rules are another history, and a save under one rules
+    set keeps the other's folder of the same code. Each call is caught up under the rules it was made under."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    unset = replay.fingerprint()
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert replay.fingerprint() == unset and unset.endswith("-r10")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = replay.fingerprint()
+    assert old != unset and old.endswith("-r05") and old.partition("-")[0] == unset.partition("-")[0]
+
+    monkeypatch.delenv("POE2_RULES")
+    first, store10 = engine(pob)
+    answer10 = first.call("loadXml", xml="<a/>")
+    store10.save()
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    second, store05 = engine(pob)
+    assert store05.folder != store10.folder and store05.entries == {}
+    seen = []
+    monkeypatch.setattr(FakePob, "call", lambda self, method, **args: seen.append(replay.rules_tag()) or {"rules": seen[-1]})
+    assert second.call("loadXml", xml="<a/>") == {"rules": "r05"} != answer10  # recorded anew, not replayed
+    store05.save()
+    assert store10.path.exists() and store05.path.exists()  # side by side
+
+    # a module that switches the rules between calls: each is a new link, and the catch-up runs it under its own rules
+    third, _ = engine(pob / "mixed")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    third._log.append(("call:stats", "{}", "x", False))  # (an unsynced call made under 0.5)
+    monkeypatch.delenv("POE2_RULES")
+    seen.clear()
+    third.call("stats")
+    assert seen == ["r05", "r10"] and replay.rules_tag() == "r10"

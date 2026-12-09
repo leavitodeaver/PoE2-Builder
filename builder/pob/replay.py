@@ -10,7 +10,10 @@ How an answer is keyed (everything that can change it):
   and the model assumptions all reach PoB only through those calls, so a change in any of them changes the chain;
 - a fingerprint of the code that answers: engine/bridge.lua, engine/bootstrap.lua, builder/pob/engine.py and lua.py,
   the vendor PoB commit and every file under PoB's src/ and runtime/ (path, size, time changed). Recordings made
-  under another fingerprint are never read (and are deleted). The bridge reads no file under data/ itself
+  under another fingerprint are never read (and are deleted). The rules in force (builder/rules10.py on(): 1.0 by
+  default, POE2_RULES=0.5) are part of it as a suffix ("-r10" / "-r05", R10 REL1: the bridge answers differently under
+  1.0), and of each call's chain link (a module may switch them between calls); a save deletes only another DISK
+  fingerprint's folders, so 0.5 and 1.0 recordings of the same code live side by side. The bridge reads no file under data/ itself
   (checked 12 Nov 2026: no io.open / io.lines / loadfile / dofile in engine/bridge.lua, and bootstrap.lua opens
   PoB's own files only; data/ reaches PoB through call arguments).
 
@@ -31,11 +34,12 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from typing import Any, Callable
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 import zstandard
 
-from builder import ENGINE_DIR, POB_DIR, ROOT
+from builder import ENGINE_DIR, POB_DIR, ROOT, rules10
 from builder.pob.engine import PobEngine, PobError, gc_pause
 from builder.pob.lua import LuaError
 
@@ -78,8 +82,18 @@ def real_pob() -> bool:
 _fingerprint: str | None = None
 
 
+def rules_tag() -> str:
+    """(R10 REL1) The rules in force, as the fingerprint's suffix: "r10" (the 1.0 rules, the default) or "r05"."""
+    return "r10" if rules10.on() else "r05"
+
+
 def fingerprint(pob_dir: Path = POB_DIR) -> str:
-    """Hash of everything on disk that decides PoB's answer to a call (see the module's head)."""
+    """Hash of everything on disk that decides PoB's answer to a call (see the module's head), then "-" and the rules
+    in force (rules_tag(): read at every call, never cached, since a test may switch them)."""
+    return f"{_disk_fingerprint(pob_dir)}-{rules_tag()}"
+
+
+def _disk_fingerprint(pob_dir: Path = POB_DIR) -> str:
     global _fingerprint
     if _fingerprint is not None and pob_dir == POB_DIR:
         return _fingerprint
@@ -369,7 +383,8 @@ class Store:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
         for other in self.root.iterdir():
-            if other.is_dir() and other != self.folder:  # another fingerprint's answers: stale for good
+            # another DISK fingerprint's answers: stale for good (the other rules' folder of the same code is kept)
+            if other.is_dir() and other != self.folder and other.name.partition("-")[0] != self.folder.name.partition("-")[0]:
                 for file in other.glob("*.zst*"):
                     file.unlink(missing_ok=True)
                 try:
@@ -403,6 +418,23 @@ class _Lua:
         return self._owner._do("lua.run", json.dumps([code, chunk_name, *texts]))
 
 
+@contextmanager
+def _rules_as(on: bool) -> Iterator[None]:
+    """POE2_RULES set so rules10.on() == `on` for the block (left alone when it already is)."""
+    if rules10.on() == on:
+        yield
+        return
+    before = os.environ.get("POE2_RULES")
+    os.environ["POE2_RULES"] = "1.0" if on else "0.5"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("POE2_RULES", None)
+        else:
+            os.environ["POE2_RULES"] = before
+
+
 class ReplayEngine:
     """Stands in for PobEngine: the same call / lua.run / log_tail, answered from the store where it holds the
     engine's exact history, by the real PoB otherwise (and always when `live_only`)."""
@@ -410,7 +442,7 @@ class ReplayEngine:
     def __init__(self, store: Store, boot: Callable[[], PobEngine] = PobEngine, live_only: bool = False) -> None:
         self._store, self._boot, self._live_only = store, boot, live_only
         self._chain = hashlib.sha256(b"PobEngine()").hexdigest()
-        self._log: list[tuple[str, str, str] | None] = []  # every call so far: (kind, argument JSON, its chain hash); None once the real engine ran it
+        self._log: list[tuple[str, str, str, bool] | None] = []  # every call so far: (kind, argument JSON, its chain hash, rules10.on() then); None once the real engine ran it
         self._engine: PobEngine | None = None
         self._synced = 0  # how many of _log the real engine has run
         self._closed = False
@@ -460,8 +492,9 @@ class ReplayEngine:
     def _do(self, kind: str, arguments: str) -> Any:
         if self._closed:
             raise PobError(f"{kind}: this engine was closed when its test or fixture ended")
-        self._chain = hashlib.sha256(f"{self._chain}\0{kind}\0{_key_order_free(arguments)}".encode("utf-8")).hexdigest()
-        self._log.append((kind, arguments, self._chain))
+        rules = rules10.on()  # (R10 REL1: the same calls under the other rules are another history)
+        self._chain = hashlib.sha256(f"{self._chain}\0{kind}\0{rules_tag()}\0{_key_order_free(arguments)}".encode("utf-8")).hexdigest()
+        self._log.append((kind, arguments, self._chain, rules))
         answer = None if self._live_only else self._store.get(self._chain)
         if answer is None:
             answer = self._catch_up()
@@ -484,13 +517,14 @@ class ReplayEngine:
         engine = self._real()
         answer = ""
         while self._synced < len(self._log):
-            kind, arguments, chain = self._log[self._synced]
+            kind, arguments, chain, rules = self._log[self._synced]
             # The real engine has this call now and nothing reads it again: let its arguments go (whole builds' XML,
             # tens of thousands of calls on a module's shared engine, were kept for the engine's life before; PERF6)
             self._log[self._synced] = None
             self._synced += 1
             try:
-                answer = self._ask(engine, kind, arguments)
+                with _rules_as(rules):  # (R10 REL1) each call runs under the rules it was made under
+                    answer = self._ask(engine, kind, arguments)
             except MemoryError:
                 self._tainted = True
                 raise
