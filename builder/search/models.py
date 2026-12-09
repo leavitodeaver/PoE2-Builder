@@ -37200,6 +37200,9 @@ PLACED_SKILLS: dict[str, tuple[float, float, str, str]] = {
     "Solar Orb": (2.5, 10.0, "an Orb left where it was cast, pulsing", "MEDIUM-LOW"),
     "Thrashing Vines": (2.5, 8.0, "vines emerging within the targeted area", "MEDIUM-LOW"),
 }
+# (MECHD26 9 Dec: TornadoPlayer's set has tornado_movement_speed_+%_final and pull stats but no target-seeking stat,
+# while the Archon of Chayula's homing storm carries storm_begin / end_slowing_down_when_at_X_units_from_target and
+# archon_chayula_storm_movement_speed: the "left where cast" headline leans right; the follow row stays, UNVERIFIED)
 PLACED_FOLLOWS = {"Tornado"}  # (a row: it follows the boss, x1; UNVERIFIED)
 # (MECHB117, AUDIT64 A64-12 / A64-14, the manager 6 Dec 04:40: ONE PLACE PER SKILL) A SIDE Thunderstorm / Solar Orb is
 # cut on master (MECH143 35f59155c, models.linger_stay on its Full DPS entry): master's version wins, so placed_skills
@@ -39279,7 +39282,10 @@ def offering_spike_model(spikes: dict[str, dict]) -> tuple[list[dict], list[dict
 # counted: the boss killing a spike early (offering_placement_notes, LOW), two Offerings and Danse Macabre sharing the
 # same Skeletons beyond each one's own share (a possible small overcount, said), Unwilling Offering's cullable-enemy
 # targets (UNVERIFIED on a boss), Blood Offering (a unique's granted skill, DisplayGrantsBloodOfferingUnique__1_) as one of
-# the two (whether it is an Offering here is UNVERIFIED: an undercount if it is).
+# the two (whether it is an Offering here is UNVERIFIED: an undercount if it is; MECHD26 9 Dec, sized: no build can
+# carry it in the data we have: game 26650308 has the mod (local_display_grants_level_x_blood_offering_skill, level 15)
+# but no ActiveSkills row named or id'd Blood Offering (gf.py text 'Blood Offering': no hit in any table) and no unique
+# in PoB's Data/Uniques carries the mod; poe2db not checked, so whether the skill exists in play is UNVERIFIED).
 LUST_FOR_SACRIFICE = re.compile(
     r"^(\d+(?:\.\d+)?)% increased Minion Damage while you have at least two different active Offerings$", re.I)
 
@@ -39524,6 +39530,13 @@ CRASH_PULSES, CRASH_FINAL = 3.0, "Final Strike"  # (unleash_static_field_number_
 # "all on the boss" the boss-still row). Meteor's fall (no fall-time stat read for the disaster) and Hailstorm's bolts'
 # landing stay as they were (named).
 CRASH_RADIUS, CRASH_SECONDS = 1.6, 3.0  # m, s (unleash_static_field_time_till_final_strike_ms 3000)
+# (MECHD26; the one rule, as Firestorm / Icestorm's bolts: an OVERCOUNT on a small boss) Hailstorm's 9 bolts land over its
+# area (ApocalypseColdPlayer active_skill_base_area_of_effect_radius 20, each bolt's blast the secondary 8: 2.0 m / 0.8 m
+# base; the build's area modifiers in through its group's setRates when PoB lists the sub-skill), evenly (LOW-MEDIUM,
+# GEM50 / R57-7's even landing), the area on the boss ("Targets an area or an enemy"): each bolt hits a boss of hit radius
+# r with firestorm_landing(blast, area, r). Row: all 9 on the boss (the count before). Not read: the boss leaving the
+# area during the 9 bolts' 0.05-0.3 s spacing (a small OVERCOUNT left).
+HAIL_AREA, HAIL_BLAST = 2.0, 0.8  # m
 
 
 def crash_lightning_hits(pulse: float, final: float, chosen: str, boss: dict | None = None
@@ -39550,24 +39563,35 @@ def crash_lightning_hits(pulse: float, final: float, chosen: str, boss: dict | N
 
 def apocalypse_model(uses: float, basis: str, frequency: float = 0.0,
                      present: set[str] | frozenset[str] = frozenset(APOCALYPSE_SUBS),
-                     crash: tuple[float, float, str] | None = None, boss: dict | None = None
-                     ) -> tuple[list[dict], list[dict]]:
+                     crash: tuple[float, float, str] | None = None, boss: dict | None = None,
+                     hail: tuple[float, float] | None = None) -> tuple[list[dict], list[dict]]:
     """Trigger rates for Apocalypse's sub-skills from its uses per second (`uses`, glory_uses; `basis` says how) and its
-    trigger frequency increase in % (quality). `crash`: crash_lightning_hits' input (MECHB67); `boss` (MECHB116) its."""
+    trigger frequency increase in % (quality). `crash`: crash_lightning_hits' input (MECHB67); `boss` (MECHB116) its.
+    `hail` (MECHD26): Hailstorm's (area, blast) radii in m, None the base; its landing is read only with a `boss`."""
     share = min(1.0, max(uses, 0.0) * APOCALYPSE_DURATION)
     per_second = (1 + frequency / 100) / APOCALYPSE_INTERVAL
     each = share * per_second / len(APOCALYPSE_SUBS)
     mods: list[dict] = []
     crash_hits, _, crash_words = crash_lightning_hits(*(crash or (0.0, 0.0, "")), boss=boss)
+    hail_hits, hail_words = float(APOCALYPSE_SUBS["Hailstorm"]), ("Hailstorm's 9 bolts all counted on the boss (LOW: where "
+                                                                 "they land is UNVERIFIED)")
+    if boss is not None:
+        area, blast = hail if hail and hail[0] > 0 and hail[1] > 0 else (HAIL_AREA, HAIL_BLAST)
+        radius = bosses.hit_radius(boss)[0]
+        land = firestorm_landing(blast, area, radius)
+        hail_hits = APOCALYPSE_SUBS["Hailstorm"] * land
+        hail_words = (f"Hailstorm's 9 bolts land evenly over its {area:.2f} m area on the boss, each a {blast:.2f} m "
+                      f"blast: {land:.0%} reach a {radius:g} m boss ({hail_hits:.2f} hits a trigger; LOW-MEDIUM, the "
+                      "one rule as Firestorm's bolts; row: all 9)")
     for name, hits in APOCALYPSE_SUBS.items():
         if name in present:
-            mods += trigger_rate(name, each * (crash_hits if name == "Crash Lightning" else hits))
+            mods += trigger_rate(name, each * (crash_hits if name == "Crash Lightning"
+                                               else hail_hits if name == "Hailstorm" else hits))
     notes = [{"label": "Apocalypse's disasters per second", "value": round(share * per_second, 3),
               "basis": (f"the buff is up {share:.0%} of the fight ({uses:.3f} uses/s x {APOCALYPSE_DURATION:g} s; {basis}); "
                         f"one disaster every {APOCALYPSE_INTERVAL / (1 + frequency / 100):.2f} s while it's up "
                         f"({frequency:g}% increased frequency); a third each Hailstorm, Meteor, Crash Lightning "
-                        "(MEDIUM: no rule says which fires); Hailstorm's 9 bolts all counted on the boss (LOW: where they "
-                        "land is UNVERIFIED); "
+                        f"(MEDIUM: no rule says which fires); {hail_words}; "
                         + (crash_words + " (MEDIUM)" if crash_words else "Crash Lightning counts one hit of the set "
                            "calculated (its two sets unread: an undercount)")
                         + "; duration modifiers aren't read (an undercount; an overcount with a duration-cutting support such as Overabundance)"),
@@ -46685,6 +46709,8 @@ def beast_on_boss(stats: dict, reach: "tuple[float, bool | None] | None", speed:
     if k <= 0:
         return 1.0, f"the boss never moves past its {near:g} m range in this reading ({how}): at the boss all fight"
     if speed <= 0:
+        # (MECHD26 9 Dec, sized: 7 of beast_mods.json's 986 species have no speed: MutantBird, two BitterGuy child
+        # surges, four MudBurrower heads / tails (trap and boss parts); a tamed one is rare)
         return 1.0, "no movement speed for its species in the data: taken at the boss all fight (UNVERIFIED, an OVERCOUNT)"
     lag = metres / speed
     share = 1.0 / (1.0 + k * lag)

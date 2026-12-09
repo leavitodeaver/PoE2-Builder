@@ -17609,10 +17609,20 @@ class Assumptions:
                 sets = {str(x.get("label")): x for x in got.get("sets") or []}
                 crash = (number((sets.get("Crash Lightning") or {}).get("AverageDamage")),
                          number((sets.get(models.CRASH_FINAL) or {}).get("AverageDamage")), str(got.get("chosen") or ""))
+        hail = None  # (MECHD26: Hailstorm's area and blast with the build's area modifiers, PoB's set when listed)
+        storm = next((s for s in skills if s["name"] == "Hailstorm" and s.get("group")), None)
+        if storm is not None:
+            where = next((i for g in self.build.groups() if g["index"] == storm["group"]
+                          for i, x in enumerate(g.get("skills") or [], 1) if x["name"] == "Hailstorm"), 0)
+            if where:
+                got = self.build.call("setRates", index=storm["group"], active=where)
+                own = next((x for x in got.get("sets") or [] if str(x.get("label")) == "Hailstorm"),
+                           (got.get("sets") or [{}])[0])
+                hail = (number(own.get("AreaOfEffectRadius")) / 10, number(own.get("AreaOfEffectRadiusSecondary")) / 10)
         from builder.search import bosses as crash_bosses  # (MECHB116: the one rule, Crash Lightning's fixed area)
         crash_boss = {"_boss": getattr(getattr(self.build.ctx, "request", None), "boss", None) or crash_bosses.DEFAULT,
                       crash_bosses.HELD_INPUT: getattr(self.build, "boss_held", None)}
-        mods, notes = models.apocalypse_model(found[0], found[1], frequency, present, crash, crash_boss)
+        mods, notes = models.apocalypse_model(found[0], found[1], frequency, present, crash, crash_boss, hail)
         if models.METEOR in present:  # (MECHD16: Meteor lands 2 s later on a moving boss, models.meteor_landing)
             mods, meteor_notes = self.meteor_landing(skills, mods)
             notes = notes + meteor_notes

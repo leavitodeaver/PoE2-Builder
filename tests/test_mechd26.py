@@ -88,3 +88,23 @@ def test_ruzhan_counts_each_distinct_damaging_skill_used_recently():
     assert "Flame Wall 0.5" in how and "R101-97" in how
     assert models.ruzhan_recent(0.0, {"Comet": 1.0})[0] == 1.0  # (a minion main: its side skills still count)
     assert models.ruzhan_recent(0.0, {})[0] == 0.0
+
+
+def test_apocalypse_hailstorm_bolts_land_over_its_area_on_the_boss():
+    """MECHD26 (the one rule, as Firestorm's bolts): Hailstorm's 9 bolts land evenly over its 2.0 m area with 0.8 m
+    blasts, so a boss of hit radius r takes 9 x ((0.8 + r) / 2.0)^2 of them; no boss: all 9 (the row, as before)."""
+    import pytest
+
+    from builder.search import bosses, models
+
+    boss = {"_boss": bosses.DEFAULT}
+    r = bosses.hit_radius(boss)[0]
+    plain = {m["skill"]: m["value"] for m in models.apocalypse_model(1.0, "t")[0] if m["key"] == "triggerRate"}
+    mods, notes = models.apocalypse_model(1.0, "t", boss=boss)
+    got = {m["skill"]: m["value"] for m in mods if m["key"] == "triggerRate"}
+    land = min(1.0, ((0.8 + r) / 2.0) ** 2)
+    assert got["Hailstorm"] == pytest.approx(plain["Hailstorm"] * land) and got["Meteor"] == plain["Meteor"]
+    assert "land evenly over its 2.00 m area" in notes[0]["basis"]
+    wide = {m["skill"]: m["value"] for m in models.apocalypse_model(1.0, "t", boss=boss, hail=(1.0, 0.8))[0]
+            if m["key"] == "triggerRate"}
+    assert wide["Hailstorm"] == pytest.approx(plain["Hailstorm"] * min(1.0, (0.8 + r) ** 2))
