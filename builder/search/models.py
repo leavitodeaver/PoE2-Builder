@@ -21594,7 +21594,10 @@ def decompose_model(cloud: dict, blast: dict, entry_dps: float, explode: float, 
 # its pop when it "can kill the target" means none is lost at the fight's end. The press costs the main skill its cast
 # time a period (0 when a minion is the main skill), and a net loss isn't pressed (0). Not counted (labelled): other
 # skills' and minions' hits beside a player main skill (an undercount), recasting before it expires (whether that pops,
-# refreshes or stacks it: UNVERIFIED), its Cull at the Culling Strike threshold. PoB's stat set still carries
+# refreshes or stacks it: UNVERIFIED; MECHD27: it moves no number for the play counted here: pressing as it expires
+# already turns every tracked hit into Life loss (25% of them, whatever the pop timing), so a recast that pops or
+# stacks adds nothing and one that drops the record would only lose some; not a play to take), its Cull at the Culling
+# Strike threshold. PoB's stat set still carries
 # baseFlags.curse (stale): our curse model goes by the AppliesCurse type, which it lacks, so it isn't charged as a curse.
 INEVITABLE_AGONY = "Inevitable Agony"
 AGONY_SHARE = 0.25  # curse_pain_synchronisation_base_recorded_damage_%_to_apply 25
@@ -21628,7 +21631,7 @@ def inevitable_agony_model(hit_dps: float, player_dps: float, duration: float = 
                 if main_factor is not None and player_dps > 0 else "")
              + (f", less its {cast:g} s cast ({share:.1%} of the main skill's time, {player_dps:,.0f} DPS)" if share else "")
              + f": {dps:+,.1f} DPS. Not counted: other skills' hits beside a player main skill, a recast before it "
-               "expires (UNVERIFIED), its Cull")
+               "expires (UNVERIFIED how it meets the old one; pressing as it expires already gets every tracked hit), its Cull")
     if dps <= 0:
         return 0.0, 0.0, [], [{"label": label, "value": 0, "basis": basis + ": a net loss, not pressed", "confidence": "MEDIUM"}]
     note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "MEDIUM",
