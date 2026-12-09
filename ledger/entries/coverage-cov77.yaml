@@ -502,3 +502,20 @@
             "builder/search/assumptions.py (thorns, volatility, hit_income callers)"]
   test_in_game: "Not needed for the share; Toll of Agony's own chance is MECHB23's."
   status: proposed
+
+- id: model-cov77-vainglorious-glory-tribute
+  title: "Vainglorious' \"40% increased Glory generation if you have at least 100 Tribute\" read by the Glory model at PoB's Tribute (models.glory_lines), an expected-mode Undying Hate's at its 1/N share"
+  kind: model
+  model: glory
+  match: '^\d+(?:\.\d+)?% increased Glory generation if you have at least \d+ Tribute$'
+  confidence: MEDIUM
+  notes: >-
+    models.glory_lines matched the line (GLORY_INC's "if you have at least 100 tribute" form) but left it unread
+    ("Tribute isn't modelled"). COV77 (9 Dec 2026): counted as the plain increased Glory generation when PoB's output
+    Tribute (Assumptions.glory_stats' _tribute) is 100 or more; on an expected-mode Undying Hate (its only carrier,
+    AbyssJewelHistoricOverrideNotable Vainglorious) at the override's share (bridge.sourceLines' overrides,
+    models.weighted_texts). Before, coverage took it as absorbed (Glory at its maximum): the Glory plan reads the
+    generation rate for each Glory skill's uses, so it moves those builds.
+  sources: ["builder/search/models.py (GLORY_INC, glory_lines, glory_plan)", "builder/search/assumptions.py (glory_stats)"]
+  test_in_game: "Not needed: the Tribute threshold shows on the tooltip."
+  status: proposed

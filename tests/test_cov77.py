@@ -462,3 +462,15 @@ def test_toll_of_agony_and_calloused_marrow_as_historic_overrides_count_at_their
     assert "up to 92 " in whole and "up to 58 " in none and "x0.500" in part
     cap = lambda b: int(b.split("up to ")[1].split()[0])  # noqa: E731
     assert cap(none) < cap(part) < cap(whole)
+
+
+def test_grand_tributes_pickup_range_counts_with_the_tribute_and_at_its_share():
+    from builder.search import remnant_walk
+
+    grand = "Remnants can be collected from 80% further away if you have at least 100 Tribute"
+    assert remnant_walk.pickup_percent([grand])[0] == 0.0  # (Tribute not read: as before)
+    assert remnant_walk.pickup_percent([grand], tribute=150.0)[0] == pytest.approx(80.0)
+    assert remnant_walk.pickup_percent([grand], tribute=50.0)[0] == 0.0
+    pct, used, _ = remnant_walk.pickup_percent([], tribute=150.0, overrides=[{"text": grand, "share": 0.25}])
+    assert pct == pytest.approx(20.0) and "x0.250" in used[0]
+    assert remnant_walk.pickup_percent([], tribute=150.0, overrides=[{"text": "Unrelated", "share": 1.0}])[0] == 0.0

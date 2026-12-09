@@ -32,6 +32,10 @@ class Build:
         return self._groups
 
     def call(self, name, **kw):
+        if name == "stats":  # (COV77: glory_stats reads PoB's Tribute and the Historic override lines)
+            return {"Tribute": 0}
+        if name == "sourceLines":
+            return {"lines": [], "overrides": []}
         assert name == "useRates"
         return {"rates": [{"index": 1, "speed": 4.0}]}
 

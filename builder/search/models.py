@@ -31471,20 +31471,26 @@ GLORY_BANNER_REFUND = re.compile(r"^when a banner expires, recover (\d+(?:\.\d+)
 GLORY_MARK = re.compile(r"generates (\d+(?:\.\d+)?)% of its maximum glory when your marks? activates?", re.I)
 
 
-def glory_lines(texts: list[str], stats: dict | None = None) -> dict:
+def glory_lines(texts: list[str], stats: dict | None = None, tribute: float | None = None,
+                overrides: list[dict] | None = None) -> dict:
     """The build's Glory lines (above), summed: inc / banner_inc (%), flat (Glory a second a skill), presence (Glory a
     second from the boss in your Presence), not_consume / retain / refund (chances and shares, 0-1), and unread texts.
-    `stats`: for "Glory per second during Life Flasks" (R10 MECHCB1, r10_mechc2.glory_during_life_flask)."""
+    `stats`: for "Glory per second during Life Flasks" (R10 MECHCB1, r10_mechc2.glory_during_life_flask).
+    (COV77) `tribute`: PoB's output Tribute, for Vainglorious' "... if you have at least 100 Tribute" (None: not read);
+    `overrides`: an expected-mode Timeless jewel's Historic override lines, each at its share (weighted_texts)."""
     from builder.search import r10_mechc2
     out = {"inc": 0.0, "banner_inc": 0.0, "flat": 0.0, "banner_flat": 0.0, "presence": 0.0, "not_consume": 0.0, "retain": 0.0, "refund": 0.0,
            "mark": 0.0, "unread": []}
-    for raw in texts:
+    for raw, weight in weighted_texts(texts, [o for o in overrides or () if GLORY_INC.match(str(o.get("text") or "").strip())]):
         t = raw.strip()
         if m := GLORY_INC.match(t):
             value = float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
             where = (m.group(3) or "").lower()
             if "tribute" in where:
-                out["unread"].append(f"'{t}' (Tribute isn't modelled)")
+                if tribute is not None and number(tribute) >= 100:  # (COV77: PoB's Tribute, the line's 100)
+                    out["inc"] += weight * value
+                else:
+                    out["unread"].append(f"'{t}' ({'Tribute not read' if tribute is None else f'{number(tribute):g} Tribute, under 100'})")
             elif "banner" in where:
                 out["banner_inc"] += value
             else:
@@ -31677,7 +31683,8 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
         if share < 1.0:
             share_how = f"the main skill used {share:.0%} of the fight (the rest pressing other skills); "
     events = glory_events(stats, main)
-    lines = glory_lines(list(texts if texts is not None else stats.get("_texts") or []), stats)
+    lines = glory_lines(list(texts if texts is not None else stats.get("_texts") or []), stats, stats.get("_tribute"),
+                        stats.get("_overrides"))  # (MECHCB1's stats; COV77: Vainglorious at PoB's Tribute, an override at its share)
     cooldowns = {s.name: s.cooldown / (s.cooldown_recovery or 1.0) for s in skills or [] if s.cooldown}
     power = power_of(stats, texts if texts is not None else None)
     plan, parts = {}, []

@@ -250,7 +250,13 @@ def test_glory_reads_its_cooldown_and_the_builds_glory_lines():
     assert banner_only["Ancestral Cry"][0] == pytest.approx(uses)
     _, how = models.glory_plan(["Ancestral Cry"], stats, None,
                                texts=["50% increased Glory generation if you have at least 100 Tribute"])
-    assert "Tribute isn't modelled" in how
+    assert "Tribute not read" in how  # (COV77: no Tribute in stats: not read; with it, counted at 100 or more)
+    tribute, _ = models.glory_plan(["Ancestral Cry"], {**stats, "_tribute": 120.0}, None,
+                                   texts=["50% increased Glory generation if you have at least 100 Tribute"])
+    assert tribute["Ancestral Cry"][0] == pytest.approx(more["Ancestral Cry"][0])
+    under, _ = models.glory_plan(["Ancestral Cry"], {**stats, "_tribute": 80.0}, None,
+                                 texts=["50% increased Glory generation if you have at least 100 Tribute"])
+    assert under["Ancestral Cry"][0] == pytest.approx(uses)
     flat, _ = models.glory_plan(["Ancestral Cry"], stats, None,
                                 texts=["Skills which require Glory generate 4 Glory every 2 seconds"])
     assert flat["Ancestral Cry"][0] == pytest.approx(1 / (held + 100 / (glory + 2)))

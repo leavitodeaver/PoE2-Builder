@@ -374,12 +374,16 @@
   status: retired  # COV8: PoB parses the Tribute lines itself (A14-1); the old "only two readers" note was wrong
 
 - id: grand-tribute
-  title: Grand Tribute, Remnants collected from further away (pickup range)
-  kind: pob_gap
+  title: Grand Tribute, Remnants collected from further away (pickup range), read by the Remnant walk at PoB's Tribute
+  kind: model
+  model: remnants
   match: '^Remnants can be collected from \d+% further away if you have at least \d+ Tribute$'
-  replace: []
-  confidence: verified_by_you
-  notes: "As no-effect-remnant-range: pickup range; the Remnant assumptions use creation rates."
+  confidence: MEDIUM-LOW
+  notes: >-
+    (COV77, 9 Dec 2026: was "no effect", from before MECHC64's Remnant walk, remnant_walk.pickup_percent, which reads
+    pickup-range lines into the collected share; it skipped this one, its Tribute condition unread.) Now counted when
+    PoB's output Tribute meets the threshold (assumptions.remnant_reach passes it), and on an expected-mode Undying Hate
+    at the override's 1/N share (bridge.sourceLines' overrides).
   sources: ["https://poe2db.tw/us/Grand_Tribute"]
   test_in_game: "Not needed for the calculated numbers."
   status: proposed

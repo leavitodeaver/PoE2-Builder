@@ -1738,7 +1738,7 @@ def plasma_move_parts(build, walk: float = 0.0) -> dict:
             "walk": walk, "preset": name, "presets": presets}
 
 
-def remnant_reach(texts: list[str], skills: list[dict], name: str, base: float) -> tuple[float, float, str]:
+def remnant_reach(texts: list[str], skills: list[dict], name: str, base: float, build=None) -> tuple[float, float, str]:
     """(pickup radius in m, reveal radius in m, how) for `name`'s Remnants: `base` x (1 + the build's pickup-range lines
     + the skill's supports' remnant_pickup_range_+%); the 5 m reveal range scaled the same (0.5.0: "applies modifiers to
     remnant pickup range to the range at which Flames of Chayula can be seen")."""
@@ -1746,7 +1746,9 @@ def remnant_reach(texts: list[str], skills: list[dict], name: str, base: float) 
 
     support = max((number((s.get("supportStats") or {}).get(remnant_walk.PICKUP_STAT)) for s in skills
                    if s.get("name") == name and not s.get("disabled")), default=0.0)
-    pct, used, skipped = remnant_walk.pickup_percent(texts, support)
+    tribute = number(build.call("stats", fields=["Tribute"]).get("Tribute")) if build is not None else None
+    overrides = build.call("sourceLines").get("overrides") if build is not None else None  # (COV77: Grand Tribute)
+    pct, used, skipped = remnant_walk.pickup_percent(texts, support, tribute, overrides)
     scale = max(1 + pct / 100, 0.0)
     how = (f"pickup radius {base * scale:.2f} m ({base:g} m base, MEDIUM: THE USER's measured pickups, R66-1"
            + (f" x{scale:.2f}: {pct:+g}% from " + "; ".join(used + ([f"its supports {support:+g}%"] if support else []))
@@ -1774,7 +1776,7 @@ def bloom_collected(build, skills: list[dict], texts: list[str]) -> tuple[float,
     chosen = getattr(build, "remnant_collection", None) or {}
     strategy = chosen.get("strategy", "moves")
     moves, roll, speed, moves_how = fight_moves(build, 0.0)
-    pickup, reveal, reach_how = remnant_reach(texts, skills, flasks_mod.WILDWOOD, remnant_walk.BASE_PICKUP)
+    pickup, reveal, reach_how = remnant_reach(texts, skills, flasks_mod.WILDWOOD, remnant_walk.BASE_PICKUP, build)
     share = collected_share(strategy, 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0], moves, roll, speed, pickup, reveal,
                             remnant_life(skills, flasks_mod.WILDWOOD))[0]
     return share, (f"{share:.0%} collected ({'a collection walk' if strategy == 'route' else 'on the fight own moves'}: "
@@ -16229,7 +16231,7 @@ class Assumptions:
                     else conditions_mod.MELEE_DISTANCE)
         stationary = bool(config.get("conditionStationary"))
         texts = [line["text"] for line in build.call("sourceLines")["lines"]]
-        reaches = [remnant_reach(texts, rows, n, remnant_walk.BASE_PICKUP) for n in names]
+        reaches = [remnant_reach(texts, rows, n, remnant_walk.BASE_PICKUP, build) for n in names]
         pickup, _, reach_how = max(reaches, key=lambda r: r[0])
         lives = [number((s.get("levelStats") or {}).get(BREACH_LIFE_STAT)) / 1000 for s in rows
                  if s.get("name") in names and not s.get("disabled")]
@@ -16299,7 +16301,7 @@ class Assumptions:
                                 supportStats=[remnant_walk.PICKUP_STAT, EXTRA_REMNANT_STAT])["skills"]
         moves, roll, speed, moves_how = fight_moves(build, number(getattr(self, "rolling_now", 0.0)))
         name = BREACH if BREACH in present else flasks_mod.WILDWOOD
-        pickup, reveal, reach_how = remnant_reach(texts, skills, name, remnant_walk.BASE_PICKUP)
+        pickup, reveal, reach_how = remnant_reach(texts, skills, name, remnant_walk.BASE_PICKUP, build)
         life = remnant_life(skills, name)
         flames, _ = breach_flame_rate(skills, additional_remnant_chance(texts)) if BREACH in present else (0.0, "")
         interval = 1 / flames if flames > 0 else 1 / REMNANT_SOURCES[flasks_mod.WILDWOOD][0]
@@ -17935,6 +17937,8 @@ class Assumptions:
         out = with_main_share(self.build, stats, main_skill)
         out = models.own_stun_cut(out, getattr(main_skill, "name", None))  # (MECHC76: MECH120's rule, OWN_STUN_CUT)
         out = {**out, **self._glory_feed(out, main_skill)}  # (MECHC56: every skill's Glory events, models.GLORY_ROWS)
+        out = {**out, "_tribute": number(self.build.call("stats", fields=["Tribute"]).get("Tribute")),  # (COV77)
+               "_overrides": self.build.call("sourceLines").get("overrides")}
         sustain = getattr(self.build, "ward_sustain", None) or {}
         paid = [(name, number(v[1]) * number(v[2])) for name, v in sustain.items()
                 if isinstance(v, tuple) and len(v) == 3 and name not in models.GLORY_FROM_WARD]

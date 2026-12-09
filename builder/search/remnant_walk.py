@@ -40,20 +40,30 @@ PICKUP_LINE = re.compile(r"^Remnants (?:can|must) be collected from (\d+(?:\.\d+
                          re.I)
 
 
-def pickup_percent(texts: list[str], support: float = 0.0) -> tuple[float, list[str], list[str]]:
+TRIBUTE_CONDITION = re.compile(r"^if you have at least (\d+) Tribute$", re.I)
+
+
+def pickup_percent(texts: list[str], support: float = 0.0, tribute: float | None = None,
+                   overrides: list[dict] | None = None) -> tuple[float, list[str], list[str]]:
     """(the summed increase in Remnant pickup range, lines counted, lines not counted): "Remnants can be collected from N%
-    further away" (+N) / "must be collected from N% closer" (-N), plus a support's `support`; conditional lines ("if you
-    have at least 100 Tribute") not counted (condition not read)."""
+    further away" (+N) / "must be collected from N% closer" (-N), plus a support's `support`. (COV77) Grand Tribute's
+    "... if you have at least 100 Tribute" counts when PoB's output Tribute (`tribute`) meets it; an expected-mode
+    Timeless jewel's Historic override line (`overrides`, bridge.sourceLines) at its share (models.weighted_texts);
+    any other condition not counted (not read)."""
     total, used, skipped = support, [], []
-    for text in texts:
+    rows = [(t, 1.0) for t in texts] + [(str(o.get("text") or ""), min(max(float(o.get("share") or 0.0), 0.0), 1.0))
+                                        for o in overrides or () if PICKUP_LINE.match(str(o.get("text") or "").strip())]
+    for text, weight in rows:
         m = PICKUP_LINE.match(text.strip())
-        if not m:
+        if not m or weight <= 0:
             continue
         if m.group(3):
-            skipped.append(text.strip())
-            continue
-        total += float(m.group(1)) * (1 if m.group(2).lower() == "further away" else -1)
-        used.append(text.strip())
+            need = TRIBUTE_CONDITION.match(m.group(3))
+            if not need or tribute is None or tribute < float(need.group(1)):
+                skipped.append(text.strip() + ("" if not need or tribute is None else f" ({tribute:g} Tribute)"))
+                continue
+        total += weight * float(m.group(1)) * (1 if m.group(2).lower() == "further away" else -1)
+        used.append(text.strip() + (f" x{weight:.3f} (a Timeless jewel's Historic override, its 1/N)" if weight < 1 else ""))
     return total, used, skipped
 
 

@@ -4589,6 +4589,10 @@ def test_glory_shares_never_count_a_glory_skill_faster_than_it_can_be_used(monke
             return [{"index": 1, "gems": [{"name": "Hammer of the Gods"}]}, {"index": 2, "gems": [{"name": "War Banner"}]}]
 
         def call(self, name, **kw):
+            if name == "stats":  # (COV77: glory_stats reads PoB's Tribute and the Historic override lines)
+                return {"Tribute": 0}
+            if name == "sourceLines":
+                return {"lines": [], "overrides": []}
             assert name == "useRates"
             return {"rates": [{"index": 1, "speed": 0.8}, {"index": 2, "speed": 0.0}]}
 
