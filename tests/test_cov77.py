@@ -441,7 +441,7 @@ def test_historic_override_lines_count_at_their_share_only_in_their_readers():
     assert whole.rates["LifePreventedRecoup"] == pytest.approx(20.0)
 
 
-def test_toll_of_agony_and_calloused_marrow_as_historic_overrides_count_at_their_share():
+def test_toll_of_agony_and_calloused_marrow_as_historic_overrides_count_at_their_share(monkeypatch):
     from builder.search import boss_hits, bosses
 
     stats = {"_boss": "Arbiter of Ash", "Speed": 2.0, "HitChance": 90.0, "EvadeChance": 0.0,
@@ -453,6 +453,9 @@ def test_toll_of_agony_and_calloused_marrow_as_historic_overrides_count_at_their
     dps, notes = models.thorns_model(hit, [], stats, None, overrides=[{"text": toll, "share": 0.2}])
     assert dps == pytest.approx(100 * landed * (low + 0.2 * 0.25 * (1 - high))) and "x0.200" in notes[0]["basis"]
     assert models.thorns_model(hit, [], stats, None)[0] == pytest.approx(100 * landed * low)  # (no override: none)
+    # (TRAIN 172: 1.0 removes Volatility and its sources, line 555 (volatility_model's 1.0 branch); the override share
+    # is checked under the 0.5 rules, where the cycle still runs)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     marrow = "40% reduced Damage taken from Volatility if you have at least 100 Tribute"
     crits = {"Speed": 10.0, "HitChance": 100.0, "CritChance": 50.0, "Life": 5001.0, "Armour": 10000.0,
              "PhysicalDamageReductionMax": 90.0, "Tribute": 120.0}
