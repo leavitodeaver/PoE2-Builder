@@ -48788,6 +48788,50 @@ def pillar_explosions(made: float, seconds: float, limit: float, boss_hazard: fl
             + yours * (1 - self_less * early), standing, boss_breaks, early)
 
 
+# 1.0 (R10 MECHBB1; 1.0.0 line 1042, an OVERCOUNT before): "Grim Pillars: Eruption now deals 74 to 111 Cold damage at
+# level 20 (previously 99 to 149 at level 20), and the Explosion now deals 128 to 191 Cold damage at level 20
+# (previously 159 to 239 at level 20). Now has a Cast Time of 1.00 second (previously 0.70 seconds), and now creates 5
+# Grim Pillars at all levels (previously 8)." While PoB's gem data is 0.5's (grim_pillars_number_of_pillars_to_create
+# reads 8 or more: 8 plus quality's +0.1 each; 1.0's 5 is below it) the notes' numbers go in, each ONE named constant:
+# 5 spears (grim_pillars_made: the reading's quality extra kept, UNVERIFIED whether 1.0's quality still adds spears),
+# the scored set's base damage (level 20's ratio, GRIM_PILLARS_DAMAGE_1_0) and the 1 s cast (x0.7 Speed) as MOREs on
+# the skill (grim_pillars_1_0_mods). Once PoB's data reads under 8, none applies (no double cut).
+GRIM_PILLARS_MADE_1_0 = 5.0
+GRIM_PILLARS_DAMAGE_1_0 = {"Pillars": (74 + 111) / (99 + 149), "Explosion": (128 + 191) / (159 + 239)}
+GRIM_PILLARS_CAST_1_0, GRIM_PILLARS_CAST_05 = 1.0, 0.7
+
+
+def grim_pillars_data_05(made: float) -> bool:
+    """Whether the spears-a-cast PoB read (`made`; 0: none read) is 0.5's data while 1.0 rules are on."""
+    return rules10.on() and (number(made) <= 0 or number(made) >= GRIM_PILLARS_MADE - 1e-9)
+
+
+def grim_pillars_made(made: float) -> float:
+    """Spears a cast from the gem's grim_pillars_number_of_pillars_to_create (`made`, 0: not read): GRIM_PILLARS_MADE
+    when unread; 1.0 over 0.5 data: 5 plus the reading's extra over 8 (quality's)."""
+    made = number(made)
+    if grim_pillars_data_05(made):
+        return GRIM_PILLARS_MADE_1_0 + max(made - GRIM_PILLARS_MADE, 0.0)
+    return made or GRIM_PILLARS_MADE
+
+
+def grim_pillars_1_0_mods(name: str, scored: str | None, made: float, group: int | None = None
+                          ) -> tuple[list[dict], list[dict]]:
+    """1.0's base damage (the `scored` set's ratio) and cast time on a Grim Pillars copy whose data is 0.5's (comment
+    above); `group` its socket group (each copy its own set's ratio)."""
+    if name != GRIM_PILLARS or not grim_pillars_data_05(made) or scored not in GRIM_PILLARS_DAMAGE_1_0:
+        return [], []
+    damage, speed = GRIM_PILLARS_DAMAGE_1_0[scored], GRIM_PILLARS_CAST_05 / GRIM_PILLARS_CAST_1_0
+    mods = in_group([raw_mod("Damage", "MORE", 100 * (damage - 1), name, tag="GrimPillars10"),
+                     raw_mod("Speed", "MORE", 100 * (speed - 1), name, tag="GrimPillars10")], group, {name})
+    return mods, [{
+        "label": f"{name}: 1.0's lower damage and slower cast*", "value": f"x{damage:.3f} damage, x{speed:.2f} casts",
+        "confidence": "HIGH",
+        "basis": (f"1.0.0 line 1042: the {scored} set's base damage x{damage:.3f} at gem level 20 (Eruption 74-111, was "
+                  "99-149; Explosion 128-191, was 159-239), a 1 s cast (was 0.7 s), 5 spears a cast (was 8); PoB's gem "
+                  "data is still 0.5's, so the notes' numbers apply")}]
+
+
 def grim_pillars_model(main: Skill | None, scored: str | None, sets: list[dict], speed: float, boss: str | None,
                        slow: float, player: float | None, radius: float, area_mod: float, breakers: float,
                        breakers_how: str, limit: float, seconds: float, made: float = GRIM_PILLARS_MADE,

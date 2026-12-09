@@ -332,3 +332,26 @@ def test_954_05_keeps_the_overlap_row(rules05):
 
     eq = Skill(models.EARTHQUAKE, 1, attack=True)
     assert "can't overlap" in models.earthquake_limit_model(eq, models.EARTHQUAKE_SET, 3.0, 6.0, 4.0, None)[1][0]["basis"]
+
+# ---- 1.0.0 line 1042: Grim Pillars' 5 spears, slower cast and lower damage over PoB's 0.5 gem data ----
+
+def test_1042_the_notes_numbers_over_05_data(rules10):
+    assert models.grim_pillars_made(8.0) == 5.0 and models.grim_pillars_made(0.0) == 5.0
+    assert models.grim_pillars_made(10.0) == 7.0  # (quality's +2 kept, UNVERIFIED)
+    mods, notes = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Explosion", 8.0, 3)
+    assert {m["name"]: round(m["value"], 2) for m in mods} == {"Damage": round(100 * (319 / 398 - 1), 2),
+                                                             "Speed": round(100 * (0.7 - 1), 2)}
+    assert all(m["group"] == 3 for m in mods) and "1042" in notes[0]["basis"]
+    pillars = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Pillars", 8.0)[0]
+    assert pillars[0]["value"] == pytest.approx(100 * (185 / 248 - 1), abs=1e-3)
+
+
+def test_1042_no_double_cut_once_the_data_is_10s(rules10):
+    assert models.grim_pillars_made(5.0) == 5.0 and models.grim_pillars_made(6.0) == 6.0
+    assert models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Explosion", 5.0) == ([], [])
+
+
+def test_1042_the_05_path(rules05):
+    assert models.grim_pillars_made(8.0) == 8.0 and models.grim_pillars_made(0.0) == 8.0
+    assert models.grim_pillars_1_0_mods(models.GRIM_PILLARS, "Explosion", 8.0) == ([], [])
+

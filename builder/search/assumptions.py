@@ -19131,8 +19131,8 @@ class Assumptions:
                                       supportStats=list(conditions_mod.NOVA_TARGET_STATS))["skills"]
                 if x["name"] == models.GRIM_PILLARS and not x.get("disabled")]
         got = next((x for x in rows if x.get("group") == group["index"]), rows[0] if rows else {})
-        made = (number((got.get("levelStats") or {}).get("grim_pillars_number_of_pillars_to_create"))
-                or models.GRIM_PILLARS_MADE)
+        read = number((got.get("levelStats") or {}).get("grim_pillars_number_of_pillars_to_create"))
+        made = models.grim_pillars_made(read)  # (R10 MECHBB1: 1.0's 5 over 0.5 data, line 1042)
         # (where the Nova lands, as conditions.nova_reach reads it: a totem, trap, mine or minion uses it at the boss,
         # or a support casts it at the target; else round you)
         from builder.search.context import skill_types_of
@@ -19143,10 +19143,13 @@ class Assumptions:
         # (MECHB91, AUDIT52 A52-4) the Freeze consumers out of the breakers: each shatters every spear its area reaches
         shatter, shatter_radius = self.freeze_shatter(group["index"], main.name)
         breaks = max(breaks - shatter, 0.0)
-        return models.grim_pillars_model(main, main.stat_set, sets, number(stats.get("Speed")), name, slow, player,
-                                         bosses.hit_radius(stats)[0], number(stats.get("AreaOfEffectMod")) or 1.0,
-                                         breaks, breaks_how, limit or 20.0, seconds or 10.0, made, forbidden, at_boss,
-                                         shatter, shatter_radius, bool(got.get("byTotem")))
+        gp_mods, gp_notes = models.grim_pillars_model(
+            main, main.stat_set, sets, number(stats.get("Speed")), name, slow, player, bosses.hit_radius(stats)[0],
+            number(stats.get("AreaOfEffectMod")) or 1.0, breaks, breaks_how, limit or 20.0, seconds or 10.0, made,
+            forbidden, at_boss, shatter, shatter_radius, bool(got.get("byTotem")))
+        # (R10 MECHBB1, line 1042: 1.0's damage and cast over 0.5 data, the main's own group)
+        gp10_mods, gp10_notes = models.grim_pillars_1_0_mods(main.name, main.stat_set, read, group["index"])
+        return gp_mods + gp10_mods, gp_notes + gp10_notes
 
     def side_grim_pillars(self, main_group: dict | None, stats: dict, forbidden: set[str]
                           ) -> tuple[list[dict], list[dict]]:
@@ -19183,15 +19186,21 @@ class Assumptions:
                    "a support casts it at the target" if any(number(gp_support.get(s))
                                                              for s in conditions_mod.NOVA_TARGET_STATS) else "")
             copies.append({"group": gp_index, "scored": gp_row.get("statSet"),
-                           "made": number((gp_row.get("levelStats") or {}).get(
-                               "grim_pillars_number_of_pillars_to_create")) or models.GRIM_PILLARS_MADE,
+                           "made": models.grim_pillars_made((gp_row.get("levelStats") or {}).get(
+                               "grim_pillars_number_of_pillars_to_create")),  # (R10 MECHBB1: 1.0's 5, line 1042)
+                           "read": number((gp_row.get("levelStats") or {}).get("grim_pillars_number_of_pillars_to_create")),
                            "field": number(pillars.get("AreaOfEffectRadius")) / 10,
                            "erupt": number(pillars.get("AreaOfEffectRadiusSecondary")) / 10,
                            "at_boss": bool(why), "where": why})
         config = build.call("getConfig") or {}
         config = config.get("input", config) if isinstance(config, dict) else {}
-        return models.side_grim_pillars_model(copies, number(config.get("enemyDistance")) / 10 or None,
-                                              bosses.hit_radius(stats)[0], forbidden)
+        side_mods, side_notes = models.side_grim_pillars_model(copies, number(config.get("enemyDistance")) / 10 or None,
+                                                               bosses.hit_radius(stats)[0], forbidden)
+        for copy in copies:  # (R10 MECHBB1, line 1042: 1.0's damage and cast over 0.5 data, each copy's own set)
+            copy_mods, copy_notes = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, copy["scored"], copy["read"],
+                                                                 copy["group"])
+            side_mods, side_notes = side_mods + copy_mods, side_notes + copy_notes
+        return side_mods, side_notes
 
     def freeze_shatter(self, main_index: int, main_skill: str) -> tuple[float, float | None]:
         """(MECHB91, AUDIT52 A52-4) (the build's Freeze consumer uses a second, as locus_breaks counts them; the smallest
