@@ -49,11 +49,15 @@ def test_an_unpressed_side_skill_with_no_rate_source_counts_nothing_and_a_chosen
     assert more == 24.0
 
 
-def test_a_triggered_skill_keeps_its_trigger_rate():
+def test_a_triggered_skill_is_not_used():
+    # (MECHD25) "Triggering a Skill does not count as using it" (KeywordPopups Trigger): was 24.0 at its trigger rate
     main = Skill("Spark", 1, spell=True, support_stats=RT)
     nova = Skill("Ice Nova", 2, spell=True, triggered=True)
     rows = {2: {"index": 2, "name": "Ice Nova", "speed": 0.25, "_press": None}}
-    assert _rt([main, nova], rows, main)[0] == 24.0
+    assert _rt([main, nova], rows, main)[0] == 12.0
+    assert models.tempest_use_rate(nova, [main, nova], {}, main, rows)[0] == 0.0
+    flagged = Skill("Ice Nova", 2, spell=True)  # (a group the bridge marks triggered)
+    assert models.tempest_use_rate(flagged, [main, flagged], {}, main, {2: {**rows[2], "triggered": True}})[0] == 0.0
 
 
 def test_skill_rate_reads_an_unpressed_side_group_from_the_builds_presses():

@@ -4955,7 +4955,7 @@ def share_words() -> str:
     """(MECHB103) how the share's cap reads in a note (MECHB105: the fill limit's words on its own switch)."""
     cap = ("capped at its Power (1.0.0 line 867: 'the percentage is capped at 100%')" if rules10.on()
            else "uncapped: no source states a cap (RESEARCH90 R90-1, MEDIUM-LOW)" if META_ENERGY_UNCAPPED
-           else "capped at its Power: UNVERIFIED")
+           else "capped at its Power: the row reading, no source states a cap (RESEARCH90 R90-1)")
     return cap + ("; one hit triggers at most once, the Energy past the gem's maximum lost (HIGH)"
                   if META_ENERGY_FILL_LIMIT else "")
 
@@ -5321,7 +5321,8 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         # Hit with Skills, modified by the percentage of the enemy's Ailment Threshold the Critical Hit will deal": no cap
         # stated (checked: that line, ActiveSkills cast_on_critical_strike, the patch notes' Cast on Crit / Energy +
         # Ailment Threshold lines: 0.1.0d's "now also cares about the Damage of the hit" only). Whether a hit past the
-        # threshold gives more than its Power is UNVERIFIED: the lower (capped at 1) was the headline; since MECHB103 (R90-1) uncapped is, capped the row
+        # threshold gives more than its Power: the lower (capped at 1) was the headline; since MECHB103 (R90-1) uncapped is, capped the row
+        # (checked: RESEARCH90 R90-1: the five 'modified by the percentage' clauses, all 52 Energy stat ids, KeywordPopups Energy / Power / Ailment Threshold, every Energy / Ailment Threshold / Cast on Crit / Spell on Hit patch note, poe2db Cast_on_Critical: none states a cap; which way the game rounds past 100% is in no data, so uncapped is the MEDIUM-LOW headline and capped the row; MECHD25)
         uncapped = crit_hit / threshold if threshold > 0 else 1.0
         if rules10.on():  # (1.0: capped at 100%, line 867; no uncapped row)
             row = ""
@@ -5329,7 +5330,7 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
             row = (f"; row, capped at its Power (the old reading): {crits * power * min(1.0, uncapped):.2f} Energy a "
                    f"second" if uncapped > 1.0 + 1e-9 else "")
         else:
-            row = (f"; row, uncapped (the text states no cap; pobr's reading, UNVERIFIED): {crits * power * uncapped:.2f} "
+            row = (f"; row, uncapped (the text states no cap; pobr's reading; RESEARCH90 R90-1's headline): {crits * power * uncapped:.2f} "
                    f"Energy a second (x{uncapped:.2f})" if uncapped > 1.0 + 1e-9 else "")
         return crits * per, (f"{main} crits {crits:.2f} times per second (one hit per use) for {per:.2f} Energy each (Power {power / k if k > 0 else 0:g}"
                              f" × {share:.0%}: a {crit_hit:,.0f} critical hit against the boss's {threshold:,.0f} "
@@ -6166,7 +6167,7 @@ def feeder_fits(kind: str, melee_attack: bool, spell: bool, hitter: bool) -> boo
 # cast_lightning_spell_on_hit_gain_X_centienergy_per_monster_power_on_hit and cast_fire_spell_on_hit_..., game 26650308;
 # the same words in 26476662): energy_gain counted every melee hit at its full Power, an OVERCOUNT wherever a hit deals
 # less than the boss's Ailment Threshold. Now as Cast on Critical's: each hit's damage over the threshold, capped at 1
-# (UNVERIFIED cap, the crit reading's; MECHB103: uncapped since R90-1, META_ENERGY_UNCAPPED), non-crit and crit hits each at their own average. POE2_MELEE_HIT_THRESHOLD=0: old.
+# (the crit reading's cap question; MECHB103: uncapped since R90-1, META_ENERGY_UNCAPPED; (checked: RESEARCH90 R90-1: the five 'modified by the percentage' clauses, all 52 Energy stat ids, KeywordPopups Energy / Power / Ailment Threshold, every Energy / Ailment Threshold / Cast on Crit / Spell on Hit patch note, poe2db Cast_on_Critical: none states a cap; which way the game rounds past 100% is in no data, so uncapped is the MEDIUM-LOW headline and capped the row; MECHD25)), non-crit and crit hits each at their own average. POE2_MELEE_HIT_THRESHOLD=0: old.
 MELEE_HIT_THRESHOLD = os.environ.get("POE2_MELEE_HIT_THRESHOLD", "1") != "0"
 
 
@@ -10998,11 +10999,11 @@ def trickster_side(skills: list[Skill], stats: dict, main: Skill | None, groups:
 # applied by Curse-on-Hit lines is not USED each time it applies"; an OVERCOUNT before) A side skill with no press share
 # was read at PoB's Speed, i.e. used nonstop: on 341f0687f9 a hand-cast Elemental Weakness at 3.21 uses/s and the
 # Persistent Elemental Conflux at 2.25/s, so Fire / Cold / Lightning all counted 100% of the time from them alone. Now
-# (tempest_use_rate) uses come from the build's own presses: the main skill at PoB's Speed; a triggered skill at PoB's
-# trigger rate (as before, MEDIUM); a curse in a Blasphemy group and a Persistent skill (Heralds, Purities, Elemental
+# (tempest_use_rate) uses come from the build's own presses: the main skill at PoB's Speed; a triggered skill none
+# (MECHD25: KeywordPopups Trigger, 'Triggering a Skill does not count as using it'; was PoB's trigger rate); a curse in a Blasphemy group and a Persistent skill (Heralds, Purities, Elemental
 # Conflux, Siphon Elements, Archmage, ...: the game's Persistent skill type) are used ONCE, when activated, and not again
 # in the fight (0 past the first 4 s; RESEARCH77's reading for the aura, UNVERIFIED in game; a Persistent skill's own
-# triggered effects, a Herald's explosion, not counted as its uses: UNVERIFIED, the lower reading); a pressed Full DPS
+# triggered effects, a Herald's explosion, not counted as its uses: checked, KeywordPopups Trigger and Persistent); a pressed Full DPS
 # group at its press share (as before); any other side skill at conditions.skill_use_rate (its cooldown, else once per
 # its duration (a hand-cast curse: recast to keep it up, curse_uses' play), else the search's chosen presses, else 0,
 # labelled), the reader Retreat and Tailwind use; a curse while "Curses you inflict have infinite Duration" holds: cast
@@ -11047,6 +11048,11 @@ def tempest_use_rate(skill: Skill, skills: list[Skill], stats: dict, main: Skill
                      forever: bool = False) -> tuple[float, str]:
     """(GEM57, R77-1) (uses a second, how) of a skill for Rising Tempest's "used Recently", from the build's own presses
     (the comment above RISING_TEMPEST_STAT)."""
+    if skill.triggered or (groups.get(skill.group) or {}).get("triggered"):
+        # (MECHD25, an OVERCOUNT before: a triggered skill counted at PoB's trigger rate) "Triggering a Skill does not
+        # count as using it" (checked: KeywordPopups Trigger, the game's definition; AUDIT17 A17-x rated it HIGH, and
+        # MECHC83's Event Horizon and the different-skills count already apply it): 0; PoB's rate is the note's row
+        return 0.0, "triggered: 'Triggering a Skill does not count as using it' (KeywordPopups Trigger)"
     if main is not None and skill.group is not None and skill.group == main.group:
         return _skill_rate(skill, stats, main, groups)
     own = _skill_types().get(skill.name, frozenset())
@@ -11054,7 +11060,8 @@ def tempest_use_rate(skill: Skill, skills: list[Skill], stats: dict, main: Skill
     if "AppliesCurse" in own and any("IsBlasphemy" in _skill_types().get(k.name, ()) for k in mates):
         return 0.0, "an Aura (Blasphemy): used once, when activated (R77-1, UNVERIFIED in game)"
     if "Persistent" in own:
-        return 0.0, "a Persistent skill: used once, when activated (UNVERIFIED in game)"
+        # (checked: KeywordPopups Persistent: "toggled in the Skills Panel instead of being used normally"; MECHD25)
+        return 0.0, "a Persistent skill: toggled on, not used normally (KeywordPopups Persistent)"
     if "AppliesCurse" in own and forever and not skill.triggered:
         return 0.0, "cast once: 'Curses you inflict have infinite Duration'"
     return _skill_rate(skill, stats, main, groups)  # (main / trigger / press share / skill_use_rate)
