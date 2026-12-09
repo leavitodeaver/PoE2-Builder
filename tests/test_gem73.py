@@ -26,7 +26,8 @@ def test_gas_grenade_plain_part_is_the_impact_not_the_clouds_fake_hit():
     assert models.poison_pool_label(name) == "Gas Grenade's cloud"
 
 
-def test_gas_grenade_cloud_poison_applications_and_time_share():
+def test_gas_grenade_cloud_poison_applications_and_time_share(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 GEM77: 0.5's limit-based cap; 1.0's Necrotic cap: test_gem77)
     # three applications a cloud at a raised limit of 3: x3; half the fight used: x0.5
     cloud = dict(CLOUD, PoisonStacksMax=3, PoisonStackPotential=1 / 3)
     mods, _ = models.detonated_set_model(GAS, "Impact", sets(cloud), 0.4, 0.0, "", share=0.0, cloud=(3.0, 0.5))

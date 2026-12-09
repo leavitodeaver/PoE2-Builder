@@ -18321,10 +18321,23 @@ class Assumptions:
         born, born_how = self.cloud_born(main_index, skill, fuse, det_rate) if stay is not None else (1.0, "")
         share, poisons, fixed_n = share * born, poisons * born, fixed_n * born  # (GEM76: the fuse before the cloud)
         born_note = f"; {born_how}: x{born:.3f}" if born_how else ""
+        from builder import rules10  # (R10 GEM77: 1.0's Necrotic cloud Poison, models.NECROTIC_CLOUD_CAP_10's note)
+
+        if rules10.on():
+            gem77_inside = (life * (stay[1] if stay is not None else 1.0) if persists else
+                            alive * (stay[0] if stay is not None else 1.0))
+            gem77_old = poisons
+            poisons = models.necrotic_cloud_poisons(gem77_inside, poison_seconds, born)
+            born_note += (f"; 1.0 (1.0.0 lines 548-549): one Necrotic Poison held while the boss is inside, "
+                          f"{gem77_inside:.2f} s a cloud = {poisons:.2f} of PoB's {poison_seconds or models.GAS_POISON_EVERY:.1f} "
+                          f"s Poisons (0.5's re-applications: {gem77_old:.2f}); at most one cloud Poison at a time, "
+                          f"outside the Poison limit; the Poison ending when the boss leaves (the lower reading, UNVERIFIED; "
+                          f"running its duration after: +{born:.2f} a cloud)")
         step_row = (f"; re-Poisoned every {step:.2f} s (when its last Poison, {poison_seconds:.2f} s, ends: the lower "
                     f"reading, AUDIT41 A41-14), so {poisons:.2f} Poisons a cloud; every {models.GAS_POISON_STEP:g} s "
                     f"whatever the Poison duration: {fixed_n:.2f} (UNVERIFIED: R67-1's clip had the base 2.0 s, its "
-                    f"section 5's second clip settles it; not counted)" if step > models.GAS_POISON_STEP + 1e-9 else "")
+                    f"section 5's second clip settles it; not counted)" if step > models.GAS_POISON_STEP + 1e-9
+                    and not rules10.on() else "")  # (R10 GEM77: no re-applications in 1.0)
         others_n = len([o for o in others.get("Ignite") or () if o])
         source = ("the explosions' own Ignites" if own and scored == "Explosion" else
                   f"the {scored}'s own Ignites" if own else "no own Ignite read")
@@ -18338,6 +18351,7 @@ class Assumptions:
                          + (f"; the boss inside the cloud {stay[1]:.0%} of its life ({stay[3]}; standing still: "
                             f"{models.cloud_applications(life, step=step):.2f} Poisons a cloud)" if stay is not None
                             else "") + born_note + step_row), (
+                poisons if rules10.on() else  # (R10 GEM77: the Necrotic Poison's worth, above)
                 models.cloud_applications(life, leave=stay[4] if stay is not None else 0.0, step=step) * born)
         return share, (f"the boss Ignited {up:.1%} of the fight ({others_n} other Ignite source(s); {source}; "
                        f"{duration:.1f} s each), so at some moment of a cloud's {life:.1f} s {within:.1%}; "

@@ -16237,14 +16237,42 @@ GAS_POISON_EVERY = 2.0
 # min(stacks x applications, limit) / min(stacks, limit), PoB's stacks = PoisonStackPotential x PoisonStacksMax of the
 # Poison Cloud set (bridge setRates); without those fields (a stand-in), the applications as before.
 def cloud_poison_scale(cloud_set: dict, poisons: float) -> float:
-    """The factor on PoB's Poison Cloud PoisonDPS for `poisons` applications a cloud (see the note above)."""
+    """The factor on PoB's Poison Cloud PoisonDPS for `poisons` applications a cloud (see the note above). (R10 GEM77)
+    Under the 1.0 rules `poisons` is the cloud's Necrotic Poison in Poisons' worth (necrotic_cloud_poisons) and the cap
+    is one cloud Poison at a time, outside the Poison limit (NECROTIC_CLOUD_CAP_10's note)."""
+    from builder import rules10
+
     limit = number(cloud_set.get("PoisonStacksMax"))
     potential = number(cloud_set.get("PoisonStackPotential"))
     poisons = max(poisons, 0.0)
     if limit <= 0 or potential <= 0:
         return poisons
     stacks = potential * limit
-    return min(stacks * poisons, limit) / min(stacks, limit)
+    cap = NECROTIC_CLOUD_CAP_10 if rules10.on() else limit
+    return min(stacks * poisons, cap) / min(stacks, limit)
+
+
+# (R10 GEM77) Gas Clouds in PoE2 1.0, 1.0.0 lines 548-549 (and 890, Gas Arrow): "Introduced Necrotic Poison, a special
+# kind of Poison that does not count towards the maximum number of Poisons that can simultaneously affect a target (and
+# otherwise behaves the same as regular Poison)." / "Gas Clouds now always inflict a single Necrotic Poison that remains
+# on the target for as long as they're in the cloud. They no longer repeatedly inflict new poisons while targets stay in
+# the cloud. A target cannot be affected by multiple poisons from Gas Clouds at once." So under rules10.on() a cloud's
+# Poison on the boss is ONE Poison held for the time the boss is inside it (no re-applications: R67-1's 2.02 s step is
+# 0.5's), worth inside / D of PoB's one-a-use Poisons (D: PoB's PoisonDuration of the cloud set, the basis of its
+# PoisonDPS; GAS_POISON_EVERY where PoB gives none), and the clouds together hold at most ONE Poison on the boss whatever
+# the build's Poison limit (cloud_poison_scale's cap), beside its other Poisons (Necrotic: outside the limit; PoB scores
+# the cloud set alone, so nothing else to take off). An exploded or expired cloud ends its Poison (the lower reading:
+# whether the Necrotic Poison runs its duration after the boss leaves is UNVERIFIED; "for as long as they're in the
+# cloud" read as ending then; the upper row adds D). The magnitude is PoB's per-Poison one (the cloud's fake hit).
+NECROTIC_CLOUD_CAP_10 = 1.0
+
+
+def necrotic_cloud_poisons(inside: float, poison_seconds: float, born: float = 1.0) -> float:
+    """(R10 GEM77) A cloud's Necrotic Poison in PoB's one-a-use Poisons' worth: `inside` seconds the boss spends inside it
+    (its life on the boss x the share inside) / D (PoB's PoisonDuration of the cloud set; GAS_POISON_EVERY if none), x
+    `born` (the fuse's share, GEM76)."""
+    d = number(poison_seconds) or GAS_POISON_EVERY
+    return max(number(inside), 0.0) / d * max(number(born), 0.0)
 
 
 # The boss walks out of a cloud left where it stood (GEM47; MECHD9's survey, MECH-D's scratch/mechd9/survey.md: "Gas

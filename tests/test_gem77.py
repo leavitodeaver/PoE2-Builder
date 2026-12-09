@@ -218,3 +218,19 @@ def test_chain_penalty_is_off_the_first_hit_in_1_0(monkeypatch):
     assert assumptions.chain_first_hit_10(_ChainBuild(groups[1:], rows[1:])) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert assumptions.chain_first_hit_10(_ChainBuild(groups, rows)) == ([], [])
+
+
+def test_gas_clouds_hold_one_necrotic_poison_in_1_0(monkeypatch):
+    """1.0.0 lines 548-549: a Gas Cloud keeps ONE Necrotic Poison on the boss while he is inside (no re-applications),
+    clouds hold at most one Poison at a time, and Necrotic Poison sits outside the Poison limit: its worth is the time
+    inside / PoB's Poison duration, capped at one Poison whatever the limit."""
+    from builder.search import models
+
+    assert models.necrotic_cloud_poisons(3.0, 2.0) == pytest.approx(1.5)
+    assert models.necrotic_cloud_poisons(3.0, 0.0, born=0.5) == pytest.approx(0.75)  # (D falls back to 2 s)
+    cloud = {"PoisonStacksMax": 3, "PoisonStackPotential": 0.5}  # (PoB: 1.5 stacks of a limit of 3)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.cloud_poison_scale(cloud, 2.0) == pytest.approx(1.0 / 1.5)  # (one cloud Poison at a time)
+    assert models.cloud_poison_scale(cloud, 0.5) == pytest.approx(0.75 / 1.5)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.cloud_poison_scale(cloud, 2.0) == pytest.approx(3.0 / 1.5)  # (0.5: up to the limit of 3)
