@@ -6938,7 +6938,8 @@ def test_a_side_orb_fires_cast_bolts_only_while_you_stand_in_its_radius():
     assert "casts/s near the Orb (a play strategy" in half[2]["basis"]  # (play_guide.ORB_NEAR_WORDS finds the row)
 
 
-def test_group_exception_model_spark_and_freezing_shards():
+def test_group_exception_model_spark_and_freezing_shards(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     # (MECHB45, R35-15) Spark: one cast's sparks hit a boss once per 0.66 s of their life, at most one per spark
     # (MECHB49, RESEARCH38 R38-13: one hit a cast on a lone boss, PoB's own; rows the wall's 2 and the cap)
     mods, notes = models.group_exception_model(SPARK, {"ProjectileCount": 9, "Duration": 2.0})

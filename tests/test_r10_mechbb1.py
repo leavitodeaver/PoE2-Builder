@@ -282,3 +282,12 @@ def test_935_the_05_path(rules05):
     assert models.eye_first_more(_eye()) == 900.0 and models.eye_shard_rate(_eye(), 30.0) == 30.0
     assert models.eye_of_winter_1_0_mods(_eye(900.0)) == ([], [])
 
+# ---- 1.0.0 line 945: Spark's re-hit interval 0.66 -> 1 s (rows only; the headline is one hit a cast) ----
+
+def test_945_spark_rehit(rules10):
+    assert models.spark_rehit() == 1.0
+
+
+def test_945_spark_rehit_05(rules05):
+    assert models.spark_rehit() == 0.66
+

@@ -18349,9 +18349,9 @@ def empowered_sparks_model(gains: float, gains_how: str, attacks: float, spark: 
     hits, low, cap, hits_how = 1.0, 1.0, 1.0, "one hit a trigger (PoB's; its projectiles not read)"
     if number(sparks) > 0:
         span = number(life) or SPARK_LIFE
-        low = min(number(sparks), max(1, math.floor(span / SPARK_REHIT + 1e-9)))
-        cap = min(number(sparks), max(1, math.ceil(span / SPARK_REHIT - 1e-9)))
-        hits_how = (f"1 hit a trigger: its {number(sparks):g} sparks share a {SPARK_REHIT:g} s limit on one target, and at "
+        low = min(number(sparks), max(1, math.floor(span / spark_rehit() + 1e-9)))
+        cap = min(number(sparks), max(1, math.ceil(span / spark_rehit() - 1e-9)))
+        hits_how = (f"1 hit a trigger: its {number(sparks):g} sparks share a {spark_rehit():g} s limit on one target, and at "
                     "point blank all have passed the boss within ~0.3 s (RESEARCH38 R38-13, MEDIUM-LOW; as the main-skill "
                     "Spark)")
     spark = spark * hits
@@ -40005,6 +40005,16 @@ SPARK_HEADLINE_HITS, SPARK_WALL_HITS = 1.0, 2.0
 GROUP_EXCEPTION_ENTRY = "model-mechb45-projectile-group-exceptions"
 SPARK, FREEZING_SHARDS = "Spark", "Freezing Shards"
 SPARK_REHIT, SPARK_LIFE = 0.66, 2.0  # spark_min_time_between_target_clearing_ms 660; base_skill_effect_duration 2000
+# 1.0 (R10 MECHBB1; 1.0.0 line 945, "Spark: Projectiles fired at the same time can Hit the same target no more than once
+# every 1 second (previously 0.66 seconds)"): the headline (one hit a cast, R38-13) doesn't move; the rows' cap
+# min(sparks, floor(life / interval)) falls (3 -> 2 at the base 2 s; checked: every SPARK_REHIT reader,
+# group_exception_model and empowered_sparks_model, reads only rows / words from it).
+SPARK_REHIT_1_0 = 1.0
+
+
+def spark_rehit() -> float:
+    """Seconds between one Spark cast's hits on a target: 0.66 (0.5), 1.0 (1.0, line 945)."""
+    return SPARK_REHIT_1_0 if rules10.on() else SPARK_REHIT
 FREEZING_SHARDS_BASE = 5.0  # FreezingShardsPlayer base_number_of_projectiles
 FREEZING_SHARDS_SHARE = 0.4  # (MECHB46, RESEARCH36 R36-5: the lower report, "the majority ... fly off": 2 of 5; LOW, a flat game-decided share)
 
@@ -40018,17 +40028,17 @@ def group_exception_model(main: Skill | None, stats: dict,
     if main.name == SPARK:
         sparks = max(count, 1.0)
         life = number(stats.get("Duration")) or SPARK_LIFE
-        windows = max(1, math.floor(life / SPARK_REHIT + 1e-9))
-        upper = max(1, math.ceil(life / SPARK_REHIT - 1e-9))
+        windows = max(1, math.floor(life / spark_rehit() + 1e-9))
+        upper = max(1, math.ceil(life / spark_rehit() - 1e-9))
         cap, high = min(sparks, windows), min(sparks, upper)
         hits = min(SPARK_HEADLINE_HITS, cap)
         label = "Spark: one hit a cast on a lone boss*"
         basis = (f"{sparks:g} sparks a cast living {life:.2f} s (PoB's Duration). The cast's hit list clears every "
-                 f"{SPARK_REHIT:g} s (spark_min_time_between_target_clearing_ms 660), but its sparks keep to a ~2 m "
+                 f"{spark_rehit():g} s (spark_min_time_between_target_clearing_ms; 1.0: 1 s, line 945), but its sparks keep to a ~2 m "
                  "lane at 10 m/s, reach the boss together, the first hits and the rest pass through and leave before "
                  "the list clears (RESEARCH38 R38-13, MEDIUM-LOW): one hit a cast, PoB's own count. Rows: a spark "
                  f"returned off an arena wall, x{min(SPARK_WALL_HITS, cap):g} (LOW); the cap min({sparks:g}, "
-                 f"floor({life:.2f} / {SPARK_REHIT:g})) = x{cap:g} (ceil x{high:g}), every window finding a spark")
+                 f"floor({life:.2f} / {spark_rehit():g})) = x{cap:g} (ceil x{high:g}), every window finding a spark")
         play = ("Spark hits a lone boss about once a cast; casting with a wall behind the boss may bring a spark back "
                 f"for a second hit (x{min(SPARK_WALL_HITS, cap):g}).")
     else:

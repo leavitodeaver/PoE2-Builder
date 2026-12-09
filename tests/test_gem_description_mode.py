@@ -1664,10 +1664,11 @@ def test_empowered_sparks_three_per_power_charge_held_to_the_attacks():
     assert models.empowered_sparks_model(1.0, "t", 0.0, 50.0, "Power Siphon")[0] == 0.0
 
 
-def test_empowered_sparks_wing_blast_three_a_heavy_stun_and_devour_three_corpses():
+def test_empowered_sparks_wing_blast_three_a_heavy_stun_and_devour_three_corpses(monkeypatch):
     """GEM28 (RESEARCH37 R37-4..6): Wing Blast's 15% Surpassing chance x a Unique's 20 Power = 3 Power Charges a Heavy
     Stun, held to the maximum (15% a row); Devour up to 3 corpses a use, Sacrifice's undead minions as lone-boss corpses;
     the capped reading a row."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     each, row, how = models.wing_blast_power_a_stun(0, 3)
     assert each == pytest.approx(3.0) and row == pytest.approx(0.15) and "300%" in how
     assert models.wing_blast_power_a_stun(20, 3)[0] == pytest.approx(3.0)  # (400% held to 3)
