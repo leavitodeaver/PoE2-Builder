@@ -1339,6 +1339,7 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
     `present`: the build's enabled skills by name; `lines`: its modifier lines; `ailments`: the resolver's active
     condition vars (which ailment Snap consumes), a set (each always up) or each var's share of the fight; `siphon`: Siphon Elements' Cold Remnants per second and how
     (siphon_freezes), used when the build has it."""
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 929, Infusions collected wherever they fall)
     supply = {"Fire": 0.0, "Cold": 0.0, "Lightning": 0.0, "Any": 0.0}
     uptimes = ailments if isinstance(ailments, dict) else dict.fromkeys(ailments, 1.0)
     used: list[str] = []
@@ -1354,7 +1355,7 @@ def infusion_supply(present: dict[str, dict], lines: list[str], ailments: set[st
         skill = present.get(name)
         if skill is None:
             continue
-        if far and name in BOSS_SPOT_INFUSIONS:  # (MECHC33, R26-35)
+        if far and name in r10_mechc2.out_of_reach_infusions(BOSS_SPOT_INFUSIONS):  # (MECHC33, R26-35; R10: line 929)
             used.append(f"{name} 0/s: its Remnants appear at the boss, out of reach while you stand still at range "
                         "(without standing still: collected)")
             continue

@@ -99,3 +99,16 @@ def test_arcane_surge_lasts_8_s_and_the_support_fills_at_40_pct_in_1_0(rules10):
 def test_arcane_surge_05_numbers_kept(rules05):
     assert r10_mechc2.arcane_surge_default_s(4.0) == 4.0
     assert r10_mechc2.arcane_surge_support(100.0, 10.0) == (100.0, 10.0)
+
+def test_living_bomb_and_frost_bomb_infusions_are_collected_from_range_in_1_0(rules10):
+    """1.0.0 line 929: Living Bomb / Frost Bomb / Orb of Storms Infusions collected however far away; Snap's and Siphon
+    Elements' keep the 0.5 out-of-reach rule (the line doesn't name them)."""
+    from builder.search.assumptions import BOSS_SPOT_INFUSIONS, infusion_supply
+    assert r10_mechc2.out_of_reach_infusions(BOSS_SPOT_INFUSIONS) == ("Snap", "Siphon Elements")
+    far, used = infusion_supply({"Living Bomb": {}}, [], set(), bomb=(0.5, ""), far=True)
+    assert far["Fire"] == pytest.approx(0.5) and not any("out of reach" in u for u in used)
+
+
+def test_boss_spot_infusions_05_rule_kept(rules05):
+    from builder.search.assumptions import BOSS_SPOT_INFUSIONS
+    assert r10_mechc2.out_of_reach_infusions(BOSS_SPOT_INFUSIONS) == BOSS_SPOT_INFUSIONS

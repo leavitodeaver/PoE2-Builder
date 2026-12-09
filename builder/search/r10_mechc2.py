@@ -91,3 +91,17 @@ def arcane_surge_default_s(old: float) -> float:
 def arcane_surge_support(pct: float, seconds: float) -> tuple[float, float]:
     """(threshold % of maximum Mana, seconds) of the Arcane Surge support: 1.0's (40, 8), or the gem data's under 0.5."""
     return (ARCANE_SURGE_SUPPORT_PCT_10, ARCANE_SURGE_SECONDS_10) if rules10.on() else (pct, seconds)
+
+# ---- Infusions collected wherever they fall: Living Bomb, Frost Bomb, Orb of Storms --------------------------------------
+# 1.0.0 line 929: "Infusions generated with Living Bomb, Frost Bomb and Orb of Storms are now automatically collected by
+# the caster, no matter how far away they are." assumptions.BOSS_SPOT_INFUSIONS (MECHC33, R26-35) left Living Bomb's and
+# Frost Bomb's Remnants uncollected while you stand still at range (they appear at the boss): under 1.0 they are
+# collected. Snap's and Siphon Elements' stay in that rule (the line names only the three; whether theirs changed is
+# UNVERIFIED: the note is silent, so the 0.5 reading stands). Orb of Storms was never in it (its Orb can sit at your feet).
+AUTO_COLLECTED_INFUSIONS_10 = ("Living Bomb", "Frost Bomb", "Orb of Storms")  # (1.0.0 line 929)
+
+
+def out_of_reach_infusions(old: tuple[str, ...]) -> tuple[str, ...]:
+    """The Infusion sources whose Remnants a ranged, standing-still build can't collect: under 1.0 without
+    AUTO_COLLECTED_INFUSIONS_10; under 0.5 `old`."""
+    return tuple(n for n in old if n not in AUTO_COLLECTED_INFUSIONS_10) if rules10.on() else tuple(old)

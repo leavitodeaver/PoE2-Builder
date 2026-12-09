@@ -1697,7 +1697,7 @@ def test_a_main_skill_that_cant_gain_power_charges_while_used_feeds_none():
     assert _charge_rate("20% chance to gain a Frenzy Charge on Hit", "Frenzy", stats)[0] == pytest.approx(0.4)
 
 
-def test_standing_still_at_range_leaves_the_boss_spot_infusion_remnants():
+def test_standing_still_at_range_leaves_the_boss_spot_infusion_remnants(monkeypatch):
     """MECHC33 (RESEARCH26 R26-35): Snap's, Living Bomb's, Frost Bomb's and Siphon Elements' Remnants appear at the boss;
     standing still at a ranged distance can't collect them (an OVERCOUNT before); Orb of Storms cast at your feet can."""
     from builder.search.assumptions import infusion_supply, still_far
@@ -1705,6 +1705,8 @@ def test_standing_still_at_range_leaves_the_boss_spot_infusion_remnants():
     present = {"Living Bomb": {}, "Orb of Storms": {}}
     near, _ = infusion_supply(present, [], set(), bomb=(0.5, ""), orb=(0.2, ""))
     far, used = infusion_supply(present, [], set(), bomb=(0.5, ""), orb=(0.2, ""), far=True)
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 1.0 collects Living Bomb's anywhere: test_r10_mechc2)
+
     assert near["Fire"] == pytest.approx(0.5) and far["Fire"] == 0.0
     assert far["Lightning"] == near["Lightning"] == pytest.approx(0.2)
     assert any("out of reach" in u for u in used) and any("at your feet" in u for u in used)
