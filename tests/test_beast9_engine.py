@@ -24,4 +24,5 @@ def test_the_ally_freeze_line_parses_into_a_minion_freeze_buildup(engine):
     assert results[0]["supported"], results
     parsed = results[0]["parsed"]
     assert [p["name"] for p in parsed] == ["MinionModifier"]
-    assert "EnemyFreezeBuildup" in json.dumps(parsed) and '"INC"' in json.dumps(parsed), parsed
+    # (BEAST13: the bridge's JSON gives a LIST mod's inner mod as its name only, so its "INC" isn't in the dump)
+    assert parsed[0]["type"] == "LIST" and parsed[0]["value"] == "EnemyFreezeBuildup", parsed

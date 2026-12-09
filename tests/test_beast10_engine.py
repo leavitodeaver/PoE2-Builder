@@ -27,7 +27,9 @@ def built(engine):
     engine.call("setLevel", level=90)
     engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
     for gem in ("Wild Protector", "Cackling Companions", "Azmerian Wolf"):
-        engine.call("addSkillGroup", text=f"{gem} 20/0 1")
+        # (BEAST13: PoB's PasteSocketGroup turns any name holding "Companion" into Tamed Companion (SkillsTab 714-717),
+        # so a pasted "Cackling Companions" became a Tamed Companion group: added by name through setGroup, the tool's path)
+        engine.call("setGroup", gems=[{"name": gem, "level": 20}], fields=[])
     raw = engine.call("groups")
     groups, main = raw["groups"], raw.get("mainSocketGroup")
     found = {(s["group"], s["name"]): models.Skill.of(s) for s in engine.call("activeSkills")["skills"]}
@@ -82,13 +84,17 @@ def test_acidic_concoction_reads_a_poisoning_main_skill(engine):
     PoisonChance, PoisonStacksMax, PoisonDuration, PoisonDPS) and the model runs on them."""
     engine.call("newBuild")
     engine.call("setLevel", level=90)
-    engine.call("addSkillGroup", text="Poisonous Concoction 20/0 1", main=True)
+    # (BEAST13: PoB has no "Poisonous Concoction" gem, so the pasted group held no skill: a chaos spell with Poison I)
+    engine.call("setGroup", gems=[{"name": "Essence Drain", "level": 20}, {"name": "Poison I", "level": 20}],
+                main=True, fields=[])
     engine.call("addSkillGroup", text="Acidic Concoction 20/0 1")
     names = {s["name"] for s in engine.call("activeSkills")["skills"]}
     assert models.ACIDIC_CONCOCTION in names, names
     stats = engine.call("stats", fields=["PoisonDPS", "PoisonStacksMax", "PoisonDuration", "Speed", "HitChance",
-                                         "PoisonChance"])
-    print(stats)
+                                         "PoisonChance", "PoisonChanceOnHit", "TotalDPS", "AverageHit"])
+    print(stats, engine.call("groups"))
+    # (BEAST13: PoB names the main skill's chance PoisonChanceOnHit, as acidic_burst_lines reads it first)
+    stats["PoisonChance"] = stats.get("PoisonChanceOnHit") or stats.get("PoisonChance", 0)
     assert stats.get("PoisonChance", 0) > 0 and stats.get("PoisonDPS", 0) > 0 and stats.get("PoisonDuration", 0) > 0
     assert stats.get("PoisonStacksMax", 0) >= 1, stats
     h = stats["Speed"] * min(stats.get("HitChance") or 100, 100) / 100 * min(stats["PoisonChance"], 100) / 100
