@@ -40,7 +40,7 @@ def test_a_chetza_companion_gives_a_hit_for_its_corrupted_blood(engine):  # noqa
 ASHAR = "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_"
 
 
-def test_a_shakari_companions_impales_reach_the_shared_pool(engine):  # noqa: F811
+def test_a_shakari_companions_impales_reach_the_shared_pool(engine, monkeypatch):  # noqa: F811
     """(COV80) The bridge's minionSkillHit gives the minion's Physical hit and Impale Magnitude modifiers, and
     assumptions.minion_impale_sources turns its innate 50% Impale (+50% magnitude, cannot Extract) into an impale_others
     row."""
@@ -53,6 +53,9 @@ def test_a_shakari_companions_impales_reach_the_shared_pool(engine):  # noqa: F8
     build = search.build
     beast = build.set_group(gems=[{"name": "Tamed Companion"}], fullDPS=True)["index"]
     build.call("setMonster", index=beast, id=ASHAR)
+    monkeypatch.setenv("POE2_RULES", "1.0")  # (BEAST13, A67-48: 1.0.0 line 733, the tamed Ashar no longer Impales)
+    assert assumptions.minion_impale_sources(build) == []
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (COV80's 0.5 row)
     rows = assumptions.minion_impale_sources(build)
     print("ASHAR", rows)
     (name, lands, row), = rows
