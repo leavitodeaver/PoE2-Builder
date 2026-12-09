@@ -139,6 +139,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     _plunge_mods, plunge_notes, plunge_added = plunge_model(build, main, stats)
     added += plunge_added
     notes += plunge_notes
+    from builder.preview.intimidate import intimidate_model  # (R10 NEWD1: Intimidate's Empowered Shockwaves)
+
+    _intim_mods, intim_notes, intim_added = intimidate_model(build, main, stats)
+    added += intim_added
+    notes += intim_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

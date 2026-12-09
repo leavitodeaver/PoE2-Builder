@@ -157,3 +157,49 @@ def test_blade_plunge_explosions_from_its_own_channel():
                                              {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0})
     assert added == pytest.approx(dps) and "Row: all 3" in notes[0]["basis"] and "prime" in notes[0]["play"]
     assert plunge.plunge_model(None, SimpleNamespace(name="Cyclone"), {}) == ([], [], 0.0)
+
+
+def test_intimidates_shockwaves_from_the_bosss_power_and_its_cooldown():
+    from types import SimpleNamespace
+
+    from builder.preview import intimidate
+
+    assert [intimidate.empowered(p) for p in (0, 9, 20, 49, 80)] == [0, 0, 2, 4, 5]
+    build = _Build()
+    build.ctx.gems["Boneshatter"]["skillTypes"] = ["Attack", "Melee"]
+    build._groups[1] = {"index": 2, "gems": [{"name": "Intimidate"}]}
+    build.call = lambda what, **kw: ({"groups": {"groups": build._groups},
+                                      "useRates": {"rates": [{"name": "Intimidate", "cooldown": 8.0, "speed": 1.25}]}}[what])
+    stats = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0, "LedgerBaseMultiplier": 1.72, "_boss_power": (20, "")}
+    _, notes, added = intimidate.intimidate_model(build, SimpleNamespace(name="Boneshatter"), stats)
+    # on its cooldown (within the real fight's first-use bonus), 2 Empowered attacks (20 Power), each 86% / 172%
+    assert added == pytest.approx(2 / 8 * 1000 * 86 / 172, rel=0.1)
+    assert "MECH-A" in notes[0]["basis"]
+    # no yardstick: 0; a Spell main: 0, said
+    assert intimidate.shockwave_dps(1, 2, 2, 1000, 0) == 0
+    build.ctx.gems["Boneshatter"]["skillTypes"] = ["Spell"]
+    _, notes, added = intimidate.intimidate_model(build, SimpleNamespace(name="Boneshatter"), stats)
+    assert added == 0 and "isn't one" in notes[0]["basis"]
+
+
+def test_pob_gives_intimidate_its_cooldown(engine):
+    preview.install(engine, BuildRequest(preview_1_0=True))
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw="Rarity: Normal\nCorroded Longsword\n")
+    engine.call("addSkillGroup", text="Slicing Winds 13/0 1", main=True)
+    engine.call("addSkillGroup", text="Intimidate 13/0 1")
+    groups = engine.call("groups")["groups"]
+    group = next(g for g in groups if any(gem.get("name") == "Intimidate" for gem in g.get("gems") or []))
+    rate = engine.call("useRates", indices=[group["index"]])["rates"][0]
+    # PoB's Warcry path gives this 0-damage Warcry no Cooldown (speed 0): intimidate.py falls back to the gem's 8 s
+    assert rate["warcry"] and not rate.get("cooldown") and rate["warcryPower"] == 20
+    from types import SimpleNamespace
+
+    from builder.preview import intimidate
+
+    gems = {g["name"]: g for g in preview.gems()}
+    build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), objective=SimpleNamespace(), call=engine.call)
+    stats = engine.call("stats", fields=["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier"])
+    _, notes, added = intimidate.intimidate_model(build, SimpleNamespace(name="Slicing Winds"), {**stats, "_boss_power": (20, "")})
+    assert added > 0 and "the gem's own 8 s" in notes[0]["basis"]
