@@ -3,42 +3,29 @@
 # every carrier, the decision (PoB right / a model of ours / no number moves) and its evidence. Game data:
 # data/game-26650308 (GrantedEffects, ActiveSkills, GrantedEffectStatSets), PoB: vendor/PathOfBuilding-PoE2.
 
-- id: model-cov79-spectre-use-band
-  title: "A spectre / companion skill's own use band, landing and spike count (leap_slam_minimum_distance, projectile_minimum_range, main_hand_base_maximum_attack_distance, walk_emerge_extra_distance, upheaval_number_of_spikes): models.spectre_reach_mods"
+- id: model-cov79-spectre-spikes
+  title: "The Blood Priest's Detonate Dead makes 4 spikes a use (upheaval_number_of_spikes); PoB scores one area: kept as the lower reading with rows x3 / x4 (models.spectre_spike_notes)"
   kind: model
-  model: spectre_reach_mods
-  stats: ["leap_slam_minimum_distance", "projectile_minimum_range", "main_hand_base_maximum_attack_distance",
-          "walk_emerge_extra_distance", "upheaval_number_of_spikes"]
-  skill: ["Dash", "Firehose", "Leap", "Slam", "Mass Mortar", "Web Projectile", "Detonate Dead"]
+  model: spectre_spike_notes
+  stats: ["upheaval_number_of_spikes"]
+  skill: ["Detonate Dead"]
   confidence: LOW
   notes: >-
-    The open rows: Harano's Dash (DTTKaruiBloodFeverButcherLeap: minimum 2.8 m, lands 0.5 m short), the Brimstone
-    Crab's Firehose (ShellMonsterFirehose: minimum 2.0 m), the Mantis Rat's and the Parasites' Leaps (DTTMantisRatLeap /
-    DTTParasiteSwarmLeap: minimum 4.0 m, land 0.7 m short / 2.0 m past), the Burdened Wretch's / Bearer of Penitence's
-    Slam (BurdenedWretchSlam / Unique: up to 5.1 m), the Black Strider's Mass Mortar / Web Projectile (minimum 0.5 / 1.5
-    m) and the Blood Priest's Detonate Dead (VaalBloodPriestDetonateDead: 4 spikes). PoB reads none of the five stats
-    (checked: grep of SkillStatMap.lua, spectre.lua's statMaps and Modules; no hit). No .csd text for any of them on a
-    monster skill (checked: the 26650308 .csd files; upheaval_number_of_spikes has text only in glacial_cascade_attack.csd).
-    READINGS: a minimum is a USE BAND (GEM67's reading of projectile_minimum_range on the player's ballistae, "fires at a
-    target 1.6-9 m away", MEDIUM; the same for leap_slam_minimum_distance UNVERIFIED by text); the monster fights at its
-    Spectres.lua attackRange (MECH139's reading, MEDIUM-LOW). A damaging skill whose minimum is past that range is used
-    once per boss relocation (bosses.relocations, the gain reading), never above PoB's one use per castTime: the Firehose
-    (crab at 0.9 m) and Harano's Dash (1.5 m) are cut, a Damage MORE on the group's minion (an OVERCOUNT before); a row
-    at x1 (the monster steps back to use it). Damage-free carriers move nothing: the Mantis Rat's / Parasites' Leaps
-    (ActiveSkill dash_to_target: Spell, Movement, AttackInPlace, no Damage type, no damage stat; checked game
-    ActiveSkills + GrantedEffectStatSets) and the Black Strider's two (base_deal_no_damage; its 2.8 m range is past both
-    minimums anyway). The Slam's 5.1 m maximum is past its monsters' 1.8 / 2.0 m: x1. Harano's Dash lands 0.5 m short,
-    inside its 1.5 m reach: x1. The Blood Priest's 4 spikes: PoB scores one area; their layout is not in the data, so
-    the headline keeps PoB's one (the lower reading, LOW: an UNDERCOUNT if more reach the boss), rows x3 (Glacial
-    Cascade's 6 of 8 along a line, R42-5) and x4 (every spike). Whether the monster's Detonate Dead needs a corpse
-    (ActiveSkill monster_detonate_dead_area has no corpse target type, the player's has) is UNVERIFIED: not cut.
-    Moves only spectre / Tamed Companion builds whose CHOSEN skill is one of these (the monster chooser rates monsters
-    before this cut: the MECH139 gap, named in its note).
-  sources: ["builder/search/models.py (SPECTRE_REACH_ENTRY, spectre_reach_facts, spectre_band_share, spectre_reach_mods)",
-            "builder/search/assumptions.py (Assumptions.spectre_use_band)",
-            "builder/search/bosses.py (relocations)",
-            "ledger/entries/gems-gem67.yaml (the ballistae's use band)",
+    The open row: VaalBloodPriestDetonateDead (Blood Priest, Spectres.lua VaalBloodPriestMale, its third skill;
+    constantStats upheaval_number_of_spikes 4, base_skill_effect_duration 2000, 25% Physical to Fire; castTime 1.25). The
+    stat's only spectre carrier (checked: grep of PoB Data/Skills/*.lua: act_int.lua Glacial Cascade 8 and this; the game's
+    24 stat sets holding it are Glacial Cascade, Storm Blade, monster / Archnemesis Detonate Deads and league monsters'
+    slams). PoB reads it nowhere (checked: SkillStatMap.lua, spectre.lua statMaps, Modules: no hit) and scores one area
+    a use. The 4 spikes' layout isn't in the data (its only stat text is glacial_cascade_attack.csd; ActiveSkill
+    monster_detonate_dead_area has no description): the headline keeps PoB's one area (the lower reading, LOW: an
+    UNDERCOUNT if more reach the boss), with rows x3 (Glacial Cascade's 6 of 8 along a line, R42-5) and x4 (every spike).
+    Whether the monster's Detonate Dead needs a corpse (the player's ActiveSkill has corpse target type 20, this one 2 /
+    1 / 4 / 6) is UNVERIFIED: not cut. Second source: none (poe2db shows the monster's skill without the spike layout).
+    The spectre use-band stats on the same list (leap_slam_minimum_distance, walk_emerge_extra_distance,
+    main_hand_base_maximum_attack_distance, projectile_minimum_range) are COV77's (49a65458c): not read here.
+  sources: ["builder/search/models.py (SPECTRE_SPIKES_ENTRY, spectre_spike_counts, spectre_spike_notes)",
+            "builder/search/assumptions.py (Assumptions.models: the COV79 spike block after Triskelion)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua", "vendor/PathOfBuilding-PoE2/src/Data/Spectres.lua",
-            "data/game-26650308/tables/ActiveSkills.json, GrantedEffectStatSets.json"]
-  test_in_game: "Spectre a Brimstone Crab beside a boss: does it jet fire while standing next to it, or only when the boss is 2 m+ away? And count the Blood Priest's spikes landing on one boss."
+            "data/game-26650308/tables/ActiveSkills.json, GrantedEffects.json, GrantedEffectStatSets.json"]
+  test_in_game: "Spectre a Blood Priest on a boss and count the spikes of one Detonate Dead that hit it."
   status: proposed

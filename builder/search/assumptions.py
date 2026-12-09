@@ -13992,8 +13992,10 @@ class Assumptions:
         mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
-        cov79_band_mods, cov79_band_notes = self.spectre_use_band()  # (COV79: models.SPECTRE_REACH_ENTRY)
-        mods, notes = mods + cov79_band_mods, notes + cov79_band_notes
+        cov79_spike_mods, cov79_spike_notes = models.spectre_spike_notes(  # (COV79: models.SPECTRE_SPIKES_ENTRY)
+            self.build.groups() if callable(getattr(self.build, "groups", None)) else [],
+            set(getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ()))
+        mods, notes = mods + cov79_spike_mods, notes + cov79_spike_notes
         if any(s.get("name") == models.PLAGUE_BEARER and not s.get("disabled") for s in skills):
             pb_mods, pb_notes = self.plague_bearer(mods, main)  # (GEM46: Plague Bearer's nova released full, PoB 0)
             mods, notes = mods + pb_mods, notes + pb_notes
@@ -14259,18 +14261,6 @@ class Assumptions:
         pool = [(s.name, l, deaths * n / total / uses) for s, l, n in zip(reviving, lives, counts)] if uses > 0 and total else []
         rate, how = models.eternal_march_revives(skill, uses, share, life, pool)
         return rate, f"{how} ({uses_how})"
-
-    def spectre_use_band(self) -> tuple[list[dict], list[dict]]:
-        """(COV79) models.spectre_reach_mods on the build's spectre / companion groups against the scored boss (its
-        relocations, held by the build as bosses.relocations reads it)."""
-        from builder.search import bosses
-        cov79_build = self.build
-        cov79_request = getattr(getattr(cov79_build, "ctx", None), "request", None)
-        cov79_boss = {"_boss": getattr(cov79_request, "boss", None) or bosses.DEFAULT,
-                      bosses.HELD_INPUT: getattr(cov79_build, "boss_held", None)}
-        return models.spectre_reach_mods(
-            cov79_build.groups() if callable(getattr(cov79_build, "groups", None)) else [],
-            set(getattr(cov79_request, "forbid_ledger_entries", None) or ()), cov79_boss)
 
     def triskelion(self, skills: list[dict], mods: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
         """(GEM45) Triskelion Cascade pressed when ready beside a Cascadable main Spell (models.triskelion_cascade_model):
