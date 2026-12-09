@@ -61,3 +61,32 @@ def test_totems_counted_by_the_model_and_by_pob_are_counted_once():
 def test_no_chance_no_raise():
     assert scale({**SLAM, "IgniteChancePerHit": 0}) == 1.0
     assert scale({**SLAM, "Speed": 0}) == 1.0
+
+
+# ---- COV80 bt2 (1.0): Voltaic Fulmination's Bleed + Ignite counted at 0 uses (a 5,533 DPS OVERCOUNT, the headline) ----
+def test_a_models_own_zero_uses_takes_the_triggered_skills_ailments_out():
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    rows = [{"name": "Best Bleed DPS", "dps": 4162.59, "source": "Voltaic Fulmination"},
+            {"name": "Best Ignite DPS", "dps": 1370.40, "source": "Voltaic Fulmination"}]
+
+    class Build:
+        objective = SimpleNamespace(full=True, entry_scales={}, press_scales={})
+
+        def call(self, what, **_):
+            return {"SkillDPS": rows} if what == "stats" else {"rates": [{"name": "Detonate Dead", "BleedDPS": 0.0}]}
+
+        def groups(self):
+            return [{"index": 1, "fullDPS": True, "enabled": True}]
+
+    guard = Assumptions.__new__(Assumptions)
+    guard.build = Build()
+    guard.mech149_model_zero = set()
+    assert guard.zero_use_ailments([]) == []  # (no 0-use source named: PoB's rows stand)
+    guard.mech149_model_zero = {"Voltaic Fulmination"}  # (its model: no Electrocuted add kills, 0 DPS)
+    notes = guard.zero_use_ailments([])
+    assert guard.build.objective.press_scales == {"Best Bleed DPS from Voltaic Fulmination": 0.0,
+                                                  "Best Ignite DPS from Voltaic Fulmination": 0.0}
+    assert len(notes) == 2 and "0 times a second" in notes[0]["basis"]

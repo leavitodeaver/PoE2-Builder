@@ -11491,21 +11491,36 @@ class Assumptions:
         hand_notes += lightning_notes
         for note in lightning_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
+        # (R10 MECH149, COV80 bt2: a 5,533 DPS OVERCOUNT, the whole headline) a triggered skill PoB rates at Speed 0 keeps
+        # its ailments in PoB's "Best <ailment> DPS" (PoB's single-cast / cooldown assumption, CalcOffence 5256-5262), and
+        # the models below score it themselves without a triggerRate: one that finds it used 0 times a second (its notes
+        # say it's there, its DPS is 0: no killable adds, no Electrocuted kills, no Block) names it here, and
+        # zero_use_ailments takes its ailments out as MECH88's 0-rate skills'
+        self.mech149_model_zero = set()
+
+        def mech149_zero(name: str, dps: float, found_notes: list) -> None:
+            if found_notes and models.number(dps) <= 0:
+                self.mech149_model_zero.add(name)
+
         discharge, discharge_notes = elemental_discharge(build, main)  # (GEM5's model; MECH69's ailment uptimes)
         hand_mods += [models.added_input("ElementalDischarge", discharge)] if discharge > 0 else []
         hand_notes += discharge_notes
         thunder, thunder_notes = herald_of_thunder(build, main)  # (GEM23: its bolts after Shocked kills)
+        mech149_zero(models.HERALD_OF_THUNDER, thunder, thunder_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("HeraldOfThunder", thunder)] if thunder > 0 else []
         hand_notes += thunder_notes
         fulmination, fulmination_notes = voltaic_fulmination(build, main, stats)  # (GEM26: Electrocuted add kills)
+        mech149_zero(models.VOLTAIC_FULMINATION, fulmination, fulmination_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("VoltaicFulmination", fulmination)] if fulmination > 0 else []
         hand_notes += fulmination_notes
         spray, spray_notes = magma_spray(build, main, stats)  # (GEM26: PoB's flat 1/s out; MECHC36's raised-Block cycle)
+        mech149_zero(models.MAGMA_SPRAY, spray, spray_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("MagmaSpray", spray)] if spray > 0 else []
         hand_notes += spray_notes
         for note in spray_notes:  # (its own group's entry, MECHB45's tally)
             self.cut_entries(note.pop("entry_cut", None) or {})
         beams, beam_notes = moonbeam(build, main, stats)  # (GEM31: Lunar Blessing's beams; PoB's group out of Full DPS)
+        mech149_zero(models.MOONBEAM, beams, beam_notes)  # (R10 MECH149)
         hand_mods += [models.added_input("Moonbeam", beams)] if beams > 0 else []
         hand_notes += beam_notes
         for note in beam_notes:  # (its own group's entry, MECHB45's tally)
@@ -14563,6 +14578,7 @@ class Assumptions:
         zero = {str(name) for name, rate in models.rates_by_name(mods).items() if rate <= 0}  # (MECHB62: all groups)
         zero |= {name for name, v in (getattr(objective, "entry_scales", None) or {}).items()
                  if models.number(v) <= 0 and " from " not in name}
+        zero |= set(getattr(self, "mech149_model_zero", None) or ())  # (R10 MECH149: a model's own 0 uses, no rate mod)
         if not zero:
             return []
         rows = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
