@@ -174,22 +174,25 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (VolcanoPlayer)"]
   status: proposed
 
-- id: gem-stat-cov76-incinerate-sustain
-  title: "Incinerate's re-use every 500% of its cast time: PoB's per-cast reading kept, a LOW research row (Infusion use)"
-  kind: gem_stat
-  match: '^incinerate_sustains_every_%_of_cast_time$'
-  replace: []
+- id: model-cov76-incinerate-sustain
+  title: "Incinerate's sustain step (incinerate_sustains_every_%_of_cast_time 500) is its Fire Infusion consume check: one each 1.25 s of channel, not each cast (conditions.incinerate_infusion_uses)"
+  kind: model
+  model: infused_makers
   stats: ["incinerate_sustains_every_%_of_cast_time"]
   skill: [Incinerate]
-  confidence: LOW
+  confidence: MEDIUM-HIGH (R101-78)
   notes: >-
-    IncineratePlayer: incinerate_sustains_every_%_of_cast_time 500. RESEARCH42 R42-12 (LOW) reads it as an on-use
-    re-check every 5 casts' time (~1.25 s) of channel, with no effect on the hit or Ignite rate; PoB's and our
-    per-cast reading (models.incinerate_channel) is kept, nothing zeroed. Row: if R42-12 holds, a channelled Incinerate
-    consumes a Fire Infusion once each re-check, so its Infused share would be higher than we give (an UNDERCOUNT, not
-    modelled; a RESEARCH question in COV76's report). (checked: no text in any 26650308 .csd; no Mod or support holds
-    sustains_every.)
-  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills (IncineratePlayer)", "RESEARCH42 R42-12"]
+    RESEARCH101 R101-78 (research/abyss-meteor-soulcano-incinerate-sustain-r101.md, MEDIUM-HIGH; the manager 9 Dec 00:46):
+    a channelled Incinerate re-runs its 'on use' every 500% of its 0.25 s cast time (1.25 s), and the Infusion rule ("if
+    a Skill repeats or reoccurs, each of them must Consume an Infusion separately") makes each step consume a held Fire
+    Infusion and make a new 8 s Ignited Ground. The stat is read at the gem's level (Conditions._incinerate_sustain,
+    activeSkills levelStats; 500 the fallback) by conditions.incinerate_infusion_uses: consume checks = casts a second x
+    100 / the %. Applied in all three Infusion readers: the Ignited Ground makers (_infused_grounds), _skill_infused
+    (the shared pool by uses) and _infusion_consumed. BEFORE: every cast (PoB's Speed, ~4 a second) counted as a
+    consume check: a 5x OVERCOUNT of Incinerate's consumptions where Infusions are plentiful and of its share of a pool
+    shared with other Fire consumers (an undercount for them). (Replaces COV76's 3e2b74fb0 ruling "PoB's per-cast
+    reading kept", which rested on R42-12's LOW reading.) MECH148 owns Incinerate's compounding: not touched here.
+  sources: ["builder/search/conditions.py (INCINERATE_SUSTAIN_STAT, incinerate_infusion_uses, _incinerate_sustain)", "research/abyss-meteor-soulcano-incinerate-sustain-r101.md"]
   status: proposed
 
 - id: model-read-cov76-empowered-spark-lane

@@ -42,3 +42,14 @@ def test_abyss_meteor_and_soulcano_take_the_users_stand_in_clocks_as_bursts():
     assert [r[0] for r in meteor["every_rows"]] == [3.0, 12.0, 0.0]
     high = models.beast_grounds([{"mods": ["MonsterAbyssMeteor"], "group": 2, "level": 80}], catalog)[0]
     assert high["hit"]["Fire"][0] > 9.6 * 10
+
+
+def test_incinerate_consumes_one_fire_infusion_a_sustain_step_not_a_cast():
+    """RESEARCH101 R101-78: Incinerate re-runs its 'on use' every 500% of its cast time while channelled, each step
+    consuming a held Fire Infusion: its consume checks are its casts / 5 (before: every cast)."""
+    from builder.search import conditions
+
+    checks, how = conditions.incinerate_infusion_uses(4.0, 500.0)
+    assert checks == pytest.approx(0.8) and "R101-78" in how
+    assert conditions.incinerate_infusion_uses(4.0, 0.0)[0] == pytest.approx(0.8)  # (no stat read: the 500% default)
+    assert conditions.incinerate_infusion_uses(4.0, 250.0)[0] == pytest.approx(1.6)

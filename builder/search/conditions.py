@@ -12230,6 +12230,23 @@ INCINERATE = "Incinerate"
 INCINERATE_FUEL_STAT = "incinerate_fuel_gain_per_mana_spent"
 INCINERATE_MAX_FUEL_STAT, INCINERATE_MIN_FUEL_STAT = "incinerate_maximum_fuel", "incinerate_minimum_fuel_to_use"
 INCINERATE_CHANNEL_VAR = "bridgeConditionIncinerateChannelling"  # (bridge: Condition:IncinerateChannelling)
+# (COV76; RESEARCH101 R101-78, MEDIUM-HIGH; the manager 9 Dec 00:46) incinerate_sustains_every_%_of_cast_time 500: a
+# channelled Incinerate re-runs its 'on use' once every 500% of its cast time (1.25 s at the base 0.25 s), and the game's
+# Infusion rule ("if a Skill repeats or reoccurs, each of them must Consume an Infusion separately") makes each such step
+# consume a fresh Fire Infusion when one is held, making a new 8 s Ignited Ground. So its chances to consume are its
+# casts a second x 100 / that %, not every cast (before: every cast, PoB's Speed, a 5x OVERCOUNT of its consumptions
+# where Infusions are plentiful, and of its share of a pool shared with other Fire consumers); a channel's first step
+# is its start, so a channel of any length checks at least once (the casts' rate already holds the channel's time).
+INCINERATE_SUSTAIN_STAT = "incinerate_sustains_every_%_of_cast_time"
+INCINERATE_SUSTAIN_PCT = 500.0
+
+
+def incinerate_infusion_uses(casts: float, sustain_pct: float) -> tuple[float, str]:
+    """(COV76, above) (Incinerate's chances a second to consume a Fire Infusion, how) from its casts a second and its
+    sustain step (% of its cast time)."""
+    pct = sustain_pct if sustain_pct > 0 else INCINERATE_SUSTAIN_PCT
+    return casts * 100.0 / pct, (f"one check each {pct:g}% of its cast time while channelled, {casts:.2f} casts/s / "
+                                 f"{pct / 100:g}: RESEARCH101 R101-78, MEDIUM-HIGH")
 
 
 def incinerate_channel(mana_per_second: float, ms_per_mana: float, max_ms: float = 5000.0,
@@ -16292,6 +16309,8 @@ class Conditions:
         others = self._group_uses(groups, users - {self.main_skill})
         uses = {n: number(stats.get("Speed")) * _main_share(stats) if n == self.main_skill
                 else others.get(n, self._chosen_use(n)) for n in users}
+        if INCINERATE in uses:  # (COV76, R101-78: one consume check a sustain step: incinerate_infusion_uses)
+            uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
         mine = uses.get(skill, 0.0)
         if mine <= 0:
             return 0.0, f"{skill} isn't cast (no use rate): 0"
@@ -16325,6 +16344,8 @@ class Conditions:
         volley_how = ""
         if EMBER_FUSILLADE in uses and uses[EMBER_FUSILLADE] > 0:  # (MECHC29, K2-11: one Infusion per Fusillade)
             uses[EMBER_FUSILLADE], volley_how = self._fusillades(uses[EMBER_FUSILLADE])
+        if INCINERATE in uses and uses[INCINERATE] > 0:  # (COV76, R101-78: one consume check a sustain step)
+            uses[INCINERATE] = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())[0]
         supply, made = self._infusion_supply(lines)
         elements = {e for each in consumers.values() for e in each}
         have = sum(supply[e] for e in elements) + supply["Any"]
@@ -16400,15 +16421,27 @@ class Conditions:
                     areas[name] = number(row["AreaOfEffectMod"])
         uses = {n: number(stats.get("Speed")) if n == self.main_skill else others.get(n, self._chosen_use(n))
                 for n in fire}
+        sustain = ""
+        if INCINERATE in uses:  # (COV76, RESEARCH101 R101-78: its 'on use' re-runs once each sustain step, not each cast)
+            uses[INCINERATE], sustain = incinerate_infusion_uses(uses[INCINERATE], self._incinerate_sustain())
         supply, made = self._infusion_supply(lines)
         have = supply["Fire"] + supply["Any"]
         total = sum(uses.values())
         for name in sorted(names & set(INFUSED_MAKERS)):
             rate = min(uses[name], have * uses[name] / total) if total > 0 else 0.0
-            out[name] = (rate, f"{rate:.2f} of its {uses[name]:.2f} casts/s Fire-Infused: {have:.2f} Fire Infusions/s "
+            out[name] = (rate, f"{rate:.2f} of its {uses[name]:.2f} {'Infusion checks' if name == INCINERATE and sustain else 'casts'}/s Fire-Infused"
+                               + (f" ({sustain})" if name == INCINERATE and sustain else "") + f": {have:.2f} Fire Infusions/s "
                                f"from {', '.join(made) or 'nothing'}"
                                + (f", shared with {', '.join(sorted(fire - {name}))}" if fire - {name} else ""))
         return out
+
+    def _incinerate_sustain(self) -> float:
+        """(COV76) Incinerate's incinerate_sustains_every_%_of_cast_time at its level (activeSkills levelStats), else
+        INCINERATE_SUSTAIN_PCT."""
+        rows = (self.build.call("activeSkills", levelStats=[INCINERATE]) or {}).get("skills") or []
+        return next((number((r.get("levelStats") or {}).get(INCINERATE_SUSTAIN_STAT)) for r in rows
+                     if r.get("name") == INCINERATE and not r.get("disabled")
+                     and number((r.get("levelStats") or {}).get(INCINERATE_SUSTAIN_STAT)) > 0), INCINERATE_SUSTAIN_PCT)
 
     def _marked_share(self) -> tuple[float, str]:
         """(share of the fight the boss carries your Mark, how) for MARK_BLIND: mark_model's Marked share, read with a

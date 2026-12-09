@@ -53174,7 +53174,7 @@ def own_infusion_keep(build, name: str | None) -> float:
     """(COVU4, above) the skill `name`'s own chance not to remove an Infusion it consumes (alternate quality), 0-1."""
     if not name:
         return 0.0
-    rows = build.call("activeSkills", levelStats=[name])["skills"]
+    rows = (build.call("activeSkills", levelStats=[name]) or {}).get("skills") or []
     return skill_keep_chances([r for r in rows if r.get("name") == name], ALT_KEEP_INFUSION).get(name, 0.0)
 
 
