@@ -9208,8 +9208,8 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     # ailmentChancePerHit 1216): equal to 7 digits at 3.8% crit (0.0197983) and 7.6% crit (0.0219727), POE2T14201. The
     # back-solve put DpsMultiplier, the totem count and 1 / maxStacks into "a hit's chance" (A65-187's a-c). Now the scale
     # is only the stacked Flammability's raise, read in ONE convention (the model's hits and chance, with and without the
-    # live Flammability), applied to PoB's own uptime: min(1, pob x up / up0) / pob. PoB's own count of applications
-    # (DpsMultiplier, totems, stacks, cooldown) stays PoB's, counted once.
+    # live Flammability), applied to PoB's own uptime: min(1, pob x up / up0) / pob, up0 linear as PoB's. PoB's own count
+    # of applications (DpsMultiplier, totems, stacks, cooldown) stays PoB's, counted once.
     pob = min(1.0, potential) if potential > 0 else min(1.0, hits * chance * duration)
     if (gated := incinerate_fight_ignites(raw_stats)) is not None:  # (R10 MECH148: 75 ms through the 50% gate)
         up = 1.0 - periodic_absent(1.0, gated[0] * duration) if gated[0] > 0 else 0.0
@@ -9222,8 +9222,10 @@ def flammability_ignite_scale(stats: dict) -> tuple[float, str]:
     eff, live = stacked_ignite_chance(chance, hits, sum(o[1] * o[2] for o in others))
     eff = ignite_roll_chance(stats, live, fallback=eff)  # (MECH112: the roll's own Flammability before the cap)
     up = 1.0 - periodic_absent(eff, hits * duration)  # (MECH99: periodic_absent, as ailment_uptime)
-    own = ignite_roll_chance(stats, 0.0, fallback=chance)  # (R10 MECH149: the same hits, no live Flammability)
-    up0 = 1.0 - periodic_absent(own, hits * duration)
+    # (R10 MECH149) the same hits without the live Flammability, in PoB's own LINEAR form (min(1, hits x chance x
+    # duration), as its potential): where PoB counts the model's applications, the result is the model's stacked uptime
+    # exactly; PoB's extra factors (DpsMultiplier, totems, 1 / maxStacks) carry through once
+    up0 = min(1.0, hits * ignite_roll_chance(stats, 0.0, fallback=chance) * duration)
     if pob <= 0 or up0 <= 0:
         return 1.0, ""
     final = min(1.0, pob * up / up0)

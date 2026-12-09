@@ -36,14 +36,26 @@ def test_pobs_own_count_of_applications_is_not_read_as_a_hits_chance():
                                                                                                              rel=1e-9)
 
 
-def test_the_raise_stops_at_full_uptime():
-    # 30% a hit at 1.52 hits/s: the stacked chance reaches 100% (Ignited all the time) against ~93% from the hit's own
-    # chance, a x1.075 raise on PoB's uptime, which can only bring it to 100%
-    near = {**SLAM, "IgniteChancePerHit": 30.0, "IgniteStackPotential": 0.9, "Speed": 2.0}
-    assert scale(near) == pytest.approx(1.0724, rel=1e-3)  # (0.9 x 1.0724 = 96.5%: under the cap)
-    s, how = conditions.flammability_ignite_scale({**near, "IgniteStackPotential": 0.95})
-    assert s == pytest.approx(1 / 0.95) and "100.0%" in how
-    assert scale({**near, "IgniteStackPotential": 1.5}) == 1.0
+def test_the_same_count_gives_the_models_own_stacked_uptime_and_the_cap_holds():
+    # 8% a hit, 0.8 hits/s, 4 s Ignites: PoB's linear 25.6%; the hit's own chance with 51.2% live Flammability on top
+    # Ignites the boss 94.0% of the time, which is the answer where PoB counts the same applications
+    one = {"Speed": 0.8, "HitChance": 100, "IgniteDuration": 4, "IgniteChancePerHit": 8.0, "IgniteStackPotential": 0.256}
+    k = scale(one)
+    assert 0.256 * k == pytest.approx(0.940, abs=2e-3)
+    # (A65-187 b) PoB's Ignite stacks 2 (potential / 2): the same raise (the back-solve read half the chance: x5.25)
+    assert scale({**one, "IgniteStackPotential": 0.128}) == pytest.approx(k, rel=1e-9)
+    # PoB counting 3x the applications (DpsMultiplier, totems the model doesn't count): only up to 100%
+    s3, how = conditions.flammability_ignite_scale({**one, "IgniteStackPotential": 0.768})
+    assert s3 == pytest.approx(1 / 0.768) and "100.0%" in how
+    assert scale({**one, "IgniteStackPotential": 1.5}) == 1.0
+
+
+def test_totems_counted_by_the_model_and_by_pob_are_counted_once():
+    # (A65-187 a) Limit 3: the totems in the model's hits (_uses_raise) and in PoB's potential (x active totems): 47.3%
+    # Ignited, the model's own stacked uptime for 0.9 hits/s at 2% (the back-solve: 90.8%, the totems twice)
+    s = {"Speed": 0.3, "HitChance": 100, "IgniteDuration": 4, "IgniteChancePerHit": 2.0, "_uses_raise": 3,
+         "IgniteStackPotential": 3 * 0.3 * 0.02 * 4}
+    assert s["IgniteStackPotential"] * scale(s) == pytest.approx(0.473, abs=2e-3)
 
 
 def test_no_chance_no_raise():
