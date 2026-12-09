@@ -635,3 +635,66 @@ def test_spirit_vessel_slam_feeds_slam_effects_at_the_companions_rate_in_1_0(mon
     monkeypatch.setenv("POE2_RULES", "0.5")
     total05, names05 = assumptions.Assumptions.slam_feed(me, main)
     assert total05 == pytest.approx(0.25) and "Earthshatter" not in names05
+
+
+def _fake_support10(monkeypatch, models):
+    """A stand-in for GEMB1's support10 (r10-gem2): its SHARES key, share function and Retaliate II mark."""
+    import sys
+    import types
+
+    fake = types.ModuleType("builder.search.support10")
+    fake.STUN_BUILDUP_SHARE = "stun_buildup_10"
+    fake.RETALIATE_II_MARK = "support_hit_damage_stun_multiplier_+%_final_from_current_poise"
+    fake.stun_buildup_share = lambda skill, stats, main=None, prev=0.0: (0.4, "a parry every 5 s", "Parry.")
+    monkeypatch.setitem(sys.modules, "builder.search.support10", fake)
+    import builder.search as search
+    monkeypatch.setattr(search, "support10", fake, raising=False)
+    monkeypatch.setitem(models.SHARES, fake.STUN_BUILDUP_SHARE, fake.stun_buildup_share)
+    return fake
+
+
+def test_retaliate_taps_wired_into_gembs_share_when_present(monkeypatch):
+    """AUDIT66 A66-36 (a): with GEMB1's support10 present, its Retaliate share is wrapped once and the plan's taps join
+    it at independent times; without support10 (this branch alone) nothing is wired."""
+    from types import SimpleNamespace
+
+    from builder.search import models
+
+    assert models.stun_buildup_10_key() is None  # (this branch alone)
+    assert models.wire_raise_taps() is False
+    fake = _fake_support10(monkeypatch, models)
+    assert models.wire_raise_taps() is True and models.wire_raise_taps() is True
+    fn = models.SHARES[fake.STUN_BUILDUP_SHARE]
+    assert getattr(fn, "raise_taps", False) and fn is not fake.stun_buildup_share
+    taps = models.RetaliateTaps(0.39, 0.19, 0.19, 0.107, "taps", "row")
+    share, how, play = fn(None, {models.RETALIATE_TAPS_KEY: taps})
+    assert share == pytest.approx(1 - 0.6 * 0.61) and "independent times" in how and "row" in play
+    assert fn(None, {})[0] == pytest.approx(0.4)
+
+
+def test_retaliate_taps_of_sets_the_plan_from_the_build(monkeypatch):
+    """The Assumptions side: under 1.0 with support10 present, Raise Shield and Retaliate II in the build, the plan's taps
+    are computed at Retaliate II's 40% (planned raised-line taps read a round behind, less the last extra); 0.5: none."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, models
+
+    fake = _fake_support10(monkeypatch, models)
+    reader = models.STUN_BAR_READERS[0]
+    found = [models.Skill("Raise Shield"),
+             models.Skill("Boneshatter", group=1, attack=True, support_stats={reader: 40.0, fake.RETALIATE_II_MARK: 1.0})]
+    seen = {}
+
+    def fake_taps(stats, more, texts, planned, taps_on, main):
+        seen.update(more=more, planned=planned, skills=stats["_skills"])
+        return models.RetaliateTaps(0.3, planned + 0.1, 0.1, 0.055, "how", "row")
+
+    from builder.search import recovery
+    monkeypatch.setattr(recovery, "_heavy_stun_reads", lambda build, skill: ({"enemySkillTime": 0.7}, {}, []))
+    monkeypatch.setattr(models, "retaliate_taps", fake_taps)
+    build = SimpleNamespace(item_presses={"Raise Shield": (0.35, "Blind taps + last extra")}, retaliate_taps_last=0.1)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    got = assumptions.retaliate_taps_of(build, found, found[1])
+    assert got is build.retaliate_taps and seen["more"] == 0.40 and seen["planned"] == pytest.approx(0.25)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert assumptions.retaliate_taps_of(build, found, found[1]) is None and build.retaliate_taps is None

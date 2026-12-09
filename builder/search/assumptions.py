@@ -4739,9 +4739,39 @@ def stun_bar_stats(build: Build, found: list[models.Skill], main: models.Skill |
     from builder.search import recovery
 
     if not any(models.number(s.support_stats.get(stat)) for s in found for stat in models.STUN_BAR_READERS):
+        build.retaliate_taps = None
         return {}
     fill, how = recovery.stun_bar_of(build, found, main, stun_bar_plan(build, found, main))
-    return {models.STUN_BAR_STAT: fill, models.STUN_BAR_HOW: how}
+    taps = retaliate_taps_of(build, found, main)
+    return {models.STUN_BAR_STAT: fill, models.STUN_BAR_HOW: how, **({models.RETALIATE_TAPS_KEY: taps} if taps else {})}
+
+
+def retaliate_taps_of(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.RetaliateTaps | None:
+    """(MECHC103, R10; AUDIT66 A66-36 (a): models.RETALIATE_TAPS_KEY's note) the plan's Raise Shield taps for Retaliate's
+    1.0 share, set on build.retaliate_taps for the raised-shield block's presses and time; None under the 0.5 rules,
+    without GEMB1's 1.0 share (support10) or without Raise Shield."""
+    from builder import rules10
+    from builder.search import recovery
+
+    build.retaliate_taps = None
+    if not rules10.on() or not models.wire_raise_taps() or not any(s.name == models.RAISE_SHIELD for s in found):
+        return None
+    try:
+        from builder.search import support10
+        two_mark = getattr(support10, "RETALIATE_II_MARK", "")
+    except ImportError:
+        two_mark = ""
+    readers = [s for s in found if any(models.number(s.support_stats.get(t)) for t in models.STUN_BAR_READERS)]
+    two = any(two_mark and models.number(s.support_stats.get(two_mark)) > 0 for s in readers)
+    more = models.RETALIATE_MORE_10[1 if two else 0]
+    stats, _, texts = recovery._heavy_stun_reads(build, models.RAISE_SHIELD)
+    stats = {**stats, "_skills": found}
+    planned = number(((getattr(build, models.ITEM_PRESSES, None) or {}).get(models.RAISE_SHIELD) or (0.0, ""))[0])
+    if (old := getattr(build, "retaliate_taps_last", None)) is not None:  # (a round behind: the plan's own taps only)
+        planned = max(planned - old, 0.0)
+    taps = models.retaliate_taps(stats, more, texts, planned, models.raised_taps_on(build), main)
+    build.retaliate_taps = taps
+    return taps
 
 
 def stun_bar_plan(build: Build, found: list[models.Skill], main: models.Skill | None) -> models.ParryPlan | None:
@@ -8776,6 +8806,19 @@ class Assumptions:
                     hand_notes = hand_notes + [{"label": "Heavy Stun on you from Raise Shield taps*",
                                                 "value": f"{tap_stun:.1%} of the fight", "basis": tap_how,
                                                 "confidence": "MEDIUM-LOW"}]
+        # (MECHC103, R10; AUDIT66 A66-36 (a)) Raise Shield taps added for Retaliate's 1.0 share (retaliate_taps_of, set
+        # by stun_bar_stats this pass): presses for the button cap, their time off the main skill
+        rt = getattr(build, "retaliate_taps", None)
+        build.retaliate_taps_last = rt.extra if rt is not None and rt.extra > 0 else None
+        if rt is not None and rt.extra > 0:
+            had = presses.get(models.RAISE_SHIELD, (0.0, ""))
+            presses[models.RAISE_SHIELD] = (number(had[0]) + rt.extra, "; ".join(h for h in (had[1], rt.how) if h))
+            if main is not None and main.name != models.RAISE_SHIELD:
+                hand_mods = hand_mods + [{**models.line("1% more Attack and Cast Speed", -100 * rt.lost, skill=main.name),
+                                          models.PLAYER_TIME_KEY: "Raise Shield taps for Retaliate"}]
+            hand_notes = hand_notes + [{"label": "Raise Shield taps for Retaliate (1.0)*", "value": f"{rt.extra:.2f}/s",
+                                        "basis": rt.how + " (RE-CHECK at 1.0: the bar's drain after a tap)",
+                                        "confidence": "MEDIUM-LOW", "play": rt.row}]
         setattr(build, models.ITEM_PRESSES, presses)
         if any(s.name == RUNIC_REPRIEVE for s in found) and any(
                 "Runic Ward has been damaged Recently" in e["text"] for e in source_lines):

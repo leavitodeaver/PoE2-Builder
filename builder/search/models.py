@@ -54926,3 +54926,52 @@ def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skil
                   f"(the strongest Ignite; all {many} consumptions taken as left); PoB's 0.5 50% more vs Frozen cancelled"),
         "play": ("Freeze the boss, then Ignite it with the Frostfire skill: the Freeze ends at once, and the Ignite runs "
                  f"{more:g}% stronger. Without Freezes: no boost.")}]
+
+
+# (MECHC103, R10; AUDIT66 A66-36 (a), the manager 8 Dec 23:13) retaliate_taps' caller. Retaliate's 1.0 share is GEMB1's
+# support10.stun_buildup_share (r10-gem2: models.SHARES[support10.STUN_BUILDUP_SHARE]); this branch doesn't have it, so the
+# taps are wired only where it is present (after the merge). Then: Assumptions.stun_bar_stats (MECH-C's) computes the
+# plan's Retaliate taps (retaliate_taps, the planned raised-line taps a round behind as every press input) into
+# stats[RETALIATE_TAPS_KEY] and build.retaliate_taps; the SHARES entry is wrapped so the taps' share joins GEMB1's
+# readings at independent times (1 - (1 - theirs) x (1 - the taps'), MEDIUM: the taps are timed to boss hits, the
+# parries to telegraphed ones); Assumptions' raised-shield block adds the extra taps to ITEM_PRESSES (the button cap)
+# and their time off the main skill. Without support10 (this branch alone): nothing, said in the MECHC103 report.
+RETALIATE_TAPS_KEY = "_retaliate_taps"
+RETALIATE_MORE_10 = (0.35, 0.40)  # (1.0.0 lines 1331-1332: Retaliate I / II's more while you have Stun Buildup)
+
+
+def stun_buildup_10_key() -> str | None:
+    """GEMB1's SHARES key for Retaliate's 1.0 share when support10 is on this tree, else None."""
+    try:
+        from builder.search import support10
+    except ImportError:
+        return None
+    key = getattr(support10, "STUN_BUILDUP_SHARE", None)
+    return key if key in SHARES else None
+
+
+def with_raise_taps(fn):
+    """Wrap a Stun Buildup share function: the plan's Raise Shield taps (stats[RETALIATE_TAPS_KEY]) join its share."""
+    def share(skill, stats: dict, main=None, prev: float = 0.0):
+        base, how, play = fn(skill, stats, main, prev)
+        taps = stats.get(RETALIATE_TAPS_KEY)
+        if not isinstance(taps, RetaliateTaps) or taps.share <= 0:
+            return base, how, play
+        both = 1 - (1 - min(max(base, 0.0), 1.0)) * (1 - taps.share)
+        return both, (f"{how}; with Raise Shield taps ({taps.how}), the two at independent times: {both:.0%} (MEDIUM)"), (
+            f"{play} {taps.row}".strip())
+    share.raise_taps = True
+    return share
+
+
+def wire_raise_taps() -> bool:
+    """Wrap GEMB1's Retaliate share with the taps once, when it is present; True when the taps are wired."""
+    key = stun_buildup_10_key()
+    if key is None:
+        return False
+    if not getattr(SHARES[key], "raise_taps", False):
+        SHARES[key] = with_raise_taps(SHARES[key])
+    return True
+
+
+wire_raise_taps()
