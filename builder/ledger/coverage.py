@@ -1501,8 +1501,16 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
         "every carrier SETS it to 0 (checked: all 30 rows, Minions.lua: the Ancestral Spirits, the Bear, the Wolves, "
         "Manifest Weapon, ...): their use time is NOT their animation's length but the skill's own attack / cast time, "
         "which is what PoB uses"),
-    "how_stunning": ("none", "behaviour", None, "a stun bonus on the minion's hits (75); its form UNVERIFIED" + _OPEN),
-    "base_heavy_stun_duration_ms": ("none", "behaviour", None, "the minion's Heavy Stun duration on the boss" + _OPEN),
+    "how_stunning": ("none", "behaviour", None, "a stun bonus on the minion's hits (75)? its meaning UNVERIFIED: no stat "
+        "description in any .csd, in no Mods row, not in the base .ot files of the export, not read by PoB (checked: "
+        "COV80); a RESEARCH question" + _OPEN),
+    "base_heavy_stun_duration_ms": ("ledger", "behaviour", None,
+        "no effect on the tool's numbers: it is how long the monster ITSELF stays Heavy Stunned (Monster.ot sets "
+        "base_heavy_stun_duration_ms = 2000 on every monster, bossbase.ot set_base_heavy_stun_duration_ms = 4000 for "
+        "bosses, playersummoneddjinnbase.ot 5600; the Blood-fevered Hookman's 2333 is its own), not a stun it inflicts; "
+        "the boss's stuns on your minions are read nowhere (checked: models.py's Explosive Demise note, no Light / Heavy "
+        "Stun reader takes minions; scratch/mech24/gf .ot export), so a longer own stun moves nothing the tool computes "
+        "(COV80)"),
     "untargetable_by_monster_ai": ("model", "defence", None,
         "enemies' AI never targets the minion: every carrier among your summons (the Djinns, Corpse Beetles, Living "
         "Lightning, Manifest Weapon) is also typed MinionsAreUndamagable, which assumptions.undamageable_minions keeps "
@@ -1528,9 +1536,21 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
         "carrying it are the boss reward mods MonsterUniqueT2Boss / T3Boss, MonsterQuestBossAct1-10, "
         "MonsterActBossAct1-10, each pairing it only with monster_slain_experience_+% / monster_dropped_item_quantity_+% "
         "/ monster_dropped_item_rarity_+%)"),
-    "start_at_zero_energy_shield": ("none", "defence", None, "the spectre's Energy Shield starts at 0" + _OPEN),
-    "base_presence_radius": ("none", "behaviour", None,
-        "the Bear companion's Presence radius; which of its effects read it UNVERIFIED" + _OPEN),
+    "start_at_zero_energy_shield": ("ledger", "defence", None,
+        "no effect on the headline, a bounded row (MEDIUM-LOW, COV80): \"Your Energy Shield starts at zero\" "
+        "(stat_descriptions; Mods ElderEnergyShieldStartsAtZero, on the Shielded Transcendent spectre only among PoB's "
+        "monster data, checked: grep of Spectres.lua / Minions.lua). A Spectre is summoned before the fight and Recharges "
+        "its Energy Shield before it reaches the boss, so the boss-kill model's full Life + ES pool is right for its "
+        "first life; a life after a death starts at 0 ES and Recharges only between the boss's hits on it: an OVERCOUNT "
+        "of at most its ES share of the pool (0.2 / (1.5 + 0.2) = 12%, Spectres.lua multipliers) on those lives, "
+        "labelled, not modelled"),
+    "base_presence_radius": ("ledger", "behaviour", None,
+        "no effect on the tool's numbers: the Wild Bear Spirit's own Presence radius (80), and nothing it or Wild "
+        "Protector does reads it (checked: the stat sets of CompanionBearMaul / Slam / Leap / LeapImpact / LeapImpact2 / "
+        "Warcry and WildProtectorPlayer in GrantedEffectStatSets 26650308 carry no presence stat; its Warcry has its own "
+        "area radius). Every player stat about a Companion and Presence reads YOUR Presence (\"while your Companion is in "
+        "your Presence\", stat_descriptions: damage_+%_while_in_presence_of_companion and the rest of the "
+        "*_presence_of_companion* family) (COV80)"),
     "action_speed_cannot_be_reduced_below_base": ("flavour", "flavour", None,
         "slow immunity: the builder models no boss slow on minions (COV77's BEAST_NO_EFFECT ruling for Slow "
         "resistance; a minion-slow model is routed FOR MECH-B), so it moves no number now (UNVERIFIED for the game)"),

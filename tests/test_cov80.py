@@ -147,3 +147,12 @@ def test_navira_is_pressed_on_cooldown_only_where_it_feeds_something():
     assert abs(charges["scale"] - 0.5 * 0.25) < 1e-9 and "Navira's Oasis" in presses
     assert models.navira_model(oasis, 1.0, None, main="Spark") [0] == []
     assert models.navira_model(well + oasis, 100.0, (0.5, ""), {models.NAVIRA_ENTRY}, "Spark", 500.0) == ([], [], {})
+
+
+def test_small_innate_stats_are_ruled_with_their_evidence():
+    from builder.ledger.coverage import INNATE_RULINGS
+    for stat in ("base_heavy_stun_duration_ms", "base_presence_radius", "start_at_zero_energy_shield"):
+        status, _, _, why = INNATE_RULINGS[stat]
+        assert status == "ledger" and why.startswith("no effect") and "checked" in why
+    assert "12%" in INNATE_RULINGS["start_at_zero_energy_shield"][3]  # (the bounded row)
+    assert INNATE_RULINGS["how_stunning"][0] == "none" and "UNVERIFIED" in INNATE_RULINGS["how_stunning"][3]
