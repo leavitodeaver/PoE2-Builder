@@ -4385,10 +4385,41 @@ HEXBLAST_CURSE_NOTE = ("; Hexblast is the main skill: it detonates the curse onc
                        "in the gap keeps PoB's curse: an OVERCOUNT of that share, not modelled)")
 
 
+# 1.0 (R10 MECHBB2; 1.0.0 line 980, a MISSING OPTION before): "Hexblast: No longer requires half of the curse's
+# duration to have expired to target an enemy, but deals 65% less damage and has 50% less Area of Effect in this case."
+# Two plays a curse: WAIT (as before: cast + delay + half the duration, full damage) or EARLY (detonate it as it lands:
+# cast + delay, 35% of the damage; the area's 50% less moves nothing on one boss). The player picks the better one for
+# each curse (a play strategy from the build's own cast, delay and duration): the damage a second it gives, x the main
+# skill's time a hand recast leaves (curse_model's charge, took / cycle). The pick doesn't weigh Hexblast's quality
+# bonus (more duration left on an early detonation: it favours EARLY, an UNDERCOUNT where only it would tip the pick);
+# the bonus is then read for the play picked. The curse's own effect on the boss between detonations is as before (not
+# modelled: an OVERCOUNT for other damage, larger under EARLY, named in the note).
+HEXBLAST_EARLY_LESS_1_0 = 65.0
+
+
+def hexblast_play(use, cast_time: float) -> tuple[float, float, bool]:
+    """(cycle s, damage a detonation as a share of full, detonated early) for a curse Hexblast detonates (see above);
+    `cast_time` its recast's (0: put back by itself)."""
+    wait = cast_time + use.delay + use.duration / 2
+    if not rules10.on():
+        return wait, 1.0, False
+    early = cast_time + use.delay
+    if early <= 0:
+        return wait, 1.0, False
+    left = 1 - HEXBLAST_EARLY_LESS_1_0 / 100
+
+    def kept(cycle: float) -> float:
+        return 1 - min(1.0, cast_time / cycle) if cycle > 0 else 0.0
+
+    if left * kept(early) / early > kept(wait) / wait:
+        return early, left, True
+    return wait, 1.0, False
+
+
 def hexblast_cycle(use, cast_time: float) -> float:
-    """Seconds between one detonation of a hand-cast curse and the next (its cast + CURSE_DELAY + half its duration),
-    GEM10's cycle; 0 when Hexblast doesn't detonate it."""
-    return (cast_time or 0.7) + use.delay + use.duration / 2 if use.hexblast else 0.0
+    """Seconds between one detonation of a hand-cast curse and the next (its cast + CURSE_DELAY + half its duration,
+    GEM10's cycle; 1.0: the play hexblast_play picks); 0 when Hexblast doesn't detonate it."""
+    return hexblast_play(use, cast_time or 0.7)[0] if use.hexblast else 0.0
 
 
 def hexblast_main(groups: list[dict]) -> bool:
@@ -4654,8 +4685,13 @@ def curse_model(uses: list[CurseUse], skills: list[Skill], main: Skill | None,
         if use.by_hand and main is not None and cast is not None and cast is not main:
             took = cast.cast_time or 0.7
             every = hexblast_cycle(use, took) or use.duration  # (MECHB31: once a cycle when Hexblast detonates it)
-            if use.hexblast:
+            if use.hexblast and not hexblast_play(use, took)[2]:
                 basis += HEXBLAST_CURSE_NOTE.format(every, took, use.delay, use.duration, 1 - use.duration / 2 / every)
+            elif use.hexblast:  # (R10 MECHBB2, 1.0.0 line 980: detonated as it lands, hexblast_play)
+                basis += (f"; Hexblast is the main skill and detonates it as soon as it lands (1.0: 65% less damage, "
+                          f"the better play here): recast every {every:.3g} s ({took:.2g} s cast + {use.delay:g} s "
+                          "delay), so the boss carries it almost none of the fight (other damage keeps PoB's curse: an "
+                          "OVERCOUNT of that share, not modelled)")
             lost = min(1.0, took / every)
             if 0 < use.fight < every:  # (RAMP2: one cast in a fight shorter than its cycle: its time out of the fight)
                 lost = min(1.0, took / use.fight)
@@ -8837,11 +8873,15 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
     by_name = {s.name: s for s in skills}
     label = "Hexblast: detonations its curses allow"
     play = ("Hexblast can only detonate a curse at least half expired, and removes it: re-curse the boss, wait half the "
-            "curse's duration, then Hexblast.")
+            "curse's duration, then Hexblast." if not rules10.on() else
+            "Hexblast removes the curse it detonates; before half its duration has run it deals 65% less (1.0): "
+            "re-curse the boss and either wait half the curse's duration or detonate it as it lands, whichever this "
+            "build's curses favour (the basis names each).")
     level_stats = level_stats or {}
     per_second = number(level_stats.get(HEXBLAST_REMAINING_STAT))
     most = number(level_stats.get(HEXBLAST_MAX_STAT)) or 10.0
     rate, parts, weighted, top, shares = 0.0, [], 0.0, 0.0, 0.0
+    valued = 0.0  # (R10 MECHBB2, line 980: the detonations a second weighted by their damage, 1.0's early play)
     counted = 0
     for use in uses:
         if use.share <= 0:
@@ -8855,18 +8895,25 @@ def hexblast_model(skills: list[Skill], uses: list, stats: dict, main: Skill | N
             continue
         counted += 1
         cast = (by_name[use.name].cast_time or 0.7) if use.by_hand and use.name in by_name else 0.0
-        cycle = cast + use.delay + use.duration / 2  # (MECH86: the curse's own delay, PoB's)
+        # (MECH86: the curse's own delay, PoB's; R10 MECHBB2, line 980: the play hexblast_play picks)
+        cycle, value, early = hexblast_play(use, cast)
         rate += use.share / cycle
+        valued += use.share * value / cycle
         # (RAMP13) the duration left when it's detonated: d / 2 when Hexblast waits for it, less when casts come slower
-        found_at = max(use.duration / 2, 1.0 / speed - cast - use.delay)
+        # (1.0's early play: all of it, less what a slower cast waits past the landing)
+        found_at = (max(0.0, 1.0 / speed - cast - use.delay) if early
+                    else max(use.duration / 2, 1.0 / speed - cast - use.delay))
         left = max(0.0, use.duration - found_at)
         each = use.share / max(cycle, 1.0 / speed)
-        weighted, top, shares = weighted + each * left, top + each * use.duration / 2, shares + each
+        weighted, top, shares = weighted + each * left, top + each * (use.duration - found_at if early else
+                                                                       use.duration / 2), shares + each
         parts.append(f"{use.name}: one detonation per {cycle:.3g} s (" + (f"{cast:.2g} s cast + " if cast else "")
-                     + f"{use.delay:.3g} s delay + half of {use.duration:.3g} s), {left:.3g} s left on it")
+                     + (f"{use.delay:.3g} s delay; 1.0: detonated as it lands at {value:.0%} damage, the better play "
+                        f"(waiting for half: {cast + use.delay + use.duration / 2:.3g} s at full)" if early else
+                        f"{use.delay:.3g} s delay + half of {use.duration:.3g} s)") + f", {left:.3g} s left on it")
     if not uses:
         parts.append("no curse in the build")
-    ratio = min(1.0, rate / speed)
+    ratio = min(1.0, rate / speed) * (valued / rate if rate > 0 else 1.0)
     less = (1.0 - ratio) * 100
     mean_left = weighted / shares if shares > 0 else 0.0
     more = per_second * mean_left
