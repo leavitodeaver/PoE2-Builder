@@ -8545,13 +8545,7 @@ class Assumptions:
         totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
             build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), name)
         hand_mods, hand_notes = hand_mods + totem10_mods, hand_notes + totem10_rows
-        # (MECHC103, R10, 1.0.0 line 1228: Derange reworked; recovery.derange_10) own names
-        derange10_on = any(g.get("name") == recovery_mod.DERANGE and g.get("enabled", True)
-                           for g in (build.main_group() or {}).get("gems") or [])
-        if derange10_on:
-            derange10_mods, derange10_rows = recovery_mod.derange_10(
-                build.call("stats", fields=list(recovery_mod.DERANGE_FIELDS)), name, True)
-            hand_mods, hand_notes = hand_mods + derange10_mods, hand_notes + derange10_rows
+        # (MECHC103, R10, 1.0.0 line 1228: Derange 1.0 is GEM77's PoB data patch alone; recovery.py's Derange note)
         # (MECHC103, R10, 1.0.0 line 828: the keystone Trarthan Ingenuity; flasks.trarthan_ingenuity) own names
         if any(flasks_mod.TRARTHAN.search(t) for t in texts):
             trarthan_types = set((getattr(getattr(build, "ctx", None), "gems", {}).get(name) or {}).get("skillTypes") or [])

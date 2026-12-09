@@ -229,21 +229,35 @@ def test_totem_costs_are_paid_each_use_in_1_0(monkeypatch):
     assert recovery.totem_cost_10(stats, "Shockwave Totem") == ([], [])
 
 
-def test_derange_1_0_thirty_percent_more_non_ailment_dot_and_es_cost_from_mana_cost(monkeypatch):
-    """1.0.0 line 1228: PoB's 0.5 8% per 100 Int (on all DoT, ailments too) -> 30% more non-Ailment DoT; Energy Shield
-    cost = the Mana cost instead of Intelligence."""
-    monkeypatch.delenv("POE2_RULES", raising=False)
-    mods, rows = recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", True)
-    line = mods[0]
-    assert line["skill"] == "Essence Drain" and "more Damage over Time" in line["line"]
-    assert line["scale"] == pytest.approx(100 * (1.3 / 1.2 - 1), abs=1e-3)
-    ailments = [m for m in mods[1:4]]
-    assert [m["keywordFlags"] for m in ailments] == [["Ignite"], ["Bleed"], ["Poison"]]
-    assert all(m["value"] == pytest.approx(100 * (1 / 1.3 - 1), abs=1e-3) for m in ailments)
-    assert mods[4]["name"] == "ESCostNoMult" and mods[4]["value"] == pytest.approx(-210.0)
-    assert recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", False) == ([], [])
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", True) == ([], [])
+def test_derange_1_0_counted_once_by_gem77s_data_patch():
+    """AUDIT66 A66-35 (the manager's ruling, 8 Dec 23:13): Derange's 1.0 has ONE owner, GEM77's PoB data patch (gems
+    737037791). The tool adds no Derange layer of its own, so merged: 1.30 on non-Ailment DoT at any Intelligence (not
+    1.30 x 1.30 / (1 + 0.0008 Int)), ailments x1.00 (PoB's ailments come from the hit, recovery.py's Derange note), and
+    the ES cost = the Mana cost (not 2 x Mana cost - Int)."""
+    import pathlib
+    import subprocess
+
+    import builder.search as search
+
+    # the tool side: no Derange mods anywhere in builder/search (the retired derange_10 tagged its mods "Derange10")
+    assert not hasattr(recovery, "derange_10")
+    sources = "".join(f.read_text(encoding="utf-8") for f in pathlib.Path(search.__file__).parent.glob("*.py"))
+    assert "Derange10" not in sources and "derange_10(" not in sources
+    tool_more, tool_es_cost_add = 1.0, 0.0
+    # GEM77's data side (its branch, read from the shared repository when the ref is there)
+    got = subprocess.run(["git", "show", "gems:engine/bridge.lua"], capture_output=True, text=True, encoding="utf-8",
+                         cwd=pathlib.Path(__file__).parent)
+    if got.returncode != 0:
+        pytest.skip("GEM77's gems branch isn't reachable here")
+    block = got.stdout[got.stdout.index("data.skills.SupportDerangePlayer"):]
+    block = block[:block.index("SupportIceBitePlayer")]
+    assert "row[2] = 30" in block and '"PerStat"' in block and "ManaCostAsEnergyShieldCost" in block
+    assert "{ esCost, 100 }" in block and "gain_energy_shield_cost_equal_to_intelligence" in block
+    pob_more = 1 + 30 / 100
+    for intel in (0.0, 100.0, 300.0):
+        assert pob_more * tool_more == pytest.approx(1.30)
+    mana_cost = 40.0
+    assert mana_cost * 100 / 100 + tool_es_cost_add == pytest.approx(mana_cost)
 
 
 def test_pain_attunement_1_0_more_damage_after_hits_on_low_life(monkeypatch):

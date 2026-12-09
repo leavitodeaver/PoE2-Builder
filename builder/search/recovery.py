@@ -4918,43 +4918,15 @@ def totem_cost_10(stats: dict, main: str | None) -> tuple[list[dict], list[dict]
                    "confidence": "MEDIUM", "play": ""}]
 
 
-# (MECHC103, R10, 1.0.0 line 1228) Derange 1.0: "No longer has Supported Skills gain an Energy Shield cost equal to your
-# Intelligence, or Supported Skills deal 8% more non-Ailment Damage over time per 100 Intelligence. It now has Supported
-# Skills Gain 100% of Mana Cost as Extra Energy Shield Cost, and Supported Skills deal 30% more non-Ailment Damage over
-# time." PoB (0.5 data, sup_int.lua SupportDerangePlayer) gives the supported skill Damage MORE 8% per 100 Int on
-# ModFlag.Dot (which its ailment calculations carry too: CalcOffence 5212, so it reaches Ignite / Bleed / Poison, which
-# "non-Ailment" excludes) and ESCostNoMult = 100% of Int. Under 1.0, on the main skill when its group has Derange: one
-# "more Damage over Time" line taking PoB's 1 + 0.08 x Int / 100 to 1.30, each ailment's calculation brought back to x1
-# (Damage MORE on keyword Ignite / Bleed / Poison, 1 / 1.30 - 1), and the Energy Shield cost moved from Int to the
-# skill's Mana cost a use (ESCostNoMult BASE ManaCost - Int). Its "can now also support Channelled Skills" is the
-# support's legality (the gem data's excludeSkillTypes: FOR GEM77, the 11 Dec export). 0.5 rules: PoB's reading.
-DERANGE = "Derange"
-DERANGE_MORE_10 = 30.0  # (1.0.0 line 1228)
-DERANGE_PER_100_INT_05 = 8.0  # (PoB sup_int.lua, 0.5 constantStats)
-DERANGE_AILMENTS = ("Ignite", "Bleed", "Poison")
-DERANGE_FIELDS = ("Int", "ManaCost")
-
-
-def derange_10(stats: dict, main: str | None, supported: bool) -> tuple[list[dict], list[dict]]:
-    """(PoB mods, rows) for 1.0's Derange on the main skill (the note above); ([], []) under the 0.5 rules or without it."""
-    from builder import rules10
-    from builder.search import models
-
-    if not rules10.on() or not main or not supported:
-        return [], []
-    intel, mana_cost = max(_num(stats.get("Int")), 0.0), max(_num(stats.get("ManaCost")), 0.0)
-    old = 1 + DERANGE_PER_100_INT_05 * intel / 100 / 100
-    new = 1 + DERANGE_MORE_10 / 100
-    mods = [models.line("1% more Damage over Time", 100 * (new / old - 1), skill=main, tag="Derange10")]
-    mods += [models.raw_mod("Damage", "MORE", 100 * (1 / new - 1), main, tag="Derange10", keywords=[kind])
-             for kind in DERANGE_AILMENTS]
-    if mana_cost != intel:
-        mods.append(models.raw_mod("ESCostNoMult", "BASE", mana_cost - intel, main, tag="Derange10"))
-    return mods, [{"label": "Derange (1.0)*", "value": f"30% more non-Ailment Damage over Time; Energy Shield cost "
-                   f"{mana_cost:,.1f} a use (= its Mana cost)",
-                   "basis": (f"1.0.0 line 1228; PoB's 0.5 reading (x{old:.3f} on all Damage over Time, ailments too, and "
-                             f"an Energy Shield cost of your {intel:,.0f} Intelligence) replaced on {main}"),
-                   "confidence": "MEDIUM", "play": ""}]
+# (MECHC103, R10, 1.0.0 line 1228) Derange 1.0: ONE OWNER, GEM77's data patch (gems 737037791, engine/bridge.lua's
+# load-time block: PoB's own Derange Dot MORE reads 30 with no per-Intelligence tag, gain_energy_shield_cost_equal_to_
+# intelligence removed, ManaCostAsEnergyShieldCost 100 added). The tool-side layer that stood here (derange_10, ac7b9c68e)
+# assumed PoB still held the 0.5 numbers, so the two together gave x1.30 x 1.30 / (1 + 0.0008 Int) on non-Ailment DoT
+# and an ES cost of 2 x Mana cost - Int: retired (AUDIT66 A66-35; the manager's ruling, 8 Dec 23:13). It had no 0.5-only
+# part. PoB keeps ailments out itself: its ailment damage is the hit's source damage (CalcOffence calcAilmentDamage 5111,
+# the DPS at 5355-5357), and nothing there sums a Damage MORE on the ailment's Dot config (checked: CalcOffence
+# 5111-5420, every Sum / More on dotCfg is the enemy's DamageTaken, AilmentEffect or a duration), so PoB's Dot MORE never
+# reaches Ignite / Bleed / Poison. The old note here said it did: wrong.
 
 
 # (MECHC103, R10, 1.0.0 line 833) Pain Attunement reworked: "Deal 20% more Damage for 8 seconds when you are Hit by an
