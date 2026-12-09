@@ -3438,9 +3438,10 @@ def test_toxic_domain_pustules_are_held_to_one_a_fuse_too():
     assert notes[0]["label"].startswith("Toxic Domain")
 
 
-def test_toxic_growth_bursts_at_most_its_pustule_limit_a_fuse():
+def test_toxic_growth_bursts_at_most_its_pustule_limit_a_fuse(monkeypatch):
     """Toxic Growth (MECHB14): 5 Pustules a cast under a Limit of 5 (a new one makes the oldest disappear), 15 s fuse:
     at most Limit / fuse bursts a second, the Limit from the bridge (quality and "+N to Limit") or the base 5."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     from builder.search import models
 
     found = [models.Skill("Toxic Growth", 3, stat_set="Explosion"), models.Skill("Toxic Growth", 5, stat_set="Pustules")]

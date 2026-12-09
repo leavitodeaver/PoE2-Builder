@@ -17364,7 +17364,15 @@ PLANTS_A_USE = {"Vine Arrow": (1.0, "one plant a landed arrow"),
 # The upper reading, a row not counted (GEM25, the manager's GEM25 brief: the lower reading the headline, overcounts first):
 # all of Toxic Growth's Pustules a use exploding on the boss (LOW).
 PLANTS_A_USE_UPPER = {"Toxic Growth": (5.0, "all 5 Pustules a use, each explosion reaching the boss "
-                                              "(LOW)")}
+                                              "(LOW)")}  # (1.0: 4, plants_upper(); line 903)
+
+
+def plants_upper(source: str) -> tuple[float, str] | None:
+    """PLANTS_A_USE_UPPER's row for `source`, Toxic Growth's at 1.0's 4 Pustules a use (line 903)."""
+    row = PLANTS_A_USE_UPPER.get(source)
+    if row and source == "Toxic Growth" and rules10.on():
+        return (TOXIC_PUSTULES_1_0, "all 4 Pustules a use (1.0), each explosion reaching the boss (LOW)")
+    return row
 # Toxic Growth's Pustules reaching the boss (GEM25; RESEARCH35 R35-4, research/toxic-growth-pustules-on-boss.md, LOW-MEDIUM):
 # a use fires n Pustules (base_number_of_projectiles 5, TOXIC_PUSTULES) landing over a 4.5 m spread (the skill's
 # hidden active_skill_base_secondary_area_of_effect_radius 45, a rain area that area modifiers scale: R = 4.5 m x
@@ -17498,7 +17506,7 @@ def accelerated_growth_model(parts: list[dict], share: float, share_parts: list[
         total += rate * blast
         if part.get("source") == "Toxic Growth":  # (RESEARCH35 R35-22: the boss-arena bug's row)
             arena += rate * blast
-        up_per, up_what = PLANTS_A_USE_UPPER.get(part.get("source"), (per, what))
+        up_per, up_what = plants_upper(part.get("source")) or (per, what)
         if part.get("most") is not None and up_per > per:
             up_per, up_what = number(part["most"]), f"all {number(part['most']):g} Pustules a use reaching the boss (LOW)"
         upper += uses * up_per * share * stay * blast
@@ -38778,6 +38786,30 @@ PUSTULE_SKILL, PUSTULE_SET, PUSTULE_FUSE = "Poison Spores", "Pustule Explosion",
 PUSTULE_SKILLS = (PUSTULE_SKILL, "Toxic Domain", "Toxic Growth")
 PUSTULE_SETS = {"Toxic Growth": "Explosion"}  # (the others: PUSTULE_SET)
 PUSTULE_LIMIT = {"Toxic Growth": 5}  # (base, when the bridge gives no pustuleLimit; the others: one per enemy)
+# 1.0 (R10 MECHBB1; 1.0.0 line 903: "Toxic Growth: Now fires 4 Pustules (previously 5) with a limit of 12 (previously
+# 5) ... Quality now grants 0-20% more magnitude of Poisons inflicted (Fires +0-1 Pustule and Limit +0-1 Pustule)":
+# the parenthesis is the old quality, so quality no longer raises the Limit or the count). The bridge's pustuleLimit is
+# PoB's 0.5 stat with quality plus the "+N to Limit" lines (AdditionalCooldownUses); pustuleLimitBase (the stat with
+# quality alone) lets toxic_growth_limit keep the lines and swap the base. An UNDERCOUNT where the Limit bound (5 ->
+# 12), with the count a use's OVERCOUNT (5 -> 4: TOXIC_PUSTULES_1_0, toxic_pustules()).
+PUSTULE_LIMIT_1_0 = {"Toxic Growth": 12}
+TOXIC_PUSTULES_1_0 = 4.0
+
+
+def toxic_growth_limit(name: str, rates: list[dict]) -> float:
+    """The PUSTULE_LIMIT skill's Pustule Limit from the bridge's rows (pustuleLimit; 1.0: the 1.0 base plus the rows'
+    "+N to Limit" lines, pustuleLimit - pustuleLimitBase, the 0.5 base 5 taken off where the base isn't given)."""
+    limits = [r for r in rates if number(r.get("pustuleLimit")) > 0]
+    if not rules10.on():
+        return max(number(r.get("pustuleLimit")) for r in limits) if limits else float(PUSTULE_LIMIT[name])
+    lines = max((number(r.get("pustuleLimit")) - (number(r.get("pustuleLimitBase")) or PUSTULE_LIMIT[name])
+                 for r in limits), default=0.0)
+    return float(PUSTULE_LIMIT_1_0[name]) + max(lines, 0.0)
+
+
+def toxic_pustules() -> float:
+    """Toxic Growth's Pustules a use (base_number_of_projectiles): 5 in 0.5, 4 in 1.0 (line 903)."""
+    return TOXIC_PUSTULES_1_0 if rules10.on() else TOXIC_PUSTULES
 
 
 def pustule_explosion_added(rates: list[dict], explosion_dps: float, radius: float, stats: dict | None,
@@ -38902,7 +38934,7 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
                      f"inflict on the boss don't reach them (RESEARCH26 R26-79). If they did: {stored_how}",
             "confidence": "LOW"}]
     limits = [number(r.get("pustuleLimit")) for r in rates if number(r.get("pustuleLimit")) > 0]
-    limit = (max(limits) if limits else float(PUSTULE_LIMIT[name])) if ground else 1.0
+    limit = toxic_growth_limit(name, rates) if ground else 1.0  # (R10 MECHBB1: 1.0's 12, line 903)
     reach = pustules_on_boss(limit, radius) if ground else 1.0  # (MECHB44, R35-4: of the Limit, those reaching the boss)
     share = min(1.0, reach / fuse / speed)
     still, still_how, still_rows = 1.0, "", ""
@@ -39005,7 +39037,7 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
     ground = name in PUSTULE_LIMIT
     poison = 0.0 if ground else max(poison_dps, 0.0)
     limits = [number(r.get("pustuleLimit")) for r in rates if number(r.get("pustuleLimit")) > 0]
-    limit = (max(limits) if limits else float(PUSTULE_LIMIT[name])) if ground else 1.0
+    limit = toxic_growth_limit(name, rates) if ground else 1.0  # (R10 MECHBB1: 1.0's 12, line 903)
     overgrown = min(max(overgrown, 0.0), 1.0)
 
     def more(stored: float) -> float:

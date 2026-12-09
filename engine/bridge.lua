@@ -7003,6 +7003,7 @@ function bridge.useRates(args)
 				local base = okStats and stats and stats["number_of_poisonbloom_arrow_bloom_allowed"]
 				if base and base > 0 then
 					entry.pustuleLimit = jsonNumber(base + skill.skillModList:Sum("BASE", skill.skillCfg, "AdditionalCooldownUses"))
+					entry.pustuleLimitBase = jsonNumber(base)  -- (R10 MECHBB1: models.toxic_growth_limit swaps it for 1.0's 12)
 				end
 				-- (MECHB39, SEARCH28 item 4a: a chosen press rate for a duration skill, models.press_use_rate) how many of
 				-- its instances can be up at once: its own "number_of_X_allowed" / "base_number_of_X_allowed" stat

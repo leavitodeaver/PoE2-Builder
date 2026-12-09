@@ -236,3 +236,21 @@ def test_892_one_burst_per_ice_tipped_use(rules10):
 def test_892_the_05_path(rules05):
     assert models.ice_tipped_bursts(0.4, 4.0) == (0.4, "")
 
+# ---- 1.0.0 line 903: Toxic Growth fires 4 Pustules (was 5), Limit 12 (was 5) ----
+
+def test_903_toxic_growths_count_and_limit(rules10):
+    assert models.toxic_pustules() == 4.0
+    # the bridge's 0.5 base with quality 5 plus one "+1 to Limit" line: 12 + 1
+    assert models.toxic_growth_limit("Toxic Growth", [{"pustuleLimit": 6, "pustuleLimitBase": 5}]) == 13.0
+    # an older row without the base: the 0.5 base 5 taken off
+    assert models.toxic_growth_limit("Toxic Growth", [{"pustuleLimit": 5}]) == 12.0
+    assert models.toxic_growth_limit("Toxic Growth", []) == 12.0
+    assert models.plants_upper("Toxic Growth")[0] == 4.0
+
+
+def test_903_the_05_path(rules05):
+    assert models.toxic_pustules() == 5.0
+    assert models.toxic_growth_limit("Toxic Growth", [{"pustuleLimit": 6, "pustuleLimitBase": 5}]) == 6.0
+    assert models.toxic_growth_limit("Toxic Growth", []) == 5.0
+    assert models.plants_upper("Toxic Growth")[0] == 5.0
+
