@@ -14,3 +14,21 @@ def test_the_switch_reads_the_environment(monkeypatch):
     assert finalize_tail_seconds(600) == 0.0
     monkeypatch.delenv("POE2_SEARCH_FINALIZE_TAIL")
     assert finalize_tail_seconds(600) == 108.0
+
+
+def test_the_reserve_holds_the_late_steps_caps(monkeypatch):
+    """(SEARCH70; the manager 9 Dec 09:54) the gear late fill (min(60, polish)) and the late support fill (30) are kept
+    back too; each switch off reserves nothing; FINALIZE_TAIL off keeps back neither."""
+    from builder.search.run import late_steps_seconds
+
+    for k in ("POE2_SEARCH_FINALIZE_TAIL", "POE2_SEARCH_LATE_FILL", "POE2_SEARCH_LATE_SUPPORT_FILL"):
+        monkeypatch.delenv(k, raising=False)
+    assert late_steps_seconds(60.0) == 90.0
+    assert late_steps_seconds(20.0) == 50.0
+    monkeypatch.setenv("POE2_SEARCH_LATE_FILL", "0")
+    assert late_steps_seconds(60.0) == 30.0
+    monkeypatch.setenv("POE2_SEARCH_LATE_SUPPORT_FILL", "0")
+    assert late_steps_seconds(60.0) == 0.0
+    monkeypatch.delenv("POE2_SEARCH_LATE_FILL")
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")
+    assert late_steps_seconds(60.0) == 0.0
