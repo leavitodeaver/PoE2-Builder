@@ -239,3 +239,20 @@ def test_totem_costs_are_paid_each_use_in_1_0(monkeypatch):
     assert recovery.totem_cost_10({**stats, "TotemPlacementSpeed": 0.0}, "Spark") == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.totem_cost_10(stats, "Shockwave Totem") == ([], [])
+
+
+def test_derange_1_0_thirty_percent_more_non_ailment_dot_and_es_cost_from_mana_cost(monkeypatch):
+    """1.0.0 line 1228: PoB's 0.5 8% per 100 Int (on all DoT, ailments too) -> 30% more non-Ailment DoT; Energy Shield
+    cost = the Mana cost instead of Intelligence."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, rows = recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", True)
+    line = mods[0]
+    assert line["skill"] == "Essence Drain" and "more Damage over Time" in line["line"]
+    assert line["scale"] == pytest.approx(100 * (1.3 / 1.2 - 1), abs=1e-3)
+    ailments = [m for m in mods[1:4]]
+    assert [m["keywordFlags"] for m in ailments] == [["Ignite"], ["Bleed"], ["Poison"]]
+    assert all(m["value"] == pytest.approx(100 * (1 / 1.3 - 1), abs=1e-3) for m in ailments)
+    assert mods[4]["name"] == "ESCostNoMult" and mods[4]["value"] == pytest.approx(-210.0)
+    assert recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", False) == ([], [])
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", True) == ([], [])
