@@ -18094,7 +18094,14 @@ class Conditions:
             stats["_incision_others"] = self._incision_others(stats["_side_rows"], every)
         self._side_galvanic_wave(stats["_side_rows"], stats)  # (MECHC80: Repulsion Wave's Shocks, MECH122)
         # (MECH105 / MECH106: the Maim support on the main skill and on the side Attacks, MAIM_STAT's note)
-        if maimed := self._support_maim(stats, main_types, texts, stats["_side_rows"]):
+        maimed = self._support_maim(stats, main_types, texts, stats["_side_rows"])
+        # (BEAST12's hook, HOOKS.md line 19, the manager 9 Dec 01:12: the skills' own global_maim_on_hit and the minions'
+        # own maim_on_hit_% / MonsterMaimOnHit, models.more_maim (BEAST10, beast1 3e702b2cf), joined to the support's;
+        # MECH139's _spectre_maim below reads main_hand_local_maim_on_hit_% only, which more_maim leaves out (no double
+        # count). Guarded: more_maim arrives with the beast train; until then nothing changes)
+        if (more_maim := getattr(models, "more_maim", None)) and (more := more_maim(self, stats, main_types, texts, maimed)):
+            maimed = more
+        if maimed:
             stats["_debuff_extra"]["conditionEnemyMaimed"] = maimed
         if spectre_maim := self._spectre_maim(minion_rows):  # (MECH139: a monster skill's own Maim, models.SPECTRE_STATS)
             got = stats["_debuff_extra"].get("conditionEnemyMaimed")
