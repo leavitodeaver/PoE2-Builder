@@ -1,0 +1,85 @@
+# R10 MECH147 (8 Dec 2026; entries added by TRAIN171 on the manager's 06:15 order, ledger only): the ban ids MECH147's
+# 1.0 readers check in a request's forbidden entries (models.py NECROTIC_ENTRY, DECAY_ENTRY, ICE_BITE_ENTRY,
+# FIND_WEAKNESS_ENTRY, FROSTFIRE_ENTRY) had no ledger entry (test_cov66::test_every_code_ban_id_has_a_ledger_entry).
+# Each entry describes the model as its code comment in builder/search/models.py says; no stat is claimed (stats: [],
+# as models-r10-mechbc1.yaml), so no other entry's stat is doubled. Every number is the 1.0 notes' (provisional until
+# the 11 Dec game data: RE-CHECK at 1.0).
+
+- id: model-mech147-necrotic-poison
+  title: "Necrotic Poison under 1.0: Necrotic Poisons meet no Poison limit (gas clouds always Necrotic, Splinter of Lorrata makes every Poison you inflict Necrotic, Plague Bearer's nova Necrotic); a Necrotic Poison can't be Spread (OVER/UNDER)"
+  kind: model
+  model: necrotic_poison_model
+  stats: []
+  skill: ["Gas Arrow", "Herald of Plague", "Plague Bearer"]
+  confidence: "MEDIUM (the notes' lines; Splinter's scope R101-2 MEDIUM; the no-Spread rule poe2db's keyword only, BEST JUDGMENT)"
+  notes: >-
+    1.0.0 lines 538 (Splinter of Lorrata: "now causes Poison you inflict to be Necrotic, instead of allowing Poison to
+    stack infinitely"), 549 ("Gas Clouds now always inflict a single Necrotic Poison"), 1063 (Plague Bearer "Now
+    inflicts Necrotic Poison"). Splinter: PoB gets PoisonCanStack + PoisonStacks OVERRIDE for every Poison the wielder
+    inflicts (row: the weapon's hits only, the 0.5 scope); minions' Poisons untouched. With every Poison Necrotic,
+    Herald of Plague's spread is taken to 0 (labelled, the row keeps it whole). Only under the 1.0 rules.
+  sources: ["builder/search/models.py (NECROTIC_POOLS, NECROTIC_ALL, all_poison_necrotic, necrotic_poison_model, necrotic_poison_dps)"]
+  status: proposed
+
+- id: model-mech147-decay
+  title: "Decay (1.0's debuff): its sources' Decay a second on the boss against a remover's rate (Soul Extraction): the remover's bonus counts for the share of its channel the boss holds Decay (NEW)"
+  kind: model
+  model: decay_on_target
+  stats: []
+  skill: ["Contagion", "Essence Drain", "Profane Ritual", "Soul Extraction", "Decaying Hex"]
+  confidence: "MEDIUM (the amounts provisional, one table geometric between the notes' ends; that held Decay doesn't expire is BEST JUDGMENT)"
+  notes: >-
+    1.0.0 line 545 ("Decay is a Debuff applied by certain Chaos skills such as Contagion, Essence Drain and Profane
+    Ritual which can then be removed by skills that interact with Decay such as Soul Extraction"), 977 (Contagion 1-47
+    Decay a second), 981 (Profane Ritual 39-326.1), 1226 (Profane Decay, Decaying Hex's skill, inflicts Decay over
+    Time). The boss holds Decay min(1, inflicted / removed) of the channel once the bank built before it is spent.
+    Not the older Profane Decay damage (PROFANE_DECAY). Only under the 1.0 rules.
+  sources: ["builder/search/models.py (DECAY_PER_SECOND_10, decay_per_second_10, decay_on_target, profane_decay_1_0)", "builder/search/assumptions.py (DECAY_ENTRY's reader)"]
+  status: proposed
+
+- id: model-mech147-ice-bite
+  title: "Ice Bite I / II under 1.0: the Cold gain buff lasts 6 s, x1.5 when Freezing a Unique (9 s on the boss), read at its own share of the fight over PoB's 4 s Frozen-recently box (OVER/UNDER)"
+  kind: model
+  model: ice_bite_10
+  stats: []
+  skill: ["Ice Bite", "Ice Bite I", "Ice Bite II"]
+  confidence: "LOW-MEDIUM (buff duration modifiers on the supported skill not read: an UNDERCOUNT where they exist, labelled)"
+  notes: >-
+    1.0.0 lines 1268-1269: "gain 25% of Damage as Cold Damage for 6 seconds on Freezing an Enemy with Supported Skills
+    (previously 5 seconds), and now has 50% more Buff duration when Freezing a Unique Enemy". PoB holds the buff on its
+    FrozenEnemyRecently box (4 s window, shared by every such line); the gap between the buff's own share (Freezes a
+    second over a 9 s window) and the box's weight is added as the same BASE. One model only: GEM77's own uptime
+    function was removed (0eccd2822, AUDIT66 A66-37). Only under the 1.0 rules.
+  sources: ["builder/search/models.py (ICE_BITE_UNIQUE_10, ice_bite_10)"]
+  status: proposed
+
+- id: model-mech147-find-weakness
+  title: "Find Weakness (Ambush renamed, 1.0): the 100% more crit vs Full Life cancelled; 5 Critical Weakness a supported hit on the Full Life boss instead (OVER/UNDER)"
+  kind: model
+  model: find_weakness_10
+  stats: []
+  skill: ["Find Weakness", "Ambush"]
+  confidence: "MEDIUM (the stacks' 8 s past the Full Life window not counted: an UNDERCOUNT, labelled)"
+  notes: >-
+    1.0.0 line 1171: "Ambush Support: Has been renamed to Find Weakness. No longer grants Supported Skill has 100% more
+    Critical Hit Chance against Enemies that are on Full Life. It now has Supported Skill inflicts 5 Critical Weakness
+    on Hit against Enemies on Full Life." PoB 0.5's CritChance MORE under the FullLife condition is cancelled under the
+    same condition; the stacks (cap 10, 8 s) go to critical_weakness_stacks' on-hit list at the Full Life share.
+    Only under the 1.0 rules.
+  sources: ["builder/search/models.py (FIND_WEAKNESS_STAT, FIND_WEAKNESS_STACKS_10, find_weakness_10)"]
+  status: proposed
+
+- id: model-mech147-frostfire
+  title: "Frostfire under 1.0: an Ignite on the Frozen Unique consumes all its Freeze consumptions for 100% more Ignite (25% + 3 x 25%), ending the Freeze on that hit; PoB 0.5's 50% more vs Frozen cancelled (OVER/UNDER)"
+  kind: model
+  model: frostfire_10
+  stats: []
+  skill: ["Frostfire"]
+  confidence: "MEDIUM (all three consumptions taken as left: an OVERCOUNT where another consumer takes some, labelled)"
+  notes: >-
+    1.0.0 line 1257: "Now consumes all Freeze consumptions on the enemy to deal 25% more Ignite Damage, plus 25% more
+    Ignite Damage per Freeze consumption consumed"; line 566: a Unique's Freeze takes 3 Consumes. The boosted Ignite
+    holds a share u = min(1, Freezes a second x Ignite duration): AilmentMagnitude MORE u x 100 on Ignite; the Freeze
+    ends on that hit (conditions' _consume_all). Only under the 1.0 rules.
+  sources: ["builder/search/models.py (FROSTFIRE_STAT, FROSTFIRE_BASE_10, FROSTFIRE_PER_10, frostfire_10)"]
+  status: proposed
