@@ -79,3 +79,14 @@ def test_a65_100_inferno_left_eternal_flames_category():
     assert row and row["line"] == 1243 and renames10.category_changed("Eternal Flame III") is row
     assert renames10.category_changed("Eternal Flame I") is None and renames10.category_changed("Overcharge") is None
     assert renames10.same("Inferno", "Eternal Flame III") and renames10.behaviour_changed("Inferno") is None
+
+
+def test_spirit_walker_goddess_names_swap_between_two_nodes():
+    """1.0.0 line 741 (FROM MECH147): two Spirit Walker passives renamed; the goddess names swap, each node keeps its
+    'Balance' / 'Guidance' (0.5 tree nodes 765 and 27773)."""
+    assert renames10.new_name("The Catha's Balance") == "The M\u00f3rrigan's Balance"
+    assert renames10.new_name("The M\u00f3rrigan's Guidance") == "The Catha's Guidance"
+    assert renames10.same("The Catha's Guidance", "The M\u00f3rrigan's Guidance")
+    assert not renames10.same("The Catha's Guidance", "The Catha's Balance")
+    tree = (ROOT / "vendor" / "PathOfBuilding-PoE2" / "src" / "TreeData" / "0_5" / "tree.json").read_text(encoding="utf-8")
+    assert '"The Catha\'s Balance"' in tree and '"The M\u00f3rrigan\'s Guidance"' in tree

@@ -26,6 +26,12 @@ renames:
   - {old: Shockburst Rounds, new: Galvanic Rounds, kind: skill, behaviour: changed, why: "loses Cannot Shock; now Chaining Lightning beams, 400% more Shock chance, 30-190% Attack Damage", line: 925}
   # Ascendancy (Disciple of Varashta): the node and the skill it grants
   - {old: Ruzhan's Trap, new: Ruzhan's Gambit, kind: ascendancy_node, line: 781, note: "the node and the skill it grants"}
+  # Spirit Walker (line 741, FROM MECH147): "mixed up two aspects of the Goddess ... Updated the names on two Spirit Walker
+  # Ascendancy Passive Skills to The Catha's Guidance and The Mórrigan's Balance": the goddesses' names swap between the two
+  # nodes (0.5 tree: 765 "The Catha's Balance" = Companions' added Attack damage; 27773 "The Mórrigan's Guidance" = Vivid
+  # Wisp / Stags), so each node keeps its "Balance" / "Guidance" and its stats (a name change only)
+  - {old: "The Catha's Balance", new: "The Mórrigan's Balance", kind: ascendancy_node, line: 741, note: "node 765; the goddess names swap with 27773"}
+  - {old: "The Mórrigan's Guidance", new: "The Catha's Guidance", kind: ascendancy_node, line: 741, note: "node 27773; the goddess names swap with 765"}
   - {old: Earthshatter's Spikes, new: Earthen Pillars, kind: skill_part, behaviour: numbers, why: "6-9 pillars, 8 s, 100% attack speed, a step forward", line: 955}
   # Supports
   - {old: Accelerated Growth II, new: Malignant Growth, kind: support, behaviour: changed, why: "the explosion no longer Blinds; 3 s delay (was 1.2), 2.5 m", line: 1163}
