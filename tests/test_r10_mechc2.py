@@ -425,3 +425,12 @@ def test_meginords_glory_during_life_flasks():
     assert models.glory_lines([MEGINORD_GLORY], {"_life_flask_up": (0.5, "test")})["flat"] == pytest.approx(5.0)
     lines = models.glory_lines([MEGINORD_GLORY], {})
     assert lines["flat"] == 0.0 and "isn't read" in lines["unread"][0]
+
+
+def test_evidence_fields_keep_every_field_beside_str():
+    """40c7fab67 put a comment mid-line in EVIDENCE_FIELDS and dropped five fields (RageRegenRecovery among them: every
+    regenerated-Rage build read no Rage; caught by test_mechc57's real-PoB probe, POE2T14604 / 14610)."""
+    from builder.search.conditions import EVIDENCE_FIELDS
+    for field in ("Str", "MaximumRage", "RageRegenRecovery", "EnergyShield", "EvadeChance", "EffectiveBlockChance",
+                  "enemySkillTime"):
+        assert field in EVIDENCE_FIELDS
