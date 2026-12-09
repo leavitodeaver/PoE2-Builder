@@ -1231,13 +1231,16 @@ def test_damage_type_conditions_count_as_set():
     assert "Condition:HasDamage" not in exact
 
 
-def test_cultivated_outcome_translations_count_where_the_trial_applies_them():
+def test_cultivated_outcome_translations_count_where_the_trial_applies_them(monkeypatch, request):
     """COV45 (from MECH90's catalog note): a live Cultivated outcome whose unread line has an item stand-in is offered by
     the search's Cultivation trial with that stand-in (cultivated.outcome_lines), so the audit counts it; a Desecrated
     copy of the same line (never rolled by the search) stays open."""
     from builder.ledger import coverage
     from builder.search import cultivated
 
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 pool: 1.0 drops Atziri's chance-to-bleed outcome; test_items1_cultivated10)
+    coverage.cultivated_scored_mods.cache_clear()
+    request.addfinalizer(coverage.cultivated_scored_mods.cache_clear)
     offered = coverage.cultivated_scored_mods()
     assert {"UniqueMutatedVaalChanceToBleed", "UniqueMutatedVaalAftershockChance",
             "UniqueMutatedVaalMaximumRagePerGlorySkillUsed"} <= offered
