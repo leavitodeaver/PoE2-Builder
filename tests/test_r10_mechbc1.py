@@ -179,3 +179,21 @@ def test_mace_implicit_aftershock_only_on_empowered_slams(monkeypatch):
     old, _ = models.aftershock_model(line, {}, sunder, slam, [], {"Two Hand Mace"}, translate=lambda t: None,
                                      empowered=(0.4, "Seismic Cry test"))
     assert old[0]["value"] == pytest.approx(40.0)
+
+
+def test_shock_supports_also_trigger_on_electrocute_in_1_0(monkeypatch):
+    """1.0.0 line 1160: Static Shocks / Coursing Current also function when Electrocuting: the main skill's Electrocutes
+    a second join their sources (chance 1); a side skill: none (GAP); 0.5 rules: none."""
+    from builder.search import r10_mechb3
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "buildup_rate", lambda st, ailment: 0.2 if ailment == "Electrocute" else 0.0)
+    spear = Skill("Lightning Spear", group=1, attack=True)
+    src = r10_mechb3.electrocute_source("Lightning Spear", spear, {})
+    assert src[1:] == (0.2, 1.0)
+    assert r10_mechb3.electrocute_source("Spark", spear, {}) is None
+    with_e, _ = models.static_shocks_model([{"sources": [("Lightning Spear", 2.0, 0.0), src], "duration": 4.0,
+                                             "pulse": 100.0}])
+    assert with_e > 0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert r10_mechb3.electrocute_source("Lightning Spear", spear, {}) is None

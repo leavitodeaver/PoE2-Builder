@@ -54,3 +54,23 @@ def phasing_model(main: Skill | None, main_types: set[str], group_gems: list[dic
                    "play": (f"Phasing: stand more than {back:.1f} m from the boss's centre, or its projectiles fly "
                             f"through the boss. At {metres:g} m: x0; beyond {back:.1f} m: x1.")}]
 
+
+# Shock-or-Electrocute supports (1.0.0 line 1160; PATCH1 row 1160, an UNDERCOUNT): "A number of Support Gems that required
+# you to Shock an enemy now also function when Electrocuting an enemy. This includes Coursing Current, Electromagnetism,
+# Thrill of the Kill and Static Shocks." Under rules10.on() the Static Shocks attach rate (assumptions.static_shocks,
+# MECH112's model) and Coursing Current's row (assumptions.coursing_current_origin, MECHB108) read each supported
+# skill's Electrocutes of the boss a second beside its Shocks: an extra source (its Electrocutes a second, chance 1).
+# The Electrocutes come from models.buildup_rate (PoB's Electrocute buildup a hit x hits a second, the boss's threshold
+# x6 window and the pause while Electrocuted: MECH-A's reader) on the MAIN skill's stats only: a side skill's own
+# Electrocute buildup isn't in its useRates row (a GAP: those count Shocks only, an undercount). Shocks and Electrocutes
+# are taken as separate trigger events (one hit that does both: counted twice, a small overcount, LOW). Electromagnetism
+# (conditions, MECH-A's) and Thrill of the Kill (models.cull_buff_share, GEM's) are routed (FOR MECH146 / GEM77).
+def electrocute_source(name: str, main: Skill | None, main_stats: dict) -> tuple[str, float, float] | None:
+    """(R10, 1.0.0 line 1160) (label, Electrocutes of the boss a second, 1.0) for the supported skill `name` when it is
+    the main skill (main_stats: its stats with the boss's threshold fields), else None; None under 0.5 rules."""
+    from builder.search.models import buildup_rate
+
+    if not rules10.on() or main is None or name != main.name:
+        return None
+    rate = buildup_rate(main_stats, "Electrocute")
+    return (f"{name} Electrocutes (1.0: they trigger it too)", rate, 1.0) if rate > 0 else None

@@ -5723,6 +5723,17 @@ def persistent_ground(build: Build, group, name: str, base_seconds: float, secon
     return life, persists, number(support.get(models.GROUND_DURATION_STAT))
 
 
+def r10e_stats(build: Build, main: models.Skill | None) -> dict:
+    """(R10 MECHBC1, 1.0.0 line 1160) the main skill's stats for models.buildup_rate's Electrocutes (its share of the
+    fight, the request's boss); {} under 0.5 rules or without a main skill."""
+    if not rules10.on() or main is None:
+        return {}
+    from builder.search import bosses as r10e_bosses
+
+    return {**build.call("stats", fields=models.MODEL_FIELDS), "_main_share": main_time_share(build, main),
+            "_boss": getattr(getattr(build.ctx, "request", None), "boss", None) or r10e_bosses.DEFAULT}
+
+
 def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Static Shocks (MECH112's models.static_shocks_model): in each enabled group holding the
     triggered skill, every other active skill's hits a second on the boss (_skill_hits: PoB's rate x hit chance x its
@@ -5746,6 +5757,9 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
             chance = min(models.number(row.get("ShockChancePerHit")), 100.0) / 100
             if hits > 0 and chance > 0:
                 sources.append((row.get("name") or x["name"], hits, chance))
+            if main is not None and (row.get("name") or x["name"]) == main.name and (r10e := r10_mechb3.electrocute_source(
+                    main.name, main, r10e_stats(build, main))) is not None:  # (R10 MECHBC1, 1.0.0 line 1160)
+                sources.append(r10e)
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
         if entries is None:
             entries = build.call("stats", fields=["SkillDPS"]).get("SkillDPS") or []
@@ -5759,7 +5773,8 @@ def static_shocks(build: Build, main: models.Skill | None) -> tuple[float, list[
     return models.static_shocks_model(parts)
 
 
-def coursing_current_origin(build: Build, found: list, stat_notes: list[dict]) -> list[dict]:
+def coursing_current_origin(build: Build, found: list, stat_notes: list[dict],
+                            main: models.Skill | None = None) -> list[dict]:
     """(MECHB108, R60-8) models.coursing_current_origin_row's inputs: in each enabled group holding Coursing Current,
     every other active skill's hits a second on the boss (_skill_hits, as static_shocks) and its Shock chance a hit, the
     triggered skill's AverageHit (its useRates row); the boss's Drenched share from drenched_model's note in
@@ -5781,6 +5796,9 @@ def coursing_current_origin(build: Build, found: list, stat_notes: list[dict]) -
             chance = min(models.number(row.get("ShockChancePerHit")), 100.0) / 100
             if hits > 0 and chance > 0:
                 sources.append((row.get("name") or x["name"], hits, chance))
+            if main is not None and (row.get("name") or x["name"]) == main.name and (r10e := r10_mechb3.electrocute_source(
+                    main.name, main, r10e_stats(build, main))) is not None:  # (R10 MECHBC1, 1.0.0 line 1160)
+                sources.append(r10e)
         row = next(iter(build.call("useRates", indices=[group["index"]], actives=[n])["rates"]), None) or {}
         parts.append({"group": skills[0]["name"] if skills else "", "sources": sources,
                       "hit": models.number(row.get("AverageHit"))})
@@ -10552,7 +10570,7 @@ class Assumptions:
         static, static_notes = static_shocks(build, main)  # (MECH112: pulses from the Static Shock on the boss)
         hand_mods += [models.added_input("StaticShocks", static)] if static > 0 else []
         hand_notes += static_notes
-        hand_notes += coursing_current_origin(build, found, stat_notes)  # (MECHB108, R60-8: its LOW origin row, 0 in the headline)
+        hand_notes += coursing_current_origin(build, found, stat_notes, main)  # (MECHB108, R60-8: its LOW origin row, 0 in the headline)
         for note in static_notes:
             build.objective.entry_scales.update(note.get("full_dps") or {})
         growth, growth_notes = accelerated_growth(build, found, [e["text"] for e in source_lines], stats,
