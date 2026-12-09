@@ -86,3 +86,27 @@ def test_a65_171_molten_aftershocks_read_1_0s_gap_damage_and_branches(monkeypatc
 
 def number_of(mod):
     return models.number(mod.get("value"))
+
+
+class _CapBuild:
+    stats = {}
+
+    def call(self, name, **kw):  # (stops mana_cap at its first read after the reset)
+        raise RuntimeError(name)
+
+
+def test_a65_191_a_totem_mains_cost_scale_survives_the_reset():
+    a = assumptions.Assumptions(_CapBuild())
+    a.cost_scale, a.totem_cut = 0.4, "count"
+    try:
+        a.mana_cap(Skill("Shockwave Slam", 1, attack=True), {}, [])
+    except Exception:
+        pass  # (the fake build answers nothing past the reset; only the reset's outcome is read)
+    assert a.cost_scale == pytest.approx(0.4)
+    b = assumptions.Assumptions(_CapBuild())
+    b.cost_scale, b.totem_cut = 0.4, None
+    try:
+        b.mana_cap(Skill("Fireball", 1, spell=True), {}, [])
+    except Exception:
+        pass
+    assert b.cost_scale == 1.0

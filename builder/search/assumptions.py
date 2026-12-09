@@ -12599,6 +12599,11 @@ class Assumptions:
         for placing_name in dict.fromkeys(s.name for s in own):
             placing_row = (placing_out.get("rows") or {}).get(placing_name) or {}
             per = models.number((placing_out.get("each") or {}).get(placing_name))
+            # (MECHBB5; AUDIT65 A65-185, a small OVER in time) the placements mana_cap's totem block reads (totems_kept:
+            # the totems the build keeps up, re-placed as they expire), not totem_deaths' full limit, where it has them
+            kept = (getattr(build, "totem_placements", None) or {}).get(placing_name)
+            if kept is not None and 0 <= models.number(kept) < per:
+                per = models.number(kept)
             seconds, whence = models.number(placing_row.get("totemPlacementTime")), "its placement time"
             if seconds <= 0 and placing_used > 0:
                 seconds, whence = placing_used, "the placement time PoB reads on the skills it uses"
@@ -20082,8 +20087,13 @@ class Assumptions:
         hand = main is not None and not main.triggered
         totem_main = main is not None and (bool(getattr(main, "by_totem", False))
                                            or number(getattr(main, "totem_limit", 0)) > 0)
-        self.cost_scale = 1.0 if main is None or totem_main else getattr(self, "cost_scale", 1.0)
+        # (MECHBB5; AUDIT65 A65-191) a totem main's last-pass scale is kept too where a totem rule classified it
+        # (totem_cut, as a triggered or hand-used main's), so its fight-pace term and starting-pool spread run; an
+        # unclassified totem main keeps x1 (its row only, MECHD24's tail). (TRAIN172: both lanes' forms merged)
+        kept = main is not None and (not totem_main or getattr(self, "totem_cut", None))
+        self.cost_scale = getattr(self, "cost_scale", 1.0) if kept else 1.0
         self.build.totem_upkeep, self.build.main_cost_share, self.build.totem_placing_spend = None, 1.0, 0.0  # (MECHBB4)
+        self.build.totem_placements = None  # (MECHBB5, A65-185: {summoner: placements a second}, main_totem_placing)
         self.totem_cut = None  # (MECHBB4: "count" / "cap": where a totem main's paid share is taken, below)
         if main is None or main.summon is not None or main.minion is not None:
             self.cost_scale = 1.0
@@ -20182,6 +20192,8 @@ class Assumptions:
                             "that rate (added to the Mana spend)")
             else:  # (the main is the summoner, as Ancestral Warrior Totem: PoB's cost is its placing nonstop)
                 placed_share = models.totem_cost_share(rate, placements) if duration > 0 else 1.0
+            if summoner_skill is not None and duration > 0:  # (MECHBB5, A65-185: main_totem_placing's placements)
+                self.build.totem_placements = {summoner_skill.name: placements}
             self.build.main_cost_share = placed_share  # (objective.sustain's floor reads it: MAIN_COST_SHARE)
             if placed_share < 1:
                 how += (f"; its cost paid at that rate, x{placed_share:.3f} of PoB's (its cost at the placement rate: "
