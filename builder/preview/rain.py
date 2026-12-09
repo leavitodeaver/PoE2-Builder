@@ -1,0 +1,99 @@
+"""Rain of Steel (R10 NEWD1; 1.0.0 line 68 "New Skill: Rain of Steel."). poe2db's 1.0 page (read 8 Dec 2026, provisional
+until the 11 Dec game files): "Build Glory by Heavy Stunning enemies. When you have maximum Glory, you can call forth a
+hail of swords at the target location. Each sword damages enemies as it lands and leaves behind a Buried Blade."
+Requires 40 Glory to use; "generates 200% of Monster Power as Glory when you Heavy Stun a target"; 18 Projectiles;
+storm 9 m long, 3 m wide; impact radius 0.8 m; Attack Speed 50% of base; Attack Damage 282%.
+
+The model (no flat rates):
+- uses a second: the build's Heavy Stuns of the boss (models.heavy_stun_rate, from the main skill's hits) x 200% of the
+  boss's Power (models.power_of: 20 for a Unique, more with the build's Power lines) / 40 Glory, at most Rain of Steel's
+  own speed. No Heavy Stun: 0, said. (The Knight's "Skills which require Glory generate 1 Glory every 2 seconds" waits
+  for the Knight to be allocatable: not read, an UNDERCOUNT where taken.)
+- swords on the boss a use: the 18 impacts spread evenly over the 9 x 3 m storm, aimed at the boss: those landing within
+  the boss's hit radius (bosses.hit_radius) + 0.8 m of its centre, 18 x that disc's area (clipped to the storm's width) /
+  27 m^2 (LOW: the hail's real spread is unpublished; THE USER's rule: shapes from visuals, so a video question goes to
+  RESEARCH). Area modifiers aren't read (an UNDERCOUNT).
+- as a side skill: each sword = PoB's own hit for the Rain of Steel group (its useRates AverageHit x hit chance); the
+  time it takes from the main skill (its use time = 1 / its PoB speed) is taken off at the main skill's own DPS.
+- as the main skill: PoB scores it unbounded by Glory (one sword a use at its full attack speed). Its own Heavy Stuns
+  feed it: one use earns (Heavy Stuns a sword x swords on the boss) x 200% Power Glory; 40 or more: it keeps going at its
+  speed, x swords on the boss; less: the Glory runs out, 0 (a DPS MORE on PoB's number; an OVERCOUNT guard).
+Not counted, said: the Buried Blades it leaves (they feed Galvanising Blades / Seething Metal, not modelled here), its
+own swords' Heavy Stun buildup feeding Glory (an UNDERCOUNT).
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from builder.preview import ASTERISK
+
+RAIN = "Rain of Steel"
+GLORY_COST = 40.0
+GLORY_PER_POWER = 2.0  # "200% of Monster Power as Glory when you Heavy Stun a target"
+SWORDS = 18
+STORM_LENGTH, STORM_WIDTH, IMPACT_RADIUS = 9.0, 3.0, 0.8
+
+
+def swords_on_boss(boss_radius: float) -> float:
+    """Swords of a use landing on the boss: 18 spread evenly over the storm, those within boss radius + 0.8 m."""
+    reach = max(0.0, boss_radius) + IMPACT_RADIUS
+    disc = math.pi * reach * reach
+    strip = 2 * reach * STORM_WIDTH  # (the disc's part inside the storm's 3 m width, at most)
+    return min(float(SWORDS), SWORDS * min(disc, strip) / (STORM_LENGTH * STORM_WIDTH))
+
+
+def gated_uses(heavy_stuns: float, power: float, own_speed: float) -> float:
+    uses = max(0.0, heavy_stuns) * GLORY_PER_POWER * max(0.0, power) / GLORY_COST
+    return min(uses, own_speed) if own_speed > 0 else uses
+
+
+def rain_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) for Rain of Steel, as the main skill or beside it."""
+    from builder.preview.duplicity import _group
+    from builder.search import bosses, models
+
+    if main is None:
+        return [], [], 0.0
+    is_main = main.name == RAIN
+    group = None if is_main else _group(build, RAIN)
+    if not is_main and group is None:
+        return [], [], 0.0
+    label = f"Rain of Steel's Glory-gated hail{ASTERISK}"
+    heavy, heavy_how = models.heavy_stun_rate(stats)
+    power = models.power_of(stats)
+    radius = bosses.hit_radius(stats)[0]
+    on_boss = swords_on_boss(radius)
+    base = (f"40 Glory a use from Heavy Stuns ({heavy:.3f}/s: {heavy_how}) at 200% of the boss's {power:g} Power; "
+            f"{on_boss:.2f} of its 18 swords on the boss (the {radius:g} m boss + 0.8 m impacts over a 9 x 3 m storm, "
+            f"LOW). No Heavy Stun: 0. Not counted: its Buried Blades, the Knight's Glory node. poe2db 1.0, 8 Dec 2026, "
+            f"provisional{ASTERISK}")
+    if is_main:
+        # its own Heavy Stuns feed it: PoB's rate is one sword a use at its full speed, so one use (on_boss swords)
+        # earns per_use Glory; it keeps going at its speed only if that is 40+, else the Glory runs out (0, said)
+        speed = models.number(models.at_main_share(stats).get("Speed"))
+        per_use = (heavy / speed if speed > 0 else 0.0) * on_boss * GLORY_PER_POWER * power
+        uses = speed if per_use >= GLORY_COST else 0.0
+        factor = uses * on_boss / speed if speed > 0 else 0.0
+        base = (f"each use's {on_boss:.2f} swords Heavy Stun the boss {per_use / (GLORY_PER_POWER * power) if power else 0:.2f} "
+                f"times, {per_use:.0f} Glory of the 40 the next use needs ("
+                + ("enough: it keeps going at its speed" if uses else "not enough: the Glory runs out, 0") + "); " + base)
+        mods = [models.raw_mod("DPS", "MORE", 100.0 * (factor - 1), main.name)]
+        return mods, [{"label": label, "value": f"x{factor:.3f}", "confidence": "LOW",
+                       "basis": f"as the main skill: {uses:.3f} uses a second of the {speed:.2f} PoB scores, {base}",
+                       "play": f"Heavy Stun the boss to fill 40 Glory, then call Rain of Steel on it{ASTERISK}"}], 0.0
+    rates = build.call("useRates", indices=[group["index"]])["rates"]
+    rate = next((r for r in rates if r.get("name") == RAIN), rates[0] if rates else {})
+    speed = models.number(rate.get("speed"))
+    uses = gated_uses(heavy, power, speed)
+    sword = models.number(rate.get("AverageHit")) * min(models.number(rate.get("HitChance")) or 100.0, 100.0) / 100
+    hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
+    hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    main_dps = hit * models.number(models.at_main_share(stats).get("Speed"))
+    lost = main_dps * (uses / speed if speed > 0 else 0.0)
+    dps = max(0.0, uses * on_boss * sword - lost)
+    return [], [{"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                 "basis": (f"{uses:.3f} uses a second, each {on_boss:.2f} swords of {sword:,.0f}, less the main skill's "
+                           f"{lost:,.0f} DPS for its use time; {base}"),
+                 "play": f"Heavy Stun the boss to fill 40 Glory, then call Rain of Steel on it{ASTERISK}"}], dps

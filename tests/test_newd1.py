@@ -3,6 +3,8 @@ rules (builder/rules10.py). Numbers: poe2db's datamined 1.0 gem pages read 8 Dec
 files). The pure tests need no PoB; the last one boots PoB (the probe server or the queue)."""
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from builder import preview
@@ -203,3 +205,48 @@ def test_pob_gives_intimidate_its_cooldown(engine):
     stats = engine.call("stats", fields=["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier"])
     _, notes, added = intimidate.intimidate_model(build, SimpleNamespace(name="Slicing Winds"), {**stats, "_boss_power": (20, "")})
     assert added > 0 and "the gem's own 8 s" in notes[0]["basis"]
+
+
+def test_rain_of_steel_is_gated_by_the_builds_heavy_stuns(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import rain
+    from builder.search import bosses, models
+
+    assert rain.swords_on_boss(0.5) == pytest.approx(18 * math.pi * 1.3 ** 2 / 27)
+    assert rain.swords_on_boss(5.0) == 18  # (a boss wider than the storm: every sword, capped at 18)
+    assert rain.swords_on_boss(1.2) == pytest.approx(18 * 2 * 2.0 * 3 / 27)  # (the disc clipped to the 3 m width)
+    # one Heavy Stun of a 20-Power boss = 40 Glory = one use; never faster than its own speed
+    assert rain.gated_uses(0.1, 20, 0.6) == pytest.approx(0.1) and rain.gated_uses(5, 20, 0.6) == 0.6
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.5, ""))
+    stats = {"_boss_power": (20, ""), "Speed": 0.6, "AverageHit": 1000.0, "HitChance": 100.0}
+    main = SimpleNamespace(name="Rain of Steel")
+    # as the main skill: each use's swords Heavy Stun often enough (0.5 a sword): it keeps going; rarely: 0
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.3, "test"))
+    mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
+    on = rain.swords_on_boss(0.5)
+    assert mods[0]["value"] == pytest.approx(100 * (on - 1), rel=1e-3) and "enough" in notes[0]["basis"]
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda s: (0.01, "test"))
+    mods, notes, _ = rain.rain_model(SimpleNamespace(), main, stats)
+    assert mods[0]["value"] == pytest.approx(-100) and "runs out" in notes[0]["basis"]
+
+
+def test_rain_of_steel_through_skill_model_on_real_stats(engine):
+    from types import SimpleNamespace
+
+    from builder.preview.skills import FIELDS, skill_model
+    from builder.search import models
+
+    preview.install(engine, BuildRequest(preview_1_0=True))
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw="Rarity: Normal\nCorroded Longsword\n")
+    engine.call("addSkillGroup", text="Rain of Steel 13/0 1", main=True)
+    stats = engine.call("stats", fields=list(dict.fromkeys([*models.MODEL_FIELDS, *FIELDS])))
+    assert stats["Speed"] == pytest.approx(1.3 * 0.5, rel=0.01)  # (its 50% of base: PoB scores THIS skill)
+    gems = {g["name"]: g for g in preview.gems()}
+    build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), objective=SimpleNamespace(), call=engine.call)
+    mods, notes, _ = skill_model(build, SimpleNamespace(name="Rain of Steel"), {**stats, "_boss": None})
+    rain_notes = [n for n in notes if n["label"].startswith("Rain of Steel")]
+    assert len(rain_notes) == 1 and "Glory" in rain_notes[0]["basis"]
+    assert any(m.get("name") == "DPS" and m.get("type", m.get("kind")) for m in mods)  # (the gate's DPS MORE)

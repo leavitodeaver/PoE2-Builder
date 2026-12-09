@@ -144,6 +144,12 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     _intim_mods, intim_notes, intim_added = intimidate_model(build, main, stats)
     added += intim_added
     notes += intim_notes
+    from builder.preview.rain import rain_model  # (R10 NEWD1: Rain of Steel, Glory-gated by the build's Heavy Stuns)
+
+    rain_mods, rain_notes, rain_added = rain_model(build, main, stats)
+    mods += rain_mods
+    added += rain_added
+    notes += rain_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added
