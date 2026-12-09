@@ -91,7 +91,8 @@ def test_arcane_surge_support_on_a_side_skill_counts_at_its_own_spend():
     assert "spends none" in nothing[1]
 
 
-def test_arcane_surge_sides_reads_each_supported_skill_but_the_main_one():
+def test_arcane_surge_sides_reads_each_supported_skill_but_the_main_one(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: the gem data's numbers; 1.0's 40% / 8 s in test_r10_mechc2)
     stat_a, stat_b = conditions.ARCANE_SURGE_SUPPORT_STATS
 
     class Fake:

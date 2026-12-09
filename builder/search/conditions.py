@@ -6044,7 +6044,7 @@ def onslaught_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
 # bound, the counter restarting at each gain: up = D / (D + M / r) (MECHC1, 12 Nov 2026, accuracy first); the play
 # guide shows the running counter's min(1, D r / M) as an "if it counts" row. Its effect and duration modifiers aren't
 # read (labelled).
-ARCANE_SURGE_DURATION = 4.0
+ARCANE_SURGE_DURATION = 4.0  # (0.5's; 1.0: 8 s, r10_mechc2.arcane_surge_default_s, 1.0.0 line 554)
 ARCANE_SURGE_SOURCE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?\b(?:you )?(?:gain|grants?|have)\b (?:you )?Arcane Surge\b(.*)$", re.I)
 ARCANE_SURGE_NOT_SOURCE = re.compile(r"companions|minions (?:have|gain)|\ballies\b|grants skill|instead|"
                                      r"(?:while|if) you have arcane surge|effect of arcane surge", re.I)
@@ -6102,7 +6102,8 @@ def _arcane_surge_source(text: str, lines: list[str], stats: dict) -> tuple[floa
     chance = float(m.group(1)) / 100 if m.group(1) else 1.0
     when = m.group(2).lower()
     d = re.search(r"for (\d+(?:\.\d+)?) seconds?", when)
-    duration = float(d.group(1)) if d else ARCANE_SURGE_DURATION
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 554, 8 s by default)
+    duration = float(d.group(1)) if d else r10_mechc2.arcane_surge_default_s(ARCANE_SURGE_DURATION)
     duration *= _buff_scale(stats)  # (MECHC35: "Buffs on you expire N% slower")
     if not when.strip(" .") or re.fullmatch(r"\s*on you\W*", when):
         return 1.0, "always (the line grants it)"
@@ -6167,8 +6168,9 @@ def arcane_surge_sides(build, main: str | None) -> tuple:
         if (skill.get("name") == main or skill.get("disabled") or not skill.get("group")
                 or not all(got.get(stat) for stat in ARCANE_SURGE_SUPPORT_STATS)):
             continue
-        found.append((skill["name"], int(skill["group"]), number(got[ARCANE_SURGE_SUPPORT_STATS[0]]),
-                      number(got[ARCANE_SURGE_SUPPORT_STATS[1]]) / 1000))
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1176, 40% / 8 s)
+        found.append((skill["name"], int(skill["group"]), *r10_mechc2.arcane_surge_support(
+            number(got[ARCANE_SURGE_SUPPORT_STATS[0]]), number(got[ARCANE_SURGE_SUPPORT_STATS[1]]) / 1000)))
     if not found:
         return ()
     rates = build.call("useRates", indices=sorted({group for _, group, _, _ in found}))["rates"]
@@ -17499,7 +17501,9 @@ class Conditions:
             main = main_entry(self.build, self.main_skill, raw["skills"])
             got = main.get("supportStats") or {}
             if all(got.get(stat) for stat in ARCANE_SURGE_SUPPORT_STATS):
-                stats["_arcane_surge_support"] = (got[ARCANE_SURGE_SUPPORT_STATS[0]], got[ARCANE_SURGE_SUPPORT_STATS[1]] / 1000)
+                from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1176, 40% / 8 s)
+                stats["_arcane_surge_support"] = r10_mechc2.arcane_surge_support(
+                    number(got[ARCANE_SURGE_SUPPORT_STATS[0]]), number(got[ARCANE_SURGE_SUPPORT_STATS[1]]) / 1000)
         if any(g.get("name") == "Arcane Surge" for grp in self.build.groups() for g in grp.get("gems") or []
                if grp.get("enabled") is not False):  # (MECHC66: ARCANE_SURGE_SUPPORT_STATS' second note)
             stats["_arcane_surge_sides"] = arcane_surge_sides(self.build, self.main_skill)

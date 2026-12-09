@@ -80,3 +80,22 @@ def test_a_bypass_adds_its_uses_under_05(rules05):
     assert r10_mechc2.bypass_restart_added(0.125, 0.125) == 0.125
     _, _, inc = conditions.bypass_mods({"Infernal Cry": (0.125, "x", 0.5, 8.0)}, False, {"Infernal Cry": (0.125, 1.5)})
     assert inc["Infernal Cry"] == pytest.approx(100.0)
+
+
+def test_arcane_surge_lasts_8_s_and_the_support_fills_at_40_pct_in_1_0(rules10):
+    """1.0.0 line 554 (8 s, was 4) and 1176 (the support: 40% of maximum Mana, was 100%; 8 s, was 10)."""
+    import math
+    from builder.search import conditions
+    assert r10_mechc2.arcane_surge_default_s(4.0) == 8.0
+    assert r10_mechc2.arcane_surge_support(100.0, 10.0) == (40.0, 8.0)
+    up, how = conditions._arcane_surge_source("10% chance to gain Arcane Surge on Hit", [], {"Speed": 1.0})[:2]
+    assert "8 s" in how
+    stats = {"Mana": 1000.0, "ManaPerSecondCost": 50.0, "_main_types": {"Spell"}}
+    line = "Gain Arcane Surge for 8 seconds after Spending a total of 40% of your Maximum Mana on Supported Skills"
+    up = conditions._arcane_surge_source(line, [line], stats)[0]
+    assert up == pytest.approx(8 / (8 + 400 / 50))
+
+
+def test_arcane_surge_05_numbers_kept(rules05):
+    assert r10_mechc2.arcane_surge_default_s(4.0) == 4.0
+    assert r10_mechc2.arcane_surge_support(100.0, 10.0) == (100.0, 10.0)

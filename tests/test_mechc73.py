@@ -113,7 +113,9 @@ def test_surging_beast_gives_arcane_surge_on_long_stays_in_animal_form():
     animal = {"_human_shifts": (0.1, "test"), "_main_types": {"Shapeshift", "Wolf", "Attack"}}
     up, how = conditions._arcane_surge_source(lines[0], lines, animal)
     events = 0.1 * math.exp(-0.8)
-    assert abs(up - (1 - math.exp(-events * conditions.ARCANE_SURGE_DURATION))) < 1e-9 and "after 8 s+" in how
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 8 s by default in 1.0)
+    seconds = r10_mechc2.arcane_surge_default_s(conditions.ARCANE_SURGE_DURATION)
+    assert abs(up - (1 - math.exp(-events * seconds))) < 1e-9 and "after 8 s+" in how
     human = {"_human_shifts": (0.5, "test"), "_main_types": {"Spell"}}
     assert conditions._arcane_surge_source(lines[0], lines, human)[0] == 0.0  # (each stay is one use: under 8 s)
     assert conditions._arcane_surge_source(lines[0], lines, {"_main_types": {"Attack"}})[0] == 0.0  # (no shift back)

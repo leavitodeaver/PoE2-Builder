@@ -1527,9 +1527,11 @@ def test_incision_stacks_from_its_sources_removed_by_each_bleed():
     assert _incision_consumed([line], attack_only) == (0, "")  # (only the support reads it)
 
 
-def test_arcane_surge_on_only_when_its_sources_keep_it_up():
+def test_arcane_surge_on_only_when_its_sources_keep_it_up(monkeypatch):
     """KeywordPopups ArcaneSurgeDuration: 4 s by default; the box on at 90% uptime (MECH29; any gaining line turned it on)."""
     from builder.search.conditions import arcane_surge_uptime
+
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: 0.5's 4 s; 1.0's 8 s in tests/test_r10_mechc2.py)
 
     spell = {"Speed": 2.0, "HitChance": 100, "CritChance": 10, "Mana": 1000, "ManaPerSecondCost": 50,
              "_main_types": {"Spell"}}

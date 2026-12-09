@@ -71,3 +71,23 @@ def bypass_restart_added(e: float, plain: float) -> float:
 def bypass_restart_even(e: float, plain: float) -> float:
     """The evenly-spaced row of bypass_restart_added: max(0, e - plain) under 1.0, e under 0.5."""
     return max(0.0, e - plain) if rules10.on() and plain > 0 else max(e, 0.0)
+
+
+# ---- Arcane Surge --------------------------------------------------------------------------------------------------------
+# 1.0.0 line 554: "The Arcane Surge Buff now lasts for 8 seconds (previously 4)" (every source that names no duration:
+# conditions.ARCANE_SURGE_DURATION, 0.5's KeywordPopups "lasts for 4 seconds by default"). 1.0.0 line 1176, the Arcane
+# Surge support: "after spending 40% of your maximum Mana on Supported Skills (previously 100% ...) ... for the default
+# duration of 8 seconds (previously 10)" (0.5: support_arcane_surge_gain_buff_on_%_of_maximum_mana_use_threshold 100,
+# support_arcane_surge_base_duration_ms 10000 at its one level, PoB sup_int.lua 614-615).
+ARCANE_SURGE_SECONDS_10 = 8.0  # (1.0.0 lines 554, 1176)
+ARCANE_SURGE_SUPPORT_PCT_10 = 40.0  # (1.0.0 line 1176)
+
+
+def arcane_surge_default_s(old: float) -> float:
+    """Arcane Surge's default duration: 8 s under 1.0, `old` (0.5's 4 s) under POE2_RULES=0.5."""
+    return ARCANE_SURGE_SECONDS_10 if rules10.on() else old
+
+
+def arcane_surge_support(pct: float, seconds: float) -> tuple[float, float]:
+    """(threshold % of maximum Mana, seconds) of the Arcane Surge support: 1.0's (40, 8), or the gem data's under 0.5."""
+    return (ARCANE_SURGE_SUPPORT_PCT_10, ARCANE_SURGE_SECONDS_10) if rules10.on() else (pct, seconds)
