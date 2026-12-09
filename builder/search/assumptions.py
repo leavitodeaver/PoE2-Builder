@@ -2693,6 +2693,25 @@ def boss_kills(*args, **kwargs) -> tuple[float, str]:
     return _BOSS_KILLS[key]
 
 
+def undamageable_minions(build: Build, found: list[models.Skill]) -> set[str]:
+    """(MECHB72's rule, shared by COV79) The summon skills whose minions can't be damaged: skill types (after supports)
+    holding MinionsAreUndamagable (the gem's types, or Brutus' Brain in its group), and Ravenous Swarm / Periphery's
+    Azmerian Swarms by name (R70-3b). (COV79) The Djinns, Corpse Beetles, Living Lightning and Manifest Weapon are typed
+    so; their monsters' set_cannot_die / untargetable_by_monster_ai rows, which PoB leaves as comments, say the same."""
+    out = set()
+    for s in found:
+        if not s.summon:
+            continue
+        group = next((g for g in build.groups() if g.get("enabled") is not False
+                      and any(x["name"] == s.name and not x.get("support") for x in g.get("gems") or [])), None)
+        if (models.MINIONS_UNDAMAGEABLE in skill_types_of(build.ctx, s.name)
+                or s.name in (models.RAVENOUS_SWARM, models.AZMERIAN_SWARMS)
+                or any(x.get("enabled", True) and x["name"] == models.BRUTUS_BRAIN
+                       for x in (group or {}).get("gems") or [])):
+            out.add(s.name)
+    return out
+
+
 def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, boss: str | None,
                            beasts: dict[int, dict] | None = None) -> dict[str, tuple[float, str, dict]]:
     """(MECHB87, MECHB88) {Reviving minion skill: (one of its minions' deaths a second to the boss's hits under THE
@@ -2708,6 +2727,10 @@ def minion_boss_kill_rates(build: Build, found: list[models.Skill], rows: dict, 
     copies = list(dict.fromkeys((s.name, s.group) for s in found if s.summon and s.summon.get("persistent")
                                 and not models.number(s.summon.get("duration"))
                                 and s.name != models.RAISE_ZOMBIE and s.name not in models.MINION_OWN_COUNT))
+    # (COV79) a minion the boss can't damage is never killed by it: the Djinns (life 1 in PoB's data, their
+    # set_cannot_die / untargetable_by_monster_ai rows only comments) read 1-Life deaths before, an UNDERCOUNT
+    immune = undamageable_minions(build, found)
+    copies = [k for k in copies if k[0] not in immune]
     grouped = {k[0] for k in copies if k[1] is not None}
     wanted = [k for k in copies if k[1] is not None or k[0] not in grouped]
     if not wanted:
@@ -23511,17 +23534,7 @@ class Assumptions:
         # 0.3.0; undamageable since 0.5.3, "Fixed a bug where Minions created by Ravenous Swarm could be damaged"; NOT typed
         # MinionsAreUndamagable: RESEARCH70 R70-3b, HIGH, so by name) and Periphery's Azmerian Swarms ("untargetable
         # Minions", not typed either: R70-3b, MEDIUM-HIGH; by name)
-        unhittable = set()
-        for s in found:
-            if not s.summon:
-                continue
-            group = next((g for g in build.groups() if g.get("enabled") is not False
-                          and any(x["name"] == s.name and not x.get("support") for x in g.get("gems") or [])), None)
-            if (models.MINIONS_UNDAMAGEABLE in skill_types_of(build.ctx, s.name)
-                    or s.name in (models.RAVENOUS_SWARM, models.AZMERIAN_SWARMS)
-                    or any(x.get("enabled", True) and x["name"] == models.BRUTUS_BRAIN
-                           for x in (group or {}).get("gems") or [])):
-                unhittable.add(s.name)
+        unhittable = undamageable_minions(build, found)
         # (MECHB94) each copy's own Life ((skill, group) keys, models.copy_get): same-named copies differ
         others = [(s.name, number(models.copy_get(lives, s.name, s.group))) for s in found
                   if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))

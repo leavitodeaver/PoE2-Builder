@@ -1490,12 +1490,16 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
         "the Bear, the Wolves, ...); whether PoB's minion skill times match: UNVERIFIED" + _OPEN),
     "how_stunning": ("none", "behaviour", None, "a stun bonus on the minion's hits (75); its form UNVERIFIED" + _OPEN),
     "base_heavy_stun_duration_ms": ("none", "behaviour", None, "the minion's Heavy Stun duration on the boss" + _OPEN),
-    "untargetable_by_monster_ai": ("none", "defence", None,
-        "enemies' AI never targets the minion: its uptime (the minion kill model reads every minion as hittable)" + _OPEN),
+    "untargetable_by_monster_ai": ("model", "defence", None,
+        "enemies' AI never targets the minion: every carrier among your summons (the Djinns, Corpse Beetles, Living "
+        "Lightning, Manifest Weapon) is also typed MinionsAreUndamagable, which assumptions.undamageable_minions keeps "
+        "out of the boss-kill model (COV79; the Djinns read 1-Life deaths before, an UNDERCOUNT). Checked: PoB Skills "
+        "skillTypes of each summon skill, Minions.lua rows"),
     "set_untargetable_by_monster_ai": ("flavour", "flavour", None, _IMMORTAL),
-    "set_cannot_die": ("none", "defence", None,
-        "the minion cannot die (the Djinns, the Manifested Demon): its uptime; whether the minion kill model treats "
-        "them as immortal UNVERIFIED" + _OPEN),
+    "set_cannot_die": ("model", "defence", None,
+        "the minion cannot die: the Djinns' summon skills are typed MinionsAreUndamagable, which "
+        "assumptions.undamageable_minions keeps out of the boss-kill model (COV79; an UNDERCOUNT before: PoB's data gives "
+        "them life 1). The Manifested Demon spectre's row: whether a player can raise it UNVERIFIED; not read"),
     "immune_to_auras_from_other_entities": ("pob", "damage", None,
         "the minion takes none of your auras: PoB reads it through the HiddenMonster flag Minions.lua pairs with it on "
         "the Tactician's, Mist Raven and Azmerian minions; engine/bridge.lua adds the flag to the Corpse Beetle, which "

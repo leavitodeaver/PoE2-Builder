@@ -88,3 +88,21 @@ def test_granted_skill_rows_find_the_skills_pob_lacks():
     assert rows["CommandDeathFromAbovePlayer"]["line"] == "Grants Skill: Unleash Hell!"
     assert rows["CommandDeathFromAbovePlayer"]["reach"] == 1 / GRANT_ASCENDANCIES
     assert "HeraldOfAshPlayer" not in rows  # PoB has the gem itself
+
+
+def test_undamageable_minions_are_never_killed_by_the_boss(monkeypatch):
+    """(COV79) The Djinns (MinionsAreUndamagable; their set_cannot_die / untargetable rows PoB comments only) get no
+    boss-kill rate; a damageable Persistent minion still does."""
+    from builder.search import assumptions, models
+
+    class _Build:
+        ctx = None
+
+        def groups(self):
+            return [{"gems": [{"name": "Ruzhan, the Blazing Sword"}]}, {"gems": [{"name": "Raging Spirits"}]}]
+
+    types = {"Ruzhan, the Blazing Sword": ["Minion", "Persistent", models.MINIONS_UNDAMAGEABLE]}
+    monkeypatch.setattr(assumptions, "skill_types_of", lambda ctx, name: types.get(name, ["Minion", "Persistent"]))
+    djinn = models.Skill(name="Ruzhan, the Blazing Sword", group=1, summon={"limit": 1, "persistent": True})
+    other = models.Skill(name="Raging Spirits", group=2, summon={"limit": 3, "persistent": True})
+    assert assumptions.undamageable_minions(_Build(), [djinn, other]) == {"Ruzhan, the Blazing Sword"}
