@@ -163,3 +163,21 @@ def test_the_open_socket_reason_says_how_many_of_how_many(monkeypatch):
     g.fill_log[(1, tuple(build.gems))] = entry
     reasons = g.open_sockets()[0]["reasons"]
     assert any("none of the 4 supports tried (the what-if's best of 9 legal) scored higher than empty" in r for r in reasons)
+
+
+def test_a_support_that_adds_dps_but_scores_lower_says_what_it_costs(monkeypatch):
+    """(SEARCH69's park item 4: 'Bleed III +168.9% DPS yet scored lower than empty', unsaid why)"""
+    monkeypatch.delenv(gems_mod.SUPPORT_STRICT_SWITCH, raising=False)
+    build = Build(supports=("A", "B", "C", "D"), real={"Bleed III": -0.2})
+    g = fake(monkeypatch, build)
+    monkeypatch.setattr(gems_mod, "FILL_MAX_TRIALS", 1)
+    monkeypatch.setattr(g, "_fill_options", lambda *a: ["Bleed III"], raising=False)
+    build.dps = lambda stats: 100.0 * (2.7 if "Bleed III" in build.gems else 1.0)
+    build.deficits = lambda stats: [("Mana cost sustain", 0.4 if "Bleed III" in build.gems else 0.0, False)]
+    monkeypatch.setattr(g, "fill_targets", lambda side=None: [(False, None, "main")], raising=False)
+    monkeypatch.setattr(g, "supports_group", lambda groups, meta, index=None: groups[0], raising=False)
+    entry = {"kind": "main", "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": []}
+    g._fill_sockets(1, False, "main", entry, float("inf"))
+    assert entry["costs"] == {"Bleed III": ["Mana cost sustain"]}
+    g.fill_log[(1, tuple(build.gems))] = entry
+    assert any("Bleed III +170.0% (it costs: Mana cost sustain)" in r for r in g.open_sockets()[0]["reasons"])

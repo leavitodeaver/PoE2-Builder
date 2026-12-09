@@ -1455,6 +1455,16 @@ class Gems:
         return [c for c in self.candidates(index, groups) if self.usable(c, stats) and c not in names
                 and not (self.families(c) & taken) and self.affordable(c, 0.0, left)]
 
+    def _shorts(self) -> dict[str, float]:
+        """(SEARCH70) The build's shortfalls by label (objective.deficits: floors and hard limits), the largest each."""
+        out: dict[str, float] = {}
+        try:
+            for label, amount, _ in self.build.objective.deficits(self.build.stats):
+                out[label] = max(out.get(label, 0.0), float(amount))
+        except (AttributeError, TypeError):  # (a stand-in build without deficits)
+            pass
+        return out
+
     def _spirit_short(self) -> bool:
         return any(label == "Spirit" for label, _, _ in self.build.objective.deficits(self.build.stats))
 
@@ -1517,6 +1527,8 @@ class Gems:
             before, snap = build.score, build.snapshot()
             dps_before = build.objective.dps(build.stats)
             short_before = self._spirit_short()
+            short_now = self._shorts()  # (SEARCH70: what a trial that adds DPS yet scores lower costs, by name)
+            entry["costs"] = {}
             best, best_score = None, before
             for i, c in enumerate(ranked):
                 if i > 0 and i % trials == 0 and best is not None:
@@ -1530,6 +1542,11 @@ class Gems:
                 entry["tried"][c] = round(dps / dps_before - 1, 4) if dps_before > 0 else 0.0
                 if not short_before and self._spirit_short() and dps > dps_before:
                     entry["spirit"].append(c)  # (it adds damage but reserves more Spirit than is left)
+                if dps > dps_before and build.score <= before + EPSILON:
+                    # (SEARCH70; SEARCH69's park item 4: "Bleed III +168.9% DPS but scored lower than empty", unsaid why)
+                    worse = [label for label, amount in self._shorts().items() if amount > short_now.get(label, 0.0) + 1e-9]
+                    if worse:
+                        entry["costs"][c] = worse
                 if build.score > best_score + EPSILON:
                     best, best_score = c, build.score
                 build.restore(snap)
@@ -1790,7 +1807,9 @@ class Gems:
                     legal = entry.get("legal")
                     reasons.append(f"none of the {len(tried)} supports tried"
                                    + (f" (the what-if's best of {legal} legal)" if legal and legal > len(tried) else "")
-                                   + " scored higher than empty: " + ", ".join(f"{n} {v:+.1%}" for n, v in tried)
+                                   + " scored higher than empty: " + ", ".join(
+                                       f"{n} {v:+.1%}" + (f" (it costs: {', '.join(entry['costs'][n])})"
+                                                          if n in (entry.get("costs") or {}) else "") for n, v in tried)
                                    + " DPS")
                 elif not entry["cut"]:
                     reasons.append("no legal support left to try (offered, allowed, priced, usable, affordable, no clash)")
