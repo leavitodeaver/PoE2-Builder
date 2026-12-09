@@ -90,3 +90,18 @@ def test_resonance_fill_to_maximum_lines_key_on_the_gains_original_kind():
     _, fill, how = _extra_charges_before_resonance([line], "Power", {"Frenzy": 1.0, "Power": 0.0}, 1.0)
     assert fill == pytest.approx(0.2) and any("R102-28" in h for h in how)
     assert _extra_charges_before_resonance([line], "Power", {"Frenzy": 0.5, "Power": 0.5}, 1.0)[1] == pytest.approx(0.1)
+
+
+def test_hits_destroying_kills_cut_only_the_hit_kill_share_of_the_adds_corpses():
+    """R102-27 (MEDIUM-HIGH): 'Enemies killed by your Hits are destroyed': DoT and minion kills leave corpses; the cut is
+    the main skill's hit share of its damage (0 for a minion main); True (old callers) the full cut."""
+    stats = {models.ADD_KILLS_STAT: 0.5}
+    share = models.hit_kill_share({"TotalDPS": 300.0, "IgniteDPS": 100.0}, Skill("Fireball", spell=True))
+    assert share == pytest.approx(0.75)
+    stats[models.KILLS_DESTROYED_STAT] = share
+    assert models.corpse_supply(set(), stats) == pytest.approx(0.125) and "R102-27" in models.add_corpses_note(stats)
+    minion = Skill("Skeletal Warrior", summon={"persistent": True, "limit": 4})
+    assert models.hit_kill_share({"TotalDPS": 300.0}, minion) == 0.0
+    assert models.hit_kill_share({}, None) == 1.0
+    stats[models.KILLS_DESTROYED_STAT] = True
+    assert models.corpse_supply(set(), stats) == 0.0

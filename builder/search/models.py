@@ -3471,16 +3471,33 @@ CORPSE_OPTIONAL = {
 # "Enemies killed by your Hits are destroyed" (enemies_explode_on_kill; PoB leaves it unparsed, ModCache 7326): a
 # destroyed enemy leaves no corpse, so with the line the adds the build kills give none. All its add kills are taken to
 # be by Hits (the full cut: kills by damage over time or minions would still leave corpses, UNVERIFIED share, labelled).
+# (MECHD29; RESEARCH102 R102-27, MEDIUM-HIGH: "your Hits", so kills by Ignite / Poison / Bleed and by minions LEAVE
+# corpses; an UNDERCOUNT of corpses for DoT / minion builds before) Only the player's own Hit-kill share is cut:
+# KILLS_DESTROYED_STAT holds it (hit_kill_share): the main skill's hit DPS over its hit + damage-over-time DPS (PoB's
+# TotalDPS against TotalDot + Bleed / Ignite / Poison DPS: the share of the killing blows taken as the share of the damage,
+# LOW-MEDIUM), 0 for a minion main skill (its minions kill). True (an old caller) is the full cut.
 # The explosion's own damage to the boss is not counted (an undercount, labelled).
 KILLS_DESTROYED = re.compile(r"^(?:Enemies|Targets) killed by your Hits are destroyed$", re.I)
 KILLS_DESTROYED_STAT = "_kills_destroyed"
 
 
-def add_corpse_rate(stats: dict | None) -> float:
-    """Corpses per second from the boss preset's adds the build kills: 0 when its Hits destroy them (above)."""
-    if (stats or {}).get(KILLS_DESTROYED_STAT):
+def hit_kill_share(stats: dict, main: "Skill | None") -> float:
+    """(R102-27) The share of the build's add kills made by its own Hits (above)."""
+    if main is not None and main.summon:
         return 0.0
-    return max(number((stats or {}).get(ADD_KILLS_STAT)), 0.0)
+    hit = max(number(stats.get("TotalDPS")), 0.0)
+    dot = sum(max(number(stats.get(f)), 0.0) for f in ("TotalDot", "BleedDPS", "IgniteDPS", "PoisonDPS"))
+    return hit / (hit + dot) if hit + dot > 0 else 1.0
+
+
+def destroyed_share(stats: dict | None) -> float:
+    value = (stats or {}).get(KILLS_DESTROYED_STAT)
+    return 1.0 if value is True else min(max(number(value), 0.0), 1.0) if value else 0.0
+
+
+def add_corpse_rate(stats: dict | None) -> float:
+    """Corpses per second from the boss preset's adds the build kills: less the share its Hits destroy (above)."""
+    return max(number((stats or {}).get(ADD_KILLS_STAT)), 0.0) * (1 - destroyed_share(stats))
 
 
 def corpse_supply(present: set[str], stats: dict | None = None) -> float:
@@ -3611,9 +3628,10 @@ def sacrifice_corpses(skills: list[Skill], main: Skill | None, stats: dict) -> t
 
 def add_corpses_note(stats: dict | None) -> str:
     adds = max(number((stats or {}).get(ADD_KILLS_STAT)), 0.0)
-    if adds > 0 and (stats or {}).get(KILLS_DESTROYED_STAT):
-        return (f"the boss's adds ({adds:.3f} kills/s) leave no corpses: 'Enemies killed by your Hits are destroyed' "
-                "(all their kills taken as by Hits; kills by damage over time or minions would leave some: UNVERIFIED)")
+    if adds > 0 and (cut := destroyed_share(stats)) > 0:
+        return (f"the boss's adds ({adds:.3f} kills/s) leave {adds * (1 - cut):.3f} corpses/s: 'Enemies killed by your Hits "
+                f"are destroyed' takes the {cut:.0%} killed by your Hits (your hit share of the damage, LOW-MEDIUM); kills "
+                "by damage over time or minions leave theirs (RESEARCH102 R102-27, MEDIUM-HIGH; row: every kill by Hits, 0)")
     if adds <= 0:
         return "nothing dies on a single boss (no killable adds in this boss preset)"
     return (f"{adds:.3f} corpses/s from the boss's adds the build kills ({(stats or {}).get('_boss') or 'the preset'}), "

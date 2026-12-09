@@ -7571,7 +7571,9 @@ class Assumptions:
         found, umbral_gone_notes = models.umbral_gone(found, line_texts, main)  # (MECHB114: Umbral Well makes no Skeleton)
         lifelong_notes = lifelong_notes + umbral_gone_notes
         # (MECHB50: "Enemies killed by your Hits are destroyed": the adds the build kills leave no corpse)
-        stats[models.KILLS_DESTROYED_STAT] = any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts)
+        stats[models.KILLS_DESTROYED_STAT] = (models.hit_kill_share(  # (MECHD29, R102-27: only the Hit kills' share)
+            {**stats, **build.call("stats", fields=["TotalDPS", "TotalDot", "BleedDPS", "IgniteDPS", "PoisonDPS"])}, main)
+            if any(models.KILLS_DESTROYED.search(t.strip()) for t in line_texts) else 0.0)
         stats[models.CORPSE_KEEP_STAT] = models.corpse_keep_chance(line_texts)  # (GEM67: corpses not destroyed)
         build.empower_keep = models.empower_keep(line_texts)  # (MECHB41: Serle's Grit's line, for empowered_uses)
         # (MECHB40: the build's forced revives, for minion_deaths' revival cap and minion_alive_model)
