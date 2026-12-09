@@ -142,3 +142,15 @@ def test_1_0_the_effect_craft_is_a_labelled_row_not_the_headline(monkeypatch):
     assert "Sapphire: 20% increased Spell Damage" in row.craft_route[-1] and "+1234" in row.craft_route[-1]
     assert row.raw == option.raw and row.price == option.price
 
+
+def test_the_adorned_roll_writes_only_its_magic_jewel_line():
+    """(AUDIT67 A67-10) The roll regex takes the Corrupted MAGIC jewel line only (PoB's two-line text and 1.0's capitals),
+    never 1.0's Corrupted Rare jewel line (1.0.0 line 504)."""
+    text = ("(0-150)% increased Effect of Jewel Socket Passive Skills\ncontaining Corrupted Magic Jewels\n"
+            "(3-29)% Increased Effect of Jewel Socket Passive Skills Containing Corrupted Rare Jewels")
+    out = module.ADORNED_RANGE.sub("127% increased Effect of Jewel Socket Passive Skills", text)
+    assert out.splitlines()[0] == "127% increased Effect of Jewel Socket Passive Skills"
+    assert out.splitlines()[2].startswith("(3-29)%")
+    capital = "(13-127)% Increased Effect of Jewel Socket Passive Skills Containing Corrupted Magic Jewels"
+    assert module.ADORNED_RANGE.search(capital)
+

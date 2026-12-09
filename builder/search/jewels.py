@@ -344,7 +344,10 @@ TIMELESS_JEWEL = os.environ.get("POE2_SEARCH_TIMELESS", "0") == "1"
 TIMELESS_NAMES = ("Heroic Tragedy", "Undying Hate")
 SEED_RANGE = re.compile(r"\((\d+)-(\d+)\)( songworthy deeds| souls)")
 CRANIUM_SIDE_MAX = 4
-ADORNED_RANGE = re.compile(r"\((\d+)-(\d+)\)% increased Effect of Jewel Socket Passive Skills")
+# (R10 TREE1; AUDIT67 A67-10) anchored to the Magic-jewel line: 1.0 adds a Corrupted RARE jewel line (3-29%, 1.0.0 line
+# 504) that must keep its own roll. The line's tail sits on the next line in PoB's text; 1.0 writes "Increased" / "Containing"
+ADORNED_RANGE = re.compile(r"\((\d+)-(\d+)\)% (?i:increased) Effect of Jewel Socket Passive Skills"
+                           r"(?=[ \r\n]+(?i:containing) Corrupted Magic Jewels)")
 # (JEWEL1) Items with jewel sockets ("Sockets: J ..."): PoB's slots "<item slot> Jewel Socket <n>" (ItemsTab.lua 217-262,
 # on these item slots), a jewel counting while its parent item has that many jewel sockets (CalcSetup 1446-1453, scaled by
 # the parent's "increased effect of Socketed Jewels"). Tabula Rasa (6), Eshtera's Path / Safrin's Resolve / Zaida's
