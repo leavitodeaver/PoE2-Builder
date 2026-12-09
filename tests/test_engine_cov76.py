@@ -72,6 +72,12 @@ def test_set_and_group_limited_lines_reach_a_skills_own_damage_over_time(engine)
 
     tags = sorted({str(m.get("tag")) for m in search.assumptions.mods})
     whole = dot(base)
+    bare = dot([])
+    own = [m for m in base if m.get("skill") == "Bitter Dead" or m.get("statSets") or m.get("group") is not None]
+    index = next(g["index"] for g in build.groups() if any(k["name"] == "Bitter Dead" for k in g["skills"]))
+    by_sets = [(r.get("label"), r.get("TotalDot")) for r in build.call("setRates", index=index, active=1)["sets"] or []]
+    print("DIAG", bare, by_sets, own)
+    whole = dot(base)
     group = next(g["index"] for g in build.groups() if any(k["name"] == "Bitter Dead" for k in g["skills"]))
     by_set = models.line("1% less Damage", 50.0, skill="Bitter Dead", sets=["Rune"])
     by_group = {**models.line("1% less Damage", 50.0, skill="Bitter Dead"), "group": group}
