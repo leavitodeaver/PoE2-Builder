@@ -37386,8 +37386,14 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
         why.append(f"Tremors: {' + '.join(f'{k} x {c:.0%}' for k, c in sorted(tremors.items()))} = {extra - seismic:.2f} more "
                    "Aftershocks a slam, on top (one roll or several adding up give the same; UNVERIFIED how they meet "
                    "the other chances, MEDIUM-LOW)")
+    # (R10 MECHBB4, 1.0.0 line 872) a Molten Fissure maker deals 70% less damage with its Aftershocks: the extra hits'
+    # damage x0.3 (`dealt`), their count (`target`, the hit readers' and the ailments' applications) kept
+    _, ms_less, _, ms_how = molten_aftershock_1_0(main.name)
+    dealt = 1 + (target - 1) * ms_less
+    if ms_less != 1.0 and target > 1:
+        why.append(f"{ms_how}: the Aftershocks' damage x{ms_less:g}, the slam's hits a use x{dealt:.2f} by damage")
     mods: list[dict] = []
-    correction = target / applied - 1
+    correction = dealt / applied - 1
     if abs(correction) > 1e-6 or abs(target - 1) > 1e-9:
         # (MECHB57, the manager's MECHB57 brief item 1, an UNDERCOUNT for the hit readers: the slam's Aftershocks are
         # hits landing with the slam, `target` a use against PoB's one; the readers saw one. models.HIT_CUT_PER_USE:
@@ -37419,8 +37425,8 @@ def aftershock_model(texts: list[str], stats: dict, main: Skill | None, main_typ
         sure, rest = (math.floor(a), a - math.floor(a)) if a > 1 else (0, a)  # (R10: Surpassing past 100%)
         miss = ((1 - p) ** sure * (1 - rest * p)
                 * (1 - sum(tremors.values()) + sum(c * (1 - p) ** k for k, c in tremors.items())))
-        real = (1 - (1 - p) * miss) / p if slots <= 1 else target
-        counted = target / damage  # what PoB counts after the DPS correction (the "more Damage" form adds none)
+        real = (1 - (1 - p) * miss) / p if slots <= 1 else dealt
+        counted = dealt / damage  # what PoB counts after the DPS correction (the "more Damage" form adds none)
         if abs(real / counted - 1) <= 1e-6:
             continue
         mods.append(raw_mod(f"Enemy{ailment}Duration", "MORE", 100 * (real / counted - 1), main.name))
@@ -44007,6 +44013,45 @@ def background_reload_1_0(main: Skill | None, stats: dict, sides: list[tuple[str
                   f"{beta:.1%} of the fight, during its reloads now: x{k:.3f} its bolts a second (at most every reload "
                   f"hidden, x{1 + reload * rate / bolts:.3f}). Row '0.5 (the reload paused)': x1. Its side ammo skills' "
                   "own reloads behind its firing aren't counted (named)")}]
+
+
+# 1.0.0 lines 871 / 872 (R10 MECHBB4; MECHB2 queue row 871, UNDER; 872 held by no queue, an OVERCOUNT): "Aftershocks of
+# Molten Fissures (from skills such as Volcanic Fissure or Forge Hammer) can now hit the same target multiple times if
+# multiple fissures aftershock underneath them at the same time. Branching fissures are part of the same fissure for this
+# purpose." and "The minimum time between Molten Fissure aftershocks is now 0.5 seconds (previously 0.2 seconds), and all
+# skills which create Molten Fissures now deal 70% less damage with Aftershocks."
+# The makers (MOLTEN_FISSURE_SKILLS_1_0; checked: every ActiveSkills description naming [MoltenFissure] in game data
+# 26650308: Volcanic Fissure, Molten Crash, Fury of the Mountain, Forge Hammer ("releasing a number of Molten Fissures in
+# a spiral"), Starborn Onslaught ("releases [MoltenFissure|Fissures]"); Rolling Magma only sets them off; second source:
+# line 871 names Volcanic Fissure and Forge Hammer; Mods / uniques that make one: UNVERIFIED (none read here)).
+# What 1.0 changes, for the Molten Fissure Aftershock model (GEM68 / GEM69's models.molten_aftershock_model, on the gems
+# branch and TRAIN171, not on this base: the post-merge wiring, FOR GEM77 / this lane after the merge):
+# - each lying Fissure under the boss hits it with each Aftershock (871): as that model already counts (it sums them),
+#   so its 0.5 path over-reads 0.5's game (one hit a target per Aftershock wave: 0.5 kept as today, named);
+# - a Fissure and its branches are ONE Fissure (871): a branch under the boss adds no Aftershock hit beside its Fissure's:
+#   that model's x (1 + branches) live Fissures is an OVERCOUNT under 1.0 (headline: the Fissures alone, at the main
+#   line's hit; LOW where only a branch reaches the boss);
+# - at most one Aftershock a Fissure each 0.5 s (872; the 0.2 s gap gone): its min(slams a second, 1 / gap) -> 2 a second;
+# - the makers deal 70% less damage with Aftershocks (872): x0.3 on each Fissure Aftershock's hit; best judgment
+#   (MEDIUM-LOW, RE-CHECK at 1.0): the words cover every Aftershock those skills deal, so the slam's own chance-made
+#   Aftershocks too (aftershock_model below takes it for a maker main); row: only the Fissure Aftershocks.
+MOLTEN_FISSURE_SKILLS_1_0 = frozenset({"Volcanic Fissure", "Molten Crash", "Fury of the Mountain", "Forge Hammer",
+                                       "Starborn Onslaught"})
+MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_GAP_05 = 0.5, 0.2  # s (872; KeywordPopups MoltenFissure's 0.2 in 0.5)
+MOLTEN_AFTERSHOCK_LESS_1_0 = 0.30  # x (872: 70% less damage with Aftershocks)
+
+
+def molten_aftershock_1_0(name: str) -> tuple[float, float, bool, str]:
+    """(the least time between one Fissure's Aftershocks in s, the damage scale of the maker's Aftershocks, whether its
+    branches add Aftershock hits on a target, how) for a Molten Fissure maker `name` (the comment above): 1.0 = (0.5, 0.3,
+    False); 0.5 (or a non-maker's) = (0.2, 1.0, True: as the gems model reads it today)."""
+    if not rules10.on() or name not in MOLTEN_FISSURE_SKILLS_1_0:
+        return MOLTEN_AFTERSHOCK_GAP_05, 1.0, True, ""
+    return (MOLTEN_AFTERSHOCK_GAP_1_0, MOLTEN_AFTERSHOCK_LESS_1_0, False,
+            f"1.0.0 lines 871 / 872: {name}'s Aftershocks deal 70% less damage (x{MOLTEN_AFTERSHOCK_LESS_1_0:g}; best "
+            "judgment, MEDIUM-LOW, RE-CHECK at 1.0: every Aftershock it deals, the slam's chance-made ones too; row: only "
+            f"its Molten Fissures'), a Fissure Aftershocks at most once each {MOLTEN_AFTERSHOCK_GAP_1_0:g} s (0.2 s "
+            "before), and a Fissure with its branches is one Fissure for hitting a target")
 
 
 def leap_time_model(main: Skill | None, metres: float, melee_metres: float, speed: float = 0.0,
