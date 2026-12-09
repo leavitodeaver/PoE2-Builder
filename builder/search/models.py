@@ -43504,6 +43504,7 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
     "Hand of Chayula": 0.5,  # 1030 (was 0.35)
     "Whirling Assault": 1.5,  # 1038 (was 1 s Total)
     "Earthshatter": 0.1,  # 955 (new; R10 MECHBB3)
+    "Molten Blast": 0.2,  # 960 (new; R10 MECHBB4; its Ignite's Armour Break: MECHAB1's)
 }
 # The rest of 0.5's Total Attack Time skills (Gathering Storm, Vaulting Impact, Plasma Blast, Rolling Slam; PoB's data,
 # total_attack_time_+_ms) have no line of their own: 852's "all Skills" moves them with the same value (the default).
@@ -43514,7 +43515,8 @@ ADDED_ATTACK_TIME_1_0 = {  # (R10 MECHBB2, AUDIT67 A67-21: every per-skill line 
 # the Mace skills' new Added Attack Time (0.5's data has no Total Attack Time for them: A = 0) as A' / m. An UNDERCOUNT
 # of their use rate before (Sunder 2.5x the base rate; the added time takes part of it back).
 SPEED_OF_BASE_1_0 = {"Armour Breaker", "Forge Hammer", "Sunder", "Volcanic Fissure", "Hand of Chayula",
-                     "Earthshatter"}  # (R10 MECHBB3: 955, 80% -> 100%; PoB's data -20)
+                     "Earthshatter",  # (R10 MECHBB3: 955, 80% -> 100%; PoB's data -20)
+                     "Molten Blast"}  # (R10 MECHBB4: 960, 75% -> 100%; PoB's data -25, act_str.lua MoltenBlastPlayer)
 # (R10 MECHBB2; 1.0.0 line 466) Embrace the Fall: "1.5 seconds Base Attack Time (previously 0.6 seconds Base Attack Time
 # and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
 # time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.

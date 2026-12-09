@@ -189,3 +189,29 @@ def test_925_galvanic_rounds_can_shock_under_1_0_on_real_pob(engine, monkeypatch
     assert on05.get("ShockChancePerHit", 0) == 0
     assert on10["ShockChancePerHit"] > 0
     assert more10["ShockChancePerHit"] > on10["ShockChancePerHit"]  # (x5 before the 100% cap and the roll mean)
+
+
+def test_960_molten_blast_use_time_on_real_pob(engine, monkeypatch):
+    """1.0.0 line 960: Molten Blast at 100% of base attack speed (PoB 0.5's data -25) + 0.2 s Added Attack Time scaled by
+    attack speed: a use takes 0.75 x PoB's 0.5 time + 0.2 / m (m: PoB's attack speed multiplier, bridge speedMult)."""
+    from builder.request.schema import BuildRequest
+    from builder.search import models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    payload = make_payload(BuildRequest(main_skill="Molten Blast", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Molten Blast"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setAssumptions", mods=[], fields=[])
+    before = build.call("stats", fields=["Speed"])["Speed"]
+    skill = next(models.Skill.of(s) for s in build.call("activeSkills")["skills"] if s["name"] == "Molten Blast")
+    mods, notes = models.added_attack_time_1_0(skill)
+    build.call("setAssumptions", mods=mods, fields=[])
+    after = build.call("stats", fields=["Speed"])["Speed"]
+    print(before, after, skill.speed_mult, skill.attack_speed_multiplier, notes)
+    assert skill.attack_speed_multiplier == pytest.approx(-25)
+    assert 1 / after == pytest.approx(0.75 / before + 0.2 / skill.speed_mult, rel=0.02)

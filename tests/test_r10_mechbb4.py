@@ -119,3 +119,20 @@ def test_925_galvanic_rounds_shock(rules10):
 def test_925_galvanic_rounds_0_5(rules05):
     skill = models.Skill("Shockburst Rounds", group=2, attack=True, gem_level=20)
     assert models.galvanic_rounds_1_0(skill) == ([], []) and models.gem_damage_1_0(skill) == ([], [])
+
+
+# ---- 1.0.0 line 960 (attack part): Molten Blast at 100% of base attack speed and 0.2 s Added Attack Time ----
+def test_960_molten_blast_speed_and_added_time(rules10):
+    sk = models.Skill(name="Molten Blast", attack=True, speed_mult=1.25, group=2, attack_speed_multiplier=-25)
+    mods, notes = models.added_attack_time_1_0(sk)
+    assert {"kind": "SkillData", "skill": "Molten Blast", "key": "attackSpeedMultiplier", "value": 0} in [
+        {k: m.get(k) for k in ("kind", "skill", "key", "value")} for m in mods]
+    # the Added time as PoB's additional_weapon_base_attack_time (Speed BASE, before the speed division)
+    assert any(m.get("name") == "Speed" and m.get("type") == "BASE" and m.get("value") == pytest.approx(0.2)
+               for m in mods)
+    assert "0.2 s Added Attack Time" in notes[0]["basis"] and all(m.get("group") == 2 for m in mods)
+
+
+def test_960_molten_blast_0_5(rules05):
+    sk = models.Skill(name="Molten Blast", attack=True, speed_mult=1.25, group=2, attack_speed_multiplier=-25)
+    assert models.added_attack_time_1_0(sk) == ([], [])
