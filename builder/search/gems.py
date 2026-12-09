@@ -447,6 +447,13 @@ def meta_support_settle_on() -> bool:
 # real reading sat beside the move's what-if, and the higher of the two ranked it, so a scout that lost for real (Fiery
 # Death: what-if +2.0, real -0.135) took one of the round's real trials again. With this switch a scouted move ranks on
 # its real reading only, a scout that lost is remembered as failed (RETRY_MOVE), and the next rounds' scouts skip it.
+# (SEARCH69) Totems whose spirits use a socketed Attack (Gems.attack_totem_round), with the weapon types the Attack must
+# list (the gem's text: "Each warrior uses a socketed Mace Skill"); the excluded skill types are PoB's
+# SupportAncestralWarriorTotemPlayer excludeSkillTypes (act_str.lua ~536)
+ATTACK_TOTEMS = {"Ancestral Warrior Totem": {"One Hand Mace", "Two Hand Mace"}}
+ATTACK_TOTEM_EXCLUDED = {"Meta", "HasUsageCondition", "Cooldown", "Channel", "Triggered", "Persistent", "UsedByProxy"}
+ATTACK_TOTEM_TRIALS = 3  # Attacks tried for real, the what-if's best first
+
 SCOUT_REAL_SWITCH = "POE2_SEARCH_SCOUT_REAL"
 
 
@@ -3360,6 +3367,8 @@ class Gems:
         if any(n in models.TOTEM_METAS for n in names):
             return False
         active = [g["name"] for g in group["gems"] if not g["support"]]
+        if active and active[0] in ATTACK_TOTEMS:
+            return self.attack_totem_round(group, deadline)
         if len(active) != 1 or active[0] not in self.ctx.gems:
             return False
         types = set(self.ctx.gems[active[0]]["skillTypes"])
@@ -3398,6 +3407,70 @@ class Gems:
             if self.resolve is not None:
                 self.resolve()
         return improved
+
+    def attack_totem_round(self, group: dict, deadline: float) -> bool:
+        """(SEARCH69; COV76's bt2 via the manager 9 Dec 05:37) A main group led by a totem whose spirits use a SOCKETED
+        Attack (ATTACK_TOTEMS: Ancestral Warrior Totem, "Each warrior uses a socketed Mace Skill once") holds that Attack:
+        without one the totem deals nothing (bt2: the named main read 0 DPS with 5 empty sockets, FEASIBLE). The Attacks
+        it can hold are PoB's SupportAncestralWarriorTotemPlayer rule (Attack AND Totemable; not Meta, HasUsageCondition,
+        Cooldown, Channel, Triggered or Persistent; vendor act_str.lua ~531-536) with a Mace among their weapon types (the
+        gem's text). Ranked by a what-if, the best ATTACK_TOTEM_TRIALS tried for real (the calculated skill chosen
+        again each time); the best kept if the build scores better. A group that holds an Attack already is left as it
+        is. The Attack takes one of the totem's sockets (assumed, as for every meta gem): the weakest support
+        goes when all are taken."""
+        build = self.build
+        if clock.now() > deadline:
+            return False
+        totem = next(g["name"] for g in group["gems"] if not g["support"])
+        held = [g["name"] for g in group["gems"][1:] if not g["support"]]
+        if held:
+            return False  # (it holds an Attack: kept; the supports step and finalize work on it from here)
+        left, usage = self.budget_left(), self.usage_stats()
+        candidates = [n for n in self.attack_totem_attacks(totem) if self._offered(n, left, usage)]
+        if not candidates:
+            self.left_out[totem] = f"no Attack {totem} can use is affordable and usable here"
+            return False
+        index = group["index"]
+        base = [{"name": g["name"], "level": g["level"], "quality": g["quality"]} for g in group["gems"] if g["name"] not in held]
+        supports = [i for i, g in enumerate(base) if i > 0 and g["name"] not in self.required_supports
+                    and (self.ctx.gems.get(g["name"]) or {}).get("support")]
+        if len(base) - 1 >= SUPPORT_SLOTS and supports:
+            del base[supports[-1]]  # (room for the Attack: the last support, the round's cheapest guess)
+        slot = len(group["gems"]) + 1  # (the what-if appends it; the order in a group changes no number but the calculated skill)
+        scored = build.gem_deltas([{"group": index, "slot": slot, "gem": n} for n in candidates])
+        order = [n for _, n in sorted(zip((s for s, _ in scored), candidates), key=lambda x: -x[0])]
+        before, snap, best = build.score, build.snapshot(), None
+        for name in order[:ATTACK_TOTEM_TRIALS]:
+            if clock.now() > deadline:
+                break
+            level = self.usable_level(name) or GEM_LEVEL
+            build.set_group(index=index, gems=[base[0], {"name": name, "level": level, "quality": GEM_QUALITY}, *base[1:]])
+            if self.resolve is not None:
+                self.resolve()
+            self.choose_active_skill()
+            if build.score > (best[0] if best else before) + EPSILON:
+                best = (build.score, build.snapshot(), name)
+            build.restore(snap)
+        if best is None:
+            self.left_out[totem] = f"tried {', '.join(order[:ATTACK_TOTEM_TRIALS])} in it: the build scored no better"
+            return False
+        build.restore(best[1])
+        self.left_out.pop(totem, None)
+        self.shortlist = None  # (the group changed: its supports get a full sweep)
+        return True
+
+    def attack_totem_attacks(self, totem: str) -> list[str]:
+        """The Attack gems ATTACK_TOTEMS[totem] can hold (attack_totem_round's rule)."""
+        weapons = ATTACK_TOTEMS[totem]
+        out = []
+        for name, gem in self.ctx.gems.items():
+            types = set(gem.get("skillTypes") or [])
+            if gem.get("support") or not {"Attack", "Totemable"} <= types or types & ATTACK_TOTEM_EXCLUDED:
+                continue
+            if weapons and not set(gem.get("weaponTypes") or []) & weapons:
+                continue
+            out.append(name)
+        return sorted(out)
 
     def mark_round(self, deadline: float) -> bool:
         """Add a Mark (slice 6) and keep it if the build scores better, models.mark_model pricing what consumption on a boss

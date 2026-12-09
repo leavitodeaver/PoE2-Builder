@@ -1127,6 +1127,9 @@ class Run:
                                   "counted and its slot is left switched off in the code"
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
+        named_zero = named_main_zero(self.request.main_skill, final)
+        if named_zero:
+            self.notes.insert(0, named_zero)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
         self.notes += assumption_notes(final.get("assumptions") or [])
         if reasons:
@@ -1155,6 +1158,7 @@ class Run:
             "gear": final["gear"], "spent": spent, "owned": owned, "groups": final["groups"], "conditions": final["conditions"],
             "play_guide": final.get("play_guide") or [],
             "quests": final["quests"], "warnings": facts["warnings"], "skeleton_problems": problems,
+            "main_skill_warning": named_zero,
             "assumptions": final.get("assumptions") or [], "flasks": final.get("flasks") or [],
             "seed": self.seed_start,
             "blind_spots": annotate_blind_spots(final.get("blind_spots") or []),
@@ -1411,6 +1415,20 @@ def focus_report(focus: dict, report: dict, seed_final: dict | None, final: dict
     if _gem_lists(before.get("groups"), index) != _gem_lists(final.get("groups"), index):
         out["held_changed"].append("skill groups")
     return out
+
+
+def named_main_zero(named: str | None, final: dict) -> str | None:
+    """(SEARCH69; COV76's bt2 via the manager 9 Dec 05:37) A main skill the request NAMES that deals none of the boss DPS
+    while other skills deal it all is said as a WARNING at the top of the notes (and in the result's
+    main_skill_warning), never a silent FEASIBLE: bt2 asked for Ancestral Warrior Totem, its group held no Attack for
+    the spirits to use, and the build read FEASIBLE 35,629 with the totem's own DPS 0 (Ancestral Spirits 93%). None
+    when no main is named (the search chose it), when the main deals damage, or when nothing does (that is a reason
+    already)."""
+    if not named or final.get("dps", 0) <= 0 or (final.get("main_dps") or 0) > 0:
+        return None
+    return (f"WARNING: you asked for {named} as the main skill, but it deals none of the boss DPS above "
+            f"({final['dps']:,.0f}): all of it comes from other skills in the build. The setup {named} needs to deal "
+            "damage itself may be missing (a socketed skill it uses, a charge it costs, a condition it needs).")
 
 
 def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) -> list[str]:
