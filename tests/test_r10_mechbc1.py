@@ -102,3 +102,23 @@ def test_unbound_avatar_1_0_buff_and_fury(monkeypatch):
     assert models.unbound_uptime({**on, "LightningHitAverage": 0.0}, 9.9, True)[0] == 0
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert len(models.unbound_model(["Grants Skill: Unbound Avatar"])[0]) == 4
+
+
+def test_doom_blast_comes_from_cursed_kills_in_1_0(monkeypatch):
+    """1.0.0 line 1273: Impending Doom triggers Doom Blast when Cursed targets are killed, not when the Curse expires:
+    0 against a lone boss; with the preset's adds, kills x the curse's share x DOOM_ADD_NEAR_BOSS (LOW); the 0.5 expiry
+    rate under POE2_RULES=0.5."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    despair = Skill("Despair", group=4, spell=True, cast_time=0.7)
+    blast = Skill(models.DOOM_BLAST, group=4, spell=True, triggered=True, cast_time=1.0)
+    by_hand = models.CurseUse("Despair", 0.8, "cast by hand every 7.4 s", True)
+    rate = lambda mods: next(m for m in mods if m["key"] == "triggerRate")["value"]
+    mods, notes, groups = models.doom_blast_model([despair, blast], [by_hand], None, {})
+    assert rate(mods) == 0 and groups == set() and "no enemy dies before the boss" in notes[0]["basis"]
+    mods, notes, groups = models.doom_blast_model([despair, blast], [by_hand], None, {models.ADD_KILLS_STAT: 0.2})
+    assert rate(mods) == pytest.approx(0.2 * 0.8 * models.DOOM_ADD_NEAR_BOSS, abs=1e-3) and groups == {4}
+    assert notes[0]["confidence"] == "LOW" and "every add killed at the boss" in notes[0]["basis"]
+    meta = models.CurseUse("Despair", 0.5, "triggered by Cast on Crit 0.1 times/s")
+    assert rate(models.doom_blast_model([despair, blast], [meta], None, {models.ADD_KILLS_STAT: 0.2})[0]) == 0
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert rate(models.doom_blast_model([despair, blast], [by_hand])[0]) == pytest.approx(0.8 / models.CURSE_DURATION, abs=1e-3)

@@ -37906,13 +37906,31 @@ def toad_model(skills: list[Skill], curses: list[CurseUse],
 #     still stands in a newer area of the same curse rests on the guide's words), still at most one per cooldown.
 DOOM_BLAST = "Doom Blast"
 DOOM_BLAST_COOLDOWN = 0.15  # DoomBlastPlayer Cooldown 150 ms (GrantedEffectsPerLevel)
+# (R10 MECHBC1; PATCH1 row 1273, an OVERCOUNT) 1.0 (1.0.0 line 1273): "Impending Doom: Now grants Trigger Doom Blast when
+# targets Cursed by Supported Skills are killed, instead of Trigger Doom Blast when Curses from Supported Skills
+# expire." Under rules10.on() a Doom Blast comes from each cursed enemy killed: against a lone boss none until the boss
+# dies (the fight's end), 0; with the boss preset's adds (ADD_KILLS_STAT, MECH-D's kill rates, every add taken as killed
+# by the build: CLAUDE.md's second rule), the adds killed while under the curse: kills x the curse's share (its uptime
+# on the boss, read as the share of adds standing cursed: LOW), at most one per DOOM_BLAST_COOLDOWN. Doom Blast "Deal[s]
+# Chaos damage in an area around the previously Cursed enemy" (PoB DoomBlastPlayer, active_skill_base_area_of_effect_
+# radius 20: 2 m): it hits the BOSS only when the add dies within ~2 m of it. No source gives where adds die relative to
+# the boss, so DOOM_ADD_NEAR_BOSS is a LOW last-resort number (the game decides it: CLAUDE.md's flat-rate exception,
+# named in the report): rows every add at the boss (1) and none (0). The curse-kind exclusions stay (the support takes
+# only curses you cast yourself); "infinite Duration" no longer stops it (a kill, not an expiry). The 0.5 path
+# (POE2_RULES=0.5) as before. Imminent Doom (1.0.0 line 1123, a new support) may carry an expiry trigger: UNVERIFIED,
+# not modelled here (new supports: the GEM lanes).
+DOOM_ADD_NEAR_BOSS = 0.5  # LOW, last resort: the share of killed cursed adds whose 2 m Doom Blast reaches the boss
 CASCADES_PER_SIDE = "support_spell_cascade_number_of_cascades_per_side"
 
 
 def doom_blast_model(skills: list[Skill], curses: list[CurseUse],
-                     choices: dict[str, float] | None = None) -> tuple[list[dict], list[dict], set[int]]:
-    """Doom Blast's rate from its curse's expiries (see above): (lines, notes, groups to count in Full DPS)."""
+                     choices: dict[str, float] | None = None,
+                     stats: dict | None = None) -> tuple[list[dict], list[dict], set[int]]:
+    """Doom Blast's rate from its curse's expiries (see above): (lines, notes, groups to count in Full DPS). `stats`
+    (R10, 1.0): the build's stats with the boss preset's ADD_KILLS_STAT (the 1.0 rule: a blast per cursed kill)."""
     blasts = [s for s in skills if s.name == DOOM_BLAST and s.group is not None]
+    if rules10.on():
+        return doom_blast_kills_10(skills, blasts, curses, stats or {})
     mods: list[dict] = []
     notes: list[dict] = []
     groups: set[int] = set()
@@ -37958,6 +37976,46 @@ def doom_blast_model(skills: list[Skill], curses: list[CurseUse],
                                "cast speed",
                       "play": "Let the curse run out on the boss before recasting it: each expiry triggers one Doom Blast.",
                       "confidence": "MEDIUM" if rate > 0 else "HIGH"})
+    return mods, notes, groups
+
+
+def doom_blast_kills_10(skills: list[Skill], blasts: list[Skill], curses: list[CurseUse],
+                        stats: dict) -> tuple[list[dict], list[dict], set[int]]:
+    """(R10 MECHBC1, 1.0.0 line 1273) Doom Blast per cursed enemy killed (see DOOM_ADD_NEAR_BOSS's comment)."""
+    mods: list[dict] = []
+    notes: list[dict] = []
+    groups: set[int] = set()
+    shares = {c.name: c for c in curses}
+    adds = max(number(stats.get(ADD_KILLS_STAT)), 0.0)
+    cap = 1 / DOOM_BLAST_COOLDOWN
+    for blast in blasts:
+        curse = next((shares[s.name] for s in skills if s.group == blast.group and s.name in shares), None)
+        killed = rows = ""
+        if curse is None:
+            rate, how = 0.0, "no curse in its group is applied (0)"
+        elif not curse.by_hand and "infinite Duration" not in curse.how:
+            rate, how = 0.0, (f"{curse.name} is {curse.how.split(':')[0]}; Impending Doom supports only curses you cast "
+                              "yourself (it excludes Triggered, Persistent, Aura and UsedByProxy curses: game files) (0)")
+        elif adds <= 0:
+            rate, how = 0.0, ("1.0: a Doom Blast only when an enemy cursed by it is killed, and against this boss no enemy "
+                              "dies before the boss (no adds in its preset), so 0 (0.5's blast per curse expiry is gone)")
+        else:
+            killed = min(adds * curse.share, cap)
+            rate = min(killed * DOOM_ADD_NEAR_BOSS, cap)
+            how = (f"1.0: one Doom Blast per cursed enemy killed: the boss's adds killed {adds:.3f} a second (the boss "
+                   f"preset's rate, every add taken as killed, LOW) x {curse.share:.0%} of them standing in {curse.name} "
+                   f"(its uptime, LOW) = {killed:.3f} a second; its 2 m blast is around the dead add, so it reaches the "
+                   f"boss only when the add dies at the boss: {DOOM_ADD_NEAR_BOSS:.0%} taken (LOW, no source: the game "
+                   f"decides where adds die)")
+            rows = f"; rows: every add killed at the boss {killed:.3f}/s, none {0:.3f}/s"
+        mods += trigger_rate(DOOM_BLAST, rate)
+        if rate > 0:
+            groups.add(blast.group)
+        notes.append({"label": "Doom Blast (Impending Doom) per second*", "value": round(rate, 3),
+                      "basis": f"{how}{rows}; PoB alone scores it at its own cast speed",
+                      "play": ("Curse the boss's adds and kill them next to the boss: each cursed kill triggers one "
+                               "Doom Blast around the dead add. Without adds: no Doom Blast."),
+                      "confidence": "LOW" if rate > 0 else "HIGH"})
     return mods, notes, groups
 
 

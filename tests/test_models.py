@@ -3882,10 +3882,11 @@ def test_the_boss_ignites_you_for_a_share_of_the_fight():
 
 
 
-def test_doom_blast_fires_once_each_time_its_curse_expires():
+def test_doom_blast_fires_once_each_time_its_curse_expires(monkeypatch):
     """MECHB12: Impending Doom triggers Doom Blast "when Curses from Supported Skills expire"; PoB scored it at its own
     cast speed whenever its group was in Full DPS. A curse cast by hand expires once a cast; one with infinite Duration
     never; a triggered one can't be supported (0)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's Doom Blast per expiry; 1.0.0 line 1273)
     despair = Skill("Despair", group=4, spell=True, cast_time=0.7)
     blast = Skill(models.DOOM_BLAST, group=4, spell=True, triggered=True, cast_time=1.0)
     by_hand = models.CurseUse("Despair", 1.0, "cast by hand every 7.4 s", True)
@@ -3940,10 +3941,11 @@ def test_hayoxis_fulmination_erupts_once_per_cursed_ground_area_that_persists_se
     assert models.annihilation_model([despair, main], [by_hand], main) == ([], [], set())
 
 
-def test_a_curses_own_duration_sets_its_uptime_recast_time_and_doom_blasts():
+def test_a_curses_own_duration_sets_its_uptime_recast_time_and_doom_blasts(monkeypatch):
     """AUDIT25 A25-41 (MECHB12): a curse lasts PoB's duration with the build's Curse Duration modifiers (bridge
     activeSkills curseDuration, the stats' _curse_durations), not the level-20 base 7.4 s: a triggered curse's uptime, a
     hand-cast curse's recast cost and Doom Blast's expiries all read it; with none read, the base stays."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10: 0.5's Doom Blast per expiry; 1.0.0 line 1273)
     gems = {"Despair": {"skillTypes": ["Spell", "AppliesCurse"]}, "Cast on Critical": {"skillTypes": ["Meta"]}}
     meta = [{"enabled": True, "gems": [{"name": "Cast on Critical", "support": False}, {"name": "Despair", "support": False}]}]
     longer = {"_curse_durations": {"Despair": 11.1}}

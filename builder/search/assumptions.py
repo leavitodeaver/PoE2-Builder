@@ -7957,7 +7957,8 @@ class Assumptions:
             d_on = bool(build.call("getConfig")["input"].get("conditionStationary"))
             d_mods, d_notes = models.dauntless_model(main, d_moves, number(d_roll.get("seconds")), d_on, d_how)
             hand_mods, hand_notes = hand_mods + d_mods, hand_notes + d_notes
-        doom_mods, doom_notes, doom_groups = models.doom_blast_model(found, curses, models.press_choices(build))  # (MECHB12: Impending Doom's expiries)
+        doom_mods, doom_notes, doom_groups = models.doom_blast_model(found, curses, models.press_choices(build),
+                                                                    stats)  # (MECHB12: Impending Doom's expiries; R10: kills)
         item_stats = stats
         if main is not None and main.attack and main.group is not None and any(
                 models.ITEM_TRIGGERS[1][0].search(x.strip()) for x in texts):  # (MECHB86: Brutus' copies per weapon)
