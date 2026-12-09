@@ -477,3 +477,57 @@ def test_pob_drops_ambushs_more_crit_on_full_life_with_the_1_0_cancel(engine):
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("setConfig", vars={"conditionEnemyFullLife": False}, fields=[])
         engine.call("newBuild")
+
+
+def test_frostfire_under_1_0_boosts_the_ignite_that_consumes_all_three_freeze_consumptions(monkeypatch):
+    """1.0.0 line 1257: 25% + 3 x 25% = 100% more on the Ignite consuming a Unique's Freeze; held for its duration: one
+    Freeze every 10 s, a 4 s Ignite -> 40% of the fight -> 40% more on average; PoB's 0.5 50% more vs Frozen cancelled."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.frostfire_10(50, 0.1, 4.0, "Fireball")
+    cancel, boost = mods
+    assert cancel["value"] == pytest.approx(100 / 1.5 - 100, abs=0.01) and cancel["enemyCondition"] == "Frozen"
+    assert cancel["keywordFlags"] == ["Ignite"] and "enemyCondition" not in boost
+    assert boost["value"] == pytest.approx(40.0)
+    assert len(models.frostfire_10(50, 0.0, 4.0, "Fireball")[0]) == 1  # (no Freezes: only the cancel)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.frostfire_10(50, 0.1, 4.0, "Fireball") == ([], [])
+
+
+def test_frostfire_ends_the_freeze_on_the_first_consuming_hit_under_1_0(monkeypatch):
+    """1.0.0 lines 1257 / 566: Frostfire consumes all a Unique's Freeze consumptions at once: the Frozen share is the
+    next-hit reading (shorter than the 3-hit one)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    stats = {"Speed": 2.0, "HitChance": 100.0, "FreezeBuildupAvg": 30.0, "_consumes": {"Freeze": "a support of it"}}
+    three, how3 = models._immobilised_share(stats, "Freeze")
+    one, how1 = models._immobilised_share({**stats, "_consume_all": {"Freeze"}}, "Freeze")
+    assert 0 < one < three and "next hit" in how1 and "3rd hit" in how3
+
+
+def test_pob_cancels_frostfires_0_5_more_against_frozen_with_the_1_0_mod(engine):
+    """1.0.0 line 1257 on real PoB: with the Frozen box on, Frostfire's 50% more Ignite magnitude is cancelled by
+    frostfire_10's first mod (the Ignite back to its box-off value)."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Fireball", "level": 20, "quality": 0},
+                                  {"name": "Frostfire", "level": 1, "quality": 0}], main=True, fullDPS=True, fields=[])
+    try:
+        row = next(s for s in engine.call("activeSkills", supportStats=[models.FROSTFIRE_STAT])["skills"]
+                   if s.get("name") == "Fireball")
+        more = models.number((row.get("supportStats") or {}).get(models.FROSTFIRE_STAT))
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("setConfig", vars={"conditionEnemyFrozen": True}, fields=[])
+        on = models.number(engine.call("stats", fields=["IgniteDPS"]).get("IgniteDPS"))
+        engine.call("setAssumptions", mods=models.frostfire_10(more, 0.0, 4.0, "Fireball")[0], fields=[])
+        cut = models.number(engine.call("stats", fields=["IgniteDPS"]).get("IgniteDPS"))
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("setConfig", vars={"conditionEnemyFrozen": False}, fields=[])
+        off = models.number(engine.call("stats", fields=["IgniteDPS"]).get("IgniteDPS"))
+        print("PROBE frostfire", more, on, cut, off)
+        assert more == 50 and on > off > 0
+        # (POE2T14120: on 0.13304, cut 0.08914, off 0.08870: x1.5 exact on / off; a 0.5% residue inside PoB's Ignite on
+        # this 0.09-DPS Ignite, not the mod's rounding (5 significant digits))
+        assert cut == pytest.approx(off, rel=1e-2)
+    finally:
+        engine.call("setAssumptions", mods=[], fields=[])
+        engine.call("setConfig", vars={"conditionEnemyFrozen": False}, fields=[])
+        engine.call("newBuild")

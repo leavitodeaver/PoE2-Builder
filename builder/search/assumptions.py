@@ -10453,6 +10453,16 @@ class Assumptions:
                                                    models.number(getattr(build, "froze_recently_box", 0.0)), main.name,
                                                    forbidden)
             hand_mods, hand_notes = hand_mods + ib_mods, hand_notes + ib_notes
+        if rules10.on() and getattr(build, "freeze_rate", None):  # (R10 MECH147, 1.0.0 line 1257: Frostfire)
+            ff_row = next((s for s in build.call("activeSkills", supportStats=[models.FROSTFIRE_STAT])["skills"]
+                           if s.get("name") == main.name and not s.get("disabled")), {})
+            ff_more = models.number((ff_row.get("supportStats") or {}).get(models.FROSTFIRE_STAT))
+            if ff_more > 0:
+                ff_mods, ff_notes = models.frostfire_10(
+                    ff_more, models.number(build.freeze_rate[0]),
+                    models.number(build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration")), main.name,
+                    forbidden)
+                hand_mods, hand_notes = hand_mods + ff_mods, hand_notes + ff_notes
         venom_texts = [e["text"] for e in source_lines if models.DEEP_VENOM.match(e["text"].strip())]
         if venom_texts:  # (MECH114: Deep Venom's extra Poison, which PoB leaves unapplied)
             venom_mods, venom_notes = models.deep_venom_model(

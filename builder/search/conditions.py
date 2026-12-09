@@ -17184,6 +17184,8 @@ class Conditions:
         # Ailments the main skill consumes on hit (CONSUME_STATS; looked up only when a gem of its group says it consumes)
         if consumes := main_consumes(self.build, self.main_skill, main_gems):
             stats["_consumes"] = consumes
+            if rules10.on() and models.FROSTFIRE in main_gems and "Freeze" in consumes:  # (R10 MECH147, line 1257)
+                stats["_consume_all"] = {"Freeze"}
             if "Freeze" in consumes and freeze_consume_chills(self.build, self.main_skill):  # (MECH108: Biting Frost II)
                 stats[FREEZE_CONSUME_CHILL] = True
         if side := side_consumes(self.build, self.main_skill):  # (MECH53: skills beside the main one)

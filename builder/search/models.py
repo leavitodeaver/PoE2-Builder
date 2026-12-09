@@ -26521,6 +26521,8 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # only "immune to that Debuff for 1 seconds"; an OVERCOUNT before, which took it as kept: max(1 s, the refill)),
         # so the refill starts after the immunity, with what's left of the x6 window
         many = consumes_to_remove(ailment)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
+        if ailment in (stats.get("_consume_all") or ()):  # (R10 MECH147, 1.0.0 line 1257: Frostfire takes all of them)
+            many = 1
         last = min(d, many / hits)
         times = AILMENT_REPEAT[ailment][0]
         loss = immobilise_decay(stats, ailment)[0]  # (MECHD13: Poise decay)
@@ -52753,3 +52755,42 @@ def find_weakness_10(more: float, full_life: float, hits: float, skill: str,
             "play": ("Open on the boss with the supported skill while its shield (or Life) is full: it carries the "
                      "Critical Weakness into the fight. Without Full Life on the boss: nothing.")}
     return mods, ([(how, held / seconds)] if held > 0 else []), [note]
+
+
+# Frostfire under 1.0 (R10 MECH147, 1.0.0 line 1257, OVER/UNDER): "Now consumes all Freeze consumptions on the enemy to
+# deal 25% more Ignite Damage, plus 25% more Ignite Damage per Freeze consumption consumed." With line 566 (a Unique's
+# Freeze takes 3 Consumes, consumes_to_remove) one Frostfire Ignite on the Frozen boss consumes all three: the Freeze ends
+# on that hit (conditions puts "Freeze" in stats["_consume_all"], _immobilised_share's next-hit reading), and that Ignite
+# has 25% + 3 x 25% = 100% more magnitude. Only the strongest Ignite on a target deals damage (KeywordPopups Ignite), so
+# the boosted one holds for its duration (PoB's IgniteDuration): a share u = min(1, Freezes a second x duration) of the
+# fight; Ignite damage is linear in magnitude, so its mean is (1 + u x 100%): AilmentMagnitude MORE u x 100 on Ignite.
+# PoB 0.5's "50% more Ignite magnitude against Frozen enemies" (its Frozen box) is cancelled under the same condition.
+# Labelled: all three consumptions taken as left (another consumer of the same Freeze leaves fewer: an OVERCOUNT there);
+# the boosted Ignite taken as the strongest through its duration (MEDIUM); RE-CHECK line.
+FROSTFIRE = "Frostfire"
+FROSTFIRE_STAT = "ignite_effect_+%_final_against_frozen_enemies"
+FROSTFIRE_BASE_10, FROSTFIRE_PER_10 = 25.0, 25.0
+FROSTFIRE_ENTRY = "model-mech147-frostfire"
+
+
+def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skill: str,
+                 forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's 0.5 stat value."""
+    if not rules10.on() or more_05 <= 0 or FROSTFIRE_ENTRY in forbidden:
+        return [], []
+    many = consumes_to_remove("Freeze")
+    more = FROSTFIRE_BASE_10 + FROSTFIRE_PER_10 * many
+    share = min(1.0, max(freeze_rate, 0.0) * max(ignite_seconds, 0.0))
+    mods = [raw_mod("AilmentMagnitude", "MORE", 100.0 / (1.0 + more_05 / 100.0) - 100.0, skill=skill,
+                    keywords=["Ignite"], enemy_condition="Frozen")]
+    if share > 0:
+        mods.append(raw_mod("AilmentMagnitude", "MORE", share * more, skill=skill, keywords=["Ignite"]))
+    return mods, [{
+        "label": "Frostfire (1.0): Ignite boosted by consuming the Freeze*", "value": f"{share * more:.0f}% more Ignite",
+        "confidence": "MEDIUM", "entry": FROSTFIRE_ENTRY,
+        "basis": (f"1.0.0 line 1257: an Ignite on the Frozen boss consumes all {many} of its Freeze consumptions for "
+                  f"{FROSTFIRE_BASE_10:g}% + {many} x {FROSTFIRE_PER_10:g}% = {more:g}% more Ignite; the boss Frozen "
+                  f"{freeze_rate:.3f}/s, the boosted Ignite lasting {ignite_seconds:.2f} s: {share:.0%} of the fight "
+                  f"(the strongest Ignite; all {many} consumptions taken as left); PoB's 0.5 50% more vs Frozen cancelled"),
+        "play": ("Freeze the boss, then Ignite it with the Frostfire skill: the Freeze ends at once, and the Ignite runs "
+                 f"{more:g}% stronger. Without Freezes: no boost.")}]
