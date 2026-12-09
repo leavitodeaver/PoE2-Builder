@@ -16733,16 +16733,25 @@ def cloud_applications(life: float, ends: float = 0.0, up: float = 0.0, leave: f
 # walk out of a Gas Arrow / Gas Grenade cloud at its landing radius (CLOUD_STAY's note: "the cloud's growth ... not read
 # (the lower reading)"). The game: "Gains {0}% more Radius per second, up to a maximum of {1}%" on the Poison Cloud sets
 # GasArrowGasDegenPlayer / ToxicGrenadeCloudPlayer / CorpseCloudPlayer, 20 / 80 (PoB act_dex 3001, act_str 6795,
-# act_int 5067; read nowhere in PoB: SkillStatMap, Modules, ModCache). Read as AREA (the stat id's "area_of_effect";
+# act_int 5067; read nowhere in PoB: SkillStatMap, Modules, ModCache). Was read as AREA (the stat id's "area_of_effect";
 # MECH114's Creeping Chill precedent, CREEPING_CHILL_MID_RADIUS): radius R0 x sqrt(1 + min(20 t, 80) / 100), so x1.34 from
-# 4 s. bosses.stay_share's out-move rate k = L x exp(-(R + r) / M) then falls as the cloud grows: the boss is still inside
+# 4 s; now as RADIUS (MECHBB5: CLOUD_GROWTH_MODE's note), x1.8 from 4 s. bosses.stay_share's out-move rate k = L x exp(-(R + r) / M) then falls as the cloud grows: the boss is still inside
 # at t with exp(-integral of k over [0, t]) (midpoint sums), its share of a window the mean of that. The Poisons' scalar
 # `leave` (cloud_applications) is taken from the first later Poison's moment (one step in: exact for a base 4 s cloud,
 # whose one later Poison comes at 2.02 s; for longer clouds the later Poisons keep that rate: the lower reading).
 # Decompose's cloud: decompose_model keeps the boss inside the whole life (no walk-out), so growth moves nothing there
 # yet (said in its ledger entry). Not read here: Encroaching Ground's growth on other grounds (conditions' ground_stay
 # GAP, MECH-A / COV's part:ground_area), and whether a Poison Cloud counts as a "Ground Surface" for it (UNVERIFIED).
-CLOUD_GROWTH = {GAS_ARROW: (20.0, 80.0), "Gas Grenade": (20.0, 80.0)}  # (% area a second, % at most: the sets above)
+# (MECHBB5, an UNDERCOUNT before; the manager 09 Dec 14:55, MECHBB5's lead) Read as RADIUS, not area: the description
+# says "Gains {0:+d}% more Radius per second, up to a maximum of {1:+d}%" (skill_stat_descriptions, 26650308), where the
+# area stats of the same file read "{0}% more Area of Effect" (active_skill_area_of_effect_+%_final), and no conversion is
+# applied to it; the 0.2.0 patch notes say the same ("now gain 20% more Radius per second, up to a maximum of 80%", Gas
+# Arrow, Gas Grenade and Decompose), and 1.0.0 line 1238 sets "more radius per second" against the old "increased area of
+# effect" (Encroaching Ground), so the game tells the two apart (checked: the description file and the patch archive's
+# "Radius per second" lines; poe2db not checked). So radius x (1 + min(20 t, 80) / 100): x1.8 at the cap (the area
+# reading's x1.34 a row in RE-CHECK terms: recheck/MECHBB5.md). 1.0's Gas Grenade (gas_grenade_cloud_1_0) already reads radius.
+CLOUD_GROWTH = {GAS_ARROW: (20.0, 80.0), "Gas Grenade": (20.0, 80.0)}  # (% radius a second, % at most: the sets above)
+CLOUD_GROWTH_MODE = "radius"
 CLOUD_GROWTH_STEPS = 48
 
 
@@ -16784,7 +16793,7 @@ def cloud_growth_stay(skill: str | None, radius: float, life: float, alive: floa
     (R10 MECHBB5, AUDIT66 A66-49) `grow` (% a second, % at most, "area" | "radius"): the caller's growth in place of
     CLOUD_GROWTH's (Gas Grenade's 1.0 radius growth, gas_grenade_cloud_1_0), so the cloud is grown here only, once."""
     if grow is None:
-        grow = (*CLOUD_GROWTH[skill], "area") if (skill or "") in CLOUD_GROWTH else None
+        grow = (*CLOUD_GROWTH[skill], CLOUD_GROWTH_MODE) if (skill or "") in CLOUD_GROWTH else None
     rate, metres, _ = bosses.relocations(boss, gain=False)
     if grow is None or rate <= 0 or metres <= 0:
         return before

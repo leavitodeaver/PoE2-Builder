@@ -70,7 +70,7 @@ def test_the_hook_on_a_moving_preset():
         assert got == before
         return
     assert got[0] >= before[0] - 1e-9 and got[1] >= before[1] - 1e-9 and got[2] >= before[2] - 1e-9
-    assert got[4] < before[4] and "GROWS 20% area a second" in got[3]
+    assert got[4] < before[4] and "GROWS 20% radius a second" in got[3]
     assert models.cloud_growth_stay("Decompose", radius, 4.0, 3.0, 2.0, boss, before) == before
 
 

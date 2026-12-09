@@ -372,3 +372,10 @@ def test_star_fall_hits_headline_is_the_fewer_of_the_two_ends():
     assert "into the ring and out of it" in how and "standing at the impact" in how
     # a boss that doesn't move (rate 0) reads as standing
     assert models.star_fall_hits({}, 2.0, 0.3, (("none", 0.0, 4.0),))[0] == pytest.approx(head0)
+
+
+def test_cloud_growth_reads_radius_by_default():
+    # (MECHBB5: "Gains 20% more Radius per second, up to a maximum of 80%" read as radius: x1.8 at the cap, not x1.34)
+    assert models.CLOUD_GROWTH_MODE == "radius"
+    assert models.cloud_grown_radius(1.0, 4.0, 20.0, 80.0, models.CLOUD_GROWTH_MODE) == pytest.approx(1.8)
+    assert models.cloud_grown_radius(1.0, 4.0, 20.0, 80.0, "area") == pytest.approx(math.sqrt(1.8))

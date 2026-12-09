@@ -49,7 +49,7 @@ def test_a_gas_arrow_cloud_grows_as_the_boss_walks(engine):
         pytest.skip("the default boss doesn't move")
     got = a.cloud_stay(index, models.GAS_ARROW, 4.0, 3.0, 0.0)
     print("cloud_stay:", got)
-    assert got is not None and "GROWS 20% area a second" in got[3]
+    assert got is not None and "GROWS 20% radius a second" in got[3]
     radius = float(got[3].split("its ")[1].split(" m cloud")[0])
     assert radius > 0
     assert got[1] > bosses.stay_share(boss, radius, 4.0)[0]
