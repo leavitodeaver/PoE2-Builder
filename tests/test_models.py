@@ -5998,9 +5998,9 @@ def test_stalking_panther_doubles_its_slots_once_beside_the_uniques_doubling():
     panther = "Evasion Rating from Equipped Helmet, Gloves and Boots is doubled"
     unique = "Evasion Rating is doubled if you have not been Hit Recently"
     mods, notes = a.evasion_doublings([panther, unique])
-    assert mods == [{"kind": "Raw", "name": "Evasion", "type": "MORE", "value": -50, "notCondition": "BeenHitRecently",
-                     "slots": ["Helmet", "Boots", "Gloves"], "tag": "StalkingPantherOnce"}]
-    assert "x4 in the other" in notes[0]["value"] and "600" in notes[0]["basis"]
+    # (MECHD26, RESEARCH102 R102-1, MEDIUM: two scopes, so PoB's x4 is the headline; the x2 a row)
+    assert mods == [] and "x4 while not Hit Recently" in notes[0]["value"] and "x2 in the row" in notes[0]["value"]
+    assert "600" in notes[0]["basis"]
     assert a.evasion_doublings([panther]) == ([], []) and a.evasion_doublings([unique]) == ([], [])
 
 

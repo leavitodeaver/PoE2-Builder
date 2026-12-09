@@ -2060,7 +2060,8 @@ LIFE_RESERVED = re.compile(r"Life that would be lost by taking Damage is instead
 # slots vs all Evasion), so the game might apply both: UNVERIFIED (no test or GGG word; MECHD26 9 Dec: the game files
 # hold two separate stats, double_evasion_rating_from_gloves_helmets_boots and
 # double_evasion_rating_if_you_havent_been_hit_recently, and no KeywordPopup defines "doubled" (gf.py kw doubl|tripl:
-# none); the patch notes (0.3.0 line 493, Hyrri's Ire) give no stacking rule: still open). Both readings, the lower the
+# none); the patch notes (0.3.0 line 493, Hyrri's Ire) give no stacking rule. SETTLED by RESEARCH102 R102-1, MEDIUM:
+# two scopes double twice, so PoB's x4 is now the headline and the x2 below a row, Assumptions.evasion_doublings). Both readings, the lower the
 # headline (a defence): those slots' Evasion at x2, not x4, while not Hit Recently (Evasion MORE -50 on the three slots
 # under the same condition, so it moves only while PoB applies the unique's doubling); PoB's x4 is the other reading.
 # Other "doubled" Evasion lines (checked: PoB's ModCache, every Evasion MORE 100 line: these two only; "doubled against
@@ -16361,26 +16362,25 @@ class Assumptions:
 
     def evasion_doublings(self, texts: list[str]) -> tuple[list[dict], list[dict]]:
         """Stalking Panther's slot doubling with the unique's "doubled if not Hit Recently" (the comment at PANTHER_LINE):
-        the headline doubles those slots once (x2), PoB's x4 the other reading."""
+        (MECHD26, RESEARCH102 R102-1, MEDIUM) the headline is PoB's x4 on those slots (two stats, two scopes; "doubled
+        once" is for the SAME value): no mod; the once-doubled x2 is the note's row. Was x2: an UNDERCOUNT of Evasion."""
         lines = [t.strip() for t in texts]
         if not (any(PANTHER_LINE.match(t) for t in lines) and any(EVASION_DOUBLED_NOT_HIT.match(t) for t in lines)):
             return [], []
         stats = self.build.call("stats", fields=[f"EvasionOn{s}" for s in PANTHER_SLOTS])
         slots = sum(number(stats.get(f"EvasionOn{s}")) for s in PANTHER_SLOTS)
-        mod = models.raw_mod("Evasion", "MORE", -50, tag=PANTHER_TAG, not_condition="BeenHitRecently",
-                             slots=PANTHER_SLOTS)
-        return [mod], [{
+        return [], [{
             "label": "Stalking Panther with \"Evasion Rating is doubled if you have not been Hit Recently\"*",
-            "value": "helmet, gloves and boots' Evasion x2 while not Hit Recently (the lower reading); x4 in the other "
-                     "(PoB's)",
+            "value": "helmet, gloves and boots' Evasion x4 while not Hit Recently (PoB's, the headline: RESEARCH102 "
+                     "R102-1, MEDIUM); x2 in the row",
             "basis": ("PoB multiplies the two doublings (the notable's MORE 100 on those slots has no globalLimit, the "
                       "unique's has its own), so those slots' Evasion was x4 while not Hit Recently. The user's wording "
-                      "rule (\"doubled\" doubles once) against the two lines' different scopes: UNVERIFIED (RESEARCH27 "
-                      "R27-4), so both readings, the lower as the headline: those slots once (x2), the rest of your "
-                      f"Evasion x2 from the unique as before; on PoB as 50% less on the three slots while not Hit Recently "
-                      f"(their base Evasion {slots:,.0f} before modifiers). Hit Recently: the unique's doubling is off and the slots' x2 "
-                      "stays, so no change"),
-            "confidence": "UNVERIFIED (once vs twice); the lines HIGH (PoB's parse)"}]
+                      "rule (\"doubled\" doubles once) holds for one value doubled twice (Lycosidae + Resolute "
+                      "Technique); these two lines double different scopes (the items' Evasion vs the total, in every "
+                      "translation: RESEARCH102 R102-1, MEDIUM), so PoB's x4 is the headline; row: those slots once "
+                      f"(x2), 50% less on the three slots while not Hit Recently (their base Evasion {slots:,.0f} before "
+                      "modifiers). Hit Recently: the unique's doubling is off and the slots' x2 stays"),
+            "confidence": "MEDIUM (R102-1); the lines HIGH (PoB's parse)"}]
 
     def demon_form(self, skills: list[dict], main: str | None) -> tuple[list[dict], list[dict]]:
         """Demon Form's Demonflame and its share of the fight (MECHC28; PATCH_CHECK S2-4 / K1-o4: PoB keeps you in the form
