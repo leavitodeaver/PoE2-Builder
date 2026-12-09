@@ -7515,6 +7515,14 @@ def alignment_match_share(skill: Skill, stats: dict, main: Skill | None = None, 
 # build 26476662), so how much speed and how often is in no stat: UNVERIFIED (for RESEARCH). A channelled skill's PoB Speed
 # is its hit rate, not its uses, so pacing it to 1.25 uses/s (as COVE6's model did) cut it wrongly (Resonating Shield). It
 # gets 0 from Cadence and no lockout: PoB's plain speed, as before COVE6, a labelled undercount of the periodic speed.
+# (MECHD29; RESEARCH102 R102-20, LOW, RE-CHECK) the KIND is settled: a held channel gains stacks over time ("instead":
+# no per-use lockout), 8% more each, counted over Recently (4 s), up to the 6-use limit. The PERIOD is in no data
+# (checked: SupportCadencePlayer stat set 1034 and its per-level rows; Stats "measured_speed|cadence"; poe2db and
+# Mobalytics, 9 Dec: no tick interval), a flat number the game decides: the manager asks THE USER. Meanwhile the
+# headline stays 0 and CADENCE_SUSTAINED_ROWS are written beside it (LOW): one stack a second (4 in the 4 s window, 32%
+# more), 5 stacks (40%), 0; a fresh channel climbs to its stacks over the first ~4 s.
+CADENCE_SUSTAINED_ROWS = ((4, "one stack a second while channelled, 4 in the 4 s window (R102-20's suggested headline)"),
+                          (5, "5 stacks, the most short of the 6-use limit"), (0, "none (the headline until THE USER answers)"))
 
 
 _SKILL_TYPES: dict[str, frozenset[str]] = {}
@@ -7532,9 +7540,12 @@ def _skill_types() -> dict[str, frozenset[str]]:
 
 def cadence_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
     if "Sustained" in _skill_types().get(skill.name, ()):
+        per0 = number(skill.support_stats.get("support_measured_speed_attack_speed_+%_final_per_stack")) or 8.0
+        rows = "; ".join(f"{how}: {n * per0:g}% more Attack speed" for n, how in CADENCE_SUSTAINED_ROWS)
         return 0.0, ("a Sustained skill: the game says it \"will instead gain Attack speed periodically while being used\" "
-                     "(no lockout), and no stat gives how much or how often (UNVERIFIED), so PoB's plain speed stands: the "
-                     "periodic speed is not counted (an undercount)"),             "Cadence on a Sustained (channelled) skill gains Attack speed periodically while you keep using it; not counted."
+                     f"(no lockout; RESEARCH102 R102-20: stacks over time, {per0:g}% more each), but how often is in no "
+                     "data (a flat number the game decides, asked of THE USER), so PoB's plain speed stands: the periodic "
+                     f"speed is not counted (an undercount). Rows (LOW): {rows}"),             "Cadence on a Sustained (channelled) skill gains Attack speed periodically while you keep using it; not counted."
     st = skill.support_stats
     per = number(st.get("support_measured_speed_attack_speed_+%_final_per_stack")) or 8.0
     most = number(st.get("support_measured_speed_maximum_stacks")) or 6.0

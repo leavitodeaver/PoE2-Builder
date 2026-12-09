@@ -46,3 +46,12 @@ def test_charged_marks_ground_lasts_its_6_s_times_the_groups_skill_effect_durati
     assert up > flat > 0  # (both after the boss walks out of it: the standing-still rows are 45% / 30%)
     assert "standing still in it 45%" in how and "R102-19" in how and "flat 6 s: 30%" in how
     assert "R102-19" not in shocked_ground({"Speed": 1, "_sg_charged_mark": (0.05, "x", 1.4)}, [])[1]
+
+
+def test_cadence_on_a_channelled_skill_keeps_0_with_r102_20s_three_low_rows():
+    """R102-20 (LOW): a Sustained skill gains Cadence stacks over time, at a period no data gives (asked of THE USER):
+    the headline stays 0, the rows 4 stacks (32%), 5 (40%) and 0 are written."""
+    name = next(n for n, t in models._skill_types().items() if "Sustained" in t)
+    share, why, _ = models.cadence_share(Skill(name, attack=True), {"Speed": 2.0})
+    assert share == 0.0 and "R102-20" in why
+    assert "32% more" in why and "40% more" in why and "0% more" in why and "THE USER" in why
