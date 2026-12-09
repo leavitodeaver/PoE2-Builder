@@ -242,6 +242,8 @@
     totem deaths, less re-placing time (main_totem_placing) and fewer deaths for the totem-death readers (Soul Mantle,
     Tawhoa's Vengeance). PoB parses neither line (ModCache 9639 / 9857: the whole text left over), so nothing counts
     twice. The player's own share of "You and your Totems ..." is not read here (a recovery GAP for MECH-C, said).
+    SWITCH: models.totem_regen_percent runs only while THIS entry is live (models.entry_live; marking it rejected or
+    retired turns the regeneration back to 0); POE2_TOTEM_REGEN=0 does the same for a run.
   sources: ["builder/search/models.py (totem_regen_percent, TOTEM_REGEN_LINE)", "builder/search/assumptions.py (totem_boss_kills)",
             "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:9639,9857"]
   status: proposed

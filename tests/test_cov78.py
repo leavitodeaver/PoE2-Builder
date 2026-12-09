@@ -106,3 +106,15 @@ def test_molten_blast_dual_wield_is_a_row_only():
     notes = models.molten_blast_dual_note(blast, True)
     assert notes[0]["entry"] == models.MOLTEN_DUAL_ENTRY and "x2" in notes[0]["basis"]
     assert models.molten_blast_dual_note(blast, False) == [] and models.molten_blast_dual_note(None, True) == []
+
+
+def test_the_totem_regeneration_entry_switches_its_model(monkeypatch):
+    texts = ["Totems Regenerate 3% of maximum Life per second"]
+    assert models.entry_live(models.TOTEM_REGEN_ENTRY)
+    pct, how = models.totem_regen_percent(texts, 1.0)
+    assert pct == 3.0 and models.TOTEM_REGEN_ENTRY in how
+    monkeypatch.setattr(models, "entry_live", lambda entry_id: entry_id != models.TOTEM_REGEN_ENTRY)
+    assert models.totem_regen_percent(texts, 1.0) == (0.0, "")
+    monkeypatch.undo()
+    monkeypatch.setattr(models, "TOTEM_REGEN", False)
+    assert models.totem_regen_percent(texts, 1.0) == (0.0, "")

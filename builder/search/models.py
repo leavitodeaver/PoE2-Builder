@@ -40085,11 +40085,28 @@ TOTEM_REGEN_EACH_LINE = re.compile(
     r"^You and your Totems Regenerate (\d+(?:\.\d+)?)% of maximum Life per second for each Summoned Totem$", re.I)
 GREATWOOD_REGEN_STAT = "support_greatwood_life_regeneration_rate_per_minute_%_per_totem_in_radius"
 TOTEM_REGEN_ENTRY = "model-cov78-totem-regeneration"
+# (COV78, the manager 9 Dec 01:48) The switch: the model runs only while its ledger entry is live (status proposed /
+# approved: builder.ledger.entries' ACTIVE); marking the entry rejected or retired switches it off (0, as before COV78).
+# POE2_TOTEM_REGEN=0 does the same for a run.
+TOTEM_REGEN = os.environ.get("POE2_TOTEM_REGEN", "1") != "0"
+
+
+@functools.lru_cache(maxsize=None)
+def _live_entry_ids() -> frozenset[str]:
+    from builder.ledger import entries
+    return frozenset(e.id for e in entries())
+
+
+def entry_live(entry_id: str) -> bool:
+    """(COV78) Whether ledger entry `entry_id` is live (builder.ledger.entries keeps only ACTIVE statuses)."""
+    return entry_id in _live_entry_ids()
 
 
 def totem_regen_percent(texts: Iterable[str], up: float, support: dict | None = None) -> tuple[float, str]:
     """(COV78, the note above) (a totem's Life regenerated a second, % of its maximum; how) with `up` your totems up and
-    `support` its skill's support stats."""
+    `support` its skill's support stats. (0, "") while switched off (TOTEM_REGEN, its entry not live)."""
+    if not TOTEM_REGEN or not entry_live(TOTEM_REGEN_ENTRY):
+        return 0.0, ""
     flat = sum(float(m.group(1)) for t in texts if (m := TOTEM_REGEN_LINE.match(t.strip())))
     each = sum(float(m.group(1)) for t in texts if (m := TOTEM_REGEN_EACH_LINE.match(t.strip())))
     grove = number((support or {}).get(GREATWOOD_REGEN_STAT)) / 60
@@ -40099,7 +40116,8 @@ def totem_regen_percent(texts: Iterable[str], up: float, support: dict | None = 
         [f"Cirel's {grove:g}% x {others:g} other totems (all in its radius, LOW)"] if grove else [])
     if not parts:
         return pct, ""
-    return pct, (" + ".join(parts) + f" = {pct:g}%" if len(parts) > 1 else parts[0]) + " of its Life a second"
+    return pct, ((" + ".join(parts) + f" = {pct:g}%" if len(parts) > 1 else parts[0]) + " of its Life a second ("
+                 + TOTEM_REGEN_ENTRY + ")")
 
 
 # Your totems dying a second (MECHB39; the shared rate the manager asked for, 05:40 / 17:55 18 Nov, for MECH-C's Soul
