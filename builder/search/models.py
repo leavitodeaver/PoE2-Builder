@@ -50647,42 +50647,46 @@ def perfection_model(main: Skill | None, supports: list[str], speed: float,
                                "missed Perfect Timing clears the stacks"),
                      "play": f"Release {main.name} inside its Perfect Timing window to build {' / '.join(have)}."}]
     speed = max(number(speed), 0.0)
+    from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 lines 1295 / 1358, Perfection 3 x 8%, Rhythm 3 x 15%)
+    p_more, p_stacks = r10_mechc2.perfection_numbers(PERFECTION_MORE, PERFECTION_STACKS)
+    t_more, t_stacks, t_less = r10_mechc2.tasalio_numbers(TASALIO_MORE, TASALIO_STACKS, TASALIO_WINDOW_LESS)
     if PERFECTION in have and speed > 0:
-        own = min(float(PERFECTION_STACKS), speed * PERFECTION_SECONDS)
-        refreshed = float(PERFECTION_STACKS) if speed * PERFECTION_SECONDS >= 1 else own
-        mods.append(raw_mod("Damage", "MORE", PERFECTION_MORE * own, tag=PERFECTION_ENTRY))
+        own = min(float(p_stacks), speed * PERFECTION_SECONDS)
+        refreshed = float(p_stacks) if speed * PERFECTION_SECONDS >= 1 else own
+        mods.append(raw_mod("Damage", "MORE", p_more * own, tag=PERFECTION_ENTRY))
         notes.append({"label": f"Perfection: {own:.2f} stacks from {main.name}'s perfect releases*",
-                      "value": f"{PERFECTION_MORE * own:.1f}% more Damage (all your damage)",
+                      "value": f"{p_more * own:.1f}% more Damage (all your damage)",
                       "confidence": "LOW (a player who never misses a Perfect Timing; the miss rate has no data)",
                       "entry": PERFECTION_ENTRY,
                       "basis": (f"{speed:.2f} perfect releases a second x {PERFECTION_SECONDS:g} s a stack, at most "
-                                f"{PERFECTION_STACKS} (KeywordPopups PerfectionBuff), each stack its own 10 s (UNVERIFIED, "
+                                f"{p_stacks} (KeywordPopups PerfectionBuff), each stack its own 10 s (UNVERIFIED, "
                                 f"the lower reading); row, a new stack refreshing the others: {refreshed:.0f} stacks, "
-                                f"{PERFECTION_MORE * refreshed:.0f}% more; any missed Perfect Timing clears them (the "
+                                f"{p_more * refreshed:.0f}% more; any missed Perfect Timing clears them (the "
                                 "headline: never missed, LOW; rows: " + ", ".join(
-                                    f"{k:g} held: {PERFECTION_MORE * k:g}% more" for k in (2, 1, 0) if k < own)
+                                    f"{k:g} held: {p_more * k:g}% more" for k in (2, 1, 0) if k < own)
                                 + "); without it 0"),
                       "play": f"Release {main.name} with Perfect Timing every use: a miss clears every Perfection stack."})
     if TASALIO in have:
-        more = TASALIO_MORE * TASALIO_STACKS
+        more = t_more * t_stacks
         lines = perfect_window_pct(texts or [])
-        window = (1 + (TASALIO_OWN_WINDOW + lines) / 100) * (1 - TASALIO_WINDOW_LESS) ** TASALIO_STACKS
+        window = (1 + (TASALIO_OWN_WINDOW + lines) / 100) * (1 - t_less) ** t_stacks
         mods.append(raw_mod("Damage", "MORE", more, main.name, tag=PERFECTION_ENTRY))
-        notes.append({"label": f"{main.name}: Tasalio's Rhythm at {TASALIO_STACKS} stacks*",
+        notes.append({"label": f"{main.name}: Tasalio's Rhythm at {t_stacks} stacks*",
                       "value": f"{more:.0f}% more Damage",
-                      "confidence": "LOW (a player who never misses a 5-stack window; the miss rate has no data)",
+                      "confidence": f"LOW (a player who never misses a {t_stacks}-stack window; the miss rate has no data)",
                       "entry": PERFECTION_ENTRY,
-                      "basis": (f"{TASALIO_MORE:g}% more a stack, up to {TASALIO_STACKS}, kept while every release is "
-                                "Perfectly Timed (gem_stat_descriptions.csd); the first 5 releases' ramp not counted (a "
-                                f"small OVERCOUNT). At {TASALIO_STACKS} stacks the window is x{window:.2f} of the plain "
-                                f"one (30% shorter a stack: x{(1 - TASALIO_WINDOW_LESS) ** TASALIO_STACKS:.2f}; x"
+                      "basis": (f"{t_more:g}% more a stack, up to {t_stacks}, kept while every release is "
+                                f"Perfectly Timed (gem_stat_descriptions.csd); the first {t_stacks} releases' ramp not counted (a "
+                                f"small OVERCOUNT). At {t_stacks} stacks the window is x{window:.2f} of the plain "
+                                f"one ({t_less:.0%} shorter a stack: x{(1 - t_less) ** t_stacks:.2f}; x"
                                 f"{1 + (TASALIO_OWN_WINDOW + lines) / 100:.2f} from the gem's own +100%"
-                                + (f" and the build's {lines:+g}% window lines" if lines else "") + "), and one miss "
-                                "clears all five: the headline is the never-miss play (LOW; how often a player misses "
-                                "is game-decided, no data: a question for the manager). Rows: 4 held x1.40, 3 held "
-                                "x1.30, 0 held x1.00 (a player who can't hold the window); without it 0"),
-                      "play": (f"Release {main.name} with Perfect Timing every use: each stack shortens the window by 30%, "
-                               "and one miss clears all five.")})
+                                + (f" and the build's {lines:+g}% window lines" if lines else "") + f"), and one miss "
+                                f"clears all {t_stacks}: the headline is the never-miss play (LOW; how often a player "
+                                "misses is game-decided, no data: a question for the manager). Rows: " + ", ".join(
+                                    f"{k} held x{1 + t_more * k / 100:.2f}" for k in (t_stacks - 1, t_stacks - 2) if k > 0)
+                                + ", 0 held x1.00 (a player who can't hold the window); without it 0"),
+                      "play": (f"Release {main.name} with Perfect Timing every use: each stack shortens the window by "
+                               f"{t_less:.0%}, and one miss clears all {t_stacks}.")})
     return mods, notes
 
 

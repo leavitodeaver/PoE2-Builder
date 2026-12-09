@@ -181,7 +181,8 @@ def _main(name, stat_set, group=1):
     return Skill(name=name, group=group, attack=True, stat_set=stat_set)
 
 
-def test_perfection_stacks_scale_with_perfect_releases_and_tasalio_holds_five():
+def test_perfection_stacks_scale_with_perfect_releases_and_tasalio_holds_five(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: pins the 0.5 Perfection 4 x 5% / Rhythm 5 x 10% (1.0: tests/test_r10_mechc2.py))
     from builder.search import models
 
     mods, notes = models.perfection_model(_main("Gathering Storm", "Perfect Dash"), ["Perfection"], 0.25)

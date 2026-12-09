@@ -375,3 +375,23 @@ def turtle_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tuple[fl
         f"1.0.0 line 609: one every {TURTLE_ENDURANCE_SECONDS_10:g} s x a Turtle up {turtle:.0%} of the time ({count:g} "
         f"spirits alive, {how}; each a Turtle 1 in {TURTLE_TYPES}, LOW) x inside its aura all fight (you stand by your "
         "totems, MEDIUM-LOW; 0 when you leave them)")))]
+
+
+# --- Perfection 3 stacks x 8%, Tasalio's Rhythm 3 stacks x 15% (1.0.0 lines 1295, 1358) -----------------------------
+# "Perfection: The Perfection buff now stacks up to 3 times (previously 4), granting 8% more Damage per stack (previously
+# 5%)." "Tasalio's Rhythm: Supported Skills now deal 15% more Damage for each stack (previously 10%), and have a 50%
+# shorter Perfect Timing window for each stack (previously 30%). Now stacks up to 3 times (previously 5)." The hand copies
+# are models.PERFECTION_MORE / _STACKS, TASALIO_MORE / _STACKS, TASALIO_WINDOW_LESS (MECHC93 / MECHC98). The gem's own
+# +100% window (TASALIO_OWN_WINDOW) isn't named by the note: kept (UNVERIFIED that it stays).
+PERFECTION_10 = (8.0, 3)  # (more a stack, stacks)
+TASALIO_10 = (15.0, 3, 0.50)  # (more a stack, stacks, shorter window a stack)
+
+
+def perfection_numbers(more: float, stacks: int) -> tuple[float, int]:
+    """Perfection's (% more a stack, most stacks): 1.0's under 1.0, else the 0.5 hand copy given."""
+    return PERFECTION_10 if rules10.on() else (more, stacks)
+
+
+def tasalio_numbers(more: float, stacks: int, less: float) -> tuple[float, int, float]:
+    """Tasalio's Rhythm's (% more a stack, most stacks, shorter window a stack): 1.0's under 1.0, else the 0.5 copy."""
+    return TASALIO_10 if rules10.on() else (more, stacks, less)

@@ -313,3 +313,23 @@ def test_ancestral_spirit_turtle_gives_endurance_in_1_0(rules10):
 
 def test_ancestral_spirit_turtle_05_gives_none(rules05):
     assert r10_mechc2.turtle_charge_gains("Endurance", {r10_mechc2.ANCESTRAL_SPIRITS_KEY: (2.0, "")}) == []
+
+
+def test_perfection_and_rhythm_1_0_numbers(rules10):
+    """1.0.0 lines 1295 / 1358: Perfection 3 stacks x 8% more; Tasalio's Rhythm 3 stacks x 15% more, 50% shorter
+    window a stack."""
+    from builder.search import models
+    main = models.Skill(name="Snipe", group=1, attack=True, stat_set="Arrow")
+    mods, notes = models.perfection_model(main, [models.PERFECTION, models.TASALIO], 1.0, texts=[])
+    assert sorted((m["value"], bool(m.get("skill"))) for m in mods) == [(24.0, False), (45.0, True)]
+    rhythm = next(n for n in notes if "Rhythm" in n["label"])
+    assert "2 held x1.30, 1 held x1.15, 0 held x1.00" in rhythm["basis"]
+    assert "x0.25 of the plain one" in rhythm["basis"] and "50% shorter a stack" in rhythm["basis"]
+    assert "clears all 3" in rhythm["play"]
+    mods, _ = models.perfection_model(main, [models.PERFECTION], 0.25)
+    assert mods[0]["value"] == pytest.approx(8.0 * 2.5)  # (min(3, 0.25 x 10 s) x 8%)
+
+
+def test_perfection_and_rhythm_05_kept(rules05):
+    assert r10_mechc2.perfection_numbers(5.0, 4) == (5.0, 4)
+    assert r10_mechc2.tasalio_numbers(10.0, 5, 0.3) == (10.0, 5, 0.3)

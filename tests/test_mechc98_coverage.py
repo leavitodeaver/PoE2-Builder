@@ -87,7 +87,8 @@ def test_unchosen_parries_fill_nothing_and_show_a_row(monkeypatch):
 
 
 # AUDIT60 A60-35: Perfection / Tasalio's Rhythm never-miss headline labelled LOW, with rows and the window lines
-def test_rhythm_headline_low_with_rows_and_window_lines():
+def test_rhythm_headline_low_with_rows_and_window_lines(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHCB1: pins the 0.5 Rhythm 5 x 10%, 30% shorter a stack (1.0: tests/test_r10_mechc2.py))
     main = models.Skill.of({"name": "Snipe", "group": 1})
     mods, notes = models.perfection_model(main, [models.TASALIO], 1.0, texts=[
         "Skills have a 100% longer Perfect Timing window"])
