@@ -6335,6 +6335,58 @@ def converted_gems_10(build) -> tuple[list[dict], list[dict]]:
             "confidence": "HIGH (1.0 notes)"})
     return mods, notes
 
+# (R10 GEM77) Ice Bite I / II in PoE2 1.0, 1.0.0 lines 1268-1269: I "Now has gain 25% of Damage as Cold Damage for 6
+# seconds on Freezing an Enemy with Supported Skills (previously 5 seconds), and now has 50% more Buff duration when
+# Freezing a Unique Enemy"; II (30% for 6 s, unchanged) "Now has 50% more Buff duration when Freezing a Unique Enemy"
+# (poe2db's 1.0 rows, 8 Dec: the same). PoB gives the buff under Condition:FrozenEnemyRecently, whose box the resolver
+# weighs at the share of the fight with a Freeze in the past 4 s (conditions.applied_recently, MECH76). Against the boss
+# (a Unique) the 1.0 buff lasts ICE_BITE_SECONDS_10 x 1.5 = 9 s, so under rules10.on() the gain's missing share is added
+# as an average: DamageGainAsCold BASE gain x (share with a Freeze in the past 9 s - the 4 s share), the Freezes the
+# main skill's buildup makes (models.buildup_rate, evenly spaced, as applied_recently). Only an Ice Bite in the main
+# skill's group is read (a side group's Freezes aren't rated here: 0, said). Not read: Buff duration modifiers on the
+# buff (the lower reading). The 6 s itself: engine/bridge.lua (support_ice_bite_base_buff_duration 6000).
+ICE_BITE = ("Ice Bite I", "Ice Bite II")
+ICE_BITE_SECONDS_10, ICE_BITE_UNIQUE_MORE_10 = 6.0, 1.5
+ICE_BITE_STAT = "support_ice_bite_buff_grant_%_added_cold_attack_damage"
+
+
+def ice_bite_10(build, main, rate: float | None = None) -> tuple[list[dict], list[dict]]:
+    """(R10 GEM77) (mods, notes): under the 1.0 rules, Ice Bite's 9 s buff against the boss (the note above); `rate`:
+    the boss's Freezes a second (read from the main skill's buildup when None). ([], []) under 0.5's rules or without
+    an Ice Bite on the main skill."""
+    from builder import rules10
+
+    if not rules10.on() or main is None:
+        return [], []
+    group = next((g for g in build.groups() if g.get("index") == main.group), None)
+    held = [n["name"] for n in (group or {}).get("gems") or [] if n.get("name") in ICE_BITE and n.get("enabled", True)]
+    if not held:
+        return [], []
+    row = next((r for r in build.call("activeSkills", supportStats=[ICE_BITE_STAT])["skills"]
+                if r.get("group") == main.group and r.get("name") == main.name), {})
+    gain = models.number((row.get("supportStats") or {}).get(ICE_BITE_STAT))
+    if gain <= 0:
+        return [], []
+    if rate is None:
+        stats = dict(build.call("stats", fields=list(conditions_mod.APPLIED_RECENTLY_FIELDS) + ["Speed", "HitChance"]))
+        if getattr(build, "objective", None) is not None:
+            stats["_main_share"] = main_time_share(build, main)
+        rate = models.buildup_rate(models.at_main_share(stats), "Freeze")
+    seconds = ICE_BITE_SECONDS_10 * ICE_BITE_UNIQUE_MORE_10
+    events = [fight_ramp.Events(rate, True)] if rate > 0 else []
+    short = fight_ramp.window_share(events, fight_ramp.RECENTLY) if events else 0.0
+    long = fight_ramp.window_share(events, seconds) if events else 0.0
+    more = gain * max(long - short, 0.0)
+    mods = [models.raw_mod("DamageGainAsCold", "BASE", more, tag="GEM77IceBite")] if more > 1e-9 else []
+    return mods, [{
+        "label": f"{held[0]} (1.0): the buff lasts {seconds:g} s against the boss*",
+        "value": f"up {long:.0%} (PoB's 4 s box: {short:.0%}): +{more:.2f}% of Damage as Cold on average",
+        "basis": (f"1.0.0 lines 1268-1269: {gain:g}% of Damage as Cold for {ICE_BITE_SECONDS_10:g} s on Freezing, 50% more "
+                  f"Buff duration on a Unique: {seconds:g} s; the boss Frozen {rate:.3f}/s by the main skill's buildup "
+                  "(evenly spaced); POE2_RULES=0.5 keeps PoB's 4 s reading"),
+        "play": (f"Keep Freezing the boss with {main.name}: without Freezes the buff is 0; with this build's, up {long:.0%}"),
+        "confidence": "MEDIUM (1.0 notes)"}]
+
 CONFLUX_TAG = "GEM77ElementalConflux"
 
 
@@ -11302,6 +11354,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + turmoil_mods, hand_notes + turmoil_notes
         gem77_peril_mods, gem77_peril_notes = models.growing_peril_10(turmoil_texts)  # (R10 GEM77, line 847)
         hand_mods, hand_notes = hand_mods + gem77_peril_mods, hand_notes + gem77_peril_notes
+        gem77_bite_mods, gem77_bite_notes = ice_bite_10(build, main)  # (R10 GEM77, lines 1268-1269)
+        hand_mods, hand_notes = hand_mods + gem77_bite_mods, hand_notes + gem77_bite_notes
         if any(models.UNSTABLE_BOND.match(t.strip()) for t in turmoil_texts):  # (MECHB44: Volatility on minion death)
             bond_mods, bond_notes = models.unstable_bond_model(turmoil_texts, models.minion_deaths(found, main, stats))
             hand_mods, hand_notes = hand_mods + bond_mods, hand_notes + bond_notes

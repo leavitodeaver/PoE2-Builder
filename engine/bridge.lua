@@ -699,6 +699,60 @@ do  -- (inside the block: the file's main chunk is at Lua's 200-local limit)
 	end
 end
 
+-- (R10 GEM77) 1.0's own numbers for GEM's supports A-K, patched into PoB 0.5's data at load under the 1.0 rules
+-- (POE2_RULES not "0.5" when the bridge loads; a provisional value from the 1.0 notes + poe2db's 1.0 rows, 8 Dec):
+-- - Derange (1.0.0 line 1228): "No longer has Supported Skills gain an Energy Shield cost equal to your Intelligence, or
+--   ... 8% more non-Ailment Damage over time per 100 Intelligence. It now has Supported Skills Gain 100% of Mana Cost as
+--   Extra Energy Shield Cost, and Supported Skills deal 30% more non-Ailment Damage over time." PoB's own Dot MORE mod
+--   loses its per-100-Intelligence tag and reads 30; gain_energy_shield_cost_equal_to_intelligence goes; a new stat on
+--   the gem maps to PoB's ManaCostAsEnergyShieldCost (its Replica Covenant cost: "base energy shield cost equal to N% of
+--   base mana cost"), 100.
+-- - Ice Bite I (line 1268): its buff lasts 6 s (was 5): support_ice_bite_base_buff_duration 6000. (Its 50% more buff
+--   duration on a Unique: assumptions.ice_bite_10, with the uptime.)
+-- - Inferno (Eternal Flame III, line 1243: "no longer shares the same Support gem category as Eternal Flame"): its
+--   gemFamily becomes its own, so PoB's CalcSetup (addBestSupport: one support a family on a skill) keeps it beside
+--   Eternal Flame I / II (the search's own family check: context.py's Context.gems, the same rule).
+do
+	if (os.getenv("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$") ~= "0.5" and data and data.skills then
+		local derange = data.skills.SupportDerangePlayer
+		local set = derange and derange.statSets and derange.statSets[1]
+		if set then
+			local perInt = "support_shield_sacrifice_damage_over_time_+%_final_per_100_intelligence"
+			for _, m in ipairs(rawget(set.statMap, perInt) or { }) do
+				for k = #m, 1, -1 do
+					if type(m[k]) == "table" and m[k].type == "PerStat" and m[k].stat == "Int" then
+						table.remove(m, k)
+					end
+				end
+			end
+			for _, row in ipairs(set.constantStats or { }) do
+				if row[1] == perInt then
+					row[2] = 30
+				end
+			end
+			local esCost = "gem77_derange_mana_cost_as_energy_shield_cost_%_r10"
+			rawset(set.statMap, esCost, { { name = "ManaCostAsEnergyShieldCost", type = "BASE", flags = 0,
+				keywordFlags = 0, source = derange.modSource } })
+			table.insert(set.constantStats, { esCost, 100 })
+			for k = #(set.stats or { }), 1, -1 do
+				if set.stats[k] == "gain_energy_shield_cost_equal_to_intelligence" then
+					table.remove(set.stats, k)
+				end
+			end
+		end
+		local bite = data.skills.SupportIceBitePlayer
+		for _, row in ipairs((bite and bite.statSets and bite.statSets[1] or { }).constantStats or { }) do
+			if row[1] == "support_ice_bite_base_buff_duration" then
+				row[2] = 6000
+			end
+		end
+		local inferno = data.skills.SupportIgniteDurationPlayerThree
+		if inferno then
+			inferno.gemFamily = { "Inferno" }
+		end
+	end
+end
+
 -- The Auspex's Mist Raven (MECHB44): PoB's SummonMistRavenPlayer has no minionList, so it scored 0 (an UNDERCOUNT; probe
 -- POE2T4643: "the skill summons no minion"). PoB's own "MistRaven" minion is Spiraling Conspiracy's flock ("Raven
 -- Conspiracy", MonsterVarieties 2734, Tangmazu's Winged Entropy / Mad Flight), not this raven. Added here from the
