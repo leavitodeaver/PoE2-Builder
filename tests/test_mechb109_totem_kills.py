@@ -49,10 +49,11 @@ def test_unnamed_heartwood_note_names_the_counted_kills():
     assert "TOTEM_BOSS_KILLS" in note["basis"] and note["value"] == "no change"
 
 
-def test_bone_offering_shield_lowers_minion_deaths():
+def test_bone_offering_shield_lowers_minion_deaths(monkeypatch):
     """MECHB109 (coverage: bone_offering_damage_taken_+%_final / _hit_threshold_%_of_maximum_life): while shielded a
     minion takes less from hits and its first big hit a shield is absorbed, so it dies less; no share shielded: as
-    before; the stats read from the gem's level."""
+    before; the stats read from the gem's level. (COV81: under the 0.5 rules; tests/test_cov81.py the 1.0 threshold.)"""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     place = {"melee": True, "range": 10.0}
     plain = models.minion_boss_kills({}, 3000.0, 0.0, place, "Skeletal Warrior", bosses.DEFAULT, player=1.5)[0]
     shield = models.bone_offering_shield({models.BONE_OFFERING_TAKEN: -30, models.BONE_OFFERING_THRESHOLD: 25},

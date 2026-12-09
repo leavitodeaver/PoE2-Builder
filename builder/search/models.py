@@ -51436,9 +51436,39 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
     from Bone Offering's stats at its level (activeSkills levelStats), a minion's `life` and the spike's `duration`."""
     if duration <= 0 or life <= 0:
         return None
+    from builder import rules10
+
     taken = number(level_stats.get(BONE_OFFERING_TAKEN))
     threshold = number(level_stats.get(BONE_OFFERING_THRESHOLD)) or 25.0
-    return 1.0, max(1.0 + taken / 100.0, 0.0), threshold / 100.0 * life, duration
+    after = number(level_stats.get(BONE_OFFERING_AFTER_LOSS))  # (COV81: the 0.5 quality stat, BONE_OFFERING_AFTER's note)
+    if rules10.on():  # (COV81, 1.0.0 line 976: the threshold 5%, and 30% less for 1 s after a loss on every gem)
+        threshold, after = BONE_OFFERING_THRESHOLD_10, BONE_OFFERING_AFTER_LOSS_10
+    shield = (1.0, max(1.0 + taken / 100.0, 0.0), threshold / 100.0 * life, duration)
+    return (*shield, max(1.0 + after / 100.0, 0.0)) if after else shield
+
+
+# Bone Offering's "1 second after Shield is lost" (COV81; coverage template bone_offering_damage_taken_+%_final_after_
+# shield_loss, 12.0; MECHB109's GAP). The game (26650308, skill_stat_descriptions.csd): "Shielded [Minion|Minions] take
+# {0}% more Damage for 1 second after Shield is lost": BoneOfferingPlayer's QUALITY stat (-1.5 a quality: 30% less at 20;
+# PoB act_int.lua 1692 lists it with no stat map, so PoB applies none) (checked: Stats.json / every 26650308 stat-set
+# table for after_shield_loss: Bone Offering's quality row alone; no Mods / passive / other skill row; PoB: the gem's
+# qualityStats alone). Patch 0.3.0 (second source): "Quality now provides Shielded Minions take 0-30% less Damage for 1
+# second after Shield is lost". 1.0.0 line 976: "Shielded Minions absorb the first Hit dealing over 5% of their Maximum
+# Life (previously 25%) ... Shielded Minions also now take 30% less Damage for 1 second after the shield is lost": under
+# rules10.on() the threshold is 5% and the 30% less is the gem's own (BONE_OFFERING_*_10; the quality stat then not added
+# on top: 1.0 moved the 0-30% from quality to the base, the best-judgment reading, RE-CHECK at 1.0 with the 11 Dec
+# export: what 1.0's quality gives). Read: a shield is lost when it absorbs its big hit (minion_boss_kills' absorbed hits a
+# second, (1 - e^(-bT)) / T); each loss opens 1 s in which the minion's hits are x(1 + after / 100) instead of the
+# shield's reduction (the shield is gone): that share w = min(1, losses/s x 1 s) of its shielded time is walked at that
+# multiplier, the rest as before. The window's walk keeps the shielded walk's thinning of big hits (its unabsorbed big
+# hits are the ones after a loss already, so only their multiplier changes; walking the window with nothing absorbed
+# would count them twice). GAP kept from MECHB109: the time after the 1 s until the next cast
+# re-shields (walked as shielded: the higher reading of the shield's time).
+BONE_OFFERING_AFTER_LOSS = "bone_offering_damage_taken_+%_final_after_shield_loss"
+BONE_OFFERING_AFTER_SECONDS = 1.0
+BONE_OFFERING_THRESHOLD_10 = 5.0  # (1.0.0 line 976; RE-CHECK at 1.0: the 11 Dec export's bone_offering_hit_threshold)
+BONE_OFFERING_AFTER_LOSS_10 = -30.0  # (1.0.0 line 976 "30% less"; RE-CHECK at 1.0)
+_SHIELD_LOSSES = [0.0]  # (COV81: the last shielded walk's absorbed hits a second, the worst preset's)
 
 
 # Guard your minions get from you (MECHB111; the manager's held notes 5 Dec 16:11 / 16:23 / 16:42 / 16:44 / 16:50, from
@@ -51823,10 +51853,20 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                                              minion=minion, proximal=proximal)
         guarded, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
                                      shield, minion, proximal)
+        after_how = ""
+        if len(shield) > 4 and number(shield[2]) > 0:  # (COV81: BONE_OFFERING_AFTER_LOSS's note: the 1 s after a loss)
+            losses = _SHIELD_LOSSES[0]
+            window = min(1.0, max(losses, 0.0) * BONE_OFFERING_AFTER_SECONDS)
+            if window > 0:
+                lost, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
+                                          (1.0, number(shield[4]), number(shield[2]), number(shield[3])), minion, proximal)
+                guarded = (1 - window) * guarded + window * lost
+            after_how = (f"; {losses:.3f} shields lost a second, each followed by {BONE_OFFERING_AFTER_SECONDS:g} s of "
+                         f"hits x{number(shield[4]):.2f} ({window:.1%} of its shielded time)")
         rate = up * guarded + (1 - up) * plain
         return rate, (f"{plain_how}; shielded {up:.0%} of the fight by Bone Offering (hits x{number(shield[1]):.2f}, the "
-                      f"first hit over {number(shield[2]):,.0f} a shield absorbed, a shield every {number(shield[3]):g} s): "
-                      f"{guarded:.3f} deaths/s shielded, {rate:.3f} over the fight")
+                      f"first hit over {number(shield[2]):,.0f} a shield absorbed, a shield every {number(shield[3]):g} s"
+                      f"{after_how}): {guarded:.3f} deaths/s shielded, {rate:.3f} over the fight")
     if pool <= 0 or (flat is not None and flat <= 0):
         return 0.0, (f"{name}: no Life read for its minion (0)" if pool <= 0 else
                      f"{name}: no boss use reaches it (never: all alive)")
@@ -51860,7 +51900,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
     block = min(max(number(defence.get("BlockChance")), 0.0), 100.0) / 100
     spell_block = min(max(number(defence.get("SpellBlockChance")), 0.0), 100.0) / 100
     presets = [boss] if boss_hits.skill_hits(boss) else [n for n in bosses.REAL]
-    best, best_how = -1.0, ""
+    best, best_how, best_lost = -1.0, "", 0.0
     for preset in presets:
         rows = boss_hits.skill_hits(preset)
         if not rows:
@@ -51907,11 +51947,14 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
             per_s = sum(big.values()) / (bosses.USE_EVERY.get(preset, bosses.USE_EVERY[bosses.DEFAULT])
                                          * max(number(slow), 1.0))
             kept = 1.0 - ((1.0 - math.exp(-per_s * _SHIELD_NOW[2])) / (per_s * _SHIELD_NOW[2]) if per_s > 0 else 1.0)
+            lost_s = per_s * (1.0 - kept)  # (COV81: shields lost a second, BONE_OFFERING_AFTER_LOSS's note)
             for hit_big, chance_big in big.items():
                 size = 1.0 if hit_big >= pool else min(max(round(hit_big / pool * 50), 1) / 50, 0.98)
                 walk[size] = walk.get(size, 0.0) + chance_big * kept
                 if hit_big >= pool:
                     lethal += chance_big * kept * len(rows)
+        if not big:
+            lost_s = 0.0
         lethal, chip, reach = lethal / len(rows), chip / len(rows), reach / len(rows)
         if flat is None:
             reach_how = (f"{reach:.3f} of uses reach it (THE USER's 'aims at you, areas catch'; {apart_how}; it stands "
@@ -51947,7 +51990,7 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         rate = life_walk_deaths(part, round(1 - part, 3), tuple(sorted((round(p, 9), d) for d, p in walk.items())),
                                 round(max(number(regen), 0.0) * every / pool, 3)) / every
         if rate > best:
-            best = rate
+            best, best_lost = rate, lost_s
             best_how = (f"{name}: {pool:,.0f} Life + Energy Shield; of {preset}'s {len(rows)} damaging skills, a use that "
                         f"reaches it kills it in one hit at {lethal / reach if reach else 0:.0%} (after its defences: "
                         f"evade {evade:.0%}, block {block:.0%} / {spell_block:.0%}), the rest chip "
@@ -51956,6 +51999,8 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                         + (f" with {number(regen):,.0f} Life/s regained" if number(regen) > 0 else "")
                         + routed_how + tangible_how
                         + ("" if len(presets) == 1 else " (the worst case: the real preset with the most deaths)"))
+    if _SHIELD_NOW[1] > 0:  # (COV81: the shielded walk's losses, read by the caller for the 1 s after each)
+        _SHIELD_LOSSES[0] = best_lost
     return max(best, 0.0), best_how
 
 

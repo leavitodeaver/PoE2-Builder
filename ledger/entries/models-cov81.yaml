@@ -1,0 +1,29 @@
+# COV81 (9 Dec 2026): coverage templates left open on TRAIN172's tree (scratch/manager/r10/coverage172_open.tsv), closed
+# by models (each read under both rule sets: rules10.on() = 1.0, POE2_RULES=0.5 = 0.5).
+
+- id: model-cov81-bone-offering-after-loss
+  title: "Bone Offering: the 1 s after a shield is lost, its minion's hits at the after-loss multiplier (0.5 quality; 1.0: 30% less on every gem, threshold 5%)"
+  kind: model
+  model: minion_boss_kills
+  stats: ["bone_offering_damage_taken_+%_final_after_shield_loss"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    skill_stat_descriptions.csd (26650308): "Shielded [Minion|Minions] take {0}% more Damage for 1 second after Shield is
+    lost", BoneOfferingPlayer's quality stat (-1.5 a quality; PoB act_int.lua 1692 lists it in qualityStats with no stat
+    map, so PoB applies none) (checked: Stats.json and every 26650308 stat-set / quality table for after_shield_loss:
+    Bone Offering's quality row alone, no Mods / passive / other skill row; second source: patch 0.3.0 "Quality now
+    provides Shielded Minions take 0-30% less Damage for 1 second after Shield is lost"). 1.0.0 line 976: "Shielded
+    Minions absorb the first Hit dealing over 5% of their Maximum Life (previously 25%) ... also now take 30% less Damage
+    for 1 second after the shield is lost": under rules10.on() the threshold is 5% and the 30% less is every gem's
+    (models.BONE_OFFERING_THRESHOLD_10 / _AFTER_LOSS_10, provisional; the 0.5 quality value not added on top: best
+    judgment, RE-CHECK at 1.0, scratch/manager/r10/recheck/COV81.md). Read (models.bone_offering_shield's 5th part ->
+    minion_boss_kills): shields are lost at the shielded walk's absorbed big hits a second ((1 - e^(-bT)) / T,
+    _SHIELD_LOSSES); each loss opens 1 s walked at the after-loss multiplier instead of the shield's reduction, a share
+    min(1, losses/s x 1 s) of the shielded time; the window keeps the walk's thinning of big hits (its unabsorbed ones are
+    the post-loss ones already). Builds it moves: minion builds with Bone Offering (0.5: with quality; 1.0: all) whose
+    minions the boss hits over the threshold. Example (tests/test_cov81.py's numbers, Skeletal Warrior 3,000 Life,
+    default preset, threshold 750, 8 s shields): 0.1592 -> 0.1586 deaths/s at x0.70. GAP kept from MECHB109: after the
+    1 s until the next cast the minion is walked as shielded (the higher reading of the shield's time).
+  sources: ["builder/search/models.py (BONE_OFFERING_AFTER_LOSS, bone_offering_shield, minion_boss_kills' shield, _SHIELD_LOSSES)",
+            "1.0.0 line 976"]
+  status: proposed
