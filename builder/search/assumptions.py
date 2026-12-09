@@ -2868,7 +2868,10 @@ def reaver_enraged(found: list[models.Skill], copy: tuple, regen_share: float
     models.command_every): (seconds it lives on its own Life loss once Enraged, the mean delay to its Enrage after a
     revive (half the press interval), the press interval, the linear-ramp row's seconds, the no-restart row's seconds;
     R95-17: each press restarts the ramp in the headline);
-    None for any other copy or with Enrage not pressed. `regen_share`: its regeneration and heals a second / its Life."""
+    None for any other copy or with Enrage not pressed. `regen_share`: its regeneration and heals a second / its Life.
+    (MECHD28, RESEARCH102 R102-8: a press goes to a Reaver whose cooldown is up) Each Reaver already runs its own cycle
+    here (pressed every `every` s, its own ramp), which is R102-8's reading; the player's 1 s Command caps the presses
+    only past one a second, i.e. more Reavers than the press interval in seconds (no change below that, named)."""
     if models.REAVER not in copy[0]:
         return None
     skill = next((s for s in found if (s.name, s.group) == copy), None) or next(
