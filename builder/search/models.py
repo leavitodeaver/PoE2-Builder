@@ -18260,16 +18260,33 @@ def pob_monster_life(level: int) -> float:
         return 0.0
     return _MONSTER_LIFE[min(int(level), len(_MONSTER_LIFE)) - 1]
 VOLTAIC_FULMINATION_ENTRY = "model-gem26-voltaic-fulmination"
+# (R10 MECHBC1, 1.0.0 line 1241; an UNDERCOUNT) "Eonyr's Thunder: The triggered Explosion Voltaic Fulmination no longer
+# has a cooldown, and no longer scales with the level of the parent gem ... Now deals Lightning Damage equal to 15% of
+# Corpse's Maximum Life (previously 5-14%), and has an Explosion radius of 2 metres (previously 1.5-2.1)." Under the 1.0
+# rules: no cooldown cap, and PoB's explosion (its level's skill_specific_stat_description_mode %, PoB 0.5 data) scaled to
+# 15%. The radius isn't read (each explosion taken to reach the boss, above). "Cannot Contribute to Electrocution
+# Buildup" was already the data's (cannot_electrocute): no change.
+VOLTAIC_LIFE_PERCENT_10 = 15.0
 
 
 def voltaic_fulmination_model(blast: float, kills: float, electrocuted: float, cooldown: float, how: str = "",
-                              side: bool = False, life: tuple[float, float, str] | None = None) -> tuple[float, list[dict]]:
+                              side: bool = False, life: tuple[float, float, str] | None = None,
+                              life_percent: float = 0.0) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Voltaic Fulmination (see above): `blast` one explosion's hit on the boss (PoB's), `kills`
     adds killed a second, `electrocuted` the share of them Electrocuted by the supported skill, `cooldown` the
     explosion's (s); `side`: the support is outside the main skill's group (its Electrocute not read: 0, said);
-    `life`: (the slain add's Life, the Life PoB's explosion took, how) to scale PoB's explosion by (GEM28)."""
+    `life`: (the slain add's Life, the Life PoB's explosion took, how) to scale PoB's explosion by (GEM28);
+    `life_percent`: the % of the corpse's Life PoB's explosion used (its level's; R10: rescaled to 1.0's 15%)."""
     if blast <= 0:
         return 0.0, []
+    rule10 = ""
+    if rules10.on():  # (R10 MECHBC1: 1.0.0 line 1241)
+        cooldown = 0.0
+        if number(life_percent) > 0:
+            blast = blast * VOLTAIC_LIFE_PERCENT_10 / number(life_percent)
+        rule10 = (f"; 1.0 (patch 1.0.0 line 1241): no cooldown, {VOLTAIC_LIFE_PERCENT_10:g}% of the corpse's Life "
+                  + (f"(PoB 0.5 data's {number(life_percent):g}% rescaled)" if number(life_percent) > 0 else
+                     "(PoB's level % not read: its hit kept, LOW)"))
     sized = "PoB's, a normal monster's Life at the enemy level standing in for the slain add's own Life (R35-24)"
     if life is not None and number(life[0]) > 0 and number(life[1]) > 0:
         blast = blast * number(life[0]) / number(life[1])
@@ -18286,7 +18303,7 @@ def voltaic_fulmination_model(blast: float, kills: float, electrocuted: float, c
         "confidence": "LOW", "entry": VOLTAIC_FULMINATION_ENTRY,
         "basis": (f"PoB gives the explosion no rate (0 DPS). The game: the supported skill's Electrocuted enemies explode "
                   f"when killed, for a share of their maximum Life as Lightning; {how}; {why}: {rate:.4f} explosions a "
-                  f"second at {blast:,.0f} each ({sized}; each taken to reach the boss, LOW)"),
+                  f"second at {blast:,.0f} each ({sized}; each taken to reach the boss, LOW){rule10}"),
         "play": (f"Voltaic Fulmination fires only when you kill an enemy your Eonyr's Thunder skill Electrocuted: against "
                  f"a lone boss it deals nothing. Electrocute the boss's adds and kill them beside it: with this fight's "
                  f"adds {dps:,.1f} DPS; with every add Electrocuted when it dies {every:,.1f}; without Electrocuted "

@@ -4923,8 +4923,13 @@ def voltaic_fulmination(build: Build, main: models.Skill | None, stats: dict) ->
     name = bosses.of({"_boss": getattr(request, "boss", None)}).name
     add, add_how, _ = bosses.add_life(name)  # (GEM28: MECHC46's add Life, R36-6)
     took = models.pob_monster_life(enemy_level(build))
+    percent = 0.0
+    if rules10.on():  # (R10 MECHBC1, 1.0.0 line 1241: the level's % PoB used, to rescale to 1.0's 15%)
+        got = next((x for x in build.call("activeSkills", levelStats=["skill_specific_stat_description_mode"])["skills"]
+                    if x["name"] == models.VOLTAIC_FULMINATION and not x.get("disabled")), {})
+        percent = models.number((got.get("levelStats") or {}).get("skill_specific_stat_description_mode"))
     return models.voltaic_fulmination_model(blast, kills, share, models.number(row.get("cooldown")), how, side,
-                                            (add, took, add_how) if add > 0 and took > 0 else None)
+                                            (add, took, add_how) if add > 0 and took > 0 else None, life_percent=percent)
 
 
 def shred_fragments(build: Build, main: models.Skill | None, cut=None) -> tuple[float, list[dict]]:

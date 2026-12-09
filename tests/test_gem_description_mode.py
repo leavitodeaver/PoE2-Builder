@@ -1525,9 +1525,10 @@ def test_twisted_pact_inflicts_five_corrupted_blood_stacks_a_warcry():
     assert models.twisted_pact_model([], None) == (0.0, [])
 
 
-def test_voltaic_fulmination_follows_electrocuted_kills_up_to_its_cooldown():
+def test_voltaic_fulmination_follows_electrocuted_kills_up_to_its_cooldown(monkeypatch):
     """GEM26: explosions a second = min(kills x Electrocuted share, 1 / cooldown) x one explosion; 0 with no kills or
     with the support outside the main skill's group."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's cooldown; R10 MECHBC1: 1.0 has none, test_r10_mechbc1)
     dps, notes = models.voltaic_fulmination_model(1000.0, 0.05, 0.4, 0.3, "test")
     assert dps == pytest.approx(0.05 * 0.4 * 1000)
     assert notes[0]["entry"] == models.VOLTAIC_FULMINATION_ENTRY and "without Electrocuted kills: 0" in notes[0]["play"]

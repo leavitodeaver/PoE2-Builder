@@ -287,3 +287,15 @@ def test_his_foul_emergence_casts_in_2_4_s_with_no_added_time_in_1_0(monkeypatch
     old = Skill.of(raw)
     assert (old.cast_time, old.total_time_added, old.cast_time_10_from) == (1.0, 1.0, None)
     assert models.energy_cost(old) == pytest.approx(300.0) and r10_mechb3.cast_time_10_mods([old]) == ([], [])
+
+
+def test_voltaic_fulmination_has_no_cooldown_and_takes_15_percent_in_1_0(monkeypatch):
+    """1.0.0 line 1241: Voltaic Fulmination: no cooldown, 15% of the corpse's Life at every level (PoB 0.5 data: 5-14%
+    by level, a 0.3-0.105 s cooldown)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    dps, notes = models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5, life_percent=5.0)
+    assert dps == pytest.approx(10.0 * 1000 * 15 / 5)  # (no 2 a second cap; the blast x3)
+    assert "1.0.0 line 1241" in notes[0]["basis"]
+    assert models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5)[0] == pytest.approx(10000.0)  # (% unread: hit kept)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.voltaic_fulmination_model(1000.0, 10.0, 1.0, 0.5, life_percent=5.0)[0] == pytest.approx(2000.0)
