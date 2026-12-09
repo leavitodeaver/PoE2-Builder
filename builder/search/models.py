@@ -45845,12 +45845,44 @@ PRIMAL_TIMER = 8.0
 # change moves no damage here (not read before either). The +2 Projectiles: unchanged by the note.
 PRIMAL_COLD_1_0 = 8.0  # (% of Damage as Extra Cold at level 20; 1.0.0 line 739; provisional)
 PRIMAL_COLD_1_0_LOW = 5.0  # (level 1: the row)
+# (R10 MECHBC1, 1.0.0 line 740; RESEARCH101 R101-45, primal-bounty-olroth-mhacha-1-0-r101.md, MEDIUM-HIGH; an UNDERCOUNT
+# on Spirit Walker builds) "It now tracks the number of skill empowerments remaining separately for each owl feather you
+# spend, rather than always removing the buff after three empowerments." Under the 1.0 rules:
+#   - Olroth's Conviction on Primal Bounty (support_empowers_x_additional_other_skills 2, the caller reads it): each
+#     feather spent Empowers 1 + 2 = 3 uses (k);
+#   - The Mhacha's Gift ("Dodging can expend up to 2 Owl Feathers, granting Primal Bounty 100% more Empowerment effect per
+#     additional Feather expended"): a dodge spends both feathers, 2k Empowered uses tracked per feather; HEADLINE
+#     (MEDIUM-LOW, R101-45): the first k at double effect (+4 Projectiles), the last k at single (+2), so +3 a use on
+#     average; rows: all double (+4) / all single (+2). "Effect" taken to scale the +2 Projectiles (UNVERIFIED).
+#   - Without Mhacha: k uses a feather at +2. Under 0.5 rules Mhacha's two feathers still end the buff after k uses
+#     (both at double effect) and Olroth's k is read too (the data's +2, which the tool read for neither: R101-45).
+# Rate: feathers a second (4 s, 50% faster with Mhacha) / feathers a dodge x uses a dodge, at most the main skill's uses
+# (the 8 s buff is spent by the main skill's own uses: one projectile main skill counted). Olroth's 1.0 cost of 500
+# Runic Ward a use (1.0.0 line 1292): how a triggered skill pays it is UNVERIFIED (MECH-C's Runic Ward): not charged, said.
+PRIMAL_MHACHA = re.compile(r"^dodging can expend up to (\d+) owl feathers", re.I)
+
+
+def primal_empowerment(texts: list[str], olroth: float) -> tuple[float, float, float, float, str]:
+    """(feathers a dodge, Empowered uses a dodge, extra Projectiles a use: headline, all-double row, all-single row,
+    how) for Primal Bounty with Olroth's Conviction (`olroth`: its extra uses) and The Mhacha's Gift (see above)."""
+    k = 1 + max(0.0, number(olroth))
+    feathers = max([1.0] + [float(m.group(1)) for t in texts if (m := PRIMAL_MHACHA.match(t.strip()))])
+    if feathers <= 1:
+        return 1.0, k, PRIMAL_EXTRA, PRIMAL_EXTRA, PRIMAL_EXTRA, f"{k:g} Empowered use(s) a feather at +{PRIMAL_EXTRA}"
+    double = PRIMAL_EXTRA * feathers  # (100% more effect per additional feather)
+    if rules10.on():
+        head = (k * double + k * (feathers - 1) * PRIMAL_EXTRA) / (k * feathers)
+        return feathers, k * feathers, head, double, PRIMAL_EXTRA, (
+            f"1.0 (line 740): a dodge spends {feathers:g} feathers, each tracked: {k * feathers:g} Empowered uses, the "
+            f"first {k:g} at +{double:g} Projectiles, the rest at +{PRIMAL_EXTRA} (R101-45 headline, MEDIUM-LOW)")
+    return feathers, k, double, double, double, (f"a dodge spends {feathers:g} feathers: {k:g} Empowered use(s) at "
+                                                 f"+{double:g} (0.5: the buff ends after {k:g})")
 
 
 def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[str], uses: float, projectiles: float,
-                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+                        forbidden: set[str] = frozenset(), olroth: float = 0.0) -> tuple[list[dict], list[dict]]:
     """Primal Bounty's extra Projectiles on the main skill's Empowered uses (see above). `uses` its uses a second,
-    `projectiles` PoB's ProjectileCount."""
+    `projectiles` PoB's ProjectileCount; `olroth` Olroth's Conviction's extra uses on Primal Bounty (R10 MECHBC1)."""
     lines = [t.strip() for t in texts]
     every = next((float(m.group(1)) for t in lines if (m := PRIMAL_FEATHER.match(t))), None)
     if every is None or main is None or PRIMAL_ENTRY in forbidden:
@@ -45861,9 +45893,11 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
                      "basis": "it Empowers the next Projectile Skill you use; the main skill isn't one (others not counted)"}]
     faster = sum(float(m.group(1)) for t in lines if (m := PRIMAL_FASTER.match(t)))
     feathers = (1 + faster / 100) / every
-    share = min(1.0, feathers / uses)
+    per_dodge, uses_dodge, extra, extra_hi, extra_lo, emp_how = primal_empowerment(lines, olroth)  # (R10 MECHBC1)
+    empowered = feathers / per_dodge * uses_dodge
+    share = min(1.0, empowered / uses)
     count = max(1.0, projectiles)
-    gain = share * PRIMAL_EXTRA / count
+    gain = share * extra / count
     shotgun = main.name in SHOTGUN_SKILLS and main.name != "Ice Fragments"
     head = 1 + gain if shotgun else 1.0
     mods = ([with_hits_per_use(raw_mod("DPS", "MORE", 100 * gain, main.name, tag=PRIMAL_ENTRY), head)]
@@ -45874,12 +45908,16 @@ def primal_bounty_model(main: Skill | None, main_types: set[str], texts: list[st
         cold = (f". 1.0 (1.0.0 line 739): the Empowered uses gain {PRIMAL_COLD_1_0:g}% of Damage as Extra Cold (level "
                 f"20 taken, UNVERIFIED; {PRIMAL_COLD_1_0_LOW:g}% at level 1): {PRIMAL_COLD_1_0 * share:.2f}% on average")
     return mods, [{
-        "label": f"{PRIMAL_BOUNTY}: {share:.0%} of {main.name}'s uses Empowered (+{PRIMAL_EXTRA} Projectiles)*",
+        "label": f"{PRIMAL_BOUNTY}: {share:.0%} of {main.name}'s uses Empowered (+{extra:g} Projectiles)*",
         "value": f"x{head:.3f}", "confidence": "LOW" if shotgun else "MEDIUM", "entry": PRIMAL_ENTRY,
         "basis": (f"an Owl Feather every {every / (1 + faster / 100):.2f} s"
                   + (f" ({faster:g}% faster: The Mhacha's Gift)" if faster else "")
-                  + f", spent on a dodge as each comes: {feathers:.3f} Empowered uses a second of {uses:.2f} ({share:.0%}), "
-                  f"each +{PRIMAL_EXTRA} Projectiles on its {count:g}. "
+                  + f", spent on a dodge as they come ({emp_how}): {empowered:.3f} Empowered uses a second of "
+                  f"{uses:.2f} ({share:.0%}), each +{extra:g} Projectiles on its {count:g}"
+                  + (f" (rows: all at +{extra_hi:g}: x{1 + share * extra_hi / count:.3f}; all at +{extra_lo:g}: "
+                     f"x{1 + share * extra_lo / count:.3f})" if extra_hi != extra_lo else "")
+                  + (f"; Olroth's Conviction's 500 Runic Ward a use (1.0) not charged (UNVERIFIED how a triggered skill "
+                     "pays it)" if olroth > 0 and rules10.on() else "") + ". "
                   + (f"Its fragments Merge at point-blank (as its shotgun count): x{head:.3f}" if shotgun else
                      f"On a lone boss only one projectile a use hits: 0 counted. Row: every projectile hitting, "
                      f"x{1 + gain:.3f}")

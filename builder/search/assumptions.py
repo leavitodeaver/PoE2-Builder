@@ -9180,9 +9180,12 @@ class Assumptions:
         if main is not None and main.group is not None and any(  # (MECHB52: Primal Bounty's Owl Feathers, R42-15)
                 models.PRIMAL_FEATHER.match(e["text"].strip()) for e in source_lines):
             pb_stats = build.call("stats", fields=["Speed", "ProjectileCount"])
+            pb_olroth = max((number((s_.get("supportStats") or {}).get(models.OLROTH_EMPOWERS))  # (R10 MECHBC1: R101-45)
+                             for s_ in build.call("activeSkills", supportStats=[models.OLROTH_EMPOWERS])["skills"]
+                             if s_.get("name") == models.PRIMAL_BOUNTY and not s_.get("disabled")), default=0.0)
             pb_mods, pb_notes = models.primal_bounty_model(
                 main, set(skill_types_of(build.ctx, main.name)), [e["text"] for e in source_lines],  # (SEARCH40: skill_types)
-                number(pb_stats.get("Speed")), number(pb_stats.get("ProjectileCount")), forbidden)
+                number(pb_stats.get("Speed")), number(pb_stats.get("ProjectileCount")), forbidden, olroth=pb_olroth)
             hand_mods, hand_notes = hand_mods + pb_mods, hand_notes + pb_notes
             hit_cut(build, pb_mods, main.name)  # (MECHB54: its hits a use, models.with_hits_per_use)
             # (MECH142: its Empowered Projectile Speed, which PoB turns into damage with the three speed-to-damage

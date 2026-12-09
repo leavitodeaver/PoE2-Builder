@@ -435,3 +435,20 @@ def test_lightning_conduit_and_snap_1_0_damage_ride_the_cast_time_tell(monkeypat
     assert not [m for m in r10_mechb3.cast_time_10_mods([fire])[0] if m.get("name") == "Damage"]
     new = Skill.of({"name": "Lightning Conduit", "spell": True, "castTime": 2.4})
     assert r10_mechb3.cast_time_10_mods([new]) == ([], [])
+
+
+def test_primal_bounty_with_olroth_and_mhacha_tracks_each_feather_in_1_0(monkeypatch):
+    """1.0.0 line 740 (RESEARCH101 R101-45): each feather Empowers 1 + Olroth's 2 = 3 uses; Mhacha's 2-feather dodge
+    gives 6, the first 3 at double effect (+4), the last 3 at +2 (headline +3 a use); 0.5: 3 uses at +4 a dodge."""
+    mhacha = ["Gain a Primal Owl Feather every 4 seconds, up to a maximum of 3",
+              "Dodging can expend up to 2 Owl Feathers, granting Primal Bounty 100% more", "Gain Owl Feathers 50% faster"]
+    frag = Skill("Fragmentation Rounds", 1, attack=True)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.primal_empowerment(mhacha, 2.0)[:5] == (2.0, 6.0, 3.0, 4.0, 2.0)
+    assert models.primal_empowerment(mhacha[:1], 2.0)[:5] == (1.0, 3.0, 2, 2, 2)
+    # 0.375 feathers/s / 2 a dodge x 6 uses = 1.125 Empowered uses/s of 1.5 (75%), +3 on 10 projectiles
+    mods, notes = models.primal_bounty_model(frag, {"Projectile"}, mhacha, 1.5, 10, olroth=2.0)
+    assert mods[0]["value"] == pytest.approx(100 * 0.75 * 3 / 10, abs=0.01)
+    assert "R101-45" in notes[0]["basis"] and "all at +4" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.primal_empowerment(mhacha, 2.0)[:5] == (2.0, 3.0, 4.0, 4.0, 4.0)
