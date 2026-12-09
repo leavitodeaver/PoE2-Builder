@@ -70,8 +70,7 @@
   title: "Last Gasp / Tecrod's Revenge: a supported minion dies N s after its Life reaches 0 (its boss deaths k / (1 + kN))"
   kind: model
   model: minion_boss_kills
-  stats: ["support_last_gasp_duration_ms", "support_last_gasp_attack_and_cast_speed_+%_while_undying",
-          "support_last_gasp_minion_soul_eater_while_undying"]
+  stats: ["support_last_gasp_duration_ms"]
   confidence: MEDIUM-LOW
   notes: >-
     gem_stat_descriptions.csd (26650308): "[Minion|Minions] from Supported Skills die {0} seconds after their Life is
@@ -83,7 +82,10 @@
     minion_boss_kill_rates -> models.last_gasp_rate): each boss death comes N s later, k / (1 + kN) a second, in the
     headline and every targeting row, so the alive share and every death reader move. GAPS (said in the how): the speed
     while undying (its share of the minion's time x the speed, shown, not added) and Soul Eater while undying (not read);
-    the build's own Kills (Minion Pact) not delayed (UNVERIFIED that a Kill reduces Life to 0).
+    the build's own Kills (Minion Pact) not delayed (UNVERIFIED that a Kill reduces Life to 0). COV76-V20 (9 Dec): those
+    two GAP stats (support_last_gasp_attack_and_cast_speed_+%_while_undying, support_last_gasp_minion_soul_eater_while_
+    undying) were listed under stats, closing their coverage rows though the model doesn't use them (as V5's Bone
+    Offering); taken off, so their rows reopen until a model reads them (FOR MECH-B).
   sources: ["builder/search/models.py (LAST_GASP_STAT, last_gasp_rate)",
             "builder/search/assumptions.py (last_gasp_stats; minion_boss_kill_rates)"]
   status: proposed
