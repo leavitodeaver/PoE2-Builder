@@ -10243,6 +10243,15 @@ class Assumptions:
             if umbral_gone_notes else None)
         hand_notes = hand_notes + models.last_tremor_notes(texts)  # (MECHB39: Unnamed Heartwood, a labelled no-change)
         hand_notes = hand_notes + models.minion_projectile_notes(texts)  # (MECHB39: no extra hit on a lone boss)
+        if any(s.name == models.GRIM_FEAST for s in found):  # (MECHD26: Grim Feast's stored-Life cap vs the minions' Life)
+            gf_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[models.GRIM_FEAST])
+                             ["skills"] if r.get("name") == models.GRIM_FEAST and r.get("levelStats")), {})
+            gf_groups = sorted({s.group for s in found if s.summon and s.summon.get("persistent") and s.group is not None})
+            gf_rows = build.call("useRates", indices=gf_groups)["rates"] if gf_groups else []
+            stats = {**stats, "_grim_feast": (number(gf_level.get("grim_remnant_max_health_stored")),
+                                              {r.get("index"): number(r.get("minionLife")) for r in gf_rows
+                                               if number(r.get("minionLife")) > 0},
+                                              gf_level.get("grim_remnant_health_stored_in_globe_%"))}
         alive_mods, alive_notes = models.minion_alive_model(found, main, stats)  # (MECHB40: minions the build kills
         # itself are dead part of the fight; PoB counted them alive: an OVERCOUNT)
         # (MECHB89, MECHB87's (5)(e)) the share alive by minion skill, for the side minions' rows (conditions'

@@ -59,3 +59,20 @@ def test_a_flat_chance_to_be_shocked_rolls_on_lightning_hits_only():
     note = divinity[3][0]
     assert divinity[2] > 0 and "R101-5" in note["basis"] and "Row, every landed hit" in note["basis"]
     assert "+0%" not in note["basis"]
+
+
+def test_grim_feast_revives_no_minion_above_its_stored_life_cap():
+    """The manager 10:33 (MECHD26's lead): Grim Resurrection revives "as many as possible with total maximum Life equal
+    to or less than the Life stored", capped by the gem level's grim_remnant_max_health_stored, so a kind whose minion
+    has more Life than the cap never revives this way (an OVERCOUNT before at low gem levels / for huge minions)."""
+    from builder.search import models
+
+    feast = models.Skill(name=models.GRIM_FEAST, group=3)
+    skel = models.Skill(name="Skeletal Warrior", group=1, summon={"limit": 6, "persistent": True})
+    big = models.Skill(name="Bone Construct", group=2, summon={"limit": 2, "persistent": True})
+    skills, reviving = [feast, skel, big], [skel, big]
+    plain = models.grim_feast_revives(skills, 1.0)[0]
+    assert plain == models.grim_feast_revives(skills, 1.0, (60000.0, {1: 4000.0, 2: 50000.0}, 35), reviving)[0]
+    capped, how = models.grim_feast_revives(skills, 1.0, (10643.0, {1: 4000.0, 2: 50000.0}, 35), reviving)
+    assert capped == __import__("pytest").approx(0.35 * 6 / 8) and "Bone Construct (50,000 Life)" in how
+    assert models.grim_feast_revives(skills, 1.0, (10643.0, {}, None), reviving)[0] == plain  # (no Life read: as before)

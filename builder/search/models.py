@@ -41081,7 +41081,7 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
     excess, excess_how = cleric_excess(skills, reviving, rate)  # (MECHB42, R33-15: Clerics revive Skeletons only)
     forced = max(0.0, number(forced) - excess)
     forced_parts = list(forced_parts) + ([excess_how] if excess_how else [])
-    grim, grim_how = grim_feast_revives(skills, rate)  # (COVP3: GRIM_STORED's note)
+    grim, grim_how = grim_feast_revives(skills, rate, stats.get("_grim_feast"), reviving)  # (COVP3; MECHD26: its cap)
     if grim > 0:
         forced, forced_parts = forced + grim, forced_parts + [grim_how]
     pooled_dead = min(max(0.0, rate - forced) * revive / count, 1.0)  # (MECHB96: the pooled reading, now a row)
@@ -54584,22 +54584,43 @@ def magma_aim(distance: float | None, level: dict, clamp: bool = True, least: fl
 # level 1+... except a minion whose Life exceeds it (then none revives: UNVERIFIED per build, not read: an OVERCOUNT for
 # a minion with more Life than the cap, at low gem levels; MECHD26 9 Dec, its size: the cap is 10,643 at level 10,
 # 27,595 at 15, 46,787 at 18, 66,124 at 20 (PoB act_int.lua GrimFeastPlayer levels), so it binds only on a low-level
-# Grim Feast or a minion past ~47k Life; a lead to read the group's minionLife (bridge useRates) against it). Not
-# charged (named): Grim Resurrection's own presses
+# Grim Feast or a minion past ~47k Life). (MECHD26, the manager 10:33: now READ, an OVERCOUNT before for a low-level
+# gem or a huge minion) Assumptions passes stats["_grim_feast"] = (the gem's grim_remnant_max_health_stored, {group:
+# the group's minionLife (bridge useRates)}): a kind whose one minion's Life is above the cap never revives this way
+# ("as many as possible with total maximum Life equal to or less than the Life stored"), so the forced revives are the
+# eligible kinds' share of the reviving minions (by their Limits) x the stored share x the deaths; a kind with no Life
+# read is taken as eligible (as before). Not charged (named): Grim Resurrection's own presses
 # (one a revive at most) taken from the main skill's time; an overcount, small. Without Grim Feast: 0.
 GRIM_FEAST, GRIM_STORED = "Grim Feast", 0.35  # grim_remnant_health_stored_in_globe_% 35
 GRIM_FEAST_ENTRY = "model-covp3-grim-feast-stored-life"
 
 
-def grim_feast_revives(skills: list["Skill"], deaths: float) -> tuple[float, str]:
-    """(forced revives a second, how) from Grim Feast's stored Life (see above); (0, "") without it."""
+def grim_feast_revives(skills: list["Skill"], deaths: float, cap_info: tuple | None = None,
+                       reviving: list["Skill"] | None = None) -> tuple[float, str]:
+    """(forced revives a second, how) from Grim Feast's stored Life (see above); (0, "") without it. `cap_info`:
+    (the stored-Life cap at its level, {group: minion Life}, the stored share or None) from Assumptions (MECHD26);
+    `reviving`: the build's Reviving minion skills (their Limits weigh the kinds)."""
     if deaths <= 0 or not any(s.name == GRIM_FEAST for s in skills):
         return 0.0, ""
     feast = next(s for s in skills if s.name == GRIM_FEAST)
-    share = number((feast.level_stats or {}).get("grim_remnant_health_stored_in_globe_%")) / 100 or GRIM_STORED
-    return share * deaths, (f"Grim Feast stores {share:.0%} of each dead minion's Life and Grim Resurrection revives "
-                            f"that much at once: {share * deaths:.3f}/s (minions alike in Life, MEDIUM; its presses "
-                            "not charged)")
+    cap, lives, stored = (tuple(cap_info) + (None, None, None))[:3] if cap_info else (0.0, {}, None)
+    share = (number(stored) / 100 if stored else 0.0) or (number((feast.level_stats or {}).get(
+        "grim_remnant_health_stored_in_globe_%")) / 100) or GRIM_STORED
+    eligible, cut = 1.0, ""
+    cap = number(cap)
+    if cap > 0 and lives and reviving:
+        weights = {(s.name, s.group): number((s.summon or {}).get("limit")) for s in reviving}
+        total = sum(weights.values())
+        over = [(name, number(lives.get(group))) for (name, group), w in weights.items()
+                if w > 0 and number(lives.get(group)) > cap]
+        if total > 0 and over:
+            eligible = max(0.0, 1.0 - sum(weights[(n, g)] for (n, g) in weights
+                                          if number(lives.get(g)) > cap) / total)
+            cut = (f"; {', '.join(f'{n} ({life:,.0f} Life)' for n, life in over)} above the {cap:,.0f} Life it can "
+                   f"store at its level, so never revived this way: {eligible:.0%} of the reviving minions eligible")
+    grim = share * deaths * eligible
+    return grim, (f"Grim Feast stores {share:.0%} of each dead minion's Life and Grim Resurrection revives "
+                  f"that much at once: {grim:.3f}/s (minions alike in Life, MEDIUM; its presses not charged){cut}")
 
 
 # (COVU3, 5 Dec 2026; the manager's claims rule 5: a new function in my section) Jarngreipr as Way of the Stonefist
