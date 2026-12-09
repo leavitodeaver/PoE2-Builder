@@ -235,3 +235,28 @@ def test_armour_break_lasts_15_s_and_fully_broken_is_25_percent_under_1_0(monkey
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.full_break_duration([]) == 12.0 and models.fully_broken_mods() == []
     assert models.sundered_mods(1.0, "x")[0] == [models.raw_mod("FullyBrokenArmourEffect", "INC", 100.0)]
+
+
+def test_a_unique_bosss_freeze_and_pin_take_3_consumes_under_1_0(monkeypatch):
+    """1.0.0 line 566: a Unique's Freeze / Pin is removed (and the 1 s immunity starts) only at the 3rd Consume;
+    Electrocute isn't in the line (once). 0.5: once."""
+    import math
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.consumes_to_remove("Freeze") == models.consumes_to_remove("Pin") == 3
+    assert models.consumes_to_remove("Electrocute") == 1
+    # E[min(3rd use, d)]: k = 1 is (1 - e^-rd) / r; large d gives k / r
+    assert models.consumed_last(0.5, 4.0, 1) == pytest.approx((1 - math.exp(-2.0)) / 0.5)
+    assert models.consumed_last(2.0, 1e6, 3) == pytest.approx(1.5)
+    x = 0.5 * 4.0
+    assert models.consumed_last(0.5, 4.0, 3) == pytest.approx(
+        sum(1 - sum(math.exp(-x) * x ** m / math.factorial(m) for m in range(n + 1)) for n in range(3)) / 0.5)
+    freeze = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 50}
+    main = {**freeze, "_consumes": {"Freeze": "X"}}
+    side = {**freeze, "_side_consumes": {"Freeze": (0.5, "Icestorm", "MEDIUM")}}
+    new_main, how = models.immobilised_share(main, "Freeze")
+    new_side, side_how = models.immobilised_share(side, "Freeze")
+    assert "3rd hit" in how and "1.50 s" in how and "3 uses to remove it" in side_how
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old_main, old_how = models.immobilised_share(main, "Freeze")
+    assert models.consumes_to_remove("Freeze") == 1 and "next hit (0.50 s)" in old_how
+    assert new_main > old_main and new_side > models.immobilised_share(side, "Freeze")[0]

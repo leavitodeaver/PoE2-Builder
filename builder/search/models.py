@@ -26151,6 +26151,38 @@ def pin_duration_scale(stats: dict) -> tuple[float, str]:
 # Consuming a Debuff (an Ailment is one: KeywordPopups Ailments) makes the enemy immune to it for 1 s (KeywordPopups Consume,
 # game 26476662; poe2db's Keywords page mirrors it; RESEARCH18 #92, HIGH on the text; MECH51)
 CONSUME_IMMUNE = 1.0
+# 1.0 (R10 MECH146, 1.0.0 line 566, UNDER): "Freeze and Pin can now be Consumed on enemies multiple times before the
+# immobilisation is removed ... Unique monsters three times. Enemies with a Debuff consumed this way will not become immune
+# until the effect has been Consumed enough times to fully remove it". Every boss preset is Unique (bosses.py's x6 Poise
+# and rarity notes), so 3. "There are also methods available for increasing the number": none in the 0.5 game files
+# (checked: game 26650308 stat ids pairing consum with freeze or pin: none counts consumes) and the 1.0 files aren't held
+# (UNVERIFIED; not modelled, an UNDERCOUNT for a build with one). Electrocute isn't in the line: once, as before.
+CONSUMES_UNIQUE_10 = 3
+CONSUMED_MANY_10 = ("Freeze", "Pin")
+
+
+def consumes_to_remove(ailment: str) -> int:
+    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 for Freeze and Pin under 1.0)."""
+    return CONSUMES_UNIQUE_10 if rules10.on() and ailment in CONSUMED_MANY_10 else 1
+
+
+def _nth(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def consumed_last(rate: float, d: float, k: int) -> float:
+    """E[min(the k-th of the uses at `rate` a second, random in time, d)]: (1 / r) x sum over n < k of P(Poisson(r d) > n);
+    k = 1 gives (1 - e^(-r d)) / r."""
+    if rate <= 0:
+        return d
+    x, term, below, total = rate * d, math.exp(-rate * d), 0.0, 0.0
+    for n in range(k):
+        below += term
+        total += 1.0 - below
+        term *= x / (n + 1)
+    return total / rate
+
+
 IMMOBILISE_DURATION = {"Freeze": 4.0, "Electrocute": 5.0, "Pin": 3.0}  # (Pin: KeywordPopups Pinned; x the build's
 # Pin duration lines and Pin III, pin_duration_scale: PoB gives no Pin duration)
 
@@ -26183,14 +26215,17 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # lower reading, consistent with buildup pausing while Frozen, the user's 11 Nov rule; KeywordPopups Consume says
         # only "immune to that Debuff for 1 seconds"; an OVERCOUNT before, which took it as kept: max(1 s, the refill)),
         # so the refill starts after the immunity, with what's left of the x6 window
-        last = min(d, 1 / hits)
+        many = consumes_to_remove(ailment)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
+        last = min(d, many / hits)
         times = AILMENT_REPEAT[ailment][0]
         loss = immobilise_decay(stats, ailment)[0]  # (MECHD13: Poise decay)
         period = last + CONSUME_IMMUNE + repeat_decayed(fill, loss, times, max(window - last - CONSUME_IMMUNE, 0.0))
         kept = last + max(CONSUME_IMMUNE, repeat_decayed(fill, loss, times, max(window - last, 0.0)))
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits:.2f} hits/s, {bosses.of(stats).name}'s threshold); "
-                       f"consumed by {stats['_consumes'][ailment]} on the next hit ({last:.2f} s), then immune "
+                       f"consumed by {stats['_consumes'][ailment]} on the "
+                       + (f"next hit" if many == 1 else f"{_nth(many)} hit (1.0: a Unique's {ailment} takes {many} Consumes)")
+                       + f" ({last:.2f} s), then immune "
                        f"{CONSUME_IMMUNE:g} s (KeywordPopups Consume): one every {period:.2f} s: {share:.0%} (buildup "
                        f"during the immunity taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every "
                        f"{kept:.2f} s, {min(1.0, last / kept):.0%})")
@@ -26199,15 +26234,16 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # or d, (1 - e^(-r d)) / r on average with uses random in time; the bar refills from then (buildup paused while
         # Frozen) after the 1 s immunity (buildup during it taken as LOST: MECH81, RESEARCH26 R26-30 (c), as above; an
         # OVERCOUNT before, max(1 s, the refill))
-        rate = side[0]
-        last = (1 - math.exp(-rate * d)) / rate
+        rate, many = side[0], consumes_to_remove(ailment)
+        last = consumed_last(rate, d, many)  # (1.0 line 566: until the 3rd use on a Unique)
         times = AILMENT_REPEAT[ailment][0]
         kept = last + max(CONSUME_IMMUNE, period - d)
         loss = immobilise_decay(stats, ailment)[0]  # (MECHD13: Poise decay)
         period = last + CONSUME_IMMUNE + repeat_decayed(fill, loss, times, max(window - last - CONSUME_IMMUNE, 0.0))
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits_per_second(stats):.2f} hits/s, "
-                       f"{bosses.of(stats).name}'s threshold); consumed by {side[1]} ({side[2]}): each lasts "
+                       f"{bosses.of(stats).name}'s threshold); consumed by {side[1]} ({side[2]})"
+                       + (f", {many} uses to remove it (1.0, a Unique)" if many > 1 else "") + f": each lasts "
                        f"{last:.2f} s of its {d:g} s on average, then immune {CONSUME_IMMUNE:g} s (KeywordPopups Consume) "
                        f"and the bar refills after it: one every {period:.2f} s: {share:.0%} (buildup during the immunity "
                        f"taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every {kept:.2f} s, "

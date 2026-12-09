@@ -5841,10 +5841,11 @@ def test_zarokhs_revolt_breaks_every_seal_gained_in_its_cooldown_each_cast():
     assert models.zarokh_model(spark, [], stats) == ([], [])
 
 
-def test_freeze_buildup_during_the_consume_immunity_is_lost():
+def test_freeze_buildup_during_the_consume_immunity_is_lost(monkeypatch):
     """MECH81 (RESEARCH26 R26-30 (c), an OVERCOUNT before): after a consumed Freeze / Electrocute the boss is immune for
     1 s (KeywordPopups Consume); buildup during that second is taken as lost (ASSUMED, the lower reading), so the refill
     starts after it: one every last + 1 s + refill, not last + max(1 s, refill). The kept reading stays in the text."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: one Consume ends it under 0.5; tests/test_mech146.py the 1.0)
     from builder.search import models as m
 
     freeze = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 50}

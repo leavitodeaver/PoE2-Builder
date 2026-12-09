@@ -2241,9 +2241,10 @@ def test_jagged_ground_from_the_builds_own_sources(monkeypatch):
     assert jagged_ground("Soaring Midnight", {"Attack"}, set(), {"Speed": 2.0})[0] == 0.0
 
 
-def test_a_consumed_ailment_ends_on_the_next_hit_and_leaves_1_s_of_immunity():
+def test_a_consumed_ailment_ends_on_the_next_hit_and_leaves_1_s_of_immunity(monkeypatch):
     """MECH51 (KeywordPopups Consume: "immune to that Debuff for 1 seconds"; RESEARCH18 #92): a main skill that consumes
     Freeze / Shock / Ignite on hit keeps the boss carrying it only from one application to the next hit."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECH146: one Consume ends it under 0.5; tests/test_mech146.py the 1.0)
     from builder.search import conditions as c
     from builder.search import models as m
 
