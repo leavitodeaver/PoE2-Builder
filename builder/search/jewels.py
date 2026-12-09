@@ -45,7 +45,7 @@ from builder.data import rare_prices, unique_versions
 from builder.search import anoints, desecrated
 from builder.search.context import ItemOption
 from builder.search.radius import Variants, compact, miscalculated, tree_changing, unlocks, variants_of, with_variants
-from builder.search.rares import (CATALYST_QUALITY, CATALYSTS, CATALYSTS_PER_20, MELANCHOLY_CRAFTS, RADIUS_CRAFT,
+from builder.search.rares import (CATALYST_QUALITY, CATALYSTS, CATALYSTS_PER_20, JEWEL_CRAFTS, MELANCHOLY_CRAFTS, RADIUS_CRAFT,
                                   RESIST_CRAFTS, SCREEN_KEEP, Affix, magic_text, roll,
                                   AffixPools, active_lines, boosted, catalysed_text, catalyst_matches, mod_lines,
                                   rare_price, rare_text, socket_count, unique_text, with_runes)
@@ -295,6 +295,40 @@ def effect_craft_row(option: ItemOption, crafted: str, gain: float) -> ItemOptio
         "Contempt\" is not the plain Potent Liquid Contempt, the 0.5 craft (4 mods + the effect line) still works, and "
         f"this socket would take instead: {crafted} (score +{gain:.4g} over this jewel, its price weighed). The headline "
         "leaves it out: the lower reading leads while unsettled.",))
+
+
+# (R10 TREE1; RESEARCH101 R101-1's two 1.0 shapes; the manager's ruling of 8 Dec: build both, provisional, each priced by its
+# crafting route (THE USER, 24 Nov: a crafted jewel is priced at its crafting cost, the market ask beside it)). Plain jewels,
+# 1.0 rules only (the 0.5 path is unchanged):
+# - "fractured": 3 natural mods of one kind + 1 of the other + the "+1 <kind> Modifier allowed" line kept (Potent Liquid
+#   Contempt; Fractured in 1.0 under line 1521's reading (a), PLAIN_CONTEMPT_FRACTURED_10; a kept, removable line under
+#   (b): the same jewel either way). Route: the 0.5 craft's first steps (rare_prices.jewel_craft up to the third mod and the
+#   other side's mod; no Erasure Omen, no effect line). MEDIUM-LOW, the 0.5 route's own odds
+# - "emotion": 2 natural mods of one kind + 1 of the other + the (40-60)% increased Effect line on that kind (Potent Liquid
+#   Ferocity alone: it removes a random modifier and adds its crafted line; no Contempt, so line 1521 doesn't touch it).
+#   Route: EMOTION_TRIES x (a jewel with these 3 mods and any fourth + one Potent Liquid Ferocity), LOW (the radius craft's
+#   emotion-alone model: which mod it removes is random)
+EMOTION_TRIES = 2.0
+CONTEMPT_SKIPS = ("remove the +1 line", "add the effect line", "re-roll what a lost 50/50 removes")
+
+
+def contempt_route(chosen: list, materials: dict, base_price) -> dict | None:
+    """(R10 TREE1) The "fractured" shape's crafting route: rare_prices.jewel_craft's steps up to the jewel's last natural
+    mod (open the third slot with Potent Liquid Contempt, re-roll a lost 50/50, roll the third, roll the other side), the
+    +1 line kept (none of its removal or effect-line steps). None without the prices or odds jewel_craft needs."""
+    plus = next((a for a in chosen if a.crafted), None)
+    if plus is None:
+        return None
+    effect = dataclasses.replace(plus, lines=("(stand-in)",))  # (jewel_craft reads only its side)
+    made = rare_prices.jewel_craft([a for a in chosen if not a.crafted] + [effect], materials, base_price)
+    if made is None:
+        return None
+    steps = [step for step in made["steps"] if not step["step"].startswith(CONTEMPT_SKIPS)]
+    fixed = sum(st["cost"] for st in steps if not st["random"])
+    random = sum(st["cost"] for st in steps if st["random"])
+    base = made["base"]["price"]
+    return {**made, "steps": steps, "total": base + fixed + random,
+            "low": base + fixed + rare_prices.LUCKY * random, "high": base + fixed + rare_prices.UNLUCKY * random}
 RESIST_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_RES", "0") == "1"
 JEWEL_CATALYST = os.environ.get("POE2_SEARCH_JEWEL_CATALYST", "0") == "1"  # (JEWEL3) OFF until gated
 RADIUS_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_CRAFT", "0") == "1"  # (JEWEL3) the Very Large radius shapes; OFF until gated
@@ -827,6 +861,13 @@ class Jewels:
                 if crafted := self.pools.crafted(kind):
                     other = next(k for k in JEWEL_LIMIT if k != kind)
                     shapes.append(({kind: 3, other: 1}, [crafted[0]] + ([forced] if forced else []), (kind, crafted[1])))
+            for kind in JEWEL_LIMIT if base_name in plain_bases() and rules10.on() else ():  # (R10 TREE1, R101-1)
+                other = next(k for k in JEWEL_LIMIT if k != kind)
+                if plus := self.plus_affix(kind):
+                    shapes.append(({kind: 3, other: 1}, [plus] + ([forced] if forced else []), ("fractured", kind)))
+                if crafted := self.pools.crafted(kind):
+                    shapes.append(({kind: 2, other: 1}, [crafted[0]] + ([forced] if forced else []),
+                                   ("emotion", kind, crafted[1])))
             radius = self.radius_affix() if base_name in RADIUS_BASES and RADIUS_JEWEL else None
             for limits in contempt_route_shapes(RADIUS_SHAPES) if radius is not None else ():
                 shapes.append((limits, [radius] + ([forced] if forced else []), "radius"))
@@ -835,6 +876,23 @@ class Jewels:
                 shapes.append((limits, [resist] + ([forced] if forced else []), "resist"))
             for limits, fixed, boost in shapes:
                 shortlist = [a for kind in limits for a in [x for x in ranked if x.type == kind][:SCREEN_KEEP]]
+                if isinstance(boost, tuple) and boost[0] in ("fractured", "emotion"):  # (R10 TREE1: own route's price)
+                    craft = fixed[0]
+                    if boost[0] == "emotion":
+                        shortlist = [dataclasses.replace(a, lines=tuple(boosted(l, boost[2]) for l in a.lines))
+                                     if a.type == boost[1] else a for a in shortlist]
+                        fixed = [dataclasses.replace(a, lines=tuple(boosted(l, boost[2]) for l in a.lines))
+                                 if a.type == boost[1] and not a.crafted else a for a in fixed]
+                    found = self.greedy(slot, base, shortlist, limits, fixed, left, deadline, required is not None,
+                                        full=True, free=(craft,))
+                    option = self.contempt_rare(base, limits, found, boost) if found else None
+                    if option is not None and not shape_full(found[1], limits):
+                        self.mark_unfinished(option[1].raw, found[1], limits, deadline)
+                    if option is not None and (option[0] is None or option[0] <= left + 1e-9 or self.ctx.ssf):
+                        value = found[0] + self.gear.lam * (rare_price("Jewel", found[2]) - (option[0] or 0.0))
+                        if best is None or value > best[0]:
+                            best = (value, option[1])
+                    continue
                 if boost in ("radius", "resist"):  # (JEWEL3 / JEWEL4) an Ancient emotion's craft: its own route's price
                     craft = radius if boost == "radius" else resist
                     found = self.greedy(slot, base, shortlist, limits, fixed, left, deadline, required is not None,
@@ -986,6 +1044,49 @@ class Jewels:
                                  price, "ssf" if self.ctx.ssf else "estimate (craft route: Ancient emotions)", 0, rare=True,
                                  affixes=tuple(line for a in chosen for line in a.lines),
                                  craft_route=(f"Crafted: {route}.",))
+
+    def plus_affix(self, kind: str) -> Affix | None:
+        """(R10 TREE1) Potent Liquid Contempt's "+1 <kind> Modifier allowed" as a crafted affix of the OTHER side (None if
+        this game data lacks it). Its text stays the game's line; the route says whether it is Fractured (line 1521)."""
+        mod = next((m for m in self.pools.mods if m["id"] == JEWEL_CRAFTS[kind][0]), None)
+        if mod is None:
+            return None
+        lines = tuple(mod_lines(mod))
+        return Affix(mod["id"], mod["group"], mod["type"], 1, lines, crafted=True)
+
+    def contempt_rare(self, base: dict, limits: dict[str, int], found: tuple,
+                      boost: tuple) -> tuple[float | None, ItemOption] | None:
+        """(R10 TREE1; R101-1) (price, the jewel) for a 1.0 shape greedy filled: "fractured" (3 + 1 + the kept "+1 ...
+        allowed" line) by contempt_route, "emotion" (2 + 1 + the effect line) by EMOTION_TRIES x (the jewel + one Potent
+        Liquid Ferocity). The market model's price for the mods shows beside it. None without prices (outside SSF)."""
+        _, chosen, priced = found
+        level = self.pools.item_level
+        line = next((" / ".join(a.lines) for a in chosen if a.crafted), "")
+        market = None if self.ctx.ssf else rare_price("Jewel", priced)
+        state = ("Fractured in 1.0 (1.0.0 line 1521, read as the plain Potent Liquid Contempt: MEDIUM, R101-1)"
+                 if PLAIN_CONTEMPT_FRACTURED_10 else "kept (line 1521 read as another item: removable)")
+        if self.ctx.ssf:
+            price, route = None, f"{'Potent Liquid Contempt' if boost[0] == 'fractured' else 'Potent Liquid Ferocity'} (SSF: unpriced)"
+        elif boost[0] == "fractured":
+            made = contempt_route(chosen, rare_prices.active().materials, lambda keep: rare_price("Jewel", keep))
+            if made is None:
+                return None
+            price = made["total"]
+            route = (f"Potent Liquid Contempt's \"{line}\" opens a third {boost[1].lower()} (a 50/50: about two tries), "
+                     f"the mods rolled with Chaos Orbs; the +1 line stays, {state}; about {price:.3g} div "
+                     f"({made['low']:.3g}-{made['high']:.3g}; MEDIUM-LOW, the 0.5 route's odds)")
+        else:
+            ferocity = rare_prices.active().materials.get("Potent Liquid Ferocity")
+            if ferocity is None or market is None:
+                return None
+            price = EMOTION_TRIES * (market + ferocity)
+            route = (f"buy the jewel with these 3 mods and any fourth, then Potent Liquid Ferocity (it removes a random "
+                     f"modifier and adds \"{line}\"); about two tries, {price:.3g} div (LOW)")
+        ask = "" if market is None else f"; the market model's price for these mods: {market:.3g} div"
+        return price, ItemOption("Rare Jewel", base["name"], "Jewel", None, rare_text("Jewel", base, level, chosen), False,
+                                 price, "ssf" if self.ctx.ssf else "estimate (craft route: 1.0 jewel shape, provisional)", 0,
+                                 rare=True, affixes=tuple(l for a in chosen for l in a.lines),
+                                 craft_route=(f"Crafted (1.0, provisional; R101-1): {route}{ask}.",))
 
     @property
     def jewel_tags(self) -> dict[str, tuple[str, ...]]:

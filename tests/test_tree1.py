@@ -172,3 +172,50 @@ def test_1_0_gore_spike_is_never_allocated(monkeypatch):
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert tree.removed_10({1: [2], 2: [1]}, nodes) == set()
 
+
+def _affix(name: str, kind: str, odds: float, crafted: bool = False):
+    from builder.search.rares import Affix
+
+    return Affix(name, name, kind, 1, (f"10% increased {name}",), crafted=crafted, odds=odds, side_odds=odds * 2)
+
+
+def _materials() -> dict:
+    from builder.data import rare_prices
+
+    return {m: 1.0 for m in rare_prices.CRAFT_MATERIALS} | {"Omen of Sinistral Erasure": 1.0, "Omen of Dextral Erasure": 1.0}
+
+
+def test_1_0_fractured_shape_is_priced_by_the_contempt_route_without_removal_or_effect_steps():
+    """(R101-1's shape (a); the manager's ruling of 8 Dec) 3 prefixes + 1 suffix + the kept "+1 Prefix Modifier allowed"
+    line, priced by the 0.5 craft's first steps only: Contempt opens the third prefix, Chaos Orbs roll the rest; no Erasure
+    Omen, no Potent Liquid Ferocity (the line stays: Fractured in 1.0)."""
+    chosen = [_affix("A", "Prefix", 0.1), _affix("B", "Prefix", 0.05), _affix("C", "Prefix", 0.2), _affix("D", "Suffix", 0.1),
+              _affix("Plus", "Suffix", 0.0, crafted=True)]
+    made = module.contempt_route(chosen, _materials(), lambda keep: 5.0)
+    assert made is not None
+    items = {st["item"] for st in made["steps"]}
+    assert "Potent Liquid Contempt" in items and "Potent Liquid Ferocity" not in items
+    assert not any("Erasure" in item for item in items)
+    assert not any(st["step"].startswith(module.CONTEMPT_SKIPS) for st in made["steps"])
+    assert abs(made["total"] - (5.0 + sum(st["cost"] for st in made["steps"]))) < 1e-9
+    assert made["low"] <= made["total"] <= made["high"]
+    assert module.contempt_route([a for a in chosen if not a.crafted], _materials(), lambda keep: 5.0) is None
+
+
+def test_1_0_emotion_shape_price_is_two_tries_of_the_jewel_and_ferocity(monkeypatch):
+    """(R101-1's shape (b)) 2 prefixes + 1 suffix + the effect line by Potent Liquid Ferocity alone: EMOTION_TRIES x (the
+    jewel + one Ferocity), the market price beside it; the "fractured" route names Fractured under reading (a) only."""
+    from builder.data import rare_prices
+    from builder.search import jewels as jewels_module
+
+    monkeypatch.setattr(rare_prices, "active", lambda: SimpleNamespace(materials={**_materials(), "Potent Liquid Ferocity": 3.0}))
+    monkeypatch.setattr(jewels_module, "rare_price", lambda slot, affixes: 4.0)
+    monkeypatch.setattr(jewels_module, "rare_text", lambda *args: "Rarity: Rare")
+    fake = fake_jewels(ssf=False)
+    effect = _affix("Effect", "Suffix", 0.0, crafted=True)
+    chosen = [_affix("A", "Prefix", 0.1), _affix("B", "Prefix", 0.05), _affix("D", "Suffix", 0.1), effect]
+    price, option = module.Jewels.contempt_rare(fake, {"name": "Sapphire"}, {"Prefix": 2, "Suffix": 1},
+                                                (1.0, chosen, chosen[:3]), ("emotion", "Prefix", 50.0))
+    assert price == module.EMOTION_TRIES * (4.0 + 3.0)
+    assert "Potent Liquid Ferocity" in option.craft_route[0] and "market model's price" in option.craft_route[0]
+    assert "provisional" in option.craft_route[0]
