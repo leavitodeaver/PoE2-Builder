@@ -200,6 +200,23 @@ def request_texts(ctx: Any, ascendancy: str | None, seed: str | None = None) -> 
     return [(plain(t), w) for t, w in texts]
 
 
+# (SEARCHD12, from the 2b75e relevance gates POE2T10521 / 10525 / 10529) a word of the skills' vocabulary that, inside a
+# longer phrase of the game's, names a different thing, so a line holding the phrase says nothing of the skill:
+# "shield" (RequiresShield: the off-hand item) inside "Energy Shield" (its own KeywordPopups keyword: "Energy Shield
+# protects your Life by taking damage instead"), and "movement" (the Movement skill type: travel skills) inside
+# "Movement Speed" (a stat). Before this, a Witch's region of the tree (Energy Shield notables) gave "requires shield"
+# 29.5, the profile's second term, and Shield Wall a relevance of 0.73 on a request with no off-hand.
+OTHER_THING = {"shield": re.compile(r"\benergy shield\b", re.I), "movement": re.compile(r"\bmovement speed\b", re.I)}
+
+
+def other_thing(term: str, line: str) -> str:
+    """The line with the OTHER_THING phrases of the term's words taken out (the line itself when it has none)."""
+    for word in term.split():
+        if word in OTHER_THING:
+            line = OTHER_THING[word].sub(" ", line)
+    return line
+
+
 def profile(ctx: Any, ascendancy: str | None, vocabulary: Iterable[str], seed: str | None = None) -> Counter:
     """{term: weight} for the request (see the module's text)."""
     vocab = set(vocabulary)
@@ -212,7 +229,7 @@ def profile(ctx: Any, ascendancy: str | None, vocabulary: Iterable[str], seed: s
     def read(lines: list[tuple[str, float]]) -> None:
         for line, weight in lines:
             for term, pattern in patterns.items():
-                if pattern.search(line):
+                if pattern.search(other_thing(term, line)):
                     counts[term] += weight
 
     read(texts)

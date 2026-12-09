@@ -528,7 +528,10 @@ class Run:
         # (SEARCHD8; THE USER 26 Nov, the adaptive-search rule) a time-capped screen screens only its first share: with
         # POE2_SCREEN_RELEVANCE on, setups are drawn by their relevance to the request and the damage the game's tables
         # give their skill (screen_order, screen_prior: game data, a floor share, no repeats); off, the seeded shuffle
+        # (SEARCHD12) the draw follows the run's draw set (seed_base: 0 for every run but a gate's --seed-base N, so
+        # nothing moves there); before, every gate seed drew the same screen and its 3 seeds were one draw
         screen, relevance = screen_order.order(screen, lambda s: s.main_skill, self.ctx, ascendancy,
+                                               seed=self.task_seed(0),
                                                code=(self.payload.get("request") or {}).get("seed_code"),
                                                weapon_of=lambda s: s.weapon)
         if relevance and any(relevance.values()):
