@@ -109,3 +109,15 @@ def test_the_trap_installer_compiles_in_pobs_luajit():
     finally:
         lua.close()
     assert ok == b"ok", ok
+
+
+def test_whispers_of_the_damned_empowers_by_the_bosss_power_from_the_builds_own_cries():
+    # 1.0.0 line 113; poe2db 8 Dec (provisional): 1 Attack per 10 Power up to 50; Empowered Attacks gain 42% as Chaos.
+    from builder.preview import whispers
+
+    assert [whispers.empowered_per_cry(p) for p in (0, 9, 20, 49, 50, 80)] == [0, 0, 2, 4, 5, 5]
+    assert whispers.empowered_share(0.0, 20, 2.0) == 0  # no cries: nothing (no flat rate)
+    assert whispers.empowered_share(1 / 6, 20, 2.0) == pytest.approx(1 / 6)  # 2 Attacks a cry every 6 s of 2 a second
+    assert whispers.empowered_share(1 / 6, 50, 0.5) == 1.0  # never more than every use
+    row = _row("Whispers of the Damned")
+    assert row["model"]["damage_pct"] == 0 and row["model"]["cooldown"] == 6 and "warcry" in row["model"]["baseFlags"]

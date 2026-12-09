@@ -65,3 +65,23 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     assert (plain.get("TotalDPS") or 0) == 0  # (no published damage: PoB disables it, never a guess)
     dagger = trap("Rarity: Normal\nCinquedea\n", "Fire Trap 13/0 1")
     assert (dagger.get("TotalDPS") or 0) == 0  # (a trap skill needs a trap)
+
+
+def test_whispers_of_the_damned_cries_on_its_cooldown_and_feeds_the_main_attack(engine):
+    # 1.0.0 line 113: a damage-free Warcry in PoB (cost, 0.8 s, 6 s cooldown); its effect is whispers.py's.
+    from types import SimpleNamespace
+
+    from builder.preview import whispers
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addItem", raw=DAGGER)
+    engine.call("addSkillGroup", text="Viper Strike 13/0 1", main=True)
+    engine.call("addSkillGroup", text="Whispers of the Damned 13/0 1", main=False)
+    stats = engine.call("stats", fields=["TotalDPS", "Speed", "HitChance"])
+    build = SimpleNamespace(call=engine.call)
+    mods, notes = whispers.whispers_model(build, SimpleNamespace(name="Viper Strike"), stats)
+    assert len(mods) == 1 and mods[0]["name"] == "DamageGainAsChaos", notes
+    # one cry every 6 s, 2 Empowered Attacks a cry (a Unique's 20 Power), over Viper Strike's uses a second
+    share = min(1.0, (1 / 6) * 2 / stats["Speed"])
+    assert mods[0]["value"] == pytest.approx(42 * share, rel=0.02)

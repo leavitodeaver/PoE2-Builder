@@ -171,6 +171,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     rule_mods, rule_notes = weapon_rule_model(build, main)
     if rule_mods:  # (a skill the game refuses with these weapons: nothing beside it either)
         return rule_mods, notes + rule_notes, 0.0
+    # (NEWS1) Whispers of the Damned's Empowered Attacks, from the build's own cries (builder/preview/whispers.py)
+    from builder.preview.whispers import whispers_model
+
+    cry_mods, cry_notes = whispers_model(build, main, stats)
+    mods, notes = mods + cry_mods, notes + cry_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added
