@@ -356,3 +356,40 @@
     UNVERIFIED). Nothing to read: 0.
   sources: ["builder/data/beast_mods.json (MonsterStrongerMinions1)"]
   status: proposed
+
+- id: gem-stat-cov76-spectre-charge-proximity-shield
+  title: "ignores_proximity_shield on spectre Charges moves no number: no boss preset has a Proximity Shield"
+  kind: gem_stat
+  match: '^ignores_proximity_shield$'
+  replace: []
+  stats: ["ignores_proximity_shield"]
+  skill: [Charge, Orb Charge, Shield Charge]
+  confidence: MEDIUM
+  notes: >-
+    Spectre skills GoreChargerCharge, TCHellscapePaleElite2Charge, TCRathbreakerDrivebyCharge, TCTwilghtOrderSoldierCharge
+    (Charge), TCExcavatorOrbCharge (Orb Charge), TCAncestralLeagueKaruiHulk (Shield Charge): the charge passes into a
+    monster's Proximity Shield. A Proximity Shield is a monster modifier (Expedition's Protective Rune: "Periodically gain
+    Verisium Proximity Shields", KeywordPopups 1004; archnemesis-style mods) that no boss preset carries (checked: grep
+    of builder/search/bosses.py and its boss data files for proximity: only Kulemak's ProximityMine skill; the same ruling
+    as mechc93's for Flicker Strike, gem-stat-mechc93-no-number-flags-b4). Against packs carrying it: not modelled.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (the six skills)", "ledger/entries/gems-mechc93.yaml (gem-stat-mechc93-no-number-flags-b4)"]
+  status: proposed
+
+- id: gem-stat-cov76-spectre-projectile-speed-variation
+  title: "active_skill_projectile_speed_+%_variation_final 25 on spectre Napalm Cannon / Rend: when each projectile arrives, not whether"
+  kind: gem_stat
+  match: '^active_skill_projectile_speed_\+%_variation_final$'
+  replace: []
+  stats: ["active_skill_projectile_speed_+%_variation_final"]
+  skill: [Napalm Cannon, Rend]
+  confidence: MEDIUM-LOW
+  notes: >-
+    MPSVaalHumanoidCannonNapalmMiniBlob (Napalm Cannon: 3 ballistic blobs, projectile_ballistic_angle_from_target_distance,
+    landing within projectile_spread_radius 15 of the target) and FarudinWarlockBugRend (Rend): each projectile's speed
+    varies by up to 25%. A ballistic blob lands at its point whatever its speed (the angle is set from the distance), and
+    Rend's projectile reaches a boss in range either way, so the variation moves when each hit lands, not how many land;
+    PoB's per-use hit stands. (UNVERIFIED: whether a slower Rend projectile's shorter reach could fall short of a boss at
+    the spectre's range: the game text gives no range; spell_maximum_action_distance_+% -40 brings the spectre closer.)
+    The same stat's _if_multiple_projectiles form on grenades is GEM35's spread model (model-gem35-grenades-a-throw).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (MPSVaalHumanoidCannonNapalmMiniBlob, FarudinWarlockBugRend)"]
+  status: proposed
