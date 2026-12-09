@@ -110,9 +110,11 @@ def burst_nova_model(main: Skill | None, group_gems: list[dict]) -> tuple[list[d
                   "supported by it keeps 8 s (not counted)")}]
 
 
-# 1.0 base cast times over PoB 0.5 data's (1.0.0 line 524, His Foul Emergence; models.CAST_TIME_10, read in Skill.of):
+# 1.0 base cast times over PoB 0.5 data's (1.0.0 lines 524, 933, 935, 940, 944, 1042, 1047; models.CAST_TIME_10, read
+# in Skill.of):
 # PoB's use rate is 1 / (baseTime / speed + TotalCastTime) (CalcOffence 2886 / 2980, baseTime = skillData.castTimeOverride
-# or the gem's castTime), so the skill gets castTimeOverride = the 1.0 base and TotalCastTime BASE minus the 0.5 +s.
+# or the gem's castTime), so the skill gets castTimeOverride = the 1.0 base and TotalCastTime BASE minus the 0.5 +s
+# (where it had one).
 CAST_TIME_10_ENTRY = "model-r10-mechbc1-cast-time-10"
 
 
@@ -123,13 +125,15 @@ def cast_time_10_mods(skills: list[Skill]) -> tuple[list[dict], list[dict]]:
     for name in sorted({s.name for s in skills if s.cast_time_10_from is not None}):
         skill = next(s for s in skills if s.name == name)
         old, added = skill.cast_time_10_from
-        mods += [{"kind": "SkillData", "skill": name, "key": "castTimeOverride", "value": skill.cast_time},
-                 raw_mod("TotalCastTime", "BASE", -added, name, tag=CAST_TIME_10_ENTRY)]
+        mods += [{"kind": "SkillData", "skill": name, "key": "castTimeOverride", "value": skill.cast_time}]
+        if added > 0:
+            mods.append(raw_mod("TotalCastTime", "BASE", -added, name, tag=CAST_TIME_10_ENTRY))
         notes.append({"label": f"{name}: {skill.cast_time:g} s base cast time (1.0)", "value": f"{skill.cast_time:g} s",
                       "confidence": "HIGH", "entry": CAST_TIME_10_ENTRY,
-                      "basis": (f"1.0 (patch 1.0.0): {name} has a {skill.cast_time:g} s base cast time and no longer "
-                                f"+{added:g} s to Total Cast Time (PoB's 0.5 data: {old:g} s + {added:g} s); its use rate "
-                                f"and Energy cost read the 1.0 time")})
+                      "basis": (f"1.0 (patch 1.0.0): {name} has a {skill.cast_time:g} s base cast time"
+                                + (f" and no longer +{added:g} s to Total Cast Time (PoB's 0.5 data: {old:g} s + "
+                                   f"{added:g} s)" if added > 0 else f" (PoB's 0.5 data: {old:g} s)")
+                                + "; its use rate and Energy cost read the 1.0 time")})
     return mods, notes
 
 

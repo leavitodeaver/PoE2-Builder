@@ -1694,9 +1694,10 @@ def test_a_unique_granting_a_remnant_source_is_tried_for_real_in_the_gear_round(
     assert group["skills"][group["mainActiveSkill"] - 1]["name"] == "Transmutation Explosion"
 
 
-def test_the_bridge_reports_a_skills_total_cast_time_addition(engine):
+def test_the_bridge_reports_a_skills_total_cast_time_addition(engine, monkeypatch):
     """MECHB6 (AUDIT17 A17-1): Comet's "+1 second to Total Cast Time" (total_cast_time_+_ms 1000, game files; PoB's
     TotalCastTime) comes through activeSkills as totalTimeAdded, which the Energy cost counts double (models.energy_cost)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's 1 s + 1 s; R10 MECHBC1: 1.0's 2.4 s, models.CAST_TIME_10)
     payload = make_payload(BuildRequest(main_skill="Comet"))
     skeleton = enumerate_skeletons(Context(payload), ["Comet"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)

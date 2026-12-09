@@ -2925,6 +2925,7 @@ def test_a_triggered_spells_total_cast_time_addition_counts_double_in_its_energy
     """MECHB6 (AUDIT17 A17-1, overcount): the game's Energy definition counts "modifiers to Total use time" double, and
     Comet carries "+1 second to Total Cast Time" (total_cast_time_+_ms 1000, game files): base 1 s + 2 x 1 s = 300 Energy
     a trigger, not 100. A spell without one keeps 10 per 0.1 s; Spellslinger's gain from the cast spell counts it too."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5's 1 s + 1 s; R10 MECHBC1: 1.0's 2.4 s, test_r10_mechbc1)
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", False)  # (MECHB103: the old reading; R90-1 in test_mechb103)
     monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)  # (MECHB105: its own switch now; the old reading)
     comet = Skill("Comet", group=2, spell=True, triggered=True, cast_time=1.0, total_time_added=1.0)

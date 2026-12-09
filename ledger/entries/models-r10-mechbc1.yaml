@@ -33,18 +33,21 @@
   status: proposed
 
 - id: model-r10-mechbc1-cast-time-10
-  title: "His Foul Emergence (The Unborn Lich): 2.4 s base cast time and no +1 s to Total Cast Time in 1.0, over PoB 0.5 data's 1 s + 1 s (its use rate and Energy cost)"
+  title: "1.0 base cast times over PoB 0.5 data's (models.CAST_TIME_10: His Foul Emergence, Comet, Lightning Conduit, Skyfall 2.4 s with no +1 s; Eye of Winter 2 s; Snap 0.75 s; Grim Pillars 1 s): their use rate and Energy cost"
   kind: model
   model: cast_time_10_mods
   stats: ["total_cast_time_+_ms"]
-  skill: ["His Foul Emergence"]
+  skill: ["His Foul Emergence", "Comet", "Lightning Conduit", "Skyfall", "Eye of Winter", "Snap", "Grim Pillars"]
   confidence: HIGH
   notes: >-
     1.0.0 line 524: "The His Foul Emergence Skill no longer has +1 second to Total Cast Time. It now has 2.4 seconds
     Base Cast Time (previously 1 second)." models.CAST_TIME_10 (read in Skill.of while the data still has 1 s): our
     models read 2.4 s and no +s (Energy 240, was 300); PoB gets castTimeOverride 2.4 and TotalCastTime BASE -1 on the
-    skill (use rate 1 / (2.4 / speed), was 1 / (1 / speed + 1)). Comet / Lightning Conduit (lines 933 / 940) are
-    MECHBB1's rows and can join the table. Only under the 1.0 rules (rules10.on()).
+    skill (use rate 1 / (2.4 / speed), was 1 / (1 / speed + 1); probe POE2T14403). The manager's ruling (8 Dec): the
+    one 1.0 base cast-time table, MECHBC1's: also Comet (933), Lightning Conduit (940), Skyfall (1047) the same way;
+    Eye of Winter 1.4 -> 2 s (935), Snap 0.5 -> 0.75 s (944), Grim Pillars 0.7 -> 1 s (1042): castTimeOverride only.
+    (checked: grep -i "cast time" over 1.0.0.md; line 400's "+0.1 second to Total Cast Time" is an item line, the ADDED
+    time mechanism, MECHBB1's.) Only under the 1.0 rules (rules10.on()).
   sources: ["builder/search/models.py (CAST_TIME_10, cast_time_10, Skill.of)", "builder/search/r10_mechb3.py (cast_time_10_mods)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/act_int.lua (HisFoulEmergencePlayer)"]
   status: proposed
 

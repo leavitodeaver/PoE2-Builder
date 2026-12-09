@@ -394,3 +394,24 @@ def test_unstable_bond_gives_nothing_in_1_0(monkeypatch):
     assert mods == [] and "line 555" in notes[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.unstable_bond_model([bond], (0.05, "Sacrifice"))[0] != []
+
+
+@pytest.mark.parametrize("name, old, added, new", [
+    ("Comet", 1.0, 1.0, 2.4), ("Lightning Conduit", 1.0, 1.0, 2.4), ("Skyfall", 1.0, 1.0, 2.4),
+    ("Eye of Winter", 1.4, 0.0, 2.0), ("Snap", 0.5, 0.0, 0.75), ("Grim Pillars", 0.7, 0.0, 1.0)])
+def test_the_1_0_base_cast_time_table(monkeypatch, name, old, added, new):
+    """1.0.0 lines 933 / 940 / 1047 (2.4 s, no +1 s), 935 (Eye of Winter 2 s), 944 (Snap 0.75 s), 1042 (Grim Pillars
+    1 s): models.CAST_TIME_10 from PoB 0.5 data's times; a TotalCastTime mod only where the 0.5 data had a +s."""
+    from builder.search import r10_mechb3
+
+    raw = {"name": name, "spell": True, "castTime": old, "totalTimeAdded": added}
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    skill = Skill.of(raw)
+    assert (skill.cast_time, skill.total_time_added, skill.cast_time_10_from) == (new, 0.0, (old, added))
+    mods, notes = r10_mechb3.cast_time_10_mods([skill])
+    assert mods[0] == {"kind": "SkillData", "skill": name, "key": "castTimeOverride", "value": new}
+    assert [m["value"] for m in mods[1:]] == ([-added] if added else [])
+    assert models.energy_cost(skill) == pytest.approx(100 * new)
+    assert Skill.of({**raw, "castTime": new, "totalTimeAdded": 0.0}).cast_time_10_from is None  # (1.0 data: off)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert Skill.of(raw).cast_time == old and r10_mechb3.cast_time_10_mods([Skill.of(raw)]) == ([], [])

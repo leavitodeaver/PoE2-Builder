@@ -149,3 +149,24 @@ def test_life_cost_added_physical_reaches_an_attacks_hit(engine, monkeypatch):
     build.call("setAssumptions", mods=search.assumptions.mods + mods, fields=[])
     more = models.number(build.call("stats", fields=["CombinedDPS"]).get("CombinedDPS"))
     assert more > models.number(got.get("CombinedDPS")) * 1.05, (got, more)
+
+
+def test_snap_1_0_base_cast_time_reaches_pobs_use_rate(engine, monkeypatch):
+    """1.0.0 line 944: Snap 0.75 s (PoB 0.5 data 0.5 s): castTimeOverride alone slows PoB's use rate x0.5 / 0.75."""
+    from builder.search import r10_mechb3
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    search = spark(engine)
+    build = search.build
+    build.call("setGroup", gems=[{"name": "Snap", "support": False, "level": 20, "quality": 0, "enabled": True}])
+    raw = next(x for x in build.call("activeSkills")["skills"] if x["name"] == "Snap")
+    snap = models.Skill.of(raw)
+    assert snap.cast_time_10_from == (0.5, 0.0), raw
+    free = [models.raw_mod("CooldownDoesNotLimitSkillSpeed", "FLAG", 1, "Snap")]
+
+    def speed(extra):
+        build.call("setAssumptions", mods=search.assumptions.mods + free + extra, fields=[])
+        return models.number(build.call("useRates", indices=[raw["group"]], actives=[1])["rates"][0].get("speed"))
+
+    before, after = speed([]), speed(r10_mechb3.cast_time_10_mods([snap])[0])
+    assert after == pytest.approx(before * 0.5 / 0.75, rel=0.02), (before, after)

@@ -400,9 +400,18 @@ class Skill:
 # (previously 1 second)" (PoB act_int.lua HisFoulEmergencePlayer castTime 1; total_cast_time_+_ms 1000 in its stat set).
 # Applied only while the data still reads the 0.5 times (so the 11 Dec data's own 1.0 times switch it off): our models
 # (energy_seconds: 2.4 s, 240 Energy, was 1 + 2 x 1 = 300) read the 1.0 times; PoB's use rate gets them through
-# r10_mechb3.cast_time_10_mods (castTimeOverride and TotalCastTime BASE minus the old +s). Comet and Lightning Conduit
-# change the same way (1.0.0 lines 933 / 940): MECHBB1's rows, FOR them to add here.
-CAST_TIME_10 = {"His Foul Emergence": (1.0, 1.0, 2.4)}
+# r10_mechb3.cast_time_10_mods (castTimeOverride and TotalCastTime BASE minus the old +s). The one 1.0 BASE cast-time
+# table (the manager's ruling, 8 Dec: every base cast-time line of the notes here; MECHBB1 keeps the ADDED attack / cast
+# time mechanism, line 852, and item lines such as line 400's "+0.1 second to Total Cast Time"). Checked: grep -i "cast
+# time" over 1.0.0.md (lines 400, 524, 933, 935, 940, 944, 1042, 1047); PoB 0.5 data castTime and total_cast_time_+_ms
+# (act_int.lua / other.lua) for the old values. Each row's 1.0 value is the note's:
+#   His Foul Emergence (524), Comet (933), Lightning Conduit (940), Skyfall (1047): "No longer has +1 second to Total Cast
+#   Time ... 2.4 seconds Base Cast Time (previously 1 second)"; Eye of Winter (935) "a Cast Time of 2 seconds (previously
+#   1.4 seconds)"; Snap (944) "a Cast Time of 0.75 seconds (previously 0.5 seconds)"; Grim Pillars (1042) "a Cast Time of
+#   1.00 second (previously 0.70 seconds)".
+CAST_TIME_10 = {"His Foul Emergence": (1.0, 1.0, 2.4), "Comet": (1.0, 1.0, 2.4), "Lightning Conduit": (1.0, 1.0, 2.4),
+                "Skyfall": (1.0, 1.0, 2.4), "Eye of Winter": (1.4, 0.0, 2.0), "Snap": (0.5, 0.0, 0.75),
+                "Grim Pillars": (0.7, 0.0, 1.0)}
 
 
 def cast_time_10(skill: Skill) -> Skill:
@@ -412,7 +421,7 @@ def cast_time_10(skill: Skill) -> Skill:
     if row is None or not rules10.on() or abs(skill.cast_time - row[0]) > 1e-9:
         return skill
     old, added, new = row
-    if skill.total_time_added < added - 1e-9 and skill.total_time_added > 1e-9:
+    if added > 0 and skill.total_time_added < added - 1e-9 and skill.total_time_added > 1e-9:
         return skill  # (the data's +s isn't the 0.5 one: leave it)
     skill.cast_time_10_from = (old, added)
     skill.cast_time, skill.total_time_added = new, max(0.0, skill.total_time_added - added)
