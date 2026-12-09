@@ -108,3 +108,33 @@ def test_fluke_refunds_its_triggered_spell_at_pobs_trigger_rate(engine):
     assert row.get("triggered") and float(row.get("speed") or 0) > 0 and float(row.get("manaCost") or 0) > 0
     got = sum(r.per_second for r in refunds if r.pool == "Mana")
     assert got == pytest.approx(0.1 * float(row["manaCost"]) * float(row["speed"]), rel=1e-3)
+
+
+def test_a_dot_mains_own_uptime_follows_each_what_ifs_rate(engine):
+    """COV76 bt1 (real PoB): an Essence Drain main's LedgerAddedDPS carries TotalDot x (min(1, Duration x Speed) - 1)
+    from the bridge's DERIVED.owndot, and a what-if that slows its casts (90% less Cast Speed) cuts it from its own
+    output."""
+    from builder.search import models
+
+    search = _settled(engine, "Essence Drain")
+    build = search.assumptions.build
+    mods = search.assumptions.mods
+    assert any(m.get("fn") == models.OWN_DOT_FN for m in mods)
+
+    def read(extra):
+        build.call("setAssumptions", mods=mods + extra, fields=[])
+        return build.call("stats", fields=["TotalDot", "Duration", "Speed", "LedgerAddedDPS"])
+
+    def own(out):
+        dot, duration, speed = (number_or_zero(out.get(k)) for k in ("TotalDot", "Duration", "Speed"))
+        return dot * (min(1.0, duration * speed) - 1.0)
+
+    others = models.added_total([m for m in mods if m.get("fn") != models.OWN_DOT_FN])
+    base = read([])
+    slow = read([models.line("1% less Cast Speed", 90.0)])
+    build.call("setAssumptions", mods=mods, fields=[])
+    print("PROBE", base, slow, others)
+    assert number_or_zero(slow.get("Speed")) < number_or_zero(base.get("Speed"))
+    assert own(slow) < 0  # (a cast every ~8+ s against a ~5 s drain)
+    for out in (base, slow):
+        assert number_or_zero(out.get("LedgerAddedDPS")) == pytest.approx(others + own(out), abs=1.0)
