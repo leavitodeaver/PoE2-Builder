@@ -183,3 +183,20 @@ def test_skittering_stones_1_0_come_from_shattered_formations(monkeypatch):
     assert "12.00 Skittering Stones" in notes[0]["label"]  # (the limit)
     notes = models.skittering_stone_note({5: ["Shield Wall", "Skittering Stone I"]}, 0.0)
     assert "0.00 Skittering Stones" in notes[0]["label"] and "a GAP" in notes[0]["basis"]
+
+
+def test_ancestrally_boosted_strikes_1_0_make_two_ancestors_at_half_damage(monkeypatch):
+    """1.0.0 line 864: a boosted Strike makes 2 Ancestors at 50% less, both taken to reach the boss (LOW; rows 1 / 0):
+    at a 40% boosted share, x(1 + 0.4 x 2 x 0.5) = x1.4; a Glory-conditioned skill gets none (line 866)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    strike = models.Skill("Mace Strike", group=1, attack=True, melee=True)
+    mods, notes = models.ancestral_boost_model([], {"Speed": 1.12}, [strike], strike, {"Strike", "Attack", "Melee"},
+                                               (0.0, ""), (0.4, "glory"))
+    more = next(m for m in mods if m.get("name") == "Damage")
+    assert more["type"] == "MORE" and more["value"] == pytest.approx(40.0, abs=1e-3)
+    assert "x1.400" in notes[0]["value"] and "1 reaching it x1.200" in notes[0]["basis"]
+    assert notes[0]["confidence"] == "LOW"
+    mods, notes = models.ancestral_boost_model([], {"Speed": 1.12}, [strike], strike,
+                                               {"Strike", "Attack", "Melee", "HasUsageCondition"}, (0.0, ""),
+                                               (0.4, "glory"))
+    assert not any(m.get("name") == "Damage" for m in mods) and "no Ancestor" in notes[0]["basis"]

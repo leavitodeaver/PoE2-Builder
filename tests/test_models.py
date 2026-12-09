@@ -4685,7 +4685,8 @@ def test_ancestral_boost_sources_combine_as_one_boost_per_slam_at_the_lower_read
 
 
 
-def test_ancestral_cry_boosts_every_slam_while_embodying_kaom_at_its_glory_uptime():
+def test_ancestral_cry_boosts_every_slam_while_embodying_kaom_at_its_glory_uptime(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 Strike reading; 1.0's Ancestors in test_mechb118)
     """MECHB29 (GEM8, probe POE2T1162: PoB counts nothing): while embodying Kaom every Melee Slam / Strike is
     Ancestrally Boosted; the uptime is the uses Ancestral Cry's Glory pays for x its duration, its casts cost the main
     skill; no Glory, 0; with Ancestral Empowerment's every second Slam the rest of the fight keeps its half."""
@@ -4727,7 +4728,8 @@ def test_the_kaom_embodiment_converts_the_boosted_attacks_physical_to_fire_at_it
     strike = Skill("Mace Strike", group=1, attack=True, melee=True)
     mods, _ = models.ancestral_boost_model([], {"Speed": 1.12}, [strike], strike, {"Strike", "Attack", "Melee"},
                                            (0.0, ""), (0.25, "glory"))
-    assert mods == [models.raw_mod("PhysicalDamageConvertToFire", "BASE", 25.0, "Mace Strike")]
+    assert models.raw_mod("PhysicalDamageConvertToFire", "BASE", 25.0, "Mace Strike") in mods  # (MECHB118: 1.0 adds
+    # the Ancestors' Damage MORE beside it, test_mechb118)
     mods, _ = models.ancestral_boost_model(["Every second Slam Skill you use yourself is Ancestrally Boosted"],
                                            {"Speed": 1.0, "FistOfWarCooldown": 0.5}, [slam], slam,
                                            {"Slam", "Attack", "Melee", "Shapeshift"}, (0.0, ""), (0.4, "glory"))

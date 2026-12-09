@@ -28418,6 +28418,20 @@ SHAPESHIFT_EVERY_SECOND_SLAM = re.compile(r"Every second Slam Skill you use whil
 EMPOWERMENT_EVERY_SECOND_SLAM = re.compile(r"^Every second Slam Skill you use yourself is Ancestrally Boosted$", re.I)
 KAOMS_BLESSING = re.compile(r"^The next Fire Spell you cast yourself after using a Warcry is Ancestrally Boosted$", re.I)
 ANCESTRAL_SPELL_MORE = 30  # AncestralBoostSpell: "30% more damage" (KeywordPopups)
+# (MECHB118, R10: 1.0.0 lines 863-866; an UNDERCOUNT on Ancestrally Boosted Strike builds) "Ancestrally boosted strikes
+# now create 2 Ancestors with much improved behaviour across the game, often allowing you to hit the same target.
+# Ancestors deal damage as if they were you, but deal 50% Less Damage." (0.5: a boosted Strike targeted 2 additional
+# enemies: nothing on one boss.) Spirit Strikes "are now always created rather than requiring an enemy to target, and
+# now attack shortly after the player" (line 863). "Skills with a usage condition (such as a Glory requirement) can no
+# longer be used by the ancestral spirits" (line 866). So each boosted Strike adds ANCESTOR_COUNT x (1 - 50%) of its own
+# damage for the Ancestors that reach the boss: ANCESTOR_HITS_BOSS of the 2 (the headline 2, the note's "often allowing
+# you to hit the same target", LOW: no measure of "often"; rows 1 and 0). Counted as Damage MORE on the main Strike at the
+# boosted share (its hits and the ailments they carry: "as if they were you", MEDIUM-LOW). Slams keep their 30% more (the
+# notes change Strikes only: UNVERIFIED for Slams). Channelled Strikes (line 865): the channel gate is not coded here;
+# a Channelling main reaches this branch only through its Strike type (UNVERIFIED: its spirits channel as long as you).
+ANCESTOR_COUNT = 2  # (1.0.0 line 864)
+ANCESTOR_LESS = 50.0  # (1.0.0 line 864: "deal 50% Less Damage")
+ANCESTOR_HITS_BOSS = 2.0  # (of ANCESTOR_COUNT; LOW: "often allowing you to hit the same target")
 
 
 def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], main: Skill | None, main_types: set[str],
@@ -28539,6 +28553,8 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
         # boosted Attacks count as Empowered, its "Empowered Attacks deal N% increased Damage" lines on the share above
         # PoB's own Empowered uptime
         share = embodied + (1 - embodied) * 0.5 if every_second else embodied
+        new = rules10.on()
+        conditioned = new and "HasUsageCondition" in main_types  # (1.0.0 line 866: no Ancestors for these)
         how = "; ".join(x for x in (f"Ancestral Cry's Kaom embodiment boosts Melee Strikes: {embodied_how}"
                                     if embodied > 0 else "",
                                     "every second Strike used while Shapeshifted (the unique's line): half the rest"
@@ -28551,6 +28567,28 @@ def ancestral_boost_model(texts: list[str], stats: dict, skills: list[Skill], ma
             [line("1% increased Attack Damage", empowered * extra, skill=main.name)] if empowered and extra > 0 else [])
         convert, convert_how = kaom_conversion(main, embodied)  # (MECHB75: only the embodiment converts)
         mods += convert
+        if new:  # (MECHB118, 1.0.0 line 864: the 2 Ancestors at 50% less, those reaching the boss)
+            per = (1 - ANCESTOR_LESS / 100) * (0.0 if conditioned else 1.0)
+            factor = 1 + share * ANCESTOR_HITS_BOSS * per
+            if factor > 1:
+                mods.append(raw_mod("Damage", "MORE", 100 * (factor - 1), main.name))
+            rows = ", ".join(f"{k:g} reaching it x{1 + share * k * per:.3f}" for k in (1.0, 0.0))
+            ancestors = ("; 1.0 (1.0.0 line 866): a skill with a usage condition is used by no Ancestor: x1.000"
+                         if conditioned else
+                         f"; 1.0 (1.0.0 line 864): each boosted Strike makes {ANCESTOR_COUNT} Ancestors hitting as you "
+                         f"at {ANCESTOR_LESS:g}% less, {ANCESTOR_HITS_BOSS:g} of them taken to reach the boss (LOW: "
+                         f"\"often allowing you to hit the same target\"): x{factor:.3f} on the main; rows: {rows}")
+            return mods, [{"label": label, "value": f"{share:.0%} of {main.name}'s uses boosted: x{factor:.3f}",
+                           "basis": (f"{how}{ancestors}"
+                                     + (f"; the build's {boost}% increased damage for Ancestrally Boosted Attacks at that "
+                                        "share" if boost else "")
+                                     + (f"; boosted Attacks count as Empowered (KeywordPopups AncestralBoost): the "
+                                        f"build's {empowered}% increased Empowered Attack damage on {extra:.0%} of uses "
+                                        f"(the share above PoB's own {pob_up:.0%} Empowered uptime)" if empowered else "")
+                                     + "; other Empowered-reading lines aren't counted" + convert_how),
+                           "play": (f"Without the boost x1.000; with it {share:.0%} of your {main.name} uses make "
+                                    f"{ANCESTOR_COUNT} Ancestors: stand so they reach the boss, x{factor:.3f}"),
+                           "confidence": "LOW", "entry": "ancestral-boost"}]
         return mods, [{"label": label, "value": f"{share:.0%} of {main.name}'s uses boosted",
                        "basis": (f"{how}; a boosted Strike targets 2 additional enemies (nothing on one boss)"
                                  + (f"; the build's {boost}% increased damage for Ancestrally Boosted Attacks at that share"
