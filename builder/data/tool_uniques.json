@@ -148,10 +148,11 @@
     "game files build 26650308: Words 1512 'Gloomform'; Mods 3814 UniqueSmokeCloudWhenStationary1 (the 0.5 Smoke Cloud line)",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nGloomform\nWaxed Jacket\nEvasion: 143\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Waxed Jacket\n{base:3}Runemastered Waxed Jacket\n{base:2}Runeforged Waxed Jacket\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion and Energy Shield\n{range:0.5}+(10-20) to Dexterity\n{variant:2}{range:0.5}+(10-20)% to Fire Resistance\n20% reduced Light Radius",
+   "raw_1_0": "Rarity: UNIQUE\nGloomform\nWaxed Jacket\nEvasion: 143\nEnergy Shield: 30\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Waxed Jacket\n{base:3}Runemastered Waxed Jacket\n{base:2}Runeforged Waxed Jacket\nQuality: 20\nLevelReq: 11\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion and Energy Shield\nEnemies in your Presence are Blinded\n{range:0.5}+(10-20) to Dexterity\n{variant:2}{range:0.5}+(10-20)% to Fire Resistance\n20% reduced Light Radius",
    "sources_1_0": [
     "1.0.0 patch notes lines 250-252: 'Reworked Unique item: Gloomform. No longer has Creates a Smoke Cloud when Stationary. Now provides 100-150% increased Evasion and Energy Shield (previously 100-150% increased Evasion Rating), this change affects existing versions of this Unique.'",
-    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with the Evasion line reworded as the note says and the Smoke Cloud line dropped; the other lines kept (UNVERIFIED that they stay). Replace from the 11 Dec game files."
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with the Evasion line reworded as the note says and the Smoke Cloud line dropped; the other lines kept (UNVERIFIED that they stay). Replace from the 11 Dec game files.",
+    "AUDIT67 A67-14 (1.0.0 line 253): 'Now grants Enemies in your Presence are Blinded' (PoB reads it: ModCache 7304)."
    ]
   },
   {
@@ -350,69 +351,6 @@
     "1.0.0 patch notes line 484: Now grants Non-Channelling Skills have 1% increased Spell Critical Hit Chance per 100 Maximum Life (previously 3%) and Non-Channelling Skills deal 7% increased Spell Damage per 100 Maximum Life (previously 6%). The descriptions have been updated to clarify ... this is not a functional change.",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
     "Kept PoB's 0.5 wording (the note says the new 'Spell' wording is not a functional change), so PoB reads the lines as before."
-   ]
-  },
-  {
-   "name": "Nightscale",
-   "base": "Pauascale Gloves",
-   "type": "Gloves",
-   "key": "Nightscale, Pauascale Gloves",
-   "replaces": true,
-   "stale": [
-    "Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently"
-   ],
-   "raw": "Rarity: UNIQUE\nNightscale\nPauascale Gloves\nEnergy Shield: 73\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Pauascale Gloves\n{base:2}Runeforged Pauascale Gloves\n{base:3}Runemastered Pauascale Gloves\nQuality: 20\nLevelReq: 45\nImplicits: 0\n{range:0.5}(60-100)% increased Energy Shield\n{range:0.5}(30-50)% increased Critical Hit Chance\n{range:0.5}+(10-20) to Intelligence\n{range:0.5}+(20-30)% to Cold Resistance\n150% increased Mana Regeneration Rate if you've dealt a Critical Hit Recently\nCannot Regenerate Mana if you haven't dealt a Critical Hit Recently",
-   "sources": [
-    "game files build 26650308: UniqueStashLayout 306 (Words 1557 'Nightscale'); the 0.5 lines are Mods 4326 UniqueNoManaRegenIfNotCritRecently1 and 4327 UniqueManaRegenerationRateIfCritRecently1 [150, 150]",
-    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
-   ],
-   "raw_1_0": "Rarity: UNIQUE\nNightscale\nPauascale Gloves\nEnergy Shield: 73\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Pauascale Gloves\n{base:2}Runeforged Pauascale Gloves\n{base:3}Runemastered Pauascale Gloves\nQuality: 20\nLevelReq: 45\nImplicits: 0\n{range:0.5}(60-100)% increased Energy Shield\n{range:0.5}(30-40)% increased Critical Hit Chance\n{range:0.5}+(10-20) to Intelligence\n{range:0.5}+(20-30)% to Cold Resistance\n100% increased Mana Regeneration Rate if you've dealt a Critical Hit Recently",
-   "sources_1_0": [
-    "1.0.0 patch notes line 291: It no longer has Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently. Now grants 100% increased Mana Regeneration Rate if you've dealt a Critical Hit Recently (previously 150%), and 30-40% increased Critical Hit Chance (previously 30-50%). [line 290: now grants the Siren's Scales Skill]",
-    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "The Siren's Scales skill it now grants (line 290) is not in this text (no 1.0 skill data yet): UNDER, WAITS-1.0-DATA."
-   ]
-  },
-  {
-   "name": "Powertread",
-   "base": "Hunting Shoes",
-   "type": "Boots",
-   "key": "Powertread, Hunting Shoes",
-   "replaces": true,
-   "stale": [
-    "12% increased Critical Damage Bonus per Power Charge"
-   ],
-   "raw": "Rarity: UNIQUE\nPowertread\nHunting Shoes\nEvasion: 133\nEnergy Shield: 45\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.4.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runeforged Hunting Shoes\n{base:1}Hunting Shoes\n{base:3}Runemastered Hunting Shoes\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{variant:1,2}{range:0.5}(10-15)% increased Movement Speed\n{variant:3}{range:0.5}(15-20)% increased Movement Speed\n{range:0.5}(60-80)% increased Evasion and Energy Shield\n{range:0.5}+(10-20) to Intelligence\n+1 to Maximum Power Charges\n{variant:1}8% increased Critical Damage Bonus per Power Charge\n{variant:2,3}12% increased Critical Damage Bonus per Power Charge",
-   "sources": [
-    "game files build 26650308: UniqueStashLayout 118 (Words 1642 'Powertread'); the 0.5 line is Mods 3913 UniqueCriticalMultiplierPerPowerCharge1 critical_strike_multiplier_+_per_power_charge [12, 12]",
-    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
-   ],
-   "raw_1_0": "Rarity: UNIQUE\nPowertread\nHunting Shoes\nEvasion: 133\nEnergy Shield: 45\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.4.0\nVariant: Current\nSelected Variant: 3\n{base:2}Runeforged Hunting Shoes\n{base:1}Hunting Shoes\n{base:3}Runemastered Hunting Shoes\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{variant:1,2}{range:0.5}(10-15)% increased Movement Speed\n{variant:3}{range:0.5}(15-20)% increased Movement Speed\n{range:0.5}(60-80)% increased Evasion and Energy Shield\n{range:0.5}+(10-20) to Intelligence\n+1 to Maximum Power Charges\n{variant:1}8% increased Critical Damage Bonus per Power Charge",
-   "sources_1_0": [
-    "1.0.0 patch notes line 308: No longer grants 12% increased Critical Damage Bonus per Power Charge. [lines 306-307: 20% chance for Remnants to be Power Charge remnants; grants the Power Leylines skill]",
-    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Its new Power Charge sources (lines 306-307) are not in this text: UNDER, WAITS-1.0-DATA (their wording and the Leylines skill data)."
-   ]
-  },
-  {
-   "name": "Idle Hands",
-   "base": "Sectioned Bracers",
-   "type": "Gloves",
-   "key": "Idle Hands, Sectioned Bracers",
-   "replaces": true,
-   "stale": [
-    "25% increased Attack Speed while on Full Mana"
-   ],
-   "raw": "Rarity: UNIQUE\nIdle Hands\nSectioned Bracers\nEvasion: 122\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Sectioned Bracers\n{base:3}Runemastered Sectioned Bracers\n{base:2}Runeforged Sectioned Bracers\nQuality: 20\nLevelReq: 28\nImplicits: 0\n{range:0.5}(40-60)% increased Evasion Rating\n{range:0.5}+(60-100) to Accuracy Rating\n{range:0.5}+(5-10) to Intelligence\n25% increased Attack Speed while on Full Mana\nYou count as on Full Mana while at 90% of maximum Mana or above",
-   "sources": [
-    "game files build 26650308: UniqueStashLayout 82 (Words 1576 'Idle Hands'); the 0.5 line is Mods 4002 UniqueIncreasedAttackSpeedFullMana1 attack_speed_+%_while_on_full_mana [25, 25]",
-    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
-   ],
-   "raw_1_0": "Rarity: UNIQUE\nIdle Hands\nSectioned Bracers\nEvasion: 122\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Sectioned Bracers\n{base:3}Runemastered Sectioned Bracers\n{base:2}Runeforged Sectioned Bracers\nQuality: 20\nLevelReq: 28\nImplicits: 0\n{range:0.5}(40-60)% increased Evasion Rating\n{range:0.5}+(60-100) to Accuracy Rating\n{range:0.5}+(5-10) to Intelligence\n12% increased Skill Speed while on Full Mana\nYou count as on Full Mana while at 90% of maximum Mana or above",
-   "sources_1_0": [
-    "1.0.0 patch notes line 265: Now grants 12% increased Skill Speed when on Full Mana. It no longer grants 25% increased Attack Speed while on Full Mana. [line 264: grants the Idle Hands skill]",
-    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "The new line's wording is PROVISIONAL (the note's 'when on Full Mana', in PoB's 'while on Full Mana' form). The Idle Hands skill (line 264) is not in this text: UNDER, WAITS-1.0-DATA."
    ]
   },
   {
@@ -835,11 +773,12 @@
     "game files build 26650308: UniqueStashLayout 51 (Words 1523 'Radiant Grief')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nRadiant Grief\nLace Hood\nEvasion: 192\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 2\n{base:1}Lace Hood\n{base:2}Runeforged Lace Hood\nQuality: 20\nLevelReq: 16\nImplicits: 1\n{range:0.5}(80-100)% increased Evasion Rating\n{range:0.5}+(25-35)% to Fire Resistance\n30% increased Light Radius\n{variant:1}Enemies in your Presence are Ignited as though dealt 100 Base Fire Damage\n{variant:2}Enemies in your Presence are Ignited as though dealt 200 Base Fire Damage",
+   "raw_1_0": "Rarity: UNIQUE\nRadiant Grief\nLace Hood\nEvasion: 192\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 2\n{base:1}Lace Hood\n{base:2}Runeforged Lace Hood\nQuality: 20\nLevelReq: 16\nImplicits: 0\n{range:0.5}(80-100)% increased Evasion Rating\n{range:0.5}+(25-35)% to Fire Resistance\n30% increased Light Radius\n{variant:1}Enemies in your Presence are Ignited as though dealt 100 Base Fire Damage\n{variant:2}Enemies in your Presence are Ignited as though dealt 200 Base Fire Damage",
    "sources_1_0": [
     "1.0.0 patch notes line 314: Now grants +25-35% to Fire Resistance (previously 15-25%). [line 318: The Radiant Grief Runemastered Verisium Upgrade no longer grants 30-50% increased Ignite Magnitude.]",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Lines 315-317 (Light Radius to Ignite Magnitude, +30-50 Life, no presence Ignite, the Radiance skill) are MECH-A's: not changed here."
+    "Lines 315-317 (Light Radius to Ignite Magnitude, +30-50 Life, no presence Ignite, the Radiance skill) are MECH-A's: not changed here.",
+    "AUDIT67 A67-23: line 318 removes its only implicit (the Verisium Ignite line), so 'Implicits: 0' (else PoB takes the next line as an implicit)."
    ]
   },
   {
@@ -958,11 +897,12 @@
     "game files build 26650308: UniqueStashLayout 48 (Words 1555 'Corona of the Red Sun')",
     "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
    ],
-   "raw_1_0": "Rarity: UNIQUE\nCorona of the Red Sun\nWarrior Greathelm\nArmour: 229\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Warrior Greathelm\n{base:2}Runeforged Warrior Greathelm\n{base:3}Runemastered Warrior Greathelm\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{range:0.5}+(60-80) to maximum Life\n{variant:2}{range:0.5}+(20-25)% to Fire Resistance\n25% increased Light Radius\nLeeching Life from your Hits causes Allies in your Presence to also Leech the same amount of Life",
+   "raw_1_0": "Rarity: UNIQUE\nCorona of the Red Sun\nWarrior Greathelm\nArmour: 229\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Warrior Greathelm\n{base:2}Runeforged Warrior Greathelm\n{base:3}Runemastered Warrior Greathelm\nQuality: 20\nLevelReq: 36\nImplicits: 0\n{range:0}(40-60)% increased Armour\n{range:0.5}+(60-80) to maximum Life\n{range:0}Leech (5-15)% of Physical Attack Damage as Life against Ignited Enemies\nLife Leech recovers based on your Fire damage as well as Physical damage\n{variant:2}{range:0.5}+(20-25)% to Fire Resistance\n25% increased Light Radius\nLeeching Life from your Hits causes Allies in your Presence to also Leech the same amount of Life",
    "sources_1_0": [
     "1.0.0 patch notes line 393: No longer grants Accuracy Rating.",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
-    "Its line 394 is MECH-C1's: not changed here."
+    "Its line 394 is MECH-C1's: not changed here.",
+    "AUDIT66 A66-31 (1.0.0 line 394): '40-60% increased Armour, Leech 5-15% of Physical Attack Damage as Life against Ignited Enemies, and Life Leech Recovers based on Fire Damage as well as Physical Damage', at the low ends (range 0: the audit's headline). The Leech line is parsed by MECHC103's bridge parseMod wrapper (mech3-rb 60515af94); the Fire leech line in PoB's own form (ModParser 2759, as The Ordained's Lightning line)."
    ]
   },
   {
@@ -1271,6 +1211,312 @@
     "1.0.0 patch notes line 518: It also now grants +20-30% Fire Resistance (previously 20%). [line 517: No longer grants Accuracy Rating; it now grants your ignites deal Damage 10% faster per Ignite you have inflicted recently, up to 200%]",
     "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); replace from the 11 Dec game files.",
     "The new Ignite line (517) is MECH-A's model and is not added here; only its Accuracy line is taken out."
+   ]
+  },
+  {
+   "name": "The Knight-errant",
+   "base": "Mail Sabatons",
+   "type": "Boots",
+   "key": "The Knight-errant, Mail Sabatons",
+   "replaces": true,
+   "stale": [
+    "Iron Reflexes"
+   ],
+   "raw": "Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nArmour: 37\nEvasion: 29\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Mail Sabatons\n{base:2}Runeforged Mail Sabatons\n{base:3}Runemastered Mail Sabatons\nQuality: 20\nLevelReq: 6\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n10% increased Movement Speed\n{range:0.5}(30-50)% increased Armour and Evasion\n{range:0.5}+(30-50) to Stun Threshold\n{variant:2}{range:0.5}+(30-50) to Ailment Threshold\nIron Reflexes",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 113 (Words 1496 'The Knight-errant')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nThe Knight-errant\nMail Sabatons\nArmour: 37\nEvasion: 29\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Mail Sabatons\n{base:2}Runeforged Mail Sabatons\n{base:3}Runemastered Mail Sabatons\nQuality: 20\nLevelReq: 6\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n10% increased Movement Speed\n{range:0.5}(30-50)% increased Armour and Evasion\n{range:0.5}+(30-50) to Stun Threshold\n{variant:2}{range:0.5}+(30-50) to Ailment Threshold\nGain 1 Valour for every metre travelled\nAlternating every 5 seconds: 100% increased Armour, 100% increased Evasion Rating",
+   "sources_1_0": [
+    "1.0.0 patch notes line 480: No longer grant Iron Reflexes. It now grants 1 Valour for every metre travelled. Valour takes the place of Rage and grants 1% more Armour and Evasion up to a maximum of 40%. It also now has Alternating every 5 seconds: 100% increased Armour, 100% increased Evasion Rating, and +30-50 to Stun and Ailment Threshold. (lines 480-482)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "AUDIT66 A66-5 / A66-6. The Valour line is read by MECHC103's valour.VALOUR_GAIN; the alternating line is one line (PoB parses no 'Alternating every 5 seconds: ...' line: ModCache 6558-6561, so it applies nothing; valour.VALOUR_ALTERNATING makes it a row, the lower reading). Its 0.5 Stun and Ailment Threshold lines are kept (the note's '+30-50 to Stun and Ailment Threshold'), and its 0.5 '(30-50)% increased Armour and Evasion' is kept (the note doesn't name it: UNVERIFIED)."
+   ]
+  },
+  {
+   "name": "Immaculate Adherence",
+   "base": "Solar Amulet",
+   "type": "Amulet",
+   "key": "Immaculate Adherence, Solar Amulet",
+   "replaces": true,
+   "stale": [
+    "20% reduced maximum Divinity per Corrupted Item Equipped"
+   ],
+   "raw": "Immaculate Adherence\nSolar Amulet\nLeague: Runes of Aldur\nImplicits: 1\n+(10-15) to Spirit\n{unscalable}{tags:life,mana}100% of Damage is taken from Mana before Life\n{tags:defences}Cannot have Energy Shield\n{tags:defences}Convert 100% of maximum Energy Shield to maximum Divinity\n(0-100)% increased maximum Divinity\n20% reduced maximum Divinity per Corrupted Item Equipped\n{tags:life,mana}Skills Cost Divinity instead of Mana or Life\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 422 (Words 737 'Immaculate Adherence')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Immaculate Adherence\nSolar Amulet\nLeague: Runes of Aldur\nImplicits: 1\n+(10-15) to Spirit\n{unscalable}{tags:life,mana}100% of Damage is taken from Mana before Life\n{tags:defences}Cannot have Energy Shield\n{tags:defences}Convert 100% of maximum Energy Shield to maximum Divinity\n(0-100)% increased maximum Divinity\n50% reduced maximum Divinity per Corrupted Item Equipped\n{tags:life,mana}Skills Cost Divinity instead of Mana or Life\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 437: Divinity Regeneration rate is now 8% of Base Divinity (previously 25%), and now grants 50% reduced maximum Divinity per Corrupted Item Equipped (previously 20%).",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "AUDIT66 A66-1 / A66-5: read by recovery.py's per-Corrupted regex (MECHC103). The 8% regeneration is Divinity's rule, not this text (MECHC103's)."
+   ]
+  },
+  {
+   "name": "Zerphi's Serape",
+   "base": "Scalper's Jacket",
+   "type": "Body Armour",
+   "key": "Zerphi's Serape, Scalper's Jacket",
+   "replaces": true,
+   "stale": [
+    "(60-80)% increased Evasion and Energy Shield"
+   ],
+   "raw": "Rarity: UNIQUE\nZerphi's Serape\nScalper's Jacket\nEvasion: 314\nEnergy Shield: 104\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Scalper's Jacket\n{base:3}Runemastered Scalper's Jacket\n{base:2}Runeforged Scalper's Jacket\nQuality: 20\nLevelReq: 39\nImplicits: 0\n{range:0.5}(60-80)% increased Evasion and Energy Shield\n{range:0.5}+(40-60) to maximum Mana\n50% increased Attribute Requirements\n{range:0.5}(-30-30)% reduced Life Regeneration rate\n{range:0.5}(-30-30)% reduced Mana Regeneration Rate\nSoul Eater",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 282 (Words 1547 'Zerphi's Serape')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nZerphi's Serape\nScalper's Jacket\nEvasion: 314\nEnergy Shield: 104\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:1}Scalper's Jacket\n{base:3}Runemastered Scalper's Jacket\n{base:2}Runeforged Scalper's Jacket\nQuality: 20\nLevelReq: 39\nImplicits: 0\n{range:0.5}(210-270)% increased Evasion and Energy Shield\nLife Regeneration can Overflow maximum Life\n{range:0.5}+(40-60) to maximum Mana\n50% increased Attribute Requirements\n{range:0.5}(-50-0)% less Life Regeneration Rate\n{range:0.5}(-30-30)% reduced Mana Regeneration Rate\nLose 1% of Life per second while you have a Soul\n{range:0.5}(2-4)% increased Life Regeneration Rate per Soul\nSoul Eater",
+   "sources_1_0": [
+    "1.0.0 patch notes line 365: Now grants 210-270% Increased Evasion and Energy Shield, Life Regeneration can Overflow Maximum Life, and -50 to 0% less Life Regeneration Rate. It also now grants Lose 1% of Life per second while you have a Soul, 2-4% Increased Life Regeneration Rate per Soul, and Soul Eater. (lines 365-366)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "AUDIT66 A66-29. Its new base Torment Jacket, level 65 (line 364) is not changed here (FOR ITEMS1). The 0.5 Life Regeneration line is replaced by the 1.0 'less' line (the same stat family; the note lists the less line among its new lines): UNVERIFIED which 0.5 lines stay; Mana, Attribute Requirements and Mana Regeneration kept."
+   ]
+  },
+  {
+   "name": "Belly of the Beast",
+   "base": "Explorer Armour",
+   "type": "Body Armour",
+   "key": "Belly of the Beast, Explorer Armour",
+   "replaces": true,
+   "stale": [],
+   "raw": "Rarity: UNIQUE\nBelly of the Beast\nExplorer Armour\nArmour: 402\nEvasion: 356\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Explorer Armour\n{base:1}Explorer Armour\n{base:3}Runemastered Explorer Armour\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{range:0.5}(100-150)% increased Armour and Evasion\n{range:0.5}+(100-150) to maximum Life\n{range:0.5}+(100-150) to Stun Threshold\nLife Recovery from Flasks is instant\n{variant:2}{range:0.5}(25-30) to (35-40) Physical Thorns damage",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 30 (Words 259 'Belly of the Beast')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nBelly of the Beast\nExplorer Armour\nArmour: 402\nEvasion: 356\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Explorer Armour\n{base:1}Explorer Armour\n{base:3}Runemastered Explorer Armour\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{range:0.5}(100-150)% increased Armour and Evasion\n{range:0.5}+(100-150) to maximum Life\n{range:0.5}+(100-150) to Stun Threshold\nLife Recovery from Flasks is instant\nLife Recovered from Flasks can Overflow maximum Life\n{variant:2}{range:0.5}(25-30) to (35-40) Physical Thorns damage",
+   "sources_1_0": [
+    "1.0.0 patch notes line 509: Now also provides Life Recovered from Flasks can Overflow.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "AUDIT66 A66-29: read by recovery.py's 'life_flask' Overflow regex (^life (?:recovery|recovered) from flasks can overflow(?: maximum life)?$)."
+   ]
+  },
+  {
+   "name": "Keeper of the Arc",
+   "base": "Spiritbone Crown",
+   "type": "Helmet",
+   "key": "Keeper of the Arc, Spiritbone Crown",
+   "replaces": true,
+   "stale": [
+    "{variant:2,3}Take 40% less Damage from Hits"
+   ],
+   "raw": "Rarity: UNIQUE\nKeeper of the Arc\nSpiritbone Crown\nArmour: 599\nEnergy Shield: 173\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.4.0\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 3\n{base:1}Spiritbone Crown\n{base:2}Runeforged Spiritbone Crown\n{base:3}Runemastered Spiritbone Crown\nQuality: 20\nLevelReq: 62\nImplicits: 1\n{base:3}Every 5 seconds, gain a Verisium Infusion\n{variant:1}{range:0.5}(100-150)% increased Armour and Energy Shield\n{variant:2}{range:0.5}(150-250)% increased Armour and Energy Shield\n{variant:3}{range:0.5}(240-340)% increased Armour and Energy Shield\n{range:0.5}(15-25) Life Regeneration per second\n{range:0.5}(15-25)% increased Mana Regeneration Rate\n{variant:1}Alternating every 5 seconds:\n{variant:1}Take 30% less Damage from Hits\n{variant:1}Take 30% less Damage over time\n{variant:2,3}Alternating every 5 seconds:\n{variant:2,3}Take 40% less Damage from Hits\n{variant:2,3}Take 40% less Damage over time",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 241 (Words 1700 'Keeper of the Arc')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nKeeper of the Arc\nSpiritbone Crown\nArmour: 599\nEnergy Shield: 173\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.4.0\nVariant: Pre 0.5.0\nVariant: Current\nSelected Variant: 3\n{base:1}Spiritbone Crown\n{base:2}Runeforged Spiritbone Crown\n{base:3}Runemastered Spiritbone Crown\nQuality: 20\nLevelReq: 62\nImplicits: 1\n{base:3}Every 5 seconds, gain a Verisium Infusion\n{variant:1}{range:0.5}(100-150)% increased Armour and Energy Shield\n{variant:2}{range:0.5}(150-250)% increased Armour and Energy Shield\n{variant:3}{range:0.5}(240-340)% increased Armour and Energy Shield\n{range:0.5}(15-25) Life Regeneration per second\n{range:0.5}(15-25)% increased Mana Regeneration Rate\n{variant:1}Alternating every 5 seconds:\n{variant:1}Take 30% less Damage from Hits\n{variant:1}Take 30% less Damage over time\n{variant:2,3}Runic Influx: 40% less Damage taken from Hits, scaling down to 10% over 10 seconds, then back up to 40%\n{variant:2,3}Runic Influx: 10% less Damage taken from Damage over Time, scaling up to 40% over 10 seconds, then back down to 10%",
+   "sources_1_0": [
+    "1.0.0 patch notes line 439: No longer has Take 40% less Damage from Hits or Take 40% less Damage, alternating every 5 seconds. It now provides Runic Influx, which grants 40% less Damage taken from Hits, scaling down to 10% over 10 seconds, at which point it will then scale back up to 40%. It also grants 10% less Damage taken from Damage over Time, scaling up to 40% over 10 seconds, at which point it will then scale back down. (lines 439-440)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "FOR MECHCB1 (its 20:25 ask). PoB parses neither Runic Influx line (no ModCache key), so it applies nothing; MECHCB1's model reads them (the 10-40% cycle averages 25% each, its call)."
+   ]
+  },
+  {
+   "name": "Dustbloom",
+   "base": "Studded Vest",
+   "type": "Body Armour",
+   "key": "Dustbloom, Studded Vest",
+   "replaces": true,
+   "stale": [
+    "0.5% of maximum Life Regenerated per second per Fragile Regrowth"
+   ],
+   "raw": "Rarity: UNIQUE\nDustbloom\nStudded Vest\nEvasion: 524\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Studded Vest\n{base:1}Studded Vest\n{base:3}Runemastered Studded Vest\nQuality: 20\nLevelReq: 26\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion Rating\n{range:0.5}+(20-30)% to Cold Resistance\nMaximum 10 Fragile Regrowth\n0.5% of maximum Life Regenerated per second per Fragile Regrowth\n10% increased Mana Regeneration Rate per Fragile Regrowth\nLose all Fragile Regrowth when Hit\nGain 1 Fragile Regrowth each second",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 14 (Words 1517 'Dustbloom')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nDustbloom\nStudded Vest\nEvasion: 524\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\n{base:2}Runeforged Studded Vest\n{base:1}Studded Vest\n{base:3}Runemastered Studded Vest\nQuality: 20\nLevelReq: 26\nImplicits: 0\n{range:0.5}(100-150)% increased Evasion Rating\n{range:0.5}+(20-30)% to Cold Resistance\n{range:0.5}(10-50)% increased Recoup Speed\n{range:0.5}(10-50)% increased Life Regeneration rate\n{range:0.5}(10-50)% increased Mana Regeneration Rate\n{range:0.5}(10-50)% increased Flask Life Recovery rate\n{range:0.5}(10-50)% increased Flask Mana Recovery rate\n{range:0.5}(10-50)% increased Energy Shield Recharge Rate\nMaximum 10 Fragile Regrowth\nLose all Fragile Regrowth when Hit\nRecover 10% of maximum Life and Mana per Fragile Regrowth lost over 4 seconds\nGain 1 Fragile Regrowth each second",
+   "sources_1_0": [
+    "1.0.0 patch notes line 240: Now grants the Fragile Regrowth Buff, which builds up to 10 stacks. When Hit, lose all stacks of Fragile Regrowth to recover 10% of your maximum Life and Mana per stack over 4 seconds. Now grants 100-150% Increased Evasion Rating, 20-30% to Cold Resistance, 10-50% Increased Recoup Speed, and 10-50% Increased Life and Mana Regeneration Rate. Also now grants 10-50% Increased Flask Recovery Rate, and 10-50% Increased Energy Shield Recharge Rate. (lines 239-241)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "FOR MECHCB1 (its 20:25 ask). 'Life and Mana Regeneration Rate' and 'Flask Recovery Rate' are written as PoB's two lines each (one roll in the game: PROVISIONAL). The note gives no build-up rate: 'Gain 1 Fragile Regrowth each second' is kept from 0.5 (UNVERIFIED for 1.0), so conditions.fragile_regrowth still reads it (FRAGILE_GAIN / MAX / LOSE match). 'Recoup Speed' has no PoB parse (UNDER until a model)."
+   ]
+  },
+  {
+   "name": "The Infinite Pursuit",
+   "base": "Bronze Greaves",
+   "type": "Boots",
+   "key": "The Infinite Pursuit, Bronze Greaves",
+   "replaces": true,
+   "stale": [
+    "25% increased Movement Speed while affected by an Ailment"
+   ],
+   "raw": "Rarity: UNIQUE\nThe Infinite Pursuit\nBronze Greaves\nArmour: 200\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Bronze Greaves\n{base:1}Bronze Greaves\n{base:3}Runemastered Bronze Greaves\nQuality: 20\nLevelReq: 16\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n10% increased Movement Speed\n{range:0.5}(100-150)% increased Armour\n{range:0.5}+(80-100) to maximum Life\n{range:0.5}(80-100)% increased Chance to be afflicted by Ailments when Hit\n{variant:1}20% increased Movement Speed while affected by an Ailment\n{variant:2}25% increased Movement Speed while affected by an Ailment",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 101 (Words 843 'The Infinite Pursuit')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nThe Infinite Pursuit\nBronze Greaves\nArmour: 200\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Bronze Greaves\n{base:1}Bronze Greaves\n{base:3}Runemastered Bronze Greaves\nQuality: 20\nLevelReq: 16\nImplicits: 1\n{tags:speed}{base:3}5% increased Movement Speed\n15% increased Movement Speed\n{range:0.5}(10-20)% increased Hazard Critical Hit Chance\n50% increased Hazard Critical Hit Damage Bonus\n{range:0.5}(100-150)% increased Armour\n{range:0.5}+(80-100) to maximum Life",
+   "sources_1_0": [
+    "1.0.0 patch notes line 341: Now grant 10-20% increased Hazard Critical Hit Chance, 50% increased Hazard Critical Hit Damage Bonus and 15% Movement Speed (previously 10%). The Boots no longer grant increased chance to be afflicted by ailments when hit, or 25% increased Movement Speed while affected by an Ailment. (lines 341-342)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "FOR MECHCB1 (its 20:25 ask). The Bonespear Field skill (line 340) is not in this text (WAITS-1.0-DATA). The Hazard lines' wording is PROVISIONAL."
+   ]
+  },
+  {
+   "name": "Olroth's Resolve",
+   "base": "Ultimate Life Flask",
+   "type": "Flask",
+   "key": "Olroth's Resolve, Ultimate Life Flask",
+   "replaces": true,
+   "stale": [
+    "Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends"
+   ],
+   "raw": "Olroth's Resolve\nUltimate Life Flask\nSource: Drops from unique{Olroth, Origin of the Fall}\nVersion: Pre 0.4.0\nVersion: Pre 0.5.0\nVersion: Current\n{version:1,2}Instant Recovery\n(100-150)% increased Charges per use\n{version:3}Regenerate (2.5-5)% of maximum Runic Ward per second during Effect\n{version:3}Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends\n{version:1}Excess Life Recovery added as Guard for 10 seconds\n{version:2}Excess Life Recovery added as Guard for 20 seconds\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 242 (Words 1370 'Olroth's Resolve')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Olroth's Resolve\nUltimate Life Flask\nSource: Drops from unique{Olroth, Origin of the Fall}\nVersion: Pre 0.4.0\nVersion: Pre 0.5.0\nVersion: Current\n{version:1,2}Instant Recovery\n(100-150)% increased Charges per use\n{version:3}Lose 50% of Current Runic Ward when Effect ends to gain 200% of that amount as Guard for 10 seconds\n{version:1}Excess Life Recovery added as Guard for 10 seconds\n{version:2}Excess Life Recovery added as Guard for 20 seconds\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 468: No longer has Regenerate 2.5-5% of maximum Runic Ward per second during Effect, or Gain Guard equal to Current Runic Ward for 10 seconds when Effect ends. Now has Lose 50% of Current Runic Ward when effect ends to gain 200% of that amount as Guard for 10 seconds. (lines 468-469)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "AUDIT66 A66-17(d): read by recovery.WARD_END_GUARD_10 (MECHC103)."
+   ]
+  },
+  {
+   "name": "Briskwrap",
+   "base": "Rhoahide Coat",
+   "type": "Body Armour",
+   "key": "Briskwrap, Rhoahide Coat",
+   "replaces": true,
+   "stale": [
+    "(40-60)% increased Flask Life Recovery rate"
+   ],
+   "raw": "Rarity: UNIQUE\nBriskwrap\nRhoahide Coat\nEvasion: 363\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:3}Runemastered Rhoahide Coat\n{base:1}Rhoahide Coat\n{base:2}Runeforged Rhoahide Coat\nQuality: 20\nLevelReq: 22\nImplicits: 0\n{variant:2,3}{range:0.5}(60-100)% increased Evasion Rating\n{range:0.5}(40-60)% increased Flask Life Recovery rate\n{range:0.5}(40-60)% increased Flask Mana Recovery rate\n{range:0.5}+(20-30) to Dexterity\n{range:0.5}+(20-30)% to Cold Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (20-30)% of Evasion Rating",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 13 (Words 280 'Briskwrap')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nBriskwrap\nRhoahide Coat\nEvasion: 363\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 3\n{base:3}Runemastered Rhoahide Coat\n{base:1}Rhoahide Coat\n{base:2}Runeforged Rhoahide Coat\nQuality: 20\nLevelReq: 22\nImplicits: 0\n{variant:2,3}{range:0.5}(60-100)% increased Evasion Rating\n{range:0.5}+(20-30) to Dexterity\n{range:0.5}+(20-30)% to Cold Resistance\n{variant:3}{range:0.5}Gain Deflection Rating equal to (20-30)% of Evasion Rating\nEvery 3 seconds, Consume a Corpse in your Presence\n{range:0.5}Gain +(1-3) Life Flask Charges when you Consume a Corpse\n{range:0.5}Gain +(1-3) Mana Flask Charges when you Consume a Corpse\n25% chance to gain a Frenzy Charge when you Consume a Corpse",
+   "sources_1_0": [
+    "1.0.0 patch notes line 228: It now grants 60-100% Increased Evasion Rating, +20-30 to Dexterity, +20-30% to Cold Resistance, and Gain Deflection Rating equal to 20-30% of Evasion Rating. In addition, it now has Every 3 seconds, Consume a Corpse in your Presence, Gain +1-3 Life Flask Charges when you Consume a Corpse, Gain +1-3 Mana Flask Charges when you Consume a Corpse, and 25% Chance to gain a Frenzy Charge when you Consume a Corpse. Existing Items are not affected. (lines 227-228)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "AUDIT66 A66-17(d): read by flasks.BRISK_TICK / BRISK_CHARGES (MECHC103). The two 0.5 Flask Recovery lines are dropped (the note's 'now grants' list leaves them out: UNVERIFIED)."
+   ]
+  },
+  {
+   "name": "Splinter of Lorrata",
+   "base": "Hardwood Spear",
+   "type": "Spear",
+   "key": "Splinter of Lorrata, Hardwood Spear",
+   "replaces": true,
+   "stale": [
+    "Any number of Poisons from this Weapon can affect a target at the same time"
+   ],
+   "raw": "Rarity: UNIQUE\nSplinter of Lorrata\nHardwood Spear\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Hardwood Spear\n{base:1}Hardwood Spear\nQuality: 20\nLevelReq: 0\nImplicits: 1\n{base:1,2}Grants Skill: Spear Throw\n{range:0.5}Adds (2-3) to (6-8) Physical Damage\n{variant:2}Deal no Elemental Damage\n20% increased Melee Strike Range with this weapon\nAny number of Poisons from this Weapon can affect a target at the same time\nAlways Poison on Hit with this weapon",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 336 (Words 1498 'Splinter of Loratta')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nSplinter of Lorrata\nHardwood Spear\nLeague: Dawn of the Hunt\nBase Variant: Regular Base\nBase Variant: Runeforged\nSelected Base Variant: 1\nVariant: Pre 0.3.0\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Hardwood Spear\n{base:1}Hardwood Spear\nQuality: 20\nLevelReq: 0\nImplicits: 1\n{base:1,2}Grants Skill: Spear Throw\n{range:0.5}Adds (2-3) to (6-8) Physical Damage\n{variant:2}Deal no Elemental Damage\n20% increased Melee Strike Range with this weapon\nPoison you inflict is Necrotic\nAlways Poison on Hit with this weapon",
+   "sources_1_0": [
+    "1.0.0 patch notes line 538: The Splinter of Lorrata Unique Spear now causes Poison you inflict to be Necrotic, instead of allowing Poison to stack infinitely.",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "RESEARCH101 R101-2: 'Poison you inflict' = all the wielder's Poisons, not only this weapon's (MEDIUM). The model is MECH146's; the line's wording is PROVISIONAL."
+   ]
+  },
+  {
+   "name": "Byrnabas",
+   "base": "Wide Belt",
+   "type": "Belt",
+   "key": "Byrnabas, Wide Belt",
+   "replaces": true,
+   "stale": [],
+   "raw": "Byrnabas\nWide Belt\nVariant: Pre 0.1.1\nVariant: Current\nImplicits: 2\nHas (1-3) Charm Slot\n(20-30)% increased Flask Charges gained\n+(40-60) to maximum Mana\n{variant:1}+(20-30)% to Lightning Resistance\n{variant:2}+(30-40)% to Lightning Resistance\n(7-12) Life Regeneration per second\nCannot be Shocked\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 184 (Words 1587 'Brynabas')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Byrnabas\nWide Belt\nVariant: Pre 0.1.1\nVariant: Current\nImplicits: 2\nHas (1-3) Charm Slot\n(20-30)% increased Flask Charges gained\n+(40-60) to maximum Mana\n{variant:1}+(20-30)% to Lightning Resistance\n{variant:2}+(30-40)% to Lightning Resistance\n+1 to Limit of Storm Skills\n(7-12) Life Regeneration per second\nCannot be Shocked\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 230: Now grants the Storm Caster Skill, which creates a Lightning Tornado or Cold Tornado periodically sweeping through enemies. Now has Cold and Lightning variants, and grants +1 to Limit of Storm Skills. The Cold variant grants 30-40% to Cold Resistance, while the Lightning variant grants 30-40% to Lightning Resistance. (lines 230-232)",
+    "PROVISIONAL (8 Dec 2026, COV75): the 1.0 text is PoB's 0.5 text with only the lines the note names changed (its other lines as in 0.5); the new lines' wording is the note's, in PoB's form where PoB has one; replace from the 11 Dec game files.",
+    "RESEARCH101 R101-22. Only the Lightning variant (PoB's Current) is written; the Cold variant (+30-40% Cold Resistance) is a second base version not offered here (WAITS-1.0-DATA). The Storm Caster skill isn't in this text (no 1.0 skill data; 'periodically' gives no rate: no flat rate, its model is MECHBC1's). '+1 to Limit of Storm Skills' has no PoB parse and no model (ledger uniques-cov75-byrnabas-storm-limit)."
+   ]
+  },
+  {
+   "name": "The Adorned",
+   "base": "Diamond",
+   "type": "Jewel",
+   "key": "The Adorned, Diamond",
+   "replaces": true,
+   "stale": [
+    "(0-150)% increased Effect of Jewel Socket Passive Skills"
+   ],
+   "raw": "The Adorned\nDiamond\nSource: Drops from unique{Trialmaster} in normal{The Trial of Chaos}\nVariant: Pre 0.4.0\nVariant: Current\nLimited to: 1\n{variant:1}(0-100)% increased Effect of Jewel Socket Passive Skills\n{variant:1}containing Corrupted Magic Jewels\n{variant:2}(0-150)% increased Effect of Jewel Socket Passive Skills\n{variant:2}containing Corrupted Magic Jewels\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 266 (Words 1693 'The Adorned')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "The Adorned\nDiamond\nSource: Drops from unique{Trialmaster} in normal{The Trial of Chaos}\nVariant: Pre 0.4.0\nVariant: Current\nLimited to: 1\n{variant:1}(0-100)% increased Effect of Jewel Socket Passive Skills\n{variant:1}containing Corrupted Magic Jewels\n{variant:2}(13-127)% increased Effect of Jewel Socket Passive Skills\n{variant:2}containing Corrupted Magic Jewels\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 503: 'Now has 13-127% Increased Effect of Jewel Socket Passive Skills Containing Corrupted Magic Jewels (previously 0-150%).' Line 504 (the Corrupted Rare Jewels version, 3-29%, previously 0-75%) is its Cultivated outcome's roll (builder/search/cultivated.py's table), not this text: FOR the cultivated table's owner.",
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the roll changed; TREE1's e2edb7c4 caps the offer at 127% (same line); replace from the 11 Dec game files."
+   ]
+  },
+  {
+   "name": "Legionstride",
+   "base": "Rough Greaves",
+   "type": "Boots",
+   "key": "Legionstride, Rough Greaves",
+   "replaces": true,
+   "stale": [],
+   "raw": "Rarity: UNIQUE\nLegionstride\nRough Greaves\nArmour: 98\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Rough Greaves\n{base:3}Runemastered Rough Greaves\n{base:2}Runeforged Rough Greaves\nQuality: 20\nLevelReq: 0\nImplicits: 1\n{tags:speed}{base:3}10% increased Movement Speed\n{variant:2}{range:0.5}+(50-70) to Armour\n{variant:1}{range:0.5}(50-80)% increased Armour\n{variant:1}{range:0.5}+(30-50) to Stun Threshold\n{variant:2}{range:0.5}+(50-70) to Stun Threshold\n+10% to Block chance\n-10 Physical damage taken from Projectile Attacks",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 99 (Words 1534 'Legionstride')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nLegionstride\nRough Greaves\nArmour: 98\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:1}Rough Greaves\n{base:3}Runemastered Rough Greaves\n{base:2}Runeforged Rough Greaves\nQuality: 20\nLevelReq: 0\nImplicits: 1\n{tags:speed}{base:3}10% increased Movement Speed\n{variant:2}{range:0.5}+(50-70) to Armour\n{variant:1}{range:0.5}(50-80)% increased Armour\n{variant:1}{range:0.5}+(30-50) to Stun Threshold\n{variant:2}{range:0.5}+(50-70) to Stun Threshold\n+10% to Block chance\n20% increased Movement Speed while Sprinting\n100% increased Block chance while Sprinting\n-10 Physical damage taken from Projectile Attacks",
+   "sources_1_0": [
+    "1.0.0 patch notes line 445: Now grants 20% increased Movement Speed while Sprinting, and 100% increased Block chance while Sprinting. Existing items are not affected by these changes.",
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the lines the note names changed; the new lines' wording is the note's; replace from the 11 Dec game files.",
+    "The note doesn't say a 0.5 line goes: all kept (UNVERIFIED)."
+   ]
+  },
+  {
+   "name": "Redflare Conduit",
+   "base": "Anchorite Garb",
+   "type": "Body Armour",
+   "key": "Redflare Conduit, Anchorite Garb",
+   "replaces": true,
+   "stale": [],
+   "raw": "Rarity: UNIQUE\nRedflare Conduit\nAnchorite Garb\nEvasion: 158\nEnergy Shield: 55\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Anchorite Garb\n{base:3}Runemastered Anchorite Garb\n{base:1}Anchorite Garb\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{range:0.5}+(50-70) to maximum Mana\n{variant:1}{range:0.5}+(20-30)% to Lightning Resistance\n{variant:2}{range:0.5}+(20-30)% to Lightning Resistance\n20% chance to gain a Power Charge on Hit\nLose all Power Charges on reaching maximum Power Charges\nShocks you when you reach maximum Power Charges",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 41 (Words 1614 'Redflare Conduit')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "Rarity: UNIQUE\nRedflare Conduit\nAnchorite Garb\nEvasion: 158\nEnergy Shield: 55\nBase Variant: Regular Base\nBase Variant: Runeforged\nBase Variant: Runemastered\nSelected Base Variant: 1\nVariant: Pre 0.1.1\nVariant: Current\nSelected Variant: 2\n{base:2}Runeforged Anchorite Garb\n{base:3}Runemastered Anchorite Garb\n{base:1}Anchorite Garb\nQuality: 20\nLevelReq: 33\nImplicits: 0\n{range:0.5}(80-100)% increased Evasion and Energy Shield\n+3 to Maximum Power Charges\n{range:0.5}+(50-70) to maximum Mana\n{variant:1}{range:0.5}+(20-30)% to Lightning Resistance\n{variant:2}{range:0.5}+(20-30)% to Lightning Resistance\n20% chance to gain a Power Charge on Hit\nLose all Power Charges on reaching maximum Power Charges\nShocks you when you reach maximum Power Charges",
+   "sources_1_0": [
+    "1.0.0 patch notes line 475: Now grants 80-100% increased Evasion and Energy Shield, and +3 Maximum Power Charges. Existing items are not affected by these changes.",
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the lines the note names changed; the new lines' wording is the note's; replace from the 11 Dec game files.",
+    "Line 476 (the Vaal Cultivation Orb's pool) is ITEMS1's. The note doesn't say a 0.5 line goes: all kept (UNVERIFIED)."
+   ]
+  },
+  {
+   "name": "The Unborn Lich",
+   "base": "Ravenous Staff",
+   "type": "Staff",
+   "key": "The Unborn Lich, Ravenous Staff",
+   "replaces": true,
+   "stale": [
+    "{variant:10}{desecrated}(20-30)% chance to inflict Bleeding on Hit"
+   ],
+   "raw": "The Unborn Lich\nRavenous Staff\nLeague: Rise of the Abyssal\nHas Alt Variant: true\nHas Alt Variant Two: true\nHas Alt Variant Three: true\nCrafted: true\nSelected Variant: 7\nSelected Alt Variant: 8\nSelected Alt Variant Two: 9\nSelected Alt Variant Three: 10\nVariant: His Dark Horizon\nVariant: His Foul Emergence\nVariant: His Grave Command\nVariant: His Scattering Calamity\nVariant: His Vile Intrusion\nVariant: His Winnowing Flame\nVariant: Elemental Damage and Ailment Duration\nVariant: Spirit and Spirit Reservation Efficiency\nVariant: Chaos Damage and Curse\nVariant: Spell Physical Damage and Bleed Chance\nVariant: Chaos Damage and Explode\nVariant: Unholy Might\nImplicits: 7\nGrants Skill: Level (1-20) Feast of Flesh\n{variant:1}Grants Skill: Level (1-20) His Dark Horizon\n{variant:2}Grants Skill: Level (1-20) His Foul Emergence\n{variant:3}Grants Skill: Level (1-20) His Grave Command\n{variant:4}Grants Skill: Level (1-20) His Scattering Calamity\n{variant:5}Grants Skill: Level (1-20) His Vile Intrusion\n{variant:6}Grants Skill: Level (1-20) His Winnowing Flame\n(60-80)% increased Desecrated Modifier magnitudes\n{variant:9}{desecrated}(100-160)% increased Chaos Damage\n{variant:11}{desecrated}(100-160)% increased Chaos Damage\n{variant:10}{desecrated}(100-160)% increased Spell Physical Damage\n{variant:8}{desecrated}+(40-60) to Spirit\n{variant:7}{desecrated}(10-20)% increased Duration of Elemental Ailments on Enemies\n{variant:7}{desecrated}(100-160)% increased Elemental Damage\n{variant:11}{desecrated}Enemies you kill have a (5-10)% chance to explode, dealing a quarter of their maximum Life as Chaos damage\n{variant:9}{desecrated}Enemies you Curse have -(8-5)% to Chaos Resistance\n{variant:10}{desecrated}(20-30)% chance to inflict Bleeding on Hit\n{variant:8}{desecrated}(6-10)% increased Spirit Reservation Efficiency\n{variant:12}{desecrated}(28-56)% increased Magnitude of Unholy Might buffs you grant\n{variant:12}{desecrated}You have Unholy Might\n",
+   "sources": [
+    "game files build 26650308: UniqueStashLayout 386 (Words 1357 'The Unborn Lich')",
+    "PoB's export (data/pob-bb52d6b368/uniques.json): 'raw' here is PoB's own 0.5 text, unchanged (the 0.5 rules keep it)"
+   ],
+   "raw_1_0": "The Unborn Lich\nRavenous Staff\nLeague: Rise of the Abyssal\nHas Alt Variant: true\nHas Alt Variant Two: true\nHas Alt Variant Three: true\nCrafted: true\nSelected Variant: 7\nSelected Alt Variant: 8\nSelected Alt Variant Two: 9\nSelected Alt Variant Three: 10\nVariant: His Dark Horizon\nVariant: His Foul Emergence\nVariant: His Grave Command\nVariant: His Scattering Calamity\nVariant: His Vile Intrusion\nVariant: His Winnowing Flame\nVariant: Elemental Damage and Ailment Duration\nVariant: Spirit and Spirit Reservation Efficiency\nVariant: Chaos Damage and Curse\nVariant: Spell Physical Damage and Bleed Chance\nVariant: Chaos Damage and Explode\nVariant: Unholy Might\nImplicits: 7\nGrants Skill: Level (1-20) Feast of Flesh\n{variant:1}Grants Skill: Level (1-20) His Dark Horizon\n{variant:2}Grants Skill: Level (1-20) His Foul Emergence\n{variant:3}Grants Skill: Level (1-20) His Grave Command\n{variant:4}Grants Skill: Level (1-20) His Scattering Calamity\n{variant:5}Grants Skill: Level (1-20) His Vile Intrusion\n{variant:6}Grants Skill: Level (1-20) His Winnowing Flame\n(60-80)% increased Desecrated Modifier magnitudes\n{variant:9}{desecrated}(100-160)% increased Chaos Damage\n{variant:11}{desecrated}(100-160)% increased Chaos Damage\n{variant:10}{desecrated}(100-160)% increased Spell Physical Damage\n{variant:8}{desecrated}+(40-60) to Spirit\n{variant:7}{desecrated}(10-20)% increased Duration of Elemental Ailments on Enemies\n{variant:7}{desecrated}(100-160)% increased Elemental Damage\n{variant:11}{desecrated}Enemies you kill have a (5-10)% chance to explode, dealing a quarter of their maximum Life as Chaos damage\n{variant:9}{desecrated}Enemies you Curse have -(8-5)% to Chaos Resistance\n{variant:10}{desecrated}(40-50)% increased Pin Buildup\n{variant:8}{desecrated}(6-10)% increased Spirit Reservation Efficiency\n{variant:12}{desecrated}(28-56)% increased Magnitude of Unholy Might buffs you grant\n{variant:12}{desecrated}You have Unholy Might\n",
+   "sources_1_0": [
+    "1.0.0 patch notes line 523: The Prefix Desecrated Modifier no longer grants 20-30% chance to inflict Bleeding on Hit now, instead now providing 40-50% increased Pin Buildup.",
+    "PROVISIONAL (8 Dec 2026, COV75): PoB's 0.5 text with only the lines the note names changed; the new lines' wording is the note's; replace from the 11 Dec game files.",
+    "Line 524 (His Foul Emergence's cast time) is its granted skill's data (MECH-B's), not this text."
    ]
   }
  ]

@@ -25,3 +25,38 @@
   sources: ["scratch/manager/research/patchnotes/1.0.0.md lines 286-288", "builder/search/models.py (NEBULOCH_CHAOS_10)",
             "https://poe2db.tw/us/Nebuloch (fetched 8 Dec 2026: 0.5 card + the 1.0 note)"]
   status: proposed
+
+# Byrnabas, 1.0 (RESEARCH101 R101-22; 1.0.0 lines 229-232): reworked: a Storm Caster skill (a Lightning or Cold tornado
+# "periodically": no rate given), Cold and Lightning variants, "+1 to Limit of Storm Skills".
+- id: uniques-cov75-byrnabas-storm-limit
+  title: 'Byrnabas (1.0), "+1 to Limit of Storm Skills" (no PoB parse, no model yet)'
+  kind: pob_gap
+  match: '^\+(\d+) to Limit of Storm Skills$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0.0 line 231: "Now has Cold and Lightning variants, and grants +1 to Limit of Storm Skills." The wording is
+    PROVISIONAL (the note's). PoB 0.5 has no Storm skill limit line (checked: ModCache has no "Limit of Storm" key;
+    ModParser no rule), so it applies nothing. A higher limit raises how many of a Storm skill's storms stand at once:
+    a model for the build's own Storm skills (their limit, duration and use rate), MECH-B's; the Storm Caster skill
+    itself (no 1.0 skill data, "periodically" with no rate) is MECHBC1's, 0 with a labelled row until the 11 Dec data
+    (no flat rate). builder/data/tool_uniques.json's Byrnabas 1.0 text carries the line under rules10.
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md lines 229-232", "RESEARCH101 R101-22"]
+  status: proposed
+
+# Splinter of Lorrata, 1.0 (RESEARCH101 R101-2; 1.0.0 line 538): Poison you inflict is Necrotic (in place of any number of
+# this weapon's Poisons stacking).
+- id: uniques-cov75-lorrata-necrotic-poison
+  title: 'Splinter of Lorrata (1.0), "Poison you inflict is Necrotic" (no PoB parse; the model is MECH146''s)'
+  kind: pob_gap
+  match: '^Poisons? you inflict (?:is|are) Necrotic$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0.0 line 538: "The Splinter of Lorrata Unique Spear now causes Poison you inflict to be Necrotic, instead of allowing
+    Poison to stack infinitely." RESEARCH101 R101-2: "Poison you inflict" is every Poison the wielder inflicts, not only
+    this weapon's (MEDIUM). The wording is PROVISIONAL. PoB 0.5 has no Necrotic Poison (checked: ModParser has no "necrotic"
+    rule; ModCache's only "Necrotic" key is the anoint "Allocates Necrotic Touch", ModCache 6211), so it applies nothing; the Necrotic model is MECH146's (FOR MECH146 in COV75's report).
+    builder/data/tool_uniques.json's 1.0 text carries the line under rules10.
+  sources: ["scratch/manager/research/patchnotes/1.0.0.md line 538", "RESEARCH101 R101-2"]
+  status: proposed

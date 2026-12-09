@@ -19,7 +19,9 @@
     path PoB's own Magic version takes (corruptedMagicJewelIncEffect, CalcSetup 1273-1274). Nothing to add. Probe
     POE2T2564 (The Adorned in a jewel socket, bridge itemMods): the range form and a 38% roll each come back as one
     joined line ("... Passive Skills" + "containing Corrupted Rare Jewels"), 1 modifier, supported, as PoB's own Magic
-    pair does.
+    pair does. (COV75, R10: 1.0 rolls the Magic version 13-127% (1.0.0 line 503, previously 0-150%) and the Rare one
+    3-29% (line 504, previously 0-75%); the match takes any roll, and builder/data/tool_uniques.json's 1.0 text for The
+    Adorned carries (13-127)% under rules10.)
   sources: ["vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:1240-1251", "vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua:4007",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcSetup.lua:1272-1278", "scratch/cov34/probe2564.log"]
   test_in_game: "Cultivate The Adorned to the Corrupted Rare Jewels outcome, socket corrupted rare jewels: their passive effects rise by the rolled %."

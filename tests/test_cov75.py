@@ -106,9 +106,6 @@ CUTS_1_0 = {  # name: (a 0.5 line gone at 1.0, a 1.0 line in its place or None)
     "Tangletongue": ("+(5-8)% to Critical Hit Chance", "+(4-6)% to Critical Hit Chance"),
     "The Ordained": ("(150-250)% increased Physical Damage", "(100-150)% increased Physical Damage"),
     "Rathpith Globe": ("{variant:2}Non-Channelling Spells have 3% increased", "{variant:2}Non-Channelling Spells have 1% increased"),
-    "Nightscale": ("Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently", "(30-40)% increased Critical Hit Chance"),
-    "Powertread": ("12% increased Critical Damage Bonus per Power Charge", None),
-    "Idle Hands": ("25% increased Attack Speed while on Full Mana", "12% increased Skill Speed while on Full Mana"),
     "Carnage Heart": ("(25-50)% increased Damage while Leeching", "50% increased Damage while Leeching"),
 }
 
@@ -214,6 +211,100 @@ def test_surefooted_sigil_has_two_10_15_dexterity_lines_at_1_0(monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     raw10 = {r["name"]: r for r in tool_uniques_for_rules()}["Surefooted Sigil"]["raw"]
     assert raw10.count("+(10-15) to Dexterity") == 2  # (the implicit and the 1.0 line, 1.0.0 line 326)
+
+
+# --- Row 122 batch D: the uniques AUDIT66 / MECHCB1 / RESEARCH101 name, read by the lanes' 1.0 models --------------------
+def _resolved(raw: str) -> list[str]:
+    """The lines a model reads: tags off, each "(a-b)" roll at its low end."""
+    import re
+    out = []
+    for line in raw.splitlines():
+        text = re.sub(r"^(?:\{[^}]*\})*", "", line)
+        out.append(re.sub(r"\((-?\d+(?:\.\d+)?)--?\d+(?:\.\d+)?\)", r"\1", text))
+    return out
+
+
+def _raws(monkeypatch, rules: str | None) -> dict[str, str]:
+    if rules is None:
+        monkeypatch.delenv("POE2_RULES", raising=False)
+    else:
+        monkeypatch.setenv("POE2_RULES", rules)
+    return {r["name"]: r["raw"] for r in tool_uniques_for_rules()}
+
+
+# Each reader's regex, copied from the lane that owns it (their branch, 8 Dec), so a wording drift shows here.
+READERS_D = {
+    "The Knight-errant": [r"\b(\d+(?:\.\d+)?) Valour (?:for every|per|each) (?:(\d+(?:\.\d+)?) )?met(?:re|er)s? travell?ed",  # mech3-rb valour.VALOUR_GAIN
+                          r"\bAlternating every (\d+(?:\.\d+)?) seconds?\b"],  # valour.VALOUR_ALTERNATING
+    "Immaculate Adherence": [r"^50% reduced maximum Divinity per Corrupted Item Equipped$"],
+    "Zerphi's Serape": [r"^life (?:regeneration|recovery from regeneration) (?:can )?overflows? maximum life$"],  # recovery OVERFLOW_LINES
+    "Belly of the Beast": [r"^life (?:recovery|recovered) from flasks can overflow(?: maximum life)?$"],  # recovery OVERFLOW_LINES
+    "Olroth's Resolve": [r"^Lose (\d+(?:\.\d+)?)% of (?:your )?Current Runic Ward when (?:its |the )?Effect ends to "
+                         r"gain (\d+(?:\.\d+)?)% of that amount as Guard for (\d+(?:\.\d+)?) seconds$"],  # mech3-rb WARD_END_GUARD_10
+    "Briskwrap": [r"^Every (\d+(?:\.\d+)?) seconds?,? Consume a Corpse in your Presence$",  # mech3-rb flasks.BRISK_TICK
+                  r"^Gain \+?(\d+(?:\.\d+)?) (Life|Mana) Flask Charges? when you Consume a Corpse$"],  # flasks.BRISK_CHARGES
+    "Bristleboar": [r"^Rage grants (\d+(?:\.\d+)?) Life Regenerat(?:ed|ion) per second$"],  # mech3-rb recovery.RAGE_LIFE_REGEN
+    "Corona of the Red Sun": [r"^Leech ([\d.]+)% of (\w+) Attack Damage as Life against (\w+) Enemies$",  # mech3-rb bridge parseMod
+                              r"^Life Leech recovers based on your Fire damage as well as Physical damage$"],
+    "Dustbloom": [r"^Gain (\d+) Fragile Regrowth each second$", r"^Maximum (\d+) Fragile Regrowth$",  # conditions.FRAGILE_*
+                  r"^Lose all Fragile Regrowth when Hit$",
+                  r"^Recover 10% of maximum Life and Mana per Fragile Regrowth lost over 4 seconds$"],  # (1.0 only)
+    "Keeper of the Arc": [r"^Runic Influx: "],
+    "The Infinite Pursuit": [r"^15% increased Movement Speed$", r"Hazard Critical Hit Chance$"],
+    "Splinter of Lorrata": [r"^Poison you inflict is Necrotic$"],
+    "Byrnabas": [r"^\+1 to Limit of Storm Skills$"],
+    "Gloomform": [r"^Enemies in your Presence are Blinded$"],
+}
+GONE_D = {  # a 0.5 line gone from the 1.0 text
+    "The Knight-errant": "Iron Reflexes", "Immaculate Adherence": "20% reduced maximum Divinity",
+    "Keeper of the Arc": "Take 40% less Damage from Hits", "Dustbloom": "per second per Fragile Regrowth",
+    "The Infinite Pursuit": "while affected by an Ailment", "Olroth's Resolve": "Gain Guard equal to Current Runic Ward",
+    "Briskwrap": "increased Flask Life Recovery rate", "Splinter of Lorrata": "Any number of Poisons",
+    "Corona of the Red Sun": "Accuracy Rating", "Zerphi's Serape": "reduced Life Regeneration rate",
+}
+
+
+@pytest.mark.parametrize("name", sorted(READERS_D))
+def test_the_1_0_text_carries_the_line_each_model_reads(name, monkeypatch):
+    import re
+    lines10 = _resolved(_raws(monkeypatch, None)[name])
+    for pattern in READERS_D[name]:
+        assert any(re.search(pattern, line, re.I) for line in lines10), (name, pattern)
+    if name in GONE_D:
+        assert not any(GONE_D[name] in line for line in lines10), name
+    lines05 = _resolved(_raws(monkeypatch, "0.5")[name])
+    assert not all(any(re.search(p, line, re.I) for line in lines05) for p in READERS_D[name]), name
+    if name in GONE_D:
+        assert any(GONE_D[name] in line for line in lines05), name
+
+
+def test_radiant_grief_has_no_implicit_at_1_0(monkeypatch):
+    assert "Implicits: 0" in _raws(monkeypatch, None)["Radiant Grief"]
+    assert "Implicits: 1" in _raws(monkeypatch, "0.5")["Radiant Grief"]
+
+
+def test_the_search_offers_the_1_0_text_under_rules10(monkeypatch):
+    """(AUDIT66 A66-5) The gear search's unique options (Context.unique_option, the same data.uniques the gear step lists)
+    carry the overlay's 1.0 text under rules10, and PoB's 0.5 text under POE2_RULES=0.5."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    def option_raw(name: str) -> str:
+        try:
+            ctx = Context(make_payload(BuildRequest(main_skill="Spark")))
+        except FileNotFoundError:
+            pytest.skip("no game-data dump")
+        option = ctx.unique_option(name)
+        assert option is not None, name
+        return option.raw
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    knight, adherence = option_raw("The Knight-errant"), option_raw("Immaculate Adherence")
+    assert "Valour for every metre travelled" in knight and "Iron Reflexes" not in knight
+    assert "50% reduced maximum Divinity per Corrupted Item Equipped" in adherence
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "Iron Reflexes" in option_raw("The Knight-errant")
+    assert "20% reduced maximum Divinity per Corrupted Item Equipped" in option_raw("Immaculate Adherence")
 
 
 # --- New 1.0 uniques with a poe2db 1.0 card (1.0.0 lines 142-188) ------------------------------------------------------
@@ -330,6 +421,69 @@ def test_the_bridge_marks_the_fox_idols_own_line_under_1_0_only():
 
     lua = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
     body = lua.split("function bridge.installFoxIdolOwnBonded()", 1)[1].split("\nend", 1)[0]
-    assert 'os.getenv("POE2_RULES") ~= "0.5"' in body and "not canUseBonded" in body
+    assert "bridge.cov75Rules10()" in body and "not canUseBonded" in body and "os.getenv" not in body
+    rules = lua.split("function bridge.cov75Rules10()", 1)[1].split(chr(10) + "end", 1)[0]  # (AUDIT67 A67-30: ITEMS1's flag first)
+    assert 'rawget(_G, "BRIDGE_RULES10")' in rules and 'os.getenv("POE2_RULES") ~= "0.5"' in rules
     assert '"Fox Idol"' in body and '"to quality of all skills"' in body and 'augmentType = "IdolFoxOwn"' in body
     assert "bridge.installFoxIdolOwnBonded()  -- (COV75" in lua
+
+
+# --- AUDIT67 A67-17: the Fox Idol's own line under Wisdom of the Maji, a row -------------------------------------------
+FOX_WISDOM_BODY = chr(10).join(["Austere Garb", "Sockets: S S", "Rune: Fox Idol", "Rune: Rabbit Idol"])
+
+
+def test_fox_idol_under_wisdom_gets_a_row_at_1_0_only(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rows = models.fox_idol_wisdom_row(FOX_WISDOM_BODY, {"Wisdom of the Maji", "Life"})
+    assert len(rows) == 1 and "row" in rows[0]["label"] and "-5% Quality of all Skills" in rows[0]["value"]
+    assert models.fox_idol_wisdom_row(FOX_WISDOM_BODY, {"Life"}) == []  # (no Wisdom: the headline already has it off)
+    assert models.fox_idol_wisdom_row("Austere Garb Rune: Rabbit Idol", {"Wisdom of the Maji"}) == []
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.fox_idol_wisdom_row(FOX_WISDOM_BODY, {"Wisdom of the Maji"}) == []
+
+
+# --- Coverage under the rules in force: GEM77's 1.0 gone gems, Blueflame's mod obtainable at 1.0 -----------------------
+def test_coverage_reads_gem77s_1_0_gone_gems_under_rules10(monkeypatch):
+    from builder.ledger import coverage
+    from builder.search import context
+
+    monkeypatch.setattr(context, "GONE_GEMS_10", {"Syzygy": "can no longer be obtained in 1.0 (line 1357)",
+                                                  "Volatility": "deleted at login in 1.0 (lines 1371 and 555)"},
+                        raising=False)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    gone = coverage.gone_gems()
+    assert "Syzygy" in gone and "Volatility" in gone
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    gone = coverage.gone_gems()
+    assert "Syzygy" not in gone and "Volatility" not in gone
+
+
+def test_blueflames_mod_is_obtainable_at_1_0_only(monkeypatch):
+    from builder.ledger import coverage
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert "ColdDamageIgnitesUnique__1" not in coverage.not_obtainable()
+    assert "UniqueReflectCurses1" in coverage.not_obtainable()
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "ColdDamageIgnitesUnique__1" in coverage.not_obtainable()
+
+
+# --- AUDIT67 A67-26: Idle Hands, Nightscale and Powertread are ITEMS1's rows (265, 291, 308) ----------------------------
+def test_items1s_three_uniques_have_no_overlay_here():
+    names = {r["name"] for r in tool_uniques()}
+    assert not names & {"Idle Hands", "Nightscale", "Powertread"}
+
+
+def test_the_adorned_rolls_13_127_at_1_0(monkeypatch):
+    assert "(13-127)% increased Effect of Jewel Socket Passive Skills" in _raws(monkeypatch, None)["The Adorned"]
+    assert "(0-150)% increased Effect" in _raws(monkeypatch, "0.5")["The Adorned"]
+
+
+def test_batch_e_rebalances_carry_their_1_0_lines(monkeypatch):
+    raws = _raws(monkeypatch, None)
+    assert "100% increased Block chance while Sprinting" in raws["Legionstride"]
+    assert "+3 to Maximum Power Charges" in raws["Redflare Conduit"]
+    assert "(40-50)% increased Pin Buildup" in raws["The Unborn Lich"]
+    assert "chance to inflict Bleeding on Hit" not in raws["The Unborn Lich"]
+    old = _raws(monkeypatch, "0.5")
+    assert "while Sprinting" not in old["Legionstride"] and "chance to inflict Bleeding on Hit" in old["The Unborn Lich"]

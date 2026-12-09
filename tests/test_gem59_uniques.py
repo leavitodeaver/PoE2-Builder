@@ -12,8 +12,8 @@ from builder.data import DATA_ROOT, GameData, tool_uniques, tool_uniques_for_rul
 
 REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr",
             "Empire's Grasp", "Gloomform",  # (COV75: 1.0 texts, raw_1_0)
-            "Rondel of Fragility", "Seed of Cataclysm", "Tangletongue", "The Ordained", "Rathpith Globe", "Nightscale",
-            "Powertread", "Idle Hands", "Carnage Heart",  # (COV75 row 122: 1.0 cuts to damage lines)
+            "Rondel of Fragility", "Seed of Cataclysm", "Tangletongue", "The Ordained", "Rathpith Globe",
+            "Carnage Heart",  # (COV75 row 122: 1.0 cuts to damage lines; Idle Hands, Nightscale, Powertread: ITEMS1's)
             "Candlemaker", "Tidebreaker", "Edyrn's Tusks", "Guiding Palm of the Eye", "Guiding Palm of the Heart",
             "Guiding Palm of the Mind", "Sacred Flame", "Palm of the Dreamer", "Ryslatha's Coil", "Venopuncture",
             "Glowswarm", "Revered Resin", "Bristleboar",  # (COV75 row 122 batch B)
@@ -21,7 +21,11 @@ REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Prot
             "Radiant Grief", "Surefooted Sigil", "Trampletoe", "Windscream", "Ab Aeterno", "Arakaali's Gift",
             "Corona of the Red Sun", "Decree of Loyalty", "Doryani's Prototype", "Enfolding Dawn", "Ezomyte Peak",
             "Foxshade", "Headhunter", "Irongrasp", "Killjoy", "Meginord's Girdle", "Midnight Braid", "Myris Uxor",
-            "Redemption", "Runeseeker's Call", "The Brass Dome", "The Sentry"}  # (COV75 row 122 batch C)
+            "Redemption", "Runeseeker's Call", "The Brass Dome", "The Sentry",  # (COV75 row 122 batch C)
+            "The Knight-errant", "Immaculate Adherence", "Zerphi's Serape", "Belly of the Beast", "Keeper of the Arc",
+            "Dustbloom", "The Infinite Pursuit", "Olroth's Resolve", "Briskwrap", "Splinter of Lorrata",
+            "Byrnabas", "The Adorned",
+            "Legionstride", "Redflare Conduit", "The Unborn Lich"}  # (COV75 row 122 batch D: AUDIT66 A66-5 / 29, MECHCB1, A66-17(d), RESEARCH101 R101-2 / 22)
 
 
 def pob_export() -> dict[str, str]:
