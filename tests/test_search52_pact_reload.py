@@ -18,7 +18,17 @@ MANA = "You do not have enough Mana to use"
 
 
 @pytest.fixture(scope="module")
-def engine():
+def rules_05():
+    """(TRAIN171) Pyromantic Pact's "Gain Infernal Flame instead of spending Mana" is 0.5's: 1.0 reworks the node and
+    recovery.PACT_NO_MANA reads nothing under rules10 (MECHC103 a18840306, 1.0.0 line 753), so this reload path is
+    tested under POE2_RULES=0.5, set before the engine boots."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("POE2_RULES", "0.5")
+        yield
+
+
+@pytest.fixture(scope="module")
+def engine(rules_05):
     from builder.data import GameData
 
     try:

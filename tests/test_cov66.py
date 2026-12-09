@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from builder import rules10
+
 ROOT = Path(__file__).resolve().parent.parent
 TABLES = ROOT / "data" / "game-26650308" / "tables"
 
@@ -25,6 +27,10 @@ NO_CURRENT_CARRIER = {
     "UniqueLightlessStalker1", "HammerOfNgamahuUnique__1", "TheFlawedEdictUnique__1", "UniqueFungalTerrainSkill1",
     "UniqueBlasphemySkill1", "UniqueHazardousHoldoutSkill1", "UniqueInternecineDraw1",
 }
+# (TRAIN171) grants 1.0 takes off the unique that held them in our data (the 0.5 tables still list them): Hinekora's
+# Sight "No longer grants the Future-Past Skill" (1.0.0 line 257; COV75 cab8f4a74's raw_1_0). Whether another 1.0 item
+# grants Future-Past is (UNVERIFIED) until the 11 Dec game files; under 0.5 the check stands as it was.
+GONE_GRANTS_10 = {"ForesightUnique__1"}
 
 
 def _rows(name: str) -> list[dict]:
@@ -42,7 +48,7 @@ def test_every_unique_skill_grant_has_a_holder():
     missing = []
     for row in grants:
         mod = mods[row["Mod"]]
-        if mod["Id"] in NO_CURRENT_CARRIER:
+        if mod["Id"] in NO_CURRENT_CARRIER or (mod["Id"] in GONE_GRANTS_10 and rules10.on()):
             continue
         skill = bases[gems[row["Skill"]]["BaseItemType"]]["Name"]
         line = re.compile(r"Grants? Skill:.*\b" + re.escape(skill) + r"\b")
