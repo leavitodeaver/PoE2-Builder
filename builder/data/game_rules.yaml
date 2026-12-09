@@ -145,11 +145,21 @@ rules_1_0:
   # (R10 REL1, 8 Dec 2026) Under the 1.0 rules (builder/rules10.py on(), the default; POE2_RULES=0.5 keeps 0.5.5's table
   # above) these weapon classes are in the game: rules.rules() moves them from 'unreleased' to 'released'.
   patch: "1.0.0"
-  released: [Dagger, One Hand Sword, Two Hand Sword, Trap]
-  # Trap: the new two-handed weapon (1.0.0 line 84 "Added over 20 Trap base item types"). The game's item class is Id
-  # 'TrapTool', Name 'Traps' (ItemClasses, build 26650308); PoB 0.5 has no trap base, so PoB 1.0's type name is UNVERIFIED:
-  # 'Trap' is the guess (PoB names its types in the singular); recheck on the 1.0 bases.json (11 Dec).
+  released: [Dagger, One Hand Sword, Two Hand Sword, TrapTool]
+  # TrapTool: the new two-handed Trap weapon (1.0.0 line 84 "Added over 20 Trap base item types"). PoB 0.5's own type for
+  # its 13 trap bases (vendor Data/Bases/traptool.lua: type "TrapTool"; the game's ItemClasses Id 'TrapTool', Name 'Traps',
+  # build 26650308), the type NEWS1's trap installer gives them (builder/preview/traps.py TRAP_TYPE, AUDIT67 A67-9); our
+  # bases.json dump doesn't carry them (PoB 0.5 gives them no weapon type). Recheck the name on PoB 1.0's bases (11 Dec).
   stays_unreleased: [Claw, Flail, One Hand Axe, Two Hand Axe]
+  # (AUDIT67 A67-4, the manager 8 Dec 19:39 / 19:43: one owner for the base offer, REL1) PoB 0.5's bases of these classes
+  # are placeholders: 14 Daggers, 15 One Hand Swords, 15 Two Hand Swords against 1.0's "over 20" of each (lines 52, 53,
+  # 83), 13 TrapTool bases with no weapon data (NEWS1 installs two). Until the 11 Dec data: every normal / magic / rare base of a provisional class is labelled
+  # "provisional" (rules.provisional_note, the result's checklist), and the special / non-drop bases among them (PoB tag
+  # not_for_sale: Ethereal Blade, Energy Blade One Handed, Energy Blade Two Handed, Keyblade) are never a normal / magic /
+  # rare offer (the tag only for these classes: elsewhere it also marks craftable jewels: Diamond, Time-Lost ...).
+  # WAITS-1.0-DATA: the missing bases (and every base's numbers) come with the 1.0 export / PoB 1.0's bases.json.
+  provisional_classes: [Dagger, One Hand Sword, Two Hand Sword, TrapTool]
+  not_offered_tags: [not_for_sale]
   sources:
     - "1.0.0 line 52 'Added over 20 One Hand Sword base item types', 53 '... Two Hand Sword ...', 83 '... Dagger ...', 84 '... Trap ...'; 1577 'Added Swords, Daggers and Traps as reward options for the Corrupted Precursor Beacon'"
     - "the manager's ruling (REL1 brief, 8 Dec 2026), under THE USER's league-obtainable rule (24 Nov card: 'Not yet: exclude'): Claws, Axes and Flails STAY OUT: the notes never release them (checked: grep -n -i -E '\b(claw|axe|flail)s?\b' over 1.0.0.md: 0 hits); recheck on the 1.0 data / trade after 11 Dec"
@@ -158,7 +168,7 @@ rules_1_0:
     # Beside the newly released one-handers: as One Hand Mace's (shield, focus, sceptre, the same class dual wielded).
     # LOW: the notes publish no off-hand rule for daggers or swords (checked: grep 'dual wield|off.hand' over 1.0.0.md:
     # lines 573-574 / 595 / 1676 are about dual-wield attack speed and alternation only); the same LOW reading as
-    # builder/preview PREVIEW_OFF_HANDS (RESEARCH53 R53-1 C). Trap and Two Hand Sword are two-handed: no off hand.
+    # builder/preview PREVIEW_OFF_HANDS (RESEARCH53 R53-1 C). TrapTool and Two Hand Sword are two-handed: no off hand.
     by_main_hand:
       Dagger: [Shield, Focus, Sceptre, Dagger]
       One Hand Sword: [Shield, Focus, Sceptre, One Hand Sword]

@@ -53,17 +53,32 @@ def test_1_0_releases_daggers_swords_and_traps_only(data, monkeypatch):
     monkeypatch.delenv("POE2_RULES", raising=False)
     table = rules()
     assert table.patch == "1.0.0"
-    assert {"Dagger", "One Hand Sword", "Two Hand Sword", "Trap"} <= table.released
+    assert {"Dagger", "One Hand Sword", "Two Hand Sword", "TrapTool"} <= table.released  # (TrapTool: PoB's / NEWS1's type)
     assert table.unreleased == {"Claw", "Flail", "One Hand Axe", "Two Hand Axe"}
     assert not table.released & table.unreleased
     assert table.off_hand_weapons("Dagger") == ("Sceptre", "Dagger")
     assert table.off_hand_weapons("One Hand Sword") == ("Sceptre", "One Hand Sword")
-    assert table.off_hands("Two Hand Sword") == table.off_hands("Trap") == ()
+    assert table.off_hands("Two Hand Sword") == table.off_hands("TrapTool") == ()
     assert table.off_hand_weapons("One Hand Mace") == ("Sceptre", "One Hand Mace")  # 0.5.5's rows unchanged
     ctx = Context(make_payload(BuildRequest(main_skill="Spark")))
     assert not [o for options in ctx.item_options.values() for o in options if not o.unique and o.type in table.unreleased]
+    # (A67-4) the 0.5 data's special / non-drop bases of the 1.0 classes are never offered; the rest are labelled
+    keyblade = next(b for b in data.bases if b["name"] == "Keyblade")
+    diamond = next(b for b in data.bases if b["name"] == "Diamond")  # (not_for_sale too, but a craftable jewel)
+    cutlass = next(b for b in data.bases if b["name"] == "Cutlass")
+    assert not table.normal_base_ok(keyblade) and table.normal_base_ok(diamond) and table.normal_base_ok(cutlass)
+    normal = {o.name for options in ctx.item_options.values() for o in options if not o.unique}
+    assert not {"Keyblade", "Ethereal Blade", "Energy Blade One Handed", "Energy Blade Two Handed"} & normal
+    assert "provisional until the 11 Dec 2026 game data" in table.provisional_note("One Hand Sword")
+    assert table.provisional_note("One Hand Mace") is None
+    from builder.report.checklist import checklist
+
+    rows = checklist({"gear": {"Weapon 1": {"name": "Cutlass", "base": "Cutlass", "type": "One Hand Sword",
+                                            "unique": False, "rare": True}}})
+    assert [r["kind"] for r in rows if r["kind"] == "1.0 provisional *"] == ["1.0 provisional *"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert rules().patch == "0.5.5" and not rules().weapon_in_game("Dagger")
+    assert rules().provisional_note("One Hand Sword") is None and rules().normal_base_ok(diamond)
 
 
 def test_items_that_pin_a_stat_are_never_proposed_under_a_floor_on_it(data):

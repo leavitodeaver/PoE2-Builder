@@ -25,6 +25,10 @@ class GameRules:
     unique_only_tags: frozenset[str]
     floor_blockers: dict[str, tuple[str, ...]]  # item line -> floors it makes unreachable
     passive_exceptions: tuple[dict, ...] = ()  # off-hand pairs a passive allows (off_hand.passive_exceptions)
+    # (R10 REL1, A67-4) weapon classes whose bases are 0.5 placeholders until the 1.0 data, and the PoB tags that keep a
+    # base of such a class out of the normal / magic / rare offer (game_rules.yaml rules_1_0)
+    provisional_classes: frozenset[str] = frozenset()
+    not_offered_tags: frozenset[str] = frozenset()
 
     def weapon_in_game(self, item_class: str | None) -> bool:
         """False for weapon classes whose bases are in PoB's data but don't drop yet."""
@@ -45,7 +49,17 @@ class GameRules:
     def normal_base_ok(self, base: dict) -> bool:
         """Whether a base can be found or crafted as a normal, magic or rare item: not a base only
         uniques use, and not a weapon class that isn't in the game."""
-        return not (set(base.get("tags") or []) & self.unique_only_tags) and self.weapon_in_game(base.get("type"))
+        tags = set(base.get("tags") or [])
+        if base.get("type") in self.provisional_classes and tags & self.not_offered_tags:
+            return False  # (R10 REL1, A67-4) a special / non-drop base of a 1.0 class (Energy Blade, Keyblade ...)
+        return not (tags & self.unique_only_tags) and self.weapon_in_game(base.get("type"))
+
+    def provisional_note(self, item_type: str | None) -> str | None:
+        """(R10 REL1, A67-4) The label for a normal / magic / rare base of a class whose bases are 0.5 placeholders."""
+        if item_type not in self.provisional_classes:
+            return None
+        return (f"{item_type} bases are PoB 0.5's placeholders (1.0 adds over 20 of each, 1.0.0 lines 52, 53, 83, 84): "
+                "this base and its numbers are provisional until the 11 Dec 2026 game data")
 
 
 # (PREVIEW1) The 1.0 preview switch (builder/preview): while a request with preview_1_0 is in force (Context sets it), the
@@ -81,7 +95,9 @@ def _rules_1_0(path: Path) -> GameRules:
     for main, offs in block["off_hand"]["by_main_hand"].items():
         off_hand.setdefault(main, tuple(offs))
     return replace(base, patch=str(block["patch"]), released=base.released | released,
-                   unreleased=base.unreleased - released, off_hand=off_hand)
+                   unreleased=base.unreleased - released, off_hand=off_hand,
+                   provisional_classes=frozenset(block.get("provisional_classes") or ()),
+                   not_offered_tags=frozenset(block.get("not_offered_tags") or ()))
 
 
 @cache

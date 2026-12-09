@@ -96,6 +96,15 @@ def checklist(result: dict) -> list[dict]:
         if "isn't modeled" in reason or "not modeled" in reason:
             items.append({"kind": "not modeled", "title": "Main skill damage", "why": reason,
                           "how": "Test the skill's damage in game before buying anything for it."})
+    # (R10 REL1, A67-4) a worn normal / magic / rare base of a 1.0 weapon class: 0.5 placeholder data until 11 Dec
+    from builder.data.rules import rules
+
+    gear = result.get("gear") or {}
+    for slot, item in sorted(gear.items() if isinstance(gear, dict) else ()):
+        item = item or {}
+        if not item.get("unique") and (note := rules().provisional_note(item.get("type"))):
+            items.append({"kind": "1.0 provisional *", "title": f"{item.get('base') or item.get('name')} ({slot}) *",
+                          "why": note + ".", "how": "Re-check this base and its damage after the release-day update."})
     # (PREVIEW1) 1.0 preview gems the build uses (asterisked) and the '1.0 changes pending' notes (builder/preview)
     from builder import preview
 
