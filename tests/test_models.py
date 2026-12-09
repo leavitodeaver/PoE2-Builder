@@ -1131,7 +1131,8 @@ def test_every_meta_gem_in_the_game_files_is_handled_or_says_why():
         assert modeled or why, name
 
 
-def test_spell_totems_up_follow_the_charges_the_build_makes():
+def test_spell_totems_up_follow_the_charges_the_build_makes(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MECHB118: the 0.5 rules' 10% a Power Charge; 1.0's in test_mechb118)
     """Slice 5: Spell Totem's main spell. 3 charges per totem, 8 s each (+20% per Endurance Charge), 10% more damage per
     Power Charge, 1/2/3 totems at gem levels 1/14/23 (game files). The totem's hits make no charges (assumed)."""
     totem = models.Skill("Spell Totem", group=1)

@@ -2381,6 +2381,14 @@ SPELL_TOTEM_CHARGES = 3
 SPELL_TOTEM_DURATION = 8.0
 SPELL_TOTEM_DURATION_PER_ENDURANCE = 0.20
 SPELL_TOTEM_DAMAGE_PER_POWER = 10.0
+# (MECHB118, R10: 1.0.0 line 1000; an UNDERCOUNT) "Spell Totem: now causes socketed skills to deal 20% more damage per
+# Power Charge consumed (previously 10%)." The 1.0 rules read SPELL_TOTEM_DAMAGE_PER_POWER_1_0.
+SPELL_TOTEM_DAMAGE_PER_POWER_1_0 = 20.0
+
+
+def spell_totem_per_power() -> float:
+    """(MECHB118) Spell Totem's more damage per Power Charge consumed under the rules in force (rules10.on())."""
+    return SPELL_TOTEM_DAMAGE_PER_POWER_1_0 if rules10.on() else SPELL_TOTEM_DAMAGE_PER_POWER
 SPELL_TOTEMS_ALLOWED = ((23, 3), (14, 2), (1, 1))  # (from gem level, totems)
 
 
@@ -2565,7 +2573,7 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
                      + (f", held to what the Spirit left after PoB's one 75 reservation pays for at 75 each ({spirit:,.0f} "
                         "free; PoB reserves once per totem skill, the game per totem)" if fits < allowed else "")
                      + ". Charges you hold aren't counted as consumed (UNVERIFIED: no Power Charge bonus, no longer duration)")
-    more = SPELL_TOTEM_DAMAGE_PER_POWER * SPELL_TOTEM_CHARGES * power
+    more = spell_totem_per_power() * SPELL_TOTEM_CHARGES * power
     mods: list[dict] = []
     if up <= 0:
         mods.append(line("1% more Damage", -100.0, skill=main.name))
@@ -2585,7 +2593,7 @@ def totem_model(skills: list[Skill], stats: dict, texts: list[str], levels: dict
                 "(whether the totem can then be placed at all: UNVERIFIED, its count kept)" if blocked else ""))
     notes = [{"label": f"Spell Totems up on average ({main.name})", "value": round(up, 2), "basis": basis
               + ("; no charges made, so no totem: no damage" if up <= 0 else "")
-              + (f"; {more:.0f}% more damage from the Power Charges consumed ({SPELL_TOTEM_DAMAGE_PER_POWER:g}% each, "
+              + (f"; {more:.0f}% more damage from the Power Charges consumed ({spell_totem_per_power():g}% each, "
                  "which PoB doesn't read)" if more and up > 0 else "")
               + "; ignites don't add up across totems (only the strongest deals damage), so the extra totems count as "
                 "cast speed; raising a totem (0.5 s) isn't counted against your time",

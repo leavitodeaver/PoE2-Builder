@@ -145,3 +145,15 @@ def test_muster_1_0_counts_undead_reviving_kinds_and_supports_undead_only(monkey
     assert [(m["skill"], m["group"]) for m in less] == [("Azmerian Wolf", 3)]
     assert less[0]["scale"] == pytest.approx(100 * (1 - 1 / 1.14), abs=1e-3)
     assert "Azmerian Wolf gives nothing" in notes[0]["basis"]
+
+
+def test_spell_totem_1_0_twenty_percent_more_per_power_charge(monkeypatch):
+    """1.0.0 line 1000: 20% more damage per Power Charge consumed (was 10%): a Power Charge every 2 s, 3 a totem."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    totem = models.Skill("Spell Totem", group=1)
+    fireball = models.Skill("Fireball", group=1, spell=True, cast_time=0.75)
+    stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 50, "PowerChargesMax": 3, "EnduranceChargesMax": 3}
+    mods, notes = models.totem_model([totem, fireball], stats, ["Gain a Power Charge every 2 seconds"],
+                                     {"Spell Totem": 20}, fireball)
+    assert {m["line"]: m["scale"] for m in mods}["1% more Damage"] == pytest.approx(60.0)
+    assert "20% each" in notes[0]["basis"]
