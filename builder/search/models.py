@@ -53051,37 +53051,81 @@ def _djinn_level_value(low_high: tuple[float, float], level: float) -> float:
     return low + (high - low) * (level - 1) / 99
 
 
-def navira_rows(texts: Iterable[str], level: float, chilled: tuple[float, str] | None = None,
-                forbidden: set | frozenset = frozenset()) -> list[dict]:
-    """(NAVIRA_WELL's note) play-guide rows for Navira's Well / Oasis; no mods (0 in the headline)."""
+# (COV80; SEARCH68's note, the manager 09 Dec 02:42; THE USER's no-flat-rates rule) The headline now PRESSES each on its
+# cooldown where the build has something for it to feed (the play a Varashta player who takes the notable plays), its
+# effect at the share the press keeps it up and the Command's 0.4 s cast (DJINN_COMMAND_CAST, R29-3) charged to the main
+# skill as a time line (playerTime: the ledger weighs it; none for a minion main skill, whose hits the player's cast
+# doesn't stop); "without it" rows give the unpressed build. Not pressed (0, said) where it feeds nothing: the Well
+# with no Energy Shield (it is "only usable with Energy Shield missing"), the Oasis with no Chilled Ground of the build's
+# under you. The Well: +rate% ES Recharge Rate for 6 s of every 12 s (a time average, MEDIUM-LOW: its immediate recharge
+# start not valued; ES taken as missing whenever pressed, as the boss's hits keep it: LOW). The Oasis (15 s on an 8 s
+# cooldown: up all the time it is pressed) at the Chilled Ground share: 30 Life and Mana Flask charges a minute and the
+# Recoup lines. The presses join the button cap (models.ITEM_PRESSES). The search keeps or drops the notable on the net
+# (recovery up, DPS down by the cast share): the choice on purpose.
+NAVIRA_PRESSES = ("Navira's Well", "Navira's Oasis")
+
+
+def navira_model(texts: Iterable[str], level: float, chilled: tuple[float, str] | None = None,
+                 forbidden: set | frozenset = frozenset(), main: str | None = None, es: float = 0.0,
+                 minion_main: bool = False) -> tuple[list[dict], list[dict], dict[str, tuple[float, str]]]:
+    """(mods, notes, presses {name: (presses a second, how)}) for Navira's Well / Oasis pressed on cooldown (the note
+    above). `main`: the main skill's name (its time pays for the casts); `es`: the build's maximum Energy Shield."""
     if NAVIRA_ENTRY in forbidden:
-        return []
+        return [], [], {}
     lines = [t.strip() for t in texts]
-    notes = []
+    mods, notes, presses = [], [], {}
+
+    def charge(name: str, cooldown: float) -> tuple[float, str]:
+        lost = DJINN_COMMAND_CAST / cooldown
+        if main and not minion_main:
+            mods.append({**line(TIME_LINE, -100 * lost, skill=main), PLAYER_TIME_KEY: name})
+            return lost, f"its {DJINN_COMMAND_CAST:g} s Command every {cooldown:g} s takes {lost:.1%} of {main}'s time"
+        return 0.0, "a minion main skill: the cast costs its hits nothing"
+
     if any(NAVIRA_WELL.match(t) for t in lines):
         rate = _djinn_level_value(NAVIRA_WELL_RATE, level)
-        share = NAVIRA_WELL_SECONDS / NAVIRA_WELL_CD
-        notes.append({"label": "Navira's Well (a press, not in the headline)*",
-                      "value": f"with it: {rate:.0f}% increased Energy Shield Recharge Rate {share:.0%} of the fight",
-                      "basis": (f"one Command every {NAVIRA_WELL_CD:g} s (its cooldown), {NAVIRA_WELL_SECONDS:g} s each; "
-                                f"{rate:.0f}% at the djinn's level {number(level):g} (taken as yours, LOW); only with "
-                                "Energy Shield missing; its immediate recharge start not valued"),
-                      "play": "Command Navira's Well after a hit takes Energy Shield, on its cooldown.",
+        share = min(1.0, NAVIRA_WELL_SECONDS / NAVIRA_WELL_CD)
+        if number(es) > 0:
+            mods.append(line("1% increased Energy Shield Recharge Rate", rate * share, tag=NAVIRA_ENTRY))
+            _, cost = charge(NAVIRA_PRESSES[0], NAVIRA_WELL_CD)
+            presses[NAVIRA_PRESSES[0]] = (1.0 / NAVIRA_WELL_CD, "pressed on its cooldown (COV80)")
+            value = f"pressed: {rate * share:.0f}% increased ES Recharge Rate on average"
+            basis = (f"one Command every {NAVIRA_WELL_CD:g} s (its cooldown), {NAVIRA_WELL_SECONDS:g} s each: {rate:.0f}% "
+                     f"at the djinn's level {number(level):g} (taken as yours, LOW) x {share:.0%} up; {cost}. Rows: "
+                     f"without it: +0% and no time lost; with it: as above (ES taken as missing at each press: LOW; its "
+                     "immediate recharge start not valued)")
+        else:
+            value, basis = "0: not pressed", "the build has no Energy Shield to Recharge (only usable with it missing)"
+        notes.append({"label": "Navira's Well (pressed on its cooldown)*", "value": value, "basis": basis,
+                      "play": ("Command Navira's Well on its cooldown after a hit takes Energy Shield; without it, the "
+                               "Recharge Rate bonus is lost." if number(es) > 0 else ""),
                       "confidence": "LOW", "entry": NAVIRA_ENTRY})
     if any(NAVIRA_OASIS.match(t) for t in lines):
         ground, how = chilled or (0.0, "no Chilled Ground of the build's read")
+        ground = min(max(number(ground), 0.0), 1.0)
         life, mana = (_djinn_level_value(v, level) for v in NAVIRA_OASIS_RECOUP)
-        notes.append({"label": "Navira's Oasis (a press, not in the headline)*",
-                      "value": (f"with it, standing in it: {NAVIRA_OASIS_CHARGES:g} Life and Mana Flask charges a minute, "
-                                f"{life:.0f}% / {mana:.0f}% of damage taken Recouped as Life / Mana"
-                                + (f"; Chilled Ground under you {number(ground):.0%} of the fight ({how})" if number(ground) > 0
-                                   else f"; 0 without Chilled Ground ({how})")),
-                      "basis": (f"one Command every {NAVIRA_OASIS_CD:g} s keeps its {NAVIRA_OASIS_SECONDS:g} s Oasis up "
-                                f"where there is Chilled Ground; values at the djinn's level {number(level):g} (taken as "
-                                "yours, LOW); its Plant Overgrowth not counted (the plant model's own note)"),
-                      "play": "Lay Chilled Ground at your feet and Command Navira's Oasis on it; stand in it.",
+        if ground > 0:
+            per_second = NAVIRA_OASIS_CHARGES / 60.0
+            mods += [line("Life Flasks gain 1 charges per Second", per_second * ground, tag=NAVIRA_ENTRY),
+                     line("Mana Flasks gain 1 charges per Second", per_second * ground, tag=NAVIRA_ENTRY),
+                     line("1% of Damage taken Recouped as Life", life * ground, tag=NAVIRA_ENTRY),
+                     line("1% of Damage taken Recouped as Mana", mana * ground, tag=NAVIRA_ENTRY)]
+            _, cost = charge(NAVIRA_PRESSES[1], NAVIRA_OASIS_CD)
+            presses[NAVIRA_PRESSES[1]] = (1.0 / NAVIRA_OASIS_CD, "pressed on its cooldown (COV80)")
+            value = (f"pressed, on Chilled Ground {ground:.0%} of the fight: {NAVIRA_OASIS_CHARGES * ground:.0f} Life and "
+                     f"Mana Flask charges a minute, {life * ground:.0f}% / {mana * ground:.0f}% of damage taken Recouped as "
+                     "Life / Mana on average")
+            basis = (f"one Command every {NAVIRA_OASIS_CD:g} s keeps its {NAVIRA_OASIS_SECONDS:g} s Oasis up wherever the "
+                     f"build's Chilled Ground is under you ({how}); {life:.0f}% / {mana:.0f}% at the djinn's level "
+                     f"{number(level):g} (taken as yours, LOW); {cost}. Rows: without it: none of these and no time "
+                     "lost; with it: as above. Its Plant Overgrowth not counted (the plant model's own note)")
+        else:
+            value, basis = f"0: not pressed (no Chilled Ground under you: {how})", "nothing to turn into an Oasis"
+        notes.append({"label": "Navira's Oasis (pressed on its cooldown)*", "value": value, "basis": basis,
+                      "play": ("Lay Chilled Ground at your feet and Command Navira's Oasis on it, on its cooldown; stand "
+                               "in it." if ground > 0 else ""),
                       "confidence": "LOW", "entry": NAVIRA_ENTRY})
-    return notes
+    return mods, notes, presses
 
 
 # Towering Shield (COVP1; the open passive row 9.0): "N% increased Chance to Block if you've Blocked with a raised Shield

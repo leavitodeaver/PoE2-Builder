@@ -151,14 +151,16 @@ def test_per_tribute_lines_become_their_base_forms_per_whole_step():
     assert models.tribute_lines_model(["Inherent loss of Rage is 2% slower per 10 Tribute"], 50.0) == ([], [])
 
 
-def test_navira_commands_are_rows_with_their_level_values():
-    rows = models.navira_rows(["Grants Skill: Navira's Well", "Grants Skill: Navira's Oasis"], 100.0, (0.5, "Frost Wall"))
-    assert len(rows) == 2 and "109%" in rows[0]["value"] and "50%" in rows[0]["value"]
-    assert "80% / 50%" in rows[1]["value"] and "50% of the fight" in rows[1]["value"]
-    assert "0 without Chilled Ground" in models.navira_rows(["Grants Skill: Navira's Oasis"], 1.0)[0]["value"]
-    assert play_row_entry("Grants Skill: Navira's Well").id == play_row_entry("Grants Skill: Navira's Oasis").id \
+def test_navira_commands_are_pressed_on_cooldown_with_their_level_values():
+    """(COV80: pressed on cooldown in the headline where they feed something; tests/test_cov80.py has the details)"""
+    texts = ["Grants Skill: Navira's Well", "Grants Skill: Navira's Oasis"]
+    mods, rows, presses = models.navira_model(texts, 100.0, (0.5, "Frost Wall"), es=1000.0)
+    assert len(rows) == 2 and "54%" in rows[0]["value"]  # (109% x 6 s of 12 = 54.5, shown 54)
+    assert "40% / 25%" in rows[1]["value"] and "15 Life and Mana Flask charges" in rows[1]["value"]
+    assert set(presses) == set(models.NAVIRA_PRESSES)
+    assert "0: not pressed" in models.navira_model(["Grants Skill: Navira's Oasis"], 1.0)[1][0]["value"]
+    assert model_entry("Grants Skill: Navira's Well").id == model_entry("Grants Skill: Navira's Oasis").id \
         == models.NAVIRA_ENTRY
-    assert model_entry("Grants Skill: Navira's Well") is None  # (a row: the search doesn't re-score for it)
 
 
 def test_towering_shield_holds_its_block_increase_at_the_raised_blocks_share():

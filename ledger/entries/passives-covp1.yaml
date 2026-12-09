@@ -348,10 +348,9 @@
   status: proposed
 
 - id: model-covp1-navira-rows
-  title: '"Grants Skill: Navira''s Well" / "Grants Skill: Navira''s Oasis" (Disciple of Varashta; models.navira_rows: play rows, COVP1)'
+  title: '"Grants Skill: Navira''s Well" / "Grants Skill: Navira''s Oasis" (Disciple of Varashta; models.navira_model: pressed on cooldown, COVP1 / COV80)'
   kind: pob_gap
   model: navira
-  play_row: true
   match: "^Grants Skill: Navira's (Well|Oasis)$"
   replace: []
   confidence: theory
@@ -359,8 +358,10 @@
     Neither Command deals damage (base_deal_no_damage on both minion skills); the Well raises ES Recharge Rate (10-109% by
     the djinn's level) for 6 s every 12 s, the Oasis gives Flask charges and Recoup on Chilled Ground. Each is a press the
     search doesn't choose, so a play row with its "with it" values, 0 in the headline (the djinn's level taken as yours,
-    LOW). If a model ever presses them in the headline, `play_row` must go.
-  sources: ["builder/search/models.py (NAVIRA_*, navira_rows)", "vendor PoB Data/Skills/minion.lua 1703 / 1742"]
+    LOW). COV80 (9 Dec, SEARCH68's note): the headline now presses each on its cooldown where it feeds something (ES
+    for the Well, the build's Chilled Ground under you for the Oasis), the effect at its up share and the 0.4 s Command
+    cast charged to the main skill's time; "without it" rows in the notes; play_row removed (a model now).
+  sources: ["builder/search/models.py (NAVIRA_*, navira_model)", "vendor PoB Data/Skills/minion.lua 1703 / 1742"]
   status: proposed
 
 - id: model-covp1-towering-shield

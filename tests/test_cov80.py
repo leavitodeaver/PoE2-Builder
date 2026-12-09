@@ -125,3 +125,25 @@ def test_impale_rows_are_modelled_with_one_ledger_entry():
         assert INNATE_RULINGS[stat][:3] == ("model", "damage", models.MINION_IMPALE_ENTRY)
     found = [e for e in entries() if e.id == models.MINION_IMPALE_ENTRY]
     assert len(found) == 1
+
+
+def test_navira_is_pressed_on_cooldown_only_where_it_feeds_something():
+    from builder.search import models
+    well, oasis = ["Grants Skill: Navira's Well"], ["Grants Skill: Navira's Oasis"]
+    # the Well with Energy Shield: its rate at the 6 s of 12 up, the Command's 0.4 s every 12 s off the main skill
+    mods, notes, presses = models.navira_model(well, 100.0, None, main="Spark", es=500.0)
+    es_line = next(m for m in mods if "Energy Shield Recharge Rate" in str(m))
+    time_line = next(m for m in mods if m.get(models.PLAYER_TIME_KEY) == "Navira's Well")
+    assert abs(es_line["scale"] - 109 * 0.5) < 1e-6
+    assert abs(time_line["scale"] + 100 * 0.4 / 12) < 1e-3 and time_line["skill"] == "Spark"
+    assert abs(presses["Navira's Well"][0] - 1 / 12) < 1e-9 and "without it" in notes[0]["basis"]
+    # no Energy Shield: not pressed, nothing charged; a minion main skill: pressed, no time charged
+    assert models.navira_model(well, 100.0, None, main="Spark", es=0.0)[0] == []
+    mods, _, presses = models.navira_model(well, 100.0, None, main="Raise Zombie", es=500.0, minion_main=True)
+    assert presses and not any(m.get(models.PLAYER_TIME_KEY) for m in mods)
+    # the Oasis at the build's Chilled Ground share; none: not pressed
+    mods, notes, presses = models.navira_model(oasis, 1.0, (0.25, "Frost Wall"), main="Spark")
+    charges = next(m for m in mods if "Life Flasks gain" in str(m))
+    assert abs(charges["scale"] - 0.5 * 0.25) < 1e-9 and "Navira's Oasis" in presses
+    assert models.navira_model(oasis, 1.0, None, main="Spark") [0] == []
+    assert models.navira_model(well + oasis, 100.0, (0.5, ""), {models.NAVIRA_ENTRY}, "Spark", 500.0) == ([], [], {})

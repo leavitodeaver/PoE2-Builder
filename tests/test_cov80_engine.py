@@ -59,3 +59,13 @@ def test_a_shakari_companions_impales_reach_the_shared_pool(engine):  # noqa: F8
     assert lands > 0 and row["PhysicalHitAverage"] > 0 and row["LedgerImpaleExtract"] == 0.0
     assert row["LedgerImpaleEffect"] >= 1.5 and row["LedgerImpaleChance"] == 50
     assert models.impale_parts(row)["magnitude"] > 0
+
+
+def test_navira_models_lines_parse_in_pob(engine):  # noqa: F811
+    """(COV80) Every line models.navira_model writes is one PoB parses (scaled from a magnitude of 1)."""
+    mods, _, _ = models.navira_model(["Grants Skill: Navira's Well", "Grants Skill: Navira's Oasis"], 90.0,
+                                     (0.5, "test"), main="Spark", es=100.0)
+    lines = sorted({m["line"] for m in mods})
+    assert len(lines) == 6
+    for r in engine.call("parseLines", lines=lines)["results"]:
+        assert r["supported"] and r["parsed"], r

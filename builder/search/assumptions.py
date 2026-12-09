@@ -7902,10 +7902,16 @@ class Assumptions:
             covp1_mods, covp1_notes = models.tribute_lines_model(
                 texts, number(build.call("stats", fields=["Tribute"]).get("Tribute")), forbidden)
             hand_mods, hand_notes = hand_mods + covp1_mods, hand_notes + covp1_notes
+        navira_presses: dict[str, tuple[float, str]] = {}  # (COV80: joined to the button cap's presses below)
         if any(models.NAVIRA_WELL.match(t.strip()) or models.NAVIRA_OASIS.match(t.strip()) for t in texts):
-            # (COVP1: models.NAVIRA_WELL's note: play rows only)
+            # (COVP1; COV80: pressed on cooldown where it feeds something, models.navira_model's note)
             covp1_level = number(getattr(getattr(build.ctx, "request", None), "level", None)) or 90.0
-            hand_notes = hand_notes + models.navira_rows(texts, covp1_level, stats.get("_chilled_ground"), forbidden)
+            navira_es = number(build.call("stats", fields=["EnergyShield"]).get("EnergyShield"))
+            navira_minion = main is not None and bool(main.summon)
+            navira_mods, navira_notes, navira_presses = models.navira_model(
+                texts, covp1_level, stats.get("_chilled_ground"), forbidden, main.name if main is not None else None,
+                navira_es, navira_minion)
+            hand_mods, hand_notes = hand_mods + navira_mods, hand_notes + navira_notes
         if any(models.TOWERING_LINE.match(t.strip()) for t in texts):  # (COVP1: models.TOWERING_LINE's note)
             from builder.search import bosses as covp1_bosses
 
@@ -9293,6 +9299,7 @@ class Assumptions:
                 hand_notes = hand_notes + [{"label": "Styrn's Ferocity: the boss Crushed*", "value": f"{crushed:.0%}",
                                             "basis": crush_how, "confidence": "MEDIUM"}]
         presses: dict[str, tuple[float, str]] = {}  # (item-granted skills the build presses: models.ITEM_PRESSES)
+        presses.update(navira_presses)  # (COV80: Navira's Well / Oasis pressed on cooldown, models.navira_model)
         # (Bastion of Light's shield taps, MECHC21; Window to Paradise's Exposure too, MECH98)
         if models.raised_lines([e["text"] for e in source_lines]):
             metres = models.number(build.call("getConfig")["input"].get("enemyDistance")) / 10 or natural_distance(main_types, name or "")
