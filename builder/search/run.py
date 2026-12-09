@@ -1165,6 +1165,9 @@ class Run:
         named_zero = named_main_zero(self.request.main_skill, final)
         if named_zero:
             self.notes.insert(0, named_zero)
+        source_note, label = damage_source(final.get("label") or "", facts.get("mainSkill"), final, named_zero)
+        if source_note:
+            self.notes.insert(0, source_note)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
         self.notes += assumption_notes(final.get("assumptions") or [])
         if reasons:
@@ -1178,7 +1181,8 @@ class Run:
             "feasible": not reasons,
             "reasons": reasons,
             "relaxations": relaxations(failing, unfinished_rows),
-            "skeleton": final["skeleton"], "label": final["label"],
+            "skeleton": final["skeleton"], "label": label, "skeleton_label": final["label"],
+            "dps_sources": final.get("dps_sources") or [],  # (SEARCH70: the boss DPS by source, largest first)
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
             "dps": {"full": final["dps"], "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
@@ -1464,6 +1468,34 @@ def named_main_zero(named: str | None, final: dict) -> str | None:
     return (f"WARNING: you asked for {named} as the main skill, but it deals none of the boss DPS above "
             f"({final['dps']:,.0f}): all of it comes from other skills in the build. The setup {named} needs to deal "
             "damage itself may be missing (a socketed skill it uses, a charge it costs, a condition it needs).")
+
+
+MAIN_SOURCE_SHARE = 0.5  # (SEARCH70) a main skill under this share of the boss DPS, another source the largest: re-labelled
+
+
+def damage_source(label: str, main: str | None, final: dict, named_zero: str | None = None) -> tuple[str | None, str]:
+    """(SEARCH70; COV80's bt3 (k) via the manager 9 Dec 08:56: 4,036 of 4,136 DPS from the Shrine Sceptre's meteors while
+    Detonate Dead, used 0 times, was the label and the play guide's main) When the build's main skill deals under
+    MAIN_SOURCE_SHARE of the boss DPS and another source deals the most (final["dps_sources"]), the label says the real
+    source and a note says plainly where the damage comes from. Returns (note or None, label). A named main dealing 0
+    keeps SEARCH69's WARNING (`named_zero`) as its note."""
+    sources = final.get("dps_sources") or []
+    if not sources or not main or final.get("dps", 0) <= 0:
+        return None, label
+    top = sources[0]
+    # (a row is the main skill's when its name holds the main's: PoB's Full DPS rows name a minion's damage by the
+    # summoning skill (Calcs.lua 373-380) and an ailment's "Best Bleed DPS (<source skill>)")
+    ours = lambda name: main.lower() in name.lower()  # noqa: E731
+    mine = sum(s["share"] for s in sources if ours(s["name"]))
+    if mine >= MAIN_SOURCE_SHARE or ours(top["name"]) or top["share"] < MAIN_SOURCE_SHARE:
+        return None, label
+    source = top["name"].replace(" (computed outside PoB)", "")
+    new = f"{label} · damage mostly from {source} ({top['share']:.0%})"
+    if named_zero:
+        return None, new
+    return (f"WARNING: most of the boss DPS above ({top['share']:.0%}) comes from {source}, not from the main skill "
+            f"{main} ({mine:.0%}): the build is labelled by its real damage source. Sources: "
+            + ", ".join(f"{s['name']} {s['dps']:,.0f}" for s in sources[:4]) + "."), new
 
 
 def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) -> list[str]:

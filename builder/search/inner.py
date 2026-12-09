@@ -255,6 +255,9 @@ COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
 COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
 COMMAND_REST_PASSES = 6
 
+# (SEARCH70) the result's added sources completed from the build's added inputs, and its boss DPS by source
+# (added_parts_complete / dps_sources); "0" = the old hand-kept list only
+ADDED_SOURCES_ON = os.environ.get("POE2_SEARCH_ADDED_SOURCES", "1") != "0"
 LATE_FILL_SECONDS = 30.0  # (SEARCH70) finalize's late fill of the groups changed after its fill (a time budget, LOW)
 # (SEARCH70; COV80's bt2 (g), 1.0: finalize's 'press rates' step left the build at the NO-DAMAGE score, timing gain
 # -1,000,006.7, won back only by the supports sweep after it) press_round's bypass, upkeep and press_fit_trim settles can
@@ -6295,13 +6298,19 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
     why_items, why_items_error = why_items_safe(search.gear)
+    added = build.objective.added_report()
+    if ADDED_SOURCES_ON:
+        added = added_parts_complete(added, getattr(search.assumptions, "mods", None) or [],
+                                     number(build.stats.get("LedgerAddedDPS")) if "LedgerAddedDPS" in build.stats
+                                     else number(build.objective.added_dps))
     result = {
         **summary, "facts": facts, "code": code, "groups": groups, "conditions": conditions, "quests": quests,
         "play_guide": play, "finalize_trace": trace, "finish_passes": getattr(search, "finish_passes", 1),
         "finish_at_rest": getattr(search, "finish_at_rest", True),
         "finish_note": getattr(search, "finish_note", None), "finalize_drift": restore_drift(build), "over_budget": build.over_budget,
         "floor_deltas": [dict(d) for d in build.objective.floor_deltas],  # the floors' part-time effects off (run.result)
-        "added_dps": build.objective.added_report(),  # (each source of damage computed outside PoB, SEARCH14)
+        "added_dps": added,  # (each source of damage computed outside PoB, SEARCH14; SEARCH70: none left unlisted)
+        "dps_sources": dps_sources(build.objective, build.stats, added),  # (SEARCH70: the boss DPS by source)
         "pob_full_dps": facts["stats"].get("FullDPS"), "excluded_dps": excluded, "excluded_from": excluded_names,
         "clear_estimate": build.objective.clear(build.stats),
         "blind_spots": blind_spots,
@@ -6332,6 +6341,65 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
 
 
 HEART_OF_ICE = "Heart of Ice"  # (SEARCH39: a sceptre's aura, ActiveSkills heart_of_ice; Search.choose_distance)
+
+
+def added_parts_complete(parts: dict[str, float], mods: list[dict], total: float) -> dict[str, float]:
+    """(SEARCH70; COV80's bt3 (k): 4,036 of 4,136 DPS from Guiding Palm's meteors while dps.added read {}) The added
+    sources as the result lists them: Objective.added_report's named parts (a hand-kept list: Assumptions' set_added),
+    and when those fall short of the build's own added total, each added derived input (models.added_input: name
+    "Added<Source>", value the build's own DPS x 100) that no named part accounts for, under its own name."""
+    out = {k: float(v) for k, v in parts.items() if number(v) > 0}
+    if total - sum(out.values()) <= max(0.5, 0.005 * total):
+        return out
+    from builder.search.models import ADDED_FNS
+
+    listed = list(out.values())
+    for m in mods or []:
+        if m.get("kind") != "Derived" or m.get("fn") not in ADDED_FNS:
+            continue
+        value = number(m.get("value")) / 100
+        if value <= 0:
+            continue
+        hit = next((i for i, v in enumerate(listed) if abs(v - value) <= 1e-6 * max(1.0, value)), None)
+        if hit is not None:
+            listed.pop(hit)  # (a named part already counts it)
+            continue
+        raw = str(m.get("name") or "")
+        raw = raw[len("Added"):] if raw.startswith("Added") else raw
+        name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw) or "computed outside PoB"
+        out[name] = out.get(name, 0.0) + value
+    return out
+
+
+def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[dict]:
+    """(SEARCH70; COV80's bt3 (k)) The boss DPS by source, largest first, each {name, dps, share}: PoB's Full DPS rows
+    (SkillDPS, x their entry / press scales; on-death entries left out, as the headline leaves them) and each added
+    source; outside Full DPS the main skill's own DPS. Shares of their sum (the headline's common factors: life,
+    uptime, whole scale, apply to all alike)."""
+    from builder.search.models import press_key
+    from builder.search.objective import main_dps
+
+    rows: dict[str, float] = {}
+    if getattr(objective, "full", False):
+        scales = getattr(objective, "entry_scales", None) or {}
+        presses = getattr(objective, "press_scales", None) or {}
+        on_death = getattr(objective, "on_death", None) or set()
+        for e in stats.get("SkillDPS") or []:
+            name, source = e.get("name"), e.get("source") or e.get("name")
+            if name in on_death or source in on_death:
+                continue
+            dps = number(e.get("dps")) * (e.get("count") or 1) * scales.get(name, 1.0) * presses.get(
+                press_key(name, e.get("source")), 1.0)
+            key = name if source == name else f"{name} ({source})"
+            rows[key] = rows.get(key, 0.0) + dps
+    else:
+        rows[str(stats.get("SkillName") or "main skill")] = main_dps(stats)
+    for name, dps in added.items():
+        key = f"{name} (computed outside PoB)"
+        rows[key] = rows.get(key, 0.0) + number(dps)
+    total = sum(v for v in rows.values() if v > 0)
+    return [{"name": n, "dps": round(v, 1), "share": round(v / total, 4) if total > 0 else 0.0}
+            for n, v in sorted(rows.items(), key=lambda x: -x[1]) if v > 0]
 
 
 def skill_slot_notes(stats: dict) -> list[dict]:
