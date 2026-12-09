@@ -55,9 +55,8 @@ def test_arctic_howl_quality_raises_the_minions_freeze_buildup_at_the_buffs_upti
 
 
 def test_bone_cage_ring_cap_is_covered():
-    # (TRAIN 170: GEM66's model-gem66-read-limits-and-counts reads the cap too; a model entry ranks before a ledger one)
     assert stat_covered(stat_entries(), "ring_of_bone_maximum_number_of_rings", "Bone Cage") == (
-        "model", "model-gem66-read-limits-and-counts")
+        "ledger", "gem-stat-beast9-bone-cage-one-ring")
 
 
 def test_mist_raven_culls_at_your_threshold_where_nothing_else_does():

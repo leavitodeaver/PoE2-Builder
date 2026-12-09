@@ -75,26 +75,7 @@
   test_in_game: "Not needed (the text is plain)."
   status: proposed
 
-- id: gem67-combo-weapon-restriction
-  title: "Combo only from Hits with the skill's weapon restriction (Tempest Bell, Mantra of Destruction): our Combo builders already follow it"
-  kind: gem_stat
-  match: '^combo_only_stacks_from_hits_with_weapon_restriction$'
-  replace: []
-  stats: ["combo_only_stacks_from_hits_with_weapon_restriction"]
-  skill: [Tempest Bell, Mantra of Destruction]
-  confidence: MEDIUM-LOW
-  notes: >-
-    An implicit stat of TempestBellPlayer and MantraOfDestructionPlayer only (checked: game 26650308
-    GrantedEffectStatSets; no Mod or passive; no text; PoB reads it nowhere). Both need a Quarterstaff. Our Combo
-    builders (usage.combo_builders) are Melee Attack Strikes in a group sharing the skill's weapon set, i.e. Strikes made
-    with that Quarterstaff, and Mantra's model counts only a main Quarterstaff Strike: the restriction already holds.
-    The one widening, Martial Master (AscendancyMonk1Notable2: can_gain_combo_from_any_attack_hit and
-    share_combo_across_weapon_sets_and_weapon_types, "Skills can build and retain Combo regardless of Weapon Set"), is
-    read as lifting it (its stat id names weapon types: MEDIUM-LOW; UNVERIFIED in game). Moves no number beyond what
-    combo_builders gives.
-  sources: ["builder/search/usage.py (combo_builders)", "builder/search/models.py (Mantra of Destruction)"]
-  test_in_game: "Invoker with Martial Master: does a Spear Strike on weapon set 2 build Tempest Bell's Combo?"
-  status: proposed
+# (TRAIN 170: gem67-combo-weapon-restriction dropped: RAMP13's model-ramp13-combo-weapon-only reads the restriction in code (bridge comboWeaponOnly, usage.py))
 
 - id: gem67-corpse-placement-settled
   title: "Corpse reach and count per use: settled by the corpse supply model (corpses at the boss, one corpse a use)"

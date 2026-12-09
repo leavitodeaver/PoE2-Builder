@@ -390,6 +390,15 @@ def test_cov41_item_lines_translate_to_lines_pob_parses():
 # Stats two active ledger entries may both claim (overlapping skills), each pair reviewed: two different readers of one
 # stat, not one reader written twice. Add a pair here only with its reason.
 TWO_READERS = {
+    # (TRAIN 170: the three lanes-met pairs with two code readers of different effects; read-only audit at f6501b7b)
+    ("base_skill_detonation_time", "model-gem76-gas-grenade-cloud-fuse", "model-mech143-grenade-fuse"):
+        "two readers of one fuse on different sets: MECH143 cuts Gas Grenade's Impact set (models.grenade fuse), GEM76's "
+        "cloud_born its cloud's explosions and Poisons (assumptions); models routes the cloud to GEM76",
+    ("reaver_enrage_base_life_%_degen_per_minute", "model-mechb113-reaver-enrage-degen", "model-ramp15-reaver-enrage"):
+        "one feeds the other (the manager's reconcile, 5 Dec 20:07): MECHB113 charges the Enrage deaths, RAMP15 then gives "
+        "only the Rage over the alive time (reaver_mechb)",
+    ("reaver_enrage_decay_rate_increase_+%_final", "model-mechb113-reaver-enrage-degen", "model-ramp15-reaver-enrage"):
+        "as reaver_enrage_base_life_%_degen_per_minute",
     ("is_ice_crystal_explosion", "model-stats-ice-crystal-type", "model-gem74-ice-crystal-explosions"):
         "two readers: the bridge's Ice Crystal type for the early-hazard lines (gems-models-read-gem1) and GEM74's "
         "explosions on the boss a use (models.crystal_explosion_model)",

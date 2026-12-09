@@ -27,9 +27,9 @@
 - id: gem72-cone-spread-angles-one-boss
   title: "Cone and spread angles of areas, Ice Fragments and non-shotgun projectiles: one hit a use on a lone boss whatever the angle (they move no number in a boss fight; RESEARCH96 R95-21)"
   kind: gem_stat
-  match: '^(ballistic_ice_chunk_cone_angle|burst_shot_cone_angle|minimum_per_projectile_spread_angle_degrees|total_projectile_spread_angle_override|bone_cone_angle|incinerate_cone_angle|charged_staff_cone_angle|dangerous_resolve_cone_angle|disengage_cone_angle|bear_fury_of_the_mountain_front_facing_cone_angle|rune_hazard_cone_angle|igneous_shield_explosion_angle_degrees)$'
+  match: '^(ballistic_ice_chunk_cone_angle|minimum_per_projectile_spread_angle_degrees|total_projectile_spread_angle_override|bone_cone_angle|incinerate_cone_angle|charged_staff_cone_angle|dangerous_resolve_cone_angle|disengage_cone_angle|bear_fury_of_the_mountain_front_facing_cone_angle|rune_hazard_cone_angle|igneous_shield_explosion_angle_degrees)$'
   replace: []
-  stats: ["ballistic_ice_chunk_cone_angle", "burst_shot_cone_angle", "minimum_per_projectile_spread_angle_degrees", "total_projectile_spread_angle_override", "bone_cone_angle", "incinerate_cone_angle", "charged_staff_cone_angle", "dangerous_resolve_cone_angle", "disengage_cone_angle", "bear_fury_of_the_mountain_front_facing_cone_angle", "rune_hazard_cone_angle", "igneous_shield_explosion_angle_degrees"]
+  stats: ["ballistic_ice_chunk_cone_angle", "minimum_per_projectile_spread_angle_degrees", "total_projectile_spread_angle_override", "bone_cone_angle", "incinerate_cone_angle", "charged_staff_cone_angle", "dangerous_resolve_cone_angle", "disengage_cone_angle", "bear_fury_of_the_mountain_front_facing_cone_angle", "rune_hazard_cone_angle", "igneous_shield_explosion_angle_degrees"]
   confidence: MEDIUM
   notes: >-
     RESEARCH96 R95-21 (research/cone-spread-hits-one-boss-r96.md): an angle matters only where several projectiles of

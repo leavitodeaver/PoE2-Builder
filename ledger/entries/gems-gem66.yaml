@@ -41,7 +41,7 @@
   kind: model
   model: skill_count_models
   stats: ["grim_pillars_number_of_pillars_to_create", "ice_fragment_auto_aim_radius", "active_skill_cannot_manually_reload",
-          "rune_hazard_number_of_runes_to_create", "ring_of_bone_maximum_number_of_rings", "fissures_nova",
+          "rune_hazard_number_of_runes_to_create", "fissures_nova",
           "upheaval_number_of_spikes", "wall_is_created_in_a_circle_instead"]
   skill: [Grim Pillars, Ice Fragments, Load Hailstorm Rounds, Conductive Runes, Bone Cage, Starborn Onslaught,
           Glacial Cascade, Fortress I, Fortress II]

@@ -260,40 +260,6 @@
   test_in_game: "Not needed."
   status: proposed
 
-- id: gem-covp3-arbiters-reach-guard-duration
-  title: "Arbiter's Reach: the Guard's duration (support_mothers_ward_base_duration_ms 4 s) moves nothing counted (its Guard goes to your Allies, not modelled)"
-  kind: gem_stat
-  match: '^support_mothers_ward_base_duration_ms$'
-  replace: []
-  stats: ["support_mothers_ward_base_duration_ms"]
-  confidence: theory
-  notes: >-
-    Arbiter's Reach (ArbitersReachPlayer / ArbitersReachWardPlayer, game 26650308; PoB other.lua): "Supports Persistent
-    Buff Skills, causing you periodically grant Guard to allies in your Presence while the Skill is active"; the stat is
-    the Guard's 4 s (its only carrier: checked over the game tables 26650308). You aren't your own Ally (KeywordPopups
-    Allies; the same reading as COVP2's Hollow Shell entry), so the Guard reaches your minions only, a minion defence the
-    tool doesn't model (recovery.py's Hollow Shell note, MECH-C). No number moves. GAP (MECH-B's minion defences): if
-    minion Guard is modelled, this duration sets its uptime.
-  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (ArbitersReachWardPlayer)", "ledger/entries/gems-covp2.yaml (gem-covp2-hollow-shell-per-target-cooldown)"]
-  test_in_game: "Not needed."
-  status: proposed
+# (TRAIN 170: gem-covp3-arbiters-reach-guard-duration dropped: its 'not modelled' is stale: MECHB111's minion Guard reads the stat (model-mechb111-minion-guard))
 
-- id: gem-covp3-ritual-sacrifice-self-stab
-  title: "Ritual Sacrifice's self-stab Life cost (head_hunt_%_life_to_remove_on_self_stab 20%) moves nothing counted: the random Modifier it buys isn't counted, so the self-stab isn't played"
-  kind: gem_stat
-  match: '^head_hunt_%_life_to_remove_on_self_stab$'
-  replace: []
-  stats: ["head_hunt_%_life_to_remove_on_self_stab"]
-  skill: [Ritual Sacrifice]
-  confidence: theory
-  notes: >-
-    RitualSacrificePlayer: "Sacrifice the Corpse of a Rare Monster to grant you its Modifiers for a duration, or gain a
-    single random Modifier at the cost of your own life force" (20% of maximum Life; its only carrier: checked over the
-    game tables 26650308). models.CORPSE_OPTIONAL holds the reading: "used on yourself it takes 20% of maximum Life for
-    one random Monster Modifier ...; random, so its buff isn't counted". With no buff counted the self-stab gains nothing
-    in the score, so the tool doesn't play it and its Life cost isn't paid either: the two stay together. GAP (named): the
-    random Modifier's average value (a pool of monster mods: no table gives the player-side pool, UNVERIFIED), and with it
-    this cost.
-  sources: ["builder/search/models.py (CORPSE_OPTIONAL)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (RitualSacrificePlayer)"]
-  test_in_game: "Not needed."
-  status: proposed
+# (TRAIN 170: gem-covp3-ritual-sacrifice-self-stab dropped: its 'buff not counted' is stale: COVU8's whispers_modifier_model values the buff (model-covu8-whispers-random-modifier))

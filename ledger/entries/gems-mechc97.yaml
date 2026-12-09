@@ -23,23 +23,7 @@
 # COVU4 family 1 (minion / companion recovery stats; C:/PROJECTS/PoE2-Builder-cov/scratch/covu4/minion_stats.json): links
 # to the readers that already take them (no ledger entry named the stat before).
 
-- id: model-read-mechc97-skeletal-cleric-heal
-  title: "Skeletal Cleric's Heal (skeletal_cleric_grants_base_life_regeneration_rate_per_minute) is read by MECH-B's minion heal model (models.CLERIC_HEAL, MECHB92)"
-  kind: gem_stat
-  model: models
-  match: '^skeletal_cleric_grants_base_life_regeneration_rate_per_minute$'
-  replace: []
-  stats: ["skeletal_cleric_grants_base_life_regeneration_rate_per_minute"]
-  skill: [Summon Skeletal Cleric]
-  confidence: MEDIUM-LOW
-  notes: >-
-    (MECHC97; COVU4 family 1) HealSkeletonClericMinion's Buff grants this regeneration by the Cleric's actor level; PoB
-    never applies it (vendor Data/Skills/minion.lua and its description alone). MECHB92's models.CLERIC_HEAL holds the
-    game's per-level values (776 .. 136,534 Life a minute, levels 1 .. 79) and models' minion heal readers apply it to the
-    Reviving minions over the Buff's 4 s at the Clerics' cast rate (R83-5 rows: two Heals stack / one a Cleric), feeding
-    the minions' boss deaths (Assumptions.minion_boss_kill_rates). This entry only names the stat's reader.
-  sources: ["builder/search/models.py (CLERIC, CLERIC_HEAL and the note above them)"]
-  status: proposed
+# (TRAIN 170: model-read-mechc97-skeletal-cleric-heal dropped: MECHB112's model-mechb112-cleric-heal-regen names the same one reader, models.cleric_heal, and came first)
 
 - id: flavour-mechc97-quality-display-is-gem
   title: "The gems' '..._is_gem' quality display flags (37): they pick which text the quality line shows; the number is the real stat beside them (no number moves)"

@@ -4,7 +4,7 @@
   title: "Elemental Storm (Tempest Caller's side storms, a storm main, the storms' hits for the bars) reaches the boss only while it stays in each stationary storm: x bosses.stay_share(the storm's radius, its Duration) (an OVERCOUNT: every storm hit the boss all its life before)"
   kind: model
   model: storm_stay
-  stats: ["active_skill_base_area_of_effect_radius", "base_skill_effect_duration", "number_of_tornados_allowed"]
+  stats: ["active_skill_base_area_of_effect_radius", "base_skill_effect_duration"]
   skill: ["Elemental Storm"]
   confidence: MEDIUM-LOW
   notes: >-
@@ -19,7 +19,10 @@
   title: "Tornado, Thunderstorm, Solar Orb and Thrashing Vines (PoB-only placed skills) reach the boss only while it stays in what was left where they were cast: x bosses.stay_share(radius, the shorter of the Duration and the interval between uses) on the main's DPS or a side group's Full DPS entry (an OVERCOUNT: PoB scores them on the boss all their life)"
   kind: model
   model: placed_skill_model
-  stats: ["base_skill_effect_duration", "active_skill_base_area_of_effect_radius", "number_of_tornados_allowed", "solar_orb_base_maximum_number_of_orbs", "base_number_of_awakened_forests_allowed", "tornado_movement_speed_+%_final"]
+  # (TRAIN 170: the Limits these skills' stats set (number_of_tornados_allowed, base_number_of_awakened_forests_allowed,
+  # solar_orb_base_maximum_number_of_orbs) and Tornado's drift speed left this entry: no code here reads them (checked:
+  # git grep of each id over builder/ and engine/: comments only, and the bridge's RAMP12 / RAMP13 instance limits))
+  stats: ["base_skill_effect_duration", "active_skill_base_area_of_effect_radius"]
   skill: ["Tornado", "Thunderstorm", "Solar Orb", "Thrashing Vines"]
   confidence: MEDIUM-LOW
   notes: >-
