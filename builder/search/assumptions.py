@@ -22354,9 +22354,15 @@ class Assumptions:
                     continue
                 done.add(name)
                 got = build.call("setRates", index=g["index"], active=n).get("sets") or []
-                ls_radius = max((number(s_.get(spec[0])) for s_ in got), default=0.0) / 10
-                ls_duration = max((number(s_.get("Duration")) for s_ in got), default=0.0)
-                ls_stay, ls_fixed, ls_how = models.linger_stay(stats, ls_radius, ls_duration, presses[name], spec[1])
+                if name in models.LINGER_STAY_PARTS:  # (MECH149, R99-4: each part's own radius and time)
+                    ls_stay, ls_fixed, ls_how, ls_radius, part = models.linger_parts_stay(
+                        stats, got, models.LINGER_STAY_PARTS[name], presses[name])
+                    spec = (spec[0] if not part else next(k for lb, k, _, _ in models.LINGER_STAY_PARTS[name]
+                                                          if lb == part),) + tuple(spec[1:])
+                else:
+                    ls_radius = max((number(s_.get(spec[0])) for s_ in got), default=0.0) / 10
+                    ls_duration = max((number(s_.get("Duration")) for s_ in got), default=0.0)
+                    ls_stay, ls_fixed, ls_how = models.linger_stay(stats, ls_radius, ls_duration, presses[name], spec[1])
                 if ls_stay >= 1.0 - 1e-9:
                     continue
                 objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * ls_stay

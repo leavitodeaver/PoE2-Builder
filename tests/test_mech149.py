@@ -124,3 +124,22 @@ def test_deception_clone_blast_needs_the_boss_still_there():
         assert dps / still_dps == pytest.approx((100.0 + 1000.0 * stay) / 1100.0, rel=1e-6)
     else:
         assert dps == pytest.approx(still_dps)
+
+
+# ---- R99-4 (MECH143 OPEN 1): side Storm Lance / Spear of Solaris stay by each part's own radius and time ----
+def test_side_parts_stay_takes_each_parts_radius_and_the_larger_stay():
+    from builder.search import bosses, models
+    boss = {"_boss": bosses.DEFAULT}
+    lance = [{"label": "Projectile", "AreaOfEffectRadius": 20, "Duration": 6.0},
+             {"label": "Frenzy-Charged", "AreaOfEffectRadius": 20, "AreaOfEffectRadiusSecondary": 30, "Duration": 1.5},
+             {"label": "Lodged Spear", "AreaOfEffectRadius": 20, "Duration": 6.0}]
+    stay, fixed, how, radius, part = models.linger_parts_stay(boss, lance, models.LINGER_STAY_PARTS["Storm Lance"], 0.2)
+    lodged = models.linger_stay(boss, 2.0, 6.0, 0.2, 3)[0]
+    charged = models.linger_stay(boss, 3.0, 1.5, 0.2, 0)[0]
+    assert stay == pytest.approx(max(lodged, charged)) and part == "Frenzy-Charged" and radius == 3.0
+    assert charged > lodged  # (the short charged life keeps more: the higher reading taken)
+    solaris = [{"label": "Impact", "AreaOfEffectRadius": 20}, {"label": "Pulse", "AreaOfEffectRadius": 20}]
+    s_stay = models.linger_parts_stay(boss, solaris, models.LINGER_STAY_PARTS["Spear of Solaris"], 0.1)
+    assert s_stay[0] == pytest.approx(models.bosses.stay_share(boss, 2.0, 4.0)[0]) and s_stay[4] == "Pulse"
+    assert models.linger_parts_stay(boss, [], models.LINGER_STAY_PARTS["Storm Lance"], 0.2)[0] == 1.0
+    assert "Volcano" not in models.LINGER_STAY  # (its side reach UNVERIFIED: left as it was)

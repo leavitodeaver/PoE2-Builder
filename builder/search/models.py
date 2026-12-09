@@ -30818,8 +30818,9 @@ LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
 # AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share PoB's DPS already scores at every
 # bolt: not read here, the higher reading), Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
 # Not cut (named): Galvanic Field (its Orb is attached to the enemy, it moves with the boss), Ball Lightning / Elemental
-# Storm / Starfall (their own models), and Spear of Solaris, Storm Lance, Volcano as SIDE skills (which
-# radius bounds their stay is not settled: UNVERIFIED, an OVERCOUNT kept, routed). Rows: the boss standing still.
+# Storm / Starfall (their own models), and Volcano as a SIDE skill (which radius bounds its stay is not settled:
+# UNVERIFIED, an OVERCOUNT kept, routed; Spear of Solaris and Storm Lance: settled by R99-4, LINGER_STAY_PARTS below,
+# MECH149). Rows: the boss standing still.
 # (MECH143; AUDIT64 A64-12) Solar Orb's Limit is 1 (SolarOrbPlayer solar_orb_base_maximum_number_of_orbs 1, PoB act_int.lua),
 # so its window is its Duration at most 1 / presses (before: its Duration, a cut too deep for a Solar Orb pressed faster).
 # (MECH143, the same commit series) Rain of Arrows too: its arrows fall within its 3.6 m area at the target
@@ -30828,6 +30829,39 @@ LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
 LINGER_STAY = {"Thunderstorm": ("AreaOfEffectRadius", 1), "Firestorm": ("AreaOfEffectRadiusSecondary", 1),
                "Icestorm": ("AreaOfEffectRadiusSecondary", 3), "Solar Orb": ("AreaOfEffectRadius", 1),
                "Rain of Arrows": ("AreaOfEffectRadius", 0)}
+# (MECH149; RESEARCH99 R99-4, research/side-skill-stay-radius-volcano-solaris-stormlance-r99.md, HIGH from the game's
+# stat sets + poe2db: MECH143's OPEN 1, the OVERCOUNT kept until the answer) Storm Lance and Spear of Solaris as pressed
+# SIDE skills: the part's own radius and time bound the stay (LINGER_STAY_PARTS: {name: ((set label, radius key, fixed
+# seconds or None for the set's Duration, Limit), ...)}), the stay the LARGEST over the parts PoB gives (which part a
+# side group plays isn't read: the higher reading, LOW). Storm Lance: the Lodged Spear's bolts within 2 m
+# (AreaOfEffectRadius 20) for its Duration (6 s), 3 spears at most; Frenzy-Charged within 3 m (the secondary 30) for its
+# 1.5 s, then the instant 3 m Detonation (not cut). Spear of Solaris: the Pulse set's 2 m for its 20 pulses x 0.2 s =
+# 4 s (no Duration stat on the set; solaris_spear_number_of_pulses x solaris_spear_pulse_delay_ms at base: quality /
+# level mods to them not read, LOW); the Impact is instant (not cut); its Ignited Ground (2 -> 4 m) is an ailment
+# source, conditions' reader. Volcano as a SIDE skill stays uncut (R99-4: the spray's 3 m reach UNVERIFIED and its
+# landing share per projectile, R57-5's formula, is MECHB116's: an OVERCOUNT kept, said).
+LINGER_STAY_PARTS = {"Storm Lance": (("Lodged Spear", "AreaOfEffectRadius", None, 3),
+                                     ("Frenzy-Charged", "AreaOfEffectRadiusSecondary", None, 0)),
+                     "Spear of Solaris": (("Pulse", "AreaOfEffectRadius", 4.0, 0),)}
+LINGER_STAY.update({name: parts[0][1:2] + parts[0][3:4] for name, parts in LINGER_STAY_PARTS.items()})
+
+
+def linger_parts_stay(boss: dict | None, sets: list[dict], parts: tuple, presses: float
+                      ) -> tuple[float, float, str, float, str]:
+    """(MECH149, LINGER_STAY_PARTS) (stay, the fixed-move row's, how, radius m, the part) for a side skill with several
+    parts: each part's set in `sets` (setRates rows, by label) read through linger_stay; the largest stay kept (the
+    higher reading). (1, 1, "", 0, "") when no part's set is found."""
+    best = None
+    for label, key, seconds, limit in parts:
+        row = next((x for x in sets if x.get("label") == label), None)
+        if row is None:
+            continue
+        radius = number(row.get(key)) / 10
+        life = number(seconds) if seconds else number(row.get("Duration"))
+        stay, fixed, how = linger_stay(boss, radius, life, presses, limit)
+        if best is None or stay > best[0]:
+            best = (stay, fixed, f"{label}: {how}", radius, label)
+    return best if best is not None else (1.0, 1.0, "", 0.0, "")
 
 
 def linger_stay(boss: dict | None, radius: float, duration: float, presses: float, limit: int = 0
