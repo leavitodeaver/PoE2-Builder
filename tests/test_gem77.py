@@ -123,6 +123,21 @@ def test_malignant_growth_parts_use_their_own_boss_still_there_share():
     assert "Malignant Growth (1.0)" in notes[0]["basis"] or any("Malignant" in str(n) for n in notes)
 
 
+def test_accelerated_growth_explosions_hit_with_1_0s_base():
+    """AUDIT66 A66-19, 1.0.0 lines 1162 / 1163: the explosion's level-20 base 150-225 (tier I) / 225-338 (Malignant
+    Growth), from 111-167: PoB 0.5's hit x375 / 278 and x563 / 278; MEDIUM at level 20, LOW at other levels."""
+    from builder.search import models
+
+    two, how = models.ag_damage_10([{"name": "Malignant Growth", "level": 20}, {"name": "Vine Arrow"}])
+    assert two == pytest.approx(563 / 278) and "line 1163" in how and "MEDIUM" in how
+    one, how = models.ag_damage_10([{"name": "Accelerated Growth", "level": 15}])
+    assert one == pytest.approx(375 / 278) and "line 1162" in how and "LOW: the gem is level 15" in how
+    assert models.ag_damage_10([{"name": "Accelerated Growth II", "enabled": False}]) == (1.0, "")
+    part = {"source": "Vine Arrow", "uses": 2.0, "blast": 100.0 * two, "blast_how": how}
+    dps, notes = models.accelerated_growth_model([part], 1.0, [])
+    assert "line 1162" in notes[0]["basis"]
+
+
 def test_charged_and_polar_sparks_ride_spell_casts_in_1_0():
     """1.0.0 lines 1236 / 1237: Empowered Sparks I / II are Charged / Polar Sparks, and a Power Charge makes the next 3
     Spell casts trigger them (not 3 Attacks): both names are matched, and the model's text says Spell casts."""

@@ -17943,11 +17943,35 @@ AG_DELAY = 1.2  # (seconds: the explosion's "Explosion occurs after 1.2 seconds"
 # explosion no longer Blind Enemies on hit, now has an explosion radius of 2.5 metres (previously 1.8 metres), and the
 # explosion now occurs after 3 seconds (previously 1.2)." Under rules10.on() a group supported by it (either name,
 # AG_TIER_TWO) is counted at this radius and delay (assumptions.accelerated_growth: its own still_there); tier I keeps
-# 1.2 s / 1.8 m (line 1162 changes only its damage). Its new damage (225-338 at level 20) comes with the 1.0 gem data
-# (WAITS-1.0-DATA: PoB 0.5's explosion hit is read until then, an UNDERCOUNT of ~x2 at level 20); the Blind it drops is
-# read nowhere here.
+# 1.2 s / 1.8 m. The Blind it drops is read nowhere here.
+# The damage (AUDIT66 A66-19: the note gives it, R10 rule 2): line 1162 "Accelerated Growth I: The triggered explosion
+# now deals 3 to 5 Physical Damage at level 1, scaling up to 150 to 225 at level 20 (previously 4 to 6, scaling up to 111
+# to 167)"; line 1163, Malignant Growth: "5 to 7 ... at level 1, scaling up to 225 to 338 at level 20 (previously 4 to 6,
+# scaling up to 111 to 167)". Under rules10.on() PoB 0.5's explosion hit (AverageHit, built on the 0.5 base) is scaled by
+# the level-20 ratio of the base's midpoints, AG_DAMAGE_10: tier I 375 / 278 (x1.349), Malignant Growth 563 / 278
+# (x2.025), provisional until the 1.0 gem data (11 Dec). MEDIUM at level 20 (the search's usual gem level); LOW at other
+# levels (level 1's ratios are 8 / 10 and 12 / 10: the curve between isn't in the note); and the ratio carries to any
+# flat damage PoB added to the explosion (none read for it: the lower-risk reading is the base's).
 MALIGNANT_GROWTH_DELAY_10, MALIGNANT_GROWTH_RADIUS_10 = 3.0, 2.5
 AG_TIER_TWO = ("Accelerated Growth II", "Malignant Growth")
+AG_TIER_ONE = ("Accelerated Growth", "Accelerated Growth I")  # (PoB 0.5's name, 1.0's)
+AG_DAMAGE_10 = {1: (150 + 225) / (111 + 167), 2: (225 + 338) / (111 + 167)}
+
+
+def ag_damage_10(gems: list[dict]) -> tuple[float, str]:
+    """(R10 GEM77, AUDIT66 A66-19) (the factor on PoB 0.5's explosion hit under the 1.0 rules, how) for a group's gems:
+    Malignant Growth's or tier I's level-20 ratio (AG_DAMAGE_10), 1.0 with no Accelerated Growth support enabled."""
+    on = [g for g in gems or [] if g.get("enabled", True)]
+    tier = 2 if any(g.get("name") in AG_TIER_TWO for g in on) else 1 if any(
+        g.get("name") in AG_TIER_ONE for g in on) else 0
+    if not tier:
+        return 1.0, ""
+    level = next((number(g.get("level")) for g in on if g.get("name") in (AG_TIER_TWO if tier == 2 else AG_TIER_ONE)),
+                 0.0)
+    ratio = AG_DAMAGE_10[tier]
+    return ratio, (f"1.0's {'Malignant Growth' if tier == 2 else 'Accelerated Growth I'} base, 1.0.0 line {1161 + tier}: "
+                   f"PoB 0.5's hit x{ratio:.3f}, the level-20 ratio ("
+                   + ("MEDIUM" if level in (0.0, 20.0) else f"LOW: the gem is level {level:g}") + ")")
 # base_number_of_projectiles 5 (ToxicGrowthPlayer's Pustules set; patch 0.5.0 "Now fires 5 Pustules"). PoB's ProjectileCount
 # for it is 1 (its number_of_projectiles_override 1, act_dex.lua: one impact counted), so it can't give the count.
 TOXIC_PUSTULES = 5.0
@@ -18069,7 +18093,8 @@ def accelerated_growth_model(parts: list[dict], share: float, share_parts: list[
                     f"{share:.0%} Overgrown"
                     + (f" x {stay_part:.0%} the boss still there ({part['stay_how']})" if part.get("stay") is not None
                        else f" x {stay:.0%} the boss still there" if there else "")
-                    + f" = {rate:.2f} explosions a second at {blast:,.1f}")
+                    + f" = {rate:.2f} explosions a second at {blast:,.1f}"
+                    + (f" ({part['blast_how']})" if part.get("blast_how") else ""))
     why = (("; Overgrown share: " + "; ".join(share_parts)) if share_parts else
            "; nothing the build uses Overgrows its plants (no Thunderstorm with a use rate, no \"chance to immediately "
            "Overgrow\" line): 0")

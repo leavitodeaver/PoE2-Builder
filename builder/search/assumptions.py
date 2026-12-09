@@ -6080,6 +6080,11 @@ def accelerated_growth(build: Build, found: list[models.Skill], texts: list[str]
         if rules10.on() and any(g.get("name") in models.AG_TIER_TWO and g.get("enabled", True)
                                 for g in group.get("gems") or []):
             part["tier_two"] = True  # (R10 GEM77: Malignant Growth's 3 s / 2.5 m, models.MALIGNANT_GROWTH_*_10)
+        if rules10.on():  # (R10 GEM77, AUDIT66 A66-19: 1.0's explosion damage, models.AG_DAMAGE_10's note)
+            ratio, how = models.ag_damage_10(group.get("gems") or [])
+            if how:
+                part["blast_how"] = how + f"; 0.5's hit {part['blast']:,.1f}"
+                part["blast"] *= ratio
         parts.append(part)
     if not parts:
         return 0.0, []
