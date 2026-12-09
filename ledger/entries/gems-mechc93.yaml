@@ -669,7 +669,9 @@
   notes: >-
     assumptions.extraction_remnants (MECHC93; EXTRACTION_STAT's note) into infusion_supply's "Any" (Verisium) supply:
     the support's chance x the enemies killed a second (models.kill_rate: the boss preset's adds; 0 on a lone boss), every
-    add taken as killed by the supported skill (LOW) and its Remnant collected (MEDIUM-LOW). An UNDERCOUNT on the King in
+    add's killing blow taken as landed by the supported skills in their share of the build's damage (extraction_shares:
+    their useRates full damage over PoB's FullDPS, held to 1; MECHC98 / AUDIT60 A60-54, MEDIUM-LOW; row, every add killed
+    by the supported skill, the old headline) and its Remnant collected (MEDIUM-LOW). An UNDERCOUNT on the King in
     the Mists' and Atziri's presets before.
   sources: ["builder/search/assumptions.py (EXTRACTION_STAT, extraction_remnants, infusion_supply)",
             "builder/search/conditions.py (_infusion_supply)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/other.lua (SupportRunicExtractionPlayer)"]
