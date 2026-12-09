@@ -105,3 +105,69 @@ def test_564_a_poisoning_main_skill_keeps_the_boss_poisoned():
 
     up, how = assumptions.impale_poisoned_share(FakeBuild())
     assert up > 0.9 and "Poisoned" in how
+
+
+# ---- 1.0.0 lines 867 / 1054 / 1055: threshold-share Energy capped at 100%, no hidden k (OVERCOUNT before) ----
+
+BASE_82 = 71303.0  # (PoB's monsterAilmentThresholdTable at 82)
+
+
+def _energy_switches(monkeypatch):
+    # the 0.5 headline's switches all ON: under 1.0 none of the uncapped share or k may come through
+    monkeypatch.setattr(models, "META_ENERGY_K", "headline")
+    monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", True)
+    monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", True)
+    monkeypatch.setattr(models, "META_ENERGY_PREMIT", True)
+
+
+def _crit_stats(**extra):
+    return {"LedgerEnemyLevel": 82, "EnemyAilmentThreshold": BASE_82, "_boss_power": (20.0, ""), "Speed": 2.0,
+            "HitChance": 100.0, "CritChance": 50.0, "FireCritAverage": 3565.15, "FireStoredCritAvg": 7130.3,
+            "FireHitAverage": 1782.6, "FireStoredHitAvg": 3565.15, **extra}
+
+
+def test_867_the_share_is_capped_at_100_percent(rules10, monkeypatch):
+    _energy_switches(monkeypatch)
+    assert models.threshold_share(5.0, 1.0) == 1.0
+    assert models.threshold_share(0.5, 1.0) == pytest.approx(0.5)
+    assert "capped at 100%" in models.share_words()
+
+
+def test_867_the_05_switch_still_uncaps_it(rules05, monkeypatch):
+    _energy_switches(monkeypatch)
+    assert models.threshold_share(5.0, 1.0) == pytest.approx(5.0)
+
+
+def test_1054_cast_on_critical_has_no_hidden_factor(rules10, monkeypatch):
+    _energy_switches(monkeypatch)
+    k, how = models.energy_k("crit", {"LedgerEnemyLevel": 82})
+    assert k == 1.0 and "1054" in how
+    assert models.energy_k_reading(82) == 1.0
+    gain, how = models.energy_gain("Cast on Critical", _crit_stats(), "Fireball")
+    # 1 crit/s x Power 20 x (7,130.3 / 71,303) x 1 (0.5's headline: x2.5)
+    assert gain == pytest.approx(1.0 * 20 * 0.1)
+    assert "uncapped" not in how
+
+
+def test_1054_a_crit_past_the_threshold_gives_its_power_once(rules10, monkeypatch):
+    _energy_switches(monkeypatch)
+    gain, _ = models.energy_gain("Cast on Critical", _crit_stats(FireStoredCritAvg=BASE_82 * 4), "Fireball")
+    assert gain == pytest.approx(1.0 * 20 * 1.0)
+
+
+def test_867_spell_on_hit_loses_k_too(rules10, monkeypatch):
+    _energy_switches(monkeypatch)
+    gain, _ = models.energy_gain("Thundergod's Wrath", _crit_stats(CritChance=0.0), "Boneshatter", None)
+    # 2 hits/s x 3 per Power x 20 x (3,565.15 / 71,303), no k
+    assert gain == pytest.approx(2 * 3 * 20 * 0.05)
+
+
+def test_1055_an_ignites_energy_reads_the_whole_ignite_capped_without_pattomans_row(rules10, monkeypatch):
+    _energy_switches(monkeypatch)
+    base = {"Speed": 2.0, "HitChance": 100, "CritChance": 0, "EnemyAilmentThreshold": 10000.0,
+            "IgniteChanceOnHit": 100, "IgniteDPS": 500.0, "IgniteDuration": 4.0, "IgniteEffMult": 0.5}
+    gain, how = models.energy_gain("Cast on Elemental Ailment", base, "Fireball")
+    assert gain == pytest.approx(2.0 * 0.2 * models.BOSS_POWER) and "Pattoman" not in how
+    big = {**base, "IgniteDPS": 50000.0}
+    monkeypatch.setattr(models, "META_ENERGY_FILL_LIMIT", False)
+    assert models.energy_gain("Cast on Elemental Ailment", big, "Fireball")[0] == pytest.approx(2.0 * models.BOSS_POWER)

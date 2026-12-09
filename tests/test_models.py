@@ -1913,6 +1913,7 @@ def test_an_ignite_gives_energy_at_its_share_of_the_bosss_ailment_threshold(monk
     """MECHB30 (PATCH_CHECK M2-1, an OVERCOUNT before): "Gains {0} Energy per Power of enemies you Ignite ..., modified by
     the percentage of the enemy's Ailment Threshold the Ignite will deal": an Ignite gives Power x (IgniteDPS x
     IgniteDuration / threshold), capped at 100% (UNVERIFIED); a Shock keeps the whole Power."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: 0.5's uncapped share; 1.0's cap in tests/test_r10_mechbb1.py)
     base = {"Speed": 2.0, "HitChance": 100, "CritChance": 0, "EnemyAilmentThreshold": 10000.0}
     ignite = {**base, "IgniteChanceOnHit": 100, "IgniteDPS": 500.0, "IgniteDuration": 4.0}
     for meta in ("Cast on Elemental Ailment", "Elemental Invocation"):

@@ -4664,18 +4664,33 @@ META_ENERGY_FILL_LIMIT = os.environ.get("POE2_META_ENERGY_FILL_LIMIT", "1") != "
 THRESHOLD_KINDS = ("crit", "ailment", "melee hit")
 
 
+# 1.0 (R10 MECHBB1; 1.0.0 line 867, an OVERCOUNT before): "Generating Energy with Skills modified by the percentage of
+# the enemy's Ailment Threshold is now accurate to it's description, and the percentage is capped at 100%, resulting in
+# the maximum base Energy generated per instance of Energy generation being equal to Monster Power of the target.
+# Previously, scaling damage beyond a certain point relative to enemy Ailment Threshold resulted in generating more
+# Energy." So under rules10 the share is capped at 1 whatever POE2_META_ENERGY_UNCAPPED says (that switch, and its
+# uncapped headline, are 0.5's only: energy_uncapped()); "accurate to its description" also ends the hidden factor k
+# (energy_k_reading: 1 under rules10; line 1054 names Cast on Critical's "hidden multiplier" outright, line 867 covers
+# every threshold-share gem, Spell on Hit's "melee hit" too: MEDIUM for those, HIGH for Cast on Critical).
+def energy_uncapped() -> bool:
+    """Whether a threshold share runs past 1 (0.5 only, META_ENERGY_UNCAPPED; 1.0 caps it: line 867)."""
+    return META_ENERGY_UNCAPPED and not rules10.on()
+
+
 def threshold_share(dealt: float, threshold: float) -> float:
     """(MECHB103, R90-1) the share of its Power a hit / Ignite dealing `dealt` gives against the boss's Ailment Threshold:
-    uncapped (META_ENERGY_UNCAPPED), else capped at 1; the whole Power when the threshold wasn't read."""
+    uncapped (energy_uncapped(): 0.5 with META_ENERGY_UNCAPPED), else capped at 1 (1.0: line 867); the whole Power
+    when the threshold wasn't read."""
     if threshold <= 0:
         return 1.0
     share = max(dealt, 0.0) / threshold
-    return share if META_ENERGY_UNCAPPED else min(1.0, share)
+    return share if energy_uncapped() else min(1.0, share)
 
 
 def share_words() -> str:
     """(MECHB103) how the share's cap reads in a note (MECHB105: the fill limit's words on its own switch)."""
-    cap = ("uncapped: no source states a cap (RESEARCH90 R90-1, MEDIUM-LOW)" if META_ENERGY_UNCAPPED
+    cap = ("capped at its Power (1.0.0 line 867: 'the percentage is capped at 100%')" if rules10.on()
+           else "uncapped: no source states a cap (RESEARCH90 R90-1, MEDIUM-LOW)" if META_ENERGY_UNCAPPED
            else "capped at its Power: UNVERIFIED")
     return cap + ("; one hit triggers at most once, the Energy past the gem's maximum lost (HIGH)"
                   if META_ENERGY_FILL_LIMIT else "")
@@ -4767,7 +4782,7 @@ def energy_k_h2(level: int) -> float:
 
 def energy_k_reading(level: int, reading: str | None = None) -> float:
     """(MECHB107) k under `reading` (POE2_META_ENERGY_K's values: headline / h2 / a number; default the switch's)."""
-    reading = (reading or META_ENERGY_K).strip().lower()
+    reading = (reading or ("1" if rules10.on() else META_ENERGY_K)).strip().lower()  # (1.0: no hidden k, 867 / 1054)
     if reading == "headline":
         return min(energy_k_h2(level), K_CAP)
     if reading == "h2":
@@ -4783,6 +4798,9 @@ def energy_k(kind: str, stats: dict) -> tuple[float, str]:
     outside K_KINDS."""
     if kind not in K_KINDS:
         return 1.0, ""
+    if rules10.on():
+        return 1.0, ("no hidden Energy factor (1.0.0 line 1054: Cast on Critical's 'hidden multiplier' removed; line 867: "
+                     "threshold-share Energy 'now accurate to its description')")
     level, where = energy_level(stats)
     k = energy_k_reading(level)
     h2 = energy_k_h2(level)
@@ -4858,7 +4876,7 @@ def ignite_energy_share(stats: dict) -> tuple[float, str]:
     if threshold <= 0:
         return 1.0, "the boss's Ailment Threshold wasn't read: the whole Power (labelled)"
     share = threshold_share(total, threshold)
-    row = (f"; row, capped at 100%: Power x {min(1.0, share):.0%}" if META_ENERGY_UNCAPPED and share > 1.0 + 1e-9
+    row = (f"; row, capped at 100%: Power x {min(1.0, share):.0%}" if energy_uncapped() and share > 1.0 + 1e-9
            else "")
     return share, (f"Power x {share:.0%}: an Ignite dealing {total:,.0f} against the boss's {threshold:,.0f} Ailment "
                    "Threshold, the game's 'modified by the percentage of the enemy's Ailment Threshold the Ignite will "
@@ -4877,7 +4895,11 @@ def pattoman_ignite_row(stats: dict, share: float) -> str:
     the whole Ignite (IgniteDPS x IgniteDuration, after mitigation) over PoB's threshold: base 4 s gives 0.8 x the hit,
     so the two part by 1.25 x k (more with resistances, less with longer Ignites). A row, the headline unchanged."""
     dps, threshold = number(stats.get("IgniteDPS")), number(stats.get("EnemyAilmentThreshold"))
-    if dps <= 0 or share <= 0 or threshold <= 0:
+    if dps <= 0 or share <= 0 or threshold <= 0 or rules10.on():
+        # (1.0, R10 MECHBB1: line 1055, Ignite Energy "now correctly modified by the percentage of the enemy's Ailment
+        # Threshold the Ignite will deal ... modifying your ignite duration and magnitude will now generate more energy":
+        # the headline's whole-Ignite reading IS 1.0's; Pattoman's hit-based formula (0.5's measured one) and its hidden
+        # constant are gone with 867 / 1054)
         return ""
     eff = min(max(number(stats.get("IgniteEffMult")) or 1.0, 1e-6), 10.0)
     level, _ = energy_level(stats)
@@ -5032,7 +5054,9 @@ def energy_gain(meta: str, stats: dict, main: str, skill: Skill | None = None) -
         # Ailment Threshold lines: 0.1.0d's "now also cares about the Damage of the hit" only). Whether a hit past the
         # threshold gives more than its Power is UNVERIFIED: the lower (capped at 1) was the headline; since MECHB103 (R90-1) uncapped is, capped the row
         uncapped = crit_hit / threshold if threshold > 0 else 1.0
-        if META_ENERGY_UNCAPPED:  # (MECHB103, R90-1: the headline uncapped, capped at 1 the row)
+        if rules10.on():  # (1.0: capped at 100%, line 867; no uncapped row)
+            row = ""
+        elif META_ENERGY_UNCAPPED:  # (MECHB103, R90-1: the headline uncapped, capped at 1 the row)
             row = (f"; row, capped at its Power (the old reading): {crits * power * min(1.0, uncapped):.2f} Energy a "
                    f"second" if uncapped > 1.0 + 1e-9 else "")
         else:
@@ -5887,7 +5911,7 @@ def melee_hit_share(typed: dict[str, tuple[float, float]], crit: float, threshol
     crit = min(max(crit, 0.0), 1.0)
     share = (1 - crit) * threshold_share(hit, threshold) + crit * threshold_share(crit_hit, threshold)  # (R90-1)
     capped = (1 - crit) * min(1.0, hit / threshold) + crit * min(1.0, crit_hit / threshold)
-    row = (f"; row, capped at its Power: {capped:.0%}" if META_ENERGY_UNCAPPED and share > capped + 1e-9 else "")
+    row = (f"; row, capped at its Power: {capped:.0%}" if energy_uncapped() and share > capped + 1e-9 else "")
     return share, (f"a {hit:,.0f} hit ({crit_hit:,.0f} on a crit, {crit:.0%} of them) against the boss's {threshold:,.0f} "
                    f"Ailment Threshold: {share:.0%} of its Power (\"modified by the percentage of the enemy's Ailment "
                    f"Threshold the Hit will deal\", game files; {share_words()}){row}")

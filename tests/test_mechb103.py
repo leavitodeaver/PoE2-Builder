@@ -15,6 +15,7 @@ def _old_energy_reading(monkeypatch):
     monkeypatch.setattr(models, "META_ENERGY_K", "1")
     monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", False)
     monkeypatch.setattr(models, "META_ENERGY_PREMIT", False)
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: R90-1's uncapped share is 0.5's; 1.0 caps it, line 867)
 
 STATS = {"EnemyAilmentThreshold": 1000.0, "_boss_power": (20.0, ""), "Speed": 2.0, "HitChance": 100.0,
          "CritChance": 0.0}

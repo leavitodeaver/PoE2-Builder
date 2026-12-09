@@ -15,6 +15,7 @@ def _headline(monkeypatch):
     monkeypatch.setattr(models, "META_ENERGY_BASE_THRESHOLD", True)
     monkeypatch.setattr(models, "META_ENERGY_PREMIT", True)
     monkeypatch.setattr(models, "META_ENERGY_UNCAPPED", True)
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: k is 0.5's; 1.0 removes it, lines 867 / 1054)
 
 
 def _old(monkeypatch):
