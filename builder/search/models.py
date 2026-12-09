@@ -40097,7 +40097,9 @@ def totem_regen_percent(texts: Iterable[str], up: float, support: dict | None = 
     pct = flat + each * max(up, 0.0) + grove * others
     parts = ([f"{flat:g}%"] if flat else []) + ([f"{each:g}% x {up:g} totems"] if each else []) + (
         [f"Cirel's {grove:g}% x {others:g} other totems (all in its radius, LOW)"] if grove else [])
-    return pct, (" + ".join(parts) + f" = {pct:g}% of its Life a second" if parts else "")
+    if not parts:
+        return pct, ""
+    return pct, (" + ".join(parts) + f" = {pct:g}%" if len(parts) > 1 else parts[0]) + " of its Life a second"
 
 
 # Your totems dying a second (MECHB39; the shared rate the manager asked for, 05:40 / 17:55 18 Nov, for MECH-C's Soul
