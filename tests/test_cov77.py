@@ -370,3 +370,14 @@ def test_beast_soul_siphoner_and_shade_walker_lines():
     text = _ledger_texts()
     for mod in ("MonsterAbyssSiphonAura1", "MonsterShroudWalker1", "MonsterShroudWalker2", "MonsterAbyssShadeWalker1"):
         assert mod in text, mod
+
+
+def test_mountain_teachings_fragment_links_the_reader():
+    from builder.ledger import model_entry
+
+    assert model_entry("Mountain's Teachings on Immobilising an enemy if").id == "cov77-mountain-teachings-fragment"
+
+
+def test_detonate_dead_spikes_reading_covered():
+    assert _covered("upheaval_number_of_spikes", "Detonate Dead")[0] == "ledger"
+    assert _covered("upheaval_number_of_spikes", "Glacial Cascade")[0] == "model"
