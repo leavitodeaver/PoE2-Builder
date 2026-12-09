@@ -246,7 +246,10 @@ class Charges:
             cached = getattr(build, "_build_texts", None)  # (state.Build's per-commit cache of the same lines)
             texts = cached() if callable(cached) else [line["text"] for line in build.call("sourceLines")["lines"]]
         kills, stops = bosses.kill_stats(boss).get(bosses.KILLS_STAT) or 0.0, deflect_stops(texts or [])
-        gain = cls.from_bridge(data, kills, boss, deflect_stops=stops)
+        from builder.search.recovery import LIGHT_IMMUNE_RECENT  # (MECHD22)
+
+        immune = any(LIGHT_IMMUNE_RECENT.match(str(t).strip()) for t in texts or ())
+        gain = cls.from_bridge(data, kills, boss, deflect_stops=stops, light_immune=immune)
         if OWN_OFF:  # (MECHC88: OWN_OFF's note) each switched-on charm's own trigger, read with its effect down
             gain = own_off_readings(build, gain, data, kills, boss, stops)
         if (curses_on_you := getattr(build, "self_curses", None)) and _curse_num(curses_on_you[0]) > 0:
@@ -351,7 +354,7 @@ class Charges:
 
     @classmethod
     def from_bridge(cls, data: dict, add_kills: float = 0.0, boss: str | None = None,
-                    deflect_stops: tuple = ()) -> Charges:
+                    deflect_stops: tuple = (), light_immune: bool = False) -> Charges:
         every = float(data.get("enemySkillTime") or 0.0)
         # (red-flash hits land whatever the evade and block: builder/search/boss_hits.py, MECHC5). `boss`: the request's
         # (MECHC13, an over- or undercount for a named boss: before, the shares and the per-type weights in taken_per_hit
@@ -369,6 +372,8 @@ class Charges:
                "DeflectEffect": float(data.get("deflectEffect") or 0.0)}
         if deflect_stops:  # (MECHC27) "Deflected Hits cannot inflict Bleeding / Maim on you": boss_hits.deflect_kept
             hit["_deflect_stops"] = tuple(deflect_stops)
+        if light_immune:  # (MECHD22: recovery.LIGHT_IMMUNE_RECENT, the charms' "when you become Stunned")
+            hit["_light_immune_recent"] = True
         stuns, stuns_how = boss_stuns(hit) if every > 0 else (0.0, "no boss hit lands")
         own_avoid = data.get("stunAvoidNoCharm") if CHARM_OWN_STUNS else None
         charm_stuns = (boss_stuns({**hit, "StunAvoidChance": float(own_avoid)})

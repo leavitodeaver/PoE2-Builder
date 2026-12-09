@@ -217,3 +217,23 @@ def test_heavy_stun_buildup_empties_faster_lowers_the_stun_bar():
     base = recovery._bar_seconds([(1.0, 0.6)], 0.0)
     fast = recovery._bar_seconds([(1.0, 0.6)], 0.0, 100.0)
     assert base == pytest.approx(0.6 * 2 + 0.36 / 1.0) and fast == pytest.approx(0.6 * 2 + 0.36 / 2.0)
+
+
+def test_light_stun_immunity_after_a_stun_and_the_empowered_threshold_cut_the_stuns():
+    """(MECHD22; passives-no-effect-stun-on-you's open lines) "You cannot be Light Stunned if you've been Stunned
+    Recently": s / (1 + 4 s); "N% increased Stun Threshold during Empowered Attacks": the rate mixed over the Empowered
+    share. Neither line: unchanged."""
+    from builder.search import recovery
+
+    stats = {"StunThreshold": 1000.0, "StunAvoidChance": 0.0}
+    sizes, weights = {"Physical": 400.0}, {"Physical": 1.0}
+    base, _ = recovery.stuns_taken(stats, sizes, weights, 1.0)
+    assert base > 0
+    cut, how = recovery.stuns_taken({**stats, "_texts": ["You cannot be Light Stunned if you've been Stunned Recently"]},
+                                    sizes, weights, 1.0)
+    assert cut == pytest.approx(base / (1 + 4 * base)) and "after each Stun" in how
+    high, _ = recovery.stuns_taken_base({**stats, "StunThreshold": 2000.0}, sizes, weights, 1.0)
+    mixed, how = recovery.stuns_taken({**stats, "_empowered_threshold": (100.0, 0.25)}, sizes, weights, 1.0)
+    assert mixed == pytest.approx(0.75 * base + 0.25 * high) and mixed < base and "Empowered" in how
+    assert recovery.stuns_taken({**stats, "_empowered_threshold": (100.0, 0.0)}, sizes, weights, 1.0)[0] == base
+    assert recovery.EMPOWERED_THRESHOLD.match("100% increased Stun Threshold during Empowered Attacks")

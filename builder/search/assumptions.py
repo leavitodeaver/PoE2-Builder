@@ -16764,7 +16764,15 @@ class Assumptions:
         # (MECHC78, MECHC77's leftover: an OVERCOUNT of the Stuns for an Atziri's Step wearer) `texts`, the build's lines,
         # reach recovery.deflect_stun_split: with "Cannot be Light Stunned by Deflected Hits" only the hits not Deflected
         # stun, as light_stun_lost and the charms (flasks.deflect_stops) read them
-        stunned, stunned_how = recovery.boss_stuns({**hit, "_texts": list(texts)} if texts else hit)
+        # (MECHD22: recovery.EMPOWERED_THRESHOLD's note) "N% increased Stun Threshold during Empowered Attacks" over the
+        # share of the fight in Empowered attacks: the build's Empowered uses / the main skill's uses x its time
+        emp_inc = sum(float(m.group(1)) for t in texts or () if (m := recovery.EMPOWERED_THRESHOLD.match(str(t).strip())))
+        emp_read = {}
+        if emp_inc > 0 and "Attack" in types and number(hit.get("Speed")) > 0:
+            emp_uses, _ = self.empowered_uses(stats, None)
+            emp_share = min(1.0, emp_uses / number(hit.get("Speed"))) * main_time_share(self.build, None, hits=False)
+            emp_read = {"_empowered_threshold": (emp_inc, emp_share)}
+        stunned, stunned_how = recovery.boss_stuns({**hit, **emp_read, "_texts": list(texts)} if texts else hit)
         # (MECHC16, A28-1) the net Life refilled a second between the boss's hits: the build's other Life recovery less
         # its Life costs and its own damage over time on Life (TotalBuildDegen at the Life share, LOW)
         extra = getattr(build, "extra_stats", None) or {}

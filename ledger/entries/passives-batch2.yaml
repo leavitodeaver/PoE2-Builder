@@ -97,7 +97,9 @@
     MECHC98, Retaliate). The two "empties N% faster" forms are READ since MECHD22 (recovery.DECAY_FASTER: the bar
     empties faster, Retaliate's fill falls). "You cannot be Light Stunned if you've been Stunned Recently" (fewer Light
     Stuns for boss_stuns' readers) and "increased Stun Threshold during Empowered Attacks" (part-time) are still
-    unread: OPEN, UNVERIFIED in size, routed in MECHD22's report.
+    unread: OPEN, UNVERIFIED in size, routed in MECHD22's report. Both READ since MECHD22 (the manager 9 Dec 03:59):
+    recovery.LIGHT_IMMUNE_RECENT (a 4 s dead time after each Stun, s / (1 + 4 s), for the "when Stunned" readers and
+    the charms) and recovery.EMPOWERED_THRESHOLD (the threshold over the build's Empowered-attack share of the fight).
   sources: ["builder/request/schema.py Floors", "builder/search/models.py (heavy_stun_rate: the boss's threshold)",
             "ledger/entries/pob-gaps-no-effect.yaml no-effect-parry", "coverage audit: never-on Condition:StunnedRecently"]
   test_in_game: "Not needed."

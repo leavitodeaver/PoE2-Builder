@@ -247,7 +247,43 @@ LIGHT_STUN_FLOOR, PHYSICAL_STUN_MORE, MONSTER_MELEE_STUN_MORE = 0.15, 2.0, 1.33
 STUN_MORE_PER_RECENT, RECENT_STUN_SECONDS = 0.5, 4.0  # (MECHC27, L1-1: stuns_taken)
 
 
+# (MECHD22; the re-check of passives-no-effect-stun-on-you, the manager 9 Dec 03:59) two lines PoB leaves unapplied:
+# - "You cannot be Light Stunned if you've been Stunned Recently" (PoB: never on, its Condition StunnedRecently unset):
+#   after each Stun, 4 s ("Recently") with no Light Stun: the Stuns a second s become s / (1 + 4 s) (a dead time, the
+#   Stun's own count; Heavy Stuns not added, a small overcount kept). Read from the build's lines (`_texts`) or
+#   `_light_immune_recent` (flasks' charm path).
+# - "N% increased Stun Threshold during Empowered Attacks" (PoB parses StunThreshold INC N with the condition left as
+#   text: not applied): `_empowered_threshold` = (N, q), q the share of the fight spent in Empowered attacks (Assumptions:
+#   the build's own Empowered uses over the main skill's uses x its time; MEDIUM-LOW). The rate is mixed
+#   (1 - q) s(T) + q s(T x (1 + N%)) (the INC taken as multiplying PoB's threshold: a little high, its other increases
+#   not subtracted, LOW). No Empowered uses: q 0, nothing.
+LIGHT_IMMUNE_RECENT = re.compile(r"^You cannot be Light Stunned if you've been Stunned Recently$", re.I)
+EMPOWERED_THRESHOLD = re.compile(r"^(\d+(?:\.\d+)?)% increased Stun Threshold during Empowered Attacks$", re.I)
+
+
 def stuns_taken(stats: dict, sizes: dict[str, float], weights: dict[str, float], landed: float) -> tuple[float, str]:
+    """stuns_taken_base with the two lines above (MECHD22)."""
+    texts = [str(t).strip() for t in stats.get("_texts") or ()]
+    immune = bool(stats.get("_light_immune_recent")) or any(LIGHT_IMMUNE_RECENT.match(t) for t in texts)
+    inc, share = stats.get("_empowered_threshold") or (0.0, 0.0)
+    rate, how = stuns_taken_base(stats, sizes, weights, landed)
+    if inc > 0 and share > 0 and rate > 0:
+        high, _ = stuns_taken_base({**stats, "StunThreshold": _num(stats.get("StunThreshold")) * (1 + inc / 100)},
+                                   sizes, weights, landed)
+        mixed = (1 - share) * rate + share * high
+        how += (f"; {inc:g}% increased Stun Threshold during Empowered Attacks, {share:.0%} of the fight: "
+                f"{rate * 60:.1f} -> {mixed * 60:.1f} a minute (the INC on PoB's threshold, LOW)")
+        rate = mixed
+    if immune and rate > 0:
+        cut = rate / (1 + RECENT_STUN_SECONDS * rate)
+        how += (f"; no Light Stun for {RECENT_STUN_SECONDS:g} s after each Stun (your line): {rate * 60:.1f} -> "
+                f"{cut * 60:.1f} a minute")
+        rate = cut
+    return rate, how
+
+
+def stuns_taken_base(stats: dict, sizes: dict[str, float], weights: dict[str, float], landed: float
+                     ) -> tuple[float, str]:
     """(Light Stuns the boss's hits put on you a second, how): `landed` hits a second, a `weights[t]` share of them of
     damage type t, each of `sizes[t]` damage after mitigation, against PoB's StunThreshold, less its StunAvoidChance."""
     threshold = _num(stats.get("StunThreshold"))
