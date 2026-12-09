@@ -58,9 +58,10 @@ def _skill(name, **level):
     return M.Skill.of({"name": name, "group": 1, "levelStats": level, "cooldownRecovery": 1.0})
 
 
-def test_volcano_sprays_in_the_headline():
+def test_volcano_sprays_in_the_headline(monkeypatch):
     """(MECHB61, R57-5) x1.1 from 3 stages; an eruption every 5 cast times (0.1 a second) leaves each Volcano its 8 s:
     1.6 timed sprays a second, 5 x ((0.6 + 0.5) / 3)^2 = 0.672 hits a spray at 20 against the eruption's 100 x 0.5."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB2: pins 0.5's numbers; 1.0's: test_r10_mechbb1.py)
     sets = [{"label": "Eruption", "AverageDamage": 100.0}, {"label": "Projectiles", "AverageDamage": 20.0}]
     main = _skill(M.VOLCANO)
     plain = M.volcano_channel_model(main, "Eruption", sets, cast_rate=0.5)
