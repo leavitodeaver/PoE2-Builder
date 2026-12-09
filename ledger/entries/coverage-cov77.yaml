@@ -332,10 +332,9 @@
   status: proposed
 
 - id: model-cov77-navira-oasis-flask-charges
-  title: "Navira's Oasis's 30 Life and Mana Flask charges a minute: in COVP1's Navira's Oasis play row (a press the search doesn't choose; 0 in the headline)"
+  title: "Navira's Oasis's 30 Life and Mana Flask charges a minute: read by models.navira_model (COV80: pressed on its cooldown where the build has Chilled Ground under you)"
   kind: model
   model: navira
-  play_row: true
   stats: ["oasis_x_charges_for_life_and_mana_flasks_per_minute"]
   skill: ["Navira's Oasis"]
   confidence: LOW
@@ -347,7 +346,8 @@
     navira_rows shows "with it, standing in it: 30 Life and Mana Flask charges a minute" (NAVIRA_OASIS_CHARGES) beside the
     build's Chilled Ground share (0 without). A play row, as the line's; if the search ever presses Oasis, the charges go
     to the flask model and this flag goes (ledger.play_row_entry's rule). The quality's +0.6 a point isn't read (LOW).
-  sources: ["builder/search/models.py (NAVIRA_OASIS_CHARGES, navira_rows)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)",
+    TRAIN 172 merge (TRAIN_BINDINGS 09 Dec 03:17): COV80's d8b27c2e9 replaced navira_rows with models.navira_model, which presses the Command on its cooldown in the headline where it feeds something, so this is a plain model-read stat now: play_row dropped (ledger.play_row_entry's rule).
+  sources: ["builder/search/models.py (NAVIRA_OASIS_CHARGES, navira_model)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)",
             "vendor/PathOfBuilding-PoE2/src/Data/Skills/minion.lua (ChilledGroundOasisConvertWaterDjinn)"]
   test_in_game: "Not needed (the row's)."
   status: proposed

@@ -213,10 +213,9 @@
   status: proposed
 
 - id: model-read-cov76-navira-well-recharge
-  title: "Navira's Well's increased Energy Shield Recharge Rate (djinn_granted_energy_shield_recharge_rate_+%) is COVP1's Navira play row's value"
+  title: "Navira's Well's increased Energy Shield Recharge Rate (djinn_granted_energy_shield_recharge_rate_+%) is read by models.navira_model (COV80: pressed on its cooldown where the build has Energy Shield)"
   kind: model
   model: navira
-  play_row: true
   stats: ["djinn_granted_energy_shield_recharge_rate_+%"]
   skill: ["Navira's Well"]
   confidence: LOW
@@ -225,7 +224,8 @@
     ESRechargeForceRestartWaterDjinn, interpolation 1), shown in navira_rows' "with it" row for 6 s of each 12 s cooldown.
     A press the search doesn't choose (COVP1's ruling: a Command costs the main skill a cast and a button), so 0 in the
     headline and the value in the play guide (model-covp1-navira-rows). Djinn level taken as the character's (LOW).
-  sources: ["builder/search/models.py (NAVIRA_WELL_RATE, navira_rows)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)"]
+    TRAIN 172 merge (TRAIN_BINDINGS 09 Dec 03:17): COV80's d8b27c2e9 replaced navira_rows with models.navira_model, which presses the Command on its cooldown in the headline where it feeds something, so this is a plain model-read stat now: play_row dropped (ledger.play_row_entry's rule).
+  sources: ["builder/search/models.py (NAVIRA_WELL_RATE, navira_model)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)"]
   status: proposed
 
 - id: model-read-cov76-navira-oasis-recoup
