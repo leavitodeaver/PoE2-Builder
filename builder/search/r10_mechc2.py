@@ -197,3 +197,24 @@ def boneshatter_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tup
 def mark_consume_count() -> float:
     """Frenzy Charges a Sniper's Mark consume on the boss grants: 3 (a Unique) under 1.0, 1 under 0.5."""
     return CHARGES_PER_UNIQUE_10 if rules10.on() else 1.0
+
+
+# ---- Remnants of Kalguur: a Remnant on Immobilising -----------------------------------------------------------------------
+# 1.0.0 line 1045: "Remnants of Kalguur: Now has 50% chance to spawn a Remnant on Immobilising an Enemy (previously only
+# when you Stunned an Enemy)." KeywordPopups Immobilised (game 26744644): "A target is immobilised if it cannot move, for
+# example due to being [Frozen], [Pinned], [HeavyStun|Heavy Stunned], or [Electrocute|Electrocuted]." So under 1.0 its
+# events are the boss's Freezes, Electrocutes, Pins and Heavy Stuns (models.immobilise_rate, from the build's own
+# buildup), no longer Light Stuns (a Light Stun doesn't stop movement; the 0.5 reading counted Heavy + Light Stuns:
+# models.stun_rate). "for example" leaves other immobilising effects open (UNVERIFIED: none read). The 50% chance and the
+# one-per-3-s limit (KALGUUR_CHANCE / KALGUUR_COOLDOWN) are unchanged by the note.
+KALGUUR_EVENTS_10 = {"freeze", "electrocute", "pin", "stun"}
+KALGUUR_EXTRA_FIELDS = ("PinBuildupAvg",)  # (models.IMMOBILISE_FIELDS' one field models.MODEL_FIELDS lacks)
+
+
+def kalguur_events(stats: dict, melee: bool) -> tuple[float, str]:
+    """(events a second that can spawn a Remnant of Kalguur, how): 1.0's Immobilises, 0.5's Stuns."""
+    from builder.search import models
+    if rules10.on():
+        rate, how = models.immobilise_rate(stats, KALGUUR_EVENTS_10)
+        return rate, f"Immobilises (1.0.0 line 1045): {how}"
+    return models.stun_rate(stats, melee)

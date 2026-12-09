@@ -12893,10 +12893,13 @@ class Assumptions:
                 melee = bool(next((s for s in skills if s["name"] == self.main_skill()), {}).get("melee"))
                 boss_stats = bosses.kill_stats(getattr(getattr(getattr(self.build, "ctx", None), "request", None),
                                                        "boss", None) or bosses.DEFAULT)
-                stuns, how = models.stun_rate({**self.build.call("stats", fields=models.MODEL_FIELDS), **boss_stats,
-                                               models.OWN_STUN_ZERO: models.main_stun_set(self.build)},  # (MECH121)
-                                              melee)
-                rate, condition = kalguur_rate(stuns), f"50% per Stun, at most one per 3 s, {how}"
+                from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1045, on Immobilising)
+                stuns, how = r10_mechc2.kalguur_events(
+                    {**self.build.call("stats", fields=[*models.MODEL_FIELDS, *r10_mechc2.KALGUUR_EXTRA_FIELDS]),
+                     **boss_stats, models.OWN_STUN_ZERO: models.main_stun_set(self.build)},  # (MECH121)
+                    melee)
+                rate, condition = kalguur_rate(stuns), (f"50% per {'Immobilise' if r10_mechc2.rules10.on() else 'Stun'}, "
+                                                        f"at most one per 3 s, {how}")
                 # (MECHB16) and its on-kill chance (ward_remnants_chance_to_spawn_orb_on_killing_enemy_%, 25 at
                 # level 20; no cooldown stat on it) at the enemies the build kills: the request's boss preset's adds
                 # (build.kills[0], models.kill_rate; 0 on the default lone boss). Own minions aren't enemies.

@@ -170,3 +170,23 @@ def test_snipers_mark_grants_3_frenzy_charges_a_consume_on_the_boss_in_1_0(rules
     stats = {"Speed": 2.0, "HitChance": 100, "CritChance": 50, "enemySkillTime": 1.0, "_mark_uses": 0.1}
     rate, how = _charge_rate(sniper, "Frenzy", stats)
     assert rate == pytest.approx(0.3) and "1.0.0 line 898" in how
+
+
+def test_remnants_of_kalguur_spawn_on_immobilising_in_1_0(rules10, monkeypatch):
+    """1.0.0 line 1045: on Immobilising (Freeze, Electrocute, Pin, Heavy Stun), no longer on any Stun."""
+    from builder.search import models
+    seen = {}
+
+    def immobilise(stats, events):
+        seen["events"] = set(events)
+        return 0.4, "test"
+    monkeypatch.setattr(models, "immobilise_rate", immobilise)
+    monkeypatch.setattr(models, "stun_rate", lambda stats, melee=False: (9.0, "stuns"))
+    rate, how = r10_mechc2.kalguur_events({}, True)
+    assert rate == 0.4 and seen["events"] == {"freeze", "electrocute", "pin", "stun"} and "1045" in how
+
+
+def test_remnants_of_kalguur_05_reads_stuns(rules05, monkeypatch):
+    from builder.search import models
+    monkeypatch.setattr(models, "stun_rate", lambda stats, melee=False: (9.0, "stuns"))
+    assert r10_mechc2.kalguur_events({}, True) == (9.0, "stuns")
