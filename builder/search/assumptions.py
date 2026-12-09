@@ -7902,7 +7902,12 @@ class Assumptions:
         energy_mods, energy_notes = energy_mods + reach_mods, energy_notes + reach_notes
         bond_mods, bond_notes = models.bond_limit_mods(found, [e["text"] for e in source_lines])  # (MECHB45, COV47)
         energy_mods, energy_notes = energy_mods + bond_mods, energy_notes + bond_notes
-        pact_mods, pact_notes = models.minion_pact_model(found, main, stats)  # (MECH-B, MECHB11: A23-2)
+        pact_temporary = None  # (MECH149: Living Lightning the only minion source: its supply, minion_pact_model's)
+        if (main is not None and models.number(main.support_stats.get(models.MINION_PACT_STAT)) > 0
+                and not any(s.summon for s in found if s.name != models.LIVING_LIGHTNING)):
+            if any(s.name == models.LIVING_LIGHTNING for s in found):
+                pact_temporary = sum(models.number(n.get("minions_per_second")) for n in living_lightning(build)[1])
+        pact_mods, pact_notes = models.minion_pact_model(found, main, stats, pact_temporary)  # (MECH-B, MECHB11: A23-2)
         energy_mods, energy_notes = energy_mods + pact_mods, energy_notes + pact_notes
         ward_mods, ward_notes = models.iron_ward_model(
             found, stats, enabled=models.IRON_WARD_ENTRY not in build.ctx.request.forbid_ledger_entries)

@@ -191,3 +191,16 @@ def test_flame_wall_is_a_placed_strip_and_fortress_a_circle():
                                           main=True)
     assert strip == pytest.approx(bosses.stay_share(boss, 0.5, 4.0)[0]) and strip < circle <= 1.0
     assert "~1 m strip" in notes[0]["basis"]
+
+
+# ---- COV80 bt3 (1.0): Minion Pact II counted x1.35 with no minion (an OVERCOUNT) ----
+def test_minion_pact_with_no_minion_to_drain_takes_its_more_out():
+    from builder.search import models
+    main = models.Skill("Frost Darts", 1, support_stats={models.MINION_PACT_STAT: 150,
+                                                         "support_minion_pact_damage_+%_final": 35})
+    stats = {"Speed": 2.0}
+    mods, notes = models.minion_pact_model([main], main, stats, temporary=0.0)
+    assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(100 * (1 / 1.35 - 1), abs=1e-3)
+    assert "no minion to drain" in notes[0]["label"]
+    assert models.minion_pact_model([main], main, stats, temporary=0.5) == ([], [])  # (a supply: PoB's, no guess)
+    assert models.minion_pact_model([main], main, stats) == ([], [])  # (supply not modelled: as before)

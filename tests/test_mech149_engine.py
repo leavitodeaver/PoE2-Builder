@@ -67,3 +67,33 @@ def test_crystalline_shards_impales_reach_the_impale_reader(engine):  # noqa: F8
     basis = " ".join(n.get("basis", "") for n in notes)
     found = re.search(r"Ice Crystal explosions \(Crystalline Shards\) Impales ([0-9.]+)/s", basis)
     assert found and float(found.group(1)) > 0
+
+
+def test_minion_pact_with_only_a_cold_living_lightning_gets_no_minion(engine):  # noqa: F811
+    """COV80's bt3 (1.0): Minion Pact II on Frost Darts with Living Lightning II as the only minion source: PoB counts
+    the +35% (Living Lightning's limit in MinionPresenceCount), but a cold skill makes no Living Lightning minion."""
+    from builder.request.schema import BuildRequest
+    from builder.search import assumptions as assumptions_mod, models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Frost Darts", level=90, budget={"gear_tier": "endgame"},
+                                        objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Frost Darts"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 1)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[{"name": "Frost Darts"}, {"name": "Minion Pact II"}, {"name": "Living Lightning II"}],
+               main=True, fullDPS=True)
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    names = [s.name for s in found]
+    main = next(s for s in found if s.name == "Frost Darts")
+    print("PROBE pact skills", names, main.support_stats.get(models.MINION_PACT_STAT))
+    assert models.LIVING_LIGHTNING in names and models.number(main.support_stats.get(models.MINION_PACT_STAT)) > 0
+    assert not any(s.summon for s in found if s.name != models.LIVING_LIGHTNING)
+    supply = sum(models.number(n.get("minions_per_second")) for n in assumptions_mod.living_lightning(build)[1])
+    stats = build.call("stats", fields=["Speed"])
+    mods, notes = models.minion_pact_model(found, main, stats, supply)
+    print("PROBE pact", supply, mods, notes)
+    assert supply == 0 and mods and mods[0]["value"] == pytest.approx(100 * (1 / 1.35 - 1), rel=1e-3)

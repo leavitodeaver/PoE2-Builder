@@ -35682,6 +35682,7 @@ def living_lightning_model(parts: list[dict]) -> tuple[float, list[dict]]:
     if not parts:
         return 0.0, []
     note = {"label": "Living Lightning: 3 Zaps a minion, one minion per Lightning hit*", "value": f"{total:,.1f} DPS",
+            "minions_per_second": dispersed,  # (MECH149: Minion Pact's temporary-minion supply, minion_pact_model)
             "basis": ("Triggered on dealing Lightning damage with the supported skill, its minions Attack every 0.14 s "
                       "and disperse after 3 Attacks (the game's text): " + "; ".join(parts_how) + ". PoB scores a minion "
                       "that never disperses: its entry is replaced (an OVERCOUNT before, where it was in Full DPS). "
@@ -41600,7 +41601,17 @@ def one_totem_ailments(main: Skill, group: list[Skill]) -> tuple[list[dict], lis
 # kills the revival lets through); the bonus is held to that share: (1 + p share) / (1 + p) as a Damage MORE. Left as PoB
 # has it: no minions (PoB's count is 0, no bonus either) and builds with temporary minions too (they feed it as well;
 # their supply isn't modelled, so no cut on a guess).
-def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[list[dict], list[dict]]:
+# (MECH149; COV80's real-PoB probe POE2T16710 on bt3 1.0 via the manager 09 Dec 14:20, an OVERCOUNT: Frost Darts 2,928
+# with Minion Pact II vs 2,170 with the socket empty, x1.35 with no minion) PoB counts a minion skill's LIMIT in
+# MinionPresenceCount whatever the minion's supply (CalcPerform 1351-1358), so Living Lightning (temporary minions, one
+# per Lightning hit) holds it at >= 1 even when its model makes none (a cold skill: 0 minions a second). The gem: "Only
+# takes effect if you have a Minion with enough life to drain the full amount" (SupportMinionPactPlayer(Two)'s
+# description, PoB sup_int.lua 6995): with no Persistent minion and every temporary one's supply modelled at 0
+# (`temporary`: minions a second, from living_lightning_model's note; None where not every temporary source is
+# modelled), there is no minion to drain: its more Damage is taken back out. A supply above 0: left as PoB has it (how
+# often a 0.4 s Living Lightning minion is there to drain isn't modelled: no cut on a guess, as before).
+def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
+                      temporary: float | None = None) -> tuple[list[dict], list[dict]]:
     if main is None:
         return [], []
     pact = number(main.support_stats.get(MINION_PACT_STAT))
@@ -41611,6 +41622,16 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict) -> t
     rate, how = minion_deaths(skills, main, stats)
     reviving = [s for s in skills if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
     count = sum(number(s.summon.get("limit")) for s in reviving)
+    if count <= 0 and temporary is not None and temporary <= 0:  # (MECH149: no minion at all to drain, above)
+        scale = 1 / (1 + more / 100)
+        return [raw_mod("Damage", "MORE", 100 * (scale - 1), main.name)], [{
+            "label": "Minion Pact: no minion to drain*", "value": f"x{scale:.3f} (its {more:g}% more out)",
+            "basis": (f"PoB gives Minion Pact's {more:g}% more whenever a minion skill's limit is counted in your "
+                      "Presence; the gem 'only takes effect if you have a Minion with enough life to drain', and this "
+                      "build makes none: no Persistent minion, and its temporary ones (Living Lightning) 0 a second "
+                      "(their own model). Row: PoB's x1"),
+            "confidence": "HIGH (the gem's own text; the supply its model's)",
+            "play": "Minion Pact needs a living minion: without one it adds nothing"}]
     if count <= 0 or any(s.summon and s not in reviving for s in skills):
         return [], []  # (none: PoB's Presence count is 0 too; temporary minions also feed it: their supply isn't modelled)
     revive, _ = revive_seconds(reviving)
