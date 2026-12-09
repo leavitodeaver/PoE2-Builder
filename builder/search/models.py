@@ -2879,6 +2879,12 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
 # repeat-echo-hollow-form-r26.md: allthings.how 30 May 2026, kami-labs 0.5, switchblade 5 Jun 2026), so PoB's number
 # stands for the one, and the model adds the 2 per Power Charge on the share of uses that find one.
 HOLLOW_FORM = "Hollow Form"
+# (R10 MECHBC1; PATCH1 row 797, an OVERCOUNT) 1.0 (1.0.0 line 797): "The Hollow Form Skill granted by the Hollow Form
+# Technique Ascendancy Skill now has You cannot gain Power Charges while using this Skill". The images' Power Charges
+# came from the build's charge gains while channelling (made / uses below); under rules10.on() none come, so the +2
+# images a charge add nothing sustained (the charges held at the channel's start: a burst row, not counted). 0.5
+# (POE2_RULES=0.5) as before. Holding no Power Charges while channelling (for the build's "per Power Charge" lines) is
+# the charge readers' (conditions, MECH-C / CHARGE_BLOCKERS' owner): routed, not done here.
 HOLLOW_IMAGES_PER_POWER = 2
 # (MECHC50; plans/gs-meta-copy-costs.md item 1, PLANS7) "Creating an Image spends Socketed Skill's Cost", "Percent of
 # Socketed Skill Cost spent@80%" (hollow_form.csd; MetaHollowFormPlayer mantra_of_illusions_cloned_skill_mana_cost_% 80,
@@ -2914,6 +2920,18 @@ def hollow_model(skills: list[Skill], stats: dict, texts: list[str], main: Skill
     found = [r for r in (_charge_rate(t, "Power", stats) for t in texts) if r is not None]
     made = (sum(r[0] for r in found) * (1 + _extra_charges(texts, "Power")[0])  # (extra charges per gain)
             if number(stats.get("PowerChargesMax")) > 0 else 0.0)
+    gone10 = ""
+    if rules10.on() and made > 0:  # (R10 MECHBC1, 1.0.0 line 797: no Power Charge gains while channelling it)
+        held = number(stats.get("PowerChargesMax"))
+        old_share = min(1.0, made / uses) if uses > 0 else 0.0
+        gone10 = (f"1.0 (patch 1.0.0): Hollow Form has \"You cannot gain Power Charges while using this Skill\", so the "
+                  f"{made:.2f} Power Charges a second the build makes elsewhere don't come while you channel it: no "
+                  f"sustained +{HOLLOW_IMAGES_PER_POWER} images, PoB's one per use stands. Rows: the {held:g} Power "
+                  f"Charges held when the channel starts give +{HOLLOW_IMAGES_PER_POWER} images to its first {held:g} "
+                  f"uses only (a burst, not counted); stopping the channel to regain charges (a play, its lost channel "
+                  f"time unpriced: a GAP); 0.5's reading (charges gained while channelling) "
+                  f"x{1 + HOLLOW_IMAGES_PER_POWER * old_share:.2f} images a use. ")
+        made = 0.0
     share = min(1.0, made / uses) if uses > 0 else 0.0
     more = 100.0 * HOLLOW_IMAGES_PER_POWER * share
     mods = [line("1% more Damage", more, skill=main.name)] if more else []
@@ -2929,7 +2947,8 @@ def hollow_model(skills: list[Skill], stats: dict, texts: list[str], main: Skill
              f"{HOLLOW_COST_PCT:g}% of the Attack's cost (hollow_form.csd): {HOLLOW_COST_PCT / 100 * (1 + HOLLOW_IMAGES_PER_POWER * share):.2f}x "
              "PoB's one full cost a use (MECHC50, MEDIUM)")
     notes = [{"label": f"Hollow Form: images per use ({main.name})", "value": round(1 + HOLLOW_IMAGES_PER_POWER * share, 2),
-              "basis": basis + ("" if made else "; the build makes no Power Charges"), "confidence": "theory"}]
+              "basis": gone10 + basis + ("" if made or gone10 else "; the build makes no Power Charges"),
+              "confidence": "theory"}]
     return mods, notes
 
 # Marks (slice 6) ---------------------------------------------------------------------------------

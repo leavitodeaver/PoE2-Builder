@@ -57,3 +57,23 @@ def test_cadiro_diamond_arrows_crit_chance_is_lucky_in_1_0(monkeypatch):
     both = models.cadiro_model([CADIRO, "Your Critical Hit Chance is Lucky"], stats, bow, {"Attack", "Projectile"}, {"Bow"})
     plain = 5 / 6 + (1 / 6) * (100 * 0.8 + 200 * 0.2) / average  # = 1: a Diamond arrow is then any arrow
     assert both[0] == [] or both[0][0]["scale"] == pytest.approx(100 * (plain - 1), abs=0.01)
+
+
+def test_hollow_form_gains_no_power_charges_while_channelled_in_1_0(monkeypatch):
+    """1.0.0 line 797: 'You cannot gain Power Charges while using this Skill': no sustained +2 images; each image still
+    spends 80% of the cost (MECHC50), now on one image a use; 0.5 keeps the charge-fed images."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    strike = Skill("Quarterstaff Strike", 2, attack=True, melee=True)
+    hollow = Skill("Hollow Form", 2)
+    texts = ["Gain a Power Charge every second"]
+    stats = {"Speed": 2.0, "PowerChargesMax": 3}
+    import builder.search.conditions as cond
+    monkeypatch.setattr(cond, "_charge_rate", lambda t, kind, st: (1.0, "test") if kind == "Power" else None)
+    mods, notes = models.hollow_model([strike, hollow], stats, texts, strike)
+    assert [m for m in mods if m.get("line") == "1% more Damage"] == []
+    assert notes[0]["value"] == 1 and "cannot gain Power Charges" in notes[0]["basis"]
+    cost = [m for m in mods if m.get("name") == "Cost"]
+    assert cost and cost[0]["value"] == pytest.approx(-20.0)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old, onotes = models.hollow_model([strike, hollow], stats, texts, strike)
+    assert old[0]["scale"] == pytest.approx(100.0) and onotes[0]["value"] == 2.0
