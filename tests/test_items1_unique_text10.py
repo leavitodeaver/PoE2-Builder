@@ -46,3 +46,27 @@ def test_game_data_carries_it_and_every_swap_finds_its_line(monkeypatch, rules):
         assert "Spells have +0.1 second to Total Cast Time" in by["Doedre's Tenure"]["raw"]
         assert "Cannot Regenerate Mana" not in by["Nightscale"]["raw"]
         assert "12% increased Skill Speed while on Full Mana" in by["Idle Hands"]["raw"]
+
+
+@pytest.mark.parametrize("rules", ["1.0", "0.5"])
+def test_base_moves(monkeypatch, rules):
+    """(1.0.0 lines 206, 364, 433, 442) Beetlebite, Zerphi's Serape, Irongrasp, Killjoy on their 1.0 bases."""
+    from builder.data import GameData
+
+    monkeypatch.setenv("POE2_RULES", rules)
+    data = GameData()
+    by = {u["name"]: u for u in data.uniques}
+    bases = {b["name"] for b in data.bases}
+    for name, (moves, level) in items10.BASE_MOVES_10.items():
+        lines = by[name]["raw"].split("\n")
+        texts = {items10._TAGS.match(line).group(2) for line in lines}
+        if rules == "0.5":
+            assert set(moves) & texts, name
+        else:
+            assert not set(moves) & texts and set(moves.values()) & texts, name
+            assert f"LevelReq: {level}" in lines and set(moves.values()) <= bases, name
+            assert by[name]["base"] in moves.values(), name
+    if rules == "1.0":
+        assert "Gain (25-35) Life per enemy killed" in by["Killjoy"]["raw"]
+        assert "Ignore Strength requirements of main hand Weapon" in by["Treefingers"]["raw"]
+        assert "{variant:2}{range:0.5}+100 to Strength" in by["Irongrasp"]["raw"].split("\n")

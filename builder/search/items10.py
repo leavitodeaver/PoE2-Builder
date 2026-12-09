@@ -358,6 +358,28 @@ UNIQUE_TEXT_10 = {
         ("12% increased Critical Damage Bonus per Power Charge", None)], []),
     "Doedre's Tenure": ("400", [
         ("(15-25)% reduced Cast Speed", "Spells have +0.1 second to Total Cast Time")], []),
+    # (the lines below are in no R10 queue: given line by line in the notes, so done here with the same uniques' moves)
+    "Beetlebite": ("206-207", [("(20-30)% increased Movement Speed", "(15-20)% increased Movement Speed")], []),
+    "Candlemaker": ("234", [("(20-40)% increased Fire Damage", "(30-50)% increased Fire Damage")], []),
+    "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
+    "Quatl's Molt": ("312", [("+(17-23)% to Chaos Resistance", "+(17-31)% to Chaos Resistance")], []),
+    "Irongrasp": ("432-433", [("+(20-30) to Strength", "+100 to Strength")], []),
+    "Killjoy": ("442-443", [("(30-60)% increased Evasion and Energy Shield", "(70-100)% increased Evasion and Energy Shield"),
+                            ("+(30-50) to maximum Life", "+(60-90) to maximum Life")], ["Gain (25-35) Life per enemy killed"]),
+    "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
+}
+# The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
+# Runeforged / Runemastered copy; a copy 0.5 lacks reads as the plain base): name -> ({0.5 base: 1.0 base}, level req).
+# Pragmatism's Maji Platemail (line 294) isn't in 0.5's data: WAITS-1.0-DATA (BaseItemTypes, 11 Dec). Zerphi's Serape's
+# rework lines (365-366) are MECHC1's rows; its base move (364) is here.
+BASE_MOVES_10 = {
+    "Beetlebite": ({"Velour Shoes": "Threaded Shoes", "Runemastered Velour Shoes": "Runemastered Threaded Shoes"}, 16),
+    "Zerphi's Serape": ({"Scalper's Jacket": "Torment Jacket", "Runeforged Scalper's Jacket": "Runeforged Torment Jacket",
+                         "Runemastered Scalper's Jacket": "Torment Jacket"}, 65),
+    "Irongrasp": ({"Vagabond Armour": "Knight Armour", "Runeforged Vagabond Armour": "Runeforged Knight Armour",
+                   "Runemastered Vagabond Armour": "Runemastered Knight Armour"}, 45),
+    "Killjoy": ({"Linen Wraps": "Buckled Wraps", "Runeforged Linen Wraps": "Runeforged Buckled Wraps",
+                 "Runemastered Linen Wraps": "Buckled Wraps"}, 45),
 }
 _TAGS = re.compile(r"^((?:\{[^}]*\})*)(.*)$")
 
@@ -366,11 +388,12 @@ def unique_10(unique: dict) -> dict:
     """A unique with its 1.0 text (UNIQUE_TEXT_10); 0.5, or a unique not listed: as it is."""
     from builder import rules10
 
-    entry = UNIQUE_TEXT_10.get(unique.get("name")) if rules10.on() else None
-    if entry is None or not unique.get("raw"):
+    name = unique.get("name")
+    if not rules10.on() or not unique.get("raw") or (name not in UNIQUE_TEXT_10 and name not in BASE_MOVES_10):
         return unique
-    _, swaps, added = entry
+    _, swaps, added = UNIQUE_TEXT_10.get(name, ("", [], []))
     table = dict(swaps)
+    moves, level = BASE_MOVES_10.get(name, ({}, None))
     out = []
     for line in unique["raw"].split("\n"):
         tags, text = _TAGS.match(line).groups()
@@ -378,5 +401,12 @@ def unique_10(unique: dict) -> dict:
             if table[text] is None:
                 continue
             line = tags + table[text]
+        elif text in moves:
+            line = tags + moves[text]
+        elif level is not None and text.startswith("LevelReq: "):
+            line = f"LevelReq: {level}"
         out.append(line)
-    return {**unique, "raw": "\n".join(out + list(added))}
+    moved = {**unique, "raw": "\n".join(out + list(added))}
+    if unique.get("base") in moves:
+        moved["base"] = moves[unique["base"]]
+    return moved
