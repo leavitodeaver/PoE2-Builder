@@ -1205,6 +1205,31 @@ def lower_tier(name: str) -> str | None:
     return f"{RUNE_TIER_PREFIXES[tier - 1]}{match.group(2)} Rune" if tier else None
 
 
+# 1.0 (ITEMS1) augments no new character can get: 1.0.0 line 1404 "The Legacy of Kingsguard Rune has been disabled,
+# existing items are unaffected" and line 1424 "Vision Runes can no longer be obtained" (every rune named "... Vision
+# Rune": unobtainable_10). An item already holding one keeps it (only new sockets are filled from candidates).
+DISABLED_AUGMENTS_10 = frozenset({"Legacy of Kingsguard"})
+VISION_RUNE = re.compile(r"\bVision Rune$")
+# 1.0.0 line 1398: "Aldur's Legacy Runes are now Socket-Bound ... can no longer be socketed in the Martial Artist Runic
+# Meridian Tattoos"; line 1396: "Runes created by Aldur's Legacy can no longer be socketed into the same Unique item they
+# came from" (the rune's name is "Legacy of <the unique>").
+LEGACY_RUNE = re.compile(r"^Legacy of (.+)$")
+
+
+def unobtainable_10(name: str) -> bool:
+    """An augment 1.0 took out of the game for new characters (0.5: none)."""
+    from builder import rules10
+
+    return rules10.on() and (name in DISABLED_AUGMENTS_10 or bool(VISION_RUNE.search(name)))
+
+
+def legacy_rune_10(name: str) -> bool:
+    """A rune made by Aldur's Legacy, under 1.0's rules (socket-bound, not in Runic Meridian tattoos); 0.5: False."""
+    from builder import rules10
+
+    return rules10.on() and bool(LEGACY_RUNE.match(name))
+
+
 class RuneCatalog:
     def __init__(self, ctx: Context, prices: dict[str, float]) -> None:
         self.ctx = ctx
@@ -1225,7 +1250,8 @@ class RuneCatalog:
         """(SEARCHC2) augments that can't be removed once socketed (PoB isSocketBound: 17 in runes.json, the Aldur
         runes, influence runes, Serle's / Astrid's kin, the Raven-Touched Shard, Atziri's Soul Cores, Cadigan's)"""
         return frozenset(r["name"] for r in self.ctx.data.runes
-                         if any(isinstance(e, dict) and e.get("isSocketBound") for e in r["slots"].values()))
+                         if any(isinstance(e, dict) and e.get("isSocketBound") for e in r["slots"].values())
+                         or legacy_rune_10(r["name"]))  # (ITEMS1: 1.0.0 line 1398, Legacy runes socket-bound)
 
     def limit(self, name: str) -> tuple[str, int] | None:
         """(limit group, how many a character may use) for runes with a per-character limit."""
@@ -1250,9 +1276,14 @@ class RuneCatalog:
         jewellery = base["type"] in ("Ring", "Amulet", "Belt")
         sealed = bool(raw and SEALED_ITEM.search(raw))  # (Corrupted or Sanctified: NOT_IN_SEALED stay out)
         names = []
+        source = (raw or "").split("\n")
         for rune in self.ctx.data.runes:
             if rune["name"] in self.ctx.compiled.filters.forbidden_augments or (sealed and rune["name"] in NOT_IN_SEALED):
                 continue
+            if unobtainable_10(rune["name"]):  # (ITEMS1: 1.0.0 lines 1404 / 1424)
+                continue
+            if unique and legacy_rune_10(rune["name"]) and LEGACY_RUNE.match(rune["name"]).group(1) in source[:3]:
+                continue  # (ITEMS1: 1.0.0 line 1396, never into the unique it came from; the name is in the head)
             if rune["name"] in ALDUR_SET:  # (SEARCHC2: an Aldur rune only through Gear.aldur_trial, which rewrites the
                 continue                   # weapon's lines; in a plain fill PoB would score its transform as nothing)
             slots = rune["slots"]

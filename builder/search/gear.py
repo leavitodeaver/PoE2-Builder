@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from builder import clock, rules10
-from builder.search import alloys, anoints, cultivated, desecrated, essences, influence
+from builder.search import alloys, anoints, cultivated, desecrated, essences, influence, rares
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
 from builder.search.context import ARMOUR_SLOTS, JEWELLERY_SLOTS, SLOT_TYPE, ItemOption, implicit_variant, implicit_variants
@@ -3220,6 +3220,10 @@ class Gear:
                 limit = self.runes.limit(name)
                 if (name == current or name in forbidden or (rune.get("level") or 0) > self.ctx.level or price is None
                         or price > left + 1e-9 or (limit and used.get(limit[0], 0) >= limit[1])):
+                    continue
+                # (ITEMS1) 1.0.0 line 1398: Legacy runes no longer go in the Runic Meridian tattoos; 1404 / 1424: the
+                # disabled Legacy of Kingsguard and Vision Runes are offered nowhere
+                if rares.legacy_rune_10(name) or rares.unobtainable_10(name):
                     continue
                 names.append(name)
             if not names:
