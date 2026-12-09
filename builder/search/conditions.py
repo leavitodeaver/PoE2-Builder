@@ -12294,6 +12294,29 @@ def unravelling_10_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
     return mods, notes
 
 
+# The Biting Gale (Kingsguard renamed in 1.0; R10 MECH148, 1.0.0 line 279, MECHCB1's plan routed 08 Dec 21:23): "Deflect
+# all Hits you take while you have Endurance Charges, -10% to Amount of Damage Prevented by Deflection, and Lose 1
+# Endurance Charge when you take Damage from a deflected Hit." The charge side is read here: each boss hit that lands
+# (boss_hits.landing_hits: evaded / blocked hits deal no damage) is deflected while a charge is held and takes one, so
+# the item joins the build's Endurance consumers (stats["_consumers"]) at the landing hits a second; _charges_held (MECH-
+# C's) then shares the charges made over every consumer, so the item's spending only lands while a charge is there (its
+# "share of uses that find a charge", the same for every consumer: MEDIUM-LOW, as the plan). Hits of the boss's adds
+# aren't counted (the preset's boss hits only: an UNDERCOUNT of the spending where adds hit you). The defence side (all
+# hits deflected while a charge is held, at the 1.0 Deflection amount less 10%) is MECHC103's (defences: FOR it). The
+# text is the notes' (COV75's overlay holds the item; "a deflected" / "Deflected" both read; RE-CHECK at 1.0).
+BITING_GALE = "The Biting Gale"
+BITING_GALE_LOSE = re.compile(r"^Lose (?:1|an) Endurance Charge when you take Damage from a Deflected Hit\.?$", re.I)
+
+
+def biting_gale_spend(lines: list, stats: dict) -> float:
+    """Endurance Charges a second The Biting Gale's line would take (the landing boss hits; BITING_GALE's note), 0
+    without the line or under 0.5. `lines`: line dicts ({"text": ...}) or texts."""
+    if not rules10.on() or not any(BITING_GALE_LOSE.match(str(t.get("text") if isinstance(t, dict) else t).strip())
+                                   for t in lines):
+        return 0.0
+    return max(boss_hits.landing_hits(stats), 0.0)
+
+
 # Emergent Instinct (MECH90; the coverage audit's never-on row "Condition:Maimed (nothing sets it)", MECH89's Handover
 # step 3): the helmet rune's "Targets that are Blinded, Maimed, and Bleeding cannot Evade your Hits". PoB parses it
 # (ModParser 2884) to the enemy's CannotEvade under all three of its conditions, and its boxes (conditionEnemyBlinded /
@@ -16889,8 +16912,11 @@ class Conditions:
                                          **{kind: number(level.get(stat)) for kind, stat in REGULATION_BUFF_STATS.items()}}
                 for kind in CHARGE_KINDS:
                     consumers.setdefault(kind, {})[REGULATION] = 1 / every
+        if (gale := biting_gale_spend(lines, {**stats, "_boss": getattr(getattr(getattr(
+                self.build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT})) > 0:
+            consumers.setdefault("Endurance", {})[BITING_GALE] = gale  # (R10 MECH148, line 279: BITING_GALE's note)
         own_kept: dict[str, dict[str, float]] = {}  # (MECHC58: each consumer's own chance not to remove; OWN_KEPT)
-        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION})
+        spenders = sorted({n for each in consumers.values() for n in each} - {REGULATION, BITING_GALE})
         if spenders:
             for row in self.build.call("activeSkills", levelStats=spenders, supportStats=list(OWN_KEPT_STATS))["skills"]:
                 if row.get("name") in spenders and not row.get("disabled"):

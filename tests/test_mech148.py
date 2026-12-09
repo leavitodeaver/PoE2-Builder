@@ -68,6 +68,20 @@ def test_787_05(rules05):
     assert conditions.unravelling_10_mods(["Your Chaos Damage also contributes to Shock Chance"]) == ([], [])
 
 
+def test_279_the_biting_gale_spends_a_charge_per_landing_hit(rules10):
+    line = "Lose 1 Endurance Charge when you take Damage from a deflected Hit"
+    open_boss = {"EvadeChance": 0, "EffectiveBlockChance": 0, "enemySkillTime": 2.0}
+    assert conditions.biting_gale_spend([{"text": line}], open_boss) == pytest.approx(0.5)
+    # Evaded / blocked hits deal no damage: fewer charges lost (the red-flash share still lands).
+    assert 0 < conditions.biting_gale_spend([line], {**open_boss, "EvadeChance": 50}) < 0.5
+    assert conditions.biting_gale_spend(["Deflect all Hits you take while you have Endurance Charges"], open_boss) == 0.0
+
+
+def test_279_05(rules05):
+    line = "Lose 1 Endurance Charge when you take Damage from a deflected Hit"
+    assert conditions.biting_gale_spend([line], {"enemySkillTime": 2.0}) == 0.0
+
+
 @pytest.fixture(scope="module")
 def engine():
     import faulthandler
