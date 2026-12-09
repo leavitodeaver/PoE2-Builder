@@ -9677,7 +9677,8 @@ def lodged_zap_source(row: dict, zap_row: dict, stay: float, stay_how: str, uses
         return None
     life = number(zap_row.get("duration")) or number(row.get("duration")) or LODGED_SPEAR_SECONDS
     limit = number(zap_row.get("instanceLimit")) or number(row.get("instanceLimit")) or LODGED_SPEAR_LIMIT
-    standing = min(float(limit), uses * life)
+    spears = max(number(row.get("projectileCount")), 1.0)  # (COV76-V2: each thrown projectile lodges a spear)
+    standing = min(float(limit), uses * spears * life)
     hit = min(number(zap_row.get("HitChance")) or 100.0, 100.0) / 100.0
     share = min(1.0, max(0.0, number(stay)))
     bolts = standing / LODGED_SPEAR_BOLT_SECONDS * hit * share
@@ -9687,7 +9688,8 @@ def lodged_zap_source(row: dict, zap_row: dict, stay: float, stay_how: str, uses
     effect = zap_row.get("ShockEffectMod")
     mag = max(0.0, min(top, SHOCK_BASE_MAGNITUDE * (number(effect) if effect is not None else 1.0)))
     name = f"{row.get('name') or LODGED_ZAP_SKILL}{LODGED_ZAP_LABEL}"
-    how = (f"{name}: {standing:.2f} spears standing (min({limit:g}, {uses:.2f} throws/s x {life:.1f} s)) / "
+    how = (f"{name}: {standing:.2f} spears standing (min({limit:g}, {uses:.2f} throws/s x {spears:g} spears x "
+           f"{life:.1f} s)) / "
            f"{LODGED_SPEAR_BOLT_SECONDS:g} s x {hit:.0%} hit x {share:.0%} in reach ({stay_how}) = {bolts:.2f} bolts/s, "
            f"{chance:.2%} a bolt, {duration:.1f} s each, {mag:.0f}% Shock (MECH119, MEDIUM)")
     return name, bolts, chance, duration, mag, how

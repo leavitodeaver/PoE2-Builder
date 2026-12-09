@@ -31717,6 +31717,30 @@ def press_choice(rate: dict, choices: dict[str, float] | None) -> float | None:
 # "without it" row); pressing again only replaces the instance, so only the presses' own effects gain. The floor stays
 # once per its duration (kept up at worst), and a choice the search keeps as an absolute rate holds its presses when a
 # later duration bonus lowers the floor (never fewer presses as a duration rises).
+# (COV76-V2, an OVERCOUNT before: the manager 9 Dec 01:26) A press can make several instances toward its Limit, so the
+# press cap is limit / (instances a press x duration), not limit / duration. Grim Pillars makes 8 pillars a press (10 at
+# 20 quality; the bridge's instancesPerPress, its grim_pillars_number_of_pillars_to_create) against a Limit of 20 over
+# 10 s: 0.25 presses a second, not 2.0. Skills whose every projectile leaves one object toward the Limit (their PoB
+# descriptions: "the arrow remains in the ground", "a plant at the impact location", "a cloud ... at the end of its
+# flight", a Grenade's cloud, a rain of Pustules, a Spear that "lodges ... where it lands") count PoB's ProjectileCount
+# a press (MEDIUM: each projectile's object read from the description, not a stat); Shockchain Arrow's arrow "lodges into
+# the ground as a Lightning Rod" after its last Chain (its own number_of_lightning_rods_allowed), one a projectile too.
+INSTANCE_PER_PROJECTILE_SKILLS = frozenset({"Lightning Rod", "Shockchain Arrow", "Vine Arrow", "Gas Arrow", "Gas Grenade",
+                                            "Toxic Growth", "Explosive Spear", "Storm Lance"})
+
+
+def instances_per_press(rate: dict) -> tuple[float, str]:
+    """(instances one press makes toward its Limit, how): the bridge's instancesPerPress (its own stat), else PoB's
+    ProjectileCount for a skill that leaves one object a projectile, else 1."""
+    made = number(rate.get("instancesPerPress"))
+    if made > 1:
+        return made, f"{made:g} a press (its own stat)"
+    projectiles = number(rate.get("projectileCount"))
+    if rate.get("name") in INSTANCE_PER_PROJECTILE_SKILLS and projectiles > 1:
+        return projectiles, f"{projectiles:g} a press (one a projectile)"
+    return 1.0, ""
+
+
 def duration_press_rate(rate: dict, chosen: float | None) -> tuple[float, str]:
     """(presses per second, how) of a duration skill with no cooldown: once per its duration, or the chosen rate up to
     its instance limit / duration (see above)."""
@@ -31734,10 +31758,12 @@ def duration_press_rate(rate: dict, chosen: float | None) -> tuple[float, str]:
                         f"one instance, so a press beyond keeping it up only replaces it, and pays through its own "
                         f"effects: on-use stacks, its hits, charges; without it, once per its {duration:.2f} s duration: "
                         f"{once:.3g} a second)")
-    most = limit / duration
+    made, made_how = instances_per_press(rate)
+    most = max(limit / (made * duration), once)
     presses = min(chosen, most)
     return presses, (f"{presses:.3g} presses a second*, the rate the search chose (a way to play the build: up to "
-                     f"{limit:g} at once, each lasting {duration:.2f} s, so at most {most:.3g} a second"
+                     f"{limit:g} at once" + (f", {made_how}" if made_how else "")
+                     + f", each lasting {duration:.2f} s, so at most {most:.3g} presses a second"
                      + (f"; it chose {chosen:.3g}" if chosen > most else "")
                      + f"; without it, once per its duration: {once:.3g} a second)")
 

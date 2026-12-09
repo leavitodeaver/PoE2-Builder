@@ -53,3 +53,35 @@ def test_incinerate_consumes_one_fire_infusion_a_sustain_step_not_a_cast():
     assert checks == pytest.approx(0.8) and "R101-78" in how
     assert conditions.incinerate_infusion_uses(4.0, 0.0)[0] == pytest.approx(0.8)  # (no stat read: the 500% default)
     assert conditions.incinerate_infusion_uses(4.0, 250.0)[0] == pytest.approx(1.6)
+
+
+def test_grim_pillars_press_cap_divides_its_limit_by_the_pillars_a_press():
+    """COV76-V2 (the manager 9 Dec 01:26): 8 pillars a press against a Limit of 20 over 10 s -> 0.25 presses a
+    second, not 2.0 (an OVERCOUNT before)."""
+    row = {"name": "Grim Pillars", "duration": 10.0, "instanceLimit": 20, "instancesPerPress": 8}
+    presses, how = models.duration_press_rate(row, 3.0)
+    assert presses == pytest.approx(0.25) and "8 a press" in how
+    assert models.duration_press_rate(row, 0.2)[0] == pytest.approx(0.2)  # (under the cap: the chosen rate)
+
+
+def test_a_one_object_skill_keeps_its_limit_over_duration_cap():
+    row = {"name": "Frozen Locus", "duration": 8.0, "instanceLimit": 4, "projectileCount": 3}
+    presses, how = models.duration_press_rate(row, 3.0)
+    assert presses == pytest.approx(0.5) and "a press" not in how
+    assert models.instances_per_press(row) == (1.0, "")
+
+
+def test_lightning_rod_counts_one_rod_a_projectile_and_never_falls_below_keeping_one_up():
+    row = {"name": "Lightning Rod", "duration": 20.0, "instanceLimit": 10, "projectileCount": 4}
+    assert models.instances_per_press(row)[0] == 4.0
+    assert models.duration_press_rate(row, 3.0)[0] == pytest.approx(10 / (4 * 20))
+    big = {"name": "Grim Pillars", "duration": 10.0, "instanceLimit": 4, "instancesPerPress": 8}
+    assert models.duration_press_rate(big, 3.0)[0] == pytest.approx(0.1)  # (once per its duration, the floor)
+
+
+def test_lodged_spears_count_every_thrown_projectile():
+    from builder.search import conditions
+    row = {"name": "Storm Lance", "projectileCount": 2}
+    zap = {"ShockChancePerHit": 50, "duration": 6.0, "instanceLimit": 10, "HitChance": 100}
+    got = conditions.lodged_zap_source(row, zap, 1.0, "always", 0.5)
+    assert got[1] == pytest.approx(min(10, 0.5 * 2 * 6) / 0.8) and "2 spears" in got[5]

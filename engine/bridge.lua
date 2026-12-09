@@ -7657,6 +7657,13 @@ function bridge.useRates(args)
 				elseif hidden then
 					entry.instanceLimit = jsonNumber(hidden)
 				end
+				-- (COV76-V2: an OVERCOUNT before, models.instances_per_press) the instances one press makes toward that
+				-- Limit when its own stat says so: Grim Pillars' grim_pillars_number_of_pillars_to_create (8, +0.1 a
+				-- quality). Skills that leave one object per projectile are read from projectileCount in Python
+				local made = okStats and stats and stats["grim_pillars_number_of_pillars_to_create"]
+				if made and made > 0 then
+					entry.instancesPerPress = jsonNumber(math.floor(made))
+				end
 				-- (MECHB15, AUDIT25 A25-8: the Pustules' stored Poison, models.pustule_stored) the set's own 1% more per X
 				-- stored Poison damage (by gem level) and its maximum (300); PoB reads neither
 				local per = okStats and stats and stats["toxic_pustule_burst_1%_more_damage_per_x_stored_poison"]

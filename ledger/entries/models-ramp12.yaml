@@ -74,7 +74,15 @@
     reader: where the skill is the MAIN skill, PoB's one-use scoring stands (several instances of a main hitting one boss
     at once: per skill, e.g. a main Tornado with its second quality's extra Tornados: UNVERIFIED whether two Tornados'
     damage over time both apply to one boss, not added). Elemental Storm's number_of_tornados_allowed 50: its own entry.
-  sources: ["engine/bridge.lua (useRates: instanceLimit)", "builder/search/models.py (duration_press_rate, press_use_rate)",
+    COV76-V2 (9 Dec, an OVERCOUNT fixed): a press can make several instances, so the cap is Limit / (instances a press x
+    duration), never below once per its duration (models.instances_per_press): Grim Pillars' own
+    grim_pillars_number_of_pillars_to_create (8, +0.1 a quality; the bridge's instancesPerPress; its ledger entry is GEM66's): 20 / (8 x 10 s) = 0.25
+    presses a second, not 2.0; skills whose every projectile leaves one object (Lightning Rod, Shockchain Arrow, Vine
+    Arrow, Gas Arrow, Gas Grenade, Toxic Growth, Explosive Spear, Storm Lance; their PoB descriptions, MEDIUM) count PoB's
+    ProjectileCount a press. The side Lightning Rod model and Storm Lance's lodged spears now multiply presses back by
+    the projectiles. Open (pre-existing, not changed): other readers of a multi-projectile side skill's use rate take one
+    hit a press.
+  sources: ["engine/bridge.lua (useRates: instanceLimit, instancesPerPress)", "builder/search/models.py (duration_press_rate, press_use_rate, instances_per_press)",
             "data/game-26650308/tables/KeywordPopups.json (Limit)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/*.lua"]
   test_in_game: "Press Lightning Rod 12 times quickly: only 10 rods stay."
   status: proposed

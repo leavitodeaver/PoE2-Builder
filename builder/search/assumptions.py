@@ -20337,6 +20337,9 @@ class Assumptions:
         rows = [(r, u, w) for r, u, w in rows if r.get("name") == models.LIGHTNING_ROD and u > 0]
         if not rows:
             return [], []
+        # (COV76-V2) each press fires PoB's ProjectileCount arrows, each a Rod (models.instances_per_press: the press cap
+        # now divides the Limit by them, so the arrows a second multiply back)
+        rows = [(r, u * max(number(r.get("projectileCount")), 1.0), w) for r, u, w in rows]
         arrows = sum(u for _, u, _ in rows)
         hit = sum(u * number(r.get("AverageHit") or r.get("MainHand.AverageHit"))
                   * min(number(r.get("HitChance")) or 100.0, 100.0) / 100 for r, u, _ in rows) / arrows
