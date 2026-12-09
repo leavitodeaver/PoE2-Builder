@@ -24,7 +24,10 @@
     metres'. Shock Conduction II's always_shock_wet_enemies is not covered here (it shocks the hit target). Against a
     lone boss there is no other enemy. On the add presets (the King in the Mists, Atziri: bosses.Kills) a hit on an add
     could Shock / Ignite / Mark the boss or Aftershock onto it: an UNDERCOUNT there for a build that hits the adds, not
-    modelled (the score's target is the boss; COV12, stale 'no other enemies' reading since MECHD1)."
+    modelled (the score's target is the boss; COV12, stale 'no other enemies' reading since MECHD1). COV75 (R10; 1.0.0
+    line 553): Ignites from Wildfire 'and other similar effects' now spread every 0.5 seconds (from 1 second), so the
+    '1 second' in Wildfire's 0.5 wording above is 0.5 s at 1.0 (spread onto OTHER enemies only: still nothing on a lone
+    boss; on the add presets the add-to-boss spread stays unmodelled, an undercount, now spreading twice as often)."
   sources: ["gem_stat_descriptions.csd (build 26476662)", "https://poe2db.tw/us/Shock_Conduction", "https://poe2db.tw/us/Wildfire", "https://poe2db.tw/us/Impact_Shockwave"]
   test_in_game: "Not needed for single-boss damage."
   status: proposed

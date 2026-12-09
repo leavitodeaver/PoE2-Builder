@@ -8,6 +8,10 @@
 # stay near the maximum: an OVERCOUNT routed to MECH-C); Hateforge's "Gain a random Charge on reaching Maximum Rage"
 # (rage_held says it isn't counted); Gloomform's Smoke Cloud (STATIONARY_LINE reads "while stationary" as a condition,
 # not the cloud's effect).
+# COV75 (R10; 1.0.0 lines 250-252, Reworked Gloomform): 1.0 removes "Creates a Smoke Cloud when Stationary" from
+# Gloomform ("No longer has ..."; no "existing items" clause, so UNVERIFIED whether old copies keep it) and gives it
+# 100-150% increased Evasion and Energy Shield, "this change affects existing versions" (PoB parses that line). The
+# Smoke Cloud note above holds only for a 0.5 copy; nothing here counted the cloud's effect, so no number moves.
 
 - id: model-divine-charges-for-divinity
   title: Divine Charges (maximum, gain on hit, lost on gaining Divinity) for the Divinity model
