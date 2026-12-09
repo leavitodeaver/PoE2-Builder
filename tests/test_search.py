@@ -341,7 +341,9 @@ def test_uniques_and_gems_a_new_league_character_cant_get_are_not_offered():
 
     ctx = context(main_skill="Ice Shot", budget={"ssf": True})
     offered = {o.name for options in ctx.item_options.values() for o in options if o.unique}
-    assert len(GONE_UNIQUES) == 10 and not offered & set(GONE_UNIQUES)
+    from builder.search.context import gone_uniques  # (COV75: 1.0 brings Thunderstep back, line 344)
+
+    assert len(GONE_UNIQUES) == 10 and not offered & set(gone_uniques())
     assert {"Merit of Service", "Blessed Bonds"} <= set(GONE_UNIQUES)
     assert {"Atziri's Disdain", "Guiding Palm"} <= offered
     assert "Solar Orb" in GONE_GEMS and "Solar Orb" not in ctx.gems
