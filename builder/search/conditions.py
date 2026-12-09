@@ -7896,6 +7896,16 @@ def _hit_average(stats: dict, types: tuple[str, ...], crit_only: bool = False) -
     return sum(typed[t][0] * (1 - crit) + typed[t][1] * crit for t in types)
 
 
+# Shattering Parry (R10 MECH148; 1.0.0 line 1148 "New Support: Shattering Parry"; GEMB1's poe2db text routed 08 Dec 19:54:
+# "Break 50 Armour on applying the Parried Debuff"): a flat break each time the supported skill applies Parried, read at
+# the build's own parries a second (models.parry_plan's `parries`: Parry chosen as play, a parry each telegraphed boss
+# hit; 0 when the plan doesn't parry). Refutation's blocks also inflict Parried but aren't counted in `parries`
+# (an UNDERCOUNT where Shattering Parry could support Refutation: UNVERIFIED which skills it supports). The line reaches
+# this reader only as text: the 1.0 gem isn't in our data (FOR GEMB1: map its stat to this wording, from Parry's group,
+# once the 11 Dec export holds it; RE-CHECK the amount, provisional poe2db 1.0).
+PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour on applying (?:the )?parried(?: debuff)?\b", re.I)
+
+
 def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, str] | None:
     """(Armour broken per second, share of the Armour broken per second, Full Breaks per second, how) of one line, or None
     if it isn't a source for you."""
@@ -7911,6 +7921,15 @@ def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, s
         per = float(m.group(1)) / 100 * poison
         return per, 0.0, 0.0, (f"{m.group(1)}% of its Poison damage, {poison:,.0f} a second (PoB's PoisonDPS: all stacks, "
                                "after the boss's resistance; MEDIUM)")
+    if m := PARRIED_BREAK.search(low):  # (R10 MECH148: Shattering Parry, 1.0.0 line 1148; PARRIED_BREAK's note)
+        plan = stats.get("_parry_plan")
+        parries = number(getattr(plan, "parries", 0.0)) if plan is not None else 0.0
+        per = float(m.group(1).replace(",", ""))
+        if parries <= 0:
+            return 0.0, 0.0, 0.0, (f"{per:,.0f} Armour per Parried applied: the build doesn't parry the boss with "
+                                   "Parry (models.parry_plan), 0")
+        return per * parries, 0.0, 0.0, (f"{per:,.0f} Armour per Parried applied x {parries:.2f} parries/s (the parry "
+                                         "plan: each telegraphed boss hit; Refutation's Parried not counted, LOW)")
     if re.search(r"parried|maim|poison|frenzy charge", low):
         return 0.0, 0.0, 0.0, "its rate isn't modelled (0, labelled)"
     if "heavy stun" in low and "fully break" in low:

@@ -82,6 +82,20 @@ def test_279_05(rules05):
     assert conditions.biting_gale_spend([line], {"enemySkillTime": 2.0}) == 0.0
 
 
+def test_1148_shattering_parry_breaks_at_the_builds_parries():
+    from builder.search import models
+
+    line = "Break 50 Armour on applying the Parried Debuff"
+    plan = models.ParryPlan(box=0.3, lost=0.1, how="parrying", parries=0.2)
+    per, share, full, how = conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100, "_parry_plan": plan})
+    assert per == pytest.approx(10.0) and share == 0 and full == 0 and "0.20 parries" in how
+    # The build doesn't parry: 0, said.
+    assert conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100})[0] == 0.0
+    # Other Parried lines keep their 0 (not this reader's).
+    assert conditions._armour_break_source("Break Armour equal to 5% of Physical Damage against Parried Enemies",
+                                           {"Speed": 1.0, "_parry_plan": plan})[0] == 0.0
+
+
 @pytest.fixture(scope="module")
 def engine():
     import faulthandler
