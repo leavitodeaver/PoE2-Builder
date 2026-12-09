@@ -8835,8 +8835,15 @@ function bridge.activeSkills(args)
 			-- (R10 MECHBB2, 1.0.0 lines 951 / 956 / 965 / 967 / 1030: "an Attack Speed of 100% of Base (previously N%)")
 			-- the data's own attack speed multiplier (CalcOffence 2874: the weapon's rate x (1 + it / 100)) and own base
 			-- attack time in ms (CalcOffence 2579; Embrace the Fall, line 466): models.added_attack_time_1_0's 0.5 tells
-			skills[#skills].attackSpeedMultiplier = activeSkill.skillData and activeSkill.skillData.attackSpeedMultiplier
-			skills[#skills].baseAttackTime = activeSkill.skillData and activeSkill.skillData.attackTime
+			-- (MECHBB4; TRAIN171's A65-92, probe POE2T16447: Sunder's DPS flipped on alternate settles) from the granted
+			-- effect's LEVEL data (CalcActiveSkill 830-843 copies it into skillData), never skillData itself: the tool's
+			-- own SkillData attackSpeedMultiplier 0 lands there, so the next settle read 0, dropped the tool's mods,
+			-- and the one after read the data's -60 again
+			local levelData = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffectLevel
+			skills[#skills].attackSpeedMultiplier = levelData and levelData.attackSpeedMultiplier
+				or (not levelData and activeSkill.skillData and activeSkill.skillData.attackSpeedMultiplier) or nil
+			skills[#skills].baseAttackTime = levelData and levelData.attackTime
+				or (not levelData and activeSkill.skillData and activeSkill.skillData.attackTime) or nil
 		end
 		-- (GEM15) "Modifiers to cast speed also affect this skill's cost" (cast_speed_modifiers_apply_to_over_time_cost,
 		-- PoB "Display Only": Bonestorm, Flameblast, Volcano): the skill's raw per-minute costs from its level data (never
