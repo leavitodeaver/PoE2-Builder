@@ -369,8 +369,11 @@ def nebuloch_spends(text: str, crit: re.Pattern) -> bool:
 # --- Ancestral Spirit Turtle: an Endurance Charge every 6 s in its aura (1.0.0 line 609) ---------------------------
 # "The Ancestral Spirit Turtle now causes you to gain an Endurance Charge every 6 seconds while inside its aura." The
 # spirits come from Warbringer's Answered Call, one per Totem summoned (models.ancestral_spirits_model, MECHB29). Which
-# of the four types a summon makes isn't in the game text (UNVERIFIED; that model takes the mean of the four), so here
-# each alive spirit is a Turtle with chance 1/4 (LOW): P(a Turtle up) = 1 - (3/4)^N, N the spirits alive. Standing in
+# of the four types a summon makes isn't in the game text; RESEARCH101 R101-36 (MEDIUM, via the manager 8 Dec 20:29):
+# each totem's spirit is RANDOM among the four, equal odds assumed (the weights UNVERIFIED), so each alive spirit is a
+# Turtle with chance 1/4 (MEDIUM): P(a Turtle up) = 1 - (3/4)^N, N the spirits alive (25% / 44% / 58% for 1 / 2 / 3).
+# Re-summoning re-rolls, so the play guide says to re-place totems until a Turtle shows (the headline stays the random
+# share, the lower reading; a row: one Turtle always up, 1/6 a second). Standing in
 # its aura: a totem build stands by its totems, taken as all fight (MEDIUM-LOW; the row: 0 when you leave them).
 # Input: stats[ANCESTRAL_SPIRITS_KEY] = (spirits alive, how), which Conditions.evidence (MECH146's) is asked to fill
 # from the main skill's Totem Limit when the build has Ancestral Spirits; absent, 0 with a note (no source read).
@@ -391,8 +394,9 @@ def turtle_charge_gains(kind: str, stats: dict) -> list[tuple[str, str, tuple[fl
     rate = turtle / TURTLE_ENDURANCE_SECONDS_10
     return [("Ancestral Spirit Turtle: an Endurance Charge every 6 s in its aura (1.0)", "Endurance", (rate, (
         f"1.0.0 line 609: one every {TURTLE_ENDURANCE_SECONDS_10:g} s x a Turtle up {turtle:.0%} of the time ({count:g} "
-        f"spirits alive, {how}; each a Turtle 1 in {TURTLE_TYPES}, LOW) x inside its aura all fight (you stand by your "
-        "totems, MEDIUM-LOW; 0 when you leave them)")))]
+        f"spirits alive, {how}; each a Turtle 1 in {TURTLE_TYPES} at random, RESEARCH101 R101-36, MEDIUM) x inside its "
+        "aura all fight (you stand by your totems, MEDIUM-LOW; 0 when you leave them). Play: re-place your totems until "
+        f"a Turtle shows (each summon re-rolls; row, a Turtle always up: {1 / TURTLE_ENDURANCE_SECONDS_10:.3f}/s)")))]
 
 
 # --- Perfection 3 stacks x 8%, Tasalio's Rhythm 3 stacks x 15% (1.0.0 lines 1295, 1358) -----------------------------

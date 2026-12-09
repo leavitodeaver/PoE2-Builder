@@ -325,6 +325,7 @@ def test_ancestral_spirit_turtle_gives_endurance_in_1_0(rules10):
     key = r10_mechc2.ANCESTRAL_SPIRITS_KEY
     [(text, kind, (rate, how))] = r10_mechc2.turtle_charge_gains("Endurance", {key: (2.0, "Totem Limit 2")})
     assert kind == "Endurance" and rate == pytest.approx((1 - 0.75 ** 2) / 6) and "line 609" in how
+    assert "R101-36, MEDIUM" in how and "re-place your totems until a Turtle" in how  # (RESEARCH101 via the manager)
     assert r10_mechc2.turtle_charge_gains("Power", {key: (2.0, "")}) == []
     assert r10_mechc2.turtle_charge_gains("Endurance", {}) == []
     from builder.search import conditions
