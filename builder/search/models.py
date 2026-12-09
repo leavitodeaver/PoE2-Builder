@@ -9693,6 +9693,29 @@ def abyssal_apparition_model(texts: list[str], main: Skill | None, main_types: s
 LIGHTNING_CONDUIT = "Lightning Conduit"
 CONDUIT_BOLTS_STAT = "lightning_conduit_x_additional_strikes_if_consumed_a_shock"
 CONDUIT_ENTRY = "model-gem30-lightning-conduit-bolts"
+# (R10 GEMB1, 1.0.0 line 675; an OVERCOUNT for a Gemling at 20% quality) 1.0 halves the alternate quality: "Lightning
+# Conduit: Now has +2 additional bolts if a Shocked enemy is in the target area (previously +4)" (values at 20 quality,
+# the Advanced Thaumaturgy list). The bolts we read come from PoB's levelStats built with its altQualityStats, still
+# 0.5's +0.2 a point (vendored PoB bb52d6b368). The gem's own level stat is at most 2 (levels 4-40; GEM30's check above),
+# so what a read holds above 2 is the alternate quality's: under the 1.0 rules it is scaled by 1.0's per-point value over
+# the value PoB's data carries. When PoB's data carries 1.0's (its 1.0 update), set CONDUIT_ALT_AT_20_IN_POB to 2.0 and
+# the scale is 1 (one place). A gem at levels 1-3 (own stat 1) with the alternate quality reads its excess over 2: a
+# 0.5-bolt undercount there (LOW; no such build expected).
+CONDUIT_OWN_BOLTS_MAX = 2.0  # (game 26650308 StatSet 163, levels 4-40; GEM30)
+CONDUIT_ALT_AT_20_1_0 = 2.0  # (1.0.0 line 675, the patch note's own number: HIGH)
+CONDUIT_ALT_AT_20_IN_POB = 4.0  # (PoB bb52d6b368's altQualityStats, 0.5's +4 at 20: replace with 2.0 at PoB's 1.0)
+
+
+def conduit_bolts(read: float) -> float:
+    """(R10 GEMB1, 1.0.0 line 675) Lightning Conduit's additional bolts from a read of its bolt stat (own level stat +
+    the Gemling's alternate quality as PoB builds it): under the 1.0 rules the alternate-quality part is scaled to 1.0's
+    +2 at 20 quality; under 0.5's rules the read as it is."""
+    from builder import rules10
+
+    read = number(read)
+    if not rules10.on() or read <= CONDUIT_OWN_BOLTS_MAX:
+        return read
+    return CONDUIT_OWN_BOLTS_MAX + (read - CONDUIT_OWN_BOLTS_MAX) * CONDUIT_ALT_AT_20_1_0 / CONDUIT_ALT_AT_20_IN_POB
 
 
 def lightning_conduit_model(main: Skill | None, share: float, how: str,
@@ -9700,7 +9723,7 @@ def lightning_conduit_model(main: Skill | None, share: float, how: str,
     """Lightning Conduit as the main skill: DPS x (1 + bolts x the share of its casts finding the boss Shocked)."""
     if main is None or main.name != LIGHTNING_CONDUIT or CONDUIT_ENTRY in forbidden:
         return [], []
-    bolts = number(main.level_stats.get(CONDUIT_BOLTS_STAT))
+    bolts = conduit_bolts(main.level_stats.get(CONDUIT_BOLTS_STAT))  # (R10 GEMB1: 1.0's alternate quality, line 675)
     label = f"{LIGHTNING_CONDUIT}: additional bolts on a Shocked boss*"
     if bolts <= 0:
         return [], [{"label": label, "value": "not counted", "confidence": "MEDIUM-HIGH", "entry": CONDUIT_ENTRY,
@@ -9714,7 +9737,7 @@ def lightning_conduit_model(main: Skill | None, share: float, how: str,
     return mods, [{
         "label": label, "value": f"x{factor:.3f}", "confidence": "MEDIUM-HIGH", "entry": CONDUIT_ENTRY,
         "basis": (f"{bolts:g} additional bolt(s) a cast when a Shocked enemy is in the area (its gem level's stat, with "
-                  f"+0.2 a quality point for a Gemling with Advanced Thaumaturgy; PoB never reads it), all on the lone "
+                  f"+0.2 a quality point for a Gemling with Advanced Thaumaturgy, +0.1 under 1.0's rules; PoB never reads it), all on the lone "
                   f"boss, each a full hit (R42-28d, MEDIUM-HIGH); {share:.0%} of casts find the boss "
                   f"Shocked ({how}; the skill never Shocks itself): x{factor:.3f}. Rows: never Shocked x1; always "
                   f"Shocked x{1 + bolts:g}"),

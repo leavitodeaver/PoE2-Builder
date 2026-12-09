@@ -18259,13 +18259,15 @@ class Assumptions:
             rows = build.call("activeSkills", levelStats=[models.LIGHTNING_CONDUIT])["skills"]
         except Exception:  # (a stand-in build in a unit test)
             rows = []
-        bolts = [number((r.get("levelStats") or {}).get(models.CONDUIT_BOLTS_STAT)) for r in rows
+        bolts = [models.conduit_bolts((r.get("levelStats") or {}).get(models.CONDUIT_BOLTS_STAT)) for r in rows
                  if r.get("name") == models.LIGHTNING_CONDUIT]
         share, how = self.shock_set_share(main_index, models.LIGHTNING_CONDUIT, False)
         if models.CONDUIT_ENTRY not in forbidden:  # (MECHC85, GEM57's route: each group's own bolts, for the hit readers)
             build.conduit_side = {
-                r.get("group"): (1.0 + number((r.get("levelStats") or {}).get(models.CONDUIT_BOLTS_STAT)) * share,
-                                 f"{number((r.get('levelStats') or {}).get(models.CONDUIT_BOLTS_STAT)):g} more bolts on "
+                r.get("group"): (1.0 + models.conduit_bolts((r.get("levelStats") or {}).get(models.CONDUIT_BOLTS_STAT))
+                                 * share,
+                                 f"{models.conduit_bolts((r.get('levelStats') or {}).get(models.CONDUIT_BOLTS_STAT)):g} "
+                                 f"more bolts on "
                                  f"the {share:.0%} of casts finding the boss Shocked")
                 for r in rows if r.get("name") == models.LIGHTNING_CONDUIT and not r.get("disabled")
                 and r.get("group") != main_index}
