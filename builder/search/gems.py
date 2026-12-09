@@ -690,6 +690,20 @@ def minion_rank_stats(build) -> dict:
             models.MINION_BOSS_KILLS_STAT: getattr(build, "minion_boss_kills", None)}
 
 
+
+# (SEARCH71; BUILDTEST1's bt03-H2 / bt06-L1: The Dark Defiler's Skeletal Warrior and Adonia's Ego's Power Siphon, item-
+# granted MAIN skills, were delivered with no supports and no open-socket row, 2 of 6 requests) An item-granted main
+# group's supports are the player's to fill, as every other granted group's already are (side_groups, SEARCH33; checked:
+# the reference 2b75d holds Boundless Energy II and three more in Mjolner's granted Thundergod's Wrath, 2b75b supports in
+# its granted groups; used_supports' note): supports_group returns it, so the main supports round, the fill and
+# open_sockets reach it. POE2_SEARCH_GRANTED_MAIN_SUPPORTS=0: old (None for it).
+GRANTED_MAIN_SUPPORTS = os.environ.get("POE2_SEARCH_GRANTED_MAIN_SUPPORTS", "1") != "0"
+
+
+def granted_main(group: dict, meta: bool) -> bool:
+    """The main group an item grants (fromItem, main, not a meta group): its supports are the player's (switch above)."""
+    return GRANTED_MAIN_SUPPORTS and not meta and bool(group.get("main")) and bool(group.get("fromItem"))         and group.get("label") != META_LABEL
+
 class Gems:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -862,7 +876,7 @@ class Gems:
         if not self.required_supports:
             return []
         group = self.build.main_group()
-        if group is None or group["fromItem"]:
+        if group is None or (group["fromItem"] and not granted_main(group, False)):
             return sorted(self.required_supports)
         names = [g["name"] for g in group["gems"]]
         compatible = set(self.candidates(group["index"], self.build.groups()))
@@ -885,7 +899,7 @@ class Gems:
         if index is not None:
             return next((g for g in groups if g["index"] == index), None)
         group = next((g for g in groups if (g["label"] == META_LABEL if meta else g["main"])), None)
-        if group is None or (group["fromItem"] and not self.hollow_main(group, meta)):
+        if group is None or (group["fromItem"] and not self.hollow_main(group, meta) and not granted_main(group, meta)):
             return None
         return group
 
@@ -1283,7 +1297,7 @@ class Gems:
         build = self.build
         changed = False
         group = build.main_group()
-        if group is not None and not group["fromItem"]:
+        if group is not None and (not group["fromItem"] or granted_main(group, False)):
             names = [g["name"] for g in group["gems"]]
             stats = self.usage_stats()
             keep = names[:1] + [n for n in names[1:] if n in self.required_supports or self.usable(n, stats)]
