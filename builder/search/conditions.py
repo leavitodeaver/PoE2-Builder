@@ -4661,6 +4661,10 @@ def rage_edge_note(raw: float, lo: float, hi: float, basis: str) -> str:
 
 
 def rage_held(lines: list[str], stats: dict) -> tuple[float, str]:
+    from builder.search import valour  # (R10 MECHCB1, AUDIT66 A66-8: 1.0.0 line 482, Valour takes the place of Rage)
+    if valour.blocks_rage(lines):
+        return 0.0, ("you have Valour (1.0: 'while you have Valour you cannot gain Rage', 1.0.0 line 482; poe2db's Valour "
+                     "keyword, provisional): no Rage held (valour.py counts the Valour)")
     outcomes = [m for t in lines if (m := TIMELESS_OUTCOME.match(t))]
     if not outcomes:
         return _rage_held(lines, stats)

@@ -386,3 +386,19 @@ def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
 
 def test_blood_reservoir_05_none(rules05):
     assert r10_mechc2.blood_reservoir_model(True, 200.0) == (0.0, [])
+
+
+KNIGHT_ERRANT = "1 Valour for every metre travelled"
+
+
+def test_valour_stops_rage_held_in_1_0(rules10):
+    """AUDIT66 A66-8 (the manager's ruling): Valour's one place is valour.py; Rage held is 0 with Valour (1.0.0 line 482)."""
+    from builder.search import conditions
+    held, how = conditions.rage_held([KNIGHT_ERRANT, "Gain 5 Rage on Melee Hit"], {"Speed": 2.0, "HitChance": 100})
+    assert held == 0.0 and "Valour" in how
+
+
+def test_valour_no_rage_hook_under_05(rules05):
+    from builder.search import conditions
+    held, how = conditions.rage_held([KNIGHT_ERRANT], {})
+    assert "Valour" not in how
