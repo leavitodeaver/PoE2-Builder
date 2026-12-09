@@ -240,7 +240,9 @@ def test_a_filler_is_never_socket_bound():
     assert chosen == ["Lesser Body Rune"] and "Raven-Touched Shard" not in [n for n, _ in fillers]
 
 
-def test_the_elemental_fluxes_change_only_the_element_word():
+def test_the_elemental_fluxes_change_only_the_element_word(monkeypatch):
+    """0.5's Flux (every line, duplicates allowed); 1.0's single-line Flux: tests/test_items1_flux10.py (ITEMS1)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     from builder.search.rares import fluxed, flux_line
     assert flux_line("+44% to Fire Resistance", "Cold") == "+44% to Cold Resistance"
     assert flux_line("+15% to Lightning and Chaos Resistances", "Fire") == "+15% to Fire and Chaos Resistances"

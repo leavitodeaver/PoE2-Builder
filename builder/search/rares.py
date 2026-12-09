@@ -644,7 +644,7 @@ def fluxed(affixes: list[Affix], target: str) -> list[Affix] | None:
             affix = dataclasses.replace(affix, id=f"{affix.id}+{FLUX_NAMES[target].replace(' ', '')}",
                                         lines=tuple(lines))
         out.append(affix)
-    return out if changed else None
+    return _one_flux_10(affixes, out) if changed else None
 
 
 def void_fluxed(affixes: list[Affix]) -> list[Affix] | None:
@@ -658,7 +658,29 @@ def void_fluxed(affixes: list[Affix]) -> list[Affix] | None:
             changed = True
             affix = dataclasses.replace(affix, id=f"{affix.id}+VoidFlux", lines=tuple(lines))
         out.append(affix)
-    return out if changed else None
+    return _one_flux_10(affixes, out) if changed else None
+
+
+# 1.0 (ITEMS1; 1.0.0 line 1392): "Chilling, Blazing, Crackling and Void Fluxes now transform a single random modifier to
+# their corresponding type, and can no longer create multiple modifiers of the same type." So one Flux changes ONE line
+# (picked at random among the lines it could change) and never leaves two modifiers of the converted type. The route the
+# search offers stays DETERMINISTIC: an item with exactly ONE line the Flux can change, whose result matches no other
+# modifier's text on the item (e.g. a Void Flux on boots that already roll chaos resistance: refused). An item with two or
+# more changeable lines (a random pick) isn't offered: a labelled gap (the expected value of a random pick is not modelled;
+# no overcount from it). "Same type" is read as the same line text with the numbers out (MEDIUM: the note's wording; the
+# 11 Dec files may name the rule's mod groups). 0.5 (POE2_RULES=0.5): every line converts, duplicates allowed (as before).
+def _one_flux_10(before: list[Affix], after: list[Affix]) -> list[Affix] | None:
+    from builder import rules10
+
+    if not rules10.on():
+        return after
+    changed = [k for k, (old, new) in enumerate(zip(before, after)) if old.lines != new.lines]
+    if len(changed) != 1:
+        return None
+    shape = lambda line: re.sub(r"\d+(?:\.\d+)?", "#", line)  # noqa: E731
+    made = {shape(line) for line in after[changed[0]].lines}
+    others = {shape(line) for k, affix in enumerate(after) if k != changed[0] for line in affix.lines}
+    return None if made & others else after
 
 
 def is_elemental_resistance(affix: Affix) -> bool:

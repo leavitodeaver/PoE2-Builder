@@ -23,7 +23,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from builder import clock
+from builder import clock, rules10
 from builder.search import alloys, anoints, cultivated, desecrated, essences, influence
 from builder.search import unfinished  # (SEARCHD1 hook: the "Not finished" record)
 from builder.search import required_items  # (SEARCHD3: why a required unique has no slot)
@@ -1375,7 +1375,10 @@ class Gear:
                 pick = next(iter(pools.choices(affix, chosen)), None)
                 if pick is not None and pick.group not in {e.group for e in extras}:
                     extras.append(pick)
-        trials = [list(chosen)] + [list(chosen) + extras[:k] for k in range(1, min(open_suffixes, len(extras)) + 1)]
+        # 1.0 (ITEMS1, 1.0.0 line 1392; rares._one_flux_10): a Flux changes ONE line, so an item with more than one
+        # line to change is a random pick (not offered): at most one bought extra
+        most = 1 if rules10.on() else min(open_suffixes, len(extras))
+        trials = [list(chosen)] + [list(chosen) + extras[:k] for k in range(1, min(most, open_suffixes, len(extras)) + 1)]
         cases = []  # (target, flux price, bought, fluxed)
         # (SEARCHC2) the three elemental Fluxes too, behind the same switch: all of an item's other elemental
         # resistances into one element (poe2db: same numbers, the element word changed: rares.flux_line)
@@ -1398,9 +1401,15 @@ class Gear:
         _, target, flux, bought, out = best
         name = FLUX_NAMES[target]
         price = None if self.ctx.ssf else rare_price(slot, bought) + flux
-        into = ("every Fire / Cold / Lightning resistance into chaos resistance (poe2db's tier map, R50-4 HIGH)"
-                if target == "Chaos" else f"every other elemental resistance into {target} resistance (same numbers; "
-                                          "poe2db's table, SEARCHC2)")
+        if rules10.on():  # 1.0.0 line 1392: one line per Flux, no duplicate of the converted type (rares._one_flux_10)
+            into = ("its one Fire / Cold / Lightning resistance line into chaos resistance (poe2db's tier map, R50-4; "
+                    "1.0: a Flux changes a single modifier)" if target == "Chaos" else
+                    f"its one other elemental resistance line into {target} resistance (same numbers; 1.0: a Flux "
+                    "changes a single modifier)")
+        else:
+            into = ("every Fire / Cold / Lightning resistance into chaos resistance (poe2db's tier map, R50-4 HIGH)"
+                    if target == "Chaos" else f"every other elemental resistance into {target} resistance (same "
+                                              "numbers; poe2db's table, SEARCHC2)")
         note = (f"{name}: buy the rare with {sum(1 for a in bought if is_elemental_resistance(a))} elemental "
                 f"resistance affix(es) ({rare_price(slot, bought):.3g} div, the rare price model), then use a {name} "
                 f"({flux:.3g} div) to turn {into} (deterministic). A Fractured modifier is not transformed (0.5.1 Hotfix 8): buy a copy with none among the lines it must change")
