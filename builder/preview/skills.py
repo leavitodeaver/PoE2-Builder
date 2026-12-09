@@ -134,6 +134,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     _echo_mods, echo_notes, echo_added = echo_model(build, main, stats)
     added += echo_added
     notes += echo_notes
+    from builder.preview.plunge import plunge_model  # (R10 NEWD1: Blade Plunge's Buried Blade explosions)
+
+    _plunge_mods, plunge_notes, plunge_added = plunge_model(build, main, stats)
+    added += plunge_added
+    notes += plunge_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

@@ -32,8 +32,8 @@ def test_the_new_duelist_rows_carry_poe2dbs_1_0_numbers_and_their_gaps():
     assert ["active_skill_attack_speed_+%_final_while_dual_wielding", -35] in cyclone["constantStats"]
     assert "skill_double_hits_when_dual_wielding" in cyclone["stats"]
     assert "skill_double_hits_when_dual_wielding" in _row("Slicing Winds")["model"]["stats"]
-    # the explosions Blade Plunge is built around are an UNDERCOUNT, said, not dropped silently
-    assert any("explosions" in n and "UNDERCOUNT" in n for n in _row("Blade Plunge")["not_modelled"])
+    # the explosions Blade Plunge is built around: counted by plunge.py, the boss share said
+    assert any("explosions ARE counted" in n and "1 of 3" in n for n in _row("Blade Plunge")["not_modelled"])
 
 
 def test_the_new_rows_are_offered_under_the_1_0_rules_only(monkeypatch):
@@ -63,9 +63,15 @@ def _stats(engine, skill: str, items: list[str]) -> dict:
 
 def test_pob_scores_the_new_duelist_skills(engine):
     preview.install(engine, BuildRequest(preview_1_0=True))
-    two_hand = ["Rarity: Normal\nCorroded Longsword\n"]  # (a Two Hand Sword base PoB holds)
-    for name in NEW:
-        assert _stats(engine, f"{name} 13/0 1", two_hand)["TotalDPS"] > 0, name
+    two_hand = ["Rarity: Normal\nCorroded Longsword\n"]  # (a Two Hand Sword base PoB holds: 1.3 attacks a second)
+    for name, (_level, _damage, speed) in NEW.items():
+        # the gem's own "Attack Speed N% of base" on the sword's 1.3: proof PoB scores THIS skill, not a default attack
+        # (a bare "TotalDPS > 0" passed for the default attack too: NEWD1's void probes POE2T15002 / 15003)
+        # (Rending Dash: its 4.5 s cooldown bounds it, as PoB rounds it to the server tick: 1 / 4.52 s)
+        expected = 1 / 4.5 if name == "Rending Dash" else 1.3 * speed / 100
+        assert _stats(engine, f"{name} 13/0 1", two_hand)["Speed"] == pytest.approx(expected, rel=0.02), name
+    dual = ["Rarity: Normal\nBroadsword\n", "Rarity: Normal\nBroadsword\n"]  # (1.6 each)
+    assert _stats(engine, "Cyclone 20/0 1", dual)["Speed"] == pytest.approx(1.6 * 3.3 * 0.65, rel=0.01)  # 35% less
 
 
 def test_the_knights_four_garbled_nodes_have_their_english_names():
@@ -134,3 +140,20 @@ def test_pob_gives_echoing_strikes_its_cooldown(engine):
     echo = next(g for g in groups if any(gem.get("name") == "Echoing Strikes" for gem in g.get("gems") or []))
     rate = engine.call("useRates", indices=[echo["index"]])["rates"][0]
     assert rate["cooldown"] == pytest.approx(12.8, rel=0.01)
+
+
+def test_blade_plunge_explosions_from_its_own_channel():
+    from types import SimpleNamespace
+
+    from builder.preview import plunge
+
+    # 3 Blades a plunge, limit 10, one priming attack: 3 plunges (9 Blades over 4 attack times) is the best channel
+    assert plunge.best_channel(2.0) == (3, 2.25)
+    assert plunge.best_channel(0.6)[0] == 1  # (k + 1) / speed <= 4 s: at 0.6 attacks a second, 2 attack times = 3.3 s
+    assert plunge.best_channel(0.0) == (0, 0.0)
+    dps, k, per = plunge.plunge_dps(2.0, 1000.0)
+    assert dps == pytest.approx(2.0 * 2.25 / 3 * 1000 * 244 / 155 * 2)
+    mods, notes, added = plunge.plunge_model(None, SimpleNamespace(name="Blade Plunge"),
+                                             {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0})
+    assert added == pytest.approx(dps) and "Row: all 3" in notes[0]["basis"] and "prime" in notes[0]["play"]
+    assert plunge.plunge_model(None, SimpleNamespace(name="Cyclone"), {}) == ([], [], 0.0)
