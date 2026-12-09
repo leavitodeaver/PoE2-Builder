@@ -6729,6 +6729,12 @@ function bridge.useRates(args)
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
 				-- (MECHB10) a DetonatesAfterTime skill's fuse, PoB's DetonationTime (base x inc x more)
 				detonationTime = output.DetonationTime and jsonNumber(output.DetonationTime) or nil,
+				-- (R10 MECHBB3, R101-48: Earthquake's 1.0 fuse is a detonation time, but 0.5's data gives it no
+				-- DetonatesAfterTime type, so no DetonationTime) the build's Detonation Time inc x more for the skill
+				detonationTimeMod = skill.skillModList and (function()
+					local inc, more = calcLib.mods(skill.skillModList, skill.skillCfg, "DetonationTime")
+					return jsonNumber(inc * more)
+				end)() or nil,
 				speed = jsonNumber(output.Speed or 0), cooldown = output.Cooldown and jsonNumber(output.Cooldown) or nil,
 				-- (MECHB87, models.press_model) the skill's TotalDPS with the group as main: its Full DPS entry's dps, the
 				-- weight when two pressed groups hold a skill of one name (they share one Full DPS scale key)

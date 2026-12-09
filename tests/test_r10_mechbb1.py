@@ -320,6 +320,8 @@ def test_1021_twister_05(rules05):
 def test_954_the_fuse_is_the_detonation_time(rules10):
     assert models.earthquake_fuse_1_0(0.0) == models.EARTHQUAKE_FUSE_1_0 == 4.0
     assert models.earthquake_fuse_1_0(3.0) == 3.0
+    # (R101-48: the build's Detonation Time lines scale the 4 s; PoB's own DetonationTime, where it has one, already does)
+    assert models.earthquake_fuse_1_0(0.0, 0.75) == pytest.approx(3.0) and models.earthquake_fuse_1_0(3.0, 0.5) == 3.0
     from builder.search.models import Skill
 
     eq = Skill(models.EARTHQUAKE, 1, attack=True)

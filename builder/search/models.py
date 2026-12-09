@@ -17073,12 +17073,19 @@ EARTHQUAKE_ENTRY = "model-gem38-earthquake-patch-limit"
 # Overabundance's less duration; the "patches can't overlap" row goes (they may now stack at one spot, so the Limit /
 # fuse cap holds there too). The 100% magnitude: the bridge's mute already takes PoB's Damage MORE out (moot in 1.0
 # data). Its attack time change (100% of base, + 0.2 s Added Attack Time) is the Added Attack Time row's (852).
+# (R10 MECHBB3; RESEARCH101 R101-48, MEDIUM-LOW) the base detonation stays 4 s and the build's DETONATION-time modifiers
+# scale it: 0.5's data gives Earthquake no DetonatesAfterTime type (no PoB DetonationTime), so the fuse is 4 s x the
+# build's Detonation Time inc x more for the skill (useRates detonationTimeMod; "X% reduced Detonation Time" lines).
+# RE-CHECK at 1.0 (the 11 Dec export's base).
 EARTHQUAKE_FUSE_1_0 = 4.0
 
 
-def earthquake_fuse_1_0(detonation: float = 0.0) -> float:
-    """1.0's eruption delay: PoB's DetonationTime where read, else EARTHQUAKE_FUSE_1_0 (see above)."""
-    return detonation if detonation > 0 else EARTHQUAKE_FUSE_1_0
+def earthquake_fuse_1_0(detonation: float = 0.0, modifier: float = 1.0) -> float:
+    """1.0's eruption delay: PoB's DetonationTime where read, else EARTHQUAKE_FUSE_1_0 x the build's Detonation Time
+    `modifier` (inc x more; see above)."""
+    if detonation > 0:
+        return detonation
+    return EARTHQUAKE_FUSE_1_0 * (modifier if modifier > 0 else 1.0)
 
 
 def earthquake_aftershock_radius(radius: float, texts: list[str], yourself: bool) -> tuple[float, str]:

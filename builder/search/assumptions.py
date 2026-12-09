@@ -19607,7 +19607,9 @@ class Assumptions:
         limit, _ = self.limit_and_duration(group, 0.0, 0.0)
         if rules10.on():
             rows = self.build.call("useRates", indices=[group["index"]])["rates"] if group else []
-            return limit, models.earthquake_fuse_1_0(number((rows or [{}])[0].get("detonationTime"))), None
+            row = (rows or [{}])[0]  # (R10 MECHBB3, R101-48: the build's Detonation Time lines scale the 4 s)
+            return limit, models.earthquake_fuse_1_0(number(row.get("detonationTime")),
+                                                     number(row.get("detonationTimeMod")) or 1.0), None
         gems = {g["name"] for g in group.get("gems") or [] if g.get("enabled", True)}
         inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                   for t in texts if (m := conditions_mod.JAGGED_DURATION_LINE.search(t)))
