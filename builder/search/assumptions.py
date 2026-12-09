@@ -22518,6 +22518,10 @@ class Assumptions:
                 boom, boom_how = self.magma_barrier_dps(index, g)
                 dps += boom
                 how = list(how) + [boom_how]
+            if g.get("group") == index and g.get("type") == "mirage":  # (COV76: Lightning Mirage, models.mirage_model)
+                boom, boom_how = self.mirage_dps(index, g)
+                dps += boom
+                how = list(how) + [boom_how]
         if dps <= 0:
             return [], how
         return [{**models.added_input(f"Beast{index}", dps), "tag": models.BEAST_TAG}], how
@@ -22529,6 +22533,32 @@ class Assumptions:
         its single-target uses over you and your Reviving minions (as minion_boss_kill_rates)."""
         from builder.search import bosses
 
+        presets, row = self.beast_landings(index)
+        if not row:
+            return 0.0, "Magma Barrier: the beast's row wasn't read (0)"
+        boss = bosses.of(self.beast_boss_stats())
+        resist = {el: number(getattr(boss, el.lower(), 0)) for el in (barrier.get("hit") or {})}
+        melee = bool(row.get("minionMelee")) if row.get("minionRange") else None
+        dps, how, _ = models.magma_barrier_model(barrier, presets, resist, melee, barrier.get("alive", 1.0))
+        return dps, how
+
+    def mirage_dps(self, index: int, body: dict) -> tuple[float, str]:
+        """(COV76; models.mirage_model) Group `index`'s beast's Lightning Mirage explosions a second on the boss, from
+        the boss's uses landing on the beast (beast_landings, as Magma Barrier's)."""
+        from builder.search import bosses
+
+        presets, row = self.beast_landings(index)
+        if not row:
+            return 0.0, "Lightning Mirage: the beast's row wasn't read (0)"
+        boss = bosses.of(self.beast_boss_stats())
+        resist = {el: number(getattr(boss, el.lower(), 0)) for el in (body.get("hit") or {})}
+        return models.mirage_model(body, presets, resist, body.get("alive", 1.0))
+
+    def beast_landings(self, index: int) -> tuple[dict, dict]:
+        """(BEAST11's read, shared by COV76) ({preset: (seconds between its uses, [(chance a use lands on the beast, the
+        hit it takes)])}, the beast's useRates row) for group `index`'s beast (magma_barrier_dps' note)."""
+        from builder.search import bosses
+
         build = self.build
         forbidden = set(getattr(getattr(getattr(build, "ctx", None), "request", None), "forbid_ledger_entries", None)
                         or ())
@@ -22536,7 +22566,7 @@ class Assumptions:
             return 0.0, f"Magma Barrier: its entry {models.BEAST_MAGMA_ENTRY} is forbidden (0)"
         row = (getattr(self, "beast_rows_used", None) or {}).get(index) or {}
         if not row:
-            return 0.0, "Magma Barrier: the beast's row wasn't read (0)"
+            return {}, {}
         name = self.beast_boss_stats()["_boss"] or bosses.DEFAULT
         every = number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))
         slow = max(1.0, every / bosses.defence_hit_every(name)) if every > 0 else 1.0
@@ -22552,11 +22582,7 @@ class Assumptions:
         models.minion_boss_kills(row.get("minionDefence") or {}, number(row.get("minionLife")) or 1.0, 0.0, place,
                                  "the beast", name, slow, player=player, split=split,
                                  on_rows=lambda preset, gap, landed: presets.__setitem__(preset, (gap, landed)))
-        boss = bosses.of(self.beast_boss_stats())
-        resist = {el: number(getattr(boss, el.lower(), 0)) for el in (barrier.get("hit") or {})}
-        melee = bool(row.get("minionMelee")) if row.get("minionRange") else None
-        dps, how, _ = models.magma_barrier_model(barrier, presets, resist, melee, barrier.get("alive", 1.0))
-        return dps, how
+        return presets, row
 
     def beast_on_boss(self, index: int, choice: dict | None = None) -> tuple[float, str]:
         """(BEAST5) models.beast_on_boss for group `index`'s beast: its reach (beast_near's) and speed (its species' x the

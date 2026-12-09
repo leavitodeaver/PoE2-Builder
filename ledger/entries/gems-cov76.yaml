@@ -259,21 +259,29 @@
 # closes its coverage row. Where the game files hold no rate, the headline stays 0 ("no source = 0", CLAUDE.md) with the
 # family's clock as a labelled row: choosing a stand-in rate is THE USER's question (held, as BEAST12's Soulflame Geysers).
 - id: model-cov76-beast-lightning-mirage
-  title: "Lightning Mirage on a tamed beast (MonsterLightningMirage1 / 2, Abyssal MonsterAbyssApparitionBeamcaster): headline 0 (reported not working; the clone has no player version), a row"
+  title: "Lightning Mirage on a tamed beast (MonsterLightningMirage1 / 2): HEADLINE it works, a clone exploding on the boss after the boss's hits on the beast (models.mirage_model, LOW-MEDIUM); row 0. Abyssal MonsterAbyssApparitionBeamcaster: nothing to read"
   kind: model
   model: models
   stats: []
   skill: [Tamed Companion]
   confidence: LOW-MEDIUM
   notes: >-
-    RESEARCH94 R93-24 (research/beast-lightning-mirage-r94.md): the player twin's daemon (PlayerLightningCloneRetaliation,
-    when hit, 2 s cooldown) spawns the MONSTER clone (GSMonsterModLightningMirageAOE / AOE2); no player clone exists
-    (checked by R93-24: every GE matching LightningMirage / LightningClone); the one player test reported (GGG forum
-    3868463, Oct 2025) says it does nothing. Headline 0. Row (if it works): at most one clone a 2 s while the boss hits
-    the beast (its hits-taken rate from the boss preset, never flat), Lightning at the monster skill's scale, Shocks.
-    The Abyssal MonsterAbyssApparitionBeamcaster (BeamcasterSpawner) lists no skill or stat in the catalog: nothing to
-    read (0, UNVERIFIED what its beam does on a player's side).
-  sources: ["builder/data/beast_mods.json (MonsterLightningMirage1, MonsterLightningMirage2, MonsterAbyssApparitionBeamcaster)", "research/beast-lightning-mirage-r94.md"]
+    The manager's ruling (9 Dec 00:27, AUDIT67's question on d43260b96): the first version's headline 0 rested on the
+    clone having no player twin, a finding about one table (CLAUDE.md steps 2 and 5), so "it works" is the headline.
+    RESEARCH94 R93-24 (research/beast-lightning-mirage-r94.md): the twin's when-hit daemon PlayerLightningCloneRetaliation
+    (2 s cooldown, 1 stored use) spawns the clone; its explosion GSMonsterModLightningMirageAOE (mod 1) /
+    GSMonsterModLightningMirageAOE2 (mod 2, + a 6 s Shocked Ground of magnitude 30): 8-23 Lightning at actor level 1
+    (GrantedEffectStatSetsPerLevel BaseResolvedValues, 26650308), grown to the beast's level as its other hits
+    (beast_level_scale). models.mirage_model: the boss's uses landing on the beast (Assumptions.beast_landings, Magma
+    Barrier's read: no flat hits-taken rate) h a second, a clone after the first landed hit past the cooldown, 1 / (2 +
+    1 / h) a second, one clone a trigger (mod 2's "Mirages" count UNVERIFIED: the lower reading), each exploding once on
+    the boss (it walks to enemies), x the beast's alive share; an added source in the beast's own damage. Row: 0 (GGG
+    forum 3868463, Oct 2025: "didn't work when tested"). Not read: mod 2's Shocked Ground under the boss (an
+    UNDERCOUNT). The Abyssal MonsterAbyssApparitionBeamcaster (BeamcasterSpawner) lists no skill or stat in the catalog
+    (checked: builder/data/beast_mods.json: daemon [], stats {}, twin_stats {}): nothing to read, 0 (what its beam does
+    UNVERIFIED).
+  sources: ["builder/search/models.py (MIRAGE_MODS, mirage_body, mirage_model)", "builder/search/assumptions.py (mirage_dps, beast_landings)",
+            "builder/data/beast_mods.json (MonsterLightningMirage1, MonsterLightningMirage2, MonsterAbyssApparitionBeamcaster)", "research/beast-lightning-mirage-r94.md"]
   status: proposed
 
 - id: model-cov76-beast-flamewaller
