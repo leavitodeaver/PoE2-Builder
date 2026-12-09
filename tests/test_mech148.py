@@ -268,3 +268,47 @@ def test_mana_flare_finds_no_crits_on_a_no_hit_spell():
     spell = {"Speed": 2.0, "CritChance": 50.0, "HitChance": 100.0, "Mana": 100.0}
     assert models.mana_flare(spell, 1.0, 1.0)[0] > 0
     assert models.mana_flare({**spell, "LedgerNoHit": 1}, 1.0, 1.0)[0] == 0.0
+
+
+def test_pob_scores_no_ailment_for_a_main_used_zero_times(engine):
+    """R10 MECH148 (COV76 bt3, an OVERCOUNT): at Speed 0 PoB assumes one cast and scores its ailments in full
+    (CalcOffence 5259-5262); bridge.setNoUseAilments takes them out. A rarely-used skill keeps PoB's own uptime scaling."""
+    from builder.search import models
+
+    F = ["Speed", "Cooldown", "BleedDPS", "PoisonDPS", "IgniteDPS", "TotalDotDPS", "CombinedDPS", "LedgerNoUseAilments"]
+    # (Speed MORE -100: no uses a second, as bt3's search build had with no corpse on a lone boss; bare, PoB gives 1.25)
+    chances = [models.raw_mod("BleedChance", "BASE", 100), models.raw_mod("PoisonChance", "BASE", 100),
+               models.raw_mod("Speed", "MORE", -100)]
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setGroup", gems=[{"name": "Detonate Dead", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                fields=[])
+    engine.call("setAssumptions", mods=chances, fields=[])
+    on = engine.call("stats", fields=F)
+    engine.lua.run("bridge.savedNoUse = bridge.setNoUseAilments; bridge.setNoUseAilments = function() end", "off")
+    try:
+        engine.call("setAssumptions", mods=chances, fields=[])
+        off = engine.call("stats", fields=F)
+    finally:
+        engine.lua.run("bridge.setNoUseAilments = bridge.savedNoUse", "on")
+    print("PROBE no-use", off, on)
+    assert not on.get("Speed") and not on.get("Cooldown")
+    assert off.get("BleedDPS", 0) + off.get("PoisonDPS", 0) > 0
+    assert on.get("BleedDPS", 0) == 0 and on.get("PoisonDPS", 0) == 0
+    assert on.get("LedgerNoUseAilments", 0) == pytest.approx(
+        off.get("BleedDPS", 0) + off.get("PoisonDPS", 0) + off.get("IgniteDPS", 0), rel=1e-6)
+    assert on.get("TotalDotDPS", 0) < off.get("TotalDotDPS", 0)
+    # a rarely-used skill (Essence Drain at 10% of its cast speed): PoB's own Poison scales with its applications
+    engine.call("setGroup", gems=[{"name": "Essence Drain", "level": 20, "quality": 0}], main=True, fullDPS=True,
+                fields=[])
+    poison = [models.raw_mod("PoisonChance", "BASE", 100)]
+    engine.call("setAssumptions", mods=poison, fields=[])
+    full = engine.call("stats", fields=F)
+    engine.call("setAssumptions", mods=poison + [models.raw_mod("Speed", "MORE", -90)], fields=[])
+    rare = engine.call("stats", fields=F)
+    engine.call("setAssumptions", mods=[], fields=[])
+    print("PROBE rare", full, rare)
+    assert rare["Speed"] == pytest.approx(full["Speed"] * 0.1, rel=1e-3) and "LedgerNoUseAilments" not in rare
+    # (POE2T14149: 52.0 -> 10.6, x0.20 for x0.10 the uses: PoB's stacks scale with the rate, its roll average
+    # (CalcOffence 5306-5311) shifts with the stack count too)
+    assert 0 < rare.get("PoisonDPS", 0) < full.get("PoisonDPS", 0) * 0.3

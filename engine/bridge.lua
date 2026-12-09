@@ -3389,6 +3389,58 @@ function bridge.setNoHitDamage(env)
 	end
 end
 
+-- Ailments of a main skill used 0 times a second (R10 MECH148, the manager's 05:58 order; COV76 build test bt3, an
+-- OVERCOUNT: an Infernalist's Detonate Dead with no corpse on a lone boss, Speed 0, still scored Bleed 784 + Poison 494 +
+-- Ignite 36). PoB's ailment stacks (CalcOffence 5253-5262) scale by Duration x uses a second (or Duration / max(Cooldown,
+-- use time)), so a one-stack ailment already sits at its uptime, min(1, chance x Duration x uses), and Poison at its
+-- stacks from the application rate, whenever the skill has a rate; but at Speed 0 with no cooldown it "assume[s] ... single
+-- cast": the stacks stay the chance a hit (1 at 100%) and the ailment scores in full though it is never applied. Here,
+-- after the calculation, a main skill with no use rate (HitSpeed / Speed 0), no Cooldown, not triggered on death and no
+-- configured stack count loses its Bleed / Ignite / Poison: their DPS fields, their share of TotalDotDPS, the With<ailment>
+-- / CombinedAvg / CombinedDPS sums (at PoB's cull and reservation multipliers). GEM22's strongest_ailment_model reads no
+-- uses as nothing to mix (it returns no line at 0 uses): no double cut. LedgerNoUseAilments: the DPS taken out.
+bridge.NO_USE_AILMENTS = { "Bleed", "Ignite", "Poison" }
+function bridge.setNoUseAilments(env)
+	local skill = env and env.player and env.player.mainSkill
+	local output = env and env.player and env.player.output
+	if not skill or not output or (output.HitSpeed or output.Speed or 0) > 0 or output.Cooldown
+			or (skill.skillData and skill.skillData.triggeredOnDeath) then
+		return
+	end
+	local enemyDB = env.enemyDB or (env.enemy and env.enemy.modDB)
+	local cut, damage = 0, 0
+	for _, ailment in ipairs(bridge.NO_USE_AILMENTS) do
+		local configured = enemyDB and enemyDB:Sum("BASE", nil, "Multiplier:" .. ailment .. "Stacks") or 0
+		local dps = num(output["Total" .. ailment .. "DPS"] or output[ailment .. "DPS"])
+		if configured <= 0 and dps > 0 then
+			cut, damage = cut + dps, damage + num(output[ailment .. "Damage"])
+			for _, name in ipairs({ ailment .. "DPS", "Total" .. ailment .. "DPS", ailment .. "Damage" }) do
+				if type(output[name]) == "number" then
+					output[name] = 0
+				end
+			end
+			if type(output["With" .. ailment .. "DPS"]) == "number" then
+				output["With" .. ailment .. "DPS"] = math.max(output["With" .. ailment .. "DPS"] - dps, 0)
+			end
+		end
+	end
+	if cut <= 0 then
+		return
+	end
+	output.LedgerNoUseAilments = cut
+	if type(output.TotalDotDPS) == "number" then
+		output.TotalDotDPS = math.max(output.TotalDotDPS - cut, 0)
+	end
+	if type(output.CombinedAvg) == "number" then
+		output.CombinedAvg = math.max(output.CombinedAvg - damage, 0)
+	end
+	if type(output.CombinedDPS) == "number" and not (skill.skillData and skill.skillData.showAverage) then
+		local cull = type(output.CullMultiplier) == "number" and output.CullMultiplier or 1
+		local reserve = type(output.ReservationDpsMultiplier) == "number" and output.ReservationDpsMultiplier or 1
+		output.CombinedDPS = math.max(output.CombinedDPS - cut * cull * reserve, 0)
+	end
+end
+
 -- The game's is_area_damage on a stat set (GEM2, 14 Nov 2026; an UNDERCOUNT): PoB maps no is_area_damage (checked: grep
 -- of SkillStatMap.lua and Modules/*.lua finds none) and gives a set ModFlag.Area only from its baseFlags.area
 -- (CalcActiveSkill 601; CalcOffence 581 sets skillFlags.area later from a radius, after the mod flags are built), so
@@ -4598,6 +4650,7 @@ local function installDerived()
 			setLifeRecharge(env)
 			setManaRegenOnly(env)
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
+			bridge.setNoUseAilments(env)  -- (R10 MECH148: a main used 0 times a second inflicts no ailment)
 			markShowAverage(env)
 			setChillDamage(env)
 			setImpale(env)
