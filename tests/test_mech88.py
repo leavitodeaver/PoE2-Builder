@@ -75,7 +75,10 @@ def test_not_dodge_rolled_recently_is_the_rest_of_the_roll_cadence():
     assert conditions.NOT_DODGE_RECENTLY_LINE.search(line)
     assert not conditions.DODGE_RECENTLY_LINE.search(line)
     share, how = conditions.not_dodge_rolled_recently([line])
-    assert share == pytest.approx(1 - 4 / models.PARRY_EVERY) and "never roll" in how
+    every = models.roll_cadence()[0]  # (MECH145: THE USER's 30 Nov ruling: one roll a move out of the boss's attacks)
+    assert share == pytest.approx(max(0.0, 1 - 4 / every)) and "never roll" in how and "one a move" in how
+    assert conditions.not_dodge_rolled_recently([line], frozenset(), {"_boss": "Arbiter of Ash"})[0] == pytest.approx(
+        max(0.0, 1 - 4 / models.roll_cadence({"_boss": "Arbiter of Ash"})[0]))
     assert conditions.not_dodge_rolled_recently([line], {"Cast on Dodge"})[0] == 0.0  # (a roll every 2 s: always rolled)
     from builder.search.assumptions import ROLL_RELIANT
 

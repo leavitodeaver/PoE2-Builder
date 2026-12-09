@@ -3026,7 +3026,11 @@ def test_stoicism_on_the_main_skill_adds_its_averaged_ramp(engine):
     types = set(build.ctx.gems["Boneshatter"].get("skillTypes") or [])
     mods, notes = amod.stoicism(build, models.Skill.of({"name": "Boneshatter"}), types, [])
     print("PROBE stoicism", mods, notes)
-    assert mods and mods[0]["value"] == pytest.approx(5.0) and "every 5 s" in notes[0]["basis"]
+    # (MECH145 / MECH146: THE USER's 30 Nov ruling: reset by a roll a move out of the boss's attacks, models.roll_cadence;
+    # before: every 5 s, 5.0% at Stoicism II's 2% a second)
+    every, how = models.roll_cadence(amod.roll_stats(build))
+    assert mods and mods[0]["value"] == pytest.approx(amod.stoicism_average(2.0, every))
+    assert f"a roll every {every:.2f} s" in notes[0]["basis"]
 
 
 def test_a_curse_laid_as_cursed_ground_gets_its_play_guide_row_on_a_real_build(engine):

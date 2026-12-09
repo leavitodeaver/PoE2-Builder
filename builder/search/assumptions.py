@@ -5887,9 +5887,9 @@ def broken_stance(build: Build, main: models.Skill | None) -> tuple[float, list[
 # set as it stands, it would count all fight whatever the rolls (an OVERCOUNT), and setting the rolled box would zero it
 # (the game resets the ramp on a roll, it doesn't switch it off for 4 s). So PoB's box stays unset and the time-averaged
 # bonus goes in as the main skill's Damage MORE: with a reset every T s the ramp averages min(r T / 2, 20 - 200 / (r T)).
-# T: the build's dodge rolls, one per telegraphed boss hit (models.PARRY_EVERY, 5 s: the manager's ruling on PLANS2, 12 Nov
-# ~09:00), or models.DODGE_EVERY (2 s, the user's default) for a build that relies on rolling (Cast on Dodge, a "when you
-# dodge roll" line); 1 / its speed for a Travel main skill (0 then). Labelled MEDIUM: Travel skills pressed beside the main
+# T: the build's dodge rolls (models.roll_cadence, MECH144, THE USER's 30 Nov ruling: one a move out of the boss's attacks,
+# or the build's own rolling where more for a build that relies on rolling: Cast on Dodge, a "when you dodge roll" line;
+# before: 5 s (PARRY_EVERY) or 2 s (DODGE_EVERY)); 1 / its speed for a Travel main skill (0 then). Labelled MEDIUM: Travel skills pressed beside the main
 # skill aren't read as resets (an OVERCOUNT for a build that presses one); not rolling at all (the full 20%) isn't offered
 # as a play (the tool doesn't price the hits a roll avoids); Stoicism on a skill beside the main one isn't read.
 STOICISM = ("Stoicism I", "Stoicism II")
@@ -5898,6 +5898,17 @@ STOICISM_CAP = 20.0
 # (MECH88: "if you haven't Dodge Rolled Recently" is no reason to roll: the lookbehinds keep it out)
 ROLL_RELIANT = re.compile(r"\b(?:when|on|after) you dodge roll|(?<!haven't )(?<!have not )\bdodge rolled recently\b|"
                           r"\bon dodge roll\b", re.I)
+
+
+def roll_stats(build) -> dict:
+    """(MECH144) {"enemySkillTime", "_boss"} for models.roll_cadence: the build's Slows on the boss and the request's
+    boss preset; {} for a stand-in build that can't read them (the default boss, unslowed)."""
+    try:
+        stats = {"enemySkillTime": number(build.call("stats", fields=["enemySkillTime"]).get("enemySkillTime"))}
+    except Exception:
+        stats = {}
+    boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+    return {**stats, "_boss": boss} if boss else stats
 
 
 def stoicism_average(per_second: float, every: float) -> float:
@@ -5937,11 +5948,11 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
     if "Travel" in main_types:
         every, why = 1.0 / max(models.number(build.call("stats", fields=["Speed"]).get("Speed")), 1e-9), \
             "the main skill is a Travel skill: each use resets it"
-    elif "Cast on Dodge" in every_gem or any(ROLL_RELIANT.search(t) for t in texts):
-        every, why = models.DODGE_EVERY, f"a dodge roll every {models.DODGE_EVERY:g} s (the build relies on rolling)"
-    else:
-        every, why = models.PARRY_EVERY, (f"a dodge roll every {models.PARRY_EVERY:g} s, one per telegraphed boss hit "
-                                          "(the manager's ruling, 12 Nov)")
+    else:  # (MECH144: THE USER's 30 Nov ruling: the fight's moves, or the build's own rolling where more)
+        reliant = "Cast on Dodge" in every_gem or any(ROLL_RELIANT.search(t) for t in texts)
+        every, why = models.roll_cadence(roll_stats(build), reliant)
+        if every <= 0:
+            every = float("inf")  # (no rolls: the ramp is never reset)
     more = stoicism_average(per_second, every)
     note = {"label": "Stoicism: more Damage between resets*", "value": f"{more:.1f}% more",
             "basis": (f"{per_second:g}% more a second up to {STOICISM_CAP:g}%, reset by {why}: {more:.1f}% on average "
@@ -16660,7 +16671,7 @@ class Assumptions:
 
                 texts = [e["text"] for e in self.build.call("sourceLines")["lines"]]
                 names = {g.get("name") for group in self.build.groups() for g in group.get("gems") or []}
-                share, how = not_dodge_rolled_recently(texts, names)
+                share, how = not_dodge_rolled_recently(texts, names, roll_stats(self.build))  # (MECH144)
                 percent = round(100 * share)
                 if percent > 0:
                     self.ledger_shares[condition["id"]] = percent

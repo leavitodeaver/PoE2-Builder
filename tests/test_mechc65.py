@@ -10,11 +10,13 @@ XESHT = "Xesht, We That Are One"
 def test_forced_moves_add_presence_entries_for_a_named_boss_only():
     near = {"PresenceRadius": 40, "MovementSpeedMod": 1.0}
     # the worst-case pinnacle takes the real preset with the fewest forced moves: 0 today, so rolls only
-    assert models.presence_reentries([], near, 2.0)[0] == pytest.approx(1 / (2 * models.DODGE_EVERY))
+    # (MECH145: THE USER's 30 Nov ruling: every roll is a move the fight makes you take, forced moves inside them)
+    assert models.presence_reentries([], near, 2.0)[0] == pytest.approx(1 / (2 * models.roll_cadence(near)[0]))
     forced = models.presence_forced_moves({**near, "_boss": XESHT})[0]
     assert forced > 0
     rate, how = models.presence_reentries([], {**near, "_boss": XESHT}, 2.0)
-    assert rate == pytest.approx(1 / (2 * models.DODGE_EVERY) + forced / 2) and "forced moves" in how
+    gap = models.roll_cadence({**near, "_boss": XESHT})[0]
+    assert rate == pytest.approx(1 / (2 * gap)) and "forced moves" in how and 1 / gap >= forced
     # a roll that can't leave a 9 m Presence: the forced moves alone bring the boss back in
     wide = {**near, "PresenceRadius": 90, "_boss": XESHT}
     assert models.presence_reentries([], wide, 2.0)[0] == pytest.approx(forced)
@@ -100,4 +102,5 @@ def test_her_declaration_finds_an_ascendancy_persistent_buff_through_every_known
 
 def test_no_forced_move_clause_without_forced_moves():
     how = models.presence_reentries([], {"PresenceRadius": 40, "MovementSpeedMod": 1.0}, 2.0)[1]
-    assert "already outside" not in how and "forced moves" not in how
+    assert "already outside" not in how and "past your Presence's edge" not in how  # (MECH145: roll_cadence's
+    # own text names the boss's forced moves as part of the fight's moves; the forced-move CLAUSE is what must be absent)

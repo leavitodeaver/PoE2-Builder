@@ -8431,6 +8431,34 @@ def fight_move_gap(stats: dict, share: float | None = None, busiest: bool = Fals
     return (1 / moves if moves > 0 else 0.0), where
 
 
+# How often the build Dodge Rolls, for the readers a roll switches on ("if you've Dodge Rolled Recently"), off ("if you
+# haven't ...") or resets (Stoicism), and the rolls that carry you out of your Presence (MECH144; THE USER's 30 Nov 17:59
+# ruling, card "Split by purpose", LANE_RULES 'DODGE-ROLL RATE, SPLIT BY PURPOSE': it replaces the 7 Nov flat "one roll
+# every 2 s" (DODGE_EVERY) and, for dodging, the 12 Nov "one roll per telegraphed hit" (PARRY_EVERY, 5 s)). Rolls to DODGE
+# follow the boss's attacks: one a move the fight makes you take (fight_move_gap: the boss's forced moves + 2 in 3 of its
+# other damaging uses, the build's Slows on it read; the worst case the real preset with the fewest moves): the same sum as
+# assumptions.fight_moves and MECHC100's defence_rolls. A build that RELIES on rolling (Cast on Dodge, a "when you Dodge
+# Roll" line: assumptions.ROLL_RELIANT) also rolls on purpose to feed it: the rate its roll-feeding lines are scored at
+# where that is more often (DODGE_EVERY in MECH-B's / GEM's feeders today, e.g. energy_gain's Cast on Dodge; when those
+# become search plays, their chosen rate goes here): the build's rolls are the fight's moves or its own rolling, whichever
+# is more (as fight_moves' `rolling`). No preset with a use rate: no dodging rolls (0, said; CLAUDE.md: no flat guess).
+def roll_cadence(stats: dict | None = None, reliant: bool = False) -> tuple[float, str]:
+    """(seconds between the build's Dodge Rolls, how; 0 = no rolls) against the boss in `stats` ("_boss" or FIGHT_BOSS;
+    its "enemySkillTime" for the build's Slows) (see the note above)."""
+    stats = stats or {}
+    view = {"enemySkillTime": number(stats.get("enemySkillTime")),
+            FIGHT_BOSS: stats.get(FIGHT_BOSS) or stats.get("_boss") or bosses.DEFAULT}
+    gap, where = fight_move_gap(view)
+    dodge = (f"a roll every {gap:.2f} s, one a move out of the boss's attacks ({where}: its forced moves + "
+             f"{boss_hits.ON_YOU_DODGE:.0%} of its other damaging uses dodged; THE USER's 30 Nov ruling)" if gap > 0
+             else f"no boss preset with a use rate ({where}): no dodging rolls counted")
+    if reliant and (gap <= 0 or DODGE_EVERY < gap):
+        return DODGE_EVERY, (f"a roll every {DODGE_EVERY:g} s: the build relies on rolling and rolls on purpose at the "
+                             f"rate its roll-feeding lines are scored at, more often than the fight's moves ({dodge})")
+    return gap, dodge + ("; the build relies on rolling, and the fight's moves already roll more often than its "
+                         f"roll-feeding lines' {DODGE_EVERY:g} s" if reliant else "")
+
+
 def burgeon_model(skills: list[Skill], main: Skill | None, forbidden: set[str] = frozenset(), stats: dict | None = None,
                   groups: dict | None = None, texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """Burgeon's bonus on each carrier over the channels the fight's moves allow (see above): the main skill and (GEM55)
@@ -26097,10 +26125,10 @@ AGGRAVATE_ALWAYS = re.compile(r"^Bleeding you inflict is Aggravated$", re.I)
 # Beetlebite's "Aggravate Bleeding on Enemies when they Enter your Presence" (MECH82; RESEARCH26 R26-34, RESEARCH8
 # presence-enter-aggravate.md: each re-entry aggravates the current Bleeds, ASSUMED MEDIUM: the game writes "for the first
 # time" where it means once (the Plants line) and tracks "entered your Presence Recently", a repeating event; no limit
-# stat). How often the boss enters is the build's play, not a flat rate: you roll every DODGE_EVERY s against a boss (the
-# user's default, 7 Nov) and a roll of the build's own distance (dodge_roll) carries you out of your Presence when the
+# stat). How often the boss enters is the build's play, not a flat rate: you roll at each of the fight's moves
+# (roll_cadence, MECH144; before: every DODGE_EVERY s, the user's 7 Nov default) and a roll of the build's own distance (dodge_roll) carries you out of your Presence when the
 # boss stands inside it and the roll reaches past its edge; rolling out and back in alternately, the boss enters once
-# every 2 x DODGE_EVERY s (presence_reentries). Fighting outside your Presence, or with a roll too short to leave it, it
+# every 2 moves (presence_reentries). Fighting outside your Presence, or with a roll too short to leave it, it
 # never re-enters (0). Each entry aggravates every live Bleed, taken as Poisson with the entries' rate in
 # aggravated_share (the periodic (D - T/2) / D of RESEARCH8 is a little higher: the lower reading). The other Presence-
 # entry lines read the same rate elsewhere: Wither Away's Withered on entering (conditions.WITHER_ENTRY, MECH83) and Her
@@ -26290,11 +26318,20 @@ def presence_reentries(texts: list[str], stats: dict, metres: float) -> tuple[fl
                             f" it enters {forced * 60:.1f} times a minute")
         return 0.0, (f"a {roll:.1f} m roll from {metres:g} m doesn't leave your {radius:.1f} m Presence: the boss never "
                      "re-enters" + (f" (forced moves: {forced_how})" if PRESENCE_FORCED else ""))
-    every = 2 * DODGE_EVERY  # (rolling out and back, you're outside half the time: a forced move then adds no entry)
-    return 1.0 / every + forced / 2, (f"rolling out of your {radius:.1f} m Presence and back in (a {roll:.1f} m roll "
-                                      f"every {DODGE_EVERY:g} s, the boss {metres:g} m away): it enters once every "
-                                      f"{every:g} s (a way to play the build: MEDIUM){forced_text}"
-                                      + (", half of them while you're already outside" if forced > 0 else ""))
+    # (MECH144, THE USER's 30 Nov ruling "Split by purpose": before, a roll every DODGE_EVERY s + the forced moves / 2)
+    # every move the fight makes you take is a roll (roll_cadence: the boss's forced moves + 2 in 3 of its other
+    # damaging uses dodged; the build's own rolling where more for a build that relies on rolling), out of your Presence
+    # and back in alternately: the boss enters once every 2 moves
+    from builder.search.assumptions import ROLL_RELIANT
+
+    gap, gap_how = roll_cadence(stats, any(ROLL_RELIANT.search(t) for t in texts))
+    if gap <= 0:
+        return forced / 2, (f"{gap_how}{forced_text}" if forced > 0 else gap_how)
+    every = 2 * gap
+    return 1.0 / every, (f"rolling out of your {radius:.1f} m Presence and back in (a {roll:.1f} m roll at each move: "
+                         f"{gap_how}; the boss {metres:g} m away): it enters once every {every:.2f} s (MEDIUM); row, "
+                         f"the old flat roll every {DODGE_EVERY:g} s: once every {2 * DODGE_EVERY:g} s"
+                         + (f"{forced_text}, inside the moves above" if forced > 0 else ""))
 AGGRAVATE_MODEL = "aggravate"  # (custom-models.yaml entries feeding these lines to aggravate_model)
 AGGRAVATE_LINE = "1% more Magnitude of Bleeding you inflict"  # (MECH103: PoB's Aggravated box, probe POE2T6497)
 

@@ -5595,6 +5595,9 @@ def trinity_count(lines: list[str], stats: dict) -> tuple[float, str]:
 # (assumptions.ROLL_RELIANT: Cast on Dodge, a "when you Dodge Roll" line, or a "Dodge Rolled Recently" line: a player who
 # takes one rolls to feed it), so the two read one cadence. Rolls at a steady cadence of T s: recently min(1, 4 / T) of
 # the fight (80% at 5 s, all of it at 2 s). The time the extra rolls take isn't charged here (nor in Stoicism's).
+# (MECH144, THE USER's 30 Nov ruling "Split by purpose", which replaced both rates above) T is models.roll_cadence now: one
+# roll a move out of the boss's attacks (forced moves + 2 in 3 of its other damaging uses, from the preset), or the
+# build's own rolling (its roll-feeding lines' rate) where more; the old 5 s a row.
 DODGE_RECENTLY_LINE = re.compile(r"\bif you(?:'ve| have) dodge rolled recently\b", re.I)
 
 
@@ -5635,32 +5638,32 @@ def dodge_rolled_recently(lines: list[str], stats: dict) -> tuple[object, str, f
     from builder.search.assumptions import ROLL_RELIANT  # (MECH75's Stoicism reads the same rule: one cadence a build)
 
     reliant = "Cast on Dodge" in (stats.get("_gem_names") or set()) or any(ROLL_RELIANT.search(t) for t in lines)
-    every = models.DODGE_EVERY if reliant else models.PARRY_EVERY
-    share = min(1.0, RECENTLY / every)
-    why = (f"a roll every {every:g} s (the build relies on rolling: the user's Cast on Dodge default)" if reliant else
-           f"a roll every {every:g} s, one per telegraphed boss hit (the manager's ruling on PLANS2; how often you "
-           f"roll is up to you: roll at least every 4 s for all of it)")
-    return True, f"Dodge Rolled in the past 4 s {share:.0%} of the fight: {why} (LOW)", share
+    every, why = models.roll_cadence(stats, reliant)  # (MECH144: THE USER's 30 Nov ruling; before 5 s or 2 s)
+    share = min(1.0, RECENTLY / every) if every > 0 else 0.0
+    rows = (f"; rows: the old one roll per telegraphed hit every {models.PARRY_EVERY:g} s "
+            f"{min(1.0, RECENTLY / models.PARRY_EVERY):.0%}, rolling on purpose at least every {RECENTLY:g} s all of it")
+    return True, f"Dodge Rolled in the past 4 s {share:.0%} of the fight: {why} (LOW){rows}", share
 
 
 # Not Dodge Rolled Recently (MECH88; COV42's routed item, the manager's 08:25 ruling): Rune of Acrobatics' "N% increased
 # Armour if you haven't Dodge Rolled Recently" and Kurgal's Gaze's "N% increased Mana Cost Efficiency if you haven't Dodge
 # Rolled Recently" (boots; PoB ignores both lines). The share of the fight with no roll in the past 4 s, from the same
-# roll cadence as dodge_rolled_recently (a roll every models.PARRY_EVERY s, one per telegraphed boss hit; every
-# models.DODGE_EVERY s for a build that relies on rolling): max(0, 1 - 4 / T), 20% at 5 s, none at 2 s (LOW). A player
+# roll cadence as dodge_rolled_recently (models.roll_cadence, MECH144: one roll a move out of the boss's attacks, or the
+# build's own rolling where more; before: PARRY_EVERY 5 s / DODGE_EVERY 2 s): max(0, 1 - 4 / T), none under 4 s (LOW). A player
 # who takes the lines might roll less and take the telegraphed hits instead (the defences don't weigh that): a row.
 NOT_DODGE_RECENTLY_LINE = re.compile(r"\bif you(?: haven't| have not) dodge rolled recently\b", re.I)
 
 
-def not_dodge_rolled_recently(lines: list[str], gem_names: set[str] | frozenset[str] = frozenset()) -> tuple[float, str]:
-    """(share of the fight with no Dodge Roll in the past 4 s, how) at the build's roll cadence (see above)."""
+def not_dodge_rolled_recently(lines: list[str], gem_names: set[str] | frozenset[str] = frozenset(),
+                              stats: dict | None = None) -> tuple[float, str]:
+    """(share of the fight with no Dodge Roll in the past 4 s, how) at the build's roll cadence (see above; `stats`:
+    the boss preset "_boss" and "enemySkillTime" for models.roll_cadence)."""
     from builder.search.assumptions import ROLL_RELIANT  # (one cadence a build, as dodge_rolled_recently)
 
     reliant = "Cast on Dodge" in set(gem_names) or any(ROLL_RELIANT.search(t) for t in lines)
-    every = models.DODGE_EVERY if reliant else models.PARRY_EVERY
-    share = max(0.0, 1.0 - RECENTLY / every)
-    why = (f"a roll every {every:g} s (the build relies on rolling: the user's Cast on Dodge default)" if reliant else
-           f"a roll every {every:g} s, one per telegraphed boss hit (the manager's ruling on PLANS2)")
+    every, why = models.roll_cadence(stats, reliant)  # (MECH144: THE USER's 30 Nov ruling; before 5 s or 2 s)
+    share = max(0.0, 1.0 - RECENTLY / every) if every > 0 else 1.0
+    why += f"; row, the old one roll per telegraphed hit every {models.PARRY_EVERY:g} s: {max(0.0, 1 - RECENTLY / models.PARRY_EVERY):.0%}"
     return share, (f"no Dodge Roll in the past 4 s for {share:.0%} of the fight: {why} (LOW); if you never roll (taking "
                    "the telegraphed hits instead, which the defences don't weigh): all of it")
 
@@ -6970,7 +6973,7 @@ GRINNING_FIELDS = ("Life", "EnergyShield", "CritChance", "Speed", "HitChance", "
 # your Presence Recently"). PoB tags them ActorCondition enemy ExitedPresenceRecently / EnteredPresenceRecently
 # (ModParser 1921-1922), which nothing of ours sets; its two config boxes share one var (PRESENCE_RECENTLY_SHARED_VAR's
 # note: ticking it turns on both), so it isn't used. The boss leaves and enters your Presence at the rate the build's
-# rolls carry it out and back (models.presence_reentries: once every 2 x DODGE_EVERY s each way, when the boss stands in
+# rolls carry it out and back (models.presence_reentries: once every 2 of the fight's moves each way (MECH144), when the boss stands in
 # your Presence and a roll reaches past its edge; else never). Recently = 4 s (RECENTLY); the events taken as random in
 # time (as her_declaration: the lower reading), the share 1 - e^(-4 r). The line goes to PoB without its condition, x
 # that share (a single boss: every hit is against it). Row: without rolling out of the Presence, none.
@@ -6985,10 +6988,11 @@ def presence_recently_mods(texts: list[str], stats: dict, metres: float) -> tupl
         return [], []
     rate, how = models.presence_reentries(texts, stats, metres)
     # (RAMP1, A45-32) the entries are the build's own rolls out and back in (models.presence_reentries: one every
-    # 2 x DODGE_EVERY s, evenly spaced) plus the boss's forced moves (random in time, presence_forced_moves): each at
-    # its own timing (fight_ramp.window_share); the all-random reading was 1 - e^(-4 x rate)
+    # 2 moves, MECH144: the fight's moves, models.roll_cadence) of which the boss's forced moves' half is random in time
+    # (presence_forced_moves) and the rest evenly spaced: each at its own timing (fight_ramp.window_share); the
+    # all-random reading was 1 - e^(-4 x rate)
     forced = models.presence_forced_moves(stats)[0] if rate > 0 else 0.0
-    rolls = 1.0 / (2 * models.DODGE_EVERY) if rate > 0 and abs(rate - forced) > 1e-9 else 0.0
+    rolls = max(rate - forced / 2, 0.0) if rate > 0 and abs(rate - forced) > 1e-9 else 0.0
     share = fight_ramp.window_share([fight_ramp.Events(rolls, True), fight_ramp.Events(max(rate - rolls, 0.0), False)],
                                     RECENTLY) if rate > 0 else 0.0
     mods = []
@@ -7401,7 +7405,7 @@ def debuff_uptime(var: str) -> Callable[[list[str], dict], tuple[object, str]]:
 # skillTypes; a Persistent Buff stays active), each entry of the boss into your Presence (models.presence_reentries: the
 # build's rolls out and back in; 0 when it stays outside or the roll can't leave it, CLAUDE.md) Intimidates it for 4 s x
 # the "increased Intimidate Duration" lines; entries taken as random in time, so Intimidated 1 - e^(-rate x 4 s) of the
-# fight (the lower reading: rolls every DODGE_EVERY s are regular, which would give min(1, rate x 4 s)); combined with
+# fight (the lower reading: rolls at the fight's moves are near regular, which would give min(1, rate x 4 s)); combined with
 # the box's other sources as independent (debuff_uptime).
 HER_DECLARATION = "Her Declaration"
 
@@ -13839,7 +13843,7 @@ CONDITIONS: list[Condition] = [
     Condition("configResonanceCount", "Trinity's Affinity", value_fn=lambda lines, stats: trinity_count(lines, stats),
               fields=()),
     Condition("conditionDodgeRolledRecently", "Dodge Rolled recently",
-              value_fn=lambda lines, stats: dodge_rolled_recently(lines, stats), fields=()),
+              value_fn=lambda lines, stats: dodge_rolled_recently(lines, stats), fields=("enemySkillTime",)),
     Condition("buffArcaneSurge", "Arcane Surge", value_fn=lambda lines, stats: arcane_surge_uptime(lines, stats),
               fields=("Speed", "HitChance", "CritChance", "Mana", "ManaPerSecondCost", "Devotion")),
     Condition("multiplierCombo", "Combo on use", value_fn=combo_on_use, fields=()),  # (MECHC43)

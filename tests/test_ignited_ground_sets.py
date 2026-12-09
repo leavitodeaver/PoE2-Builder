@@ -8,7 +8,7 @@ import math
 
 import pytest
 
-from builder.search import conditions
+from builder.search import conditions, models
 from builder.search.objective import main_dps
 
 
@@ -776,7 +776,8 @@ def test_the_boss_reenters_your_presence_once_every_two_rolls_when_a_roll_leaves
 
     stats = {"PresenceRadius": 40, "MovementSpeedMod": 1.0}  # (PoB's units: 10 a metre)
     rate, how = models.presence_reentries([], stats, 1.0)
-    assert rate == pytest.approx(1 / (2 * models.DODGE_EVERY)) and "once every 4 s" in how
+    every = 2 * models.roll_cadence(stats)[0]  # (MECH145: a roll a move out of the boss's attacks, 30 Nov ruling)
+    assert rate == pytest.approx(1 / every) and f"once every {every:.2f} s" in how
     assert models.presence_reentries([], stats, 5.0)[0] == 0.0  # (fighting outside the Presence)
     assert models.presence_reentries([], {**stats, "PresenceRadius": 80}, 1.0)[0] == 0.0  # (a 4.6 m roll stays inside)
 
@@ -927,8 +928,9 @@ def test_wither_away_withers_an_unwithered_boss_at_the_presence_reentry_rate():
     line = "Unwithered enemies are Withered for 8 seconds when they enter your Presence"
     near = {"PresenceRadius": 40, "MovementSpeedMod": 1.0, "Speed": 2.0, "HitChance": 100, "_distance_choice": (1.0, "t")}
     got = conditions._withered_stacks([line], near)
-    share = conditions.wither_entry_share(0.25, 8.0)  # one entry every 4 s, 8 s a stack
-    assert share == pytest.approx(2 / 3)
+    rate = 1 / (2 * models.roll_cadence(near)[0])  # (MECH145: one entry every 2 of the fight's moves)
+    share = conditions.wither_entry_share(rate, 8.0)
+    assert 0 < share < 1
     assert got[0] == 1.0 and got[2] == pytest.approx(share) and got[3] is False and "Unwithered" in got[1]
     far = {**near, "_distance_choice": (6.0, "t")}  # (outside the 4 m Presence: never enters)
     assert conditions._withered_stacks([line], far)[0] == 0.0
@@ -946,10 +948,11 @@ def test_her_declaration_intimidates_the_boss_on_each_presence_entry_beside_a_pe
             "Spark": {"support": False, "skillTypes": ["Spell", "Projectile"]}}
     stats = {"PresenceRadius": 40, "MovementSpeedMod": 1.0}
     on_buff = [{"gems": [{"name": "Herald of Ice"}, {"name": "Her Declaration"}]}]
+    rate = 1 / (2 * models.roll_cadence(stats)[0])  # (MECH145: one entry every 2 of the fight's moves)
     up, how = conditions.her_declaration(on_buff, gems, [], stats, 1.0)
-    assert up == pytest.approx(1 - math.exp(-0.25 * 4.0)) and "Herald of Ice" in how
+    assert up == pytest.approx(1 - math.exp(-rate * 4.0)) and "Herald of Ice" in how
     longer = conditions.her_declaration(on_buff, gems, ["50% increased Intimidate Duration"], stats, 1.0)[0]
-    assert longer == pytest.approx(1 - math.exp(-0.25 * 6.0))
+    assert longer == pytest.approx(1 - math.exp(-rate * 6.0))
     assert conditions.her_declaration(on_buff, gems, [], stats, 6.0)[0] == 0.0  # (the boss stays outside)
     on_spark = [{"gems": [{"name": "Spark"}, {"name": "Her Declaration"}]}]
     assert conditions.her_declaration(on_spark, gems, [], stats, 1.0) is None  # (not a Persistent Buff)
