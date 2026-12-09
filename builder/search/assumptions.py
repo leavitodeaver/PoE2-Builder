@@ -22518,7 +22518,7 @@ class Assumptions:
                 boom, boom_how = self.magma_barrier_dps(index, g)
                 dps += boom
                 how = list(how) + [boom_how]
-            if g.get("group") == index and g.get("type") == "mirage":  # (COV76: Lightning Mirage, models.mirage_model)
+            if g.get("group") == index and g.get("type") == "mirage":  # (COV76: Lightning Mirage, models.beast_mirage_model)
                 boom, boom_how = self.mirage_dps(index, g)
                 dps += boom
                 how = list(how) + [boom_how]
@@ -22543,7 +22543,7 @@ class Assumptions:
         return dps, how
 
     def mirage_dps(self, index: int, body: dict) -> tuple[float, str]:
-        """(COV76; models.mirage_model) Group `index`'s beast's Lightning Mirage explosions a second on the boss, from
+        """(COV76; models.beast_mirage_model) Group `index`'s beast's Lightning Mirage explosions a second on the boss, from
         the boss's uses landing on the beast (beast_landings, as Magma Barrier's)."""
         from builder.search import bosses
 
@@ -22552,7 +22552,7 @@ class Assumptions:
             return 0.0, "Lightning Mirage: the beast's row wasn't read (0)"
         boss = bosses.of(self.beast_boss_stats())
         resist = {el: number(getattr(boss, el.lower(), 0)) for el in (body.get("hit") or {})}
-        return models.mirage_model(body, presets, resist, body.get("alive", 1.0))
+        return models.beast_mirage_model(body, presets, resist, body.get("alive", 1.0))
 
     def beast_landings(self, index: int) -> tuple[dict, dict]:
         """(BEAST11's read, shared by COV76) ({preset: (seconds between its uses, [(chance a use lands on the beast, the

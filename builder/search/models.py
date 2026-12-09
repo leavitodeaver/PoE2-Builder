@@ -45481,8 +45481,8 @@ def beast_grounds(companions: list[dict], catalog: dict | None = None) -> list[d
                 out.append({**geysers, "mod": mod_id, "beast": c.get("beast") or "", "group": c.get("group"),
                             "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog), "reach": None,
                             "alive": c.get("alive", 1.0)})
-            if mod_id in MIRAGE_MODS:  # (COV76: Lightning Mirage, from the boss's hits on the beast)
-                out.append({**mirage_body(mod_id, c.get("level")), "mod": mod_id, "beast": c.get("beast") or "",
+            if mod_id in BEAST_MIRAGE_MODS:  # (COV76: Lightning Mirage, from the boss's hits on the beast)
+                out.append({**beast_mirage_body(mod_id, c.get("level")), "mod": mod_id, "beast": c.get("beast") or "",
                             "group": c.get("group"), "mid": c.get("mid"), "label": beast_mod_label(mod_id, catalog),
                             "reach": c.get("reach"), "alive": c.get("alive", 1.0)})
             if m.get("kind") in ("ground", "burst"):
@@ -55000,22 +55000,22 @@ def magma_explosions(damage: float, limit: float, absorbed: float, reform: float
 # its count UNVERIFIED, the lower reading), each exploding once on the boss (it walks to enemies: no reach gate), at the
 # beast's alive share. ROW: 0 (the one player test reported, GGG forum 3868463 Oct 2025: "didn't work when tested").
 # Mod 2's Shocked Ground under the boss: not read (an UNDERCOUNT, said). No boss hit on the beast: 0.
-MIRAGE_MODS = {"MonsterLightningMirage1": "GSMonsterModLightningMirageAOE",
+BEAST_MIRAGE_MODS = {"MonsterLightningMirage1": "GSMonsterModLightningMirageAOE",
                "MonsterLightningMirage2": "GSMonsterModLightningMirageAOE2"}
-MIRAGE_HIT = {"Lightning": [8.0, 23.0]}  # level-1 BaseResolvedValues of both AOE skills
-MIRAGE_GROWTH = [0.1, 0.0175, 1]  # IncrementalEffectiveness, DamageIncrementalEffectiveness, the row's actor level
-MIRAGE_COOLDOWN = 2.0  # s, PlayerLightningCloneRetaliation
-MIRAGE_ENTRY = "model-cov76-beast-lightning-mirage"
+BEAST_MIRAGE_HIT = {"Lightning": [8.0, 23.0]}  # level-1 BaseResolvedValues of both AOE skills
+BEAST_MIRAGE_GROWTH = [0.1, 0.0175, 1]  # IncrementalEffectiveness, DamageIncrementalEffectiveness, the row's actor level
+BEAST_MIRAGE_COOLDOWN = 2.0  # s, PlayerLightningCloneRetaliation
+BEAST_MIRAGE_ENTRY = "model-cov76-beast-lightning-mirage"
 
 
-def mirage_body(mod_id: str, level: float | None) -> dict:
+def beast_mirage_body(mod_id: str, level: float | None) -> dict:
     """(COV76, above) {"type": "mirage", hit, cooldown, skill, level_how} for a Lightning Mirage mod at actor `level`."""
-    factor, how = beast_level_scale(MIRAGE_GROWTH, level)
-    return {"type": "mirage", "skill": MIRAGE_MODS.get(mod_id, ""), "cooldown": MIRAGE_COOLDOWN, "level_how": how,
-            "hit": {el: [lo * factor, hi * factor] for el, (lo, hi) in MIRAGE_HIT.items()}}
+    factor, how = beast_level_scale(BEAST_MIRAGE_GROWTH, level)
+    return {"type": "mirage", "skill": BEAST_MIRAGE_MODS.get(mod_id, ""), "cooldown": BEAST_MIRAGE_COOLDOWN, "level_how": how,
+            "hit": {el: [lo * factor, hi * factor] for el, (lo, hi) in BEAST_MIRAGE_HIT.items()}}
 
 
-def mirage_model(body: dict, presets: dict, resist: dict, alive: float = 1.0) -> tuple[float, str]:
+def beast_mirage_model(body: dict, presets: dict, resist: dict, alive: float = 1.0) -> tuple[float, str]:
     """(COV76, above) (DPS on the boss, how) for one beast's Lightning Mirage. `presets`: {preset: (seconds between
     its uses, [(chance a use lands on the beast, the hit it takes)])} (minion_boss_kills' on_rows, as Magma Barrier's);
     several presets: the fewest landed hits (the lower reading)."""
@@ -55026,7 +55026,7 @@ def mirage_model(body: dict, presets: dict, resist: dict, alive: float = 1.0) ->
     if not rates or boom <= 0:
         return 0.0, "Lightning Mirage: no boss hit read landing on the beast (0)"
     hits, preset = min(rates)
-    cooldown = number(body.get("cooldown")) or MIRAGE_COOLDOWN
+    cooldown = number(body.get("cooldown")) or BEAST_MIRAGE_COOLDOWN
     clones = 1.0 / (cooldown + 1.0 / hits)
     alive = min(max(number(alive), 0.0), 1.0)
     dps = clones * boom * alive

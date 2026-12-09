@@ -245,7 +245,7 @@
 # closes its coverage row. Where the game files hold no rate, the headline stays 0 ("no source = 0", CLAUDE.md) with the
 # family's clock as a labelled row: choosing a stand-in rate is THE USER's question (held, as BEAST12's Soulflame Geysers).
 - id: model-cov76-beast-lightning-mirage
-  title: "Lightning Mirage on a tamed beast (MonsterLightningMirage1 / 2): HEADLINE it works, a clone exploding on the boss after the boss's hits on the beast (models.mirage_model, LOW-MEDIUM); row 0. Abyssal MonsterAbyssApparitionBeamcaster: nothing to read"
+  title: "Lightning Mirage on a tamed beast (MonsterLightningMirage1 / 2): HEADLINE it works, a clone exploding on the boss after the boss's hits on the beast (models.beast_mirage_model, LOW-MEDIUM); row 0. Abyssal MonsterAbyssApparitionBeamcaster: nothing to read"
   kind: model
   model: models
   stats: []
@@ -258,7 +258,7 @@
     (2 s cooldown, 1 stored use) spawns the clone; its explosion GSMonsterModLightningMirageAOE (mod 1) /
     GSMonsterModLightningMirageAOE2 (mod 2, + a 6 s Shocked Ground of magnitude 30): 8-23 Lightning at actor level 1
     (GrantedEffectStatSetsPerLevel BaseResolvedValues, 26650308), grown to the beast's level as its other hits
-    (beast_level_scale). models.mirage_model: the boss's uses landing on the beast (Assumptions.beast_landings, Magma
+    (beast_level_scale). models.beast_mirage_model: the boss's uses landing on the beast (Assumptions.beast_landings, Magma
     Barrier's read: no flat hits-taken rate) h a second, a clone after the first landed hit past the cooldown, 1 / (2 +
     1 / h) a second, one clone a trigger (mod 2's "Mirages" count UNVERIFIED: the lower reading), each exploding once on
     the boss (it walks to enemies), x the beast's alive share; an added source in the beast's own damage. Row: 0 (GGG
@@ -266,7 +266,7 @@
     UNDERCOUNT). The Abyssal MonsterAbyssApparitionBeamcaster (BeamcasterSpawner) lists no skill or stat in the catalog
     (checked: builder/data/beast_mods.json: daemon [], stats {}, twin_stats {}): nothing to read, 0 (what its beam does
     UNVERIFIED).
-  sources: ["builder/search/models.py (MIRAGE_MODS, mirage_body, mirage_model)", "builder/search/assumptions.py (mirage_dps, beast_landings)",
+  sources: ["builder/search/models.py (BEAST_MIRAGE_MODS, beast_mirage_body, beast_mirage_model)", "builder/search/assumptions.py (mirage_dps, beast_landings)",
             "builder/data/beast_mods.json (MonsterLightningMirage1, MonsterLightningMirage2, MonsterAbyssApparitionBeamcaster)", "research/beast-lightning-mirage-r94.md"]
   status: proposed
 
