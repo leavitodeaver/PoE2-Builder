@@ -17144,7 +17144,8 @@ class Conditions:
                 rage_spend[name] = RAGE_PER_USE[name] * uses if uses is not None else None
             elif name in RAGE_PER_SECOND:
                 # (a channel beside the main skill: held 1 s a press, at its group's rate below; MECHC1, assumed)
-                rage_spend[name] = RAGE_PER_SECOND[name] if name == self.main_skill else None
+                from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 998, Rampage 4 Rage/s)
+                rage_spend[name] = r10_mechc2.rage_per_second(name, RAGE_PER_SECOND) if name == self.main_skill else None
         texts = [line["text"] for line in lines]
         unrated = {n for each in consumers.values() for n, u in each.items() if u is None} | {
             n for n, u in rage_spend.items() if u is None}
@@ -17161,7 +17162,9 @@ class Conditions:
                                else uses.get(n, self._chosen_use(n)))
             for n in [n for n, u in rage_spend.items() if u is None]:
                 each = uses.get(n, self._chosen_use(n))
-                rage_spend[n] = RAGE_PER_USE[n] * each if n in RAGE_PER_USE else RAGE_PER_SECOND[n] * min(1.0, each)
+                from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 998, Rampage 4 Rage/s)
+                rage_spend[n] = (RAGE_PER_USE[n] * each if n in RAGE_PER_USE
+                                 else r10_mechc2.rage_per_second(n, RAGE_PER_SECOND) * min(1.0, each))
         if any(n in RAGEFORGED_SIDE for n in rage_spend):  # (MECHC61: RAGEFORGED_SIDE's note)
             rage_spend.update(self._rageforged_copies(rage_spend, main_gems))
         relentless_uses, relentless_on = 0.0, []  # (MECHC65: RELENTLESS_RAGE's note)

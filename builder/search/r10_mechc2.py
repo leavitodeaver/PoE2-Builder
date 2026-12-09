@@ -134,3 +134,32 @@ def out_of_reach_infusions(old: tuple[str, ...]) -> tuple[str, ...]:
     """The Infusion sources whose Remnants a ranged, standing-still build can't collect: under 1.0 without
     AUTO_COLLECTED_INFUSIONS_10; under 0.5 `old`."""
     return tuple(n for n in old if n not in AUTO_COLLECTED_INFUSIONS_10) if rules10.on() else tuple(old)
+
+
+# ---- Rampage -------------------------------------------------------------------------------------------------------------
+# 1.0.0 line 998: "Rampage: Now costs 4 rage per second (previously 5). Now deals approximately 6% more damage at all
+# levels." conditions.RAGE_PER_SECOND holds 0.5's 5 Rage/s (a hand copy of PoB's RagePerMinute 300): read through
+# rage_per_second. The damage: "approximately 6% more", one constant until the 11 Dec files give the levels' numbers
+# (the main skill only: the line is the skill's own damage).
+RAMPAGE_RAGE_PER_SECOND_10 = 4.0  # (1.0.0 line 998)
+RAMPAGE_MORE_10 = 6.0  # (1.0.0 line 998, "approximately": PROVISIONAL until the 1.0 game files)
+RAMPAGE = "Rampage"
+
+
+def rage_per_second(name: str, table: dict[str, float]) -> float:
+    """A channelled Rage spender's Rage a second: 1.0's Rampage 4, else `table`'s (conditions.RAGE_PER_SECOND)."""
+    if name == RAMPAGE and rules10.on():
+        return RAMPAGE_RAGE_PER_SECOND_10
+    return table[name]
+
+
+def rampage_mods(main: str | None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): 1.0's ~6% more damage on Rampage as the main skill (none under 0.5 or for another main)."""
+    if not rules10.on() or main != RAMPAGE:
+        return [], []
+    from builder.search import models
+    return [models.raw_mod("Damage", "MORE", RAMPAGE_MORE_10, skill=RAMPAGE, tag="R10Rampage")], [{
+        "label": "Rampage: 1.0's damage*", "value": f"{RAMPAGE_MORE_10:g}% more Damage",
+        "basis": ("1.0.0 line 998: 'approximately 6% more damage at all levels' over 0.5's gem data (and 4 Rage a second, "
+                  "was 5); provisional until the 1.0 game files give each level's numbers"),
+        "confidence": "MEDIUM (the patch note's 'approximately')"}]

@@ -127,3 +127,18 @@ def test_the_four_skills_lose_their_cooldown_as_the_main_skill_in_1_0(rules10):
 
 def test_the_four_skills_keep_their_cooldown_under_05(rules05):
     assert r10_mechc2.cooldown_removed_mods("Flameblast") == ([], [])
+
+
+def test_rampage_costs_4_rage_a_second_and_deals_6_pct_more_in_1_0(rules10):
+    """1.0.0 line 998."""
+    table = {"Rampage": 5.0, "Flame Breath": 6.0}
+    assert r10_mechc2.rage_per_second("Rampage", table) == 4.0
+    assert r10_mechc2.rage_per_second("Flame Breath", table) == 6.0
+    mods, notes = r10_mechc2.rampage_mods("Rampage")
+    assert mods[0]["name"] == "Damage" and mods[0]["type"] == "MORE" and mods[0]["value"] == 6.0
+    assert r10_mechc2.rampage_mods("Flame Breath") == ([], [])
+
+
+def test_rampage_05_numbers_kept(rules05):
+    assert r10_mechc2.rage_per_second("Rampage", {"Rampage": 5.0}) == 5.0
+    assert r10_mechc2.rampage_mods("Rampage") == ([], [])
