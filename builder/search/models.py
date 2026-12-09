@@ -56808,57 +56808,6 @@ def bonebreaker_crush_rate(skills: list[Skill], main: Skill | None, stats: dict)
                   + f": {rate:.3f} uses/s; the minions' Cooldown Recovery not counted (an undercount)")
 
 
-# (COV79, coverage list B from the bottom) upheaval_number_of_spikes on a spectre / Tamed Companion skill: the Blood
-# Priest's Detonate Dead (VaalBloodPriestDetonateDead, 4; the stat's only spectre.lua carrier: checked, grep of
-# Data/Skills/*.lua: act_int.lua's Glacial Cascade 8 and this). PoB reads it nowhere (checked: SkillStatMap.lua,
-# spectre.lua's statMaps, Modules: no hit) and scores one area a use. How the 4 spikes lie isn't in the data (no .csd text
-# for the monster skill: the stat's only text is glacial_cascade_attack.csd's; ActiveSkill monster_detonate_dead_area has
-# no description), so the HEADLINE keeps PoB's one area (the lower reading, LOW: an UNDERCOUNT if more reach the boss);
-# rows: Glacial Cascade's share along a line (6 of 8, R42-5: x3) and every spike (x4). Whether the monster's Detonate Dead
-# needs a corpse (the player's does; its ActiveSkill has target types 2 / 1 / 4 / 6, not the player's corpse type 20) is
-# UNVERIFIED: not cut here. A note only, no mod. (The spectre use-band stats are COV77's 49a65458c: not read here.)
-SPECTRE_SPIKES_ENTRY = "model-cov79-spectre-spikes"
-SPECTRE_SPIKES_STAT = "upheaval_number_of_spikes"
-SPECTRE_SPIKES_ALONG = 6.0 / 8.0  # (the row: Glacial Cascade's share along its line, R42-5; LOW for a monster's)
-
-
-@functools.lru_cache(maxsize=4)
-def spectre_spike_counts(text: str | None = None) -> dict[str, float]:
-    """{PoB spectre skill id: its upheaval_number_of_spikes} for the damaging blocks of Data/Skills/spectre.lua (or a
-    test's `text`) carrying it above 1; the first block of an id wins."""
-    if text is None:
-        from builder import POB_DIR
-
-        text = (POB_DIR / "src" / "Data" / "Skills" / "spectre.lua").read_text(encoding="utf-8")
-    out: dict[str, float] = {}
-    for sid, body in re.findall(r'^skills\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
-        got = re.search(r'\{ "' + SPECTRE_SPIKES_STAT + r'", (-?[\d.]+) \}', body)
-        if sid in out or not got or float(got.group(1)) <= 1 or re.search(r'^\s*"base_deal_no_damage",', body, re.M):
-            continue
-        out[sid] = float(got.group(1))
-    return out
-
-
-def spectre_spike_notes(groups: list[dict], forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(COV79) Each spectre group's chosen skill's spike count against the boss: a note with rows, no mod (see above)."""
-    if SPECTRE_SPIKES_ENTRY in forbidden:
-        return [], []
-    counts = spectre_spike_counts()
-    notes = []
-    for _index, gem, mid, sid, _reach in spectre_groups(groups):
-        n = counts.get(sid)
-        if not n:
-            continue
-        notes.append({"label": f"{gem}: {sid}'s {n:g} spikes on the boss*", "value": "x1.000 (PoB's one area)",
-                      "confidence": "LOW", "entry": SPECTRE_SPIKES_ENTRY,
-                      "basis": (f"{mid}'s chosen skill {sid} makes {n:g} spikes a use ({SPECTRE_SPIKES_STAT}); PoB "
-                                "scores one area. Their layout isn't in the data: PoB's one is the lower reading (LOW, "
-                                "an UNDERCOUNT if more reach the boss); whether it needs a corpse is UNVERIFIED"),
-                      "rows": [f"Glacial Cascade's share along a line: x{n * SPECTRE_SPIKES_ALONG:g}",
-                               f"every spike on the boss: x{n:g}"]})
-    return [], notes
-
-
 # (COV79; HOOKS.md's "Snakebite Life per Poison on kill" line, COVU3's 0dbc8179) COVU3's poison_kill_life, delivered as an
 # owner-tagged build.extra_income entry (recovery.extra_income, MECHC94; the pattern of MECHD17's mechd_extra_income and
 # COV77's cov77_extra_income), not as a line inside MECH-C's life_mana_income: so HOOKS.md's line must NOT also be applied

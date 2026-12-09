@@ -13992,10 +13992,6 @@ class Assumptions:
         mods, notes = mods + spectre_mods, notes + spectre_notes
         tri_mods, tri_notes = self.triskelion(skills, mods, main)  # (GEM45: Triskelion Cascade's Empowered casts, PoB 0)
         mods, notes = mods + tri_mods, notes + tri_notes
-        cov79_spike_mods, cov79_spike_notes = models.spectre_spike_notes(  # (COV79: models.SPECTRE_SPIKES_ENTRY)
-            self.build.groups() if callable(getattr(self.build, "groups", None)) else [],
-            set(getattr(getattr(getattr(self.build, "ctx", None), "request", None), "forbid_ledger_entries", None) or ()))
-        mods, notes = mods + cov79_spike_mods, notes + cov79_spike_notes
         if any(s.get("name") == models.PLAGUE_BEARER and not s.get("disabled") for s in skills):
             pb_mods, pb_notes = self.plague_bearer(mods, main)  # (GEM46: Plague Bearer's nova released full, PoB 0)
             mods, notes = mods + pb_mods, notes + pb_notes
