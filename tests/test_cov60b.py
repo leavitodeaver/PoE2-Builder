@@ -57,9 +57,11 @@ def test_cov60b_rows_left_open_stay_open():
     # (COV62: permafrost_shard_limit left this list: MECHB69's ice_shards_limit_mods put it in the headline, marked in
     # items-cov62.yaml / test_cov62; COV69: Flame Breath's Empowered Rage spend left it too, test_cov69; COV68's
     # model-read-cov68-crash-lightning-final closed Crash Lightning's Final Strike delay, test_cov69 pins it)
-    for stat, skill in (("number_of_triskelion_cascades_for_next_skill", "Triskelion Cascade"),
-                        ("number_of_poison_cloud_allowed", "Decompose")):
-        assert coverage.stat_covered(covered, stat, skill) is None, stat
+    # (TRAIN 170: both are read since: GEM67's settled-totem Triskelion explosion and RAMP12's instance-limit presses)
+    for stat, skill, entry_id in (("number_of_triskelion_cascades_for_next_skill", "Triskelion Cascade",
+                                   "model-gem67-settled-totem-triskelion-explosion"),
+                                  ("number_of_poison_cloud_allowed", "Decompose", "model-ramp12-instance-limit-presses")):
+        assert coverage.stat_covered(covered, stat, skill) == ("model", entry_id), stat
 
 
 def test_cov60b_caltrops_generic_trigger_flag_is_read_by_its_support_model():

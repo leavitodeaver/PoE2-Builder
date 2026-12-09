@@ -2176,6 +2176,7 @@ def test_a_placed_banner_stands_its_glory_share_of_the_fight():
     build.main_group = lambda: calls["groups"]["groups"][0]
     cond = Conditions.__new__(Conditions)
     cond.build, cond.main_skill = build, "Mace Strike"
+    cond.main_types = set()  # (TRAIN 170: MECHC101's banner stay reads it; a ranged-style main: no walk-out cut, as before)
     up, how = cond._banner_share(["War Banner"])
     glory = 2.0 * 20  # 2 hits/s x 20 Glory: one every 0.5 s, so each one gains (MECHC11: uses come regularly)
     assert up == pytest.approx(min(1.0, glory / 200 * 9.8)) and "no Valour since 0.3.0" in how
