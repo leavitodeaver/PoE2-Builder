@@ -11133,3 +11133,115 @@ do
 		end
 	end
 end
+
+-- (R10 TREE1; 1.0.0 line 1514, an OVERCOUNT fix) "The effect Radius of all Jewels that modify Passives in a radius has been
+-- lowered by 30%. This includes Unique items, and existing items will be affected by this change." PoB (0.5 code) keeps
+-- the 0.5 radii (Data.lua jewelRadii "0_1": Small 1000 / Medium 1150 / Large 1300 / Very Large 1500, x the game constant
+-- PassiveTreeJewelDistanceMultiplier 1.2) and builds each socket's and keystone's nodesInRadius from them when a tree
+-- loads. Under the 1.0 rules (POE2_RULES unset or not "0.5", read once when the engine starts: builder/rules10.py's switch)
+-- every radius's squared bounds are taken x 0.7^2 (the radius x 0.7), the "Variable" rings' inner bound too (UNVERIFIED:
+-- the note says "Radius", read here as the whole shape scaled), and the trees already loaded are re-read. Every reader
+-- of the radius goes through outerSquared / innerSquared (PassiveTree, the bridge's radiusInfo and enlargedNodes), so one
+-- place. Only while PoB's table still holds the 0.5 numbers: once a PoB or a 1.0 export changes them (or the multiplier),
+-- the data is taken as already 1.0 and nothing is scaled twice. The 1.0 tree's own layout (812-848) comes with its data
+BRIDGE_RADIUS_SCALE = 1
+;(function()  -- (a function: the main chunk is at LuaJIT's 200-local limit)
+	local SCALE = 0.7
+	-- (the process environment through the Windows API: LuaJIT's os.getenv may read another C runtime's copy, which
+	-- misses a variable Python set after start, e.g. a test that starts its engine under POE2_RULES=0.5)
+	local function env(name)
+		local ok, value = pcall(function()
+			local ffi = require("ffi")
+			pcall(ffi.cdef, "uint32_t GetEnvironmentVariableA(const char *name, char *buffer, uint32_t size);")
+			local buffer = ffi.new("char[?]", 256)
+			local size = ffi.C.GetEnvironmentVariableA(name, buffer, 256)
+			return size > 0 and size < 256 and ffi.string(buffer, size) or nil
+		end)
+		if ok then
+			return value
+		end
+		return os.getenv(name)
+	end
+	local rules = (env("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$")
+	local function radiiOf05()
+		local list = data.jewelRadius
+		return list and list[1] and list[1].outer == 1000 and list[2] and list[2].outer == 1150 and list[3]
+			and list[3].outer == 1300 and list[4] and list[4].outer == 1500
+			and data.gameConstants["PassiveTreeJewelDistanceMultiplier"] == 1.2
+	end
+	local function scaleRadii()
+		BRIDGE_RADIUS_SCALE = 1
+		if rules == "0.5" or not radiiOf05() then
+			return
+		end
+		local m = data.gameConstants["PassiveTreeJewelDistanceMultiplier"]
+		for _, info in ipairs(data.jewelRadius) do
+			info.outerSquared = (info.outer * SCALE * m) ^ 2
+			info.innerSquared = (info.inner * SCALE * m) ^ 2
+		end
+		BRIDGE_RADIUS_SCALE = SCALE
+	end
+	local function inRadius(centre, tree, sockets)
+		local out = { }
+		for index, info in ipairs(data.jewelRadius) do
+			out[index] = { }
+		end
+		for _, node in pairs(tree.nodes) do
+			if node.x and node.y and node ~= centre and not node.isBlighted and node.group and not node.isProxy
+				and not node.group.isProxy and (sockets and not node.isMastery or not sockets and not node.OnlyImage
+				and not node.isSocket) then
+				local dx, dy = node.x - centre.x, node.y - centre.y
+				local d2 = dx * dx + dy * dy
+				for index, info in ipairs(data.jewelRadius) do
+					if d2 <= info.outerSquared and info.innerSquared <= d2 then
+						out[index][node.id] = node
+					end
+				end
+			end
+		end
+		return out
+	end
+	local function reread(tree)
+		for _, socket in pairs(tree.sockets or { }) do
+			if socket.nodesInRadius and socket.x and socket.y then
+				socket.nodesInRadius = inRadius(socket, tree, true)
+			end
+		end
+		for _, keystone in pairs(tree.keystoneMap or { }) do
+			if keystone.nodesInRadius and keystone.x and keystone.y then
+				keystone.nodesInRadius = inRadius(keystone, tree, false)
+			end
+		end
+	end
+	-- a tree PoB built before the radii were scaled (main:Init loads the latest tree before this file) is re-read once
+	local done = setmetatable({ }, { __mode = "k" })
+	local function rereadLoaded()
+		if BRIDGE_RADIUS_SCALE == 1 then
+			return
+		end
+		for _, tree in pairs(__mainObject__.main.tree or { }) do
+			if not done[tree] then
+				reread(tree)
+				done[tree] = true
+			end
+		end
+	end
+	local realSet = data.setJewelRadiiGlobally
+	data.setJewelRadiiGlobally = function(...)
+		local out = { realSet(...) }
+		scaleRadii()
+		rereadLoaded()
+		return unpack(out)
+	end
+	if not data.jewelRadius and data.jewelRadii and latestTreeVersion then
+		data.setJewelRadiiGlobally(latestTreeVersion)  -- (Data.lua keeps no table: its setter returns nothing)
+	elseif data.jewelRadius then
+		scaleRadii()
+		rereadLoaded()
+	end
+end)()
+
+-- (R10 TREE1) The jewel radius scale in force: 0.7 under the 1.0 rules (1.0.0 line 1514), 1 under 0.5 or 1.0 data
+function bridge.radiusScale()
+	return { scale = BRIDGE_RADIUS_SCALE }
+end

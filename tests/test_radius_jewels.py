@@ -5,6 +5,7 @@ picking such jewels when they pay (builder/search/jewels.py, radius.py; engine/b
 from __future__ import annotations
 
 import faulthandler
+import os
 import json
 import time
 from functools import cache
@@ -70,7 +71,19 @@ def engine():
 
     enabled = faulthandler.is_enabled()
     faulthandler.disable()
-    yield PobEngine()
+    # (R10 TREE1) These pins were made on 0.5's jewel radii: the engine starts under the 0.5 rules (1.0.0 line 1514's -30%
+    # radius is pinned in test_tree1's PoB test); the bridge reads POE2_RULES once, at its start
+    held = os.environ.get("POE2_RULES")
+    os.environ["POE2_RULES"] = "0.5"
+    try:
+        engine = PobEngine()
+    finally:
+        if held is None:
+            os.environ.pop("POE2_RULES", None)
+        else:
+            os.environ["POE2_RULES"] = held
+    assert engine.call("radiusScale")["scale"] == 1
+    yield engine
     if enabled:
         faulthandler.enable()
 

@@ -80,3 +80,44 @@ def test_1_0_the_bench_is_the_forgemasters_bench(monkeypatch):
     assert module.bench_name() == "Forgemaster's Bench"
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert module.bench_name() == "Reforging Bench"
+
+
+def test_1_0_jewel_radii_are_30_percent_smaller_in_pob():
+    """(1.0.0 line 1514, OVERCOUNT; real PoB) "The effect Radius of all Jewels that modify Passives in a radius has been lowered
+    by 30%": under the 1.0 rules the bridge scales PoB's 0.5 radii by 0.7, PoB's own radius sets and the bridge's model agree,
+    and the 2b75b reference's socket 7960 reaches about half its 0.5 passives (probes POE2T15306 / 15307: Very Large 88 -> 47,
+    Small 43 -> 18)."""
+    import faulthandler
+    import os
+
+    from builder import ROOT
+    from builder.pob import codes
+    from builder.pob.engine import PobEngine
+
+    held = os.environ.get("POE2_RULES")
+    os.environ["POE2_RULES"] = "1.0"
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    try:
+        engine = PobEngine()
+    finally:
+        if held is None:
+            os.environ.pop("POE2_RULES", None)
+        else:
+            os.environ["POE2_RULES"] = held
+    try:
+        assert engine.call("radiusScale")["scale"] == 0.7
+        xml = codes.decode((ROOT / "benchmarks" / "reference" / "2b75b.txt").read_text(encoding="utf-8").strip())
+        engine.call("loadXml", xml=xml)
+        sockets = [n["id"] for n in engine.call("allocatedNodes")["nodes"] if n["type"] == "Socket"]
+        assert 7960 in sockets
+        counts = {}
+        for index in range(1, 5):
+            same = engine.call("enlargedRadius", socket=7960, index=index, percent=0)
+            assert same["ids"] == same["base"]
+            counts[index] = len(same["base"])
+        print("PROBE radius 1.0", counts)
+        assert counts[1] < counts[2] <= counts[3] < counts[4] and 0.35 * 88 <= counts[4] <= 0.65 * 88
+    finally:
+        if enabled:
+            faulthandler.enable()
