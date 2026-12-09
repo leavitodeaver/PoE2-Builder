@@ -3410,6 +3410,30 @@ def warcried_model(build: Build, texts: list[str]) -> tuple[list[dict], list[dic
         "confidence": "MEDIUM (uses on cooldown; LOW where marked)"}]
 
 
+def undead_floor(build: Build, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
+    """(MECHB118, R101-35) models.undead_floor_model's inputs from the build: the belt's line, the Undead Reviving
+    minions, their boss drains (build.minion_boss_kills) and Lives (build.minion_lives), and the equipped Life flask's
+    heal per drink (flaskData lifeTotal) and drinks a second (flasks.uses_per_second). ([], []) without the line."""
+    from builder.search import flasks
+    equipped = getattr(build, "equipped", None) or {}
+    raws = [o.raw or "" for o in equipped.values() if o is not None]
+    if not any(models.UNDEAD_UNKILLABLE.search(r) for r in raws):
+        return [], []
+    reviving = [s for s in found if s.summon and s.summon.get("persistent") and not number(s.summon.get("duration"))]
+    drains = {k: number(v[0]) for k, v in (getattr(build, "minion_boss_kills", None) or {}).items()}
+    lives = getattr(build, "minion_lives", None) or {}
+    heal, drinks, how = 0.0, 0.0, ""
+    life = next((equipped.get(slot) for slot, pool in flasks.FLASK_SLOTS.items() if pool == "Life"), None)
+    if life is not None:
+        info = build.call("flaskData", raws=[life.raw])["results"][0] or {}
+        gain = flasks.Charges.of(build)
+        drinks, drink_how = flasks.uses_per_second(info, gain, life.raw or "", "Life")
+        heal = number(info.get("lifeTotal"))
+        how = f"{heal:,.0f} Life a drink, {drinks:.3f} drinks a second ({drink_how})"
+    return models.undead_floor_model(raws, reviving, models.soul_crystal_groups(build.groups()), drains, lives, heal,
+                                     drinks, how)
+
+
 def minion_deathless(build: Build) -> tuple[float, str]:
     """(share of the fight your minions cannot die, how): Umbilicus Immortalis' "Minions cannot Die while affected by a
     Life Flask" while the equipped Life flask is up (models.minion_deathless; MECHB39). (0, "") without the line."""
@@ -6853,6 +6877,8 @@ class Assumptions:
         else:
             self.undeath_command = 1.0
             self.undeath_limit = None
+        floor_mods, floor_notes = undead_floor(build, found)  # (MECHB118, R101-35: Umbilicus' less Damage per missing Life)
+        mods, notes = mods + floor_mods, notes + floor_notes
         # (MECHC75) the Archon Buffs the build loses a second, for the Infusion keep line (a round behind, as chayula)
         if any(models.ARCHON_LOST.match(t.strip()) for t in texts):
             rate = sum(models.number(r) for r, _ in losses.values())

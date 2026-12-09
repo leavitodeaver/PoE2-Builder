@@ -1477,8 +1477,92 @@ def undead_unkillable_share(raws: list[str], reviving: list[Skill], soul_groups:
     share = undead / total
     return share, (f"\"Undead Minions Cannot be Killed\" (Umbilicus Immortalis, 1.0.0 line 354): {undead:g} of your "
                    f"{total:g} Reviving minions are Undead ({', '.join(names) or 'none'}): {share:.0%} of the deaths "
-                   "taken off (the pooled reading, MEDIUM-LOW). NOT counted (an OVERCOUNT left, a GAP): their 5% less "
-                   "Damage per 5% of maximum Life missing")
+                   "taken off (the pooled reading, MEDIUM-LOW). Their 5% less Damage per 5% of maximum Life missing: "
+                   "undead_floor_model's note (R101-35)")
+
+
+# (MECHB118, R10: 1.0.0 line 354, RESEARCH101 R101-35, research/umbilicus-undead-ancestral-spirits-1-0-r101.md; an
+# OVERCOUNT before: the GAP named above) The reworked Umbilicus Immortalis: "Undead Minions Cannot be Killed" and they
+# deal 5% less Damage per 5% of maximum Life missing. R101-35: the floor is 1 Life (MEDIUM); the multiplier
+# x(1 - 0.05 x floor(missing% / 5)), linear, not compounding (MEDIUM), so at 1 Life x0.05 (19 steps: missing stays
+# under 100%). The Life they sit at is the BUILD's (no flat rate): the boss's hits that reach them (minion_boss_kills'
+# deaths a second, net of their regeneration, read as the share of their Life drained a second) against the shared Life
+# flask ("Your Life Flask also applies to your Minions": each drink heals every minion by the flask's amount, at the
+# build's drink rate; the heal taken as instant, LOW). Cycle of one drink every T s lifting L0 (the heal over the
+# minion's Life, at most 1): if L0 >= drain x T it hovers near full (its Life from 1 down to 1 - drain x T); else it
+# drains from L0 to the floor in L0 / drain s and sits at the floor (x0.05) for the rest. No reach and no drain: x1;
+# drain and no drink: x0.05 (the headline R101-35 gives). Applied as "Minions deal N% more Damage" (negative) on each
+# Undead Reviving minion's group, only where the belt's line is read (the same reader as undead_unkillable_share). The
+# step sizes are the note's / research's (provisional, one constant each; WAITS-1.0-DATA for the stat). Play guide:
+# drink the Life flask on cooldown.
+UNDEAD_FLOOR_STEP = 5.0  # (% of maximum Life missing per step; RESEARCH101 R101-35)
+UNDEAD_FLOOR_LESS = 5.0  # (% less Damage per step)
+
+
+def undead_floor_more(life_share: float) -> float:
+    """(MECHB118) The damage multiplier of an Undead minion at `life_share` of its maximum Life (floor 1 Life: missing
+    stays under 100%)."""
+    missing = max(0.0, min(1.0, 1.0 - life_share)) * 100
+    cap = math.ceil(100 / UNDEAD_FLOOR_STEP) - 1
+    steps = min(cap, math.floor(missing / UNDEAD_FLOOR_STEP + 1e-9))
+    return max(0.0, 1 - UNDEAD_FLOOR_LESS / 100 * steps)
+
+
+def _floor_mean(high: float, low: float, parts: int = 200) -> float:
+    """The mean of undead_floor_more over a Life share falling evenly from `high` to `low`."""
+    if high <= low:
+        return undead_floor_more(high)
+    return sum(undead_floor_more(high - (high - low) * (i + 0.5) / parts) for i in range(parts)) / parts
+
+
+def undead_floor_factor(drain: float, life: float, heal: float, drinks: float) -> tuple[float, str]:
+    """(MECHB118) (the mean damage multiplier of an unkillable Undead minion, how): `drain` its share of Life lost a second
+    to the boss (minion_boss_kills' deaths a second), `life` its maximum Life, `heal` one drink's heal on it, `drinks`
+    drinks a second (see UNDEAD_FLOOR_STEP's note)."""
+    floor = undead_floor_more(0.0)
+    if drain <= 0:
+        return 1.0, "no boss hit drains it: full Life, x1.000"
+    if drinks <= 0 or heal <= 0 or life <= 0:
+        return floor, (f"drained {drain:.3f} of its Life a second and no Life flask heals it: it sits at 1 Life, "
+                       f"x{floor:.3f}")
+    period, lift = 1 / drinks, min(1.0, heal / life)
+    if lift >= drain * period:
+        factor = _floor_mean(1.0, 1.0 - drain * period)
+        return factor, (f"drained {drain:.3f} of its Life a second, a drink every {period:.1f} s heals {lift:.0%}: it "
+                        f"stays near full (down to {1 - drain * period:.0%}), x{factor:.3f}")
+    down = lift / drain
+    factor = (down * _floor_mean(lift, 0.0) + (period - down) * floor) / period
+    return factor, (f"drained {drain:.3f} of its Life a second, a drink every {period:.1f} s heals {lift:.0%}: back to "
+                    f"the floor in {down:.1f} s, at 1 Life (x{floor:.3f}) the rest: x{factor:.3f}")
+
+
+def undead_floor_model(raws: list[str], reviving: list[Skill], soul_groups: Iterable[int], drains: dict[str, float],
+                       lives: dict[str, float], heal: float, drinks: float, flask_how: str = "") -> tuple[list[dict], list[dict]]:
+    """(MECHB118) Umbilicus' less Damage per missing Life on each Undead Reviving minion (see UNDEAD_FLOOR_STEP's note):
+    `drains` {skill: deaths a second to the boss}, `lives` {skill: Life}, `heal` / `drinks` the Life flask's heal per
+    drink and drinks a second. ([], []) without the belt's line."""
+    if not any(UNDEAD_UNKILLABLE.search(r or "") for r in raws):
+        return [], []
+    soul_groups = set(soul_groups)
+    mods, parts = [], []
+    for s in (x for x in reviving if undead_minion(x, soul_groups)):
+        factor, how = undead_floor_factor(number(drains.get(s.name)), number(lives.get(s.name)), heal, drinks)
+        parts.append(f"{s.name}: {how}")
+        if factor < 1:
+            mods += in_group([line("Minions deal 1% more Damage", 100 * (factor - 1), skill=s.name)], s.group, {s.name})
+    if not parts:
+        return [], []
+    nodrink = [undead_floor_factor(number(drains.get(s.name)), number(lives.get(s.name)), 0.0, 0.0)[0]
+               for s in reviving if undead_minion(s, soul_groups)]
+    return mods, [{"label": "Umbilicus Immortalis: Undead minions' less Damage per missing Life*",
+                   "value": "; ".join(parts), "confidence": "LOW",
+                   "basis": (f"1.0 (1.0.0 line 354; RESEARCH101 R101-35): they can't be Killed, and deal "
+                             f"{UNDEAD_FLOOR_LESS:g}% less Damage per {UNDEAD_FLOOR_STEP:g}% of maximum Life missing (at 1 "
+                             f"Life x{undead_floor_more(0.0):.2f}); their Life is the boss's drain (its hits that reach "
+                             f"them, net of their regeneration) against your Life flask, which heals every minion "
+                             f"({flask_how or 'no Life flask read'}; the heal taken as instant, LOW)"),
+                   "play": (f"Drink your Life flask on cooldown: it lifts your Undead minions off 1 Life (without a "
+                            f"drink x{min(nodrink):.2f} at worst)")}]
 
 
 # How many uses of Minion Pact Kill one minion (AUDIT25 A25-2, MECHB12; an OVERCOUNT before: one per use whatever the

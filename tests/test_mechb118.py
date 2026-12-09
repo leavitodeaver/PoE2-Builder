@@ -221,7 +221,7 @@ def test_umbilicus_1_0_undead_minions_cannot_be_killed_pooled_share():
     skel = models.Skill("Skeletal Warrior", 1, summon={"persistent": True, "limit": 3})
     wolf = models.Skill("Azmerian Wolf", 2, summon={"persistent": True, "limit": 1})
     share, how = models.undead_unkillable_share([belt], [skel, wolf])
-    assert share == pytest.approx(0.75) and "a GAP" in how and "Skeletal Warrior" in how
+    assert share == pytest.approx(0.75) and "undead_floor_model" in how and "Skeletal Warrior" in how
     assert models.undead_unkillable_share(["Minions have 25% increased maximum Life"], [skel]) == (0.0, "")
     assert models.undead_unkillable_share([belt], [])[0] == 0
 
@@ -255,3 +255,27 @@ def test_umbilicus_1_0_counts_a_soul_crystal_companion_as_undead():
     assert models.undead_unkillable_share([belt], [skel, beast])[0] == pytest.approx(0.5)
     share, how = models.undead_unkillable_share([belt], [skel, beast], [3])
     assert share == pytest.approx(1.0) and "Tamed Beast" in how
+
+
+def test_umbilicus_1_0_undead_less_damage_per_missing_life_follows_the_drain_and_the_flask():
+    """RESEARCH101 R101-35: x(1 - 0.05 x floor(missing% / 5)), floor 1 Life (x0.05); the Life is the boss's drain against
+    the shared Life flask: no drain x1; drain and no drink x0.05; a big drink often enough hovers near full; a small one
+    lifts it off the floor for a while."""
+    assert models.undead_floor_more(1.0) == 1.0 and models.undead_floor_more(0.0) == pytest.approx(0.05)
+    assert models.undead_floor_more(0.9) == pytest.approx(0.9) and models.undead_floor_more(0.89) == pytest.approx(0.9)
+    assert models.undead_floor_factor(0.0, 500, 0, 0)[0] == 1.0
+    assert models.undead_floor_factor(0.1, 500, 0, 0)[0] == pytest.approx(0.05)
+    near, how = models.undead_floor_factor(0.01, 500, 1000, 0.2)  # (drains 5% a 5 s cycle, a drink refills it)
+    assert 0.95 <= near <= 1.0 and "near full" in how
+    low, how = models.undead_floor_factor(0.1, 1000, 500, 0.05)  # (a 50% lift, gone in 5 s of a 20 s cycle)
+    mean = models._floor_mean(0.5, 0.0)
+    assert low == pytest.approx((5 * mean + 15 * 0.05) / 20) and "floor" in how
+    belt = "Undead Minions Cannot be Killed"
+    skel = models.Skill("Skeletal Warrior", 1, summon={"persistent": True, "limit": 2})
+    wolf = models.Skill("Azmerian Wolf", 2, summon={"persistent": True, "limit": 1})
+    mods, notes = models.undead_floor_model([belt], [skel, wolf], (), {"Skeletal Warrior": 0.1, "Azmerian Wolf": 0.1},
+                                            {"Skeletal Warrior": 500, "Azmerian Wolf": 500}, 0.0, 0.0)
+    assert len(mods) == 1 and mods[0]["skill"] == "Skeletal Warrior" and mods[0]["group"] == 1
+    assert mods[0]["scale"] == pytest.approx(-95.0) and "Drink your Life flask" in notes[0]["play"]
+    assert models.undead_floor_model(["Minions have 10% increased maximum Life"], [skel], (), {}, {}, 0, 0) == ([], [])
+    assert models.undead_floor_model([belt], [skel], (), {}, {"Skeletal Warrior": 500}, 0, 0)[0] == []  # (no drain)
