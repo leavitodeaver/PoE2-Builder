@@ -8331,6 +8331,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + sky_mods, hand_notes + sky_notes
         self.entry_cuts = {}  # (MECHB45: DPS taken off same-named Full DPS entries, models.entry_cut_scale)
         curses = curse_uses(build, stats, [e["text"] for e in source_lines])
+        if rules10.on() and main is not None and main.name == models.HEXBLAST and any(c.hexblast for c in curses):
+            curses = self.hexblast_other(curses)  # (MECHBB4, A65-121: the curse's effect in Hexblast's 1.0 pick)
         # (MECHC101: flasks.self_curse_events' note) the curses you lay on yourself, for "Used when you become Cursed"
         self_reflect = reflecting and any(conditions_mod.CURSE_REFLECT.match(t.strip()) for t in texts)
         self_allure = ({str(c.get("name")) for c in (build.call("cursesInflicted") or {}).get("curses") or []
@@ -19465,6 +19467,41 @@ class Assumptions:
         one_clip, _, _ = models.emergency_reload_clip(clip, stats, main)
         return cooldown, empower, one_clip, (f"{models.EMERGENCY_RELOAD} on its {cooldown:.1f} s cooldown, "
                                              f"{empower:g}% more at its level")
+
+    def hexblast_other(self, curses: list) -> list:
+        """(MECHBB4; A65-121's risk, models.hexblast_play) each curse Hexblast detonates, with hex_other: the build's
+        other damage a second it raises while on the boss, in Hexblast detonations. PoB's what-if without the curse gem
+        (gemDeltas remove: Full DPS less, Hexblast's own CombinedDPS change taken out: its explosions carry the curse in
+        both plays) over one full-damage detonation (Hexblast's CombinedDPS / Speed, PoB's, with the last pass's own
+        Hexblast less / more lines, installed while this pass reads, taken out). 0 where not read (the last pass's lines
+        took all of Hexblast's damage: the next pass reads it)."""
+        build = self.build
+        now = build.call("stats", fields=["FullDPS", "CombinedDPS", "Speed"])
+        full, own, speed = number(now.get("FullDPS")), number(now.get("CombinedDPS")), number(now.get("Speed"))
+        held = 1.0
+        for mod in self.mods or []:
+            if isinstance(mod, dict) and mod.get("skill") == models.HEXBLAST and mod.get("kind") == "Line":
+                if mod.get("line") == "1% less Damage":
+                    held *= max(0.0, 1 - number(mod.get("scale")) / 100)
+                elif mod.get("line") == "1% more Damage":
+                    held *= 1 + number(mod.get("scale")) / 100
+        each = own / speed / held if speed > 0 and held > 1e-9 else 0.0
+        if each <= 0:
+            return curses
+        spots = {}
+        for group in build.groups():
+            for slot, gem in enumerate(group.get("gems") or [], start=1):
+                if (gem.get("enabled", True) and not gem.get("support")
+                        and gem.get("name") in {c.name for c in curses if c.hexblast}):
+                    spots.setdefault(gem["name"], {"group": group["index"], "slot": slot, "remove": True})
+        names = [n for n in spots]
+        if not names:
+            return curses
+        got = build.call("gemDeltas", cases=[spots[n] for n in names], fields=["FullDPS", "CombinedDPS"], fullDPS=True,
+                         skipEHP=True)["results"]
+        gain = {n: max(0.0, (full - number(r.get("FullDPS"))) - (own - number(r.get("CombinedDPS")))) / each
+                for n, r in zip(names, got)}
+        return [dataclasses.replace(c, hex_other=gain.get(c.name, 0.0)) if c.hexblast else c for c in curses]
 
     def mana_cap(self, main, feeders: dict[int, list[dict]]) -> tuple[list[dict], list[dict]]:
         """(MECHB64, models.mana_cap_row; R60-4) (mods, notes): the main skill's DPS scaled to the pace its cost pools

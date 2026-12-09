@@ -4493,7 +4493,12 @@ def hexblast_play(use, cast_time: float) -> tuple[float, float, bool]:
     def kept(cycle: float) -> float:
         return 1 - min(1.0, cast_time / cycle) if cycle > 0 else 0.0
 
-    if left * kept(early) / early > kept(wait) / wait:
+    # (MECHBB4; A65-121's risk, the manager 06:15) the curse's own effect on the build's OTHER damage (not Hexblast's:
+    # its explosions land while the curse is on in both plays) lasts while the boss carries it: WAIT carries it half its
+    # duration each cycle, EARLY detonates it as it lands (about none). use.hex_other: that damage a second while on, in
+    # Hexblast detonations (PoB's Full DPS with the curse less without, Hexblast's own part out, over one detonation's
+    # damage: Assumptions.hexblast_other); 0 where not read (the old pick)
+    if left * kept(early) / early > kept(wait) / wait + use.hex_other * (use.duration / 2) / wait:
         return early, left, True
     return wait, 1.0, False
 
@@ -4528,6 +4533,9 @@ class CurseUse:
     hexblast: bool = False
     delay: float = CURSE_DELAY  # (MECH86) its activation delay: PoB's with the build's modifiers, else 1.5 s
     flat: bool = False  # (MECH116, A41-31) a meta-triggered curse counted always on for want of any trigger rate (LOW)
+    # (MECHBB4, hexblast_play) Hexblast main under 1.0: the build's other damage a second this curse raises while on, in
+    # Hexblast detonations (Assumptions.hexblast_other); 0 not read
+    hex_other: float = 0.0
     # (MECH114) the share of `share` the boss stays in the curse's area (curse_zone_walk; 1 for a curse on the boss).
     # `share` stays the casts' view (Doom Blast's expiries, Hexblast's detonations, triggered rates read share /
     # duration); the curse's effect on the boss reads on_boss

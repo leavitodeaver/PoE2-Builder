@@ -15,3 +15,16 @@ def test_flammability_stacks_on_pobs_own_hit_chance():
     assert ten > 1.0 and five > 1.0  # (a raise under both: was x0.96 / x1.08, the non-crit chance against PoB's)
     assert ten == pytest.approx(3.385, rel=0.01) and five == pytest.approx(3.791, rel=0.01)
     assert ten < five  # (1.0's Rolling Slam is slower: less stacking)
+
+
+# ---- A65-121's risk (the manager 06:15): Hexblast's pick counts the curse's effect on the build's other damage ----
+def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
+    import dataclasses
+    curse = models.CurseUse("Vulnerability", 1.0, "x", False, 9.0, hexblast=True, delay=1.5)
+    # put back by itself: early 0.35 / 1.5 = 0.233 detonations' worth a second against waiting 1 / 6.0 = 0.167
+    assert models.hexblast_play(curse, 0.0)[2]
+    # the curse raises other damage by hex_other detonations a second while on; waiting carries it 4.5 s of 6.0:
+    # 0.167 + 0.75 x hex_other beats 0.233 above hex_other = 0.089
+    assert models.hexblast_play(dataclasses.replace(curse, hex_other=0.08), 0.0)[2]
+    cycle, value, early = models.hexblast_play(dataclasses.replace(curse, hex_other=0.1), 0.0)
+    assert not early and value == 1.0 and cycle == pytest.approx(6.0)
