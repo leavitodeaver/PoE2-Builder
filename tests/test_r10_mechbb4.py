@@ -182,7 +182,7 @@ def test_meta_model_skips_every_inbuilt_trigger_spell(monkeypatch):
     assert all("Elemental Discharge" not in n["label"] for n in notes)
 
 
-def test_whatif_standing_runs_the_spells_own_model():
+def test_whatif_standing_runs_the_spells_own_model(rules05):  # (0.5: the expiry rate; 1.0 reads cursed kills)
     hex_ = models.Skill("Despair", group=3, spell=True)
     curse = models.CurseUse("Despair", 1.0, "cast by hand", by_hand=True, duration=8.0)
     run = lambda s_: models.doom_blast_model(s_, [curse])[0]  # noqa: E731
