@@ -26,7 +26,8 @@ def test_a_non_attack_needs_its_weapon_type_in_the_main_hand():
     assert usable_with(CONTINGENCY, "Dagger")
     assert not usable_with(CONTINGENCY, "Trap") and not usable_with(CONTINGENCY, None)
     assert not usable_with(CONTINGENCY, "One Hand Sword", ("Dagger",))  # (PoB: the main hand decides)
-    assert usable_with(DAGGER_ATTACK, "One Hand Sword", ("Dagger",))  # (attacks: unchanged, either hand)
+    assert not usable_with(DAGGER_ATTACK, "One Hand Sword", ("Dagger",))  # (attacks too: PoB's main-hand rule)
+    assert usable_with(DAGGER_ATTACK, "Dagger", ("One Hand Sword",))
     assert usable_with({"skillTypes": ["Spell"]}, "Wand") and usable_with({"skillTypes": ["Buff"], "weaponTypes": []}, None)
     unarmed = {"skillTypes": ["Buff", "Warcry"], "weaponTypes": ["None", "Talisman"]}
     assert usable_with(unarmed, None) and not usable_with(unarmed, "Wand")
@@ -61,3 +62,4 @@ def test_when_no_set_one_can_hold_a_required_persistent_skill_the_problem_is_nam
     skeletons, problems = enumerate_skeletons(ctx, ["Spark"])
     assert not any(s.swap for s in skeletons)
     assert any("Herald of Ash (persistent) can't be used from weapon set 2" in p for p in problems), problems
+
