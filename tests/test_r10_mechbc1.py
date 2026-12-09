@@ -250,3 +250,16 @@ def test_behead_i_steals_a_modifier_for_30_s_in_1_0(monkeypatch):
     assert "two Modifiers for 20 s" in models.behead_note(strike, ["Behead II"])[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "one Modifier for 20 s" in models.behead_note(strike, ["Behead I"])[0]["basis"]
+
+
+def test_elemental_discharge_keeps_its_0_5_hit_as_a_labelled_low_stand_in_in_1_0(monkeypatch):
+    """1.0.0 line 1234: Elemental Discharge's damage scales with the supported gem's level, not Intelligence; no 1.0
+    numbers yet, so PoB 0.5's hit stays as a LOW stand-in (same DPS, labelled), never 0."""
+    hits = {"Fire": 0.0, "Cold": 0.0, "Lightning": 1500.0}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old, old_notes = models.elemental_discharge_model(hits, 4.0, {"Shock": 0.5}, spell="Spark")
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    dps, notes = models.elemental_discharge_model(hits, 4.0, {"Shock": 0.5}, spell="Spark")
+    assert dps == pytest.approx(old) and dps > 0
+    assert notes[0]["confidence"] == "LOW" and old_notes[0]["confidence"] == "MEDIUM"
+    assert "1.0.0 line 1234" in notes[0]["basis"] and "1.0.0" not in old_notes[0]["basis"]

@@ -12298,6 +12298,13 @@ DISCHARGE_COOLDOWN = 1.0  # (s; GrantedEffectsPerLevel Cooldown 1000, StoredUses
 DISCHARGE_BOXES = {"Ignite": ("conditionIgniteConsumed", "Fire"), "Shock": ("conditionShockConsumed", "Lightning"),
                    "Freeze": ("conditionFreezeConsumed", "Cold")}
 DISCHARGE_UPTIMES = {"Ignite": "Ignited", "Shock": "Shocked", "Freeze": "Frozen"}  # (build.ailment_uptimes' keys)
+# (R10 MECHBC1, 1.0.0 line 1234) "Elemental Discharge: No longer deals Damage based off a percentage of your Intelligence,
+# it now has Spell Damage scaling based on the level of the gem it supports." The 1.0 per-level damage is in no source yet
+# (the notes give none; poe2db 8 Dec: the 0.5 page): under the 1.0 rules the hit stays PoB 0.5's Intelligence-based one
+# as a LABELLED stand-in (LOW; WAITS-1.0-DATA: TriggeredElementalDischargePlayer's GrantedEffectsPerLevel / stat set in
+# the 11 Dec export), not 0 (CLAUDE.md: never zero on an unknown).
+DISCHARGE_STAND_IN_10 = ("1.0 (patch 1.0.0 line 1234): its damage now scales with the supported gem's level, not your "
+                         "Intelligence; the 1.0 numbers aren't out, so PoB 0.5's Intelligence-based hit stands in (LOW)")
 
 
 def ailment_up_of(build) -> tuple[dict[str, float], str]:
@@ -12334,6 +12341,8 @@ def elemental_discharge_model(element_hits: dict[str, float], spell_hits: float,
     `cooldown`: the triggered skill's cooldown after recovery (PoB's Cooldown on its useRates row, else 1 s)."""
     label, conf = f"{DISCHARGE_SKILL}*", "MEDIUM"
     on = f"{DISCHARGE_SKILL} on {spell}" if spell else DISCHARGE_SKILL
+    if rules10.on():  # (R10 MECHBC1: 1.0.0 line 1234, the hit a labelled stand-in)
+        conf, how = "LOW", "; ".join(x for x in (how, DISCHARGE_STAND_IN_10) if x)
     missing = 1.0
     for ailment in DISCHARGE_BOXES:
         missing *= 1.0 - min(1.0, max(0.0, ailment_up.get(ailment, 0.0)))

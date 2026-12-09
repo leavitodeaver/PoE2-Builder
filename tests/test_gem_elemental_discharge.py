@@ -28,7 +28,8 @@ def test_no_ailment_on_the_boss_means_no_discharge():
     assert models.elemental_discharge_model(HITS, 3.0, up)[0] == 0.0
 
 
-def test_one_ailment_discharges_at_the_capped_rate_with_its_element_only():
+def test_one_ailment_discharges_at_the_capped_rate_with_its_element_only(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (MEDIUM under 0.5; R10 MECHBC1: 1.0 LOW stand-in, test_r10_mechbc1)
     # Shock up 50%: 4 hits/s find it 2 times a second; 1 s cooldown -> 1 / (1 + 0.5) = 0.667 discharges/s, Lightning only
     dps, notes = models.elemental_discharge_model(HITS, 4.0, {"Shock": 0.5}, spell="Spark")
     assert dps == pytest.approx(1500.0 / 1.5)
