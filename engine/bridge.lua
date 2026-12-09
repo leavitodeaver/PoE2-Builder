@@ -11173,7 +11173,13 @@ BRIDGE_RADIUS_SCALE = 1
 	local startRules = (env("POE2_RULES") or "1.0"):match("^%s*(.-)%s*$")
 	-- (AUDIT67 A67-30, the manager's ruling: ONE switch) The rules in force: BRIDGE_RULES10, which the engine sets from
 	-- builder.rules10 before each call (ITEMS1's PobEngine.sync_rules), and until that flag is set, POE2_RULES at start
+	-- (the manager 21:11: the ONE accessor is REL1's global rules10_on(), which honours BRIDGE_RULES10; until r10-rel is
+	-- on this branch, the same reading here; delete the fallback at the merge)
 	local function rulesOn()
+		local one = rawget(_G, "rules10_on")
+		if type(one) == "function" then
+			return one() and true or false
+		end
 		local flag = rawget(_G, "BRIDGE_RULES10")
 		if flag ~= nil then
 			return flag and true or false
