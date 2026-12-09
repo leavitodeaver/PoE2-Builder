@@ -45,8 +45,8 @@ def pinnacle_uptime(spent: float, most: float, per_charge_s: float, scale: float
 SANGUINE_TIDES_10_NOTE = {
     "label": "Sanguine Tides (1.0)", "value": "not counted",
     "basis": ("reworked in 1.0 (1.0.0 line 749): the 0.5 node's Life Flask charges and extra Physical read as gone; it now "
-              "grants Blood Reservoir (blood stored from Leech, released as an area hit), not yet modelled: its 1.0 "
-              "numbers wait for the 11 Dec game files"),
+              "grants Blood Reservoir (blood stored from Leech, released around you): counted on its own row from "
+              "poe2db's provisional 1.0 numbers (blood_reservoir_model)"),
     "confidence": ("MEDIUM (the patch note's 'reworked ... now grants'; poe2db's page still shows the 0.5 lines, no 1.0 "
                    "stat block: UNVERIFIED that they're gone, AUDIT66 A66-3)")}
 
@@ -462,3 +462,50 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
                                 f"so x{(1 + new / 100):.2f} / x{(1 + old / 100):.2f} is added (provisional, the note's "
                                 "number)"), "confidence": "HIGH (the patch note)"})
     return mods, notes
+
+
+# --- Blood Reservoir, Sanguine Tides' 1.0 skill (1.0.0 line 749; AUDIT66 A66-4) ----------------------------------------
+# 1.0.0 line 749: "... grants the Blood Reservoir Skill. While active, this skill stores blood equal to a percentage of the
+# life you recover from Leech. Using this Skill violently expels the stored blood, damaging enemies around you for a short
+# duration." poe2db 1.0 (https://poe2db.tw/us/Blood_Reservoir, image marked 1.0.0, fetched by AUDIT66 8 Dec ~19:36;
+# PROVISIONAL, one constant each): "Stores 300% of Life Leeched as damage, up to 15257"; "Deals Physical Damage per second
+# equal to the stored Leech"; "Blood expulsion radius is 3 metres"; "Blood expulsion duration is 4 seconds"; "Stored Life
+# Leech grants up to 100% more Duration"; its quality gives Cooldown Recovery Rate, so it has a cooldown whose value
+# poe2db doesn't show (a GAP: RESEARCH item).
+# The model (the build's own Leech, no flat rate): L = PoB's LifeLeechRate (Life leeched a second); the store fills at
+# 3 L a second up to the cap C. A press when it's full (the play strategy: pressing earlier gives less per second, since
+# the "more Duration" grows with the store, read as linear in stored / C: UNVERIFIED) deals C a second for 4 s x 2 = 8 s;
+# a cycle is the fill time C / 3L, at least the 8 s expulsion (the store taken to fill meanwhile: UNVERIFIED), and at
+# least the unknown cooldown (not read: the UPPER reading, LOW). So the added DPS is 8 C / max(C / 3L, 8) = min(24 L, C).
+# The boss stands in the 3 m around you (headline, a melee reading; row: 0 for a build that fights at range); its
+# Physical damage isn't cut for the boss's Armour here (whether it's a Hit or damage over time: UNVERIFIED, an OVERCOUNT
+# against Armour if a Hit). It is a pressed skill: one button.
+BLOOD_RESERVOIR_STORE_10 = 3.0  # (300% of Life Leeched; poe2db 1.0, provisional)
+BLOOD_RESERVOIR_CAP_10 = 15257.0  # ("up to 15257"; poe2db 1.0, provisional; level not shown)
+BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
+BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
+BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
+SANGUINE_TIDES = "Sanguine Tides"
+
+
+def blood_reservoir_model(has_node: bool, leech: float) -> tuple[float, list[dict]]:
+    """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` PoB's Life leeched a second."""
+    if not rules10.on() or not has_node:
+        return 0.0, []
+    label = "Blood Reservoir (Sanguine Tides, 1.0)*"
+    if leech <= 0:
+        return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM",
+                      "basis": "the build leeches no Life (PoB's LifeLeechRate 0): nothing is stored, no damage"}]
+    cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
+    active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
+    fill = cap / (store * leech)
+    dps = cap * active / max(fill, active)
+    return dps, [{
+        "label": label, "value": round(dps, 1), "confidence": "LOW (poe2db's provisional 1.0 numbers; cooldown unknown)",
+        "basis": (f"stores {store:.0%} of the {leech:,.0f} Life leeched a second, up to {cap:,.0f} (full in {fill:.1f} s); "
+                  f"pressed when full, it deals {cap:,.0f} Physical a second for {active:g} s ({BLOOD_RESERVOIR_SECONDS_10:g} s,"
+                  f" +{BLOOD_RESERVOIR_MORE_DURATION_10:g}% from a full store) within {BLOOD_RESERVOIR_METRES_10:g} m of "
+                  f"you: {dps:,.0f} a second over the fight. Not read: its cooldown (poe2db doesn't show it: the upper "
+                  "reading), the boss's Armour against it; the boss taken within 3 m (row: 0 at range). 1.0.0 line 749"),
+        "play": (f"Press Blood Reservoir when its store is full (about every {max(fill, active):.0f} s), standing next to "
+                 "the boss. Without it: 0; with it: this row.")}]

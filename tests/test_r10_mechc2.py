@@ -371,3 +371,18 @@ def test_garukhans_resolve_needs_12_combo_in_1_0(rules10):
 def test_garukhans_resolve_05_no_combo(rules05):
     rules = {"Fireball": {}}
     assert r10_mechc2.usage_rules_10(rules) is rules
+
+
+def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
+    """1.0.0 line 749 + poe2db 1.0 (AUDIT66 A66-4): 300% of Life leeched stored up to 15257, pressed full: 15257 a
+    second for 8 s; a cycle the fill time, at least 8 s: min(24 L, cap)."""
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 600 a second: 25.4 s)
+    assert dps == pytest.approx(24 * 200.0) and notes[0]["confidence"].startswith("LOW")
+    assert "cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
+    assert r10_mechc2.blood_reservoir_model(True, 5000.0)[0] == pytest.approx(r10_mechc2.BLOOD_RESERVOIR_CAP_10)
+    assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
+    assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
+
+
+def test_blood_reservoir_05_none(rules05):
+    assert r10_mechc2.blood_reservoir_model(True, 200.0) == (0.0, [])

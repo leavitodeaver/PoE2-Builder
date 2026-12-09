@@ -10816,6 +10816,13 @@ class Assumptions:
         impaled, impaled_others, impale_mods, impale_notes = impale(build, main, [e["text"] for e in source_lines])  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
         hand_notes += impale_notes
+        from builder.search import r10_mechc2  # (R10 MECHCB1 block: 1.0.0 line 749, Blood Reservoir; AUDIT66 A66-4)
+        r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_model(
+            any(p.get("name") == r10_mechc2.SANGUINE_TIDES for p in build.call("facts", fields=[]).get("passives") or [])
+            if r10_mechc2.rules10.on() else False,
+            number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")) if r10_mechc2.rules10.on() else 0.0)
+        hand_mods += [models.added_input("BloodReservoir", r10c2_blood_dps)] if r10c2_blood_dps > 0 else []
+        hand_notes += r10c2_blood_notes
         spirits, spirit_notes = ancestral_spirits(build, main)  # (MECHB29: Warbringer's Ancestral Spirits, PoB 0 / one)
         hand_mods += [models.added_input("AncestralSpirits", spirits)] if spirits > 0 else []
         hand_notes += spirit_notes
