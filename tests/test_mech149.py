@@ -178,3 +178,16 @@ def test_tornado_copies_cut_by_the_boss_walking_off():
     assert "the copies on the boss" in notes[0]["basis"]
     factor = float(notes[0]["value"][1:].split(" ")[0]) if notes[0]["value"].startswith("x") else 0.0
     assert factor < 1.3
+
+
+# ---- R102-33: Flame Wall's ~1 m strip against a moving boss (an OVERCOUNT: PoB burns the boss in it all its life) ----
+def test_flame_wall_is_a_placed_strip_and_fortress_a_circle():
+    from builder.search import bosses, models
+    assert models.PLACED_SKILLS["Flame Wall"][0] == 0.5 == models.PLACED_FIXED_RADIUS["Flame Wall"]
+    assert models.FLAME_WALL_FORTRESS_RADIUS == pytest.approx(1.59, abs=0.01)
+    boss = {"_boss": bosses.DEFAULT}
+    strip, notes = models.placed_skill_model("Flame Wall", 0.25, 4.5, 0.5, boss, "test", main=True)
+    circle, _ = models.placed_skill_model("Flame Wall", 0.25, 4.5, models.FLAME_WALL_FORTRESS_RADIUS, boss, "test",
+                                          main=True)
+    assert strip == pytest.approx(bosses.stay_share(boss, 0.5, 4.0)[0]) and strip < circle <= 1.0
+    assert "~1 m strip" in notes[0]["basis"]

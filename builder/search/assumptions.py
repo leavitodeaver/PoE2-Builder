@@ -5687,6 +5687,10 @@ def placed_skills(build: Build, main: models.Skill | None, stats: dict) -> tuple
                 uses, how, _ = conditions_mod.skill_use_rate({**prow, "repeats": 1}, choices)
             psets = build.call("setRates", index=placed_group["index"], active=n).get("sets") or []
             radius = max((models.number(x.get("AreaOfEffectRadius")) for x in psets), default=0.0) / 10
+            if name in models.PLACED_FIXED_RADIUS:  # (MECH149, R102-33: Flame Wall's strip, or Fortress' circle)
+                ring = any(g.get("name") in conditions_mod.FLAME_WALL_RING and g.get("enabled", True)
+                           for g in placed_group.get("gems") or [])
+                radius = models.FLAME_WALL_FORTRESS_RADIUS if ring else models.PLACED_FIXED_RADIUS[name]
             factor, notes = models.placed_skill_model(name, uses, models.number(prow.get("duration")), radius,
                                                       placed_boss, how, main=own_main)
             placed_notes += notes

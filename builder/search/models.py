@@ -37486,10 +37486,24 @@ PLACED_SKILLS: dict[str, tuple[float, float, str, str]] = {
     "Thunderstorm": (2.3, 12.0, "a stationary thunderstorm over an area", "MEDIUM-LOW"),
     "Solar Orb": (2.5, 10.0, "an Orb left where it was cast, pulsing", "MEDIUM-LOW"),
     "Thrashing Vines": (2.5, 8.0, "vines emerging within the targeted area", "MEDIUM-LOW"),
+    # (MECH149; RESEARCH102 R102-33, research/mech149-tornado-flamewall-r102.md; one_rule OPEN 5's last MECH-A site, an
+    # OVERCOUNT: PoB burns the boss in the wall all its life) Flame Wall is placed at the aimed spot, a line across it
+    # (MEDIUM, a clip), 5.0-6.9 m long (wall_maximum_length), 4.5-6.4 s (PoB's Duration); no width stat (checked by
+    # R102-33): a clip measures a ~1 m strip (LOW-MEDIUM; rows 0.5 / 2 m), so the boss walks out past its half-width,
+    # 0.5 m (FLAME_WALL_STRIP; PoB's area radius not read: the wall has none of its own). Its Ignite is applied only
+    # inside (the DPS cut takes its applications too) and lasts its own 4 s after each exit (PoB's Ignite duration:
+    # kept), so the Burning box stays the main skill's (conditions._enemy_burning; stay + 4 s a window ~ all fight).
+    # Fortress I / II: a circle of twice the length (R102-33: radius ~1.6-2.2 m if the length is the circumference,
+    # LOW-MEDIUM), cast on the boss: FLAME_WALL_FORTRESS_RADIUS, the base length's.
+    "Flame Wall": (0.5, 4.5, "a wall of fire placed across the aimed spot, a ~1 m strip (R102-33, LOW-MEDIUM)",
+                   "LOW-MEDIUM"),
 }
 # (MECHD26 9 Dec: TornadoPlayer's set has tornado_movement_speed_+%_final and pull stats but no target-seeking stat,
 # while the Archon of Chayula's homing storm carries storm_begin / end_slowing_down_when_at_X_units_from_target and
 # archon_chayula_storm_movement_speed: the "left where cast" headline leans right; the follow row stays, UNVERIFIED)
+FLAME_WALL_STRIP = 0.5  # m: half the ~1 m strip (R102-33)
+FLAME_WALL_FORTRESS_RADIUS = 10.0 / (2 * math.pi)  # m: Fortress' circle, twice the base 5 m length as its circumference
+PLACED_FIXED_RADIUS = {"Flame Wall": FLAME_WALL_STRIP}  # (PoB's AreaOfEffectRadius not the stay's radius for these)
 PLACED_FOLLOWS = {"Tornado"}  # (a row: it follows the boss, x1; UNVERIFIED)
 # (MECHB117, AUDIT64 A64-12 / A64-14, the manager 6 Dec 04:40: ONE PLACE PER SKILL) A SIDE Thunderstorm / Solar Orb is
 # cut on master (MECH143 35f59155c, models.linger_stay on its Full DPS entry): master's version wins, so placed_skills
