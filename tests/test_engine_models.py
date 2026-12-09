@@ -1237,6 +1237,9 @@ def test_main_sweep_moves_a_support_another_group_holds_only_if_it_pays(engine, 
     def names(meta_group: bool) -> list[str]:
         return [g["name"] for g in gems.supports_group(build.groups(), meta=meta_group)["gems"]]
 
+    # (SEARCH69: this test stubs the score so a real trial can't move it; SCOUT_REAL would read discover's scouts as lost
+    # and rank them on that reading, so the test pins the old ranking it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SCOUT_REAL", "0")
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [(build.score + (1.0 if c["gem"] == gem else 0.0), {})
                                                                    for c in cases])
     monkeypatch.setattr(build, "worse", lambda before: True)
@@ -1264,6 +1267,9 @@ def test_a_support_whose_trial_fails_lets_the_next_one_be_tried_and_is_not_tried
     offered = [n for n in gems.candidates(main["index"], build.groups()) if n not in held and gems.usable(n)]
     taken = set().union(*(gems.families(n) for n in held))
     bad, good = [n for n in offered if not gems.families(n) & taken][:2]
+    # (SEARCH69: this test stubs the score so a real trial can't move it; SCOUT_REAL would read discover's scouts as lost
+    # and rank them on that reading, so the test pins the old ranking it was written for)
+    monkeypatch.setenv("POE2_SEARCH_SCOUT_REAL", "0")
     gains = {bad: 1.0, good: 0.5}
     monkeypatch.setattr(build, "gem_deltas", lambda cases, **kw: [(build.score + gains.get(c["gem"], 0.0), {}) for c in cases])
     tried = []
