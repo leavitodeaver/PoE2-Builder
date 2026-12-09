@@ -44,7 +44,7 @@ renames:
   - {old: Projectile Deceleration I, new: Heavy Projectiles I, kind: support, line: 1313}
   - {old: Projectile Deceleration II, new: Heavy Projectiles II, kind: support, line: 1314}
   - {old: Rapid Attacks III, new: Frantic Rapid Attacks, kind: support, line: 1321,
-     note: "line 1320 says 'Rapid Attacks III: Can no longer be obtained.' and 1321 renames it (PATCH1 IMPACT question 7: UNCLEAR; RESEARCH101)"}
+     note: "line 1320 says 'Rapid Attacks III: Can no longer be obtained.' and 1321 renames it: both hold (RESEARCH101 R101-7, the manager 8 Dec 19:47): mapped old <-> new for imported builds; GEM77 keeps it out of the 1.0 offer"}
   - {old: Refraction III, new: Subjugation, kind: support, line: 1325}
   - {old: Remnant Potency II, new: Remnant Resonance, kind: support, line: 1328, note: "the note writes 'Remnant Resonance Support'"}
   - {old: Stun III, new: Relentless Stun, kind: support, line: 1352}
