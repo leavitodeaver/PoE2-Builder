@@ -2543,9 +2543,10 @@ def test_echoing_cry_counts_each_echo_of_the_warcry():
     assert models.warcry_echo_model([cry], {2: ["Echoing Cry"]}, set()) == ([], [])
 
 
-def test_rapid_shot_fires_only_part_of_the_fight_at_maximum_heat():
+def test_rapid_shot_fires_only_part_of_the_fight_at_maximum_heat(monkeypatch):
     """RESEARCH18 #94: 1 Heat per attack up to 45, 10 s lockout, decay 10/s from 4 s after the last gain. At 8 attacks/s
     with no spender: 45 / 8 = 5.6 s firing per 15.6 s, 36%. A spender taking 15 Heat per use at least as fast: no lockout."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     main = Skill("Rapid Shot", group=1, attack=True)
     rapid = Skill("Rapid Shot", group=1, attack=True, level_stats={"maximum_number_of_crossbow_heat_stacks": 45,
                                                                  "skill_specific_stat_description_mode": 10000})

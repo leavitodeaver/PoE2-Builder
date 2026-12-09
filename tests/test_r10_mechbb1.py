@@ -370,3 +370,23 @@ def test_912_914_920_spenders_take_5_heat(rules10):
 def test_912_914_920_the_05_path(rules05):
     assert models.heat_cost("Cluster Grenade") == 15.0
 
+# ---- 1.0.0 line 924: Rapid Shot no longer overheats (no 10 s lockout) ----
+
+def test_924_rapid_shot_fires_the_whole_fight(rules10):
+    from builder.search.models import Skill
+
+    main = Skill("Rapid Shot", group=1, attack=True)
+    rapid = Skill("Rapid Shot", group=1, attack=True, level_stats={"maximum_number_of_crossbow_heat_stacks": 45})
+    mods, notes = models.heat_model(main, {"Speed": 8}, rapid, [])
+    assert mods == [] and "924" in notes[0]["basis"]
+    # a side Grenade at 1 use/s asks 5 Heat/s of the 8 made: every throw finds its Heat
+    mods, _ = models.heat_model(main, {"Speed": 8}, rapid, [("Explosive Grenade", 1.0, "x")])
+    assert mods[0]["skill"] == "Explosive Grenade" and mods[0]["scale"] == pytest.approx(50.0)
+
+
+def test_924_the_05_lockout(rules05):
+    from builder.search.models import Skill
+
+    main = Skill("Rapid Shot", group=1, attack=True)
+    assert models.heat_model(main, {"Speed": 8}, None, [])[0][0]["scale"] < 0
+

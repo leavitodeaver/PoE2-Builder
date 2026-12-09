@@ -33830,6 +33830,16 @@ def heat_model(main: Skill | None, stats: dict, rapid: Skill | None, spenders: l
                     for name, uses, how in spenders) or "nothing in the build spends Heat"
     play = (f"Rapid Shot gains {HEAT_PER_ATTACK:g} Heat per attack ({attacks:.2f}/s) up to {most:g}; at {most:g} it can't fire "
             f"for {lockout:g} s. {who}.")
+    if rules10.on():  # (R10 MECHBB1; 1.0.0 line 924: "Rapid Shot: No longer overheats, meaning you can keep shooting
+        # after you reach maximum heat": no lockout, it fires the whole fight; its Heat a second (capped by nothing but
+        # the maximum it holds) goes to the side spenders as before. What maximum Heat does in 1.0 besides: UNVERIFIED,
+        # WAITS-1.0-DATA (no other effect counted).)
+        side_mods, side_notes = heat_side_spenders(attacks * HEAT_PER_ATTACK, spenders)
+        return side_mods, [{"label": "Rapid Shot: no Heat lockout (1.0)", "value": "x1",
+                            "basis": (f"Rapid Shot gains {HEAT_PER_ATTACK:g} Heat per attack ({attacks:.2f}/s) up to "
+                                      f"{most:g}; 1.0.0 line 924: it no longer overheats, so it fires the whole fight "
+                                      f"(0.5: {lockout:g} s unable to fire at maximum). {who}."),
+                            "confidence": "HIGH"}] + side_notes
     if gain <= 0:
         side_mods, side_notes = heat_side_spenders(attacks, spenders)
         return side_mods, [{"label": "Rapid Shot: Heat never reaches maximum", "value": "x1",
