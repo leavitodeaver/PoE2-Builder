@@ -662,8 +662,17 @@ def test_retaliate_taps_wired_into_gembs_share_when_present(monkeypatch):
 
     from builder.search import models
 
-    assert models.stun_buildup_10_key() is None  # (this branch alone)
-    assert models.wire_raise_taps() is False
+    try:  # (TRAIN171: in the train GEMB1's support10 is merged, and models wraps its share at import)
+        from builder.search import support10
+    except ImportError:
+        support10 = None
+    if support10 is None:
+        assert models.stun_buildup_10_key() is None  # (this branch alone)
+        assert models.wire_raise_taps() is False
+    else:
+        key = models.stun_buildup_10_key()
+        assert key == support10.STUN_BUILDUP_SHARE and getattr(models.SHARES[key], "raise_taps", False)
+        assert models.wire_raise_taps() is True and getattr(models.SHARES[key], "raise_taps", False)
     fake = _fake_support10(monkeypatch, models)
     assert models.wire_raise_taps() is True and models.wire_raise_taps() is True
     fn = models.SHARES[fake.STUN_BUILDUP_SHARE]
