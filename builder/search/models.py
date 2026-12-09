@@ -13878,8 +13878,13 @@ GRENADE_ENTRY = "model-gem35-grenades-a-throw"
 # Supported Skills deal 10% more Damage for each Second they've been stationary, up to a maximum of 40%." An Adhesive
 # grenade stops where it lands (it doesn't bounce: CLUSTER_STOPPERS' reading) and bursts when its fuse ends, so it has
 # been stationary for its fuse less its flight. The fuse: PoB's DetonationTime for the main grenade (base x the build's
-# Detonation Time lines); the flight isn't modelled, so the headline counts WHOLE seconds of the fuse (the lower
-# reading: the "for each Second" steps, UNVERIFIED), the row the continuous fuse. Main skill only (a side grenade with
+# Detonation Time lines); the flight isn't modelled, so the headline counts WHOLE seconds of the fuse (the "for each
+# Second" steps, UNVERIFIED). That is the UPPER reading within one step (AUDIT65 A65-46 (b): a 2.05 s fuse with a 0.3 s
+# flight sits 1.75 s, one step less), so rows: one step less (a flight longer than the fuse's fraction) and the
+# continuous fuse. Cluster Grenade (A65-46 (a), DISPUTED as an overcount): the skill-wide more also reaches its minis;
+# their own fuse is CLUSTER_MINI_FUSE 3 s against the primary's CLUSTER_FUSE 2 s (both x the same Detonation Time
+# multiplier) and their flight at most CLUSTER_FAR / CLUSTER_MINI_SPEED = 0.75 s, so a stuck mini sits at least as long
+# as the primary (whether a mini counts as "fired by" the supported skill: UNVERIFIED, read as yes; said in the note). Main skill only (a side grenade with
 # the support: not read, a GAP). WAITS-1.0-DATA: the stat's id and its exact values (the note's 10% / 40%: provisional).
 ADHESIVE_II = "Adhesive Grenades II"
 ADHESIVE_PER_SECOND_1_0 = 10.0  # (1.0.0 line 1167; provisional)
@@ -13897,6 +13902,7 @@ def adhesive_stationary_model(main: Skill | None, main_types: set[str], supports
         return [], [{"label": label, "value": "x1.000", "confidence": "LOW",
                      "basis": "PoB gives no Detonation Time for this skill here: no stationary seconds read (0)"}]
     whole = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * math.floor(fuse + 1e-9))
+    less = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * max(0.0, math.floor(fuse + 1e-9) - 1))
     smooth = min(ADHESIVE_MAX_1_0, ADHESIVE_PER_SECOND_1_0 * fuse)
     mods = [line("1% more Damage", whole, skill=main.name)] if whole > 0 else []
     return mods, [{
@@ -13904,8 +13910,12 @@ def adhesive_stationary_model(main: Skill | None, main_types: set[str], supports
         "basis": (f"1.0 (1.0.0 line 1167): {ADHESIVE_PER_SECOND_1_0:g}% more Damage for each second a grenade has "
                   f"been stationary, at most {ADHESIVE_MAX_1_0:g}%; it sticks where it lands and bursts at its "
                   f"{fuse:.2f} s fuse (PoB's DetonationTime): {math.floor(fuse + 1e-9):g} whole seconds, "
-                  f"{whole:g}% more (the flight before it lands isn't modelled; per whole second UNVERIFIED). Row: "
-                  f"counted continuously, x{1 + smooth / 100:.3f}"),
+                  f"{whole:g}% more (per whole second UNVERIFIED; the flight before it lands isn't modelled, so this "
+                  f"is the upper reading within one step). Rows: one step less (a flight longer than the fuse's "
+                  f"fraction) x{1 + less / 100:.3f}; counted continuously x{1 + smooth / 100:.3f}"
+                  + ("; Cluster Grenade's minis take the same more: their own fuse (3 s base against the primary's 2 s) "
+                     "less a flight of at most 0.75 s leaves them at least as long still (whether they count as fired by "
+                     "the supported skill: UNVERIFIED, read as yes)" if main.name == CLUSTER_GRENADE else "")),
         "play": f"Throw {main.name} onto the boss: Adhesive grenades stick and gain damage until they burst."}]
 
 

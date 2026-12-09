@@ -234,6 +234,11 @@ def test_adhesive_grenades_ii_1_0_more_per_whole_stationary_second(monkeypatch):
     mods, notes = models.adhesive_stationary_model(nade, {"Grenade", "Projectile"}, ["Adhesive Grenades II"], 2.6)
     assert mods[0]["line"] == "1% more Damage" and mods[0]["scale"] == pytest.approx(20.0)
     assert "x1.260" in notes[0]["basis"]
+    assert "upper reading within one step" in notes[0]["basis"] and "one step less" in notes[0]["basis"]
+    assert "x1.100" in notes[0]["basis"]  # (AUDIT65 A65-46 (b): the row one step less)
+    cluster = models.Skill(models.CLUSTER_GRENADE, 1, attack=True)
+    _, c_notes = models.adhesive_stationary_model(cluster, {"Grenade"}, ["Adhesive Grenades II"], 2.0)
+    assert "minis take the same more" in c_notes[0]["basis"] and "minis" not in notes[0]["basis"]  # (A65-46 (a))
     assert models.adhesive_stationary_model(nade, {"Grenade"}, ["Adhesive Grenades II"], 5.0)[0][0]["scale"] == 40
     assert models.adhesive_stationary_model(nade, {"Grenade"}, ["Adhesive Grenades I"], 2.6) == ([], [])
     assert models.adhesive_stationary_model(nade, {"Projectile"}, ["Adhesive Grenades II"], 2.6) == ([], [])
