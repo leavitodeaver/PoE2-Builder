@@ -69,3 +69,25 @@ def test_undead_minion_names_follow_the_1_0_list():
     for name in ["Azmerian Wolf", "Tamed Companion", "Summon Infernal Hound", "Mist Raven"]:
         assert not models.undead_minion(models.Skill(name=name, summon={"limit": 1}))
     assert not models.undead_minion(models.Skill(name="Skeletal Warrior"))  # (not a minion skill)
+
+
+def test_companions_revive_after_15_s_in_1_0(monkeypatch):
+    """1.0.0 line 589: a Companion's Revival Timer is 15 s, other minions 7.5 s; the count-weighted mean; revival speed
+    divides it too (UNVERIFIED); the Infernal Hound is no Companion in 1.0 (line 754)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    beast = models.Skill.of({"name": "Tamed Companion", "group": 1, "companion": True,
+                             "summon": {"limit": 1, "persistent": True, "reviveBase": 12.0}})
+    skel = models.Skill(name="Skeletal Warrior", group=2, summon={"limit": 3, "persistent": True})
+    assert models.companion_revive(beast) and not models.companion_revive(skel)
+    t, how = models.revive_seconds([beast])
+    assert t == pytest.approx(15.0) and "the Companions' 15 s timer" in how and "instead" not in how
+    assert models.revive_seconds([beast, skel])[0] == pytest.approx((15 + 3 * 7.5) / 4)
+    fast = models.Skill.of({"name": "Tamed Companion", "group": 1, "companion": True,
+                            "summon": {"limit": 1, "persistent": True, "reviveSpeed": 1.5}})
+    t, how = models.revive_seconds([fast])
+    assert t == pytest.approx(10.0) and "revival speed x1.50" in how
+    hound = models.Skill.of({"name": "Summon Infernal Hound", "group": 3, "companion": True,
+                             "summon": {"limit": 1, "persistent": True}})
+    assert not models.companion_revive(hound) and models.revive_seconds([hound])[0] == pytest.approx(7.5)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.revive_seconds([beast])[0] == pytest.approx(7.5)

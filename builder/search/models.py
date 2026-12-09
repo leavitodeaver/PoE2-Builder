@@ -368,7 +368,9 @@ class Skill:
                    bool(raw.get("melee")), bool(raw.get("triggered")), bool(raw.get("energy")),
                    number(raw.get("castTime")), raw.get("cooldown"), number(raw.get("cooldownRecovery")) or 1.0,
                    dict(raw.get("levelStats") or {}), bool(raw.get("wrongWeapon")),
-                   bool(raw.get("corpses")), raw.get("level"), raw.get("minion"), raw.get("summon"),
+                   bool(raw.get("corpses")), raw.get("level"), raw.get("minion"),
+                   ({**raw["summon"], "companion": True} if isinstance(raw.get("summon"), dict) and raw.get("companion")
+                    else raw.get("summon")),  # (MECHB118: the bridge's Companion flag, for companion_revive)
                    dict(raw.get("supportStats") or {}), raw.get("earlyHazard"), number(raw.get("energyFinal")),
                    number(raw.get("totalTimeAdded")), raw.get("statSet"), number(raw.get("totemLimit")),
                    raw.get("ailmentTotems"), number(raw.get("markDuration")), raw.get("overTimeCost"),
@@ -1296,6 +1298,21 @@ OWN_USE_GAINS = ("crit", "ailment", "melee hit", "cast")
 # the boss preset's hits), Offerings (the skeleton becomes the spike: whether it's Killed is UNVERIFIED, not counted),
 # minions taking damage for you, other on-minion-death lines.
 RESUMMON_SECONDS = 7.5  # global_resummon_time_ms (PoB Misc.lua)
+# (MECHB118, R10: 1.0.0 line 589; an OVERCOUNT of Companion deaths / uptime) "Companions now have a separate Revival
+# Timer, reviving after 15 seconds. Non-Companion Minions will continue to revive after 7.5 seconds." A Companion: the
+# bridge's companion flag (the game's Companion / CreatesCompanion skill types, Skill.of puts it in summon), except the
+# Infernal Hound, which 1.0 makes "no longer considered a Companion" (1.0.0 line 754). Revival-speed modifiers are
+# taken to divide the 15 s as they divide the 7.5 s (UNVERIFIED: the note names only the timer). poe2db 1.0: no
+# separate constant exported yet (a provisional value from the note's own words, one place: COMPANION_REVIVE_SECONDS).
+COMPANION_REVIVE_SECONDS = 15.0
+NOT_COMPANION_1_0 = ("Infernal Hound",)  # (1.0.0 line 754)
+
+
+def companion_revive(skill: Skill) -> bool:
+    """(MECHB118, 1.0.0 line 589) Whether this Reviving minion skill revives on the Companions' 15 s timer: the 1.0 rules
+    (rules10.on()), its Companion flag, and not a minion 1.0 took out of the Companions (NOT_COMPANION_1_0)."""
+    return (rules10.on() and bool((skill.summon or {}).get("companion"))
+            and not any(n in skill.name for n in NOT_COMPANION_1_0))
 EXPLOSIVE_DEMISE_COOLDOWN = 3.0  # s (PoB minion.lua:815 levels; game files)
 EXPLOSIVE_DEMISE_CAST = 1.0  # s (PoB minion.lua DestructiveLinkSkeletonBombadierMinion castTime 1; COMMANDS below)
 EXPLOSIVE_DEMISE_ID = "DestructiveLinkSkeletonBombadierMinion"
@@ -1855,25 +1872,33 @@ def explosive_demise_model(rate: float, most: float, hit: float, life: float, li
 def revive_seconds(reviving: list[Skill]) -> tuple[float, str]:
     """Seconds a Reviving minion takes to revive: the count-weighted mean over the build's Reviving minion skills of their
     own base (reviveBase, else RESUMMON_SECONDS) over PoB's MinionRevivalSpeed, and how."""
-    rows = [(number(s.summon.get("limit")), number(s.summon.get("reviveBase")) or RESUMMON_SECONDS,
-             number(s.summon.get("reviveSpeed")) or 1.0) for s in reviving]
+    # (MECHB118, 1.0.0 line 589: a Companion's timer is 15 s, its constant and its own base alike)
+    consts = [COMPANION_REVIVE_SECONDS if companion_revive(s) else RESUMMON_SECONDS for s in reviving]
+    rows = [(number(s.summon.get("limit")),
+             c if c != RESUMMON_SECONDS else (number(s.summon.get("reviveBase")) or RESUMMON_SECONDS),
+             number(s.summon.get("reviveSpeed")) or 1.0) for s, c in zip(reviving, consts)]
     total = sum(w for w, _, _ in rows)
     if total <= 0:
-        rows, total = [(1.0, RESUMMON_SECONDS, 1.0)], 1.0
+        rows, consts, total = [(1.0, RESUMMON_SECONDS, 1.0)], [RESUMMON_SECONDS], 1.0
     # (MECHB33; RESEARCH26 R26-12, cast-on-minion-death-power-r26.md: Mark_GGG, forum 3788466, 9 Jun 2025, minions revive
     # at "12.5% (1/8th) of a revive per second"; a player timed 8 s, a Feb 2025 thread 8 s, nobody reports 12 s. So the
     # game constant 7.5 s is the headline (MEDIUM), the skills' own 12 s base the other row.)
     own = sum(w * b / v for w, b, v in rows) / total
-    seconds = sum(w * RESUMMON_SECONDS / v for w, _, v in rows) / total
+    seconds = sum(w * c / v for (w, _, v), c in zip(rows, consts)) / total
     base = sum(w * b for w, b, _ in rows) / total
-    speed = RESUMMON_SECONDS / seconds if seconds else 1.0
-    if abs(base - RESUMMON_SECONDS) > 1e-6:
+    plain = sum(w * c for (w, _, _), c in zip(rows, consts)) / total
+    speed = plain / seconds if seconds else 1.0
+    companions = sorted({s.name for s in reviving if companion_revive(s)})
+    timer = (f"; {', '.join(companions)}: the Companions' {COMPANION_REVIVE_SECONDS:g} s timer (1.0.0 line 589; "
+             f"revival speed taken to divide it too, UNVERIFIED)" if companions else "")
+    if abs(base - plain) > 1e-6:
         bases = (f"base {RESUMMON_SECONDS:g} s, the game constant (MEDIUM: a GGG staff post, 9 Jun 2025, \"12.5% (1/8th) "
                  f"of a revive per second\", and players' ~8 s timings); with the skills' own minion_base_resummon_time_ms "
                  f"({base:.3g} s, PoB's BaseReviveTime) instead: {own:.3g} s, fewer deaths")
     else:
         bases = (f"base {RESUMMON_SECONDS:g} s, the game constant (MEDIUM: a GGG staff post, 9 Jun 2025, ~8 s; the skills "
                  "carry no base of their own)")
+    bases += timer
     if abs(speed - 1.0) < 1e-6:
         return seconds, bases
     return seconds, (f"{bases}; revival speed x{speed:.2f} (PoB's MinionRevivalSpeed: Sacrifice's 40% slower at level "
@@ -38160,11 +38185,15 @@ def minion_alive_model(skills: list[Skill], main: Skill | None, stats: dict, tex
         by_copy = ("; by copy (MECHB96: each its own boss kills and revival, the build's own kills by count): "
                    + ", ".join(f"{copy_label(k)} {a:.0%}" for k, (a, _, _) in copies.items())
                    + f"; pooled (every death spread evenly, the reading before): {1 - pooled_dead:.0%}")
-    own = sum(number(s.summon.get("limit")) * (number(s.summon.get("reviveBase")) or RESUMMON_SECONDS)
+    # (MECHB118, 1.0.0 line 589: a Companion's own base is its 15 s timer, as revive_seconds reads it)
+    own = sum(number(s.summon.get("limit")) * (COMPANION_REVIVE_SECONDS if companion_revive(s) else
+                                               number(s.summon.get("reviveBase")) or RESUMMON_SECONDS)
               for s in reviving) / count
+    plain_base = sum(number(s.summon.get("limit")) * (COMPANION_REVIVE_SECONDS if companion_revive(s) else
+                                                      RESUMMON_SECONDS) for s in reviving) / count
     slow = ""
-    if own > RESUMMON_SECONDS + 1e-6:
-        t12 = revive * own / RESUMMON_SECONDS
+    if own > plain_base + 1e-6:
+        t12 = revive * own / plain_base
         k = count * rate / (count - revive * rate) if count > revive * rate else rate  # (the kills before the cap)
         alive12 = 1 - min(max(0.0, count * k / (count + t12 * k) - forced) * t12 / count, 1.0) if k > 0 else 1.0
         slow = f"; with the skills' own {own:.3g} s base: {alive12:.0%} alive"
