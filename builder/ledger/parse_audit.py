@@ -160,6 +160,13 @@ def needs(mods: list[dict]) -> list[str]:
                 found.append(("enemy:" if enemy else "") + "Condition:" + var)
             elif kind == "ActorCondition" and var:
                 actor, _, cond = var.rpartition(":")
+                if not actor and "|" in cond:
+                    # (COV76) a dump made before COV35's bridge fix (data/pob-bb52d6b368/coverage.json, 12 Nov) kept the
+                    # actor only on a single-var ActorCondition, so "ActorCondition=NearbyRareOrUniqueEnemy|RareOrUnique"
+                    # ("while a Rare or Unique Enemy is in your Presence") read as YOUR conditions and "nothing sets it".
+                    # Every varList ActorCondition PoB writes is the enemy's (checked: ModParser.lua's 13 ActorCondition
+                    # tags with a varList all carry actor = "enemy"; ModCache.lua has none without it)
+                    actor = "enemy"
                 found.append(("enemy:" if actor == "enemy" else "") + "Condition:" + cond)
             elif kind == "Multiplier" and var:
                 # (COV36) a Multiplier tag with an actor ("Multiplier=player:IdolsInEquipment", Idolatry) names the actor's

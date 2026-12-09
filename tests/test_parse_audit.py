@@ -46,3 +46,17 @@ def test_gated_names_need_their_uptime():
     line = [mod("AncestralBoostDamage", "INC", 30)]
     assert pa.gated(line, {"BoostedAttackUptimeRatio": 0})
     assert not pa.gated(line, {"BoostedAttackUptimeRatio": 25})
+
+
+def test_an_old_dumps_varlist_actor_condition_is_the_enemys():
+    """(COV76) data/pob-bb52d6b368/coverage.json (12 Nov, before COV35's bridge fix) wrote a varList ActorCondition without
+    its actor: "while a Rare or Unique Enemy is in your Presence" (Heart of the Well, the Attack Speed small, a Desecrated
+    Heart mod) read as YOUR conditions and "nothing sets it". Every varList ActorCondition PoB writes is the enemy's."""
+    tags = ["ActorCondition=NearbyRareOrUniqueEnemy|RareOrUnique", "Condition=EnemyInPresence"]
+    assert pa.needs([mod("Speed", tags=tags)]) == ["enemy:Condition:NearbyRareOrUniqueEnemy|RareOrUnique",
+                                                   "Condition:EnemyInPresence"]
+    setters = pa.Setters({"passives": [], "skills": []})
+    assert not pa.never_on([mod("Speed", tags=tags)], setters)  # the boss preset's RareOrUnique, CalcPerform's Presence
+    # a new dump's own actor is kept, and a single-var tag without one stays yours
+    assert pa.needs([mod("Speed", tags=["ActorCondition=enemy:Frozen|Chilled"])]) == ["enemy:Condition:Frozen|Chilled"]
+    assert pa.needs([mod("Speed", tags=["ActorCondition=Frozen"])]) == ["Condition:Frozen"]
