@@ -8312,13 +8312,26 @@ KELARI_INTERVAL, KELARI_PER_CORPSE = 0.9, 2.0  # (its level-20 900 ms; the mode'
 # to High Velocity Rounds / Battershout, so nothing else counts it on the beetles. Every boss preset is Unique (bosses.py's
 # Unique rarity rows), so each explosion is x1.4 here, folded into the same "Minions deal more Damage" line.
 KELARI_SANDBLAST_VS_UNIQUE = 40.0  # CorpseBeetleExplode's active_skill_damage_+%_final_vs_unique_enemies
+# (R10 MECHBC1, 1.0.0 line 780) "The Kelari's Malediction Skill ... no longer scales its beetle spawning frequency
+# negatively with increased Skill Effect Duration. It instead now scales with Cooldown Recovery Speed": under the 1.0 rules
+# the interval between corpse consumptions is divided by the skill's cooldown recovery (Skill.cooldown_recovery, PoB's).
+# (0.5's duration scaling was never read here: the base interval stood, an overcount for duration builds, left as is.)
+
+
+def kelari_interval(skill: Skill) -> tuple[float, str]:
+    """(s between Kelari's Malediction's corpse consumptions, how the 1.0 rules changed it: "" if not)."""
+    interval = number(skill.level_stats.get("base_secondary_skill_effect_duration")) / 1000 or KELARI_INTERVAL
+    recovery = number(skill.cooldown_recovery)
+    if rules10.on() and recovery > 0 and abs(recovery - 1.0) > 1e-9:  # (R10 MECHBC1: 1.0.0 line 780)
+        return interval / recovery, f", x{recovery:.3g} cooldown recovery (1.0)"
+    return interval, ""
 
 
 def kelari_beetles_share(skill: Skill, stats: dict, main: Skill | None = None, prev: float = 0.0) -> tuple[float, str, str]:
     """The factor of the stat's value (beetles per corpse) giving Kelari's Malediction's "Minions deal more Damage"
     (negative: less) against PoB's one beetle per minion use (see above), and how."""
     per = number(skill.level_stats.get("skill_specific_stat_description_mode")) or KELARI_PER_CORPSE
-    interval = number(skill.level_stats.get("base_secondary_skill_effect_duration")) / 1000 or KELARI_INTERVAL
+    interval, recovery = kelari_interval(skill)
     skills = stats.get("_skills") or [skill]
     present = {s.name for s in skills}
     supply = corpse_supply(present, stats)
@@ -8336,7 +8349,7 @@ def kelari_beetles_share(skill: Skill, stats: dict, main: Skill | None = None, p
             "source (Sacrifice's undead Reviving minions) or the boss's adds; Command the beetles as they come.")
     how = (f"{beetles:.3g} beetle explosions/s ({per:g} per corpse, {corpses:.3g} corpses/s: "
            + (f"its share of {supply:.3g}/s split among {sharers} corpse user{'s' if sharers != 1 else ''}, at most one "
-              f"per {interval:g} s; {add_corpses_note(stats)}" if supply > 0 else
+              f"per {interval:.3g} s{recovery}; {add_corpses_note(stats)}" if supply > 0 else
               f"no corpse source in the build or the boss preset; {add_corpses_note(stats)}")
            + f") against PoB's {pob:.3g}/s ({rate_how}); each x{vs_unique:g} by Sandblast's "
            f"{KELARI_SANDBLAST_VS_UNIQUE:g}% more against Unique enemies (the boss), which PoB doesn't read")
@@ -25335,7 +25348,7 @@ def kelari_beetle_explosions(skill: Skill, stats: dict) -> tuple[float, str]:
     """(Corpse Beetle explosions a second on the boss, how): kelari_beetles_share's rate (beetles per corpse x the
     corpses its even share of the build's supply gives, at most one per its interval)."""
     per = number(skill.level_stats.get("skill_specific_stat_description_mode")) or KELARI_PER_CORPSE
-    interval = number(skill.level_stats.get("base_secondary_skill_effect_duration")) / 1000 or KELARI_INTERVAL
+    interval = kelari_interval(skill)[0]  # (R10 MECHBC1: 1.0.0 line 780)
     skills = stats.get("_skills") or [skill]
     supply = corpse_supply({s.name for s in skills}, stats)
     users = {s.name for s in skills if s.corpses and not s.wrong_weapon} - set(CORPSE_OPTIONAL)

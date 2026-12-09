@@ -333,3 +333,14 @@ def test_byrnabas_storm_limit_line_is_read_in_either_wording():
     for line in ("+1 to Limit of Storm Skills", "Storm Skills have +1 to Limit", "+1 to Limit for Storm Skills"):
         assert assumptions.limit_line_adds([line], {"Storm", "Lightning"}) == 1, line
         assert assumptions.limit_line_adds([line], {"Orb"}) == 0, line
+
+
+def test_kelaris_malediction_consumes_faster_with_cooldown_recovery_in_1_0(monkeypatch):
+    """1.0.0 line 780: Kelari's Malediction's corpse interval scales with Cooldown Recovery (0.9 s / 1.5 = 0.6 s)."""
+    stats = {"base_secondary_skill_effect_duration": 900, "skill_specific_stat_description_mode": 2}
+    kelari = Skill("Kelari's Malediction", 1, corpses=True, level_stats=stats, cooldown_recovery=1.5)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.kelari_interval(kelari) == (pytest.approx(0.6), ", x1.5 cooldown recovery (1.0)")
+    assert models.kelari_beetle_explosions(kelari, {models.ADD_KILLS_STAT: 5.0})[0] == pytest.approx(2 / 0.6)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.kelari_beetle_explosions(kelari, {models.ADD_KILLS_STAT: 5.0})[0] == pytest.approx(2 / 0.9)
