@@ -90,6 +90,9 @@ DROP_AT_EXPORT_10 = (
     "items10.MORE_SPELL_SHARE_10 (an assumption row, until the 1.0 values)", "items10.CASTER_LEVEL_CAPS",
     "items10.BASE_OVERRIDES_10", "items10.UNIQUE_TEXT_10", "items10.BASE_MOVES_10", "alloys.REMOVED_10 / REPLACED_10",
     "cultivated.OUTCOMES_REMOVED_10 / OUTCOMES_ADDED_10 / OUTCOME_RANGES_10 / LINES_KEPT_10 / ONE_MODIFIER_10",
+    # (AUDIT67 A67-29) the affix tables SCALE / retext 0.5 rows: on 1.0 data they'd apply twice (A67-22's problem)
+    "items10.AFFIX_SCALE_10 / AFFIX_SCALE_ONLY_10 (scale the 0.5 tiers)", "items10.AFFIX_LOCAL_CRIT_10 (scales the 0.5 tiers)",
+    "items10.AFFIX_REMOVED_10 / AFFIX_REPLACED_10 / AFFIX_NEW_TAG_10", "items10.BASE_IMPLICITS_10",
 )
 _TWO_HAND_ADDED = re.compile(r"^LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand\d+_*$")
 
@@ -146,7 +149,26 @@ AFFIX_REMOVED_10 = {
     1549: ({"AbyssModGlovesAmanamuSuffixDazeChance"}, None),
 }
 # A row's line replaced: line -> (id, the 1.0 line)
-AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% increased Damage over Time")}
+AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% increased Damage over Time"),
+                     # (AUDIT67 A67-29) 1504: "The 'of Unmaking' Modifier now grants 35-40% increased Critical Hit Chance
+                     # (previously 35-38%)": the plain line's row (amulets). The sceptre's "Allies in your Presence" and
+                     # the quiver's "for Attacks" Unmaking rows also read 35-38; the note names neither (UNVERIFIED:
+                     # left at 0.5, the smaller reading)
+                     1504: ("CriticalStrikeChance6", "(35-40)% increased Critical Hit Chance")}
+# (AUDIT67 A67-29) 1503: "Critical Hit Chance Modifiers on Martial Weapons now provide Increased Local Critical Hit
+# Chance, with values of 57-66% at Tier 1 (previously ... +4.41-5% at Tier 1). Lower Tier Modifiers have been adjusted
+# accordingly": the family's rows (id prefix, spawning on the tag) become "(a-b)% increased Critical Hit Chance" (PoB
+# folds an untagged CritChance INC on a weapon into the weapon's own crit: Item.lua calcLocal, as local); the top row
+# exactly 57-66, each lower row its 0.5 numbers x 66 / 5 (LOW: "adjusted accordingly" doesn't say how)
+AFFIX_LOCAL_CRIT_10 = {1503: ("LocalCriticalStrikeChance", "weapon", (57, 66), 5.0)}
+# (AUDIT67 A67-29) 1506: "Critical Hit Chance Modifiers can now roll on Gloves": the plain line's rows that roll on
+# helmets (CriticalStrikeChance1-5) roll on gloves at the helmet's weight (LOW: the note gives no weights or tiers;
+# the amulet-only top row stays off gloves, as off helmets). 1505's other half (Critical Damage Bonus off gloves) is
+# AFFIX_REMOVED_10. line -> (id prefix, the tag whose weight is copied, the new tag)
+AFFIX_NEW_TAG_10 = {1506: ("CriticalStrikeChance", "helmet", "gloves")}
+# Line 1532 ("a new set of Prefix Modifiers that can roll on Belts that grant your Flasks +0.56-0.62 Flask Charges per
+# second at the highest Tier"): not built: the notes give no tiers, levels or weights (WAITS-1.0-DATA, 11 Dec: the 1.0
+# Mods table's belt Flask-charge prefix rows). Until then belts lack it: an UNDERCOUNT for builds that use flasks / charms
 _TIER = re.compile(r"^(.*?)(\d+)_*$")
 
 
@@ -176,6 +198,12 @@ def affixes_10(mods: list[dict]) -> list[dict]:
         family = [m for m in mods if member(m, line)]
         if family:
             tops[line] = max(family, key=lambda m: (m.get("level") or 0, m["id"]))["id"]
+    crit_top = {}
+    for line, (prefix, tag, _, _) in AFFIX_LOCAL_CRIT_10.items():
+        family = [m for m in mods if (t := _TIER.match(m.get("id") or "")) and t.group(1) == prefix
+                  and _spawns_on(m, {tag})]
+        if family:
+            crit_top[line] = max(family, key=lambda m: (m.get("level") or 0, m["id"]))["id"]
     removed = {i: tags for ids, tags in AFFIX_REMOVED_10.values() for i in ids}
     replaced = dict(AFFIX_REPLACED_10.values())
     out = []
@@ -188,6 +216,20 @@ def affixes_10(mods: list[dict]) -> list[dict]:
             mod = {**mod, "weightVal": vals}
         if mid in replaced:
             mod = {**mod, "1": replaced[mid]}
+        t = _TIER.match(mid)
+        for line, (prefix, tag, (lo, hi), old) in AFFIX_LOCAL_CRIT_10.items():
+            if line in crit_top and t and t.group(1) == prefix and _spawns_on(mod, {tag}):
+                if mid == crit_top[line]:
+                    a, b = lo, hi
+                else:
+                    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str(mod.get("1")))]
+                    a, b = (max(1, round(n * hi / old)) for n in (nums[0], nums[-1]))
+                mod = {**mod, "1": f"({a}-{b})% increased Critical Hit Chance"}
+        for line, (prefix, like, new) in AFFIX_NEW_TAG_10.items():
+            keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
+            if t and t.group(1) == prefix and like in keys and new not in keys and vals[keys.index(like)] > 0:
+                at = keys.index(like)
+                mod = {**mod, "weightKey": keys[:at] + [new] + keys[at:], "weightVal": vals[:at] + [vals[at]] + vals[at:]}
         for line, (_, _, (lo, hi), old) in scales.items():
             if line in tops and member(mod, line):
                 text = str(mod.get("1"))
@@ -527,17 +569,12 @@ UNIQUE_TEXT_10 = {
         ("12% increased Critical Damage Bonus per Power Charge", None)], []),
     "Doedre's Tenure": ("400", [
         ("(15-25)% reduced Cast Speed", "Spells have +0.1 second to Total Cast Time")], []),
-    # (the lines below are in no R10 queue: given line by line in the notes, so done here with the same uniques' moves)
-    "Beetlebite": ("206-207", [("(20-30)% increased Movement Speed", "(15-20)% increased Movement Speed")], []),
-    "Candlemaker": ("234", [("(20-40)% increased Fire Damage", "(30-50)% increased Fire Damage")], []),
+    # (AUDIT67 A67-28's ruling: unique TEXT is COV75's one place: Beetlebite 207, Candlemaker 234, Quatl's Molt 312,
+    # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); so is Lifesprig's line
+    # 283 (models.OVERGROW_MANA reads it once COV75's text has it). Pragmatism 295 and Treefingers 527 were in no ruling:
+    # kept, said in the report)
     "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
-    "Quatl's Molt": ("312", [("+(17-23)% to Chaos Resistance", "+(17-31)% to Chaos Resistance")], []),
-    "Irongrasp": ("432-433", [("+(20-30) to Strength", "+100 to Strength")], []),
-    "Killjoy": ("442-443", [("(30-60)% increased Evasion and Energy Shield", "(70-100)% increased Evasion and Energy Shield"),
-                            ("+(30-50) to maximum Life", "+(60-90) to maximum Life")], ["Gain (25-35) Life per enemy killed"]),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
-    # (MECHBC1's FOR; line 283; read by models.OVERGROW_MANA from the build's Mana spend. Lines 281-282 are MECH-C's)
-    "Lifesprig": ("283", [], ["After spending 200 Mana your next plant skill will be Overgrown"]),
 }
 # The base moves the notes give whose new base is in 0.5's base data (checked: GameData.bases, each name and its
 # Runeforged / Runemastered copy; a copy 0.5 lacks reads as the plain base): name -> ({0.5 base: 1.0 base}, level req).

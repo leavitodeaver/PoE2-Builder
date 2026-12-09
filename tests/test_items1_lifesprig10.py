@@ -26,9 +26,7 @@ def test_combines_with_chance():
     assert up == pytest.approx(1 - 0.8 * 0.75)
 
 
-def test_lifesprig_text(monkeypatch):
-    raw = "\n".join(["Rarity: UNIQUE", "Lifesprig", "Attuned Wand", "Implicits: 0", "+1 to Level of all Spell Skills"])
-    monkeypatch.delenv("POE2_RULES", raising=False)
-    assert items10.unique_10({"name": "Lifesprig", "raw": raw})["raw"].split("\n")[-1] == LINE
-    monkeypatch.setenv("POE2_RULES", "0.5")
-    assert LINE not in items10.unique_10({"name": "Lifesprig", "raw": raw})["raw"]
+
+def test_lifesprig_text_is_cov75s():
+    """(AUDIT67 A67-28) unique text is COV75's: Lifesprig's line isn't added here."""
+    assert "Lifesprig" not in items10.UNIQUE_TEXT_10

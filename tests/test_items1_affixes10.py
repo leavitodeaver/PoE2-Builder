@@ -96,3 +96,22 @@ def test_weapon_implicits(pools, monkeypatch):
             assert old is None or old in by[name]["implicit"], name
             assert line in new and (old is None or old not in new), name
     assert items10.base_10(by["Construct Crossbow"])["implicit"] == "Loads an additional bolt"
+
+
+def test_crit_lines(pools, monkeypatch):
+    """(AUDIT67 A67-29; 1.0.0 lines 1503, 1504, 1506) martial weapons' crit as local increased, 'of Unmaking' 35-40,
+    crit chance on gloves."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, _ = pools
+    item = _by_id(items10.mods_10(mods["Item"]))
+    assert item["LocalCriticalStrikeChance6"]["1"] == "(57-66)% increased Critical Hit Chance"
+    assert item["LocalCriticalStrikeChance5"]["1"] == "(50-58)% increased Critical Hit Chance"  # (3.81-4.4) x 66/5
+    assert item["LocalCriticalStrikeChance1"]["1"] == "(13-20)% increased Critical Hit Chance"
+    assert item["CriticalStrikeChance6"]["1"] == "(35-40)% increased Critical Hit Chance"
+    assert item["AttackCriticalStrikeChance6"]["1"] == "(35-38)% increased Critical Hit Chance for Attacks"
+    for n in range(1, 6):
+        w = dict(zip(item[f"CriticalStrikeChance{n}"]["weightKey"], item[f"CriticalStrikeChance{n}"]["weightVal"]))
+        assert w["gloves"] == w["helmet"] > 0, n
+    assert "gloves" not in item["CriticalStrikeChance6"]["weightKey"]
+    # 0.5's rows untouched (the pool is copied, not changed)
+    assert _by_id(mods["Item"])["LocalCriticalStrikeChance6"]["1"].startswith("+(4.41-5)%")

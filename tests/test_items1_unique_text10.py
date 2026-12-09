@@ -67,6 +67,7 @@ def test_base_moves(monkeypatch, rules):
             assert f"LevelReq: {level}" in lines and set(moves.values()) <= bases, name
             assert by[name]["base"] in moves.values(), name
     if rules == "1.0":
-        assert "Gain (25-35) Life per enemy killed" in by["Killjoy"]["raw"]
         assert "Ignore Strength requirements of main hand Weapon" in by["Treefingers"]["raw"]
-        assert "{variant:2}{range:0.5}+100 to Strength" in by["Irongrasp"]["raw"].split("\n")
+        # (AUDIT67 A67-28) the five value swaps are COV75's: not done here
+        assert "Gain (25-35) Life per enemy killed" not in by["Killjoy"]["raw"]
+        assert not {"Beetlebite", "Candlemaker", "Quatl's Molt", "Irongrasp", "Killjoy"} & set(items10.UNIQUE_TEXT_10)
