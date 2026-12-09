@@ -773,6 +773,46 @@ class Gems:
         gem = self.ctx.gems.get(name) or {}
         return set(gem.get("families") or [])
 
+    def family_clashes(self, group: dict) -> list[tuple[str, str, str]]:
+        """(SEARCH71; RESEARCH102 R102-17, HIGH: two supports of one family on a skill are 'an invalid Support Gem
+        combination', 1.0 line 1246, PoB CalcSetup 601) [(support, support, family)] for each pair of the group's
+        supports sharing a family."""
+        sups = [g["name"] for g in group["gems"] if g.get("support")]
+        out = []
+        for i, a in enumerate(sups):
+            for b in sups[i + 1:]:
+                shared = self.families(a) & self.families(b)
+                if shared:
+                    out.append((a, b, sorted(shared)[0]))
+        return out
+
+    def family_guard(self) -> list[str]:
+        """(SEARCH71, R102-17) Before delivery: a group holding two supports of one family keeps the one whose removal
+        of the other scores higher (real trials); a required support stays. Returns a plain note per support taken out.
+        Under both rule sets (the family table is the game's)."""
+        build, notes = self.build, []
+        for _ in range(8):
+            clash = next(((g, c) for g in build.groups() for c in self.family_clashes(g)), None)
+            if clash is None:
+                break
+            group, (a, b, family) = clash
+            required = self.required_supports if group["main"] else set()
+            names = [g["name"] for g in group["gems"]]
+            best = None
+            for out in (a, b):
+                if out in required and not {a, b} <= set(required):
+                    continue
+                snap = build.snapshot()
+                self.commit(group["index"], [n for n in names if n != out], group)
+                if best is None or build.score > best[0]:
+                    best = (build.score, out)
+                build.restore(snap)
+            out = best[1] if best else b
+            self.commit(group["index"], [n for n in names if n != out], group)
+            notes.append(f"{out} taken out of {names[0]}'s group: it shares the {family} family with "
+                         f"{a if out == b else b}, and two supports of one family on a skill are an invalid combination")
+        return notes
+
     def copies_allowed(self, name: str) -> int | None:
         """How many skills may hold support `name` at once (GLOBAL_BENEFIT_SUPPORTS); None for no limit."""
         if name in GLOBAL_BENEFIT_SUPPORTS:
@@ -892,6 +932,10 @@ class Gems:
         missing = []
         for name in sorted(self.required_supports):
             if name in names:
+                continue
+            taken = set().union(*(self.families(n) for n in names[1:])) if len(names) > 1 else set()
+            if self.families(name) & taken:  # (SEARCH71, R102-17: never two supports of one family)
+                missing.append(name)
                 continue
             if name in compatible and len(names) - 1 < SUPPORT_SLOTS:
                 names.append(name)

@@ -6243,7 +6243,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.gear.sync_flasks()
     search.gems.meta_candidates()  # the Meta gems the search can't propose yet, with why, for the result
     trace.append(["sync / meta notes", round(build.score, 4)])  # (SEARCH64: the steps' costs to here)
-    budget_notes = search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
+    budget_notes = search.gems.family_guard()  # (SEARCH71, R102-17: never two supports of one family on a skill)
+    budget_notes += search.gems.budget_guard()  # (SEARCH71: an over-budget build gives back its priced supports first)
     if budget_notes:
         trace.append(["budget guard", round(build.score, 4)])
     play = play_guide.guide(search)  # "How to play it": the DPS without each condition the player or fight decides
