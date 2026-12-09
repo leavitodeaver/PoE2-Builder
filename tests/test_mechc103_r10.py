@@ -256,3 +256,26 @@ def test_derange_1_0_thirty_percent_more_non_ailment_dot_and_es_cost_from_mana_c
     assert recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", False) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert recovery.derange_10({"Int": 250.0, "ManaCost": 40.0}, "Essence Drain", True) == ([], [])
+
+
+def test_pain_attunement_1_0_more_damage_after_hits_on_low_life(monkeypatch):
+    """1.0.0 line 833: 20% more Damage for 8 s when Hit on Low Life; PoB's 0.5 crit lines cancelled; not on Low Life: 0."""
+    import math
+
+    from builder.search import boss_hits
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(boss_hits, "landing_hits", lambda stats: 0.25)
+    old = list(recovery.PAIN_05_LINES)
+    mods, rows = recovery.pain_attunement_10(old, {"Life": 1000.0, "LifeUnreserved": 300.0})
+    cancel = {m["condition"]: m["value"] for m in mods if m["name"] == "CritMultiplier"}
+    assert cancel["FullLife"] == pytest.approx(100 * (1 / 0.7 - 1), abs=1e-3)
+    assert cancel["LowLife"] == pytest.approx(100 * (1 / 1.3 - 1), abs=1e-3)
+    dmg = next(m for m in mods if m["name"] == "Damage")
+    assert dmg["value"] == pytest.approx(20 * (1 - math.exp(-0.25 * 8)), abs=1e-3)
+    healthy, rows = recovery.pain_attunement_10(old, {"Life": 1000.0, "LifeUnreserved": 1000.0})
+    assert not any(m["name"] == "Damage" for m in healthy) and "keeps you healthy" in rows[0]["basis"]
+    counted, _ = recovery.pain_attunement_10(old + ["You count as on Low Life"], {"Life": 1000.0, "LifeUnreserved": 1000.0})
+    assert any(m["name"] == "Damage" for m in counted)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert recovery.pain_attunement_10(old, {"Life": 1000.0, "LifeUnreserved": 300.0}) == ([], [])

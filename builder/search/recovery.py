@@ -4889,3 +4889,53 @@ def derange_10(stats: dict, main: str | None, supported: bool) -> tuple[list[dic
                    "basis": (f"1.0.0 line 1228; PoB's 0.5 reading (x{old:.3f} on all Damage over Time, ailments too, and "
                              f"an Energy Shield cost of your {intel:,.0f} Intelligence) replaced on {main}"),
                    "confidence": "MEDIUM", "play": ""}]
+
+
+# (MECHC103, R10, 1.0.0 line 833) Pain Attunement reworked: "Deal 20% more Damage for 8 seconds when you are Hit by an
+# Enemy when on Low Life" and "Hits against you have 50% more Critical Damage Bonus". PoB (0.5 tree, node lines "30% less
+# Critical Damage Bonus when on Full Life" / "30% more Critical Damage Bonus when on Low Life", ModCache: CritMultiplier
+# MORE on Condition FullLife / LowLife) still applies the 0.5 keystone; under 1.0 both are cancelled (a MORE of
+# 1 / 0.7 - 1 and 1 / 1.3 - 1 on the same conditions) and the 1.0 buff given as Damage MORE 20 x its uptime: the boss's
+# landed hits a second (boss_hits.landing_hits) x the share of the fight on Low Life, each starting 8 s
+# (1 - e^(-rate x 8), Poisson hits: MEDIUM). On Low Life: all fight when the build's unreserved Life is at most 35% of its
+# maximum (KeywordPopups Low Life; a reserved-Life build) or it has a "count as on Low Life" line; otherwise 0 (the tool
+# keeps you healthy in a fight; no flat rate), with a row naming that. The 50% more Critical Damage Bonus against you:
+# not read (an undercount of damage taken, LOW: boss crit rates aren't modelled), named in the row.
+PAIN_05_LINES = ("30% less Critical Damage Bonus when on Full Life", "30% more Critical Damage Bonus when on Low Life")
+PAIN_10_LINE = re.compile(r"^Deal (\d+(?:\.\d+)?)% more Damage for (\d+(?:\.\d+)?) seconds when you are Hit by an "
+                          r"(?:Enemy|Target) when on Low Life$", re.I)
+PAIN_MORE_10, PAIN_SECONDS_10 = 20.0, 8.0  # (1.0.0 line 833)
+PAIN_COUNT_LOW = re.compile(r"\byou count as (?:being )?on Low Life\b", re.I)
+PAIN_FIELDS = ("Life", "LifeUnreserved", "EvadeChance", "EffectiveBlockChance", "enemySkillTime")
+
+
+def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, rows) for 1.0's Pain Attunement (the note above); ([], []) under the 0.5 rules or without the keystone.
+    `stats`: PAIN_FIELDS and "_boss"."""
+    from builder import rules10
+    from builder.search import boss_hits, models
+
+    lines = [str(t).strip() for t in texts or ()]
+    old = all(x in lines for x in PAIN_05_LINES)
+    new = [m for t in lines if (m := PAIN_10_LINE.match(t))]
+    if not rules10.on() or not (old or new):
+        return [], []
+    more, seconds = (float(new[0].group(1)), float(new[0].group(2))) if new else (PAIN_MORE_10, PAIN_SECONDS_10)
+    mods = []
+    if old:
+        mods += [models.raw_mod("CritMultiplier", "MORE", 100 * (1 / 0.7 - 1), tag="PainAttunement10", condition="FullLife"),
+                 models.raw_mod("CritMultiplier", "MORE", 100 * (1 / 1.3 - 1), tag="PainAttunement10", condition="LowLife")]
+    life, free = _num(stats.get("Life")), _num(stats.get("LifeUnreserved"))
+    low = 1.0 if (life > 0 and free <= 0.35 * life) or any(PAIN_COUNT_LOW.search(t) for t in lines) else 0.0
+    rate = boss_hits.landing_hits(stats) * low
+    up = 1 - math.exp(-rate * seconds) if rate > 0 else 0.0
+    if up > 0:  # (a 1.0 tree's line too: PoB isn't relied on to parse it, the model gives it)
+        mods.append(models.raw_mod("Damage", "MORE", more * up, tag="PainAttunement10"))
+    how = (f"on Low Life all fight ({'a count-as line' if low and free > 0.35 * life else f'{free:,.0f} of {life:,.0f} Life unreserved'})"
+           if low else "not on Low Life (unreserved Life above 35%, no count-as line): 0, the tool keeps you healthy")
+    return mods, [{"label": "Pain Attunement (1.0): more Damage when Hit on Low Life*",
+                   "value": f"{more * up:.1f}% more Damage on average ({up:.0%} up)",
+                   "basis": (f"1.0.0 line 833: {more:g}% more Damage for {seconds:g} s when Hit on Low Life; {how}; the "
+                             f"boss's landed hits {rate:.2f}/s (Poisson, MEDIUM). PoB's 0.5 Critical Damage Bonus lines "
+                             "cancelled. Not read: 'Hits against you have 50% more Critical Damage Bonus' (LOW)"),
+                   "confidence": "MEDIUM", "play": "Fight on Low Life (reserve Life) and take hits to keep it up"}]

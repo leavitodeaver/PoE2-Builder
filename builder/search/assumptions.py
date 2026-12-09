@@ -8520,6 +8520,13 @@ class Assumptions:
             derange10_mods, derange10_rows = recovery_mod.derange_10(
                 build.call("stats", fields=list(recovery_mod.DERANGE_FIELDS)), name, True)
             hand_mods, hand_notes = hand_mods + derange10_mods, hand_notes + derange10_rows
+        # (MECHC103, R10, 1.0.0 line 833: Pain Attunement reworked; recovery.pain_attunement_10) own names
+        if any(t.strip() in recovery_mod.PAIN_05_LINES or recovery_mod.PAIN_10_LINE.match(t.strip()) for t in texts):
+            pain10_seen = build.call("stats", fields=list(recovery_mod.PAIN_FIELDS))
+            pain10_boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
+            pain10_mods, pain10_rows = recovery_mod.pain_attunement_10(
+                texts, {**pain10_seen, **({"_boss": pain10_boss} if pain10_boss else {})})
+            hand_mods, hand_notes = hand_mods + pain10_mods, hand_notes + pain10_rows
         # (MECHC103, R10, 1.0.0 line 1364: Uhtred's Rite, a Life flask in the past 8 s; flasks.uhtred_rite_10) own names
         uhtred10_mods, uhtred10_rows = flasks_mod.uhtred_rite_10(build, name)
         hand_mods, hand_notes = hand_mods + uhtred10_mods, hand_notes + uhtred10_rows
