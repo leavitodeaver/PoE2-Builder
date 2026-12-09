@@ -3585,13 +3585,19 @@ def reviving_extra(stats: dict | None) -> tuple[float, str]:
 # appear (the corpses wait for the next landing; LOW: a jump pressed rarely or away from the corpses explodes fewer). PoB's
 # hit flag for it: the bridge's installCorpseExplosionHits (PoB's data gives the skill none).
 CORPSE_EXPLOSIONS = {"Fiery Reclamation": (0.06, "Fire")}
+# (R10 MECHBC1, 1.0.0 line 1378; an UNDERCOUNT) "Xibaqua's Rending: Explosion deals base Fire Damage equal to 10% of the
+# Corpse's Maximum Life (previously 6%), and now has a radius of 2 metres (previously 1.5)": 0.10 under the 1.0 rules
+# (until the 11 Dec data's permillage stat reads 100). The radius is the skill's data, and on one boss the explosion's
+# area isn't read (each corpse is taken to explode where it hits the boss, above): no change to the count.
+CORPSE_EXPLOSIONS_10 = {"Fiery Reclamation": (0.10, "Fire")}
 
 
 def corpse_explosion_mods(skills: list[Skill]) -> list[dict]:
     """PoB's corpse-explosion settings for the build's skills in CORPSE_EXPLOSIONS (see above)."""
     out: list[dict] = []
-    for name in sorted({s.name for s in skills} & set(CORPSE_EXPLOSIONS)):
-        share, kind = CORPSE_EXPLOSIONS[name]
+    table = CORPSE_EXPLOSIONS_10 if rules10.on() else CORPSE_EXPLOSIONS  # (R10 MECHBC1: 1.0.0 line 1378)
+    for name in sorted({s.name for s in skills} & set(table)):
+        share, kind = table[name]
         out += [{"kind": "SkillData", "skill": name, "key": "explodeCorpse", "value": True},
                 {"kind": "SkillData", "skill": name, "key": "corpseExplosionLifeMultiplier", "value": share},
                 {"kind": "SkillData", "skill": name, "key": "corpseExplosionDamageType", "value": kind}]

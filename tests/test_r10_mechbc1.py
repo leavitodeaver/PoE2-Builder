@@ -229,3 +229,13 @@ def test_burst_nova_halves_nova_projectiles_ii_cooldown_in_1_0(monkeypatch):
     assert r10_mechb3.burst_nova_model(None, [{"name": "Nova Projectiles II"}]) == ([], [])
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert r10_mechb3.burst_nova_model(spark, [{"name": "Nova Projectiles II"}]) == ([], [])
+
+
+def test_xibaquas_rending_explodes_for_10_percent_of_the_corpses_life_in_1_0(monkeypatch):
+    """1.0.0 line 1378: Fiery Reclamation's explosion deals 10% of the corpse's maximum Life as Fire (was 6%)."""
+    reclaim = Skill("Fiery Reclamation", group=1, triggered=True, corpses=True)
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    data = {m["key"]: m["value"] for m in models.corpse_explosion_mods([reclaim])}
+    assert data == {"explodeCorpse": True, "corpseExplosionLifeMultiplier": 0.10, "corpseExplosionDamageType": "Fire"}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert {m["key"]: m["value"] for m in models.corpse_explosion_mods([reclaim])}["corpseExplosionLifeMultiplier"] == 0.06
