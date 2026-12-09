@@ -249,3 +249,12 @@ def test_cov76_toxic_domain_linger_lengthens_the_bloom_share():
     assert share(0)[0] == pytest.approx(0.4)
     got, how = share(2000)
     assert got == pytest.approx(0.6) and "2 s linger" in how
+
+
+def test_cov76_rakes_alternate_quality_aggravate_is_read_as_its_own_line():
+    """COV76: Rake's alternate quality (base_aggravate_bleeding_on_attack_hit_chance_% 1 a point) joins MECH135's own-stat
+    reader (the gate now takes models.OWN_AGGRAVATE_ALT_SKILLS); without it, no line."""
+    assert "Rake" in models.OWN_AGGRAVATE_ALT_SKILLS
+    raw = {"skills": [{"name": "Rake", "levelStats": {models.OWN_AGGRAVATE_STAT: 20}}]}
+    assert models.own_aggravate_line(raw, "Rake") == "20% chance to Aggravate Bleeding on targets you Hit with Attacks"
+    assert models.own_aggravate_line({"skills": [{"name": "Rake", "levelStats": {}}]}, "Rake") is None

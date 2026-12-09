@@ -9237,8 +9237,11 @@ class Assumptions:
         # (Bleeding Concoction: 100, "Aggravating Bleeding on Enemies hit"; PoB other.lua lists it, nothing maps it), read
         # by stat id when its gem text says it Aggravates; it joins aggravate_model as that stat's own wording (its hits
         # only: the model reads the main skill's hits, so the line stays the skill's own)
+        # (COV76) or the main skill is one whose ALTERNATE quality carries the stat (Rake: models.OWN_AGGRAVATE_ALT_SKILLS;
+        # without Advanced Thaumaturgy its levelStats lack it and the line is None)
         agg_own = models.own_aggravate_line(build.call("activeSkills", levelStats=[name]), name) if name and (
-            "Aggravat" in (gem_of(build.ctx, name).get("description") or "")) else None
+            "Aggravat" in (gem_of(build.ctx, name).get("description") or "")
+            or name in models.OWN_AGGRAVATE_ALT_SKILLS) else None
         agg_texts = texts + [agg_own] if agg_own else texts  # (its own name: `texts` is read below)
         agg_supports = set(supports.get(main.group) or ()) & {models.RUPTURE, models.RUSTED_SPIKES} if (
             main is not None and main.group is not None) else set()  # (MECH103: Rupture / Rusted Spikes on the main)

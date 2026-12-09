@@ -28317,6 +28317,11 @@ AGGRAVATE_LINE = "1% more Magnitude of Bleeding you inflict"  # (MECH103: PoB's 
 # "aggravate", no lines) is the model's own and doesn't stop it; a pob_wrong entry that only switches the item line off
 # (no lines) adds nothing, so it doesn't either.
 OWN_AGGRAVATE_STAT = "base_aggravate_bleeding_on_attack_hit_chance_%"
+# (COV76, 9 Dec 2026) the skills whose ALTERNATE quality (Gemling Legionnaire's Advanced Thaumaturgy) carries the stat,
+# read like Bleeding Concoction's own: Rake (RakePlayer, 1% a quality point: 20% at 20). (checked: GrantedEffectQualityStats
+# 26650308, every row's AltStats and Stats for the stat: row 260 RakePlayer's AltStats only; PoB act_dex.lua RakePlayer
+# altQualityStats lists it, mapped to nothing)
+OWN_AGGRAVATE_ALT_SKILLS = ("Rake",)
 
 
 def own_aggravate_line(raw: dict, name: str) -> str | None:

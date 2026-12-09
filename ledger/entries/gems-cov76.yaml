@@ -204,3 +204,53 @@
     Spark's: 2 off a wall (LOW), the rehit cap.
   sources: ["builder/search/models.py (EMPOWERED_SPARKS and empowered_sparks_model)", "ledger/entries/gems-mechc93.yaml (model-read-mechc93-spark-lane)"]
   status: proposed
+
+- id: model-cov76-rake-alt-quality-aggravate
+  title: "Rake, alternate quality (Advanced Thaumaturgy) \"N% chance to Aggravate Bleeding on Hit\": MECH135's own-stat reader into aggravate_model"
+  kind: model
+  model: aggravate
+  stats: ["base_aggravate_bleeding_on_attack_hit_chance_%"]
+  skill: [Rake]
+  confidence: MEDIUM
+  notes: >-
+    RakePlayer's AltStats (GrantedEffectQualityStats 260; 1000 permille: 1% a quality point, 20% at 20; PoB act_dex.lua
+    altQualityStats, mapped to nothing). Rake is the only gem whose alternate quality carries it (checked: every
+    GrantedEffectQualityStats row's AltStats and Stats in 26650308). MECH135's reader (Assumptions.models, its gate on the
+    gem text naming Aggravation) never fired for Rake; COV76 adds models.OWN_AGGRAVATE_ALT_SKILLS to the gate, so a Rake
+    main skill with Advanced Thaumaturgy gets "20% chance to Aggravate Bleeding on targets you Hit with Attacks" at its own
+    hits (aggravate_model, MECH66's reading). Without Advanced Thaumaturgy the levelStats lack the stat: no line. GAP
+    (as MECH135's): Rake as a side skill.
+  sources: ["builder/search/models.py (OWN_AGGRAVATE_ALT_SKILLS, own_aggravate_line)", "builder/search/assumptions.py (MECH135's agg_own)"]
+  status: proposed
+
+- id: model-read-cov76-navira-well-recharge
+  title: "Navira's Well's increased Energy Shield Recharge Rate (djinn_granted_energy_shield_recharge_rate_+%) is COVP1's Navira play row's value"
+  kind: model
+  model: navira
+  play_row: true
+  stats: ["djinn_granted_energy_shield_recharge_rate_+%"]
+  skill: ["Navira's Well"]
+  confidence: LOW
+  notes: >-
+    models.NAVIRA_WELL_RATE = (10, 109) (COVP1): this stat at the djinn's level 1 and 100 (PoB minion.lua 1703
+    ESRechargeForceRestartWaterDjinn, interpolation 1), shown in navira_rows' "with it" row for 6 s of each 12 s cooldown.
+    A press the search doesn't choose (COVP1's ruling: a Command costs the main skill a cast and a button), so 0 in the
+    headline and the value in the play guide (model-covp1-navira-rows). Djinn level taken as the character's (LOW).
+  sources: ["builder/search/models.py (NAVIRA_WELL_RATE, navira_rows)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)"]
+  status: proposed
+
+- id: model-read-cov76-navira-oasis-recoup
+  title: "Navira's Oasis's damage Recouped as Life / Mana (oasis_damage_recouped_as_life_% / _mana_%) are COVP1's Navira play row's values"
+  kind: model
+  model: navira
+  play_row: true
+  stats: ["oasis_damage_recouped_as_life_%", "oasis_damage_recouped_as_mana_%"]
+  skill: ["Navira's Oasis"]
+  confidence: LOW
+  notes: >-
+    models.NAVIRA_OASIS_RECOUP = ((30, 80), (20, 50)) (COVP1): these stats at the djinn's level 1 and 100 (PoB minion.lua
+    1742 ChilledGroundOasisConvertWaterDjinn), shown in navira_rows' "with it" row with the build's own Chilled Ground
+    share (0 without Chilled Ground, said). A press the search doesn't choose (COVP1's ruling), so 0 in the headline and
+    the values in the play guide (model-covp1-navira-rows). Djinn level taken as the character's (LOW).
+  sources: ["builder/search/models.py (NAVIRA_OASIS_RECOUP, navira_rows)", "ledger/entries/passives-covp1.yaml (model-covp1-navira-rows)"]
+  status: proposed
