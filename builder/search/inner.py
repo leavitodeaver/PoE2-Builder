@@ -715,6 +715,7 @@ class Search:
         self.build.judge_settle = self.resolve  # (JUDGE: the tree's keep / revert on the settled score)
         self.gems.resolve = self.resolve
         self.gems.settle = self.settle
+        self.gems.settle_still = self.settle_still  # (SEARCH68: gems.META_SUPPORT_SETTLE)
         self.gems.rest_score = lambda label: self._rest_rescore(label)[0]  # (gems.SUPPORT_REST, OFF by default)
         self.gems.assumptions = self.assumptions
         # (SEARCH47) every flask drunk for its damage is a button (MECHC71's list), not Melting Maelstrom alone

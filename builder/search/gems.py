@@ -425,6 +425,19 @@ DISCOVERY_TRIALS = 3  # supports tried for real per round because they could tur
 # trial score, the tries' keep / revert) read the build at rest (Search._rest_rescore: the finish's rule). OFF by default
 # until gates show it (POE2_SEARCH_SUPPORT_REST=1); its cost (reads, seconds) is in the support census ("rest").
 SUPPORT_REST = os.environ.get("POE2_SEARCH_SUPPORT_REST", "0") == "1"
+# (SEARCH68; MECHD22's find, the manager 9 Dec 00:42) A meta group's support trials read one settle against the build's
+# score as the last step left it (SUPPORT_REST leaves meta groups out). The player-time ledger (Assumptions.main_time_only)
+# reads time lines from the LAST models() pass, so after a commit that brought a new time line (a gear / ascendancy / meta
+# step's, one resolve each) the baseline is a round behind and every one-settle trial meets a stale score: MECHD22's
+# probes POE2T16801-16805 (Boneshatter's Cast on Dodge + catch-up lines) lost every trial and the round dropped its
+# shortlist (the gap 0.011 score). With this switch the build is settled to rest (Search.settle_still) before a meta
+# group's first supports round in each supports step and after each kept move there. "0" = the old reading.
+META_SUPPORT_SETTLE_SWITCH = "POE2_SEARCH_META_SUPPORT_SETTLE"
+
+
+def meta_support_settle_on() -> bool:
+    """(SEARCH68) Read at call time, so a gate arm or a test sets it."""
+    return os.environ.get(META_SUPPORT_SETTLE_SWITCH, "1") != "0"
 
 
 # The item-granted skills a probe found the build's score uses beyond the main skill, Full DPS and chosen press rates
@@ -646,6 +659,7 @@ class Gems:
         # flipped with each Poison II trial, and the choices took 8.8 s of the supports step's 19.5 s (MECH31, POE2T406)
         self.scouting = False
         self.settle = None  # the same without choosing the calculated skill again (choose_active_skill)
+        self.settle_still = None  # (SEARCH68) resolves until nothing moves (Search.settle_still): META_SUPPORT_SETTLE
         self.choice_settles = 1  # (SEARCH49) settles per stat-set / part option: inner.DISTANCE_SETTLES where final
         self._requirements: dict[str, list[dict]] = {}  # gem -> requirements per level (gemRequirements)
         self.relevel_notes: list[dict] = []  # (GEM64, RELEVEL_ALL) each skill gem relevel_added tried: levels, kept, why
@@ -1290,6 +1304,9 @@ class Gems:
             if is_side:
                 if sweep and idle is not None and idle[0] == key and side_unmoved(self.build.score, idle[1]):
                     continue  # its last full sweep found nothing, and neither its gems nor the score have moved since
+            settle_meta = meta and callable(self.settle_still) and meta_support_settle_on()
+            if settle_meta:  # (SEARCH68: the trials' baseline at rest, not a round behind a new time line)
+                self.settle_still()
             for _ in range(SIDE_SUPPORT_ROUNDS if is_side else rounds):
                 if clock.now() > deadline:
                     break
@@ -1302,6 +1319,8 @@ class Gems:
                     continue
                 improved = True
                 sweep = False
+                if settle_meta:  # (SEARCH68: a kept support can bring its own time line: the next trial's baseline at rest)
+                    self.settle_still()
                 # A kept move is where the hard stop goes back to, as the tree's kept passives are: a probe's supports
                 # step the stop cut went back to the step's start, the main group with no support at all (gate 4's
                 # 2b75d, two of five probe lines at 897 DPS, POE2T358)
