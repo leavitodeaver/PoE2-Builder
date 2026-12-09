@@ -433,20 +433,22 @@
             "builder/data/beast_mods.json", "ledger/entries/gems-mechc99.yaml (model-mechc99-beast-shroud-walker)"]
   test_in_game: "Tame a Shade Walker beast that fights in melee on a boss: watch for its blood ground under the boss."
   status: proposed
-- id: model-cov77-beast-revives-minions
-  title: "A tamed beast's Revives Minions (MonsterRevivesMinions1 / MonsterRevivesMinions2 / MonsterAbyssLightlessFaction1): your Reviving minions revive faster while it lives (models.beast_revive, LOW; 'does nothing' a row)"
-  kind: model
-  model: beast_revive
-  match: '^Revives Minions$'
+
+- id: cov77-spectre-detonate-dead-spikes
+  title: "The Vaal Blood Priest spectre's Detonate Dead upheaval_number_of_spikes 4: PoB's one hit a use kept as the labelled reading (one spike on the boss), all four a row"
+  kind: gem_stat
+  match: '^upheaval_number_of_spikes$'
+  replace: []
+  skill: [Detonate Dead]
+  stats: ["upheaval_number_of_spikes"]
   confidence: LOW
   notes: >-
-    The mods carry no stat or granted effect (checked: Mods 26650308; GrantedEffects ids holding "revive" are monster
-    skills only). Players report it does nothing on a companion (GGG forum 3868463, 3757352: UNVERIFIED), so per
-    CLAUDE.md step 5 it is modelled with a labelled assumption and the 0 kept as a row: the beast raises your dead
-    Reviving minions near it, their wait falling from revive_seconds' to BEAST_REVIVE_SECONDS 1 s (a flat number the game
-    decides, no data: LOW, named for the manager) x the beast's alive share. It moves damage only through the build's
-    own minion deaths (minion_deaths / minion_boss_kills, minion_alive_model): no deaths, no change.
-  sources: ["builder/search/models.py (BEAST_REVIVE_MODS, BEAST_REVIVE_SECONDS, beast_revive)",
-            "builder/search/assumptions.py (Assumptions.models: beside lifelong_friend)", "builder/data/beast_mods.json"]
-  test_in_game: "Tame a Reviving Minions beast beside Skeletal Warriors at a boss: do dead skeletons come back sooner than ~8 s?"
+    VaalBloodPriestDetonateDead (spectre.lua: area, is_area_damage, 1.25 s, base_skill_effect_duration 2000,
+    upheaval_number_of_spikes 4): its spikes' layout (a line, a ring, round the corpse?) isn't in the data (no
+    radius or spacing stat: checked, its block). PoB scores one hit a use; the labelled reading here is that one spike
+    reaches a lone boss (LOW, UNVERIFIED), so no number moves; the row is all four on a big boss (x4, an UNDERCOUNT
+    then). Restored (AUDIT67 A67-41: COV79's 10182b6c2 dropped its copy too). Not this template's (FOR MECH-B): the monster skill needs a corpse to detonate, which PoB doesn't ask for.
+    The player's Glacial Cascade carries the same stat, read by model-gem66-read-limits-and-counts.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua (VaalBloodPriestDetonateDead)"]
+  test_in_game: "Spectre a Vaal Blood Priest at a boss with corpses near: how many spikes hit it a cast?"
   status: proposed
