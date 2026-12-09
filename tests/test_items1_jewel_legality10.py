@@ -54,3 +54,18 @@ def test_the_plus_one_line_beside_three_suffixes_is_legal(check, monkeypatch, ru
     base, suffixes, line = _jewel(check)
     found = _counts(check, base, [line["CraftedJewelAdditionalSuffixAllowed"]] + suffixes)
     assert not found, found
+
+
+@pytest.mark.parametrize("rules, illegal", [("1.0", True), ("0.5", False)])
+def test_an_effect_craft_beside_three_suffixes_follows_tree1s_reading(check, monkeypatch, rules, illegal):
+    """(TREE1's PLAIN_CONTEMPT_FRACTURED_10, reading (a)) under 1.0 the "Effect of Suffixes" craft can't stand in the +1's
+    place either: the 4-mod + effect jewel is ILLEGAL; 0.5 keeps it."""
+    from builder.search import legality
+
+    monkeypatch.setenv("POE2_RULES", rules)
+    base, suffixes, _ = _jewel(check)
+    found = _counts(check, base, ["50% increased Effect of Suffixes"] + suffixes)
+    assert (("affix_count", ILLEGAL) in found) is illegal, found
+    monkeypatch.setattr(legality, "plain_contempt_fractured_10", lambda: False)  # (reading (b): the effect craft stays)
+    found = _counts(check, base, ["50% increased Effect of Suffixes"] + suffixes)
+    assert ("affix_count", ILLEGAL) not in found, found

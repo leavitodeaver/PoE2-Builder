@@ -91,14 +91,32 @@ JEWEL_SIDE_MOST = 4
 # (R10 ITEMS1, for TREE1; 1.0.0 lines 1521 / 1551) In 1.0 the "+1 Prefix / Suffix Modifier(s) Allowed" lines (Ancient
 # Potent Liquid Contempt / Ancient Liquid Contempt) are Fractured: "cannot be removed or altered" (KeywordPopups Fracture),
 # so no later craft (Melancholy's radius, the Radius resistances) stands where the +1 stood, and the other side's third
-# slot belongs to the +1 line itself. The "Effect of Prefixes / Suffixes" crafts keep their 0.5 reading (Potent Liquid
-# Contempt, not named by the note; TREE1's cbbf50c8d). 0.5: every crafted jewel line may stand in the +1's place
-JEWEL_SLOT_ROWS_10 = ("CraftedJewelAdditional", "CraftedJewelPrefixEffect", "CraftedJewelSuffixEffect")
+# slot belongs to the +1 line itself. The "Effect of Prefixes / Suffixes" crafts (Potent Liquid Contempt) follow TREE1's
+# reading of line 1521 (jewels.PLAIN_CONTEMPT_FRACTURED_10, the manager's ruling, reading (a), the lower one: the plain
+# craft's +1 line is Fractured too, so the effect line can't take its place either), read from TREE1's constant so the
+# two lanes never judge a jewel differently (True until TREE1's jewel18 lands here). Jewels crafted in 0.5 still exist
+# ("existing items" aren't named by the note): a listing of one reads ILLEGAL here (UNVERIFIED caveat, said in the report).
+# 0.5: every crafted jewel line may stand in the +1's place
+JEWEL_SLOT_ROWS_10 = ("CraftedJewelAdditional",)
+JEWEL_EFFECT_ROWS = ("CraftedJewelPrefixEffect", "CraftedJewelSuffixEffect")
+
+
+def plain_contempt_fractured_10() -> bool:
+    """TREE1's reading of line 1521 (jewels.PLAIN_CONTEMPT_FRACTURED_10; True where that constant isn't here yet)."""
+    from builder.search import jewels
+
+    return bool(getattr(jewels, "PLAIN_CONTEMPT_FRACTURED_10", True))
+
+
+def effect_lifts_10() -> bool:
+    """Whether a jewel's crafted "Effect of" line may stand where the +1 stood (0.5; 1.0 under reading (b))."""
+    return not rules10.on() or not plain_contempt_fractured_10()
 
 
 def holds_slot_10(row) -> bool:
-    """Whether a crafted jewel row may hold the other side's extra slot (JEWEL_SLOT_ROWS_10)."""
-    return not rules10.on() or row.id.startswith(JEWEL_SLOT_ROWS_10)
+    """Whether a crafted jewel row may hold the other side's extra slot (JEWEL_SLOT_ROWS_10, JEWEL_EFFECT_ROWS)."""
+    return (not rules10.on() or row.id.startswith(JEWEL_SLOT_ROWS_10)
+            or (row.id.startswith(JEWEL_EFFECT_ROWS) and effect_lifts_10()))
 PRUNE = True  # (False: every reading tried, as before SEARCHC5; the test compares the two)
 MAX_READINGS = 20000  # how many complete readings one item may try (never reached by a 3 + 3 rare; a safety limit)
 
@@ -171,7 +189,7 @@ class Checker:
         if name.startswith("Magic"):
             return {"Prefix": 1, "Suffix": 1}
         limits = {"Prefix": 2, "Suffix": 2} if kind == "Jewel" else {"Prefix": 3, "Suffix": 3}
-        if kind == "Jewel":
+        if kind == "Jewel" and effect_lifts_10():
             for line in lines:  # (the crafted "Effect of Prefixes" line stands where the +1 stood: 3 of that side)
                 if m := JEWEL_EFFECT.search(line):
                     limits["Prefix" if m.group(1).lower() == "prefix" else "Suffix"] += 1
