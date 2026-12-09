@@ -1134,6 +1134,9 @@ class Run:
         if self.request.main_skill and inv and inv.get("share") is not None and final.get("dps", 0) > 0:
             # (SEARCH71; THE USER 9 Dec: a named main must be involved in the majority of the damage, a requirement)
             checks.append(involvement_mod.check_row(self.request.main_skill, inv))
+        elif self.request.main_skill and final.get("involvement_error"):
+            self.notes.insert(0, f"WARNING: the share of the damage {self.request.main_skill} is involved in couldn't be "
+                                 f"read ({final['involvement_error']}), so the search didn't hold it over half")
         failing = [c for c in checks if c["ok"] is False]
         reasons = [f"{c['label']}: requested {c['requested']}, delivered {c['delivered']}" for c in failing]
         if note := sustain_only_note([c["label"] for c in failing]):

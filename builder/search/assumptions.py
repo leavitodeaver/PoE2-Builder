@@ -20756,9 +20756,19 @@ class Assumptions:
         from builder.search import involvement
 
         build = self.build
-        named = getattr(build.ctx.request, "main_skill", None)
+        named = getattr(getattr(build.ctx, "request", None), "main_skill", None)
         if not named or not involvement.NAMED_MAIN_SHARE:
             return None
+        try:
+            return self._involvement_weights(found, named)
+        except Exception as error:  # noqa: BLE001 (a reading error never breaks a resolve: the floor is then off, said)
+            build.involvement_error = f"{type(error).__name__}: {error}"
+            return None
+
+    def _involvement_weights(self, found: list, named: str) -> dict:
+        from builder.search import involvement
+
+        build = self.build
         group_gems = {g.get("index"): [x.get("name") for x in g.get("gems") or [] if x.get("name")]
                       for g in build.groups()}
         own: dict[str, float] = {}
