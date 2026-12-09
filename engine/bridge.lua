@@ -318,6 +318,69 @@ do
 	end
 end
 
+-- (COV79) Corpse Beetle (Kelari's Malediction's minion) carries immune_to_auras_from_other_entities, which PoB leaves as a
+-- comment, so it applied your auras and allies' buffs to the beetle's Sandblast (an OVERCOUNT). PoB reads the same stat
+-- on the Tactician's Artillery Squad, Raven Conspiracy's Mist Raven and the Azmerian swarm through their HiddenMonster
+-- flag (Data/Minions.lua: each pairs the two rows), which keeps auras, ally buffs, links and warcries off them
+-- (CalcPerform 2168-3236). The beetle gets the same flag (checked: BeetleMinion's modList has the immunity row and no
+-- HiddenMonster; tests/test_cov79_engine.py). So does the Manifested Demon spectre (Spectres.lua), the fifth carrier.
+do
+	for _, monster in ipairs({ data and data.minions and data.minions.BeetleMinion,
+			data and data.spectres and data.spectres["Metadata/Monsters/LeagueDelirium/DeliriumDemonColdIceSpear"] }) do
+		if monster and monster.modList then
+			local hidden = false
+			for _, mod in ipairs(monster.modList) do
+				hidden = hidden or mod.name == "HiddenMonster"
+			end
+			if not hidden then
+				table.insert(monster.modList, { name = "HiddenMonster", type = "FLAG", value = 1, flags = 0, keywordFlags = 0 })
+			end
+		end
+	end
+end
+
+-- (COV79) Innate monster mods PoB leaves as comments on spectre / companion monsters (coverage.INNATE_RULINGS), put
+-- into the monster's modList as the mods PoB parses for the player's own line, so PoB scores them on the minion:
+--   TamedMonsterDamageAsRandomElement1 / 2 [non_skill_base_all_damage_%_to_gain_as_random_element 25 / 50] ->
+--     DamageGainAsRandom BASE (ModCache "Gain N% of Damage as Extra Damage of a random Element");
+--   TamedMonsterElementalAilmentMagnitude [elemental_ailment_magnitude_+% 200] -> AilmentMagnitude INC under the
+--     Ignite keyword (CalcOffence 5206-5213 builds the ignite config with KeywordFlag.Ignite; 5353 reads it), and
+--     EnemyShockMagnitude / EnemyChillMagnitude INC (CalcOffence 5687 / 5731), the Elemental ailments PoB sizes;
+--   MonsterConvertToLightningDamage2 [non_skill_base_physical_damage_%_to_convert_to_lightning 50] ->
+--     PhysicalDamageConvertToLightning BASE (ModCache "50% of Physical Damage Converted to Lightning Damage").
+-- Values and monsters from Data/Spectres.lua's comments (checked: coverage.innate_monster_rows). Each added once.
+do
+	local IGNITE = KeywordFlag and KeywordFlag.Ignite or 0x00800000
+	local function m(name, kind, value, keywordFlags)
+		return { name = name, type = kind, value = value, flags = 0, keywordFlags = keywordFlags or 0, source = "Innate (COV79)" }
+	end
+	local function ailments(v)
+		return { m("AilmentMagnitude", "INC", v, IGNITE), m("EnemyShockMagnitude", "INC", v), m("EnemyChillMagnitude", "INC", v) }
+	end
+	local INNATE = {
+		["Metadata/Monsters/ChimeraWetlandsBoss/ChimeraWetlandsBossMinion1"] = { m("DamageGainAsRandom", "BASE", 25), ailments(200) },
+		["Metadata/Monsters/ChimeraWetlandsBoss/ChimeraWetlandsBossMinion2"] = { m("DamageGainAsRandom", "BASE", 25), ailments(200) },
+		["Metadata/Monsters/Ultimatum/ChimeraUltimatumBossMinion1"] = { m("DamageGainAsRandom", "BASE", 50) },
+		["Metadata/Monsters/Ultimatum/ChimeraUltimatumBossMinion2"] = { m("DamageGainAsRandom", "BASE", 50) },
+		["Metadata/Monsters/TwilightOrder/TwilightOrderExcavators/Cleaver/ExcavatorCleaver"] = {
+			m("PhysicalDamageConvertToLightning", "BASE", 50) },
+	}
+	for id, mods in pairs(INNATE) do
+		local monster = data and data.spectres and data.spectres[id]
+		if monster and monster.modList then
+			local done = false
+			for _, mod in ipairs(monster.modList) do
+				done = done or mod.source == "Innate (COV79)"
+			end
+			for _, entry in ipairs(done and { } or mods) do
+				for _, mod in ipairs(entry.name and { entry } or entry) do
+					table.insert(monster.modList, mod)
+				end
+			end
+		end
+	end
+end
+
 -- Untether, the skill The Master's Reach grants (COV34; H5-3 part 1): PoB has no skill for it (only the trade site's
 -- "Grants Skill: Level # Untether"), so the line parsed to nothing and the gloves granted no skill. It is added here as
 -- AbyssalLivingBomb, from the game's own rows (build 26476662): ActiveSkills 826 abyssal_living_bomb ("Untether"; types

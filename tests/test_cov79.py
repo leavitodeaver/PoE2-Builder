@@ -71,7 +71,8 @@ def test_innate_monster_rows_are_all_ruled():
 def test_innate_rulings_keep_damage_open_and_maim_modelled():
     from builder.ledger.coverage import INNATE_RULINGS
     assert INNATE_RULINGS["maim_on_hit_%"][:3] == ("model", "defence", "model-beast10-minion-maim")
-    for stat in ("monster_gets_item_stats", "elemental_ailment_magnitude_+%", "impale_magnitude_+%"):
+    assert INNATE_RULINGS["monster_gets_item_stats"][0] == "pob"
+    for stat in ("impale_magnitude_+%", "corrupted_blood_on_hit_duration"):
         assert INNATE_RULINGS[stat][0] == "none" and INNATE_RULINGS[stat][1] == "damage"
     for status, kind, _, why in INNATE_RULINGS.values():
         assert (status == "flavour") == (kind == "flavour")

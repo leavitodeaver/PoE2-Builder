@@ -1456,26 +1456,35 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
     "maim_on_hit_%": ("model", "defence", "model-beast10-minion-maim",
                       "read by models.minion_maim_data (BEAST10: a minion's innate Maim on the boss)"),
     # --- changes a boss fight: open at its mechanic's weight (to model)
-    "non_skill_base_all_damage_%_to_gain_as_random_element": ("none", "damage", None,
-        "the minion gains 25 / 50% of its damage as a random Element (Chimera boss minions)" + _OPEN),
-    "non_skill_base_physical_damage_%_to_convert_to_lightning": ("none", "damage", None,
-        "half the minion's Physical damage converted to Lightning (Twilight Order Excavator Cleaver)" + _OPEN),
-    "elemental_ailment_magnitude_+%": ("none", "damage", None,
-        "+200% magnitude of the minion's Elemental ailments on the boss (Chimera boss minions)" + _OPEN),
+    "non_skill_base_all_damage_%_to_gain_as_random_element": ("pob", "damage", None,
+        "the minion gains 25 / 50% of its damage as a random Element (Chimera boss minions): engine/bridge.lua's COV79 innate block puts it in the monster's modList as "
+        "DamageGainAsRandom BASE, which PoB scores (checked: real PoB tests/test_cov79_engine.py)"),
+    "non_skill_base_physical_damage_%_to_convert_to_lightning": ("pob", "damage", None,
+        "half the minion's Physical damage converted to Lightning (Excavator Cleaver): engine/bridge.lua's COV79 innate block puts it in the monster's modList as "
+        "PhysicalDamageConvertToLightning BASE 50 (checked: real PoB tests/test_cov79_engine.py)"),
+    "elemental_ailment_magnitude_+%": ("pob", "damage", None,
+        "+200% magnitude of the minion's Elemental ailments (Chimera Wetlands minions): engine/bridge.lua's COV79 innate block puts it in the monster's modList as "
+        "AilmentMagnitude INC under the Ignite keyword plus EnemyShockMagnitude / EnemyChillMagnitude INC, the "
+        "ailments PoB sizes by magnitude (CalcOffence 5353 / nonDamagingAilmentsConfig); whether magnitude also raises "
+        "Freeze / Electrocute buildup UNVERIFIED, not added (checked: real PoB tests/test_cov79_engine.py)"),
     "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": ("none", "damage", None,
         "the minion's hits inflict Corrupted Blood on the boss (Mutant Bird boss minions)" + _OPEN),
     "corrupted_blood_on_hit_duration": ("none", "damage", None, "Corrupted Blood's duration (as above)" + _OPEN),
     "corrupted_blood_on_hit_num_stacks": ("none", "damage", None, "Corrupted Blood's stacks a hit (as above)" + _OPEN),
     "impale_magnitude_+%": ("none", "damage", None,
-        "+50% magnitude of the minion's Impale (Shakari's minions; PoB translates only their ImpaleChance)" + _OPEN),
+        "+50% magnitude of the minion's Impale (Shakari's minions; PoB translates only their ImpaleChance): a minion's "
+        "Impale counts for nothing yet (PoB computes no Impale damage: MECH75's probe; models.impale_model reads the "
+        "main skill only), so this waits on a minion Impale model" + _OPEN),
     "cannot_consume_impale": ("none", "damage", None,
         "the minion's hits leave Impales for other hits to consume (Shakari's minions); its sign for your damage "
         "UNVERIFIED" + _OPEN),
-    "monster_gets_item_stats": ("none", "damage", None,
-        "Manifest Weapon's companion fights with a copy of your main-hand weapon; PoB gives it none (checked: "
-        "ManifestWeaponPlayer has no minionUses, the hook CalcActiveSkill 1021-1032 copies a weapon through)" + _OPEN),
+    "monster_gets_item_stats": ("pob", "damage", None,
+        "Manifest Weapon's companion fights with a copy of your main hand: PoB's ManifestWeaponPlayer carries "
+        "minionHasItemSet / minionUses Weapon 1, so the minion takes the first item set's main hand and its mods "
+        "(checked: CalcActiveSkill 990-1031, CalcPerform 1122-1137; real PoB tests/test_cov79_engine.py)"),
     "minion_does_not_equip_quiver": ("flavour", "flavour", None,
-        "Manifest Weapon takes no quiver: matches PoB, which gives it no item at all (see monster_gets_item_stats)"),
+        "Manifest Weapon takes no quiver: matches PoB, whose minionUses names Weapon 1 only (checked: Skills/other.lua "
+        "ManifestWeaponPlayer)"),
     "set_action_attack_or_cast_time_uses_animation_length": ("none", "speed", None,
         "the minion's use time is its animation's length, not the skill's base time (30 minions: Ancestral Spirits, "
         "the Bear, the Wolves, ...); whether PoB's minion skill times match: UNVERIFIED" + _OPEN),
@@ -1487,9 +1496,11 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
     "set_cannot_die": ("none", "defence", None,
         "the minion cannot die (the Djinns, the Manifested Demon): its uptime; whether the minion kill model treats "
         "them as immortal UNVERIFIED" + _OPEN),
-    "immune_to_auras_from_other_entities": ("none", "damage", None,
-        "the minion takes none of your auras (Azmerian swarm, Beetle, Mist Raven, Tactician): an OVERCOUNT where PoB "
-        "applies them; models.py reads it only for the Bodach (AbstractDaemon)" + _OPEN),
+    "immune_to_auras_from_other_entities": ("pob", "damage", None,
+        "the minion takes none of your auras: PoB reads it through the HiddenMonster flag Minions.lua pairs with it on "
+        "the Tactician's, Mist Raven and Azmerian minions; engine/bridge.lua adds the flag to the Corpse Beetle, which "
+        "lacked it (an OVERCOUNT before), and to the Manifested Demon spectre (checked: real PoB "
+        "tests/test_cov79_engine.py)"),
     "set_use_boss_incremental_stats": ("none", "defence", None,
         "boss-minion life / damage scaling: whether it carries into a spectre UNVERIFIED" + _OPEN),
     "i_am_boss_of_tier": ("none", "defence", None, "as set_use_boss_incremental_stats" + _OPEN),
