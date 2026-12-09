@@ -1116,12 +1116,23 @@ def gem_stat_pattern_entry(stat: str, skill: str | None = None):
 GONE_GEM_REASONS = ("removed in", "drop-disabled", "can't be engraved")
 
 
+# (COV75, R10; GEM77's note 8 Dec 20:21) Under the 1.0 rules the gems 1.0 takes away: GEM77's context.GONE_GEMS_10 (51
+# names, its reasons "can no longer be obtained in 1.0 ..." / "deleted at login in 1.0 ..."). Read only if the search has it
+# (GEM77's branch until the train merges it): before that the 0.5 list alone, as before.
+GONE_GEM_REASONS_10 = ("can no longer be obtained", "deleted at login")
+
+
 def gone_gems() -> dict[str, str]:
     """(COV67) The gems no league character can get, with the search's reason: context.GONE_GEMS's rows whose reason is
-    one of GONE_GEM_REASONS."""
-    from builder.search.context import GONE_GEMS
+    one of GONE_GEM_REASONS; (COV75) under rules10, also GONE_GEMS_10's rows (GONE_GEM_REASONS_10)."""
+    from builder import rules10
+    from builder.search import context
 
-    return {**{name: why for name, why in GONE_GEMS.items() if why.startswith(GONE_GEM_REASONS)}, **LEGACY_GONE_GEMS}
+    out = {**{name: why for name, why in context.GONE_GEMS.items() if why.startswith(GONE_GEM_REASONS)}, **LEGACY_GONE_GEMS}
+    if rules10.on():
+        out.update({name: why for name, why in (getattr(context, "GONE_GEMS_10", None) or {}).items()
+                    if why.startswith(GONE_GEM_REASONS_10)})
+    return out
 
 
 # (COV68) Gems PoB marks legacy (left out of its gem list, so out of context.GONE_GEMS: the search never offers them), whose
@@ -1291,6 +1302,18 @@ def _researched_unique_leftovers() -> dict[str, str]:
 
 for _mod, _why in _researched_unique_leftovers().items():
     NOT_OBTAINABLE.setdefault(_mod, _why)
+
+# (COV75, R10; NEWS1's note 8 Dec 19:45) Mods on NOT_OBTAINABLE only because their unique is a 1.0 one ("poe2db Deferred"):
+# a 1.0 character can get them, so under the 1.0 rules they come off (Blueflame Bracers' rework, 1.0.0 line 222; The Watcher
+# in the Dark, a new 1.0 unique, line 184). POE2_RULES=0.5 keeps them on.
+OBTAINABLE_10 = frozenset({"ColdDamageIgnitesUnique__1", "UniqueMinionsExplodeAsPercentPhysicalOnDeath1"})
+
+
+def not_obtainable() -> dict[str, str]:
+    """NOT_OBTAINABLE under the rules in force (rules10: OBTAINABLE_10 left out)."""
+    from builder import rules10
+
+    return {k: v for k, v in NOT_OBTAINABLE.items() if k not in OBTAINABLE_10} if rules10.on() else NOT_OBTAINABLE
 
 def legacy_variant_templates(data_dir: Path) -> dict[tuple[str, str], list[str]]:
     """(unique, line template) -> the old variants it is on, for lines every copy of which (on that unique) is tagged
@@ -1855,11 +1878,12 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
             record["no_known_carrier"] = True
             record["reason"] = (record["reason"] + "; " if record["reason"] else "") + why
     # Item mods no league character can get (COV40), each settled by research, by mod id (NOT_OBTAINABLE)
+    unobtainable = not_obtainable()  # (COV75: under the rules in force)
     for record in records:
         # (COV48) a "model" row too: a resolver reading a line no character can carry isn't work either (R36-8b's Frenzy
         # line, which the condition resolver reads as a Frenzy source)
         if (record["status"] in ("none", "model") and record["source"].startswith(("Item ", "Exclusive "))
-                and (why := NOT_OBTAINABLE.get(record["source"].split()[1]))):
+                and (why := unobtainable.get(record["source"].split()[1]))):
             record["status"] = "unreachable"
             record["reason"] = f"not league-obtainable: {why}; was: " + record["reason"]
     # Gem stats of gems no league character can get (COV67; the manager 3 Dec 18:53 from RESEARCH88 R88-5: Reverberate
