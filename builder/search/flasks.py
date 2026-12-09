@@ -938,7 +938,9 @@ LETHAL_DRAW = re.compile(r"bow attacks consume (\d+(?:\.\d+)?)% of your maximum 
 
 def _texts(build) -> list[str]:
     cached = getattr(build, "_build_texts", None)  # (state.Build's per-commit cache)
-    return cached() if callable(cached) else [line["text"] for line in build.call("sourceLines")["lines"]]
+    # (MECHC103: .get, so a stand-in build without sourceLines reads no lines, as before ea7ac3664's Briskwrap call;
+    # MECHCB1's routed test_models failure)
+    return cached() if callable(cached) else [line["text"] for line in (build.call("sourceLines") or {}).get("lines") or []]
 
 
 def drink_charges(info: dict, gain: Charges, pool: str | None) -> float:
