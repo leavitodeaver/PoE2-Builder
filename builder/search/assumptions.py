@@ -138,10 +138,10 @@ def living_bomb_rate(stats: dict, cast_time: float) -> tuple[float, str]:
 # DPS). In the game the one seed (living_bomb_base_number_of_bombs_allowed 1) explodes once the boss is dealt 200% of
 # its Ailment Threshold: cast, then wait for the build's OTHER damage (its other skills, Full DPS less Living Bomb's own
 # hits, the damage computed outside PoB, and Living Bomb's own damage over time from the last explosion, e.g. its
-# Ignite: whether damage over time counts toward "dealt damage" is UNVERIFIED, counted; MECHD27 looked: the stat
-# living_bomb_damage_threshold_%_of_ailment_threshold and 0.3.0's "explodes upon dealing sufficient damage to the enemy"
-# name no damage kind; no KeywordPopup or later patch line does; asked RESEARCH102, a possible OVERCOUNT for a DoT
-# build) to reach it within the seed's
+# Ignite: damage over time counts toward "dealt damage", RESEARCH102 R102-11, MEDIUM: every translation says plain
+# "damage" ("Explodes after enemy is dealt damage equal to 200% of its Ailment Threshold") where the game writes "Hit"
+# when only Hits count; row: Hits only; 1.0 line 942 makes its 1-seed Limit per enemy, which on a lone boss is
+# the same one seed) to reach it within the seed's
 # 15 s (a seed that runs out doesn't explode, as living_bomb_rate; MECHC26, Q-C1). One explosion per 1/Speed + wait
 # seconds, so PoB's casts per second are cut by 1 / (1 + Speed x wait), as a "less Attack and Cast Speed" line on it (the
 # explosion's damage, and so its Ignite's, stays whole). Alone, with no other damage, or with too little, it never

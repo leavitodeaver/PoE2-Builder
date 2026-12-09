@@ -12597,10 +12597,9 @@ def gem_stat_side_groups(skills: list[Skill], main: Skill | None, any_attack: bo
 # mitigation of the added damage is `phys_taken` (the main hit's own Physical post- / pre-mitigation). The note says "5% of
 # the Physical damage dealt", the keyword "Pre-mitigation Physical Hit damage": the keyword (game files) is read, both
 # written. Counted on the main skill's Attack hits only (other Attack skills' hits: not counted, an undercount,
-# labelled). "Unscaleable": no crit multiplier on it (UNVERIFIED, the lower reading; MECHD27 looked: no KeywordPopup
-# defines unscaleable; the patch archive uses it for values no modifier changes (0.2.0 Northpaw's crit chance, 1.0 line
-# 957 Hammerfall's duration, 1.0 line 564's Impale explosion) and never says whether a Critical Hit's bonus multiplies
-# it; asked RESEARCH102; an UNDERCOUNT on a critting build if it does). LOW. Skill Effect Duration on the 5 s: not read (as MECH69).
+# labelled). "Unscaleable": no crit multiplier on it (RESEARCH102 R102-9, HIGH at 1.0: the 1.0 patch notes line 1674,
+# "Fixed a bug where Critical Damage Bonus scaled "unscalable" damage"; under 0.5's rules the bug applied the crit bonus:
+# an UNDERCOUNT there for a critting build, not modelled, named). LOW. Skill Effect Duration on the 5 s: not read (as MECH69).
 RIVEN_SKILL = "High Velocity Rounds"
 RIVEN_STAT = "exploit_debuff_attack_damage_to_convert_to_magnitude_%"
 RIVEN_PERCENT = 5.0  # (its HighVelocityRoundsArmourBroken statset; the keyword's 5%)
@@ -12889,7 +12888,7 @@ def frozen_spite_model(near_kills: float, add_life: float, frozen: float | None,
 # conditions.DAZE_SECONDS, so the boss is un-Dazed for max(0, window - DAZE_SECONDS) of each window and the Dazed share
 # is overstated by s x that / window (an OVERCOUNT of the "against Dazed" lines and the 50% Stun Buildup share by that
 # much, labelled; the Daze's own duration modifiers aren't read here, the 8 s base).
-# "Unscaleable": no crit multiplier on it (UNVERIFIED, as Riven Armour's: the same open question). Not wired: no number moves.
+# "Unscaleable": no crit multiplier on it (R102-9, HIGH at 1.0: 1.0 line 1674; 0.5 crit it by a bug). Not wired: no number moves.
 STANCE_SKILL = "Vaulting Impact"
 STANCE_PERCENT = 10.0  # (VaultingImpactDazedPlayer; KeywordPopups BrokenStance)
 STANCE_PERCENT_10 = 20.0  # (R10 MECH146, 1.0.0 line 1036, UNDER: "Broken Stance now stores 20% of the hit's physical damage")
@@ -22897,7 +22896,8 @@ def barrage_model(speed: float, repeats: float, less: float, cooldown_pct: float
 # dealing sufficient damage ... No longer explodes at the end of its duration", taken to hold for its Abyssal sibling,
 # MEDIUM): a seed explodes once the boss has been dealt `need` (100% of PoB's EnemyAilmentThreshold) after it was
 # planted, and not at all if its duration runs out first. Up to `seeds` at once on the one boss (UNVERIFIED: no source
-# says whether several seeds can sit on one enemy; the skill's text "Limit {0} active Seeds", abyssal_living_bomb /
+# says whether several seeds can sit on one enemy; the 1.0 patch notes line 942, "Living Bomb: The Limit of 1 Active
+# Seed is now per Enemy (previously global)", names Living Bomb's limit only, not Untether's 5; the skill's text "Limit {0} active Seeds", abyssal_living_bomb /
 # living_bomb_player stat descriptions, is a total, not per enemy; MECHD28: the callers, Assumptions.untether_cap and
 # its side twin, pass seeds=1 as the headline, RESEARCH26's lower case, and the 5-seed reading as a row). Damage dealt = the build's other
 # damage `feed` plus the earlier seeds' explosions (`hit` each; MEDIUM: an explosion is damage dealt to the boss), so
@@ -42002,7 +42002,8 @@ def frostflame_model(speed: float, share: float, how: str) -> tuple[list[dict], 
         "label": "Frostflame Nova: Volatile Ice hits while the boss is Ignited*", "value": f"{hits:.2f} hits/s",
         "basis": f"the ice 'Hits enemies every 0.5 seconds until affected Ignite expires' (game files) and latches only "
                  f"onto Ignited enemies: 2 hits/s x the boss Ignited {share:.0%} of the fight ({how}); PoB counts one "
-                 f"hit per cast ({speed:.2f}/s), so x{more:.3f}. One ice at a time (UNVERIFIED); the refreshed Ignite's "
+                 f"hit per cast ({speed:.2f}/s), so x{more:.3f}. One ice at a time (RESEARCH102 R102-7, MEDIUM: the ice "
+                 "rides the enemy's one active Ignite; row: two ices, an OVERCOUNT); the refreshed Ignite's "
                  "longer uptime and the Ignites it blocks aren't counted",
         "play": "Keep the boss Ignited with another skill; the ice hits only while that Ignite lasts (without an Ignite "
                 "source it deals nothing).",
@@ -42013,7 +42014,8 @@ def frostflame_model(speed: float, share: float, how: str) -> tuple[list[dict], 
 # Frostflame Nova beside the main skill (MECHB14): the same ice, for every group that uses it. PoB adds a Full DPS
 # Frostflame group's Volatile Ice at one hit per cast too (its Wave set deals no damage: base_deal_no_damage), so a
 # pressed or Full DPS Frostflame was counted whether or not the boss was Ignited (an OVERCOUNT). One ice at a time over
-# all of them (UNVERIFIED, as above). A cast's ice lasts until the Ignite it refreshed expires, so each cast gives at
+# all of them (RESEARCH102 R102-7, MEDIUM: the skill ties the ice to the enemy's one active Ignite, and a recast
+# refreshes that Ignite; same-type Debuffs don't stack unless stated). A cast's ice lasts until the Ignite it refreshed expires, so each cast gives at
 # most 2 hits/s x the Ignite's duration (the longest of the igniting groups' PoB IgniteDuration, refreshed in full: an
 # upper bound): a rarely pressed Frostflame is held by its casts as well as by the Ignite share. The skill-tagged "more"
 # reaches every Frostflame group, so it is the total over what PoB counts for all of them (each group's rate x its press
@@ -42041,7 +42043,7 @@ def frostflame_plan(uses: list[tuple[float, float]], share: float, how: str,
         "basis": f"the ice 'Hits enemies every 0.5 seconds until affected Ignite expires' (game files) and latches only "
                  f"onto Ignited enemies: 2 hits/s x the boss Ignited {share:.0%} of the fight ({how}){cap}; PoB counts "
                  f"one hit per cast ({counted:.2f}/s over {len(uses)} group{'s' if len(uses) > 1 else ''}), so "
-                 f"x{more:.3f}. One ice at a time (UNVERIFIED); the refreshed Ignite's longer uptime and the Ignites it "
+                 f"x{more:.3f}. One ice at a time (R102-7, MEDIUM); the refreshed Ignite's longer uptime and the Ignites it "
                  "blocks aren't counted",
         "play": "Keep the boss Ignited with another skill and cast Frostflame Nova while it burns; the ice hits only "
                 "while that Ignite lasts (without an Ignite source it deals nothing).",
