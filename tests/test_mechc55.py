@@ -63,10 +63,12 @@ def test_archon_of_undeath_from_offerings_cast_as_the_skeletons_allow():
     assert notes[0]["value"] == 0
 
 
-def test_archon_of_undeath_speeds_the_commands_and_reads_its_gains_without_that():
+def test_archon_of_undeath_speeds_the_commands_and_reads_its_gains_without_that(monkeypatch):
     """The Commands' 200% more Cooldown Recovery at the Archon's average (1 + 2 up) on the Command-bearing minion skill
     (a PoB CooldownRecovery MORE, so every Command reader follows); the gains read the Commands at their base rate
-    (`command_prior`, the factor PoB already carries, taken back out)."""
+    (`command_prior`, the factor PoB already carries, taken back out). The 0.5 rules (MECHB118: 1.0's in
+    test_mechb118)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     mods, notes = models.archon_of_undeath_model([reaver()], [NOTABLE])
     up = 10 / (10 + 20 + 1 / (0.15 / 4))
     speed = next(m for m in mods if m.get("name") == "CooldownRecovery")

@@ -1,0 +1,71 @@
+"""MECHB118's R10 models (MECH-B1: minions, companions, spectres, Ancestors, totems): the 1.0 rules (rules10.on())."""
+import pytest
+
+from builder.search import models
+
+NOTABLE = "15% chance to gain Archon of Undeath when you use a Command skill"
+
+
+def _up(rate: float) -> float:
+    return 10 / (10 + 20 + 1 / rate)
+
+
+def test_archon_of_undeath_1_0_more_damage_reaches_undead_minions_only(monkeypatch):
+    """1.0.0 line 571 / 873: 25% more Undead Minion Damage; a Skeletal Reaver is Undead, a tamed beast is not."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    reaver = models.Skill(name="Skeletal Reaver", group=1, summon={"limit": 2, "persistent": True})
+    beast = models.Skill(name="Tamed Companion", group=2, summon={"limit": 1, "persistent": True})
+    mods, notes = models.archon_of_undeath_model([reaver, beast], [NOTABLE])
+    up = _up(0.15 / 4)
+    dealt = [m for m in mods if m.get("line") == "Minions deal 1% more Damage"]
+    assert [(m["skill"], m["group"]) for m in dealt] == [("Skeletal Reaver", 1)]
+    assert dealt[0]["scale"] == pytest.approx(25 * up, rel=1e-3)
+    assert "Tamed Companion (not Undead)" in notes[0]["basis"]
+
+
+def test_archon_of_undeath_1_0_a_soul_crystal_group_is_undead(monkeypatch):
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    reaver = models.Skill(name="Skeletal Reaver", group=1, summon={"limit": 2, "persistent": True})
+    soul = models.Skill(name="Tamed Companion", group=3, summon={"limit": 1, "persistent": True})
+    beast = models.Skill(name="Tamed Companion", group=2, summon={"limit": 1, "persistent": True})
+    mods, _ = models.archon_of_undeath_model([reaver, beast, soul], [NOTABLE], soul_groups=[3])
+    assert sorted((m["skill"], m["group"]) for m in mods if m.get("line")) == [("Skeletal Reaver", 1),
+                                                                                ("Tamed Companion", 3)]
+
+
+def test_archon_of_undeath_1_0_no_undead_minion_no_damage(monkeypatch):
+    """A Command source but only living minions (the Azmerian Wolf): no damage and no Command speed-up in 1.0."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    wolf = models.Skill(name="Azmerian Wolf", group=1, summon={"limit": 1, "persistent": True})
+    mods, notes = models.archon_of_undeath_model([wolf], [NOTABLE])
+    assert mods == [] and notes[0]["value"] == 0 and "no Undead minions" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (0.5: every minion, and its Command 200% more)
+    mods, notes = models.archon_of_undeath_model([wolf], [NOTABLE])
+    assert {m.get("type") for m in mods if m.get("name") == "CooldownRecovery"} == {"MORE"} and notes[0]["value"] > 0
+
+
+def test_archon_of_undeath_1_0_commands_100_increased_on_undead_and_taken_back_off(monkeypatch):
+    """100% increased Cooldown Recovery at the Archon's average (100 x up, an INC) on the Undead commander; the gains
+    read the Commands with that increase taken back off (c - a)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    reaver = models.Skill(name="Skeletal Reaver", group=1, summon={"limit": 2, "persistent": True})
+    mods, notes = models.archon_of_undeath_model([reaver], [NOTABLE])
+    up = _up(0.15 / 4)
+    speed = next(m for m in mods if m.get("name") == "CooldownRecovery")
+    assert speed["type"] == "INC" and speed["skill"] == "Skeletal Reaver"
+    assert speed["value"] == pytest.approx(100 * up, rel=1e-3)
+    assert notes[0][models.UNDEATH_COMMAND_STAT] == pytest.approx(1 + up, rel=1e-3)
+    sped = models.Skill(name="Skeletal Reaver", group=1, summon=reaver.summon, cooldown_recovery=1 + up)
+    _, again = models.archon_of_undeath_model([sped], [NOTABLE], command_prior=1 + up)
+    assert again[0]["value"] == notes[0]["value"]
+
+
+def test_undead_minion_names_follow_the_1_0_list():
+    undead = ["Raise Zombie", "Skeletal Arsonist", "Skeletal Brute", "Skeletal Cleric", "Skeletal Frost Mage",
+              "Skeletal Reaver", "Skeletal Sniper", "Skeletal Storm Mage", "Skeletal Warrior", "Summon Spectre",
+              "Unearth", "Summon Skeleton Warrior"]
+    for name in undead:
+        assert models.undead_minion(models.Skill(name=name, summon={"limit": 1}))
+    for name in ["Azmerian Wolf", "Tamed Companion", "Summon Infernal Hound", "Mist Raven"]:
+        assert not models.undead_minion(models.Skill(name=name, summon={"limit": 1}))
+    assert not models.undead_minion(models.Skill(name="Skeletal Warrior"))  # (not a minion skill)

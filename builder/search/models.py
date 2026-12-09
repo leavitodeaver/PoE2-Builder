@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 
 from builder import wording10
 from builder import rules10
+from builder import rules10
 from builder.ledger import model_entry
 from builder.search import boss_hits, bosses
 
@@ -673,6 +674,29 @@ UNDEATH_COMMAND_STAT = "_undeath_command"  # (the note's key: the Command recove
 # minion_alive_count's Temporary-minion row), so there is no limit for the Archon to raise.
 UNDEATH_LIMIT_STAT = "_undeath_limit"
 UNDEATH_LIMIT_MORE = 100.0
+# (MECHB118, R10: 1.0.0 line 571; an OVERCOUNT) "The Archon of Undeath buff now grants 25% more Undead Minion Damage
+# (previously Minion Damage), 100% increased Cooldown recovery for Undead Minion Command Skills (previously 200% more
+# Cooldown Recovery Rate for Command Skills), and Temporary Minion Skills have 100% more Limit of Minions summoned
+# (unchanged)". Undead minions (1.0.0 line 873, "a new Undead type to Minion Skills that are in the Undead monster
+# category. They are currently as follows: Raise Zombie, Soul Crystal, Summon Skeleton Arsonist / Brute / Cleric / Frost
+# Mage / Reaver / Sniper / Storm Mage / Warrior, Summon Spectre, and Unearth"): UNDEAD_MINION_SKILLS by name (the gems
+# are "Skeletal X" in the data, the note writes "Summon Skeleton X": both matched) and a Soul Crystal group (the tool's
+# Tamed Companion under SOUL_CRYSTAL_LABEL, which shares its name with a living tamed beast, so it goes by group).
+# Not Undead: tamed beasts, the Azmerian Wolf, the Mist Raven, the Infernal Hound, Spirit Vessel's bear (none of them
+# in line 873's list: the note's own word "currently as follows"; checked: 1.0.0.md every "Undead" line (354, 525,
+# 571, 758, 873, 1288); second source: poe2db's 1.0 Undead type not yet exported (UNVERIFIED for any skill line 873
+# leaves out, e.g. a unique's own skeleton skill: matched by its "Skeletal" / "Skeleton" name, LOW)).
+UNDEAD_MINION_SKILLS = ("Raise Zombie", "Soul Crystal", "Skeletal ", "Skeleton ", "Spectre", "Unearth")
+ARCHON_UNDEATH_COMMAND_INC = 100.0  # (1.0.0 line 571: 100% increased Cooldown recovery, Undead Minion Commands only)
+
+
+def undead_minion(skill: Skill, soul_groups: Iterable[int] = ()) -> bool:
+    """(MECHB118, 1.0.0 line 873) A minion skill of the 1.0 Undead type: UNDEAD_MINION_SKILLS by name, or a Soul
+    Crystal group (`soul_groups`, soul_crystal_groups' indexes)."""
+    if not skill.summon:
+        return False
+    return (skill.group is not None and skill.group in set(soul_groups)) or \
+        any(n in skill.name for n in UNDEAD_MINION_SKILLS)
 UNDEATH_ON_COMMAND = re.compile(r"^(\d+(?:\.\d+)?)% chance to gain Archon of Undeath when you use a Command skill$", re.I)
 UNDEATH_ON_OFFERING = re.compile(r"^(\d+(?:\.\d+)?)% (?:chance )?to gain Archon of Undeath when you create an Offering"
                                  r"(?: Minion)?$", re.I)  # (poe2db's belt text ends "Offering Minion"; PoB's "Offering")
@@ -689,11 +713,18 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
                             no_recovery: bool = False, expiry: float = 1.0,
                             others: tuple[float, str] = (0.0, ""),
                             command_prior: float = 1.0,
-                            command_extra: dict[str, float] | None = None) -> tuple[list[dict], list[dict]]:
+                            command_extra: dict[str, float] | None = None,
+                            soul_groups: Iterable[int] = ()) -> tuple[list[dict], list[dict]]:
     """(MECHC55) (mods, notes) for Archon of Undeath (see above). `command_extra` (MECHB114): command_uses' `extra`. `x`: ArchonDuration / ArchonRecovery totals (%);
     `effect`: ArchonEffect (%); `others`: (gains a second of the other Archon kinds the build has, how);
     `command_prior`: the Command Cooldown Recovery factor this model's last mods gave PoB (UNDEATH_COMMAND_STAT's note),
-    taken back out of the Commands' rate for the gains. The note carries UNDEATH_COMMAND_STAT: the factor of these mods."""
+    taken back out of the Commands' rate for the gains. The note carries UNDEATH_COMMAND_STAT: the factor of these mods.
+    Under the 1.0 rules (rules10.on(); MECHB118, 1.0.0 line 571) the damage reaches the Undead minions only
+    (undead_minion; `soul_groups`: the Soul Crystal groups) and the Commands of Undead minions get 100% INCREASED
+    Cooldown Recovery: UNDEATH_COMMAND_STAT is then 1 + that increase (a fraction) averaged, taken back off their
+    recovery (c - a: PoB's c = 1 + increases x more; the more taken as 1, LOW)."""
+    new = rules10.on()
+    souls = set(soul_groups)
     texts = [t.strip() for t in texts]
     on_command = min(100.0, sum(float(m.group(1)) for t in texts if (m := UNDEATH_ON_COMMAND.match(t))))
     on_offering = min(100.0, sum(float(m.group(1)) for t in texts if (m := UNDEATH_ON_OFFERING.match(t))))
@@ -701,8 +732,13 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
         return [], []
     label = "Archon of Undeath: 25% more Minion Damage at its share of the fight*"
     prior = max(number(command_prior), 1.0)
-    base = [replace(k, cooldown_recovery=(k.cooldown_recovery or 1.0) / prior) if k.summon and prior != 1.0 else k
-            for k in skills]  # (the gains come outside the Archon: its own Command speed-up taken back out)
+    if new:  # (1.0: an INCREASE on the Undead minions' Commands only, taken back off as an increase)
+        base = [replace(k, cooldown_recovery=max((k.cooldown_recovery or 1.0) - (prior - 1),
+                                                 0.1 * (k.cooldown_recovery or 1.0)))
+                if prior != 1.0 and undead_minion(k, souls) else k for k in skills]
+    else:
+        base = [replace(k, cooldown_recovery=(k.cooldown_recovery or 1.0) / prior) if k.summon and prior != 1.0 else k
+                for k in skills]  # (the gains come outside the Archon: its own Command speed-up taken back out)
     commands, command_parts = command_uses(base, command_extra) if on_command > 0 else (0.0, [])
     offerings, offering_how, recast_row = offering_casts(skills, texts) if on_offering > 0 else (0.0, "", 0.0)
     rate = on_command / 100 * commands + on_offering / 100 * offerings
@@ -712,7 +748,7 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
                      + (", ".join(command_parts) if command_parts else "no Command this model maps") + ")")
     if on_offering > 0:
         parts.append(f"{on_offering:g}% an Offering created x {offerings:.3g}/s ({offering_how})")
-    minions = any(s.summon for s in skills)
+    minions = any(undead_minion(s, souls) if new else s.summon for s in skills)
     if rate <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": "; ".join(parts) + ": nothing gains it, so 0 (no source, never a flat guess)",
@@ -729,13 +765,21 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
         up = up_alone
     scale = max(0.0, 1 + effect / 100)
     more = ARCHON_UNDEATH_MORE * scale * up if minions else 0.0
+    undead_names = sorted({k.name for k in skills if undead_minion(k, souls)}) if new else []
+    others_alive = sorted({k.name for k in skills if k.summon and k.name not in undead_names}) if new else []
     # (the Commands' 200% more Cooldown Recovery Rate while it's up: the time average, 1 + 2 x effect x up, on every
     # Command-bearing minion skill (COMMANDS), so each reader of its cooldown_recovery (the Command rates: Death Storm,
     # Explosive Demise, Shattering Roar, Puppet Master, different Commands) uses them that much more often)
-    command_more = ARCHON_UNDEATH_COMMAND * scale * up
-    commanders = sorted({k.name for k in skills if k.summon and any(m in k.name for m in COMMANDS)})
-    command_mods = [raw_mod("CooldownRecovery", "MORE", command_more, skill=n, tag=UNDEATH_COMMAND_TAG)
-                    for n in commanders] if command_more > 0 else []
+    if new:  # (1.0.0 line 571: 100% increased, Undead minions' Commands only; an increase averaged is exact for a rate)
+        command_more = ARCHON_UNDEATH_COMMAND_INC * scale * up
+        commanders = sorted({k.name for k in skills if undead_minion(k, souls) and any(m in k.name for m in COMMANDS)})
+        command_mods = [raw_mod("CooldownRecovery", "INC", command_more, skill=n, tag=UNDEATH_COMMAND_TAG)
+                        for n in commanders] if command_more > 0 else []
+    else:
+        command_more = ARCHON_UNDEATH_COMMAND * scale * up
+        commanders = sorted({k.name for k in skills if k.summon and any(m in k.name for m in COMMANDS)})
+        command_mods = [raw_mod("CooldownRecovery", "MORE", command_more, skill=n, tag=UNDEATH_COMMAND_TAG)
+                        for n in commanders] if command_more > 0 else []
     if on_offering > 0 and recast_row > 0 and recast_row != offerings:  # (R49-7's row: re-casts don't count)
         row_rate = on_command / 100 * commands + on_offering / 100 * recast_row
         row_up = archon_uptime(number((x or {}).get("ArchonDuration")), number((x or {}).get("ArchonRecovery")),
@@ -749,9 +793,16 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
              + (f"; racing {other_how} ({other_rate:.3g} gains a second) for the one Archon slot: up {up:.0%}"
                 if other_rate > 0 else "")
              + (f"; effect x{scale:.2f}" if scale != 1 else "")
-             + (f": {more:.2f}% more Minion Damage averaged" if minions else ": the build has no minions, so no damage")
-             + (f"; the Commands' 200% more Cooldown Recovery while it's up: x{1 + command_more / 100:.3f} on "
-                f"{', '.join(commanders)}'s Commands on average" if command_mods else "")
+             + ((f": {more:.2f}% more Damage averaged for the Undead minions ({', '.join(undead_names)}; 1.0.0 line "
+                 f"571 / 873)" + (f", none for {', '.join(others_alive)} (not Undead)" if others_alive else "")
+                 if minions else ": the build has no Undead minions, so no damage (1.0.0 line 571)"
+                 + (f"; {', '.join(others_alive)} not Undead" if others_alive else "")) if new else
+                (f": {more:.2f}% more Minion Damage averaged" if minions else
+                 ": the build has no minions, so no damage"))
+             + ((f"; the Undead minions' Commands' 100% increased Cooldown Recovery while it's up: "
+                 f"+{command_more:.1f}% increased on {', '.join(commanders)} on average" if new else
+                 f"; the Commands' 200% more Cooldown Recovery while it's up: x{1 + command_more / 100:.3f} on "
+                 f"{', '.join(commanders)}'s Commands on average") if command_mods else "")
              + (f". Row (R49-7, MEDIUM: each cast creates one): if re-casts while a spike stands didn't count, up "
                 f"{row_up:.0%}" if row_up is not None else "")
              + (f"; Temporary minion limits x{1 + UNDEATH_LIMIT_MORE / 100 * scale:.2f} while it's up (Raise Zombie's "
@@ -765,12 +816,17 @@ def archon_of_undeath_model(skills: list[Skill], texts: list[str], x: dict | Non
         + (["keep your Offerings up"] if on_offering > 0 else [])
     losses = (up / duration if duration > 0 else 0.0, "Archon of Undeath: up {:.0%} / {:.3g} s".format(up, duration))
     play = (f"Archon of Undeath: {' / '.join(ways) or 'its sources'} to gain it; without it +0%, "
-            f"with it {more:.1f}% more Minion Damage averaged (up {up:.0%})")
+            f"with it {more:.1f}% more {'Undead ' if new else ''}Minion Damage averaged (up {up:.0%})")
     note = {"label": label, "value": round(more, 2), "basis": basis, "play": play,
             "confidence": "MEDIUM (game text: the chances, the 25%, the Archon cycle; the gains taken as random)",
-            UNDEATH_COMMAND_STAT: 1 + command_more / 100,
+            UNDEATH_COMMAND_STAT: 1 + command_more / 100,  # (1.0: 1 + the increase as a fraction, not a ratio)
             UNDEATH_LIMIT_STAT: (up, 1 + UNDEATH_LIMIT_MORE / 100 * scale),
             ARCHON_LOSS_KEY: losses}  # (MECHC75: ARCHON_LOST's note)
+    if new:  # (each Undead minion group alone: PoB names a Soul Crystal and a tamed beast alike, in_group's note)
+        dealt = [m for k in skills if k.name in undead_names and undead_minion(k, souls)
+                 for m in in_group([line("Minions deal 1% more Damage", more, skill=k.name)], k.group, {k.name})]
+        dealt = list({(m.get("skill"), m.get("group")): m for m in dealt}.values())
+        return (dealt if more > 0 else []) + command_mods, [note]
     return ([line("Minions deal 1% more Damage", more)] if more > 0 else []) + command_mods, [note]
 
 

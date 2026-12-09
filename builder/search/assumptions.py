@@ -6826,7 +6826,8 @@ class Assumptions:
                 inputs.has("ArchonNoRecovery"), (stats.get("_buff_expiry") or (1.0, ""))[0],
                 (sum(o[0] for o in others), "; ".join(o[1] for o in others)),
                 getattr(self, "undeath_command", 1.0),
-                command_extra=command_extras(build))  # (MECHB114: Mad Flight's presses, a round behind)
+                command_extra=command_extras(build),  # (MECHB114: Mad Flight's presses, a round behind)
+                soul_groups=models.soul_crystal_groups(build.groups()))  # (MECHB118, 1.0.0 line 571 / 873: Undead)
             self.undeath_command = next((n.get(models.UNDEATH_COMMAND_STAT) for n in und_notes
                                          if n.get(models.UNDEATH_COMMAND_STAT)), 1.0)
             self.undeath_limit = next((n.get(models.UNDEATH_LIMIT_STAT) for n in und_notes
