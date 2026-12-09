@@ -314,10 +314,19 @@ def offhand_non_unique(passive: str | None, offhand: str | None) -> bool:
 
 def usable_with(gem: dict, weapon: str | None, offhands: tuple[str, ...] = ()) -> bool:
     """Whether a skill works with a weapon set: attacks need a weapon type they list (in either
-    hand when dual wielding); other skills work with anything."""
+    hand when dual wielding); a skill that isn't an Attack but lists weapon types needs one of them in
+    the MAIN hand; a skill that lists none works with anything.
+    (SEARCH68; TRAIN_BINDINGS 8 Dec 23:06 from NEWS1 bcaf5537) Non-Attacks were let through whatever they listed, while
+    main_hands already gave them only their own weapons (SEARCH28): a required Buff with a weapon restriction (1.0's
+    Contingency Plan, Dagger; 0.5's Heralds, Temper Weapon, Charged Staff, the Ballistas ...) never made weapon set 2
+    hold one (with_swap). PoB disables any skill whose main hand isn't among its weapon types (CalcActiveSkill.lua
+    ~527-546: "Main Hand weapon is not usable with this skill", for every skill, not attacks only), so for a non-Attack
+    the main hand decides. Attacks keep their either-hand reading (unchanged here)."""
     types = gem.get("weaponTypes") or []
-    if "Attack" not in gem["skillTypes"] or not types:
+    if not types:
         return True
+    if "Attack" not in gem["skillTypes"]:
+        return (weapon or "None") in types
     return (weapon or "None") in types or any(t in types for t in offhands)
 
 

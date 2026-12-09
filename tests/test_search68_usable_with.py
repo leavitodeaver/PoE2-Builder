@@ -1,0 +1,42 @@
+"""SEARCH68 (TRAIN_BINDINGS 8 Dec 23:06, from NEWS1 bcaf5537): skeletons.usable_with checked weapon types for Attacks
+only, so a required non-Attack with a weapon restriction (1.0's Contingency Plan, a Buff, Dagger only; 0.5's Charged
+Staff, Staff only) never made weapon set 2 hold its weapon. PoB disables any skill whose MAIN hand isn't among its weapon
+types (CalcActiveSkill.lua ~527-546), so a non-Attack now needs one in the main hand; Attacks keep their either-hand
+reading. Pure (the game-data dump, no PoB)."""
+import pytest
+
+from builder.data import GameData
+from builder.request.schema import BuildRequest
+from builder.search.context import Context, make_payload
+from builder.search.skeletons import enumerate_skeletons, swap_skills, usable_with
+
+CONTINGENCY = {"name": "Contingency Plan", "skillTypes": ["Buff", "Spell", "Cooldown"], "weaponTypes": ["Dagger"]}
+DAGGER_ATTACK = {"name": "a dagger attack", "skillTypes": ["Attack"], "weaponTypes": ["Dagger"]}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def data() -> GameData:
+    try:
+        return GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+
+
+def test_a_non_attack_needs_its_weapon_type_in_the_main_hand():
+    assert usable_with(CONTINGENCY, "Dagger")
+    assert not usable_with(CONTINGENCY, "Trap") and not usable_with(CONTINGENCY, None)
+    assert not usable_with(CONTINGENCY, "One Hand Sword", ("Dagger",))  # (PoB: the main hand decides)
+    assert usable_with(DAGGER_ATTACK, "One Hand Sword", ("Dagger",))  # (attacks: unchanged, either hand)
+    assert usable_with({"skillTypes": ["Spell"]}, "Wand") and usable_with({"skillTypes": ["Buff"], "weaponTypes": []}, None)
+    unarmed = {"skillTypes": ["Buff", "Warcry"], "weaponTypes": ["None", "Talisman"]}
+    assert usable_with(unarmed, None) and not usable_with(unarmed, "Wand")
+
+
+def test_a_required_staff_only_buff_beside_a_wand_gets_a_staff_in_weapon_set_two():
+    ctx = Context(make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"], weapon_type="Wand",
+                                            require={"skills": ["Charged Staff"]})))
+    assert "Attack" not in ctx.gems["Charged Staff"]["skillTypes"] and ctx.gems["Charged Staff"]["weaponTypes"] == ["Staff"]
+    skeletons, problems = enumerate_skeletons(ctx, ["Spark"])
+    assert skeletons, problems
+    assert all(s.swap and s.swap_weapon == "Staff" for s in skeletons), [(s.swap, s.swap_weapon) for s in skeletons]
+    assert swap_skills(ctx, skeletons[0]) == ["Charged Staff"]
