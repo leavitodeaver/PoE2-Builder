@@ -15217,7 +15217,8 @@ def valako_threshold_model(main: Skill | None, forbidden: set[str] = frozenset()
         "basis": (f"electrocute_threshold_+%_final {VALAKO_ARC_THRESHOLD:g} on the Arc set has no description text and PoB "
                   f"reads it nowhere. Headline (the lower reading): the boss's threshold x{1 + VALAKO_ARC_THRESHOLD / 100:g} "
                   f"against the Arc, its Electrocute buildup x{1 + more / 100:.2f}. Row: the stat not acting on the "
-                  "boss, x1 (PoB's). Which is right is UNVERIFIED (a RESEARCH question)")}]
+                  "boss, x1 (PoB's). Which is right is UNVERIFIED (RESEARCH39 R39-15 / RESEARCH48 R48-9: the headline leans "
+                  "right, MEDIUM-LOW: on an enemy-hitting set it can only be the target's threshold)")}]
 
 
 def gated_set_model(main: Skill | None, scored: str | None, sets: list[dict], share: float, how: str,
@@ -26510,7 +26511,8 @@ def blood_hunt_model(pct: float, bleed_dps: float, bleed_scale: float, phys_hit_
              "what Blood Hunt's Consume leaves)"] if bleed else []
     parts += [f"{hit_share:.0%} of {phys_hit_dps:,.0f} Physical hit DPS"] if hits else []
     return dps, (f"Blood Loss {loss:,.0f}/s ({'; '.join(parts)}); each hit that finds it explodes for {pct:g}% as Life "
-                 f"Loss: {dps:,.0f}/s (Life Loss taken to bypass mitigation: MEDIUM, UNVERIFIED in game)")
+                 f"Loss: {dps:,.0f}/s (Life Loss bypasses mitigation: KeywordPopups LifeLoss, 'Life Loss is not damage, and "
+                 f"can't be mitigated'; patch 0.3.0 'Blood Hunt: Explosion now causes Life Loss'; MEDIUM-HIGH)")
 
 
 
@@ -52076,7 +52078,8 @@ def with_guard(defence: dict | None, amount: float) -> dict:
 # Aberration's mortar x1.4, Atziri's blood spear pulse x1.5; Olroth's slam and aftershocks x0.5 / x0.3, the
 # Trialmaster's spear nova / omega explosion / tether spike x0.5. Applied to every boss hit on a minion in
 # minion_boss_kills (its Life walk, Bone Offering's thresholds, Offering spikes), not on a totem (`minion` False:
-# totems are not minions, UNVERIFIED that the stat skips them; the lower reading of their deaths kept, as before).
+# totems are not minions: KeywordPopups Totem, "Totems are not Minions", so a "vs player minions" stat skips them,
+# MEDIUM-HIGH (checked MECHD27; the stat has no text of its own); the lower reading of their deaths kept, as before).
 # Whether the bosses' own monster Mods carry MonsterDamageVersusPlayerMinions* is UNVERIFIED (MonsterVarieties not
 # extracted): not applied. The type of "+%_final" read as a plain more / less multiplier (MEDIUM: the game's _final
 # convention).
