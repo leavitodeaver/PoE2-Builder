@@ -121,3 +121,24 @@ def test_1_0_jewel_radii_are_30_percent_smaller_in_pob():
     finally:
         if enabled:
             faulthandler.enable()
+
+
+def test_1_0_the_effect_craft_is_a_labelled_row_not_the_headline(monkeypatch):
+    """(1.0.0 line 1521; RESEARCH101 R101-1; the manager's ruling of 8 Dec: the lower reading leads) Under 1.0 the 0.5
+    4-mods + effect craft is not offered as a headline jewel; the crafted jewel shows as a labelled row; one constant flips
+    it on 11 Dec; the 0.5 rules keep it."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert module.PLAIN_CONTEMPT_FRACTURED_10 and not module.effect_craft_open()
+    monkeypatch.setattr(module, "PLAIN_CONTEMPT_FRACTURED_10", False)
+    assert module.effect_craft_open()
+    monkeypatch.setattr(module, "PLAIN_CONTEMPT_FRACTURED_10", True)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert module.effect_craft_open()
+    from builder.search.context import ItemOption
+
+    option = ItemOption("Rare Jewel", "Sapphire", "Jewel", None, "Rarity: Rare", False, 1.0, "estimate", 0, rare=True)
+    row = module.effect_craft_row(option, "Sapphire: 20% increased Spell Damage", 1234.5)
+    assert row.craft_route[-1].startswith("ROW (1.0.0 line 1521") and "Ancient Liquid Contempt" in row.craft_route[-1]
+    assert "Sapphire: 20% increased Spell Damage" in row.craft_route[-1] and "+1234" in row.craft_route[-1]
+    assert row.raw == option.raw and row.price == option.price
+

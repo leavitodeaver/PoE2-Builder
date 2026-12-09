@@ -265,6 +265,35 @@ def contempt_route_shapes(shapes: tuple[dict[str, int], ...]) -> tuple[dict[str,
     if not rules10.on():
         return shapes
     return tuple(limits for limits in shapes if max(limits.values()) < 3)
+
+
+# (R10 TREE1; 1.0.0 lines 1521 / 1551; RESEARCH101 R101-1 MEDIUM; AUDIT67 A67-1; the manager's ruling of 8 Dec, under THE
+# USER's standing preference that the LOWER reading leads while a reading is unsettled) Line 1521 makes the "+1 Prefix /
+# Suffix Modifier(s) Allowed" lines of "the Ancient Potent Liquid Contempt and Ancient Liquid Contempt" Fractured. No
+# "Ancient Liquid Contempt" exists (checked: every Liquid row of the 0.5 BaseItemTypes; poe2db's page is a 404 and its
+# Liquid Emotions list has only Potent Liquid Contempt and Ancient Potent Liquid Contempt, 8 Dec). Two readings:
+# (a) a slip for the plain Potent Liquid Contempt (R101-1, MEDIUM): the basic-jewel line can't be removed, and it stays a
+# crafted mod (line 1551: "both Crafted and Fractured"), so the effect line can't take its place: the 0.5 4-mods + effect
+# craft is GONE; (b) a new 1.0 item: the basic craft is unchanged. The HEADLINE follows (a), the lower reading: no crafted
+# 4-mod + effect jewel is offered under 1.0. Each socket's best such jewel is still searched and, where it would beat the
+# offered jewel, shown as a labelled ROW on the offered jewel's route (effect_craft_row). On 11 Dec the LiquidEmotionOutcomes
+# table (Potent Liquid Contempt's rows: a fractured mod or flag) decides: set this False if (b) holds. 0.5 rules: unchanged
+PLAIN_CONTEMPT_FRACTURED_10 = True
+
+
+def effect_craft_open() -> bool:
+    """(R10 TREE1, 1.0.0 line 1521) Whether the 0.5 4-mods + effect-line craft is offered as a headline jewel."""
+    return not rules10.on() or not PLAIN_CONTEMPT_FRACTURED_10
+
+
+def effect_craft_row(option: ItemOption, crafted: str, gain: float) -> ItemOption:
+    """(R10 TREE1, 1.0.0 line 1521) The offered jewel with the labelled row: the crafted 4-mod + effect jewel this socket
+    would take instead under the other reading of line 1521, and its score gain over the offered one."""
+    return dataclasses.replace(option, craft_route=option.craft_route + (
+        "ROW (1.0.0 line 1521; MEDIUM that the craft is gone in 1.0, re-checked 11 Dec): IF the note's \"Ancient Liquid "
+        "Contempt\" is not the plain Potent Liquid Contempt, the 0.5 craft (4 mods + the effect line) still works, and "
+        f"this socket would take instead: {crafted} (score +{gain:.4g} over this jewel, its price weighed). The headline "
+        "leaves it out: the lower reading leads while unsettled.",))
 RESIST_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_RES", "0") == "1"
 JEWEL_CATALYST = os.environ.get("POE2_SEARCH_JEWEL_CATALYST", "0") == "1"  # (JEWEL3) OFF until gated
 RADIUS_JEWEL = os.environ.get("POE2_SEARCH_RADIUS_CRAFT", "0") == "1"  # (JEWEL3) the Very Large radius shapes; OFF until gated
@@ -768,6 +797,7 @@ class Jewels:
         left = self.gear.left_for(slot)
         level = self.pools.item_level
         best: tuple[float, ItemOption] | None = None
+        craft_row: tuple[float, str] | None = None  # (R10 TREE1, 1.0.0 line 1521) the crafted jewel shown as a row
         for base_name in bases:
             base = self.ctx.bases_by_name.get(base_name)
             pool = self.pools.pool(base_name) if base else []
@@ -827,6 +857,10 @@ class Jewels:
                              if a.type == boost[0] and not a.crafted else a for a in fixed]
                 found = self.greedy(slot, base, shortlist, limits, fixed, left, deadline, required is not None,
                                     full=FULL_JEWELS)
+                if boost and not effect_craft_open():  # (R10 TREE1, 1.0.0 line 1521: a labelled row, not the headline)
+                    if found and (craft_row is None or found[0] > craft_row[0]):
+                        craft_row = (found[0], f"{base_name}: " + " / ".join(l for x in found[1] for l in x.lines))
+                    continue
                 if found and FULL_JEWELS and not shape_full(found[1], limits):
                     # (JEWEL3; THE USER 24 Nov: "a jewel with 2 mods is better than an empty jewel slot. if the optimizer runs
                     # out of time when it's actively working on something like that, it should leave a note to indicate that
@@ -871,6 +905,8 @@ class Jewels:
                         crafted = self.cranium_trial(slot, base, chosen, value, left, deadline, boost or None)
                         if crafted is not None and crafted[0] > best[0]:
                             best = crafted
+        if best is not None and craft_row is not None and craft_row[0] > best[0] + EPSILON:
+            best = (best[0], effect_craft_row(best[1], craft_row[1], craft_row[0] - best[0]))
         return best[1] if best else None
 
     def radius_affix(self) -> Affix | None:
