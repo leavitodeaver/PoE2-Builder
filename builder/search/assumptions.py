@@ -6683,6 +6683,31 @@ def blood_hunt(build: Build, main: models.Skill | None, texts: list[str]) -> tup
                   "basis": how, "confidence": "MEDIUM"}]
 
 
+def minion_impale_sources(build: Build) -> list[tuple[str, float, dict]]:
+    """(COV80; models.minion_impale_row) One impale_others row for each enabled Spectre / Tamed Companion whose monster
+    carries an innate Impale chance (models.monster_innate_stats: Shakari's minions): the bridge's minionSkillHit with its
+    counted skill (models.counted_minion_skill at build.monster_skill_index), x its alive share (Build.minion_alive).
+    Its Impales count whether or not the score counts the minion: your Attack hits Extract them."""
+    innate = models.monster_innate_stats()
+    dropped = getattr(build, "companion_dropped", None) or set()  # (BEAST5: past the Companion limit: not summoned)
+    out = []
+    for group in build.groups() if hasattr(build, "groups") else []:  # (a test double may hold no groups)
+        if not group.get("enabled", True) or group.get("index") in dropped:
+            continue
+        for n, skill in enumerate(group.get("skills") or [], 1):
+            stats = innate.get(skill.get("minion") or "") or {}
+            if not number(stats.get(models.MINION_IMPALE_CHANCE)) or (group["index"], skill["name"]) in pob_disabled(build):
+                continue
+            counted, _ = models.counted_minion_skill(skill.get("id"), skill.get("minion"),
+                                                     (getattr(build, "monster_skill_index", None) or {}).get(group["index"]))
+            hit = build.call("minionSkillHit", index=group["index"], active=n, skill=counted) if counted else {}
+            hit = hit if isinstance(hit, dict) else {}  # (an empty Lua table reaches Python as a list)
+            alive = number(models.copy_get(getattr(build, "minion_alive", None), skill["name"], group["index"], 1.0))
+            if found := models.minion_impale_row(skill["name"], stats, hit, alive):
+                out.append(found)
+    return out
+
+
 def impale(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[float, float, list[dict], list[dict]]:
     """(the main skill's own Impale DPS, the other groups' Impale DPS, mods, notes) (MECH76; models.impale_model's note:
     PoB forces Impale to 0). The main skill's own goes in as a derived input the bridge works out again per what-if
@@ -6694,10 +6719,10 @@ def impale(build: Build, main: models.Skill | None, texts: list[str]) -> tuple[f
     own, how = models.impale_model(row)
     main_index = (build.main_group() or {}).get("index")
     choices = models.press_choices(build)
-    others = []
+    others = minion_impale_sources(build)  # (COV80: a minion's innate Impales, Extracted by your Attack hits)
     groups = [g for g in build.groups() if g["enabled"] and g["index"] != main_index]
     # (another group's rows only where something Impales: the main skill, a line naming Impale, or an Impaling gem)
-    wanted = (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts)
+    wanted = (models.impale_parts(row)["inflict"] > 0 or any("impale" in t.lower() for t in texts) or bool(others)
               or any(n.get("name") in models.IMPALE_GEMS for g in build.groups() if g["enabled"] for n in g.get("gems") or []))
     indices = [g["index"] for g in groups] if wanted else []
     for rate in (build.call("useRates", indices=indices)["rates"] if indices else []):

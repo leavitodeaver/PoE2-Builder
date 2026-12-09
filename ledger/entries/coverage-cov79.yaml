@@ -52,3 +52,27 @@
             "data/game-26650308/tables/KeywordPopups.json (CorruptedBlood)", "builder/search/models.py (cry_stacks)"]
   test_in_game: "Tame Chetza (The Natural Order), let it hit a boss for 10 s: count the Corrupted Blood debuffs and their damage a second against its hit."
   status: proposed
+
+- id: model-cov80-minion-impale
+  title: "A minion's innate Impale (TamedMonsterImpale: Shakari's minions Ashar / Karash / Akthi): its Impales on the boss, Extracted by your Attack hits (models.minion_impale_row into impale_others)"
+  kind: model
+  model: minion_impale_row
+  stats: ["impale_magnitude_+%", "cannot_consume_impale"]
+  skill: ["Tamed Companion", "Summon Spectre"]
+  confidence: "MEDIUM (the game's Impale rules, KeywordPopups); LOW (PoB's minion Physical hit after the boss's mitigation stands in for the pre-mitigation hit: the lower reading)"
+  notes: >-
+    COV80 (9 Dec 2026), coverage family 9 (COV79's innate monster mods). Carriers: Spectres.lua
+    MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_ (Ashar, the Sand Mother), ShakariMinion2 (Karash, The Dune Dweller),
+    ShakariDuoMinion (Akthi, the Final Sting), Unique Beasts (Tamed Companion with The Natural Order); the only monster
+    modLists carrying impale_magnitude_+% / cannot_consume_impale (checked: grep of PoB's Spectres.lua / Minions.lua).
+    Each also has ImpaleChance BASE 50 (impale_on_hit_%_chance), which PoB zeroes (CalcOffence 4983, MECH75). The game:
+    KeywordPopups Impale (30% of the Impaling hit's Pre-mitigation Physical stored; Attack hits Extract the strongest; 60
+    max); 0.2.0g: Impales on non-players never expire; cannot_consume_impale's text "cannot Extract Impale"
+    (gem_stat_descriptions). So the minion builds the boss's Impales and your Attack hits (impale_others' Extract
+    capacity: the main skill's and every Extracting group's) take them, strongest first, shared with your own Impales.
+    The bridge's minionSkillHit now gives the minion's PhysicalHitAverage / PhysicalCritAverage, CritChance and its
+    ImpaleEffect INC / MORE. stats lists only the two comment stats (impale_on_hit_%_chance is PoB's ImpaleChance mod).
+  sources: ["vendor PathOfBuilding-PoE2 src/Data/Spectres.lua (Shakari minions)",
+            "data/game-26650308/tables/KeywordPopups.json (Impale)", "builder/search/models.py (impale_others)"]
+  test_in_game: "Tame Ashar (The Natural Order), let it hit a boss while you Attack: does your hit's damage rise by its stored Impales?"
+  status: proposed

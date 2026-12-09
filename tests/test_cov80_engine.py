@@ -35,3 +35,27 @@ def test_a_chetza_companion_gives_a_hit_for_its_corrupted_blood(engine):  # noqa
     dps, mods, notes = models.minion_corrupted_blood_model(skill["name"], innate, hit, None, True, key=beast)
     print("CB", dps, notes[0]["basis"])
     assert dps == pytest.approx(hit["AverageHit"] * 0.1 * 10) and mods  # (refresh-all at the cap: 10 stacks x 10% of the hit)
+
+
+ASHAR = "Metadata/Monsters/MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_"
+
+
+def test_a_shakari_companions_impales_reach_the_shared_pool(engine):  # noqa: F811
+    """(COV80) The bridge's minionSkillHit gives the minion's Physical hit and Impale Magnitude modifiers, and
+    assumptions.minion_impale_sources turns its innate 50% Impale (+50% magnitude, cannot Extract) into an impale_others
+    row."""
+    from builder.search import assumptions
+
+    payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    beast = build.set_group(gems=[{"name": "Tamed Companion"}], fullDPS=True)["index"]
+    build.call("setMonster", index=beast, id=ASHAR)
+    rows = assumptions.minion_impale_sources(build)
+    print("ASHAR", rows)
+    (name, lands, row), = rows
+    assert lands > 0 and row["PhysicalHitAverage"] > 0 and row["LedgerImpaleExtract"] == 0.0
+    assert row["LedgerImpaleEffect"] >= 1.5 and row["LedgerImpaleChance"] == 50
+    assert models.impale_parts(row)["magnitude"] > 0

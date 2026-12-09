@@ -56864,7 +56864,9 @@ def monster_innate_stats(text: str | None = None) -> dict[str, dict[str, float]]
         return _MONSTER_INNATE
     out: dict[str, dict[str, float]] = {}
     for mid, body in re.findall(r'^minions\["([^"]+)"\] = \{\n(.*?)^\}', text, re.S | re.M):
-        for stat, value in re.findall(r"^\s*--\s*\w+\s*\[([^\s\]=]+)\s*=\s*(-?[\d.]+)\]\s*$", body, re.M):
+        # (each row's own comment: an untranslated mod's whole line, or the "-- ModId [stat = value]" after one PoB
+        # translates, as ImpaleChance's impale_on_hit_%_chance)
+        for stat, value in re.findall(r"--\s*\w+\s*\[([^\s\]=]+)\s*=\s*(-?[\d.]+)\]\s*$", body, re.M):
             out.setdefault(mid, {}).setdefault(stat, float(value))
     return out
 
@@ -56904,3 +56906,42 @@ def minion_corrupted_blood_model(label: str, innate: dict, hit: dict, fight: flo
             "play": (f"Keep {label} hitting the boss: its Corrupted Blood stacks to {stacks:.1f} for +{dps:,.1f} DPS; "
                      "without it hitting, +0." if dps > 0 else "")}
     return dps, ([added_input(f"MinionCorruptedBlood{key}", dps)] if dps > 0 else []), [note]
+
+
+# (COV80; coverage family 9) A minion's innate Impale: TamedMonsterImpale on Shakari's boss minions (Spectres.lua
+# MarakethSanctumTrial/Boss/Shakari/ShakariMinion1_ Ashar, ShakariMinion2 Karash, ShakariDuoMinion Akthi; Unique Beasts:
+# Tamed Companion with The Natural Order): impale_on_hit_%_chance 50 (PoB's ImpaleChance BASE 50, which PoB zeroes:
+# MECH75), impale_magnitude_+% 50 and cannot_consume_impale (both comments; the only carriers of the two in PoB's
+# monster data, checked: grep of Spectres.lua / Minions.lua). The game: an Impale stores 30% of the Impaling hit's
+# Pre-mitigation Physical damage as its Magnitude; "Subsequent Attack Hits against Impaled targets will Extract" it,
+# adding it to that hit; up to 60 on a target, each Attack hit Extracts the strongest (KeywordPopups Impale, 26650308);
+# Impales on a non-player never expire (0.2.0g). cannot_consume_impale: "cannot Extract Impale" (gem_stat_descriptions'
+# "Supported Skills cannot Extract [Impale]"): the minion's own hits never Extract, so ITS Impales are Extracted by YOUR
+# Attack hits (and any other Extracting group's), shared with your own Impales, strongest first: impale_others' pool.
+# One row a minion for impale_others: its landed hits a second (PoB's minion Speed x hit chance, x its alive share),
+# 50% a hit (crit or not), one Impale, magnitude x (1 + (50 + the minion's own ImpaleEffect INC) / 100) x its
+# ImpaleEffect MORE, of PoB's minion Physical hit / crit average (after the boss's mitigation: the lower reading, as the
+# player's own Impale model), Extract 0. Not counted (labelled): the minion's time off the boss (BEAST5's chase share).
+MINION_IMPALE_CHANCE, MINION_IMPALE_MAGNITUDE, MINION_NO_EXTRACT = ("impale_on_hit_%_chance", "impale_magnitude_+%",
+                                                                    "cannot_consume_impale")
+MINION_IMPALE_ENTRY = "model-cov80-minion-impale"
+
+
+def minion_impale_row(label: str, innate: dict, hit: dict, alive: float = 1.0) -> tuple[str, float, dict] | None:
+    """(name, landed hits a second, an impale_parts row) for a minion whose monster carries an innate Impale chance (the
+    note above), for impale_others; None without one or without a hit. `hit`: the bridge's minionSkillHit with its
+    counted skill (AverageHit, Speed, HitChance, CritChance, PhysicalHitAverage / CritAverage, ImpaleEffectInc / More)."""
+    chance = number(innate.get(MINION_IMPALE_CHANCE))
+    average = number(hit.get("AverageHit"))
+    lands = (number(hit.get("Speed")) * min(number(hit.get("HitChance")) or 100.0, 100.0) / 100.0
+             * min(max(alive, 0.0), 1.0))
+    if chance <= 0 or average <= 0 or lands <= 0:
+        return None
+    effect = ((1 + (number(innate.get(MINION_IMPALE_MAGNITUDE)) + number(hit.get("ImpaleEffectInc"))) / 100)
+              * (number(hit.get("ImpaleEffectMore")) or 1.0))
+    return (f"{label}'s innate Impale ({MINION_IMPALE_ENTRY})", lands, {
+        "AverageHit": average, "TotalDPS": average * lands, "speed": lands, "CritChance": number(hit.get("CritChance")),
+        "PhysicalHitAverage": number(hit.get("PhysicalHitAverage")),
+        "PhysicalCritAverage": number(hit.get("PhysicalCritAverage")) or number(hit.get("PhysicalHitAverage")),
+        "LedgerImpaleChance": chance, "LedgerImpaleChanceCrit": chance, "LedgerImpaleEffect": effect,
+        "LedgerImpaleCount": 1.0, "LedgerImpaleExtract": 0.0 if number(innate.get(MINION_NO_EXTRACT)) else 1.0})

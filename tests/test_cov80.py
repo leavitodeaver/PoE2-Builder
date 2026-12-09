@@ -25,11 +25,12 @@ CB_SAMPLE = '''minions["Metadata/Monsters/Bird2/MutantBird2Minion1"] = {
 '''
 
 
-def test_monster_innate_stats_reads_the_comment_rows_only():
+def test_monster_innate_stats_reads_every_rows_comment():
     from builder.search import models
     got = models.monster_innate_stats(CB_SAMPLE)["Metadata/Monsters/Bird2/MutantBird2Minion1"]
     assert got == {"corrupted_blood_on_hit_num_stacks": 1.0, "corrupted_blood_on_hit_duration": 4000.0,
-                   "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": 600.0}
+                   "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack": 600.0,
+                   "set_base_heavy_stun_duration_ms": 4000.0}  # (a translated row's trailing comment too)
 
 
 def test_minion_corrupted_blood_stacks_to_the_cap_at_10_percent_of_the_hit_a_second():
@@ -95,3 +96,32 @@ def test_minion_innate_hit_lines_reads_a_chetza_companion(monkeypatch):
     mods, notes = assumptions.Assumptions.minion_innate_hit_lines(holder)
     assert ("minionSkillHit", {"index": 2, "active": 1, "skill": "MeleeAtAnimationSpeedUnique"}) in calls
     assert abs(mods[0]["value"] - 600.0 * 100) < 1  # (10 stacks x 10% x 600 = 600 DPS, in hundredths)
+
+
+def test_a_minions_innate_impales_join_the_pool_your_attacks_extract():
+    from builder.search import models
+    innate = {"impale_on_hit_%_chance": 50.0, "impale_magnitude_+%": 50.0, "cannot_consume_impale": 1.0}
+    hit = {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0, "CritChance": 0.0, "PhysicalHitAverage": 800.0,
+           "ImpaleEffectInc": 0.0, "ImpaleEffectMore": 1.0}
+    name, lands, row = models.minion_impale_row("Tamed Companion", innate, hit)
+    assert lands == 2.0 and row["LedgerImpaleExtract"] == 0.0 and row["LedgerImpaleEffect"] == 1.5
+    part = models.impale_parts(row)
+    assert abs(part["magnitude"] - 0.3 * 1.5 * 800.0) < 1e-6 and part["inflict"] == 0.5
+    # no Attack to Extract: nothing; your main Attack Extracting 3 hits a second takes the minion's 1 Impale a second
+    assert models.impale_others(None, [(name, lands, row)])[0] == 0.0
+    main = {"AverageHit": 100.0, "TotalDPS": 300.0, "LedgerImpaleExtract": 1.0, "LedgerImpaleChance": 0.0}
+    extra, how = models.impale_others(main, [(name, lands, row)])
+    assert abs(extra - 1.0 * 360.0) < 1e-6 and "Impales 1.00/s" in how
+    # half alive halves its Impales; a monster without the mod or without a hit: no row
+    assert models.minion_impale_row("x", innate, hit, 0.5)[1] == 1.0
+    assert models.minion_impale_row("x", {}, hit) is None and models.minion_impale_row("x", innate, {}) is None
+
+
+def test_impale_rows_are_modelled_with_one_ledger_entry():
+    from builder.ledger import entries
+    from builder.ledger.coverage import INNATE_RULINGS
+    from builder.search import models
+    for stat in (models.MINION_IMPALE_MAGNITUDE, models.MINION_NO_EXTRACT):
+        assert INNATE_RULINGS[stat][:3] == ("model", "damage", models.MINION_IMPALE_ENTRY)
+    found = [e for e in entries() if e.id == models.MINION_IMPALE_ENTRY]
+    assert len(found) == 1

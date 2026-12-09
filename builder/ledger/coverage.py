@@ -1462,6 +1462,10 @@ _CB_WHY = ("the minion's hits inflict Corrupted Blood on the boss (Chetza's Muta
            "models.minion_corrupted_blood_model (COV80): 10% a second of its hit's average damage a stack (600 a minute), "
            "one stack a landed hit, 4 s, up to 10 (KeywordPopups CorruptedBlood), refresh-all as the tool's Corrupting "
            "Cry (R26-15, MEDIUM-LOW), an added source where the score counts the minion")
+_IMPALE_WHY = ("Shakari's minions' innate Impale (50% chance, which PoB zeroes; +50% magnitude; cannot Extract): read by "
+               "models.minion_impale_row (COV80) into impale_others' shared pool: the minion's Impales are Extracted by "
+               "YOUR Attack hits (and any other Extracting group's), strongest first, beside your own (KeywordPopups "
+               "Impale; never expiring on the boss, 0.2.0g)")
 INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
     # --- read by a model: closed
     "global_maim_on_hit": ("model", "defence", "model-beast10-minion-maim",
@@ -1484,13 +1488,8 @@ INNATE_RULINGS: dict[str, tuple[str, str, str | None, str]] = {
         "model-cov80-minion-corrupted-blood", _CB_WHY),
     "corrupted_blood_on_hit_duration": ("model", "damage", "model-cov80-minion-corrupted-blood", _CB_WHY),
     "corrupted_blood_on_hit_num_stacks": ("model", "damage", "model-cov80-minion-corrupted-blood", _CB_WHY),
-    "impale_magnitude_+%": ("none", "damage", None,
-        "+50% magnitude of the minion's Impale (Shakari's minions; PoB translates only their ImpaleChance): a minion's "
-        "Impale counts for nothing yet (PoB computes no Impale damage: MECH75's probe; models.impale_model reads the "
-        "main skill only), so this waits on a minion Impale model" + _OPEN),
-    "cannot_consume_impale": ("none", "damage", None,
-        "the minion's hits leave Impales for other hits to consume (Shakari's minions); its sign for your damage "
-        "UNVERIFIED" + _OPEN),
+    "impale_magnitude_+%": ("model", "damage", "model-cov80-minion-impale", _IMPALE_WHY),
+    "cannot_consume_impale": ("model", "damage", "model-cov80-minion-impale", _IMPALE_WHY),
     "monster_gets_item_stats": ("pob", "damage", None,
         "Manifest Weapon's companion fights with a copy of your main hand: PoB's ManifestWeaponPlayer carries "
         "minionHasItemSet / minionUses Weapon 1, so the minion takes the first item set's main hand and its mods "

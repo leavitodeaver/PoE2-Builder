@@ -8106,6 +8106,23 @@ function bridge.minionSkillHit(args)
 		if result.CastRate == nil and hand and type(hand.CastRate) == "number" then
 			result.CastRate = jsonNumber(hand.CastRate)
 		end
+		-- (COV80: models.minion_impale_sources) the minion's Physical hit / crit average and crit chance (its hand's for an
+		-- attack), and the Impale Magnitude modifiers on it (ImpaleEffect INC / MORE in its own modDB): what an innate
+		-- ImpaleChance stores on the boss (PoB scores no Impale)
+		for _, field in ipairs({ "PhysicalHitAverage", "PhysicalCritAverage", "CritChance" }) do
+			local v = output[field]
+			if type(v) ~= "number" and hand then
+				v = hand[field]
+			end
+			if result[field] == nil and type(v) == "number" then
+				result[field] = jsonNumber(v)
+			end
+		end
+		local mskill = env.minion.mainSkill
+		if env.minion.modDB and mskill then
+			result.ImpaleEffectInc = jsonNumber(env.minion.modDB:Sum("INC", mskill.skillCfg, "ImpaleEffect"))
+			result.ImpaleEffectMore = jsonNumber(env.minion.modDB:More(mskill.skillCfg, "ImpaleEffect"))
+		end
 		result.name = env.minion.mainSkill and env.minion.mainSkill.activeEffect.grantedEffect.name or nil
 		local set = env.minion.mainSkill and env.minion.mainSkill.activeEffect.statSet
 		result.statSet = set and set.index or nil  -- (MECH83: the stat set PoB used)
