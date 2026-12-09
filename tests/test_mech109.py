@@ -87,7 +87,8 @@ def test_the_maim_support_at_slow_side_hits_is_its_share():
     assert up == pytest.approx(0.4)
 
 
-def test_exposure_supports_on_other_groups_count_at_their_rows():
+def test_exposure_supports_on_other_groups_count_at_their_rows(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHAB1: Cold Exposure's 0.5 crit trigger; tests/test_mechab1.py the 1.0)
     # (MECH109, EXPOSURE_SIDE: b03's Lightning Exposure on Voltaic Grenade; before, the main skill's supports only)
     rows = [{"index": 9, "name": "Voltaic Grenade", "hits": 0.13, "shock": 0.25, "ignite": 0.0, "crits": 0.01,
              "types": ["Lightning"], "how": "x"},

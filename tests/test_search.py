@@ -3306,9 +3306,10 @@ def test_jagged_ground_reads_its_duration_lines(monkeypatch):
 
 
 
-def test_plain_exposure_counts_for_all_three_elements_and_the_supports_by_their_stats():
+def test_plain_exposure_counts_for_all_three_elements_and_the_supports_by_their_stats(monkeypatch):
     """AUDIT31 A31-26 (MECH69, an UNDERCOUNT): today's game has one Exposure; plain "Exposure" lines and the Fire /
     Lightning / Cold Exposure supports (8 s, by the main skill's support stats) gave nothing before."""
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHAB1: Cold Exposure's 0.5 crit trigger; tests/test_mechab1.py the 1.0)
     from builder.search.conditions import _exposure_uptime, exposure_source_flags as _flags
 
     fire, cold, lightning = (_exposure_uptime(e) for e in ("Fire", "Cold", "Lightning"))

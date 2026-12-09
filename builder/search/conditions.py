@@ -8623,7 +8623,39 @@ EXPOSURE_SUPPORT_STATS = {
     "inflict_exposure_for_x_ms_on_shock": "shock",
     "inflict_exposure_for_x_ms_on_cold_crit": "cold crit",
     "all_exposure_on_hit_for_duration_ms": "hit",
+    # (R10 MECHAB1, 1.0.0 line 1208) the 1.0 id is a guess (UNVERIFIED until the 11 Dec export): exposure_support_kind
+    "inflict_exposure_for_x_ms_on_freeze": "freeze",
 }
+# (R10 MECHAB1, 1.0.0 line 1208; an UNDERCOUNT for Freeze builds without Cold crits, an OVERCOUNT for Cold crit builds that
+# don't Freeze) "Cold Exposure: Now grants Supported Skills inflict Exposure for 8 seconds on inflicting Freeze (previously on
+# Critical Hit with Cold Damage)". Under 1.0 the support's stat, whatever its id (the 0.5 id kept in PoB's data until PoB 1.0;
+# a guessed 1.0 id above), fires on the boss's Freezes the supported skill makes: models.buildup_rate's Freezes a second x
+# the main skill's share of the bar's fill (its own hits' buildup over its own + Thorns' + the other groups', as
+# build.pin_rate splits Pins; MEDIUM: the Freeze is credited to the hit that fills the bar, in proportion). A side skill
+# carrying it: its own Freezes aren't rated apart from the one bar (side_hit_rows carries no buildup): 0, labelled (a GAP,
+# an UNDERCOUNT there). The 8 s stays the stat's value (8000 ms in 0.5's data; the note's "8 seconds"). poe2db (8 Dec) still
+# shows the Critical Hit text at the top of Cold_Exposure and the Freeze one only in its 1.0.0 history: both written down.
+# Caveats checked: what changes the rate, by meaning: Freeze buildup (PoB's FreezeBuildupAvg with every buildup modifier),
+# the boss's threshold and its x6 window after each Freeze (immobilise_period), Freeze duration, Arctic Howl's Primed
+# Freeze, Thorns' and the other groups' buildup (credited to them, not the support); Freeze immunity (ailment_scale: 0).
+EXPOSURE_FREEZE_KIND = "freeze"
+
+
+def exposure_support_kind(stat: str) -> str:
+    """(R10 MECHAB1) What fires an Exposure support's `stat` under the rules in force: Cold Exposure's Freeze under 1.0."""
+    kind = EXPOSURE_SUPPORT_STATS[stat]
+    return EXPOSURE_FREEZE_KIND if kind == "cold crit" and rules10.on() else kind
+
+
+def own_freeze_rate(stats: dict) -> tuple[float, str]:
+    """(R10 MECHAB1) (the boss's Freezes a second credited to the main skill's own hits, how): models.buildup_rate x its
+    share of the bar's fill (the note above)."""
+    own = models.hits_per_second(models.at_main_share(stats)) * number(stats.get("FreezeBuildupAvg")) / 100
+    every = own + models.thorns_fill(stats, "Freeze") + models.others_fill(stats, "Freeze")
+    if own <= 0 or every <= 0:
+        return 0.0, "Freezes (the main skill builds no Freeze on the boss)"
+    rate = models.buildup_rate(stats, "Freeze") * own / every
+    return rate, f"Freezes of the boss (its buildup, {own / every:.0%} of the bar's fill)"
 
 
 def _exposure_match(text: str, element: str | None = None) -> re.Match | None:
@@ -8639,6 +8671,8 @@ def _exposure_match(text: str, element: str | None = None) -> re.Match | None:
 
 def _exposure_events(kind: str, stats: dict) -> tuple[float, str]:
     """(events per second, what they are) for an Exposure source fired by `kind`."""
+    if kind == EXPOSURE_FREEZE_KIND:  # (R10 MECHAB1, 1.0.0 line 1208: Cold Exposure on Freeze)
+        return own_freeze_rate(stats)
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
     hits = models.hits_per_second(stats)
     if kind == "shock":
@@ -8706,7 +8740,7 @@ def _exposure_support_sources(stats: dict) -> list[tuple[float, str]]:
         if stat not in EXPOSURE_SUPPORT_STATS or number(ms) <= 0:
             continue
         seconds = number(ms) / 1000
-        events, how = _exposure_events(EXPOSURE_SUPPORT_STATS[stat], stats)
+        events, how = _exposure_events(exposure_support_kind(stat), stats)
         up = min(1.0, events * seconds)
         out.append((up, f"{stat} (a support on the main skill): {events:.2f} {how}/s, {seconds:g} s: {up:.0%} up"))
     for name, group, found in stats.get("_exposure_side") or ():
@@ -8715,7 +8749,7 @@ def _exposure_support_sources(stats: dict) -> list[tuple[float, str]]:
             if stat not in EXPOSURE_SUPPORT_STATS or number(ms) <= 0:
                 continue
             seconds = number(ms) / 1000
-            events, how = _side_exposure_events(EXPOSURE_SUPPORT_STATS[stat], row)
+            events, how = _side_exposure_events(exposure_support_kind(stat), row)
             up = min(1.0, events * seconds)
             out.append((up, f"{stat} (a support on {name} beside the main skill): {events:.2f} {how}/s, {seconds:g} s: "
                             f"{up:.0%} up"))
@@ -8728,6 +8762,8 @@ def _side_exposure_events(kind: str, row: dict | None) -> tuple[float, str]:
     if not row:
         return 0.0, "its hits (none read for it: a minion's or an unread skill's, 0)"
     hits = number(row.get("hits"))
+    if kind == EXPOSURE_FREEZE_KIND:  # (R10 MECHAB1, 1.0.0 line 1208: the side skill's own Freezes aren't rated)
+        return 0.0, "Freezes (a side skill's own Freezes aren't rated apart from the boss's one bar: 0, labelled, a GAP)"
     if kind == "shock":
         return hits * number(row.get("shock")), f"Shocks ({row.get('how')})"
     if kind == "ignite":
