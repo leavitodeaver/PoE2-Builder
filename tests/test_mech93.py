@@ -222,7 +222,7 @@ def test_repulsion_is_on_the_boss_only_until_the_next_hit():
     hand = [{"enabled": True, "gems": [{"name": "Repulsion"}]}, {"enabled": True, "gems": [{"name": "Vulnerability"}]}]
     stats = {"Speed": 2.0, "HitChance": 100.0, "Ward": 500.0, "PresenceRadius": 40}
     got = {u.name: u for u in models.curse_uses(hand, gems, stats, 2.0)}
-    d = models.CURSE_DURATION
+    d = models.curse_fallback("Repulsion")  # (TRAIN 171: 1.0 9 s, MECHBB3 9e530f66f, line 1046; 0.5 CURSE_DURATION)
     hold = (1 - math.exp(-2.0 * d)) / 2.0
     assert got["Repulsion"].share == pytest.approx(hold / (hold + 0.5 + 1.5))
     assert got["Repulsion"].by_hand and got["Repulsion"].duration == pytest.approx(hold + 2.0)
