@@ -154,7 +154,8 @@ def test_forge_hammer_throws_and_recalls_without_a_warcry():
     assert mods == [] and notes[0]["value"] == "rows only" and "0.071/s (x0.57)" in notes[0]["basis"]  # (1 + 1 / 0.2 + 8 s)
 
 
-def test_eye_of_winter_counts_the_shards_fired_through_the_boss():
+def test_eye_of_winter_counts_the_shards_fired_through_the_boss(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: 0.5's 30 shards a second; 1.0's 20 in test_r10_mechbb1)
     eye = Skill("Eye of Winter", 1, spell=True)
     stats = {"AverageDamage": 100.0, "Speed": 0.1, "TotalDPS": 100.0, "ProjectileCount": 30}  # (GEM19's x10 applied)
     mods, notes = models.eye_shards_model(eye, stats, 1.0, 3.0, 10.0)

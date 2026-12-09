@@ -15457,13 +15457,63 @@ EYE, EYE_ENTRY, EYE_FIRST_STAT, EYE_FIRST = "Eye of Winter", "model-gem19-eye-of
     "eye_of_winter_first_hit_damage_+%_final", 900.0
 
 
+# 1.0 (R10 MECHBB1; 1.0.0 line 935, an OVERCOUNT before): "Eye of Winter: Now deals 9-13 Cold Damage at Gem level 13
+# (previously 16-24), scaling up to 22-32 Cold damage at Gem level 20 (previously 40-59). Now fires 20 Shard Projectiles
+# per second (previously 30), Gains 50% of damage as extra ... (previously 100%), and has a Cast Time of 2 seconds
+# (previously 1.4 seconds). Each use of this Skill deals 400% more damage with its first Hit against each enemy
+# (previously 900%)." While PoB's gem data is 0.5's (its eye_of_winter_first_hit_damage_+%_final reads 900, or isn't
+# read) the notes' numbers go in here, each ONE named constant the 1.0 data replaces: the first hit 400% (eye_first_more),
+# 20 shards a second (eye_shard_rate: PoB's ProjectileCount less the 10, its "+N" lines kept), and the base damage x54/99
+# (level 20's; level 13's 22/40 is within 1%) and the 2 s cast (x1.4/2 Speed) as "Damage" / "Speed" MOREs on the skill
+# (eye_of_winter_1_0_mods). Once PoB's data reads 400, none of them applies (no double cut). The 50% ground / Orb gain
+# is PoB's box (conditions' eyeOfWinter var: not here, FOR its owner). Its cooldown removal (line 930) is MECH-C2's row.
+EYE_FIRST_1_0, EYE_SHARDS_1_0 = 400.0, 20.0
+EYE_DAMAGE_1_0 = (22 + 32) / (40 + 59)  # (the level-20 base damage, 1.0 / 0.5)
+EYE_CAST_1_0, EYE_CAST_05 = 2.0, 1.4
+
+
+def eye_data_05(main: Skill | None) -> bool:
+    """Whether the Eye's gem data PoB holds is 0.5's (the first-hit stat 900 or not read) while 1.0 rules are on."""
+    if not rules10.on() or main is None:
+        return False
+    first = number((main.level_stats or {}).get(EYE_FIRST_STAT))
+    return first <= 0 or abs(first - EYE_FIRST) < 1e-9
+
+
+def eye_first_more(main: Skill | None) -> float:
+    """The first hit's more % (the gem's stat; 1.0's 400 over 0.5 data)."""
+    if eye_data_05(main):
+        return EYE_FIRST_1_0
+    return (number((main.level_stats or {}).get(EYE_FIRST_STAT)) if main is not None else 0.0) or EYE_FIRST
+
+
+def eye_shard_rate(main: Skill | None, count: float) -> float:
+    """Shards a second from PoB's ProjectileCount (EYE_SHARDS when absent); 1.0 over 0.5 data: 10 fewer."""
+    rate = number(count) or EYE_SHARDS
+    return max(rate - (EYE_SHARDS - EYE_SHARDS_1_0), 1.0) if eye_data_05(main) else rate
+
+
+def eye_of_winter_1_0_mods(main: Skill | None) -> tuple[list[dict], list[dict]]:
+    """1.0's base damage and cast time on the Eye while PoB's data is 0.5's (comment above)."""
+    if main is None or main.name != EYE or not eye_data_05(main):
+        return [], []
+    speed = EYE_CAST_05 / EYE_CAST_1_0
+    return [raw_mod("Damage", "MORE", 100 * (EYE_DAMAGE_1_0 - 1), main.name, tag="EyeOfWinter10"),
+            raw_mod("Speed", "MORE", 100 * (speed - 1), main.name, tag="EyeOfWinter10")], [{
+        "label": f"{main.name}: 1.0's lower damage and slower cast*",
+        "value": f"x{EYE_DAMAGE_1_0:.3f} damage, x{speed:.3f} casts", "confidence": "HIGH",
+        "basis": ("1.0.0 line 935: 22-32 Cold at gem level 20 (was 40-59), a 2 s cast (was 1.4 s), 20 shards a second "
+                  "(was 30), 400% more first hit (was 900%); PoB's gem data is still 0.5's, so the notes' numbers apply "
+                  "(at level 20's ratio; level 13's is within 1%)")}]
+
+
 def eye_of_winter_model(main: Skill | None, stats: dict, own: float = 0.0,
                         forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """Eye of Winter's 900% more first hit a use (comment above). `stats`: the main skill's PoB output (AverageDamage,
     Speed, TotalDPS); `own`: this model's DPS MORE value now applied (0 for none)."""
     if main is None or main.name != EYE or EYE_ENTRY in forbidden or main.triggered:
         return [], []
-    more = (number((main.level_stats or {}).get(EYE_FIRST_STAT)) or EYE_FIRST) / 100
+    more = (eye_first_more(main) or EYE_FIRST) / 100  # (R10 MECHBB1: 1.0's 400, line 935)
     hit, uses = number(stats.get("AverageDamage")), number(stats.get("Speed"))
     total = number(stats.get("TotalDPS")) / (1 + own / 100) if own > -100 else number(stats.get("TotalDPS"))
     if hit <= 0 or uses <= 0 or total <= 0:
@@ -41492,7 +41542,7 @@ def eye_shards_model(main: Skill | None, stats: dict, radius: float, distance: f
         return [], []
     hit, uses = number(stats.get("AverageDamage")), number(stats.get("Speed"))
     total = number(stats.get("TotalDPS")) / max(first_factor, 1e-9)
-    rate = number(stats.get("ProjectileCount")) or EYE_SHARDS
+    rate = eye_shard_rate(main, stats.get("ProjectileCount"))  # (R10 MECHBB1: 1.0's 20 a second, line 935)
     if hit <= 0 or uses <= 0 or total <= 0 or radius <= 0:
         return [], []
     inside = rate * 2 * radius / EYE_SPEED

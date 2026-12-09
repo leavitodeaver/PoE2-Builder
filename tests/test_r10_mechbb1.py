@@ -254,3 +254,31 @@ def test_903_the_05_path(rules05):
     assert models.toxic_growth_limit("Toxic Growth", []) == 5.0
     assert models.plants_upper("Toxic Growth")[0] == 5.0
 
+# ---- 1.0.0 line 935: Eye of Winter's numbers over PoB's 0.5 gem data ----
+
+def _eye(first=None):
+    from builder.search.models import Skill
+
+    return Skill(models.EYE, 1, spell=True, level_stats={} if first is None else {models.EYE_FIRST_STAT: first})
+
+
+def test_935_the_notes_numbers_over_05_data(rules10):
+    assert models.eye_first_more(_eye()) == 400.0 and models.eye_first_more(_eye(900.0)) == 400.0
+    assert models.eye_shard_rate(_eye(900.0), 30.0) == 20.0 and models.eye_shard_rate(_eye(), 0.0) == 20.0
+    assert models.eye_shard_rate(_eye(), 32.0) == 22.0  # (a "+2" line kept)
+    mods, notes = models.eye_of_winter_1_0_mods(_eye(900.0))
+    assert {m["name"]: round(m["value"], 2) for m in mods} == {"Damage": round(100 * (54 / 99 - 1), 2),
+                                                             "Speed": round(100 * (1.4 / 2 - 1), 2)}
+    assert "935" in notes[0]["basis"]
+
+
+def test_935_no_double_cut_once_the_data_is_10s(rules10):
+    eye = _eye(400.0)
+    assert models.eye_first_more(eye) == 400.0 and models.eye_shard_rate(eye, 20.0) == 20.0
+    assert models.eye_of_winter_1_0_mods(eye) == ([], [])
+
+
+def test_935_the_05_path(rules05):
+    assert models.eye_first_more(_eye()) == 900.0 and models.eye_shard_rate(_eye(), 30.0) == 30.0
+    assert models.eye_of_winter_1_0_mods(_eye(900.0)) == ([], [])
+

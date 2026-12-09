@@ -1149,7 +1149,8 @@ def test_temper_weapon_not_worth_it_or_not_melee():
                                       5.0, {"model-gem19-temper-weapon-combust"}) == ([], [])
 
 
-def test_eye_of_winter_first_hit_adds_nine_hits_a_use():
+def test_eye_of_winter_first_hit_adds_nine_hits_a_use(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     # (GEM19) eye_of_winter_first_hit_damage_+%_final 900, never read by PoB
     eye = Skill("Eye of Winter", 1, spell=True)
     stats = {"AverageDamage": 100.0, "Speed": 0.1, "TotalDPS": 300.0}

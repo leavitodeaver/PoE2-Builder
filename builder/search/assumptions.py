@@ -9866,6 +9866,14 @@ class Assumptions:
                 hand_mods, hand_notes = hand_mods + tg_mods, hand_notes + tg_notes
                 hit_cut(build, tg_mods, main.name)  # (its impacts a use: the hit readers, models.HIT_CUT_PER_USE)
         if main is not None and main.name == models.EYE:  # (GEM19: its first hit a use, 900% more, never read by PoB)
+            eye_main = main  # (R10 MECHBB1: with the gem's own stats, so 1.0's numbers apply only over 0.5 data)
+            if not main.level_stats:
+                try:
+                    eye_level = next((r.get("levelStats") or {} for r in build.call(
+                        "activeSkills", levelStats=[models.EYE])["skills"] if r.get("name") == models.EYE), {})
+                except Exception:  # (a stand-in build in a unit test)
+                    eye_level = {}
+                eye_main = dataclasses.replace(main, level_stats=dict(eye_level)) if eye_level else main
             eye_stats = build.call("stats", fields=["AverageDamage", "Speed", "TotalDPS"])
             eye_own = sum(number(m.get("value")) for m in self.mods or []
                           if m.get("tag") == "EyeOfWinter" and m.get("name") == "DPS")
@@ -9874,8 +9882,10 @@ class Assumptions:
             shard_own = sum(number(m.get("value")) for m in self.mods or [] if m.get("tag") == models.EYE_SHARDS_ENTRY
                             and m.get("name") == "DPS")
             eye_stats = {**eye_stats, "TotalDPS": number(eye_stats.get("TotalDPS")) / (1 + shard_own / 100)}
-            eye_mods, eye_notes = models.eye_of_winter_model(main, eye_stats, eye_own, forbidden)
+            eye_mods, eye_notes = models.eye_of_winter_model(eye_main, eye_stats, eye_own, forbidden)
             hand_mods, hand_notes = hand_mods + eye_mods, hand_notes + eye_notes
+            eye10_mods, eye10_notes = models.eye_of_winter_1_0_mods(eye_main)  # (R10 MECHBB1: line 935 over 0.5 data)
+            hand_mods, hand_notes = hand_mods + eye10_mods, hand_notes + eye10_notes
             first = 1 + (number(eye_mods[0].get("value")) / 100 if eye_mods else 0.0)
             shard_stats = {**eye_stats, **build.call("stats", fields=["ProjectileCount"])}
             eye_back, eye_back_how = models.eye_return_factor(  # (COVU5: the alternate quality's returning Eye)
@@ -9887,7 +9897,7 @@ class Assumptions:
             shard_stats["TotalDPS"] = number(eye_stats.get("TotalDPS")) / (1 + eye_own / 100) * first
             eye_metres = (number(build.call("getConfig")["input"].get("enemyDistance")) / 10
                           or natural_distance(main_types, main.name))
-            shard_mods, shard_notes = models.eye_shards_model(main, shard_stats, bosses.hit_radius(stats)[0],
+            shard_mods, shard_notes = models.eye_shards_model(eye_main, shard_stats, bosses.hit_radius(stats)[0],
                                                               eye_metres, first, forbidden)
             hand_mods, hand_notes = hand_mods + shard_mods, hand_notes + shard_notes
             hit_cut(build, shard_mods, main.name)  # (GEM33: Eye of Winter's shards a cast, hit_cut_per_use)
