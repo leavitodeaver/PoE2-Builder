@@ -41,6 +41,8 @@ def test_classes_not_in_the_game_and_unique_only_bases_are_never_normal_or_rare(
     # (R10 NEWD1) 1.0 releases swords and daggers (1.0.0 lines 52-53, 79-113); 0.5's rules hold them back
     assert not {"Dagger", "One Hand Sword", "Two Hand Sword"} & table.unreleased
     monkeypatch.setenv("POE2_RULES", "0.5")
+    # (TRAIN171) a fresh 0.5 process: the preview switch an earlier 1.0 Context set (NEWD1: on under 1.0) is off
+    monkeypatch.setattr("builder.data.rules._preview", False)
     assert {"Dagger", "One Hand Sword", "Two Hand Sword"} <= rules().unreleased
     monkeypatch.delenv("POE2_RULES")
     assert {"Spear", "One Hand Mace", "Talisman"} <= table.released and not table.released & table.unreleased
@@ -83,6 +85,7 @@ def test_1_0_releases_daggers_swords_and_traps_only(data, monkeypatch):
                                             "unique": False, "rare": True}}})
     assert [r["kind"] for r in rows if r["kind"] == "1.0 provisional *"] == ["1.0 provisional *"]
     monkeypatch.setenv("POE2_RULES", "0.5")
+    monkeypatch.setattr("builder.data.rules._preview", False)  # (TRAIN171) as above: a fresh 0.5 process
     assert rules().patch == "0.5.5" and not rules().weapon_in_game("Dagger")
     assert rules().provisional_note("One Hand Sword") is None and rules().normal_base_ok(diamond)
 

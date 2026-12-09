@@ -277,7 +277,8 @@ def test_combo_finisher_counts_in_1_0(rules10):
     assert requirements("Combo Finisher II", {"addsUsageCondition": True, "stats": {stat: 5}})[0].amount == 8.0
     assert requirements("Combo Finisher II", {"addsUsageCondition": True, "stats": {stat: 9}})[0].amount == 9.0
     # (the 6 s falloff is GEM77's general rule, usage.combo_base_delay: AUDIT66 A66-26; not changed here)
-    assert combo_delay("Combo Finisher I") == 4.0 and not combo_decayed("Combo Finisher I", 6, 0.3)
+    # (TRAIN 171: GEM77's general 1.0 rule is merged, b238484e9: every Combo skill's Combo falls off after 6 s under 1.0)
+    assert combo_delay("Combo Finisher I") == 6.0 and not combo_decayed("Combo Finisher I", 6, 0.3)
 
 
 def test_combo_finisher_more_damage_lifted_in_1_0(rules10):

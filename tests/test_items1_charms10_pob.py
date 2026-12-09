@@ -38,7 +38,9 @@ def _run(engine, rules, monkeypatch):
     real = getattr(engine, "_engine", None) or engine
     real.call("newBuild")
     probe = ('return tostring(build.itemsTab.slots["Charm 6"] ~= nil) .. " " .. '
-             'tostring(require("Modules.CalcBase").perform == BRIDGE_R10.charmCapPerform)')
+             'tostring(type(BRIDGE_R10.charmCapPerform) == "function")')
+    # (TRAIN 171: the patched perform is installed; once the bridge's installDerived has run (any earlier test on this
+    # engine), calcs.perform is its wrapper around the patched one, so identity isn't asked: the counts below are)
     slots, patched = bytes(real.lua.run(probe, "charms10")[0]).decode().split(" ")
     real.call("equip", slot="Belt", raw=BELT)
     empty = []

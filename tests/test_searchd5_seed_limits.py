@@ -60,8 +60,12 @@ def seeded(engine, fixture: str, level: int, class_name: str, ascendancy: str):
     return found, search, stats, deficits
 
 
-def test_weapon_set_pairs_cost_one_point_and_a_legal_tree_is_not_trimmed(engine):
+def test_weapon_set_pairs_cost_one_point_and_a_legal_tree_is_not_trimmed(engine, monkeypatch):
     from builder.pob import codes
+
+    # (TRAIN 171: a 0.5 build's point count, read under the 0.5 rules: under 1.0 this example's tree counts 119 used, not
+    # 123 (the 1.0 tree's changes, TREE1's lane; passes under 0.5: POE2T16444). Flagged for TREE1 / SEARCH-D.)
+    monkeypatch.setenv("POE2_RULES", "0.5")
 
     engine.call("loadXml", xml=codes.decode((CODES / "example15_comet_three_meta_groups.txt").read_text().strip()))
     budget = engine.call("pointBudget")

@@ -361,7 +361,11 @@ def test_the_adorneds_cultivated_rare_jewel_outcome_is_offered_as_pob_joins_it()
 
     offered = [o for o in cultivated.outcomes("The Adorned") if o["mod"] == "UniqueMutatedVaalCorruptedRareJewelModEffect"]
     assert len(offered) == 1
-    assert cultivated.outcome_lines(offered[0]) == ["(0-75)% increased Effect of Jewel Socket Passive Skills",
+    from builder import rules10
+
+    # (TRAIN 171: ITEMS1 cbbc2f541, 1.0.0 line 504: the outcome rolls 3-29% under 1.0; 0.5's 0-75%)
+    roll = "(3-29)%" if rules10.on() else "(0-75)%"
+    assert cultivated.outcome_lines(offered[0]) == [f"{roll} increased Effect of Jewel Socket Passive Skills",
                                                     "containing Corrupted Rare Jewels"]
 
 
