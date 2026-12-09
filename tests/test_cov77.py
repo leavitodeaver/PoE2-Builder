@@ -209,3 +209,23 @@ def test_rod_bursts_count_shockchain_arrows_as_rods():
     alone = models.added_total(_rod_bursts([rod])[0])
     assert models.added_total(both) > alone > 0
     assert f"+{alone:,.1f}" in both_notes[0]["basis"]
+
+
+def test_doedre_triggered_curse_keeps_its_areas_under_the_boss():
+    toad = models.Skill(models.DARK_CONSEQUENCES, group=3, spell=True, triggered=True)
+    despair = models.Skill("Despair", group=3, spell=True)
+    hand = models.CurseUse("Despair", 1.0, "cast by hand", True, 8.0)
+    fast = models.CurseUse("Despair", 1.0, "triggered", duration=8.0, rate=0.5)  # (4 areas laid a duration: Limit 2)
+    slow = models.CurseUse("Despair", 1.0, "triggered", duration=8.0, rate=0.15)  # (1.2 areas)
+    one = models.toad_model([toad, despair], [hand])[3]
+    assert models.toad_model([toad, despair], [fast])[3] == pytest.approx(2 * one)
+    assert models.toad_model([toad, despair], [slow])[3] == pytest.approx(1.2 * one)
+    raised = models.toad_model([toad, despair], [fast], {"Despair": (3.0, models.CURSE_AREAS_WHY)})
+    assert raised[3] == pytest.approx(3 * one) and "areas under the boss counted" in raised[1][0]["basis"]
+    assert models.toad_areas_up(None, 2) == 1.0 and models.toad_areas_up(hand, 2) == 1.0
+    assert _covered("maximum_curse_zones_allowed", "Doedre's Undoing")[0] == "model"
+
+
+def test_energy_triggered_curse_use_carries_its_rate():
+    text = (ROOT / "builder" / "search" / "models.py").read_text(encoding="utf-8")
+    assert 'f"{lasts} each: {up:.0%} of the fight", duration=duration, rate=rate))' in text

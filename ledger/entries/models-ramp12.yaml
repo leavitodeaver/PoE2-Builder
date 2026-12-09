@@ -201,8 +201,8 @@
   confidence: MEDIUM
   notes: >-
     Assumptions.curse_area_limits (GEM43) reads SupportCursedGroundPlayer's maximum_curse_zones_allowed (2) through
-    stat_limit (+ Overabundance, "+N to Limit") for models.curse_areas. Doedre's Undoing's same stat stays OPEN on
-    purpose (MECH81's held undercount: its second area isn't counted; models-mech81.yaml).
+    stat_limit (+ Overabundance, "+N to Limit") for models.curse_areas. Doedre's Undoing's same stat was left OPEN
+    (MECH81's held undercount); COV77 counts a triggered curse's stacked areas (model-cov77-doedre-areas-kept).
   sources: ["builder/search/assumptions.py (curse_area_limits)", "builder/search/models.py (curse_areas)"]
   test_in_game: "Cast a Cursed Ground curse three times: the first area ends."
   status: proposed

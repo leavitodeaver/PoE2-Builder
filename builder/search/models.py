@@ -4569,6 +4569,9 @@ class CurseUse:
     # (RAMP2, fight_ramp.curse_fight) the real fight's length where a cast by hand's first cast is charged within it
     # (curse_model: its cast time over the fight, not its steady share); 0: steady
     fight: float = 0.0
+    # (COV77) a meta-triggered curse's casts a second where its trigger rate is read from its Energy (the trigger lands
+    # it on the boss it hit); 0: cast by hand, or no read rate. toad_model's areas kept up (TOAD_AREAS_UP's note)
+    rate: float = 0.0
 
     @property
     def on_boss(self) -> float:
@@ -4691,7 +4694,7 @@ def curse_uses(groups: list[dict], gems: dict, stats: dict, metres: float,
                 rate = number(rates[name])
                 up = min(1.0, rate * duration)
                 uses.append(CurseUse(name, up, f"triggered by {meta} {rate:.3f} times/s (its Energy), "
-                                               f"{lasts} each: {up:.0%} of the fight", duration=duration))
+                                               f"{lasts} each: {up:.0%} of the fight", duration=duration, rate=rate))
             elif meta in TOTEM_METAS and name in (stats.get("_totem_curse_up") or {}):
                 up, how = stats["_totem_curse_up"][name]  # (MECH101: TOTEM_CURSE's note)
                 uses.append(CurseUse(name, min(1.0, max(0.0, up)), f"cast by {meta}: {how}", duration=duration))
@@ -38723,6 +38726,24 @@ CURSE_AREAS = 2  # maximum_curse_zones_allowed (on Doedre's Undoing; Cursed Grou
 # means little running), so with the Limit of 4 an area makes min(4, 4 / T) a second: T = 1.2 s the headline (3.33, x0.83
 # on the flat 4), 1.1 s a row (3.64); two areas kept on the boss a row (twice that).
 TOAD_SECONDS, TOAD_SECONDS_ROW = 1.2, 1.1
+# (COV77, coverage list B: maximum_curse_zones_allowed on Doedre's Undoing, 3.0; COV58 left it open: GEM43 read the
+# build's Limit into the rows only) A curse triggered from its Energy (CurseUse.rate: Cast on Critical and the like,
+# its trigger landing it on the boss it hit) lays a new area each trigger, and past the Limit the oldest goes (MECHB34's
+# reading, poe-vault "new areas overwrite existing ones"), so it keeps min(Limit, rate x duration) areas under the boss
+# with no press of yours: each its own Limit of 4 toads (max_toads_per_doedre_cursed_ground: "per" ground), all leaping
+# at the boss in them. Headline (MEDIUM-LOW): explosions x that count (at least 1), the Limit with the build's Limit
+# sources (curse_areas, GEM43). A curse cast by hand stays one area (a second costs a cast each duration: the row
+# before), and a curse triggered by minion deaths too (its areas land at the dying minion: UNVERIFIED that they stack
+# on the boss). (checked: the only other reader of the count is doom_blast_model, which reads it unchanged.)
+TOAD_AREAS_WHY = "a triggered curse's areas kept up: min(Limit, its rate x duration), each its own 4 toads (COV77)"
+
+
+def toad_areas_up(curse: "CurseUse | None", limit: float) -> float:
+    """(COV77) The cursed areas a Doedre's Undoing curse keeps under the boss: 1, or min(Limit, rate x duration) for a
+    curse triggered at a read rate (TOAD_AREAS_WHY)."""
+    if curse is None or curse.rate <= 0 or curse.duration <= 0:
+        return 1.0
+    return max(1.0, min(max(limit, 1.0), curse.rate * curse.duration))
 # (GEM43, routed by the manager 25 Nov 08:40; touches MECH-B's toad_model / annihilation_model, structure kept; an
 # UNDERCOUNT) The game's text for maximum_curse_zones_allowed is "[Limit] {0} areas of [Curse|Cursed] Ground"
 # (gem_stat_descriptions.csd, 26650308), and the three supports carrying it (Cursed Ground, Doedre's Undoing, Hayoxi's
@@ -38772,8 +38793,9 @@ def toad_model(skills: list[Skill], curses: list[CurseUse],
         if curse is not None and curse.stay < 1.0 - 1e-9:
             how += (f"; the boss stays in the cursed area {curse.stay:.0%} of it (MECH114's curse_zone_walk; MECHB116, "
                     f"the one rule; row: the boss standing still, {curse.share:.0%})")
-        per_second = share * toads_per_second()
         limit, limit_how = curse_areas(areas, curse.name if curse is not None else None)  # (GEM43: the rows' areas)
+        kept = toad_areas_up(curse, limit)  # (COV77: a triggered curse's areas stack on the boss)
+        per_second = share * toads_per_second() * kept
         mods += trigger_rate(DARK_CONSEQUENCES, per_second * TOAD_SPAWN_SECONDS)  # (PoB: 4 hits a second per unit rate)
         if share > 0:
             groups.add(toad.group)
@@ -38786,12 +38808,17 @@ def toad_model(skills: list[Skill], curses: list[CurseUse],
                                 f"(RESEARCH44 R44-13: it rises 0.833 s, its leap hits at 0.265 s), so the Limit of "
                                 f"{TOADS_PER_AREA} live toads holds an area to {toads_per_second():.2f} a second (PoB alone: "
                                 f"4 a second whether or not an area is up). Rows: {TOAD_SECONDS_ROW:g} s a toad, "
-                                f"{share * toads_per_second(TOAD_SECONDS_ROW):.2f} a second; {limit:g} areas kept on the "
-                                f"boss, {limit * per_second:.2f} (another cast each duration for each; UNVERIFIED whether "
-                                "every area's toads reach it)" + (f"; {limit:g} areas: {limit_how}" if limit_how else "")),
-                      "play": (f"Keep the cursed area under the boss: recast the curse as it runs out. Casting it "
-                               f"{limit:g} times each duration keeps {limit:g} areas up: up to {limit:g}x the toads (not "
-                               "counted)."),
+                                f"{share * toads_per_second(TOAD_SECONDS_ROW) * kept:.2f} a second"
+                                + (f"; {kept:.2f} areas under the boss counted ({TOAD_AREAS_WHY}), one area "
+                                   f"{per_second / kept:.2f}" if kept > 1 else
+                                   f"; {limit:g} areas kept on the boss, {limit * per_second:.2f} (another cast each "
+                                   "duration for each; UNVERIFIED whether every area's toads reach it)")
+                                + (f"; {limit:g} areas: {limit_how}" if limit_how else "")),
+                      "play": ((f"Your trigger lays the curse's areas on the boss: {kept:.2f} up at once (Limit "
+                                f"{limit:g}), each with its own toads." if kept > 1 else
+                                f"Keep the cursed area under the boss: recast the curse as it runs out. Casting it "
+                                f"{limit:g} times each duration keeps {limit:g} areas up: up to {limit:g}x the toads (not "
+                                "counted).")),
                       "confidence": "MEDIUM-LOW"})
     return mods, notes, groups, died
 

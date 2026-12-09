@@ -231,3 +231,26 @@
             "scratch/manager/research/patchnotes (0.5.4b)"]
   test_in_game: "Shockchain Arrow a lone shocked boss, then Lightning Arrow it: watch for a Rod at the boss and its bursts."
   status: proposed
+
+- id: model-cov77-doedre-areas-kept
+  title: "Doedre's Undoing's Limit of 2 cursed areas: a curse triggered at a read rate keeps min(Limit, rate x duration) areas under the boss, each with its own toads (models.toad_areas_up in toad_model)"
+  kind: model
+  model: toad_model
+  stats: ["maximum_curse_zones_allowed"]
+  skill: ["Doedre's Undoing"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    SupportDoedresUndoingPlayer: maximum_curse_zones_allowed 2 ("[Limit] {0} areas of [Curse|Cursed] Ground",
+    gem_stat_descriptions.csd 26650308), max_toads_per_doedre_cursed_ground 4 (a Limit per ground). GEM43 read the
+    build's Limit sources into the toad rows only (COV58 left the stat open for that). Now, for a curse whose trigger
+    rate is read from its Energy (CurseUse.rate, set in curse_uses' Energy branch: the trigger lands the curse on the boss
+    it hit), each trigger lays an area and past the Limit the oldest goes (MECHB34's reading, poe-vault 0.5: "new areas
+    overwrite existing ones"), so min(Limit, rate x duration) areas stand under the boss, each spawning its own toads:
+    Dark Consequences' explosions x that count (at least 1). A curse cast by hand stays one area (a second costs a cast
+    each duration: the row, as before); a curse triggered by minion deaths too (its areas land at the minion: UNVERIFIED
+    that they stack on the boss). The Limit includes the build's Limit sources (curse_areas). Moves Dark Consequences'
+    rate and the Witchtoad deaths on builds with Doedre's Undoing on a meta-triggered curse.
+  sources: ["builder/search/models.py (TOAD_AREAS_WHY, toad_areas_up, toad_model, CurseUse.rate, curse_uses)",
+            "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_int.lua (SupportDoedresUndoingPlayer)"]
+  test_in_game: "Trigger a Doedre's Undoing curse fast on a boss: two areas stand under it and toads come from both."
+  status: proposed
