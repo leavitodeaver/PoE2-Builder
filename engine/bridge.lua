@@ -6732,6 +6732,24 @@ installRadiusModel = function()
 						end
 					end
 				end
+				-- (POBA3D, conditions.chill_magnitude's note) the Chill's magnitude on the boss: with the tool's
+				-- mechChillMagnitude input, PoB's "Base" ChillBase 30 (CalcSetup 86, scaled by the main skill's Chill
+				-- magnitude modifiers in CalcPerform's ailment loop) becomes a ChillOverride of the build's own magnitude
+				-- (not scaled again: the modifiers are in it), same tags; CurrentChill still takes the larger of every
+				-- source and PoB's MaximumChill caps it. No input: PoB's own reading.
+				local chillInput = build.configTab and build.configTab.input
+					and tonumber(build.configTab.input["mechChillMagnitude"])
+				local chillList = chillInput and chillInput > 0 and env.modDB and env.modDB.mods and env.modDB.mods.ChillBase
+				if chillList then
+					for i = #chillList, 1, -1 do
+						local mod = chillList[i]
+						if mod.source == "Base" and mod.type == "BASE" then
+							table.remove(chillList, i)
+							env.modDB:NewMod("ChillOverride", "BASE", chillInput, "Chill (the build's hits)", mod.flags,
+								mod.keywordFlags, unpack(mod))
+						end
+					end
+				end
 				-- (COV44's own setter of the same two Helmet conditions was here; removed when MECH90's helmetConditions
 				-- landed in train 91: one setter)
 				-- (MECHB85) a group's SkillData again on every skill copy: Full DPS's accelerated re-build wiped it

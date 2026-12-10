@@ -175,3 +175,27 @@ def test_all_damage_contributes_to_freeze_reaches_pob():
     assert "All Damage from Hits Contributes to Chill Magnitude" in lines  # (its twin PoB reads right: unchanged)
     # the weapon-local twin is read right and not replaced
     assert wrong("All Damage from Hits with this Weapon Contributes to Freeze Buildup", "Frostbreath") is None
+
+
+def test_chill_magnitude_from_the_builds_hits():
+    """POBA3E (POBA3D's job (1); the manager's 04:15 grant): with the Chilled box on, PoB gives the player ChillBase 30
+    (CalcSetup 86) scaled by the main skill's Chill magnitude modifiers and capped at MaximumChill, so every Chill read
+    the cap (POE2T18226: Frostbolt's 0.1% Chill read 50, Heatshiver 126 -> 189). conditions.chill_magnitude gives the
+    build's own magnitude (its hits, the 30% floor) and the bridge swaps PoB's Base ChillBase for a ChillOverride of it."""
+    from builder.search import conditions as c
+    # hits that Chill under the game's 30% floor: the floor (the lowest Chill that exists), not PoB's 50
+    weak = {"ChillChanceOnHit": 0, "EnemyAilmentThreshold": 71303, "ChillHitDamage": 90, "ChillCritDamage": 180,
+            "CritChance": 12, "MaximumChill": 50}
+    assert c.chill_magnitude(weak)[0] == 30.0
+    # hits that Chill 40% (crits 80%, capped at 50) at 10% crit: 0.9 x 40 + 0.1 x 50 = 41
+    strong = {"ChillChanceOnHit": 100, "EnemyAilmentThreshold": 1000, "ChillHitDamage": 400, "ChillCritDamage": 800,
+              "CritChance": 10, "MaximumChill": 50}
+    value, how = c.chill_magnitude(strong)
+    assert value == 41.0 and "MEDIUM" in how
+    # only crits reach the floor: the floor, with the crit's magnitude named
+    crits = dict(strong, ChillHitDamage=200, ChillCritDamage=400)
+    assert c.chill_magnitude(crits)[0] == 30.0 and "critical" in c.chill_magnitude(crits)[1]
+    assert "MaximumChill" in c.CHILL_FIELDS
+    text = BRIDGE.read_text(encoding="utf-8")
+    assert 'build.configTab.input["mechChillMagnitude"]' in text and c.CHILL_MAGNITUDE_INPUT == "mechChillMagnitude"
+    assert 'mod.source == "Base" and mod.type == "BASE"' in text and 'NewMod("ChillOverride", "BASE", chillInput' in text

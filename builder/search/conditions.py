@@ -6833,7 +6833,8 @@ CHILL_SECONDS = 8.0  # KeywordPopups Chill: "lasts ... 8 seconds on non-players 
 CHILL_FLOOR = 30.0  # KeywordPopups Chill: "Chills smaller than 30% will be ignored, so small Hits can fail to Chill"
 # The fields chill_share reads (the Chilled box, "Chilled enemies" lines, Mana Remnants' Chilled share)
 CHILL_FIELDS = ("ChillChanceOnHit", "Speed", "HitChance", "ChillDuration", "ChillEffectMod", "EnemyAilmentThreshold",
-                "CritChance", "ChillHitDamage", "ChillCritDamage", *(f"{t}{a}" for t in models.DAMAGE_TYPES for a in ("HitAverage", "CritAverage")))
+                "CritChance", "ChillHitDamage", "ChillCritDamage", "MaximumChill",  # (POBA3D: chill_magnitude's cap)
+                *(f"{t}{a}" for t in models.DAMAGE_TYPES for a in ("HitAverage", "CritAverage")))
 EVIDENCE_FIELDS.extend(f for f in CHILL_FIELDS if f not in EVIDENCE_FIELDS)
 EVIDENCE_FIELDS.extend(f for f in ("IgniteDuration", "IgniteStackPotential") if f not in EVIDENCE_FIELDS)  # (MECH81)
 EVIDENCE_FIELDS.extend(f for f in ("IgniteChanceRoll",) if f not in EVIDENCE_FIELDS)  # (MECH112: ignite_roll_chance)
@@ -7023,6 +7024,53 @@ def chill_share(stats: dict) -> float:
 
 
 CHILL_CONSUMES = "_chill_consumes"  # (MECH106) the main Icestorm's Chill consumes a second (Conditions.evidence)
+
+# The Chill's magnitude on the boss (POBA3D, job POBA3D; the manager's 04:15 grant for the shared Chill hand-off, recorded
+# in r10/shared_functions.tsv). With the "Is the enemy Chilled?" box on, PoB's CalcSetup 86 gives the player
+# ChillBase 30 (gated on the enemy's Chilled), and CalcPerform 3330-3362 scales it by the MAIN skill's Chill magnitude
+# modifiers (EnemyChillMagnitude / AilmentMagnitude) and caps it at MaximumChill: a fixed 30% Chill x the skill's
+# multiplier, whatever the build's hits really reach. Real PoB POE2T18226 (Frostbolt 20, 90 cold damage against a
+# 71,303 threshold: a 0.1% Chill the game ignores): CurrentChill = 50 (Frostbolt's 195% more x 30, capped), so
+# Heatshiver's "Gain 1% of Cold damage as Extra Fire damage per 1% Chill Magnitude" read 50 (TotalDPS 126 -> 189), and the
+# boss's Chill Slow was the 50% cap (an OVERCOUNT; the box's "Effect of Chill" can only raise it: CurrentChill = max).
+# The other way, a hit whose Chill tops 30 x the multiplier was read low (an UNDERCOUNT). The game (KeywordPopups Chill):
+# "Chill Magnitude depends on the Chilling damage dealt relative to the target's Elemental Ailment Threshold", and
+# "Chills smaller than 30% will be ignored": every Chill on the boss is at least 30%. So the magnitude here is:
+#   * the main skill's hit Chill (chill_effect: its damage / the threshold x its own Chill magnitude modifiers, PoB's
+#     ChillEffectMod), each capped at PoB's MaximumChill, normal and critical hits weighed by CritChance, where a
+#     non-critical hit reaches the 30% floor (a crit's higher Chill stands for its share of the hits: MEDIUM, the boss
+#     keeps the strongest Chill while it lasts, so this is the lower reading; the crit's magnitude is a row);
+#   * else CHILL_FLOOR (30): the boss is Chilled by crits only, or by grounds, auras, Biting Frost II, the other groups or
+#     a beast, whose magnitudes aren't read here (LOW-MEDIUM): the game's floor, the lowest Chill that exists (the lower
+#     reading; the crit-only magnitude is a row).
+# The resolver writes it as the config input CHILL_MAGNITUDE_INPUT while the Chilled box is on; the bridge (wrappedInitEnv)
+# swaps PoB's "Base" ChillBase for a ChillOverride of this value (not scaled again by the skill's modifiers: they are in it),
+# so CurrentChill, the boss's Chill Slow, Bonechill and every "per Chill Magnitude" line read it. PoB's own other ChillBase
+# lines ("Chills from your Hits always reduce Action Speed by at least N%", the corpse / Chilled Ground ones) and its
+# chilling-area ChillOverrides (CalcPerform 1322-1342) stay as PoB reads them, the larger one wins (CurrentChill = max).
+CHILL_MAGNITUDE_INPUT = "mechChillMagnitude"
+
+
+def chill_magnitude(stats: dict) -> tuple[float, str]:
+    """(the Chill magnitude on the boss in %, how) from the main skill's hits (the note above); CHILL_FLOOR when they
+    don't reach it."""
+    cap = number(stats.get("MaximumChill")) or 50.0
+    floor = min(CHILL_FLOOR, cap)
+    if number(stats.get("ChillChanceOnHit")) <= 0 or number(stats.get("EnemyAilmentThreshold")) <= 0:
+        return floor, (f"{floor:g}% (the game's floor: the main skill's hits don't Chill the boss; another source's "
+                       "magnitude isn't read, LOW-MEDIUM)")
+    normal, critical, basis = chill_effect(stats)
+    crit = min(max(number(stats.get("CritChance")), 0.0), 100.0) / 100.0
+    normal, critical = min(normal, cap), min(critical, cap)
+    if normal >= CHILL_FLOOR:
+        value = (1.0 - crit) * normal + crit * max(critical, normal)
+        return round(value, 1), (f"{value:.1f}% (the main skill's hits: {normal:.1f}% a hit, {critical:.1f}% a critical "
+                                 f"hit at {crit:.0%}, from {basis}; MEDIUM; capped at {cap:g}%)")
+    if critical >= CHILL_FLOOR:
+        return floor, (f"{floor:g}% (the game's floor: only the main skill's critical hits Chill, at {critical:.1f}%; "
+                       f"with it {critical:.1f}%; MEDIUM)")
+    return floor, (f"{floor:g}% (the game's floor: the main skill's hits Chill {normal:.1f}% / {critical:.1f}% critical, "
+                   "under the 30% the game ignores; another source's magnitude isn't read, LOW-MEDIUM)")
 
 
 def chilled_share(stats: dict) -> float:
@@ -19137,6 +19185,15 @@ class Conditions:
         if stop != getattr(self, "stop_written", None):
             changes[bosses.STOP_SHARE_INPUT] = stop if stop is not None else False
             self.stop_written = stop
+        # (POBA3D) the Chill's magnitude on the boss for the bridge's ChillOverride (chill_magnitude's note), written while
+        # the Chilled box is on and when it moves by a point or more, cleared with the box
+        shares = getattr(self, "_share_stats", None)  # (evidence()'s stats this round)
+        chill = chill_magnitude(dict(shares)) if shares is not None and self.active.get("conditionEnemyChilled") else None
+        self.chill_how = chill[1] if chill else ""
+        level = round(chill[0]) if chill else None
+        if level != getattr(self, "chill_written", None):
+            changes[CHILL_MAGNITUDE_INPUT] = level if level is not None else False
+            self.chill_written = level
         if changes:
             self.build.set_config(changes)
         return bool(changes)
