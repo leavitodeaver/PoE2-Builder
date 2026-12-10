@@ -154,27 +154,12 @@ def chariot_rate(hits: float, glory_flat: float, glory_inc: float, use_time: flo
 
 
 def chariot_hit(build: Any) -> tuple[float, str]:
-    """(AUDIT69 A67-61: the main's hit scaled carried its SUPPORTS' multipliers onto a granted attack they don't support)
-    (one charge's hit, how): Weapon 1's own damage (bridge.weaponDamage: base + local, the tooltip's) as a 558% attack
-    scored by bridge.grantedAttackHit with the build's GLOBAL modifiers (attack, melee, area, damage types, crit) and none
-    of the main skill's supports; (0, why) without a weapon or a bridge."""
-    from builder.search import models
+    """(AUDIT69 A67-61) (one charge's hit, how): master_at_arms.granted_weapon_hit at 558% (Weapon 1's own damage, the
+    build's global modifiers, none of the main skill's supports)."""
+    from builder.preview.master_at_arms import granted_weapon_hit
 
-    try:
-        weapon = build.call("weaponDamage")
-        if not weapon.get("found") or not weapon.get("damage"):
-            return 0.0, "no weapon in Weapon 1: no Chariot hit"
-        row = build.call("grantedAttackHit", id="LiberatorsChariot", name="Liberator's Chariot",
-                         mult=CHARIOT_PCT / 100, crit=weapon.get("crit") or 5, damage=weapon["damage"],
-                         types=["Melee", "Physical"])
-    except Exception as error:
-        return 0.0, f"not scored ({type(error).__name__})"
-    hit = models.number(row.get("AverageDamage"))
-    if hit <= 0:
-        return 0.0, f"PoB scored no hit ({row.get('reason') or 'no reason given'})"
-    return hit, (f"{hit:,.0f} a charge: Weapon 1's own damage ({weapon.get('type') or 'weapon'}) at {CHARIOT_PCT:g}% with "
-                 f"the build's global modifiers, none of the main skill's supports (PoB's grantedAttackHit; hit and crit "
-                 f"chance in)")
+    hit, how = granted_weapon_hit(build, "LiberatorsChariot", "Liberator's Chariot", CHARIOT_PCT, ["Melee", "Physical"])
+    return hit, (f"{hit:,.0f} a charge: {how}" if hit > 0 else how)
 
 
 def glory_consumed(build: Any) -> float:
@@ -288,18 +273,37 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"average. Their damage is published nowhere (a GAP, an UNDERCOUNT): 0 until the 11 Dec "
                                 f"data; {where}{ASTERISK}")})
         if "Oathsworn" in have:
+            # (RESEARCH104 R104-8, MEDIUM / LOW-MEDIUM) The Hammer of Faith's words, so its pool and weights
+            # (conditions.SHRINE_WEIGHTS, R26-39 / R37-10); one roll a becoming Honourbound, 20 s
+            from builder.search import conditions as shrine_conditions
+
             if not math.isfinite(fill):
-                share, said = 0.0, "never Honourbound: 0"
+                roll, said = 0.0, "never Honourbound: 0"
             elif not math.isfinite(held):
-                share, said = 0.0, "Honourbound once, early, the rest of the fight: one buff, ~0 of a long fight"
+                roll, said = 0.0, "Honourbound once, early, the rest of the fight: one buff, ~0 of a long fight"
             else:
-                share = min(1.0, SHRINE_SECONDS / cycle)
-                said = f"a 20 s buff every {cycle:.1f} s cycle: {share:.0%} of the fight"
-            notes.append({"label": f"Oathsworn's Shrine buff{ASTERISK}", "value": f"{share:.0%} uptime",
-                          "confidence": "LOW",
-                          "basis": (f"a random non-damaging Shrine buff when you become Honourbound: {said}; its pool "
-                                    f"in 1.0 is unpublished, so no buff is counted (an UNDERCOUNT where a speed Shrine "
-                                    f"rolls){ASTERISK}")})
+                roll = min(1.0, SHRINE_SECONDS / cycle)
+                said = f"a 20 s buff every {cycle:.1f} s cycle: {roll:.0%} of the fight holds one"
+            weights = shrine_conditions.SHRINE_WEIGHTS
+            pick = {k: v / sum(weights.values()) for k, v in weights.items()}
+            accel, diamond = roll * pick.get("Acceleration", 0.0), roll * pick.get("Diamond", 0.0)
+            if accel > 0:
+                mods += [models.raw_mod(n, "INC", round(accel * shrine_conditions.SHRINE_SKILL_SPEED, 2), tag="Knight")
+                         for n in ("Speed", "WarcrySpeed", "TotemPlacementSpeed")]
+            crit = min(100.0, max(0.0, models.number(stats.get("CritChance")))) / 100
+            multi = models.number(stats.get("CritMultiplier"))
+            multi = multi / 100 if multi > 10 else multi
+            factor = (multi / (1 + crit * (multi - 1)) - 1) if multi > 1 else 0.0
+            if diamond > 0 and factor > 0:
+                mods.append(models.raw_mod("DPS", "MORE", round(100 * diamond * factor, 3), main.name, tag="Knight"))
+            notes.append({"label": f"Oathsworn's Shrine buff{ASTERISK}", "value": f"{roll:.0%} uptime",
+                          "confidence": "LOW-MEDIUM",
+                          "basis": (f"a random non-damaging Shrine buff when you become Honourbound: {said}. The pool and "
+                                    f"weights read as The Hammer of Faith's (the same words, R104-8): Acceleration "
+                                    f"{accel:.1%} of the fight ({shrine_conditions.SHRINE_SKILL_SPEED:g}% increased Skill "
+                                    f"Speed), Diamond {diamond:.1%} (always Critical Hits: the main's hits x"
+                                    f"{1 + factor:.2f} then, from {crit:.0%} at x{multi:.2f}); the rest are defence / loot "
+                                    f"(rows only); RE-CHECK at 1.0{ASTERISK}")})
     # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
     if "Bannerlord" in have:
         standard = alloc.get("standard") or STANDARDS[0]

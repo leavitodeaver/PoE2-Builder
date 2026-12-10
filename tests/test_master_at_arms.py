@@ -169,3 +169,52 @@ def test_the_weapon_mastery_applies_only_with_its_weapon():
     assert any("any weapon" in n["label"] for n in notes)
     lines = maa.after_call(build, "sourceLines", {"lines": []})["lines"]
     assert not any(e["text"] == "Final Strikes can be performed twice in succession" for e in lines)
+
+
+def test_the_thrown_skills_hits_from_the_cards():
+    """RESEARCH104 R104-1..3: the rates from the cards; the damage a LOW best judgment (55%, rows 0 / 47 / 66%)."""
+    rate, _ = maa.thrown_hits("Forge of the Molten One", [], {"attack", "strike"}, 3.0)
+    assert rate == pytest.approx(1 / 0.6)  # (a Flare a Redblade-Forged, one every 0.6 s)
+    assert maa.thrown_hits("Forge of the Molten One", [], {"attack", "slam"}, 3.0)[0] == pytest.approx(0.6)  # (6 / 10 s)
+    assert maa.thrown_hits("Tempest of the Snowy Peaks", [], {"slam"}, 3.0)[0] == pytest.approx(0.5)  # (10 / 2 / 10 s)
+    assert maa.thrown_hits("Tempest of the Snowy Peaks", ["Myriad Flurry"], {"slam"}, 3.0)[0] == pytest.approx(0.9)
+    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"projectile"}, 3.0)[0] == pytest.approx(1.0)  # (10 / 10 s)
+    assert maa.thrown_hits("Conduit of the Stormy Seas", [], {"strike"}, 3.0)[0] == 0  # (no Lightning Strikes)
+    assert maa.THROWN_PCT == 55 and maa.THROWN_ROWS == (0.0, 47.0, 66.0)
+
+
+class _Bridge(SimpleNamespace):
+    def call(self, method, **kwargs):
+        if method == "weaponDamage":
+            return {"found": True, "damage": {"Physical": [10, 20]}, "crit": 5, "type": "One Hand Sword"}
+        if method == "grantedAttackHit":
+            return {"AverageDamage": 10.0 * kwargs["mult"] * 100}
+        raise KeyError(method)
+
+
+def test_vampiric_boost_and_the_thrown_hits_in_the_model(monkeypatch):
+    from builder.search import bosses
+
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.4, ""))
+    build = _Bridge(ctx=SimpleNamespace(gems={"Slicing Winds": {"tags": ["attack", "strike"]}}),
+                    equipped={"Weapon 1": SimpleNamespace(raw="", type="One Hand Sword")})
+    maa.before_call(build, "setClass", {"className": "Duelist"})
+    build.maa_alloc = {**maa.default_allocation(), "tradition": None, "mastery": "Determination",
+                       "lessons": "Forge of the Molten One", "fan": []}
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0}
+    mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)
+    boost = next(m for m in mods if m.get("name") == "PhysicalDamage")
+    assert boost["value"] == pytest.approx(30 / 12, abs=1e-3)  # (one Strike in 12: 2/s over 6 s)
+    assert added == pytest.approx((1 / 0.6) * 550)  # (Flares at 55% of the weapon's 10: 550 in the fake bridge)
+    assert any("BEST JUDGMENT" in n["basis"] for n in notes)
+
+
+def test_node_granted_buttons_are_one_list():
+    """A67-71 (a): node-granted presses (new_nodes' Command / Dreamer's Path) through master_at_arms.granted_buttons."""
+    build = SimpleNamespace(new_nodes_buttons=["Command: Instability"])
+    assert maa.granted_buttons(build) == ["Command: Instability"]
+    maa.register_buttons(lambda b: ["Other", "Command: Instability"])
+    try:
+        assert maa.granted_buttons(build) == ["Command: Instability", "Other"]
+    finally:
+        maa.BUTTON_PROVIDERS.pop()

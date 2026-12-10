@@ -221,3 +221,20 @@ def test_valour_from_every_source_blocks_rage_and_feeds_the_defence(monkeypatch)
     assert not valour.blocks_rage(honour, in_presence=False) and valour.blocks_rage(honour, False, 10.0)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert not valour.blocks_rage(honour)
+
+
+def test_oathsworns_shrine_is_the_hammer_of_faiths_pool(monkeypatch):
+    """R104-8: one roll a becoming Honourbound; Acceleration and Diamond at their weights x the cycle share."""
+    from builder.search import conditions
+
+    monkeypatch.setattr(conditions, "boss_in_presence", lambda build, texts=None: {"_boss_in_presence": True})
+    build = _build()
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0,
+             "CritChance": 20.0, "CritMultiplier": 2.0}
+    mods, notes, _ = knight.knight_model(build, SimpleNamespace(name="Boneshatter"), stats)
+    row = next(n for n in notes if n["label"].startswith("Oathsworn"))
+    assert "Hammer of Faith" in row["basis"]
+    speed = next(m for m in mods if m.get("name") == "Speed" and m.get("type") == "INC")
+    roll = float(row["value"].split("%")[0]) / 100
+    assert speed["value"] == pytest.approx(roll * 30 / 320 * 60, abs=0.05)
+    assert any(m.get("name") == "DPS" and m.get("value", 0) > 0 for m in mods)  # (Diamond's crits, x2 / 1.2)

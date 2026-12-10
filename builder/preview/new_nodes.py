@@ -101,6 +101,11 @@ def hound_presses(hounds: int, explosion: float, main_dps: float, cast: float = 
     return (hounds / revive if gain > 0 else 0.0), gain
 
 
+def pressed_buttons(build: Any) -> list[str]:
+    """(A67-71 (a)) The buttons this module's model pressed last pass (master_at_arms.granted_buttons' provider)."""
+    return list(getattr(build, "new_nodes_buttons", None) or [])
+
+
 def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
     """(mods, notes, added DPS) of the build's 1.0 nodes on Infernalist / Acolyte of Chayula / Blood Mage."""
     from builder.search import models
@@ -120,6 +125,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     mods: list[dict] = []
     notes: list[dict] = []
     added = 0.0
+    buttons: list[str] = []
     main_dps = models.number(stats.get("TotalDPS"))
     if ascendancy == "Infernalist" and HELLHOUND in held:
         hounds = 1 + (2 if "Loyal Pack" in have else 0)
@@ -129,6 +135,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
         dps = presses * boom
         added += dps
         if presses > 0:
+            buttons.append("Command: Instability")
             mods.append({**models.raw_mod("DPS", "MORE", -100 * presses * COMMAND_CAST, main.name),
                          models.PLAYER_TIME_KEY: "Command: Instability presses"})
         notes.append({"label": f"Infernal Hound: Command: Instability{' (Loyal Pack: 3 hounds)' if hounds > 1 else ''}"
@@ -140,8 +147,12 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"Fire (1632-2447, poe2db L20, provisional) through the boss's {resist:g}% Fire "
                                 f"resistance = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
                                 f"({COMMAND_CAST:g} s, LOW): {'pressed' if presses > 0 else 'not pressed (the main skill deals more in that time)'}"
-                                f" ({gain:+,.0f} a press). Not counted: the minion damage modifiers on the explosion (base "
-                                f"only, an UNDERCOUNT); the exploded hound's Ignite aura while it revives{ASTERISK}"),
+                                f" ({gain:+,.0f} a press). Its press rate is chosen here, not by Search.command_round "
+                                f"(the hound's Command isn't a PoB skill: a labelled exception, A67-71 (b)); a button "
+                                f"(master_at_arms.granted_buttons). Not counted: the minion damage modifiers on the "
+                                f"explosion (base only, an UNDERCOUNT); Loyal Pack's 2 extra hounds' Ignite auras (PoB "
+                                f"models one hound; only the strongest Ignite counts on a boss); and the exploded hound's "
+                                f"aura is lost while it revives though PoB keeps it all fight (a small OVERCOUNT){ASTERISK}"),
                       "play": (f"Command your Infernal Hounds to explode on the boss as each revives (about "
                                f"{hounds / HOUND_REVIVE * 60:.0f} a minute){ASTERISK}" if presses > 0 else "")})
     if "Shared Teachings" in have:
@@ -151,6 +162,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
             boom = sum(DREAMERS_PATH) / 2 * (1 - resist / 100)
             rate = min(1 / DREAMERS_PATH_COOLDOWN, 1 / KEEPER_REVIVE)
             added += rate * boom
+            buttons.append("Dreamer's Path")
             notes.append({"label": label, "value": f"{rate * boom:,.0f} DPS", "confidence": "LOW",
                           "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the Companion timer, 1.0.0 line "
                                     f"589; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
@@ -176,6 +188,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
         if name in have:
             notes.append({"label": f"{name}{ASTERISK}", "value": 0, "confidence": "LOW",
                           "basis": f"{what}: 0, a GAP (an UNDERCOUNT) until the 11 Dec data{ASTERISK}"})
+    build.new_nodes_buttons = buttons
     free = [n for n in NEW_NODES[ascendancy] if n.name not in have and (not n.requires or n.requires in held)]
     if free:
         notes.append({"label": f"{ascendancy}'s new 1.0 nodes{ASTERISK}", "value": "not taken", "confidence": CONFIDENCE,

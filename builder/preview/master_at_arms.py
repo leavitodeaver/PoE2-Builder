@@ -221,6 +221,39 @@ def add_class(data: Any) -> Any:
     return data
 
 
+# Node-granted buttons (AUDIT69 A67-71 (a); NEWS2's offer accepted, the manager 10 Dec 01:35) ----------------------------
+# ONE list of the presses that ascendancy nodes grant (node-granted skills AND ascendancy Commands), for the button cap
+# (constraints.player_buttons / Gems.buttons count granted_buttons(build)). Each lane registers a provider
+# (build -> list of button names the build presses now, as its model last chose); NEWD2's new_nodes (Command:
+# Instability, Dreamer's Path) here; NEWS2's shadow.granted_buttons registers itself the same way.
+BUTTON_PROVIDERS: list = []
+
+
+def register_buttons(provider) -> None:
+    """Add a provider (build -> list[str]) once."""
+    if provider not in BUTTON_PROVIDERS:
+        BUTTON_PROVIDERS.append(provider)
+
+
+def granted_buttons(build: Any) -> list[str]:
+    """Every registered provider's pressed buttons for this build (in order, each name once; a failing provider gives
+    none)."""
+    out: list[str] = []
+    for provider in BUTTON_PROVIDERS:
+        try:
+            names = provider(build) or []
+        except Exception:
+            names = []
+        out += [n for n in names if n not in out]
+    return out
+
+
+def _register_own() -> None:
+    from builder.preview import new_nodes
+
+    register_buttons(new_nodes.pressed_buttons)
+
+
 # The build's identity (state.Build.call's wrapper) -------------------------------------------------------------
 
 def before_call(build: Any, method: str, kwargs: dict) -> dict:
@@ -297,6 +330,72 @@ def weapon_adds(build: Any, element: str) -> float:
         if m and m.group(3).lower() == element.lower():
             total += (float(m.group(1)) + float(m.group(2))) / 2
     return total
+
+
+def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: list[str] | None = None,
+                       ) -> tuple[float, str]:
+    """(R10 NEWD2; AUDIT69 A67-61's route, shared by the Knight's Chariot and the thrown skills here) (one hit, how): Weapon
+    1's own damage (bridge.weaponDamage: base + local, the tooltip's) as a `pct`% attack scored by bridge.grantedAttackHit
+    with the build's GLOBAL modifiers and none of the main skill's supports (PoB: hit and crit chance in); (0, why)
+    without a weapon or a bridge."""
+    from builder.search import models
+
+    try:
+        weapon = build.call("weaponDamage")
+        if not weapon.get("found") or not weapon.get("damage"):
+            return 0.0, "no weapon in Weapon 1: no hit"
+        row = build.call("grantedAttackHit", id=skill_id, name=name, mult=pct / 100, crit=weapon.get("crit") or 5,
+                         damage=weapon["damage"], types=list(types or []))
+    except Exception as error:
+        return 0.0, f"not scored ({type(error).__name__})"
+    hit = models.number(row.get("AverageDamage"))
+    if hit <= 0:
+        return 0.0, f"PoB scored no hit ({row.get('reason') or 'no reason given'})"
+    return hit, (f"Weapon 1's own damage ({weapon.get('type') or 'weapon'}) at {pct:g}% with the build's global "
+                 f"modifiers, none of the main skill's supports (PoB's grantedAttackHit)")
+
+
+# (RESEARCH104 R104-1..3, LOW, RE-CHECK at 1.0) the thrown skills' own hits (Flare, Molten Eruption, Ice Burst, Icy Slam,
+# Brinerot Arc) print no damage anywhere: best judgment ~55% Attack Damage a hit (the tree's other triggered attacks:
+# Sand of the Dunes L15 47%, Blades of the Blackguard L13 66%), rows 0 / 47 / 66%; each on Weapon 1's damage (the thrown
+# weapon read as a copy of it, LOW). Their rates from the cards (R102-52 / R104):
+THROWN_PCT, THROWN_ROWS = 55.0, (0.0, 47.0, 66.0)
+SPHERE_DURABILITY, TEMPEST_DURABILITY, CONDUIT_DURABILITY = 6, 10, 10  # (Slams take 1 / 2 / -, Projectiles - / 1 / ?)
+ARC_EVERY = 0.15  # "at most one Brinerot Arc every 0.15 seconds"
+VAMPIRIC_EVERY, VAMPIRIC_MORE = 6.0, 30.0  # (R104-4: "Vampirically Boosted ... 30% more Physical Damage", once / 6 s)
+
+
+def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float) -> tuple[float, str]:
+    """(hits on the boss a second, how) of the chosen Lessons in War skill's own hits from the main skill's uses (`tags`:
+    its gem tags): a Sphere / Tempest / Conduit thrown every 10 s (its duration), the boss taken within its reach."""
+    life = SPHERE_SECONDS
+    if lesson == "Forge of the Molten One":
+        flares = min(uses, 1 / REDBLADE_EVERY) if "strike" in tags else 0.0
+        eruptions = min(uses, SPHERE_DURABILITY / life) if "slam" in tags else 0.0
+        return flares + eruptions, (f"Flares: a Strike consuming Redblade-Forged (one every 0.6 s within 3 m) "
+                                    f"{flares:.2f}/s; Molten Eruptions: a Slam each, 6 a Sphere (its durability) "
+                                    f"{eruptions:.2f}/s")
+    if lesson == "Tempest of the Snowy Peaks":
+        tempests, durability = (3, 6) if "Myriad Flurry" in fans else (1, TEMPEST_DURABILITY)
+        bursts = min(uses, tempests * durability / 2 / life) if "slam" in tags else 0.0
+        slams = 0.0
+        if "Avalanche" in fans and "projectile" in tags and "Myriad Flurry" not in fans:
+            slams = min(uses / durability, tempests / life)  # (a Tempest destroyed by Projectiles: 1 each)
+        elif "Avalanche" in fans and "projectile" in tags:
+            slams = min(uses / durability, tempests / life)
+        return bursts + slams, (f"{tempests} Tempest(s) of {durability} durability: Ice Bursts from Slams (2 each) "
+                                f"{bursts:.2f}/s; Avalanche's Icy Slams (4 m: the boss inside) {slams:.2f}/s. Not "
+                                f"counted: the Tempest's copied Projectiles (a row: UNDERCOUNT)")
+    if lesson == "Conduit of the Stormy Seas":
+        through = uses if "projectile" in tags else 0.0
+        if "Lightning Strikes" in fans and "strike" in tags:
+            through += uses
+        arcs = min(through, 1 / ARC_EVERY, CONDUIT_DURABILITY * (2 if "Deadly Current" in fans else 1) / life)
+        return arcs, (f"Brinerot Arcs: Projectiles through the Conduit"
+                      + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
+                      + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): "
+                        f"{arcs:.2f}/s; chains: no second target on a lone boss")
+    return 0.0, ""
 
 
 def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float) -> tuple[float, float]:
@@ -377,8 +476,11 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     else:
         notes.append({"label": f"Blood of the Arena{ASTERISK}", "value": 0, "confidence": "LOW",
                       "basis": ("20% of Physical Hit damage causes Blood Loss, leeched on a killing blow or when "
-                                "consumed: Life recovery, no damage counted (what Blood Loss does to a boss in 1.0 isn't "
-                                f"modelled here: UNVERIFIED){ASTERISK}")})
+                                "consumed: Life recovery. Blood Loss is a tally, no damage by itself (KeywordPopups "
+                                "BloodLoss; R104-6, checked: every blood_loss stat's users and poe2db's list): on a boss "
+                                "alone 0; it pays only through Blood Hunt (Life Loss = 25% of Consumed Blood Loss) or "
+                                "Bloodhound's Mark (Heavy Stun buildup), which their own models read, and Herald of Blood "
+                                f"on kills{ASTERISK}")})
     # Traditions of Combat: Karui's added Physical from the Life Cost
     if alloc.get("tradition") == "Karui":
         cost = models.number(stats.get("LifeCost"))
@@ -421,9 +523,27 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             else:
                 notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                               "basis": f"Echoes a Strike; {main.name} isn't a Strike: 0{ASTERISK}"})
-        notes.append({"label": f"{lesson}{ASTERISK}", "value": 0, "confidence": "LOW",
-                      "basis": (f"its own hits (Flare / Ice Burst / Brinerot Arc) publish no damage: 0 until the 11 Dec "
-                                f"data; its throw every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
+        rate, rate_how = thrown_hits(lesson, list(alloc.get("fan") or []), tags, uses)
+        one, one_how = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}", lesson, THROWN_PCT,
+                                          ["Physical"]) if rate > 0 else (0.0, "")
+        dps = rate * one
+        added += dps
+        rows = ", ".join(f"{pct:g}%: {dps * pct / THROWN_PCT:,.0f}" for pct in THROWN_ROWS)
+        notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                      "basis": (f"{rate_how}; each hit {one:,.0f} ({one_how or 'none'}) at {THROWN_PCT:g}% Attack Damage, "
+                                f"BEST JUDGMENT (no source prints it: R104-1..3; RE-CHECK at 1.0), rows {rows}; its throw "
+                                f"every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
+    if alloc.get("manifold") and alloc.get("mastery") == "Determination" and mastery_applies("Determination", held):
+        boosted = min(1.0, 1 / (VAMPIRIC_EVERY * uses)) if "strike" in tags and uses > 0 else 0.0
+        if boosted > 0:
+            mods.append(models.raw_mod("PhysicalDamage", "MORE", round(VAMPIRIC_MORE * boosted, 3), main.name,
+                                       tag="MasterAtArms"))
+        notes.append({"label": f"Determination: Vampiric Boost{ASTERISK}", "value": f"x{1 + 0.3 * boosted:.3f} Physical",
+                      "confidence": "MEDIUM",
+                      "basis": (f"one Strike every 6 s Vampirically Boosted: 30% more Physical Damage, 50% of it Leeched "
+                                f"(poe2db's 1.0 keyword, R104-4); {main.name} {'a Strike' if 'strike' in tags else 'not a Strike: 0'}"
+                                f" at {uses:.2f}/s: {boosted:.1%} of its uses. The Leech: recovery, not counted here; it "
+                                f"counts as Empowered (feeds Empowered lines; not added here){ASTERISK}")})
     if alloc.get("manifold") and alloc.get("mastery"):
         mastery = alloc["mastery"]
         fits = mastery_applies(mastery, held)
@@ -433,7 +553,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                       "basis": (f"one free mastery a Weapon Set, the one on {main.name}'s set; {mastery} read as the "
                                 f"{guess} mastery (R102-52's best reading: the icons aren't legible, LOW); this build "
                                 f"holds {', '.join(held) or 'no weapon'}: {'applied' if fits else 'NOT applied'}. Not "
-                                f"modelled: Vampiric Boost, Splash, Empowered Impale, the repeat chance (UNDERCOUNTs "
+                                f"modelled: Splash, Malice's Empowered Impale (R104-5: 30% of the Empowered hit's Physical, extracted by the next "
+                                f"non-Impaling hit, x2 vs a Poisoned boss; its rate is the build's Empowered Attacks), the repeat chance (UNDERCOUNTs "
                                 f"where they apply); the extra Weapon Set's 6 points: neutral for a one-set build"
                                 f"{ASTERISK}")})
         notes.append({"label": f"Weapon Mastery, any weapon (other reading){ASTERISK}", "value": "row only",
@@ -500,3 +621,6 @@ def choose(tree: Any, passes: int = 3) -> bool:
     score(best)
     build.maa_chosen_for = main
     return best != start
+
+
+_register_own()

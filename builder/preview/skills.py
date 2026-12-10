@@ -25,7 +25,7 @@ from typing import Any
 from builder.preview import ASTERISK
 
 FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier", "LifeCost",
-          "AreaOfEffectRadius", "TotalDPS"]  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades; NEWD2: new_nodes)
+          "AreaOfEffectRadius", "TotalDPS", "CritChance", "CritMultiplier"]  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades; NEWD2: new_nodes)
 ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
