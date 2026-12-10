@@ -215,3 +215,26 @@ def test_plain_soul_eater_is_read():
     from builder.search import assumptions
 
     assert assumptions.SOUL_PLAIN.match("Soul Eater") and not assumptions.SOUL_PLAIN.match("Soul Eater Rare")
+
+
+def test_flask_charges_used_and_gained_by_pool():
+    """(POBAFIX3; POBA2D ranks 103 / 385 / 421, POBA3E's #966) the build's Flask Charges used / Life / Mana Flask Charges
+    gained lines reach a Life / Mana flask's uses and charges (flasks.Charges.life_used_inc's note)."""
+    from builder.search import flasks
+
+    life = {"kind": "Flask", "pool": "Life", "chargesUsed": 10}
+    mana = {"kind": "Flask", "pool": "Mana", "chargesUsed": 10}
+    assert flasks.charges_per_use(life, flasks.Charges()) == 10  # (no line: as before)
+    gain = flasks.Charges(life_used_inc=-20.0, life_used_more=0.5, mana_used_inc=-30.0, mana_used_more=0.5,
+                          flask_not_consume=10.0)
+    assert flasks.charges_per_use(life, gain) == pytest.approx(10 * 0.8 * 0.5 * 0.9)
+    assert flasks.charges_per_use(mana, gain) == pytest.approx(10 * 0.7 * 0.5 * 0.9)
+    charm = {"kind": "Charm", "chargesUsed": 10}
+    assert flasks.charges_per_use(charm, gain) == 10  # (charms read their own Charm Charges used lines only)
+    base = flasks.Charges(flask=1.0, flask_gain_inc=10.0)
+    raised = flasks.Charges(flask=1.0, flask_gain_inc=10.0, life_gain_inc=30.0, mana_gain_inc=20.0)
+    assert flasks.charges_per_second(life, base, "Life") == pytest.approx(1.1)
+    assert flasks.charges_per_second(life, raised, "Life") == pytest.approx(1.4)
+    assert flasks.charges_per_second(mana, raised, "Mana") == pytest.approx(1.3)
+    assert flasks.Charges.from_bridge({"lifeChargesUsedInc": -20, "lifeChargesUsedMore": 0.5, "lifeFlaskGainInc": 30,
+                                       "manaFlaskGainInc": 20}).life_used_more == 0.5

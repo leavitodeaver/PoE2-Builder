@@ -12141,6 +12141,12 @@ function bridge.chargeGain()
 		critRate = output.LedgerNoHit == 1 and 0 or (output.Speed or 0) * (output.HitChance or 100) / 100 * (output.CritChance or 0) / 100,
 		manaChargesUsedInc = inc("FlaskChargesUsed") + inc("ManaFlaskChargesUsed"),
 		manaChargesUsedMore = modDB:More(nil, "FlaskChargesUsed", "ManaFlaskChargesUsed"),
+		-- (POBAFIX3; POBA2D ranks 103 / 385 / 421, POBA3E's #966) the same for a Life flask's own uses, and "increased Life /
+		-- Mana Flask Charges gained": PoB shows them in its item tooltip only (ItemsTab 4307-4327; Item.lua 2634 puts only the
+		-- flask's local line in chargesUsed). flasks.charges_per_use / charges_per_second read them by the flask's pool
+		lifeChargesUsedInc = inc("FlaskChargesUsed") + inc("LifeFlaskChargesUsed"),
+		lifeChargesUsedMore = modDB:More(nil, "FlaskChargesUsed", "LifeFlaskChargesUsed"),
+		lifeFlaskGainInc = inc("LifeFlaskChargesGained"), manaFlaskGainInc = inc("ManaFlaskChargesGained"),
 		-- (MECHC19, COV22) "N% increased / reduced Charm Charges used" (belts, passives, Zerphi's Genesis, Ryslatha's
 		-- Coil): PoB parses it (CharmChargesUsed) but only shows it in its calcs tab; flasks.charges_per_use applies it
 		charmChargesUsedInc = inc("CharmChargesUsed"),

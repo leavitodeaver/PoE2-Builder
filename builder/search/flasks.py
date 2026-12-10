@@ -243,6 +243,14 @@ class Charges:
     mana_flask_rate_inc: float = 0.0
     life_rate_mod: float = 1.0
     mana_rate_mod: float = 1.0
+    # (POBAFIX3; POBA2D ranks 103 / 385 / 421, POBA3E's #966: UNDERCOUNTS of a Life / Mana flask's uses, and an OVERCOUNT
+    # where a line raises them) the build's "increased / reduced / less Flask Charges used" (and "from Life Flasks") on a
+    # Life flask's own uses (mana_used_inc / mana_used_more above on a Mana flask's), and "increased Life / Mana Flask
+    # Charges gained": PoB shows them in its item tooltip only (ItemsTab 4307-4327), its flaskData has the local lines
+    life_used_inc: float = 0.0
+    life_used_more: float = 1.0
+    life_gain_inc: float = 0.0
+    mana_gain_inc: float = 0.0
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -433,6 +441,10 @@ class Charges:
                    mana_flask_rate_inc=float(data.get("manaFlaskRateInc") or 0.0),
                    life_rate_mod=float(data.get("lifeRateMod") or 1.0),
                    mana_rate_mod=float(data.get("manaRateMod") or 1.0),
+                   life_used_inc=float(data.get("lifeChargesUsedInc") or 0.0),
+                   life_used_more=float(data.get("lifeChargesUsedMore") or 1.0),
+                   life_gain_inc=float(data.get("lifeFlaskGainInc") or 0.0),
+                   mana_gain_inc=float(data.get("manaFlaskGainInc") or 0.0),
                    **bloom_fields(data.get("blooms") or {}))
 
 
@@ -1110,6 +1122,9 @@ def charges_per_second(info: dict, gain: Charges, pool: str | None) -> float:
         bounty = gain.bounty if pool in ("Life", "Mana") else 0.0  # (MECHC103, R101-38: raised like the rest)
         generated, inc = (gain.flask + specific + on_crit + info.get("gainBase", 0) + bloom_charges(gain, pool) + kills
                           + bounty, gain.flask_gain_inc)
+        # (POBAFIX3, ranks 385 / 421: Charges.life_gain_inc's note) "increased Life / Mana Flask Charges gained", added to
+        # the global and the flask's own increase as PoB's tooltip sums them (ItemsTab 4317-4323)
+        inc += gain.life_gain_inc if pool == "Life" else gain.mana_gain_inc if pool == "Mana" else 0.0
         granted = gain.granted_life if pool == "Life" else 0.0
         if pool == "Life" and gain.spent_charges > 0:  # (MECHC86: SPENT_LIFE_CHARGES' note) the surplus over the buff's need
             scaled = gain.spent_charges * (1 + (inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
@@ -1598,6 +1613,17 @@ def charges_per_use(info: dict, gain: Charges) -> float:
     (the game's rounding of the total is UNVERIFIED; PoB floors the local line)."""
     used = info.get("chargesUsed") or 0
     if info.get("kind") == "Flask":
+        # (POBAFIX3, rank 103 / #966: Charges.life_used_inc's note) the build's "increased / reduced Flask Charges used"
+        # (and "... from Life / Mana Flasks") as PoB's tooltip adds them to the local line (ItemsTab 4307-4316), and "less
+        # Flask Charges used" (FlaskChargesUsed MORE: PoB's tooltip leaves it out; the game's "less" multiplies, as
+        # throw_cost has it). Every flask is a Life or a Mana flask (checked: PoB Data/Bases/flask.lua, 18 bases, subType
+        # Life 9 / Mana 9); one of neither is left as it was. Not rounded (PoB's tooltip floors it: the game's rounding
+        # UNVERIFIED, as for charms)
+        pool = info.get("pool")
+        inc, more = ((gain.life_used_inc, gain.life_used_more) if pool == "Life" else
+                     (gain.mana_used_inc, gain.mana_used_more) if pool == "Mana" else (None, None))
+        if inc is not None:
+            used *= max(1 + inc / 100, 0.0) * max(more, 0.0)
         used *= 1 - min(max(gain.flask_not_consume, 0.0), 100) / 100
     elif info.get("kind") == "Charm":
         used *= max(1 + gain.charm_used_inc / 100, 0.0) * (1 - min(max(gain.charm_not_consume, 0.0), 100) / 100)
@@ -1828,8 +1854,9 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
         # kill an enemy" (COV-A's flasks.local_kill_charges, cov72-dev 76251ddc: read through globals(), so this tree
         # without it reads as before), scaled like the item's other gains (its increased / more Charges gained)
         charm = info.get("kind") == "Charm"
+        pool_inc = 0.0 if charm else gain.life_gain_inc if pool == "Life" else gain.mana_gain_inc if pool == "Mana" else 0.0
         made += own * (gain.charm_gain_more if charm else 1.0) * (1 + ((gain.charm_gain_inc if charm else gain.flask_gain_inc)
-                                                                      + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
+                                                                      + pool_inc + info.get("gainInc", 0)) / 100) * info.get("gainMod", 1)
     uses, how = made / used, f"{made:.2f} charges/s / {used:g} per use"
     if (stock := stock_charges(info, gain)) > 0:  # (MECHC66: STOCK's note)
         how += f" (its {stock_uses(info, gain)} starting uses over the {gain.fight:,.0f} s fight in it: {stock:.3f}/s)"
