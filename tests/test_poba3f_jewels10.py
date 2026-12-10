@@ -54,3 +54,18 @@ def test_weapon_type_attack_speed_off_jewels(pools, monkeypatch):
     spears = {m["id"] for m in pools["Item"] if m.get("group") == "SpearAttackSpeed"}
     weapon_tags = {k for m in pools["Item"] if m["id"] in spears for k in m.get("weightKey") or ()} - {"default"}
     assert spears & _spawning(pools["Item"], weapon_tags) == spears & _spawning(item, weapon_tags)
+
+
+def test_blind_daze_incision_on_hit_off_jewels(pools, monkeypatch):
+    """1525: chance to Blind / Daze / inflict Incision on Hit no longer roll on Jewels; Blind Effect and the crafted
+    Melancholy Blind line aren't "on Hit" chance rows and stay."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    jewel = items10.mods_10(pools["Jewel"])
+    gone = {"JewelBlindonHit", "JewelDazeBuildup", "JewelIncisionChance"}
+    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
+    assert "JewelBlindEffect" in _spawning(jewel, items10.JEWEL_TAGS_10)
+    assert any(m["id"] == "CraftedJewelBlindOnHitWhileRubySapphireSocketed" for m in jewel)
+    # Time-Lost twins kept (UNVERIFIED), and the Desecrated gloves' Daze row is ITEMS1's (line 1549), not touched here
+    assert {"JewelRadiusBlindonHit", "JewelRadiusDazeBuildup", "JewelRadiusIncisionChance"} <= \
+        _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
