@@ -663,7 +663,10 @@ def type_parts(stats: dict) -> dict[str, dict[str, float]] | None:
 
 def kind_hit(stats: dict, kind: str, name: str | None = None) -> tuple[float, float]:
     """(share of the boss's hits carrying a `kind` part, the mean `kind` part of those hits after mitigation) (the note
-    above); with no shift (type_shares[kind], PoB's {kind}TakenHit, else the boss's own hit of the type)."""
+    above); with no shift (type_shares[kind], PoB's {kind}TakenHit, else the boss's own hit of the type).
+    (MECHD34; AUDIT73's NIT on e847c8ef5) stats["_onyou_ailment_by_source"]: the OTHER reading, the attacker's type
+    before your "taken as" (ailments_on_you's row; UNVERIFIED which the game reads): the hits of SOURCE type `kind`, each
+    at its whole hit after your mitigation (the sum of its parts, as light_stun_sizes)."""
     name = name or boss_name(stats)
     shares = type_shares(name)
     kept = type_avoid_kept(stats)[kind]  # (MECHD33 turn 4: a hit whose `kind` part you avoid deals none of it)
@@ -672,6 +675,8 @@ def kind_hit(stats: dict, kind: str, name: str | None = None) -> tuple[float, fl
     if parts is None:
         return (shares.get(kind, 0.0) * kept,
                 max(number(stats.get(key)) if key in stats else hit_sizes(name).get(kind, 0.0), 0.0))
+    if stats.get("_onyou_ailment_by_source"):
+        return shares.get(kind, 0.0) * kept, sum(parts[kind].values())
     carry = {s: parts[s][kind] for s in TYPES if parts[s][kind] > 0 and shares.get(s, 0.0) > 0}
     share = sum(shares[s] for s in carry)
     return share * kept, (sum(shares[s] * v for s, v in carry.items()) / share if share > 0 else 0.0)
@@ -2978,6 +2983,11 @@ def ailments_on_you(stats: dict, texts: list[str] | None = None, worst: str = "l
                      _ailment_on_you(seen, ailment, texts, "strike", ON_YOU_DODGE)["uptime"]))
         rows.append(("the defence cadence (enemySkillTime, no dodge: the old reading)",
                      _ailment_on_you(seen, ailment, texts, "defence", 0.0)["uptime"]))
+        if type_parts(seen) is not None:  # (MECHD34, AUDIT73's NIT: the other reading where a "taken as" line moves types)
+            rows.append(("the game reads the attacker's damage type, before your 'taken as' (UNVERIFIED; the headline "
+                         "reads the type you take, as PoB: MEDIUM-LOW)",
+                         _ailment_on_you({**seen, "_onyou_ailment_by_source": True}, ailment, texts, "use",
+                                         ON_YOU_DODGE)["uptime"]))
         if g := ground_on_you(seen, ailment, texts)[0]:  # (MECHD13: the hit rows with the ground joined, as the headline)
             rows = [(label, 1 - (1 - up) * (1 - g)) for label, up in rows]
         rows.extend(pick.get("ground_rows", []))
