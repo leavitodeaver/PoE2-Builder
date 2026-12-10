@@ -1,4 +1,5 @@
-"""(SEARCHB24) POE2_SEARCH_SLOT_ORDER: the gear round's adaptive slot order and per-slot time slice. Pure: no PoB."""
+"""(SEARCHB24) POE2_SEARCH_SLOT_ORDER (the gear round's adaptive slot order and per-slot time slice) and
+POE2_SEARCH_FLOORS_FIRST (K1: budget kept back for the empty gear slots while floors are short). Pure: no PoB."""
 from __future__ import annotations
 
 import types
@@ -13,7 +14,8 @@ SLOTS = ("Weapon 1", "Body Armour", "Helmet", "Amulet", "Ring 1", "Belt", "Weapo
 
 def test_both_switches_are_off_by_default(monkeypatch):
     monkeypatch.delenv(gear_module.SWITCH_SLOT_ORDER, raising=False)
-    assert gear_module.slot_order_on() is False
+    monkeypatch.delenv(gear_module.SWITCH_FLOORS_FIRST, raising=False)
+    assert gear_module.slot_order_on() is False and gear_module.floors_first_on() is False
 
 
 def test_adaptive_order_puts_empty_then_unmeasured_then_by_gain():
@@ -50,6 +52,33 @@ def fake_gear(monkeypatch, equipped, budget=150.0, spent=0.0, short=1.0):
 
 def item(price):
     return types.SimpleNamespace(price=price)
+
+
+def test_floors_first_caps_a_slot_while_floors_are_short_and_gear_slots_are_empty(monkeypatch):
+    monkeypatch.setenv(gear_module.SWITCH_FLOORS_FIRST, "1")
+    gear = fake_gear(monkeypatch, {})
+    # 5 other empty gear slots (Body, Helmet, Amulet, Ring 1, Belt; the swap slot, flask and charm don't count)
+    assert gear.left_for("Weapon 1") == pytest.approx(gear_module.FLOORS_FIRST_SHARES * 150.0 / 6)
+    assert gear.left_for("Flask 1") == 150.0  # (flasks aren't capped)
+    gear.build.short = 0.0  # floors met: no cap
+    assert gear.left_for("Weapon 1") == 150.0
+
+
+def test_floors_first_lifts_when_every_gear_slot_holds_something(monkeypatch):
+    monkeypatch.setenv(gear_module.SWITCH_FLOORS_FIRST, "1")
+    full = {s: item(10.0) for s in ("Weapon 1", "Body Armour", "Helmet", "Amulet", "Ring 1", "Belt")}
+    gear = fake_gear(monkeypatch, full, spent=60.0)
+    assert gear.left_for("Helmet") == pytest.approx(150.0 - 60.0 + 10.0)
+    gear.restriction = lambda slot: "empty" if slot == "Belt" else None  # a slot a rule leaves empty never holds money
+    del gear.build.equipped["Belt"]
+    assert gear.left_for("Helmet") == pytest.approx(150.0 - 60.0 + 10.0)
+
+
+def test_floors_first_off_is_the_old_left_for(monkeypatch):
+    monkeypatch.delenv(gear_module.SWITCH_FLOORS_FIRST, raising=False)
+    gear = fake_gear(monkeypatch, {"Helmet": item(20.0)}, spent=50.0)
+    assert gear.left_for("Helmet") == pytest.approx(150.0 - 50.0 + 20.0)
+    assert gear.left_for("Weapon 1") == pytest.approx(100.0)
 
 
 def round_gear(monkeypatch, equipped, gains=None):

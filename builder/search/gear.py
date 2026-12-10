@@ -653,6 +653,27 @@ def slot_end(now: float, deadline: float, left: int) -> float:
     return min(deadline, now + SLOT_SLICE * max(0.0, deadline - now) / max(1, left))
 
 
+# (SEARCHB24; the manager's K1, 12:42 / 20:29; THE USER 12:00: "it should be looking for the cheapest option that meets the
+# search criteria- if the only thing a search returns is out of the budget range, it needs to lower its standards slightly,
+# or drop one mod in favor of another from another item") FLOORS FIRST: keep budget back for the empty gear slots while
+# the build is short of its floors. Before: a slot could spend everything left (left_for), and the budget weight λ is 0
+# until a full round ends, so the first slots took it all (POE2T17165: bt02's Staff line spent 148.4 of 150 div on its
+# first slots, 7 slots bare, 8 floors missed). With the switch on, while the build has a shortfall (a floor or a game
+# limit short) and other gear slots are EMPTY, a gear slot may spend at most FLOORS_FIRST_SHARES even shares of what's
+# left (left / (1 + the other empty gear slots)). Its rare then steps its affixes down a tier or takes cheaper ones
+# (build_rare already drops a forced affix to its lower tier and screens every affix by price within left_for), and
+# the money left buys the other slots the floors' stats. Once the floors are met or every gear slot holds something, the
+# cap lifts and λ trades money between slots as before. Flasks and charms aren't capped and don't count as empty slots.
+# FLOORS_FIRST_SHARES = 2 (LOW, a search-effort setting). Off: left_for as before.
+SWITCH_FLOORS_FIRST = "POE2_SEARCH_FLOORS_FIRST"
+FLOORS_FIRST_SHARES = 2.0
+
+
+def floors_first_on() -> bool:
+    """POE2_SEARCH_FLOORS_FIRST (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_FLOORS_FIRST, "0").strip() == "1"
+
+
 def extra_sockets_enabled() -> bool:
     return os.environ.get(SWITCH_EXTRA_SOCKETS, "1") != "0"
 
@@ -917,11 +938,27 @@ class Gear:
     def left_for(self, slot: str) -> float:
         """Divines this slot may spend: the budget minus everything else already bought."""
         current = self.build.equipped.get(slot)
-        return self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
+        left = self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
+        if floors_first_on():  # (SEARCHB24, K1: keep budget back for the empty gear slots while floors are short)
+            left = min(left, self.floors_first_cap(slot, left))
+        return left
 
     def gear_slot(self, slot: str) -> bool:
         """A slot that holds an item (not a flask or charm slot)."""
         return not is_flask_slot(slot) and slot not in CHARM_SLOTS
+
+    def floors_first_cap(self, slot: str, left: float) -> float:
+        """(SEARCHB24, K1) What `slot` may spend under POE2_SEARCH_FLOORS_FIRST: FLOORS_FIRST_SHARES even shares of `left`
+        while the build is short of a floor and other gear slots are empty; else `left` (no cap)."""
+        build = self.build
+        if left <= 0.0 or left == float("inf") or not self.gear_slot(slot):
+            return left
+        # (weapon set 2 is optional: an empty swap slot never holds money back; a slot a rule leaves "empty" neither)
+        empty = sum(1 for s in self.slots if s != slot and self.gear_slot(s) and s not in build.locked_slots
+                    and not s.endswith("Swap") and build.equipped.get(s) is None and self.restriction(s) != "empty")
+        if not empty or not getattr(build, "stats", None) or shortfall_of(build) <= 0.0:
+            return left
+        return FLOORS_FIRST_SHARES * left / (1 + empty)
 
     def candidates(self, slot: str) -> list[ItemOption]:
         build = self.build
