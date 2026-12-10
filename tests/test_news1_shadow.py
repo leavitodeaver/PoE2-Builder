@@ -610,6 +610,8 @@ def _assassin_build(have, groups=(), stats=None, gems=None):
             return {"groups": list(groups)}
         if name == "stats":
             return dict(stats or {})
+        if name == "activeSkills":
+            return {"skills": []}
         return {"rates": []}
     return SimpleNamespace(call=call, ctx=SimpleNamespace(gems=dict(gems or {}), request=None))
 
@@ -707,3 +709,34 @@ def test_the_assassins_unscored_parts_each_carry_a_note():
     assert mods[0]["value"] == pytest.approx(-100 * 0.6 / 9, abs=1e-3)
     mods, notes = assassin.assassin_model(_assassin_build(["First Blood"]), SimpleNamespace(name="Test Strike"), {})
     assert mods == [] and any("doesn't use Bloodstalker" in n["basis"] for n in notes)
+
+
+def test_assassins_mark_gives_critical_weakness_at_the_builds_own_immobilise_rate(monkeypatch):
+    # the named undercount (R103-1's card): 10 Critical Weakness at 42% increased Magnitude per Activation, Activated by
+    # the build's own Freeze / Electrocute / Pin / Heavy Stun on the Marked boss, at most one a Mark (1 s + 0.5 s)
+    from types import SimpleNamespace
+
+    from builder.preview import assassin
+    from builder.search import models
+
+    seconds, most = models.crit_weakness_rules()[:2]
+    mark = [{"index": 1, "gems": [{"name": "Assassin's Mark"}]}]
+    monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.05, "Heavy Stun 0.050/s"))
+    mods, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"], mark),
+                                                SimpleNamespace(name="Test Strike"), {})
+    stacks = min(most, 10 * 0.05 * seconds) * 1.42
+    assert notes[0]["value"].startswith(f"{stacks:.1f} stacks") and mods[0]["name"] == "SelfCritChance"
+    # its presses: a re-mark at each Activation or when the 4 s Mark lapses: max(0.05, 1 / 4) x 0.5 s
+    assert mods[-1][models.PLAYER_TIME_KEY] == "Assassin's Mark presses"
+    assert mods[-1]["value"] == pytest.approx(-100 * 0.25 * 0.5, abs=1e-3)
+    # capped by the Mark: a fast Immobiliser Activates at most 1 / 1.5 s
+    monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (5.0, "Freeze 5/s"))
+    _, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"], mark), SimpleNamespace(name="T"), {})
+    assert "Activated 0.667/s" in notes[0]["basis"]
+    # no Immobilise: 0 with a play line; the Mark not among the build's skills: 0
+    monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.0, ""))
+    mods, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"], mark), SimpleNamespace(name="T"), {})
+    assert mods == [] and "Heavy Stuns" in notes[0]["play"]
+    mods, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"]), SimpleNamespace(name="T"), {})
+    assert mods == [] and "doesn't use Assassin's Mark" in notes[0]["basis"]
+

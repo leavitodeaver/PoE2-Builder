@@ -74,7 +74,7 @@
     "Assassin's Mark (Mark; Duration; level 18): 59 Mana, cooldown 1.00 s, use 0.50 s; Limit 1 Marked target; Hits against Marked target cause 34% increased Immobilisation buildup; Marked target is Frozen, Electrocuted, Stunned or Pinned when Hit while Primed for the corresponding Debuff; Inflict 10 Critical Weakness with 42% increased Magnitude on the target when Activated (Immobilising it); Mark duration 4 seconds"
    ],
    "dps": "10 Critical Weakness at 42% increased Magnitude each time the build Immobilises the boss (its own Heavy Stun / Freeze / Electrocute / Pin rate)",
-   "model": "not scored yet: the build's Immobilise rate on the boss isn't read here (an UNDERCOUNT, named in the note; RE-CHECK)",
+   "model": "assassin.assassins_mark_model: Activations = min(the build's Immobilise rate on the boss (models.immobilise_rate: Freeze, Electrocute, Pin, Heavy Stun), one a Mark: 1 s + 0.5 s); 10 stacks each for a stack's seconds (crit_weakness_rules, capped), x1.42 Magnitude, via critical_weakness_mods; a used skill only (the button cap), its presses charged to your time; its 34% Immobilisation buildup and the Primed Immobilise not counted (an UNDERCOUNT)",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-1; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
