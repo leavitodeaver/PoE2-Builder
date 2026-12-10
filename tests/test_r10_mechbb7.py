@@ -124,7 +124,7 @@ class _PlagueBuild:
     def groups(self):
         return [{"index": 1, "skills": [{"name": "Plague Bearer"}]},
                 {"index": 2, "skills": [{"name": "Gas Arrow"}, {"name": "Plague Bearer"}]},
-                {"index": 3, "skills": [{"name": "Raise Zombie"}]}, {"index": 4, "enabled": False,
+                {"index": 3, "fullDPS": True, "skills": [{"name": "Raise Zombie"}]}, {"index": 4, "enabled": False,
                                                                      "skills": [{"name": "Viper Strike"}]},
                 {"index": 5, "fullDPS": True, "skills": [{"name": "Viper Strike"}]},
                 {"index": 6, "skills": [{"name": "Viper Strike"}]}]  # (neither pressed nor Full DPS: left out)
@@ -146,9 +146,11 @@ def test_plague_other_poison_reads_each_group_at_its_rate():
     a = Assumptions.__new__(Assumptions)
     a.build = _PlagueBuild()
     best, total, how = a.plague_other_poison()
-    assert best == pytest.approx(100.0) and total == pytest.approx(160.0)  # (Gas Arrow 400 x 0.25; Viper Strike 60)
+    # (Gas Arrow 400 x 0.25; Viper Strike 60; the Zombies' 5000 in the sum and a named row only, UNVERIFIED)
+    assert best == pytest.approx(100.0) and total == pytest.approx(5160.0)
     assert "Gas Arrow's Poison Cloud 400.0 x0.250 its press scale" in how  # (its cloud set's, POE2T14465)
-    assert "Zombie" not in how and how.count("Plague Bearer") == 0 and how.count("Viper Strike") == 1
+    assert "row with your minions' Poisons too (UNVERIFIED" in how and "Raise Zombie 5,000.0" in how
+    assert how.count("Plague Bearer") == 0 and how.count("Viper Strike") == 1
 
 
 # ---- the manager 10 Dec 04:44 (4), RESEARCH104 R104-13: the Volcano's reach is PoB's Eruption secondary radius ----

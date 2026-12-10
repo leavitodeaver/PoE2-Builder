@@ -14963,7 +14963,8 @@ class Assumptions:
         else:  # (MECHBB7, models.PLAGUE_MAIN_SOURCE's note: its store from the other groups' Poisons)
             poison, other_sum, other_how = self.plague_other_poison()
             source = (f"{models.PLAGUE_MAIN_SOURCE} ({other_how}: {poison:,.1f} a second; row, their sum, "
-                      f"{other_sum:,.1f}; its own nova's Poisons aren't stored)" if other_how
+                      f"{other_sum:,.1f}; its own nova's Poisons aren't stored)" if other_how and poison > 0
+                      else f"{models.PLAGUE_MAIN_SOURCE} (none of your own: 0; {other_how})" if other_how
                       else f"{models.PLAGUE_MAIN_SOURCE} (no other enabled group Poisons the boss: 0)")
         types = set(skill_types_of(build.ctx, main)) if main else set()
         from builder.search import bosses
@@ -14984,8 +14985,8 @@ class Assumptions:
 
     def plague_other_poison(self) -> tuple[float, float, str]:
         """(MECHBB7, models.PLAGUE_MAIN_SOURCE's note) (the strongest other group's Poison DPS on the boss, their sum, how)
-        for a Plague Bearer MAIN's store: every enabled non-main group's active skills (Plague Bearer and minion skills
-        left out), each one's strongest PoisonDPS over its useRates row and its setRates sets (the group calculated alone)
+        for a Plague Bearer MAIN's store: every enabled non-main group's active skills (Plague Bearer's own left out; a
+        minion skill's in the sum and a named row only, UNVERIFIED whether "you deal" takes them), each one's strongest PoisonDPS over its useRates row and its setRates sets (the group calculated alone)
         x its press scale (objective.press_scales, by name, where the search presses it; else 1, PoB's nonstop rate, for a
         Full DPS group; a group neither pressed nor in Full DPS isn't used: left out). (0, 0, "") with none."""
         build = self.build
@@ -14993,7 +14994,7 @@ class Assumptions:
         press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
         minions = {s_["name"] for s_ in build.call("activeSkills")["skills"]
                    if s_.get("summon") or s_.get("minion")}
-        found = []
+        found, minion_found = [], []
         for g in build.groups():
             if g.get("enabled") is False or g["index"] == main_group.get("index"):
                 continue
@@ -15004,7 +15005,7 @@ class Assumptions:
                               actives=list(range(1, len(names) + 1)))["rates"]
             for n, row in enumerate(rows, 1):
                 name = str(row.get("name") or "")
-                if name == models.PLAGUE_BEARER or name in minions:
+                if name == models.PLAGUE_BEARER:
                     continue
                 # (POE2T14465: Gas Arrow's Poison is its Poison Cloud set's, Poisonburst Arrow's its Poison Burst's; the
                 # group's chosen Arrow set, which useRates reads, holds none: the strongest set's, each at the skill's
@@ -15023,12 +15024,19 @@ class Assumptions:
                     continue  # (neither pressed nor in Full DPS: not used in the fight)
                 scale = number(pressed) if pressed is not None else 1.0
                 if dps * scale > 0:
-                    found.append((dps * scale, f"{name} {dps:,.1f}" + (f" x{scale:.3f} its press scale"
-                                                                        if abs(scale - 1) > 1e-9 else "")))
+                    (minion_found if skill_name in minions else found).append(
+                        (dps * scale, f"{name} {dps:,.1f}" + (f" x{scale:.3f} its press scale"
+                                                               if abs(scale - 1) > 1e-9 else "")))
+        # (a minion's Poison: "the Poison Damage you deal" read as not your minions' (the game's "you" for damage;
+        # KeywordPopups Minion: "summoned Allies which ... fight alongside you", which doesn't settle it: UNVERIFIED,
+        # a labelled best judgment); the row with them is named, and their sum goes in the second figure)
+        minion_row = (f"; row with your minions' Poisons too (UNVERIFIED whether the store takes them): "
+                      + "; ".join(h for _, h in minion_found) if minion_found else "")
         if not found:
-            return 0.0, 0.0, ""
+            return 0.0, sum(x[0] for x in minion_found), minion_row.lstrip("; ")
         found.sort(key=lambda x: -x[0])
-        return found[0][0], sum(x[0] for x in found), "; ".join(h for _, h in found)
+        return (found[0][0], sum(x[0] for x in found + minion_found),
+                "; ".join(h for _, h in found) + minion_row)
 
     def vine_plant(self, main: str | None) -> tuple[list[dict], list[dict]]:
         """(GEM46, R63-2) Vine Arrow's plant Poisoned by the build's clouds (models.vine_plant_model): Vine Arrow's plants

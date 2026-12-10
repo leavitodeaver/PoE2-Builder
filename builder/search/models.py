@@ -18279,7 +18279,8 @@ PLAGUE_ADDED = "PlagueBearer"
 # aren't stored), so no Plague Bearer-main build could ever score it (bt23: 3,178, all from its other skills). Now its
 # store fills from the build's OTHER Poisons, each group at its own rate (Assumptions.plague_other_poison: every enabled
 # non-main group's useRates PoisonDPS, the group calculated alone, x its press scale, objective.press_scales, where the
-# search presses it; a minion's Poison is not yours (left out); no Poisoning group: 0, said). Headline: the strongest one
+# search presses it; a minion's Poison read as not "you deal" (UNVERIFIED: KeywordPopups Minion doesn't settle it; a named
+# row and the sum take it); no Poisoning group: 0, said). Headline: the strongest one
 # group (PoB's Poison limit 1 keeps the strongest Poison: the lower reading, as PoB's "Best Poison DPS"); row: their sum
 # (a raised limit). The added DPS is fixed then (no what-if field follows it). PoB's own PoisonDPS figures already carry
 # POBA2B's 467ec2b70 not-Poisoned take-back (R104-41's alternate-quality scope stays that one route).
@@ -42860,7 +42861,8 @@ STAMPEDE_POB_TIME = 1.0  # s: PoB's castTime for Stampede (act_str.lua), all at 
 # leaping Slam damages enemies and causes all nearby patches of Jagged Ground to explode, damaging enemies standing on
 # them"). Before, PoB's one scored set read as one hit a use. The patches before they explode are not hits: Jagged Ground
 # Slows (KeywordPopups JaggedGround: "Slows the movement speed of enemies in its area by 20%"; of the 16 "jagged" stats
-# none deals damage, jagged_ground_enemy_damage_taken_+% being a debuff; checked 26650308, poe2db not checked).
+# none deals damage, jagged_ground_enemy_damage_taken_+% being a debuff; checked 26650308; UNVERIFIED: poe2db not
+# checked, AUDIT70 A67-78).
 STAMPEDE_START = 0.5  # s: the start animation (stampede.atl start_charge 0.5 s), at attack speed (UNVERIFIED)
 STAMPEDE_SLAM = 0.54  # s: the leaping Slam until the next action (stampede.atl lock_cancelling to 0.543 s; hit 0.498 s)
 STAMPEDE_SLAM_FULL = 1.25  # s: the Slam's whole end animation (the slow row)
