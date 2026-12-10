@@ -1357,6 +1357,10 @@ class RuneCatalog:
                 # Shield") has no armour of its own to raise on jewellery, so in game it does nothing (RESEARCH104,
                 # rank 184), but PoB applies it as a GLOBAL line (raised by the item's socketed effect). Not offered.
                 # A rune already on an imported / given item still reads as PoB has it (not changed here).
+                # (AUDIT71 05:23 NIT) A rune whose usable entries MIX local and global lines would still be offered
+                # with its local line read globally: none exists (checked: runes.json, all 305 runes, "armour" +
+                # each jewellery override category body armour / boots / gloves / helmet / shield: 0 mixed;
+                # localMod is one flag per entry; tests/test_cov84.py re-checks it on each data build, 1.0 too).
                 continue
             if unique and not any(e.get("canSocketInUniqueItems") for e in entries):
                 continue

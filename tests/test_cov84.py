@@ -124,3 +124,23 @@ def test_spectre_stat_mods_carries_the_animation_mods_under_both_branches():
     assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)
     mods, _ = models.spectre_stat_mods([_group(2, WOLF)], {models.SPECTRE_ENTRY})
     assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)
+
+
+def test_no_rune_a_ring_amulet_or_belt_can_take_mixes_local_and_global_entries():
+    """(AUDIT71 05:23 NIT on 43c43f3c7) RuneCatalog.candidates keeps a rune whose jewellery entries are all local out;
+    a rune MIXING local and global entries across "armour" and the item's "as though" category would still be offered
+    with its local line read globally. None exists in the data; this fails if a data build (1.0) brings one."""
+    from builder.data import GameData
+
+    try:
+        runes = GameData().runes
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    mixed = []
+    for rune in runes:
+        slots = rune["slots"]
+        for other in ("body armour", "boots", "gloves", "helmet", "shield"):  # (the AS_THOUGH lines jewellery carries)
+            entries = [slots[c] for c in ("armour", other) if isinstance(slots.get(c), dict)]
+            if any(e.get("canSocketInJewellery") for e in entries) and len({bool(e.get("localMod")) for e in entries}) > 1:
+                mixed.append((rune["name"], other))
+    assert len(runes) > 200 and mixed == []

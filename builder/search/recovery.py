@@ -3338,7 +3338,9 @@ def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
 
 # "Per Poison on you" (MECHC43; RESEARCH33 R33-19 cultivated-handwraps-per-poison-frozen.md, MEDIUM-HIGH: OBTAINABLE, narrowly:
 # a Vaal Cultivation Orb on a Corrupted Snakebite worn as Fists of Stone, Way of the Stonefist; at most 2 Cultivated
-# lines; MECH89's never-on rows; PoB parses none, an UNDERCOUNT). The three hand-wraps lines (PoB ModItem 2222-2224:
+# lines; MECH89's never-on rows; PoB parses the three lines but counts 0: nothing writes multiplierPoisonOnSelf, so its
+# Multiplier:PoisonStacks stays 0 (ModCache 1661 Movement Speed, 2290 Damage: AUDIT71 A67-90 / AUDIT72), an
+# UNDERCOUNT). The three hand-wraps lines (PoB ModItem 2222-2224:
 # HandWrapsUniqueMutatedVaal*) each come with "Poison you inflict is Reflected to you", so the Poisons on you are the
 # build's own (no flat rate): the main skill's Poisons on the boss (PoB's PoisonStackPotential x PoisonStacksMax: its
 # applications over the Poison's duration), each lasting x your Poison duration on you (PoB's SelfPoisonDuration %),
