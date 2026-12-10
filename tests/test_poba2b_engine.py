@@ -155,33 +155,6 @@ def test_plague_bearer_alt_quality_reaches_every_skill_and_is_taken_back(engine)
     assert taken["PoisonDPS"] == pytest.approx(no_plague["PoisonDPS"], rel=1e-6)
 
 
-def test_ferocious_roar_empowered_damage_read_and_unused_by_pob(engine):
-    """POBA1 rank 538: the Warcry socketed in Ferocious Roar carries the Roar's support stat
-    warcry_grant_damage_+%_to_exerted_attacks (87 at level 20: activeSkills supportStats, which our reader takes), and
-    PoB never adds it to the Empowered attack: the main attack's damage is the same at Roar level 1 (30) and 20 (87).
-    Our layer adds it (pob_audit2.roar_empowered_lines)."""
-    from builder.search import pob_audit2
-
-    mace = "\n".join(["Rarity: RARE", "Roar Probe", "Temple Maul", "Item Level: 80", "Implicits: 0",
-                      "Adds 20 to 40 Physical Damage"])
-    got = {}
-    for level in (1, 20):
-        engine.call("newBuild")
-        engine.call("setClass", className="Warrior")
-        engine.call("setLevel", level=90)
-        engine.call("equip", slot="Weapon 1", fields=[], raw=mace)
-        engine.call("addSkillGroup", text="Boneshatter 20/0 1", main=True)
-        engine.call("addSkillGroup", text=f"Ferocious Roar {level}/0 1\nInfernal Cry 20/0 1")
-        skills = engine.call("activeSkills", supportStats=[pob_audit2.ROAR_EMPOWERED_STAT])["skills"]
-        roar = [s for s in skills if (s.get("supportStats") or {}).get(pob_audit2.ROAR_EMPOWERED_STAT)]
-        got[level] = (engine.call("stats", fields=["TotalDPS", "ExertedAttackUptimeRatio"]),
-                      [(s["name"], s["supportStats"][pob_audit2.ROAR_EMPOWERED_STAT]) for s in roar])
-    print("PROBE POBA2B Ferocious Roar levels 1 / 20:", got)
-    assert got[20][1] and got[20][1][0][1] == pytest.approx(87)
-    assert got[1][1] and got[1][1][0][1] == pytest.approx(30)
-    assert got[20][0]["TotalDPS"] == pytest.approx(got[1][0]["TotalDPS"], rel=1e-9)
-
-
 @pytest.mark.parametrize("skill, area", [("Rapid Shot", False), ("Explosive Shot", True)])
 def test_zerphis_infamy_more_damage_on_every_supported_skill_and_increased_area(engine, skill, area):
     """POBA1 ranks 533-534: Zerphi's Infamy gives every supported skill 50% more Damage and 50% INCREASED Area (game
@@ -211,6 +184,33 @@ def test_zerphis_infamy_more_damage_on_every_supported_skill_and_increased_area(
             assert zerphi[key] == pytest.approx(plain[key] + 0.5, rel=1e-3)
 
 
+def test_ferocious_roar_empowered_damage_read_and_unused_by_pob(engine):
+    """POBA1 rank 538: the Warcry socketed in Ferocious Roar carries the Roar's support stat
+    warcry_grant_damage_+%_to_exerted_attacks (87 at level 20: activeSkills supportStats, which our reader takes), and
+    PoB never adds it to the Empowered attack: the main attack's damage is the same at Roar level 1 (30) and 20 (87).
+    Our layer adds it (pob_audit2.roar_empowered_lines)."""
+    from builder.search import pob_audit2
+
+    mace = "\n".join(["Rarity: RARE", "Roar Probe", "Temple Maul", "Item Level: 80", "Implicits: 0",
+                      "Adds 20 to 40 Physical Damage"])
+    got = {}
+    for level in (1, 20):
+        engine.call("newBuild")
+        engine.call("setClass", className="Warrior")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Weapon 1", fields=[], raw=mace)
+        engine.call("addSkillGroup", text="Boneshatter 20/0 1", main=True)
+        engine.call("addSkillGroup", text=f"Ferocious Roar {level}/0 1\nInfernal Cry 20/0 1")
+        skills = engine.call("activeSkills", supportStats=[pob_audit2.ROAR_EMPOWERED_STAT])["skills"]
+        roar = [s for s in skills if (s.get("supportStats") or {}).get(pob_audit2.ROAR_EMPOWERED_STAT)]
+        got[level] = (engine.call("stats", fields=["TotalDPS", "ExertedAttackUptimeRatio"]),
+                      [(s["name"], s["supportStats"][pob_audit2.ROAR_EMPOWERED_STAT]) for s in roar])
+    print("PROBE POBA2B Ferocious Roar levels 1 / 20:", got)
+    assert got[20][1] and got[20][1][0][1] == pytest.approx(87)
+    assert got[1][1] and got[1][1][0][1] == pytest.approx(30)
+    assert got[20][0]["TotalDPS"] == pytest.approx(got[1][0]["TotalDPS"], rel=1e-9)
+
+
 def test_breachlords_rift_break_stat_reaches_our_break_reader(engine):
     """POBA1 rank 444: the main skill supported by Breachlord's Rift carries support_break_%_armour_on_freeze_or_
     electrocute (50) in activeSkills' supportStats, the stats our Armour Break reader takes (conditions.BREAK_STATS ->
@@ -228,3 +228,28 @@ def test_breachlords_rift_break_stat_reaches_our_break_reader(engine):
     print("PROBE POBA2B Breachlord's Rift on Frostbolt:", main.get("supportStats"))
     assert (main.get("supportStats") or {}).get(stat) == pytest.approx(50)
     assert conditions.BREAK_STATS[stat].format("50") == "Break 50% of Armour when Freezing or Electrocuting"
+
+
+@pytest.mark.parametrize("main, melee", [("Spark 20/0 1", False), ("Boneshatter 20/0 1", True)])
+def test_styrns_mountain_more_damage_only_for_melee_skills(engine, main, melee):
+    """POBA1 rank 404: Styrn's Mountain's '[Melee] Skills that don't raise a Shield deal 20% more Damage if you've Blocked
+    while using Supported Skills Recently'. PoB had no Melee gate (other.lua 17848), so Spark got the 20% too; the
+    bridge adds it. With Blocked Recently on: Spark x1.0, Boneshatter x1.2."""
+    mace = "\n".join(["Rarity: RARE", "Styrn Probe", "Wooden Club", "Item Level: 80", "Implicits: 0",
+                      "Adds 20 to 40 Physical Damage"])
+    shield = "\n".join(["Rarity: RARE", "Styrn Shield", "Splintered Tower Shield", "Item Level: 80", "Implicits: 0",
+                        "+50 to maximum Life"])
+    got = {}
+    for styrn in (False, True):
+        engine.call("newBuild")
+        engine.call("setClass", className="Warrior")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Weapon 1", fields=[], raw=mace)
+        engine.call("equip", slot="Weapon 2", fields=[], raw=shield)
+        engine.call("addSkillGroup", text=main, main=True)
+        engine.call("addSkillGroup", text="Raise Shield 20/0 1" + ("\nStyrn's Mountain 1/0 1" if styrn else ""))
+        got[styrn] = engine.call("setConfig", vars={"conditionBlockedRecently": True},
+                                 fields=["AverageHit", "MainHand.AverageHit"])["stats"]
+    print("PROBE POBA2B Styrn's Mountain on", main, ": without", got[False], "| with", got[True])
+    hit = lambda s: s.get("AverageHit") or s.get("MainHand.AverageHit")
+    assert hit(got[True]) == pytest.approx(hit(got[False]) * (1.2 if melee else 1.0), rel=1e-2)  # (PoB per-hit rounding: x1.202, POE2T18123)

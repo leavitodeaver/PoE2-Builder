@@ -297,6 +297,22 @@ do
 	end
 end
 
+-- Styrn's Mountain (POBA2B, POBA1 rank 404): "[Melee] Skills that don't raise a Shield deal {0}% more Damage if you've
+-- Blocked while using Supported Skills Recently" (gem_stat_descriptions, game 26650308; 20). PoB's mod (other.lua 17848)
+-- gates it on not-ActiveBlock and BlockedRecently but not on Melee, so a spell or ranged main got it too: an OVERCOUNT.
+-- The Melee gate is added in place (SkillType Melee: the skill's Melee type, as the text's [Melee] Skills).
+do
+	local skill = data.skills.SupportStyrnsMountain
+	local stat = "knights_legacy_non_active_blocking_melee_skill_damage_+%_final_to_grant_if_active_blocked_with_supported_skills_recently"
+	for _, set in ipairs(skill and skill.statSets or { }) do
+		for _, m in ipairs(rawget(set.statMap or { }, stat) or { }) do
+			if m.name == "Damage" then
+				table.insert(m, { type = "SkillType", skillType = SkillType.Melee })
+			end
+		end
+	end
+end
+
 -- Leech against an Ignited / Burning / ... enemy (MECHC103, R10, 1.0.0 line 394: Corona of the Red Sun 1.0's "Leech
 -- 5-15% of Physical Attack Damage as Life against Ignited Enemies"). PoB parses the line without its tail (ModCache 8403-
 -- 8408) but not with "against <X> Enemies" (probe POE2T14502: supported false), so it counted 0. As PoB's own
