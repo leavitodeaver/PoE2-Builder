@@ -448,7 +448,7 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
                                          {"Speed": 1 / 6}) == ([], [])
 
 
-def _heist_build(have, groups, rates, stats=None, sets=None, items=(), config=None, taken=None):
+def _heist_build(have, groups, rates, stats=None, sets=None, items=(), config=None, taken=None, phys=None):
     from types import SimpleNamespace
 
     passives = [{"name": n, "ascendancy": "Infiltrator"} for n in have]
@@ -465,7 +465,7 @@ def _heist_build(have, groups, rates, stats=None, sets=None, items=(), config=No
         if name == "getConfig":
             return {"input": dict(config or {})}
         if name == "enemyTaken":
-            return {"found": taken is not None, "hit": taken}
+            return {"found": taken is not None, "hit": taken, "phys": phys}
         return {"rates": rates[indices[0]]}
     return SimpleNamespace(call=call, ctx=SimpleNamespace(gems={}))
 
@@ -601,6 +601,11 @@ def test_spectral_impale_explodes_for_60_percent_through_the_bosss_chaos_resista
                          items=[{"name": "Maligaro's Perfection"}], config={"enemyChaosResist": 25})
     mods, notes = infiltrator.spectral_model(build, main, {})
     assert mods[0]["value"] == pytest.approx(100 * (150 * 0.75 * 1.6 - 100) / 1000, abs=1e-3)
+    # (AUDIT69 A67-66) a Physical-taken debuff PoB put in the Impale comes off the part that becomes Chaos
+    build = _heist_build(["Maligaro's Workshop"], [], {}, stats={"TotalDPS": 900.0}, config={"enemyChaosResist": 25},
+                         taken=1.0, phys=1.25)
+    mods, _ = infiltrator.spectral_model(build, main, {})
+    assert mods[0]["value"] == pytest.approx(100 * (100 / 1.25 * 0.75 * 1.6 - 100) / 1000, abs=1e-3)
     monkeypatch.setattr(models, "impale_model", lambda row: (0.0, ""))
     mods, notes = infiltrator.spectral_model(build, main, {})
     assert mods == [] and notes[0]["value"] == 0

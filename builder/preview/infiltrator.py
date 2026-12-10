@@ -448,8 +448,12 @@ def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
 
 # (AUDIT68 on 88d29a282: PoB's Impale damage already holds the boss's GENERIC damage taken, so the Chaos path takes only
 # the Chaos-specific one; before, a generic damage-taken debuff counted twice on that part)
+# (AUDIT69 A67-66) PoB's Impale damage also holds the boss's PhysicalDamageTaken (a Physical-taken debuff): divided out
+# of the part that becomes Chaos ("phys"), so it doesn't stay on Chaos damage
 SPECTRAL_TAKEN_KINDS = {"hit": {"names": ["ChaosDamageTaken"],
-                               "flags": ["Hit", "Area", "Attack"], "keywords": ["Hit", "Attack"]}}
+                               "flags": ["Hit", "Area", "Attack"], "keywords": ["Hit", "Attack"]},
+                        "phys": {"names": ["PhysicalDamageTaken"],
+                                 "flags": ["Hit", "Attack"], "keywords": ["Hit", "Attack"]}}
 
 
 def chaos_against_physical(chaos_resist: float, taken: float, armour: float, hit: float) -> tuple[float, float]:
@@ -495,9 +499,11 @@ def spectral_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
     config = (build.call("getConfig") or {}).get("input") or {}
     got = build.call("enemyTaken", kinds=SPECTRAL_TAKEN_KINDS) or {}
     taken_mult = models.number(got.get("hit")) if got.get("found") else 1.0
+    phys_taken = (models.number(got.get("phys")) or 1.0) if got.get("found") else 1.0
     hit = models.number(row.get("PhysicalHitAverage") or row.get("MainHand.PhysicalHitAverage"))
     chaos, physical = chaos_against_physical(models.number(config.get("enemyChaosResist")), taken_mult,
                                              models.number(config.get("enemyArmour")), hit)
+    physical = physical * phys_taken  # (A67-66: the Physical-taken PoB put in the Impale comes off with the Armour)
     spectral = impale * scale / physical * chaos  # (the Extracted part, now Chaos)
     explosion = SPECTRAL_EXPLOSION * spectral
     uptime = neurotoxin_uptime(spectral + explosion, models.number(row.get("EnemyAilmentThreshold")))
@@ -514,7 +520,7 @@ def spectral_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
               "basis": (f"{main.name}'s Impales {impale:.0f} DPS ({how}){said}: Extracted as Chaos and exploding for 60% "
                         f"of the stored damage, both through the boss's Chaos resistance and damage taken (x{chaos:.2f}; "
                         f"R101-56: 'unscalable' blocks your modifiers only) against the Physical part's x{physical:.2f} "
-                        f"after Armour; Neurotoxin's 20% increased Chaos taken up {uptime:.0%} of the fight (its build-up "
+                        f"after Armour and its Physical damage taken; Neurotoxin's 20% increased Chaos taken up {uptime:.0%} of the fight (its build-up "
                         f"from that Chaos against the boss's Ailment Threshold, then 5 s held, 12 s immune). Rows: the "
                         f"best case ({best:.0%} up) x{1 + k_of(best):.2f}; no mitigation x{1 + k_of(uptime, 1.0, 1.0):.2f}; "
                         f"Neurotoxin 0 x{1 + k_of(0.0):.2f} (RESEARCH103 R103-7, MEDIUM: a boss IS Immobilised by it, its popup has "
