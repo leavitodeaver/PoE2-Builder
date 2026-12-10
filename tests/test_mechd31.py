@@ -1,0 +1,56 @@
+"""MECHD31 (9 Dec): AUDIT66 A66-92, the extra Command presses (R102-8) charged to the player's time."""
+import pytest
+
+from builder.search import models
+
+
+def test_twelve_minions_extra_presses_cost_the_player_main_skill_its_time():
+    """Twelve Brutes on an 8 s cooldown: 1.0 Roars a second of a 1 s Command (test_mechd28's case). The 7/8 of the
+    player's time above one a cooldown is charged to a player main skill (a "DPS" MORE of -87.5 with the ledger's time
+    key); one Brute charges nothing; each Command is a press for the button cap's record."""
+    twelve = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
+    main = models.Skill("Fireball", group=1)
+    mods, notes, presses = models.command_press_time([twelve, main], main, general=False)
+    assert len(mods) == 1
+    assert mods[0][models.PLAYER_TIME_KEY] and mods[0]["value"] == pytest.approx(-100 * (1.0 - 1 / 8))
+    assert presses["Command: Skeletal Brute"][0] == pytest.approx(1.0)
+    assert "A66-92" in notes[0]["basis"]
+    one = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 1, "persistent": True})
+    mods, _, presses = models.command_press_time([one, main], main, general=False)
+    assert mods == [] and presses["Command: Skeletal Brute"][0] == pytest.approx(1 / 8)
+    # (a minion main: the ledger's marker taken by no model, TIME2's minion-main rule)
+    minion_main = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
+    mods, _, _ = models.command_press_time([minion_main], minion_main, general=False)
+    assert mods[0].get(models.TIME_DEDUCTED) and mods[0].get(models.TIME_TAKEN) is False
+    assert mods[0][models.PLAYER_TIME_SHARE] == pytest.approx(7 / 8)
+
+
+def test_command_readers_share_one_budget_and_self_charged_commands_are_skipped():
+    """Brutes + Storm Mages over 100% of the player's time: one fit across Shattering Roar and command_uses; the extra
+    time charged is the room left after the one-a-cooldown presses. Frost Mages' extra presses only when a command_uses
+    reader is on; a Sniper whose own model charges its presses is skipped."""
+    twelve = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
+    mages = models.Skill("Skeletal Storm Mage Minion", group=4, summon={"limit": 3, "persistent": True})
+    main = models.Skill("Fireball", group=1)
+    fit = models.command_fit([twelve, mages])
+    base = 1 / 8 + 2.0 / models.DEATH_STORM_COOLDOWN
+    assert 0 < fit < 1
+    mods, _, _ = models.command_press_time([twelve, mages, main], main, general=True)
+    assert -mods[0]["value"] / 100 == pytest.approx(1.0 - base)
+    up, how = models.shattering_roar([twelve, mages], main, {})
+    assert up == pytest.approx(min(1.0, 4.0 * (1 / 8 + (1.0 - 1 / 8) * fit)))
+    frost = models.Skill("Skeletal Frost Mage Minion", group=5, summon={"limit": 6, "persistent": True})
+    assert models.command_press_time([frost, main], main, general=False)[0] == []
+    assert models.command_press_time([frost, main], main, general=True)[0]
+    sniper = models.Skill("Skeletal Sniper Minion", group=6, summon={"limit": 6, "persistent": True})
+    assert models.command_press_time([sniper, main], main, general=True,
+                                     pressed={"Command: Skeletal Sniper": (0.8, "")})[0] == []
+    assert models.command_press_time([sniper, main], main, general=True)[0]
+
+
+def test_the_rows_charge_nothing(monkeypatch):
+    """POE2_COMMAND_SEVERAL=0 (one a cooldown) and POE2_COMMAND_TIME=0: no charge."""
+    twelve = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
+    main = models.Skill("Fireball", group=1)
+    monkeypatch.setattr(models, "COMMAND_TIME", False)
+    assert models.command_press_time([twelve, main], main, general=False)[0] == []

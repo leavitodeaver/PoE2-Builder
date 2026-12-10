@@ -2218,6 +2218,8 @@ def death_storm(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[f
     pressed, _, press_how = command_rate(replace(mage, summon={k: v for k, v in (mage.summon or {}).items()
                                                                if k != "pressRate"}),
                                          "Skeletal Storm Mage", DEATH_STORM_COOLDOWN, DEATH_STORM_CAST)
+    if pressed > 1.0 / every + 1e-12:  # (MECHD31, A66-92: the extra presses within the one budget of your Command time)
+        pressed = 1.0 / every + (pressed - 1.0 / every) * command_fit(skills)
     fallen, rate, how = fallen_skeletons(skills, main, stats)
     if fallen <= 0:
         return 0.0, 0.0, 0.0, f"Death Storm strikes fallen Skeletons, and none fall: {how} (0, not a flat guess)"
@@ -2271,6 +2273,8 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
     rate, one, rate_how = command_rate(replace(brute, summon={k: v for k, v in (brute.summon or {}).items()
                                                                if k != "pressRate"}),
                                        SKELETAL_BRUTE, shattering_roar_cooldown(), SHATTERING_ROAR_CAST)
+    if rate > one:  # (MECHD31, A66-92: the extra Roars within the one budget of your time on Commands)
+        rate = one + (rate - one) * command_fit(skills)
     duration = SHATTERING_ROAR_SECONDS * duration_scale(list(texts), "Intimidate")
     fallen, _, fall_how = fallen_skeletons(skills, main, stats)
     bones = sum(number(s.summon.get("limit")) for s in skills if s.summon and s.summon.get("persistent")
@@ -2419,15 +2423,12 @@ PUPPET_EFFECT = re.compile(r"(\d+(?:\.\d+)?)% (increased|reduced) effect of pupp
 # COMMANDS row: its rate comes in as `extra` ({Command: presses a second}, Assumptions' build.mad_flight_rate, the
 # asked rate) to command_uses (Puppet Master, Archon of Undeath (a round behind), Replenishing Horde (a round behind))
 # and different_commands_model.
-def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> tuple[float, list[str]]:
-    """(Command uses a second with every Command of the build's minions pressed on its cooldown, the parts); `extra`:
-    {Command: presses a second} for Commands pressed at a modelled rate (MECHB114: Mad Flight)."""
-    total, parts, seen = 0.0, [], set()
-    for name, rate in (extra or {}).items():
-        if number(rate) > 0:
-            total += number(rate)
-            parts.append(f"{name} every {1 / number(rate):.3g} s (its model's presses)")
-    rows = []  # (rate, one-per-cooldown rate, the player's cast, name, how)
+def _command_rows(skills: list[Skill]) -> tuple[list[tuple], float]:
+    """(MECHD28; MECHD31, AUDIT66 A66-92) ([(presses a second, the one-per-cooldown rate, the player's Command use time,
+    Command, how, minion)] for every Command of the build's minions COMMANDS maps, the share of the extra presses (above
+    one a cooldown) the player's time allows: the time on all of them together held to 100%, the one-per-cooldown
+    presses kept)."""
+    rows, seen = [], set()
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
             continue
@@ -2437,15 +2438,99 @@ def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> 
             seen.add(minion)
             for name, cooldown, cast in commands:
                 rate, one, how = command_rate(skill, minion, cooldown, cast)  # (MECHB68's chosen rate; R102-8)
-                if rate <= 0:
-                    parts.append(f"{name} not pressed")
-                    continue
-                rows.append((rate, one, PLAYER_COMMAND_CAST.get(minion, cast), name, how))
-    busy = sum(r * c for r, _, c, _, _ in rows)
-    base = sum(o * c for _, o, c, _, _ in rows)
-    # (MECHD28: the extra presses only as far as the player's time allows: the one-per-cooldown presses kept as before)
+                rows.append((rate, one, PLAYER_COMMAND_CAST.get(minion, cast), name, how, minion))
+    busy = sum(r * c for r, _, c, _, _, _ in rows if r > 0)
+    base = sum(o * c for r, o, c, _, _, _ in rows if r > 0)
     fit = 1.0 if busy <= 1.0 + 1e-12 else max(0.0, min(1.0, (1.0 - base) / (busy - base))) if busy > base else 1.0
-    for rate, one, _, name, how in rows:
+    return rows, fit
+
+
+def command_fit(skills: list[Skill]) -> float:
+    """(MECHD31, A66-92) The share of every Command's extra presses (R102-8: several minions of a kind in turn) the
+    player's time allows, ONE budget across command_uses' readers, Shattering Roar and Death Storm (each read alone
+    could fill the fight before: an OVERCOUNT). 1 when they fit."""
+    return _command_rows(skills)[1]
+
+
+# (MECHD31; AUDIT66 A66-92, an OVERCOUNT) The extra Command presses R102-8 reads (several minions of a kind, each ready in
+# turn: command_rate) are the PLAYER's presses: before, nothing charged their time, so a scored player main skill kept
+# its full rate beside up to 100% of the fight spent pressing Commands (twelve Reavers: 1.0 presses a second of a 1 s
+# Command). Now command_press_time charges them to the player-time ledger as Hollow Shell's presses are (hollow_shell_time):
+# a player main skill: a "DPS" MORE of -100 x the share on it, the ledger's time line (PLAYER_TIME_KEY); a minion main: a
+# deducted_time marker taken by no model (TIME2's minion-main rule: a Command is the player's time whatever the main).
+# Charged: only the presses ABOVE one a cooldown (the one-a-cooldown presses stay as before: a GAP, named), at the shared
+# fit (command_fit), for the Commands whose extra presses a model reads: every mapped Command when a command_uses reader is
+# on (Puppet Master, Archon of Undeath's Command chance, Replenishing Horde, Amanamu's Gaze, the different-Commands belt),
+# and Shattering Roar (Brutes: Intimidate), Death Storm (Storm Mages) and Enrage (Reavers: each on its own cycle) alone.
+# Not charged here: the Skeletal Sniper's Gas Arrow and the Arsonists' Explosive Demise when their own models charge their
+# presses at the several-minion rate (sniper_gas_arrow_model's player_dps, explosive_demise_model's time line; their
+# "Command: <minion>" in build.item_presses). Each Command pressed goes in build.item_presses as "Command: <minion>" (the
+# button cap's record, as the other Command models). The rate is a play strategy; the row without it is
+# POE2_COMMAND_SEVERAL=0 (one a cooldown, no time charged). Paid in full, never cut by the ledger for what it pays (its
+# gains are counted by their readers, not priced as DPS): where the extra presses gain less than the main skill's time
+# they cost, the one-a-cooldown row is the better play (an UNDERCOUNT then, named in the note).
+COMMAND_TIME = os.environ.get("POE2_COMMAND_TIME", "1") != "0"
+COMMAND_SELF_CHARGED = {"Skeletal Sniper": "Command: Skeletal Sniper", "Skeletal Arsonist": "Command: Skeletal Arsonist"}
+
+
+def command_press_time(skills: list[Skill], main: Skill | None, general: bool, pressed: dict | None = None,
+                       stats: dict | None = None) -> tuple[list[dict], list[dict], dict[str, tuple[float, str]]]:
+    """(MECHD31, above) (mods, notes, presses {"Command: <minion>": (presses a second, how)}) charging the extra Command
+    presses. `general`: a command_uses reader is on (every mapped Command's presses read); `pressed`: build.item_presses
+    so far (a self-charged Command found there is skipped); `stats`: for Death Storm's fallen Skeletons (no fallen
+    Skeleton: its presses find nothing, so not read alone)."""
+    pressed = pressed or {}
+    rows, fit = _command_rows(skills)
+    alone = {SKELETAL_BRUTE, "Skeletal Reaver"}
+    if not general and any(s.name == STORM_MAGE for s in skills) and death_storm(skills, main, stats or {})[0] > 0:
+        alone.add("Skeletal Storm Mage")
+    share, presses, parts = 0.0, {}, []
+    for rate, one, cast, name, how, minion in rows:
+        if rate <= 0 or not (general or minion in alone):
+            continue
+        used = one + (rate - one) * fit
+        key = f"Command: {minion}"
+        if key not in pressed:
+            presses[key] = (used, f"Press {name} {how}")
+        if COMMAND_SELF_CHARGED.get(minion) in pressed or used <= one + 1e-12:
+            continue
+        share += (used - one) * cast
+        parts.append(f"{name} {used - one:.3g} extra presses a second x your {cast:g} s Command")
+    share = min(share, 1.0)
+    if not COMMAND_TIME or not COMMAND_SEVERAL or share <= 0:
+        return [], [], presses
+    what = "extra Command presses (several minions in turn, R102-8)"
+    if main is not None and not main.summon:
+        mods = [{**raw_mod("DPS", "MORE", -100.0 * share, main.name), PLAYER_TIME_KEY: what}]
+    else:
+        mods = deducted_time(what, share, taken=False)
+    held = f" (held to {fit:.0%} of the extra presses: your time on Commands at 100%)" if fit < 1 - 1e-9 else ""
+    return mods, [{"label": "Your extra Command presses (several minions of a kind in turn)*",
+                   "value": f"{share:.1%} of your time", "confidence": "MEDIUM", "entry": COMMAND_TIME_ENTRY,
+                   "basis": ("; ".join(parts) + held + ": charged to the player-time ledger (AUDIT66 A66-92; before, "
+                             "uncharged: an OVERCOUNT for a player main skill). The one-a-cooldown presses aren't charged "
+                             "(as before, a GAP); where the extra presses gain less than this time, one a cooldown "
+                             "(POE2_COMMAND_SEVERAL=0) is the better play"),
+                   "play": (f"Press your minions' Commands as each minion comes ready: without it, one press a cooldown "
+                            f"and none of this time; with it, {share:.1%} of your time on the extra presses")}], presses
+
+
+COMMAND_TIME_ENTRY = "model-mechd31-command-time"
+
+
+def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> tuple[float, list[str]]:
+    """(Command uses a second with every Command of the build's minions pressed on its cooldown, the parts); `extra`:
+    {Command: presses a second} for Commands pressed at a modelled rate (MECHB114: Mad Flight)."""
+    total, parts = 0.0, []
+    for name, rate in (extra or {}).items():
+        if number(rate) > 0:
+            total += number(rate)
+            parts.append(f"{name} every {1 / number(rate):.3g} s (its model's presses)")
+    rows, fit = _command_rows(skills)
+    for rate, one, _, name, how, minion in rows:
+        if rate <= 0:
+            parts.append(f"{name} not pressed")
+            continue
         used = one + (rate - one) * fit
         total += used
         parts.append(f"{name} {how}" if fit >= 1.0 - 1e-12 or rate == one else

@@ -11486,6 +11486,20 @@ class Assumptions:
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):
                 presses["Command: Skeletal Sniper"] = (sniper_notes[-1]["uses"], sniper_notes[-1]["play"])
+        # (MECHD31, AUDIT66 A66-92: the extra Command presses of several minions in turn are the player's time, charged
+        # to the ledger, and each Command a press: models.command_press_time's note)
+        command_texts = [e["text"].strip() for e in source_lines]
+        from builder.search import boss_hits as command_boss_hits
+
+        command_general = any(models.PUPPET_CHANCE.search(t) or models.UNDEATH_ON_COMMAND.match(t)
+                              or models.REPLENISHING.match(t) or models.DIFFERENT_COMMANDS.search(t)
+                              or command_boss_hits.REMOVE_AILMENT_ON_COMMAND.match(t) for t in command_texts)
+        presses = getattr(build, models.ITEM_PRESSES, None)
+        command_mods, command_notes, command_presses = models.command_press_time(
+            found, main, command_general, presses if isinstance(presses, dict) else {}, stats)
+        hand_mods, hand_notes = hand_mods + command_mods, hand_notes + command_notes
+        if isinstance(presses, dict):
+            presses.update(command_presses)
         decomp_notes = decompose(build, lambda life: sniper_explode(life, True))  # (MECHB66: its cloud is Poison only)
         hand_notes = hand_notes + decomp_notes
         for note in decomp_notes:
