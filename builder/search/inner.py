@@ -48,6 +48,7 @@ REQUIRED_SOCKET_REACH = 40
 MECHANIC_TRIALS = 6  # (SEARCHD3) supports / active skills tried for a required mechanic (a search budget)
 from builder.search import flasks, play_guide
 from builder.search import gems as gems_module
+from builder.search import lowlife_bundle
 from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, press_action
@@ -4364,6 +4365,10 @@ class Search:
             steps.insert(at, ("meta main spell", self.gems.meta_main_round, (deadline,)))
         if self.skeleton.swap:
             steps.insert(3, ("weapon sets", self.weapon_set_round, ()))
+        if lowlife_bundle.BUNDLE:  # (LOWLIFE1, POE2_SEARCH_LOWLIFE_BUNDLE, OFF: Low Life pursued on purpose, after the
+            # condition sources; SEARCH71's grant, r10/shared_functions.tsv)
+            at = next(i for i, step in enumerate(steps) if step[0] == "condition sources") + 1
+            steps.insert(at, ("low life bundle", functools.partial(lowlife_bundle.bundle_round, self), (deadline,)))
         improved = False
         finished = True
         limit = deadline  # (the steps' own stop; GEAR_FIRST_LAST moves it earlier)
@@ -4401,7 +4406,7 @@ class Search:
             self.current_step = phase
             if phase in ("meta gems", "meta spells") and "meta" in self.kicked:
                 pass  # a meta kick took the group out: the meta round re-chooses it now, not at the next sweep
-            elif phase in ("ascendancy", "condition sources", "meta gems", "meta spells", "totems", "marks", "mirages", "roar", "side presses") and not sweep:
+            elif phase in ("ascendancy", "condition sources", "low life bundle", "meta gems", "meta spells", "totems", "marks", "mirages", "roar", "side presses") and not sweep:
                 continue
             if IDLE_SKIP and self.idle_skip(phase):
                 continue

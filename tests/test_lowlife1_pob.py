@@ -8,10 +8,11 @@ import faulthandler
 
 import pytest
 
-from builder.request.schema import BuildRequest, Choices
+from builder.request.schema import BuildRequest, Choices, Floors
 from builder.search.context import Context, make_payload
 from builder.search.inner import Search
 from builder.search.skeletons import enumerate_skeletons
+from builder.search import lowlife
 
 FIELDS = ["Life", "LifeUnreserved", "LowLifePercentage", "Mana", "ManaUnreserved", "Speed", "CombinedDPS",
           "PhysicalTotalHitPool", "PhysicalMaximumHitTaken"]
@@ -135,3 +136,31 @@ def test_beidat_reserve_33_in_pob_and_its_whatifs(engine):
     s.build.allocate(add=ids)
     stats = s.build.call("stats", fields=fields)
     assert stats["LifeUnreserved"] == pytest.approx(0.34 * stats["Life"], abs=2)
+
+
+def test_bundle_round_pursues_low_life_on_an_infernalist(engine, monkeypatch):
+    """LOWLIFE1's bundle (POE2_SEARCH_LOWLIFE_BUNDLE): with a big Low Life payoff on the belt and Life not reserved, one
+    round takes the Beidat pair (1.0: 66% reserved) and holds Low Life all fight, or leaves the build as it was."""
+    from builder import clock
+    from builder.search import lowlife_bundle
+
+    monkeypatch.setattr(lowlife_bundle, "BUNDLE", True)
+    payload = make_payload(BuildRequest(main_skill="Fireball", ascendancies=["Infernalist"], level=90,
+                                        floors=Floors(resists={}, movement_speed=None, survive_boss_hits=False)))  # (DPS alone: the floors are the defence cost, measured by the gate pair)
+    skeleton = enumerate_skeletons(Context(payload), ["Fireball"])[0][0]
+    s = Search(engine, None, payload, skeleton.as_dict(), 0)
+    s.setup(quests=False)
+    ids = [i for i, n in s.ctx.nodes.items() if n.get("name") in lowlife.BEIDAT_NODES]
+    held = {p["id"] for p in s.build.call("facts", fields=[])["passives"]}
+    s.build.allocate(remove=[i for i in ids if i in held])
+    raw = "\n".join(["Rarity: Rare", "Lowlife Test", "Utility Belt", "+200 to maximum Life",
+                     "100% increased Damage when on Low Life"])
+    s.build.call("equip", slot="Belt", raw=raw, fields=[])
+    settle(s)
+    before = s.build.score
+    assert not lowlife_bundle.held(s.build)
+    kept = lowlife_bundle.bundle_round(s, clock.now() + 240)
+    print("bundle kept:", kept, s.sources.kept, before, s.build.score)
+    assert kept and lowlife_bundle.held(s.build) and s.build.score > before
+    assert s.sources.kept[-1].startswith("Low Life all fight (LOWLIFE1 bundle)")
+    assert not s.build.call("getConfig")["input"].get("conditionLowLife")
