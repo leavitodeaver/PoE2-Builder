@@ -81,3 +81,87 @@ def test_options_name_the_priced_gems():
     assert names and all(isinstance(n, str) for n in names)
     lineage = {g["name"] for g in web.data.gems if g.get("lineage")}
     assert set(names) == lineage
+
+
+# (UI3) builder/request/legal.py: requests no build can meet ---------------------------------------------------------
+
+
+def _rules(**fields):
+    from builder.data import GameData
+    from builder.request.constraints import compile_request
+
+    issues = compile_request(BuildRequest(**fields), _rules.data).issues
+    return {(i.field.removeprefix("rules."), i.level) for i in issues if i.field.startswith("rules.")}, issues
+
+
+def setup_module():
+    from builder.data import GameData
+
+    _rules.data = GameData()
+
+
+def test_slots_amulets_rings_and_the_extra_ring():
+    from builder.request.constraints import passive_rules
+
+    data = _rules.data
+    amulets = [u["name"] for u in data.uniques if u.get("type") == "Amulet"][:2]
+    rings = sorted({u["name"] for u in data.uniques if u.get("type") == "Ring"})[:4]
+    found, _ = _rules(require={"uniques": amulets})
+    assert ("slots", "error") in found
+    assert not _rules(require={"uniques": amulets[:1]})[0]
+    assert not _rules(require={"uniques": rings[:2]})[0]
+    home = passive_rules(data)["Unfurled Finger"]["ascendancies"][0]  # Ritualist
+    cls = next(c for c, ascs in data.classes.items() if home in ascs)
+    other = next(a for a in data.classes[cls] if a != home)
+    assert ("slots", "warning") in _rules(require={"uniques": rings[:3]})[0]  # Ritualist allowed (any ascendancy)
+    assert ("slots", "error") in _rules(require={"uniques": rings[:3]}, class_name=cls, ascendancies=[other])[0]
+    assert ("slots", "error") in _rules(require={"uniques": rings[:3]}, forbid={"passives": ["Unfurled Finger"]})[0]
+    assert ("slots", "error") in _rules(require={"uniques": rings[:4]})[0]
+
+
+def test_hands_and_two_handers():
+    data = _rules.data
+    shields = [u["name"] for u in data.uniques if u.get("type") == "Shield"][:3]
+    staff = next(u["name"] for u in data.uniques if u.get("type") == "Staff")
+    maces = [u["name"] for u in data.uniques if u.get("type") == "One Hand Mace"][:2]
+    assert ("hands", "error") in _rules(require={"uniques": shields + maces}, level=100)[0]  # 5 hand items
+    assert ("hands", "error") in _rules(require={"uniques": shields}, weapon_swap="never", level=100)[0]
+    assert not {f for f in _rules(require={"uniques": shields[:2]}, weapon_swap="never", level=100)[0] if f[0] == "hands"}
+    found, _ = _rules(require={"uniques": [staff, shields[0]]}, weapon_swap="never", level=100)
+    assert ("two_handed", "warning") in found and ("hands", "error") not in found
+
+
+def test_life_and_mana_floors():
+    assert ("ci_life", "error") in _rules(require={"passives": ["Chaos Inoculation"]}, floors={"life": 2000})[0]
+    assert not {f for f in _rules(require={"passives": ["Chaos Inoculation"]}, floors={"life_es": 5000})[0] if f[0] == "ci_life"}
+    assert ("no_mana", "error") in _rules(require={"passives": ["Blood Magic"]}, floors={"mana": 100})[0]
+    assert ("no_mana", "error") in _rules(require={"uniques": ["Mask of the Sanguimancer"]}, floors={"mana": 100}, level=100)[0]
+    found, _ = _rules(require={"uniques": ["Blood Price"]}, floors={"mana": 100}, level=100)
+    assert ("blood_price", "warning") in found and ("no_mana", "error") not in found
+    assert ("iron_reflexes", "warning") in _rules(require={"passives": ["Iron Reflexes"]}, floors={"evade": 30})[0]
+
+
+def test_two_ascendancies_level_and_banned_class():
+    from builder.request.constraints import passive_rules
+
+    data = _rules.data
+    rules = passive_rules(data)
+    by_asc = {}
+    for name, rule in rules.items():
+        if rule["ascendancies"] and len(rule["ascendancies"]) == 1:
+            by_asc.setdefault(rule["ascendancies"][0], name)
+    a, b = by_asc["Stormweaver"], by_asc["Titan"]
+    assert ("two_ascendancies", "error") in _rules(require={"passives": [a, b]})[0]
+    s2 = next(n for n, r in rules.items() if r["ascendancies"] == ["Stormweaver"] and n != a)
+    assert not {f for f in _rules(require={"passives": [a, s2]})[0] if f[0] == "two_ascendancies"}
+    assert ("unique_level", "error") in _rules(require={"uniques": ["Rathpith Globe"]}, level=70)[0]
+    assert not {f for f in _rules(require={"uniques": ["Rathpith Globe"]}, level=80)[0] if f[0] == "unique_level"}
+    amulet = next(u["name"] for u in data.uniques if u.get("type") == "Amulet")
+    assert ("banned_class", "error") in _rules(require={"uniques": [amulet]}, forbid={"item_classes": ["Amulet"]}, level=100)[0]
+
+
+def test_rule_table_names_its_evidence():
+    from builder.request import legal
+
+    for rule in legal.table():
+        assert rule["level"] in ("error", "warning") and rule["evidence"] and rule["exceptions"], rule

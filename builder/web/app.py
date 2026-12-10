@@ -383,6 +383,15 @@ def delete_request(request_id: int) -> dict:
     return {"ok": True}
 
 
+@app.get("/api/rules")
+def request_rules() -> list[dict]:
+    """(UI3, additive) the rule table behind the form's 'can't be met' notices: each rule's evidence and the exceptions
+    searched (builder/request/legal.py)."""
+    from builder.request import legal
+
+    return legal.table()
+
+
 @app.post("/api/validate")
 def validate(body: dict) -> dict:
     return {"issues": issues_of(parse_request(body))}

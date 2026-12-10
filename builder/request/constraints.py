@@ -689,6 +689,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                             "item pricing arrives in Phase 3"))
 
     owned = owned_items(request, data, issues, filters, weapon_unique)
+    # (UI3) requests no build can meet: builder/request/legal.py's rule table (errors stop Optimize; warnings show)
+    from builder.request import legal
+
+    issues.extend(legal.issues(request, data, required, forbidden, filters.ascendancies, owned))
     if owned:
         def owned_check(f: dict) -> CheckResult:
             missing = [o.name for o in owned if (lambda i: not i or i["name"] != o.name)(slot_item(f, o.slot))]
