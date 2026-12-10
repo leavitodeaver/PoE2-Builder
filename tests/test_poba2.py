@@ -20,3 +20,17 @@ def test_momentum_counts_a_stat_only_skill():
     strike = models.Skill(name="Boneshatter", attack=True, melee=True)
     mods, notes = models.momentum_model(strike, {"Attack", "Melee"}, ["Momentum"], {"Speed": 0.343}, 0)
     assert mods == [] and "can_perform_skill_while_moving" in notes[0]["basis"]
+
+
+def test_limit_lines_are_not_cooldown_uses():
+    bomb = ("Frost Bomb", {"Spell", "Limit", "Cold", "Area"}, ["Overabundance I"])
+    mods, notes = pob_audit2.limit_not_cooldown_uses([bomb], [])
+    assert [(m["name"], m["value"]) for m in mods] == [("AdditionalCooldownUses", -1.0)]
+    # an item "+1 to Limit for Elemental Skills" stacks with the support; a Storm line doesn't reach a non-Storm skill
+    mods, _ = pob_audit2.limit_not_cooldown_uses([bomb], ["+1 to Limit for Elemental Skills", "Storm Skills have +1 to Limit"])
+    assert mods[0]["value"] == -2.0
+    # Morgana's Tempest only on a Storm skill; Overabundance only on a Limit skill
+    tempest = ("Mana Tempest", {"Spell", "Storm", "Buff"}, ["Morgana's Tempest", "Overabundance I"])
+    assert pob_audit2.limit_not_cooldown_uses([tempest], [])[0][0]["value"] == -1.0
+    # nothing to take off
+    assert pob_audit2.limit_not_cooldown_uses([("Frost Bomb", {"Limit"}, [])], []) == ([], [])

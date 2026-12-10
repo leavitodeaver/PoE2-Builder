@@ -9799,6 +9799,11 @@ class Assumptions:
                 bool(build.call("getConfig")["input"].get("conditionStationary")), forbidden,
                 sum(number(mo_got.get(k)) for k in models.MOMENTUM_CHANNEL_STATS) / 1000)
             hand_mods, hand_notes = hand_mods + mo_mods, hand_notes + mo_notes
+        # (POBA2) PoB's "+N to Limit" as stored cooldown uses taken back off (pob_audit2.limit_not_cooldown_uses)
+        lim_mods, lim_notes = models.pob_audit2.limit_not_cooldown_uses(
+            [(s.name, set(skill_types_of(build.ctx, s.name)), supports.get(s.group, [])) for s in found
+             if s.cooldown and s.group is not None], texts)
+        hand_mods, hand_notes = hand_mods + lim_mods, hand_notes + lim_notes
         if any(models.RUN_AND_GUN.search(t.strip()) for t in texts):  # (Run and Gun: shotgun and sequence-fired skills)
             main_types = set(skill_types_of(build.ctx, name))  # (SEARCH40: skill_types)
             standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
