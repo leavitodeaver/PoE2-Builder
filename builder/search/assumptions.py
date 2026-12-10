@@ -3157,7 +3157,7 @@ def companion_routed(build: Build, wanted: list[tuple], boss: str | None = None)
     if not mine:
         return {}
     _, _, deflect = objective.boss_taken(hit)
-    weights = boss_hits.type_shares(boss_hits.boss_name(hit))
+    weights = boss_hits.taken_weights(hit)  # (MECHD33: "taken as" by its source type)
     landed_hit = sum(max(models.number(hit.get(f"{t}TakenHit")), 0.0) * weights[t]
                      for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
     land = boss_hits.land_share(hit)
@@ -17346,7 +17346,7 @@ class Assumptions:
         # (MECHC49) one blocked hit's damage over every pool: each type's hit after mitigation at the boss's type shares
         # and Deflection's expected share (as boss_taken, without the landing)
         _, _, deflect = objective.boss_taken(hit)
-        weights = boss_hits.type_shares(boss_hits.boss_name(hit))
+        weights = boss_hits.taken_weights(hit)  # (MECHD33: "taken as" by its source type)
         blocked_hit = sum(max(number(hit.get(f"{t}TakenHit")), 0.0) * weights[t]
                           for t in objective.RECOVERY_DAMAGE_TYPES) * deflect
         life, es = number(hit.get("Life")), number(hit.get("EnergyShield"))
