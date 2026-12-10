@@ -34,7 +34,6 @@
 .tree.wide .tree-pane-asc { flex: 0 0 34%; height: min(72vh, 600px); }
 
 @media (min-width: 1280px) {
-  .layout { max-width: 1760px; }
   .request-row { grid-template-columns: minmax(0, 1fr) minmax(440px, 40%); }
   .tree-panel { position: sticky; top: 12px; height: calc(100vh - 24px); min-height: 600px; max-height: 940px; }
   .tree-panel .tree { flex: 1; min-height: 0; }

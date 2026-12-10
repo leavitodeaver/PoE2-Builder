@@ -2,12 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PoE2 Builder · Mechanics</title>
 <link rel="stylesheet" href="/static/style.css">
 <style>
   .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
   .filters input[type=search] { min-width: 280px; }
   .mech { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin: 8px 0; background: var(--surface); }
+  .mech h3 { color: var(--heading); }
   .mech h3 { margin: 0 0 4px; font-size: 1.05em; }
   .mech .facts { color: var(--muted, #888); font-size: 0.9em; }
   .badge { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 0.8em; margin-left: 6px; border: 1px solid var(--border); }
@@ -20,11 +22,31 @@
 </style>
 </head>
 <body>
-<header class="topbar">
-  <h1>PoE2 Builder · Mechanics</h1>
-  <a class="link" href="/">Back to the builder</a>
-</header>
-<main>
+<a class="skip-link" href="#page">Skip to the page</a>
+<nav class="rail" aria-label="Main">
+  <a class="brand" href="/#/build" aria-label="PoE2 Builder: new build">
+    <span class="brand-mark" aria-hidden="true">◆</span><span class="brand-name">PoE2 Builder</span>
+  </a>
+  <ul class="rail-links">
+    <li><a href="/#/build"><span class="rail-icon" aria-hidden="true">✎</span><span class="rail-label">Build</span></a></li>
+    <li><a href="/#/run"><span class="rail-icon" aria-hidden="true">⟳</span><span class="rail-label">Run</span></a></li>
+    <li><a href="/#/result"><span class="rail-icon" aria-hidden="true">★</span><span class="rail-label">Result</span></a></li>
+    <li><a href="/#/library"><span class="rail-icon" aria-hidden="true">☰</span><span class="rail-label">Library</span></a></li>
+    <li><a href="/#/check"><span class="rail-icon" aria-hidden="true">⚖</span><span class="rail-label">Check a build</span></a></li>
+    <li><a href="/mechanics" aria-current="page"><span class="rail-icon" aria-hidden="true">⚙</span><span class="rail-label">Mechanics</span></a></li>
+  </ul>
+  <ul class="rail-links rail-foot">
+    <li><a href="/#/settings"><span class="rail-icon" aria-hidden="true">⛭</span><span class="rail-label">Settings</span></a></li>
+  </ul>
+</nav>
+<div class="shell">
+<main id="page" tabindex="-1">
+  <header class="page-head">
+    <div>
+      <h1>Mechanics</h1>
+      <p class="page-purpose">Every game mechanic Path of Building doesn't simulate, and how the builder handles it.</p>
+    </div>
+  </header>
   <section class="card">
     <p id="summary">Loading…</p>
     <div class="filters">
@@ -38,6 +60,7 @@
   </section>
   <section id="list"></section>
 </main>
+</div>
 <script src="/static/mechanics.js"></script>
 </body>
 </html>

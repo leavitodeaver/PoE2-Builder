@@ -1,0 +1,155 @@
+"use strict";
+
+// The page shell (UI1): the navigation rail, the pages (#/build, #/run, #/result/<file>, #/library, #/check,
+// #/settings), the run strip that follows the user onto every page, and the Library's lists. Loaded after app.js and
+// live.js; it wraps their functions the way live.js does (extend), so the form, run and result code stay as they are.
+
+const PAGES = ["build", "run", "result", "library", "check", "settings"];
+const PAGE_TITLES = { build: "New build", run: "Run", result: "Result", library: "Library", check: "Check a build", settings: "Settings" };
+let shownResult = null; // the saved_as name of the result on the Result page
+let lastRunStatus = null;
+
+function parseRoute() {
+  const parts = location.hash.replace(/^#\/?/, "").split("/");
+  const page = PAGES.includes(parts[0]) ? parts[0] : "build";
+  return { page, arg: parts.slice(1).map(decodeURIComponent).join("/") || null };
+}
+
+function go(page, arg = null) {
+  const hash = `#/${page}${arg ? `/${encodeURIComponent(arg)}` : ""}`;
+  if (location.hash !== hash) location.hash = hash; else route();
+}
+
+function route() {
+  const { page, arg } = parseRoute();
+  for (const section of document.querySelectorAll("[data-page]")) section.hidden = section.dataset.page !== page;
+  for (const link of document.querySelectorAll(".rail [data-route]")) {
+    if (link.dataset.route === page) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  }
+  document.title = `${PAGE_TITLES[page]} · PoE2 Builder`;
+  if (page === "library") refreshLibrary();
+  if (page === "result" && arg && arg !== shownResult) openResult(arg);
+  if (page === "build") requestTree?.redraw?.(); // a canvas sized while hidden draws once shown
+  if (page === "result") resultTree?.redraw?.();
+}
+
+window.addEventListener("hashchange", () => {
+  route();
+  // Keyboard and screen-reader users land on the new page, not on the link they used
+  document.getElementById("page").focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+});
+
+// Results ---------------------------------------------------------------------------------------------
+
+let openingResult = false; // openResult is drawing the result the address names
+
+async function openResult(name) {
+  shownResult = name;
+  $("run-result").replaceChildren(el("p", { class: "hint" }, `Opening ${name}…`));
+  try {
+    const result = await api(`/api/results/${encodeURIComponent(name)}`);
+    if (shownResult !== name) return;
+    openingResult = true;
+    try { renderResult(result); } finally { openingResult = false; }
+  } catch (error) {
+    if (shownResult === name) $("run-result").replaceChildren(el("p", { class: "error-text" }, `Couldn't open ${name}: ${error.message}`));
+  }
+}
+
+extend("renderResult", (original, result) => {
+  // At start-up app.js shows the newest result (or the run's): not over a result the address asks for
+  const { page, arg } = parseRoute();
+  if (!openingResult && page === "result" && arg && result.saved_as && result.saved_as !== arg) return;
+  original(result);
+  shownResult = result.saved_as || shownResult;
+  const s = result.summary;
+  $("result-title").textContent = s ? `${s.ascendClassName || s.className}${result.label ? ` · ${result.label}` : ""}` : "Result";
+  const resultLink = document.querySelector('.rail [data-route="result"]');
+  if (resultLink && shownResult) resultLink.href = `#/result/${encodeURIComponent(shownResult)}`;
+});
+
+// The run strip: the run's state on every page -------------------------------------------------------
+
+function runStrip(run) {
+  const strip = $("run-strip");
+  const badge = $("rail-run-badge");
+  if (run.status !== "running") {
+    strip.hidden = true;
+    badge.hidden = true;
+    return;
+  }
+  const left = Math.max(0, run.seconds - (Date.now() / 1000 - run.started));
+  const clock = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} left`;
+  const best = run.synopsis && typeof run.synopsis.dps === "number" ? ` · best so far ${formatNumber(run.synopsis.dps)} DPS` : "";
+  $("run-strip-text").textContent = `Searching "${run.name}" · ${clock}${best}`;
+  strip.hidden = parseRoute().page === "run";
+  badge.textContent = "●";
+  badge.hidden = false;
+}
+
+extend("showRun", (original, run, events) => {
+  original(run, events);
+  runStrip(run);
+  // A search that ends while its Run page is open opens its result
+  if (lastRunStatus === "running" && run.status !== "running") {
+    if (run.result?.saved_as) {
+      shownResult = run.result.saved_as;
+      if (parseRoute().page === "run") go("result", run.result.saved_as);
+    }
+  }
+  lastRunStatus = run.status;
+});
+
+// Opening a saved request takes you to the form
+extend("openRequest", async (original, id) => {
+  await original(id);
+  go("build");
+});
+
+// Library -------------------------------------------------------------------------------------------
+
+function when(seconds) {
+  const date = new Date(seconds * 1000);
+  return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+async function refreshLibrary() {
+  refreshSaved();
+  const list = $("results-list");
+  let results = [];
+  try {
+    results = await api("/api/results");
+  } catch (error) {
+    list.replaceChildren(el("li", { class: "empty" }, `Couldn't list results: ${error.message}`));
+    return;
+  }
+  $("results-count").textContent = results.length ? `${results.length}` : "";
+  list.replaceChildren();
+  if (!results.length) list.append(el("li", { class: "empty" }, "No saved results yet: they appear when a search ends."));
+  for (const entry of results) {
+    list.append(el("li", { class: entry.name === shownResult ? "active" : "" },
+      el("a", { class: "open", href: `#/result/${encodeURIComponent(entry.name)}` },
+        el("span", { class: "open-name" }, entry.name.replace(/\.json$/, "")),
+        el("span", { class: "hint" }, when(entry.saved_at)))));
+  }
+}
+
+// CPU workers on the rail ----------------------------------------------------------------------------
+
+async function workersBadge() {
+  try {
+    const s = await api("/api/settings");
+    const badge = $("rail-workers-badge");
+    badge.textContent = `${s.workers}/${s.cpu_threads}`;
+    badge.title = `The search uses ${s.workers} CPU workers (your PC has ${s.cpu_threads} threads). Change it here.`;
+    badge.hidden = false;
+  } catch { /* the Settings page says why */ }
+}
+
+$("workers").addEventListener("change", () => setTimeout(workersBadge, 300));
+
+// Start -----------------------------------------------------------------------------------------------
+
+route();
+workersBadge();

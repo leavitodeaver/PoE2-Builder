@@ -509,8 +509,8 @@ async function optimize() {
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";
     $("run-log").replaceChildren();
     $("run-status").textContent = "Starting…";
-    $("run-result").replaceChildren();
     pollRun(run.id);
+    globalThis.go?.("run");  // (UI1) the Run page shows the progress
   } catch (error) {
     showIssues([{ level: "error", field: "optimize", message: error.message }]);
   }
@@ -701,8 +701,8 @@ function keepWorkingSection(result) {
         : "Continuing from this exact build. The result is never worse than it.";
       $("run-log").replaceChildren();
       $("run-status").textContent = "Starting…";
-      $("run-result").replaceChildren();
       pollRun(run.id);
+      globalThis.go?.("run");  // (UI1) the Run page shows the progress; this result stays on the Result page until the new one ends
     } catch (error) {
       status.textContent = error.message;
     }

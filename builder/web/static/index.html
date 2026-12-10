@@ -8,180 +8,284 @@
 <link rel="stylesheet" href="/static/tree.css">
 </head>
 <body>
-<header class="topbar">
-  <h1>PoE2 Builder</h1>
-  <a class="link" href="/mechanics">Mechanics</a>
-  <div class="meta">
-    <span id="data-version"></span>
-    <span class="sep">·</span>
-    <span id="price-status">prices: loading…</span>
-    <button type="button" class="link" id="refresh-prices">Refresh prices</button>
-    <span class="sep">·</span>
-    <span id="rare-status">rare prices: loading…</span>
-    <button type="button" class="link" id="calibrate-prices">Calibrate rare prices</button>
-    <button type="button" class="link" id="calibrate-cancel" hidden>Stop</button>
-    <span class="sep">·</span>
-    <span id="version-status">unique versions: loading…</span>
-    <button type="button" class="link" id="price-versions">Price unique versions</button>
-    <button type="button" class="link" id="price-versions-cancel" hidden>Stop</button>
+<a class="skip-link" href="#page">Skip to the page</a>
+
+<nav class="rail" aria-label="Main">
+  <a class="brand" href="#/build" aria-label="PoE2 Builder: new build">
+    <span class="brand-mark" aria-hidden="true">◆</span><span class="brand-name">PoE2 Builder</span>
+  </a>
+  <ul class="rail-links">
+    <li><a href="#/build" data-route="build"><span class="rail-icon" aria-hidden="true">✎</span><span class="rail-label">Build</span></a></li>
+    <li><a href="#/run" data-route="run"><span class="rail-icon" aria-hidden="true">⟳</span><span class="rail-label">Run</span><span class="rail-badge" id="rail-run-badge" hidden></span></a></li>
+    <li><a href="#/result" data-route="result"><span class="rail-icon" aria-hidden="true">★</span><span class="rail-label">Result</span></a></li>
+    <li><a href="#/library" data-route="library"><span class="rail-icon" aria-hidden="true">☰</span><span class="rail-label">Library</span></a></li>
+    <li><a href="#/check" data-route="check"><span class="rail-icon" aria-hidden="true">⚖</span><span class="rail-label">Check a build</span></a></li>
+    <li><a class="link" href="/mechanics"><span class="rail-icon" aria-hidden="true">⚙</span><span class="rail-label">Mechanics</span></a></li>
+  </ul>
+  <ul class="rail-links rail-foot">
+    <li><a href="#/settings" data-route="settings"><span class="rail-icon" aria-hidden="true">⛭</span><span class="rail-label">Settings</span><span class="rail-badge" id="rail-workers-badge" title="CPU workers the search uses" hidden></span></a></li>
+  </ul>
+</nav>
+
+<div class="shell">
+  <div class="run-strip" id="run-strip" role="status" hidden>
+    <span class="run-strip-dot" aria-hidden="true"></span>
+    <span id="run-strip-text"></span>
+    <a href="#/run" class="run-strip-open">Open the run</a>
   </div>
-</header>
 
-<div class="layout">
-  <aside class="sidebar">
-    <div class="sidebar-head">
-      <h2>Saved requests</h2>
-      <button type="button" id="new-request">New</button>
-    </div>
-    <ul id="saved-list" class="saved-list"></ul>
-  </aside>
+  <main id="page" tabindex="-1">
 
-  <main>
-    <div class="request-row">
-    <form id="request-form" class="card" autocomplete="off">
-      <div class="card-head">
-        <input id="name" class="title-input" placeholder="Request name" aria-label="Request name">
-        <div class="actions">
-          <button type="button" id="validate">Check request</button>
-          <button type="button" id="save">Save</button>
-          <button type="button" id="optimize" class="primary">Optimize</button>
+    <!-- Build: the request form, with the passive tree beside it ----------------------------------------- -->
+    <section class="page" data-page="build" aria-labelledby="build-title">
+      <header class="page-head">
+        <div>
+          <h1 id="build-title">New build</h1>
+          <p class="page-purpose">Say what you want: the class, skills and items to require or ban, defences and a budget. Optimize searches for the best build that meets all of it.</p>
         </div>
-      </div>
-      <ul id="issues" class="issues" hidden></ul>
-
-      <section>
-        <h3>Character</h3>
-        <div class="grid">
-          <label>Class <select id="class_name"></select></label>
-          <label>Main skill <input id="main_skill" list="list-skills" placeholder="Any"></label>
-          <label>Max buttons <input id="max_buttons" type="number" min="1" max="12" placeholder="No cap"></label>
-          <label>Level <input id="level" type="number" min="1" max="100"></label>
-          <label title="Main-budget passive points beyond level and quests, 0 to 2. Default 1: the Martyr of the First Edict's free point (free once your league has a Martyr: someone sacrificed a level 100 character; the Fortress / Arbiter of Ash must be open). Set 0 if your league has no Martyr yet or you haven't opened the Fortress. Olroth's Boon's point is a Weapon Set point (poe2db: 'Grants one Weapon Set Passive Skill Point', HIGH): put it in the next field, not here.">Extra passive points <input id="extra_passive_points" type="number" min="0" max="2" placeholder="1" value="1"></label>
-          <label title="Weapon-set passive points beyond the campaign's, 0 to 2: each raises both weapon sets' allowance. Source: Olroth's Boon (a rare 10-rune Remnant): 'Grants one Weapon Set Passive Skill Point' (poe2db; HIGH). The Martyr's point most likely isn't one (MEDIUM-LOW). Leave at 0 for a new character.">Extra weapon-set points <input id="extra_weapon_set_points" type="number" min="0" max="2" placeholder="0"></label>
-          <label>League <select id="league"></select></label>
-          <label class="check"><input id="hardcore" type="checkbox"> Hardcore</label>
+        <div class="page-head-side">
+          <span class="hint">Saved requests are in the <a href="#/library">Library</a></span>
         </div>
-        <fieldset class="ascendancies">
-          <legend>Ascendancies <span class="hint">none ticked = any</span></legend>
-          <div id="ascendancies"></div>
-        </fieldset>
-        <p id="selection-note" class="notice" role="status" hidden></p>
-      </section>
-
-      <section>
-        <h3>Requirements and bans <span class="hint">type a name and press Enter</span></h3>
-        <table class="choices">
-          <thead><tr><th></th><th>Require</th><th>Ban</th></tr></thead>
-          <tbody id="choices"></tbody>
-        </table>
-      </section>
-
-      <section>
-        <h3>Weapons</h3>
-        <div class="grid">
-          <label>Weapon type <select id="weapon_type"></select></label>
-          <label>Specific unique weapon <input id="weapon_unique" list="list-uniques" placeholder="Any"></label>
-          <label class="check" title="You already have this weapon: the search builds around it and doesn't count its price in the budget."><input id="weapon_unique_owned" type="checkbox"> I own it (don't count its price)</label>
-          <label>Offhand <select id="offhand"></select></label>
-          <label>Weapon swap <select id="weapon_swap"></select></label>
-        </div>
-      </section>
-
-      <section>
-        <h3>Your own items <span class="hint">items you already have: kept in their slot, never counted in the budget</span></h3>
-        <p class="hint">Copy an item in the game (hover it, press Ctrl+C) or from PoB, paste it here and press Read. A ring or a one-handed weapon needs its slot.</p>
-        <div class="grid">
-          <label class="wide">Item text <textarea id="owned-text" rows="6" placeholder="Rarity: Rare&#10;Doom Crusher&#10;Temple Maul&#10;..."></textarea></label>
-          <label>Slot <select id="owned-slot"></select></label>
-        </div>
-        <p><button type="button" id="owned-read">Read</button> <button type="button" id="owned-add" disabled>Add to my items</button></p>
-        <p id="owned-preview" class="notice" role="status" hidden></p>
-        <ul id="owned-list" class="owned-list"></ul>
-      </section>
-
-      <section>
-        <h3>Defence</h3>
-        <div class="grid">
-          <label>Style <select id="defence"></select></label>
-          <label>Min life <input id="floor-life" type="number" min="0" placeholder="None"></label>
-          <label>Min energy shield <input id="floor-energy_shield" type="number" min="0" placeholder="None"></label>
-          <label>Min mana <input id="floor-mana" type="number" min="0" placeholder="None"></label>
-          <label>Min runic ward <input id="floor-ward" type="number" min="0" placeholder="None"></label>
-          <label>Min block % <input id="floor-block" type="number" min="0" max="100" placeholder="None"></label>
-          <label>Min evade % <input id="floor-evade" type="number" min="0" max="100" placeholder="None"></label>
-          <label>Spare spirit <input id="floor-spare_spirit" type="number" min="0" placeholder="None"></label>
-          <label title="Optional, off when empty. The share of a boss's damage per second (after armour, evasion, block and resistances; PoB's boss preset) that the build gets back by recovery it can keep up in the fight: Life, Energy Shield and Mana regeneration, leech, recovery on hit, flasks at the rate a boss fight refills them, and recoup, minus what its skills cost. Mana counts only for damage Mind over Matter sends to Mana; Energy Shield recharge doesn't count. 100% means it heals as fast as the boss hurts it. Every result reports this number, required or not.">Min recovery % of boss damage <input id="floor-recovery" type="number" min="0" max="1000" placeholder="None"></label>
-        </div>
-        <p class="hint">Recovery %: the share of the boss's damage per second, after mitigation, that sustained regeneration, leech, recovery on hit, flasks and recoup give back (minus skill costs). Off when empty; always reported in results.</p>
-        <div class="subgrid">
-          <div>
-            <h4>Min resistances</h4>
-            <div class="grid compact" id="resists"></div>
-          </div>
-          <div>
-            <h4>Min max hit taken</h4>
-            <div class="grid compact" id="max-hit"></div>
+      </header>
+      <div class="request-row">
+      <form id="request-form" class="card" autocomplete="off">
+        <div class="card-head">
+          <input id="name" class="title-input" placeholder="Request name" aria-label="Request name">
+          <div class="actions">
+            <button type="button" id="validate">Check request</button>
+            <button type="button" id="save">Save</button>
+            <button type="button" id="optimize" class="primary">Optimize</button>
           </div>
         </div>
-      </section>
+        <ul id="issues" class="issues" hidden></ul>
 
-      <section>
-        <h3>Budget and goal</h3>
-        <div class="grid">
-          <label title="The whole build's spend. Any one item may take all of it. Leave it empty for the best build with costs ignored.">Budget (divines) <input id="divines" type="number" min="0" step="any" placeholder="None: costs ignored"></label>
-          <label title="Solo self-found only: how far your own crafted gear goes (no trade prices). When trading, the budget decides the gear.">Gear tier, solo self-found only <select id="gear_tier"></select></label>
-          <label class="check"><input id="ssf" type="checkbox"> Solo self-found</label>
-          <label>Optimize for <select id="objective"></select></label>
-          <label>Minimum DPS <input id="dps_gate" type="number" min="0" placeholder="None"></label>
-          <label>Search time (minutes) <input id="effort_minutes" type="number" min="1" max="240"></label>
-          <label class="check"><input id="allow_exploits" type="checkbox"> Allow known exploits (marked *)</label>
-          <label class="check" title="Announced PoE2 1.0 skills, supports and weapon classes (release 11 Dec 2026), modelled from GGG's reveals. Every number they touch is marked *1.0 preview, subject to change. Off by default."><input id="preview_1_0" type="checkbox"> Include 1.0 preview content (marked *, subject to change)</label>
+        <section>
+          <h3>Character</h3>
+          <div class="grid">
+            <label>Class <select id="class_name"></select></label>
+            <label>Main skill <input id="main_skill" list="list-skills" placeholder="Any"></label>
+            <label>Max buttons <input id="max_buttons" type="number" min="1" max="12" placeholder="No cap"></label>
+            <label>Level <input id="level" type="number" min="1" max="100"></label>
+            <label title="Main-budget passive points beyond level and quests, 0 to 2. Default 1: the Martyr of the First Edict's free point (free once your league has a Martyr: someone sacrificed a level 100 character; the Fortress / Arbiter of Ash must be open). Set 0 if your league has no Martyr yet or you haven't opened the Fortress. Olroth's Boon's point is a Weapon Set point (poe2db: 'Grants one Weapon Set Passive Skill Point', HIGH): put it in the next field, not here.">Extra passive points <input id="extra_passive_points" type="number" min="0" max="2" placeholder="1" value="1"></label>
+            <label title="Weapon-set passive points beyond the campaign's, 0 to 2: each raises both weapon sets' allowance. Source: Olroth's Boon (a rare 10-rune Remnant): 'Grants one Weapon Set Passive Skill Point' (poe2db; HIGH). The Martyr's point most likely isn't one (MEDIUM-LOW). Leave at 0 for a new character.">Extra weapon-set points <input id="extra_weapon_set_points" type="number" min="0" max="2" placeholder="0"></label>
+            <label>League <select id="league"></select></label>
+            <label class="check"><input id="hardcore" type="checkbox"> Hardcore</label>
+          </div>
+          <fieldset class="ascendancies">
+            <legend>Ascendancies <span class="hint">none ticked = any</span></legend>
+            <div id="ascendancies"></div>
+          </fieldset>
+          <p id="selection-note" class="notice" role="status" hidden></p>
+        </section>
+
+        <section>
+          <h3>Requirements and bans <span class="hint">type a name and press Enter</span></h3>
+          <table class="choices">
+            <thead><tr><th></th><th>Require</th><th>Ban</th></tr></thead>
+            <tbody id="choices"></tbody>
+          </table>
+        </section>
+
+        <section>
+          <h3>Weapons</h3>
+          <div class="grid">
+            <label>Weapon type <select id="weapon_type"></select></label>
+            <label>Specific unique weapon <input id="weapon_unique" list="list-uniques" placeholder="Any"></label>
+            <label class="check" title="You already have this weapon: the search builds around it and doesn't count its price in the budget."><input id="weapon_unique_owned" type="checkbox"> I own it (don't count its price)</label>
+            <label>Offhand <select id="offhand"></select></label>
+            <label>Weapon swap <select id="weapon_swap"></select></label>
+          </div>
+        </section>
+
+        <section>
+          <h3>Your own items <span class="hint">items you already have: kept in their slot, never counted in the budget</span></h3>
+          <p class="hint">Copy an item in the game (hover it, press Ctrl+C) or from PoB, paste it here and press Read. A ring or a one-handed weapon needs its slot.</p>
+          <div class="grid">
+            <label class="wide">Item text <textarea id="owned-text" rows="6" placeholder="Rarity: Rare&#10;Doom Crusher&#10;Temple Maul&#10;..."></textarea></label>
+            <label>Slot <select id="owned-slot"></select></label>
+          </div>
+          <p><button type="button" id="owned-read">Read</button> <button type="button" id="owned-add" disabled>Add to my items</button></p>
+          <p id="owned-preview" class="notice" role="status" hidden></p>
+          <ul id="owned-list" class="owned-list"></ul>
+        </section>
+
+        <section>
+          <h3>Defence</h3>
+          <div class="grid">
+            <label>Style <select id="defence"></select></label>
+            <label>Min life <input id="floor-life" type="number" min="0" placeholder="None"></label>
+            <label>Min energy shield <input id="floor-energy_shield" type="number" min="0" placeholder="None"></label>
+            <label>Min mana <input id="floor-mana" type="number" min="0" placeholder="None"></label>
+            <label>Min runic ward <input id="floor-ward" type="number" min="0" placeholder="None"></label>
+            <label>Min block % <input id="floor-block" type="number" min="0" max="100" placeholder="None"></label>
+            <label>Min evade % <input id="floor-evade" type="number" min="0" max="100" placeholder="None"></label>
+            <label>Spare spirit <input id="floor-spare_spirit" type="number" min="0" placeholder="None"></label>
+            <label title="Optional, off when empty. The share of a boss's damage per second (after armour, evasion, block and resistances; PoB's boss preset) that the build gets back by recovery it can keep up in the fight: Life, Energy Shield and Mana regeneration, leech, recovery on hit, flasks at the rate a boss fight refills them, and recoup, minus what its skills cost. Mana counts only for damage Mind over Matter sends to Mana; Energy Shield recharge doesn't count. 100% means it heals as fast as the boss hurts it. Every result reports this number, required or not.">Min recovery % of boss damage <input id="floor-recovery" type="number" min="0" max="1000" placeholder="None"></label>
+          </div>
+          <p class="hint">Recovery %: the share of the boss's damage per second, after mitigation, that sustained regeneration, leech, recovery on hit, flasks and recoup give back (minus skill costs). Off when empty; always reported in results.</p>
+          <div class="subgrid">
+            <div>
+              <h4>Min resistances</h4>
+              <div class="grid compact" id="resists"></div>
+            </div>
+            <div>
+              <h4>Min max hit taken</h4>
+              <div class="grid compact" id="max-hit"></div>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h3>Budget and goal</h3>
+          <div class="grid">
+            <label title="The whole build's spend. Any one item may take all of it. Leave it empty for the best build with costs ignored.">Budget (divines) <input id="divines" type="number" min="0" step="any" placeholder="None: costs ignored"></label>
+            <label title="Solo self-found only: how far your own crafted gear goes (no trade prices). When trading, the budget decides the gear.">Gear tier, solo self-found only <select id="gear_tier"></select></label>
+            <label class="check"><input id="ssf" type="checkbox"> Solo self-found</label>
+            <label>Optimize for <select id="objective"></select></label>
+            <label>Minimum DPS <input id="dps_gate" type="number" min="0" placeholder="None"></label>
+            <label>Search time (minutes) <input id="effort_minutes" type="number" min="1" max="240"></label>
+            <label class="check"><input id="allow_exploits" type="checkbox"> Allow known exploits (marked *)</label>
+            <label class="check" title="Announced PoE2 1.0 skills, supports and weapon classes (release 11 Dec 2026), modelled from GGG's reveals. Every number they touch is marked *1.0 preview, subject to change. Off by default."><input id="preview_1_0" type="checkbox"> Include 1.0 preview content (marked *, subject to change)</label>
+          </div>
+          <label class="block">Start from a PoB code <span class="hint">optional</span>
+            <textarea id="seed_code" rows="2" placeholder="Paste a PoB code to optimize from"></textarea></label>
+          <label class="block">Notes <textarea id="notes" rows="2"></textarea></label>
+        </section>
+      </form>
+
+      <aside class="card tree-panel" id="tree-panel" aria-label="Passive tree for requirements and bans">
+        <div class="tree-panel-head">
+          <h2>Passive tree</h2>
+          <span class="hint">the same Passives as the Require and Ban lists</span>
         </div>
-        <label class="block">Start from a PoB code <span class="hint">optional</span>
-          <textarea id="seed_code" rows="2" placeholder="Paste a PoB code to optimize from"></textarea></label>
-        <label class="block">Notes <textarea id="notes" rows="2"></textarea></label>
-      </section>
-    </form>
-
-    <aside class="card tree-panel" id="tree-panel" aria-label="Passive tree for requirements and bans">
-      <div class="tree-panel-head">
-        <h2>Passive tree</h2>
-        <span class="hint">the same Passives as the Require and Ban lists above</span>
+        <div id="request-tree"></div>
+      </aside>
       </div>
-      <div id="request-tree"></div>
-    </aside>
-    </div>
+    </section>
 
-    <section class="card" id="run-card">
-      <div class="card-head">
-        <h2>Optimizer</h2>
-        <div class="actions">
-          <label class="inline">CPU workers <select id="workers"></select></label>
+    <!-- Run: live progress of the optimizer ---------------------------------------------------------------- -->
+    <section class="page" data-page="run" aria-labelledby="run-title" hidden>
+      <header class="page-head">
+        <div>
+          <h1 id="run-title">Run</h1>
+          <p class="page-purpose">The search in progress: how far it is, and the best build it has found so far.</p>
+        </div>
+        <div class="page-head-side actions">
           <button type="button" id="run-cancel" hidden>Stop and keep the best so far</button>
         </div>
-      </div>
-      <p class="hint" id="workers-hint"></p>
-      <p class="hint" id="run-hint">Optimize searches for the highest-damage build that meets every requirement above,
-        within the request's search time. Progress streams here; the result shows the same Requested vs Delivered
-        table as the check below, plus a PoB code. Edit any field while it runs and the search continues from its best
-        build so far with the new settings.</p>
-      <div id="run-progress" hidden>
-        <p id="run-notice" class="notice" role="status" hidden></p>
-        <div class="progress"><div id="run-bar"></div></div>
-        <p id="run-status" class="run-status"></p>
-        <ol id="run-log" class="run-log"></ol>
-        <div id="run-synopsis" class="synopsis" hidden></div>
-      </div>
-      <div id="run-result"></div>
+      </header>
+      <section class="card" id="run-card">
+        <p class="hint" id="run-hint">Optimize, on the Build page, searches for the highest-damage build that meets every
+          requirement, within the request's search time. Progress streams here, and the result opens on the Result page
+          when the search ends. Edit any field on the Build page while it runs and the search continues from its best
+          build so far with the new settings.</p>
+        <div id="run-progress" hidden>
+          <p id="run-notice" class="notice" role="status" hidden></p>
+          <div class="progress"><div id="run-bar"></div></div>
+          <p id="run-status" class="run-status" aria-live="polite"></p>
+          <div id="run-synopsis" class="synopsis" hidden></div>
+          <details class="run-log-box">
+            <summary>Search log</summary>
+            <ol id="run-log" class="run-log"></ol>
+          </details>
+        </div>
+      </section>
     </section>
-    <section class="card">
-      <h2>Check a build against this request</h2>
-      <p class="hint">Paste a PoB code, or a poe.ninja or pobb.in share link. The build is calculated with the
-        pinned PoB and compared with every requirement above.</p>
-      <textarea id="inspect-code" rows="3" placeholder="PoB code or share link"></textarea>
-      <div class="actions"><button type="button" id="inspect" class="primary">Load and check</button></div>
-      <div id="inspect-result"></div>
+
+    <!-- Result -------------------------------------------------------------------------------------------- -->
+    <section class="page" data-page="result" aria-labelledby="result-title" hidden>
+      <header class="page-head">
+        <div>
+          <h1 id="result-title">Result</h1>
+          <p class="page-purpose" id="result-purpose">The build a search found: its damage, skills, gear, tree, how to play it, and every assumption behind its numbers.</p>
+        </div>
+      </header>
+      <section class="card result-card">
+        <div id="run-result"><p class="hint">No result yet. Run a search from the Build page, or open a saved result in the Library.</p></div>
+      </section>
     </section>
+
+    <!-- Library: saved requests and saved results --------------------------------------------------------- -->
+    <section class="page" data-page="library" aria-labelledby="library-title" hidden>
+      <header class="page-head">
+        <div>
+          <h1 id="library-title">Library</h1>
+          <p class="page-purpose">Your saved requests, and every result a search saved.</p>
+        </div>
+      </header>
+      <div class="library">
+        <section class="card">
+          <div class="card-head">
+            <h2>Saved requests</h2>
+            <button type="button" id="new-request">New request</button>
+          </div>
+          <ul id="saved-list" class="saved-list"></ul>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Saved results</h2><span class="hint" id="results-count"></span></div>
+          <ul id="results-list" class="saved-list results-list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- Check a build ------------------------------------------------------------------------------------- -->
+    <section class="page" data-page="check" aria-labelledby="check-title" hidden>
+      <header class="page-head">
+        <div>
+          <h1 id="check-title">Check a build</h1>
+          <p class="page-purpose">Paste a PoB code, or a poe.ninja or pobb.in share link. The build is calculated with the
+            pinned PoB and compared with every requirement of the request on the Build page.</p>
+        </div>
+      </header>
+      <section class="card">
+        <textarea id="inspect-code" rows="4" placeholder="PoB code or share link" aria-label="PoB code or share link"></textarea>
+        <div class="actions"><button type="button" id="inspect" class="primary">Load and check</button></div>
+        <div id="inspect-result"></div>
+      </section>
+    </section>
+
+    <!-- Settings ------------------------------------------------------------------------------------------ -->
+    <section class="page" data-page="settings" aria-labelledby="settings-title" hidden>
+      <header class="page-head">
+        <div>
+          <h1 id="settings-title">Settings</h1>
+          <p class="page-purpose">How hard the search works your PC, the prices it buys with, and the game data it reads.</p>
+        </div>
+      </header>
+      <div class="settings">
+        <section class="card">
+          <h2>CPU workers</h2>
+          <p class="hint">By default the search uses your PC's full power. Pick fewer workers to keep the PC cooler,
+            quieter and freer for other things while it searches.</p>
+          <label class="inline">Workers <select id="workers"></select></label>
+          <p class="hint" id="workers-hint"></p>
+        </section>
+        <section class="card">
+          <h2>Prices</h2>
+          <dl class="settings-list">
+            <dt>Market prices</dt>
+            <dd><span id="price-status">prices: loading…</span>
+              <button type="button" class="link" id="refresh-prices">Refresh prices</button></dd>
+            <dt>Rare items</dt>
+            <dd><span id="rare-status">rare prices: loading…</span>
+              <button type="button" class="link" id="calibrate-prices">Calibrate rare prices</button>
+              <button type="button" class="link" id="calibrate-cancel" hidden>Stop</button></dd>
+            <dt>Unique versions</dt>
+            <dd><span id="version-status">unique versions: loading…</span>
+              <button type="button" class="link" id="price-versions">Price unique versions</button>
+              <button type="button" class="link" id="price-versions-cancel" hidden>Stop</button></dd>
+          </dl>
+          <p class="hint">The league is chosen on the Build page; prices follow it.</p>
+        </section>
+        <section class="card">
+          <h2>Game data</h2>
+          <dl class="settings-list">
+            <dt>Path of Building</dt><dd id="data-version"></dd>
+          </dl>
+        </section>
+      </div>
+    </section>
+
   </main>
 </div>
 
@@ -189,5 +293,6 @@
 <script src="/static/tree.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/live.js"></script>
+<script src="/static/shell.js"></script>
 </body>
 </html>
