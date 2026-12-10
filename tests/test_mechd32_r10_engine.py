@@ -91,3 +91,62 @@ def test_cull_the_weaks_level_stats_come_by_skill_name(engine):
     print("PROBE cull", {k: v for k, v in (row.get("levelStats") or {}).items()})
     assert row.get("levelStats")
     assert not any(r.get("levelStats") for r in by_stat if r.get("name") == "Cull the Weak")
+
+
+PUPPET = "25% Surpassing chance to gain a Puppet Master stack whenever you use a Command skill"
+
+
+def test_own_model_commands_take_the_read_rate_and_ice_armour_is_charged(engine):
+    """(MECHD32, the manager's 01:55 item (c)) Fireball with Skeletal Snipers, Brutes and Frost Mages. With a Puppet Master
+    line (a command_uses reader): the Sniper's Gas Arrow is pressed at command_press_time's rate (its note says so, its
+    "Command: Skeletal Sniper" that rate), Shattering Roar's hit writes no second button, and the round chooses the
+    Sniper's rate. With no reader: Ice Armour is charged and a button ("Command: Skeletal Frost Mage"), Ice Bomb not."""
+    from builder.search import gems as gems_module
+
+    search = _search(engine, "Fireball")
+    build = search.build
+    for gem in ("Skeletal Sniper", "Skeletal Brute", "Skeletal Frost Mage"):
+        build.call("addSkillGroup", text=f"{gem} 20/0 1")
+    real = build.call
+    line = {"on": True}
+
+    def with_line(op, *args, **kwargs):
+        got = real(op, *args, **kwargs)
+        if op == "sourceLines" and line["on"]:
+            got = {**got, "lines": list(got["lines"]) + [{"text": PUPPET, "source": "tree:Puppetmaster1"}]}
+        return got
+
+    build.call = with_line
+    try:
+        search.settle()
+        search.settle()
+        notes = search.assumptions.active or []
+        presses = getattr(build, models.ITEM_PRESSES, None) or {}
+        sniper = next(n for n in notes if str(n.get("label")).startswith("Gas Arrow"))
+        print("PROBE puppet presses", {k: v[0] for k, v in presses.items()}, "sniper", sniper.get("value"),
+              sniper.get("basis", "")[-300:])
+        assert "Command: Shattering Roar" not in presses
+        assert models.SNIPER in search.assumptions.commands["read"]
+        if models.number(sniper.get("value")) > 0:
+            assert models.READ_RATE_HOW in sniper["basis"]
+            assert presses["Command: Skeletal Sniper"][0] == pytest.approx(sniper["uses"], rel=1e-6)
+        time_note = next(n for n in notes if str(n.get("label")).startswith("Your minions' Command presses"))
+        assert "Gas Arrow" in time_note["basis"] and "Ice Bomb" in time_note["basis"]
+        search.command_round(float("inf"))
+        state = search.assumptions.commands
+        print("PROBE puppet round", state["rates"], state["trials"])
+        assert models.SNIPER in state["trials"]
+        line["on"] = False
+        search.settle()
+        search.settle()
+        notes = search.assumptions.active or []
+        presses = getattr(build, models.ITEM_PRESSES, None) or {}
+        print("PROBE alone presses", {k: v[0] for k, v in presses.items()})
+        time_note = next(n for n in notes if str(n.get("label")).startswith("Your minions' Command presses"))
+        print("PROBE alone time", time_note["basis"][:300])
+        assert "Ice Armour" in time_note["basis"] and "Ice Bomb" not in time_note["basis"]
+        assert "Command: Skeletal Frost Mage" in gems_module.pressed_commands(build)
+        assert "Command: Skeletal Frost Mage (Ice Armour)" not in presses
+        assert models.SNIPER not in search.assumptions.commands["read"]
+    finally:
+        build.call = real

@@ -3868,7 +3868,8 @@ def ancestral_spirits(build: Build, main: models.Skill | None) -> tuple[float, l
     return 0.0, []
 
 
-def eternal_hunt(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
+def eternal_hunt(build: Build, main: models.Skill | None, read_rate: float | None = None
+                 ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for an Azmerian Wolf's Eternal Hunt (models.eternal_hunt_model, MECHB20): the bridge's
     minionSkillHit scores the wolf with the hunt chosen. The Command's press costs the main skill's time (the player's
     own DPS, 0 when the wolf is the main skill); the wolf's howl costs its own DPS where the score counts it (it's the
@@ -3884,7 +3885,7 @@ def eternal_hunt(build: Build, main: models.Skill | None) -> tuple[float, list[d
             counted = wolf_main or (full and group.get("fullDPS"))
             player = 0.0 if wolf_main else per_second(build.call("stats", fields=HUNT_FIELDS))
             return models.fit_added(*models.eternal_hunt_model(hunt, player, number(hunt.get("baseDPS")) if counted
-                                                               else 0.0), time_scales(build))  # (TIME2)
+                                                               else 0.0, read_rate), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -3972,7 +3973,8 @@ def mad_flight(build: Build, main: models.Skill | None, joins: float, seconds: f
     return 0.0, [], [], {}
 
 
-def mist_raven(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
+def mist_raven(build: Build, main: models.Skill | None, read_rate: float | None = None
+               ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Mist Raven's Mirror Breaker (models.mist_raven_model, MECHB44): the bridge's
     minionSkillHit scores the raven with the dive chosen; costs as eternal_hunt's."""
     for group in build.groups():
@@ -3990,14 +3992,15 @@ def mist_raven(build: Build, main: models.Skill | None) -> tuple[float, list[dic
             drive = build.call("minionSkillHit", index=group["index"], active=n, skill=models.MIST_RAVEN_DRIVE_BY)
             drive = drive if isinstance(drive, dict) else {}
             dps, mods, notes = models.mist_raven_model(dive, player, number(dive.get("baseDPS")) if counted else 0.0,
-                                                       number(drive.get("Speed")))
+                                                       number(drive.get("Speed")), read_rate)
             # (TIME2: the Command's note is the last; the drive-by's own note before it isn't held to the fit)
             dps, mods, last = models.fit_added(dps, mods, notes[-1:], time_scales(build))
             return dps, mods, notes[:-1] + last
     return 0.0, [], []
 
 
-def shattering_roar_hit(build: Build, main: models.Skill | None) -> tuple[float, list[dict], list[dict]]:
+def shattering_roar_hit(build: Build, main: models.Skill | None, read_rate: float | None = None
+                        ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Skeletal Brute's Shattering Roar hit (models.shattering_roar_hit_model, R10
     MECHBB3): the bridge's minionSkillHit scores the Brute with the Roar chosen; the boss's Frozen share from
     build.ailment_uptimes; costs as eternal_hunt's (a minion main loses no time to the press)."""
@@ -4020,12 +4023,13 @@ def shattering_roar_hit(build: Build, main: models.Skill | None) -> tuple[float,
             share, how = (frozen[0], str(frozen[1])) if isinstance(frozen, (tuple, list)) else (number(frozen), "")
             level = next((g.get("level") for g in group.get("gems") or [] if g.get("name") == skill["name"]), None)
             return models.fit_added(*models.shattering_roar_hit_model(
-                roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level),
+                roar, player, number(roar.get("baseDPS")) if counted else 0.0, number(share), how, level, read_rate),
                 time_scales(build))
     return 0.0, [], []
 
 
-def sniper_gas_arrow(build: Build, main: models.Skill | None, explode) -> tuple[float, list[dict], list[dict]]:
+def sniper_gas_arrow(build: Build, main: models.Skill | None, explode, read_rate: float | None = None
+                     ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Skeletal Sniper's Gas Arrow Command (models.sniper_gas_arrow_model, MECHB66): the
     bridge's minionSkillHit scores the Sniper with Gas Arrow chosen, each of its three sets; its group's support stats
     (activeSkills supportStats: Persistent Ground's) by stat; `explode(life)` gives (the share of clouds an Ignited boss
@@ -4059,7 +4063,7 @@ def sniper_gas_arrow(build: Build, main: models.Skill | None, explode) -> tuple[
             # (MECHD28, R102-8: the Snipers kept, a press going to one whose cooldown is up)
             return models.fit_added(*models.sniper_gas_arrow_model(
                 impact, cloud, blast, share, how, no_trigger, inc, player, number(impact.get("baseDPS")) if counted
-                else 0.0, own, snipers), time_scales(build))  # (TIME2)
+                else 0.0, own, snipers, read_rate), time_scales(build))  # (TIME2)
     return 0.0, [], []
 
 
@@ -11583,7 +11587,17 @@ class Assumptions:
                               if models.MAELSTROM_ENTRY not in forbidden else (0.0, []))
         hand_mods += (models.maelstrom_inputs(source_lines, pulse, side=side_spend[0], metres=metres,
                                               boss_radius=edge[0]) if pulse_notes else [])
-        hunt, hunt_mods, hunt_notes = eternal_hunt(build, main)  # (MECHB20: the Azmerian Wolf's Command, an added source)
+        # (MECHD32, the manager's 01:55 item (c)) a Command reader on (command_general) presses every mapped Command, so
+        # a Command model of its own (Wolf, Raven, Sniper, Shattering Roar's hit) takes the rate command_press_time charges
+        # (models.command_read_rates: the search's choice), its time charged there once, its button that one entry
+        command_texts = [e["text"].strip() for e in source_lines]
+        from builder.search import boss_hits as command_boss_hits
+
+        command_general = any(models.PUPPET_CHANCE.search(t) or models.UNDEATH_ON_COMMAND.match(t)
+                              or models.REPLENISHING.match(t) or models.DIFFERENT_COMMANDS.search(t)
+                              or command_boss_hits.REMOVE_AILMENT_ON_COMMAND.match(t) for t in command_texts)
+        read_rates = models.command_read_rates(found, main, command_general, stats)
+        hunt, hunt_mods, hunt_notes = eternal_hunt(build, main, read_rates.get(models.AZMERIAN_WOLF))  # (MECHB20)
         flock_flight, flock_mods, flock_notes = raven_flock(build, main)  # (MECHB83, A47-3: Spiraling Conspiracy's ravens;
         hand_mods, hand_notes = hand_mods + flock_mods, hand_notes + flock_notes  # MECHB113: its Mad Flight's Hits)
         if flock_flight > 0:  # (a Command press: the button cap counts it, as the Mist Raven's)
@@ -11591,15 +11605,15 @@ class Assumptions:
             if isinstance(presses, dict):
                 presses["Command: Mad Flight"] = (flock_notes[-1]["uses"], flock_notes[-1]["play"])
         hand_mods, hand_notes = hand_mods + hunt_mods, hand_notes + hunt_notes
-        if hunt > 0 and hunt_notes and hunt_notes[-1].get("uses"):  # (MECHD32, AUDIT66 A66-107, an OVERCOUNT against a
+        if hunt > 0 and hunt_notes and hunt_notes[-1].get("uses") and models.AZMERIAN_WOLF not in read_rates:  # (MECHD32, AUDIT66 A66-107, an OVERCOUNT against a
             # button cap: Eternal Hunt is a Command press, one button (R102-49), as the Mist Raven's / Mad Flight's; before,
             # gems.pressed_commands saw it only when a command_uses reader wrote the Wolf's row)
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):
                 presses["Command: Azmerian Wolf"] = (hunt_notes[-1]["uses"], hunt_notes[-1]["play"])
-        raven, raven_mods, raven_notes = mist_raven(build, main)  # (MECHB44: the Mist Raven's Command, an added source)
+        raven, raven_mods, raven_notes = mist_raven(build, main, read_rates.get(models.MIST_RAVEN))  # (MECHB44)
         hand_mods, hand_notes = hand_mods + raven_mods, hand_notes + raven_notes
-        if raven > 0:  # (a Command press: the button cap counts it, as Inevitable Agony's)
+        if raven > 0 and models.MIST_RAVEN not in read_rates:  # (a Command press: the button cap counts it, as Inevitable Agony's)
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):
                 presses["Command: Mist Raven"] = (1 / models.MIRROR_BREAKER_COOLDOWN, raven_notes[-1]["play"])
@@ -11622,30 +11636,25 @@ class Assumptions:
             return (1.0 - (1.0 - within) * (1.0 - detonated),
                     f"the boss Ignited {up:.0%} of the fight by the build's Ignites{burn_how}, so at some moment of a "
                     f"cloud's {life:.1f} s {within:.0%}; Detonators {det:.2f} uses/s: {detonated:.0%} ({det_how})")
-        sniper, sniper_mods, sniper_notes = sniper_gas_arrow(build, main, sniper_explode)  # (MECHB66: a Command)
+        sniper, sniper_mods, sniper_notes = sniper_gas_arrow(build, main, sniper_explode,
+                                                             read_rates.get(models.SNIPER))  # (MECHB66: a Command)
         hand_mods, hand_notes = hand_mods + sniper_mods, hand_notes + sniper_notes
-        roar_hit, roar_mods, roar_notes = shattering_roar_hit(build, main)  # (R10 MECHBB3: a Command's hit)
+        roar_hit, roar_mods, roar_notes = shattering_roar_hit(build, main, read_rates.get(models.SKELETAL_BRUTE))
         hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
-        if roar_hit > 0:  # (a Command press: the button cap counts it, as the Skeletal Sniper's)
+        if roar_hit > 0 and models.SKELETAL_BRUTE not in read_rates:  # (a press, a button; read: "Command: Skeletal Brute")
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):
                 presses["Command: Shattering Roar"] = (roar_notes[-1]["uses"], roar_notes[-1]["play"])
-        if sniper > 0:  # (a Command press: the button cap counts it, as the Mist Raven's)
+        if sniper > 0 and models.SNIPER not in read_rates:  # (a press, a button; read: command_press_time's entry)
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):
                 presses["Command: Skeletal Sniper"] = (sniper_notes[-1]["uses"], sniper_notes[-1]["play"])
         # (MECHD31, AUDIT66 A66-92: the extra Command presses of several minions in turn are the player's time, charged
         # to the ledger, and each Command a press: models.command_press_time's note)
-        command_texts = [e["text"].strip() for e in source_lines]
-        from builder.search import boss_hits as command_boss_hits
-
-        command_general = any(models.PUPPET_CHANCE.search(t) or models.UNDEATH_ON_COMMAND.match(t)
-                              or models.REPLENISHING.match(t) or models.DIFFERENT_COMMANDS.search(t)
-                              or command_boss_hits.REMOVE_AILMENT_ON_COMMAND.match(t) for t in command_texts)
         presses = getattr(build, models.ITEM_PRESSES, None)
         command_mods, command_notes, command_presses = models.command_press_time(
             found, main, command_general, presses if isinstance(presses, dict) else {}, stats,
-            own={m for m, up in (("Azmerian Wolf", hunt), ("Mist Raven", raven)) if up > 0})  # (their models charge one a cooldown)
+            own={m for m, up in (("Azmerian Wolf", hunt), ("Mist Raven", raven)) if up > 0 and m not in read_rates})  # (their models charge one a cooldown)
         hand_mods, hand_notes = hand_mods + command_mods, hand_notes + command_notes
         if isinstance(presses, dict):
             presses.update(command_presses)
@@ -24526,8 +24535,19 @@ class Assumptions:
                             # (MECHD32, an UNDERCOUNT under 1.0: MECHB118's 1.0 Archon of Undeath gives the Undead
                             # minions' Commands an INCREASE (1.0.0 line 571), which this read skipped (MORE only), so the
                             # Commands' rate never had it: a Skeletal Brute's at-cooldown rate read 1/3 s with Archon up
-                            # 20%, POE2T18604) added to the minion's own Command recovery as an increase (LOW: taken
-                            # as summed with the minion's increases, its "more" factors not split out)
+                            # 20%, POE2T18604) added to the minion's own Command recovery as an increase. (MECHD32 turn
+                            # 3: MEDIUM, was LOW) What it applies to: the minion's Command skill, where the cooldown
+                            # sits (the player's Command skills carry none: GrantedEffectsPerLevel Cooldown 0, R102-8 /
+                            # R102-49); 0.5's same buff had a minion stat for it (minion_command_skill_cooldown_speed_
+                            # +%_final_from_archon_of_undeath, Stats.json). What it sums with: PoB maps the minion's
+                            # Command recovery increases (SkillStatMap minion_command_skill_cooldown_speed_+%, ModCache
+                            # "Minions have N% increased Cooldown Recovery Rate for Command Skills") to one MinionModifier
+                            # CooldownRecovery INC (Condition CommandableSkill), so an increase sums with them. The "more"
+                            # factors: none other reaches a minion's Command (checked: every Stats.json id holding
+                            # "cooldown" and "final" / "more": the minion one is Archon's own, stripped above; PoB's
+                            # base_cooldown_speed_+%_final sits on no minion skill, Data/Skills/minion.lua), so adding
+                            # to commandRecovery is exact. Left UNVERIFIED: 1.0's own stat id (the 1.0 data isn't out;
+                            # line 571's "increased" read as INC)
                             archon_inc += number(m.get("value"))
                         elif m.get("tag") == models.COMMAND_RECOVERY_TAG and m.get("type") == "MORE":
                             mine *= 1 + number(m.get("value")) / 100
