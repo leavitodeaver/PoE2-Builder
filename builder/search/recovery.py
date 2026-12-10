@@ -491,22 +491,52 @@ def landed_hits(read: dict, cadence: str = "use") -> tuple[float, str]:
 # plus the evade-only share). Resonating Shield's held channel carries no such stat (checked: the stat sits on
 # ShieldBlockPlayer, HazardousHoldoutPlayer ([DNT]) and a Rogue Exile copy only, 26650308; no Mod or passive).
 RAISED_LIGHT_STUN_MORE = 0.5  # active_block_light_stun_threshold_+%_final 50
+# (MECHD34; the manager 10 Dec 13:35 (2), MECHD33's named OVERCOUNT of Light Stuns on you) Two more windows with no Light
+# Stun, from the skills' own text (checked: ActiveSkills refutation / runic_reprieve, game 26650308; poe2db Light_Stun
+# lists the same two beside Raise Shield, MECHD33 turn 5):
+# - Refutation: "While this Buff is active, you cannot be Light Stunned": no Light Stun at all in the buff's share of
+#   the fight (read["_refute_share"]: models.ParryPlan.guarded, the parry plan's cast-on-cooldown buff share; 0 when the
+#   plan doesn't cast it);
+# - Runic Reprieve: "While Channelling this Skill, you cannot be Light Stunned by Hits you Block", its bubble "Blocking
+#   Hits against you": in the share of the boss's damaging uses it is channelled into (read["_reprieve_share"]:
+#   Assumptions.ward_damaged_share's channels over the boss's uses, the build's own play, a round behind), every Blockable
+#   hit is Blocked and doesn't Light Stun; the hits it can't Block (red-flash) still do; Evasion kept as the build's (the
+#   channel's Evade: UNVERIFIED; it changes nothing here, an evaded hit doesn't Stun either). Its per-level "Stun
+#   Threshold while performing" (active_skill_stun_threshold_+%_while_performing_action) isn't read for the hits it
+#   can't Block (a small OVERCOUNT of those stuns, named). The windows don't overlap: Refutation's share first, then
+#   Raise Shield's and Reprieve's within what is left (each cut to it). Without a window: the plain reading.
 
 
 def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     """(COV70) _light_stuns blended over the raised share `read["_raised_share"]` at RAISED_LIGHT_STUN_MORE's
-    threshold (the note above)."""
+    threshold (the note above); (MECHD34) and over Refutation's buff (`_refute_share`, none) and Runic Reprieve's
+    channels (`_reprieve_share`, the Blockable hits none)."""
     rate, how = _light_stuns(read, cadence)
-    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0)
+    refute = min(max(_num(read.get("_refute_share")), 0.0), 1.0)
+    raised = min(max(_num(read.get("_raised_share")), 0.0), 1.0 - refute)
+    reprieve = min(max(_num(read.get("_reprieve_share")), 0.0), 1.0 - refute - raised)
     threshold = _num(read.get("StunThreshold"))
-    if raised <= 0 or threshold <= 0 or rate <= 0:
+    if rate <= 0 or (raised <= 0 or threshold <= 0) and refute <= 0 and reprieve <= 0:
         return rate, how
-    up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
-                       "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
-    blended = (1 - raised) * rate + raised * up
-    return blended, how + (f"; the {raised:.0%} of the fight with Raise Shield raised: every Blockable hit Blocked, "
-                           f"which doesn't Light Stun (RESEARCH92 R92-11), the rest at 50% more Light Stun Threshold "
-                           f"({up * 60:.1f} a minute there; {rate * 60:.1f} without)")
+    blended, parts = (1 - refute - raised - reprieve) * rate, []
+    if raised > 0 and threshold > 0:
+        up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
+                           "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
+        blended += raised * up
+        parts.append(f"the {raised:.0%} of the fight with Raise Shield raised: every Blockable hit Blocked, which doesn't "
+                     f"Light Stun (RESEARCH92 R92-11), the rest at 50% more Light Stun Threshold ({up * 60:.1f} a minute "
+                     "there)")
+    elif raised > 0:
+        blended += raised * rate
+    if reprieve > 0:
+        bubble = _light_stuns({**read, "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
+        blended += reprieve * bubble
+        parts.append(f"the {reprieve:.0%} of the boss's uses Runic Reprieve is channelled into: every Blockable hit "
+                     f"Blocked, which doesn't Light Stun while channelling (its skill text; {bubble * 60:.1f} a minute "
+                     "there, the hits it can't Block)")
+    if refute > 0:
+        parts.append(f"the {refute:.0%} of the fight under Refutation's buff: no Light Stun (its skill text)")
+    return blended, how + "; " + "; ".join(parts) + f" ({rate * 60:.1f} a minute without)"
 
 
 def light_stun_lost(stats: dict) -> tuple[float, list[dict]]:

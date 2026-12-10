@@ -9268,9 +9268,15 @@ class Assumptions:
         # (recovery.light_stun_lost), the same switch
         # (COV70: Raise Shield's 50% more Light Stun Threshold while raised, at its taps' share: last pass's presses)
         shield_taps = (getattr(build, models.ITEM_PRESSES, None) or {}).get(models.RAISE_SHIELD)
+        # (MECHD34) no Light Stun under Refutation's buff (the parry plan's share when it casts it) nor from the hits
+        # Runic Reprieve Blocks (ward_damaged_share's channels, last pass's: Reprieve is read after this)
+        refute_plan = (stun_bar_plan(build, found, main) if any(s.name == "Refutation" for s in found) else None)
         light_read = {**build.call("stats", fields=list(recovery_mod.LIGHT_STUN_FIELDS)), **seen, "_texts": texts,
                       "_raised_share": min(1.0, models.number(shield_taps[0]) * recovery_mod.RAISED_TAP_SECONDS)
-                      if shield_taps else 0.0}
+                      if shield_taps else 0.0,
+                      "_refute_share": refute_plan.guarded if refute_plan is not None else 0.0,
+                      "_reprieve_share": (models.number(getattr(build, "reprieve_share", 0.0))
+                                          if any(s.name == RUNIC_REPRIEVE for s in found) else 0.0)}
         stunned, stun_rows = recovery_mod.light_stun_lost(light_read)
         # (MECHD14: the main skill's own "increased Stun Threshold while using Skill", models.ACTION_STUN_STAT's note)
         action_raise, action_immune = 0.0, False
@@ -23470,6 +23476,8 @@ class Assumptions:
         share = 1.0 - math.exp(-ROUGHLY_RECENTLY * paid)
         windup = number(reprieve.get("castTime")) * CHANNEL_START_REPRIEVE
         self.build.reprieve_paid = (paid, windup)  # (MECHC35: models() takes the channels' time and Heavy Stuns off)
+        # (MECHD34) the share of the boss's damaging uses channelled into: no Light Stun from the hits Reprieve Blocks
+        self.build.reprieve_share = min(1.0, paid / uses) if uses > 0 else 0.0
         self.build.reprieve_life = (paid * per_hit, blocked_taken)  # (MECHC96: R92-16, REPRIEVE_LIFE's note)
         return share, (f"Runic Reprieve channelled into {paid:.2f} of the boss's {uses:.2f} damaging uses a second, as "
                        f"Runic Ward regeneration {regen:,.0f}/s pays for {per_hit:,.0f} Ward a blocked hit ({blocked_taken:g}% "
