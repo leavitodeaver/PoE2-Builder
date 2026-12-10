@@ -199,6 +199,8 @@ def test_ferocious_roar_empowered_damage_read_and_unused_by_pob(engine):
         engine.call("setClass", className="Warrior")
         engine.call("setLevel", level=90)
         engine.call("equip", slot="Weapon 1", fields=[], raw=mace)
+        # (TRAIN 175: POBAFIX2 fddc2e9da removes a Ferocious Roar group neither weapon set can use: a Talisman on swap)
+        engine.call("equip", slot="Weapon 1 Swap", fields=[], raw="Rarity: NORMAL\nChangeling Talisman")
         engine.call("addSkillGroup", text="Boneshatter 20/0 1", main=True)
         engine.call("addSkillGroup", text=f"Ferocious Roar {level}/0 1\nInfernal Cry 20/0 1")
         skills = engine.call("activeSkills", supportStats=[pob_audit2.ROAR_EMPOWERED_STAT])["skills"]

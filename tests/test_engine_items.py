@@ -198,7 +198,8 @@ def test_a_seeds_own_configuration_is_not_evidence(engine):
     # Electrocute / Heavy Stun / Light Stun stop share (bosses.act_stops), each its own reading, never the seed's
     from builder.search import conditions as conditions_mod
     own = {conditions_mod.FREEZE_SHARE_INPUT: getattr(search.conditions, "freeze_share", None),
-           bosses.STOP_SHARE_INPUT: getattr(search.conditions, "stop_written", None)}
+           bosses.STOP_SHARE_INPUT: getattr(search.conditions, "stop_written", None),
+           conditions_mod.CHILL_MAGNITUDE_INPUT: getattr(search.conditions, "chill_written", None)}  # (TRAIN 175: POBA3E)
     for var, value in own.items():
         assert var not in config or config[var] in (value, False), (var, config.get(var), value)
     assert changed - set(bosses.config_vars()) - set(boss_hits.config_vars()) - {"configBossFaceBroken"} - set(own) \
