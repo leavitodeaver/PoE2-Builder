@@ -89,3 +89,18 @@ def test_the_elemental_barrier_counts_physical_hits_taken_partly_as_fire():
     without = recovery.aegis_taken({k: v for k, v in stats.items() if not k.startswith("DamageShift")}
                                    | {"sharedElementalAegis": 2000.0}, taken, 1.0)
     assert with_shift != without
+
+
+def test_the_hit_counters_count_each_boss_hit_once_after_a_shift():
+    """(_light_stuns / landed_hits sum ailment_hits over the types: by SOURCE type, so a hit carrying two types after a
+    shift counts once; the ailment readers count the hits carrying their type)"""
+    shares, e = _sizes()
+    _need(shares, e, "Physical")
+    stats = {**_shifted(e), "_onyou_cadence": "defence", "enemySkillTime": 1.0}
+    plain = {**{f"{t}TakenHit": e[t] * KEPT for t in boss_hits.TYPES}, "_onyou_cadence": "defence", "enemySkillTime": 1.0}
+
+    def total(read):
+        return sum(boss_hits.ailment_hits(read, t)[0] for t in boss_hits.TYPES)
+
+    assert total({**stats, "_onyou_source": True}) == pytest.approx(total(plain))
+    assert total(stats) > total(plain)  # (carried: the Physical hits also carry Lightning)

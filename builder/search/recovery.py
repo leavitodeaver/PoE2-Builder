@@ -446,7 +446,7 @@ def _light_stuns(read: dict, cadence: str = "use") -> tuple[float, str]:
     from builder.search import boss_hits, objective  # (objective imports this module)
 
     _, _, deflect = objective.boss_taken(read)
-    read = {**read, "_onyou_cadence": cadence}
+    read = {**read, "_onyou_cadence": cadence, "_onyou_source": True}  # (MECHD33 turn 4: each hit once, by its source)
     hits = {t: boss_hits.ailment_hits(read, t)[0] for t in objective.RECOVERY_DAMAGE_TYPES}
     landed = sum(hits.values())
     if landed <= 0:
@@ -468,7 +468,7 @@ def landed_hits(read: dict, cadence: str = "use") -> tuple[float, str]:
         picks = sorted(((landed_hits(r, cadence)[0], n) for n, r in boss_hits.real_readings(read)), key=lambda p: -p[0])
         if picks:
             return picks[0][0], f"the worst real preset, {picks[0][1]}: {picks[0][0] * 60:.1f} landed hits a minute"
-    read = {**read, "_onyou_cadence": cadence}
+    read = {**read, "_onyou_cadence": cadence, "_onyou_source": True}  # (MECHD33 turn 4: each hit once, by its source)
     hits = sum(boss_hits.ailment_hits(read, t)[0] for t in objective.RECOVERY_DAMAGE_TYPES)
     return hits, f"{boss_hits.boss_name(read) or 'the boss'}: {hits * 60:.1f} landed hits a minute"
 
