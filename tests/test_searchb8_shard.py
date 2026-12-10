@@ -18,7 +18,7 @@ class _Runes:
     def limit(self, name):
         return ("shard", 1) if name == anoints.SHARD else None
 
-    def price(self, name):
+    def price(self, name, slot=None):  # (UI5: gear passes the slot: an owned augment's free copies)
         return {anoints.SHARD: 0.5, "Desert Rune": 0.25}.get(name)
 
 

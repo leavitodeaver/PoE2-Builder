@@ -153,10 +153,12 @@ const ONE = { skills: "skill", supports: "support", passives: "passive", uniques
 // it while required: owned = the search doesn't price it (request.owned_uniques / owned_gems / owned_augments).
 // (UI5; THE USER 10 Dec: "if 'owned' is checked, it means that copy is free. if I own two of something and want them
 // both used in a build, then I'll add another") each box is ONE entry's: `owned` holds the checked entries' keys
-// (ownKey), and the request lists a name once per checked entry (each frees one copy). An augment may be added again
-// for a second owned copy (DUP_KEYS); a unique may not (the search places one copy of a required unique)
+// (ownKey), and the request lists a name once per checked entry (each frees one copy). An augment or a unique may be
+// added again (DUP_KEYS): a unique twice is two copies the search wears (two rings; the rule table stops what the slots
+// or a 'Limited to' line can't hold), an augment twice is a second owned copy (required once)
 const OWNED_KIND = { uniques: "uniques", augments: "augments", supports: "gems", skills: "gems" };
-const DUP_KEYS = ["augments"];
+const DUP_KEYS = ["augments", "uniques"];
+const COPIES_KEYS = ["uniques"]; // (UI5) sent once per entry: each entry is a copy the build wears
 let owned = new Set();
 /** The key of one entry's 'owned' box: a list entry by its place among the same name's entries, a pin by its skill. */
 function ownKey(key, name, at = 0) { return `${key}:${name}:${at}`; }
@@ -227,7 +229,7 @@ function choiceChip(mode, key, name, at = null) {
   const nth = list.slice(0, index).filter((n) => n === name).length; // (UI5: this entry's place among its name's)
   return el("span", { class: `chip ${mode}` },
     chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
-    tipThing(key, name), nth ? el("span", { class: "hint", title: "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
+    tipThing(key, name), nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
     el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${name}`, onclick: () => {
       if (mode === "require") dropOwned(key, name, list, index);
       choices[mode][key] = list.filter((n, i) => i !== index);
@@ -408,7 +410,7 @@ function writeOwnedBoxes(request) {
     const count = {};
     for (const name of names) count[name] = (count[name] || 0) + 1;
     for (const [name, n] of Object.entries(count)) {
-      if (DUP_KEYS.includes(key)) while (choices.require[key].filter((x) => x === name).length < n) choices.require[key].push(name);
+      if (DUP_KEYS.includes(key) && !COPIES_KEYS.includes(key)) while (choices.require[key].filter((x) => x === name).length < n) choices.require[key].push(name);
       const have = choices.require[key].filter((x) => x === name).length;
       for (let k = 0; k < Math.min(n, have); k++) owned.add(ownKey(key, name, k));
     }
@@ -451,7 +453,8 @@ const ADD_AS = { supports: "forbid" };
  * ticked: a second copy the user owns (THE USER: "if I own two of something ... I'll add another"). */
 function addChoice(mode, key, name) {
   if (mode === "require" && DUP_KEYS.includes(key) && choices.require[key].includes(name)) {
-    owned.add(ownKey(key, name, choices.require[key].filter((n) => n === name).length));
+    // (a second augment entry is for owning, so its box starts ticked; a second unique is a second copy worn)
+    if (!COPIES_KEYS.includes(key)) owned.add(ownKey(key, name, choices.require[key].filter((n) => n === name).length));
     choices.require[key].push(name);
   } else if (!choices[mode][key].includes(name)) choices[mode][key].push(name);
   drawChips(mode, key);
@@ -517,7 +520,7 @@ function readForm() {
     main_skill: text("main_skill"),
     max_buttons: num("max_buttons"),
     // (UI5) a name listed twice (a second owned copy) is required once; its owned entries say how many copies are free
-    require: Object.fromEntries(Object.entries(choices.require).map(([key, names]) => [key, [...new Set(names)]])),
+    require: Object.fromEntries(Object.entries(choices.require).map(([key, names]) => [key, COPIES_KEYS.includes(key) ? [...names] : [...new Set(names)]])),
     forbid: choices.forbid,
     skill_supports: readPins(),
     skill_banned_supports: readPins(skillBans),

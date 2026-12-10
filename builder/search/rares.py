@@ -13,6 +13,8 @@ much data it had. They always count against the budget.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import dataclasses
 import os
 import re
@@ -1261,6 +1263,11 @@ class RuneCatalog:
     def __init__(self, ctx: Context, prices: dict[str, float]) -> None:
         self.ctx = ctx
         self.prices = prices
+        # (UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) {augment: copies the user owns} and the build's
+        # equipped items (Gear sets both): price() is 0 for an owned augment only while fewer copies than owned are
+        # worn in the other slots, the market price after that
+        self.owned: dict[str, int] = {}
+        self.worn: Callable[[], dict] | None = None
 
     @cached_property
     def limits(self) -> dict[str, tuple[str, int]]:
@@ -1284,9 +1291,17 @@ class RuneCatalog:
         """(limit group, how many a character may use) for runes with a per-character limit."""
         return self.limits.get(name)
 
-    def price(self, name: str) -> float | None:
+    def price(self, name: str, slot: str | None = None) -> float | None:
+        """Divines for one copy in `slot` (None: a copy beside everything worn: an owned augment's free copies are
+        counted over every slot, the cautious side)."""
         if self.ctx.ssf:
             return 0.0
+        have = self.owned.get(name, 0)
+        if have and self.worn is not None:
+            elsewhere = sum(1 for at, o in (self.worn() or {}).items() if o is not None and at != slot
+                            for r in (getattr(o, "runes", None) or ()) if r == name)
+            if elsewhere < have:
+                return 0.0
         price = self.market_or_upgrade(name)[0] if masterwork_enabled() else self.prices.get(name)
         return price if price is not None and price <= self.ctx.price_cap else None
 

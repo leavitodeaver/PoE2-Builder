@@ -341,11 +341,11 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
     model.materials = dict(prices.get("materials") or {})
     augments = prices.get("augments") or {}
     # (UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the user's own augments and gems (request.owned_*): the
-    # search weighed an owned augment at 0 inside each item's price (Context.augment_prices), so the item's own price
-    # nets them out at 0; the shopping list then shows the first copies as owned and charges the copies beyond them
+    # search priced an owned augment at 0 for the owned copies only (RuneCatalog.price), the market price for the rest,
+    # inside each item's price; the list nets each rune out at that per-copy price and shows the first copies as owned
     owned_augments = Counter(request.get("owned_augments") or ())
     owned_gems = Counter(request.get("owned_gems") or ())
-    searched = {**augments, **{name: 0.0 for name in owned_augments}}  # (the prices the search's item prices hold)
+    searched = augments
     owned_left = Counter(owned_augments)
     emotions = prices.get("emotions") or {}
     recipes = {}
@@ -382,10 +382,6 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                       "price": anoints.cost(recipes[name], emotions) if name in recipes else None,
                       "confidence": "poe.ninja exchange (Liquid Emotions)"}
                      for name in gear.get("anoints") or []]
-        rune_cost = sum(r["price"] or 0.0 for r in runes) + sum(a["price"] or 0.0 for a in instilled)
-        price = gear.get("price")
-        if price is not None:
-            price = max(price - rune_cost, rare_prices.MIN_PRICE if gear.get("rare") else 0.0)
         for rune in runes:  # (UI5) one copy free per owned entry; a copy beyond them at its market price
             if rune["name"] in owned_augments:
                 if owned_left[rune["name"]] > 0:
@@ -394,6 +390,10 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
                 else:
                     rune.update(price=augments.get(rune["name"]), confidence=(
                         f"poe.ninja exchange (a copy beyond the {owned_augments[rune['name']]} you own)"))
+        rune_cost = sum(r["price"] or 0.0 for r in runes) + sum(a["price"] or 0.0 for a in instilled)
+        price = gear.get("price")
+        if price is not None:
+            price = max(price - rune_cost, rare_prices.MIN_PRICE if gear.get("rare") else 0.0)
         magic_jewel = gear["type"] == "Jewel" and not gear.get("rare") and bool(gear.get("affixes"))  # (JEWEL3: The Adorned's)
         kind = ("unique" if gear.get("unique") else "magic" if (gear["type"] in MAGIC_TYPES or magic_jewel) and gear.get("affixes")
                 else "rare" if gear.get("rare") else "normal")

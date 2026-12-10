@@ -587,6 +587,14 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     presence_check("Required passives", required["passives"], passives_present, True)
     presence_check("Banned passives", forbidden["passives"], passives_present, False)
     presence_check("Required uniques", required["uniques"], uniques_present, True)
+    doubled = {n: required["uniques"].count(n) for n in dict.fromkeys(required["uniques"]) if required["uniques"].count(n) > 1}
+    if doubled:  # (UI5) a unique required twice is worn twice
+        def copies_check(f: dict, doubled: dict = doubled) -> CheckResult:
+            worn = [i["name"] for i in f["items"] if i["rarity"] == "UNIQUE"]
+            have = {n: worn.count(n) for n in doubled}
+            return CheckResult("Required copies", ", ".join(f"{n} x{k}" for n, k in doubled.items()),
+                               ", ".join(f"{n} x{k}" for n, k in have.items()), all(have[n] >= k for n, k in doubled.items()))
+        checks.append(copies_check)
     presence_check("Banned uniques", forbidden["uniques"], uniques_present, False)
     presence_check("Required augments", required["augments"], augments_present, True)
     presence_check("Banned augments", forbidden["augments"], augments_present, False)

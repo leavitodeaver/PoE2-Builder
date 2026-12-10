@@ -815,21 +815,35 @@ class Search:
         rounds (jewels.py) have no lock, so this runs after setup and after every search (Search.run, beside
         Tree.ensure_required). True if one had to go back."""
         ctx, build = self.ctx, self.build
-        owned = set(getattr(ctx.request, "owned_uniques", None) or [])
-        worn = {o.name for o in build.equipped.values() if o is not None}
+        from builder.search.gear import OWNED, owned_counts, required_copies
+        owned = owned_counts(ctx)
+        worn: dict[str, int] = {}
+        worn_owned: dict[str, int] = {}
+        for o in build.equipped.values():
+            if o is not None:
+                worn[o.name] = worn.get(o.name, 0) + 1
+                if o.confidence == OWNED:
+                    worn_owned[o.name] = worn_owned.get(o.name, 0) + 1
         names = list(ctx.compiled.request.require.uniques) + ([ctx.request.weapon_unique] if ctx.request.weapon_unique else [])
         names += [self.skeleton.requires_unique] if self.skeleton.requires_unique else []  # (A42-7: the pair's unique)
+        copies = required_copies(ctx, [self.skeleton.requires_unique] if self.skeleton.requires_unique else [])
         back = False
         put = []  # (what went back, for the problem line)
         route = self.skeleton.requires_unique
+        todo = []  # (UI5) one entry per missing copy: a unique listed twice is worn twice
         for name in dict.fromkeys(names):
-            option = ctx.unique_option(name)
-            # (SEARCHD4) the route unique counts as worn only when the worn copy's own lines carry the effect
             wrong = next((s for s, o in build.equipped.items() if o is not None and o.name == name
                           and not required_items.wears_route(ctx, name, o)), None) if name == route else None
-            if (name in worn and wrong is None) or option is None or name in ctx.compiled.filters.forbidden_uniques:
+            missing = max(copies.get(name, 1) - worn.get(name, 0), 0)
+            todo += [(name, wrong)] * (missing or (1 if wrong is not None else 0))
+        for name, wrong in todo:
+            option = ctx.unique_option(name)
+            # (SEARCHD4) the route unique counts as worn only when the worn copy's own lines carry the effect
+            if option is None or name in ctx.compiled.filters.forbidden_uniques:
                 continue
-            option = owned_option(option) if name in owned else option
+            if owned.get(name, 0) > worn_owned.get(name, 0):  # (UI5: each owned entry frees one copy)
+                worn_owned[name] = worn_owned.get(name, 0) + 1
+                option = owned_option(option)
             if option.type == "Jewel":
                 placed = self.place_required_jewel(name, option)
             elif wrong is not None:  # (its slot is locked: the plain unique goes in that slot itself)
@@ -880,7 +894,8 @@ class Search:
                 continue
             free = [r for r in option.runes if r not in keep]
             runes = keep + [name] + free[:count - len(keep) - 1]
-            price = None if option.price is None or gear.runes.price(name) is None else option.price + gear.runes.price(name)
+            rune_price = gear.runes.price(name, slot)  # (UI5: an owned copy free only while one is left)
+            price = None if option.price is None or rune_price is None else option.price + rune_price
             cases.append((slot, replace(option, raw=with_runes(option.raw, runes), runes=tuple(runes),
                                                     filler_runes=tuple(f for f in option.filler_runes if f[0] in runes),
                                                     price=price)))

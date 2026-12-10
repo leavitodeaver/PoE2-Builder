@@ -28,6 +28,13 @@ OFF_HANDS = ("Shield", "Focus", "Quiver")
 TWO_HANDED = ("Bow", "Crossbow", "Staff", "Talisman", "Two Hand Axe", "Two Hand Mace", "Two Hand Sword")
 ONE_HAND_FOR_GIANTS = ("Two Hand Axe", "Two Hand Mace", "Two Hand Sword")  # Giant's Blood / The Bringer of Rain
 OWNED_SLOT_CLASS = {"Ring 1": "Ring", "Ring 2": "Ring", "Ring 3": "Ring"}
+# (UI5; THE USER spotted it, 10 Dec) Master at Arms' Manifold Master: "Gain an additional Weapon Set" (a THIRD set;
+# scratch/manager/research/master-at-arms-nodes-1-0.md line 192, GGG's 1.0 screenshots, MEDIUM-HIGH). A Duelist
+# ascendancy of 1.0, not in PoB 0.5's data: read from the request when the data doesn't have it
+MASTER_AT_ARMS, DUELIST = "Master at Arms", "Duelist"
+THIRD_SET_NOTE = ("a third weapon set needs Master at Arms' Manifold Master; the tool can't fill a third set yet (PoB 0.5 "
+                  "has two), so weapons beyond two sets won't be used until 1.0's PoB")
+LIMIT_LINE = re.compile(r"^Limited to: (\d+)(?: (\w+))?$")
 
 
 @dataclass(frozen=True)
@@ -46,10 +53,13 @@ RULES = {r.id: r for r in (
          "Searched every unique, tree node and mod for slot lines: the only one adding a gear slot is '+1 Ring Slot' "
          "(Ritualist's Unfurled Finger), so a THIRD ring is a warning naming it while Ritualist is allowed and Unfurled "
          "Finger isn't banned, an error otherwise. Charm and skill slots aren't counted here. Two copies of one unique "
-         "can't be asked for (a name is listed once)."),
+         "CAN be asked for (UI5; THE USER: 'if I own two of something and want them both used in a build, then I'll add "
+         "another'): each copy counts here."),
     Rule("hands", ERROR, "More required weapons and off-hands than two hands per weapon set",
          "Each weapon set holds a main hand and an off hand; there are two sets (the swap), one when Weapon swap is "
-         "'never'.",
+         "'never'. (UI5) Master at Arms' Manifold Master: 'Gain an additional Weapon Set' (1.0; GGG's screenshots, "
+         "research master-at-arms-nodes-1-0.md line 192): while Master at Arms can be in the build (a Duelist or no class, "
+         "no other ascendancy chosen, Master at Arms not banned) a third set's worth is only a WARNING.",
          "No source adds a hand (checked: the slot search above; 'Can Attack as though ... both of your hand slots are "
          "empty' (Facebreaker, Hollow Palm Technique) frees hands, never adds one). Pairing a two-hander with an off hand "
          "is only a WARNING (rule 'two_handed'): Giant's Blood and The Bringer of Rain hold two-handed axes, maces and "
@@ -90,6 +100,16 @@ RULES = {r.id: r for r in (
     Rule("banned_class", ERROR, "A required unique of a banned item class",
          "A unique's item class is fixed by its base (PoB's unique data).",
          "None: a unique can't change class."),
+    Rule("unique_limit", ERROR, "More copies of a unique than its 'Limited to' line allows",
+         "A unique's 'Limited to: N' line (N copies per character; 'Limited to: 1 Historic': one of the Historic jewels "
+         "at all). PoB reads it for Jewels (Classes/Item.lua 843: 'Limited to' when type is Jewel).",
+         "Searched every unique's text by meaning (10 Dec, UI5, scratch/ui5/probe_limit.py: 'limited to', 'only one', "
+         "'one per', 'can only equip / wear / use', 'you can only', 'limit'): the per-character limits are ALL on Jewels "
+         "(Against the Darkness, Controlled Metamorphosis, Flesh Crucible, From Nothing, Heart of the Well, Megalomaniac, "
+         "Prism of Belief, Split Personality, The Adorned, Voices: 1; Grand Spectrum: 3; Heroic Tragedy and Undying "
+         "Hate: 1 Historic between them). No gear unique carries one, so two copies of a ring or a one-handed weapon "
+         "are limited only by the slots and hands rules (checked: the same search; PoB's parser, Item.lua; poe2db not "
+         "read this turn: UNVERIFIED there)."),
     Rule("buttons", WARNING, "More required skills you press than the button cap",
          "Counted with the search's own button rule (constraints.presses).",
          "A required skill may end up socketed in a meta or triggered (not pressed): a warning."),
@@ -121,9 +141,10 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
     uniques = unique_info(data)
     out: list[Found] = []
     add = lambda rule, message: out.append(Found(rule, message))
-    req_uniques = list(required.get("uniques") or [])
+    req_uniques = list(required.get("uniques") or [])  # (UI5: a name twice = two copies)
     if request.weapon_unique and request.weapon_unique not in req_uniques:
         req_uniques.append(request.weapon_unique)
+    req_uniques_all = list(req_uniques)
     passives = set(required.get("passives") or [])
     banned_passives = set(forbidden.get("passives") or [])
 
@@ -168,7 +189,10 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
             else:
                 hand_items.append((f"a {kind}", kind))
     sets = 1 if request.weapon_swap == "never" else 2
-    if len(hand_items) > 2 * sets:
+    if sets == 2 and len(hand_items) > 4 and len(hand_items) <= 6 and master_at_arms_possible(request, data, allowed_ascendancies):
+        out.append(Found("hands:warning", f"{len(hand_items)} weapons and off-hands ({', '.join(n for n, _ in hand_items)}): "
+                                          f"{THIRD_SET_NOTE}."))
+    elif len(hand_items) > 2 * sets:
         add("hands", f"{len(hand_items)} weapons and off-hands ({', '.join(n for n, _ in hand_items)}), and "
                      f"{'one weapon set holds' if sets == 1 else 'two weapon sets hold'} {2 * sets}.")
     else:
@@ -179,6 +203,30 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
                                            f"{', '.join(n for n, t in hand_items if t not in TWO_HANDED) or 'another'} "
                              f"that's more than {2 * sets} hands, unless an exception applies (Giant's Blood, The Bringer "
                              "of Rain, Instruments of Power, Bow + Quiver)."))
+
+    # (UI5) a unique's 'Limited to' line: copies per character (Jewels; Historic shares one)
+    counts: dict[str, int] = {}
+    for name in req_uniques_all:
+        counts[name] = counts.get(name, 0) + 1
+    groups_used: dict[str, list[str]] = {}
+    for name, n in counts.items():
+        for line in (uniques.get(name) or {}).get("lines", []):
+            m = LIMIT_LINE.match(line)
+            if not m:
+                continue
+            limit, group = int(m.group(1)), m.group(2)
+            if group:
+                groups_used.setdefault(group, []).extend([name] * n)
+                groups_used.setdefault(f"{group}#limit", [str(limit)])
+            elif n > limit:
+                add("unique_limit", f"{n} copies of {name}, and it is 'Limited to: {limit}'.")
+            break
+    for group, names in groups_used.items():
+        if group.endswith("#limit"):
+            continue
+        limit = int(groups_used[f"{group}#limit"][0])
+        if len(names) > limit:
+            add("unique_limit", f"{', '.join(names)}: {group} jewels are 'Limited to: {limit} {group}' together.")
 
     # life and mana
     floors = request.floors
@@ -226,6 +274,18 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
             out.append(Found("buttons", f"{len(pressed)} required skills you press ({', '.join(pressed)}) and a cap of "
                                         f"{request.max_buttons} buttons: some must be triggered or socketed in a meta."))
     return out
+
+
+def master_at_arms_possible(request, data, allowed_ascendancies) -> bool:
+    """(UI5) Whether Master at Arms (a third weapon set) can be in the build: allowed by the data's own ascendancy list
+    when the data has it; else (PoB 0.5) a Duelist or no class, no ascendancy chosen but it, and it not banned."""
+    if MASTER_AT_ARMS in (getattr(data, "ascendancies", None) or ()):
+        return MASTER_AT_ARMS in (allowed_ascendancies or ())
+    if MASTER_AT_ARMS in (request.banned_ascendancies or ()):
+        return False
+    if request.class_name not in (None, "", DUELIST):
+        return False
+    return not request.ascendancies or MASTER_AT_ARMS in request.ascendancies
 
 
 def issues(request, data, required, forbidden, allowed_ascendancies, owned_reads=None) -> list:

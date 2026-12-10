@@ -124,7 +124,9 @@ def test_hands_and_two_handers():
     shields = [u["name"] for u in data.uniques if u.get("type") == "Shield"][:3]
     staff = next(u["name"] for u in data.uniques if u.get("type") == "Staff")
     maces = [u["name"] for u in data.uniques if u.get("type") == "One Hand Mace"][:2]
-    assert ("hands", "error") in _rules(require={"uniques": shields + maces}, level=100)[0]  # 5 hand items
+    # 5 hand items: an error for a class Master at Arms can't be (UI5: with the class open, a third set = a warning)
+    sorc = next(c for c, ascs in data.classes.items() if "Stormweaver" in ascs)
+    assert ("hands", "error") in _rules(require={"uniques": shields + maces}, class_name=sorc, level=100)[0]
     assert ("hands", "error") in _rules(require={"uniques": shields}, weapon_swap="never", level=100)[0]
     assert not {f for f in _rules(require={"uniques": shields[:2]}, weapon_swap="never", level=100)[0] if f[0] == "hands"}
     found, _ = _rules(require={"uniques": [staff, shields[0]]}, weapon_swap="never", level=100)

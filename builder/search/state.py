@@ -1083,9 +1083,10 @@ class Build:
         return total + self.owned_extra(gem_copies)
 
     def owned_extra(self, gem_copies: dict[str, int]) -> float:
-        """(UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the market price of the copies the build uses beyond
-        the owned entries: an owned gem or augment is priced 0 wherever the search weighs it (Context.gem_price,
-        augment_prices), so the copies past the owned count are charged here."""
+        """(UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the market price of the gem copies the build uses
+        beyond the owned entries (an owned gem is priced 0 wherever the search weighs it, Context.gem_price). Augments:
+        an item's price already holds each rune at what RuneCatalog.price charged it (0 only for the owned copies), so
+        only the character rune slots, priced from Context.augment_prices, are counted here."""
         owned = getattr(self.ctx, "owned_counts", None)
         if not owned or not (owned["gems"] or owned["augments"]):
             return 0.0
@@ -1096,17 +1097,18 @@ class Build:
             if market and market[0]:
                 extra += beyond * market[0]
         if owned["augments"]:
-            used: dict[str, int] = {}
+            in_items: dict[str, int] = {}
             for option in self.equipped.values():
                 for rune in getattr(option, "runes", None) or ():
-                    used[rune] = used.get(rune, 0) + 1
-            for rune, _ in self.character_runes.values():
-                used[rune] = used.get(rune, 0) + 1
+                    in_items[rune] = in_items.get(rune, 0) + 1
             market = getattr(self.ctx, "augment_market", {}) or {}
-            for name, have in owned["augments"].items():
-                beyond = used.get(name, 0) - have
-                if beyond > 0:
-                    extra += beyond * (market.get(name) or 0.0)
+            free_left = {n: max(have - in_items.get(n, 0), 0) for n, have in owned["augments"].items()}
+            for rune, price in self.character_runes.values():
+                if rune in free_left and not price:  # (priced 0 as owned: free only while an owned copy is left)
+                    if free_left[rune] > 0:
+                        free_left[rune] -= 1
+                    else:
+                        extra += market.get(rune) or 0.0
         return extra
 
 
