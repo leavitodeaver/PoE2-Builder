@@ -9408,6 +9408,8 @@ class Assumptions:
         lowlife_seen = build.call("stats", fields=list(lowlife_mod.FIELDS))
         lowlife_mods, lowlife_rows, lowlife_state = lowlife_mod.model(source_lines, lowlife_seen)
         hand_mods, hand_notes = hand_mods + lowlife_mods, hand_notes + lowlife_rows
+        # (LOWLIFE2, A67-75: the bundle round's "as if on Low Life" trial, never PoB's box; lowlife.trial_mods' note)
+        hand_mods = hand_mods + lowlife_mod.trial_mods(getattr(build, lowlife_mod.TRIAL_ATTR, None))
         # (MECHC103, R10, 1.0.0 line 833: Pain Attunement reworked; recovery.pain_attunement_10) own names
         if any(t.strip() in recovery_mod.PAIN_05_LINES or recovery_mod.PAIN_10_LINE.match(t.strip()) for t in texts):
             pain10_seen = build.call("stats", fields=list(recovery_mod.PAIN_FIELDS))

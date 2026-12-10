@@ -12,12 +12,17 @@ condition (PoB sets it from the reserved pool; lowlife.py's flag for the rest), 
 
 The round (sweep passes only, as the condition sources):
 1. Skip a build already on Low Life all fight (lowlife.all_fight) or with no source within reach (below).
-2. Tick PoB's conditionLowLife (Low Life all fight; PoB also caps the hit pool at the threshold: the defence cost of
-   sitting there) and let the tree grow and the supports be swept in that state, within PAYOFF_SHARE of the round's
-   time: the payoffs come in where they pay. No gain of MIN_GAIN even then: nothing to pursue, the build goes back.
-3. For each real source: untick, install it, resolve (lowlife's flag / PoB's own reserved rule switch Low Life on for
-   real), score. Kept: the best trial that holds Low Life all fight and beats BOTH the build before the round and the
-   same picks without a source (so a gain from the rounds alone is never credited to Low Life). Else all goes back.
+2. Put the build "as if on Low Life" (lowlife.trial_mods, installed through Assumptions.wanted; LOWLIFE2, the manager's
+   10 Dec 02:05 ruling on A67-75: NEVER PoB's conditionLowLife box, which caps the hit pool at the threshold even where
+   Life isn't low and which POBA4's resolver writes on every settle): Condition:LowLife, plus Life reserved down to the
+   build's threshold when every source in reach reserves Life (PoB's own reserved-pool rule: the hit pool is
+   LifeUnreserved, the cost those sources really carry); a count-as source in reach (1.0 Coward's Legacy): the flag
+   alone. Then let the tree grow and the supports be swept in that state, within PAYOFF_SHARE of the round's time: the
+   payoffs come in where they pay. No gain of MIN_GAIN even then: nothing to pursue, the build goes back.
+3. For each real source: the trial removed, install it, resolve (lowlife's flag / PoB's own reserved rule switch Low
+   Life on for real), score. Kept: the best trial that holds Low Life all fight and beats BOTH the build before the round
+   and the same picks without a source (so a gain from the rounds alone is never credited to Low Life). Else all goes
+   back.
 
 Sources tried (checked: lowlife.py's module note, the sources searched by meaning):
 - the ascendancy round (tree.ascendancy_round, every full allocation scored) for an ascendancy holding the Beidat
@@ -41,7 +46,6 @@ from builder.search import lowlife
 from builder.search.state import EPSILON
 
 BUNDLE = os.environ.get("POE2_SEARCH_LOWLIFE_BUNDLE", "0") == "1"
-BOX = "conditionLowLife"
 MIN_GAIN = 0.01  # score (ln) gain with Low Life free that makes it worth pursuing (Sources.MIN_GAIN's ~1%)
 ROUND_SECONDS = 90.0  # the most one round takes
 PAYOFF_SHARE = 0.4  # of the round's time, the payoffs picked in the ticked state
@@ -84,19 +88,36 @@ def coward_option(search):
     return dataclasses.replace(option, raw=coward_raw(option.raw)) if option is not None else None
 
 
-def sources(search, deadline: float) -> list[tuple[str, object]]:
-    """(label, apply) for each source within reach (module note)."""
+def sources(search, deadline: float) -> list[tuple[str, object, bool]]:
+    """(label, apply, count_as) for each source within reach (module note); count_as: it holds Low Life by a line with
+    Life full (1.0 Coward's Legacy), not by reserving Life."""
     found = []
     beidat = has_beidat(search)
     if beidat:
-        found.append(("the ascendancy (Beidat's notables reserve Life)", lambda: search.tree.ascendancy_round(deadline)))
+        found.append(("the ascendancy (Beidat's notables reserve Life)", lambda: search.tree.ascendancy_round(deadline),
+                      False))
     belt = coward_option(search)
     if belt is not None:
-        found.append((f"{COWARD} in the Belt", lambda: search.gear.put(BELT, belt)))
+        found.append((f"{COWARD} in the Belt", lambda: search.gear.put(BELT, belt), rules10.on()))
         if beidat and not rules10.on():  # (0.5: the 75% line needs Life reserved to 75%)
             found.append((f"{COWARD} + the ascendancy",
-                          lambda: (search.gear.put(BELT, belt), search.tree.ascendancy_round(deadline))))
+                          lambda: (search.gear.put(BELT, belt), search.tree.ascendancy_round(deadline)), False))
     return found
+
+
+def trial(build, found) -> dict:
+    """The "as if on Low Life" state (lowlife.trial_mods' note, LOWLIFE2 / A67-75): the Condition flag, and Life reserved
+    down to the build's threshold unless a count-as source is in reach (then Life stays full: no defence cost)."""
+    count_as = any(len(f) > 2 and f[2] for f in found)
+    pct = 0.0 if count_as else lowlife.trial_reserve_pct(build.call("stats", fields=list(lowlife.TRIAL_FIELDS)))
+    return {"reserve_pct": pct}
+
+
+def _set_trial(build, value) -> None:
+    if value is None:
+        vars(build).pop(lowlife.TRIAL_ATTR, None)
+    else:
+        setattr(build, lowlife.TRIAL_ATTR, value)
 
 
 def bundle_round(search, deadline: float) -> bool:
@@ -111,27 +132,28 @@ def bundle_round(search, deadline: float) -> bool:
         return False
     end = min(deadline, clock.now() + ROUND_SECONDS)
     before, start = build.score, build.snapshot()
-    build.set_config({BOX: True})
-    search.resolve()
-    pay_until = clock.now() + PAYOFF_SHARE * max(0.0, end - clock.now())
-    search.tree.grow(pay_until)
-    if clock.now() < pay_until:
-        search.gems.optimize_supports(pay_until, 12, False)
-    search.resolve()  # (the picks settled before their score is read)
-    if build.score < before + MIN_GAIN:
+    try:
+        _set_trial(build, trial(build, found))
+        search.resolve()
+        pay_until = clock.now() + PAYOFF_SHARE * max(0.0, end - clock.now())
+        search.tree.grow(pay_until)
+        if clock.now() < pay_until:
+            search.gems.optimize_supports(pay_until, 12, False)
+        search.resolve()  # (the picks settled before their score is read)
+        gained = build.score >= before + MIN_GAIN
+    finally:
+        _set_trial(build, None)  # (never left on: every path below scores the build for real)
+    if not gained:
         build.restore(start)
         search.tree.round += 1
         return False
-    ticked = build.snapshot()
-    build.set_config({BOX: False})
-    search.resolve()
-    plain = build.score  # (the same picks, no source)
+    search.resolve()  # (the trial's mods out: Assumptions.wanted no longer holds them)
+    plain, picks = build.score, build.snapshot()  # (the same picks, no source)
     best = None
-    for label, apply in found:
+    for label, apply, *_ in found:
         if clock.now() > end:
             break
-        build.restore(ticked)
-        build.set_config({BOX: False})
+        build.restore(picks)
         apply()
         search.resolve()
         if held(build) and build.score > max(before, plain) + EPSILON and (best is None or build.score > best[0]):

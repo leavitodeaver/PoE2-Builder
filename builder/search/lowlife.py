@@ -291,6 +291,12 @@ def hit_shares(lines, stats: dict, fight: float) -> list[tuple[float, str]]:
     dissolve = [m for t in lines if (m := DISSOLVE_LINE.match(t))]
     if not (cat or dissolve) or fight <= 0:
         return []
+    life = _num(stats.get("Life"))
+    if life > 0 and stats.get("LifeUnreserved") is not None \
+            and _num(stats.get("LifeUnreserved")) <= low_life_threshold(stats) * life:
+        # (LOWLIFE2, A67-75: Life reserved to the threshold is on Low Life all fight by PoB's own rule, CalcDefence
+        # 338-352, LOWLIFE's side of the split; no share for POBA4's box, so the two never both count it)
+        return []
     t0, rate, how = _down_seconds(stats)
     once = max(0.0, 1.0 - t0 / fight) if math.isfinite(t0) else 0.0
     found = []
@@ -309,3 +315,39 @@ def hit_shares(lines, stats: dict, fight: float) -> list[tuple[float, str]]:
                                  f"{lam:.2f} landed hits/s clear it every {clears:,.0f} s on average (Poisson): "
                                  f"{share:.0%} of the fight on Low Life (LOW-MEDIUM)"))
     return found
+
+
+# (LOWLIFE2, the manager's 10 Dec 02:05 ruling on A67-75) The bundle round's "as if on Low Life" trial
+# (lowlife_bundle.py) no longer ticks PoB's conditionLowLife box: that box caps the hit pool at the threshold even where
+# Life isn't low (a count-as source), and after POBA4's merge its resolver writes that box (and its flag input
+# bridgeConditionLowLife) on every settle, so a tick there would be overwritten mid-trial. The trial now installs its
+# own mods through Assumptions.wanted (Build.lowlife_trial; snapshots carry Assumptions.mods, so restores stay
+# consistent): Condition:LowLife (the payoffs) and, when every source in reach is a reservation, the Life reserved down
+# to the build's threshold (PoB's own reserved-pool rule, CalcDefence 338-352: the hit pool is LifeUnreserved, the
+# defence cost those sources really carry). A count-as source in reach (1.0 Coward's Legacy): the flag alone (Life
+# full: no cost); each source is then scored for real with the trial removed.
+TRIAL_ATTR = "lowlife_trial"
+TRIAL_TAG = "LowLifeTrial"
+TRIAL_FIELDS = ("Life", "LifeUnreserved", "LowLifePercentage")
+
+
+def trial_reserve_pct(stats: dict) -> float:
+    """The % of maximum Life still to reserve so the unreserved part sits at the build's Low Life threshold."""
+    life = _num(stats.get("Life"))
+    if life <= 0:
+        return 0.0
+    free = _num(stats.get("LifeUnreserved")) if stats.get("LifeUnreserved") is not None else life
+    reserved_pct = (life - free) / life * 100
+    return max(0.0, round((1.0 - low_life_threshold(stats)) * 100 - reserved_pct, 2))
+
+
+def trial_mods(trial: dict | None) -> list[dict]:
+    """The trial's PoB mods (note above): {} or None -> none."""
+    from builder.search import models
+
+    if not trial:
+        return []
+    mods = [models.raw_mod("Condition:LowLife", "FLAG", 1, tag=TRIAL_TAG)]
+    if _num(trial.get("reserve_pct")) > 0:
+        mods.append(models.raw_mod("ExtraLifeReserved", "BASE", _num(trial["reserve_pct"]), tag=TRIAL_TAG))
+    return mods

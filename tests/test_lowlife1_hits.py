@@ -40,3 +40,10 @@ def test_nothing_without_a_source_or_damage(monkeypatch):
     assert lowlife.hit_shares(["+10 to Strength"], {"Life": 1000.0}, 60.0) == []
     monkeypatch.setattr(objective, "boss_taken", lambda stats, every=None: ({"Physical": 0.0}, 0.0, 1.0))
     assert lowlife.hit_shares([CAT], {"Life": 1000.0}, 60.0)[0][0] == 0.0
+
+
+def test_no_share_when_reserved_to_the_threshold(boss):
+    # (LOWLIFE2, A67-75) reserved there: PoB's own Low Life all fight (LOWLIFE's side), never also POBA4's box
+    assert lowlife.hit_shares([CAT, DISSOLVE], {"Life": 1000.0, "LifeUnreserved": 340.0}, 60.0) == []
+    assert lowlife.hit_shares([CAT], {"Life": 1000.0, "LifeUnreserved": 700.0, "LowLifePercentage": 75.0}, 60.0) == []
+    assert lowlife.hit_shares([CAT], {"Life": 1000.0, "LifeUnreserved": 400.0}, 60.0)[0][0] > 0.9
