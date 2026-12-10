@@ -3,6 +3,11 @@ items10.RUNE_TEXT_10 through PobEngine.sync_rules), so a socketed rune's parsed 
 from tests.test_covp1_engine import engine  # noqa: F401 (the module fixture)
 
 
+def _sync(engine):
+    """PobEngine.sync_rules on the real PoB (the module fixture is a ReplayEngine; these tests run under POE2_REAL_POB=1)."""
+    (engine._real() if hasattr(engine, "_real") else engine).sync_rules()
+
+
 def _ask(engine, code):
     answer = engine.lua.run(code, "poba3f_runes")[0]
     return answer.decode() if isinstance(answer, bytes) else str(answer)
@@ -23,17 +28,17 @@ HOGHUNT = """
 
 def test_hoghunt_reads_3_percent_in_pob_under_1_0(engine, monkeypatch):  # noqa: F811
     monkeypatch.delenv("POE2_RULES", raising=False)
-    engine.sync_rules()
+    _sync(engine)
     answer = _ask(engine, HOGHUNT)
     assert answer.startswith("+3% to Critical Hit Chance|"), answer
     assert "+3% to Critical Hit Chance=3" in answer, answer
     monkeypatch.setenv("POE2_RULES", "0.5")
-    engine.sync_rules()
+    _sync(engine)
     try:
         assert _ask(engine, HOGHUNT).startswith("+5% to Critical Hit Chance|")
     finally:
         monkeypatch.delenv("POE2_RULES", raising=False)
-        engine.sync_rules()
+        _sync(engine)
 
 
 def test_every_rune_text_10_entry_is_in_pobs_table(engine, monkeypatch):  # noqa: F811
@@ -42,7 +47,7 @@ def test_every_rune_text_10_entry_is_in_pobs_table(engine, monkeypatch):  # noqa
     from builder.search import items10
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    engine.sync_rules()
+    _sync(engine)
     for name, slots in items10.RUNE_TEXT_10.items():
         for slot, over in slots.items():
             for field in ("lines", "bonded"):
