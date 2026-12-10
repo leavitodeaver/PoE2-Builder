@@ -282,3 +282,26 @@ def test_a_set_rate_reaches_pobs_skill_list_before_any_trial_is_stored():
     state.update(rates={"Skeletal Brute": 0.0}, trials={"Skeletal Brute": {0.0: 23.85, 0.125: 25.06}})
     mods, notes = Assumptions.command_choice_rows(SimpleNamespace(commands=state), [brute])
     assert mods[0]["value"] == 0.0 and notes[0]["confidence"] == "MEDIUM" and "0.0% apart" in notes[0]["basis"]
+
+
+def test_the_wolfs_command_is_charged_its_1_s_player_command_not_the_4_s_howl(monkeypatch):
+    """(MECHD32, AUDIT66 A66-106, an UNDERCOUNT of the fit) the Azmerian Wolf's Eternal Hunt press is the player's
+    CommandPackleaderPlayer, 1 s (COMMAND_CAST); without a PLAYER_COMMAND_CAST row the charge took the minion's 4 s howl."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.PLAYER_COMMAND_CAST[models.AZMERIAN_WOLF] == models.COMMAND_CAST == 1.0
+    main = models.Skill("Fireball", group=1)
+    wolf = models.Skill("Azmerian Wolf", group=2, summon={"limit": 1, "persistent": True})
+    mods, _, presses = models.command_press_time([wolf, main], main, general=True)
+    rate = presses["Command: Azmerian Wolf"][0]
+    assert rate == pytest.approx(1 / models.ETERNAL_HUNT_COOLDOWN)
+    assert mods[0]["value"] == pytest.approx(-100 * rate * 1.0, abs=1e-3)  # (was -100 x rate x 4)
+
+
+def test_eternal_hunts_note_carries_its_presses_for_the_button_record():
+    """(MECHD32, AUDIT66 A66-107) eternal_hunt_model's note gives its presses a second ("uses"), which Assumptions writes
+    as build.item_presses' "Command: Azmerian Wolf" (one button, R102-49); a net loss (not pressed): 0."""
+    hunt = {"AverageHit": 1000.0, "Cooldown": 15.0}
+    _, _, notes = models.eternal_hunt_model(hunt, 0.0, 0.0)
+    assert notes[0]["uses"] == pytest.approx(1 / 15)
+    _, _, notes = models.eternal_hunt_model(hunt, 1e9, 0.0)  # (the main's lost time outweighs the hunt)
+    assert notes[0]["uses"] == 0.0

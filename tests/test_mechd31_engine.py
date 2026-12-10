@@ -97,3 +97,30 @@ def test_probe_extra_command_presses_cost_fireball_its_time(engine):
             assert before > 0 and after == pytest.approx(before * (1 + mods[0]["value"] / 100), rel=0.01)
     finally:
         build.call = real
+
+
+def test_eternal_hunt_writes_its_command_press_for_the_button_cap(engine):
+    """(MECHD32, AUDIT66 A66-107, an OVERCOUNT against a button cap) a Lightning Arrow build with an Azmerian Wolf and no
+    command_uses reader: Eternal Hunt pressed (its note above 0) is a "Command: Azmerian Wolf" press and a button."""
+    from builder.request.schema import BuildRequest
+    from builder.search import gems as gems_module
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Lightning Arrow", ascendancies=["Deadeye"], level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Lightning Arrow"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 1)
+    search.setup(quests=False)
+    build = search.build
+    build.call("setGroup", gems=[{"name": "Azmerian Wolf", "support": False, "level": 20, "quality": 0, "enabled": True}])
+    search.settle()
+    note = next(n for n in search.assumptions.active or [] if str(n.get("label")).startswith("Eternal Hunt"))
+    presses = getattr(build, models.ITEM_PRESSES, None) or {}
+    print("PROBE hunt", note.get("value"), {k: v[0] for k, v in presses.items()})
+    if models.number(note.get("value")) > 0:
+        assert presses["Command: Azmerian Wolf"][0] == pytest.approx(note["uses"])
+        assert "Command: Azmerian Wolf" in gems_module.pressed_commands(build)
+        assert "Command: Azmerian Wolf" in search.gems.buttons()
+    else:  # (a net loss: not pressed, no button)
+        assert "Command: Azmerian Wolf" not in gems_module.pressed_commands(build)

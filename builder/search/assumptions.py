@@ -11467,6 +11467,12 @@ class Assumptions:
             if isinstance(presses, dict):
                 presses["Command: Mad Flight"] = (flock_notes[-1]["uses"], flock_notes[-1]["play"])
         hand_mods, hand_notes = hand_mods + hunt_mods, hand_notes + hunt_notes
+        if hunt > 0 and hunt_notes and hunt_notes[-1].get("uses"):  # (MECHD32, AUDIT66 A66-107, an OVERCOUNT against a
+            # button cap: Eternal Hunt is a Command press, one button (R102-49), as the Mist Raven's / Mad Flight's; before,
+            # gems.pressed_commands saw it only when a command_uses reader wrote the Wolf's row)
+            presses = getattr(build, models.ITEM_PRESSES, None)
+            if isinstance(presses, dict):
+                presses["Command: Azmerian Wolf"] = (hunt_notes[-1]["uses"], hunt_notes[-1]["play"])
         raven, raven_mods, raven_notes = mist_raven(build, main)  # (MECHB44: the Mist Raven's Command, an added source)
         hand_mods, hand_notes = hand_mods + raven_mods, hand_notes + raven_notes
         if raven > 0:  # (a Command press: the button cap counts it, as Inevitable Agony's)
