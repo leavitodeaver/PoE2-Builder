@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 import statistics
 import time
+from collections import Counter
 from collections.abc import Callable
 from types import SimpleNamespace
 
@@ -339,6 +340,13 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
     model = rare_prices.RarePriceModel.from_payload(prices.get("rare_model"))
     model.materials = dict(prices.get("materials") or {})
     augments = prices.get("augments") or {}
+    # (UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the user's own augments and gems (request.owned_*): the
+    # search weighed an owned augment at 0 inside each item's price (Context.augment_prices), so the item's own price
+    # nets them out at 0; the shopping list then shows the first copies as owned and charges the copies beyond them
+    owned_augments = Counter(request.get("owned_augments") or ())
+    owned_gems = Counter(request.get("owned_gems") or ())
+    searched = {**augments, **{name: 0.0 for name in owned_augments}}  # (the prices the search's item prices hold)
+    owned_left = Counter(owned_augments)
     emotions = prices.get("emotions") or {}
     recipes = {}
     if any(g.get("anoints") for g in (result.get("gear") or {}).values()):
@@ -351,11 +359,11 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
     items = []
     for slot, gear in sorted((result.get("gear") or {}).items(), key=lambda kv: slot_key(kv[0])):
         base = bases.get(gear["base"]) or {"type": gear["type"], "name": gear["base"]}
-        runes = [{"name": name, "price": augments.get(name), "confidence": "poe.ninja exchange"}
+        runes = [{"name": name, "price": searched.get(name), "confidence": "poe.ninja exchange"}
                  for name in gear.get("runes") or []]
         if gear.get("masterwork_prices"):  # (SEARCHB23: the search priced these runes the Masterwork way: say how)
             for rune in runes:
-                upgraded, steps = rares.upgrade_price(rune["name"], augments)
+                upgraded, steps = rares.upgrade_price(rune["name"], searched)
                 if steps:
                     rune.update(price=upgraded, confidence="poe.ninja exchange (Masterwork upgrade)",
                                 route=rares.upgrade_note(rune["name"], steps))
@@ -378,6 +386,14 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
         price = gear.get("price")
         if price is not None:
             price = max(price - rune_cost, rare_prices.MIN_PRICE if gear.get("rare") else 0.0)
+        for rune in runes:  # (UI5) one copy free per owned entry; a copy beyond them at its market price
+            if rune["name"] in owned_augments:
+                if owned_left[rune["name"]] > 0:
+                    owned_left[rune["name"]] -= 1
+                    rune.update(price=0.0, confidence="owned", owned=True, market_price=augments.get(rune["name"]))
+                else:
+                    rune.update(price=augments.get(rune["name"]), confidence=(
+                        f"poe.ninja exchange (a copy beyond the {owned_augments[rune['name']]} you own)"))
         magic_jewel = gear["type"] == "Jewel" and not gear.get("rare") and bool(gear.get("affixes"))  # (JEWEL3: The Adorned's)
         kind = ("unique" if gear.get("unique") else "magic" if (gear["type"] in MAGIC_TYPES or magic_jewel) and gear.get("affixes")
                 else "rare" if gear.get("rare") else "normal")
@@ -450,12 +466,20 @@ def shopping_list(result: dict, data: GameData, prices: dict, stats: dict[str, d
             entry["note"] = "a white base: any copy from drops or a vendor works"
         items.append(entry)
     gems = []
+    copies = Counter(gem["name"] for group in result.get("groups") or [] for gem in group.get("gems") or []
+                     if gem.get("support"))
     for group in result.get("groups") or []:
         for gem in group.get("gems") or []:
             price = (prices.get("gems") or {}).get(gem["name"])
             if gem.get("support") and price is not None and all(g["name"] != gem["name"] for g in gems):
-                gems.append({"slot": "Gem", "kind": "gem", "name": gem["name"], "price": price,
-                             "confidence": "poe.ninja exchange", "runes": [], "affixes": []})
+                entry = {"slot": "Gem", "kind": "gem", "name": gem["name"], "price": price,
+                         "confidence": "poe.ninja exchange", "runes": [], "affixes": []}
+                have = owned_gems[gem["name"]]
+                if have:  # (UI5) one copy free per owned entry; the copies beyond them at the market price each
+                    beyond = max(copies[gem["name"]] - have, 0)
+                    entry.update(price=round(price * beyond, 4), market_price=price, owned=not beyond,
+                                 confidence="owned" if not beyond else f"poe.ninja exchange ({beyond} beyond the {have} you own)")
+                gems.append(entry)
     total = sum((i["price"] or 0.0) + sum(r["price"] or 0.0 for r in i["runes"])
                 + sum(a["price"] or 0.0 for a in i.get("anoints") or []) for i in items)
     total += sum(g["price"] for g in gems)

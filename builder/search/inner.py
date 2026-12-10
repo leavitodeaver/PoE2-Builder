@@ -1098,8 +1098,14 @@ class Search:
         # (SEARCH36; the manager's 08:05 22 Nov) the user's own items in a seed run too, as Gear.setup does for a new
         # build (SEARCHB3's owned-gear feature): a unique the code holds that the user owns (owned_uniques) at price 0,
         # then each pasted item (owned_items) in its slot, locked, before the budget trim below
-        owned = set(getattr(ctx.request, "owned_uniques", None) or [])
-        kept = {slot: owned_option(o) if o.unique and o.name in owned else o for slot, o in kept.items()}
+        # (UI5) each owned entry frees ONE copy: a seed's second copy of an owned unique keeps its price
+        owned = dict(ctx.owned_counts["uniques"]) if hasattr(ctx, "owned_counts") else {
+            n: 1 for n in getattr(ctx.request, "owned_uniques", None) or []}
+        for slot in sorted(kept):
+            option = kept[slot]
+            if option.unique and owned.get(option.name, 0) > 0:
+                owned[option.name] -= 1
+                kept[slot] = owned_option(option)
         build.equipped = kept
         self.problems += self.gear.setup_owned()
         # (dearest first; equal prices by slot name, not PoB's per-process slot order: PERF12)

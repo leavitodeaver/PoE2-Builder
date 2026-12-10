@@ -1125,7 +1125,9 @@ class Run:
         return [{**row, "text": unfinished.describe(row)} for row in rows]
 
     def report_prices(self) -> dict:
-        return {"augments": self.ctx.augment_prices, "gems": self.ctx.gem_prices, "league": self.payload["league"],
+        # (UI5) market prices, owned augments too: the shopping list frees one copy per owned entry (request.owned_*)
+        return {"augments": getattr(self.ctx, "augment_market", self.ctx.augment_prices), "gems": self.ctx.gem_prices,
+                "league": self.payload["league"],
                 "emotions": self.ctx.emotion_prices,
                 "rare_model": self.payload["rare_model"], "materials": self.payload.get("craft_prices"),
                 "unique_versions": unique_versions.load(self.payload["league"])}

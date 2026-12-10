@@ -712,6 +712,9 @@ class Gems:
     def candidates(self, group_index: int, groups: list[dict]) -> list[str]:
         names = self.build.call("supportCandidates", group=group_index)["names"]
         used = self.used_supports(groups, group_index)
+        from builder.search import pins  # (UI5: a support banned from a skill in this group is no candidate for it)
+        group = next((g for g in groups if g["index"] == group_index), None)
+        used = used | (pins.banned_in(self.ctx, group) if group is not None else set())
         return [n for n in names if self.ctx.allowed_gem(n) and n not in used and self.ctx.gem_price(n) is not None]
 
     def add_required_supports(self) -> list[str]:

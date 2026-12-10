@@ -14,7 +14,7 @@ import json
 import math
 import re
 import time
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -454,7 +454,11 @@ class Context:
         self.copy_prices: dict[str, list] = payload.get("copy_prices") or {}
         self.gem_prices: dict[str, float] = payload.get("gem_prices") or {}
         self.augment_prices: dict[str, float] = dict(payload.get("augment_prices") or {})
-        # (UI3; THE USER 10 Dec) augments the user owns (request.owned_augments): price 0, every copy (ASSUMED: no count)
+        # (UI5) the market prices, owned ones too: State.spent charges the copies beyond the owned entries, the
+        # shopping list shows them (run.report_prices)
+        self.augment_market: dict[str, float] = dict(self.augment_prices)
+        # (UI3; THE USER 10 Dec) augments the user owns (request.owned_augments): price 0 where the search weighs a
+        # rune (its first copies are the user's); (UI5) each entry frees ONE copy: State.spent adds the copies beyond
         for name in getattr(self.request, "owned_augments", None) or []:
             self.augment_prices[name] = 0.0
         self.emotion_prices: dict[str, float] = payload.get("emotion_prices") or {}  # Liquid Emotions, for anoints
@@ -526,13 +530,22 @@ class Context:
                 gems.setdefault(gem["name"], gem)
         return gems
 
-    def gem_price(self, name: str) -> tuple[float | None, str] | None:
+    @cached_property
+    def owned_counts(self) -> dict[str, Counter]:
+        """(UI5; THE USER 10 Dec: "if 'owned' is checked, it means that copy is free. if I own two of something and want
+        them both used in a build, then I'll add another") how many copies of each name the user owns: one per entry in
+        request.owned_gems / owned_augments / owned_uniques."""
+        request = self.request
+        return {kind: Counter(getattr(request, f"owned_{kind}", None) or ()) for kind in ("gems", "augments", "uniques")}
+
+    def gem_price(self, name: str, owned: bool = True) -> tuple[float | None, str] | None:
         """Price of a gem that costs real currency (lineage supports); None if it can't be bought
-        within the caps. Ordinary gems are cheap and priced at 0 ("found")."""
+        within the caps. Ordinary gems are cheap and priced at 0 ("found"). `owned` False: the market price of a gem
+        the user owns (UI5: State.spent charges the copies beyond the owned entries)."""
         gem = self.gems.get(name)
         if gem is None:
             return None
-        if name in (getattr(self.request, "owned_gems", None) or ()):  # (UI3; THE USER 10 Dec) the user's own: price 0
+        if owned and name in (getattr(self.request, "owned_gems", None) or ()):  # (UI3; THE USER 10 Dec) price 0
             return 0.0, "owned"
         if not gem.get("lineage"):
             return 0.0, "found"

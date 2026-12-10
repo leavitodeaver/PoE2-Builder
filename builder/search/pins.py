@@ -10,6 +10,11 @@ Three parts, all inert while the request pins nothing (today's behaviour):
   So no search step drops or moves a pin, whichever round wrote the group.
 - pinned_in(): the supports a group may not give away (Gems.donors leaves them where they are).
 The end check is constraints.compile_request's "Supports pinned to <skill>" row.
+
+(UI5; THE USER 10 Dec, of a ban in a skill's support slot: "That skill only") request.skill_banned_supports keeps a
+support out of ONE skill's group, the same three ways: guard() takes it out of every write to a group holding that skill,
+place() out of the groups the build starts with, banned_in() keeps it off the group's candidates (Gems.candidates). It
+may still go in any other group. End check: "Supports banned from <skill>".
 """
 
 from __future__ import annotations
@@ -23,6 +28,28 @@ def pinned(ctx) -> dict[str, list[str]]:
     """{skill: [supports]} from the request (empty lists left out)."""
     request = getattr(ctx, "request", None)
     return {pin.skill: list(pin.supports) for pin in getattr(request, "skill_supports", None) or () if pin.supports}
+
+
+def banned(ctx) -> dict[str, set[str]]:
+    """(UI5) {skill: {supports kept out of its group}} from the request (empty lists left out)."""
+    request = getattr(ctx, "request", None)
+    return {ban.skill: set(ban.supports) for ban in getattr(request, "skill_banned_supports", None) or () if ban.supports}
+
+
+def banned_in(ctx, group: dict) -> set[str]:
+    """(UI5) The supports `group` (a groups() entry) may not hold: those banned from any skill in it."""
+    bans = banned(ctx)
+    if not bans:
+        return set()
+    return {s for skill in _skills_of(ctx, [g["name"] for g in group["gems"]]) for s in bans.get(skill, ())}
+
+
+def _drop_banned(ctx, gems: list, bans: dict[str, set[str]]) -> list:
+    """(UI5) `gems` (dicts with "name") without the supports banned from a skill among them."""
+    if not bans:
+        return gems
+    out = {s for skill in _skills_of(ctx, [g.get("name") for g in gems]) for s in bans.get(skill, ())}
+    return [g for g in gems if g.get("name") not in out] if out else gems
 
 
 def _is_support(ctx, name: str) -> bool:
@@ -54,7 +81,15 @@ def guard(build, kwargs: dict[str, Any]) -> dict[str, Any]:
     """Build.set_group's arguments with every pin the group must keep put back (see the module note)."""
     pins = pinned(build.ctx)
     gems = kwargs.get("gems")
-    if not pins or gems is None:
+    if gems is None:
+        return kwargs
+    bans = banned(build.ctx)  # (UI5) a support banned from a skill never goes into that skill's group
+    if bans:
+        kept = _drop_banned(build.ctx, list(gems), bans)
+        if len(kept) != len(gems):
+            gems = kept
+            kwargs = {**kwargs, "gems": gems}
+    if not pins:
         return kwargs
     names = [g.get("name") for g in gems]
     skills = [s for s in _skills_of(build.ctx, names) if s in pins]
@@ -85,6 +120,13 @@ def guard(build, kwargs: dict[str, Any]) -> dict[str, Any]:
 def place(gems_obj) -> list[str]:
     """Put each pinned support into its skill's group (see the module note). Returns problem lines."""
     build, ctx = gems_obj.build, gems_obj.ctx
+    bans = banned(ctx)
+    for group in build.groups() if bans else ():  # (UI5) a start build (a seed) holding a skill-banned support
+        if group.get("fromItem"):
+            continue
+        kept = _drop_banned(ctx, list(group["gems"]), bans)
+        if len(kept) != len(group["gems"]):
+            build.set_group(index=group["index"], gems=gems_obj.gem_list([g["name"] for g in kept], group["gems"]))
     pins = pinned(ctx)
     if not pins:
         return []

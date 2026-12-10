@@ -1072,12 +1072,42 @@ class Build:
         """Divines spent on items, runes in character rune slots and priced gems."""
         total = sum(option.price or 0.0 for option in self.equipped.values())
         total += sum(price or 0.0 for _, price in self.character_runes.values())
+        gem_copies: dict[str, int] = {}
         for group in self.groups():
             for gem in group["gems"]:
                 priced = self.ctx.gem_price(gem["name"]) if gem["support"] else None
                 if priced:
                     total += priced[0] or 0.0
-        return total
+                if gem["support"]:
+                    gem_copies[gem["name"]] = gem_copies.get(gem["name"], 0) + 1
+        return total + self.owned_extra(gem_copies)
+
+    def owned_extra(self, gem_copies: dict[str, int]) -> float:
+        """(UI5; THE USER 10 Dec: an 'owned' entry frees ONE copy) the market price of the copies the build uses beyond
+        the owned entries: an owned gem or augment is priced 0 wherever the search weighs it (Context.gem_price,
+        augment_prices), so the copies past the owned count are charged here."""
+        owned = getattr(self.ctx, "owned_counts", None)
+        if not owned or not (owned["gems"] or owned["augments"]):
+            return 0.0
+        extra = 0.0
+        for name, have in owned["gems"].items():
+            beyond = gem_copies.get(name, 0) - have
+            market = self.ctx.gem_price(name, owned=False) if beyond > 0 else None
+            if market and market[0]:
+                extra += beyond * market[0]
+        if owned["augments"]:
+            used: dict[str, int] = {}
+            for option in self.equipped.values():
+                for rune in getattr(option, "runes", None) or ():
+                    used[rune] = used.get(rune, 0) + 1
+            for rune, _ in self.character_runes.values():
+                used[rune] = used.get(rune, 0) + 1
+            market = getattr(self.ctx, "augment_market", {}) or {}
+            for name, have in owned["augments"].items():
+                beyond = used.get(name, 0) - have
+                if beyond > 0:
+                    extra += beyond * (market.get(name) or 0.0)
+        return extra
 
 
 def alloy_product(equipped: dict | None, skip: str | None = None) -> float:
