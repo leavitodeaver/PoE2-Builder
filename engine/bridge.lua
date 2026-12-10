@@ -604,6 +604,45 @@ do
 	end
 end
 
+-- (POBA4C; the PoB-readings audit, ranks 778 / 769) two unique lines PoB parses short of the game's words, fixed on
+-- PoB's own parse (copies: the parse cache's tables are shared):
+-- * Decree of Loyalty's "Convert N% of maximum Life to twice as much Armour per M% Chaos Resistance above 0%" (ModParser
+--   6344-6346: LifeConvertToArmour + LifeGainAsArmour BASE, PerStat ChaosResist, no floor): at NEGATIVE Chaos Resistance
+--   the conversion went negative and multiplied base Life UP (CalcDefence 93 / 999: base x (1 - conv / 100)), free Life
+--   with Pragmatism's -17%; "above 0%" means nothing at 0% or below. Each mod gets StatThreshold ChaosResist >= 1 (the
+--   same output.ChaosResist the PerStat reads, so the line's positive side is unchanged).
+-- * "Cannot inflict Elemental Ailments" (Plaguefinger; ModParser 3953-3961: Ignite / Chill / Freeze / Shock + three PoE1
+--   flags): KeywordPopups ElementalAilments "Elemental Ailments are Ignite, Chill, Freeze, Shock, and Electrocute", so
+--   CannotElectrocute too (CalcOffence 5584 zeroes ElectrocuteBuildupAvg on it; PoB's own "Cannot Immobilise enemies",
+--   ModParser 5887, sets the same flag).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if type(line) ~= "string" or not list or extra then
+			return list, extra
+		end
+		local lower = line:lower()
+		if lower:match("^convert [%d%.]+%% of maximum life to twice as much armour per [%d%.]+%% chaos resistance above 0%%$") then
+			local tagged = { }
+			for _, mod in ipairs(list) do
+				local copy = copyTable(mod)
+				copy[#copy + 1] = { type = "StatThreshold", stat = "ChaosResist", threshold = 1 }
+				tagged[#tagged + 1] = copy
+			end
+			return tagged, extra
+		elseif lower == "cannot inflict elemental ailments" then
+			local more = { }
+			for i, mod in ipairs(list) do
+				more[i] = mod
+			end
+			more[#more + 1] = modLib.createMod("CannotElectrocute", "FLAG", true)
+			return more, extra
+		end
+		return list, extra
+	end
+end
+
 -- (COV79) Corpse Beetle (Kelari's Malediction's minion) carries immune_to_auras_from_other_entities, which PoB leaves as a
 -- comment, so it applied your auras and allies' buffs to the beetle's Sandblast (an OVERCOUNT). PoB reads the same stat
 -- on the Tactician's Artillery Squad, Raven Conspiracy's Mist Raven and the Azmerian swarm through their HiddenMonster

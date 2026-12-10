@@ -255,3 +255,59 @@ def test_part_time_low_life_box_and_flag_weigh_as_one(engine):
     assert group is not None and group < 0.97, "weighed as one group (before the fix: no group, the pair counted whole)"
     product = rows[pair[0]]["factor"] * rows[pair[1]]["factor"]
     assert product * group == pytest.approx(0.75 + 0.25 * both_off / both_on, rel=0.01)
+
+
+def test_decree_conversion_floors_at_zero_chaos_resistance(engine):
+    """(POBA4C, rank 778) Decree of Loyalty's "Convert 1% of maximum Life to twice as much Armour per 1% Chaos Resistance
+    above 0%": PoB's PerStat has no floor, so at NEGATIVE Chaos Resistance it raised base Life (base x (1 - conv / 100)).
+    The bridge's StatThreshold ChaosResist >= 1 (engine/bridge.lua, POBA4C block): at -17% nothing; at +20% unchanged
+    (Life down, Armour up)."""
+    from builder.ledger.items import _bases
+
+    body = next(n for n, b in _bases().items() if b["type"] == "Body Armour" and not b.get("hidden"))
+    decree = "Convert 1% of maximum Life to twice as much Armour per 1% Chaos Resistance above 0%"
+    parsed = engine.call("parseLines", lines=[decree])["results"][0]["parsed"]
+    print("PARSE", parsed)
+    assert len(parsed) == 2 and all("StatThreshold" in m["tags"] for m in parsed)  # (tag types only: the stat is checked below)
+
+    def pools(chaos, with_line):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+        engine.call("equip", slot="Ring 1", fields=[],
+                    raw=f"Rarity: Rare\nProbe Ring\nAmethyst Ring\n--------\n{chaos:+d}% to Chaos Resistance")
+        engine.call("equip", slot="Body Armour", fields=[],
+                    raw="\n".join(["Rarity: Rare", "Probe Coat", body, "Implicits: 0"] + ([decree] if with_line else [])))
+        return engine.call("stats", fields=["Life", "Armour", "ChaosResist"])
+
+    for chaos in (-17, 20):
+        plain, fixed = pools(chaos, False), pools(chaos, True)
+        print("CHAOS", chaos, "plain", plain, "with Decree", fixed)
+        assert fixed["ChaosResist"] == pytest.approx(chaos, abs=1)
+        if chaos < 0:
+            assert fixed["Life"] == pytest.approx(plain["Life"]) and fixed["Armour"] == pytest.approx(plain["Armour"])
+        else:
+            assert fixed["Life"] < plain["Life"] * 0.9 and fixed["Armour"] > plain["Armour"]
+
+
+def test_cannot_inflict_elemental_ailments_stops_electrocute(engine):
+    """(POBA4C, rank 769) "Cannot inflict Elemental Ailments" (Plaguefinger): Electrocute is an Elemental Ailment
+    (KeywordPopups ElementalAilments); PoB's parse missed CannotElectrocute, so the buildup stayed."""
+    line = "Cannot inflict Elemental Ailments"
+    names = [m["name"] for m in engine.call("parseLines", lines=[line])["results"][0]["parsed"]]
+    print("PARSE", names)
+    assert {"CannotIgnite", "CannotChill", "CannotFreeze", "CannotShock", "CannotElectrocute"} <= set(names)
+
+    def buildup(lines):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+        engine.call("equip", slot="Ring 1", fields=[],
+                    raw="Rarity: Rare\nProbe Ring\nAmethyst Ring\n--------\n" + "\n".join(lines))
+        return engine.call("stats", fields=["ElectrocuteBuildupAvg"]).get("ElectrocuteBuildupAvg") or 0
+
+    source = "Lightning Damage from Hits also Contributes to Electrocute Buildup"  # (Kitoko's Current, ledger-fixed form)
+    able = buildup([source])
+    print("ELECTROCUTE", able, buildup([source, line]))
+    assert able > 0
+    assert buildup([source, line]) == 0
