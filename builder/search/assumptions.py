@@ -14985,8 +14985,9 @@ class Assumptions:
     def plague_other_poison(self) -> tuple[float, float, str]:
         """(MECHBB7, models.PLAGUE_MAIN_SOURCE's note) (the strongest other group's Poison DPS on the boss, their sum, how)
         for a Plague Bearer MAIN's store: every enabled non-main group's active skills (Plague Bearer and minion skills
-        left out), each one's useRates PoisonDPS (the group calculated alone) x its press scale (objective.press_scales,
-        by name, where the search presses it; else 1, PoB's nonstop rate). (0, 0, "") with none."""
+        left out), each one's strongest PoisonDPS over its useRates row and its setRates sets (the group calculated alone)
+        x its press scale (objective.press_scales, by name, where the search presses it; else 1, PoB's nonstop rate, for a
+        Full DPS group; a group neither pressed nor in Full DPS isn't used: left out). (0, 0, "") with none."""
         build = self.build
         main_group = build.main_group() or {}
         press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
@@ -15001,12 +15002,26 @@ class Assumptions:
                 continue
             rows = build.call("useRates", indices=[g["index"]] * len(names),
                               actives=list(range(1, len(names) + 1)))["rates"]
-            for row in rows:
+            for n, row in enumerate(rows, 1):
                 name = str(row.get("name") or "")
-                dps = number(row.get("PoisonDPS"))
-                if dps <= 0 or name == models.PLAGUE_BEARER or name in minions:
+                if name == models.PLAGUE_BEARER or name in minions:
                     continue
-                scale = number(next((v for k, v in press.items() if models.named(str(k), {name})), 1.0))
+                # (POE2T14465: Gas Arrow's Poison is its Poison Cloud set's, Poisonburst Arrow's its Poison Burst's; the
+                # group's chosen Arrow set, which useRates reads, holds none: the strongest set's, each at the skill's
+                # nonstop rate before the press scale)
+                sets = build.call("setRates", index=g["index"], active=n).get("sets") or []
+                dps, label = max([(number(row.get("PoisonDPS")), "")]
+                                 + [(number(x.get("PoisonDPS")), str(x.get("label") or "")) for x in sets],
+                                 key=lambda x: x[0])
+                if dps <= 0:
+                    continue
+                name = f"{name}'s {label}" if label else name
+                skill_name = str(row.get("name") or "")
+                pressed = next((v for k, v in press.items()
+                                if not str(k).startswith("_") and models.named(str(k), {skill_name})), None)
+                if pressed is None and not g.get("fullDPS"):
+                    continue  # (neither pressed nor in Full DPS: not used in the fight)
+                scale = number(pressed) if pressed is not None else 1.0
                 if dps * scale > 0:
                     found.append((dps * scale, f"{name} {dps:,.1f}" + (f" x{scale:.3f} its press scale"
                                                                         if abs(scale - 1) > 1e-9 else "")))

@@ -116,7 +116,7 @@ def test_plague_bearer_main_fills_from_a_named_source_and_adds_a_fixed_dps():
 
 
 class _PlagueBuild:
-    objective = type("O", (), {"press_scales": {"Gas Arrow": 0.25}})()
+    objective = type("O", (), {"press_scales": {"_time_uses:Gas Arrow": 9.0, "Gas Arrow": 0.25}})()
 
     def main_group(self):
         return {"index": 1}
@@ -126,14 +126,19 @@ class _PlagueBuild:
                 {"index": 2, "skills": [{"name": "Gas Arrow"}, {"name": "Plague Bearer"}]},
                 {"index": 3, "skills": [{"name": "Raise Zombie"}]}, {"index": 4, "enabled": False,
                                                                      "skills": [{"name": "Viper Strike"}]},
-                {"index": 5, "skills": [{"name": "Viper Strike"}]}]
+                {"index": 5, "fullDPS": True, "skills": [{"name": "Viper Strike"}]},
+                {"index": 6, "skills": [{"name": "Viper Strike"}]}]  # (neither pressed nor Full DPS: left out)
 
     def call(self, what, **kw):
         if what == "activeSkills":
             return {"skills": [{"name": "Raise Zombie", "summon": {"limit": 3}}, {"name": "Gas Arrow"}]}
         dps = {"Gas Arrow": 400.0, "Plague Bearer": 900.0, "Raise Zombie": 5000.0, "Viper Strike": 60.0}
-        names = {2: ["Gas Arrow", "Plague Bearer"], 3: ["Raise Zombie"], 5: ["Viper Strike"]}[kw["indices"][0]]
-        return {"rates": [{"name": n, "PoisonDPS": dps[n]} for n in names]}
+        if what == "setRates":
+            return {"sets": [{"label": "Poison Cloud", "PoisonDPS": 400.0}] if kw["index"] == 2 and kw["active"] == 1
+                    else []}
+        names = {2: ["Gas Arrow", "Plague Bearer"], 3: ["Raise Zombie"], 5: ["Viper Strike"],
+                 6: ["Viper Strike"]}[kw["indices"][0]]
+        return {"rates": [{"name": n, "PoisonDPS": 0.0 if n == "Gas Arrow" else dps[n]} for n in names]}
 
 
 def test_plague_other_poison_reads_each_group_at_its_rate():
@@ -142,4 +147,5 @@ def test_plague_other_poison_reads_each_group_at_its_rate():
     a.build = _PlagueBuild()
     best, total, how = a.plague_other_poison()
     assert best == pytest.approx(100.0) and total == pytest.approx(160.0)  # (Gas Arrow 400 x 0.25; Viper Strike 60)
-    assert "x0.250 its press scale" in how and "Zombie" not in how and how.count("Plague Bearer") == 0
+    assert "Gas Arrow's Poison Cloud 400.0 x0.250 its press scale" in how  # (its cloud set's, POE2T14465)
+    assert "Zombie" not in how and how.count("Plague Bearer") == 0 and how.count("Viper Strike") == 1
