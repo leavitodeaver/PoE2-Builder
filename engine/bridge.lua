@@ -270,6 +270,33 @@ do
 	end
 end
 
+-- Zerphi's Infamy (POBA2B, POBA1 ranks 533-534). The game (26650308 GrantedEffectStatSets SupportZerphisLegacyPlayer:
+-- constants support_zerphis_legacy_area_of_effect_+% 50 and support_zerphis_legacy_damage_+%_final 50, no other stat;
+-- gem_stat_descriptions "Supported Skills have {0}% increased Area of Effect" and "Supported Skills deal {0}% more
+-- Damage"; poe2db Zerphi's Infamy prints the same two lines, no type limit) gives EVERY supported skill (an Attack or
+-- Warcry you use yourself) 50% more Damage and 50% INCREASED Area. PoB's sup_str.lua maps both as MORE gated on
+-- SkillType Warcry or Area: an UNDERCOUNT of 50% more Damage on an attack with neither type (Rapid Shot, Snipe, ...)
+-- and an OVERCOUNT of Area (50% more instead of increased) on the rest. Corrected in place on PoB's own mods (their
+-- source stays the gem's, as Data.lua processMod set it): the Area mod INC, both without the type gate.
+do
+	local skill = data.skills.SupportZerphisLegacyPlayer
+	for _, set in ipairs(skill and skill.statSets or { }) do
+		for stat, kind in pairs({ ["support_zerphis_legacy_area_of_effect_+%"] = "INC",
+				["support_zerphis_legacy_damage_+%_final"] = "MORE" }) do
+			for _, m in ipairs(rawget(set.statMap or { }, stat) or { }) do
+				if m.name then
+					m.type = kind
+					for i = #m, 1, -1 do
+						if type(m[i]) == "table" and m[i].type == "SkillType" then
+							table.remove(m, i)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 -- Leech against an Ignited / Burning / ... enemy (MECHC103, R10, 1.0.0 line 394: Corona of the Red Sun 1.0's "Leech
 -- 5-15% of Physical Attack Damage as Life against Ignited Enemies"). PoB parses the line without its tail (ModCache 8403-
 -- 8408) but not with "against <X> Enemies" (probe POE2T14502: supported false), so it counted 0. As PoB's own

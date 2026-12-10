@@ -180,3 +180,32 @@ def test_ferocious_roar_empowered_damage_read_and_unused_by_pob(engine):
     assert got[20][1] and got[20][1][0][1] == pytest.approx(87)
     assert got[1][1] and got[1][1][0][1] == pytest.approx(30)
     assert got[20][0]["TotalDPS"] == pytest.approx(got[1][0]["TotalDPS"], rel=1e-9)
+
+
+@pytest.mark.parametrize("skill, area", [("Rapid Shot", False), ("Explosive Shot", True)])
+def test_zerphis_infamy_more_damage_on_every_supported_skill_and_increased_area(engine, skill, area):
+    """POBA1 ranks 533-534: Zerphi's Infamy gives every supported skill 50% more Damage and 50% INCREASED Area (game
+    26650308 stat set and descriptions; poe2db). PoB gated both on SkillType Warcry / Area and read the Area as MORE;
+    the bridge corrects its mods in place. A crossbow attack without the Area type (Rapid Shot) now gets the 50% more;
+    one with it (Explosive Shot) keeps it, and its Area is increased, not more."""
+    bow = "\n".join(["Rarity: RARE", "Zerphi Probe", "Makeshift Crossbow", "Item Level: 80", "Implicits: 0",
+                     "Adds 20 to 40 Physical Damage", "+300 to maximum Life"])
+    fields = ["TotalDPS", "MainHand.AverageHit", "AreaOfEffectRadius", "MainHand.AreaOfEffectRadius", "AreaOfEffectMod", "MainHand.AreaOfEffectMod"]
+    engine.call("newBuild")
+    engine.call("setClass", className="Mercenary")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw=bow)
+    engine.call("addSkillGroup", text=f"{skill} 20/0 1", main=True)
+    plain = engine.call("stats", fields=fields)
+    engine.call("newBuild")
+    engine.call("setClass", className="Mercenary")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw=bow)
+    engine.call("addSkillGroup", text=f"{skill} 20/0 1\nZerphi's Infamy 1/0 1", main=True)
+    zerphi = engine.call("stats", fields=fields)
+    print("PROBE POBA2B Zerphi's Infamy on", skill, ": without", plain, "| with", zerphi)
+    # (x1.5 within PoB's per-hit rounding: 1.504 on both skills, POE2T18121; before, Rapid Shot read x1.0: no Area type)
+    assert zerphi["MainHand.AverageHit"] == pytest.approx(plain["MainHand.AverageHit"] * 1.5, rel=1e-2)
+    for key in ("AreaOfEffectMod", "MainHand.AreaOfEffectMod"):
+        if area and plain.get(key):  # (50% increased: + 0.5 on the area multiplier with no other Area modifier)
+            assert zerphi[key] == pytest.approx(plain[key] + 0.5, rel=1e-3)
