@@ -6912,6 +6912,49 @@ installRadiusModel = function()
 						end
 					end
 				end
+				-- (POBAFIX2; the manager's item (6) from POBA1's probe POE2T18031, an OVERCOUNT) a Warcry socketed in a
+				-- Ferocious Roar group is used only through the Roar (a Meta skill: R33-4, one count a press), and the Roar
+				-- needs a Talisman (its weaponTypes). With no Talisman in either weapon set the Roar is never used, yet
+				-- PoB's warcry loop (CalcOffence 3459-3640) walks every active skill by name, so its Infernal Cry still
+				-- gave 35% Empowered uptime (ExertedAttackUptimeRatio 34.9 with the Roar disabled; 0 without the group),
+				-- which our layer never took back (Assumptions.empowered_uses reads that group at 0 uses). Now the
+				-- group's other skills leave env.player.activeSkillList when neither set (Weapon 1 / 2, their Swap slots)
+				-- holds a weapon the Roar takes; the Roar itself stays (PoB's own disabled row), and the main skill is
+				-- never removed. A Talisman on either set keeps everything as before (PoB moves the group to that set).
+				-- Inline here: no new main-chunk local.
+				if env.player and env.player.activeSkillList then
+					local heldTypes, deadGroups = { }, { }
+					local slots = build.itemsTab and build.itemsTab.slots or { }
+					local items = build.itemsTab and build.itemsTab.items or { }
+					for _, slotName in ipairs({ "Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap" }) do
+						local slot = slots[slotName]
+						local item = slot and slot.selItemId and slot.selItemId ~= 0 and items[slot.selItemId] or nil
+						if item and item.base and item.base.weapon and item.base.type then
+							heldTypes[item.base.type] = true
+						end
+					end
+					for _, activeSkill in ipairs(env.player.activeSkillList) do
+						local effect = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+						if effect and effect.name == "Ferocious Roar" and effect.weaponTypes and activeSkill.socketGroup then
+							local usable = false
+							for weaponType in pairs(effect.weaponTypes) do
+								usable = usable or heldTypes[weaponType] == true
+							end
+							if not usable then
+								deadGroups[activeSkill.socketGroup] = activeSkill
+							end
+						end
+					end
+					if next(deadGroups) then
+						for i = #env.player.activeSkillList, 1, -1 do
+							local activeSkill = env.player.activeSkillList[i]
+							local roar = activeSkill.socketGroup and deadGroups[activeSkill.socketGroup]
+							if roar and activeSkill ~= roar and activeSkill ~= env.player.mainSkill then
+								table.remove(env.player.activeSkillList, i)
+							end
+						end
+					end
+				end
 				-- (COV44's own setter of the same two Helmet conditions was here; removed when MECH90's helmetConditions
 				-- landed in train 91: one setter)
 				-- (MECHB85) a group's SkillData again on every skill copy: Full DPS's accelerated re-build wiped it

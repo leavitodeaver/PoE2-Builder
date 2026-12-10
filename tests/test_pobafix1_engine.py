@@ -122,3 +122,33 @@ def test_bleed_and_debuff_lengths_on_you_reach_the_fields(engine):
     assert boss_hits.bleed_seconds(got) == pytest.approx(boss_hits.BLEED_SECONDS / 4)
     engine.call("equip", slot="Amulet", raw=None, fields=[])
     engine.call("newBuild")
+
+
+def test_a_warcry_in_an_unusable_ferocious_roar_gives_no_empowered_uptime(engine):
+    """POBAFIX2, the manager's item (6) (POBA1's POE2T18031): Boneshatter + [Ferocious Roar, Infernal Cry] with no
+    Talisman in either weapon set: the Roar is never used, so its Infernal Cry Empowers nothing (PoB gave 34.9%). With a
+    Talisman on the swap set the group's skills stay."""
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    engine.call("newBuild")
+    payload = make_payload(BuildRequest(main_skill="Boneshatter"))
+    search = Search(engine, None, payload, enumerate_skeletons(Context(payload), ["Boneshatter"])[0][0].as_dict(), 0)
+    search.setup(quests=False)
+    search.build.set_group(gems=[{"name": "Ferocious Roar", "level": 20, "quality": 20},
+                                 {"name": "Infernal Cry", "level": 20, "quality": 0}])
+    names = [s["name"] for s in search.build.call("activeSkills")["skills"]]
+    assert "Ferocious Roar" in names and "Infernal Cry" not in names
+    uptime = search.build.call("stats", fields=["ExertedAttackUptimeRatio"]).get("ExertedAttackUptimeRatio") or 0
+    assert uptime == pytest.approx(0)
+    search.build.call("equip", slot="Weapon 1 Swap", raw="Rarity: NORMAL\nChangeling Talisman", fields=[])
+    names = [s["name"] for s in search.build.call("activeSkills")["skills"]]
+    assert "Infernal Cry" in names
+    engine.call("newBuild")
