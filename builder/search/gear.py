@@ -94,6 +94,55 @@ SLOT_RESTRICTIONS = {
     "Can only use a Normal Body Armour": ("Body Armour", "normal"),
     "Can't use Helmets": ("Helmet", "empty"),
 }
+# (SEARCHB25; POBA4's redo ranks 534 / 535, routed by the manager 10 Dec 04:21: the search bought a Body Armour beside
+# The Bringer of Rain and a second ring beside Thief's Torment: wasted budget, and a delivered item the game won't use)
+# Equipment restrictions an ITEM carries. PoB reads both (ModCache "DisablesItem": its calculation drops the disabled
+# slot's item), so the score was right, but the gear round still bought and kept the dead item. The game's slot-disabling
+# stats (checked: game 26650308 Stats ids matching disable_*slot / cannot_use_* / *disable_other_ring, and every Mods.json
+# and PassiveSkills.json row carrying one: disable_chest_slot on UniqueDisableChestSlot1 / DisableChestSlot = "Can't use
+# Body Armour"; local_ring_disable_other_ring on UniqueDisablesOtherRingSlot1 / DisablesOtherRingSlot = "Can't use other
+# Rings"; cannot_use_non_normal_body_armour on Smith's Masterwork (above); disable_ring_slot_1/2/3, disable_mainhand_slot,
+# disable_offhand_slot, virtual_disable_helmet_slot, cannot_use_shield_gloves_or_quiver on no mod or passive row; PoB's
+# uniques.json: The Bringer of Rain (Helmet) and Thief's Torment (Ring) are the uniques with these lines; ModCache the
+# same two wordings). "Cannot use Charms" (Oasis) is already kept: PoB's CharmLimit OVERRIDE 0 reaches charm_limit, and
+# the round skips charm slots past it. Only while the item is equipped and PoB applies its line (sourceLines).
+SWITCH_ITEM_SLOT_RULES = "POE2_SEARCH_ITEM_SLOT_RULES"  # ON by default (a correctness fix); "0" is the gate's control arm
+ITEM_SLOT_RESTRICTIONS = {"Can't use Body Armour": ("Body Armour", "empty")}
+# "Can't use other Rings": every ring slot but the one holding it. PoB disables only Ring 1 <-> Ring 2 (its ModCache tags
+# SlotNumber 1 / 2), not a third ring (Unfurled Finger); the game text says "other Rings", so a third one is left empty
+# too (MEDIUM: the game's text over PoB's two-slot reading; UNVERIFIED in game)
+OTHER_RINGS = "Can't use other Rings"
+_LINE_TAGS = re.compile(r"^(\{[^}]*\})+")
+
+
+def item_slot_rules_on() -> bool:
+    """POE2_SEARCH_ITEM_SLOT_RULES (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_ITEM_SLOT_RULES, "1").strip() != "0"
+
+
+def item_lines(raw: str) -> set[str]:
+    """An item text's lines without PoB's leading {variant:..}{range:..} tags."""
+    return {_LINE_TAGS.sub("", line).strip() for line in (raw or "").splitlines()}
+
+
+def item_rules(texts: set[str], equipped: dict, slots) -> dict[str, str]:
+    """(SEARCHB25) slot -> "empty" from the equipped items' own restriction lines (ITEM_SLOT_RESTRICTIONS, OTHER_RINGS).
+    `texts` are the build's applied lines (sourceLines), so a line PoB doesn't apply (an unselected variant's, a hidden
+    ring's) restricts nothing."""
+    rules = {slot: "empty" for line, (slot, _) in ITEM_SLOT_RESTRICTIONS.items() if line in texts}
+    if OTHER_RINGS in texts:
+        holders = {s for s, o in equipped.items() if s.startswith("Ring ") and not s.endswith("Swap")
+                   and o is not None and OTHER_RINGS in item_lines(o.raw)}
+        for s in slots if holders else ():  # (two holders: each is the other's "other Ring", so neither may stay)
+            if s.startswith("Ring ") and not s.endswith("Swap") and (s not in holders or len(holders) > 1):
+                rules[s] = "empty"
+    return rules
+
+
+def restricts_slots(option) -> bool:
+    """Whether an item carries an equipment restriction line (ITEM_SLOT_RESTRICTIONS, OTHER_RINGS)."""
+    lines = item_lines(getattr(option, "raw", "") or "")
+    return OTHER_RINGS in lines or any(line in lines for line in ITEM_SLOT_RESTRICTIONS)
 GRANTED_SKILL = re.compile(r"^Grants Skill: (?:Level \S+ )?")
 # Any line granting a skill, the skill's name in group 1 (a unique's raw keeps PoB's {variant:..}{range:..} tags in front)
 GRANTED_NAME = re.compile(r"Grants Skill: (?:Level \S+ )?(.+?)\s*$", re.M)
@@ -1159,6 +1208,8 @@ class Gear:
             for line, (restricted, rule) in SLOT_RESTRICTIONS.items():
                 if line in texts:
                     rules[restricted] = "empty" if rule == "empty" or rules.get(restricted) == "empty" else rule
+            if item_slot_rules_on():  # (SEARCHB25: an equipped item's own "Can't use ..." line)
+                rules.update(item_rules(texts, getattr(self.build, "equipped", None) or {}, self.slots))
             cached = self._restrictions = (commits, rules)
         return cached[1].get(slot)
 
@@ -3312,6 +3363,8 @@ class Gear:
                 self.put(slot, previous)
                 self.settle()
                 continue
+            if item_slot_rules_on() and restricts_slots(choice):  # (SEARCHB25) the slots it disables come off now
+                self.enforce_restrictions()
             improved = improved or build.score > before + EPSILON
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
