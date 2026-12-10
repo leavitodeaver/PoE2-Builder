@@ -381,7 +381,7 @@ def boss_stuns(hit: dict) -> tuple[float, str]:
         _, _, deflect = objective.boss_taken(read)
         landed = boss_hits.land_share(read) / objective.benefit_every(read)
         keep, deflect, kept = deflect_stun_split(read, deflect)  # (MECHC77: Atziri's Step)
-        sizes = {t: max(_num(read.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
+        sizes = light_stun_sizes(read, deflect)  # (MECHD33 turn 4: each source type's whole hit)
         rate, how = stuns_taken(read, sizes, boss_hits.type_shares(boss_hits.boss_name(read)), landed * keep)
         return rate, how + kept
 
@@ -456,7 +456,7 @@ def _light_stuns(read: dict, cadence: str = "use") -> tuple[float, str]:
     if landed <= 0:
         return 0.0, "no boss hit lands"
     keep, deflect, kept = deflect_stun_split(read, deflect)  # (MECHC77: Atziri's Step)
-    sizes = {t: max(_num(read.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
+    sizes = light_stun_sizes(read, deflect)  # (MECHD33 turn 4: each source type's whole hit)
     rate, how = stuns_taken(read, sizes, {t: h / landed for t, h in hits.items()}, landed * keep)
     return rate, f"{boss_hits.boss_name(read) or 'the boss'}: {how}{kept}"
 
@@ -2231,15 +2231,24 @@ def shifted_hit_sizes(stats: dict) -> list[tuple[str, float, float]]:
     name = boss_hits.boss_name(stats)
     shares = boss_hits.type_shares(name)
     weight = {t: PHYSICAL_STUN_MORE if t == "Physical" else 1.0 for t in boss_hits.TYPES}
-    table = boss_hits.shift_table(stats)
-    if table is None:
+    parts = boss_hits.type_parts(stats)
+    if parts is None:
         return [(t, w, max(_num(stats.get(f"{t}TakenHit")), 0.0) * weight[t]) for t, w in shares.items()]
-    sizes = boss_hits.config_vars(name)
-    enemy = {t: max(_num(sizes.get(f"enemy{t}Damage")), 0.0) for t in boss_hits.TYPES}
-    into = {d: sum(enemy[s] * max(table[s][d], 0.0) / 100 for s in boss_hits.TYPES) for d in boss_hits.TYPES}
-    kept = {d: max(_num(stats.get(f"{d}TakenHit")), 0.0) / into[d] if into[d] > 0 else 0.0 for d in boss_hits.TYPES}
-    return [(s, w, sum(enemy[s] * max(table[s][d], 0.0) / 100 * kept[d] * weight[d] for d in boss_hits.TYPES))
-            for s, w in shares.items()]
+    return [(s, w, sum(parts[s][d] * weight[d] for d in boss_hits.TYPES)) for s, w in shares.items()]
+
+
+# (MECHD33 turn 4; the manager 10 Dec 11:44 (1)) Light Stun reads one hit as one event too (KeywordPopups LightStun: the
+# chance by the Hit's damage against the Stun Threshold; PoB's SelfStunChance sums the whole hit by the type taken, Physical
+# weighted, CalcDefence 2836), so its sizes are each SOURCE type's whole hit (shifted_hit_sizes), the Physical source's x2
+# taken back off (stuns_taken_base weights the Physical one x2 itself): with no shift, PoB's {Type}TakenHit exactly.
+def light_stun_sizes(stats: dict, deflect: float = 1.0) -> dict[str, float]:
+    """{source type: its whole hit after mitigation, in stuns_taken_base's units} x `deflect` (the note above)."""
+    from builder.search import boss_hits
+
+    if boss_hits.shift_table(stats) is None:
+        return {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * deflect for t in boss_hits.TYPES}
+    return {s: size / (PHYSICAL_STUN_MORE if s == "Physical" else 1.0) * deflect
+            for s, _, size in shifted_hit_sizes(stats)}
 
 
 def heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]], str]:
@@ -2914,7 +2923,7 @@ def stunned_recently_mods(texts: list[str], stats: dict, heavy_rate: float) -> t
     keep, deflect, kept = deflect_stun_split({**stats, "_texts": list(texts)}, deflect)
     landed *= keep
     weights = boss_hits.type_shares(boss_hits.boss_name(stats))
-    sizes = {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * deflect for t in objective.RECOVERY_DAMAGE_TYPES}
+    sizes = light_stun_sizes(stats, deflect)  # (MECHD33 turn 4: each source type's whole hit)
     capped = any(NO_LIGHT_AFTER_STUN.match(t.strip()) for t in texts)
     havent = sum(v for v, text, k in lines if k == "havent" and "stun threshold" in text.lower())
     threshold = _num(stats.get("StunThreshold"))
@@ -5128,8 +5137,9 @@ def aegis_taken(stats: dict, taken: dict[str, float], hits: float, level: int | 
         return taken
     from builder.search import boss_hits
 
-    weights = boss_hits.type_shares(boss_hits.boss_name(stats))
-    share_of_hits = sum(weights.get(t, 0.0) for t in kinds)
+    # (MECHD33 turn 4) the hits carrying a covered part after "taken as" (a Physical hit taken partly as Fire meets the
+    # Elemental barrier too: boss_hits.kinds_share); with no shift the covered types' shares, as before
+    share_of_hits = boss_hits.kinds_share(stats, kinds)
     if share_of_hits <= 0:
         return taken
     rate = hits * share_of_hits
