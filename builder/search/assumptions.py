@@ -10868,7 +10868,7 @@ class Assumptions:
                                                          [e["text"] for e in source_lines], bosses.hit_radius(stats)[0])
         hand_notes = hand_notes + self.crater_fissures(main, number(stats.get("Speed")))  # (MECHB49, R39-4)
         hand_notes = hand_notes + self.side_delayed_landing(main, stats)  # (MECHB70, R65-8: a side Comet's fall)
-        hand_notes = hand_notes + self.side_linger_stay(main, stats)  # (MECH143: a pressed side storm's boss walking out)
+        hand_notes = hand_notes + self.side_linger_stay(main, stats, [e["text"] for e in source_lines])  # (MECH143: a pressed side storm's boss walking out)
         hand_notes = hand_notes + self.side_toxic_impacts(skills, main, stats)  # (JEWEL19, A62-30: a side Toxic Growth)
         if main is not None and group and main.name == models.FIRESTORM:  # (GEM16: its Infusions' bolts and bonuses)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
@@ -22568,11 +22568,13 @@ class Assumptions:
                 notes += fall_notes
         return notes
 
-    def side_linger_stay(self, main: models.Skill | None, stats: dict) -> list[dict]:
+    def side_linger_stay(self, main: models.Skill | None, stats: dict, texts: list[str] = ()) -> list[dict]:
         """(MECH143; models.LINGER_STAY's note) A Full DPS side group pressed beside the main skill holding a storm / orb
         PoB scores on its hit timer: its Full DPS entry x the share of its life the boss stays inside it
         (Objective.entry_scales, as side_delayed_landing's), its presses press_model's (build.linger_presses, a round
-        behind; none read yet: no cut), its radius and Duration its group's setRates. The main skill's is not cut here."""
+        behind; none read yet: no cut), its radius and Duration its group's setRates. The main skill's is not cut here.
+        (MECHBB6, R102-50) A side Volcano: models.volcano_side_model, its random sprays over the boss's path."""
+        from builder.search import bosses  # (as Assumptions' boss readers import it)
         build = self.build
         objective = getattr(build, "objective", None)
         presses = getattr(build, "linger_presses", None) or {}
@@ -22585,11 +22587,30 @@ class Assumptions:
             for n, x in enumerate(g.get("skills") or [], 1):
                 name = x["name"]
                 spec = models.LINGER_STAY.get(name)
-                if (spec is None or name in done or name not in presses or (g["index"], name) in off
-                        or (main is not None and main.name == name)):
+                if ((spec is None and name != models.VOLCANO) or name in done or name not in presses
+                        or (g["index"], name) in off or (main is not None and main.name == name)):
                     continue
                 done.add(name)
                 got = build.call("setRates", index=g["index"], active=n).get("sets") or []
+                if name == models.VOLCANO:  # (MECHBB6, R102-50: its random sprays over the boss's path)
+                    v_rate, v_metres, v_how = bosses.relocations(stats, gain=False)
+                    v_limit = (max(self.stat_limit(models.VOLCANO, models.VOLCANO_LIMIT_STAT, 1.0, list(texts),
+                                                   g["index"]), 1.0) - 1.0 + models.volcano_limit(None))
+                    v_scale, v_how, v_rows = models.volcano_side_model(
+                        name, got, bosses.hit_radius(stats)[0],
+                        number(build.call("stats", fields=["ProjectileSpeedMod"]).get("ProjectileSpeedMod")) or 1.0,
+                        number(presses[name]), v_limit, (v_rate, v_metres, v_how))
+                    if not v_how or abs(v_scale - 1.0) < 1e-9:
+                        continue
+                    objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * v_scale
+                    notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): its random sprays on "
+                                           "the boss*", "value": f"x{v_scale:.3f}",
+                                  "confidence": "LOW-MEDIUM (random, R102-50) / LOW (the 3 m reach, the boss's moves)",
+                                  "basis": f"{v_how}: x{v_scale:.3f}. Rows: {v_rows}",
+                                  "play": (f"Press {name} under the boss: its sprays land at random around it, so "
+                                           "it hits only while the boss stays near it; recast it when the boss walks "
+                                           "off.")})
+                    continue
                 if name in models.LINGER_STAY_PARTS:  # (MECH149, R99-4: each part's own radius and time)
                     ls_stay, ls_fixed, ls_how, ls_radius, part = models.linger_parts_stay(
                         stats, got, models.LINGER_STAY_PARTS[name], presses[name])

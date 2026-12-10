@@ -210,3 +210,31 @@ def test_banning_the_lodged_entry_keeps_pobs_rate_with_the_lodged_cycle_as_a_row
     # (no Warcry: the ban changes nothing, the loop stays the headline)
     assert (models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.0, {models.FORGE_LODGED_ENTRY})
             == models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.0, set()))
+
+
+# --- RESEARCH102 R102-50 (VOL-1): a side Volcano's random sprays over the boss's path ---
+
+VOLCANO_SETS = [{"label": "Projectiles", "ProjectileCount": 5, "AreaOfEffectRadius": 6, "Duration": 8}]
+
+
+def test_volcano_spray_spreads():
+    # the boss on the Volcano: an even-in-distance spread puts (rho + r) / reach of the landings on it, an even disc
+    # ((rho + r) / reach)^2; far away, none
+    assert models.volcano_spray_share(0.0, 3.0, 1.1) == pytest.approx(1.1 / 3, rel=1e-3)
+    assert models.volcano_side_hits(5, 3.0, 1.1, 8.0, 0.0, 0.0) == pytest.approx(5 * (1.1 / 3) ** 2)
+    assert models.volcano_spray_share(5.0, 3.0, 1.1) == 0.0
+    # off-centre, the even-in-distance share falls (more near the middle)
+    assert models.volcano_spray_share(2.0, 3.0, 1.1) < models.volcano_spray_share(0.0, 3.0, 1.1)
+
+
+def test_side_volcano_scale_falls_as_the_boss_walks_off():
+    still, how, rows = models.volcano_side_model("Volcano", VOLCANO_SETS, 0.5, 1.0, 0.5, 1.0, (0.0, 0.0, "standing"))
+    assert still == pytest.approx(5 * (1.1 / 3) ** 2) and "R102-50" in how and "even in distance" in rows
+    moving, _, _ = models.volcano_side_model("Volcano", VOLCANO_SETS, 0.5, 1.0, 0.5, 1.0, (12 / 60, 4.0, "moves"))
+    long_life, _, _ = models.volcano_side_model("Volcano", VOLCANO_SETS, 0.5, 1.0, 0.125, 1.0, (12 / 60, 4.0, "moves"))
+    assert long_life < moving < still  # (a Volcano left 8 s loses more of the boss than one recast every 2 s)
+    # a faster projectile stretches the reach: fewer of a spray on a boss standing on it
+    assert models.volcano_side_model("Volcano", VOLCANO_SETS, 0.5, 1.5, 0.5, 1.0, (0.0, 0.0, ""))[0] < still
+    # nothing to read: no Projectiles set, or not pressed
+    assert models.volcano_side_model("Volcano", [{"label": "Eruption"}], 0.5, 1.0, 0.5, 1.0, (0.2, 4.0, ""))[0] == 1.0
+    assert models.volcano_side_model("Volcano", VOLCANO_SETS, 0.5, 1.0, 0.0, 1.0, (0.2, 4.0, ""))[0] == 1.0

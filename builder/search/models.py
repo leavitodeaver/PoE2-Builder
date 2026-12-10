@@ -31029,9 +31029,8 @@ LINGER_MAIN_OWN = frozenset({"Galvanic Field", "Volcano"})
 # AreaOfEffectRadiusSecondary (the storm; their impact radius is the landing share PoB's DPS already scores at every
 # bolt: not read here, the higher reading), Solar Orb's AreaOfEffectRadius; Limits 1 / 1 / 3 / none (LINGERING_HITS').
 # Not cut (named): Galvanic Field (its Orb is attached to the enemy, it moves with the boss), Ball Lightning / Elemental
-# Storm / Starfall (their own models), and Volcano as a SIDE skill (which radius bounds its stay is not settled:
-# UNVERIFIED, an OVERCOUNT kept, routed; Spear of Solaris and Storm Lance: settled by R99-4, LINGER_STAY_PARTS below,
-# MECH149). Rows: the boss standing still.
+# Storm / Starfall (their own models), and Volcano as a SIDE skill (MECHBB6: volcano_side_model, R102-50; Spear of
+# Solaris and Storm Lance: settled by R99-4, LINGER_STAY_PARTS below, MECH149). Rows: the boss standing still.
 # (MECH143; AUDIT64 A64-12) Solar Orb's Limit is 1 (SolarOrbPlayer solar_orb_base_maximum_number_of_orbs 1, PoB act_int.lua),
 # so its window is its Duration at most 1 / presses (before: its Duration, a cut too deep for a Solar Orb pressed faster).
 # (MECH143, the same commit series) Rain of Arrows too: its arrows fall within its 3.6 m area at the target
@@ -31049,8 +31048,8 @@ LINGER_STAY = {"Thunderstorm": ("AreaOfEffectRadius", 1), "Firestorm": ("AreaOfE
 # 1.5 s, then the instant 3 m Detonation (not cut). Spear of Solaris: the Pulse set's 2 m for its 20 pulses x 0.2 s =
 # 4 s (no Duration stat on the set; solaris_spear_number_of_pulses x solaris_spear_pulse_delay_ms at base: quality /
 # level mods to them not read, LOW); the Impact is instant (not cut); its Ignited Ground (2 -> 4 m) is an ailment
-# source, conditions' reader. Volcano as a SIDE skill stays uncut (R99-4: the spray's 3 m reach UNVERIFIED and its
-# landing share per projectile, R57-5's formula, is MECHB116's: an OVERCOUNT kept, said).
+# source, conditions' reader. Volcano as a SIDE skill: since MECHBB6 its own model, volcano_side_model (R102-50: random
+# sprays over the boss's path; the 3 m reach still UNVERIFIED).
 LINGER_STAY_PARTS = {"Storm Lance": (("Lodged Spear", "AreaOfEffectRadius", None, 3),
                                      ("Frenzy-Charged", "AreaOfEffectRadiusSecondary", None, 0)),
                      "Spear of Solaris": (("Pulse", "AreaOfEffectRadius", 4.0, 0),)}
@@ -45605,6 +45604,107 @@ def volcano_spray_hits(sets: list[dict], boss_radius: float, speed_mod: float = 
     return hits, n, (f"{n:g} projectiles a spray landing over a {reach:.2f} m disc around the Volcano under the boss, each "
                      f"bursting {rho:.2f} m: those within {rho:.2f} + {boss_radius:.2f} m (the boss's radius) hit, "
                      f"{hits:.2f} a spray (R57-5, LOW: the spray's reach UNVERIFIED)")
+
+
+# (MECHBB6; RESEARCH102 R102-50, VOL-1, research/mechd31-commands-volcano-vines-r102.md, LOW-MEDIUM; the manager 10 Dec
+# 00:56) A SIDE Volcano (pressed beside the main skill, PoB scoring its Projectiles set on the 0.5 s hit timer: one
+# projectile hit a spray, all fight, x press_model's min(1, presses x Duration)) was left uncut (MECH149's LINGER_STAY_PARTS
+# note: an OVERCOUNT kept until VOL-1). R102-50: the sprays are RANDOM, not aimed (no targeting / mortar-aim stat on its
+# sets 283-285: checked by RESEARCH102; a clip with no enemy shows them scattered 1-3 m around it), their landing distance
+# spread by the 80% projectile speed variation, so EVEN IN DISTANCE (more near the middle than an even disc) out to the
+# reach, which grows with projectile speed (VOLCANO_SPRAY_REACH 3 m x the build's ProjectileSpeedMod: the 3 m itself
+# UNVERIFIED, as R57-5). Each spray's n projectiles land at random angles, d uniform on [0, reach]; one hits the boss when
+# it lands within its burst rho + the boss's half-width. R102-50's model line keeps R57-5's EVEN DISC as the headline
+# (the spread over the disc's area) and the distance-even spread as a ROW (volcano_spray_share: more near the middle, so
+# more hits on a boss standing on it). The Volcano stays where it was cast (on the boss); the boss moves as
+# bosses.relocations has it (random directions, exponential lengths, the preset's rate), the sprays every 0.5 s over the
+# Volcano's life, min(its Duration, Limit / presses) (volcano_side_hits, fixed-seed paths as star_path_hits). Its scale
+# on the side group's Full DPS entry: those hits a spray / PoB's one. Rows: the distance-even spread over the same
+# paths; either spread with the boss standing on it; one hit a spray (PoB's).
+# Not read: the Slam sprays (a side Volcano Slammed by the build: none counted, the lower reading), a side Volcano
+# scored at its Eruption set (the eruption lands under the boss at release: nothing to cut, its sprays not counted).
+VOLCANO_SIDE_STEPS = 60
+
+
+def volcano_spray_share(d: float, reach: float, near: float) -> float:
+    """The chance a projectile landing at a random angle, its distance uniform on [0, `reach`] m from the Volcano, falls
+    within `near` m of a boss `d` m from the Volcano (R102-50's distance-even spread)."""
+    if reach <= 0 or near <= 0:
+        return 0.0
+    total, step = 0.0, reach / VOLCANO_SIDE_STEPS
+    for i in range(VOLCANO_SIDE_STEPS):
+        r = (i + 0.5) * step
+        if d + r <= near:
+            arc = 2 * math.pi
+        elif abs(r - d) >= near:
+            arc = 0.0
+        else:
+            arc = 2 * math.acos(max(-1.0, min(1.0, (r * r + d * d - near * near) / (2 * r * d))))
+        total += arc * step
+    return total / (2 * math.pi * reach)
+
+
+@functools.lru_cache(maxsize=1024)
+def volcano_side_hits(n: float, reach: float, near: float, life: float, rate: float, metres: float,
+                      even: str = "disc") -> float:
+    """Hits on the boss a spray (the mean over the sprays of a Volcano's `life`, one each VOLCANO_SPRAY_EVERY s, the
+    first at 0.5 s): `n` projectiles, the boss starting on the Volcano and moving `rate` times a second, `metres` each
+    on average (exponential lengths, random directions), STAR_PATHS fixed-seed paths. `even` "disc" (landings even over
+    the reach's area: the headline) or "distance" (even in distance, R102-50's row)."""
+    def share(d: float) -> float:
+        if even == "disc":
+            return _circle_overlap(d, near, reach) / (math.pi * reach * reach) if reach > 0 else 0.0
+        return volcano_spray_share(d, reach, near)
+    import random
+    times = [VOLCANO_SPRAY_EVERY * (i + 1) for i in range(max(int(life / VOLCANO_SPRAY_EVERY + 1e-9), 1))]
+    if rate <= 0 or metres <= 0:
+        return n * share(0.0)
+    rng = random.Random(STAR_SEED)
+    total = 0.0
+    for _ in range(STAR_PATHS):
+        x = y = 0.0
+        move = rng.expovariate(rate)
+        for t in times:
+            while move <= t:
+                step, angle = rng.expovariate(1.0 / metres), rng.uniform(0.0, 2 * math.pi)
+                x, y = x + step * math.cos(angle), y + step * math.sin(angle)
+                move += rng.expovariate(rate)
+            d = math.hypot(x, y)
+            total += share(d) if d < reach + near else 0.0
+    return n * total / (STAR_PATHS * len(times))
+
+
+def volcano_side_model(name: str, sets: list[dict], boss_radius: float, speed_mod: float, presses: float,
+                       limit: float, moves: tuple[float, float, str]) -> tuple[float, str, str]:
+    """(the scale on a side Volcano's Full DPS entry, how, rows) (the note above). `sets` its group's setRates rows,
+    `moves` (relocations a second, metres each, how) bosses.relocations', `limit` the Volcanoes at once. (1, "", "")
+    when PoB doesn't score its Projectiles set or it isn't pressed."""
+    got = next((x for x in sets if x.get("label") == "Projectiles"), None)
+    if got is None or presses <= 0:  # (pressed: press_model read it on its hit timer, build.linger_presses)
+        return 1.0, "", ""
+    n = number(got.get("ProjectileCount")) or VOLCANO_SPRAY_COUNT
+    rho = number(got.get("AreaOfEffectRadius")) / 10 or VOLCANO_SPRAY_RADIUS
+    reach = VOLCANO_SPRAY_REACH * (speed_mod if speed_mod > 0 else 1.0)
+    near = rho + max(boss_radius, 0.0)
+    duration = number(got.get("Duration")) or VOLCANO_DURATION
+    life = round(min(duration, max(limit, 1.0) / presses), 2)
+    rate, metres, moves_how = moves
+    hits = volcano_side_hits(n, reach, near, life, rate, metres)
+    by_distance = volcano_side_hits(n, reach, near, life, rate, metres, "distance")
+    still = n * volcano_spray_share(0.0, reach, near)
+    disc = n * min(1.0, (near / reach) ** 2)
+    how = (f"{name}'s sprays are random, not aimed (R102-50, LOW-MEDIUM): {n:g} projectiles a spray, each landing at "
+           f"random over a {reach:.2f} m disc (3 m x its projectile speed x{speed_mod:.2f}; the 3 m UNVERIFIED; even "
+           f"over its area, R57-5's spread, R102-50's headline), bursting {rho:.2f} m: those within {near:.2f} m of the "
+           f"boss (+ its {boss_radius:g} m) hit. "
+           f"The Volcano stays where it was cast on the boss, spraying every {VOLCANO_SPRAY_EVERY:g} s of its "
+           f"{life:.2f} s (its {duration:.2f} s, at most Limit {limit:g} / {presses:.3f} presses a second); the boss "
+           f"moves {rate * 60:.1f} times a minute, {metres:g} m each (random directions, exponential lengths, LOW; "
+           f"{moves_how}): {hits:.2f} hits a spray over {STAR_PATHS} paths, against PoB's one")
+    rows = (f"even in distance (R102-50: the 80% speed variation; more near the middle) over the same paths "
+            f"x{by_distance:.3f}; the boss standing on it: even disc x{disc:.3f}, even in distance x{still:.3f}; one hit "
+            f"a spray (PoB's) x1")
+    return hits, how, rows
 
 
 def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dict],
