@@ -1,7 +1,7 @@
 # MECHD31 (9 Dec 2026): MECH-D lane models (written by TRAIN173 for AUDIT66 A66-104: COMMAND_TIME_ENTRY had no entry).
 
 - id: model-mechd31-command-time
-  title: "The extra Command presses (several minions of a kind pressed in turn, RESEARCH102 R102-8) are charged to the player's time, one shared budget across the Command readers (models.command_press_time / command_fit)"
+  title: "The Command presses (one a cooldown and the extras of several minions of a kind pressed in turn, RESEARCH102 R102-8) are charged to the player's time, one shared budget across the Command readers (models.command_press_time / command_fit)"
   kind: model
   model: command_press_time
   stats: []
@@ -11,8 +11,12 @@
     took player time no scored main skill was charged for). The extra presses' share of the player's time goes to the
     player-time ledger: a player main skill gets a DPS MORE time line (as hollow_shell_time), a minion main a
     deducted_time row (taken=False); command_fit holds the presses of command_uses' readers, Shattering Roar and Death
-    Storm to one budget of the player's time at 100%. The one-a-cooldown presses aren't charged (a GAP, said in the
-    row). Rows: POE2_COMMAND_SEVERAL=0 (one a cooldown) / POE2_COMMAND_TIME=0. Real PoB POE2T16871 / 16872. No stat
+    Storm to one budget of the player's time at 100%. The one-a-cooldown presses are charged too since 3bfa9ee4a (the
+    manager's ruling 9 Dec 22:43: every press a model reads), except where a minion's own model already charges its one
+    a cooldown (the Azmerian Wolf's Eternal Hunt, the Mist Raven's Mirror Breaker: only their extra presses here) and
+    the Commands charged by their own models (Skeletal Sniper, Arsonists, djinns). Each press is charged at the player's
+    Command use time (PLAYER_COMMAND_CAST; the Azmerian Wolf's 1 s since MECHD32, A66-106: it was its 4 s howl). Rows:
+    POE2_COMMAND_SEVERAL=0 (one a cooldown) / POE2_COMMAND_TIME=0. Real PoB POE2T16871 / 16872 / 16879. No stat
     claimed (stats: []), so none doubled.
   sources: ["builder/search/models.py (COMMAND_TIME_ENTRY, command_press_time, command_fit, command_rate)"]
   status: proposed

@@ -2399,6 +2399,9 @@ def sniper_cooldown_scale() -> float:
 PLAYER_COMMAND_CAST = {  # (MECHD28, R102-8) the player's Command use time, s (GrantedEffects Command*Player CastTime)
     "Skeletal Reaver": 1.0, "Skeletal Sniper": 1.25, "Skeletal Storm Mage": 2.0, "Skeletal Arsonist": 0.6,
     "Skeletal Frost Mage": 1.25, SKELETAL_BRUTE: 1.0, "Mist Raven": 1.0,
+    # (MECHD32, AUDIT66 A66-106, an UNDERCOUNT of the presses' fit: without it the Wolf's row was charged the 4 s howl,
+    # the minion's own CastTime) the player's Command: CommandPackleaderPlayer CastTime 1000 (COMMAND_CAST)
+    "Azmerian Wolf": 1.0,
 }
 COMMAND_SEVERAL = os.environ.get("POE2_COMMAND_SEVERAL", "1") != "0"
 
@@ -21518,6 +21521,7 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float) -> tuple[
     if five <= 0:
         basis += f"; a net loss with {ETERNAL_HUNT_HITTING} wolves, so not pressed (0)"
     note = {"label": "Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)", "value": round(dps, 1),
+            "uses": 1 / every if dps > 0 else 0.0,  # (MECHD32, A66-107: the press for build.item_presses' button record)
             "basis": basis, "confidence": "LOW",  # (the wolf count is the user's; the spirit wolf's hit stays UNVERIFIED: GAPackleaderGreatHuntDash carries only maim_on_hit_% 100 and the area / animation flags, no damage-source stat, checked MECHD27; the Command's stop: MECHD24, MEDIUM)
             "play": (f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s): with it +{dps:,.1f} DPS "
                      f"({ETERNAL_HUNT_HITTING} wolves hitting the boss), +{max(one, 0.0):,.1f} DPS with 1 wolf, "
