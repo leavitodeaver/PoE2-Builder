@@ -24378,6 +24378,16 @@ class Assumptions:
         """(MECHD31) The chosen rates' COMMAND_PRESS overrides on each minion skill and the play guide's rows (never /
         at cooldown / chosen, from the trials)."""
         state, mods, notes = self.commands, [], []
+        for m in state.get("untried") or ():  # (AUDIT68 A67-53: the search's time ran out before this one)
+            if m in (state.get("trials") or {}):
+                continue
+            notes.append({"label": f"{m}: Command press rate (not chosen: the search's time ran out)*",
+                          "value": "at its cooldown", "confidence": "LOW",
+                          "basis": ("the press-rate round (Search.command_round) ended at its time limit before this "
+                                    "Command: pressed at its cooldown, the reading before the choice (its time charged); "
+                                    "it is tried first in the next round (AUDIT68 A67-53)"),
+                          "play": (f"Press your {m}s' Commands whenever one is ready (not weighed against pressing "
+                                   "less: the search ran out of time)")})
         for m, trials in sorted(state["trials"].items()):
             rate = state["rates"].get(m)
             most = state["most"].get(m, 0.0)
@@ -24395,10 +24405,11 @@ class Assumptions:
                                     "charged to your main skill (MECHD31; the manager's ruling 9 Dec 22:53): "
                                     + "; ".join(f"{r:.3g}/s: {d:,.1f} DPS" for r, d in sorted(trials.items()))
                                     + "; ties go to fewer presses (DEMISE_TIE). With Archon of Undeath (its Command "
-                                    "Cooldown Recovery feeds back a settle behind) each try is settled to rest first: one "
-                                    "rate's repeated reads now agree (POE2T16887: 0% at rest, 0.19% single, ~1.5% before), "
-                                    "but where a try starts from still moves its rest by up to ~1.3% (the kept rate re-rested "
-                                    "24.7 against its try's 25.0): MEDIUM-LOW there"),
+                                    "Cooldown Recovery feeds back a settle behind) each try starts from one reference "
+                                    "state (this Command unpressed, at rest) and is settled to rest itself; still "
+                                    "MEDIUM-LOW there: the rest isn't unique (POE2T16889: the reference itself rested at "
+                                    "24.3 or 23.9, the kept rate 0.8% under its try; Archon's own state carries over, "
+                                    "two resting points), so a call within ~1% can go either way"),
                           "play": (f"Press your {m}s' Commands "
                                    + (f"about {chosen:.3g} times a second" if 0 < chosen < most else
                                       "whenever one is ready" if chosen > 0 else "never: the build scores higher without")

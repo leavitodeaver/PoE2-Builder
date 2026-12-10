@@ -2197,12 +2197,25 @@ class Search:
         # (a reader feeding back on the Commands: Archon of Undeath's Command chance, its Command Cooldown Recovery)
         feedback = any(str(n.get("label", "")).startswith("Archon of Undeath")
                        for n in getattr(self.assumptions, "active", None) or [])
-        for kind, most in sorted(state["most"].items()):
-            if most <= 0 or clock.now() > deadline:
+        # (MECHD31; AUDIT68 A67-53) a kind the time limit cut last round goes first; one cut this round stays at its
+        # cooldown (the old reading), said in its play-guide row, and the round runs again for this build key
+        untried = set(state.get("untried") or ())
+        state["untried"] = []
+        for kind, most in sorted(state["most"].items(), key=lambda kv: (kv[0] not in untried, kv[0])):
+            if most <= 0:
+                continue
+            if clock.now() > deadline:
+                state["untried"].append(kind)
                 continue
             scored: dict[float, tuple[float, float]] = {}
 
             def trial(share: float, kind: str = kind, most: float = most, scored: dict = scored) -> float:
+                if feedback and COMMAND_REST and share > 0:
+                    # (MECHD31, the manager 23:58) every try from ONE reference state: this kind unpressed, at rest, so
+                    # Archon's carried state can't tilt a close call (POE2T16887: the kept rate re-rested 1.3% below
+                    # its own try, reached from another try's state)
+                    state["rates"][kind] = 0.0
+                    self._guarded_rest(f"command {kind} reference", passes=COMMAND_REST_PASSES)
                 state["rates"][kind] = None if share >= 1.0 else most * share
                 if feedback and COMMAND_REST:
                     # (MECHD31, the manager 23:25) Archon of Undeath's Command Cooldown Recovery feeds back on the
@@ -2230,10 +2243,15 @@ class Search:
             state.setdefault("scores", {})[kind] = {most * x: v[0] for x, v in scored.items()}
             state.setdefault("trial_most", {})[kind] = most  # (the rows' "at cooldown": the most when tried)
             if feedback and COMMAND_REST:
+                if best > 0:  # (from the same reference as its try)
+                    keep = state["rates"][kind]
+                    state["rates"][kind] = 0.0
+                    self._guarded_rest(f"command {kind} reference", passes=COMMAND_REST_PASSES)
+                    state["rates"][kind] = keep
                 self._guarded_rest(f"command {kind} kept", passes=COMMAND_REST_PASSES)
             else:
                 self._rescore()
-        state["chosen_key"] = state.get("key") if state.get("key") == key else None
+        state["chosen_key"] = state.get("key") if state.get("key") == key and not state["untried"] else None
         state.setdefault("memo", {})[key] = (dict(state["rates"]), dict(state.get("trials") or {}))
         return build.score > before + EPSILON
 
