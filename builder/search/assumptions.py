@@ -9380,9 +9380,18 @@ class Assumptions:
             mystic10_mods, mystic10_rows = recovery_mod.mysticism_10(
                 build.call("stats", fields=list(recovery_mod.MYSTICISM_FIELDS)), name, mystic10_gems)
             hand_mods, hand_notes = hand_mods + mystic10_mods, hand_notes + mystic10_rows
+        # (LOWLIFE1: the player's Low Life / Low Mana held all fight; PoB's threshold misreadings; 1.0 Beidat 33%,
+        # line 761; lowlife.model) own names. Read under the mods last installed: whether those held the Beidat mod.
+        from builder.search import lowlife as lowlife_mod
+
+        lowlife_seen = build.call("stats", fields=list(lowlife_mod.FIELDS))
+        lowlife_held = any(m.get("tag") == lowlife_mod.BEIDAT_TAG for m in (getattr(self, "mods", None) or []))
+        lowlife_mods, lowlife_rows, lowlife_state = lowlife_mod.model(source_lines, lowlife_seen, lowlife_held)
+        hand_mods, hand_notes = hand_mods + lowlife_mods, hand_notes + lowlife_rows
         # (MECHC103, R10, 1.0.0 line 833: Pain Attunement reworked; recovery.pain_attunement_10) own names
         if any(t.strip() in recovery_mod.PAIN_05_LINES or recovery_mod.PAIN_10_LINE.match(t.strip()) for t in texts):
             pain10_seen = build.call("stats", fields=list(recovery_mod.PAIN_FIELDS))
+            pain10_seen["_low_life"] = lowlife_state["Life"]  # (LOWLIFE1: the one Low Life reading)
             pain10_boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None)
             pain10_mods, pain10_rows = recovery_mod.pain_attunement_10(
                 texts, {**pain10_seen, **({"_boss": pain10_boss} if pain10_boss else {})})
