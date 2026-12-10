@@ -1,7 +1,7 @@
-"""POBA4 on real PoB (the manager's 10 Dec 00:00 order 3): the conditions round sets PoB's conditionLowLife /
-conditionLowMana boxes from poba4's shares of the build (a Spark build spending Mana, a ring with Low Life / Low Mana
-lines and "You count as on Low Life while at 35% of maximum Mana or below"), and the box moves PoB's numbers for those
-lines. Needs the game-data dump."""
+"""POBA4 on real PoB (the manager's 10 Dec 00:00 order 3; 02:05 ruling): the conditions round sets PoB's
+conditionLowMana box (Mana spent down) and the bridge's Low Life flag (counted as) from poba4's shares of the build (a
+Spark build spending Mana, a ring with Low Life / Low Mana lines and "You count as on Low Life while at 35% of maximum
+Mana or below"), and they move PoB's numbers for those lines; plus the ledger fixes' checks. Needs the game-data dump."""
 
 from __future__ import annotations
 
@@ -33,6 +33,9 @@ def engine():
 
 
 def test_low_life_and_low_mana_boxes_from_the_build(engine):
+    """(AUDIT69 A67-75, the manager's 10 Dec 02:05 ruling) Spark SPENDS Mana down: PoB's conditionLowMana box; the ring's
+    "You count as on Low Life while at 35% of maximum Mana or below" COUNTS it as on Low Life while Life is full: the
+    bridge's Condition flag, never conditionLowLife, whose cap would cut the hit pool (LifeRecoverable) to 35% of Life."""
     from builder.request.schema import BuildRequest
     from builder.search import poba4
     from builder.search.context import Context, make_payload
@@ -51,27 +54,31 @@ def test_low_life_and_low_mana_boxes_from_the_build(engine):
     print("POOLS", {k: pools.get(k) for k in poba4.LOW_FIELDS})
     lines = [t for t in stats.get("_texts") or []] or [ln for ln in RING.split("\n")[4:]]
     mana_share, mana_how = poba4.low_mana_share(lines, stats)
-    life_share, life_how = poba4.low_life_share(lines, stats)
-    print("LOW MANA", found.get("conditionLowMana"), search.conditions.found_uptimes.get("conditionLowMana"), mana_how)
-    print("LOW LIFE", found.get("conditionLowLife"), search.conditions.found_uptimes.get("conditionLowLife"), life_how)
+    count_share, count_how = poba4.low_life_count_as(lines, stats)
+    for var in ("conditionLowMana", "conditionLowLife", poba4.LIFE_FLAG_VAR):
+        print(var, found.get(var), search.conditions.found_uptimes.get(var))
+    print("LOW MANA", mana_how, "| COUNT AS", count_how)
     assert pools, "the round read the pools (a Low Life / Low Mana line of yours)"
-    # the box follows the share: off below MIN_SHARE, on all fight at 1, part-time (an uptime) between
-    for var, share in (("conditionLowMana", mana_share), ("conditionLowLife", life_share)):
-        if share < poba4.MIN_SHARE:
-            assert not (found.get(var) or (0,))[0]
-        else:
-            assert found[var][0] is True
-            if share < 1.0 - 1e-9:
-                assert search.conditions.found_uptimes[var] == pytest.approx(share, abs=1e-6)
-    # Low Life from the Mana test (rank 950's reading): at least the Mana side's share
-    assert life_share >= mana_share - 1e-9
-    # the box moves PoB's number for the line (PoB's own parse of the ring, Condition:LowMana / LowLife)
-    build.set_config({"conditionLowMana": False, "conditionLowLife": False})
-    off = build.call("stats", fields=["ManaCost", "Speed"])
-    build.set_config({"conditionLowMana": True, "conditionLowLife": True})
-    on = build.call("stats", fields=["ManaCost", "Speed"])
-    print("OFF", off, "ON", on)
+    assert mana_share >= poba4.MIN_SHARE, "Spark spends Mana down (the spent-down build keeps the box)"
+    assert found["conditionLowMana"][0] is True
+    assert not (found.get("conditionLowLife") or (0,))[0], "Life isn't spent: never PoB's Low Life box"
+    assert found[poba4.LIFE_FLAG_VAR][0] is True and count_share == pytest.approx(mana_share)
+    fields = ["ManaCost", "Speed", "LifeRecoverable", "LifeUnreserved", "Life"]
+    off_all = {"conditionLowMana": False, "conditionLowLife": False, poba4.LIFE_FLAG_VAR: False}
+    build.set_config(off_all)
+    off = build.call("stats", fields=fields)
+    build.set_config({**off_all, "conditionLowMana": True, poba4.LIFE_FLAG_VAR: True})
+    on = build.call("stats", fields=fields)
+    build.set_config({**off_all, "conditionLowMana": True, "conditionLowLife": True})
+    box = build.call("stats", fields=fields)
+    print("OFF", off, "FLAG", on, "OLD BOX", box)
+    # the lines count (Low Mana's efficiency, Low Life's cast speed through the flag) ...
     assert on["ManaCost"] < off["ManaCost"] and on["Speed"] > off["Speed"]
+    assert on["Speed"] == pytest.approx(box["Speed"])
+    # ... and the count-as build's hit pool is unchanged; the old box cut it to 35% of Life
+    assert on["LifeRecoverable"] == pytest.approx(off["LifeRecoverable"])
+    assert box["LifeRecoverable"] == pytest.approx(0.35 * box["Life"], rel=0.02)
+    assert box["LifeRecoverable"] < off["LifeRecoverable"]
 
 
 def test_erians_cobble_bonded_defences_are_global(engine):

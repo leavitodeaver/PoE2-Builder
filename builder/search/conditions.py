@@ -14902,11 +14902,16 @@ CONDITIONS: list[Condition] = [
     Condition("conditionFullEnergyShield", "On Full Energy Shield", value_fn=lambda lines, stats: full_es_uptime(lines, stats),
               fields=()),
     Condition("conditionFullLife", "On Full Life", value_fn=lambda lines, stats: full_life_uptime(lines, stats), fields=()),
-    # (POBA4, the manager's 10 Dec 00:00 order 3: PoB sets Condition:LowLife / LowMana only from these boxes, ConfigOptions
-    # 139, and nothing of ours set them, so every "while on Low Life / Low Mana" line of yours counted 0 and every "while
-    # not on Low Mana" line all fight; now the share of the fight there from the build: poba4's note)
+    # (POBA4, the manager's 10 Dec 00:00 order 3: PoB sets Condition:LowLife / LowMana from these boxes (ConfigOptions 139)
+    # and by itself only for a pool RESERVED to the threshold (CalcDefence 338-352; that case and the cross-pool thresholds
+    # are LOWLIFE1's), so a build SPENDING the pool down counted its "while on Low Life / Low Mana" lines 0 and its "while
+    # not on Low Mana" lines all fight; now the share of the fight spent down there: poba4's note)
     Condition("conditionLowLife", "On Low Life (POBA4)", value_fn=poba4.low_life_condition, fields=()),
     Condition("conditionLowMana", "On Low Mana (POBA4)", value_fn=poba4.low_mana_condition, fields=()),
+    # (POBA4, the manager's 10 Dec 02:05 ruling / AUDIT69 A67-75) a "count as on Low Life / Mana" state: the Condition alone
+    # (the bridge's flag), never the box above, which also caps the hit pool at 35% of Life (CalcDefence 2863-2869)
+    Condition(poba4.LIFE_FLAG_VAR, "Counted as on Low Life (POBA4)", value_fn=poba4.low_life_flag_condition, fields=()),
+    Condition(poba4.MANA_FLAG_VAR, "Counted as on Low Mana (POBA4)", value_fn=poba4.low_mana_flag_condition, fields=()),
     Condition("buffUnholyMight", "Unholy Might (Kurgal's Leash)", value_fn=lambda lines, stats: unholy_might_uptime(lines, stats),
               fields=()),
     Condition("minionbuffUnholyMight", "Minions' Unholy Might (Kurgal's Leash)",

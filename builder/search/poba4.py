@@ -10,28 +10,34 @@ over builder/, engine/, ledger/: only ledger/mechanics/catalog.yaml's prose). So
 counted 0 all fight, upsides (an UNDERCOUNT) and downsides alike, and every "while NOT on Low Mana" line counted all
 fight (an OVERCOUNT for a build that sits on Low Mana).
 
-The share of the fight on Low Life / Low Mana, from the build (CLAUDE.md: no flat rates):
-- KeywordPopups LowLife "35% of its Maximum Life or less", LowMana "35% of your Maximum Mana or less" (26650308); the
-  build's own "You are considered on Low Life / Mana while at N% ... instead" lines move the threshold.
-- RESERVED: unreserved Life (PoB's LifeUnreserved) at or below the threshold x maximum Life: on Low Life all fight (the
-  pool can't fill past its unreserved part); the same for Mana (ManaUnreserved). Sources: life_reservation stats,
-  skill_reserve_life_instead_of_mana, "Reserves N% of Life", Blood Magic (Stats.json 26650308).
-- SPENT: a cost paid from the pool a use, refilled at its regeneration (PoB's ManaCost / ManaPerSecondCost /
-  ManaRegenRecovery, LifeCost / LifePerSecondCost / LifeRegenRecovery): each use from the top (the unreserved part) is
-  below the threshold for max(cost - (top - threshold), 0) / regeneration seconds of its 1 / Speed; spending at least
-  what regenerates holds it at the bottom: all fight (MEDIUM: flasks, leech and the other income not counted here, as
-  conditions.mana_above_share).
-- "You count as on Low Life while not on Full Life" (you_count_as_low_life_while_not_on_full_life): 1 - the Full Life
-  share (stats["_full_life"], recovery.full_life_share's, which the conditions round reads).
-- "You count as on Low Life while at N% of maximum Mana or below" (unique_you_count_as_on_low_life_while_at_%_of_maximum_
-  mana_or_below; PoB parses it to a LIFE threshold, LowLifePercentage, a wrong reading: POBA4 rank 950): the Mana side's
-  share at N%. "You count as on Low Mana while at N% of maximum Life or below" (rank 951): the Life side's at N%.
+(CORRECTED, AUDIT68 A67-60: PoB DOES set Low Life / Low Mana by itself for a RESERVED pool: CalcDefence 338-352 builds
+"Low"..pool and turns it on when the unreserved part is at or below Low<pool>Percentage or 35%; a grep for the literal
+missed it. So the reserved case is PoB's, and LOWLIFE1's lowlife.all_fight / lowlife.model own it with the cross-pool
+thresholds and the 'instead' lines: the manager's 10 Dec 02:05 ruling.)
+
+What this module counts, from the build (CLAUDE.md: no flat rates), split by what the state does to Life:
+- SPENT (PoB's conditionLowLife / conditionLowMana box): a cost paid from the pool a use, refilled at recovery.refill_rate
+  (PoB's ManaCost / ManaPerSecondCost, LifeCost / LifePerSecondCost and the refill): each use from the top (the
+  unreserved part) is below the threshold for max(cost - (top - threshold), 0) / refill seconds of its 1 / Speed; spending
+  at least the refill holds it at the bottom all fight (MEDIUM). Life really is low here, so the box's LifeRecoverable
+  cap (CalcDefence 2863-2869) is right. KeywordPopups LowLife / LowMana "35% of its Maximum ... or less" (26650308); the
+  build's "You are considered on Low Life / Mana while at N% ... instead" lines move the threshold (the highest, as
+  LOWLIFE1's lowlife.thresholds; its Low<pool>Percentage correction isn't repeated here).
+- COUNT AS (the bridge's Condition flag, LIFE_FLAG_VAR / MANA_FLAG_VAR: never the box, whose cap cuts the hit pool to 35%
+  of Life while Life isn't low: AUDIT69 A67-75):
+  - "You count as on Low Life while not on Full Life" (you_count_as_low_life_while_not_on_full_life): 1 - the Full Life
+    share (stats["_full_life"], recovery.full_life_share's, which the conditions round reads).
+  - "You count as on Low Life while at N% of maximum Mana or below" (rank 950) / "...on Low Mana while at N% of maximum
+    Life or below" (rank 951): the other pool SPENT down to N%. The other pool RESERVED there is LOWLIFE1's all-fight
+    flag (its 10 Dec ~02:10 note: "your box only needs ... the cross-pool line while the other pool is SPENT down"); both
+    are the one boolean Condition, so they never add.
 - The boss's hits taking Life down to 35% are not counted (0, labelled: a build isn't played to sit there; RESEARCH if
   wanted). "...while affected by Vulnerability": not read (0, labelled).
-The largest share of the sources found is the state's share (they are all ways of being there; overlapping, MEDIUM).
+Within each of the two, the largest share of the sources found is the state's share (overlapping ways there, MEDIUM).
 
 Wired (the manager's 10 Dec 00:00 order 3; grant in scratch/manager/r10/shared_functions.tsv): conditions.CONDITIONS'
-conditionLowLife / conditionLowMana entries call low_life_condition / low_mana_condition, which return the Condition box
+conditionLowLife / conditionLowMana entries call low_life_condition / low_mana_condition (SPENT), and its LIFE_FLAG_VAR /
+MANA_FLAG_VAR entries low_life_flag_condition / low_mana_flag_condition (COUNT AS); each returns the Condition box
 form: (0.0, how) off, (True, how) all fight, (True, how, share) part of it (Search.weigh_uptimes weighs a part-time box).
 Conditions.evidence reads the pools into stats[POOLS_KEY] when a line of yours names Low Life / Low Mana. The Mana flask's
 "N% more Recovery if used while on Low Mana" (flasks.low_mana_more) counts only when mana_falls_low says the build gets
@@ -51,6 +57,12 @@ LOW_FIELDS = ("Life", "LifeUnreserved", "LifeCost", "LifePerSecondCost", "LifeRe
 # flasks.py works out, recoup ...), so the refill is recovery.refill_rate's (regeneration, leech, on-hit, flasks, recoup),
 # the same refill conditions.leeching_shares reads. Without it (the pure tests): regeneration only.
 POOLS_KEY = "_low_pools"
+# (the manager's 10 Dec 02:05 ruling, AUDIT69 A67-75) a "count as on Low Life / Mana" state sets the condition alone, through
+# the bridge's bridgeCondition<Name> config input (engine/bridge.lua installBridgeConditions: Condition:<Name> FLAG, in
+# combat), NEVER PoB's conditionLowLife box: that box also caps LifeRecoverable at Life x the threshold (CalcDefence
+# 2863-2869, keyed on configInput.conditionLowLife only), a defence undercount while Life isn't low.
+LIFE_FLAG_VAR = "bridgeConditionLowLife"
+MANA_FLAG_VAR = "bridgeConditionLowMana"
 
 # A line of yours that pays (or costs) on your own Low Life / Low Mana; the enemy's ("against enemies on Low Life",
 # "Enemies in your Presence count as being on Low Life") are not.
@@ -77,7 +89,10 @@ def _threshold(lines: list[str], pattern: re.Pattern) -> float:
 
 
 def pool_low_share(stats: dict, pool: str, at: float) -> tuple[float, str]:
-    """(share of the fight `pool` ("Life" / "Mana") is at or below `at` x its maximum, how): reserved, or spent."""
+    """(share of the fight `pool` ("Life" / "Mana") is SPENT down to or below `at` x its maximum, how). A pool RESERVED to
+    the threshold is not counted here (0, said so): PoB sets Low<pool> by itself there (CalcDefence 338-352: unreserved at
+    or below Low<pool>Percentage or 35%) and LOWLIFE1's lowlife.all_fight owns that case (the manager's 10 Dec 02:05
+    ruling, AUDIT69 A67-60 / A67-75), so it is never counted twice; the unreserved part is still the top a use spends from."""
     pools = stats.get(POOLS_KEY) or None
     read = {**stats, **pools} if pools else stats
     top, unreserved = _num(read.get(pool)), read.get(f"{pool}Unreserved")
@@ -86,8 +101,8 @@ def pool_low_share(stats: dict, pool: str, at: float) -> tuple[float, str]:
     free = _num(unreserved) if unreserved is not None else top
     line = at * top
     if free <= line:
-        return 1.0, (f"unreserved {pool} {free:,.0f} is at or below {at:.0%} of {top:,.0f}: there all fight "
-                     f"(reservation)")
+        return 0.0, (f"unreserved {pool} {free:,.0f} is at or below {at:.0%} of {top:,.0f}: reserved there all fight, "
+                     f"PoB's own Low{pool} (CalcDefence 338-352) and LOWLIFE1's (not counted here)")
     cost, speed = _num(read.get(f"{pool}Cost")), _num(read.get("Speed"))
     spend = _num(read.get(f"{pool}PerSecondCost")) or cost * speed
     if pools:
@@ -116,9 +131,21 @@ def mana_falls_low(spend: float, regen: float) -> bool:
 
 
 def low_life_share(lines: list[str], stats: dict) -> tuple[float, str]:
-    """(share of the fight you are on Low Life, how), the largest of the build's ways there (module note)."""
-    at = _threshold(lines, LIFE_AT)
-    found = [pool_low_share(stats, "Life", at)]
+    """(share of the fight your Life is SPENT down to Low Life, how): PoB's conditionLowLife box (module note)."""
+    share, how = pool_low_share(stats, "Life", _threshold(lines, LIFE_AT))
+    return share, how + "; the boss's hits taking Life to Low Life not counted (0, labelled)"
+
+
+def low_mana_share(lines: list[str], stats: dict) -> tuple[float, str]:
+    """(share of the fight your Mana is SPENT down to Low Mana, how): PoB's conditionLowMana box (module note)."""
+    return pool_low_share(stats, "Mana", _threshold(lines, MANA_AT))
+
+
+def low_life_count_as(lines: list[str], stats: dict) -> tuple[float, str]:
+    """(share of the fight a line of yours COUNTS you as on Low Life while Life isn't low, how): the flag, not the box
+    (module note). "...while not on Full Life": 1 - the Full Life share; "...while at N% of maximum Mana or below": the
+    Mana side SPENT down to N% (reserved there: LOWLIFE1's lowlife.all_fight flag)."""
+    found = [(0.0, "no count-as line of yours")]
     for t in lines:
         if m := LIFE_FROM_MANA.match(t.strip()):
             share, how = pool_low_share(stats, "Mana", float(m.group(1)) / 100)
@@ -128,14 +155,13 @@ def low_life_share(lines: list[str], stats: dict) -> tuple[float, str]:
             share = 1.0 - _num(full[0]) if full else 0.0
             found.append((share, f"your line counts any time below Full Life: {share:.0%} ("
                                  f"{full[1] if full else 'no Full Life share read: 0'})"))
-    share, how = max(found, key=lambda x: x[0])
-    return share, how + "; the boss's hits taking Life to Low Life not counted (0, labelled)"
+    return max(found, key=lambda x: x[0])
 
 
-def low_mana_share(lines: list[str], stats: dict) -> tuple[float, str]:
-    """(share of the fight you are on Low Mana, how), the largest of the build's ways there (module note)."""
-    at = _threshold(lines, MANA_AT)
-    found = [pool_low_share(stats, "Mana", at)]
+def low_mana_count_as(lines: list[str], stats: dict) -> tuple[float, str]:
+    """(share of the fight a line of yours COUNTS you as on Low Mana, how): "...while at N% of maximum Life or below",
+    the Life side SPENT down to N% (reserved there: LOWLIFE1's)."""
+    found = [(0.0, "no count-as line of yours")]
     for t in lines:
         if m := MANA_FROM_LIFE.match(t.strip()):
             share, how = pool_low_share(stats, "Life", float(m.group(1)) / 100)
@@ -156,14 +182,30 @@ def _box(share: float, how: str, state: str) -> tuple:
 
 
 def low_life_condition(lines: list[str], stats: dict) -> tuple:
-    """Condition value_fn for PoB's conditionLowLife box (module note); (0.0, "") without a Low Life line of yours."""
+    """Condition value_fn for PoB's conditionLowLife box (Life SPENT down: the box's LifeRecoverable cap is right there);
+    (0.0, "") without a Low Life line of yours."""
     if not _uses(lines, LOW_LIFE_USE):
         return 0.0, ""
     return _box(*low_life_share(lines, stats), "Low Life")
 
 
 def low_mana_condition(lines: list[str], stats: dict) -> tuple:
-    """Condition value_fn for PoB's conditionLowMana box (module note); (0.0, "") without a Low Mana line of yours."""
+    """Condition value_fn for PoB's conditionLowMana box (Mana SPENT down); (0.0, "") without a Low Mana line of yours."""
     if not _uses(lines, LOW_MANA_USE):
         return 0.0, ""
     return _box(*low_mana_share(lines, stats), "Low Mana")
+
+
+def low_life_flag_condition(lines: list[str], stats: dict) -> tuple:
+    """Condition value_fn for the bridge's LIFE_FLAG_VAR (Condition:LowLife alone, no LifeRecoverable cap): the count-as
+    states (module note); (0.0, "") without a Low Life line of yours."""
+    if not _uses(lines, LOW_LIFE_USE):
+        return 0.0, ""
+    return _box(*low_life_count_as(lines, stats), "Low Life (counted as; Life not low: a flag, PoB's box not set)")
+
+
+def low_mana_flag_condition(lines: list[str], stats: dict) -> tuple:
+    """Condition value_fn for the bridge's MANA_FLAG_VAR (Condition:LowMana alone): the count-as state."""
+    if not _uses(lines, LOW_MANA_USE):
+        return 0.0, ""
+    return _box(*low_mana_count_as(lines, stats), "Low Mana (counted as; a flag)")
