@@ -1,0 +1,19 @@
+# COV83 (coverage worker, successor of COV82; branch cov-r10e)
+
+- id: model-cov83-toxic-rain-spore-slow
+  title: "A Cultist Archer spectre's Toxic Rain pods Slow the boss's movement (models.spore_slow_mods): the boss Slowed for 'against Slowed Enemies' lines a share 2 / 7.5 of the fight"
+  kind: model
+  model: skill_models
+  stats: ["rain_of_spores_vines_movement_speed_+%_final", "minimum_rain_of_spores_movement_speed_+%_final_cap"]
+  skill: ["Toxic Rain"]
+  confidence: LOW
+  notes: >-
+    Opened by COV82's movement-speed ruling (the manager, 10 Dec 03:55). Toxic Rain is a spectre skill only (checked:
+    PoB Data/Skills grep of both stats, spectre.lua AzmeriPictBowRainOfSpores alone; Spectres.lua: the Cultist Archer,
+    PictFemaleBow, found in Maps). Its pods Slow enemies near them (-5% a vine, -30% the cap): movement only, so as
+    MECHD19's move_slow_mods the boss counts as Slowed for 'against Slowed Enemies' lines (PoB's own Slowed check,
+    CalcPerform 847-856), entered at the smallest reading (one vine, x0.5 on a Unique). The rate from the skill's own
+    data (no flat rate): one volley a 7.5 s cooldown, pods 2 s (base_skill_effect_duration), so the boss is in Slowing
+    pods 27% of the fight (LOW: aimed at the boss, off cooldown); slowed_take_back holds the Slowed reader to that share.
+  sources: ["builder/search/models.py (spore_slow_mods, COV83)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua AzmeriPictBowRainOfSpores"]
+  status: proposed

@@ -1,0 +1,26 @@
+"""COV83 (10 Dec 2026): COV82's successor; pure tests."""
+from __future__ import annotations
+
+import pytest
+
+from builder.search import models
+
+
+def test_cultist_archer_spore_pods_slow_the_boss_at_their_share():
+    """(COV83) Toxic Rain (a Cultist Archer spectre's) Slows the boss: -2.5% enemy movement (one vine, x0.5 Unique);
+    the 'against Slowed' Poison line held to the pods' share 2 / 7.5 of the fight."""
+    assert models.spore_slow_mods(False) == ([], [])
+    line = "40% increased Duration of Poisons you inflict against Slowed Enemies"
+    mods, notes = models.spore_slow_mods(True, [line])
+    assert mods[0]["value"] == pytest.approx(-2.5) and notes[0]["entry"] == models.SPORE_SLOW_ENTRY
+    assert mods[1]["value"] == pytest.approx(-40 * (1 - 2.0 / 7.5), abs=0.01)
+    assert "27%" in notes[0]["basis"]
+
+
+def test_base_knockback_distance_is_the_walk_back_models_stat_not_a_no_number_ruling():
+    """(COV83, AUDIT70 A67-87) base_knockback_distance moved from GEM72's 'moves no number' entry into the knockback
+    model's entry (knockback_model reads it since COV82's 7067e49f8)."""
+    from builder import ledger
+
+    owners = [e.id for e in ledger.entries() if "base_knockback_distance" in (e.raw.get("stats") or [])]
+    assert owners == ["model-cov82-knockback-more"]

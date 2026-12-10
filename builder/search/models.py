@@ -28246,6 +28246,38 @@ def move_slow_mods(main: str | None, sides: list[str] | None = None, stay: tuple
     return mods, notes
 
 
+# (COV83; the coverage templates rain_of_spores_vines_movement_speed_+%_final and minimum_rain_of_spores_movement_speed_+%
+# _final_cap, 2.0 each, opened by COV82's movement-speed ruling, 10 Dec 03:55) Toxic Rain is a SPECTRE skill only
+# (checked: PoB Data/Skills grep of both stats: spectre.lua AzmeriPictBowRainOfSpores alone; Spectres.lua: the Cultist
+# Archer, Metadata/Monsters/CrazedCannibalPicts/PictFemaleBow, "Found in Maps" and Freythorn, its one carrier). Its pods
+# Slow enemies near them (the skill's description: "slows their movement speed"): -5% a vine, the stats' cap -30%. As
+# MOVE_SLOWS: movement only, so the boss counts as Slowed for 'against Slowed Enemies' lines (PoB's own check), entered at
+# the smallest reading (one vine, 5% x the Unique's 50% less). The rate from the skill's own data (CLAUDE.md, no flat
+# rate): the spectre fires it once a cooldown (7.5 s) and the pods last base_skill_effect_duration 2 s, so the boss is in
+# Slowing pods a share 2 / 7.5 (LOW: the spectre aims at the boss and uses it off cooldown; pods land around the target,
+# taken as on it); slowed_take_back holds the one Slowed reader to that share (row: all fight).
+SPORE_SPECTRE = "Metadata/Monsters/CrazedCannibalPicts/PictFemaleBow"
+SPORE_SLOW, SPORE_SLOW_CAP, SPORE_DURATION, SPORE_COOLDOWN = 5.0, 30.0, 2.0, 7.5
+SPORE_SLOW_ENTRY = "model-cov83-toxic-rain-spore-slow"
+
+
+def spore_slow_mods(has_spectre: bool, texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): a Cultist Archer spectre's Toxic Rain pods Slow the boss (see above)."""
+    if not has_spectre:
+        return [], []
+    share = SPORE_DURATION / SPORE_COOLDOWN
+    slow = SPORE_SLOW * TORNADO_SLOW_UNIQUE
+    back, back_how = slowed_take_back(texts, share, "SporeSlow")
+    return [raw_mod("MovementSpeed", "INC", -slow, tag="SporeSlow", enemy=True)] + back, [{
+        "label": "Cultist Archer spectre's Toxic Rain: the boss Slowed (movement)*", "value": f"-{slow:g}% movement speed",
+        "confidence": "LOW", "entry": SPORE_SLOW_ENTRY,
+        "basis": (f"its spore pods Slow enemies near them {SPORE_SLOW:g}% a vine (up to {SPORE_SLOW_CAP:g}%); on the "
+                  f"Unique boss {slow:g}% at least (one vine, Slow: 50% less on Unique). Pods last {SPORE_DURATION:g} s, "
+                  f"one volley a {SPORE_COOLDOWN:g} s cooldown: the boss in them {share:.0%} of the fight (LOW). The boss "
+                  "counts as Slowed for 'against Slowed Enemies' lines; no boss hit moves (movement only)" + back_how),
+        "play": ""}]
+
+
 # A MELEE main's time out of reach after the boss moves AWAY (MECHD20; AUDIT62 A62-15, RESEARCH97 R97-1, an OVERCOUNT
 # for melee mains against ranged ones: the tool charged these same moves to totems, beasts, clouds, grounds and Stampede's
 # run-up, never to the player's own melee reach). Per away move (bosses.away_moves: the harm reading of the preset's

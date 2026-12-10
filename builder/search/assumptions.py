@@ -10182,6 +10182,14 @@ class Assumptions:
                                                       models.main_area_stay(stats) if main is not None
                                                       and main.name in models.MOVE_SLOWS else None, line_texts)
             hand_mods, hand_notes = hand_mods + ms_mods, hand_notes + ms_notes
+        try:  # (COV83: a Cultist Archer spectre's Toxic Rain pods Slow the boss, models.spore_slow_mods)
+            spores = any(s.get("minion") == models.SPORE_SPECTRE for g in build.groups() if g.get("enabled") is not False
+                         for s in g.get("skills") or [])
+        except Exception:  # (a stand-in build in a unit test)
+            spores = False
+        if spores:
+            sp_mods, sp_notes = models.spore_slow_mods(True, line_texts)
+            hand_mods, hand_notes = hand_mods + sp_mods, hand_notes + sp_notes
         if main is not None:  # (MECHD20, A62-15 / R97-1: a melee main out of reach after the boss's away moves)
             from builder.search import bosses as mc_bosses
 
