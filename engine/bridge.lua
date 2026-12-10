@@ -181,6 +181,27 @@ do
 		if list and bossInPresence(line) then
 			gate(list)
 		end
+		-- (POBAFIX2; POBA4 ranks 881 / 883, OVERCOUNT) the item auras "Nearby Enemies are Blinded", "... are Hindered,
+		-- with N% reduced / increased Movement Speed", "... are Covered in Ash" (20% increased Fire Damage taken), "...
+		-- take N Lightning Damage per second" and "... cannot deal Critical Hits": PoB (ModParser 1398-1401 + 4660)
+		-- applies them at ANY distance. The game defines no "Nearby" radius; RESEARCH103 R103-10's best judgment
+		-- (LOW-MEDIUM, RE-CHECK at 1.0) is your Presence, as PoB's own "Enemies in your Presence are Hindered" (ModParser
+		-- 4374) is gated. So each of their modifiers gains PoB's EnemyInPresence condition (CalcPerform 526: Presence
+		-- radius vs the distance to the enemy). The lines are item-only (checked: PoB's TreeData holds none; Data:
+		-- ModItemExclusive DisplayBlindAuraUnique__1, DisplayNearbyEnemiesAreSlowedUnique__1,
+		-- CasterOffHandNearbyEnemiesAreCoveredInAshImplicit___, LightningDegenAuraUniqueDisplay__1,
+		-- NearbyEnemiesCannotCritUnique__1); our own injected "Nearby Enemies take N% increased ... / deal N% reduced
+		-- Damage" lines don't match. POE2_NEARBY_ANY_DISTANCE=1: PoB's reading (the "any distance" row).
+		if list and bridge_env("POE2_NEARBY_ANY_DISTANCE") ~= "1" and type(line) == "string" then
+			local lower = line:lower()
+			if lower:match("^nearby enemies are blinded$") or lower:match("^nearby enemies are hindered, with %d+%% %a+ movement speed$")
+					or lower:match("^nearby enemies are covered in ash$") or lower:match("^nearby enemies take %d+ lightning damage per second$")
+					or lower:match("^nearby enemies cannot deal critical hits$") then
+				for _, mod in ipairs(list) do
+					mod[#mod + 1] = { type = "Condition", var = "EnemyInPresence" }
+				end
+			end
+		end
 		return list, extra
 	end
 	for _, tree in pairs(__mainObject__.main.tree or { }) do

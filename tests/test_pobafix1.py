@@ -86,3 +86,24 @@ def test_charge_gain_sends_the_rates():
                                        "lifeRateMod": 1.1, "manaRateMod": 0.5})
     assert (gain.flask_rate_inc, gain.life_flask_rate_inc, gain.mana_flask_rate_inc, gain.life_rate_mod,
             gain.mana_rate_mod) == (10, 20, 30, 1.1, 0.5)
+
+
+NEARBY_AURAS = ("Nearby Enemies are Blinded", "Nearby Enemies are Hindered, with 25% reduced Movement Speed",
+                "Nearby Enemies are Covered in Ash", "Nearby Enemies take 50 Lightning Damage per second",
+                "Nearby Enemies cannot deal Critical Hits")
+
+
+def test_nearby_auras_try_the_presence_edge():
+    """POBAFIX2, ranks 881 / 883: the bridge gates the item auras by your Presence (R103-10), so a ranged build with one
+    also tries close range and its Presence edge; our own injected "Nearby Enemies take / deal N%" lines don't count."""
+    from builder.search import conditions
+
+    for line in NEARBY_AURAS:
+        assert conditions.PRESENCE_LINE.search(line), line
+        found = conditions.distance_candidates([line], {"Spell", "Projectile"}, presence_radius=4.4)
+        assert conditions.MELEE_DISTANCE in found and 4.4 in found, line
+    for line in ("Nearby Enemies take 10% increased Physical Damage", "Nearby Enemies deal 1% reduced Damage",
+                 "Nearby Enemies are Blinded while Physical Aegis is not depleted"):
+        assert not conditions.DISTANCE_LINE.search(line), line
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert 'bridge_env("POE2_NEARBY_ANY_DISTANCE") ~= "1"' in text

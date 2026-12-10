@@ -53,3 +53,30 @@ def test_charge_gain_sends_the_flask_rates(engine):
     assert own[0]["duration"] == pytest.approx(own[1]["duration"] / 1.5, abs=0.05)
     engine.call("equip", slot="Flask 1", raw=None, active=False, fields=[])
     engine.call("equip", slot="Amulet", raw=None, fields=[])
+
+
+NEARBY_AURAS = ("Nearby Enemies are Blinded", "Nearby Enemies are Hindered, with 25% reduced Movement Speed",
+                "Nearby Enemies are Covered in Ash", "Nearby Enemies take 50 Lightning Damage per second",
+                "Nearby Enemies cannot deal Critical Hits")
+ASH_AMULET = "Rarity: RARE\nAsh Charm\nGold Amulet\nNearby Enemies are Covered in Ash"
+
+
+def test_nearby_auras_need_the_boss_in_your_presence(engine):
+    """POBAFIX2, ranks 881 / 883: every modifier of the five item auras carries PoB's EnemyInPresence (R103-10's
+    Presence reading); our own injected "Nearby Enemies take N% increased" line doesn't. Covered in Ash's 20% increased
+    Fire Damage taken reaches the boss at 1 m (inside the default 4 m Presence), not at 10 m."""
+    for line in NEARBY_AURAS:
+        result = engine.call("parseLines", lines=[line])["results"][0]
+        assert result["parsed"], line
+        assert all("Condition:EnemyInPresence" in mod["tags"] for mod in result["parsed"]), line
+    own = engine.call("parseLines", lines=["Nearby Enemies take 10% increased Physical Damage"])["results"][0]
+    assert not any("Condition:EnemyInPresence" in mod["tags"] for mod in own["parsed"])
+    engine.call("newBuild")
+    engine.call("equip", slot="Amulet", raw=ASH_AMULET, fields=[])
+    taken = {}
+    for metres in (1, 10):
+        engine.call("setConfig", vars={"enemyDistance": metres * 10}, fields=[])
+        taken[metres] = engine.call("enemyTaken", kinds={"fire": {"names": ["FireDamageTaken"]}})["fire"]
+    assert taken[1] == pytest.approx(taken[10] * 1.2, rel=1e-3)
+    engine.call("equip", slot="Amulet", raw=None, fields=[])
+    engine.call("newBuild")

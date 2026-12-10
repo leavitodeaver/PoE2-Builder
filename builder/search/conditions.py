@@ -1994,10 +1994,15 @@ NEAR_TYPES = {"Minion", "CreatesMinion", "SummonsTotem", "UsedByTotem"}
 # boss's own accuracy against your evasion, CalcDefence). A build with one has its distance chosen by score
 # (Search.choose_distance): close range if it leans into Presence or close-range lines, the defence checks at the same
 # distance since they're read from the same calculation.
+# (POBAFIX2; POBA4 ranks 881 / 883) the item auras the bridge now gates by your Presence (bridge.lua's parseMod wrapper,
+# RESEARCH103 R103-10: "Nearby" read as your Presence, LOW-MEDIUM): a build with one also tries close range and its
+# Presence edge, as an "in your Presence" line does.
+NEARBY_AURA = (r"^\s*nearby enemies (?:are blinded|are hindered, with \d+% \w+ movement speed|are covered in ash|"
+               r"take \d+ lightning damage per second|cannot deal critical hits)\s*$")
 DISTANCE_LINE = re.compile(r"\bin your presence\b|\bclose range\b|\bwithin \d+(?:\.\d+)? ?m|\bfurther than (\d+(?:\.\d+)?) ?m|"
-                           r"\bsurrounded\b", re.I)
+                           rf"\bsurrounded\b|{NEARBY_AURA}", re.I)
 
-PRESENCE_LINE = re.compile(r"\bin your presence\b", re.I)
+PRESENCE_LINE = re.compile(rf"\bin your presence\b|{NEARBY_AURA}", re.I)
 OUTSIDE_PRESENCE_LINE = re.compile(r"\bno (?:enemies|targets) are in your presence\b|\boutside (?:of )?your presence\b", re.I)  # (MECH88)
 
 
