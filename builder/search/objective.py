@@ -870,7 +870,12 @@ def clear_estimate(stats: dict, damage: float) -> dict:
 
 def goal_value(goal: str, dps: float, clear: float) -> float:
     """A goal's value from boss DPS and the clear score: what a search maximizes, and what results
-    from searches run on different goals are ranked by."""
+    from searches run on different goals are ranked by.
+    DEFENCE PAST THE FLOORS IS WORTH 0 (the manager's ruling 10 Dec 10:23 on THE USER's standing 'DPS first' rule:
+    defence is floors; boss-hit / defence modelling is secondary): no goal reads Armour, Evasion, Life or the like, and
+    defence enters the score only through deficits (Objective.penalty: request floors, the soft survive floor). A build
+    meeting every floor gains nothing from more defence, and there is no defence tie-break (SEARCHT2's bt15: +12% Armour
+    scored exactly 0 with every floor met, as intended)."""
     if goal == Goal.BOSS:
         return dps
     if goal == Goal.MAPPING:
