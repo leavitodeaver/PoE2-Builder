@@ -118,7 +118,7 @@ def test_art_folder_and_file_route(tmp_path, monkeypatch):
     assert gameart.current(tmp_path) == folder
     monkeypatch.setattr(gameart, "current", lambda root=None: folder)
     assert web.art_file("img", "abc.webp").path == folder / "img" / "abc.webp"
-    for group, name in (("img", "..\index.json"), ("tables", "abc.webp"), ("img", "missing.webp"), ("img", ".hidden")):
+    for group, name in (("img", r"..\index.json"), ("tables", "abc.webp"), ("img", "missing.webp"), ("img", ".hidden")):
         try:
             web.art_file(group, name)
         except HTTPException as error:
