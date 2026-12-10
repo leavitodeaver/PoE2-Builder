@@ -32,6 +32,10 @@ def steady(monkeypatch):
     from builder.search import run as run_module
 
     monkeypatch.setenv("POE2_SEARCH_WORK_CLOCK", "1")
+    # (SEARCHD14; TRAIN174's ask 10 Dec 02:25: the test took 42-49 min) both finalizes skip reapply_drift's fresh rescore
+    # (inner.REAPPLY_FRESH_SWITCH, tests only: ~600 s of each finalize's ~2,075 s on a capped probe, POE2T17181); this
+    # test checks the focus run's wiring, not the drift check, which keeps its own tests
+    monkeypatch.setenv("POE2_SEARCH_REAPPLY_FRESH", "0")
     monkeypatch.setattr(run_module, "EnginePool", functools.partial(pool.EnginePool, silence_limit=600.0))
     return {"cpu_clock": True}
 

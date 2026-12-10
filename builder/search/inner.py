@@ -5699,6 +5699,11 @@ def restore_drift(build: Build) -> dict:
 
 REAPPLY_ROUNDS = 2  # settles of the finished, reloaded build
 REAPPLY_TOLERANCE = 0.01  # a DPS move above 1% from the same state applied again is flagged
+# (SEARCHD14; the manager 5 Dec 20:22 approving SEARCH64's finding; TRAIN174's ask 10 Dec 02:25) FOR TESTS ONLY:
+# POE2_SEARCH_REAPPLY_FRESH=0 skips reapply_drift's fresh rescore of the exported code (fresh_score: 599 of finalize's
+# 2,075 s on the whole-run smoke's 2b75c, probe POE2T17181), so a whole-run wiring test is shorter; the re-settles still
+# run. Read when finalize runs (each worker reads its own env). Never set in a real run or a gate.
+REAPPLY_FRESH_SWITCH = "POE2_SEARCH_REAPPLY_FRESH"
 
 
 # (SEARCH41; COV59's find via the manager 25 Nov 21:30, an OVERCOUNT in the gate reference) Flask recovery and flask /
@@ -6184,8 +6189,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 18,722, its row "Boss at 2 m (at 5 m instead)")
     result["reload_restored_config"] = restore_config(build, config_before)
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
-    result["reapply_drift"] = reapply_drift(search, lambda: fresh_score(engine, payload, skeleton, codes.decode(code),
-                                                                        heartbeat(report, build)))
+    fresh = None if os.environ.get(REAPPLY_FRESH_SWITCH, "1") == "0" else (
+        lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build)))
+    result["reapply_drift"] = reapply_drift(search, fresh)
     return result
 
 
