@@ -1,0 +1,280 @@
+"""UI1 (the interface overhaul): the hover cards' game text (builder/web/lore.py) and the page shell's wiring."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+
+from builder.web.lore import Lore, plain, unique_lines
+
+STATIC = pathlib.Path(__file__).resolve().parents[1] / "builder" / "web" / "static"
+
+
+class FakeData:
+    gems = [{"name": "Fireball", "support": False, "reqInt": 100, "description": "PoB's words"},
+            {"name": "Only In PoB", "support": True, "tags": ["support", "fire"], "description": "From PoB"}]
+    tree = {"nodes": [{"name": "Zealot's Oath", "type": "Keystone", "stats": ["Energy Shield does not Recharge"]},
+                      {"name": "Zealot's Oath", "type": "Normal", "stats": ["a small one"]}]}
+    uniques = [{"name": "Ring Of Tests", "base": "Iron Ring", "raw": "Rarity: UNIQUE\nRing Of Tests\nIron Ring\nVariant: Old\n"
+                "Variant: Current\nSelected Variant: 2\nImplicits: 1\n{tags:attack}Adds 1 to 4 Physical Damage to Attacks\n"
+                "{variant:1}Old line\n{variant:2}{range:0.5}(10-20)% increased Fire Damage\n"}]
+    bases = [{"name": "Iron Ring", "type": "Ring", "implicit": "Adds 1 to 4 Physical Damage to Attacks", "req": {"level": 1}}]
+
+
+def write_tables(root: pathlib.Path) -> None:
+    tables = root / "game-123" / "tables"
+    tables.mkdir(parents=True)
+    rows = {
+        "KeywordPopups": [{"Id": "Ignite", "Term": "Ignite", "Definition": "An [Ailments|Ailment] that burns."},
+                          {"Id": "Test", "Term": "Test", "Definition": "ignored"}],
+        "BaseItemTypes": [{"Name": "Fireball"}, {"Name": "Fire Mastery"}],
+        "SkillGems": [{"BaseItemType": 0, "GemEffects": [0], "UI_Image": "Art/hover"}, {"BaseItemType": 1, "GemEffects": [1]}],
+        "GemEffects": [{"GrantedEffect": 0, "SupportText": "", "GemTags": [0]},
+                       {"GrantedEffect": 1, "SupportText": "Supports [Fire] skills.", "GemTags": [0]}],
+        "GrantedEffects": [{"ActiveSkill": 0}, {"ActiveSkill": None}],
+        "ActiveSkills": [{"Description": "Launch a ball of [Fire|Fire].", "ShortDescription": "Boom.", "Icon_DDSFile": "Art/f.dds"}],
+        "GemTags": [{"Name": "[Fire]"}],
+    }
+    for name, table in rows.items():
+        (tables / f"{name}.json").write_text(json.dumps(table), encoding="utf-8")
+
+
+def test_lore_from_game_tables_and_pob(tmp_path):
+    write_tables(tmp_path)
+    lore = Lore(FakeData(), root=tmp_path)
+    fireball = lore.get("gem", "fireball")
+    assert fireball["text"] == "Launch a ball of [Fire|Fire]." and fireball["support"] is False
+    assert fireball["tags"] == ["[Fire]"] and fireball["req"]["int"] == 100 and fireball["source"] == "game files, build 123"
+    assert lore.get("gem", "Fire Mastery")["support"] is True
+    assert lore.get("gem", "Only In PoB")["text"] == "From PoB"  # a gem the export lacks: PoB's words
+    assert lore.get("keyword", "ignite")["text"].startswith("An [Ailments|Ailment]")
+    assert lore.get("keyword", "test") is None
+    assert lore.get("passive", "Zealot's Oath")["type"] == "Keystone"  # the keystone, not a small node of that name
+    ring = lore.get("unique", "Ring Of Tests")
+    assert ring["implicits"] == ["Adds 1 to 4 Physical Damage to Attacks"]
+    assert ring["lines"] == ["(10-20)% increased Fire Damage"]  # the selected variant only, braces gone
+    assert lore.get("base", "Iron Ring")["type"] == "Ring"
+    assert lore.get("nope", "x") is None and lore.get("gem", "missing") is None
+    assert lore.keywords() == {"Ignite": "Ignite"}
+
+
+def test_lore_without_an_export(tmp_path):
+    lore = Lore(FakeData(), root=tmp_path)
+    assert lore.get("gem", "Fireball")["text"] == "PoB's words"
+    assert lore.get("keyword", "Ignite") is None
+
+
+def test_plain_and_unique_lines():
+    assert plain("Launch [Fire|fire] and [Ignite]") == "Launch fire and Ignite"
+    assert unique_lines("no implicits line") == ([], [])
+
+
+def test_shell_pages_and_scripts():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for page in ("build", "run", "result", "library", "check", "settings"):
+        assert f'data-page="{page}"' in html and f'href="#/{page}"' in html
+    scripts = re.findall(r'<script src="/static/([\w.]+)"', html)
+    assert scripts.index("tooltip.js") < scripts.index("picker.js") < scripts.index("app.js") < scripts.index("live.js") < scripts.index("shell.js")
+    for name in scripts:
+        script = (STATIC / name).read_text(encoding="utf-8")
+        missing = sorted(i for i in set(re.findall(r'\$\("([\w-]+)"\)', script)) if f'id="{i}"' not in html)
+        assert not missing, (name, missing)
+
+
+def test_art_plan_names_each_things_texture():
+    from builder.web.gameart import plan
+
+    tables = {
+        "BaseItemTypes": [{"Name": "Fireball", "ItemVisualIdentity": 0}, {"Name": "Iron Ring", "ItemVisualIdentity": 1},
+                          {"Name": "A Chair", "ItemVisualIdentity": 2}],
+        "ItemVisualIdentity": [{"DDSFile": "Art/2DItems/Gems/Fireball.dds"}, {"DDSFile": "Art/2DItems/Rings/Iron.dds"},
+                               {"DDSFile": "Art/2DItems/Hideout/Chair.dds"}, {"DDSFile": "Art/2DItems/Rings/Uniques/Tests.dds"}],
+        "UniqueStashLayout": [{"WordsKey": 0, "ItemVisualIdentityKey": 3}],
+        "Words": [{"Text": "Ring Of Tests"}],
+        "SkillGems": [{"BaseItemType": 0, "GemEffects": [0]}],
+        "GemEffects": [{"GrantedEffect": 0}],
+        "GrantedEffects": [{"ActiveSkill": 0}],
+        "ActiveSkills": [{"Icon_DDSFile": "Art/2DArt/SkillIcons/Fireball.dds"}],
+        # (UI2) each class's and ascendancy's illustration; the game's unused and disabled rows left out
+        "Characters": [{"Name": "Duelist", "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/DuelistBaseIllustration.dds"}],
+        "Ascendancy": [{"Name": "Titan", "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/TitanAscendancy.dds"},
+                       {"Name": "[DNT-UNUSED] Rodman", "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/TitanAscendancy.dds"},
+                       {"Name": "Old", "Disabled": True, "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/Old.dds"}],
+    }
+    wanted = plan(tables)
+    assert wanted["classes"] == {"Duelist": "Art/2DArt/BaseClassIllustrations/DuelistBaseIllustration.dds"}
+    assert wanted["ascendancies"] == {"Titan": "Art/2DArt/BaseClassIllustrations/TitanAscendancy.dds"}
+    assert wanted["gems"] == {"Fireball": "Art/2DItems/Gems/Fireball.dds"}
+    assert wanted["skills"] == {"Fireball": "Art/2DArt/SkillIcons/Fireball.dds"}
+    assert wanted["uniques"] == {"Ring Of Tests": "Art/2DItems/Rings/Uniques/Tests.dds"}
+    assert "A Chair" not in wanted["bases"] and wanted["bases"]["Iron Ring"] == "Art/2DItems/Rings/Iron.dds"
+
+
+def test_art_folder_and_file_route(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    from builder.web import app as web, gameart
+
+    assert gameart.current(tmp_path) is None
+    folder = tmp_path / "game-art-42"
+    (folder / "img").mkdir(parents=True)
+    (folder / "img" / "abc.webp").write_bytes(b"RIFF")
+    (folder / "index.json").write_text(json.dumps({"version": gameart.VERSION, "gems": {"Fireball": "abc.webp"}}), encoding="utf-8")
+    (tmp_path / "game-art-41").mkdir()  # an unfinished older folder (no index) is skipped
+    assert gameart.current(tmp_path) == folder
+    monkeypatch.setattr(gameart, "current", lambda root=None: folder)
+    assert web.art_file("img", "abc.webp").path == folder / "img" / "abc.webp"
+    for group, name in (("img", r"..\index.json"), ("tables", "abc.webp"), ("img", "missing.webp"), ("img", ".hidden")):
+        try:
+            web.art_file(group, name)
+        except HTTPException as error:
+            assert error.status_code == 404
+        else:
+            raise AssertionError((group, name))
+
+
+# The rendered result page, with the scripts loaded as a browser loads them (the manager's review, 9 Dec 22:22: no icon
+# and no hover card showed, because art.js's and tooltip.js's top-level consts were not on globalThis) -----------------
+
+RENDER_FIXTURE = {
+    "keywords": {"Shock": "Shock"},
+    "art": {"available": True, "build": "1", "fonts": {}, "gems": {"Scouring Flame": "b.webp"},
+            "skills": {"Tempest Bell": "a.webp"}, "uniques": {"Ring Of Tests": "c.webp"}, "bases": {}, "ui": {},
+            "classes": {"Druid": "d.webp"}, "ascendancies": {"Oracle": "e.webp"}},
+    "result": {
+        "feasible": True, "label": "Oracle · Tempest Bell · Quarterstaff", "code": "eNo",
+        "summary": {"className": "Druid", "ascendClassName": "Oracle", "level": 95, "allocated": 110, "ascendancyAllocated": 8},
+        # (UI7; BUILDTEST4) the ascendancy passives taken: two notables, two small ones
+        "ascendancy_nodes": [{"name": "Visions of Paradise", "type": "Notable", "virtual": False},
+                             {"name": "Oracle", "type": "Normal", "virtual": False},
+                             {"name": "Oracle", "type": "Normal", "virtual": False},
+                             {"name": "Unfurling Mind", "type": "Notable", "virtual": False}],
+        "dps": {"full": 1234567, "main": 1000000}, "stats": {}, "checks": [], "verified": True,
+        "gear": {"Ring 1": {"name": "Ring Of Tests", "base": "Iron Ring", "unique": True, "price": 1, "confidence": "HIGH"}},
+        "spent": 1.0,
+        "shopping": {"items": [{"slot": "Ring 1", "kind": "unique", "name": "Ring Of Tests", "base": "Iron Ring", "price": 1.0,
+                                "confidence": "poe.ninja"}], "total": 1.0, "budget": 10, "league": "Standard"},
+        "groups": [{"enabled": True, "main": True, "gems": [{"name": "Tempest Bell"}, {"name": "Scouring Flame"}]}],
+        "conditions": [], "notes": ["Shock makes targets take more damage (UNVERIFIED)."],
+        "evaluations": 10, "seconds": 5, "evals_per_second": 2, "workers": 1, "saved_as": "r.json",
+    },
+}
+
+
+def node_exe():
+    found = sorted((pathlib.Path(__file__).resolve().parents[1] / "tools" / "node").glob("node-*/node.exe"))
+    return found[-1] if found else None
+
+
+def test_rendered_result_has_icons_and_hover_cards(tmp_path):
+    import subprocess
+
+    import pytest
+
+    node = node_exe()
+    if node is None:
+        pytest.skip("no portable Node.js under tools/node (see builder/data/gamefiles.py)")
+    fixture = tmp_path / "fixture.json"
+    fixture.write_text(json.dumps(RENDER_FIXTURE), encoding="utf-8")
+    check = pathlib.Path(__file__).resolve().parent / "ui1_render_check.mjs"
+    done = subprocess.run([str(node), str(check), str(STATIC), str(fixture)], capture_output=True, text=True, encoding="utf-8",
+                          timeout=120, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stderr
+    page = json.loads(done.stdout.strip().splitlines()[-1])
+    assert page["onGlobal"] == {"Art": "object", "Tips": "object"}
+    # hover-card targets: both gems, the unique on the shopping list, and a keyword in the notes
+    assert {"gem:Tempest Bell", "gem:Scouring Flame", "unique:Ring Of Tests"} <= set(page["tips"]), page["tips"]
+    assert "keyword:Shock" in page["tips"]  # the game's keyword in the search's notes
+    assert page["labels"] >= 1  # the note's UNVERIFIED as a badge
+    # the game's art: the main skill's icon in the header and the skill card, the support gem's, the unique's
+    assert {"/api/art/img/a.webp", "/api/art/img/b.webp", "/api/art/img/c.webp"} <= set(page["icons"]), page["icons"]
+    assert "/api/art/img/e.webp" in page["icons"] and "/api/art/img/d.webp" not in page["icons"]  # (UI2) the ascendancy's art
+    assert page["header"].startswith("Druid · Oracle, level 95"), page["header"]  # not the ascendancy twice
+    # (UI7; BUILDTEST4) the ascendancy's passives by name (hover cards), the small ones counted
+    assert page["ascendancy"] == "Oracle: Visions of Paradise · Unfurling Mind · 2 small passives", page["ascendancy"]
+    assert {"passive:Visions of Paradise", "passive:Unfurling Mind"} <= set(page["tips"]), page["tips"]
+    # (UI2) the searchable dropdown: the whole list on focus (drawn a page at a time), typing narrows it, a click adds
+    # at once and closes it, arrows + Enter add from the keyboard, each row has its hover card, a single field keeps it
+    picker = page["picker"]
+    assert picker["openOnFocus"] and picker["firstPage"] == 120 and picker["count"].startswith("302 to choose from")
+    # (each row: the lettered icon placeholder, then the name)
+    assert len(picker["filtered"]) == 2 and picker["filtered"][0].endswith("Fireball") and picker["filtered"][1].endswith("Firestorm")
+    assert picker["rowTips"] == ["gem:Fireball", "gem:Firestorm"]
+    assert picker["afterClick"] == {"picked": ["Firestorm"], "closed": True, "cleared": True}
+    assert picker["afterKeys"] == ["Firestorm", "Gem 001"]
+    assert picker["single"] == "Gem 002"
+    # (UI2) the main skill and the required skill as cards, 5 support slots each; the pin goes out per skill
+    cards = page["cards"]
+    assert cards["cards"] == 2 and cards["main"] == 1 and cards["slots"] == 10, cards
+    assert len(cards["filled"]) == 1 and cards["filled"][0].endswith("Chain I×"), cards  # (icon letter, name, ×)
+    assert json.loads(cards["pins"]) == [{"skill": "Arc", "supports": ["Chain I"]}]  # the stale "Ghost" pin is gone
+    assert json.loads(cards["afterRemove"]) == [{"skill": "Arc", "supports": ["Chain I"]}]
+    # (UI2, the manager's review 10 Dec 10:04) (1) a click on a row closes the list, stops there (no <label> re-open)
+    # and lets go of the field, in a single field and a list field alike; (2) the field only takes entries: typed text
+    # that is exactly an entry (any case) counts as picked (the page hears it, as for a click), text that matches
+    # nothing is refused with a note (a single field keeps its last pick), and a loaded free-text value is dropped
+    fix = picker["fix"]
+    assert fix["clickStopped"] and fix["closedAfterClick"] and fix["letGo"] and fix["value"] == "Gem 000", fix
+    assert fix["typedExact"] == "Fireball"
+    assert fix["typedJunk"]["value"] == "Fireball" and "isn't in the list" in fix["typedJunk"]["flag"]
+    assert fix["enterJunk"] == "Fireball"
+    assert fix["settled"]["value"] == "" and "nonsense" in fix["settled"]["flag"]
+    assert fix["settledValid"] == "Gem 007"
+    assert "pick Fireball" in fix["pageSaw"] and not any("echo" in s or "nonsense" in s for s in fix["pageSaw"])
+    assert fix["multiLetGo"]
+    assert fix["multi"]["picked"] == ["Gem 003", "Gem 010", "Gem 011"] and fix["multi"]["left"] == ""
+    assert "zzz" in fix["multi"]["flag"]
+    # (UI3; THE USER 10 Dec) a Require / Ban switch on every entry; 'owned' under it on what the search prices (uniques,
+    # augments, priced gems such as lineage supports), not on an item class; owned goes out per kind and only while
+    # required; a required skill and a pinned support switch to Ban (the pin leaves its slot), the main skill has no
+    # switch; the chosen class card clicked again unselects the class
+    # (UI6) the Mechanics box by group with the game's definitions; raw names of older requests map to their entry;
+    # the Themes row only with themes in the options, a slider each, 'themes' sent only when set
+    ui6 = page["ui6"]
+    assert ui6["mechRows"] == ["# Damage types", "Fire damage113 gems", "Cold damage94 gems", "# Minions & companions",
+                               "Minions81 gems"], ui6
+    assert ui6["mechTip"].startswith("Fire Damage: Fire damage is one of the five") and "Game names: fire" in ui6["mechTip"], ui6
+    assert ui6["mechPicked"] == ["Cold damage"], ui6
+    # (A67-106) a raw name becomes its entry only where the entry means exactly it (FIRE -> Fire damage); CreatesMinion
+    # (Minions = minion + CreatesMinion) stays raw, noted, so a re-save asks for the same gems
+    assert [m[0] for m in ui6["mapped"]] == ["CreatesMinion", "Fire damage", "Totemable", "Fire damage"], ui6
+    assert "part of “Minions”" in ui6["mapped"][0][1] and "from the game name FIRE" in ui6["mapped"][1][1], ui6
+    assert "no longer offered" in ui6["mapped"][2][1], ui6
+    assert ui6["noThemesRow"] and ui6["noThemesSent"] and ui6["themesRow"], ui6
+    assert ui6["themeRows"] == ["# Ailments", "Bleeding", "# Reach", "Area of effect size"], ui6
+    assert ui6["themeLabel"] == "up to 35% DPS", ui6
+    assert ui6["themesSent"] == [{"theme": "area", "max_dps_cost": 0.35}], ui6
+    assert ui6["themesAfterRemove"] is False, ui6
+    ui3 = page["ui3"]
+    assert ui3["ringHasToggle"] and ui3["ringOwnBox"] and not ui3["shieldOwnBox"], ui3
+    assert ui3["pinOwnBoxes"] == [True, False], ui3  # Rakiata's Flow is priced, Chain I isn't
+    assert ui3["owned1"] == {"uniques": ["Ring Of Tests"], "gems": ["Rakiata's Flow"], "augments": ["Iron Rune"]}, ui3
+    assert ui3["shieldBanned"] == {"require": [], "forbid": ["Shield"], "chip": True}, ui3
+    assert ui3["shieldBack"] == ["Shield"]
+    assert ui3["sparkBanned"] == {"require": [], "forbid": ["Spark"]} and not ui3["mainCardToggle"], ui3
+    assert json.loads(ui3["chainBanned"]["pins"]) == [{"skill": "Arc", "supports": ["Rakiata's Flow"]}], ui3
+    # (UI5; THE USER 10 Dec: "That skill only") the slot's ban keeps Chain I out of Arc alone, not the build
+    assert ui3["chainBanned"]["forbid"] == [], ui3
+    assert json.loads(ui3["chainBanned"]["bans"]) == [{"skill": "Arc", "supports": ["Chain I"]}], ui3
+    assert "Banned from Arc:" in ui3["chainBanned"]["label"] and "whole build" not in ui3["chainBanned"]["label"], ui3
+    assert ui3["owned2"] == [], ui3
+    assert ui3["classPicked"] == "Sorceress" and ui3["classAgain"] == "", ui3
+    # (UI3, items 3-5) problems beside Optimize: errors and the rule table's warnings (not other warnings), Optimize
+    # blocked until they clear; a full Amulet slot offers no other amulet (two rings still leave room); an older
+    # request's weapon unique / type / Shield become rows, its "no off hand" is kept; the two point boxes; sounds
+    assert ui3["problems"] == {"shown": True, "items": ["X can't", "Y maybe"], "blocked": True}, ui3
+    assert ui3["problemsCleared"] == {"hidden": True, "blocked": False}, ui3
+    assert ui3["uniquesOffered"] == ["Ring Of Tests", "Ring B"], ui3  # (Amu B and Amu A: the Amulet slot is full)
+    assert ui3["legacy"]["uniques"] == ["Ring Of Tests"] and ui3["legacy"]["classes"] == ["Bow"], ui3
+    assert ui3["legacy"]["offhand"] == "none" and "None" in ui3["legacy"]["note"], ui3
+    assert ui3["legacyShield"] == {"classes": ["Bow", "Shield"], "offhand": "any"}, ui3  # (added to the rows above)
+    assert ui3["points"] == [2, 1, 0, 0], ui3
+    # (UI5; THE USER 10 Dec: "if I own two of something ... I'll add another") one owned copy per entry
+    assert ui3["dupRune"] == {"entries": 2, "ticked": ["augments:Iron Rune:1"], "require": ["Iron Rune"], "owned": ["Iron Rune"]}, ui3
+    assert ui3["dupRuneRemoved"] == {"entries": 1, "owned": ["Iron Rune"]}, ui3
+    assert ui3["loadedOwned"] == {"entries": 2, "gems": ["Rakiata's Flow"]}, ui3  # (one gem copy owned: the first pin's)
+    assert json.loads(ui3["banToPin"]["bans"]) == [], ui3
+    assert json.loads(ui3["banToPin"]["pins"]) == [{"skill": "Arc", "supports": ["Rakiata's Flow", "Chain I"]}, {"skill": "Spark", "supports": ["Rakiata's Flow"]}], ui3
+    sounds = page["sounds"]
+    assert sounds["beforeClick"] == 0 and sounds["afterClick"] == 2 and sounds["afterHover"] == 3 and sounds["mutedSilent"], sounds

@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 
 from builder import settings
 from builder.data import GameData, unique_versions
-from builder.data.prices import PriceFeed
+from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
 from builder.data.trade import RateLimited, TradeClient, TradeError
 from builder.pob import codes
@@ -33,10 +33,11 @@ from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
-from builder.search.context import make_payload
+from builder.search.context import SUPPORT_SLOTS, make_payload
 from builder.web.runs import RESULTS_DIR, RunManager
 from builder.web.store import RequestStore
-from builder.web import treeart
+from builder.web import gameart, treeart
+from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
 
 STATIC = Path(__file__).parent / "static"
@@ -53,6 +54,7 @@ class Engine:
     def __init__(self) -> None:
         self._pool = None
         self._lock = threading.Lock()
+        self._fits: dict[str, list[str]] = {}  # (UI2) supports_for's answers
 
     def call(self, method: str, **kwargs):
         from builder.pob.pool import EnginePool
@@ -72,6 +74,23 @@ class Engine:
             self._pool.broadcast("loadXml", xml=xml)
             return self._pool.broadcast("facts", fields=fields)[0]
 
+    def supports_for(self, skill: str) -> list[str]:
+        """(UI2) The supports PoB says can support `skill` (the bridge's supportCandidates, the search's own test), on an
+        empty build holding that skill alone. Remembered per skill."""
+        from builder.pob.pool import EnginePool
+
+        with self._lock:
+            known = self._fits.get(skill)
+            if known is not None:
+                return known
+            if self._pool is None:
+                self._pool = EnginePool(1)
+            self._pool.broadcast("newBuild")
+            self._pool.broadcast("setGroup", gems=[{"name": skill, "level": 20, "quality": 20}], main=True, fields=[])
+            names = self._pool.broadcast("supportCandidates", group=1)[0]["names"]
+            self._fits[skill] = names
+            return names
+
     def close(self) -> None:
         if self._pool is not None:
             self._pool.close()
@@ -85,6 +104,7 @@ runs = RunManager(prices, summarize=lambda xml: synopsis_of(engine.facts_of(xml)
 trade = TradeClient()
 calibration = Calibration(trade, prices, data)
 version_pricing = VersionPricing(trade, prices, data)
+lore = Lore(data)
 
 
 @asynccontextmanager
@@ -141,7 +161,11 @@ def options() -> dict:
     league_warnings = prices.league_warnings(default_league, (prices.cache_dir / default_league / "exchange").exists())
     return {
         "data": data.manifest,
-        "classes": data.classes,
+        # (UI7) the classes as the search has them: the 1.0 classes the preview modules add (Duelist, Shadow, ...:
+        # builder/preview add_class, the same data compile_request checks against), each new one listed in
+        # preview_classes for the 1.0 asterisk
+        "classes": (shown := form_data()).classes,
+        "preview_classes": preview_classes(shown),
         "lists": {
             "skills": data.active_skills, "supports": data.supports, "passives": passives,
             "uniques": data.unique_names, "item_classes": data.item_classes, "augments": data.augments,
@@ -160,7 +184,85 @@ def options() -> dict:
         "leagues": leagues,
         "default_league": default_league,
         "default_league_warnings": league_warnings,
+        # (UI1) the league the tool moves to on release day (builder/data/prices.py RELEASE_LEAGUE), for the form's note
+        "release_league": RELEASE_LEAGUE,
+        # (UI2, additive) names in `lists` a new character in the league can't get, each with why: the form's pickers
+        # leave them out (THE USER: league-obtainable only); a saved request that names one still shows it
+        "unobtainable": unobtainable_names(),
+        # (UI2, additive) support sockets per skill gem (the search's SUPPORT_SLOTS), for the skill cards' empty slots
+        "support_slots": SUPPORT_SLOTS,
+        # (UI2, additive) each unique's item class, so the weapon field lists weapons only
+        "unique_types": {u["name"]: u.get("type") for u in data.uniques},
+        # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
+        # (uniques and augments are all priced)
+        "priced_gems": sorted({g["name"] for g in data.gems if g.get("lineage")}),
+        # (UI6, additive) the curated Mechanics box: groups, entries with the game's definitions, the raw names each
+        # stands for (a saved request's raw tag shows as its entry), the dropped flag families with their evidence
+        "mechanics_catalog": mechanics_catalog_cached(),
+        # (UI6, additive) THEME1's themes (builder/search/themes.py, branch theme-1) when that module is present: the
+        # page shows its Themes group (a slider each) only then, and sends 'themes' only when one is set
+        **({"themes": themes_list} if (themes_list := theme_options()) else {}),
     }
+
+
+def form_data():
+    """(UI7) The game data the form offers: the data a default request is checked against (preview.data_for: with the
+    1.0 classes, ascendancies, gems and uniques the preview modules add while the 1.0 rules are on)."""
+    return preview.data_for(BuildRequest(), data)
+
+
+def preview_classes(shown) -> dict[str, list[str]]:
+    """(UI7) The classes and ascendancies the preview modules added (marked 'preview' in the tree's classes): class ->
+    its added ascendancies (every one, for an added class)."""
+    out: dict[str, list[str]] = {}
+    for c in shown.tree["classes"]:
+        added = [a["name"] for a in c["ascendancies"] if c.get("preview") or a.get("preview")]
+        if added:
+            out[c["name"]] = added
+    return out
+
+
+def mechanics_catalog_cached() -> dict:
+    from builder.request import mechanics_catalog
+
+    cached = getattr(mechanics_catalog_cached, "value", None)
+    if cached is None:
+        cached = mechanics_catalog_cached.value = mechanics_catalog.catalog(data, mechanics_catalog.game_dir(data))
+    return cached
+
+
+def theme_options() -> list[dict]:
+    try:
+        from builder.search import themes
+    except ImportError:
+        return []
+    return themes.catalog()
+
+
+def unobtainable_names() -> dict[str, dict[str, str]]:
+    """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
+    LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
+    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique
+
+    gone = gone_gems()
+    out: dict[str, dict[str, str]] = {"skills": {}, "supports": {}, "uniques": {}}
+    offered: set[str] = set()
+    for gem in data.gems:
+        name = gem["name"]
+        if name in gone:
+            why = gone[name]
+        elif gem.get("legacy") and name not in LIVE_LEGACY:
+            why = "a legacy gem (Path of Building's data; not in the current game)"
+        else:  # (an item- or passive-granted skill stays: a request may require it, the search brings its source)
+            offered.add(name)
+            continue
+        out["supports" if gem["support"] else "skills"][name] = why
+    for key in ("skills", "supports"):  # a name one gem offers stays (four names are shared by two gems: COV30)
+        out[key] = {name: why for name, why in out[key].items() if name not in offered}
+    kept = {u["name"] for u in data.uniques if not gone_unique(u["name"], u.get("raw"))}
+    out["uniques"] = {u["name"]: "can no longer be obtained (builder/search/context.GONE_UNIQUES)"
+                      for u in data.uniques if u["name"] not in kept}
+    return out
 
 
 def parse_request(body: dict) -> BuildRequest:
@@ -238,6 +340,62 @@ def allocated_passives(body: AllocatedBody) -> dict:
     return _allocation_cache[code]
 
 
+# The game's own art and font, extracted from the user's own game into data/ (UI1; builder/web/gameart.py) ----------
+
+@app.get("/api/art")
+def art_index() -> dict:
+    """Which image each gem, skill, unique and base uses, the tooltip pieces and the fonts; {"available": false} until
+    the art is extracted (the page then shows placeholders)."""
+    index = gameart.load_index()
+    return {"available": True, **index, "job": gameart.status} if index else {"available": False, "job": gameart.status}
+
+
+@app.post("/api/art/extract")
+def art_extract() -> dict:
+    return gameart.start()
+
+
+@app.get("/api/art/{group}/{name}")
+def art_file(group: str, name: str) -> FileResponse:
+    folder = gameart.current()
+    if folder is None or group not in ("img", "fonts") or "/" in name or "\\" in name or name.startswith("."):
+        raise HTTPException(404, "no such file")
+    path = folder / group / name
+    if not path.is_file():
+        raise HTTPException(404, "no such file")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
+
+
+# The game's own words for hover cards (UI1) ------------------------------------------------------
+
+@app.get("/api/supports_for/{skill:path}")
+def supports_for(skill: str) -> dict:
+    """(UI2) The supports that can go in `skill`'s group (PoB's support rules, as the search reads them), for a skill
+    card's support slots. 404 for a name that isn't an active skill."""
+    if skill not in set(data.active_skills):
+        raise HTTPException(404, f"unknown skill {skill!r}")
+    try:
+        names = engine.supports_for(skill)
+    except Exception as error:  # noqa: BLE001 (PoB failed: the page offers every support, and says so)
+        return {"skill": skill, "supports": None, "error": str(error)}
+    return {"skill": skill, "supports": names}
+
+
+@app.get("/api/lore/keywords")
+def lore_keywords() -> dict:
+    """Every game keyword's id and term (KeywordPopups), so the page can mark keywords in any text."""
+    return lore.keywords()
+
+
+@app.get("/api/lore/{kind}/{name:path}")
+def lore_entry(kind: str, name: str) -> dict:
+    """A gem, keyword, passive, unique or base, in the game's words (builder/web/lore.py)."""
+    entry = lore.get(kind, name)
+    if entry is None:
+        raise HTTPException(404, f"no {kind} called {name}")
+    return entry
+
+
 @app.get("/api/requests")
 def list_requests() -> list[dict]:
     return store.list()
@@ -267,6 +425,15 @@ def save_request(body: SaveBody) -> dict:
 def delete_request(request_id: int) -> dict:
     store.delete(request_id)
     return {"ok": True}
+
+
+@app.get("/api/rules")
+def request_rules() -> list[dict]:
+    """(UI3, additive) the rule table behind the form's 'can't be met' notices: each rule's evidence and the exceptions
+    searched (builder/request/legal.py)."""
+    from builder.request import legal
+
+    return legal.table()
 
 
 @app.post("/api/validate")
@@ -445,11 +612,35 @@ def cancel_run(run_id: int) -> dict:
     return {"ok": True}
 
 
+_result_cards: dict[str, tuple[float, dict]] = {}
+
+
+def result_card(path) -> dict:
+    """(UI1) What the Library shows of a saved result: its class, main skill, DPS and verdict (cached by file time)."""
+    stamp = path.stat().st_mtime
+    known = _result_cards.get(path.name)
+    if known and known[0] == stamp:
+        return known[1]
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    summary = result.get("summary") or {}
+    main = next((g["gems"][0]["name"] for g in result.get("groups") or [] if g.get("main") and g.get("gems")), None)
+    card = {"label": result.get("label"), "class": summary.get("ascendClassName") or summary.get("className"),
+            # (UI2, additive) both names, for the row's class / ascendancy art
+            "base_class": summary.get("className"), "ascendancy": summary.get("ascendClassName"),
+            "level": summary.get("level"), "main_skill": main, "dps": (result.get("dps") or {}).get("full"),
+            "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name")}
+    _result_cards[path.name] = (stamp, card)
+    return card
+
+
 @app.get("/api/results")
-def list_results() -> list[dict]:
-    """Saved optimizer results, newest first."""
+def list_results(detail: bool = False) -> list[dict]:
+    """Saved optimizer results, newest first; with ?detail=1 each also says its class, main skill, DPS and verdict."""
     paths = sorted(RESULTS_DIR.glob("*.json"), reverse=True) if RESULTS_DIR.exists() else []
-    return [{"name": p.name, "saved_at": p.stat().st_mtime} for p in paths]
+    return [{"name": p.name, "saved_at": p.stat().st_mtime, **(result_card(p) if detail else {})} for p in paths]
 
 
 @app.get("/api/results/{name}")

@@ -148,6 +148,27 @@ def owned_option(option: ItemOption) -> ItemOption:
     return dataclasses.replace(option, price=0.0, confidence=OWNED)
 
 
+def owned_counts(ctx) -> dict[str, int]:
+    """(UI5) Copies of each unique the user owns: one per request.owned_uniques entry."""
+    counts: dict[str, int] = {}
+    for name in getattr(ctx.request, "owned_uniques", None) or []:
+        counts[name] = counts.get(name, 0) + 1
+    return counts
+
+
+def required_copies(ctx, extra: list[str] | tuple = ()) -> dict[str, int]:
+    """(UI5; THE USER 10 Dec: "if I own two of something and want them both used in a build, then I'll add another")
+    copies of each required unique: how often require.uniques lists it (at least one for the weapon unique and the
+    skeleton's extra uniques). The rule table (builder/request/legal.py) stops more than the slots or a 'Limited to'
+    line allow."""
+    counts: dict[str, int] = {}
+    for name in ctx.compiled.request.require.uniques:
+        counts[name] = counts.get(name, 0) + 1
+    for name in list(extra) + ([ctx.request.weapon_unique] if getattr(ctx.request, "weapon_unique", None) else []):
+        counts[name] = max(counts.get(name, 0), 1)
+    return counts
+
+
 def is_normal(option: ItemOption) -> bool:
     """A Normal-rarity item (a plain base, with or without augments in its sockets)."""
     first = option.raw.split("\n", 1)[0].strip()
@@ -636,7 +657,11 @@ class Gear:
         self._options: dict[str, list[ItemOption]] = {}
         self.shortlist: dict[str, list[str]] = {}
         self.pools = AffixPools(self.ctx)
-        self.runes = RuneCatalog(self.ctx, self.ctx.augment_prices)
+        # (UI5) market prices: an owned augment's free copies are RuneCatalog.price's own count (one per owned entry)
+        self.runes = RuneCatalog(self.ctx, getattr(self.ctx, "augment_market", None) or self.ctx.augment_prices)
+        owned = getattr(self.ctx, "owned_counts", None)
+        self.runes.owned = dict(owned["augments"]) if owned else {}
+        self.runes.worn = lambda: self.build.equipped
         # (SEARCHD3) required augments: a socket refill keeps one the item holds, as a socket-bound rune (Gear.socketed)
         self.kept_runes = frozenset(self.ctx.compiled.request.require.augments)
         self.rares: dict[str, ItemOption] = {}  # the last rare built for each slot
@@ -734,22 +759,27 @@ class Gear:
         wanted = list(self.ctx.compiled.request.require.uniques) + list(extra_uniques)
         if self.ctx.request.weapon_unique:
             wanted.insert(0, self.ctx.request.weapon_unique)
-        pasted = {build.equipped[s].name for s in build.locked_slots if build.equipped.get(s) is not None}
-        owned = set(getattr(self.ctx.request, "owned_uniques", None) or [])
+        copies = required_copies(self.ctx, extra_uniques)  # (UI5: a unique listed twice = two copies, each placed)
+        pasted: dict[str, int] = {}
+        for s in build.locked_slots:
+            if build.equipped.get(s) is not None:
+                pasted[build.equipped[s].name] = pasted.get(build.equipped[s].name, 0) + 1
+        owned = dict(owned_counts(self.ctx))
         for name in dict.fromkeys(wanted):
-            if name in pasted:
-                continue  # (the user's own copy is in already)
             option = self.ctx.unique_option(name)
             if option is not None and option.type == "Jewel":
                 continue  # (SEARCHD3: a passive-tree socket, Search.ensure_required_items)
-            slot = self.slot_for(option) if option else None
-            if slot is None:
-                problems.append(required_items.no_slot(self, name, option))  # (SEARCHD3: the reason, in the game's terms)
-                continue
-            if name in owned:
-                option = owned_option(option)
-            self.put(slot, option)
-            build.locked_slots.add(slot)
+            for _ in range(copies.get(name, 1) - pasted.get(name, 0)):  # (the user's own copies are in already)
+                slot = self.slot_for(option) if option else None
+                if slot is None:
+                    problems.append(required_items.no_slot(self, name, option))  # (SEARCHD3: the reason, in the game's terms)
+                    break
+                put = option
+                if owned.get(name, 0) > 0:  # (UI5: each owned entry frees one copy)
+                    owned[name] -= 1
+                    put = owned_option(option)
+                self.put(slot, put)
+                build.locked_slots.add(slot)
         for slot in self.slots:
             if slot in build.locked_slots or not (slot.startswith("Weapon") or slot == "Ring 3"):
                 continue
@@ -922,7 +952,7 @@ class Gear:
                         runes.remove(name)
                         fillers = list(other.filler_runes)
                         fillers.remove((name, why))  # (one of them)
-                        price = None if other.price is None else other.price - (self.runes.price(name) or 0.0)
+                        price = None if other.price is None else other.price - (self.runes.price(name, other_slot) or 0.0)
                         other = dataclasses.replace(other, raw=with_runes(other.raw, runes), runes=tuple(runes),
                                                     filler_runes=tuple(fillers), price=price)
                         result = build.equip(other_slot, other)
@@ -1549,7 +1579,7 @@ class Gear:
         ssf = self.ctx.ssf
         best = None  # (value, rune, bought, converted, price)
         for target, rune in ALDUR_RUNES.items():
-            rune_price = 0.0 if ssf else self.runes.price(rune)
+            rune_price = 0.0 if ssf else self.runes.price(rune, slot)
             if rune_price is None or clock.now() > deadline \
                     or rune in self.ctx.compiled.filters.forbidden_augments \
                     or ((limit := self.runes.limit(rune)) and used.get(limit[0], 0) >= limit[1]):
@@ -1604,19 +1634,19 @@ class Gear:
                 bought, converted, price = bought + utility, filled, filled_price
                 value = s - self.lam * filled_price
         plain = current - self.lam * rare_price(slot, chosen)
-        others = [n for n in self.runes.candidates(base, False) if self.runes.price(n) is not None
+        others = [n for n in self.runes.candidates(base, False) if self.runes.price(n, slot) is not None
                   and not ((limit := self.runes.limit(n)) and used.get(limit[0], 0) >= limit[1])
-                  and rare_price(slot, chosen) + self.runes.price(n) <= left + 1e-9]
+                  and rare_price(slot, chosen) + self.runes.price(n, slot) <= left + 1e-9]
         if others and clock.now() < deadline:
             socketed = self.deltas(slot, [rare_text(slot, base, level, chosen, runes=[n]) for n in others])
-            plain = max([plain] + [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n))
+            plain = max([plain] + [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n, slot))
                                    for (s, _), n in zip(socketed, others)])
         if value <= plain + EPSILON:
             return None
         moved = sum(1 for a, c in zip(bought, converted) if c is not a)
         note = (f"{rune}: buy the rare with these affixes ({rare_price(slot, bought):.3g} div, the rare price model; "
                 f"{moved} of them in an element the rune transforms), then socket {rune} first "
-                f"({0.0 if ssf else self.runes.price(rune):.3g} div, socket-bound): every such damage modifier becomes "
+                f"({0.0 if ssf else self.runes.price(rune, slot):.3g} div, socket-bound): every such damage modifier becomes "
                 f"its equivalent, tier for tier (deterministic; poe2db's 78-row table). Modifiers added after socketing "
                 f"are not transformed. The base's implicit is assumed untouched (UNVERIFIED, R52-5, R55-4). A Fractured modifier is not transformed (0.5.1 Hotfix 8): buy a copy with none among the lines it must change")
         implicit = aldur_implicit_row(base["name"], target)
@@ -1645,7 +1675,7 @@ class Gear:
                 or suffixes < limits["Suffix"] or SERLE in self.ctx.compiled.filters.forbidden_augments:
             return None
         ssf = self.ctx.ssf
-        rune_price = 0.0 if ssf else self.runes.price(SERLE)
+        rune_price = 0.0 if ssf else self.runes.price(SERLE, slot)
         used = self.runes_used(slot)
         limit = self.runes.limit(SERLE)
         names = self.runes.candidates(base, False)
@@ -1724,12 +1754,12 @@ class Gear:
                             serle_loop(share, orb_price + omen_price, chosen, market, prices)
                         aimed = (value, option, market + found[0], orb, share, found[1], row and market + row[0])
         plain = current - self.lam * rare_price(slot, chosen)
-        others = [n for n in names if n != SERLE and self.runes.price(n) is not None
+        others = [n for n in names if n != SERLE and self.runes.price(n, slot) is not None
                   and not ((lim := self.runes.limit(n)) and used.get(lim[0], 0) >= lim[1])
-                  and rare_price(slot, chosen) + self.runes.price(n) <= left + 1e-9]
+                  and rare_price(slot, chosen) + self.runes.price(n, slot) <= left + 1e-9]
         if others and clock.now() < deadline:
             socketed = self.deltas(slot, [rare_text(slot, base, level, chosen, runes=[n]) for n in others])
-            plain = max([plain] + [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n))
+            plain = max([plain] + [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n, slot))
                                    for (s, _), n in zip(socketed, others)])
         best_value = max([r[0] for r in (fill, aimed) if r is not None], default=None)
         if best_value is None or best_value <= plain + EPSILON:
@@ -1824,7 +1854,7 @@ class Gear:
         # needs no suffix left out. It takes a socket for good, so the pair needs two: a copy that dropped with the extra
         # socket when the base's usual count is one, priced as extra_socket_trial's "natural" route. Whether the Essence
         # treats Serle's slot as open is a reading of the affix rules (UNVERIFIED), said in the route.
-        serle_price = 0.0 if ssf else self.runes.price(SERLE)
+        serle_price = 0.0 if ssf else self.runes.price(SERLE, slot)
         usual = socket_count(base, False)
         serle_limit = self.runes.limit(SERLE)
         pair_sockets = max(usual, 2)
@@ -1927,7 +1957,7 @@ class Gear:
                 or ASTRID in self.ctx.compiled.filters.forbidden_augments:
             return None
         ssf = self.ctx.ssf
-        rune_price = 0.0 if ssf else self.runes.price(ASTRID)
+        rune_price = 0.0 if ssf else self.runes.price(ASTRID, slot)
         used = self.runes_used(slot)
         limit = self.runes.limit(ASTRID)
         names = self.runes.candidates(base, False)
@@ -1945,20 +1975,20 @@ class Gear:
         ranked = [r for _, _, r in sorted(((s, -n, r) for n, ((s, _), r) in enumerate(zip(screen, rows))),
                                           key=lambda x: x[:2], reverse=True)][:ASTRID_KEEP]
         plain = current - self.lam * rare_price(slot, chosen)
-        others = [n for n in names if n != ASTRID and self.runes.price(n) is not None
+        others = [n for n in names if n != ASTRID and self.runes.price(n, slot) is not None
                   and not ((lim := self.runes.limit(n)) and used.get(lim[0], 0) >= lim[1])
-                  and rare_price(slot, chosen) + self.runes.price(n) <= left + 1e-9]
+                  and rare_price(slot, chosen) + self.runes.price(n, slot) <= left + 1e-9]
         swap: list[str] = []  # (the rune that replaces Astrid's: the best ordinary one on the plain rare)
         # (POBA3F sweep; 1.0.0 line 1423: "The Astrid's Creativity Rune is now Socket-Bound", items10.RUNE_FLAGS_10) in
         # 1.0 it can't be replaced: it stays in the socket and no rune takes its place (0.5: replaced, AUDIT38 F2)
         bound = ASTRID in self.runes.socket_bound
         if others:  # (the plain rare with its best rune: the item to beat, 0.5 or 1.0)
             socketed = self.deltas(slot, [rare_text(slot, base, level, chosen, runes=[n]) for n in others])
-            values = [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n)) for (s, _), n in zip(socketed, others)]
+            values = [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n, slot)) for (s, _), n in zip(socketed, others)]
             at = max(range(len(others)), key=lambda n: (values[n], -n))
             swap = [] if bound else [others[at]]
             plain = max(plain, values[at])
-        swap_price = sum(self.runes.price(n) or 0.0 for n in swap) if not ssf else 0.0
+        swap_price = self.runes.total(swap, slot) if not ssf else 0.0  # (UI6: per copy, A67-104)
         build, objective = self.build, self.build.objective
         best = None  # (value, price, kept, first, second, worst outcome, scale, dps, the sequences' outcomes)
         for i, (name_a, first, cost_a) in enumerate(ranked):
@@ -2212,7 +2242,7 @@ class Gear:
         for rune in runes:
             tag = tags[rune]
             wide = [a for a in pools.pool(base["name"], (tag,)) if a.influence == tag]
-            rune_price = self.runes.price(rune)
+            rune_price = self.runes.price(rune, slot)
             if not wide or rune_price is None:
                 continue
             picked, value, priced = list(chosen), None, None
@@ -2250,12 +2280,12 @@ class Gear:
             return None
         value, rune, picked, price, steps, how = best
         # The plain rare with its best ordinary rune in that socket (the influence rune takes it for good)
-        others = [n for n in self.runes.candidates(base, False) if n not in tags and self.runes.price(n) is not None
+        others = [n for n in self.runes.candidates(base, False) if n not in tags and self.runes.price(n, slot) is not None
                   and not ((limit := self.runes.limit(n)) and used.get(limit[0], 0) >= limit[1])
-                  and rare_price(slot, chosen) + self.runes.price(n) <= left + 1e-9]
+                  and rare_price(slot, chosen) + self.runes.price(n, slot) <= left + 1e-9]
         if others and clock.now() < deadline:
             socketed = self.deltas(slot, [rare_text(slot, base, level, chosen, runes=[n]) for n in others])
-            plain = max([plain] + [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n))
+            plain = max([plain] + [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n, slot))
                                    for (s, _), n in zip(socketed, others)])
         if value <= plain + EPSILON:
             return None
@@ -2350,7 +2380,7 @@ class Gear:
         build = self.build
         given = option  # (returned as it came when there's no time or nothing to fill)
         if only_fillers(option):  # (SEARCHC1) filled again from scratch: the build may want a scoring rune there now
-            cost = sum(self.runes.price(n) or 0.0 for n, _ in option.filler_runes)
+            cost = self.runes.total([n for n, _ in option.filler_runes], slot, option.bound)  # (UI6: per copy, A67-104)
             option = dataclasses.replace(option, raw=with_runes(option.raw, list(option.bound)), runes=option.bound,
                                          filler_runes=(), price=None if option.price is None else option.price - cost)
         base = self.ctx.bases_by_name.get(option.base)
@@ -2361,7 +2391,7 @@ class Gear:
         raw = with_runes(option.raw, bound)
         left = self.left_for(slot) - (option.price or 0.0)
         names = [n for n in self.runes.candidates(base, option.unique, option.raw)
-                 if (self.runes.price(n) or 0.0) <= left]
+                 if (self.runes.price(n, slot) or 0.0) <= left]
         if not names:
             return given
         scored = build.item_deltas([{"slot": slot, "raw": with_runes(raw, bound + [n])} for n in names])
@@ -2397,17 +2427,17 @@ class Gear:
 
         top = [n for n in top if within_limit(n)]
         for _ in range(count - len(bound)):
-            spend = sum(self.runes.price(n) or 0.0 for n in chosen[len(bound):])
-            options = [n for n in top if spend + (self.runes.price(n) or 0.0) <= left + 1e-9 and within_limit(n)]
+            spend = self.runes.total(chosen[len(bound):], slot, chosen[:len(bound)])  # (UI6: per copy, A67-104)
+            options = [n for n in top if spend + (self.runes.price(n, slot, chosen) or 0.0) <= left + 1e-9 and within_limit(n)]
             if not options:
                 break
             scored = build.item_deltas([{"slot": slot, "raw": with_runes(raw, chosen + [n])} for n in options])
-            best_value, best = max(((s - self.lam * (self.runes.price(n) or 0.0), n)
+            best_value, best = max(((s - self.lam * (self.runes.price(n, slot, chosen) or 0.0), n)
                                     for (s, _), n in zip(scored, options)), key=lambda x: x[0])
             if best_value <= current + EPSILON:
                 break
             chosen.append(best)
-            current = best_value + self.lam * (self.runes.price(best) or 0.0)
+            current = best_value + self.lam * (self.runes.price(best, slot, chosen[:-1]) or 0.0)
         fillers: list[tuple[str, str]] = []
         if len(chosen) < count and fill_sockets_enabled():  # (SEARCHC1: never an empty socket; appends to `chosen`)
             fillers = self.fill_sockets(slot, base, raw, chosen, len(bound), count, current, left, names,
@@ -2415,7 +2445,7 @@ class Gear:
         if len(chosen) == len(bound):
             filled = option
         else:
-            price = option.price if option.price is None else                 option.price + sum(self.runes.price(n) or 0.0 for n in chosen[len(bound):])
+            price = option.price if option.price is None else                 option.price + self.runes.total(chosen[len(bound):], slot, chosen[:len(bound)])
             filled = dataclasses.replace(option, raw=with_runes(raw, chosen), runes=tuple(chosen), price=price,
                                          filler_runes=tuple(fillers))
         if not trial and not option.sockets and extra_sockets_enabled():
@@ -2469,8 +2499,8 @@ class Gear:
         lines = {n: rune_lines([n], base) for n in names}
         before = build.item_deltas([{"slot": slot, "raw": with_runes(raw, chosen)}])[0][1]
         while len(chosen) < count and clock.now() <= deadline:
-            spend = sum(self.runes.price(n) or 0.0 for n in chosen[bound:])
-            options = [n for n in names if within_limit(n) and spend + (self.runes.price(n) or 0.0) <= left + 1e-9]
+            spend = self.runes.total(chosen[bound:], slot, chosen[:bound])  # (UI6: per copy, A67-104)
+            options = [n for n in names if within_limit(n) and spend + (self.runes.price(n, slot, chosen) or 0.0) <= left + 1e-9]
             if not options:
                 break
             scored = build.item_deltas([{"slot": slot, "raw": with_runes(raw, chosen + [n])} for n in options])
@@ -2510,7 +2540,7 @@ class Gear:
                 or not base.get("socketLimit") or count != max(base["socketLimit"] - 2, 0) or count < 1):
             return filled
         build = self.build
-        rune_cost = sum(self.runes.price(n) or 0.0 for n in filled.runes[len(filled.bound):])
+        rune_cost = self.runes.total(filled.runes[len(filled.bound):], slot, filled.runes[:len(filled.bound)])
         item_price = filled.price - rune_cost  # (the item alone, its bound runes in it)
         vaal = (self.ctx.payload.get("cultivation_prices") or {}).get("vaal")
         natural = max(item_price * NATURAL_SOCKET_PREMIUM, item_price + NATURAL_SOCKET_FLAT)
@@ -2563,7 +2593,7 @@ class Gear:
         moved = tuple(n for n in option.runes[len(option.bound):] if n in caps and n not in option.bound)
         if not moved:
             return tuple(option.bound), 0.0, ""
-        cost = sum(self.runes.price(n) or 0.0 for n in moved)
+        cost = self.runes.total(moved, None, option.bound)  # (UI6: per copy, A67-104)
         cap = max(caps[n] for n in moved)
         return ((*option.bound, *moved), cost,
                 f". Socket {', '.join(moved)} and fill the Quality to {cap}% with Whetstones BEFORE the Vaal Orb "
@@ -2606,7 +2636,7 @@ class Gear:
             return target
         outcome = corrupt_enchant_share(base)
         share = outcome / len(pool)
-        rune_cost = sum(self.runes.price(n) or 0.0 for n in target.runes[len(target.bound):])
+        rune_cost = self.runes.total(target.runes[len(target.bound):], slot, target.runes[:len(target.bound)])
         item_price = target.price - rune_cost  # (the item alone, its bound runes in it)
         tries = (item_price + vaal) / share
         # (SEARCHC8; THE USER 28 Nov: trade prices) the trade job's reading (builder/report/enchant_prices.py: enchanted
@@ -2939,7 +2969,7 @@ class Gear:
         new = runes[:count - 1] + [anoints.SHARD] if dropped else runes + [anoints.SHARD]
         price = option.price
         if price is not None:
-            price += (self.runes.price(anoints.SHARD) or 0.0) - sum(self.runes.price(n) or 0.0 for n in dropped)
+            price += (self.runes.price(anoints.SHARD, slot) or 0.0) - sum(self.runes.price(n, slot) or 0.0 for n in dropped)
         return dataclasses.replace(option, raw=with_runes(option.raw, new), runes=tuple(new), price=price)
 
     def commit_anoints(self, slot: str, option: ItemOption, deadline: float) -> bool:

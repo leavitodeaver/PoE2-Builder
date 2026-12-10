@@ -3549,7 +3549,9 @@ def test_the_gear_round_fills_character_rune_slots_within_level_budget_limits_an
         gear.build, gear.lam, gear.settle = build, 0.0, lambda: None
         gear.ctx = types.SimpleNamespace(budget=1.0, level=90, compiled=types.SimpleNamespace(
             filters=types.SimpleNamespace(forbidden_augments={"Banned"})))
-        gear.runes = types.SimpleNamespace(price=prices.get, limit=lambda n: ("lim", 1) if n == "Limited" else None)
+        gear.runes = types.SimpleNamespace(price=lambda n, slot=None, before=(): prices.get(n),  # (UI6: before, total)
+                                           total=lambda names, slot=None, before=(): sum(prices.get(n) or 0.0 for n in names),
+                                           limit=lambda n: ("lim", 1) if n == "Limited" else None)
         return gear
 
     build = Build(active=True)

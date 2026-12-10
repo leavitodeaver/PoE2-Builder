@@ -393,7 +393,11 @@ class _Names:
 
 def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     issues: list[Issue] = []
-    mechanic_names = sorted({t for g in data.gems for t in g["tags"]} | {t for g in data.gems for t in g["skillTypes"]})
+    from builder.request import mechanics_catalog
+
+    # (UI6) the curated catalog's entry names (they win a case-folded tie: 'Melee' the entry over 'melee' the tag) and
+    # every raw tag / skillType (saved requests): mechanics_catalog.tags_for reads either
+    mechanic_names = sorted({t for g in data.gems for t in g["tags"]} | {t for g in data.gems for t in g["skillTypes"]})         + [e[1] for e in mechanics_catalog.ENTRIES]
     lookups = {
         "skills": _Names(data.active_skills),
         "supports": _Names(data.supports),
@@ -427,6 +431,20 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
     required = resolve_choices(request.require, "require")
     forbidden = resolve_choices(request.forbid, "forbid")
+    # (UI2) supports pinned to one skill (request.skill_supports): their names, for the end check below
+    pins: list[tuple[str, list[str]]] = []
+    for i, pin in enumerate(request.skill_supports):
+        skill = resolve("skills", pin.skill, f"skill_supports[{i}].skill")
+        supports = [r for n in pin.supports if (r := resolve("supports", n, f"skill_supports[{i}].supports"))]
+        if skill and supports:
+            pins.append((skill, supports))
+    # (UI5) supports banned from one skill (request.skill_banned_supports): the end check below
+    skill_bans: list[tuple[str, list[str]]] = []
+    for i, ban in enumerate(request.skill_banned_supports):
+        skill = resolve("skills", ban.skill, f"skill_banned_supports[{i}].skill")
+        supports = [r for n in ban.supports if (r := resolve("supports", n, f"skill_banned_supports[{i}].supports"))]
+        if skill and supports:
+            skill_bans.append((skill, supports))
 
     # Identity
     classes = data.classes
@@ -443,6 +461,14 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         allowed_ascendancies = list(classes[request.class_name])
     else:
         allowed_ascendancies = list(data.ascendancies)
+    # (UI3) banned ascendancies: out of what the request allows; none left is an error
+    for ascendancy in request.banned_ascendancies:
+        if ascendancy not in data.ascendancies:
+            issues.append(Issue("error", "banned_ascendancies", f"Unknown ascendancy '{ascendancy}'."))
+    if request.banned_ascendancies:
+        allowed_ascendancies = [a for a in allowed_ascendancies if a not in request.banned_ascendancies]
+        if not allowed_ascendancies:
+            issues.append(Issue("error", "banned_ascendancies", "Every ascendancy the request allows is banned: allow one."))
 
     # The classes the request allows, and which passives that rules out
     if request.class_name in classes:
@@ -481,7 +507,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     weapon_unique = resolve("uniques", request.weapon_unique, "weapon_unique") if request.weapon_unique else None
 
     # Layer 1: filters
-    mechanics = {m.lower() for m in forbidden["mechanics"]}
+    mechanics = set().union(*(mechanics_catalog.tags_for(m) for m in forbidden["mechanics"]))  # (UI6: an entry = its raw names)
     forbidden_gems = set(forbidden["skills"]) | set(forbidden["supports"])
     for gem in data.gems:
         if mechanics & {t.lower() for t in gem["tags"] + gem["skillTypes"]}:
@@ -528,7 +554,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
     if request.class_name:
         checks.append(lambda f: CheckResult("Class", request.class_name, f["className"], f["className"] == request.class_name))
-    if request.ascendancies or request.class_name:
+    if request.ascendancies or request.class_name or request.banned_ascendancies:
         checks.append(lambda f: CheckResult("Ascendancy", " or ".join(allowed_ascendancies), f["ascendClassName"],
                                             f["ascendClassName"] in allowed_ascendancies))
     if main:
@@ -556,10 +582,39 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     classes_present = lambda f: {i["type"] for i in f["items"]}
     presence_check("Required skills", required["skills"], gems_present, True)
     presence_check("Required supports", required["supports"], gems_present, True)
+    for skill, supports in pins:  # (UI2) each pinned support in its own skill's group, not just somewhere
+        def pin_check(f: dict, skill: str = skill, supports: list[str] = supports) -> CheckResult:
+            held: set[str] = set()
+            for group in f["skillGroups"]:
+                gems = [g for g in group["gems"] if g["enabled"]] if group["enabled"] else []
+                if any(not g["support"] and g["name"] == skill for g in gems):
+                    held |= {g["name"] for g in gems if g["support"]}
+            found = held & set(supports)
+            return CheckResult(f"Supports pinned to {skill}", "all of: " + listing(supports), listing(found),
+                               found == set(supports))
+        checks.append(pin_check)
+    for skill, supports in skill_bans:  # (UI5) none of them in this skill's group (another group may hold them)
+        def ban_check(f: dict, skill: str = skill, supports: list[str] = supports) -> CheckResult:
+            held: set[str] = set()
+            for group in f["skillGroups"]:
+                gems = [g for g in group["gems"] if g["enabled"]] if group["enabled"] else []
+                if any(not g["support"] and g["name"] == skill for g in gems):
+                    held |= {g["name"] for g in gems if g["support"]}
+            found = held & set(supports)
+            return CheckResult(f"Supports banned from {skill}", "none of: " + listing(supports), listing(found), not found)
+        checks.append(ban_check)
     presence_check("Banned skills and supports", sorted(set(forbidden["skills"]) | set(forbidden["supports"])), gems_present, False)
     presence_check("Required passives", required["passives"], passives_present, True)
     presence_check("Banned passives", forbidden["passives"], passives_present, False)
     presence_check("Required uniques", required["uniques"], uniques_present, True)
+    doubled = {n: required["uniques"].count(n) for n in dict.fromkeys(required["uniques"]) if required["uniques"].count(n) > 1}
+    if doubled:  # (UI5) a unique required twice is worn twice
+        def copies_check(f: dict, doubled: dict = doubled) -> CheckResult:
+            worn = [i["name"] for i in f["items"] if i["rarity"] == "UNIQUE"]
+            have = {n: worn.count(n) for n in doubled}
+            return CheckResult("Required copies", ", ".join(f"{n} x{k}" for n, k in doubled.items()),
+                               ", ".join(f"{n} x{k}" for n, k in have.items()), all(have[n] >= k for n, k in doubled.items()))
+        checks.append(copies_check)
     presence_check("Banned uniques", forbidden["uniques"], uniques_present, False)
     presence_check("Required augments", required["augments"], augments_present, True)
     presence_check("Banned augments", forbidden["augments"], augments_present, False)
@@ -576,12 +631,14 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
         def mechanics_check(f: dict) -> CheckResult:
             used = [g["name"] for g in enabled_gems(f)]
-            found = {m for m in required["mechanics"] if any(m.lower() in carriers.get(n, ()) for n in used)}
+            found = {m for m in required["mechanics"]
+                     if any(mechanics_catalog.carries(carriers.get(n, set()), m) for n in used)}
             if minion_main:  # (SEARCHD12; THE USER 9 Dec ~12:00) no main named: minions = the main's damage is minions'
                 found = {m for m in found if m.lower() != MINION_MECHANIC or minion_damage_main(f, carriers)}
             if kinds:
                 head = main_skill(f)
-                found = {m for m in found if m.lower() not in kinds or (head and m.lower() in carriers.get(head, ()))}
+                found = {m for m in found if m.lower() not in kinds
+                         or (head and mechanics_catalog.carries(carriers.get(head, set()), m))}
             wanted = "all of: " + listing(required["mechanics"]) + (" (minion: the main skill's damage from its minions)"
                                                                      if minion_main else "")
             if kinds:
@@ -692,6 +749,10 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                             "item pricing arrives in Phase 3"))
 
     owned = owned_items(request, data, issues, filters, weapon_unique)
+    # (UI3) requests no build can meet: builder/request/legal.py's rule table (errors stop Optimize; warnings show)
+    from builder.request import legal
+
+    issues.extend(legal.issues(request, data, required, forbidden, filters.ascendancies, owned))
     if owned:
         def owned_check(f: dict) -> CheckResult:
             missing = [o.name for o in owned if (lambda i: not i or i["name"] != o.name)(slot_item(f, o.slot))]
