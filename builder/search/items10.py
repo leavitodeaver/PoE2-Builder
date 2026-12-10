@@ -167,6 +167,49 @@ AFFIX_LOCAL_CRIT_10 = {1503: ("LocalCriticalStrikeChance", "weapon", (57, 66), 5
 # the amulet-only top row stays off gloves, as off helmets). 1505's other half (Critical Damage Bonus off gloves) is
 # AFFIX_REMOVED_10. line -> (id prefix, the tag whose weight is copied, the new tag)
 AFFIX_NEW_TAG_10 = {1506: ("CriticalStrikeChance", "helmet", "gloves")}
+# (POBA3F, the manager's 10 Dec 11:38 brief; in no R10 queue) 1.0.0 lines 1524-1527, the jewel pool: families that "can
+# no longer roll" on jewels, by mod GROUP (the family, so a new tier id in the 1.0 export is caught too), their weight set
+# to 0 only on the jewel tags named (an item row of the same group keeps its weight). line -> (groups, tags, pools)
+#  1524 "Chance to inflict Bleeding on Hit Modifiers can no longer roll on Jewels, Radius Jewels, Mace Corruption Outcomes
+#       and Desecration Outcomes": BaseChanceToBleed on plain and radius jewels; LocalChanceToBleed on maces (the
+#       Corruption pool's Vaal Orb enchant, rares.corruption_enchants). Desecration: no offered Desecrated row grants
+#       "chance to inflict Bleeding on Hit" (checked: ctx.data.mods["Desecrated"] by text, the only two are the Heart of the
+#       Well's and Grip of Kulemak's unique-only rows, which desecrated.py never offers); "increased chance to inflict
+#       Bleeding" rows (AbyssModJewelPrefixBleedChanceAndMagnitude, the gloves' Ulaman suffix) scale a chance and aren't
+#       named: kept (UNVERIFIED that they stay).
+#  1525 "Chance to Blind on Hit, Daze on Hit, and inflict Incision on Hit Modifiers can no longer roll on Jewels"
+#  1526 "You can no longer roll Attack Speed with specific Weapon types on Jewels, instead you can only roll increased
+#       Attack Speed that applies to all Weapon types" (IncreasedAttackSpeed stays)
+#  1527 "Critical Hit Chance Modifiers can no longer roll on Jewels": the player's crit chance rows (all, for Attacks, for
+#       Spells, with a weapon). Minions' crit chance (MinionCriticalStrikeChanceIncrease) is the minions' modifier, not
+#       named: kept (UNVERIFIED).
+# 1525-1527 say "Jewels" where 1524 says "Jewels, Radius Jewels": the Time-Lost (radius) rows of 1525-1527 are kept
+# (UNVERIFIED either way; never dropped on an unverified reading, CLAUDE.md). Unarmed Attack Speed and the Axe / Dagger /
+# Sword / Flail rows already spawn on no jewel in PoB's data (weight 0). Imported items keep their lines (legacy items
+# exist; legality reads a 0.5-made jewel with one as ILLEGAL, the same caveat as the Contempt rows above). A BRIDGE: the
+# 11 Dec 1.0 export should carry these weights already (r10/recheck/POBA3F.md); setting 0 again is then a no-op.
+JEWEL_TAGS_10 = frozenset({"strjewel", "dexjewel", "intjewel"})
+RADIUS_JEWEL_TAGS_10 = frozenset({"str_radius_jewel", "dex_radius_jewel", "int_radius_jewel"})
+POOL_GROUPS_REMOVED_10 = {
+    1527: (frozenset({"CriticalStrikeChance", "AttackCriticalStrikeChance", "SpellCriticalStrikeChance",
+                      "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10),
+}
+
+
+def pool_groups_10(mods: list[dict]) -> list[dict]:
+    """The rows with POOL_GROUPS_REMOVED_10's weights zeroed on the named tags (1.0 only; 0.5: as they are)."""
+    if not rules10.on():
+        return mods
+    out = []
+    for mod in mods:
+        tags = frozenset().union(*(t for groups, t in POOL_GROUPS_REMOVED_10.values() if mod.get("group") in groups))
+        if tags and tags & set(mod.get("weightKey") or ()):
+            keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
+            mod = {**mod, "weightVal": [0 if k in tags else v for k, v in zip(keys, vals)]}
+        out.append(mod)
+    return out
+
+
 # Line 1532 ("a new set of Prefix Modifiers that can roll on Belts that grant your Flasks +0.56-0.62 Flask Charges per
 # second at the highest Tier"): not built: the notes give no tiers, levels or weights (WAITS-1.0-DATA, 11 Dec: the 1.0
 # Mods table's belt Flask-charge prefix rows). Until then belts lack it: an UNDERCOUNT for builds that use flasks / charms
@@ -257,7 +300,8 @@ def mods_10(mods: list[dict]) -> list[dict]:
         return mods
     if any(m.get("id") == TWO_HAND_05[0] for m in mods):
         _TWO_HAND_CUT = two_hand_rows_are_05(mods)  # (the Aldur conversion's scale_added_10 reads the same verdict)
-    return [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(mods) for row in caster_level_10(mod)]
+    return [_added_10(row) if _TWO_HAND_CUT else row for mod in affixes_10(pool_groups_10(mods))
+            for row in caster_level_10(mod)]
 
 
 # The Shield split (1.0.0 line 1431): "Shields have been split into three different item classes: Tower Shields, Crest

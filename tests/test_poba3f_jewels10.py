@@ -1,0 +1,39 @@
+"""POBA3F (the manager's 10 Dec 11:38 brief; 1.0.0 lines 1524-1527, in no R10 queue): the families 1.0 takes off the
+jewel affix pool (items10.POOL_GROUPS_REMOVED_10), by mod group, on the jewel tags only; 0.5 unchanged."""
+import pytest
+
+from builder.search import items10
+
+
+@pytest.fixture(scope="module")
+def pools():
+    from builder.data import GameData
+
+    return {k: list(v) for k, v in GameData().mods.items()}
+
+
+def _weights(rows, mod_id):
+    mod = next(m for m in rows if m["id"] == mod_id)
+    return dict(zip(mod.get("weightKey") or (), mod.get("weightVal") or ()))
+
+
+def _spawning(rows, tags):
+    return {m["id"] for m in rows if any(k in tags and v > 0 for k, v in zip(m.get("weightKey") or (), m.get("weightVal") or ()))}
+
+
+def test_crit_chance_off_jewels(pools, monkeypatch):
+    """1527: "Critical Hit Chance Modifiers can no longer roll on Jewels"."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    jewel = items10.mods_10(pools["Jewel"])
+    gone = {"JewelCriticalChance", "JewelAttackCriticalChance", "JewelSpellCriticalChance"}
+    assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
+    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)  # (0.5's data: they rolled)
+    # kept (UNVERIFIED readings): the Time-Lost rows and the minions' crit chance
+    assert {"JewelRadiusCriticalChance", "JewelRadiusSpellCriticalChance", "JewelMinionCriticalChance"} <= \
+        _spawning(jewel, items10.JEWEL_TAGS_10 | items10.RADIUS_JEWEL_TAGS_10)
+    # an item row of the same group keeps its weight
+    item = items10.mods_10(pools["Item"])
+    assert _weights(item, "CriticalStrikeChance3")["helmet"] > 0
+    # 0.5: as it is
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert gone <= _spawning(items10.mods_10(pools["Jewel"]), items10.JEWEL_TAGS_10)
