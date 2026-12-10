@@ -5992,6 +5992,34 @@ def relevel_all(search: "Search", where: str) -> bool:
     return raised
 
 
+def tree_pass_round(search: "Search", seconds: float, trace: list) -> bool:
+    """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
+    gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
+    POE2_SEARCH_TREE_RECLAIM_LOW, the low-earning branches freed and regrown; Tree.reclaim keeps only a gain with no
+    floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row."""
+    from builder.pob.pool import Cancelled
+
+    build, tree = search.build, search.tree
+    start, started, points = build.score, clock.now(), tree.points_left()
+    deadline, passes, rows = started + seconds, 0, len(tree.__dict__.get("reclaim_rows", []))
+    try:
+        search.weigh_uptimes()
+        for _ in range(FINALIZE_TREE_PASSES):
+            if deadline - clock.now() <= 1.0:
+                break
+            passes += 1
+            if not search.step("tree pass", tree.grow, deadline):
+                break
+            search.weigh_uptimes()
+    except Cancelled:  # (no hard stop here: run() cleared Build.stop_at; Tree.grow watches its own deadline)
+        pass
+    kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
+    trace.append([f"tree pass ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
+                  f"left {points} -> {tree.points_left()}; reclaims kept: "
+                  + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + ")", round(build.score, 4)])
+    return build.score > start + EPSILON
+
+
 def polish_finished(search: "Search", seconds: float, trace: list) -> bool:
     """(SEARCHB10's hook, landed by SEARCH42 from branch searchb10-hooked 096af924; POE2_SEARCH_POLISH, OFF by default)
     The finished build's anoint / rune polish over every equipped slot (Gear.polish): the full gear round's per-slot
@@ -6028,8 +6056,29 @@ class TimedTrace(list):
                         getattr(self.build, "evals", 0) - self.evals])
 
 
+# (SEARCHT1; the manager's grant 9 Dec 17:59) finalize's tree pass: Tree.grow on the finished build, up to
+# FINALIZE_TREE_PASSES times while it gains. It spends unspent passive points always (COV80's bt8 was delivered with ~40
+# unspent: 84 passives at level 90) and, with POE2_SEARCH_TREE_RECLAIM on, frees and regrows the branches that no longer
+# earn their points (Tree.reclaim; on all 10 of COV80's delivered 1.0 builds: median x2.05, no floor lost, POE2T17510 /
+# 17513-17521). Its time is FINALIZE_TREE_SHARE of the run, at most FINALIZE_TREE_MAX: a time budget (LOW), the
+# manager's numbers; run.py's plan reserves it (finalize runs on ONE worker: FINAL_REGROW's lesson) and passes it as
+# finalize_task's `tree_pass`. POE2_SEARCH_FINALIZE_TREE=0 turns it off (no time reserved)
+FINALIZE_TREE_SHARE = 0.2
+FINALIZE_TREE_MAX = 150.0
+FINALIZE_TREE_MIN = 15.0  # (Tree.RECLAIM_MIN_SECONDS: under it a reclaim trial isn't started)
+FINALIZE_TREE_PASSES = 3
+
+
+def finalize_tree_seconds(run_seconds: float, on: bool | None = None) -> float:
+    """(SEARCHT1) The seconds finalize's tree pass gets on a run of `run_seconds`: 0 when POE2_SEARCH_FINALIZE_TREE is
+    "0" or the share is under FINALIZE_TREE_MIN (a short run)."""
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TREE", "1") != "0" if on is None else on
+    share = min(FINALIZE_TREE_MAX, FINALIZE_TREE_SHARE * max(0.0, run_seconds))
+    return share if on and share >= FINALIZE_TREE_MIN else 0.0
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
-                  regrow: float = 0.0, complement: float = 0.0) -> dict:
+                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -6126,6 +6175,8 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
             trace.append(["final regrow", round(build.score, 4)])
         except Cancelled:
             pass
+    if tree_pass > 0:  # (SEARCHT1: finalize's tree pass, FINALIZE_TREE_SHARE; after the regrows, on the finished gear)
+        tree_pass_round(search, tree_pass, trace)
     polish_finished(search, seconds, trace)  # (SEARCHB10's hook: POE2_SEARCH_POLISH, OFF by default)
     try:  # (SEARCH65 / GEM74: the finished build's gems at the highest payable level, RELEVEL_FINISH, before the fill)
         if RELEVEL_FINISH or gems_module.RELEVEL_ALL:  # (both off: nothing runs, nothing weighed)

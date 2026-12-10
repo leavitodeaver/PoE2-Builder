@@ -116,6 +116,24 @@ def finalize_tail_seconds(seconds: float, on: bool | None = None) -> float:
     on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "1") != "0" if on is None else on
     return min(FINALIZE_TAIL_MAX, FINALIZE_TAIL_SHARE * max(0.0, seconds)) if on else 0.0
 
+# (SEARCH71; the manager 9 Dec 19:53: SEARCHT1's finalize tree pass, wired) finalize's tree pass (inner.tree_pass_round:
+# Tree.grow on the finished build, up to 3 times while it gains; inner.finalize_tree_seconds: 20% of the run, at most 150 s;
+# POE2_SEARCH_FINALIZE_TREE=0 off) gets its own reserve in the plan, and the steps after it (relevel, the support fill,
+# presses, finish passes, export, reapply) run on a bigger tree: FINALIZE_TREE_LATER more seconds for them (the manager's
+# 30-60 s; a time budget, LOW, not measured yet: the 2b75b gate pair's TimedTrace reads it). THE USER's time rule: both
+# come out of the search's time, so a run still ends near the seconds asked
+FINALIZE_TREE_LATER = 45.0
+
+
+def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
+    """(SEARCH71) (the tree pass's seconds, the later steps' extra seconds) for a run of `seconds`: (0, 0) with the pass
+    off or too short (inner.finalize_tree_seconds)."""
+    from builder.search.inner import finalize_tree_seconds
+
+    tree = finalize_tree_seconds(seconds)
+    return tree, (min(FINALIZE_TREE_LATER, tree) if tree > 0 else 0.0)
+
+
 def late_steps_seconds(polish: float, on: bool | None = None) -> float:
     """(SEARCH70; the manager's ruling 9 Dec 09:54: THE USER's time rule holds, so the reserve includes the new finalize
     steps) The most finalize's two late steps can take past FINALIZE_TAIL_SHARE's measured tail, on a finalize of
@@ -724,10 +742,14 @@ class Run:
         finalize += self.regrow_seconds  # (finalize's polish, then the final tree regrow: finalize_task's `regrow`)
         self.complement_seconds = complement_finish_seconds(self.seconds)  # (SYNERGY6: finalize_task's `complement`)
         finalize += self.complement_seconds
+        # (SEARCH71: SEARCHT1's finalize tree pass, its own share, and the later steps' growth on its bigger tree, which
+        # joins the untimed tail below: the polish's window leaves it out)
+        self.tree_pass_seconds, tree_later = finalize_tree_reserve(self.seconds)
+        finalize += self.tree_pass_seconds
         # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
         # own window leaves it out (finalize_wrap_up's `base`)
         self.tail_seconds = finalize_tail_seconds(self.seconds) + late_steps_seconds(
-            min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))
+            min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0))) + tree_later
         finalize += self.tail_seconds
         search = max(self.remaining() - finalize, 10.0)
         waves = math.ceil(count / self.workers)
@@ -864,12 +886,17 @@ class Run:
             floor = self.floor_task() if attempt_floor(self) else None
             finalize_started = clock.now()
             for attempt in range(2):  # a worker the watchdog replaced gets one retry
-                base = finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)  # (the polish's own share: plan; SEARCH69: not the tail's)
+                tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
+                base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
+                        - tree_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
                               min(self.complement_seconds, max(0.0, self.remaining() - base - regrow)))
-                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement) - FINALIZE_WRAP)
+                tree_pass = (0.0 if quick else  # (SEARCH71 / SEARCHT1: after the complement's, from what is left)
+                             min(tree_planned, max(0.0, self.remaining() - base - regrow - complement)))
+                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass)
+                                               - FINALIZE_WRAP)
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
                 # first attempt only: a retry finalizes the best alone, as before)
                 spare = max(0, self.workers - 1 - (1 if floor else 0))
@@ -879,7 +906,8 @@ class Run:
                 for chosen in finalists:
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
-                        "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {})})
+                        "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
+                        **({"tree_pass": tree_pass} if tree_pass > 0 else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
                     final_tasks.append(final_task)
@@ -894,7 +922,7 @@ class Run:
                 if len(finals) > 1:
                     best = self.note_final_lines(finalists, finals, max(0, chosen_index))
                 if self.cpu_clock:
-                    self.handed_out += polish + regrow + complement
+                    self.handed_out += polish + regrow + complement + tree_pass
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {error_text(final, 200)}")

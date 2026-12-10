@@ -212,6 +212,7 @@ def test_the_joint_move_is_off_by_default_and_takes_finalize_regrow_time_when_on
     joint_regrow_on follows Tree.joint_enabled (POE2_SEARCH_JOINT_REGROW) and is False while the tree has no joint move;
     switched on, the plan gives finalize the final regrow's time for it, and twice that with the final regrow on too."""
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")  # (SEARCH69: the old plan, without the tail)
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "0")  # (SEARCH71: nor SEARCHT1's finalize tree pass)
     from builder.search import run as run_module
     from builder.search.tree import Tree
 

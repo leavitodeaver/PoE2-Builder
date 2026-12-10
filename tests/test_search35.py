@@ -236,6 +236,7 @@ def test_finalize_gets_its_own_time_for_the_final_tree_regrow(monkeypatch):
     with POE2_SEARCH_FINAL_REGROW=1 (off by default: measured lower on 2b75b, POE2T5552 / 5553) the plan gives finalize FINAL_REGROW_SHARE of the run on top of its polish, at most FINAL_REGROW_MAX, taken from the
     search; none under FINAL_REGROW_MIN (a short run) or with POE2_SEARCH_FINAL_REGROW=0."""
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")  # (SEARCH69: the old plan, without the tail)
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "0")  # (SEARCH71: nor SEARCHT1's finalize tree pass)
     from builder.search import run as run_module
 
     def plan(seconds, on=True):
