@@ -174,7 +174,8 @@ def test_command_round_keeps_the_best_rate_ties_to_fewer_presses():
             build.score = math.log1p(value_of(0.2 if rate is None else rate)) - 100.0  # (a negative score, as penalties make)
             return build.score
 
-        fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state), build=build, _rescore=rescore)
+        fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state), build=build, _rescore=rescore,
+                               _guarded_rest=lambda label="", passes=None: (rescore(), 0.0))
         Search.command_round(fake, float("inf"))
         assert state["chosen_key"] == ("k",) and ("k",) in state["memo"]
         assert Search.command_round(fake, float("inf")) is False  # (chosen for this key already)
@@ -188,11 +189,13 @@ def test_command_round_keeps_the_best_rate_ties_to_fewer_presses():
     assert run(lambda r: 100.0 + 2 * r)["rates"]["Skeletal Brute"] == 0.0  # (+0.4%: a tie, fewer presses)
 
 
-def test_command_round_settles_archon_builds_to_rest_before_each_try():
-    """(the manager 23:25) with Archon of Undeath on (its note among the assumptions), each try is read through
-    Search._guarded_rest (settled to rest); without it, one settle (_rescore)."""
+def test_command_round_settles_archon_builds_to_rest_before_each_try(monkeypatch):
+    """(the manager 23:25) each try is read through Search._guarded_rest (settled to rest); with Archon of Undeath on
+    (its note among the assumptions) each try also starts from the reference (rate 0, rested). (MECHD32) every build's
+    tries are rested now (the conditions follow a try a settle behind); POE2_SEARCH_COMMAND_REST=0: one settle."""
     from types import SimpleNamespace
 
+    from builder.search import inner
     from builder.search.inner import Search
 
     def run(notes) -> tuple[int, int]:
@@ -220,8 +223,11 @@ def test_command_round_settles_archon_builds_to_rest_before_each_try():
         Search.command_round(fake, float("inf"))
         return calls["rest"], calls["one"]
 
-    rested, single = run([{"label": "Archon of Undeath: 25% more Minion Damage at its share of the fight*"}])
-    assert rested >= 4 and single == 0
+    archon, single = run([{"label": "Archon of Undeath: 25% more Minion Damage at its share of the fight*"}])
+    assert archon >= 8 and single == 0  # (each pressed try and the kept rate: a reference rest first)
+    rested, single = run([])
+    assert 4 <= rested < archon and single == 0  # (MECHD32: rested, no reference)
+    monkeypatch.setattr(inner, "COMMAND_REST", False)
     rested, single = run([])
     assert rested == 0 and single >= 4
 
@@ -246,7 +252,8 @@ def test_a_command_the_time_limit_cut_stays_at_cooldown_is_said_and_goes_first_n
         build.score = 1.0
         return 1.0
 
-    fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state, active=[]), build=build, _rescore=rescore)
+    fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state, active=[]), build=build, _rescore=rescore,
+                           _guarded_rest=lambda label="", passes=None: (rescore(), 0.0))
     Search.command_round(fake, -1.0)  # (the deadline already past: nothing tried)
     assert state["untried"] == ["Skeletal Brute", "Skeletal Reaver"] and state["rates"] == {}
     assert state["chosen_key"] is None
@@ -254,3 +261,24 @@ def test_a_command_the_time_limit_cut_stays_at_cooldown_is_said_and_goes_first_n
     Search.command_round(fake, float("inf"))
     assert order[0] == "Skeletal Reaver" and state["chosen_key"] == ("k",) and state["untried"] == []
     assert inner.COMMAND_ROUND
+
+
+def test_a_set_rate_reaches_pobs_skill_list_before_any_trial_is_stored():
+    """(MECHD32) the chosen / tried rate's COMMAND_PRESS override goes on the minion skill whether or not the kind holds
+    trials yet: during the first round (no trials stored) PoB's own skill list, which the conditions read (Shattering
+    Roar's Intimidate), stayed at the cooldown rate while the models read the try's (POE2T16893: the 'two resting
+    points' put on Archon of Undeath); no row until trials exist; None (at its cooldown): no override."""
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    brute = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 1, "persistent": True})
+    state = {"rates": {"Skeletal Brute": 0.05}, "most": {"Skeletal Brute": 0.125}, "trials": {}}
+    mods, notes = Assumptions.command_choice_rows(SimpleNamespace(commands=state), [brute])
+    assert [(m["name"], m["value"], m["skill"]) for m in mods] == [(models.COMMAND_PRESS, 0.05, "Skeletal Brute Minion")]
+    assert notes == []
+    state["rates"]["Skeletal Brute"] = None
+    assert Assumptions.command_choice_rows(SimpleNamespace(commands=state), [brute]) == ([], [])
+    state.update(rates={"Skeletal Brute": 0.0}, trials={"Skeletal Brute": {0.0: 23.85, 0.125: 25.06}})
+    mods, notes = Assumptions.command_choice_rows(SimpleNamespace(commands=state), [brute])
+    assert mods[0]["value"] == 0.0 and notes[0]["confidence"] == "MEDIUM" and "0.0% apart" in notes[0]["basis"]

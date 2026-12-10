@@ -249,7 +249,7 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
 COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
-# (MECHD31, the manager 23:25) with a reader feeding back on the Commands (Archon of Undeath), each press-rate try settled
+# (MECHD31, the manager 23:25; MECHD32: every build, the conditions follow a try a settle behind) each press-rate try settled
 # to rest first (Search._guarded_rest), at most this many settles; 0 = one settle (the reading before)
 COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
 COMMAND_REST_PASSES = 6
@@ -2217,11 +2217,13 @@ class Search:
                     state["rates"][kind] = 0.0
                     self._guarded_rest(f"command {kind} reference", passes=COMMAND_REST_PASSES)
                 state["rates"][kind] = None if share >= 1.0 else most * share
-                if feedback and COMMAND_REST:
-                    # (MECHD31, the manager 23:25) Archon of Undeath's Command Cooldown Recovery feeds back on the
-                    # Command rate a settle behind: one settle read about 1% apart at one rate (POE2T16884), as large as
-                    # the gains compared; settled to rest first (_guarded_rest: two settles within UPKEEP_REST, 0.1%, 5x
-                    # under the 0.5% tie; a two-state cycle read on its lower state; at most COMMAND_REST_PASSES)
+                if COMMAND_REST:
+                    # (MECHD31, the manager 23:25) settled to rest first (_guarded_rest: two settles within UPKEEP_REST,
+                    # 0.1%, 5x under the 0.5% tie; a two-state cycle read on its lower state; at most
+                    # COMMAND_REST_PASSES). (MECHD32) on EVERY build: since the rate's override reaches PoB's skill
+                    # list in the first round too (Assumptions.command_choice_rows), the conditions' readers
+                    # (Intimidate) follow a try a settle behind, so one settle read a transient (POE2T16896: 24.5 then
+                    # 25.1 at rest); Archon of Undeath's own feedback (MECHD31's case) is rested by the same loop
                     score, dps = self._guarded_rest(f"command {kind} x{share:g}", passes=COMMAND_REST_PASSES)
                 else:
                     score = self._rescore()
@@ -2242,8 +2244,8 @@ class Search:
             state.setdefault("trials", {})[kind] = {most * x: v[1] for x, v in scored.items()}
             state.setdefault("scores", {})[kind] = {most * x: v[0] for x, v in scored.items()}
             state.setdefault("trial_most", {})[kind] = most  # (the rows' "at cooldown": the most when tried)
-            if feedback and COMMAND_REST:
-                if best > 0:  # (from the same reference as its try)
+            if COMMAND_REST:
+                if feedback and best > 0:  # (from the same reference as its try)
                     keep = state["rates"][kind]
                     state["rates"][kind] = 0.0
                     self._guarded_rest(f"command {kind} reference", passes=COMMAND_REST_PASSES)
