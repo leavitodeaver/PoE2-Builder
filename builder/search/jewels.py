@@ -1366,7 +1366,7 @@ class Jewels:
             return False
         # Taking out a jewel the tree holds nodes through drops those nodes (PoB prunes them): the
         # what-if still counted them, and only a reload brings them back
-        snap = build.snapshot() if self.holds(socket) else None
+        snap = build.snapshot() if self.reload_to_put_back(socket, current) else None
         before = build.score
         build.equip(slot, best)
         self.gear.settle()
@@ -1496,6 +1496,23 @@ class Jewels:
     def holds(self, socket: int) -> bool:
         """Whether the tree holds nodes only through this socket's jewel."""
         return any(j["socket"] == socket and j["unconnected"] for j in self.build.call("radiusJewels")["jewels"])
+
+    def reload_to_put_back(self, socket: int, current: ItemOption | None) -> bool:
+        """Whether taking `current` out of this socket must be undone by a reload (build.restore), not by equipping it
+        again. (SEARCHT2, POBA3B's jewel-socket item; probe POE2T17574) PoB prunes every node with no path to a start
+        whenever a jewel socket changes (ItemSlotControl:SetSelItemId -> PassiveSpec:BuildClusterJewelGraphs ->
+        BuildAllDependsAndPaths), and equipping the jewel again re-allocates nothing: on 2b75b a rare in Split
+        Personality's socket left 0 of 114 nodes and the socket itself unallocated, Split Personality equipped back still
+        0. holds() reads radiusJewels, which lists radius jewels only, so a class-start jewel was never "held". Now any
+        jewel that lets the tree take nodes without a connection counts, whether or not a node hangs on it now (a reload
+        costs only time): radius.unlocks, i.e. the game's local_jewel_can_allocate_passives_from_*_start (Split
+        Personality), local_unique_jewel_nearby_disconnected_passives_can_be_allocated and
+        local_unique_jewel_disconnected_passives_can_be_allocated_around_keystone_hash (checked: Stats.json by meaning,
+        PoB ModParser 2786-2787 / 5596-5603 and its unique jewels; the ascendancy versions of these are passives, not
+        jewels)."""
+        if self.holds(socket):
+            return True
+        return current is not None and unlocks(self.traits([current])[0])
 
     def jewel_round(self, deadline: float, full: bool = True) -> bool:
         if not ROUND_LOG:
