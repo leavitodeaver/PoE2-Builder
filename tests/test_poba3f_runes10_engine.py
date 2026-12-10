@@ -1,5 +1,6 @@
 """POBA3F (1.0.0 lines 1399-1429): 1.0's augment text reaches PoB's own rune table (BRIDGE_R10.setRuneOverrides, from
 items10.RUNE_TEXT_10 through PobEngine.sync_rules), so a socketed rune's parsed lines are 1.0's; 0.5 puts PoB's back."""
+from tests.test_covp1_engine import engine  # noqa: F401 (the module fixture)
 
 
 def _ask(engine, code):
@@ -20,7 +21,7 @@ HOGHUNT = """
     return data.itemMods.Runes["Legacy of Hoghunt"]["two hand mace"][1] .. "|" .. table.concat(lines, ";")"""
 
 
-def test_hoghunt_reads_3_percent_in_pob_under_1_0(engine, monkeypatch):
+def test_hoghunt_reads_3_percent_in_pob_under_1_0(engine, monkeypatch):  # noqa: F811
     monkeypatch.delenv("POE2_RULES", raising=False)
     engine.sync_rules()
     answer = _ask(engine, HOGHUNT)
@@ -35,7 +36,7 @@ def test_hoghunt_reads_3_percent_in_pob_under_1_0(engine, monkeypatch):
         engine.sync_rules()
 
 
-def test_every_rune_text_10_entry_is_in_pobs_table(engine, monkeypatch):
+def test_every_rune_text_10_entry_is_in_pobs_table(engine, monkeypatch):  # noqa: F811
     """Every RUNE_TEXT_10 slot's 1.0 lines (and Bonded lines) are what PoB's data.itemMods.Runes holds under 1.0; the
     print lists which of them PoB's parser reads (a line it can't read is the tool's models' to read, or a labelled gap)."""
     from builder.search import items10
