@@ -259,3 +259,29 @@ def test_press_model_reports_a_side_volcano_s_presses_at_either_set():
     _, notes = models.press_model([dict(main), volcano], 1, {2})
     note = next(n for n in notes if n["label"].startswith("Volcano"))
     assert note["presses"] > 0 and note["timer"] is False
+
+
+# --- Stampede's hits a use for the hit readers (the manager 10 Dec 00:56, after A65-212) ---
+
+STAMPEDE_SETS = [{"label": "Slam", "AreaOfEffectRadius": 32, "Speed": 1.0},
+                 {"label": "Footsteps", "AreaOfEffectRadius": 12, "Speed": 1.0},
+                 {"label": "Explosion", "AreaOfEffectRadius": 12, "AreaOfEffectRadiusSecondary": 32, "Speed": 1.0}]
+STAMPEDE_DPS = {"Slam": 1000.0, "Footsteps": 300.0, "Explosion": 100.0}
+
+
+def test_stampede_tags_its_hits_a_use():
+    counts, _ = models.stampede_counts(STAMPEDE_SETS)
+    mods, _ = models.stampede_model("Slam", STAMPEDE_SETS, STAMPEDE_DPS)
+    assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(sum(counts.values()))
+    assert sum(counts.values()) == pytest.approx(1 + 2 * 1.2 / models.STAMPEDE_STEP)
+    # a tagged mod is hits a use, not a time cut; it reaches build.main_hits_per_use
+    assert models.hit_cut_of(mods, None, "Stampede") is None
+    assert models.hits_per_use_of(mods, None, "Stampede") == pytest.approx(sum(counts.values()))
+
+
+def test_stampede_run_up_play_tags_the_play_it_chooses():
+    mods, _ = models.stampede_model("Slam", STAMPEDE_SETS, STAMPEDE_DPS, 1.0, free_runup=False)
+    more = next((m for m in mods if m["name"] == "DPS"), None)
+    counts, _ = models.stampede_counts(STAMPEDE_SETS)
+    if more is not None:  # (the run-up taken: its hits; the Slam alone: PoB's one, no DPS mod or tagged 1)
+        assert more[models.HIT_CUT_PER_USE] in (pytest.approx(sum(counts.values())), 1.0)

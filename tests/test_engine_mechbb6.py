@@ -55,3 +55,14 @@ def test_a_banned_lodged_cycle_leaves_pobs_rate(engine):
     assert models.FORGE_LODGED_ENTRY not in tags
     assert notes and "banned" in notes[0]["label"]
     assert not any("waits lodged" in str(n.get("basis")) for n in search.assumptions.active)
+
+
+def test_a_stampede_main_reads_its_hits_a_use(engine):
+    search = _settled(engine, "Stampede")
+    note = next((n for n in search.assumptions.active if "one use performs its Slam" in str(n.get("label"))), None)
+    print("PROBE stampede", note and note.get("value"), getattr(search.build, "main_hits_per_use", None),
+          getattr(search.build, "main_hit_cut", None))
+    mods = [m for m in search.assumptions.mods if m.get("skill") == "Stampede" and m.get("name") == "DPS"
+            and models.HIT_CUT_PER_USE in m]
+    if mods:  # (the chosen play's hits a use reach the readers; Slam alone: no tagged mod, one hit)
+        assert search.build.main_hits_per_use == pytest.approx(mods[0][models.HIT_CUT_PER_USE])

@@ -42717,6 +42717,16 @@ STAMPEDE_RUNUP_TAG = "model-mechb104-stampede-runup"
 # POE2_STAMPEDE_USE_TIME=0: the old reading (PoB's 1 s / attack speed + the run-up).
 STAMPEDE_USE_TIME = os.environ.get("POE2_STAMPEDE_USE_TIME", "1") != "0"
 STAMPEDE_POB_TIME = 1.0  # s: PoB's castTime for Stampede (act_str.lua), all at attack speed
+# (MECHBB6; the manager 10 Dec 00:56, after A65-212: an UNDERCOUNT for the hit readers) STAMPEDE_HITS: a use's
+# hits on the boss are the Slam + the footstep impacts + the patch explosions that reach it (stampede_counts; the Slam
+# alone, 1, when the play is a charge from beside the boss), handed to build.main_hits_per_use (with_per_use, through
+# multi_set_model's hit_cut). Each is an attack HIT (checked: GrantedEffectStatSets StampedePlayer's ImplicitStats
+# is_area_damage + attack_is_melee_override, StampedeSlamPlayer / StampedeEruptionPlayer carry no damage-over-time stat;
+# PoB act_str.lua StampedePlayer: all three sets baseFlags attack / area / melee, scored as hits; the gem text "a massive
+# leaping Slam damages enemies and causes all nearby patches of Jagged Ground to explode, damaging enemies standing on
+# them"). Before, PoB's one scored set read as one hit a use. The patches before they explode are not hits: Jagged Ground
+# Slows (KeywordPopups JaggedGround: "Slows the movement speed of enemies in its area by 20%"; of the 16 "jagged" stats
+# none deals damage, jagged_ground_enemy_damage_taken_+% being a debuff; checked 26650308, poe2db not checked).
 STAMPEDE_START = 0.5  # s: the start animation (stampede.atl start_charge 0.5 s), at attack speed (UNVERIFIED)
 STAMPEDE_SLAM = 0.54  # s: the leaping Slam until the next action (stampede.atl lock_cancelling to 0.543 s; hit 0.498 s)
 STAMPEDE_SLAM_FULL = 1.25  # s: the Slam's whole end animation (the slow row)
@@ -42791,7 +42801,9 @@ def stampede_model(scored: str | None, sets: list[dict], dps: dict[str, float], 
                 f"x{factor(stampede_counts(sets, short=STAMPEDE_SHORT)[0]):.3f}")
     rows.append(f"a charge started next to the boss (no run-up: the Slam alone) x{factor({'Slam': 1.0}):.3f}")
     parts = " + ".join(f"{counts[k]:.2f} x {k} {dps.get(k, 0.0):,.0f}" for k in MULTI_SET_SKILLS[STAMPEDE])
-    return [raw_mod("DPS", "MORE", 100 * (more - 1), STAMPEDE)], [{
+    # (MECHBB6; the manager 10 Dec 00:56, A65-212's follow-up) its hits a use for the hit readers: the Slam + the
+    # footstep impacts + the patch explosions reaching the boss, each an attack hit (STAMPEDE_HITS' note)
+    return [with_per_use(raw_mod("DPS", "MORE", 100 * (more - 1), STAMPEDE), sum(counts.values()))], [{
         "label": f"{STAMPEDE}: one use performs its Slam, footsteps and patch explosions*", "value": f"x{more:.3f}",
         "basis": f"PoB scores the {scored} alone ({dps[scored]:,.0f} DPS); each use charges, leaving a patch of Jagged "
                  f"Ground at every footstep, then Slams and explodes the patches ({parts} DPS, each set calculated by "
@@ -42833,7 +42845,8 @@ def stampede_runup(scored: str, sets: list[dict], dps: dict[str, float], movemen
     take = ran > alone
     more, seconds = (with_run, run_t) if take else (slam, alone_t)
     added = seconds - use
-    mods = ([raw_mod("DPS", "MORE", 100 * (more - 1), STAMPEDE)] if abs(more - 1) > 1e-9 else []) + (
+    hits = sum(counts.values()) if take else 1.0  # (MECHBB6: the chosen play's hits a use, STAMPEDE_HITS' note)
+    mods = ([with_per_use(raw_mod("DPS", "MORE", 100 * (more - 1), STAMPEDE), hits)] if abs(more - 1) > 1e-9 else []) + (
         [raw_mod("TotalAttackTime", "BASE", added, STAMPEDE, tag=STAMPEDE_RUNUP_TAG)] if abs(added) > 1e-9 else [])
     attack = STAMPEDE_POB_TIME / use
     best = max  # (each row takes its own better play: the run-up or the Slam alone)
