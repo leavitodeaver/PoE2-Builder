@@ -285,3 +285,27 @@ def test_stampede_run_up_play_tags_the_play_it_chooses():
     counts, _ = models.stampede_counts(STAMPEDE_SETS)
     if more is not None:  # (the run-up taken: its hits; the Slam alone: PoB's one, no DPS mod or tagged 1)
         assert more[models.HIT_CUT_PER_USE] in (pytest.approx(sum(counts.values())), 1.0)
+
+
+# --- the manager 10 Dec 02:05 (1): a side Volcano's Slam sprays and its sprays' Ignite ---
+
+def test_side_volcano_slam_sprays_add_at_most_ten_a_volcano():
+    sets = [{"label": "Eruption", "AverageDamage": 96.0}, {**VOLCANO_SETS[0], "AverageDamage": 72.0}]
+    moves = (12 / 60, 4.0, "moves")
+    hits = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.125, 1.0, moves)[0]
+    plain = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.125, 1.0, moves, timer=False)[0]
+    slam, how, rows = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.125, 1.0, moves, timer=False,
+                                                slams=(0.5, "Boneshatter"))
+    assert slam == pytest.approx(plain + 4 * hits * 0.75)  # (0.5 Slams/s over its 8 s: 4 more sprays)
+    assert "Boneshatter" in how and "no Slam sprays" in rows
+    capped = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.125, 1.0, moves, timer=False, slams=(5.0, "x"))[0]
+    assert capped == pytest.approx(plain + 10 * hits * 0.75)  # (volcano_slam_unscalable_limit 10)
+    timed = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.125, 1.0, moves, slams=(0.5, "x"))[0]
+    assert timed == pytest.approx(hits * 20 / 16)  # (on the hit timer: PoB's 16 timed sprays, the game's 20)
+
+
+def test_side_volcano_ignite_from_its_sprays():
+    new, flat, old = models.volcano_side_ignite(0.2, 0.15, 3.0, 2.25)
+    assert old == pytest.approx(0.15) and new == pytest.approx(0.15 * 3.25) and flat == pytest.approx(0.15 * 4)
+    assert models.volcano_side_ignite(2.0, 0.6, 3.0, 2.25)[0] == pytest.approx(1.0)  # (capped at the most that count)
+    assert models.volcano_side_ignite(0.0, 0.6, 3.0, 2.25) == (1.0, 1.0, 1.0)

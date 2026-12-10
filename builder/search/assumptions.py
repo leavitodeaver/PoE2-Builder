@@ -12854,6 +12854,7 @@ class Assumptions:
                 "MECH-B's side-Orb cycle, models.orbs_per_second: each Orb ends at its maximum hits, fed by the Spells "
                 "cast near it, or its duration, and is recast at once"))}
         self.keep_time_shares(notes)  # (MECHB100: the ledger's shares for feed_other_busy, a round behind)
+        notes = notes + self.side_volcano_ignite(rates, main, pressed, walk)  # (MECHBB6: its sprays' Ignite)
         return notes + self.consume_ignite(groups, rates) + self.cull_window() + self.mist_raven_cull()  # (BEAST9: after the Culls it compares with)
 
     def keep_time_shares(self, notes: list[dict]) -> None:
@@ -22597,14 +22598,7 @@ class Assumptions:
                 done.add(name)
                 got = build.call("setRates", index=g["index"], active=n).get("sets") or []
                 if name == models.VOLCANO:  # (MECHBB6, R102-50: its random sprays over the boss's path)
-                    v_rate, v_metres, v_how = bosses.relocations(stats, gain=False)
-                    v_limit = (max(self.stat_limit(models.VOLCANO, models.VOLCANO_LIMIT_STAT, 1.0, list(texts),
-                                                   g["index"]), 1.0) - 1.0 + models.volcano_limit(None))
-                    v_scale, v_how, v_rows = models.volcano_side_model(
-                        name, got, bosses.hit_radius(stats)[0],
-                        number(build.call("stats", fields=["ProjectileSpeedMod"]).get("ProjectileSpeedMod")) or 1.0,
-                        number(presses[name]), v_limit, (v_rate, v_metres, v_how),
-                        timer=name in getattr(build, "linger_timed", {name}))  # (press_model's "timer")
+                    v_scale, v_how, v_rows = self.side_volcano(g["index"], got, number(presses[name]), stats, texts)
                     if not v_how or abs(v_scale - 1.0) < 1e-9:
                         continue
                     objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * v_scale
@@ -22637,6 +22631,57 @@ class Assumptions:
                                         f"length x{ls_fixed:.3f}"),
                               "play": f"Recast {name} on the boss when it walks out of it."})
         return notes
+
+    def side_volcano(self, index: int, sets: list[dict], presses: float, stats: dict, texts=()) -> tuple[float, str, str]:
+        """(MECHBB6; models.volcano_side_model) a side Volcano's entry scale, how, rows: its group `index`, its setRates
+        `sets`, press_model's `presses`, the boss in `stats`; its Limit (stat_limit + volcano_limit), the build's
+        projectile speed and its Slams (slam_feed without the Volcano's own group)."""
+        from builder.search import bosses  # (as Assumptions' boss readers import it)
+        import types  # (slam_feed reads only its argument's .group)
+
+        build = self.build
+        rate, metres, moves_how = bosses.relocations(stats, gain=False)
+        limit = (max(self.stat_limit(models.VOLCANO, models.VOLCANO_LIMIT_STAT, 1.0, list(texts), index), 1.0) - 1.0
+                 + models.volcano_limit(None))
+        return models.volcano_side_model(
+            models.VOLCANO, sets, bosses.hit_radius(stats)[0],
+            number(build.call("stats", fields=["ProjectileSpeedMod"]).get("ProjectileSpeedMod")) or 1.0, presses, limit,
+            (rate, metres, moves_how), timer=models.VOLCANO in getattr(build, "linger_timed", {models.VOLCANO}),
+            slams=self.slam_feed(types.SimpleNamespace(group=index)))
+
+    def side_volcano_ignite(self, rates: list[dict], main: int | None, pressed: set[int], boss: dict) -> list[dict]:
+        """(MECHBB6, the manager 10 Dec 02:05; models.volcano_side_ignite) a pressed side Volcano's sprays Ignite too:
+        PoB's "Best Ignite DPS from Volcano" press scale raised by its sprays' hits (an UNDERCOUNT before). Run in
+        rate_presses right after press_model (its press_scales fresh, as consume_ignite)."""
+        build = self.build
+        key = models.press_key("Best Ignite DPS", models.VOLCANO)
+        presses = number((getattr(build, "linger_presses", None) or {}).get(models.VOLCANO))
+        row = next((r for r in rates if r.get("name") == models.VOLCANO and r["index"] in pressed
+                    and r["index"] != main), None)
+        if row is None or presses <= 0 or key not in build.objective.press_scales:
+            return []
+        potential = number((row.get("stackPotential") or {}).get("Ignite"))
+        ratio = number(build.objective.press_scales.get(models.VOLCANO, 0.0))
+        sets = build.call("setRates", index=row["index"], active=1).get("sets") or []
+        scale, how, _ = self.side_volcano(row["index"], sets, presses, boss,
+                                          [e["text"] for e in build.call("sourceLines")["lines"]])
+        timer = models.VOLCANO in getattr(build, "linger_timed", set())
+        by = {x.get("label"): number(x.get("AverageDamage")) for x in sets}
+        per = 1.0 if timer else (by.get("Projectiles", 0.0) / by["Eruption"] if by.get("Eruption") else 0.0)
+        added = scale - 1.0
+        new, flat, old = models.volcano_side_ignite(potential, ratio, added, added * per)
+        if not how or old <= 0 or abs(new - old) < 1e-9:
+            return []
+        build.objective.press_scales[key] = new
+        return [{"label": "Ignite from Volcano (side): its sprays Ignite too*", "value": f"x{new / old:.3f}",
+                 "confidence": "LOW (the sprays as above; weaker Ignites as a fraction of the strongest)",
+                 "basis": (f"PoB's Ignite from the side Volcano is its {'Projectiles' if timer else 'Eruption'} set's at "
+                           f"press_model's {ratio:.3f} of its nonstop rate (stack potential {potential:.3f}: x{old:.3f}). "
+                           f"Its sprays are fire hits too ({how}): worth {added:.2f} of its scored hit a use by damage"
+                           + ("" if timer else f" (each x{per:.3f} of the Eruption's damage)")
+                           + f", each Ignite's chance and magnitude following its damage: press scale x{new:.3f} "
+                             f"(x{new / old:.3f}). Rows: the sprays' chance not scaled by damage x{flat / old:.3f}; "
+                             f"no spray Ignite (press_model's) x1")}]
 
     def side_toxic_impacts(self, skills: list[dict], main: models.Skill | None, stats: dict) -> list[dict]:
         """(JEWEL19; the manager's A62-30 ruling, models.toxic_impacts_model) A Full DPS group other than the main

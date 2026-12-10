@@ -45637,11 +45637,14 @@ def volcano_spray_hits(sets: list[dict], boss_radius: float, speed_mod: float = 
 # Volcano's life, min(its Duration, Limit / presses) (volcano_side_hits, fixed-seed paths as star_path_hits). Its scale
 # on the side group's Full DPS entry: those hits a spray / PoB's one. Rows: the distance-even spread over the same
 # paths; either spread with the boss standing on it; one hit a spray (PoB's).
+# (MECHBB6, the manager 10 Dec 02:05) Its Slam sprays (each Slam the build lands on a Volcano sprays, at most 10 a
+# Volcano; the build's Slams from Assumptions.slam_feed, the Volcano's own group out) and its sprays' IGNITE (fire hits:
+# volcano_side_ignite, the press scale of PoB's "Best Ignite DPS from Volcano" raised by the sprays' share of the hits,
+# each weighted by its damage ratio twice: chance and magnitude; rows: the chance unscaled, no spray Ignite).
 # PoB scores a side Volcano at its Eruption set by its casts as a rule (POE2T14443: a Spark main's side Volcano, HitTime
 # none, press_model's presses / Speed), counting no spray at all: there the sprays are ADDED (an UNDERCOUNT before), each
 # press's Volcano spraying life / 0.5 s times, each spray the hits above at the Projectiles set's AverageDamage. Not
-# read: the Slam sprays (a side Volcano Slammed by the build: none counted, the lower reading); on the hit timer, the
-# eruption PoB doesn't score (the lower reading).
+# read: on the hit timer, the eruption PoB doesn't score (the lower reading).
 VOLCANO_SIDE_STEPS = 60
 
 
@@ -45694,13 +45697,15 @@ def volcano_side_hits(n: float, reach: float, near: float, life: float, rate: fl
 
 
 def volcano_side_model(name: str, sets: list[dict], boss_radius: float, speed_mod: float, presses: float,
-                       limit: float, moves: tuple[float, float, str], timer: bool = True) -> tuple[float, str, str]:
+                       limit: float, moves: tuple[float, float, str], timer: bool = True,
+                       slams: tuple[float, str] = (0.0, "")) -> tuple[float, str, str]:
     """(the scale on a side Volcano's Full DPS entry, how, rows) (the note above). `sets` its group's setRates rows,
     `moves` (relocations a second, metres each, how) bosses.relocations', `limit` the Volcanoes at once. `timer`: PoB
     scored its Projectiles set on the hit timer (one projectile a spray: the scale is the hits a spray); otherwise it
     scored the Eruption by its casts and counts no spray (the scale adds each press's sprays: 1 + sprays a Volcano x
-    hits a spray x the Projectiles set's AverageDamage / the Eruption's, an UNDERCOUNT before). (1, "", "") when there
-    is no Projectiles set or it isn't pressed."""
+    hits a spray x the Projectiles set's AverageDamage / the Eruption's, an UNDERCOUNT before). `slams` (the build's
+    Slams a second besides the Volcano's group, which: Assumptions.slam_feed) spray it too, at most VOLCANO_SLAM_LIMIT a
+    Volcano (as volcano_channel_model's). (1, "", "") when there is no Projectiles set or it isn't pressed."""
     got = next((x for x in sets if x.get("label") == "Projectiles"), None)
     if got is None or presses <= 0:  # (pressed: press_model's presses, build.linger_presses)
         return 1.0, "", ""
@@ -45723,16 +45728,26 @@ def volcano_side_model(name: str, sets: list[dict], boss_radius: float, speed_mo
            f"{life:.2f} s (its {duration:.2f} s, at most Limit {limit:g} / {presses:.3f} presses a second); the boss "
            f"moves {rate * 60:.1f} times a minute, {metres:g} m each (random directions, exponential lengths, LOW; "
            f"{moves_how}): {hits:.2f} hits a spray over {STAR_PATHS} paths, against PoB's one")
-    if timer:
+    timed = life / VOLCANO_SPRAY_EVERY  # (sprays a Volcano on its timer; + the Slams on it, at most 10 a Volcano)
+    slammed = min(max(slams[0], 0.0) * min(1.0, presses * life) / presses, VOLCANO_SLAM_LIMIT)
+    if slammed > 0:
+        how += (f"; {slammed:.2f} more sprays a Volcano from {slams[1]}'s Slams ({slams[0]:.2f} a second, at most "
+                f"{VOLCANO_SLAM_LIMIT:g} a Volcano; each the same hits)")
+    if timer:  # (PoB: one projectile hit a timed spray; the game: `hits` a spray, timed and slammed)
+        more = (timed + slammed) / timed
+
+        def spray(h: float) -> float:
+            return h * more
         rows = (f"even in distance (R102-50: the 80% speed variation; more near the middle) over the same paths "
-                f"x{by_distance:.3f}; the boss standing on it: even disc x{disc:.3f}, even in distance x{still:.3f}; "
-                f"one hit a spray (PoB's) x1")
-        return hits, how, rows
+                f"x{spray(by_distance):.3f}; the boss standing on it: even disc x{spray(disc):.3f}, even in distance "
+                f"x{spray(still):.3f}" + (f"; no Slam sprays x{hits:.3f}" if slammed > 0 else "")
+                + "; one hit a spray (PoB's) x1")
+        return spray(hits), how, rows
     eruption = next((number(x.get("AverageDamage")) for x in sets if x.get("label") == "Eruption"), 0.0)
     projectile = number(got.get("AverageDamage"))
     if eruption <= 0 or projectile <= 0:
         return 1.0, "", ""
-    sprays, per = life / VOLCANO_SPRAY_EVERY, projectile / eruption
+    sprays, per = timed + slammed, projectile / eruption
 
     def scale(h: float) -> float:
         return 1 + sprays * h * per
@@ -45740,9 +45755,28 @@ def volcano_side_model(name: str, sets: list[dict], boss_radius: float, speed_mo
            + f". PoB scores its Eruption by its casts and no spray: each press adds {sprays:.1f} sprays x {hits:.2f} "
              f"hits x {projectile:.1f} / {eruption:.1f} (a projectile hit over the eruption hit, PoB's AverageDamage)")
     rows = (f"even in distance (R102-50) over the same paths x{scale(by_distance):.3f}; the boss standing on it: even "
-            f"disc x{scale(disc):.3f}, even in distance x{scale(still):.3f}; one hit a spray x{scale(1.0):.3f}; no spray "
-            f"(PoB's) x1")
+            f"disc x{scale(disc):.3f}, even in distance x{scale(still):.3f}; one hit a spray x{scale(1.0):.3f}"
+            + (f"; no Slam sprays x{1 + timed * hits * per:.3f}" if slammed > 0 else "") + "; no spray (PoB's) x1")
     return scale(hits), how, rows
+
+
+def volcano_side_ignite(potential: float, ratio: float, added: float, squared: float) -> tuple[float, float, float]:
+    """(MECHBB6, the manager 10 Dec 02:05) A side Volcano's Ignite with its sprays: (the new press scale, the row with
+    each spray's chance not scaled by its damage, the row without spray Ignites = press_model's). `potential` PoB's
+    StackPotential for its scored set (chance x duration x its nonstop rate / the most that count), `ratio` press_model's
+    uses over PoB's (presses / Speed), `added` the sprays' hits over the scored set's, in hits (the entry scale - 1 at
+    the Eruption: sprays x hits x their damage ratio), `squared` the same with the damage ratio twice (an Ignite's
+    chance AND magnitude follow the hit's damage: Flammability's chance from the damage, the Ignite from the hit). The
+    weaker Ignites count as that fraction of the scored set's (the strongest Ignite applies; uptime gaps filled first:
+    LOW). PoB's press scale min(p x ratio, 1) / min(p, 1); here with p x ratio x (1 + the added)."""
+    if potential <= 0 or ratio <= 0:
+        return 1.0, 1.0, 1.0
+    base = min(potential, 1.0)
+    old = min(potential * ratio, 1.0) / base
+
+    def at(extra: float) -> float:
+        return min(potential * ratio * (1 + max(extra, 0.0)), 1.0) / base
+    return at(squared), at(added), old
 
 
 def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dict],
