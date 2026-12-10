@@ -4,12 +4,17 @@ import pytest
 from builder.search import models
 
 
-def test_twelve_minions_extra_presses_cost_the_player_main_skill_its_time():
-    """Twelve Brutes on an 8 s cooldown: 1.0 Roars a second of a 1 s Command (test_mechd28's case). The 7/8 of the
+def test_twelve_minions_extra_presses_cost_the_player_main_skill_its_time(monkeypatch):
+    """(0.5's 8 s Shattering Roar; 1.0's 3 s where the 1.0 Command table is merged: 2/3 charged)
+Twelve Brutes on an 8 s cooldown: 1.0 Roars a second of a 1 s Command (test_mechd28's case). The 7/8 of the
     player's time above one a cooldown is charged to a player main skill (a "DPS" MORE of -87.5 with the ledger's time
     key); one Brute charges nothing; each Command is a press for the button cap's record."""
     twelve = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
     main = models.Skill("Fireball", group=1)
+    if hasattr(models, "COMMANDS_1_0"):
+        monkeypatch.setenv("POE2_RULES", "1.0")
+        assert models.command_press_time([twelve, main], main, general=False)[0][0]["value"] == pytest.approx(-100 * 2 / 3)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     mods, notes, presses = models.command_press_time([twelve, main], main, general=False)
     assert len(mods) == 1
     assert mods[0][models.PLAYER_TIME_KEY] and mods[0]["value"] == pytest.approx(-100 * (1.0 - 1 / 8))
@@ -25,13 +30,14 @@ def test_twelve_minions_extra_presses_cost_the_player_main_skill_its_time():
     assert mods[0][models.PLAYER_TIME_SHARE] == pytest.approx(7 / 8)
 
 
-def test_command_readers_share_one_budget_and_self_charged_commands_are_skipped():
-    """Brutes + Storm Mages over 100% of the player's time: one fit across Shattering Roar and command_uses; the extra
+def test_command_readers_share_one_budget_and_self_charged_commands_are_skipped(monkeypatch):
+    """(0.5's Command cooldowns.) Brutes + Storm Mages over 100% of the player's time: one fit across Shattering Roar and command_uses; the extra
     time charged is the room left after the one-a-cooldown presses. Frost Mages' extra presses only when a command_uses
     reader is on; a Sniper whose own model charges its presses is skipped."""
     twelve = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
     mages = models.Skill("Skeletal Storm Mage Minion", group=4, summon={"limit": 3, "persistent": True})
     main = models.Skill("Fireball", group=1)
+    monkeypatch.setenv("POE2_RULES", "0.5")
     fit = models.command_fit([twelve, mages])
     base = 1 / 8 + 2.0 / models.DEATH_STORM_COOLDOWN
     assert 0 < fit < 1
