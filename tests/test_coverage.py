@@ -523,7 +523,10 @@ def test_a_never_on_line_a_model_reads_is_counted_and_one_nothing_reads_stays_op
     from builder.ledger import model_entry
 
     open_ = [r for r in records if r["category"] == "never-on" and r["status"] == "none"]
-    assert open_ and not [r["line"] for r in open_ if model_entry(r["line"]) or coverage.resolver_condition(r["line"])]
+    # (TRAIN 175: the "some are open" half no longer holds: COV83's movement conditions and POBA4's Killed-Recently
+    #  wiring close the last 7 open never-on lines on the merged tree (89 model / 43 unreachable / 18 ledger / 0 none;
+    #  checked with coverage.audit on main 57061bfe7: 7 open, and on t175: 0), so only the per-row check stays)
+    assert not [r["line"] for r in open_ if model_entry(r["line"]) or coverage.resolver_condition(r["line"])]
     assert all(r["status"] in ("model", "none", "ledger", "unreachable") for r in never.values())
     # (MECH86: conditions.conditionMoving sets PoB's box, so the "while moving" lines are no longer never-on)
     assert not [line for line in never if line.endswith("increased Mana Regeneration Rate while moving")]
