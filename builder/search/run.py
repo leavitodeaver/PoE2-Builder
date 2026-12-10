@@ -33,6 +33,7 @@ from builder.search.objective import (PACK_SIZE, SUSTAIN_FLOOR, SUSTAIN_LEFT_OUT
                                       shortfall, sustain)
 from builder.search import required_items  # (SEARCHD3)
 from builder.search import screen_order
+from builder.search import screen_rank  # (SEARCHD12)
 from builder.search.skeletons import (SCREEN_HELD, Skeleton, candidate_skills, enumerate_skeletons, granted_candidates,
                                       triggered_held_names, weapon_archetypes)
 from builder.search import unfinished
