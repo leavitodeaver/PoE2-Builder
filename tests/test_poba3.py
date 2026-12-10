@@ -47,3 +47,22 @@ def test_leadership_armour_rune_is_damage_taken_not_dealt():
     staff = with_runes("Rarity: Normal\nAshen Staff\nSockets: S\n", ["Greater Rune of Leadership"])
     assert "{disabled}" not in staff and "{custom}" not in staff
     assert wrong("Minions gain 10% of their Physical Damage as Extra Lightning Damage") is None
+
+
+def test_mark_skill_effect_reaches_marks():
+    """POBA3B: "N% increased Effect of your Mark Skills" (mark_effect_+%) parses in PoB to LocalEffect, which only a flask
+    or charm reads, so a Mark got nothing (an UNDERCOUNT). It is replaced by CurseEffect INC on Mark skills, PoB's own
+    map of the gem stat (probes POE2T18204 / 18205: Sniper's Mark crit multiplier 2.77 -> 2.92 with a 20% line), on
+    items (corrected_item) and on the tree (wrong_tree_lines)."""
+    from builder.ledger import wrong
+    from builder.ledger.items import corrected_item
+    from builder.search.passive_models import wrong_tree_lines
+
+    assert wrong("20% increased Effect of your Mark Skills")[1] == "20% increased Curse Effect of Mark Skills"
+    assert wrong("8% reduced Effect of your Mark Skills")[1] == "8% reduced Curse Effect of Mark Skills"
+    ring = corrected_item("Rarity: Rare\nX\nIron Ring\nImplicits: 0\n(10-20)% increased Effect of your Mark Skills")
+    assert ring.splitlines()[-1] == "(10-20)% increased Curse Effect of Mark Skills"
+    tree = wrong_tree_lines([{"id": 1, "stats": ["12% increased Effect of your Mark Skills"]}])
+    assert tree == [{"id": 1, "entry": "pob-audit-3-mark-skill-effect",
+                     "lines": ["12% increased Curse Effect of Mark Skills"],
+                     "drop": "12% increased Effect of your Mark Skills"}]

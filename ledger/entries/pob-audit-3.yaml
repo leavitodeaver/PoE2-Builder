@@ -30,3 +30,45 @@
             "scratch/manager/pobaudit/POBA3_results.tsv rank 355"]
   test_in_game: "Summon minions with and without the rune in body armour: their damage dealt is the same; a physical hit on a minion shows part of it as lightning."
   status: proposed
+
+- id: pob-audit-3-mark-skill-effect
+  title: '"N% increased Effect of your Mark Skills" (items, jewels, the tree): PoB reads it into a flask / charm stat, so Marks get nothing'
+  kind: pob_wrong
+  match: '^(\d+)% increased Effect of your Mark Skills$'
+  replace: ['{1}% increased Curse Effect of Mark Skills']
+  confidence: datamined
+  notes: >-
+    (POBA3B, 10 Dec 2026; an UNDERCOUNT.) The line is game stat mark_effect_+% (statOrder 2378: the talisman implicit
+    TalismanImplicitMarkEffect1, the Kolr's prefixes MarksmanInfluenceMarkEffect1/2, the jewel JewelMarkEffect, the alloy
+    AlloyMarkEffect "of the Stars", the essence MarkEffectEssence1, and 8 / 10 / 12% passives on the 0.5 tree). PoB's
+    ModParser reads "effect" as LocalEffect (ModParser 927) with "of your mark skills" as a Mark skill-type tag (1161),
+    and LocalEffect is read only for a flask's or charm's own effect (Item.lua 2638 / 2652; checked: every LocalEffect
+    in Modules/ and Classes/), so a Mark gets nothing. PoB's own map of the same stat on gems is CurseEffect INC on Mark
+    skills (SkillStatMap 2750 mark_effect_+%), which scales a Mark's debuff (CalcPerform 2503-2517: CurseEffect INC x
+    Magnitude). The stand-in "N% increased Curse Effect of Mark Skills" parses to exactly that (CurseEffect INC,
+    SkillType Mark). Real PoB POE2T18204 (Spark + Sniper's Mark, ring line 20%): crit multiplier 2.00 with no Mark,
+    2.77 with the Mark, 2.77 with PoB's reading of the line (nothing), 2.92 with the stand-in (the Mark's
+    +0.77 x 1.2). "N% increased Effect of your Marks" would parse to MarkEffect, which PoB only displays
+    (CalcOffence 1596), so it is not used. Not covered: the radius jewel's "Notable Passive Skills in Radius also grant
+    N% increased Effect of your Mark Skills" (POBA3 results rank 477), whose inner line PoB parses the same way.
+    The "reduced" wording is the next entry.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 927, 1161; Data/SkillStatMap.lua 2750",
+            "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua 2638, 2652; Modules/CalcPerform.lua 2503-2517",
+            "Data/ModItem.lua 1691 / 1822 / 2530-2531; ModItemExclusive.lua 171; ModJewel.lua 101",
+            "scratch/poba3/probe_poba3b_mark.py (POE2T18204)"]
+  test_in_game: "With a Sniper's Mark on a target, add a 20% Mark effect item: the Mark's extra crit damage taken rises by a fifth."
+  status: proposed
+
+- id: pob-audit-3-mark-skill-effect-reduced
+  title: '"N% reduced Effect of your Mark Skills": the same misreading as the "increased" entry above'
+  kind: pob_wrong
+  match: '^(\d+)% reduced Effect of your Mark Skills$'
+  replace: ['{1}% reduced Curse Effect of Mark Skills']
+  confidence: datamined
+  notes: >-
+    (POBA3B, 10 Dec 2026.) The negative form of mark_effect_+% (PoB's ModScalability lists "#% reduced Effect of your
+    Mark Skills"); PoB reads it as LocalEffect, which no Mark reads (see pob-audit-3-mark-skill-effect). No current
+    item, jewel or passive line found with it (checked: grep of PoB Data/Mod*.lua, Data/Uniques and TreeData/0_5); kept
+    so a reduction is never dropped (an overcount) if one appears.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModScalability.lua 4919"]
+  status: proposed
