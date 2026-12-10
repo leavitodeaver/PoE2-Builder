@@ -68,7 +68,7 @@ async function api(path, init = {}) {
 function fillSelect(select, values, anyLabel) {
   select.replaceChildren();
   if (anyLabel) select.append(el("option", { value: "" }, anyLabel));
-  for (const value of values) select.append(el("option", { value }, pretty(value)));
+  for (const value of values) select.append(el("option", { value }, select.id === "class_name" ? previewMark(pretty(value), isPreviewClass(value)) : pretty(value)));
 }
 
 function buildDatalists() {
@@ -85,18 +85,29 @@ function buildDatalists() {
   }
 }
 
+// (UI7) The 1.0 classes and ascendancies the preview modules add (Duelist, Shadow, ...: /api/options preview_classes):
+// marked with the 1.0 asterisk wherever they're offered. Their passives aren't in the Passives list: the tool picks
+// a 1.0 ascendancy's nodes itself (builder/preview), so the pill says so.
+const PREVIEW_PASSIVES_NOTE = "the tool chooses this ascendancy's passives itself; requiring or banning one of them isn't possible yet";
+const isPreviewClass = (name) => Boolean(options?.preview_classes?.[name]) && !(options.preview_classes[name].length
+  && options.classes[name]?.some((a) => !options.preview_classes[name].includes(a)));
+const isPreviewAscendancy = globalThis.isPreviewAscendancy = (name) => Object.values(options?.preview_classes || {}).some((list) => list.includes(name));
+const previewMark = (label, on) => (on ? `${label}*` : label);
+const previewTitle = (label, on, extra = "") => (on ? `${label} (${options.preview_note || "*1.0 preview"})${extra}` : label);
+
 // (UI2) The class picker as cards with the game's art of each class; the <select> stays (its value is the class)
 function renderClassCards() {
   const holder = $("class-cards");
   const chosen = $("class_name").value;
   const card = (value, label) => el("button", { type: "button", class: `class-card${value === chosen ? " chosen" : ""}`,
     "aria-pressed": value === chosen ? "true" : "false",
-    title: value && value === chosen ? `${label}: click again for any class` : label, onclick: () => {
+    title: value && value === chosen ? `${previewTitle(label, isPreviewClass(value))}: click again for any class`
+      : previewTitle(label, isPreviewClass(value)), onclick: () => {
       // (UI3; THE USER 10 Dec: "click the class again to unselect it and display all ascendancies")
       $("class_name").value = value === chosen ? "" : value;
       $("class_name").dispatchEvent(new Event("change", { bubbles: true })); // (bubbles: the form's footer line follows)
     } }, value && globalThis.Art ? Art.portrait(value, null, 72) : el("span", { class: "art-portrait art-none any", style: "--size: 72px" }, "?"),
-    el("span", { class: "class-card-name" }, label));
+    el("span", { class: "class-card-name" }, previewMark(label, isPreviewClass(value))));
   holder.replaceChildren(card("", "Any class"), ...Object.keys(options.classes).map((name) => card(name, name)));
 }
 

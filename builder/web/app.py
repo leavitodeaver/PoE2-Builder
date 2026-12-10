@@ -161,7 +161,11 @@ def options() -> dict:
     league_warnings = prices.league_warnings(default_league, (prices.cache_dir / default_league / "exchange").exists())
     return {
         "data": data.manifest,
-        "classes": data.classes,
+        # (UI7) the classes as the search has them: the 1.0 classes the preview modules add (Duelist, Shadow, ...:
+        # builder/preview add_class, the same data compile_request checks against), each new one listed in
+        # preview_classes for the 1.0 asterisk
+        "classes": (shown := form_data()).classes,
+        "preview_classes": preview_classes(shown),
         "lists": {
             "skills": data.active_skills, "supports": data.supports, "passives": passives,
             "uniques": data.unique_names, "item_classes": data.item_classes, "augments": data.augments,
@@ -199,6 +203,23 @@ def options() -> dict:
         # page shows its Themes group (a slider each) only then, and sends 'themes' only when one is set
         **({"themes": themes_list} if (themes_list := theme_options()) else {}),
     }
+
+
+def form_data():
+    """(UI7) The game data the form offers: the data a default request is checked against (preview.data_for: with the
+    1.0 classes, ascendancies, gems and uniques the preview modules add while the 1.0 rules are on)."""
+    return preview.data_for(BuildRequest(), data)
+
+
+def preview_classes(shown) -> dict[str, list[str]]:
+    """(UI7) The classes and ascendancies the preview modules added (marked 'preview' in the tree's classes): class ->
+    its added ascendancies (every one, for an added class)."""
+    out: dict[str, list[str]] = {}
+    for c in shown.tree["classes"]:
+        added = [a["name"] for a in c["ascendancies"] if c.get("preview") or a.get("preview")]
+        if added:
+            out[c["name"]] = added
+    return out
 
 
 def mechanics_catalog_cached() -> dict:

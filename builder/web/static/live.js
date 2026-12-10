@@ -49,7 +49,9 @@ globalThis.renderAscendancies = (selected = []) => {
   const container = $("ascendancies");
   container.replaceChildren();
   for (const [name, ascendancies] of Object.entries(options.classes)) {
-    const group = el("div", { class: "class-group", "data-class": name }, el("span", { class: "class-name" }, name));
+    // (UI7) a 1.0 class the preview modules add: the asterisk (app.js isPreviewClass)
+    const group = el("div", { class: "class-group", "data-class": name }, el("span", { class: "class-name",
+      title: previewTitle(name, isPreviewClass(name)) }, previewMark(name, isPreviewClass(name))));
     for (const ascendancy of ascendancies) group.append(ascendancyPill(name, ascendancy, selected.includes(ascendancy)));
     container.append(group);
   }
@@ -59,7 +61,10 @@ globalThis.renderAscendancies = (selected = []) => {
 function ascendancyPill(className, ascendancy, ticked) {
   const banned = bannedAscendancies.has(ascendancy);
   const box = el("input", { type: "checkbox", value: ascendancy, checked: ticked && !banned });
-  const pill = el("div", { class: `asc-pill${banned ? " banned" : ""}`, "data-asc": ascendancy });
+  // (UI7) a 1.0 ascendancy: the asterisk, and a hover saying the tool chooses its passives (app.js PREVIEW_PASSIVES_NOTE)
+  const added = isPreviewAscendancy(ascendancy);
+  const pill = el("div", { class: `asc-pill${banned ? " banned" : ""}${added ? " preview" : ""}`, "data-asc": ascendancy,
+    ...(added ? { title: previewTitle(ascendancy, true, `: ${PREVIEW_PASSIVES_NOTE}`) } : {}) });
   box.addEventListener("change", () => {  // (a banned pill clicked again: required, the ban gone)
     if (box.checked && bannedAscendancies.delete(ascendancy)) pill.classList.remove("banned");
     drawPillSwitch();
@@ -70,7 +75,7 @@ function ascendancyPill(className, ascendancy, ticked) {
     if (mode) pill.append(modeToggle(mode, ascendancy, () => flipAscendancy(ascendancy, box, pill)));
   };
   // (UI2) each ascendancy with the game's illustration of it
-  pill.append(el("label", {}, box, globalThis.Art ? Art.portrait(className, ascendancy, 40) : null, ascendancy));
+  pill.append(el("label", {}, box, globalThis.Art ? Art.portrait(className, ascendancy, 40) : null, previewMark(ascendancy, added)));
   drawPillSwitch();
   return pill;
 }

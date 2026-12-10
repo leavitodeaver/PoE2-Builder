@@ -793,7 +793,10 @@ class PassiveTree {
       this.ascView.setLayer(layer);
     } else {
       this.ascView.layer = null;
-      this.ascView.setEmpty(this.options.interactive ? "Pick an ascendancy above to see its passives." : "No ascendancy.");
+      // (UI7) a 1.0 ascendancy the preview modules add has no nodes in PoB 0.5's tree: say so, not "pick one"
+      const added = this.asc && globalThis.isPreviewAscendancy?.(this.asc);
+      this.ascView.setEmpty(added ? `${this.asc} is a 1.0 ascendancy: PoB's tree doesn't have its passives yet, so the tool chooses them itself.`
+        : this.options.interactive ? "Pick an ascendancy above to see its passives." : "No ascendancy.");
       const ctx = this.ascView.ctx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, this.ascView.canvas.width, this.ascView.canvas.height);
