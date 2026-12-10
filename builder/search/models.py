@@ -2369,6 +2369,23 @@ COMMANDS = {  # minion skill (a substring of its name): [(Command, cooldown s, c
 # the button cap counts them (build.item_presses "Command: Supporting Fire", with or without a Command-use reader). Not
 # charged (named): the Command's Mana (83 a press at level 20), an UNDERCOUNT of the cost.
 COMMAND_FULL_CHARGE = frozenset({"Supporting Fire"})
+# (MECHBB7; the manager 10 Dec 04:44 (2), an OVERCOUNT: free Mana) The Command's Mana a press, by gem level 1-40
+# (CommandDeathFromAbovePlayer GrantedEffectsPerLevel CostAmounts, CostTypes [0] Mana, game 26650308; checked). PoB has
+# no entry for the Command (above), so no cost of it reaches PoB's ManaPerSecondCost: Assumptions.press_mana charges it
+# at command_press_time's presses (build.item_presses) to the cost cap's Mana. The build's cost modifiers on it are not
+# read (the base cost: MEDIUM).
+COMMAND_MANA = {"Supporting Fire": (8, 9, 11, 13, 15, 17, 19, 22, 25, 28, 32, 36, 40, 45, 50, 55, 61, 68, 75, 83, 92, 101,
+                                    112, 123, 135, 148, 162, 178, 195, 213, 233, 254, 278, 303, 330, 360, 392, 427,
+                                    464, 505)}
+
+
+def command_mana(minion: str, level: int | None) -> float:
+    """(MECHBB7, COMMAND_MANA's note) the Command's base Mana a press at gem `level` (None: 20, R10_COMMON's item-granted
+    skills at level 20); 0 for a Command not in the table."""
+    costs = COMMAND_MANA.get(minion)
+    if not costs:
+        return 0.0
+    return float(costs[max(1, min(len(costs), int(level or 20))) - 1])
 # 1.0 (R10 MECHBB1; 1.0.0 lines 984 / 985 / 986, UNDERCOUNTS before): Skeletal Brute's Command: Shattering Roar "Cooldown
 # is now 3 seconds (previously 8 seconds)"; Skeletal Frost Mage's "Cooldown on Command: Ice Armour is now 6 seconds
 # (previously 12 seconds), and Ice Armour Duration is now 4 seconds (previously 6 seconds)"; Skeletal Snipers' "Cooldown on

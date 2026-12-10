@@ -20691,6 +20691,11 @@ class Assumptions:
             extra = number(back.get(pool))
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
+            # (MECHBB7: the presses no PoB cost field holds, a fixed spend off the income: press_mana's note)
+            pressed_mana, pressed_how = self.press_mana(main, found) if pool == "Mana" else (0.0, "")
+            if pressed_mana > 0:
+                extra -= pressed_mana
+                how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
             # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
                            (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
@@ -22643,6 +22648,50 @@ class Assumptions:
                                         f"length x{ls_fixed:.3f}"),
                               "play": f"Recast {name} on the boss when it walks out of it."})
         return notes
+
+    def press_mana(self, main: models.Skill | None, found: list | None = None) -> tuple[float, str]:
+        """(MECHBB7; the manager 10 Dec 04:44 (2), an OVERCOUNT: free Mana) (Mana a second, how) the presses MECHBB6's
+        models added that no PoB cost field holds, taken off the cost cap's Mana income (mana_cap) as a FIXED spend (they
+        are pressed at their own rates, not the main skill's pace): a pressed side Volcano (press_model's presses,
+        build.linger_presses, a round behind, x its group's useRates manaCost) and Supporting Fire's Command: Death From
+        Above (command_press_time's presses, build.item_presses, x models.command_mana at its gem level). Every other
+        pressed side skill's Mana is NOT charged to the cap (a GAP, named for the manager: assumptions.side_mana_spend
+        feeds only Melting Maelstrom, full-Mana Energy, Upwelling, the Sigils and Feral Invocation; mana_cap_row's spend
+        is the main's cost + its meta feeders + totem placing; checked: every side_mana_spend / manaCost reader)."""
+        build = self.build
+        total, parts = 0.0, []
+        presses = getattr(build, "linger_presses", None) or {}
+        volcano = number(presses.get(models.VOLCANO))
+        if volcano > 0 and (main is None or main.name != models.VOLCANO):
+            main_group = build.main_group()
+            for g in build.groups():
+                if not g.get("enabled", True) or (main_group and g["index"] == main_group["index"]):
+                    continue
+                names = [x.get("name") for x in g.get("skills") or []]
+                if models.VOLCANO not in names:
+                    continue
+                row = next(iter(build.call("useRates", indices=[g["index"]],
+                                           actives=[names.index(models.VOLCANO) + 1])["rates"]), None) or {}
+                cost = number(row.get("manaCost"))
+                if cost > 0:
+                    total += cost * volcano
+                    parts.append(f"{models.VOLCANO} {cost:,.1f} Mana x {volcano:.3g} presses/s (press_model's)")
+                break
+        item = getattr(build, models.ITEM_PRESSES, None)
+        for minion in models.COMMAND_MANA:
+            got = (item or {}).get(f"Command: {minion}") if isinstance(item, dict) else None
+            rate = number(got[0]) if got else 0.0
+            if rate <= 0:
+                continue
+            skill = next((s for s in found or [] if minion in s.name), None)
+            level = getattr(skill, "level", None)
+            cost = models.command_mana(minion, level)
+            total += cost * rate
+            command = models.COMMANDS[minion][0][0]
+            parts.append(f"Command: {command} {cost:g} Mana (gem level {level or 20}"
+                         f"{'' if level else ', taken as 20'}; base cost, the build's cost modifiers not read) x "
+                         f"{rate:.3g} presses/s (command_press_time's)")
+        return total, "; ".join(parts)
 
     def side_volcano(self, index: int, sets: list[dict], presses: float, stats: dict, texts=()) -> tuple[float, str, str]:
         """(MECHBB6; models.volcano_side_model) a side Volcano's entry scale, how, rows: its group `index`, its setRates

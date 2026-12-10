@@ -54,3 +54,42 @@ def test_other_mains_are_unchanged():
 def test_a_side_solaris_takes_the_beams_uptime_too():
     assert models.hit_timer_up(SOLARIS, 0.2, 1.0, 0, 0.05) == pytest.approx(0.2)
     assert models.hit_timer_up(SOLARIS, 0.2, 1.0, 0, 0.5) == pytest.approx(1.0)
+
+
+# ---- the manager 10 Dec 04:44 (2): the Mana of presses no PoB cost field holds ----
+def test_command_mana_by_level():
+    assert models.command_mana("Supporting Fire", 20) == 83 and models.command_mana("Supporting Fire", 1) == 8
+    assert models.command_mana("Supporting Fire", None) == 83  # (item-granted: level 20)
+    assert models.command_mana("Supporting Fire", 99) == 505 and models.command_mana("Skeletal Reaver", 20) == 0
+
+
+class _Build:
+    def __init__(self, volcano=0.0, command=0.0, cost=40.0):
+        self.linger_presses = {"Volcano": volcano} if volcano else {}
+        self.item_presses = {"Command: Supporting Fire": (command, "x")} if command else {}
+        self.cost = cost
+
+    def main_group(self):
+        return {"index": 1}
+
+    def groups(self):
+        return [{"index": 1, "skills": [{"name": "Spark"}]}, {"index": 2, "skills": [{"name": "Volcano"}]}]
+
+    def call(self, what, **kw):
+        assert what == "useRates" and kw["indices"] == [2] and kw["actives"] == [1]
+        return {"rates": [{"name": "Volcano", "manaCost": self.cost}]}
+
+
+def _press_mana(build, main="Spark", found=()):
+    from builder.search.assumptions import Assumptions
+    a = Assumptions.__new__(Assumptions)
+    a.build = build
+    return a.press_mana(models.Skill(main, group=1), list(found))
+
+
+def test_press_mana_charges_a_side_volcano_and_the_command():
+    spend, how = _press_mana(_Build(volcano=0.125, command=0.1), found=[models.Skill("Supporting Fire", level=18)])
+    assert spend == pytest.approx(40 * 0.125 + 68 * 0.1)
+    assert "Volcano" in how and "Death From Above" in how and "gem level 18" in how
+    assert _press_mana(_Build()) == (0.0, "")
+    assert _press_mana(_Build(volcano=0.125), main="Volcano")[0] == 0.0  # (a Volcano main: PoB's own cost)
