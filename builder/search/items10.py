@@ -167,23 +167,23 @@ AFFIX_LOCAL_CRIT_10 = {1503: ("LocalCriticalStrikeChance", "weapon", (57, 66), 5
 # the amulet-only top row stays off gloves, as off helmets). 1505's other half (Critical Damage Bonus off gloves) is
 # AFFIX_REMOVED_10. line -> (id prefix, the tag whose weight is copied, the new tag)
 AFFIX_NEW_TAG_10 = {1506: ("CriticalStrikeChance", "helmet", "gloves")}
-# (POBA3F, the manager's 10 Dec 11:38 brief; in no R10 queue) 1.0.0 lines 1524-1527, the jewel pool: families that "can
+# (POBA3F, the manager's 10 Dec 11:38 brief; in no R10 queue) 1.0.0 lines 1525-1528, the jewel pool: families that "can
 # no longer roll" on jewels, by mod GROUP (the family, so a new tier id in the 1.0 export is caught too), their weight set
 # to 0 only on the jewel tags named (an item row of the same group keeps its weight). line -> (groups, tags, pools)
-#  1524 "Chance to inflict Bleeding on Hit Modifiers can no longer roll on Jewels, Radius Jewels, Mace Corruption Outcomes
+#  1525 "Chance to inflict Bleeding on Hit Modifiers can no longer roll on Jewels, Radius Jewels, Mace Corruption Outcomes
 #       and Desecration Outcomes": BaseChanceToBleed on plain and radius jewels; LocalChanceToBleed on maces (the
 #       Corruption pool's Vaal Orb enchant, rares.corruption_enchants). Desecration: no offered Desecrated row grants
 #       "chance to inflict Bleeding on Hit" (checked: ctx.data.mods["Desecrated"] by text, the only two are the Heart of the
 #       Well's and Grip of Kulemak's unique-only rows, which desecrated.py never offers); "increased chance to inflict
 #       Bleeding" rows (AbyssModJewelPrefixBleedChanceAndMagnitude, the gloves' Ulaman suffix) scale a chance and aren't
 #       named: kept (UNVERIFIED that they stay).
-#  1525 "Chance to Blind on Hit, Daze on Hit, and inflict Incision on Hit Modifiers can no longer roll on Jewels"
-#  1526 "You can no longer roll Attack Speed with specific Weapon types on Jewels, instead you can only roll increased
+#  1526 "Chance to Blind on Hit, Daze on Hit, and inflict Incision on Hit Modifiers can no longer roll on Jewels"
+#  1527 "You can no longer roll Attack Speed with specific Weapon types on Jewels, instead you can only roll increased
 #       Attack Speed that applies to all Weapon types" (IncreasedAttackSpeed stays)
-#  1527 "Critical Hit Chance Modifiers can no longer roll on Jewels": the player's crit chance rows (all, for Attacks, for
+#  1528 "Critical Hit Chance Modifiers can no longer roll on Jewels": the player's crit chance rows (all, for Attacks, for
 #       Spells, with a weapon). Minions' crit chance (MinionCriticalStrikeChanceIncrease) is the minions' modifier, not
 #       named: kept (UNVERIFIED).
-# 1525-1527 say "Jewels" where 1524 says "Jewels, Radius Jewels": the Time-Lost (radius) rows of 1525-1527 are kept
+# 1526-1528 say "Jewels" where 1525 says "Jewels, Radius Jewels": the Time-Lost (radius) rows of 1526-1528 are kept
 # (UNVERIFIED either way; never dropped on an unverified reading, CLAUDE.md). Unarmed Attack Speed and the Axe / Dagger /
 # Sword / Flail rows already spawn on no jewel in PoB's data (weight 0). Imported items keep their lines (legacy items
 # exist; legality reads a 0.5-made jewel with one as ILLEGAL, the same caveat as the Contempt rows above). A BRIDGE: the
@@ -191,13 +191,13 @@ AFFIX_NEW_TAG_10 = {1506: ("CriticalStrikeChance", "helmet", "gloves")}
 JEWEL_TAGS_10 = frozenset({"strjewel", "dexjewel", "intjewel"})
 RADIUS_JEWEL_TAGS_10 = frozenset({"str_radius_jewel", "dex_radius_jewel", "int_radius_jewel"})
 POOL_GROUPS_REMOVED_10 = {
-    1527: (frozenset({"CriticalStrikeChance", "AttackCriticalStrikeChance", "SpellCriticalStrikeChance",
+    1528: (frozenset({"CriticalStrikeChance", "AttackCriticalStrikeChance", "SpellCriticalStrikeChance",
                       "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10),
-    1526: (frozenset({"AxeAttackSpeedForJewel", "BowAttackSpeedForJewel", "CrossbowSpeed", "DaggerAttackSpeedForJewel",
+    1527: (frozenset({"AxeAttackSpeedForJewel", "BowAttackSpeedForJewel", "CrossbowSpeed", "DaggerAttackSpeedForJewel",
                       "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}), JEWEL_TAGS_10),
-    1525: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10),
-    1524: (frozenset({"BaseChanceToBleed"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
-    "1524 mace": (frozenset({"LocalChanceToBleed"}), frozenset({"mace"})),  # (Mace Corruption Outcomes)
+    1526: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10),
+    1525: (frozenset({"BaseChanceToBleed"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1525 mace": (frozenset({"LocalChanceToBleed"}), frozenset({"mace"})),  # (Mace Corruption Outcomes)
 }
 
 

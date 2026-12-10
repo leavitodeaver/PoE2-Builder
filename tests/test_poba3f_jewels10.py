@@ -1,4 +1,4 @@
-"""POBA3F (the manager's 10 Dec 11:38 brief; 1.0.0 lines 1524-1527, in no R10 queue): the families 1.0 takes off the
+"""POBA3F (the manager's 10 Dec 11:38 brief; 1.0.0 lines 1525-1528, in no R10 queue): the families 1.0 takes off the
 jewel affix pool (items10.POOL_GROUPS_REMOVED_10), by mod group, on the jewel tags only; 0.5 unchanged."""
 import pytest
 
@@ -22,7 +22,7 @@ def _spawning(rows, tags):
 
 
 def test_crit_chance_off_jewels(pools, monkeypatch):
-    """1527: "Critical Hit Chance Modifiers can no longer roll on Jewels"."""
+    """1528: "Critical Hit Chance Modifiers can no longer roll on Jewels"."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
     gone = {"JewelCriticalChance", "JewelAttackCriticalChance", "JewelSpellCriticalChance"}
@@ -40,14 +40,14 @@ def test_crit_chance_off_jewels(pools, monkeypatch):
 
 
 def test_weapon_type_attack_speed_off_jewels(pools, monkeypatch):
-    """1526: no weapon-type Attack Speed on Jewels; the generic increased Attack Speed stays."""
+    """1527: no weapon-type Attack Speed on Jewels; the generic increased Attack Speed stays."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
     gone = {"JewelBowSpeed", "JewelCrossbowSpeed", "JewelQuarterstaffSpeed", "JewelSpearAttackSpeed"}
     assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
     assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
     assert "JewelAttackSpeed" in _spawning(jewel, items10.JEWEL_TAGS_10)
-    # the Time-Lost weapon-type rows kept (UNVERIFIED: 1526 says "Jewels")
+    # the Time-Lost weapon-type rows kept (UNVERIFIED: 1527 says "Jewels")
     assert {"JewelRadiusBowSpeed", "JewelRadiusSpearAttackSpeed"} <= _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
     # the item pool's weapon-type rows untouched
     item = items10.mods_10(pools["Item"])
@@ -57,7 +57,7 @@ def test_weapon_type_attack_speed_off_jewels(pools, monkeypatch):
 
 
 def test_blind_daze_incision_on_hit_off_jewels(pools, monkeypatch):
-    """1525: chance to Blind / Daze / inflict Incision on Hit no longer roll on Jewels; Blind Effect and the crafted
+    """1526: chance to Blind / Daze / inflict Incision on Hit no longer roll on Jewels; Blind Effect and the crafted
     Melancholy Blind line aren't "on Hit" chance rows and stay."""
     monkeypatch.delenv("POE2_RULES", raising=False)
     jewel = items10.mods_10(pools["Jewel"])
@@ -72,7 +72,7 @@ def test_blind_daze_incision_on_hit_off_jewels(pools, monkeypatch):
 
 
 def test_bleed_chance_off_jewels_radius_jewels_and_mace_corruption(pools, monkeypatch):
-    """1524: Chance to inflict Bleeding on Hit no longer rolls on Jewels, Radius Jewels and Mace Corruption Outcomes
+    """1525: Chance to inflict Bleeding on Hit no longer rolls on Jewels, Radius Jewels and Mace Corruption Outcomes
     (rares.corruption_enchants); a sword's corruption still can; "increased Magnitude of Bleeding" stays."""
     from types import SimpleNamespace
 

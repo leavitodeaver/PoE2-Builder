@@ -543,7 +543,7 @@ CORRUPT_ENCHANT_TAG = "{enchant}"
 
 def corruption_enchants(ctx, base: dict) -> list[dict]:
     """The Corruption-pool rows a Vaal Orb can give this base as an enchant (weight above 0 by its tags)."""
-    from builder.search import items10  # (POBA3F, 1.0.0 line 1524: no Bleed chance among a Mace's corruption outcomes)
+    from builder.search import items10  # (POBA3F, 1.0.0 line 1525: no Bleed chance among a Mace's corruption outcomes)
 
     tags = pool_tags(base)
     out = []
