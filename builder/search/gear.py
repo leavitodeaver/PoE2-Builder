@@ -611,6 +611,8 @@ def extra_gear_round(gear: "Gear", deadline: float) -> bool:
 def with_extra_gear_pass(steps: list[tuple], gear: "Gear", deadline: float, full: bool) -> list[tuple]:
     """(Search.blocks' hook) The pass's steps with the extra partial gear round right after "jewels" when the switch is on
     and the jewel round is full; else `steps` itself, unchanged."""
+    if close_gap_on():  # (SEARCHB24: the close-the-gap step at the pass's end, POE2_SEARCH_CLOSE_GAP)
+        steps = [*steps, ("close gap", gear.close_gap, (deadline,))]
     if not full or not extra_gear_pass_on():
         return steps
     names = [step[0] for step in steps]
@@ -672,6 +674,53 @@ FLOORS_FIRST_SHARES = 2.0
 def floors_first_on() -> bool:
     """POE2_SEARCH_FLOORS_FIRST (OFF until gated; read at call time)."""
     return os.environ.get(SWITCH_FLOORS_FIRST, "0").strip() == "1"
+
+
+# (SEARCHB24; the manager's ruling 21:40 on THE USER's rule: "drop one mod in favor of another from another item ... there's
+# almost always a way to hit your requirements by shifting mods around") CLOSE THE GAP: when the build is short of its
+# request floors by a little (shortfall at most CLOSE_GAP_MAX, no game limit short: SEARCHB24's Desecrated runs ended
+# 0.013-0.021 short on ~1% Cold resistance at 118,902 / 144,820 DPS and delivered a weaker feasible task, 31,209 / 19,741),
+# each rare in a gear slot is rebuilt with one affix carrying each missing stat forced in (build_rare's `required`: the
+# best such affix, its lower tier if the money left needs it, then the rest by value), tried on the build for real, and
+# put back. The try that meets EVERY floor with the best score is kept: the mod swapped for the missing stat is the one
+# with the least DPS lost. Floors whose stat no affix line names (GAP_LINES) make the step stand aside (nothing guessed).
+# It runs at the end of each pass (with_extra_gear_pass appends it: Search.blocks' SEARCHB18 hook). CLOSE_GAP_MAX = 0.2
+# (LOW: "a little"; a 0.2 shortfall is ~20% of one floor). Off: no step added.
+SWITCH_CLOSE_GAP = "POE2_SEARCH_CLOSE_GAP"
+CLOSE_GAP_MAX = 0.2
+_RES = r"^\+.*% to (?:.*\b{0}\b.*|all Elemental) Resistances?$"
+GAP_LINES = {
+    "Fire resistance": re.compile(_RES.format("Fire")),
+    "Cold resistance": re.compile(_RES.format("Cold")),
+    "Lightning resistance": re.compile(_RES.format("Lightning")),
+    "Chaos resistance": re.compile(r"^\+.*% to .*\bChaos\b.* Resistances?$"),
+    "Life + Energy shield": re.compile(r"to maximum (?:Life|Energy Shield)$|increased (?:maximum )?Energy Shield$"),
+    "Life": re.compile(r"to maximum Life$"),
+    "Energy shield": re.compile(r"to maximum Energy Shield$|increased (?:maximum )?Energy Shield$"),
+    "Physical max hit": re.compile(r"to maximum (?:Life|Energy Shield)$|to Armour$|increased Armour"),
+    "Movement speed (% increased)": re.compile(r"increased Movement Speed$"),
+}
+
+
+def close_gap_on() -> bool:
+    """POE2_SEARCH_CLOSE_GAP (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_CLOSE_GAP, "0").strip() == "1"
+
+
+def gap_rules(deficits: list[tuple[str, float, bool | None]]) -> list[Callable] | None:
+    """One `required` rule per request floor short (an affix with a line carrying its stat); None when a game limit is
+    short or a floor's stat isn't in GAP_LINES (the step then stands aside)."""
+    rules = []
+    for label, _, hard in deficits:
+        if hard is True:
+            return None
+        if hard is None:  # (a soft floor: not this step's)
+            continue
+        pattern = GAP_LINES.get(label)
+        if pattern is None:
+            return None
+        rules.append(lambda a, p=pattern: any(p.search(line) for line in a.lines))
+    return rules or None
 
 
 def extra_sockets_enabled() -> bool:
@@ -3292,6 +3341,46 @@ class Gear:
             if self.resume is None:  # (SEARCHD1 hook: a whole round that reached every slot)
                 unfinished.done(self, "gear round")
         return improved
+
+    # Close the gap (SEARCHB24; POE2_SEARCH_CLOSE_GAP: the note at SWITCH_CLOSE_GAP) ------------------------------
+
+    def close_gap(self, deadline: float) -> bool:
+        """A build a little short of its request floors: each rare's rebuild with the missing stats forced in, tried for
+        real; the try meeting every floor with the best score is kept. True if one was kept."""
+        build = self.build
+        if not close_gap_on() or clock.now() > deadline or not getattr(build, "stats", None):
+            return False
+        short = shortfall_of(build)
+        if not 0.0 < short <= CLOSE_GAP_MAX:
+            return False
+        rules = gap_rules(build.objective.deficits(build.stats))
+        if rules is None:
+            return False
+        best: tuple[float, str, ItemOption] | None = None
+        for slot in self.slots:
+            current = build.equipped.get(slot)
+            if (clock.now() > deadline or current is None or not current.rare or current.unique
+                    or slot in build.locked_slots or not self.gear_slot(slot)):
+                continue
+            option = self.build_rare(slot, deadline, required=rules if len(rules) > 1 else rules[0])
+            if option is None or option == current or not self.allowed(slot, option):
+                continue
+            self.put(slot, option)
+            self.settle()
+            if shortfall_of(build) <= 0.0 and (best is None or build.score > best[0]):
+                best = (build.score, slot, option)
+            self.put(slot, current)
+            self.settle()
+        if best is None:
+            return False
+        previous = build.equipped.get(best[1])
+        self.put(best[1], best[2])
+        self.settle()
+        if shortfall_of(build) > 0.0:  # (the settled build disagrees with the try: the old item back)
+            self.put(best[1], previous)
+            self.settle()
+            return False
+        return True
 
     # A quick pick for every empty slot before the deep work (SEARCHB2; the manager's 19:08 item) ----------------
 
