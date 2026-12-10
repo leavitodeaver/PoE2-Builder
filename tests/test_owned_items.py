@@ -177,9 +177,12 @@ def test_the_page_reads_a_pasted_item_and_has_every_element_its_script_asks_for(
 
     from builder.web.app import OwnedBody, read_owned
 
-    assert read_owned(OwnedBody(text=MAUL)) == {"rarity": "RARE", "name": "Doom Crusher", "base": "Blacksmith Maul",
-                                                "type": "Two Hand Mace", "slots": ["Weapon 1"], "slot": "Weapon 1",
-                                                "error": None}
+    # (UI7; AUDIT74 A67-98) the old keys compared; UI4's later 'card' / 'pob_text' (the item card) checked present
+    read = read_owned(OwnedBody(text=MAUL))
+    old = {"rarity": "RARE", "name": "Doom Crusher", "base": "Blacksmith Maul", "type": "Two Hand Mace",
+           "slots": ["Weapon 1"], "slot": "Weapon 1", "error": None}
+    assert {key: read.get(key) for key in old} == old
+    assert set(read) - set(old) <= {"card", "pob_text", "notes"} and read.get("card") and read.get("pob_text")
     assert "choose its slot" in read_owned(OwnedBody(text=RING, slot="")).get("error")
     static = pathlib.Path(__file__).resolve().parents[1] / "builder" / "web" / "static"  # (other tests move the cwd)
     html = (static / "index.html").read_text(encoding="utf-8")
