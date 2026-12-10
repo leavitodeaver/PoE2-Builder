@@ -159,7 +159,13 @@ AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% 
                      # (previously 35-38%)": the plain line's row (amulets). The sceptre's "Allies in your Presence" and
                      # the quiver's "for Attacks" Unmaking rows also read 35-38; the note names neither (UNVERIFIED:
                      # left at 0.5, the smaller reading)
-                     1504: ("CriticalStrikeChance6", "(35-40)% increased Critical Hit Chance")}
+                     1504: ("CriticalStrikeChance6", "(35-40)% increased Critical Hit Chance"),
+                     # (POBA3F sweep) 1554: "The Soul Modifiers available on Body Armours with Medved's Tending socketed
+                     # now grant 1-15% increased Life, Mana or Spirit (previously 1-20%)": the three Soul rows (one
+                     # tier each). The flat Life + Mana hybrid isn't named: kept
+                     "1554 life": ("SoulInfluenceIncreasedLifePercent", "(1-15)% increased maximum Life"),
+                     "1554 mana": ("SoulInfluenceIncreasedManaPercent", "(1-15)% increased maximum Mana"),
+                     "1554 spirit": ("SoulInfluenceIncreasedSpiritPercent", "(1-15)% increased Spirit")}
 # (AUDIT67 A67-29) 1503: "Critical Hit Chance Modifiers on Martial Weapons now provide Increased Local Critical Hit
 # Chance, with values of 57-66% at Tier 1 (previously ... +4.41-5% at Tier 1). Lower Tier Modifiers have been adjusted
 # accordingly": the family's rows (id prefix, spawning on the tag) become "(a-b)% increased Critical Hit Chance" (PoB

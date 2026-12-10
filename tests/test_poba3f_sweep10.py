@@ -29,3 +29,16 @@ def test_thruds_might_no_speed_or_crit_magnitudes(pools, monkeypatch):
     assert _spawns(_row(item, "DestructionInfluenceFireModifierEffect"))
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert _spawns(_row(items10.mods_10(pools["Item"]), "DestructionInfluenceSpeedModifierEffect"))
+
+
+def test_medveds_soul_rows_cap_at_15(pools, monkeypatch):
+    """1554: Medved's Tending's Soul rows grant 1-15% increased Life, Mana or Spirit (0.5: 1-20%)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    item = items10.mods_10(pools["Item"])
+    for mod_id, what in (("SoulInfluenceIncreasedLifePercent", "maximum Life"),
+                         ("SoulInfluenceIncreasedManaPercent", "maximum Mana"),
+                         ("SoulInfluenceIncreasedSpiritPercent", "Spirit")):
+        assert _row(pools["Item"], mod_id)["1"].startswith("(1-20)%")
+        assert _row(item, mod_id)["1"] == f"(1-15)% increased {what}"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert _row(items10.mods_10(pools["Item"]), "SoulInfluenceIncreasedLifePercent")["1"].startswith("(1-20)%")
