@@ -10603,6 +10603,15 @@ class Assumptions:
         cascade_mods, cascade_notes = models.different_spells_cast_speed(  # (MECHB44: Casting Cascade / Effervescent)
             [e["text"] for e in source_lines], found, main, persistent, recent)
         hand_mods, hand_notes = hand_mods + cascade_mods, hand_notes + cascade_notes
+        if main is not None and main.spell and main.group is not None:  # (POBA1: Rapid Casting III counts over 8 s)
+            poba1_row = main_row([s for s in build.call("activeSkills", supportStats=[pobaudit1.RAPID_CASTING_STAT])
+                                  ["skills"] if not s.get("disabled")], main.name, main.group) or {}
+            poba1_mods, poba1_notes = pobaudit1.rapid_casting_eight_model(
+                (poba1_row.get("supportStats") or {}).get(pobaudit1.RAPID_CASTING_STAT), found, main, persistent, recent,
+                forbidden)
+            hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
+            if any("In the real fight each counts" in str(n.get("basis")) for n in poba1_notes):
+                build.recent_fight_moved = True  # (RAMP5's flag, as below: its count is a real-fight mean)
         if any("In the real fight each counts" in str(n.get("basis")) for n in diff_notes + cascade_notes):
             build.recent_fight_moved = True  # (RAMP5: fight_ramp.steady_rows recalculates the steady row)
         ammo_mods, ammo_notes = models.ammo_grenade_counts(  # (MECHB43: Full Salvo / Demolitionist, PoB 0)

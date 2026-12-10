@@ -43,3 +43,25 @@
             "builder/search/assumptions.py (after the Arakaali's Lust block)"]
   test_in_game: "Snipe with and without an attack-speed modifier: does its Mana per second rise by the same factor, and does the gem's own -55% attack speed count?"
   status: proposed
+
+- id: model-poba1-rapid-casting-eight-seconds
+  title: "Rapid Casting III counts the different Spells cast in the last 8 s, instant ones too (PoB's count is 4 s, non-instant: an UNDERCOUNT)"
+  kind: model
+  model: rapid_casting_eight_model
+  stats: ["cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds"]
+  skill: ["Rapid Casting III"]
+  confidence: MEDIUM
+  notes: >-
+    The game's stat id and text: "Supported Skills have {0}% increased Cast Speed for each different Spell you've Cast in
+    the last eight seconds" (PoB gem_stat_descriptions 9306; the gem's description the same). PoB maps it to Speed INC
+    (Cast) x Multiplier:NonInstantSpellCastRecently (SkillStatMap 631), the Kurgal wand suffix's count ("for each different
+    Non-Instant Spell you've Cast Recently"), which models.different_skills_counts sets over Recently (4 s), non-instant
+    only (MECHB6). The same stat on Casting Cascade / Effervescent is counted over 8 s with instant Spells
+    (models.different_spells_cast_speed, MECHB44). Our model adds the support's % x (that 8 s count, its real-fight mean
+    included, - PoB's count) as Speed INC (Cast) on the main skill's group. The Kurgal suffix keeps the 4 s count. Probe
+    POE2T18015: Spark + Rapid Casting III with Frost Wall (6 s cooldown), Flame Wall, Frostbolt, Arc: 5 Spells per 8 s
+    vs PoB's 4, Speed 1.3455 -> 1.4480.
+  sources: ["builder/search/pobaudit1.py (rapid_casting_eight_model)", "builder/search/assumptions.py (after the Casting Cascade block)",
+            "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_rc3.py (POE2T18015)"]
+  test_in_game: "Rapid Casting III: does a Spell cast 6 s ago (not within 4 s) still add its Cast Speed, and does an instant Spell count?"
+  status: proposed

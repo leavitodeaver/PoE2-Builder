@@ -72,3 +72,22 @@ def test_attack_speed_cost_model_scales_the_main_skills_cost_by_its_attack_speed
     assert pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": True, "inc": 0, "more": 1}) == ([], [])
     assert pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": True, "inc": 30, "more": 1},
                                              {pobaudit1.SPEED_COST_ENTRY}) == ([], [])
+
+
+def test_rapid_casting_three_counts_spells_over_eight_seconds_with_instant_ones():
+    main = models.Skill(name="Spark", group=1, spell=True, cast_time=0.7)
+    six = models.Skill(name="Frost Wall", group=2, spell=True, cast_time=0.5, cooldown=6.0)  # 8 s yes, 4 s no
+    instant = models.Skill(name="Flame Wall", group=3, spell=True, cast_time=0.0)  # instant: 8 s count only
+    three = models.Skill(name="Ice Nova", group=4, spell=True, cast_time=0.8, cooldown=3.0)  # both
+    found = [main, six, instant, three]
+    mods, notes = pobaudit1.rapid_casting_eight_model(10, found, main, set(), None)
+    # 8 s, instants in: 4 Spells; PoB's Recently, non-instant: Spark + Ice Nova = 2; so +10% x 2 more
+    assert len(mods) == 1 and mods[0]["name"] == "Speed" and mods[0]["type"] == "INC"
+    assert abs(mods[0]["value"] - 20) < 1e-6 and mods[0]["modFlags"] == ["Cast"]
+    assert "4.00 Spells per 8 s" in notes[0]["basis"]
+    assert pobaudit1.rapid_casting_eight_model(10, [main], main, set(), None) == ([], [])  # only itself: no gap
+    assert pobaudit1.rapid_casting_eight_model(0, found, main, set(), None) == ([], [])  # no support
+    attack = models.Skill(name="Strike", group=1, attack=True)
+    assert pobaudit1.rapid_casting_eight_model(10, found, attack, set(), None) == ([], [])
+    assert pobaudit1.rapid_casting_eight_model(10, found, main, set(), None,
+                                               {pobaudit1.RAPID_CASTING_ENTRY}) == ([], [])

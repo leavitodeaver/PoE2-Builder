@@ -136,3 +136,50 @@ def attack_speed_cost_model(main, mods: dict, forbidden=frozenset()) -> tuple[li
             "play": (f"{main.name} spends x{factor:.2f} its listed Mana per second at your attack speed "
                      "(without attack-speed modifiers: the listed cost).")}
     return models.main_group_only([models.raw_mod("Cost", "MORE", (factor - 1) * 100, main.name)], main), [note]
+
+
+# Rapid Casting III (POBA1; an UNDERCOUNT): the game's stat cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds,
+# its text "Supported Skills have {0}% increased Cast Speed for each different Spell you've Cast in the last eight seconds"
+# (PoB's gem_stat_descriptions 9306; the gem's description the same: "for each different Spell you've cast in the last
+# eight seconds"; sup_int.lua SupportRapidCastingPlayerThree, 10 a level). PoB maps it to Speed INC (Cast) x
+# Multiplier:NonInstantSpellCastRecently (SkillStatMap 631), the Kurgal wand suffix's count ("for each different
+# Non-Instant Spell you've Cast Recently", ModParser 2011), which our layer sets over Recently, 4 s, non-instant only
+# (models.different_skills_counts, MECHB6). The same stat on the passives Casting Cascade / Effervescent is counted over
+# 8 s with instant Spells in (models.different_spells_cast_speed, MECHB44). So the supported skill got its % x the 4 s
+# non-instant count: short by the Spells whose cooldown allows one cast per 8 s but not per 4 s, and the instant ones.
+# Modelled: its % x (the 8 s count, different_spells_cast_speed's, real-fight mean included - PoB's count) as Speed INC
+# (Cast) on the main skill's group. The Kurgal suffix keeps PoB's 4 s count.
+RAPID_CASTING_THREE = "Rapid Casting III"
+RAPID_CASTING_STAT = "cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds"
+RAPID_CASTING_ENTRY = "model-poba1-rapid-casting-eight-seconds"
+
+
+def rapid_casting_eight_model(pct: float, found: list, main, persistent: set, fight, forbidden=frozenset()
+                              ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `pct` Rapid Casting III's stat on the main skill (its supportStats); `found` the build's skills;
+    `fight` fight_ramp.recent_fight (None: the steady counts)."""
+    from builder.search import models  # (late: models imports much of the search)
+    pct = number(pct)
+    if pct <= 0 or main is None or not main.spell or RAPID_CASTING_ENTRY in forbidden:
+        return [], []
+    eight_mods, eight_notes = models.different_spells_cast_speed(
+        ["1% increased Cast Speed for each different Spell you've Cast in the last eight seconds"], found, main,
+        persistent, fight)
+    eight = number(eight_mods[0].get("scale")) if eight_mods else 0.0  # (a models.line at 1%: its scale is the count)
+    pob_mods, _ = models.different_skills_counts(found, main, persistent, fight)
+    pob = sum(number(m.get("value")) for m in pob_mods if m.get("name") == "Multiplier:NonInstantSpellCastRecently")
+    gap = eight - pob
+    if abs(gap) < 1e-6:
+        return [], []
+    note = {"label": f"{RAPID_CASTING_THREE}: different Spells over 8 s*", "value": f"{pct * gap:+.4g}% Cast Speed",
+            "confidence": "MEDIUM", "entry": RAPID_CASTING_ENTRY,
+            "basis": (f"'{pct:g}% increased Cast Speed for each different Spell you've Cast in the last eight seconds' "
+                      f"(the gem's own text and stat id): {eight:.2f} Spells per 8 s, instant ones included (the count "
+                      f"Casting Cascade uses), where PoB counts its 'Non-Instant Spells Cast Recently' ({pob:g}, 4 s): "
+                      f"{pct * gap:+.4g}% more of it"
+                      + ("; In the real fight each counts from its first use (that count's own note)"
+                         if any("In the real fight each counts" in str(n.get("basis")) for n in eight_notes) else "")),
+            "play": (f"Cast each of your Spells at least once every 8 s: {RAPID_CASTING_THREE} gives "
+                     f"+{pct * eight:.4g}% Cast Speed ({eight:.2f} Spells); with only the main skill +{pct:g}%.")}
+    return models.main_group_only([models.raw_mod("Speed", "INC", pct * gap, main.name, mod_flags=["Cast"])], main), [note]
+
