@@ -55,20 +55,34 @@ RULES = {r.id: r for r in (
          "Finger isn't banned, an error otherwise. Charm and skill slots aren't counted here. Two copies of one unique "
          "CAN be asked for (UI5; THE USER: 'if I own two of something and want them both used in a build, then I'll add "
          "another'): each copy counts here."),
-    Rule("hands", ERROR, "More required weapons and off-hands than two hands per weapon set",
-         "Each weapon set holds a main hand and an off hand; there are two sets (the swap), one when Weapon swap is "
-         "'never'. (UI5) Master at Arms' Manifold Master: 'Gain an additional Weapon Set' (1.0; GGG's screenshots, "
-         "research master-at-arms-nodes-1-0.md line 192): while Master at Arms can be in the build (a Duelist or no class, "
-         "no other ascendancy chosen, Master at Arms not banned) a third set's worth is only a WARNING.",
-         "No source adds a hand (checked: the slot search above; 'Can Attack as though ... both of your hand slots are "
-         "empty' (Facebreaker, Hollow Palm Technique) frees hands, never adds one). Pairing a two-hander with an off hand "
-         "is only a WARNING (rule 'two_handed'): Giant's Blood and The Bringer of Rain hold two-handed axes, maces and "
-         "swords in one hand, Instruments of Power a Focus beside a Staff, a Bow takes a Quiver."),
-    Rule("two_handed", WARNING, "A two-handed weapon beside another hand item in one weapon set",
-         "A two-handed weapon fills both hands of its set (game rule).",
-         "Exceptions found: Giant's Blood (keystone) and The Bringer of Rain (helmet) for two-handed axes / maces / "
-         "swords; Instruments of Power (Focus with a Staff); Bow + Quiver; Lord of the Wilds (a NON-unique Sceptre with "
-         "a Talisman). Too many to block safely: shown as a warning."),
+    Rule("hands", ERROR, "More required weapons and off-hands than the hands of every weapon set the build can have",
+         "(UI6; THE USER, 10 Dec: 'you could pick master at arms and giant's blood ... and have 6 two-handed weapons, two "
+         "per weapon set'.) Hands = 2 per weapon set x the sets the build can have: 1 when Weapon swap is 'never', 2 with "
+         "the swap, 3 while Master at Arms can be in the build (Manifold Master: 'Gain an additional Weapon Set', 1.0; "
+         "GGG's screenshots, research master-at-arms-nodes-1-0.md line 192; a Duelist or no class, no other ascendancy "
+         "chosen, Master at Arms not banned). A two-handed weapon takes 2 hands, or 1 while an exception can be in the "
+         "build (below); the exceptions COMBINE with the third set. Blocked only when even every exception the request "
+         "leaves possible can't fit; a fit that needs an exception or the third set is a WARNING naming what it needs.",
+         "Searched by meaning (10 Dec, UI6, scratch/ui6/probe_giants.py, probe_stat.py: every unique's text, tree node and "
+         "mod for 'in one hand', 'can wield', 'can equip', 'giant's blood', 'dual wield', 'weapon set', 'both hand'; every "
+         "stat description in the game's files for 'you can equip / wield', 'hand slot', 'while wielding'; the stats' "
+         "users in Mods / PassiveSkills / ModType): a two-handed AXE, MACE or SWORD in one hand: the Giant's Blood "
+         "keystone (stat keystone_giants_blood; also mod UniqueGiantsBlood1 = Treefingers, and a Flesh Crucible variant; "
+         "From Nothing only frees passives in its radius) and The Bringer of Rain (stat "
+         "can_wield_2h_axe_sword_mace_in_one_hand, its only user: mod UniqueUseTwoHandedWeaponOneHand1); a Focus beside "
+         "a Staff: Instruments of Power (can_equip_staff_with_focus); a NON-unique Sceptre beside a Talisman: Lord of the "
+         "Wilds; a Quiver beside a Bow (the game's normal pairing). None for a Bow, Crossbow, Staff or Talisman held in "
+         "one hand, nor a Shield beside any two-hander. No source adds a hand ('as though ... both of your hand slots are "
+         "empty': Facebreaker, Hollow Palm Technique, frees hands). 1.0.0.md: Treefingers 'now grants Ignore Strength "
+         "requirements of main hand Weapon' (new copies; whether they keep Giant's Blood is UNVERIFIED: counted as a "
+         "source). A source counts as possible unless the request bans it (the keystone as a passive, a unique by name "
+         "or class)."),
+    Rule("two_handed", WARNING, "Two-handed weapons that fit only with an exception",
+         "A two-handed weapon fills both hands of its set (game rule; stat local_weapon_uses_both_hands).",
+         "See rule 'hands' for the exceptions searched: Giant's Blood (keystone, Treefingers, Flesh Crucible) and The "
+         "Bringer of Rain for two-handed axes / maces / swords; Instruments of Power (Focus with a Staff); Lord of the "
+         "Wilds (a NON-unique Sceptre with a Talisman). A fit that needs one is a warning naming it; the search must "
+         "take it."),
     Rule("ci_life", ERROR, "Chaos Inoculation with a minimum Life above 1",
          "Chaos Inoculation: 'Maximum Life is 1' (the passive tree's stats); PoB sets Life to 1 under it "
          "(CalcDefence.lua: output.Life = 1), so the floor can never be met.",
@@ -188,21 +202,7 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
                 held.remove(kind)
             else:
                 hand_items.append((f"a {kind}", kind))
-    sets = 1 if request.weapon_swap == "never" else 2
-    if sets == 2 and len(hand_items) > 4 and len(hand_items) <= 6 and master_at_arms_possible(request, data, allowed_ascendancies):
-        out.append(Found("hands:warning", f"{len(hand_items)} weapons and off-hands ({', '.join(n for n, _ in hand_items)}): "
-                                          f"{THIRD_SET_NOTE}."))
-    elif len(hand_items) > 2 * sets:
-        add("hands", f"{len(hand_items)} weapons and off-hands ({', '.join(n for n, _ in hand_items)}), and "
-                     f"{'one weapon set holds' if sets == 1 else 'two weapon sets hold'} {2 * sets}.")
-    else:
-        hands = sum(2 if t in TWO_HANDED else 1 for _, t in hand_items)
-        if hands > 2 * sets:
-            two = [n for n, t in hand_items if t in TWO_HANDED]
-            out.append(Found("two_handed", f"{', '.join(two)} {'is' if len(two) == 1 else 'are'} two-handed: with "
-                                           f"{', '.join(n for n, t in hand_items if t not in TWO_HANDED) or 'another'} "
-                             f"that's more than {2 * sets} hands, unless an exception applies (Giant's Blood, The Bringer "
-                             "of Rain, Instruments of Power, Bow + Quiver)."))
+    out.extend(hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_ascendancies, uniques))
 
     # (UI5) a unique's 'Limited to' line: copies per character (Jewels; Historic shares one)
     counts: dict[str, int] = {}
@@ -274,6 +274,85 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
             out.append(Found("buttons", f"{len(pressed)} required skills you press ({', '.join(pressed)}) and a cap of "
                                         f"{request.max_buttons} buttons: some must be triggered or socketed in a meta."))
     return out
+
+
+THIRD_SET_WITH = " (with Master at Arms' third set)"
+GIANTS_LINES = ("Giant's Blood", "You can wield Two-Handed Axes, Maces and Swords in one hand")
+
+
+def _source_possible(keystone, lines, req_uniques, forbidden, uniques) -> list[str]:
+    """(UI6) The sources of an exception the request leaves possible: the keystone (unless banned as a passive), every
+    REQUIRED unique carrying one of `lines`, and every other such unique not banned by name or class."""
+    banned_p = set(forbidden.get("passives") or [])
+    banned_u = set(forbidden.get("uniques") or [])
+    banned_c = set(forbidden.get("item_classes") or [])
+    found = [keystone] if keystone not in banned_p else []
+    for name, u in uniques.items():
+        if any(line in lines for line in u.get("lines", [])):  # ({variant:N} prefixes are already stripped)
+            if name in req_uniques or (name not in banned_u and u.get("type") not in banned_c):
+                found.append(name)
+    return found
+
+
+def hand_slots(types: list[str], giants=False, focus_staff=False, sceptre_talisman=False) -> int:
+    """(UI6) Hand slots the items fill with the given exceptions: a two-hander 2 (1 for an axe / mace / sword under
+    Giant's Blood); a Quiver beside a Bow, a Focus beside a Staff (Instruments of Power), a Sceptre beside a Talisman
+    (Lord of the Wilds) shares the two-hander's set (0)."""
+    slots = sum(1 if t not in TWO_HANDED or (giants and t in ONE_HAND_FOR_GIANTS) else 2 for t in types)
+    paired = min(types.count("Quiver"), types.count("Bow"))
+    if focus_staff:
+        paired += min(types.count("Focus"), types.count("Staff"))
+    if sceptre_talisman:
+        paired += min(types.count("Sceptre"), types.count("Talisman"))
+    return slots - paired
+
+
+def hand_findings(request, data, hand_items, req_uniques, forbidden, allowed_ascendancies, uniques) -> list[Found]:
+    """(UI6) Rules 'hands' / 'two_handed', COMBINED: hands = 2 x the sets the build can have (1 / 2 / 3 with Master at
+    Arms); two-handers take 1 hand while Giant's Blood can be in the build; the pairings share a set. An ERROR only when
+    even every possible exception can't fit; a WARNING names what a fit needs."""
+    if not hand_items:
+        return []
+    names = ", ".join(n for n, _ in hand_items)
+    types = [t for _, t in hand_items]
+    base = 1 if request.weapon_swap == "never" else 2
+    third = base == 2 and master_at_arms_possible(request, data, allowed_ascendancies)
+    most = base + (1 if third else 0)
+    giants = _source_possible("Giant's Blood", GIANTS_LINES, req_uniques, forbidden, uniques) \
+        if any(t in ONE_HAND_FOR_GIANTS for t in types) else []
+    banned_p = set(forbidden.get("passives") or [])
+    iop = "Instruments of Power" not in banned_p and "Focus" in types and "Staff" in types
+    lotw = "Lord of the Wilds" not in banned_p and "Sceptre" in types and "Talisman" in types
+    strict = hand_slots(types)
+    loose = hand_slots(types, giants=bool(giants), focus_staff=iop, sceptre_talisman=lotw)
+    sets_word = lambda n: {1: "one weapon set holds", 2: "two weapon sets hold", 3: "three weapon sets hold"}[n]
+    if loose > 2 * most:
+        extra = []
+        if any(t in TWO_HANDED for t in types):
+            extra.append("each two-hander takes both hands" + (" (Giant's Blood isn't possible: banned)" if
+                         any(t in ONE_HAND_FOR_GIANTS for t in types) and not giants else ""))
+        return [Found("hands", f"{len(hand_items)} weapons and off-hands ({names}) need {loose} hands"
+                               f"{' (' + '; '.join(extra) + ')' if extra else ''}, and {sets_word(most)} {2 * most}"
+                               f"{THIRD_SET_WITH if third else ''}.")]
+    needs = []
+    if strict > 2 * base or loose > 2 * base:
+        # what the fit leans on, cheapest first: the pairings, then Giant's Blood, then the third set
+        fit = lambda **kw: hand_slots(types, **kw)
+        if iop and fit(focus_staff=True) < strict:
+            needs.append("Instruments of Power (a Focus beside a Staff)")
+        if lotw and fit(sceptre_talisman=True) < strict:
+            needs.append("Lord of the Wilds (a non-unique Sceptre beside a Talisman)")
+        if giants and fit(giants=True, focus_staff=iop, sceptre_talisman=lotw) < fit(focus_staff=iop, sceptre_talisman=lotw) \
+                and fit(focus_staff=iop, sceptre_talisman=lotw) > 2 * base:
+            needs.append(f"Giant's Blood or The Bringer of Rain for the two-handed axes, maces and swords (possible "
+                         f"here: {', '.join(giants)})")
+    if loose > 2 * base:
+        what = " and ".join(needs + ["Master at Arms' third weapon set"])
+        return [Found("hands:warning", f"{len(hand_items)} weapons and off-hands ({names}): needs {what}; {THIRD_SET_NOTE}.")]
+    if strict > 2 * base:
+        return [Found("two_handed", f"{names}: {strict} hands, and {sets_word(base)} {2 * base}: fits only with "
+                                    f"{' and '.join(needs) or 'an exception'}; the search must take it.")]
+    return []
 
 
 def master_at_arms_possible(request, data, allowed_ascendancies) -> bool:
