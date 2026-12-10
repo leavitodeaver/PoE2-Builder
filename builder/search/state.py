@@ -21,6 +21,14 @@ from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS
                                       Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
+SKIP_UNLOADABLE = os.environ.get("POE2_SEARCH_SKIP_UNLOADABLE", "1") != "0"  # (SEARCH73: Build._skip_unloadable)
+# A what-if case whose gem PoB can't load: no damage at all, so it scores NO_DAMAGE_OFFSET below every real case
+UNLOADABLE_RESULT = {"FullDPS": 0.0, "CombinedDPS": 0.0, "TotalDPS": 0.0, "SkillDPS": []}
+
+
+def unloadable_case(case: dict, name: str) -> bool:
+    """Whether a gemDeltas case asks PoB for the gem `name` (put in a slot, or one of a new group's gems)."""
+    return case.get("gem") == name or name in (case.get("newGroup") or ())
 UNKNOWN_GEM = re.compile(r"unknown gem (.+)$", re.M)  # (SEARCH72: the bridge's gemByName error, _preview_reinstall)
 # (SEARCH57; GEM61's ask via the manager 3 Dec) The settle's own noise in score units: Search.settle calls a build at rest
 # once its DPS moves under inner.UPKEEP_REST (0.1%), so two settles of one build can differ by up to that; the score is
@@ -488,9 +496,13 @@ class Build:
         try:
             result = self._dispatch(method, kwargs)
         except PobError as error:
-            if not self._preview_reinstall(error):
-                raise
-            result = self._dispatch(method, kwargs)
+            if self._preview_reinstall(error):
+                try:
+                    result = self._dispatch(method, kwargs)
+                except PobError as again:
+                    result = self._skip_unloadable(method, kwargs, again)
+            else:
+                result = self._skip_unloadable(method, kwargs, error)
         if method == "allocate" and self._stonefist_toggled(kwargs):
             gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
             if gloves is not None and gloves.raw:
@@ -507,6 +519,40 @@ class Build:
             kwargs = master_at_arms.before_call(self, method, kwargs)
             return master_at_arms.after_call(self, method, self.engine.call(method, **kwargs))
         return self.engine.call(method, **kwargs)
+
+    def _skip_unloadable(self, method: str, kwargs: dict, error: BaseException) -> Any:
+        """(SEARCH73; FASTA2's POE2T17783 / 17784 via the manager 10 Dec 14:59: "finalize must never ask PoB for a gem PoB
+        can't load") A what-if batch (gemDeltas) that fails on "unknown gem <name>" after the preview reinstall (or
+        with the preview off) is sent again without that gem's cases, as often as names fail. Each dropped case reads
+        UNLOADABLE_RESULT (no damage: NO_DAMAGE_OFFSET, so no step ever picks it) and is counted in
+        self.unloadable_gems ({name: cases}). Any other method or error: raised as before (a commit of an unknown gem
+        stays an error). POE2_SEARCH_SKIP_UNLOADABLE=0: off."""
+        cases = list(kwargs.get("cases") or [])
+        if method != "gemDeltas" or not SKIP_UNLOADABLE or not cases:
+            raise error
+        dropped: dict[int, str] = {}
+        while True:
+            match = UNKNOWN_GEM.search(str(error))
+            name = match.group(1).strip() if match else None
+            hit = [i for i, case in enumerate(cases) if i not in dropped and name is not None and unloadable_case(case, name)]
+            if not hit:
+                raise error
+            for i in hit:
+                dropped[i] = name
+            counts = self.__dict__.setdefault("unloadable_gems", {})
+            counts[name] = counts.get(name, 0) + len(hit)
+            kept = [case for i, case in enumerate(cases) if i not in dropped]
+            try:
+                result = (self._dispatch(method, {**kwargs, "cases": kept}) if kept
+                          else {"results": []})
+                break
+            except PobError as again:
+                error = again
+        results = iter(result.get("results") or [])
+        result = dict(result)
+        result["results"] = [dict(UNLOADABLE_RESULT, unloadableGem=dropped[i]) if i in dropped else next(results)
+                             for i in range(len(cases))]
+        return result
 
     def _preview_reinstall(self, error: BaseException) -> bool:
         """(SEARCH72; FASTA2's POE2T17783 / 17784 via the manager 10 Dec 07:33: finalize's "gemDeltas: unknown gem Abundant
