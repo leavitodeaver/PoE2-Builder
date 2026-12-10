@@ -127,3 +127,20 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2720", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2729",
             "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2546", "data/game-26650308/tables Stats local_life_leech_from_physical_damage_permyriad"]
   status: proposed
+
+- id: bonded-wrong-poba4-global-block-chance
+  title: 'Bonded "N% increased Block chance" (Ancient Rune of Dueling on a buckler, the gloves rune) is GLOBAL (POBA4 rank 45, WRONG-SCOPE; full redo batch 2)'
+  kind: bonded_wrong
+  match: '^(\d+)% increased Block chance$'
+  replace: ['{1}% reduced Block chance', '{1}% increased Global Block chance']
+  confidence: datamined
+  notes: >-
+    The Bonded stat is block_chance_+% (Stats IsLocal false), on two runes only (checked: every SoulCoreStats row with
+    stat 2525 in Stats or BondedStats: row 413, Buckler category, 15%; row 377, Gloves category, 20%). PoB puts Bonded
+    lines in the item's lines before calcLocal (Item.lua 2232), so on a buckler Item.lua 2599 folds the 15% into the
+    buckler's own Block chance (local). The stand-ins cancel that ("reduced" folds the same way) and add the global
+    line under PoB's Global tag (ModParser 1188). On gloves (no Block base) all three lines are global: net the rune's
+    own 20%, unchanged. A single shield's block reads the same either way; the difference is with other block sources.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2232", "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2599",
+            "data/game-26650308/tables SoulCoreStats 377 / 413, Stats block_chance_+%"]
+  status: proposed
