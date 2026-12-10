@@ -81,7 +81,9 @@ def test_a_ring_must_say_its_slot(data):
 
 
 def test_an_item_pob_cant_read_is_an_error_naming_why(data):
-    assert "no 'Rarity:' line" in read_item("Doom Crusher\nBlacksmith Maul", data).error
+    # (UI4) a paste without its Rarity line is read (tests/test_itemtext.py); one naming nothing known says why
+    assert read_item("Doom Crusher\nBlacksmith Maul", data).error is None
+    assert "couldn't work it out" in read_item("Doom Crusher\nNot A Real Maul", data).error
     assert "no item base" in read_item("Rarity: Rare\nDoom Crusher\nNot A Real Maul", data).error
     assert "no unique named" in read_item("Rarity: Unique\nNobody's Hammer\nBlacksmith Maul", data).error
     assert read_item("Rarity: Unique\nBrain Rattler\nStudded Greatclub", data).error is None
@@ -133,6 +135,14 @@ def test_a_pasted_rare_weapon_is_kept_in_its_slot_at_no_cost(engine):
     gear.gear_round(__import__("builder").clock.now() + 30, full=True)
     assert build.equipped["Weapon 1"].name == "Doom Crusher"  # (no gear round replaces it)
     assert build.spent() >= spent - 1e-9 and all(o.price == 0.0 for s, o in build.equipped.items() if s == "Weapon 1")
+
+
+def test_a_pasted_rare_without_its_rarity_line_reaches_pob_as_a_rare(engine):
+    # (UI4) PoB reads a paste with no Rarity line as a unique; the reader puts the worked-out line in
+    no_rarity = MAUL.replace("Item Class: Two Hand Maces\nRarity: Rare\n", "")
+    search, _ = _search(engine, owned_items=[{"text": no_rarity}])
+    items = {i["slot"]: i for i in search.build.call("facts", fields=[])["items"]}
+    assert items["Weapon 1"]["name"] == "Doom Crusher" and items["Weapon 1"]["rarity"] == "RARE"
 
 
 def test_an_owned_required_unique_costs_nothing_in_the_budget(engine):
