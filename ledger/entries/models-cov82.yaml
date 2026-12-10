@@ -216,5 +216,7 @@
     (10 Dec 03:55) movement speed moves DPS through coverage.MOVEMENT_READERS, so "1% increased Movement Speed" x the
     capped count of the build's own reflected Poisons on you (poisons_on_you) now goes in like the Damage line
     (model-read-mechc43-damage-per-poison-on-you). Carrier: the Cultivated hand-wraps (R33-19, MEDIUM-HIGH).
+    PoB parses the line (ModCache 1661: MovementSpeed INC per Multiplier:PoisonStacks, limit 50) but counts 0 because
+    nothing writes multiplierPoisonOnSelf (ConfigOptions 1116; it would also imply Poisoned): AUDIT71 A67-90.
   sources: ["builder/search/recovery.py (per_poison_lines, COV82)"]
   status: proposed

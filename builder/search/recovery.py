@@ -3271,13 +3271,17 @@ def per_poison_lines(texts: list[str], stats: dict) -> tuple[list[dict], list[di
                      "play": "Keep Poisoning the boss: your Poisons reflect onto you and feed it" if got > 0 else ""})
     for each, top in speed:
         # (COV82; the manager's ruling 10 Dec 03:55: movement speed moves DPS through coverage.MOVEMENT_READERS) applied
-        # at the average count, as the Damage line is (before: a row, "movement isn't scored")
+        # at the average count, as the Damage line is (before: a row, "movement isn't scored"). (AUDIT71 A67-90) PoB DOES
+        # parse it (ModCache 1661: MovementSpeed INC per Multiplier:PoisonStacks, limit 50) but counts 0 because nothing
+        # writes multiplierPoisonOnSelf ("# of Poison on You", ConfigOptions 1116, which also implies Poisoned); were
+        # that box ever written, this line and the Damage line would count twice
         got = min(each * count, top)
         if got > 0:
             mods.append(models.line("1% increased Movement Speed", got))
         rows.append({"label": f"{each:g}% increased Movement Speed for each Poison on you (up to {top:g}%)*",
                      "value": f"{got:.1f}% increased Movement Speed",
-                     "basis": f"{how}; PoB counts none; read by the movement models (Volt, the walk back, ...)",
+                     "basis": (f"{how}; PoB parses it on Multiplier:PoisonStacks but counts 0 (its '# of Poison on "
+                               "You' box is never set); read by the movement models (Volt, the walk back, ...)"),
                      "confidence": "MEDIUM-LOW", "play": ""})
     for each in chaos:
         rows.append({"label": f"+{each:g}% to Chaos Resistance per Poison on you (a row)*",
