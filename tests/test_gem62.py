@@ -56,7 +56,7 @@ def test_each_set_model_reads_rows_without_its_own_line(name):
     calls = [i for i, line in enumerate(src) if f"models.{name}(" in line]
     assert calls, name
     for i in calls[:1]:  # (the main skill's call; a side Fissure call reads another group's rows, no line of its own)
-        read = next(j for j in range(i, max(0, i - 90), -1) if "setRates" in src[j])
+        read = next(j for j in range(i, max(0, i - 120), -1) if "setRates" in src[j])  # (90 -> 120: TRAIN173, MECHBB6 44bea411e's Forge Hammer lines sit between)
         window = " ".join(src[read:read + 3])
         assert "clean_rows(" in window, (name, src[read])
     assert len(re.findall(r"def unscale_own", (Path(models.__file__)).read_text(encoding="utf-8"))) == 1
