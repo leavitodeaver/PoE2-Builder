@@ -152,3 +152,37 @@ def test_a_pressed_side_spells_mana_reaches_the_cost_cap(engine, side):
     assert side in how and spend >= cost * uses * 0.999
     if note is not None:
         assert "presses PoB doesn't charge" in note["basis"] and side in note["basis"]
+
+
+def test_kelaris_beetle_command_is_pressed_and_charged(engine):
+    """(MECHD33; AUDIT72 A67-92) a Spark main with a side Kelari's Malediction: the beetles' Command presses go on
+    build.item_presses at kelari_command_presses' rate and press_mana charges their Mana (COMMAND_MANA)."""
+    from builder.request.schema import Choices
+
+    main, side = "Spark", models.KELARI
+    payload = make_payload(BuildRequest(main_skill=main, level=90, require=Choices(skills=[side])))
+    skeletons = enumerate_skeletons(Context(payload), [main, side])
+    if not skeletons or not skeletons[0]:
+        pytest.skip(f"no skeleton places {side} beside {main}")
+    search = Search(engine, None, payload, skeletons[0][0].as_dict(), 0, full=True)
+    search.setup(quests=False)
+    search.resolve()
+    search.settle_still()
+    build = search.build
+    if not any(x.get("name") == side for g in build.groups() for x in g.get("gems") or []):
+        build.set_group(gems=[{"name": side, "level": 20}], fullDPS=True)  # (the skeleton may leave it out)
+    search.settle_still()
+    search.settle_still()
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    beetle = next((s for s in found if s.name == side), None)
+    assert beetle is not None
+    stats = build.stats or {}
+    rate, play = models.kelari_command_presses(beetle, {**stats, "_skills": found})
+    recorded = (getattr(build, models.ITEM_PRESSES, None) or {}).get(f"Command: {side}")
+    spend, how = search.assumptions.press_mana(next(s for s in found if s.name == main), found)
+    print(f"PROBE kelari: rate {rate:.4f} ({play}); recorded {recorded}; press_mana {spend:.2f} ({how})")
+    if rate <= 0:
+        assert recorded is None
+        pytest.skip("no corpse source here: no beetle presses (0, the no-source rule)")
+    assert recorded is not None and recorded[0] == pytest.approx(rate, rel=0.05)
+    assert side in how and spend >= models.command_mana(side, beetle.level) * recorded[0] * 0.999

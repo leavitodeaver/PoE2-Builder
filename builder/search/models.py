@@ -2402,6 +2402,10 @@ COMMAND_MANA = {
                           124, 137, 150, 165, 180, 198, 216, 237, 259, 283, 309, 337, 367, 400, 436, 475, 517, 562),
     "Mist Raven": (8,) * 40,
     "Mad Flight": (0,) * 40,
+    # (MECHD33, AUDIT72 A67-92) Kelari's Malediction's Corpse Beetles' Command (CommandCorpseBeetleExplodePlayer, CostTypes
+    # Mana; 78 at level 20, checked 26650308): pressed at kelari_command_presses' rate
+    "Kelari's Malediction": (7, 9, 10, 12, 14, 16, 18, 21, 23, 27, 30, 34, 38, 42, 47, 52, 58, 64, 71, 78, 86, 95, 105,
+                             115, 127, 139, 152, 167, 183, 200, 219, 239, 261, 284, 310, 338, 368, 401, 436, 474),
 }
 
 
@@ -26997,6 +27001,20 @@ def djinn_critical_weakness(presses: dict[str, tuple[float, str]], radius: float
                        if extra else ""),
                     per * rate))
     return out
+
+
+def kelari_command_presses(skill: Skill, stats: dict) -> tuple[float, str]:
+    """(MECHD33; AUDIT72 A67-92, an OVERCOUNT: free Mana, a free button) (the Corpse Beetles' Command presses a second,
+    the play): the model's own play, "Command the beetles as they come" (kelari_beetles_share), is one press per corpse
+    consumed (the `per` beetles it spawns go at once), so the build's rate is kelari_beetle_explosions' corpses a second,
+    not a flat guess (CLAUDE.md's no-flat-rate rule); 0 with no corpse source. Row (named, not taken): commanding only
+    when the beetle limit is full, one press per limit / per corpses, fewer presses for the same explosions. The Command's
+    0.4 s cast stays uncharged (kelari_beetles_share's labelled gap)."""
+    per = number(skill.level_stats.get("skill_specific_stat_description_mode")) or KELARI_PER_CORPSE
+    explosions, how = kelari_beetle_explosions(skill, stats)
+    presses = explosions / per if per > 0 else 0.0
+    return presses, (f"Command the Corpse Beetles as they come: {presses:.3g} presses/s, one a corpse consumed ({how}); "
+                     "without it the beetles don't explode (+0).")
 
 
 def kelari_beetle_explosions(skill: Skill, stats: dict) -> tuple[float, str]:

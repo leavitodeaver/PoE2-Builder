@@ -11669,6 +11669,14 @@ class Assumptions:
             presses = getattr(build, models.ITEM_PRESSES, None)
             if isinstance(presses, dict):
                 presses["Command: Skeletal Sniper"] = (sniper_notes[-1]["uses"], sniper_notes[-1]["play"])
+        # (MECHD33, AUDIT72 A67-92) Kelari's Malediction's beetle model scores their explosions, so their Command is
+        # pressed: one button (R102-49) and its Mana (press_mana, COMMAND_MANA) at kelari_command_presses' rate
+        for beetle in (s for s in found if s.name == models.KELARI):
+            beetle_rate, beetle_play = models.kelari_command_presses(beetle, {**stats, "_skills": found})
+            presses = getattr(build, models.ITEM_PRESSES, None)
+            if beetle_rate > 0 and isinstance(presses, dict):
+                presses[f"Command: {models.KELARI}"] = (beetle_rate, beetle_play)
+            break
         # (MECHD31, AUDIT66 A66-92: the extra Command presses of several minions in turn are the player's time, charged
         # to the ledger, and each Command a press: models.command_press_time's note)
         presses = getattr(build, models.ITEM_PRESSES, None)
@@ -22795,8 +22803,11 @@ class Assumptions:
         total, parts = 0.0, []
         shares = getattr(build, "player_time_shares", None) or {}
         granted = shares.get("uses") if isinstance(shares, dict) else None
+        # (MECHD33, POE2T18620: PoB lists a "Command" row in Kelari's Malediction's group; a Command's Mana is
+        # item_presses' below, so its rows are left out here: one charge)
         side, side_how = (side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
-                                          granted=granted if isinstance(granted, dict) else None)
+                                          granted=granted if isinstance(granted, dict) else None,
+                                          skip_rows=("Command",))
                           if callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))
                           else (0.0, ""))  # (a stand-in build with no groups: no side groups)
         if side > 0:
@@ -26014,12 +26025,13 @@ SIDE_MANA = "the other groups' Mana costs x their use rates"
 
 
 def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = (),
-                    skip_groups: set | None = None, granted: dict | None = None) -> tuple[float, str]:
+                    skip_groups: set | None = None, granted: dict | None = None,
+                    skip_rows: tuple[str, ...] = ()) -> tuple[float, str]:
     """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
     press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
     (MECHC81: a Sigil's own cast). (MECHD33, Assumptions.press_mana) `skip_groups`: group indices left out; `granted`:
     the player-time ledger's {models.press_uses_key(group, name): uses a second granted} for the rows it presses (used
-    instead of skill_use_rate's for those)."""
+    instead of skill_use_rate's for those); `skip_rows`: useRates rows whose name starts with one of these left out."""
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
@@ -26032,6 +26044,8 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
     for rate in build.call("useRates", indices=indices)["rates"]:
         cost = number(rate.get("manaCost"))
         if cost <= 0:
+            continue
+        if skip_rows and str(rate.get("name") or "").startswith(skip_rows):
             continue
         key = models.press_uses_key(rate.get("index"), rate.get("name"))
         if granted is not None and key in granted:  # (MECHD33: the ledger's granted presses, press_mana)
