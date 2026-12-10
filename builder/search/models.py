@@ -41630,7 +41630,9 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
     count = sum(number(s.summon.get("limit")) for s in reviving)
     if count <= 0 and temporary is not None and temporary <= 0:  # (MECH149: no minion at all to drain, above)
         scale = 1 / (1 + more / 100)
-        return [raw_mod("Damage", "MORE", 100 * (scale - 1), main.name)], [{
+        # (TRAIN173, AUDIT66 A66-103: MECHBB6's main_group_only on this return too, or a same-name group without Minion
+        # Pact loses its 30% / 35% here: an UNDERCOUNT)
+        return main_group_only([raw_mod("Damage", "MORE", 100 * (scale - 1), main.name)], main), [{
             "label": "Minion Pact: no minion to drain*", "value": f"x{scale:.3f} (its {more:g}% more out)",
             "basis": (f"PoB gives Minion Pact's {more:g}% more whenever a minion skill's limit is counted in your "
                       "Presence; the gem 'only takes effect if you have a Minion with enough life to drain', and this "

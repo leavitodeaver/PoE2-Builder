@@ -164,3 +164,13 @@ def test_minion_pact_cut_reaches_only_the_main_groups_copy():
     stats = {"Speed": 2.0, "Life": 2000, "_minion_lives": {"Raise Zombie": 1500}}
     mods, _ = models.minion_pact_model([zombies, main, other], main, stats)
     assert len(mods) == 1 and mods[0]["skill"] == "Spark" and mods[0]["group"] == 3
+
+
+def test_minion_pact_no_minion_cut_reaches_only_the_main_groups_copy():
+    """(TRAIN173, AUDIT66 A66-103) MECH149's 891a7f18a 'no minion to drain' return is main-group-only too."""
+    main = Skill("Spark", group=3, spell=True,
+                 support_stats={models.MINION_PACT_STAT: 100, "support_minion_pact_damage_+%_final": 30})
+    other = Skill("Spark", group=4, spell=True)
+    mods, notes = models.minion_pact_model([main, other], main, {"Speed": 2.0, "Life": 2000}, temporary=0.0)
+    assert "no minion to drain" in notes[0]["label"]
+    assert len(mods) == 1 and mods[0]["group"] == 3
