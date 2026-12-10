@@ -242,13 +242,92 @@ RUNE_FLAGS_10 = {
 }
 
 
+# (POBA3F sweep) 1.0's augment TEXT the notes give (1.0.0 lines 1399-1429), the one table: GameData.runes and the ledger's
+# rune_lines read it through rune_10, and PobEngine.sync_rules hands it to the bridge (BRIDGE_R10.setRuneOverrides), which
+# puts it in PoB's data.itemMods.Runes, so PoB parses the 1.0 line when it builds a socketed item's rune lines (Item.lua
+# UpdateRunes parses the entry's text each time). name -> {slot: {"lines": [the slot's whole 1.0 lines] (absent: kept),
+# "orders": {line number: statOrder} for a line of a new stat (absent: the old line's order at that place; past the old
+# count, 99000 + n), "bonded" / "bonded_orders": the same for the Bonded lines}}. Existing runes change too: a socketed
+# rune reads the game's current text (the notes say "existing items are unaffected" only of Kingsguard, line 1404).
+RUNE_TEXT_10: dict[str, dict[str, dict]] = {
+    # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
+    "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+}
+
+
+def _orders(old: list, count: int, fixed: dict) -> list:
+    return [fixed.get(n + 1, old[n] if n < len(old) else 99000 + n + 1) for n in range(count)]
+
+
+def _rune_text(entry: dict, over: dict) -> dict:
+    out = dict(entry)
+    if "lines" in over:
+        for key in [k for k in out if k.isdigit()]:
+            del out[key]
+        out.update({str(n + 1): line for n, line in enumerate(over["lines"])})
+        out["statOrder"] = _orders(entry.get("statOrder") or [], len(over["lines"]), over.get("orders") or {})
+    if "bonded" in over:
+        old = entry.get("bonded") or {}
+        out["bonded"] = {**{str(n + 1): line for n, line in enumerate(over["bonded"])},
+                         "statOrder": _orders(old.get("statOrder") or [], len(over["bonded"]), over.get("bonded_orders") or {})}
+    return out
+
+
 def rune_10(rune: dict) -> dict:
-    """An augment's data entry under 1.0 (RUNE_FLAGS_10 on each slot entry); 0.5, or an augment not listed: as it is."""
-    flags = RUNE_FLAGS_10.get(rune.get("name"))
-    if not flags or not rules10.on():
+    """An augment's data entry under 1.0 (RUNE_FLAGS_10 on each slot entry, RUNE_TEXT_10's lines on the slots named);
+    0.5, or an augment not listed: as it is."""
+    name = rune.get("name")
+    flags, text = RUNE_FLAGS_10.get(name), RUNE_TEXT_10.get(name)
+    if not (flags or text) or not rules10.on():
         return rune
-    slots = {k: ({**v, **flags} if isinstance(v, dict) else v) for k, v in rune["slots"].items()}
+    slots = {}
+    for key, entry in rune["slots"].items():
+        if isinstance(entry, dict):
+            entry = {**entry, **(flags or {})}
+            if text and key in text:
+                entry = _rune_text(entry, text[key])
+        slots[key] = entry
     return {**rune, "slots": slots}
+
+
+def lua_rune_overrides(runes: list[dict]) -> str:
+    """RUNE_TEXT_10 as a Lua table literal for BRIDGE_R10.setRuneOverrides: {[name] = {[slot] = {lines = {...}, statOrder =
+    {...}, bonded = {[1] = ..., statOrder = {...}}}}}, the slot entries as rune_10 makes them from `runes` (the 0.5 data)."""
+    import json
+
+    def text(value: str) -> str:
+        assert value.isascii(), value  # (json.dumps escapes only what Lua 5.1 reads the same way)
+        return json.dumps(value)
+
+    def lines(entry: dict) -> str:
+        keys = sorted((k for k in entry if k.isdigit()), key=int)
+        orders = ", ".join(repr(o) for o in entry.get("statOrder") or [])
+        return ", ".join(text(entry[k]) for k in keys) + f", statOrder = {{{orders}}}"
+
+    by_name = {r["name"]: r for r in runes}
+    out = []
+    for name, slots in RUNE_TEXT_10.items():
+        if name not in by_name:
+            continue
+        made = _rune_slots_10(by_name[name])
+        parts = []
+        for slot, over in slots.items():
+            entry = made.get(slot)
+            if not isinstance(entry, dict):
+                continue
+            fields = []
+            if "lines" in over:
+                fields.append(f"lines = {{{lines(entry)}}}")
+            if "bonded" in over:
+                fields.append(f"bonded = {{{lines(entry['bonded'])}}}")
+            parts.append(f"[{text(slot)}] = {{{', '.join(fields)}}}")
+        out.append(f"[{text(name)}] = {{{', '.join(parts)}}}")
+    return "{" + ", ".join(out) + "}"
+
+
+def _rune_slots_10(rune: dict) -> dict:
+    text = RUNE_TEXT_10.get(rune.get("name")) or {}
+    return {k: (_rune_text(v, text[k]) if isinstance(v, dict) and k in text else v) for k, v in rune["slots"].items()}
 
 def pool_groups_10(mods: list[dict]) -> list[dict]:
     """The rows with POOL_GROUPS_REMOVED_10's weights zeroed on the named tags (1.0 only; 0.5: as they are)."""

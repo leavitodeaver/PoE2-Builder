@@ -116,6 +116,13 @@ def _summed(lines: list[str]) -> list[str]:
     return out
 
 
+def _slots_10(name: str, runes: dict[str, dict]) -> dict:
+    """A rune's slot entries under the rules in force (items10.rune_10: 1.0's text and flags; 0.5: as the data has them)."""
+    from builder.search.items10 import rune_10
+
+    return rune_10({"name": name, "slots": runes.get(name) or {}})["slots"]
+
+
 def rune_lines(rune_names: list[str], base: dict, directory: Path | None = None) -> list[str]:
     """The (non-Bonded) lines these runes put on this base, summed as PoB sums them."""
     from builder.search.rares import rune_categories
@@ -124,7 +131,7 @@ def rune_lines(rune_names: list[str], base: dict, directory: Path | None = None)
     runes = _runes(directory)
     lines = []
     for name in rune_names:
-        for category, entry in (runes.get(name) or {}).items():
+        for category, entry in _slots_10(name, runes).items():
             if category in categories and isinstance(entry, dict):
                 lines += [entry[k] for k in sorted((k for k in entry if k.isdigit()), key=int)]
     return _summed(lines)
@@ -138,7 +145,7 @@ def bonded_rune_lines(rune_names: list[str], base: dict, directory: Path | None 
     runes = _runes(directory)
     by_type: dict[str, list[str]] = {}
     for name in rune_names:
-        for category, entry in (runes.get(name) or {}).items():
+        for category, entry in _slots_10(name, runes).items():
             if category in categories and isinstance(entry, dict) and isinstance(bonded := entry.get("bonded"), dict):
                 by_type.setdefault(entry.get("type") or "Rune", []).extend(
                     bonded[k] for k in sorted((k for k in bonded if k.isdigit()), key=int))

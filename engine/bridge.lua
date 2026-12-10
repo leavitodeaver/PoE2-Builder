@@ -4521,6 +4521,56 @@ function BRIDGE_R10.setBaseOverrides(on, overrides, damage)
 	end
 end
 
+-- (POBA3F sweep; 1.0.0 lines 1399-1429) 1.0's augment text, from builder/search/items10.RUNE_TEXT_10 (the one table:
+-- GameData.runes and the ledger read it too): overrides = { [name] = { [slot] = { lines = { "...", statOrder = { } },
+-- bonded = { "...", statOrder = { } } } } }. Each named slot entry of PoB's data.itemMods.Runes is replaced by a copy
+-- carrying the 1.0 lines (Item.lua UpdateRunes parses the entry's text whenever it rebuilds an item's rune lines), and the
+-- original entry is put back when the rules change (the engine calls this with setBaseOverrides, PobEngine.sync_rules).
+function BRIDGE_R10.setRuneOverrides(on, overrides)
+	local runes = data.itemMods and data.itemMods.Runes
+	if not runes then
+		return
+	end
+	for name, slots in pairs(BRIDGE_R10.runeSaved or { }) do
+		for slot, saved in pairs(slots) do
+			if runes[name] then
+				runes[name][slot] = saved
+			end
+		end
+	end
+	BRIDGE_R10.runeSaved = { }
+	if not on then
+		return
+	end
+	for name, slots in pairs(overrides or { }) do
+		local rune = runes[name]
+		for slot, over in pairs(rune and slots or { }) do
+			local entry = rune[slot]
+			if type(entry) == "table" then
+				local copy = { }
+				for key, value in pairs(entry) do
+					copy[key] = value
+				end
+				if over.lines then
+					for i = #entry, 1, -1 do
+						copy[i] = nil
+					end
+					for i, line in ipairs(over.lines) do
+						copy[i] = line
+					end
+					copy.statOrder = over.lines.statOrder
+				end
+				if over.bonded then
+					copy.bonded = over.bonded
+				end
+				BRIDGE_R10.runeSaved[name] = BRIDGE_R10.runeSaved[name] or { }
+				BRIDGE_R10.runeSaved[name][slot] = entry
+				rune[slot] = copy
+			end
+		end
+	end
+end
+
 -- (the manager 21:11, A67-30) the ONE Lua read of the 1.0 switch is REL1's global rules10_on() (r10-rel 443facbc8; it
 -- honours BRIDGE_RULES10): called when present; on a base without it, the per-call flag PobEngine.sync_rules sets
 function BRIDGE_R10.on()

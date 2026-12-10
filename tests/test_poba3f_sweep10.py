@@ -82,3 +82,34 @@ def test_astrids_creativity_socket_bound(monkeypatch):
     assert "Astrid's Creativity" in RuneCatalog(SimpleNamespace(data=GameData()), {}).socket_bound
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "Astrid's Creativity" not in RuneCatalog(SimpleNamespace(data=GameData()), {}).socket_bound
+
+
+def test_rune_text_10_hoghunt(monkeypatch):
+    """1402: Legacy of Hoghunt +3% Critical Hit Chance (0.5: +5%) in GameData.runes, the ledger's rune_lines and the Lua
+    table the engine hands the bridge (items10.RUNE_TEXT_10)."""
+    from builder.data import GameData
+    from builder.ledger.items import rune_lines
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    data = GameData()
+    entry = next(r for r in data.runes if r["name"] == "Legacy of Hoghunt")["slots"]["two hand mace"]
+    assert (entry["1"], entry["2"], entry["statOrder"]) == ("+3% to Critical Hit Chance", "Maim on Critical Hit", [944, 7615])
+    base = next(b for b in data.bases if b.get("type") == "Two Hand Mace")
+    assert "+3% to Critical Hit Chance" in rune_lines(["Legacy of Hoghunt"], base)
+    lua = items10.lua_rune_overrides(data._part("runes")["runes"])
+    assert '["Legacy of Hoghunt"] = {["two hand mace"] = {lines = {"+3% to Critical Hit Chance", "Maim on Critical Hit", ' \
+           'statOrder = {944, 7615}}}}' in lua
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    entry = next(r for r in GameData().runes if r["name"] == "Legacy of Hoghunt")["slots"]["two hand mace"]
+    assert entry["1"] == "+5% to Critical Hit Chance"
+    assert "+5% to Critical Hit Chance" in rune_lines(["Legacy of Hoghunt"], base)
+
+
+def test_rune_text_orders_for_new_lines():
+    """_rune_text: a line past the old count takes order 99000 + n; "orders" pins a new stat's; Bonded replaced whole."""
+    entry = {"1": "a", "2": "b", "statOrder": [5, 6], "bonded": {"1": "x", "statOrder": [7]}, "type": "Rune"}
+    out = items10._rune_text(entry, {"lines": ["a2", "b2", "c2"], "orders": {2: 42}, "bonded": ["y"]})
+    assert (out["1"], out["2"], out["3"], out["statOrder"]) == ("a2", "b2", "c2", [5, 42, 99003])
+    assert out["bonded"] == {"1": "y", "statOrder": [7]} and out["type"] == "Rune"
+    short = items10._rune_text(entry, {"lines": ["only"]})
+    assert "2" not in short and short["statOrder"] == [5]

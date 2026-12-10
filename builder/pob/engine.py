@@ -296,6 +296,12 @@ class PobEngine:
             types = ", ".join(f"[{json.dumps(t)}] = true" for t in TWO_HAND_MARTIAL_10)
             damage = f'{{factor = {TWO_HAND_DAMAGE_10!r}, types = {{{types}}}, subTypes = {{["Staff"] = "Warstaff"}}}}'
             self.lua.run(f"BRIDGE_RULES10 = {flag}; BRIDGE_R10.setBaseOverrides({flag}, {{{table}}}, {damage})", "rules10")
+            # (POBA3F sweep, 1.0.0 lines 1399-1429) 1.0's augment text (items10.RUNE_TEXT_10) into PoB's data.itemMods.Runes
+            from builder.data import GameData
+            from builder.search.items10 import lua_rune_overrides
+
+            runes = GameData()._part("runes")["runes"]  # (the 0.5 data: the table names the 1.0 lines)
+            self.lua.run(f"BRIDGE_R10.setRuneOverrides({flag}, {lua_rune_overrides(runes)})", "rules10 runes")
             self._rules10 = rules
 
     def call(self, method: str, **args: Any) -> Any:
