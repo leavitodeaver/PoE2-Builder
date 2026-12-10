@@ -1,0 +1,81 @@
+"""MECHBB6 (R10 MECH-B2): AUDIT66 A66-99. PoB rounds a skill's cost AFTER the 1.0 totem cost MORE (CalcOffence
+2321-2330), so the readers take PoB's own cost back out of the UNROUNDED ManaCostRaw (recovery.totem_own_cost), not
+the rounded ManaCost over the factor."""
+from __future__ import annotations
+
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import assumptions, models, recovery
+from builder.search.models import Skill
+
+
+def _more(factor, skill="Shockwave Totem", pool="Mana"):
+    return models.raw_mod(f"{pool}Cost", "MORE", 100 * (factor - 1), skill, tag=recovery.TOTEM_COST_TAG)
+
+
+def _pob(cost, factor, rate, flat=0.0):
+    """PoB's fields for a cost `cost` a use (`flat` of it a BASE total cost, added after the MORE), at `rate` uses a
+    second, under a TotemCost10 MORE `factor` (< 1: ceil, CalcOffence 2327-2328)."""
+    variable = cost - flat
+    shown = math.ceil(variable * factor) + flat
+    return {"ManaCost": shown, "ManaCostRaw": variable * factor + flat, "ManaPerSecondCost": shown * rate}
+
+
+@pytest.mark.parametrize("cost", [91.0, 50.0])
+def test_pobs_own_cost_comes_back_from_the_floor(cost):
+    floor = recovery.TOTEM_COST_FLOOR
+    own = _pob(cost, floor, 1.5)
+    assert own["ManaCost"] == 1  # (PoB's ceil: the rounded field says 1 a use)
+    got = recovery.totem_own_cost(own, [_more(floor)], "Shockwave Totem")
+    each, per_second, factor = got["Mana"]
+    assert factor == pytest.approx(floor)
+    assert each == pytest.approx(cost) and per_second == pytest.approx(cost * 1.5)
+    # (the old reading, the rounded cost over the factor: 1 / 0.01 = 100 a use, and 10,000 at the old 1e-4 floor)
+    assert own["ManaCost"] / factor == pytest.approx(100.0)
+    old = _pob(cost, 1e-4, 1.5)
+    assert old["ManaCost"] / 1e-4 == pytest.approx(10_000.0)
+    assert recovery.totem_own_cost(old, [_more(1e-4)], "Shockwave Totem")["Mana"][0] == pytest.approx(cost)
+
+
+def test_no_more_installed_reads_pobs_figures_as_they_are():
+    own = {"ManaCost": 91.0, "ManaCostRaw": 90.6, "ManaPerSecondCost": 137.5, "LifeCost": 0.0}
+    assert recovery.totem_own_cost(own, [], "Shockwave Totem")["Mana"] == (91.0, 137.5, 1.0)
+    # (another skill's MORE isn't this main's)
+    assert recovery.totem_own_cost(own, [_more(0.01, "Fireball")], "Shockwave Totem")["Mana"] == (91.0, 137.5, 1.0)
+
+
+def test_a_flat_total_cost_isnt_scaled_by_the_more():
+    # (pact10's PACT_TAG BASE ManaCost line: PoB adds it after the MORE, CalcOffence 2338)
+    pact = models.raw_mod("ManaCost", "BASE", 20.0, "Shockwave Totem", tag="Pact")
+    own = _pob(111.0, 0.01, 2.0, flat=20.0)
+    each, per_second, _ = recovery.totem_own_cost(own, [_more(0.01), pact], "Shockwave Totem")["Mana"]
+    assert each == pytest.approx(111.0) and per_second == pytest.approx(222.0)
+
+
+def test_life_has_no_raw_field_and_is_held_to_the_floors_bound():
+    own = {"LifeCost": 1.0, "LifePerSecondCost": 2.0}
+    each, per_second, factor = recovery.totem_own_cost(own, [_more(0.01, pool="Life")], "Shockwave Totem")["Life"]
+    assert each == pytest.approx(100.0) and per_second == pytest.approx(200.0)  # (<= 1 / TOTEM_COST_FLOOR a use)
+
+
+def test_a_larger_factor_reads_back_exactly_too():
+    own = _pob(91.0, 0.3, 1.0)  # (ceil(27.3) = 28 shown)
+    assert own["ManaCost"] == 28
+    assert recovery.totem_own_cost(own, [_more(0.3)], "Shockwave Totem")["Mana"][0] == pytest.approx(91.0)
+
+
+@pytest.mark.parametrize("cost", [91.0, 50.0])
+def test_no_placement_made_then_uses_spend_pobs_cost_not_ten_thousand(monkeypatch, cost):
+    # (the last pass's ratio was 0, its MORE at the floor; this pass a count main's totems are up and use the skill:
+    # each use costs PoB's own cost, not the rounded 1 over the factor)
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    floor = recovery.TOTEM_COST_FLOOR
+    fake = SimpleNamespace(mods=[_more(floor)], totem_cut="count")
+    main = Skill("Shockwave Totem", 1, attack=True)
+    own = {**_pob(cost, floor, 1.0), "Speed": 2.0}
+    spend, held, _ = assumptions.Assumptions.totem_use_spend(fake, main, own, 3.0)
+    assert held["Mana"] == pytest.approx(floor)
+    assert spend["Mana"] == pytest.approx(cost * 2.0 * 3.0)

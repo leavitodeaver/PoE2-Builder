@@ -5289,7 +5289,11 @@ TOTEM_COST_FIELDS = ("ManaCost", "LifeCost", "ManaPerSecondCost", "LifePerSecond
 TOTEM_COST_TAG = "TotemCost10"
 
 
-TOTEM_COST_FLOOR = 1e-4  # (MECHBB5: a totem cost ratio of 0 read as this, cost x0.0001: nothing, still invertible)
+# (MECHBB5: a totem cost ratio of 0 read as this, so the MORE stays invertible. MECHBB6, AUDIT66 A66-99: 0.01, not
+# 1e-4: the readers take the MORE out of PoB's UNROUNDED ManaCostRaw (totem_own_cost below), but Life has no Raw field,
+# so a Life cost's read-back is off by up to 1 / this a use (PoB's ceil, CalcOffence 2321-2330): <= 100, not 10,000.
+# PoB's own charge at the floor is ceil(0.01 x the cost), 1 Mana a use for a cost up to 100 (1e-4 gave 1 too))
+TOTEM_COST_FLOOR = 0.01
 
 
 def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> tuple[list[dict], list[dict]]:
@@ -5330,3 +5334,45 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> t
                              "use's cost then reads high: an OVERCOUNT for the single-use readers named in "
                              "recovery.totem_cost_10's note, LOW)"),
                    "confidence": "MEDIUM (RE-CHECK at 1.0)", "play": ""}]  # (MECHC103 682a7fd6b's label; TRAIN 172 merge)
+
+
+TOTEM_OWN_FIELDS = ("ManaCost", "ManaCostRaw", "LifeCost", "ManaPerSecondCost", "LifePerSecondCost")
+
+
+def totem_own_cost(own: dict, mods: list | None, main: str) -> dict[str, tuple[float, float, float]]:
+    """(MECHBB6, AUDIT66 A66-99) {pool: (PoB's own cost a use, its own cost a second, the TotemCost10 MORE factor taken
+    out)} for a totem main, read under the last pass's totem_cost_10 MORE (`mods`: the installed ones). PoB ROUNDS the
+    cost AFTER that MORE (CalcOffence 2321-2330: ceil(more x cost) below 1, floor above), so the rounded ManaCost over a
+    small factor read 1 / factor a use (10,000 Mana a use at the old 1e-4 floor, for a cost of 91 or 50 alike). So:
+    - Mana: PoB's ManaCostRaw (2316: the same cost, no rounding) with the factor divided out. Its flat part, PoB's
+      totalCost (BASE ManaCost / Cost lines, added AFTER the MORE, so not scaled by it: our own pact10 PACT_TAG line is
+      one; PoB's ModCache holds no such line, checked: grep 'ManaCost'/'"Cost"' BASE in ModCache.lua / ModParser.lua,
+      only ManaCostBase / BaseManaCostAsLifeCost, which feed the base cost the MORE does scale) is the BASE lines of
+      `mods` on the skill, taken off before and put back after.
+    - Life: no Raw field in PoB (only the Mana cost table carries baseCostRaw, CalcOffence 2197): the rounded LifeCost,
+      off by up to 1 / factor a use (<= 100 at TOTEM_COST_FLOOR; LOW, Life costs on totem mains are rare).
+    - The cost a second: that cost a use x PoB's own uses a second for it (its cost a second / its cost a use, both
+      under the MORE).
+    With no MORE installed (factor 1) PoB's own figures as they are."""
+    held = {"Mana": 1.0, "Life": 1.0}
+    flat = {"Mana": 0.0, "Life": 0.0}
+    for mod in mods or []:
+        if not isinstance(mod, dict) or mod.get("skill") != main:
+            continue
+        if mod.get("tag") == TOTEM_COST_TAG and mod.get("name") in ("ManaCost", "LifeCost"):
+            held[mod["name"][:-4]] *= 1 + _num(mod.get("value")) / 100
+        elif mod.get("type") == "BASE" and mod.get("name") in ("ManaCost", "LifeCost", "Cost"):
+            for pool in (("Mana", "Life") if mod["name"] == "Cost" else (mod["name"][:-4],)):
+                flat[pool] += _num(mod.get("value"))
+    out = {}
+    for pool in ("Mana", "Life"):
+        each, per_second, factor = _num(own.get(f"{pool}Cost")), _num(own.get(f"{pool}PerSecondCost")), held[pool]
+        if factor != 1.0 and factor > 0 and each > 0:
+            raw = own.get(f"{pool}CostRaw")
+            seen = _num(raw) if isinstance(raw, (int, float)) and raw > 0 else each
+            fixed = min(flat[pool], seen)
+            rate = per_second / each
+            each = (seen - fixed) / factor + fixed
+            per_second = each * rate
+        out[pool] = (each, per_second, factor)
+    return out

@@ -20228,14 +20228,15 @@ class Assumptions:
         divided out) x the totems up BEFORE the Mana cut (totem_cut "count" / "both": totems_kept's `up`; "cap": the
         count totem_model's own uncut line gives, 1 for a one-totem support, 0 under its 100% less), capped at one
         cooldown's rate where the skill has one (line 869: totems use your cooldowns)."""
-        held = {"Mana": 1.0, "Life": 1.0}
+        # (MECHBB6, AUDIT66 A66-99: PoB's own cost with the last pass's MORE out of its UNROUNDED field, not the rounded
+        # cost over the factor: recovery.totem_own_cost)
+        costs = recovery_mod.totem_own_cost(own, self.mods, main.name)
+        held = {pool: got[2] for pool, got in costs.items()}
         count, none = 1.0, False
         for mod in self.mods or []:
             if not isinstance(mod, dict) or mod.get("skill") != main.name:
                 continue
-            if mod.get("tag") == recovery_mod.TOTEM_COST_TAG and mod.get("name") in ("ManaCost", "LifeCost"):
-                held[mod["name"][:-4]] *= 1 + number(mod.get("value")) / 100
-            elif mod.get("tag") == models.TOTEM_COUNT_TAG and mod.get("line") == "1% more Attack and Cast Speed":
+            if mod.get("tag") == models.TOTEM_COUNT_TAG and mod.get("line") == "1% more Attack and Cast Speed":
                 count *= 1 + number(mod.get("scale")) / 100
             elif mod.get("tag") == models.TOTEM_COUNT_TAG and mod.get("line") == "1% more Damage":
                 none = True
@@ -20253,7 +20254,7 @@ class Assumptions:
         # nothing): 1.0's placement cost (952: none; 963: x0.3) on it, so no per-use spend from a placement cost
         own_k = models.totem_place_cost_1_0(main.name)[0] if self.totem_cut == "both" else 1.0
         for pool in ("Mana", "Life"):
-            each = number(own.get(f"{pool}Cost")) / held[pool] * (own_k if pool == "Mana" else 1.0)
+            each = costs[pool][0] * (own_k if pool == "Mana" else 1.0)
             if each > 0 and uses > 0:
                 spend[pool] = each * uses
                 parts.append(f"{pool} {each:,.1f} a use, {spend[pool]:,.1f} a second")
@@ -20350,6 +20351,7 @@ class Assumptions:
         self.build.totem_cost_ratio = None  # (MECHBB4: recovery.totem_cost_10's 1.0 ratio, below)
         use_spend: dict[str, float] = {}  # (1.0, line 868: the uses' cost a second by pool, below)
         held: dict[str, float] = {}  # (1.0: the last pass's TotemCost10 MORE on the main's cost, divided out)
+        own_cost: dict[str, tuple] = {}  # (MECHBB6, A66-99: recovery.totem_own_cost's, under 1.0 for a totem main)
         charged = main.name in models.TOTEM_CHARGE_COST
         counted = None if charged else models.totem_count_limit(found or [], main, lines)
         # (MECHBB4; the manager 06:56, MECHD24's cap headline) every other totem main: a one-totem support's group
@@ -20365,8 +20367,7 @@ class Assumptions:
             limit = (models.spirit_totem_limit(main, lines)[0] if charged else float(counted[1]) if counted is not None
                      else float(other[1]))
             own = {**stats, **self.build.call("stats", fields=[  # (not all in Build.stats: TotemDuration isn't)
-                "TotemDuration", "TotemPlacementSpeed", "ManaCost", "LifeCost", "ManaPerSecondCost",
-                "LifePerSecondCost", *((f"{kind}ChargesMax", f"{kind}Charges", f"{kind}ChargesDuration")
+                "TotemDuration", "TotemPlacementSpeed", *recovery_mod.TOTEM_OWN_FIELDS, *((f"{kind}ChargesMax", f"{kind}Charges", f"{kind}ChargesDuration")
                                        if charged else ())])}
             # (MECHBB4, POE2T14329 / 14330) a main the totem USES (Shockwave Totem's Shockwave Slam, Artillery Ballista's
             # bolt) carries no placement: PoB's stats for it give TotemDuration 0 and its own cost (0: the totem's). The
@@ -20441,13 +20442,14 @@ class Assumptions:
                         "placing nonstop)")
             if rules10.on():  # (MECHBB4; the manager 07:21, 1.0.0 lines 868 / 869)
                 use_spend, held, use_how = self.totem_use_spend(main, own, up)
+                own_cost = recovery_mod.totem_own_cost(own, self.mods, main.name)  # (MECHBB6, A66-99)
                 how += use_how or "; 1.0 (line 868): no use of it costs you (its own cost 0, or no totem up)"
                 # (recovery.totem_cost_10 gives PoB this spend, even with no uses: its own formula, PoB's Speed x
                 # TotemsSummoned + the nonstop placement figure, never runs for a main read here; objective.sustain then
                 # reads PoB's figure whole)
                 ratio = {}
                 for pool in ("Mana", "Life"):
-                    before = number(own.get(f"{pool}PerSecondCost")) / held.get(pool, 1.0)
+                    before = own_cost[pool][1]
                     if before > 0:
                         ratio[pool] = (before * placed_share + use_spend.get(pool, 0.0)) / before
                 self.build.totem_cost_ratio = ratio or None
@@ -20467,8 +20469,9 @@ class Assumptions:
             extra = number(back.get(pool))
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
+            # (MECHBB6, A66-99: a 1.0 totem main's cost a second with the MORE out of PoB's unrounded field)
             pools[pool] = (sum(got.values()) + extra, how or "none",
-                           number(stats.get(cost_field)) / held.get(pool, 1.0) * placed_share
+                           (own_cost[pool][1] if pool in own_cost else number(stats.get(cost_field))) * placed_share
                            + use_spend.get(pool, 0.0) + (placing_spend if pool == "Mana" else 0.0))
             hits[pool] = sum(v for k, v in got.items() if k in models.COST_HIT_FIELDS[pool])  # (MECHB77)
             hits[pool] += models.main_hit_income(got, main_made)  # (MECHB78: event recovery the main's hits make)
