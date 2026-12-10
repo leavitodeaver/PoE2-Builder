@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from builder.search.models import HAZARD_SKILLS  # (SEARCH72: the Hazard state's builders)
+
 # A builder whose stats name the state outright counts EXPLICIT; one that builds it as any hit of its kind does (every
 # damaging hit builds Heavy Stun but Cold, a Cold hit builds Freeze, ...) counts GENERIC. Weights only order candidates
 # before OUR models read them (inner.COMPLEMENT_RANK), never a score.
@@ -123,8 +125,7 @@ STATES: tuple[State, ...] = (
     # rank them; whether their Caltrops count as Hazards here is the model's HAZARD_SKILLS "Caltrops" row)
     State("Hazard", read_stats=r"per_recently_triggered_hazard", read_text=r"for each hazard triggered|hazards? triggered recently",
           build_stats=r"^is_hazard$|curse_zones_are_hazards", build_types=frozenset({"Hazard"}),
-          build_names=frozenset({"Spearfield", "Permafrost Bolts", "Ice Shards", "Conductive Runes", "Caltrops", "Brambles",
-                                 "Doedre's Dark Design"})),
+          build_names=frozenset(HAZARD_SKILLS)),  # (AUDIT71's nit: the model's own tuple, never a hand copy)
     State("Fissure", read_text=r"\bfissures?\b", build_types=frozenset({"CreatesFissure"})),
     State("Parried", read_stats=r"parry_debuff|parried", read_text=r"\bparried\b", build_stats=r"parry"),
     # (SYNERGY6, GENERIC_READS) two debuffs that raise any main's damage by definition (KeywordPopups, game 26650308):
