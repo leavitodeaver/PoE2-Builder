@@ -224,3 +224,33 @@ def test_command_round_settles_archon_builds_to_rest_before_each_try():
     assert rested >= 4 and single == 0
     rested, single = run([])
     assert rested == 0 and single >= 4
+
+
+def test_a_command_the_time_limit_cut_stays_at_cooldown_is_said_and_goes_first_next_round():
+    """AUDIT68 A67-53: past the deadline a kind isn't tried: it stays at its cooldown (rates unset), is listed in
+    state["untried"] (a play-guide row says so), the build key isn't marked chosen, and the next round tries it first."""
+    from types import SimpleNamespace
+
+    from builder.search import inner
+    from builder.search.inner import Search
+
+    state = {"key": ("k",), "most": {"Skeletal Brute": 0.2, "Skeletal Reaver": 0.25}, "rates": {}, "trials": {},
+             "chosen_key": None, "memo": {}}
+    build = SimpleNamespace(score=0.0, stats={}, objective=SimpleNamespace(dps=lambda stats: 0.0))
+    order = []
+
+    def rescore():
+        for k, v in state["rates"].items():
+            if not order or order[-1] != k:
+                order.append(k)
+        build.score = 1.0
+        return 1.0
+
+    fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state, active=[]), build=build, _rescore=rescore)
+    Search.command_round(fake, -1.0)  # (the deadline already past: nothing tried)
+    assert state["untried"] == ["Skeletal Brute", "Skeletal Reaver"] and state["rates"] == {}
+    assert state["chosen_key"] is None
+    state["untried"] = ["Skeletal Reaver"]
+    Search.command_round(fake, float("inf"))
+    assert order[0] == "Skeletal Reaver" and state["chosen_key"] == ("k",) and state["untried"] == []
+    assert inner.COMMAND_ROUND
