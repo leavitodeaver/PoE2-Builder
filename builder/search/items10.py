@@ -260,6 +260,9 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1428: "The Idol of Thruldana now grants Targets can be affected by +1 of your Poisons at the same time, Poisons you inflict deal
+    # Damage 10% slower (previously 25% reduced Poison Duration) when socketed in a Martial Weapon". The sceptre slot is unchanged.
+    "Idol of Thruldana": {"weapon": {"lines": ["Targets can be affected by +1 of your Poisons at the same time", "Poisons you inflict deal Damage 10% slower"], "orders": {1: 9328, 2: 99002}}},
     # 1408: "The Legacy of Elevore Rune now grants Use a Random Charm when you Deflect a Hit (previously Charms gain 1 charge per
     # Second and +1 Charm Slot)". The Bonded line is not named in the note, so it is kept (UNVERIFIED).
     "Legacy of Elevore": {"helmet": {"lines": ["Use a Random Charm when you Deflect a Hit"], "orders": {1: 99001}}},

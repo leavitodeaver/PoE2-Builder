@@ -117,6 +117,7 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Idol of Thruldana', 'weapon', ['Targets can be affected by +1 of your Poisons at the same time', 'Poisons you inflict deal Damage 10% slower'], None),
     ('Legacy of Elevore', 'helmet', ['Use a Random Charm when you Deflect a Hit'], None),
     ('Rune of Acrobatics', 'weapon', ['Flasks gain 0.2 charges per Second', '+1 Charm Slot'], None),
     ("Saqawal's Rune of the Sky", 'staff', ['Gain 7% of Damage as Extra Damage of all Elements'], None),
