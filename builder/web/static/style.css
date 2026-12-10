@@ -451,3 +451,10 @@ label.wide textarea { width: 100%; font-family: var(--font-mono); }
 .step-now .step-dot { color: var(--accent-text); background: var(--accent); border-color: #e2b170; animation: pulse 1.6s ease-in-out infinite; }
 .run-phase { margin: 0 0 6px; font-size: 0.95rem; color: var(--text); min-height: 1.4em; }
 .run-clock { display: flex; justify-content: flex-end; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Library result entries */
+.saved-list .result-entry { align-items: center; justify-content: flex-start; }
+.result-entry .open-name { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.result-sub { font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+.result-dps { color: var(--heading); font-weight: 600; font-variant-numeric: tabular-nums; }

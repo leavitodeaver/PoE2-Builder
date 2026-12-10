@@ -158,7 +158,7 @@ async function refreshLibrary() {
   const list = $("results-list");
   let results = [];
   try {
-    results = await api("/api/results");
+    results = await api("/api/results?detail=1");
   } catch (error) {
     list.replaceChildren(el("li", { class: "empty" }, `Couldn't list results: ${error.message}`));
     return;
@@ -167,10 +167,16 @@ async function refreshLibrary() {
   list.replaceChildren();
   if (!results.length) list.append(el("li", { class: "empty" }, "No saved results yet: they appear when a search ends."));
   for (const entry of results) {
+    const title = [entry.class, entry.main_skill].filter(Boolean).join(" · ") || entry.name.replace(/\.json$/, "");
+    const sub = [entry.request_name, entry.label].filter(Boolean).join(" · ");
     list.append(el("li", { class: entry.name === shownResult ? "active" : "" },
-      el("a", { class: "open", href: `#/result/${encodeURIComponent(entry.name)}` },
-        el("span", { class: "open-name" }, entry.name.replace(/\.json$/, "")),
-        el("span", { class: "hint" }, when(entry.saved_at)))));
+      el("a", { class: "open result-entry", href: `#/result/${encodeURIComponent(entry.name)}` },
+        entry.main_skill && globalThis.Art ? Art.icon("skill", entry.main_skill, 32) : null,
+        el("span", { class: "open-name" }, el("strong", {}, title), sub ? el("span", { class: "hint result-sub" }, sub) : null),
+        el("span", { class: "result-side" },
+          typeof entry.dps === "number" ? el("span", { class: "result-dps" }, `${formatNumber(entry.dps)} DPS`) : null,
+          entry.feasible === false ? el("span", { class: "badge bad" }, "short of the request") : null,
+          el("span", { class: "hint" }, when(entry.saved_at))))));
   }
 }
 

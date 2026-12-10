@@ -490,11 +490,33 @@ def cancel_run(run_id: int) -> dict:
     return {"ok": True}
 
 
+_result_cards: dict[str, tuple[float, dict]] = {}
+
+
+def result_card(path) -> dict:
+    """(UI1) What the Library shows of a saved result: its class, main skill, DPS and verdict (cached by file time)."""
+    stamp = path.stat().st_mtime
+    known = _result_cards.get(path.name)
+    if known and known[0] == stamp:
+        return known[1]
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    summary = result.get("summary") or {}
+    main = next((g["gems"][0]["name"] for g in result.get("groups") or [] if g.get("main") and g.get("gems")), None)
+    card = {"label": result.get("label"), "class": summary.get("ascendClassName") or summary.get("className"),
+            "level": summary.get("level"), "main_skill": main, "dps": (result.get("dps") or {}).get("full"),
+            "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name")}
+    _result_cards[path.name] = (stamp, card)
+    return card
+
+
 @app.get("/api/results")
-def list_results() -> list[dict]:
-    """Saved optimizer results, newest first."""
+def list_results(detail: bool = False) -> list[dict]:
+    """Saved optimizer results, newest first; with ?detail=1 each also says its class, main skill, DPS and verdict."""
     paths = sorted(RESULTS_DIR.glob("*.json"), reverse=True) if RESULTS_DIR.exists() else []
-    return [{"name": p.name, "saved_at": p.stat().st_mtime} for p in paths]
+    return [{"name": p.name, "saved_at": p.stat().st_mtime, **(result_card(p) if detail else {})} for p in paths]
 
 
 @app.get("/api/results/{name}")
