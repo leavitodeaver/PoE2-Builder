@@ -1808,7 +1808,7 @@ class Search:
         build.restore(readings[best]["snap"])
         build.ledger_pin = best
         what = {None: "by what each pays (the ledger's own order)", models.LEDGER_PIN_MAIN: "the main skill first",
-                models.LEDGER_PIN_SIDE: "the pressed side skills first"}
+                models.LEDGER_PIN_SIDE: "every press first (side skills and Commands)"}
         self.play_notes["ledgerOrder"] = {
             "label": "The player's time: who gets the contested time*", "value": what[best],
             "basis": ("the presses ask more of the fight than is left, and the build reads differently with each order "

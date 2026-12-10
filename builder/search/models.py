@@ -33684,7 +33684,7 @@ class TimeAsks:
     free: str | None = None  # (TIME2: why the main's damage needs no casts of the player's, "" when its data says it
     # needs them: Assumptions.main_free; (TIME3) None: not judged from data, the press models' minion reading stands)
     # (SEARCH73: LEDGER_PIN's note) None: the main ranks by its pay; "main": before every pressed damage group; "side":
-    # after them (it gets what they leave)
+    # after every press, the live Commands included (it gets what they all leave)
     pin: str | None = None
 
     @property
@@ -33810,8 +33810,9 @@ def _time_pieces(g: dict) -> list[dict]:
 # the time (Glacial Lance 0%) and Glacial Lance taking it (75.2%), across rounds, and a run could deliver the worse one
 # (Glacial Lance pays 55,540 a second of your time, Twister 38,359). Damping would only freeze whichever came first. So the
 # order is a PLAY choice: the player decides whether the main skill or the pressed side skills get the contested time.
-# TimeAsks.pin forces it ("main": the main ranks above every pressed damage group; "side": below them, it gets what they
-# leave; the Commands' give-way rule still reads the main's own pay), and Search.ledger_compare (the finish:
+# TimeAsks.pin forces it ("main": the main ranks above every pressed damage group; "side": after every press, the live
+# Commands included, so it gets what they all leave (AUDIT73's nit); the Commands' give-way rule still reads the main's own
+# pay), and Search.ledger_compare (the finish:
 # inner.finish_to_rest) settles the build under the free ledger and each pin, scores each, keeps the best, and writes the
 # play guide's row with each reading. The note's "contested" says when the order can matter (over-asked, a main that needs
 # the player's casts, a pressed damage group beside it).
