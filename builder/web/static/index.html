@@ -74,6 +74,7 @@
             <label>League <select id="league"></select></label>
             <label class="check"><input id="hardcore" type="checkbox"> Hardcore</label>
           </div>
+          <p id="league-note" class="notice" role="note" hidden></p>
           <fieldset class="ascendancies">
             <legend>Ascendancies <span class="hint">none ticked = any</span></legend>
             <div id="ascendancies"></div>
@@ -270,8 +271,9 @@
       <div class="settings">
         <section class="card">
           <h2>CPU workers</h2>
-          <p class="hint">By default the search uses your PC's full power. Pick fewer workers to keep the PC cooler,
-            quieter and freer for other things while it searches.</p>
+          <p class="hint">The search is fastest at full power. Pick fewer workers to keep the PC cooler, quieter and
+            responsive for other things while it searches. (On a hosted version of this page, the server sets its own
+            limit per user.)</p>
           <label class="inline">Workers <select id="workers"></select></label>
           <p class="hint" id="workers-hint"></p>
         </section>

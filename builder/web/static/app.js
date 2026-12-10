@@ -595,6 +595,7 @@ function markLabels(root) {
     if (!LABEL_WORDS.test(text)) continue;
     const out = document.createDocumentFragment();
     let at = 0;
+    LABEL_WORDS.lastIndex = 0; // test() above moved it past the first label; matchAll starts from it
     for (const match of text.matchAll(LABEL_WORDS)) {
       out.append(text.slice(at, match.index),
         el("span", { class: `label label-${match[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}` }, match[1]));
@@ -622,6 +623,11 @@ function skillCards(result) {
   }))];
 }
 
+/** "Druid · Oracle": the class, then the ascendancy when there is one (never the ascendancy twice). */
+function classLine(s) {
+  return [...new Set([s.className, s.ascendClassName].filter(Boolean))].join(" · ");
+}
+
 function resultHeader(result) {
   const s = result.summary;
   const verdict = result.feasible
@@ -641,7 +647,7 @@ function resultHeader(result) {
   return [el("div", { class: "result-hero" },
     main && globalThis.Art ? Art.icon("skill", main, 64, "hero-icon") : null,
     el("div", { class: "hero-text" },
-      el("div", { class: "hero-build" }, `${s.ascendClassName || s.className}, level ${s.level}`,
+      el("div", { class: "hero-build" }, `${classLine(s)}, level ${s.level}`,
         main ? [" · ", tipThing("skills", main)] : null),
       el("div", { class: "hero-dps" }, formatNumber(result.dps.full), el("span", { class: "hero-unit" }, " DPS"),
         el("span", { class: "hint" }, ` full · main skill ${formatNumber(result.dps.main)}`
@@ -1193,10 +1199,13 @@ async function priceVersions() {
 // CPU workers --------------------------------------------------------------------------------
 
 function describeWorkers(s) {
-  const busy = s.workers >= s.max_workers ? "nearly all" : `${s.workers} of`;
-  $("workers-hint").textContent = `Each worker keeps one CPU thread busy: ${busy} your ${s.cpu_threads} threads. `
-    + "Fewer workers keep the computer cooler and quieter but search less in the same time. "
-    + "Workers run at low priority, so other programs come first. Changes apply to the next run.";
+  // (the manager, 9 Dec 21:31: THE USER's full-power rule) full power is the fastest choice; fewer is the option
+  const full = s.workers >= s.max_workers;
+  $("workers-hint").textContent = (full
+    ? `Full power: ${s.workers} workers keep all but one of your ${s.cpu_threads} threads busy while a search runs (the fastest). `
+    : `${s.workers} of the ${s.max_workers} workers your ${s.cpu_threads} threads allow: the search finds less in the same time. `)
+    + "Use fewer workers to keep the PC responsive for other things. Workers run at low priority, so other programs "
+    + "come first. Changes apply to the next run.";
 }
 
 async function loadSettings() {
@@ -1204,7 +1213,7 @@ async function loadSettings() {
   const select = $("workers");
   select.replaceChildren();
   for (let count = 1; count <= s.max_workers; count++) {
-    const note = count === s.recommended_workers ? " (recommended)" : count === s.max_workers ? " (fastest)" : "";
+    const note = count === s.max_workers ? " (full power, fastest)" : count === s.recommended_workers ? " (half: a quieter PC)" : "";
     select.append(el("option", { value: count }, `${count}${note}`));
   }
   select.value = s.workers;
@@ -1224,8 +1233,18 @@ async function start() {
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it
   const leagueWarnings = options.default_league_warnings || [];
-  fillSelect($("league"), options.leagues, `Default (${options.default_league ?? "unknown"})${leagueWarnings.length ? " ⚠" : ""}`);
+  // (the manager's review 22:22) say plainly when the default league has ended, not just a ⚠ with a hover
+  const ended = leagueWarnings.some((w) => w.includes("isn't in poe.ninja's league list"));
+  const next = options.release_league && options.release_league !== options.default_league ? options.release_league : null;
+  fillSelect($("league"), options.leagues, ended
+    ? `${options.default_league} (ended): prices stale${next ? ` until ${next} opens` : ""}`
+    : `Default (${options.default_league ?? "unknown"})${leagueWarnings.length ? " ⚠" : ""}`);
   $("league").title = leagueWarnings.join("\n");
+  $("league-note").textContent = ended
+    ? `The default price league, ${options.default_league}, has ended: poe.ninja no longer lists it, so its prices are `
+      + `stale.${next ? ` The tool switches to ${next} when that league opens.` : ""} Pick a current league here to price with it.`
+    : "";
+  $("league-note").hidden = !ended;
   fillSelect($("weapon_type"), options.weapon_types, "Any");
   for (const [id, values] of [["offhand", options.enums.offhand], ["weapon_swap", options.enums.weapon_swap],
     ["defence", options.enums.defence], ["gear_tier", options.enums.gear_tier], ["objective", options.enums.objective]]) {

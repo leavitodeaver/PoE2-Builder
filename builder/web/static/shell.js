@@ -64,7 +64,8 @@ extend("renderResult", (original, result) => {
   original(result);
   shownResult = result.saved_as || shownResult;
   const s = result.summary;
-  $("result-title").textContent = s ? `${s.ascendClassName || s.className}${result.label ? ` · ${result.label}` : ""}` : "Result";
+  const main = (result.groups || []).find((g) => g.main)?.gems?.[0]?.name;
+  $("result-title").textContent = s ? [classLine(s), main].filter(Boolean).join(" · ") : "Result";
   const resultLink = document.querySelector('.rail [data-route="result"]');
   if (resultLink && shownResult) resultLink.href = `#/result/${encodeURIComponent(shownResult)}`;
 });

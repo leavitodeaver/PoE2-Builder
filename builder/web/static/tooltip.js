@@ -264,3 +264,4 @@ const Tips = (() => {
 
   return { thing, rich, keywordize, closeAll: () => closeFrom(0) };
 })();
+globalThis.Tips = Tips; // (the manager's review 22:22) a top-level const is not on globalThis

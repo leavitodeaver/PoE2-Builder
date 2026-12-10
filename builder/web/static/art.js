@@ -67,3 +67,4 @@ const Art = (() => {
 
   return { ready, icon, fileOf, index: () => index };
 })();
+globalThis.Art = Art; // (the manager's review 22:22) a top-level const is not on globalThis: the other scripts look here

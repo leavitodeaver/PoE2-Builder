@@ -125,3 +125,55 @@ def test_art_folder_and_file_route(tmp_path, monkeypatch):
             assert error.status_code == 404
         else:
             raise AssertionError((group, name))
+
+
+# The rendered result page, with the scripts loaded as a browser loads them (the manager's review, 9 Dec 22:22: no icon
+# and no hover card showed, because art.js's and tooltip.js's top-level consts were not on globalThis) -----------------
+
+RENDER_FIXTURE = {
+    "keywords": {"Shock": "Shock"},
+    "art": {"available": True, "build": "1", "fonts": {}, "gems": {"Scouring Flame": "b.webp"},
+            "skills": {"Tempest Bell": "a.webp"}, "uniques": {"Ring Of Tests": "c.webp"}, "bases": {}, "ui": {}},
+    "result": {
+        "feasible": True, "label": "Oracle · Tempest Bell · Quarterstaff", "code": "eNo",
+        "summary": {"className": "Druid", "ascendClassName": "Oracle", "level": 95, "allocated": 110, "ascendancyAllocated": 8},
+        "dps": {"full": 1234567, "main": 1000000}, "stats": {}, "checks": [], "verified": True,
+        "gear": {"Ring 1": {"name": "Ring Of Tests", "base": "Iron Ring", "unique": True, "price": 1, "confidence": "HIGH"}},
+        "spent": 1.0,
+        "shopping": {"items": [{"slot": "Ring 1", "kind": "unique", "name": "Ring Of Tests", "base": "Iron Ring", "price": 1.0,
+                                "confidence": "poe.ninja"}], "total": 1.0, "budget": 10, "league": "Standard"},
+        "groups": [{"enabled": True, "main": True, "gems": [{"name": "Tempest Bell"}, {"name": "Scouring Flame"}]}],
+        "conditions": [], "notes": ["Shock makes targets take more damage (UNVERIFIED)."],
+        "evaluations": 10, "seconds": 5, "evals_per_second": 2, "workers": 1, "saved_as": "r.json",
+    },
+}
+
+
+def node_exe():
+    found = sorted((pathlib.Path(__file__).resolve().parents[1] / "tools" / "node").glob("node-*/node.exe"))
+    return found[-1] if found else None
+
+
+def test_rendered_result_has_icons_and_hover_cards(tmp_path):
+    import subprocess
+
+    import pytest
+
+    node = node_exe()
+    if node is None:
+        pytest.skip("no portable Node.js under tools/node (see builder/data/gamefiles.py)")
+    fixture = tmp_path / "fixture.json"
+    fixture.write_text(json.dumps(RENDER_FIXTURE), encoding="utf-8")
+    check = pathlib.Path(__file__).resolve().parent / "ui1_render_check.mjs"
+    done = subprocess.run([str(node), str(check), str(STATIC), str(fixture)], capture_output=True, text=True, encoding="utf-8",
+                          timeout=120, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stderr
+    page = json.loads(done.stdout.strip().splitlines()[-1])
+    assert page["onGlobal"] == {"Art": "object", "Tips": "object"}
+    # hover-card targets: both gems, the unique on the shopping list, and a keyword in the notes
+    assert {"gem:Tempest Bell", "gem:Scouring Flame", "unique:Ring Of Tests"} <= set(page["tips"]), page["tips"]
+    assert "keyword:Shock" in page["tips"]  # the game's keyword in the search's notes
+    assert page["labels"] >= 1  # the note's UNVERIFIED as a badge
+    # the game's art: the main skill's icon in the header and the skill card, the support gem's, the unique's
+    assert {"/api/art/img/a.webp", "/api/art/img/b.webp", "/api/art/img/c.webp"} <= set(page["icons"]), page["icons"]
+    assert page["header"].startswith("Druid · Oracle, level 95"), page["header"]  # not the ascendancy twice

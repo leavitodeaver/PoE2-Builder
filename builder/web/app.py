@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 
 from builder import settings
 from builder.data import GameData, unique_versions
-from builder.data.prices import PriceFeed
+from builder.data.prices import RELEASE_LEAGUE, PriceFeed
 from builder.data.rare_prices import RarePriceModel
 from builder.data.trade import RateLimited, TradeClient, TradeError
 from builder.pob import codes
@@ -162,6 +162,8 @@ def options() -> dict:
         "leagues": leagues,
         "default_league": default_league,
         "default_league_warnings": league_warnings,
+        # (UI1) the league the tool moves to on release day (builder/data/prices.py RELEASE_LEAGUE), for the form's note
+        "release_league": RELEASE_LEAGUE,
     }
 
 

@@ -1,0 +1,111 @@
+// UI1 render check (tests/test_ui1.py runs it): art.js, tooltip.js and app.js loaded as a browser loads classic scripts
+// (one shared global scope, in the page's order), then renderResult on a fixture result. Prints one JSON line: what
+// the rendered result holds (icons, hover-card targets by kind). A minimal fake DOM: no browser, no window.
+// Usage: node ui1_render_check.mjs <static dir> <fixture.json>
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import vm from 'node:vm';
+
+class Node_ {
+  constructor() { this.childNodes = []; this.parentNode = null; }
+  get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === doc.body || n === doc; }
+  _adopt(child) {
+    if (child instanceof Frag) { const kids = [...child.childNodes]; kids.forEach((k) => this._adopt(k)); return []; }
+    if (child.parentNode) child.parentNode.childNodes.splice(child.parentNode.childNodes.indexOf(child), 1);
+    child.parentNode = this; return [child];
+  }
+  append(...kids) { for (const k of kids) { const c = typeof k === 'string' ? new Text(k) : k; if (c instanceof Frag) { for (const x of [...c.childNodes]) this.append(x); } else { this._adopt(c); this.childNodes.push(c); } } }
+  prepend(...kids) { const old = this.childNodes; this.childNodes = []; this.append(...kids); for (const o of old) this.childNodes.push(o); }
+  replaceChildren(...kids) { for (const c of this.childNodes) c.parentNode = null; this.childNodes = []; this.append(...kids); }
+  replaceWith(...kids) { const p = this.parentNode; if (!p) return; const i = p.childNodes.indexOf(this); const holder = new Frag(); holder.append(...kids); const nodes = [...holder.childNodes]; nodes.forEach((n) => { n.parentNode = p; }); p.childNodes.splice(i, 1, ...nodes); this.parentNode = null; }
+  after(...kids) { const p = this.parentNode; const i = p.childNodes.indexOf(this); const holder = new Frag(); holder.append(...kids); const nodes = [...holder.childNodes]; nodes.forEach((n) => { n.parentNode = p; }); p.childNodes.splice(i + 1, 0, ...nodes); }
+  remove() { if (this.parentNode) { this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1); this.parentNode = null; } }
+  get children() { return this.childNodes.filter((c) => c instanceof El); }
+  get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
+  set textContent(v) { this.replaceChildren(String(v)); }
+  get parentElement() { return this.parentNode instanceof El ? this.parentNode : null; }
+}
+class Text extends Node_ { constructor(v) { super(); this.nodeValue = String(v); this.nodeType = 3; } get textContent() { return this.nodeValue; } }
+class Frag extends Node_ { constructor() { super(); this.nodeType = 11; } }
+function matches(elm, sel) {
+  return sel.split(',').map((s) => s.trim()).some((s) => {
+    if (s === '*') return true;
+    if (s.startsWith('.')) return elm.classList.contains(s.slice(1));
+    if (s.startsWith('[')) return elm.hasAttribute(s.slice(1, -1).split('=')[0]);
+    if (s.startsWith('#')) return elm.getAttribute('id') === s.slice(1);
+    return elm.tagName.toLowerCase() === s.toLowerCase();
+  });
+}
+class El extends Node_ {
+  constructor(tag) {
+    super(); this.tagName = tag.toUpperCase(); this.nodeType = 1; this.attrs = {}; this.hidden = false; this.style = { setProperty() {} };
+    const self = this;
+    this.dataset = new Proxy({}, { get: (_, k) => self.attrs[`data-${String(k).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}`], set: (_, k, v) => { self.attrs[`data-${String(k).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}`] = String(v); return true; } });
+    this.classList = { add: (...c) => { const s = new Set(self.className.split(' ').filter(Boolean)); c.forEach((x) => s.add(x)); self.className = [...s].join(' '); },
+      remove: (...c) => { self.className = self.className.split(' ').filter((x) => x && !c.includes(x)).join(' '); },
+      toggle: (c, on) => { const has = self.classList.contains(c); if (on ?? !has) self.classList.add(c); else self.classList.remove(c); },
+      contains: (c) => self.className.split(' ').includes(c) };
+  }
+  get className() { return this.attrs.class || ''; } set className(v) { this.attrs.class = v; }
+  get id() { return this.attrs.id || ''; } set id(v) { this.attrs.id = v; }
+  setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k] ?? null; }
+  hasAttribute(k) { return k in this.attrs; } removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener() {} focus() {} getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0 }; }
+  closest(sel) { let n = this; while (n instanceof El) { if (matches(n, sel)) return n; n = n.parentNode; } return null; }
+  querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children) { if (matches(c, sel)) out.push(c); walk(c); } }; walk(this); return out; }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  set value(v) { this._value = v; } get value() { return this._value ?? ''; }
+}
+const doc = new El('#document');
+doc.body = new El('body'); doc.body.parentNode = doc;
+const byId = {};
+doc.createElement = (t) => new El(t);
+doc.createTextNode = (t) => new Text(t);
+doc.createDocumentFragment = () => new Frag();
+doc.getElementById = (id) => (byId[id] ??= (() => { const e = new El('div'); e.id = id; doc.body.append(e); return e; })());
+doc.querySelector = () => new El('main');
+doc.addEventListener = () => {};
+doc.dispatchEvent = () => true;
+doc.fonts = { add() {} };
+doc.documentElement = new El('html');
+doc.createTreeWalker = (root, _show, filter) => {
+  const nodes = [];
+  const walk = (n) => { for (const c of n.childNodes) { if (c instanceof Text) { if (!filter || filter.acceptNode(c) === 1) nodes.push(c); } else walk(c); } };
+  walk(root);
+  let i = -1;
+  return { get currentNode() { return nodes[i]; }, nextNode() { i += 1; return i < nodes.length ? nodes[i] : null; } };
+};
+const store = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); } }; };
+const [dir, fixtureFile] = process.argv.slice(2);
+const fixture = JSON.parse(fs.readFileSync(fixtureFile, 'utf-8'));
+const requests = [];
+// The server's answers the scripts ask for: the art index (fixture.art) and nothing else
+const fetchStub = (url) => {
+  requests.push(String(url));
+  const body = String(url).startsWith('/api/art') ? fixture.art : String(url) === '/api/lore/keywords' ? fixture.keywords : null;
+  return Promise.resolve({ ok: body != null, json: () => Promise.resolve(body ?? {}) });
+};
+const context = {
+  document: doc, console, Node: Node_, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+  fetch: fetchStub, localStorage: store(), sessionStorage: store(), navigator: { clipboard: {} },
+  setTimeout: () => 0, clearTimeout: () => {}, structuredClone, CustomEvent: class {},
+  window: { addEventListener() {} }, addEventListener() {}, location: { hash: '' }, confirm: () => false, matchMedia: () => ({ matches: false }),
+  innerWidth: 1200, innerHeight: 800, scrollX: 0, scrollY: 0,
+  Date, Math, JSON, Promise, Set, Map, Object, Array, String, Number, RegExp, Error, encodeURIComponent, decodeURIComponent,
+};
+context.globalThis = context;
+vm.createContext(context);
+for (const name of ['art.js', 'tooltip.js', 'app.js']) {
+  vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf-8'), context, { filename: name });
+}
+await vm.runInContext('Art.ready', context);
+context.renderResult(fixture.result);
+for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve)); // keywordize's fetch settles
+const out = doc.getElementById('run-result');
+const tips = out.querySelectorAll('[data-tip]').map((e) => e.getAttribute('data-tip'));
+const icons = out.querySelectorAll('img').map((e) => e.src ?? e.getAttribute('src'));
+console.log(JSON.stringify({
+  onGlobal: { Art: typeof context.Art, Tips: typeof context.Tips },
+  tips, icons, labels: out.querySelectorAll('.label').length, header: out.querySelector('.hero-build')?.textContent ?? null,
+  tabs: out.querySelectorAll('.tab').map((t) => t.textContent),
+}));
