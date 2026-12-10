@@ -43,3 +43,28 @@ def test_choose_takes_manifold_master_with_the_mastery_of_the_main_weapon():
     tree = SimpleNamespace(build=build, resolve=resolve)
     assert maa.choose(tree)
     assert build.maa_alloc["manifold"] and build.maa_alloc["mastery"] == "Bombardment"
+
+
+def model(monkeypatch, alloc: dict):
+    from builder.search import bosses
+
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.4, ""))
+    gems = {"Boneshatter": {"tags": ["attack", "slam", "melee"]}}
+    weapon = SimpleNamespace(raw="Rarity: Normal\nX\n", type="Spear")
+    build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), equipped={"Weapon 1": weapon})
+    maa.before_call(build, "setClass", {"className": "Duelist"})
+    build.maa_alloc = alloc
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 1.0,
+             "AreaOfEffectRadius": 20.0, "LifeCost": 0.0}
+    return maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats)
+
+
+def test_reduced_weapon_requirements_go_as_pobs_weapon_multiplier(monkeypatch):
+    """PoB 0.5 can't parse "Weapons have N% reduced Attribute Requirements" (probe POE2T15147): it goes as
+    GlobalWeaponAttributeRequirements INC -N, which PoB's CalcPerform applies to weapons only (the probe: 52 -> 41 Str
+    at -20, a helmet unchanged). Manifold Master 20, Vaal Artefacts 30: both taken, 50% in all (INC adds)."""
+    def req(mods):
+        return sorted(m["value"] for m in mods if m.get("name") == "GlobalWeaponAttributeRequirements")
+    assert req(model(monkeypatch, bare(manifold=True))[0]) == [-20.0]
+    assert req(model(monkeypatch, bare(manifold=True, tradition="Vaal"))[0]) == [-30.0, -20.0]
+    assert req(model(monkeypatch, bare())[0]) == []
