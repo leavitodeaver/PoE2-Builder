@@ -148,6 +148,10 @@ AFFIX_REMOVED_10 = {
     1544: ({"AddedColdDamage9"}, {"quiver"}),
     1545: ({"AddedLightningDamage9"}, {"quiver"}),
     1549: ({"AbyssModGlovesAmanamuSuffixDazeChance"}, None),
+    # (POBA3F sweep) 1422: "The Thrud's Might rune no longer allows items it is socketed into to roll increased speed or
+    # critical modifier magnitudes": the two Destruction rows (influence rows, tag "destruction"; the rune's other
+    # Destruction rows stay)
+    1422: ({"DestructionInfluenceSpeedModifierEffect", "DestructionInfluenceCriticalModifierEffect"}, None),
 }
 # A row's line replaced: line -> (id, the 1.0 line)
 AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% increased Damage over Time"),
