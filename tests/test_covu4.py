@@ -36,7 +36,8 @@ def test_sine_aequo_entry_is_active_once_its_hook_is_wired():
     assert pat.match(SINE_AEQUO[1]) and not pat.match(JOINED)
 
 
-def test_alternate_quality_keep_chances():
+def test_alternate_quality_keep_chances(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")  # (the 0.5 values; A66-46 scales three under 1.0, below)
     rows = [{"name": "Ice Nova", "levelStats": {"chance_to_not_consume_infusion_%": 40}},
             {"name": "Firestorm", "levelStats": {}},
             {"name": "Hammer of the Gods", "levelStats": {"chance_to_not_consume_glory_%": 50}},
@@ -60,7 +61,8 @@ class _Build:
         return {"skills": self.rows}
 
 
-def test_alternate_quality_build_readers():
+def test_alternate_quality_build_readers(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
     b = _Build([{"name": "Ice Nova", "levelStats": {"chance_to_not_consume_infusion_%": 40}}])
     assert models.own_infusion_keep(b, "Ice Nova") == 0.4 and b.asked[-1][1] == {"levelStats": ["Ice Nova"]}
     assert models.own_infusion_keep(b, None) == 0.0 and models.own_infusion_keep(b, "Spark") == 0.0
@@ -87,6 +89,22 @@ def test_cov76_alternate_quality_glory_keep_is_read_by_the_glory_plan():
                              [models.Skill(name="Spear of Solaris", level_stats={models.ALT_KEEP_GLORY: 50})], [])
     assert "alternate quality's 50% chance not to consume Glory" in kept[1] and "10 Glory needed a use" in kept[1]
     assert kept[0] > bare[0] and "alternate quality" not in bare[1]
+
+
+def test_a66_46_alternate_quality_1_0_values(monkeypatch):
+    """(AUDIT66 A66-46, OVER under 1.0) 1.0.0's notes cut three alternate qualities: Hammer of the Gods and Walking
+    Calamity 50% -> 20% not to consume Glory, Ice Nova 40% -> 20% not to consume Infusion; PoB's 0.5 data still holds the
+    old values, so 1.0 scales them; others (Firestorm, Spear of Solaris) unchanged."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    rows = [{"name": "Ice Nova", "levelStats": {"chance_to_not_consume_infusion_%": 40}},
+            {"name": "Hammer of the Gods", "levelStats": {"chance_to_not_consume_glory_%": 50}},
+            {"name": "Spear of Solaris", "levelStats": {"chance_to_not_consume_glory_%": 50}}]
+    assert models.skill_keep_chances(rows, models.ALT_KEEP_INFUSION) == {"Ice Nova": 0.2}
+    assert models.skill_keep_chances(rows, models.ALT_KEEP_GLORY) == {"Hammer of the Gods": 0.2, "Spear of Solaris": 0.5}
+    assert models.alt_keep_10("Walking Calamity", 50) == 20 and models.alt_keep_10("Firestorm", 20) == 20
+    assert models.alt_keep_10(None, 30) == 30
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.alt_keep_10("Hammer of the Gods", 50) == 50
 
 
 

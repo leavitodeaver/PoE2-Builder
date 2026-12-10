@@ -32796,8 +32796,8 @@ def glory_plan(names: list[str], stats: dict, main: Skill | None, skills: list[S
             extra.append(f"its quality's {own_retain:.0%} chance to retain 40% of Glory on use")
         # (COV76: COVU4's ALT_KEEP_GLORY hook, ALT_KEEP_INFUSION's note) the skill's own alternate-quality chance not to
         # consume Glory (Hammer of the Gods, Walking Calamity), one more independent chance beside the build's lines
-        own_keep = min(1.0, max((number(sk.level_stats.get(ALT_KEEP_GLORY)) for sk in skills or [] if sk.name == name),
-                                default=0.0) / 100)
+        own_keep = min(1.0, alt_keep_10(name, max((number(sk.level_stats.get(ALT_KEEP_GLORY)) for sk in skills or []
+                                                   if sk.name == name), default=0.0)) / 100)  # (A66-46: 1.0's value)
         if own_keep:
             extra.append(f"its alternate quality's {own_keep:.0%} chance not to consume Glory (Advanced Thaumaturgy)")
         consumed = cost * (1 - lines["not_consume"]) * (1 - own_keep) * (1 - 0.4 * retain)
@@ -55376,15 +55376,35 @@ def join_split_lines(texts: list[str]) -> list[str]:
 ALT_KEEP_INFUSION = "chance_to_not_consume_infusion_%"
 ALT_KEEP_GLORY = "chance_to_not_consume_glory_%"
 GLORY_KEEP = "_glory_keep"  # (stats key: {Glory skill: its own chance to not consume Glory, 0-1})
+# (AUDIT66 A66-46, an OVERCOUNT under 1.0; BUILDTEST2 for COV76) The 1.0 notes' Advanced Thaumaturgy list ("values
+# listed at 20 quality", scratch/manager/research/patchnotes/1.0.0.md line 631) cuts three of these chances:
+# Hammer of the Gods "a 20% Chance to not consume Glory (previously 50%)" (line 668), Ice Nova "20% chance to not
+# consume Infusions (previously 40%)" (line 671), Walking Calamity "20% Chance to not consume Glory (previously 25%)"
+# (line 704). PoB 0.23.1's 0.5 data gives 2.5 a quality point to both Glory skills (act_str.lua 7144 / 20681: 50% at 20;
+# the note's "previously 25%" for Walking Calamity disagrees with PoB's 50%: both written, PoB's read as the 0.5 value)
+# and 2 to Ice Nova (act_int.lua 12813: 40%). Firestorm (1 a point, act_int.lua 7889) isn't in the list (only line
+# 937, its damage): unchanged. Under rules10.on() the levelStats value (PoB's 0.5 rate x the gem's quality) is scaled
+# by the 1.0 value / the 0.5 value at 20 quality, so a gem below 20 quality keeps its proportion; the 0.5 path is
+# unchanged. RE-CHECK at PoB's 1.0 gem export.
+ALT_KEEP_10_SCALE = {"Hammer of the Gods": 20 / 50, "Walking Calamity": 20 / 50, "Ice Nova": 20 / 40}
+
+
+def alt_keep_10(name: str | None, percent: float) -> float:
+    """(A66-46, above) a skill's own alternate-quality keep chance `percent` (PoB's 0.5 levelStats value) as the rules
+    in force read it: x ALT_KEEP_10_SCALE[name] under 1.0, unchanged under 0.5 or for a skill not in the list."""
+    if not rules10.on():
+        return percent
+    return percent * ALT_KEEP_10_SCALE.get(name or "", 1.0)
 
 
 def skill_keep_chances(rows: list[dict], stat: str) -> dict[str, float]:
-    """(COVU4, above) {skill name: chance 0-1} of `stat` in each enabled activeSkills row's levelStats."""
+    """(COVU4, above) {skill name: chance 0-1} of `stat` in each enabled activeSkills row's levelStats (A66-46: the 1.0
+    value under rules10.on(), alt_keep_10)."""
     out: dict[str, float] = {}
     for row in rows or []:
         if row.get("disabled") or not row.get("name"):
             continue
-        chance = min(1.0, max(0.0, number((row.get("levelStats") or {}).get(stat)) / 100))
+        chance = min(1.0, max(0.0, alt_keep_10(row["name"], number((row.get("levelStats") or {}).get(stat))) / 100))
         if chance > 0:
             out[row["name"]] = max(chance, out.get(row["name"], 0.0))
     return out
