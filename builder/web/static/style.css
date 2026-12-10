@@ -550,3 +550,22 @@ table.choices th[scope="row"] { text-align: left; font-weight: normal; color: va
 #ascendancies .class-group[hidden], #ascendancies .class-name[hidden] { display: none; }
 .chip-cell .own input, .skill-pin-head .own input { flex: none; min-width: 0; width: 12px; height: 12px; }
 .chip-cell .chip { align-self: flex-start; }
+
+/* (UI3) The request's problems, beside the Optimize button (sticky footer: always in view) */
+.request-problems { flex: 1 1 100%; display: grid; gap: 6px; font-size: 0.86rem; }
+.request-problems ul { margin: 2px 0 0; padding-left: 18px; }
+.problems-errors { padding: 8px 12px; border: 1px solid var(--bad); border-left-width: 4px; border-radius: var(--radius);
+  background: rgba(239, 125, 112, 0.12); color: #ffd9d3; }
+.problems-errors strong { color: var(--bad); }
+.problems-warnings { padding: 6px 12px; border: 1px solid #7a5a25; border-left-width: 4px; border-radius: var(--radius);
+  background: rgba(201, 137, 63, 0.1); }
+.problems-warnings strong { color: var(--accent); }
+.request-problems.flash .problems-errors { animation: problems-flash 0.7s ease-in-out 2; }
+@keyframes problems-flash { 50% { background: rgba(239, 125, 112, 0.4); } }
+button.primary.blocked { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.7); }
+/* (UI3) the sounds' mute switch, in the side bar's foot, drawn like its links */
+.rail-button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; font-size: 0.95rem; border: 1px solid transparent;
+  border-radius: var(--radius); background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.rail-button:hover { color: var(--text); background: var(--surface-2); border-color: transparent; }
+.rail-button[aria-pressed="true"] .rail-icon { opacity: 0.6; }
+@media (max-width: 860px) { .rail-button { flex-direction: column; gap: 0; padding: 5px 6px; font-size: 0.7rem; width: auto; } }

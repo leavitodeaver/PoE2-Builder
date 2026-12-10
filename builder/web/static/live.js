@@ -102,6 +102,11 @@ function markClassGroup() {
 globalThis.passiveFilter = () => {
   if (!treeInfo || !options) return null;
   const choice = selection();
+  // (UI3) a required ascendancy passive keeps the others to its own ascendancy (legal.py 'two_ascendancies')
+  for (const name of choices.require.passives) {
+    const home = treeInfo.rules.get(name.toLowerCase())?.ascendancies;
+    if (home) choice.ascendancies = new Set([...choice.ascendancies].filter((a) => home.includes(a)));
+  }
   return (name) => !whyInvalid(name, choice);
 };
 

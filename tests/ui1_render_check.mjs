@@ -69,7 +69,8 @@ doc.createTextNode = (t) => new Text(t);
 doc.createDocumentFragment = () => new Frag();
 doc.getElementById = (id) => (byId[id] ??= (() => { const e = new El('div'); e.id = id; doc.body.append(e); return e; })());
 doc.querySelector = () => new El('main');
-doc.addEventListener = () => {};
+const docHandlers = {};
+doc.addEventListener = (type, fn) => { (docHandlers[type] ??= []).push(fn); };
 doc.dispatchEvent = () => true;
 doc.fonts = { add() {} };
 doc.documentElement = new El('html');
@@ -90,7 +91,16 @@ const fetchStub = (url) => {
   const body = String(url).startsWith('/api/art') ? fixture.art : String(url) === '/api/lore/keywords' ? fixture.keywords : null;
   return Promise.resolve({ ok: body != null, json: () => Promise.resolve(body ?? {}) });
 };
+// (UI3) a fake WebAudio: counts the notes sounds.js plays
+const audioLog = { notes: 0, contexts: 0 };
+class FakeAudioContext {
+  constructor() { audioLog.contexts += 1; this.state = 'running'; this.currentTime = 0; this.destination = {}; }
+  resume() { return Promise.resolve(); }
+  createOscillator() { return { type: '', frequency: { setValueAtTime() {} }, connect: (g) => g, start() { audioLog.notes += 1; }, stop() {} }; }
+  createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (d) => d }; }
+}
 const context = {
+  AudioContext: FakeAudioContext,
   document: doc, console, Node: Node_, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
   fetch: fetchStub, localStorage: store(), sessionStorage: store(), navigator: { clipboard: {} },
   setTimeout: () => 0, clearTimeout: () => {}, structuredClone, CustomEvent: class {},
@@ -101,7 +111,7 @@ const context = {
 };
 context.globalThis = context;
 vm.createContext(context);
-for (const name of ['art.js', 'tooltip.js', 'picker.js', 'app.js']) {
+for (const name of ['sounds.js', 'art.js', 'tooltip.js', 'picker.js', 'app.js']) {
   vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf-8'), context, { filename: name });
 }
 await vm.runInContext('Art.ready', context);
@@ -260,9 +270,53 @@ const ui3 = vm.runInContext(`(() => {
   renderClassCards();
   card().fire("click");
   out.classAgain = document.getElementById("class_name").value;
+  // (UI3, items 3-5) the problems box beside Optimize; a full slot's other uniques not offered; an older request's
+  // Weapons fields moved into today's rows; the Martyr / Olroth's Boon boxes
+  showProblems([{ level: "error", field: "rules.ci_life", message: "X can't" }, { level: "warning", field: "rules.buttons", message: "Y maybe" },
+    { level: "warning", field: "floors", message: "not a rule" }]);
+  const box = document.getElementById("request-problems");
+  out.problems = { shown: !box.hidden, items: box.querySelectorAll("li").map((l) => l.textContent),
+    blocked: document.getElementById("optimize").classList.contains("blocked") };
+  showProblems([]);
+  out.problemsCleared = { hidden: box.hidden, blocked: document.getElementById("optimize").classList.contains("blocked") };
+  options.lists.uniques = ["Amu A", "Amu B", "Ring Of Tests", "Ring B"];
+  options.unique_types = { "Amu A": "Amulet", "Amu B": "Amulet", "Ring Of Tests": "Ring", "Ring B": "Ring" };
+  choices.require.uniques = ["Amu A", "Ring Of Tests"];
+  out.uniquesOffered = pickerItems("uniques").map((i) => i.name);
+  choices = emptyChoices();
+  legacyWeapons({ weapon_unique: "Ring Of Tests", weapon_type: "Bow", offhand: "none" });
+  out.legacy = { uniques: [...choices.require.uniques], classes: [...choices.require.item_classes], offhand: readForm().offhand,
+    note: document.getElementById("legacy-note").textContent };
+  legacyWeapons({ offhand: "shield" });
+  out.legacyShield = { classes: [...choices.require.item_classes], offhand: readForm().offhand };
+  loadedPoints = { main: 2, set: 0 };
+  document.getElementById("martyr_point").checked = true;
+  document.getElementById("olroth_boon").checked = true;
+  const f1 = readForm();
+  document.getElementById("martyr_point").checked = false;
+  document.getElementById("olroth_boon").checked = false;
+  const f2 = readForm();
+  out.points = [f1.extra_passive_points, f1.extra_weapon_set_points, f2.extra_passive_points, f2.extra_weapon_set_points];
   return out;
 })()`, context);
+// (UI3) sounds: silent until the first click, then a select blip per click, a hover tick per new target, nothing muted
+const fireDoc = (type, target) => (docHandlers[type] || []).forEach((fn) => fn({ type, target }));
+const button = doc.createElement('button');
+doc.body.append(button);
+const sounds = { beforeClick: (fireDoc('pointerover', button), audioLog.notes) };
+fireDoc('click', button);
+sounds.afterClick = audioLog.notes;
+const other = doc.createElement('button');
+doc.body.append(other);
+fireDoc('pointerover', other);
+sounds.afterHover = audioLog.notes;
+context.Sounds.setMuted(true);
+const muted = audioLog.notes;
+fireDoc('click', button);
+sounds.mutedSilent = audioLog.notes === muted;
+context.Sounds.setMuted(false);
 console.log(JSON.stringify({
+  sounds,
   ui3,
   cards,
   picker: pickerOut,

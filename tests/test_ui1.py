@@ -232,3 +232,15 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert ui3["chainBanned"]["forbid"] == ["Chain I"], ui3
     assert ui3["owned2"] == [], ui3
     assert ui3["classPicked"] == "Sorceress" and ui3["classAgain"] == "", ui3
+    # (UI3, items 3-5) problems beside Optimize: errors and the rule table's warnings (not other warnings), Optimize
+    # blocked until they clear; a full Amulet slot offers no other amulet (two rings still leave room); an older
+    # request's weapon unique / type / Shield become rows, its "no off hand" is kept; the two point boxes; sounds
+    assert ui3["problems"] == {"shown": True, "items": ["X can't", "Y maybe"], "blocked": True}, ui3
+    assert ui3["problemsCleared"] == {"hidden": True, "blocked": False}, ui3
+    assert ui3["uniquesOffered"] == ["Ring Of Tests", "Ring B"], ui3  # (Amu B and Amu A: the Amulet slot is full)
+    assert ui3["legacy"]["uniques"] == ["Ring Of Tests"] and ui3["legacy"]["classes"] == ["Bow"], ui3
+    assert ui3["legacy"]["offhand"] == "none" and "None" in ui3["legacy"]["note"], ui3
+    assert ui3["legacyShield"] == {"classes": ["Bow", "Shield"], "offhand": "any"}, ui3  # (added to the rows above)
+    assert ui3["points"] == [2, 1, 0, 0], ui3
+    sounds = page["sounds"]
+    assert sounds["beforeClick"] == 0 and sounds["afterClick"] == 2 and sounds["afterHover"] == 3 and sounds["mutedSilent"], sounds

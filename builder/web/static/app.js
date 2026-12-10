@@ -124,11 +124,25 @@ function pickerItems(key) {
   const preview = new Set((options.preview_lists || {})[key] || []);
   // (UI3) passives: only those the chosen class and ascendancies can take (live.js passiveFilter: ascendancy nodes of
   // the allowed ascendancies, class versions of that class)
-  const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : null;
+  const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }));
 }
-const isWeaponUnique = (name) => !options.unique_types || options.weapon_types.includes(options.unique_types[name]);
+// (UI3) A slot that one required unique fills offers no other unique of its kind (legal.py rule 'slots': one Helmet,
+// Body Armour, Gloves, Boots, Amulet, Belt; rings stop at three, the third only with Ritualist's '+1 Ring Slot')
+const ONE_SLOT = ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Belt"];
+function fullSlots() {
+  const count = {};
+  for (const name of choices.require.uniques) {
+    const kind = options.unique_types?.[name];
+    if (kind) count[kind] = (count[kind] || 0) + 1;
+  }
+  return new Set(Object.keys(count).filter((kind) => (ONE_SLOT.includes(kind) && count[kind] >= 1) || (kind === "Ring" && count[kind] >= 3)));
+}
+function uniqueFits() {
+  const full = fullSlots();
+  return full.size ? (name) => !full.has(options.unique_types?.[name]) : null;
+}
 let BASE_LISTS = {};
 const ONE = { skills: "skill", supports: "support", passives: "passive", uniques: "unique", item_classes: "item class", augments: "augment", mechanics: "mechanic" }; // each list before the preview names joined it (buildDatalists)
 
@@ -157,18 +171,18 @@ function ownBox(key, name) {
 }
 
 /** The little Require / Ban switch; onFlip moves the entry to the other side. */
-function modeToggle(mode, name, onFlip) {
+function modeToggle(mode, name, onFlip, note = "") {
   const req = mode === "require";
   return el("button", { type: "button", class: `rb-toggle ${mode}`, "aria-pressed": req ? "false" : "true",
-    title: req ? `Required: click to ban ${name} instead` : `Banned: click to require ${name} instead`,
+    title: (req ? `Required: click to ban ${name} instead` : `Banned: click to require ${name} instead`) + note,
     "aria-label": `${name}: ${req ? "required" : "banned"} (switch to ${req ? "banned" : "required"})`,
     onclick: (event) => { event.preventDefault(); event.stopPropagation(); onFlip(); } },
   el("span", { class: "rb-req" }, "Require"), el("span", { class: "rb-ban" }, "Ban"));
 }
 
 /** The switch, with the 'owned' box under it while required. */
-function chipControls(mode, key, name, onFlip) {
-  return el("span", { class: "chip-ctl" }, onFlip ? modeToggle(mode, name, onFlip) : null,
+function chipControls(mode, key, name, onFlip, note = "") {
+  return el("span", { class: "chip-ctl" }, onFlip ? modeToggle(mode, name, onFlip, note) : null,
     mode === "require" ? ownBox(key, name) : null);
 }
 
@@ -257,7 +271,9 @@ function supportSlot(skill, index) {
   const name = pins[index];
   if (name) {
     return el("span", { class: "slot filled", title: `Forced into ${skill}'s group` },
-      chipControls("require", "supports", name, () => banPinned(skill, name)), tipThing("supports", name),
+      // (the manager, 13:26: the switch says a ban is build-wide, until THE USER says otherwise)
+      chipControls("require", "supports", name, () => banPinned(skill, name),
+        " (a ban holds for the whole build: no skill will use it)"), tipThing("supports", name),
       el("button", { type: "button", class: "chip-x", "aria-label": `Unpin ${name} from ${skill}`, onclick: () => {
         skillPins[skill] = pins.filter((n) => n !== name);
         drawSkillCards();
@@ -284,7 +300,7 @@ function cardBans(skill) {
   line.append(button);
   fitsFor(skill).then((fits) => {
     const banned = choices.forbid.supports.filter((name) => !fits || fits.includes(name));
-    if (banned.length) line.prepend(el("span", { class: "hint" }, "Banned:"), ...banned.map((name) => choiceChip("forbid", "supports", name)));
+    if (banned.length) line.prepend(el("span", { class: "hint", title: "Banned supports hold for the whole build" }, "Banned (whole build):"), ...banned.map((name) => choiceChip("forbid", "supports", name)));
   });
   return line;
 }
@@ -399,8 +415,10 @@ function readForm() {
     league: text("league"),
     hardcore: $("hardcore").checked,
     level: num("level") ?? 95,
-    extra_passive_points: num("extra_passive_points") ?? 1,  // (the manager's ruling 28 Nov: the Martyr's point, default 1)
-    extra_weapon_set_points: num("extra_weapon_set_points") ?? 0,
+    // (UI3) the Martyr's point (main tree; default ticked: the manager's ruling 28 Nov) and Olroth's Boon (a weapon-set
+    // point); an older request's 2 stays 2 while its box stays ticked
+    extra_passive_points: $("martyr_point").checked ? Math.max(1, loadedPoints.main) : 0,
+    extra_weapon_set_points: $("olroth_boon").checked ? Math.max(1, loadedPoints.set) : 0,
     class_name: text("class_name"),
     ascendancies: [...$("ascendancies").querySelectorAll("input:checked")].map((box) => box.value),
     banned_ascendancies: [...bannedAscendancies],
@@ -409,19 +427,18 @@ function readForm() {
     require: choices.require,
     forbid: choices.forbid,
     skill_supports: readPins(),
-    weapon_type: text("weapon_type"),
-    weapon_unique: text("weapon_unique"),
-    owned_uniques: [
-      ...choices.require.uniques.filter((name) => owned.uniques.has(name)),
-      ...(text("weapon_unique") && $("weapon_unique_owned").checked && !choices.require.uniques.includes(text("weapon_unique"))
-        ? [text("weapon_unique")] : []),
-    ],
+    // (UI3) no Weapons section: a unique weapon or off hand is a required unique, a weapon type a required item class
+    // (builder/search/required_items.required_hand_items holds both in the hands); only an older request's "no off
+    // hand" / "dual wield" has no row, and is kept as it was (the note above the table)
+    weapon_type: null,
+    weapon_unique: null,
+    owned_uniques: choices.require.uniques.filter((name) => owned.uniques.has(name)),
     // (UI3) owned gems: a required skill, the main skill, a pinned or required support; owned augments: required ones
     owned_gems: [...owned.gems].filter((name) => name === text("main_skill") || choices.require.skills.includes(name)
       || choices.require.supports.includes(name) || Object.values(skillPins).some((pins) => pins.includes(name))),
     owned_augments: choices.require.augments.filter((name) => owned.augments.has(name)),
     owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot })),
-    offhand: $("offhand").value,
+    offhand: legacyOffhand || "any",
     weapon_swap: $("weapon_swap").value,
     defence: $("defence").value,
     floors,
@@ -442,8 +459,9 @@ function writeForm(request) {
   set("league", request.league);
   $("hardcore").checked = request.hardcore;
   set("level", request.level);
-  set("extra_passive_points", request.extra_passive_points ?? 1);
-  set("extra_weapon_set_points", request.extra_weapon_set_points || "");
+  loadedPoints = { main: request.extra_passive_points ?? 1, set: request.extra_weapon_set_points ?? 0 };
+  $("martyr_point").checked = loadedPoints.main > 0;
+  $("olroth_boon").checked = loadedPoints.set > 0;
   set("class_name", request.class_name);
   bannedAscendancies = new Set(request.banned_ascendancies || []);
   renderClassCards();
@@ -457,19 +475,13 @@ function writeForm(request) {
   for (const mode of ["require", "forbid"]) {
     for (const [key] of CATEGORIES) choices[mode][key] = [...(request[mode]?.[key] ?? [])];
   }
-  renderChoices();
-  set("weapon_type", request.weapon_type);
-  set("weapon_unique", request.weapon_unique);
-  owned = { uniques: new Set(request.owned_uniques ?? []), gems: new Set(request.owned_gems ?? []),
-    augments: new Set(request.owned_augments ?? []) };
-  $("weapon_unique_owned").checked = Boolean(request.weapon_unique && owned.uniques.has(request.weapon_unique));
+  legacyWeapons(request);
   renderChoices();
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
   ownedItems.forEach((item) => readOwned(item.text, item.slot).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
   // (UI2) a saved name that is no entry (free text saved before 10 Dec) is dropped, with a note; a valid one gets its card
   for (const picker of singlePickers) picker.settle();
-  set("offhand", request.offhand);
   set("weapon_swap", request.weapon_swap);
   set("defence", request.defence);
   for (const key of FLOORS) set(`floor-${key}`, request.floors[key]);
@@ -487,6 +499,37 @@ function writeForm(request) {
   set("seed_code", request.seed_code);
   set("effort_minutes", request.effort_minutes);
   showIssues(null);
+  scheduleCheck(); // (UI3)
+}
+
+// (UI3) An older request's Weapons fields, in today's rows: the weapon unique a required unique (owned stays owned),
+// the weapon type and a Shield / Focus / Quiver off hand a required item class; "no off hand" / "dual wield" have no
+// row and are kept as they were, named in the note above the table with a button to drop them
+let loadedPoints = { main: 1, set: 0 };
+let legacyOffhand = null;
+const OFFHAND_CLASS = { shield: "Shield", focus: "Focus", quiver: "Quiver" };
+
+function legacyWeapons(request) {
+  const moved = [];
+  const add = (key, name) => { if (name && !choices.require[key].includes(name)) { choices.require[key].push(name); moved.push(name); } };
+  add("uniques", request.weapon_unique);
+  add("item_classes", request.weapon_type);
+  add("item_classes", OFFHAND_CLASS[request.offhand]);
+  legacyOffhand = request.offhand && request.offhand !== "any" && !OFFHAND_CLASS[request.offhand] ? request.offhand : null;
+  drawLegacyNote(moved);
+}
+
+function drawLegacyNote(moved = []) {
+  const note = $("legacy-note");
+  const parts = [];
+  if (moved.length) parts.push(`From this request's old Weapons fields, now required below: ${moved.join(", ")}.`);
+  if (legacyOffhand) parts.push(`Kept from it: off hand "${pretty(legacyOffhand)}" (no row for it here). `);
+  note.replaceChildren(parts.join(" "), legacyOffhand ? el("button", { type: "button", class: "link", onclick: () => {
+    legacyOffhand = null;
+    drawLegacyNote();
+    formChanged();
+  } }, "Drop the off-hand rule") : "");
+  note.hidden = !parts.length;
 }
 
 // Your own items -------------------------------------------------------------------------------
@@ -754,8 +797,59 @@ async function pollRun(runId, since = 0) {
   }
 }
 
+// (UI3; THE USER 10 Dec: "if I do select an illegal combination and click optimize, nothing happens to let me know it's
+// a problem ... you need some kind of obvious notification ... or preferably, don't allow illegal combinations at all")
+// The request is checked a moment after each change (/api/validate: names, the schema and builder/request/legal.py's
+// rule table); its errors show in a red box beside the Optimize button, which stays off until they are fixed. Rule
+// warnings (a reading that isn't certain) show in amber and block nothing.
+let checkTimer = null;
+let checkSeq = 0;
+let requestErrors = [];
+
+function scheduleCheck() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(checkRequest, 500);
+}
+
+async function checkRequest() {
+  const seq = ++checkSeq;
+  let issues;
+  try {
+    issues = (await api("/api/validate", { method: "POST", body: readForm() })).issues;
+  } catch (error) {
+    issues = [{ level: "error", field: "request", message: error.message }];
+  }
+  if (seq === checkSeq) showProblems(issues);
+}
+
+const FIELD_WORDS = { request: "", "require.passives": "Passives", main_skill: "Main skill", ascendancies: "Ascendancies" };
+
+function showProblems(issues, flash = false) {
+  const box = $("request-problems");
+  requestErrors = issues.filter((i) => i.level === "error");
+  const warnings = issues.filter((i) => i.level === "warning" && String(i.field).startsWith("rules."));
+  const line = (i) => el("li", {}, i.message);
+  box.replaceChildren(...[
+    requestErrors.length ? el("div", { class: "problems-errors" },
+      el("strong", {}, `Can't optimize yet: ${requestErrors.length === 1 ? "this can't" : "these can't"} be met`),
+      el("ul", {}, requestErrors.map(line))) : null,
+    warnings.length ? el("div", { class: "problems-warnings" }, el("strong", {}, "Check"), el("ul", {}, warnings.map(line))) : null,
+  ].filter(Boolean));
+  box.hidden = !requestErrors.length && !warnings.length;
+  // (blocked, not disabled: a click on it still flashes the problems, so a click never goes unanswered)
+  $("optimize").classList.toggle("blocked", requestErrors.length > 0);
+  $("optimize").setAttribute("aria-disabled", requestErrors.length ? "true" : "false");
+  $("optimize").title = requestErrors.length ? "Fix the problems shown beside this button first" : "";
+  if (flash && requestErrors.length) {
+    box.classList.remove("flash");
+    void box.offsetWidth; // (restart the animation)
+    box.classList.add("flash");
+  }
+}
+
 async function optimize() {
   const request = readForm();
+  if (requestErrors.length) { showProblems(requestErrors, true); globalThis.Sounds?.play("ban"); return; }
   try {
     const run = await api("/api/runs", { method: "POST", body: { request, id: currentId } });
     $("run-hint").textContent = "Searching. Progress streams below, and the result replaces it when the search ends.";
@@ -765,6 +859,7 @@ async function optimize() {
     globalThis.go?.("run");  // (UI1) the Run page shows the progress
   } catch (error) {
     showIssues([{ level: "error", field: "optimize", message: error.message }]);
+    showProblems([{ level: "error", field: "optimize", message: error.message }], true); // (UI3: at the button too)
   }
 }
 
@@ -1484,8 +1579,6 @@ async function start() {
   singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,
     placeholder: "Any", ariaLabel: "Main skill (empty: any)" }));
   $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
-  singlePickers.push(Picker.attach($("weapon_unique"), { items: () => pickerItems("uniques").filter((u) => isWeaponUnique(u.name)),
-    kind: "unique", single: true, placeholder: "Any", ariaLabel: "Specific unique weapon (empty: any)" }));
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it
   const leagueWarnings = options.default_league_warnings || [];
@@ -1501,8 +1594,7 @@ async function start() {
       + `stale.${next ? ` The tool switches to ${next} when that league opens.` : ""} Pick a current league here to price with it.`
     : "";
   $("league-note").hidden = !ended;
-  fillSelect($("weapon_type"), options.weapon_types, "Any");
-  for (const [id, values] of [["offhand", options.enums.offhand], ["weapon_swap", options.enums.weapon_swap],
+  for (const [id, values] of [["weapon_swap", options.enums.weapon_swap],
     ["defence", options.enums.defence], ["gear_tier", options.enums.gear_tier], ["objective", options.enums.objective]]) {
     fillSelect($(id), values);
   }
@@ -1516,6 +1608,8 @@ async function start() {
   $("validate").addEventListener("click", validate);
   $("inspect").addEventListener("click", inspect);
   $("optimize").addEventListener("click", optimize);
+  $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
+  $("request-form").addEventListener("change", scheduleCheck);
   $("run-cancel").addEventListener("click", cancelRun);
   $("refresh-prices").addEventListener("click", () => loadPrices(true));
   $("calibrate-prices").addEventListener("click", calibrate);

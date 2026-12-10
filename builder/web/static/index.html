@@ -23,6 +23,7 @@
     <li><a class="link" href="/mechanics"><span class="rail-icon" aria-hidden="true">⚙</span><span class="rail-label">Mechanics</span></a></li>
   </ul>
   <ul class="rail-links rail-foot">
+    <li><button type="button" id="sound-toggle" class="rail-button" aria-pressed="false"><span class="rail-icon" aria-hidden="true">🔊</span><span class="rail-label">Sounds on</span></button></li>
     <li><a href="#/settings" data-route="settings"><span class="rail-icon" aria-hidden="true">⛭</span><span class="rail-label">Settings</span><span class="rail-badge" id="rail-workers-badge" title="CPU workers the search uses" hidden></span></a></li>
   </ul>
 </nav>
@@ -55,7 +56,6 @@
         <nav class="form-index" aria-label="Parts of the request">
           <button type="button" data-target="sec-character">Character</button>
           <button type="button" data-target="sec-choices">Require &amp; ban</button>
-          <button type="button" data-target="sec-weapons">Weapons</button>
           <button type="button" data-target="sec-owned">Your items</button>
           <button type="button" data-target="sec-defence">Defence</button>
           <button type="button" data-target="sec-budget">Budget &amp; goal</button>
@@ -67,11 +67,13 @@
           <div class="grid">
             <label>Class <select id="class_name"></select></label>
             <label>Main skill <input id="main_skill" list="list-skills" placeholder="Any"></label>
-            <label>Max buttons <input id="max_buttons" type="number" min="1" max="12" placeholder="No cap"></label>
             <label>Level <input id="level" type="number" min="1" max="100"></label>
-            <label title="Main-budget passive points beyond level and quests, 0 to 2. Default 1: the Martyr of the First Edict's free point (free once your league has a Martyr: someone sacrificed a level 100 character; the Fortress / Arbiter of Ash must be open). Set 0 if your league has no Martyr yet or you haven't opened the Fortress. Olroth's Boon's point is a Weapon Set point (poe2db: 'Grants one Weapon Set Passive Skill Point', HIGH): put it in the next field, not here.">Extra passive points <input id="extra_passive_points" type="number" min="0" max="2" placeholder="1" value="1"></label>
-            <label title="Weapon-set passive points beyond the campaign's, 0 to 2: each raises both weapon sets' allowance. Source: Olroth's Boon (a rare 10-rune Remnant): 'Grants one Weapon Set Passive Skill Point' (poe2db; HIGH). The Martyr's point most likely isn't one (MEDIUM-LOW). Leave at 0 for a new character.">Extra weapon-set points <input id="extra_weapon_set_points" type="number" min="0" max="2" placeholder="0"></label>
+            <label>Max buttons <input id="max_buttons" type="number" min="1" max="12" placeholder="No cap"></label>
+            <label title="Weapon set 2: must the build use it, may it, or never?">Weapon swap <select id="weapon_swap"></select></label>
             <label>League <select id="league"></select></label>
+            <!-- (UI3; THE USER 10 Dec: "just have two checkboxes- one for olroth's boon, one for the martyr extra point") -->
+            <label class="check" title="The Martyr of the First Edict's free Passive Skill Point (+1 to the main tree): claimed at the Site of the Chosen once your league has a Martyr (someone sacrificed a level 100 character) and you've beaten the Arbiter of Ash. Untick for a character before that, or a new league without a Martyr yet. (Research R54-7 / R71-4.)"><input id="martyr_point" type="checkbox" checked> Martyr's extra point</label>
+            <label class="check" title="Olroth's Boon (a 10-rune Remnant): 'Grants one Weapon Set Passive Skill Point' (poe2db; research R56-13): +1 to each weapon set's allowance."><input id="olroth_boon" type="checkbox"> Olroth's Boon</label>
             <label class="check"><input id="hardcore" type="checkbox"> Hardcore</label>
           </div>
           <p id="league-note" class="notice" role="note" hidden></p>
@@ -85,20 +87,10 @@
 
         <section id="sec-choices">
           <h3>Requirements and bans <span class="hint">click a field to see the whole list; type to narrow it; click an entry to add it</span></h3>
+          <p id="legacy-note" class="notice" role="note" hidden></p>
           <table class="choices">
             <tbody id="choices"></tbody>
           </table>
-        </section>
-
-        <section id="sec-weapons">
-          <h3>Weapons</h3>
-          <div class="grid">
-            <label>Weapon type <select id="weapon_type"></select></label>
-            <label>Specific unique weapon <input id="weapon_unique" list="list-uniques" placeholder="Any"></label>
-            <label class="check" title="You already have this weapon: the search builds around it and doesn't count its price in the budget."><input id="weapon_unique_owned" type="checkbox"> I own it (don't count its price)</label>
-            <label>Offhand <select id="offhand"></select></label>
-            <label>Weapon swap <select id="weapon_swap"></select></label>
-          </div>
         </section>
 
         <section id="sec-owned">
@@ -157,6 +149,7 @@
         </section>
 
         <div class="form-footer">
+          <div id="request-problems" class="request-problems" role="alert" hidden></div>
           <span class="hint form-footer-note" id="form-footer-note"></span>
           <div class="actions">
             <button type="button" id="validate">Check request</button>
@@ -313,6 +306,7 @@
 </div>
 
 <div id="datalists"></div>
+<script src="/static/sounds.js"></script>
 <script src="/static/art.js"></script>
 <script src="/static/tooltip.js"></script>
 <script src="/static/picker.js"></script>
