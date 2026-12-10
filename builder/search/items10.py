@@ -254,6 +254,13 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1416: "Iron Runes now grant 25/40/50/60% Increased Spell Damage when socketed in Wand or Staff items (previously 20/25/30/35%)";
+    # 1417: "Iron Rune Bonded Modifiers on Wand or Staff now grant 15% increased Immobilisation Buildup (previously Break Armour on
+    # Critical Hit with Spells equal to 12% of Physical Damage dealt)" (one rune, two lines: one commit)
+    "Lesser Iron Rune": {"staff": {"lines": ["25% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["25% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
+    "Iron Rune": {"staff": {"lines": ["40% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["40% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
+    "Greater Iron Rune": {"staff": {"lines": ["50% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["50% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
+    "Perfect Iron Rune": {"staff": {"lines": ["60% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}, "wand": {"lines": ["60% increased Spell Damage"], "bonded": ["15% increased Immobilisation buildup"]}},
     # 1420: "Storm Runes now grant Gain 12/14/16/18% of Damage as Extra Lightning when socketed in Wand or Staff items (previously 6/8/10/12)"
     "Lesser Storm Rune": {"staff": {"lines": ["Gain 12% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 12% of Damage as Extra Lightning Damage"]}},
     "Storm Rune": {"staff": {"lines": ["Gain 14% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 14% of Damage as Extra Lightning Damage"]}},

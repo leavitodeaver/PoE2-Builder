@@ -117,6 +117,14 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Lesser Iron Rune', 'staff', ['25% increased Spell Damage'], ['15% increased Immobilisation buildup']),
+    ('Lesser Iron Rune', 'wand', ['25% increased Spell Damage'], ['15% increased Immobilisation buildup']),
+    ('Iron Rune', 'staff', ['40% increased Spell Damage'], ['15% increased Immobilisation buildup']),
+    ('Iron Rune', 'wand', ['40% increased Spell Damage'], ['15% increased Immobilisation buildup']),
+    ('Greater Iron Rune', 'staff', ['50% increased Spell Damage'], ['15% increased Immobilisation buildup']),
+    ('Greater Iron Rune', 'wand', ['50% increased Spell Damage'], ['15% increased Immobilisation buildup']),
+    ('Perfect Iron Rune', 'staff', ['60% increased Spell Damage'], ['15% increased Immobilisation buildup']),
+    ('Perfect Iron Rune', 'wand', ['60% increased Spell Damage'], ['15% increased Immobilisation buildup']),
     ('Lesser Storm Rune', 'staff', ['Gain 12% of Damage as Extra Lightning Damage'], None),
     ('Lesser Storm Rune', 'wand', ['Gain 12% of Damage as Extra Lightning Damage'], None),
     ('Storm Rune', 'staff', ['Gain 14% of Damage as Extra Lightning Damage'], None),
