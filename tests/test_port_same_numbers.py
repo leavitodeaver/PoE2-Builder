@@ -1,6 +1,6 @@
 """(PORT1, 10 Dec 2026) The Linux engine gives the Windows engine's numbers: two saved answer sets of
 tools/port_compare.py (the same questions on the same code, b75ae476d + the tool: windows3 on this PC through the probe
-server, POE2T19307; linux3 in WSL Ubuntu 24.04 with setup-linux.sh's LuaJIT, POE2T19308), compared without PoB.
+server, POE2T19314; linux4 in WSL Ubuntu 24.04 with setup-linux.sh's LuaJIT, POE2T19315), compared without PoB.
 
 What they hold: 9 builds (benchmarks/builds + the gate's reference builds 2b75a-e), each loaded and asked 35 read methods
 of the bridge, the frontier's first 40 passives as one nodeDeltas batch and exportXml (66,281 numbers); every passive
@@ -9,8 +9,10 @@ is named here and bounded:
   - PoB's answers: no number differs; the only other differences are list orders (a Lua table walked with pairs();
     two runs on ONE OS differ the same way: windows1 / windows2 in 14 lists, linux1 / linux2 in 13);
   - the C math library (Windows: MSVC's UCRT; Linux: glibc): some last bits differ (at most 2 ULP, tanh); through
-    sin / cos 28 of 4,914 tree node positions differ by 1-2 ULP, and no node is within 2e-5 (relative) of any jewel
-    radius's edge, so no radius membership can change;
+    sin / cos 28 of 4,914 tree node positions differ by 1-2 ULP (about 2e-12 on coordinates near 5,000, so a squared
+    distance moves by ~4e-15 relative). Every radius edge the code tests is a base edge x S^2, S = 1 (0.5) or 0.7 (the
+    bridge's 1.0 scale), each x (1 + p/100) for an enlarged radius of p = 0..200%: over every socket / keystone centre
+    no node is within 9.6e-9 (relative) of any such edge, ~1e6 x that change, so no radius membership can change;
   - zlib: identical output.
 Re-make both files (each OS: `python -X utf8 tools/port_compare.py dump <file>`) after a change that should move
 nothing on one OS only (a LuaJIT, zlib or PoB pin change)."""
@@ -86,7 +88,8 @@ def test_tree_positions_cannot_move_a_radius(sets):
                 assert pc._ulps(float.fromhex(p), float.fromhex(q)) <= 2
     assert moved <= 40
     for side in sets:
-        assert side["tree"]["near"] == 0 and side["tree"]["least_margin"] > 1e-9  # 2.2e-5 measured: 1e11 x the noise
+        # 9.6e-9 measured over 402 scales; a squared distance moves ~4e-15 relative: the edge is ~1e6 x farther
+        assert side["tree"]["near"] == 0 and side["tree"]["least_margin"] > 1e-12
 
 
 def test_zlib_is_identical(sets):

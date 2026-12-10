@@ -87,27 +87,54 @@ for _, id in ipairs(ids) do
   local node = tree.nodes[id]
   if node.x then coords[#coords + 1] = string.format("%d:%a:%a", id, node.x, node.y) end
 end
+-- every radius edge any code tests is a base edge (PoB's inner / outer x PassiveTreeJewelDistanceMultiplier) times a
+-- scale S: 1 (PoB, 0.5 rules) or the bridge's 1.0 radius scale 0.7 (bridge.lua's radius block), each times (1 + p/100)
+-- for an enlarged radius of p% (bridge.lua enlargedNodes; p = 0..200 covers every sum of radius passives). A node
+-- changes sides only if d^2 / base edge is within the noise of some S^2: the least relative gap to the nearest S^2,
+-- over every centre the code uses: each node with nodesInRadius (jewel sockets and keystones, PassiveTree.lua 373 / 401)
+local m = data.gameConstants["PassiveTreeJewelDistanceMultiplier"]
+local edges = { }
+for _, r in ipairs(data.jewelRadius) do
+  for _, v in ipairs({ r.outer, r.inner }) do
+    if v and v > 0 then edges[#edges + 1] = (v * m) ^ 2 end
+  end
+end
+local squares = { }
+for _, base in ipairs({ 1, 0.7 }) do
+  for p = 0, 200 do squares[#squares + 1] = (base * (1 + p / 100)) ^ 2 end
+end
+table.sort(squares)
+local function nearest(q)
+  local lo, hi = 1, #squares
+  while hi - lo > 1 do
+    local mid = math.floor((lo + hi) / 2)
+    if squares[mid] <= q then lo = mid else hi = mid end
+  end
+  local a, b = math.abs(q - squares[lo]) / squares[lo], math.abs(q - squares[hi]) / squares[hi]
+  return a < b and a or b
+end
 local least, near, pairsTested = math.huge, 0, 0
-for _, socket in pairs(tree.nodes) do
-  if socket.nodesInRadius and socket.x then
-    for _, node in pairs(tree.nodes) do
-      if node.x and node ~= socket then
-        local vX, vY = node.x - socket.x, node.y - socket.y
-        local d = vX * vX + vY * vY
-        for _, r in ipairs(data.jewelRadius) do
-          for _, edge in ipairs({ r.outerSquared, r.innerSquared }) do
-            if edge > 0 then
-              pairsTested = pairsTested + 1
-              local m = math.abs(d - edge) / edge
-              if m < least then least = m end
-              if m < 1e-9 then near = near + 1 end
-            end
-          end
+local placed = { }
+for _, node in pairs(tree.nodes) do
+  if node.x and node.y then placed[#placed + 1] = node end
+end
+for _, centre in ipairs(placed) do if centre.nodesInRadius then
+  for _, node in ipairs(placed) do
+    if node ~= centre then
+      local vX, vY = node.x - centre.x, node.y - centre.y
+      local d = vX * vX + vY * vY
+      for _, edge in ipairs(edges) do
+        local q = d / edge
+        if q < 10 and q > 0.4 then  -- (S^2 spans 0.49 .. 9: outside 0.4 .. 10 every gap is over 10%)
+          pairsTested = pairsTested + 1
+          local g = nearest(q)
+          if g < least then least = g end
+          if g < 1e-9 then near = near + 1 end
         end
       end
     end
   end
-end
+end end
 return table.concat(coords, ","), string.format("%.6g", least), tostring(near), tostring(pairsTested)
 """
 
