@@ -1,0 +1,126 @@
+"""COV84 (10 Dec 2026): spectre / Tamed Companion skills take their animation's length (tools/build_anim_lengths.py,
+builder/data/anim_lengths.json, models.spectre_animation_mods). Pure: a tiny fake snapshot for the builder's join, and
+the committed table for the model."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from builder.search import models
+
+ROOT = Path(__file__).resolve().parents[1]
+WOLF = "Metadata/Monsters/Wolves/Wolf1"
+RAPTOR = "Metadata/Monsters/PrecursorRaptorDefender/RaptorDefender_"
+
+
+def _tool():
+    spec = importlib.util.spec_from_file_location("build_anim_lengths", ROOT / "tools" / "build_anim_lengths.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _write(path: Path, text: str, utf16: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-16") if utf16 else text.encode("utf-8"))
+
+
+def _fake(tmp_path: Path) -> tuple[Path, Path]:
+    snap, pob = tmp_path / "snapshot-1", tmp_path / "pob" / "src"
+    tables = snap / "tables"
+    tables.mkdir(parents=True)
+    (tables / "MonsterVarieties.json").write_text(json.dumps([
+        {"Id": "Metadata/Monsters/X/X", "ACTFiles": ["Metadata/Monsters/X/X.act"], "AOFiles": ["Metadata/Monsters/X/X.ao"],
+         "Stance": "stance2"}]), encoding="utf-8")
+    (tables / "GrantedEffects.json").write_text(json.dumps([
+        {"Id": "SkSlam", "Animation": 3}, {"Id": "SkBasic", "Animation": None}, {"Id": "SkSub", "Animation": None},
+        {"Id": "SkCombo", "Animation": 2}, {"Id": "SkSpell", "Animation": 4}, {"Id": "SkBase", "Animation": 3}]),
+        encoding="utf-8")
+    (tables / "Animation.json").write_text(json.dumps([
+        {"Id": "Idle"}, {"Id": "Melee"}, {"Id": "MeleeCombo", "Mainhand_AnimationKey": 1}, {"Id": "GroundSlam"},
+        {"Id": "SpellAreaOfEffect"}]), encoding="utf-8")
+    _write(snap / "files" / "metadata/monsters/x/x.act", 'animated_object "Metadata/Monsters/X/X.ao"\n{\n'
+           '\tMelee = "attack_01, attack_02";\n\tGroundSlam = "slam_01";\n\tSpellAreaOfEffect = "cast_01";\n'
+           '\tstance stance2\n\t{\n\t\tGroundSlam = "slam_02";\n\t}\n}\n', utf16=True)
+    _write(snap / "files" / "metadata/monsters/x/x.ao", 'version 3\nextends "Metadata/Parent"\n\nAnimationController\n'
+           '{\n\tmetadata = "Art/Models/X/rig.amd"\n}\n', utf16=True)
+    _write(snap / "files" / "art/models/x/rig.amd", 'version 5\n4\n"attack_01"\n\tonce\n\t1000\n\t0\n"attack_02"\n\tonce\n'
+           '\t2000\n\t0\n"slam_02"\n\tonce\n\t3000\n\t0\n"cast_01"\n\tonce\n\t2500\n\t0\n', utf16=True)
+    _write(pob / "Data" / "Spectres.lua", 'local minions = {}\nminions["Metadata/Monsters/X/X"] = {\n\tname = "X",\n'
+           '\tattackTime = 1.5,\n\tskillList = {\n\t\t"SkSlam",\n\t\t"SkBasic",\n\t\t"SkSub",\n\t\t"SkCombo",\n'
+           '\t\t"SkSpell",\n\t\t"SkBase",\n\t\t"SkNotInPoB",\n\t},\n}\n')
+    attack = "\tskillTypes = { [SkillType.Attack] = true, },\n\tcastTime = 1,\n"
+    _write(pob / "Data" / "Skills" / "spectre.lua",
+           'skills["SkSlam"] = {\n' + attack + '}\n'
+           'skills["SkBasic"] = {\n' + attack + '}\n'
+           'skills["SkSub"] = {\n\tskillTypes = { [SkillType.Attack] = true, [SkillType.Triggered] = true, },\n}\n'
+           'skills["SkCombo"] = {\n' + attack + '}\n'
+           'skills["SkSpell"] = {\n\tskillTypes = { [SkillType.Spell] = true, },\n\tcastTime = 1.2,\n'
+           '\tstats = {\n\t\t"action_attack_or_cast_time_uses_animation_length",\n\t},\n}\n'
+           'skills["SkBase"] = {\n' + attack + '\tstats = {\n\t\t"skill_allow_base_use_time_when_using_anim_length",\n'
+           '\t},\n}\n')
+    return snap, pob
+
+
+def test_the_builder_joins_action_stance_fallback_and_rig_length(tmp_path):
+    tool = _tool()
+    snap, pob = _fake(tmp_path)
+    got = tool.build(snap, pob)
+    rows, missing = got["monsters"]["Metadata/Monsters/X/X"], got["missing"]["Metadata/Monsters/X/X"]
+    # (the stance block's own animation wins; the attack's table time is the monster's attackTime)
+    assert rows["SkSlam"] == {"action": "GroundSlam", "anim": "slam_02", "ms": 3000, "loop": False, "stance": "stance2",
+                              "table_ms": 1500, "kind": "attack", "carries_stat": False, "default_action": False}
+    # (a basic attack with no Animation plays the default Melee action; a list is read at its mean)
+    assert rows["SkBasic"]["action"] == "Melee" and rows["SkBasic"]["default_action"] and rows["SkBasic"]["ms"] == 1500
+    # (an action the .act doesn't name falls back along Mainhand_AnimationKey; the stance block lacks Melee: default)
+    assert rows["SkCombo"]["action"] == "MeleeCombo -> Melee" and rows["SkCombo"]["stance"] == ""
+    # (a spell's table time is its castTime; it carries the stat, which changes nothing: every monster's is 1)
+    assert rows["SkSpell"]["table_ms"] == 1200 and rows["SkSpell"]["ms"] == 2500 and rows["SkSpell"]["carries_stat"]
+    assert "triggered sub-skill" in missing["SkSub"]
+    assert "SkBase" not in rows and "SkBase" not in missing  # (MECH141: the base use time)
+    assert "SkNotInPoB" not in rows and "SkNotInPoB" not in missing  # (PoB can't use a skill it doesn't define)
+
+
+def test_the_committed_table_times_the_wolf_and_the_quadrilla_from_the_rig():
+    data = models.anim_lengths()
+    wolf = data["monsters"][WOLF]["MeleeAtAnimationSpeed"]
+    assert (wolf["ms"], wolf["table_ms"], wolf["default_action"]) == (866, 2250, True)
+    # (R104-18's sample: the Quadrilla's basic attack 2000 ms against its 1995 ms table)
+    quad = data["monsters"]["Metadata/Monsters/Quadrilla/Quadrilla"]
+    assert quad["MeleeAtAnimationSpeed"]["ms"] == 2000 and quad["MeleeAtAnimationSpeed"]["table_ms"] == 1995
+    assert sum(len(v) for v in data["monsters"].values()) > 600
+
+
+def _group(index, mid, skill=1, gem="SummonSpectrePlayer"):
+    return {"index": index, "enabled": True,
+            "skills": [{"id": gem, "name": "Summon Spectre", "minion": mid, "minionSkill": skill}]}
+
+
+def test_a_spectres_animation_sets_its_minions_speed():
+    mods, notes = models.spectre_animation_mods([_group(2, WOLF), _group(3, RAPTOR, gem="SummonBeastPlayer")])
+    wolf, raptor = mods
+    assert (wolf["name"], wolf["type"], wolf["group"]) == ("Speed", "MORE", 2)
+    assert wolf["value"] == pytest.approx((2250 / 866 - 1) * 100, abs=0.01)
+    assert raptor["group"] == 3 and raptor["value"] == pytest.approx((1000 / 2866 - 1) * 100, abs=0.01)
+    assert notes[0]["confidence"] == "MEDIUM-LOW" and "default Melee action" in notes[0]["basis"]
+    assert notes[1]["confidence"] == "MEDIUM" and "x0.35" in notes[1]["value"]
+    assert all(n["entry"] == models.ANIM_ENTRY and n["rows"] for n in notes)
+    assert models.spectre_animation_mods([_group(2, WOLF)], {models.ANIM_ENTRY}) == ([], [])
+
+
+def test_an_untimed_chosen_skill_keeps_pobs_time_with_a_note():
+    data = {"monsters": {WOLF: {}}, "missing": {WOLF: {"MeleeAtAnimationSpeed": "no Animation of its own (x)"}}}
+    mods, notes = models.spectre_animation_mods([_group(1, WOLF)], data=data)
+    assert mods == [] and notes[0]["value"] == "PoB's table time (kept)"
+    data = {"monsters": {WOLF: {"MeleeAtAnimationSpeed": {"ms": 2250, "table_ms": 2250}}}, "missing": {}}
+    assert models.spectre_animation_mods([_group(1, WOLF)], data=data) == ([], [])  # (equal: nothing)
+
+
+def test_spectre_stat_mods_carries_the_animation_mods_under_both_branches():
+    mods, _ = models.spectre_stat_mods([_group(2, WOLF)])
+    assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)
+    mods, _ = models.spectre_stat_mods([_group(2, WOLF)], {models.SPECTRE_ENTRY})
+    assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)

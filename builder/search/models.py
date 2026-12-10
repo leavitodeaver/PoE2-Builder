@@ -21,11 +21,13 @@ from __future__ import annotations
 
 import functools
 import itertools
+import json
 import math
 import os
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from builder import wording10
 from builder.search import pob_audit2  # (POBA2) usable_while_moving: the type or the stat
@@ -25531,7 +25533,8 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
         spread_mods, spread_notes = spectre_spread_mods(groups, forbidden, boss_radius)  # (COV77: its own entry)
         far_mods, far_notes = spectre_min_distance_mods(groups, forbidden, boss)
         spread_mods, spread_notes = spread_mods + far_mods, spread_notes + far_notes
-        return spread_mods + trig_mods, spread_notes + trig_notes + spectre_summon_notes(groups)
+        anim_mods, anim_notes = spectre_animation_mods(groups, forbidden)  # (COV84: its own entry)
+        return spread_mods + trig_mods + anim_mods, spread_notes + trig_notes + anim_notes + spectre_summon_notes(groups)
     stats = spectre_skill_stats()
     mods, notes = [], []
     lists = monster_skill_lists()
@@ -25600,7 +25603,9 @@ def spectre_stat_mods(groups: list[dict], forbidden: set[str] = frozenset(),
     far_mods, far_notes = spectre_min_distance_mods(groups, forbidden, boss)  # (COV77)
     spread_mods, spread_notes = spread_mods + far_mods, spread_notes + far_notes
     trig_mods, trig_notes = spectre_trigger_mods(groups, forbidden)  # (MECH141: R94-4's TB -> GS pairs)
-    return mods + spread_mods + trig_mods, notes + spread_notes + trig_notes + spectre_summon_notes(groups)
+    anim_mods, anim_notes = spectre_animation_mods(groups, forbidden)  # (COV84: the animation's length)
+    return (mods + spread_mods + trig_mods + anim_mods,
+            notes + spread_notes + trig_notes + anim_notes + spectre_summon_notes(groups))
 
 
 # (COV77, coverage list B: projectile_spread_radius on 34 spectre skills, 4.72; an OVERCOUNT before) A monster
@@ -25954,6 +25959,82 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
                       "skill (no damage of its own) and not the monsters it summons: their damage is a GAP (an "
                       "UNDERCOUNT of unknown size; MECH141)"}
             for index, gem, mid, sid, _ in spectre_groups(groups) if sid in summons]
+
+
+# (COV84, the open mechanic action_attack_or_cast_time_uses_animation_length, 20.7; RESEARCH104 R104-18, RESEARCH105
+# R105-12 / R105-13) A spectre's or Tamed Companion's skill takes its ANIMATION's length, not PoB's table time (an
+# attack: the monster's attackTime, MonsterVarieties.AttackSpeed; a spell: the skill's CastTime, 1 s on most monster
+# spells). Monster.ot sets the flag to 1 for every monster (PoB Data/Misc.lua 273, data.monsterConstants), and every PoB
+# spectre's .ot chain reaches that 1 with no 0 on the way (checked: tools/build_anim_lengths.py's note, all 619
+# Spectres.lua ids; only player minions, rogue exiles, totems and a few bosses set it to 0). So every chosen monster skill
+# with an animation is timed, not only the stat's carriers. builder/data/anim_lengths.json (tools/build_anim_lengths.py,
+# from the game files: skill -> Animation action -> the monster's .act (its MonsterVarieties.Stance block, else the
+# default) -> the .ao's rig.amd length) gives each skill's length and PoB's table time; the use rate is x table / length,
+# a Speed MORE on the group's minion (attack and cast speed scale the animation as the table time: R104-18, MEDIUM), so
+# PoB's cooldowns and speed modifiers still apply on top. Confidence by row: the skill's own Animation MEDIUM; a basic
+# attack with none (MeleeAtAnimationSpeed) plays the default Melee action, MEDIUM-LOW; an .act list ("attack_01,
+# attack_02") is read at its mean length, and a non-default stance block, LOW. Each note's row: PoB's table time (x1).
+# Left at PoB's time, said: triggered sub-skills with no Animation of their own (their rate is their trigger's), skills
+# whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
+# Player minions (Minions.lua) keep PoB's table time: their .ot (playersummonedminionbase.ot) sets the flag to 0
+# (R104-18, MEDIUM-HIGH); whether a minion skill's own copy of the stat (MeleeAtAnimationSpeed and 13 more in
+# minion.lua) overrides that 0 is UNVERIFIED (routed to RESEARCH). The monster chooser rates monsters without this (a
+# GAP, as the other spectre models). Re-run the builder on the 1.0 snapshot (its rig.amd / .ao) and commit the JSON.
+ANIM_ENTRY = "model-cov84-spectre-animation-length"
+ANIM_LENGTHS = Path(__file__).resolve().parents[1] / "data" / "anim_lengths.json"
+
+
+@functools.lru_cache(maxsize=2)
+def anim_lengths(path: str | None = None) -> dict:
+    """builder/data/anim_lengths.json (or a test's `path`): {"monsters": {monster id: {skill id: row}}, "missing": ...}."""
+    p = Path(path) if path else ANIM_LENGTHS
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {"monsters": {}, "missing": {}}
+
+
+def anim_confidence(row: dict) -> str:
+    """The confidence of one anim_lengths row (see the note above)."""
+    if row.get("stance") or "," in str(row.get("anim") or ""):
+        return "LOW"
+    return "MEDIUM-LOW" if row.get("default_action") else "MEDIUM"
+
+
+def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset(),
+                           data: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(a Speed MORE on each group's minion, notes): its chosen monster skill's use time is its animation's length, not
+    PoB's table time (see the note above). `data`: anim_lengths()'s shape (a test's)."""
+    if ANIM_ENTRY in forbidden:
+        return [], []
+    data = data if data is not None else anim_lengths()
+    timed, missing = data.get("monsters") or {}, data.get("missing") or {}
+    mods, notes = [], []
+    for index, gem, mid, sid, _ in spectre_groups(groups):
+        row = (timed.get(mid) or {}).get(sid)
+        if not row:
+            why = (missing.get(mid) or {}).get(sid)
+            if why:
+                notes.append({"label": f"{gem}: {sid}'s use time*", "value": "PoB's table time (kept)",
+                              "confidence": "LOW", "entry": ANIM_ENTRY,
+                              "basis": f"{mid.split('/')[-1]}'s {sid}: not timed from its animation ({why}); PoB's time "
+                                       "stands (COV84)"})
+            continue
+        table, length = float(row.get("table_ms") or 0), float(row.get("ms") or 0)
+        if table <= 0 or length <= 0:
+            continue
+        ratio = table / length
+        if abs(ratio - 1.0) < 0.005:
+            continue
+        mods.append({**raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True), "group": index})
+        how = ("its basic attack plays the default Melee action" if row.get("default_action")
+               else f"its action {row.get('action')}")
+        where = f" (stance {row['stance']})" if row.get("stance") else ""
+        notes.append({"label": f"{gem}: {sid}'s use time from its animation*", "value": f"x{ratio:.2f} uses",
+                      "confidence": anim_confidence(row), "entry": ANIM_ENTRY,
+                      "basis": f"{mid.split('/')[-1]}: {how} -> {row.get('anim')}{where}, {length / 1000:.3f} s (its "
+                               f"rig.amd) in place of PoB's {table / 1000:.3f} s ({row.get('kind')}); every monster "
+                               "skill takes its animation's length (Monster.ot; R104-18, R105-12; COV84)",
+                      "rows": [f"PoB's table time: x1 ({'fewer' if ratio < 1 else 'more'} uses in the game by this "
+                               "reading)"]})
+    return mods, notes
 
 
 # Thrashing Vines' vines on one boss (MECH140; MECH137's claim awakened_forest_spawn_vines_per_X%_cast_time; RESEARCH93

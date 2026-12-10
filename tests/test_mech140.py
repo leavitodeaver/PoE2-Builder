@@ -7,6 +7,13 @@ import pytest
 
 from builder.search import models
 
+
+@pytest.fixture(autouse=True)
+def _no_animation_lengths(monkeypatch):
+    """(COV84) spectre_stat_mods also returns models.spectre_animation_mods' Speed MORE and notes; these tests count
+    the other spectre models' own, so the animation table is empty here (tests/test_cov84.py tests it)."""
+    monkeypatch.setattr(models, "anim_lengths", lambda path=None: {"monsters": {}, "missing": {}})
+
 RIBRATTLE = "Metadata/Monsters/PitifulFabrications/Canopy/PitifulFabrication02"
 HALF = models.bosses.UNIQUE_CURSE_EFFECT
 
