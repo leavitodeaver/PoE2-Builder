@@ -291,6 +291,7 @@ def test_a_cut_gear_round_goes_on_first_when_a_task_resumes_its_pass_with_empty_
 
     monkeypatch.setattr(clock, "now", lambda: 0.0)
     monkeypatch.setattr(inner, "PERSIST_LINES", True)
+    monkeypatch.setattr(inner, "EMPTY_GEAR_FIRST", False)  # (SEARCH71: the once-per-line rule off; this tests the old modes)
 
     def run(on, empty, gear_resume="Helmet"):
         monkeypatch.setattr(inner, "GEAR_FIRST", on)

@@ -9,6 +9,7 @@ def test_the_narrow_gear_first_works_only_the_empty_slots(monkeypatch):
 
     monkeypatch.setattr(clock, "now", lambda: 0.0)
     monkeypatch.setattr(inner, "PERSIST_LINES", True)
+    monkeypatch.setattr(inner, "EMPTY_GEAR_FIRST", False)  # (SEARCH71: the once-per-line rule off; this tests the old modes)
 
     def run(on, narrow, empty, gear_resume="Helmet"):
         monkeypatch.setattr(inner, "GEAR_FIRST", on)

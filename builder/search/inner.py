@@ -602,6 +602,16 @@ SWEEP_ONLY = ("ascendancy", "condition sources", "meta gems", "meta spells", "to
 # the EMPTY slots only (the narrow form's `only`); the cut round keeps its place for the line's next gear step. OFF
 # until a gate set
 GEAR_FIRST_LAST_EMPTY = GEAR_FIRST_MODE == "last_empty"
+# (SEARCH71; SEARCHT1's diagnosis of bt9 via the manager 9 Dec 16:49 / 21:10, x3.9 DPS there and the build testers' most
+# repeated finding: bare rings / belt in 3 of 3 attack builds, 5 empty slots in COV80's bt8) a line whose first full gear
+# round was cut (at Body Armour on bt9) never came back to its gear step: every later task resumed its pass past 'gear'
+# (M1), so Gloves, Boots, Amulet, both Rings and the Belt stayed EMPTY through the whole search and finalize put in
+# affix-less fillers. Now a task that resumes its pass past 'gear' while gear slots are empty first builds those slots
+# (Gear.gear_round's `only`, under GEAR_SHARE of the task, as GEAR_FIRST=empty's narrow form), AT MOST ONCE PER LINE
+# (carried in the line's state), whether or not a full round was cut. Why once: the narrow form on EVERY resumed task lost
+# 2b75e ~x0.5 (POE2T7435 / 7436: round-2 tasks never reached supports). POE2_SEARCH_EMPTY_GEAR_FIRST=0 is the old pass;
+# any POE2_SEARCH_GEAR_FIRST mode takes precedence (its own rule)
+EMPTY_GEAR_FIRST = os.environ.get("POE2_SEARCH_EMPTY_GEAR_FIRST", "1") != "0"
 LINE_REGROW_SHARE = 0.3
 LINE_REGROW_CLEARS = ("weak:30", "weak:15", "weak:8")  # (the variants 2b75b kept in POE2T5552; "all" was refused)
 IDLE_STEPS = ("persistent", "condition sources", "meta gems")
@@ -788,6 +798,7 @@ class Search:
         self.line_short: float | None = None  # (None: no pass of the line has finished yet)
         self.resume_step: str | None = None
         self.resume_sweep = False
+        self.empty_gear_done = False  # (SEARCH71 EMPTY_GEAR_FIRST: the line's empty slots built once; carried in "line")
         self.press_rows: dict[str, dict] = {}  # (Search.press_round: each candidate's useRates row, its trial DPS)
         self.upkeep_rows: dict[str, dict] = {}  # (Search.upkeep_round: each kept-up side skill's row, uses, DPS without)
         self.upkeep_dropped: dict[str, dict] = {}  # (SEARCH44: kept-up skills switched off, their casts cost more)
@@ -1635,7 +1646,7 @@ class Search:
                      "short": self.line_short,
                      "kicked": sorted(self.kicked), "rebuilt": self.gems.rebuilt, "curses_tried": self.gems.curses_tried,
                      "tree_rebuilt": self.tree_rebuilt, "fill_seen": copy.deepcopy(self.fill_seen),
-                     "idle": copy.deepcopy(self.idle)} if PERSIST_LINES else None,
+                     "idle": copy.deepcopy(self.idle), "empty_gear": self.empty_gear_done} if PERSIST_LINES else None,
         }
 
     # The objective's per-build factors (not its requirement weights: an escalation raises those for the rest of the
@@ -1742,6 +1753,7 @@ class Search:
             self.kicked.update(line.get("kicked") or [])
             self.gems.rebuilt = bool(line.get("rebuilt"))  # (the support rebuild: once per line, SEARCH_PLAN.md §6)
             self.gems.curses_tried = bool(line.get("curses_tried"))  # (the seeded curse trial: once per line, SEARCH29)
+            self.empty_gear_done = bool(line.get("empty_gear"))  # (SEARCH71 EMPTY_GEAR_FIRST: once per line)
             self.tree_rebuilt = bool(line.get("tree_rebuilt"))
             self.fill_seen = [list(k) for k in line.get("fill_seen") or []]
             self.idle = {k: list(v) for k, v in (line.get("idle") or {}).items()}
@@ -4451,6 +4463,13 @@ class Search:
                     steps.insert(0, ("gear", self.gear.gear_round, (cut, True, list(empty))))
                 else:  # (SEARCH35: the cut round goes on first)
                     steps.insert(0, ("gear", self.gear.gear_round, (cut, True)))
+            elif Search.empty_gear_first(self, resume):  # (SEARCH71: the line's empty slots, once per line)
+                empty = self.gear_census()["empty"]
+                now = clock.now()
+                cut = min(deadline, now + GEAR_SHARE * max(0.0, deadline - now))
+                steps.insert(0, ("gear", self.gear.gear_round, (cut, True, list(empty))))
+                self.empty_gear_done = True
+                empty = []  # (GEAR_FIRST_LAST's kept-back gear reads `empty`: not this rule's)
         gear_last = limit < deadline  # (GEAR_FIRST_LAST's kept-back time, before the task tail's)
         tail_at = None
         if TASK_TAIL and not getattr(self, "tail_done", True):
@@ -4492,6 +4511,14 @@ class Search:
         self.kicked.clear()
         self.passes_done += finished
         return improved
+
+    def empty_gear_first(self, resume: str | None) -> bool:
+        """(SEARCH71 EMPTY_GEAR_FIRST) Whether this resumed pass builds the empty gear slots first: the switch on, no
+        POE2_SEARCH_GEAR_FIRST mode, the pass resuming past 'gear', not done yet on this line, and a gear slot empty."""
+        if (not EMPTY_GEAR_FIRST or GEAR_FIRST or resume is None or resume == "gear"
+                or getattr(self, "empty_gear_done", False)):
+            return False
+        return bool(self.gear_census()["empty"])
 
     def task_tail(self, deadline: float, ran: set[str]) -> bool:
         """(TASK_TAIL) The tail's steps this pass didn't reach, in the time the task kept back; once per task. The line's
