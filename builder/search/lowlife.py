@@ -241,3 +241,71 @@ def low_life_threshold(stats: dict) -> float:
     a percent, right once threshold_fix is installed), else 35%."""
     pct = _num(stats.get("LowLifePercentage"))
     return pct / 100 if pct > 0 else LOW_SHARE
+
+
+# (LOWLIFE1, the manager's 01:35 item 2) PART-OF-FIGHT Low Life from the boss's hits, for POBA4's share (its conditions
+# box, which also caps the hit pool at the threshold: right here, Life really sits there). No flat rate: the time to get
+# down is the Life (and Energy Shield, taken first) above the threshold over the boss's damage per second after
+# mitigation (objective.boss_taken: PoB's {Type}TakenHit x the preset's type shares x landed hits); the fight's length
+# is flasks.fight_length's (the boss preset's pool over the build's DPS).
+# - Cat O' Nine Tails ("Life Recovery other than Flasks cannot Recover Life to above Low Life", the bridge's
+#   LowLifeRecoveryCap): no recovery lifts Life once below, and none works above it either (any recovery there would
+#   be "to above Low Life"), so from full Life the boss's damage takes it down once and it stays: share =
+#   max(0, 1 - t0 / fight). A Life flask lifts it back for its recovery / damage rate each drink: NOT counted (a Low Life
+#   build drinks to survive, not on a timer; the upper reading, MEDIUM-LOW).
+# - "Life that would be lost by taking Damage is instead Reserved until you take no Damage to Life for W seconds"
+#   (PoB DamageInsteadReservesLife; ModCache 8499 / 8500, body armour variants 3 / 5 s): the reservation grows with the
+#   damage taken and clears after a W-second gap in the boss's landed hits (Poisson at boss_hits.landing_hits' rate
+#   lam: a gap clears with chance e^(-lam W) per hit, so clears come every Tc = e^(lam W) / lam seconds on average); within
+#   a stretch between clears the build is on Low Life after t0, so (Tc exponential) share = e^(-t0 / Tc), and never more
+#   than the once-down reading over the fight (LOW-MEDIUM: Poisson hits; ES recharge between hits not counted).
+CAT_LINE = re.compile(r"^Life Recovery other than Flasks cannot Recover Life to above Low Life$", re.I)
+DISSOLVE_LINE = re.compile(r"^Life that would be lost by taking Damage is instead Reserved(?: until you take no Damage "
+                           r"to Life for (\d+(?:\.\d+)?) seconds?)?$", re.I)
+DISSOLVE_DEFAULT_SECONDS = 3.0  # (Mods UniqueLifeLossReservesLife1: reserve_life_instead_of_loss_from_damage_for_x_ms 3000)
+
+
+def _down_seconds(stats: dict) -> tuple[float, float, str]:
+    """(seconds from full to Low Life under the boss's hits, its damage per second, how)."""
+    from builder.search import objective
+
+    life = _num(stats.get("Life"))
+    free = _num(stats.get("LifeUnreserved")) if stats.get("LifeUnreserved") is not None else life
+    above = max(free - low_life_threshold(stats) * life, 0.0) + max(_num(stats.get("EnergyShield")), 0.0)
+    taken, _, _ = objective.boss_taken(stats)
+    rate = sum(taken.values())
+    if rate <= 0:
+        return float("inf"), 0.0, "no boss damage reaches you (after mitigation)"
+    return above / rate, rate, (f"{above:,.0f} Life + Energy Shield above Low Life at {rate:,.0f} of the boss's damage "
+                                f"a second after mitigation: {above / rate:.1f} s down")
+
+
+def hit_shares(lines, stats: dict, fight: float) -> list[tuple[float, str]]:
+    """[(share of the fight on Low Life, how)] for each part-of-fight source above the build carries (module note)."""
+    import math
+
+    from builder.search import boss_hits
+
+    lines = _strip(lines)
+    cat = any(CAT_LINE.match(t) for t in lines)
+    dissolve = [m for t in lines if (m := DISSOLVE_LINE.match(t))]
+    if not (cat or dissolve) or fight <= 0:
+        return []
+    t0, rate, how = _down_seconds(stats)
+    once = max(0.0, 1.0 - t0 / fight) if math.isfinite(t0) else 0.0
+    found = []
+    if cat:
+        found.append((once, f"Cat O' Nine Tails: {how}, then held there for the rest of a {fight:,.0f} s fight "
+                            "(Life flasks lifting it not counted: upper, MEDIUM-LOW)"))
+    if dissolve:
+        window = float(dissolve[0].group(1)) if dissolve[0].group(1) else DISSOLVE_DEFAULT_SECONDS
+        lam = boss_hits.landing_hits(stats)
+        if lam <= 0 or not math.isfinite(t0):
+            found.append((0.0, f"damage reserved instead of lost: {how}; no landed hits: 0"))
+        else:
+            clears = math.exp(lam * window) / lam
+            share = min(math.exp(-t0 / clears), once)
+            found.append((share, f"damage reserved instead of lost (cleared after {window:g} s without a hit): {how}; "
+                                 f"{lam:.2f} landed hits/s clear it every {clears:,.0f} s on average (Poisson): "
+                                 f"{share:.0%} of the fight on Low Life (LOW-MEDIUM)"))
+    return found
