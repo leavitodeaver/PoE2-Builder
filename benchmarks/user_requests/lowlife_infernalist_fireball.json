@@ -1,7 +1,8 @@
 {
  "name": "LOWLIFE1: Fireball Infernalist (a Low Life source in reach: Beidat's notables)",
- "notes": "LOWLIFE1's gate pair for the Low Life bundle round (POE2_SEARCH_LOWLIFE_BUNDLE): an Infernalist whose ascendancy holds the Beidat notables (1.0: two reserve 66% of Life), the default floors (resistances, movement speed, survivable boss hits), so the reservation's defence cost is real.",
+ "notes": "LOWLIFE1's gate pair for the Low Life bundle round (POE2_SEARCH_LOWLIFE_BUNDLE): an Infernalist whose ascendancy holds the Beidat notables (1.0: two reserve 66% of Life), the default floors (resistances, movement speed, survivable boss hits), so the reservation's defence cost is real. Button cap 4: every user request has one (THE USER's rule); LOWLIFE1's report names none, so the manager's default (10 Dec 09:38, POBAFIX3 for TRAIN175's fix round).",
  "level": 90,
+ "max_buttons": 4,
  "ascendancies": [
   "Infernalist"
  ],
