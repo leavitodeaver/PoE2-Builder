@@ -733,10 +733,23 @@ BEHAVIOUR_DAMAGE = re.compile(r"number_of|projectiles?_nova|projectile_count|add
                               r"corpse|stacks|explosion|fissure|beams?\b|waves?\b|pustule|_per_second|per_minute", re.I)
 
 
+# (COV82, 9 Dec 2026) Flavour closes re-read by meaning and REOPENED: each stat's id matched a flavour pattern
+# ("animation", "_angle", "movement_speed", "knockback") but its meaning moves a number; open at that mechanic until a
+# model reads it (scratch/manager/workers/COV82.report.md, "Routed" 1-4).
+REOPENED_FLAVOUR = {
+    "action_attack_or_cast_time_uses_animation_length": "speed",  # the use takes its animation's length (R35-5)
+    "cascade_aftershock_angle_offset_override": "behaviour",  # Sunder's wave areas bent off the line (R42-5's 2.5)
+    "twister_base_movement_speed": "behaviour",  # the twisters' speed in recovery.twister_hits' pass term
+    "active_skill_knockback_distance_+%_final": "behaviour",  # scales COV78's knockback walk-back push
+}
+
+
 def stat_mechanic(stat: str) -> str:
     """What a gem stat is about, from its id. "flavour" only for display stats and stats that shape how a skill
     looks or is aimed (art, animation, indicators, auto-targeting); a stat about where or how a skill lands (radius,
     range, "cannot_...", overrides) is "behaviour", and one no pattern recognises is "unclassified", not flavour."""
+    if stat in REOPENED_FLAVOUR:
+        return REOPENED_FLAVOUR[stat]
     if stat.endswith("_is_gem") or re.search(r"^(display|quality_display)_|_display_|show_average|cursor_targeting|^base_deal_no_damage", stat) \
             or (DISPLAY_STAT.search(stat) or FLAVOUR_STAT.search(stat)) and not NOT_FLAVOUR_STAT.search(stat):
         return "flavour"
