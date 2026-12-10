@@ -109,6 +109,26 @@ MASTERY_LINES = {
                       ("Parried Debuff lasts for an additional +1 second", False),
                       ("Your Strikes are Vampirically Boosted once every 6 seconds", False)],
 }
+# (AUDIT68 A67-58, an OVERCOUNT before: the mastery applied whatever the weapon) each mastery's weapon, R102-52's best
+# reading from the themes and flavour (research/master-at-arms-nodes-1-0.md 'Which weapon each mastery belongs to': the
+# icons aren't legible; LOW, RE-CHECK at 1.0): a mastery applies only when the main skill's set holds one of these
+# (matched on the item type's words, so a Crossbow isn't a Bow and a Quarterstaff isn't a Staff)
+MASTERY_WEAPONS = {"Pinpoint": ("crossbow",), "Ruin": ("mace",), "Conviction": ("spear",), "Malice": ("dagger", "claw"),
+                   "Consideration": ("staff", "sceptre"), "Bombardment": ("bow",), "Determination": ("sword",)}
+
+
+def held_weapons(build: Any) -> list[str]:
+    """The main skill's set's weapon types (Weapon 1 / Weapon 2; the tool's builds use one set)."""
+    from builder.preview.weapon_rule import held_types
+
+    return held_types(build)
+
+
+def mastery_applies(mastery: str | None, held: list[str]) -> bool:
+    words = {w for kind in held for w in kind.lower().split()}
+    return bool(mastery) and any(w in words for w in MASTERY_WEAPONS.get(mastery, ()))
+
+
 FORMATIVE_LINES = {
     "Blades of the Blackguard": [("Grants Skill: Blades of the Blackguard", False)],
     "Blood of the Arena": [("Grants Skill: Blood of the Arena", False)],
@@ -141,8 +161,9 @@ def points(alloc: dict) -> int:
     return used
 
 
-def lines_of(alloc: dict) -> list[tuple[str, str, bool]]:
-    """(node, line, parsed by PoB) for every allocated line."""
+def lines_of(alloc: dict, held: list[str] | None = None) -> list[tuple[str, str, bool]]:
+    """(node, line, parsed by PoB) for every allocated line. `held` (the main skill's weapon types, A67-58): the Weapon
+    Mastery's lines only when it matches them (mastery_applies); None lists them all (no gate: a listing)."""
     out = [(alloc["formative"], t, p) for t, p in FORMATIVE_LINES.get(alloc.get("formative") or "", [])]
     if alloc.get("tradition"):
         out += [(f"{alloc['tradition']} Artefacts", t, p) for t, p in TRADITION_LINES[alloc["tradition"]]]
@@ -153,7 +174,7 @@ def lines_of(alloc: dict) -> list[tuple[str, str, bool]]:
         out += [(fan, t, p) for fan in alloc.get("fan") or [] for t, p in FAN_LINES[fan]]
     if alloc.get("manifold"):
         out += [("Manifold Master", t, p) for t, p in MANIFOLD_LINES]
-        if alloc.get("mastery"):
+        if alloc.get("mastery") and (held is None or mastery_applies(alloc["mastery"], held)):
             out += [(f"Weapon Mastery: {alloc['mastery']}", t, p) for t, p in MASTERY_LINES[alloc["mastery"]]]
     return out
 
@@ -210,7 +231,7 @@ def after_call(build: Any, method: str, result: Any) -> Any:
         return result
     is_k = knight.is_knight(build)
     if method == "sourceLines":
-        own = knight.lines_of(knight.allocation(build)) if is_k else lines_of(allocation(build))
+        own = knight.lines_of(knight.allocation(build)) if is_k else lines_of(allocation(build), held_weapons(build))
         extra = [{"source": f"passive:{node}", "text": text} for node, text, parsed in own if not parsed]
         return {**result, "lines": [*(result.get("lines") or []), *extra]}
     if result.get("className") == HOST_CLASS:
@@ -280,7 +301,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     mods: list[dict] = []
     notes: list[dict] = []
     added = 0.0
-    for node, text, parsed in lines_of(alloc):
+    held = held_weapons(build)
+    for node, text, parsed in lines_of(alloc, held):
         if parsed:
             mods.append(models.line(text, 1.0, tag="MasterAtArms"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
@@ -375,11 +397,23 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                       "basis": (f"its own hits (Flare / Ice Burst / Brinerot Arc) publish no damage: 0 until the 11 Dec "
                                 f"data; its throw every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
     if alloc.get("manifold") and alloc.get("mastery"):
-        notes.append({"label": f"Weapon Mastery: {alloc['mastery']}{ASTERISK}", "value": "applied", "confidence": "LOW",
-                      "basis": (f"one free mastery a Weapon Set; the one on {main.name}'s set is applied (which weapon "
-                                f"each mastery needs isn't legible: any allowed, LOW). Not modelled: Vampiric Boost, "
-                                f"Splash, Empowered Impale, the repeat chance (UNDERCOUNTs where they apply); the extra "
-                                f"Weapon Set's 6 points: neutral for a one-set build{ASTERISK}")})
+        mastery = alloc["mastery"]
+        fits = mastery_applies(mastery, held)
+        guess = " or ".join(MASTERY_WEAPONS.get(mastery, ()))
+        notes.append({"label": f"Weapon Mastery: {mastery}{ASTERISK}", "value": "applied" if fits else 0,
+                      "confidence": "LOW",
+                      "basis": (f"one free mastery a Weapon Set, the one on {main.name}'s set; {mastery} read as the "
+                                f"{guess} mastery (R102-52's best reading: the icons aren't legible, LOW); this build "
+                                f"holds {', '.join(held) or 'no weapon'}: {'applied' if fits else 'NOT applied'}. Not "
+                                f"modelled: Vampiric Boost, Splash, Empowered Impale, the repeat chance (UNDERCOUNTs "
+                                f"where they apply); the extra Weapon Set's 6 points: neutral for a one-set build"
+                                f"{ASTERISK}")})
+        notes.append({"label": f"Weapon Mastery, any weapon (other reading){ASTERISK}", "value": "row only",
+                      "confidence": "LOW",
+                      "basis": (f"if a mastery isn't tied to a weapon, {mastery}'s lines "
+                                f"({'; '.join(t for t, _ in MASTERY_LINES[mastery])}) would apply to any build: not "
+                                f"taken (A67-58: the lower reading until the 1.0 data names each mastery's weapon)"
+                                f"{ASTERISK}")})
     return mods, notes, added
 
 

@@ -66,7 +66,7 @@ def test_the_model_applies_the_allocation(monkeypatch):
 
     monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.4, ""))
     gems = {"Boneshatter": {"tags": ["attack", "slam", "melee"]}, "Slicing Winds": {"tags": ["attack", "strike"]}}
-    weapon = SimpleNamespace(raw="Rarity: Magic\nX\nAdds 10 to 30 Fire Damage\n")
+    weapon = SimpleNamespace(raw="Rarity: Magic\nX\nAdds 10 to 30 Fire Damage\n", type="Spear")  # (Conviction's)
     build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), equipped={"Weapon 1": weapon})
     stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 1.0,
              "AreaOfEffectRadius": 20.0, "LifeCost": 40.0}
@@ -147,3 +147,25 @@ def test_sand_of_the_dunes_disks_are_sand_disks_for_the_supports(monkeypatch):
     maa.before_call(build, "setClass", {"className": "Duelist"})
     build.maa_alloc = {**maa.default_allocation(), "formative": maa.DUNES}
     assert buried.disk_supply(build, SimpleNamespace(name="Boneshatter"), {}).rate == pytest.approx(0.3)
+
+
+def test_the_weapon_mastery_applies_only_with_its_weapon():
+    """AUDIT68 A67-58 (an OVERCOUNT before): a mastery's lines only when the main skill's set holds its best-guess weapon
+    (R102-52, LOW): Conviction (spear) not on a sword build; Bombardment (bow) not on a crossbow."""
+    alloc = maa.default_allocation()  # (Conviction)
+    lucky = "Physical Damage with Hits is Lucky"
+    assert lucky in [t for _n, t, _p in maa.lines_of(alloc, ["Spear"])]
+    assert lucky not in [t for _n, t, _p in maa.lines_of(alloc, ["One Hand Sword"])]
+    assert lucky not in [t for _n, t, _p in maa.lines_of(alloc, [])]
+    assert not maa.mastery_applies("Bombardment", ["Crossbow"]) and maa.mastery_applies("Pinpoint", ["Crossbow"])
+    assert not maa.mastery_applies("Consideration", ["Quarterstaff"]) and maa.mastery_applies("Ruin", ["Two Hand Mace"])
+    build = SimpleNamespace(ctx=SimpleNamespace(gems={"Boneshatter": {"tags": ["attack", "slam"]}}),
+                            equipped={"Weapon 1": SimpleNamespace(raw="", type="Two Hand Sword")})
+    maa.before_call(build, "setClass", {"className": "Duelist"})
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 1.0}
+    mods, notes, _ = maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats)
+    assert not any(m.get("line") == lucky for m in mods)
+    assert any(n["label"].startswith("Weapon Mastery: Conviction") and n["value"] == 0 for n in notes)
+    assert any("any weapon" in n["label"] for n in notes)
+    lines = maa.after_call(build, "sourceLines", {"lines": []})["lines"]
+    assert not any(e["text"] == "Final Strikes can be performed twice in succession" for e in lines)
