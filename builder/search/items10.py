@@ -234,8 +234,11 @@ CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corr
 # "limit" / "limitId" and "isSocketBound" there). name -> {field: value} set on every slot entry of that augment.
 # - 1426: "The Soul Core of Quipolatl is now Limited to 1" (0.5's data: no limit, so a weapon's sockets took several
 #   "5% increased Attack Speed" cores, and boots several "15% reduced Slowing Potency" cores).
+# - 1423: "The Astrid's Creativity Rune is now Socket-Bound" (0.5: replaceable, AUDIT38 F2; gear.astrid_trial then
+#   keeps it in the socket instead of swapping in the build's best rune).
 RUNE_FLAGS_10 = {
     "Soul Core of Quipolatl": {"limit": 1, "limitId": "Soul Core of Quipolatl"},
+    "Astrid's Creativity": {"isSocketBound": True},
 }
 
 

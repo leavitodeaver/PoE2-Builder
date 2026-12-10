@@ -1949,11 +1949,14 @@ class Gear:
                   and not ((lim := self.runes.limit(n)) and used.get(lim[0], 0) >= lim[1])
                   and rare_price(slot, chosen) + self.runes.price(n) <= left + 1e-9]
         swap: list[str] = []  # (the rune that replaces Astrid's: the best ordinary one on the plain rare)
-        if others:
+        # (POBA3F sweep; 1.0.0 line 1423: "The Astrid's Creativity Rune is now Socket-Bound", items10.RUNE_FLAGS_10) in
+        # 1.0 it can't be replaced: it stays in the socket and no rune takes its place (0.5: replaced, AUDIT38 F2)
+        bound = ASTRID in self.runes.socket_bound
+        if others:  # (the plain rare with its best rune: the item to beat, 0.5 or 1.0)
             socketed = self.deltas(slot, [rare_text(slot, base, level, chosen, runes=[n]) for n in others])
             values = [s - self.lam * (rare_price(slot, chosen) + self.runes.price(n)) for (s, _), n in zip(socketed, others)]
             at = max(range(len(others)), key=lambda n: (values[n], -n))
-            swap = [others[at]]
+            swap = [] if bound else [others[at]]
             plain = max(plain, values[at])
         swap_price = sum(self.runes.price(n) or 0.0 for n in swap) if not ssf else 0.0
         build, objective = self.build, self.build.objective
@@ -1985,7 +1988,7 @@ class Gear:
                 for outcome in sequences:
                     unique.setdefault(tuple(sorted(a.id for a in outcome)), outcome)
                 keys = list(unique)
-                texts = [rare_text(slot, base, level, unique[k], runes=swap) for k in keys]
+                texts = [rare_text(slot, base, level, unique[k], runes=[ASTRID] if bound else swap) for k in keys]
                 read = [self.without_registered(t, st) for t, (_, st) in zip(texts, self.deltas(slot, texts))]
                 scores = [objective.score(st) for st in read]
                 each = {k: objective.dps(st) for k, st in zip(keys, read)}
@@ -2003,12 +2006,13 @@ class Gear:
         if best is None:
             return None
         _, price, kept, (name_a, first), (name_b, second), worst, scale, worst_dps, mean, count = best
-        raw = rare_text(slot, base, level, worst, runes=swap)
+        raw = rare_text(slot, base, level, worst, runes=[ASTRID] if bound else swap)
         report = (f"{ASTRID} with {name_a} and {name_b}: each removes a random modifier ({count} sequences; the second may "
                   f"remove the first's line, LOW); the floors read the worst outcome (shown in the build), DPS the mean "
                   f"(x{scale:.3f} of the worst's) (the manager's ruling, 18 Nov)",
                   f"Worst outcome DPS {worst_dps:,.0f}; mean {mean:,.0f}",)
-        in_place = (f"then socket {swap[0]} in its place ({swap_price:.3g} div; {ASTRID} isn't socket-bound: it is "
+        in_place = (f"{ASTRID} stays in the socket (socket-bound in 1.0, 1.0.0 line 1423)" if bound else
+                    f"then socket {swap[0]} in its place ({swap_price:.3g} div; {ASTRID} isn't socket-bound: it is "
                     f"replaced, and both crafted lines stay, as on 8 listed items, AUDIT38 F2)" if swap else
                     f"then replace it with any augment (nothing here scores; {ASTRID} isn't socket-bound, AUDIT38 F2)")
         note = (f"{ASTRID}: buy the rare ({rare_price(slot, kept):.3g} div, the rare price model), socket {ASTRID} "
@@ -2018,7 +2022,7 @@ class Gear:
                 f"Sanctified item (0.5.4)")
         option = ItemOption(f"Rare {base['type']}", base["name"], base["type"], base.get("subType"), raw, False,
                             None if ssf else price, "ssf" if ssf else f"estimate (craft route: {ASTRID})", base_option.level,
-                            rare=True, affixes=tuple(line for a in worst for line in a.lines), runes=tuple(swap),
+                            rare=True, affixes=tuple(line for a in worst for line in a.lines), runes=tuple([ASTRID] if bound else swap), bound=(ASTRID,) if bound else (),
                             alloy=ASTRID, alloy_scale=scale, alloy_report=report, augment="alloy", craft_route=(note,))
         if getattr(build, "alloy_raws", None) is None:
             build.alloy_raws = {}

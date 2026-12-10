@@ -648,6 +648,7 @@ def astrid_case(engine):
 def test_astrid_scores_two_alloys_over_every_removal_and_prices_all_of_it(engine, monkeypatch):
     ctx, gear, base, level, limits, chosen, option = astrid_case(engine)
     gear.lam = 0.0
+    monkeypatch.setitem(gear.runes.__dict__, "socket_bound", frozenset())  # (0.5's rule: Astrid's replaceable; 1.0: below)
     monkeypatch.setattr(gear.runes, "candidates", lambda *a, **k: [ASTRID])  # (no ordinary rune to beat: the route's fields)
     out = gear.astrid_trial("Gloves", base, option, level, gear.pools, limits, chosen, -1e9, 1e6, clock.now() + 300)
     print("PROBE astrid", out and out.price, out and out.alloy_report)
@@ -664,6 +665,7 @@ def test_astrid_is_replaced_by_the_best_ordinary_rune_and_priced(engine, monkeyp
     """(SEARCHC5, AUDIT38 F2) The socket Astrid's leaves takes the rune that scores best on the plain rare."""
     ctx, gear, base, level, limits, chosen, option = astrid_case(engine)
     gear.lam = 0.0
+    monkeypatch.setitem(gear.runes.__dict__, "socket_bound", frozenset())  # (0.5's rule: Astrid's replaceable; 1.0: below)
     names = [n for n in gear.runes.candidates(base, False) if n != ASTRID and gear.runes.price(n) is not None]
     assert names
     rune = names[0]
@@ -681,6 +683,30 @@ def test_astrid_is_replaced_by_the_best_ordinary_rune_and_priced(engine, monkeyp
     assert out.runes == (rune,) and out.bound == () and f"Rune: {rune}" in out.raw and ASTRID not in out.raw
     assert rune in out.craft_route[0]
     kept_price = out.price - 0.5 - 0.5 - gear.runes.price(ASTRID) - gear.runes.price(rune)
+    assert 0 < kept_price <= rare_price("Gloves", chosen) + 1e-9
+
+
+def test_astrid_stays_socketed_under_1_0(engine, monkeypatch):
+    """(POBA3F; 1.0.0 line 1423: "The Astrid's Creativity Rune is now Socket-Bound") Under the 1.0 rules the route keeps
+    Astrid's in the socket (bound) and no rune replaces it, even one that scores."""
+    ctx, gear, base, level, limits, chosen, option = astrid_case(engine)
+    gear.lam = 0.0
+    assert ASTRID in gear.runes.socket_bound
+    names = [n for n in gear.runes.candidates(base, False) if n != ASTRID and gear.runes.price(n) is not None]
+    monkeypatch.setattr(gear.runes, "candidates", lambda *a, **k: [ASTRID] + names[:1])
+    real = gear.deltas
+    lines = {line for _, mod in alloys.rows_for(base, level, gear.alloy_mods)
+             for line in gear.pools.affix(mod, mod["group"], mod["type"], 1, 1, (0.0, 0.0)).lines}
+
+    def deltas(slot, texts):  # (the plain rare, with no Alloy line, scores nothing: the route wins)
+        return [(s if any(x in t for x in lines) else -1e9, st) for (s, st), t in zip(real(slot, texts), texts)]
+
+    monkeypatch.setattr(gear, "deltas", deltas)
+    out = gear.astrid_trial("Gloves", base, option, level, gear.pools, limits, chosen, -1e9, 1e6, clock.now() + 300)
+    assert out is not None and out.alloy == ASTRID
+    assert out.runes == (ASTRID,) and out.bound == (ASTRID,) and f"Rune: {ASTRID}" in out.raw
+    assert "socket-bound in 1.0" in out.craft_route[0]
+    kept_price = out.price - 0.5 - 0.5 - gear.runes.price(ASTRID)  # (no replacing rune bought)
     assert 0 < kept_price <= rare_price("Gloves", chosen) + 1e-9
 
 

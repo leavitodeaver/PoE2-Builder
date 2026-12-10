@@ -68,3 +68,17 @@ def test_quipolatl_soul_core_limited_to_1(monkeypatch):
     assert catalog.limit("Soul Core of Tacati") is None
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert RuneCatalog(SimpleNamespace(data=GameData()), {}).limit("Soul Core of Quipolatl") is None
+
+
+def test_astrids_creativity_socket_bound(monkeypatch):
+    """1423: Astrid's Creativity is Socket-Bound in 1.0 (RuneCatalog.socket_bound, which astrid_trial reads to keep it in
+    the socket); 0.5: replaceable."""
+    from types import SimpleNamespace
+
+    from builder.data import GameData
+    from builder.search.rares import RuneCatalog
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert "Astrid's Creativity" in RuneCatalog(SimpleNamespace(data=GameData()), {}).socket_bound
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "Astrid's Creativity" not in RuneCatalog(SimpleNamespace(data=GameData()), {}).socket_bound
