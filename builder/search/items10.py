@@ -254,6 +254,9 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1400: "The Legacy of The Unleashed Rune now grants 20% of Damage Taken from hits bypasses Energy Shield if Energy Shield
+    # is below half (previously 25%)"
+    "Legacy of The Unleashed": {"body armour": {"lines": ["20% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half"]}},
     # 1410: "The Bonded Modifier on Legacy of Spiteful Floret Rune now grants +10 to Strength (previously Attacks have 20%
     # chance to cause Bleeding)" (a new stat, order 99001)
     "Legacy of Spiteful Floret": {"talisman": {"lines": ["Every 5 Rage also grants 5% of Damage taken Recouped as Life"], "bonded": ["+10 to Strength"], "bonded_orders": {1: 99001}}},

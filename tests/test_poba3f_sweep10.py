@@ -117,6 +117,7 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Legacy of The Unleashed', 'body armour', ['20% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half'], None),
     ('Legacy of Spiteful Floret', 'talisman', ['Every 5 Rage also grants 5% of Damage taken Recouped as Life'], ['+10 to Strength']),
     ('Legacy of Bristleboar', 'body armour', ['Gain 5 Rage when Hit by an Enemy', 'Every Rage also grants 1 Life Regeneration per second'], None),
     ("Legacy of Edyrn's Tusks", 'body armour', ['120 to 160 Physical Thorns damage'], None),
