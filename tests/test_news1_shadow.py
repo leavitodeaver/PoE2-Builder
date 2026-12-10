@@ -519,8 +519,16 @@ def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(m
     build.ctx.gems.update({"Caltrops": {"tags": ["hazard"], "skillTypes": ["Attack"]}})
     mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Caltrops", group=2), {"Speed": 0.2})
     assert mods[0]["value"] == pytest.approx(100 * (4 / 1.25 - 1), abs=1e-3) and "Izaro's Prototype" in notes[0]["play"]
+    # (A67-55) its casts are charged to your time: 0.2 a second (the stub's rate) x its 0.5 s fallback cast
+    assert mods[-1][models.PLAYER_TIME_KEY] == "Izaro's Prototype's casts" and mods[-1]["value"] == pytest.approx(-10)
     mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Shadow Extraction", group=1), {"Speed": 1.0})
-    assert mods == [] and notes[0]["value"] == 0
+    assert len(mods) == 1 and models.PLAYER_TIME_KEY in mods[0] and notes[0]["value"] == 0
+    # the option taken but the totem not among the build's skills: nothing, and no pulses for Dart Traps
+    groups.pop()
+    mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Caltrops", group=2), {"Speed": 0.2})
+    assert mods == [] and "doesn't use the skill" in notes[0]["basis"]
+    total, parts, _ = infiltrator.detonations(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
+    assert "Izaro's pulses" not in " ".join(parts)
 
 
 def test_leave_no_trace_makes_fire_area_skills_detonators_and_adds_20_more(monkeypatch):
@@ -631,8 +639,11 @@ def test_the_assassins_stealth_entries_come_from_its_skills_and_the_bosss_hits(m
     from builder.preview import assassin, duplicity
 
     monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.5, 0.6, "every 2 s"))
-    rate, how, play = assassin.stealth_entries(_assassin_build(["First Blood", "Veil of Night"]), {})
+    blood = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}]
+    rate, how, play = assassin.stealth_entries(_assassin_build(["First Blood", "Veil of Night"], blood), {})
     assert rate == pytest.approx(1 / 9 + 1 / 8) and "Bloodstalker" in how[0] and "Into The Shadows" in how[1]
+    # (A67-56) First Blood taken but Bloodstalker not among the build's skills (a pressed Spell: a button): none from it
+    assert assassin.stealth_entries(_assassin_build(["First Blood"]), {})[0] == 0
     monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.05, 0.05, "every 20 s"))
     rate, _, _ = assassin.stealth_entries(_assassin_build(["Elusive Shade"]), {})
     assert rate == pytest.approx(0.05)  # (the boss's Hits bind before the 8 s cooldown)
@@ -649,7 +660,9 @@ def test_dark_fortune_fills_the_darkness_bloodstalkers_ambush_spends():
     gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
     main = SimpleNamespace(name="Test Strike")
     stats = {"Speed": 1.0}
-    with_df = stealth.ambush_model(_assassin_build(["First Blood", "Dark Fortune"], stats=stats, gems=gems), main, stats)
+    blood = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}]
+    with_df = stealth.ambush_model(_assassin_build(["First Blood", "Dark Fortune"], blood, stats=stats, gems=gems), main,
+                                   stats)
     cycle = 9.0 + 1.0  # (Bloodstalker every 9 s, the Ambush one use later)
     dark = min(30, 3 * cycle)
     assert "Dark Fortune +" in with_df[1][0]["basis"] and "Bloodstalker" in with_df[1][0]["basis"]
@@ -658,7 +671,7 @@ def test_dark_fortune_fills_the_darkness_bloodstalkers_ambush_spends():
     assert with_df[0][0]["scale"] == pytest.approx(100 * share * (each - 1), abs=0.01)
     assert "Bloodstalker on cooldown" in with_df[1][0]["play"]
     # no Dark Fortune, no Conceal: no Darkness; the Shade still repeats it
-    bare = stealth.ambush_model(_assassin_build(["First Blood"], stats=stats, gems=gems), main, stats)
+    bare = stealth.ambush_model(_assassin_build(["First Blood"], blood, stats=stats, gems=gems), main, stats)
     assert bare[0][0]["scale"] < with_df[0][0]["scale"]
 
 
@@ -674,3 +687,12 @@ def test_the_assassins_unscored_parts_each_carry_a_note():
     assert "Dark Fortune" in labels  # (no Stealth entry: 0 with a play line, never silent)
     assert next(n for n in notes if "Killstreak" in n["label"])["value"] == 0
     assert assassin.assassin_model(_assassin_build([]), SimpleNamespace(name="x"), {}) == ([], [])
+    # (A67-56) Bloodstalker used: one 0.6 s cast every 9 s charged to your time (the ledger's key)
+    from builder.search import models
+
+    blood = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}]
+    mods, notes = assassin.assassin_model(_assassin_build(["First Blood"], blood), SimpleNamespace(name="Test Strike"), {})
+    assert mods[0][models.PLAYER_TIME_KEY] == "Bloodstalker's casts"
+    assert mods[0]["value"] == pytest.approx(-100 * 0.6 / 9, abs=1e-3)
+    mods, notes = assassin.assassin_model(_assassin_build(["First Blood"]), SimpleNamespace(name="Test Strike"), {})
+    assert mods == [] and any("doesn't use Bloodstalker" in n["basis"] for n in notes)

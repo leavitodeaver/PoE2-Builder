@@ -48,6 +48,8 @@ GRAND_HEIST = "The Grand Heist"
 MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK = ("Maligaro's Perfection", "Izaro's Prototype",
                                                               "Cadigan's Masterwork")
 IZARO_PULSE = 2.0  # (Izaro's Prototype: "Pulses every 2 seconds"; Cooldown Recovery applies to it)
+IZARO_TOTEM_SECONDS = 10.0  # ("Totem duration is 10 seconds": one cast per duration to keep it up)
+IZARO_CAST_FALLBACK = 0.5  # (s; the card shows no cast time: LOW, a flat fallback only when PoB gives none; RE-CHECK)
 NOT_SCORED = ("Cadigan's Forge", "Perfect Crime", "Stolen Sight")
 
 
@@ -173,7 +175,8 @@ def detonations(build: Any, main: Any, stats: dict) -> tuple[float, list[str], l
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     if "Duration" not in stats:
         stats = {**stats, "Duration": main_duration_limit(build, main)[0]}
-    pulses = (recovery_ratio(build, groups)[0] / IZARO_PULSE) if heist_option(build) == IZAROS_PROTOTYPE else 0.0
+    pulses = (recovery_ratio(build, groups)[0] / IZARO_PULSE
+              if heist_option(build) == IZAROS_PROTOTYPE and izaro_use(build) is not None else 0.0)
     total, parts = 0.0, []
     for row in models.hazard_sources(build, main, stats, gem_of=lambda n: _gem(build, n)):
         rearm = row["rearm"]
@@ -198,15 +201,55 @@ def main_duration_limit(build: Any, main: Any) -> tuple[float, float | None]:
     return seconds, (layout[2] if layout else None)
 
 
+def izaro_use(build: Any) -> tuple[float, float, str] | None:
+    """(AUDIT68 A67-55) (casts a second, seconds a cast, how) of Izaro's Prototype as the build uses it: a pressed skill,
+    so it counts only as an enabled skill in the build's groups (the button cap counts it there); kept up = one cast a
+    Totem duration (conditions.skill_use_rate on its row: once per its duration; no row: 1 / 10 s); its cast time
+    PoB's, else IZARO_CAST_FALLBACK (LOW). None: the option taken but the skill not used."""
+    from builder.search import conditions, models
+
+    group = next((g for g in build.call("groups")["groups"] if g.get("enabled") is not False
+                  and any(x.get("name") == IZAROS_PROTOTYPE and x.get("enabled", True) for x in g.get("gems") or [])),
+                 None)
+    if group is None:
+        return None
+    row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                if r.get("name") == IZAROS_PROTOTYPE), None)
+    rate, how = (conditions.skill_use_rate(row, models.press_choices(build))[:2] if row else
+                 (1 / IZARO_TOTEM_SECONDS, f"one cast a {IZARO_TOTEM_SECONDS:g} s Totem duration"))
+    cast = models.number((row or {}).get("castTime"))
+    return rate, cast or IZARO_CAST_FALLBACK, how + ("" if cast else f"; its cast {IZARO_CAST_FALLBACK:g} s (unpublished: LOW)")
+
+
+def izaro_time_mod(build: Any, main: Any) -> tuple[list[dict], float]:
+    """(A67-55) (the player-time charge of keeping Izaro's Prototype up, as a DPS MORE on the main skill with the time
+    ledger's PLAYER_TIME_KEY, the share of time)."""
+    from builder.search import models
+
+    use = izaro_use(build)
+    if use is None:
+        return [], 0.0
+    share = min(1.0, use[0] * use[1])
+    return ([{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
+              models.PLAYER_TIME_KEY: "Izaro's Prototype's casts"}] if share > 0 else []), share
+
+
 def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) Izaro's Prototype on a main Hazard skill's own hits: x izaro_factor over its Rearm (PoB's)."""
     from builder.search import models
 
     label = f"Izaro's Prototype (The Grand Heist, Infiltrator){ASTERISK}"
-    if not is_hazard(build, main.name):
+    if izaro_use(build) is None:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": (f"The Grand Heist's Izaro's Prototype is taken but the build doesn't use the skill (a "
+                               f"pressed Totem: not among its skills): 0. Row: used, one cast a 10 s Totem{ASTERISK}")}]
+    time_mods, share = izaro_time_mod(build, main)
+    charged = (f"; its casts take {share:.1%} of your time (one a {IZARO_TOTEM_SECONDS:g} s Totem, charged to the "
+               f"main skill: the time ledger's)")
+    if not is_hazard(build, main.name):
+        return time_mods, [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": (f"{main.name} isn't a Hazard skill: the pulses detonate the build's Hazards (their Dart "
-                               f"Traps counted with The Lord's Labyrinth), not its hits{ASTERISK}")}]
+                               f"Traps counted with The Lord's Labyrinth), not its hits{charged}{ASTERISK}")}]
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     recovery, rec_how = recovery_ratio(build, groups)
     pulses = recovery / IZARO_PULSE
@@ -222,20 +265,21 @@ def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     more = max(factor, 1 + rearm) / (1 + rearm) - 1
     basis = (f"the totem pulses every {IZARO_PULSE / max(recovery, 1e-9):.2f} s ({IZARO_PULSE:g} s / {recovery:.2f} "
              f"recovery: {rec_how}), detonating and rearming every Hazard within 4 m (the totem taken as kept up at the "
-             f"boss: one cast every 10 s, its time not taken off, a small OVERCOUNT, LOW); ")
+             f"boss: LOW){charged}; ")
     if seconds <= 0:
-        return [], [{"label": label, "value": 0, "confidence": "LOW",
+        return time_mods, [{"label": label, "value": 0, "confidence": "LOW",
                      "basis": basis + (f"PoB gives {main.name}'s Hazards no duration, so each is taken to detonate once, "
                                        f"as without it (the lower bound; an UNDERCOUNT: each lasting d s detonates "
                                        f"{pulses:.2f} x d times; RE-CHECK at 1.0){ASTERISK}")}]
     if more <= 0:
-        return [], [{"label": label, "value": 0, "confidence": "LOW",
+        return time_mods, [{"label": label, "value": 0, "confidence": "LOW",
                      "basis": basis + f"{main.name}'s Rearm already gives as much{ASTERISK}"}]
-    return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)],
-            [{"label": label, "value": f"x{1 + more:.2f}", "confidence": "LOW",
+    return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)] + time_mods,
+            [{"label": label, "value": f"x{(1 + more) * (1 - share):.2f}", "confidence": "LOW",
               "basis": basis + (f"{main.name}'s {rate * per:.2f} Hazards a second on the boss, each lasting "
                                 f"{seconds:.2f} s" + (f" (Limit {limit:g})" if limit else "") +
-                                f": x{factor:.2f} detonations, over its Rearm's x{1 + rearm:.2f}. Best judgment, "
+                                f": x{factor:.2f} detonations, over its Rearm's x{1 + rearm:.2f}; net of its casts "
+                                f"x{(1 + more) * (1 - share):.2f}. Row: without it x1. Best judgment, "
                                 f"RE-CHECK at 1.0{ASTERISK}"),
               "play": (f"Raise Izaro's Prototype at the boss and keep {main.name}'s Hazards inside its 4 m: each "
                        f"pulse sets them all off and rearms them{ASTERISK}")}])

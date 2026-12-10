@@ -27,6 +27,7 @@ DARK_FORTUNE = "Dark Fortune"
 DARK_FORTUNE_REGEN = 3.0  # (official: "Regenerate 3 Darkness per second")
 FIRST_BLOOD, BLOODSTALKER = "First Blood", "Bloodstalker"
 BLOODSTALKER_COOLDOWN = 9.0  # (the Bloodstalker card, level 18)
+BLOODSTALKER_CAST = 0.60  # (the card's Cast Time; PoB's when it gives one)
 VEIL_OF_NIGHT, ELUSIVE_SHADE, INTO_THE_SHADOWS = "Veil of Night", "Elusive Shade", "Into The Shadows"
 INTO_THE_SHADOWS_COOLDOWN = 8.0  # (the Into The Shadows card, level 18: Triggered when you are Hit)
 LETHAL_VENOM = "Lethal Venom"
@@ -55,26 +56,57 @@ def dark_fortune_regen(build: Any) -> float:
     return DARK_FORTUNE_REGEN if DARK_FORTUNE in allocated(build) else 0.0
 
 
+def bloodstalker_use(build: Any) -> tuple[float, float, str] | None:
+    """(AUDIT68 A67-56) (uses a second, seconds a use, how) of Bloodstalker as the build uses it: a pressed Spell, so it
+    counts only as an enabled skill in the build's groups (the button cap counts it there), at its use rate
+    (conditions.skill_use_rate: its cooldown with the build's Cooldown Recovery, PoB's); no row: its 9 s over the build's
+    global Cooldown Recovery (infiltrator.recovery_ratio). None: First Blood taken but the skill not used."""
+    from builder.preview.infiltrator import recovery_ratio
+    from builder.search import conditions, models
+
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    group = next((g for g in groups if any(x.get("name") == BLOODSTALKER and x.get("enabled", True)
+                                           for x in g.get("gems") or [])), None)
+    if group is None:
+        return None
+    row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                if r.get("name") == BLOODSTALKER), None)
+    if row:
+        rate, how = conditions.skill_use_rate(row, models.press_choices(build))[:2]
+    else:
+        recovery, rec_how = recovery_ratio(build, groups)
+        rate, how = recovery / BLOODSTALKER_COOLDOWN, f"its {BLOODSTALKER_COOLDOWN:g} s cooldown x {recovery:.2f} ({rec_how})"
+    return rate, models.number((row or {}).get("castTime")) or BLOODSTALKER_CAST, how
+
+
 def stealth_entries(build: Any, stats: dict) -> tuple[float, list[str], list[str]]:
-    """(Stealth entries a second from the Assassin's granted skills, how, play lines). Bloodstalker: used on its 9 s
-    cooldown as the build's play (a button the search's build takes on purpose; row: not used, 0). Into The Shadows: each
-    landing boss Hit, at most once per its 8 s cooldown (duplicity.boss_hit_rate: the boss preset's cadence). Each entry
-    also makes a Shade. The build's Cooldown Recovery not applied (an UNDERCOUNT with it; RE-CHECK)."""
+    """(Stealth entries a second from the Assassin's granted skills, how, play lines). Bloodstalker: as the build uses it
+    (bloodstalker_use: pressed, its cooldown with the build's Cooldown Recovery; its casts charged in assassin_model).
+    Into The Shadows: each landing boss Hit, at most once per its 8 s cooldown over the build's global Cooldown Recovery
+    (duplicity.boss_hit_rate: the boss preset's cadence). Each entry also makes a Shade."""
     from builder.preview import duplicity
+    from builder.preview.infiltrator import recovery_ratio
 
     have = allocated(build)
     rate, how, play = 0.0, [], []
     if FIRST_BLOOD in have:
-        r = 1 / BLOODSTALKER_COOLDOWN
-        rate += r
-        how.append(f"Bloodstalker on its {BLOODSTALKER_COOLDOWN:g} s cooldown ({r:.3f}/s; row: not pressed, 0)")
-        play.append("press Bloodstalker on cooldown to enter Stealth")
+        use = bloodstalker_use(build)
+        if use is not None and use[0] > 0:
+            rate += use[0]
+            how.append(f"Bloodstalker {use[0]:.3f}/s ({use[2]})")
+            play.append("press Bloodstalker on cooldown to enter Stealth")
     if have & {VEIL_OF_NIGHT, ELUSIVE_SHADE}:
         hits, _, hit_how = duplicity.boss_hit_rate(stats)
-        r = min(hits, 1 / INTO_THE_SHADOWS_COOLDOWN)
+        try:
+            groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+        except Exception:
+            groups = []
+        recovery = recovery_ratio(build, groups)[0] if groups else 1.0
+        r = min(hits, recovery / INTO_THE_SHADOWS_COOLDOWN)
         rate += r
         how.append(f"Into The Shadows on the boss's landing Hits ({hit_how}), at most every "
-                   f"{INTO_THE_SHADOWS_COOLDOWN:g} s: {r:.3f}/s")
+                   f"{INTO_THE_SHADOWS_COOLDOWN / recovery:.2f} s ({INTO_THE_SHADOWS_COOLDOWN:g} s / {recovery:.2f} "
+                   f"recovery): {r:.3f}/s")
         if r > 0:
             play.append("let the boss's Hits trigger Into The Shadows")
     return rate, how, play
@@ -136,6 +168,8 @@ def soul_collector_note() -> dict:
 def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for the build's Assassin nodes beyond the Ambush (stealth.ambush_model scores Dark Fortune and the
     Stealth entries)."""
+    from builder.search import models
+
     if main is None:
         return [], []
     have = allocated(build)
@@ -158,6 +192,15 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                                 "screenshots; 1.0.0 grep 'coin|soul contract'): not scored, a GAP, not a zero "
                                 f"(RE-CHECK at 1.0){ASTERISK}")})
     if FIRST_BLOOD in have:
+        use = bloodstalker_use(build)
+        if use is None:
+            notes.append({"label": f"Bloodstalker (Assassin){ASTERISK}", "value": 0, "confidence": "MEDIUM",
+                          "basis": (f"First Blood is taken but the build doesn't use Bloodstalker (a pressed Spell: not "
+                                    f"among its skills): no Stealth from it. Row: used on cooldown{ASTERISK}")})
+        elif use[0] * use[1] > 0:  # (A67-56: its casts charged to your time, the time ledger's)
+            share = min(1.0, use[0] * use[1])
+            mods = mods + [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
+                            models.PLAYER_TIME_KEY: "Bloodstalker's casts"}]
         notes.append({"label": f"Death's Dagger (Bloodstalker): a GAP{ASTERISK}", "value": "?", "confidence": "LOW",
                       "basis": ("Triggered when your Prey is slain: with a lone boss the boss is the Prey, so nothing "
                                 "before the kill; its numbers are unpublished. Bloodstalker's Stealth and Shade are in "
