@@ -3192,7 +3192,8 @@ def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
 
     count = poisons_on_you(stats)[1]
     hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.POISON_SECONDS * (
-        (_num(stats.get("SelfPoisonDuration")) or 100.0) / 100))} if dps > 0 and count > 0 else {})
+        (_num(stats.get("SelfPoisonDuration")) or 100.0) / 100)), boss_hits.DOT_SOURCE_KEY: "you"}
+        if dps > 0 and count > 0 else {})  # (MECHD31, A66-100: your own Poison, independent of the boss's)
     return dps, [{**hidden,
         "label": "Your Poisons reflected to you*", "value": f"{dps:,.0f} Chaos damage a second on Life",
         "basis": (f"your main skill's Poison on the boss, {dps:,.0f} a second (PoB's), lands on you too: Life only (Poison "

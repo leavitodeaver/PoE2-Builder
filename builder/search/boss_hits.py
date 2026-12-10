@@ -1046,14 +1046,31 @@ def bleed_length(uses: float) -> float:
 DOT_UPTIME_KEY = "_dot_uptime"
 
 
+DOT_SOURCE_KEY = "_dot_source"  # (MECHD31, A66-100: who inflicts the DoT; absent: the boss)
+
+
 def pop_dot_uptimes(notes: list[dict]) -> dict[str, tuple[float, float]]:
-    """{kind: (uptime, length)} from `notes`' hidden DOT_UPTIME_KEY entries (removed from the notes); the highest uptime of
-    a kind kept (only the strongest Ignite burns; a Poison from two lines is one process read twice: the larger)."""
-    out: dict[str, tuple[float, float]] = {}
+    """{kind: (uptime, length)} from `notes`' hidden DOT_UPTIME_KEY entries (removed from the notes). Within one inflicter
+    (DOT_SOURCE_KEY; absent: the boss) the highest uptime of a kind is kept (only the strongest Ignite burns; a Poison
+    from two lines is one process read twice: the larger). (MECHD31; AUDIT66 A66-100, an OVERCOUNT of survival)
+    Different inflicters of a kind (the boss's Poison on you and your own reflected Poison) are independent processes:
+    combined as heartstopper_together reads one, rho = rho_1 + rho_2 (u = 1 - (1 - u_1)(1 - u_2)) and the starts summed,
+    each at its own length (the length handed on is rho / the starts)."""
+    by: dict[tuple[str, str], tuple[float, float]] = {}
     for n in notes:
         got = n.pop(DOT_UPTIME_KEY, None)
-        if got and got[1] > out.get(got[0], (0.0, 0.0))[0]:
-            out[got[0]] = (float(got[1]), float(got[2]))
+        source = str(n.pop(DOT_SOURCE_KEY, None) or "boss")
+        if got and got[1] > by.get((got[0], source), (0.0, 0.0))[0]:
+            by[(got[0], source)] = (float(got[1]), float(got[2]))
+    out: dict[str, tuple[float, float]] = {}
+    for kind in dict.fromkeys(k for k, _ in by):
+        parts = [v for (k, _), v in by.items() if k == kind]
+        if len(parts) == 1:
+            out[kind] = parts[0]
+            continue
+        rhos = [(-math.log(1 - min(max(u, 0.0), 0.999)), length) for u, length in parts if u > 0 and length > 0]
+        rho, starts = sum(r for r, _ in rhos), sum(r / length for r, length in rhos)
+        out[kind] = (1 - math.exp(-rho), rho / starts) if starts > 0 else max(parts)
     return out
 
 

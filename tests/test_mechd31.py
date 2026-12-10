@@ -74,3 +74,22 @@ def test_the_rods_1_0_default_is_not_added_twice_once_pobs_data_carries_it(monke
     assert [m["name"] for m in models.rod_model([ea], none, ea)[0]] == ["DamageGainAsLightning"]
     mods, notes = models.rod_model([ea], none, ea, data_default=20)
     assert mods == [] and "not added again" in notes[0]["basis"]
+
+
+def test_the_bosss_poison_and_your_reflected_poison_combine_as_independent():
+    """A66-100: two inflicters of one kind: rho summed (u = 1 - (1 - u1)(1 - u2)), the starts summed, each at its own
+    length; two lines of one inflicter: the larger, as before."""
+    import math
+
+    from builder.search import boss_hits
+
+    notes = [{"label": "boss", boss_hits.DOT_UPTIME_KEY: ("Poison", 0.3, 2.0)},
+             {"label": "you", boss_hits.DOT_UPTIME_KEY: ("Poison", 0.5, 3.0), boss_hits.DOT_SOURCE_KEY: "you"}]
+    got = boss_hits.pop_dot_uptimes(notes)
+    r1, r2 = -math.log(0.7), -math.log(0.5)
+    assert got["Poison"][0] == pytest.approx(1 - 0.7 * 0.5)
+    assert got["Poison"][1] == pytest.approx((r1 + r2) / (r1 / 2.0 + r2 / 3.0))
+    assert all(boss_hits.DOT_SOURCE_KEY not in n and boss_hits.DOT_UPTIME_KEY not in n for n in notes)
+    same = [{"label": "a", boss_hits.DOT_UPTIME_KEY: ("Poison", 0.3, 2.0)},
+            {"label": "b", boss_hits.DOT_UPTIME_KEY: ("Poison", 0.5, 2.0)}]
+    assert boss_hits.pop_dot_uptimes(same) == {"Poison": (0.5, 2.0)}
