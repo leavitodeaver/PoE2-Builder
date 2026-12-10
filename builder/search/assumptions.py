@@ -22643,11 +22643,24 @@ class Assumptions:
         rate, metres, moves_how = bosses.relocations(stats, gain=False)
         limit = (max(self.stat_limit(models.VOLCANO, models.VOLCANO_LIMIT_STAT, 1.0, list(texts), index), 1.0) - 1.0
                  + models.volcano_limit(None))
+        slams, slam_names = self.slam_feed(types.SimpleNamespace(group=index))
+        # (POE2T14448: slam_feed rates the MAIN skill at 0, not being a press) a Slam main slams the Volcano at PoB's Speed
+        # x its share of the fight (main_time_share: the time the presses leave it)
+        group = build.main_group()
+        own = next((s for s in build.call("activeSkills")["skills"] if group and s.get("group") == group["index"]
+                    and s.get("group") != index and s.get("slam") and not s.get("triggered")
+                    and not s.get("disabled")), None)
+        if own is not None:
+            each = (number(build.call("stats", fields=["Speed"]).get("Speed"))
+                    * main_time_share(build, models.Skill(own["name"], group["index"])))
+            if each > 0:
+                slams += each
+                slam_names = ", ".join(x for x in (slam_names, f"{own['name']} (the main skill, {each:.2f}/s)") if x)
         return models.volcano_side_model(
             models.VOLCANO, sets, bosses.hit_radius(stats)[0],
             number(build.call("stats", fields=["ProjectileSpeedMod"]).get("ProjectileSpeedMod")) or 1.0, presses, limit,
             (rate, metres, moves_how), timer=models.VOLCANO in getattr(build, "linger_timed", {models.VOLCANO}),
-            slams=self.slam_feed(types.SimpleNamespace(group=index)))
+            slams=(slams, slam_names))
 
     def side_volcano_ignite(self, rates: list[dict], main: int | None, pressed: set[int], boss: dict) -> list[dict]:
         """(MECHBB6, the manager 10 Dec 02:05; models.volcano_side_ignite) a pressed side Volcano's sprays Ignite too:
