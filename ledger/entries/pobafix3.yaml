@@ -1,0 +1,22 @@
+# POBAFIX3 (10 Dec 2026): fixes from the PoB-readings audit (POBA4C) made in our layer; each entry: PoB's reading, why it
+# is wrong, and our model (scratch/manager/workers/POBAFIX3.report.md).
+
+- id: model-pobafix3-crit-on-you
+  title: 'Morior Invictus'' "reduced Critical Damage Bonus per Socket filled" and Berek''s Grip''s "reduced Critical Hit Chance while you are Chilled" lower the boss''s crits on you (PoB reads both as 0: POBA4C ranks 841 / 842)'
+  kind: pob_gap
+  model: crit_on_you
+  match: '^Hits against you have \d+(?:\.\d+)?% reduced (?:Critical Damage Bonus per Socket filled|Critical Hit Chance while you are Chilled)$'
+  replace: []
+  confidence: medium
+  notes: >-
+    PoB parses both lines and applies neither: Morior's per-socket Multiplier is looked up on the enemy, and Berek's is a
+    Hit-flagged EnemyModifier CritChance that CalcDefence 2283 sums with no cfg, gated on the enemy's Chilled (checked:
+    every ModCache EnemyModifier line with CritChance / CritMultiplier, 13 lines over 4 templates; only these two read 0).
+    models.crit_on_you_mods (POBAFIX3, 27a004073): Morior as the enemy's CritMultiplier INC -N x filled sockets (Hits);
+    Berek as EnemyCritChance INC -N x your Chilled share (the boss's Chills on you at the headline's reading; PoB's own
+    "Chilled" box on: all fight), off in the floors (a part-time benefit: models.BEREK_FLOOR_KEY). PoB's own parses stay
+    as they are (they move nothing).
+  sources: ["builder/search/models.py (MORIOR_CRIT, BEREK_CRIT, crit_on_you_mods, CRIT_ON_YOU_ENTRY)",
+            "builder/search/assumptions.py (beside the BossChill ActionSpeed mod)", "builder/search/boss_hits.py (chill_and_freeze_on_you)",
+            "tests/test_pobafix3_crit_engine.py (POE2T18712)"]
+  status: proposed
