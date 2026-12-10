@@ -14,7 +14,7 @@ def _ask(engine, code):
 
 
 HOGHUNT = """
-    local item = new("Item", "Rarity: Rare\\nTest Maul\\nFelled Greatclub\\nSockets: S\\nRune: Legacy of Hoghunt")
+    local item = new("Item"):Item("Rarity: Rare\\nTest Maul\\nFelled Greatclub\\nSockets: S\\nRune: Legacy of Hoghunt")
     local lines = { }
     for _, modLine in ipairs(item.runeModLines) do
         local crit = 0
