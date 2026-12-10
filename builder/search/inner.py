@@ -1634,6 +1634,8 @@ class Search:
             # (SEARCH64; GEM70 via the manager 5 Dec 19:10) the relevel step's notes go on with the line: finalize runs
             # in a fresh Search on another worker, and Gems.level_rows read none there ("Gem level:" rows lost)
             "relevel_notes": [dict(n) for n in getattr(self.gems, "relevel_notes", [])],
+            # (SEARCH72) the corpse pair's trials (Gems.corpse_pair_option) go on with the line, to the result
+            "corpse_pairs": [dict(n) for n in getattr(self.gems, "corpse_pair_log", [])][-20:],
             # (JEWEL4, SEARCHD1's gap) the jewels left short of their slots, still equipped: a later step or finalize
             # (a fresh Search) keeps their "Not finished" notes (Jewels.unfinished_notes -> finalize's assumptions, which
             # run.unfinished_rows joins to SEARCH-D's record by (step, slot): one row per jewel, never a second copy)
@@ -1713,6 +1715,7 @@ class Search:
         self.build.locked_slots = set(state["locked"])
         unfinished.load(self.build, state.get("unfinished"))  # (SEARCHD1 hook: the line's rows go on with it)
         self.gems.relevel_notes = [dict(n) for n in state.get("relevel_notes") or []]  # (SEARCH64; GEM70: level_rows)
+        self.gems.corpse_pair_log = [dict(n) for n in state.get("corpse_pairs") or []]  # (SEARCH72)
         self.build.objective.multipliers = dict(state.get("multipliers") or {})
         self.escalations = state.get("escalations", 0)
         self.assumptions.mods = list(state.get("assumed_mods") or [])
@@ -6446,6 +6449,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
         "tree_check": tree_check, "radius_jewels": reloaded["radiusJewels"], "left_out": {**search.jewels.left_out, **search.gems.left_out},
         "open_sockets": open_sockets, "final_regrow": regrow_rows,
         "free_supports": search.gems.free_notes(),  # (SEARCH36: a Purity / Impurity group's free supports, a plain note)
+        "corpse_pairs": list(getattr(search.gems, "corpse_pair_log", []))[-20:],  # (SEARCH72: the pair's trials)
         "gem_levels": search.gems.level_rows(),  # (GEM65: gems the relevel step left lower and curses short of the boss)
         "unfinished": unfinished.rows(build),  # (SEARCHD1 hook: the delivered build's rows, run.unfinished_rows)
     }
