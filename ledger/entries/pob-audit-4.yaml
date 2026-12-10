@@ -159,3 +159,18 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2717", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2726",
             "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2546"]
   status: proposed
+
+- id: bonded-wrong-poba4-svalinn-global-ward
+  title: 'Legacy of Svalinn''s Bonded "+N to maximum Runic Ward" on a shield is GLOBAL (POBA4 rank 76, WRONG-SCOPE; full redo batch 3)'
+  kind: bonded_wrong
+  match: '^\+(\d+) to maximum Runic Ward$'
+  replace: ['-{1} to maximum Runic Ward', '+{1} to Global maximum Runic Ward']
+  confidence: datamined
+  notes: >-
+    The Bonded stat is base_maximum_ward (Stats IsLocal false), SoulCoreStats 519 (Shield category, +50). PoB puts Bonded
+    lines in the item's lines before calcLocal (Item.lua 2232), so the shield's quality and local defence increases
+    scaled it (+60 at 20% quality). The stand-ins cancel the local part and add it under PoB's Global tag, as the
+    Erian's Cobble entries. The only Bonded maximum-Ward lines (checked: every SoulCoreStats BondedStats with a Ward stat):
+    this one, and the wand's "12% increased maximum Runic Ward" (row 403), which has no local Ward base to fold into.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2232", "data/game-26650308/tables SoulCoreStats 519, Stats base_maximum_ward"]
+  status: proposed
