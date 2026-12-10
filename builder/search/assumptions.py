@@ -13198,6 +13198,13 @@ class Assumptions:
             if r.get("triggered"):
                 return number(r.get("speed")), "PoB's trigger rate"
             each, why, _ = conditions_mod.skill_use_rate(r, choices)
+            # (SEARCH71; probe POE2T16956 on bt05's delivered build: Hand of Chayula's Culling Strike II priced at the
+            # asked 2 presses a second while the player-time ledger gave it 0% of the fight, +4.6%: an OVERCOUNT) its
+            # uses are at most what the ledger GRANTS it (models.TIME_USES, a round behind as every reader's);
+            # POE2_CULL_LEDGER_USES=0: the asked rate, as before
+            granted = ledger_uses(build, r.get("name"))
+            if CULL_LEDGER_USES and granted is not None and granted < each - 1e-9:
+                return granted, f"{granted:.3g} uses a second (the player-time ledger's grant of the {each:.3g} asked)"
             return each, why
         culling = [r for r in rates if number(r.get("cullMultiplier")) > 1.0
                    and abs(number(r.get("cullMultiplier")) - mult) <= 1e-3 * mult]
@@ -25861,3 +25868,16 @@ def dex_requirement_sources(build: Build, gems: list[dict]) -> list[tuple[dict, 
             melee = slot.startswith("Weapon") and bool({option.type, option.sub_type} & models.MELEE_WEAPON_TYPES)
             out.append((req, melee, f"{option.name} ({slot})"))
     return out
+
+
+# (SEARCH71) Assumptions.other_culler's uses of a pressed side culler, at most the player-time ledger's grant
+CULL_LEDGER_USES = os.environ.get("POE2_CULL_LEDGER_USES", "1") != "0"
+
+
+def ledger_uses(build: object, name: str | None) -> float | None:
+    """(SEARCH71) The uses a second the player-time ledger grants the pressed skill `name` (models.TIME_USES in the
+    objective's press_scales), or None where it wrote none."""
+    scales = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+    key = models.TIME_USES + str(name or "")
+    return number(scales[key]) if key in scales else None
+
