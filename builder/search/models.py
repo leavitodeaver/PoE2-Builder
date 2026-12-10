@@ -55629,32 +55629,9 @@ def toxic_linger_seconds(build) -> float:
                 for r in rows or [] if r.get("name") == "Toxic Domain" and not r.get("disabled")), default=0.0)
 
 
-# (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Cull the Weak's alternate quality
-# chance_to_gain_1_more_random_charge_% 1 a quality point (20% at 20; game GrantedEffectQualityStats AltStats, its only
-# alternate user: checked every row's AltStats / Stats for the stat id: CullTheWeakPlayer's AltStats, Charge Profusion
-# II's set holds it as a support stat). conditions' charge reader takes the stat only from Charge Profusion supports
-# (CHARGE_PROFUSION, stats["_profusion"]: description line -> (one more, one random)), so the skill's own was unread.
-# Read: the skill's own charge lines (sourceLines "gem:<name>") get + chance random charges a gain (a third on each kind,
-# as Charge Profusion II's). Cull the Weak grants charges on kills: 0 on a lone boss (its adds only). Hook (routed,
-# rule 5; HOOKS.md): conditions' profusion block, after the loop: profusion = models.own_random_charges(rows, lines,
-# profusion), rows = build.call("activeSkills", levelStats=list(models.OWN_RANDOM_CHARGE_SKILLS))["skills"].
-OWN_RANDOM_CHARGE_STAT = "chance_to_gain_1_more_random_charge_%"
-OWN_RANDOM_CHARGE_SKILLS = ("Cull the Weak",)
-
-
-def own_random_charges(rows: list[dict], lines: list[dict], profusion: dict) -> dict:
-    """(COVU5, above) `profusion` (description line -> (chance of one more, of a random one)) with each skill's own
-    random-charge chance added to its gem lines' second figure."""
-    out = dict(profusion or {})
-    for row in rows or []:
-        chance = min(1.0, max(0.0, number((row.get("levelStats") or {}).get(OWN_RANDOM_CHARGE_STAT)) / 100))
-        if chance <= 0 or row.get("disabled"):
-            continue
-        for line in lines or []:
-            if line.get("source") == f"gem:{row.get('name')}":
-                one, rand = out.get(line["text"], (0.0, 0.0))
-                out[line["text"]] = (one, min(1.0, rand + chance))
-    return out
+# (COVU5, 5 Dec 2026) Cull the Weak's alternate quality chance_to_gain_1_more_random_charge_%: read by
+# conditions.own_random_charges (MECHC97's, the one copy: MECHD32, AUDIT69 A67-63 removed this file's duplicate; registered
+# in r10/shared_functions.tsv).
 
 
 # (COVU5, 5 Dec 2026; coverage family 2, ALTERNATE GEM QUALITY) Fortifying Cry's alternate quality
