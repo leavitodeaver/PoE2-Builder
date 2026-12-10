@@ -112,3 +112,25 @@
             "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_primal6.py (POE2T18024)"]
   test_in_game: "Primal Strikes: is the boss Exposed before your first Final Strike, and how long after the last one does it last?"
   status: proposed
+
+- id: model-poba1-inhibitor-infusion-types
+  title: "Inhibitor's more Damage per different type of Charge or Infusion on you: PoB counts the Charge types only (the Infusion types: an UNDERCOUNT)"
+  kind: model
+  model: inhibitor_infusion_model
+  stats: ["support_inhibitor_damage_+%_final_per_charge_type_or_infusion_type"]
+  skill: ["Inhibitor"]
+  confidence: MEDIUM
+  notes: >-
+    The game: "Supported Skills deal 4% more Damage per different type of Charge or Infusion on you" (gem_stat_descriptions).
+    PoB maps the stat (sup_dex.lua SupportChargeInhibitionPlayer) to three Damage MORE mods on Frenzy / Power / Endurance
+    Charges >= 1, so Infusions never count. The supported skill consumes no Infusion (MECHC49, R40-2), so collected ones
+    stay until other consumers take them or they expire. Our model: each type (Fire, Cold, Lightning, Verisium; Verisium
+    as its own type UNVERIFIED) is held for the share of the fight given by the build's own supply (Assumptions'
+    infusion_supply) and the other consumers' uses (infusion_found), or 1 - e^(-supply x duration) with no other consumer;
+    4% x the expected number of types held is added as one Damage MORE on the main skill's group. Probe POE2T18026:
+    Spark + Inhibitor with Orb of Storms (0.08 Lightning Infusions/s): Lightning held 79%, +3.16% more, TotalDPS
+    22.79 -> 23.39.
+  sources: ["builder/search/pobaudit1.py (inhibitor_infusion_model, inhibitor_held)", "builder/search/assumptions.py (POBA1 #485 block)",
+            "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_inhib.py (POE2T18026)"]
+  test_in_game: "Inhibitor: with one Lightning Infusion held and no Charges, does the supported skill deal 4% more damage? Does a Verisium Infusion count as a different type?"
+  status: proposed

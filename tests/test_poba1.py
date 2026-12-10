@@ -147,3 +147,23 @@ def test_ignited_ground_gives_burning_inscriptions_piece_its_fire():
     pieces = []
     conditions.ignited_ground({"Incinerate": (0.5, "test")}, [], {"Mana": 1000}, None, pieces)
     assert pieces[0][3] is None
+
+
+def test_held_share_from_supply_and_other_users():
+    import math
+    from builder.search import assumptions
+    assert pobaudit1.held_share(0.0, 1.0, 0.0, 3, 20.0, assumptions.infusion_found) == 0.0
+    assert abs(pobaudit1.held_share(0.1, 0.0, 0.0, 3, 20.0, assumptions.infusion_found) - (1 - math.exp(-2))) < 1e-9
+    assert pobaudit1.held_share(0.1, 0.0, 0.0, 3, math.inf, assumptions.infusion_found) == 1.0
+    assert 0 < pobaudit1.held_share(0.5, 1.0, 0.0, 3, 20.0, assumptions.infusion_found) < 1
+
+
+def test_inhibitor_counts_the_infusion_types_held():
+    main = _main()
+    mods, notes = pobaudit1.inhibitor_infusion_model(4, {"Fire": (1.0, "a"), "Cold": (0.5, "b"), "Lightning": (0.0, "c"),
+                                                         "Verisium": (0.0, "d")}, main)
+    assert [(m["name"], m["type"], m["value"]) for m in mods] == [("Damage", "MORE", 6.0)]
+    assert notes[0]["entry"] == pobaudit1.INHIBITOR_ENTRY
+    mods, notes = pobaudit1.inhibitor_infusion_model(4, {"Fire": (0.0, "a")}, main)
+    assert mods == [] and notes
+    assert pobaudit1.inhibitor_infusion_model(4, {"Fire": (1.0, "a")}, main, {pobaudit1.INHIBITOR_ENTRY}) == ([], [])

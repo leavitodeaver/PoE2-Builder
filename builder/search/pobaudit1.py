@@ -299,3 +299,91 @@ def burning_inscription_fire(name: str, stats: dict) -> float | None:
         return None
     mana = number(stats.get("Mana"))
     return BURNING_INSCRIPTION_MANA / 100 * mana if mana > 0 else None
+
+
+# Inhibitor (POBA1 #485, an UNDERCOUNT). The game: SupportChargeInhibitionPlayer, "Supported Skills deal 4% more Damage per
+# different type of Charge or Infusion on you" (gem_stat_descriptions; constantStats
+# support_inhibitor_damage_+%_final_per_charge_type_or_infusion_type 4). PoB maps it (sup_dex.lua) to three Damage MORE
+# mods gated on Multiplier:Frenzy / Power / EnduranceCharge >= 1, so the Infusion types are never counted (checked: the
+# map's three mods; no other reader of the stat in PoB's src). The types of Infusion: Fire, Cold and Lightning (the
+# Elemental Infusions) and Verisium (Powered by Verisium's; checked: the consumes_a_<type>_infusion stat ids in PoB's Data
+# and our layer: fire / cold / lightning / verisium; whether a Verisium Infusion counts as a different type for this stat
+# is UNVERIFIED, read as yes since it is its own buff). An Inhibitor-supported skill consumes none (MECHC49, R40-2), so the
+# Infusions it finds are held until the build's other consumers take them or they expire. Modelled from the build's own
+# supply (Assumptions' infusion_supply, as infusion_share reads it): each type is held for the share of the fight
+# infusion_found gives for the other consumers' uses (the chance a use finds one, evenly spaced uses taken as random
+# moments), or with no other consumer 1 - e^(-supply x duration) (a pickup within the last duration; never expiring: 1).
+# Added as one Damage MORE of 4% x the expected number of types held on the main skill's group (PoB's charge mods kept as
+# they are, multiplying: the game's adding taken as the same, a small OVERCOUNT where both are up, LOW). Verisium
+# Infusions are counted as a type of their own; the elemental pools' Verisium share not split out (MEDIUM).
+INHIBITOR = "Inhibitor"
+INHIBITOR_STAT = "support_inhibitor_damage_+%_final_per_charge_type_or_infusion_type"
+INHIBITOR_ENTRY = "model-poba1-inhibitor-infusion-types"
+INFUSION_TYPES = ("Fire", "Cold", "Lightning", "Verisium")
+
+
+def held_share(supply: float, uses: float, keep: float, cap: int, seconds: float, found) -> float:
+    """The share of the fight at least one Infusion of a type is held: `supply` a second, `uses` a second by other
+    consumers (found: assumptions.infusion_found), each lasting `seconds`."""
+    import math
+    if supply <= 0:
+        return 0.0
+    if uses > 0:
+        return found(supply, uses, keep, cap, seconds)
+    return 1.0 - math.exp(-supply * seconds) if math.isfinite(seconds) else 1.0
+
+
+def inhibitor_infusion_model(pct: float, held: dict[str, tuple[float, str]], main, forbidden=frozenset()
+                             ) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `pct` Inhibitor's stat on the main skill; `held` {type: (share of the fight held, basis)}."""
+    from builder.search import models  # (late: models imports much of the search)
+    pct = number(pct)
+    if pct <= 0 or main is None or INHIBITOR_ENTRY in forbidden:
+        return [], []
+    types = sum(share for share, _ in held.values())
+    note = {"label": f"{INHIBITOR}: Infusion types on you*", "value": f"{pct * types:+.3g}% more Damage",
+            "confidence": "MEDIUM", "entry": INHIBITOR_ENTRY,
+            "basis": (f"'{pct:g}% more Damage per different type of Charge or Infusion on you' (the gem's text): PoB "
+                      f"counts the Charge types only; Infusion types held on average {types:.2f} ("
+                      + "; ".join(f"{t} {s:.0%}: {how}" for t, (s, how) in held.items()) + ")"),
+            "play": ("The supported skill consumes no Infusion, so the ones you collect stay on you: collect Remnants "
+                     f"to keep each type up (+{pct:g}% more Damage each)" if types > 0 else
+                     "The build makes no Infusions: Inhibitor's Infusion part gives nothing")}
+    if types <= 0:
+        return [], [note]
+    return models.main_group_only([models.raw_mod("Damage", "MORE", round(pct * types, 4), main.name)], main), [note]
+
+
+def inhibitor_held(a, ailments) -> dict[str, tuple[float, str]]:
+    """{Infusion type: (share of the fight held, basis)} for Assumptions `a` whose main skill Inhibitor supports: the
+    build's supply read as Assumptions.infusion_share reads it, the other consumers' uses (other_infusion_users)."""
+    from builder.search import assumptions as A, models  # (late: assumptions imports this module)
+    build = a.build
+    raw = build.call("activeSkills", supportStats=[A.EXTRA_REMNANT_STAT], levelStats=["Snap"])["skills"]
+    selfless = A.selfless_of(build)
+    present = {s["name"]: s for s in raw if not s["disabled"] and s["name"] not in selfless}
+    lines = [line["text"] for line in build.call("sourceLines")["lines"]]
+    siphon = A.siphon_rates(build) if A.SIPHON in present else (0.0, "")
+    bomb = A.living_bomb_rate(build.call("stats", fields=list(A.LIVING_BOMB_FIELDS)),
+                              present[A.LIVING_BOMB].get("castTime") or 0.0) if A.LIVING_BOMB in present else (0.0, "")
+    orb = A.orb_remnants(build, present[A.ORB_OF_STORMS]) if A.ORB_OF_STORMS in present else (0.0, "")
+    supply, used = A.infusion_supply(present, lines, ailments, siphon, bomb, orb,
+                                     far=A.still_far(build.call("getConfig")),
+                                     verisium=A.verisium_infusions(build) if A.VERISIUM in present else (0.0, ""),
+                                     delays=models.remnant_delays(build))
+    keep = A.infusion_keep(lines, getattr(build, "archon_losses", None))[0]
+    held, all_uses = {}, 0.0
+    for element in ELEMENTS:
+        others, how = a.other_infusion_users(element)
+        all_uses += others
+        have = number(supply.get(element))
+        seconds = A.infusion_seconds(lines, element)
+        share = held_share(have, others, keep, A.infusion_cap(lines, element), seconds, A.infusion_found)
+        held[element] = (share, f"{have:.2f}/s from {', '.join(used) or 'nothing'}"
+                         + (f", taken by {how} at {others:.2f}/s" if others > 0 else ", no other consumer")
+                         + (f", lasting {seconds:g} s" if seconds != float('inf') else ", never expiring"))
+    have = number(supply.get("Any"))
+    seconds = A.infusion_pool_seconds(lines, "", supply)
+    share = held_share(have, all_uses, keep, A.infusion_cap(lines, "", False), seconds, A.infusion_found)
+    held["Verisium"] = (share, f"{have:.2f}/s" + (f", any consumer at {all_uses:.2f}/s" if all_uses > 0 else ""))
+    return held

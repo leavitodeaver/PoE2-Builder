@@ -10802,6 +10802,18 @@ class Assumptions:
         if main is not None and group:  # (POBA1: attack speed scales an over-time cost, pobaudit1.attack_speed_cost_model)
             poba1_mods, poba1_notes = pobaudit1.attack_speed_cost_model(main, build.call("poba1AttackSpeedMods"), forbidden)
             hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
+            if main.name in conditions_mod.inhibited_skills(build.call("groups")["groups"], True):  # (POBA1 #485: Inhibitor)
+                poba1_row = main_row([s for s in build.call("activeSkills", supportStats=[pobaudit1.INHIBITOR_STAT])
+                                      ["skills"] if not s.get("disabled")], main.name, getattr(main, "group", None)) or {}
+                poba1_pct = models.number((poba1_row.get("supportStats") or {}).get(pobaudit1.INHIBITOR_STAT))
+                if poba1_pct > 0:  # (its Infusion types, which PoB's map leaves out: pobaudit1.inhibitor_infusion_model)
+                    poba1_up, _ = models.ailment_up_of(build)
+                    poba1_ailments = {var: poba1_up.get(name, 0.0) for var, name in (
+                        ("conditionEnemyIgnited", "Ignite"), ("conditionEnemyShocked", "Shock"),
+                        ("conditionEnemyFrozen", "Freeze"))}
+                    poba1_mods, poba1_notes = pobaudit1.inhibitor_infusion_model(
+                        poba1_pct, pobaudit1.inhibitor_held(self, poba1_ailments), main, forbidden)
+                    hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
         if main is not None and group and main.name in models.WHIRL_SKILLS:  # (GEM12: Whirlwind stages, then collapse)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             whirl_mods, whirl_notes = models.whirlwind_stage_model(main, sets, forbidden, previous=self.mods)
