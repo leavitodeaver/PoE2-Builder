@@ -148,6 +148,27 @@ def test_rank41_and_rank45_replacements_parse_as_meant(engine):
     assert "Global" in glob["parsed"][0]["tags"] and "Global" not in cancel["parsed"][0]["tags"]
 
 
+def test_rank69_and_rank76_replacements_parse_as_meant(engine):
+    """POBA4 full redo batch 3: rank 69's Mana leech twin becomes the Attack-flagged form; rank 76's Svalinn Bonded Ward
+    stand-ins: a plain Ward BASE cancel (folded local on the shield) and a Global-tagged Ward BASE."""
+    from builder.ledger import bonded_wrong, wrong
+
+    assert wrong("Leeches (4-5)% of Physical Damage as Mana")[1] == "Leeches (4-5)% of Physical Attack Damage as Mana"
+    old, new = engine.call("parseLines", lines=["Leeches 5% of Physical Damage as Mana",
+                                                "Leeches 5% of Physical Attack Damage as Mana"])["results"]
+    print("MANA LEECH", old["parsed"], new["parsed"])
+    assert old["parsed"][0]["flags"] == 0 and new["parsed"][0]["name"] == "PhysicalDamageManaLeech"
+    assert new["parsed"][0]["flags"] != 0 and new["supported"]
+    entry, lines = bonded_wrong("+50 to maximum Runic Ward")
+    assert lines == ["-50 to maximum Runic Ward", "+50 to Global maximum Runic Ward"]
+    cancel, glob = engine.call("parseLines", lines=lines)["results"]
+    print("WARD", cancel["parsed"], glob["parsed"])
+    assert cancel["supported"] and glob["supported"]
+    assert (cancel["parsed"][0]["name"], cancel["parsed"][0]["value"]) == ("Ward", -50)
+    assert (glob["parsed"][0]["name"], glob["parsed"][0]["value"]) == ("Ward", 50)
+    assert "Global" in glob["parsed"][0]["tags"] and "Global" not in cancel["parsed"][0]["tags"]
+
+
 def test_weapon_stun_buildup_is_the_weapons_own(engine):
     """POBA4 (4), rank 60: "Causes N% increased Stun Buildup" (local_hit_damage_stun_multiplier_+%) is the weapon's hits'
     only. PoB applies it to every skill (a spell's buildup too); the ledger's replacement ("Hits with this Weapon have ...",

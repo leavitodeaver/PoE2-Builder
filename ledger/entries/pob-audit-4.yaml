@@ -144,3 +144,18 @@
   sources: ["vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2232", "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2599",
             "data/game-26650308/tables SoulCoreStats 377 / 413, Stats block_chance_+%"]
   status: proposed
+
+- id: wrong-poba4-weapon-local-physical-mana-leech
+  title: '"Leeches N% of Physical Damage as Mana" is the weapon''s own Hits'' (POBA4 rank 69, WRONG-SCOPE; full redo batch 3)'
+  kind: pob_wrong
+  match: '^Leeches (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of Physical Damage as Mana$'
+  replace: ['Leeches {1}% of Physical Attack Damage as Mana']
+  confidence: datamined
+  notes: >-
+    The Mana twin of wrong-poba4-weapon-local-physical-leech: the game's local_mana_leech_from_physical_damage_permyriad
+    is IsLocal (the weapon's own Hits); PoB (ModParser 2717) gives PhysicalDamageManaLeech with flags 0, which Item.lua
+    2546-2553 doesn't localise (it needs the Attack flag), so spells and the other hand leeched Mana from it. The
+    replacement is PoB's own attack wording (ModParser 2726: flags Attack), localised to MainHandAttack / OffHandAttack.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2717", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2726",
+            "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2546"]
+  status: proposed
