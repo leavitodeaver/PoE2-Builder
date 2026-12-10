@@ -4378,6 +4378,70 @@ function BRIDGE_R10.installPurityCharge()
 	end
 end
 
+-- (R10 POBA2D, the manager's grant 10 Dec 05:04; 1.0.0 line 556: "Exposure now applies -30% to Elemental Resistances if
+-- not otherwise specified (previously -20%)"; UNDER) An Exposure that names no value lowers resistances by 30 under the
+-- 1.0 rules, 20 under 0.5 (builder/search/conditions.EXPOSURE_DEFAULT_10 / _05 hold the same numbers; a pure test keeps
+-- them equal). PoB 0.5 writes 20 into those sources: its three Exposure boxes (ConfigOptions 1884-1891, source "Config":
+-- the tool ticks them at each element's uptime, conditions._exposure_uptime) and the valueless "Enemies in your Presence
+-- have (Fire) Exposure" (ModParser 3447-3450 / 4375, the inner mod tagged EnemyInPresence: the Druid ascendancy notable
+-- and a talisman). A source that states its value keeps it (the skills' Exposure stats, "lowering ... by N%" lines).
+-- Set each time calcs.defence runs for the player: CalcPerform applies the enemy modifiers first (1258) and calls
+-- calcs.defence (3456) just before its Exposure loop (3478-3492), so the rules of THIS calculation decide (a mod table
+-- shared with the item or the config list is set again on every pass, never compounded).
+BRIDGE_R10.EXPOSURE_DEFAULT_10 = 30
+BRIDGE_R10.EXPOSURE_DEFAULT_05 = 20
+function BRIDGE_R10.exposureDefault()
+	return BRIDGE_R10.on() and BRIDGE_R10.EXPOSURE_DEFAULT_10 or BRIDGE_R10.EXPOSURE_DEFAULT_05
+end
+
+function BRIDGE_R10.isDefaultExposure(mod)
+	if mod.type ~= "BASE" or (mod.value ~= BRIDGE_R10.EXPOSURE_DEFAULT_05 and mod.value ~= BRIDGE_R10.EXPOSURE_DEFAULT_10) then
+		return false
+	end
+	if mod.source == "Config" then
+		return true
+	end
+	for _, tag in ipairs(mod) do
+		if type(tag) == "table" and tag.var == "EnemyInPresence" then
+			return true
+		end
+	end
+	return false
+end
+
+function BRIDGE_R10.setExposureDefault(enemyDB)
+	local value = BRIDGE_R10.exposureDefault()
+	local db, seen = enemyDB, 0
+	while db and seen < 8 do
+		for _, element in ipairs({ "Fire", "Cold", "Lightning" }) do
+			for _, mod in ipairs(db.mods and db.mods[element .. "Exposure"] or { }) do
+				if BRIDGE_R10.isDefaultExposure(mod) then
+					mod.value = value
+				end
+			end
+		end
+		db, seen = db.parent, seen + 1
+	end
+end
+
+function BRIDGE_R10.installExposureDefault()
+	if BRIDGE_R10.exposureDefaultInstalled then
+		return
+	end
+	local calcs = require("Modules.CalcBase")
+	local defence = calcs.defence
+	if not defence then
+		return
+	end
+	BRIDGE_R10.exposureDefaultInstalled = true
+	calcs.defence = function(env, actor, ...)
+		if env and actor and actor == env.player and actor.enemy and actor.enemy.modDB then
+			BRIDGE_R10.setExposureDefault(actor.enemy.modDB)
+		end
+		return defence(env, actor, ...)
+	end
+end
+
 -- (R10 ITEMS1; 1.0.0 line 558: "You can now have up to a maximum of 6 Charm Slots (previously 3)"; MECHC103's FOR) Under
 -- BRIDGE_RULES10 the charm cap is 6: PoB's calcs.perform caps the count at 3 (CalcPerform 1781: m_min(..., 3)) and its
 -- ItemsTab has only Charm 1-3 (ItemsTab.lua 32, baseSlots). 0.5: 3, and no slots added.
@@ -4854,6 +4918,7 @@ local function installDerived()
 	installAttackSetFlags()
 	installBossSlow()
 	bridge.installBitingGaleDeflect()  -- (MECHC103, R10: The Biting Gale's Deflect all Hits)
+	BRIDGE_R10.installExposureDefault()  -- (R10 POBA2D: 1.0.0 line 556, Exposure's default -30%)
 	installNoCritReroll()
 	installBaseChanceSwap()
 	installExactDpsMore()  -- (GEM40: our DPS MORE lines exact, PoB's own rounded)

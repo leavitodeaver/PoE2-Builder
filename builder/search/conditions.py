@@ -8775,7 +8775,25 @@ def armour_broken_uptime(lines: list[str], stats: dict) -> tuple[object, str]:
 # "chance to inflict Exposure on Hit", the weapon line, "Inflict Exposure on Hit"), exposure_source_flags gives PoB the
 # CanApply flags through the assumptions, so the box applies; the box itself still follows the uptime.
 EXPOSURE_DURATION = 4.0
-EXPOSURE_SOURCE = re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?(?<!cannot )(?<!not )\b(?:inflict|apply|cause)s? "
+# (R10 POBA2D, the manager's grant 10 Dec 05:04; 1.0.0 line 556: "Exposure now applies -30% to Elemental Resistances if
+# not otherwise specified (previously -20%)"; UNDER for every Exposure build under 1.0) The default an Exposure source
+# applies when its own line names no value. The engine's copy is BRIDGE_R10.EXPOSURE_DEFAULT_10 / _05 (bridge.lua,
+# BRIDGE_R10.setExposureDefault, called as PoB's calcs.defence runs for the player, just before CalcPerform's Exposure
+# loop): PoB's three Exposure boxes (ConfigOptions 1884-1891, source "Config", the box this module ticks at each
+# element's uptime) and the valueless "Enemies in your Presence have (Fire) Exposure" (ModParser 3447-3450 / 4375: the
+# Druid ascendancy notable AscendancyDruid2Notable1, a talisman unique) take it; a source that states its value keeps it
+# ("lowering Total Elemental Resistances by N%", the skills' own Exposure stats as Frost Bomb's, models.FROST_BOMB_BASE).
+# 30 is the note's own number (HIGH); RE-CHECK at the 11 Dec data (r10/recheck/POBA2D.md). Under POE2_RULES=0.5: 20.
+EXPOSURE_DEFAULT_10 = 30.0
+EXPOSURE_DEFAULT_05 = 20.0
+
+
+def exposure_default() -> float:
+    """The resistance an Exposure without a stated value lowers, in % (EXPOSURE_DEFAULT_10's note)."""
+    return EXPOSURE_DEFAULT_10 if rules10.on() else EXPOSURE_DEFAULT_05
+
+
+EXPOSURE_SOURCE =re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?(?<!cannot )(?<!not )\b(?:inflict|apply|cause)s? "
                              r"(fire|cold|lightning|elemental|)\s?exposure\b(.*)$", re.I)  # (group 2: "" for plain)
 EXPOSURE_ELEMENTS = ("Fire", "Cold", "Lightning")
 EXPOSURE_WORD = re.compile(r"\bExposure\b")
@@ -9025,7 +9043,8 @@ def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, 
         if not how:
             return 0.0, ""
         up = 1 - down
-        basis = f"{element} Exposure up {up:.0%} of the fight ({shared(up)}): " + "; ".join(how[:3])
+        basis = (f"{element} Exposure (-{exposure_default():g}% {element} Resistance) up {up:.0%} of the fight "
+                 f"({shared(up)}): " + "; ".join(how[:3]))
         return _box(up, basis)
     return uptime
 
