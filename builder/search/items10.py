@@ -252,6 +252,10 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1407: "The Legacy of The Blood Thorn Rune now Adds 10 to 17 Physical Damage (previously 4 to 8), and no longer causes
+    # Bleeding on Hit. The Bonded Modifier has also changed to provide +5% to Thorns Critical Hit Chance (previously 10%
+    # increased Magnitude of Bleeding you inflict)" (Bonded: a new stat, order 99001)
+    "Legacy of The Blood Thorn": {"quarterstaff": {"lines": ["Adds 10 to 17 Physical Damage"], "bonded": ["+5% to Thorns Critical Hit Chance"], "bonded_orders": {1: 99001}}},
     # 1401: "The Legacy of Wanderlust Rune now grants 66% reduced Slowing Potency of Debuffs on You (previously Your Speed is
     # Unaffected by Slows)" (order 4746, the Slowing Potency line's; recovery.SLOW_POTENCY reads it)
     "Legacy of Wanderlust": {"boots": {"lines": ["66% reduced Slowing Potency of Debuffs on You"], "orders": {1: 4746}}},
