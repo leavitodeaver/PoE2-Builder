@@ -254,6 +254,13 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1413: "Body Runes now grant Leeches 5/6/7/8% of Physical Damage as Life when socketed in Martial Weapons (previously
+    # 3/4/5/6%), +30/45/60/75 to Maximum Energy Shield when socketed in Wands or Staves (previously +30/40/50/60), and
+    # +30/60/75/90 to Maximum Life when socketed in Armour items (previously +30/45/60/75)" (Lesser / plain / Greater / Perfect)
+    "Lesser Body Rune": {"weapon": {"lines": ["Leeches 5% of Physical Damage as Life"]}, "staff": {"lines": ["+30 to maximum Energy Shield"]}, "wand": {"lines": ["+30 to maximum Energy Shield"]}, "armour": {"lines": ["+30 to maximum Life"]}},
+    "Body Rune": {"weapon": {"lines": ["Leeches 6% of Physical Damage as Life"]}, "staff": {"lines": ["+45 to maximum Energy Shield"]}, "wand": {"lines": ["+45 to maximum Energy Shield"]}, "armour": {"lines": ["+60 to maximum Life"]}},
+    "Greater Body Rune": {"weapon": {"lines": ["Leeches 7% of Physical Damage as Life"]}, "staff": {"lines": ["+60 to maximum Energy Shield"]}, "wand": {"lines": ["+60 to maximum Energy Shield"]}, "armour": {"lines": ["+75 to maximum Life"]}},
+    "Perfect Body Rune": {"weapon": {"lines": ["Leeches 8% of Physical Damage as Life"]}, "staff": {"lines": ["+75 to maximum Energy Shield"]}, "wand": {"lines": ["+75 to maximum Energy Shield"]}, "armour": {"lines": ["+90 to maximum Life"]}},
     # 1429: "The Idol of Maxarius now grants +0.30 Flask Charges Per Second when Socketed into a Sceptre (previously +0.20)"
     "Idol of Maxarius": {"sceptre": {"lines": ["Flasks gain 0.3 charges per Second"]}},
     # 1400: "The Legacy of The Unleashed Rune now grants 20% of Damage Taken from hits bypasses Energy Shield if Energy Shield

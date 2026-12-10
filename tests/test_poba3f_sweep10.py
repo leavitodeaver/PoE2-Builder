@@ -117,6 +117,22 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Lesser Body Rune', 'weapon', ['Leeches 5% of Physical Damage as Life'], None),
+    ('Lesser Body Rune', 'staff', ['+30 to maximum Energy Shield'], None),
+    ('Lesser Body Rune', 'wand', ['+30 to maximum Energy Shield'], None),
+    ('Lesser Body Rune', 'armour', ['+30 to maximum Life'], None),
+    ('Body Rune', 'weapon', ['Leeches 6% of Physical Damage as Life'], None),
+    ('Body Rune', 'staff', ['+45 to maximum Energy Shield'], None),
+    ('Body Rune', 'wand', ['+45 to maximum Energy Shield'], None),
+    ('Body Rune', 'armour', ['+60 to maximum Life'], None),
+    ('Greater Body Rune', 'weapon', ['Leeches 7% of Physical Damage as Life'], None),
+    ('Greater Body Rune', 'staff', ['+60 to maximum Energy Shield'], None),
+    ('Greater Body Rune', 'wand', ['+60 to maximum Energy Shield'], None),
+    ('Greater Body Rune', 'armour', ['+75 to maximum Life'], None),
+    ('Perfect Body Rune', 'weapon', ['Leeches 8% of Physical Damage as Life'], None),
+    ('Perfect Body Rune', 'staff', ['+75 to maximum Energy Shield'], None),
+    ('Perfect Body Rune', 'wand', ['+75 to maximum Energy Shield'], None),
+    ('Perfect Body Rune', 'armour', ['+90 to maximum Life'], None),
     ('Idol of Maxarius', 'sceptre', ['Flasks gain 0.3 charges per Second'], None),
     ('Legacy of The Unleashed', 'body armour', ['20% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half'], None),
     ('Legacy of Spiteful Floret', 'talisman', ['Every 5 Rage also grants 5% of Damage taken Recouped as Life'], ['+10 to Strength']),
