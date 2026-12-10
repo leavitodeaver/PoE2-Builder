@@ -267,7 +267,9 @@ def test_finalize_spends_ascendancy_points_the_search_left_unspent():
         def step(phase, fn):
             ran.append(phase)
             state["spent"], state["score"] = after, score_after
-        return SimpleNamespace(build=build, step=step, tree=SimpleNamespace(ascendancy_round=None)), ran, state
+        # (TRAIN174) the fake tree answers Tree.ascendancy_points (R10 NEWD2's finalize reads it): no virtual nodes, all 8
+        tree = SimpleNamespace(ascendancy_round=None, ascendancy_points=lambda: 8)
+        return SimpleNamespace(build=build, step=step, tree=tree), ran, state
 
     s, ran, state = search(0, 8, 10.5)
     assert Search.spend_ascendancy(s) and ran == ["ascendancy points"] and state["spent"] == 8
