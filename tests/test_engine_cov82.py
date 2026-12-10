@@ -142,3 +142,30 @@ def test_doomfletch_line_gives_its_attacks_and_not_spells(engine):
     assert rows["without"].get("Rain of Arrows", 0) > 0 and rows["without"].get("Bone Cage", 0) > 0
     assert rows["with"]["Rain of Arrows"] > rows["without"]["Rain of Arrows"] * 1.5
     assert rows["with"]["Bone Cage"] == pytest.approx(rows["without"]["Bone Cage"], rel=1e-6)
+
+
+# --- (3) row 4: Wind Serpent's Fury's own knockback-distance "more" (models.knockback_more) ----------------------------
+
+def test_wind_serpents_fury_level_stats_carry_its_knockback_more(engine):
+    """The bridge's levelStats for a WSF main skill hold knockback_distance_+%_final_vs_unique_enemies 200 (and its
+    quality's knockback "more" when it has quality), so the walk-back push scales x3 or more against a Unique."""
+    from builder.search import assumptions
+
+    payload = make_payload(BuildRequest(main_skill="Wind Serpent's Fury", level=90, objective="boss"))
+    skeleton = enumerate_skeletons(Context(payload), ["Wind Serpent's Fury"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    search.settle()
+    build = search.build
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    main = next(s for s in found if s.name == "Wind Serpent's Fury")
+    level = next(r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
+                 if r.get("name") == main.name and r.get("levelStats"))
+    more, said = models.knockback_more(level)
+    stats = build.call("stats", fields=["KnockbackChanceOnHit", "Speed", "MovementSpeedMod", "CritChance",
+                                        "BleedChancePerHit"])
+    mods, notes = models.knockback_model(main, set(assumptions.skill_types_of(build.ctx, main.name)),
+                                         models.number(stats.get("KnockbackChanceOnHit")), [], stats, level)
+    print("PROBE wsf knockback", more, said, stats, notes[:1], flush=True)
+    assert level.get(models.KNOCKBACK_VS_UNIQUE_STAT) == 200 and more >= 3.0
+    assert main.melee and mods and mods[0]["value"] < 0 and "COV82" in notes[0]["basis"]
