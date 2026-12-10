@@ -252,6 +252,9 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1401: "The Legacy of Wanderlust Rune now grants 66% reduced Slowing Potency of Debuffs on You (previously Your Speed is
+    # Unaffected by Slows)" (order 4746, the Slowing Potency line's; recovery.SLOW_POTENCY reads it)
+    "Legacy of Wanderlust": {"boots": {"lines": ["66% reduced Slowing Potency of Debuffs on You"], "orders": {1: 4746}}},
     # 1425: "Warding Rune of Equinox now grants 60% Less Mana Regeneration Rate (previously 40%)"
     "Warding Rune of Equinox": {"caster": {"lines": ["60% less Mana Regeneration Rate", "Mana Recovery from Regeneration is also applied to Runic Ward"]}},
     # 1405: "The Legacy of the Smiling Knight Rune now grants 50% chance to Aggravate Bleed on Critical Hit (previously 100%).

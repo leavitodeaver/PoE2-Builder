@@ -117,6 +117,7 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Legacy of Wanderlust', 'boots', ['66% reduced Slowing Potency of Debuffs on You'], None),
     ('Warding Rune of Equinox', 'caster', ['60% less Mana Regeneration Rate', 'Mana Recovery from Regeneration is also applied to Runic Ward'], None),
     ("Legacy of The Smiling Knight", "helmet", ["50% chance to Aggravate Bleeding on targets you Critically Hit with Attacks"], ["15% increased Critical Hit Chance"]),
     ("Legacy of Runeseeker's Call", "wand", ["65% increased effect of Socketed Runes"], None),
