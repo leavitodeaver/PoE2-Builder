@@ -1473,6 +1473,19 @@ def demise_detonations(arsonist: Skill) -> tuple[float, str]:
                          f"every {every:.2f} s ({'the chosen press rate' if chosen else 'on its cooldown'})")
 
 
+def minion_command_every(skill: Skill, cooldown: float, cast: float) -> float:
+    """(MECHD31) Seconds between presses of EACH of a summon's minions (each on its own cooldown, R102-8): its cooldown
+    over Cooldown Recovery, its cast a floor; a chosen press rate (summon pressRate: presses a second for the whole kind,
+    Assumptions.choose_commands / choose_demise) shared among its k minions, each then every k / rate; inf when chosen 0."""
+    every = max(cooldown / (skill.cooldown_recovery or 1.0), cast)
+    press = (skill.summon or {}).get("pressRate")
+    if press is None:
+        return every
+    press = number(press)
+    k = max(1, int(number((skill.summon or {}).get("limit")) or 1))
+    return math.inf if press <= 0 else max(every, k / press)
+
+
 def demise_most(arsonist: Skill) -> float:
     """(MECHB68) The most Explosive Demise presses a second: on its cooldown, its cast a floor (no chosen rate);
     (MECHD28, R102-8) with several Arsonists, each on its own cooldown, at most one press per your 0.6 s Command."""
@@ -2215,9 +2228,10 @@ def death_storm(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[f
     every = max(DEATH_STORM_COOLDOWN / (mage.cooldown_recovery or 1.0), DEATH_STORM_CAST)
     # (MECHD28, R102-8, an UNDERCOUNT before: one use a cooldown however many Storm Mages) a press Commands a Storm Mage
     # whose cooldown is up: min(mages / period, 1 / your 2 s Command), command_rate; one a cooldown the row
-    pressed, _, press_how = command_rate(replace(mage, summon={k: v for k, v in (mage.summon or {}).items()
-                                                               if k != "pressRate"}),
+    pressed, _, press_how = command_rate(mage,  # (MECHD31: the search's chosen press rate honoured, choose_commands)
                                          "Skeletal Storm Mage", DEATH_STORM_COOLDOWN, DEATH_STORM_CAST)
+    if pressed <= 0:
+        return 0.0, 0.0, 0.0, "Death Storm not pressed (the search's choice: the build scores higher without it, MECHD31)"
     if pressed > 1.0 / every + 1e-12:  # (MECHD31, A66-92: the extra presses within the one budget of your Command time)
         pressed = 1.0 / every + (pressed - 1.0 / every) * command_fit(skills)
     fallen, rate, how = fallen_skeletons(skills, main, stats)
@@ -2270,9 +2284,10 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
     if brutes <= 0:
         return 0.0, "your Skeletal Brute skill keeps no Brutes up (0)"
     every = max(shattering_roar_cooldown() / (brute.cooldown_recovery or 1.0), SHATTERING_ROAR_CAST)  # (1.0: 3 s, 984)
-    rate, one, rate_how = command_rate(replace(brute, summon={k: v for k, v in (brute.summon or {}).items()
-                                                               if k != "pressRate"}),
+    rate, one, rate_how = command_rate(brute,  # (MECHD31: the search's chosen press rate honoured, choose_commands)
                                        SKELETAL_BRUTE, shattering_roar_cooldown(), SHATTERING_ROAR_CAST)
+    if rate <= 0:
+        return 0.0, "Shattering Roar not pressed (the search's choice: the build scores higher without it, MECHD31)"
     if rate > one:  # (MECHD31, A66-92: the extra Roars within the one budget of your time on Commands)
         rate = one + (rate - one) * command_fit(skills)
     duration = SHATTERING_ROAR_SECONDS * duration_scale(list(texts), "Intimidate")
@@ -2479,6 +2494,29 @@ COMMAND_TIME = os.environ.get("POE2_COMMAND_TIME", "1") != "0"
 COMMAND_SELF_CHARGED = {"Skeletal Sniper": "Command: Skeletal Sniper", "Skeletal Arsonist": "Command: Skeletal Arsonist"}
 
 
+# (MECHD31; the manager's ruling 9 Dec 22:53, THE USER's rule: a build feeds a mechanic as a play strategy the search
+# picks) The Commands whose press rate the search chooses (Assumptions.choose_commands, as Explosive Demise's
+# choose_demise): the ones no model of their own prices (the Sniper's Gas Arrow, the Mist Raven's Mirror Breaker, the
+# Wolf's Eternal Hunt and the djinns' Commands are added sources pressed at their own rates; the Arsonists' Explosive
+# Demise has choose_demise). One rate a minion kind (presses a second, from 0 to the most its minions allow, as shares
+# DEMISE_SHARES of it), shared by its Commands (the Frost Mages' Ice Bomb and Ice Armour alike: LOW, they could differ).
+COMMAND_CHOOSABLE = (SKELETAL_BRUTE, "Skeletal Reaver", "Skeletal Storm Mage", "Skeletal Frost Mage")
+COMMAND_CHOICE_TAG = "CommandPressChoice"
+
+
+def command_readable(skills: list[Skill], main: Skill | None, general: bool, stats: dict | None = None) -> set[str]:
+    """(MECHD31) The minion kinds (COMMANDS keys) whose Command presses a model reads, whatever rate is chosen: every
+    mapped kind with a command_uses reader on (`general`), else the Brutes (Shattering Roar), Reavers (Enrage) and Storm
+    Mages with fallen Skeletons (Death Storm); never the djinns' (djinn_commands_model presses them)."""
+    plain = [replace(s, summon={k: v for k, v in s.summon.items() if k != "pressRate"}) if s.summon else s for s in skills]
+    kinds = {m for m in COMMANDS if any(m in s.name for s in skills if s.summon and number(s.summon.get("limit")))}
+    alone = {SKELETAL_BRUTE, "Skeletal Reaver"}
+    if not general and any(s.name == STORM_MAGE for s in plain) and death_storm(plain, main, stats or {})[0] > 0:
+        alone.add("Skeletal Storm Mage")
+    djinns = globals().get("DJINN_OWN_COMMANDS", {})
+    return {m for m in kinds if (general or m in alone) and m not in djinns}
+
+
 def command_press_time(skills: list[Skill], main: Skill | None, general: bool, pressed: dict | None = None,
                        stats: dict | None = None, own: Iterable[str] = ()
                        ) -> tuple[list[dict], list[dict], dict[str, tuple[float, str]]]:
@@ -2490,13 +2528,11 @@ def command_press_time(skills: list[Skill], main: Skill | None, general: bool, p
     their extra presses are charged here."""
     pressed, own = pressed or {}, set(own)
     rows, fit = _command_rows(skills)
-    alone = {SKELETAL_BRUTE, "Skeletal Reaver"}
-    if not general and any(s.name == STORM_MAGE for s in skills) and death_storm(skills, main, stats or {})[0] > 0:
-        alone.add("Skeletal Storm Mage")
+    read = command_readable(skills, main, general, stats)
     share, presses, parts = 0.0, {}, []
     for rate, one, cast, name, how, minion in rows:
-        if rate <= 0 or not (general or minion in alone) or minion in globals().get("DJINN_OWN_COMMANDS", {}):
-            continue  # (a djinn's Commands: djinn_commands_model presses and charges them itself)
+        if rate <= 0 or minion not in read:
+            continue
         used = one + (rate - one) * fit
         key = f"Command: {minion}"
         if key not in pressed:

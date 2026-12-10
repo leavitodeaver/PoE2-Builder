@@ -211,7 +211,8 @@ def player_buttons(facts: dict, pressed: set[str] | None = None) -> list[str]:
     """Skills the player presses: Invocations, and active skills that aren't persistent, meta or
     triggered (also by a meta skill in their group). An item-granted skill is one when the build uses it
     (item_skill_used; `pressed` defaults to the facts' "pressedSkills", which the search fills); a pressed meta a
-    passive or item grants (Hollow Form, channelled) is one; so is a damage flask (facts "damageFlasks")."""
+    passive or item grants (Hollow Form, channelled) is one; so is a damage flask (facts "damageFlasks") and each minion
+    Command the build presses (facts "pressedCommands", R102-49)."""
     pressed = set(facts.get("pressedSkills") or ()) if pressed is None else set(pressed)
     names: list[str] = []
     for group in facts["skillGroups"]:
@@ -231,6 +232,9 @@ def player_buttons(facts: dict, pressed: set[str] | None = None) -> list[str]:
     # search fills "damageFlasks": gems.damage_flask_buttons)
     # search fills "damageFlasks": gems.damage_flask_buttons; MECH-C's flasks.damage_flasks_of publishes each as a row
     # with its "name", counted as "Flask: <name>": damage_flask_button)
+    # (MECHD31; RESEARCH102 R102-49, HIGH: every minion Command is its own player skill on its own skill-bar slot) each
+    # Command the build presses is a button (the search fills "pressedCommands": gems.pressed_commands), gem minions too
+    names += [c for c in dict.fromkeys(facts.get("pressedCommands") or ()) if c not in names]
     flasks = [damage_flask_button(n) for n in facts.get("damageFlasks") or ()]
     return names + [n for n in dict.fromkeys(flasks) if n and n not in names]
 
