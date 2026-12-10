@@ -64,3 +64,46 @@ def test_iron_grip_and_iron_will_parse_as_the_game_says_once_corrected(engine):
         assert "NoStrBonusToLife" in names
         dmg = next(m for r in got for m in r["parsed"] if m["name"] == "Damage")
         assert dmg["flags"] == flags and dmg["value"] == 1 and any("PerStat" in t for t in dmg["tags"])
+
+
+def _search(engine, skill):
+    payload = make_payload(BuildRequest(main_skill=skill, level=90))
+    skeleton = enumerate_skeletons(Context(payload), [skill])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    return search
+
+
+def _stat(build, slot, raw, field):
+    build.call("equip", slot=slot, raw=raw)
+    return float(build.call("stats", fields=[field]).get(field) or 0)
+
+
+def test_effect_and_magnitude_lines_apply_exactly_once(engine):
+    """(COV83, the manager's 05:39 (1); R104-22) PoB's Item.lua scales mods by "Effect of Prefixes / Suffixes" and
+    "... Modifier magnitudes" only on items it treats as crafted (Crafted: true / advanced copy; Item.lua 1649). (A) Our
+    plain rare text: PoB ignores "Effect of Prefixes", so jewels.py's boosted() values are the one application. (B) "Explicit
+    Resistance Modifier magnitudes": PoB ignores it on plain text; ledger.items.magnitude_lines adds the raise once. (C) The
+    Unborn Lich's text says Crafted: true: PoB raises its desecrated lines itself (we add nothing)."""
+    from builder.ledger.items import corrected_item
+
+    search = _search(engine, "Spark")
+    build, ctx = search.build, search.ctx
+    ring = next(b["name"] for b in ctx.data.bases if b.get("type") == "Ring")
+    head = f"Rarity: Rare\nCOV83 Ring\n{ring}\nItem Level: 82\nImplicits: 0\n"
+    plain = _stat(build, "Ring 1", head + "+40 to maximum Life", "Life")
+    effect = _stat(build, "Ring 1", head + "+40 to maximum Life\n50% increased Effect of Prefixes", "Life")
+    res = head + "+30% to Fire Resistance"
+    fire = _stat(build, "Ring 1", res, "FireResist")
+    raw_mag = _stat(build, "Ring 1", res + "\n50% increased Explicit Resistance Modifier magnitudes", "FireResist")
+    ours = _stat(build, "Ring 1", corrected_item(res + "\n50% increased Explicit Resistance Modifier magnitudes"),
+                 "FireResist")
+    build.call("equip", slot="Ring 1", raw=None)
+    lich = next(u for u in ctx.data.uniques if u["name"] == "The Unborn Lich")["raw"]
+    bare = "\n".join(l for l in lich.split("\n") if "Desecrated Modifier magnitudes" not in l)
+    with_line = _stat(build, "Weapon 1", lich, "Spirit")
+    without = _stat(build, "Weapon 1", bare, "Spirit")
+    print("PROBE life", plain, effect, "fire", fire, raw_mag, ours, "spirit", with_line, without, flush=True)
+    assert effect == plain  # (A) PoB never applies the effect line to our text
+    assert raw_mag == fire and ours == pytest.approx(fire + 15, abs=1)  # (B) ours once
+    assert with_line > without  # (C) PoB raises the Lich's Spirit line (variant 8) itself

@@ -70,3 +70,16 @@ def test_jewellery_taking_armour_runes_is_not_offered_local_rune_lines():
     body = next(b for b in ctx.data.bases if b.get("type") == "Body Armour")
     on_body = set(catalog.candidates(body, False, priced=False))
     assert not (on_belt & local) and (on_body & local)
+
+
+def test_effect_and_desecrated_magnitude_lines_are_counted_once_by_their_reader():
+    """(COV83; the manager's 05:39 (1)) The Unborn Lich's magnitude line: PoB's Item.lua reads it (a crafted unique);
+    the jewel's Effect of Prefixes / Suffixes craft: our jewels.py writes the raised values (rares.boosted)."""
+    from builder.ledger import model_entry
+    from builder.ledger.coverage import ignored_line_status
+
+    assert ignored_line_status("(60-80)% increased Desecrated Modifier magnitudes", False)[0] == "pob"
+    for line in ("(40-60)% increased Effect of Prefixes", "50% increased Effect of Suffixes"):
+        assert model_entry(line).id == "model-cov83-jewel-prefix-suffix-effect"
+    from builder.search.rares import boosted
+    assert boosted("+40 to maximum Life", 50) == "+60 to maximum Life"

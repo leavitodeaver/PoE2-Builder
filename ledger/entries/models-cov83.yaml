@@ -50,3 +50,23 @@
     The pair of wrong-cov83-iron-grip-swapped (its notes: PoB's swap, the game's definitions, the carriers).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2632-2638", "data/game-26650308/tables/KeywordPopups.json (IronWill)"]
   status: proposed
+
+- id: model-cov83-jewel-prefix-suffix-effect
+  title: '"(40-60)% increased Effect of Prefixes / Suffixes" (the crafted jewel line): the jewel''s other prefixes / suffixes are written raised by it (rares.boosted, jewels.py), once'
+  kind: pob_gap
+  model: jewel_effect_craft
+  match: '^(?:\(\d+-\d+\)|\d+(?:\.\d+)?)% increased Effect of (?:Prefixes|Suffixes)$'
+  replace: []
+  confidence: MEDIUM
+  notes: >-
+    The manager 10 Dec 05:39 (1) / RESEARCH104 R104-22. Carriers (checked: Mods CraftedJewelPrefixEffect /
+    CraftedJewelSuffixEffect, the Potent Liquid crafts, the coverage report's one source; PoB Data/Uniques grep "Effect
+    of Prefixes|Suffixes": none). PoB's Item.lua scales prefix / suffix lines by it only on an item it treats as crafted
+    (Crafted: true or the advanced copy format, with {prefix} / {suffix} line flags; Item.lua 1649-1700); our rare text
+    has neither, so PoB ignores it (probe POE2T17414: a ring's Life equal with and without the line). jewels.py writes
+    the boosted side's affixes raised by it (rares.boosted, rounded down; the craft line itself unraised), so it applies
+    once, ours. Open for the items owner: an IMPORTED jewel's text is taken as the game shows it (values already raised:
+    UNVERIFIED that the game's copy text shows raised values; if not, an UNDERCOUNT on imports).
+  sources: ["builder/search/rares.py (boosted, EFFECT)", "builder/search/jewels.py (the effect-craft shapes)",
+            "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua 1251-1340, 1649-1700"]
+  status: proposed

@@ -929,6 +929,16 @@ ITEM_TEXT_READS = [
     # blank rare in Ring 2: Life 1355; Kalandra's Touch in Ring 2: Life 1460 (the ring counted twice).
     (re.compile(r"^Reflects opposite Ring$", re.I),
      "PoB copies the opposite ring onto Kalandra's Touch by the item's name (CalcSetup 1637; probe POE2T3865)"),
+    # (COV83; the manager 10 Dec 05:39 (1), R104-22) The Unborn Lich's "(60-80)% increased Desecrated Modifier
+    # magnitudes": ModParser leaves it unparsed, but Item.lua 1251-1340 collects it (modMagnitudeMods) and 1649-1700
+    # raises the item's {desecrated} lines by it on an item PoB treats as crafted, which the unique's text is
+    # ("Crafted: true"); ours adds nothing (ledger.items.magnitude_lines reads only "Explicit <type>" lines, and only on
+    # non-unique items), so it applies once. Carriers (checked: PoB Data/Uniques grep "Modifier magnitudes": staff.lua,
+    # The Unborn Lich alone; its mod UniqueDesecratedModEffect1). Probe POE2T17414 (tests/test_engine_cov83.py): its
+    # Spirit with the line above without.
+    (re.compile(r"^(?:\(\d+-\d+\)|\d+)% increased Desecrated Modifier magnitudes$", re.I),
+     "PoB's Item.lua raises the crafted unique's {desecrated} lines by it (modMagnitudeMods, Item.lua 1649; "
+     "probe POE2T17414)"),
 ]
 
 
