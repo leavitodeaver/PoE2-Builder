@@ -171,3 +171,26 @@ def test_a_knight_search_scores_its_nodes_on_real_pob(engine, monkeypatch):
     assert any(n.get("label", "").startswith("Knight") for n in search.assumptions.active)
     search.tree.ascendancy_round()
     assert knight.legal(search.build.knight_alloc) and search.build.knight_chosen_for
+
+
+def test_valour_from_every_source_blocks_rage_and_feeds_the_defence(monkeypatch):
+    """(the manager's grant, 10 Dec 00:10) valour.blocks_rage reads Honourbound's Valour too (an OVERCOUNT for Rage
+    Knights before), and the defence model gets Honourbound's Valour held."""
+    from builder.search import valour
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    honour = [t for t, _ in knight.NODES["Honourbound"][1]]
+    assert valour.valour_per_metre(honour) == 0 and valour.has_valour(honour) and valour.blocks_rage(honour)
+    assert not valour.has_valour(["Grants Skill: Liberator's Chariot"])
+    assert valour.valour_timed(honour) == pytest.approx(2.0) and valour.valour_timed(honour, False) == 0
+    assert valour.valour_per_glory(honour) == pytest.approx(0.4)
+    # no Strike: Honourbound counts as maximum the rest of the fight
+    assert valour.valour_held(honour, 0.0)[0] == valour.VALOUR_MAX_BASE
+    # 2 Strikes a second: fill 40 in 20 s (20 on average), then 8 Strikes in 4 s at 40
+    held, _ = valour.valour_held(honour, 0.0, strikes=2.0)
+    assert held == pytest.approx((20 * 20 + 40 * 4) / 24)
+    assert valour.valour_held(honour, 0.0, strikes=2.0, in_presence=False)[0] == 0
+    mods, rows = valour.valour_model(honour, 0.0, strikes=2.0)
+    assert any(m["name"] == "Armour" and m["value"] == pytest.approx(held, abs=1e-3) for m in mods) and rows
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert not valour.blocks_rage(honour)

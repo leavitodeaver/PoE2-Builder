@@ -9318,14 +9318,25 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + div_mods, hand_notes + div_rows
             # (MECHC51, the manager 18:15: a HIT-CUT: uses held to what Divinity pays)
             hit_cut(build, div_mods, name)
-        if valour_mod.valour_per_metre(texts) > 0:
-            # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only
+        if valour_mod.has_valour(texts):
+            # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only. (R10 NEWD2,
+            # the manager's grant 10 Dec: every Valour source, Honourbound's too: its Strikes a second and the boss in
+            # your Presence feed valour.honourbound_held)
             valour_failed = ""
             try:
                 valour_moves = max(number(fight_moves(build, 0.0)[0]), 0.0)
             except Exception as valour_error:  # (A66-6 (b): said in the row, not silently "no moves")
                 valour_moves, valour_failed = 0.0, f"{type(valour_error).__name__}: {valour_error}"
-            valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves)
+            valour_strikes, valour_inside = 0.0, True
+            if valour_mod.valour_per_metre(texts) <= 0:
+                try:
+                    valour_tags = (build.ctx.gems.get(name) or {}).get("tags") or []
+                    if "strike" in {str(t).lower() for t in valour_tags}:
+                        valour_strikes = number(models.at_main_share(build.call("stats", fields=["Speed"])).get("Speed"))
+                    valour_inside = bool(conditions_mod.boss_in_presence(build, None).get("_boss_in_presence", True))
+                except Exception as valour_error:
+                    valour_failed = f"{type(valour_error).__name__}: {valour_error}"
+            valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves, valour_strikes, 0.0, valour_inside)
             if valour_failed and valour_rows:
                 valour_rows[0]["basis"] += f". The fight's moves couldn't be read ({valour_failed}): taken as 0 moves"
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows

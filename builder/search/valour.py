@@ -39,6 +39,19 @@ VALOUR_IDLE_S = 20.0  # (poe2db 1.0, 8 Dec 2026, provisional) 1 Valour lost with
 VALOUR_TAG = "Valour"
 VALOUR_GAIN = re.compile(r"\b(\d+(?:\.\d+)?) Valour (?:for every|per|each) (?:(\d+(?:\.\d+)?) )?met(?:re|er)s? travell?ed",
                          re.I)
+# (R10 NEWD2, the manager's grant 10 Dec 00:10: Valour from EVERY source, not only "per metre travelled") the Knight's
+# Honourbound (RESEARCH103 R103-3, GGG's card): "Gain 4 Valour every 2 seconds while a Rare or Unique monster is in your
+# Presence", "Gain 4 Valour per 10 Glory consumed"; its Honourbound Blade "Count as having maximum Valour while
+# Honourbound", "While Honourbound, Strikes Consume 5 Valour to Trigger Waves of Justice". Any "Gain N Valour" line is a
+# source (VALOUR_ANY: by meaning, so a new 1.0 carrier counts too). (checked: Valour in the 1.0 notes (lines 479-482,
+# the Knight-errant, per metre), research/ascendancies-1-0-official-r103.md (Honourbound), builder/data/tool_uniques.json
+# and builder/preview/*.json (the Knight-errant, knight.json); grep_notes --history Valour: 0.3.0 removed Banner Valour)
+VALOUR_TIMED = re.compile(r"^gain (\d+(?:\.\d+)?) valour every (\d+(?:\.\d+)?) seconds? while an? rare or unique "
+                          r"(?:monster|enemy|target) is in your presence$", re.I)
+VALOUR_ON_GLORY = re.compile(r"^gain (\d+(?:\.\d+)?) valour per (\d+(?:\.\d+)?) glory consumed$", re.I)
+VALOUR_ANY = re.compile(r"\b(?:gain|grants?) (\d+(?:\.\d+)?) valour\b", re.I)
+HONOURBOUND = re.compile(r"^grants skill: honourbound blade$|count as having maximum valour while honourbound", re.I)
+HONOURBOUND_SPEND = 5.0  # (Honourbound Blade, GGG's L15 card) Valour a Strike consumes while Honourbound
 VALOUR_MAX_ADD = re.compile(r"^\+?(\d+(?:\.\d+)?) to maximum Valour$", re.I)
 VALOUR_ALTERNATING = re.compile(r"\bAlternating every (\d+(?:\.\d+)?) seconds?\b", re.I)
 
@@ -56,18 +69,68 @@ def maximum_valour(lines: list[str]) -> float:
     return VALOUR_MAX_BASE + sum(float(m.group(1)) for t in lines or () if (m := VALOUR_MAX_ADD.match(str(t).strip())))
 
 
+def has_valour(lines: list[str]) -> bool:
+    """(R10 NEWD2) The build gains Valour from any source: per metre travelled, Honourbound's timed and Glory lines, any
+    "Gain N Valour" line (VALOUR_ANY)."""
+    return valour_per_metre(lines) > 0 or any(VALOUR_ANY.search(str(t)) for t in lines or ())
+
+
+def valour_timed(lines: list[str], in_presence: bool = True) -> float:
+    """Valour a second from "Gain N Valour every M seconds while a Rare or Unique monster is in your Presence" lines
+    (0 with the boss outside your Presence)."""
+    if not in_presence:
+        return 0.0
+    return sum(float(m.group(1)) / float(m.group(2)) for t in lines or ()
+               if (m := VALOUR_TIMED.match(str(t).strip())) and float(m.group(2)) > 0)
+
+
+def valour_per_glory(lines: list[str]) -> float:
+    return sum(float(m.group(1)) / float(m.group(2)) for t in lines or ()
+               if (m := VALOUR_ON_GLORY.match(str(t).strip())) and float(m.group(2)) > 0)
+
+
 def blocks_rage(lines: list[str]) -> bool:
     """True when the build has Valour (1.0: "while you have Valour you cannot gain Rage"): Rage held reads 0. The 0.5
-    rules (POE2_RULES=0.5) have no Valour: False."""
+    rules (POE2_RULES=0.5) have no Valour: False. (R10 NEWD2) Every Valour source counts (has_valour): a Knight with
+    Honourbound holds no Rage (an OVERCOUNT before, for Rage Knights)."""
     from builder import rules10
 
-    return rules10.on() and valour_per_metre(lines) > 0
+    return rules10.on() and has_valour(lines)
 
 
-def valour_held(lines: list[str], moves: float) -> tuple[float, str]:
-    """(Valour held on average, how). `moves`: the fight's moves a second (assumptions.fight_moves)."""
+def honourbound_held(lines: list[str], strikes: float = 0.0, glory_consumed: float = 0.0,
+                     in_presence: bool = True) -> tuple[float, str]:
+    """(R10 NEWD2) (Valour held on average, how) from the timed / Glory sources (Honourbound's): Valour fills at its
+    rate to the maximum (its mean over the fill: half the maximum); with Honourbound it then counts as maximum until
+    the build's Strikes have spent it (5 a Strike; no Strike: the rest of the fight); without Honourbound it stays full.
+    (0, how) with no rate (the boss outside your Presence and no Glory consumed)."""
+    most = maximum_valour(lines)
+    gain = valour_timed(lines, in_presence) + valour_per_glory(lines) * max(0.0, glory_consumed)
+    if gain <= 0:
+        return 0.0, ("Valour from a Rare or Unique in your Presence / Glory consumed: the boss outside your Presence and "
+                     "no Glory consumed read: none")
+    fill = most / gain
+    bound = any(HONOURBOUND.search(str(t).strip()) for t in lines or ())
+    if not bound or strikes <= 0:
+        return most, (f"{gain:.2f} Valour a second fills {most:g} in {fill:.0f} s, then "
+                      + ("Honourbound (counted as maximum Valour) with no Strike to spend it" if bound else "held full")
+                      + f": {most:g} held (the fight's first {fill:.0f} s below it: a row, LOW)")
+    hold = most / HONOURBOUND_SPEND / strikes
+    held = (most / 2 * fill + most * hold) / (fill + hold)
+    return held, (f"{gain:.2f} Valour a second fills {most:g} in {fill:.1f} s (half on average), then Honourbound counts "
+                  f"as maximum while {most / HONOURBOUND_SPEND:g} Strikes at {strikes:.2f}/s spend it ({hold:.1f} s): "
+                  f"{held:.1f} held on average (LOW: when Honourbound ends is unpublished)")
+
+
+def valour_held(lines: list[str], moves: float, strikes: float = 0.0, glory_consumed: float = 0.0,
+                in_presence: bool = True) -> tuple[float, str]:
+    """(Valour held on average, how). `moves`: the fight's moves a second (assumptions.fight_moves). (R10 NEWD2) With no
+    per-metre source, the timed / Glory sources (honourbound_held: `strikes` the main skill's Strikes a second,
+    `glory_consumed` a second, `in_presence` the boss in your Presence)."""
     per = valour_per_metre(lines)
     if per <= 0:
+        if has_valour(lines):
+            return honourbound_held(lines, strikes, glory_consumed, in_presence)
         return 0.0, ""
     most = maximum_valour(lines)
     gap = 1.0 / moves if moves > 0 else 0.0
@@ -85,7 +148,8 @@ def valour_held(lines: list[str], moves: float) -> tuple[float, str]:
                   f"idle over its first minute (LOW)")
 
 
-def valour_model(lines: list[str], moves: float) -> tuple[list[dict], list[dict]]:
+def valour_model(lines: list[str], moves: float, strikes: float = 0.0, glory_consumed: float = 0.0,
+                 in_presence: bool = True) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows): Armour / Evasion MORE per Valour held (the note above); ([], []) without a Valour source or
     under the 0.5 rules."""
     from builder import rules10
@@ -93,7 +157,7 @@ def valour_model(lines: list[str], moves: float) -> tuple[list[dict], list[dict]
 
     if not rules10.on():
         return [], []
-    held, how = valour_held(lines, moves)
+    held, how = valour_held(lines, moves, strikes, glory_consumed, in_presence)
     if not how:
         return [], []
     raised = VALOUR_MORE_PER * held
