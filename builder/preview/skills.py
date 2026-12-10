@@ -263,6 +263,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     vortex_mods, vortex_notes = vortex_model(build, main, stats)
     mods, notes = mods + vortex_mods, notes + vortex_notes
+    # (NEWS1, 9 Dec) the Infiltrator's nodes the build has (provisional, fan wiki: builder/preview/infiltrator.py)
+    from builder.preview.infiltrator import infiltrator_model
+
+    infil_mods, infil_notes = infiltrator_model(build, main, stats)
+    mods, notes = mods + infil_mods, notes + infil_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

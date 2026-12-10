@@ -89,6 +89,9 @@ def contingency_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
                               f"Contingency Plan on that set: it then refreshes {main.name}'s cooldown{ASTERISK}")}]
     model = row.get("model") or {}
     stored, cooldown = models.number(model.get("storedUses")) or 1.0, models.number(model.get("cooldown"))
+    from builder.preview.infiltrator import extra_cooldown_uses  # (NEWS1: Expert Planning's +1 Cooldown Use, provisional)
+
+    stored += extra_cooldown_uses(build)
     rates = build.call("useRates", indices=[group["index"]])["rates"]
     rate = next((r for r in rates if r.get("name") == CONTINGENCY), None)
     casts, why, _ = conditions.skill_use_rate(rate, models.press_choices(build)) if rate else (0.0, "no rate read", True)

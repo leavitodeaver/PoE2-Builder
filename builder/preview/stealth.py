@@ -188,7 +188,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     consume = 1 + GRIM_CONSUME_MORE if grim else 1.0
     darkness = min(DARKNESS_MAX, conceal + gain * cycle + grim_gain)
     melee = "Melee" in types
-    shades = shades_alive(1 / used + 1 / speed) if used > 0 and melee else 0
+    from builder.preview.infiltrator import shade_limit_bonus  # (NEWS1: Dissimulation / Deceptive Coin, provisional)
+
+    limit = SHADE_LIMIT + shade_limit_bonus(build)
+    shades = shades_alive(1 / used + 1 / speed, limit=limit) if used > 0 and melee else 0
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
@@ -202,7 +205,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume)
     plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume)
     bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume)
-    lived = shades_alive(cycle) if melee and baited > 0 else shades
+    lived = shades_alive(cycle, limit=limit) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume)
     without_grim, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, conceal + gain * cycle), shades, ratio)
     if more <= 0:

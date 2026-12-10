@@ -1,0 +1,112 @@
+{
+ "about": "The Infiltrator (the Shadow's 1.0 ascendancy, 1.0.0 line 82 'New Ascendancy: The Infiltrator') as the fan wiki lists it: PROVISIONAL (LOW-MEDIUM): replace from the 11 Dec PassiveSkills (or GGG's official text: RESEARCH102 is checking GGG's post 683). Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree), so no search takes these nodes yet; builder/preview/infiltrator.py's models switch on for each node the build has (facts' passives with ascendancy 'Infiltrator') once the 1.0 tree carries them. pob_text: lines PoB's parser reads itself once the node is in the tree (checked by a real-PoB test); model: what PoB can't. Point costs and links unpublished.",
+ "source": "fextralife's Infiltrator page (fan wiki, edited 4 Dec 2026, no source named), via RESEARCH101 R101-10 (research/new-ascendancies-nodes-1-0-r101.md); poe2db's Infiltrator stub agrees on Dart Traps and Scapegoat",
+ "nodes": [
+  {
+   "name": "Expert Planning",
+   "kind": "notable",
+   "lines": [
+    "30% increased Cooldown Recovery Rate",
+    "Non-Instant Skills have +1 Cooldown Use"
+   ],
+   "pob_text": [
+    "30% increased Cooldown Recovery Rate",
+    "+1 Cooldown Use"
+   ],
+   "dps": "a cooldown-bound main skill's use rate (traps): the 30% recovery speeds it; the +1 use adds a throw a Contingency Plan refresh",
+   "model": "PoB reads both lines once the node is in the tree (ModParser 'cooldown use' -> AdditionalCooldownUses; the 'Non-Instant' limit not read: UNVERIFIED); contingency.py adds the use to each refresh",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "Stolen Sight",
+   "kind": "notable",
+   "lines": [
+    "Enemies Blinded by you have 30% reduced Critical Hit Chance",
+    "Stolen Sight: 20% more Accuracy Rating, 20% more Evasion Rating, 30% increased Critical Hit Chance; Blind magnitude modifiers apply"
+   ],
+   "pob_text": [
+    "30% increased Critical Hit Chance against Blinded Enemies"
+   ],
+   "dps": "crit chance and accuracy while the boss is Blinded by the build's own Blind",
+   "model": "best judgment (RE-CHECK at 1.0): the Stolen Sight buff is up while the boss is Blinded by you: its crit as a line against Blinded enemies (the conditions model sets the boss's Blinded box from the build's own Blind: none, nothing); its 20% more Accuracy and Evasion not scored (no parseable line: an UNDERCOUNT)",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "Perfect Crime",
+   "kind": "notable",
+   "lines": [
+    "Grants Scapegoat: being Hit creates a Shade near you",
+    "20% of Damage from Hits is taken from your nearest Shade's Life first"
+   ],
+   "dps": "Scapegoat's Shades (made when the boss Hits you) could repeat Ambushes",
+   "model": "defence; its Shades not counted as Ambush repeaters (an UNDERCOUNT for a Stealth build; RE-CHECK at 1.0)",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "Dissimulation",
+   "kind": "minor",
+   "lines": [
+    "15% increased Light Radius",
+    "+1 to Shade Limit",
+    "Shades have 25% increased maximum Life"
+   ],
+   "dps": "one more Shade repeating the Ambush (stealth.py's Shade count)",
+   "model": "stealth.py's Shade limit +1",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "Deceptive Coin",
+   "kind": "minor",
+   "lines": [
+    "+1 to Shade Limit",
+    "25% chance for Damage of Enemies Hitting you to be Unlucky"
+   ],
+   "dps": "one more Shade repeating the Ambush",
+   "model": "stealth.py's Shade limit +1; the Unlucky part is defence",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "Maligaro's Workshop",
+   "kind": "notable",
+   "lines": [
+    "Impales you inflict are Spectral",
+    "Extracting Impales deals Chaos Area Damage that inflicts Neurotoxin"
+   ],
+   "dps": "Spectral Impale (undefined) and the Extraction's Chaos area",
+   "model": "not scored: Spectral Impale is undefined and the Chaos area has no number (an UNDERCOUNT; RE-CHECK at 1.0)",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "The Lord's Labyrinth",
+   "kind": "notable",
+   "lines": [
+    "Grants Skill: Dart Traps",
+    "Trigger Dart Traps when one of your Hazards detonates"
+   ],
+   "dps": "Dart Traps (poe2db 1.0: 120% Attack Damage, 0.4 s cooldown, 5 uses, 4 projectiles in a circle, Poison and Maim) each time the build's Hazards detonate",
+   "model": "infiltrator.labyrinth_model: one Dart Traps trigger a detonation of the build's trap skills (traps taken as Hazards: RE-CHECK at 1.0), one of its 4 darts on the boss (the Projectile group rule; row: all 4), each 120% against the main trap skill's own Attack Damage (LOW), capped at its 2.5 a second; no trap: 0",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "Cadigan's Forge",
+   "kind": "notable",
+   "lines": [
+    "Gain Runic Ward from your Body Armour's defences",
+    "Choose a Kalguuran skill (Leylines, Remnants of Kalguur, Conductive Runes, Fragments of the Past) with no Reservation"
+   ],
+   "dps": "the chosen Kalguuran skill's buff (no numbers)",
+   "model": "not scored (no numbers published; Runic Ward: defence)",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "The Grand Heist",
+   "kind": "notable",
+   "lines": [
+    "Choose one: Maligaro's Perfection (an item), Izaro's Prototype (a Totem activating nearby Hazards), Cadigan's Masterwork"
+   ],
+   "dps": "Izaro's Prototype could detonate traps more often",
+   "model": "not scored (no numbers; RE-CHECK at 1.0)",
+   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+  }
+ ]
+}

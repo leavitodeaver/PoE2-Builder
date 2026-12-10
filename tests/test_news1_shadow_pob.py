@@ -177,3 +177,16 @@ def test_pob_scores_blade_vortexs_25_percent_hit_with_a_dagger(engine):
     engine.call("addSkillGroup", text="Blade Vortex 13/0 1", main=True)
     stats = engine.call("stats", fields=["TotalDPS", "Speed"])
     assert stats["TotalDPS"] > 0 and stats["Speed"] > 0  # (the blades' scaling is vortex.py's, from the build's Impales)
+
+
+def test_pob_reads_the_infiltrator_lines_written_for_its_parser(engine):
+    # infiltrator.json's pob_text: the lines PoB reads itself once the node is in the 1.0 tree
+    import json
+
+    from builder import preview as _preview
+
+    data = json.loads((_preview.HERE / "infiltrator.json").read_text(encoding="utf-8"))
+    texts = [t for n in data["nodes"] for t in n.get("pob_text") or []]
+    assert texts
+    parsed = engine.call("parseLines", lines=texts)["results"]
+    assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]

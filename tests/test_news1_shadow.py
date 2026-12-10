@@ -333,3 +333,73 @@ def test_impale_inflow_reads_each_other_groups_impales_at_its_use_rate(monkeypat
                                                             "hits": 0.0, "extract": 0.0, "magnitude": 1.0})
     total, parts = vortex.impale_inflow(build)
     assert total == pytest.approx(0.5) and parts == ["Spear Throw 0.50/s"]
+
+
+def _infiltrator_build(have: list[str], groups: list[dict], rates: dict[int, list[dict]]):
+    from types import SimpleNamespace
+
+    passives = [{"name": n, "ascendancy": "Infiltrator"} for n in have] + [{"name": "Precise Point", "ascendancy": None}]
+    return SimpleNamespace(call=lambda name, indices=None, **_: {"passives": passives} if name == "facts"
+                           else {"groups": groups} if name == "groups" else {"rates": rates[indices[0]]})
+
+
+def test_the_infiltrators_nodes_are_held_provisionally_from_the_fan_wiki():
+    # RESEARCH101 R101-10 (LOW-MEDIUM): replace from the 11 Dec PassiveSkills (or GGG's text, RESEARCH102)
+    from builder.preview import infiltrator
+
+    data = json.loads((ROOT / "builder" / "preview" / "infiltrator.json").read_text(encoding="utf-8"))
+    assert "PROVISIONAL" in data["about"] and "fextralife" in data["source"]
+    nodes = infiltrator.nodes()
+    assert len(nodes) == 9 and all(n["lines"] and n["dps"] and "provisional" in n["confidence"] for n in nodes)
+    names = {n["name"] for n in nodes}
+    assert {infiltrator.LORDS_LABYRINTH, infiltrator.EXPERT_PLANNING, infiltrator.DISSIMULATION,
+            infiltrator.DECEPTIVE_COIN} <= names and set(infiltrator.NOT_SCORED) <= names
+
+
+def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_nodes(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import contingency, infiltrator, stealth
+    from builder.search import conditions, models
+
+    both = _infiltrator_build(["Dissimulation", "Deceptive Coin"], [], {})
+    assert infiltrator.shade_limit_bonus(both) == 2 and infiltrator.allocated(both) == {"Dissimulation", "Deceptive Coin"}
+    assert stealth.shades_alive(0.5, limit=stealth.SHADE_LIMIT + 2) == 5 and stealth.shades_alive(0.5) == 3
+    assert infiltrator.shade_limit_bonus(_infiltrator_build([], [], {})) == 0
+    assert infiltrator.allocated(SimpleNamespace(call=lambda *a, **k: 1 / 0)) == frozenset()  # (a stand-in: none)
+    # Expert Planning: Contingency Plan's refresh gives Fire Trap's 2 stored uses + 1
+    groups = [{"index": 3, "gems": [{"name": "Contingency Plan"}]}]
+    passives = [{"name": "Expert Planning", "ascendancy": "Infiltrator"}]
+    held = [{"slot": "Weapon 1 Swap", "type": "Dagger", "name": "Glass Shank"}]
+    build = SimpleNamespace(call=lambda name, **_: {"groups": groups} if name == "groups" else
+                            {"items": held, "passives": passives} if name == "facts" else {"rates": [{"name": "Contingency Plan"}]})
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (1 / 50, "its cooldown", False))
+    mods, _ = contingency.contingency_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
+    assert mods[0]["value"] == pytest.approx(100 * (3 / 50) * 6, abs=0.01)
+
+
+def test_the_lords_labyrinth_fires_dart_traps_on_the_builds_own_trap_detonations(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import infiltrator
+    from builder.search import conditions, models
+
+    assert infiltrator.darts_per_use(1 / 6, 0.0) == pytest.approx(1)
+    assert infiltrator.darts_per_use(2.0, 2.0) == pytest.approx(2.5 / 2)  # (Dart Traps' 0.4 s cooldown caps it)
+    assert infiltrator.darts_per_use(0.0, 1.0) == 0
+    groups = [{"index": 1, "gems": [{"name": "Fire Trap"}]}, {"index": 2, "gems": [{"name": "Null Trap"}]}]
+    build = _infiltrator_build(["The Lord's Labyrinth", "Maligaro's Workshop"], groups,
+                               {1: [{"name": "Fire Trap"}], 2: [{"name": "Null Trap"}]})
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its cooldown", False))
+    mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
+    darts = (1 / 6 + 0.2) / (1 / 6)
+    assert mods[0]["value"] == pytest.approx(100 * darts * 120 / 352, abs=0.01)
+    assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(1 + darts)
+    assert "Null Trap 0.200/s" in notes[0]["basis"] and "RE-CHECK at 1.0" in notes[0]["basis"]
+    assert "Maligaro's Workshop" in notes[1]["basis"] and notes[1]["value"] == 0
+    mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
+    assert mods == [] and notes[0]["value"] == 0  # (no trap main skill to score darts against: 0, said)
+    assert infiltrator.infiltrator_model(_infiltrator_build([], [], {}), SimpleNamespace(name="Fire Trap"),
+                                         {"Speed": 1 / 6}) == ([], [])
