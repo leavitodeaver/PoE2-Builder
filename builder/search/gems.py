@@ -2140,6 +2140,32 @@ class Gems:
         while len(memo) > CHOICE_MEMO_SIZE:
             memo.pop(next(iter(memo)))
 
+    def named_options(self, group: dict, options: list[tuple]) -> list[tuple]:
+        """(SEARCH72; MECHBB5's glory1 via SEARCH71's POE2T16960: Starborn Onslaught named, and the main group delivered
+        with Armour Explosion, the triggered support's skill, as PoB's calculated skill: Full DPS's "keep the current
+        skill" rule kept it, since it dealt 65.5 DPS, so the ledger, the play guide and dps.main all read Armour
+        Explosion) The options of the skill the request NAMES (involvement.is_main on the group's skill names) whose stat
+        set deals damage (not in the skill's noDamageSets): the calculated skill is the named main whenever the group
+        holds it and it deals damage of its own. [] (no change) when no main is named, the group doesn't hold it, or its
+        every set deals none (a named meta or buff: its triggered spell stays a choice). POE2_SEARCH_NAMED_CALC=0: old."""
+        from builder.search import involvement
+
+        request = getattr(getattr(self, "ctx", None), "request", None)
+        main = getattr(request, "main_skill", None)
+        if not main or os.environ.get("POE2_SEARCH_NAMED_CALC", "1") == "0":
+            return []
+        skills = group.get("skills") or []
+        out = []
+        for option in options:
+            skill = skills[option[0] - 1] if 0 < option[0] <= len(skills) else {}
+            if involvement.is_main(main, skill.get("name")) and option[2] not in (skill.get("noDamageSets") or ()):
+                out.append(option)
+        # (a named Meta gem's own skill deals nothing: the spell it triggers is the damage, so the choice stays free)
+        types = getattr(getattr(self, "ctx", None), "skill_types", None)
+        if out and types is not None and "Meta" in set(types(skills[out[0][0] - 1].get("name")) or ()):
+            return []
+        return out
+
     def _choose_active_skill(self, settle: bool = True, assume: tuple[str, ...] = ()) -> None:
         """Pick which of the main group's skills, skill parts and stat sets PoB calculates (e.g. the
         triggered skill a persistent gem grants, or Explosive Spear's explosion). Each option is
@@ -2152,7 +2178,11 @@ class Gems:
         if group is None:
             return
         options = self.active_options(group)
-        if build.objective.full:
+        named_options = getattr(self, "named_options", None)  # (a stand-in gems object without it: the old choice)
+        named = named_options(group, options) if named_options is not None else []
+        if named:
+            options = named
+        elif build.objective.full:
             # On Full DPS every skill counts whichever is calculated, so the score barely moves between them and the
             # choice drifted to a buff or a support-granted skill: gate 2b75b delivered Explosive Transmutation's buff
             # (MECHC8, 15:20) and Living Lightning (15:34, its plain DPS 0) as the main skill, not Transmutation
