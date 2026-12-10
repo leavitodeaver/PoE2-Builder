@@ -54,17 +54,17 @@
 .ic-chaos { color: #d02090; }
 
 .ic-mod { color: var(--ic-mod); margin: 1px 0; }
-.ic-enchant, .ic-rune { color: #b4b4ff; }
+.ic-enchant, .ic-rune { color: #b4b4ff; } /* (R105-11) poe2db's enchant / rune mod class, 10 Dec; MEDIUM: RE-CHECK at 1.0 (r10/recheck/UI7.md) */
 .ic-granted { color: #c8c8c8; }
-.ic-tag-crafted { color: #b4b4ff; }
-.ic-tag-fractured { color: #a29162; }
-.ic-tag-desecrated { color: #b9a7ff; }
-.ic-tag-mutated { color: #d68cff; }
+.ic-tag-crafted { color: #b4b4ff; } /* (R105-11) poe2db crafted mod class */
+.ic-tag-fractured { color: #a29162; } /* (R105-11) poe2db */
+.ic-tag-desecrated { color: #8888ff; } /* (R105-11) poe2db: the magic blue (it marks desecrated with a header symbol) */
+.ic-tag-mutated { color: #cd2285; } /* (R105-11) poe2db .poe2.mutatedMod (Foulborn) */
 .ic-range { color: #6a6a6a; font-size: 0.85em; }
 .ic-flavour { color: #af6025; font-style: italic; }
 .ic-usage { color: #7f7f7f; font-size: 0.92em; }
 .ic-flag { color: #c8c8c8; }
-.ic-corrupted { color: #d20000; }
+.ic-corrupted { color: #d20000; } /* (R105-11) poe2db corrupted */
 .ic-unidentified { color: #d20000; }
 .ic-note { margin-top: 6px; color: #aa9e82; font-size: 0.85em; }
 
