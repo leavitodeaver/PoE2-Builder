@@ -1322,6 +1322,14 @@ class RuneCatalog:
                 continue
             if jewellery and not any(e.get("canSocketInJewellery") for e in entries):
                 continue
+            if jewellery and all(e.get("localMod") for e in entries):
+                # (COV83; POBA4 ranks 183 / 184 / 185 / 441, POBA4B 224, OVERCOUNT) a ring, amulet or belt taking
+                # armour runes "as though" it were armour (a Genesis Tree base, Darkness Enthroned, ...): a rune line
+                # that is LOCAL (ModRunes localMod, e.g. the Iron Rune's "16% increased Armour, Evasion and Energy
+                # Shield") has no armour of its own to raise on jewellery, so in game it does nothing (RESEARCH104,
+                # rank 184), but PoB applies it as a GLOBAL line (raised by the item's socketed effect). Not offered.
+                # A rune already on an imported / given item still reads as PoB has it (not changed here).
+                continue
             if unique and not any(e.get("canSocketInUniqueItems") for e in entries):
                 continue
             if any((e.get("levelReq") or 0) > self.ctx.level for e in entries):

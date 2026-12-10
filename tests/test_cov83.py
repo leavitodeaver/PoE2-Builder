@@ -47,3 +47,26 @@ def test_iron_grip_and_iron_will_are_replaced_by_their_two_game_lines():
     assert grip[1] == "Gain no inherent bonus from Strength\n1% increased Projectile Attack Damage per 2 Strength"
     assert will[1] == "Gain no inherent bonus from Strength\n1% increased Spell Damage per 2 Strength"
     assert all(wrong(part) is None for part in grip[1].split("\n") + will[1].split("\n"))
+
+
+def test_jewellery_taking_armour_runes_is_not_offered_local_rune_lines():
+    """(COV83; POBA4 ranks 183-185 / 441) a belt socketing "as though a Body Armour": the Iron Rune's armour line is
+    LOCAL (does nothing on a belt, PoB makes it global), so the filler doesn't offer it; a body armour still gets it."""
+    from builder.request.schema import BuildRequest
+    from builder.search import rares
+    from builder.search.context import Context, make_payload
+
+    try:
+        ctx = Context(make_payload(BuildRequest(main_skill="Spark")))
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    catalog = rares.RuneCatalog(ctx, {})
+    local = {r["name"] for r in ctx.data.runes
+             if (e := r["slots"].get("armour")) and e.get("localMod") and e.get("canSocketInJewellery")}
+    assert local  # (the Iron Rune's family)
+    belt = next(b for b in ctx.data.bases if b.get("type") == "Belt")
+    raw = "Rarity: UNIQUE\nTest\nBelt\nThis item gains bonuses from Socketed Items as though it was a Body Armour"
+    on_belt = set(catalog.candidates(belt, False, raw=raw, priced=False))
+    body = next(b for b in ctx.data.bases if b.get("type") == "Body Armour")
+    on_body = set(catalog.candidates(body, False, priced=False))
+    assert not (on_belt & local) and (on_body & local)
