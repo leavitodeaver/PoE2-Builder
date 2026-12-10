@@ -254,6 +254,8 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1429: "The Idol of Maxarius now grants +0.30 Flask Charges Per Second when Socketed into a Sceptre (previously +0.20)"
+    "Idol of Maxarius": {"sceptre": {"lines": ["Flasks gain 0.3 charges per Second"]}},
     # 1400: "The Legacy of The Unleashed Rune now grants 20% of Damage Taken from hits bypasses Energy Shield if Energy Shield
     # is below half (previously 25%)"
     "Legacy of The Unleashed": {"body armour": {"lines": ["20% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half"]}},
