@@ -5955,6 +5955,16 @@ def not_dodge_rolled_recently(lines: list[str], gem_names: set[str] | frozenset[
 # Might"): the boxes add nothing on top of them. The minion box reaches every minion, not only the Supported one (an
 # OVERCOUNT for a build with other minions: LOW); buff duration modifiers on the 15 s aren't read (an undercount).
 MARK_ACTIVATED = re.compile(r"activates the mark", re.I)  # (MECHC27, K2-2: Sniper's Mark's Frenzy Charge)
+# (COV82; the coverage never-on template "#% increased Movement Speed if you've used a Mark Recently", Marked Agility,
+# 4.5) PoB's "Have you used a Mark Recently?" box (conditionCastMarkRecently, ConfigOptions 1539) is never ticked: it is
+# on when the build's own Mark uses (stats["_mark_uses"], the uses a second of its Mark gems, as for MARK_ACTIVATED)
+# come at least once in any 4 s (uses x RECENTLY >= 1: a steady use, as a press). No Mark gem: 0, off.
+MARK_USED_RECENTLY = re.compile(r"\bused a Mark Recently\b", re.I)
+
+
+def _marked_recently(stats: dict) -> bool:
+    """(COV82, MARK_USED_RECENTLY's note) A Mark used in any 4 s, from the build's own Mark uses."""
+    return number(stats.get("_mark_uses")) * RECENTLY >= 1.0
 KURGAL, KURGAL_SECONDS = "Kurgal's Leash", 15.0
 
 
@@ -9019,6 +9029,22 @@ def _blocked_recently(stats: dict) -> bool:
     # (KeywordPopups "Block" / "Evasion", game 26476662; MECHC5's LOW red-flash shares)
     block = boss_hits.block_share(stats)
     return 1 - (1 - block) ** (RECENTLY / every) >= UPTIME
+
+
+BLOCKED_WINDOW = 10.0  # seconds: PoB's Multiplier:BlockedPast10Sec ("each time you've Blocked in the past 10 seconds")
+
+
+def _blocked_past_10s(lines: list[str], stats: dict) -> tuple[float, str]:
+    """(COV82) PoB's "times you've Blocked in the past 10 s" count, from the same source as _blocked_recently (no flat
+    rate): the boss preset's hits (one a boss skill use, bosses.benefit_skill_time) x the build's block share of them
+    (boss_hits.block_share: red-flash hits unblockable, evaded hits never blocked), over 10 s."""
+    every = bosses.benefit_skill_time(stats)
+    block = boss_hits.block_share(stats)
+    if every <= 0 or block <= 0:
+        return 0.0, ""
+    count = BLOCKED_WINDOW / every * block
+    return count, (f"{count:.2f} blocks in 10 s: a boss hit every {every:.2f} s x {block:.0%} blocked "
+                   f"(boss_hits.block_share; COV82)")
 
 
 def _gen(subject: str) -> str:
@@ -14842,6 +14868,10 @@ CONDITIONS: list[Condition] = [
     # (MECH46: "against Pinned enemies" lines at the share the main skill's Pin buildup keeps the boss Pinned; before,
     # nothing set PoB's box, so they counted 0)
     Condition("conditionEnemyPinned", "Pinned", value_fn=_immobilised("Pin", "Pinned"), fields=models.IMMOBILISE_FIELDS),
+    # (COV82) "if you've Pinned an Enemy Recently": the same reader (one reader a condition), at the share the boss is
+    # Pinned: a LOWER bound (Pinned now implies Pinned within 4 s; the 4 s after each Pin ends aren't added)
+    Condition("conditionPinnedEnemyRecently", "Pinned the boss recently (COV82: at least the Pinned share)",
+              value_fn=_immobilised("Pin", "Pinned"), fields=models.IMMOBILISE_FIELDS),
     # (MECHD2: "against Heavy Stunned enemies" lines at the share the main skill's Stun buildup keeps the boss Heavy
     # Stunned, models.heavy_stunned_share; before, nothing set PoB's box, so they counted 0)
     Condition("conditionEnemyHeavyStunned", "Heavy Stunned", value_fn=_heavy_stunned, fields=models.IMMOBILISE_FIELDS),
@@ -14879,6 +14909,11 @@ CONDITIONS: list[Condition] = [
               fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
     Condition("conditionBlockedRecently", "Blocked recently (a block in any 4 s of the boss's hits)", stat=_blocked_recently,
               fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+    # (COV82) "for each time you've Blocked in the past 10 seconds": the same hits x block share, counted over 10 s
+    Condition("multiplierBlockedPast10Sec", "Times you've Blocked in the past 10 s (COV82)", value_fn=_blocked_past_10s,
+              fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
+    Condition("conditionCastMarkRecently", "Used a Mark recently (COV82: the build's own Mark uses, one in any 4 s)",
+              stat=_marked_recently),
     Condition("conditionHaveEnergyShield", "Have Energy Shield", stat=lambda s: number(s.get("EnergyShield")) > 0,
               fields=("EnergyShield",)),
     # Grinning Immolation (Infernalist): "Become Ignited when you deal a Critical Hit": with crits landing you stay Ignited,
@@ -17646,7 +17681,8 @@ class Conditions:
             stats["_minion_waves"] = self._minion_waves(inputs[0])  # (MECHC32: the deaths' waves under revival)
             stats["_minion_death_own_share"] = minion_death_own_share(*inputs)  # (RAMP8: the boss's kills apart)
             stats["_minion_expiries"] = getattr(self.build, "minion_expired", None) or (0.0, "")  # (MECHD27)
-        if any(MARK_ACTIVATED.search(t) for t in texts):  # (MECHC27, K2-2: a Mark's own charge on Activation)
+        if any(MARK_ACTIVATED.search(t) or MARK_USED_RECENTLY.search(t) for t in texts):  # (MECHC27, K2-2: a Mark's own
+            # charge on Activation; COV82: "if you've used a Mark Recently")
             marks = {n for n, types in gem_types.items() if "Mark" in types}
             uses = self._group_uses(self.build.call("groups")["groups"], marks) if marks else {}
             stats["_mark_uses"] = sum(uses.get(n, self._chosen_use(n)) for n in marks)

@@ -109,6 +109,28 @@ def test_movement_speed_is_behaviour_not_flavour():
     assert len(coverage.MOVEMENT_READERS) >= 10
 
 
+def test_blocked_past_10s_counts_the_boss_hits_blocked():
+    """(COV82) multiplierBlockedPast10Sec from the boss's hits x the build's block share (no flat rate)."""
+    from builder.search import bosses, boss_hits, conditions
+
+    stats = {"EffectiveBlockChance": 50, "EvadeChance": 0, "enemySkillTime": 0}
+    every, block = bosses.benefit_skill_time(stats), boss_hits.block_share(stats)
+    count, how = conditions._blocked_past_10s([], stats)
+    assert count == pytest.approx(10.0 / every * block) and (count > 0) == (block > 0)
+    assert conditions._blocked_past_10s([], {"EffectiveBlockChance": 0})[0] == 0.0
+    names = {c.var for c in conditions.CONDITIONS}
+    assert {"multiplierBlockedPast10Sec", "conditionPinnedEnemyRecently"} <= names
+
+
+def test_movement_speed_per_poison_on_you_is_applied():
+    from builder.search import recovery
+
+    stats = {"PoisonStacksMax": 3, "PoisonStackPotential": 1.0, "SelfPoisonDuration": 100}
+    mods, rows = recovery.per_poison_lines(["10% increased Movement Speed for each Poison on you up to a maximum of 50%",
+                                            "Poison you inflict is Reflected to you"], stats)
+    assert mods and "30.0% increased Movement Speed" in rows[0]["value"]
+
+
 def test_rhoa_mount_cancels_the_action_move_penalty_for_mounted_skills():
     """(COV82, R104-26) Rhoa Mount's -100 cancels a Bow / Mark / thrown-Spear skill's penalty; others keep PoB's."""
     from builder.search import models
@@ -121,10 +143,11 @@ def test_rhoa_mount_cancels_the_action_move_penalty_for_mounted_skills():
     assert models.rhoa_penalty(object()) == 0.0  # (a stand-in build)
 
 
-def test_movement_speed_per_poison_on_you_is_applied():
-    from builder.search import recovery
+def test_used_a_mark_recently_from_the_builds_own_mark_uses():
+    """(COV82) conditionCastMarkRecently on when the build's Mark uses come once in any 4 s; none: off."""
+    from builder.search import conditions
 
-    stats = {"PoisonStacksMax": 3, "PoisonStackPotential": 1.0, "SelfPoisonDuration": 100}
-    mods, rows = recovery.per_poison_lines(["10% increased Movement Speed for each Poison on you up to a maximum of 50%",
-                                            "Poison you inflict is Reflected to you"], stats)
-    assert mods and "30.0% increased Movement Speed" in rows[0]["value"]
+    assert conditions._marked_recently({"_mark_uses": 0.3}) and not conditions._marked_recently({"_mark_uses": 0.2})
+    assert not conditions._marked_recently({})
+    assert conditions.MARK_USED_RECENTLY.search("10% increased Movement Speed if you've used a Mark Recently")
+    assert "conditionCastMarkRecently" in {c.var for c in conditions.CONDITIONS}
