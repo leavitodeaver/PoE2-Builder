@@ -15816,8 +15816,10 @@ class Assumptions:
             active = (build.call("chargeGain").get("active") or {}).get(slot) if info else False
             length = number((info or {}).get("duration"))
             if active and length > 0:  # (PoB's CalcPerform 1642: the flask's whole recovery over its duration, always)
-                out["pob_flask_ward"] = (number(info.get("lifeTotal")) * (1 + gain.life_recovery_inc / 100) / length
-                                         * pct / 100)
+                # (POBAFIX1, rank 689: PoB's own figure, so without the flask's own "less Life Recovered" MORE that
+                # bridge.flaskData now folds into lifeTotal and PoB never reads)
+                pob_total = number(info.get("lifeTotal")) / (number(info.get("recoveryMore")) or 1.0)
+                out["pob_flask_ward"] = pob_total * (1 + gain.life_recovery_inc / 100) / length * pct / 100
         if has(models.WARD_SACRIFICE):
             skill = next((u for u in uses if u.kind == "main"), None)
             stats = build.call("stats", fields=["Life", "LifeRegenRecovery", "LifeLeechRate", "LifeOnHitRate"])

@@ -11674,6 +11674,24 @@ function bridge.flaskData(args)
 			for _, key in ipairs(keys) do
 				entry[key] = data[key]
 			end
+			-- (POBAFIX1; POBA4 rank 689, an OVERCOUNT) the flask's own "N% more / less Life Recovered" (game stat
+			-- local_flask_life_to_recover_+%_final; its one carrier Blood of the Warrior, Mods UniqueFlaskMoreLife__1, -90:
+			-- checked Mods / PassiveSkills / SoulCoreStats, game 26650308; PoB's Uniques and ModCache: that line alone; no
+			-- Mana twin stat exists in stat_descriptions; a MORE from any future carrier is read the same way): PoB parses it
+			-- to a local FlaskRecovery MORE that Item.lua's flask block never reads (calcLocal takes the INC only, so the MORE
+			-- stays in item.modList unread), so lifeTotal / manaTotal were 10x the flask's amount for every reader of ours
+			-- (flasks.recovery_per_second / use_amount, the Ward and minion readers). Scaled here, at the source
+			if data.lifeTotal or data.manaTotal then
+				local more = 1
+				for _, mod in ipairs(item.modList or { }) do
+					if mod.name == "FlaskRecovery" and mod.type == "MORE" and mod.flags == 0 and mod.keywordFlags == 0 and not mod[1] then
+						more = more * (100 + mod.value) / 100
+					end
+				end
+				entry.recoveryMore = more
+				entry.lifeTotal = data.lifeTotal and data.lifeTotal * more or nil
+				entry.manaTotal = data.manaTotal and data.manaTotal * more or nil
+			end
 			-- a flask that "cannot be Used but applies its Effect constantly" (Lavianga's Spirits): PoB has no rule for it
 			for _, modLine in ipairs(item.explicitModLines or { }) do
 				if modLine.line and modLine.line:lower():find("cannot be used but applies its effect constantly", 1, true) then
