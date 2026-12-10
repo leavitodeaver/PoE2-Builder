@@ -8933,6 +8933,16 @@ def exposure_default() -> float:
     return EXPOSURE_DEFAULT_10 if rules10.on() else EXPOSURE_DEFAULT_05
 
 
+# (MECHD34; the manager 10 Dec 14:29) The boss takes HALF of any Exposure: "Higher Rarity enemies are less affected by
+# Exposure: ... 50% less Exposure effect on Unique monsters" (KeywordPopups Exposure, game 26650308; the monster mod
+# MonsterUnique14 exposure_effect_on_self_+%_final_from_rarity -50; patch 0.3.0 line 166, unchanged by 1.0.0). PoB applies
+# it already: its Boss / Pinnacle / Uber presets add ExposureEffectOnSelf MORE -50 (ConfigOptions 2020 / 2062 / 2102),
+# which CalcPerform 3487-3492 multiplies into each Exposure, and every build is scored against the Pinnacle preset
+# (bosses.py). So the DPS was right (real PoB POE2T18634: a 20 Exposure lowered the boss by 10); only the note's figure
+# said the full default. Magic / Rare: 15% / 30% less (not our bosses).
+BOSS_EXPOSURE_EFFECT = 0.5
+
+
 EXPOSURE_SOURCE =re.compile(r"(?:(\d+(?:\.\d+)?)% chance to )?(?<!cannot )(?<!not )\b(?:inflict|apply|cause)s? "
                              r"(fire|cold|lightning|elemental|)\s?exposure\b(.*)$", re.I)  # (group 2: "" for plain)
 EXPOSURE_ELEMENTS = ("Fire", "Cold", "Lightning")
@@ -9183,7 +9193,8 @@ def _exposure_uptime(element: str) -> Callable[[list[str], dict], tuple[object, 
         if not how:
             return 0.0, ""
         up = 1 - down
-        basis = (f"{element} Exposure (-{exposure_default():g}% {element} Resistance) up {up:.0%} of the fight "
+        basis = (f"{element} Exposure (-{exposure_default() * BOSS_EXPOSURE_EFFECT:g}% {element} Resistance on the "
+                 f"boss: the default -{exposure_default():g}%, 50% less on a Unique boss) up {up:.0%} of the fight "
                  f"({shared(up)}): " + "; ".join(how[:3]))
         return _box(up, basis)
     return uptime
