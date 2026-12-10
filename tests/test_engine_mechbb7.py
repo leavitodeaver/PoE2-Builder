@@ -52,3 +52,29 @@ def test_a_main_spear_of_solaris_pulse_takes_its_uptime_and_stay(engine):
     stay = bosses.stay_share(boss, 2.0, 4.0)[0]
     assert stay < 1 and mods[0]["value"] == pytest.approx(100 * (0.05 * 4.0 * stay - 1), abs=1e-3)
     assert [n["value"] for n in notes] == ["x0.200", f"x{stay:.3f}"]
+
+
+def test_a_side_volcanos_presses_pay_their_mana_in_the_cost_cap(engine):
+    from builder.request.schema import Choices
+
+    main, side = "Spark", "Volcano"
+    payload = make_payload(BuildRequest(main_skill=main, level=90, require=Choices(skills=[side])))
+    skeleton = enumerate_skeletons(Context(payload), [main, side])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)
+    search.setup(quests=False)
+    search.resolve()
+    search.settle_still()
+    build = search.build
+    for g in build.groups():
+        if any(x.get("name") == side for x in g.get("skills") or []):
+            build.set_group(index=g["index"], enabled=True, fullDPS=True)
+    search.settle_still()
+    search.settle_still()
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    spend, how = search.assumptions.press_mana(next(s for s in found if s.name == main), found)
+    presses = models.number((getattr(build, "linger_presses", None) or {}).get(side))
+    note = next(n for n in search.assumptions.active if "Mana paid a second" in str(n.get("label")))
+    print("PROBE side volcano mana", spend, how, presses, note["value"])
+    # (POE2T14461: 73 Mana x 0.125 presses/s = 9.1 off the 17.6 regenerated; the cap reads x0.162 with it)
+    assert presses > 0 and spend > 0 and spend / presses == pytest.approx(73.0, rel=0.05)
+    assert "presses PoB doesn't charge" in note["basis"]
