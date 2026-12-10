@@ -83,7 +83,11 @@ def test_917_gas_grenade_cloud_radius_on_real_pob(engine, monkeypatch):
     print(row.get("gemLevel"), got10, got05)
     assert got10 is not None and got05 is not None  # (the default boss moves)
     assert "917" in got10[3] and "917" not in got05[3]
-    assert got10[1] >= got05[1]  # a bigger cloud: the boss stays in it at least as long
+    # (TRAIN173 re-pin, FOR MECHBB5: since a8ec016c2 both rule sets read the growth as RADIUS, so 0.5's 2.0 m cloud also
+    # grows to 3.6 m (+20%/s to +80%) as 1.0's 1.8 m does (+30%/s to +100%): the same end size, 1.0 a little smaller first;
+    # POE2T17615: 0.7634 vs 0.7636. Was 'got10 >= got05' under 0.5's area reading, 2.0 m -> 2.68 m.)
+    assert "1.8 m -> 3.6 m" in got10[3] and "2.0 m -> 3.6 m" in got05[3]
+    assert got10[1] == pytest.approx(got05[1], abs=0.02)
 
 
 def test_925_galvanic_rounds_can_shock_under_1_0_on_real_pob(engine, monkeypatch):
