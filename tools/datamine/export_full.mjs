@@ -253,8 +253,11 @@ if (request.phase === 'tables') {
 if (request.phase === 'files') {
   const exts = new Set((request.textExts ?? []).map(x => x.toLowerCase()));
   const dirs = request.dirs ?? [];
-  const entries = idx.entries.filter(e => exts.has(path.extname(e.path).toLowerCase())
-    && (!dirs.length || dirs.some(d => e.path.toLowerCase().startsWith(d.toLowerCase()))));
+  // "paths": exact paths wanted besides (any case; e.g. the .ao files MonsterVarieties.AOFiles names elsewhere)
+  const exact = new Set((request.paths ?? []).map(x => x.toLowerCase()));
+  const entries = idx.entries.filter(e => exact.has(e.path.toLowerCase()) || (exts.has(path.extname(e.path).toLowerCase())
+    && (!dirs.length || dirs.some(d => e.path.toLowerCase().startsWith(d.toLowerCase())))));
+  report.request = { textExts: [...exts], dirs, paths: exact.size };
   report.files = { written: 0, bytes: 0, failed: {} };
   for await (const [e, bytes] of readFiles(idx, entries)) {
     try {
@@ -272,4 +275,5 @@ if (request.phase === 'files') {
   console.log(`files: ${report.files.written} written, ${Object.keys(report.files.failed).length} failed`);
 }
 
-await fs.writeFile(path.join(OUT, `export-report-${request.phase}.json`), JSON.stringify(report, null, 1));
+// "report": the report's name (default the phase), so a second files run (the animation set) keeps the first's report
+await fs.writeFile(path.join(OUT, `export-report-${request.report ?? request.phase}.json`), JSON.stringify(report, null, 1));

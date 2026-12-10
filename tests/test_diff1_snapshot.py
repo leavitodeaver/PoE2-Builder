@@ -12,8 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_full_requests_cover_index_tables_and_text_files(tmp_path):
     reqs = gamefiles.full_requests(tmp_path / "snapshot-1", tmp_path / "schema.min.json", tmp_path / "lib")
-    assert [r["phase"] for r in reqs] == ["list", "tables", "files"]
+    assert [r["phase"] for r in reqs] == ["list", "tables", "files", "files", "files"]
     files = reqs[2]
+    # (R105-12) the animation set: every monster / pet / npc model .amd, every monster / pet / npc .ao + the .ao files
+    # MonsterVarieties names elsewhere, each under its own report
+    amd, ao = reqs[3], reqs[4]
+    assert (amd["report"], amd["textExts"]) == ("anim-amd", [".amd"]) and "art/models/monsters/" in amd["dirs"]
+    assert (ao["report"], ao["textExts"]) == ("anim-ao", [".ao"]) and "metadata/monsters/" in ao["dirs"]
+    assert "paths" in ao
     for ext in (".csd", ".ot", ".it", ".psg"):
         assert ext in files["textExts"]
     assert files["dirs"] == ["data/", "metadata/"]
@@ -53,3 +59,20 @@ def test_the_26744644_snapshot_holds_every_table_its_report_says():
         assert len(rows) == report[name]["rows"] > 0
     # the tables it could not export are only the ones with no schema, and every one of them is empty
     assert all(v["error"] == "no schema" and v["rows"] == 0 for v in report.values() if v.get("error"))
+
+
+def test_monster_ao_files_come_from_monstervarieties(tmp_path):
+    (tmp_path / "tables").mkdir()
+    (tmp_path / "tables" / "MonsterVarieties.json").write_text(json.dumps(
+        [{"AOFiles": ["Metadata/Effects/X.ao", "Metadata/Monsters/Y.ao"]}, {"AOFiles": ["Metadata/Effects/X.ao"]},
+         {"AOFiles": None}]), encoding="utf-8")
+    assert gamefiles.monster_ao_files(tmp_path) == ["Metadata/Effects/X.ao", "Metadata/Monsters/Y.ao"]
+    assert gamefiles.monster_ao_files(tmp_path / "none") == []
+
+
+@pytest.mark.skipif(not (SNAP / "export-report-anim-ao.json").exists(), reason="no animation set in the snapshot")
+def test_the_26744644_snapshot_holds_the_animation_set():
+    for name, least in (("anim-amd", 2500), ("anim-ao", 5300)):
+        r = json.loads((SNAP / f"export-report-{name}.json").read_text(encoding="utf-8"))["files"]
+        assert r["written"] >= least and not r["failed"]
+    assert (SNAP / "files" / "art" / "models" / "monsters" / "breachbossdemonclaw" / "rig.amd").exists()

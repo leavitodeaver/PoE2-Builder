@@ -180,8 +180,10 @@ class Pair:
         candidates += [("text", [c["name"]]) for c in scalar if c["type"] == "string" and c["name"] != "Id"]
         if scalar:
             first = scalar[0]["name"]
-            candidates += [("pair", [first, c["name"]]) for c in scalar[1:]
-                           if c["type"] in ("i32", "u32", "i16", "u16", "enumrow")]
+            ints = [c for c in scalar[1:] if c["type"] in ("i32", "u32", "i16", "u16", "enumrow")]
+            # a Level / *Level / Index column first (AUDIT74 NIT): the natural second half of a per-level key
+            ints.sort(key=lambda c: not re.search(r"Level$|^Index$", c["name"]))
+            candidates += [("pair", [first, c["name"]]) for c in ints]
         chosen = {"kind": "content", "cols": []}
         for kind, kc in candidates:
             if all(self._unique(s, table, kc) for s in sides):
@@ -456,7 +458,125 @@ def csd_text(path: Path) -> str:
     raw = path.read_bytes()
     if raw[:2] == b"\xff\xfe":
         return raw[2:].decode("utf-16-le", errors="replace")
+    if raw[1:2] == b"\x00":  # UTF-16 with no byte-order mark (the client's rig .amd files)
+        return raw.decode("utf-16-le", errors="replace")
     return raw.decode("utf-8", errors="replace")
+
+
+# ---------------------------------------------------------------- animation timing (RESEARCH105 R105-12)
+# A boss skill's GrantedEffects.Animation -> MonsterVarieties.ACTFiles .act (action -> animation) -> the model's rig
+# .amd (each animation's length in ms, once / loop) -> MonsterVarieties.AOFiles .ao (each animation's events: hit
+# frames and the like, in seconds). Events of these types only dress the animation (sound, light, particles ...): a
+# change to them is COUNTED; every other type (StandardEvent = the hit / use frame, Move, StartTargetUpdate, Face, Poise,
+# and any type not named here) is LISTED, so a new kind of event is never hidden.
+COSMETIC_EVENTS = {
+    "SoundEventType", "SoundParamEventType", "ParticleEffectEventType", "TrailsEffectEventType", "EffectPackEventType",
+    "HapticEventType", "LightStateEventType", "ScreenShakeEventType", "DecalEventType", "TimelineParameterEventType",
+    "MeleeTrailEventType", "VolumetricEffectEventType", "WindEventType", "CharacterAudioEventType",
+    "AnimatedObjectEventType", "AttachedAnimatedObjectEventType", "WeaponAnimationEventType",
+}
+ANIM_EXTS = {".amd", ".ao"}
+
+
+def parse_amd(text: str) -> dict:
+    """{animation name: {"mode": "once" | "loop", "ms": length}} from a rig .amd's animation list."""
+    return {m.group(1): {"mode": m.group(2), "ms": int(m.group(3))}
+            for m in re.finditer(r'"([^"]+)"\s*\n\s*(once|loop)\s*\n\s*(\d+)', text)}
+
+
+def parse_ao(text: str) -> dict:
+    """An .ao: {"events": {(component, animation): [{"type", "name", "time", "end_time"}]}, "rig": the .amd path its
+    AnimationController names, "rest": the text outside the event arrays (for a line diff), "errors": [...]}."""
+    events, errors, rest, last = {}, [], [], 0
+    for m in re.finditer(r"(\w+)\s*=\s*'(\[.*?\])'", text, re.S):
+        rest.append(text[last:m.start()])
+        last = m.end()
+        comp = re.findall(r"^\s*([A-Za-z_]\w*)\s*\n\s*\{", text[:m.start()], re.M)
+        component = comp[-1] if comp else "?"
+        body = re.sub(r",(\s*[}\]])", r"\1", m.group(2))  # the client's few trailing commas
+        try:
+            anims = json.loads(body)
+        except ValueError as e:
+            errors.append(f"{component}.{m.group(1)}: {str(e)[:80]}")
+            continue
+        for a in anims if isinstance(anims, list) else []:
+            if not isinstance(a, dict):
+                continue
+            evs = events.setdefault((component, str(a.get("name"))), [])
+            for e in a.get("events") or []:
+                if isinstance(e, dict):
+                    evs.append({"type": e.get("type"), "name": e.get("name"), "time": e.get("time"),
+                                "end_time": e.get("end_time")})
+    rest.append(text[last:])
+    rig = re.search(r'metadata\s*=\s*"([^"]+\.amd)"', text)
+    return {"events": events, "rig": rig.group(1).lower() if rig else None, "rest": "".join(rest), "errors": errors}
+
+
+def _event_keys(evs: list[dict]) -> dict:
+    """(type, name, k) -> event: the k-th event of the same type and name in one animation."""
+    seen, out = Counter(), {}
+    for e in evs:
+        k = (e["type"], e["name"])
+        out[(e["type"], e["name"], seen[k])] = e
+        seen[k] += 1
+    return out
+
+
+def diff_amd(old: str, new: str) -> dict:
+    a, b = parse_amd(old), parse_amd(new)
+    return {"added": {k: b[k] for k in b if k not in a}, "removed": {k: a[k] for k in a if k not in b},
+            "changed": [{"animation": k, "old": a[k], "new": b[k]} for k in b if k in a and a[k] != b[k]]}
+
+
+def diff_ao(old: str, new: str) -> dict:
+    a, b = parse_ao(old), parse_ao(new)
+    out = {"gameplay": [], "cosmetic": Counter(), "animations_added": [], "animations_removed": [],
+           "rig": [a["rig"], b["rig"]] if a["rig"] != b["rig"] else None, "errors": a["errors"] + b["errors"]}
+    for key in sorted(set(a["events"]) | set(b["events"])):
+        if key not in a["events"]:
+            out["animations_added"].append("/".join(key))
+        elif key not in b["events"]:
+            out["animations_removed"].append("/".join(key))
+        ea, eb = _event_keys(a["events"].get(key, [])), _event_keys(b["events"].get(key, []))
+        for k in sorted(set(ea) | set(eb), key=str):
+            x, y = ea.get(k), eb.get(k)
+            if x == y:
+                continue
+            kind = "added" if x is None else "removed" if y is None else "retimed"
+            if k[0] in COSMETIC_EVENTS:
+                out["cosmetic"][kind] += 1
+                continue
+            out["gameplay"].append({"component": key[0], "animation": key[1], "type": k[0], "name": k[1], "n": k[2],
+                                    "kind": kind, "old": [x["time"], x["end_time"]] if x else None,
+                                    "new": [y["time"], y["end_time"]] if y else None})
+    out["cosmetic"] = dict(out["cosmetic"])
+    other = diff_text_file(a["rest"], b["rest"], cap=20)
+    out["other_lines"] = other if other["plus"] or other["minus"] else None
+    return out
+
+
+def anim_users(side: "Side") -> dict[str, list[str]]:
+    """Lower-case .ao / .amd path -> the monsters using it (MonsterVarieties Name, else Id): .ao through AOFiles, .amd
+    through the rig its .ao's AnimationController names."""
+    if "MonsterVarieties" not in side.tables:
+        return {}
+    users = defaultdict(set)
+    for r in side.rows("MonsterVarieties"):
+        who = r.get("Name") or r.get("Id") or "?"
+        for f in r.get("AOFiles") or []:
+            if isinstance(f, str):
+                users[f.lower()].add(who)
+    for ao, names in list(users.items()):
+        p = side.files.get(ao)
+        if p is not None:
+            rig = parse_ao(csd_text(p))["rig"]
+            if rig:
+                users[rig].update(names)
+    return {k: sorted(v) for k, v in users.items()}
+
+
+def has_anim_set(side: "Side") -> bool:
+    return (side.folder / "export-report-anim-ao.json").exists() and (side.folder / "export-report-anim-amd.json").exists()
 
 
 # ---------------------------------------------------------------- passive tree graph
@@ -771,6 +891,37 @@ def run(old_dir: Path, new_dir: Path, code: list[Path] | None = None, notes: lis
             result["files"][k] = {"status": "changed", **diff_text_file(csd_text(old.files[k]), csd_text(new.files[k]))}
     result["seconds"]["files"] = round(time.time() - t2, 1)
 
+    # ---- animation timing: rig .amd lengths, .ao events (only where both sides exported the animation set)
+    t5 = time.time()
+    result["anim"] = {}
+    if has_anim_set(old) and has_anim_set(new):
+        users = anim_users(new)
+        for k, v in anim_users(old).items():
+            users.setdefault(k, v)
+        for k in sorted(old.files.keys() | new.files.keys()):
+            ext = Path(k).suffix.lower()
+            if ext not in ANIM_EXTS:
+                continue
+            entry = None
+            if k not in old.files:
+                entry = {"status": "file added"}
+            elif k not in new.files:
+                entry = {"status": "file removed"}
+            elif old.files[k].read_bytes() != new.files[k].read_bytes():
+                ta, tb = csd_text(old.files[k]), csd_text(new.files[k])
+                d = diff_amd(ta, tb) if ext == ".amd" else diff_ao(ta, tb)
+                if ext == ".amd" and not (d["added"] or d["removed"] or d["changed"]):
+                    d["note"] = "bytes differ, animation lengths the same (bone groups / other lines)"
+                entry = {"status": "changed", **d}
+            if entry is not None:
+                entry["users"] = users.get(k, [])[:8]
+                result["anim"][k] = entry
+    else:
+        result["blind"]["animation timing"] = ("not compared: " + ", ".join(
+            w for w, sd in (("old", old), ("new", new)) if not has_anim_set(sd))
+            + " side has no animation set (gamefiles --full exports it since 10 Dec)")
+    result["seconds"]["anim"] = round(time.time() - t5, 1)
+
     # ---- the file index
     po, pn = old.folder / "index" / "paths.tsv", new.folder / "index" / "paths.tsv"
     if po.exists() and pn.exists():
@@ -884,7 +1035,9 @@ def markdown(result: dict, rows_read: int = 60, rows_unread: int = 8) -> str:
                f"{len(result['files'])}. Run time {result['seconds'].get('total')} s ({result['seconds']}).")
     out.append("")
     out.append("READ = the table's name is a word in our code (builder/, tools/): a name match, not proof of use. "
-               "Within a domain, tables our code reads come first. Full detail: gamediff.json.")
+               "Within a domain, tables our code reads come first. Full detail: gamediff.json. Columns whose element "
+               "type the schema doesn't know ('array') are compared by LENGTH only; the file index (paths.tsv) by path "
+               "and SIZE only (a same-size edit of a file not exported as text is not seen).")
     m = result.get("mentions")
     if m:
         un = m["unmentioned"]
@@ -991,6 +1144,41 @@ def markdown(result: dict, rows_read: int = 60, rows_unread: int = 8) -> str:
             for k in ("moved", "relinked"):
                 for c in p[k][:30]:
                     out.append(f"- {k}: {fmt(c, 200)}")
+    if result.get("anim"):
+        an = result["anim"]
+        timing = {k: d for k, d in an.items() if d["status"] != "changed" or d.get("changed") or d.get("added")
+                  or d.get("removed") or d.get("gameplay") or d.get("animations_added") or d.get("animations_removed")
+                  or d.get("rig")}
+        out += ["", "## monsters / bosses: animation timing (.amd lengths, .ao event times)", "",
+                f"{len(an)} animation files differ; {len(timing)} with a timing change (an animation's length, a "
+                "gameplay event added / removed / retimed, an animation added / removed). Cosmetic events (sound, "
+                "particles, light, ...) are counted only. Users = the MonsterVarieties rows using the file.", ""]
+        order = sorted(timing.items(), key=lambda kv: (not kv[1].get("users"), kv[0]))
+        for k, d in order[:300]:
+            who = f" ({', '.join(d['users'][:4])})" if d.get("users") else ""
+            if d["status"] != "changed":
+                out.append(f"- {k}{who}: {d['status']}")
+                continue
+            parts = []
+            for c in d.get("changed", []):
+                parts.append(f"{c['animation']} {c['old']['ms']} -> {c['new']['ms']} ms"
+                             + (f" ({c['old']['mode']} -> {c['new']['mode']})" if c['old']['mode'] != c['new']['mode'] else ""))
+            if isinstance(d.get("added"), dict) and d["added"]:
+                parts.append("animations added: " + ", ".join(f"{a} {v['ms']} ms" for a, v in list(d["added"].items())[:6]))
+            if isinstance(d.get("removed"), dict) and d["removed"]:
+                parts.append("animations removed: " + ", ".join(list(d["removed"])[:6]))
+            for e in d.get("gameplay", [])[:12]:
+                parts.append(f"{e['animation']} {e['type'].replace('EventType', '')} {e['name']}: {e['kind']} "
+                             f"{e['old'][0] if e['old'] else '-'} -> {e['new'][0] if e['new'] else '-'} s")
+            if d.get("animations_added"):
+                parts.append("event lists added: " + ", ".join(d["animations_added"][:6]))
+            if d.get("animations_removed"):
+                parts.append("event lists removed: " + ", ".join(d["animations_removed"][:6]))
+            if d.get("rig"):
+                parts.append(f"rig {d['rig'][0]} -> {d['rig'][1]}")
+            out.append(f"- {k}{who}: " + fmt("; ".join(parts), 900))
+        if len(order) > 300:
+            out.append(f"- ... {len(order) - 300} more in gamediff.json (anim)")
     if result["files"]:
         out += ["", "## other text files (.ot / .it / ...)", ""]
         for f, d in list(result["files"].items())[:300]:

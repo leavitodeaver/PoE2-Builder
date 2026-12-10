@@ -107,11 +107,31 @@ FULL_TEXT_EXTS = [".csd", ".ot", ".it", ".psg", ".json", ".gt", ".act", ".geal",
 FULL_DIRS = ["data/", "metadata/"]
 
 
+# (DIFF1, RESEARCH105 R105-12, 10 Dec) the monsters' / minions' animation timing: a boss skill's GrantedEffects.Animation
+# -> MonsterVarieties.ACTFiles .act (in FULL_TEXT_EXTS) -> the model's rig .amd (animation lengths, ms) -> the
+# MonsterVarieties.AOFiles .ao (event / hit times). All text. Every .amd of monster, pet and npc models, every .ao under
+# metadata/monsters, pet and npc, plus each .ao MonsterVarieties names elsewhere (Effects, Characters, Terrain).
+ANIM_AMD_DIRS = ["art/models/monsters/", "art/models/pet/", "art/models/npc/"]
+ANIM_AO_DIRS = ["metadata/monsters/", "metadata/pet/", "metadata/npc/"]
+
+
+def monster_ao_files(out: Path) -> list[str]:
+    """Every .ao MonsterVarieties.AOFiles names (from the snapshot's tables: run after the tables phase)."""
+    path = out / "tables" / "MonsterVarieties.json"
+    if not path.exists():
+        return []
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    return sorted({f for r in rows for f in (r.get("AOFiles") or []) if isinstance(f, str)})
+
+
 def full_requests(out: Path, schema: Path, lib: Path) -> list[dict]:
-    """The three export_full.mjs runs of a full snapshot: the file index, every table, the text files."""
+    """The export_full.mjs runs of a full snapshot: the file index, every table, the text files, then the animation
+    set (its .ao part lists MonsterVarieties' .ao paths, so it is built once the tables are out: see export_full)."""
     base = {"game": GAME.as_posix(), "schema": schema.as_posix(), "out": out.as_posix(), "lib": lib.as_posix()}
     return [{**base, "phase": "list"}, {**base, "phase": "tables"},
-            {**base, "phase": "files", "textExts": FULL_TEXT_EXTS, "dirs": FULL_DIRS}]
+            {**base, "phase": "files", "textExts": FULL_TEXT_EXTS, "dirs": FULL_DIRS},
+            {**base, "phase": "files", "report": "anim-amd", "textExts": [".amd"], "dirs": ANIM_AMD_DIRS},
+            {**base, "phase": "files", "report": "anim-ao", "textExts": [".ao"], "dirs": ANIM_AO_DIRS, "paths": None}]
 
 
 def export_full(out: Path) -> dict:
@@ -126,13 +146,16 @@ def export_full(out: Path) -> dict:
     lib = ROOT / "tools" / "datamine" / "node_modules" / "pathofexile-dat" / "dist"
     report = {}
     for body in full_requests(out, schema, lib):
-        request = out / f"export-request-{body['phase']}.json"
+        name = body.get("report", body["phase"])
+        if "paths" in body:
+            body["paths"] = monster_ao_files(out)
+        request = out / f"export-request-{name}.json"
         request.write_text(json.dumps(body), encoding="utf-8")
         subprocess.run([str(node()), "--max-old-space-size=6000", str(FULL_EXPORTER), str(request)],
                        stdin=subprocess.DEVNULL, check=True, cwd=ROOT)
-        path = out / f"export-report-{body['phase']}.json"
+        path = out / f"export-report-{name}.json"
         if path.exists():
-            report[body["phase"]] = json.loads(path.read_text(encoding="utf-8"))
+            report[name] = json.loads(path.read_text(encoding="utf-8"))
     return report
 
 

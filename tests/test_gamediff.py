@@ -211,3 +211,79 @@ def test_strong_names_and_id_words():
     assert not gd.strong_name("Dash") and not gd.strong_name("Life")
     assert gd.split_id("DTTSabreSpiderLeap") == "DTT Sabre Spider Leap"
     assert gd.split_id("Fireball") is None
+
+
+def test_a_content_keyed_row_whose_referenced_table_gains_a_row_in_front(tmp_path):
+    """AUDIT74 A67-107's case: Loose has no key; Stats gains a row at index 0, so every raw Stats number in Loose moves.
+    Rows that still mean the same stat are unchanged; the one whose N changed is one removed + one added."""
+    old, new = pair_folders(tmp_path)
+    t = {d["table"]: d for d in gd.run(old, new, log=lambda *_: None)["tables"]}
+    assert len(t["Loose"]["added"]) == len(t["Loose"]["removed"]) == 1
+    assert t["Loose"]["added"][0]["row"]["Stat"] == "mana" and t["Loose"]["removed"][0]["row"]["Stat"] == "mana"
+
+
+AMD_OLD = 'version 5\n2\n"attack_01"\n\tonce\n\t2533\n\t0\n\t0\n\t0\n"idle_01"\n\tloop\n\t1000\n\t0\n\t0\n\t0\n\nBoneGroups 0\n'
+AMD_NEW = 'version 5\n3\n"attack_01"\n\tonce\n\t2400\n\t0\n\t0\n\t0\n"idle_01"\n\tloop\n\t1000\n\t0\n\t0\n\t0\n"slam_02"\n\tonce\n\t1800\n\t0\n\t0\n\t0\n\nBoneGroups 0\n'
+AO_TMPL = """version 3
+extends "Metadata/Parent"
+
+AnimationController
+{
+\tmetadata = "Art/Models/MONSTERS/Boss/rig.amd"
+\tanimations = '[
+\t\t{
+\t\t\t"name": "attack_01",
+\t\t\t"events": [
+\t\t\t\t{ "type": "StandardEventType", "time": %s, "name": "slam", },
+\t\t\t\t{ "type": "MoveEventType", "time": 0.2, "end_time": 0.9, "name": "dash" }
+\t\t\t]
+\t\t}
+\t]'
+}
+
+SoundEvents
+{
+\tanimations = '[
+\t\t{ "name": "attack_01", "events": [ { "type": "SoundEventType", "time": %s, "name": "whoosh" } ] }
+\t]'
+}
+"""
+
+
+def test_animation_lengths_and_event_times():
+    d = gd.diff_amd(AMD_OLD, AMD_NEW)
+    assert d["changed"] == [{"animation": "attack_01", "old": {"mode": "once", "ms": 2533}, "new": {"mode": "once", "ms": 2400}}]
+    assert d["added"] == {"slam_02": {"mode": "once", "ms": 1800}} and d["removed"] == {}
+    a = gd.parse_ao(AO_TMPL % ("1.44", "0.1"))
+    assert a["rig"] == "art/models/monsters/boss/rig.amd" and a["errors"] == []  # the trailing comma is tolerated
+    assert [e["name"] for e in a["events"][("AnimationController", "attack_01")]] == ["slam", "dash"]
+    d = gd.diff_ao(AO_TMPL % ("1.44", "0.1"), AO_TMPL % ("1.2", "0.3"))
+    # the hit frame is listed; the sound only counted
+    assert [(e["animation"], e["name"], e["kind"], e["old"][0], e["new"][0]) for e in d["gameplay"]] == \
+        [("attack_01", "slam", "retimed", 1.44, 1.2)]
+    assert d["cosmetic"] == {"retimed": 1}
+
+
+def test_animation_files_in_a_full_run_name_their_monsters(tmp_path):
+    def side(name, amd, ao_time):
+        root = folder(tmp_path / name, {"Stats": [{"Id": "a"}]}, files={
+            "art/models/monsters/boss/rig.amd": amd.encode("utf-16-le"),  # UTF-16 with no byte-order mark, as the client
+            "metadata/monsters/boss/boss.ao": AO_TMPL % (ao_time, "0.1")})
+        (root / "tables" / "MonsterVarieties.json").write_text(json.dumps(
+            [{"_index": 0, "Id": "Metadata/Monsters/Boss/Boss", "Name": "The Boss",
+              "AOFiles": ["Metadata/Monsters/Boss/Boss.ao"]}]), encoding="utf-8")
+        for r in ("anim-ao", "anim-amd"):
+            (root / f"export-report-{r}.json").write_text("{}", encoding="utf-8")
+        return root
+    r = gd.run(side("old", AMD_OLD, "1.44"), side("new", AMD_NEW, "1.2"), log=lambda *_: None)
+    amd, ao = r["anim"]["art/models/monsters/boss/rig.amd"], r["anim"]["metadata/monsters/boss/boss.ao"]
+    assert amd["users"] == ["The Boss"] and ao["users"] == ["The Boss"]
+    assert amd["changed"][0]["new"]["ms"] == 2400 and ao["gameplay"][0]["new"][0] == 1.2
+    md = gd.markdown(r)
+    assert "rig.amd (The Boss): attack_01 2533 -> 2400 ms" in md and "slam: retimed 1.44 -> 1.2 s" in md
+
+
+def test_animation_timing_is_a_blind_spot_when_a_side_lacks_the_set(tmp_path):
+    old, new = pair_folders(tmp_path)
+    r = gd.run(old, new, log=lambda *_: None)
+    assert r["anim"] == {} and "not compared" in r["blind"]["animation timing"]
