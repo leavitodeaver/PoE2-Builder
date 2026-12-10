@@ -883,6 +883,9 @@ class Build:
                                          fields=self.objective.fields))
 
     def set_group(self, **kwargs: Any) -> dict:
+        from builder.search import pins  # (UI2, a hook on loan from SEARCH: pinned supports stay in their skill's group)
+
+        kwargs = pins.guard(self, kwargs)
         result = self.call("setGroup", fields=self.objective.fields, **kwargs)
         self._committed(result)
         return result["group"]

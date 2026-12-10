@@ -187,3 +187,9 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert picker["afterClick"] == {"picked": ["Firestorm"], "closed": True, "cleared": True}
     assert picker["afterKeys"] == ["Firestorm", "Gem 001"]
     assert picker["single"] == "Gem 002"
+    # (UI2) the main skill and the required skill as cards, 5 support slots each; the pin goes out per skill
+    cards = page["cards"]
+    assert cards["cards"] == 2 and cards["main"] == 1 and cards["slots"] == 10, cards
+    assert len(cards["filled"]) == 1 and cards["filled"][0].endswith("Chain I×"), cards  # (icon letter, name, ×)
+    assert json.loads(cards["pins"]) == [{"skill": "Arc", "supports": ["Chain I"]}]  # the stale "Ghost" pin is gone
+    assert json.loads(cards["afterRemove"]) == [{"skill": "Arc", "supports": ["Chain I"]}]

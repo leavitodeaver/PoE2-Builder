@@ -411,6 +411,13 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
     required = resolve_choices(request.require, "require")
     forbidden = resolve_choices(request.forbid, "forbid")
+    # (UI2) supports pinned to one skill (request.skill_supports): their names, for the end check below
+    pins: list[tuple[str, list[str]]] = []
+    for i, pin in enumerate(request.skill_supports):
+        skill = resolve("skills", pin.skill, f"skill_supports[{i}].skill")
+        supports = [r for n in pin.supports if (r := resolve("supports", n, f"skill_supports[{i}].supports"))]
+        if skill and supports:
+            pins.append((skill, supports))
 
     # Identity
     classes = data.classes
@@ -540,6 +547,17 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     classes_present = lambda f: {i["type"] for i in f["items"]}
     presence_check("Required skills", required["skills"], gems_present, True)
     presence_check("Required supports", required["supports"], gems_present, True)
+    for skill, supports in pins:  # (UI2) each pinned support in its own skill's group, not just somewhere
+        def pin_check(f: dict, skill: str = skill, supports: list[str] = supports) -> CheckResult:
+            held: set[str] = set()
+            for group in f["skillGroups"]:
+                gems = [g for g in group["gems"] if g["enabled"]] if group["enabled"] else []
+                if any(not g["support"] and g["name"] == skill for g in gems):
+                    held |= {g["name"] for g in gems if g["support"]}
+            found = held & set(supports)
+            return CheckResult(f"Supports pinned to {skill}", "all of: " + listing(supports), listing(found),
+                               found == set(supports))
+        checks.append(pin_check)
     presence_check("Banned skills and supports", sorted(set(forbidden["skills"]) | set(forbidden["supports"])), gems_present, False)
     presence_check("Required passives", required["passives"], passives_present, True)
     presence_check("Banned passives", forbidden["passives"], passives_present, False)

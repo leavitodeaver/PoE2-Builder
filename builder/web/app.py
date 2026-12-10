@@ -54,6 +54,7 @@ class Engine:
     def __init__(self) -> None:
         self._pool = None
         self._lock = threading.Lock()
+        self._fits: dict[str, list[str]] = {}  # (UI2) supports_for's answers
 
     def call(self, method: str, **kwargs):
         from builder.pob.pool import EnginePool
@@ -72,6 +73,23 @@ class Engine:
                 self._pool = EnginePool(1)
             self._pool.broadcast("loadXml", xml=xml)
             return self._pool.broadcast("facts", fields=fields)[0]
+
+    def supports_for(self, skill: str) -> list[str]:
+        """(UI2) The supports PoB says can support `skill` (the bridge's supportCandidates, the search's own test), on an
+        empty build holding that skill alone. Remembered per skill."""
+        from builder.pob.pool import EnginePool
+
+        with self._lock:
+            known = self._fits.get(skill)
+            if known is not None:
+                return known
+            if self._pool is None:
+                self._pool = EnginePool(1)
+            self._pool.broadcast("newBuild")
+            self._pool.broadcast("setGroup", gems=[{"name": skill, "level": 20, "quality": 20}], main=True, fields=[])
+            names = self._pool.broadcast("supportCandidates", group=1)[0]["names"]
+            self._fits[skill] = names
+            return names
 
     def close(self) -> None:
         if self._pool is not None:
@@ -302,6 +320,19 @@ def art_file(group: str, name: str) -> FileResponse:
 
 
 # The game's own words for hover cards (UI1) ------------------------------------------------------
+
+@app.get("/api/supports_for/{skill:path}")
+def supports_for(skill: str) -> dict:
+    """(UI2) The supports that can go in `skill`'s group (PoB's support rules, as the search reads them), for a skill
+    card's support slots. 404 for a name that isn't an active skill."""
+    if skill not in set(data.active_skills):
+        raise HTTPException(404, f"unknown skill {skill!r}")
+    try:
+        names = engine.supports_for(skill)
+    except Exception as error:  # noqa: BLE001 (PoB failed: the page offers every support, and says so)
+        return {"skill": skill, "supports": None, "error": str(error)}
+    return {"skill": skill, "supports": names}
+
 
 @app.get("/api/lore/keywords")
 def lore_keywords() -> dict:

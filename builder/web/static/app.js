@@ -110,7 +110,8 @@ function pickerItems(key) {
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }));
 }
 const isWeaponUnique = (name) => !options.unique_types || options.weapon_types.includes(options.unique_types[name]);
-let BASE_LISTS = {}; // each list before the preview names joined it (buildDatalists)
+let BASE_LISTS = {};
+const ONE = { skills: "skill", passives: "passive", uniques: "unique", item_classes: "item class", augments: "augment", mechanics: "mechanic" }; // each list before the preview names joined it (buildDatalists)
 
 function choiceChip(mode, key, name) {
   const own = mode === "require" && key === "uniques"
@@ -126,9 +127,106 @@ function choiceChip(mode, key, name) {
     } }, "×"));
 }
 
+// (UI2) Skills with support slots (THE USER, 10 Dec: "when you select a skill, add it in with 5 empty slots for
+// supports, and you can click on one of the empty slots to force it to use the support in that skill"). skillPins:
+// {skill: [supports]}, sent as request.skill_supports; the search keeps each in that skill's group (builder/search/pins)
+let skillPins = {};
+const supportFits = {}; // skill -> Promise of the supports PoB says fit it (/api/supports_for), or null (unknown)
+
+function fitsFor(skill) {
+  supportFits[skill] ??= api(`/api/supports_for/${encodeURIComponent(skill)}`).then((r) => r.supports).catch(() => null);
+  return supportFits[skill];
+}
+
+function pinnedSkills() {
+  const main = text("main_skill");
+  const required = choices.require.skills.filter((name) => name !== main);
+  return (main ? [main] : []).concat(required);
+}
+
+function supportSlot(skill, index, card) {
+  const pins = skillPins[skill] || [];
+  const name = pins[index];
+  if (name) {
+    return el("span", { class: "slot filled", title: `Forced into ${skill}'s group` }, tipThing("supports", name),
+      el("button", { type: "button", "aria-label": `Unpin ${name} from ${skill}`, onclick: () => {
+        skillPins[skill] = pins.filter((n) => n !== name);
+        drawSkillCards();
+      } }, "×"));
+  }
+  const slot = el("button", { type: "button", class: "slot empty", "aria-label": `Pin a support into ${skill}`,
+    title: "Click to choose a support this skill must use; empty slots are the optimizer's to fill" }, "+ support");
+  slot.addEventListener("click", async () => {
+    slot.disabled = true;
+    slot.textContent = "loading…";
+    const fits = await fitsFor(skill);
+    const fitSet = fits ? new Set(fits) : null;
+    const note = el("p", { class: "slot-note" }, fits ? `${fits.length} supports can go in ${skill}`
+      : "Couldn't ask Path of Building which supports fit: showing them all (the search says if one can't)");
+    const picker = Picker.attach(null, {
+      items: () => pickerItems("supports").filter((item) => !fitSet || fitSet.has(item.name)),
+      kind: "gem", placeholder: "Search supports…", ariaLabel: `Support to pin into ${skill}`,
+      exclude: () => new Set([...(skillPins[skill] || []), ...choices.forbid.supports]),
+      onPick: (picked) => { skillPins[skill] = [...(skillPins[skill] || []), picked]; },
+      onClose: () => setTimeout(drawSkillCards, 0),
+    });
+    slot.replaceWith(el("div", { class: "slot picking" }, picker.wrap, note));
+    picker.input.focus();
+    picker.open();
+  });
+  return slot;
+}
+
+function skillCard(skill, isMain) {
+  const card = el("div", { class: `skill-pin-card${isMain ? " main" : ""}` });
+  const name = tipThing("skills", skill);
+  if (globalThis.Art && name.querySelector) name.querySelector(".art-icon")?.remove(); // (the big skill icon stands for it)
+  const head = el("div", { class: "skill-pin-head" }, globalThis.Art ? Art.icon("skill", skill, 32) : null,
+    name, isMain ? el("span", { class: "badge" }, "main skill") : null);
+  if (!isMain) {
+    head.append(el("button", { type: "button", class: "remove", "aria-label": `Remove ${skill}`, onclick: () => {
+      choices.require.skills = choices.require.skills.filter((n) => n !== skill);
+      delete skillPins[skill];
+      drawSkillCards();
+    } }, "×"));
+  }
+  const slots = el("div", { class: "slots", role: "group", "aria-label": `${skill}'s support slots` });
+  const count = options.support_slots || 5;
+  for (let i = 0; i < count; i++) slots.append(supportSlot(skill, i, card));
+  card.append(head, slots);
+  fitsFor(skill); // ask ahead: the slot's list opens at once
+  return card;
+}
+
+function drawSkillCards() {
+  const holder = document.getElementById("chips-require-skills");
+  if (!holder) return;
+  const skills = pinnedSkills();
+  for (const name of Object.keys(skillPins)) if (!skills.includes(name)) delete skillPins[name];
+  holder.replaceChildren(...skills.map((name, i) => skillCard(name, i === 0 && name === text("main_skill"))));
+}
+
+function readPins() {
+  return pinnedSkills().filter((skill) => skillPins[skill]?.length).map((skill) => ({ skill, supports: [...skillPins[skill]] }));
+}
+
 function drawChips(mode, key) {
+  if (mode === "require" && key === "skills") { drawSkillCards(); return; }
+  if (mode === "require" && key === "supports") { drawOldSupports(); return; }
   const holder = document.getElementById(`chips-${mode}-${key}`);
   if (holder) holder.replaceChildren(...choices[mode][key].map((name) => choiceChip(mode, key, name)));
+}
+
+// (UI2) No "required supports" field any more (a support is pinned into a skill's slot instead). A saved request that
+// still has some shows them here: the search puts them in the main skill's group, as it always did
+function drawOldSupports() {
+  const holder = document.getElementById("chips-require-supports");
+  if (!holder) return;
+  const old = choices.require.supports;
+  holder.replaceChildren(old.length
+    ? el("div", {}, el("p", { class: "hint" }, "From an older request: the search puts these in the main skill's group. "
+      + "To choose the skill, remove one here and pin it into a skill's slot above."), ...old.map((name) => choiceChip("require", "supports", name)))
+    : el("p", { class: "hint" }, "Pin a support into a skill: click an empty slot on the skill (Skills row above)."));
 }
 
 function renderChoices() {
@@ -137,11 +235,15 @@ function renderChoices() {
   for (const [key, label] of CATEGORIES) {
     const row = el("tr", {}, el("th", { scope: "row" }, label));
     for (const mode of ["require", "forbid"]) {
-      const chips = el("div", { class: "chips", id: `chips-${mode}-${key}` });
+      const chips = el("div", { class: `chips${mode === "require" && key === "skills" ? " skill-pins" : ""}`, id: `chips-${mode}-${key}` });
+      if (mode === "require" && key === "supports") {  // (UI2: no picker; drawOldSupports says where supports go now)
+        row.append(el("td", {}, el("div", { class: "chip-cell" }, chips)));
+        continue;
+      }
       const picker = Picker.attach(null, {
         items: () => pickerItems(key), kind: TIP_KIND[key] || null,
         exclude: () => new Set([...choices.require[key], ...choices.forbid[key]]),
-        placeholder: mode === "require" ? `Add a required ${label.toLowerCase().replace(/s$/, "")}…` : "Add a ban…",
+        placeholder: mode === "require" ? `Add a required ${ONE[key] || key}…` : "Add a ban…",
         ariaLabel: `${mode === "require" ? "Require" : "Ban"} ${label.toLowerCase()}`,
         onPick: (name) => {
           if (!choices[mode][key].includes(name)) choices[mode][key].push(name);
@@ -189,6 +291,7 @@ function readForm() {
     max_buttons: num("max_buttons"),
     require: choices.require,
     forbid: choices.forbid,
+    skill_supports: readPins(),
     weapon_type: text("weapon_type"),
     weapon_unique: text("weapon_unique"),
     owned_uniques: [
@@ -225,6 +328,7 @@ function writeForm(request) {
   set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
+  skillPins = Object.fromEntries((request.skill_supports || []).map((pin) => [pin.skill, [...pin.supports]]));
   for (const mode of ["require", "forbid"]) {
     for (const [key] of CATEGORIES) choices[mode][key] = [...(request[mode]?.[key] ?? [])];
   }
@@ -1250,6 +1354,7 @@ async function start() {
   // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
   Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true, placeholder: "Any",
     ariaLabel: "Main skill (empty: any)" });
+  $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
   Picker.attach($("weapon_unique"), { items: () => pickerItems("uniques").filter((u) => isWeaponUnique(u.name)),
     kind: "unique", single: true, placeholder: "Any", ariaLabel: "Specific unique weapon (empty: any)" });
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");

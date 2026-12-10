@@ -113,6 +113,18 @@ class Floors(Model):
     survive_boss_hits: bool = True
 
 
+PIN_SLOTS = 5  # support sockets on a fully socketed skill gem (= builder/search/context.SUPPORT_SLOTS; not imported here)
+
+
+class SkillSupports(Model):
+    """(UI2; THE USER 10 Dec: "click on one of the empty slots to force it to use the support in that skill") supports
+    pinned to one skill: the search keeps each in that skill's group (never moves it, never drops it); the group's other
+    support sockets stay the search's to fill. `skill` is the main skill or a required skill."""
+
+    skill: str
+    supports: list[str] = []
+
+
 class Budget(Model):
     # (THE USER, 22 Nov ~23:50: "don't put any caps on budget ... if I don't put a number in for the budget, it should
     # make me the best possible build without looking at costs") the whole build's spend, any one item may take all of
@@ -194,6 +206,9 @@ class BuildRequest(Model):
 
     require: Choices = Choices()
     forbid: Choices = Choices()
+    # (UI2, additive: empty = today's behaviour) supports forced into a given skill's group (SkillSupports). The older
+    # require.supports still means "in the main skill's group" (Gems.add_required_supports)
+    skill_supports: list[SkillSupports] = []
 
     weapon_type: str | None = None  # an item class, e.g. "Bow"
     weapon_unique: str | None = None
@@ -235,6 +250,18 @@ class BuildRequest(Model):
                 problems.append(f"{name} is both required and forbidden ({category})")
         if self.main_skill and ("skills", self.main_skill) in set(self.forbid.items()):
             problems.append(f"main skill {self.main_skill} is forbidden")
+        for pin in self.skill_supports:
+            if pin.skill != self.main_skill and pin.skill not in self.require.skills:
+                problems.append(f"supports are pinned to {pin.skill}, which is neither the main skill nor a required skill")
+            if len(pin.supports) > PIN_SLOTS:
+                problems.append(f"{pin.skill} has {len(pin.supports)} pinned supports; a skill gem holds {PIN_SLOTS}")
+            if len(set(pin.supports)) != len(pin.supports):
+                problems.append(f"{pin.skill} names a pinned support twice")
+            for name in pin.supports:
+                if ("supports", name) in set(self.forbid.items()):
+                    problems.append(f"{name} is pinned to {pin.skill} and forbidden")
+        if len({pin.skill for pin in self.skill_supports}) != len(self.skill_supports):
+            problems.append("a skill's pinned supports are listed twice")
         if self.weapon_unique and ("uniques", self.weapon_unique) in set(self.forbid.items()):
             problems.append(f"weapon {self.weapon_unique} is forbidden")
         for name in self.owned_uniques:

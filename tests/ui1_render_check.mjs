@@ -134,7 +134,26 @@ const single = context.Picker.attach(null, { items: () => names.map((name) => ({
 single.input.fire('focus');
 single.wrap.querySelectorAll('.picker-row')[2].fire('click');
 pickerOut.single = single.input.value;
+// (UI2) skill cards: the main skill and each required skill with support_slots slots; a pinned support fills one and
+// goes out as request.skill_supports; a removed skill takes its pins with it
+const cards = vm.runInContext(`(() => {
+  options = { support_slots: 5, lists: { supports: ["Chain I", "Pierce I"], skills: ["Arc", "Spark"] }, unobtainable: {}, preview_lists: {} };
+  document.getElementById("main_skill").value = "Arc";
+  choices.require.skills = ["Spark", "Arc"];
+  skillPins = { Arc: ["Chain I"], Ghost: ["Pierce I"] };
+  drawSkillCards();
+  const holder = document.getElementById("chips-require-skills");
+  const out = { cards: holder.querySelectorAll(".skill-pin-card").length, main: holder.querySelectorAll(".skill-pin-card").filter((x) => x.classList.contains("main")).length,
+    slots: holder.querySelectorAll(".slot").length, filled: holder.querySelectorAll(".slot").filter((x) => x.classList.contains("filled")).map((x) => x.textContent),
+    pins: JSON.stringify(readPins()) };
+  skillPins.Spark = ["Pierce I"];
+  choices.require.skills = ["Arc"];
+  drawSkillCards();
+  out.afterRemove = JSON.stringify(readPins());
+  return out;
+})()`, context);
 console.log(JSON.stringify({
+  cards,
   picker: pickerOut,
   onGlobal: { Art: typeof context.Art, Tips: typeof context.Tips },
   tips, icons, labels: out.querySelectorAll('.label').length, header: out.querySelector('.hero-build')?.textContent ?? null,

@@ -648,9 +648,11 @@ class Gems:
         if not blocked:
             return {}
         offered = set(self.build.call("supportCandidates", group=index)["names"])
+        from builder.search import pins  # (UI2: a support pinned to its skill never moves)
+
         return {g["name"]: group for group in groups if group["index"] != index
                 for g in group["gems"] if g["support"] and g["name"] in blocked and g["name"] in offered
-                and self.ctx.allowed_gem(g["name"])}
+                and self.ctx.allowed_gem(g["name"]) and g["name"] not in pins.pinned_in(self.ctx, group)}
 
     def release(self, group: dict, name: str) -> None:
         """Take support `name` out of `group`, its other gems as they were (the actives at their levels)."""

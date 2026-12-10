@@ -793,6 +793,9 @@ class Search:
                 build.set_group(index=group["index"], set1=False, set2=True)
         missing = self.gems.add_required_supports()
         self.problems += [f"required support {n} can't support {sk.main_skill}" for n in missing]
+        from builder.search import pins  # (UI2: supports pinned to a skill, into that skill's group)
+
+        self.problems += pins.place(self.gems)
         self.problems += self.gear.setup(([source] if kind == "unique" else []) + granted_uniques
                                          + ([sk.requires_unique] if sk.requires_unique else []))
         self.require_ring_passive()
@@ -1146,6 +1149,9 @@ class Search:
                 build.set_group(index=group["index"], set1=False, set2=True)
         missing = self.gems.add_required_supports()
         self.problems += [f"required support {n} can't support {sk.main_skill}" for n in missing]
+        from builder.search import pins  # (UI2: supports pinned to a skill, into that skill's group)
+
+        self.problems += pins.place(self.gems)
 
         # Passives: banned ones out, required ones in, then within the request level's points
         allocated = {n["id"] for n in build.call("allocatedNodes")["nodes"]}

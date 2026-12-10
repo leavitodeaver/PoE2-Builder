@@ -139,6 +139,7 @@ const Picker = (() => {
       input.setAttribute("aria-expanded", "false");
       input.removeAttribute("aria-activedescendant");
       if (openOne === api) openOne = null;
+      opts.onClose?.();
     }
 
     function pick(name) {
