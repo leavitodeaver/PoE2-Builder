@@ -413,7 +413,9 @@ def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
               "play": (f"Keep a Fire area skill beside {main.name} setting off its {det_label}{ASTERISK}")}])
 
 
-SPECTRAL_TAKEN_KINDS = {"hit": {"names": ["DamageTaken", "DamageTakenWhenHit", "ChaosDamageTaken"],
+# (AUDIT68 on 88d29a282: PoB's Impale damage already holds the boss's GENERIC damage taken, so the Chaos path takes only
+# the Chaos-specific one; before, a generic damage-taken debuff counted twice on that part)
+SPECTRAL_TAKEN_KINDS = {"hit": {"names": ["ChaosDamageTaken"],
                                "flags": ["Hit", "Area", "Attack"], "keywords": ["Hit", "Attack"]}}
 
 
@@ -482,7 +484,8 @@ def spectral_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                         f"after Armour; Neurotoxin's 20% increased Chaos taken up {uptime:.0%} of the fight (its build-up "
                         f"from that Chaos against the boss's Ailment Threshold, then 5 s held, 12 s immune). Rows: the "
                         f"best case ({best:.0%} up) x{1 + k_of(best):.2f}; no mitigation x{1 + k_of(uptime, 1.0, 1.0):.2f}; "
-                        f"Neurotoxin 0 (if a boss isn't Immobilised by it, UNVERIFIED) x{1 + k_of(0.0):.2f}{ASTERISK}")}])
+                        f"Neurotoxin 0 x{1 + k_of(0.0):.2f} (RESEARCH103 R103-7, MEDIUM: a boss IS Immobilised by it, its popup has "
+                        f"no boss exception; RE-CHECK at 1.0){ASTERISK}")}])
 
 
 def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
