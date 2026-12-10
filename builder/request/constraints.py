@@ -434,6 +434,14 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         allowed_ascendancies = list(classes[request.class_name])
     else:
         allowed_ascendancies = list(data.ascendancies)
+    # (UI3) banned ascendancies: out of what the request allows; none left is an error
+    for ascendancy in request.banned_ascendancies:
+        if ascendancy not in data.ascendancies:
+            issues.append(Issue("error", "banned_ascendancies", f"Unknown ascendancy '{ascendancy}'."))
+    if request.banned_ascendancies:
+        allowed_ascendancies = [a for a in allowed_ascendancies if a not in request.banned_ascendancies]
+        if not allowed_ascendancies:
+            issues.append(Issue("error", "banned_ascendancies", "Every ascendancy the request allows is banned: allow one."))
 
     # The classes the request allows, and which passives that rules out
     if request.class_name in classes:
@@ -519,7 +527,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
     if request.class_name:
         checks.append(lambda f: CheckResult("Class", request.class_name, f["className"], f["className"] == request.class_name))
-    if request.ascendancies or request.class_name:
+    if request.ascendancies or request.class_name or request.banned_ascendancies:
         checks.append(lambda f: CheckResult("Ascendancy", " or ".join(allowed_ascendancies), f["ascendClassName"],
                                             f["ascendClassName"] in allowed_ascendancies))
     if main:

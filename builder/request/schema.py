@@ -201,6 +201,9 @@ class BuildRequest(Model):
 
     class_name: str | None = None
     ascendancies: list[str] = []  # empty: any (within class_name, if set)
+    # (UI3, additive; THE USER 10 Dec: a Require / Ban toggle "on everything you select ... ascendancies") ascendancies
+    # the build may NOT use: taken out of what `ascendancies` / class_name allow
+    banned_ascendancies: list[str] = []
     main_skill: str | None = None  # the skill whose DPS is maximized
     max_buttons: int | None = Field(None, ge=1, le=12)  # player-pressed skills only
 
@@ -216,6 +219,12 @@ class BuildRequest(Model):
     # weapon unique) the user has; owned_items: exact items pasted in, locked in their slot and built around
     owned_uniques: list[str] = []
     owned_items: list[OwnedItem] = []
+    # (UI3, additive; THE USER 10 Dec: "if I have an expensive augment or lineage support or something, there's no way to
+    # tell it not to price those") gems (lineage supports; any priced gem) and augments (runes, Soul Cores, Idols) the
+    # user owns: priced at 0 (Context.gem_price / augment_prices). ASSUMED: one owned name covers every copy the build
+    # uses (a rune in several sockets: all free); the request has no count
+    owned_gems: list[str] = []
+    owned_augments: list[str] = []
     offhand: Offhand = Offhand.ANY
     weapon_swap: WeaponSwap = WeaponSwap.MAY
 
@@ -267,6 +276,16 @@ class BuildRequest(Model):
         for name in self.owned_uniques:
             if name not in self.require.uniques and name != self.weapon_unique:
                 problems.append(f"{name} is marked owned but isn't a required unique or the weapon unique")
+        pinned = {name for pin in self.skill_supports for name in pin.supports}
+        for name in self.owned_gems:
+            if name not in self.require.supports and name not in self.require.skills and name not in pinned                     and name != self.main_skill:
+                problems.append(f"{name} is marked owned but isn't a required skill or support")
+        for name in self.owned_augments:
+            if name not in self.require.augments:
+                problems.append(f"{name} is marked owned but isn't a required augment")
+        for name in self.banned_ascendancies:
+            if name in self.ascendancies:
+                problems.append(f"{name} is both required and banned (ascendancies)")
         for item in self.owned_items:
             if item.slot is not None and item.slot not in OWNED_SLOTS:
                 problems.append(f"an owned item's slot {item.slot!r} isn't one of: {', '.join(OWNED_SLOTS)}")

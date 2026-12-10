@@ -217,3 +217,18 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert fix["multiLetGo"]
     assert fix["multi"]["picked"] == ["Gem 003", "Gem 010", "Gem 011"] and fix["multi"]["left"] == ""
     assert "zzz" in fix["multi"]["flag"]
+    # (UI3; THE USER 10 Dec) a Require / Ban switch on every entry; 'owned' under it on what the search prices (uniques,
+    # augments, priced gems such as lineage supports), not on an item class; owned goes out per kind and only while
+    # required; a required skill and a pinned support switch to Ban (the pin leaves its slot), the main skill has no
+    # switch; the chosen class card clicked again unselects the class
+    ui3 = page["ui3"]
+    assert ui3["ringHasToggle"] and ui3["ringOwnBox"] and not ui3["shieldOwnBox"], ui3
+    assert ui3["pinOwnBoxes"] == [True, False], ui3  # Rakiata's Flow is priced, Chain I isn't
+    assert ui3["owned1"] == {"uniques": ["Ring Of Tests"], "gems": ["Rakiata's Flow"], "augments": ["Iron Rune"]}, ui3
+    assert ui3["shieldBanned"] == {"require": [], "forbid": ["Shield"], "chip": True}, ui3
+    assert ui3["shieldBack"] == ["Shield"]
+    assert ui3["sparkBanned"] == {"require": [], "forbid": ["Spark"]} and not ui3["mainCardToggle"], ui3
+    assert json.loads(ui3["chainBanned"]["pins"]) == [{"skill": "Arc", "supports": ["Rakiata's Flow"]}], ui3
+    assert ui3["chainBanned"]["forbid"] == ["Chain I"], ui3
+    assert ui3["owned2"] == [], ui3
+    assert ui3["classPicked"] == "Sorceress" and ui3["classAgain"] == "", ui3

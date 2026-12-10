@@ -9,8 +9,7 @@ const FLOORS = ["life", "energy_shield", "mana", "ward", "block", "evade", "spar
 let options = null;
 let currentId = null;
 let choices = emptyChoices();
-// The user's own items (the user, 22 Nov): required uniques they own, and exact items pasted in
-let ownedUniques = new Set();
+// The user's own items (the user, 22 Nov): exact items pasted in (owned uniques, gems and augments: `owned`, below)
 let ownedItems = [];  // [{text, slot, read}]
 let ownedPending = null;
 const OWNED_SLOTS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Belt", "Ring 1", "Ring 2", "Ring 3"];
@@ -91,8 +90,10 @@ function renderClassCards() {
   const holder = $("class-cards");
   const chosen = $("class_name").value;
   const card = (value, label) => el("button", { type: "button", class: `class-card${value === chosen ? " chosen" : ""}`,
-    "aria-pressed": value === chosen ? "true" : "false", onclick: () => {
-      $("class_name").value = value;
+    "aria-pressed": value === chosen ? "true" : "false",
+    title: value && value === chosen ? `${label}: click again for any class` : label, onclick: () => {
+      // (UI3; THE USER 10 Dec: "click the class again to unselect it and display all ascendancies")
+      $("class_name").value = value === chosen ? "" : value;
       $("class_name").dispatchEvent(new Event("change", { bubbles: true })); // (bubbles: the form's footer line follows)
     } }, value && globalThis.Art ? Art.portrait(value, null, 72) : el("span", { class: "art-portrait art-none any", style: "--size: 72px" }, "?"),
     el("span", { class: "class-card-name" }, label));
@@ -121,24 +122,81 @@ function renderAscendancies(selected = []) {
 function pickerItems(key) {
   const gone = options.unobtainable?.[key] || {};
   const preview = new Set((options.preview_lists || {})[key] || []);
-  return options.lists[key].filter((name) => !gone[name])
+  // (UI3) passives: only those the chosen class and ascendancies can take (live.js passiveFilter: ascendancy nodes of
+  // the allowed ascendancies, class versions of that class)
+  const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : null;
+  return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }));
 }
 const isWeaponUnique = (name) => !options.unique_types || options.weapon_types.includes(options.unique_types[name]);
 let BASE_LISTS = {};
-const ONE = { skills: "skill", passives: "passive", uniques: "unique", item_classes: "item class", augments: "augment", mechanics: "mechanic" }; // each list before the preview names joined it (buildDatalists)
+const ONE = { skills: "skill", supports: "support", passives: "passive", uniques: "unique", item_classes: "item class", augments: "augment", mechanics: "mechanic" }; // each list before the preview names joined it (buildDatalists)
+
+// (UI3; THE USER 10 Dec: "you don't need a separate dropdown for bans; just add a little toggle button on everything you
+// select to switch it from required to banned ... skills, supports, ascendancies, gear, whatever", and "a little 'owned'
+// checkbox under the require/ban toggle") Each picked entry carries a Require / Ban switch; an entry the search prices
+// (every unique and augment, and the priced gems: lineage supports, options.priced_gems) carries an 'owned' box under
+// it while required: owned = the search doesn't price it (request.owned_uniques / owned_gems / owned_augments).
+const OWNED_KIND = { uniques: "uniques", augments: "augments", supports: "gems", skills: "gems" };
+let owned = { uniques: new Set(), gems: new Set(), augments: new Set() };
+let bannedAscendancies = new Set(); // (UI3) request.banned_ascendancies: the pills switched to Ban
+
+function isPriced(key, name) {
+  if (key === "uniques" || key === "augments") return true;
+  if (key === "supports" || key === "skills") return (options.priced_gems || []).includes(name);
+  return false;
+}
+
+function ownBox(key, name) {
+  if (!isPriced(key, name)) return null;
+  const set = owned[OWNED_KIND[key]];
+  return el("label", { class: "own", title: "You already have it: the search doesn't price it (not counted in the budget)" },
+    el("input", { type: "checkbox", checked: set.has(name), "aria-label": `I own ${name}`,
+      onchange: (event) => { if (event.target.checked) set.add(name); else set.delete(name); formChanged(); } }),
+    "owned");
+}
+
+/** The little Require / Ban switch; onFlip moves the entry to the other side. */
+function modeToggle(mode, name, onFlip) {
+  const req = mode === "require";
+  return el("button", { type: "button", class: `rb-toggle ${mode}`, "aria-pressed": req ? "false" : "true",
+    title: req ? `Required: click to ban ${name} instead` : `Banned: click to require ${name} instead`,
+    "aria-label": `${name}: ${req ? "required" : "banned"} (switch to ${req ? "banned" : "required"})`,
+    onclick: (event) => { event.preventDefault(); event.stopPropagation(); onFlip(); } },
+  el("span", { class: "rb-req" }, "Require"), el("span", { class: "rb-ban" }, "Ban"));
+}
+
+/** The switch, with the 'owned' box under it while required. */
+function chipControls(mode, key, name, onFlip) {
+  return el("span", { class: "chip-ctl" }, onFlip ? modeToggle(mode, name, onFlip) : null,
+    mode === "require" ? ownBox(key, name) : null);
+}
+
+/** Move an entry from Require to Ban or back (never on both sides); a skill banned takes its pinned supports with it. */
+function flipChoice(key, name, from) {
+  const to = from === "require" ? "forbid" : "require";
+  choices[from][key] = choices[from][key].filter((n) => n !== name);
+  if (!choices[to][key].includes(name)) choices[to][key].push(name);
+  if (key === "skills" && to === "forbid") delete skillPins[name];
+  drawChips("require", key);
+  drawChips("forbid", key);
+  if (key === "supports") drawSkillCards();
+  formChanged();
+}
+
+/** The form changed outside an input's own events (a chip, a toggle): tell the listeners (live edits, the check). */
+function formChanged() {
+  $("request-form").dispatchEvent(new Event("change", { bubbles: true }));
+}
 
 function choiceChip(mode, key, name) {
-  const own = mode === "require" && key === "uniques"
-    ? el("label", { class: "own", title: "You already have it: not counted in the budget" },
-      el("input", { type: "checkbox", checked: ownedUniques.has(name), "aria-label": `I own ${name}`,
-        onchange: (event) => { if (event.target.checked) ownedUniques.add(name); else ownedUniques.delete(name); } }),
-      "I own it")
-    : null;
-  return el("span", { class: `chip ${mode}` }, tipThing(key, name), own,
-    el("button", { type: "button", "aria-label": `Remove ${name}`, onclick: () => {
+  return el("span", { class: `chip ${mode}` }, chipControls(mode, key, name, () => flipChoice(key, name, mode)),
+    tipThing(key, name),
+    el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${name}`, onclick: () => {
       choices[mode][key] = choices[mode][key].filter((n) => n !== name);
       drawChips(mode, key);
+      if (key === "supports") drawSkillCards();
+      formChanged();
     } }, "×"));
 }
 
@@ -160,59 +218,97 @@ function pinnedSkills() {
   return (main ? [main] : []).concat(required);
 }
 
-function supportSlot(skill, index, card) {
+/** (UI2, UI3) A picker of the supports that fit `skill` (THE USER: "only offer legal supports as a prerequisite or a
+ * ban"), put in place of `slot`; onPick gets the name. */
+async function openSupportPicker(skill, slot, { ban, onPick }) {
+  slot.disabled = true;
+  slot.textContent = "loading…";
+  const fits = await fitsFor(skill);
+  const fitSet = fits ? new Set(fits) : null;
+  const items = () => pickerItems("supports").filter((item) => !fitSet || fitSet.has(item.name));
+  const note = el("p", { class: "slot-note" }, fits
+    ? `${items().length} supports can go in ${skill} (Path of Building's support rules)${ban ? "; a ban holds for the whole build" : ""}`
+    : "Couldn't ask Path of Building which supports fit: showing them all (the search says if one can't)");
+  const picker = Picker.attach(null, {
+    items, kind: "gem", placeholder: ban ? "Search supports to ban…" : "Search supports…",
+    ariaLabel: ban ? `Support to ban (${skill}'s list)` : `Support to pin into ${skill}`,
+    exclude: () => new Set([...(skillPins[skill] || []), ...choices.forbid.supports]),
+    onPick,
+    // (the slot goes back to its card when the list closes; one that just said "isn't in the list" stays to show it)
+    onClose: () => setTimeout(() => { if (!picker.flagged()) drawSkillCards(); }, 0),
+  });
+  slot.replaceWith(el("div", { class: "slot picking" }, picker.wrap, note));
+  picker.input.focus();
+  picker.open();
+}
+
+/** (UI3) A pinned support switched to Ban: out of the skill's slot, onto the build's banned supports. */
+function banPinned(skill, name) {
+  skillPins[skill] = (skillPins[skill] || []).filter((n) => n !== name);
+  owned.gems.delete(name);
+  if (!choices.forbid.supports.includes(name)) choices.forbid.supports.push(name);
+  drawSkillCards();
+  drawChips("forbid", "supports");
+  formChanged();
+}
+
+function supportSlot(skill, index) {
   const pins = skillPins[skill] || [];
   const name = pins[index];
   if (name) {
-    return el("span", { class: "slot filled", title: `Forced into ${skill}'s group` }, tipThing("supports", name),
-      el("button", { type: "button", "aria-label": `Unpin ${name} from ${skill}`, onclick: () => {
+    return el("span", { class: "slot filled", title: `Forced into ${skill}'s group` },
+      chipControls("require", "supports", name, () => banPinned(skill, name)), tipThing("supports", name),
+      el("button", { type: "button", class: "chip-x", "aria-label": `Unpin ${name} from ${skill}`, onclick: () => {
         skillPins[skill] = pins.filter((n) => n !== name);
         drawSkillCards();
+        formChanged();
       } }, "×"));
   }
   const slot = el("button", { type: "button", class: "slot empty", "aria-label": `Pin a support into ${skill}`,
     title: "Click to choose a support this skill must use; empty slots are the optimizer's to fill" }, "+ support");
-  slot.addEventListener("click", async () => {
-    slot.disabled = true;
-    slot.textContent = "loading…";
-    const fits = await fitsFor(skill);
-    const fitSet = fits ? new Set(fits) : null;
-    const offered = pickerItems("supports").filter((item) => !fitSet || fitSet.has(item.name)).length;
-    const note = el("p", { class: "slot-note" }, fits ? `${offered} supports can go in ${skill} (Path of Building's support rules)`
-      : "Couldn't ask Path of Building which supports fit: showing them all (the search says if one can't)");
-    const picker = Picker.attach(null, {
-      items: () => pickerItems("supports").filter((item) => !fitSet || fitSet.has(item.name)),
-      kind: "gem", placeholder: "Search supports…", ariaLabel: `Support to pin into ${skill}`,
-      exclude: () => new Set([...(skillPins[skill] || []), ...choices.forbid.supports]),
-      onPick: (picked) => { skillPins[skill] = [...(skillPins[skill] || []), picked]; },
-      // (the slot goes back to its card when the list closes; one that just said "isn't in the list" stays to show it)
-      onClose: () => setTimeout(() => { if (!picker.flagged()) drawSkillCards(); }, 0),
-    });
-    slot.replaceWith(el("div", { class: "slot picking" }, picker.wrap, note));
-    picker.input.focus();
-    picker.open();
-  });
+  slot.addEventListener("click", () => openSupportPicker(skill, slot, {
+    onPick: (picked) => { skillPins[skill] = [...(skillPins[skill] || []), picked]; formChanged(); } }));
   return slot;
+}
+
+/** (UI3) The supports banned for the whole build that fit this skill, shown on its card, with a picker to ban more. */
+function cardBans(skill) {
+  const line = el("div", { class: "card-bans" });
+  const button = el("button", { type: "button", class: "slot empty ban", "aria-label": `Ban a support (${skill}'s list)`,
+    title: "Ban a support that fits this skill (the ban holds for the whole build)" }, "⊘ ban a support");
+  button.addEventListener("click", () => openSupportPicker(skill, button, { ban: true, onPick: (picked) => {
+    if (!choices.forbid.supports.includes(picked)) choices.forbid.supports.push(picked);
+    drawChips("forbid", "supports");
+    formChanged();
+  } }));
+  line.append(button);
+  fitsFor(skill).then((fits) => {
+    const banned = choices.forbid.supports.filter((name) => !fits || fits.includes(name));
+    if (banned.length) line.prepend(el("span", { class: "hint" }, "Banned:"), ...banned.map((name) => choiceChip("forbid", "supports", name)));
+  });
+  return line;
 }
 
 function skillCard(skill, isMain) {
   const card = el("div", { class: `skill-pin-card${isMain ? " main" : ""}` });
   const name = tipThing("skills", skill);
   if (globalThis.Art && name.querySelector) name.querySelector(".art-icon")?.remove(); // (the big skill icon stands for it)
-  const head = el("div", { class: "skill-pin-head" }, globalThis.Art ? Art.icon("skill", skill, 32) : null,
-    name, isMain ? el("span", { class: "badge" }, "main skill") : null);
+  // (UI3) a required skill's card switches to Ban like any entry; the main skill is the build's skill, so it has none
+  const head = el("div", { class: "skill-pin-head" },
+    chipControls("require", "skills", skill, isMain ? null : () => flipChoice("skills", skill, "require")),
+    globalThis.Art ? Art.icon("skill", skill, 32) : null, name, isMain ? el("span", { class: "badge" }, "main skill") : null);
   if (!isMain) {
     head.append(el("button", { type: "button", class: "remove", "aria-label": `Remove ${skill}`, onclick: () => {
       choices.require.skills = choices.require.skills.filter((n) => n !== skill);
       delete skillPins[skill];
       drawSkillCards();
+      formChanged();
     } }, "×"));
   }
   const slots = el("div", { class: "slots", role: "group", "aria-label": `${skill}'s support slots` });
   const count = options.support_slots || 5;
-  for (let i = 0; i < count; i++) slots.append(supportSlot(skill, i, card));
-  card.append(head, slots);
-  fitsFor(skill); // ask ahead: the slot's list opens at once
+  for (let i = 0; i < count; i++) slots.append(supportSlot(skill, i));
+  card.append(head, slots, cardBans(skill));
   return card;
 }
 
@@ -242,35 +338,37 @@ function drawOldSupports() {
   if (!holder) return;
   const old = choices.require.supports;
   holder.replaceChildren(old.length
-    ? el("div", {}, el("p", { class: "hint" }, "From an older request: the search puts these in the main skill's group. "
+    ? el("div", {}, el("p", { class: "hint" }, "Required in the main skill's group (from an older request, or switched from Ban). "
       + "To choose the skill, remove one here and pin it into a skill's slot above."), ...old.map((name) => choiceChip("require", "supports", name)))
-    : el("p", { class: "hint" }, "Pin a support into a skill: click an empty slot on the skill (Skills row above)."));
+    : el("p", { class: "hint" }, "To require a support, pin it into a skill: click an empty slot on the skill (Skills row above). Supports added here are banned."));
 }
+
+// (UI3) One picker per row: what it adds starts as required (supports: banned, since a required support goes in a
+// skill's slot); the entry's switch flips it
+const ADD_AS = { supports: "forbid" };
 
 function renderChoices() {
   const body = $("choices");
   body.replaceChildren();
   for (const [key, label] of CATEGORIES) {
-    const row = el("tr", {}, el("th", { scope: "row" }, label));
-    for (const mode of ["require", "forbid"]) {
-      const chips = el("div", { class: `chips${mode === "require" && key === "skills" ? " skill-pins" : ""}`, id: `chips-${mode}-${key}` });
-      if (mode === "require" && key === "supports") {  // (UI2: no picker; drawOldSupports says where supports go now)
-        row.append(el("td", {}, el("div", { class: "chip-cell" }, chips)));
-        continue;
-      }
-      const picker = Picker.attach(null, {
-        items: () => pickerItems(key), kind: TIP_KIND[key] || null,
-        exclude: () => new Set([...choices.require[key], ...choices.forbid[key]]),
-        placeholder: mode === "require" ? `Add a required ${ONE[key] || key}…` : "Add a ban…",
-        ariaLabel: `${mode === "require" ? "Require" : "Ban"} ${label.toLowerCase()}`,
-        onPick: (name) => {
-          if (!choices[mode][key].includes(name)) choices[mode][key].push(name);
-          drawChips(mode, key);
-        },
-      });
-      row.append(el("td", {}, el("div", { class: "chip-cell" }, chips, picker.wrap)));
-    }
-    body.append(row);
+    const mode = ADD_AS[key] || "require";
+    const cell = el("div", { class: "chip-cell" },
+      el("div", { class: `chips${key === "skills" ? " skill-pins" : ""}`, id: `chips-require-${key}` }),
+      el("div", { class: "chips", id: `chips-forbid-${key}` }));
+    const picker = Picker.attach(null, {
+      items: () => pickerItems(key), kind: TIP_KIND[key] || null,
+      exclude: () => new Set([...choices.require[key], ...choices.forbid[key]]),
+      placeholder: mode === "require" ? `Add ${["item class", "augment"].includes(ONE[key]) ? "an" : "a"} ${ONE[key] || key} (required; its switch bans it)…` : "Add a support to ban…",
+      ariaLabel: `Add ${label.toLowerCase()}`,
+      onPick: (name) => {
+        if (!choices[mode][key].includes(name)) choices[mode][key].push(name);
+        drawChips(mode, key);
+        if (key === "supports") drawSkillCards();
+        formChanged();
+      },
+    });
+    cell.append(picker.wrap);
+    body.append(el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, cell)));
     drawChips("require", key);
     drawChips("forbid", key);
   }
@@ -305,6 +403,7 @@ function readForm() {
     extra_weapon_set_points: num("extra_weapon_set_points") ?? 0,
     class_name: text("class_name"),
     ascendancies: [...$("ascendancies").querySelectorAll("input:checked")].map((box) => box.value),
+    banned_ascendancies: [...bannedAscendancies],
     main_skill: text("main_skill"),
     max_buttons: num("max_buttons"),
     require: choices.require,
@@ -313,10 +412,14 @@ function readForm() {
     weapon_type: text("weapon_type"),
     weapon_unique: text("weapon_unique"),
     owned_uniques: [
-      ...choices.require.uniques.filter((name) => ownedUniques.has(name)),
+      ...choices.require.uniques.filter((name) => owned.uniques.has(name)),
       ...(text("weapon_unique") && $("weapon_unique_owned").checked && !choices.require.uniques.includes(text("weapon_unique"))
         ? [text("weapon_unique")] : []),
     ],
+    // (UI3) owned gems: a required skill, the main skill, a pinned or required support; owned augments: required ones
+    owned_gems: [...owned.gems].filter((name) => name === text("main_skill") || choices.require.skills.includes(name)
+      || choices.require.supports.includes(name) || Object.values(skillPins).some((pins) => pins.includes(name))),
+    owned_augments: choices.require.augments.filter((name) => owned.augments.has(name)),
     owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot })),
     offhand: $("offhand").value,
     weapon_swap: $("weapon_swap").value,
@@ -342,11 +445,14 @@ function writeForm(request) {
   set("extra_passive_points", request.extra_passive_points ?? 1);
   set("extra_weapon_set_points", request.extra_weapon_set_points || "");
   set("class_name", request.class_name);
+  bannedAscendancies = new Set(request.banned_ascendancies || []);
   renderClassCards();
   renderAscendancies(request.ascendancies);
   set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
+  owned = { uniques: new Set(request.owned_uniques ?? []), gems: new Set(request.owned_gems ?? []),
+    augments: new Set(request.owned_augments ?? []) };
   skillPins = Object.fromEntries((request.skill_supports || []).map((pin) => [pin.skill, [...pin.supports]]));
   for (const mode of ["require", "forbid"]) {
     for (const [key] of CATEGORIES) choices[mode][key] = [...(request[mode]?.[key] ?? [])];
@@ -354,8 +460,9 @@ function writeForm(request) {
   renderChoices();
   set("weapon_type", request.weapon_type);
   set("weapon_unique", request.weapon_unique);
-  ownedUniques = new Set(request.owned_uniques ?? []);
-  $("weapon_unique_owned").checked = Boolean(request.weapon_unique && ownedUniques.has(request.weapon_unique));
+  owned = { uniques: new Set(request.owned_uniques ?? []), gems: new Set(request.owned_gems ?? []),
+    augments: new Set(request.owned_augments ?? []) };
+  $("weapon_unique_owned").checked = Boolean(request.weapon_unique && owned.uniques.has(request.weapon_unique));
   renderChoices();
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();

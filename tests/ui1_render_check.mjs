@@ -53,7 +53,7 @@ class El extends Node_ {
   addEventListener(type, fn) { (this.on ??= {})[type] = [...(this.on[type] || []), fn]; }
   dispatchEvent(ev) { for (const fn of this.on?.[ev.type] || []) { if (ev.stopped) break; fn(ev); } return true; }
   // (UI2) fire an event at this element and its ancestors, as a browser bubbles it
-  fire(type, extra = {}) { const ev = { type, target: this, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra }; for (let n = this; n instanceof El && !ev.stopped; n = n.parentNode) n.dispatchEvent(ev); return ev; }
+  fire(type, extra = {}) { const ev = { type, target: this, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra }; for (let n = this; n instanceof El && !ev.stopped; n = n.parentNode) n.dispatchEvent(ev); return ev; }
   blur() { this.blurred = (this.blurred || 0) + 1; }
   scrollIntoView() {} focus() {} getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0 }; }
   closest(sel) { let n = this; while (n instanceof El) { if (matches(n, sel)) return n; n = n.parentNode; } return null; }
@@ -195,7 +195,7 @@ const cards = vm.runInContext(`(() => {
   drawSkillCards();
   const holder = document.getElementById("chips-require-skills");
   const out = { cards: holder.querySelectorAll(".skill-pin-card").length, main: holder.querySelectorAll(".skill-pin-card").filter((x) => x.classList.contains("main")).length,
-    slots: holder.querySelectorAll(".slot").length, filled: holder.querySelectorAll(".slot").filter((x) => x.classList.contains("filled")).map((x) => x.textContent),
+    slots: holder.querySelectorAll(".slots").flatMap((x) => x.querySelectorAll(".slot")).length, filled: holder.querySelectorAll(".slot").filter((x) => x.classList.contains("filled")).map((x) => x.textContent),
     pins: JSON.stringify(readPins()) };
   skillPins.Spark = ["Pierce I"];
   choices.require.skills = ["Arc"];
@@ -203,7 +203,67 @@ const cards = vm.runInContext(`(() => {
   out.afterRemove = JSON.stringify(readPins());
   return out;
 })()`, context);
+// (UI3) the Require / Ban switch on every entry, the 'owned' box under it on what the search prices, the class card
+// clicked again unselects the class
+const ui3 = vm.runInContext(`(() => {
+  options = { support_slots: 5, lists: { supports: ["Chain I", "Rakiata's Flow"], skills: ["Arc", "Spark"], uniques: ["Ring Of Tests"],
+    passives: [], item_classes: ["Shield"], augments: ["Iron Rune"], mechanics: [] }, unobtainable: {}, preview_lists: {},
+    priced_gems: ["Rakiata's Flow"], enums: { damage: [] }, classes: { Sorceress: ["Stormweaver"], Warrior: ["Titan"] } };
+  document.getElementById("main_skill").value = "Arc";
+  choices = emptyChoices();
+  choices.require.uniques = ["Ring Of Tests"];
+  choices.require.item_classes = ["Shield"];
+  choices.require.augments = ["Iron Rune"];
+  choices.require.skills = ["Spark"];
+  skillPins = { Arc: ["Rakiata's Flow", "Chain I"] };
+  renderChoices();
+  const chipOf = (mode, key, name) => document.getElementById("chips-" + mode + "-" + key).querySelectorAll(".chip")
+    .find((c) => c.textContent.includes(name));
+  const out = {};
+  const ring = chipOf("require", "uniques", "Ring Of Tests");
+  out.ringHasToggle = !!ring.querySelector(".rb-toggle");
+  out.ringOwnBox = !!ring.querySelector(".own");
+  out.shieldOwnBox = !!chipOf("require", "item_classes", "Shield").querySelector(".own");
+  ring.querySelector(".own").querySelector("input").checked = true;
+  ring.querySelector(".own").querySelector("input").fire("change");
+  chipOf("require", "augments", "Iron Rune").querySelector("input").checked = true;
+  chipOf("require", "augments", "Iron Rune").querySelector("input").fire("change");
+  const slots = document.getElementById("chips-require-skills").querySelectorAll(".slot").filter((x) => x.classList.contains("filled"));
+  out.pinOwnBoxes = slots.map((x) => !!x.querySelector(".own"));
+  slots[0].querySelector("input").checked = true;
+  slots[0].querySelector("input").fire("change");
+  const form1 = readForm();
+  out.owned1 = { uniques: form1.owned_uniques, gems: form1.owned_gems, augments: form1.owned_augments };
+  chipOf("require", "item_classes", "Shield").querySelector(".rb-toggle").fire("click");
+  out.shieldBanned = { require: [...choices.require.item_classes], forbid: [...choices.forbid.item_classes],
+    chip: !!chipOf("forbid", "item_classes", "Shield")?.querySelector(".rb-toggle") };
+  chipOf("forbid", "item_classes", "Shield").querySelector(".rb-toggle").fire("click");
+  out.shieldBack = [...choices.require.item_classes];
+  // a required skill's card switched to Ban; a pinned support switched to Ban (out of the slot, banned for the build)
+  const spark = document.getElementById("chips-require-skills").querySelectorAll(".skill-pin-card")[1];
+  spark.querySelector(".rb-toggle").fire("click");
+  out.sparkBanned = { require: [...choices.require.skills], forbid: [...choices.forbid.skills] };
+  out.mainCardToggle = !!document.getElementById("chips-require-skills").querySelectorAll(".skill-pin-card")[0]
+    .querySelector(".skill-pin-head").querySelector(".rb-toggle");
+  const chain = document.getElementById("chips-require-skills").querySelectorAll(".slot").find((x) => x.textContent.includes("Chain I"));
+  chain.querySelector(".rb-toggle").fire("click");
+  out.chainBanned = { pins: JSON.stringify(readPins()), forbid: [...choices.forbid.supports] };
+  // owned on a unique switched to Ban: no longer sent as owned
+  chipOf("require", "uniques", "Ring Of Tests").querySelector(".rb-toggle").fire("click");
+  out.owned2 = readForm().owned_uniques;
+  // the class cards: a click picks the class, a click on the chosen one unselects it
+  document.getElementById("class_name").value = "";
+  renderClassCards();
+  const card = () => document.getElementById("class-cards").querySelectorAll(".class-card").find((c) => c.textContent.includes("Sorceress"));
+  card().fire("click");
+  out.classPicked = document.getElementById("class_name").value;
+  renderClassCards();
+  card().fire("click");
+  out.classAgain = document.getElementById("class_name").value;
+  return out;
+})()`, context);
 console.log(JSON.stringify({
+  ui3,
   cards,
   picker: pickerOut,
   onGlobal: { Art: typeof context.Art, Tips: typeof context.Tips },

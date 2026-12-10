@@ -520,3 +520,33 @@ table.choices th[scope="row"] { text-align: left; font-weight: normal; color: va
 /* (UI2) "isn't in the list" under a picker */
 .picker { flex-wrap: wrap; }
 .picker-flag { flex: 1 0 100%; margin: 4px 0 0; font-size: 0.78rem; color: var(--bad); }
+
+/* (UI3) The Require / Ban switch on every picked entry, with the 'owned' box under it -------------------------------- */
+.chip { gap: 6px; padding: 3px 4px 3px 4px; border-radius: 14px; }
+.chip-ctl { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.rb-toggle { display: inline-flex; padding: 0; border: 1px solid var(--border-strong); border-radius: 999px; overflow: hidden;
+  background: #0f0c09; font-size: 0.68rem; line-height: 1; cursor: pointer; }
+.rb-toggle span { padding: 3px 6px; color: var(--muted); }
+.rb-toggle.require .rb-req { background: #2e5a3c; color: #d7f5e0; }
+.rb-toggle.forbid .rb-ban { background: #7a352b; color: #ffe0da; }
+.rb-toggle:hover { border-color: var(--accent); }
+.chip .own, .slot .own, .skill-pin-head .own { display: inline-flex; align-items: center; gap: 3px; margin: 0; font-size: 0.7rem;
+  color: var(--muted); flex-direction: row; cursor: pointer; }
+.chip .own input, .slot .own input, .skill-pin-head .own input { width: 12px; height: 12px; }
+.chip.forbid > .thing, .chip.forbid > span:not(.chip-ctl) { text-decoration: line-through; text-decoration-color: rgba(239, 125, 112, 0.7); }
+.chips[id^="chips-forbid"] { margin-top: 2px; }
+.skill-pin-head .chip-ctl { font-family: var(--font-body); }
+.card-bans { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.card-bans .hint { font-size: 0.75rem; }
+.slot.empty.ban { border-color: #6b3128; }
+/* ascendancy pills: the pill is the div; its label ticks it, the switch bans it */
+#ascendancies .asc-pill { padding: 3px 6px 3px 4px; border: 1px solid var(--border); border-radius: 999px; background: #0f0c09; }
+#ascendancies .asc-pill label { padding: 0 4px 0 0; border: 0; background: none; }
+#ascendancies .asc-pill:hover { border-color: var(--border-strong); }
+#ascendancies .asc-pill:has(input:checked) { border-color: #2e5a3c; background: var(--chip-require); color: var(--heading); }
+#ascendancies .asc-pill.banned { border-color: #6b3128; background: var(--chip-forbid); }
+#ascendancies .asc-pill.banned label { text-decoration: line-through; color: var(--muted); }
+#ascendancies label:has(input:checked) { border: 0; background: none; }
+#ascendancies .class-group[hidden], #ascendancies .class-name[hidden] { display: none; }
+.chip-cell .own input, .skill-pin-head .own input { flex: none; min-width: 0; width: 12px; height: 12px; }
+.chip-cell .chip { align-self: flex-start; }

@@ -453,7 +453,10 @@ class Context:
         # (SEARCH25) Runeforged / Runemastered copies' prices, {copy_key: [divine, listings, confidence, how]} (copy_prices)
         self.copy_prices: dict[str, list] = payload.get("copy_prices") or {}
         self.gem_prices: dict[str, float] = payload.get("gem_prices") or {}
-        self.augment_prices: dict[str, float] = payload.get("augment_prices") or {}
+        self.augment_prices: dict[str, float] = dict(payload.get("augment_prices") or {})
+        # (UI3; THE USER 10 Dec) augments the user owns (request.owned_augments): price 0, every copy (ASSUMED: no count)
+        for name in getattr(self.request, "owned_augments", None) or []:
+            self.augment_prices[name] = 0.0
         self.emotion_prices: dict[str, float] = payload.get("emotion_prices") or {}  # Liquid Emotions, for anoints
         self.alloy_prices: dict[str, float] = payload.get("alloy_prices") or {}  # (SEARCH29) Alloys, builder/search/alloys.py
         self.essence_prices: dict[str, float] = payload.get("essence_prices") or {}  # (SEARCHB1) Perfect Essences, essences.py
@@ -529,6 +532,8 @@ class Context:
         gem = self.gems.get(name)
         if gem is None:
             return None
+        if name in (getattr(self.request, "owned_gems", None) or ()):  # (UI3; THE USER 10 Dec) the user's own: price 0
+            return 0.0, "owned"
         if not gem.get("lineage"):
             return 0.0, "found"
         if self.ssf:

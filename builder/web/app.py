@@ -189,6 +189,9 @@ def options() -> dict:
         "support_slots": SUPPORT_SLOTS,
         # (UI2, additive) each unique's item class, so the weapon field lists weapons only
         "unique_types": {u["name"]: u.get("type") for u in data.uniques},
+        # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
+        # (uniques and augments are all priced)
+        "priced_gems": sorted({g["name"] for g in data.gems if g.get("lineage")}),
     }
 
 
