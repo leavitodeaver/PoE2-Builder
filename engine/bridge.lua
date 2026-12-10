@@ -8032,7 +8032,7 @@ function bridge.useRates(args)
 					altGemQuality())
 				local base = okStats and stats and stats["number_of_poisonbloom_arrow_bloom_allowed"]
 				if base and base > 0 then
-					entry.pustuleLimit = jsonNumber(base + skill.skillModList:Sum("BASE", skill.skillCfg, "AdditionalCooldownUses"))
+					entry.pustuleLimit = jsonNumber(base + bridge.limitAdds(skill.skillModList, skill.skillCfg))  -- (POBA2: the Limit, not uses)
 					entry.pustuleLimitBase = jsonNumber(base)  -- (R10 MECHBB1: models.toxic_growth_limit swaps it for 1.0's 12)
 				end
 				-- (MECHB39, SEARCH28 item 4a: a chosen press rate for a duration skill, models.press_use_rate) how many of
@@ -8061,7 +8061,7 @@ function bridge.useRates(args)
 					end
 				end
 				if most then
-					entry.instanceLimit = jsonNumber(most + skill.skillModList:Sum("BASE", skill.skillCfg, "AdditionalCooldownUses"))
+					entry.instanceLimit = jsonNumber(most + bridge.limitAdds(skill.skillModList, skill.skillCfg))  -- (POBA2: the Limit, not uses)
 				elseif hidden then
 					entry.instanceLimit = jsonNumber(hidden)
 				end
@@ -10491,6 +10491,25 @@ function bridge.sourceLines()
 	return { lines = lines, shares = shares, overrides = overrideOrder }
 end
 
+-- (POBA2, AUDIT68 A67-59) A skill's "+N to Limit" as PoB holds it (AdditionalCooldownUses: supports' base_limit_+ /
+-- support_storm_skill_limit_+, SkillStatMap 2930-2935; the build's "to Limit" lines, ModParser 3411-3413 / 6157-6168)
+-- WITHOUT POBA2's correction (source "Assumption:POBA2LimitNotUses", pob_audit2.limit_not_cooldown_uses), which takes
+-- those N back off PoB's stored cooldown uses only: a Limit caps active instances, never cooldown uses (RESEARCH103
+-- R103-5, HIGH). The Limit readers (instanceLimit, pustuleLimit, gemCounts' limitLines) read this, so the correction
+-- reaches StoredUses (CalcOffence 1840) and the tick rounding (425) and leaves the Limit whole.
+function bridge.limitAdds(list, cfg)
+	if not list then
+		return 0
+	end
+	local total = list:Sum("BASE", cfg, "AdditionalCooldownUses")
+	for _, entry in ipairs(list:Tabulate("BASE", cfg, "AdditionalCooldownUses")) do
+		if tostring(entry.mod.source or "") == "Assumption:POBA2LimitNotUses" then
+			total = total - entry.value
+		end
+	end
+	return total
+end
+
 -- Passive points available at the build's level, as PoB counts them (level - 1 plus every
 -- campaign quest point; weapon-set points are separate)
 -- (SEARCHD5) The skills each pool can't pay, by name, from the committed build's MAIN output (PoB's own lists:
@@ -10558,7 +10577,7 @@ function bridge.gemCounts()
 				group = indexOf[group], gem = gemIndex, name = effect.name, skillId = effect.id, level = level,
 				count = tonumber(count) or 1, enabled = group.enabled ~= false and src.enabled ~= false,
 				limitType = activeSkill.skillTypes and activeSkill.skillTypes[SkillType.Limit] and true or false,
-				own = own, supports = supports, limitLines = sum("AdditionalCooldownUses"),
+				own = own, supports = supports, limitLines = bridge.limitAdds(skillModList, skillCfg),  -- (POBA2: the Limit, not uses)
 				cooldown = activeSkill.skillData and activeSkill.skillData.cooldown or nil,
 				totemLimit = skillModList and (skillModList:Override(skillCfg, "ActiveTotemLimit", "ActiveBallistaLimit")
 					or sum("ActiveTotemLimit", "ActiveBallistaLimit")) or 0,

@@ -40,10 +40,22 @@ def test_overabundance_is_no_cooldown_use_in_pob(engine):
     mods, notes = pob_audit2.limit_not_cooldown_uses([("Frost Bomb", types, ["Overabundance I"])], [])
     engine.call("setAssumptions", mods=mods, fields=[])
     fixed = engine.call("stats", fields=["StoredUses", "Cooldown"])
+    # (AUDIT68 A67-59) the Limit readers keep the +1 with the correction on: activeSkills' instanceLimit and gemCounts'
+    # limitLines read bridge.limitAdds, which leaves the POBA2LimitNotUses mod out
+    row = next(s for s in engine.call("activeSkills")["skills"] if s["name"] == "Frost Bomb")
+    engine.call("setGemCount", group=1, gem=1, count=2, fields=[])  # (gemCounts lists gems counted above 1)
+    counts = next(r for r in engine.call("gemCounts")["rows"] if r["name"] == "Frost Bomb")
+    engine.call("setGemCount", group=1, gem=1, count=1, fields=[])
     engine.call("setAssumptions", mods=[], fields=[])
-    print("PROBE POBA2 Frost Bomb StoredUses: alone", alone, "| with Overabundance I (PoB)", raw, "| ours", fixed)
+    row_raw = next(s for s in engine.call("activeSkills")["skills"] if s["name"] == "Frost Bomb")
+    print("PROBE POBA2 Frost Bomb StoredUses: alone", alone, "| with Overabundance I (PoB)", raw, "| ours", fixed,
+          "| instanceLimit ours / PoB", row.get("instanceLimit"), row_raw.get("instanceLimit"),
+          "| gemCounts limitLines / own", counts.get("limitLines"), counts.get("own"))
     assert raw.get("StoredUses", 1) == alone.get("StoredUses", 1) + 1  # (PoB's reading: a cooldown use)
     assert fixed.get("StoredUses", 1) == alone.get("StoredUses", 1)
+    assert counts["limitLines"] == 1  # (Overabundance I's +1 to Limit, whole)
+    if row_raw.get("instanceLimit") is not None:  # (base_maximum_number_of_frost_bombs + 1)
+        assert row.get("instanceLimit") == row_raw["instanceLimit"] and row_raw["instanceLimit"] >= 2
 
 
 def test_momentum_on_a_stat_only_spell_counts(engine):
