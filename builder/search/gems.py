@@ -3463,9 +3463,10 @@ class Gems:
         # by an item-granted group isn't counted twice)
         names += [c for c in pressed_commands(self.build) if c not in names]
         # (SEARCH44, THE USER 27 Nov: a flask the build drinks for its damage is a button: damage_flask_buttons)
-        # (R10 NEWS2, the manager's grant 10 Dec 00:37) and a pressed skill a virtual 1.0 ascendancy node grants (no PoB
-        # group: builder/preview/shadow.granted_buttons: Bloodstalker, Assassin's Mark, Izaro's Prototype)
-        from builder.preview.shadow import granted_buttons
+        # (R10 NEWS2, the manager's grant 10 Dec 00:37; AUDIT69 A67-71) and a press a 1.0 ascendancy node grants (no PoB
+        # group): the ONE list, master_at_arms.granted_buttons (the Shadow's Bloodstalker, Assassin's Mark, Izaro's
+        # Prototype; the Infernal hounds' Command: Instability; Dreamer's Path)
+        from builder.preview.master_at_arms import granted_buttons
 
         return names + damage_flask_names(self) + [n for n in granted_buttons(self.build) if n not in names]
 

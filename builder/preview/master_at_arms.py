@@ -712,3 +712,15 @@ def choose(tree: Any, passes: int = 3) -> bool:
 
 
 _register_own()
+
+
+def _register_virtual_classes() -> None:
+    """(R10 NEWS2, AUDIT69 A67-71) Each registered class's node presses (VIRTUAL_CLASSES' modules' granted_buttons:
+    the Shadow's Bloodstalker, Assassin's Mark, Izaro's Prototype) on the one node-granted button list."""
+    for name, _host, _ascendancies, _module in VIRTUAL_CLASSES:
+        module = virtual_module(class_name=name)
+        if callable(getattr(module, "granted_buttons", None)):
+            register_buttons(module.granted_buttons)
+
+
+_register_virtual_classes()

@@ -6100,8 +6100,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
     facts["pressedCommands"] = gems_module.pressed_commands(build)  # (MECHD31, R102-49: each a button)
-    # (R10 NEWS2) the pressed skills a virtual 1.0 ascendancy's nodes grant (no PoB group): buttons too
-    from builder.preview.shadow import granted_buttons
+    # (R10 NEWS2; AUDIT69 A67-71) the presses 1.0 ascendancy nodes grant (no PoB group): buttons too, from the ONE list
+    # (master_at_arms.granted_buttons: the Shadow's, the Infernal hounds' Command: Instability, Dreamer's Path)
+    from builder.preview.master_at_arms import granted_buttons
 
     facts["grantedButtons"] = granted_buttons(build)
     # (SEARCH44, THE USER 27 Nov) and the flasks it drinks for their damage (Melting Maelstrom's pulses): buttons too

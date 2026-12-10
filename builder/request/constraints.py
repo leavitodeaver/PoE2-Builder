@@ -237,7 +237,7 @@ def player_buttons(facts: dict, pressed: set[str] | None = None) -> list[str]:
     names += [c for c in dict.fromkeys(facts.get("pressedCommands") or ()) if c not in names]
     flasks = [damage_flask_button(n) for n in facts.get("damageFlasks") or ()]
     names = names + [n for n in dict.fromkeys(flasks) if n and n not in names]
-    # (R10 NEWS2) pressed skills a virtual 1.0 ascendancy's nodes grant (facts "grantedButtons": shadow.granted_buttons)
+    # (R10 NEWS2) presses 1.0 ascendancy nodes grant (facts "grantedButtons": master_at_arms.granted_buttons, A67-71)
     return names + [n for n in dict.fromkeys(facts.get("grantedButtons") or ()) if n not in names]
 
 
