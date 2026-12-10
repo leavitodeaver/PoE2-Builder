@@ -4129,7 +4129,13 @@ def killed_recently_match(text: str) -> bool:
     return bool(KILLED_RECENTLY.match(t) or KILLED_EACH.match(t) or KILLED_PAST.match(t))
 
 
-TAUNT_SOURCE = re.compile(r"\bTaunt(?:s|ed|ing)?\b", re.I)
+# (AUDIT69 A67-67) a line that APPLIES Taunt, by the game's stats (26650308 Stats ids with "taunt": chance_to_taunt_on_hit_%,
+# attacks_ / minion_ / totemified_skills_ / raised_zombie_ chance to Taunt, taunt_on_projectile_hit_chance_%,
+# local_flask_taunt_enemies_on_use_radius, totems_taunt_enemies_around_them..., display_nearby_enemies_are_taunted): not a
+# line that only READS Taunted enemies ("Taunted enemies take N% more damage", "... if you've Killed a Taunted Enemy").
+# A Taunt from a skill gem's own stats isn't read here (LOW, UNVERIFIED which 1.0 skills Taunt: the "0" row stands).
+TAUNT_SOURCE = re.compile(r"\b(?:chance to Taunt|Taunts? (?:Enemies|nearby|on)|Enemies (?:are|have been) Taunted|"
+                          r"Taunt Enemies)\b", re.I)
 
 
 def kill_kinds(texts: list[str], cursing: bool, shock_chance) -> dict[str, tuple[float, str]]:
@@ -4138,9 +4144,13 @@ def kill_kinds(texts: list[str], cursing: bool, shock_chance) -> dict[str, tuple
     the main skill's Shock chance a hit (`shock_chance`: a callable, read only when a Shocked line is there)."""
     lines = [t.strip() for t in texts]
     taunt = any(TAUNT_SOURCE.search(t) and not killed_recently_match(t) for t in lines)
-    out = {"Taunted": (1.0, "a Taunt source among your lines (LOW: taken to Taunt the adds you kill)") if taunt else
-                      (0.0, "no Taunt source: 0"),
-           "Cursed": (1.0, "an enabled curse gem (LOW: its area taken to cover the adds you kill)") if cursing else
+    # (AUDIT69 A67-67) the build decides the share; where we can't read it (the Taunt's chance per add, the curse's area
+    # against the preset's adds' spread) the reading is a LOW "taken 1" with the "0" row beside it, not a silent 100%
+    out = {"Taunted": (1.0, "a line of yours applies Taunt (LOW: taken to Taunt every add you kill; rows: taken 1 / 0 "
+                            "if the adds you kill aren't Taunted)") if taunt else
+                      (0.0, "no line of yours applies Taunt: 0"),
+           "Cursed": (1.0, "an enabled curse gem (LOW: its area taken to cover every add you kill; rows: taken 1 / 0 "
+                           "if the curse stays on the boss)") if cursing else
                      (0.0, "no curse gem: 0")}
     if any(KILLED_EACH.match(t) for t in lines):
         chance = min(max(float(shock_chance() or 0.0), 0.0), 100.0) / 100

@@ -118,8 +118,11 @@ def test_every_killed_recently_wording_at_the_builds_kills():
     assert by["1% increased Movement Speed"]["scale"] == pytest.approx(4 * (1 - math.exp(-2.0)), abs=1e-3)
     assert not any("Phasing" in str(m) for m in mods)  # a flag: a row only
     assert len(rows) == 6
-    taunting = recovery.kill_kinds(["Taunts enemies on Hit", texts[1]], False, lambda: 0.0)
-    assert taunting["Taunted"][0] == 1.0 and taunting["Cursed"][0] == 0.0
+    taunting = recovery.kill_kinds(["10% chance to Taunt Enemies on Hit", texts[1]], False, lambda: 0.0)
+    assert taunting["Taunted"][0] == 1.0 and taunting["Cursed"][0] == 0.0 and "rows" in taunting["Taunted"][1]
+    # (AUDIT69 A67-67) a line that only reads Taunted enemies is no Taunt source
+    assert recovery.kill_kinds(["Taunted Enemies take 10% increased Damage", texts[1]], False,
+                               lambda: 0.0)["Taunted"][0] == 0.0
     assert recovery.kill_kinds([texts[1]], False, lambda: 0.0)["Taunted"][0] == 0.0  # (the line itself isn't a source)
 
 
