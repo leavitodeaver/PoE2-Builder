@@ -2194,7 +2194,9 @@ def shifted_hit_sizes(stats: dict) -> list[tuple[str, float, float]]:
 
     name = boss_hits.boss_name(stats)
     shares = boss_hits.type_shares(name)
-    weight = {t: PHYSICAL_STUN_MORE if t == "Physical" else 1.0 for t in boss_hits.TYPES}
+    # (MECHD33 turn 4: each part x its share not avoided, boss_hits' avoidance note)
+    kept = boss_hits.type_avoid_kept(stats)
+    weight = {t: (PHYSICAL_STUN_MORE if t == "Physical" else 1.0) * kept[t] for t in boss_hits.TYPES}
     parts = boss_hits.type_parts(stats)
     if parts is None:
         return [(t, w, max(_num(stats.get(f"{t}TakenHit")), 0.0) * weight[t]) for t, w in shares.items()]
@@ -2210,7 +2212,8 @@ def light_stun_sizes(stats: dict, deflect: float = 1.0) -> dict[str, float]:
     from builder.search import boss_hits
 
     if boss_hits.shift_table(stats) is None:
-        return {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * deflect for t in boss_hits.TYPES}
+        kept = boss_hits.type_avoid_kept(stats)  # (MECHD33 turn 4: each type x its share not avoided)
+        return {t: max(_num(stats.get(f"{t}TakenHit")), 0.0) * kept[t] * deflect for t in boss_hits.TYPES}
     return {s: size / (PHYSICAL_STUN_MORE if s == "Physical" else 1.0) * deflect
             for s, _, size in shifted_hit_sizes(stats)}
 
@@ -2227,9 +2230,11 @@ def heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, f
     melee, _ = melee_of(stats) if melee_of is not None else (0.0, "")
     melee = min(max(melee, 0.0), 1.0)
     out, parts = [], []
+    whole = boss_hits.hit_avoid_kept(stats)  # (MECHD33 turn 4: an avoided hit deals no damage, so builds no Stun)
     for t, w, size in shifted_hit_sizes(stats):
         if w <= 0 or size <= 0:
             continue
+        w *= whole
         bars = HEAVY_STUN_SCALE_PLAYER * size / threshold
         out += [(w * melee, bars * MONSTER_MELEE_STUN_MORE), (w * (1 - melee), bars)]
         parts.append(f"{t} {w:.0%} of hits, {bars:.0%} of the bar ({bars * MONSTER_MELEE_STUN_MORE:.0%} if Melee)")
