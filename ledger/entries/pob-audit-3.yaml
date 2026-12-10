@@ -49,8 +49,10 @@
     SkillType Mark). Real PoB POE2T18204 (Spark + Sniper's Mark, ring line 20%): crit multiplier 2.00 with no Mark,
     2.77 with the Mark, 2.77 with PoB's reading of the line (nothing), 2.92 with the stand-in (the Mark's
     +0.77 x 1.2). "N% increased Effect of your Marks" would parse to MarkEffect, which PoB only displays
-    (CalcOffence 1596), so it is not used. Not covered: the radius jewel's "Notable Passive Skills in Radius also grant
-    N% increased Effect of your Mark Skills" (POBA3 results rank 477), whose inner line PoB parses the same way.
+    (CalcOffence 1596), so it is not used. The radius jewel's "Notable Passive Skills in Radius also grant N% increased
+    Effect of your Mark Skills" (POBA3 results rank 477) parses its inner line with ModParser's own local parseMod,
+    which this entry can't reach: engine/bridge.lua's radius JewelFunc wrapper (POBA3B, POE2T18212 / 18213) makes it
+    CurseEffect on Mark skills there.
     The "reduced" wording is the next entry.
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 927, 1161; Data/SkillStatMap.lua 2750",
             "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua 2638, 2652; Modules/CalcPerform.lua 2503-2517",

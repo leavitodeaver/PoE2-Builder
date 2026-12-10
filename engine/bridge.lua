@@ -361,6 +361,68 @@ do
 	end
 end
 
+-- (POBA3B, probes POE2T18212 / 18213; UNDERCOUNTs) A radius jewel's "(Notable|Small) Passive Skills in Radius also grant X"
+-- and "Conquered X Passive Skills also grant Y" (ModParser 7170-7203) parse their inner line with ModParser's own LOCAL
+-- parseMod, which neither the ledger's line fixes nor the modLib.parseMod wrappers above reach, and add it once per
+-- allocated node of that type in radius (CalcSetup 205-222). So the inner Mark-effect line was still a flask's
+-- LocalEffect (no Mark reads it: pob-audit-3-mark-skill-effect) and the inner Empowered line still needed the
+-- Condition:Empowered nothing sets (above). Here the jewel function is wrapped, and the mods it adds get the same fixes:
+-- LocalEffect on SkillType Mark -> CurseEffect (PoB's own gem map of mark_effect_+%, SkillStatMap 2750; a radius jewel
+-- has no flask of its own), EmpoweredIncrease without Condition:Empowered, and a minion "if you've Hit Recently" read
+-- on you. Only the "also grant" functions are wrapped (each parse makes a fresh closure, ModParser 6656).
+do
+	local function fixRadiusMods(out, start)
+		for i = start + 1, #out do
+			local mod = out[i]
+			if type(mod) == "table" then
+				if mod.name == "LocalEffect" then
+					for _, tag in ipairs(mod) do
+						if type(tag) == "table" and tag.type == "SkillType" and tag.skillType == SkillType.Mark then
+							mod.name = "CurseEffect"
+						end
+					end
+				elseif mod.name == "EmpoweredIncrease" then
+					for t = #mod, 1, -1 do
+						if type(mod[t]) == "table" and mod[t].type == "Condition" and mod[t].var == "Empowered" then
+							table.remove(mod, t)
+						end
+					end
+				elseif mod.name == "MinionModifier" and type(mod.value) == "table" and type(mod.value.mod) == "table"
+						and tostring(mod.parsedLine or ""):lower():match("^minions .* if you've hit recently$") then
+					for _, tag in ipairs(mod.value.mod) do
+						if type(tag) == "table" and tag.type == "Condition" and tag.var == "HitRecently" and not tag.actor then
+							tag.type, tag.actor = "ActorCondition", "parent"
+						end
+					end
+				end
+			end
+		end
+	end
+	bridge.fixRadiusMods = fixRadiusMods
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if type(list) == "table" and type(line) == "string" and line:lower():match("also grant ") then
+			for k, mod in ipairs(list) do
+				if mod.name == "JewelFunc" and type(mod.value) == "table" and type(mod.value.func) == "function" then
+					local value = { }
+					for key, v in pairs(mod.value) do
+						value[key] = v
+					end
+					local func = mod.value.func
+					value.func = function(node, out, data)
+						local start = #out
+						func(node, out, data)
+						fixRadiusMods(out, start)
+					end
+					mod.value = value
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- "<a line PoB parses> per Rune Socketed in Equipped Items" (COV42; Emergent Possibility in gloves, MECHB37 item 1): the
 -- game wraps it over two lines, which PoB parses apart ("... random Element per" and "Rune Socketed in Equipped
 -- Items", each to nothing). The ledger hands the item the joined sentence (items-cov42.yaml); here its first part is

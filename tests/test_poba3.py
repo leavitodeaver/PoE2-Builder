@@ -92,3 +92,19 @@ def test_minion_hit_recently_reads_you():
     assert "if you've hit recently$" in body and 'mod.name == "MinionModifier"' in body
     assert 'tag.var == "HitRecently" and not tag.actor' in body
     assert 'tag.type, tag.actor = "ActorCondition", "parent"' in body
+
+
+def test_radius_jewel_inner_lines_get_the_fixes():
+    """POBA3B: a Time-Lost / Conquered jewel's "... Passive Skills in Radius also grant X" parses X with ModParser's own
+    local parseMod (ModParser 7170-7203), which our line fixes don't reach: the inner Mark-effect line stayed a flask's
+    LocalEffect and the inner Empowered line kept Condition:Empowered. The bridge wraps the jewel function and fixes
+    the mods it adds (probes POE2T18212 / 18213: Sniper's Mark crit multiplier 3.40 -> 3.72, the same as the native
+    Curse Effect control; Rolling Slam + Infernal Cry 126.94 -> 140.63 DPS at 37% Empowered uptime)."""
+    text = BRIDGE.read_text(encoding="utf-8")
+    at = text.index("(POBA3B, probes POE2T18212")
+    body = text[at:text.index("\nend\n", at)]
+    assert 'line:lower():match("also grant ")' in body and 'mod.name == "JewelFunc"' in body
+    assert 'tag.skillType == SkillType.Mark' in body and 'mod.name = "CurseEffect"' in body
+    assert 'mod[t].var == "Empowered"' in body
+    assert 'tag.type, tag.actor = "ActorCondition", "parent"' in body
+    assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 190
