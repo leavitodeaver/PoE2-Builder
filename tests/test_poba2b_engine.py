@@ -253,3 +253,37 @@ def test_styrns_mountain_more_damage_only_for_melee_skills(engine, main, melee):
     print("PROBE POBA2B Styrn's Mountain on", main, ": without", got[False], "| with", got[True])
     hit = lambda s: s.get("AverageHit") or s.get("MainHand.AverageHit")
     assert hit(got[True]) == pytest.approx(hit(got[False]) * (1.2 if melee else 1.0), rel=1e-2)  # (PoB per-hit rounding: x1.202, POE2T18123)
+
+
+def test_roar_line_reaches_only_its_own_groups_copy(engine):
+    """AUDIT70's note on 90433c000 (real PoB): two socket groups each holding Boneshatter; the Roar's line tagged to the
+    main group (pob_audit2.roar_empowered_lines(group=...)) raises that group's Boneshatter only, not the other copy."""
+    from builder.search import pob_audit2
+
+    engine.call("newBuild")
+    engine.call("setClass", className="Warrior")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Weapon 1", fields=[], raw="\n".join(["Rarity: RARE", "Roar Probe", "Temple Maul",
+                                                                    "Item Level: 80", "Implicits: 0",
+                                                                    "Adds 20 to 40 Physical Damage"]))
+    engine.call("addSkillGroup", text="Boneshatter 20/0 1", main=True)
+    engine.call("addSkillGroup", text="Boneshatter 20/0 1")
+    groups = [g["index"] for g in engine.call("groups")["groups"]
+              if any(s["name"] == "Boneshatter" for s in g["skills"])]
+    main, other = groups[0], groups[1]
+
+    def dps(mods):
+        engine.call("setAssumptions", mods=mods, fields=[])
+        rows = engine.call("useRates", indices=[main, other])["rates"]
+        return [float(r.get("totalDPS") or 0) for r in rows]
+
+    before = dps([])
+    mods, _ = pob_audit2.roar_empowered_lines(87, 1.0, 1.0, "Boneshatter", group=main)
+    pinned = dps(mods)
+    loose = dps(pob_audit2.roar_empowered_lines(87, 1.0, 1.0, "Boneshatter")[0])
+    engine.call("setAssumptions", mods=[], fields=[])
+    print("PROBE POBA2D Roar line, Boneshatter main / other group TotalDPS: before", before, "| pinned", pinned,
+          "| by name only", loose)
+    assert pinned[0] > before[0] * 1.2
+    assert pinned[1] == pytest.approx(before[1], rel=1e-9)  # (the other group's copy untouched)
+    assert loose[1] > before[1] * 1.2  # (by name alone it reached the copy: what AUDIT70 noted)

@@ -10583,7 +10583,7 @@ class Assumptions:
                 roar_uses, roar_how = self.empowered_uses(stats, None, only=models.FEROCIOUS_ROAR)
                 roar_mods, roar_notes = models.pob_audit2.roar_empowered_lines(
                     models.number(roar.support_stats.get(models.pob_audit2.ROAR_EMPOWERED_STAT)), roar_uses,
-                    models.number(stats.get("Speed")), main.name, roar_how)
+                    models.number(stats.get("Speed")), main.name, roar_how, group=main.group)
                 hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
             howl_minions = sorted({s.name for s in found if s.summon})
             if howl is not None and howl_minions:

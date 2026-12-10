@@ -97,3 +97,13 @@ def test_breachlords_rift_break_rated_at_freeze_and_electrocute():
     finally:
         models.buildup_rate = orig
     assert got is not None and got[1] == pytest.approx(0.5 * 0.5) and got[0] == 0 and got[2] == 0
+
+
+def test_roar_empowered_line_pinned_to_the_main_group():
+    """AUDIT70's note on 90433c000: the Roar's line is tagged by skill NAME, so a same-name copy in another socket group
+    took it too (PoB tags by name; models.in_group). With the main skill's group it reaches that group only."""
+    from builder.search import pob_audit2
+    mods, _ = pob_audit2.roar_empowered_lines(87, 0.5, 2.0, "Boneshatter", group=3)
+    assert mods[0]["group"] == 3 and mods[0]["skill"] == "Boneshatter"
+    loose, _ = pob_audit2.roar_empowered_lines(87, 0.5, 2.0, "Boneshatter")
+    assert "group" not in loose[0]  # (no group known: as before)

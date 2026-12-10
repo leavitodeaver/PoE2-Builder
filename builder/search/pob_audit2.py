@@ -167,14 +167,17 @@ def not_poisoned_lines(magnitude: float, chance: float, poisoned: float, how: st
 ROAR_EMPOWERED_STAT = "warcry_grant_damage_+%_to_exerted_attacks"
 
 
-def roar_empowered_lines(value, empowered: float, uses: float, main: str, how: str = "") -> tuple[list, list]:
-    """(mods, notes): Ferocious Roar's `value`% increased damage on `empowered` of the main skill's `uses` a second."""
+def roar_empowered_lines(value, empowered: float, uses: float, main: str, how: str = "",
+                         group: int | None = None) -> tuple[list, list]:
+    """(mods, notes): Ferocious Roar's `value`% increased damage on `empowered` of the main skill's `uses` a second,
+    for the main skill's own socket `group` (AUDIT70's note on 90433c000: PoB tags the line by skill NAME, so without
+    the group a same-name copy in another group took the bonus too; models.in_group / main_group_only)."""
     from builder.search import models
     value, empowered, uses = float(value or 0.0), float(empowered or 0.0), float(uses or 0.0)
     if value <= 0 or empowered <= 0 or uses <= 0:
         return [], []
     share = min(empowered / uses, 1.0)
-    mods = [models.line("1% increased Attack Damage", value * share, skill=main)]
+    mods = models.in_group([models.line("1% increased Attack Damage", value * share, skill=main)], group, {main})
     notes = [{"label": "Ferocious Roar: its Empowered attacks' increased damage*",
               "value": f"{value:g}% increased damage on {share:.0%} of {main}'s uses: +{value * share:.1f}% on average",
               "confidence": "MEDIUM",
