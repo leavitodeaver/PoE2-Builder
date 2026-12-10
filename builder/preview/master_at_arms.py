@@ -733,3 +733,30 @@ def _register_virtual_classes() -> None:
 
 
 _register_virtual_classes()
+
+
+# The virtual state across a reload (R10 NEWS3, the manager 10 Dec 13:09 grant) ---------------------------------------
+
+# What the tool, not PoB, holds about a 1.0 class / ascendancy / node PoB 0.5 lacks: PoB's XML has only the host class
+# (a Mercenary / Monk with no ascendancy) and no virtual node, and before_call clears these on every loadXml. A build
+# passed between pool tasks (inner.Search.state / load) or reloaded from its exported code (inner.reload_code,
+# fresh_score) went on as the host class with no ascendancy: POE2T15140's Infiltrator search delivered "Monk / None"
+# with no Infiltrator node. A module adding such a field adds its name here (a registration list).
+VIRTUAL_FIELDS: list[str] = [
+    "virtual_ascendancy", "class_ascendancy",  # (this file: the class read back; NEWD2's new_nodes' cheap check)
+    "maa_alloc", "maa_chosen_for", "knight_alloc", "knight_chosen_for",  # (this file, knight.py)
+    "shadow_alloc", "shadow_chosen_for",  # (shadow.py)
+    "new_nodes", "new_nodes_chosen_for", "new_nodes_buttons",  # (new_nodes.py: virtual nodes on PoB's ascendancies)
+]
+
+
+def virtual_state(build: Any) -> dict:
+    """The build's VIRTUAL_FIELDS that are set (deep copies), for put_virtual_state after a loadXml."""
+    return {k: deepcopy(v) for k in VIRTUAL_FIELDS if (v := getattr(build, k, None)) is not None}
+
+
+def put_virtual_state(build: Any, saved: dict | None) -> None:
+    """Put virtual_state's values back (call it right after a loadXml of the same build's XML); None / {} is a no-op
+    (a state saved before this hook, or a build with no virtual class)."""
+    for k, v in (saved or {}).items():
+        setattr(build, k, deepcopy(v))
