@@ -82,3 +82,18 @@ def test_roar_empowered_lines_at_the_roars_share_of_uses():
     assert abs(capped[0]["scale"] - 87) < 1e-6
     assert pob_audit2.roar_empowered_lines(0, 1, 2, "X") == ([], [])
     assert pob_audit2.roar_empowered_lines(87, 0, 2, "X") == ([], [])
+
+
+def test_breachlords_rift_break_rated_at_freeze_and_electrocute():
+    """POBA1 rank 444: Breachlord's Rift's support stat reads as the 'Break N% of Armour when Freezing or Electrocuting'
+    line, which _armour_break_source rates at the main skill's Freeze + Electrocute rate."""
+    from builder.search import conditions, models
+    text = conditions.BREAK_STATS["support_break_%_armour_on_freeze_or_electrocute"].format("50")
+    rates = {"Freeze": 0.4, "Electrocute": 0.1}
+    orig = models.buildup_rate
+    models.buildup_rate = lambda stats, ailment: rates.get(ailment, 0.0)
+    try:
+        got = conditions._armour_break_source(text, {})
+    finally:
+        models.buildup_rate = orig
+    assert got is not None and got[1] == pytest.approx(0.5 * 0.5) and got[0] == 0 and got[2] == 0

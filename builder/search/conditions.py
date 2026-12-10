@@ -8037,6 +8037,13 @@ BREAK_STATS = {
     # resistance, CalcOffence 5398-5406: MEDIUM, "damage" read as dealt). Poisonburst Arrow's alternate quality carries
     # the same stat; the builder sets no alternate qualities.
     "armour_break_for_%_of_poison_damage_over_poison_duration": "Poison Breaks Armour equal to {}% of Poison damage",
+    # (POBA2B, POBA1 rank 444; an UNDERCOUNT before: the support's stat was in neither list, so it broke nothing)
+    # Breachlord's Rift (SupportBreachlordsRift, a Lineage support): "Supported Skills Break {0}% of Armour when Freezing
+    # or Electrocuting targets" (gem_stat_descriptions; 50). PoB maps it to Condition:CanArmourBreak under the enemy's
+    # Frozen / Electrocuted only (other.lua 2936-2937: no amount). As the item wording _armour_break_source rates at the
+    # main skill's Freeze + Electrocute rate (models.buildup_rate). (checked: game 26650308 Stats ids holding
+    # "armour_on_freeze": this one, on SupportBreachlordsRift's stat set only; PoB's other.lua the same.)
+    "support_break_%_armour_on_freeze_or_electrocute": "Break {}% of Armour when Freezing or Electrocuting",
 }
 BREAK_DAMAGE = {"physical": ("Physical",), "fire": ("Fire",), "chaos": ("Chaos",), "hit": models.DAMAGE_TYPES,
                 "damage from hits": models.DAMAGE_TYPES}
@@ -13931,7 +13938,9 @@ def _heavy_contact(lines: list[str], stats: dict) -> tuple[object, str]:
 # Inhibitor (MECHC49; RESEARCH40 R40-2, HIGH: an OVERCOUNT before): the support gem Inhibitor
 # (SupportChargeInhibitionPlayer, uncut tier 2+, live) has cannot_consume_power_frenzy_endurance_charges and
 # cannot_consume_infusions ("Supported Skills cannot consume Charges / Infusions"), with 4% more damage per charge or
-# Infusion type held (PoB applies that part). The charge and Infusion consumers read each skill's own types or name, which
+# Infusion type held (PoB applies the CHARGE types only: sup_dex.lua 2620-2624 maps Frenzy / Power / Endurance
+# MultiplierThresholds and no Infusion type, so held Infusion types count 0, an UNDERCOUNT left open: POBA2B, POBA1
+# rank 485; the earlier "PoB applies that part" was wrong for Infusions). The charge and Infusion consumers read each skill's own types or name, which
 # a support doesn't change, so a supported skill still counted as spending charges and Infusions. Now every skill in an
 # enabled group holding an enabled Inhibitor is left out of the consumers (charges: Conditions.evidence; Infusions: the
 # readers below and Assumptions.infusion_share, whose "-infused" sets it never reaches). (checked: Stats ids holding

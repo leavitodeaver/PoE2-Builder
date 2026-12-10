@@ -209,3 +209,22 @@ def test_zerphis_infamy_more_damage_on_every_supported_skill_and_increased_area(
     for key in ("AreaOfEffectMod", "MainHand.AreaOfEffectMod"):
         if area and plain.get(key):  # (50% increased: + 0.5 on the area multiplier with no other Area modifier)
             assert zerphi[key] == pytest.approx(plain[key] + 0.5, rel=1e-3)
+
+
+def test_breachlords_rift_break_stat_reaches_our_break_reader(engine):
+    """POBA1 rank 444: the main skill supported by Breachlord's Rift carries support_break_%_armour_on_freeze_or_
+    electrocute (50) in activeSkills' supportStats, the stats our Armour Break reader takes (conditions.BREAK_STATS ->
+    'Break 50% of Armour when Freezing or Electrocuting', rated at the Freeze + Electrocute rate). Before, the stat was in
+    no list and broke nothing."""
+    from builder.search import conditions
+
+    stat = "support_break_%_armour_on_freeze_or_electrocute"
+    engine.call("newBuild")
+    engine.call("setClass", className="Sorceress")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Frostbolt 20/0 1\nBreachlord's Rift 1/0 1", main=True)
+    skills = engine.call("activeSkills", supportStats=list(conditions.BREAK_STATS))["skills"]
+    main = next(s for s in skills if s["name"] == "Frostbolt")
+    print("PROBE POBA2B Breachlord's Rift on Frostbolt:", main.get("supportStats"))
+    assert (main.get("supportStats") or {}).get(stat) == pytest.approx(50)
+    assert conditions.BREAK_STATS[stat].format("50") == "Break 50% of Armour when Freezing or Electrocuting"
