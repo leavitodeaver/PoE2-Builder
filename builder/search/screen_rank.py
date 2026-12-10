@@ -124,3 +124,35 @@ def minion_rank(entry: dict) -> float:
     if minion <= 0 or minion < player:
         return 0.0
     return float(entry.get("rank", entry.get("value", entry.get("dps", 0.0))) or 0.0)
+
+
+# (SEARCHD13; the manager 9 Dec 14:20, COV80's bt5: a request requiring the Spell mechanic with no named main came back
+# under 0.5 as Siege Cascade on a Crossbow: the search dropped its one spell skill and the requirement went back in at
+# the end, so the run read failed) A required mechanic that names the MAIN SKILL's kind (Spell, Attack; Minion has its
+# own ruling above) on a request with no named main restricts the free-main screen to skills carrying it (tag or skill
+# type, as constraints' Required mechanics check reads them): the main carries the requirement from the first setup, so
+# no search step can drop it. Other mechanics (Cold, Curse, Bleed ...) can sit on a side skill: unchanged. Reading
+# (MEDIUM, by analogy with THE USER's minion ruling; the manager to confirm): "spells required" with no main = a spell
+# build. Switch POE2_SCREEN_MAIN_KIND=0: the old screen (any main).
+MAIN_KINDS = ("spell", "attack")
+MAIN_KIND_SWITCH = "POE2_SCREEN_MAIN_KIND"
+
+
+def main_kinds_wanted(request: Any) -> list[str]:
+    """The required main-skill kinds (MAIN_KINDS) of a request with no named main skill ([] when one is named or off)."""
+    if getattr(request, "main_skill", None) or os.environ.get(MAIN_KIND_SWITCH, "1") == "0":
+        return []
+    wanted = {str(m).lower() for m in getattr(getattr(request, "require", None), "mechanics", None) or []}
+    return [k for k in MAIN_KINDS if k in wanted]
+
+
+def carries(ctx: Any, name: str, mechanic: str) -> bool:
+    """The skill carries the mechanic by its gem's tags or skill types (lower case, as the requirement check)."""
+    gem = (getattr(ctx, "gems", None) or {}).get(name) or (getattr(ctx, "any_gems", None) or {}).get(name) or {}
+    return mechanic.lower() in {str(t).lower() for t in list(gem.get("tags") or []) + list(gem.get("skillTypes") or [])}
+
+
+def kind_filter(ctx: Any, skills: list[str], kinds: list[str]) -> list[str]:
+    """The skills carrying every wanted kind; all of them unchanged when none does (two kinds no one skill has)."""
+    kept = [s for s in skills if all(carries(ctx, s, k) for k in kinds)]
+    return kept or list(skills)

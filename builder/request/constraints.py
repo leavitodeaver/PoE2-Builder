@@ -570,14 +570,22 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
         carriers = {g["name"]: {t.lower() for t in g["tags"] + g["skillTypes"]} for g in data.gems}
 
         minion_main = not main and MINION_MECHANIC in {m.lower() for m in required["mechanics"]}
+        # (SEARCHD13, COV80's bt5; screen_rank.MAIN_KINDS) no main named: Spell / Attack required = the main skill carries it
+        kinds = [] if main or os.environ.get("POE2_SCREEN_MAIN_KIND", "1") == "0" else [
+            k for k in ("spell", "attack") if k in {m.lower() for m in required["mechanics"]}]
 
         def mechanics_check(f: dict) -> CheckResult:
             used = [g["name"] for g in enabled_gems(f)]
             found = {m for m in required["mechanics"] if any(m.lower() in carriers.get(n, ()) for n in used)}
             if minion_main:  # (SEARCHD12; THE USER 9 Dec ~12:00) no main named: minions = the main's damage is minions'
                 found = {m for m in found if m.lower() != MINION_MECHANIC or minion_damage_main(f, carriers)}
+            if kinds:
+                head = main_skill(f)
+                found = {m for m in found if m.lower() not in kinds or (head and m.lower() in carriers.get(head, ()))}
             wanted = "all of: " + listing(required["mechanics"]) + (" (minion: the main skill's damage from its minions)"
                                                                      if minion_main else "")
+            if kinds:
+                wanted += f" ({' / '.join(kinds)}: the main skill)"
             return CheckResult("Required mechanics", wanted, listing(found), found == set(required["mechanics"]))
         checks.append(mechanics_check)
     if forbidden["mechanics"]:
