@@ -152,3 +152,15 @@ def test_forge_stay_beats_the_uniform_window_for_a_moving_boss():
     old = bosses.stay_share(boss, 1.5, models.detonated_wait(0.5, 12.0))[0]
     assert there == pytest.approx(bosses.still_there(boss, 1.5, 0.88)[0])
     assert there >= old and f"x{old:.2f}" in how and "0.88 s" in how
+
+
+# --- Minion Pact's cut on its own group's copy only (MECH149's item; PoB tags by skill name) ---
+
+def test_minion_pact_cut_reaches_only_the_main_groups_copy():
+    zombies = Skill("Raise Zombie", summon={"limit": 6, "duration": 0, "persistent": True, "undead": True})
+    main = Skill("Spark", group=3, spell=True,
+                 support_stats={models.MINION_PACT_STAT: 100, "support_minion_pact_damage_+%_final": 30})
+    other = Skill("Spark", group=4, spell=True)  # (a second Spark group without Minion Pact)
+    stats = {"Speed": 2.0, "Life": 2000, "_minion_lives": {"Raise Zombie": 1500}}
+    mods, _ = models.minion_pact_model([zombies, main, other], main, stats)
+    assert len(mods) == 1 and mods[0]["skill"] == "Spark" and mods[0]["group"] == 3

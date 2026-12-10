@@ -3717,7 +3717,8 @@ def test_minion_pact_kills_a_minion_each_use_and_holds_its_bonus_to_uses_that_fi
     assert rate == pytest.approx(6 * 2 / (6 + 7.5 * 2)) and "Minion Pact" in how and "Without it: 0.00" in how
     mods, notes = models.minion_pact_model([zombies, main], main, stats)
     share = 6 / (6 + 7.5 * 2)  # (a minion is there for this share of uses)
-    assert mods == [models.raw_mod("Damage", "MORE", 100 * ((1 + 0.3 * share) / 1.3 - 1), "Spark")]
+    # (MECHBB6: the main group's copy only, models.main_group_only)
+    assert mods == [{**models.raw_mod("Damage", "MORE", 100 * ((1 + 0.3 * share) / 1.3 - 1), "Spark"), "group": 1}]
     assert notes[0]["confidence"].startswith("MEDIUM-LOW")
     # a sturdier minion (5,000 Life against 2,000 removed) dies every 3 uses
     sturdy = {**stats, "_minion_lives": {"Raise Zombie": 5000}}

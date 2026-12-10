@@ -41648,7 +41648,9 @@ def minion_pact_model(skills: list[Skill], main: Skill | None, stats: dict,
     if share >= 0.999:
         return [], []
     scale = (1 + more / 100 * share) / (1 + more / 100)
-    return [raw_mod("Damage", "MORE", 100 * (scale - 1), main.name)], [{
+    # (MECHBB6; MECH149's item, the manager 09 Dec 15:43: PoB tags the line by skill NAME, so a second group of the same
+    # skill without Minion Pact, counted in Full DPS, lost the 30% / 35% too: the main group's copy only, main_group_only)
+    return main_group_only([raw_mod("Damage", "MORE", 100 * (scale - 1), main.name)], main), [{
         "label": f"Minion Pact: a minion to take Life from*", "value": f"{share:.0%} of uses",
         "basis": f"{why}. PoB counts its {more:g}% more on every use while a minion is in your Presence; the gem gives it "
                  f"for removing a minion's Life, so x{scale:.3f}. Without Minion Pact the minions aren't killed "
