@@ -207,11 +207,18 @@ class GameData:
 
         return [unique_10(u) for u in uniques]
 
-    @cached_property
+    @property
     def runes(self) -> list[dict]:
+        """The augments under the rules in force NOW (A67-96: one list per rules10.on() value, so a process that switches
+        POE2_RULES after a first read gets the new rules' text, limits and socket-binding, as sync_rules sends PoB)."""
+        from builder import rules10
         from builder.search.items10 import rune_10  # (POBA3F: 1.0's augment limits / socket-binding, RUNE_FLAGS_10)
 
-        return [rune_10(r) for r in self._part("runes")["runes"]]
+        by_rules = self.__dict__.setdefault("_runes_by_rules", {})
+        on = rules10.on()
+        if on not in by_rules:
+            by_rules[on] = [rune_10(r) for r in self._part("runes")["runes"]]
+        return by_rules[on]
 
     @cached_property
     def mods(self) -> dict[str, list[dict]]:

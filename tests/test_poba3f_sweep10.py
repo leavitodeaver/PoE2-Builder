@@ -222,3 +222,28 @@ def test_sweep_tables_on_the_drop_at_export_list():
     """The sweep's note-made tables are on items10.DROP_AT_EXPORT_10 (r10/recheck/POBA3F.md)."""
     assert any("RUNE_TEXT_10" in x for x in items10.DROP_AT_EXPORT_10)
     assert "items10.POOL_GROUPS_REMOVED_10" in items10.DROP_AT_EXPORT_10
+
+
+def test_rune_data_follows_rules_switch_in_one_process(monkeypatch):
+    """A67-96: ONE GameData read under 1.0, then 0.5, then 1.0 again gives each rules' rune text and limits (RuneCatalog
+    built from the same object each time), the way sync_rules sends PoB the table of the rules in force."""
+    from types import SimpleNamespace
+
+    from builder.data import GameData
+    from builder.search.rares import RuneCatalog
+
+    data = GameData()
+
+    def hoghunt():
+        rune = next(r for r in data.runes if r["name"] == "Legacy of Hoghunt")
+        return rune["slots"]["two hand mace"]
+
+    def limit():
+        return RuneCatalog(SimpleNamespace(data=data), {}).limit("Soul Core of Quipolatl")
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert "+3% to Critical Hit Chance" in str(hoghunt()) and limit() == ("Soul Core of Quipolatl", 1)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "+5% to Critical Hit Chance" in str(hoghunt()) and limit() is None
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert "+3% to Critical Hit Chance" in str(hoghunt()) and limit() == ("Soul Core of Quipolatl", 1)
