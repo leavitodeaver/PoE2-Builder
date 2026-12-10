@@ -9207,6 +9207,18 @@ class Assumptions:
             bool(config_in.get("conditionFrozen")), (1 + shock_taken / 100) / (1 + last_shock / 100), own)
         if inc:
             hand_mods = hand_mods + [models.raw_mod("ActionSpeed", "INC", inc, tag="BossChill")]
+        # (POBAFIX3, POBA4C ranks 841 / 842: models.crit_on_you_mods' note) Morior Invictus' per-socket and Berek's Grip's
+        # while-Chilled reductions of the boss's crits; Berek's is a part-time benefit, off in the floors' recalculation
+        self.berek_part_time = 0.0
+        if any(models.MORIOR_CRIT.match(t.strip()) or models.BEREK_CRIT.match(t.strip()) for t in texts):
+            chilled = number(chill_seen.get("_chill_share_headline"))
+            if any(models.BEREK_CRIT.match(t.strip()) for t in texts) and 0 < chilled < boss_hits.SHOCK_FLOOR_WHOLE:
+                self.berek_part_time = chilled
+            in_floors = not getattr(self, "ledger_switch", {}).get(models.BEREK_FLOOR_KEY, True)
+            crit_mods, crit_notes = models.crit_on_you_mods(
+                build.call("sourceLines")["lines"], getattr(build, "equipped", {}) or {}, 0.0 if in_floors else chilled,
+                "the boss's Chills on you at its own per-use cadence" + (" (PoB's Chilled box on)" if chilled >= 1 else ""))
+            hand_mods, hand_notes = hand_mods + crit_mods, hand_notes + crit_notes
         hand_notes = hand_notes + chill_rows + ([{
             "label": "Slowing Potency on you after a charm use*", "value": charm_slow_how.split(": ", 1)[-1],
             "basis": charm_slow_how + " (recovery.CHARM_SLOW_POTENCY; PoB parses none of the line)",
@@ -14607,6 +14619,10 @@ class Assumptions:
             from builder.search import boss_hits
 
             self.ledger_part_time[boss_hits.BOSS_SHOCK_FLOOR_KEY] = self.boss_shock_part_time
+        if getattr(self, "berek_part_time", 0.0) > 0:  # (POBAFIX3: Berek's Grip while Chilled, off in the floors)
+            self.ledger_part_time[models.BEREK_FLOOR_KEY] = self.berek_part_time
+        elif models.BEREK_FLOOR_KEY in getattr(self, "ledger_part_time", {}):
+            del self.ledger_part_time[models.BEREK_FLOOR_KEY]
         mods += [{"kind": "Condition", "name": name} for name in found]
         mods += [models.raw_mod(f"Multiplier:LedgerShare{name}", "BASE", percent)
                  for name, percent in sorted(self.ledger_shares.items())]

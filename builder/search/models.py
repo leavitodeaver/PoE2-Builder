@@ -59224,3 +59224,69 @@ def hazard_sources(build, main: Skill | None, stats: dict, texts: list[str] | No
             rows.append({"name": name, "placed": rate, "rearm": rearm, "seconds": number((row or {}).get("duration")),
                          "limit": None, "main": False, "group": g})
     return rows
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# POBAFIX3 (POBA4C ranks 841 / 842; the manager's 05:05 note): two reductions of the boss's Critical Hits on you that PoB
+# parses but reads as 0, so the defences counted the boss's crits in full (an OVERCOUNT of its crits, an UNDERCOUNT of
+# defence).
+# - 841 Morior Invictus: "Hits against you have N% reduced Critical Damage Bonus per Socket filled" (ModCache 8228-8231):
+#   an EnemyModifier CritMultiplier INC with a Multiplier RunesSocketedIn{SlotName}, which PoB evaluates on the ENEMY's
+#   mod list (ModStore 496) though it sets it on the player's item mod list only (CalcSetup 1530): 0 sockets, 0.
+#   Ours: N x the item's filled sockets (its "Rune:" lines, not "None", at most its "Sockets:" count, as CalcSetup 1505
+#   counts them) as the same enemy mod without the multiplier (Hits only: PoB reads it with ModFlag.Hit, CalcDefence 2288).
+# - 842 Berek's Grip: "Hits against you have N% reduced Critical Hit Chance while you are Chilled" (ModCache 8234 /
+#   8237): an EnemyModifier CritChance INC flagged Hit, which CalcDefence 2283 sums with no cfg, so it never applies (ModDB:
+#   a flagged mod needs a cfg), and its Chilled is the ENEMY's condition, not yours. Ours: the player-side EnemyCritChance
+#   INC -N x your Chilled share (the boss's Chills on you: boss_hits.boss_chill_on_you at the headline's reading; PoB's
+#   own "Chilled" box on: all fight), the form PoB sums (ModParser 3847; COVP2's parrying model does the same). Being
+#   Chilled is part-time, so the reduction is a part-time BENEFIT: the floors read it off (the manager's 06:39 ruling),
+#   through the ledger's part-time effects (BEREK_FLOOR_KEY, in_stats), as BOSS_SHOCK_FLOOR_KEY does for the Shock.
+# (checked: every ModCache line whose EnemyModifier holds CritChance / CritMultiplier: 10 lines; "Enemies Blinded by you
+# have N% reduced Critical Hit Chance" carries no Hit flag and the plain "... reduced Critical Damage Bonus" is read with
+# the Hit flag, so those count in PoB; only these two read 0. No branch had a reader: git grep of every lane branch.)
+MORIOR_CRIT = re.compile(r"^Hits against you have (\d+(?:\.\d+)?)% reduced Critical Damage Bonus per Socket filled$", re.I)
+BEREK_CRIT = re.compile(r"^Hits against you have (\d+(?:\.\d+)?)% reduced Critical Hit Chance while you are Chilled$",
+                        re.I)
+BEREK_FLOOR_KEY = "BereksGripChilledCritForTheFloors"
+CRIT_ON_YOU_ENTRY = "model-pobafix3-crit-on-you"
+
+
+def filled_sockets(raw: str) -> int:
+    """The augments socketed in an item's text (its "Rune:" lines other than "None", at most its "Sockets:" count)."""
+    lines = [l.strip() for l in (raw or "").splitlines()]
+    sockets = next((len(l.split(":", 1)[1].split()) for l in lines if l.startswith("Sockets:")), None)
+    filled = sum(1 for l in lines if l.startswith("Rune:") and l.split(":", 1)[1].strip() not in ("", "None"))
+    return filled if sockets is None else min(filled, sockets)
+
+
+def crit_on_you_mods(source_lines: Iterable[dict], equipped: dict, chilled: float, chilled_how: str
+                     ) -> tuple[list[dict], list[dict]]:
+    """(PoB mods, notes) for Morior Invictus' per-socket and Berek's Grip's while-Chilled reductions of the boss's crits
+    (the comment above). `source_lines`: the bridge's sourceLines entries ({source "item:<slot>", text}); `equipped`:
+    {slot: option with .raw}; `chilled`: your Chilled share of the fight (0 for the floors' state)."""
+    mods, notes = [], []
+    for entry in source_lines:
+        text, source = str(entry.get("text") or "").strip(), str(entry.get("source") or "")
+        if (m := MORIOR_CRIT.match(text)) and source.startswith("item:"):
+            slot = source[len("item:"):]
+            option = (equipped or {}).get(slot)
+            filled = filled_sockets(getattr(option, "raw", "") or "")
+            cut = float(m.group(1)) * filled
+            if cut > 0:
+                mods.append(raw_mod("CritMultiplier", "INC", -cut, tag=CRIT_ON_YOU_ENTRY, enemy=True, hit_only=True))
+            notes.append({"label": "Reduced Critical Damage Bonus of hits against you per socket filled*",
+                          "value": f"{cut:g}% reduced", "entry": CRIT_ON_YOU_ENTRY, "confidence": "HIGH",
+                          "basis": f"{m.group(1)}% x {filled} filled socket(s) on your {slot}; PoB reads 0 (its "
+                                   "per-socket count is looked up on the enemy); without it: 0", "play": ""})
+        elif m := BEREK_CRIT.match(text):
+            cut = float(m.group(1)) * min(max(chilled, 0.0), 1.0)
+            if cut > 0:
+                mods.append(raw_mod("EnemyCritChance", "INC", -cut, tag=CRIT_ON_YOU_ENTRY))
+            notes.append({"label": "Reduced Critical Hit Chance of hits against you while Chilled*",
+                          "value": f"{cut:.1f}% reduced on average", "entry": CRIT_ON_YOU_ENTRY, "confidence": "MEDIUM",
+                          "basis": f"{m.group(1)}% while you are Chilled x {chilled:.0%} of the fight Chilled "
+                                   f"({chilled_how}); a part-time benefit: the defence floors read it off; PoB reads 0 "
+                                   "(the enemy's Chilled, and a Hit-flagged mod it sums with no flags); without it: 0",
+                          "play": ""})
+    return mods, notes

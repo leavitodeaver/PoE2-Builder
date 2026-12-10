@@ -148,3 +148,24 @@ def test_black_doubt_skills_short_already_sacrifices_nothing():
 
     # the sustain floor then reads the skills' own refill: 50 / 80, as without the ring
     assert sustain({**stats, **income.rates})[0] == pytest.approx(50 / 80)
+
+
+# Ranks 841 / 842: the boss's crits on you (models.crit_on_you_mods' note) ------------------------------------------------
+
+
+def test_morior_invictus_reads_its_filled_sockets_and_berek_its_chilled_share():
+    from builder.search import models
+
+    raw = "\n".join(["Rarity: UNIQUE", "Morior Invictus", "Grand Regalia", "Sockets: S S S S", "Rune: Soul Core of Tacati",
+                     "Rune: None", "Rune: Desert Rune", "Implicits: 0"])
+    assert models.filled_sockets(raw) == 2 and models.filled_sockets("Rarity: Normal\nGrand Regalia") == 0
+    lines = [{"source": "item:Body Armour", "text": "Hits against you have 20% reduced Critical Damage Bonus per Socket filled"},
+             {"source": "item:Ring 1", "text": "Hits against you have 50% reduced Critical Hit Chance while you are Chilled"}]
+    mods, notes = models.crit_on_you_mods(lines, {"Body Armour": SimpleNamespace(raw=raw)}, 0.3, "test")
+    morior, berek = mods
+    assert (morior["name"], morior["type"], morior["value"], morior.get("enemy")) == ("CritMultiplier", "INC", -40.0, True)
+    assert (berek["name"], berek["type"], berek["value"]) == ("EnemyCritChance", "INC", -15.0)
+    assert len(notes) == 2
+    # the floors' state (Chilled share 0): Berek's adds nothing, Morior's stays
+    mods, notes = models.crit_on_you_mods(lines, {"Body Armour": SimpleNamespace(raw=raw)}, 0.0, "floors")
+    assert [m["name"] for m in mods] == ["CritMultiplier"] and len(notes) == 2

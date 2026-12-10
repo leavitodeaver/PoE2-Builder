@@ -2537,6 +2537,12 @@ def chill_and_freeze_on_you(chill_seen: dict, freeze_seen: dict, texts: list[str
         inc, frozen, rows = run(chill, freeze)
         pick_how = ""
         old_chill, old_freeze = chill, freeze
+    # (POBAFIX3: models.crit_on_you_mods, Berek's Grip) your Chilled share at the headline's reading, kept on chill_seen
+    # for the "while you are Chilled" readers (PoB's own Chilled box on: all fight)
+    headline = {**chill, "_onyou_cadence": "use", "_onyou_dodge": ON_YOU_DODGE, "_onyou_red_lands": False,
+                "_onyou_ground": GROUND_CHILL}
+    boss_chill_on_you(headline, texts, chilled_box)
+    chill_seen["_chill_share_headline"] = 1.0 if chilled_box else float(headline.get("_chill_share", 0.0))
     alt = [(f"{d:.0%} of its dodgeable hits dodged", run(chill, freeze, "use", d)[0]) for d in ON_YOU_DODGE_ROWS]
     alt.append(("its red-flash hits land (a tanky build that stands in them)", run(chill, freeze, "use", red_lands=True)[0]))
     alt.append(("every strike, not every use (HITS_EVERY: an upper bound)", run(chill, freeze, "strike")[0]))
