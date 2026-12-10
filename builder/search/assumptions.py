@@ -22825,7 +22825,8 @@ class Assumptions:
           the djinn Commands' own names (DJINN_COMMAND_MANA, djinn_commands_model's presses). PoB's own Command rows in
           the side groups are left out only for the Commands charged here (models.ITEM_CHARGED_COMMAND_IDS, by the row's
           skill id); every other Command row (the Water Djinn's Bubble, ...) is charged there from PoB's cost. Not
-          charged (named, DJINN_COMMAND_MANA's note): Kelari's Judgment (a cost type not Mana's, UNVERIFIED)."""
+          charged (named, DJINN_COMMAND_MANA's note): Ruzhan's Fury / Zealotry (no player Command). (MECHD34) Kelari's
+          Judgment by the minute channelled (models.DJINN_CHANNEL_MANA_PER_MINUTE)."""
         build = self.build
         total, parts = 0.0, []
         shares = getattr(build, "player_time_shares", None) or {}
@@ -22844,7 +22845,8 @@ class Assumptions:
         for key, got in sorted((item or {}).items()) if isinstance(item, dict) else ():
             minion = str(key).startswith("Command: ")
             kind = (models.command_kind(key) if minion else
-                    key if key in models.DJINN_COMMAND_MANA else None)  # (A67-95: the djinn Commands by name)
+                    key if key in models.DJINN_COMMAND_MANA or key in models.DJINN_CHANNEL_MANA_PER_MINUTE
+                    else None)  # (A67-95: the djinn Commands by name; MECHD34: Kelari's Judgment by the minute)
             if kind and minion and not key[len("Command: "):].startswith(kind) and f"Command: {kind}" in item:
                 continue  # (the same presses under the Command's own name, "Command: Shattering Roar": one charge)
             rate = number(got[0]) if kind and isinstance(got, (tuple, list)) and got else 0.0

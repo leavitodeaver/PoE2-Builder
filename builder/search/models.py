@@ -2412,10 +2412,9 @@ COMMAND_MANA = {
 # 1-40, by djinn_commands_model's Command names (its presses in item_presses). Checked: every GrantedEffects id holding
 # "Djinn" and ending "Player", with its GrantedEffectsPerLevel CostAmounts and CostTypes (game 26650308,
 # scratch/mechd33_djinnids.py); PoB's three (Data/Skills other.lua: CommandSandDjinnKnifeThrowPlayer 3, CommandWater-
-# DjinnBubblePlayer 7, CommandFireDjinnLivingBombPlayer 2 at level 1) agree. Not charged (named): Kelari's Judgment
-# (CommandSandDjinnHandSlamPlayer: CostTypes [9], not Mana's 0, 232 at level 1; which resource is UNVERIFIED), Ruzhan's
-# Fury and Ruzhan's Zealotry (no player Command granted effect in 26650308: nothing to charge, checked by the same
-# search). Navira's Bubble / Oasis / ES Recharge Commands aren't in DJINN_COMMANDS; PoB's Bubble row is charged by the
+# DjinnBubblePlayer 7, CommandFireDjinnLivingBombPlayer 2 at level 1) agree. Kelari's Judgment is charged by the minute
+# (DJINN_CHANNEL_MANA_PER_MINUTE below). Not charged (named): Ruzhan's Fury and Ruzhan's Zealotry (no player Command
+# granted effect in 26650308: nothing to charge, checked by the same search). Navira's Bubble / Oasis / ES Recharge Commands aren't in DJINN_COMMANDS; PoB's Bubble row is charged by the
 # side groups (side_mana_spend) as any skill row.
 DJINN_COMMAND_MANA = {
     "Kelari's Brutality": (3, 4, 5, 5, 6, 7, 8, 10, 11, 12, 14, 16, 18, 20, 22, 25, 27, 30, 34, 37, 41, 45, 50, 55, 61,
@@ -2431,6 +2430,19 @@ DJINN_COMMAND_MANA = {
     "Navira's Fracturing": (3, 4, 4, 5, 6, 7, 8, 9, 10, 12, 13, 15, 17, 19, 21, 23, 26, 29, 32, 35, 39, 43, 47, 52, 57, 63,
                             69, 76, 83, 91, 99, 108, 118, 129, 141, 153, 167, 182, 198, 215),
 }
+# (MECHD34; the manager 10 Dec 13:35 (6), MECHD33's UNVERIFIED cost type, an OVERCOUNT where the Mana cap binds) Kelari's
+# Judgment's player Command (CommandSandDjinnHandSlamPlayer, ActiveSkills command_minion_channelled: a Channel) costs
+# Mana PER MINUTE while you channel: its CostTypes [9] is CostTypes row 9 (0-based; Mana is 0), PoB's Data/Costs.lua [10]
+# "ManaPerMinute" (base_mana_cost_per_minute, divisor 60; PoB's export writes the rows 1-based), the type Flameblast
+# carries too (checked: GrantedEffects FlameblastPlayer CostTypes [9] in 26650308, and PoB's act_int.lua Flameblast
+# cost = { ManaPerMinute = 337 } at level 1). Amounts by level 1-40 (GrantedEffectsPerLevel CostAmounts, 26650308). A
+# press costs them / 60 x the seconds you channel alongside Kelari: djinn_commands_model's own channel, JUDGMENT_STAGES x
+# JUDGMENT_STAGE_SECONDS (its 2 s, LOW, the model's play), base cost (the build's cost modifiers not read).
+DJINN_CHANNEL_MANA_PER_MINUTE = {
+    "Kelari's Judgment": (232, 274, 321, 372, 429, 492, 561, 638, 721, 813, 914, 1025, 1145, 1278, 1423, 1581, 1753,
+                          1942, 2147, 2371, 2615, 2881, 3171, 3485, 3828, 4200, 4604, 5043, 5519, 6037, 6598, 7207, 7867,
+                          8582, 9357, 10196, 11105, 12090, 13155, 14307),
+}
 # (MECHD33, A67-95) The PoB / game skill id of each Command whose Mana press_mana charges from item_presses: PoB lists
 # some of them as rows of their own (Data/Skills: CommandPackleaderPlayer, CommandCorpseBeetleExplodePlayer,
 # CommandMistRavenPlayer, CommandMadFlightPlayer, CommandSandDjinnKnifeThrowPlayer, CommandFireDjinnLivingBombPlayer;
@@ -2443,6 +2455,7 @@ COMMAND_SKILL_IDS = {
     "Kelari's Brutality": "CommandSandDjinnKnifeThrowPlayer", "Kelari's Deception": "CommandSandDjinnExplosiveTeleportPlayer",
     "Ruzhan's Brand": "CommandFireDjinnLivingBombPlayer", "Ruzhan's Trap": "CommandFireDjinnFireRunesPlayer",
     "Ruzhan's Reckoning": "CommandFireDjinnMeteorPlayer", "Navira's Fracturing": "CommandWaterDjinnGroundBurstPlayer",
+    "Kelari's Judgment": "CommandSandDjinnHandSlamPlayer",  # (MECHD34: not in PoB's Data/Skills; one charge if it comes)
 }
 ITEM_CHARGED_COMMAND_IDS = frozenset(COMMAND_SKILL_IDS.values())
 
@@ -2469,8 +2482,11 @@ def command_mana(minion: str, level: int | None) -> float:
     """(MECHBB7, COMMAND_MANA's note) the Command's base Mana a press at gem `level` (None: 20, R10_COMMON's item-granted
     skills at level 20); 0 for a Command not in the table."""
     costs = COMMAND_MANA.get(minion) or DJINN_COMMAND_MANA.get(minion)
-    if not costs:
+    per_minute = DJINN_CHANNEL_MANA_PER_MINUTE.get(minion)  # (MECHD34: Kelari's Judgment, by the minute channelled)
+    if not costs and not per_minute:
         return 0.0
+    if not costs:
+        return per_minute[max(1, min(len(per_minute), int(level or 20))) - 1] / 60 * JUDGMENT_STAGES * JUDGMENT_STAGE_SECONDS
     return float(costs[max(1, min(len(costs), int(level or 20))) - 1])
 # 1.0 (R10 MECHBB1; 1.0.0 lines 984 / 985 / 986, UNDERCOUNTS before): Skeletal Brute's Command: Shattering Roar "Cooldown
 # is now 3 seconds (previously 8 seconds)"; Skeletal Frost Mage's "Cooldown on Command: Ice Armour is now 6 seconds
