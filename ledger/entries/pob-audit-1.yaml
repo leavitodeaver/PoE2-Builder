@@ -1,0 +1,25 @@
+# POBA1 (9 Dec 2026): fixes from the audit of gem stats the coverage score counted only because PoB reads them
+# (scratch/manager/pobaudit/POBA1_results.tsv). Each entry: PoB's reading, why it is wrong, and our model.
+
+- id: model-poba1-arakaali-lust-poison-count
+  title: "Arakaali's Lust: more Hit damage per Poison on the boss, from the build's own Poisons (PoB reads 0 Poisons: an UNDERCOUNT up to 40%)"
+  kind: model
+  model: arakaali_lust_model
+  stats: ["support_debilitate_hit_damage_+%_final_per_poison_stack", "support_debilitate_hit_damage_max_poison_stacks"]
+  skill: ["Arakaali's Lust"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    PoB maps the support (sup_dex.lua SupportArakaalisLustPlayer) to Damage MORE ModFlag.Hit per the enemy's
+    Multiplier:PoisonStacks, limitVar 40 (limitTotal), and only the config box multiplierPoisonOnEnemy (ConfigOptions
+    1731) sets that multiplier (checked: grep of PoB's Modules / Classes / Data for PoisonStacks: CalcOffence 5256 reads it
+    back as a Poison-count override, nothing writes it; the tool never sets the box). Probe POE2T18000 (Poisonburst Arrow
+    + Arakaali's Lust, real PoB): TotalDPS 45.907 with and without the support; box 3: 57.18 (+24%), box 10: 64.82
+    (capped), but the box also replaces PoB's own Poison count (PoisonDPS 51.4 -> 87.2), so it can't be the fix. Our
+    model (builder/search/pobaudit1.py) adds per x Poisons % more Hit damage on the main skill's group: Poisons = the
+    main skill's running Poisons (PoisonStackPotential x PoisonStacksMax) at most the Poison limit (only that many act,
+    RESEARCH68 R68-7; whether the rest count as "on the Enemy" UNVERIFIED: the uncapped count is a row). 1.0.0 line 1753:
+    capped at 40% more under 1.0 (rules10.on()), at 40 Poisons under 0.5. Other skills' Poisons not read.
+  sources: ["builder/search/pobaudit1.py (arakaali_lust_model)", "builder/search/assumptions.py (after the crossbow block)",
+            "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_arakaali.py (POE2T18000)"]
+  test_in_game: "Arakaali's Lust on a Poison skill: does the hit damage rise 8% per Poison on the boss, and do Poisons past your Poison limit count?"
+  status: proposed

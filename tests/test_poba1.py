@@ -1,0 +1,44 @@
+"""POBA1: the PoB audit's fixes (builder/search/pobaudit1.py). Pure: no PoB."""
+
+from __future__ import annotations
+
+from builder import rules10
+from builder.search import models, pobaudit1
+
+SUPPORT = {pobaudit1.ARAKAALI_PER: 8, pobaudit1.ARAKAALI_MAX: 40}
+
+
+def _main():
+    return models.Skill.of({"name": "Poisonburst Arrow", "group": 1}) if hasattr(models.Skill, "of") else \
+        models.Skill(name="Poisonburst Arrow", group=1)
+
+
+def test_arakaali_more_caps_at_40_percent_under_1_0_and_at_40_poisons_under_0_5():
+    assert pobaudit1.arakaali_more(8, 40, 3, True) == 24
+    assert pobaudit1.arakaali_more(8, 40, 10, True) == 40
+    assert pobaudit1.arakaali_more(8, 40, 10, False) == 80
+    assert pobaudit1.arakaali_more(8, 40, 50, False) == 320
+    assert pobaudit1.arakaali_more(8, 40, 0, True) == 0
+
+
+def test_arakaali_counts_the_main_skills_poisons_up_to_the_limit():
+    main = _main()
+    stats = {"PoisonStackPotential": 0.5, "PoisonStacksMax": 4}  # 2 Poisons running, limit 4
+    mods, notes = pobaudit1.arakaali_lust_model(main, SUPPORT, stats)
+    assert len(mods) == 1 and mods[0]["name"] == "Damage" and mods[0]["type"] == "MORE"
+    assert mods[0]["value"] == 16 and mods[0].get("modFlags") == ["Hit"]
+    assert notes[0]["entry"] == pobaudit1.ARAKAALI_ENTRY
+    # past the limit: the lower reading leads (the Poisons that act), the uncapped count a row
+    mods, notes = pobaudit1.arakaali_lust_model(main, SUPPORT, {"PoisonStackPotential": 3.0, "PoisonStacksMax": 1})
+    assert mods[0]["value"] == 8
+    assert "24.0%" in notes[0]["basis"]
+
+
+def test_arakaali_needs_the_support_and_poisons():
+    main = _main()
+    assert pobaudit1.arakaali_lust_model(main, {}, {"PoisonStackPotential": 1, "PoisonStacksMax": 1}) == ([], [])
+    mods, notes = pobaudit1.arakaali_lust_model(main, SUPPORT, {"PoisonStackPotential": 0, "PoisonStacksMax": 1})
+    assert mods == [] and notes
+    assert pobaudit1.arakaali_lust_model(None, SUPPORT, {}) == ([], [])
+    assert pobaudit1.arakaali_lust_model(main, SUPPORT, {"PoisonStackPotential": 1, "PoisonStacksMax": 1},
+                                         {pobaudit1.ARAKAALI_ENTRY}) == ([], [])

@@ -35,6 +35,7 @@ from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
 from builder.search import cov81  # (R10 COV81's coverage models)
+from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
 from builder.search.context import gem_of, skill_types_of
 from builder.search.conditions import (CHILL_FIELDS, INFUSED_SET, ailment_uptime, chill_share, curse_uses, natural_distance,
@@ -10713,6 +10714,15 @@ class Assumptions:
                 main, {**stats, **build.call("stats", fields=["ProjectileCount"])}, forbidden)
             hand_mods, hand_notes = hand_mods + bolt_mods, hand_notes + bolt_notes
             hit_cut(build, bolt_mods, main.name)  # (MECHB54: its hits a use, models.with_hits_per_use)
+        if main is not None and group and any(g.get("name") == pobaudit1.ARAKAALI and g.get("enabled", True)
+                                              for g in group.get("gems") or []):  # (POBA1: Arakaali's Lust's Poisons)
+            poba1_raw = build.call("activeSkills", supportStats=[pobaudit1.ARAKAALI_PER, pobaudit1.ARAKAALI_MAX])
+            poba1_row = main_row([s for s in poba1_raw["skills"] if not s.get("disabled")], main.name,
+                                 getattr(main, "group", None)) or {}
+            poba1_mods, poba1_notes = pobaudit1.arakaali_lust_model(
+                main, poba1_row.get("supportStats") or {},
+                build.call("stats", fields=["PoisonStackPotential", "PoisonStacksMax"]), forbidden)
+            hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
         if main is not None and group and main.name in models.WHIRL_SKILLS:  # (GEM12: Whirlwind stages, then collapse)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             whirl_mods, whirl_notes = models.whirlwind_stage_model(main, sets, forbidden, previous=self.mods)
