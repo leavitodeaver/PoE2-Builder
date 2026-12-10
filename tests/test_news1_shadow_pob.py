@@ -226,4 +226,6 @@ def test_pob_links_hazard_supports_to_the_1_0_traps(engine):
         engine.call("addItem", raw=RUNE_GEAR)
         engine.call("addSkillGroup", text=text, main=True)
         seen.append(engine.call("stats", fields=["HazardRearmChance", "TotalDPS"]))
-    assert not seen[0].get("HazardRearmChance") and seen[1]["HazardRearmChance"] > 0
+    # (the rows' is_hazard stat gives PoB's CanCreateHazards: Rearm's chance is PoB's "Chance To Rearm" DPS more)
+    assert not seen[0].get("HazardRearmChance") and seen[1].get("HazardRearmChance", 0) > 0
+    assert seen[1]["TotalDPS"] > seen[0]["TotalDPS"]

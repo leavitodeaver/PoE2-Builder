@@ -369,6 +369,7 @@ def test_the_1_0_trap_rows_are_hazards_and_fire_trap_a_detonator():
             ["gems"] if "TrapTool" in (r.get("weaponTypes") or [])}
     assert len(rows) == 7 and all("Hazard" in r["skillTypes"] and "hazard" in r["tags"] for r in rows.values())
     assert [n for n, r in rows.items() if "Detonator" in r["skillTypes"]] == ["Fire Trap"]
+    assert all("is_hazard" in r["model"]["stats"] for r in rows.values())
 
 
 def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_nodes(monkeypatch):
