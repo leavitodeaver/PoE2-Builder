@@ -29,3 +29,26 @@
             "https://poe2db.tw/us/Tawhoas_Tending"]
   test_in_game: "Not needed (the game's own flag)."
   status: proposed
+
+- id: model-cov82-annihilation-conversion
+  title: "Annihilation (Hayoxi's Fulmination): 100% of its Physical converted to the supported curse gem's damage tags (models.annihilation_conversion)"
+  kind: model
+  model: hayoxi_annihilation
+  stats: ["display_annihilation_tag_conversion"]
+  skill: ["Annihilation"]
+  confidence: MEDIUM
+  notes: >-
+    Was closed as flavour by the stat-id regex ("display_"). Meaning (annihilation stat description, game 26650308):
+    "100% of Physical Damage Converted to other Damage Types matching the Supported Curse Gem's Tags". PoB holds the
+    stat with no map (sup_int.lua SupportTriggeredAnnihilationPlayer), and annihilation_model's note said "PoB keeps its
+    damage Physical: the conversion isn't applied (an error either way, not modelled)": against the boss's Armour, with
+    Physical modifiers alone, while the game deals the curse's types (Despair: Chaos; Elemental Weakness: Fire, Cold,
+    Lightning, whose resistances that curse lowers; Vulnerability: Physical, nothing to convert; Temporal Chains /
+    Enfeeble: no damage tag, stays Physical) (checked: the curse gems' tagString in PoB Gems.lua). Read: skill
+    conversion lines (SkillPhysicalDamageConvertTo<type>, CalcOffence 79-80) tagged to Annihilation, several matching
+    types sharing the 100% equally (MEDIUM: the game scales conversions past 100% down in proportion; no text gives
+    another split). The same under the 0.5 and 1.0 rules. Real PoB: tests/test_engine_cov82.py (a Chaos Damage INC
+    raises Annihilation under Despair only with the conversion).
+  sources: ["builder/search/models.py (annihilation_conversion, annihilation_model)", "vendor/PathOfBuilding-PoE2/src/Data/Gems.lua (curse tagString)"]
+  test_in_game: "Not needed (the game's own text); the equal split across Elemental Weakness's three types: UNVERIFIED in-game."
+  status: proposed

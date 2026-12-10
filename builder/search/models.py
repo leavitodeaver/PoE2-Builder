@@ -40371,6 +40371,34 @@ def annihilation_landing(boss: dict | None, moves: str = "exponential") -> tuple
                           f"blast's hits while it stays ({how})")
 
 
+# (COV82; display_annihilation_tag_conversion, a flavour close re-read by meaning) Annihilation's own line: "100% of
+# Physical Damage Converted to other Damage Types matching the Supported Curse Gem's Tags" (annihilation statset
+# description, game 26650308; PoB holds the stat with no map, sup_int.lua, so before this it scored the blast as plain
+# Physical against the boss's Armour with Physical modifiers alone, "an error either way" in the note). The curse's
+# GEM tags (PoB Gems.lua tagString / GameData gems' tags): Despair -> Chaos, Elemental Weakness -> Fire, Cold and
+# Lightning, Vulnerability -> Physical (nothing to convert), Temporal Chains / Enfeeble -> none (stays Physical).
+# Several matching types share the 100% equally (MEDIUM: the game scales conversions past 100% down in proportion; no
+# text gives another split), as skill conversion (PoB's SkillPhysicalDamageConvertTo<type>, applied first, CalcOffence
+# 79-80), tagged to Annihilation only.
+ANNIHILATION_TYPES = ("Fire", "Cold", "Lightning", "Chaos")
+
+
+def annihilation_conversion(curse: str) -> tuple[list[dict], str]:
+    """(COV82, above) (conversion lines for Annihilation, how) from the supported curse gem's tags."""
+    tags = set(_SKILL_TAGS.get(curse) or ()) if _SKILL_TAGS else None
+    if tags is None:
+        skill_elements(curse)  # (loads _SKILL_TAGS)
+        tags = set(_SKILL_TAGS.get(curse) or ())
+    targets = [t for t in ANNIHILATION_TYPES if t in tags]
+    kept = "Physical" in tags
+    if not targets:
+        return [], (f"its Physical stays Physical ({curse}'s gem tags hold no other damage type)")
+    share = 100.0 / (len(targets) + (1 if kept else 0))
+    lines = [raw_mod(f"SkillPhysicalDamageConvertTo{t}", "BASE", share, ANNIHILATION) for t in targets]
+    return lines, (f"its Physical converted to {', '.join(targets)} ({share:.3g}% each: {curse}'s gem tags; several "
+                   "share the 100% equally, MEDIUM)")
+
+
 def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill | None,
                        areas: dict[str, tuple[float, str]] | None = None,
                        boss: dict | None = None) -> tuple[list[dict], list[dict], set[int]]:
@@ -40384,6 +40412,7 @@ def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill 
     notes: list[dict] = []
     groups: set[int] = set()
     shares = {c.name: c for c in curses}
+    converting = False  # (COV82: one curse's conversion; the lines are tagged by the skill's name, not its group)
     for blast in blasts:
         cast = next((s for s in skills if s.group == blast.group and s.name in shares), None)
         curse = shares[cast.name] if cast is not None else None
@@ -40438,6 +40467,11 @@ def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill 
                     how += (f"; the {extra:.3f} extra casts/s take {lost:.1%} of {main.name}'s time ({took:.2f} s "
                             "each)")
         mods += trigger_rate(ANNIHILATION, rate * ANNIHILATION_HITS * landing)
+        converted = "no curse: its damage left Physical"
+        if curse is not None and not converting:
+            lines, converted = annihilation_conversion(curse.name)
+            mods += lines
+            converting = bool(lines) or converting
         if rate > 0:
             groups.add(blast.group)
         lands = (f"{ANNIHILATION_HITS} hits each over 2 s, x{landing:.3f} of them on the boss: {landing_how} (MECH143, "
@@ -40447,9 +40481,8 @@ def annihilation_model(skills: list[Skill], curses: list[CurseUse], main: Skill 
                  "in the 1.7 m column all 2 s)")
         notes.append({"label": "Annihilation (Hayoxi's Fulmination) per second*", "value": round(rate, 3),
                       "basis": (f"one each time a Cursed Ground area has persisted {HAYOXI_DELAY:g} s: {how}; "
-                                f"{lands}; PoB alone gives it no rate (0). PoB keeps "
-                                "its damage Physical: the conversion to the curse's damage types isn't applied (an "
-                                "error either way, not modelled)"),
+                                f"{lands}; PoB alone gives it no rate (0); {converted} (COV82: PoB "
+                                "alone keeps it Physical)"),
                       **({"play": play} if play else {}),
                       "confidence": confidence})
     return mods, notes, groups

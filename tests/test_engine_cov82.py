@@ -55,3 +55,35 @@ def test_tawhoa_vengeance_takes_totem_damage_modifiers(engine):
     print("PROBE tawhoa totem damage", before, after, flush=True)
     assert before > 0
     assert after > before * 1.2
+
+
+def _annihilation_dps(build) -> float:
+    full = build.call("stats", fields=["SkillDPS"])
+    return sum(d["dps"] for d in full.get("SkillDPS") or [] if d["name"] == models.ANNIHILATION)
+
+
+def test_annihilation_under_despair_is_chaos_damage(engine):
+    """display_annihilation_tag_conversion (a flavour close, WRONG): Annihilation converts 100% of its Physical to the
+    supported curse gem's damage tags. Under Despair (Chaos) the model gives SkillPhysicalDamageConvertToChaos 100, so a
+    Chaos Damage INC now raises Annihilation (before: Physical, untouched by it)."""
+    payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"]))
+    skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("addSkillGroup", text="Despair 20/0 1\nHayoxi's Fulmination 1/0 1")
+    search.assumptions.apply()
+    search.assumptions.apply()
+    mods = list(search.assumptions.mods or [])
+    assert any(m.get("name") == "SkillPhysicalDamageConvertToChaos" for m in mods)
+    plain = [m for m in mods if not str(m.get("name", "")).startswith("SkillPhysicalDamageConvertTo")]
+    chaos = models.raw_mod("ChaosDamage", "INC", 100, tag="COV82Chaos")
+    rows = {}
+    for label, base in (("converted", mods), ("physical", plain)):
+        build.call("setAssumptions", mods=base, fields=[])
+        before = _annihilation_dps(build)
+        build.call("setAssumptions", mods=base + [chaos], fields=[])
+        rows[label] = (before, _annihilation_dps(build))
+    print("PROBE annihilation chaos", rows, flush=True)
+    assert rows["converted"][0] > 0 and rows["converted"][1] > rows["converted"][0] * 1.2
+    assert rows["physical"][1] == pytest.approx(rows["physical"][0], rel=1e-6)
