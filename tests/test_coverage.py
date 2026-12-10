@@ -91,7 +91,7 @@ def test_build_blind_spots_list_noops_and_unread_gem_stats():
     found = coverage.build_blind_spots(
         [{"source": "item:Gloves", "text": "10% reduced Trap Duration"},
          {"source": "item:Ring 1", "text": "+30 to maximum Life"}],
-        ["Mana Tempest", "Ember Fusillade", "Volcanic Fissure", "Starborn Onslaught", "Eye of Winter", "Overextend"])
+        ["Mana Tempest", "Ember Fusillade", "Volcanic Fissure", "Starborn Onslaught", "Eye of Winter", "Sunder", "Overextend"])
     kinds = {(b["kind"], b["line"]) for b in found}
     assert ("no-op", "10% reduced Trap Duration") in kinds
     # (GEM67 settled Ember Fusillade's blazing_cluster_subsequent_targeting_radius as no effect on a lone boss
@@ -106,6 +106,9 @@ def test_build_blind_spots_list_noops_and_unread_gem_stats():
     # (TRAIN 172: COV77 closed Eye of Winter's forward distance override, coverage-cov77.yaml; Overextend's self-Daze
     # stands in, one of six gems with a stat still unread on the merged tree)
     assert ("gem stat", "projectile_firing_forward_distance_override") not in kinds
+    # (COV82 round 4: R104-19 answered, model-cov82-sunder-cascade-angle closes Sunder's angle; the stand-in is
+    #  Overextend's daze_self_on_critical_hit_for_X_ms, unread in the shared coverage.json of 10 Dec)
+    assert ("gem stat", "cascade_aftershock_angle_offset_override") not in kinds
     assert ("gem stat", "daze_self_on_critical_hit_for_X_ms") in kinds
     assert not any(b["source"] == "gem: Mana Tempest" for b in found)  # its stats are counted now
     assert not any("maximum Life" in b["line"] for b in found)

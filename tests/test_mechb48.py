@@ -20,7 +20,7 @@ def test_the_chance_line_and_upheaval_add_fissures_on_a_line_skill():
                                              {models.FISSURE_EXTRA_STAT: 2}, [CHANCE], 0.4)
     assert mods[0]["value"] == pytest.approx(100 * (3.3 * 2.5 - 1))  # 1 + 2 + 30%, all in melee (MECHB51: R42-5's
     assert notes[0]["entry"] == models.FISSURE_ENTRY and "x2.500" in notes[0]["basis"]  # 2.5 areas a wave; at range
-    assert "2 of its 5 areas a wave: x6.600" in notes[0]["basis"]  # (the aimed one; rows 2 and 3 areas)
+    assert "1 of its 5 areas a wave: x3.300" in notes[0]["basis"]  # (the aimed one; rows 1 and 4 areas: COV82, R104-19)
     assert model_entry(CHANCE).id == models.FISSURE_ENTRY
 
 

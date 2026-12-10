@@ -146,3 +146,16 @@
   sources: ["scratch/manager/research/pinnacle-knockback-distance-r96.md (R95-20)", "builder/search/models.py (knockback_more, COV82)"]
   test_in_game: "A WSF thrust on a pinnacle against a known floor tile would size the base push."
   status: proposed
+
+- id: model-cov82-sunder-cascade-angle
+  title: "Sunder's cascade angle offset (60) barely moves the areas on one boss: MECHB51's 2.5 of 5 stays, rows widened to 1 and 4 (models.FISSURE_ALONG)"
+  kind: model
+  model: fissure_along
+  stats: ["cascade_aftershock_angle_offset_override"]
+  skill: ["Sunder"]
+  confidence: LOW
+  notes: >-
+    RESEARCH104 R104-19 (LOW): the count hinges on the spacing reading (1 or 3 of 5 on a 0.5 m boss, 2 or 4 on a
+    1.0-1.5 m one), not on the angle (UNVERIFIED: a random wander or branch of up to 60 degrees a step). A clip settles it.
+  sources: ["builder/search/models.py (FISSURE_ALONG, COV82)", "scratch/manager/research/cov82-poba3c-questions-r104.md (R104-19)"]
+  status: proposed

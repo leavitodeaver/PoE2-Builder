@@ -43746,7 +43746,12 @@ FISSURE_OWN_HIT = {"Starborn Onslaught": 1.0}  # (R39-5: the impact's own area h
 # (2-3), its shockwaves hitting only "other enemies around them" (0 on a lone boss). Every area of one use taken to
 # hit the same enemy (MEDIUM: no text forbids it). Glacial Cascade's final spike (its own set) stays as the Fissure model
 # had it. Vivid Stampede's 4 landings a Stag: not a Fissure skill (named in the report).
-FISSURE_ALONG = {"Glacial Cascade": (6.0, (5.0, 7.0), "of its 8 bursts"), "Sunder": (2.5, (2.0, 3.0), "of its 5 areas")}
+FISSURE_ALONG = {"Glacial Cascade": (6.0, (5.0, 7.0), "of its 8 bursts"), "Sunder": (2.5, (1.0, 4.0), "of its 5 areas")}
+# (COV82; RESEARCH104 R104-19, LOW; the coverage template cascade_aftershock_angle_offset_override 60, 4.5) Sunder's rows
+# widen from (2, 3) to (1, 4): by the spacing reading, 1 of 5 (90% of both radii summed) or 3 of 5 (90% of one radius)
+# on a 0.5 m boss, 2 or 4 of 5 on a 1.0-1.5 m one; the headline 2.5 stays (between them). The 60-degree offset (a random
+# wander or branch of up to 60 degrees a step, UNVERIFIED) barely changes the count, so no number reads it (a clip of the
+# cascade settles both; area of effect grows the count, not modelled: the rows say so).
 # (MECHB51; PLANS7 gs-entangle-vines.md; RESEARCH42 R42-8, MEDIUM cap per enemy / LOW-MEDIUM one hit on attaching) Entangle's
 # Vines set (PoB "Vines", ShowAverage: one vine a use): "Attaches a Vine every 0.1 seconds", "Can attach up to 3 Vines to
 # each enemy" (entangle_vines_maximum_number_of_vines_allowed 3; +3 when Overgrown), "Vines remain attached for up to 1
