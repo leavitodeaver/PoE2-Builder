@@ -33,3 +33,29 @@ def test_hoghunt_reads_3_percent_in_pob_under_1_0(engine, monkeypatch):
     finally:
         monkeypatch.delenv("POE2_RULES", raising=False)
         engine.sync_rules()
+
+
+def test_every_rune_text_10_entry_is_in_pobs_table(engine, monkeypatch):
+    """Every RUNE_TEXT_10 slot's 1.0 lines (and Bonded lines) are what PoB's data.itemMods.Runes holds under 1.0; the
+    print lists which of them PoB's parser reads (a line it can't read is the tool's models' to read, or a labelled gap)."""
+    from builder.search import items10
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    engine.sync_rules()
+    for name, slots in items10.RUNE_TEXT_10.items():
+        for slot, over in slots.items():
+            for field in ("lines", "bonded"):
+                if field not in over:
+                    continue
+                code = f"""
+                    local entry = data.itemMods.Runes[{name!r}][{slot!r}]
+                    local list = {'entry.bonded' if field == 'bonded' else 'entry'}
+                    local out = {{ }}
+                    for _, line in ipairs(list) do
+                        local mods, extra = modLib.parseMod(line)
+                        out[#out + 1] = line .. "=" .. ((mods and not extra) and "parsed" or "unparsed")
+                    end
+                    return table.concat(out, "|")"""
+                answer = _ask(engine, code)
+                print("PROBE rune", name, slot, field, answer)
+                assert [part.rsplit("=", 1)[0] for part in answer.split("|")] == over[field], (name, slot, answer)
