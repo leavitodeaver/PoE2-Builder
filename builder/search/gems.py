@@ -787,6 +787,9 @@ class Gems:
         first = next((i for i, g in enumerate(group["gems"]) if g["support"]), len(names))  # the actives come first
         supports = names[first:]
         required = set() if meta else self.required_supports
+        from builder.search import pins  # (UI2: a support pinned to this group's skill keeps its slot)
+
+        required = required | pins.pinned_in(self.ctx, group)
         shortlist = self._shortlist(meta, granted)
         stats = self.usage_stats()
         offered = self.candidates(index, groups)
