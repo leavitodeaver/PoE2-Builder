@@ -51,15 +51,18 @@
       <form id="request-form" class="card" autocomplete="off">
         <div class="card-head">
           <input id="name" class="title-input" placeholder="Request name" aria-label="Request name">
-          <div class="actions">
-            <button type="button" id="validate">Check request</button>
-            <button type="button" id="save">Save</button>
-            <button type="button" id="optimize" class="primary">Optimize</button>
-          </div>
         </div>
+        <nav class="form-index" aria-label="Parts of the request">
+          <button type="button" data-target="sec-character">Character</button>
+          <button type="button" data-target="sec-choices">Require &amp; ban</button>
+          <button type="button" data-target="sec-weapons">Weapons</button>
+          <button type="button" data-target="sec-owned">Your items</button>
+          <button type="button" data-target="sec-defence">Defence</button>
+          <button type="button" data-target="sec-budget">Budget &amp; goal</button>
+        </nav>
         <ul id="issues" class="issues" hidden></ul>
 
-        <section>
+        <section id="sec-character">
           <h3>Character</h3>
           <div class="grid">
             <label>Class <select id="class_name"></select></label>
@@ -78,7 +81,7 @@
           <p id="selection-note" class="notice" role="status" hidden></p>
         </section>
 
-        <section>
+        <section id="sec-choices">
           <h3>Requirements and bans <span class="hint">type a name and press Enter</span></h3>
           <table class="choices">
             <thead><tr><th></th><th>Require</th><th>Ban</th></tr></thead>
@@ -86,7 +89,7 @@
           </table>
         </section>
 
-        <section>
+        <section id="sec-weapons">
           <h3>Weapons</h3>
           <div class="grid">
             <label>Weapon type <select id="weapon_type"></select></label>
@@ -97,7 +100,7 @@
           </div>
         </section>
 
-        <section>
+        <section id="sec-owned">
           <h3>Your own items <span class="hint">items you already have: kept in their slot, never counted in the budget</span></h3>
           <p class="hint">Copy an item in the game (hover it, press Ctrl+C) or from PoB, paste it here and press Read. A ring or a one-handed weapon needs its slot.</p>
           <div class="grid">
@@ -109,7 +112,7 @@
           <ul id="owned-list" class="owned-list"></ul>
         </section>
 
-        <section>
+        <section id="sec-defence">
           <h3>Defence</h3>
           <div class="grid">
             <label>Style <select id="defence"></select></label>
@@ -135,7 +138,7 @@
           </div>
         </section>
 
-        <section>
+        <section id="sec-budget">
           <h3>Budget and goal</h3>
           <div class="grid">
             <label title="The whole build's spend. Any one item may take all of it. Leave it empty for the best build with costs ignored.">Budget (divines) <input id="divines" type="number" min="0" step="any" placeholder="None: costs ignored"></label>
@@ -151,6 +154,15 @@
             <textarea id="seed_code" rows="2" placeholder="Paste a PoB code to optimize from"></textarea></label>
           <label class="block">Notes <textarea id="notes" rows="2"></textarea></label>
         </section>
+
+        <div class="form-footer">
+          <span class="hint form-footer-note" id="form-footer-note"></span>
+          <div class="actions">
+            <button type="button" id="validate">Check request</button>
+            <button type="button" id="save">Save</button>
+            <button type="button" id="optimize" class="primary">Optimize</button>
+          </div>
+        </div>
       </form>
 
       <aside class="card tree-panel" id="tree-panel" aria-label="Passive tree for requirements and bans">

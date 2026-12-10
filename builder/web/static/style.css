@@ -416,3 +416,24 @@ label.wide textarea { width: 100%; font-family: var(--font-mono); }
 .label-medium { color: #e6dc9a; border-color: #6d6326; background: #2a2710; }
 .label-high { color: #a9e0b8; border-color: #2e5a3c; background: #142a1b; }
 .label-assumed, .label-1-0-preview { color: #b9c9f0; border-color: #3b4f80; background: #151d33; }
+
+/* The request form (UI1 slice 2): a section index, a sticky action bar, toggle-style ascendancies --------------- */
+
+.form-index { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.form-index button { padding: 4px 12px; font-size: 0.85rem; border-radius: 999px; background: #0f0c09; border-color: var(--border); color: var(--muted); }
+.form-index button:hover { color: var(--heading); border-color: var(--accent); }
+#request-form section { scroll-margin-top: 48px; }
+.form-footer {
+  position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px 16px;
+  flex-wrap: wrap; margin: 18px -20px -18px; padding: 12px 20px; border-top: 1px solid var(--border-strong);
+  background: rgba(18, 14, 11, 0.96); border-radius: 0 0 var(--radius) var(--radius); backdrop-filter: blur(4px);
+}
+.form-footer .actions { margin-top: 0; }
+.form-footer-note { overflow-wrap: anywhere; }
+@media (max-width: 860px) { .form-footer { bottom: 58px; } }
+#ascendancies label {
+  padding: 3px 10px 3px 6px; border: 1px solid var(--border); border-radius: 999px; background: #0f0c09; cursor: pointer;
+}
+#ascendancies label:hover { border-color: var(--border-strong); }
+#ascendancies label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--heading); }
+#ascendancies .class-group.current .class-name { color: var(--heading); }

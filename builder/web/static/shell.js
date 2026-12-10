@@ -181,6 +181,28 @@ $("art-extract").addEventListener("click", async () => {
   artStatus();
 });
 
+// The request form: its section index, and what Optimize will do (UI1 slice 2) ------------------------------------
+
+for (const button of document.querySelectorAll(".form-index [data-target]")) {
+  button.addEventListener("click", () => {
+    const target = document.getElementById(button.dataset.target);
+    target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    target.querySelector("input, select, textarea")?.focus({ preventScroll: true });
+  });
+}
+
+function footerNote() {
+  const minutes = Number($("effort_minutes").value) || 10;
+  const cls = $("class_name").value || "any class";
+  const skill = $("main_skill").value.trim() || "any main skill";
+  const budget = $("ssf").checked ? "solo self-found" : $("divines").value ? `${$("divines").value} divine budget` : "no budget";
+  $("form-footer-note").textContent = `${cls} · ${skill} · ${budget} · searches for ${minutes} minute${minutes === 1 ? "" : "s"}`;
+}
+
+$("request-form").addEventListener("input", footerNote);
+$("request-form").addEventListener("change", footerNote);
+extend("writeForm", (original, request) => { original(request); footerNote(); });
+
 // Start -----------------------------------------------------------------------------------------------
 
 route();
