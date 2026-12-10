@@ -234,7 +234,8 @@ def after_call(build: Any, method: str, result: Any) -> Any:
     is_k = knight.is_knight(build)
     if method == "sourceLines":
         own = knight.lines_of(knight.allocation(build)) if is_k else lines_of(allocation(build), held_weapons(build))
-        extra = [{"source": f"passive:{node}", "text": text} for node, text, parsed in own if not parsed]
+        extra = [{"source": f"passive:{node}", "text": text} for node, text, parsed in own
+                 if not parsed and not (is_k and text in knight.MODELLED_GRANTS)]
         return {**result, "lines": [*(result.get("lines") or []), *extra]}
     if result.get("className") == HOST_CLASS:
         result = {**result, "className": CLASS, "ascendClassName": build.virtual_ascendancy,

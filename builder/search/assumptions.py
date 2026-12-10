@@ -9336,7 +9336,10 @@ class Assumptions:
                     valour_inside = bool(conditions_mod.boss_in_presence(build, None).get("_boss_in_presence", True))
                 except Exception as valour_error:
                     valour_failed = f"{type(valour_error).__name__}: {valour_error}"
-            valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves, valour_strikes, 0.0, valour_inside)
+            from builder.preview import knight as valour_knight  # (A67-68 (a): the same Glory consumed as the Knight's rows)
+
+            valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves, valour_strikes,
+                                                               valour_knight.glory_consumed(build), valour_inside)
             if valour_failed and valour_rows:
                 valour_rows[0]["basis"] += f". The fight's moves couldn't be read ({valour_failed}): taken as 0 moves"
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows

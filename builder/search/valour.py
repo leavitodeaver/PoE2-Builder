@@ -30,6 +30,7 @@ Valour "increased" line (none seen in the notes: UNVERIFIED).
 """
 from __future__ import annotations
 
+import math
 import re
 
 VALOUR_MAX_BASE = 40.0  # (poe2db 1.0, 8 Dec 2026, provisional) maximum Valour by default
@@ -89,33 +90,53 @@ def valour_per_glory(lines: list[str]) -> float:
                if (m := VALOUR_ON_GLORY.match(str(t).strip())) and float(m.group(2)) > 0)
 
 
-def blocks_rage(lines: list[str]) -> bool:
+def blocks_rage(lines: list[str], in_presence: bool = True, glory_consumed: float = 0.0) -> bool:
     """True when the build has Valour (1.0: "while you have Valour you cannot gain Rage"): Rage held reads 0. The 0.5
     rules (POE2_RULES=0.5) have no Valour: False. (R10 NEWD2) Every Valour source counts (has_valour): a Knight with
-    Honourbound holds no Rage (an OVERCOUNT before, for Rage Knights)."""
+    Honourbound holds no Rage (an OVERCOUNT before, for Rage Knights). (AUDIT69 A67-68 (b)) Only when Valour is held:
+    a build whose only sources are Honourbound's timed / Glory lines holds none with the boss outside its Presence and
+    no Glory consumed (a caller that doesn't say: inside, as conditions.rage_held today)."""
     from builder import rules10
 
-    return rules10.on() and has_valour(lines)
+    if not rules10.on() or not has_valour(lines):
+        return False
+    if valour_per_metre(lines) > 0 or any(VALOUR_ANY.search(str(t)) and not VALOUR_TIMED.match(str(t).strip())
+                                          and not VALOUR_ON_GLORY.match(str(t).strip()) for t in lines or ()):
+        return True
+    return valour_timed(lines, in_presence) + valour_per_glory(lines) * max(0.0, glory_consumed) > 0
+
+
+def honourbound_cycle(lines: list[str], strikes: float = 0.0, glory_consumed: float = 0.0,
+                      in_presence: bool = True) -> tuple[float, float, float, float]:
+    """(R10 NEWD2; AUDIT69 A67-68 (a): the ONE place the Honourbound cycle is read, for the defence here and for
+    knight.knight_model's Waves of Justice / Oathsworn) (Valour a second, maximum Valour, seconds to fill, seconds
+    Honourbound): Valour from a Rare / Unique in your Presence and from Glory consumed (`glory_consumed` a second: the
+    caller's, the same in both: knight.glory_consumed); none while Honourbound; its Strikes spend 5 each (no Strike, or no
+    Honourbound: held the rest of the fight, inf)."""
+    most = maximum_valour(lines)
+    gain = valour_timed(lines, in_presence) + valour_per_glory(lines) * max(0.0, glory_consumed)
+    if gain <= 0:
+        return 0.0, most, math.inf, 0.0
+    bound = any(HONOURBOUND.search(str(t).strip()) for t in lines or ())
+    hold = most / HONOURBOUND_SPEND / strikes if bound and strikes > 0 else math.inf
+    return gain, most, most / gain, hold
 
 
 def honourbound_held(lines: list[str], strikes: float = 0.0, glory_consumed: float = 0.0,
                      in_presence: bool = True) -> tuple[float, str]:
-    """(R10 NEWD2) (Valour held on average, how) from the timed / Glory sources (Honourbound's): Valour fills at its
-    rate to the maximum (its mean over the fill: half the maximum); with Honourbound it then counts as maximum until
-    the build's Strikes have spent it (5 a Strike; no Strike: the rest of the fight); without Honourbound it stays full.
-    (0, how) with no rate (the boss outside your Presence and no Glory consumed)."""
-    most = maximum_valour(lines)
-    gain = valour_timed(lines, in_presence) + valour_per_glory(lines) * max(0.0, glory_consumed)
+    """(R10 NEWD2) (Valour held on average, how) from the timed / Glory sources (Honourbound's), through
+    honourbound_cycle: Valour fills at its rate to the maximum (half on average while filling); with Honourbound it then
+    counts as maximum until the build's Strikes have spent it; without Strikes or Honourbound it stays full. (0, how)
+    with no rate."""
+    gain, most, fill, hold = honourbound_cycle(lines, strikes, glory_consumed, in_presence)
     if gain <= 0:
         return 0.0, ("Valour from a Rare or Unique in your Presence / Glory consumed: the boss outside your Presence and "
                      "no Glory consumed read: none")
-    fill = most / gain
     bound = any(HONOURBOUND.search(str(t).strip()) for t in lines or ())
-    if not bound or strikes <= 0:
+    if not math.isfinite(hold):
         return most, (f"{gain:.2f} Valour a second fills {most:g} in {fill:.0f} s, then "
                       + ("Honourbound (counted as maximum Valour) with no Strike to spend it" if bound else "held full")
                       + f": {most:g} held (the fight's first {fill:.0f} s below it: a row, LOW)")
-    hold = most / HONOURBOUND_SPEND / strikes
     held = (most / 2 * fill + most * hold) / (fill + hold)
     return held, (f"{gain:.2f} Valour a second fills {most:g} in {fill:.1f} s (half on average), then Honourbound counts "
                   f"as maximum while {most / HONOURBOUND_SPEND:g} Strikes at {strikes:.2f}/s spend it ({hold:.1f} s): "

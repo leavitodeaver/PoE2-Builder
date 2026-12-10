@@ -59,6 +59,9 @@ NODES: dict[str, tuple[tuple[str, ...], list[tuple[str, bool]]]] = {
     "Block": ((), [("8% increased Block chance", True)]),
     "Righteous Bastion": (("Block",), [("Gain Guard for 4 seconds equal to 25% of Damage Blocked", False)]),
 }
+# (NEWD2) granted skills this module models itself: their "Grants Skill" line stays out of sourceLines, so the generic
+# "granted by a passive, PoB built no skill: not counted" row doesn't contradict the model's row
+MODELLED_GRANTS = frozenset({"Grants Skill: Liberator's Chariot"})
 STANDARDS = ("Maraketh Standard", "Karui Standard", "Vaal Standard", "Ezomyte Standard", "Kalguuran Standard")
 # Lead the Crusade's "Select One" (R103-3 (c)): option 1's more Damage and option 2's less Damage taken need a SINGLE
 # Rare or Unique enemy in your Presence (PoB parses those two only partly: modelled here); the Surrounded halves PoB parses.
@@ -150,23 +153,35 @@ def chariot_rate(hits: float, glory_flat: float, glory_inc: float, use_time: flo
     return glory / (CHARIOT_GLORY + glory * max(0.0, use_time)), glory
 
 
-def honourbound_cycle(in_presence: bool, glory_consumed: float, strikes: float,
-                      valour_max: float) -> tuple[float, float, float, str]:
-    """(seconds to reach maximum Valour, seconds Honourbound, Waves of Justice a second while Honourbound, how): Valour
-    from the boss in your Presence (4 every 2 s) and Glory consumed (4 per 10); none while Honourbound; each Strike
-    while Honourbound consumes 5 for a Wave of Justice; Honourbound ends when it is spent (taken: at 0, LOW). With no
-    Strike it never ends (counted as maximum Valour): one Honourbound, the fight long."""
-    gain = (VALOUR_PER_2S / 2 if in_presence else 0.0) + VALOUR_PER_10_GLORY / 10 * max(0.0, glory_consumed)
-    if gain <= 0:
-        return math.inf, 0.0, 0.0, "no Valour source (the boss outside your Presence, no Glory consumed): never"
-    fill = valour_max / gain
-    if strikes <= 0:
-        return fill, math.inf, 0.0, (f"{gain:.2f} Valour a second fills {valour_max:g} in {fill:.1f} s; no Strike spends "
-                                     f"it: Honourbound the rest of the fight")
-    waves = valour_max / VALOUR_PER_STRIKE
-    held = waves / strikes
-    return fill, held, strikes, (f"{gain:.2f} Valour a second fills {valour_max:g} in {fill:.1f} s; then {waves:g} "
-                                 f"Strikes at {strikes:.2f}/s spend it in {held:.1f} s")
+def chariot_hit(build: Any) -> tuple[float, str]:
+    """(AUDIT69 A67-61: the main's hit scaled carried its SUPPORTS' multipliers onto a granted attack they don't support)
+    (one charge's hit, how): Weapon 1's own damage (bridge.weaponDamage: base + local, the tooltip's) as a 558% attack
+    scored by bridge.grantedAttackHit with the build's GLOBAL modifiers (attack, melee, area, damage types, crit) and none
+    of the main skill's supports; (0, why) without a weapon or a bridge."""
+    from builder.search import models
+
+    try:
+        weapon = build.call("weaponDamage")
+        if not weapon.get("found") or not weapon.get("damage"):
+            return 0.0, "no weapon in Weapon 1: no Chariot hit"
+        row = build.call("grantedAttackHit", id="LiberatorsChariot", name="Liberator's Chariot",
+                         mult=CHARIOT_PCT / 100, crit=weapon.get("crit") or 5, damage=weapon["damage"],
+                         types=["Melee", "Physical"])
+    except Exception as error:
+        return 0.0, f"not scored ({type(error).__name__})"
+    hit = models.number(row.get("AverageDamage"))
+    if hit <= 0:
+        return 0.0, f"PoB scored no hit ({row.get('reason') or 'no reason given'})"
+    return hit, (f"{hit:,.0f} a charge: Weapon 1's own damage ({weapon.get('type') or 'weapon'}) at {CHARIOT_PCT:g}% with "
+                 f"the build's global modifiers, none of the main skill's supports (PoB's grantedAttackHit; hit and crit "
+                 f"chance in)")
+
+
+def glory_consumed(build: Any) -> float:
+    """(AUDIT69 A67-68 (a)) Glory a second the build's Knight consumes, as knight_model last read it (the Chariot's): the
+    one number both the Waves / Oathsworn rows and valour.py's defence (assumptions' Valour block) feed to
+    valour.honourbound_cycle. Other Glory skills' spending isn't added (an UNDERCOUNT of Valour, said in the row)."""
+    return getattr(build, "knight_glory_consumed", 0.0) if is_knight(build) else 0.0
 
 
 def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -221,9 +236,10 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         else:
             if inside:
                 mods.append(models.raw_mod("DamageTaken", "MORE", -CRUSADE_MORE, tag="Knight"))
-            notes.append({"label": f"Lead the Crusade: 15% more Damage while Surrounded{ASTERISK}", "value": 0,
-                          "confidence": "MEDIUM",
-                          "basis": (f"a lone boss doesn't Surround you (PoB's Surrounded condition reads it); its "
+            notes.append({"label": f"Lead the Crusade: 15% more Damage while Surrounded{ASTERISK}",
+                          "value": "PoB's Surrounded condition", "confidence": "MEDIUM",
+                          "basis": (f"PoB applies the line under its Surrounded condition (a lone boss doesn't Surround "
+                                    f"you; a line that makes you count as Surrounded turns it on); its "
                                     f"15% less Damage taken with the single Unique in your Presence: "
                                     f"{'applied' if inside else 'not'} ({where}){ASTERISK}")})
     # Liberator's Chariot
@@ -236,7 +252,9 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         if chariot_uses > 0:
             mods.append({**models.raw_mod("DPS", "MORE", -100 * chariot_uses * use_time, main.name),
                          models.PLAYER_TIME_KEY: "Liberator's Chariot's charges"})
-        dps = chariot_uses * hit * CHARIOT_PCT / own if attack and own > 0 else 0.0
+        charge_hit, charge_how = chariot_hit(build)
+        dps = chariot_uses * charge_hit
+        upper = chariot_uses * hit * CHARIOT_PCT / own if attack and own > 0 else 0.0
         inc_said = f" x {1 + glory['inc'] / 100:.2f} (increased Glory generation)" if glory["inc"] else ""
         added += dps
         notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
@@ -244,20 +262,27 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"boss x 100% of its {models.UNIQUE_MONSTER_POWER:g} Power x 50% less from a Unique"
                                 f"{inc_said}"
                                 f" + {glory['flat']:.2f} a second from the build's Glory lines), {chariot_uses:.3f} "
-                                f"charges a second, each one hit of {CHARIOT_PCT:g}% against {main.name}'s {own:.0f}% "
-                                f"(its weapon hit scaled, LOW; a spell main: 0, its weapon hit isn't read) and "
+                                f"charges a second, each one hit: {charge_how}; and "
                                 f"{use_time:.2f} s of the fight (one attack time + 0.10 s, LOW: the charge's length "
                                 f"isn't published). Not counted (GAPs, no numbers anywhere): the crash Explosion, the "
-                                f"Banner Aura placed when the charge ends; its 400% more Stun buildup{ASTERISK}"),
+                                f"Banner Aura placed when the charge ends; its 400% more Stun buildup. Upper row: "
+                                f"{main.name}'s hit scaled by {CHARIOT_PCT:g}% / its {own:.0f}% (its supports carried "
+                                f"over, A67-61): {upper:,.0f} DPS{ASTERISK}"),
                       "play": f"Charge the boss with Liberator's Chariot each time Glory is full{ASTERISK}"})
-    # Honourbound, Oathsworn
+    # Honourbound, Oathsworn (valour.honourbound_cycle: the one reading, A67-68 (a))
+    build.knight_glory_consumed = chariot_uses * CHARIOT_GLORY
     if "Honourbound" in have:
         strikes = uses if "strike" in tags else 0.0
-        fill, held, waves, how = honourbound_cycle(inside, chariot_uses * CHARIOT_GLORY, strikes,
-                                                   valour.VALOUR_MAX_BASE)
+        gain, most, fill, held = valour.honourbound_cycle(texts, strikes, glory_consumed(build), inside)
+        waves = strikes if math.isfinite(held) else 0.0
         cycle = fill + held
+        how = ("no Valour source (the boss outside your Presence, no Glory consumed): never" if gain <= 0 else
+               f"{gain:.2f} Valour a second fills {most:g} in {fill:.1f} s; " + (
+                   f"then {most / VALOUR_PER_STRIKE:g} Strikes at {strikes:.2f}/s spend it in {held:.1f} s"
+                   if math.isfinite(held) else "no Strike spends it: Honourbound the rest of the fight"))
         notes.append({"label": f"Honourbound's Waves of Justice{ASTERISK}", "value": 0, "confidence": "LOW",
-                      "basis": (f"{how} (maximum Valour {valour.VALOUR_MAX_BASE:g}: poe2db's Valour keyword, "
+                      "basis": (f"{how}; Glory consumed: the Chariot's only (other Glory skills' not added: an "
+                                f"UNDERCOUNT of Valour) (maximum Valour {most:g}: poe2db's Valour keyword, "
                                 f"provisional; the player's own maximum UNVERIFIED); Waves of Justice "
                                 f"{waves * (held / cycle if math.isfinite(cycle) and cycle > 0 else 0):.2f} a second on "
                                 f"average. Their damage is published nowhere (a GAP, an UNDERCOUNT): 0 until the 11 Dec "

@@ -11810,6 +11810,26 @@ function bridge.weaponWard()
 	return out
 end
 
+-- (R10 NEWD2, AUDIT69 A67-61; builder/preview/knight.chariot_hit) Weapon 1's own damage as Item.lua's weaponData holds it
+-- (base + local added, increased and quality: the tooltip's), per damage type { min, max }, and its Critical Hit Chance,
+-- for a granted weapon attack PoB has no skill for (Liberator's Chariot): grantedAttackHit then scores it with the build's
+-- global modifiers only, none of the main skill's supports. { found = false } without a weapon there.
+function bridge.weaponDamage(args)
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local item = env and env.player and env.player.itemList and env.player.itemList[(args and args.slot) or "Weapon 1"]
+	local wd = item and item.weaponData and item.weaponData[1]
+	if not wd then
+		return { found = false }
+	end
+	local out = { found = true, damage = { }, crit = jsonNumber(wd.CritChance or 5), type = item.type }
+	for _, t in ipairs({ "Physical", "Lightning", "Cold", "Fire", "Chaos" }) do
+		if (wd[t .. "Max"] or 0) > 0 then
+			out.damage[t] = { jsonNumber(wd[t .. "Min"] or 0), jsonNumber(wd[t .. "Max"]) }
+		end
+	end
+	return out
+end
+
 -- (SEARCHB22, RESEARCH93 R93-18) Bloodbarrier's Corrupted Blood scales by your Physical / damage-over-time modifiers, not
 -- Bleeding ones (its stat is a BASE damage; KeywordPopups CorruptedBlood: "not affected by any stats related to Bleeding").
 -- PoB grants it as the extra skill BloodbarrierPlayer (Physical + DamageOverTime) but works out its damage only when the

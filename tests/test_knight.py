@@ -62,16 +62,32 @@ def test_the_chariot_and_the_honourbound_cycle_from_the_builds_own_rates():
     uses, glory = knight.chariot_rate(2.0, 1.5, 0.0, 0.6, 20.0)
     assert glory == pytest.approx(21.5) and uses == pytest.approx(21.5 / (100 + 21.5 * 0.6))
     assert knight.chariot_rate(0.0, 0.0, 0.0, 0.6, 20.0) == (0.0, 0.0)  # (no source: 0)
-    # Valour: 2 a second in Presence + 0.4 per Glory consumed; 40 maximum; 8 Strikes spend it
-    fill, held, waves, _ = knight.honourbound_cycle(True, 10.0, 2.0, 40.0)
-    assert fill == pytest.approx(40 / 6.0) and held == pytest.approx(4.0) and waves == 2.0
-    assert knight.honourbound_cycle(False, 0.0, 2.0, 40.0)[0] == math.inf
-    assert knight.honourbound_cycle(True, 0.0, 0.0, 40.0)[1] == math.inf  # (no Strike: Honourbound to the end)
+    # Valour (valour.honourbound_cycle, the one reading: A67-68 (a)): 2 a second in Presence + 0.4 per Glory consumed;
+    # 40 maximum; 8 Strikes spend it
+    from builder.search import valour
+
+    honour = [t for t, _ in knight.NODES["Honourbound"][1]]
+    gain, most, fill, held = valour.honourbound_cycle(honour, 2.0, 10.0, True)
+    assert gain == pytest.approx(6.0) and fill == pytest.approx(40 / 6.0) and held == pytest.approx(4.0)
+    assert valour.honourbound_cycle(honour, 2.0, 0.0, False)[2] == math.inf
+    assert valour.honourbound_cycle(honour, 0.0, 0.0, True)[3] == math.inf  # (no Strike: Honourbound to the end)
+
+
+class _Fake(SimpleNamespace):
+    """A fake build whose bridge answers the Chariot's two calls (a 3,000 hit) and nothing else."""
+
+    def call(self, method, **kwargs):
+        if method == "weaponDamage":
+            return {"found": True, "damage": {"Physical": [100, 200]}, "crit": 5, "type": "One Hand Sword"}
+        if method == "grantedAttackHit":
+            assert kwargs["mult"] == pytest.approx(5.58)
+            return {"AverageDamage": 3000.0}
+        raise KeyError(method)
 
 
 def _build(tags=("attack", "melee", "strike")):
     gems = {"Boneshatter": {"tags": list(tags)}}
-    build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), equipped={})
+    build = _Fake(ctx=SimpleNamespace(gems=gems), equipped={})
     maa.before_call(build, "setClass", {"className": "Duelist", "ascendancy": "Knight"})
     return build
 
@@ -90,7 +106,7 @@ def test_the_model_applies_the_allocation(monkeypatch):
     assert any(m.get("name") == "Damage" and m.get("type") == "MORE" and m.get("value") == 15 for m in mods)
     assert any(m.get("line") == "Empowered Attacks deal 20% increased Damage" for m in mods)  # (PoB parses it)
     uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
-    assert added == pytest.approx(uses * 1000 * 558 / 200)
+    assert added == pytest.approx(uses * 3000)  # (A67-61: the weapon's own 558% hit, not the main's supported hit)
     assert any(m.get("playerTime") for m in mods)  # (the charges' time taken from the main)
     labels = [n["label"] for n in notes]
     assert any(label.startswith("Honourbound's Waves of Justice") for label in labels)
@@ -99,9 +115,12 @@ def test_the_model_applies_the_allocation(monkeypatch):
     monkeypatch.setattr(conditions, "boss_in_presence", lambda build, texts=None: {"_boss_in_presence": False})
     mods, _, _ = knight.knight_model(build, SimpleNamespace(name="Boneshatter"), stats)
     assert not any(m.get("name") == "Damage" and m.get("type") == "MORE" for m in mods)
-    # a spell main: no Chariot hit read
+    assert any("Upper row" in n["basis"] for n in notes if n["label"].startswith("Liberator's Chariot"))
+    # a spell main: no Glory from its hits; the flat Glory lines still fill it (2.5 a second)
     spell = _build(("spell",))
-    assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == 0
+    uses, _ = knight.chariot_rate(0.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
+    assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == pytest.approx(uses * 3000)
+    assert build.knight_glory_consumed > 0 and knight.glory_consumed(build) == build.knight_glory_consumed
 
 
 def test_a_knight_goes_to_pob_as_a_mercenary_and_reads_back_as_a_knight():
@@ -113,6 +132,7 @@ def test_a_knight_goes_to_pob_as_a_mercenary_and_reads_back_as_a_knight():
     texts = [e["text"] for e in lines]
     assert "Skills which require Glory generate 3 Glory every 2 seconds" in texts  # (unparsed: the Glory model reads it)
     assert "Empowered Attacks deal 20% increased Damage" not in texts  # (PoB parses it: an assumption line)
+    assert "Grants Skill: Liberator's Chariot" not in texts  # (modelled here: no generic 'not counted' row)
     assert not any("Valour of the Blackguard" in t or "Karui" in t for t in texts)  # (no Master at Arms line)
 
 
@@ -169,6 +189,11 @@ def test_a_knight_search_scores_its_nodes_on_real_pob(engine, monkeypatch):
     search.resolve()
     assert search.build.call("stats", fields=["TotalDPS"])["TotalDPS"] > bare
     assert any(n.get("label", "").startswith("Knight") for n in search.assumptions.active)
+    chariot = next(n for n in search.assumptions.active if n.get("label", "").startswith("Liberator's Chariot"))
+    assert "not scored" not in chariot["basis"], chariot["basis"]  # (A67-61: bridge.weaponDamage + grantedAttackHit ran)
+    hit, how = knight.chariot_hit(search.build)
+    print("CHARIOT", hit, how)
+    assert hit > 0 or "no weapon" in how
     search.tree.ascendancy_round()
     assert knight.legal(search.build.knight_alloc) and search.build.knight_chosen_for
 
@@ -192,5 +217,7 @@ def test_valour_from_every_source_blocks_rage_and_feeds_the_defence(monkeypatch)
     assert valour.valour_held(honour, 0.0, strikes=2.0, in_presence=False)[0] == 0
     mods, rows = valour.valour_model(honour, 0.0, strikes=2.0)
     assert any(m["name"] == "Armour" and m["value"] == pytest.approx(held, abs=1e-3) for m in mods) and rows
+    # A67-68 (b): no Valour held (the boss outside your Presence, no Glory consumed): Rage isn't blocked
+    assert not valour.blocks_rage(honour, in_presence=False) and valour.blocks_rage(honour, False, 10.0)
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert not valour.blocks_rage(honour)
