@@ -7893,7 +7893,7 @@ class Assumptions:
         # r10-mechc2 / t171 keep this one, not a second in the hand-mods block
         totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
             build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), main.name if main is not None else None,
-            getattr(build, "totem_cost_ratio", None))
+            getattr(build, "totem_cost_ratio", None), self.mods)  # (MECHBB6: the flat cost scaled too)
         cap_mods_cost, cap_notes = totem10_mods, cap_notes + totem10_rows
         # (MECHC64: the capped share of the main skill's Mana spend, for conditions' Sigil of Power stages)
         build.mana_cap_scale = 1 + number(cap_mods[0]["value"]) / 100 if cap_mods else 1.0

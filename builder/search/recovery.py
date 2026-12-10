@@ -5444,9 +5444,29 @@ def pob_round(value: float, places: int = 2) -> float:
     return math.floor(value * power + 0.5) / power
 
 
-def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> tuple[list[dict], list[dict]]:
+def totem_flat_cost(mods: list | None, main: str) -> dict[str, float]:
+    """(MECHBB6, the manager 10 Dec 02:05 (4)) {pool: the flat cost PoB adds AFTER a ManaCost / LifeCost MORE} on the main
+    skill in `mods` (the installed ones): BASE ManaCost / LifeCost / Cost lines (PoB's totalCost, CalcOffence 2316-2330:
+    added to the cost the MORE has scaled), not our own TotemCost10 lines. Our pact10 PACT_TAG line is one (PoB's ModCache
+    holds no such line: totem_own_cost's note)."""
+    flat = {"Mana": 0.0, "Life": 0.0}
+    for mod in mods or []:
+        if (not isinstance(mod, dict) or mod.get("skill") != main or mod.get("tag") == TOTEM_COST_TAG
+                or mod.get("type") != "BASE" or mod.get("name") not in ("ManaCost", "LifeCost", "Cost")):
+            continue
+        for pool in (("Mana", "Life") if mod["name"] == "Cost" else (mod["name"][:-4],)):
+            flat[pool] += _num(mod.get("value"))
+    return flat
+
+
+def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None,
+                  mods_in: list | None = None) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows) for 1.0's per-use totem costs on a totem main skill (the note above); ([], []) under the 0.5
-    rules, for a non-totem main, or a skill with no cost."""
+    rules, for a non-totem main, or a skill with no cost.
+    (MECHBB6, the manager 10 Dec 02:05 (4): the MORE scales PoB's base cost only; a flat cost line PoB adds after it, a
+    Pyromantic Pact's, stayed x1 where the ratio is of the whole cost (an UNDERCOUNT of the pact's spend under 1.0, an
+    OVERCOUNT below a ratio of 1). So each pool's flat cost in `mods_in` (the installed mods, totem_flat_cost) gets a
+    tagged BASE line of flat x (factor - 1) beside the MORE: PoB's cost then reads factor x (base + flat).)"""
     from builder import rules10
     from builder.search import models
 
@@ -5454,6 +5474,12 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> t
         return [], []
     speed, totems = max(_num(stats.get("Speed")), 0.0), max(_num(stats.get("TotemsSummoned")), 1.0)
     mods, parts = [], []
+    flat = totem_flat_cost(mods_in, main)
+
+    def flat_line(pool: str, times: float) -> None:  # (MECHBB6: the flat cost scaled as the MORE scales the base)
+        if flat[pool] > 0 and times != 1.0:
+            mods.append(models.raw_mod(f"{pool}Cost", "BASE", flat[pool] * (times - 1), main, tag=TOTEM_COST_TAG))
+
     for pool in ("Mana", "Life"):
         each, per_second = _num(stats.get(f"{pool}Cost")), _num(stats.get(f"{pool}PerSecondCost"))
         if each <= 0 or per_second <= 0:
@@ -5469,11 +5495,13 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> t
             # one PoB applied)
             times = max(pob_round(_num(ratio.get(pool))), TOTEM_COST_FLOOR)
             mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (times - 1), main, tag=TOTEM_COST_TAG))
+            flat_line(pool, times)
             parts.append(f"{pool}: x{times:.3f} of PoB's per-placement figure (the uses at one totem's rate x the "
                          "totems kept up, + the placements' own cost at the replacement rate: Assumptions.mana_cap)")
             continue
         new = each * speed * totems + per_second  # (A66-21: the placements' own cost kept, PoB's per_second)
         mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (new / per_second - 1), main, tag=TOTEM_COST_TAG))
+        flat_line(pool, new / per_second)
         parts.append(f"{pool}: {each:,.1f} a use x {speed:.2f} uses/s x {totems:g} totems = {new:,.1f}/s "
                      f"+ PoB's per-placement {per_second:,.1f}/s kept (UNVERIFIED whether placing still costs)")
     if not parts:
@@ -5508,15 +5536,16 @@ def totem_own_cost(own: dict, mods: list | None, main: str) -> dict[str, tuple[f
       item's) rounds together with it: not read (LOW, small: 0.005 of the product).
     With no MORE installed (factor 1) PoB's own figures as they are."""
     held = {"Mana": 1.0, "Life": 1.0}
-    flat = {"Mana": 0.0, "Life": 0.0}
+    extra = {"Mana": 0.0, "Life": 0.0}  # (MECHBB6: totem_cost_10's own flat x (factor - 1) BASE lines)
+    flat = totem_flat_cost(mods, main)
     for mod in mods or []:
-        if not isinstance(mod, dict) or mod.get("skill") != main:
+        if not isinstance(mod, dict) or mod.get("skill") != main or mod.get("tag") != TOTEM_COST_TAG:
             continue
-        if mod.get("tag") == TOTEM_COST_TAG and mod.get("name") in ("ManaCost", "LifeCost"):
-            held[mod["name"][:-4]] *= 1 + _num(mod.get("value")) / 100
-        elif mod.get("type") == "BASE" and mod.get("name") in ("ManaCost", "LifeCost", "Cost"):
-            for pool in (("Mana", "Life") if mod["name"] == "Cost" else (mod["name"][:-4],)):
-                flat[pool] += _num(mod.get("value"))
+        if mod.get("name") in ("ManaCost", "LifeCost"):
+            if mod.get("type") == "BASE":
+                extra[mod["name"][:-4]] += _num(mod.get("value"))
+            else:
+                held[mod["name"][:-4]] *= 1 + _num(mod.get("value")) / 100
     out = {}
     for pool in ("Mana", "Life"):
         each, per_second = _num(own.get(f"{pool}Cost")), _num(own.get(f"{pool}PerSecondCost"))
@@ -5525,8 +5554,9 @@ def totem_own_cost(own: dict, mods: list | None, main: str) -> dict[str, tuple[f
             raw = own.get(f"{pool}CostRaw")
             seen = _num(raw) if isinstance(raw, (int, float)) and raw > 0 else each
             fixed = min(flat[pool], seen)
+            scaled = min(flat[pool] + extra[pool], seen)  # (the flat as PoB charged it, with our scaling line)
             rate = per_second / each
-            each = (seen - fixed) / factor + fixed
+            each = (seen - scaled) / factor + fixed
             per_second = each * rate
         out[pool] = (each, per_second, factor)
     return out

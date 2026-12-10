@@ -352,3 +352,28 @@ def test_death_from_above_presses_are_all_charged_and_counted():
     assert "rank 584" in notes[0]["basis"]
     # a Command-use reader counts it (command_uses: COMMANDS' rows)
     assert models.command_uses([squad])[0] == pytest.approx(1 / 10)
+
+
+def test_the_totem_cost_scales_a_pacts_flat_cost_too(monkeypatch):
+    """The manager 10 Dec 02:05 (4): the MORE scales PoB's base cost only; the pact's flat BASE line, added after it, now
+    gets flat x (factor - 1) beside it, so PoB charges factor x the whole cost, and the readers still read it back."""
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    pact = models.raw_mod("ManaCost", "BASE", 20.0, "Shockwave Totem", tag="PyromanticPact10")
+    stats = {"TotemPlacementSpeed": 1.5, "Speed": 1.0, "ManaCost": 111.0, "ManaPerSecondCost": 166.5}
+    mods, _ = recovery.totem_cost_10(stats, "Shockwave Totem", {"Mana": 2.5}, [pact])
+    more = [m for m in mods if m["type"] == "MORE"]
+    base = [m for m in mods if m["type"] == "BASE"]
+    assert more[0]["value"] == pytest.approx(150.0)
+    assert base[0]["value"] == pytest.approx(30.0) and base[0]["tag"] == recovery.TOTEM_COST_TAG
+    # (PoB: 91 x 2.5 + 20 + 30 = 277.5 = 2.5 x 111, the whole cost scaled)
+    raw = 91.0 * 2.5 + 20.0 + 30.0
+    assert raw == pytest.approx(2.5 * 111.0)
+    own = {"ManaCost": raw, "ManaCostRaw": raw, "ManaPerSecondCost": raw * 1.5}
+    each, per_second, factor = recovery.totem_own_cost(own, [*mods, pact], "Shockwave Totem")["Mana"]
+    assert factor == pytest.approx(2.5) and each == pytest.approx(111.0) and per_second == pytest.approx(166.5)
+    # (no flat line: the MORE alone, as before; the ratio-None formula scales the flat too)
+    assert [m["type"] for m in recovery.totem_cost_10(stats, "Shockwave Totem", {"Mana": 2.5})[0]] == ["MORE"]
+    assert [m["type"] for m in recovery.totem_cost_10(stats, "Shockwave Totem", None, [pact])[0]] == ["MORE", "BASE"]
+    # (another skill's pact isn't this main's)
+    other = models.raw_mod("ManaCost", "BASE", 20.0, "Fireball", tag="PyromanticPact10")
+    assert [m["type"] for m in recovery.totem_cost_10(stats, "Shockwave Totem", {"Mana": 2.5}, [other])[0]] == ["MORE"]
