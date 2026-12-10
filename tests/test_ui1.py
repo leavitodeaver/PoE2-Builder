@@ -228,8 +228,11 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
                                "Minions81 gems"], ui6
     assert ui6["mechTip"].startswith("Fire Damage: Fire damage is one of the five") and "Game names: fire" in ui6["mechTip"], ui6
     assert ui6["mechPicked"] == ["Cold damage"], ui6
-    assert [m[0] for m in ui6["mapped"]] == ["Minions", "Fire damage", "Totemable", "Fire damage"], ui6
-    assert "from the game name CreatesMinion" in ui6["mapped"][0][1] and "no longer offered" in ui6["mapped"][2][1], ui6
+    # (A67-106) a raw name becomes its entry only where the entry means exactly it (FIRE -> Fire damage); CreatesMinion
+    # (Minions = minion + CreatesMinion) stays raw, noted, so a re-save asks for the same gems
+    assert [m[0] for m in ui6["mapped"]] == ["CreatesMinion", "Fire damage", "Totemable", "Fire damage"], ui6
+    assert "part of “Minions”" in ui6["mapped"][0][1] and "from the game name FIRE" in ui6["mapped"][1][1], ui6
+    assert "no longer offered" in ui6["mapped"][2][1], ui6
     assert ui6["noThemesRow"] and ui6["noThemesSent"] and ui6["themesRow"], ui6
     assert ui6["themeRows"] == ["# Ailments", "Bleeding", "# Reach", "Area of effect size"], ui6
     assert ui6["themeLabel"] == "up to 35% DPS", ui6

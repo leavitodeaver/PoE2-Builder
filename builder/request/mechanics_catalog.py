@@ -35,7 +35,7 @@ ENTRIES = (
     # Skill kinds
     ("attack", "Attacks", "Skill kinds", "Attack", ("attack",)),
     ("spell", "Spells", "Skill kinds", "Spell", ("spell",)),
-    ("melee", "Melee", "Skill kinds", "Melee", ("melee", "MeleeSingleTarget")),
+    ("melee", "Melee skills", "Skill kinds", "Melee", ("melee", "MeleeSingleTarget")),
     ("strike", "Strikes", "Skill kinds", "Strike", ("strike",)),
     ("slam", "Slams", "Skill kinds", "Slam", ("slam",)),
     ("ranged_attack", "Ranged attacks", "Skill kinds", None, ("RangedAttack",)),
@@ -47,18 +47,22 @@ ENTRIES = (
     ("banner", "Banners", "Skill kinds", "Banner", ("banner",)),
     ("buff", "Buffs", "Skill kinds", "Buff", ("buff",)),
     ("persistent", "Persistent skills (reserve Spirit)", "Skill kinds", "Persistent", ("persistent", "HasReservation")),
-    ("channelling", "Channelling", "Skill kinds", "Channelling", ("channelling", "Channel")),
+    ("channelling", "Channelling skills", "Skill kinds", "Channelling", ("channelling", "Channel")),
     ("sustained", "Sustained skills", "Skill kinds", "Sustained", ("sustained",)),
     ("invocation", "Invocations", "Skill kinds", "Invocation", ("invocation",)),
     ("meta", "Meta gems", "Skill kinds", "Meta", ("meta",)),
     ("energy", "Generates Energy (for meta gems)", "Skill kinds", "Energy", ("GeneratesEnergy",)),
-    ("triggered", "Triggered skills", "Skill kinds", "Trigger", ("trigger", "Triggered", "InbuiltTrigger")),
+    # (UI6; AUDIT74 A67-106) the 'trigger' gem tag is on both kinds (of its active gems 18 trigger others, 16 are
+    # triggered): its own entry; 'Triggered' / 'InbuiltTrigger' (is triggered) and 'Triggers' (triggers others) apart
+    ("trigger_tag", "Trigger skills (either kind)", "Skill kinds", "Trigger", ("trigger",)),
+    ("triggered", "Triggered skills", "Skill kinds", "Trigger", ("Triggered", "InbuiltTrigger")),
     ("triggers", "Triggers other skills", "Skill kinds", "Trigger", ("Triggers",)),
     ("empowers", "Empowers the next skill", "Skill kinds", "Empowered", ("EmpowersOtherSkill", "ModifiesNextSkill")),
     ("conditional", "Conditional usage", "Skill kinds", "Conditional", ("conditional", "HasUsageCondition")),
     ("payoff", "Payoff skills", "Skill kinds", "Payoff", ("payoff",)),
     ("repeatable", "Repeating skills", "Skill kinds", "Repeat", ("repeatable",)),
-    ("cooldown", "Cooldown skills", "Skill kinds", "CooldownRecovery", ("Cooldown", "AffectedByCooldownRate")),
+    ("cooldown", "Cooldown skills", "Skill kinds", "CooldownRecovery", ("Cooldown",)),
+    ("cooldown_rate", "Affected by cooldown recovery", "Skill kinds", "CooldownRecovery", ("AffectedByCooldownRate",)),
     ("duration", "Duration skills", "Skill kinds", "DurationSkill", ("duration",)),
     ("instant", "Instant skills", "Skill kinds", None, ("Instant",)),
     ("limit", "Limited skills (a cap on instances)", "Skill kinds", "Limit", ("Limit",)),
@@ -75,14 +79,15 @@ ENTRIES = (
     ("block", "Active block", "Skill kinds", "Block", ("ActiveBlock",)),
     ("parry", "Parry", "Skill kinds", "Parry", ("SkillConsumesParried",)),
     ("guard", "Guard skills", "Skill kinds", "Guard", ("Guard",)),
-    ("merging", "Merging", "Skill kinds", "Merging", ("merging",)),
+    ("merging", "Merging bolts", "Skill kinds", "Merging", ("merging",)),
     ("corpses", "Uses corpses", "Skill kinds", "Corpse", ("TargetsDestructibleCorpses", "TargetsDestructibleRareCorpses")),
     # Delivery
-    ("area", "Area of effect", "Delivery", "AoESkill", ("area", "AreaSpell")),
+    ("area", "Area of effect", "Delivery", "AoESkill", ("area",)),
+    ("area_spell", "Area spells", "Delivery", "AoESkill", ("AreaSpell",)),
     ("projectile", "Projectiles", "Delivery", "Projectile",
      ("projectile", "ProjectilesFromUser", "ProjectilesNotFromUser", "GroundTargetedProjectile", "ProjectileSpiral",
       "SingleMainProjectile")),
-    ("chain", "Chaining", "Delivery", "Chain", ("chaining", "Chains")),
+    ("chain", "Chaining skills", "Delivery", "Chain", ("chaining", "Chains")),
     ("nova", "Novas", "Delivery", "Nova", ("nova",)),
     ("orb", "Orbs", "Delivery", "Orb", ("orb",)),
     ("wall", "Walls", "Delivery", None, ("Wall",)),
@@ -112,7 +117,9 @@ ENTRIES = (
     ("demons", "Minions: Demons", "Minions & companions", None, ("CreatesDemonMinion",)),
     ("stone_elementals", "Minions: Stone elementals", "Minions & companions", None,
      ("CanCreateStoneElementals",)),
-    ("command", "Minion commands", "Minions & companions", "Command", ("command", "CommandableMinion")),
+    # (UI6; A67-106) 'command' = skills that command a minion; 'CommandableMinion' = minions that can be commanded
+    ("command", "Minion commands", "Minions & companions", "Command", ("command",)),
+    ("commandable", "Commandable minions", "Minions & companions", "Command", ("CommandableMinion",)),
     ("companion", "Companions", "Minions & companions", "Companion", ("companion", "CreatesCompanion")),
     # Totems
     ("totem", "Totems", "Totems", "Totem", ("totem", "SummonsTotem", "SummonsAttackTotem")),
@@ -215,19 +222,25 @@ def dropped_names() -> dict[str, str]:
     return {n.lower(): fam for fam, (names, _) in DROPPED.items() for n in names}
 
 
-def entry(name_or_id: str):
-    """The entry for an entry id or name (case-insensitive), or None."""
-    key = (name_or_id or "").strip().lower()
+def entry(name: str):
+    """The entry whose DISPLAY name is `name` (case-insensitive), or None. (UI6; AUDIT74 A67-106) Never by id: a raw
+    tag that happens to equal an id ('trigger', 'command', 'area', ...) keeps its own meaning (tags_for); no display
+    name equals a raw name of the data (test_ui6)."""
+    key = (name or "").strip().lower()
     for e in ENTRIES:
-        if key in (e[0], e[1].lower()):
+        if key == e[1].lower():
             return e
     return None
+
+
+def entry_by_id(eid: str):
+    return next((e for e in ENTRIES if e[0] == eid), None)
 
 
 def entry_for_raw(raw: str):
     """The entry a raw tag / skillType belongs to, or None (dropped or unknown)."""
     eid = _by_raw().get((raw or "").strip().lower())
-    return entry(eid) if eid else None
+    return entry_by_id(eid) if eid else None
 
 
 def tags_for(name: str) -> set[str]:

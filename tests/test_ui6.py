@@ -128,7 +128,7 @@ def test_an_entry_means_any_of_its_raw_names_and_old_raw_names_still_load():
 
     assert mc.tags_for("Minions") == {"minion", "createsminion"} and mc.tags_for("CreatesSkeletonMinion") == {"createsskeletonminion"}
     assert mc.carries({"createsminion", "spell"}, "Minions") and not mc.carries({"spell"}, "Minions")
-    assert mc.entry_for_raw("Channel")[1] == "Channelling" and mc.entry_for_raw("Totemable") is None
+    assert mc.entry_for_raw("Channel")[1] == "Channelling skills" and mc.entry_for_raw("Totemable") is None
     data = _data()
     for name in ("Minions", "minion", "CreatesMinion", "Totemable", "Fire damage"):  # entry names and raw names alike
         issues = compile_request(BuildRequest(require={"mechanics": [name]}), data).issues
@@ -155,3 +155,64 @@ def test_options_serve_the_catalog_and_themes_only_when_present():
     assert cat["entries"] and cat["groups"] and cat["raw_to_entry"]["CreatesMinion"] == "minion"
     assert ("themes" in opts) == bool(web.theme_options())
     assert opts["lists"]["mechanics"]  # (the raw list stays for older pages)
+
+
+# (UI6; AUDIT74 A67-104) one owned rune frees ONE socket of an item, not every socket ----------------------------------
+
+def _owned_catalog(owned=1, market=1.0):
+    from types import SimpleNamespace
+
+    from builder.search.rares import RuneCatalog
+
+    catalog = RuneCatalog(SimpleNamespace(ssf=False, price_cap=100.0, data=SimpleNamespace(runes=[])), {"Greater Iron Rune": market})
+    catalog.owned, catalog.worn = {"Greater Iron Rune": owned}, lambda: {"Helmet": None}
+    return catalog
+
+
+def test_one_owned_rune_in_three_sockets_frees_one():
+    catalog = _owned_catalog()
+    three = ["Greater Iron Rune"] * 3
+    assert catalog.total(three, "Helmet") == 2.0  # one free, two at market
+    assert catalog.price("Greater Iron Rune", "Helmet", ["Greater Iron Rune"]) == 1.0
+    assert catalog.price("Greater Iron Rune", "Helmet") == 0.0
+    assert _owned_catalog(owned=3).total(three, "Helmet") == 0.0
+    assert catalog.total(three[:2], "Helmet", before=["Greater Iron Rune"]) == 2.0  # a bound copy came first
+
+
+def test_the_socket_filler_pays_for_the_copies_past_the_owned_one():
+    import pathlib
+
+    from builder.data import GameData
+    from builder.search.gear import Gear
+    from tests.test_searchc1_sockets import _StubBuild, _runes_in
+
+    base = next(b for b in GameData().bases if b["name"] == "Daggerfoot Shoes")
+    gear = Gear.__new__(Gear)
+    gear.runes = _owned_catalog()
+    gear.build = _StubBuild(lambda raw: 1.0, lambda raw: {"Life": 1000 + 50 * _runes_in(raw).count("Greater Iron Rune")})
+    chosen: list[str] = []
+    # 3 sockets, one owned copy, 1.5 div left: the first copy free, the second 1.0, the third would make 2.0 > 1.5
+    gear.fill_sockets("Boots", base, "Rarity: Normal\nDaggerfoot Shoes", chosen, 0, 3, 1.0, 1.5, ["Greater Iron Rune"],
+                      lambda n: True, float("inf"))
+    assert chosen == ["Greater Iron Rune"] * 2
+    assert gear.runes.total(chosen, "Boots") == 1.0
+    assert pathlib.Path  # (pure: no PoB)
+
+
+def test_a_raw_name_keeps_its_own_meaning():
+    """(AUDIT74 A67-106) a raw tag equal to an entry id ('trigger', 'command', 'cooldown', 'area') meant the whole entry:
+    now every raw name of the data reads as itself, so a saved request matches the same gems as before the catalog."""
+    from builder.request import mechanics_catalog as mc
+
+    data = _data()
+    raws = mc.raw_names(data)
+    assert not [e[1] for e in mc.ENTRIES if e[1].lower() in raws]  # no display name is a raw name
+    for raw in raws.values():
+        assert mc.tags_for(raw) == {raw.lower()}, raw
+    count = lambda name: sum(1 for g in data.gems if mc.carries({t.lower() for t in g["tags"] + g["skillTypes"]}, name))
+    old = lambda raw: sum(1 for g in data.gems if raw.lower() in {t.lower() for t in g["tags"] + g["skillTypes"]})
+    for raw in ("trigger", "command", "cooldown", "area", "minion", "persistent"):
+        assert count(raw) == old(raw), raw
+    # the split entries: triggers vs triggered, commands vs commandable minions
+    assert mc.tags_for("Triggered skills") == {"triggered", "inbuilttrigger"} and mc.tags_for("Triggers other skills") == {"triggers"}
+    assert mc.tags_for("Minion commands") == {"command"} and mc.tags_for("Commandable minions") == {"commandableminion"}

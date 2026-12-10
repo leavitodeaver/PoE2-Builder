@@ -148,7 +148,10 @@ function mechanicEntryName(name) {
   if (cat.entries.some((e) => e.name.toLowerCase() === lower)) return [cat.entries.find((e) => e.name.toLowerCase() === lower).name, ""];
   const rawKey = Object.keys(cat.raw_to_entry).find((raw) => raw.toLowerCase() === lower);
   const entry = rawKey && cat.entries.find((e) => e.id === cat.raw_to_entry[rawKey]);
-  if (entry) return [entry.name, `from the game name ${name}`];
+  // (UI6; AUDIT74 A67-106) only where the entry means exactly that name: a wider entry would change what the saved
+  // request asks for, so the raw name stays, with a note
+  if (entry && new Set(entry.raw.map((r) => r.toLowerCase())).size === 1) return [entry.name, `from the game name ${name}`];
+  if (entry) return [name, `a game name, part of “${entry.name}” (kept as it was: the entry is wider)`];
   const family = cat.dropped.find((d) => d.names.some((n) => n.toLowerCase() === lower));
   return [name, family ? `a game flag no longer offered (${family.family}); kept as it was` : "a game name; kept as it was"];
 }
