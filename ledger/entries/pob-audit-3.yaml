@@ -104,3 +104,31 @@
             "scratch/manager/pobaudit/POBA3_results.tsv rank 1049"]
   test_in_game: "Wear Grip of Winter on a Stonefist Martial Artist and hit with a physical-only attack: the enemy's Freeze bar fills."
   status: proposed
+
+- id: pob-audit-3-liminal-coil-curse-magnitudes-zero
+  title: '"Magnitudes of Curses you inflict are zero" (Liminal Coil): PoB zeroes Marks too; the stand-in zeroes Curse skills only'
+  kind: pob_wrong
+  match: '^Magnitudes of Curses you inflict are zero$'
+  replace: ['Curse Skills have 100% less Curse Effect']
+  confidence: datamined
+  notes: >-
+    (POBA3E, 10 Dec 2026, POBA3C's #1189; WRONG-SCOPE, an UNDERCOUNT for Liminal Coil + a Mark skill.) THE GAME: Marks
+    are their own family of Debuffs, not Curses (KeywordPopups Mark / Curse, separate entries), so "Curses you inflict"
+    leaves a Mark's magnitude alone. PoB's ModCache 8547 / ModParser 4357 read the line as CurseEffect MORE -100 with no
+    skill-type tag or keyword flag, and PoB scales Marks through CurseEffect too (CalcPerform 2492-2507: a Mark is a
+    buff.type Curse with isMark), so the line zeroes every Mark as well. The stand-in "Curse Skills have 100% less Curse
+    Effect" parses to CurseEffect MORE -100 with KeywordFlag.Curse (ModParser 1324; real PoB parseLines POE2T18229),
+    which CalcActiveSkill 613 gives only to SkillType.AppliesCurse skills, the type every PoB curse gem carries (Marks
+    carry SkillType.Mark). POBA3C's first candidate, "... of Hex Skills" (SkillType.Hex), would zero NOTHING: no skill
+    in PoB's Data/Skills has SkillType.Hex (checked: grep "[SkillType.Hex] = true" over Data/Skills/*.lua: 0 hits;
+    AppliesCurse: 10). Real PoB POE2T18229 (scratch/poba3/probe_poba3e_liminal.py, Spark + a second group, the line on a
+    ring): Sniper's Mark crit multiplier 2.77 no line / 2.00 PoB's reading / 2.77 the stand-in; Elemental Weakness
+    TotalDPS 141.39 no line / 88.37 PoB's reading / 88.37 the stand-in (the curse zeroed, as the game says) / 141.39 the
+    Hex wording (silently kept). Curses from other sources (a curse-on-hit support's curse is an AppliesCurse skill too)
+    take the same flag. 1.0: Liminal Coil changed only its Coiling Bolts crit (checked: patchnotes 1.0.0.md 450-451).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 8547; Modules/ModParser.lua 1324, 4357",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcActiveSkill.lua 613-615; CalcPerform.lua 2492-2507",
+            "scratch/poba3/probe_poba3c_liminal.py (POE2T18227), scratch/poba3/probe_poba3e_liminal.py (POE2T18229)",
+            "scratch/manager/pobaudit/POBA3_results.tsv rank 1189"]
+  test_in_game: "Wear Liminal Coil with Sniper's Mark on the enemy: the Mark's critical damage bonus still applies; an Elemental Weakness curse does nothing."
+  status: proposed

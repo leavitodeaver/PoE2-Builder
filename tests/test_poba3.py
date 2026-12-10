@@ -199,3 +199,14 @@ def test_chill_magnitude_from_the_builds_hits():
     text = BRIDGE.read_text(encoding="utf-8")
     assert 'build.configTab.input["mechChillMagnitude"]' in text and c.CHILL_MAGNITUDE_INPUT == "mechChillMagnitude"
     assert 'mod.source == "Base" and mod.type == "BASE"' in text and 'NewMod("ChillOverride", "BASE", chillInput' in text
+
+
+def test_liminal_coil_zeroes_curses_not_marks():
+    """POBA3E (#1189): PoB's untagged CurseEffect MORE -100 for "Magnitudes of Curses you inflict are zero" also zeroed
+    Marks (POE2T18227: Sniper's Mark 2.77 -> 2.00). The ledger gives PoB "Curse Skills have 100% less Curse Effect"
+    (KeywordFlag.Curse, AppliesCurse skills only): POE2T18229, the Mark kept at 2.77, Elemental Weakness still zeroed."""
+    from builder.ledger import wrong
+    fixed = wrong("Magnitudes of Curses you inflict are zero", "Liminal Coil")
+    assert fixed is not None and fixed[0].id == "pob-audit-3-liminal-coil-curse-magnitudes-zero"
+    assert fixed[1] == "Curse Skills have 100% less Curse Effect"
+    assert "Hex" not in fixed[1]  # (no PoB skill is SkillType.Hex: that wording would zero nothing)
