@@ -198,7 +198,13 @@ do
 					or lower:match("^nearby enemies are covered in ash$") or lower:match("^nearby enemies take %d+ lightning damage per second$")
 					or lower:match("^nearby enemies cannot deal critical hits$") then
 				for _, mod in ipairs(list) do
-					mod[#mod + 1] = { type = "Condition", var = "EnemyInPresence" }
+					local tagged = false  -- (AUDIT71's NIT: once only, as gate() checks; PoB hands back a copy anyway)
+					for _, tag in ipairs(mod) do
+						tagged = tagged or (tag.type == "Condition" and tag.var == "EnemyInPresence")
+					end
+					if not tagged then
+						mod[#mod + 1] = { type = "Condition", var = "EnemyInPresence" }
+					end
 				end
 			end
 		end

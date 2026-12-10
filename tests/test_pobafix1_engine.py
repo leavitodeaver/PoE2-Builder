@@ -152,3 +152,10 @@ def test_a_warcry_in_an_unusable_ferocious_roar_gives_no_empowered_uptime(engine
     names = [s["name"] for s in search.build.call("activeSkills")["skills"]]
     assert "Infernal Cry" in names
     engine.call("newBuild")
+
+
+def test_a_nearby_aura_carries_the_presence_tag_once(engine):
+    """AUDIT71's NIT on a4ffe6acf: parsed again and again, each modifier holds EnemyInPresence once."""
+    for _ in range(3):
+        parsed = engine.call("parseLines", lines=["Nearby Enemies are Blinded"])["results"][0]["parsed"]
+    assert all(mod["tags"].count("Condition:EnemyInPresence") == 1 for mod in parsed)
