@@ -50,7 +50,7 @@ from builder.search import flasks, play_guide
 from builder.search import gems as gems_module
 from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODEL_FIELDS, PRESS_CHOICES, press_choices,
                                    press_use_rate)
-from builder.search.models import press_action
+from builder.search.models import DEMISE_TIE, press_action
 from builder.search.objective import (
     CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, GEM_GROUPS_POB, RECOVERY_INPUTS, SKILL_SLOTS, SKILL_SLOTS_POB, SUSTAIN_FIELDS,
     Objective,
@@ -247,6 +247,9 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
                       m.BARRAGE, m.INEVITABLE_AGONY, m.REPULSION, *m.PACTS, c.INCINERATE,
                       *m.PARRY_SKILLS, *m.MARK_CARRIERS, *GLORY_SKILLS, *a.PRESSED_SOURCES, *commands})
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
+# (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
+COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
+
 # (SEARCH56) weigh_uptimes refreshes the flask / charm charge state first (Gear.sync_flasks). OFF (SEARCH57): on, it
 # moved no gate build (0238, 234220: equal) but left 2b75d's reference UNSETTLED (POE2T10266: delivered 252,344, at rest
 # 231,131, 8.4%; Blood of the Warrior's share 0.167 -> 0.899) and moved 2b75e's 192,129 -> 184,823 (POE2T10265): to be
@@ -2164,10 +2167,56 @@ class Search:
                 changed = changed or press_choices(build).get(name, 0.0) != start
             if not changed or clock.now() > deadline:
                 break
+        if only is None:
+            self.command_round(deadline)  # (MECHD31: each minion Command's press rate, for real)
         self.bypass_round(deadline)  # (TIME1 Stage 2: again, against the rates just chosen)
         self.upkeep_round()  # (SEARCH41: the kept-up side skills' casts, after the chosen rates)
         if self.press_fit_trim():  # (TIME4: the kept-up casts can push the chosen rates past the fight)
             self.upkeep_round()
+        return build.score > before + EPSILON
+
+    def command_round(self, deadline: float) -> bool:
+        """(MECHD31; the manager's ruling 9 Dec 22:53, THE USER's rule: a build feeds a mechanic as a play strategy the
+        search picks) Each read minion Command's press rate (Assumptions.commands: the kinds models.COMMAND_CHOOSABLE
+        names that a model reads), chosen for real (each trial settled: the models, the conditions' Intimidate / Shocked
+        Ground and Full DPS read it; the presses' time charged to the main skill, models.command_press_time): never, at
+        its cooldown, half, then a quarter step beside the best; the best score kept, ties (models.DEMISE_TIE of it) to
+        fewer presses. Once per build key (the choice remembered with it). True if the score rose."""
+        state = getattr(getattr(self, "assumptions", None), "commands", None)
+        if not COMMAND_ROUND or not isinstance(state, dict) or not state.get("most") or state.get("key") is None:
+            return False
+        key = state["key"]
+        if state.get("chosen_key") == key:
+            return False
+        build = self.build
+        before = build.score
+        for kind, most in sorted(state["most"].items()):
+            if most <= 0 or clock.now() > deadline:
+                continue
+            scored: dict[float, tuple[float, float]] = {}
+
+            def trial(share: float, kind: str = kind, most: float = most, scored: dict = scored) -> float:
+                state["rates"][kind] = None if share >= 1.0 else most * share
+                score = self._rescore()
+                scored[share] = (score, number(build.objective.dps(build.stats)))
+                return score
+
+            for share in (0.0, 1.0, 0.5):
+                trial(share)
+            top = max(scored, key=lambda x: (scored[x][0], -x))
+            for share in (top - 0.25, top + 0.25):
+                if 0.0 < share < 1.0 and share not in scored and clock.now() <= deadline:
+                    trial(share)
+            best_score = max(v[0] for v in scored.values())
+            # (the score is log(1 + value) - penalties: DEMISE_TIE of the value is log1p(DEMISE_TIE) of the score)
+            best = min(x for x, v in scored.items() if v[0] >= best_score - math.log1p(DEMISE_TIE))
+            state["rates"][kind] = None if best >= 1.0 else most * best
+            state.setdefault("trials", {})[kind] = {most * x: v[1] for x, v in scored.items()}
+            state.setdefault("scores", {})[kind] = {most * x: v[0] for x, v in scored.items()}
+            state.setdefault("trial_most", {})[kind] = most  # (the rows' "at cooldown": the most when tried)
+            self._rescore()
+        state["chosen_key"] = state.get("key") if state.get("key") == key else None
+        state.setdefault("memo", {})[key] = (dict(state["rates"]), dict(state.get("trials") or {}))
         return build.score > before + EPSILON
 
     def bypass_round(self, deadline: float | None = None) -> None:
@@ -3640,7 +3689,7 @@ class Search:
                 out.append(("Raise Shield taps off", lambda: setattr(objective, "raised_taps", False),
                             lambda: setattr(objective, "raised_taps", True)))
             # (MECHD31, R102-49: a minion Command is a button) a Command whose press rate the search chooses
-            # (Assumptions.choose_commands) may go unpressed: its rate set to 0, tried for real like every other way
+            # (Search.command_round) may go unpressed: its rate set to 0, tried for real like every other way
             chooser = getattr(getattr(self, "assumptions", None), "commands", None)
             for kind in (getattr(chooser, "get", lambda *_: {})("most") or {}) if chooser else {}:
                 if f"Command: {kind}" in gems_module.pressed_commands(build):

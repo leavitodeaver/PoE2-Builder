@@ -154,3 +154,35 @@ def test_a_chosen_command_rate_reaches_every_reader(monkeypatch):
     assert models.minion_command_every(models.Skill("R", summon={"limit": 2}), 4.0, 1.0) == pytest.approx(4.0)
     # (the read kinds don't move with the chosen rate: a 0 rate is still a choice, not a new build key)
     assert models.command_readable([off, main], main, False) == {models.SKELETAL_BRUTE}
+
+
+def test_command_round_keeps_the_best_rate_ties_to_fewer_presses():
+    """(B) Search.command_round: never / at cooldown / half, then a quarter step beside the best, each scored for real
+    (here a stand-in score); the best kept, a gain under DEMISE_TIE of the value (log1p of it on the log score) a tie
+    that goes to fewer presses; once per build key."""
+    import math
+    from types import SimpleNamespace
+
+    from builder.search.inner import Search
+
+    def run(value_of) -> dict:
+        state = {"key": ("k",), "most": {"Skeletal Brute": 0.2}, "rates": {}, "trials": {}, "chosen_key": None, "memo": {}}
+        build = SimpleNamespace(score=0.0, stats={}, objective=SimpleNamespace(dps=lambda stats: 0.0))
+
+        def rescore():
+            rate = state["rates"]["Skeletal Brute"]
+            build.score = math.log1p(value_of(0.2 if rate is None else rate)) - 100.0  # (a negative score, as penalties make)
+            return build.score
+
+        fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state), build=build, _rescore=rescore)
+        Search.command_round(fake, float("inf"))
+        assert state["chosen_key"] == ("k",) and ("k",) in state["memo"]
+        assert Search.command_round(fake, float("inf")) is False  # (chosen for this key already)
+        return state
+
+    peak = run(lambda r: 100.0 + 600 * r - 2000 * r * r)  # (best at 0.2 x 0.75 = 0.15 among the trials)
+    assert peak["rates"]["Skeletal Brute"] == pytest.approx(0.15)
+    assert sorted(round(x, 9) for x in peak["trials"]["Skeletal Brute"]) == [0.0, 0.05, 0.1, 0.15, 0.2]
+    assert run(lambda r: 100.0 + 10 * r)["rates"]["Skeletal Brute"] == pytest.approx(0.15)  # (within 0.5% of the top)
+    assert run(lambda r: 100.0 + 40 * r)["rates"]["Skeletal Brute"] is None  # (+8% at cooldown: kept, None)
+    assert run(lambda r: 100.0 + 2 * r)["rates"]["Skeletal Brute"] == 0.0  # (+0.4%: a tie, fewer presses)
