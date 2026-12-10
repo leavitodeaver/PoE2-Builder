@@ -160,3 +160,18 @@ def test_rage_lines_on_one_hit_are_one_gain():
     assert c.rage_held(["Gain 3 Rage on Melee Hit"] * 2, _rage_stats(0.3))[0] == 30
     assert "gain together" not in c.rage_held(["Gain 3 Rage on Melee Hit"], _rage_stats(0.2))[1]
 
+
+def test_all_damage_contributes_to_freeze_reaches_pob():
+    """POBA3C (rank 1049): Grip of Winter's "All Damage from Hits Contributes to Freeze Buildup" is cached by PoB as
+    AllCanFreeze, which nothing reads; the ledger replaces it with "All Damage can Freeze" (CanFreeze, read by
+    canDoAilment for every type). Real PoB POE2T18224: FreezeBuildupAvg 0 with PoB's reading, > 0 with the stand-in."""
+    from builder.ledger import wrong
+    from builder.search import stonefist
+    fixed = wrong("All Damage from Hits Contributes to Freeze Buildup", "Grip of Winter")
+    assert fixed is not None and fixed[0].id == "pob-audit-3-all-damage-contributes-to-freeze"
+    assert fixed[1] == "All Damage can Freeze"
+    lines = stonefist.ledger_corrected(stonefist.unique_texts()["Grip of Winter"]["explicit"], "Grip of Winter")
+    assert "All Damage can Freeze" in lines and "All Damage from Hits Contributes to Freeze Buildup" not in lines
+    assert "All Damage from Hits Contributes to Chill Magnitude" in lines  # (its twin PoB reads right: unchanged)
+    # the weapon-local twin is read right and not replaced
+    assert wrong("All Damage from Hits with this Weapon Contributes to Freeze Buildup", "Frostbreath") is None

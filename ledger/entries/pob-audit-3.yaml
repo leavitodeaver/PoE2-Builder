@@ -74,3 +74,33 @@
     so a reduction is never dropped (an overcount) if one appears.
   sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModScalability.lua 4919"]
   status: proposed
+
+- id: pob-audit-3-all-damage-contributes-to-freeze
+  title: '"All Damage from Hits Contributes to Freeze Buildup" (Grip of Winter): PoB caches it as a flag nothing reads, so only Cold builds Freeze'
+  kind: pob_wrong
+  match: '^All Damage from Hits Contributes to Freeze Buildup$'
+  replace: ['All Damage can Freeze']
+  confidence: datamined
+  notes: >-
+    (POBA3C, 10 Dec 2026; a SILENT ZERO, an UNDERCOUNT of Freeze buildup.) THE GAME: stat all_damage_can_freeze
+    (HandWrapsUniqueFreezeDamageIncrease, Grip of Winter as Way of the Stonefist makes it: builder/data/
+    stonefist_uniques.json, offered through stonefist.py); KeywordPopups Freeze: Cold damage from Hits builds Freeze;
+    the line lets every type's Hit damage build it. PoB's ModCache 5585 caches the line as FLAG AllCanFreeze, which
+    nothing reads (checked: grep AllCanFreeze over vendor/PathOfBuilding-PoE2/src: ModCache only; ModParser has no
+    pattern making it, so the cache entry is stale against the parser). PoB's ailment check reads <Type>Can<Ailment> or
+    Can<Ailment> (CalcOffence 4999-5016 canDoAilment, used for the Freeze buildup at 5026-5075), so the line builds
+    nothing beyond Cold. The stand-in "All Damage can Freeze" parses to FLAG CanFreeze (real PoB's parseLines,
+    POE2T18224), which canDoAilment reads for every damage type (CalcOffence 5012, "Can"..ailmentType), the reading the
+    line's twin "All Damage from Hits Contributes to Chill Magnitude" already gets (ModCache 5584: CanChill). Real PoB
+    POE2T18224 (scratch/poba3/probe_poba3c_freeze.py, physical Rolling Slam, the line on a ring): FreezeBuildupAvg 0
+    with no line, 0 with PoB's reading of the line, 3.3e-05 with the stand-in (a bare level-90 build hitting for ~1),
+    0 with the Chill twin (the control). 1.0: no change to the glove or the wording
+    (checked: patchnotes 1.0.0.md). The weapon-local twin ("... with this Weapon ...", ModCache 5591: CanFreeze under
+    the hand's condition) is read right.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Data/ModCache.lua 5584-5585, 5591",
+            "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 3897; CalcOffence.lua 4999-5016",
+            "builder/data/stonefist_uniques.json (Grip of Winter)",
+            "scratch/poba3/probe_poba3c_freeze.py (POE2T18224)",
+            "scratch/manager/pobaudit/POBA3_results.tsv rank 1049"]
+  test_in_game: "Wear Grip of Winter on a Stonefist Martial Artist and hit with a physical-only attack: the enemy's Freeze bar fills."
+  status: proposed
