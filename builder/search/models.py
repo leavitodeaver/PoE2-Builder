@@ -30246,6 +30246,9 @@ class ParryPlan:
     lost: float  # share of the main skill's time spent parrying
     how: str
     parries: float = 0.0  # (MECH87) successful Parries a second (Parry only: Refutation isn't a Parry, R30-8)
+    # (MECHD34) the share of the fight under Refutation's buff when the plan casts it ("While this Buff is active, you
+    # cannot be Light Stunned": ActiveSkills refutation, game 26650308): recovery.light_stun_lost reads no Light Stun there
+    guarded: float = 0.0
 
 
 # "Parried enemies take more Spell Damage instead of more Attack Damage" (MECH86; the catalog's parry-blind entry, an
@@ -30341,7 +30344,7 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
             cast = ref.cast_time or 0.65
             lost = min((cast + (PLAYER_HEAVY_STUN_SECONDS if stun_at else 0.0)) / period, 1.0)
             options.append(((1 + more * up) * (1 - lost), ParryPlan(
-                up, lost, f"Refutation cast on its cooldown ({cooldown:.2f} s, not recovering during its {REFUTATION_BUFF:g} s "
+                up, lost, guarded=min(1.0, buff_up / period), how=f"Refutation cast on its cooldown ({cooldown:.2f} s, not recovering during its {REFUTATION_BUFF:g} s "
                           f"buff): the boss Parried from its first blocked hit ({wait:.2f} s in, one every {every:g} s) until "
                           f"{lasting:g} s after the buff, {up:.0%} of the fight; the {cast:.2f} s cast takes {lost:.0%} of "
                           "the main skill's time (Runic Ward assumed back by each cast, LOW; duration modifiers not read)"
@@ -30352,7 +30355,7 @@ def parry_plan(skills: list[Skill], stats: dict, attack: bool, consumes: bool = 
     if gain <= 1.0:
         return ParryPlan(0.0, 0.0, "; ".join(p.how for _, p in options) + f": x{gain:.2f} at best, not worth the time: not used")
     return ParryPlan(best.box, best.lost, best.how + eaten + f" (x{gain:.2f} the main skill's Attack damage, 50% more taken"
-                     + (" and its own extra part" if payoff > 0 else "") + ")", best.parries)
+                     + (" and its own extra part" if payoff > 0 else "") + ")", best.parries, best.guarded)
 
 
 def parry_model(skills: list[Skill], stats: dict, main: Skill | None, consumes: bool = False,
