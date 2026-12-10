@@ -234,6 +234,44 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
     return rows
 
 
+def added_named(mods: Iterable[dict]) -> list[tuple[str, float]]:
+    """(SEARCH71; bt8 POE2T16957: Living Lightning's 997 DPS, a support in Spark's own group, read as "computed outside
+    PoB" and not Spark's, so the share read 68.8% where it is 100%) Each added derived input among the assumption mods
+    (models.ADDED_FNS: name "Added<Source>", value its DPS x 100) as (source name, DPS): what the result's added split
+    (inner.added_parts_complete) names, so the share can weigh it by its source."""
+    from builder.search.models import ADDED_FNS, number
+
+    out = []
+    for m in mods or []:
+        if m.get("kind") != "Derived" or m.get("fn") not in ADDED_FNS:
+            continue
+        value = number(m.get("value")) / 100
+        if value <= 0:
+            continue
+        raw = str(m.get("name") or "")
+        raw = raw[len("Added"):] if raw.startswith("Added") else raw
+        out.append((re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw) or "computed outside PoB", value))
+    return out
+
+
+def complete_parts(parts: dict[str, float], named: Iterable[tuple[str, float]], total: float) -> dict[str, float]:
+    """(SEARCH70's added_parts_complete, shared) The named parts (Objective.added_parts), and when they fall short of
+    the added total, each added derived input (added_named) no named part accounts for, under its own name."""
+    from builder.search.models import number
+
+    out = {k: float(v) for k, v in (parts or {}).items() if number(v) > 0}
+    if total - sum(out.values()) <= max(0.5, 0.005 * total):
+        return out
+    listed = list(out.values())
+    for name, value in named or []:
+        hit = next((i for i, v in enumerate(listed) if abs(v - value) <= 1e-6 * max(1.0, value)), None)
+        if hit is not None:
+            listed.pop(hit)  # (a named part already counts it)
+            continue
+        out[name] = out.get(name, 0.0) + value
+    return out
+
+
 def report(rows: list[dict]) -> dict:
     """The result's view: {share, sources: [{name, dps, share, involved, why}]} largest first."""
     total = sum(max(r["dps"], 0.0) for r in rows)

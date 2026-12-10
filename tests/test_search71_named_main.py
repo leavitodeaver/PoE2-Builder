@@ -180,3 +180,37 @@ def test_pobs_combined_dot_entry_is_split_as_the_named_ones():
     dot = next(r for r in rows if r["name"] == "Full DoT DPS")
     assert dot["weight"] == pytest.approx(0.75) and "LOW" in dot["why"]
     assert involvement.share(rows) == pytest.approx(0.75)
+
+
+def test_an_added_input_counts_by_its_source_bt8():
+    """bt8 (POE2T16957): Living Lightning's added DPS (a support in Spark's own group, its minions made by Spark's
+    Lightning hits) read as "computed outside PoB", not Spark's: 68.8% where it is 100%. The share now names it by its
+    source (Assumptions.apply sets Objective.added_named from the mods), as the result's added split does."""
+    from builder.search.objective import Objective
+
+    obj = Objective.__new__(Objective)
+    obj.base_full, obj.extra = True, False
+    obj.entry_scales, obj.press_scales, obj.on_death = {}, {}, set()
+    obj.added_parts, obj.added_dps = {}, 997.0
+    obj.added_named = involvement.added_named([{"kind": "Derived", "fn": next(iter(__import__(
+        "builder.search.models", fromlist=["ADDED_FNS"]).ADDED_FNS)), "name": "AddedLivingLightning", "value": 99700.0}])
+    assert obj.added_named == [("Living Lightning", 997.0)]
+    obj.involvement = {"main": "Spark", "weights": {"Spark": (1.0, "")},
+                       "main_gems": ["Spark", "Lightning Penetration", "Living Lightning", "Unleash"]}
+    stats = {"FullDPS": 2197.0, "SkillDPS": [{"name": "Spark", "dps": 2197.0}]}
+    rows = obj.involved_rows(stats)
+    assert [r["name"] for r in rows] == ["Spark", "Living Lightning" + involvement.ADDED_SUFFIX]
+    assert involvement.share(rows) == pytest.approx(1.0)
+    # an unnamed sum (no matching input) still reads as before: not the main's
+    obj.added_named = []
+    assert involvement.share(obj.involved_rows(stats)) == pytest.approx(2197.0 / 3194.0)
+
+
+def test_the_results_added_split_and_the_share_agree():
+    from builder.search.inner import added_parts_complete
+    from builder.search.models import ADDED_FNS
+
+    fn = next(iter(ADDED_FNS))
+    mods = [{"kind": "Derived", "fn": fn, "name": "AddedLivingLightning", "value": 99700.0}]
+    assert added_parts_complete({}, mods, 997.0) == {"Living Lightning": 997.0}
+    assert added_parts_complete({"Animus Splinters": 997.0}, mods, 997.0) == {"Animus Splinters": 997.0}

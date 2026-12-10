@@ -901,6 +901,7 @@ class Objective:
         # each such source by name (SEARCH14; MECHB20 sums several in the bridge's LedgerAddedDPS: Melting Maelstrom's pulses,
         # Eternal Hunt): set_added keeps added_dps their sum, which every score reads; the parts are for the report
         self.added_parts: dict[str, float] = {}
+        self.added_named: list[tuple[str, float]] = []  # (SEARCH71: the added inputs by source, involvement.added_named)
         # Full DPS entries (SkillDPS, by name) counted x this, set at each resolve: Pounce's slam at its real use, its
         # carried wolves (models.mark_model, MECH36)
         self.entry_scales: dict[str, float] = {}
@@ -1182,6 +1183,9 @@ class Objective:
         # parts; else the last resolve's)
         total = number(stats[ADDED_FIELD]) if ADDED_FIELD in stats else number(getattr(self, "added_dps", 0.0))
         parts = {k: number(v) for k, v in (getattr(self, "added_parts", None) or {}).items() if number(v) > 0}
+        # (SEARCH71; bt8 POE2T16957) the parts named as the result names them: an added input no set_added part
+        # carries (Living Lightning's) under its own source, not "computed outside PoB" (counted 0 for the main)
+        parts = involvement.complete_parts(parts, getattr(self, "added_named", None) or [], total)
         whole = sum(parts.values())
         added = ({k: v * total / whole for k, v in parts.items()} if whole > 0 else
                  {"computed outside PoB": total}) if total > 0 else {}

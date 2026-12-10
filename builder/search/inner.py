@@ -1651,7 +1651,7 @@ class Search:
 
     # The objective's per-build factors (not its requirement weights: an escalation raises those for the rest of the
     # search, and a restore must not undo it)
-    SCORING_FIELDS = ("extra", "added_dps", "added_parts", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
+    SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
                       "floor_deltas", "involvement")  # (SEARCH71: involvement, the named main's weights)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
@@ -6473,27 +6473,9 @@ def added_parts_complete(parts: dict[str, float], mods: list[dict], total: float
     sources as the result lists them: Objective.added_report's named parts (a hand-kept list: Assumptions' set_added),
     and when those fall short of the build's own added total, each added derived input (models.added_input: name
     "Added<Source>", value the build's own DPS x 100) that no named part accounts for, under its own name."""
-    out = {k: float(v) for k, v in parts.items() if number(v) > 0}
-    if total - sum(out.values()) <= max(0.5, 0.005 * total):
-        return out
-    from builder.search.models import ADDED_FNS
+    from builder.search import involvement as involvement_module
 
-    listed = list(out.values())
-    for m in mods or []:
-        if m.get("kind") != "Derived" or m.get("fn") not in ADDED_FNS:
-            continue
-        value = number(m.get("value")) / 100
-        if value <= 0:
-            continue
-        hit = next((i for i, v in enumerate(listed) if abs(v - value) <= 1e-6 * max(1.0, value)), None)
-        if hit is not None:
-            listed.pop(hit)  # (a named part already counts it)
-            continue
-        raw = str(m.get("name") or "")
-        raw = raw[len("Added"):] if raw.startswith("Added") else raw
-        name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw) or "computed outside PoB"
-        out[name] = out.get(name, 0.0) + value
-    return out
+    return involvement_module.complete_parts(parts, involvement_module.added_named(mods), total)
 
 
 def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[dict]:

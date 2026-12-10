@@ -25274,6 +25274,10 @@ class Assumptions:
         switched = build.objective.extra != extra
         build.objective.extra = extra
         build.triggered_now = models.rates_by_group(mods)  # (MECH127: conditions.SIDE_ACTIVES' rows)
+        # (SEARCH71: the named main's share weighs each added input by its source, as the result's split names them)
+        from builder.search import involvement as involvement_mod
+
+        build.objective.added_named = involvement_mod.added_named(mods)
         if mods == self.mods:
             if switched or flagged:
                 build.refresh()
