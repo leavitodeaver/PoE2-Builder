@@ -260,3 +260,19 @@ def test_killed_recently_lines_read_both_wordings(enemy, target):
     a, b = recovery.killed_recently_lines([enemy], kills, kinds), recovery.killed_recently_lines([target], kills, kinds)
     assert a[0] and a[0] == b[0]
     assert [r["value"] for r in a[1]] == [r["value"] for r in b[1]]
+
+
+def test_lone_warrior_blocks_the_ally_regeneration_lines():
+    """(POBAFIX3; POBA4C rank 960, RESEARCH105 R105-9) "Your Aura Buffs do not affect Allies": no "Allies in your Presence"
+    regeneration reaches a minion; PoB's own value (which already drops its ExtraAura parse) stays; the how names the
+    other reading."""
+    from builder.search import models
+
+    lines = ["Allies in your Presence Regenerate 3% of their Maximum Life per second",
+             "Allies in your Presence Regenerate 2% of your Maximum Life per second"]
+    plain, _ = models.minion_regen(20.0, 1000.0, 3000.0, lines)
+    assert plain == pytest.approx(20 + 30 + 0.02 * (3000 - 1000))
+    blocked, how = models.minion_regen(5.0, 1000.0, 3000.0, lines + ["Your Aura Buffs do not affect Allies"])
+    assert blocked == 5.0 and "other reading" in how
+    assert models.minion_regen(5.0, 1000.0, 3000.0, ["Your Aura Buffs do not affect Allies"])[0] == 5.0
+    assert not models.aura_buffs_blocked(["Auras from your Skills do not affect Allies"])

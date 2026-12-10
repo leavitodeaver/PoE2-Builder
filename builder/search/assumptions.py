@@ -3237,7 +3237,9 @@ def minion_heals(build: Build, found: list[models.Skill], rows: dict, wanted: li
               for k in wanted}
     # (BUILDTEST1, A67-47) PoB's own minionLifeRegen already holds the parsed Presence lines for EVERY minion (ExtraAura
     # onlyAllies): an outside copy gives that part back (models.presence_regen_in_pob), at least 0
-    pob_presence = {k: models.presence_regen_in_pob(texts, lives[k]) for k in wanted if not inside[k]}
+    # (POBAFIX3, rank 960: models.LONE_WARRIOR's note) under "Your Aura Buffs do not affect Allies" PoB holds none of it
+    pob_presence = {k: models.presence_regen_in_pob(texts, lives[k]) for k in wanted
+                    if not inside[k] and not models.aura_buffs_blocked(texts)}
     for k, (part, _) in pob_presence.items():
         regens[k] = max(0.0, regens[k] - part)
 

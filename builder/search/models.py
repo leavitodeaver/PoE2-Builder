@@ -1776,6 +1776,20 @@ ALLY_PRESENCE_LINE = re.compile(r"(?i)\bAllies in your Presence\b")
 # 5622 / 5627 / 5629 parse it to an ExtraAura onlyAllies LifeRegen N, which PoB gives EVERY minion (as it does the
 # "N% of your Maximum Life" form, ModCache 5621 / 5623: LifeRegenPercent N on the minion's own Life).
 ALLY_REGEN_FLAT = re.compile(r"(?i)^\s*Allies in your Presence Regenerate ([\d.]+) Life per second\s*$")
+# (POBAFIX3; POBA4C rank 960, RESEARCH105 R105-9, MEDIUM: an OVERCOUNT on that pairing) the Lone Warrior anoint "Your Aura
+# Buffs do not affect Allies" (PoB: SelfAurasCannotAffectAllies, ModCache 9958): "Allies in your Presence" Buffs are Aura
+# Buffs (KeywordPopups Aura: "Auras apply Buffs to Allies within a radius"; BuffDefinitions presence_allies_unholy_might
+# grants a "..._from_aura" stat, and the sceptre_allies_* rows are its kind), so the regeneration lines reach no minion.
+# PoB already drops its own ExtraAura parse of them under the flag (CalcPerform 3205); minion_regen's additions stop too.
+# Row (the other reading, only skill Auras blocked): in minion_regen's how. (checked: ModCache / ModParser for the flag's
+# three forms: SelfAurasCannotAffectAllies is this line alone, 9958; "Auras from your Skills do not affect Allies" is
+# SelfAuraSkillsCannotAffectAllies, skill Auras only, and doesn't block these lines in PoB either.)
+LONE_WARRIOR = re.compile(r"(?i)^\s*Your Aura Buffs do not affect Allies\s*$")
+
+
+def aura_buffs_blocked(texts: list[str]) -> bool:
+    """(LONE_WARRIOR's note) whether the build's Aura Buffs reach no ally."""
+    return any(LONE_WARRIOR.match(t or "") for t in texts)
 
 
 def presence_regen_in_pob(texts: list[str], life: float) -> tuple[float, str]:
@@ -1816,7 +1830,19 @@ def minion_regen(pob_regen: float, life: float, own_life: float, texts: list[str
         regen = max(0.0, regen + fix)
         parts.append(f"{fix:+,.1f} (\"{your:g}% of your Maximum Life\": your {own_life:,.0f}, where PoB took the "
                      f"minion's {life:,.0f})")
+    if aura_buffs_blocked(texts) and (their or your or granted or ally_regen_flat_in(texts)):
+        # (LONE_WARRIOR's note) PoB's own value already holds none of the lines; the other reading adds them back
+        other = regen + presence_regen_in_pob(texts, life)[0]
+        pob = max(0.0, number(pob_regen))
+        return pob, (f"PoB's {pob:,.1f}: Your Aura Buffs do not affect Allies, so no \"Allies in your Presence\" "
+                     f"regeneration reaches it (RESEARCH105 R105-9, MEDIUM); the other reading (only skill Auras "
+                     f"blocked): {other:,.1f} a second ({', '.join(parts)})")
     return regen, ", ".join(parts)
+
+
+def ally_regen_flat_in(texts: list[str]) -> bool:
+    """Whether a flat "Allies in your Presence Regenerate N Life per second" line is among `texts`."""
+    return any(ALLY_REGEN_FLAT.match(t or "") for t in texts)
 
 
 def minion_death_boss_share(skills: list[Skill], main: Skill | None, stats: dict) -> float:
