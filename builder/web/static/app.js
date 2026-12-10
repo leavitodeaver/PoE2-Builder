@@ -86,6 +86,19 @@ function buildDatalists() {
   }
 }
 
+// (UI2) The class picker as cards with the game's art of each class; the <select> stays (its value is the class)
+function renderClassCards() {
+  const holder = $("class-cards");
+  const chosen = $("class_name").value;
+  const card = (value, label) => el("button", { type: "button", class: `class-card${value === chosen ? " chosen" : ""}`,
+    "aria-pressed": value === chosen ? "true" : "false", onclick: () => {
+      $("class_name").value = value;
+      $("class_name").dispatchEvent(new Event("change"));
+    } }, value && globalThis.Art ? Art.portrait(value, null, 72) : el("span", { class: "art-portrait art-none any", style: "--size: 72px" }, "?"),
+    el("span", { class: "class-card-name" }, label));
+  holder.replaceChildren(card("", "Any class"), ...Object.keys(options.classes).map((name) => card(name, name)));
+}
+
 function renderAscendancies(selected = []) {
   const container = $("ascendancies");
   container.replaceChildren();
@@ -95,7 +108,9 @@ function renderAscendancies(selected = []) {
     const group = el("div", { class: "class-group" });
     if (!className) group.append(el("span", { class: "class-name" }, name));
     for (const ascendancy of ascendancies) {
-      group.append(el("label", {}, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }), ascendancy));
+      // (UI2) each ascendancy with the game's illustration of it
+      group.append(el("label", { class: "asc-pill" }, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }),
+        globalThis.Art ? Art.portrait(name, ascendancy, 40) : null, ascendancy));
     }
     container.append(group);
   }
@@ -324,6 +339,7 @@ function writeForm(request) {
   set("extra_passive_points", request.extra_passive_points ?? 1);
   set("extra_weapon_set_points", request.extra_weapon_set_points || "");
   set("class_name", request.class_name);
+  renderClassCards();
   renderAscendancies(request.ascendancies);
   set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
@@ -766,6 +782,7 @@ function resultHeader(result) {
     ? el("span", { class: "badge" }, "verified: reloads to the same numbers")
     : el("span", { class: "badge bad" }, "did not reload identically");
   return [el("div", { class: "result-hero" },
+    globalThis.Art ? Art.portrait(s.className, s.ascendClassName, 96, "hero-portrait") : null,  // (UI2)
     main && globalThis.Art ? Art.icon("skill", main, 64, "hero-icon") : null,
     el("div", { class: "hero-text" },
       el("div", { class: "hero-build" }, `${classLine(s)}, level ${s.level}`,
@@ -1379,7 +1396,8 @@ async function start() {
   }
   renderDamageInputs();
   setupOwned();
-  $("class_name").addEventListener("change", () => renderAscendancies(readForm().ascendancies));
+  $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
+  renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
   $("new-request").addEventListener("click", newRequest);
   $("save").addEventListener("click", save);

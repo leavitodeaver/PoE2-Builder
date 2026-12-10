@@ -96,8 +96,15 @@ def test_art_plan_names_each_things_texture():
         "GemEffects": [{"GrantedEffect": 0}],
         "GrantedEffects": [{"ActiveSkill": 0}],
         "ActiveSkills": [{"Icon_DDSFile": "Art/2DArt/SkillIcons/Fireball.dds"}],
+        # (UI2) each class's and ascendancy's illustration; the game's unused and disabled rows left out
+        "Characters": [{"Name": "Duelist", "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/DuelistBaseIllustration.dds"}],
+        "Ascendancy": [{"Name": "Titan", "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/TitanAscendancy.dds"},
+                       {"Name": "[DNT-UNUSED] Rodman", "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/TitanAscendancy.dds"},
+                       {"Name": "Old", "Disabled": True, "PassiveTreeImage": "Art/2DArt/BaseClassIllustrations/Old.dds"}],
     }
     wanted = plan(tables)
+    assert wanted["classes"] == {"Duelist": "Art/2DArt/BaseClassIllustrations/DuelistBaseIllustration.dds"}
+    assert wanted["ascendancies"] == {"Titan": "Art/2DArt/BaseClassIllustrations/TitanAscendancy.dds"}
     assert wanted["gems"] == {"Fireball": "Art/2DItems/Gems/Fireball.dds"}
     assert wanted["skills"] == {"Fireball": "Art/2DArt/SkillIcons/Fireball.dds"}
     assert wanted["uniques"] == {"Ring Of Tests": "Art/2DItems/Rings/Uniques/Tests.dds"}
@@ -133,7 +140,8 @@ def test_art_folder_and_file_route(tmp_path, monkeypatch):
 RENDER_FIXTURE = {
     "keywords": {"Shock": "Shock"},
     "art": {"available": True, "build": "1", "fonts": {}, "gems": {"Scouring Flame": "b.webp"},
-            "skills": {"Tempest Bell": "a.webp"}, "uniques": {"Ring Of Tests": "c.webp"}, "bases": {}, "ui": {}},
+            "skills": {"Tempest Bell": "a.webp"}, "uniques": {"Ring Of Tests": "c.webp"}, "bases": {}, "ui": {},
+            "classes": {"Druid": "d.webp"}, "ascendancies": {"Oracle": "e.webp"}},
     "result": {
         "feasible": True, "label": "Oracle · Tempest Bell · Quarterstaff", "code": "eNo",
         "summary": {"className": "Druid", "ascendClassName": "Oracle", "level": 95, "allocated": 110, "ascendancyAllocated": 8},
@@ -176,6 +184,7 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert page["labels"] >= 1  # the note's UNVERIFIED as a badge
     # the game's art: the main skill's icon in the header and the skill card, the support gem's, the unique's
     assert {"/api/art/img/a.webp", "/api/art/img/b.webp", "/api/art/img/c.webp"} <= set(page["icons"]), page["icons"]
+    assert "/api/art/img/e.webp" in page["icons"] and "/api/art/img/d.webp" not in page["icons"]  # (UI2) the ascendancy's art
     assert page["header"].startswith("Druid · Oracle, level 95"), page["header"]  # not the ascendancy twice
     # (UI2) the searchable dropdown: the whole list on focus (drawn a page at a time), typing narrows it, a click adds
     # at once and closes it, arrows + Enter add from the keyboard, each row has its hover card, a single field keeps it

@@ -48,7 +48,9 @@ globalThis.renderAscendancies = (selected = []) => {
   for (const [name, ascendancies] of Object.entries(options.classes)) {
     const group = el("div", { class: "class-group", "data-class": name }, el("span", { class: "class-name" }, name));
     for (const ascendancy of ascendancies) {
-      group.append(el("label", {}, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }), ascendancy));
+      // (UI2) each ascendancy with the game's illustration of it
+      group.append(el("label", { class: "asc-pill" }, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }),
+        globalThis.Art ? Art.portrait(name, ascendancy, 40) : null, ascendancy));
     }
     container.append(group);
   }
@@ -57,6 +59,7 @@ globalThis.renderAscendancies = (selected = []) => {
 
 function markClassGroup() {
   const className = $("class_name").value;
+  renderClassCards(); // (UI2: the class cards follow the class, whoever set it)
   for (const group of $("ascendancies").querySelectorAll(".class-group")) group.classList.toggle("current", group.dataset.class === className);
 }
 

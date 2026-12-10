@@ -25,9 +25,9 @@ from pathlib import Path
 
 from builder.data import DATA_ROOT
 
-VERSION = 1  # bump when what is extracted or how changes
+VERSION = 2  # bump when what is extracted or how changes (2: UI2's class and ascendancy illustrations)
 TABLES = ["BaseItemTypes", "ItemVisualIdentity", "UniqueStashLayout", "Words", "SkillGems", "GemEffects",
-          "GrantedEffects", "ActiveSkills"]
+          "GrantedEffects", "ActiveSkills", "Characters", "Ascendancy"]
 FONTS = ["fontin-regular.ttf", "fontin-smallcaps.ttf", "fontin-bold.ttf", "fontin-italic.ttf"]
 FONT_DIR = "Art/2DArt/Fonts/"
 UI_DIR = "Art/Textures/Interface/2D/2DArt/UIImages/InGame/"
@@ -36,6 +36,10 @@ UI_DIR = "Art/Textures/Interface/2D/2DArt/UIImages/InGame/"
 UI_PIECES = [f"ItemsHeader{kind}{side}" for kind in ("White", "Magic", "Rare", "Unique", "Gem", "Currency")
              for side in ("Left", "Middle", "Right")] + [f"ItemsSeparator{kind}" for kind in ("White", "Magic", "Rare", "Unique", "Gem")]
 ICON_MAX = 96  # longest side of a stored icon, in pixels (item art is up to 2x4 cells of 78 px)
+# (UI2) a class's or ascendancy's illustration (Characters / Ascendancy.PassiveTreeImage: the art the game shows for it,
+# under Art/2DArt/BaseClassIllustrations), stored this big: cards and headers show it at up to ~260 px
+PORTRAIT_MAX = 512
+PORTRAIT_DIR = "Art/2DArt/BaseClassIllustrations/"
 
 _lock = threading.Lock()
 status: dict = {"state": "idle", "message": "", "done": 0, "total": 0}
@@ -50,13 +54,14 @@ def art_dirs(root: Path = DATA_ROOT) -> list[Path]:
 
 
 def current(root: Path = DATA_ROOT) -> Path | None:
-    """The newest finished art folder (its index.json written last), or None."""
+    """The newest finished art folder (its index.json written last), or None. An older VERSION's folder still serves
+    (its icons show) until the launcher has extracted this one (ensure_background)."""
     for folder in art_dirs(root):
         try:
             index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if index.get("version") == VERSION:
+        if isinstance(index.get("version"), int) and index["version"] <= VERSION:
             return folder
     return None
 
@@ -80,7 +85,7 @@ def plan(tables: dict[str, list]) -> dict[str, dict[str, str]]:
     """{"gems": {name: dds}, "skills": {gem name: skill icon dds}, "uniques": {name: dds}, "bases": {name: dds}}."""
     bases, visual = tables["BaseItemTypes"], tables["ItemVisualIdentity"]
     words = tables["Words"]
-    out: dict[str, dict[str, str]] = {"gems": {}, "skills": {}, "uniques": {}, "bases": {}}
+    out: dict[str, dict[str, str]] = {"gems": {}, "skills": {}, "uniques": {}, "bases": {}, "classes": {}, "ascendancies": {}}
 
     def art_of(base: dict | None) -> str | None:
         vis = _row(visual, (base or {}).get("ItemVisualIdentity"))
@@ -105,6 +110,13 @@ def plan(tables: dict[str, list]) -> dict[str, dict[str, str]]:
         vis = _row(visual, unique.get("ItemVisualIdentityKey"))
         if word and word.get("Text") and vis and vis.get("DDSFile"):
             out["uniques"].setdefault(word["Text"], vis["DDSFile"])
+    # (UI2) every class and ascendancy the game names, with its illustration; the game's unused rows ("[DNT-UNUSED]",
+    # Disabled) left out. A 1.0 class or ascendancy appears here once its art is in the game files
+    for group, table in (("classes", "Characters"), ("ascendancies", "Ascendancy")):
+        for row in tables.get(table) or []:
+            name, path = row.get("Name") or "", row.get("PassiveTreeImage") or ""
+            if name and not name.startswith("[") and not row.get("Disabled") and path.startswith(PORTRAIT_DIR):
+                out[group].setdefault(name, path)
     for base in bases:
         name = base.get("Name")
         path = art_of(base)
@@ -194,7 +206,8 @@ def extract(root: Path = DATA_ROOT) -> dict:
         source = work / "files" / path
         if source.exists():
             file = f"{image_id(path)}.webp"
-            if (images / file).exists() or _convert(source, images / file, None if path.startswith(UI_DIR) else ICON_MAX):
+            side = None if path.startswith(UI_DIR) else PORTRAIT_MAX if path.startswith(PORTRAIT_DIR) else ICON_MAX
+            if (images / file).exists() or _convert(source, images / file, side):
                 converted[path] = file
         if count % 50 == 0:
             _set(done=count)
@@ -242,11 +255,13 @@ def ensure_background(root: Path = DATA_ROOT) -> None:
     """At the launcher's start: extract once if there's no art yet and the game is installed (quietly otherwise)."""
     from builder.data.gamefiles import GAME
 
-    if current(root) is None and GAME.exists() and (Path(__file__).resolve().parents[2] / "tools" / "datamine" / "node_modules").exists():
+    folder = current(root)
+    old = folder is not None and (load_index(root) or {}).get("version") != VERSION  # (UI2: a newer VERSION extracts again)
+    if (folder is None or old) and GAME.exists() and (Path(__file__).resolve().parents[2] / "tools" / "datamine" / "node_modules").exists():
         start(root)
 
 
 if __name__ == "__main__":
     result = extract()
-    print(f"{sum(len(result[g]) for g in ('gems', 'skills', 'uniques', 'bases', 'ui'))} images, "
+    print(f"{sum(len(result[g]) for g in ('gems', 'skills', 'uniques', 'bases', 'classes', 'ascendancies', 'ui'))} images, "
           f"{len(result['fonts'])} fonts, {result['missing']} textures not converted -> {current()}")

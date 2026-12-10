@@ -28,7 +28,9 @@ const Art = (() => {
     }
   }
 
-  const GROUPS = { gem: ["gems"], skill: ["skills", "gems"], unique: ["uniques"], base: ["bases"] };
+  // (UI2) class / ascendancy: the game's illustration of each (Characters / Ascendancy.PassiveTreeImage)
+  const GROUPS = { gem: ["gems"], skill: ["skills", "gems"], unique: ["uniques"], base: ["bases"], class: ["classes"],
+    ascendancy: ["ascendancies"] };
 
   function fileOf(kind, name) {
     if (!index?.available || !name) return null;
@@ -65,6 +67,34 @@ const Art = (() => {
     return holder;
   }
 
-  return { ready, icon, fileOf, index: () => index };
+  /**
+   * (UI2) A character's portrait: the ascendancy's illustration, else its class's, else a framed placeholder with the
+   * initial (a class whose art isn't in the game files yet: the 1.0 classes until 11 Dec). Fills in once art loads.
+   */
+  function portrait(className, ascendancy, size = 64, cls = "") {
+    const holder = document.createElement("span");
+    holder.className = `art-portrait${cls ? ` ${cls}` : ""}`;
+    holder.style.setProperty("--size", `${size}px`);
+    holder.setAttribute("aria-hidden", "true");
+    const fill = () => {
+      const file = fileOf("ascendancy", ascendancy) || fileOf("class", className);
+      if (file) {
+        const img = document.createElement("img");
+        img.src = `/api/art/img/${file}`;
+        img.alt = "";
+        img.loading = "lazy";
+        holder.replaceChildren(img);
+        holder.classList.remove("art-none");
+      } else {
+        holder.textContent = (ascendancy || className || "?").charAt(0).toUpperCase();
+        holder.classList.add("art-none");
+      }
+    };
+    fill();
+    if (!index) ready.then(fill);
+    return holder;
+  }
+
+  return { ready, icon, portrait, fileOf, index: () => index };
 })();
 globalThis.Art = Art; // (the manager's review 22:22) a top-level const is not on globalThis: the other scripts look here

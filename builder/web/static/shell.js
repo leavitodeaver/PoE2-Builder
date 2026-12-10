@@ -172,6 +172,7 @@ async function refreshLibrary() {
     const sub = [entry.request_name, entry.label].filter(Boolean).join(" · ");
     list.append(el("li", { class: entry.name === shownResult ? "active" : "" },
       el("a", { class: "open result-entry", href: `#/result/${encodeURIComponent(entry.name)}` },
+        globalThis.Art && (entry.base_class || entry.class) ? Art.portrait(entry.base_class || entry.class, entry.ascendancy, 40) : null,  // (UI2)
         entry.main_skill && globalThis.Art ? Art.icon("skill", entry.main_skill, 32) : null,
         el("span", { class: "open-name" }, el("strong", {}, title), sub ? el("span", { class: "hint result-sub" }, sub) : null),
         el("span", { class: "result-side" },

@@ -572,6 +572,8 @@ def result_card(path) -> dict:
     summary = result.get("summary") or {}
     main = next((g["gems"][0]["name"] for g in result.get("groups") or [] if g.get("main") and g.get("gems")), None)
     card = {"label": result.get("label"), "class": summary.get("ascendClassName") or summary.get("className"),
+            # (UI2, additive) both names, for the row's class / ascendancy art
+            "base_class": summary.get("className"), "ascendancy": summary.get("ascendClassName"),
             "level": summary.get("level"), "main_skill": main, "dps": (result.get("dps") or {}).get("full"),
             "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name")}
     _result_cards[path.name] = (stamp, card)
