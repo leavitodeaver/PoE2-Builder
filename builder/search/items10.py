@@ -254,6 +254,11 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1414: "Desert Runes now grant Gain 12/14/16/18% of Damage as Extra Fire Damage when socketed in Wand or Staff items (previously 6/8/10/12%)"
+    "Lesser Desert Rune": {"staff": {"lines": ["Gain 12% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 12% of Damage as Extra Fire Damage"]}},
+    "Desert Rune": {"staff": {"lines": ["Gain 14% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 14% of Damage as Extra Fire Damage"]}},
+    "Greater Desert Rune": {"staff": {"lines": ["Gain 16% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 16% of Damage as Extra Fire Damage"]}},
+    "Perfect Desert Rune": {"staff": {"lines": ["Gain 18% of Damage as Extra Fire Damage"]}, "wand": {"lines": ["Gain 18% of Damage as Extra Fire Damage"]}},
     # 1413: "Body Runes now grant Leeches 5/6/7/8% of Physical Damage as Life when socketed in Martial Weapons (previously
     # 3/4/5/6%), +30/45/60/75 to Maximum Energy Shield when socketed in Wands or Staves (previously +30/40/50/60), and
     # +30/60/75/90 to Maximum Life when socketed in Armour items (previously +30/45/60/75)" (Lesser / plain / Greater / Perfect)

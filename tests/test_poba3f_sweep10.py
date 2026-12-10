@@ -117,6 +117,14 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Lesser Desert Rune', 'staff', ['Gain 12% of Damage as Extra Fire Damage'], None),
+    ('Lesser Desert Rune', 'wand', ['Gain 12% of Damage as Extra Fire Damage'], None),
+    ('Desert Rune', 'staff', ['Gain 14% of Damage as Extra Fire Damage'], None),
+    ('Desert Rune', 'wand', ['Gain 14% of Damage as Extra Fire Damage'], None),
+    ('Greater Desert Rune', 'staff', ['Gain 16% of Damage as Extra Fire Damage'], None),
+    ('Greater Desert Rune', 'wand', ['Gain 16% of Damage as Extra Fire Damage'], None),
+    ('Perfect Desert Rune', 'staff', ['Gain 18% of Damage as Extra Fire Damage'], None),
+    ('Perfect Desert Rune', 'wand', ['Gain 18% of Damage as Extra Fire Damage'], None),
     ('Lesser Body Rune', 'weapon', ['Leeches 5% of Physical Damage as Life'], None),
     ('Lesser Body Rune', 'staff', ['+30 to maximum Energy Shield'], None),
     ('Lesser Body Rune', 'wand', ['+30 to maximum Energy Shield'], None),
