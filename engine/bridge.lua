@@ -7659,6 +7659,18 @@ local function installGroupAssumptions()
 				end
 			end
 		end
+		-- (COV82, after closing tag gaps: bridge.closeTagGaps; probes POE2T17407 / 17408) PoB builds a skill's damage
+		-- conversion and gain table once, with skillCfg (CalcOffence 2432-2500), before its per-hand passes; only those
+		-- passes' cfgs carry MainHandAttack / OffHandAttack (CalcActiveSkill 705-714). So "Attacks with this Weapon gain
+		-- N% of Physical damage as Extra damage of each Element" (Doomfletch; Condition {Hand}Attack) never reached the
+		-- gain table once its tags were read. A skill that attacks with ONE hand has skillCfg equal to that hand's cfg
+		-- (same flags: skillCfg.flags = skillModFlags | that hand's flags), so its hand condition is set on skillCfg too.
+		-- A skill attacking with both hands is left as PoB has it (the gain table is one per skill: an UNDERCOUNT there,
+		-- labelled in COV82's report)
+		local flags = activeSkill and activeSkill.skillFlags
+		if cfg and cfg.skillCond and flags and (not flags.weapon1Attack) ~= (not flags.weapon2Attack) then
+			cfg.skillCond[flags.weapon1Attack and "MainHandAttack" or "OffHandAttack"] = true
+		end
 		-- (COV76, the manager 9 Dec 02:09; probe POE2T16208) PoB builds a skill's own damage-over-time cfg with no
 		-- skillCond (CalcOffence 6040-6048 dotCfg, 6080 the per-type one, 5969 decayCfg), so a line tagged with the
 		-- BridgeStatSet<label> / BridgeGroup<index> conditions never reached that DoT (Bitter Dead's Rune set kept its
