@@ -297,3 +297,27 @@ def test_no_life_regeneration_blocks_the_regenerate_over_1_second_lines():
         recovery.hit_income(none, stats, lines + [line], **rates)
         assert none.rates["LifeOnEventRecovery"] == pytest.approx(10 * 2)  # (the cast Leech alone)
         assert sum("other reading" in p for p in none.parts) == 3
+
+
+def test_presence_lowest_resistance_reaches_the_skills_elemental_dot():
+    """(POBAFIX3; POBA4C rank 800, RESEARCH105 R105-5) Sacred Flame's line reaches the main skill's own elemental damage
+    over time by type (PoB: hits only), beside the Ignite, while the boss is in your Presence."""
+    from builder.search import models
+
+    line = "Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance"
+    resists = {"found": True, "Fire": 50, "Cold": 20, "Lightning": 40}
+    dots = {"FireDot": 100.0, "ColdDot": 50.0, "LightningDot": 60.0, "TotalDotInstance": 210.0, "TotalDot": 420.0}
+    inside = {"_boss_in_presence": True, "_boss_presence_how": "t"}
+    mods, notes = models.presence_lowest_ignite([line], resists, inside, "Flame Wall", dots=dots)
+    extra = 2 * (100 * (0.8 / 0.5 - 1) + 60 * (0.8 / 0.6 - 1))  # (Cold is the lowest: x1)
+    added = [m for m in mods if "PresenceLowestDot" in str(m)]
+    assert len(added) == 1 and models.added_total(added) == pytest.approx(extra, rel=1e-3)
+    assert any("AilmentMagnitude" in str(m) for m in mods) and len(notes) == 2
+    out_mods, out_notes = models.presence_lowest_ignite([line], resists, {"_boss_in_presence": False}, "Flame Wall",
+                                                        dots=dots)
+    assert out_mods == [] and len(out_notes) == 2
+    # Fire the lowest: no Ignite change, the Cold / Lightning DoT still gains
+    mods, _ = models.presence_lowest_ignite([line], {"found": True, "Fire": 10, "Cold": 40, "Lightning": 40}, inside,
+                                            "Flame Wall", dots={"ColdDot": 50.0, "TotalDotInstance": 50.0, "TotalDot": 50.0})
+    assert [m for m in mods if "AilmentMagnitude" in str(m)] == [] and models.added_total(mods) == pytest.approx(
+        50 * (0.9 / 0.6 - 1), rel=1e-3)

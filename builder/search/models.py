@@ -24490,36 +24490,83 @@ PRESENCE_LOWEST = re.compile(r"^(?:Enemies|Targets) in your Presence Resist Elem
 PRESENCE_LOWEST_ENTRY = "model-mech116-presence-lowest-ignite"
 
 
+# (POBAFIX3; POBA4C rank 800, RESEARCH105 R105-5, MEDIUM-HIGH: an UNDERCOUNT) the line changes how the enemy RESISTS
+# (KeywordPopups Ignite: "Modifiers and Debuffs that affect the enemy's ability to mitigate damage ... can affect the
+# damage the enemy takes from Ignite"; only hit-specific ones such as Penetration don't), so it reaches the main skill's
+# own elemental damage over time as well, by type: each of PoB's FireDot / ColdDot / LightningDot x (1 - lowest) /
+# (1 - that resistance), under the same Presence share. Added as a separate source scaled by the what-if's own TotalDot
+# (PoB's skill DoT keyword FireDot is on its Ignite cfg too, CalcOffence 5213, so a FireDot MORE would also scale the
+# Ignite the AilmentMagnitude mod above already covers). Your Burning Ground (PoB's BurningGroundDPS, on the player's
+# modDB) is not scaled here: named. Chill / Shock / Freeze deal no damage; Poison and Bleeding aren't Elemental.
+PRESENCE_LOWEST_DOT_FIELDS = ["FireDot", "ColdDot", "LightningDot", "TotalDot", "TotalDotInstance"]
+
+
 def presence_lowest_ignite(texts: list[str], resists: dict, presence: dict, main_name: str | None,
-                           forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for the Presence lowest-resistance line on the main skill's Ignite (see above). `resists`: the
-    bridge's enemyResists; `presence`: conditions.boss_in_presence ({"_boss_in_presence", "_boss_presence_how"})."""
+                           forbidden: set[str] = frozenset(), dots: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the Presence lowest-resistance line on the main skill's Ignite and (POBAFIX3, rank 800) its own
+    elemental damage over time (see above). `resists`: the bridge's enemyResists; `presence`:
+    conditions.boss_in_presence ({"_boss_in_presence", "_boss_presence_how"}); `dots`: PoB's
+    PRESENCE_LOWEST_DOT_FIELDS for the main skill (none: the Ignite alone)."""
     if (PRESENCE_LOWEST_ENTRY in forbidden or not main_name or not (resists or {}).get("found")
             or not any(PRESENCE_LOWEST.match(t.strip()) for t in texts)):
         return [], []
-    fire = number(resists.get("Fire"))
-    lowest_name, lowest = min(((e, number(resists.get(e))) for e in ("Fire", "Cold", "Lightning")), key=lambda x: x[1])
-    ratio = (1 - lowest / 100) / (1 - fire / 100) if fire < 100 else 1.0
-    if ratio <= 1 + 1e-9:
+    res = {e: number(resists.get(e)) for e in ("Fire", "Cold", "Lightning")}
+    lowest_name, lowest = min(res.items(), key=lambda x: x[1])
+    ratios = {e: (1 - lowest / 100) / (1 - r / 100) if r < 100 else 1.0 for e, r in res.items()}
+    fire, ratio = res["Fire"], ratios["Fire"]
+    dots = dots or {}
+    instance, total = number(dots.get("TotalDotInstance")), number(dots.get("TotalDot"))
+    per = total / instance if instance > 0 else 0.0
+    dot_extra = {e: number(dots.get(f"{e}Dot")) * per * (ratios[e] - 1) for e in res
+                 if number(dots.get(f"{e}Dot")) > 0 and ratios[e] > 1 + 1e-9}
+    extra = sum(dot_extra.values())
+    if ratio <= 1 + 1e-9 and extra <= 0:
         return [], []
     where = str(presence.get("_boss_presence_how") or "")
     label = "Enemies in your Presence resist with their lowest resistance: your Ignite*"
+    dot_label = "Enemies in your Presence resist with their lowest resistance: your skill's damage over time*"
+    dot_bits = ", ".join(f"{e} x{ratios[e]:.3f} (+{v:,.1f} DPS)" for e, v in dot_extra.items())
     if not presence.get("_boss_in_presence"):
-        return [], [{"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": PRESENCE_LOWEST_ENTRY,
-                     "basis": (f"the boss stands outside your Presence ({where}): its Fire resistance {fire:g}% stands; "
-                               f"inside, your Ignite would take x{ratio:.3f} ({lowest_name} {lowest:g}%)"),
-                     "play": (f"With the boss in your Presence your Ignite would meet its {lowest_name} resistance "
-                              f"({lowest:g}%) instead of its Fire ({fire:g}%): x{ratio:.3f}.")}]
-    return [raw_mod("AilmentMagnitude", "MORE", 100 * (ratio - 1), main_name, tag="MECH116Lowest",
-                    keywords=["Ignite"])], [{
-        "label": label, "value": f"x{ratio:.3f}", "confidence": "MEDIUM", "entry": PRESENCE_LOWEST_ENTRY,
-        "basis": (f"the line names Elemental Damage, and an Ignite is Fire damage over time: with the boss in your "
-                  f"Presence ({where}) it resists your Ignite with its {lowest_name} resistance {lowest:g}% instead of "
-                  f"its Fire {fire:g}% (PoB's, curses and exposures in): (1 - {lowest:g}%) / (1 - {fire:g}%) = "
-                  f"x{ratio:.3f} on {main_name}'s Ignite. PoB applies the line to hits only (probe POE2T6763), so this is "
-                  "added (MEDIUM: no game text limits it to hits). Row: hits only (PoB) x1.000"),
-        "play": (f"Keep the boss in your Presence: your Ignite meets its {lowest_name} resistance ({lowest:g}%), "
-                 f"not its Fire ({fire:g}%): x{ratio:.3f}.")}]
+        notes = []
+        if ratio > 1 + 1e-9:
+            notes.append({"label": label, "value": "x1.000", "confidence": "MEDIUM", "entry": PRESENCE_LOWEST_ENTRY,
+                          "basis": (f"the boss stands outside your Presence ({where}): its Fire resistance {fire:g}% "
+                                    f"stands; inside, your Ignite would take x{ratio:.3f} ({lowest_name} {lowest:g}%)"),
+                          "play": (f"With the boss in your Presence your Ignite would meet its {lowest_name} resistance "
+                                   f"({lowest:g}%) instead of its Fire ({fire:g}%): x{ratio:.3f}.")})
+        if extra > 0:
+            notes.append({"label": dot_label, "value": "+0 DPS", "confidence": "MEDIUM-HIGH",
+                          "entry": PRESENCE_LOWEST_ENTRY,
+                          "basis": (f"the boss stands outside your Presence ({where}); inside, your skill's damage "
+                                    f"over time would meet its {lowest_name} resistance {lowest:g}%: {dot_bits}"),
+                          "play": (f"With the boss in your Presence your damage over time would gain +{extra:,.1f} DPS "
+                                   f"({lowest_name} resistance {lowest:g}%).")})
+        return [], notes
+    mods, notes = [], []
+    if ratio > 1 + 1e-9:
+        mods.append(raw_mod("AilmentMagnitude", "MORE", 100 * (ratio - 1), main_name, tag="MECH116Lowest",
+                            keywords=["Ignite"]))
+        notes.append({
+            "label": label, "value": f"x{ratio:.3f}", "confidence": "MEDIUM-HIGH", "entry": PRESENCE_LOWEST_ENTRY,
+            "basis": (f"the line names Elemental Damage, and an Ignite is Fire damage over time: with the boss in your "
+                      f"Presence ({where}) it resists your Ignite with its {lowest_name} resistance {lowest:g}% instead "
+                      f"of its Fire {fire:g}% (PoB's, curses and exposures in): (1 - {lowest:g}%) / (1 - {fire:g}%) = "
+                      f"x{ratio:.3f} on {main_name}'s Ignite. PoB applies the line to hits only (probe POE2T6763), so "
+                      "this is added (RESEARCH105 R105-5, MEDIUM-HIGH: KeywordPopups Ignite lets the enemy's mitigation "
+                      "changes act on it). Row: hits only (PoB) x1.000"),
+            "play": (f"Keep the boss in your Presence: your Ignite meets its {lowest_name} resistance ({lowest:g}%), "
+                     f"not its Fire ({fire:g}%): x{ratio:.3f}.")})
+    if extra > 0:
+        mods.append(added_input("PresenceLowestDot", extra, field="TotalDot", factor=extra / total))
+        notes.append({
+            "label": dot_label, "value": f"+{extra:,.1f} DPS", "confidence": "MEDIUM-HIGH", "entry": PRESENCE_LOWEST_ENTRY,
+            "basis": (f"(POBAFIX3, RESEARCH105 R105-5) the line changes how the boss resists, so {main_name}'s own "
+                      f"elemental damage over time meets its {lowest_name} resistance {lowest:g}% too, with the boss "
+                      f"in your Presence ({where}): {dot_bits}, on PoB's per-type damage over time. PoB applies the "
+                      "line to hits only. Row: hits only (PoB) +0"),
+            "play": (f"Keep the boss in your Presence: your damage over time meets its {lowest_name} resistance "
+                     f"({lowest:g}%): +{extra:,.1f} DPS.")})
+    return mods, notes
 
 
 # Eternal Flame III (MECH116; MECH115's Turn 7 design; an UNDERCOUNT wherever the search picks it: no example build

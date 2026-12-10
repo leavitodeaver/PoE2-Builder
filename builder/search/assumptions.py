@@ -12010,7 +12010,8 @@ class Assumptions:
         if main is not None and any(models.PRESENCE_LOWEST.match(e["text"].strip()) for e in source_lines):
             low_mods, low_notes = models.presence_lowest_ignite(  # (MECH116, POBR1: PoB applies it to hits only)
                 [e["text"] for e in source_lines], build.call("enemyResists"),
-                conditions_mod.boss_in_presence(build, None), main.name, forbidden)
+                conditions_mod.boss_in_presence(build, None), main.name, forbidden,
+                dots=build.call("stats", fields=models.PRESENCE_LOWEST_DOT_FIELDS))  # (POBAFIX3, rank 800)
             hand_mods, hand_notes = hand_mods + low_mods, hand_notes + low_notes
         if main is not None and any(n in main_gems for n in models.eternal_flame_iii_names()):  # (MECH116; 1.0 Inferno)
             ef_stats = build.call("stats", fields=models.ETERNAL_FLAME_FIELDS + models.STRONG_RANGE_FIELDS)
