@@ -124,8 +124,22 @@ class WorkerDied(WorkerError):
     """The worker's process ended without answering."""
 
 
+def statm_resident(text: str, page_size: int) -> int:
+    """(PORT1) Resident bytes from a Linux /proc/<pid>/statm line ("size resident shared ..." in pages); 0 if unreadable."""
+    try:
+        return int(text.split()[1]) * page_size
+    except (IndexError, ValueError):
+        return 0
+
+
 def process_memory(pid: int) -> int:
-    """Working set of a process in bytes (Windows; 0 if it can't be read)."""
+    """Working set of a process in bytes (Windows; on Linux its resident set from /proc, PORT1; 0 if it can't be read)."""
+    if os.name != "nt":
+        try:
+            with open(f"/proc/{pid}/statm", encoding="ascii") as statm:
+                return statm_resident(statm.read(), os.sysconf("SC_PAGE_SIZE"))
+        except (OSError, ValueError, AttributeError):
+            return 0
     import ctypes
     from ctypes import wintypes
 

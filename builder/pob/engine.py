@@ -15,7 +15,7 @@ from typing import Any
 
 from builder import ENGINE_DIR, POB_DIR
 from builder.pob import slots
-from builder.pob.lua import LuaError, LuaState
+from builder.pob.lua import LuaError, LuaState, bootstrap_args
 
 
 class PobError(RuntimeError):
@@ -268,7 +268,7 @@ class PobEngine:
         tight = boot_gc()
         if tight:
             lua.run(BOOT_GC_BEFORE % (gc_pause(), gc_pause()), "boot_gc_before")
-        self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix())
+        self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix(), *bootstrap_args())  # (PORT1: no more on Windows)
         self._run_file(lua, ENGINE_DIR / "bridge.lua")
         if tight:
             lua.run(BOOT_GC_AFTER, "boot_gc_after")
