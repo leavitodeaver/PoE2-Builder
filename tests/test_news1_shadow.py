@@ -551,6 +551,14 @@ def test_leave_no_trace_makes_fire_area_skills_detonators_and_adds_20_more(monke
     s_all = models.detonated_share("Storm Lance", 1.0, 0.5)
     assert mods[0]["value"] == pytest.approx(100 * ((1000 + s_all * 2000 * 1.2) / 1000 - 1), abs=1e-3)
     assert "Fireball 0.50/s (a Detonator by Leave No Trace)" in notes[0]["basis"]
+    # (AUDIT68 NIT) a Fire area skill socketed in the main's own group is read too
+    groups[0]["gems"].append({"name": "Fireball"})
+    groups.pop()
+    rates[1] = [{"name": "Fireball"}]
+    mods, notes = infiltrator.leave_no_trace_model(build, main, {"Speed": 1.0})
+    assert mods and "Fireball 0.50/s (a Detonator by Leave No Trace)" in notes[0]["basis"]
+    groups[0]["gems"].pop()
+    groups.append({"index": 2, "gems": [{"name": "Fireball"}]})
     # a Persistent Fire area skill isn't one; nothing then sets the spears off: 0 with a play line
     build.ctx.gems["Fireball"]["skillTypes"].append("Persistent")
     mods, notes = infiltrator.leave_no_trace_model(build, main, {"Speed": 1.0})
@@ -685,6 +693,9 @@ def test_the_assassins_unscored_parts_each_carry_a_note():
     labels = " | ".join(n["label"] for n in notes)
     assert mods == [] and "Killstreak" in labels and "Assassin's Mark" in labels and "GAP" in labels
     assert "Dark Fortune" in labels  # (no Stealth entry: 0 with a play line, never silent)
+    # (A67-57) a Rage build: Darkness pushes Rage out: labelled
+    rage = _assassin_build(["Dark Fortune"], stats={"Rage": 20})
+    assert any("vs Rage" in n["label"] for n in assassin.assassin_model(rage, SimpleNamespace(name="T"), {})[1])
     assert next(n for n in notes if "Killstreak" in n["label"])["value"] == 0
     assert assassin.assassin_model(_assassin_build([]), SimpleNamespace(name="x"), {}) == ([], [])
     # (A67-56) Bloodstalker used: one 0.6 s cast every 9 s charged to your time (the ledger's key)

@@ -297,8 +297,8 @@ def _rate(build: Any, g: dict, name: str) -> float:
 
 def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) Leave No Trace on a main skill with a part Detonators set off (models.DETONATED_SETS): its set-off
-    share with the build's Detonators + its non-Persistent Area Fire skills (outside the main group, each at its own
-    rate), that part x 1.2, against the set-off share with the Detonators alone (what the existing model scores)."""
+    share with the build's Detonators + its non-Persistent Area Fire skills (any group, the main itself left out; each at
+    its own rate), that part x 1.2, against the set-off share with the Detonators alone (what the existing model scores)."""
     from builder.search import conditions, models
 
     label = f"Leave No Trace (Infiltrator){ASTERISK}"
@@ -310,10 +310,11 @@ def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
     plain_labels, det_label = models.DETONATED_SETS[main.name][:2]
     base, extra, parts = 0.0, 0.0, []
     for g in build.call("groups")["groups"]:
-        if g.get("enabled") is False or g.get("index") == main.group:
+        if g.get("enabled") is False:
             continue
         for gem in g.get("gems") or []:
-            if not gem.get("enabled", True):
+            # (AUDIT68 NIT: a Fire area skill in the main's own group is read too; only the main itself is left out)
+            if not gem.get("enabled", True) or (g.get("index") == main.group and gem.get("name") == main.name):
                 continue
             types = set(_gem(build, gem.get("name")).get("skillTypes") or [])
             if conditions.DETONATOR in types:

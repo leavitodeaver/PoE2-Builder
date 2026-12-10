@@ -117,7 +117,10 @@ def lethal_venom_factor(poison_dps: float, potential: float, limit: float, secon
     x min(stacks, limit), stacks = PoisonStackPotential x limit (models' reading, MECH116 / R60-12); Lethal Venom keeps
     min(stacks, 1) regular Poison, and each that expires (min(stacks, 1) / its duration a second) comes back Necrotic at
     20% for 20 s, any number at once: Necrotic Poisons on the boss = 0.2 x 20 x min(stacks, 1) / duration, each taken
-    as one regular Poison's DPS (its magnitude unchanged: MEDIUM-LOW)."""
+    as one regular Poison's DPS (its magnitude unchanged: MEDIUM-LOW). (AUDIT68 A67-57 (b): models.necrotic_poison_dps
+    is the home for a Necrotic Poison from an UNSCALABLE hit (base magnitude and base duration); here the Necrotic is a
+    scaled Poison re-inflicted with a fixed 20 s, so its DPS is PoB's own per-Poison DPS: a different input, the same
+    'outside the limit' rule.)"""
     limit = max(limit, 1.0)
     stacks = max(potential, 0.0) * limit
     now = min(stacks, limit)
@@ -205,6 +208,14 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
                       "basis": ("Triggered when your Prey is slain: with a lone boss the boss is the Prey, so nothing "
                                 "before the kill; its numbers are unpublished. Bloodstalker's Stealth and Shade are in "
                                 f"the Ambush line{ASTERISK}")})
+    if DARK_FORTUNE in have:  # (AUDIT68 A67-57 (a): Darkness and Rage fight for space: R103-1's Darkness popup)
+        rage = models.number(build.call("stats", fields=["Rage"]).get("Rage"))
+        if rage > 0:
+            notes.append({"label": f"Dark Fortune vs Rage (Assassin){ASTERISK}", "value": 0, "confidence": "LOW",
+                          "basis": (f"'Gaining Darkness while you have Rage will cause you to lose Rage if there isn't "
+                                    f"space for both' (R103-1): Dark Fortune's 3 Darkness a second pushes out some of the "
+                                    f"{rage:.0f} Rage PoB holds; the lost Rage isn't modelled (an OVERCOUNT for a Rage "
+                                    f"build with Dark Fortune; RE-CHECK at 1.0: the space rule's numbers){ASTERISK}")})
     if DARK_FORTUNE in have and not stealth_entries(build, stats)[0] and not _has_stealth(build):
         notes.append({"label": f"Dark Fortune (Assassin){ASTERISK}", "value": 0, "confidence": "MEDIUM",
                       "basis": ("3 Darkness a second, spent only by an Ambush (an Attack from Stealth), and the build "
