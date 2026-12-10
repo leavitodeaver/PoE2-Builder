@@ -1477,7 +1477,7 @@ def demise_detonations(arsonist: Skill) -> tuple[float, str]:
 def minion_command_every(skill: Skill, cooldown: float, cast: float) -> float:
     """(MECHD31) Seconds between presses of EACH of a summon's minions (each on its own cooldown, R102-8): its cooldown
     over Cooldown Recovery, its cast a floor; a chosen press rate (summon pressRate: presses a second for the whole kind,
-    Assumptions.choose_commands / choose_demise) shared among its k minions, each then every k / rate; inf when chosen 0."""
+    Search.command_round / Assumptions.choose_demise) shared among its k minions, each then every k / rate; inf when chosen 0."""
     every = max(cooldown / (skill.cooldown_recovery or 1.0), cast)
     press = (skill.summon or {}).get("pressRate")
     if press is None:
@@ -2229,7 +2229,7 @@ def death_storm(skills: list[Skill], main: Skill | None, stats: dict) -> tuple[f
     every = max(DEATH_STORM_COOLDOWN / (mage.cooldown_recovery or 1.0), DEATH_STORM_CAST)
     # (MECHD28, R102-8, an UNDERCOUNT before: one use a cooldown however many Storm Mages) a press Commands a Storm Mage
     # whose cooldown is up: min(mages / period, 1 / your 2 s Command), command_rate; one a cooldown the row
-    pressed, _, press_how = command_rate(mage,  # (MECHD31: the search's chosen press rate honoured, choose_commands)
+    pressed, _, press_how = command_rate(mage,  # (MECHD31: the search's chosen press rate honoured, Search.command_round)
                                          "Skeletal Storm Mage", DEATH_STORM_COOLDOWN, DEATH_STORM_CAST)
     if pressed <= 0:
         return 0.0, 0.0, 0.0, "Death Storm not pressed (the search's choice: the build scores higher without it, MECHD31)"
@@ -2285,7 +2285,7 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
     if brutes <= 0:
         return 0.0, "your Skeletal Brute skill keeps no Brutes up (0)"
     every = max(shattering_roar_cooldown() / (brute.cooldown_recovery or 1.0), SHATTERING_ROAR_CAST)  # (1.0: 3 s, 984)
-    rate, one, rate_how = command_rate(brute,  # (MECHD31: the search's chosen press rate honoured, choose_commands)
+    rate, one, rate_how = command_rate(brute,  # (MECHD31: the search's chosen press rate honoured, Search.command_round)
                                        SKELETAL_BRUTE, shattering_roar_cooldown(), SHATTERING_ROAR_CAST)
     if rate <= 0:
         return 0.0, "Shattering Roar not pressed (the search's choice: the build scores higher without it, MECHD31)"
@@ -2496,7 +2496,7 @@ COMMAND_SELF_CHARGED = {"Skeletal Sniper": "Command: Skeletal Sniper", "Skeletal
 
 
 # (MECHD31; the manager's ruling 9 Dec 22:53, THE USER's rule: a build feeds a mechanic as a play strategy the search
-# picks) The Commands whose press rate the search chooses (Assumptions.choose_commands, as Explosive Demise's
+# picks) The Commands whose press rate the search chooses (Search.command_round, as Explosive Demise's
 # choose_demise): the ones no model of their own prices (the Sniper's Gas Arrow, the Mist Raven's Mirror Breaker, the
 # Wolf's Eternal Hunt and the djinns' Commands are added sources pressed at their own rates; the Arsonists' Explosive
 # Demise has choose_demise). One rate a minion kind (presses a second, from 0 to the most its minions allow, as shares

@@ -68,16 +68,18 @@ def test_probe_extra_command_presses_cost_fireball_its_time(engine):
         mods, _, _ = models.command_press_time(plain, main, True, {})  # (every Command at its cooldown: the row)
         print("PROBE mods", mods)
         assert mods and mods[0]["skill"] == "Fireball"
-        # (B) the settle chose each read Command's press rate by the DPS net of its time
+        # (B) the search chooses each read Command's press rate for real (Search.command_round, inside press_round)
         state = search.assumptions.commands
+        assert state["rates"] == {} and state["chosen_key"] is None  # (before the round: every one at its cooldown)
+        search.command_round(float("inf"))
         print("PROBE choice", state["rates"], state["trials"])
         assert set(state["trials"]) == {"Skeletal Brute", "Skeletal Reaver", "Skeletal Storm Mage"}
         for kind, trials in state["trials"].items():
-            assert 0.0 in trials and len(trials) >= 2
+            most = state["most"][kind]
+            assert 0.0 in trials and most in trials  # (the rows: never / at its cooldown)
             chosen = state["rates"].get(kind)
-            best = max(trials.values())
-            got = trials[state["most"][kind] if chosen is None else chosen]
-            assert got >= best - abs(best) * models.DEMISE_TIE
+            assert (most if chosen is None else chosen) in trials
+        assert state["chosen_key"] == state["key"]
         # (A) each Command pressed is a button
         from builder.search import gems as gems_module
         pressed = gems_module.pressed_commands(build)

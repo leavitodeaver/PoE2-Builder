@@ -7510,8 +7510,8 @@ class Assumptions:
         # (MECHB68, models.explosive_demise_model) Explosive Demise's chosen presses a second (None: on cooldown), the
         # build key it was chosen for, the most a second, the trials' {rate: DPS}, and whether a new choice is due
         self.demise: dict = {"key": None, "rate": None, "most": 0.0, "trials": {}, "due": False, "memo": {}}
-        # (MECHD31: each Command's press rate, chosen by the build's DPS net of the time it costs: choose_commands)
-        self.commands: dict = {"key": None, "rates": {}, "most": {}, "trials": {}, "due": False, "memo": {},
+        # (MECHD31: each Command's press rate, chosen by the build's score net of the time it costs: Search.command_round)
+        self.commands: dict = {"key": None, "rates": {}, "most": {}, "trials": {}, "chosen_key": None, "memo": {},
                                "read": frozenset()}
         # (MECHB68, item 4) the minion groups' useRates rows by summon skill name, and the build key they were read for
         # (minion_rows); the Commands' recovery mods of the last pass (command_recovery)
@@ -24337,13 +24337,15 @@ class Assumptions:
 
     def command_press(self, found: list[models.Skill]) -> list[models.Skill]:
         """(MECHD31) The build's Skill list with each chosen Command press rate (self.commands: a minion kind's summon
-        pressRate, presses a second for the kind; None: at its cooldown); a new choice due when the build's skills, main
-        skill, minion counts or the read kinds (the last models pass's) changed."""
+        pressRate, presses a second for the kind; None: at its cooldown, the default until chosen); a new choice due
+        (Search.command_round, which scores each rate for real: the conditions' readers, Intimidate and Shocked Ground,
+        come a settle behind, so a models-pass trial can't see them) when the build's skills, main skill, minion counts
+        or the read kinds (the last models pass's) changed."""
         state = self.commands
         kinds = [m for m in models.COMMAND_CHOOSABLE if m in state["read"]
                  and any(m in s.name and s.summon for s in found)]
         if not kinds:
-            state.update(key=None, rates={}, most={}, trials={}, due=False)
+            state.update(key=None, rates={}, most={}, trials={}, chosen_key=None)
             return found
         key = (self.main_skill(), tuple(sorted({s.name for s in found})),
                tuple(sorted((s.name, number(s.summon.get("limit"))) for s in found if s.summon)), tuple(kinds))
@@ -24358,7 +24360,7 @@ class Assumptions:
         if key != state["key"]:
             rates, trials = state["memo"].get(key, ({}, {}))
             state.update(key=key, rates=dict(rates), trials=dict(trials),
-                         due=key not in state["memo"] and getattr(self.build, "objective", None) is not None)
+                         chosen_key=key if key in state["memo"] else None)
         out = []
         for s in found:
             m = next((k for k in kinds if s.summon and k in s.name), None)
@@ -24385,65 +24387,23 @@ class Assumptions:
                          for n in names]
             if not trials or most <= 0:
                 continue
-            never, full = trials.get(0.0), trials.get(most)
+            never, full = trials.get(0.0), trials.get((state.get("trial_most") or {}).get(m, most))
             chosen = most if rate is None else rate
             notes.append({"label": f"{m}: Command press rate (the search's choice)*",
                           "value": (f"{chosen:.3g} a second" if chosen > 0 else "not pressed"), "confidence": "MEDIUM-LOW",
-                          "basis": ("each rate scored by the whole models pass, the Commands' time charged to your main "
-                                    "skill (MECHD31; the manager's ruling 9 Dec 22:53): "
+                          "basis": ("each rate scored for real (Search.command_round: a settle each), the Commands' time "
+                                    "charged to your main skill (MECHD31; the manager's ruling 9 Dec 22:53): "
                                     + "; ".join(f"{r:.3g}/s: {d:,.1f} DPS" for r, d in sorted(trials.items()))
-                                    + "; ties go to fewer presses (DEMISE_TIE)"),
+                                    + "; ties go to fewer presses (DEMISE_TIE). MEDIUM-LOW where a reader feeds back on "
+                                    "the Commands (Archon of Undeath's Command Cooldown Recovery, a round behind): there "
+                                    "the score moves about 1% between settles at one rate (POE2T16884), as large as the "
+                                    "gains compared"),
                           "play": (f"Press your {m}s' Commands "
                                    + (f"about {chosen:.3g} times a second" if 0 < chosen < most else
                                       "whenever one is ready" if chosen > 0 else "never: the build scores higher without")
                                    + (f": never pressed {never:,.1f} DPS" if never is not None else "")
                                    + (f", at cooldown {full:,.1f} DPS" if full is not None else ""))})
         return mods, notes
-
-    def choose_commands(self) -> None:
-        """(MECHD31; the manager's ruling 9 Dec 22:53) Each read Command's press rate by the build's DPS net of the time
-        it costs (the player-time ledger charges the presses: models.command_press_time), as choose_demise: for each kind
-        in turn (the others at their current choice), DEMISE_SHARES of the most walked up from 0, stopping at the first
-        drop, then the halves beside the best; ties (DEMISE_TIE) to fewer presses; the most kept as None (at its
-        cooldown); remembered for the build key."""
-        build, state = self.build, self.commands
-        state["due"] = False
-        objective = getattr(build, "objective", None)
-        if objective is None:
-            return
-        for m, most in sorted(state["most"].items()):
-            if most <= 0:
-                continue
-            trials: dict[float, float] = {}
-
-            def trial(share: float, m: str = m, most: float = most, trials: dict = trials) -> float:
-                state["rates"][m] = None if share >= 1.0 else most * share
-                mods, _ = self.wanted()
-                build.bypass_installed = conditions_mod.bypass_installed(mods)
-                build._committed(build.call("setAssumptions", mods=mods, fields=objective.fields))
-                self.mods = mods
-                trials[most * share] = number(objective.dps(build.stats))
-                return trials[most * share]
-
-            scored = {0.0: trial(0.0)}
-            best = 0.0
-            for share in models.DEMISE_SHARES[1:]:
-                scored[share] = trial(share)
-                if scored[share] <= scored[best]:
-                    break
-                best = share
-            step = models.DEMISE_SHARES[1] / 2
-            for share in (best - step, best + step):
-                if 0.0 <= share <= 1.0 and share not in scored:
-                    scored[share] = trial(share)
-            top = max(scored.values())
-            best = min(x for x, d in scored.items() if d >= top - abs(top) * models.DEMISE_TIE)
-            state["rates"][m] = None if best >= 1.0 else most * best
-            state["trials"][m] = trials
-        memo = state["memo"]
-        memo[state["key"]] = (dict(state["rates"]), dict(state["trials"]))
-        while len(memo) > 16:
-            memo.pop(next(iter(memo)))
 
     def choose_demise(self) -> None:
         """(MECHB68; the manager 25 Nov 22:55) Explosive Demise's press rate by the build's DPS: the rates tried walk up
@@ -25181,9 +25141,6 @@ class Assumptions:
         mods, notes = self.wanted()
         if self.demise.get("due"):  # (MECHB68: Explosive Demise's press rate, chosen by the build's DPS)
             self.choose_demise()
-            mods, notes = self.wanted()
-        if self.commands.get("due"):  # (MECHD31: the other Commands' press rates, chosen by the build's DPS)
-            self.choose_commands()
             mods, notes = self.wanted()
         self.active = notes + self.untick_notes + self.deleted_notes + self.damage_set_notes + self.monster_notes
         build = self.build
