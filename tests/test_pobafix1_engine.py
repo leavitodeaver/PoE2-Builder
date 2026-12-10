@@ -80,3 +80,23 @@ def test_nearby_auras_need_the_boss_in_your_presence(engine):
     assert taken[1] == pytest.approx(taken[10] * 1.2, rel=1e-3)
     engine.call("equip", slot="Amulet", raw=None, fields=[])
     engine.call("newBuild")
+
+
+DURATION_AMULET = ("Rarity: RARE\nLong Charm\nGold Amulet\n15% increased Duration of Ailments on Enemies\n"
+                   "15% increased Duration of Elemental Ailments on Enemies\n100% increased Duration of Lightning Ailments")
+SHOCK_AMULET = "Rarity: RARE\nShock Charm\nGold Amulet\n50% increased Shock Duration"
+
+
+def test_electrocute_duration_mod_reads_the_ailment_duration_lines(engine):
+    """POBAFIX2, ranks 151 / 165 / 463: ElectrocuteDurationMod sums the Ailment (15), Elemental Ailment (15) and
+    Lightning Ailment (100) duration lines; a Shock-only line doesn't reach it."""
+    engine.call("newBuild")
+    base = engine.call("stats", fields=["ElectrocuteDurationMod"])["ElectrocuteDurationMod"]
+    engine.call("equip", slot="Amulet", raw=SHOCK_AMULET, fields=[])
+    shock = engine.call("stats", fields=["ElectrocuteDurationMod"])["ElectrocuteDurationMod"]
+    engine.call("equip", slot="Amulet", raw=DURATION_AMULET, fields=[])
+    longer = engine.call("stats", fields=["ElectrocuteDurationMod"])["ElectrocuteDurationMod"]
+    assert shock == pytest.approx(base)
+    assert longer == pytest.approx(base + 1.30, rel=1e-6)
+    engine.call("equip", slot="Amulet", raw=None, fields=[])
+    engine.call("newBuild")

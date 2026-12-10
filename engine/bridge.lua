@@ -1774,6 +1774,26 @@ local function pickStats(output, fields)
 		if value == nil and field == "HeavyStunHitMult" then
 			value = heavyStunHitMult()  -- (MECH95: Blood Loss isn't a Hit; models.bloodhound_fill)
 		end
+		if value == nil and field == "ElectrocuteDurationMod" then
+			-- (POBAFIX2; POBA4 ranks 151 / 165 / 463, UNDERCOUNT) the main skill's Electrocute length factor, which PoB
+			-- never computes (it has a FreezeDurationMod, CalcOffence 5712, and no Electrocute duration at all), so
+			-- models.immobilise_duration held Electrocute at a flat 5 s. The game files' KeywordPopups (26650308) make
+			-- Electrocute an Ailment, an Elemental Ailment and a Lightning Ailment (Ailments, ElementalAilments,
+			-- LightningAilment), so their duration lines lengthen it: PoB's EnemyAilmentDuration and
+			-- EnemyElementalAilmentDuration, and "increased Duration of Lightning Ailments" (ModParser 824: Shock + Sap;
+			-- EnemySapDuration has no other source, so it reads exactly those lines), plus the boss's own Self lines, as
+			-- FreezeDurationMod adds them; x the MORE of the same names (Unending Ailments' final duration). No mod,
+			-- passive or soul core in 0.5 carries electrocute_duration_+% / electrocute_duration_ms_+ (checked: every
+			-- exported table's stat columns, 26650308), so no Electrocute-only line is missed.
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local skill = env and env.player and env.player.mainSkill
+			if skill and skill.skillModList then
+				local names = { "EnemyAilmentDuration", "EnemyElementalAilmentDuration", "EnemySapDuration" }
+				local inc = skill.skillModList:Sum("INC", skill.skillCfg, unpack(names))
+					+ (env.enemyDB and env.enemyDB:Sum("INC", nil, "SelfAilmentDuration", "SelfElementalAilmentDuration") or 0)
+				value = math.max(0, (1 + inc / 100) * skill.skillModList:More(skill.skillCfg, unpack(names)))
+			end
+		end
 		if value == nil and field == "HeavyStunPerDamage" then
 			-- (MECH122; models.bloodhound_fill) the boss's Heavy Stun bar a point of damage brings, % of the bar, from the
 			-- boss's side only, as CalcOffence 5569-5574 build it: HeavyStunDamageScale / the boss's Heavy Stun poise

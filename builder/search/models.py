@@ -29256,7 +29256,8 @@ AILMENT_REPEAT = {"Freeze": (6.0, 14.0), "Electrocute": (6.0, 15.0), "Pin": (6.0
 IMMOBILISE_FIELDS = ("Speed", "HitChance", "CritChance", "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg",
                      "HeavyStunBuildupAvg", *(f"{t}HitAverage" for t in DAMAGE_TYPES),
                      *(f"{t}CritAverage" for t in DAMAGE_TYPES),
-                     "HeavyStunColdShare")  # (MECH122: stun_uncold)
+                     "HeavyStunColdShare",  # (MECH122: stun_uncold)
+                     "ElectrocuteDurationMod")  # (POBAFIX2: immobilise_duration's Electrocute length)
 
 
 def buildup_rate(stats: dict, ailment: str) -> float:
@@ -29436,7 +29437,17 @@ def immobilise_duration(stats: dict, ailment: str) -> float:
     if ailment == "Pin":
         return IMMOBILISE_DURATION["Pin"] * pin_duration_scale(stats)[0]
     mod = (number(stats.get("FreezeDurationMod")) or 1.0) if ailment == "Freeze" else 1.0
+    if ailment == "Electrocute":  # (POBAFIX2: the build's Ailment / Elemental / Lightning Ailment duration, the bridge's
+        mod = electrocute_duration_mod(stats)  # ElectrocuteDurationMod; ranks 151 / 165 / 463)
     return IMMOBILISE_DURATION[ailment] * mod
+
+
+def electrocute_duration_mod(stats: dict) -> float:
+    """(POBAFIX2; POBA4 ranks 151 / 165 / 463, an UNDERCOUNT before: a flat 5 s) the main skill's Electrocute length
+    factor, the bridge's ElectrocuteDurationMod (pickStats' note: the Ailment, Elemental Ailment and Lightning Ailment
+    duration lines, KeywordPopups 26650308 naming Electrocute in all three). 1 where the field wasn't fetched."""
+    got = stats.get("ElectrocuteDurationMod")
+    return max(0.0, number(got)) if got is not None else 1.0
 
 
 # Pin duration (MECH66, AUDIT12 A12-1: an UNDERCOUNT before, the Pin's 3 s never lengthened). Game files
@@ -29458,7 +29469,9 @@ def pin_duration_scale(stats: dict) -> tuple[float, str]:
 
 # How long the boss stays Frozen / Electrocuted (MECH38, 11 Nov 2026): the game files' KeywordPopups, "Freeze ... lasts 4
 # seconds by default", "Electrocution ... lasts 5 seconds by default" (PoB's Data/Misc.lua: the same). Freeze x PoB's
-# FreezeDurationMod; no Electrocute duration modifier exists (ModCache searched for every "Electrocut" line). A boss's own
+# FreezeDurationMod; Electrocute x the bridge's ElectrocuteDurationMod (POBAFIX2: the earlier "no Electrocute duration
+# modifier exists" searched only lines naming Electrocute; KeywordPopups makes it an Ailment, an Elemental Ailment and a
+# Lightning Ailment, so their duration lines reach it: electrocute_duration_mod). A boss's own
 # duration reduction, if any, isn't in the game files we read (labelled MEDIUM).
 # Consuming a Debuff (an Ailment is one: KeywordPopups Ailments) makes the enemy immune to it for 1 s (KeywordPopups Consume,
 # game 26476662; poe2db's Keywords page mirrors it; RESEARCH18 #92, HIGH on the text; MECH51)

@@ -1694,7 +1694,7 @@ def plasma_move_parts(build, walk: float = 0.0) -> dict:
     charging, m/s (`walk`); the preset; every real preset's (name, forced, attacks) unslowed for rows."""
     from builder.search import boss_hits, bosses
 
-    stats = build.call("stats", fields=["enemySkillTime", "FreezeDurationMod"])
+    stats = build.call("stats", fields=["enemySkillTime", "FreezeDurationMod", "ElectrocuteDurationMod"])
     request = getattr(getattr(build, "ctx", None), "request", None)
     if getattr(request, "boss", None):
         stats["_boss"] = request.boss
@@ -1734,7 +1734,8 @@ def plasma_move_parts(build, walk: float = 0.0) -> dict:
     # kinds (Build.boss_stops: Electrocute 5 s, Heavy Stun the preset's heavy_stun_s, Light Stun 0.5 s); no split read:
     # none (the model credits no shot to it, the lower side)
     windows = {"Freeze": models.IMMOBILISE_DURATION["Freeze"] * (number(stats.get("FreezeDurationMod")) or 1.0),
-               "Electrocute": models.IMMOBILISE_DURATION["Electrocute"], "Heavy Stun": bosses.of(stats).heavy_stun_s,
+               "Electrocute": models.immobilise_duration(stats, "Electrocute"),  # (POBAFIX2: x its duration lines)
+               "Heavy Stun": bosses.of(stats).heavy_stun_s,
                "Light Stun": bosses.LIGHT_STUN_S}
     kinds = [(w, s) for w, s in getattr(build, "boss_stops", None) or () if w in windows and s > 0]
     joined = 1 - math.prod(1 - min(s, 1.0) for _, s in kinds) if kinds else 0.0

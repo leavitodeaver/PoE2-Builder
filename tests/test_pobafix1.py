@@ -107,3 +107,19 @@ def test_nearby_auras_try_the_presence_edge():
         assert not conditions.DISTANCE_LINE.search(line), line
     text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'bridge_env("POE2_NEARBY_ANY_DISTANCE") ~= "1"' in text
+
+
+def test_electrocute_follows_its_duration_lines():
+    """POBAFIX2, ranks 151 / 165 / 463: Electrocute's 5 s x the bridge's ElectrocuteDurationMod (the Ailment, Elemental
+    Ailment and Lightning Ailment duration lines); 1 when the field wasn't fetched; Freeze / Pin unchanged."""
+    from builder.search import models
+
+    assert "ElectrocuteDurationMod" in models.IMMOBILISE_FIELDS
+    assert models.immobilise_duration({}, "Electrocute") == pytest.approx(5.0)
+    assert models.immobilise_duration({"ElectrocuteDurationMod": 1.6}, "Electrocute") == pytest.approx(8.0)
+    assert models.immobilise_duration({"ElectrocuteDurationMod": 1.6, "FreezeDurationMod": 1.5}, "Freeze") == \
+        pytest.approx(6.0)
+    assert models.electrocute_duration_mod({"ElectrocuteDurationMod": -0.5}) == 0.0
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert 'field == "ElectrocuteDurationMod"' in text
+    assert '"EnemyAilmentDuration", "EnemyElementalAilmentDuration", "EnemySapDuration"' in text
