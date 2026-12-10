@@ -399,5 +399,6 @@ console.log(JSON.stringify({
   picker: pickerOut,
   onGlobal: { Art: typeof context.Art, Tips: typeof context.Tips },
   tips, icons, labels: out.querySelectorAll('.label').length, header: out.querySelector('.hero-build')?.textContent ?? null,
+  ascendancy: out.querySelector('.hero-ascendancy')?.textContent ?? null,
   tabs: out.querySelectorAll('.tab').map((t) => t.textContent),
 }));

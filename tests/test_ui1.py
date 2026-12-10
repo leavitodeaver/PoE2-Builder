@@ -145,6 +145,11 @@ RENDER_FIXTURE = {
     "result": {
         "feasible": True, "label": "Oracle · Tempest Bell · Quarterstaff", "code": "eNo",
         "summary": {"className": "Druid", "ascendClassName": "Oracle", "level": 95, "allocated": 110, "ascendancyAllocated": 8},
+        # (UI7; BUILDTEST4) the ascendancy passives taken: two notables, two small ones
+        "ascendancy_nodes": [{"name": "Visions of Paradise", "type": "Notable", "virtual": False},
+                             {"name": "Oracle", "type": "Normal", "virtual": False},
+                             {"name": "Oracle", "type": "Normal", "virtual": False},
+                             {"name": "Unfurling Mind", "type": "Notable", "virtual": False}],
         "dps": {"full": 1234567, "main": 1000000}, "stats": {}, "checks": [], "verified": True,
         "gear": {"Ring 1": {"name": "Ring Of Tests", "base": "Iron Ring", "unique": True, "price": 1, "confidence": "HIGH"}},
         "spent": 1.0,
@@ -186,6 +191,9 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert {"/api/art/img/a.webp", "/api/art/img/b.webp", "/api/art/img/c.webp"} <= set(page["icons"]), page["icons"]
     assert "/api/art/img/e.webp" in page["icons"] and "/api/art/img/d.webp" not in page["icons"]  # (UI2) the ascendancy's art
     assert page["header"].startswith("Druid · Oracle, level 95"), page["header"]  # not the ascendancy twice
+    # (UI7; BUILDTEST4) the ascendancy's passives by name (hover cards), the small ones counted
+    assert page["ascendancy"] == "Oracle: Visions of Paradise · Unfurling Mind · 2 small passives", page["ascendancy"]
+    assert {"passive:Visions of Paradise", "passive:Unfurling Mind"} <= set(page["tips"]), page["tips"]
     # (UI2) the searchable dropdown: the whole list on focus (drawn a page at a time), typing narrows it, a click adds
     # at once and closes it, arrows + Enter add from the keyboard, each row has its hover card, a single field keeps it
     picker = page["picker"]

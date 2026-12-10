@@ -130,3 +130,28 @@ def test_the_level_rule_warns_under_1_0_and_blocks_under_0_5(monkeypatch):
     assert level_findings() == {("unique_level", "warning")}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert level_findings() == {("unique_level", "error")}
+
+
+# (UI7; BUILDTEST4) the ascendancy passives a build took, for the result view -----------------------------------------
+
+def test_the_result_lists_the_ascendancy_nodes_taken():
+    from types import SimpleNamespace
+
+    from builder.preview import knight, master_at_arms, shadow
+    from builder.search.ascendancy_nodes import names
+
+    facts = {"passives": [{"name": "Oracle", "type": "AscendClassStart", "ascendancy": "Oracle"},
+                          {"name": "Visions of Paradise", "type": "Notable", "ascendancy": "Oracle"},
+                          {"name": "Oracle", "type": "Normal", "ascendancy": "Oracle"},
+                          {"name": "Heart of the Warrior", "type": "Notable", "ascendancy": None}]}
+    assert names(SimpleNamespace(), facts) == [{"name": "Visions of Paradise", "type": "Notable", "virtual": False},
+                                               {"name": "Oracle", "type": "Normal", "virtual": False}]
+    # the 1.0 virtual ones from each module's own allocation (facts never list them)
+    maa = names(SimpleNamespace(virtual_ascendancy=master_at_arms.ASCENDANCY), {"passives": []})
+    assert "Manifold Master" in {n["name"] for n in maa} and all(n["virtual"] for n in maa)
+    kn = names(SimpleNamespace(virtual_ascendancy=knight.ASCENDANCY), {"passives": []})
+    assert [n["name"] for n in kn] == list(dict.fromkeys(n for n, _t, _p in knight.lines_of(knight.default_allocation())))
+    for asc in shadow.ASCENDANCIES:
+        build = SimpleNamespace(virtual_ascendancy=asc)
+        got = {n["name"] for n in names(build, {"passives": []})}
+        assert got and got == set(shadow.nodes_of(build, asc))

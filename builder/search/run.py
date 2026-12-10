@@ -1053,6 +1053,7 @@ class Run:
             "skeleton": final["skeleton"], "label": final["label"],
             "summary": {k: facts[k] for k in ("className", "ascendClassName", "level", "mainSkill", "allocated",
                                                "ascendancyAllocated")},
+            "ascendancy_nodes": final.get("ascendancy_nodes") or [],  # (UI7; BUILDTEST4: the result view lists them)
             "dps": {"full": final["dps"], "main": final["main_dps"], "pob_full": final.get("pob_full_dps"),
                     "excluded": final.get("excluded_dps"), "excluded_from": final.get("excluded_from"),
                     "added": final.get("added_dps") or {}},  # (damage computed outside PoB, by source: SEARCH14)

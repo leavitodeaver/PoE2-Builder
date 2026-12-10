@@ -1221,11 +1221,29 @@ function resultHeader(result) {
         el("span", { class: "hint" }, ` full · main skill ${formatNumber(result.dps.main)}`
           + (result.clear ? ` · clear ~${formatNumber(result.clear.score)} (approximate)` : "")
           + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : ""))),
-      el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`)),
+      el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
+      ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
   verdict,
   el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
     el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, result.code)))];
+}
+
+// (UI7; BUILDTEST4) the ascendancy passives the build took (result.ascendancy_nodes): notables and keystones by name
+// (PoB's own open their hover card), the small ones counted; a 1.0 ascendancy's (virtual) marked with the asterisk
+function ascendancyNodesLine(result) {
+  const nodes = result.ascendancy_nodes || [];
+  if (!nodes.length) return null;
+  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone");
+  const small = nodes.length - named.length;
+  const parts = [];
+  named.forEach((n, i) => {
+    if (i) parts.push(" · ");
+    parts.push(n.virtual ? el("span", { class: "asc-node preview", title: options?.preview_note || "*1.0 preview" }, `${n.name}*`)
+      : el("span", { class: "asc-node" }, tipThing("passives", n.name)));
+  });
+  if (small) parts.push(`${named.length ? " · " : ""}${small} small passive${small === 1 ? "" : "s"}`);
+  return el("div", { class: "hero-ascendancy" }, el("strong", {}, `${result.summary.ascendClassName || "Ascendancy"}: `), ...parts);
 }
 
 function renderResult(result) {
