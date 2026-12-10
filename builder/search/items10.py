@@ -205,7 +205,13 @@ POOL_GROUPS_REMOVED_10 = {
     # The generic CriticalStrikeMultiplier stays (1510 widens it). Radius rows kept (UNVERIFIED, as 1526-1528's)
     1509: (frozenset({"SpearCriticalDamage", "AttackCriticalStrikeMultiplier", "SpellCriticalStrikeMultiplier"}),
            JEWEL_TAGS_10),
+    # (POBA3F sweep) 1513: "Poison Chance is no longer obtainable from Corruption Implicit Modifiers or Jewels": the
+    # jewels' chance to Poison on Hit (plain jewels; the radius row kept, UNVERIFIED, as above) and the weapons' Vaal
+    # outcome "chance to Poison on Hit with this weapon" on every tag (CORRUPTED_ALL: a Corrupted row only)
+    1513: (frozenset({"BaseChanceToPoison"}), JEWEL_TAGS_10),
+    "1513 corruption": (frozenset({"LocalChanceToPoisonOnHit"}), None),
 }
+CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corrupted" row only)
 
 
 def pool_groups_10(mods: list[dict]) -> list[dict]:
@@ -214,7 +220,10 @@ def pool_groups_10(mods: list[dict]) -> list[dict]:
         return mods
     out = []
     for mod in mods:
-        tags = frozenset().union(*(t for groups, t in POOL_GROUPS_REMOVED_10.values() if mod.get("group") in groups))
+        named = [t for groups, t in POOL_GROUPS_REMOVED_10.values() if mod.get("group") in groups]
+        tags = frozenset().union(*(t for t in named if t is not CORRUPTED_ALL))
+        if CORRUPTED_ALL in named and mod.get("type") == "Corrupted":
+            tags = frozenset(mod.get("weightKey") or ())
         if tags and tags & set(mod.get("weightKey") or ()):
             keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
             mod = {**mod, "weightVal": [0 if k in tags else v for k, v in zip(keys, vals)]}

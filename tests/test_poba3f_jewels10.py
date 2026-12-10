@@ -111,3 +111,26 @@ def test_weapon_and_skill_type_crit_damage_off_jewels(pools, monkeypatch):
     assert "JewelCriticalDamage" in _spawning(jewel, items10.JEWEL_TAGS_10)
     assert {"JewelRadiusSpearCriticalDamage", "JewelRadiusAttackCriticalDamage"} <=         _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
     assert _weights(items10.mods_10(pools["Item"]), "AttackCriticalStrikeMultiplier6")["quiver"] > 0
+
+
+def test_poison_chance_off_jewels_and_corruption(pools, monkeypatch):
+    """1513: Poison Chance no longer from Corruption Implicit Modifiers or Jewels: the jewel row and the weapons' Vaal
+    outcome on every tag (rares.corruption_enchants); "Magnitude of Poison" stays; the radius row kept (UNVERIFIED)."""
+    from types import SimpleNamespace
+
+    from builder.data import GameData
+    from builder.search import rares
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert "JewelPoisonChance" in _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    jewel = items10.mods_10(pools["Jewel"])
+    assert "JewelPoisonChance" not in _spawning(jewel, items10.JEWEL_TAGS_10)
+    assert "JewelRadiusPoisonChance" in _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
+    assert not any(v for v in _weights(items10.pool_groups_10(pools["Corruption"]), "CorruptionLocalChanceToPoison1").values())
+    data = GameData()
+    ctx = SimpleNamespace(data=data)
+    spear = next(b for b in data.bases if b.get("type") == "Spear")
+    poison = "CorruptionLocalChanceToPoison1"
+    assert poison not in {m["id"] for m in rares.corruption_enchants(ctx, spear)}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert poison in {m["id"] for m in rares.corruption_enchants(ctx, spear)}
