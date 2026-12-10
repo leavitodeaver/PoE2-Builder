@@ -552,10 +552,11 @@ def type_taken(stats: dict) -> float:
 # entries that differ from none (bridge.setDamageShift; pickStats adds them to any {Type}TakenHit reading); with none, the
 # weights are type_shares exactly. PoB's flat taken (takenFlat) and impale part on d stay at d's weight (small, named).
 # Used by the expected-damage sums (type_taken, objective.boss_taken, the companion / blocked hit in assumptions,
-# recovery's Warden chunks). NOT yet by the per-hit readers that treat each type as its own hit with a probability
-# (recovery.heavy_buildups and the Light Stun sizes, the Aegis hit shares, the Chill / Freeze / Shock-on-you readers
-# here): their weights must sum to 1, so a shifted hit there still reads at its destination type (a named GAP; which
-# type's hit inflicts an ailment after a shift is also open, UNVERIFIED).
+# recovery's Warden chunks). Heavy Stun reads each SOURCE type's hit (recovery.shifted_hit_sizes, MECHD33). NOT yet the
+# other per-hit readers that treat each type as its own hit with a probability (the Light Stun sizes, the Aegis hit
+# shares, the Chill / Freeze / Shock-on-you readers here): their weights must sum to 1, so a shifted hit there still
+# reads at its destination type (a named GAP, mostly conservative; which type's hit inflicts an ailment after a shift
+# is also open, UNVERIFIED). None of the per-hit readers reads avoidance yet (the hit read unavoided: conservative).
 SHIFT_FIELD = "DamageShift{}To{}"
 
 

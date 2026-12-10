@@ -92,3 +92,28 @@ def test_avoidance_reaches_the_boss_hit_readers(engine):
         print("PoB parsed no 'Avoid All Damage from Hits' line here (its ModCache wording differs): not checked")
     print(f"land share {boss_hits.land_share(plain):.3f} -> {boss_hits.land_share(stats):.3f}; "
           f"type_taken {boss_hits.type_taken(plain):,.0f} -> {boss_hits.type_taken(stats):,.0f}")
+
+
+def test_heavy_stun_reads_the_physical_hit_with_its_moved_part(engine):
+    """(MECHD33, the manager 10 Dec 11:22 (3)) with half the Physical hit taken as Fire, recovery.shifted_hit_sizes gives
+    the Physical-source hit its Physical part x2 and its Fire part x1, worked out here from PoB's own fields."""
+    from builder.search import recovery
+
+    build = _search(engine, "Fireball").build
+    types = boss_hits.TYPES
+    fields = [*(f"{t}TakenHit" for t in types), *(f"{t}TakenDamage" for t in types), *(f"{t}EnemyDamage" for t in types)]
+    build.call("setConfig", vars={"customMods": SHIFT}, fields=[])
+    try:
+        stats = build.call("stats", fields=fields)
+    finally:
+        build.call("setConfig", vars={"customMods": "nil"}, fields=[])
+    enemy = {t: float(stats.get(f"{t}EnemyDamage") or 0) for t in types}
+    if enemy["Physical"] <= 0:
+        pytest.skip("the boss config deals no Physical damage")
+    kept = {t: (float(stats[f"{t}TakenHit"]) / float(stats[f"{t}TakenDamage"])
+                if float(stats.get(f"{t}TakenDamage") or 0) > 0 else 0.0) for t in types}
+    rows = {t: size for t, _, size in recovery.shifted_hit_sizes(stats)}
+    want = enemy["Physical"] * (0.5 * kept["Physical"] * recovery.PHYSICAL_STUN_MORE + 0.5 * kept["Fire"])
+    old = float(stats["PhysicalTakenHit"]) * recovery.PHYSICAL_STUN_MORE
+    print(f"PROBE heavy stun: the Physical hit {rows['Physical']:,.0f} (independent {want:,.0f}); destination reading {old:,.0f}")
+    assert rows["Physical"] == pytest.approx(want, rel=1e-3)
