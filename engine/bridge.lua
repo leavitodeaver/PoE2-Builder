@@ -1741,6 +1741,26 @@ local function pickStats(output, fields)
 				end
 			end
 		end
+		if value == nil and (field == "NotPoisoned:Magnitude" or field == "NotPoisoned:Chance") then
+			-- (POBA2B, A67-76) what the committed build's player modDB applies from mods gated "not Poisoned"
+			-- (MultiplierThreshold enemy PoisonStacks, upper: ModParser 2159-2160): Poison AilmentMagnitude INC or
+			-- PoisonChance BASE, from items, passives and Plague Bearer's alternate-quality buff alike, at the values PoB
+			-- uses (gem quality from the tree included); pob_audit2.not_poisoned_lines takes them off for the Poisoned share
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local playerMods = env and env.player and env.player.modDB
+			local magnitude = field == "NotPoisoned:Magnitude"
+			value = 0
+			for _, row in ipairs(playerMods and playerMods:Tabulate(magnitude and "INC" or "BASE",
+					magnitude and { keywordFlags = KeywordFlag.Poison } or nil,
+					magnitude and "AilmentMagnitude" or "PoisonChance") or { }) do
+				for _, tag in ipairs(row.mod) do
+					if tag.type == "MultiplierThreshold" and tag.var == "PoisonStacks" and tag.actor == "enemy" and tag.upper then
+						value = value + (row.value or 0)
+						break
+					end
+				end
+			end
+		end
 		if type(value) == "number" then
 			picked[field] = jsonNumber(value)
 		elseif type(value) == "string" or type(value) == "boolean" then

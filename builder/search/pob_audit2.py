@@ -102,36 +102,44 @@ def limit_not_cooldown_uses(skills: list[tuple[str, set, list]], texts: list[str
 # share): AilmentMagnitude INC -N x share (Poison), PoisonChance BASE -N x share. Labelled MEDIUM-LOW: the game fixes a
 # Poison's Magnitude when it is inflicted, so the unpoisoned share of the fight stands for the share of the Poison
 # damage from Poisons that landed on an unpoisoned boss; the chance line feeds the Poisoned share it is cut by (one pass).
+# N is what PoB itself applies (A67-76, AUDIT69): the bridge's NOT_POISONED_FIELDS sum the player modDB's mods with that
+# threshold, so Plague Bearer's buff comes at its real quality (the tree's "Skill Gem Quality" nodes raise it: real PoB
+# POE2T18117, quality 20 + 4 -> 60%, where the gem's own 20 read 50%). Scope: PoB merges a Buff's mods into the player's
+# modDB (CalcPerform 2152-2166, 3143-3144), so Plague Bearer's alternate quality reaches EVERY skill's Poison (POE2T18117:
+# a Spark main beside Plague Bearer, Poison DPS 6.78 -> 10.84 with it, 6.78 with its group off); the take-back is as
+# wide as PoB's add. Whether the game gives it to other skills' Poisons at all (its text has no "[Buff] grants", unlike
+# the Heralds' alternate quality) is UNVERIFIED: if not, PoB overcounts the other skills by the whole bonus (RESEARCH).
 NOT_POISONED_MAGNITUDE = _re.compile(
     r"^(\d+(?:\.\d+)?)% increased Magnitude of Poison you inflict on targets that are not Poisoned$", _re.I)
 NOT_POISONED_CHANCE = _re.compile(r"^(\d+(?:\.\d+)?)% chance to Poison on Hit against Enemies that are not Poisoned$",
                                   _re.I)
 PLAGUE_BEARER = "Plague Bearer"
-PLAGUE_ALT_PER_QUALITY = 2.5  # (poison_effect_+%_vs_non_poisoned_enemies a quality point, PlagueBearerPlayer)
 GEMLING_QUALITY = _re.compile(r"^Gem Quality grants Socketed Skills an additional effect$", _re.I)
+NOT_POISONED_FIELDS = ("NotPoisoned:Magnitude", "NotPoisoned:Chance")  # (the bridge's stats fields)
 NOT_POISONED_TAG = "POBA2BNotPoisoned"
 
 
-def not_poisoned_lines(texts: list[str], plague_quality: float, poisoned: float, how: str = "") -> tuple[list, list]:
-    """(mods, notes): the "not Poisoned" lines taken back off for the boss's Poisoned share `poisoned` (see above).
-    `plague_quality`: an enabled Plague Bearer's gem quality (0 without one)."""
+def not_poisoned_readers(texts: list[str], plague: bool) -> bool:
+    """Whether the build may have a "not Poisoned" mod (a line, or Plague Bearer with Advanced Thaumaturgy's line)."""
+    return any(NOT_POISONED_MAGNITUDE.match(t.strip()) or NOT_POISONED_CHANCE.match(t.strip()) for t in texts) or (
+        plague and any(GEMLING_QUALITY.match(t.strip()) for t in texts))
+
+
+def not_poisoned_lines(magnitude: float, chance: float, poisoned: float, how: str = "") -> tuple[list, list]:
+    """(mods, notes): PoB's "not Poisoned" Poison Magnitude INC `magnitude` and Poison chance `chance` (the bridge's
+    NOT_POISONED_FIELDS) taken back off for the boss's Poisoned share `poisoned` (see above)."""
     from builder.search import models
-    magnitude = sum(float(m.group(1)) for t in texts if (m := NOT_POISONED_MAGNITUDE.match(t.strip())))
-    chance = sum(float(m.group(1)) for t in texts if (m := NOT_POISONED_CHANCE.match(t.strip())))
-    alt = 0.0
-    if plague_quality > 0 and any(GEMLING_QUALITY.match(t.strip()) for t in texts):
-        alt = int(PLAGUE_ALT_PER_QUALITY * plague_quality)  # (PoB: math.modf, the whole part)
+    magnitude, chance = max(float(magnitude or 0.0), 0.0), max(float(chance or 0.0), 0.0)
     share = min(max(float(poisoned or 0.0), 0.0), 1.0)
-    if not (magnitude + alt or chance) or share <= 0:
+    if not (magnitude or chance) or share <= 0:
         return [], []
     mods = []
-    if magnitude + alt:
-        mods.append(models.raw_mod("AilmentMagnitude", "INC", -(magnitude + alt) * share, keywords=["Poison"],
+    if magnitude:
+        mods.append(models.raw_mod("AilmentMagnitude", "INC", -magnitude * share, keywords=["Poison"],
                                    tag=NOT_POISONED_TAG))
     if chance:
         mods.append(models.raw_mod("PoisonChance", "BASE", -chance * share, tag=NOT_POISONED_TAG))
-    parts = ([f"{magnitude + alt:g}% increased Poison Magnitude" + (f" ({alt:g} from Plague Bearer's alternate quality)"
-                                                                    if alt else "")] if magnitude + alt else []) + (
+    parts = ([f"{magnitude:g}% increased Poison Magnitude"] if magnitude else []) + (
         [f"{chance:g}% chance to Poison"] if chance else [])
     notes = [{"label": "\"not Poisoned\" lines only while the boss isn't Poisoned*",
               "value": f"x{1 - share:.2f} of {' and '.join(parts)}", "confidence": "MEDIUM-LOW",

@@ -9837,13 +9837,13 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + lim_mods, hand_notes + lim_notes
         # (POBA2B) "not Poisoned" lines only while the boss isn't Poisoned (pob_audit2.not_poisoned_lines)
         np_groups = build.groups() if callable(getattr(build, "groups", None)) else []
-        np_quality = max((number(x.get("quality")) for g_ in np_groups if g_.get("enabled") is not False
-                          for x in g_.get("gems") or [] if x.get("name") == models.pob_audit2.PLAGUE_BEARER
-                          and x.get("enabled", True)), default=0.0)
-        if np_quality > 0 or any(models.pob_audit2.NOT_POISONED_MAGNITUDE.match(t.strip())
-                                 or models.pob_audit2.NOT_POISONED_CHANCE.match(t.strip()) for t in texts):
+        np_plague = any(x.get("name") == models.pob_audit2.PLAGUE_BEARER and x.get("enabled", True)
+                        for g_ in np_groups if g_.get("enabled") is not False for x in g_.get("gems") or [])
+        if models.pob_audit2.not_poisoned_readers(texts, np_plague):
+            np_read = build.call("stats", fields=list(models.pob_audit2.NOT_POISONED_FIELDS))  # (PoB's own totals)
             np_share, np_how = impale_poisoned_share(build)
-            np_mods, np_notes = models.pob_audit2.not_poisoned_lines(texts, np_quality, np_share, np_how)
+            np_mods, np_notes = models.pob_audit2.not_poisoned_lines(
+                *(number(np_read.get(f)) for f in models.pob_audit2.NOT_POISONED_FIELDS), np_share, np_how)
             hand_mods, hand_notes = hand_mods + np_mods, hand_notes + np_notes
         if any(models.RUN_AND_GUN.search(t.strip()) for t in texts):  # (Run and Gun: shotgun and sequence-fired skills)
             main_types = set(skill_types_of(build.ctx, name))  # (SEARCH40: skill_types)

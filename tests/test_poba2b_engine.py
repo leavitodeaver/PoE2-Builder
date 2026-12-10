@@ -99,13 +99,57 @@ def test_not_poisoned_line_taken_off_for_the_poisoned_share(engine):
     plain = engine.call("stats", fields=fields)["PoisonDPS"]
     engine.call("equip", slot="Ring 1", fields=[], raw=ring.format(line=line))
     raw = engine.call("stats", fields=fields)["PoisonDPS"]
+    totals = engine.call("stats", fields=list(pob_audit2.NOT_POISONED_FIELDS))
     got = {}
     for share in (1.0, 0.5):
-        mods, _ = pob_audit2.not_poisoned_lines([line], 0, share)
+        mods, _ = pob_audit2.not_poisoned_lines(*(totals.get(f, 0) for f in pob_audit2.NOT_POISONED_FIELDS), share)
         engine.call("setAssumptions", mods=mods, fields=[])
         got[share] = engine.call("stats", fields=fields)["PoisonDPS"]
     engine.call("setAssumptions", mods=[], fields=[])
-    print("PROBE POBA2B not-Poisoned: without", plain, "| with (PoB)", raw, "| ours by Poisoned share", got)
+    print("PROBE POBA2B not-Poisoned: without", plain, "| with (PoB)", raw, "| PoB's totals", totals,
+          "| ours by Poisoned share", got)
+    assert totals["NotPoisoned:Magnitude"] == pytest.approx(80) and not totals.get("NotPoisoned:Chance")
     assert raw > plain > 0
     assert got[1.0] == pytest.approx(plain, rel=1e-6)
     assert plain < got[0.5] < raw
+
+
+def test_plague_bearer_alt_quality_reaches_every_skill_and_is_taken_back(engine):
+    """A67-76 (AUDIT69): PoB gives Plague Bearer's alternate quality (poison_effect_+%_vs_non_poisoned_enemies, a
+    GlobalEffect Buff merged into the player's modDB) to OTHER skills' Poisons too: a Spark main's Poison rises with it
+    (POE2T18117). Gemling Legionnaire with Advanced Thaumaturgy (14429; its path's two "Skill Gem Quality" nodes raise
+    the gem to quality 24: 60%). The bridge's NotPoisoned:Magnitude reads PoB's 60, and the take-back at a Poisoned
+    share of 1 gives Spark's Poison without Plague Bearer."""
+    from builder.search import pob_audit2
+
+    ring = ("Rarity: Rare\nProbe\nGold Ring\nImplicits: 0\n100% chance to Poison on Hit\n"
+            "Adds 20 to 30 Chaos damage to Spells\n+300 to Spirit")
+    fields = ["PoisonDPS"]
+    engine.call("newBuild")
+    engine.call("setClass", className="Mercenary", ascendancy="Gemling Legionnaire")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Ring 1", fields=[], raw=ring)
+    engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+    alone = engine.call("stats", fields=fields)
+    engine.call("addSkillGroup", text="Plague Bearer 20/20 1")
+    beside = engine.call("stats", fields=fields)
+    engine.call("allocate", add=[34882, 11641, 45248, 14429])  # (the path from Gemling Legionnaire's start, 55536)
+    nodes = engine.call("stats", fields=["Flag:GemlingQuality"])
+    gemling = engine.call("stats", fields=fields)
+    totals = engine.call("stats", fields=list(pob_audit2.NOT_POISONED_FIELDS))
+    mods, _ = pob_audit2.not_poisoned_lines(*(totals.get(f, 0) for f in pob_audit2.NOT_POISONED_FIELDS), 1.0)
+    engine.call("setAssumptions", mods=mods, fields=[])
+    taken = engine.call("stats", fields=fields)
+    engine.call("setAssumptions", mods=[], fields=[])
+    groups = engine.call("groups")["groups"]
+    index = next(g.get("index", i + 1) for i, g in enumerate(groups)
+                 if any(x.get("name") == "Plague Bearer" for x in g["gems"]))
+    engine.call("setGroup", index=index, enabled=False, fields=[])
+    no_plague = engine.call("stats", fields=fields)
+    print("PROBE POBA2B Plague Bearer alt quality on Spark: alone", alone, "| + Plague Bearer q20", beside,
+          "| + Advanced Thaumaturgy", gemling, "| PoB's totals", totals, "| taken back at share 1", taken,
+          "| Plague Bearer's group off", no_plague, "| nodes", nodes)
+    assert nodes.get("Flag:GemlingQuality")
+    assert gemling["PoisonDPS"] > no_plague["PoisonDPS"]  # (PoB: the alternate quality reaches Spark's Poison)
+    assert totals["NotPoisoned:Magnitude"] == pytest.approx(60)  # (2.5 x quality 24)
+    assert taken["PoisonDPS"] == pytest.approx(no_plague["PoisonDPS"], rel=1e-6)

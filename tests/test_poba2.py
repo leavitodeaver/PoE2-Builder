@@ -54,16 +54,17 @@ def test_incision_chain_takes_the_configured_stacks_chance_off_pobs():
 
 def test_not_poisoned_lines_only_while_the_boss_is_not_poisoned():
     """POBA2B (pob_audit2.not_poisoned_lines): PoB counts the "not Poisoned" lines on every Poison (real PoB
-    POE2T18110); they're taken back off for the boss's Poisoned share."""
-    mag = "45% increased Magnitude of Poison you inflict on targets that are not Poisoned"
-    chance = "30% chance to Poison on Hit against Enemies that are not Poisoned"
-    mods, notes = pob_audit2.not_poisoned_lines([mag, mag, chance], 0, 0.75)
+    POE2T18110); PoB's own totals (the bridge's NOT_POISONED_FIELDS) are taken back off for the boss's Poisoned share."""
+    mods, notes = pob_audit2.not_poisoned_lines(90, 30, 0.75)
     by = {m["name"]: m for m in mods}
     assert by["AilmentMagnitude"]["value"] == pytest.approx(-67.5) and by["AilmentMagnitude"]["keywordFlags"] == ["Poison"]
     assert by["PoisonChance"]["value"] == pytest.approx(-22.5) and notes
-    assert pob_audit2.not_poisoned_lines([mag], 0, 0.0) == ([], [])
-    assert pob_audit2.not_poisoned_lines(["45% increased Poison Duration"], 0, 1.0) == ([], [])
+    assert "group" not in by["AilmentMagnitude"]  # (A67-76: as wide as PoB's add, every skill; POE2T18117)
+    assert pob_audit2.not_poisoned_lines(90, 0, 0.0) == ([], [])
+    assert pob_audit2.not_poisoned_lines(0, 0, 1.0) == ([], [])
+    mag = "45% increased Magnitude of Poison you inflict on targets that are not Poisoned"
     gemling = "Gem Quality grants Socketed Skills an additional effect"
-    assert pob_audit2.not_poisoned_lines([], 20, 1.0) == ([], [])  # (no Advanced Thaumaturgy: no alternate quality)
-    alt, _ = pob_audit2.not_poisoned_lines([gemling], 20, 1.0)
-    assert alt[0]["value"] == pytest.approx(-50)  # (2.5 a quality point x 20)
+    assert pob_audit2.not_poisoned_readers([mag], False)
+    assert not pob_audit2.not_poisoned_readers(["45% increased Poison Duration"], True)
+    assert not pob_audit2.not_poisoned_readers([], True)  # (Plague Bearer without Advanced Thaumaturgy)
+    assert pob_audit2.not_poisoned_readers([gemling], True) and not pob_audit2.not_poisoned_readers([gemling], False)
