@@ -184,10 +184,10 @@ def test_plague_other_poison_reads_each_group_at_its_rate():
     a = Assumptions.__new__(Assumptions)
     a.build = _PlagueBuild()
     best, total, how = a.plague_other_poison()
-    # (Gas Arrow 400 x 0.25; Viper Strike 60; the Zombies' 5000 in the sum and a named row only, UNVERIFIED)
-    assert best == pytest.approx(100.0) and total == pytest.approx(5160.0)
+    # (Gas Arrow 400 x 0.25; Viper Strike 60; the Zombies' 5000 in a named row only, RESEARCH105 R105-1: not stored)
+    assert best == pytest.approx(100.0) and total == pytest.approx(160.0)
     assert "Gas Arrow's Poison Cloud 400.0 x0.250 its press scale" in how  # (its cloud set's, POE2T14465)
-    assert "row with your minions' Poisons too (UNVERIFIED" in how and "Raise Zombie 5,000.0" in how
+    assert "row, your minions' Poisons too (+5,000.0; not stored, R105-1)" in how and "Raise Zombie 5,000.0" in how
     assert how.count("Plague Bearer") == 0 and how.count("Viper Strike") == 1
 
 
@@ -209,3 +209,16 @@ def test_side_volcano_uses_the_reach_and_names_the_speed_row():
     assert "3.90 m" in how and "4.68 m disc" in how and "the reach without its projectile speed" in rows
     _, _, rows = models.volcano_side_model("Volcano", sets, 0.3, 1.0, 0.125, 3, (0.0, 0.0, "still"))
     assert "without its projectile speed" not in rows
+
+
+def test_plague_bearer_main_stores_nothing_from_minions_alone():
+    from builder.search.assumptions import Assumptions
+
+    class _MinionsOnly(_PlagueBuild):
+        def groups(self):
+            return [{"index": 1, "skills": [{"name": "Plague Bearer"}]},
+                    {"index": 3, "fullDPS": True, "skills": [{"name": "Raise Zombie"}]}]
+    a = Assumptions.__new__(Assumptions)
+    a.build = _MinionsOnly()
+    best, total, how = a.plague_other_poison()
+    assert best == 0.0 and total == 0.0 and "not stored, R105-1" in how  # (R105-1: minions' Poisons not stored)

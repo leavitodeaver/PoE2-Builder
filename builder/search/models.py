@@ -18425,8 +18425,8 @@ PLAGUE_ADDED = "PlagueBearer"
 # aren't stored), so no Plague Bearer-main build could ever score it (bt23: 3,178, all from its other skills). Now its
 # store fills from the build's OTHER Poisons, each group at its own rate (Assumptions.plague_other_poison: every enabled
 # non-main group's useRates PoisonDPS, the group calculated alone, x its press scale, objective.press_scales, where the
-# search presses it; a minion's Poison read as not "you deal" (UNVERIFIED: KeywordPopups Minion doesn't settle it; a named
-# row and the sum take it); no Poisoning group: 0, said). Headline: the strongest one
+# search presses it; a minion's Poison is not stored (RESEARCH105 R105-1, MEDIUM-HIGH: "you deal", and the game writes "you
+# or your Minions" where minions count): a named row only; no Poisoning group: 0, said). Headline: the strongest one
 # group (PoB's Poison limit 1 keeps the strongest Poison: the lower reading, as PoB's "Best Poison DPS"); row: their sum
 # (a raised limit). The added DPS is fixed then (no what-if field follows it). This reads PoB's PoisonDPS figures and adds
 # no quality correction of its own: R104-41's alternate-quality scope stays ONE route, POBA2B's 467ec2b70 not-Poisoned

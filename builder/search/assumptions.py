@@ -15026,8 +15026,10 @@ class Assumptions:
 
     def plague_other_poison(self) -> tuple[float, float, str]:
         """(MECHBB7, models.PLAGUE_MAIN_SOURCE's note) (the strongest other group's Poison DPS on the boss, their sum, how)
-        for a Plague Bearer MAIN's store: every enabled non-main group's active skills (Plague Bearer's own left out; a
-        minion skill's in the sum and a named row only, UNVERIFIED whether "you deal" takes them), each one's strongest PoisonDPS over its useRates row and its setRates sets (the group calculated alone)
+        for a Plague Bearer MAIN's store: every enabled non-main group's active skills (Plague Bearer's own left out: its
+        nova alone carries active_skill_poisons_are_not_stored_by_plague_bearer, checked below; a minion skill's in a
+        named row only, RESEARCH105 R105-1: the store doesn't take them), each one's strongest PoisonDPS over its
+        useRates row and its setRates sets (the group calculated alone)
         x its press scale (objective.press_scales, by name, where the search presses it; else 1, PoB's nonstop rate, for a
         Full DPS group; a group neither pressed nor in Full DPS isn't used: left out). (0, 0, "") with none."""
         build = self.build
@@ -15046,7 +15048,10 @@ class Assumptions:
                               actives=list(range(1, len(names) + 1)))["rates"]
             for n, row in enumerate(rows, 1):
                 name = str(row.get("name") or "")
-                if name == models.PLAGUE_BEARER:
+                if name == models.PLAGUE_BEARER:  # (its nova's Poisons aren't stored: the hidden stat
+                    # active_skill_poisons_are_not_stored_by_plague_bearer sits on PlagueBearerNovaPlayer alone, checked:
+                    # every Stats id holding plague_bearer, their GrantedEffectStatSets / Mods users, 26650308; PoB
+                    # act_dex.lua 5665; poe2db via R105-1)
                     continue
                 # (POE2T14465: Gas Arrow's Poison is its Poison Cloud set's, Poisonburst Arrow's its Poison Burst's; the
                 # group's chosen Arrow set, which useRates reads, holds none: the strongest set's, each at the skill's
@@ -15068,16 +15073,16 @@ class Assumptions:
                     (minion_found if skill_name in minions else found).append(
                         (dps * scale, f"{name} {dps:,.1f}" + (f" x{scale:.3f} its press scale"
                                                                if abs(scale - 1) > 1e-9 else "")))
-        # (a minion's Poison: "the Poison Damage you deal" read as not your minions' (the game's "you" for damage;
-        # KeywordPopups Minion: "summoned Allies which ... fight alongside you", which doesn't settle it: UNVERIFIED,
-        # a labelled best judgment); the row with them is named, and their sum goes in the second figure)
-        minion_row = (f"; row with your minions' Poisons too (UNVERIFIED whether the store takes them): "
-                      + "; ".join(h for _, h in minion_found) if minion_found else "")
+        # (RESEARCH105 R105-1, MEDIUM-HIGH: a minion's Poison is NOT stored: "the Poison Damage you deal", 1.0's "the
+        # Poisons you have inflicted", and the game writes "you or your Minions" wherever minions count. So neither the
+        # headline nor the sum row takes them (348d7eed8 put them in the sum row: AUDIT's OVERCOUNT reading); a named
+        # row with their own figure only, against R105-1)
+        minion_row = (f"; row, your minions' Poisons too (+{sum(x[0] for x in minion_found):,.1f}; not stored, "
+                      "R105-1): " + "; ".join(h for _, h in minion_found) if minion_found else "")
         if not found:
-            return 0.0, sum(x[0] for x in minion_found), minion_row.lstrip("; ")
+            return 0.0, 0.0, minion_row.lstrip("; ")
         found.sort(key=lambda x: -x[0])
-        return (found[0][0], sum(x[0] for x in found + minion_found),
-                "; ".join(h for _, h in found) + minion_row)
+        return found[0][0], sum(x[0] for x in found), "; ".join(h for _, h in found) + minion_row
 
     def vine_plant(self, main: str | None) -> tuple[list[dict], list[dict]]:
         """(GEM46, R63-2) Vine Arrow's plant Poisoned by the build's clouds (models.vine_plant_model): Vine Arrow's plants

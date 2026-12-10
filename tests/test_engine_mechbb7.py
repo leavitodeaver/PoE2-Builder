@@ -110,6 +110,7 @@ def test_a_plague_bearer_main_stores_its_side_skills_poison(engine):
     print("PROBE plague main", best, total, how, note["value"], added)
     # (POE2T14466: Poisonburst Arrow's Poison Burst set 61.1 x its 0.412 press scale = 25.2 stored from; before, 0)
     assert best > 0 and "Poison Burst" in how and "nothing stored" not in note["value"]
+    assert "Plague Bearer" not in how and total == pytest.approx(best)  # (its nova's Poisons not stored, R105-1)
     assert added and "fixed" in added[0]["args"] and added[0]["value"] > 0
 
 
