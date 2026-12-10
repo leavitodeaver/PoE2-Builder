@@ -89,6 +89,12 @@ FAN_LINES = {
 MANIFOLD_LINES = [("Gain an additional Weapon Set", False), ("Select 1 free Weapon Mastery for each Weapon Set", False),
                   ("Weapons have 20% reduced Attribute Requirements", False),
                   ("6 Passive Skill Points become Weapon Set Skill Points", False)]
+# (R10 NEWS3, the manager 10 Dec 14:27) "Weapons have N% reduced Attribute Requirements" (Manifold Master 20, Vaal
+# Artefacts 30): PoB 0.5 doesn't parse it (probe POE2T15147), so it goes as PoB's own weapon multiplier,
+# GlobalWeaponAttributeRequirements INC -N (CalcPerform 1816: weapons only; the probe: a Temple Maul's 52 Str -> 41 at
+# -20, the helmet's 19 unchanged). PoB's ReqStr / ReqDex / ReqInt then carry it into the search's requirement checks.
+WEAPON_REQUIREMENT = re.compile(r"^Weapons have (\d+(?:\.\d+)?)% reduced Attribute Requirements$")
+
 MASTERY_LINES = {
     "Pinpoint": [("20% more Ignite duration", True), ("20% increased Cooldown Recovery Rate", True),
                  ("20% less Movement Speed Penalty from using Skills while moving", False)],
@@ -514,6 +520,9 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     for node, text, parsed in lines_of(alloc, held):
         if parsed:
             mods.append(models.line(text, 1.0, tag="MasterAtArms"))
+        elif m := WEAPON_REQUIREMENT.match(text):  # (R10 NEWS3: PoB can't parse it; its own weapon multiplier)
+            mods.append(models.raw_mod("GlobalWeaponAttributeRequirements", "INC", -float(m.group(1)),
+                                       tag="MasterAtArms"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
     hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
     own = models.number(stats.get("LedgerBaseMultiplier")) * 100
