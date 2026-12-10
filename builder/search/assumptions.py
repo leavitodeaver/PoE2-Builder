@@ -9228,6 +9228,11 @@ class Assumptions:
                 build.call("sourceLines")["lines"], getattr(build, "equipped", {}) or {}, 0.0 if in_floors else chilled,
                 "the boss's Chills on you at its own per-use cadence" + (" (PoB's Chilled box on)" if chilled >= 1 else ""))
             hand_mods, hand_notes = hand_mods + crit_mods, hand_notes + crit_notes
+        # (POBAFIX3, POBA4C ranks 788-791: models.MUTABLE_STAR_ARMOUR's note) the Mutable Star's more Armour multiplies
+        # the largest "Defend with N% of Armour" line (PoB keeps the larger of the two)
+        if any(models.MUTABLE_STAR_ARMOUR.match(t.strip()) for t in texts):
+            star_mods, star_notes = models.mutable_star_armour(texts, build.call("armourDefenseParts"), forbidden)
+            hand_mods, hand_notes = hand_mods + star_mods, hand_notes + star_notes
         hand_notes = hand_notes + chill_rows + ([{
             "label": "Slowing Potency on you after a charm use*", "value": charm_slow_how.split(": ", 1)[-1],
             "basis": charm_slow_how + " (recovery.CHARM_SLOW_POTENCY; PoB parses none of the line)",

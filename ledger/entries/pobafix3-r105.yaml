@@ -1,0 +1,21 @@
+# POBAFIX3 (10 Dec 2026): fixes from RESEARCH105's answers to POBA4C's questions, made in our layer
+# (scratch/manager/research/lane-questions-10dec-r105.md; scratch/manager/workers/POBAFIX3.report.md).
+
+- id: model-pobafix3-mutable-star-armour
+  title: 'The Mutable Star''s "Defend against Hits as though you had N% more Armour per N% current Energy Shield" multiplies the largest "Defend with N% of Armour" line (PoB keeps the larger alone: POBA4C ranks 788-791)'
+  kind: pob_gap
+  model: mutable_star_armour
+  match: '^Defend against Hits as though you had \d+(?:\.\d+)?% more Armour per \d+(?:\.\d+)?% current Energy Shield$'
+  replace: []
+  confidence: medium-low
+  notes: >-
+    The line's stat (armour_+%_final_vs_hits_per_1%_current_energy_shield) is a "+%_final", the game's naming for a MORE;
+    PoB folds it into the same ArmourDefense MAX as the "Defend with N% of Armour" lines (ModParser 3337, CalcDefence
+    1467), so with Goregirdle / Decree / For Utopia / the passives only the larger counts. models.mutable_star_armour
+    adds one ArmourDefense MAX of (1 + largest other) x (1 + the star's) - 1, read from bridge.armourDefenseParts.
+    The "Defend with" values don't stack among themselves (RESEARCH105 R105-4, best judgment; as PoB). Row: PoB's MAX.
+    PoB's own parse stays (the larger MAX wins).
+  sources: ["builder/search/models.py (MUTABLE_STAR_ARMOUR, mutable_star_armour)", "engine/bridge.lua (bridge.armourDefenseParts)",
+            "builder/search/assumptions.py (beside the crit-on-you block)", "scratch/manager/research/lane-questions-10dec-r105.md (R105-4)"]
+  test_in_game: "The Mutable Star with Goregirdle: does the Armour damage reduction against a hit use 200% x (1 + current ES%) of Armour?"
+  status: proposed

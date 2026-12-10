@@ -321,3 +321,18 @@ def test_presence_lowest_resistance_reaches_the_skills_elemental_dot():
                                             "Flame Wall", dots={"ColdDot": 50.0, "TotalDotInstance": 50.0, "TotalDot": 50.0})
     assert [m for m in mods if "AilmentMagnitude" in str(m)] == [] and models.added_total(mods) == pytest.approx(
         50 * (0.9 / 0.6 - 1), rel=1e-3)
+
+
+def test_mutable_star_multiplies_the_largest_defend_with_line():
+    """(POBAFIX3; POBA4C ranks 788-791, RESEARCH105 R105-4) one ArmourDefense MAX of (1 + other) x (1 + star) - 1."""
+    from builder.search import models
+
+    line = "Defend against Hits as though you had 1% more Armour per 1% current Energy Shield"
+    mods, notes = models.mutable_star_armour([line], {"found": True, "others": 100.0, "star": 80.0})
+    assert len(mods) == 1 and mods[0]["name"] == "ArmourDefense" and mods[0]["type"] == "MAX"
+    assert mods[0]["value"] == pytest.approx(100 * (2.0 * 1.8 - 1))
+    assert "x1.800" in notes[0]["value"] and "Row: PoB's reading x2.000" in notes[0]["basis"]
+    assert models.mutable_star_armour([line], {"found": True, "others": 0.0, "star": 80.0}) == ([], [])  # (star alone: PoB's)
+    assert models.mutable_star_armour(["Defend with 200% of Armour"], {"found": True, "others": 100, "star": 80}) == ([], [])
+    assert models.mutable_star_armour([line], {"found": True, "others": 100.0, "star": 80.0},
+                                      {models.MUTABLE_STAR_ENTRY}) == ([], [])

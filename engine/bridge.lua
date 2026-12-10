@@ -5602,6 +5602,37 @@ function bridge.enemyResists()
 	return out
 end
 
+-- (POBAFIX3; POBA4C ranks 788-791, RESEARCH105 R105-4) PoB's ArmourDefense is ONE MAX over every "Defend with N% of
+-- Armour" line and Mutable Star's "Defend against Hits as though you had N% more Armour per N% current Energy Shield"
+-- (ModParser 3337: ArmourDefense MAX under the CurrentEnergyShield multiplier; CalcDefence 1467 modDB:Max). For
+-- models.mutable_star_armour, read apart as PoB evaluates them now (conditions and the multiplier in): { others = the
+-- largest of the rest, star = the Mutable Star part }. Our own correction (source "Assumption:MutableStarArmour") is
+-- left out.
+function bridge.armourDefenseParts()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not (env and env.modDB) then
+		return { found = false }
+	end
+	local out = { found = true, others = 0, star = 0 }
+	for _, row in ipairs(env.modDB:Tabulate("MAX", nil, "ArmourDefense")) do
+		local mod = row.mod or { }
+		if not tostring(mod.source or ""):find("MutableStarArmour", 1, true) then
+			local isStar = false
+			for _, tag in ipairs(mod) do
+				if type(tag) == "table" and tag.type == "Multiplier" and tag.var == "CurrentEnergyShield" then
+					isStar = true
+				end
+			end
+			if isStar then
+				out.star = math.max(out.star, row.value or 0)
+			else
+				out.others = math.max(out.others, row.value or 0)
+			end
+		end
+	end
+	return out
+end
+
 -- (MECHB118, RESEARCH101 R101-56, 1.0.0 line 1063) The boss's damage-taken multipliers for an UNSCALABLE source
 -- (Plague Bearer's nova and its Poison): "unscalable" blocks the attacker's modifiers only, so the boss's own
 -- damage-taken mods still apply. args.kinds = { key = { names = { mod names }, flags = { ModFlag names },

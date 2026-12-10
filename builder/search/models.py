@@ -59502,3 +59502,40 @@ def crit_on_you_mods(source_lines: Iterable[dict], equipped: dict, chilled: floa
                                    "(the enemy's Chilled, and a Hit-flagged mod it sums with no flags); without it: 0",
                           "play": ""})
     return mods, notes
+
+
+# (POBAFIX3; POBA4C ranks 788-791, RESEARCH105 R105-4, MEDIUM-LOW: an UNDERCOUNT with Goregirdle / Decree / For Utopia /
+# the passives' "Defend with N% of Armour" lines) The Mutable Star's "Defend against Hits as though you had N% more Armour
+# per N% current Energy Shield" is the game's armour_+%_final_vs_hits_per_1%_current_energy_shield, a "+%_final" stat: a
+# MORE that multiplies, not a "Defend with" value. PoB folds it into the same ArmourDefense MAX as the "Defend with" lines
+# (ModParser 3337, CalcDefence 1467), so with both only the larger counts. Here: one ArmourDefense MAX of
+# (1 + largest other) x (1 + Mutable Star) - 1, from bridge.armourDefenseParts (each part as PoB evaluates it now: its
+# CurrentEnergyShield multiplier, which conditions.py's current-ES box sets). The "Defend with" values themselves don't
+# stack (the largest, as PoB: R105-4's best judgment, the flags print 200% each). Row: PoB's MAX. (checked: the stat ids
+# and their carriers per R105-4; ModCache's ArmourDefense lines: Mutable Star's alone carries the CurrentEnergyShield
+# multiplier.)
+MUTABLE_STAR_ARMOUR = re.compile(r"^Defend against Hits as though you had (\d+(?:\.\d+)?)% more Armour per "
+                                 r"(\d+(?:\.\d+)?)% current Energy Shield$", re.I)
+MUTABLE_STAR_TAG = "MutableStarArmour"
+MUTABLE_STAR_ENTRY = "model-pobafix3-mutable-star-armour"
+
+
+def mutable_star_armour(texts: Iterable[str], parts: dict,
+                        forbidden: set | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
+    """(MUTABLE_STAR_ARMOUR's note) (mods, notes): `parts` bridge.armourDefenseParts ({found, others, star}, %)."""
+    if MUTABLE_STAR_ENTRY in forbidden or not any(MUTABLE_STAR_ARMOUR.match(str(t).strip()) for t in texts):
+        return [], []
+    others, star = number((parts or {}).get("others")), number((parts or {}).get("star"))
+    if not (parts or {}).get("found") or others <= 0 or star <= 0:
+        return [], []
+    both = (1 + others / 100) * (1 + star / 100)
+    pob = 1 + max(others, star) / 100
+    return [raw_mod("ArmourDefense", "MAX", 100 * (both - 1), tag=MUTABLE_STAR_TAG)], [{
+        "label": "The Mutable Star's more Armour on top of your largest \"Defend with\" line*",
+        "value": f"x{both / pob:.3f} Armour against hits", "confidence": "MEDIUM-LOW", "entry": MUTABLE_STAR_ENTRY,
+        "basis": (f"your largest \"Defend with N% of Armour\" ({100 + others:g}%) and the Mutable Star's {star:g}% more "
+                  f"Armour at your current Energy Shield multiply (the star's line is a \"+%_final\", a more: "
+                  f"RESEARCH105 R105-4, MEDIUM-LOW): x{both:.3f}, where PoB keeps the larger alone x{pob:.3f}. "
+                  f"Row: PoB's reading x{pob:.3f}"),
+        "play": (f"Keep Energy Shield up: the Mutable Star's Armour multiplies your \"Defend with\" line "
+                 f"(x{both:.3f} against hits, PoB shows x{pob:.3f}).")}]
