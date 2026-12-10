@@ -108,12 +108,40 @@ function bridge.closeTagGaps(list)
 	end
 	return list
 end
+-- (COV82; probes POE2T17407 / 17409) With its tags read, the gain-as line's Condition {Hand}Attack reached no attack:
+-- PoB builds a skill's conversion / gain table once, with skillCfg (CalcOffence 2432-2500), and only the per-hand pass
+-- cfgs carry MainHandAttack / OffHandAttack (CalcActiveSkill 705-714): Rain of Arrows with Doomfletch 128.9 -> 128.9
+-- (PoB as shipped, the tags lost: 902.5, spells too). So on a gain-as / conversion mod the hand condition becomes "an
+-- attack that uses a weapon" (SkillType NonWeaponAttack negated, beside the line's own Attack tag): Doomfletch's attacks
+-- gain, spells don't. Left: with two weapons, the other hand's attacks gain it too (an OVERCOUNT for a dual wielder of
+-- a hand-wraps / one-hand carrier; labelled in COV82's report; Doomfletch is a two-handed bow)
+local GAIN_NAME = { "^PhysicalDamageGainAs", "^DamageGainAs", "^%a+DamageGainAs", "^%a+DamageConvertTo" }
+function bridge.weaponGainScope(list)
+	for _, mod in ipairs(list or { }) do
+		local named = false
+		for _, pattern in ipairs(GAIN_NAME) do
+			if type(mod.name) == "string" and mod.name:find(pattern) then
+				named = true
+				break
+			end
+		end
+		if named then
+			for i, tag in ipairs(mod) do
+				if tag.type == "Condition" and tag.var == "{Hand}Attack" and not tag.neg then
+					mod[i] = { type = "SkillType", skillType = SkillType.NonWeaponAttack, neg = true }
+				end
+			end
+		end
+	end
+	return list
+end
 do
 	local parse = modLib.parseMod
 	modLib.parseMod = function(line, ...)
 		local list, extra = parse(line, ...)
 		if type(list) == "table" then
 			bridge.closeTagGaps(list)
+			bridge.weaponGainScope(list)
 		end
 		return list, extra
 	end

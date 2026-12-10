@@ -96,12 +96,15 @@ DOOMFLETCH = "Attacks with this Weapon gain 100% of Physical damage as Extra dam
 
 def test_coverage_writer_keeps_tags_after_a_gap(engine):
     """PoB's rule mod(name, "BASE", n, nil, tag, tag) stores the tags at [2] and [3]; the coverage writer (modDesc) walked
-    them with ipairs and wrote the mod untagged. Now every mod keeps its {Hand}Attack and Attack-skill tags."""
+    them with ipairs and wrote the mod untagged. Now every mod keeps its weapon-attack scope and Attack-skill tags."""
     result = engine.call("auditLines", lines=[DOOMFLETCH])["results"][0]
     print("PROBE doomfletch parse", result["mods"], flush=True)
     assert result["supported"] and len(result["mods"]) == 3
     for mod in result["mods"]:
-        assert "Condition={Hand}Attack" in mod["g"] and any(t.startswith("SkillType=") for t in mod["g"])
+        # (bridge.weaponGainScope) the hand condition becomes "an attack that uses a weapon": PoB's gain table can't
+        # read a hand condition (probes POE2T17407 / 17409)
+        assert any(t.startswith("!SkillType=") for t in mod["g"]) and any(t.startswith("SkillType=") for t in mod["g"])
+        assert "Condition={Hand}Attack" not in mod["g"]
 
 
 def _doomfletch(with_line: bool) -> str:
