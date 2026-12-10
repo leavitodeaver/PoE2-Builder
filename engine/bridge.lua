@@ -3723,6 +3723,37 @@ function bridge.installFoxIdolOwnBonded()
 	end
 end
 
+-- (POBA3, probes POE2T18200-18202) an item's "N% chance to gain Onslaught for N seconds on Hit" is PoB's
+-- Condition:Onslaught FLAG with the Hit ModFlag (ModCache 1482). A bridge.* field, not a local (the 200-locals rule).
+function bridge.installOnslaughtHitFlagDrop()
+	local class = common and common.classes and common.classes.Item
+	if not class or not class.BuildModListForSlotNum or class.poba3OnslaughtHit then
+		return
+	end
+	class.poba3OnslaughtHit = true
+	local build = class.BuildModListForSlotNum
+	class.BuildModListForSlotNum = function(self, baseList, slotNum)
+		-- (POBA3, probe POE2T18200) an item's "N% chance to gain Onslaught for N seconds on Hit" is PoB's
+		-- Condition:Onslaught FLAG with the Hit ModFlag (ModCache 1482): it leaves the Onslaught buff's speed off
+		-- (CalcPerform 621 asks with no cfg) but a hit skill's "while you have Onslaught" lines read it as on 100% of the
+		-- time (ModStore 413; the probe: "50% increased Damage while you have Onslaught" + the 10% line, Spark 88.4 ->
+		-- 132.7 DPS, speed unchanged: an OVERCOUNT). Dropped here, so our onslaught_uptime (conditions.py 5305-5316),
+		-- which reads the line's chance and duration at the build's hit rate and sets buffOnslaught at UPTIME, decides
+		-- the buff and its lines together. Only this untagged Hit-flagged FLAG (other Onslaught lines carry tags).
+		local out = build(self, baseList, slotNum)
+		if type(out) == "table" then
+			for i = #out, 1, -1 do
+				local mod = out[i]
+				if mod and mod.name == "Condition:Onslaught" and mod.type == "FLAG" and mod.flags == ModFlag.Hit
+						and mod.keywordFlags == 0 and not mod[1] then
+					table.remove(out, i)
+				end
+			end
+		end
+		return out
+	end
+end
+
 local ledgerShareInstalled = false
 local function installLedgerShare()
 	local class = not ledgerShareInstalled and common and common.classes and common.classes.Item
@@ -4528,6 +4559,7 @@ local function installDerived()
 	installStatSetSlots()
 	installLedgerBonded()
 	bridge.installFoxIdolOwnBonded()  -- (COV75, R10: 1.0.0 line 1427)
+	bridge.installOnslaughtHitFlagDrop()  -- (POBA3: chance-on-hit Onslaught left to onslaught_uptime)
 	installLedgerShare()
 	installLedgerSkill()
 	installSpiritVessel()
