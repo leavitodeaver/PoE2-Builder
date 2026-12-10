@@ -1932,7 +1932,9 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
     if name == _worst() or name not in bosses.HIT_EVERY:
         cadence = "defence"  # (resolved to the worst real preset by chill_and_freeze_on_you only)
     dodge = min(max(float(stats.get("_onyou_dodge", ON_YOU_DODGE)), 0.0), 1.0)
-    share = kind_hit(stats, kind, name)[0]
+    # (MECHD33 turn 4) "_onyou_source": count the boss's hits of SOURCE type `kind` (each hit once: the hit counters,
+    # recovery._light_stuns / landed_hits); else the hits carrying a `kind` part you don't avoid (kind_hit: ailments)
+    share = type_shares(name).get(kind, 0.0) if stats.get("_onyou_source") else kind_hit(stats, kind, name)[0]
     scored = number(stats.get("enemySkillTime"))
     if cadence == "defence":
         every = scored or POB_SKILL_TIME
