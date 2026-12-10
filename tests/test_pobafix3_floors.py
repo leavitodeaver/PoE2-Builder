@@ -195,7 +195,14 @@ def test_have_energy_shield_follows_the_flows(monkeypatch):
     assert recovery.have_es_share({"EnergyShield": 0})[0] == 0.0
     monkeypatch.setattr(recovery, "_es_flows", lambda stats: (100.0, 150.0, 120.0, 0.0))
     assert recovery.have_es_share({"EnergyShield": 500})[0] == 1.0
+    # outpaced (AUDIT72 A67-93: no flat 0): regeneration etc. beside Recharge put some back at once: held nearly all fight
     monkeypatch.setattr(recovery, "_es_flows", lambda stats: (100.0, 60.0, 0.0, 10.0))
+    share, how = recovery.have_es_share({"EnergyShield": 500})
+    assert share == 1.0 and "outpace" in how and "Unholy Might" in how
+    # Recharge its only recovery: held the share of the fight Recharge runs (40 of 100 a second recharged: 40%)
+    monkeypatch.setattr(recovery, "_es_flows", lambda stats: (100.0, 40.0, 40.0, 0.0))
+    assert recovery.have_es_share({"EnergyShield": 500, "EnergyShieldRecharge": 100})[0] == pytest.approx(0.4)
+    monkeypatch.setattr(recovery, "_es_flows", lambda stats: (100.0, 0.0, 0.0, 10.0))
     share, how = recovery.have_es_share({"EnergyShield": 500})
     assert share == 0.0 and "outpace" in how
     assert conditions.have_es_box_share({"EnergyShield": 500, "_have_es": (0.0, how)}) == 0.0

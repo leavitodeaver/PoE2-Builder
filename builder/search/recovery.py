@@ -1764,9 +1764,13 @@ def full_es_share(stats: dict) -> tuple[float, str]:
 def have_es_share(stats: dict) -> tuple[float, str]:
     """(POBAFIX3; POBA4C rank 791) (the share of the fight you have Energy Shield, how) for PoB's "Have Energy Shield"
     box, from full_es_share's flows: refilled faster than the boss's landed hits and your own losses take it, it never
-    runs dry (the flows' reading: a single hit larger than the Energy Shield left isn't modelled, MEDIUM-LOW); outpaced,
-    it is empty after the opening (the opening's seconds not counted: the lower reading). Before, on all fight whenever
-    maximum Energy Shield was above 0 (an upper reading)."""
+    runs dry (the flows' reading: a single hit larger than the Energy Shield left isn't modelled, MEDIUM-LOW). Outpaced
+    (AUDIT72 A67-93: no longer a flat 0, which gave "You have Unholy Might while you have no Energy Shield" all fight):
+    the hits empty it, and recovery other than Recharge (regeneration, leech, recoup, the added sources, net of your
+    own steady loss) puts some back at once, so it is above 0 nearly all fight; with Recharge its only recovery, it sits
+    at 0 through Recharge's delay, so it is held the share of the fight Recharge runs (objective.es_recharge; a lower
+    reading: a hit smaller than what's left doesn't empty it). MEDIUM-LOW. Before, on all fight whenever maximum Energy
+    Shield was above 0 (an upper reading)."""
     if _num(stats.get("EnergyShield")) <= 0:
         return 0.0, "no Energy Shield"
     dips, back, recharged, steady = _es_flows(stats)
@@ -1775,8 +1779,18 @@ def have_es_share(stats: dict) -> tuple[float, str]:
     if back - steady > dips:
         return 1.0, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits, refilled at {back - steady:,.1f}/s after your own losses "
                      f"(Recharge {recharged:,.1f}/s of it): never runs dry (a single hit past what's left not modelled)")
-    return 0.0, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits and {steady:,.1f}/s of your own losses outpace "
-                 f"its recovery ({back:,.1f}/s): empty after the opening (MEDIUM-LOW)")
+    outpaced = (f"{dips:,.1f} Energy Shield/s from the boss's landed hits and {steady:,.1f}/s of your own losses outpace "
+                f"its recovery ({back:,.1f}/s)")
+    if (other := back - recharged - steady) > 0:
+        return 1.0, (f"{outpaced}, but {other:,.1f}/s of it other than Recharge puts some back at once after each hit: "
+                     f"Energy Shield above 0 nearly all fight (MEDIUM-LOW; the other reading, empty all fight after the "
+                     f"opening, gives 'while you have no Energy Shield' lines such as Unholy Might all fight)")
+    recharge = _num(stats.get("EnergyShieldRecharge"))
+    running = min(max(recharged / recharge, 0.0), 1.0) if recharge > 0 else 0.0
+    return running, (f"{outpaced}, and Recharge is its only recovery: at 0 through Recharge's delay after the hits, held "
+                     f"the {running:.0%} of the fight Recharge runs (MEDIUM-LOW; a hit smaller than what's left doesn't "
+                     f"empty it; the other reading, empty all fight, gives 'while you have no Energy Shield' lines such as "
+                     f"Unholy Might all fight)")
 
 
 # Everlasting Sacrifice (MECHC36; PATCH_CHECK MB-14), Mahuxotl's Machination's line. KeywordPopups EverlastingSacrifice:
