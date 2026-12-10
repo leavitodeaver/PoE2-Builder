@@ -78,3 +78,28 @@ def test_a_side_volcanos_presses_pay_their_mana_in_the_cost_cap(engine):
     # (POE2T14461: 73 Mana x 0.125 presses/s = 9.1 off the 17.6 regenerated; the cap reads x0.162 with it)
     assert presses > 0 and spend > 0 and spend / presses == pytest.approx(73.0, rel=0.05)
     assert "presses PoB doesn't charge" in note["basis"]
+
+
+def test_a_plague_bearer_main_stores_its_side_skills_poison(engine):
+    from builder.request.schema import Choices
+
+    main, side = "Plague Bearer", "Poisonburst Arrow"
+    payload = make_payload(BuildRequest(main_skill=main, level=90, require=Choices(skills=[side])))
+    skeleton = enumerate_skeletons(Context(payload), [main, side])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0, full=True)
+    search.setup(quests=False)
+    search.resolve()
+    search.settle_still()
+    build = search.build
+    for g in build.groups():
+        if any(x.get("name") == side for x in g.get("skills") or []):
+            build.set_group(index=g["index"], enabled=True, fullDPS=True)
+    search.settle_still()
+    search.settle_still()
+    best, total, how = search.assumptions.plague_other_poison()
+    note = next(n for n in search.assumptions.active if "Plague Bearer's nova" in str(n.get("label")))
+    added = [m for m in search.assumptions.mods if m.get("kind") == "Derived" and "Plague" in str(m.get("name"))]
+    print("PROBE plague main", best, total, how, note["value"], added)
+    # (POE2T14466: Poisonburst Arrow's Poison Burst set 61.1 x its 0.412 press scale = 25.2 stored from; before, 0)
+    assert best > 0 and "Poison Burst" in how and "nothing stored" not in note["value"]
+    assert added and "fixed" in added[0]["args"] and added[0]["value"] > 0
