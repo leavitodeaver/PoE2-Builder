@@ -27,10 +27,10 @@ gamediff = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gamediff)
 
 DATA = "src/Data"
-# a block's name in PoB's data files: skills["Id"] = {, itemBases["Name"] = {, a unique ([[ then its name on the next
-# line), name = "...", a mod-cache key c["..."]=
+# a block's name in PoB's data files: skills["Id"] = {, itemBases["Name"] = {, a unique ([[ or, for every unique
+# after a file's first, ]],[[ (AUDIT74 A67-109), then its name on the next line), name = "...", a mod-cache key c["..."]=
 NAME_PATTERNS = [re.compile(r'^\s*skills\["([^"]+)"\]\s*='), re.compile(r'^\s*itemBases\["([^"]+)"\]\s*='),
-                 re.compile(r'^\s*\[\[\s*$'), re.compile(r'^\s*name\s*=\s*"([^"]+)"'), re.compile(r'^c\["([^"]+)"\]')]
+                 re.compile(r'^\s*(?:\]\],\s*)?\[\[\s*$'), re.compile(r'^\s*name\s*=\s*"([^"]+)"'), re.compile(r'^c\["([^"]+)"\]')]
 RENAME = re.compile(r"\{[^{}]* => ([^{}]*)\}")
 
 
@@ -153,7 +153,9 @@ def run(repo: Path, old: str, new: str, notes: list[Path] | None = None) -> dict
 
 
 def markdown(r: dict) -> str:
-    out = [f"# PoB data diff: {r['old']} -> {r['new']}", ""]
+    out = [f"# PoB data diff: {r['old']} -> {r['new']}", "",
+           "Covers src/Data only (not src/Modules: ModParser / Calc* changes are not listed). A renamed file is diffed "
+           "under its new path (it reads as all added).", ""]
     for folder, files in r["folders"].items():
         out.append(f"## {folder} ({len(files)} files)")
         for f in files:

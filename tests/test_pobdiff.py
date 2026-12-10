@@ -41,3 +41,16 @@ def test_two_pob_folders_changed_files_and_blocks(tmp_path):
 def test_relative_paths_from_windows_git():
     assert pd.relative('"C://PROJECTS//PoE2 Builder//vendor//PoB//src//Data/Bases/amulet.lua"') == "src/Data/Bases/amulet.lua"
     assert pd.relative("src/Data/{Old => New}/a.lua") == "src/Data/New/a.lua"
+
+
+TWO_OLD = 'return {\n[[\nThe Anvil\nAmulet\n+1 to Life\n]],[[\nAstramentis\nAmulet\n+80 to all Attributes\n]],\n}\n'
+TWO_NEW = 'return {\n[[\nThe Anvil\nAmulet\n+1 to Life\n]],[[\nAstramentis\nAmulet\n+100 to all Attributes\n]],\n}\n'
+
+
+def test_a_change_to_a_files_second_unique_is_named_after_it(tmp_path):
+    """AUDIT74 A67-109: every unique after a file's first opens on ']],[['."""
+    assert pd.block_names(TWO_OLD)[8] == "Astramentis"
+    old = checkout(tmp_path / "o", SKILLS_OLD, TWO_OLD)
+    new = checkout(tmp_path / "n", SKILLS_OLD, TWO_NEW)
+    files = {f["file"]: f for fs in pd.run(tmp_path, str(old), str(new))["folders"].values() for f in fs}
+    assert files["src/Data/Uniques/body.lua"]["names"] == ["Astramentis"]
