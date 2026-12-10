@@ -248,3 +248,35 @@ def test_the_thrown_hits_are_scored_in_their_element(monkeypatch):
     assert (["Fire"], {"Fire": [10.0, 20.0]}) in seen and (["Physical"], {"Physical": [10, 20]}) in seen
     note = next(n for n in notes if n["label"].startswith("Forge of the Molten One's own hits"))
     assert "row as Physical" in note["basis"] and "dealt as Fire" in note["basis"]
+
+
+def test_malices_empowered_impale_from_the_builds_empowered_uses(monkeypatch):
+    """NEWD3 job (3), R104-5: Malice's Empowered hits Impale, the next non-Empowered hit Extracts; the Empowered rate is
+    the build's own (Assumptions.empowered_uses); none: 0; a main skill whose hits can all Impale Extracts none."""
+    from builder.search import assumptions
+
+    row = {"LedgerImpaleChance": 0.0, "LedgerImpaleChanceCrit": 0.0, "LedgerImpaleExtract": 1.0,
+           "LedgerImpaleEffect": 1.0, "CritChance": 0.0, "PhysicalHitAverage": 1000.0, "PhysicalCritAverage": 2000.0,
+           "AverageHit": 1000.0, "TotalDPS": 2000.0, "Speed": 2.0}
+
+    class Build(SimpleNamespace):
+        def call(self, method, **kwargs):
+            assert method == "stats"
+            return dict(row)
+
+    monkeypatch.setattr(assumptions, "impale_poisoned_share", lambda build: (0.0, "no Poison"))
+    rate = {"value": 0.5}
+    monkeypatch.setattr(assumptions.Assumptions, "empowered_uses",
+                        lambda self, stats, support="x", only=None: (rate["value"], "a Warcry"))
+    stats = {"Speed": 2.0}
+    dps, how, _ = maa.malice_impale(Build(), stats, True)
+    assert dps == pytest.approx(0.5 * 0.30 * 1000)  # (0.5 Impales a second, each 30% of a 1,000 Physical hit)
+    assert "a Warcry" in how
+    rate["value"] = 0.0
+    assert maa.malice_impale(Build(), stats, True)[0] == 0.0  # (no Empowering skill: 0)
+    rate["value"] = 1.5
+    assert maa.malice_impale(Build(), stats, True)[0] == pytest.approx(0.5 * 300)  # (only 0.5 non-Empowered uses Extract)
+    assert maa.malice_impale(Build(), stats, False)[0] == 0.0  # (not an Attack)
+    row["LedgerImpaleChance"] = 20.0
+    rate["value"] = 0.5
+    assert maa.malice_impale(Build(), stats, True)[0] == 0.0  # (1.0.0 line 565: hits that can Impale can't Extract)

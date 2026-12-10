@@ -423,6 +423,54 @@ def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float) -> tu
     return 0.0, ""
 
 
+def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, float]:
+    """(added DPS, how, the row with an Impale per Empowered HIT) of Malice's "Hits with Empowered Attacks Impale" (R104-5,
+    HIGH rules / MEDIUM 30%): each Empowered use of the main skill Impales (30% of its Physical hit stored, x the build's
+    Impale effect); 1.0.0 line 565: a hit that can Impale can't Extract, so the main skill's NEXT non-Empowered hit
+    Extracts it; x2 on a Poisoned boss (line 564, at its Poisoned share). The Empowered rate is the build's own
+    (Assumptions.empowered_uses with no support filter: every other group's Warcry / Empowering skill at its own use rate,
+    PoB's Empowered count from Power; no flat rate: CLAUDE.md); none: 0."""
+    from types import SimpleNamespace
+
+    from builder.search import assumptions, models
+
+    if not attack:
+        return 0.0, "the main skill isn't an Attack: no Empowered Attacks", 0.0
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    try:
+        emp, emp_how = assumptions.Assumptions.empowered_uses(SimpleNamespace(build=build), stats, None)
+        row = build.call("stats", fields=models.IMPALE_FIELDS)
+    except Exception as error:
+        return 0.0, f"the build's Empowered uses not read ({type(error).__name__}): 0", 0.0
+    emp = min(max(emp, 0.0), uses)
+    if emp <= 0:
+        return 0.0, f"no Empowered Attacks of the main skill ({emp_how}): 0", 0.0
+    if models.number(row.get("LedgerImpaleChance")) > 0 or models.number(row.get("LedgerImpaleChanceCrit")) > 0:
+        return 0.0, (f"{emp:.3f} Empowered uses/s Impale, but the main skill's every hit can Impale, so none of its hits "
+                     f"Extract (1.0.0 line 565): 0 here (an Attack in another group would Extract them: not counted, "
+                     f"an UNDERCOUNT there)"), 0.0
+    if models.number(row.get("LedgerImpaleExtract")) <= 0:
+        return 0.0, f"{emp:.3f} Empowered uses/s Impale, but the main skill's hits can't Extract: 0", 0.0
+    extracted = min(emp, max(0.0, uses - emp))  # (each Impale Extracted by a following non-Empowered use)
+    crit = min(models._impale_field(row, "CritChance"), 100.0) / 100
+    phys = (crit * models._impale_field(row, "PhysicalCritAverage")
+            + (1 - crit) * models._impale_field(row, "PhysicalHitAverage"))
+    effect = models.number(row.get("LedgerImpaleEffect")) or 1.0
+    stored = models.IMPALE_STORED * effect * phys
+    poisoned, poisoned_how = assumptions.impale_poisoned_share(build)
+    blast = models.impale_explosion_factor(poisoned)
+    dps = extracted * stored * blast
+    hits = models.number(row.get("TotalDPS")) / models._impale_field(row, "AverageHit") if models._impale_field(
+        row, "AverageHit") > 0 else 0.0
+    per_hit = hits / models.number(row.get("Speed")) if models.number(row.get("Speed")) > 0 else 1.0
+    per_hit_row = min(emp * max(per_hit, 1.0), max(0.0, uses - emp) * max(per_hit, 1.0)) * stored * blast
+    return dps, (f"{emp_how}; {extracted:.3f} Impales Extracted a second (each Empowered use Impales once; the next "
+                 f"non-Empowered use Extracts it), each {stored:,.0f} Physical (30% x{effect:.2f} effect of the hit's "
+                 f"{phys:,.0f} Physical, the boss's mitigation in, as impale_model)"
+                 + (f"; x{blast:.2f}: the Extraction explodes on the Poisoned boss ({poisoned_how})" if blast > 1 else "")
+                 ), per_hit_row
+
+
 def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float) -> tuple[float, float]:
     """(added DPS, blades on the boss a slam): a Blade per 2.5 m^2 of the slam's area up to 5, each erupting 1 m (66%);
     those within 1 m + the boss's radius of the boss, spread evenly over the slam's area, hit it (LOW)."""
@@ -574,6 +622,17 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                 f"(poe2db's 1.0 keyword, R104-4); {main.name} {'a Strike' if 'strike' in tags else 'not a Strike: 0'}"
                                 f" at {uses:.2f}/s: {boosted:.1%} of its uses. The Leech: recovery, not counted here; it "
                                 f"counts as Empowered (feeds Empowered lines; not added here){ASTERISK}")})
+    if alloc.get("manifold") and alloc.get("mastery") == "Malice" and mastery_applies("Malice", held):
+        dps, how, per_hit = malice_impale(build, stats, "attack" in tags)
+        added += dps
+        notes.append({"label": f"Malice: Empowered Attacks Impale{ASTERISK}", "value": f"{dps:,.0f} DPS",
+                      "confidence": "LOW",
+                      "basis": (f"{how}. Rows: without an Empowering skill 0; an Impale on every hit of an Empowered "
+                                f"use {per_hit:,.0f} DPS (R104-5's rules HIGH, the 30% MEDIUM; RE-CHECK at 1.0)"
+                                f"{ASTERISK}"),
+                      "play": (f"Feed Malice: use a Warcry (or another Empowering skill) before your attacks; each "
+                               f"Empowered hit Impales and your next hit Extracts it. Without it 0; with it "
+                               f"{dps:,.0f} DPS{ASTERISK}")})
     if alloc.get("manifold") and alloc.get("mastery"):
         mastery = alloc["mastery"]
         fits = mastery_applies(mastery, held)
@@ -583,8 +642,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                       "basis": (f"one free mastery a Weapon Set, the one on {main.name}'s set; {mastery} read as the "
                                 f"{guess} mastery (R102-52's best reading: the icons aren't legible, LOW); this build "
                                 f"holds {', '.join(held) or 'no weapon'}: {'applied' if fits else 'NOT applied'}. Not "
-                                f"modelled: Splash, Malice's Empowered Impale (R104-5: 30% of the Empowered hit's Physical, extracted by the next "
-                                f"non-Impaling hit, x2 vs a Poisoned boss; its rate is the build's Empowered Attacks), the repeat chance (UNDERCOUNTs "
+                                f"modelled: Splash, the repeat chance (UNDERCOUNTs "
                                 f"where they apply); the extra Weapon Set's 6 points: neutral for a one-set build"
                                 f"{ASTERISK}")})
         notes.append({"label": f"Weapon Mastery, any weapon (other reading){ASTERISK}", "value": "row only",
