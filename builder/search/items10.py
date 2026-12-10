@@ -254,6 +254,12 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1419: "Stone Runes now grant +50/80/110/140 to Stun and Ailment Threshold when socketed in Armour items (previously
+    # +50/75/100/125 to Stun Threshold Only)" (the wording "+N to Stun and Ailment Threshold" is LOW: the 1.0 export settles it)
+    "Lesser Stone Rune": {"armour": {"lines": ["+50 to Stun and Ailment Threshold"]}},
+    "Stone Rune": {"armour": {"lines": ["+80 to Stun and Ailment Threshold"]}},
+    "Greater Stone Rune": {"armour": {"lines": ["+110 to Stun and Ailment Threshold"]}},
+    "Perfect Stone Rune": {"armour": {"lines": ["+140 to Stun and Ailment Threshold"]}},
     # 1418: "Mind Runes now grant Leeches 5/6/7/8% of Physical Damage as Mana when socketed in Martial Weapons (previously 2/3/4/5%)"
     "Lesser Mind Rune": {"weapon": {"lines": ["Leeches 5% of Physical Damage as Mana"]}},
     "Mind Rune": {"weapon": {"lines": ["Leeches 6% of Physical Damage as Mana"]}},
