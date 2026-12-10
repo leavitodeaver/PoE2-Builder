@@ -238,6 +238,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += new_mods
     added += new_added
     notes += new_notes
+    from builder.preview.soul import soul_model  # (R10 NEWD3: Soul Extraction's Decay, after new_nodes' Decay sources)
+
+    soul_mods, soul_notes, _soul_added = soul_model(build, main, stats)
+    mods += soul_mods
+    notes += soul_notes
     from builder.preview.weapon_rule import weapon_rule_model  # (R10 NEWD1: Cyclone's Dual Swords or Two Hand Sword)
 
     rule_mods, rule_notes = weapon_rule_model(build, main)

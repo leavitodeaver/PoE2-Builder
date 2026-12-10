@@ -131,10 +131,19 @@ if not PREVIEW_1_0_INSTALLED then
 				cooldown = m.cooldown, storedUses = m.storedUses,
 			}
 			setLevels[level] = { actorLevel = refSet.levels[level].actorLevel }
+			-- (R10 NEWD3) a damage-over-time skill (Soul Extraction): model.dot_per_minute at the shown level, other
+			-- levels on model.dot_curve's first stat (a PoB skill's own level curve), the first stat of model.stats
+			if m.dot_per_minute then
+				local curve = data.skills[m.dot_curve].statSets[1].levels
+				setLevels[level][1] = m.dot_per_minute * curve[level][1] / curve[m.shown_level][1]
+				setLevels[level].statInterpolation = { 1 }
+			end
 		end
 		local skill = {
 			name = row.name, baseTypeName = row.name, color = row.color, description = row.description,
-			skillTypes = types(row.skillTypes), weaponTypes = keyset(row.weaponTypes or { }),
+			-- (R10 NEWD3) no weapon list: nil, as PoB's spells (an empty table made PoB refuse every weapon: "Main Hand
+			-- weapon is not usable with this skill", probe POE2T15061)
+			skillTypes = types(row.skillTypes), weaponTypes = row.weaponTypes and keyset(row.weaponTypes) or nil,
 			castTime = m.attack_time_ms and (m.attack_time_ms / 1000) or 1, preview = true,
 			qualityStats = { }, levels = levels,
 			statSets = {
