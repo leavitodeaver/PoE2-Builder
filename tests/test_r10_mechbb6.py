@@ -18,7 +18,9 @@ def _more(factor, skill="Shockwave Totem", pool="Mana"):
 
 def _pob(cost, factor, rate, flat=0.0):
     """PoB's fields for a cost `cost` a use (`flat` of it a BASE total cost, added after the MORE), at `rate` uses a
-    second, under a TotemCost10 MORE `factor` (< 1: ceil, CalcOffence 2327-2328)."""
+    second, under a TotemCost10 MORE `factor` (< 1: ceil, CalcOffence 2327-2328), which PoB rounds to 2 decimals
+    (ModList.lua 187)."""
+    factor = recovery.pob_round(factor)
     variable = cost - flat
     shown = math.ceil(variable * factor) + flat
     return {"ManaCost": shown, "ManaCostRaw": variable * factor + flat, "ManaPerSecondCost": shown * rate}
@@ -33,11 +35,29 @@ def test_pobs_own_cost_comes_back_from_the_floor(cost):
     each, per_second, factor = got["Mana"]
     assert factor == pytest.approx(floor)
     assert each == pytest.approx(cost) and per_second == pytest.approx(cost * 1.5)
-    # (the old reading, the rounded cost over the factor: 1 / 0.01 = 100 a use, and 10,000 at the old 1e-4 floor)
+    # (the old reading, the rounded cost over the factor: 1 / 0.01 = 100 a use)
     assert own["ManaCost"] / factor == pytest.approx(100.0)
-    old = _pob(cost, 1e-4, 1.5)
-    assert old["ManaCost"] / 1e-4 == pytest.approx(10_000.0)
-    assert recovery.totem_own_cost(old, [_more(1e-4)], "Shockwave Totem")["Mana"][0] == pytest.approx(cost)
+    # (the old 1e-4 floor was a factor of 0.00 inside PoB: the cost erased, real PoB POE2T14431)
+    assert recovery.pob_round(1e-4) == 0.0
+
+
+def test_the_factor_is_the_one_pob_applies_rounded_to_two_decimals():
+    # (real PoB POE2T14430: a 104-Mana Fireball in a Spell Totem at x0.16683: ManaCost 18, ManaCostRaw 17.68 = 104 x 0.17)
+    own = {"ManaCost": 18.0, "ManaCostRaw": 17.68, "ManaPerSecondCost": 26.91}
+    each, per_second, factor = recovery.totem_own_cost(own, [_more(0.16683, "Fireball")], "Fireball")["Mana"]
+    assert factor == pytest.approx(0.17) and each == pytest.approx(104.0) and per_second == pytest.approx(104 * 1.495)
+    # (and totem_cost_10 installs the factor already rounded, so PoB applies what the readers divide out)
+    stats = {"TotemPlacementSpeed": 1.5, "Speed": 1.0, "ManaCost": 104.0, "ManaPerSecondCost": 155.48}
+    import os
+    os.environ["POE2_RULES"], old = "1.0", os.environ.get("POE2_RULES")
+    try:
+        mods, _ = recovery.totem_cost_10(stats, "Fireball", {"Mana": 0.16683})
+    finally:
+        if old is None:
+            os.environ.pop("POE2_RULES")
+        else:
+            os.environ["POE2_RULES"] = old
+    assert mods[0]["value"] == pytest.approx(-83.0)
 
 
 def test_no_more_installed_reads_pobs_figures_as_they_are():

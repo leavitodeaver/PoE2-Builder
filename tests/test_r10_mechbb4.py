@@ -454,7 +454,9 @@ def test_1_0_a_spell_totems_spell_costs_each_use_plus_its_placements(rules10):
     # recovery.totem_cost_10 gives PoB that ratio as a MORE on the cost
     from builder.search import recovery
     got, rows = recovery.totem_cost_10(stats, "Fireball", me.build.totem_cost_ratio)
-    assert got[0]["name"] == "ManaCost" and got[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
+    # (MECHBB6, A66-99: rounded to 2 decimals, the factor PoB applies: ModList.lua 187)
+    assert got[0]["name"] == "ManaCost" and got[0]["value"] == pytest.approx(100 * (recovery.pob_round(ratio) - 1),
+                                                                             abs=0.01)
 
 
 def test_1_0_a_counted_totems_uses_are_read_before_the_mana_cut(rules10):

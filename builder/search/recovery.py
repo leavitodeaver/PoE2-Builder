@@ -5290,10 +5290,20 @@ TOTEM_COST_TAG = "TotemCost10"
 
 
 # (MECHBB5: a totem cost ratio of 0 read as this, so the MORE stays invertible. MECHBB6, AUDIT66 A66-99: 0.01, not
-# 1e-4: the readers take the MORE out of PoB's UNROUNDED ManaCostRaw (totem_own_cost below), but Life has no Raw field,
-# so a Life cost's read-back is off by up to 1 / this a use (PoB's ceil, CalcOffence 2321-2330): <= 100, not 10,000.
-# PoB's own charge at the floor is ceil(0.01 x the cost), 1 Mana a use for a cost up to 100 (1e-4 gave 1 too))
+# 1e-4. PoB ROUNDS a MORE product to 2 decimals (ModList.lua 187, round(modResult, 2); ManaCost / LifeCost aren't in
+# data.highPrecisionMods), so 1e-4 was a factor of 0.00 inside PoB: the cost erased, nothing to divide back (real PoB
+# POE2T14431: ManaCost 0 and ManaCostRaw 0 for a 104-Mana Fireball in a Spell Totem; the next pass lost the per-use
+# spend, x0.583 against the settled x0.313). 0.01 is the least factor PoB keeps. The readers take the MORE out of PoB's
+# UNROUNDED ManaCostRaw (totem_own_cost below); Life has no Raw field, so a Life cost's read-back is off by up to 1 / the
+# factor a use (PoB's ceil, CalcOffence 2321-2330): <= 100 at the floor. PoB charges ceil(0.01 x the cost) at the floor,
+# 1 Mana a use up to a cost of 100)
 TOTEM_COST_FLOOR = 0.01
+
+
+def pob_round(value: float, places: int = 2) -> float:
+    """PoB's round (Common.lua: floor(value x 10^places + 0.5) / 10^places), as ModList:More applies to a MORE product."""
+    power = 10 ** places
+    return math.floor(value * power + 0.5) / power
 
 
 def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> tuple[list[dict], list[dict]]:
@@ -5317,7 +5327,9 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None) -> t
             # POE2T14384's ZeroDivisionError at x0)
             if pool not in ratio:
                 continue
-            times = max(_num(ratio.get(pool)), TOTEM_COST_FLOOR)
+            # (MECHBB6, A66-99: rounded as PoB rounds the MORE product, so the factor the readers divide out is the
+            # one PoB applied)
+            times = max(pob_round(_num(ratio.get(pool))), TOTEM_COST_FLOOR)
             mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (times - 1), main, tag=TOTEM_COST_TAG))
             parts.append(f"{pool}: x{times:.3f} of PoB's per-placement figure (the uses at one totem's rate x the "
                          "totems kept up, + the placements' own cost at the replacement rate: Assumptions.mana_cap)")
@@ -5353,6 +5365,9 @@ def totem_own_cost(own: dict, mods: list | None, main: str) -> dict[str, tuple[f
       off by up to 1 / factor a use (<= 100 at TOTEM_COST_FLOOR; LOW, Life costs on totem mains are rare).
     - The cost a second: that cost a use x PoB's own uses a second for it (its cost a second / its cost a use, both
       under the MORE).
+    - The factor: our MOREs' product rounded to 2 decimals, as PoB applies it (ModList.lua 187; real PoB POE2T14430:
+      x0.16683 applied as 0.17, ManaCostRaw 17.68 = 104 x 0.17). Another ManaCost MORE in the same modifier list (an
+      item's) rounds together with it: not read (LOW, small: 0.005 of the product).
     With no MORE installed (factor 1) PoB's own figures as they are."""
     held = {"Mana": 1.0, "Life": 1.0}
     flat = {"Mana": 0.0, "Life": 0.0}
@@ -5366,7 +5381,8 @@ def totem_own_cost(own: dict, mods: list | None, main: str) -> dict[str, tuple[f
                 flat[pool] += _num(mod.get("value"))
     out = {}
     for pool in ("Mana", "Life"):
-        each, per_second, factor = _num(own.get(f"{pool}Cost")), _num(own.get(f"{pool}PerSecondCost")), held[pool]
+        each, per_second = _num(own.get(f"{pool}Cost")), _num(own.get(f"{pool}PerSecondCost"))
+        factor = pob_round(held[pool]) if held[pool] != 1.0 else 1.0
         if factor != 1.0 and factor > 0 and each > 0:
             raw = own.get(f"{pool}CostRaw")
             seen = _num(raw) if isinstance(raw, (int, float)) and raw > 0 else each
