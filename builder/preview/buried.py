@@ -192,6 +192,15 @@ def disk_supply(build: Any, main: Any, stats: dict, only: set[str] | None = None
     if stance > 0 and payoffs:
         name, disks, how = max(payoffs, key=lambda p: p[1])
         out.makers.append((name, stance * disks, f"{how}, {stance_how}"))
+    from builder.preview import master_at_arms  # (the Master at Arms' Sand of the Dunes: a disk a Heavy Stun, no Stance)
+
+    if (only is None or master_at_arms.DUNES in only) and master_at_arms.is_master(build) and (
+            master_at_arms.allocation(build).get("formative") == master_at_arms.DUNES):
+        from builder.search import models
+
+        heavy, heavy_how = models.heavy_stun_rate(stats)
+        if heavy > 0:
+            out.makers.append((master_at_arms.DUNES, heavy, f"a disk a Heavy Stun ({heavy_how})"))
     out.rate = sum(rate for _, rate, _ in out.makers)
     return out
 

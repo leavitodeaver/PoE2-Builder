@@ -421,7 +421,7 @@ def preview_data(request: BuildRequest) -> GameData:
 
     data = GameData()
     set_preview(preview.on(request))
-    return preview.add_uniques(preview.add_gems(data)) if preview.on(request) else data
+    return preview.add_class(preview.add_uniques(preview.add_gems(data))) if preview.on(request) else data  # (R10 NEWD1: Duelist)
 
 
 def gem_of(ctx, name: str | None, skill_id: str | None = None) -> dict:

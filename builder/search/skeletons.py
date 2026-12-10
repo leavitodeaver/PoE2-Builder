@@ -572,12 +572,17 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
     return starts, notes
 
 
+# (R10 NEWD1) a 1.0 preview ascendancy with no PoB tree nodes, its nodes applied by the tool (builder/preview/
+# master_at_arms.py); offered only where the preview game data names it (preview.add_class)
+PREVIEW_ASCENDANCIES = frozenset({"Master at Arms"})
+
+
 def usable_ascendancies(ctx: Context) -> list[str]:
     """Allowed ascendancies that have passives of their own."""
     names = []
     for name in ctx.compiled.filters.ascendancies:
         start, adjacency = ctx.ascendancy_graph(name)
-        if start is not None and len(adjacency) > 1:
+        if (start is not None and len(adjacency) > 1) or name in PREVIEW_ASCENDANCIES:
             names.append(name)
     return names
 

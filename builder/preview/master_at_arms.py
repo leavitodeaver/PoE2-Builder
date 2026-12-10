@@ -1,0 +1,427 @@
+"""The Master at Arms (the Duelist's 1.0 ascendancy) as 1.0 preview content (R10 NEWD1; the manager, 9 Dec 23:03: THE USER's
+link, GGG's post 683 with OFFICIAL screenshots; RESEARCH102 R102-52, research/master-at-arms-nodes-1-0.md, every node
+word for word, MEDIUM-HIGH). Every line "subject to change": RE-CHECK at the 11 Dec data.
+
+The class. The Duelist shares the Mercenary's start (checked: 1.0.0 line 827 "the south-east of the Duelist/Mercenary
+starting location"; PoB's Mercenary starts at Str 11 / Dex 11 / Int 7, R53's Duelist the same, POE2T15027). PoB 0.5 has
+no Duelist, so a Duelist build is a Mercenary with no ascendancy in PoB (Build.call's wrapper below: setClass is sent as
+Mercenary; facts / summary read back Duelist / Master at Arms), and the ascendancy's nodes are applied by this module:
+- lines PoB parses (checked one by one through bridge.parseLines, POE2T15027) go to PoB as assumption lines;
+- lines it can't parse join the build's sourceLines, so the tool's text models read them as a passive's (e.g. the
+  Aggravate model's "10% chance to Aggravate Bleeding on targets you Hit with Attacks"), and the granted skills /
+  thrown-weapon nodes are modelled here (added DPS), each from the build's own rates (no flat rates).
+
+The choice points (pick one each; the search scores each option on the build, choose()):
+- Formative Years: Blades of the Blackguard / Blood of the Arena / Sand of the Dunes.
+- Traditions of Combat: Vaal / Maraketh / Karui Artefacts.
+- Defensive Styles: three options.
+- Lessons in War: Forge of the Molten One / Tempest of the Snowy Peaks / Conduit of the Stormy Seas, each with its own 4
+  nodes.
+- Manifold Master, then 1 free Weapon Mastery for each Weapon Set: one applies to the main skill's set (LOW: which
+  weapon each mastery needs isn't legible on the screenshot, so any mastery is allowed).
+Point costs (LOW: the travel nodes' text and the links aren't shown; R102-52's layout): Formative Years 1 (next to the
+start), Traditions of Combat 2, Defensive Styles 2, Lessons in War 2 + 1 for each of its 4 nodes, Manifold Master 2,
+the masteries free; 8 points in all (tree.ASCENDANCY_POINTS).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from copy import deepcopy
+from typing import Any
+
+from builder.preview import ASTERISK
+
+CLASS, ASCENDANCY, HOST_CLASS = "Duelist", "Master at Arms", "Mercenary"
+POINTS = 8
+CONFIDENCE = "MEDIUM-HIGH for the text (GGG's official screenshots, post 683); the point costs and weapons LOW"
+
+FORMATIVE = ("Blades of the Blackguard", "Blood of the Arena", "Sand of the Dunes")
+DUNES = FORMATIVE[2]  # (its disks are Sand Disks: builder/preview/buried.disk_supply counts them)
+TRADITIONS = ("Vaal", "Maraketh", "Karui")
+DEFENCES = ("Rage", "Leech Overflow", "Deflect")
+LESSONS = {
+    "Forge of the Molten One": ("Forged in Pain", "Heat Mirage", "From the Ashes", "Molten Offering"),
+    "Tempest of the Snowy Peaks": ("Myriad Flurry", "Avalanche", "One with Winter", "Mountain's Favour"),
+    "Conduit of the Stormy Seas": ("Deadly Current", "Lightning Strikes", "The Storm Lord", "Tsoatha's Blessing"),
+}
+MASTERIES = ("Pinpoint", "Ruin", "Conviction", "Malice", "Consideration", "Bombardment", "Determination")
+COST = {"formative": 1, "tradition": 2, "defence": 2, "lessons": 2, "fan": 1, "manifold": 2}
+
+# Each line: (text, parsed by PoB). Parsed: POE2T15027's parseLines (OK); the rest are modelled here or read as text.
+TRADITION_LINES = {
+    "Vaal": [("10% chance to Aggravate Bleeding on targets you Hit with Attacks", False),
+             ("Weapons have 30% reduced Attribute Requirements", False),
+             ("Life Leech recovers based on your Fire damage as well as Physical damage", True)],
+    "Maraketh": [("Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes", False),
+                 ("Hits from your Sand Disks inflict 1 Wind Blade", False),
+                 ("15% increased Strength", True)],
+    "Karui": [("+200 to maximum Life", True),
+              ("Attacks gain added Physical damage equal to 15% of their Life Cost", False),
+              ("Using a Mana Flask grants Guard equal to 100% of Flask's recovery amount for 4 seconds", False)],
+}
+DEFENCE_LINES = {
+    "Rage": [("Prevent 0.5% of Life Loss from Hits per Rage up to 50%, then lose that much Life over 4 seconds", False),
+             ("30% less effects of Rage", False)],
+    "Leech Overflow": [("Life Leech can Overflow maximum Life", False),
+                       ("80% less amount of Life Leeched while on Full Life", True)],
+    "Deflect": [("Deflect the next Hit you take if you haven't Deflected Recently", False),
+                ("Deflecting grants a Frenzy Charge if you haven't Deflected Recently", False)],
+}
+FAN_LINES = {
+    "Forged in Pain": [("Molten Eruptions grant Redblade-Forged on Hit", False)],
+    "Heat Mirage": [("Consuming Redblade-Forged causes a Forged Mirage to Echo the Strike", False)],
+    "From the Ashes": [("Ignites you inflict spread to other Enemies that stay within 1.5 metres for 0.5 seconds", False)],
+    "Molten Offering": [("Gain added Fire Attack damage equal to 30% of thrown weapon's Fire damage", False)],
+    "Myriad Flurry": [("Create 3 Tempests with 40% less Durability", False), ("Tempests no longer copy Projectiles", False)],
+    "Avalanche": [("Tempests destroyed by Projectiles Trigger Icy Slam under enemies within their radius", False)],
+    "One with Winter": [("Freeze you inflict can be Consumed +1 times before being removed", False)],
+    "Mountain's Favour": [("Gain added Cold Attack damage equal to 30% of thrown weapon's Cold damage", False)],
+    "Deadly Current": [("Brinerot Arcs Chain an additional time", False), ("Create an additional Conduit", False)],
+    "Lightning Strikes": [("Strike Skills you use within the Conduit's radius also cause it to Trigger Brinerot Arc",
+                           False)],
+    "The Storm Lord": [("Lightning Damage from Hits does not contribute to Shock Chance", False),
+                       ("Lightning damage from Hits Contributes to Electrocution Buildup", False),
+                       ("Targets you Electrocute are Shocked", False)],
+    "Tsoatha's Blessing": [("Gain added Lightning Attack damage equal to 30% of thrown weapon's Lightning damage", False)],
+}
+MANIFOLD_LINES = [("Gain an additional Weapon Set", False), ("Select 1 free Weapon Mastery for each Weapon Set", False),
+                  ("Weapons have 20% reduced Attribute Requirements", False),
+                  ("6 Passive Skill Points become Weapon Set Skill Points", False)]
+MASTERY_LINES = {
+    "Pinpoint": [("20% more Ignite duration", True), ("20% increased Cooldown Recovery Rate", True),
+                 ("20% less Movement Speed Penalty from using Skills while moving", False)],
+    "Ruin": [("Strikes deal Splash Damage", False), ("Generate 1 Glory when you kill an enemy", False),
+             ("Warcries Empower an additional Attack", True)],
+    "Conviction": [("20% of Blood Loss on enemies Leeched as Life on Killing Blow", False),
+                   ("Physical Damage with Hits is Lucky", True),
+                   ("Final Strikes can be performed twice in succession", False)],
+    "Malice": [("Hits with Empowered Attacks Impale", False),
+               ("Ambushing Hits inflict Corrupted Blood equal to 30% of Damage", False),
+               ("+5 to Maximum Darkness", True)],
+    "Consideration": [("+15% to Block chance", True), ("10% increased Spirit", True),
+                      ("Fissures Branch an additional time", False)],
+    "Bombardment": [("Repeatable Attacks have 20% chance to Repeat an additional time", False),
+                    ("Projectiles have 50% additional chance to Chain", False),
+                    ("Targets can be affected by +1 of your Poisons at the same time", True)],
+    "Determination": [("Intimidate enemies in your Presence on kill", False),
+                      ("Parried Debuff lasts for an additional +1 second", False),
+                      ("Your Strikes are Vampirically Boosted once every 6 seconds", False)],
+}
+FORMATIVE_LINES = {
+    "Blades of the Blackguard": [("Grants Skill: Blades of the Blackguard", False)],
+    "Blood of the Arena": [("Grants Skill: Blood of the Arena", False)],
+    "Sand of the Dunes": [("Grants Skill: Sand of the Dunes", False)],
+}
+
+# The granted skills' cards (R102-52)
+BLACKGUARD_PCT, BLACKGUARD_RADIUS, BLACKGUARD_MAX, BLACKGUARD_AREA_EACH = 66.0, 1.0, 5, 2.5
+BLACKGUARD_COOLDOWN, BLACKGUARD_USES = 0.5, 5  # (cooldown 0.5 s, 5 uses: at most 2 triggers a second sustained)
+DUNES_PCT, DUNES_EVERY, DUNES_SECONDS = 47.0, 0.15, 1.4
+REDBLADE_EVERY, SPHERE_SECONDS, LESSON_COOLDOWN = 0.6, 10.0, 6.0
+THROWN_SHARE = 0.30
+ADDS = re.compile(r"^Adds (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) (Fire|Cold|Lightning) Damage$", re.I)
+FAN_ELEMENT = {"Molten Offering": "Fire", "Mountain's Favour": "Cold", "Tsoatha's Blessing": "Lightning"}
+
+
+def default_allocation() -> dict:
+    """The allocation a fresh Master at Arms starts from (choose() improves it): 8 points."""
+    return {"formative": FORMATIVE[0], "tradition": "Karui", "defence": None,
+            "lessons": None, "fan": [], "manifold": True, "mastery": "Conviction"}
+
+
+def points(alloc: dict) -> int:
+    used = COST["formative"] if alloc.get("formative") else 0
+    used += COST["tradition"] if alloc.get("tradition") else 0
+    used += COST["defence"] if alloc.get("defence") else 0
+    if alloc.get("lessons"):
+        used += COST["lessons"] + COST["fan"] * len(alloc.get("fan") or [])
+    used += COST["manifold"] if alloc.get("manifold") else 0
+    return used
+
+
+def lines_of(alloc: dict) -> list[tuple[str, str, bool]]:
+    """(node, line, parsed by PoB) for every allocated line."""
+    out = [(alloc["formative"], t, p) for t, p in FORMATIVE_LINES.get(alloc.get("formative") or "", [])]
+    if alloc.get("tradition"):
+        out += [(f"{alloc['tradition']} Artefacts", t, p) for t, p in TRADITION_LINES[alloc["tradition"]]]
+    if alloc.get("defence"):
+        out += [("Defensive Styles", t, p) for t, p in DEFENCE_LINES[alloc["defence"]]]
+    if alloc.get("lessons"):
+        out += [("Lessons in War", f"Grants Skill: {alloc['lessons']}", False)]
+        out += [(fan, t, p) for fan in alloc.get("fan") or [] for t, p in FAN_LINES[fan]]
+    if alloc.get("manifold"):
+        out += [("Manifold Master", t, p) for t, p in MANIFOLD_LINES]
+        if alloc.get("mastery"):
+            out += [(f"Weapon Mastery: {alloc['mastery']}", t, p) for t, p in MASTERY_LINES[alloc["mastery"]]]
+    return out
+
+
+# The class in the game data --------------------------------------------------------------------------------------
+
+def add_class(data: Any) -> Any:
+    """Put the Duelist (on the Mercenary's start) and the Master at Arms into a GameData's tree classes (in place; once).
+    Its ascendancy has no tree nodes (startNode None): this module applies them."""
+    tree = data.tree
+    if any(c["name"] == CLASS for c in tree["classes"]):
+        return data
+    host = next(c for c in tree["classes"] if c["name"] == HOST_CLASS)
+    duelist = {"id": f"preview-{CLASS}", "name": CLASS, "startNode": host["startNode"], "preview": True,
+               "ascendancies": [{"id": f"preview-{ASCENDANCY}", "name": ASCENDANCY, "startNode": None, "preview": True}]}
+    data.__dict__["tree"] = {**tree, "classes": [*tree["classes"], duelist]}
+    for cached in ("classes", "ascendancies"):
+        data.__dict__.pop(cached, None)
+    return data
+
+
+# The build's identity (state.Build.call's wrapper) -------------------------------------------------------------
+
+def before_call(build: Any, method: str, kwargs: dict) -> dict:
+    """A Duelist goes to PoB as a Mercenary with no ascendancy; the build remembers it is a Master at Arms."""
+    if method in ("newBuild", "loadXml"):
+        build.virtual_ascendancy = None
+    elif method == "setClass":
+        if kwargs.get("className") == CLASS:
+            build.virtual_ascendancy = kwargs.get("ascendancy") or ASCENDANCY
+            if not getattr(build, "maa_alloc", None):
+                build.maa_alloc = default_allocation()
+            return {**kwargs, "className": HOST_CLASS, "ascendancy": None}
+        build.virtual_ascendancy = None
+    return kwargs
+
+
+def after_call(build: Any, method: str, result: Any) -> Any:
+    """Facts / summaries read back the Duelist and the Master at Arms; sourceLines gains the allocated lines PoB can't
+    parse (the tool's text models read them as a passive's)."""
+    if getattr(build, "virtual_ascendancy", None) is None or not isinstance(result, dict):
+        return result
+    if method == "sourceLines":
+        extra = [{"source": f"passive:{node}", "text": text} for node, text, parsed in lines_of(allocation(build))
+                 if not parsed]
+        return {**result, "lines": [*(result.get("lines") or []), *extra]}
+    if result.get("className") == HOST_CLASS:
+        result = {**result, "className": CLASS, "ascendClassName": build.virtual_ascendancy,
+                  "ascendancyAllocated": points(allocation(build))}
+    return result
+
+
+def is_master(build: Any) -> bool:
+    return getattr(build, "virtual_ascendancy", None) == ASCENDANCY
+
+
+def allocation(build: Any) -> dict:
+    alloc = getattr(build, "maa_alloc", None)
+    if not alloc:
+        alloc = build.maa_alloc = default_allocation()
+    return alloc
+
+
+# The model ------------------------------------------------------------------------------------------------------
+
+def _tags(build: Any, name: str) -> set[str]:
+    gem = (getattr(getattr(build, "ctx", None), "gems", None) or {}).get(name) or {}
+    tags = gem.get("tags") or []
+    return {t.lower() for t in (tags if isinstance(tags, list) else tags.keys())}
+
+
+def weapon_adds(build: Any, element: str) -> float:
+    """The average flat `element` damage Weapon 1's own lines add (the thrown weapon read as a copy of it in another
+    Weapon Set, LOW: which weapon is thrown is the build's choice)."""
+    item = (getattr(build, "equipped", None) or {}).get("Weapon 1")
+    total = 0.0
+    for text in (getattr(item, "raw", "") or "").splitlines():
+        m = ADDS.match(text.strip())
+        if m and m.group(3).lower() == element.lower():
+            total += (float(m.group(1)) + float(m.group(2))) / 2
+    return total
+
+
+def blackguard_dps(slams: float, hit: float, own_pct: float, slam_radius: float, boss_radius: float) -> tuple[float, float]:
+    """(added DPS, blades on the boss a slam): a Blade per 2.5 m^2 of the slam's area up to 5, each erupting 1 m (66%);
+    those within 1 m + the boss's radius of the boss, spread evenly over the slam's area, hit it (LOW)."""
+    if own_pct <= 0 or slams <= 0 or hit <= 0:
+        return 0.0, 0.0
+    area = math.pi * max(slam_radius, 0.5) ** 2
+    blades = min(BLACKGUARD_MAX, max(1.0, area / BLACKGUARD_AREA_EACH))
+    reach = math.pi * (BLACKGUARD_RADIUS + max(0.0, boss_radius)) ** 2
+    on_boss = blades * min(1.0, reach / area)
+    triggers = min(slams, 1 / BLACKGUARD_COOLDOWN)  # (0.5 s a Trigger, 5 stored: 2 a second sustained)
+    return triggers * on_boss * hit * BLACKGUARD_PCT / own_pct, on_boss
+
+
+def dunes_dps(heavy: float, hit: float, own_pct: float) -> float:
+    """A Sand Disk on each Heavy Stun, hitting every 0.15 s for 1.4 s (9 hits; the boss taken to stay in it, LOW)."""
+    if own_pct <= 0:
+        return 0.0
+    return max(0.0, heavy) * math.floor(DUNES_SECONDS / DUNES_EVERY) * max(0.0, hit) * DUNES_PCT / own_pct
+
+
+def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) of the build's Master at Arms allocation (none for any other build)."""
+    from builder.search import bosses, models
+
+    if main is None or not is_master(build):
+        return [], [], 0.0
+    alloc = allocation(build)
+    mods: list[dict] = []
+    notes: list[dict] = []
+    added = 0.0
+    for node, text, parsed in lines_of(alloc):
+        if parsed:
+            mods.append(models.line(text, 1.0, tag="MasterAtArms"))
+    hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
+    hit *= min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    own = models.number(stats.get("LedgerBaseMultiplier")) * 100
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    tags = _tags(build, main.name)
+    boss_radius = bosses.hit_radius(stats)[0]
+    taken = (f"{ASCENDANCY} (1.0 preview, GGG's screenshots; {alloc['formative']}"
+             + (f", {alloc['tradition']} Artefacts" if alloc.get("tradition") else "")
+             + (f", Defensive Styles: {alloc['defence']}" if alloc.get("defence") else "")
+             + (f", {alloc['lessons']} + {', '.join(alloc['fan']) or 'no node'}" if alloc.get("lessons") else "")
+             + (f", Manifold Master + Weapon Mastery: {alloc['mastery']}" if alloc.get("manifold") else "")
+             + f"; {points(alloc)} of {POINTS} points)")
+    notes.append({"label": f"{ASCENDANCY}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
+                  "basis": (f"{taken}. A Duelist is scored as a Mercenary (the same start, 1.0.0 line 827) with these "
+                            f"nodes applied by the tool: the lines PoB parses as passives, the others read by the "
+                            f"tool's models or below; RE-CHECK at the 11 Dec data{ASTERISK}")})
+    # Formative Years
+    if alloc["formative"] == "Blades of the Blackguard":
+        label = f"Blades of the Blackguard{ASTERISK}"
+        if "slam" in tags:
+            radius = models.number(stats.get("AreaOfEffectRadius")) / 10
+            dps, on_boss = blackguard_dps(uses, hit, own, radius, boss_radius)
+            added += dps
+            notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                          "basis": (f"each {main.name} use ({uses:.2f}/s; a Trigger every 0.5 s at most) erupts a Blade per "
+                                    f"2.5 m^2 of its {radius:.1f} m area (up to 5), {on_boss:.2f} of them within 1 m of the "
+                                    f"{boss_radius:g} m boss, each {BLACKGUARD_PCT:g}% against {main.name}'s {own:.0f}%. Not "
+                                    f"counted: their Chain Lightning when charged by Lightning beams{ASTERISK}"),
+                          "play": f"Slam the boss: Blades of the Blackguard erupt around it{ASTERISK}"})
+        else:
+            notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                          "basis": f"Triggered by Slams; {main.name} isn't a Slam: 0 (a side Slam's not counted){ASTERISK}"})
+    elif alloc["formative"] == "Sand of the Dunes":
+        heavy, heavy_how = models.heavy_stun_rate(stats)
+        dps = dunes_dps(heavy, hit, own)
+        added += dps
+        notes.append({"label": f"Sand of the Dunes{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                      "basis": (f"a Sand Disk on each Heavy Stun ({heavy:.3f}/s: {heavy_how}; none: 0), hitting every "
+                                f"0.15 s for 1.4 s (9 hits, the boss taken to stay in it), each {DUNES_PCT:g}% against "
+                                f"{main.name}'s {own:.0f}%{ASTERISK}"),
+                      "play": f"Heavy Stun the boss: each Heavy Stun drops a Sand Disk under it{ASTERISK}"})
+    else:
+        notes.append({"label": f"Blood of the Arena{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": ("20% of Physical Hit damage causes Blood Loss, leeched on a killing blow or when "
+                                "consumed: Life recovery, no damage counted (what Blood Loss does to a boss in 1.0 isn't "
+                                f"modelled here: UNVERIFIED){ASTERISK}")})
+    # Traditions of Combat: Karui's added Physical from the Life Cost
+    if alloc.get("tradition") == "Karui":
+        cost = models.number(stats.get("LifeCost"))
+        if cost > 0:
+            mods.append(models.line("Adds 1 to 1 Physical Damage to Attacks", 0.15 * cost, skill=main.name,
+                                    tag="MasterAtArms"))
+        notes.append({"label": f"Karui Artefacts' added Physical{ASTERISK}", "value": f"+{0.15 * cost:,.1f}",
+                      "confidence": "MEDIUM",
+                      "basis": f"15% of {main.name}'s Life Cost ({cost:,.0f}; none: 0){ASTERISK}"})
+    # Lessons in War
+    lesson = alloc.get("lessons")
+    if lesson:
+        share = (1 / uses) / SPHERE_SECONDS if uses > 0 else 0.0  # (a throw a 10 s sphere, at the main's attack time)
+        if share > 0:
+            mods.append({**models.raw_mod("DPS", "MORE", -100 * share, main.name),
+                         models.PLAYER_TIME_KEY: f"{lesson}'s throws"})
+        for fan in alloc.get("fan") or []:
+            element = FAN_ELEMENT.get(fan)
+            if element:
+                flat = THROWN_SHARE * weapon_adds(build, element)
+                if flat > 0:
+                    mods.append(models.line(f"Adds 1 to 1 {element} Damage to Attacks", flat, tag="MasterAtArms"))
+                notes.append({"label": f"{fan}{ASTERISK}", "value": f"+{flat:,.1f} {element}", "confidence": "LOW",
+                              "basis": (f"30% of the thrown weapon's {element} damage, the thrown weapon read as a copy "
+                                        f"of Weapon 1 in another Weapon Set (its own Adds lines; none: 0){ASTERISK}")})
+        if lesson == "Forge of the Molten One" and "Heat Mirage" in (alloc.get("fan") or []):
+            label = f"Heat Mirage's Forged Mirages{ASTERISK}"
+            if "strike" in tags:
+                echoes = min(uses, 1 / REDBLADE_EVERY)
+                dps = echoes * hit
+                added += dps
+                notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                              "basis": (f"Redblade-Forged every 0.6 s within 3 m of the Molten Sphere (thrown every 10 s, "
+                                        f"its duration), each consumed by a Strike whose Forged Mirage Echoes it: "
+                                        f"{echoes:.2f} echoes a second at the Strike's hit {hit:,.0f} (an Echo taken at "
+                                        f"full damage, LOW: unpublished; row at half: {dps / 2:,.0f}). The Flares' damage "
+                                        f"isn't published: 0{ASTERISK}"),
+                              "play": f"Throw Forge of the Molten One next to the boss every 10 s and Strike beside "
+                                      f"it{ASTERISK}"})
+            else:
+                notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                              "basis": f"Echoes a Strike; {main.name} isn't a Strike: 0{ASTERISK}"})
+        notes.append({"label": f"{lesson}{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": (f"its own hits (Flare / Ice Burst / Brinerot Arc) publish no damage: 0 until the 11 Dec "
+                                f"data; its throw every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
+    if alloc.get("manifold") and alloc.get("mastery"):
+        notes.append({"label": f"Weapon Mastery: {alloc['mastery']}{ASTERISK}", "value": "applied", "confidence": "LOW",
+                      "basis": (f"one free mastery a Weapon Set; the one on {main.name}'s set is applied (which weapon "
+                                f"each mastery needs isn't legible: any allowed, LOW). Not modelled: Vampiric Boost, "
+                                f"Splash, Empowered Impale, the repeat chance (UNDERCOUNTs where they apply); the extra "
+                                f"Weapon Set's 6 points: neutral for a one-set build{ASTERISK}")})
+    return mods, notes, added
+
+
+# The choice round (Tree.ascendancy_round) ------------------------------------------------------------------------
+
+def options(alloc: dict) -> list[dict]:
+    """Every allocation one choice away from `alloc` within the 8 points."""
+    out = []
+    for f in FORMATIVE:
+        out.append({**alloc, "formative": f})
+    for t in (None, *TRADITIONS):
+        out.append({**alloc, "tradition": t})
+    for d in (None, *DEFENCES):
+        out.append({**alloc, "defence": d})
+    for lesson in (None, *LESSONS):
+        out.append({**alloc, "lessons": lesson, "fan": []})
+    if alloc.get("lessons"):
+        for fan in LESSONS[alloc["lessons"]]:
+            have = list(alloc.get("fan") or [])
+            out.append({**alloc, "fan": [x for x in have if x != fan] if fan in have else have + [fan]})
+    out.append({**alloc, "manifold": not alloc.get("manifold")})
+    if alloc.get("manifold"):
+        for m in MASTERIES:
+            out.append({**alloc, "mastery": m})
+    return [o for o in out if points(o) <= POINTS and o != alloc]
+
+
+def choose(tree: Any, passes: int = 3) -> bool:
+    """Each choice scored on the build through resolve (its own skills and models), the best kept: steepest ascent
+    from the current allocation (every option one change away, within the 8 points; the best taken; again, up to
+    `passes` times). Once per main skill (a later round keeps it). Ties keep the current one. True when it changed."""
+    build = tree.build
+    if not is_master(build):
+        return False
+    main = (build.call("summary") or {}).get("mainSkill")
+    if getattr(build, "maa_chosen_for", None) == main:
+        return False
+    from builder.search.tree import EPSILON
+
+    start = deepcopy(allocation(build))
+
+    def score(alloc: dict) -> float:
+        build.maa_alloc = deepcopy(alloc)
+        if tree.resolve is not None:
+            tree.resolve()
+        build.refresh()
+        return build.score
+
+    best, best_score = start, score(start)
+    for _ in range(passes):
+        scored = [(score(option), option) for option in options(best)]
+        top = max(scored, key=lambda pair: pair[0], default=None)
+        if top is None or top[0] <= best_score + EPSILON:
+            break
+        best_score, best = top
+    score(best)
+    build.maa_chosen_for = main
+    return best != start

@@ -749,6 +749,9 @@ class Tree:
     def ascendancy_round(self, deadline: float | None = None) -> bool:
         """_ascendancy_round, then (R10 TREE1, 1.0.0 lines 787-790) The Unravelling's option picked by the build."""
         changed = self._ascendancy_round(deadline)
+        from builder.preview import master_at_arms  # (R10 NEWD1: the 1.0 Master at Arms' choice points)
+
+        changed = master_at_arms.choose(self) or changed
         return self.unravelling_choice() or changed
 
     def unravelling_choice(self) -> bool:

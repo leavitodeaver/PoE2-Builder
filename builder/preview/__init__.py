@@ -227,6 +227,13 @@ def _crit_passives(code: str | None) -> int:
     return len(allocated & _crit_node_ids())
 
 
+def add_class(data: Any) -> Any:
+    """(R10 NEWD1) the 1.0 Duelist and its Master at Arms into a GameData's classes (master_at_arms.add_class)."""
+    from builder.preview import master_at_arms
+
+    return master_at_arms.add_class(data)
+
+
 def add_gems(data: Any) -> Any:
     """Put the preview gems into a GameData's gem list (in place; names PoB already has stay PoB's). Returns it."""
     names_there = {gem["name"] for gem in data.gems}
@@ -251,7 +258,7 @@ def data_for(request: Any, data: Any) -> Any:
         return data
     key = str(data.dir)
     if key not in _with_gems:
-        _with_gems[key] = add_uniques(add_gems(GameData(data.dir)))
+        _with_gems[key] = add_class(add_uniques(add_gems(GameData(data.dir))))
     return _with_gems[key]
 
 

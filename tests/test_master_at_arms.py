@@ -1,0 +1,149 @@
+"""The Master at Arms (the Duelist's 1.0 ascendancy) as 1.0 preview content (R10 NEWD1; the manager, 9 Dec 23:03;
+RESEARCH102 R102-52: GGG's official screenshots, research/master-at-arms-nodes-1-0.md). A Duelist is a Mercenary in PoB
+(the same start, 1.0.0 line 827) with the ascendancy's nodes applied by builder/preview/master_at_arms.py."""
+
+from __future__ import annotations
+
+import faulthandler
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from builder.data import GameData
+from builder.preview import master_at_arms as maa
+from builder.request.schema import BuildRequest
+
+
+def test_the_duelist_joins_the_classes_on_the_mercenarys_start():
+    data = maa.add_class(GameData())
+    assert data.classes["Duelist"] == ["Master at Arms"] and "Master at Arms" in data.ascendancies
+    start = {c["name"]: c["startNode"] for c in data.tree["classes"]}
+    assert start["Duelist"] == start["Mercenary"]
+    assert maa.add_class(data).classes["Duelist"] == ["Master at Arms"]  # (once)
+    assert "Duelist" not in GameData().classes  # (a fresh GameData: the 0.5 classes only)
+
+
+def test_a_duelist_goes_to_pob_as_a_mercenary_and_reads_back_as_a_master_at_arms():
+    build = SimpleNamespace()
+    sent = maa.before_call(build, "setClass", {"className": "Duelist", "ascendancy": "Master at Arms"})
+    assert sent == {"className": "Mercenary", "ascendancy": None} and maa.is_master(build)
+    facts = maa.after_call(build, "facts", {"className": "Mercenary", "ascendClassName": "None", "level": 90})
+    assert facts["className"] == "Duelist" and facts["ascendClassName"] == "Master at Arms"
+    assert facts["ascendancyAllocated"] == maa.points(maa.default_allocation()) <= maa.POINTS
+    lines = maa.after_call(build, "sourceLines", {"lines": []})["lines"]
+    assert any(e["text"].startswith("Attacks gain added Physical damage equal to 15%") for e in lines)  # (unparsed)
+    assert not any(e["text"] == "+200 to maximum Life" for e in lines)  # (PoB parses it: an assumption line)
+    maa.before_call(build, "setClass", {"className": "Warrior"})
+    assert not maa.is_master(build) and maa.after_call(build, "facts", {"className": "Warrior"})["className"] == "Warrior"
+
+
+def test_every_choice_stays_within_the_eight_points():
+    alloc = maa.default_allocation()
+    for option in maa.options(alloc):
+        assert maa.points(option) <= maa.POINTS
+    full = {"formative": "Sand of the Dunes", "tradition": "Vaal", "defence": "Deflect", "lessons": None, "fan": [],
+            "manifold": True, "mastery": "Malice"}
+    assert maa.points(full) == 7 and not any(o.get("lessons") and o["fan"] for o in maa.options(full))
+    lessons = {**full, "defence": None, "lessons": "Forge of the Molten One", "fan": ["Heat Mirage"]}
+    assert maa.points(lessons) == 8
+
+
+def test_the_granted_skills_from_the_builds_own_rates():
+    # Blades of the Blackguard: a 2 m slam (12.6 m^2) erupts 5 Blades; within 1 m of a 0.4 m boss: 5 x 6.16 / 12.6
+    dps, on_boss = maa.blackguard_dps(1.0, 1000.0, 200.0, 2.0, 0.4)
+    assert on_boss == pytest.approx(5 * math.pi * 1.4 ** 2 / (math.pi * 4))
+    assert dps == pytest.approx(on_boss * 1000 * 66 / 200)
+    assert maa.blackguard_dps(5.0, 1000.0, 200.0, 2.0, 0.4)[0] == pytest.approx(2 * on_boss * 1000 * 66 / 200)  # (2/s)
+    assert maa.blackguard_dps(0.0, 1000.0, 200.0, 2.0, 0.4)[0] == 0
+    # Sand of the Dunes: a disk a Heavy Stun, 9 hits of 47%
+    assert maa.dunes_dps(0.2, 1000.0, 100.0) == pytest.approx(0.2 * 9 * 470)
+    assert maa.dunes_dps(0.0, 1000.0, 100.0) == 0  # (no Heavy Stun: 0)
+
+
+def test_the_model_applies_the_allocation(monkeypatch):
+    from builder.search import bosses
+
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.4, ""))
+    gems = {"Boneshatter": {"tags": ["attack", "slam", "melee"]}, "Slicing Winds": {"tags": ["attack", "strike"]}}
+    weapon = SimpleNamespace(raw="Rarity: Magic\nX\nAdds 10 to 30 Fire Damage\n")
+    build = SimpleNamespace(ctx=SimpleNamespace(gems=gems), equipped={"Weapon 1": weapon})
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 1.0,
+             "AreaOfEffectRadius": 20.0, "LifeCost": 40.0}
+    assert maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats) == ([], [], 0.0)  # (not a Master at Arms)
+    maa.before_call(build, "setClass", {"className": "Duelist"})
+    mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Boneshatter"), stats)
+    assert added == pytest.approx(maa.blackguard_dps(1.0, 1000.0, 200.0, 2.0, 0.4)[0])
+    assert any(m.get("line") == "+200 to maximum Life" for m in mods)  # (Karui, PoB parses it)
+    assert any(m.get("line") == "Adds 1 to 1 Physical Damage to Attacks" and m["scale"] == pytest.approx(6) for m in mods)
+    assert any(m.get("line") == "Physical Damage with Hits is Lucky" for m in mods)  # (Conviction)
+    build.maa_alloc = {**maa.default_allocation(), "manifold": False, "tradition": None,
+                       "lessons": "Forge of the Molten One", "fan": ["Heat Mirage", "Molten Offering"]}
+    mods, notes, added = maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)
+    assert added == pytest.approx(1.0 * 1000)  # (an echo a Strike, at most one every 0.6 s; Blackguard: not a Slam)
+    assert any(m.get("line") == "Adds 1 to 1 Fire Damage to Attacks" and m["scale"] == pytest.approx(6) for m in mods)
+    assert any(m.get("value") == pytest.approx(-10) for m in mods)  # (a throw a 10 s sphere at 1 use/s: 10%)
+
+
+def test_the_master_at_arms_is_offered_under_the_1_0_rules(monkeypatch):
+    from builder.search.context import Context, make_payload
+    from builder.search.skeletons import usable_ascendancies
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter", class_name="Duelist")))
+    assert ctx.class_of["Master at Arms"] == "Duelist" and usable_ascendancies(ctx) == ["Master at Arms"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "Duelist" not in Context(make_payload(BuildRequest(main_skill="Boneshatter"))).data.classes
+
+
+@pytest.fixture(scope="module")
+def engine():
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def test_a_master_at_arms_search_scores_its_nodes_on_real_pob(engine, monkeypatch):
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter", class_name="Duelist")))
+    skeleton = enumerate_skeletons(ctx, ["Boneshatter"])[0][0]
+    assert skeleton.class_name == "Duelist" and skeleton.ascendancy == "Master at Arms"
+    search = Search(engine, None, make_payload(ctx.request), skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    facts = search.build.call("facts", fields=[])
+    assert facts["className"] == "Duelist" and facts["ascendClassName"] == "Master at Arms"
+    assert engine.call("facts", fields=[])["className"] == "Mercenary"  # (PoB's own)
+    search.build.maa_alloc = {**maa.default_allocation(), "tradition": None}
+    search.resolve()
+    bare = search.build.call("stats", fields=["Life"])["Life"]
+    search.build.maa_alloc = maa.default_allocation()  # (Karui: +200 maximum Life, an assumption line PoB parses)
+    search.resolve()
+    assert search.build.call("stats", fields=["Life"])["Life"] > bare
+    assert any(n.get("label", "").startswith("Master at Arms") for n in search.assumptions.active)
+    search.tree.ascendancy_round()  # (the choice round: every option scored, the best kept, within 8 points)
+    assert maa.points(search.build.maa_alloc) <= maa.POINTS and search.build.maa_chosen_for
+
+
+def test_sand_of_the_dunes_disks_are_sand_disks_for_the_supports(monkeypatch):
+    from builder.preview import buried
+    from builder.search import models
+
+    monkeypatch.setattr(buried, "_uses", lambda build, main, stats, name: (0.0, "", {}))
+    monkeypatch.setattr(models, "heavy_stun_rate", lambda stats: (0.3, "test"))
+    build = SimpleNamespace()
+    assert buried.disk_supply(build, SimpleNamespace(name="Boneshatter"), {}).rate == 0
+    maa.before_call(build, "setClass", {"className": "Duelist"})
+    build.maa_alloc = {**maa.default_allocation(), "formative": maa.DUNES}
+    assert buried.disk_supply(build, SimpleNamespace(name="Boneshatter"), {}).rate == pytest.approx(0.3)

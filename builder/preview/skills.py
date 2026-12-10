@@ -24,7 +24,8 @@ from typing import Any
 
 from builder.preview import ASTERISK
 
-FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier"]
+FIELDS = ["AverageHit", "MainHand.AverageHit", "Speed", "HitChance", "LedgerBaseMultiplier", "LifeCost",
+          "AreaOfEffectRadius"]  # (R10 NEWD1: the Master at Arms' Karui line and Blackguard Blades)
 ENGULF_PCT, BLADE_OF_NIGHT_PCT = 94.0, 144.0
 DASH_PCT, SHADOW_ASSAULT_PCT = 177.0, 78.0
 ERUPTION_PCT, EARTHREND_PCT = 66.0, 66.0
@@ -219,6 +220,12 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     _seething_mods, seething_notes, _seething_added = seething_model(build, main, stats)
     notes += seething_notes
+    from builder.preview.master_at_arms import maa_model  # (R10 NEWD1: the Master at Arms, 1.0 preview)
+
+    maa_mods, maa_notes, maa_added = maa_model(build, main, stats)
+    mods += maa_mods
+    added += maa_added
+    notes += maa_notes
     from builder.preview.weapon_rule import weapon_rule_model  # (R10 NEWD1: Cyclone's Dual Swords or Two Hand Sword)
 
     rule_mods, rule_notes = weapon_rule_model(build, main)

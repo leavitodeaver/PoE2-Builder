@@ -372,7 +372,15 @@ class Build:
             from builder.search import stonefist
 
             kwargs = stonefist.item_kwargs(method, kwargs, self.ctx.data.mods)
-        result = self.engine.call(method, **kwargs)
+        if method in ("setClass", "newBuild", "loadXml") or getattr(self, "virtual_ascendancy", None) is not None:
+            # (R10 NEWD1) the 1.0 Duelist / Master at Arms: PoB 0.5 has neither; builder/preview/master_at_arms.py
+            # sends a Mercenary (the same start) and reads the Duelist back, its nodes applied by the tool
+            from builder.preview import master_at_arms
+
+            kwargs = master_at_arms.before_call(self, method, kwargs)
+            result = master_at_arms.after_call(self, method, self.engine.call(method, **kwargs))
+        else:
+            result = self.engine.call(method, **kwargs)
         if method == "allocate" and self._stonefist_toggled(kwargs):
             gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
             if gloves is not None and gloves.raw:
