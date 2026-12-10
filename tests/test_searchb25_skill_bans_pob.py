@@ -1,6 +1,7 @@
 """(SEARCHB25) the real-PoB check for skill_bans.py: the bridge's applied lines (sourceLines, what Gems.worn_bans reads)
-carry a worn item's ban (Tyranny's Grip's line; a plain Ceremonial Halberd's implicit), and PoB itself disables the banned
-skill (its DisableSkill flag: the group's DPS reads 0). Real PoB: run through the queue or the probe server."""
+carry a worn item's ban (Tyranny's Grip's line; a plain Ceremonial Halberd's implicit), and The Empty Roar's ban covers a
+real warcry gem's types. (That PoB itself disables the skill is its ModParser / CalcActiveSkill code, not re-tested here.)
+Real PoB: run through the queue or the probe server (passed: probe server, 10 Dec 08:50, POE2T17065)."""
 
 from __future__ import annotations
 
