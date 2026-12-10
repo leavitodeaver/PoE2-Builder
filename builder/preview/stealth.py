@@ -202,7 +202,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview.infiltrator import shade_limit_bonus  # (NEWS1: Dissimulation / Deceptive Coin, provisional)
 
     limit = SHADE_LIMIT + shade_limit_bonus(build)
-    makers = used + entered  # (Shroud, Bloodstalker and Into The Shadows each leave a Shade)
+    from builder.preview.infiltrator import scapegoat_shades  # (NEWS1: Perfect Crime's Scapegoat, R103-2)
+
+    goat, goat_how = scapegoat_shades(build, read)
+    makers = used + entered + goat  # (Shroud, Bloodstalker, Into The Shadows and Scapegoat each leave a Shade)
     shades = shades_alive(1 / makers + 1 / speed, limit=limit) if makers > 0 and melee else 0
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
@@ -232,6 +235,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f"; Grim Bargain +{grim_gain:.1f} a cycle from {crits:.2f} crits a second of {name}, each Darkness "
                 f"counted as {consume:.1f}" if grim else "")
              + f"; at most {DARKNESS_MAX}), {shades} Shade(s) repeating it at 50% less"
+             + (f" ({goat_how})" if goat > 0 else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
                 if knife and ratio != 1.0 else "")
              + f", x{each:.2f} in all. Shades are taken to be in range (LOW: no range is published)"

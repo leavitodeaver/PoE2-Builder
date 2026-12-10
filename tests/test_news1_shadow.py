@@ -740,3 +740,27 @@ def test_assassins_mark_gives_critical_weakness_at_the_builds_own_immobilise_rat
     mods, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"]), SimpleNamespace(name="T"), {})
     assert mods == [] and "doesn't use Assassin's Mark" in notes[0]["basis"]
 
+
+def test_scapegoats_shades_join_the_ambushs_repeaters(monkeypatch):
+    # the named undercount (R103-2: Scapegoat, 3 s cooldown, a Shade each time you're Hit)
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity, infiltrator, stealth
+
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (1.0, 1.0, "every 1 s"))
+    goat = _infiltrator_build(["Perfect Crime"], [], {})
+    rate, how = infiltrator.scapegoat_shades(goat, {})
+    assert rate == pytest.approx(1 / 3) and "Scapegoat" in how  # (the 3 s cooldown binds)
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.1, 0.1, "every 10 s"))
+    assert infiltrator.scapegoat_shades(goat, {})[0] == pytest.approx(0.1)
+    assert infiltrator.scapegoat_shades(_infiltrator_build([], [], {}), {})[0] == 0
+    # in the Ambush: more Shade makers, more Shades alive at each Ambush
+    gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
+    blood = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}]
+    stats = {"Speed": 1.0}
+    build = _assassin_build(["First Blood"], blood, stats=stats, gems=gems)
+    plain = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)
+    monkeypatch.setattr(infiltrator, "scapegoat_shades", lambda build, stats: (1 / 3, "Scapegoat's Shades 0.333/s"))
+    more = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)
+    assert more[0][0]["scale"] > plain[0][0]["scale"] and "Scapegoat" in more[1][0]["basis"]
+

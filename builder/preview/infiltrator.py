@@ -47,10 +47,12 @@ NEUROTOXIN_SECONDS, NEUROTOXIN_IMMUNE = 5.0, 12.0
 GRAND_HEIST = "The Grand Heist"
 MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK = ("Maligaro's Perfection", "Izaro's Prototype",
                                                               "Cadigan's Masterwork")
+PERFECT_CRIME = "Perfect Crime"
+SCAPEGOAT_COOLDOWN = 3.0  # (the Scapegoat card, level 18: "being Hit Triggers the creation of a Shade near you")
 IZARO_PULSE = 2.0  # (Izaro's Prototype: "Pulses every 2 seconds"; Cooldown Recovery applies to it)
 IZARO_TOTEM_SECONDS = 10.0  # ("Totem duration is 10 seconds": one cast per duration to keep it up)
 IZARO_CAST_FALLBACK = 0.5  # (s; the card shows no cast time: LOW, a flat fallback only when PoB gives none; RE-CHECK)
-NOT_SCORED = ("Cadigan's Forge", "Perfect Crime", "Stolen Sight")
+NOT_SCORED = ("Cadigan's Forge", "Stolen Sight")
 
 
 def nodes() -> list[dict]:
@@ -79,6 +81,26 @@ def heist_option(build: Any) -> str | None:
     except Exception:  # (a stand-in build without the reads)
         pass
     return next((o for o in (MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK) if o in names), None)
+
+
+def scapegoat_shades(build: Any, stats: dict) -> tuple[float, str]:
+    """(Shades a second Perfect Crime's Scapegoat makes, how): one each landing boss Hit (duplicity.boss_hit_rate: the
+    boss preset's cadence), at most every 3 s over the build's global Cooldown Recovery. A Persistent buff: always on
+    with the node (no press). Its Shades take 20% of your Hit damage: whether they outlive their 6 s is UNVERIFIED (1433
+    Life at level 18; read as living it, LOW)."""
+    from builder.preview import duplicity
+
+    if PERFECT_CRIME not in allocated(build):
+        return 0.0, ""
+    hits, _, how = duplicity.boss_hit_rate(stats)
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    except Exception:
+        groups = []
+    recovery = recovery_ratio(build, groups)[0] if groups else 1.0
+    rate = min(hits, recovery / SCAPEGOAT_COOLDOWN)
+    return rate, (f"Scapegoat's Shades {rate:.3f}/s (each landing boss Hit, at most every "
+                  f"{SCAPEGOAT_COOLDOWN / recovery:.2f} s: {how})")
 
 
 def shade_limit_bonus(build: Any) -> int:
