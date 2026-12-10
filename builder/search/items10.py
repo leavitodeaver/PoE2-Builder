@@ -803,6 +803,10 @@ UNIQUE_TEXT_10 = {
     # Irongrasp 432 and Killjoy 443 are COV75's (dropped here; their BASE_MOVES_10 rows stay); Lifesprig's 283
     # came back below (A67-32; Killjoy's 442 went to COV75's entry, the manager 23:24). Pragmatism 295 and Treefingers 527 are mine
     # (the manager 22:05: COV75's overlay carries neither))
+    # (POBA3F sweep) 1515: "The Against the Darkness Unique Jewel Modifier now grants Notable Passive Skills in Radius also
+    # grant +6-8 to Spirit (previously +8-12)" (its Spirit variant; the other variants unchanged)
+    "Against the Darkness": ("1515", [("Notable Passive Skills in Radius also grant +(8-12) to Spirit",
+                                       "Notable Passive Skills in Radius also grant +(6-8) to Spirit")], []),
     "Pragmatism": ("295", [("(200-300)% increased Armour and Evasion", "(200-260)% increased Armour and Evasion")], []),
     "Treefingers": ("527", [], ["Ignore Strength requirements of main hand Weapon"]),
     # (AUDIT67 A67-32; the manager 23:24: ONE entry per unique, so Killjoy's 442 is in COV75's Killjoy entry, not here)

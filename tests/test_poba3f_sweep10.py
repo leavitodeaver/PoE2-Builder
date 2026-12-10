@@ -140,3 +140,15 @@ def test_rune_text_10_cases(monkeypatch, name, slot, lines, bonded):
     monkeypatch.setenv("POE2_RULES", "0.5")
     old = next(r for r in GameData().runes if r["name"] == name)["slots"][slot]
     assert [old[k] for k in sorted((k for k in old if k.isdigit()), key=int)] != lines or bonded is not None
+
+
+def test_against_the_darkness_spirit_6_to_8(monkeypatch):
+    """1515: Against the Darkness's Spirit variant: +(6-8) Spirit per notable in radius (0.5: +(8-12))."""
+    from builder.data import GameData
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    raw = next(u for u in GameData().uniques if u["name"] == "Against the Darkness")["raw"]
+    assert "{variant:23,28}Notable Passive Skills in Radius also grant +(6-8) to Spirit" in raw.split(chr(10))
+    assert "+(8-12) to Spirit" not in raw
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "+(8-12) to Spirit" in next(u for u in GameData().uniques if u["name"] == "Against the Darkness")["raw"]
