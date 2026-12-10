@@ -149,7 +149,40 @@ async function workersBadge() {
 
 $("workers").addEventListener("change", () => setTimeout(workersBadge, 300));
 
+// The game's art (Settings) ----------------------------------------------------------------------------
+
+async function artStatus() {
+  let art;
+  try {
+    art = await api("/api/art");
+  } catch (error) {
+    $("art-status").textContent = `unavailable (${error.message})`;
+    return;
+  }
+  const job = art.job || {};
+  const running = job.state === "running";
+  $("art-extract").hidden = running;
+  if (running) {
+    $("art-status").textContent = `extracting: ${job.message}${job.total ? ` (${job.done}/${job.total})` : ""}…`;
+    setTimeout(artStatus, 1500);
+  } else if (art.available) {
+    const count = ["gems", "uniques", "bases"].reduce((n, g) => n + Object.keys(art[g] || {}).length, 0);
+    $("art-status").textContent = `from game build ${art.build}, ${new Date(art.extracted_at * 1000).toLocaleDateString()}: `
+      + `art for ${count.toLocaleString()} gems and items, ${Object.keys(art.fonts || {}).length} font files`;
+    $("art-extract").textContent = "Extract again";
+    if (job.state === "done" && !Art.index()?.available) location.reload(); // first extraction: show it
+  } else {
+    $("art-status").textContent = job.state === "error" ? `not extracted: ${job.message}` : "not extracted yet";
+  }
+}
+
+$("art-extract").addEventListener("click", async () => {
+  await api("/api/art/extract", { method: "POST" }).catch((error) => { $("art-status").textContent = error.message; });
+  artStatus();
+});
+
 // Start -----------------------------------------------------------------------------------------------
 
 route();
 workersBadge();
+artStatus();

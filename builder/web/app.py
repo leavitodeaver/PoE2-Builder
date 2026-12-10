@@ -36,7 +36,7 @@ from builder.request.schema import BuildRequest
 from builder.search.context import make_payload
 from builder.web.runs import RESULTS_DIR, RunManager
 from builder.web.store import RequestStore
-from builder.web import treeart
+from builder.web import gameart, treeart
 from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
 
@@ -238,6 +238,32 @@ def allocated_passives(body: AllocatedBody) -> dict:
             "radiusJewels": [radius_view(j) for j in facts.get("radiusJewels") or []],
         }
     return _allocation_cache[code]
+
+
+# The game's own art and font, extracted from the user's own game into data/ (UI1; builder/web/gameart.py) ----------
+
+@app.get("/api/art")
+def art_index() -> dict:
+    """Which image each gem, skill, unique and base uses, the tooltip pieces and the fonts; {"available": false} until
+    the art is extracted (the page then shows placeholders)."""
+    index = gameart.load_index()
+    return {"available": True, **index, "job": gameart.status} if index else {"available": False, "job": gameart.status}
+
+
+@app.post("/api/art/extract")
+def art_extract() -> dict:
+    return gameart.start()
+
+
+@app.get("/api/art/{group}/{name}")
+def art_file(group: str, name: str) -> FileResponse:
+    folder = gameart.current()
+    if folder is None or group not in ("img", "fonts") or "/" in name or "\\" in name or name.startswith("."):
+        raise HTTPException(404, "no such file")
+    path = folder / group / name
+    if not path.is_file():
+        raise HTTPException(404, "no such file")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=604800"})
 
 
 # The game's own words for hover cards (UI1) ------------------------------------------------------

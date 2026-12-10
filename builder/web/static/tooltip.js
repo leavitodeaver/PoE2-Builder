@@ -91,7 +91,10 @@ const Tips = (() => {
       gem: entry.support ? "Support gem" : "Skill gem", keyword: "Keyword",
       passive: [entry.type, entry.ascendancy].filter(Boolean).join(" · "), unique: entry.base, base: entry.type,
     }[kind];
-    card.append(line("tip-head", line("tip-name", entry.name), subtitle ? line("tip-sub", subtitle) : null));
+    // (slice 5) the thing's own art from the game, when extracted
+    const artKind = { gem: "gem", unique: "unique", base: "base" }[kind];
+    const art = artKind && globalThis.Art?.fileOf(artKind, entry.name) ? Art.icon(artKind, entry.name, kind === "gem" ? 48 : 72, "tip-art") : null;
+    card.append(line("tip-head", art, line("tip-name", entry.name), subtitle ? line("tip-sub", subtitle) : null));
     const body = line("tip-body");
     if (kind === "gem") {
       if (entry.tags?.length) {
@@ -208,7 +211,8 @@ const Tips = (() => {
     span.className = `thing thing-${kind}${cls ? ` ${cls}` : ""}`;
     span.dataset.tip = `${kind}:${name}`;
     span.tabIndex = 0;
-    span.textContent = text;
+    if (globalThis.Art && ["gem", "unique", "base"].includes(kind)) span.append(Art.icon(kind, name, 18, "inline"));
+    span.append(text);
     return span;
   }
 

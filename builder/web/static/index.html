@@ -281,7 +281,13 @@
           <h2>Game data</h2>
           <dl class="settings-list">
             <dt>Path of Building</dt><dd id="data-version"></dd>
+            <dt>The game's art</dt>
+            <dd><span id="art-status">checking…</span>
+              <button type="button" class="link" id="art-extract">Extract it from my game</button></dd>
           </dl>
+          <p class="hint">Icons, item art and the game's font come from your own Path of Exile 2 install: they are
+            copied into the tool's data folder on this PC (a minute or so, once per game update) and never shared.
+            Without them the page shows lettered placeholders.</p>
         </section>
       </div>
     </section>
@@ -290,6 +296,7 @@
 </div>
 
 <div id="datalists"></div>
+<script src="/static/art.js"></script>
 <script src="/static/tooltip.js"></script>
 <script src="/static/tree.js"></script>
 <script src="/static/app.js"></script>
