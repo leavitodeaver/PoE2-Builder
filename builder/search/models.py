@@ -31106,9 +31106,19 @@ LINGER_STAY = {"Thunderstorm": ("AreaOfEffectRadius", 1), "Firestorm": ("AreaOfE
 # level mods to them not read, LOW); the Impact is instant (not cut); its Ignited Ground (2 -> 4 m) is an ailment
 # source, conditions' reader. Volcano as a SIDE skill: since MECHBB6 its own model, volcano_side_model (R102-50: random
 # sprays over the boss's path; the 3 m reach still UNVERIFIED).
+SOLARIS_PULSE_SECONDS = 4.0  # (ONE constant: 20 pulses x 0.2 s; GLORY_INSTANCE and lingering_main_model read it)
 LINGER_STAY_PARTS = {"Storm Lance": (("Lodged Spear", "AreaOfEffectRadius", None, 3),
                                      ("Frenzy-Charged", "AreaOfEffectRadiusSecondary", None, 0)),
-                     "Spear of Solaris": (("Pulse", "AreaOfEffectRadius", 4.0, 0),)}
+                     "Spear of Solaris": (("Pulse", "AreaOfEffectRadius", SOLARIS_PULSE_SECONDS, 0),)}
+# (MECHBB7; AUDIT70 A67-85, an OVERCOUNT on main: a MAIN Spear of Solaris scored on its Pulse part) PoB maps
+# solaris_spear_pulse_delay_ms to hitTimeOverride 0.2 s, so it counts 5 pulses a second ALL fight; none of the skill's
+# sets has a duration stat (checked: SpearOfSolarisPlayer, PoB act_dex.lua 7652-7930; CalcOffence 2008-2010 sets
+# Duration only when durationBase > 0), so lingering_main_model's min(1, uses x Duration) never fired, and the walk-out
+# cut was the side copy's only (side_linger_stay). Now a MAIN in LINGER_MAIN_STAY takes its part's fixed seconds where
+# PoB's Duration is empty (uptime min(1, PoB's Speed, its Glory-paid uses, x 4 s)) and the same stay as the side copy
+# (linger_parts_stay over its main group's sets, the boss's moves). Storm Lance is NOT here: its main has PoB's Duration
+# and its Lodged Spear's stay is its own detonation model's (GEM48, `lodged`, STORM_LANCE_REACH): one cut, not two.
+LINGER_MAIN_STAY = frozenset({"Spear of Solaris"})
 LINGER_STAY.update({name: parts[0][1:2] + parts[0][3:4] for name, parts in LINGER_STAY_PARTS.items()})
 
 
@@ -31148,7 +31158,16 @@ def hit_timer_up(name: str, time: float, speed: float, duration: float, uses: fl
     PoB scored it on its hit timer (`time` its HitTime, unlike 1 / `speed`); None where this reading doesn't apply."""
     if name not in HIT_TIMER_SKILLS or name in LINGER_OWN_MODELS or (main and name in LINGER_MAIN_OWN):
         return None
-    return timer_up(time, speed, duration, uses)
+    return timer_up(time, speed, linger_seconds(name, duration), uses)
+
+
+def linger_seconds(name: str, duration: float) -> float:
+    """(MECHBB7, A67-85: LINGER_MAIN_STAY's note) PoB's `duration`, else (none: Spear of Solaris has no duration stat) the
+    fixed seconds of `name`'s LINGER_MAIN_STAY part (its 20 x 0.2 s pulses), main and side alike; else 0."""
+    duration = number(duration)
+    if duration > 0 or name not in LINGER_MAIN_STAY:
+        return duration
+    return next((number(p[2]) for p in LINGER_STAY_PARTS[name] if p[2]), 0.0)
 
 
 # (TRAIN 166 merge: ONE cap for a hit-timer storm's share up, for its DPS here and for its hits on the boss's bars in
@@ -31162,24 +31181,47 @@ def timer_up(time: float, speed: float, duration: float, uses: float) -> float |
     return min(1.0, max(uses, 0.0) * duration)
 
 
-def lingering_main_model(main: Skill | None, stats: dict, shared: set[str] = frozenset()
-                         ) -> tuple[list[dict], list[dict]]:
+def lingering_main_model(main: Skill | None, stats: dict, shared: set[str] = frozenset(),
+                         sets: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(MECHB94, above) a MAIN hit-timer skill's storm up min(1, PoB's Speed x its Duration) of the fight: a DPS more line
-    (its own group where the name sits in another group too, `shared`) and a note; nothing when it is always up."""
+    (its own group where the name sits in another group too, `shared`) and a note; nothing when it is always up.
+    (MECHBB7, A67-85: LINGER_MAIN_STAY's note) a main in LINGER_MAIN_STAY with no PoB Duration takes its part's fixed
+    seconds, and the boss's stay over its main group's setRates `sets` (`stats` holding the boss, as side_linger_stay's)."""
     if main is None:
         return [], []
     speed, duration = number(stats.get("Speed")), number(stats.get("Duration"))
+    fixed_part = ""
+    if duration <= 0 and linger_seconds(main.name, duration) > 0:
+        duration = linger_seconds(main.name, duration)
+        fixed_part = next(p[0] for p in LINGER_STAY_PARTS[main.name] if p[2])
     up = hit_timer_up(main.name, stats.get("HitTime"), speed, duration, speed, main=True)
-    if up is None or up >= 1.0 - 1e-6:
+    if up is None:
         return [], []
-    mods = in_group([raw_mod("DPS", "MORE", 100 * (up - 1), main.name)], main.group, shared)
-    return mods, [{
+    stay, stay_fixed, stay_how = 1.0, 1.0, ""
+    if main.name in LINGER_MAIN_STAY and sets:
+        stay, stay_fixed, stay_how, _, _ = linger_parts_stay(stats, sets, LINGER_STAY_PARTS[main.name], speed)
+    factor = up * stay
+    if factor >= 1.0 - 1e-6:
+        return [], []
+    mods = in_group([raw_mod("DPS", "MORE", 100 * (factor - 1), main.name)], main.group, shared)
+    lasts = (f"each beam lasts {duration:.2f} s (its {fixed_part} part's pulses: PoB gives the skill no Duration, so "
+             "it scored the pulses all fight; A67-85)" if fixed_part else f"each lasts {duration:.2f} s")
+    notes = [{
         "label": f"{main.name}: its storm up only part of the fight*", "value": f"x{up:.3f}", "confidence": "MEDIUM",
         "basis": (f"PoB scores it on its hit timer (one every {number(stats.get('HitTime')):.2f} s) as if one were on the "
-                  f"boss all fight; it is cast {speed:.3f} times a second (PoB's Speed, its cooldown in it) and each lasts "
-                  f"{duration:.2f} s, so one is up {up:.0%} of the fight (overlap shares the per-target limit, R42-3; "
+                  f"boss all fight; it is cast {speed:.3f} times a second (PoB's Speed, its cooldown in it) and {lasts}, "
+                  f"so one is up {up:.0%} of the fight (overlap shares the per-target limit, R42-3; "
                   "AUDIT53 A53-4: an OVERCOUNT before)"),
         "play": f"Recast {main.name} as soon as it is ready."}]
+    if stay < 1.0 - 1e-9:
+        notes.append({
+            "label": f"{main.name}: the boss walking out of it (the main skill)*", "value": f"x{stay:.3f}",
+            "confidence": "LOW (the boss's moves)",
+            "basis": (f"{main.name} stays where it was cast, {stay_how} (the same reader as a side copy's, "
+                      f"linger_parts_stay; A67-85: before, the main took none): x{stay:.3f}. Rows: the boss standing "
+                      f"still x1 (PoB's); every move its mean length x{stay_fixed:.3f}"),
+            "play": f"Throw {main.name} under the boss; when it walks off, the beam's pulses miss until the next one."})
+    return mods, notes
 
 
 def kaom_conversion(main: Skill, embodied: float) -> tuple[list[dict], str]:
@@ -32369,7 +32411,8 @@ def glory_gains(events: float, uses: float) -> float:
 # models.chayula_cycle's, with ArchonDuration), Spear of Solaris (its 4 s is the pulses', not its 10 s duration), Ancestral
 # Cry (no base duration stat): a small overcount left there, labelled.
 GLORY_INSTANCE = {"Ancestral Cry": 8.0, "Apocalypse": 12.0, "Walking Calamity": 10.0, "Skyfall": 20.0,
-                  "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0, "Spear of Solaris": 4.0}
+                  "Starborn Onslaught": 8.0, "Hammer of the Gods": 2.5, "Archon of Chayula": 10.0,
+                  "Spear of Solaris": SOLARIS_PULSE_SECONDS}
 GLORY_OWN_DURATION = frozenset({"Walking Calamity", "Apocalypse", "Skyfall", "Starborn Onslaught", "Hammer of the Gods"})
 
 
@@ -33537,14 +33580,15 @@ def press_model(rates: list[dict], main_index: int | None, pressed: set[int],
         if linger is not None:
             ratio = linger
             how += (f"; PoB scores it on its {number(rate.get('time')):.2f} s hit timer, one always on the boss: each "
-                    f"lasts {number(rate.get('duration')):.2f} s, so one is up {linger:.0%} of the fight "
+                    f"lasts {linger_seconds(rate['name'], rate.get('duration')):.2f} s, so one is up {linger:.0%} of the fight "
                     "(min(1, uses x Duration); overlap shares the per-target limit, R42-3)")
         paid = ward_paid(rate)  # (MECHB101: WARD_PRESS_TIME's note: only the uses Runic Ward pays for take time)
         spent.append({"rate": rate, "ratio": ratio, "time": (real * action * time_k + walked) * paid,  # (RAMP3's real fight)
                       "weight": max(number(rate.get("totalDPS")), 0.0), "full": full_dps(rate),
                       # (TIME6; the TRAIN 166 builder's note) a hit-timer storm's uses x Duration UNCAPPED: the ledger
                       # reads its storm at the uses it grants, min(1, this x fit), not its capped ratio x fit
-                      "storm": max(real, 0.0) * number(rate.get("duration")) if linger is not None else None,
+                      "storm": (max(real, 0.0) * linger_seconds(rate["name"], rate.get("duration"))  # (MECHBB7, A67-85)
+                                if linger is not None else None),
                       "uses": max(real, 0.0) * paid})  # (TIME7: its asked uses a second Runic Ward pays for, TIME_USES)
         # (MECHB87; c4d2a585af's three Spark groups, x0.139 / x0.081 / x0.081, MULTIPLIED into one key: x0.0009 on every
         # Spark entry, an UNDERCOUNT) PoB's Full DPS entries carry no group, so groups holding a skill of one name share

@@ -10230,8 +10230,15 @@ class Assumptions:
                                                                        [e["text"] for e in source_lines], main.group))
         if main is not None and main.name in models.HIT_TIMER_SKILLS:  # (MECHB94, A53-4: hit_timer_up's note)
             linger_stats = build.call("stats", fields=["Speed", "HitTime", "Duration"])
-            linger_mods, linger_notes = models.lingering_main_model(main, linger_stats,
-                                                                    models.shared_names(found, main.group, {main.name}))
+            linger_sets = None
+            if main.name in models.LINGER_MAIN_STAY and main.group is not None:  # (MECHBB7, A67-85: its stay)
+                linger_names = [x.get("name") for x in next((g for g in build.groups() if g["index"] == main.group),
+                                                            {}).get("skills") or []]
+                if main.name in linger_names:
+                    linger_sets = build.call("setRates", index=main.group,
+                                             active=linger_names.index(main.name) + 1).get("sets") or []
+            linger_mods, linger_notes = models.lingering_main_model(
+                main, {**stats, **linger_stats}, models.shared_names(found, main.group, {main.name}), linger_sets)
             hand_mods, hand_notes = hand_mods + linger_mods, hand_notes + linger_notes
         if main is not None and main.group is not None and any(  # (MECHB52: Primal Bounty's Owl Feathers, R42-15)
                 models.PRIMAL_FEATHER.match(e["text"].strip()) for e in source_lines):
