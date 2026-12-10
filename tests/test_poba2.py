@@ -1,4 +1,6 @@
 """POBA2 (the audit of the gem stats PoB reads): pure tests."""
+import pytest
+
 from builder.search import models, pob_audit2
 
 
@@ -34,3 +36,17 @@ def test_limit_lines_are_not_cooldown_uses():
     assert pob_audit2.limit_not_cooldown_uses([tempest], [])[0][0]["value"] == -1.0
     # nothing to take off
     assert pob_audit2.limit_not_cooldown_uses([("Frost Bomb", {"Limit"}, [])], []) == ([], [])
+
+
+def test_incision_chain_takes_the_configured_stacks_chance_off_pobs():
+    """POBA2B (conditions.INCISION_PART_FIELD): PoB's BleedChancePerHit already holds the configured Incision stacks'
+    chance (CalcOffence 5540 reads the enemy's SelfBleedChance; real PoB POE2T18104); the chain counted it twice."""
+    from builder.search.conditions import INCISION_PART_FIELD, incision_state
+
+    clean = {"Speed": 2.0, "HitChance": 100, "BleedChancePerHit": 20, "_incision_per_hit": 1, "_main_types": {"Attack"}}
+    five = {**clean, "BleedChancePerHit": 70, INCISION_PART_FIELD: 50}  # (the same build with 5 stacks configured)
+    assert incision_state([], five)[0] == pytest.approx(incision_state([], clean)[0])
+    assert incision_state([], {**five, INCISION_PART_FIELD: 0})[0] < incision_state([], clean)[0]  # (the old double count)
+    side = {"name": "Side", "hits": 1.0, "per_hit": 0, "attack": True, "bleed": 0.7}
+    assert incision_state([], {**five, "_incision_others": [side]})[0] == pytest.approx(
+        incision_state([], {**clean, "_incision_others": [{**side, "bleed": 0.2}]})[0])

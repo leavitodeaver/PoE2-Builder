@@ -1545,6 +1545,20 @@ local function pickStats(output, fields)
 			local env = build.calcsTab and build.calcsTab.mainEnv
 			value = modType and env and env.player and env.player.modDB and env.player.modDB:Sum(modType, nil, name) or 0
 		end
+		if value == nil and (field == "EnemySelfBleedChance:Incision" or field == "EnemySelfBleedChance:Other") then
+			-- (POBA2B) the committed build's enemy "chance to be inflicted with Bleeding when Hit" (BASE SelfBleedChance),
+			-- split into Incision's stacks (CalcPerform 721, source "Incision", x Multiplier:IncisionStack) and the rest
+			-- (Serpent Clan's Vulnerability curse): CalcOffence 5540 adds both to EVERY hitting skill's Bleed chance, so
+			-- PoB's BleedChancePerHit already holds the configured stacks' chance (conditions.incision_state takes it off)
+			local env = build.calcsTab and build.calcsTab.mainEnv
+			local enemyMods = env and env.enemy and env.enemy.modDB
+			value = 0
+			for _, row in ipairs(enemyMods and enemyMods:Tabulate("BASE", nil, "SelfBleedChance") or { }) do
+				if (row.mod.source == "Incision") == (field == "EnemySelfBleedChance:Incision") then
+					value = value + (row.value or 0)
+				end
+			end
+		end
 		if type(value) == "number" then
 			picked[field] = jsonNumber(value)
 		elseif type(value) == "string" or type(value) == "boolean" then

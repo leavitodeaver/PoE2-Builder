@@ -90,6 +90,19 @@ def ailment_duration_mods(texts: list[str]) -> list[dict]:
     names = {"Ignite": "ignite", "Bleed": "bleeding", "Poison": "poison"}
     return [models.raw_mod(AILMENT_DURATION_BASE_STAT[a], "OVERRIDE", d) for a, d in AILMENT_DURATION_10.items()
             if names[a] not in own]
+# (POBA2B, 10 Dec 2026; an UNDERCOUNT of Incision stacks before) PoB DOES add Incision's chance to the Bleed chance it
+# reports: CalcPerform 721 puts 10% x (1 + Incision effect) per IncisionStack on the enemy's SelfBleedChance and
+# CalcOffence 5540 adds the enemy's "Self".."Bleed".."Chance" (a name built at run time) to every hitting skill's base
+# Bleed chance (real PoB POE2T18104: Spark with 5 configured stacks 0% -> 50%). MECH38's note said nothing read it. So
+# once multiplierIncisionStackCount is set, the BleedChancePerHit incision_state reads already holds the stacks' chance,
+# and the chain added it again for every stack: each later round saw more Bleeds and fewer stacks. The bridge's field
+# gives that part (the enemy's SelfBleedChance from source "Incision", at the configured stacks; 0 when PoB has no
+# Condition:CanInflictIncision) and incision_state takes it off every hit's chance (the main's and the side rows':
+# the enemy's chance reaches all of them). Labelled: PoB scales the target's chance by the skill's increased / more
+# Bleed chance (POE2T18104: 20% x 2 with +100%); the chain keeps the stacks' chance unscaled, so the own chance is
+# PoB's minus the unscaled part (exact without Bleed chance increases; whether the game scales it UNVERIFIED), and a
+# chance PoB capped at 100% gives a low own chance (MEDIUM).
+INCISION_PART_FIELD = "EnemySelfBleedChance:Incision"
 EVIDENCE_FIELDS = [
     "CritChance", "Speed", "ShockChancePerHit", "IgniteChancePerHit", "PoisonChancePerHit", "BleedChancePerHit",
     *(f"{a}Duration" for a in AILMENT_DURATION),
@@ -107,6 +120,7 @@ EVIDENCE_FIELDS = [
     "LifeUnreserved",  # (Clash: the most Life % you fight at, _clash; MECH76)
     "FireDot",  # (the main skill's own Fire damage over time: the boss Burning, _enemy_burning; MECH80)
     "TotemLife",  # (Warbringer's Wooden Wall: the nearest totem's Life, totem_life_before_you; MECHC34)
+    INCISION_PART_FIELD,  # (POBA2B: the configured Incision stacks' Bleed chance inside PoB's BleedChancePerHit)
 ]
 RECENTLY = 4.0  # seconds ("Recently": the past 4 seconds)
 
@@ -447,12 +461,13 @@ def _withered_stacks(lines: list[str], stats: dict) -> tuple:
 # per Incision consumed recently" counted 0). The game files' KeywordPopups: "Each stack of Incision applies 10% chance to
 # be inflicted with Bleeding when Hit. A maximum of 10 Incision stacks ... All Incision stacks are removed when Bleeding is
 # inflicted." Per main-skill hit (a Markov chain over 0-10 stacks): Bleed rolls at the build's own chance (PoB's
-# BleedChancePerHit, which leaves Incision out: PoB adds Incision's chance to the enemy's SelfBleedChance, which nothing
-# reads) plus 10% x (1 + Incision effect) per stack; a Bleed removes them; then the hit's own Incision lands (the
+# BleedChancePerHit less the configured stacks' part, POBA2B's INCISION_PART_FIELD: CORRECTION, PoB's CalcOffence 5540
+# DOES read the enemy's SelfBleedChance, where CalcPerform 721 puts Incision's chance; MECH38's "which nothing reads" was
+# wrong) plus 10% x (1 + Incision effect) per stack; a Bleed removes them; then the hit's own Incision lands (the
 # support's apply_X_incision_on_hit, "N% chance for Attack Hits to apply Incision" / "ten Incision"). Labelled: the
 # order within a hit (a hit's Incision counts from the next hit, LOW); the other groups' hits since MECH131 (INCISION_OTHERS); PoB
 # floors a Multiplier, so the stack count is rounded to the nearest whole one; the "affected by Incision" lines are on
-# when the average is 1 or more; Incision's own Bleed chance isn't added to PoB's Bleed numbers (an undercount).
+# when the average is 1 or more; PoB's Bleed numbers carry the stacks' chance at the configured (rounded) count.
 INCISION_MAX = 10
 INCISION_CHANCE = re.compile(r"^(\d+)% chance for Attack Hits to apply (ten |\d+ )?Incision$", re.I)
 INCISION_EFFECT = re.compile(r"^(\d+)% increased effect of Incision$", re.I)
@@ -505,7 +520,9 @@ def incision_state(lines: list[str], stats: dict) -> tuple[float, float, str]:
     total = hits + sum(h for _, h, _, _ in others)
     if total <= 0:
         return 0.0, 0.0, ""
-    base = min(number(stats.get("BleedChancePerHit")) / 100, 1.0)
+    configured = max(number(stats.get(INCISION_PART_FIELD)), 0.0) / 100  # (POBA2B: INCISION_PART_FIELD's note)
+    base = min(max(number(stats.get("BleedChancePerHit")) / 100 - configured, 0.0), 1.0)
+    others = [(n, h, g, max(b - configured, 0.0)) for n, h, g, b in others]
     per = 0.1 * (1 + effect)
 
     def added(kind_gains):  # the distribution of the stacks one hit adds (independent rolls)
