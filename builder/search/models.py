@@ -58536,3 +58536,80 @@ def minion_impale_row(label: str, innate: dict, hit: dict, alive: float = 1.0) -
         "PhysicalCritAverage": number(hit.get("PhysicalCritAverage")) or number(hit.get("PhysicalHitAverage")),
         "LedgerImpaleChance": chance, "LedgerImpaleChanceCrit": chance, "LedgerImpaleEffect": effect,
         "LedgerImpaleCount": 1.0, "LedgerImpaleExtract": 0.0 if number(innate.get(MINION_NO_EXTRACT)) else 1.0})
+
+
+# (R10 NEWS1, AUDIT68 A67-51; registered in r10/shared_functions.tsv) ONE reader of the build's Hazard skills and the
+# Hazards they set off on the boss a second. Before, NEWS1's infiltrator.detonations sat beside COVU6's
+# hazard_rate_on_boss / MECHB31's escalating_mayhem_model, which read HAZARD_SKILLS only and the main's PoB rearm only.
+# The Hazard set: a gem tagged "hazard", PoB's SkillType Hazard, HAZARD_SKILLS (the game files' is_hazard sets), or a
+# 1.0 trap (its weapon type TrapTool: poe2db 1.0's trap cards all tag Hazard, read 9 Dec) (checked: PoB gems.json tags,
+# SkillType 203, KeywordPopups Hazard, 1.0.0 lines 590 / 1727). Dart Traps is left out: it fires ON a detonation and
+# never feeds itself (AUDIT68 NIT; whether it can is UNVERIFIED, the lower reading). Rearm from every source: the
+# build's "Hazards have N% chance to rearm after they are triggered" lines (tree Efficient Contraptions 15 / the 5%
+# small / items: hazard_lines) plus the Rearm supports in the skill's own group at the numbers of the rules in force
+# (1.0.0 lines 1323-1324: Rearm I 25, Rearm II 35; 0.5: 20 / 30), at most 100%; 0 on CONE_HAZARD_SKILLS (R95-10).
+# Each row: the skill, Hazards placed on the boss a second (its uses x a use's Hazards on the boss: hazards_on_boss for
+# the main, one for a side skill, a lower bound), its rearm share, its Hazards' duration (PoB's) and Limit (the layout's).
+# The owners of hazard_rate_on_boss / escalating_mayhem_model move to it (FOR COV / MECHB, in NEWS1's report).
+HAZARD_TRAP_WEAPON = "TrapTool"
+HAZARD_REARM_SUPPORTS_1_0 = {"Rearm I": 25.0, "Rearm II": 35.0}
+HAZARD_REARM_SUPPORTS_0_5 = {"Rearm I": 20.0, "Rearm II": 30.0}
+HAZARD_NOT_A_SOURCE = frozenset({"Dart Traps"})
+
+
+def hazard_skill(gem: dict | None, name: str) -> bool:
+    """(R10 NEWS1, A67-51) Is `name` (its gem row `gem`) a Hazard skill (see above)."""
+    if name in HAZARD_NOT_A_SOURCE:
+        return False
+    gem = gem or {}
+    tags = {str(t).lower() for t in gem.get("tags") or []}
+    return ("hazard" in tags or "Hazard" in (gem.get("skillTypes") or []) or name in HAZARD_SKILLS
+            or HAZARD_TRAP_WEAPON in (gem.get("weaponTypes") or []))
+
+
+def hazard_rearm(texts: list[str], group: dict | None, name: str) -> float:
+    """(R10 NEWS1, A67-51) A Hazard skill's rearm chance (0-1): the build's rearm lines + its group's Rearm supports."""
+    if name in CONE_HAZARD_SKILLS:
+        return 0.0
+    table = HAZARD_REARM_SUPPORTS_1_0 if rules10.on() else HAZARD_REARM_SUPPORTS_0_5
+    gems = sum(table.get(g.get("name"), 0.0) for g in (group or {}).get("gems") or [] if g.get("enabled", True))
+    return min(100.0, hazard_lines(texts)[1] + gems) / 100
+
+
+def hazard_sources(build, main: Skill | None, stats: dict, texts: list[str] | None = None,
+                   gem_of=None) -> list[dict]:
+    """(R10 NEWS1, A67-51) [{name, placed (Hazards on the boss a second), rearm, seconds, limit, main}] for every enabled
+    Hazard skill of the build (see above). `gem_of(name)`: its gem row (default build.ctx.gems; the preview layer passes
+    its merged rows); `texts` the build's lines (default bridge sourceLines)."""
+    from builder.search import conditions as conditions_mod
+
+    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    gem_of = gem_of or (lambda n: gems.get(n) or {})
+    if texts is None:
+        try:
+            texts = [e.get("text") for e in build.call("sourceLines")["lines"]]
+        except Exception:  # (a stand-in build without the read: no lines)
+            texts = []
+    rows: list[dict] = []
+    for g in build.call("groups")["groups"]:
+        if g.get("enabled") is False:
+            continue
+        for gem in g.get("gems") or []:
+            name = gem.get("name")
+            if not gem.get("enabled", True) or not hazard_skill(gem_of(name), name):
+                continue
+            rearm = hazard_rearm(texts, g, name)
+            if main is not None and name == main.name:
+                per, _ = hazards_on_boss(main, stats)
+                placed = number(at_main_share(stats).get("Speed")) * per
+                seconds = number(stats.get("Duration"))
+                layout = HAZARD_LAYOUTS.get(name)
+                rows.append({"name": name, "placed": placed, "rearm": rearm, "seconds": seconds,
+                             "limit": layout[2] if layout else None, "main": True, "group": g})
+                continue
+            row = next((r for r in build.call("useRates", indices=[g["index"]])["rates"] if r.get("name") == name), None)
+            rate = (number(row.get("speed")) if row and row.get("triggered") else
+                    conditions_mod.skill_use_rate(row, press_choices(build))[0] if row else 0.0)
+            rows.append({"name": name, "placed": rate, "rearm": rearm, "seconds": number((row or {}).get("duration")),
+                         "limit": None, "main": False, "group": g})
+    return rows

@@ -101,8 +101,7 @@ def extra_cooldown_uses(build: Any) -> int:
 # TrapTool test stays for a trap row without it.
 # Rearm (1.0.0 lines 1323-1324: Rearm I 25%, Rearm II 35% chance to rearm after a trigger; 0.5's 20 / 30): one more
 # detonation at that chance (a rearmed Hazard taken to rearm once: the lower reading; row: again and again, 1 / (1 - p)).
-REARM_1_0 = {"Rearm I": 25.0, "Rearm II": 35.0}
-REARM_0_5 = {"Rearm I": 20.0, "Rearm II": 30.0}
+# (A67-51: the Rearm numbers and every other rearm source live in models.hazard_rearm)
 
 
 def _gem(build: Any, name: str) -> dict:
@@ -114,22 +113,17 @@ def _gem(build: Any, name: str) -> dict:
 
 
 def is_hazard(build: Any, name: str) -> bool:
-    from builder.preview.traps import TRAP_TYPE
+    """(A67-51) models.hazard_skill on the preview-merged gem row (one Hazard set for every reader)."""
     from builder.search import models
 
-    gem = _gem(build, name)
-    tags = {str(t).lower() for t in gem.get("tags") or []}
-    return ("hazard" in tags or "Hazard" in (gem.get("skillTypes") or []) or name in models.HAZARD_SKILLS
-            or TRAP_TYPE in (gem.get("weaponTypes") or []))
+    return models.hazard_skill(_gem(build, name), name)
 
 
-def rearm_chance(group: dict) -> float:
-    """The Rearm supports in a Hazard skill's group (1.0's numbers under the 1.0 rules), as a share, at most 1."""
-    from builder import rules10
+def rearm_chance(group: dict, name: str = "", texts: list[str] | None = None) -> float:
+    """(A67-51) models.hazard_rearm: the build's rearm lines + the group's Rearm supports (1.0's numbers under 1.0)."""
+    from builder.search import models
 
-    table = REARM_1_0 if rules10.on() else REARM_0_5
-    return min(1.0, sum(table.get(g.get("name"), 0.0) for g in group.get("gems") or []
-                        if g.get("enabled", True)) / 100)
+    return models.hazard_rearm(texts or [], group, name)
 
 
 def recovery_ratio(build: Any, groups: list[dict]) -> tuple[float, str]:
@@ -171,37 +165,24 @@ def izaro_factor(pulses: float, placed: float, seconds: float, limit: float | No
 
 
 def detonations(build: Any, main: Any, stats: dict) -> tuple[float, list[str], list[dict]]:
-    """(Hazard detonations a second, how, groups): every enabled Hazard skill, main and side, at its own use rate x the
-    Hazards a use sets off on the boss (the main's: models.hazards_on_boss; a side skill's: one, a lower bound) x (1 +
-    its Rearm chance)."""
-    from builder.search import conditions, models
+    """(Hazard detonations a second, how, groups) from the shared reader (models.hazard_sources, AUDIT68 A67-51: the
+    Hazard set, the placing rates, rearm from every source): each skill's Hazards placed on the boss a second x (1 + its
+    rearm), or Izaro's Prototype's pulses where the build has it and they give more (izaro_factor)."""
+    from builder.search import models
 
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    if "Duration" not in stats:
+        stats = {**stats, "Duration": main_duration_limit(build, main)[0]}
     pulses = (recovery_ratio(build, groups)[0] / IZARO_PULSE) if heist_option(build) == IZAROS_PROTOTYPE else 0.0
     total, parts = 0.0, []
-    for g in groups:
-        for gem in g.get("gems") or []:
-            name = gem.get("name")
-            if not gem.get("enabled", True) or not is_hazard(build, name):
-                continue
-            rearm = rearm_chance(g)
-            if name == main.name:
-                rate = models.number(models.at_main_share(stats).get("Speed"))
-                per, _ = models.hazards_on_boss(main, stats)
-                seconds, limit = main_duration_limit(build, main)
-            else:
-                row = next((r for r in build.call("useRates", indices=[g["index"]])["rates"] if r.get("name") == name),
-                           None)
-                rate = (models.number(row.get("speed")) if row and row.get("triggered") else
-                        conditions.skill_use_rate(row, models.press_choices(build))[0] if row else 0.0)
-                per = 1.0
-                seconds, limit = models.number((row or {}).get("duration")), None
-            again = max(1 + rearm, izaro_factor(pulses, rate * per, seconds, limit))
-            each = rate * per * again
-            if each > 0:
-                total += each
-                parts.append(f"{name} {each:.3f}/s" + (f" (x{again:.2f} " + ("Izaro's pulses" if again > 1 + rearm else
-                                                                             "Rearm") + ")" if again > 1 else ""))
+    for row in models.hazard_sources(build, main, stats, gem_of=lambda n: _gem(build, n)):
+        rearm = row["rearm"]
+        again = max(1 + rearm, izaro_factor(pulses, row["placed"], row["seconds"], row["limit"]))
+        each = row["placed"] * again
+        if each > 0:
+            total += each
+            parts.append(f"{row['name']} {each:.3f}/s" + (f" (x{again:.2f} " + (
+                "Izaro's pulses" if again > 1 + rearm else "Rearm") + ")" if again > 1 else ""))
     return total, parts, groups
 
 
@@ -232,7 +213,11 @@ def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     rate = models.number(models.at_main_share(stats).get("Speed"))
     per, _ = models.hazards_on_boss(main, stats)
     seconds, limit = main_duration_limit(build, main)
-    rearm = next((rearm_chance(g) for g in groups if g.get("index") == main.group), 0.0)
+    try:
+        texts = [e.get("text") for e in build.call("sourceLines")["lines"]]
+    except Exception:  # (a stand-in build without the read)
+        texts = []
+    rearm = next((rearm_chance(g, main.name, texts) for g in groups if g.get("index") == main.group), 0.0)
     factor = izaro_factor(pulses, rate * per, seconds, limit)
     more = max(factor, 1 + rearm) / (1 + rearm) - 1
     basis = (f"the totem pulses every {IZARO_PULSE / max(recovery, 1e-9):.2f} s ({IZARO_PULSE:g} s / {recovery:.2f} "

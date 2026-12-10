@@ -415,6 +415,13 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
     assert infiltrator.is_hazard(probe, "Conductive Runes")  # (models.HAZARD_SKILLS: the game files' is_hazard)
     assert infiltrator.is_hazard(probe, "Fire Trap") and not infiltrator.is_hazard(probe, "Shadow Extraction")
     assert infiltrator.rearm_chance({"gems": [{"name": "Caltrops"}, {"name": "Rearm II"}]}) == pytest.approx(0.35)
+    # (A67-51) one shared reader: rearm from every source (the tree's / items' lines too), 0 on a Hazard cone; Dart Traps
+    # never feeds itself
+    lines = ["Hazards have 15% chance to rearm after they are triggered"]
+    assert models.hazard_rearm(lines, {"gems": [{"name": "Rearm I"}]}, "Caltrops") == pytest.approx(0.40)
+    assert models.hazard_rearm(lines, {"gems": []}, "Permafrost Bolts") == 0
+    assert not models.hazard_skill({"tags": ["hazard"], "weaponTypes": ["TrapTool"]}, "Dart Traps")
+    assert models.hazard_skill({"weaponTypes": ["TrapTool"]}, "Shrapnel Trap")
     groups = [{"index": 1, "gems": [{"name": "Fire Trap"}]},
               {"index": 2, "gems": [{"name": "Caltrops"}, {"name": "Rearm I"}]}]
     # (A67-52: PoB's global Cooldown Recovery, the least on the build's cooldown skills)
