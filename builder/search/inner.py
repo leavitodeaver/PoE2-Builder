@@ -3863,10 +3863,28 @@ class Search:
                    f"more often than once per its {1.0 / floor:.2f} s duration, which would keep it up: each press pays "
                    f"beyond that, so the search chose this rate as a way to play the build; \"without it\" is once per "
                    f"its duration")  # (SEARCH45)
+            # (SEARCH71; SEARCHD13's 17149 via the manager 9 Dec 20:29: the guide said "press Spear Stab twice a second"
+            # while the player-time ledger gave Spear Stab 0% of the fight) the rate said is the one the ledger GRANTS
+            # (models.TIME_USES, its uses a second after the main skill's time and the other presses), not the rate the
+            # search asked; absent (not a pressed group the ledger shares out), the asked rate, as before
+            granted = ledger_granted_uses(self.build.objective, name)
+            if granted is not None and granted <= 1e-6:
+                rows.append({
+                    "var": f"press:{name}", "label": f"{name}: not pressed (the player's time goes elsewhere)*",
+                    "kind": play_guide.PLAYER, "counted": False,
+                    "play": (f"don't spend time pressing {name}: the search asked for {rate:g} presses a second, but the "
+                             f"player-time ledger gives it none of the fight (the main skill and the other presses deal "
+                             f"more a second of your time; see 'The player's time, shared out'), so it adds nothing here"),
+                    "dps_with": without, "dps_without": without, "change": 0.0, "confidence": "modelled"})
+                continue
+            if granted is not None and granted < rate - 1e-6:
+                why += (f"; the player-time ledger grants {granted:.3g} of the {rate:g} asked (the rest of your time deals "
+                        f"more elsewhere)")
+                rate = granted
             rows.append({
-                "var": f"press:{name}", "label": f"{name}: pressed {rate:g} times a second*", "kind": play_guide.PLAYER,
+                "var": f"press:{name}", "label": f"{name}: pressed {rate:.3g} times a second*", "kind": play_guide.PLAYER,
                 "counted": True,
-                "play": (f"press {name} about {rate:g} times a second beside the main skill ({why}; its presses' time is "
+                "play": (f"press {name} about {rate:.3g} times a second beside the main skill ({why}; its presses' time is "
                          f"taken from the main skill): {with_it:,.0f} DPS with it, {without:,.0f} without it"),
                 "dps_with": with_it, "dps_without": without,
                 "change": (with_it - without) / without if without > 0 else 0.0, "confidence": "modelled"})
@@ -6017,6 +6035,16 @@ def relevel_all(search: "Search", where: str) -> bool:
         for note in getattr(gems, "relevel_notes", [])[first:]:
             note.setdefault("where", where)
     return raised
+
+
+def ledger_granted_uses(objective: Any, name: str) -> float | None:
+    """(SEARCH71) The uses a second the player-time ledger grants the pressed skill `name` (models.TIME_USES in the
+    objective's press_scales), or None where the ledger wrote none (not a pressed group, or POE2_LEDGER_USES=0)."""
+    from builder.search import models as models_module
+
+    scales = getattr(objective, "press_scales", None) or {}
+    key = models_module.TIME_USES + name
+    return number(scales[key]) if key in scales else None
 
 
 def tree_pass_round(search: "Search", seconds: float, trace: list) -> bool:
