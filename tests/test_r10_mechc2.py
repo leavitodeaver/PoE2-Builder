@@ -348,8 +348,11 @@ def test_perfection_and_rhythm_1_0_numbers(rules10):
     assert "2 held x1.30, 1 held x1.15, 0 held x1.00" in rhythm["basis"]
     assert "x0.25 of the plain one" in rhythm["basis"] and "50% shorter a stack" in rhythm["basis"]
     assert "clears all 3" in rhythm["play"]
-    mods, _ = models.perfection_model(main, [models.PERFECTION], 0.25)
-    assert mods[0]["value"] == pytest.approx(8.0 * 2.5)  # (min(3, 0.25 x 10 s) x 8%)
+    mods, notes = models.perfection_model(main, [models.PERFECTION], 0.25)
+    # (MECHD26 8d4fe08a4, R102-5: a release inside every 10 s keeps all 3 stacks, the headline; each stack its own 10 s,
+    # min(3, 0.25 x 10 s) x 8% = 20%, is now the row: AUDIT66 A66-90)
+    assert mods[0]["value"] == pytest.approx(8.0 * 3)
+    assert "2.50 stacks, 20.0% more" in next(n for n in notes if "Perfection" in n["label"])["basis"]
 
 
 def test_perfection_and_rhythm_05_kept(rules05):
