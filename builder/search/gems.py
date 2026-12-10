@@ -19,8 +19,9 @@ from collections import Counter
 from typing import Callable
 
 from builder import clock, preview, rules10
+from builder.pob.engine import PobError
 from builder.search.assumptions import INFUSED_ELEMENT, INFUSED_NOTE
-from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit
+from builder.search.context import GEM_LEVEL, GEM_QUALITY, SUPPORT_SLOTS, gem_group_limit, gem_of
 from builder.search.objective import main_dps
 from builder.search.state import EPSILON, SETTLE_NOISE, Build, snapshot_takebacks, takeback_snapshot
 from builder.search.tree import GRANTED_METAS
@@ -331,6 +332,17 @@ SIDE_FILL_SWITCH = "POE2_SEARCH_SIDE_FILL"
 # or the triggered spell's damage counts only then), FILL_TRIALS a socket, each kept only if the score rises.
 # POE2_SEARCH_META_FILL=0 leaves them out (the old reach)
 META_FILL_SWITCH = "POE2_SEARCH_META_FILL"
+
+
+def pob_error_line(error: BaseException) -> str:
+    """(SEARCH72) The line of a PoB error that names what went wrong: the first line holding "error" or "unknown" (the
+    bridge's own message), else the first line; the last line is the bridge dispatcher's frame (BUILDTEST3's run.py
+    note)."""
+    lines = [line.strip() for line in str(error).splitlines() if line.strip()]
+    for line in lines:
+        if "unknown" in line.lower() or "error" in line.lower():
+            return line
+    return lines[0] if lines else type(error).__name__
 
 
 def fill_kinds() -> tuple[str, ...]:
@@ -1571,9 +1583,17 @@ class Gems:
             entry: dict = {"kind": kind, "tried": {}, "spirit": [], "dropped": {}, "cut": False, "untried": []}
             # (the group without each support it holds first, while its sockets are still open: filled first, a group
             # holding Uhtred's Augury would keep it with four others, its levels gone)
-            improved |= self._fill_dead(index, meta, kind, entry, deadline)  # (SEARCH70: dead supports out first)
-            improved |= self._fill_without_each(index, meta, entry, deadline)
-            improved |= self._fill_sockets(index, meta, kind, entry, deadline)
+            # (SEARCH72; BUILDTEST3's bt14: a PoB error in one group's fill ended the whole finalize) an error ends this
+            # group's fill only: the build goes back to how it stood before the group, the entry says why
+            snap = build.snapshot()
+            try:
+                gained = self._fill_dead(index, meta, kind, entry, deadline)  # (SEARCH70: dead supports out first)
+                gained |= self._fill_without_each(index, meta, entry, deadline)
+                gained |= self._fill_sockets(index, meta, kind, entry, deadline)
+                improved |= gained
+            except PobError as error:
+                build.restore(snap)
+                entry["error"] = pob_error_line(error)
             group = next(g for g in build.groups() if g["index"] == index)
             self.fill_log[(index, tuple(g["name"] for g in group["gems"]))] = entry
         return improved
@@ -1925,6 +1945,8 @@ class Gems:
             if entry is None:
                 reasons.append("not tried as delivered (finalize's fill never saw the group in this state)")
             else:
+                if entry.get("error"):  # (SEARCH72: a PoB error ended this group's fill; the build kept as it was)
+                    reasons.append(f"PoB refused a trial ({entry['error']}): this group's fill stopped there")
                 if entry["spirit"]:
                     reasons.append("Spirit: " + ", ".join(entry["spirit"]) + " add damage but reserve more Spirit than is "
                                    "left after the build's other Spirit skills")
@@ -3414,7 +3436,21 @@ class Gems:
         groups = self.build.groups()
         filled = {g["index"] for g in self.filled_granted_groups()}
         return [g for g in groups if g["enabled"] and g["gems"] and not g["main"] and g["label"] != META_LABEL
-                and g["index"] not in filled and not g["gems"][0]["support"]]
+                and g["index"] not in filled and not g["gems"][0]["support"] and self.settable_group(g)]
+
+    def settable_group(self, group: dict) -> bool:
+        """(SEARCH72; BUILDTEST3's bt14 via the manager 10 Dec 03:16) Every active gem of `group` is a gem PoB knows,
+        so the bridge's setGroup can write the group back. PoB makes some groups itself from an item mod, with a skill
+        no gem grants ("On Kill Monster Explosion": Data/Skills/other.lua, CalcSetup 1978-1990): the side fill's commit
+        on it raised "setGroup: unknown gem On Kill Monster Explosion" and lost the whole finalize (POE2T16243 /
+        16245). Such a group's supports aren't the player's to fill (it has no sockets), so the fill leaves it out.
+        Known: by the gem's granted effect id when the group carries it, else by name (context.gem_of; a stand-in
+        context with no gem data at all keeps every group, as before)."""
+        ctx = getattr(self, "ctx", None)
+        if not (getattr(ctx, "all_gems", None) or getattr(ctx, "gems_by_skill_id", None)):
+            return True
+        return all(gem_of(ctx, gem.get("name"), gem.get("skillId")) for gem in group["gems"]
+                   if not gem.get("support"))
 
     def refill_main_supports(self, deadline: float, rounds: int = GRANTED_SUPPORT_ROUNDS) -> bool:
         """A sweep of the main group's supports, then weakest-slot rounds, so an item taken off for the meta it granted
