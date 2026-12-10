@@ -229,3 +229,16 @@ def test_pob_links_hazard_supports_to_the_1_0_traps(engine):
     # (the rows' is_hazard stat gives PoB's CanCreateHazards: Rearm's chance is PoB's "Chance To Rearm" DPS more)
     assert not seen[0].get("HazardRearmChance") and seen[1].get("HazardRearmChance", 0) > 0
     assert seen[1]["TotalDPS"] > seen[0]["TotalDPS"]
+
+
+def test_pob_reads_the_assassin_lines_written_for_its_parser(engine):
+    # assassin.json's pob_text (Reaper's Touch's 15% more vs Unique, Lethal Venom's 30% faster Poison): PoB's own
+    import json
+
+    from builder import preview as _preview
+
+    data = json.loads((_preview.HERE / "assassin.json").read_text(encoding="utf-8"))
+    texts = [t for n in data["nodes"] for t in n.get("pob_text") or []]
+    assert len(texts) == 2
+    parsed = engine.call("parseLines", lines=texts)["results"]
+    assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]

@@ -548,3 +548,97 @@ def test_spectral_impale_explodes_for_60_percent_and_maligaros_perfection_extrac
     mods, notes = infiltrator.spectral_model(build, main, {})
     assert mods == [] and notes[0]["value"] == 0
 
+
+
+def _assassin_build(have, groups=(), stats=None, gems=None):
+    from types import SimpleNamespace
+
+    passives = [{"name": n, "ascendancy": "Assassin"} for n in have]
+
+    def call(name, **_):
+        if name == "facts":
+            return {"passives": passives, "items": []}
+        if name == "groups":
+            return {"groups": list(groups)}
+        if name == "stats":
+            return dict(stats or {})
+        return {"rates": []}
+    return SimpleNamespace(call=call, ctx=SimpleNamespace(gems=dict(gems or {}), request=None))
+
+
+def test_the_assassins_nodes_carry_ggg_official_text():
+    # RESEARCH103 R103-1 (MEDIUM-HIGH, RE-CHECK at 11 Dec): no node list existed before
+    from builder.preview import assassin
+
+    data = json.loads((ROOT / "builder" / "preview" / "assassin.json").read_text(encoding="utf-8"))
+    assert "OFFICIAL" in data["about"] and "R103-1" in data["source"]
+    nodes = {n["name"]: n for n in assassin.nodes()}
+    assert len(nodes) == 8 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
+    assert nodes["Reaper's Touch"]["pob_text"] == ["15% more Damage against Unique enemies"]
+    assert nodes["Lethal Venom"]["pob_text"] == ["Poisons you inflict deal Damage 30% faster"]
+    assert "Regenerate 3 Darkness per second" in nodes["Dark Fortune"]["lines"]
+    assert "GAP" in nodes["Prospero's Blade"]["model"]
+
+
+def test_lethal_venom_holds_one_poison_and_brings_some_back_necrotic():
+    from builder.preview import assassin
+
+    # a limit of 4 and 3 Poisons' worth: one held, 20% of those expiring every 2 s back for 20 s: 2 Necrotic: x1.0
+    factor, necrotic = assassin.lethal_venom_factor(300.0, 0.75, 4.0, 2.0)
+    assert necrotic == pytest.approx(2.0) and factor == pytest.approx(3 / 3)
+    # the default limit of 1, a 4 s Poison 30% faster: 0.2 x 20 / (4 / 1.3) Necrotic beside the one
+    factor, necrotic = assassin.lethal_venom_factor(100.0, 1.0, 1.0, 4 / 1.3)
+    assert necrotic == pytest.approx(1.3) and factor == pytest.approx(2.3)
+    assert assassin.lethal_venom_factor(0.0, 1.0, 1.0, 4.0) == (1.0, 0.0)  # (no Poison: nothing)
+    # a stacking build (limit 10, 10 Poisons' worth) loses its stacks: the OVERCOUNT trap
+    factor, _ = assassin.lethal_venom_factor(1000.0, 1.0, 10.0, 4.0)
+    assert factor == pytest.approx((1 + 1.0) / 10)
+
+
+def test_the_assassins_stealth_entries_come_from_its_skills_and_the_bosss_hits(monkeypatch):
+    from builder.preview import assassin, duplicity
+
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.5, 0.6, "every 2 s"))
+    rate, how, play = assassin.stealth_entries(_assassin_build(["First Blood", "Veil of Night"]), {})
+    assert rate == pytest.approx(1 / 9 + 1 / 8) and "Bloodstalker" in how[0] and "Into The Shadows" in how[1]
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.05, 0.05, "every 20 s"))
+    rate, _, _ = assassin.stealth_entries(_assassin_build(["Elusive Shade"]), {})
+    assert rate == pytest.approx(0.05)  # (the boss's Hits bind before the 8 s cooldown)
+    assert assassin.stealth_entries(_assassin_build([]), {})[0] == 0
+    assert assassin.dark_fortune_regen(_assassin_build(["Dark Fortune"])) == 3.0
+    assert assassin.dark_fortune_regen(_assassin_build(["First Blood"])) == 0.0
+
+
+def test_dark_fortune_fills_the_darkness_bloodstalkers_ambush_spends():
+    from types import SimpleNamespace
+
+    from builder.preview import stealth
+
+    gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
+    main = SimpleNamespace(name="Test Strike")
+    stats = {"Speed": 1.0}
+    with_df = stealth.ambush_model(_assassin_build(["First Blood", "Dark Fortune"], stats=stats, gems=gems), main, stats)
+    cycle = 9.0 + 1.0  # (Bloodstalker every 9 s, the Ambush one use later)
+    dark = min(30, 3 * cycle)
+    assert "Dark Fortune +" in with_df[1][0]["basis"] and "Bloodstalker" in with_df[1][0]["basis"]
+    shades = stealth.shades_alive(cycle)
+    _, each, share = stealth.ambush_more(1 / cycle, 1.0, dark, shades)
+    assert with_df[0][0]["scale"] == pytest.approx(100 * share * (each - 1), abs=0.01)
+    assert "Bloodstalker on cooldown" in with_df[1][0]["play"]
+    # no Dark Fortune, no Conceal: no Darkness; the Shade still repeats it
+    bare = stealth.ambush_model(_assassin_build(["First Blood"], stats=stats, gems=gems), main, stats)
+    assert bare[0][0]["scale"] < with_df[0][0]["scale"]
+
+
+def test_the_assassins_unscored_parts_each_carry_a_note():
+    from types import SimpleNamespace
+
+    from builder.preview import assassin
+
+    have = ["Soul Collector", "Marked for Death", "Prospero's Blade", "Dark Fortune"]
+    mods, notes = assassin.assassin_model(_assassin_build(have), SimpleNamespace(name="Test Strike"), {})
+    labels = " | ".join(n["label"] for n in notes)
+    assert mods == [] and "Killstreak" in labels and "Assassin's Mark" in labels and "GAP" in labels
+    assert "Dark Fortune" in labels  # (no Stealth entry: 0 with a play line, never silent)
+    assert next(n for n in notes if "Killstreak" in n["label"])["value"] == 0
+    assert assassin.assassin_model(_assassin_build([]), SimpleNamespace(name="x"), {}) == ([], [])

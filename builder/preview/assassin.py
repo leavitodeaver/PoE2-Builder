@@ -1,0 +1,181 @@
+"""The Assassin's nodes (NEWS1; the Shadow's 1.0 ascendancy): GGG's OFFICIAL text (post 683's screenshots, RESEARCH103
+R103-1, MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK). builder/preview/assassin.json holds every line.
+
+Not allocatable in PoB 0.5 (no Shadow class in its tree). Each model switches on for a node the build has: facts'
+passives whose ascendancy is "Assassin" (as infiltrator.allocated). Lines PoB parses itself (assassin.json pob_text:
+Reaper's Touch's 15% more against Unique enemies, Lethal Venom's 30% faster Poison) are PoB's once the node is in the
+tree; these models cover what PoB can't:
+- Dark Fortune: 3 Darkness a second, spent by each Ambush (stealth.ambush_model reads dark_fortune_regen);
+- First Blood's Bloodstalker and Veil of Night / Elusive Shade's Into The Shadows: Stealth entries (Ambushes) and Shades
+  (stealth_entries, read by stealth.ambush_model), each at the build's own rate, never a flat one;
+- Lethal Venom: regular Poison held to one on the boss, plus the Necrotic Poisons expired ones come back as;
+- notes for the rest: Soul Collector (0 in a fresh arena, rows after a clear), Assassin's Mark (the Immobilise rate not
+  read: an UNDERCOUNT), Prospero's Blade (a GAP: the Coins are unpublished), Reaper's Touch's stacks (0 vs a boss).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from builder.preview import ASTERISK
+
+HERE = Path(__file__).parent
+ASSASSIN = "Assassin"
+DARK_FORTUNE = "Dark Fortune"
+DARK_FORTUNE_REGEN = 3.0  # (official: "Regenerate 3 Darkness per second")
+FIRST_BLOOD, BLOODSTALKER = "First Blood", "Bloodstalker"
+BLOODSTALKER_COOLDOWN = 9.0  # (the Bloodstalker card, level 18)
+VEIL_OF_NIGHT, ELUSIVE_SHADE, INTO_THE_SHADOWS = "Veil of Night", "Elusive Shade", "Into The Shadows"
+INTO_THE_SHADOWS_COOLDOWN = 8.0  # (the Into The Shadows card, level 18: Triggered when you are Hit)
+LETHAL_VENOM = "Lethal Venom"
+NECROTIC_CHANCE = 0.20  # ("20% chance to be re-inflicted as Necrotic Poison after expiring")
+NECROTIC_SECONDS = 20.0  # ("with an unscalable duration of 20 seconds")
+SOUL_COLLECTOR = "Soul Collector"
+MARKED_FOR_DEATH = "Marked for Death"
+PROSPEROS_BLADE = "Prospero's Blade"
+
+
+def nodes() -> list[dict]:
+    return json.loads((HERE / "assassin.json").read_text(encoding="utf-8"))["nodes"]
+
+
+def allocated(build: Any) -> frozenset[str]:
+    """The Assassin nodes the build has (facts' passives, ascendancy 'Assassin'); a choice node's option by its name."""
+    try:
+        passives = build.call("facts", fields=[]).get("passives") or []
+    except Exception:  # (a stand-in build without the read: none)
+        return frozenset()
+    return frozenset(str(p.get("name")) for p in passives if p.get("ascendancy") == ASSASSIN)
+
+
+def dark_fortune_regen(build: Any) -> float:
+    """Darkness a second Dark Fortune regenerates (0 without it)."""
+    return DARK_FORTUNE_REGEN if DARK_FORTUNE in allocated(build) else 0.0
+
+
+def stealth_entries(build: Any, stats: dict) -> tuple[float, list[str], list[str]]:
+    """(Stealth entries a second from the Assassin's granted skills, how, play lines). Bloodstalker: used on its 9 s
+    cooldown as the build's play (a button the search's build takes on purpose; row: not used, 0). Into The Shadows: each
+    landing boss Hit, at most once per its 8 s cooldown (duplicity.boss_hit_rate: the boss preset's cadence). Each entry
+    also makes a Shade. The build's Cooldown Recovery not applied (an UNDERCOUNT with it; RE-CHECK)."""
+    from builder.preview import duplicity
+
+    have = allocated(build)
+    rate, how, play = 0.0, [], []
+    if FIRST_BLOOD in have:
+        r = 1 / BLOODSTALKER_COOLDOWN
+        rate += r
+        how.append(f"Bloodstalker on its {BLOODSTALKER_COOLDOWN:g} s cooldown ({r:.3f}/s; row: not pressed, 0)")
+        play.append("press Bloodstalker on cooldown to enter Stealth")
+    if have & {VEIL_OF_NIGHT, ELUSIVE_SHADE}:
+        hits, _, hit_how = duplicity.boss_hit_rate(stats)
+        r = min(hits, 1 / INTO_THE_SHADOWS_COOLDOWN)
+        rate += r
+        how.append(f"Into The Shadows on the boss's landing Hits ({hit_how}), at most every "
+                   f"{INTO_THE_SHADOWS_COOLDOWN:g} s: {r:.3f}/s")
+        if r > 0:
+            play.append("let the boss's Hits trigger Into The Shadows")
+    return rate, how, play
+
+
+def lethal_venom_factor(poison_dps: float, potential: float, limit: float, seconds: float) -> tuple[float, float]:
+    """(the main's Poison DPS with Lethal Venom over PoB's, Necrotic Poisons on the boss). PoB's Poison DPS is one Poison's
+    x min(stacks, limit), stacks = PoisonStackPotential x limit (models' reading, MECH116 / R60-12); Lethal Venom keeps
+    min(stacks, 1) regular Poison, and each that expires (min(stacks, 1) / its duration a second) comes back Necrotic at
+    20% for 20 s, any number at once: Necrotic Poisons on the boss = 0.2 x 20 x min(stacks, 1) / duration, each taken
+    as one regular Poison's DPS (its magnitude unchanged: MEDIUM-LOW)."""
+    limit = max(limit, 1.0)
+    stacks = max(potential, 0.0) * limit
+    now = min(stacks, limit)
+    if poison_dps <= 0 or now <= 0 or seconds <= 0:
+        return 1.0, 0.0
+    held = min(stacks, 1.0)
+    necrotic = NECROTIC_CHANCE * NECROTIC_SECONDS * held / seconds
+    return (held + necrotic) / now, necrotic
+
+
+def lethal_venom_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Lethal Venom on the main skill's Poison (lethal_venom_factor), as more DPS on the skill."""
+    from builder.search import models
+
+    label = f"Lethal Venom (Assassin){ASTERISK}"
+    read = build.call("stats", fields=["PoisonDPS", "PoisonStackPotential", "PoisonStacksMax", "PoisonDuration",
+                                       "TotalDPS"])
+    poison = models.number(read.get("PoisonDPS"))
+    limit = models.number(read.get("PoisonStacksMax")) or 1.0
+    seconds = models.number(read.get("PoisonDuration"))
+    factor, necrotic = lethal_venom_factor(poison, models.number(read.get("PoisonStackPotential")), limit, seconds)
+    if poison <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": f"{main.name} inflicts no Poison: nothing for Lethal Venom (its 30% faster line PoB's)"
+                              f"{ASTERISK}"}]
+    total = models.number(read.get("TotalDPS")) + poison
+    k = poison * (factor - 1) / total if total > 0 else 0.0
+    return ([models.raw_mod("DPS", "MORE", 100 * k, main.name)],
+            [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "MEDIUM",
+              "basis": (f"PoB's Poison {poison:.0f} DPS ({models.number(read.get('PoisonStackPotential')) * limit:.2f} "
+                        f"Poisons' worth, limit {limit:g}): Lethal Venom holds ONE regular Poison on the boss (a new one "
+                        f"can't be inflicted while it lasts), and 20% of those expiring (every {seconds:.2f} s) come back "
+                        f"Necrotic for 20 s with no limit: {necrotic:.2f} Necrotic Poisons alongside: x{factor:.2f} of the "
+                        f"Poison, x{1 + k:.2f} of the skill. The first Poison stays even if a stronger one comes (not "
+                        f"modelled, small); the 30% faster line PoB's (RE-CHECK at 1.0){ASTERISK}")}])
+
+
+def soul_collector_note() -> dict:
+    return {"label": f"Soul Collector's Killstreak (Assassin){ASTERISK}", "value": 0, "confidence": "MEDIUM",
+            "basis": ("milestones last the area and come from the area's kills (Power): a pinnacle arena entered fresh "
+                      "has none: 0 (no source). Rows: a map boss after a full clear: every milestone: +8% increased "
+                      "Skill Speed (250), 5% increased Critical Hit chance a second up to 40% reset on each Critical Hit "
+                      "(600), Culling Strike against the Unique with 100% increased threshold (1000); an arena with "
+                      f"adds: what their Power reaches. Haunted / Opening Blow undefined (UNVERIFIED){ASTERISK}"),
+            "play": f"On a map boss, clear the map first: the Killstreak milestones carry into the fight{ASTERISK}"}
+
+
+def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for the build's Assassin nodes beyond the Ambush (stealth.ambush_model scores Dark Fortune and the
+    Stealth entries)."""
+    if main is None:
+        return [], []
+    have = allocated(build)
+    if not have:
+        return [], []
+    mods, notes = [], []
+    if LETHAL_VENOM in have:
+        mods, notes = lethal_venom_model(build, main, stats)
+    if SOUL_COLLECTOR in have:
+        notes.append(soul_collector_note())
+    if MARKED_FOR_DEATH in have:
+        notes.append({"label": f"Assassin's Mark (Assassin){ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": ("10 Critical Weakness at 42% increased Magnitude each time the build Immobilises the "
+                                "Marked boss (Heavy Stun, Freeze, Electrocute, Pin; its own rate, the Mark's 1 s cooldown "
+                                "and 4 s duration the cap): the build's Immobilise rate isn't read here: not scored, an "
+                                f"UNDERCOUNT for a build that Immobilises (RE-CHECK){ASTERISK}")})
+    if PROSPEROS_BLADE in have:
+        notes.append({"label": f"Prospero's Coins (Assassin): a GAP{ASTERISK}", "value": "?", "confidence": "LOW",
+                      "basis": ("what a Coin or a Soul Contract does is shown nowhere yet (RESEARCH103: both "
+                                "screenshots; 1.0.0 grep 'coin|soul contract'): not scored, a GAP, not a zero "
+                                f"(RE-CHECK at 1.0){ASTERISK}")})
+    if FIRST_BLOOD in have:
+        notes.append({"label": f"Death's Dagger (Bloodstalker): a GAP{ASTERISK}", "value": "?", "confidence": "LOW",
+                      "basis": ("Triggered when your Prey is slain: with a lone boss the boss is the Prey, so nothing "
+                                "before the kill; its numbers are unpublished. Bloodstalker's Stealth and Shade are in "
+                                f"the Ambush line{ASTERISK}")})
+    if DARK_FORTUNE in have and not stealth_entries(build, stats)[0] and not _has_stealth(build):
+        notes.append({"label": f"Dark Fortune (Assassin){ASTERISK}", "value": 0, "confidence": "MEDIUM",
+                      "basis": ("3 Darkness a second, spent only by an Ambush (an Attack from Stealth), and the build "
+                                "has no Stealth entry (Shroud, Duplicity, Bloodstalker, Into The Shadows): 0"
+                                f"{ASTERISK}"),
+                      "play": f"Take a Stealth entry (Bloodstalker, Shroud ...) so your Attacks Ambush{ASTERISK}"})
+    return mods, notes
+
+
+def _has_stealth(build: Any) -> bool:
+    from builder.preview import duplicity, stealth
+
+    try:
+        groups = build.call("groups")["groups"]
+    except Exception:
+        return False
+    return any(stealth._stealth_group(groups, n) is not None for n in (stealth.STEALTH_SKILL, duplicity.DUPLICITY))

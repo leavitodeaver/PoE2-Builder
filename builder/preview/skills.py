@@ -268,6 +268,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     infil_mods, infil_notes = infiltrator_model(build, main, stats)
     mods, notes = mods + infil_mods, notes + infil_notes
+    # (NEWS1, 9 Dec) the Assassin's nodes beyond the Ambush (official text, RESEARCH103: builder/preview/assassin.py)
+    from builder.preview.assassin import assassin_model
+
+    asn_mods, asn_notes = assassin_model(build, main, stats)
+    mods, notes = mods + asn_mods, notes + asn_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

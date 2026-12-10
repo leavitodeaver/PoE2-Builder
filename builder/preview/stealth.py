@@ -141,7 +141,10 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     group = _stealth_group(groups, STEALTH_SKILL) if name != STEALTH_SKILL else None
     baiter = _stealth_group(groups, dup.DUPLICITY) if name != dup.DUPLICITY else None
-    if group is None and baiter is None:
+    from builder.preview import assassin as asn  # (NEWS1: the Assassin's Stealth entries and Dark Fortune, R103-1)
+
+    entry_nodes = asn.allocated(build) & {asn.FIRST_BLOOD, asn.VEIL_OF_NIGHT, asn.ELUSIVE_SHADE}
+    if group is None and baiter is None and not entry_nodes:
         if name not in AMBUSH_SKILLS:
             return [], []
         return [], [{"label": LABEL, "value": 0, "confidence": "MEDIUM",
@@ -163,10 +166,12 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         used, why, _ = conditions.skill_use_rate(rate, models.press_choices(build)) if rate else (0.0, "", True)
     baited, bait = dup.duplicity_rate(build, read) if baiter is not None else (0.0, {})
     extra = [dup.duplicity_note(baited, bait)] if bait else []
+    entered, entered_how, entered_play = asn.stealth_entries(build, read) if entry_nodes else (0.0, [], [])
     speed = models.number(stats.get("Speed"))
     uses = models.number(models.at_main_share(stats).get("Speed"))
-    total = used + baited
-    sources = " and ".join(s for s, r in ((f"Shroud ({why})", used), (f"Duplicity ({baited:.3f}/s)", baited)) if r > 0)
+    total = used + baited + entered
+    sources = " and ".join(s for s, r in ((f"Shroud ({why})", used), (f"Duplicity ({baited:.3f}/s)", baited),
+                                          ("; ".join(entered_how), entered)) if r > 0)
     if total <= 0 or speed <= 0:
         if extra and used <= 0 and speed > 0 and bait.get("hits", 0) > 0:  # (PREVIEW6: why it sits at 0 presses)
             rate = bait["hits"]
@@ -191,12 +196,14 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     crits = models.crits_per_second(models.at_main_share(read)) if grim else 0.0
     grim_gain = grim_bargain_darkness(crits, cycle) if grim else 0.0
     consume = 1 + GRIM_CONSUME_MORE if grim else 1.0
-    darkness = min(DARKNESS_MAX, conceal + gain * cycle + grim_gain)
+    fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
+    darkness = min(DARKNESS_MAX, conceal + gain * cycle + grim_gain + fortune)
     melee = "Melee" in types
     from builder.preview.infiltrator import shade_limit_bonus  # (NEWS1: Dissimulation / Deceptive Coin, provisional)
 
     limit = SHADE_LIMIT + shade_limit_bonus(build)
-    shades = shades_alive(1 / used + 1 / speed, limit=limit) if used > 0 and melee else 0
+    makers = used + entered  # (Shroud, Bloodstalker and Into The Shadows each leave a Shade)
+    shades = shades_alive(1 / makers + 1 / speed, limit=limit) if makers > 0 and melee else 0
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
@@ -221,6 +228,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     basis = (f"{sources} give an Ambush every {cycle:.2f} s, {share:.0%} of {name}'s uses. Each Ambush: "
              f"{darkness:.3g} Darkness x{1 + DARKNESS_MORE * darkness * consume:.2f} (Conceal {conceal:.3g}"
              + (f"; Engulf in Darkness +{gain * cycle:.1f} a cycle: {gained}; explosions from {boom}" if gain > 0 else "")
+             + (f"; Dark Fortune +{fortune:.1f} a cycle (3 a second)" if fortune > 0 else "")
              + (f"; Grim Bargain +{grim_gain:.1f} a cycle from {crits:.2f} crits a second of {name}, each Darkness "
                 f"counted as {consume:.1f}" if grim else "")
              + f"; at most {DARKNESS_MAX}), {shades} Shade(s) repeating it at 50% less"
@@ -238,6 +246,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         plays.append(f"Use Shroud on cooldown next to the boss, then attack with {name} to Ambush")
     if baited > 0:
         plays.append(f"press Duplicity as the boss winds up and let its Shade take the Hit, then Ambush with {name}")
+    plays += entered_play
+    if fortune > 0:
+        plays.append("let Dark Fortune refill the Darkness between Ambushes")
     if gain > 0:
         plays.append("collect the Engulf explosions' Remnants (+5 Darkness each)")
     if grim and grim_gain > 0:
