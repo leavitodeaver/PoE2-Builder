@@ -119,3 +119,12 @@ def test_rhoa_mount_cancels_the_action_move_penalty_for_mounted_skills():
     assert models.rhoa_action_move(-70.0, {"Spear", "Melee"}, -100.0) == (-70.0, None)  # (a melee Spear skill)
     assert models.rhoa_action_move(-70.0, {"Bow"}, 0.0) == (-70.0, None)  # (no Rhoa Mount)
     assert models.rhoa_penalty(object()) == 0.0  # (a stand-in build)
+
+
+def test_movement_speed_per_poison_on_you_is_applied():
+    from builder.search import recovery
+
+    stats = {"PoisonStacksMax": 3, "PoisonStackPotential": 1.0, "SelfPoisonDuration": 100}
+    mods, rows = recovery.per_poison_lines(["10% increased Movement Speed for each Poison on you up to a maximum of 50%",
+                                            "Poison you inflict is Reflected to you"], stats)
+    assert mods and "30.0% increased Movement Speed" in rows[0]["value"]

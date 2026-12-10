@@ -192,3 +192,18 @@
     RhoaMountPlayer only; the coverage audit's one source, Rhoa Mount (RhoaMountPlayer)).
   sources: ["builder/search/models.py (rhoa_action_move, COV82)", "scratch/manager/research/cov82-poba3c-questions-r104.md (R104-26)"]
   status: proposed
+
+- id: model-cov82-movement-speed-per-poison-on-you
+  title: '"N% increased Movement Speed for each Poison on you up to a maximum of N%" applied at the build''s own Poisons on you (recovery.per_poison_lines; was a row)'
+  kind: pob_gap
+  model: poisons_on_you
+  match: '^\d+(?:\.\d+)?% increased Movement Speed for each Poison on you up to a maximum of \d+(?:\.\d+)?%$'
+  replace: []
+  confidence: theory
+  notes: >-
+    MECHC43's reader (recovery.PER_POISON_SPEED) gave it as a row ("movement isn't scored"). Since the manager's ruling
+    (10 Dec 03:55) movement speed moves DPS through coverage.MOVEMENT_READERS, so "1% increased Movement Speed" x the
+    capped count of the build's own reflected Poisons on you (poisons_on_you) now goes in like the Damage line
+    (model-read-mechc43-damage-per-poison-on-you). Carrier: the Cultivated hand-wraps (R33-19, MEDIUM-HIGH).
+  sources: ["builder/search/recovery.py (per_poison_lines, COV82)"]
+  status: proposed

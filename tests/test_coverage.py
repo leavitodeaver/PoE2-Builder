@@ -1418,7 +1418,8 @@ def test_train94_reads():
     assert model_entry(line) is None and play_row_entry(line).id == "play-row-mechc43-chaos-resistance-per-poison-on-you"
     assert recovery.PER_POISON_CHAOS.match(line)
     speed = "17% increased Movement Speed for each Poison on you up to a maximum of 50%"
-    assert model_entry(speed) is None and play_row_entry(speed) is None
+    # (COV82: movement speed moves DPS since the manager's 10 Dec 03:55 ruling, so the line is applied, not a row)
+    assert model_entry(speed).id == "model-cov82-movement-speed-per-poison-on-you" and play_row_entry(speed) is None
 
 
 def test_verisium_manifestations_is_a_modelled_skill():
