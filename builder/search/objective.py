@@ -758,6 +758,68 @@ def cost_replaced(stats: dict, pool: str) -> bool:
     return number(stats.get(COST_REPLACED + pool)) > 0
 
 
+# (POBAFIX3; THE MANAGER'S RULING, 10 Dec 06:39, binding, granted from SEARCH: r10/shared_functions.tsv) "in the FLOORS
+# (sustain / recovery / defence), a line gated by a part-time state adds NO BENEFIT whichever way the gate points ('while
+# X' or 'while NOT X'), and every part-time COST counts ... The headline (DPS) keeps weighing each box at its share."
+# The floors were read with every part-time box OFF (Search.floor_without), and for a box PoB also reads NEGATED (its
+# Condition tag with neg = true) the off state turns those lines ON: The Black Doubt's "While not on Full Life, Sacrifice
+# 10% of maximum Mana per Second to Recover that much Life" (ModParser 2565) gave the Life floors its Life all fight. Now
+# each floor is read at its WORST over the states (Objective.deficits, as run.floors_at_full_uptime already did): the
+# build as it is (every box on: a negated line's benefit off, a "while X" cost on), every box off (a "while X" benefit
+# off, a negated cost on: "Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently"), and, when the build holds
+# a negated line on some of its part-time boxes but not all, the two mixed states (Search.floor_without: the negated
+# boxes on and the rest off, every benefit off; the reverse, every cost on). Over those four states every pairing of a
+# "while X" line and a negated line on two boxes meets its floor in the state the ruling asks for (benefit + benefit:
+# the first mixed state; cost + cost: the second; "while X" cost + negated benefit: as it is; "while X" benefit +
+# negated cost: all off). Left (LOW, said): ONE box carrying a "while X" line and a "while not X" line on the same floor
+# whose wanted states conflict (a "while on Full Life" cost beside a "while not on Full Life" benefit) reads the worse
+# of its two states, neither of which has the cost without the benefit.
+# The lines, by the box they negate: PoB's negated Condition patterns (ModParser 1797-2083, 2565, 4407-4409, 5129, 5162,
+# 5253, 5698, 3182, 1879; ModCache's 37 data lines over 12 conditions, POBAFIX3's report (a)), for the boxes the search
+# can make part-time (conditions.CONDITIONS with a share; the flask slots). (checked: every `neg = true` Condition /
+# ActorCondition tag in ModParser.lua and ModCache.lua, v0.23.1; boxes PoB negates that the search never makes part-time:
+# LowLife / LowMana (weigh_life's choice), StunnedRecently, KilledRecently, AttackedRecently, Cursed, Blinded,
+# HaveIronReflexes and the other keystone flags; the one enemy-side negation, "against enemies that are affected by no
+# elemental ailments" (ModParser 2157), is DPS only.) Our own text readers of negated lines ("Deflected no Hits Recently",
+# recovery.deflect_rested_row) are rows already kept out of the floors.
+NEGATED_BOX_LINES = {
+    "conditionFullLife": re.compile(r"\b(?:while|when) (?:you are )?not on full life\b", re.I),
+    "conditionFullEnergyShield": re.compile(r"\b(?:while|when) (?:you are )?not on full energy shield\b", re.I),
+    "conditionHaveEnergyShield": re.compile(r"\b(?:while|if) you have no energy shield\b", re.I),
+    "conditionBeenHitRecently": re.compile(r"\bhave ?(?:n[o']t|not) been hit (?:by an attack )?recently\b"
+                                           r"|\btaken no damage from hits recently\b|\bhaven't taken damage recently\b", re.I),
+    "conditionCritRecently": re.compile(r"\bhaven't (?:crit|dealt a critical hit) recently\b", re.I),
+    "conditionSkillCritRecently": re.compile(r"\bhaven't (?:crit|dealt a critical hit) recently\b", re.I),
+    "conditionBlockedRecently": re.compile(r"\b(?:haven't|have not) blocked recently\b", re.I),
+    "conditionGainedPowerChargeRecently": re.compile(r"\bhaven't gained a power charge recently\b", re.I),
+    "conditionConsumedCorpseRecently": re.compile(r"\bhave ?(?:n[o']t|not) consumed a corpse recently\b", re.I),
+    "conditionShocked": re.compile(r"\bwhile not ignited, frozen or shocked\b", re.I),
+    "conditionIgnited": re.compile(r"\bwhile not ignited, frozen or shocked\b", re.I),
+}
+NEGATED_FLASK_LINE = re.compile(r"\bwhile under no flask effects\b", re.I)  # (PoB's UsingFlask, ModParser 1879)
+
+
+def negated_boxes(names, texts: list[str], flask_prefix: str = "flaskSlot:") -> set[str]:
+    """The part-time effects among `names` whose OFF state turns on a line the build holds (NEGATED_BOX_LINES' note):
+    a box PoB reads negated, or a flask slot when the build holds "while under no flask effects"."""
+    lowered = [str(t) for t in texts or ()]
+    flaskless = any(NEGATED_FLASK_LINE.search(t) for t in lowered)
+    return {name for name in names
+            if (name in NEGATED_BOX_LINES and any(NEGATED_BOX_LINES[name].search(t) for t in lowered))
+            or (flaskless and str(name).startswith(flask_prefix))}
+
+
+def worst_per_floor(found: list[tuple[str, float, bool | None]],
+                    others: list[list[tuple[str, float, bool | None]]]) -> list[tuple[str, float, bool | None]]:
+    """Each floor at its worst over the states (NEGATED_BOX_LINES' note): one entry per label, the largest shortfall."""
+    worst: dict[str, tuple[str, float, bool | None]] = {}
+    for entries in (found, *others):
+        for entry in entries:
+            if entry[0] not in worst or entry[1] > worst[entry[0]][1]:
+                worst[entry[0]] = entry
+    return list(worst.values())
+
+
 # (MECHBB4; COV76's bt2 (c), MECH-C's hook granted) The share of the main skill's per-second cost (PoB's cost x Speed)
 # the build really pays: a totem main re-places its totems only as they expire (models.totems_kept, totem_cost_share;
 # Build.added_stats publishes it below 1). Absent: 1.
@@ -1056,14 +1118,16 @@ class Objective:
 
     def deficits(self, stats: dict) -> list[tuple[str, float, bool | None]]:
         """(label, normalized deficit, hard) for everything currently short: the worst of the build as it is and the
-        build without the effects it keeps up for only part of the fight (floor_deltas: all of them off at once).
+        build without the effects it keeps up for only part of the fight (floor_deltas: all of them off at once, and the
+        mixed states for negated boxes), each floor at its worst (POBAFIX3, the manager's 06:39 ruling: NEGATED_BOX_LINES'
+        note; before, the whole state with the larger weight, so a part-time COST in the live state hid behind a heavier
+        shortfall with the boxes off, and a negated box's benefit counted in the off state).
         `hard`: True a game limit, False a request floor, None a SOFT floor (Penalty.soft: the note at soft_cost)."""
         found = self._deficits(stats)
-        for deltas in self.floor_deltas:
-            without = self._deficits({**stats, **{k: number(stats.get(k)) + d for k, d in deltas.items()}})
-            if self._weight(without) > self._weight(found):
-                found = without
-        return found
+        if not self.floor_deltas:
+            return found
+        return worst_per_floor(found, [self._deficits({**stats, **{k: number(stats.get(k)) + d for k, d in deltas.items()}})
+                                       for deltas in self.floor_deltas])
 
     def soft_deficits(self, stats: dict) -> list[tuple[str, float, None]]:
         """The soft floors short (deficits' entries with hard None)."""

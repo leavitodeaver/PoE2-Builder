@@ -53,9 +53,10 @@ from builder.search.models import (BYPASS_CUT, GLORY_SKILLS, MARK_CARRIERS, MODE
                                    press_use_rate)
 from builder.search.models import DEMISE_TIE, press_action
 from builder.search.objective import (
-    CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, GEM_GROUPS_POB, RECOVERY_INPUTS, SKILL_SLOTS, SKILL_SLOTS_POB, SUSTAIN_FIELDS,
+    CLEAR_FIELDS, COST_WARNINGS, DARKNESS_FIELDS, GEM_GROUPS_POB, NEGATED_BOX_LINES, RECOVERY_INPUTS, SKILL_SLOTS,
+    SKILL_SLOTS_POB, SUSTAIN_FIELDS,
     Objective,
-    main_dps,
+    main_dps, negated_boxes,
     number, shortfall,
     with_boss_recovery,
     with_life_es,
@@ -672,7 +673,7 @@ class Search:
         self.play_notes: dict[str, dict] = {}  # notes from choose_stationary and weigh_life, weigh_uptimes, for the result
         self.uptime_rows: list[dict] = []  # weigh_uptimes' effects, for the play guide
         self.uptime_cache: dict[str, tuple[float, dict]] = {}  # var -> (DPS without it / with it, stats deltas) (follow_uptimes)
-        self.uptime_floor: dict[frozenset, dict] = {}  # effects -> stats deltas with all of them off (floor_without)
+        self.uptime_floor: dict[frozenset, list] = {}  # effects -> the floors' states' stats deltas (floor_without)
         self.gems.conditions = self.conditions
         self.assumptions = Assumptions(self.build)
         self.build.reassume = self.assumptions.apply  # item what-ifs a model reads get a real trial (Build.item_deltas)
@@ -4141,9 +4142,17 @@ class Search:
             stats = dict(self.build.stats) if on_stats is None else on_stats
             effects = _part_time(self)
             infos = {var: effects[var][1] for var in names if var in effects}
-            self.uptime_floor[names] = _all_off(self, infos, stats)
-        deltas = self.uptime_floor[names]
-        return [deltas] if deltas else []
+            states = [_all_off(self, infos, stats)]
+            # (POBAFIX3, the manager's 06:39 ruling: objective.NEGATED_BOX_LINES' note) a box the build reads negated:
+            # the two mixed states too, so every benefit can be off and every cost on (one box alone needs neither: its
+            # off state and the build as it is are the two; Objective.deficits reads each floor at its worst)
+            maybe = [v for v in infos if v in NEGATED_BOX_LINES or v.startswith(FLASK_VAR)]
+            negated = negated_boxes(infos, _floor_texts(self), FLASK_VAR) if maybe and len(infos) > 1 else set()
+            if negated and len(negated) < len(infos):
+                states.append(_all_off(self, {v: i for v, i in infos.items() if v not in negated}, stats))
+                states.append(_all_off(self, {v: i for v, i in infos.items() if v in negated}, stats))
+            self.uptime_floor[names] = [d for d in states if d]
+        return list(self.uptime_floor[names])
 
     def choose_play(self) -> bool:
         """The play-style choices and fight weights (play_guide's spec): distance, standing still, Low Life."""
@@ -5312,6 +5321,11 @@ def _all_off(search: Any, infos: dict[str, dict], on_stats: dict) -> dict:
     off_stats = _off_stats(search, infos)
     return {k: number(v) - number(on_stats.get(k)) for k, v in off_stats.items()
             if isinstance(v, (int, float)) and number(v) != number(on_stats.get(k))}
+
+
+def _floor_texts(search: Any) -> list[str]:
+    """The build's lines (the bridge's sourceLines), for floor_without's negated boxes."""
+    return [line["text"] for line in search.build.call("sourceLines")["lines"]]
 
 
 def _off_stats(search: Any, infos: dict[str, dict]) -> dict:

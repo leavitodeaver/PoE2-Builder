@@ -1,0 +1,109 @@
+"""POBAFIX3 (the manager's ruling, 10 Dec 06:39): in the floors a part-time box adds no benefit whichever way its gate
+points ("while X" or "while NOT X") and every part-time cost counts (objective.NEGATED_BOX_LINES' note)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from builder.request.constraints import Penalty
+from builder.search import objective as objective_mod
+from builder.search.objective import negated_boxes, worst_per_floor
+
+BLACK_DOUBT = "While not on Full Life, Sacrifice 10% of maximum Mana per Second to Recover that much Life"
+
+
+def test_negated_boxes_by_the_builds_lines():
+    names = {"conditionFullLife", "conditionEnemyShocked", "flaskSlot:Flask 1:Ruby"}
+    assert negated_boxes(names, [BLACK_DOUBT]) == {"conditionFullLife"}
+    assert negated_boxes(names, ["20% faster start of Energy Shield Recharge when on Full Life"]) == set()
+    assert negated_boxes(names, ["10% increased Damage while under no Flask Effects"]) == {"flaskSlot:Flask 1:Ruby"}
+    hit = {"conditionBeenHitRecently"}
+    assert negated_boxes(hit, ["Evasion Rating is doubled if you have not been Hit Recently"]) == hit
+    assert negated_boxes(hit, ["35% less Damage taken if you haven't been Hit Recently"]) == hit
+    assert negated_boxes(hit, ["10% increased Armour if you've been Hit Recently"]) == set()
+    assert negated_boxes({"conditionCritRecently"},
+                         ["Cannot Regenerate Mana if you haven't dealt a Critical Hit Recently"]) == {"conditionCritRecently"}
+
+
+def test_each_floor_at_its_worst_state():
+    live = [("Skill cost sustain: Mana", 0.4, False)]
+    off = [("Life", 0.2, False), ("Skill cost sustain: Mana", 0.1, False)]
+    assert sorted(worst_per_floor(live, [off])) == [("Life", 0.2, False), ("Skill cost sustain: Mana", 0.4, False)]
+    assert worst_per_floor([], []) == []
+
+
+class _FloorBuild:
+    """Two part-time boxes: On Full Life (The Black Doubt: off = +200 Life a second, -40 Mana a second) and the boss
+    Shocked (a "while X" benefit: on = +30 Life a second)."""
+
+    def __init__(self):
+        self.config = {"conditionFullLife": True, "conditionEnemyShocked": True}
+
+    @property
+    def stats(self):
+        life, mana = 70.0, 50.0
+        if not self.config.get("conditionFullLife"):
+            life, mana = life + 200.0, mana - 40.0
+        if self.config.get("conditionEnemyShocked"):
+            life += 30.0
+        return {"LifeRegenRecovery": life, "ManaRegenRecovery": mana, "dps": 1000.0}
+
+    def set_config(self, values):
+        self.config.update(values)
+
+    def call(self, method, **kwargs):
+        if method == "sourceLines":
+            return {"lines": [{"text": BLACK_DOUBT, "source": "item"}]}
+        assert method == "getConfig"
+        return {"input": dict(self.config)}
+
+
+def _search(build):
+    from builder.search.inner import Search
+
+    active = {"conditionFullLife": {"label": "On Full Life", "value": True},
+              "conditionEnemyShocked": {"label": "Shocked", "value": True}}
+    build.objective = SimpleNamespace(dps=lambda stats: stats["dps"])
+    search = SimpleNamespace(build=build, uptime_cache={}, uptime_floor={},
+                             assumptions=SimpleNamespace(apply=lambda: False),
+                             conditions=SimpleNamespace(active=active, uptimes={"conditionFullLife": 0.6,
+                                                                                "conditionEnemyShocked": 0.5}))
+    search.floor_without = Search.floor_without.__get__(search)
+    return search
+
+
+def test_floor_without_adds_the_mixed_states_for_a_negated_box():
+    build = _FloorBuild()
+    search = _search(build)
+    states = search.floor_without({"conditionFullLife": 0.6, "conditionEnemyShocked": 0.5}, None)
+    # all off; the negated box on and the rest off (every benefit off); the negated box off alone (every cost on)
+    assert states == [{"LifeRegenRecovery": 170.0, "ManaRegenRecovery": -40.0},
+                      {"LifeRegenRecovery": -30.0},
+                      {"LifeRegenRecovery": 200.0, "ManaRegenRecovery": -40.0}]
+    assert build.config == {"conditionFullLife": True, "conditionEnemyShocked": True}  # put back
+
+
+def test_the_life_floor_gets_no_benefit_from_either_box_and_the_drain_counts(monkeypatch):
+    from builder.data import GameData
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    ctx = Context(make_payload(BuildRequest(main_skill="Ice Nova", floors={"resists": {}, "movement_speed": None,
+                                                                            "survive_boss_hits": False})))
+    objective = objective_mod.Objective(ctx)
+    objective.penalties = [Penalty("Life regeneration", "LifeRegenRecovery", 90.0)]
+    build = _FloorBuild()
+    objective.floor_deltas = _search(build).floor_without({"conditionFullLife": 0.6, "conditionEnemyShocked": 0.5}, None)
+    live = {**build.stats, "ManaPerSecondCost": 200.0}  # 100 Life a second; Mana 50 against 200: 25%, met
+    labels = {label: amount for label, amount, _ in objective.deficits(live)}
+    # Life: 70 a second with neither box's benefit (before: the off state's 270 hid the Shocked loss)
+    assert labels["Life regeneration"] == pytest.approx((90 - 70) / 90)
+    # Mana: the drain counts (10 against 200: 5%, short of 10%)
+    assert labels["Skill cost sustain: Mana"] == pytest.approx((objective_mod.SUSTAIN_FLOOR - 10 / 200)
+                                                              / objective_mod.SUSTAIN_FLOOR)
