@@ -530,46 +530,144 @@ function formatPrice(price) {
   return price < 1 ? price.toFixed(3) : price.toFixed(1);
 }
 
-function renderResult(result) {
-  const parts = [];
-  if (result.feasible) {
-    parts.push(el("div", { class: "verdict ok" }, "Every requirement is met."));
-  } else {
-    const heading = result.status === "invalid" ? "The request has errors:" : "Infeasible: no build met every requirement.";
-    parts.push(el("div", { class: "verdict bad" }, heading, el("ul", {},
-      (result.reasons || []).map((r) => el("li", {}, r)),
-      (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`)))));
+// (UI1 slice 3) the result page: a header (verdict, DPS headline, PoB code) and tabs, each a part of the result -------
+
+const RESULT_TABS = [
+  ["summary", "Summary", "DPS, defences and every requirement: requested vs delivered."],
+  ["skills", "Skills", "Each skill with its supports, as you socket them."],
+  ["gear", "Gear", "What to buy or craft for each slot, at today's prices, and why each item."],
+  ["tree", "Passive tree", "The passives this build allocates."],
+  ["play", "Play guide", "How to play it: the conditions the DPS counts on, and the campaign choices."],
+  ["labels", "Labels & assumptions", "Every number assumed, labelled or left out by PoB, and how to test it in game."],
+  ["search", "Search", "Keep working on this build, the skeletons searched and the search's own notes."],
+];
+let resultTab = sessionStorage.getItem("resultTab") || "summary";
+
+/** A tablist (arrow keys move between tabs, as WAI-ARIA tabs do) over the given panels: [[key, label, purpose, nodes, count]] */
+function tabbed(panels) {
+  const list = el("div", { class: "tabs", role: "tablist", "aria-label": "Parts of the result" });
+  const body = el("div", { class: "tab-panels" });
+  const buttons = [];
+  if (!panels.some(([key]) => key === resultTab)) resultTab = panels[0][0];
+  const select = (key, focus = false) => {
+    resultTab = key;
+    sessionStorage.setItem("resultTab", key);
+    for (const button of buttons) {
+      const on = button.dataset.tab === key;
+      button.setAttribute("aria-selected", String(on));
+      button.tabIndex = on ? 0 : -1;
+      if (on && focus) button.focus();
+    }
+    for (const panel of body.children) panel.hidden = panel.dataset.tab !== key;
+    if (typeof resultTree !== "undefined") resultTree?.redraw?.();
+  };
+  for (const [key, label, purpose, nodes, count] of panels) {
+    const button = el("button", { type: "button", role: "tab", class: "tab", id: `tab-${key}`, "aria-controls": `panel-${key}`,
+      "data-tab": key, onclick: () => select(key) }, label, count ? el("span", { class: "tab-count" }, String(count)) : null);
+    buttons.push(button);
+    list.append(button);
+    body.append(el("section", { class: "tab-panel", role: "tabpanel", id: `panel-${key}`, "aria-labelledby": `tab-${key}`, "data-tab": key },
+      el("p", { class: "tab-purpose" }, purpose), nodes));
   }
-  if (result.unfinished?.length) parts.push(unfinishedSection(result));
+  list.addEventListener("keydown", (event) => {
+    const at = buttons.findIndex((b) => b.dataset.tab === resultTab);
+    const move = { ArrowRight: 1, ArrowLeft: -1, Home: -at, End: buttons.length - 1 - at }[event.key];
+    if (move === undefined) return;
+    event.preventDefault();
+    select(buttons[(at + move + buttons.length) % buttons.length].dataset.tab, true);
+  });
+  select(resultTab);
+  return [list, body];
+}
+
+// The labels every result's numbers carry, as badges wherever they appear (the user's rule: assumptions stay visible)
+const LABEL_WORDS = /\b(UNVERIFIED|RE-CHECK|LOW|MEDIUM-LOW|MEDIUM|HIGH|ASSUMED|1\.0 preview\*?)\b/g;
+
+function markLabels(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (node.parentElement.closest(".label, textarea, button, .tipcard") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const text = node.nodeValue;
+    LABEL_WORDS.lastIndex = 0;
+    if (!LABEL_WORDS.test(text)) continue;
+    const out = document.createDocumentFragment();
+    let at = 0;
+    for (const match of text.matchAll(LABEL_WORDS)) {
+      out.append(text.slice(at, match.index),
+        el("span", { class: `label label-${match[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")}` }, match[1]));
+      at = match.index + match[0].length;
+    }
+    out.append(text.slice(at));
+    node.replaceWith(out);
+  }
+}
+
+function skillCards(result) {
+  const groups = result.groups.filter((g) => g.enabled && g.gems?.length);
+  if (!groups.length) return [el("p", { class: "hint" }, "No skills in this build.")];
+  const gemRow = (gem, support) => el("li", { class: `gem-row${support ? " support" : ""}` },
+    globalThis.Art ? Art.icon(support ? "gem" : "skill", gem.name, support ? 26 : 40) : null,
+    tipThing("skills", gem.name),
+    gem.level ? el("span", { class: "gem-level hint" }, `level ${gem.level}${gem.quality ? `, ${gem.quality}% quality` : ""}`) : null);
+  return [el("div", { class: "skill-cards" }, groups.map((g) => {
+    const [first, ...rest] = g.gems;
+    const flags = [g.main ? "main skill" : null, g.fromItem ? grantedFrom(g).trim().replace(/[()]/g, "") : null,
+      g.fullDPS && !g.main ? "counted in Full DPS" : null, g.set1 === false ? "weapon set 2" : null].filter(Boolean);
+    return el("article", { class: `skill-card${g.main ? " main" : ""}` },
+      el("ul", { class: "gem-list" }, gemRow(first, false), rest.map((gem) => gemRow(gem, true))),
+      flags.length ? el("div", { class: "skill-flags" }, flags.map((f) => el("span", { class: "kind" }, f))) : null);
+  }))];
+}
+
+function resultHeader(result) {
+  const s = result.summary;
+  const verdict = result.feasible
+    ? el("div", { class: "verdict ok" }, "Every requirement is met.")
+    : el("div", { class: "verdict bad" }, result.status === "invalid" ? "The request has errors:" : "Infeasible: no build met every requirement.",
+      el("ul", {}, (result.reasons || []).map((r) => el("li", {}, r)),
+        (result.relaxations || []).map((r) => el("li", {}, `Cheapest relaxation: ${r}`))));
+  if (!s) return [verdict];
+  const main = (result.groups || []).find((g) => g.main)?.gems?.[0]?.name;
+  const copy = el("button", { type: "button", class: "primary", onclick: async (event) => {
+    await navigator.clipboard.writeText(result.code);
+    event.target.textContent = "Copied";
+  } }, "Copy PoB code");
+  const badge = result.verified
+    ? el("span", { class: "badge" }, "verified: reloads to the same numbers")
+    : el("span", { class: "badge bad" }, "did not reload identically");
+  return [el("div", { class: "result-hero" },
+    main && globalThis.Art ? Art.icon("skill", main, 64, "hero-icon") : null,
+    el("div", { class: "hero-text" },
+      el("div", { class: "hero-build" }, `${s.ascendClassName || s.className}, level ${s.level}`,
+        main ? [" · ", tipThing("skills", main)] : null),
+      el("div", { class: "hero-dps" }, formatNumber(result.dps.full), el("span", { class: "hero-unit" }, " DPS"),
+        el("span", { class: "hint" }, ` full · main skill ${formatNumber(result.dps.main)}`
+          + (result.clear ? ` · clear ~${formatNumber(result.clear.score)} (approximate)` : "")
+          + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : ""))),
+      el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`)),
+    el("div", { class: "hero-actions" }, copy, badge)),
+  verdict,
+  el("details", { class: "code-box" }, el("summary", {}, "PoB code"),
+    el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true, "aria-label": "PoB code" }, result.code)))];
+}
+
+function renderResult(result) {
+  const section = (title, ...children) => el("div", { class: "result-section" }, el("h3", {}, title), ...children);
+  const tab = Object.fromEntries(RESULT_TABS.map(([key]) => [key, []]));
+  const counts = {};
+  if (result.unfinished?.length) tab.summary.push(unfinishedSection(result));
   if (result.summary) {
-    const s = result.summary;
-    parts.push(el("p", { class: "result-summary" }, el("strong", {}, `${s.ascendClassName}, level ${s.level}`),
-      ` · ${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`
-      + ` · Full DPS ${formatNumber(result.dps.full)} (main skill ${formatNumber(result.dps.main)})`
-      + (result.clear ? ` · clear score ~${formatNumber(result.clear.score)} (approximate: `
-        + `${formatNumber(result.clear.targets)} targets per use)` : "")
-      + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : "")));
-    parts.push(statTiles(result.stats, result.dps.full, result.clear?.score));
-    parts.push(...checksTable(result.checks));
-    const copy = el("button", {
-      type: "button",
-      onclick: async (event) => {
-        await navigator.clipboard.writeText(result.code);
-        event.target.textContent = "Copied";
-      },
-    }, "Copy");
-    const badge = result.verified
-      ? el("span", { class: "badge" }, "verified: reloads to the same numbers")
-      : el("span", { class: "badge bad" }, "did not reload identically");
-    parts.push(el("div", { class: "result-section" }, el("h3", {}, "PoB code", badge),
-      el("div", { class: "code-row" }, el("textarea", { rows: 3, readonly: true }, result.code), copy)));
-    if (result.focus) parts.push(focusSection(result));
-    if (result.code && result.saved_as) parts.push(keepWorkingSection(result));
+    tab.summary.push(statTiles(result.stats, result.dps.full, result.clear?.score), ...checksTable(result.checks));
+    if (result.focus) tab.summary.push(focusSection(result));
+    if (result.code && result.saved_as) tab.search.push(keepWorkingSection(result));
     if (result.shopping) {
-      parts.push(shoppingSection(result.shopping));
+      tab.gear.push(shoppingSection(result.shopping));
     } else {
       const gear = Object.entries(result.gear).sort();
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, `Gear · ${result.spent.toFixed(2)} divine`),
+      tab.gear.push(section(`Gear · ${result.spent.toFixed(2)} divine`,
         simpleTable(["Slot", "Item", "Base", { label: "Price (div)", num: true }, "Confidence"],
           gear.map(([slot, g]) => [slot,
             el("div", {}, g.unique || g.rare ? g.name : `${g.name} (normal)`,
@@ -578,30 +676,27 @@ function renderResult(result) {
               g.anoints?.length ? el("div", { class: "note" }, `Anointed: ${g.anoints.join(", ")}`) : null),
             g.base, formatPrice(g.price), g.confidence]))));
     }
+    counts.gear = Object.keys(result.gear || {}).length;
     if (result.why_items && Object.keys(result.why_items).length) {
       // (SEARCHC1) what each item does for the build: DPS and floors with it vs a plain base, and the runner-up
       const pct = (v) => (v == null ? "–" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Why each item"),
+      tab.gear.push(section("Why each item",
         simpleTable(["Slot", "Item", "Why", { label: "DPS vs plain base", num: true }, "Best other candidate"],
           Object.entries(result.why_items).sort().map(([slot, w]) => [slot, w.item, w.reason, pct(w.dps_change),
             w.runner_up ? `${w.runner_up.name} (score ${w.runner_up.score_vs_chosen >= 0 ? "+" : ""}${w.runner_up.score_vs_chosen})` : "–"]))));
     }
-    parts.push(el("div", { class: "result-section" }, el("h3", {}, "Skills"),
-      el("ul", { class: "gem-groups" }, result.groups.filter((g) => g.enabled).map((g) => {
-        const names = g.gems.flatMap((x, i) => [i ? " + " : null, tipThing("skills", x.name)]);
-        return el("li", {}, g.main ? el("strong", {}, names) : names,
-          g.fromItem ? grantedFrom(g) : "", g.fullDPS && !g.main ? " (counted in Full DPS)" : "",
-          g.set1 === false ? " (weapon set 2)" : "");
-      }))));
-    if (result.checklist) parts.push(checklistSection(result));
+    tab.skills.push(...skillCards(result));
+    counts.skills = result.groups.filter((g) => g.enabled && g.gems?.length).length;
+    tab.tree.push(el("div", { class: "result-tree-slot" }));
+    counts.tree = result.summary.allocated + result.summary.ascendancyAllocated;
+    if (result.checklist) tab.labels.push(checklistSection(result));
     if (result.assumptions?.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Assumptions * (PoB doesn't model these)"),
+      tab.labels.push(section("Assumptions * (PoB doesn't model these)",
         simpleTable(["Assumption", { label: "Value", num: true }, "Basis", "Confidence"],
           result.assumptions.map((a) => [`${a.label} *`, formatNumber(a.value), a.basis, a.confidence]))));
     }
     if (result.blind_spots?.length) {
-      parts.push(el("div", { class: "result-section" },
-        el("h3", {}, `PoB ignores ${result.blind_spots.length} line${result.blind_spots.length === 1 ? "" : "s"} or gem stat${result.blind_spots.length === 1 ? "" : "s"} on this build`),
+      tab.labels.push(section(`PoB ignores ${result.blind_spots.length} line${result.blind_spots.length === 1 ? "" : "s"} or gem stat${result.blind_spots.length === 1 ? "" : "s"} on this build`,
         el("p", { class: "hint" }, "Path of Building can't calculate these, so the numbers above leave them out "
           + "(they may help or hurt more than shown). Besides the lines PoB's parser ignores, this lists lines it "
           + "parses into something no calculation reads (no-op) and gem stats it never reads (gem stat)."),
@@ -610,13 +705,9 @@ function renderResult(result) {
             : b.as.length ? `* counted as: ${b.as.join("; ")} (${b.confidence})`
             : "no effect on the DPS or defences calculated here"]))));
     }
-    if (result.conditions.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Conditions turned on (the build sustains them)"),
-        simpleTable(["Condition", "Evidence"], result.conditions.map((c) => [
-          c.label + (c.value === true ? "" : ` = ${formatNumber(c.value)}`), c.evidence]))));
-    }
+    counts.labels = (result.assumptions?.length || 0) + (result.blind_spots?.length || 0) + (result.checklist?.length || 0);
     if (result.play_guide?.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "How to play it *"),
+      tab.play.push(section("How to play it *",
         el("p", { class: "hint" }, "Conditions the player or the fight decides, each switched for one recalculation of "
           + "the finished build. Rows the headline DPS counts give the DPS without them; the others give the DPS if "
           + "they hold. Player-controlled ones are assumed played as shown."),
@@ -624,23 +715,36 @@ function renderResult(result) {
           "In the headline", "What you do", "Confidence"], result.play_guide.map((r) => [
           r.label + " *", r.kind, formatNumber(r.dps_with), formatNumber(r.dps_without), r.counted ? "yes" : "no",
           r.play, r.confidence]))));
+      counts.play = result.play_guide.length;
+    }
+    if (result.conditions.length) {
+      tab.play.push(section("Conditions turned on (the build sustains them)",
+        simpleTable(["Condition", "Evidence"], result.conditions.map((c) => [
+          c.label + (c.value === true ? "" : ` = ${formatNumber(c.value)}`), c.evidence]))));
     }
     const quests = Object.entries(result.quests || {}).filter(([, v]) => v !== "None");
     if (quests.length) {
-      parts.push(el("div", { class: "result-section" }, el("h3", {}, "Campaign reward choices"),
+      tab.play.push(section("Campaign reward choices",
         simpleTable(["Quest", "Choice"], quests.map(([q, v]) => [q, v.replaceAll("\n\t", "; ")]))));
     }
   }
+  if (result.notes?.length) {
+    tab.labels.push(section("Notes from the search", ...result.notes.map((note) => el("p", { class: "note-line" }, note))));
+    counts.labels = (counts.labels || 0) + result.notes.length;
+  }
   if (result.probes?.length) {
-    parts.push(el("div", { class: "result-section" }, el("h3", {}, "Skeletons searched"),
+    tab.search.push(section("Skeletons searched",
       simpleTable(["Skeleton", { label: "DPS", num: true }, { label: "Clear (approx.)", num: true }, "Short of"],
         result.probes.map((p) => [p.skeleton, formatNumber(p.dps), formatNumber(p.clear), p.deficits.join(", ") || "–"]))));
   }
-  for (const note of result.notes || []) parts.push(el("p", { class: "hint" }, note));
-  parts.push(el("p", { class: "hint" }, `${formatNumber(result.evaluations)} PoB evaluations in ${result.seconds}s `
+  tab.search.push(el("p", { class: "hint" }, `${formatNumber(result.evaluations)} PoB evaluations in ${result.seconds}s `
     + `(${formatNumber(result.evals_per_second)}/s on ${result.workers} workers)`
     + (result.saved_as ? ` · saved as ${result.saved_as}` : "")));
-  $("run-result").replaceChildren(...parts);
+  for (const key of Object.keys(tab)) if (!tab[key].length) tab[key].push(el("p", { class: "hint" }, "Nothing here for this result."));
+  const panels = RESULT_TABS.filter(([key]) => key !== "tree" || result.summary)
+    .map(([key, label, purpose]) => [key, label, purpose, tab[key], counts[key]]);
+  $("run-result").replaceChildren(...resultHeader(result), ...tabbed(panels));
+  markLabels($("run-result"));
   globalThis.Tips?.keywordize($("run-result"));  // (UI1) the game's keywords in notes and rows open their card
 }
 

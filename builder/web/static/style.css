@@ -350,3 +350,69 @@ label.wide textarea { width: 100%; font-family: var(--font-mono); }
 .tip-implicit { color: #8888ff; opacity: 0.85; }
 .tip-missing { color: var(--muted); }
 .tip-source { padding: 4px 14px 6px; font-size: 0.7rem; color: #6f675c; border-top: 1px solid rgba(255, 255, 255, 0.05); text-align: right; }
+
+/* The game's art (art.js): icons, with a lettered placeholder until it is extracted ----------------------------------- */
+
+.art-icon {
+  --size: 24px; display: inline-grid; place-items: center; width: var(--size); height: var(--size); flex: none;
+  vertical-align: middle; overflow: hidden;
+}
+.art-icon img { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: auto; }
+.art-icon.art-none {
+  border-radius: 50%; background: var(--surface-3); border: 1px solid var(--border-strong); color: var(--muted);
+  font: 600 calc(var(--size) * 0.5) / 1 var(--font-game);
+}
+.art-icon.inline { margin-right: 4px; vertical-align: -4px; }
+.art-gem.art-none { color: var(--gem); border-color: color-mix(in srgb, var(--gem) 50%, transparent); }
+.art-unique.art-none { color: var(--rarity-unique); border-color: color-mix(in srgb, var(--rarity-unique) 50%, transparent); }
+.thing .art-icon.inline.art-none { display: none; } /* no art yet: the coloured name says enough */
+.tip-head .tip-art { display: block; margin: 2px auto 6px; }
+
+/* The result page (UI1 slice 3): header, tabs, skill cards, labels ----------------------------------------------- */
+
+.result-hero { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.hero-icon { border: 1px solid var(--border-strong); border-radius: 4px; background: #0b0907; padding: 2px; }
+.hero-text { flex: 1; min-width: 260px; }
+.hero-build { font-family: var(--font-game); font-size: 1.15rem; color: var(--heading); }
+.hero-dps { font-size: 2.1rem; font-weight: 700; color: #f3e3c0; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.hero-unit { font-size: 1rem; color: var(--heading); font-weight: 600; }
+.hero-dps .hint { font-size: 0.85rem; font-weight: 400; }
+.hero-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.code-box { margin: 10px 0 0; }
+.code-box > summary { cursor: pointer; color: var(--muted); font-size: 0.88rem; }
+.code-box .code-row { margin-top: 6px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 18px; border-bottom: 1px solid var(--border-strong); }
+.tab {
+  border: 1px solid transparent; border-bottom: 0; border-radius: 4px 4px 0 0; background: none; color: var(--muted);
+  padding: 8px 14px; font-family: var(--font-game); font-size: 0.98rem; display: inline-flex; gap: 6px; align-items: center;
+}
+.tab:hover { color: var(--text); background: var(--surface-2); }
+.tab[aria-selected="true"] {
+  color: var(--heading); background: linear-gradient(180deg, var(--surface-3), var(--surface)); border-color: var(--border-strong);
+  margin-bottom: -1px; box-shadow: inset 0 2px 0 var(--accent);
+}
+.tab-count { font-family: var(--font-body); font-size: 0.72rem; padding: 0 7px; border-radius: 999px; background: #0b0907; color: var(--muted); border: 1px solid var(--border); }
+.tab-panels { padding-top: 4px; }
+.tab-purpose { margin: 10px 0 0; color: var(--muted); font-size: 0.88rem; }
+.tab-panel > .result-section:first-of-type { margin-top: 14px; }
+
+.skill-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 14px; }
+.skill-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.skill-card.main { border-color: var(--border-strong); box-shadow: inset 0 0 0 1px rgba(201, 137, 63, 0.25); }
+.gem-list { list-style: none; margin: 0; padding: 0; position: relative; }
+.gem-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.gem-row:first-child { font-size: 1.02rem; padding-bottom: 6px; }
+.gem-row.support { margin-left: 18px; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--gem) 45%, transparent); }
+.gem-row .thing .art-icon.inline { display: none; } /* the row's own icon is enough */
+.gem-level { margin-left: auto; font-size: 0.78rem; }
+.skill-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.note-line { margin: 6px 0; color: var(--text); font-size: 0.9rem; }
+
+.label { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; padding: 0 6px; border-radius: 3px;
+  border: 1px solid; line-height: 1.5; vertical-align: 1px; }
+.label-unverified, .label-re-check { color: #ffb4a8; border-color: #8a3b30; background: #3a1813; }
+.label-low, .label-medium-low { color: #f2c98b; border-color: #7a5726; background: #33240f; }
+.label-medium { color: #e6dc9a; border-color: #6d6326; background: #2a2710; }
+.label-high { color: #a9e0b8; border-color: #2e5a3c; background: #142a1b; }
+.label-assumed, .label-1-0-preview { color: #b9c9f0; border-color: #3b4f80; background: #151d33; }
