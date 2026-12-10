@@ -79,3 +79,34 @@ def test_no_placement_made_then_uses_spend_pobs_cost_not_ten_thousand(monkeypatc
     spend, held, _ = assumptions.Assumptions.totem_use_spend(fake, main, own, 3.0)
     assert held["Mana"] == pytest.approx(floor)
     assert spend["Mana"] == pytest.approx(cost * 2.0 * 3.0)
+
+
+# --- Verglas reads Midnight Zenith's crystals with the boss walking out (MECHBB5's 3cbac5bbd rule; an OVERCOUNT) ---
+
+def test_midnight_breaks_standing_boss_unchanged():
+    level = {}
+    old = models.midnight_breaks(2.0, 4.0, 3000.0, 0.2, level, 10.0, 4768.0)
+    assert models.midnight_breaks(2.0, 4.0, 3000.0, 0.2, level, 10.0, 4768.0, 0.0) == old
+    assert "walks out" not in old[2]
+
+
+def test_midnight_breaks_walk_out_cuts_the_crystals_verglas_reads():
+    level = {}
+    still, life, _ = models.midnight_breaks(2.0, 4.0, 3000.0, 0.2, level, 10.0, 4768.0)
+    walked, life2, how = models.midnight_breaks(2.0, 4.0, 3000.0, 0.2, level, 10.0, 4768.0, 0.5, "test moves")
+    assert life2 == life and 0 < walked < still
+    # (the same count Midnight Zenith's own model scores as explosions on the boss)
+    made = 2.0 * models.MIDNIGHT_DEFAULTS[models.MIDNIGHT_PETALS_STAT] / models.MIDNIGHT_DEFAULTS[models.MIDNIGHT_NEED_STAT] \
+        * models.MIDNIGHT_DEFAULTS[models.MIDNIGHT_PER_STAT]
+    hit_time = math.ceil(4768.0 / 3000.0) / 4.0
+    assert walked == pytest.approx(models.midnight_explosions(made, hit_time, 0.2, 10.0, 10.0, 0.5))
+    assert "walks out" in how and "test moves" in how and f"{still:.3f}" in how
+
+
+def test_verglas_gain_falls_with_the_walk_out():
+    main = Skill("Ice Strike", 1, attack=True, melee=True)
+    still = models.midnight_breaks(2.0, 4.0, 3000.0, 0.2, {}, 10.0, 4768.0)
+    walked = models.midnight_breaks(2.0, 4.0, 3000.0, 0.2, {}, 10.0, 4768.0, 0.5)
+    gain = lambda got: models.verglas_model(main, [models.VERGLAS], 0.0, 0.0, "", "", 0.0, 0.0, "",
+                                            others=(("Midnight Zenith", got[0], got[1], got[2]),))[0][0]["value"]
+    assert gain(walked) < gain(still)

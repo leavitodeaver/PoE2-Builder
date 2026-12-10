@@ -19695,11 +19695,7 @@ class Assumptions:
 
         kill_petals, kill_how = models.midnight_kill_petals(number(stats.get(bosses_mod.KILLS_STAT)), crit)
         # (MECHBB5, MECHD9's survey: an OVERCOUNT) the boss's moves out of a crystal's blast a second
-        boss = {**stats, "_boss": stats.get("_boss") or getattr(build.ctx.request, "boss", None)}
-        radius = models.MIDNIGHT_WALK_RADIUS
-        there, leave_how = bosses_mod.still_there(boss, radius, 1.0)
-        leave = -math.log(max(there, 1e-12))
-        leave_fixed = -math.log(max(bosses_mod.still_there(boss, radius, 1.0, moves="fixed")[0], 1e-12))
+        leave, leave_fixed, leave_how = self.midnight_leave(stats)
         mods, notes = models.midnight_zenith_model(
             hits * crit, f"{main.name}'s {hits:.3f} hits a second x {crit:.0%} crit chance", hits if area else 0.0, hit,
             breakers, breakers_how, number(crystal.get("AverageDamage")), level, number(crystal.get("Duration")),
@@ -20821,6 +20817,17 @@ class Assumptions:
         own_only = by and by.endswith("a crystal)")  # (the main skill's own hits: one segment, R49-4)
         return (models.GLACIAL_BOLT, walls if by else 0.0, life, how, True, 1.0 if own_only else segments)
 
+    def midnight_leave(self, stats: dict) -> tuple[float, float, str]:
+        """(MECHBB5's reading, shared by MECHBB6) (the boss's moves out of a Midnight Zenith crystal's blast a second,
+        the same with every move the mean length, how): bosses.still_there at models.MIDNIGHT_WALK_RADIUS."""
+        from builder.search import bosses as bosses_mod
+
+        boss = {**stats, "_boss": stats.get("_boss") or getattr(self.build.ctx.request, "boss", None)}
+        radius = models.MIDNIGHT_WALK_RADIUS
+        there, how = bosses_mod.still_there(boss, radius, 1.0)
+        fixed = bosses_mod.still_there(boss, radius, 1.0, moves="fixed")[0]
+        return -math.log(max(there, 1e-12)), -math.log(max(fixed, 1e-12)), how
+
     def zenith_crystals(self, found, main, stats):
         """(GEM36) Midnight Zenith's Ice Crystals for Verglas: (name, destroyed a second, Life, how), or None without a
         Zenith group. The inputs Assumptions.midnight_zenith (MECHB55's) gives midnight_zenith_model, read the same way
@@ -20844,8 +20851,12 @@ class Assumptions:
         hit = number(read.get("AverageHit")) or number(read.get("MainHandAverageHit"))
         group = build.main_group()
         breakers, breakers_how = self.locus_breaks(group["index"], main.name) if group else (0.0, "no main group")
+        # (MECHBB6: MECHBB5's walk-out (3cbac5bbd) for Verglas too, an OVERCOUNT before: a crystal the boss walked out
+        # of isn't broken, your hits following the boss, so it gives no Verglas either)
+        leave, _fixed, leave_how = self.midnight_leave(stats)
         rate, life, how = models.midnight_breaks(hits * crit, hits if area else 0.0, hit, breakers, level,
-                                                 number(crystal.get("Duration")), number(row.get("iceCrystalLife")))
+                                                 number(crystal.get("Duration")), number(row.get("iceCrystalLife")),
+                                                 leave, leave_how)
         return (models.MIDNIGHT_ZENITH, rate, life, f"{how}; {main.name}'s {hits:.3f} hits a second x {crit:.0%} crit "
                 f"chance; breakers: {breakers_how}")
 

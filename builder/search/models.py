@@ -15254,11 +15254,13 @@ def verglas_model(main: Skill | None, supports: list[str], walls: float, wall_li
 
 
 def midnight_breaks(crits: float, area_hits: float, hit: float, breakers: float, level: dict, seconds: float,
-                    life: float) -> tuple[float, float, str]:
+                    life: float, leave: float = 0.0, leave_how: str = "") -> tuple[float, float, str]:
     """(Midnight Zenith's Ice Crystals destroyed a second, a crystal's Life, how) for verglas_model's `others` (GEM36):
     midnight_zenith_model's own steps on the same inputs (MECHB55's model, read, not changed): petals from the main
     skill's crits, crystals made, broken by its Area hits after ceil(Life / hit) hits or by the build's breakers
-    (midnight_explosions; an expiring crystal isn't destroyed)."""
+    (midnight_explosions; an expiring crystal isn't destroyed). (MECHBB6) `leave`: the boss's moves out of a crystal's
+    blast a second (MIDNIGHT_WALK_RADIUS' note, MECHBB5's): a crystal is broken only while the boss is still there (your
+    hits and breakers follow the boss), so one it walked out of expires, destroyed by nothing; 0: the boss stands still."""
     get = lambda k: number(level.get(k)) or MIDNIGHT_DEFAULTS[k]
     gain, need, per, limit = get(MIDNIGHT_PETALS_STAT), get(MIDNIGHT_NEED_STAT), get(MIDNIGHT_PER_STAT), get(MIDNIGHT_LIMIT_STAT)
     life = life if life > 0 else get(MIDNIGHT_LIFE_STAT)
@@ -15266,11 +15268,15 @@ def midnight_breaks(crits: float, area_hits: float, hit: float, breakers: float,
     made = max(crits, 0.0) * gain / need * per
     k = math.ceil(life / hit) if hit > 0 else 0
     hit_time = k / area_hits if area_hits > 0 and k > 0 else None
-    rate = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit)
+    rate = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit, leave)
+    still = midnight_explosions(made, hit_time, max(breakers, 0.0), seconds, limit) if leave > 0 else rate
+    walk = (f"; the boss walks out of a crystal's {MIDNIGHT_WALK_RADIUS:g} m blast {leave:.3f} times a second "
+            f"({leave_how or 'bosses.still_there'}), so {rate:.3f} broken a second, not the {still:.3f} of a boss "
+            "standing still (a row)") if leave > 0 else ""
     how = (f"{made:.3f} made a second from {crits:.3f} crits on the boss, " + (
         f"broken by {k} Area hits each ({hit_time:.1f} s)" if hit_time is not None and hit_time <= seconds else
         "not broken by the main skill's own hits") + f", {breakers:.3f} breaker uses a second; at most {limit:g} alive, "
-        f"{seconds:g} s each ({MIDNIGHT_ENTRY}'s reading)")
+        f"{seconds:g} s each ({MIDNIGHT_ENTRY}'s reading){walk}")
     return rate, life, how
 
 
