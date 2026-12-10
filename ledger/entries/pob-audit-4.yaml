@@ -6,7 +6,7 @@
   title: 'Every other "Killed Recently" / "on Kill for N seconds" wording at the build''s own Kills (recovery.killed_recently_lines, POBA4)'
   kind: pob_gap
   model: kills
-  match: '^(\d+(?:\.\d+)?% increased Movement Speed if you''ve Killed Recently|\d+(?:\.\d+)?% increased Armour and Evasion Rating if you''ve killed a Taunted Enemy Recently|\d+(?:\.\d+)?% increased Elemental Damage if you''ve Killed a Cursed Enemy Recently|Adds \d+ to \d+ Lightning Damage for each Shocked Enemy you''ve Killed Recently|You take \d+(?:\.\d+)? Chaos Damage per second for \d+(?:\.\d+)? seconds on Kill)$'
+  match: '^(\d+(?:\.\d+)?% increased Movement Speed if you''ve Killed Recently|\d+(?:\.\d+)?% increased Armour and Evasion Rating if you''ve killed a Taunted (?:Enemy|Target) Recently|\d+(?:\.\d+)?% increased Elemental Damage if you''ve Killed a Cursed (?:Enemy|Target) Recently|Adds \d+ to \d+ Lightning Damage for each Shocked (?:Enemy|Target) you''ve Killed Recently|You take \d+(?:\.\d+)? Chaos Damage per second for \d+(?:\.\d+)? seconds on Kill)$'
   replace: []
   confidence: theory
   notes: >-
