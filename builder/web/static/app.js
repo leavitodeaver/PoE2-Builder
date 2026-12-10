@@ -743,20 +743,36 @@ function renderOwned() {
   const list = $("owned-list");
   list.replaceChildren();
   ownedItems.forEach((item, index) => {
-    list.append(el("li", { class: item.read?.error ? "error" : "" }, describeOwned(item.read), " ",
-      el("button", { type: "button", class: "icon", "aria-label": "Remove this item", onclick: () => {
-        ownedItems.splice(index, 1);
-        renderOwned();
-      } }, "×")));
+    const remove = el("button", { type: "button", class: "icon", "aria-label": "Remove this item", onclick: () => {
+      ownedItems.splice(index, 1);
+      renderOwned();
+    } }, "×");
+    // (UI4) a read item shows as its in-game card (itemcard.js), with its slot beside it
+    if (item.read?.card && !item.read.error && globalThis.ItemCard) {
+      remove.className = "";
+      remove.textContent = "Remove";
+      list.append(el("li", { class: "owned-card" }, ItemCard.render(item.read.card, { compact: true }),
+        el("div", { class: "owned-side" }, `In ${item.read.slot}`, remove)));
+      return;
+    }
+    list.append(el("li", { class: item.read?.error ? "error" : "" }, describeOwned(item.read), " ", remove));
   });
 }
 
 function setupOwned() {
   fillSelect($("owned-slot"), OWNED_SLOTS, "Auto (from the item)");
-  const preview = (message, ok) => {
+  // (UI4) the read item's card under the preview line, before it is added
+  const cardHolder = el("div", { class: "owned-preview-card", hidden: true });
+  $("owned-preview").after(cardHolder);
+  const showCard = (read) => {
+    cardHolder.replaceChildren(...(read?.card && !read.error && globalThis.ItemCard ? [ItemCard.render(read.card)] : []));
+    cardHolder.hidden = !cardHolder.childElementCount;
+  };
+  const preview = (message, ok, read) => {
     $("owned-preview").textContent = message;
     $("owned-preview").hidden = false;
     $("owned-add").disabled = !ok;
+    showCard(ok ? read : null);
   };
   const reset = () => { ownedPending = null; $("owned-add").disabled = true; };
   $("owned-text").addEventListener("input", reset);
@@ -769,7 +785,7 @@ function setupOwned() {
       ownedPending = read.error ? null : { text, slot: read.slot, read };
       // (UI4) what the reader worked out itself (a missing Rarity line, a unique's version) is said beside it
       const worked = (read.card?.notes ?? []).filter((note) => !/^Properties marked/.test(note)).join(" ");
-      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.${worked ? ` ${worked}` : ""}`, !read.error);
+      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.${worked ? ` ${worked}` : ""}`, !read.error, read);
     } catch (error) {
       preview(`Couldn't read it: ${error.message}`, false);
     }
@@ -781,6 +797,7 @@ function setupOwned() {
     $("owned-text").value = "";
     $("owned-add").disabled = true;
     $("owned-preview").hidden = true;
+    showCard(null);
     renderOwned();
   });
 }
