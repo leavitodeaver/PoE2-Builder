@@ -5100,14 +5100,19 @@ def pain_attunement_10(texts: list[str], stats: dict) -> tuple[list[dict], list[
     if old:
         mods += [models.raw_mod("CritMultiplier", "MORE", 100 * (1 / 0.7 - 1), tag="PainAttunement10", condition="FullLife"),
                  models.raw_mod("CritMultiplier", "MORE", 100 * (1 / 1.3 - 1), tag="PainAttunement10", condition="LowLife")]
-    life, free = _num(stats.get("Life")), _num(stats.get("LifeUnreserved"))
-    low = 1.0 if (life > 0 and free <= 0.35 * life) or any(PAIN_COUNT_LOW.search(t) for t in lines) else 0.0
+    # (LOWLIFE1) the one Low Life reading, lowlife.all_fight: the build's own threshold ("instead" lines), a plain
+    # count-as line, a cross-pool line only when its other pool is reserved down (was: a fixed 35% and ANY "count as on
+    # Low Life" line, the Mana-conditional one too). stats["_low_life"]: the caller's (bool, how) when it read it.
+    from builder.search import lowlife
+
+    held, why = stats.get("_low_life") or lowlife.all_fight(lines, stats)["Life"]
+    low = 1.0 if held else 0.0
     rate = boss_hits.landing_hits(stats) * low
     up = 1 - math.exp(-rate * seconds) if rate > 0 else 0.0
     if up > 0:  # (a 1.0 tree's line too: PoB isn't relied on to parse it, the model gives it)
         mods.append(models.raw_mod("Damage", "MORE", more * up, tag="PainAttunement10"))
-    how = (f"on Low Life all fight ({'a count-as line' if low and free > 0.35 * life else f'{free:,.0f} of {life:,.0f} Life unreserved'})"
-           if low else "not on Low Life (unreserved Life above 35%, no count-as line): 0, the tool keeps you healthy")
+    how = (f"on Low Life all fight ({why})" if low else
+           f"not on Low Life all fight ({why}): 0, the tool keeps you healthy")
     return mods, [{"label": "Pain Attunement (1.0): more Damage when Hit on Low Life*",
                    "value": f"{more * up:.1f}% more Damage on average ({up:.0%} up)",
                    "basis": (f"1.0.0 line 833: {more:g}% more Damage for {seconds:g} s when Hit on Low Life; {how}; the "
