@@ -149,3 +149,23 @@ def test_plague_other_poison_reads_each_group_at_its_rate():
     assert best == pytest.approx(100.0) and total == pytest.approx(160.0)  # (Gas Arrow 400 x 0.25; Viper Strike 60)
     assert "Gas Arrow's Poison Cloud 400.0 x0.250 its press scale" in how  # (its cloud set's, POE2T14465)
     assert "Zombie" not in how and how.count("Plague Bearer") == 0 and how.count("Viper Strike") == 1
+
+
+# ---- the manager 10 Dec 04:44 (4), RESEARCH104 R104-13: the Volcano's reach is PoB's Eruption secondary radius ----
+def test_volcano_reach_reads_pobs_scaled_secondary_radius():
+    sets = [{"label": "Eruption", "AreaOfEffectRadiusSecondary": 39}, {"label": "Projectiles", "AreaOfEffectRadius": 6}]
+    reach, base, how = models.volcano_spray_reach(sets, 1.2)
+    assert base == pytest.approx(3.9) and reach == pytest.approx(3.9 * 1.2) and "R104-13" in how
+    assert models.volcano_spray_reach([{"label": "Projectiles"}], 1.0)[:2] == (3.0, 3.0)  # (none read: the 3 m base)
+    hits, n, _ = models.volcano_spray_hits(sets, 0.5, 1.0)
+    assert hits == pytest.approx(5 * ((0.6 + 0.5) / 3.9) ** 2)
+
+
+def test_side_volcano_uses_the_reach_and_names_the_speed_row():
+    sets = [{"label": "Eruption", "AreaOfEffectRadiusSecondary": 39, "AverageDamage": 100.0},
+            {"label": "Projectiles", "AreaOfEffectRadius": 6, "ProjectileCount": 5, "Duration": 8.0,
+             "AverageDamage": 20.0}]
+    scale, how, rows = models.volcano_side_model("Volcano", sets, 0.3, 1.2, 0.125, 3, (0.0, 0.0, "still"))
+    assert "3.90 m" in how and "4.68 m disc" in how and "the reach without its projectile speed" in rows
+    _, _, rows = models.volcano_side_model("Volcano", sets, 0.3, 1.0, 0.125, 3, (0.0, 0.0, "still"))
+    assert "without its projectile speed" not in rows

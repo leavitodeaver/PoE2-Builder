@@ -22678,7 +22678,7 @@ class Assumptions:
                     objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * v_scale
                     notes.append({"label": f"{name} (side group {g.get('label') or g['index']}): its random sprays on "
                                            "the boss*", "value": f"x{v_scale:.3f}",
-                                  "confidence": "LOW-MEDIUM (random, R102-50) / LOW (the 3 m reach, the boss's moves)",
+                                  "confidence": "LOW-MEDIUM (random, R102-50) / LOW (the boss's moves)",
                                   "basis": f"{v_how}: x{v_scale:.3f}. Rows: {v_rows}",
                                   "play": (f"Press {name} under the boss: its sprays land at random around it, so "
                                            "it hits only while the boss stays near it; recast it when the boss walks "

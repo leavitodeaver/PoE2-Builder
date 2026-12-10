@@ -78,6 +78,14 @@ def test_a_side_volcanos_presses_pay_their_mana_in_the_cost_cap(engine):
     # (POE2T14461: 73 Mana x 0.125 presses/s = 9.1 off the 17.6 regenerated; the cap reads x0.162 with it)
     assert presses > 0 and spend > 0 and spend / presses == pytest.approx(73.0, rel=0.05)
     assert "presses PoB doesn't charge" in note["basis"]
+    # (R104-13: the sprays' reach is PoB's Eruption-set secondary radius, 3 m base, the build's area modifiers in)
+    group = next(g for g in build.groups() if any(x.get("name") == side for x in g.get("skills") or []))
+    sets = build.call("setRates", index=group["index"], active=1).get("sets") or []
+    eruption = next(x for x in sets if x.get("label") == "Eruption")
+    reach, base, how = models.volcano_spray_reach(sets, 1.0)
+    print("PROBE volcano reach", eruption.get("AreaOfEffectRadiusSecondary"), eruption.get("AreaOfEffectRadius"), reach)
+    assert models.number(eruption.get("AreaOfEffectRadiusSecondary")) >= 30 and base == pytest.approx(
+        models.number(eruption["AreaOfEffectRadiusSecondary"]) / 10) and "R104-13" in how
 
 
 def test_a_plague_bearer_main_stores_its_side_skills_poison(engine):

@@ -31139,7 +31139,7 @@ LINGER_STAY = {"Thunderstorm": ("AreaOfEffectRadius", 1), "Firestorm": ("AreaOfE
 # 4 s (no Duration stat on the set; solaris_spear_number_of_pulses x solaris_spear_pulse_delay_ms at base: quality /
 # level mods to them not read, LOW); the Impact is instant (not cut); its Ignited Ground (2 -> 4 m) is an ailment
 # source, conditions' reader. Volcano as a SIDE skill: since MECHBB6 its own model, volcano_side_model (R102-50: random
-# sprays over the boss's path; the 3 m reach still UNVERIFIED).
+# sprays over the boss's path; the 3 m reach a real stat since R104-13, volcano_spray_reach).
 SOLARIS_PULSE_SECONDS = 4.0  # (ONE constant: 20 pulses x 0.2 s; GLORY_INSTANCE and lingering_main_model read it)
 LINGER_STAY_PARTS = {"Storm Lance": (("Lodged Spear", "AreaOfEffectRadius", None, 3),
                                      ("Frenzy-Charged", "AreaOfEffectRadiusSecondary", None, 0)),
@@ -45744,6 +45744,26 @@ def volcano_limit(main: Skill | None) -> float:
     level = (main.gem_level if main is not None else None) or 20
     return 1.0 + (1.0 if level >= 10 else 0.0) + (1.0 if level >= 20 else 0.0)
 VOLCANO_SPRAY_REACH, VOLCANO_SPRAY_COUNT, VOLCANO_SPRAY_RADIUS = 3.0, 5.0, 0.6  # m, projectiles, m (R57-5's base values)
+# (MECHBB7; RESEARCH104 R104-13, research/lane-questions-10dec-r104.md; the manager 10 Dec 04:44 (4)) The 3 m reach is a
+# real stat, HIGH: active_skill_base_secondary_area_of_effect_radius 30 on VolcanoPlayer's Eruption set (PoB act_str.lua
+# 20245; poe2db's card), so it is no longer UNVERIFIED. Area of Effect modifiers scale a secondary radius (PoB CalcOffence
+# 589-594: AreaOfEffect + AreaOfEffectSecondary, calcRadius; MEDIUM-HIGH): the reach is PoB's own Eruption-set
+# AreaOfEffectRadiusSecondary (the build's area modifiers in; before, 3 m whatever the area: an UNDERCOUNT of the reach,
+# so of the sprays' spread, i.e. an OVERCOUNT of hits a spray on a large-area build, an UNDERCOUNT of the stay), else the
+# 3 m base; x the build's ProjectileSpeedMod (the 80% speed variation scatters the landing distance, so speed stretches
+# it: R102-50 / R104-13, LOW-MEDIUM; row: no speed scaling).
+
+
+def volcano_spray_reach(sets: list[dict], speed_mod: float = 1.0) -> tuple[float, float, str]:
+    """(MECHBB7, R104-13 above) (the sprays' reach m, the reach without the speed scaling (a row), how) from the Volcano
+    group's setRates `sets` and the build's ProjectileSpeedMod."""
+    eruption = next((x for x in sets or [] if x.get("label") == "Eruption"), {})
+    own = number(eruption.get("AreaOfEffectRadiusSecondary")) / 10
+    base = own if own > 0 else VOLCANO_SPRAY_REACH
+    speed = speed_mod if speed_mod > 0 else 1.0
+    where = (f"PoB's {own:.2f} m (the 3 m base secondary radius with your area modifiers, R104-13)" if own > 0
+             else f"the {VOLCANO_SPRAY_REACH:g} m base (R104-13; no PoB secondary radius read)")
+    return base * speed, base, f"{where} x its projectile speed x{speed:.2f} (LOW-MEDIUM; row without it {base:.2f} m)"
 # (MECHB116; the one rule, AUDIT60 A60-100 / AUDIT61 A61-6; MECHD9's survey "Volcano 8 s, 3 m": x0.72 on the default
 # boss; an OVERCOUNT) The Volcano stays where it erupted (under the boss) and sprays for its life `up`; its sprays reach the
 # boss only while it stays within the spray's disc: x bosses.stay_share(the disc's reach, up) on the sprays (the
@@ -45757,11 +45777,11 @@ def volcano_spray_hits(sets: list[dict], boss_radius: float, speed_mod: float = 
     got = next((x for x in sets if x.get("label") == "Projectiles"), {})
     n = number(got.get("ProjectileCount")) or VOLCANO_SPRAY_COUNT
     rho = number(got.get("AreaOfEffectRadius")) / 10 or VOLCANO_SPRAY_RADIUS
-    reach = VOLCANO_SPRAY_REACH * (speed_mod if speed_mod > 0 else 1.0)
+    reach, _, reach_how = volcano_spray_reach(sets, speed_mod)
     hits = n * min(1.0, ((rho + max(boss_radius, 0.0)) / reach) ** 2)
-    return hits, n, (f"{n:g} projectiles a spray landing over a {reach:.2f} m disc around the Volcano under the boss, each "
-                     f"bursting {rho:.2f} m: those within {rho:.2f} + {boss_radius:.2f} m (the boss's radius) hit, "
-                     f"{hits:.2f} a spray (R57-5, LOW: the spray's reach UNVERIFIED)")
+    return hits, n, (f"{n:g} projectiles a spray landing over a {reach:.2f} m disc around the Volcano under the boss "
+                     f"({reach_how}), each bursting {rho:.2f} m: those within {rho:.2f} + {boss_radius:.2f} m (the boss's "
+                     f"radius) hit, {hits:.2f} a spray (R57-5's even disc, LOW)")
 
 
 # (MECHBB6; RESEARCH102 R102-50, VOL-1, research/mechd31-commands-volcano-vines-r102.md, LOW-MEDIUM; the manager 10 Dec
@@ -45770,8 +45790,8 @@ def volcano_spray_hits(sets: list[dict], boss_radius: float, speed_mod: float = 
 # note: an OVERCOUNT kept until VOL-1). R102-50: the sprays are RANDOM, not aimed (no targeting / mortar-aim stat on its
 # sets 283-285: checked by RESEARCH102; a clip with no enemy shows them scattered 1-3 m around it), their landing distance
 # spread by the 80% projectile speed variation, so EVEN IN DISTANCE (more near the middle than an even disc) out to the
-# reach, which grows with projectile speed (VOLCANO_SPRAY_REACH 3 m x the build's ProjectileSpeedMod: the 3 m itself
-# UNVERIFIED, as R57-5). Each spray's n projectiles land at random angles, d uniform on [0, reach]; one hits the boss when
+# reach, which grows with projectile speed (volcano_spray_reach: PoB's Eruption secondary radius, 3 m base x the build's area
+# modifiers, R104-13, x the build's ProjectileSpeedMod). Each spray's n projectiles land at random angles, d uniform on [0, reach]; one hits the boss when
 # it lands within its burst rho + the boss's half-width. R102-50's model line keeps R57-5's EVEN DISC as the headline
 # (the spread over the disc's area) and the distance-even spread as a ROW (volcano_spray_share: more near the middle, so
 # more hits on a boss standing on it). The Volcano stays where it was cast (on the boss); the boss moves as
@@ -45853,18 +45873,20 @@ def volcano_side_model(name: str, sets: list[dict], boss_radius: float, speed_mo
         return 1.0, "", ""
     n = number(got.get("ProjectileCount")) or VOLCANO_SPRAY_COUNT
     rho = number(got.get("AreaOfEffectRadius")) / 10 or VOLCANO_SPRAY_RADIUS
-    reach = VOLCANO_SPRAY_REACH * (speed_mod if speed_mod > 0 else 1.0)
+    reach, unsped, reach_how = volcano_spray_reach(sets, speed_mod)
     near = rho + max(boss_radius, 0.0)
     duration = number(got.get("Duration")) or VOLCANO_DURATION
     life = round(min(duration, max(limit, 1.0) / presses), 2)
     rate, metres, moves_how = moves
     hits = volcano_side_hits(n, reach, near, life, rate, metres)
+    # (MECHBB7, R104-13: the row without the projectile-speed stretch; None where the speed is x1)
+    flat = (volcano_side_hits(n, unsped, near, life, rate, metres) if abs(reach - unsped) > 1e-9 else None)
     by_distance = volcano_side_hits(n, reach, near, life, rate, metres, "distance")
     still = n * volcano_spray_share(0.0, reach, near)
     disc = n * min(1.0, (near / reach) ** 2)
     how = (f"{name}'s sprays are random, not aimed (R102-50, LOW-MEDIUM): {n:g} projectiles a spray, each landing at "
-           f"random over a {reach:.2f} m disc (3 m x its projectile speed x{speed_mod:.2f}; the 3 m UNVERIFIED; even "
-           f"over its area, R57-5's spread, R102-50's headline), bursting {rho:.2f} m: those within {near:.2f} m of the "
+           f"random over a {reach:.2f} m disc ({reach_how}; even over its area, R57-5's spread, R102-50's headline), "
+           f"bursting {rho:.2f} m: those within {near:.2f} m of the "
            f"boss (+ its {boss_radius:g} m) hit. "
            f"The Volcano stays where it was cast on the boss, spraying every {VOLCANO_SPRAY_EVERY:g} s of its "
            f"{life:.2f} s (its {duration:.2f} s, at most Limit {limit:g} / {presses:.3f} presses a second); the boss "
@@ -45883,6 +45905,7 @@ def volcano_side_model(name: str, sets: list[dict], boss_radius: float, speed_mo
         rows = (f"even in distance (R102-50: the 80% speed variation; more near the middle) over the same paths "
                 f"x{spray(by_distance):.3f}; the boss standing on it: even disc x{spray(disc):.3f}, even in distance "
                 f"x{spray(still):.3f}" + (f"; no Slam sprays x{hits:.3f}" if slammed > 0 else "")
+                + (f"; the reach without its projectile speed x{spray(flat):.3f}" if flat is not None else "")
                 + "; one hit a spray (PoB's) x1")
         return spray(hits), how, rows
     eruption = next((number(x.get("AverageDamage")) for x in sets if x.get("label") == "Eruption"), 0.0)
@@ -45898,7 +45921,9 @@ def volcano_side_model(name: str, sets: list[dict], boss_radius: float, speed_mo
              f"hits x {projectile:.1f} / {eruption:.1f} (a projectile hit over the eruption hit, PoB's AverageDamage)")
     rows = (f"even in distance (R102-50) over the same paths x{scale(by_distance):.3f}; the boss standing on it: even "
             f"disc x{scale(disc):.3f}, even in distance x{scale(still):.3f}; one hit a spray x{scale(1.0):.3f}"
-            + (f"; no Slam sprays x{1 + timed * hits * per:.3f}" if slammed > 0 else "") + "; no spray (PoB's) x1")
+            + (f"; no Slam sprays x{1 + timed * hits * per:.3f}" if slammed > 0 else "")
+            + (f"; the reach without its projectile speed x{scale(flat):.3f}" if flat is not None else "")
+            + "; no spray (PoB's) x1")
     return scale(hits), how, rows
 
 
@@ -45962,7 +45987,7 @@ def volcano_channel_model(main: Skill | None, scored: str | None, sets: list[dic
             hits, n, hits_how = volcano_spray_hits(sets, boss_radius, speed_mod)
             spray_gain = (timed + slammed) * hits * per
             if boss is not None:  # (MECHB116: the boss stays within the spray's disc for stay_share of its life)
-                v_reach = VOLCANO_SPRAY_REACH * (speed_mod if speed_mod > 0 else 1.0)
+                v_reach = volcano_spray_reach(sets, speed_mod)[0]  # (MECHBB7, R104-13)
                 v_stay, v_how = bosses.stay_share(boss, v_reach, up)
                 v_fixed = bosses.stay_share(boss, v_reach, up, moves="fixed")[0]
                 rows += (f"; the sprays with the boss standing still x{factor + spray_gain:.3f}; every move its mean "
