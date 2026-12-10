@@ -12037,6 +12037,12 @@ function bridge.chargeGain()
 		flaskDurationInc = inc("FlaskDuration"), charmDurationInc = inc("CharmDuration"),
 		lifeRecoveryInc = inc("FlaskRecovery") + inc("FlaskLifeRecovery"),
 		manaRecoveryInc = inc("FlaskRecovery") + inc("FlaskManaRecovery"),
+		-- (POBAFIX1; POBA4 ranks 49 / 64 / 437 / 466 / 505 / 523) the build's global recovery rates of Life / Mana flasks,
+		-- as PoB's calcFlaskRecovery (CalcPerform 1587, 1618-1622) and CalcDefence's LifeRecoveryRateMod /
+		-- ManaRecoveryRateMod (1669-1673, on PoB's flask LifeRecovery / ManaRecovery too) read them: flasks.recovery_length
+		flaskRateInc = inc("FlaskRecoveryRate"), lifeFlaskRateInc = inc("FlaskLifeRecoveryRate"),
+		manaFlaskRateInc = inc("FlaskManaRecoveryRate"),
+		lifeRateMod = output.LifeRecoveryRateMod or 1, manaRateMod = output.ManaRecoveryRateMod or 1,
 		charmLimit = math.min(modDB:Override(nil, "CharmLimit") or modDB:Sum("BASE", nil, "CharmLimit"), BRIDGE_R10.charmCap()),
 		-- (MECHC5, AUDIT14 A14-2) "Gain a Flask Charge when you deal a Critical Hit" (PoB's FlaskChargeOnCritChance, its
 		-- "while at maximum Frenzy Charges" threshold tag evaluated here), the main skill's crits; "reduced / increased Flask

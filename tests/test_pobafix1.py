@@ -32,3 +32,57 @@ def test_flask_readers_take_the_scaled_amount():
     full = {"kind": "Flask", "lifeTotal": 1000.0, "duration": 3.0, "chargesUsed": 10}
     tenth = dict(full, lifeTotal=100.0, recoveryMore=0.1)
     assert flasks.use_amount(tenth, gain, "Life") == pytest.approx(flasks.use_amount(full, gain, "Life") * 0.1)
+
+
+def _life(**kw) -> dict:
+    return {"kind": "Flask", "pool": "Life", "lifeTotal": 1000.0, "duration": 4.0, "chargesUsed": 10, **kw}
+
+
+def test_flask_rates_shorten_the_recovery_and_the_effect():
+    """Ranks 49 / 64 / 437 / 466 / 505 / 523: the build's global flask rate, its Life flask rate and its Life Recovery
+    rate shorten a Life flask's recovery (same total) and its effect; a Mana flask takes the Mana ones; charms none."""
+    from dataclasses import replace
+
+    gain = flasks.Charges(flask_rate_inc=50.0, life_flask_rate_inc=100.0, life_rate_mod=1.2, mana_flask_rate_inc=900.0)
+    assert flasks.rate_divisor(_life(), gain) == pytest.approx(1.5 * 2.0 * 1.2)
+    assert flasks.recovery_length(_life(), gain) == pytest.approx(4.0 / 3.6)
+    assert flasks.duration(_life(), gain) == pytest.approx(4.0 / 3.6)
+    mana = {"kind": "Flask", "pool": "Mana", "manaTotal": 100.0, "duration": 4.0}
+    assert flasks.rate_divisor(mana, replace(gain, mana_rate_mod=0.5)) == pytest.approx(1.5 * 10.0 * 0.5)
+    charm = {"kind": "Charm", "duration": 4.0}
+    assert flasks.duration(charm, gain) == pytest.approx(4.0)
+    assert flasks.rate_divisor(_life(), flasks.Charges()) == 1.0
+
+
+def test_faster_recovery_raises_the_capped_rate_only():
+    """One use per recovery length: a faster rate lets the charges' uses through (up to the new cap), never more
+    Life per use."""
+    from dataclasses import replace
+
+    base = flasks.Charges(life_flask=10.0, life_effect_kept=True)  # 1 use / s, far above 1 / 4 s; drunk at full
+    info = _life()
+    slow = flasks.recovery_per_second(info, base, "Life", own=True)
+    fast = flasks.recovery_per_second(info, replace(base, flask_rate_inc=100.0), "Life", own=True)
+    assert slow == pytest.approx(1000.0 / 4.0)
+    assert fast == pytest.approx(1000.0 / 2.0)
+    assert flasks.use_amount(info, replace(base, flask_rate_inc=100.0), "Life") == pytest.approx(1000.0)
+
+
+def test_pool_rate_row_switch(monkeypatch):
+    """POE2_FLASK_POOL_RATE=0 (FLASK_POOL_RATE off): the row 'flasks unaffected by Life / Mana Recovery rate'
+    (RESEARCH104 R104-37, LOW-MEDIUM)."""
+    monkeypatch.setattr(flasks, "FLASK_POOL_RATE", False)
+    gain = flasks.Charges(flask_rate_inc=50.0, life_rate_mod=2.0)
+    assert flasks.rate_divisor(_life(), gain) == pytest.approx(1.5)
+
+
+def test_charge_gain_sends_the_rates():
+    text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    for field in ('flaskRateInc = inc("FlaskRecoveryRate")', 'lifeFlaskRateInc = inc("FlaskLifeRecoveryRate")',
+                  'manaFlaskRateInc = inc("FlaskManaRecoveryRate")', "lifeRateMod = output.LifeRecoveryRateMod or 1",
+                  "manaRateMod = output.ManaRecoveryRateMod or 1"):
+        assert field in text
+    gain = flasks.Charges.from_bridge({"flaskRateInc": 10, "lifeFlaskRateInc": 20, "manaFlaskRateInc": 30,
+                                       "lifeRateMod": 1.1, "manaRateMod": 0.5})
+    assert (gain.flask_rate_inc, gain.life_flask_rate_inc, gain.mana_flask_rate_inc, gain.life_rate_mod,
+            gain.mana_rate_mod) == (10, 20, 30, 1.1, 0.5)

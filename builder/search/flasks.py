@@ -236,6 +236,13 @@ class Charges:
     sanguine_alt: tuple = ()  # (MECHC103, A66-3) under 1.0: spent_life_charges' 0.5 reading, (made, need, how), for the row (after the positional fields)
     # (MECHD30, A66-56: BOUNTY_10's note) flat Life Flask, Mana Flask and Charm charges per add kill (each pool), 1.0's Bounty
     bounty_flat: float = 0.0
+    # (POBAFIX1: recovery_length's note) the build's global "increased Flask Recovery rate", "Flask Life / Mana Recovery
+    # rate" (INC sums) and PoB's LifeRecoveryRateMod / ManaRecoveryRateMod (multipliers); filled by keyword
+    flask_rate_inc: float = 0.0
+    life_flask_rate_inc: float = 0.0
+    mana_flask_rate_inc: float = 0.0
+    life_rate_mod: float = 1.0
+    mana_rate_mod: float = 1.0
 
     @classmethod
     def of(cls, build) -> Charges:
@@ -421,6 +428,11 @@ class Charges:
                    life_flask_to_es=bool(data.get("lifeFlaskToEs", False)),
                    life_flask_es_instead=bool(data.get("lifeFlaskEsInstead", False)),
                    es_recovery_mod=float(data.get("esRecoveryMod") or 1.0),
+                   flask_rate_inc=float(data.get("flaskRateInc") or 0.0),
+                   life_flask_rate_inc=float(data.get("lifeFlaskRateInc") or 0.0),
+                   mana_flask_rate_inc=float(data.get("manaFlaskRateInc") or 0.0),
+                   life_rate_mod=float(data.get("lifeRateMod") or 1.0),
+                   mana_rate_mod=float(data.get("manaRateMod") or 1.0),
                    **bloom_fields(data.get("blooms") or {}))
 
 
@@ -1615,7 +1627,40 @@ def duration(info: dict, gain: Charges) -> float:
     inc = gain.charm_duration_inc if info.get("kind") == "Charm" else gain.flask_duration_inc
     if info.get("kind") == "Charm" and info.get("corrupted"):  # (MECHC95: CORRUPTED_CHARM_DURATION's note)
         inc += gain.corrupted_charm_duration_inc
-    return max(0.0, info.get("duration", 0) * (1 + inc / 100))
+    return max(0.0, info.get("duration", 0) * (1 + inc / 100) / rate_divisor(info, gain))
+
+
+# A Life / Mana flask's recovery rate from the build (POBAFIX1; POBA4's full redo, ranks 49 / 64 / 437 / 466 / 505 /
+# 523: an OVERCOUNT of the "during Flask effect" uptimes and an UNDERCOUNT of the recovery cap). bridge.flaskData's
+# duration holds the flask's OWN "increased Recovery rate" only (Item.lua 2611-2612: base x local duration / local rate);
+# the build's global "increased Flask Recovery rate" (PoB FlaskRecoveryRate), "Flask Life / Mana Recovery rate"
+# (FlaskLifeRecoveryRate / FlaskManaRecoveryRate) and Life / Mana Recovery rate (PoB's LifeRecoveryRateMod /
+# ManaRecoveryRateMod, Mind over Matter's 50% less Mana Recovery Rate in it) reached none of our readers: the recovery
+# came at the base pace and the effect (which lasts while the flask recovers: Item.lua shortens the duration by the
+# local rate the same way) ran its full length. Now the same total over duration / (1 + flask rate) / (1 + pool flask
+# rate) / the pool's Recovery rate, as PoB's own calcFlaskRecovery (CalcPerform 1618-1622) and CalcDefence 1749 (its
+# LifeRecovery x LifeRecoveryRateMod) count a flask kept at full. The Flask-rate lines say "Flask" in their text (HIGH);
+# whether Life / Mana Recovery rate speeds flasks in PoE2 is RESEARCH104 R104-37's best judgment yes (LOW-MEDIUM,
+# UNVERIFIED: the PoE rule that recovery rate applies to every recovery; PoB applies it too): POE2_FLASK_POOL_RATE=0 is
+# the row "flasks unaffected by Life / Mana Recovery rate". Charms have no recovery: untouched.
+FLASK_POOL_RATE = os.environ.get("POE2_FLASK_POOL_RATE", "1") != "0"
+
+
+def rate_divisor(info: dict, gain: Charges) -> float:
+    """How many times faster than its own pace a Life / Mana flask recovers (the note above); 1 for charms and others."""
+    pool = info.get("pool")
+    if info.get("kind") != "Flask" or pool not in ("Life", "Mana"):
+        return 1.0
+    pool_inc = gain.life_flask_rate_inc if pool == "Life" else gain.mana_flask_rate_inc
+    pool_mod = (gain.life_rate_mod if pool == "Life" else gain.mana_rate_mod) if FLASK_POOL_RATE else 1.0
+    divisor = (1 + gain.flask_rate_inc / 100) * (1 + pool_inc / 100) * pool_mod
+    return divisor if divisor > 0 else 1.0
+
+
+def recovery_length(info: dict, gain: Charges) -> float:
+    """A Life / Mana flask's recovery time at the build's rates (its own duration, Flask Effect Duration left out as
+    recovery_per_second has it: RESEARCH on POBA4 ranks 154 / 471)."""
+    return (info.get("duration") or 0) / rate_divisor(info, gain)
 
 
 def uptime(info: dict, gain: Charges, pool: str | None = None, trigger: str = "") -> float:
@@ -1868,7 +1913,7 @@ def recovery_per_second(info: dict, gain: Charges, pool: str, raw: str = "", own
     less = (1 - min(gain.life_flask_less, 100) / 100) if pool == "Life" else low_mana_more(raw, pool, gain)  # (MECHC34, K5-3)
     if (info.get("constant") or reverie_constant(info, gain, pool)) and total > 0:
         # theory: its effect is its recovery, applied without a use, so the whole amount over every duration, end to end
-        length = info.get("duration") or 0
+        length = recovery_length(info, gain)  # (POBAFIX1: rate_divisor's note)
         return total * (1 + inc / 100) * less / length if length > 0 else 0.0
     if total <= 0 or used <= 0 or thrown(gain, pool) or (pool == "Life" and gain.life_flask_unusable):
         return 0.0
@@ -1880,7 +1925,7 @@ def recovery_per_second(info: dict, gain: Charges, pool: str, raw: str = "", own
         # manually" (Opportunity: "Used when you release a skill with Perfect Timing") recovers only at its trigger's
         # rate, as uses_per_second already has it (MECHC48 / MECHC25); this reader ran it at its charge rate)
         uses = min(uses, event[0])
-    length = info.get("duration") or 0
+    length = recovery_length(info, gain)  # (POBAFIX1: the build's flask and pool recovery rates)
     instant = instant_share(gain, pool, raw)
     capped = min(uses, 1 / length) if length > 0 else uses
     # (MECHC38) the instant part comes all at once, so only the gradual part waits out the duration (one use at a time)
