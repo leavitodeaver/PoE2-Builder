@@ -60,39 +60,77 @@ def test_a_side_solaris_takes_the_beams_uptime_too():
 def test_command_mana_by_level():
     assert models.command_mana("Supporting Fire", 20) == 83 and models.command_mana("Supporting Fire", 1) == 8
     assert models.command_mana("Supporting Fire", None) == 83  # (item-granted: level 20)
-    assert models.command_mana("Supporting Fire", 99) == 505 and models.command_mana("Skeletal Reaver", 20) == 0
+    assert models.command_mana("Supporting Fire", 99) == 505
+    # (MECHD33: every player Command costs Mana, GrantedEffectsPerLevel CostAmounts, 26650308)
+    assert models.command_mana("Skeletal Reaver", 20) == 83 and models.command_mana("Skeletal Frost Mage", 20) == 173
+    assert models.command_mana("Skeletal Storm Mage", 20) == 155 and models.command_mana("Mist Raven", 1) == 8
+    assert models.command_mana("Mad Flight", 20) == 0 and models.command_mana("Unknown", 20) == 0
+
+
+def test_command_kind_maps_the_button_keys():
+    assert models.command_kind("Command: Skeletal Frost Mage (Ice Armour)") == "Skeletal Frost Mage"
+    assert models.command_kind("Command: Shattering Roar") == models.SKELETAL_BRUTE
+    assert models.command_kind("Command: Azmerian Wolf") == "Azmerian Wolf"
+    assert models.command_kind("Command: Nothing Here") is None
 
 
 class _Build:
-    def __init__(self, volcano=0.0, command=0.0, cost=40.0):
-        self.linger_presses = {"Volcano": volcano} if volcano else {}
-        self.item_presses = {"Command: Supporting Fire": (command, "x")} if command else {}
-        self.cost = cost
+    """A stand-in: group 1 the main (Spark), 2 a side Volcano (40 Mana), 3 a side cooldown spell (30 Mana, 4 s)."""
+
+    def __init__(self, volcano=0.0, command=None, cost=40.0, main="Spark"):
+        self.player_time_shares = {"uses": {models.press_uses_key(2, "Volcano"): volcano}} if volcano else {}
+        self.item_presses = dict(command or {})
+        self.cost, self.main = cost, main
 
     def main_group(self):
-        return {"index": 1}
+        return {"index": 2 if self.main == "Volcano" else 1}
 
     def groups(self):
-        return [{"index": 1, "skills": [{"name": "Spark"}]}, {"index": 2, "skills": [{"name": "Volcano"}]}]
+        return [{"index": 1, "gems": [{"name": "Spark"}], "skills": [{"name": "Spark"}]},
+                {"index": 2, "gems": [{"name": "Volcano"}], "skills": [{"name": "Volcano"}]},
+                {"index": 3, "gems": [{"name": "Frost Wall"}], "skills": [{"name": "Frost Wall"}]}]
 
     def call(self, what, **kw):
-        assert what == "useRates" and kw["indices"] == [2] and kw["actives"] == [1]
-        return {"rates": [{"name": "Volcano", "manaCost": self.cost}]}
+        assert what == "useRates"
+        rows = {2: {"index": 2, "name": "Volcano", "manaCost": self.cost},
+                3: {"index": 3, "name": "Frost Wall", "manaCost": 30.0, "cooldown": 4.0, "speed": 2.0}}
+        return {"rates": [rows[i] for i in kw["indices"] if i in rows]}
 
 
-def _press_mana(build, main="Spark", found=()):
+def _press_mana(build, main="Spark", found=(), skip=None):
     from builder.search.assumptions import Assumptions
     a = Assumptions.__new__(Assumptions)
     a.build = build
-    return a.press_mana(models.Skill(main, group=1), list(found))
+    return a.press_mana(models.Skill(main, group=1), list(found), skip)
 
 
-def test_press_mana_charges_a_side_volcano_and_the_command():
-    spend, how = _press_mana(_Build(volcano=0.125, command=0.1), found=[models.Skill("Supporting Fire", level=18)])
-    assert spend == pytest.approx(40 * 0.125 + 68 * 0.1)
-    assert "Volcano" in how and "Death From Above" in how and "gem level 18" in how
-    assert _press_mana(_Build()) == (0.0, "")
-    assert _press_mana(_Build(volcano=0.125), main="Volcano")[0] == 0.0  # (a Volcano main: PoB's own cost)
+def test_press_mana_charges_every_side_press_and_every_command():
+    """(MECHD33; the manager 10 Dec 06:33 / 06:52, AUDIT71 via MECHBB7: every pressed side skill and Command, not only
+    a side Volcano and Death From Above)"""
+    from builder.search import conditions
+
+    wall = conditions.skill_use_rate({"index": 3, "name": "Frost Wall", "manaCost": 30.0, "cooldown": 4.0,
+                                      "speed": 2.0})[0]
+    assert wall > 0
+    spend, how = _press_mana(_Build(volcano=0.125, command={"Command: Supporting Fire": (0.1, "x")}),
+                             found=[models.Skill("Supporting Fire", level=18)])
+    assert spend == pytest.approx(40 * 0.125 + 30 * wall + 68 * 0.1)
+    assert "Volcano" in how and "Frost Wall" in how and "Supporting Fire" in how and "gem level 18" in how
+    # (a pressed Volcano's group fed the main's meta gem: mana_cap_row's feeders charge it, not here)
+    assert _press_mana(_Build(volcano=0.125), skip={2})[0] == pytest.approx(30 * wall)
+    # (a Volcano main: PoB's own cost; its group isn't a side group)
+    assert _press_mana(_Build(volcano=0.125, main="Volcano"), main="Volcano")[0] == pytest.approx(30 * wall)
+
+
+def test_press_mana_charges_each_command_once():
+    presses = {"Command: Skeletal Brute": (0.25, "x"), "Command: Shattering Roar": (0.25, "x"),
+               "Command: Skeletal Frost Mage": (0.1, "x"), "Command: Skeletal Frost Mage (Ice Armour)": (0.1, "x"),
+               "Command: Mad Flight": (0.5, "x"), "Wardbound Minions": (1.0, "x")}
+    build = _Build(command=presses)
+    build.groups = lambda: [{"index": 1, "gems": [{"name": "Spark"}], "skills": [{"name": "Spark"}]}]
+    spend, how = _press_mana(build)
+    assert spend == pytest.approx(83 * 0.25 + 173 * 0.1 * 2)  # (the Roar's alias once; Mad Flight costs 0)
+    assert "Shattering Roar" not in how
 
 
 # ---- the manager 10 Dec 04:44 (3), BUILDTEST3 bt23: a Plague Bearer MAIN's store from the other groups' Poisons ----

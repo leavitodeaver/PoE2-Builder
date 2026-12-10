@@ -111,3 +111,44 @@ def test_a_plague_bearer_main_stores_its_side_skills_poison(engine):
     # (POE2T14466: Poisonburst Arrow's Poison Burst set 61.1 x its 0.412 press scale = 25.2 stored from; before, 0)
     assert best > 0 and "Poison Burst" in how and "nothing stored" not in note["value"]
     assert added and "fixed" in added[0]["args"] and added[0]["value"] > 0
+
+
+@pytest.mark.parametrize("side", ["Frost Wall", "Orb of Storms"])
+def test_a_pressed_side_spells_mana_reaches_the_cost_cap(engine, side):
+    """(MECHD33; the manager 10 Dec 06:33 / 06:52, AUDIT71 via MECHBB7: before, only a side Volcano's and Death From
+    Above's Mana reached the cap) a Spark main with a costly side spell: press_mana charges the side group's useRates
+    manaCost x its uses a second (the ledger's granted presses, else skill_use_rate), and the cap's basis names it."""
+    from builder.request.schema import Choices
+    from builder.search import assumptions as assumptions_mod, conditions
+
+    main = "Spark"
+    payload = make_payload(BuildRequest(main_skill=main, level=90, require=Choices(skills=[side])))
+    skeletons = enumerate_skeletons(Context(payload), [main, side])
+    if not skeletons or not skeletons[0]:
+        pytest.skip(f"no skeleton places {side} beside {main}")
+    search = Search(engine, None, payload, skeletons[0][0].as_dict(), 0, full=True)
+    search.setup(quests=False)
+    search.resolve()
+    search.settle_still()
+    build = search.build
+    group = next((g for g in build.groups() if any(x.get("name") == side for x in g.get("skills") or [])), None)
+    assert group is not None
+    build.set_group(index=group["index"], enabled=True, fullDPS=True)
+    search.settle_still()
+    search.settle_still()
+    found = [models.Skill.of(s) for s in build.call("activeSkills")["skills"] if not s["disabled"]]
+    spend, how = search.assumptions.press_mana(next(s for s in found if s.name == main), found)
+    row = next(iter(r for r in build.call("useRates", indices=[group["index"]])["rates"] if r.get("name") == side), {})
+    granted = ((getattr(build, "player_time_shares", None) or {}).get("uses") or {}).get(
+        models.press_uses_key(group["index"], side))
+    uses = models.number(granted) if granted is not None else conditions.skill_use_rate(
+        row, models.press_choices(build))[0]
+    note = next((n for n in search.assumptions.active if n.get("label") == models.MANA_CAP_LABEL), None)
+    print(f"PROBE {side}: manaCost {row.get('manaCost')} x {uses:.4f}/s (granted {granted}); press_mana {spend:.2f} "
+          f"({how}); cap {note and note.get('value')}")
+    cost = models.number(row.get("manaCost"))
+    if cost <= 0 or uses <= 0:
+        pytest.skip(f"{side} costs {cost} Mana at {uses} uses/s here: nothing to charge")
+    assert side in how and spend >= cost * uses * 0.999
+    if note is not None:
+        assert "presses PoB doesn't charge" in note["basis"] and side in note["basis"]

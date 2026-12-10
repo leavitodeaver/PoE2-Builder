@@ -20814,8 +20814,11 @@ class Assumptions:
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
             # (MECHBB7: the presses no PoB cost field holds, a fixed spend off the income: press_mana's note)
-            pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found) if pool == "Mana"  # (stand-in selfs)
-                                         else (0.0, ""))
+            # (MECHD33: the groups feeding the main's meta gem are charged by mana_cap_row's feeders: not again)
+            fed_groups = {(f.get("row") or {}).get("index") for group in (feeders or {}).values() for f in group
+                          if number(f.get("used")) > 0} - {None}
+            pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found, fed_groups) if pool == "Mana"
+                                         else (0.0, ""))  # (stand-in selfs)
             if pressed_mana > 0:
                 extra -= pressed_mana
                 how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
@@ -22772,48 +22775,49 @@ class Assumptions:
                               "play": f"Recast {name} on the boss when it walks out of it."})
         return notes
 
-    def press_mana(self, main: models.Skill | None, found: list | None = None) -> tuple[float, str]:
-        """(MECHBB7; the manager 10 Dec 04:44 (2), an OVERCOUNT: free Mana) (Mana a second, how) the presses MECHBB6's
-        models added that no PoB cost field holds, taken off the cost cap's Mana income (mana_cap) as a FIXED spend (they
-        are pressed at their own rates, not the main skill's pace): a pressed side Volcano (press_model's presses,
-        build.linger_presses, a round behind, x its group's useRates manaCost) and Supporting Fire's Command: Death From
-        Above (command_press_time's presses, build.item_presses, x models.command_mana at its gem level). Every other
-        pressed side skill's Mana is NOT charged to the cap (a GAP, named for the manager: assumptions.side_mana_spend
-        feeds only Melting Maelstrom, full-Mana Energy, Upwelling, the Sigils and Feral Invocation; mana_cap_row's spend
-        is the main's cost + its meta feeders + totem placing; checked: every side_mana_spend / manaCost reader)."""
+    def press_mana(self, main: models.Skill | None, found: list | None = None,
+                   skip_groups: set | None = None) -> tuple[float, str]:
+        """(MECHBB7; MECHD33, the manager 10 Dec 06:33 / 06:52 via AUDIT71, a whole-class OVERCOUNT: free Mana) (Mana a
+        second, how) the Mana the build's presses spend that no PoB cost field holds, taken off the cost cap's Mana income
+        (mana_cap) as a FIXED spend (pressed at their own rates, not the main skill's pace). Before (MECHBB7), only a side
+        Volcano and Death From Above were charged; every other pressed side skill and every other Command spent free Mana
+        (checked: PoB's ManaPerSecondCost is the main skill's own cost x its speed, CalcOffence 6217; mana_cap_row's spend
+        is that + the meta feeders + the totem placing; side_mana_spend fed only Maelstrom, full-Mana Energy, Upwelling,
+        the Sigils and Feral Invocation; MECHBB7's grep agrees). Now:
+        - every enabled side group (side_mana_spend, the ONE route for the other groups' Mana: its useRates manaCost x its
+          uses a second), a pressed row at the uses the player-time ledger GRANTED it (asked x fit, its "uses" share, a
+          round behind: build.player_time_shares), any other at skill_use_rate's (its cooldown, a chosen press rate or
+          once a duration; 0 with none: a triggered row's uses aren't yours); the groups feeding the main's meta gem
+          (`skip_groups`) are mana_cap_row's feeders already;
+        - every Command press build.item_presses records (command_press_time's and the Commands' own models': the button
+          cap's record), at models.command_mana by its gem level (COMMAND_MANA: every player Command's cost)."""
         build = self.build
         total, parts = 0.0, []
-        presses = getattr(build, "linger_presses", None) or {}
-        volcano = number(presses.get(models.VOLCANO))
-        if volcano > 0 and (main is None or main.name != models.VOLCANO):
-            main_group = build.main_group()
-            for g in build.groups():
-                if not g.get("enabled", True) or (main_group and g["index"] == main_group["index"]):
-                    continue
-                names = [x.get("name") for x in g.get("skills") or []]
-                if models.VOLCANO not in names:
-                    continue
-                row = next(iter(build.call("useRates", indices=[g["index"]],
-                                           actives=[names.index(models.VOLCANO) + 1])["rates"]), None) or {}
-                cost = number(row.get("manaCost"))
-                if cost > 0:
-                    total += cost * volcano
-                    parts.append(f"{models.VOLCANO} {cost:,.1f} Mana x {volcano:.3g} presses/s (press_model's)")
-                break
+        shares = getattr(build, "player_time_shares", None) or {}
+        granted = shares.get("uses") if isinstance(shares, dict) else None
+        side, side_how = (side_mana_spend(build, models.press_choices(build), skip_groups=skip_groups,
+                                          granted=granted if isinstance(granted, dict) else None)
+                          if callable(getattr(build, "groups", None)) and callable(getattr(build, "call", None))
+                          else (0.0, ""))  # (a stand-in build with no groups: no side groups)
+        if side > 0:
+            total += side
+            parts.append(side_how)
         item = getattr(build, models.ITEM_PRESSES, None)
-        for minion in models.COMMAND_MANA:
-            got = (item or {}).get(f"Command: {minion}") if isinstance(item, dict) else None
-            rate = number(got[0]) if got else 0.0
+        for key, got in sorted((item or {}).items()) if isinstance(item, dict) else ():
+            kind = models.command_kind(key) if str(key).startswith("Command: ") else None
+            if kind and not key[len("Command: "):].startswith(kind) and f"Command: {kind}" in item:
+                continue  # (the same presses under the Command's own name, "Command: Shattering Roar": one charge)
+            rate = number(got[0]) if kind and isinstance(got, (tuple, list)) and got else 0.0
             if rate <= 0:
                 continue
-            skill = next((s for s in found or [] if minion in s.name), None)
+            skill = next((s for s in found or [] if kind in s.name), None)
             level = getattr(skill, "level", None)
-            cost = models.command_mana(minion, level)
+            cost = models.command_mana(kind, level)
+            if cost <= 0:
+                continue
             total += cost * rate
-            command = models.COMMANDS[minion][0][0]
-            parts.append(f"Command: {command} {cost:g} Mana (gem level {level or 20}"
-                         f"{'' if level else ', taken as 20'}; base cost, the build's cost modifiers not read) x "
-                         f"{rate:.3g} presses/s (command_press_time's)")
+            parts.append(f"{key} {cost:g} Mana (gem level {level or 20}{'' if level else ', taken as 20'}; base cost, the "
+                         f"build's cost modifiers not read) x {rate:.3g} presses/s")
         return total, "; ".join(parts)
 
     def side_volcano(self, index: int, sets: list[dict], presses: float, stats: dict, texts=()) -> tuple[float, str, str]:
@@ -26009,13 +26013,17 @@ def non_spell_presses(build, skills: list[dict], main: str | None) -> tuple[floa
 SIDE_MANA = "the other groups' Mana costs x their use rates"
 
 
-def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = ()) -> tuple[float, str]:
+def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, ...] = (),
+                    skip_groups: set | None = None, granted: dict | None = None) -> tuple[float, str]:
     """(Mana a second the build's enabled non-main groups spend, how): SIDE_MANA's note. `choices`: the search's chosen
     press rates (models.press_choices) for skill_use_rate; `skip`: groups holding an enabled gem of these names left out
-    (MECHC81: a Sigil's own cast)."""
+    (MECHC81: a Sigil's own cast). (MECHD33, Assumptions.press_mana) `skip_groups`: group indices left out; `granted`:
+    the player-time ledger's {models.press_uses_key(group, name): uses a second granted} for the rows it presses (used
+    instead of skill_use_rate's for those)."""
     main = build.main_group() if callable(getattr(build, "main_group", None)) else None
     main_index = (main or {}).get("index")
     indices = sorted({g["index"] for g in build.groups() if g.get("enabled") is not False and g.get("index") != main_index
+                      and g.get("index") not in (skip_groups or ())
                       and any(n.get("enabled", True) and not n.get("support") for n in g.get("gems") or [])
                       and not any(n.get("enabled", True) and n.get("name") in skip for n in g.get("gems") or [])})
     if not indices:
@@ -26025,7 +26033,11 @@ def side_mana_spend(build: Build, choices: dict | None = None, skip: tuple[str, 
         cost = number(rate.get("manaCost"))
         if cost <= 0:
             continue
-        each, why, _low = conditions_mod.skill_use_rate(rate, choices)
+        key = models.press_uses_key(rate.get("index"), rate.get("name"))
+        if granted is not None and key in granted:  # (MECHD33: the ledger's granted presses, press_mana)
+            each, why = number(granted[key]), "the presses the player-time ledger grants it"
+        else:
+            each, why, _low = conditions_mod.skill_use_rate(rate, choices)
         if each <= 0:
             continue
         total += cost * each

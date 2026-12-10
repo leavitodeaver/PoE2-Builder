@@ -2371,13 +2371,56 @@ COMMANDS = {  # minion skill (a substring of its name): [(Command, cooldown s, c
 # charged (named): the Command's Mana (83 a press at level 20), an UNDERCOUNT of the cost.
 COMMAND_FULL_CHARGE = frozenset({"Supporting Fire"})
 # (MECHBB7; the manager 10 Dec 04:44 (2), an OVERCOUNT: free Mana) The Command's Mana a press, by gem level 1-40
-# (CommandDeathFromAbovePlayer GrantedEffectsPerLevel CostAmounts, CostTypes [0] Mana, game 26650308; checked). PoB has
-# no entry for the Command (above), so no cost of it reaches PoB's ManaPerSecondCost: Assumptions.press_mana charges it
-# at command_press_time's presses (build.item_presses) to the cost cap's Mana. The build's cost modifiers on it are not
-# read (the base cost: MEDIUM).
-COMMAND_MANA = {"Supporting Fire": (8, 9, 11, 13, 15, 17, 19, 22, 25, 28, 32, 36, 40, 45, 50, 55, 61, 68, 75, 83, 92, 101,
-                                    112, 123, 135, 148, 162, 178, 195, 213, 233, 254, 278, 303, 330, 360, 392, 427,
-                                    464, 505)}
+# (GrantedEffectsPerLevel CostAmounts, CostTypes [0] Mana, game 26650308; checked). (MECHD33; the manager 10 Dec 06:33 /
+# 06:52, AUDIT71 via MECHBB7: EVERY player Command costs Mana, not only Death From Above's: checked, every Command*Player
+# row of 26650308's GrantedEffects with its GrantedEffectsPerLevel CostAmounts / CostTypes, scratch/mechd33_cmdcost.py;
+# Mad Flight's 0 at every level, the Mist Raven's a flat 8.) PoB holds none of these in the main skill's
+# ManaPerSecondCost (CalcOffence 6217: the main skill's own cost x its speed; it has no entry at all for the Brutes',
+# Reavers', Snipers', Mages' and Arsonists' Commands, Data/Skills: Gems.lua only), so Assumptions.press_mana charges
+# each at the presses build.item_presses records (command_press_time's and the Commands' own models', the button cap's
+# record) to the cost cap's Mana. The build's cost modifiers on them are not read (the base cost: MEDIUM). The djinns'
+# Commands (their own costs, 29-2371 at level 20) are pressed by djinn_commands_model, not recorded there: a GAP named
+# (MECH-A's model), as is a Tamed Beast's / Packleader-style Companion Command (unmapped, COMMANDS' note).
+COMMAND_MANA = {
+    "Supporting Fire": (8, 9, 11, 13, 15, 17, 19, 22, 25, 28, 32, 36, 40, 45, 50, 55, 61, 68, 75, 83, 92, 101,
+                        112, 123, 135, 148, 162, 178, 195, 213, 233, 254, 278, 303, 330, 360, 392, 427, 464, 505),
+    "Skeletal Reaver": (8, 9, 11, 13, 15, 17, 19, 22, 25, 28, 32, 36, 40, 45, 50, 55, 61, 68, 75, 83, 92, 101,
+                        112, 123, 135, 148, 162, 178, 195, 213, 233, 254, 278, 303, 330, 360, 392, 427, 464, 505),
+    "Skeletal Brute": (8, 9, 11, 13, 15, 17, 19, 22, 25, 28, 32, 36, 40, 45, 50, 55, 61, 68, 75, 83, 92, 101,
+                       112, 123, 135, 148, 162, 178, 195, 213, 233, 254, 278, 303, 330, 360, 392, 427, 464, 505),
+    "Skeletal Sniper": (8, 9, 11, 13, 15, 17, 20, 22, 25, 29, 32, 36, 41, 46, 51, 56, 63, 69, 77, 85, 94, 103,
+                        114, 125, 137, 151, 165, 181, 198, 217, 237, 259, 283, 308, 336, 366, 399, 435, 473, 514),
+    "Azmerian Wolf": (8, 9, 11, 13, 15, 17, 20, 22, 25, 29, 32, 36, 41, 46, 51, 56, 63, 69, 77, 85, 94, 103,
+                      114, 125, 137, 151, 165, 181, 198, 217, 237, 259, 283, 308, 336, 366, 399, 435, 473, 514),
+    "Skeletal Frost Mage": (16, 20, 23, 27, 31, 36, 41, 46, 52, 59, 66, 75, 83, 93, 104, 115, 128, 142, 157, 173,
+                            191, 210, 232, 255, 280, 307, 336, 369, 404, 441, 482, 527, 575, 628, 684, 746, 812, 884,
+                            962, 1047),
+    "Skeletal Storm Mage": (15, 17, 21, 24, 28, 32, 36, 41, 47, 53, 59, 67, 75, 83, 93, 103, 114, 127, 140, 155,
+                            171, 188, 207, 228, 250, 274, 301, 330, 361, 395, 432, 471, 515, 561, 612, 667, 727, 791,
+                            861, 936),
+    "Skeletal Arsonist": (9, 10, 12, 14, 16, 19, 22, 25, 28, 31, 35, 40, 45, 50, 55, 62, 68, 76, 84, 93, 102, 113,
+                          124, 137, 150, 165, 180, 198, 216, 237, 259, 283, 309, 337, 367, 400, 436, 475, 517, 562),
+    "Mist Raven": (8,) * 40,
+    "Mad Flight": (0,) * 40,
+}
+
+
+def command_kind(key: str) -> str | None:
+    """(MECHD33) The COMMAND_MANA kind of a build.item_presses "Command: ..." key: its minion's name ("Command: Skeletal
+    Frost Mage (Ice Armour)"), else a Command's own name ("Command: Shattering Roar": the Brutes'); None if neither."""
+    what = key[len("Command: "):] if key.startswith("Command: ") else key
+    for kind in sorted(COMMAND_MANA, key=len, reverse=True):
+        if what.startswith(kind):
+            return kind
+    for minion, rows in COMMANDS.items():
+        if minion in COMMAND_MANA and any(what.startswith(name) for name, *_ in rows):
+            return minion
+    return None
+
+
+def press_uses_key(index, name) -> str:
+    """(MECHD33) The player-time ledger's "uses" key for a pressed row: its group and skill name."""
+    return f"{index}|{name}"
 
 
 def command_mana(minion: str, level: int | None) -> float:
@@ -34250,7 +34293,11 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                    "deducted": {what: granted[what] for what, _ in asks.deducted},
                    "charged": {what: granted[what] for what, _ in asks.charged},
                    "presses": {f"{g['rate']['name']} (group {g['rate'].get('index')})": g["time"] * g["fit"]
-                               for g in spent}}})
+                               for g in spent},
+                   # (MECHD33: each pressed row's uses a second as granted, its asked uses x its fit, keyed
+                   # press_uses_key(group, name), for Assumptions.press_mana's Mana: the presses made, not asked)
+                   "uses": {press_uses_key(g["rate"].get("index"), g["rate"]["name"]): number(g.get("uses")) * g["fit"]
+                            for g in spent}}})
     if EFFECT_FLAG and effects and room_before_effects > 1e-9 and spent_effect >= room_before_effects - 1e-9:
         # (TIME8; the manager's ruling 4 Dec 16:36 on TIME7's proposal) presses for an effect are paid first at the time
         # they ask; where that is the whole room, every damage press and Command after them gets 0, with no comparison
