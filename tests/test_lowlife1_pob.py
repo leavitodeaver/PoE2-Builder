@@ -20,6 +20,7 @@ TAKEN = "7% more damage taken while on Low Life"
 COWARD_05 = "You are considered on Low Life while at 75% of maximum Life or below instead"
 SERPENT_LIFE = "You count as on Low Life while at 35% of maximum Mana or below"
 SERPENT_MANA = "You count as on Low Mana while at 35% of maximum Life or below"
+DAMAGE = "40% increased Damage when on Low Life"  # (the Spark build is Mana-capped: Speed moves no DPS)
 PEN = "Damage Penetrates 10% Lightning Resistance if on Low Mana"
 
 
@@ -106,12 +107,12 @@ def test_guide_shows_low_life_with_and_without(search, monkeypatch):
     from builder.search import play_guide
 
     monkeypatch.setattr(play_guide, "whatifs_on", lambda: True)
-    belt(search, CAST)
+    belt(search, DAMAGE)
     settle(search)
     rows = {r["var"]: r for r in play_guide.guide(search)}
     row = rows.get("conditionLowLife")
-    assert row and not row["counted"] and row["dps_with"] > row["dps_without"] * 1.1
+    assert row and not row["counted"] and row["dps_with"] > row["dps_without"] * 1.1, rows
     assert "conditionLowMana" not in rows  # (no line reads Low Mana: no trial)
-    belt(search, "Reserves 66% of Life", CAST)
+    belt(search, "Reserves 66% of Life", DAMAGE)
     settle(search)
     assert "conditionLowLife" not in {r["var"] for r in play_guide.guide(search)}  # (held already: no row)
