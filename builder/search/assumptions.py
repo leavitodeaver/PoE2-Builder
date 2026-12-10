@@ -11019,7 +11019,9 @@ class Assumptions:
             if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
                 fh_row = next(iter(build.call("useRates", indices=[group["index"]],
                                               actives=[group.get("mainActiveSkill") or 1])["rates"]), {})
-                if number(fh_row.get("castRate")) > 0 and forge_own_cooldown(fh_row) > 0:
+                # (MECHBB6, AUDIT65 A65-206(a) / A65-228: a request that bans the lodged cycle's entry gets none of it)
+                if (number(fh_row.get("castRate")) > 0 and forge_own_cooldown(fh_row) > 0
+                        and models.FORGE_LODGED_ENTRY not in forbidden):
                     det_share = 1.0
             det_stay = None
             if main.name in models.DETONATED_STAY and det_rate > 0:  # (GEM47: MECHD9's reader rule, the boss moves off)
@@ -11075,6 +11077,7 @@ class Assumptions:
                 speed_fh, own_fh = number(stats.get("Speed")), forge_own_cooldown(row)
                 shatters = (models.forge_lodged_rate(1.0 / number(row.get("castRate")), own_fh, det_rate)
                             if det_rate > 0 and number(row.get("castRate")) > 0 and own_fh > 0
+                            and models.FORGE_LODGED_ENTRY not in forbidden
                             else speed_fh * models.detonated_share(models.FORGE_HAMMER, speed_fh, det_rate))
                 build.forge_shatters = {**(getattr(build, "forge_shatters", None) or {}), group["index"]: (
                     shatters, f"its hammers shattered by your Warcries, {det_how}" if det_rate > 0
@@ -22581,7 +22584,10 @@ class Assumptions:
         # (MECHBB5, models.forge_lodged_rate: no cooldown while lodged) with a Warcry each hammer waits lodged for it:
         # every hammer shattered, a throw every throw + the cry + its own cooldown (at most one a cry)
         lodged, lodged_how = 0.0, ""
-        if cries > 0 and number(rate.get("castRate")) > 0 and (own := forge_own_cooldown(rate)) > 0 and uses > 0:
+        request = getattr(build.ctx, "request", None)  # (MECHBB6, A65-228: the request's ban on the lodged cycle)
+        lodged_ok = models.FORGE_LODGED_ENTRY not in set(getattr(request, "forbid_ledger_entries", None) or ())
+        if (cries > 0 and lodged_ok and number(rate.get("castRate")) > 0 and (own := forge_own_cooldown(rate)) > 0
+                and uses > 0):
             lodged = models.forge_lodged_rate(1.0 / number(rate.get("castRate")), own, cries)
             share = 1.0
             lodged_how = (f"; no cooldown while lodged (forge_hammer.csd): a throw every {1 / number(rate.get('castRate')):.2f}"

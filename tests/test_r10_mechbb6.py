@@ -196,3 +196,17 @@ def test_forge_shatters_is_reset_for_each_candidate():
     # a block that writes this pass merges into the fresh dict as before
     build.forge_shatters = {**(build.forge_shatters or {}), 2: (0.05, "x")}
     assert build.forge_shatters == {2: (0.05, "x")}
+
+
+# --- AUDIT65 A65-206(a) / A65-228: a request that bans the lodged cycle's entry gets PoB's rate back ---
+
+def test_banning_the_lodged_entry_keeps_pobs_rate_with_the_lodged_cycle_as_a_row():
+    hammer = Skill("Forge Hammer", 1, attack=True, melee=True)
+    lodged, _ = models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.05, set())
+    assert lodged and lodged[0]["value"] < 0  # (cries every 20 s: one throw a cry, below PoB's 1 / 8 s)
+    mods, notes = models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.05, {models.FORGE_LODGED_ENTRY})
+    assert mods == [] and notes[0]["value"] == "x1" and notes[0]["entry"] == models.FORGE_LODGED_ENTRY
+    assert "banned" in notes[0]["label"] and "x0.400" in notes[0]["basis"]
+    # (no Warcry: the ban changes nothing, the loop stays the headline)
+    assert (models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.0, {models.FORGE_LODGED_ENTRY})
+            == models.forge_hammer_loop_model(hammer, 0.125, 1.0, 8.0, 0.0, set()))

@@ -44754,6 +44754,14 @@ def forge_hammer_loop_model(main: Skill | None, speed: float, cast_rate: float, 
     loop_how = (f"throwing and recalling (the recall resets the cooldown, 70% faster, no Impact, so no Fissures) lands "
                 f"one every {throw:.2f} + {throw / FORGE_RECALL_SPEED:.2f} s = {loop:.3f}/s (x{loop / speed:.2f}; the "
                 "hammer's return delay UNVERIFIED)")
+    if cries > 0 and cooldown > 0 and FORGE_LODGED_ENTRY in forbidden:  # (MECHBB6, AUDIT65 A65-206(a) / A65-228)
+        lodged = forge_lodged_rate(throw, cooldown, cries)
+        return [], [{"label": "Forge Hammer: no cooldown while lodged (banned by the request)*", "value": "x1",
+                     "confidence": "MEDIUM", "entry": FORGE_LODGED_ENTRY,
+                     "basis": (f"The request bans {FORGE_LODGED_ENTRY}: PoB's rate kept ({pob_how}), its Fissures at "
+                               f"the Warcry shatter share (MECHB48's reading, before MECHBB5). Rows: the lodged cycle "
+                               f"{lodged:.3f}/s (x{lodged / speed:.3f}, every hammer shattered); without the Warcry, "
+                               f"{loop_how}")}]
     if cries > 0 and cooldown > 0:
         lodged = forge_lodged_rate(throw, cooldown, cries)
         factor = lodged / speed
