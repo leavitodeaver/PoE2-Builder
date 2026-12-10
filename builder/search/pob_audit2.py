@@ -150,3 +150,38 @@ def not_poisoned_lines(magnitude: float, chance: float, poisoned: float, how: st
                        f"they count for {1 - share:.0%} of the fight here; keeping the boss Poisoned all fight gives them "
                        "nothing, gaps between Poisons give them more")}]
     return mods, notes
+
+
+# (POBA2B, POBA1 rank 538) Ferocious Roar's "Attacks Empowered by Socketed Skills deal {0}% increased damage"
+# (warcry_grant_damage_+%_to_exerted_attacks; meta_gem_stat_descriptions; "exerted" in a stat id is the text's Empowered,
+# RESEARCH42 R42-12). Its only carrier is the Roar's hidden support SupportFerociousRoarPlayer, which supports the Warcry
+# socketed in it: 30% at level 1 to 87% at 20, +1.5% a quality point (checked: game 26650308 GrantedEffectStatSets /
+# PerLevel / QualityStats for every row holding the stat: stat set 313 and granted effect 250 only; PoB act_str.lua the
+# same). PoB maps it to ExertIncrease (SkillStatMap 2709, ModParser 2702), and NOTHING reads ExertIncrease for damage:
+# CalcOffence 3751 adds only EmpoweredIncrease to an Empowered attack (ModCache's "Empowered Attacks deal N% increased
+# Damage"); CalcMirages 391 reads ExertIncrease only for a mirage's own skill; CalcSections only displays it (checked:
+# every "ExertIncrease" / "EmpoweredIncrease" in PoB's Modules, Data and ModCache). An UNDERCOUNT: the Roar's Empowered
+# attacks got none of it. Counted here as increased Attack damage on the main skill at the share of its uses the Roar's
+# Warcry Empowers (Assumptions.empowered_uses(only=Ferocious Roar): its Empowers a use x the group's use rate, capped
+# at the main skill's uses), the mean over its uses (an increase on some uses: averaged, MEDIUM).
+ROAR_EMPOWERED_STAT = "warcry_grant_damage_+%_to_exerted_attacks"
+
+
+def roar_empowered_lines(value, empowered: float, uses: float, main: str, how: str = "") -> tuple[list, list]:
+    """(mods, notes): Ferocious Roar's `value`% increased damage on `empowered` of the main skill's `uses` a second."""
+    from builder.search import models
+    value, empowered, uses = float(value or 0.0), float(empowered or 0.0), float(uses or 0.0)
+    if value <= 0 or empowered <= 0 or uses <= 0:
+        return [], []
+    share = min(empowered / uses, 1.0)
+    mods = [models.line("1% increased Attack Damage", value * share, skill=main)]
+    notes = [{"label": "Ferocious Roar: its Empowered attacks' increased damage*",
+              "value": f"{value:g}% increased damage on {share:.0%} of {main}'s uses: +{value * share:.1f}% on average",
+              "confidence": "MEDIUM",
+              "basis": ("'Attacks Empowered by Socketed Skills deal N% increased damage' (the Roar's support stat "
+                        f"{ROAR_EMPOWERED_STAT}); PoB maps it to ExertIncrease, which no damage calculation reads "
+                        f"(POBA2B, an UNDERCOUNT before); the Roar's Warcry Empowers {share:.0%} of the uses"
+                        + (f" ({how})" if how else "")),
+              "play": ("Ferocious Roar's bonus reaches only the attacks its Warcry Empowers: use the Roar before the "
+                       "attacks you want boosted")}]
+    return mods, notes

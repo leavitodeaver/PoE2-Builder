@@ -68,3 +68,17 @@ def test_not_poisoned_lines_only_while_the_boss_is_not_poisoned():
     assert not pob_audit2.not_poisoned_readers(["45% increased Poison Duration"], True)
     assert not pob_audit2.not_poisoned_readers([], True)  # (Plague Bearer without Advanced Thaumaturgy)
     assert pob_audit2.not_poisoned_readers([gemling], True) and not pob_audit2.not_poisoned_readers([gemling], False)
+
+
+def test_roar_empowered_lines_at_the_roars_share_of_uses():
+    """POBA1 rank 538: Ferocious Roar's 'Attacks Empowered by Socketed Skills deal N% increased damage' (PoB's
+    ExertIncrease, read by no damage calculation) on the main attack at the share of its uses the Roar Empowers."""
+    from builder.search import pob_audit2
+    mods, notes = pob_audit2.roar_empowered_lines(87, 0.5, 2.0, "Boneshatter", "1 Empower a Roar")
+    assert len(mods) == 1 and mods[0]["skill"] == "Boneshatter"
+    assert mods[0]["line"] == "1% increased Attack Damage" and abs(mods[0]["scale"] - 87 * 0.25) < 1e-6
+    assert "25%" in notes[0]["value"]
+    capped, _ = pob_audit2.roar_empowered_lines(87, 5.0, 2.0, "Boneshatter")
+    assert abs(capped[0]["scale"] - 87) < 1e-6
+    assert pob_audit2.roar_empowered_lines(0, 1, 2, "X") == ([], [])
+    assert pob_audit2.roar_empowered_lines(87, 0, 2, "X") == ([], [])

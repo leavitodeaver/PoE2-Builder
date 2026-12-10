@@ -10576,6 +10576,15 @@ class Assumptions:
                                                                 howl_uses, howl_how,
                                                                 models.number(howl_row.get("warcryPower")))
                 hand_mods, hand_notes = hand_mods + howl_mods, hand_notes + howl_notes
+            roar = next((s for s in found if s.group is not None and s is not main and models.number(
+                s.support_stats.get(models.pob_audit2.ROAR_EMPOWERED_STAT)) > 0), None)
+            if roar is not None and main is not None and main.attack:
+                # (POBA2B, POBA1 rank 538: Ferocious Roar's Empowered attacks' increased damage, PoB 0: pob_audit2's note)
+                roar_uses, roar_how = self.empowered_uses(stats, None, only=models.FEROCIOUS_ROAR)
+                roar_mods, roar_notes = models.pob_audit2.roar_empowered_lines(
+                    models.number(roar.support_stats.get(models.pob_audit2.ROAR_EMPOWERED_STAT)), roar_uses,
+                    models.number(stats.get("Speed")), main.name, roar_how)
+                hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
             howl_minions = sorted({s.name for s in found if s.summon})
             if howl is not None and howl_minions:
                 # (MECHB42: Arctic Howl's buff of added Cold to Allies' Attacks, the build's minions; PoB 0)
@@ -14376,7 +14385,7 @@ class Assumptions:
             supportStats=[*models.gem_stat_support_stats(), models.TOTEM_ONE_STAT, models.FLAME_PILLAR_STAT,
                           models.CASCADES_PER_SIDE, models.ECHO_POWER_STAT, models.ECHO_COUNT_STAT,
                           EXTRA_REMNANT_STAT, "remnant_pickup_range_+%",
-                          models.GREATWOOD_REGEN_STAT])["skills"]  # (MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT; COV78: Cirel's totem regeneration)
+                          models.GREATWOOD_REGEN_STAT, models.pob_audit2.ROAR_EMPOWERED_STAT])["skills"]  # (POBA2B: Ferocious Roar; MECH-B: A23-3; MECHB36 Spell Cascade; MECHC60: Harmonic Remnants II; MECHC64: remnant_walk.PICKUP_STAT; COV78: Cirel's totem regeneration)
         self.granted_pass = None  # (MECHB96: set below where a granted main is rated this pass)
         mods, notes, self.extra_groups = self.models(skills)
         self.build.vivid_note = conditions_mod.vivid_note(notes)  # (MECH139: Vivid Stampede's landings, conditions' reader)

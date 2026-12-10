@@ -153,3 +153,30 @@ def test_plague_bearer_alt_quality_reaches_every_skill_and_is_taken_back(engine)
     assert gemling["PoisonDPS"] > no_plague["PoisonDPS"]  # (PoB: the alternate quality reaches Spark's Poison)
     assert totals["NotPoisoned:Magnitude"] == pytest.approx(60)  # (2.5 x quality 24)
     assert taken["PoisonDPS"] == pytest.approx(no_plague["PoisonDPS"], rel=1e-6)
+
+
+def test_ferocious_roar_empowered_damage_read_and_unused_by_pob(engine):
+    """POBA1 rank 538: the Warcry socketed in Ferocious Roar carries the Roar's support stat
+    warcry_grant_damage_+%_to_exerted_attacks (87 at level 20: activeSkills supportStats, which our reader takes), and
+    PoB never adds it to the Empowered attack: the main attack's damage is the same at Roar level 1 (30) and 20 (87).
+    Our layer adds it (pob_audit2.roar_empowered_lines)."""
+    from builder.search import pob_audit2
+
+    mace = "\n".join(["Rarity: RARE", "Roar Probe", "Temple Maul", "Item Level: 80", "Implicits: 0",
+                      "Adds 20 to 40 Physical Damage"])
+    got = {}
+    for level in (1, 20):
+        engine.call("newBuild")
+        engine.call("setClass", className="Warrior")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Weapon 1", fields=[], raw=mace)
+        engine.call("addSkillGroup", text="Boneshatter 20/0 1", main=True)
+        engine.call("addSkillGroup", text=f"Ferocious Roar {level}/0 1\nInfernal Cry 20/0 1")
+        skills = engine.call("activeSkills", supportStats=[pob_audit2.ROAR_EMPOWERED_STAT])["skills"]
+        roar = [s for s in skills if (s.get("supportStats") or {}).get(pob_audit2.ROAR_EMPOWERED_STAT)]
+        got[level] = (engine.call("stats", fields=["TotalDPS", "ExertedAttackUptimeRatio"]),
+                      [(s["name"], s["supportStats"][pob_audit2.ROAR_EMPOWERED_STAT]) for s in roar])
+    print("PROBE POBA2B Ferocious Roar levels 1 / 20:", got)
+    assert got[20][1] and got[20][1][0][1] == pytest.approx(87)
+    assert got[1][1] and got[1][1][0][1] == pytest.approx(30)
+    assert got[20][0]["TotalDPS"] == pytest.approx(got[1][0]["TotalDPS"], rel=1e-9)
