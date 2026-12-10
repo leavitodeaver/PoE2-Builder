@@ -181,12 +181,33 @@ def lines_of(alloc: dict, held: list[str] | None = None) -> list[tuple[str, str,
 
 # The class in the game data --------------------------------------------------------------------------------------
 
+# (R10 NEWS2, the manager 10 Dec 00:37: one wrapper shared, not copied) Other 1.0 classes PoB 0.5 lacks, on this same
+# wrapper: a REGISTRATION LIST (the Duelist's lines below unchanged). Each entry: (class, PoB host class with the same
+# start, its ascendancies, the module applying them). The module gives add_class(data) -> data,
+# before_call(build, setClass kwargs) -> kwargs (sets build.virtual_ascendancy) and after_call(build, method, result).
+VIRTUAL_CLASSES: list[tuple[str, str, tuple[str, ...], str]] = [
+    ("Shadow", "Monk", ("Assassin", "Infiltrator"), "builder.preview.shadow"),  # (R10 NEWS2: builder/preview/shadow.py)
+]
+
+
+def virtual_module(class_name: str | None = None, ascendancy: str | None = None) -> Any:
+    """(R10 NEWS2) The registered module for a class name or an ascendancy (VIRTUAL_CLASSES), else None."""
+    import importlib
+
+    for name, _host, ascendancies, module in VIRTUAL_CLASSES:
+        if (class_name is not None and class_name == name) or (ascendancy is not None and ascendancy in ascendancies):
+            return importlib.import_module(module)
+    return None
+
+
 def add_class(data: Any) -> Any:
     """Put the Duelist (on the Mercenary's start) and its two ascendancies, the Master at Arms and (R10 NEWD2) the Knight,
     into a GameData's tree classes (in place; once). They have no tree nodes (startNode None): this module and
     builder/preview/knight.py apply them."""
     from builder.preview import knight
 
+    for _name, _host, _ascendancies, _module in VIRTUAL_CLASSES:  # (R10 NEWS2: the registered classes, each once)
+        virtual_module(class_name=_name).add_class(data)
     tree = data.tree
     if any(c["name"] == CLASS for c in tree["classes"]):
         return data
@@ -207,6 +228,8 @@ def before_call(build: Any, method: str, kwargs: dict) -> dict:
     NEWD2, a Knight: builder/preview/knight.py)."""
     from builder.preview import knight
 
+    if method == "setClass" and (other := virtual_module(class_name=kwargs.get("className"))) is not None:
+        return other.before_call(build, kwargs)  # (R10 NEWS2: a registered class, VIRTUAL_CLASSES)
     if method in ("newBuild", "loadXml"):
         build.virtual_ascendancy = None
         build.class_ascendancy = None  # (R10 NEWD2: unknown until a setClass; new_nodes reads facts then)
@@ -231,6 +254,8 @@ def after_call(build: Any, method: str, result: Any) -> Any:
 
     if getattr(build, "virtual_ascendancy", None) is None or not isinstance(result, dict):
         return result
+    if (other := virtual_module(ascendancy=build.virtual_ascendancy)) is not None:
+        return other.after_call(build, method, result)  # (R10 NEWS2: a registered class, VIRTUAL_CLASSES)
     is_k = knight.is_knight(build)
     if method == "sourceLines":
         own = knight.lines_of(knight.allocation(build)) if is_k else lines_of(allocation(build), held_weapons(build))

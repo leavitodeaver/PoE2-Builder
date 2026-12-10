@@ -1,16 +1,20 @@
 """The Assassin's nodes (NEWS1; the Shadow's 1.0 ascendancy): GGG's OFFICIAL text (post 683's screenshots, RESEARCH103
 R103-1, MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK). builder/preview/assassin.json holds every line.
 
-Not allocatable in PoB 0.5 (no Shadow class in its tree). Each model switches on for a node the build has: facts'
-passives whose ascendancy is "Assassin" (as infiltrator.allocated). Lines PoB parses itself (assassin.json pob_text:
-Reaper's Touch's 15% more against Unique enemies, Lethal Venom's 30% faster Poison) are PoB's once the node is in the
-tree; these models cover what PoB can't:
+Not allocatable in PoB 0.5 (no Shadow class in its tree): (R10 NEWS2, AUDIT69 A67-62) the tool allocates it as a
+virtual ascendancy on 1.0 requests (builder/preview/shadow.py: the Shadow sent to PoB as a Monk, its nodes chosen in a
+choice round). Each model switches on for a node the build has (allocated: the virtual allocation, else facts' passives
+whose ascendancy is "Assassin", a 1.0 PoB tree). Lines PoB parses (pob_text, POE2T15129: Reaper's Touch's 15% more
+against Unique enemies, Lethal Venom's 30% faster Poison) go to PoB as assumption lines (shadow.shadow_model); these
+models cover what PoB can't:
 - Dark Fortune: 3 Darkness a second, spent by each Ambush (stealth.ambush_model reads dark_fortune_regen);
 - First Blood's Bloodstalker and Veil of Night / Elusive Shade's Into The Shadows: Stealth entries (Ambushes) and Shades
   (stealth_entries, read by stealth.ambush_model), each at the build's own rate, never a flat one;
 - Lethal Venom: regular Poison held to one on the boss, plus the Necrotic Poisons expired ones come back as;
-- notes for the rest: Soul Collector (0 in a fresh arena, rows after a clear), Assassin's Mark (the Immobilise rate not
-  read: an UNDERCOUNT), Prospero's Blade (a GAP: the Coins are unpublished), Reaper's Touch's stacks (0 vs a boss).
+- Assassin's Mark: Activated by the build's own Immobilises; its Critical Weakness inside the shared model's 10-stack
+  cap (mark_cw_hits, AUDIT69 A67-64), its presses charged to your time;
+- notes for the rest: Soul Collector (0 in a fresh arena, rows after a clear), Prospero's Blade (a GAP: the Coins are
+  unpublished), Reaper's Touch's stacks (0 vs a boss).
 """
 
 from __future__ import annotations
@@ -49,7 +53,14 @@ def nodes() -> list[dict]:
 
 
 def allocated(build: Any) -> frozenset[str]:
-    """The Assassin nodes the build has (facts' passives, ascendancy 'Assassin'); a choice node's option by its name."""
+    """The Assassin nodes the build has: (R10 NEWS2, AUDIT69 A67-62) the virtual ascendancy's allocation
+    (builder/preview/shadow.py), else facts' passives with ascendancy 'Assassin' (a 1.0 PoB tree); a choice node's option
+    by its name."""
+    from builder.preview import shadow
+
+    virtual = shadow.nodes_of(build, ASSASSIN)
+    if virtual is not None:
+        return virtual
     try:
         passives = build.call("facts", fields=[]).get("passives") or []
     except Exception:  # (a stand-in build without the read: none)
@@ -64,19 +75,21 @@ def dark_fortune_regen(build: Any) -> float:
 
 def bloodstalker_use(build: Any) -> tuple[float, float, str] | None:
     """(AUDIT68 A67-56) (uses a second, seconds a use, how) of Bloodstalker as the build uses it: a pressed Spell, so it
-    counts only as an enabled skill in the build's groups (the button cap counts it there), at its use rate
-    (conditions.skill_use_rate: its cooldown with the build's Cooldown Recovery, PoB's); no row: its 9 s over the build's
-    global Cooldown Recovery (infiltrator.recovery_ratio). None: First Blood taken but the skill not used."""
+    counts while First Blood is held on the virtual Assassin (A67-62: shadow.granted_buttons, its button on the cap) or
+    as an enabled skill in a group (a 1.0 PoB), at its use rate (conditions.skill_use_rate: its cooldown with the
+    build's Cooldown Recovery, PoB's); no row: its 9 s over the build's global Cooldown Recovery
+    (infiltrator.recovery_ratio). None: not used."""
+    from builder.preview import shadow
     from builder.preview.infiltrator import recovery_ratio
     from builder.search import conditions, models
 
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     group = next((g for g in groups if any(x.get("name") == BLOODSTALKER and x.get("enabled", True)
                                            for x in g.get("gems") or [])), None)
-    if group is None:
+    if group is None and BLOODSTALKER not in shadow.granted_buttons(build):  # (A67-62: used from First Blood)
         return None
-    row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
-                if r.get("name") == BLOODSTALKER), None)
+    row = None if group is None else next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                                           if r.get("name") == BLOODSTALKER), None)
     if row:
         rate, how = conditions.skill_use_rate(row, models.press_choices(build))[:2]
     else:
@@ -164,51 +177,76 @@ def lethal_venom_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], 
                         f"modelled, small); the 30% faster line PoB's (RE-CHECK at 1.0){ASTERISK}")}])
 
 
-def assassins_mark_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) Assassin's Mark from the build's own Immobilise rate on the boss (models.immobilise_rate: the main
-    skill's Freeze / Electrocute / Pin / Heavy Stun), each Activation 10 Critical Weakness at 42% increased Magnitude,
-    at most one a Mark (its cooldown + use: a re-mark after each Consume); stacks held = 10 x Activations x a stack's
-    seconds (models.crit_weakness_rules, the cap), x1.42 as their Magnitude; given through models.critical_weakness_mods
-    (the main's crit scale). A pressed Mark: only as a used skill (the button cap), each press charged to your time."""
+def mark_use(build: Any, stats: dict) -> dict | None:
+    """(Activations a second, the Mark's own cap a second, how, its PoB row or None) of Assassin's Mark as the build uses
+    it, or None when it doesn't: (AUDIT69 A67-62) USED while Marked for Death is held on the virtual Assassin
+    (shadow.granted_buttons: its button on the cap; no PoB group exists), or as an enabled skill in a group (a 1.0 PoB).
+    Activations: the build's own Immobilise rate on the boss (models.immobilise_rate: the main skill's Freeze /
+    Electrocute / Pin / Heavy Stun), at most one a Mark (its cooldown + use: a re-mark after each Consume)."""
+    from builder.preview import shadow
     from builder.search import conditions, models
 
-    label = f"Assassin's Mark (Assassin){ASTERISK}"
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
     group = next((g for g in groups if any(x.get("name") == ASSASSINS_MARK and x.get("enabled", True)
                                            for x in g.get("gems") or [])), None)
-    if group is None:
+    if group is None and ASSASSINS_MARK not in shadow.granted_buttons(build):
+        return None
+    immob, how = models.immobilise_rate(stats, set(IMMOBILISE_EVENTS))
+    row = None if group is None else next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                                           if r.get("name") == ASSASSINS_MARK), None)
+    cap = (conditions.skill_use_rate(row, models.press_choices(build))[0] if row and models.number(row.get("cooldown"))
+           else 1 / (MARK_COOLDOWN + MARK_USE))
+    return {"acts": min(immob, cap) if cap > 0 else immob, "cap": cap, "how": how, "row": row}
+
+
+def mark_cw_hits(build: Any, main: Any, stats: dict) -> list[tuple[str, float]]:
+    """(AUDIT69 A67-64) Assassin's Mark's Critical Weakness as one more on-Hit source of the shared Critical Weakness
+    model (assumptions' cw_hits -> models.critical_weakness_stacks), so it shares 1.0's 10-stack cap with every other
+    source instead of being added beside them: (how, stacks applied a second) = 10 an Activation x 1.42 (its 42%
+    increased Magnitude counted as stack-equivalents inside the cap: the LOWER reading; if Magnitude lifts each stack's
+    effect past the cap, the Mark's share is up to x1.42 more: UNVERIFIED, said). [] when the build doesn't use it."""
+    if main is None or MARKED_FOR_DEATH not in allocated(build):
+        return []
+    use = mark_use(build, stats)
+    if use is None or use["acts"] <= 0:
+        return []
+    acts = use["acts"]
+    return [(f"Assassin's Mark Activated {acts:.3f}/s (the build's Immobilises: {use['how']}; at most one a Mark, "
+             f"{use['cap']:.2f}/s): 10 Critical Weakness each at 42% increased Magnitude, counted as x1.42 stack-"
+             f"equivalents within the shared cap (the lower reading; MEDIUM-LOW)",
+             MARK_STACKS * acts * (1 + MARK_MAGNITUDE))]
+
+
+def assassins_mark_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Assassin's Mark's presses (each charged to your time, the time ledger's) and a note; its Critical
+    Weakness goes through the shared model with every other source (mark_cw_hits, AUDIT69 A67-64: one 10-stack cap,
+    never a second application beside it)."""
+    from builder.search import models
+
+    label = f"Assassin's Mark (Assassin){ASTERISK}"
+    use = mark_use(build, stats)
+    if use is None:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": (f"Marked for Death is taken but the build doesn't use Assassin's Mark (a pressed Mark: "
                                f"not among its skills): 0. Row: used on a build that Immobilises{ASTERISK}")}]
-    immob, how = models.immobilise_rate(stats, set(IMMOBILISE_EVENTS))
-    row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
-                if r.get("name") == ASSASSINS_MARK), None)
-    cap = (conditions.skill_use_rate(row, models.press_choices(build))[0] if row and models.number(row.get("cooldown"))
-           else 1 / (MARK_COOLDOWN + MARK_USE))
-    acts = min(immob, cap) if cap > 0 else immob
+    acts, row = use["acts"], use["row"]
     if acts <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": (f"the Mark Activates when the build Immobilises the boss, and {main.name} doesn't ("
-                               f"{how or 'no Freeze, Electrocute, Pin or Heavy Stun read'}): 0{ASTERISK}"),
+                               f"{use['how'] or 'no Freeze, Electrocute, Pin or Heavy Stun read'}): 0 (not pressed: no "
+                               f"time charged){ASTERISK}"),
                      "play": f"Pair Assassin's Mark with a skill that Freezes, Electrocutes, Pins or Heavy Stuns{ASTERISK}"}]
-    seconds, most = models.crit_weakness_rules()[:2]
-    stacks = min(most, MARK_STACKS * acts * seconds) * (1 + MARK_MAGNITUDE)
-    skills = build.call("activeSkills")["skills"]
-    scale = models.crit_weakness_scale(next((x for x in skills if x.get("name") == main.name), {}), False)
-    mods, notes = models.critical_weakness_mods(
-        (stacks, (f"Assassin's Mark Activated {acts:.3f}/s (the build's Immobilises: {how}; at most one a Mark, "
-                  f"{cap:.2f}/s): 10 Critical Weakness each for {seconds:g} s, {MARK_STACKS * acts * seconds:.1f} held "
-                  f"(cap {most:g}), x{1 + MARK_MAGNITUDE:.2f} Magnitude (taken as each stack's effect, MEDIUM-LOW). "
-                  f"Other Critical Weakness sources share the cap (not merged here: LOW)")), scale)
     presses = max(acts, 1 / MARK_SECONDS)  # (a re-mark after each Consume, or when the 4 s Mark lapses)
     share = min(1.0, presses * (models.number((row or {}).get("castTime")) or MARK_USE))
-    mods = mods + [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
-                    models.PLAYER_TIME_KEY: "Assassin's Mark presses"}]
-    for n in notes:
-        n["label"] = label
-        n["basis"] += f"; its {presses:.2f} presses a second take {share:.1%} of your time{ASTERISK}"
-        n["play"] = f"Mark the boss, then Immobilise it with {main.name}: re-mark after each Activation{ASTERISK}"
-    return mods, notes
+    mods = [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
+             models.PLAYER_TIME_KEY: "Assassin's Mark presses"}]
+    seconds, most = models.crit_weakness_rules()[:2]
+    return mods, [{"label": label, "value": f"{acts:.3f} Activations/s", "confidence": "MEDIUM-LOW",
+                   "basis": (f"Activated {acts:.3f}/s by the build's Immobilises ({use['how']}; at most one a Mark, "
+                             f"{use['cap']:.2f}/s): 10 Critical Weakness each ({seconds:g} s), counted in the 'Critical "
+                             f"Weakness on the boss' row with the build's other sources, {most:g} stacks at most in all "
+                             f"(AUDIT69 A67-64); its {presses:.2f} presses a second take {share:.1%} of your time{ASTERISK}"),
+                   "play": f"Mark the boss, then Immobilise it with {main.name}: re-mark after each Activation{ASTERISK}"}]
 
 
 def soul_collector_note() -> dict:

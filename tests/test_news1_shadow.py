@@ -726,7 +726,9 @@ def test_the_assassins_unscored_parts_each_carry_a_note():
 
 def test_assassins_mark_gives_critical_weakness_at_the_builds_own_immobilise_rate(monkeypatch):
     # the named undercount (R103-1's card): 10 Critical Weakness at 42% increased Magnitude per Activation, Activated by
-    # the build's own Freeze / Electrocute / Pin / Heavy Stun on the Marked boss, at most one a Mark (1 s + 0.5 s)
+    # the build's own Freeze / Electrocute / Pin / Heavy Stun on the Marked boss, at most one a Mark (1 s + 0.5 s).
+    # (NEWS2, AUDIT69 A67-64) its stacks go into the shared Critical Weakness model (one 10-stack cap with every other
+    # source), never a second application beside it: mark_cw_hits -> assumptions' cw_hits
     from types import SimpleNamespace
 
     from builder.preview import assassin
@@ -735,21 +737,27 @@ def test_assassins_mark_gives_critical_weakness_at_the_builds_own_immobilise_rat
     seconds, most = models.crit_weakness_rules()[:2]
     mark = [{"index": 1, "gems": [{"name": "Assassin's Mark"}]}]
     monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.05, "Heavy Stun 0.050/s"))
-    mods, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"], mark),
-                                                SimpleNamespace(name="Test Strike"), {})
-    stacks = min(most, 10 * 0.05 * seconds) * 1.42
-    assert notes[0]["value"].startswith(f"{stacks:.1f} stacks") and mods[0]["name"] == "SelfCritChance"
+    build = _assassin_build(["Marked for Death"], mark)
+    hits = assassin.mark_cw_hits(build, SimpleNamespace(name="Test Strike"), {})
+    assert len(hits) == 1 and hits[0][1] == pytest.approx(10 * 0.05 * 1.42) and "shared cap" in hits[0][0]
+    # the shared model caps the Mark with another source at the one cap (10 under 1.0)
+    together, _ = models.critical_weakness_stacks([], [], {}, None, 1.0, on_hit=[*hits, ("other", 100.0)])
+    assert together == pytest.approx(most)
+    mods, notes = assassin.assassins_mark_model(build, SimpleNamespace(name="Test Strike"), {})
+    assert not any(m.get("name") == "SelfCritChance" for m in mods)  # (no second application: A67-64)
+    assert "Critical Weakness on the boss" in notes[0]["basis"]
     # its presses: a re-mark at each Activation or when the 4 s Mark lapses: max(0.05, 1 / 4) x 0.5 s
     assert mods[-1][models.PLAYER_TIME_KEY] == "Assassin's Mark presses"
     assert mods[-1]["value"] == pytest.approx(-100 * 0.25 * 0.5, abs=1e-3)
     # capped by the Mark: a fast Immobiliser Activates at most 1 / 1.5 s
     monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (5.0, "Freeze 5/s"))
-    _, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"], mark), SimpleNamespace(name="T"), {})
+    _, notes = assassin.assassins_mark_model(build, SimpleNamespace(name="T"), {})
     assert "Activated 0.667/s" in notes[0]["basis"]
-    # no Immobilise: 0 with a play line; the Mark not among the build's skills: 0
+    # no Immobilise: 0 with a play line, nothing pressed; the Mark not used: 0
     monkeypatch.setattr(models, "immobilise_rate", lambda stats, events: (0.0, ""))
-    mods, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"], mark), SimpleNamespace(name="T"), {})
+    mods, notes = assassin.assassins_mark_model(build, SimpleNamespace(name="T"), {})
     assert mods == [] and "Heavy Stuns" in notes[0]["play"]
+    assert assassin.mark_cw_hits(build, SimpleNamespace(name="T"), {}) == []
     mods, notes = assassin.assassins_mark_model(_assassin_build(["Marked for Death"]), SimpleNamespace(name="T"), {})
     assert mods == [] and "doesn't use Assassin's Mark" in notes[0]["basis"]
 

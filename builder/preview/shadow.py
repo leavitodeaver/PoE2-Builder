@@ -1,0 +1,298 @@
+"""The Shadow (1.0's new class) and its two ascendancies, the Assassin and the Infiltrator, as VIRTUAL ascendancies (R10
+NEWS2; the manager's go-ahead, 10 Dec 00:37: NEWD1's Master at Arms pattern, 35909c226 / 1096a6bf8, shared through its
+registration list master_at_arms.VIRTUAL_CLASSES, not copied). Every line "subject to change": RE-CHECK at the 11 Dec
+data.
+
+The class. The Shadow shares the Monk's start (checked: 1.0.0 line 832 "the north-east of the Shadow/Monk starting
+location", line 816 "the Shadow and Monk section of the Passive Skill Tree"; PoB 0.5's Monk starts at Str 7 / Dex 11 /
+Int 11, R53's Shadow the same (poe2db, 23 Nov): TreeData/0_5 tree.json base_str / base_dex / base_int). PoB 0.5 has no
+Shadow, so a Shadow build is a Monk with no ascendancy in PoB (setClass is sent as Monk; facts / summary read back
+Shadow / <ascendancy>), and the ascendancy's nodes are applied by the tool:
+- lines PoB parses (checked one by one through bridge.parseLines, POE2T15129: the jsons' pob_text, parsed_lines) go
+  to PoB as assumption lines (shadow_model);
+- every other line is modelled by this lane's own modules from the allocation (assassin.py, infiltrator.py, stealth.py,
+  contingency.py read assassin.allocated / infiltrator.allocated, which read the allocation here). Nothing goes to
+  sourceLines (unlike the Master at Arms): no general text reader models these lines, and one could misread a line out of
+  its condition (Elusive Shade's "Deflect all Hits while in Stealth" read as constant Deflection).
+- node-granted skills count as USED from the allocation (no PoB skill group: the 1.0 skills aren't in PoB's gem data):
+  the pressed ones (Bloodstalker, Assassin's Mark, Izaro's Prototype) are buttons (granted_buttons: Gems.buttons, the
+  result facts' "grantedButtons", constraints.player_buttons); the triggered / Persistent ones (Into The Shadows, Dart
+  Traps, Scapegoat) aren't.
+
+The layouts (RESEARCH103 R103-1 / R103-2, GGG's screenshots, MEDIUM-HIGH for the links; point costs LOW-MEDIUM): each
+notable sits behind one small travel node from the start or from its parent notable, so a notable costs 2 points (the
+small's text isn't shown: unscored); 8 points (tree.ASCENDANCY_POINTS).
+- Assassin: Lethal Venom; Reaper's Touch -> Soul Collector; Prospero's Blade; First Blood -> Dark Fortune; Marked for
+  Death; the choice node Veil of Night / Elusive Shade (one of the two, MEDIUM) -> Dark Fortune (Dark Fortune after First
+  Blood OR the choice node).
+- Infiltrator: Expert Planning; Leave No Trace; Stolen Sight -> Perfect Crime; the Targets Maligaro's Workshop, The
+  Lord's Labyrinth, Cadigan's Forge; The Grand Heist after any Target, one of its three options. The fan wiki's small
+  nodes Dissimulation / Deceptive Coin (+1 Shade Limit each; LOW, R101-10) are placed as the Stolen Sight branch's two
+  smalls (before Stolen Sight, between it and Perfect Crime), 1 point each (best judgment: the Shade branch; their
+  places aren't on any source; RE-CHECK at 1.0), so that branch costs 4 points as the others do.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+from builder.preview import ASTERISK
+
+CLASS, HOST_CLASS = "Shadow", "Monk"
+ASSASSIN, INFILTRATOR = "Assassin", "Infiltrator"
+ASCENDANCIES = (ASSASSIN, INFILTRATOR)
+POINTS = 8
+CONFIDENCE = ("MEDIUM-HIGH for the notables' text and links (GGG's official screenshots, post 683, RESEARCH103); "
+              "the point costs LOW-MEDIUM; Dissimulation / Deceptive Coin LOW (fan wiki)")
+
+# node: (parents (any one allocated suffices; () = from the start), points)
+LAYOUT: dict[str, dict[str, tuple[tuple[str, ...], int]]] = {
+    ASSASSIN: {
+        "Lethal Venom": ((), 2), "Reaper's Touch": ((), 2), "Soul Collector": (("Reaper's Touch",), 2),
+        "Prospero's Blade": ((), 2), "First Blood": ((), 2), "Marked for Death": ((), 2),
+        "Veil of Night": ((), 2), "Elusive Shade": ((), 2),
+        "Dark Fortune": (("First Blood", "Veil of Night", "Elusive Shade"), 2),
+    },
+    INFILTRATOR: {
+        "Expert Planning": ((), 2), "Leave No Trace": ((), 2),
+        "Dissimulation": ((), 1), "Stolen Sight": (("Dissimulation",), 1),
+        "Deceptive Coin": (("Stolen Sight",), 1), "Perfect Crime": (("Deceptive Coin",), 1),
+        "Maligaro's Workshop": ((), 2), "The Lord's Labyrinth": ((), 2), "Cadigan's Forge": ((), 2),
+        "The Grand Heist": (("Maligaro's Workshop", "The Lord's Labyrinth", "Cadigan's Forge"), 2),
+    },
+}
+EXCLUSIVE = (frozenset({"Veil of Night", "Elusive Shade"}),)  # (R103-1: one choice node, MEDIUM)
+HEIST_OPTIONS = ("Maligaro's Perfection", "Izaro's Prototype", "Cadigan's Masterwork")
+# Lines PoB parses (POE2T15129, real PoB bridge.parseLines, 10 Dec): each node's pob_text in assassin.json /
+# infiltrator.json (one source), sent as assumption lines while the node is held (Expert Planning's "+1 Cooldown Use":
+# PoB's wording of "Non-Instant Skills have +1 Cooldown Use", which it doesn't parse: the Non-Instant limit not read,
+# UNVERIFIED, as before)
+def parsed_lines() -> dict[str, tuple[str, ...]]:
+    from builder.preview import assassin, infiltrator
+
+    return {n["name"]: tuple(n.get("pob_text") or ()) for n in [*assassin.nodes(), *infiltrator.nodes()]}
+
+
+# Stolen Sight's buff (its popup, R103-2): "20% more Accuracy Rating; 20% more Evasion Rating" while a Blinded enemy is in
+# your Presence: both parse (POE2T15129); sent while the boss's Blinded box is on (the build's own Blind: conditions)
+STOLEN_SIGHT_LINES = ("20% more Accuracy Rating", "20% more Evasion Rating")
+# Node-granted skills the player presses (buttons) and the node granting each
+PRESSED = {"First Blood": "Bloodstalker", "Marked for Death": "Assassin's Mark"}
+HEIST_PRESSED = {"Izaro's Prototype": "Izaro's Prototype"}
+
+
+def default_allocation(ascendancy: str) -> dict:
+    """The allocation a fresh build starts from (choose() improves it), 8 points, no pressed node (no button)."""
+    if ascendancy == INFILTRATOR:
+        return {"nodes": ["Expert Planning", "Leave No Trace", "The Lord's Labyrinth", "The Grand Heist"],
+                "heist": HEIST_OPTIONS[0]}
+    return {"nodes": ["Reaper's Touch", "Lethal Venom", "Veil of Night", "Dark Fortune"]}
+
+
+def points(ascendancy: str, alloc: dict) -> int:
+    layout = LAYOUT[ascendancy]
+    return sum(layout[n][1] for n in alloc.get("nodes") or [] if n in layout)
+
+
+def legal(ascendancy: str, alloc: dict) -> bool:
+    """Every node reachable from the start through allocated nodes, one of each choice, within the points."""
+    layout = LAYOUT[ascendancy]
+    have = set(alloc.get("nodes") or [])
+    if len(have) != len(alloc.get("nodes") or []) or not have <= set(layout) or points(ascendancy, alloc) > POINTS:
+        return False
+    if any(len(have & pair) > 1 for pair in EXCLUSIVE):
+        return False
+    reached, grew = set(), True
+    while grew:
+        grew = False
+        for name in have - reached:
+            parents = layout[name][0]
+            if not parents or any(p in reached for p in parents):
+                reached.add(name)
+                grew = True
+    return reached == have
+
+
+def is_shadow(build: Any) -> bool:
+    return getattr(build, "virtual_ascendancy", None) in ASCENDANCIES
+
+
+def allocation(build: Any) -> dict:
+    """The build's allocation for its ascendancy (made on first read)."""
+    ascendancy = getattr(build, "virtual_ascendancy", None)
+    allocs = getattr(build, "shadow_alloc", None)
+    if not isinstance(allocs, dict):
+        allocs = build.shadow_alloc = {}
+    if ascendancy not in ASCENDANCIES:
+        return {"nodes": []}
+    if not allocs.get(ascendancy):
+        allocs[ascendancy] = default_allocation(ascendancy)
+    return allocs[ascendancy]
+
+
+def nodes_of(build: Any, ascendancy: str) -> frozenset[str] | None:
+    """The build's nodes of `ascendancy` (and The Grand Heist's option by name) when it is that virtual ascendancy;
+    None when the build isn't a virtual Shadow (the callers then read PoB's facts, as before)."""
+    if getattr(build, "virtual_ascendancy", None) != ascendancy:
+        return None if not is_shadow(build) else frozenset()
+    alloc = allocation(build)
+    have = set(alloc.get("nodes") or [])
+    if "The Grand Heist" in have and alloc.get("heist"):
+        have.add(alloc["heist"])
+    return frozenset(have)
+
+
+def granted_buttons(build: Any) -> list[str]:
+    """The node-granted skills the build presses (buttons), from the allocation: Bloodstalker (First Blood), Assassin's
+    Mark (Marked for Death), Izaro's Prototype (The Grand Heist's option). Each counts as used while its node is held
+    (the models press it: assassin.bloodstalker_use, assassin.mark_use, infiltrator.izaro_use)."""
+    if not is_shadow(build):
+        return []
+    alloc = allocation(build)
+    have = alloc.get("nodes") or []
+    out = [skill for node, skill in PRESSED.items() if node in have]
+    if "The Grand Heist" in have and alloc.get("heist") in HEIST_PRESSED:
+        out.append(HEIST_PRESSED[alloc["heist"]])
+    return out
+
+
+# The class in the game data and the build's identity (through master_at_arms.VIRTUAL_CLASSES) ---------------------
+
+def add_class(data: Any) -> Any:
+    """Put the Shadow (on the Monk's start) and its two ascendancies into a GameData's tree classes (in place; once).
+    They have no tree nodes (startNode None): this module applies them."""
+    tree = data.tree
+    if any(c["name"] == CLASS for c in tree["classes"]):
+        return data
+    host = next(c for c in tree["classes"] if c["name"] == HOST_CLASS)
+    shadow = {"id": f"preview-{CLASS}", "name": CLASS, "startNode": host["startNode"], "preview": True,
+              "ascendancies": [{"id": f"preview-{name}", "name": name, "startNode": None, "preview": True}
+                               for name in ASCENDANCIES]}
+    data.__dict__["tree"] = {**tree, "classes": [*tree["classes"], shadow]}
+    for cached in ("classes", "ascendancies"):
+        data.__dict__.pop(cached, None)
+    return data
+
+
+def before_call(build: Any, kwargs: dict) -> dict:
+    """setClass Shadow goes to PoB as a Monk with no ascendancy; the build remembers its ascendancy."""
+    build.virtual_ascendancy = kwargs.get("ascendancy") if kwargs.get("ascendancy") in ASCENDANCIES else ASSASSIN
+    allocation(build)
+    return {**kwargs, "className": HOST_CLASS, "ascendancy": None}
+
+
+def after_call(build: Any, method: str, result: Any) -> Any:
+    """Facts / summaries read back the Shadow and its ascendancy (sourceLines unchanged: see the module note)."""
+    if not isinstance(result, dict) or method == "sourceLines":
+        return result
+    if result.get("className") == HOST_CLASS:
+        result = {**result, "className": CLASS, "ascendClassName": build.virtual_ascendancy,
+                  "ascendancyAllocated": points(build.virtual_ascendancy, allocation(build))}
+    return result
+
+
+# The model: the lines PoB parses, and the allocation's note ---------------------------------------------------------
+
+def shadow_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) the lines PoB parses for the held nodes (assumption lines), Stolen Sight's buff while the boss is
+    Blinded by the build, and a note naming the allocation. The rest: assassin.py / infiltrator.py / stealth.py."""
+    from builder.search import models
+
+    if main is None or not is_shadow(build):
+        return [], []
+    ascendancy = build.virtual_ascendancy
+    alloc = allocation(build)
+    have = alloc.get("nodes") or []
+    parsed = parsed_lines()
+    mods = [models.line(text, 1.0, tag=ascendancy) for node in have for text in parsed.get(node, ())]
+    notes = [{"label": f"{ascendancy}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
+              "basis": (f"{ascendancy} (1.0 preview, GGG's screenshots): {', '.join(have)}"
+                        + (f"; The Grand Heist: {alloc.get('heist')}" if "The Grand Heist" in have else "")
+                        + f"; {points(ascendancy, alloc)} of {POINTS} points. A Shadow is scored as a Monk (the same "
+                        f"start, 1.0.0 line 832) with these nodes applied by the tool; buttons from its nodes: "
+                        f"{', '.join(granted_buttons(build)) or 'none'}. RE-CHECK at the 11 Dec data{ASTERISK}")}]
+    if "Stolen Sight" in have:
+        try:
+            blinded = bool(((build.call("getConfig") or {}).get("input") or {}).get("conditionEnemyBlinded"))
+        except Exception:  # (a stand-in build without the read)
+            blinded = False
+        if blinded:
+            mods += [models.line(text, 1.0, tag=ascendancy) for text in STOLEN_SIGHT_LINES]
+        notes.append({"label": f"Stolen Sight{ASTERISK}", "value": "on" if blinded else 0, "confidence": "MEDIUM",
+                      "basis": ("20% more Accuracy and Evasion Rating while a Blinded enemy is in your Presence: "
+                                + ("the boss is Blinded by the build (its Blinded box): applied" if blinded else
+                                   "the build doesn't Blind the boss (its Blinded box off): 0")
+                                + f"; 'Enemies Blinded by you have 30% reduced Critical Hit Chance' PoB's{ASTERISK}"),
+                      "play": f"Blind the boss to keep Stolen Sight{ASTERISK}"})
+    return mods, notes
+
+
+# The choice round (Tree.ascendancy_round) ------------------------------------------------------------------------
+
+def options(ascendancy: str, alloc: dict) -> list[dict]:
+    """Every legal allocation one change away: a node added, removed, or swapped for another; The Grand Heist's
+    option."""
+    layout = LAYOUT[ascendancy]
+    have = list(alloc.get("nodes") or [])
+    out = []
+    for name in layout:
+        if name in have:
+            fewer = [n for n in have if n != name]
+            out.append({**alloc, "nodes": fewer})
+            out += [{**alloc, "nodes": fewer + [other]} for other in layout if other not in have]
+        else:
+            out.append({**alloc, "nodes": have + [name]})
+    if "The Grand Heist" in have:
+        out += [{**alloc, "heist": h} for h in HEIST_OPTIONS if h != alloc.get("heist")]
+    seen, kept = set(), []
+    current = (frozenset(have), alloc.get("heist"))
+    for o in out:
+        key = (frozenset(o["nodes"]), o.get("heist"))
+        if legal(ascendancy, o) and key != current and key not in seen:
+            seen.add(key)
+            kept.append(o)
+    return kept
+
+
+def choose(tree: Any, passes: int = 3) -> bool:
+    """master_at_arms.choose's rule: each option scored on the build through resolve, steepest ascent from the current
+    allocation, up to `passes` times; once per main skill; ties keep the current one. Within the request's button cap
+    (tree.buttons, the search's count, node-granted presses in it): an option over the cap is skipped unless the
+    current one is already over it and the option isn't further over. True when it changed."""
+    build = tree.build
+    if not is_shadow(build):
+        return False
+    main = (build.call("summary") or {}).get("mainSkill")
+    if getattr(build, "shadow_chosen_for", None) == (build.virtual_ascendancy, main):
+        return False
+    from builder.search.tree import EPSILON
+
+    ascendancy = build.virtual_ascendancy
+    cap = getattr(getattr(getattr(build, "ctx", None), "request", None), "max_buttons", None)
+    count = getattr(tree, "buttons", None)
+    start = deepcopy(allocation(build))
+
+    def score(alloc: dict) -> tuple[float, int]:
+        build.shadow_alloc[ascendancy] = deepcopy(alloc)
+        if tree.resolve is not None:
+            tree.resolve()
+        build.refresh()
+        return build.score, (len(count()) if callable(count) else 0)
+
+    best_score, best_buttons = score(start)
+    best = start
+    for _ in range(passes):
+        scored = []
+        for option in options(ascendancy, best):
+            value, buttons = score(option)
+            if cap is not None and buttons > cap and buttons > best_buttons:
+                continue
+            scored.append((value, buttons, option))
+        top = max(scored, key=lambda row: row[0], default=None)
+        if top is None or top[0] <= best_score + EPSILON:
+            break
+        best_score, best_buttons, best = top
+    score(best)
+    build.shadow_chosen_for = (ascendancy, main)
+    return best != start

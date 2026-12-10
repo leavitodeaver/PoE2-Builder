@@ -756,6 +756,9 @@ class Tree:
 
         changed = knight.choose(self) or changed
         changed = new_nodes.choose(self) or changed
+        from builder.preview import shadow  # (R10 NEWS2: the 1.0 Assassin / Infiltrator's nodes and choices)
+
+        changed = shadow.choose(self) or changed
         return self.unravelling_choice() or changed
 
     def ascendancy_points(self) -> int:

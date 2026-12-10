@@ -693,6 +693,7 @@ class Search:
         self.tree.relevant_skill = self.assumptions.relevant
         self.tree.enforce = self.gear.enforce_restrictions
         self.tree.fill_granted = self.gems.fill_granted
+        self.tree.buttons = self.gems.buttons  # (R10 NEWS2: the Shadow's choice round keeps to the button cap)
         self.gear.fill_granted = self.gems.granted_meta_round
         self.gear.refill_main = self.gems.refill_main_supports
         # (SEARCH36, for SEARCHB3's Shrine Sceptre trials, POE2_SEARCH_PURITY_TRIALS: an item group's supports filled
@@ -6110,6 +6111,10 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
     facts["pressedCommands"] = gems_module.pressed_commands(build)  # (MECHD31, R102-49: each a button)
+    # (R10 NEWS2) the pressed skills a virtual 1.0 ascendancy's nodes grant (no PoB group): buttons too
+    from builder.preview.shadow import granted_buttons
+
+    facts["grantedButtons"] = granted_buttons(build)
     # (SEARCH44, THE USER 27 Nov) and the flasks it drinks for their damage (Melting Maelstrom's pulses): buttons too
     facts["damageFlasks"] = gems_module.damage_flask_names(search.gems, search.assumptions)  # (SEARCH47: MECHC71's list too)
     # (SEARCH48; THE USER 29 Nov, "Free if needed anyway") a damage flask drunk anyway for its recovery: free, said why

@@ -273,6 +273,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
 
     asn_mods, asn_notes = assassin_model(build, main, stats)
     mods, notes = mods + asn_mods, notes + asn_notes
+    # (R10 NEWS2) the Shadow's virtual ascendancy: the node lines PoB parses, Stolen Sight's buff, the allocation's note
+    from builder.preview.shadow import shadow_model
+
+    shadow_mods, shadow_notes = shadow_model(build, main, stats)
+    mods, notes = mods + shadow_mods, notes + shadow_notes
     if added > 0:
         mods.append(models.added_input("PreviewSkills", added))
     return mods, notes, added

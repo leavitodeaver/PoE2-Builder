@@ -236,7 +236,9 @@ def player_buttons(facts: dict, pressed: set[str] | None = None) -> list[str]:
     # Command the build presses is a button (the search fills "pressedCommands": gems.pressed_commands), gem minions too
     names += [c for c in dict.fromkeys(facts.get("pressedCommands") or ()) if c not in names]
     flasks = [damage_flask_button(n) for n in facts.get("damageFlasks") or ()]
-    return names + [n for n in dict.fromkeys(flasks) if n and n not in names]
+    names = names + [n for n in dict.fromkeys(flasks) if n and n not in names]
+    # (R10 NEWS2) pressed skills a virtual 1.0 ascendancy's nodes grant (facts "grantedButtons": shadow.granted_buttons)
+    return names + [n for n in dict.fromkeys(facts.get("grantedButtons") or ()) if n not in names]
 
 
 def damage_flask_button(entry) -> str | None:

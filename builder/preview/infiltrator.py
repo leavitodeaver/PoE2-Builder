@@ -2,10 +2,11 @@
 MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK); the small nodes Dissimulation / Deceptive Coin stay the fan wiki's
 (LOW: no screenshot shows small nodes' text).
 
-Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree). Each model below switches on for a node the
-build has: facts' passives whose ascendancy is "Infiltrator" (the bridge lists ascendancy nodes there; allocatedNodes
-leaves them out); a choice node's option also by its granted skill or item in the build. Lines PoB parses itself
-(infiltrator.json pob_text) are PoB's once the node is in the tree; these models cover what PoB can't:
+Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree): (R10 NEWS2, AUDIT69 A67-62) the tool allocates
+it as a virtual ascendancy on 1.0 requests (builder/preview/shadow.py). Each model below switches on for a node the
+build has (allocated: the virtual allocation, else facts' passives whose ascendancy is "Infiltrator", a 1.0 PoB tree);
+a choice node's option also by its granted skill or item in the build. Lines PoB parses (pob_text, POE2T15129) go
+to PoB as assumption lines (shadow.shadow_model); these models cover what PoB can't:
 - Dissimulation, Deceptive Coin: +1 Shade Limit each (stealth.py's Shades repeating the Ambush; limit 3 -> 5);
 - Expert Planning: +1 Cooldown Use: one more throw a Contingency Plan refresh (contingency.py);
 - Leave No Trace: non-Persistent Area Fire skills are Detonators, and what Detonators set off deals 20% more
@@ -61,7 +62,14 @@ def nodes() -> list[dict]:
 
 
 def allocated(build: Any) -> frozenset[str]:
-    """The Infiltrator nodes the build has (facts' passives, ascendancy 'Infiltrator')."""
+    """The Infiltrator nodes the build has: (R10 NEWS2, AUDIT69 A67-62) the virtual ascendancy's allocation
+    (builder/preview/shadow.py: PoB 0.5 has no Shadow, so its facts never list these nodes), else facts' passives with
+    ascendancy 'Infiltrator' (a 1.0 PoB tree)."""
+    from builder.preview import shadow
+
+    virtual = shadow.nodes_of(build, INFILTRATOR)
+    if virtual is not None:
+        return virtual
     try:
         passives = build.call("facts", fields=[]).get("passives") or []
     except Exception:  # (a stand-in build without the read: none)
@@ -257,19 +265,21 @@ def main_duration_limit(build: Any, main: Any) -> tuple[float, float | None]:
 
 
 def izaro_use(build: Any) -> tuple[float, float, str] | None:
-    """(AUDIT68 A67-55) (casts a second, seconds a cast, how) of Izaro's Prototype as the build uses it: a pressed skill,
-    so it counts only as an enabled skill in the build's groups (the button cap counts it there); kept up = one cast a
-    Totem duration (conditions.skill_use_rate on its row: once per its duration; no row: 1 / 10 s); its cast time
-    PoB's, else IZARO_CAST_FALLBACK (LOW). None: the option taken but the skill not used."""
+    """(AUDIT68 A67-55) (casts a second, seconds a cast, how) of Izaro's Prototype as the build uses it: a pressed skill;
+    (AUDIT69 A67-62) USED while The Grand Heist's option is held on the virtual Infiltrator (shadow.granted_buttons puts
+    its button on the cap: no PoB group exists, the 1.0 skill isn't in PoB's gem data), or as an enabled skill in the
+    build's groups (a 1.0 PoB); kept up = one cast a Totem duration (conditions.skill_use_rate on its row: once per its
+    duration; no row: 1 / 10 s); its cast time PoB's, else IZARO_CAST_FALLBACK (LOW). None: not used."""
+    from builder.preview import shadow
     from builder.search import conditions, models
 
     group = next((g for g in build.call("groups")["groups"] if g.get("enabled") is not False
                   and any(x.get("name") == IZAROS_PROTOTYPE and x.get("enabled", True) for x in g.get("gems") or [])),
                  None)
-    if group is None:
+    if group is None and IZAROS_PROTOTYPE not in shadow.granted_buttons(build):
         return None
-    row = next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
-                if r.get("name") == IZAROS_PROTOTYPE), None)
+    row = None if group is None else next((r for r in build.call("useRates", indices=[group["index"]])["rates"]
+                                           if r.get("name") == IZAROS_PROTOTYPE), None)
     rate, how = (conditions.skill_use_rate(row, models.press_choices(build))[:2] if row else
                  (1 / IZARO_TOTEM_SECONDS, f"one cast a {IZARO_TOTEM_SECONDS:g} s Totem duration"))
     cast = models.number((row or {}).get("castTime"))

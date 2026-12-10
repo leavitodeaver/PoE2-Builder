@@ -12037,6 +12037,9 @@ class Assumptions:
             cw_rate, cw_how = models.kelari_beetle_explosions(beetle, {**stats, "_skills": found})
             cw_hits.append((f"Kelari's Malediction's beetles: {cw_rate:.3g} explosions/s x {models.CW_BEETLE:g} ({cw_how})",
                             cw_rate * models.CW_BEETLE))
+        from builder.preview import assassin as assassin_mark  # (R10 NEWS2, AUDIT69 A67-64: the Mark shares the cap)
+
+        cw_hits += assassin_mark.mark_cw_hits(build, main, stats)
         if rules10.on() and main is not None:  # (R10 MECH147, 1.0.0 line 1171: Ambush -> Find Weakness)
             fw_row = next((s for s in build.call("activeSkills", supportStats=[models.FIND_WEAKNESS_STAT])["skills"]
                            if s.get("name") == main.name and not s.get("disabled")), {})
