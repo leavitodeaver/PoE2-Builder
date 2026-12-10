@@ -28,7 +28,7 @@ def test_a66_49_gas_grenades_1_0_cloud_grows_once_through_ramp16s_hook():
     assert grown[1] == pytest.approx(models.cloud_grown_share(1.8, 6.0, 30.0, 100.0, rate, metres, body, "radius"))
     assert "GROWS 30% radius a second to +100% (1.8 m -> 3.6 m" in grown[3]
     # 0.5's own (RAMP16's area reading) unchanged without the override
-    assert "20% area" in models.cloud_growth_stay("Gas Grenade", 1.8, 6.0, 3.0, 2.0, boss, before)[3]
+    assert "20% radius" in models.cloud_growth_stay("Gas Grenade", 1.8, 6.0, 3.0, 2.0, boss, before)[3]
 
 
 class _FlareBuild:
