@@ -43,3 +43,22 @@
             "builder/search/assumptions.py (after the Arakaali's Lust block)"]
   test_in_game: "Snipe with and without an attack-speed modifier: does its Mana per second rise by the same factor, and does the gem's own -55% attack speed count?"
   status: proposed
+
+- id: model-poba1-plague-bearer-unpoisoned
+  title: "Plague Bearer's alternate quality: more Poison magnitude only on an unpoisoned boss (PoB gives it to every Poison: an OVERCOUNT)"
+  kind: model
+  model: plague_bearer_fresh_model
+  stats: ["poison_effect_+%_vs_non_poisoned_enemies"]
+  skill: ["Plague Bearer"]
+  confidence: MEDIUM-LOW
+  notes: >-
+    Gemling Legionnaire's Advanced Thaumaturgy only (altQualityStats 2.5 a point). PoB's statMap: AilmentMagnitude INC
+    (Poison) under the Plague Bearer buff and MultiplierThreshold enemy PoisonStacks <= 1 (upper); the enemy's PoisonStacks
+    is set only by the config box multiplierPoisonOnEnemy, which the tool never sets, so PoB applies it to every Poison.
+    Our model keeps it for the share of Poisons that land on an unpoisoned boss, e^-N for the main skill's N running
+    Poisons (PoisonStackPotential x PoisonStacksMax, taken as random arrivals). Probe POE2T18008 (Gemling, Poisonburst
+    Arrow, Plague Bearer q20: 60%): N 0.99, +22.4% kept, PoisonDPS 91.7 -> 70.1. Other skills' Poisons not read.
+  sources: ["builder/search/pobaudit1.py (plague_bearer_fresh_model)", "builder/search/assumptions.py (POBA1 block)",
+            "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_plague.py (POE2T18008)"]
+  test_in_game: "Gemling with Plague Bearer at quality: does a second Poison on an already-poisoned boss get the bonus?"
+  status: proposed

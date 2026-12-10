@@ -72,3 +72,18 @@ def test_attack_speed_cost_model_scales_the_main_skills_cost_by_its_attack_speed
     assert pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": True, "inc": 0, "more": 1}) == ([], [])
     assert pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": True, "inc": 30, "more": 1},
                                              {pobaudit1.SPEED_COST_ENTRY}) == ([], [])
+
+
+def test_plague_bearer_fresh_bonus_holds_only_for_poisons_on_an_unpoisoned_boss():
+    import math
+    stat = pobaudit1.PLAGUE_FRESH_STAT
+    mods, notes = pobaudit1.plague_bearer_fresh_model({stat: 60}, {"PoisonStackPotential": 1.0, "PoisonStacksMax": 1})
+    assert len(mods) == 1 and mods[0]["name"] == "AilmentMagnitude" and mods[0]["type"] == "INC"
+    assert mods[0]["keywordFlags"] == ["Poison"]
+    assert abs(mods[0]["value"] + 60 * (1 - math.exp(-1.0))) < 0.01
+    assert notes[0]["entry"] == pobaudit1.PLAGUE_FRESH_ENTRY
+    none, note = pobaudit1.plague_bearer_fresh_model({stat: 60}, {"PoisonStackPotential": 0, "PoisonStacksMax": 1})
+    assert none == [] and note  # no Poisons kept up: the whole bonus holds
+    assert pobaudit1.plague_bearer_fresh_model({}, {"PoisonStackPotential": 1, "PoisonStacksMax": 1}) == ([], [])
+    assert pobaudit1.plague_bearer_fresh_model({stat: 60}, {"PoisonStackPotential": 1, "PoisonStacksMax": 1},
+                                               {pobaudit1.PLAGUE_FRESH_ENTRY}) == ([], [])
