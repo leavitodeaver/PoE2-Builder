@@ -70,3 +70,16 @@ def test_a_gear_overrun_is_said():
     g, state = make(gear=41.0)
     notes = Gems.budget_guard(g)
     assert notes[-1].startswith("WARNING") and "gear" in notes[-1]
+
+
+def test_a_dead_support_row_carries_the_checklists_fields():
+    """(POE2T16947: report.checklist's KeyError 'dps_without' on SEARCH70's dead-support row ended a whole gate)"""
+    from builder.report.checklist import checklist
+
+    build = SimpleNamespace(groups=lambda: [{"index": 1, "gems": [{"name": "Ice Nova"}, {"name": "Living Lightning II"}]}],
+                            stats={}, objective=SimpleNamespace(dps=lambda stats: 500.0))
+    g = SimpleNamespace(build=build, fill_log={(1, ("Ice Nova", "Living Lightning II")): {
+        "dead": {"Living Lightning II": {"replaced": [], "tried": {"Bleed I": -0.01}}}}})
+    rows = Gems.dead_support_rows(g)
+    assert rows and all(k in rows[0] for k in ("dps_with", "dps_without", "change", "confidence"))
+    checklist({"play_guide": rows, "assumptions": [], "blind_spots": []})

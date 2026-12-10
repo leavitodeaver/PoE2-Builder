@@ -1738,6 +1738,7 @@ class Gems:
         from builder.search import play_guide
 
         rows = []
+        dps = max(self.build.objective.dps(self.build.stats), 0.0)  # (SEARCH71: the fields every play-guide row carries)
         for (index, gems), entry in self.fill_log.items():
             group = next((g for g in self.build.groups() if g["index"] == index), None)
             if group is None or tuple(g["name"] for g in group["gems"]) != gems:
@@ -1754,7 +1755,10 @@ class Gems:
                                         + ", ".join(f"{n} {v:+.1%}" for n, v in tried) + " DPS" if tried else
                                         "no other legal support was left to try")
                                      + (" (the fill's time ran out)" if dead.get("cut") else "")
-                                     + ". Any support you own that the search couldn't price or offer is worth trying here"})
+                                     + ". Any support you own that the search couldn't price or offer is worth trying here",
+                             # (SEARCH71: report.checklist reads these on every row; without them a delivered build
+                             # with a dead support crashed at the result, POE2T16947 KeyError 'dps_without')
+                             "dps_with": dps, "dps_without": dps, "change": 0.0, "confidence": "theory"})
         return rows
 
     def _side_ranked(self, options: list[str], scored: list[tuple[float, dict]], trials: int) -> list[str]:
