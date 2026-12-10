@@ -618,6 +618,41 @@ def with_extra_gear_pass(steps: list[tuple], gear: "Gear", deadline: float, full
     return [*steps[:at], ("extra gear pass", lambda d: extra_gear_round(gear, d), (deadline,)), *steps[at:]]
 
 
+# (SEARCHB24; THE USER's adaptive-search rule, the manager 16:49: "relevance-weighted, never a fixed order") The full gear
+# round's SLOT ORDER. Before: the slots' fixed order (weapons, armour, then Amulet / Rings / Belt, flasks, charms), a cut
+# round resuming where it stopped, so on a short round the jewellery came last and was never reached (SEARCHT1's bt9: a
+# caster's +1 Spell levels / 38% Spell rings and +3 Projectile amulet never searched, gear x3.9 lost; SEARCHD13's
+# POE2T17165: bt02's Staff line cut at Helmet in its one full round, 7 slots bare in all 5 tasks). With the switch on:
+#   - order: EMPTY slots first, then slots no full round has measured since they were last skipped, then the rest by the
+#     score each one's last visit gained (most first); ties keep the slots' own order;
+#   - a SLICE of the slot loop's time per slot: each slot's own work (its rare, sockets, anoint, trials) ends by
+#     now + SLOT_SLICE x (the loop's time left / the slots left), so one slot's rare can't take the whole round; the
+#     slot loop itself still stops at its deadline, and the slots it skips are marked unmeasured, so they go first next.
+# SLOT_SLICE = 2 (LOW, a search-effort setting: a slot may take twice its even share when the ones before it were quick).
+# Off: the fixed order and the resume rotation, every slot's work up to the loop's deadline, exactly as before.
+SWITCH_SLOT_ORDER = "POE2_SEARCH_SLOT_ORDER"
+SLOT_SLICE = 2.0
+
+
+def slot_order_on() -> bool:
+    """POE2_SEARCH_SLOT_ORDER (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_SLOT_ORDER, "0").strip() == "1"
+
+
+def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[str, float]) -> list[str]:
+    """`slots` empty first, then unmeasured (no entry in `gains`), then by measured gain (most first); stable."""
+    def key(item: tuple[int, str]) -> tuple[int, int, float, int]:
+        i, slot = item
+        gain = gains.get(slot)
+        return (0 if empty(slot) else 1, 0 if gain is None else 1, -(gain or 0.0), i)
+    return [slot for _, slot in sorted(enumerate(slots), key=key)]
+
+
+def slot_end(now: float, deadline: float, left: int) -> float:
+    """One slot's share of the slot loop's time left (SLOT_SLICE even shares), never past `deadline`."""
+    return min(deadline, now + SLOT_SLICE * max(0.0, deadline - now) / max(1, left))
+
+
 def extra_sockets_enabled() -> bool:
     return os.environ.get(SWITCH_EXTRA_SOCKETS, "1") != "0"
 
@@ -883,6 +918,10 @@ class Gear:
         """Divines this slot may spend: the budget minus everything else already bought."""
         current = self.build.equipped.get(slot)
         return self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
+
+    def gear_slot(self, slot: str) -> bool:
+        """A slot that holds an item (not a flask or charm slot)."""
+        return not is_flask_slot(slot) and slot not in CHARM_SLOTS
 
     def candidates(self, slot: str) -> list[ItemOption]:
         build = self.build
@@ -3062,6 +3101,7 @@ class Gear:
         improved = False
         self.sync_flasks()
         slots = list(self.slots)
+        ordered = slot_order_on()  # (SEARCHB24: the adaptive slot order and per-slot time slice)
         whole = full and only is None  # (the round-level work: only a full round over every slot)
         if only is not None:
             slots = [s for s in slots if s in only]
@@ -3077,21 +3117,37 @@ class Gear:
                     improved = self.quick_fill(deadline) or improved
                 now = clock.now()
                 improved = self.assumption_trials(min(deadline, now + TRIAL_SHARE * max(0.0, deadline - now))) or improved
-            start = slots.index(self.resume) if self.resume in slots else 0
-            slots = slots[start:] + slots[:start]
+            if not ordered:
+                start = slots.index(self.resume) if self.resume in slots else 0
+                slots = slots[start:] + slots[:start]
             self.resume = None
+        gains = self.__dict__.setdefault("slot_gains", {})  # (SEARCHB24) slot -> the score its last visit gained
+        if ordered:  # (SEARCHB24: POE2_SEARCH_SLOT_ORDER; the skipped slots were marked unmeasured, so no rotation)
+            slots = adaptive_order(slots, lambda s: build.equipped.get(s) is None and self.gear_slot(s)
+                                   and s not in build.locked_slots and not s.endswith("Swap"), gains)
         swap_deadline = tail_deadline = deadline  # (SEARCHB10: the round-level work's own ends, past the slot loop's)
         round_start, round_end = clock.now(), deadline
         if whole:
             deadline, tail_deadline, swap_deadline = round_split(round_start, deadline)
-        for slot in slots:
+        loop_deadline = deadline  # (SEARCHB24: the slot loop's own end; `deadline` below is one slot's when ordered)
+        visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
+        for at, slot in enumerate(slots):
+            if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
+                gains[visit[0]] = max(0.0, build.score - visit[1])
+                visit = None
+            deadline = loop_deadline
             if clock.now() > deadline:
+                if ordered:
+                    gains.pop(slot, None)  # (SEARCHB24: skipped this round: unmeasured, so it goes first next round)
                 if whole and self.resume is None:
                     self.resume = slot
                     # (SEARCHD1 hook: each slot keeps its item; the next whole round starts here)
                     unfinished.note(self, "gear round", f"{slot} and the slots after it", detail=(
                         "the last full gear round ran out of time before these slots; each kept the item it had"))
                 continue
+            if ordered:
+                deadline = slot_end(clock.now(), loop_deadline, len(slots) - at)
+                visit = (slot, build.score)
             if slot in build.locked_slots:
                 if full and (locked := build.equipped.get(slot)) is not None:  # a required unique is still anointed
                     improved = self.commit_anoints(slot, locked, deadline) or improved
@@ -3173,6 +3229,9 @@ class Gear:
             improved = improved or build.score > before + EPSILON
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
+        if visit is not None:  # (SEARCHB24) the last slot's gain
+            gains[visit[0]] = max(0.0, build.score - visit[1])
+        deadline = loop_deadline
         tail_start = clock.now()
         if whole:
             tail_deadline, swap_deadline = tail_ends(round_start, round_end, tail_start, tail_deadline, swap_deadline)
