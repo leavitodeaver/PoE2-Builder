@@ -116,3 +116,41 @@ def test_every_command_press_is_charged_and_own_models_one_a_cooldown_is_not_twi
     assert models.command_press_time([raven, main], main, general=True, own={"Mist Raven"})[0] == []
     assert models.command_press_time([raven, main], main, general=True)[0][0]["value"] == pytest.approx(-100 / 12, abs=1e-3)
     assert models.command_press_time([raven, main], main, general=False)[0] == []  # (no reader: not pressed for it)
+
+
+def test_each_pressed_command_is_a_button():
+    """R102-49 (HIGH): every minion Command is its own skill-bar slot: player_buttons counts each pressed Command
+    ("pressedCommands"), gem minions too, once (not twice beside an item group's same-named skill); gems.pressed_commands
+    takes "Command: <minion>" and djinn Commands at a rate above 0 from build.item_presses."""
+    from types import SimpleNamespace
+
+    from builder.request.constraints import player_buttons
+    from builder.search import gems
+
+    facts = {"skillGroups": [{"enabled": True, "fromItem": False, "gems": [
+        {"name": "Fireball", "enabled": True, "support": False, "skillTypes": ["Spell"]}]}],
+        "pressedCommands": ["Command: Skeletal Brute", "Command: Skeletal Reaver", "Command: Skeletal Brute"]}
+    assert player_buttons(facts) == ["Fireball", "Command: Skeletal Brute", "Command: Skeletal Reaver"]
+    build = SimpleNamespace(**{models.ITEM_PRESSES: {"Command: Skeletal Brute": (0.125, ""), "Raise Shield": (1.0, ""),
+                                                     "Command: Skeletal Reaver": (0.0, ""),
+                                                     models.DJINN_COMMANDS[0].name: (0.2, "")}})
+    assert gems.pressed_commands(build) == sorted(["Command: Skeletal Brute", models.DJINN_COMMANDS[0].name])
+
+
+def test_a_chosen_command_rate_reaches_every_reader(monkeypatch):
+    """(B) the search's chosen rate (summon pressRate, presses a second for the kind): 0 = not pressed (no Roar, no
+    Death Storm, no charge, no button); a rate below the most is pressed at it; Enrage's per-Reaver period shares it."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    main = models.Skill("Fireball", group=1)
+    off = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 2, "persistent": True, "pressRate": 0.0})
+    assert models.shattering_roar([off], main, {})[0] == 0
+    mods, _, presses = models.command_press_time([off, main], main, general=False)
+    assert mods == [] and presses == {}
+    half = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 2, "persistent": True, "pressRate": 0.1})
+    mods, _, presses = models.command_press_time([half, main], main, general=False)
+    assert presses["Command: Skeletal Brute"][0] == pytest.approx(0.1) and mods[0]["value"] == pytest.approx(-10.0)
+    reavers = models.Skill("Skeletal Reaver Minion", group=4, summon={"limit": 2, "persistent": True, "pressRate": 0.25})
+    assert models.minion_command_every(reavers, 4.0, 1.0) == pytest.approx(8.0)  # (2 Reavers share 0.25/s: each 8 s)
+    assert models.minion_command_every(models.Skill("R", summon={"limit": 2}), 4.0, 1.0) == pytest.approx(4.0)
+    # (the read kinds don't move with the chosen rate: a 0 rate is still a choice, not a new build key)
+    assert models.command_readable([off, main], main, False) == {models.SKELETAL_BRUTE}

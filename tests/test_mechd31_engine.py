@@ -30,6 +30,8 @@ def test_probe_extra_command_presses_cost_fireball_its_time(engine):
     keeps several minions of a kind, Assumptions.models installs the extra presses' time line on Fireball and its DPS
     falls by that share (every press, the one a cooldown too: the manager's ruling 22:43); every Command is in
     build.item_presses."""
+    from dataclasses import replace
+
     import builder.search.models as m
     print("PROBE code", m.__file__)
     from builder.request.schema import BuildRequest
@@ -60,17 +62,29 @@ def test_probe_extra_command_presses_cost_fireball_its_time(engine):
         print("PROBE limits", limits)
         presses = getattr(build, models.ITEM_PRESSES, None) or {}
         print("PROBE presses", {k: v[0] for k, v in presses.items()})
-        assert any(k.startswith("Command: Skeletal") for k in presses)
-        note = next((n for n in search.assumptions.active
-                     if n.get("label") == "Your minions' Command presses (your time)*"), None)
-        print("PROBE note", note)
         main = next(s for s in found if s.name == "Fireball")
-        mods, _, _ = models.command_press_time(found, main, True, {})
+        plain = [replace(s, summon={k: v for k, v in s.summon.items() if k != "pressRate"}) if s.summon else s
+                 for s in found]
+        mods, _, _ = models.command_press_time(plain, main, True, {})  # (every Command at its cooldown: the row)
         print("PROBE mods", mods)
-        # (the manager's ruling 22:43: every press charged, the one a cooldown too: the Puppet Master line reads them all)
-        assert note is not None and mods and mods[0]["skill"] == "Fireball"
-        assert any(m.get(models.PLAYER_TIME_KEY) == "your minions' Command presses" and m.get("skill") == "Fireball"
-                   for m in search.assumptions.mods)
+        assert mods and mods[0]["skill"] == "Fireball"
+        # (B) the settle chose each read Command's press rate by the DPS net of its time
+        state = search.assumptions.commands
+        print("PROBE choice", state["rates"], state["trials"])
+        assert set(state["trials"]) == {"Skeletal Brute", "Skeletal Reaver", "Skeletal Storm Mage"}
+        for kind, trials in state["trials"].items():
+            assert 0.0 in trials and len(trials) >= 2
+            chosen = state["rates"].get(kind)
+            best = max(trials.values())
+            got = trials[state["most"][kind] if chosen is None else chosen]
+            assert got >= best - abs(best) * models.DEMISE_TIE
+        # (A) each Command pressed is a button
+        from builder.search import gems as gems_module
+        pressed = gems_module.pressed_commands(build)
+        buttons = search.gems.buttons()
+        print("PROBE buttons", buttons, pressed)
+        assert all(c in buttons for c in pressed)
+        assert all((f"Command: {k}" in pressed) == (state["rates"].get(k) != 0.0) for k in state["trials"])
         if mods:
             build.call = real
             real("setAssumptions", mods=[], fields=[])

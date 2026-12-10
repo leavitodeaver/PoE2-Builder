@@ -493,6 +493,23 @@ def damage_flask_names(gems, assumptions=None) -> list[str]:
     return damage_flask_buttons(getattr(assumptions, "mods", None), rows_of() if callable(rows_of) else None)
 
 
+def pressed_commands(build) -> list[str]:
+    """(MECHD31; RESEARCH102 R102-49, HIGH: every minion Command is its own player skill on its own skill-bar slot) The
+    Commands the build presses, each one button (constraints.player_buttons' "pressedCommands"): build.item_presses'
+    "Command: <minion>" entries (the minion Command models, models.command_press_time) and the djinns' Commands
+    (models.DJINN_COMMANDS names, djinn_commands_model), at a rate above 0. Two copies of one minion gem share one Command
+    (one entry: UNVERIFIED, R102-49's note)."""
+    from builder.search import models
+
+    djinn = {d.name for d in getattr(models, "DJINN_COMMANDS", ())}
+    out = []
+    for name, entry in (getattr(build, ITEM_PRESSES, None) or {}).items():
+        rate = entry[0] if isinstance(entry, (tuple, list)) else entry
+        if (str(name).startswith("Command: ") or name in djinn) and isinstance(rate, (int, float)) and rate > 0:
+            out.append(str(name))
+    return sorted(set(out))
+
+
 def pressed_item_skills(build) -> set[str]:
     """The skills the build presses for their effect, by name, for the button cap's item-granted skills
     (constraints.item_skill_used): the search's chosen press rates above 0, build.item_presses' rates above 0 (Bastion of
@@ -3442,6 +3459,9 @@ class Gems:
                     continue
                 if presses(gem) and not (by_meta and "Meta" not in gem["skillTypes"]) and gem["name"] not in names:
                     names.append(gem["name"])
+        # (MECHD31, R102-49: each Command the build presses is a button of its own, gem minions too; one already named
+        # by an item-granted group isn't counted twice)
+        names += [c for c in pressed_commands(self.build) if c not in names]
         # (SEARCH44, THE USER 27 Nov: a flask the build drinks for its damage is a button: damage_flask_buttons)
         return names + damage_flask_names(self)
 

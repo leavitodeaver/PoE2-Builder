@@ -2881,7 +2881,7 @@ def reaver_enraged(found: list[models.Skill], copy: tuple, regen_share: float
         return None
     cooldown, cast = next(((c, t) for n, c, t in models.command_table().get(models.REAVER, [])
                            if n == models.REAVER_ENRAGE[1]), (4.0, 1.0))
-    every = models.command_every(skill, cooldown, cast)
+    every = models.minion_command_every(skill, cooldown, cast)  # (MECHD31: a chosen rate shared among the Reavers)
     if every == math.inf or every <= 0:
         return None
     # (RESEARCH95 R95-17: a re-press restarts the ramp, the headline; the ramp running on: MINION_ENRAGE_RESET's row)
@@ -7510,6 +7510,9 @@ class Assumptions:
         # (MECHB68, models.explosive_demise_model) Explosive Demise's chosen presses a second (None: on cooldown), the
         # build key it was chosen for, the most a second, the trials' {rate: DPS}, and whether a new choice is due
         self.demise: dict = {"key": None, "rate": None, "most": 0.0, "trials": {}, "due": False, "memo": {}}
+        # (MECHD31: each Command's press rate, chosen by the build's DPS net of the time it costs: choose_commands)
+        self.commands: dict = {"key": None, "rates": {}, "most": {}, "trials": {}, "due": False, "memo": {},
+                               "read": frozenset()}
         # (MECHB68, item 4) the minion groups' useRates rows by summon skill name, and the build key they were read for
         # (minion_rows); the Commands' recovery mods of the last pass (command_recovery)
         self.minion_cache: tuple = (None, {})
@@ -7593,6 +7596,7 @@ class Assumptions:
         rows = self.minion_rows(found)  # (MECHB68: the minion groups' useRates, once per build key)
         found = self.command_recovery(found, rows)  # (MECHB68, item 4: the Commands' own Cooldown Recovery)
         found = self.demise_press(found)  # (MECHB68: Explosive Demise's chosen press rate, before any reader)
+        found = self.command_press(found)  # (MECHD31: the other Commands' chosen press rates, before any reader)
         main = next((s for s in found if group and s.group == group["index"] and s.name == name), None)
         main_gems = {g["name"] for g in group["gems"]} if group else set()
         stats = build.call("stats", fields=models.MODEL_FIELDS)
@@ -11557,6 +11561,12 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + command_mods, hand_notes + command_notes
         if isinstance(presses, dict):
             presses.update(command_presses)
+        # (MECHD31: the kinds whose press rate the search chooses, read whatever rate is chosen; their chosen rates'
+        # override for PoB's skill list (every reader of activeSkills presses them as the score does) and the rows)
+        self.commands["read"] = frozenset(models.command_readable(found, main, command_general, stats)
+                                          & set(models.COMMAND_CHOOSABLE))
+        choice_mods, choice_notes = self.command_choice_rows(found)
+        hand_mods, hand_notes = hand_mods + choice_mods, hand_notes + choice_notes
         decomp_notes = decompose(build, lambda life: sniper_explode(life, True))  # (MECHB66: its cloud is Poison only)
         hand_notes = hand_notes + decomp_notes
         for note in decomp_notes:
@@ -12408,7 +12418,7 @@ class Assumptions:
         if not callable(seconds) or not callable(rate):
             return None
         cooldown, cast = next(((c, t) for n, c, t in models.COMMANDS.get("Skeletal Reaver", []) if n == "Enrage"), (4.0, 1.0))
-        every = models.command_every(models.Skill.of(raw), cooldown, cast)
+        every = models.minion_command_every(models.Skill.of(raw), cooldown, cast)  # (MECHD31: shared among the Reavers)
         # (AUDIT61 A61-16, MECHB113's 0389ac1b / R95-17: each press RESTARTS the Life-loss ramp, MECH-B's headline life
         # reset=every: read the same life, so both lanes count one; an older signature without `reset`: its plain life)
         try:
@@ -24325,6 +24335,116 @@ class Assumptions:
                 presses["Command: Skeletal Arsonist"] = (rate, notes[-1]["play"])
         return added, mods + demise_mods, notes
 
+    def command_press(self, found: list[models.Skill]) -> list[models.Skill]:
+        """(MECHD31) The build's Skill list with each chosen Command press rate (self.commands: a minion kind's summon
+        pressRate, presses a second for the kind; None: at its cooldown); a new choice due when the build's skills, main
+        skill, minion counts or the read kinds (the last models pass's) changed."""
+        state = self.commands
+        kinds = [m for m in models.COMMAND_CHOOSABLE if m in state["read"]
+                 and any(m in s.name and s.summon for s in found)]
+        if not kinds:
+            state.update(key=None, rates={}, most={}, trials={}, due=False)
+            return found
+        key = (self.main_skill(), tuple(sorted({s.name for s in found})),
+               tuple(sorted((s.name, number(s.summon.get("limit"))) for s in found if s.summon)), tuple(kinds))
+        most = {}
+        for m in kinds:
+            skill = next(s for s in found if m in s.name and s.summon)
+            plain = dataclasses.replace(skill, summon={k: v for k, v in skill.summon.items() if k != "pressRate"})
+            most[m] = max(models.command_rate(plain, m, c, t)[0] for _, c, t in models.command_table()[m]) \
+                if hasattr(models, "command_table") else max(models.command_rate(plain, m, c, t)[0]
+                                                             for _, c, t in models.COMMANDS[m])
+        state["most"] = most
+        if key != state["key"]:
+            rates, trials = state["memo"].get(key, ({}, {}))
+            state.update(key=key, rates=dict(rates), trials=dict(trials),
+                         due=key not in state["memo"] and getattr(self.build, "objective", None) is not None)
+        out = []
+        for s in found:
+            m = next((k for k in kinds if s.summon and k in s.name), None)
+            rate = state["rates"].get(m) if m else None
+            if m is None or (rate is None and "pressRate" not in s.summon):
+                out.append(s)
+                continue
+            summon = {k: v for k, v in s.summon.items() if k != "pressRate"}
+            if rate is not None:
+                summon["pressRate"] = min(rate, most[m])
+            out.append(dataclasses.replace(s, summon=summon))
+        return out
+
+    def command_choice_rows(self, found: list[models.Skill]) -> tuple[list[dict], list[dict]]:
+        """(MECHD31) The chosen rates' COMMAND_PRESS overrides on each minion skill and the play guide's rows (never /
+        at cooldown / chosen, from the trials)."""
+        state, mods, notes = self.commands, [], []
+        for m, trials in sorted(state["trials"].items()):
+            rate = state["rates"].get(m)
+            most = state["most"].get(m, 0.0)
+            names = sorted({s.name for s in found if s.summon and m in s.name})
+            if rate is not None:
+                mods += [models.raw_mod(models.COMMAND_PRESS, "OVERRIDE", rate, skill=n, tag=models.COMMAND_CHOICE_TAG)
+                         for n in names]
+            if not trials or most <= 0:
+                continue
+            never, full = trials.get(0.0), trials.get(most)
+            chosen = most if rate is None else rate
+            notes.append({"label": f"{m}: Command press rate (the search's choice)*",
+                          "value": (f"{chosen:.3g} a second" if chosen > 0 else "not pressed"), "confidence": "MEDIUM-LOW",
+                          "basis": ("each rate scored by the whole models pass, the Commands' time charged to your main "
+                                    "skill (MECHD31; the manager's ruling 9 Dec 22:53): "
+                                    + "; ".join(f"{r:.3g}/s: {d:,.1f} DPS" for r, d in sorted(trials.items()))
+                                    + "; ties go to fewer presses (DEMISE_TIE)"),
+                          "play": (f"Press your {m}s' Commands "
+                                   + (f"about {chosen:.3g} times a second" if 0 < chosen < most else
+                                      "whenever one is ready" if chosen > 0 else "never: the build scores higher without")
+                                   + (f": never pressed {never:,.1f} DPS" if never is not None else "")
+                                   + (f", at cooldown {full:,.1f} DPS" if full is not None else ""))})
+        return mods, notes
+
+    def choose_commands(self) -> None:
+        """(MECHD31; the manager's ruling 9 Dec 22:53) Each read Command's press rate by the build's DPS net of the time
+        it costs (the player-time ledger charges the presses: models.command_press_time), as choose_demise: for each kind
+        in turn (the others at their current choice), DEMISE_SHARES of the most walked up from 0, stopping at the first
+        drop, then the halves beside the best; ties (DEMISE_TIE) to fewer presses; the most kept as None (at its
+        cooldown); remembered for the build key."""
+        build, state = self.build, self.commands
+        state["due"] = False
+        objective = getattr(build, "objective", None)
+        if objective is None:
+            return
+        for m, most in sorted(state["most"].items()):
+            if most <= 0:
+                continue
+            trials: dict[float, float] = {}
+
+            def trial(share: float, m: str = m, most: float = most, trials: dict = trials) -> float:
+                state["rates"][m] = None if share >= 1.0 else most * share
+                mods, _ = self.wanted()
+                build.bypass_installed = conditions_mod.bypass_installed(mods)
+                build._committed(build.call("setAssumptions", mods=mods, fields=objective.fields))
+                self.mods = mods
+                trials[most * share] = number(objective.dps(build.stats))
+                return trials[most * share]
+
+            scored = {0.0: trial(0.0)}
+            best = 0.0
+            for share in models.DEMISE_SHARES[1:]:
+                scored[share] = trial(share)
+                if scored[share] <= scored[best]:
+                    break
+                best = share
+            step = models.DEMISE_SHARES[1] / 2
+            for share in (best - step, best + step):
+                if 0.0 <= share <= 1.0 and share not in scored:
+                    scored[share] = trial(share)
+            top = max(scored.values())
+            best = min(x for x, d in scored.items() if d >= top - abs(top) * models.DEMISE_TIE)
+            state["rates"][m] = None if best >= 1.0 else most * best
+            state["trials"][m] = trials
+        memo = state["memo"]
+        memo[state["key"]] = (dict(state["rates"]), dict(state["trials"]))
+        while len(memo) > 16:
+            memo.pop(next(iter(memo)))
+
     def choose_demise(self) -> None:
         """(MECHB68; the manager 25 Nov 22:55) Explosive Demise's press rate by the build's DPS: the rates tried walk up
         DEMISE_SHARES of the most from 0 and stop at the first that doesn't raise the DPS (the deaths' gains saturate
@@ -25061,6 +25181,9 @@ class Assumptions:
         mods, notes = self.wanted()
         if self.demise.get("due"):  # (MECHB68: Explosive Demise's press rate, chosen by the build's DPS)
             self.choose_demise()
+            mods, notes = self.wanted()
+        if self.commands.get("due"):  # (MECHD31: the other Commands' press rates, chosen by the build's DPS)
+            self.choose_commands()
             mods, notes = self.wanted()
         self.active = notes + self.untick_notes + self.deleted_notes + self.damage_set_notes + self.monster_notes
         build = self.build

@@ -3590,7 +3590,8 @@ class Search:
         objective = build.objective
         # (SEARCH44, THE USER 27 Nov: a flask drunk for its damage is a button: gems.damage_flask_buttons)
         damage_flasks = gems_module.damage_flask_names(self.gems, getattr(self, "assumptions", None))  # (SEARCH47: MECHC71's list too, not Maelstrom alone)
-        if not any(g.get("fromItem") for g in build.groups()) and not (cap is not None and damage_flasks):
+        commands = gems_module.pressed_commands(build) if cap is not None else []  # (MECHD31, R102-49: buttons)
+        if not any(g.get("fromItem") for g in build.groups()) and not (cap is not None and (damage_flasks or commands)):
             return False  # (no item-granted group and no damage flask over a cap: nothing to probe or drop)
         before = build.score
         changed = False
@@ -3638,6 +3639,22 @@ class Search:
                     n for n, e in (getattr(build, gems_module.ITEM_PRESSES, None) or {}).items()}:
                 out.append(("Raise Shield taps off", lambda: setattr(objective, "raised_taps", False),
                             lambda: setattr(objective, "raised_taps", True)))
+            # (MECHD31, R102-49: a minion Command is a button) a Command whose press rate the search chooses
+            # (Assumptions.choose_commands) may go unpressed: its rate set to 0, tried for real like every other way
+            chooser = getattr(getattr(self, "assumptions", None), "commands", None)
+            for kind in (getattr(chooser, "get", lambda *_: {})("most") or {}) if chooser else {}:
+                if f"Command: {kind}" in gems_module.pressed_commands(build):
+                    def off(k=kind, c=chooser):
+                        c["saved_" + k] = c["rates"].get(k, "none")
+                        c["rates"][k] = 0.0
+
+                    def on(k=kind, c=chooser):
+                        was = c.pop("saved_" + k, "none")
+                        if was == "none":
+                            c["rates"].pop(k, None)
+                        else:
+                            c["rates"][k] = was
+                    out.append((f"Command: {kind} not pressed (button cap)", off, on))
             for g in build.groups():
                 if not g.get("fromItem") or g.get("enabled") is False or g.get("main"):
                     continue
@@ -6005,6 +6022,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     facts, reloaded, mismatched = reload_code(search, code, facts)
     # the item-granted skills the build presses, for the button cap (constraints.item_skill_used; Search.fit_buttons)
     facts["pressedSkills"] = sorted(gems_module.pressed_item_skills(build))
+    facts["pressedCommands"] = gems_module.pressed_commands(build)  # (MECHD31, R102-49: each a button)
     # (SEARCH44, THE USER 27 Nov) and the flasks it drinks for their damage (Melting Maelstrom's pulses): buttons too
     facts["damageFlasks"] = gems_module.damage_flask_names(search.gems, search.assumptions)  # (SEARCH47: MECHC71's list too)
     # (SEARCH48; THE USER 29 Nov, "Free if needed anyway") a damage flask drunk anyway for its recovery: free, said why
