@@ -71,3 +71,15 @@ def test_the_dps_readings_use_the_whole_off_stats():
     assert "_off_stats(" in inspect.getsource(inner._weigh_or_groups)
     assert "_off_stats(" in inspect.getsource(inner._weigh_shared_flags)
     assert "_all_off(" not in inspect.getsource(inner._weigh_or_groups)
+
+
+def test_a_bridge_condition_links_with_the_pob_box_on_its_flag():  # (POBA4B, AUDIT69 A67-80)
+    from builder.search import poba4
+
+    assert or_flags.flags_for(poba4.LIFE_FLAG_VAR, or_flags.box_flags()) == {"P:LowLife"}
+    assert or_flags.flags_for("bridgeCondition", {}) == frozenset()
+    groups = or_flags.linked_groups(["conditionLowLife", poba4.LIFE_FLAG_VAR, "conditionEnemyBlinded"])
+    assert ["bridgeConditionLowLife", "conditionLowLife"] in groups  # (both set Condition:LowLife)
+    groups = or_flags.linked_groups(["conditionLowMana", poba4.MANA_FLAG_VAR])
+    assert groups == [["bridgeConditionLowMana", "conditionLowMana"]]
+    assert or_flags.linked_groups(["bridgeConditionWhirlwindBuff", "conditionEnemyBlinded"]) == []

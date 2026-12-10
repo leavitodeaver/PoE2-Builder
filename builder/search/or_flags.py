@@ -67,6 +67,23 @@ def or_lists() -> tuple[frozenset[str], ...]:
     return tuple(sorted((f for f in found if len(f) >= 2), key=sorted))
 
 
+BRIDGE_PREFIX = "bridgeCondition"  # (engine/bridge.lua installBridgeConditions: the input sets the PLAYER's Condition)
+
+
+def flags_for(var: str, flags_of: dict[str, frozenset[str]]) -> frozenset[str]:
+    """(POBA4B, AUDIT69 A67-80, an OVERCOUNT when both are part-time) A box's PoB flags: ConfigOptions.lua's, or for the
+    bridge's own input "bridgeCondition<Name>" (not in ConfigOptions: engine/bridge.lua installBridgeConditions puts
+    Condition:<Name> FLAG on the player's modList) "P:<Name>". So poba4's spent-down conditionLowLife box and its
+    count-as bridgeConditionLowLife flag link (both set Condition:LowLife), as does any other bridge condition with the
+    PoB box or varList tag it shares a flag with."""
+    found = flags_of.get(var)
+    if found is not None:
+        return found
+    if var.startswith(BRIDGE_PREFIX) and len(var) > len(BRIDGE_PREFIX):
+        return frozenset({"P:" + var[len(BRIDGE_PREFIX):]})
+    return frozenset()
+
+
 def linked_groups(variables: list[str], flags_of: dict[str, frozenset[str]] | None = None,
                   lists: tuple[frozenset[str], ...] | None = None) -> list[list[str]]:
     """The part-time config vars that share a flag or a varList, as groups of two or more (union-find; sorted)."""
@@ -81,7 +98,7 @@ def linked_groups(variables: list[str], flags_of: dict[str, frozenset[str]] | No
         return v
 
     def linked(a: str, b: str) -> bool:
-        fa, fb = flags_of.get(a, frozenset()), flags_of.get(b, frozenset())
+        fa, fb = flags_for(a, flags_of), flags_for(b, flags_of)
         if fa & fb:
             return True
         return any(fa & group and fb & group for group in lists)

@@ -210,3 +210,48 @@ def test_buffs_expire_slower_is_one_over_one_minus(engine):
     parsed = engine.call("parseLines", lines=[fixed])["results"][0]["parsed"]
     print(fixed, parsed)
     assert parsed[0]["name"] == "Duration" and parsed[0]["value"] == 11
+
+def test_part_time_low_life_box_and_flag_weigh_as_one(engine):
+    """(POBA4B, AUDIT69 A67-80, an OVERCOUNT when both are part-time) PoB's conditionLowLife box (Life spent down) and the
+    bridge's Low Life flag (counted as) both set Condition:LowLife. Each measured alone with the other still on read ~1,
+    so a Low Life line counted whole. With or_flags.flags_for they are one linked group: on while EITHER is up, here
+    1 - 0.5 x 0.5 = 75% of the fight. (A second ring's "50% increased Damage while on Low Life" moves the DPS: this bare
+    Spark's DPS doesn't follow its cast speed, diagnosis POE2T18316.)"""
+    from builder.request.schema import BuildRequest
+    from builder.search import inner, poba4
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Spark", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("equip", slot="Ring 1", raw=RING, fields=[])
+    build.call("equip", slot="Ring 2", raw="\n".join(["Rarity: Rare", "Grim Loop", "Iron Ring", "--------",
+                                                      "50% increased Damage while on Low Life"]), fields=[])
+    pair = ("conditionLowLife", poba4.LIFE_FLAG_VAR)
+
+    def dps(box: bool, flag: bool) -> float:
+        inner._switch(search, {"conditionLowMana": False, pair[0]: box, pair[1]: flag})
+        inner._apply_to_rest(search)
+        return build.objective.dps(build.stats)
+
+    both_off, box_only, flag_only, both_on = dps(False, False), dps(True, False), dps(False, True), dps(True, True)
+    conditions = search.conditions
+    for var in pair:
+        conditions.active[var] = {"label": var, "value": True, "evidence": "test: half the fight"}
+    conditions.uptimes = dict.fromkeys(pair, 0.5)
+    search.weigh_uptimes()
+    rows = {row["var"]: row for row in search.uptime_rows}
+    group = search.uptime_groups.get(frozenset(pair))
+    print("DPS off", both_off, "box", box_only, "flag", flag_only, "on", both_on,
+          "ROWS", {v: (r["ratio"], r["factor"]) for v, r in rows.items() if v in pair},
+          "GROUP", group, "FACTOR", build.objective.uptime_factor)
+    assert both_on > both_off * 1.1, "the Low Life damage moves Spark"
+    assert box_only == pytest.approx(both_on, rel=0.01) and flag_only == pytest.approx(both_on, rel=0.01)
+    assert all(rows[v]["ratio"] == pytest.approx(1.0, abs=0.01) for v in pair), "alone, the other keeps Low Life on"
+    assert group is not None and group < 0.97, "weighed as one group (before the fix: no group, the pair counted whole)"
+    product = rows[pair[0]]["factor"] * rows[pair[1]]["factor"]
+    assert product * group == pytest.approx(0.75 + 0.25 * both_off / both_on, rel=0.01)
