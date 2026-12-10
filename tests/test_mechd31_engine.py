@@ -28,7 +28,8 @@ def engine():
 def test_probe_extra_command_presses_cost_fireball_its_time(engine):
     """Real PoB: Fireball the main, Skeletal Brutes / Reavers / Storm Mages beside it, a Puppet Master line. Where PoB
     keeps several minions of a kind, Assumptions.models installs the extra presses' time line on Fireball and its DPS
-    falls by that share; every Command is in build.item_presses."""
+    falls by that share (every press, the one a cooldown too: the manager's ruling 22:43); every Command is in
+    build.item_presses."""
     import builder.search.models as m
     print("PROBE code", m.__file__)
     from builder.request.schema import BuildRequest
@@ -61,19 +62,15 @@ def test_probe_extra_command_presses_cost_fireball_its_time(engine):
         print("PROBE presses", {k: v[0] for k, v in presses.items()})
         assert any(k.startswith("Command: Skeletal") for k in presses)
         note = next((n for n in search.assumptions.active
-                     if n.get("label") == "Your extra Command presses (several minions of a kind in turn)*"), None)
+                     if n.get("label") == "Your minions' Command presses (your time)*"), None)
         print("PROBE note", note)
         main = next(s for s in found if s.name == "Fireball")
         mods, _, _ = models.command_press_time(found, main, True, {})
-        several = any(models.command_rate(s, k, *c[1:])[0] > models.command_rate(s, k, *c[1:])[1] + 1e-12
-                      for s in found for k, cs in models.COMMANDS.items() if k in s.name for c in cs)
-        print("PROBE several", several, mods)
-        assert bool(note) == bool(mods) == several
-        if not mods:  # (PoB keeps one of each: the time line's reach checked with four Brutes)
-            from dataclasses import replace
-            found4 = [replace(s, summon={**s.summon, "limit": 4}) if s.summon and "Brute" in s.name else s for s in found]
-            mods, _, _ = models.command_press_time(found4, main, True, {})
-        assert mods
+        print("PROBE mods", mods)
+        # (the manager's ruling 22:43: every press charged, the one a cooldown too: the Puppet Master line reads them all)
+        assert note is not None and mods and mods[0]["skill"] == "Fireball"
+        assert any(m.get(models.PLAYER_TIME_KEY) == "your minions' Command presses" and m.get("skill") == "Fireball"
+                   for m in search.assumptions.mods)
         if mods:
             build.call = real
             real("setAssumptions", mods=[], fields=[])
