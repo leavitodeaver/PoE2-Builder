@@ -1863,8 +1863,10 @@ def _break_endurance(value: float, name: str, stats: dict) -> tuple[float, str]:
 # ACTIVE_BLOCK_CHANNELS; else Raise Shield taps a second x 0.55 s each; else 0), every Blockable hit Blocked while raised
 # (as recovery.raised_block_taken), the waits taken as Poisson: rate = 1 / (T + 1 / raised blocks). No raised shield: 0
 # (a play row: raise the shield to feed it). "Charge-up time" increases on the gem aren't read (an undercount where they
-# shorten it; the gem's level stats aren't in the resolver), and whether the lava keeps filling while the shield is
-# raised is taken as yes (UNVERIFIED).
+# shorten it; the gem's level stats aren't in the resolver). The lava keeps filling while the shield is raised
+# (RESEARCH102 R102-22, MEDIUM: no state condition in its text; raising matters only for spending; row: paused while
+# raised). (MECHD29 122f5a99f's note; its 1.0 4 s imbue over Cooldown Recovery is main's r10_mechc2.magma_charge_up with
+# MECH147's _magma_cooldown_recovery, AUDIT66's TRAIN173 ruling: one reading, not two.)
 MAGMA_CHARGE_UP = 8.0  # igneous_shield_charge_up_time_ms 8000 (PoB act_str.lua; the game's stat set): HIGH
 
 
