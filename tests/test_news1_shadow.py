@@ -440,7 +440,7 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
                                          {"Speed": 1 / 6}) == ([], [])
 
 
-def _heist_build(have, groups, rates, stats=None, sets=None, items=()):
+def _heist_build(have, groups, rates, stats=None, sets=None, items=(), config=None, taken=None):
     from types import SimpleNamespace
 
     passives = [{"name": n, "ascendancy": "Infiltrator"} for n in have]
@@ -454,6 +454,10 @@ def _heist_build(have, groups, rates, stats=None, sets=None, items=()):
             return dict(stats or {})
         if name == "setRates":
             return {"sets": sets or []}
+        if name == "getConfig":
+            return {"input": dict(config or {})}
+        if name == "enemyTaken":
+            return {"found": taken is not None, "hit": taken}
         return {"rates": rates[indices[0]]}
     return SimpleNamespace(call=call, ctx=SimpleNamespace(gems={}))
 
@@ -526,28 +530,34 @@ def test_leave_no_trace_makes_fire_area_skills_detonators_and_adds_20_more(monke
     assert mods == [] and "grenade" in notes[0]["basis"]
 
 
-def test_spectral_impale_explodes_for_60_percent_and_maligaros_perfection_extracts_two(monkeypatch):
+def test_spectral_impale_explodes_for_60_percent_through_the_bosss_chaos_resistance(monkeypatch):
+    # AUDIT68 A67-54 (R101-56: 'unscalable' blocks only your modifiers): the Extracted Chaos and the 60% explosion take
+    # the boss's Chaos resistance and damage taken, against the Physical part's Armour; Neurotoxin from its build-up
     from types import SimpleNamespace
 
     from builder.preview import infiltrator
     from builder.search import models
 
-    neuro = 0.2 * 5 / 17
+    assert infiltrator.chaos_against_physical(25.0, 1.1, 0.0, 100.0) == pytest.approx((0.75 * 1.1, 1.0))
+    assert infiltrator.chaos_against_physical(0.0, 1.0, 1000.0, 100.0)[1] == pytest.approx(0.5)  # (A / (A + 10 x hit))
+    # 1% a second per 5% of the threshold as Chaos: 1000 Chaos/s vs a 10000 threshold builds 100% in 50 s, then 5 + 12
+    assert infiltrator.neurotoxin_uptime(1000.0, 10000.0) == pytest.approx(5 / (50 + 17))
+    assert infiltrator.neurotoxin_uptime(0.0, 10000.0) == 0 and infiltrator.neurotoxin_uptime(10.0, 0.0) == 0
     monkeypatch.setattr(models, "impale_model", lambda row: (100.0, "x"))
     monkeypatch.setattr(models, "impale_parts", lambda row: {"inflict": 1.5, "extract": 1.0})
     main = SimpleNamespace(name="Spear Throw", group=1)
-    build = _heist_build(["Maligaro's Workshop"], [], {}, stats={"TotalDPS": 900.0})
+    build = _heist_build(["Maligaro's Workshop"], [], {}, stats={"TotalDPS": 900.0}, config={"enemyChaosResist": 25})
     mods, notes = infiltrator.spectral_model(build, main, {})
-    assert mods[0]["value"] == pytest.approx(100 * 100 * (0.6 + neuro) / 1000, abs=1e-3)
+    assert mods[0]["value"] == pytest.approx(100 * (100 * 0.75 * 1.6 - 100) / 1000, abs=1e-3)
+    assert "no mitigation" in notes[0]["basis"] and "best case" in notes[0]["basis"]
     # Maligaro's Perfection: two Impales an Extracting hit, the 1.5 inflicted the cap: x1.5
     build = _heist_build(["Maligaro's Workshop", "The Grand Heist"], [], {}, stats={"TotalDPS": 900.0},
-                         items=[{"name": "Maligaro's Perfection"}])
+                         items=[{"name": "Maligaro's Perfection"}], config={"enemyChaosResist": 25})
     mods, notes = infiltrator.spectral_model(build, main, {})
-    assert mods[0]["value"] == pytest.approx(100 * (150 * (1.6 + neuro) - 100) / 1000, abs=1e-3)
+    assert mods[0]["value"] == pytest.approx(100 * (150 * 0.75 * 1.6 - 100) / 1000, abs=1e-3)
     monkeypatch.setattr(models, "impale_model", lambda row: (0.0, ""))
     mods, notes = infiltrator.spectral_model(build, main, {})
     assert mods == [] and notes[0]["value"] == 0
-
 
 
 def _assassin_build(have, groups=(), stats=None, gems=None):

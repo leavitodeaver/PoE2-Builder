@@ -322,13 +322,38 @@ def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
               "play": (f"Keep a Fire area skill beside {main.name} setting off its {det_label}{ASTERISK}")}])
 
 
+SPECTRAL_TAKEN_KINDS = {"hit": {"names": ["DamageTaken", "DamageTakenWhenHit", "ChaosDamageTaken"],
+                               "flags": ["Hit", "Area", "Attack"], "keywords": ["Hit", "Attack"]}}
+
+
+def chaos_against_physical(chaos_resist: float, taken: float, armour: float, hit: float) -> tuple[float, float]:
+    """(A67-54, R101-56: 'unscalable' blocks the dealer's modifiers only) (the boss's multiplier on a Chaos hit: (1 -
+    its Chaos resistance) x its damage taken; the share of a Physical hit its Armour lets through: 1 - A / (A + 10 x
+    hit), PoB's Armour formula, as the Plague Bearer nova reads it)."""
+    chaos = max(0.0, 1 - chaos_resist / 100) * (taken or 1.0)
+    physical = 1 - armour / (armour + 10 * hit) if armour > 0 and hit > 0 else 1.0
+    return chaos, max(physical, 1e-6)
+
+
+def neurotoxin_uptime(chaos_per_second: float, threshold: float) -> float:
+    """Neurotoxin's share of the fight on the boss from the build's own Chaos: 1% a second per 5% of the boss's Ailment
+    Threshold dealt as Chaos a second, so 100% in 5 x threshold / Chaos s, then 5 s Immobilised, then 12 s immune."""
+    if chaos_per_second <= 0 or threshold <= 0:
+        return 0.0
+    build_up = 5 * threshold / chaos_per_second
+    return NEUROTOXIN_SECONDS / (build_up + NEUROTOXIN_SECONDS + NEUROTOXIN_IMMUNE)
+
+
 def spectral_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods, notes) Maligaro's Workshop's Spectral Impale and Neurotoxin on the main skill's own Impales
-    (models.impale_model), with Maligaro's Perfection's one more Impale Extracted a hit where the build has it."""
+    (models.impale_model), with Maligaro's Perfection's one more Impale Extracted a hit where the build has it.
+    (AUDIT68 A67-54) The Extracted part (now Chaos) and the explosion take the boss's Chaos resistance and damage taken
+    (R101-56), against the Physical part as PoB mitigated it (its Armour at the hit's own ratio); Neurotoxin's uptime
+    from the build's own build-up against the boss's Ailment Threshold (PoB's EnemyAilmentThreshold)."""
     from builder.search import models
 
     label = f"Spectral Impale (Maligaro's Workshop, Infiltrator){ASTERISK}"
-    row = build.call("stats", fields=models.IMPALE_FIELDS)
+    row = build.call("stats", fields=[*models.IMPALE_FIELDS, "EnemyAilmentThreshold"])
     impale, how = models.impale_model(row)
     if impale <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
@@ -341,18 +366,32 @@ def spectral_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
         more_taken = min(part["inflict"], 2 * part["extract"])  # (each Extracting hit takes two)
         scale = more_taken / taken if taken > 0 else 1.0
         said = f"; Maligaro's Perfection's extra Extraction x{scale:.2f} (two Impales an Extracting hit, the Impales inflicted the cap)"
-    neuro = NEUROTOXIN_TAKEN * NEUROTOXIN_SECONDS / (NEUROTOXIN_SECONDS + NEUROTOXIN_IMMUNE)
+    config = (build.call("getConfig") or {}).get("input") or {}
+    got = build.call("enemyTaken", kinds=SPECTRAL_TAKEN_KINDS) or {}
+    taken_mult = models.number(got.get("hit")) if got.get("found") else 1.0
+    hit = models.number(row.get("PhysicalHitAverage") or row.get("MainHand.PhysicalHitAverage"))
+    chaos, physical = chaos_against_physical(models.number(config.get("enemyChaosResist")), taken_mult,
+                                             models.number(config.get("enemyArmour")), hit)
+    spectral = impale * scale / physical * chaos  # (the Extracted part, now Chaos)
+    explosion = SPECTRAL_EXPLOSION * spectral
+    uptime = neurotoxin_uptime(spectral + explosion, models.number(row.get("EnemyAilmentThreshold")))
+    best = NEUROTOXIN_SECONDS / (NEUROTOXIN_SECONDS + NEUROTOXIN_IMMUNE)
     total = models.number(row.get("TotalDPS"))
-    added = impale * scale * (1 + SPECTRAL_EXPLOSION + neuro) - impale
-    k = added / (total + impale) if total + impale > 0 else 0.0
+
+    def k_of(up: float, chaos_m: float = chaos, phys: float = physical) -> float:
+        part = impale * scale / phys * chaos_m
+        added = part * (1 + SPECTRAL_EXPLOSION) * (1 + NEUROTOXIN_TAKEN * up) - impale
+        return added / (total + impale) if total + impale > 0 else 0.0
+    k = k_of(uptime)
     return ([models.raw_mod("DPS", "MORE", 100 * k, main.name)],
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "LOW",
-              "basis": (f"{main.name}'s Impales {impale:.0f} DPS ({how}){said}: each Extraction explodes for 60% of the "
-                        f"stored damage (unscalable Chaos; the boss's Chaos resistance not applied, an OVERCOUNT against "
-                        f"one; the extracted part turning Chaos not re-mitigated: RE-CHECK) and Neurotoxin's 20% "
-                        f"increased Chaos damage taken on the extracted part for 5 s of 17 (the best case: its build-up, "
-                        f"1% per 5% of the boss's Ailment Threshold dealt as Chaos, not read; row: 0 if a boss isn't "
-                        f"Immobilised by it, UNVERIFIED){ASTERISK}")}])
+              "basis": (f"{main.name}'s Impales {impale:.0f} DPS ({how}){said}: Extracted as Chaos and exploding for 60% "
+                        f"of the stored damage, both through the boss's Chaos resistance and damage taken (x{chaos:.2f}; "
+                        f"R101-56: 'unscalable' blocks your modifiers only) against the Physical part's x{physical:.2f} "
+                        f"after Armour; Neurotoxin's 20% increased Chaos taken up {uptime:.0%} of the fight (its build-up "
+                        f"from that Chaos against the boss's Ailment Threshold, then 5 s held, 12 s immune). Rows: the "
+                        f"best case ({best:.0%} up) x{1 + k_of(best):.2f}; no mitigation x{1 + k_of(uptime, 1.0, 1.0):.2f}; "
+                        f"Neurotoxin 0 (if a boss isn't Immobilised by it, UNVERIFIED) x{1 + k_of(0.0):.2f}{ASTERISK}")}])
 
 
 def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
