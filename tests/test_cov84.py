@@ -84,6 +84,17 @@ def test_the_builder_joins_action_stance_fallback_and_rig_length(tmp_path):
     assert "SkNotInPoB" not in rows and "SkNotInPoB" not in missing  # (PoB can't use a skill it doesn't define)
 
 
+def test_the_builder_keeps_the_table_when_a_snapshot_has_no_animation_files(tmp_path):
+    tool = _tool()
+    snap, pob = _fake(tmp_path)
+    for f in (snap / "files").rglob("*.ao"):
+        f.unlink()
+    out = tmp_path / "out.json"
+    out.write_text("kept", encoding="utf-8")
+    assert tool.main(["--snapshot", str(snap), "--pob", str(pob), "--out", str(out)]) == 1
+    assert out.read_text(encoding="utf-8") == "kept"
+
+
 def test_the_committed_table_times_the_wolf_and_the_quadrilla_from_the_rig():
     data = models.anim_lengths()
     wolf = data["monsters"][WOLF]["MeleeAtAnimationSpeed"]

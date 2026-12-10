@@ -248,6 +248,9 @@ def main(argv: list[str]) -> int:
     if snap is None:
         snap = sorted((ROOT / "data").glob("snapshot-*"))[-1]
     data = build(snap, pob)
+    if not data["monsters"]:  # (a snapshot without the monster .ao / rig.amd: keep the committed table)
+        print(f"{snap.name}: no spectre skill timed (no .act / .ao / rig.amd files?): {out} left as it was")
+        return 1
     out.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     n = sum(len(v) for v in data["monsters"].values())
     m = sum(len(v) for v in data["missing"].values())
