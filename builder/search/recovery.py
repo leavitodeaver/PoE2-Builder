@@ -2216,6 +2216,32 @@ def _biggest_row(stats: dict, read, show) -> str:
     return f"; {boss_hits.BIGGEST_LABEL}: {worse}" if worse != head else ""
 
 
+# (MECHD33; the per-hit readers' gap after cd569b9cf, the manager 10 Dec 11:22 (3): "Physical taken as an element
+# UNDERSTATES stun") Heavy Stun reads each boss hit as its own event, so it needs the hit of each SOURCE type: PoB's
+# {Type}TakenHit holds every source's moved part (CalcDefence 2390-2440; boss_hits.taken_weights' note), and reading each
+# destination type as its own hit at the destination's share put Physical moved into Fire at Fire's share of the boss's
+# hits (often small), its x2 Physical weight on the part still Physical only. Now a hit of source type s (share w_s, hit
+# size E_s, config_vars) deals sum over d of E_s x shift[s][d] / 100 x kept_d on you, kept_d = TakenHit_d /
+# sum over s' of E_s' x shift[s'][d] / 100 (d's mitigation, takenFlat and impale folded in), each part x2 where d is
+# Physical (the stun weight by the type TAKEN, as PoB's TakenHit reads it). With no shift the same as before.
+def shifted_hit_sizes(stats: dict) -> list[tuple[str, float, float]]:
+    """[(source type, its share of the boss's hits, its hit's stun-weighted damage after mitigation)] (the note above)."""
+    from builder.search import boss_hits
+
+    name = boss_hits.boss_name(stats)
+    shares = boss_hits.type_shares(name)
+    weight = {t: PHYSICAL_STUN_MORE if t == "Physical" else 1.0 for t in boss_hits.TYPES}
+    table = boss_hits.shift_table(stats)
+    if table is None:
+        return [(t, w, max(_num(stats.get(f"{t}TakenHit")), 0.0) * weight[t]) for t, w in shares.items()]
+    sizes = boss_hits.config_vars(name)
+    enemy = {t: max(_num(sizes.get(f"enemy{t}Damage")), 0.0) for t in boss_hits.TYPES}
+    into = {d: sum(enemy[s] * max(table[s][d], 0.0) / 100 for s in boss_hits.TYPES) for d in boss_hits.TYPES}
+    kept = {d: max(_num(stats.get(f"{d}TakenHit")), 0.0) / into[d] if into[d] > 0 else 0.0 for d in boss_hits.TYPES}
+    return [(s, w, sum(enemy[s] * max(table[s][d], 0.0) / 100 * kept[d] * weight[d] for d in boss_hits.TYPES))
+            for s, w in shares.items()]
+
+
 def heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, float]], str]:
     """([(share of the boss's hits, bars of Heavy Stun buildup one such blocked hit gives)], how) against PoB's
     StunThreshold x `scale` (the action's own threshold multipliers)."""
@@ -2228,11 +2254,10 @@ def heavy_buildups(stats: dict, scale: float = 1.0) -> tuple[list[tuple[float, f
     melee, _ = melee_of(stats) if melee_of is not None else (0.0, "")
     melee = min(max(melee, 0.0), 1.0)
     out, parts = [], []
-    for t, w in boss_hits.type_shares(boss_hits.boss_name(stats)).items():
-        size = max(_num(stats.get(f"{t}TakenHit")), 0.0)
+    for t, w, size in shifted_hit_sizes(stats):
         if w <= 0 or size <= 0:
             continue
-        bars = HEAVY_STUN_SCALE_PLAYER * size * (PHYSICAL_STUN_MORE if t == "Physical" else 1.0) / threshold
+        bars = HEAVY_STUN_SCALE_PLAYER * size / threshold
         out += [(w * melee, bars * MONSTER_MELEE_STUN_MORE), (w * (1 - melee), bars)]
         parts.append(f"{t} {w:.0%} of hits, {bars:.0%} of the bar ({bars * MONSTER_MELEE_STUN_MORE:.0%} if Melee)")
     return [(w, b) for w, b in out if w > 0], (

@@ -63,3 +63,31 @@ def test_whole_hit_avoidance_lowers_the_landed_share():
     assert boss_hits.land_share({**base, "AvoidAllDamageFromHitsChance": 20.0}) == pytest.approx(plain * 0.8)
     projectile = models.projectile_share(base)[0]
     assert boss_hits.land_share({**base, "AvoidProjectilesChance": 33.0}) == pytest.approx(plain * (1 - 0.33 * projectile))
+
+
+def test_heavy_stun_reads_each_source_types_hit_after_a_shift():
+    """(MECHD33, the manager 10 Dec 11:22 (3)) half the Physical hit taken as Fire: the Physical-source hit carries its
+    Fire part (x1) beside its Physical part (x2), at Physical's share of the boss's hits."""
+    from builder.search import recovery
+
+    name = boss_hits.boss_name({})
+    shares, sizes = boss_hits.type_shares(name), boss_hits.config_vars(name)
+    e = {t: float(sizes.get(f"enemy{t}Damage", 0)) for t in boss_hits.TYPES}
+    if e["Physical"] <= 0 or shares["Physical"] <= 0:
+        pytest.skip("the default boss deals no Physical hit")
+    kept = 0.5  # (every type's mitigation)
+    plain = {f"{t}TakenHit": e[t] * kept for t in boss_hits.TYPES} | {"StunThreshold": 1000.0}
+    old, _ = recovery.heavy_buildups(plain)
+    # (no shift fields: exactly the destination reading, as before)
+    assert old == [(w, b) for w, b in old]
+    stats = dict(plain)
+    stats["PhysicalTakenHit"] = e["Physical"] * 0.5 * kept
+    stats["FireTakenHit"] = (e["Fire"] + e["Physical"] * 0.5) * kept
+    stats["DamageShiftPhysicalToFire"], stats["DamageShiftPhysicalToPhysical"] = 50.0, 50.0
+    rows = {t: (w, size) for t, w, size in recovery.shifted_hit_sizes(stats)}
+    want = e["Physical"] * kept * (0.5 * recovery.PHYSICAL_STUN_MORE + 0.5)
+    assert rows["Physical"][1] == pytest.approx(want)
+    assert rows["Fire"][1] == pytest.approx(e["Fire"] * kept)  # (the Fire-source hit keeps its own size)
+    before = dict((t, (w, size)) for t, w, size in recovery.shifted_hit_sizes({k: v for k, v in stats.items()
+                                                                            if not k.startswith("DamageShift")}))
+    assert before["Physical"][1] < rows["Physical"][1]  # (the destination reading understated it)
