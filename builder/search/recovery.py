@@ -2448,7 +2448,7 @@ def channel_cost_share(stats: dict, skill: str = "") -> tuple[float, float, str]
 # and definitely hit more than once. I think the real answer is 'it depends on the number of twisters'").
 # TwisterPlayer (game files): base_skill_effect_duration 3000, active_skill_base_area_of_effect_radius 5 (0.5 m),
 # twister_hit_interval_ms 660 ("Twisters fired at the same time can Hit the same target no more than once every 0.66
-# seconds": HIGH, shared by the group: MEDIUM-HIGH), projectile speed 7.5 m/s (poe2vault: MEDIUM). Cap k = floor(D /
+# seconds": HIGH, shared by the group: MEDIUM-HIGH), projectile speed 7.5 m/s (poe2vault: MEDIUM; COV82: 3.0 m/s, see TWISTER_SPEED). Cap k = floor(D /
 # 0.66) + 1. HEADLINE (the user's observation, MEDIUM-LOW): the twisters bounce around a roam space A = pi x 6^2 m^2
 # (TWISTER_ROAM, LOW, RESEARCH28's named assumption: the one number neither the build nor the boss gives):
 # hits = 1 + (k - 1)(1 - e^(-N x 2 rho x v x 0.66 / A)), rho = the twister's radius (PoB's AreaOfEffectRadiusMetres,
@@ -2462,7 +2462,13 @@ def channel_cost_share(stats: dict, skill: str = "") -> tuple[float, float, str]
 # by Whirlwinds or Barrage repeats as separate groups: UNVERIFIED, not counted.
 TWISTER = "Twister"
 TWISTER_FIELDS = ("ProjectileCount", "ProjectileSpeedMod", "Duration", "AreaOfEffectRadiusMetres", "AreaOfEffectMod")
-TWISTER_SPEED, TWISTER_RADIUS, TWISTER_INTERVAL, TWISTER_DURATION = 7.5, 0.5, 0.66, 3.0
+# (COV82; RESEARCH104 R104-20, MEDIUM; the coverage template twister_base_movement_speed, 4.5) The twisters' own speed
+# is TwisterPlayer's twister_base_movement_speed 30 = 3.0 m/s (skill-object speeds at 10 units a metre: storms 25,
+# Shield Charge 90); 7.5 m/s was the generic Projectiles row (ProjectileSpeed 750), an OVERCOUNT of the pass term (at
+# N 3, 1.5 m reach, 0.66 s, k 5: 2.30 -> 1.58 hits a cast). Projectile Speed scaling it stays (LOW-MEDIUM: the 0.5
+# Gemling line "20% more Projectile Speed" for Twister; Projectiles.ApplyProjectileSpeedToAuxiliarySpeed).
+TWISTER_SPEED_STAT = "twister_base_movement_speed"
+TWISTER_SPEED, TWISTER_RADIUS, TWISTER_INTERVAL, TWISTER_DURATION = 3.0, 0.5, 0.66, 3.0
 TWISTER_ROAM = 6.0  # metres: the roam space radius (LOW, RESEARCH28's named assumption)
 # 1.0 (R10 MECHBB1; 1.0.0 line 1021, an OVERCOUNT before: "Twister: Twister's fired at the same time can Hit the same
 # target no more than once every 1 second (previously no more than once every 0.66 seconds)"): the cap k = floor(D / 1)

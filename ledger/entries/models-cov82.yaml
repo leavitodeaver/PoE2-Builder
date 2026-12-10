@@ -159,3 +159,19 @@
     1.0-1.5 m one), not on the angle (UNVERIFIED: a random wander or branch of up to 60 degrees a step). A clip settles it.
   sources: ["builder/search/models.py (FISSURE_ALONG, COV82)", "scratch/manager/research/cov82-poba3c-questions-r104.md (R104-19)"]
   status: proposed
+
+- id: model-cov82-twister-own-speed
+  title: "Twister's own speed (twister_base_movement_speed 30 = 3.0 m/s) in recovery.twister_hits' pass term, not the generic 7.5 m/s projectile row"
+  kind: model
+  model: twister_hits
+  stats: ["twister_base_movement_speed"]
+  skill: ["Twister"]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH104 R104-20 (MEDIUM): skill-object speeds run at 10 units a metre (storms 25 = 2.5 m/s, Shield Charge 90),
+    so TwisterPlayer's 30 is 3.0 m/s; the 7.5 m/s (R28) was the generic Projectiles row, an OVERCOUNT of the
+    twister-count headline (N 1, 0.4 m boss, 0.5 rules: 1.30 -> 1.12 hits a cast; 7 twisters at 3x speed 4.24 -> 2.94).
+    Projectile Speed still scales it (LOW-MEDIUM, R104-20). The constant is TwisterPlayer's only (checked: PoB Data/Skills
+    grep twister_base_movement_speed, act_dex.lua TwisterPlayer).
+  sources: ["builder/search/recovery.py (TWISTER_SPEED, COV82)", "scratch/manager/research/cov82-poba3c-questions-r104.md (R104-20)"]
+  status: proposed

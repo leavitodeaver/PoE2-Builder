@@ -1759,18 +1759,18 @@ def test_life_when_you_use_a_mana_flask_at_the_flasks_uses():
 def test_twister_hits_rise_with_the_number_of_twisters_and_never_pass_the_cap(monkeypatch):
     """MECHC35 (the user's answer 16 Nov ~21:10, "it depends on the number of twisters"; RESEARCH28 R28-10): the headline
     is 1 + (k - 1)(1 - e^(-N 2 rho v 0.66 / A)), k = floor(D / 0.66) + 1, A = pi 6^2; the open arena's 1 a row.
-    RESEARCH28's table: plain 1.30 on the Arbiter (0.4 m) / 1.27 on the worst case (0.3 m); 7 twisters at 3x speed 4.24.
+    RESEARCH28's table: plain 1.30 on the Arbiter (0.4 m) / 1.27 on the worst case (0.3 m); 7 twisters at 3x speed 4.24. (COV82, R104-20: at the twisters' own 3.0 m/s, not 7.5: 1.12 / 1.11 / 2.94.)
     Hits rise with the twisters, duration, area and speed, and never pass k."""
     monkeypatch.setenv("POE2_RULES", "0.5")  # (R10 MECHBB1: pins 0.5's numbers; 1.0's in tests/test_r10_mechbb1.py)
     from builder.search import recovery
 
     base = {"ProjectileCount": 1, "ProjectileSpeedMod": 1.0, "Duration": 3.0, "AreaOfEffectRadiusMetres": 0.5}
     head, open_row, how = recovery.twister_hits(base, 0.4)
-    assert open_row == 1.0 and head == pytest.approx(1.30, abs=0.01) and "at most 5" in how
+    assert open_row == 1.0 and head == pytest.approx(1.12, abs=0.01) and "at most 5" in how
     assert "the user's observation" in how and "open arena 1" in how
-    assert recovery.twister_hits(base, 0.3)[0] == pytest.approx(1.27, abs=0.01)
+    assert recovery.twister_hits(base, 0.3)[0] == pytest.approx(1.11, abs=0.01)
     many = recovery.twister_hits({**base, "ProjectileCount": 7, "ProjectileSpeedMod": 3.0}, 0.4)[0]
-    assert many == pytest.approx(4.24, abs=0.05)
+    assert many == pytest.approx(2.94, abs=0.05)
     assert recovery.twister_hits({}, 0.4)[0] == pytest.approx(head)  # (PoB gives nothing: the base numbers)
     for key, more in (("ProjectileCount", 4), ("Duration", 5.0), ("AreaOfEffectRadiusMetres", 1.0),
                       ("ProjectileSpeedMod", 2.0)):
