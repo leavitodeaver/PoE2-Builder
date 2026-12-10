@@ -175,7 +175,8 @@ def test_the_page_reads_a_pasted_item_and_has_every_element_its_script_asks_for(
     html = (static / "index.html").read_text(encoding="utf-8")
     script = (static / "app.js").read_text(encoding="utf-8")
     asked = set(re.findall(r'\$\("([\w-]+)"\)', script))
-    assert {"owned-text", "owned-slot", "owned-read", "owned-add", "owned-preview", "owned-list",
-            "weapon_unique_owned"} <= asked
+    # (UI3: no Weapons section; a unique weapon's 'owned' box is the one under its Require / Ban switch)
+    assert {"owned-text", "owned-slot", "owned-read", "owned-add", "owned-preview", "owned-list"} <= asked
+    assert "weapon_unique_owned" not in asked and 'id="weapon_unique_owned"' not in html
     missing = sorted(i for i in asked if f'id="{i}"' not in html)
     assert not missing, missing
