@@ -260,6 +260,9 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1408: "The Legacy of Elevore Rune now grants Use a Random Charm when you Deflect a Hit (previously Charms gain 1 charge per
+    # Second and +1 Charm Slot)". The Bonded line is not named in the note, so it is kept (UNVERIFIED).
+    "Legacy of Elevore": {"helmet": {"lines": ["Use a Random Charm when you Deflect a Hit"], "orders": {1: 99001}}},
     # 1411: "The Rune of Acrobatics has been renamed to Rune of Liberation, and now grants +1 Charm Slot when socketed into a
     # Weapon" (the name: renames_1_0.yaml; PoB's data keeps "Rune of Acrobatics"). The Charm Slot is ADDED to the weapon slot's
     # flask-charge line, not put in its place (UNVERIFIED which: never dropped on an unverified reading, CLAUDE.md; the 1.0
