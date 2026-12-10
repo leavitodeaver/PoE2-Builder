@@ -340,6 +340,26 @@ do
 	end
 end
 
+-- Poisons dealt slower (POBA3F, 1.0.0 line 1428: the Idol of Thruldana in a martial weapon, "Poisons you inflict deal
+-- Damage 10% slower", the 1.0 text BRIDGE_R10.setRuneOverrides swaps in). PoB's parser has only the "faster" wording
+-- (ModParser 4213: PoisonFaster INC); its engine already divides the ailment rate by <Ailment>Slower (CalcOffence 5243:
+-- rateMod = Faster / Slower, then duration / rateMod 5248, DPS x rateMod 5400), so it is handed over as PoisonSlower
+-- INC N: each Poison deals x1/(1 + N/100) per second for x(1 + N/100) as long. Only the 1.0 table holds this line, so
+-- 0.5 is untouched. Real PoB: POE2T18244.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			local n = line:match("^Poisons you inflict deal Damage (%d+)%% slower$")
+			if n then
+				return { modLib.createMod("PoisonSlower", "INC", tonumber(n), "Poisons slower") }, nil
+			end
+		end
+		return list, extra
+	end
+end
+
 -- Leech against an Ignited / Burning / ... enemy (MECHC103, R10, 1.0.0 line 394: Corona of the Red Sun 1.0's "Leech
 -- 5-15% of Physical Attack Damage as Life against Ignited Enemies"). PoB parses the line without its tail (ModCache 8403-
 -- 8408) but not with "against <X> Enemies" (probe POE2T14502: supported false), so it counted 0. As PoB's own

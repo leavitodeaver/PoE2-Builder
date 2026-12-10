@@ -247,3 +247,26 @@ def test_rune_data_follows_rules_switch_in_one_process(monkeypatch):
     assert "+5% to Critical Hit Chance" in str(hoghunt()) and limit() is None
     monkeypatch.delenv("POE2_RULES", raising=False)
     assert "+3% to Critical Hit Chance" in str(hoghunt()) and limit() == ("Soul Core of Quipolatl", 1)
+
+
+def test_thruldana_slower_line_is_the_one_the_bridge_reads(monkeypatch):
+    """1428: the 1.0 Thruldana weapon line matches the bridge's PoisonSlower parser line (engine/bridge.lua), so PoB counts
+    it (real PoB: tests/test_poba3f_poison_slower_engine.py); 0.5's entry has no such line, so 0.5 is untouched."""
+    import re
+    from pathlib import Path
+
+    from builder.data import GameData
+
+    lua = (Path(__file__).resolve().parents[1] / "engine" / "bridge.lua").read_text(encoding="utf-8")
+    assert 'line:match("^Poisons you inflict deal Damage (%d+)%% slower$")' in lua
+    assert 'modLib.createMod("PoisonSlower", "INC", tonumber(n), "Poisons slower")' in lua
+    pattern = re.compile(r"^Poisons you inflict deal Damage (\d+)% slower$")
+    data = GameData()
+
+    def weapon():
+        return str(next(r for r in data.runes if r["name"] == "Idol of Thruldana")["slots"]["weapon"])
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert pattern.match("Poisons you inflict deal Damage 10% slower") and "Poisons you inflict deal Damage 10% slower" in weapon()
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "slower" not in weapon() and "25% reduced Poison Duration" in weapon()
