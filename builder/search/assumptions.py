@@ -24343,28 +24343,33 @@ class Assumptions:
                                     "it is tried first in the next round (AUDIT68 A67-53)"),
                           "play": (f"Press your {m}s' Commands whenever one is ready (not weighed against pressing "
                                    "less: the search ran out of time)")})
+        # (MECHD32) the override for EVERY kind with a rate set, tried or not: before, only kinds already holding trials
+        # got it, so during the first press-rate round (Search.command_round: no trials stored yet) PoB's own skill list,
+        # which the conditions read (Shattering Roar's Intimidate), stayed at the cooldown rate while the models read the
+        # trial's; each try was scored half at its rate, and the kept rate re-rested lower once the trials were stored
+        # (POE2T16893: never 24.31 -> 23.9, half 25.02 -> 24.8): the "two resting points" MECHD31 put on Archon of
+        # Undeath, whose carried factor always matched PoB's (POE2T16892 / 16894)
+        for m, rate in sorted(state["rates"].items()):
+            if rate is not None:
+                mods += [models.raw_mod(models.COMMAND_PRESS, "OVERRIDE", rate, skill=n, tag=models.COMMAND_CHOICE_TAG)
+                         for n in sorted({s.name for s in found if s.summon and m in s.name})]
         for m, trials in sorted(state["trials"].items()):
             rate = state["rates"].get(m)
             most = state["most"].get(m, 0.0)
-            names = sorted({s.name for s in found if s.summon and m in s.name})
-            if rate is not None:
-                mods += [models.raw_mod(models.COMMAND_PRESS, "OVERRIDE", rate, skill=n, tag=models.COMMAND_CHOICE_TAG)
-                         for n in names]
             if not trials or most <= 0:
                 continue
             never, full = trials.get(0.0), trials.get((state.get("trial_most") or {}).get(m, most))
             chosen = most if rate is None else rate
             notes.append({"label": f"{m}: Command press rate (the search's choice)*",
-                          "value": (f"{chosen:.3g} a second" if chosen > 0 else "not pressed"), "confidence": "MEDIUM-LOW",
-                          "basis": ("each rate scored for real (Search.command_round: a settle each), the Commands' time "
-                                    "charged to your main skill (MECHD31; the manager's ruling 9 Dec 22:53): "
-                                    + "; ".join(f"{r:.3g}/s: {d:,.1f} DPS" for r, d in sorted(trials.items()))
-                                    + "; ties go to fewer presses (DEMISE_TIE). With Archon of Undeath (its Command "
-                                    "Cooldown Recovery feeds back a settle behind) each try starts from one reference "
-                                    "state (this Command unpressed, at rest) and is settled to rest itself; still "
-                                    "MEDIUM-LOW there: the rest isn't unique (POE2T16889: the reference itself rested at "
-                                    "24.3 or 23.9, the kept rate 0.8% under its try; Archon's own state carries over, "
-                                    "two resting points), so a call within ~1% can go either way"),
+                          "value": (f"{chosen:.3g} a second" if chosen > 0 else "not pressed"), "confidence": "MEDIUM",
+                          "basis": ("each rate scored for real (Search.command_round: each try settled to rest, PoB's "
+                                    "own skill list and the conditions' readers (Intimidate) at the try's rate too), the "
+                                    "Commands' time charged to your main skill (MECHD31; the manager's ruling 9 Dec "
+                                    "22:53): " + "; ".join(f"{r:.3g}/s: {d:,.1f} DPS" for r, d in sorted(trials.items()))
+                                    + "; ties go to fewer presses (DEMISE_TIE). One resting point per rate (MECHD32, "
+                                    "POE2T16896, a Skeletal Brute main with Archon of Undeath: the kept rate re-rests at "
+                                    "its own try's DPS, 0.0% apart, every rate re-read after the round the same; before, "
+                                    "the first round's tries read Intimidate at the cooldown rate: up to 1.3% off)"),
                           "play": (f"Press your {m}s' Commands "
                                    + (f"about {chosen:.3g} times a second" if 0 < chosen < most else
                                       "whenever one is ready" if chosen > 0 else "never: the build scores higher without")
