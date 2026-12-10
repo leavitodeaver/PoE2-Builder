@@ -552,11 +552,9 @@ def type_taken(stats: dict) -> float:
 # entries that differ from none (bridge.setDamageShift; pickStats adds them to any {Type}TakenHit reading); with none, the
 # weights are type_shares exactly. PoB's flat taken (takenFlat) and impale part on d stay at d's weight (small, named).
 # Used by the expected-damage sums (type_taken, objective.boss_taken, the companion / blocked hit in assumptions,
-# recovery's Warden chunks). Heavy Stun reads each SOURCE type's hit (recovery.shifted_hit_sizes, MECHD33). NOT yet the
-# other per-hit readers that treat each type as its own hit with a probability (the Light Stun sizes, the Aegis hit
-# shares, the Chill / Freeze / Shock-on-you readers here): their weights must sum to 1, so a shifted hit there still
-# reads at its destination type (a named GAP, mostly conservative; which type's hit inflicts an ailment after a shift
-# is also open, UNVERIFIED). None of the per-hit readers reads avoidance yet (the hit read unavoided: conservative).
+# recovery's Warden chunks). Heavy and Light Stun read each SOURCE type's whole hit (recovery.shifted_hit_sizes /
+# light_stun_sizes, MECHD33); Sorcery Ward's barrier counts the hits carrying a covered part (kinds_share) and the
+# ailments on you the hits carrying their type (kind_hit; the type TAKEN, as PoB: type_parts' note, MEDIUM-LOW).
 SHIFT_FIELD = "DamageShift{}To{}"
 
 
@@ -600,6 +598,56 @@ def taken_weights(stats: dict) -> dict[str, float]:
 def type_avoid_kept(stats: dict) -> dict[str, float]:
     """{type: share of its damage from hits not avoided}."""
     return {t: 1 - _avoid(stats, f"Avoid{t}DamageChance") for t in TYPES}
+
+
+# The per-hit readers after "taken as" (MECHD33 turn 4; the manager 10 Dec 11:44 (1), the per-hit readers' gap after
+# cd569b9cf / e49f8cff6). A boss hit of source type s (share w_s of its hits, size E_s, config_vars) reaches you as
+# parts of each destination type d: E_s x shift[s][d] / 100 x kept_d, kept_d = TakenHit_d / sum over s' of E_s' x
+# shift[s'][d] / 100 (d's mitigation, takenFlat and impale folded in), the same split as recovery.shifted_hit_sizes.
+# Which type the game reads for each effect (checked: KeywordPopups Cold / Fire / Lightning / Freeze / Shock / Ignite /
+# Flammability / Chill, game 26650308: each is by the damage of that type the Hit DEALS; no KeywordPopups entry defines
+# "taken as"; PoB's own on-you ailments read the type TAKEN, CalcDefence 4112-4114 output[<type>TakenDamage], and its own
+# stun the whole hit by the type taken, 2836): the type TAKEN (as PoB), MEDIUM-LOW; whether the game reads the attacker's
+# type before your "taken as" is UNVERIFIED (Ignite's popup leaves out "modifiers on the target that affect how much
+# damage they will take", which may or may not include a type change). So an ailment of type d is rolled on every hit
+# that CARRIES a d part: kind_hit gives (the share of the boss's hits carrying d, the mean d part of those hits), the
+# rate x size kept (the expected d damage unchanged); the mean part stands in for the mix of parts (LOW where a
+# threshold binds). With no shift fields it is (type_shares[d], TakenHit_d) exactly, as before. Not changed: which of
+# the boss's SKILLS a red-flash share reads (kind_land_parts, by the destination type's skills: LOW, named), Bleed's
+# chance (its skill's own), the worst case's per-preset rescale of TakenHit (real_readings: by each type's own ratio).
+def type_parts(stats: dict) -> dict[str, dict[str, float]] | None:
+    """{source: {destination: the destination part of one source hit after your mitigation}}, None with no shift."""
+    table = shift_table(stats)
+    if table is None:
+        return None
+    sizes = config_vars(boss_name(stats))
+    enemy = {t: max(number(sizes.get(f"enemy{t}Damage", 0)), 0.0) for t in TYPES}
+    into = {d: sum(enemy[s] * max(table[s][d], 0.0) / 100 for s in TYPES) for d in TYPES}
+    kept = {d: max(number(stats.get(f"{d}TakenHit")), 0.0) / into[d] if into[d] > 0 else 0.0 for d in TYPES}
+    return {s: {d: enemy[s] * max(table[s][d], 0.0) / 100 * kept[d] for d in TYPES} for s in TYPES}
+
+
+def kind_hit(stats: dict, kind: str, name: str | None = None) -> tuple[float, float]:
+    """(share of the boss's hits carrying a `kind` part, the mean `kind` part of those hits after mitigation) (the note
+    above); with no shift (type_shares[kind], PoB's {kind}TakenHit, else the boss's own hit of the type)."""
+    name = name or boss_name(stats)
+    shares = type_shares(name)
+    key = f"{kind}TakenHit"
+    parts = type_parts(stats) if key in stats else None
+    if parts is None:
+        return shares.get(kind, 0.0), max(number(stats.get(key)) if key in stats else hit_sizes(name).get(kind, 0.0), 0.0)
+    carry = {s: parts[s][kind] for s in TYPES if parts[s][kind] > 0 and shares.get(s, 0.0) > 0}
+    share = sum(shares[s] for s in carry)
+    return share, (sum(shares[s] * v for s, v in carry.items()) / share if share > 0 else 0.0)
+
+
+def kinds_share(stats: dict, kinds) -> float:
+    """The share of the boss's hits carrying a part of any of `kinds` (the note above): Sorcery Ward's covered hits."""
+    shares = type_shares(boss_name(stats))
+    parts = type_parts(stats)
+    if parts is None:
+        return sum(shares.get(t, 0.0) for t in kinds)
+    return sum(w for s, w in shares.items() if w > 0 and any(parts[s].get(d, 0.0) > 0 for d in kinds))
 
 
 # The biggest-hit row (MECHC32; the manager's ruling, 16 Nov 03:28: "show the biggest-hit reading as a row where it moves
@@ -867,8 +915,7 @@ def ignite_chance(stats: dict, land: float = 0.0) -> tuple[float, str]:
     """Chance a landed Fire hit of the boss Ignites you (before your Ignite avoidance), and how it was worked out.
     `land` is the boss's landed hits per second (their Fire share stacks Flammability over FLAMMABILITY_SECONDS)."""
     name = boss_name(stats)
-    fire = type_shares(name)["Fire"]  # (adds the worst case's IGNITE_INCREASE row: _worst)
-    taken = number(stats.get("FireTakenHit")) if "FireTakenHit" in stats else hit_sizes(name)["Fire"]
+    fire, taken = kind_hit(stats, "Fire", name)  # (adds the worst case's IGNITE_INCREASE row: _worst)
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
     if threshold <= 0:
         return 1.0, "no Ailment Threshold read: every landed Fire hit taken to Ignite (LOW)"
@@ -891,7 +938,7 @@ def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[fl
     out = []
     if number(stats.get("DotBypassesEnergyShield")) > 0 and not number(stats.get("DotCannotBypassEnergyShield")) > 0:
         return out  # (MECHC37: The Black Doubt: no damage over time reaches Energy Shield, so none holds its Recharge)
-    fire = type_shares(name)["Fire"]
+    fire = kind_hit(stats, "Fire", name)[0]
     avoid = min(max(number(stats.get("IgniteAvoidChance")), 0.0), 100) / 100
     if ignite and fire > 0 and avoid < 1:
         chance = ignite_chance(stats, land)[0]
@@ -1304,7 +1351,7 @@ def self_ailments(texts: list[str], stats: dict) -> tuple[float, float, float, l
     name = boss_name(stats)
     every = number(stats.get("enemySkillTime")) or 0.7
     land = land_share(stats) / every
-    shares = type_shares(name)
+    shares = {t: kind_hit(stats, t, name)[0] for t in TYPES}
 
     def avoid(kind: str) -> float:
         return 1 - min(max(number(stats.get(f"{kind}AvoidChance")), 0.0), 100.0) / 100
@@ -1443,10 +1490,9 @@ def own_shock_chance(stats: dict, name: str | None = None) -> float:
     """The chance one of the boss's landed Lightning hits Shocks you, before avoidance: 1% per 4% of your Ailment
     Threshold dealt (KeywordPopups Shock) x the boss's Shock-chance stats (SHOCK_FACTORS)."""
     name = name or boss_name(stats)
-    if type_shares(name).get("Lightning", 0.0) <= 0:
+    share, taken = kind_hit(stats, "Lightning", name)
+    if share <= 0:
         return 0.0
-    key = "LightningTakenHit"
-    taken = max(number(stats.get(key)) if key in stats else hit_sizes(name).get("Lightning", 0.0), 0.0)
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
     if threshold <= 0:
         return 1.0
@@ -1509,7 +1555,7 @@ def boss_ailments_on_you(stats: dict, shocked_box: bool = False, texts: list[str
     name = boss_name(stats)
     every = number(stats.get("enemySkillTime")) or 0.7
     land = land_share(stats) / every
-    kinds = type_shares(name)
+    kinds = {t: kind_hit(stats, t, name)[0] for t in TYPES}
     out = {"ignite": 0.0, "ignited": 0.0, "shock": 0.0, "shocked": 0.0, "shock_full": 0.0, "notes": []}
 
     def up(rate: float, length: float, immune: float = 0.0) -> float:
@@ -1854,7 +1900,7 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
     if name == _worst() or name not in bosses.HIT_EVERY:
         cadence = "defence"  # (resolved to the worst real preset by chill_and_freeze_on_you only)
     dodge = min(max(float(stats.get("_onyou_dodge", ON_YOU_DODGE)), 0.0), 1.0)
-    share = type_shares(name).get(kind, 0.0)
+    share = kind_hit(stats, kind, name)[0]
     scored = number(stats.get("enemySkillTime"))
     if cadence == "defence":
         every = scored or POB_SKILL_TIME
@@ -1910,12 +1956,11 @@ def boss_chill_on_you(stats: dict, texts: list[str], chilled_box: bool = False) 
 
     sources = []  # (rate a second, magnitude, what)
     bleeding = (stats.get("_bleeding") or (0.0, ""))[0] if any(BLEEDING_CHILLS.match(t) for t in lines) else 0.0
-    for kind, share in type_shares(name).items():
+    for kind in TYPES:
+        share, hit = kind_hit(stats, kind, name)
         part = 1.0 if kind == "Cold" or all_types else bleeding  # (MECHC42: Venopuncture's, while you're Bleeding)
         if share <= 0 or part <= 0:
             continue
-        key = f"{kind}TakenHit"
-        hit = max(number(stats.get(key)) if key in stats else hit_sizes(name).get(kind, 0.0), 0.0)
         m = magnitude(hit)
         rate = ailment_hits(stats, kind)[0] * (1 - avoid) * part
         if m > 0 and rate > 0:
@@ -2046,7 +2091,7 @@ def ailment_rate(stats: dict, ailment: str, land: float) -> tuple[float, str]:
         return rate, (f"{land:.2f} landed hits/s x {share:.1%} that Bleed (Olroth's ThrowBack, one of its skills: LOW) x "
                       f"{1 - avoid:.0%} not avoided{kept_how}: {rate * 60:.1f} a minute")
     kind = AILMENT_TYPE[ailment]
-    share = type_shares(name)[kind]
+    share, taken = kind_hit(stats, kind, name)
     if share <= 0:
         return 0.0, f"{name} deals no {kind} hits: no source, 0"
     if avoid >= 1:
@@ -2055,8 +2100,6 @@ def ailment_rate(stats: dict, ailment: str, land: float) -> tuple[float, str]:
     if ailment == "Ignite":
         chance, how = ignite_chance(stats, land)
     else:
-        key = f"{kind}TakenHit"
-        taken = max(number(stats.get(key)) if key in stats else hit_sizes(name)[kind], 0.0)
         threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
         if threshold <= 0:
             chance, how = 1.0, f"no Ailment Threshold read: every landed {kind} hit taken to {ailment} (LOW)"
@@ -2139,7 +2182,7 @@ def slow_rate(stats: dict, land: float) -> tuple[float | None, str]:
     boss has neither (the caller keeps its labelled flat rate). `land`: the boss's landed hits a second; stats as
     ailment_rate's, with ChillAvoidChance."""
     name = boss_name(stats)
-    share = type_shares(name)["Cold"]
+    share, cold_hit = kind_hit(stats, "Cold", name)
     skills, parts = _slow_skills(name, land_share(stats), *deflect_kept(stats, "Maim"))
     if share <= 0 and not parts:
         return None, f"{name} has no Cold hit and no Slow skill found (RESEARCH14 #67; its ground Slows aren't counted)"
@@ -2147,7 +2190,7 @@ def slow_rate(stats: dict, land: float) -> tuple[float | None, str]:
     chill_how = f"{name} deals no Cold hits: no Chill"
     onsets = 0.0
     if share > 0:
-        taken = max(number(stats.get("ColdTakenHit")) if "ColdTakenHit" in stats else hit_sizes(name)["Cold"], 0.0)
+        taken = cold_hit
         threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
         dealt = taken / threshold if threshold > 0 else 1.0
         chills = land * share * (1 - avoid) if dealt >= CHILL_FLOOR else 0.0
@@ -2369,13 +2412,12 @@ def boss_freeze_on_you(stats: dict, texts: list[str], frozen_box: bool = False,
         return 0.0, 0.0, None
     name = boss_name(stats)
     land, cadence_how = ailment_hits(stats, "Cold")  # (MECHC48: landed Cold hits a second at the boss's own cadence)
-    share = type_shares(name).get("Cold", 0.0)
+    share, hit = kind_hit(stats, "Cold", name)
     avoid = min(max(number(stats.get("FreezeAvoidChance")), 0.0), 100.0) / 100
     lines = [t.strip() for t in texts]
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in lines if (m := FREEZE_THRESHOLD_LINE.match(t)))
     threshold = (number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))) * max(1 + inc / 100, 0.0)
-    hit = max(number(stats.get("ColdTakenHit")) if "ColdTakenHit" in stats else hit_sizes(name).get("Cold", 0.0), 0.0)
     # (MECHC40) `hit_scale`: the Cold hit as the round's new boss's-Shock-on-you increase will make it (PoB's ColdTakenHit
     # was read under the last one: (1 + new / 100) / (1 + last / 100)); 1 once the Shock has settled, so the settled
     # Freeze is unchanged, but it settles in one round instead of three or four (POE2T3740's probe: the search
@@ -2651,7 +2693,7 @@ def _type_uses(stats: dict, kind: str, cadence: str, dodge: float, red_lands: bo
     name = boss_name(stats)
     if cadence == "defence" or name == _worst() or name not in bosses.USE_EVERY:
         return ailment_hits({**stats, "_onyou_cadence": "defence"}, kind)
-    share = type_shares(name).get(kind, 0.0)
+    share = kind_hit(stats, kind, name)[0]
     scored = number(stats.get("enemySkillTime"))
     slowed = scored / bosses.defence_hit_every(name) if scored > 0 else 1.0
     base = bosses.USE_EVERY[name] if cadence == "use" else bosses.HITS_EVERY[name]  # (MECHD8: USE_EVERY, a combo once)
@@ -2701,8 +2743,7 @@ def _ailment_on_you(stats: dict, ailment: str, texts: list[str], cadence: str, d
     k = strikes_per_use(name) if cadence == "use" else 1.0
     kept = 1 - min(max(number(stats.get(f"{ailment}AvoidChance")), 0.0), 100.0) / 100
     threshold = number(stats.get("AilmentThreshold")) or 0.5 * number(stats.get("Life"))
-    taken_key = f"{kind}TakenHit"
-    taken = max(number(stats.get(taken_key)) if taken_key in stats else hit_sizes(name).get(kind, 0.0), 0.0)
+    taken = kind_hit(stats, kind, name)[1]
     immune = immune_after(texts, _AILMENT_VERB[ailment]) if ailment != "Bleed" else 0.0
     base_seconds = {"Ignite": IGNITE_SECONDS, "Shock": SHOCK_ON_PLAYER_SECONDS, "Chill": CHILL_SECONDS_PLAYER,
                     "Freeze": FREEZE_SECONDS_PLAYER, "Bleed": BLEED_SECONDS}[ailment]
