@@ -16,6 +16,9 @@ let ownedPending = null;
 const OWNED_SLOTS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Belt", "Ring 1", "Ring 2", "Ring 3"];
 
 const $ = (id) => document.getElementById(id);
+// (UI1) which list holds which kind of game thing, for its hover card (tooltip.js)
+const TIP_KIND = { skills: "gem", supports: "gem", passives: "passive", uniques: "unique" };
+const tipThing = (key, name) => (TIP_KIND[key] && globalThis.Tips ? Tips.thing(TIP_KIND[key], name) : name);
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -111,7 +114,7 @@ function renderChoices() {
               onchange: (event) => { if (event.target.checked) ownedUniques.add(name); else ownedUniques.delete(name); } }),
             "I own it")
           : null;
-        cell.append(el("span", { class: `chip ${mode}` }, name, own,
+        cell.append(el("span", { class: `chip ${mode}` }, tipThing(key, name), own,
           el("button", { type: "button", "aria-label": `Remove ${name}`, onclick: () => {
             choices[mode][key] = choices[mode][key].filter((n) => n !== name);
             renderChoices();
@@ -585,7 +588,7 @@ function renderResult(result) {
     }
     parts.push(el("div", { class: "result-section" }, el("h3", {}, "Skills"),
       el("ul", { class: "gem-groups" }, result.groups.filter((g) => g.enabled).map((g) => {
-        const names = g.gems.map((x) => x.name).join(" + ");
+        const names = g.gems.flatMap((x, i) => [i ? " + " : null, tipThing("skills", x.name)]);
         return el("li", {}, g.main ? el("strong", {}, names) : names,
           g.fromItem ? grantedFrom(g) : "", g.fullDPS && !g.main ? " (counted in Full DPS)" : "",
           g.set1 === false ? " (weapon set 2)" : "");
@@ -638,6 +641,7 @@ function renderResult(result) {
     + `(${formatNumber(result.evals_per_second)}/s on ${result.workers} workers)`
     + (result.saved_as ? ` · saved as ${result.saved_as}` : "")));
   $("run-result").replaceChildren(...parts);
+  globalThis.Tips?.keywordize($("run-result"));  // (UI1) the game's keywords in notes and rows open their card
 }
 
 // (SEARCHD1, the user 24 Nov: partial beats empty, and say what wasn't finished) what the time budget cut off ------------
@@ -774,7 +778,9 @@ function itemCell(item, shopping) {
   const title = item.kind === "owned" ? `${item.name} · ${item.base} (yours)` : item.kind === "rare" || item.kind === "magic" ? `${pretty(item.kind)} ${item.type} · ${item.base}`
     : item.kind === "unique" ? `${item.name} · ${item.base}${item.variant ? ` (${item.variant})` : ""}`
       : item.kind === "gem" ? item.name : `${item.base} (${kind})`;
-  return el("div", {}, el("strong", {}, title),
+  const titleNode = item.kind === "unique" && globalThis.Tips
+    ? [Tips.thing("unique", item.name, item.name), ` · ${item.base}${item.variant ? ` (${item.variant})` : ""}`] : title;
+  return el("div", {}, el("strong", {}, titleNode),
     item.kind === "unique" ? el("span", { class: "hint" }, " unique") : null,
     item.affixes?.length ? el("ul", { class: "affixes" }, item.affixes.map((a) => el("li", {},
       el("span", { class: "tier" }, a.tier ? `T${a.tier}` : a.crafted ? "craft" : "?"), a.text,

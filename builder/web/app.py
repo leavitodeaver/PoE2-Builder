@@ -37,6 +37,7 @@ from builder.search.context import make_payload
 from builder.web.runs import RESULTS_DIR, RunManager
 from builder.web.store import RequestStore
 from builder.web import treeart
+from builder.web.lore import Lore
 from builder.web.treedata import synopsis_of, tree_payload
 
 STATIC = Path(__file__).parent / "static"
@@ -85,6 +86,7 @@ runs = RunManager(prices, summarize=lambda xml: synopsis_of(engine.facts_of(xml)
 trade = TradeClient()
 calibration = Calibration(trade, prices, data)
 version_pricing = VersionPricing(trade, prices, data)
+lore = Lore(data)
 
 
 @asynccontextmanager
@@ -236,6 +238,23 @@ def allocated_passives(body: AllocatedBody) -> dict:
             "radiusJewels": [radius_view(j) for j in facts.get("radiusJewels") or []],
         }
     return _allocation_cache[code]
+
+
+# The game's own words for hover cards (UI1) ------------------------------------------------------
+
+@app.get("/api/lore/keywords")
+def lore_keywords() -> dict:
+    """Every game keyword's id and term (KeywordPopups), so the page can mark keywords in any text."""
+    return lore.keywords()
+
+
+@app.get("/api/lore/{kind}/{name:path}")
+def lore_entry(kind: str, name: str) -> dict:
+    """A gem, keyword, passive, unique or base, in the game's words (builder/web/lore.py)."""
+    entry = lore.get(kind, name)
+    if entry is None:
+        raise HTTPException(404, f"no {kind} called {name}")
+    return entry
 
 
 @app.get("/api/requests")
