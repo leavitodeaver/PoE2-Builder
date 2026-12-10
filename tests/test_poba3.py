@@ -125,3 +125,16 @@ def test_radius_inner_lines_reach_the_models():
     drop = text.index("(POBA3B, POE2T18215) a radius jewel's")
     assert "text = nil" in text[drop:drop + 600]
     assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 190
+
+
+def test_loaded_tree_gets_the_parse_fixes():
+    """POBA3B (AUDIT69 A67-72): the passive tree is parsed before the bridge's parse wrappers are installed, so its 15
+    "Empowered Attacks deal N% increased Damage" nodes kept Condition:Empowered (probe POE2T18219) and Emboldening Lead's
+    minion "if you've Hit Recently" the minion's condition. The bridge runs the same fixes over every loaded node
+    (POE2T18220: tags gone; Rolling Slam + Infernal Cry, Bolstering Yell's path 1.416 -> 1.539 DPS with it)."""
+    text = BRIDGE.read_text(encoding="utf-8")
+    at = text.index("(POBA3B, AUDIT69 A67-72; probes POE2T18219 / 18220)")
+    body = text[at:at + 1600]
+    assert "__mainObject__.main.tree" in body and "fixRadiusMods(entry.list, 0, node.sd and node.sd[i])" in body
+    assert "local function fixRadiusMods(out, start, line)" in text
+    assert 'tostring(line or mod.parsedLine or "")' in text

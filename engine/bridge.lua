@@ -484,7 +484,7 @@ end
 -- has no flask of its own), EmpoweredIncrease without Condition:Empowered, and a minion "if you've Hit Recently" read
 -- on you. Only the "also grant" functions are wrapped (each parse makes a fresh closure, ModParser 6656).
 do
-	local function fixRadiusMods(out, start)
+	local function fixRadiusMods(out, start, line)
 		for i = start + 1, #out do
 			local mod = out[i]
 			if type(mod) == "table" then
@@ -501,7 +501,7 @@ do
 						end
 					end
 				elseif mod.name == "MinionModifier" and type(mod.value) == "table" and type(mod.value.mod) == "table"
-						and tostring(mod.parsedLine or ""):lower():match("^minions .* if you've hit recently$") then
+						and tostring(line or mod.parsedLine or ""):lower():match("^minions .* if you've hit recently$") then
 					for _, tag in ipairs(mod.value.mod) do
 						if type(tag) == "table" and tag.type == "Condition" and tag.var == "HitRecently" and not tag.actor then
 							tag.type, tag.actor = "ActorCondition", "parent"
@@ -512,6 +512,22 @@ do
 		end
 	end
 	bridge.fixRadiusMods = fixRadiusMods
+	-- (POBA3B, AUDIT69 A67-72; probes POE2T18219 / 18220) the passive trees PoB loaded BEFORE the parse wrappers above were
+	-- installed keep PoB's raw parse: 15 nodes' "Empowered Attacks deal N% increased Damage" (Bolstering Yell, Internal
+	-- Bleeding, Explosive Empowerment, the 16% smalls) still carried Condition:Empowered, and the tree's "Minions deal 30%
+	-- increased Damage if you've Hit Recently" the minion's own condition. The same fixes on every loaded node's parsed
+	-- lines (as the Electrocuted / boss-presence blocks do); a node PoB re-parses later goes through the wrappers. A tree
+	-- Mark line converted here is the same mod object the ledger's pob_wrong drop removes (dropLedgerLines), so the Mark
+	-- is never counted twice.
+	for _, tree in pairs(__mainObject__.main.tree or { }) do
+		for _, node in pairs(tree.nodes or { }) do
+			for i, entry in pairs(node.mods or { }) do
+				if type(entry) == "table" and type(entry.list) == "table" then
+					fixRadiusMods(entry.list, 0, node.sd and node.sd[i])
+				end
+			end
+		end
+	end
 	local parseBefore = modLib.parseMod
 	modLib.parseMod = function(line, ...)
 		local list, extra = parseBefore(line, ...)
