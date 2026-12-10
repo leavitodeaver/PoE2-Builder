@@ -139,3 +139,21 @@ def test_switch_off_is_the_old_reading(monkeypatch):
     build.equipped.update({"Body Armour": RARE_VEST, "Helmet": BRINGER, "Ring 1": THIEF, "Ring 2": RING})
     build.commits += 1
     assert all(g.restriction(s) is None for s in g.slots)
+
+
+# (SEARCHB25) the adaptive slot order: a plain Normal placeholder (the skeleton's white weapon) counts as empty -------
+
+def test_a_white_placeholder_weapon_goes_with_the_empty_slots():
+    from builder.search.gear import adaptive_order, placeholder
+
+    white = item("Dueling Wand", "Rarity: Normal\nDueling Wand", "Wand")
+    rare = item("Rare Wand", "Rarity: Rare\nRare Wand\nDueling Wand", "Wand", rare=True)
+    assert placeholder(None) and placeholder(white) and not placeholder(rare) and not placeholder(THIEF)
+    equipped = {"Weapon 1": white, "Helmet": CAP, "Body Armour": RARE_VEST}
+    order = adaptive_order(["Weapon 1", "Body Armour", "Helmet", "Amulet"],
+                           lambda s: placeholder(equipped.get(s)), {})
+    assert order == ["Weapon 1", "Helmet", "Amulet", "Body Armour"]
+    equipped["Weapon 1"] = rare  # once the search has put a rare there, it's ordered by its gain like the rest
+    order = adaptive_order(["Weapon 1", "Body Armour", "Helmet", "Amulet"],
+                           lambda s: placeholder(equipped.get(s)), {"Weapon 1": 1.0, "Body Armour": 2.0})
+    assert order == ["Helmet", "Amulet", "Body Armour", "Weapon 1"]

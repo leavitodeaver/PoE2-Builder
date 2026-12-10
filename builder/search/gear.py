@@ -699,6 +699,12 @@ def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[s
     return [slot for _, slot in sorted(enumerate(slots), key=key)]
 
 
+def placeholder(option) -> bool:
+    """(SEARCHB25) An empty slot or one holding only a plain Normal base (the skeleton's white weapon): unsearched, so the
+    adaptive order puts it with the empty slots."""
+    return option is None or (isinstance(getattr(option, "raw", None), str) and is_normal(option))
+
+
 def slot_end(now: float, deadline: float, left: int) -> float:
     """One slot's share of the slot loop's time left (SLOT_SLICE even shares), never past `deadline`."""
     return min(deadline, now + SLOT_SLICE * max(0.0, deadline - now) / max(1, left))
@@ -3260,7 +3266,11 @@ class Gear:
             self.resume = None
         gains = self.__dict__.setdefault("slot_gains", {})  # (SEARCHB24) slot -> the score its last visit gained
         if ordered:  # (SEARCHB24: POE2_SEARCH_SLOT_ORDER; the skipped slots were marked unmeasured, so no rotation)
-            slots = adaptive_order(slots, lambda s: build.equipped.get(s) is None and self.gear_slot(s)
+            # (SEARCHB25) a slot holding only a plain Normal base counts as empty: the skeleton puts a white weapon in
+            # Weapon 1, so "empty first" sent a caster's damage slot LAST, after every empty slot's time slice; its rare
+            # was never built and the budget went unspent (POE2T17045 bt9: a Dueling Wand, 3.4 of 60 div spent, x0.51;
+            # POE2T17046 bt02: a Dark Staff, 18.8 of 150 div, x0.10)
+            slots = adaptive_order(slots, lambda s: placeholder(build.equipped.get(s)) and self.gear_slot(s)
                                    and s not in build.locked_slots and not s.endswith("Swap"), gains)
         swap_deadline = tail_deadline = deadline  # (SEARCHB10: the round-level work's own ends, past the slot loop's)
         round_start, round_end = clock.now(), deadline
