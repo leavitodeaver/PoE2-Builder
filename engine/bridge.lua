@@ -474,6 +474,35 @@ do
 	end
 end
 
+-- (POBA3E, probe POE2T18231; a WRONG-SCOPE OVERCOUNT) Two weapon-local Culling Strike lines: Frostbreath's "Culling Strike
+-- against Frozen Enemies" (game stat local_cull_frozen_enemies_on_hit) and the Vaal-mutated "Hits with this Weapon have
+-- Culling Strike against Bleeding Enemies" (local_culling_strike_vs_bleeding_enemies), both IsLocal / IsWeaponLocal in
+-- the game's Stats table. PoB's ModCache 7051 / 8253 give an untagged CanCull, so every skill Culled: Spark cast with the
+-- mace x1.053 (CullMultiplier, the 5% Unique threshold). Here they get the tags ModParser 1292 gives a "Hits with this
+-- weapon have" line, Condition {Hand}Attack + SkillType Attack (Item.lua 2473 fills in the weapon's hand), so only
+-- attacks with that weapon Cull. Idempotent: a parse PoB serves from its cache isn't tagged twice.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		local lower = type(line) == "string" and line:lower() or ""
+		if type(list) == "table" and (lower == "culling strike against frozen enemies"
+				or lower == "hits with this weapon have culling strike against bleeding enemies") then
+			for _, mod in ipairs(list) do
+				local tagged = false
+				for _, tag in ipairs(mod) do
+					tagged = tagged or (type(tag) == "table" and tag.type == "Condition" and tag.var == "{Hand}Attack")
+				end
+				if mod.name == "CanCull" and not tagged then
+					mod[#mod + 1] = { type = "Condition", var = "{Hand}Attack" }
+					mod[#mod + 1] = { type = "SkillType", skillType = SkillType.Attack }
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- (POBA3B, probes POE2T18212 / 18213; UNDERCOUNTs) A radius jewel's "(Notable|Small) Passive Skills in Radius also grant X"
 -- and "Conquered X Passive Skills also grant Y" (ModParser 7170-7203) parse their inner line with ModParser's own LOCAL
 -- parseMod, which neither the ledger's line fixes nor the modLib.parseMod wrappers above reach, and add it once per

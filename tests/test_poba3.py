@@ -210,3 +210,15 @@ def test_liminal_coil_zeroes_curses_not_marks():
     assert fixed is not None and fixed[0].id == "pob-audit-3-liminal-coil-curse-magnitudes-zero"
     assert fixed[1] == "Curse Skills have 100% less Curse Effect"
     assert "Hex" not in fixed[1]  # (no PoB skill is SkillType.Hex: that wording would zero nothing)
+
+
+def test_weapon_local_cull_lines_tagged_to_the_weapon():
+    """POBA3E (#1105 Frostbreath, #1166): two weapon-local Culling Strike lines (game stats local_cull_frozen_enemies_on_hit,
+    local_culling_strike_vs_bleeding_enemies: IsWeaponLocal) were an untagged CanCull in PoB's cache, so a spell cast with
+    the mace Culled (POE2T18231: Spark x1.053). The bridge adds ModParser 1292's {Hand}Attack + Attack tags."""
+    text = BRIDGE.read_text(encoding="utf-8")
+    body = text[text.index("-- (POBA3E, probe POE2T18231"):]
+    body = body[:body.index("\nend\n")]
+    assert 'lower == "culling strike against frozen enemies"' in body
+    assert 'lower == "hits with this weapon have culling strike against bleeding enemies"' in body
+    assert 'var = "{Hand}Attack"' in body and "skillType = SkillType.Attack" in body and "not tagged" in body
