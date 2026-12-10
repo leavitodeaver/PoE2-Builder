@@ -113,8 +113,26 @@ CACHED_READS = frozenset({"sourceLines", "groups", "getConfig", "stats"})
 # exportXml stays OUT on purpose: build:SaveDB is not a read, ItemsTab:Save rebuilds and re-parses every item's text
 # (ItemsTab.lua 1219, item:BuildAndParseRaw), so the answers kept before it are dropped as before.
 # The proof is POE2_READ_CACHE=check on a whole real suite and the gate builds, not the reading alone.
+# (FASTA3, 10 Dec 2026) POE2_READ_CACHE_ACTIVE: activeSkills kept as well (CACHED_READS_ACTIVE). It stays a passing
+# read (it leaves the other kept answers as they were, PERF14); keeping its own answer is exact for the same reason the
+# four above are kept: it only queries the last calculation's environment, and between a kept answer and its reuse
+# only reads ran. The old reason not to keep it ("rarely repeat", POE2T2709) no longer holds: POE2T17799 (2b75b seeded
+# 30 s + finalize 30 s) asked it 100,428 times, 31,804 of them (32 %) a repeat with only reads in between, 47 s of PoB
+# time (useRates: 16,954 asks, 0 repeats, so it stays unkept).
+READ_CACHE_ACTIVE_VARIABLE = "POE2_READ_CACHE_ACTIVE"
+CACHED_READS_ACTIVE = CACHED_READS | {"activeSkills"}
 PASSING_READS = frozenset({"activeSkills", "useRates", "attributeNodes", "equipped", "allocatedNodes", "conqueredNodes",
                            "frontier", "pointBudget", "cullSplit", "chargeGain", "supportCandidates"})
+
+
+def read_cache_active() -> bool:
+    """POE2_READ_CACHE_ACTIVE (FASTA3): "1" keeps activeSkills' answers too (CACHED_READS_ACTIVE); unset or "0" off."""
+    text = os.environ.get(READ_CACHE_ACTIVE_VARIABLE, "").strip().lower()
+    if text in ("", "0", "off"):
+        return False
+    if text in ("1", "on"):
+        return True
+    raise PobError(f"{READ_CACHE_ACTIVE_VARIABLE}={text!r}: unset or 0 (off), 1 (on)")
 
 
 def read_cache() -> str:
@@ -257,6 +275,7 @@ class PobEngine:
             self.lua = _Checked(self.lua, self._boot(pob_dir, src, "now"))  # type: ignore[assignment]
         self.boot_seconds = time.perf_counter() - started
         self._read_cache = read_cache()
+        self._cached_reads = CACHED_READS_ACTIVE if read_cache_active() else CACHED_READS  # (FASTA3)
         self._reads: dict[tuple[str, str], bytes] = {}  # (method, arguments) -> PoB's answer since the last other call
         self._reads_at = -1  # self.lua.calls after the last call made here: anything else run in Lua since drops them
         self.read_hits = 0
@@ -322,9 +341,10 @@ class PobEngine:
         self.sync_rules()
         if self._read_cache == "off":
             return json.loads(self._dispatch(method, text))
-        if self.lua.calls != self._reads_at or (method not in CACHED_READS and method not in PASSING_READS):
+        cached = self._cached_reads
+        if self.lua.calls != self._reads_at or (method not in cached and method not in PASSING_READS):
             self._reads.clear()
-        if method not in CACHED_READS:
+        if method not in cached:
             payload = self._dispatch(method, text)  # (a failed call leaves _reads_at behind: the next call drops)
             if method in PASSING_READS:
                 self._reads_at = self.lua.calls

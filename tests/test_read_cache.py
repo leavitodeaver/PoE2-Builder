@@ -34,7 +34,8 @@ class FakeLua:
         return []
 
 
-def make(monkeypatch, mode: str | None = None):
+def make(monkeypatch, mode: str | None = None, active: str = "0"):
+    monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, active)  # (FASTA3: activeSkills kept only when asked)
     if mode is None:
         monkeypatch.delenv("POE2_READ_CACHE", raising=False)
     else:
@@ -172,3 +173,39 @@ def test_the_boot_collector_switch(monkeypatch):
         engine_module.boot_gc()
     before = engine_module.BOOT_GC_BEFORE % (200, 200)
     assert 'real("setpause", 200)' in before and "400" not in before.replace("asks for 400", "")
+
+
+def test_active_skills_kept_when_switched_on(monkeypatch):
+    """POE2_READ_CACHE_ACTIVE=1 (FASTA3): activeSkills is answered from the kept bytes like the CACHED_READS, still
+    passes (the other kept answers survive it), and is dropped by any other call."""
+    engine = make(monkeypatch, active="1")
+    groups = engine.call("groups")
+    first = engine.call("activeSkills")
+    second = engine.call("activeSkills")
+    assert first == second and first is not second and first["n"] == 2
+    assert engine.call("groups") == groups and engine.read_hits == 2
+    assert engine.call("activeSkills", main=True)["n"] == 3  # the arguments are part of the question
+    engine.call("useRates")  # a passing read keeps it
+    assert engine.call("activeSkills")["n"] == 2 and engine.read_hits == 3
+    engine.call("equip")
+    assert engine.call("activeSkills")["n"] == 6  # a commit drops it
+    engine.lua.run("build.mainSocketGroup = 2", "poke")
+    assert engine.call("activeSkills")["n"] == 7  # so does Lua run directly
+
+
+def test_active_skills_check_asks_again(monkeypatch):
+    engine = make(monkeypatch, "check", active="1")
+    engine.lua.same = True
+    assert engine.call("activeSkills") == engine.call("activeSkills") and len(engine.lua.asked) == 2
+    engine.lua.same = False
+    with pytest.raises(PobError, match="read cache"):
+        engine.call("activeSkills")
+
+
+def test_the_active_skills_switch(monkeypatch):
+    for text, want in (("", False), ("0", False), ("1", True), ("on", True)):
+        monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, text)
+        assert engine_module.read_cache_active() is want
+    monkeypatch.setenv(engine_module.READ_CACHE_ACTIVE_VARIABLE, "maybe")
+    with pytest.raises(PobError, match="POE2_READ_CACHE_ACTIVE"):
+        engine_module.read_cache_active()
