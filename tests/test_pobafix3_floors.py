@@ -276,3 +276,24 @@ def test_lone_warrior_blocks_the_ally_regeneration_lines():
     assert blocked == 5.0 and "other reading" in how
     assert models.minion_regen(5.0, 1000.0, 3000.0, ["Your Aura Buffs do not affect Allies"])[0] == 5.0
     assert not models.aura_buffs_blocked(["Auras from your Skills do not affect Allies"])
+
+
+def test_no_life_regeneration_blocks_the_regenerate_over_1_second_lines():
+    """(POBAFIX3; POBA4C rank 955, RESEARCH105 R105-8) "Regenerate ... Life over 1 second when ..." is Life Regeneration:
+    "You have no Life Regeneration" leaves it at 0 (a row names the other reading); a Leech on cast stays."""
+    from builder.search import recovery
+
+    lines = ["Regenerate 10% of your Armour as Life over 1 second when you Block",
+             "Regenerate 30 Life over 1 second when you Cast a Spell",
+             "Leeches 1% of maximum Life when you Cast a Spell",
+             "Regenerate 5% of maximum Life over 1 second when Stunned"]
+    stats = {"Life": 1000.0, "Armour": 2000.0}
+    rates = dict(blocked=0.5, casts=2.0, cast_how="t", stunned=0.1, stunned_how="t")
+    plain = recovery.Income()
+    recovery.hit_income(plain, stats, lines, **rates)
+    assert plain.rates["LifeOnEventRecovery"] == pytest.approx(0.1 * 2000 * 0.5 + (30 + 10) * 2 + 0.05 * 1000 * 0.1)
+    for line in ("You have no Life Regeneration", "Life Regeneration has no effect"):
+        none = recovery.Income()
+        recovery.hit_income(none, stats, lines + [line], **rates)
+        assert none.rates["LifeOnEventRecovery"] == pytest.approx(10 * 2)  # (the cast Leech alone)
+        assert sum("other reading" in p for p in none.parts) == 3

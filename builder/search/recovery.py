@@ -161,6 +161,14 @@ ARMOUR_ON_BLOCK = re.compile(rf"regenerate {NUM}% of your armour as life over 1 
 CAST_REGEN = re.compile(rf"regenerate {NUM} life over 1 second when you cast a spell", re.I)  # (no PoE2 carrier either: RESEARCH26 R26-69, HIGH;
 # PoE2's Lifesprig has the Leech line below instead; kept, harmless)
 CAST_LEECH = re.compile(rf"leeches {NUM}% of maximum life when you cast a spell", re.I)
+# (POBAFIX3; POBA4C rank 955, RESEARCH105 R105-8, MEDIUM-LOW: an OVERCOUNT on that pairing) "Regenerate N ... Life over
+# 1 second when ..." is Life Regeneration (the game's word "Regenerate", against "Recover" / "Recoup" for one-off gains;
+# BuffDefinitions' cannot_regen_life = no_life_regeneration is its own buff): "You have no Life Regeneration" and "Life
+# Regeneration has no effect" (PoB: NoLifeRegen, ModCache 9937 / ModParser 2422) leave ARMOUR_ON_BLOCK, CAST_REGEN,
+# STUNNED_LIFE and 1.0's Lifesprig regeneration at 0, with a row for the other reading (a one-off heal, counted).
+# Vaal Pact's "Cannot Recover Life other than from Leech" (NoLifeRegen too) is restrict()'s already: every Life source.
+# (checked: PoB's ModParser / ModCache for NoLifeRegen: these two lines and Vaal Pact's only.)
+NO_LIFE_REGEN = re.compile(r"\b(?:you have no life regeneration|life regeneration has no effect)\b", re.I)
 # "Regenerate N% of maximum Life over 1 second when Stunned" (regenerate_%_life_over_1_second_when_stunned; two
 # passives; PoB's ModCache {nil, ...}: parsed to no mod): at the boss's hits that Light Stun you (MECHC15, stuns_taken)
 STUNNED_LIFE = re.compile(rf"regenerate {NUM}% of maximum life over 1 second when stunned", re.I)
@@ -895,12 +903,20 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
 
     def rm(pool: str) -> float:  # (MECHD23: RECOUP_RATE's note) PoB's {pool}RecoveryRateMod on every Recoup
         return _num((recoup_mods or {}).get(pool)) or 1.0
+    no_regen = any(NO_LIFE_REGEN.search(t) for t in texts)
+
+    def regen_add(amount: float, how: str) -> None:  # (POBAFIX3, rank 955: NO_LIFE_REGEN's note)
+        if no_regen:
+            income.parts.append(f"{how}: 0, it is Life Regeneration and the build has no Life Regeneration (RESEARCH105 "
+                                f"R105-8, MEDIUM-LOW); the other reading (a one-off heal): +{amount:,.1f} Life/s")
+        else:
+            income.add("LifeOnEventRecovery", amount, how)
     pct = _sum(ARMOUR_ON_BLOCK, texts)
     if pct > 0:
         armour = _num(stats.get("Armour"))
         if blocked > 0 and armour > 0:
-            income.add("LifeOnEventRecovery", pct / 100 * armour * blocked,
-                       f"{pct:g}% of Armour {armour:,.0f} as Life a Block x {blocked:.3f} boss hits Blocked/s")
+            regen_add(pct / 100 * armour * blocked,
+                      f"{pct:g}% of Armour {armour:,.0f} as Life a Block x {blocked:.3f} boss hits Blocked/s")
         else:
             income.parts.append(f"{pct:g}% of Armour as Life when you Block: 0, the build Blocks none of the boss's hits")
     flat, leech = _sum(CAST_REGEN, texts), _sum(CAST_LEECH, texts)
@@ -908,21 +924,25 @@ def hit_income(income: Income, stats: dict, texts: list[str], *, landed: float =
     if sprig_how:
         leech = max(leech - LIFESPRIG_LEECH_05 * lifesprigs, 0.0)
         if sprig_regen > 0:
-            income.add("LifeOnEventRecovery", sprig_regen, sprig_how)
+            regen_add(sprig_regen, sprig_how)
         else:
             income.parts.append(sprig_how)
     if flat > 0 or leech > 0:
         if casts > 0:
-            income.add("LifeOnEventRecovery", (flat + leech / 100 * life) * casts,
-                       f"{flat:g} Life + {leech:g}% of maximum Life (leeched: its rate cap not applied) a Spell cast x "
-                       f"{casts:.2f} casts/s ({cast_how})")
+            if flat > 0 and no_regen:  # (the regenerated part off, the Leech kept: NO_LIFE_REGEN's note)
+                regen_add(flat * casts, f"{flat:g} Life regenerated a Spell cast x {casts:.2f} casts/s")
+                flat = 0.0
+            if flat > 0 or leech > 0:
+                income.add("LifeOnEventRecovery", (flat + leech / 100 * life) * casts,
+                           f"{flat:g} Life + {leech:g}% of maximum Life (leeched: its rate cap not applied) a Spell cast x "
+                           f"{casts:.2f} casts/s ({cast_how})")
         else:
             income.parts.append(f"Life when you Cast a Spell: 0, {cast_how or 'the build casts no Spell'}")
     pct = _sum(STUNNED_LIFE, texts)
     if pct > 0:
         if stunned > 0:
-            income.add("LifeOnEventRecovery", pct / 100 * life * stunned,
-                       f"{pct:g}% of maximum Life when Stunned x {stunned:.3f} Stuns/s ({stunned_how})")
+            regen_add(pct / 100 * life * stunned,
+                      f"{pct:g}% of maximum Life when Stunned x {stunned:.3f} Stuns/s ({stunned_how})")
         else:
             income.parts.append(f"{pct:g}% of maximum Life when Stunned: 0, {stunned_how or 'the boss never Stuns you'}")
     pct = _sum(STUNNED_ES, texts)
