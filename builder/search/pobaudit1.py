@@ -70,3 +70,33 @@ def arakaali_lust_model(main, support: dict, stats: dict, forbidden=frozenset())
         return [], [note]
     mod = models.raw_mod("Damage", "MORE", more, main.name, mod_flags=["Hit"])
     return models.main_group_only([mod], main), [note]
+
+
+# A charge skill's own "N% chance to gain an additional Charge" (chance_to_gain_1_more_charge_%: the quality of Combat
+# Frenzy 0.5 a point, Power Siphon 0.5, Cull the Weak 1, Siphoning Strike 2.5, Devour; PoB act_dex.lua / act_int.lua
+# qualityStats; skill_stat_descriptions 664 with gem_quality: "{0}% chance to gain an additional Charge"). PoB maps it to
+# AdditionalChargeChance BASE (SkillStatMap 2961), which no PoB calculation reads (checked: grep of PoB's Modules /
+# Classes: none) = a silent zero; our charge model (conditions._charges_held) counts the stat only as Charge Profusion's
+# support stat (CHARGE_PROFUSION) and the gem line regex EXTRA_CHARGE, which reads "... when you gain a Charge to gain an
+# additional Charge", not the quality wording. So a charge skill's own quality chance was counted 0 (an UNDERCOUNT of its
+# charges). Read like Charge Profusion's: the chance of one more charge on each gain from that skill's own gem lines
+# (the profusion map's first figure; at most one extra a gain), from the skill's own levelStats (the gem's level and
+# quality; supports not included: bridge activeSkills levelStats is calcLib.buildSkillInstanceStats of the gem alone).
+OWN_EXTRA_CHARGE_STAT = "chance_to_gain_1_more_charge_%"
+
+
+def own_extra_charges(rows: list[dict], lines: list[dict], profusion: dict) -> dict:
+    """`profusion` (gem description line -> (chance of one more, of a random one)) with each skill's own
+    OWN_EXTRA_CHARGE_STAT chance added to its own gem lines' first figure (at most 1)."""
+    out = dict(profusion or {})
+    for row in rows or []:
+        if row.get("disabled"):
+            continue
+        chance = min(1.0, max(0.0, number((row.get("levelStats") or {}).get(OWN_EXTRA_CHARGE_STAT)) / 100))
+        if chance <= 0:
+            continue
+        for line in lines or []:
+            if line.get("source") == f"gem:{row.get('name')}":
+                one, rand = out.get(line["text"], (0.0, 0.0))
+                out[line["text"]] = (min(1.0, one + chance), rand)
+    return out

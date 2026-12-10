@@ -42,3 +42,18 @@ def test_arakaali_needs_the_support_and_poisons():
     assert pobaudit1.arakaali_lust_model(None, SUPPORT, {}) == ([], [])
     assert pobaudit1.arakaali_lust_model(main, SUPPORT, {"PoisonStackPotential": 1, "PoisonStacksMax": 1},
                                          {pobaudit1.ARAKAALI_ENTRY}) == ([], [])
+
+
+def test_own_extra_charges_adds_the_skills_quality_chance_to_its_own_lines_only():
+    rows = [{"name": "Siphoning Strike", "levelStats": {pobaudit1.OWN_EXTRA_CHARGE_STAT: 50}},
+            {"name": "Combat Frenzy", "levelStats": {}},
+            {"name": "Power Siphon", "disabled": True, "levelStats": {pobaudit1.OWN_EXTRA_CHARGE_STAT: 10}}]
+    lines = [{"source": "gem:Siphoning Strike", "text": "grant you a Power Charge"},
+             {"source": "gem:Power Siphon", "text": "gain a Power Charge on kill"},
+             {"source": "item:Ring", "text": "grant you a Power Charge"}]
+    got = pobaudit1.own_extra_charges(rows, lines, {"grant you a Power Charge": (0.3, 0.15)})
+    assert got["grant you a Power Charge"] == (0.8, 0.15)
+    assert "gain a Power Charge on kill" not in got
+    capped = pobaudit1.own_extra_charges(rows, lines, {"grant you a Power Charge": (0.7, 0.0)})
+    assert capped["grant you a Power Charge"] == (1.0, 0.0)
+    assert pobaudit1.own_extra_charges([], lines, {}) == {}

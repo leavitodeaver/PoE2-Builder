@@ -25,6 +25,7 @@ from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
+from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
 from builder.search.context import gem_of
 from builder.search.objective import AVERAGE_FIELDS, MAIN_DPS_FIELDS, main_dps, number
 from builder.search.state import EPSILON, Build
@@ -17773,6 +17774,10 @@ class Conditions:
         if any(n in gem_types for n in OWN_RANDOM_CHARGE_SKILLS):  # (MECHC97: OWN_RANDOM_CHARGE_STAT's note)
             profusion = own_random_charges(self.build.call("activeSkills", levelStats=[OWN_RANDOM_CHARGE_STAT])["skills"],
                                            lines, profusion)
+        if poba1_chargers := sorted(n for n, t in gem_types.items() if "GeneratesCharges" in t):  # (POBA1: a charge
+            # skill's own quality chance of an additional Charge, pobaudit1.own_extra_charges; levelStats takes SKILL names)
+            profusion = pobaudit1.own_extra_charges(
+                self.build.call("activeSkills", levelStats=poba1_chargers)["skills"], lines, profusion)
         if profusion:
             stats["_profusion"] = profusion
         # (MECHC69: the on-field fight, charge_lapse) (MECHC80: for EVERY preset, an OVERCOUNT before: MECHC69 set it only
