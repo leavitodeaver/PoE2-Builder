@@ -24179,21 +24179,30 @@ class Assumptions:
         for k in found:
             recovery = number((models.copy_get(rows, k.name, k.group) or {}).get("commandRecovery")) if k.summon else 0.0
             if recovery > 0 and any(m in k.name for m in models.COMMANDS):
-                archon, mine = 1.0, 1.0
+                archon, archon_inc, mine = 1.0, 0.0, 1.0
                 for m in self.mods or []:
-                    if m.get("skill") == k.name and m.get("name") == "CooldownRecovery" and m.get("type") == "MORE"                             and m.get("group") in (None, k.group):  # (MECHB94: another copy's own line isn't this one's)
-                        if m.get("tag") == models.UNDEATH_COMMAND_TAG:
+                    if (m.get("skill") == k.name and m.get("name") == "CooldownRecovery"
+                            and m.get("group") in (None, k.group)):  # (MECHB94: another copy's own line isn't this one's)
+                        if m.get("tag") == models.UNDEATH_COMMAND_TAG and m.get("type") == "MORE":
                             archon *= 1 + number(m.get("value")) / 100
-                        elif m.get("tag") == models.COMMAND_RECOVERY_TAG:
+                        elif m.get("tag") == models.UNDEATH_COMMAND_TAG and m.get("type") == "INC":
+                            # (MECHD32, an UNDERCOUNT under 1.0: MECHB118's 1.0 Archon of Undeath gives the Undead
+                            # minions' Commands an INCREASE (1.0.0 line 571), which this read skipped (MORE only), so the
+                            # Commands' rate never had it: a Skeletal Brute's at-cooldown rate read 1/3 s with Archon up
+                            # 20%, POE2T18604) added to the minion's own Command recovery as an increase (LOW: taken
+                            # as summed with the minion's increases, its "more" factors not split out)
+                            archon_inc += number(m.get("value"))
+                        elif m.get("tag") == models.COMMAND_RECOVERY_TAG and m.get("type") == "MORE":
                             mine *= 1 + number(m.get("value")) / 100
                 player = (k.cooldown_recovery or 1.0) / (archon * mine)  # (PoB's own, without these two)
+                target = recovery + archon_inc / 100  # (the Commands' recovery without Archon's 0.5 MORE)
                 if player > 0:
                     # (MECHB94) a same-named copy in another group (PoB's shared Spectre / Companion name) has its own
                     # minion's recovery: this line for this copy's group only (models.in_group)
-                    mods += models.in_group([models.raw_mod("CooldownRecovery", "MORE", 100.0 * (recovery / player - 1),
+                    mods += models.in_group([models.raw_mod("CooldownRecovery", "MORE", 100.0 * (target / player - 1),
                                                             skill=k.name, tag=models.COMMAND_RECOVERY_TAG)],
                                             k.group, models.shared_names(found, k.group, {k.name}))
-                k = dataclasses.replace(k, cooldown_recovery=recovery * archon)
+                k = dataclasses.replace(k, cooldown_recovery=target * archon)
             out.append(k)
         self.command_mods = mods
         return out
