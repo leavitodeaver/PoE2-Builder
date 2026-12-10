@@ -17788,8 +17788,10 @@ class Conditions:
                     name = line["source"][4:] if line["source"].startswith("gem:") else None
                     if name in names and "GeneratesCharges" in gem_types.get(name, ()):
                         profusion[line["text"]] = more
-        if any(n in gem_types for n in OWN_RANDOM_CHARGE_SKILLS):  # (MECHC97: OWN_RANDOM_CHARGE_STAT's note)
-            profusion = own_random_charges(self.build.call("activeSkills", levelStats=[OWN_RANDOM_CHARGE_STAT])["skills"],
+        # (MECHC97: OWN_RANDOM_CHARGE_STAT's note) (MECHD32, AUDIT69 A67-63, an UNDERCOUNT: the bridge's levelStats takes
+        # SKILL NAMES; it was asked for the stat id, so no row carried levelStats and the chance always read 0)
+        if any(n in gem_types for n in OWN_RANDOM_CHARGE_SKILLS):
+            profusion = own_random_charges(self.build.call("activeSkills", levelStats=list(OWN_RANDOM_CHARGE_SKILLS))["skills"],
                                            lines, profusion)
         if poba1_chargers := sorted(n for n, t in gem_types.items() if "GeneratesCharges" in t):  # (POBA1: a charge
             # skill's own quality chance of an additional Charge, pobaudit1.own_extra_charges; levelStats takes SKILL names)

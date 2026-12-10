@@ -1,7 +1,7 @@
 """COVU5 (the affix / unique coverage lane after COVU4, 5 Dec 2026): pure tests for its models and ledger entries (no PoB)."""
 import pytest
 
-from builder.search import assumptions, models
+from builder.search import assumptions, conditions, models
 
 
 def test_kaom_fire_more():
@@ -146,10 +146,10 @@ def test_toxic_linger_seconds():
 def test_own_random_charges():
     lines = [{"source": "gem:Cull the Weak", "text": "If this Attack kills at least one enemy, it grants you a Frenzy Charge"},
              {"source": "gem:Spark", "text": "x"}]
-    rows = [{"name": "Cull the Weak", "levelStats": {models.OWN_RANDOM_CHARGE_STAT: 20}}]
-    assert models.own_random_charges(rows, lines, {}) == {lines[0]["text"]: (0.0, 0.2)}
-    assert models.own_random_charges(rows, lines, {lines[0]["text"]: (0.3, 0.15)}) == {lines[0]["text"]: (0.3, 0.35)}
-    assert models.own_random_charges([{"name": "Cull the Weak", "levelStats": {}}], lines, {}) == {}
+    rows = [{"name": "Cull the Weak", "levelStats": {conditions.OWN_RANDOM_CHARGE_STAT: 20}}]
+    assert conditions.own_random_charges(rows, lines, {}) == {lines[0]["text"]: (0.0, 0.2)}
+    assert conditions.own_random_charges(rows, lines, {lines[0]["text"]: (0.3, 0.15)}) == {lines[0]["text"]: (0.3, 0.35)}
+    assert conditions.own_random_charges([{"name": "Cull the Weak", "levelStats": {}}], lines, {}) == {}
 
 
 def test_fortify_guard_more():
