@@ -110,6 +110,7 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     """(mods, notes, added DPS) of the build's 1.0 nodes on Infernalist / Acolyte of Chayula / Blood Mage."""
     from builder.search import models
 
+    build.decay_sources = []  # (R10 NEWD3: this pass's per-hit Decay sources for models.decay_on_target's consumers)
     if main is None or not _rules_on():
         return [], [], 0.0
     known = getattr(build, "class_ascendancy", None)  # (set at setClass: skip the facts call for other ascendancies)
@@ -173,14 +174,30 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
         else:
             notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                           "basis": f"it sacrifices your Keeper of the Flame (Order of the Keepers), not taken: 0{ASTERISK}"})
+    if "Herald of the Dreamer" in have:
+        attack = bool(getattr(main, "attack", False)) and "herald" not in str(getattr(main, "name", "")).lower()
+        hits = models.hits_per_second(models.at_main_share(stats)) if attack else 0.0
+        decay = models.decay_from_hits("Herald of Chayula", hits)
+        if decay > 0:
+            build.decay_sources.append(("Herald of Chayula", decay, 1.0))
+        notes.append({"label": f"Herald of Chayula: Decay on the boss{ASTERISK}", "value": f"{decay:,.1f} Decay a second",
+                      "confidence": "MEDIUM",
+                      "basis": (f"10 Decay per non-Herald Attack Hit (1.0.0 line 786; poe2db L20, R103-4): {main.name} "
+                                + (f"lands {hits:.2f} Attack hits a second on the boss" if attack else
+                                   "isn't a non-Herald Attack: 0")
+                                + ". A Decay source for models.decay_on_target (models.DECAY_PER_HIT_10); no DPS by "
+                                  "itself: it pays through a skill that removes or reads Decay (Soul Extraction; none "
+                                  f"of the build's is modelled yet: 0 here){ASTERISK}"),
+                      "play": (f"Hit the boss with your attacks while Herald of Chayula is up: {decay:,.0f} Decay a "
+                               f"second for your Decay skills{ASTERISK}" if decay > 0 else "")})
     gaps = {
         "Order of the Keepers": ("a Reviving Companion using socketed Quarterstaff skills (no Mana cost, 20% more Damage "
                                  "per different socketed skill): its skills are a second build the search doesn't make"),
         "Vassal of K'Tash": ("a Reviving Demon Magus casting socketed Spells (30% less cast speed, -30% to +48% final "
                              "damage by level, +20% per linked active skill; 100 Spirit): its spells are a second build"),
-        "Herald of the Dreamer": ("Herald of Chayula: non-Herald Attack Hits inflict 10 Decay; Killing Blows explode for "
-                                  "13 Chaos per Decay (50% more from a Unique); a living boss only through Dreamer's Wrath, "
-                                  "whose numbers are MISSING (poe2db 404)"),
+        "Herald of the Dreamer": ("Herald of Chayula's explosion: Killing Blows explode for 13 Chaos per Decay (50% more "
+                                  "from a Unique); a living boss only through Dreamer's Wrath, whose numbers are MISSING "
+                                  "(poe2db 404). Its Decay is counted as a source (the row above)"),
         "Dominion of Blood": ("Dominate: slain monsters fight for you 15 s at 50% of monster damage (a lone boss: none; "
                               "the boss's adds: their damage unpublished); the curse's own effect is unlisted"),
     }

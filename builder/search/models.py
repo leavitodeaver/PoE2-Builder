@@ -57983,11 +57983,24 @@ def fen_toad_model(rate: dict | None, chance: float, kills: tuple[float, float, 
 # Sources' amounts (provisional, one table: DECAY_PER_SECOND_10, geometric between the note's ends, as cry_blood_10):
 # Contagion 1-47 at levels 1-20 (977), Profane Ritual 39-326.1 at 7-20 (981), Profane Decay half its 0.5 Chaos DoT,
 # 2.95-143.5 at 1-20 (R101-61, BEST JUDGMENT MEDIUM, RE-CHECK at 1.0). Not in the table (no number in the notes or poe2db
-# yet: 0 with a note, never a guess): Essence Drain, Herald of Chayula's hits (786), the Decay support (1104: GEMB1 holds
-# its numbers), the 12 Decay passives' "increased Decay inflicted" (824) and the Vaal Cultivation Orb's (485).
+# yet: 0 with a note, never a guess): Essence Drain, the Decay support (1104: GEMB1 holds its numbers), the 12 Decay
+# passives' "increased Decay inflicted" (824) and the Vaal Cultivation Orb's (485). (R10 NEWD3) Herald of Chayula's hits
+# (786) are in DECAY_PER_HIT_10 below, a per-hit source.
 DECAY_PER_SECOND_10 = {"Contagion": ((1, 1.0), (20, 47.0)), "Profane Ritual": ((7, 39.0), (20, 326.1)),
                        PROFANE_DECAY: ((1, 2.95), (20, 143.5))}
 DECAY_ENTRY = "model-mech147-decay"
+# (R10 NEWD3; the manager's grant 10 Dec 02:12 for this one registration, r10/shared_functions.tsv) Decay sources that
+# inflict an amount a HIT rather than a second: Decay a second = the amount x the build's qualifying hits a second
+# (decay_from_hits), a (name, rate, 1.0) source for decay_on_target like the per-second ones. Herald of Chayula (1.0.0
+# line 786, the Acolyte of Chayula's Herald of the Dreamer; poe2db L20, R103-4, MEDIUM): "10 Decay" per non-Herald Attack
+# Hit; increased Decay inflicted not read (none numbered yet: see above).
+DECAY_PER_HIT_10 = {"Herald of Chayula": 10.0}
+
+
+def decay_from_hits(name: str, hits: float) -> float:
+    """(R10 NEWD3) Decay a second source `name` (DECAY_PER_HIT_10) inflicts at `hits` qualifying hits a second (0 if
+    unknown)."""
+    return DECAY_PER_HIT_10.get(name, 0.0) * max(number(hits), 0.0)
 
 
 def decay_per_second_10(name: str, level: float) -> float:
@@ -58011,7 +58024,7 @@ def decay_on_target(sources: list[tuple[str, float, float]], remove: float, bank
     inflict = sum(max(number(r), 0.0) * min(max(number(u), 0.0), 1.0) for _, r, u in sources)
     if inflict <= 0:
         return 0.0, ("no Decay source of the build on the boss: 0 (sources the tool counts: "
-                     + ", ".join(DECAY_PER_SECOND_10) + "; others not yet numbered, said)")
+                     + ", ".join([*DECAY_PER_SECOND_10, *DECAY_PER_HIT_10]) + "; others not yet numbered, said)")
     if remove <= 0:
         return 1.0, f"{inflict:,.1f} Decay a second inflicted and nothing removes it: held all fight"
     steady = min(1.0, inflict / remove)

@@ -102,3 +102,24 @@ def test_an_infernalist_takes_loyal_pack_for_a_point_on_real_pob(engine, monkeyp
     search.build.new_nodes = ["Loyal Pack"]
     search.tree._ascendancy_round()
     assert search.build.call("summary").get("ascendancyAllocated", 0) <= ASCENDANCY_POINTS - 1
+
+
+def test_herald_of_chayula_is_a_decay_source(monkeypatch):
+    """NEWD3 job (4): Herald of Chayula's 10 Decay per non-Herald Attack Hit, at the main skill's hits a second, a
+    source for models.decay_on_target (build.decay_sources); a spell main or no node: none."""
+    from builder.search import models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    assert models.decay_from_hits("Herald of Chayula", 3.0) == pytest.approx(30.0)
+    assert models.decay_from_hits("Contagion", 3.0) == 0.0  # (a per-second source, not a per-hit one)
+    stats = {"TotalDPS": 500.0, "Speed": 2.0, "HitChance": 90.0}
+    build = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
+    _, notes, added = nn.new_nodes_model(build, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
+    assert build.decay_sources == [("Herald of Chayula", pytest.approx(10 * 2.0 * 0.9), 1.0)]
+    assert added == 0  # (no DPS by itself)
+    assert any(n["label"].startswith("Herald of Chayula: Decay") for n in notes)
+    share, _ = models.decay_on_target(build.decay_sources, 0.0)
+    assert share == 1.0  # (the existing reader takes it: held all fight with no remover)
+    nn.new_nodes_model(build, SimpleNamespace(name="Fireball", attack=False), stats)
+    assert build.decay_sources == []
+    nn.new_nodes_model(_Build(ascendancy="Titan"), SimpleNamespace(name="Fireball"), stats)
