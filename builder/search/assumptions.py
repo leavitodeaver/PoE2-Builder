@@ -3816,7 +3816,7 @@ def volt_walk(build: Build, found: list, main) -> tuple[bool, float, bool]:
         standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
     except Exception:  # (a stand-in build in a unit test)
         return False, 0.0, False
-    return ("UsableWhileMoving" in types and "Channel" not in types,
+    return (models.pob_audit2.usable_while_moving(main.name, types) and "Channel" not in types,
             number(level.get(models.MOMENTUM_MOVE_STAT)), standing)
 
 

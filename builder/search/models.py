@@ -28,6 +28,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 
 from builder import wording10
+from builder.search import pob_audit2  # (POBA2) usable_while_moving: the type or the stat
 from builder import rules10
 from builder import rules10
 from builder import rules10
@@ -30038,7 +30039,7 @@ def run_and_gun_model(texts: list[str], stats: dict, main: Skill | None, main_ty
         return [], [{"label": label, "value": 0, "confidence": sure,
                      "basis": (f"{main.name}: {words}: the two more projectiles add no hit on the boss (0). Row (LOW): if "
                                f"all its projectiles can hit, {200 * chance / 100 / count:.1f}% more while moving")}]
-    if "UsableWhileMoving" not in main_types or standing:
+    if not pob_audit2.usable_while_moving(main.name, main_types) or standing:
         why = "the build stands still while using it" if standing else f"{main.name} isn't used while moving"
         return [], [{"label": label, "value": 0, "confidence": "theory", "basis": f"{why}: none"}]
     play = "fire while walking (a way to play the build; standing still loses it)"
@@ -46435,11 +46436,11 @@ def momentum_model(main: Skill | None, main_types: set[str], group_supports: lis
                       "with Rage gives more). Row: standing still x1"),
             "play": (f"Momentum works by itself on {main.name}'s charge: {share:.0%} of each channel after the first 2 m. "
                      f"Without it x1, with it x{1 + more / 100:.3f}")}]
-    if "UsableWhileMoving" not in main_types or "Channel" in main_types or speed <= 0 or standing:
+    if not pob_audit2.usable_while_moving(main.name, main_types) or "Channel" in main_types or speed <= 0 or standing:
         why = ("the build stands still (its Standing still box)" if standing
                else f"{main.name} is channelled (the rest-of-the-channel share isn't read, UNVERIFIED)"
                if "Channel" in main_types
-               else f"{main.name} can't be used while moving (no UsableWhileMoving type)" if speed > 0
+               else f"{main.name} can't be used while moving (no UsableWhileMoving type or can_perform_skill_while_moving stat)" if speed > 0
                else "PoB gives the main skill no uses")
         return [], [{"label": label, "value": "x1", "confidence": "MEDIUM-LOW", "entry": MOMENTUM_ENTRY,
                      "basis": f"{why}: not counted (PoB's own 0, the box unticked)"}]
@@ -48338,7 +48339,7 @@ def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float
     if none := [t.strip() for t in texts if KNOCKBACK_NONE.match(t.strip())]:
         return [], [{"label": label, "value": "none", "confidence": "MEDIUM", "entry": KNOCKBACK_ENTRY,
                      "basis": f"\"{none[0]}\": the boss isn't pushed away from you ({'; '.join(said)})"}]
-    if "UsableWhileMoving" in main_types:
+    if pob_audit2.usable_while_moving(main.name, main_types):
         return [], [{"label": label, "value": "none", "confidence": "MEDIUM-LOW", "entry": KNOCKBACK_ENTRY,
                      "basis": f"{main.name} is used while moving: you follow the boss as you attack ({'; '.join(said)})"}]
     uses = number(stats.get("Speed"))
