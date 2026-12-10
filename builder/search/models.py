@@ -46492,6 +46492,46 @@ MOMENTUM_MOVE_STAT = "movement_speed_+%_final_while_performing_action"
 MOMENTUM_CHANNEL_STATS = ("base_minimum_channel_time_ms", "shapeshift_minimum_channel_time_ms_+")
 MOMENTUM_ENTRY = "model-gem40-momentum-walk-a-use"
 
+# Rhoa Mount's ride (COV82; the coverage template rhoa_movement_speed_penalty_+%_final_while_performing_action, 12.0;
+# RESEARCH104 R104-26, HIGH): RhoaMountPlayer's constant -100 (PoB act_dex.lua; poe2db "100% reduced Movement Speed
+# Penalty from using Skills while mounted"; 0.4.0: "Now has 100% reduced ... (previously 80%)", "No longer increases your
+# Movement Speed"). Mounted, a skill's own movement_speed_+%_final_while_performing_action penalty (e.g. -70) is scaled by
+# (1 + stat / 100), so cancelled at -100. Only skills usable mounted (the gem's text: "Bow, thrown Spear, and Mark
+# Skills": types Bow, Mark, or Spear with Projectile). PoB has no mounted state and never reads the stat. A build that
+# takes Rhoa Mount rides (the play that feeds it: it reserves 100 Spirit for this), so the headline is mounted; the row
+# is unmounted (PoB's reading). A bonus is left alone (only the penalty is reduced). Read by Volt (assumptions.volt_walk)
+# and Momentum, the two readers of the action-move stat.
+RHOA_SKILL = "Rhoa Mount"
+RHOA_PENALTY_STAT = "rhoa_movement_speed_penalty_+%_final_while_performing_action"
+
+
+def rhoa_mounted(types: set[str] | list[str]) -> bool:
+    """A skill a rider can use mounted (Bow, Mark, or a thrown Spear)."""
+    t = set(types)
+    return "Bow" in t or "Mark" in t or ("Spear" in t and "Projectile" in t)
+
+
+def rhoa_action_move(action_move: float, types: set[str] | list[str], penalty: float) -> tuple[float, dict | None]:
+    """(COV82, the note above) (the action-move % mounted, a note row or None). `penalty` the build's Rhoa Mount
+    rhoa_movement_speed_penalty_+%_final_while_performing_action (0: no Rhoa Mount)."""
+    if penalty >= 0 or action_move >= 0 or not rhoa_mounted(types):
+        return action_move, None
+    got = action_move * max(0.0, 1 + penalty / 100)
+    return got, {"label": "Rhoa Mount: movement penalty while using skills mounted*",
+                 "value": f"{action_move:+g}% -> {got:+g}% while performing the skill",
+                 "basis": (f"Rhoa Mount's {penalty:+g}% to the penalty (R104-26, HIGH); rows: mounted (the headline, the "
+                           f"build rides) {got:+g}%, unmounted {action_move:+g}% (PoB's reading); read by Volt and "
+                           f"Momentum"), "confidence": "MEDIUM", "play": "Ride the Rhoa while using the skill."}
+
+
+def rhoa_penalty(build) -> float:
+    """The build's Rhoa Mount penalty stat from PoB's levelStats (0 without the gem, or on any error)."""
+    try:
+        got = [x for x in build.call("activeSkills", levelStats=[RHOA_SKILL])["skills"] if x.get("name") == RHOA_SKILL]
+    except Exception:  # (a stand-in build in a unit test)
+        return 0.0
+    return min((number((x.get("levelStats") or {}).get(RHOA_PENALTY_STAT)) for x in got), default=0.0)
+
 
 def momentum_model(main: Skill | None, main_types: set[str], group_supports: list[str], stats: dict,
                    action_move: float, standing: bool = False,

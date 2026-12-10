@@ -3816,8 +3816,9 @@ def volt_walk(build: Build, found: list, main) -> tuple[bool, float, bool]:
         standing = bool(build.call("getConfig")["input"].get("conditionStationary"))
     except Exception:  # (a stand-in build in a unit test)
         return False, 0.0, False
-    return (models.pob_audit2.usable_while_moving(main.name, types) and "Channel" not in types,
-            number(level.get(models.MOMENTUM_MOVE_STAT)), standing)
+    move, _ = models.rhoa_action_move(number(level.get(models.MOMENTUM_MOVE_STAT)), types,  # (COV82: mounted)
+                                       models.rhoa_penalty(build))
+    return (models.pob_audit2.usable_while_moving(main.name, types) and "Channel" not in types, move, standing)
 
 
 def dodge_share() -> tuple[float, str]:
@@ -9820,13 +9821,15 @@ class Assumptions:
             mo_types = set(skill_types_of(build.ctx, name))  # (SEARCH40: skill_types; the manager, TRAIN 149: GEM40's read)
             mo_got = next((x.get("levelStats") or {} for x in build.call(
                 "activeSkills", levelStats=[main.name])["skills"] if x["name"] == main.name), {})  # (by skill name)
+            mo_move, mo_rhoa = models.rhoa_action_move(number(mo_got.get(models.MOMENTUM_MOVE_STAT)), mo_types,
+                                                       models.rhoa_penalty(build))  # (COV82: Rhoa Mount, mounted)
             mo_mods, mo_notes = models.momentum_model(
                 main, mo_types, supports.get(main.group, []),
                 {**stats, **build.call("stats", fields=["Speed", "MovementSpeedMod"])},
-                number(mo_got.get(models.MOMENTUM_MOVE_STAT)),
+                mo_move,
                 bool(build.call("getConfig")["input"].get("conditionStationary")), forbidden,
                 sum(number(mo_got.get(k)) for k in models.MOMENTUM_CHANNEL_STATS) / 1000)
-            hand_mods, hand_notes = hand_mods + mo_mods, hand_notes + mo_notes
+            hand_mods, hand_notes = hand_mods + mo_mods, hand_notes + mo_notes + ([mo_rhoa] if mo_rhoa else [])
         # (POBA2) PoB's "+N to Limit" as stored cooldown uses taken back off (pob_audit2.limit_not_cooldown_uses)
         lim_mods, lim_notes = models.pob_audit2.limit_not_cooldown_uses(
             [(s.name, set(skill_types_of(build.ctx, s.name)), supports.get(s.group, [])) for s in found

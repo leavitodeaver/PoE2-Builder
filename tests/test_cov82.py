@@ -107,3 +107,15 @@ def test_movement_speed_is_behaviour_not_flavour():
     assert coverage.mechanic("20% increased Rarity of Items found") == "flavour"
     assert coverage.stat_mechanic("rhoa_movement_speed_penalty_+%_final_while_performing_action") != "flavour"
     assert len(coverage.MOVEMENT_READERS) >= 10
+
+
+def test_rhoa_mount_cancels_the_action_move_penalty_for_mounted_skills():
+    """(COV82, R104-26) Rhoa Mount's -100 cancels a Bow / Mark / thrown-Spear skill's penalty; others keep PoB's."""
+    from builder.search import models
+
+    got, row = models.rhoa_action_move(-70.0, {"Attack", "Bow", "Projectile"}, -100.0)
+    assert got == 0.0 and row and "unmounted -70%" in row["basis"]
+    assert models.rhoa_action_move(-70.0, {"Spear", "Projectile"}, -100.0)[0] == 0.0
+    assert models.rhoa_action_move(-70.0, {"Spear", "Melee"}, -100.0) == (-70.0, None)  # (a melee Spear skill)
+    assert models.rhoa_action_move(-70.0, {"Bow"}, 0.0) == (-70.0, None)  # (no Rhoa Mount)
+    assert models.rhoa_penalty(object()) == 0.0  # (a stand-in build)

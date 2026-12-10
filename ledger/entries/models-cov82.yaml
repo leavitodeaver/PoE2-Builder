@@ -175,3 +175,20 @@
     grep twister_base_movement_speed, act_dex.lua TwisterPlayer).
   sources: ["builder/search/recovery.py (TWISTER_SPEED, COV82)", "scratch/manager/research/cov82-poba3c-questions-r104.md (R104-20)"]
   status: proposed
+
+- id: model-cov82-rhoa-mounted-action-move
+  title: "Rhoa Mount's 100% reduced movement penalty while using skills mounted scales Volt's and Momentum's action-move read (models.rhoa_action_move)"
+  kind: model
+  model: rhoa_mounted_action_move
+  stats: ["rhoa_movement_speed_penalty_+%_final_while_performing_action"]
+  skill: ["Rhoa Mount"]
+  confidence: MEDIUM
+  notes: >-
+    RESEARCH104 R104-26 (HIGH): RhoaMountPlayer's constant -100 = "100% reduced Movement Speed Penalty from using Skills
+    while mounted" (poe2db; patch 0.4.0 "previously 80%"). PoB has no mounted state and never reads it. Mounted, a Bow,
+    Mark or thrown-Spear main skill's movement_speed_+%_final_while_performing_action penalty is x(1 + stat/100), so 0;
+    Volt (assumptions.volt_walk) and Momentum (momentum_model) read the result. Headline mounted (the build pays 100
+    Spirit to ride); row unmounted (PoB). Carrier (checked: PoB Data/Skills grep "rhoa_movement_speed_penalty": act_dex.lua
+    RhoaMountPlayer only; the coverage audit's one source, Rhoa Mount (RhoaMountPlayer)).
+  sources: ["builder/search/models.py (rhoa_action_move, COV82)", "scratch/manager/research/cov82-poba3c-questions-r104.md (R104-26)"]
+  status: proposed
