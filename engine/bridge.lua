@@ -7380,6 +7380,22 @@ local function installGroupAssumptions()
 			cfg.skillCond["BridgeStatSet" .. holder.statSet.label] = true
 		end
 		calcs.bridgeGroupSkillData(activeSkill)
+		-- (COV82; a flavour close re-read by meaning, an UNDERCOUNT) base_skill_is_totemified is the game's own "this
+		-- skill is used by a totem" mark (the same flag Ballista's bolts, Shockwave Totem's slams and Siege Ballista's
+		-- Artillery carry, each of which PoB flags totem). PoB gives Tawhoa's Vengeance (TriggeredSplinterExplosion
+		-- HardyTotems, sup_str.lua) the stat but no totem flag, so "Totem" / "Skills used by Totems" damage lines skipped
+		-- it (checked: every carrier in both vendor PoB copies' Data/Skills: 9 of 10 have totem = true in baseFlags or
+		-- addFlags; poe2db Tawhoa's Tending shows "base skill is totemified [1]" on the skill, current). Only the Totem
+		-- keyword is added (the modifiers' match), not the totem flag's placement / count side effects
+		local statList = holder and holder.statSet and holder.statSet.stats
+		if cfg and statList and not (holder.skillFlags and holder.skillFlags.totem) then
+			for _, stat in ipairs(statList) do
+				if stat == "base_skill_is_totemified" then
+					cfg.keywordFlags = require("bit").bor(cfg.keywordFlags or 0, KeywordFlag.Totem)
+					break
+				end
+			end
+		end
 		-- (COV76, the manager 9 Dec 02:09; probe POE2T16208) PoB builds a skill's own damage-over-time cfg with no
 		-- skillCond (CalcOffence 6040-6048 dotCfg, 6080 the per-type one, 5969 decayCfg), so a line tagged with the
 		-- BridgeStatSet<label> / BridgeGroup<index> conditions never reached that DoT (Bitter Dead's Rune set kept its

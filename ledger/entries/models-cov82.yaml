@@ -1,0 +1,31 @@
+# COV82 (9 Dec 2026): flavour closes on main's coverage report (main172_report.json, status none / mechanic flavour)
+# re-read by meaning (CLAUDE.md); a wrong one reopened and modelled, a right one given its evidence.
+
+- id: model-cov82-totemified-skills
+  title: "base_skill_is_totemified: a skill used by a totem takes Totem-keyword modifiers (PoB flags 9 carriers totem; the bridge adds the Totem keyword to Tawhoa's Vengeance, the one it misses)"
+  kind: model
+  model: bridge_totemified
+  stats: ["base_skill_is_totemified"]
+  skill: ["Tawhoa's Vengeance", "Ballista Bolt", "Shockwave Slam", "Vile Effusion", "SupportAncestralWarriorTotemPlayer",
+          "SupportMetaTotemSpellTotemPlayer", "SupportMortarCannonPlayer"]
+  confidence: HIGH
+  notes: >-
+    Was closed as flavour by the stat-id regex (DISPLAY_STAT's "skill_is_"), not by its meaning. Meaning: the game's
+    own mark that a skill is used by a totem (KeywordPopups Totem: "Totems are allied constructs which use skills for
+    you ... their skills benefit from your stats"; "Remote Skills are Skills performed for you by a different entity,
+    such as a Totem"). Every carrier (checked: GrantedEffectStatSets 26650308 and both vendor PoB copies' Data/Skills:
+    Ballista Bolt, Siege Ballista's Artillery (gems-gem5's entry), Shockwave Totem's Slam and Jagged Ground Eruption,
+    Dark Effigy's Vile Effusion, the Ancestral Warrior Totem / Spell Totem supports, Mortar Cannon's support (addFlags),
+    Tawhoa's Vengeance) is PoB-flagged totem (baseFlags / addFlags totem = true: KeywordFlag.Totem, CalcActiveSkill
+    649-650) EXCEPT Tawhoa's Vengeance (TriggeredSplinterExplosionHardyTotems, sup_str.lua: baseFlags area only; game
+    ActiveSkills triggered_splinter_explosion's types carry no UsedByTotem either), so "Totems deal ..." / "Skills used
+    by Totems have ... Damage" (ModParser 1104-1107, 1281-1283) skipped its blasts: an UNDERCOUNT of MECHB40's model.
+    Second source: poe2db Tawhoa's Tending (current, no deprecation) lists "base skill is totemified [1]" on Tawhoa's
+    Vengeance. Fix (engine/bridge.lua, the buildActiveSkillModList wrapper): a skill whose stat set holds the stat and
+    whose flags lack totem gets KeywordFlag.Totem in its cfg (the modifiers' match only: not the totem flag's
+    placement time, totem count or buff rules, which PoB gives the summoning skill). Real PoB: tests/test_engine_cov82.py.
+    The same under the 0.5 and 1.0 rules (the stat and PoB's flags are the same in both vendor copies).
+  sources: ["engine/bridge.lua (calcs.buildActiveSkillModList wrapper, COV82)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/sup_str.lua (TriggeredSplinterExplosionHardyTotems)",
+            "https://poe2db.tw/us/Tawhoas_Tending"]
+  test_in_game: "Not needed (the game's own flag)."
+  status: proposed
