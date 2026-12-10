@@ -68,3 +68,23 @@ def test_reduced_weapon_requirements_go_as_pobs_weapon_multiplier(monkeypatch):
     assert req(model(monkeypatch, bare(manifold=True))[0]) == [-20.0]
     assert req(model(monkeypatch, bare(manifold=True, tradition="Vaal"))[0]) == [-30.0, -20.0]
     assert req(model(monkeypatch, bare())[0]) == []
+
+
+def test_the_weapon_set_points_go_to_pob_and_leave_the_main_set_as_it_is(monkeypatch):
+    """"6 Passive Skill Points become Weapon Set Skill Points": PoB parses it (POE2T15147: PassivePointsToWeaponSetPoints
+    BASE 6), so it goes as a line (each set's allowance, bridge.pointsOver); the main set's DPS row reads x1.000 with
+    both readings and the per-set gap named."""
+    mods, notes, _ = model(monkeypatch, bare(manifold=True))
+    assert any(m.get("line") == "6 Passive Skill Points become Weapon Set Skill Points" for m in mods)
+    row = next(n for n in notes if n["label"].startswith("Manifold Master: 6 Weapon Set Skill Points"))
+    assert row["value"] == "x1.000" and "UNVERIFIED" in row["basis"] and "UNDERCOUNT" in row["basis"]
+    assert ("Manifold Master", "6 Passive Skill Points become Weapon Set Skill Points", True) in maa.lines_of(bare(manifold=True))
+
+
+def test_the_third_weapon_set_is_a_named_gap_in_the_result_and_the_play_guide(monkeypatch):
+    _, notes, _ = model(monkeypatch, bare(manifold=True))
+    gap = next(n for n in notes if n["label"].startswith("Manifold Master: a third Weapon Set"))
+    assert gap["value"] == 0 and "PoB 0.5 holds two Weapon Sets" in gap["basis"] and "RE-CHECK" in gap["basis"]
+    assert "third Weapon Set" in gap["play"]
+    _, notes, _ = model(monkeypatch, bare())  # (not taken: no rows)
+    assert not any(n["label"].startswith("Manifold Master:") for n in notes)

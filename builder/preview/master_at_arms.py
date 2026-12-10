@@ -88,12 +88,13 @@ FAN_LINES = {
 }
 MANIFOLD_LINES = [("Gain an additional Weapon Set", False), ("Select 1 free Weapon Mastery for each Weapon Set", False),
                   ("Weapons have 20% reduced Attribute Requirements", False),
-                  ("6 Passive Skill Points become Weapon Set Skill Points", False)]
+                  ("6 Passive Skill Points become Weapon Set Skill Points", True)]  # (R10 NEWS3: POE2T15147 parses it)
 # (R10 NEWS3, the manager 10 Dec 14:27) "Weapons have N% reduced Attribute Requirements" (Manifold Master 20, Vaal
 # Artefacts 30): PoB 0.5 doesn't parse it (probe POE2T15147), so it goes as PoB's own weapon multiplier,
 # GlobalWeaponAttributeRequirements INC -N (CalcPerform 1816: weapons only; the probe: a Temple Maul's 52 Str -> 41 at
 # -20, the helmet's 19 unchanged). PoB's ReqStr / ReqDex / ReqInt then carry it into the search's requirement checks.
 WEAPON_REQUIREMENT = re.compile(r"^Weapons have (\d+(?:\.\d+)?)% reduced Attribute Requirements$")
+MANIFOLD_POINTS = 6  # (R10 NEWS3: "6 Passive Skill Points become Weapon Set Skill Points")
 
 MASTERY_LINES = {
     "Pinpoint": [("20% more Ignite duration", True), ("20% increased Cooldown Recovery Rate", True),
@@ -629,6 +630,8 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                       "basis": (f"{rate_how}; each hit {one:,.0f} ({one_how or 'none'}) at {THROWN_PCT:g}% Attack Damage, "
                                 f"BEST JUDGMENT (no source prints it: R104-1..3; RE-CHECK at 1.0), rows {rows}; its throw "
                                 f"every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
+    if alloc.get("manifold"):
+        notes += manifold_notes(main.name)
     if alloc.get("manifold") and alloc.get("mastery") == "Determination" and mastery_applies("Determination", held):
         boosted = min(1.0, 1 / (VAMPIRIC_EVERY * uses)) if "strike" in tags and uses > 0 else 0.0
         if boosted > 0:
@@ -661,7 +664,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                 f"{guess} mastery (R102-52's best reading: the icons aren't legible, LOW); this build "
                                 f"holds {', '.join(held) or 'no weapon'}: {'applied' if fits else 'NOT applied'}. Not "
                                 f"modelled: Splash, the repeat chance (UNDERCOUNTs "
-                                f"where they apply); the extra Weapon Set's 6 points: neutral for a one-set build"
+                                f"where they apply); the third Weapon Set and the 6 Weapon Set points: their own rows"
                                 f"{ASTERISK}")})
         notes.append({"label": f"Weapon Mastery, any weapon (other reading){ASTERISK}", "value": "row only",
                       "confidence": "LOW",
@@ -670,6 +673,33 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                 f"taken (A67-58: the lower reading until the 1.0 data names each mastery's weapon)"
                                 f"{ASTERISK}")})
     return mods, notes, added
+
+
+def manifold_notes(main: str) -> list[dict]:
+    """(R10 NEWS3, the manager 10 Dec 14:27, THE USER's find) Manifold Master's third Weapon Set and its 6 Weapon Set
+    points: what they do for the main skill, and the gap PoB 0.5's two sets leave."""
+    return [
+        {"label": f"Manifold Master: a third Weapon Set (NOT calculated){ASTERISK}", "value": 0, "confidence": "HIGH",
+         "basis": ("'Gain an additional Weapon Set': PoB 0.5 holds two Weapon Sets, so a third set's weapons, its "
+                   "skills and its own passives can't be calculated: nothing from it is counted (an UNDERCOUNT for a "
+                   f"build that would use one; {main} is scored on its own set). The third set's free Weapon Mastery is "
+                   f"the same: only the main set's mastery reaches {main}. RE-CHECK with 1.0's PoB{ASTERISK}"),
+         "play": ("Manifold Master gives you a third Weapon Set (and a free Weapon Mastery for it): the tool can't "
+                  "calculate one yet (PoB 0.5 has two sets), so this build leaves it empty; you can fill it in game, "
+                  f"e.g. a weapon for a utility skill, at no cost to {main}{ASTERISK}")},
+        {"label": f"Manifold Master: {MANIFOLD_POINTS} Weapon Set Skill Points{ASTERISK}", "value": "x1.000",
+         "confidence": "MEDIUM",
+         "basis": (f"'{MANIFOLD_POINTS} Passive Skill Points become Weapon Set Skill Points', sent to PoB as it parses "
+                   "it (PassivePointsToWeaponSetPoints: each set's allowance +6). A Weapon Set point is spent "
+                   "separately in each set (a node in set 1 and another in set 2 cost one point; PoB Build.lua 1005-1047, "
+                   "the same wording as the Witchhunter's 'Weapon Master'). So the points stay in the budget and 6 more "
+                   f"of them can differ between sets: {main}'s set gets no extra point: x1.000. Rows: a skill used from "
+                   "another set could take up to 6 more of that set's own nodes (not modelled: the search allocates no "
+                   "per-set node, an UNDERCOUNT there); if instead the 6 points leave the main budget (the other "
+                   "reading: poe2db's text doesn't say, UNVERIFIED), the main set still spends them as its own set-1 "
+                   "nodes, except on keystones and jewel sockets (PoB never makes those set nodes): x1.000 unless "
+                   f"the tree needs every point on those{ASTERISK}")},
+    ]
 
 
 # The choice round (Tree.ascendancy_round) ------------------------------------------------------------------------
