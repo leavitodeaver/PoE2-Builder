@@ -1,0 +1,18 @@
+# MECHD31 (9 Dec 2026): MECH-D lane models (written by TRAIN173 for AUDIT66 A66-104: COMMAND_TIME_ENTRY had no entry).
+
+- id: model-mechd31-command-time
+  title: "The extra Command presses (several minions of a kind pressed in turn, RESEARCH102 R102-8) are charged to the player's time, one shared budget across the Command readers (models.command_press_time / command_fit)"
+  kind: model
+  model: command_press_time
+  stats: []
+  confidence: MEDIUM
+  notes: >-
+    MECHD31 (AUDIT66 A66-92, an OVERCOUNT before: the presses above one a cooldown that MECHD28's command_rate reads
+    took player time no scored main skill was charged for). The extra presses' share of the player's time goes to the
+    player-time ledger: a player main skill gets a DPS MORE time line (as hollow_shell_time), a minion main a
+    deducted_time row (taken=False); command_fit holds the presses of command_uses' readers, Shattering Roar and Death
+    Storm to one budget of the player's time at 100%. The one-a-cooldown presses aren't charged (a GAP, said in the
+    row). Rows: POE2_COMMAND_SEVERAL=0 (one a cooldown) / POE2_COMMAND_TIME=0. Real PoB POE2T16871 / 16872. No stat
+    claimed (stats: []), so none doubled.
+  sources: ["builder/search/models.py (COMMAND_TIME_ENTRY, command_press_time, command_fit, command_rate)"]
+  status: proposed
