@@ -117,6 +117,7 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Rune of Acrobatics', 'weapon', ['Flasks gain 0.2 charges per Second', '+1 Charm Slot'], None),
     ("Saqawal's Rune of the Sky", 'staff', ['Gain 7% of Damage as Extra Damage of all Elements'], None),
     ("Saqawal's Rune of the Sky", 'wand', ['Gain 7% of Damage as Extra Damage of all Elements'], None),
     ('Lesser Stone Rune', 'armour', ['+50 to Stun and Ailment Threshold'], None),
