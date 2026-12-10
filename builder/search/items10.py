@@ -193,6 +193,8 @@ RADIUS_JEWEL_TAGS_10 = frozenset({"str_radius_jewel", "dex_radius_jewel", "int_r
 POOL_GROUPS_REMOVED_10 = {
     1527: (frozenset({"CriticalStrikeChance", "AttackCriticalStrikeChance", "SpellCriticalStrikeChance",
                       "CritChanceWithDaggerForJewel", "FlailCriticalChance"}), JEWEL_TAGS_10),
+    1526: (frozenset({"AxeAttackSpeedForJewel", "BowAttackSpeedForJewel", "CrossbowSpeed", "DaggerAttackSpeedForJewel",
+                      "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}), JEWEL_TAGS_10),
 }
 
 

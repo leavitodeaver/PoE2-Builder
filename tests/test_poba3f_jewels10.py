@@ -37,3 +37,20 @@ def test_crit_chance_off_jewels(pools, monkeypatch):
     # 0.5: as it is
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert gone <= _spawning(items10.mods_10(pools["Jewel"]), items10.JEWEL_TAGS_10)
+
+
+def test_weapon_type_attack_speed_off_jewels(pools, monkeypatch):
+    """1526: no weapon-type Attack Speed on Jewels; the generic increased Attack Speed stays."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    jewel = items10.mods_10(pools["Jewel"])
+    gone = {"JewelBowSpeed", "JewelCrossbowSpeed", "JewelQuarterstaffSpeed", "JewelSpearAttackSpeed"}
+    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
+    assert "JewelAttackSpeed" in _spawning(jewel, items10.JEWEL_TAGS_10)
+    # the Time-Lost weapon-type rows kept (UNVERIFIED: 1526 says "Jewels")
+    assert {"JewelRadiusBowSpeed", "JewelRadiusSpearAttackSpeed"} <= _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
+    # the item pool's weapon-type rows untouched
+    item = items10.mods_10(pools["Item"])
+    spears = {m["id"] for m in pools["Item"] if m.get("group") == "SpearAttackSpeed"}
+    weapon_tags = {k for m in pools["Item"] if m["id"] in spears for k in m.get("weightKey") or ()} - {"default"}
+    assert spears & _spawning(pools["Item"], weapon_tags) == spears & _spawning(item, weapon_tags)
