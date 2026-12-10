@@ -10723,6 +10723,9 @@ class Assumptions:
                 main, poba1_row.get("supportStats") or {},
                 build.call("stats", fields=["PoisonStackPotential", "PoisonStacksMax"]), forbidden)
             hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
+        if main is not None and group:  # (POBA1: attack speed scales an over-time cost, pobaudit1.attack_speed_cost_model)
+            poba1_mods, poba1_notes = pobaudit1.attack_speed_cost_model(main, build.call("poba1AttackSpeedMods"), forbidden)
+            hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
         if main is not None and group and main.name in models.WHIRL_SKILLS:  # (GEM12: Whirlwind stages, then collapse)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             whirl_mods, whirl_notes = models.whirlwind_stage_model(main, sets, forbidden, previous=self.mods)

@@ -57,3 +57,18 @@ def test_own_extra_charges_adds_the_skills_quality_chance_to_its_own_lines_only(
     capped = pobaudit1.own_extra_charges(rows, lines, {"grant you a Power Charge": (0.7, 0.0)})
     assert capped["grant you a Power Charge"] == (1.0, 0.0)
     assert pobaudit1.own_extra_charges([], lines, {}) == {}
+
+
+def test_attack_speed_cost_model_scales_the_main_skills_cost_by_its_attack_speed_modifiers():
+    main = _main()
+    mods, notes = pobaudit1.attack_speed_cost_model(
+        main, {"found": True, "scales": True, "inc": 30, "more": 1.1})
+    assert len(mods) == 1 and mods[0]["name"] == "Cost" and mods[0]["type"] == "MORE"
+    assert abs(mods[0]["value"] - 43.0) < 1e-6  # 1.3 x 1.1 = 1.43
+    assert notes[0]["value"] == "x1.430" and notes[0]["entry"] == pobaudit1.SPEED_COST_ENTRY
+    slow, _ = pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": True, "inc": -20, "more": 1})
+    assert abs(slow[0]["value"] + 20.0) < 1e-6  # less attack speed: a lower cost
+    assert pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": False, "inc": 30, "more": 1}) == ([], [])
+    assert pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": True, "inc": 0, "more": 1}) == ([], [])
+    assert pobaudit1.attack_speed_cost_model(main, {"found": True, "scales": True, "inc": 30, "more": 1},
+                                             {pobaudit1.SPEED_COST_ENTRY}) == ([], [])

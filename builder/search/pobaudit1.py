@@ -100,3 +100,39 @@ def own_extra_charges(rows: list[dict], lines: list[dict], profusion: dict) -> d
                 one, rand = out.get(line["text"], (0.0, 0.0))
                 out[line["text"]] = (min(1.0, one + chance), rand)
     return out
+
+
+# "Modifiers to Attack speed also affect this skill's cost" (attack_speed_modifiers_apply_to_over_time_cost,
+# skill_stat_descriptions 511; on the channelled attacks whose cost is per second (PoB's ManaPerMinute): Snipe, Detonating
+# Arrow (act_dex.lua 1222 / 1296, 7306-7464), Fury of the Mountain and Resonating Shield (act_str.lua 6590, 15914); checked:
+# grep of PoB's Data/Skills for the stat id; 4 skills, 7 stat sets). PoB maps it to the flag AttackSpeedScalesCost
+# (SkillStatMap 438), which no PoB calculation reads (checked: grep of PoB's Modules / Classes for the name: only the map),
+# so its ManaPerSecondCost stays the gem's per-minute cost / 60 whatever the attack speed: an UNDERCOUNT of the Mana these
+# skills spend for any build with more attack speed (an OVERCOUNT for one with less), which every Mana-sustain reader of
+# ManaPerSecondCost (the Mana cap, Rite of Restoration, Sigil's side spend) inherits. Modelled as a Cost MORE on the main
+# skill equal to its attack-speed modifiers (INC sum and MORE product of PoB's "Speed" on its skillModList, bridge
+# poba1AttackSpeedMods, our own hand mods' Speed left out: time lost walking or stunned is no attack-speed modifier); the
+# gem's own attack-speed multiplier (its level data's -55% / -30%) is applied by PoB to the
+# attack rate apart from those modifiers (CalcOffence 2874) and is taken as already inside the gem's listed cost
+# (UNVERIFIED: no second source states which multipliers count; a labelled assumption). Read a round behind for speed
+# from our own hand mods. Only the main skill is read (a side skill with the stat is not).
+SPEED_COST_ENTRY = "model-poba1-attack-speed-scales-cost"
+
+
+def attack_speed_cost_model(main, mods: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a main skill whose over-time cost scales with attack speed; `mods` = bridge poba1AttackSpeedMods."""
+    from builder.search import models  # (late: models imports much of the search)
+    if main is None or not mods.get("found") or not mods.get("scales") or SPEED_COST_ENTRY in forbidden:
+        return [], []
+    factor = max(0.0, 1 + number(mods.get("inc")) / 100) * max(0.0, number(mods.get("more")) or 1.0)
+    if factor <= 0 or abs(factor - 1) < 1e-6:
+        return [], []
+    note = {"label": f"{main.name}: attack speed scales its cost per second*", "value": f"x{factor:.3f}",
+            "confidence": "MEDIUM", "entry": SPEED_COST_ENTRY,
+            "basis": (f"'Modifiers to Attack speed also affect this skill's cost': your attack-speed modifiers "
+                      f"{number(mods.get('inc')):+g}% increased x{number(mods.get('more')) or 1.0:.3f} more = x{factor:.3f} on "
+                      "its Mana per second; the gem's own attack-speed multiplier taken as inside its listed cost "
+                      "(UNVERIFIED). PoB leaves the cost unscaled (its flag AttackSpeedScalesCost is read by nothing)"),
+            "play": (f"{main.name} spends x{factor:.2f} its listed Mana per second at your attack speed "
+                     "(without attack-speed modifiers: the listed cost).")}
+    return models.main_group_only([models.raw_mod("Cost", "MORE", (factor - 1) * 100, main.name)], main), [note]

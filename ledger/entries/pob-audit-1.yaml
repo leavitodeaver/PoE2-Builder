@@ -23,3 +23,23 @@
             "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_arakaali.py (POE2T18000)"]
   test_in_game: "Arakaali's Lust on a Poison skill: does the hit damage rise 8% per Poison on the boss, and do Poisons past your Poison limit count?"
   status: proposed
+
+- id: model-poba1-attack-speed-scales-cost
+  title: "Modifiers to Attack speed also affect this skill's cost: the channelled attacks' Mana per second scales with attack speed (PoB leaves it unscaled)"
+  kind: model
+  model: attack_speed_cost_model
+  stats: ["attack_speed_modifiers_apply_to_over_time_cost"]
+  skill: ["Snipe", "Detonating Arrow", "Fury of the Mountain", "Resonating Shield"]
+  confidence: MEDIUM
+  notes: >-
+    PoB maps the stat to the flag AttackSpeedScalesCost (SkillStatMap 438), which no PoB calculation reads (checked: grep
+    of PoB's Modules / Classes for the name: only the map), so ManaPerSecondCost stays the gem's per-minute cost / 60 at
+    any attack speed (CalcOffence 2302: the per-minute costs only get the cost modifiers). The stat sits on 4 skills (checked:
+    grep of PoB's Data/Skills for the id: act_dex 1222 / 1296 / 7306 / 7380 / 7464, act_str 6590 / 15914). Our model
+    adds a Cost MORE on the main skill equal to its attack-speed modifiers ("Speed" INC and MORE on its skillModList,
+    bridge poba1AttackSpeedMods); the gem's own attack-speed multiplier is taken as inside its listed cost (UNVERIFIED).
+    Every Mana-sustain reader of ManaPerSecondCost then sees it. Only the main skill is read.
+  sources: ["builder/search/pobaudit1.py (attack_speed_cost_model)", "engine/bridge.lua (poba1AttackSpeedMods)",
+            "builder/search/assumptions.py (after the Arakaali's Lust block)"]
+  test_in_game: "Snipe with and without an attack-speed modifier: does its Mana per second rise by the same factor, and does the gem's own -55% attack speed count?"
+  status: proposed

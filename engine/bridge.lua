@@ -4963,6 +4963,36 @@ function bridge.mainDamageInc()
 		lightning = jsonNumber(list:Sum("INC", cfg, "Damage", "LightningDamage", "ElementalDamage")) }
 end
 
+-- (POBA1, pobaudit1.attack_speed_cost_model) The main skill's modifiers to attack speed (its skillModList's "Speed" INC
+-- sum and MORE product; the gem's own attackSpeedMultiplier is applied apart, to AttackRate, CalcOffence 2874) and
+-- whether it carries attack_speed_modifiers_apply_to_over_time_cost (SkillStatMap 438: flag AttackSpeedScalesCost,
+-- which no PoB calculation reads). Sources starting "Assumption" (our hand mods: time lost walking, stunned and so on,
+-- carried as Speed MORE) are left out: they are not modifiers to attack speed (probe POE2T18006: bare Snipe read x0.72
+-- from them).
+function bridge.poba1AttackSpeedMods()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local skill = env and env.player and env.player.mainSkill
+	if not (skill and skill.skillModList) then
+		return { found = false }
+	end
+	local list, cfg = skill.skillModList, skill.skillCfg
+	local inc, more = 0, 1
+	for _, kind in ipairs({ "INC", "MORE" }) do
+		for _, row in ipairs(list:Tabulate(kind, cfg, "Speed")) do
+			local source = row.mod and row.mod.source
+			if type(row.value) == "number" and not (type(source) == "string" and source:sub(1, 10) == "Assumption") then
+				if kind == "INC" then
+					inc = inc + row.value
+				else
+					more = more * (1 + row.value / 100)
+				end
+			end
+		end
+	end
+	return { found = true, scales = list:Flag(cfg, "AttackSpeedScalesCost") and true or false,
+		inc = jsonNumber(inc), more = jsonNumber(more) }
+end
+
 -- (MECH116, POBR1) The boss's Fire / Cold / Lightning resistances as PoB's calcResistForType reads them for a damage over
 -- time (CalcOffence 686-699: enemyDB's sums, the curses' and exposures' changes in, the config's max; no penetration),
 -- for models.presence_lowest_ignite: "Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance",
