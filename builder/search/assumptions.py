@@ -7580,6 +7580,10 @@ class Assumptions:
         build.main_hit_cut = None  # (MECHB52: set below by a model that cuts the main skill's hits; Conditions reads it)
         build.conduit_side = {}  # (MECHC85: a side Lightning Conduit's hits a use, side_lightning_conduit below)
         build.main_hits_per_use = None  # (MECH99: its hits a use, models.HIT_CUT_PER_USE; set by hit_cut below)
+        # (MECHBB6, AUDIT65 A65-236: the Forge Hammer blocks' {group: (hammers shattered a second, how)} for
+        # molten_aftershock, set again each pass: merged across passes it kept a past candidate's rate for a group no
+        # block wrote this pass)
+        build.forge_shatters = {}
         build.main_uses_raise = None  # (MECH100: more uses a second, models.USES_RAISE; set by hit_cut below)
         build.recent_fight_moved = False  # (RAMP5: set by a 'used Recently' reader whose real-fight reading moved)
         group = build.main_group()

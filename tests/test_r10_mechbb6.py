@@ -174,3 +174,25 @@ def test_minion_pact_no_minion_cut_reaches_only_the_main_groups_copy():
     mods, notes = models.minion_pact_model([main, other], main, {"Speed": 2.0, "Life": 2000}, temporary=0.0)
     assert "no minion to drain" in notes[0]["label"]
     assert len(mods) == 1 and mods[0]["group"] == 3
+
+
+class _ShatterBuild:
+    """A fake build that stops Assumptions.models right after its per-pass resets (main_group raises)."""
+    stats = {}
+
+    def main_group(self):
+        raise RuntimeError("stop after the resets")
+
+
+def test_forge_shatters_is_reset_for_each_candidate():
+    build = _ShatterBuild()
+    a = assumptions.Assumptions.__new__(assumptions.Assumptions)
+    a.build = build
+    # candidate 1: a main Forge Hammer in group 1 shattered 0.111 times a second
+    build.forge_shatters = {1: (0.111, "its hammers shattered by your Warcries")}
+    with pytest.raises(RuntimeError):
+        a.models([])
+    assert build.forge_shatters == {}  # (candidate 2, no Forge Hammer block writing: no rate left from candidate 1)
+    # a block that writes this pass merges into the fresh dict as before
+    build.forge_shatters = {**(build.forge_shatters or {}), 2: (0.05, "x")}
+    assert build.forge_shatters == {2: (0.05, "x")}
