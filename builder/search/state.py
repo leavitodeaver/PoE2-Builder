@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from builder import clock
+from builder.pob.engine import PobError
 from builder.search.alloys import ALLOY_FIELD, alloy_key
 from builder.search.context import Context, ItemOption
 from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS, EHP_FIELDS_PREFIXES, MAIN_COST_SHARE, POINTS_OVER,
@@ -20,6 +21,7 @@ from builder.search.objective import (CLEAR_FIELDS, COST_REPLACED, COST_WARNINGS
                                       Objective)
 
 EPSILON = 1e-6  # smallest score gain worth committing
+UNKNOWN_GEM = re.compile(r"unknown gem (.+)$", re.M)  # (SEARCH72: the bridge's gemByName error, _preview_reinstall)
 # (SEARCH57; GEM61's ask via the manager 3 Dec) The settle's own noise in score units: Search.settle calls a build at rest
 # once its DPS moves under inner.UPKEEP_REST (0.1%), so two settles of one build can differ by up to that; the score is
 # log1p(DPS) - penalty, so 0.1% of DPS is log1p(0.001) here. A keep-if-no-worse check finer than that decides on the
@@ -483,20 +485,48 @@ class Build:
             from builder.search import stonefist
 
             kwargs = stonefist.item_kwargs(method, kwargs, self.ctx.data.mods)
+        try:
+            result = self._dispatch(method, kwargs)
+        except PobError as error:
+            if not self._preview_reinstall(error):
+                raise
+            result = self._dispatch(method, kwargs)
+        if method == "allocate" and self._stonefist_toggled(kwargs):
+            gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
+            if gloves is not None and gloves.raw:
+                result = self.call("equip", slot="Gloves", raw=gloves.raw, fields=kwargs.get("fields") or [])
+        return result
+
+    def _dispatch(self, method: str, kwargs: dict) -> Any:
+        """The engine call itself (R10 NEWD1's 1.0 Duelist / Master at Arms detour when it applies)."""
         if method in ("setClass", "newBuild", "loadXml") or getattr(self, "virtual_ascendancy", None) is not None:
             # (R10 NEWD1) the 1.0 Duelist / Master at Arms: PoB 0.5 has neither; builder/preview/master_at_arms.py
             # sends a Mercenary (the same start) and reads the Duelist back, its nodes applied by the tool
             from builder.preview import master_at_arms
 
             kwargs = master_at_arms.before_call(self, method, kwargs)
-            result = master_at_arms.after_call(self, method, self.engine.call(method, **kwargs))
-        else:
-            result = self.engine.call(method, **kwargs)
-        if method == "allocate" and self._stonefist_toggled(kwargs):
-            gloves = self.equipped.get("Gloves") if hasattr(self, "equipped") else None
-            if gloves is not None and gloves.raw:
-                result = self.call("equip", slot="Gloves", raw=gloves.raw, fields=kwargs.get("fields") or [])
-        return result
+            return master_at_arms.after_call(self, method, self.engine.call(method, **kwargs))
+        return self.engine.call(method, **kwargs)
+
+    def _preview_reinstall(self, error: BaseException) -> bool:
+        """(SEARCH72; FASTA2's POE2T17783 / 17784 via the manager 10 Dec 07:33: finalize's "gemDeltas: unknown gem Abundant
+        Remnants I", a 1.0 preview support the context offers but this engine's PoB didn't have: why the install hadn't
+        run there is UNVERIFIED) When a call fails on "unknown gem <name>" for a preview gem (preview.names()), the
+        preview content is installed into this engine again (preview.install; its Lua guard is per engine) and the call
+        retried once. Any other error, a gem that isn't a preview one, or a second failure: raised as before."""
+        from builder import preview
+
+        match = UNKNOWN_GEM.search(str(error))
+        if not match or getattr(self, "_preview_retried", False) or match.group(1).strip() not in preview.names():
+            return False
+        self._preview_retried = True
+        request = getattr(getattr(self, "ctx", None), "request", None)
+        if not preview.on(request):
+            return False
+        self.engine.lua.run("PREVIEW_1_0_INSTALLED = nil", "preview_1_0_reset")
+        preview.install(self.engine, request)
+        self.preview_reinstalls = getattr(self, "preview_reinstalls", 0) + 1
+        return True
 
     def _has_stonefist(self) -> bool:
         """Whether the tree has Way of the Stonefist allocated (read from PoB once per tree change)."""
@@ -1121,7 +1151,7 @@ class Build:
     OWN_FIELDS = frozenset({
         "engine", "ctx", "objective", "report", "label", "stats", "score", "evals", "_stonefist", "commits", "started",
         "phase", "_last_report", "equipped", "alloy_raws", "locked_slots", "reverts", "after_load", "snapshot_state",
-        "restores", "drifts", "over_budget", "extra_stats", "character_runes", "boss_stats", "recovery_sources",
+        "restores", "item_rescore_restores", "drifts", "over_budget", "extra_stats", "character_runes", "boss_stats", "recovery_sources",
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
