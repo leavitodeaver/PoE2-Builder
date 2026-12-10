@@ -100,3 +100,9 @@ def test_guide_trials_only_for_own_readers():
     assert play_guide._own_low_readers(Build(PAYOFF)) == {"conditionLowLife"}
     assert play_guide._own_low_readers(Build(MANA_PAYOFF, COWARD_10)) == {"conditionLowMana"}
     assert play_guide._own_low_readers(Build("30% increased Damage with Hits against Enemies that are on Low Life")) == set()
+
+
+def test_reads_yours_whatever_the_subject():  # (AUDIT69 A67-69)
+    assert lowlife.reads(["Minions deal 30% increased Damage while you are on Low Life"], lowlife.OWN_LOW_LIFE)
+    assert not lowlife.reads(["Totems Explode for 10% of their Life as Fire Damage when on Low Life"], lowlife.OWN_LOW_LIFE)
+    assert not lowlife.reads(["Enemies on Low Life take 5% increased Damage per Frenzy Charge"], lowlife.OWN_LOW_LIFE)

@@ -81,6 +81,9 @@ RESERVES_LIFE = re.compile(r"^Reserves (\d+(?:\.\d+)?)% of Life$", re.I)
 OWN_LOW_LIFE = re.compile(r"\b(?:on|reaching) low life\b", re.I)
 OWN_LOW_MANA = re.compile(r"\b(?:on|reaching) low mana\b", re.I)
 ENEMY_SIDE = re.compile(r"\b(?:enemies|enemy|targets?|monsters?|minions?|totems?)\b[^.;]*\blow (?:life|mana)\b", re.I)
+# (AUDIT69 A67-69) "... while YOU are on Low Life" is yours whatever the line's subject ("Minions deal N% increased
+# Damage while you are on Low Life"); a minion's / totem's / enemy's own Low Life is not.
+YOURS = re.compile(r"\byou(?:'re| are)? (?:on|reach(?:ing)?) low (?:life|mana)\b", re.I)
 SOURCE_LINES = (LIFE_AT, MANA_AT, LIFE_FROM_MANA, MANA_FROM_LIFE, COUNT_LOW_LIFE, COUNT_LOW_MANA)
 
 
@@ -199,7 +202,8 @@ def all_fight(lines, stats: dict, pending_pct: float = 0.0) -> dict:
 
 def reads(lines, use: re.Pattern) -> bool:
     """A line of the build's own that reads its Low Life (Low Mana) state, not the enemy's."""
-    return any(use.search(t) and not ENEMY_SIDE.search(t) and not any(p.match(t) for p in SOURCE_LINES)
+    return any(use.search(t) and (YOURS.search(t) or not ENEMY_SIDE.search(t))
+               and not any(p.match(t) for p in SOURCE_LINES)
                for t in _strip(lines))
 
 
