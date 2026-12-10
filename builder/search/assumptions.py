@@ -2025,6 +2025,13 @@ SOUL_MAX_PLUS = re.compile(r"^([+-]\d+) to maximum number of eaten souls$", re.I
 SOUL_MAX_SET = re.compile(r"^maximum (\d+) eaten souls$", re.I)
 SOUL_REVEAL = re.compile(r"^Reveal Weaknesses against Rare and Unique (?:enemies|targets)$", re.I)
 SOUL_LINE = "1% increased Skill Speed"
+# (POBAFIX3; POBA4C rank 930, an UNDERCOUNT: Zerphi's Serape) the plain "Soul Eater" line: KeywordPopups SoulEater "Eat the
+# Souls of enemies that die in your Presence". Before, it ate nothing (only the two "Eat a Soul when you Hit ..." lines
+# were read), so even the souls carried in from the map counted 0. Now: the build's add kills a second (build.kills, the
+# boss preset's adds) x the share of the preset's add deaths within your Presence radius less your distance to the boss of
+# its centre (bosses.adds_near: the lower reading, an add that close to the boss is surely in your Presence; a preset
+# with no placement data: 0, said), plus the carried-in souls (bank.fight_start, as the other lines).
+SOUL_PLAIN = re.compile(r"^Soul Eater$", re.I)
 
 
 BLOCK_CAP = 90.0  # PoB's data.misc.BlockChanceCap (MECHC30: heavy_stunned_self's raised-shield Block)
@@ -16588,7 +16595,8 @@ class Assumptions:
         texts = [line["text"].strip() for line in build.call("sourceLines")["lines"]]
         weak = any(SOUL_OPEN_WEAKNESS.match(t) for t in texts)
         unique = [float(m.group(1)) for t in texts if (m := SOUL_UNIQUE.match(t))]
-        if not weak and not unique:
+        plain = any(SOUL_PLAIN.match(t) for t in texts)  # (POBAFIX3, rank 930: SOUL_PLAIN's note)
+        if not weak and not unique and not plain:
             return [], []
         from builder.search import bosses, conditions as conditions_mod
 
@@ -16610,6 +16618,18 @@ class Assumptions:
         parts = []
         if unique:
             parts.append(f"a Unique hit eats one at most every {every:g} s: {always:.2f}/s all fight")
+        if plain:  # (POBAFIX3, rank 930) deaths in your Presence: the build's add kills near the boss
+            seen = build.call("stats", fields=["PresenceRadius"])
+            presence = number(seen.get("PresenceRadius")) / 10
+            metres = number(build.call("getConfig")["input"].get("enemyDistance")) / 10
+            reach = max(presence - metres, 0.0)
+            _, near, near_how = bosses.adds_near(boss, reach) if reach > 0 else (0.0, 0.0, "the boss stands at your "
+                                                                                      "Presence's edge: 0")
+            deaths = number((getattr(build, "kills", None) or (0.0,))[0]) * near
+            always += deaths
+            parts.append(f"Soul Eater eats the souls of enemies dying in your Presence: your {number((getattr(build, 'kills', None) or (0.0,))[0]):.3f} "
+                         f"add kills/s x {near:.0%} of them within {reach:.1f} m of the boss (your {presence:.1f} m "
+                         f"Presence less your {metres:.1f} m to it; {near_how}) = {deaths:.3f}/s")
         share, how = 0.0, ""
         if weak:
             reader = getattr(conditions_mod, "open_weakness_up", None)

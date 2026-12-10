@@ -133,6 +133,24 @@ def _hit_recently(stats: dict) -> bool:
     return boss_hits.gain_hit_recently(stats, RECENTLY, UPTIME)
 
 
+# (POBAFIX3; POBA4C ranks 811 / 916, the manager's 05:05 note) "Been Hit Recently" / "Blocked Recently" were all or
+# nothing at UPTIME (90%): above it the "while Hit Recently" lines counted all fight, below it NONE, and PoB's negated
+# lines ("Evasion Rating is doubled if you haven't been Hit Recently", ModCache 7401; Heart Tissue's / Cat O' Nine Tails'
+# Life Regeneration "if you have been Hit Recently", ModParser 1973) the other way round, all fight. Now each box is on at
+# its share of the fight (the boxes' own reading, 1 - (1 - p)^(4 s / the boss's cadence), p a landed / Blocked hit) and
+# weigh_uptimes counts the headline at that share; the floors read either direction's benefit off (objective.
+# NEGATED_BOX_LINES' note). The share takes landed hits as independent in time (MEDIUM).
+def hit_recently_share(stats: dict) -> float:
+    """The share of the fight you've been Hit Recently (boss_hits.hit_recently_share: a gain's lowest real preset)."""
+    return boss_hits.hit_recently_share(stats, RECENTLY)
+
+
+def blocked_recently_share(stats: dict) -> float:
+    """The share of the fight you've Blocked Recently (_blocked_recently's reading, as a share)."""
+    every = bosses.benefit_skill_time(stats)
+    return 1 - (1 - boss_hits.block_share(stats)) ** (RECENTLY / every) if every > 0 else 0.0
+
+
 WITHERED_MAX = 10  # "Withered applies 5% increased Chaos damage Taken, and can be inflicted up to 10 times" (poe2db)
 WITHER_CHANCE = re.compile(r"(\d+)% chance to inflict Withered for (\d+(?:\.\d+)?) seconds on Hit", re.I)
 WITHER_SPELLS = re.compile(r"^Spells have\b", re.I)  # (the unique's "Spells have a 25% chance ...": not for an Attack)
@@ -5570,6 +5588,19 @@ FULL_LIFE_LINE = re.compile(r"\b(?:while|when) (?:you are )?(?:not )?on full lif
 # (MC-5) the same for Full Energy Shield: "while / when (not) on Full Energy Shield" lines and the Mysticism supports
 # (whose stat PoB gates on it: sup_int.lua 7166-7208); Conditions.evidence puts recovery.full_es_share in stats["_full_es"]
 FULL_ES_LINE = re.compile(r"\b(?:while|when) (?:you are )?(?:not )?on full energy shield\b", re.I)
+# (POBAFIX3; POBA4C rank 791) PoB's "Have Energy Shield" box's lines ("while you have no Energy Shield", "if you have no
+# Energy Shield", ModParser 1810 / 1812 / 5129; the box's positive side): the share from the build's flows
+# (recovery.have_es_share, in stats["_have_es"]); before, on all fight whenever maximum Energy Shield was above 0
+HAVE_ES_LINE = re.compile(r"\b(?:while|if) you have (?:no )?energy shield\b", re.I)
+
+
+def have_es_box_share(stats: dict) -> float:
+    """The "Have Energy Shield" box's share: Conditions.evidence's flows reading where the build has a line for it, else
+    on whenever maximum Energy Shield is above 0 (nothing reads it then)."""
+    got = stats.get("_have_es")
+    if got:
+        return float(got[0])
+    return 1.0 if number(stats.get("EnergyShield")) > 0 else 0.0
 MYSTICISM = ("Mysticism I", "Mysticism II")
 # (MECHC82) The player's Full Life readers' fields. Named apart from MECH97's enemy FULL_LIFE_FIELDS (below, 8978), which
 # replaced this list at import from d36845cd on: the player readers that unite it with objective.RECOVERY_INPUTS lost
@@ -15053,17 +15084,19 @@ CONDITIONS: list[Condition] = [
     # Sustained in any boss fight by the build's own numbers or skills (coverage audit item f, 6 Nov 2026: lines needing these
     # counted 0 in every build because only a Configuration option sets them). Boss hit rate: PoB's boss config.
     Condition("conditionUsedSkillRecently", "Used a skill recently", stat=lambda s: True, fields=()),
-    Condition("conditionBeenHitRecently", "Been hit recently (the boss's hits that land, in any 4 s)", stat=_hit_recently,
+    Condition("conditionBeenHitRecently", "Been hit recently (the boss's hits that land, in any 4 s)",
+              stat=lambda s: hit_recently_share(s) >= MIN_UPTIME, uptime_fn=hit_recently_share,  # (POBAFIX3: 811 / 916)
               fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
-    Condition("conditionBlockedRecently", "Blocked recently (a block in any 4 s of the boss's hits)", stat=_blocked_recently,
+    Condition("conditionBlockedRecently", "Blocked recently (a block in any 4 s of the boss's hits)",
+              stat=lambda s: blocked_recently_share(s) >= MIN_UPTIME, uptime_fn=blocked_recently_share,  # (POBAFIX3)
               fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
     # (COV82) "for each time you've Blocked in the past 10 seconds": the same hits x block share, counted over 10 s
     Condition("multiplierBlockedPast10Sec", "Times you've Blocked in the past 10 s (COV82)", value_fn=_blocked_past_10s,
               fields=("EvadeChance", "EffectiveBlockChance", "enemySkillTime")),
     Condition("conditionCastMarkRecently", "Used a Mark recently (COV82: the build's own Mark uses, one in any 4 s)",
               stat=_marked_recently),
-    Condition("conditionHaveEnergyShield", "Have Energy Shield", stat=lambda s: number(s.get("EnergyShield")) > 0,
-              fields=("EnergyShield",)),
+    Condition("conditionHaveEnergyShield", "Have Energy Shield",  # (POBAFIX3, rank 791: have_es_box_share)
+              stat=lambda s: have_es_box_share(s) >= MIN_UPTIME, uptime_fn=have_es_box_share, fields=("EnergyShield",)),
     # Grinning Immolation (Infernalist): "Become Ignited when you deal a Critical Hit": with crits landing you stay Ignited,
     # so every "while Ignited" line of the build counts (its self-damage is a drain outside the checked defences)
     Condition("conditionGainedPowerChargeRecently", "Gained a Power Charge recently (MECH86: the build's gains)",
@@ -17544,14 +17577,15 @@ class Conditions:
         return sum(rates.values()), ", ".join(f"{n} Commanded {r:.3f}/s" for n, r in rates.items())
 
     def _full_life(self, es: bool = False, texts: list[str] | None = None,
-                   mysticism: bool = False) -> tuple[float, str]:
+                   mysticism: bool = False, have: bool = False) -> tuple[float, str]:
         """(MECHC27) recovery.full_life_share (full_es_share with `es`) on PoB's recovery outputs and the search's added
-        recovery stats; with `es` and Meditate among `texts`, its pre-fight Overflow (recovery.meditate_full_es, MECHC96)."""
+        recovery stats; with `es` and Meditate among `texts`, its pre-fight Overflow (recovery.meditate_full_es, MECHC96).
+        (POBAFIX3) `have`: recovery.have_es_share on the same reads."""
         from builder.search import objective, recovery
 
         fields = sorted(set(objective.RECOVERY_INPUTS) | set(PLAYER_FULL_LIFE_FIELDS))
         added = getattr(self.build, "added_stats", None)
-        share = recovery.full_es_share if es else recovery.full_life_share
+        share = recovery.have_es_share if have else recovery.full_es_share if es else recovery.full_life_share
         from builder import rules10
 
         mysticism = es and mysticism and rules10.on()  # (MECHC103, R10: Mysticism 1.0's converted costs)
@@ -17919,6 +17953,8 @@ class Conditions:
                 or any(m in gem_types for m in MYSTICISM)):  # (MECHC27, MC-5)
             stats["_full_es"] = self._full_life(es=True, texts=texts,
                                                 mysticism=any(m in gem_types for m in MYSTICISM))
+        if any(HAVE_ES_LINE.search(t) for t in texts):  # (POBAFIX3, rank 791: recovery.have_es_share)
+            stats["_have_es"] = self._full_life(es=True, have=True)
         if any(KILL_LINE.search(t) for t in texts):  # (MECHC9, A23-4: on-kill lines at the build's kills)
             stats["_kills"] = self._kills()
             stats[KILL_TWICE_KEY] = self._kill_twice(texts)  # (MECHC97: Tear / Killjoy, KILL_TWICE_KEY's note)

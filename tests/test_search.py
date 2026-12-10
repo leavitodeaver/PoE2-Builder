@@ -840,17 +840,20 @@ def test_boss_fight_conditions_from_the_builds_own_numbers():
     from builder.search import conditions as c
 
     by_var = {x.var: x for x in c.CONDITIONS}
-    hit, block = by_var["conditionBeenHitRecently"].stat, by_var["conditionBlockedRecently"].stat
+    # (POBAFIX3, ranks 811 / 916: each box at its share of the fight, no longer all or nothing at 90%)
+    hit, block = by_var["conditionBeenHitRecently"].uptime_fn, by_var["conditionBlockedRecently"].uptime_fn
     base = {"enemySkillTime": 0.7, "EvadeChance": 0, "EffectiveBlockChance": 0}
-    assert hit(base) and not block(base)  # the boss's hits land: hit recently; no block
-    # almost every hit avoided (a boss with no red-flash skills: Atziri's phase 1, MECHC5)
-    assert not hit({**base, "EvadeChance": 95, "EffectiveBlockChance": 50, "_boss": "Atziri, the Red Queen"})
-    assert hit({**base, "EvadeChance": 95, "EffectiveBlockChance": 50})  # the Arbiter's red-flash hits land anyway
-    # (MECHC5: only the Arbiter's 13 of 20 blockable skills can be Blocked: 40% blocks 26% of its hits, too few)
-    assert block({**base, "EffectiveBlockChance": 60}) and not block({**base, "EffectiveBlockChance": 40})
-    assert block({**base, "EffectiveBlockChance": 40, "_boss": "Atziri, the Red Queen"})
+    assert hit(base) > 0.995 and block(base) == 0  # the boss's hits land: hit recently; no block
+    # almost every hit avoided (a boss with no red-flash skills: Atziri's phase 1, MECHC5): hit recently part of the fight
+    atziri = hit({**base, "EvadeChance": 95, "EffectiveBlockChance": 50, "_boss": "Atziri, the Red Queen"})
+    assert 0 < atziri < 0.9
+    assert hit({**base, "EvadeChance": 95, "EffectiveBlockChance": 50}) > atziri  # the Arbiter's red-flash hits land anyway
+    # (MECHC5: only the Arbiter's 13 of 20 blockable skills can be Blocked: 40% blocks 26% of its hits, a smaller share)
+    assert 0 < block({**base, "EffectiveBlockChance": 40}) < block({**base, "EffectiveBlockChance": 60})
+    assert block({**base, "EffectiveBlockChance": 40, "_boss": "Atziri, the Red Queen"}) > block(
+        {**base, "EffectiveBlockChance": 40})
     # an Evaded hit doesn't hit you, so it can't be Blocked (KeywordPopups "Evasion"; MECH51): 60% Block behind 50% Evade
-    assert not block({**base, "EvadeChance": 50, "EffectiveBlockChance": 60})
+    assert block({**base, "EvadeChance": 50, "EffectiveBlockChance": 60}) < block({**base, "EffectiveBlockChance": 60})
     assert by_var["conditionHaveEnergyShield"].stat({"EnergyShield": 1}) and not by_var["conditionHaveEnergyShield"].stat({})
     assert by_var["conditionAtCloseRange"].main_types == ("Melee",)
 

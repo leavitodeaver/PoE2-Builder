@@ -1761,6 +1761,24 @@ def full_es_share(stats: dict) -> tuple[float, str]:
                        f"of the fight, so on Full Energy Shield {1 - below:.0%} (MEDIUM)")
 
 
+def have_es_share(stats: dict) -> tuple[float, str]:
+    """(POBAFIX3; POBA4C rank 791) (the share of the fight you have Energy Shield, how) for PoB's "Have Energy Shield"
+    box, from full_es_share's flows: refilled faster than the boss's landed hits and your own losses take it, it never
+    runs dry (the flows' reading: a single hit larger than the Energy Shield left isn't modelled, MEDIUM-LOW); outpaced,
+    it is empty after the opening (the opening's seconds not counted: the lower reading). Before, on all fight whenever
+    maximum Energy Shield was above 0 (an upper reading)."""
+    if _num(stats.get("EnergyShield")) <= 0:
+        return 0.0, "no Energy Shield"
+    dips, back, recharged, steady = _es_flows(stats)
+    if dips <= 0 and steady <= 0:
+        return 1.0, "no landed boss hit reaches Energy Shield and nothing of yours drains it: Energy Shield all fight"
+    if back - steady > dips:
+        return 1.0, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits, refilled at {back - steady:,.1f}/s after your own losses "
+                     f"(Recharge {recharged:,.1f}/s of it): never runs dry (a single hit past what's left not modelled)")
+    return 0.0, (f"{dips:,.1f} Energy Shield/s from the boss's landed hits and {steady:,.1f}/s of your own losses outpace "
+                 f"its recovery ({back:,.1f}/s): empty after the opening (MEDIUM-LOW)")
+
+
 # Everlasting Sacrifice (MECHC36; PATCH_CHECK MB-14), Mahuxotl's Machination's line. KeywordPopups EverlastingSacrifice:
 # "When you reach full Energy Shield, Sacrifice all Energy Shield to gain +5% to all Maximum Resistances for 4 seconds";
 # KeywordPopups Sacrifice: a loss that "does not count as taking damage" (so it doesn't hold Energy Shield Recharge off).

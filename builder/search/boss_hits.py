@@ -2261,11 +2261,17 @@ def gain_hits(stats: dict) -> tuple[float, str]:
 def gain_hit_recently(stats: dict, seconds: float, uptime: float) -> bool:
     """At least one landed boss hit in any `seconds` with chance `uptime` (PoB's enemySkillTime, the scored cadence, as
     conditions._hit_recently reads it); on the worst case only if the lowest real preset's chance reaches it too."""
+    return hit_recently_share(stats, seconds) >= uptime
+
+
+def hit_recently_share(stats: dict, seconds: float) -> float:
+    """(POBAFIX3, POBA4C ranks 811 / 916) The share of the fight with a landed boss hit in the past `seconds`: 1 - (1 -
+    land)^(seconds / enemySkillTime) (the scored cadence); on the worst case the lowest real preset's (gain_floor)."""
     def one(read: dict) -> tuple[float, str]:
         every = number(read.get("enemySkillTime")) or 0.7
         return 1 - (1 - land_share(read)) ** (seconds / every), ""
 
-    return gain_floor(stats, one)[0] >= uptime
+    return gain_floor(stats, one)[0]
 
 
 

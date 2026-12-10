@@ -169,3 +169,42 @@ def test_morior_invictus_reads_its_filled_sockets_and_berek_its_chilled_share():
     # the floors' state (Chilled share 0): Berek's adds nothing, Morior's stays
     mods, notes = models.crit_on_you_mods(lines, {"Body Armour": SimpleNamespace(raw=raw)}, 0.0, "floors")
     assert [m["name"] for m in mods] == ["CritMultiplier"] and len(notes) == 2
+
+
+# Item (3): the "Recently" boxes at their share, "Have Energy Shield" from the flows, plain Soul Eater ----------------------
+
+
+def test_hit_and_blocked_recently_are_boxes_with_a_share(monkeypatch):
+    from builder.search import boss_hits, conditions
+
+    boxes = {c.var: c for c in conditions.CONDITIONS}
+    for var in ("conditionBeenHitRecently", "conditionBlockedRecently"):
+        assert boxes[var].uptime_fn is not None
+    monkeypatch.setattr(boss_hits, "gain_floor", lambda stats, read: (1 - (1 - 0.3) ** (4.0 / 2.0), ""))
+    share = conditions.hit_recently_share({})
+    assert share == pytest.approx(1 - 0.7 ** 2)  # 51%: before, under 90% the box was off all fight
+    assert boxes["conditionBeenHitRecently"].stat({}) and boxes["conditionBeenHitRecently"].uptime_fn({}) == share
+    monkeypatch.setattr(conditions.bosses, "benefit_skill_time", lambda stats: 2.0)
+    monkeypatch.setattr(boss_hits, "block_share", lambda stats: 0.25)
+    assert conditions.blocked_recently_share({}) == pytest.approx(1 - 0.75 ** 2)
+
+
+def test_have_energy_shield_follows_the_flows(monkeypatch):
+    from builder.search import conditions, recovery
+
+    assert recovery.have_es_share({"EnergyShield": 0})[0] == 0.0
+    monkeypatch.setattr(recovery, "_es_flows", lambda stats: (100.0, 150.0, 120.0, 0.0))
+    assert recovery.have_es_share({"EnergyShield": 500})[0] == 1.0
+    monkeypatch.setattr(recovery, "_es_flows", lambda stats: (100.0, 60.0, 0.0, 10.0))
+    share, how = recovery.have_es_share({"EnergyShield": 500})
+    assert share == 0.0 and "outpace" in how
+    assert conditions.have_es_box_share({"EnergyShield": 500, "_have_es": (0.0, how)}) == 0.0
+    assert conditions.have_es_box_share({"EnergyShield": 500}) == 1.0  # (no line reads it: as before)
+    assert conditions.HAVE_ES_LINE.search("50% more Mana Cost of Skills if you have no Energy Shield")
+    assert conditions.HAVE_ES_LINE.search("You have Unholy Might while you have no Energy Shield")
+
+
+def test_plain_soul_eater_is_read():
+    from builder.search import assumptions
+
+    assert assumptions.SOUL_PLAIN.match("Soul Eater") and not assumptions.SOUL_PLAIN.match("Soul Eater Rare")
