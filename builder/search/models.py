@@ -52243,11 +52243,14 @@ _SHIELD_NOW = [1.0, 0.0, 0.0]  # (the walk's state while one shielded call runs:
 def _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed, shield, minion=True,
                     proximal=0.0):
     """minion_boss_kills with Bone Offering's shield on (BONE_OFFERING's note): hits x shield[1], hits over shield[2]
-    absorbed once a shield[3] s."""
+    absorbed once a shield[3] s. Returns (deaths a second, how, shields lost a second): (COV82, AUDIT67's MINOR) the
+    losses are THIS walk's, handed back explicitly (cleared before it), so no later minion reads an earlier one's."""
     _SHIELD_NOW[:] = [max(number(shield[1]), 0.0), max(number(shield[2]), 0.0), max(number(shield[3]), 1e-6)]
+    _SHIELD_LOSSES[0] = 0.0
     try:
-        return minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
-                                 minion=minion, proximal=proximal)
+        rate, how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
+                                      minion=minion, proximal=proximal)
+        return rate, how, _SHIELD_LOSSES[0]
     finally:
         _SHIELD_NOW[:] = [1.0, 0.0, 0.0]
 
@@ -52673,14 +52676,13 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
         up = min(number(shield[0]), 1.0)
         plain, plain_how = minion_boss_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
                                              minion=minion, proximal=proximal)
-        guarded, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
+        guarded, _, losses = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
                                      shield, minion, proximal)
         after_how = ""
         if len(shield) > 4 and number(shield[2]) > 0:  # (COV81: BONE_OFFERING_AFTER_LOSS's note: the 1 s after a loss)
-            losses = _SHIELD_LOSSES[0]
             window = min(1.0, max(losses, 0.0) * BONE_OFFERING_AFTER_SECONDS)
             if window > 0:
-                lost, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
+                lost, _, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
                                           (1.0, number(shield[4]), number(shield[2]), number(shield[3])), minion, proximal)
                 guarded = (1 - window) * guarded + window * lost
             after_how = (f"; {losses:.3f} shields lost a second, each followed by {BONE_OFFERING_AFTER_SECONDS:g} s of "

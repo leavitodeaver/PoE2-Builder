@@ -28,3 +28,19 @@ def test_annihilation_converts_to_the_supported_curse_gems_damage_tags(data):
     assert sum(m["value"] for m in lines) == pytest.approx(100.0, abs=0.01)
     assert models.annihilation_conversion("Vulnerability")[0] == []
     assert models.annihilation_conversion("Temporal Chains")[0] == []
+
+
+def test_bone_offering_losses_are_each_walks_own():
+    """(AUDIT67's MINOR, the manager 9 Dec 21:45) the shield losses go from the shielded walk to its caller explicitly:
+    a stale value left by an earlier minion is cleared, and a minion with no Life reads 0 losses."""
+    from builder.search import bosses
+
+    place = {"melee": True, "range": 10.0}
+    models._SHIELD_LOSSES[0] = 99.0  # (as an earlier minion's walk could have left it)
+    rate, _, losses = models._shielded_kills({}, 0.0, 0.0, place, "Skeletal Warrior", bosses.DEFAULT, 1.0, None, 1.5,
+                                             1.0, None, (1.0, 0.75, 150.0, 8.0))
+    assert rate == 0 and losses == 0
+    _, _, losses = models._shielded_kills({}, 3000.0, 0.0, place, "Skeletal Warrior", bosses.DEFAULT, 1.0, None, 1.5,
+                                          1.0, None, (1.0, 0.75, 1.0, 8.0))
+    assert 0 < losses <= 1 / 8.0 + 1e-9
+    assert models._SHIELD_NOW == [1.0, 0.0, 0.0]
