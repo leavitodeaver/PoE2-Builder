@@ -3,7 +3,8 @@
 Rules from poe2db's Stealth, Ambushing, Darkness, Shade, Shroud and Conceal pages (read 23 Nov 2026, paraphrased):
 - an Ambush is an Attack used in Stealth that breaks it; Channelling skills can't Ambush;
 - skill cooldowns don't recover in Stealth;
-- an Ambush spends all Darkness for 3% more damage a point (default maximum 30);
+- an Ambush spends all Darkness for 2% more damage a point (default maximum 30; GGG's official popup, RESEARCH103
+  R103-1; poe2db's 23 Nov page said 3%);
 - an Ambushing Melee Attack is repeated by each Shade in range, a Shade's part at 50% less (default limit 3, 6 s).
 
 No flat rate (CLAUDE.md): the Ambush rate is the build's own Stealth source. Counted: Shroud, at its use rate;
@@ -29,7 +30,11 @@ STEALTH_SKILL = "Shroud"
 DARKNESS_SUPPORT = "Conceal"
 DARKNESS_ON_STEALTH = 10
 DARKNESS_MAX = 30
-DARKNESS_MORE = 0.03
+# (RESEARCH103 R103-1: GGG's official Darkness popup (post 683's Assassin screenshot): "Ambushing Attacks expend all of
+# your Darkness to deal 2% more damage per Darkness expended. By default you have 30 maximum Darkness"; poe2db's
+# Darkness page (23 Nov) said 3%: the official 2% used, MEDIUM-HIGH, an OVERCOUNT fixed; row: 3%; RE-CHECK at 1.0)
+DARKNESS_MORE = 0.02
+DARKNESS_MORE_POE2DB = 0.03
 SHADE_LIMIT = 3
 SHADE_SECONDS = 6.0
 SHADE_DAMAGE = 0.5

@@ -381,9 +381,10 @@ def test_the_ambush_arithmetic():
 
     assert shades_alive(7.5) == 1 and shades_alive(2.5) == 3 and shades_alive(1.0) == 3 and shades_alive(0) == 0
     more, each, share = ambush_more(0.125, 1.0, 10, 1)  # an Ambush every 8 s, 1 use a second
-    assert each == pytest.approx(1.3 * 1.5) and share == pytest.approx(0.125) and more == pytest.approx(0.125 * 0.95)
+    # (NEWS1, RESEARCH103 R103-1: GGG's official Darkness popup: 2% more a Darkness, not poe2db's 3%)
+    assert each == pytest.approx(1.2 * 1.5) and share == pytest.approx(0.125) and more == pytest.approx(0.125 * 0.8)
     assert ambush_more(0.0, 1.0, 10, 1)[0] == 0  # (no Stealth source: 0, never a flat rate)
-    assert ambush_more(0.1, 1.0, 99, 0)[1] == pytest.approx(1.9)  # (Darkness caps at 30)
+    assert ambush_more(0.1, 1.0, 99, 0)[1] == pytest.approx(1.6)  # (Darkness caps at 30)
 
 
 def test_ambush_needs_the_builds_own_stealth_source(engine):

@@ -77,10 +77,10 @@ def test_grim_bargain_fills_darkness_from_the_builds_own_crits():
     # 1.0.0 line 99; poe2db 8 Dec (provisional): 5 Darkness a Critical Hit; Darkness consumed counts 10% more.
     assert stealth.grim_bargain_darkness(0.0, 3.0) == 0  # no crits: no Darkness from it (no flat rate)
     assert stealth.grim_bargain_darkness(1.5, 2.0) == pytest.approx(15.0)
-    # an Ambush on every use at 30 Darkness, no Shades: x1.9, with Grim Bargain's 10% x1.99
-    assert stealth.ambush_more(1.0, 1.0, 30, 0)[1] == pytest.approx(1.9)
-    assert stealth.ambush_more(1.0, 1.0, 30, 0, consume=1.1)[1] == pytest.approx(1.99)
-    assert stealth.ambush_more(1.0, 1.0, 50, 0)[1] == pytest.approx(1.9)  # the pool stays capped at 30
+    # an Ambush on every use at 30 Darkness, no Shades: x1.6 (GGG's 2% a Darkness, R103-1), with Grim Bargain's 10% x1.66
+    assert stealth.ambush_more(1.0, 1.0, 30, 0)[1] == pytest.approx(1.6)
+    assert stealth.ambush_more(1.0, 1.0, 30, 0, consume=1.1)[1] == pytest.approx(1.66)
+    assert stealth.ambush_more(1.0, 1.0, 50, 0)[1] == pytest.approx(1.6)  # the pool stays capped at 30
 
 
 def test_shadow_extractions_second_hit_is_a_second_122_percent_hit_not_a_bigger_one():
