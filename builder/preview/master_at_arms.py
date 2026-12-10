@@ -672,6 +672,11 @@ def options(alloc: dict) -> list[dict]:
             have = list(alloc.get("fan") or [])
             out.append({**alloc, "fan": [x for x in have if x != fan] if fan in have else have + [fan]})
     out.append({**alloc, "manifold": not alloc.get("manifold")})
+    if not alloc.get("manifold"):
+        # (R10 NEWS3, the manager 10 Dec 14:27) Manifold Master taken WITH each mastery: the main set's free mastery
+        # applies only on its own weapon (mastery_applies), so taking the node with a leftover mastery of another
+        # weapon scored 2 points for nothing, and the right one was a second change the ascent never reached
+        out += [{**alloc, "manifold": True, "mastery": m} for m in MASTERIES if m != alloc.get("mastery")]
     if alloc.get("manifold"):
         for m in MASTERIES:
             out.append({**alloc, "mastery": m})
