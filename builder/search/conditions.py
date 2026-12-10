@@ -11961,8 +11961,9 @@ def chilled_ground(stats: dict, texts: list[str], main_gems: set[str],
 #     supported skill (one Inscription each, triggered when it expires: the delay doesn't change the rate), lasting
 #     TriggeredBurningRunesPlayer's base_skill_effect_duration 4 s (duration modifiers not read), radius 2 m, made where
 #     the skill was cast, at the boss (a curse is cast on it, LOW). Its own Ignite (20% of maximum Mana, PoB's
-#     IgniteFireHitDamage on the triggered skill) is PoB's triggered skill's: not added here (no double count; whether
-#     the triggered skill reaches Full DPS at the casts' rate is MECH-B's trigger-rate item).
+#     IgniteFireHitDamage on the triggered skill) was left to PoB's triggered skill, but no PoB code reads that mod (0 in
+#     PoB): POBA1 #334 gives its piece that Fire (pobaudit1.burning_inscription_fire), so models.ground_life_ignite_model
+#     (MECH83) rates the Ignite.
 IGNITED_GROUND_RADIUS = 2.0  # m (KeywordPopups IgnitedGround's default)
 # (MECH126; GEM57's held note (1), the manager 1 Dec 07:38) Each maker's ground at its OWN radius, not the 2 m default
 # (an OVERCOUNT of how long the boss stays in it: ground_stay): IncinerateGroundPlayer
@@ -12024,8 +12025,8 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         parts.append(f"{name}'s ground on its {MAKER_USES.get(name, 'Fire-Infused casts')} ({how}; {seconds:g} s, "
                      f"{radius:.3g} m, made at the boss, LOW{IGNITED_GROUND_TRAIL.get(name, '')}): {up:.0%}")
         off *= 1 - up
-        if pieces is not None:
-            pieces.append((f"{name}'s ground", up, seconds, None))
+        if pieces is not None:  # (POBA1 #334: Burning Inscription's ground names its Fire, 20% of maximum Mana)
+            pieces.append((f"{name}'s ground", up, seconds, pobaudit1.burning_inscription_fire(name, stats)))
     near = _boss_metres(stats) <= IGNITED_GROUND_RADIUS
     for text, (uses, how) in (charms or {}).items():
         if m := IGNITED_ON_USE.search(text.strip()):

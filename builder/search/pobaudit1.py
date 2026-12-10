@@ -183,3 +183,27 @@ def rapid_casting_eight_model(pct: float, found: list, main, persistent: set, fi
                      f"+{pct * eight:.4g}% Cast Speed ({eight:.2f} Spells); with only the main skill +{pct:g}%.")}
     return models.main_group_only([models.raw_mod("Speed", "INC", pct * gap, main.name, mod_flags=["Cast"])], main), [note]
 
+
+# Burning Inscription's Ignite (POBA1 #334, an UNDERCOUNT; the manager's ruling 10 Dec 02:15, a grant recorded in
+# r10/shared_functions.tsv, through MECH84's existing ground path). The game: TriggeredBurningRunesPlayer "Create Ignited
+# Ground Igniting Enemies based on a percentage of your Maximum Mana" (PoB sup_int.lua 1242; the support's description:
+# "Burning Inscription is a Spell which creates Ignited Ground based off of your Maximum Mana"), its stat
+# support_burning_runes_base_fire_damage_equal_to_%_maximum_mana 20 (constant). PoB maps it to IgniteFireHitDamage
+# OVERRIDE (PercentStat Mana), which no PoB code reads (checked: grep of PoB's src: only the two map lines, sup_int 1302 /
+# 1250), so its Ignite is 0 in PoB. MECH84's conditions.ignited_ground counts its ground (the boss's Ignited state) and
+# gave its piece no Fire figure ("its own Ignite is PoB's triggered skill's"), so models.ground_life_ignite_model (MECH83,
+# the reader of grounds that name their Fire: Beira's Anguish, Birth of Fury) never rated it. Now its piece carries 20% of
+# maximum Mana as the Fire it Ignites as though dealing, and MECH83's reader does the rest: 20% of it a second
+# (models.IGNITE_BASE), through the boss's Fire resistance, at the 50% Flammability gate (no_hit_ignite), only where it
+# beats the build's own Ignite. Ignite modifiers not applied (MECH83's UNVERIFIED lower reading).
+BURNING_INSCRIPTION_MANA = 20.0  # % of maximum Mana (support_burning_runes_base_fire_damage_equal_to_%_maximum_mana)
+BURNING_INSCRIPTION_ENTRY = "model-poba1-burning-inscription-ignite"
+
+
+def burning_inscription_fire(name: str, stats: dict) -> float | None:
+    """The Fire damage Burning Inscription's ground Ignites as though dealing (20% of maximum Mana); None for any other
+    maker (its ground names no Fire). (conditions has no ledger-forbid hook: BURNING_INSCRIPTION_MANA 0 turns it off.)"""
+    if name != "Burning Inscription" or BURNING_INSCRIPTION_MANA <= 0:
+        return None
+    mana = number(stats.get("Mana"))
+    return BURNING_INSCRIPTION_MANA / 100 * mana if mana > 0 else None

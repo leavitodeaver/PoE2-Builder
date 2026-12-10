@@ -91,3 +91,19 @@ def test_rapid_casting_three_counts_spells_over_eight_seconds_with_instant_ones(
     assert pobaudit1.rapid_casting_eight_model(10, found, attack, set(), None) == ([], [])
     assert pobaudit1.rapid_casting_eight_model(10, found, main, set(), None,
                                                {pobaudit1.RAPID_CASTING_ENTRY}) == ([], [])
+
+
+def test_burning_inscription_ground_names_its_fire_from_maximum_mana():
+    assert pobaudit1.burning_inscription_fire("Burning Inscription", {"Mana": 1000}) == 200
+    assert pobaudit1.burning_inscription_fire("Incinerate", {"Mana": 1000}) is None
+    assert pobaudit1.burning_inscription_fire("Burning Inscription", {}) is None
+
+
+def test_ignited_ground_gives_burning_inscriptions_piece_its_fire():
+    from builder.search import conditions
+    pieces: list = []
+    conditions.ignited_ground({"Burning Inscription": (0.5, "test")}, [], {"Mana": 1000}, None, pieces)
+    assert pieces and pieces[0][0] == "Burning Inscription's ground" and pieces[0][3] == 200
+    pieces = []
+    conditions.ignited_ground({"Incinerate": (0.5, "test")}, [], {"Mana": 1000}, None, pieces)
+    assert pieces[0][3] is None

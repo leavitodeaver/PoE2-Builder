@@ -65,3 +65,26 @@
             "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_rc3.py (POE2T18015)"]
   test_in_game: "Rapid Casting III: does a Spell cast 6 s ago (not within 4 s) still add its Cast Speed, and does an instant Spell count?"
   status: proposed
+
+- id: model-poba1-burning-inscription-ignite
+  title: "Burning Inscription's Ignited Ground Ignites as though dealing 20% of maximum Mana as Fire (0 in PoB: an UNDERCOUNT)"
+  kind: model
+  model: burning_inscription_fire
+  stats: ["support_burning_runes_base_fire_damage_equal_to_%_maximum_mana"]
+  skill: ["Burning Inscription"]
+  confidence: LOW
+  notes: >-
+    TriggeredBurningRunesPlayer: "Create Ignited Ground Igniting Enemies based on a percentage of your Maximum Mana"
+    (PoB sup_int.lua 1242), support_burning_runes_base_fire_damage_equal_to_%_maximum_mana 20. PoB maps it to
+    IgniteFireHitDamage OVERRIDE, which no PoB code reads (checked: grep of PoB's src: only the two map lines), so its
+    Ignite is 0. MECH84's conditions.ignited_ground counted its ground but gave its piece no Fire figure; now the piece
+    carries 20% of maximum Mana and MECH83's models.ground_life_ignite_model rates the Ignite: 20% of it a second, through
+    the boss's Fire resistance, at MECH80's 50% Flammability gate for no-Hit Ignites, only where it beats the build's own
+    Ignite; Ignite modifiers not applied (MECH83's UNVERIFIED lower reading). Probes POE2T18021 / 18023 (Bone Blast +
+    Burning Inscription, level-1 character, 462 Mana): the piece 92.4 Fire, ground 94% of the fight, Ignite 10.2 DPS after
+    45% resistance, gated to +0 at 0% Flammability; with the gate opened by hand (probe only) +9.6 DPS.
+    Ledger-forbid: conditions has no hook; pobaudit1.BURNING_INSCRIPTION_MANA 0 turns it off.
+  sources: ["builder/search/pobaudit1.py (burning_inscription_fire)", "builder/search/conditions.py (ignited_ground, POBA1 #334 grant)",
+            "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_burnins.py (POE2T18023)"]
+  test_in_game: "Burning Inscription's ground under a boss you haven't otherwise Ignited: does it Ignite, and for how much (20% of maximum Mana as Fire a hit)?"
+  status: proposed
