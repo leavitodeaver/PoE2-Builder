@@ -1291,19 +1291,30 @@ class RuneCatalog:
         """(limit group, how many a character may use) for runes with a per-character limit."""
         return self.limits.get(name)
 
-    def price(self, name: str, slot: str | None = None) -> float | None:
+    def price(self, name: str, slot: str | None = None, before=()) -> float | None:
         """Divines for one copy in `slot` (None: a copy beside everything worn: an owned augment's free copies are
-        counted over every slot, the cautious side)."""
+        counted over every slot, the cautious side). (UI6; AUDIT74 A67-104) `before`: the copies already chosen in
+        THIS item's sockets, so one owned copy frees one socket, not every socket of the item."""
         if self.ctx.ssf:
             return 0.0
         have = self.owned.get(name, 0)
         if have and self.worn is not None:
             elsewhere = sum(1 for at, o in (self.worn() or {}).items() if o is not None and at != slot
                             for r in (getattr(o, "runes", None) or ()) if r == name)
+            elsewhere += sum(1 for r in before if r == name)
             if elsewhere < have:
                 return 0.0
         price = self.market_or_upgrade(name)[0] if masterwork_enabled() else self.prices.get(name)
         return price if price is not None and price <= self.ctx.price_cap else None
+
+    def total(self, names, slot: str | None = None, before=()) -> float:
+        """(UI6; AUDIT74 A67-104) Divines for the copies `names` socketed in one item in `slot` after `before`: each
+        copy priced with the ones before it in the item counted (owned copies free while some are left)."""
+        done, cost = list(before), 0.0
+        for name in names:
+            cost += self.price(name, slot, done) or 0.0
+            done.append(name)
+        return cost
 
     def market_or_upgrade(self, name: str) -> tuple[float | None, int]:
         """(SEARCHB23, POE2_SEARCH_MASTERWORK=1) upgrade_price on this catalog's prices."""

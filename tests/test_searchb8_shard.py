@@ -18,8 +18,11 @@ class _Runes:
     def limit(self, name):
         return ("shard", 1) if name == anoints.SHARD else None
 
-    def price(self, name, slot=None):  # (UI5: gear passes the slot: an owned augment's free copies)
+    def price(self, name, slot=None, before=()):  # (UI5 / UI6: the slot and this item's earlier copies)
         return {anoints.SHARD: 0.5, "Desert Rune": 0.25}.get(name)
+
+    def total(self, names, slot=None, before=()):  # (UI6: RuneCatalog.total)
+        return sum(self.price(n) or 0.0 for n in names)
 
 
 def _helmet(runes=(), bound=(), raw="Rarity: Normal\nIron Greathelm", price=1.0) -> ItemOption:

@@ -1985,7 +1985,7 @@ class Gear:
             at = max(range(len(others)), key=lambda n: (values[n], -n))
             swap = [others[at]]
             plain = max(plain, values[at])
-        swap_price = sum(self.runes.price(n, slot) or 0.0 for n in swap) if not ssf else 0.0
+        swap_price = self.runes.total(swap, slot) if not ssf else 0.0  # (UI6: per copy, A67-104)
         build, objective = self.build, self.build.objective
         best = None  # (value, price, kept, first, second, worst outcome, scale, dps, the sequences' outcomes)
         for i, (name_a, first, cost_a) in enumerate(ranked):
@@ -2376,7 +2376,7 @@ class Gear:
         build = self.build
         given = option  # (returned as it came when there's no time or nothing to fill)
         if only_fillers(option):  # (SEARCHC1) filled again from scratch: the build may want a scoring rune there now
-            cost = sum(self.runes.price(n, slot) or 0.0 for n, _ in option.filler_runes)
+            cost = self.runes.total([n for n, _ in option.filler_runes], slot, option.bound)  # (UI6: per copy, A67-104)
             option = dataclasses.replace(option, raw=with_runes(option.raw, list(option.bound)), runes=option.bound,
                                          filler_runes=(), price=None if option.price is None else option.price - cost)
         base = self.ctx.bases_by_name.get(option.base)
@@ -2423,17 +2423,17 @@ class Gear:
 
         top = [n for n in top if within_limit(n)]
         for _ in range(count - len(bound)):
-            spend = sum(self.runes.price(n, slot) or 0.0 for n in chosen[len(bound):])
-            options = [n for n in top if spend + (self.runes.price(n, slot) or 0.0) <= left + 1e-9 and within_limit(n)]
+            spend = self.runes.total(chosen[len(bound):], slot, chosen[:len(bound)])  # (UI6: per copy, A67-104)
+            options = [n for n in top if spend + (self.runes.price(n, slot, chosen) or 0.0) <= left + 1e-9 and within_limit(n)]
             if not options:
                 break
             scored = build.item_deltas([{"slot": slot, "raw": with_runes(raw, chosen + [n])} for n in options])
-            best_value, best = max(((s - self.lam * (self.runes.price(n, slot) or 0.0), n)
+            best_value, best = max(((s - self.lam * (self.runes.price(n, slot, chosen) or 0.0), n)
                                     for (s, _), n in zip(scored, options)), key=lambda x: x[0])
             if best_value <= current + EPSILON:
                 break
             chosen.append(best)
-            current = best_value + self.lam * (self.runes.price(best, slot) or 0.0)
+            current = best_value + self.lam * (self.runes.price(best, slot, chosen[:-1]) or 0.0)
         fillers: list[tuple[str, str]] = []
         if len(chosen) < count and fill_sockets_enabled():  # (SEARCHC1: never an empty socket; appends to `chosen`)
             fillers = self.fill_sockets(slot, base, raw, chosen, len(bound), count, current, left, names,
@@ -2441,7 +2441,7 @@ class Gear:
         if len(chosen) == len(bound):
             filled = option
         else:
-            price = option.price if option.price is None else                 option.price + sum(self.runes.price(n, slot) or 0.0 for n in chosen[len(bound):])
+            price = option.price if option.price is None else                 option.price + self.runes.total(chosen[len(bound):], slot, chosen[:len(bound)])
             filled = dataclasses.replace(option, raw=with_runes(raw, chosen), runes=tuple(chosen), price=price,
                                          filler_runes=tuple(fillers))
         if not trial and not option.sockets and extra_sockets_enabled():
@@ -2495,8 +2495,8 @@ class Gear:
         lines = {n: rune_lines([n], base) for n in names}
         before = build.item_deltas([{"slot": slot, "raw": with_runes(raw, chosen)}])[0][1]
         while len(chosen) < count and clock.now() <= deadline:
-            spend = sum(self.runes.price(n, slot) or 0.0 for n in chosen[bound:])
-            options = [n for n in names if within_limit(n) and spend + (self.runes.price(n, slot) or 0.0) <= left + 1e-9]
+            spend = self.runes.total(chosen[bound:], slot, chosen[:bound])  # (UI6: per copy, A67-104)
+            options = [n for n in names if within_limit(n) and spend + (self.runes.price(n, slot, chosen) or 0.0) <= left + 1e-9]
             if not options:
                 break
             scored = build.item_deltas([{"slot": slot, "raw": with_runes(raw, chosen + [n])} for n in options])
@@ -2536,7 +2536,7 @@ class Gear:
                 or not base.get("socketLimit") or count != max(base["socketLimit"] - 2, 0) or count < 1):
             return filled
         build = self.build
-        rune_cost = sum(self.runes.price(n, slot) or 0.0 for n in filled.runes[len(filled.bound):])
+        rune_cost = self.runes.total(filled.runes[len(filled.bound):], slot, filled.runes[:len(filled.bound)])
         item_price = filled.price - rune_cost  # (the item alone, its bound runes in it)
         vaal = (self.ctx.payload.get("cultivation_prices") or {}).get("vaal")
         natural = max(item_price * NATURAL_SOCKET_PREMIUM, item_price + NATURAL_SOCKET_FLAT)
@@ -2589,7 +2589,7 @@ class Gear:
         moved = tuple(n for n in option.runes[len(option.bound):] if n in caps and n not in option.bound)
         if not moved:
             return tuple(option.bound), 0.0, ""
-        cost = sum(self.runes.price(n) or 0.0 for n in moved)
+        cost = self.runes.total(moved, None, option.bound)  # (UI6: per copy, A67-104)
         cap = max(caps[n] for n in moved)
         return ((*option.bound, *moved), cost,
                 f". Socket {', '.join(moved)} and fill the Quality to {cap}% with Whetstones BEFORE the Vaal Orb "
@@ -2632,7 +2632,7 @@ class Gear:
             return target
         outcome = corrupt_enchant_share(base)
         share = outcome / len(pool)
-        rune_cost = sum(self.runes.price(n, slot) or 0.0 for n in target.runes[len(target.bound):])
+        rune_cost = self.runes.total(target.runes[len(target.bound):], slot, target.runes[:len(target.bound)])
         item_price = target.price - rune_cost  # (the item alone, its bound runes in it)
         tries = (item_price + vaal) / share
         # (SEARCHC8; THE USER 28 Nov: trade prices) the trade job's reading (builder/report/enchant_prices.py: enchanted

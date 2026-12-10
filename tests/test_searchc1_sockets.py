@@ -235,8 +235,11 @@ class _StubRunes:
         self.prices, self.limits = prices, limits or {}
         self.socket_bound = frozenset({"Raven-Touched Shard"})
 
-    def price(self, name, slot=None):  # (UI5: gear passes the slot: an owned augment's free copies)
+    def price(self, name, slot=None, before=()):  # (UI5 / UI6: the slot and this item's earlier copies)
         return self.prices.get(name, 0.0)
+
+    def total(self, names, slot=None, before=()):  # (UI6: RuneCatalog.total)
+        return sum(self.price(n) or 0.0 for n in names)
 
     def limit(self, name):
         return self.limits.get(name)
