@@ -238,3 +238,25 @@ def test_flask_charges_used_and_gained_by_pool():
     assert flasks.charges_per_second(mana, raised, "Mana") == pytest.approx(1.3)
     assert flasks.Charges.from_bridge({"lifeChargesUsedInc": -20, "lifeChargesUsedMore": 0.5, "lifeFlaskGainInc": 30,
                                        "manaFlaskGainInc": 20}).life_used_more == 0.5
+
+
+@pytest.mark.parametrize("enemy, target", [
+    ("40% increased Armour and Evasion Rating if you've killed a Taunted Enemy Recently",
+     "40% increased Armour and Evasion Rating if you've killed a Taunted Target Recently"),
+    ("20% increased Elemental Damage if you've Killed a Cursed Enemy Recently",
+     "20% increased Elemental Damage if you've Killed a Cursed Target Recently"),
+    ("10% increased Damage if you've Killed an Enemy Recently", "10% increased Damage if you've Killed a Target Recently"),
+    ("Adds 1 to 10 Lightning Damage for each Shocked Enemy you've Killed Recently",
+     "Adds 1 to 10 Lightning Damage for each Shocked Target you've Killed Recently"),
+])
+def test_killed_recently_lines_read_both_wordings(enemy, target):
+    """(AUDIT73 A67-94) recovery.KILLED_RECENTLY / KILLED_EACH take 1.0's "Target" as well as "Enemy" (as the ledger's
+    match does since 9158448dd): each wording gives the same modifiers and the same row value."""
+    from builder.search import recovery
+
+    kills = (0.25, 0.5, "adds")
+    kinds = {"Taunted": (1.0, "a Taunt"), "Cursed": (1.0, "a curse"), "Shocked": (0.5, "50%")}
+    assert recovery.killed_recently_match(enemy) and recovery.killed_recently_match(target)
+    a, b = recovery.killed_recently_lines([enemy], kills, kinds), recovery.killed_recently_lines([target], kills, kinds)
+    assert a[0] and a[0] == b[0]
+    assert [r["value"] for r in a[1]] == [r["value"] for r in b[1]]

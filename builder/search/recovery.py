@@ -4228,9 +4228,11 @@ def frozen_bleeding_lines(texts: list[str], frozen: float, bleeding: tuple[float
 # counts it all fight): not handled here, named. The text of each read line is the line without its condition; PoB
 # parses it (POE2T18301, killprobe.py: the same mods, no condition tag; on Lightning Arrow at 0.25 Kills/s each
 # delta is the share x PoB's own line with its box on), scaled by the share (models.line).
-KILLED_RECENTLY = re.compile(r"^(?P<body>.+?) if you(?:'ve| have)? (?:killed|Killed)(?P<kind> an Enemy| a Taunted Enemy|"
-                             r" a Cursed Enemy)? Recently$", re.I)
-KILLED_EACH = re.compile(r"^(?P<body>.+?) for each (?P<kind>Shocked) Enemy you've Killed Recently$", re.I)
+# (AUDIT73 A67-94) "Enemy" or 1.0's "Target" (the 1.0 rename, as the ledger's matches take both; whether 1.0 rewords these
+# uniques is UNVERIFIED: either wording reads the same)
+KILLED_RECENTLY = re.compile(r"^(?P<body>.+?) if you(?:'ve| have)? (?:killed|Killed)(?P<kind> an Enemy| a Target|"
+                             r" a Taunted (?:Enemy|Target)| a Cursed (?:Enemy|Target))? Recently$", re.I)
+KILLED_EACH = re.compile(r"^(?P<body>.+?) for each (?P<kind>Shocked) (?:Enemy|Target) you've Killed Recently$", re.I)
 KILLED_PAST = re.compile(r"^You take (\d+(?:\.\d+)?) Chaos Damage per second for (\d+(?:\.\d+)?) seconds on Kill$", re.I)
 KILLED_FLAGS = re.compile(r"^[^\d]*$")  # (a body with no number is a flag, e.g. "You have Phasing": a row, no share)
 KILL_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of maximum (Mana|Energy Shield) on Kill$", re.I)
