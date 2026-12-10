@@ -169,3 +169,28 @@ def test_light_stun_and_shock_read_the_hits_carrying_each_type(engine):
         boss_hits.kind_hit({k: v for k, v in avoided.items() if k != "AvoidLightningDamageChance"}, "Lightning")[0] * 0.6)
     assert after >= before
     assert cut <= after
+
+
+def test_a_blocked_hit_still_light_stuns(engine):
+    """(MECHD33 turn 5; the manager 10 Dec 12:58 (2)) with PoB's own Block chance up, the Light Stuns on you stay (a Blocked
+    hit still Stuns: KeywordPopups Block, patch 0.2.0, poe2db) while the damage that lands falls."""
+    from builder.search import recovery
+
+    build = _search(engine, "Fireball").build
+    fields = [*(f"{t}TakenHit" for t in boss_hits.TYPES), "StunThreshold", "StunAvoidChance", "EvadeChance",
+              "EffectiveBlockChance", "enemySkillTime"]
+    plain = build.call("stats", fields=fields)
+    build.call("setConfig", vars={"customMods": "+40% to Block chance"}, fields=[])
+    try:
+        blocking = build.call("stats", fields=fields)
+    finally:
+        build.call("setConfig", vars={"customMods": "nil"}, fields=[])
+    print(f"PROBE block: EffectiveBlockChance {plain.get('EffectiveBlockChance')} -> {blocking.get('EffectiveBlockChance')}")
+    if float(blocking.get("EffectiveBlockChance") or 0) <= float(plain.get("EffectiveBlockChance") or 0):
+        pytest.skip("PoB gave no Block chance from the line here (no shield)")
+    a, _ = recovery._light_stuns({**plain, "_onyou_cadence": "defence"})
+    b, _ = recovery._light_stuns({**blocking, "_onyou_cadence": "defence"})
+    print(f"PROBE Light Stuns a minute: {a * 60:.2f} without Block, {b * 60:.2f} with it; land share "
+          f"{boss_hits.land_share(plain):.3f} -> {boss_hits.land_share(blocking):.3f}")
+    assert b == pytest.approx(a, rel=1e-6)
+    assert boss_hits.land_share(blocking) < boss_hits.land_share(plain)

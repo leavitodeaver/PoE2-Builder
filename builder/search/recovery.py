@@ -379,7 +379,7 @@ def boss_stuns(hit: dict) -> tuple[float, str]:
 
     def one(read: dict) -> tuple[float, str]:
         _, _, deflect = objective.boss_taken(read)
-        landed = boss_hits.land_share(read) / objective.benefit_every(read)
+        landed = boss_hits.stun_land_share(read) / objective.benefit_every(read)  # (MECHD33 turn 5: Blocked hits Stun)
         keep, deflect, kept = deflect_stun_split(read, deflect)  # (MECHC77: Atziri's Step)
         sizes = light_stun_sizes(read, deflect)  # (MECHD33 turn 4: each source type's whole hit)
         rate, how = stuns_taken(read, sizes, boss_hits.type_shares(boss_hits.boss_name(read)), landed * keep)
@@ -450,7 +450,8 @@ def _light_stuns(read: dict, cadence: str = "use") -> tuple[float, str]:
     from builder.search import boss_hits, objective  # (objective imports this module)
 
     _, _, deflect = objective.boss_taken(read)
-    read = {**read, "_onyou_cadence": cadence, "_onyou_source": True}  # (MECHD33 turn 4: each hit once, by its source)
+    read = {**read, "_onyou_cadence": cadence, "_onyou_source": True,  # (MECHD33 turn 4: each hit once, by its source)
+            "_onyou_blocked_stuns": read.get("_onyou_blocked_stuns", True)}  # (turn 5: Blocked hits Stun, but raised)
     hits = {t: boss_hits.ailment_hits(read, t)[0] for t in objective.RECOVERY_DAMAGE_TYPES}
     landed = sum(hits.values())
     if landed <= 0:
@@ -501,7 +502,7 @@ def _light_stuns_raised(read: dict, cadence: str = "use") -> tuple[float, str]:
     if raised <= 0 or threshold <= 0 or rate <= 0:
         return rate, how
     up = _light_stuns({**read, "StunThreshold": threshold * (1 + RAISED_LIGHT_STUN_MORE), "EvadeChance": 0.0,
-                       "EffectiveBlockChance": 100.0}, cadence)[0]
+                       "EffectiveBlockChance": 100.0, "_onyou_blocked_stuns": False}, cadence)[0]
     blended = (1 - raised) * rate + raised * up
     return blended, how + (f"; the {raised:.0%} of the fight with Raise Shield raised: every Blockable hit Blocked, "
                            f"which doesn't Light Stun (RESEARCH92 R92-11), the rest at 50% more Light Stun Threshold "
@@ -2923,7 +2924,7 @@ def stunned_recently_mods(texts: list[str], stats: dict, heavy_rate: float) -> t
     from builder.search import boss_hits, models, objective  # (objective imports this module)
 
     _, _, deflect = objective.boss_taken(stats)
-    landed = boss_hits.land_share(stats) / (_num(stats.get("enemySkillTime")) or 0.7)
+    landed = boss_hits.stun_land_share(stats) / (_num(stats.get("enemySkillTime")) or 0.7)  # (MECHD33 turn 5)
     # (MECHC78, an OVERCOUNT of the Light Stuns for an Atziri's Step wearer: DEFLECTED_NO_LIGHT_STUN's note)
     keep, deflect, kept = deflect_stun_split({**stats, "_texts": list(texts)}, deflect)
     landed *= keep

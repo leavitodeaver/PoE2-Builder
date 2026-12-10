@@ -134,6 +134,26 @@ def land_share(stats: dict) -> float:
     return (u + e * (1 - evade) + (1 - u - e) * (1 - evade) * (1 - block)) * hit_avoid_kept(stats)
 
 
+# Blocked hits still Stun you (MECHD33 turn 5; the manager 10 Dec 12:58 (2); an UNDERCOUNT of the Light Stuns on every
+# Block build before: the Light Stun readers counted only land_share's hits, after Block). The game: "Blocking completely
+# prevents the damage of an incoming Hit. You will still take any Stun from the Blocked hit" (KeywordPopups Block, game
+# 26650308); patch 0.2.0 (research/patchnotes/0.2.0.md 153-155): "Blocking a hit by raising your shield or parrying now
+# gives you a chance to avoid accumulating heavy stun buildup ..." and "Players can no longer be light stunned while their
+# shield is raised" (the raised-shield exception only; R92-11 / COV72's raised window keeps it: recovery._light_stuns_raised);
+# no later note changes it (checked: every patch note 0.1.0-1.0.0 for block with stun / blocked hits); poe2db agrees (Block:
+# the same sentence verbatim; Light_Stun: "cannot be Light Stunned by hits you Block" only under Raise Shield, Refutation's
+# buff and Runic Reprieve's channel, 10 Dec). Not read here (an OVERCOUNT of Light Stuns for their users, named): the
+# Refutation buff's and Runic Reprieve channel's windows (their Heavy Stun readers are recovery's). So the share of the
+# boss's hits that can Light Stun you is every hit not Evaded ("preventing them from Hitting you at all", KeywordPopups
+# Evasion) and not avoided whole (hit_avoid_kept): blocked ones included, each at its full hit size (the Stun "from the
+# Blocked hit", read as the hit's damage before Block prevents it: MEDIUM). Red-flash hits as land_share's.
+def stun_land_share(stats: dict) -> float:
+    """The share of the boss's hits that can Stun you: Blocked ones included (the note above)."""
+    u, _ = shares(stats)
+    evade, _ = evade_block(stats)
+    return (u + (1 - u) * (1 - evade)) * hit_avoid_kept(stats)
+
+
 # Whole-hit avoidance (MECHD33; POBA4 ranks 611 and the "avoid all" line; an UNDERCOUNT of survival before: nothing of ours
 # read it (checked: grep of builder/ and engine/bridge.lua for AvoidAllDamageFromHits, AvoidProjectilesChance and
 # Avoid<Type>DamageChance, 10 Dec; POBA4's batch 22 / 27 checkers found the same), only PoB's EHP pass, CalcDefence
@@ -1922,8 +1942,8 @@ def kind_land_parts(stats: dict, kind: str, per_use: bool = False) -> tuple[floa
     use split isn't in the tables: LOW), at most 1. The defence floors keep the skill-count share (the default)."""
     name = boss_name(stats)
     rows = [r for r in skill_hits(name) if kind in (r.get("hit") or {})]
-    if not rows:
-        return 0.0, land_share(stats)
+    if not rows:  # (MECHD33 turn 5: for stuns, Blocked hits count: stun_land_share)
+        return 0.0, stun_land_share(stats) if stats.get("_onyou_blocked_stuns") else land_share(stats)
     red = sum(1 for r in rows if r.get("red")) / len(rows)
     if per_use and red > 0:
         una, _, total, _ = RED_FLASH.get(name, RED_FLASH[DEFAULT_BOSS])
@@ -1931,6 +1951,8 @@ def kind_land_parts(stats: dict, kind: str, per_use: bool = False) -> tuple[floa
         if skill_share > 0:
             red = min(1.0, red * red_use_share(name) / skill_share)
     evade, block = evade_block(stats)
+    if stats.get("_onyou_blocked_stuns"):  # (MECHD33 turn 5, stun_land_share's note: a Blocked hit still Stuns you)
+        block = 0.0
     # (MECHD33 turn 4) `red` stays the red-flash SHARE (callers avoid it by moving); where it lands, x hit_avoid_kept
     return red, (1 - red) * (1 - evade) * (1 - block) * hit_avoid_kept(stats)
 
@@ -1958,7 +1980,8 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
     scored = number(stats.get("enemySkillTime"))
     if cadence == "defence":
         every = scored or POB_SKILL_TIME
-        land = land_share(stats)
+        # (MECHD33 turn 5: for stuns, Blocked hits count: stun_land_share)
+        land = stun_land_share(stats) if stats.get("_onyou_blocked_stuns") else land_share(stats)
         dodge = 0.0  # (the old reading as it was: no dodge)
         how = f"one hit every {every:.2f} s (the defence cadence: an upper bound on hits)"
     else:
