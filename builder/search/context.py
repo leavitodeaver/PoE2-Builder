@@ -714,7 +714,9 @@ class Context:
                 # (`share:` lines as their item stand-ins since COV17: ledger.item_lines)
                 added += [prefix + extra for extra in item_lines(translated[1])]
             elif fixed := wrong(text, name):
-                line = prefix + (fixed[1] if fixed[1] is not None else "{disabled}" + text)
+                # (COV83: an `all_lines` entry's several lines each keep the variant tags)
+                line = ("\n".join(prefix + part for part in fixed[1].split("\n")) if fixed[1] is not None
+                        else prefix + "{disabled}" + text)
             lines.append(line)
         return "\n".join(self._with_quality(name, lines) + added)
 

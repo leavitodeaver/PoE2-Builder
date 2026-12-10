@@ -45,3 +45,22 @@ def test_rhoa_mount_penalty_reaches_the_action_move_read(engine):
     assert penalty == pytest.approx(-100.0)
     got, row = models.rhoa_action_move(-70.0, {"Attack", "Bow", "Projectile"}, penalty)
     assert got == 0.0 and row is not None
+
+
+def test_iron_grip_and_iron_will_parse_as_the_game_says_once_corrected(engine):
+    """(COV83; POBA4 ranks 550 / 851) PoB's own parse of the two keywords is swapped (Iron Grip: Spell, flags 2; Iron
+    Will: Attack | Projectile, flags 1025); the ledger's two replacement lines each parse to the game's meaning."""
+    from builder.ledger import wrong
+
+    raw = {r["line"]: r for r in engine.call("parseLines", lines=["Iron Grip", "Iron Will"])["results"]}
+    damage = lambda r: next(m for m in r["parsed"] if m["name"] == "Damage")  # noqa: E731
+    assert damage(raw["Iron Grip"])["flags"] == 2 and damage(raw["Iron Will"])["flags"] == 1025  # (PoB's swap)
+    for line, flags in (("Iron Grip", 1025), ("Iron Will", 2)):
+        parts = wrong(line)[1].split("\n")
+        got = engine.call("parseLines", lines=parts)["results"]
+        print("PROBE", line, [(r["line"], r["supported"], r["parsed"]) for r in got], flush=True)
+        assert all(r["supported"] for r in got)
+        names = [m["name"] for r in got for m in r["parsed"]]
+        assert "NoStrBonusToLife" in names
+        dmg = next(m for r in got for m in r["parsed"] if m["name"] == "Damage")
+        assert dmg["flags"] == flags and dmg["value"] == 1 and any("PerStat" in t for t in dmg["tags"])

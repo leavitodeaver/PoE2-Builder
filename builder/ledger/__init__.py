@@ -240,6 +240,12 @@ def wrong(line: str, item: str | None = None) -> tuple[Entry, str | None] | None
                 continue
             if lines and lines[0].startswith("share:"):  # (COV31) its item form, LedgerShare:Name <line> (item_lines)
                 return entry, item_lines(lines[:1])[0]
+            if len(lines) > 1 and entry.raw.get("all_lines"):
+                # (COV83; POBA4 rank 550 / POBA4C rank 851: Iron Grip / Iron Will, one game line = two PoB lines) an
+                # entry that says `all_lines: true` replaces the line with EVERY replacement line, newline-joined (the
+                # item text's line break: callers that put it into raw text get two lines; context.corrected_raw
+                # gives each its variant tags). Without it, only the first (as before).
+                return entry, "\n".join(lines)
             return entry, (lines[0] if lines else None)
     return None
 

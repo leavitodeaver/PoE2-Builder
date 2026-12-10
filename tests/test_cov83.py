@@ -36,3 +36,14 @@ def test_rhoa_rides_only_with_a_bow_or_spear_wielded():
     assert models.rhoa_rideable(build("Bow")) and models.rhoa_rideable(build("Spear"))
     assert not models.rhoa_rideable(build("Wand")) and not models.rhoa_rideable(build(None))
     assert models.rhoa_penalty(build("Wand")) == 0.0
+
+
+def test_iron_grip_and_iron_will_are_replaced_by_their_two_game_lines():
+    """(COV83; POBA4 ranks 550 / 851) PoB swaps the two; each becomes its two right lines (ledger.wrong all_lines), and
+    correcting again changes nothing."""
+    from builder.ledger import wrong
+
+    grip, will = wrong("Iron Grip"), wrong("Iron Will")
+    assert grip[1] == "Gain no inherent bonus from Strength\n1% increased Projectile Attack Damage per 2 Strength"
+    assert will[1] == "Gain no inherent bonus from Strength\n1% increased Spell Damage per 2 Strength"
+    assert all(wrong(part) is None for part in grip[1].split("\n") + will[1].split("\n"))

@@ -17,3 +17,36 @@
     pods 27% of the fight (LOW: aimed at the boss, off cooldown); slowed_take_back holds the Slowed reader to that share.
   sources: ["builder/search/models.py (spore_slow_mods, COV83)", "vendor/PathOfBuilding-PoE2/src/Data/Skills/spectre.lua AzmeriPictBowRainOfSpores"]
   status: proposed
+
+- id: wrong-cov83-iron-grip-swapped
+  title: "Iron Grip: PoB parses it as Iron Will (Spell damage per 2 Strength); the game's Iron Grip is Projectile Attack damage per 2 Strength, replaced by its two lines"
+  kind: pob_wrong
+  match: '^Iron Grip$'
+  replace: ["Gain no inherent bonus from Strength", "1% increased Projectile Attack Damage per 2 Strength"]
+  all_lines: true
+  confidence: HIGH
+  notes: >-
+    POBA4 rank 550 / POBA4C rank 851 (WRONG-SCOPE): PoB ModParser 2632-2638 has the two swapped (ModCache 8390: "Iron
+    Grip" = Damage INC per 2 Str with ModFlag.Spell; 8392: "Iron Will" = Damage INC per 2 Str with Attack | Projectile).
+    The game (KeywordPopups 26650308): IronGrip "Gain no inherent bonus from [Strength] / 1% increased [Projectile]
+    [Attack] damage per 2 [Strength]"; IronWill "... 1% increased [Spell] damage per 2 [Strength]". Each is replaced by
+    the two lines PoB parses right (ModParser 5903 "gain no inherent bonus from strength" = NoStrBonusToLife; 732
+    "projectile attack damage"; ModCache 2719's per-Strength Spell form). all_lines (ledger.wrong, COV83): the one game
+    line becomes both; the replacement matches neither entry again, so correcting twice changes nothing. Carriers: the
+    unique body armour Irongrasp holds both (its total was right, each line wrong); the exclusive mods UniqueIronGrip1 /
+    UniqueIronWill1 and IronWillUniqueGlovesStrInt4__ (Iron Will alone) are in ModItemExclusive, the last on no unique
+    in PoB's Data/Uniques (checked: grep of its id), so a build with one line alone moves only if a source carries it.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2632-2638", "data/game-26650308/tables/KeywordPopups.json (IronGrip, IronWill)", "scratch/manager/workers/POBA4.report.md (rank 550)"]
+  status: proposed
+
+- id: wrong-cov83-iron-will-swapped
+  title: "Iron Will: PoB parses it as Iron Grip (Projectile Attack damage per 2 Strength); the game's Iron Will is Spell damage per 2 Strength, replaced by its two lines"
+  kind: pob_wrong
+  match: '^Iron Will$'
+  replace: ["Gain no inherent bonus from Strength", "1% increased Spell Damage per 2 Strength"]
+  all_lines: true
+  confidence: HIGH
+  notes: >-
+    The pair of wrong-cov83-iron-grip-swapped (its notes: PoB's swap, the game's definitions, the carriers).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2632-2638", "data/game-26650308/tables/KeywordPopups.json (IronWill)"]
+  status: proposed
