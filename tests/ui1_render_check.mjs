@@ -257,7 +257,9 @@ const ui3 = vm.runInContext(`(() => {
     .querySelector(".skill-pin-head").querySelector(".rb-toggle");
   const chain = document.getElementById("chips-require-skills").querySelectorAll(".slot").find((x) => x.textContent.includes("Chain I"));
   chain.querySelector(".rb-toggle").fire("click");
-  out.chainBanned = { pins: JSON.stringify(readPins()), forbid: [...choices.forbid.supports] };
+  out.chainBanned = { pins: JSON.stringify(readPins()), forbid: [...choices.forbid.supports],
+    bans: JSON.stringify(readForm().skill_banned_supports),
+    label: document.getElementById("chips-require-skills").querySelectorAll(".card-bans")[0].textContent };
   // owned on a unique switched to Ban: no longer sent as owned
   chipOf("require", "uniques", "Ring Of Tests").querySelector(".rb-toggle").fire("click");
   out.owned2 = readForm().owned_uniques;
@@ -297,6 +299,31 @@ const ui3 = vm.runInContext(`(() => {
   document.getElementById("olroth_boon").checked = false;
   const f2 = readForm();
   out.points = [f1.extra_passive_points, f1.extra_weapon_set_points, f2.extra_passive_points, f2.extra_weapon_set_points];
+  // (UI5) owned = one copy per entry: an augment added again is a second entry, ticked; the request requires it once
+  // and owns it twice; removing the first entry keeps the second's box; a loaded request's two owned copies, two entries
+  choices = emptyChoices(); owned = new Set(); skillPins = {}; skillBans = {};
+  choices.require.augments = ["Iron Rune"];
+  renderChoices();
+  addChoice("require", "augments", "Iron Rune");
+  const runeChips = () => document.getElementById("chips-require-augments").querySelectorAll(".chip");
+  const f3 = readForm();
+  out.dupRune = { entries: runeChips().length, ticked: [...owned],
+    require: f3.require.augments, owned: f3.owned_augments };
+  runeChips()[0].querySelector(".chip-x").fire("click");
+  out.dupRuneRemoved = { entries: runeChips().length, owned: readForm().owned_augments };
+  choices = emptyChoices();
+  choices.require.augments = ["Iron Rune"];
+  writeOwnedBoxes({ owned_augments: ["Iron Rune", "Iron Rune"], owned_gems: ["Rakiata's Flow"], main_skill: "Arc",
+    skill_supports: [{ skill: "Arc", supports: ["Rakiata's Flow"] }, { skill: "Spark", supports: ["Rakiata's Flow"] }] });
+  skillPins = { Arc: ["Rakiata's Flow"], Spark: ["Rakiata's Flow"] };
+  choices.require.skills = ["Spark"];
+  out.loadedOwned = { entries: choices.require.augments.length, gems: readForm().owned_gems };
+  // (UI5; THE USER: "That skill only") a skill's ban chip switched to Require pins it into that skill
+  skillBans = { Arc: ["Chain I"] };
+  renderChoices();
+  const banChip = document.getElementById("chips-require-skills").querySelectorAll(".card-bans")[0].querySelectorAll(".chip")[0];
+  banChip.querySelector(".rb-toggle").fire("click");
+  out.banToPin = { bans: JSON.stringify(readForm().skill_banned_supports), pins: JSON.stringify(readPins()) };
   return out;
 })()`, context);
 // (UI3) sounds: silent until the first click, then a select blip per click, a hover tick per new target, nothing muted

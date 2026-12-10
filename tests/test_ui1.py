@@ -229,7 +229,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert ui3["shieldBack"] == ["Shield"]
     assert ui3["sparkBanned"] == {"require": [], "forbid": ["Spark"]} and not ui3["mainCardToggle"], ui3
     assert json.loads(ui3["chainBanned"]["pins"]) == [{"skill": "Arc", "supports": ["Rakiata's Flow"]}], ui3
-    assert ui3["chainBanned"]["forbid"] == ["Chain I"], ui3
+    # (UI5; THE USER 10 Dec: "That skill only") the slot's ban keeps Chain I out of Arc alone, not the build
+    assert ui3["chainBanned"]["forbid"] == [], ui3
+    assert json.loads(ui3["chainBanned"]["bans"]) == [{"skill": "Arc", "supports": ["Chain I"]}], ui3
+    assert "Banned from Arc:" in ui3["chainBanned"]["label"] and "whole build" not in ui3["chainBanned"]["label"], ui3
     assert ui3["owned2"] == [], ui3
     assert ui3["classPicked"] == "Sorceress" and ui3["classAgain"] == "", ui3
     # (UI3, items 3-5) problems beside Optimize: errors and the rule table's warnings (not other warnings), Optimize
@@ -242,5 +245,11 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert ui3["legacy"]["offhand"] == "none" and "None" in ui3["legacy"]["note"], ui3
     assert ui3["legacyShield"] == {"classes": ["Bow", "Shield"], "offhand": "any"}, ui3  # (added to the rows above)
     assert ui3["points"] == [2, 1, 0, 0], ui3
+    # (UI5; THE USER 10 Dec: "if I own two of something ... I'll add another") one owned copy per entry
+    assert ui3["dupRune"] == {"entries": 2, "ticked": ["augments:Iron Rune:1"], "require": ["Iron Rune"], "owned": ["Iron Rune"]}, ui3
+    assert ui3["dupRuneRemoved"] == {"entries": 1, "owned": ["Iron Rune"]}, ui3
+    assert ui3["loadedOwned"] == {"entries": 2, "gems": ["Rakiata's Flow"]}, ui3  # (one gem copy owned: the first pin's)
+    assert json.loads(ui3["banToPin"]["bans"]) == [], ui3
+    assert json.loads(ui3["banToPin"]["pins"]) == [{"skill": "Arc", "supports": ["Rakiata's Flow", "Chain I"]}, {"skill": "Spark", "supports": ["Rakiata's Flow"]}], ui3
     sounds = page["sounds"]
     assert sounds["beforeClick"] == 0 and sounds["afterClick"] == 2 and sounds["afterHover"] == 3 and sounds["mutedSilent"], sounds
