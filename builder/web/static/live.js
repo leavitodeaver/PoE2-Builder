@@ -41,34 +41,77 @@ function setTicks(names) {
   for (const box of $("ascendancies").querySelectorAll("input")) box.checked = names.includes(box.value);
 }
 
-/** All the ascendancies on the form, grouped by class, whatever the class is: ticking one picks its class. */
+/** The ascendancies, grouped by class: ticking one picks its class. (UI3; THE USER 10 Dec: "if you select a base class,
+ * filter the ascendancies down to the ones that can be chosen for that class (click the class again to unselect it and
+ * display all ascendancies)") with a class chosen only its group shows (the others are hidden, not removed, so a tick
+ * the class change undoes is still named in the note). A ticked or banned pill carries the Require / Ban switch. */
 globalThis.renderAscendancies = (selected = []) => {
   const container = $("ascendancies");
   container.replaceChildren();
   for (const [name, ascendancies] of Object.entries(options.classes)) {
     const group = el("div", { class: "class-group", "data-class": name }, el("span", { class: "class-name" }, name));
-    for (const ascendancy of ascendancies) {
-      // (UI2) each ascendancy with the game's illustration of it
-      group.append(el("label", { class: "asc-pill" }, el("input", { type: "checkbox", value: ascendancy, checked: selected.includes(ascendancy) }),
-        globalThis.Art ? Art.portrait(name, ascendancy, 40) : null, ascendancy));
-    }
+    for (const ascendancy of ascendancies) group.append(ascendancyPill(name, ascendancy, selected.includes(ascendancy)));
     container.append(group);
   }
   markClassGroup();
 };
 
+function ascendancyPill(className, ascendancy, ticked) {
+  const banned = bannedAscendancies.has(ascendancy);
+  const box = el("input", { type: "checkbox", value: ascendancy, checked: ticked && !banned });
+  const pill = el("div", { class: `asc-pill${banned ? " banned" : ""}`, "data-asc": ascendancy });
+  box.addEventListener("change", () => {  // (a banned pill clicked again: required, the ban gone)
+    if (box.checked && bannedAscendancies.delete(ascendancy)) pill.classList.remove("banned");
+    drawPillSwitch();
+  });
+  const drawPillSwitch = () => {
+    pill.querySelector(".rb-toggle")?.remove();
+    const mode = bannedAscendancies.has(ascendancy) ? "forbid" : box.checked ? "require" : null;
+    if (mode) pill.append(modeToggle(mode, ascendancy, () => flipAscendancy(ascendancy, box, pill)));
+  };
+  // (UI2) each ascendancy with the game's illustration of it
+  pill.append(el("label", {}, box, globalThis.Art ? Art.portrait(className, ascendancy, 40) : null, ascendancy));
+  drawPillSwitch();
+  return pill;
+}
+
+/** (UI3) An ascendancy's switch: required (ticked) <-> banned (request.banned_ascendancies). */
+function flipAscendancy(ascendancy, box, pill) {
+  if (bannedAscendancies.has(ascendancy)) {
+    bannedAscendancies.delete(ascendancy);
+    box.checked = true;
+  } else {
+    bannedAscendancies.add(ascendancy);
+    box.checked = false;
+  }
+  pill.classList.toggle("banned", bannedAscendancies.has(ascendancy));
+  box.dispatchEvent(new Event("change", { bubbles: true })); // (the class and passives follow, as for a tick)
+}
+
 function markClassGroup() {
   const className = $("class_name").value;
   renderClassCards(); // (UI2: the class cards follow the class, whoever set it)
-  for (const group of $("ascendancies").querySelectorAll(".class-group")) group.classList.toggle("current", group.dataset.class === className);
+  for (const group of $("ascendancies").querySelectorAll(".class-group")) {
+    group.classList.toggle("current", group.dataset.class === className);
+    group.hidden = Boolean(className) && group.dataset.class !== className; // (UI3: only the class's own)
+    group.querySelector(".class-name").hidden = Boolean(className);
+  }
 }
+
+/** (UI3) For the Passives picker: does this passive fit the class and ascendancies the form allows now? */
+globalThis.passiveFilter = () => {
+  if (!treeInfo || !options) return null;
+  const choice = selection();
+  return (name) => !whyInvalid(name, choice);
+};
 
 /** What the form allows now: the classes, and the ascendancies (those sharing a start node, like Lich and Abyssal Lich, count as one). */
 function selection() {
   const className = $("class_name").value;
   const ticked = tickedAscendancies();
   const classes = className ? [className] : ticked.length ? [...new Set(ticked.map(classOf))] : Object.keys(options.classes);
-  const names = ticked.length ? ticked : className ? options.classes[className] : Object.values(options.classes).flat();
+  const names = (ticked.length ? ticked : className ? options.classes[className] : Object.values(options.classes).flat())
+    .filter((name) => !bannedAscendancies.has(name)); // (UI3: a banned ascendancy's nodes aren't offered)
   const all = treeInfo?.ascendancies || [];
   const starts = new Map(all.map((a) => [a.name, a.start]));
   const ascendancies = new Set(names);
@@ -134,6 +177,12 @@ function classChanged() {
     if (keep.length !== ticked.length) {
       setTicks(keep);
       notes.push(`Unticked ${listOf(ticked.filter((a) => !keep.includes(a)))}: not ${className} ascendancies.`);
+    }
+    const otherBans = [...bannedAscendancies].filter((a) => !options.classes[className].includes(a));
+    if (otherBans.length) {  // (UI3) a ban on another class's ascendancy means nothing now: dropped, and said
+      otherBans.forEach((a) => bannedAscendancies.delete(a));
+      renderAscendancies(tickedAscendancies());
+      notes.push(`Cleared the ban on ${listOf(otherBans)}: not ${className} ascendancies.`);
     }
   }
   settle(notes);
