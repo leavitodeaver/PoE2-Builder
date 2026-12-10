@@ -162,11 +162,54 @@ def chariot_hit(build: Any) -> tuple[float, str]:
     return hit, (f"{hit:,.0f} a charge: {how}" if hit > 0 else how)
 
 
-def glory_consumed(build: Any) -> float:
-    """(AUDIT69 A67-68 (a)) Glory a second the build's Knight consumes, as knight_model last read it (the Chariot's): the
-    one number both the Waves / Oathsworn rows and valour.py's defence (assumptions' Valour block) feed to
-    valour.honourbound_cycle. Other Glory skills' spending isn't added (an UNDERCOUNT of Valour, said in the row)."""
-    return getattr(build, "knight_glory_consumed", 0.0) if is_knight(build) else 0.0
+def build_texts(build: Any, alloc: dict) -> list[str]:
+    """Every line of the build (sourceLines: its Glory and Valour lines), or the allocation's unparsed lines without a
+    bridge."""
+    texts = [text for _n, text, parsed in lines_of(alloc) if not parsed]
+    try:
+        texts = [entry["text"] for entry in build.call("sourceLines")["lines"]]
+    except Exception:
+        pass
+    return texts
+
+
+def chariot_spend(build: Any, main_name: str | None, stats: dict, texts: list[str] | None = None) -> dict:
+    """(AUDIT69 A67-74: ONE reading of the Chariot's charges, called by knight_model and by glory_consumed, so the Valour
+    defence reads this pass's Glory spend, not the last pass's) {uses: charges a second, per_s: Glory a second, use_time,
+    hits: Attack hits a second, glory: the build's Glory lines}; all 0 without Glorious Entrance or a main skill."""
+    from builder.search import models
+
+    out = {"uses": 0.0, "per_s": 0.0, "use_time": 0.0, "hits": 0.0, "glory": None}
+    if not main_name or not is_knight(build) or "Glorious Entrance" not in (allocation(build).get("nodes") or []):
+        return out
+    texts = build_texts(build, allocation(build)) if texts is None else texts
+    glory = models.glory_lines(texts)
+    chance = min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    hits = uses * chance if "attack" in _tags(build, main_name) else 0.0
+    use_time = (1 / uses if uses > 0 else 1.0) + CHARIOT_ADDED_TIME
+    charges, per_s = chariot_rate(hits, glory["flat"], glory["inc"], use_time, models.UNIQUE_MONSTER_POWER)
+    return {"uses": charges, "per_s": per_s, "use_time": use_time, "hits": hits, "glory": glory}
+
+
+def glory_consumed(build: Any, main_name: str | None = None, stats: dict | None = None) -> float:
+    """(AUDIT69 A67-68 (a), A67-74) Glory a second the build's Knight consumes (the Chariot's), read NOW from the build
+    (chariot_spend; `stats` read from the bridge when not given): the one number both the Waves / Oathsworn rows and
+    valour.py's defence (assumptions' Valour block) feed to valour.honourbound_cycle. Other Glory skills' spending isn't
+    added (an UNDERCOUNT of Valour, said in the row)."""
+    if not is_knight(build):
+        return 0.0
+    if main_name is None:
+        try:
+            main_name = (build.call("summary") or {}).get("mainSkill")
+        except Exception:
+            return 0.0
+    if stats is None:
+        try:
+            stats = build.call("stats", fields=["Speed", "HitChance"]) or {}
+        except Exception:
+            return 0.0
+    return chariot_spend(build, main_name, stats)["uses"] * CHARIOT_GLORY
 
 
 def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -184,8 +227,7 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         if parsed:
             mods.append(models.line(text, 1.0, tag="Knight"))
     hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
-    chance = min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
-    own = models.number(stats.get("LedgerBaseMultiplier")) * 100
+    own =models.number(stats.get("LedgerBaseMultiplier")) * 100
     uses = models.number(models.at_main_share(stats).get("Speed"))
     tags = _tags(build, main.name)
     attack = "attack" in tags
@@ -195,12 +237,8 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
         presence = {"_boss_in_presence": True, "_boss_presence_how": f"not read ({type(error).__name__}): taken inside"}
     inside = bool(presence.get("_boss_in_presence"))
     where = presence.get("_boss_presence_how", "")
-    texts = [text for _n, text, parsed in lines_of(alloc) if not parsed]
-    try:
-        texts = [entry["text"] for entry in build.call("sourceLines")["lines"]]  # (every Glory line of the build)
-    except Exception:
-        pass
-    glory = models.glory_lines(texts)
+    texts = build_texts(build, alloc)  # (every Glory line of the build)
+    spend = chariot_spend(build, main.name, stats, texts)
     notes.append({"label": f"{ASCENDANCY}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
                   "basis": (f"{ASCENDANCY} (1.0 preview, GGG's screenshots): {', '.join(n for n in NODES if n in have)}"
                             + (f"; Bannerlord: {alloc.get('standard')}" if "Bannerlord" in have else "")
@@ -231,9 +269,8 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     chariot_uses = 0.0
     if "Glorious Entrance" in have:
         label = f"Liberator's Chariot{ASTERISK}"
-        hits = uses * chance if attack else 0.0
-        use_time = (1 / uses if uses > 0 else 1.0) + CHARIOT_ADDED_TIME
-        chariot_uses, per_s = chariot_rate(hits, glory["flat"], glory["inc"], use_time, models.UNIQUE_MONSTER_POWER)
+        hits, use_time, glory = spend["hits"], spend["use_time"], spend["glory"]
+        chariot_uses, per_s = spend["uses"], spend["per_s"]
         if chariot_uses > 0:
             mods.append({**models.raw_mod("DPS", "MORE", -100 * chariot_uses * use_time, main.name),
                          models.PLAYER_TIME_KEY: "Liberator's Chariot's charges"})
@@ -255,10 +292,10 @@ def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                                 f"over, A67-61): {upper:,.0f} DPS{ASTERISK}"),
                       "play": f"Charge the boss with Liberator's Chariot each time Glory is full{ASTERISK}"})
     # Honourbound, Oathsworn (valour.honourbound_cycle: the one reading, A67-68 (a))
-    build.knight_glory_consumed = chariot_uses * CHARIOT_GLORY
+    consumed = chariot_uses * CHARIOT_GLORY  # (= glory_consumed(build, main.name, stats): one reading, A67-74)
     if "Honourbound" in have:
         strikes = uses if "strike" in tags else 0.0
-        gain, most, fill, held = valour.honourbound_cycle(texts, strikes, glory_consumed(build), inside)
+        gain, most, fill, held = valour.honourbound_cycle(texts, strikes, consumed, inside)
         waves = strikes if math.isfinite(held) else 0.0
         cycle = fill + held
         how = ("no Valour source (the boss outside your Presence, no Glory consumed): never" if gain <= 0 else

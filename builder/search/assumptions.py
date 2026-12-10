@@ -9327,19 +9327,21 @@ class Assumptions:
                 valour_moves = max(number(fight_moves(build, 0.0)[0]), 0.0)
             except Exception as valour_error:  # (A66-6 (b): said in the row, not silently "no moves")
                 valour_moves, valour_failed = 0.0, f"{type(valour_error).__name__}: {valour_error}"
-            valour_strikes, valour_inside = 0.0, True
+            valour_strikes, valour_inside, valour_stats = 0.0, True, None
             if valour_mod.valour_per_metre(texts) <= 0:
                 try:
                     valour_tags = (build.ctx.gems.get(name) or {}).get("tags") or []
+                    valour_stats = build.call("stats", fields=["Speed", "HitChance"]) or {}
                     if "strike" in {str(t).lower() for t in valour_tags}:
-                        valour_strikes = number(models.at_main_share(build.call("stats", fields=["Speed"])).get("Speed"))
+                        valour_strikes = number(models.at_main_share(valour_stats).get("Speed"))
                     valour_inside = bool(conditions_mod.boss_in_presence(build, None).get("_boss_in_presence", True))
                 except Exception as valour_error:
                     valour_failed = f"{type(valour_error).__name__}: {valour_error}"
             from builder.preview import knight as valour_knight  # (A67-68 (a): the same Glory consumed as the Knight's rows)
 
             valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves, valour_strikes,
-                                                               valour_knight.glory_consumed(build), valour_inside)
+                                                               valour_knight.glory_consumed(build, name, valour_stats),
+                                                               valour_inside)  # (A67-74: this pass's spend)
             if valour_failed and valour_rows:
                 valour_rows[0]["basis"] += f". The fight's moves couldn't be read ({valour_failed}): taken as 0 moves"
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows

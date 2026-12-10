@@ -120,7 +120,7 @@ def test_the_model_applies_the_allocation(monkeypatch):
     spell = _build(("spell",))
     uses, _ = knight.chariot_rate(0.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
     assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == pytest.approx(uses * 3000)
-    assert build.knight_glory_consumed > 0 and knight.glory_consumed(build) == build.knight_glory_consumed
+    assert knight.glory_consumed(build, "Boneshatter", stats) > 0  # (A67-74: read now, not stored by knight_model)
 
 
 def test_a_knight_goes_to_pob_as_a_mercenary_and_reads_back_as_a_knight():
@@ -238,3 +238,19 @@ def test_oathsworns_shrine_is_the_hammer_of_faiths_pool(monkeypatch):
     roll = float(row["value"].split("%")[0]) / 100
     assert speed["value"] == pytest.approx(roll * 30 / 320 * 60, abs=0.05)
     assert any(m.get("name") == "DPS" and m.get("value", 0) > 0 for m in mods)  # (Diamond's crits, x2 / 1.2)
+
+
+def test_the_valour_defence_reads_this_passs_glory_spend(monkeypatch):
+    """AUDIT69 A67-74: glory_consumed reads the Chariot's spend NOW (chariot_spend), not knight_model's last pass: a fresh
+    build gives the same number before knight_model ever ran; a build without Glorious Entrance or not a Knight: 0."""
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0}
+    build = _build()
+    fresh = knight.glory_consumed(build, "Boneshatter", stats)
+    uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
+    assert fresh == pytest.approx(uses * 100)  # (before any knight_model pass: the first pass reads it too)
+    assert knight.chariot_spend(build, "Boneshatter", stats)["uses"] == pytest.approx(uses)
+    build.knight_alloc = {**build.knight_alloc, "nodes": [n for n in build.knight_alloc["nodes"]
+                                                         if n != "Glorious Entrance"]}
+    assert knight.glory_consumed(build, "Boneshatter", stats) == 0.0
+    plain = SimpleNamespace(ctx=SimpleNamespace(gems={}), equipped={})
+    assert knight.glory_consumed(plain, "Boneshatter", stats) == 0.0
