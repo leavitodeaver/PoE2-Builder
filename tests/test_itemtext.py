@@ -346,3 +346,19 @@ def test_a_unique_only_base_reads_as_unique(data):
     base = sorted(bases)[0]
     item = parse(f"Tomorrow's Promise\n{base}\n+10% to Fire Resistance", data)
     assert item.rarity == "UNIQUE" and "which only uniques have" in item.rarity_reason
+
+
+def test_a_base_rares_can_have_is_no_unique_sign(data):
+    # (UI7; AUDIT74 A67-108) Shrine Sceptre: a rare template in PoB (Data/Rares.lua 393-397) and droppable game rows
+    # (FourSceptre6a/b/c); Timeless Jewel: the game's id isn't a unique's
+    from types import SimpleNamespace
+
+    from builder.request import itemtext
+
+    bases = itemtext.unique_only_bases(data)
+    assert "Shrine Sceptre" not in bases and "Timeless Jewel" not in bases and "Permafrost Staff" in bases
+    item = parse("Tomorrow's Promise\nShrine Sceptre\n+10% to Fire Resistance", data)
+    assert item.rarity == "RARE" and item.rarity_choices == ["RARE", "UNIQUE"]
+    # without the game's files (a hosted copy): PoB's rare templates take it out
+    bare = SimpleNamespace(dir=None, uniques=data.uniques, bases=data.bases)
+    assert "Shrine Sceptre" not in itemtext.unique_only_bases(bare)

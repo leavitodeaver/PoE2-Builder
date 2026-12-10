@@ -18,6 +18,7 @@ Pure: no PoB, no I/O; the base and unique lists come from builder.data.GameData 
 """
 from __future__ import annotations
 
+import pathlib
 import re
 from dataclasses import dataclass, field
 
@@ -211,7 +212,11 @@ def infer_rarity(first: str, second: str | None, cat: Catalogue) -> tuple[str, s
 #   (Data/Rares.lua 395-397, Purity Aura Sceptre: with Crafted / Suffix lines, so that paste has both kinds of sign);
 #   and a base no rare can have: PoB marks it hidden (not dropped as a normal base) AND a unique PoB knows uses it
 #   (checked 10 Dec on the vendored data: 20 bases; 231 of the 251 hidden bases are Runemastered / Runeforged / skill
-#   bases no unique uses, so 'hidden' alone settles nothing).
+#   bases no unique uses, so 'hidden' alone settles nothing) AND (UI7; AUDIT74 A67-108) the game's own rows agree:
+#   every BaseItemTypes row of that name has a unique's id (".../FourStaffUnique1"); Shrine Sceptre also has the
+#   droppable FourSceptre6a/b/c rows (and a rare template, PoB Data/Rares.lua 393-397), Timeless Jewel's id is
+#   JewelTimeless: both out (checked 10 Dec, game 26650308: the other 18 have only *Unique* ids). Without the game's
+#   files (a hosted copy), the names PoB's rare templates use are taken out instead.
 # - rare: Prefix / Suffix spec lines naming an affix (PoB writes them for an item's affixes, Item.lua 1894-1900; a
 #   unique has none), {crafted} / {prefix} / {suffix} tags. NOT 'Item Level' (PoB writes it for every rarity, 1921)
 #   nor 'Crafted: true' (set by any advanced copy, 713).
@@ -225,12 +230,42 @@ RARE_SPECS = {"Prefix", "Suffix"}
 
 
 def unique_only_bases(data) -> frozenset[str]:
-    """Bases no rare can have: hidden in PoB's bases (not dropped as a normal base) and a known unique's base."""
+    """Bases no rare can have: hidden in PoB's bases (not dropped as a normal base), a known unique's base, and every
+    game row of that name a unique's (else, without the game's files, no PoB rare template names it)."""
     key = id(data)
     if key not in _unique_only:
         used = {u.get("base") for u in data.uniques}
-        _unique_only[key] = frozenset(b["name"] for b in data.bases if b.get("hidden") and b["name"] in used)
+        names = {b["name"] for b in data.bases if b.get("hidden") and b["name"] in used}
+        ids = _game_base_ids(data)
+        if ids is not None:
+            names = {n for n in names if ids.get(n) and all("Unique" in i.rsplit("/", 1)[-1] for i in ids[n])}
+        else:
+            names -= _rare_template_lines(data)
+        _unique_only[key] = frozenset(names)
     return _unique_only[key]
+
+
+def _game_base_ids(data) -> dict[str, list[str]] | None:
+    """Base name -> the game's BaseItemTypes ids with that name (the newest data/game-*/tables), or None."""
+    import json
+
+    root = getattr(data, "dir", None)
+    if root is None:
+        return None
+    found = sorted(p for p in pathlib.Path(root).parent.glob("game-*") if (p / "tables" / "BaseItemTypes.json").exists())
+    if not found:
+        return None
+    out: dict[str, list[str]] = {}
+    for row in json.loads((found[-1] / "tables" / "BaseItemTypes.json").read_text(encoding="utf-8")):
+        if row.get("Name"):
+            out.setdefault(row["Name"], []).append(str(row.get("Id") or ""))
+    return out
+
+
+def _rare_template_lines(data) -> set[str]:
+    """Every line of PoB's rare templates (Data/Rares.lua beside the vendored PoB), or none."""
+    root = pathlib.Path(__file__).resolve().parents[2] / "vendor" / "PathOfBuilding-PoE2" / "src" / "Data" / "Rares.lua"
+    return {line.strip() for line in root.read_text(encoding="utf-8").splitlines()} if root.exists() else set()
 
 
 _unique_only: dict[int, frozenset[str]] = {}
