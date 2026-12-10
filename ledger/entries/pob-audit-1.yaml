@@ -88,3 +88,27 @@
             "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_burnins.py (POE2T18023)"]
   test_in_game: "Burning Inscription's ground under a boss you haven't otherwise Ignited: does it Ignite, and for how much (20% of maximum Mana as Fire a hit)?"
   status: proposed
+
+- id: model-poba1-primal-strikes-exposure
+  title: "Primal Strikes' Final Strike Exposure only after a landed Final Strike (PoB keeps it on all the time: an OVERCOUNT)"
+  kind: model
+  model: primal_exposure_model
+  stats: ["all_exposure_on_hit_magnitude"]
+  skill: ["Primal Strikes"]
+  confidence: MEDIUM
+  notes: >-
+    The Final Strike set carries all_exposure_on_hit_magnitude 50 ("Inflict Elemental Exposure on Hit, lowering Total
+    Elemental Resistances by {0}%"; the skill: "The third attack is a large swipe that inflicts Elemental Exposure").
+    PoB merges the GlobalEffect mods of the stat sets it doesn't score (CalcActiveSkill mergeSkillInstanceMods 128-137),
+    so the Exposure Debuff is on the boss all the time (probe POE2T18020: Skill:PrimalStrikesPlayer's 50 on the enemy,
+    applied as -25 resistance). Our model: up while a landed Final Strike falls in the last 4 s (Exposure's default
+    duration; its duration lines not read), Final Strikes once a combo (PoB's per-set Speed, Crescendo's repeated step
+    included) at PoB's HitChance, random phase; PoB's applied cut M becomes max(M x uptime, the other Exposure sources'),
+    put back as a +Resist BASE on the boss (bridge poba1EnemyExposure reads M). Probe POE2T18024: one combo every 3.83 s,
+    76% hit chance, 77% uptime: -25% -> -19.2%, boss resistances 20 -> 25.8, TotalDPS 38.42 -> 36.34. My earlier route
+    (#223 "never applied", POE2T18010) was wrong and is withdrawn.
+  sources: ["builder/search/pobaudit1.py (primal_exposure_model, primal_exposure_cut, exposure_uptime)",
+            "engine/bridge.lua (poba1EnemyExposure)", "builder/search/assumptions.py (GEM11 combo block, POBA1 #223 grant)",
+            "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_primal6.py (POE2T18024)"]
+  test_in_game: "Primal Strikes: is the boss Exposed before your first Final Strike, and how long after the last one does it last?"
+  status: proposed

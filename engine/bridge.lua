@@ -5242,6 +5242,30 @@ function bridge.poba1AttackSpeedMods()
 		inc = jsonNumber(inc), more = jsonNumber(more) }
 end
 
+-- (POBA1 #223) The boss's Exposure as PoB's perform left it (bridge-side read for pobaudit1's Exposure checks): per element,
+-- every <Element>Exposure BASE entry on the enemy (value, source), its <Element>Resist BASE entries and their total.
+function bridge.poba1EnemyExposure()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not (env and env.enemyDB) then
+		return { found = false }
+	end
+	local out = { found = true }
+	for _, element in ipairs({ "Fire", "Cold", "Lightning" }) do
+		local list = { }
+		for _, entry in ipairs(env.enemyDB:Tabulate("BASE", nil, element .. "Exposure")) do
+			list[#list + 1] = { value = jsonNumber(entry.value), source = tostring(entry.mod.source) }
+		end
+		local resists = { }  -- (each <Element>Resist BASE entry: PoB's applied Exposure is one, with its source's name)
+		for _, entry in ipairs(env.enemyDB:Tabulate("BASE", nil, element .. "Resist")) do
+			resists[#resists + 1] = { value = jsonNumber(entry.value), source = tostring(entry.mod.source) }
+		end
+		out[element] = { exposure = list, resists = resists,
+			resist = jsonNumber(env.enemyDB:Sum("BASE", nil, element .. "Resist")),
+			has = env.enemyDB:Flag(nil, "Condition:Has" .. element .. "Exposure") and true or false }
+	end
+	return out
+end
+
 -- (MECH116, POBR1) The boss's Fire / Cold / Lightning resistances as PoB's calcResistForType reads them for a damage over
 -- time (CalcOffence 686-699: enemyDB's sums, the curses' and exposures' changes in, the config's max; no penetration),
 -- for models.presence_lowest_ignite: "Enemies in your Presence Resist Elemental Damage based on their Lowest Resistance",

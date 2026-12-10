@@ -184,6 +184,98 @@ def rapid_casting_eight_model(pct: float, found: list, main, persistent: set, fi
     return models.main_group_only([models.raw_mod("Speed", "INC", pct * gap, main.name, mod_flags=["Cast"])], main), [note]
 
 
+
+# Primal Strikes' Final Strike Exposure (POBA1 #223, an OVERCOUNT; the manager's ruling 10 Dec 02:15 on my route, a grant
+# recorded in r10/shared_functions.tsv). The game: the Final Strike set (PrimalStrikesFinalPlayer; PoB act_dex.lua "Final
+# Strike") carries all_exposure_on_hit_magnitude 50, "Inflict Elemental Exposure on Hit, lowering Total Elemental
+# Resistances by {0}%" (stat_descriptions 4306); the skill's description: "The third attack is a large swipe that inflicts
+# Elemental Exposure". So the boss is Exposed only for the Exposure's duration after a landed Final Strike. PoB maps the
+# stat to Fire / Cold / LightningExposure BASE Debuffs (SkillStatMap 1765) and merges the GlobalEffect mods of the stat sets
+# it does NOT score too (CalcActiveSkill mergeSkillInstanceMods 128-137), so the Exposure is on the boss all the time
+# whatever set is scored (probe POE2T18020: Skill:PrimalStrikesPlayer's 50 on the enemy, Has<Element>Exposure set). My
+# first route (#223 "never applied", POE2T18010) misread the boss's 45 -> 20 resistance as unchanged: WITHDRAWN.
+# Modelled: the Exposure is up while a landed Final Strike falls in the last 4 s (KeywordPopups Exposure's default duration,
+# conditions.EXPOSURE_DURATION; Exposure duration lines not read, the lower reading). Final Strikes come once a combo, every
+# T s (the combo's step times from PoB's per-set Speed, Crescendo's repeated last step included, as GEM11's combo model),
+# each landing at PoB's HitChance p; with a random phase, uptime u = 1 - (1-p)^k (1 - p r) where D/T = k + r. PoB's applied
+# cut M (its <Element>Resist BASE entry from Primal Strikes, the build's Exposure effect lines already in it) becomes
+# max(M u, the other Exposure sources' own cut) through a +<Element>Resist BASE on the boss (exposures don't add: the
+# largest one applies, CalcPerform 3478-3505; the average of a max taken as the max of the averages, LOW). Only where Primal
+# Strikes' Exposure is the one PoB applied; nothing where another source is larger. 1.0: the 50 is the skill's own figure
+# (the 1.0 notes' default -30% applies only "if not otherwise specified"; no Primal Strikes line in 1.0.0.md).
+PRIMAL_STRIKES = "Primal Strikes"
+PRIMAL_FINAL_SET = "Final Strike"
+PRIMAL_SOURCE = "Skill:PrimalStrikesPlayer"
+PRIMAL_EXPOSURE_ENTRY = "model-poba1-primal-strikes-exposure"
+ELEMENTS = ("Fire", "Cold", "Lightning")
+
+
+def exposure_uptime(period: float, chance: float, duration: float) -> float:
+    """Share of the time a debuff of `duration` s is up when a try comes every `period` s and lands at `chance`."""
+    if period <= 0 or chance <= 0 or duration <= 0:
+        return 0.0
+    chance = min(chance, 1.0)
+    ratio = duration / period
+    k = int(ratio)
+    r = ratio - k
+    return min(1.0, 1 - (1 - chance) ** k * (1 - chance * r))
+
+
+def primal_exposure_cut(read: dict, up: float) -> dict[str, tuple[float, float, float]]:
+    """{element: (PoB's applied cut M, the cut kept, the correction)} from bridge poba1EnemyExposure's `read`."""
+    out = {}
+    for element in ELEMENTS:
+        row = (read or {}).get(element) or {}
+        applied = -sum(number(e.get("value")) for e in row.get("resists") or [] if e.get("source") == PRIMAL_SOURCE)
+        own = max((number(e.get("value")) for e in row.get("exposure") or [] if e.get("source") == PRIMAL_SOURCE),
+                  default=0.0)
+        if applied <= 0 or own <= 0:
+            continue
+        scale = applied / own  # (the build's Exposure effect, as PoB applied it)
+        other = max((number(e.get("value")) * scale for e in row.get("exposure") or []
+                     if e.get("source") != PRIMAL_SOURCE and not str(e.get("source")).startswith("Assumption")),
+                    default=0.0)
+        kept = max(applied * up, min(other, applied))
+        out[element] = (applied, kept, applied - kept)
+    return out
+
+
+def primal_exposure_model(main, sets: list[dict], hit_chance: float, repeat_final: bool, duration: float,
+                          read: dict, forbidden=frozenset()) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): `sets` the main group's setRates; `hit_chance` PoB's HitChance (%); `repeat_final` Crescendo;
+    `read` bridge poba1EnemyExposure."""
+    from builder.search import models  # (late: models imports much of the search)
+    if main is None or main.name != PRIMAL_STRIKES or PRIMAL_EXPOSURE_ENTRY in forbidden:
+        return [], []
+    steps = models.COMBO_SEQUENCES[PRIMAL_STRIKES]
+    if repeat_final:
+        steps = steps + steps[-1:]
+    speed = {s.get("label"): number(s.get("Speed")) for s in sets}
+    if any(speed.get(label, 0) <= 0 for label in steps):
+        return [], []
+    period = sum(1 / speed[label] for label in steps)
+    finals = sum(1 for label in steps if label == PRIMAL_FINAL_SET)
+    chance = max(0.0, min(number(hit_chance), 100.0)) / 100
+    chance = 1 - (1 - chance) ** finals  # (Crescendo's two Final Strikes back to back: one try at 1 - (1-p)^2)
+    up = exposure_uptime(period, chance, duration)
+    cuts = primal_exposure_cut(read, up)
+    if not cuts:
+        return [], []
+    shown = cuts.get("Lightning") or next(iter(cuts.values()))
+    note = {"label": f"{PRIMAL_STRIKES}: Final Strike Exposure only after a Final Strike*",
+            "value": f"-{shown[1]:.1f}% resistances (PoB: -{shown[0]:g}%)", "confidence": "MEDIUM",
+            "entry": PRIMAL_EXPOSURE_ENTRY,
+            "basis": (f"its Final Strike inflicts Elemental Exposure (the set's own 50%); one combo every {period:.2f} s, "
+                      f"landing {chance:.0%} a combo, Exposure {duration:g} s: up {up:.0%} of the fight. PoB keeps it on "
+                      f"all the time (it merges the unscored sets' debuffs): -{shown[0]:g}% taken to -{shown[1]:.1f}% "
+                      "(another Exposure source: the larger of the two, LOW; Exposure duration lines not read)"),
+            "play": (f"Finish the combo with the Final Strike at least every {duration:g} s: the boss's elemental "
+                     f"resistances -{shown[0]:g}% {up:.0%} of the time; never finishing it: none.")}
+    mods = [models.raw_mod(f"{element}Resist", "BASE", fix, enemy=True)
+            for element, (_, _, fix) in cuts.items() if fix > 1e-9]
+    return mods, [note]
+
+
 # Burning Inscription's Ignite (POBA1 #334, an UNDERCOUNT; the manager's ruling 10 Dec 02:15, a grant recorded in
 # r10/shared_functions.tsv, through MECH84's existing ground path). The game: TriggeredBurningRunesPlayer "Create Ignited
 # Ground Igniting Enemies based on a percentage of your Maximum Mana" (PoB sup_int.lua 1242; the support's description:

@@ -10738,6 +10738,12 @@ class Assumptions:
                                                                       models.CRESCENDO_STAT))))  # (GEM67: Crescendo)
             hand_mods, hand_notes = hand_mods + combo_mods, hand_notes + combo_notes
             hit_cut(build, combo_mods, main.name)  # (GEM33: its hit part, the mod's hit_cut)
+            if main.name == pobaudit1.PRIMAL_STRIKES:  # (POBA1 #223: the Final Strike's Exposure at its uptime, a grant 10 Dec 02:15)
+                poba1_mods, poba1_notes = pobaudit1.primal_exposure_model(
+                    main, sets, models.number(build.call("stats", fields=["HitChance"]).get("HitChance")),
+                    bool(models.number((main.support_stats or {}).get(models.CRESCENDO_STAT))),
+                    conditions_mod.EXPOSURE_DURATION, build.call("poba1EnemyExposure"), forbidden)
+                hand_mods, hand_notes = hand_mods + poba1_mods, hand_notes + poba1_notes
             fin_share, fin_how = (finality_share_of(build, source_lines) if models.FINALITY_ENTRY not in forbidden
                                   else (0.0, ""))  # (MECHC72: Duality's Finality, models.FINALITY's note)
             if fin_share > 0:

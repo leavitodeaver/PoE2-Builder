@@ -93,6 +93,46 @@ def test_rapid_casting_three_counts_spells_over_eight_seconds_with_instant_ones(
                                                {pobaudit1.RAPID_CASTING_ENTRY}) == ([], [])
 
 
+def test_exposure_uptime_periodic_tries():
+    assert pobaudit1.exposure_uptime(4.0, 1.0, 4.0) == 1.0
+    assert abs(pobaudit1.exposure_uptime(8.0, 1.0, 4.0) - 0.5) < 1e-9
+    assert abs(pobaudit1.exposure_uptime(2.0, 0.5, 4.0) - 0.75) < 1e-9  # two tries in the window
+    assert pobaudit1.exposure_uptime(0.0, 1.0, 4.0) == 0.0
+
+
+def _primal_sets(normal=2.0, final=1.0):
+    return [{"label": "Normal Strikes", "Speed": normal, "TotalDPS": 100}, {"label": "Spirits", "Speed": 1.0},
+            {"label": "Final Strike", "Speed": final, "TotalDPS": 150}]
+
+
+def _read(applied=50.0, other=None):
+    row = {"exposure": [{"value": 50, "source": pobaudit1.PRIMAL_SOURCE}],
+           "resists": [{"value": 45, "source": "Config"}, {"value": -applied, "source": pobaudit1.PRIMAL_SOURCE}]}
+    if other:
+        row["exposure"].append({"value": other, "source": "Config"})
+    return {"found": True, **{e: row for e in ("Fire", "Cold", "Lightning")}}
+
+
+def test_primal_exposure_cuts_pobs_always_on_50_to_the_final_strikes_uptime():
+    main = models.Skill(name="Primal Strikes", group=1, attack=True, stat_set="Normal Strikes")
+    # combo 0.5 + 0.5 + 1 = 2 s, Exposure 4 s, every Final Strike lands: up all the time, nothing to cut
+    mods, notes = pobaudit1.primal_exposure_model(main, _primal_sets(), 100, False, 4.0, _read())
+    assert mods == [] and notes
+    # slow combo 0.5 + 0.5 + 7 = 8 s: half the time, so +25 resistance back on each element
+    mods, _ = pobaudit1.primal_exposure_model(main, _primal_sets(final=1 / 7), 100, False, 4.0, _read())
+    assert {m["name"] for m in mods} == {"FireResist", "ColdResist", "LightningResist"}
+    assert all(m["enemy"] and abs(m["value"] - 25) < 1e-6 for m in mods)
+    # another Exposure source of 30 holds the floor: 50 -> 30, +20 back
+    mods, _ = pobaudit1.primal_exposure_model(main, _primal_sets(final=1 / 7), 100, False, 4.0, _read(other=30))
+    assert abs(mods[0]["value"] - 20) < 1e-6
+    # PoB applied another source, not Primal Strikes': nothing
+    assert pobaudit1.primal_exposure_model(main, _primal_sets(final=1 / 7), 100, False, 4.0, _read(applied=0)) == ([], [])
+    other = models.Skill(name="Ice Strike", group=1, attack=True, stat_set="Normal Strikes")
+    assert pobaudit1.primal_exposure_model(other, _primal_sets(), 100, False, 4.0, _read()) == ([], [])
+    assert pobaudit1.primal_exposure_model(main, _primal_sets(final=1 / 7), 100, False, 4.0, _read(),
+                                           {pobaudit1.PRIMAL_EXPOSURE_ENTRY}) == ([], [])
+
+
 def test_burning_inscription_ground_names_its_fire_from_maximum_mana():
     assert pobaudit1.burning_inscription_fire("Burning Inscription", {"Mana": 1000}) == 200
     assert pobaudit1.burning_inscription_fire("Incinerate", {"Mana": 1000}) is None
