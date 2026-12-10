@@ -475,6 +475,8 @@ FEEDER_SECONDS = 60.0
 # FINISH_PASSES passes in all; the result says how many it took (finish_to_rest). An under-finished delivered build is
 # an UNDERCOUNT the user sees.
 FINISH_PASSES = 4
+# (SEARCH73: models.LEDGER_PIN's note) the finish compares the time ledger's contested orders; "0": off (as before)
+LEDGER_PIN = os.environ.get("POE2_SEARCH_LEDGER_PIN", "1") != "0"
 FINISH_REST = 0.001  # (0.1%: the manager's)
 
 
@@ -520,6 +522,13 @@ def finish_to_rest(search: "Search", one_pass, done: int = 0) -> list[float]:
         lower = "the lower" if shown[1] <= other[1] else "the LAST (the lower could not be put back)"
         note = (f"the finish did not settle: two states, {lower} shown (DPS {shown[1]:,.0f} shown; the other state "
                 f"read {other[1]:,.0f}; passes {passes}, cap {FINISH_PASSES})")
+    # (SEARCH73: models.LEDGER_PIN's note) the time ledger's contested order chosen by the score, then one more pass in
+    # the chosen order so the finished-state steps read it (it counts against no cap: a reading, not a settle)
+    compare = getattr(search, "ledger_compare", None)
+    if callable(compare) and (chosen := compare()) and chosen.get("changed"):
+        one_pass()
+        passes += 1
+        readings.append(reading()[1])
     search.finish_passes, search.finish_at_rest, search.finish_readings = passes, rested, readings
     search.finish_note = note
     return readings
@@ -1664,7 +1673,7 @@ class Search:
     # groups are written by the assumptions AFTER the conditions settle, so a restore that left them would have the next
     # settle read the trial's beasts)
     BUILD_FIELDS = ("weighed_dps", "minion_alive", "minion_boss_kills", "beast_grounds", "beast_breaks", "companion_dropped",
-                    "main_totem_place")  # (TIME5: main_totem_place)
+                    "main_totem_place", "ledger_pin")  # (TIME5: main_totem_place; SEARCH73: ledger_pin)
     ASSUMPTION_FIELDS = ("mods", "active", "extra_groups", "stat_sets", "infused", "infused_skipped", "cooldown_fallback",
                          "count_held")  # (MECHD30: mana_cap's cut through a totem main's kept totems)
 
@@ -1763,6 +1772,54 @@ class Search:
         self.gear.sync_flasks()
 
     SETTLE_ROUNDS = 10  # (settle_still: the boss's Freeze on you settles in 3-4, MECHC40's probe POE2T3739)
+
+    def ledger_note(self) -> dict | None:
+        """The time ledger's note (models.player_time_ledger) from the last models pass, or None."""
+        return next((n for n in getattr(getattr(self, "assumptions", None), "active", None) or []
+                     if n.get("label") == "The player's time, shared out*" and isinstance(n.get("shares"), dict)), None)
+
+    def ledger_compare(self) -> dict | None:
+        """(SEARCH73; models.LEDGER_PIN's note) Where the time ledger's order is contested (its note), the build settled
+        (at most DISTANCE_SETTLES rounds) under the free ledger, the main first and the side skills first, each scored;
+        the best kept (Build.snapshot / restore; build.ledger_pin) and the play guide's row says each reading. None when
+        off or not contested; else {"pin", "changed", "readings"}."""
+        from builder.search import models
+
+        build = self.build
+        note = self.ledger_note()
+        if not LEDGER_PIN or note is None or not note.get("contested") or not hasattr(build, "snapshot"):
+            return None
+        start_pin = getattr(build, "ledger_pin", None)
+        start = build.snapshot()
+        readings: dict = {}
+        for pin in (start_pin, *(p for p in (None, models.LEDGER_PIN_MAIN, models.LEDGER_PIN_SIDE) if p != start_pin)):
+            if pin != start_pin:
+                build.restore(start)
+                build.ledger_pin = pin
+                for _ in range(DISTANCE_SETTLES):
+                    if not self.settle():
+                        break
+                build.score = build.objective.score(build.stats)
+            now = self.ledger_note() or {}
+            readings[pin] = {"score": build.score, "dps": build.objective.dps(build.stats),
+                             "main": models.number((now.get("shares") or {}).get("main")),
+                             "snap": build.snapshot() if pin != start_pin else start}
+        best = max(readings, key=lambda p: (readings[p]["score"], p == start_pin))
+        build.restore(readings[best]["snap"])
+        build.ledger_pin = best
+        what = {None: "by what each pays (the ledger's own order)", models.LEDGER_PIN_MAIN: "the main skill first",
+                models.LEDGER_PIN_SIDE: "the pressed side skills first"}
+        self.play_notes["ledgerOrder"] = {
+            "label": "The player's time: who gets the contested time*", "value": what[best],
+            "basis": ("the presses ask more of the fight than is left, and the build reads differently with each order "
+                      "(the ledger's two self-consistent states, SEARCH73): "
+                      + "; ".join(f"{what[p]}: {r['dps']:,.0f} DPS (main skill {r['main']:.0%} of your time)"
+                                  for p, r in readings.items())
+                      + f"; the best kept: {what[best]}"),
+            "play": "; ".join(f"{what[p]}: {r['dps']:,.0f} DPS" for p, r in readings.items()),
+            "confidence": "MEDIUM (each order settled and scored on the finished build)"}
+        return {"pin": best, "changed": best != start_pin,
+                "readings": {str(p): {k: v for k, v in r.items() if k != "snap"} for p, r in readings.items()}}
 
     def settle_still(self) -> int:
         """Resolve until the conditions and assumptions stop moving (at most SETTLE_ROUNDS), as the search's own end

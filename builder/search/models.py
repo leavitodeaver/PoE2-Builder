@@ -33683,6 +33683,9 @@ class TimeAsks:
     effects: frozenset = frozenset()  # (TIME3: presses with an effect their gross doesn't price: time_effects)
     free: str | None = None  # (TIME2: why the main's damage needs no casts of the player's, "" when its data says it
     # needs them: Assumptions.main_free; (TIME3) None: not judged from data, the press models' minion reading stands)
+    # (SEARCH73: LEDGER_PIN's note) None: the main ranks by its pay; "main": before every pressed damage group; "side":
+    # after them (it gets what they leave)
+    pin: str | None = None
 
     @property
     def lines(self) -> float:
@@ -33800,6 +33803,21 @@ def _time_pieces(g: dict) -> list[dict]:
             {"of": g, "time": time - need, "pay": add_pay}]
 
 
+# (SEARCH73; GLANCE1's A63-18 / 7504012345 via the manager 10 Dec 10:23, an UNDERCOUNT; the TIME lane parked, a GRANT for
+# this code in r10/shared_functions.tsv) The ledger fills an over-asked fight by each consumer's pay a second, read from the
+# state the last round left: the inputs follow the allocation (a skill given the time keeps up what pays it), so a build
+# can have TWO self-consistent allocations. GLANCE1's probe p18651: the main's share flipped whole between Twister taking
+# the time (Glacial Lance 0%) and Glacial Lance taking it (75.2%), across rounds, and a run could deliver the worse one
+# (Glacial Lance pays 55,540 a second of your time, Twister 38,359). Damping would only freeze whichever came first. So the
+# order is a PLAY choice: the player decides whether the main skill or the pressed side skills get the contested time.
+# TimeAsks.pin forces it ("main": the main ranks above every pressed damage group; "side": below them, it gets what they
+# leave; the Commands' give-way rule still reads the main's own pay), and Search.ledger_compare (the finish:
+# inner.finish_to_rest) settles the build under the free ledger and each pin, scores each, keeps the best, and writes the
+# play guide's row with each reading. The note's "contested" says when the order can matter (over-asked, a main that needs
+# the player's casts, a pressed damage group beside it).
+LEDGER_PIN_MAIN, LEDGER_PIN_SIDE = "main", "side"
+
+
 def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[dict], scales: dict[str, float],
                        notes: list[dict], asks: TimeAsks) -> tuple[dict[str, float], list[dict]]:
     """(TIME1, the ledger's note above) press_model's scales and notes with the presses and the main skill held to the
@@ -33858,13 +33876,16 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
             c["fit"] = 0.0
     live = [c for c in cmds if id(c) not in gave]
     asked = sum(g["time"] for g in damage) + sum(c["time"] for c in live)
+    # (SEARCH73: LEDGER_PIN's note) the main's place in the order: its pay, or the pin
+    order_pay = (math.inf if asks.pin == LEDGER_PIN_MAIN else -1.0 if asks.pin == LEDGER_PIN_SIDE else main_pay)
+    contested = (asked > room + 1e-12 and main is not None and not free_main and not triggered_main and bool(damage))
     if asked > room + 1e-12:
         left, main_share = room, 0.0
         main_done = triggered_main or main is None or free_main
         taken = {id(g): 0.0 for g in damage}
         # (TIME6: granted_ratio's note) a storm's asked time comes in two pieces, the time that keeps it up first
         for g in sorted([p for g in damage for p in _time_pieces(g)] + live, key=lambda g: -g["pay"]):
-            if not main_done and main_pay > g["pay"]:
+            if not main_done and order_pay > g["pay"]:
                 main_share, left, main_done = left, 0.0, True
             take = min(g["time"], left)
             if "of" in g:
@@ -33982,6 +34003,7 @@ def player_time_ledger(rates: list[dict], main_rate: dict | None, spent: list[di
                  + f", {who}'s own extra casts {lines:.0%}" + (f", other presses {objective:.0%}" if objective > 0 else "")
                  + "".join(f", {what} {granted[what]:.0%}" for what, _ in asks.deducted + asks.charged)),
         "confidence": "MEDIUM (each consumer's own uses x its time a use)",
+        "contested": contested, "pin": asks.pin,  # (SEARCH73: Search.ledger_compare reads them)
         "shares": {"lines": lines, "objective": objective, "main": main_share,
                    "deducted": {what: granted[what] for what, _ in asks.deducted},
                    "charged": {what: granted[what] for what, _ in asks.charged},

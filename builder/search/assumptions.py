@@ -12957,7 +12957,8 @@ class Assumptions:
                                models.time_gross(self.mods),  # (TIME2: what each pays a second)
                                self.press_adds(),  # (TIME3: the models' adds a pressed group's uses make)
                                models.time_effects(self.mods),  # (TIME3: presses with an unpriced effect)
-                               self.main_free(main_index, main_name))  # (TIME2: a main that needs no casts)
+                               self.main_free(main_index, main_name),  # (TIME2: a main that needs no casts)
+                               pin=getattr(self.build, "ledger_pin", None))  # (SEARCH73: Search.ledger_compare's choice)
 
     def press_adds(self) -> dict[int, float]:
         """(TIME3) {group: the models' added DPS its asked presses make}, from the last finished models() pass
