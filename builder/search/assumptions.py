@@ -3415,6 +3415,42 @@ def forge_own_cooldown(row: dict) -> float:
     return max(cooldown - added, 0.0)
 
 
+def cry_cast(build: Build) -> float:
+    """(MECHBB6, models.forge_lodged_wait) the quickest cast (s) of the build's own Warcries (enabled groups, not
+    triggered: their useRates castRate), the cry a player shatters a lodged hammer with; 0 with none read."""
+    ctx = build.ctx
+    granted = getattr(ctx, "all_gems", None)
+    indices, actives = [], []
+    for group in build.groups():
+        if group.get("enabled") is False:
+            continue
+        for n, x in enumerate(group.get("skills") or [], 1):
+            if "Warcry" in (gem_of(ctx, x["name"], None).get("skillTypes") or []) and not x.get("triggered"):
+                indices.append(group["index"]); actives.append(n)
+    if not indices:
+        return 0.0
+    times = [1.0 / number(r.get("castRate")) for r in build.call("useRates", indices=indices, actives=actives)["rates"]
+             if number(r.get("castRate")) > 0]
+    return min(times, default=0.0)
+
+
+def forge_stay(stats: dict, radius: float, throw: float, cooldown: float, cries: float, cry: float,
+               lying: float) -> tuple[float, float, str]:
+    """(MECHBB6, models.forge_lodged_wait) (the share of a lodged hammer's Fissures that find the boss, the same with
+    every move its mean length, how): the fixed wait for its cry, bosses.still_there; the old uniform window a row."""
+    from builder.search import bosses as bosses_mod
+
+    wait = models.forge_lodged_wait(throw, cooldown, cries, cry)
+    there, how = bosses_mod.still_there(stats, radius, wait)
+    fixed = bosses_mod.still_there(stats, radius, wait, moves="fixed")[0]
+    window = models.detonated_wait(cries, lying)
+    old = bosses_mod.stay_share(stats, radius, window)[0]
+    return there, fixed, (f"each hammer waits lodged {wait:.2f} s for its cry (cried as soon as one is ready: a cry every "
+                          f"{1 / cries:.2f} s less the {throw:.2f} + {cooldown:g} s cycle, at least the cry's "
+                          f"{cry:.2f} s cast; MECHBB6), its {radius:.1f} m Fissures: {how}; rows: a wait spread over "
+                          f"the cry spacing ({window:.1f} s, the old reading) x{old:.2f}")
+
+
 def fissure_distance(build: Build) -> float | None:
     """(MECHB114, models.fissure_branch_reach) your distance from the boss centre in metres: PoB's enemyDistance (10 a
     metre, the conditions' choice), None when unset (the model takes conditions.MELEE_DISTANCE's 2 m)."""
@@ -10930,6 +10966,12 @@ class Assumptions:
                                                                  "detonationTime")) or models.GAS_GRENADE_FUSE)
                 # (GEM73, models.NO_HIT_PLAIN: the cloud's Poison applications and Gas Grenade's share of the fight)
                 det_cloud = (det_poisons, main_time_share(build, main))
+            fh_row = None
+            if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
+                fh_row = next(iter(build.call("useRates", indices=[group["index"]],
+                                              actives=[group.get("mainActiveSkill") or 1])["rates"]), {})
+                if number(fh_row.get("castRate")) > 0 and forge_own_cooldown(fh_row) > 0:
+                    det_share = 1.0
             det_stay = None
             if main.name in models.DETONATED_STAY and det_rate > 0:  # (GEM47: MECHD9's reader rule, the boss moves off)
                 from builder.search import bosses
@@ -10944,6 +10986,10 @@ class Assumptions:
                 det_stay = (there, there_fixed, f"set off within {wait:.1f} s of landing (one every "
                             f"{1 / det_rate:.1f} s, its {det_seconds or base_seconds:g} s life the cap), its "
                             f"{radius:.1f} m area: {there_how}")
+                if det_share == 1.0 and fh_row is not None:  # (MECHBB6: a lodged hammer's fixed wait for its cry)
+                    det_stay = forge_stay(stats, radius, 1.0 / number(fh_row.get("castRate")),
+                                          forge_own_cooldown(fh_row), det_rate, cry_cast(build),
+                                          det_seconds or base_seconds)
             det_lodged = None
             if main.name == models.STORM_LANCE:  # (GEM48, R66-5: its lodged zaps reach the boss only while it stays)
                 from builder.search import bosses
@@ -10952,12 +10998,6 @@ class Assumptions:
                 zap, zap_how = bosses.stay_share(stats, reach, life)
                 zap_fixed, _ = bosses.stay_share(stats, reach, life, moves="fixed")
                 det_lodged = (zap, zap_fixed, f"its {reach:.1f} m reach over its {life:g} s: {zap_how}")
-            fh_row = None
-            if main.name == models.FORGE_HAMMER and det_rate > 0:  # (MECHBB5: each hammer waits lodged for the cry)
-                fh_row = next(iter(build.call("useRates", indices=[group["index"]],
-                                              actives=[group.get("mainActiveSkill") or 1])["rates"]), {})
-                if number(fh_row.get("castRate")) > 0 and forge_own_cooldown(fh_row) > 0:
-                    det_share = 1.0
             det_per_use = 1.0
             if main.name == "Rapid Assault":  # (GEM69: its quality's extra spearhead chance, models.spearheads_a_use)
                 det_per_use = models.spearheads_a_use(
@@ -22500,9 +22540,14 @@ class Assumptions:
             wait = models.detonated_wait(cries, models.DETONATED_SETS[hammer][3])
             stay, stay_how = bosses_mod.stay_share(boss_stats, fis_radius, wait)
             fixed = bosses_mod.stay_share(boss_stats, fis_radius, wait, moves="fixed")[0]
+            if lodged > 0:  # (MECHBB6: a lodged hammer waits a fixed time for its cry, models.forge_lodged_wait)
+                stay, fixed, stay_how = forge_stay(boss_stats, fis_radius, 1.0 / number(rate.get("castRate")),
+                                                   forge_own_cooldown(rate), cries, cry_cast(build),
+                                                   models.DETONATED_SETS[hammer][3])
+                stay_how = f"; its Fissures find the boss there: {stay_how} (MECHD9's reader rule)"
             stay_how = (f"; its Fissures set off within {wait:.1f} s of the hammer landing find the boss there: {stay_how} "
-                        f"(MECHD9's reader rule): x{stay:.2f}; rows: the boss standing still x1, every move its mean "
-                        f"length x{fixed:.2f}")
+                        f"(MECHD9's reader rule)" if lodged <= 0 else stay_how) + (
+                        f": x{stay:.2f}; rows: the boss standing still x1, every move its mean length x{fixed:.2f}")
         share *= stay
         real = impact + share * fissures
         count_how = ""

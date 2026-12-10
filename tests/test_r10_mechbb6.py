@@ -130,3 +130,25 @@ def test_verglas_gain_falls_with_the_walk_out():
     gain = lambda got: models.verglas_model(main, [models.VERGLAS], 0.0, 0.0, "", "", 0.0, 0.0, "",
                                             others=(("Midnight Zenith", got[0], got[1], got[2]),))[0][0]["value"]
     assert gain(walked) < gain(still)
+
+
+# --- Forge Hammer: a lodged hammer's Fissures wait a fixed time for their cry (MECHBB5's leftover (4); a small UNDER) ---
+
+def test_forge_lodged_wait_is_the_cry_period_less_the_cycle_at_least_the_cast():
+    # (a cry every 10 s, a 1 s throw + 8 s cooldown: lands 9 s after the last shatter, waits 1 s)
+    assert models.forge_lodged_wait(1.0, 8.0, 0.1, 0.5) == pytest.approx(1.0)
+    # (cries come oftener than throws: cried as soon as it lands, the cry's own cast)
+    assert models.forge_lodged_wait(1.0, 8.0, 0.5, 0.88) == pytest.approx(0.88)
+    assert models.forge_lodged_wait(1.0, 8.0, 0.0, 0.88) == 0.0
+
+
+def test_forge_stay_beats_the_uniform_window_for_a_moving_boss():
+    from builder.search import bosses
+    boss = next(({"_boss": n} for n in getattr(bosses, "PRESETS", []) if bosses.relocations({"_boss": n}, gain=False)[0] > 0),
+                None)
+    if boss is None:
+        pytest.skip("no moving preset")
+    there, fixed, how = assumptions.forge_stay(boss, 1.5, 1.0, 8.0, 0.5, 0.88, 12.0)
+    old = bosses.stay_share(boss, 1.5, models.detonated_wait(0.5, 12.0))[0]
+    assert there == pytest.approx(bosses.still_there(boss, 1.5, 0.88)[0])
+    assert there >= old and f"x{old:.2f}" in how and "0.88 s" in how

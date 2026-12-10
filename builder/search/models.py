@@ -44566,6 +44566,19 @@ def forge_lodged_rate(throw: float, cooldown: float, cries: float) -> float:
     return min(1.0 / (max(throw, 0.0) + max(cooldown, 0.0)), cries)
 
 
+# (MECHBB6, MECHBB5's leftover (4): a small UNDERCOUNT) The lodged cycle's Fissures wait a FIXED time for their cry, not
+# a uniform share of the cry spacing (detonated_wait): a player who leaves the hammer lodged for a Warcry cries as soon as
+# one is ready. The hammer lands throw + cooldown after the last shatter (forge_lodged_rate's cycle) and the next cry
+# goes off one cry period (1 / the build's cries) after the last, so it waits that period less the cycle, and never less
+# than the cry's own cast (the Fissures come when the cry goes off). Read with bosses.still_there (a fixed delay); rows:
+# the old uniform window (detonated_wait over the cry spacing) and every move its mean length.
+def forge_lodged_wait(throw: float, cooldown: float, cries: float, cry_cast: float = 0.0) -> float:
+    """Seconds from a lodged hammer landing to the Warcry that shatters it (the note above); 0 with no Warcry."""
+    if cries <= 0:
+        return 0.0
+    return max(1.0 / cries - max(throw, 0.0) - max(cooldown, 0.0), max(cry_cast, 0.0))
+
+
 def forge_hammer_loop_model(main: Skill | None, speed: float, cast_rate: float, cooldown: float, cries: float,
                             forbidden: set[str] = frozenset(), cry_how: str = "") -> tuple[list[dict], list[dict]]:
     """The throw-recall loop above on a main Forge Hammer: `speed` PoB's capped uses a second, `cast_rate` one throw's
