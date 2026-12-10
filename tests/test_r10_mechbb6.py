@@ -309,3 +309,19 @@ def test_side_volcano_ignite_from_its_sprays():
     assert old == pytest.approx(0.15) and new == pytest.approx(0.15 * 3.25) and flat == pytest.approx(0.15 * 4)
     assert models.volcano_side_ignite(2.0, 0.6, 3.0, 2.25)[0] == pytest.approx(1.0)  # (capped at the most that count)
     assert models.volcano_side_ignite(0.0, 0.6, 3.0, 2.25) == (1.0, 1.0, 1.0)
+
+
+# --- the manager 10 Dec 02:05 (2): Bonestorm's spikes a release for the hit readers ---
+
+def test_bonestorm_spikes_a_release():
+    main = Skill("Bonestorm", 1, spell=True)
+    main.level_stats = {"base_number_of_allowed_bone_storm_projectiles": 20}
+    mods, notes = models.bonestorm_model(main)
+    assert models.bonestorm_spikes(mods) == 20 and "hit readers count the 20 spikes" in notes[0]["basis"]
+    # under a Spells-in-a-circle line: one spike a release, no tag
+    circle, _ = models.bonestorm_circle(["Spells fire Projectiles in a circle"], mods, notes)
+    assert models.bonestorm_spikes(circle) == 1.0
+    # the tag is hits a use, not a time cut, and multiplies with multi_set_model's spike + explosion
+    tag = [models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, "Bonestorm"), 20)]
+    assert models.hit_cut_of(tag, None, "Bonestorm") is None
+    assert models.hits_per_use_of(tag, 2.0, "Bonestorm") == 40

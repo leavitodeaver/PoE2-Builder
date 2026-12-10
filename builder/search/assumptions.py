@@ -11239,6 +11239,9 @@ class Assumptions:
             bs_mods, bs_notes = models.bonestorm_circle(  # (MECHB45, R31-11: Spells' Projectiles in a circle)
                 [e["text"] for e in source_lines], *models.bonestorm_model(main, forbidden))
             hand_mods, hand_notes = hand_mods + bs_mods, hand_notes + bs_notes
+            if (bs_spikes := models.bonestorm_spikes(bs_mods)) > 1:  # (MECHBB6: its spikes a release, the hit readers)
+                hit_cut(build, [models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, main.name), bs_spikes)],
+                        main.name)
         if main is not None and main.name == models.FLAMEBLAST:  # (GEM18: its stages and its channel + cooldown cycle)
             fb_mods, fb_notes = models.flameblast_model(main, stats, forbidden)
             hand_mods, hand_notes = hand_mods + fb_mods, hand_notes + fb_notes

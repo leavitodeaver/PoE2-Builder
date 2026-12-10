@@ -69,3 +69,13 @@ def test_a_stampede_main_reads_its_hits_a_use(engine):
     else:  # (POE2T14446: the base build plays the Slam alone, one hit a use, PoB's)
         assert any("the Slam alone" in str(n.get("label")) for n in notes)
         assert search.build.main_hits_per_use is None
+
+
+def test_a_bonestorm_main_reads_its_spikes_a_release(engine):
+    search = _settled(engine, "Bonestorm")
+    print("PROBE bonestorm", [(n.get("label"), n.get("value")) for n in search.assumptions.active
+                              if str(n.get("label")).startswith("Bonestorm")],
+          getattr(search.build, "main_hits_per_use", None))
+    spikes = [n for n in search.assumptions.active if "spikes a channel" in str(n.get("label"))]
+    if spikes:  # (the full channel: its spikes x the spike + explosion pair, or the spikes alone when they fly on)
+        assert search.build.main_hits_per_use in (pytest.approx(40.0), pytest.approx(20.0))

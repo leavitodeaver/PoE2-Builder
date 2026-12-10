@@ -16482,6 +16482,17 @@ def detonating_arrow_model(main: Skill | None, scored: str | None, sets: list[di
 # not counted (it would only favour the full channel more). MEDIUM.
 BONESTORM, BONESTORM_ENTRY = "Bonestorm", "model-gem19-bonestorm-spikes"
 BONESTORM_MAX = 20  # base_number_of_allowed_bone_storm_projectiles
+# (MECHBB6; the manager 10 Dec 02:05 (2), an UNDERCOUNT for the hit readers) HITS A USE: PoB's Speed for Bonestorm is
+# its RELEASES a second (hit time ceil(stages / projectiles) x the cast time) and its spikes a DpsMultiplier, so the hit
+# readers (ailment chances, on-hit counts) saw one hit a release, x2 with multi_set_model's spike + its explosion tag
+# (MECHBB5). A full channel's spikes each hit a boss-sized target (RESEARCH59 R59-4, MEDIUM-LOW: "Against elites and
+# bosses, channel ... for full charges"; on small targets they spread) and each explodes where it ends (R60-1, MEDIUM:
+# "a single explosion AoE that happens after each Projectile expires"; the spike and the explosion are both hits: the
+# BonestormPlayer set base_is_projectile, BonestormExplosionPlayer is_area_damage, neither a damage-over-time stat:
+# checked 26650308; PoB act_int.lua BonestormPlayer's two sets, scored as hits; R60-5: they come in order). So a release
+# is bonestorm_spikes(...) spikes for the hit readers (with_per_use, handed to hit_cut only, no mod installed in PoB),
+# times multi_set_model's 2 where the explosion stays on the boss (Pierce / Chain / Fork move it: the spikes alone).
+# Under a Spells-in-a-circle line (bonestorm_circle) one spike a release reaches the boss: no tag (PoB's one).
 
 
 def bonestorm_model(main: Skill | None, forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
@@ -16498,7 +16509,8 @@ def bonestorm_model(main: Skill | None, forbidden: set[str] = frozenset()) -> tu
         "basis": (f"PoB scored 1 spike a release (its stage box) at the 0.3 s minimum channel. The game: a spike a cast "
                   f"time, up to {top}; past the minimum every spike costs the same time, so a full channel ({top}) deals "
                   "the most a second (PoB's own hit time and spike count follow the stage; no release animation: "
-                  "RESEARCH30 R30-2 (d), MEDIUM)"),
+                  f"RESEARCH30 R30-2 (d), MEDIUM). The hit readers count the {top} spikes a release (each a hit on a "
+                  "boss-sized target, R59-4, MEDIUM-LOW; x2 with their explosions, R60-1)"),
         "play": f"Channel {main.name} to its {top} spikes before releasing; short channels lose time to the 0.3 s minimum."}]
 
 
@@ -43327,6 +43339,14 @@ def crossbow_sequence_model(main: Skill | None, stats: dict,
 # the best play is PoB's own reading, a release at the 0.3 s minimum channel (1 spike a 0.3 s). So GEM19's stage
 # multiplier is not applied (PoB's one spike a release stands), and "all spikes hit" (GEM19's x) is a row. Whether the
 # circle splits one release: UNVERIFIED (R31-11).
+def bonestorm_spikes(bs_mods: list[dict]) -> float:
+    """(MECHBB6, BONESTORM_MAX's note) A release's spikes on the boss for the hit readers: the full channel
+    bonestorm_model sets (its Multiplier:BonestormStage BASE + 1), 1 without it (PoB's stage, or bonestorm_circle's
+    one spike)."""
+    stage = next((m for m in bs_mods if m.get("name") == f"Multiplier:{BONESTORM}Stage"), None)
+    return 1.0 + max(number(stage.get("value")), 0.0) if stage else 1.0
+
+
 def bonestorm_circle(texts: list[str], bs_mods: list[dict], bs_notes: list[dict]) -> tuple[list[dict], list[dict]]:
     """GEM19's Bonestorm mods and notes, or none and a labelled note when the build's Spells fire in a circle."""
     circle = next((t for t in texts if spell_circle_layout(t)), None)
