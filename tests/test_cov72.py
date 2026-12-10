@@ -75,7 +75,11 @@ def test_the_audit_ranks_the_new_sources_and_keeps_the_old_figure_comparable(rep
     assert all(r["source_kind"] for r in new)
     old = [g for g in coverage.rank([r for r in records if not r.get("new_source")]) if g["mechanic"] != "flavour"]
     assert report["benchmark"]["like_for_like"]["open_templates_not_flavour"] == len(old)
-    assert report["benchmark"]["total"]["open_ranked_impact"] > report["benchmark"]["like_for_like"]["open_ranked_impact"]
+    # (TRAIN173: '>=' while every new-source row is closed: COV81 84fa1cf94 hooked the last open one, Cull the Weak's
+    # alternate-quality random charge; strictly more whenever a new-source row is open)
+    new_open = [g for g in coverage.rank(new) if g["mechanic"] != "flavour"]
+    total, like = (report["benchmark"][k]["open_ranked_impact"] for k in ("total", "like_for_like"))
+    assert total > like if new_open else total == like
 
 
 def test_new_source_rows_carry_their_weights_and_labels(report):
