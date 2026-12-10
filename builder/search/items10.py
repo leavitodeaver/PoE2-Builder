@@ -252,6 +252,9 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1399: "The Legacy of Bristleboar Rune no longer grants Gain 10 Rage when Critically Hit. It now provides Every Rage also
+    # grants 1 Life Regeneration per second" (a new stat, order 99002; ModParser's "^every rage also grants " tag)
+    "Legacy of Bristleboar": {"body armour": {"lines": ["Gain 5 Rage when Hit by an Enemy", "Every Rage also grants 1 Life Regeneration per second"], "orders": {2: 99002}}},
     # 1406: "The Legacy of Edyrn's Tusks Rune no longer grants 50% chance to inflict Bleeding on Hit, or 50% reduced Slow Potency
     # on you. It instead now provides +120-160 Physical Thorns Damage": written in PoB's Thorns form "120 to 160 Physical
     # Thorns damage" (ModParser DMGTHORNS; LOW: the notes' "+120-160" may be a rolled range, read as the range itself)
