@@ -69,3 +69,32 @@ def test_blind_daze_incision_on_hit_off_jewels(pools, monkeypatch):
     # Time-Lost twins kept (UNVERIFIED), and the Desecrated gloves' Daze row is ITEMS1's (line 1549), not touched here
     assert {"JewelRadiusBlindonHit", "JewelRadiusDazeBuildup", "JewelRadiusIncisionChance"} <= \
         _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
+
+
+def test_bleed_chance_off_jewels_radius_jewels_and_mace_corruption(pools, monkeypatch):
+    """1524: Chance to inflict Bleeding on Hit no longer rolls on Jewels, Radius Jewels and Mace Corruption Outcomes
+    (rares.corruption_enchants); a sword's corruption still can; "increased Magnitude of Bleeding" stays."""
+    from types import SimpleNamespace
+
+    from builder.data import GameData
+    from builder.search import rares
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    jewel = items10.mods_10(pools["Jewel"])
+    gone = {"JewelBleedingChance", "JewelRadiusBleedingChance"}
+    every = items10.JEWEL_TAGS_10 | items10.RADIUS_JEWEL_TAGS_10
+    assert gone <= _spawning(pools["Jewel"], every)
+    assert not gone & _spawning(jewel, every)
+    assert {"JewelBleedingEffect", "JewelRadiusBleedingEffect"} <= _spawning(jewel, every)
+    data = GameData()
+    ctx = SimpleNamespace(data=data)
+    by_type = {}
+    for base in data.bases:
+        by_type.setdefault(base.get("type"), base)
+    bleed = "CorruptionLocalChanceToBleed1"
+    mace, sword = by_type["One Hand Mace"], by_type["One Hand Sword"]
+    assert bleed not in {m["id"] for m in rares.corruption_enchants(ctx, mace)}
+    assert bleed in {m["id"] for m in rares.corruption_enchants(ctx, sword)}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert bleed in {m["id"] for m in rares.corruption_enchants(ctx, mace)}
+    assert gone <= _spawning(items10.mods_10(pools["Jewel"]), every)

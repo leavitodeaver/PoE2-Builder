@@ -196,6 +196,8 @@ POOL_GROUPS_REMOVED_10 = {
     1526: (frozenset({"AxeAttackSpeedForJewel", "BowAttackSpeedForJewel", "CrossbowSpeed", "DaggerAttackSpeedForJewel",
                       "StaffAttackSpeedForJewel", "SpearAttackSpeed", "SwordAttackSpeedForJewel"}), JEWEL_TAGS_10),
     1525: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10),
+    1524: (frozenset({"BaseChanceToBleed"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
+    "1524 mace": (frozenset({"LocalChanceToBleed"}), frozenset({"mace"})),  # (Mace Corruption Outcomes)
 }
 
 
