@@ -252,6 +252,10 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1406: "The Legacy of Edyrn's Tusks Rune no longer grants 50% chance to inflict Bleeding on Hit, or 50% reduced Slow Potency
+    # on you. It instead now provides +120-160 Physical Thorns Damage": written in PoB's Thorns form "120 to 160 Physical
+    # Thorns damage" (ModParser DMGTHORNS; LOW: the notes' "+120-160" may be a rolled range, read as the range itself)
+    "Legacy of Edyrn's Tusks": {"body armour": {"lines": ["120 to 160 Physical Thorns damage"], "orders": {1: 99001}}},
     # 1407: "The Legacy of The Blood Thorn Rune now Adds 10 to 17 Physical Damage (previously 4 to 8), and no longer causes
     # Bleeding on Hit. The Bonded Modifier has also changed to provide +5% to Thorns Critical Hit Chance (previously 10%
     # increased Magnitude of Bleeding you inflict)" (Bonded: a new stat, order 99001)

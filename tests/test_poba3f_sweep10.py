@@ -117,6 +117,7 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ("Legacy of Edyrn's Tusks", 'body armour', ['120 to 160 Physical Thorns damage'], None),
     ('Legacy of The Blood Thorn', 'quarterstaff', ['Adds 10 to 17 Physical Damage'], ['+5% to Thorns Critical Hit Chance']),
     ('Legacy of Wanderlust', 'boots', ['66% reduced Slowing Potency of Debuffs on You'], None),
     ('Warding Rune of Equinox', 'caster', ['60% less Mana Regeneration Rate', 'Mana Recovery from Regeneration is also applied to Runic Ward'], None),
