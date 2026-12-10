@@ -230,6 +230,23 @@ POOL_GROUPS_REMOVED_10 = {
 CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corrupted" row only)
 
 
+# (POBA3F sweep) 1.0's augment rules the notes give, on the rune data's slot entries (GameData.runes; RuneCatalog reads
+# "limit" / "limitId" and "isSocketBound" there). name -> {field: value} set on every slot entry of that augment.
+# - 1426: "The Soul Core of Quipolatl is now Limited to 1" (0.5's data: no limit, so a weapon's sockets took several
+#   "5% increased Attack Speed" cores, and boots several "15% reduced Slowing Potency" cores).
+RUNE_FLAGS_10 = {
+    "Soul Core of Quipolatl": {"limit": 1, "limitId": "Soul Core of Quipolatl"},
+}
+
+
+def rune_10(rune: dict) -> dict:
+    """An augment's data entry under 1.0 (RUNE_FLAGS_10 on each slot entry); 0.5, or an augment not listed: as it is."""
+    flags = RUNE_FLAGS_10.get(rune.get("name"))
+    if not flags or not rules10.on():
+        return rune
+    slots = {k: ({**v, **flags} if isinstance(v, dict) else v) for k, v in rune["slots"].items()}
+    return {**rune, "slots": slots}
+
 def pool_groups_10(mods: list[dict]) -> list[dict]:
     """The rows with POOL_GROUPS_REMOVED_10's weights zeroed on the named tags (1.0 only; 0.5: as they are)."""
     if not rules10.on():

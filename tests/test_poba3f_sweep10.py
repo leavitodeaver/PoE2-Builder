@@ -53,3 +53,18 @@ def test_time_lost_bolting_and_perforating_1_to_2(pools, monkeypatch):
         assert _row(jewel, mod_id)["1"] == f"Small Passive Skills in Radius also grant (1-2)% increased Damage with {weapon}"
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "(2-3)%" in _row(items10.mods_10(pools["Jewel"]), "JewelRadiusBowDamage")["1"]
+
+
+def test_quipolatl_soul_core_limited_to_1(monkeypatch):
+    """1426: the Soul Core of Quipolatl is Limited to 1 (RuneCatalog.limit); 0.5's data: no limit."""
+    from types import SimpleNamespace
+
+    from builder.data import GameData
+    from builder.search.rares import RuneCatalog
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    catalog = RuneCatalog(SimpleNamespace(data=GameData()), {})
+    assert catalog.limit("Soul Core of Quipolatl") == ("Soul Core of Quipolatl", 1)
+    assert catalog.limit("Soul Core of Tacati") is None
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert RuneCatalog(SimpleNamespace(data=GameData()), {}).limit("Soul Core of Quipolatl") is None

@@ -209,7 +209,9 @@ class GameData:
 
     @cached_property
     def runes(self) -> list[dict]:
-        return self._part("runes")["runes"]
+        from builder.search.items10 import rune_10  # (POBA3F: 1.0's augment limits / socket-binding, RUNE_FLAGS_10)
+
+        return [rune_10(r) for r in self._part("runes")["runes"]]
 
     @cached_property
     def mods(self) -> dict[str, list[dict]]:
