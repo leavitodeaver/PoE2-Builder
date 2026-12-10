@@ -52,3 +52,73 @@
   sources: ["builder/search/models.py (annihilation_conversion, annihilation_model)", "vendor/PathOfBuilding-PoE2/src/Data/Gems.lua (curse tagString)"]
   test_in_game: "Not needed (the game's own text); the equal split across Elemental Weakness's three types: UNVERIFIED in-game."
   status: proposed
+
+# --- Flavour closes re-read and KEPT (COV82): the evidence each lacked. kind gem_stat with no replace lines = "moves no
+# number the tool computes" (or computed elsewhere, named).
+- id: gem-cov82-deploy-skill-label
+  title: "skill_is_deploy_skill: the totem / ballista summoning skills' own label (PoB flags them totem; nothing else reads 'deploy')"
+  kind: gem_stat
+  match: '^skill_is_deploy_skill$'
+  replace: []
+  stats: ["skill_is_deploy_skill"]
+  skill: ["Ancestral Warrior Totem", "Artillery Ballista", "Dark Effigy", "Mortar Cannon", "Shockwave Totem",
+          "Siege Ballista", "Spell Totem"]
+  confidence: HIGH
+  notes: >-
+    Re-read by meaning (COV82): the 7 carriers are the totem-summoning skills, each a PoB totem skill (baseFlags /
+    is_totem, Data/Skills act_str / act_int). No KeywordPopups entry names "deploy"; the only other Stats ids holding
+    "deploy" are sentinel_* (PoE1 leftovers), rogue_exile_deploy_totem_skill_with_id (a monster's) and
+    tactician_grants_aura_to_deployed_totems (the Tactician's Embankment, read by PoB as Condition:StrategicEmbankments:
+    parse-flags-handled) (checked: Stats.json, KeywordPopups.json, Mods.json, PassiveSkills.json 26650308).
+  status: proposed
+
+- id: gem-cov82-display-flags-modelled
+  title: "Display flags whose behaviour a model computes: Stampede's run speed, Herald of the Royal Queen's kill explosions, Tame Beast's four mods, the Skeletal Cleric's heal, Poisonburst Arrow's hitless Poison"
+  kind: gem_stat
+  match: '^(display_charge_speed_is_move_speed|display_herald_of_blood_behaviour|display_tame_beast_mod_limit|display_minion_heal|display_skill_poisons_without_hit)$'
+  replace: []
+  stats: ["display_charge_speed_is_move_speed", "display_herald_of_blood_behaviour", "display_tame_beast_mod_limit",
+          "display_minion_heal", "display_skill_poisons_without_hit"]
+  skill: ["Stampede", "Herald of the Royal Queen", "Tame Beast", "Heal Buff", "Poisonburst Arrow"]
+  confidence: MEDIUM
+  notes: >-
+    Re-read by meaning (COV82; texts from the 26650308 .csd files). Each describes behaviour the tool computes elsewhere:
+    "Run speed is affected by movement speed modifiers instead of Attack speed modifiers" (Stampede): MECHB104 /
+    the use-time block's STAMPEDE_CHARGE_SPEED x the build's MovementSpeedMod (models.py, RESEARCH97); "Enemies with
+    Blood Loss you kill explode" (Herald of the Royal Queen): GEM25's Herald of Blood kill-explosion model (models.py);
+    "Tamed Beast / Bound Undead retains up to four monster modifiers": models.BEAST_KEEP 4 (BEAST lane, R79-3/4);
+    the Skeletal Cleric's heal: minion_heal_rates (MECHB42 / R83-5's clericstack / clericone rows); Poisonburst
+    Arrow's Poison without a hit: PoB's Poison Burst set = the arrow's hit + the burst's Poison, the game's pair (GEM74
+    on GEM73's probe POE2T12326: no overcount).
+  status: proposed
+
+- id: gem-cov82-minion-travel-speeds
+  title: "A minion's own travel speeds (Empowered Zombies' more movement speed, a Spectre's warp speed): no travel model reads them"
+  kind: gem_stat
+  match: '^(power_charged_zombie_movement_speed_\+%_final|spectre_warp_speed_override)$'
+  replace: []
+  stats: ["power_charged_zombie_movement_speed_+%_final", "spectre_warp_speed_override"]
+  skill: ["Raise Zombie", "Spectre: {0} "]
+  confidence: MEDIUM
+  notes: >-
+    Re-read by meaning (COV82): "Empowered Zombies have {0}% more movement speed" (25) and the speed a Spectre warps
+    back to you at. The tool takes minions to fight at the boss (models.minion_near / beast_at_boss: their attack
+    range, not a walk); the one minion travel reader is BEAST5's beast_speed for tamed beasts' trail mods (checked: grep
+    of builder/search for minion movement readers). So neither moves a number now; a minion walk-in time against a
+    moving boss is a model nobody has (an UNDERCOUNT of these speeds and an OVERCOUNT of every minion's uptime alike,
+    routed in COV82's report).
+  status: proposed
+
+- id: model-cov82-companion-leap-maim
+  title: "The Wild Bear Spirit's Leap Slam global_maim_on_hit: read by models.minion_maim_data (BEAST10); 0 while PoB counts another of the bear's skills"
+  kind: model
+  model: minion_maim
+  stats: ["global_maim_on_hit"]
+  skill: ["Leap Slam"]
+  confidence: MEDIUM
+  notes: >-
+    Re-read by meaning (COV82): "Maim on Hit" (KeywordPopups Maim: 30% Slower Movement, 15% reduced Evasion, 4 s).
+    models.minion_maim_data reads the flag from PoB's data (100% a hit) for a minion's COUNTED skill; the bear's Leap
+    isn't the skill PoB counts (one skill a minion), so its rate is BEAST10's named 0 (models.py MINION_MAIM_FLAG's
+    note). Was ranked flavour by DISPLAY_STAT's "global_".
+  status: proposed
