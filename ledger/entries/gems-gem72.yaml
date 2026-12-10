@@ -56,9 +56,9 @@
 - id: gem72-knockback-distance-pinnacle
   title: "Knockback distance, speed, limits and no-knockback flags on skills: a pinnacle is pushed ~0.25x an unstated small distance; they move no headline number (RESEARCH96 R95-20; the out-of-reach row stays)"
   kind: gem_stat
-  match: '^(base_knockback_distance|generic_knockback_distance_limit|generic_knockback_\+%_final_at_max_distance|generic_knockback_\+%_final_at_min_distance|base_knockback_speed_\+%|whirling_slash_knockback_distance_\+%_final_per_stage|knockback_distance_\+%_final_vs_unique_enemies|leap_slam_always_knockback_within_range|cannot_knockback|repulsion_mark_cannot_knockback_special_object)$'
+  match: '^(base_knockback_distance|generic_knockback_distance_limit|generic_knockback_\+%_final_at_max_distance|generic_knockback_\+%_final_at_min_distance|base_knockback_speed_\+%|whirling_slash_knockback_distance_\+%_final_per_stage|leap_slam_always_knockback_within_range|cannot_knockback|repulsion_mark_cannot_knockback_special_object)$'
   replace: []
-  stats: ["base_knockback_distance", "generic_knockback_distance_limit", "generic_knockback_+%_final_at_max_distance", "generic_knockback_+%_final_at_min_distance", "base_knockback_speed_+%", "whirling_slash_knockback_distance_+%_final_per_stage", "knockback_distance_+%_final_vs_unique_enemies", "leap_slam_always_knockback_within_range", "cannot_knockback", "repulsion_mark_cannot_knockback_special_object"]
+  stats: ["base_knockback_distance", "generic_knockback_distance_limit", "generic_knockback_+%_final_at_max_distance", "generic_knockback_+%_final_at_min_distance", "base_knockback_speed_+%", "whirling_slash_knockback_distance_+%_final_per_stage", "leap_slam_always_knockback_within_range", "cannot_knockback", "repulsion_mark_cannot_knockback_special_object"]
   confidence: MEDIUM
   notes: >-
     RESEARCH96 R95-20 (research/pinnacle-knockback-distance-r96.md, MEDIUM-HIGH for the push, LOW for the size): pinnacle
@@ -69,7 +69,7 @@
     (Punch Through: gem71-punch-through-easy-target, under 1% of one hit, labelled; Tempest Bell's area). So these
     skill-side distance / speed / limit stats and the no-knockback flags (cannot_knockback on Glacial Cascade's last
     spike and other hits; repulsion_mark_cannot_knockback_special_object; Leap Slam / Pounce's always-knockback within
-    range; Wind Serpent's Fury's +200% vs Unique) move no headline number. Each found by stat index in game 26650308:
+    range) move no headline number. (COV82: Wind Serpent's Fury's +200% vs Unique moved out: since COV78 counts the walk back, it scales the push, model-cov82-knockback-more.) Each found by stat index in game 26650308:
     only skill stat sets carry these ids (no Mods, PassiveSkills or SoulCoreStats row for any of them; the unique
     weapon line CannotKnockBackUniqueOneHandMace5_ carries cannot_knockback as an ITEM stat, a unique template, not
     this one); PoB reads none (grep over vendor Modules/*.lua, Data/SkillStatMap.lua, Data/ModCache.lua: 0 files).

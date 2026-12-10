@@ -48399,10 +48399,30 @@ def knockback_chance(flag_chance: float, texts: Iterable[str], crit: float = 0.0
     return 1 - miss, said
 
 
-def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float, texts: list[str], stats: dict
-                    ) -> tuple[list[dict], list[dict]]:
+KNOCKBACK_VS_UNIQUE_STAT = "knockback_distance_+%_final_vs_unique_enemies"
+KNOCKBACK_FINAL_STAT = "active_skill_knockback_distance_+%_final"
+
+
+def knockback_more(level_stats: dict | None) -> tuple[float, str]:
+    """(COV82; the flavour close of WSF's quality stat re-read by meaning, and GEM72's knockback-distance close re-read
+    since COV78 counts the walk back) The main skill's own "more" on its push against a Unique boss, from its stats at
+    its level and quality (bridge levelStats): knockback_distance_+%_final_vs_unique_enemies (Wind Serpent's Fury's
+    Thrust and Serpent sets +200: "200% more Knockback Distance against Unique Enemies", stat_descriptions.csd; it
+    stacks with MonsterUnique12's -75% final, both final) x active_skill_knockback_distance_+%_final (WSF's quality,
+    +1.5% a point). (checked: both ids over game 26650308 GrantedEffectStatSets / GrantedEffectQualityStats / Mods /
+    PassiveSkills / SoulCoreStats in GEM72's search: skill stat sets and WSF's quality only; PoB reads neither.)
+    1.0 and "" for a skill with neither."""
+    vs_unique = number((level_stats or {}).get(KNOCKBACK_VS_UNIQUE_STAT))
+    final = number((level_stats or {}).get(KNOCKBACK_FINAL_STAT))
+    more = max(0.0, 1 + vs_unique / 100) * max(0.0, 1 + final / 100)
+    said = [f"{KNOCKBACK_VS_UNIQUE_STAT} {vs_unique:+g}%"] * bool(vs_unique) + [f"{KNOCKBACK_FINAL_STAT} {final:+g}%"] * bool(final)
+    return more, (f"x{more:.3f} from the skill's own {' and '.join(said)}" if said else "")
+
+
+def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float, texts: list[str], stats: dict,
+                    level_stats: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): walking back after knockbacks (see above). `stats`: PoB's Speed, MovementSpeedMod, CritChance (%),
-    BleedChancePerHit (%)."""
+    BleedChancePerHit (%). `level_stats`: the main skill's stats at its level and quality (knockback_more)."""
     from builder.search.usage import BASE_RUN  # (usage imports models)
 
     if main is None or not main.melee:
@@ -48424,17 +48444,20 @@ def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float
     if uses <= 0 or speed <= 0:
         return [], []
 
+    more, more_said = knockback_more(level_stats)
+
     def kept(metres: float) -> float:
-        return 1 / (1 + uses * chance * metres * UNIQUE_KNOCKBACK / speed)
+        return 1 / (1 + uses * chance * metres * UNIQUE_KNOCKBACK * more / speed)
 
     share = kept(KNOCKBACK_BASE_METRES)
-    push = KNOCKBACK_BASE_METRES * UNIQUE_KNOCKBACK
+    push = KNOCKBACK_BASE_METRES * UNIQUE_KNOCKBACK * more
     rows = ", ".join(f"{m:g} m: {kept(m) - 1:+.1%}" for m in (0.5, 3.0))
     return [raw_mod("DPS", "MORE", 100 * (share - 1), main.name)], [{
         "label": label, "value": f"{share - 1:+.1%} DPS", "confidence": "LOW", "entry": KNOCKBACK_ENTRY,
         "basis": (f"{uses:.2f} uses/s x {chance:.0%} knockback ({'; '.join(said)}) x {push:g} m a push "
                   f"({KNOCKBACK_BASE_METRES:g} m base, LOW: no data gives it; x{UNIQUE_KNOCKBACK:g} on a Unique, "
-                  f"MonsterUnique12) = {uses * chance * push:.2f} m/s walked back at {speed:.2f} m/s: "
+                  f"MonsterUnique12{'; ' + more_said + ', COV82' if more_said else ''}) = {uses * chance * push:.2f} "
+                  f"m/s walked back at {speed:.2f} m/s: "
                   f"{share:.0%} of the time attacking. Rows (base push): {rows}; dodge rolls that end at the boss: 0"),
         "play": "Walk back into reach after knockbacks (or roll toward the boss when you dodge)."}]
 

@@ -10051,9 +10051,12 @@ class Assumptions:
         if main is not None and main.melee:  # (MECHB51: R42-26; COV78: the walk back counted, models.knockback_model)
             kb_stats = build.call("stats", fields=["KnockbackChanceOnHit", "Speed", "MovementSpeedMod", "CritChance",
                                                    "BleedChancePerHit"])
+            # (COV82) the main skill's own knockback-distance "more" stats at its level and quality (models.knockback_more)
+            kb_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
+                             if r.get("name") == main.name and r.get("levelStats")), {})
             kb_mods, kb_notes = models.knockback_model(
                 main, set(skill_types_of(build.ctx, main.name)), number(kb_stats.get("KnockbackChanceOnHit")),
-                [e["text"] for e in source_lines], kb_stats)
+                [e["text"] for e in source_lines], kb_stats, kb_level)
             hand_mods, hand_notes = hand_mods + kb_mods, hand_notes + kb_notes
             hit_cut(build, kb_mods, main.name)
         if main is not None and main.name == models.MOLTEN_BLAST:  # (COV78, R101-81: its dual-wield rows; PoB's headline)

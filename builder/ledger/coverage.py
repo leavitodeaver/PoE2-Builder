@@ -740,7 +740,6 @@ REOPENED_FLAVOUR = {
     "action_attack_or_cast_time_uses_animation_length": "speed",  # the use takes its animation's length (R35-5)
     "cascade_aftershock_angle_offset_override": "behaviour",  # Sunder's wave areas bent off the line (R42-5's 2.5)
     "twister_base_movement_speed": "behaviour",  # the twisters' speed in recovery.twister_hits' pass term
-    "active_skill_knockback_distance_+%_final": "behaviour",  # scales COV78's knockback walk-back push
 }
 
 

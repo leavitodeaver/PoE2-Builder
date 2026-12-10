@@ -60,3 +60,23 @@ def test_an_empty_pob_parse_is_not_a_parse(tmp_path):
     found = coverage.cached_templates.__wrapped__(tmp_path)
     assert found == {"Reflects # Physical Damage to Melee Attackers": False, "#% increased Damage": True,
                      "Unknown # line": False}
+
+
+def test_wind_serpents_fury_pushes_a_unique_further_so_more_time_is_walked_back():
+    """(COV82) knockback_distance_+%_final_vs_unique_enemies (+200, WSF) and active_skill_knockback_distance_+%_final
+    (WSF's quality, +1.5 a point) are "final" multipliers on COV78's walk-back push: the share attacking falls."""
+    from builder.search import models
+
+    main = models.Skill(name="Wind Serpent's Fury", attack=True, melee=True)
+    stats = {"Speed": 1.0, "MovementSpeedMod": 1.0}
+    plain = models.knockback_model(main, {"Attack", "Melee"}, 100.0, [], stats)
+    wsf = models.knockback_model(main, {"Attack", "Melee"}, 100.0, [], stats,
+                                 {models.KNOCKBACK_VS_UNIQUE_STAT: 200, models.KNOCKBACK_FINAL_STAT: 30})
+    assert models.knockback_more({models.KNOCKBACK_VS_UNIQUE_STAT: 200, models.KNOCKBACK_FINAL_STAT: 30})[0] == \
+        pytest.approx(3.9)
+    assert models.knockback_more({}) == (1.0, "")
+    from builder.search.usage import BASE_RUN
+    expect = 1 / (1 + 1.0 * 1.0 * 1.0 * 0.25 * 3.9 / BASE_RUN)
+    assert wsf[0][0]["value"] == pytest.approx(100 * (expect - 1), abs=1e-3)
+    assert wsf[0][0]["value"] < plain[0][0]["value"] < 0
+    assert "COV82" in wsf[1][0]["basis"]
