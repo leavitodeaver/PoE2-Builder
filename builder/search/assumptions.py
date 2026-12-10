@@ -12329,6 +12329,8 @@ class Assumptions:
         mods, corpse_notes = models.corpse_model(found, mods, stats, main)  # last: it overrides the trigger rates above (MECHB11: the adds' corpses)
         mods = mods + models.whatif_corpse_rates(found, stats)  # (MECHBB4: Fiery Death's rate for a support what-if)
         corpse_notes = corpse_notes + models.needs_a_target_note(main, mods)  # (MECHC55: a 0-use corpse main skill)
+        cw_mods, cw_notes = models.corpsewade_crit(build.groups())  # (MECHBB6, POBA2B rank 569: its 0% base crit)
+        mods, corpse_notes = mods + cw_mods, corpse_notes + cw_notes
         if any(models.DECOMPOSE_TRAVEL.match(e["text"].strip()) for e in source_lines):  # (MECHB49: Corpsewade, a row)
             from builder.search import bosses as bosses_mod
 

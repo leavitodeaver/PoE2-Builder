@@ -4058,6 +4058,32 @@ def corpse_model(skills: list[Skill], mods: list[dict], stats: dict | None = Non
 # _SHARE, as Volcanic Steps' row), one Decompose per 1.2 m, each still needing a corpse (the supply corpse_model shares).
 DECOMPOSE_TRAVEL = re.compile(r"^Trigger Decompose every (\d+(?:\.\d+)?) metres? travelled$", re.I)
 DECOMPOSE_ENTRY = "model-mechb49-decompose-on-travel"
+# (MECHBB6; POBA2B's rank 569, pobaudit/POBA1_by_POBA2_results.tsv, an OVERCOUNT) Corpsewade grants its OWN Decompose,
+# CorpsewadeCorpseCloudPlayer (game 26650308 GrantedEffects 7774), equal to the gem's CorpseCloudPlayer but for two
+# things (POBA2B's grants_cmp.py at level 20, rechecked here): its cloud set's travel trigger (DECOMPOSE_TRAVEL above)
+# and its Explosion set's base critical chance, 0 at every level where the gem's is 8% (GrantedEffectStatSetsPerLevel:
+# unique (0, 0), gem (800, 0)). PoB maps the boots' "Grants Skill: Level N Decompose" to the GEM (ModCache 8001 / 8064,
+# ExtraSkill skillId CorpseCloudPlayer; act_int.lua's Explosion set critChance 8), so it crits the unique's explosion at
+# 8%. Here: CritChanceBase OVERRIDE 0 (CalcOffence 3862-3864: the base replaced, the build's own BASE / INC / MORE crit
+# lines kept) on Decompose in the group the boots grant (PoB's group source names the item). Cursecarver's Acrid Wand
+# also grants Decompose: the gem's own skill (CorpseCloudPlayer), 8% right, untouched. The cloud set's crit is the same
+# in both (no difference in grants_cmp), so the override on the skill moves only the explosion.
+CORPSEWADE, DECOMPOSE = "Corpsewade", "Decompose"
+
+
+def corpsewade_crit(groups: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Corpsewade's Decompose explosion at its own 0% base crit (above), for each group whose source is
+    the boots."""
+    mods = [{**raw_mod("CritChanceBase", "OVERRIDE", 0, DECOMPOSE), "group": g["index"]} for g in groups
+            if CORPSEWADE in str(g.get("source") or "")
+            and any(x.get("name") == DECOMPOSE for x in g.get("skills") or [])]
+    if not mods:
+        return [], []
+    return mods, [{"label": f"{CORPSEWADE}'s {DECOMPOSE}: its explosion's base critical chance 0%*", "value": "0%",
+                   "confidence": "HIGH (game data)",
+                   "basis": ("Corpsewade grants its own Decompose (CorpsewadeCorpseCloudPlayer), whose Explosion has 0% "
+                             "base critical chance at every level; PoB reads the gem's (8%). Base set to 0; the build's "
+                             "crit lines still apply (POBA2B rank 569)")}]
 
 
 def decompose_travel_note(texts: list[str], supply: float, every: float, dodge_metres: float,

@@ -325,3 +325,15 @@ def test_bonestorm_spikes_a_release():
     tag = [models.with_per_use(models.raw_mod("DPS", "MORE", 0.0, "Bonestorm"), 20)]
     assert models.hit_cut_of(tag, None, "Bonestorm") is None
     assert models.hits_per_use_of(tag, 2.0, "Bonestorm") == 40
+
+
+# --- POBA2B rank 569: Corpsewade's Decompose explosion at its own 0% base crit ---
+
+def test_corpsewade_decompose_explosion_has_no_base_crit():
+    groups = [{"index": 3, "source": "Item:12:Corpsewade, Iron Greaves", "skills": [{"name": "Decompose"}]},
+              {"index": 4, "source": "Item:13:Cursecarver, Acrid Wand", "skills": [{"name": "Decompose"}]},
+              {"index": 5, "source": None, "skills": [{"name": "Decompose"}]}]
+    mods, notes = models.corpsewade_crit(groups)
+    assert mods == [{**models.raw_mod("CritChanceBase", "OVERRIDE", 0, "Decompose"), "group": 3}]
+    assert "0%" in notes[0]["label"]
+    assert models.corpsewade_crit(groups[1:]) == ([], [])
