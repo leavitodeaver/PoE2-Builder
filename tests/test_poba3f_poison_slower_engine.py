@@ -68,7 +68,7 @@ def test_thruldana_in_a_weapon_gives_poison_slower_under_1_0(engine, monkeypatch
 
     def slower() -> str:
         code = """
-            local item = new("Item"):Item("Rarity: Rare\nTest Maul\nFelled Greatclub\nSockets: S\nRune: Idol of Thruldana")
+            local item = new("Item"):Item("Rarity: Rare\\nTest Maul\\nFelled Greatclub\\nSockets: S\\nRune: Idol of Thruldana")
             local out = { }
             for _, modLine in ipairs(item.runeModLines) do
                 for _, mod in ipairs(modLine.modList or { }) do
