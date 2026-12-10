@@ -165,7 +165,13 @@ AFFIX_REPLACED_10 = {1529: ("AbyssModWandUlamanPrefixBleedMagnitude", "(74-89)% 
                      # tier each). The flat Life + Mana hybrid isn't named: kept
                      "1554 life": ("SoulInfluenceIncreasedLifePercent", "(1-15)% increased maximum Life"),
                      "1554 mana": ("SoulInfluenceIncreasedManaPercent", "(1-15)% increased maximum Mana"),
-                     "1554 spirit": ("SoulInfluenceIncreasedSpiritPercent", "(1-15)% increased Spirit")}
+                     "1554 spirit": ("SoulInfluenceIncreasedSpiritPercent", "(1-15)% increased Spirit"),
+                     # (POBA3F sweep) 1522 / 1523: "The Bolting / Perforating Timelost Jewel Modifier now grant 1-2%
+                     # increased damage with Crossbow / Bow attacks (previously 2-3%)": the radius rows reading (2-3)%
+                     # (the data's wording "Damage with Crossbows / Bows" kept)
+                     1522: ("JewelRadiusCrossbowDamage",
+                            "Small Passive Skills in Radius also grant (1-2)% increased Damage with Crossbows"),
+                     1523: ("JewelRadiusBowDamage", "Small Passive Skills in Radius also grant (1-2)% increased Damage with Bows")}
 # (AUDIT67 A67-29) 1503: "Critical Hit Chance Modifiers on Martial Weapons now provide Increased Local Critical Hit
 # Chance, with values of 57-66% at Tier 1 (previously ... +4.41-5% at Tier 1). Lower Tier Modifiers have been adjusted
 # accordingly": the family's rows (id prefix, spawning on the tag) become "(a-b)% increased Critical Hit Chance" (PoB

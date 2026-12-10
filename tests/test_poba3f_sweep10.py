@@ -42,3 +42,14 @@ def test_medveds_soul_rows_cap_at_15(pools, monkeypatch):
         assert _row(item, mod_id)["1"] == f"(1-15)% increased {what}"
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert _row(items10.mods_10(pools["Item"]), "SoulInfluenceIncreasedLifePercent")["1"].startswith("(1-20)%")
+
+
+def test_time_lost_bolting_and_perforating_1_to_2(pools, monkeypatch):
+    """1522 / 1523: the Time-Lost Crossbow / Bow damage rows grant 1-2% (0.5: 2-3%)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    jewel = items10.mods_10(pools["Jewel"])
+    for mod_id, weapon in (("JewelRadiusCrossbowDamage", "Crossbows"), ("JewelRadiusBowDamage", "Bows")):
+        assert "(2-3)%" in _row(pools["Jewel"], mod_id)["1"]
+        assert _row(jewel, mod_id)["1"] == f"Small Passive Skills in Radius also grant (1-2)% increased Damage with {weapon}"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert "(2-3)%" in _row(items10.mods_10(pools["Jewel"]), "JewelRadiusBowDamage")["1"]
