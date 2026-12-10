@@ -254,6 +254,8 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1421: "Saqawal's Rune of the Sky now grants Gain 7% of Damage as Extra Damage of All Elements for Wand or Staff items (previously 5%)"
+    "Saqawal's Rune of the Sky": {"staff": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}, "wand": {"lines": ["Gain 7% of Damage as Extra Damage of all Elements"]}},
     # 1419: "Stone Runes now grant +50/80/110/140 to Stun and Ailment Threshold when socketed in Armour items (previously
     # +50/75/100/125 to Stun Threshold Only)" (the wording "+N to Stun and Ailment Threshold" is LOW: the 1.0 export settles it)
     "Lesser Stone Rune": {"armour": {"lines": ["+50 to Stun and Ailment Threshold"]}},
