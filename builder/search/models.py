@@ -17012,7 +17012,9 @@ def cloud_applications(life: float, ends: float = 0.0, up: float = 0.0, leave: f
 # GasArrowGasDegenPlayer / ToxicGrenadeCloudPlayer / CorpseCloudPlayer, 20 / 80 (PoB act_dex 3001, act_str 6795,
 # act_int 5067; read nowhere in PoB: SkillStatMap, Modules, ModCache). Was read as AREA (the stat id's "area_of_effect";
 # MECH114's Creeping Chill precedent, CREEPING_CHILL_MID_RADIUS): radius R0 x sqrt(1 + min(20 t, 80) / 100), so x1.34 from
-# 4 s; now as RADIUS (MECHBB5: CLOUD_GROWTH_MODE's note), x1.8 from 4 s. bosses.stay_share's out-move rate k = L x exp(-(R + r) / M) then falls as the cloud grows: the boss is still inside
+# 4 s (that old AREA reading is kept only as a row in recheck/MECHBB5.md); now as RADIUS (MECHBB5: CLOUD_GROWTH_MODE's
+# note), x1.8 from 4 s. bosses.stay_share's out-move rate k = L x exp(-(R + r) / M) then falls as the cloud grows: the
+# boss is still inside
 # at t with exp(-integral of k over [0, t]) (midpoint sums), its share of a window the mean of that. The Poisons' scalar
 # `leave` (cloud_applications) is taken from the first later Poison's moment (one step in: exact for a base 4 s cloud,
 # whose one later Poison comes at 2.02 s; for longer clouds the later Poisons keep that rate: the lower reading).
