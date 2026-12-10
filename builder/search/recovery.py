@@ -4337,7 +4337,7 @@ def wildwood_persistence(texts: list[str], stats: dict,
     from builder.search import boss_hits
 
     taken = objective.boss_taken(stats)[0]
-    weights = boss_hits.type_shares(boss_hits.boss_name(stats))
+    weights = boss_hits.taken_weights(stats)  # (MECHD33: boss_taken's own weights, so each TakenHit comes back)
     total = sum(taken.values())
     to_life = hit_life / total if total > 0 else 0.0
     sizes = {t: min(v / (hits * weights[t]) * to_life, pool) for t, v in taken.items() if v > 0 and weights.get(t)}

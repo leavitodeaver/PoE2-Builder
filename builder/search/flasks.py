@@ -73,6 +73,7 @@ def taken_per_hit(data: dict, boss: str | None = None) -> float:
     if not by_type:
         return float(data.get("takenHit") or 0.0)
     stats = {f"{t}TakenHit": float(v or 0.0) for t, v in by_type.items()}
+    stats.update(data.get("takenShift") or {})  # (MECHD33: "taken as" by its source type, boss_hits.taken_weights)
     if boss:
         stats["_boss"] = boss
     return type_taken(stats)
@@ -369,7 +370,8 @@ class Charges:
         # (red-flash hits land whatever the evade and block: builder/search/boss_hits.py, MECHC5). `boss`: the request's
         # (MECHC13, an over- or undercount for a named boss: before, the shares and the per-type weights in taken_per_hit
         # were the default boss's; boss_hits reads a stats dict's "_boss"); None, the default
-        seen = {"EvadeChance": float(data.get("evade") or 0.0), "EffectiveBlockChance": float(data.get("block") or 0.0)}
+        seen = {"EvadeChance": float(data.get("evade") or 0.0), "EffectiveBlockChance": float(data.get("block") or 0.0),
+                **(data.get("takenShift") or {})}  # (MECHD33: whole-hit avoidance, boss_hits.hit_avoid_kept)
         if boss:
             seen["_boss"] = boss
         land = land_share(seen) / every if every > 0 else 0.0
@@ -377,6 +379,7 @@ class Charges:
         from builder.search.recovery import boss_stuns  # (recovery imports nothing of this module; kept local all the same)
 
         hit = {**seen, **{f"{t}TakenHit": float(v or 0.0) for t, v in (data.get("takenByType") or {}).items()},
+               **(data.get("takenShift") or {}),  # (MECHD33: boss_hits.taken_weights)
                "enemySkillTime": every, "StunThreshold": float(data.get("stunThreshold") or 0.0),
                "StunAvoidChance": float(data.get("stunAvoid") or 0.0), "DeflectChance": float(data.get("deflect") or 0.0),
                "DeflectEffect": float(data.get("deflectEffect") or 0.0)}

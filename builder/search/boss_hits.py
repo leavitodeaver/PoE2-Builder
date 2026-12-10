@@ -127,10 +127,38 @@ def evade_block(stats: dict) -> tuple[float, float]:
 
 
 def land_share(stats: dict) -> float:
-    """The share of the boss's hits that land: red-flash hits always do; the rest are evaded and blocked as PoB rolls them."""
+    """The share of the boss's hits that land: red-flash hits always do; the rest are evaded and blocked as PoB rolls them;
+    then whole hits avoided (hit_avoid_kept)."""
     u, e = shares(stats)
     evade, block = evade_block(stats)
-    return u + e * (1 - evade) + (1 - u - e) * (1 - evade) * (1 - block)
+    return (u + e * (1 - evade) + (1 - u - e) * (1 - evade) * (1 - block)) * hit_avoid_kept(stats)
+
+
+# Whole-hit avoidance (MECHD33; POBA4 ranks 611 and the "avoid all" line; an UNDERCOUNT of survival before: nothing of ours
+# read it (checked: grep of builder/ and engine/bridge.lua for AvoidAllDamageFromHits, AvoidProjectilesChance and
+# Avoid<Type>DamageChance, 10 Dec; POBA4's batch 22 / 27 checkers found the same), only PoB's EHP pass, CalcDefence
+# 1964-1974 / 2237-2241): PoB's AvoidAllDamageFromHitsChance ("chance to Avoid
+# All Damage from Hits") and AvoidProjectilesChance ("chance to avoid Projectiles", The Sunken Vessel) on the boss's
+# Projectile share (models.projectile_share: a share of its damaging skills, LOW), each capped at PoB's AvoidChanceCap
+# (75). An avoided hit deals nothing and inflicts nothing, as an evaded one. Applied to red-flash hits too (they can't be
+# evaded or blocked; avoidance is neither; UNVERIFIED, LOW). PoB adds the Projectile chance to a per-type avoidance where
+# one is held (CalcDefence 3290-3313); here the two roll apart (multiplied), a small difference, named.
+AVOID_CHANCE_CAP = 75.0  # PoB Data.lua data.misc.AvoidChanceCap
+
+
+def _avoid(stats: dict, key: str) -> float:
+    return min(max(number(stats.get(key)), 0.0), AVOID_CHANCE_CAP) / 100
+
+
+def hit_avoid_kept(stats: dict) -> float:
+    """The share of the boss's hits not avoided whole (the comment above)."""
+    every = _avoid(stats, "AvoidAllDamageFromHitsChance")
+    projectile = _avoid(stats, "AvoidProjectilesChance")
+    kept = 1 - every
+    if projectile > 0:
+        from builder.search import models
+        kept *= 1 - models.projectile_share(stats)[0] * projectile
+    return kept
 
 
 def block_share(stats: dict, evaded_first: bool = True) -> float:
@@ -508,9 +536,69 @@ def config_vars(name: str | None = None) -> dict[str, int]:
 
 def type_taken(stats: dict) -> float:
     """Damage one average landed boss hit deals after your mitigation: PoB's {Type}TakenHit (each type at its full hit
-    size, config_vars) weighted by the type's share of the boss's hits."""
-    weights = type_shares(boss_name(stats))
+    size, config_vars) weighted by the type's share of the boss's hits (taken_weights: a moved part by its source)."""
+    weights = taken_weights(stats)
     return sum(max(number(stats.get(f"{t}TakenHit")), 0.0) * weights[t] for t in TYPES)
+
+
+# "X Damage (from Hits) taken as Y" (MECHD33; POBA4 batch 31, ranks 227 / 228 / 468 / 469 / 695 / 699 / 702 / 703, an
+# UNDERCOUNT of the damage taken where the destination type is rarer than the source, an OVERCOUNT where commoner): PoB
+# moves the damage before mitigation, so its {Type}TakenHit holds every source type's moved part, CalcDefence 2390-2440:
+# TakenDamage[d] = sum over s of EnemyDamage[s] x shift[s][d] / 100, and TakenHit[d] = TakenDamage[d] x d's mitigation
+# (TakenHitMult, CalcDefence 2661-2662). Each source type s is the boss's hit of that type, a share w[s] of its hits
+# (type_shares); weighting TakenHit[d] by w[d] gave the moved part its DESTINATION's share (0 at a boss with no hit of
+# that type, however much it moved). So d's weight is the source-weighted mean: sum_s E[s] shift[s][d] w[s] / sum_s E[s]
+# shift[s][d] (E: config_vars' hit sizes PoB took). The bridge's DamageShift<Source>To<Destination> fields carry the shift
+# entries that differ from none (bridge.setDamageShift; pickStats adds them to any {Type}TakenHit reading); with none, the
+# weights are type_shares exactly. PoB's flat taken (takenFlat) and impale part on d stay at d's weight (small, named).
+# Used by the expected-damage sums (type_taken, objective.boss_taken, the companion / blocked hit in assumptions,
+# recovery's Warden chunks). NOT yet by the per-hit readers that treat each type as its own hit with a probability
+# (recovery.heavy_buildups and the Light Stun sizes, the Aegis hit shares, the Chill / Freeze / Shock-on-you readers
+# here): their weights must sum to 1, so a shifted hit there still reads at its destination type (a named GAP; which
+# type's hit inflicts an ailment after a shift is also open, UNVERIFIED).
+SHIFT_FIELD = "DamageShift{}To{}"
+
+
+def shift_table(stats: dict) -> dict[str, dict[str, float]] | None:
+    """{source: {destination: %}} from the bridge's DamageShift fields, None when the reading carries none (no shift)."""
+    if not any(k.startswith("DamageShift") for k in stats):
+        return None
+    table = {}
+    for s in TYPES:
+        table[s] = {}
+        for d in TYPES:
+            value = stats.get(SHIFT_FIELD.format(s, d))
+            table[s][d] = number(value) if value is not None else (100.0 if s == d else 0.0)
+    return table
+
+
+def taken_weights(stats: dict) -> dict[str, float]:
+    """Each {Type}TakenHit's weight in one average landed boss hit (the comment above): type_shares, with a moved part
+    weighted by its source type's share, x the share of that type's damage not avoided (type_avoid_kept)."""
+    name = boss_name(stats)
+    shares = type_shares(name)
+    kept = type_avoid_kept(stats)
+    table = shift_table(stats)
+    if table is None:
+        return {t: w * kept[t] for t, w in shares.items()}
+    sizes = config_vars(name)
+    weights = {}
+    for d in TYPES:
+        into = {s: max(sizes.get(f"enemy{s}Damage", 0), 0) * max(table[s][d], 0.0) for s in TYPES}
+        total = sum(into.values())
+        weights[d] = (sum(v * shares[s] for s, v in into.items()) / total if total > 0 else shares[d]) * kept[d]
+    return weights
+
+
+# Per-type avoidance (MECHD33; POBA4 ranks 496 / 601 / 605 / 606, Perfidy's "chance to Avoid Cold / Lightning / Physical
+# Damage from Hits", "chance to Avoid Fire Damage from Hits"; an UNDERCOUNT of survival before: read only in PoB's EHP
+# pass; checked as the whole-hit comment above): PoB's Avoid<Type>DamageChance (capped at AvoidChanceCap 75) cuts that type's part of each hit,
+# DamageIn[type] = TakenHit x (1 - avoid) (CalcDefence 3311-3323), by the type it is TAKEN as (after "taken as"), as PoB
+# does (whether the game checks the type before or after the shift: UNVERIFIED). Only in the expected-damage sums
+# taken_weights feeds; the per-hit readers (stun sizes, ailments on you) still read the hit unavoided (a named GAP).
+def type_avoid_kept(stats: dict) -> dict[str, float]:
+    """{type: share of its damage from hits not avoided}."""
+    return {t: 1 - _avoid(stats, f"Avoid{t}DamageChance") for t in TYPES}
 
 
 # The biggest-hit row (MECHC32; the manager's ruling, 16 Nov 03:28: "show the biggest-hit reading as a row where it moves

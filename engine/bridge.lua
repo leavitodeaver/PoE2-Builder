@@ -1579,6 +1579,12 @@ local function pickStats(output, fields)
 			picked[field] = count
 		end
 	end
+	for _, field in ipairs(fields or { }) do
+		if type(field) == "string" and (field:match("^%a+TakenHit$") or field == "EvadeChance") then
+			bridge.shiftFields(output, picked)  -- (MECHD33: the moved damage's source types, boss_hits.taken_weights)
+			break
+		end
+	end
 	if fields and output.LedgerNoHit == 1 then
 		picked.LedgerNoHit = 1  -- (R10 MECH148: every reading of a main skill that doesn't Hit carries it, bridge.setNoHitDamage)
 	end
@@ -2932,6 +2938,52 @@ local function setEsBypassBelowHalf(env, output)
 			end
 		end
 	end
+end
+
+-- (MECHD33; POBA4 batch 31, ranks 227 / 228 / 468 / 469 / 695 / 699 / 702 / 703: "X Damage (from Hits) taken as Y")
+-- PoB's {Type}TakenHit is the damage AFTER the shift: each destination type's TakenDamage sums every source type's
+-- EnemyDamage x damageShiftTable[source][destination] / 100 (CalcDefence 2390-2440), so boss_hits.taken_weights must weight
+-- the moved part by its SOURCE type's share of the boss's hits, not its destination's. Writes the shift table's entries
+-- that differ from no shift (100 to itself, 0 elsewhere) as output.DamageShift<Source>To<Destination>; pickStats adds them
+-- to any reading that asks for a {Type}TakenHit (bridge.shiftFields). Table fields, not new top-level locals.
+bridge.SHIFT_TYPES = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
+function bridge.setDamageShift(env)
+	local actor = env and env.player
+	local output = actor and actor.output
+	if not output then
+		return
+	end
+	local shift = actor.damageShiftTable or { }
+	for _, source in ipairs(bridge.SHIFT_TYPES) do
+		for _, dest in ipairs(bridge.SHIFT_TYPES) do
+			local value = type(shift[source]) == "table" and shift[source][dest] or nil
+			local plain = source == dest and 100 or 0
+			output["DamageShift"..source.."To"..dest] = (type(value) == "number" and value ~= plain) and value or nil
+		end
+	end
+end
+function bridge.shiftFields(output, into)
+	into = into or setmetatable({ }, { __jsontype = "object" })
+	for _, source in ipairs(bridge.SHIFT_TYPES) do
+		for _, dest in ipairs(bridge.SHIFT_TYPES) do
+			local key = "DamageShift"..source.."To"..dest
+			if type(output[key]) == "number" then
+				into[key] = output[key]
+			end
+		end
+		-- (MECHD33; POBA4 ranks 496 / 601 / 605 / 606: "chance to Avoid <Type> Damage from Hits", PoB's EHP pass only)
+		local avoid = "Avoid"..source.."DamageChance"
+		if type(output[avoid]) == "number" and output[avoid] > 0 then
+			into[avoid] = output[avoid]
+		end
+	end
+	-- (MECHD33; POBA4 rank 611: "chance to avoid Projectiles", and "avoid All Damage from Hits": boss_hits.land_share)
+	for _, key in ipairs({ "AvoidProjectilesChance", "AvoidAllDamageFromHitsChance" }) do
+		if type(output[key]) == "number" and output[key] > 0 then
+			into[key] = output[key]
+		end
+	end
+	return into
 end
 
 -- Everlasting Sacrifice (MECHC36; recovery.everlasting_sacrifice): "When you reach full Energy Shield, Sacrifice all
@@ -4656,6 +4708,7 @@ local function installDerived()
 			setLowLifeCap(env, env and env.player and env.player.output)
 			setEsBypassBelowHalf(env, env and env.player and env.player.output)
 			setEverlastingSacrifice(env, env and env.player and env.player.output)
+			bridge.setDamageShift(env)  -- (MECHD33: "taken as" read by its source type)
 			setLifeRecharge(env)
 			setManaRegenOnly(env)
 			bridge.setNoHitDamage(env)  -- (R10 MECH148: as-though damage isn't a hit)
@@ -11295,7 +11348,7 @@ function bridge.chargeGain()
 		lifeFlaskConstant = lifeFlaskConstant, lifeFlaskLess = lifeFlaskLess, lifeEffectKept = lifeEffectKept,
 		-- what fills and drains Life and Mana in the fight (MECHC4, flasks.full_pool_cap: a Life / Mana flask's effect ends
 		-- when the pool is full)
-		takenHit = output.totalTakenHit or 0, takenByType = takenByType, mom = output.sharedMindOverMatter or 0,
+		takenHit = output.totalTakenHit or 0, takenByType = takenByType, takenShift = bridge.shiftFields(output), mom = output.sharedMindOverMatter or 0,
 		energyShield = output.EnergyShield or 0, esRegen = output.EnergyShieldRegenRecovery or 0,
 		lifeRegen = output.LifeRegenRecovery or 0, manaRegen = output.ManaRegenRecovery or 0,
 		lifeCost = output.LifePerSecondCost or 0, manaCost = output.ManaPerSecondCost or 0,

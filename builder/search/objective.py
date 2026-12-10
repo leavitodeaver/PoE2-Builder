@@ -347,7 +347,8 @@ def boss_taken(stats: dict, every: float | None = None) -> tuple[dict[str, float
     chance = min(max(number(stats.get("DeflectChance")), 0.0), 100) / 100
     deflect = 1 - chance * min(max(number(stats.get("DeflectEffect")), 0.0), 100) / 100 if chance < 1 else 1.0
     # each type at its full hit size in PoB, weighted by its share of the boss's hits (MECHC6, boss_hits.type_shares)
-    weights = boss_hits.type_shares(boss_hits.boss_name(stats))
+    # (MECHD33: a part moved by "taken as" weighted by its source type's share, boss_hits.taken_weights)
+    weights = boss_hits.taken_weights(stats)
     taken = {t: max(number(stats.get(f"{t}TakenHit")), 0.0) * weights[t] * hits * deflect for t in RECOVERY_DAMAGE_TYPES}
     return taken, hits, deflect
 
