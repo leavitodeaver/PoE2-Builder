@@ -6780,7 +6780,7 @@ def with_darkness(stats: dict) -> dict:
     so the build meets the boss's hits at Low Life once its first hits land (LOW_LIFE_SHARE of maximum Life; LOW for
     how much of the fight a Life flask holds it higher, said in its note)."""
     darkness = number(stats.get("Darkness"))
-    lost = (1 - LOW_LIFE_SHARE) * number(stats.get("Life")) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
+    lost = cat_life_lost(stats) if number(stats.get("LowLifeRecoveryCap")) > 0 else 0.0
     if darkness <= 0 and lost <= 0:
         return stats
     for kind in DAMAGE_TYPES:
@@ -6796,14 +6796,34 @@ def with_darkness(stats: dict) -> dict:
 LOW_LIFE_SHARE = 0.35  # KeywordPopups LowLife: "35% of its Maximum Life or less" (conditions.LOW_LIFE_SHARE, the same)
 
 
+def cat_life_at(stats: dict) -> float:
+    """(LOWLIFE1) The Life Cat O' Nine Tails' cap holds you at: the build's OWN Low Life threshold (PoB's
+    output.LowLifePercentage, e.g. 75% with an "instead" line; was a fixed 35%) x maximum Life, at most the unreserved
+    Life (a reserved part was never in PoB's hit pool, LifeRecoverable = LifeUnreserved, CalcDefence 2863)."""
+    from builder.search import lowlife
+
+    life = number(stats.get("Life"))
+    free = number(stats.get("LifeUnreserved")) if stats.get("LifeUnreserved") is not None else life
+    return max(min(lowlife.low_life_threshold(stats) * life, free), 0.0)
+
+
+def cat_life_lost(stats: dict) -> float:
+    """(LOWLIFE1) The Life the cap takes out of the hit pool: unreserved Life above the threshold (was (1 - 35%) x
+    maximum Life, which took a reserved part out twice and ignored a raised threshold)."""
+    life = number(stats.get("Life"))
+    free = number(stats.get("LifeUnreserved")) if stats.get("LifeUnreserved") is not None else life
+    return max(free - cat_life_at(stats), 0.0)
+
+
 def low_life_cap_note(stats: dict) -> dict | None:
     """Cat O' Nine Tails' cap on Life recovery, for the build's notes (MECHC8)."""
     if number(stats.get("LowLifeRecoveryCap")) <= 0:
         return None
-    life = number(stats.get("Life"))
-    return {"label": "Life recovery stops at Low Life (Cat O' Nine Tails)", "value": round(LOW_LIFE_SHARE * life),
+    life, at = number(stats.get("Life")), cat_life_at(stats)
+    return {"label": "Life recovery stops at Low Life (Cat O' Nine Tails)", "value": round(at),
             "basis": f"Life Recovery other than Flasks cannot Recover Life to above Low Life: maximum hit taken counts "
-                     f"{LOW_LIFE_SHARE:.0%} of your {life:,.0f} Life, not all of it (PoB parses the line to nothing)",
+                     f"{at:,.0f} of your {life:,.0f} Life (your Low Life threshold, unreserved Life at most), not all "
+                     "of it (PoB parses the line to nothing)",
             "play": "a Life Flask can still fill Life: right after one, you take bigger hits; the floor checks use Low Life",
             "confidence": "datamined rule; LOW for how much of a fight a flask keeps Life higher (not counted)"}
 
