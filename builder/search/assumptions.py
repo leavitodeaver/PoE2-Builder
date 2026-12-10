@@ -12367,9 +12367,9 @@ class Assumptions:
         # reader (models.hazard_sources, NEWS1: every Hazard skill incl. the 1.0 traps, rearm from every source), read
         # only where the build has one of their lines
         hz_texts = [e["text"] for e in source_lines]
-        hz_sources = (models.hazard_sources(build, main, stats, hz_texts)
+        hz_sources = (models.hazard_side_counts(build, models.hazard_sources(build, main, stats, hz_texts), stats)
                       if any(models.ESCALATING_MAYHEM.search(t.strip()) or models.HAZARD_SHRED_LINE.match(t.strip())
-                             for t in hz_texts) else None)
+                             for t in hz_texts) else None)  # (A67-70: a side row's own Hazards a use)
         mayhem_mods, mayhem_notes = models.escalating_mayhem_model(hz_texts, stats, main, triggered,
                                                                    hz_sources)  # (MECHB31, MB-10)
         mods, notes = mods + mayhem_mods, notes + mayhem_notes

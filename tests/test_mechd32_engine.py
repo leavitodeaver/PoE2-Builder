@@ -61,10 +61,12 @@ def test_a_side_hazard_skill_feeds_mayhem_and_the_shred(engine):
         assert mayhem["value"] == 0  # (a side Hazard skill the search presses 0 times sets nothing off: 0, said)
         # the search's press round picks a side skill's rate (models.press_choices): Spearfield every 2 s
         setattr(build.objective, models.PRESS_CHOICES, {"Spearfield": 0.5})
-        rows = models.hazard_sources(build, None, {}, texts=LINES)
-        print("PROBE rows", [(r["name"], round(r["placed"], 4), r["rearm"], r["main"]) for r in rows])
-        placed = rows[0]["placed"] * (1 + rows[0]["rearm"])
-        assert rows[0]["placed"] == pytest.approx(0.5)
+        rows = models.hazard_side_counts(build, models.hazard_sources(build, None, {}, texts=LINES), {})
+        print("PROBE rows", [(r["name"], round(r["placed"], 4), r["rearm"], r["main"], r.get("per_use"),
+                              r.get("per_use_how")) for r in rows])
+        per = rows[0].get("per_use") or 1.0  # (A67-70: its own spears a use, from its group's area)
+        placed = rows[0]["placed"] * per * (1 + rows[0]["rearm"])
+        assert rows[0]["placed"] == pytest.approx(0.5) and per >= 1.0
         main = models.Skill("Boneshatter", group=1, attack=True)
         mods, notes_m = models.escalating_mayhem_model(LINES, {}, main, {}, rows)
         print("PROBE mayhem", mods, notes_m[0]["basis"][:200])
@@ -75,3 +77,27 @@ def test_a_side_hazard_skill_feeds_mayhem_and_the_shred(engine):
         assert mods and mods[0]["value"] < 0
     finally:
         build.call = real
+
+
+def test_a_side_spearfield_reads_its_own_area_for_its_spears_a_use(engine):
+    """(AUDIT69 A67-70) on an Explosive Spear build a side Spearfield's useRates row carries its area (PoB's
+    AreaOfEffectRadius): hazard_side_counts reads its spears a use from it, as the main's count does (1 a use on the
+    worst-case 0.3 m boss; more on a large boss)."""
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Explosive Spear", level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Explosive Spear"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("addSkillGroup", text="Spearfield 20/0 1")
+    search.settle()
+    rows = models.hazard_sources(build, None, {}, texts=[])
+    small = models.hazard_side_counts(build, rows, {})[0]
+    big = models.hazard_side_counts(build, rows, {"_boss": "Atziri, the Fell Serpent"})[0]
+    print("PROBE side", small.get("per_use"), small.get("per_use_how"), big.get("per_use"))
+    assert "made a use" in small["per_use_how"] and small["per_use"] >= 1.0
+    assert big["per_use"] > small["per_use"]

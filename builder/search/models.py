@@ -56500,17 +56500,47 @@ def hazard_rate_on_boss(stats: dict, main: Skill | None, rates: dict[str, float]
     for row in sources:
         named.add(row.get("name"))
         rearm = min(1.0, max(0.0, number(row.get("rearm"))))
-        each = number(row.get("placed")) * (1 + rearm)
+        # (MECHD32, AUDIT69 A67-70: a side row's uses x its own Hazards on the boss a use, hazard_side_counts; the main
+        # row's `placed` already holds them)
+        per = 1.0 if row.get("main") else max(1.0, number(row.get("per_use")) or 1.0)
+        each = number(row.get("placed")) * per * (1 + rearm)
         if each <= 0:
             continue
         rate += each
-        parts.append(f"{row.get('name')} {each:.2f}/s" + (f" (x{1 + rearm:.2f} rearms)" if rearm > 0 else "")
-                     + ("" if row.get("main") else " (side)"))
+        parts.append(f"{row.get('name')} {each:.2f}/s" + (f" ({per:.2g} a use)" if per > 1 else "")
+                     + (f" (x{1 + rearm:.2f} rearms)" if rearm > 0 else "") + ("" if row.get("main") else " (side)"))
     for name, value in sorted((rates or {}).items()):
         if name not in named and hazard_skill(None, name) and (main is None or name != main.name) and number(value) > 0:
             rate += number(value)
             parts.append(f"{name} {number(value):.2f}/s (triggered)")
     return rate, parts
+
+
+def hazard_side_counts(build, rows: list[dict], stats: dict) -> list[dict]:
+    """(MECHD32, AUDIT69 A67-70, a conservative UNDERCOUNT before: a side Hazard skill counted one Hazard a use) Each side
+    row of hazard_sources with its own Hazards on the boss a use ("per_use"), hazards_on_boss read with that group's
+    area (bridge useRates' AreaOfEffectRadius / AreaOfEffectMod for the skill) and the scored boss's radius: a pressed
+    Spearfield places several spears a use, as the main's count does. No area read: 1 a use (the lower bound)."""
+    out = []
+    for row in rows or []:
+        if row.get("main") or row.get("name") not in HAZARD_LAYOUTS or not row.get("group"):
+            out.append(row)
+            continue
+        try:
+            rates = build.call("useRates", indices=[row["group"]["index"]])["rates"]
+        except Exception:  # (a stand-in build: none read)
+            rates = []
+        name = row["name"]
+        rate = next((r for r in rates if str(r.get("name") or "") == name or str(r.get("name") or "").startswith(
+            (f"{name} ", f"{name}:"))), {})
+        area = {k: rate[k] for k in ("AreaOfEffectRadius", "AreaOfEffectMod") if number(rate.get(k)) > 0}
+        if "AreaOfEffectRadius" not in area and "AreaOfEffectMod" not in area:
+            out.append(row)
+            continue
+        per, how = hazards_on_boss(Skill(name, group=row["group"]["index"]),
+                                   {**{k: v for k, v in stats.items() if not k.startswith("AreaOfEffect")}, **area})
+        out.append({**row, "per_use": per, "per_use_how": how})
+    return out
 
 
 def hazard_rows_without_build(stats: dict, main: Skill | None, rates: dict[str, float]) -> list[dict]:

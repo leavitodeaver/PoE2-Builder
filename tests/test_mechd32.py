@@ -50,3 +50,19 @@ def test_the_stand_in_rows_keep_the_old_reading_where_no_build_is_read():
     assert [(r["name"], r["main"]) for r in rows] == [("Spearfield", True), ("Caltrops", False)]
     mods, _ = models.escalating_mayhem_model(MAYHEM, {"Speed": 0.5, "HazardRearmChance": 20}, spear, {})
     assert mods == [models.line("1% increased Damage", 24.0)]
+
+
+def test_a_side_spearfield_counts_its_own_spears_a_use():
+    """(AUDIT69 A67-70) a SIDE Hazard skill's uses x its own Hazards on the boss a use (hazard_side_counts: the group's
+    useRates area, the scored boss's radius), as the main's; no area read: one a use."""
+    big = {"_boss": "Atziri, the Fell Serpent"}  # (1.0 m: 30 / 9 spears a use at a 6 m field, test_models' MECHB35 case)
+    group = {"index": 2, "gems": [{"name": "Spearfield"}]}
+    rows = [{"name": "Spearfield", "placed": 0.5, "rearm": 0.0, "main": False, "group": group}]
+    build = SimpleNamespace(call=lambda name, indices=None, **_: {"rates": [{"name": "Spearfield", "AreaOfEffectRadius": 60}]})
+    counted = models.hazard_side_counts(build, rows, big)
+    per = models.hazards_on_boss(models.Skill("Spearfield"), {**big, "AreaOfEffectRadius": 60})[0]
+    assert per > 1 and counted[0]["per_use"] == pytest.approx(per)
+    rate, parts = models.hazard_rate_on_boss(big, None, {}, counted)
+    assert rate == pytest.approx(0.5 * per) and "a use" in parts[0]
+    blind = SimpleNamespace(call=lambda name, indices=None, **_: {"rates": [{"name": "Spearfield"}]})
+    assert models.hazard_rate_on_boss(big, None, {}, models.hazard_side_counts(blind, rows, big))[0] == pytest.approx(0.5)
