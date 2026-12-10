@@ -96,6 +96,7 @@ def _rules_1_0(path: Path) -> GameRules:
         off_hand.setdefault(main, tuple(offs))
     return replace(base, patch=str(block["patch"]), released=base.released | released,
                    unreleased=base.unreleased - released, off_hand=off_hand,
+                   passive_exceptions=base.passive_exceptions + _exceptions_1_0(path),
                    provisional_classes=frozenset(block.get("provisional_classes") or ()),
                    not_offered_tags=frozenset(block.get("not_offered_tags") or ()))
 
@@ -111,7 +112,17 @@ def _preview_rules(path: Path) -> GameRules:
     for main, offs in PREVIEW_OFF_HANDS.items():
         off_hand.setdefault(main, offs)
     return replace(base, patch=f"{base.patch} + 1.0 preview", released=base.released | PREVIEW_WEAPON_CLASSES,
-                   unreleased=base.unreleased - PREVIEW_WEAPON_CLASSES, off_hand=off_hand)
+                   unreleased=base.unreleased - PREVIEW_WEAPON_CLASSES, off_hand=off_hand,
+                   passive_exceptions=base.passive_exceptions + _exceptions_1_0(path))
+
+
+def _exceptions_1_0(path: Path) -> tuple[dict, ...]:
+    """(R10 NEWS3, the manager 10 Dec 15:20) rules_1_0's off-hand pairs a passive allows beside its newly released
+    classes (Giant's Blood beside a Two Hand Sword), added to 0.5.5's (the Two Hand Mace rows) under the 1.0 rules and
+    the 1.0 preview switch."""
+    block = yaml.safe_load(path.read_text(encoding="utf-8"))["rules_1_0"]
+    rows = (block.get("off_hand") or {}).get("passive_exceptions") or ()
+    return tuple(e for e in rows if e.get("enabled", True))
 
 
 @cache

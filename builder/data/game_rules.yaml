@@ -173,3 +173,32 @@ rules_1_0:
       Dagger: [Shield, Focus, Sceptre, Dagger]
       One Hand Sword: [Shield, Focus, Sceptre, One Hand Sword]
     confidence: low
+    # (R10 NEWS3, the manager 10 Dec 15:20; THE USER confirmed Giant's Blood frees the off hand) Giant's Blood beside 1.0's
+    # Two Hand Swords: the keystone's own text names swords ("You can wield Two-Handed Axes, Maces and Swords in one
+    # hand"; tree.json, PoB ModParser 2591), and PoB allows it (ItemsTab 2353-2356: an axe / mace / sword main hand under
+    # GiantsBlood takes a Shield, Focus, Sceptre, any one-handed weapon but a Spear, or any axe / mace / sword). Each row as
+    # the Two Hand Mace row of the same off-hand kind (game_rules off_hand.passive_exceptions: sources and confidence
+    # there), RE-CHECK at 1.0: no 1.0 sword build has been seen yet. Cross-family pairs (a sword beside a mace, a dagger):
+    # LOW, PoB and the wiki's keystone snippet ("another one-handed or two-handed melee weapon or a shield") allow them;
+    # 0.5's dual wielding needed the same weapon family (off_hand above); UNVERIFIED. Two Hand AXES stay out: 1.0 doesn't
+    # release them (checked: grep -i 'axe' over 1.0.0.md: 0 hits; rules_1_0 stays_unreleased above; RESEARCH101 R101-21):
+    # UNVERIFIED, a recheck line (r10/recheck/NEWS3.md). Named only, as the mace rows: the open search's weapons don't change.
+    passive_exceptions:
+      - {main_hand: Two Hand Sword, off_hand: Sceptre, passive: Giant's Blood, named_only: true, confidence: high,
+         sources: ["the keystone's text (swords)", "PoB ItemsTab.lua:2353-2356", "the Two Hand Mace + Sceptre row (RESEARCH64 R64-7)"]}
+      - {main_hand: Two Hand Sword, off_hand: Two Hand Sword, passive: Giant's Blood, named_only: true, confidence: high,
+         sources: ["the keystone's text (swords)", "PoB ItemsTab.lua:2353-2356", "the Two Hand Mace + Two Hand Mace row (RESEARCH57 R57-16)"]}
+      - {main_hand: Two Hand Sword, off_hand: Shield, passive: Giant's Blood, named_only: true, confidence: high,
+         sources: ["the keystone's text (swords)", "PoB ItemsTab.lua:2353-2356", "KeywordPopups Shield", "the Two Hand Mace + Shield row (RESEARCH57 R57-16)"]}
+      - {main_hand: Two Hand Sword, off_hand: One Hand Sword, passive: Giant's Blood, named_only: true, confidence: medium,
+         sources: ["the keystone's text (swords)", "PoB ItemsTab.lua:2353-2356", "the Two Hand Mace + One Hand Mace row (RESEARCH57 R57-16)"]}
+      - {main_hand: Two Hand Sword, off_hand: Focus, passive: Giant's Blood, named_only: true, confidence: medium,
+         sources: ["the keystone's text (swords)", "PoB ItemsTab.lua:2353-2356", "KeywordPopups Focus", "the Two Hand Mace + Focus row (RESEARCH64 R64-7)"]}
+      - {main_hand: Two Hand Sword, off_hand: Two Hand Mace, passive: Giant's Blood, named_only: true, confidence: low,
+         sources: ["PoB ItemsTab.lua:2356 (any axe / mace / sword)", "poe2wiki Giant's Blood (search snippet)", "UNVERIFIED: cross-family"]}
+      - {main_hand: Two Hand Mace, off_hand: Two Hand Sword, passive: Giant's Blood, named_only: true, confidence: low,
+         sources: ["PoB ItemsTab.lua:2356 (any axe / mace / sword)", "poe2wiki Giant's Blood (search snippet)", "UNVERIFIED: cross-family"]}
+      - {main_hand: Two Hand Sword, off_hand: One Hand Mace, passive: Giant's Blood, named_only: true, confidence: low,
+         sources: ["PoB ItemsTab.lua:2355 (any one-handed weapon but a Spear)", "poe2wiki Giant's Blood (search snippet)", "UNVERIFIED: cross-family"]}
+      - {main_hand: Two Hand Sword, off_hand: Dagger, passive: Giant's Blood, named_only: true, confidence: low,
+         sources: ["PoB ItemsTab.lua:2355 (any one-handed weapon but a Spear)", "poe2wiki Giant's Blood (search snippet)", "UNVERIFIED: cross-family"]}

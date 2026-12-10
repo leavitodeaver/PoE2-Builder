@@ -38,7 +38,8 @@ def test_the_switch_opens_only_the_listed_off_hand_kinds(monkeypatch):
     monkeypatch.setenv(GIANTS_BLOOD_SWITCH, "all")
     assert gb_pairs(context(main_skill="Earthshatter", ascendancies=["Titan"])) == {
         ("Two Hand Mace", "Two Hand Mace"), ("Two Hand Mace", "Shield"), ("Two Hand Mace", "One Hand Mace"),
-        ("Two Hand Mace", "Sceptre"), ("Two Hand Mace", "Focus")}  # (the Focus: RESEARCH64 R64-7, MEDIUM; SEARCHB11)
+        ("Two Hand Mace", "Sceptre"), ("Two Hand Mace", "Focus"),  # (the Focus: RESEARCH64 R64-7, MEDIUM; SEARCHB11)
+        ("Two Hand Mace", "Two Hand Sword")}  # (R10 NEWS3: 1.0 releases Two Hand Swords; "all" opens its LOW cross pair)
     monkeypatch.setenv(GIANTS_BLOOD_SWITCH, "Focus")
     assert gb_pairs(context(main_skill="Earthshatter", ascendancies=["Titan"])) == {("Two Hand Mace", "Focus")}
 
