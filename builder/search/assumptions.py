@@ -20692,7 +20692,8 @@ class Assumptions:
             how = ", ".join(f"{k} {v:,.1f}" for k, v in got.items()) + (f", recoup / on block {extra:,.1f}" if extra > 0
                                                                         else "")
             # (MECHBB7: the presses no PoB cost field holds, a fixed spend off the income: press_mana's note)
-            pressed_mana, pressed_how = self.press_mana(main, found) if pool == "Mana" else (0.0, "")
+            pressed_mana, pressed_how = (Assumptions.press_mana(self, main, found) if pool == "Mana"  # (stand-in selfs)
+                                         else (0.0, ""))
             if pressed_mana > 0:
                 extra -= pressed_mana
                 how += f", less {pressed_mana:,.1f} for presses PoB doesn't charge ({pressed_how})"
