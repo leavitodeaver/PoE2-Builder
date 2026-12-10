@@ -1,0 +1,359 @@
+"""The Knight (the Duelist's 1.0 ascendancy) as 1.0 preview content (R10 NEWD2; the manager, 9 Dec 23:49; RESEARCH103
+R103-3, research/ascendancies-1-0-official-r103.md: GGG's OFFICIAL screenshots, post 683 Knight1/2.png, MEDIUM-HIGH;
+the minor nodes from poe2db's Knight page, read 8 Dec 2026, MEDIUM-HIGH: not on the screenshots, neither confirmed nor
+contradicted). Every line "subject to change": RE-CHECK at the 11 Dec data.
+
+The class is the Master at Arms' Duelist (builder/preview/master_at_arms.py: the Mercenary's start, sent to PoB as a
+Mercenary with no ascendancy, read back as a Duelist); this module holds the Knight's nodes and applies them:
+- lines PoB parses (checked one by one through bridge.parseLines, POE2T15033) go to PoB as assumption lines;
+- lines it can't parse join the build's sourceLines, so the tool's text models read them as a passive's: the three
+  "Skills which require Glory generate N Glory every 2 seconds" lines feed models.glory_lines (GLORY_FLAT) for every
+  Glory skill of the build;
+- the rest are modelled here from the build's own rates (no flat rates): Lead the Crusade's x1.15 against a single
+  Rare / Unique in your Presence (conditions.boss_in_presence), Liberator's Chariot (its Glory from the main's Attack
+  hits on the boss and the build's Glory lines), the Honourbound cycle (Valour from the boss in your Presence and the
+  Glory the Chariot consumes; Strikes spend it), Oathsworn's Shrine buff share of that cycle.
+GAPS (no numbers on any source, R103-5): Wave of Justice, the Chariot's Explosion / Banner tabs, the five Standards'
+damage and buffs, the Shrine pool: rows at 0, said (UNDERCOUNTs), never silent.
+
+The layout (R103-3, MEDIUM-HIGH; the minors' places from knight.json's 'after', MEDIUM): five branches from the start;
+Lead the Crusade after Glorious Entrance OR Bannerlord (through the second Glory Generation, LOW: one shared small taken,
+as the 7 minor / notable pairs); Oathsworn after Honourbound. Each node 1 point, 8 points (tree.ASCENDANCY_POINTS);
+the start free.
+"""
+
+from __future__ import annotations
+
+import math
+from copy import deepcopy
+from typing import Any
+
+from builder.preview import ASTERISK
+
+CLASS, ASCENDANCY = "Duelist", "Knight"
+POINTS = 8
+CONFIDENCE = ("MEDIUM-HIGH for the notables' text (GGG's official screenshots, post 683); the minors' text and places "
+              "MEDIUM (poe2db); a point a node (LOW-MEDIUM)")
+
+# node: (parents (any one allocated suffices; () = next to the start), [(line, parsed by PoB (POE2T15033))])
+NODES: dict[str, tuple[tuple[str, ...], list[tuple[str, bool]]]] = {
+    "Banner Duration": ((), [("Banner Skills have 25% increased Duration", True)]),
+    "Bannerlord": (("Banner Duration",), []),  # (its line is the chosen Standard: STANDARDS)
+    "Glory Generation": ((), [("Skills which require Glory generate 1 Glory every 2 seconds", False)]),
+    "Glorious Entrance": (("Glory Generation",), [("Grants Skill: Liberator's Chariot", False)]),
+    # (poe2db prints "Skill which require ..." on the second: taken as the first's text, a typo, so GLORY_FLAT reads it)
+    "Glory Generation (second)": (("Glorious Entrance", "Bannerlord"),
+                                  [("Skills which require Glory generate 1 Glory every 2 seconds", False)]),
+    "Lead the Crusade": (("Glory Generation (second)",),
+                         [("Skills which require Glory generate 3 Glory every 2 seconds", False)]),  # (+ CRUSADE)
+    "Armour and Evasion": ((), [("15% increased Armour and Evasion Rating", True)]),
+    "Honourbound": (("Armour and Evasion",), [("Grants Skill: Honourbound Blade", False),
+                                              ("Gain 4 Valour every 2 seconds while a Rare or Unique monster is in "
+                                               "your Presence", False),
+                                              ("Gain 4 Valour per 10 Glory consumed", False)]),
+    "Empowered Attack Damage": (("Honourbound",), [("Empowered Attacks deal 20% increased Damage", True)]),
+    "Oathsworn": (("Empowered Attack Damage",), [("When you become Honourbound, gain a random non-damaging Shrine buff "
+                                                  "for 20 seconds", False)]),
+    "Companion Damage": ((), [("Companions deal 15% increased Damage", True)]),
+    "Esteemed Mentor": (("Companion Damage",), [("Grants Skill: Summon Squire", False)]),
+    "Block": ((), [("8% increased Block chance", True)]),
+    "Righteous Bastion": (("Block",), [("Gain Guard for 4 seconds equal to 25% of Damage Blocked", False)]),
+}
+STANDARDS = ("Maraketh Standard", "Karui Standard", "Vaal Standard", "Ezomyte Standard", "Kalguuran Standard")
+# Lead the Crusade's "Select One" (R103-3 (c)): option 1's more Damage and option 2's less Damage taken need a SINGLE
+# Rare or Unique enemy in your Presence (PoB parses those two only partly: modelled here); the Surrounded halves PoB parses.
+SINGLE_MORE = "15% more Damage while a single Rare or Unique enemy is in your Presence"
+SINGLE_LESS_TAKEN = "15% less Damage taken while a single Rare or Unique enemy is in your Presence"
+CRUSADE = {1: [(SINGLE_MORE, False), ("15% less Damage taken while Surrounded", True)],
+           2: [("15% more Damage while Surrounded", True), (SINGLE_LESS_TAKEN, False)]}
+CRUSADE_MORE = 15.0
+# The Standards' rates (L15 cards, R103-3): (made when a Banner is placed, one every N s); their damage / buffs: GAP
+STANDARD_RATES = {"Maraketh Standard": (3, 2.2, "Whirlwinds"), "Karui Standard": (3, 1.4, "Earthen Protrusions"),
+                  "Vaal Standard": (2, 8.0, "Blood Fields"), "Ezomyte Standard": (0, 0.0, "curses"),
+                  "Kalguuran Standard": (6, 0.75, "Runemarks")}
+# Liberator's Chariot, level 15 (GGG's card, R103-3 (4); poe2db's L13 474% / 800% / 50% is older)
+CHARIOT_PCT = 558.0
+CHARIOT_GLORY = 100.0  # "Requires 100 Glory to use"
+CHARIOT_POWER_SHARE = 1.0 * 0.5  # "100% of Monster Power as Glory when you Hit with an Attack", "50% less ... Unique"
+CHARIOT_ADDED_TIME = 0.10  # "Added Attack Time +0.10s"
+# Honourbound (R103-3 (1)): 4 Valour every 2 s with a Rare / Unique in your Presence; 4 per 10 Glory consumed
+VALOUR_PER_2S, VALOUR_PER_10_GLORY, VALOUR_PER_STRIKE = 4.0, 4.0, 5.0
+SHRINE_SECONDS = 20.0
+
+
+def default_allocation() -> dict:
+    """The allocation a fresh Knight starts from (choose() improves it): the damage branch (Glory, the Chariot, Lead
+    the Crusade 1) and Honourbound to Oathsworn: 8 points."""
+    return {"nodes": ["Glory Generation", "Glorious Entrance", "Glory Generation (second)", "Lead the Crusade",
+                      "Armour and Evasion", "Honourbound", "Empowered Attack Damage", "Oathsworn"],
+            "standard": STANDARDS[0], "crusade": 1}
+
+
+def points(alloc: dict) -> int:
+    return len(alloc.get("nodes") or [])
+
+
+def legal(alloc: dict) -> bool:
+    """Every node reachable from the start through allocated nodes, within the points."""
+    have = set(alloc.get("nodes") or [])
+    if points(alloc) > POINTS or len(have) != points(alloc) or not have <= set(NODES):
+        return False
+    reached, grew = set(), True
+    while grew:
+        grew = False
+        for name in have - reached:
+            parents = NODES[name][0]
+            if not parents or any(p in reached for p in parents):
+                reached.add(name)
+                grew = True
+    return reached == have
+
+
+def lines_of(alloc: dict) -> list[tuple[str, str, bool]]:
+    """(node, line, parsed by PoB) for every allocated line."""
+    have = alloc.get("nodes") or []
+    out = [(name, text, parsed) for name in NODES if name in have for text, parsed in NODES[name][1]]
+    if "Bannerlord" in have:
+        out.append(("Bannerlord", f"Grants Skill: {alloc.get('standard') or STANDARDS[0]}", False))
+    if "Lead the Crusade" in have:
+        out += [("Lead the Crusade", text, parsed) for text, parsed in CRUSADE[alloc.get("crusade") or 1]]
+    return out
+
+
+def is_knight(build: Any) -> bool:
+    return getattr(build, "virtual_ascendancy", None) == ASCENDANCY
+
+
+def allocation(build: Any) -> dict:
+    alloc = getattr(build, "knight_alloc", None)
+    if not alloc:
+        alloc = build.knight_alloc = default_allocation()
+    return alloc
+
+
+# The model ------------------------------------------------------------------------------------------------------
+
+def _tags(build: Any, name: str) -> set[str]:
+    gem = (getattr(getattr(build, "ctx", None), "gems", None) or {}).get(name) or {}
+    tags = gem.get("tags") or []
+    return {t.lower() for t in (tags if isinstance(tags, list) else tags.keys())}
+
+
+def chariot_rate(hits: float, glory_flat: float, glory_inc: float, use_time: float,
+                 power: float) -> tuple[float, float]:
+    """(Chariot uses a second, Glory a second): 100% of the boss's Monster Power a hit, 50% less from a Unique, scaled
+    by 'increased Glory generation'; plus the build's flat Glory lines (a second, for each Glory skill); 100 Glory a
+    use. Its time is taken from the fight: uses = glory / (100 + glory x use_time)."""
+    glory = max(0.0, hits) * CHARIOT_POWER_SHARE * power * max(0.0, 1 + glory_inc / 100) + max(0.0, glory_flat)
+    if glory <= 0:
+        return 0.0, 0.0
+    return glory / (CHARIOT_GLORY + glory * max(0.0, use_time)), glory
+
+
+def honourbound_cycle(in_presence: bool, glory_consumed: float, strikes: float,
+                      valour_max: float) -> tuple[float, float, float, str]:
+    """(seconds to reach maximum Valour, seconds Honourbound, Waves of Justice a second while Honourbound, how): Valour
+    from the boss in your Presence (4 every 2 s) and Glory consumed (4 per 10); none while Honourbound; each Strike
+    while Honourbound consumes 5 for a Wave of Justice; Honourbound ends when it is spent (taken: at 0, LOW). With no
+    Strike it never ends (counted as maximum Valour): one Honourbound, the fight long."""
+    gain = (VALOUR_PER_2S / 2 if in_presence else 0.0) + VALOUR_PER_10_GLORY / 10 * max(0.0, glory_consumed)
+    if gain <= 0:
+        return math.inf, 0.0, 0.0, "no Valour source (the boss outside your Presence, no Glory consumed): never"
+    fill = valour_max / gain
+    if strikes <= 0:
+        return fill, math.inf, 0.0, (f"{gain:.2f} Valour a second fills {valour_max:g} in {fill:.1f} s; no Strike spends "
+                                     f"it: Honourbound the rest of the fight")
+    waves = valour_max / VALOUR_PER_STRIKE
+    held = waves / strikes
+    return fill, held, strikes, (f"{gain:.2f} Valour a second fills {valour_max:g} in {fill:.1f} s; then {waves:g} "
+                                 f"Strikes at {strikes:.2f}/s spend it in {held:.1f} s")
+
+
+def knight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) of the build's Knight allocation (none for any other build)."""
+    from builder.search import conditions, models, valour
+
+    if main is None or not is_knight(build):
+        return [], [], 0.0
+    alloc = allocation(build)
+    have = set(alloc.get("nodes") or [])
+    mods: list[dict] = []
+    notes: list[dict] = []
+    added = 0.0
+    for _node, text, parsed in lines_of(alloc):
+        if parsed:
+            mods.append(models.line(text, 1.0, tag="Knight"))
+    hit = models.number(stats.get("AverageHit") or stats.get("MainHand.AverageHit"))
+    chance = min(models.number(stats.get("HitChance")) or 100.0, 100.0) / 100
+    own = models.number(stats.get("LedgerBaseMultiplier")) * 100
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    tags = _tags(build, main.name)
+    attack = "attack" in tags
+    try:
+        presence = conditions.boss_in_presence(build, None)
+    except Exception as error:  # (said in the row, not silent)
+        presence = {"_boss_in_presence": True, "_boss_presence_how": f"not read ({type(error).__name__}): taken inside"}
+    inside = bool(presence.get("_boss_in_presence"))
+    where = presence.get("_boss_presence_how", "")
+    texts = [text for _n, text, parsed in lines_of(alloc) if not parsed]
+    try:
+        texts = [entry["text"] for entry in build.call("sourceLines")["lines"]]  # (every Glory line of the build)
+    except Exception:
+        pass
+    glory = models.glory_lines(texts)
+    notes.append({"label": f"{ASCENDANCY}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
+                  "basis": (f"{ASCENDANCY} (1.0 preview, GGG's screenshots): {', '.join(n for n in NODES if n in have)}"
+                            + (f"; Bannerlord: {alloc.get('standard')}" if "Bannerlord" in have else "")
+                            + (f"; Lead the Crusade: option {alloc.get('crusade') or 1}" if "Lead the Crusade" in have else "")
+                            + f"; {points(alloc)} of {POINTS} points. A Duelist is scored as a Mercenary (the same start, "
+                            f"1.0.0 line 827) with these nodes applied by the tool; RE-CHECK at the 11 Dec data{ASTERISK}")})
+    # Lead the Crusade
+    if "Lead the Crusade" in have:
+        option = alloc.get("crusade") or 1
+        if option == 1:
+            if inside:
+                mods.append(models.raw_mod("Damage", "MORE", CRUSADE_MORE, tag="Knight"))
+            notes.append({"label": f"Lead the Crusade: 15% more Damage{ASTERISK}",
+                          "value": "x1.15" if inside else 0, "confidence": "MEDIUM-HIGH",
+                          "basis": (f"'{SINGLE_MORE}': the boss is the single Unique (the presets' adds are Normal "
+                                    f"monsters, bosses.Kills: no Rare beside it); {where}. Its 3 Glory every 2 s goes to "
+                                    f"the build's Glory skills (the Glory model reads it){ASTERISK}")})
+        else:
+            if inside:
+                mods.append(models.raw_mod("DamageTaken", "MORE", -CRUSADE_MORE, tag="Knight"))
+            notes.append({"label": f"Lead the Crusade: 15% more Damage while Surrounded{ASTERISK}", "value": 0,
+                          "confidence": "MEDIUM",
+                          "basis": (f"a lone boss doesn't Surround you (PoB's Surrounded condition reads it); its "
+                                    f"15% less Damage taken with the single Unique in your Presence: "
+                                    f"{'applied' if inside else 'not'} ({where}){ASTERISK}")})
+    # Liberator's Chariot
+    chariot_uses = 0.0
+    if "Glorious Entrance" in have:
+        label = f"Liberator's Chariot{ASTERISK}"
+        hits = uses * chance if attack else 0.0
+        use_time = (1 / uses if uses > 0 else 1.0) + CHARIOT_ADDED_TIME
+        chariot_uses, per_s = chariot_rate(hits, glory["flat"], glory["inc"], use_time, models.UNIQUE_MONSTER_POWER)
+        if chariot_uses > 0:
+            mods.append({**models.raw_mod("DPS", "MORE", -100 * chariot_uses * use_time, main.name),
+                         models.PLAYER_TIME_KEY: "Liberator's Chariot's charges"})
+        dps = chariot_uses * hit * CHARIOT_PCT / own if attack and own > 0 else 0.0
+        inc_said = f" x {1 + glory['inc'] / 100:.2f} (increased Glory generation)" if glory["inc"] else ""
+        added += dps
+        notes.append({"label": label, "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                      "basis": (f"100 Glory a charge: {per_s:.2f} Glory a second ({hits:.2f} Attack hits a second on the "
+                                f"boss x 100% of its {models.UNIQUE_MONSTER_POWER:g} Power x 50% less from a Unique"
+                                f"{inc_said}"
+                                f" + {glory['flat']:.2f} a second from the build's Glory lines), {chariot_uses:.3f} "
+                                f"charges a second, each one hit of {CHARIOT_PCT:g}% against {main.name}'s {own:.0f}% "
+                                f"(its weapon hit scaled, LOW; a spell main: 0, its weapon hit isn't read) and "
+                                f"{use_time:.2f} s of the fight (one attack time + 0.10 s, LOW: the charge's length "
+                                f"isn't published). Not counted (GAPs, no numbers anywhere): the crash Explosion, the "
+                                f"Banner Aura placed when the charge ends; its 400% more Stun buildup{ASTERISK}"),
+                      "play": f"Charge the boss with Liberator's Chariot each time Glory is full{ASTERISK}"})
+    # Honourbound, Oathsworn
+    if "Honourbound" in have:
+        strikes = uses if "strike" in tags else 0.0
+        fill, held, waves, how = honourbound_cycle(inside, chariot_uses * CHARIOT_GLORY, strikes,
+                                                   valour.VALOUR_MAX_BASE)
+        cycle = fill + held
+        notes.append({"label": f"Honourbound's Waves of Justice{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": (f"{how} (maximum Valour {valour.VALOUR_MAX_BASE:g}: poe2db's Valour keyword, "
+                                f"provisional; the player's own maximum UNVERIFIED); Waves of Justice "
+                                f"{waves * (held / cycle if math.isfinite(cycle) and cycle > 0 else 0):.2f} a second on "
+                                f"average. Their damage is published nowhere (a GAP, an UNDERCOUNT): 0 until the 11 Dec "
+                                f"data; {where}{ASTERISK}")})
+        if "Oathsworn" in have:
+            if not math.isfinite(fill):
+                share, said = 0.0, "never Honourbound: 0"
+            elif not math.isfinite(held):
+                share, said = 0.0, "Honourbound once, early, the rest of the fight: one buff, ~0 of a long fight"
+            else:
+                share = min(1.0, SHRINE_SECONDS / cycle)
+                said = f"a 20 s buff every {cycle:.1f} s cycle: {share:.0%} of the fight"
+            notes.append({"label": f"Oathsworn's Shrine buff{ASTERISK}", "value": f"{share:.0%} uptime",
+                          "confidence": "LOW",
+                          "basis": (f"a random non-damaging Shrine buff when you become Honourbound: {said}; its pool "
+                                    f"in 1.0 is unpublished, so no buff is counted (an UNDERCOUNT where a speed Shrine "
+                                    f"rolls){ASTERISK}")})
+    # Bannerlord's Standard, Esteemed Mentor, Righteous Bastion: rows (GAPs)
+    if "Bannerlord" in have:
+        standard = alloc.get("standard") or STANDARDS[0]
+        made, every, what = STANDARD_RATES[standard]
+        rate = (f"{made} {what} a placed Banner and one every {every:g} s (Cooldown Recovery applies)" if made else
+                "the socketed Curse through Banner Auras, 20% less Magnitudes (not modelled: a build casting its own "
+                "Curse keeps it)")
+        notes.append({"label": f"Bannerlord: {standard}{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": (f"{rate}; Banners placed by the build's Banner skills"
+                                f"{' and each Chariot charge' if 'Glorious Entrance' in have else ''}. Their damage and "
+                                f"buffs are on no source (GAP, an UNDERCOUNT): 0 until the 11 Dec data. Vaal Standard's "
+                                f"Corrupted Blood is poe2db-only (not on GGG's card): not modelled{ASTERISK}")})
+    if "Esteemed Mentor" in have:
+        notes.append({"label": f"Summon Squire{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": ("a Reviving Companion with the gear and melee skills you give it (90 to all Attributes, "
+                                "80% less Damage taken, 20% more Damage per different skill used in 8 s): its gear and "
+                                "skills are a second build the search doesn't make, so its DPS isn't counted (an "
+                                f"UNDERCOUNT){ASTERISK}")})
+    if "Righteous Bastion" in have:
+        notes.append({"label": f"Righteous Bastion{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": (f"Guard for 4 s equal to 25% of Damage Blocked: a defence the boss-hit model doesn't "
+                                f"read yet (an UNDERCOUNT in defence){ASTERISK}")})
+    return mods, notes, added
+
+
+# The choice round (Tree.ascendancy_round) ------------------------------------------------------------------------
+
+def options(alloc: dict) -> list[dict]:
+    """Every legal allocation one change away: a node added, removed, or swapped for another (one removed and one
+    added: at 8 points that's the only way to move); the Standard; Lead the Crusade's option."""
+    have = list(alloc.get("nodes") or [])
+    out = []
+    for name in NODES:
+        if name in have:
+            fewer = [n for n in have if n != name]
+            out.append({**alloc, "nodes": fewer})
+            out += [{**alloc, "nodes": fewer + [other]} for other in NODES if other not in have]
+        else:
+            out.append({**alloc, "nodes": have + [name]})
+    if "Bannerlord" in have:
+        out += [{**alloc, "standard": s} for s in STANDARDS if s != alloc.get("standard")]
+    if "Lead the Crusade" in have:
+        out.append({**alloc, "crusade": 2 if (alloc.get("crusade") or 1) == 1 else 1})
+    seen, kept = set(), []
+    for o in out:
+        key = (frozenset(o["nodes"]), o.get("standard"), o.get("crusade"))
+        if legal(o) and key != (frozenset(have), alloc.get("standard"), alloc.get("crusade")) and key not in seen:
+            seen.add(key)
+            kept.append(o)
+    return kept
+
+
+def choose(tree: Any, passes: int = 3) -> bool:
+    """master_at_arms.choose's rule for the Knight: each option scored on the build through resolve, steepest ascent
+    from the current allocation, up to `passes` times; once per main skill; ties keep the current one."""
+    build = tree.build
+    if not is_knight(build):
+        return False
+    main = (build.call("summary") or {}).get("mainSkill")
+    if getattr(build, "knight_chosen_for", None) == main:
+        return False
+    from builder.search.tree import EPSILON
+
+    start = deepcopy(allocation(build))
+
+    def score(alloc: dict) -> float:
+        build.knight_alloc = deepcopy(alloc)
+        if tree.resolve is not None:
+            tree.resolve()
+        build.refresh()
+        return build.score
+
+    best, best_score = start, score(start)
+    for _ in range(passes):
+        scored = [(score(option), option) for option in options(best)]
+        top = max(scored, key=lambda pair: pair[0], default=None)
+        if top is None or top[0] <= best_score + EPSILON:
+            break
+        best_score, best = top
+    score(best)
+    build.knight_chosen_for = main
+    return best != start

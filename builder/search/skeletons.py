@@ -574,7 +574,7 @@ def free_main_skills(ctx: Context, facts: dict, saved: Skeleton, readings: dict[
 
 # (R10 NEWD1) a 1.0 preview ascendancy with no PoB tree nodes, its nodes applied by the tool (builder/preview/
 # master_at_arms.py); offered only where the preview game data names it (preview.add_class)
-PREVIEW_ASCENDANCIES = frozenset({"Master at Arms"})
+PREVIEW_ASCENDANCIES = frozenset({"Master at Arms", "Knight"})  # (R10 NEWD2: the Knight, builder/preview/knight.py)
 
 
 def usable_ascendancies(ctx: Context) -> list[str]:

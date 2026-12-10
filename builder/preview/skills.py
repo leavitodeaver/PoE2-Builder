@@ -226,6 +226,12 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     mods += maa_mods
     added += maa_added
     notes += maa_notes
+    from builder.preview.knight import knight_model  # (R10 NEWD2: the Knight, 1.0 preview)
+
+    knight_mods, knight_notes, knight_added = knight_model(build, main, stats)
+    mods += knight_mods
+    added += knight_added
+    notes += knight_notes
     from builder.preview.weapon_rule import weapon_rule_model  # (R10 NEWD1: Cyclone's Dual Swords or Two Hand Sword)
 
     rule_mods, rule_notes = weapon_rule_model(build, main)

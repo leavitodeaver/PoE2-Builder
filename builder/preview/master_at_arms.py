@@ -161,14 +161,18 @@ def lines_of(alloc: dict) -> list[tuple[str, str, bool]]:
 # The class in the game data --------------------------------------------------------------------------------------
 
 def add_class(data: Any) -> Any:
-    """Put the Duelist (on the Mercenary's start) and the Master at Arms into a GameData's tree classes (in place; once).
-    Its ascendancy has no tree nodes (startNode None): this module applies them."""
+    """Put the Duelist (on the Mercenary's start) and its two ascendancies, the Master at Arms and (R10 NEWD2) the Knight,
+    into a GameData's tree classes (in place; once). They have no tree nodes (startNode None): this module and
+    builder/preview/knight.py apply them."""
+    from builder.preview import knight
+
     tree = data.tree
     if any(c["name"] == CLASS for c in tree["classes"]):
         return data
     host = next(c for c in tree["classes"] if c["name"] == HOST_CLASS)
     duelist = {"id": f"preview-{CLASS}", "name": CLASS, "startNode": host["startNode"], "preview": True,
-               "ascendancies": [{"id": f"preview-{ASCENDANCY}", "name": ASCENDANCY, "startNode": None, "preview": True}]}
+               "ascendancies": [{"id": f"preview-{name}", "name": name, "startNode": None, "preview": True}
+                                for name in (ASCENDANCY, knight.ASCENDANCY)]}
     data.__dict__["tree"] = {**tree, "classes": [*tree["classes"], duelist]}
     for cached in ("classes", "ascendancies"):
         data.__dict__.pop(cached, None)
@@ -178,13 +182,19 @@ def add_class(data: Any) -> Any:
 # The build's identity (state.Build.call's wrapper) -------------------------------------------------------------
 
 def before_call(build: Any, method: str, kwargs: dict) -> dict:
-    """A Duelist goes to PoB as a Mercenary with no ascendancy; the build remembers it is a Master at Arms."""
+    """A Duelist goes to PoB as a Mercenary with no ascendancy; the build remembers it is a Master at Arms (or, R10
+    NEWD2, a Knight: builder/preview/knight.py)."""
+    from builder.preview import knight
+
     if method in ("newBuild", "loadXml"):
         build.virtual_ascendancy = None
     elif method == "setClass":
         if kwargs.get("className") == CLASS:
             build.virtual_ascendancy = kwargs.get("ascendancy") or ASCENDANCY
-            if not getattr(build, "maa_alloc", None):
+            if build.virtual_ascendancy == knight.ASCENDANCY:
+                if not getattr(build, "knight_alloc", None):
+                    build.knight_alloc = knight.default_allocation()
+            elif not getattr(build, "maa_alloc", None):
                 build.maa_alloc = default_allocation()
             return {**kwargs, "className": HOST_CLASS, "ascendancy": None}
         build.virtual_ascendancy = None
@@ -194,15 +204,18 @@ def before_call(build: Any, method: str, kwargs: dict) -> dict:
 def after_call(build: Any, method: str, result: Any) -> Any:
     """Facts / summaries read back the Duelist and the Master at Arms; sourceLines gains the allocated lines PoB can't
     parse (the tool's text models read them as a passive's)."""
+    from builder.preview import knight
+
     if getattr(build, "virtual_ascendancy", None) is None or not isinstance(result, dict):
         return result
+    is_k = knight.is_knight(build)
     if method == "sourceLines":
-        extra = [{"source": f"passive:{node}", "text": text} for node, text, parsed in lines_of(allocation(build))
-                 if not parsed]
+        own = knight.lines_of(knight.allocation(build)) if is_k else lines_of(allocation(build))
+        extra = [{"source": f"passive:{node}", "text": text} for node, text, parsed in own if not parsed]
         return {**result, "lines": [*(result.get("lines") or []), *extra]}
     if result.get("className") == HOST_CLASS:
         result = {**result, "className": CLASS, "ascendClassName": build.virtual_ascendancy,
-                  "ascendancyAllocated": points(allocation(build))}
+                  "ascendancyAllocated": knight.points(knight.allocation(build)) if is_k else points(allocation(build))}
     return result
 
 

@@ -632,7 +632,7 @@ def test_the_knights_nodes_are_held_ready_with_their_source(engine):
     """(PREVIEW4) The Knight's nodes as data: not allocatable until the 1.0 tree has the Duelist; each line labelled, and
     the lines written for PoB's parser are read by it (the rest need a model, said per node)."""
     knight = json.loads((preview.HERE / "knight.json").read_text(encoding="utf-8"))
-    assert "poe2db.tw/us/Knight" in knight["source"] and "NOT allocatable" in knight["about"]
+    assert "poe2db.tw/us/Knight" in knight["source"] and "ALLOCATABLE" in knight["about"]  # (R10 NEWD2: knight.py)
     nodes = knight["nodes"]
     assert len(nodes) == 14 and sum(n["kind"] == "notable" for n in nodes) == 7
     names = {n["name"] for n in nodes}

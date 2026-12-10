@@ -17,10 +17,10 @@ from builder.request.schema import BuildRequest
 
 def test_the_duelist_joins_the_classes_on_the_mercenarys_start():
     data = maa.add_class(GameData())
-    assert data.classes["Duelist"] == ["Master at Arms"] and "Master at Arms" in data.ascendancies
+    assert data.classes["Duelist"] == ["Master at Arms", "Knight"] and "Master at Arms" in data.ascendancies  # (R10 NEWD2: + the Knight)
     start = {c["name"]: c["startNode"] for c in data.tree["classes"]}
     assert start["Duelist"] == start["Mercenary"]
-    assert maa.add_class(data).classes["Duelist"] == ["Master at Arms"]  # (once)
+    assert maa.add_class(data).classes["Duelist"] == ["Master at Arms", "Knight"]  # (once)
     assert "Duelist" not in GameData().classes  # (a fresh GameData: the 0.5 classes only)
 
 
@@ -91,7 +91,7 @@ def test_the_master_at_arms_is_offered_under_the_1_0_rules(monkeypatch):
 
     monkeypatch.delenv("POE2_RULES", raising=False)
     ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter", class_name="Duelist")))
-    assert ctx.class_of["Master at Arms"] == "Duelist" and usable_ascendancies(ctx) == ["Master at Arms"]
+    assert ctx.class_of["Master at Arms"] == "Duelist" and usable_ascendancies(ctx) == ["Master at Arms", "Knight"]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "Duelist" not in Context(make_payload(BuildRequest(main_skill="Boneshatter"))).data.classes
 

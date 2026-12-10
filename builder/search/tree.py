@@ -752,6 +752,9 @@ class Tree:
         from builder.preview import master_at_arms  # (R10 NEWD1: the 1.0 Master at Arms' choice points)
 
         changed = master_at_arms.choose(self) or changed
+        from builder.preview import knight  # (R10 NEWD2: the 1.0 Knight's nodes and choices)
+
+        changed = knight.choose(self) or changed
         return self.unravelling_choice() or changed
 
     def unravelling_choice(self) -> bool:
