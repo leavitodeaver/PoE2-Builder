@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from builder import rules10
+
 ERROR = "error"
 WARNING = "warning"
 
@@ -71,8 +73,12 @@ RULES = {r.id: r for r in (
          "From Nothing only frees passives in its radius) and The Bringer of Rain (stat "
          "can_wield_2h_axe_sword_mace_in_one_hand, its only user: mod UniqueUseTwoHandedWeaponOneHand1); a Focus beside "
          "a Staff: Instruments of Power (can_equip_staff_with_focus); a NON-unique Sceptre beside a Talisman: Lord of the "
-         "Wilds; a Quiver beside a Bow (the game's normal pairing). None for a Bow, Crossbow, Staff or Talisman held in "
-         "one hand, nor a Shield beside any two-hander. No source adds a hand ('as though ... both of your hand slots are "
+         "Wilds; a Quiver beside a Bow (the game's normal pairing). Under Giant's Blood (the keystone, Treefingers, a "
+         "Flesh Crucible variant) or The Bringer of Rain a two-handed axe, mace or sword is held in ONE hand, so a "
+         "Shield, Focus, Sceptre or another weapon can sit beside it (THE USER, 10 Dec; game_rules.yaml's Giant's Blood "
+         "pair, Two Hand Mace + Sceptre, RESEARCH64 R64-7 seen in game; R57-16). None for a Bow, Crossbow, Staff or "
+         "Talisman held in one hand, so nothing but a Quiver (Bow) or a Focus (Staff, Instruments of Power) sits beside "
+         "those (a Shield beside a Staff is blocked). No source adds a hand ('as though ... both of your hand slots are "
          "empty': Facebreaker, Hollow Palm Technique, frees hands). 1.0.0.md: Treefingers 'now grants Ignore Strength "
          "requirements of main hand Weapon' (new copies; whether they keep Giant's Blood is UNVERIFIED: counted as a "
          "source). A source counts as possible unless the request bans it (the keystone as a passive, a unique by name "
@@ -110,7 +116,10 @@ RULES = {r.id: r for r in (
          "A unique's level requirement (PoB's 'LevelReq', the lowest over its base variants) above the character's "
          "level can't be equipped.",
          "No level-requirement reducer exists (checked: uniques, tree, mods for 'level requirement'; attribute "
-         "requirement lines only: Giant's Blood, Jarngreipr, Treefingers, Adaptive Capability)."),
+         "requirement lines only: Giant's Blood, Jarngreipr, Treefingers, Adaptive Capability). (UI7; AUDIT74 A67-102) "
+         "Under the 1.0 rules (the default) a WARNING only: the levels read are PoB 0.5's, and 1.0 lowers some "
+         "(1.0.0.md: Beetlebite 52 -> 16, several bases 65 -> 61), so a request 1.0 allows could be refused; an ERROR "
+         "again once the 1.0 item data is read (RE-CHECK at the 11 Dec export), and under POE2_RULES=0.5."),
     Rule("banned_class", ERROR, "A required unique of a banned item class",
          "A unique's item class is fixed by its base (PoB's unique data).",
          "None: a unique can't change class."),
@@ -261,7 +270,10 @@ def check(request, data, required: dict[str, list[str]], forbidden: dict[str, li
     for name in req_uniques:
         u = uniques.get(name) or {}
         if u.get("level", 0) > request.level:
-            add("unique_level", f"{name} needs level {u['level']}; the request's level is {request.level}.")
+            # (UI7; AUDIT74 A67-102) a warning under the 1.0 rules: the levels are 0.5's until the 1.0 item data is in
+            add("unique_level" + (":warning" if rules10.on() else ""), f"{name} needs level {u['level']}; the request's "
+                f"level is {request.level}" + (" (in 0.5's data: 1.0 lowers some requirements, so this may fit)."
+                                               if rules10.on() else "."))
         if u.get("type") and u["type"] in (forbidden.get("item_classes") or []):
             add("banned_class", f"{name} is a {u['type']}, and {u['type']} is banned.")
 

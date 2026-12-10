@@ -157,7 +157,9 @@ def test_two_ascendancies_level_and_banned_class():
     assert ("two_ascendancies", "error") in _rules(require={"passives": [a, b]})[0]
     s2 = next(n for n, r in rules.items() if r["ascendancies"] == ["Stormweaver"] and n != a)
     assert not {f for f in _rules(require={"passives": [a, s2]})[0] if f[0] == "two_ascendancies"}
-    assert ("unique_level", "error") in _rules(require={"uniques": ["Rathpith Globe"]}, level=70)[0]
+    from builder import rules10  # (UI7; A67-102) a warning under the 1.0 rules until the 1.0 item data is in
+
+    assert ("unique_level", "warning" if rules10.on() else "error") in _rules(require={"uniques": ["Rathpith Globe"]}, level=70)[0]
     assert not {f for f in _rules(require={"uniques": ["Rathpith Globe"]}, level=80)[0] if f[0] == "unique_level"}
     amulet = next(u["name"] for u in data.uniques if u.get("type") == "Amulet")
     assert ("banned_class", "error") in _rules(require={"uniques": [amulet]}, forbid={"item_classes": ["Amulet"]}, level=100)[0]

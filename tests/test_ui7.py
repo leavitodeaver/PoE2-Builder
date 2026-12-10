@@ -68,3 +68,65 @@ def test_the_page_marks_the_1_0_classes():
 
     js = (Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "app.js").read_text(encoding="utf-8")
     assert "options.preview_classes" in js and "isPreviewClass(value)" in js and "isPreviewAscendancy(ascendancy)" in (Path(__file__).resolve().parents[1] / "builder" / "web" / "static" / "live.js").read_text(encoding="utf-8")
+
+
+# (UI7; THE USER, 10 Dec: "giant's blood ... absolutely allows two-handed maces/axes/swords in one hand") -------------
+
+def _hands_rules(**fields):
+    from tests.test_ui5 import _rules
+
+    return {f for f in _rules(weapon_swap="never", level=100, **fields)[0] if f[0] in ("hands", "two_handed")}
+
+
+def _first(data, kind):
+    return next(u["name"] for u in data.uniques if u.get("type") == kind)
+
+
+ALL_GIANTS_SOURCES = {"passives": ["Giant's Blood"], "uniques": ["Treefingers", "Flesh Crucible", "The Bringer of Rain"]}
+
+
+def test_a_shield_beside_a_two_handed_mace_fits_under_giants_blood():
+    from builder.request import legal
+    from tests.test_ui5 import _rules
+
+    data = _rules()[1]
+    mace, shield = _first(data, "Two Hand Mace"), _first(data, "Shield")
+    assert _hands_rules(require={"uniques": [mace, shield]}) == {("two_handed", "warning")}
+    # the warning names what it needs
+    from builder.request.constraints import compile_request
+    from builder.request.schema import BuildRequest
+
+    issues = compile_request(BuildRequest(require={"uniques": [mace, shield]}, weapon_swap="never", level=100), data).issues
+    assert any("Giant's Blood" in i.message for i in issues if i.field == "rules.two_handed")
+    # the rule's evidence no longer says no Shield can sit beside a two-hander
+    assert "nor a Shield beside any two-hander" not in legal.RULES["hands"].exceptions
+    assert "Shield, Focus, Sceptre or another weapon can sit beside it" in legal.RULES["hands"].exceptions
+
+
+def test_a_shield_beside_a_two_handed_mace_is_blocked_with_every_source_banned():
+    from tests.test_ui5 import _rules
+
+    data = _rules()[1]
+    mace, shield = _first(data, "Two Hand Mace"), _first(data, "Shield")
+    assert ("hands", "error") in _hands_rules(require={"uniques": [mace, shield]}, forbid=ALL_GIANTS_SOURCES)
+
+
+def test_a_shield_beside_a_staff_is_blocked():
+    from tests.test_ui5 import _rules
+
+    data = _rules()[1]
+    assert ("hands", "error") in _hands_rules(require={"uniques": [_first(data, "Staff"), _first(data, "Shield")]})
+
+
+# (UI7; AUDIT74 A67-102) the level rule: a warning under the 1.0 rules until the 1.0 item data is in ------------------
+
+def test_the_level_rule_warns_under_1_0_and_blocks_under_0_5(monkeypatch):
+    from tests.test_ui5 import _rules
+
+    def level_findings():
+        return {f for f in _rules(require={"uniques": ["Rathpith Globe"]}, level=70)[0] if f[0] == "unique_level"}
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert level_findings() == {("unique_level", "warning")}
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert level_findings() == {("unique_level", "error")}
