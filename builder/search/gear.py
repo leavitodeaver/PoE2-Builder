@@ -722,6 +722,9 @@ def slot_end(now: float, deadline: float, left: int) -> float:
 # the money left buys the other slots the floors' stats. Once the floors are met or every gear slot holds something, the
 # cap lifts and λ trades money between slots as before. Flasks and charms aren't capped and don't count as empty slots.
 # FLOORS_FIRST_SHARES = 2 (LOW, a search-effort setting). Off: left_for as before.
+# CLOSED BY GATES (the manager's ruling 10 Dec 08:27): stays OFF; no more runs on it. It starves the damage slot: bt02
+# POE2T17043 853 and POE2T17046 (with SLOT_ORDER) 648 vs OFF POE2T17042 6,746 (a 28-div junk Sceptre vs OFF's 99.9-div
+# Cold wand; OFF met every floor at 150 div with ~0.1-div uniques in the other slots).
 SWITCH_FLOORS_FIRST = "POE2_SEARCH_FLOORS_FIRST"
 FLOORS_FIRST_SHARES = 2.0
 
