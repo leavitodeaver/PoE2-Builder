@@ -238,3 +238,24 @@ def test_side_volcano_scale_falls_as_the_boss_walks_off():
     # nothing to read: no Projectiles set, or not pressed
     assert models.volcano_side_model("Volcano", [{"label": "Eruption"}], 0.5, 1.0, 0.5, 1.0, (0.2, 4.0, ""))[0] == 1.0
     assert models.volcano_side_model("Volcano", VOLCANO_SETS, 0.5, 1.0, 0.0, 1.0, (0.2, 4.0, ""))[0] == 1.0
+
+
+def test_side_volcano_scored_at_its_eruption_adds_its_sprays():
+    # (POE2T14443: PoB scores a side Volcano's Eruption by its casts and no spray) each press adds its Volcano's sprays
+    sets = [{"label": "Eruption", "AverageDamage": 96.0}, {**VOLCANO_SETS[0], "AverageDamage": 72.0}]
+    moves = (12 / 60, 4.0, "moves")
+    timed, _, _ = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.125, 1.0, moves)
+    added, how, rows = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.125, 1.0, moves, timer=False)
+    assert added == pytest.approx(1 + 16 * timed * 72 / 96)  # (8 s a Volcano: 16 sprays, each `timed` hits)
+    assert "no spray" in rows and "PoB scores its Eruption" in how
+    # pressed every 2 s (Limit 1): 4 sprays a Volcano
+    four, _, _ = models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.5, 1.0, moves, timer=False)
+    assert four == pytest.approx(1 + 4 * models.volcano_side_model("Volcano", sets, 0.5, 1.0, 0.5, 1.0, moves)[0] * 0.75)
+
+
+def test_press_model_reports_a_side_volcano_s_presses_at_either_set():
+    main = {"index": 1, "name": "Spark", "speed": 2.0}
+    volcano = {"index": 2, "name": "Volcano", "speed": 0.84, "castTime": 1.0, "duration": 8.0, "repeats": 1}
+    _, notes = models.press_model([dict(main), volcano], 1, {2})
+    note = next(n for n in notes if n["label"].startswith("Volcano"))
+    assert note["presses"] > 0 and note["timer"] is False

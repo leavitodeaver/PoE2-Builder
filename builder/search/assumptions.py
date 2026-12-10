@@ -12822,6 +12822,8 @@ class Assumptions:
                                                                  models.press_choices(build), near, walk, fight,
                                                                  asks)
         build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"] for n in notes if "presses" in n}  # (MECH143)
+        build.linger_timed = {n["label"].split(": pressed")[0] for n in notes  # (MECHBB6: on the hit timer)
+                              if n.get("timer", "presses" in n)}
         build.press_fight_moved = bool(fight and fight.get("moved"))  # (RAMP3: fight_ramp.steady_rows' press row)
         if not getattr(build, "press_fight_hold", False):  # (RAMP5: kept through the steady row's pass; fight_ramp.recent_fight)
             build.press_fight_ctx = fight  # (RAMP4, ruling 3: models.cooldown_skills_share / own_reload_share read it)
@@ -12837,6 +12839,8 @@ class Assumptions:
                                                                          models.press_choices(build), near, walk, fight, asks)
                 build.linger_presses = {n["label"].split(": pressed")[0]: n["presses"]  # (MECH143)
                                         for n in notes if "presses" in n}
+                build.linger_timed = {n["label"].split(": pressed")[0] for n in notes
+                                      if n.get("timer", "presses" in n)}
         self.ward_hold_presses()  # (MECHB104: the Ward plan's hold, kept through every press round)
         # (MECHB29, the manager 21:40: MECH-C's orb_remnants reads it) a pressed side Orb's Orbs a second, as press_model
         # scores it: each Orb ends at its maximum hits or its duration and is recast at once (models.orbs_per_second)
@@ -22599,7 +22603,8 @@ class Assumptions:
                     v_scale, v_how, v_rows = models.volcano_side_model(
                         name, got, bosses.hit_radius(stats)[0],
                         number(build.call("stats", fields=["ProjectileSpeedMod"]).get("ProjectileSpeedMod")) or 1.0,
-                        number(presses[name]), v_limit, (v_rate, v_metres, v_how))
+                        number(presses[name]), v_limit, (v_rate, v_metres, v_how),
+                        timer=name in getattr(build, "linger_timed", {name}))  # (press_model's "timer")
                     if not v_how or abs(v_scale - 1.0) < 1e-9:
                         continue
                     objective.entry_scales[name] = number(objective.entry_scales.get(name, 1.0)) * v_scale
