@@ -11510,7 +11510,8 @@ class Assumptions:
                               or command_boss_hits.REMOVE_AILMENT_ON_COMMAND.match(t) for t in command_texts)
         presses = getattr(build, models.ITEM_PRESSES, None)
         command_mods, command_notes, command_presses = models.command_press_time(
-            found, main, command_general, presses if isinstance(presses, dict) else {}, stats)
+            found, main, command_general, presses if isinstance(presses, dict) else {}, stats,
+            own={m for m, up in (("Azmerian Wolf", hunt), ("Mist Raven", raven)) if up > 0})  # (their models charge one a cooldown)
         hand_mods, hand_notes = hand_mods + command_mods, hand_notes + command_notes
         if isinstance(presses, dict):
             presses.update(command_presses)

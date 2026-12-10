@@ -2458,29 +2458,37 @@ def command_fit(skills: list[Skill]) -> float:
 # Command). Now command_press_time charges them to the player-time ledger as Hollow Shell's presses are (hollow_shell_time):
 # a player main skill: a "DPS" MORE of -100 x the share on it, the ledger's time line (PLAYER_TIME_KEY); a minion main: a
 # deducted_time marker taken by no model (TIME2's minion-main rule: a Command is the player's time whatever the main).
-# Charged: only the presses ABOVE one a cooldown (the one-a-cooldown presses stay as before: a GAP, named), at the shared
-# fit (command_fit), for the Commands whose extra presses a model reads: every mapped Command when a command_uses reader is
+# Charged (the manager's ruling 9 Dec 22:43, CLAUDE.md's no-flat-rate rule): EVERY press a model reads, the one a cooldown
+# too (before, those were a GAP: at 1.0 a Brute + Reaver + Storm Mage's one-a-cooldown presses alone are 98% of the
+# player's time), the presses above it at the shared fit (command_fit), for the Commands whose presses a model reads: every mapped Command when a command_uses reader is
 # on (Puppet Master, Archon of Undeath's Command chance, Replenishing Horde, Amanamu's Gaze, the different-Commands belt),
 # and Shattering Roar (Brutes: Intimidate), Death Storm (Storm Mages) and Enrage (Reavers: each on its own cycle) alone.
-# Not charged here: the Skeletal Sniper's Gas Arrow and the Arsonists' Explosive Demise when their own models charge their
-# presses at the several-minion rate (sniper_gas_arrow_model's player_dps, explosive_demise_model's time line; their
+# Not charged here: the one-a-cooldown presses of the Azmerian Wolf's Eternal Hunt and the Mist Raven's Mirror Breaker
+# when their own models charge them (`own`: only their extra presses here); the Skeletal Sniper's Gas Arrow and the
+# Arsonists' Explosive Demise when their own models charge their presses at the several-minion rate (sniper_gas_arrow_model's player_dps, explosive_demise_model's time line; their
 # "Command: <minion>" in build.item_presses), nor the djinns' Commands (TRAIN173 puts them in COMMANDS: DJINN_OWN_COMMANDS;
 # djinn_commands_model presses and charges them). Each Command pressed goes in build.item_presses as "Command: <minion>" (the
-# button cap's record, as the other Command models). The rate is a play strategy; the row without it is
-# POE2_COMMAND_SEVERAL=0 (one a cooldown, no time charged). Paid in full, never cut by the ledger for what it pays (its
-# gains are counted by their readers, not priced as DPS): where the extra presses gain less than the main skill's time
-# they cost, the one-a-cooldown row is the better play (an UNDERCOUNT then, named in the note).
+# button cap's record, as the other Command models; whether a minion's Command takes a skill-bar slot of its own, so a
+# button, is UNVERIFIED: RESEARCH102 is asked; until then constraints.player_buttons counts none, today's behaviour,
+# labelled). The rate is a play strategy; rows: POE2_COMMAND_SEVERAL=0 (one a cooldown, charged), POE2_COMMAND_TIME=0
+# (uncharged, the reading before). Paid in full, never cut by the ledger for what it pays (its
+# gains are counted by their readers, not priced as DPS): where a Command gains less than the main skill's time it costs,
+# pressing it less is the better play (an UNDERCOUNT then, named in the note; a press-rate choice per Command, as
+# MECHB68's for Explosive Demise, is the fuller fix, not built).
 COMMAND_TIME = os.environ.get("POE2_COMMAND_TIME", "1") != "0"
 COMMAND_SELF_CHARGED = {"Skeletal Sniper": "Command: Skeletal Sniper", "Skeletal Arsonist": "Command: Skeletal Arsonist"}
 
 
 def command_press_time(skills: list[Skill], main: Skill | None, general: bool, pressed: dict | None = None,
-                       stats: dict | None = None) -> tuple[list[dict], list[dict], dict[str, tuple[float, str]]]:
-    """(MECHD31, above) (mods, notes, presses {"Command: <minion>": (presses a second, how)}) charging the extra Command
-    presses. `general`: a command_uses reader is on (every mapped Command's presses read); `pressed`: build.item_presses
-    so far (a self-charged Command found there is skipped); `stats`: for Death Storm's fallen Skeletons (no fallen
-    Skeleton: its presses find nothing, so not read alone)."""
-    pressed = pressed or {}
+                       stats: dict | None = None, own: Iterable[str] = ()
+                       ) -> tuple[list[dict], list[dict], dict[str, tuple[float, str]]]:
+    """(MECHD31, above) (mods, notes, presses {"Command: <minion>": (presses a second, how)}) charging the Command presses
+    the models read. `general`: a command_uses reader is on (every mapped Command's presses read); `pressed`:
+    build.item_presses so far (a self-charged Command found there is skipped whole); `stats`: for Death Storm's fallen
+    Skeletons (no fallen Skeleton: its presses find nothing, so not read alone); `own`: the minions whose one-a-cooldown
+    presses their own model already charges (the Azmerian Wolf's Eternal Hunt, the Mist Raven's Mirror Breaker): only
+    their extra presses are charged here."""
+    pressed, own = pressed or {}, set(own)
     rows, fit = _command_rows(skills)
     alone = {SKELETAL_BRUTE, "Skeletal Reaver"}
     if not general and any(s.name == STORM_MAGE for s in skills) and death_storm(skills, main, stats or {})[0] > 0:
@@ -2493,27 +2501,33 @@ def command_press_time(skills: list[Skill], main: Skill | None, general: bool, p
         key = f"Command: {minion}"
         if key not in pressed:
             presses[key] = (used, f"Press {name} {how}")
-        if COMMAND_SELF_CHARGED.get(minion) in pressed or used <= one + 1e-12:
+        if COMMAND_SELF_CHARGED.get(minion) in pressed:
             continue
-        share += (used - one) * cast
-        parts.append(f"{name} {used - one:.3g} extra presses a second x your {cast:g} s Command")
+        paid = used - one if minion in own else used
+        if paid <= 1e-12:
+            continue
+        share += paid * cast
+        parts.append(f"{name} {paid:.3g} presses a second x your {cast:g} s Command"
+                     + (" (its one a cooldown charged by its own model)" if minion in own else ""))
     share = min(share, 1.0)
-    if not COMMAND_TIME or not COMMAND_SEVERAL or share <= 0:
+    if not COMMAND_TIME or share <= 0:
         return [], [], presses
-    what = "extra Command presses (several minions in turn, R102-8)"
+    what = "your minions' Command presses"
     if main is not None and not main.summon:
         mods = [{**raw_mod("DPS", "MORE", -100.0 * share, main.name), PLAYER_TIME_KEY: what}]
     else:
         mods = deducted_time(what, share, taken=False)
-    held = f" (held to {fit:.0%} of the extra presses: your time on Commands at 100%)" if fit < 1 - 1e-9 else ""
-    return mods, [{"label": "Your extra Command presses (several minions of a kind in turn)*",
+    held = (f" (the presses above one a cooldown held to {fit:.0%}: your time on Commands at 100%)"
+            if fit < 1 - 1e-9 else "")
+    return mods, [{"label": "Your minions' Command presses (your time)*",
                    "value": f"{share:.1%} of your time", "confidence": "MEDIUM", "entry": COMMAND_TIME_ENTRY,
-                   "basis": ("; ".join(parts) + held + ": charged to the player-time ledger (AUDIT66 A66-92; before, "
-                             "uncharged: an OVERCOUNT for a player main skill). The one-a-cooldown presses aren't charged "
-                             "(as before, a GAP); where the extra presses gain less than this time, one a cooldown "
-                             "(POE2_COMMAND_SEVERAL=0) is the better play"),
-                   "play": (f"Press your minions' Commands as each minion comes ready: without it, one press a cooldown "
-                            f"and none of this time; with it, {share:.1%} of your time on the extra presses")}], presses
+                   "basis": ("; ".join(parts) + held + ": charged to the player-time ledger (AUDIT66 A66-92 and the "
+                             "manager's ruling 9 Dec 22:43: every Command press a model reads, the one a cooldown too; "
+                             "before, uncharged: an OVERCOUNT for a player main skill). Paid in full, not priced against "
+                             "what the presses gain: where a Command gains less than this time, pressing it less is the "
+                             "better play (an UNDERCOUNT then; row POE2_COMMAND_TIME=0: uncharged, the old reading)"),
+                   "play": (f"Press your minions' Commands as each minion comes ready: without it, none of their "
+                            f"effects and none of this time; with it, {share:.1%} of your time")}], presses
 
 
 COMMAND_TIME_ENTRY = "model-mechd31-command-time"

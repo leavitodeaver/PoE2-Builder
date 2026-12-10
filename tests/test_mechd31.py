@@ -1,33 +1,34 @@
-"""MECHD31 (9 Dec): AUDIT66 A66-92, the extra Command presses (R102-8) charged to the player's time."""
+"""MECHD31 (9 Dec): AUDIT66 A66-92 and the manager's ruling 22:43: every Command press a model reads charged to the
+player's time; A66-93; A66-100."""
 import pytest
 
 from builder.search import models
 
 
 def test_twelve_minions_extra_presses_cost_the_player_main_skill_its_time(monkeypatch):
-    """(0.5's 8 s Shattering Roar; 1.0's 3 s where the 1.0 Command table is merged: 2/3 charged)
-Twelve Brutes on an 8 s cooldown: 1.0 Roars a second of a 1 s Command (test_mechd28's case). The 7/8 of the
-    player's time above one a cooldown is charged to a player main skill (a "DPS" MORE of -87.5 with the ledger's time
-    key); one Brute charges nothing; each Command is a press for the button cap's record."""
+    """Twelve Brutes on an 8 s cooldown (3 s at 1.0): 1.0 Roars a second of a 1 s Command (test_mechd28's case), all
+    the player's time, charged to a player main skill (a "DPS" MORE of -100 with the ledger's time key); one Brute: one
+    Roar every 8 s, 12.5% (the manager's ruling 22:43: the one a cooldown too); each Command a press on record."""
     twelve = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
     main = models.Skill("Fireball", group=1)
     if hasattr(models, "COMMANDS_1_0"):
         monkeypatch.setenv("POE2_RULES", "1.0")
-        assert models.command_press_time([twelve, main], main, general=False)[0][0]["value"] == pytest.approx(-100 * 2 / 3, abs=1e-3)
+        assert models.command_press_time([twelve, main], main, general=False)[0][0]["value"] == pytest.approx(-100.0, abs=1e-3)
     monkeypatch.setenv("POE2_RULES", "0.5")
     mods, notes, presses = models.command_press_time([twelve, main], main, general=False)
     assert len(mods) == 1
-    assert mods[0][models.PLAYER_TIME_KEY] and mods[0]["value"] == pytest.approx(-100 * (1.0 - 1 / 8), abs=1e-3)
+    assert mods[0][models.PLAYER_TIME_KEY] and mods[0]["value"] == pytest.approx(-100.0, abs=1e-3)
     assert presses["Command: Skeletal Brute"][0] == pytest.approx(1.0)
     assert "A66-92" in notes[0]["basis"]
     one = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 1, "persistent": True})
     mods, _, presses = models.command_press_time([one, main], main, general=False)
-    assert mods == [] and presses["Command: Skeletal Brute"][0] == pytest.approx(1 / 8)
+    # (the manager's ruling 22:43: the one a cooldown is charged too: one Roar every 8 s of a 1 s Command)
+    assert mods[0]["value"] == pytest.approx(-100 / 8, abs=1e-3) and presses["Command: Skeletal Brute"][0] == pytest.approx(1 / 8)
     # (a minion main: the ledger's marker taken by no model, TIME2's minion-main rule)
     minion_main = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
     mods, _, _ = models.command_press_time([minion_main], minion_main, general=False)
     assert mods[0].get(models.TIME_DEDUCTED) and mods[0].get(models.TIME_TAKEN) is False
-    assert mods[0][models.PLAYER_TIME_SHARE] == pytest.approx(7 / 8)
+    assert mods[0][models.PLAYER_TIME_SHARE] == pytest.approx(1.0)
 
 
 def test_command_readers_share_one_budget_and_self_charged_commands_are_skipped(monkeypatch):
@@ -42,7 +43,7 @@ def test_command_readers_share_one_budget_and_self_charged_commands_are_skipped(
     base = 1 / 8 + 2.0 / models.DEATH_STORM_COOLDOWN
     assert 0 < fit < 1
     mods, _, _ = models.command_press_time([twelve, mages, main], main, general=True)
-    assert -mods[0]["value"] / 100 == pytest.approx(1.0 - base)
+    assert -mods[0]["value"] / 100 == pytest.approx(1.0)  # (the whole budget: the presses fill your time)
     up, how = models.shattering_roar([twelve, mages], main, {})
     assert up == pytest.approx(min(1.0, 4.0 * (1 / 8 + (1.0 - 1 / 8) * fit)))
     frost = models.Skill("Skeletal Frost Mage Minion", group=5, summon={"limit": 6, "persistent": True})
@@ -55,7 +56,7 @@ def test_command_readers_share_one_budget_and_self_charged_commands_are_skipped(
 
 
 def test_the_rows_charge_nothing(monkeypatch):
-    """POE2_COMMAND_SEVERAL=0 (one a cooldown) and POE2_COMMAND_TIME=0: no charge."""
+    """POE2_COMMAND_TIME=0: no charge (the reading before)."""
     twelve = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 12, "persistent": True})
     main = models.Skill("Fireball", group=1)
     monkeypatch.setattr(models, "COMMAND_TIME", False)
@@ -93,3 +94,25 @@ def test_the_bosss_poison_and_your_reflected_poison_combine_as_independent():
     same = [{"label": "a", boss_hits.DOT_UPTIME_KEY: ("Poison", 0.3, 2.0)},
             {"label": "b", boss_hits.DOT_UPTIME_KEY: ("Poison", 0.5, 2.0)}]
     assert boss_hits.pop_dot_uptimes(same) == {"Poison": (0.5, 2.0)}
+
+
+def test_every_command_press_is_charged_and_own_models_one_a_cooldown_is_not_twice(monkeypatch):
+    """The manager's ruling (9 Dec 22:43): every press a model reads is charged, the one a cooldown too. 0.5: a Brute
+    (8 s), a Reaver (4 s) and a Storm Mage (5 s, its 2 s Command) with a Puppet Master reader: 1/8 + 1/4 + 2/5 of your
+    time; 1.0 (3 s Roar, where merged): 1/3 + 1/4 + 2/5 = 98%. A Mist Raven whose Mirror Breaker model charges its one a
+    cooldown (`own`): nothing more; without that model: its 1/12 charged here. POE2_COMMAND_TIME=0: nothing."""
+    kinds = [models.Skill(f"{n} Minion", group=g, summon={"limit": 1, "persistent": True})
+             for g, n in ((3, "Skeletal Brute"), (4, "Skeletal Reaver"), (5, "Skeletal Storm Mage"))]
+    main = models.Skill("Fireball", group=1)
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    mods, notes, _ = models.command_press_time(kinds + [main], main, general=True)
+    assert mods[0]["value"] == pytest.approx(-100 * (1 / 8 + 1 / 4 + 2 / 5), abs=1e-3) and "22:43" in notes[0]["basis"]
+    if hasattr(models, "COMMANDS_1_0"):
+        monkeypatch.setenv("POE2_RULES", "1.0")
+        mods, _, _ = models.command_press_time(kinds + [main], main, general=True)
+        assert mods[0]["value"] == pytest.approx(-100 * (1 / 3 + 1 / 4 + 2 / 5), abs=1e-3)
+        monkeypatch.setenv("POE2_RULES", "0.5")
+    raven = models.Skill("Mist Raven", group=6, summon={"limit": 1, "persistent": True})
+    assert models.command_press_time([raven, main], main, general=True, own={"Mist Raven"})[0] == []
+    assert models.command_press_time([raven, main], main, general=True)[0][0]["value"] == pytest.approx(-100 / 12, abs=1e-3)
+    assert models.command_press_time([raven, main], main, general=False)[0] == []  # (no reader: not pressed for it)
