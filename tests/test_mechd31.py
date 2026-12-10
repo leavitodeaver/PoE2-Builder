@@ -1,5 +1,7 @@
 """MECHD31 (9 Dec): AUDIT66 A66-92 and the manager's ruling 22:43: every Command press a model reads charged to the
 player's time; A66-93; A66-100."""
+import math
+
 import pytest
 
 from builder.search import models
@@ -190,9 +192,9 @@ def test_command_round_keeps_the_best_rate_ties_to_fewer_presses():
 
 
 def test_command_round_settles_archon_builds_to_rest_before_each_try(monkeypatch):
-    """(the manager 23:25) each try is read through Search._guarded_rest (settled to rest); with Archon of Undeath on
-    (its note among the assumptions) each try also starts from the reference (rate 0, rested). (MECHD32) every build's
-    tries are rested now (the conditions follow a try a settle behind); POE2_SEARCH_COMMAND_REST=0: one settle."""
+    """(the manager 23:25) each try is read through Search._guarded_rest (settled to rest). (MECHD32) every build's tries
+    are rested (the conditions follow a try a settle behind), Archon of Undeath or not, with no reference rest between
+    tries (the manager 00:54); POE2_SEARCH_COMMAND_REST=0: one settle."""
     from types import SimpleNamespace
 
     from builder.search import inner
@@ -224,9 +226,9 @@ def test_command_round_settles_archon_builds_to_rest_before_each_try(monkeypatch
         return calls["rest"], calls["one"]
 
     archon, single = run([{"label": "Archon of Undeath: 25% more Minion Damage at its share of the fight*"}])
-    assert archon >= 8 and single == 0  # (each pressed try and the kept rate: a reference rest first)
+    assert archon >= 4 and single == 0
     rested, single = run([])
-    assert 4 <= rested < archon and single == 0  # (MECHD32: rested, no reference)
+    assert rested == archon and single == 0  # (MECHD32: every build rested alike; no reference rest since 00:54)
     monkeypatch.setattr(inner, "COMMAND_REST", False)
     rested, single = run([])
     assert rested == 0 and single >= 4
@@ -305,3 +307,34 @@ def test_eternal_hunts_note_carries_its_presses_for_the_button_record():
     assert notes[0]["uses"] == pytest.approx(1 / 15)
     _, _, notes = models.eternal_hunt_model(hunt, 1e9, 0.0)  # (the main's lost time outweighs the hunt)
     assert notes[0]["uses"] == 0.0
+
+
+def test_the_kept_rate_re_rests_at_its_own_trys_value_without_a_reference_rest():
+    """(MECHD32, the manager 00:54) a stand-in build whose DPS follows the press rate a settle behind (the conditions'
+    lag) and whose rest is unique per rate: through Search._guarded_rest each try rests at its rate's value from any
+    start, and the kept rate re-rests at exactly its try's value with no reference rest between tries."""
+    from types import SimpleNamespace
+
+    from builder.search.inner import Search
+
+    state = {"key": ("k",), "most": {"Skeletal Brute": 0.2}, "rates": {}, "trials": {}, "chosen_key": None, "memo": {}}
+    value = {0.0: 23.85, 0.05: 24.76, 0.1: 24.85, 0.15: 24.91, 0.2: 25.06}
+    seen: list[float] = []
+    build = SimpleNamespace(score=0.0, stats={"dps": 0.0}, objective=SimpleNamespace(
+        dps=lambda stats: stats["dps"], score=lambda stats: math.log1p(stats["dps"]) - 100.0))
+
+    def settle_read():
+        rate = state["rates"].get("Skeletal Brute")
+        seen.append(0.2 if rate is None else round(rate, 9))
+        lag = seen[-2] if len(seen) >= 2 else seen[0]  # (what PoB's conditions read: a settle behind)
+        build.stats["dps"] = 0.5 * value[seen[-1]] + 0.5 * value[lag]
+        build.score = build.objective.score(build.stats)
+        return build.score
+
+    fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state, active=[]), build=build, _settle_read=settle_read)
+    fake._guarded_rest = lambda label="", passes=None: Search._guarded_rest(fake, label, passes)
+    Search.command_round(fake, float("inf"))
+    kept = state["rates"]["Skeletal Brute"]
+    tried = state["trials"]["Skeletal Brute"][0.2 if kept is None else kept]
+    assert all(d == pytest.approx(value[round(r, 9)]) for r, d in state["trials"]["Skeletal Brute"].items())
+    assert fake._guarded_rest("again", 6)[1] == pytest.approx(tried)

@@ -57,6 +57,7 @@ def test_probe_extra_command_presses_cost_fireball_its_time(engine):
     build.call = with_line
     try:
         search.settle()
+        search.settle()  # (MECHD32: the read Command kinds come a models pass behind, Assumptions.command_press)
         found = [models.Skill.of(s) for s in real("activeSkills")["skills"] if not s["disabled"]]
         limits = {s.name: (s.summon or {}).get("limit") for s in found if s.summon}
         print("PROBE limits", limits)

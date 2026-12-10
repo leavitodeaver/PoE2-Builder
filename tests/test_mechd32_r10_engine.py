@@ -1,0 +1,93 @@
+"""MECHD32 (10 Dec) in real PoB: the Command press-rate round's one resting point (no reference rest) and A67-63's
+activeSkills call shape (levelStats takes skill names)."""
+import pytest
+
+from builder.search import models
+
+ARCHON = "15% chance to gain Archon of Undeath when you use a Command skill"
+
+
+@pytest.fixture(scope="module")
+def engine():
+    import faulthandler
+
+    from builder.data import GameData
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+def _search(engine, main: str):
+    from builder.request.schema import BuildRequest
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill=main, level=90))
+    skeleton = enumerate_skeletons(Context(payload), [main])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    return search
+
+
+def test_the_kept_command_rate_re_rests_at_its_own_try_on_an_archon_build(engine):
+    """(MECHD32) a Skeletal Brute main with Archon of Undeath's Command line: Search.command_round (each try rested, no
+    reference rest) keeps a rate that re-rests within the rest tolerance (UPKEEP_REST, 0.1%) of its own try's DPS, and
+    every rate re-read after the round matches its round reading (one resting point per rate)."""
+    from builder.search import inner
+
+    search = _search(engine, "Skeletal Brute")
+    build = search.build
+    real = build.call
+
+    def with_line(op, *args, **kwargs):
+        got = real(op, *args, **kwargs)
+        if op == "sourceLines":
+            got = {**got, "lines": list(got["lines"]) + [{"text": ARCHON, "source": "tree:archon23"}]}
+        return got
+
+    build.call = with_line
+    try:
+        for _ in range(3):
+            search.settle()
+        state = search.assumptions.commands
+        kind = models.SKELETAL_BRUTE
+        assert state["most"].get(kind, 0) > 0, state
+        search.command_round(float("inf"))
+        trials, most = state["trials"][kind], state["most"][kind]
+        kept = state["rates"].get(kind)
+        tried = trials[most if kept is None else kept] if kept != 0.0 else trials[0.0]
+        again = search._guarded_rest("again", passes=inner.COMMAND_REST_PASSES)[1]
+        print("PROBE trials", trials, "kept", kept, "again", again)
+        assert again == pytest.approx(tried, rel=inner.UPKEEP_REST)
+        for rate, dps in sorted(trials.items()):
+            state["rates"][kind] = None if rate >= most else rate
+            got = search._guarded_rest("re-read", passes=inner.COMMAND_REST_PASSES)[1]
+            assert got == pytest.approx(dps, rel=inner.UPKEEP_REST), (rate, dps, got)
+    finally:
+        build.call = real
+
+
+def test_cull_the_weaks_level_stats_come_by_skill_name(engine):
+    """(MECHD32, AUDIT69 A67-63) the bridge's activeSkills levelStats takes skill NAMES: asked by name, Cull the Weak's
+    row carries its level stats; asked by the stat id (the old call) no row does, so the random-charge chance read 0."""
+    from builder.search import conditions
+
+    search = _search(engine, "Explosive Spear")
+    build = search.build
+    build.call("addSkillGroup", text="Cull the Weak 20/0 1")
+    named = build.call("activeSkills", levelStats=list(conditions.OWN_RANDOM_CHARGE_SKILLS))["skills"]
+    by_stat = build.call("activeSkills", levelStats=[conditions.OWN_RANDOM_CHARGE_STAT])["skills"]
+    row = next(r for r in named if r.get("name") == "Cull the Weak")
+    print("PROBE cull", {k: v for k, v in (row.get("levelStats") or {}).items()})
+    assert row.get("levelStats")
+    assert not any(r.get("levelStats") for r in by_stat if r.get("name") == "Cull the Weak")
