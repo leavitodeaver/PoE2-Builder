@@ -23521,7 +23521,7 @@ class Assumptions:
         slowed = scored / bosses.defence_hit_every(boss) if scored > 0 else 1.0
         red, rest = boss_hits.kind_land_parts({**stats, "_boss": boss}, kind, per_use=reading != "every strike")
         dodge = 0.0 if reading != "headline" else boss_hits.ON_YOU_DODGE
-        land = (red if reading == "every strike" else 0.0) + rest * (1 - dodge)
+        land = (red * boss_hits.hit_avoid_kept(stats) if reading == "every strike" else 0.0) + rest * (1 - dodge)
         interval = every * slowed / min(1.0, counts[kind] / damaging)
         rate = land / interval if interval > 0 else 0.0
         share = 1.0 - math.exp(-4.0 * rate)

@@ -615,6 +615,20 @@ def type_avoid_kept(stats: dict) -> dict[str, float]:
 # threshold binds). With no shift fields it is (type_shares[d], TakenHit_d) exactly, as before. Not changed: which of
 # the boss's SKILLS a red-flash share reads (kind_land_parts, by the destination type's skills: LOW, named), Bleed's
 # chance (its skill's own), the worst case's per-preset rescale of TakenHit (real_readings: by each type's own ratio).
+# Avoidance in the per-hit readers (MECHD33 turn 4; the manager 10 Dec 11:44 (2)). The game: Stun "depending on the
+# damage dealt", Light Stun's chance and Heavy Stun's buildup "based on the damage dealt", each ailment by the damage of
+# its type the Hit deals (KeywordPopups Stun / LightStun / HeavyStun / Shock / Freeze / Chill / Ignite / Flammability,
+# game 26650308); Evasion prevents the Hit "from Hitting you at all"; Deflect prevents 40% of its damage (KeywordPopups
+# Evasion / Deflect). So damage you avoid deals nothing and stuns or afflicts nothing: Evade, Block and whole-hit
+# avoidance were already in land_share (and Deflect in the readers' sizes); now also
+# - whole-hit avoidance (hit_avoid_kept) in kind_land_parts (the per-use ailment and Light Stun counts read it, not
+#   land_share; the red-flash share counts it where it lands) and in recovery.heavy_buildups' shares (a Blocked hit still
+#   builds Stun, KeywordPopups Block; an AVOIDED one deals no damage, so none: the order of the two rolls UNVERIFIED, LOW);
+# - per-type avoidance (Avoid<Type>DamageChance, type_avoid_kept): an ailment of type d rolls only on hits whose d part
+#   is not avoided (kind_hit's share x the kept share); the stun sizes take each part x its kept share (recovery.
+#   shifted_hit_sizes / light_stun_sizes: Heavy Stun's buildup is linear, so exact on average; Light Stun's chance has a
+#   floor and a cap, so the mean part stands in, LOW); Sorcery Ward's covered hits are those with a covered part not
+#   avoided (kinds_share). Not stacked on the videos' all-in landing share (_type_uses' all_in row, as evade / block).
 def type_parts(stats: dict) -> dict[str, dict[str, float]] | None:
     """{source: {destination: the destination part of one source hit after your mitigation}}, None with no shift."""
     table = shift_table(stats)
@@ -632,22 +646,26 @@ def kind_hit(stats: dict, kind: str, name: str | None = None) -> tuple[float, fl
     above); with no shift (type_shares[kind], PoB's {kind}TakenHit, else the boss's own hit of the type)."""
     name = name or boss_name(stats)
     shares = type_shares(name)
+    kept = type_avoid_kept(stats)[kind]  # (MECHD33 turn 4: a hit whose `kind` part you avoid deals none of it)
     key = f"{kind}TakenHit"
     parts = type_parts(stats) if key in stats else None
     if parts is None:
-        return shares.get(kind, 0.0), max(number(stats.get(key)) if key in stats else hit_sizes(name).get(kind, 0.0), 0.0)
+        return (shares.get(kind, 0.0) * kept,
+                max(number(stats.get(key)) if key in stats else hit_sizes(name).get(kind, 0.0), 0.0))
     carry = {s: parts[s][kind] for s in TYPES if parts[s][kind] > 0 and shares.get(s, 0.0) > 0}
     share = sum(shares[s] for s in carry)
-    return share, (sum(shares[s] * v for s, v in carry.items()) / share if share > 0 else 0.0)
+    return share * kept, (sum(shares[s] * v for s, v in carry.items()) / share if share > 0 else 0.0)
 
 
 def kinds_share(stats: dict, kinds) -> float:
     """The share of the boss's hits carrying a part of any of `kinds` (the note above): Sorcery Ward's covered hits."""
     shares = type_shares(boss_name(stats))
+    kept = type_avoid_kept(stats)
     parts = type_parts(stats)
     if parts is None:
-        return sum(shares.get(t, 0.0) for t in kinds)
-    return sum(w for s, w in shares.items() if w > 0 and any(parts[s].get(d, 0.0) > 0 for d in kinds))
+        return sum(shares.get(t, 0.0) * kept[t] for t in kinds)
+    return sum(w * (1 - math.prod(1 - kept[d] for d in kinds if parts[s].get(d, 0.0) > 0))
+               for s, w in shares.items() if w > 0 and any(parts[s].get(d, 0.0) > 0 for d in kinds))
 
 
 # The biggest-hit row (MECHC32; the manager's ruling, 16 Nov 03:28: "show the biggest-hit reading as a row where it moves
@@ -1913,12 +1931,14 @@ def kind_land_parts(stats: dict, kind: str, per_use: bool = False) -> tuple[floa
         if skill_share > 0:
             red = min(1.0, red * red_use_share(name) / skill_share)
     evade, block = evade_block(stats)
-    return red, (1 - red) * (1 - evade) * (1 - block)
+    # (MECHD33 turn 4) `red` stays the red-flash SHARE (callers avoid it by moving); where it lands, x hit_avoid_kept
+    return red, (1 - red) * (1 - evade) * (1 - block) * hit_avoid_kept(stats)
 
 
 def kind_land_share(stats: dict, kind: str) -> float:
     """The share of the boss's `kind` hits that land (kind_land_parts summed: no dodge)."""
-    return sum(kind_land_parts(stats, kind))
+    red, rest = kind_land_parts(stats, kind)
+    return red * hit_avoid_kept(stats) + rest
 
 
 def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
@@ -1948,7 +1968,7 @@ def ailment_hits(stats: dict, kind: str) -> tuple[float, str]:
         every = base * slowed
         red, rest = kind_land_parts(stats, kind, per_use=True)  # (the headline's per-USE red share)
         red_lands = bool(stats.get("_onyou_red_lands"))
-        land = (red if red_lands else 0.0) + rest * (1 - dodge)  # (red-flash: avoided in the headline, the user's ruling)
+        land = (red * hit_avoid_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)  # (red-flash: avoided in the headline, the user's ruling)
         how = (f"{name}: one damaging {'use' if cadence == 'use' else 'strike'} every {base:g} s"
                + (f" x{slowed:.2f} (your Slows on it)" if abs(slowed - 1) > 1e-9 else "")
                + (" (LOW: the tables' cadence; a use's strikes land within ~1 s and only refresh a 2 s Chill / Freeze)"
@@ -2750,7 +2770,7 @@ def _type_uses(stats: dict, kind: str, cadence: str, dodge: float, red_lands: bo
         return rate, (f"{name}: one damaging use every {every:.2f} s, {share:.0%} {kind}, {red:.0%} red-flash avoided, "
                       f"the rest landing {all_in:.0%} (the videos' all-in share, R41-1: your evade / block not stacked "
                       "on it)")
-    land = (red if red_lands else 0.0) + rest * (1 - dodge)
+    land = (red * hit_avoid_kept(stats) if red_lands else 0.0) + rest * (1 - dodge)
     rate = share / every * land if every > 0 else 0.0
     how = (f"{name}: one damaging {'use' if cadence == 'use' else 'strike'} every {base:g} s"
            + (f" x{slowed:.2f} (your Slows on it)" if abs(slowed - 1) > 1e-9 else "")
