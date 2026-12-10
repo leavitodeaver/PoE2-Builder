@@ -145,6 +145,45 @@ def scatter_helpers(run: "Run", busy: int, quick: bool, tree_pass: float, best: 
     return spec, [task] * int(spec["helpers"])
 
 
+# (SEARCH72; the 2b75d regression: SEARCH69's FINALIZE_TAIL keeps back finalize_tail_seconds + late_steps_seconds, 110 +
+# 90 s of a 610 s run, and the tree pass 122 + 45 s more, so at HEAD a 610 s run's search gets ~93 s after the pool's
+# ~90 s start: its tasks never reach gear (POE2T16962: 4,487 against 46,702 with SEARCH69's switches off). THE USER's
+# rule (memory search-uses-full-time, the manager's ruling 10 Dec 05:17): the request's time is the budget, runs don't end
+# past it, finalize mustn't starve the search; decided by gates between two arms:
+# - arm A, POE2_SEARCH_LATE_RESERVE=0: late_steps_seconds isn't kept back (Gear.late_fill's 60 s runs only on an empty
+#   or white slot, which EMPTY_GEAR_FIRST and Gear.bare_fill now cover; the late support fill's 30 s);
+# - arm B, POE2_SEARCH_FINALIZE_FRACTION=f: finalize's whole reserve is at most f of the run: the tail (with the late
+#   steps) and the tree pass are scaled down together (the polish, regrow and complement keep theirs), and at finalize the
+#   tree pass also takes any time the search left unspent. f is a time budget (LOW), set by the gates.
+def late_reserve_on() -> bool:
+    """(SEARCH72, arm A) "0": the plan keeps no time back for finalize's two late steps."""
+    return os.environ.get("POE2_SEARCH_LATE_RESERVE", "1") != "0"
+
+
+def finalize_fraction() -> float | None:
+    """(SEARCH72, arm B) POE2_SEARCH_FINALIZE_FRACTION as a share of the run in (0, 1), or None (off)."""
+    try:
+        value = float(os.environ.get("POE2_SEARCH_FINALIZE_FRACTION", "") or "nan")
+    except ValueError:
+        return None
+    return value if 0.0 < value < 1.0 else None
+
+
+def fit_finalize_fraction(seconds: float, finalize: float, tail: float, tree: float) -> tuple[float, float, float]:
+    """(SEARCH72, arm B) (tail, tree pass, finalize) with the tail and tree pass scaled by one factor so finalize is at
+    most finalize_fraction() of `seconds` (the rest of finalize, the polish's window and the regrow / complement, kept);
+    unchanged with the switch off or when it already fits."""
+    fraction = finalize_fraction()
+    extra = tail + tree
+    if fraction is None or extra <= 0:
+        return tail, tree, finalize
+    room = max(0.0, fraction * max(0.0, seconds) - (finalize - extra))
+    if extra <= room:
+        return tail, tree, finalize
+    k = room / extra
+    return tail * k, tree * k, finalize - extra + room
+
+
 def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
     """(SEARCH71) (the tree pass's seconds, the later steps' extra seconds) for a run of `seconds`: (0, 0) with the pass
     off or too short (inner.finalize_tree_seconds)."""
@@ -768,9 +807,13 @@ class Run:
         finalize += self.tree_pass_seconds
         # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
         # own window leaves it out (finalize_wrap_up's `base`)
-        self.tail_seconds = finalize_tail_seconds(self.seconds) + late_steps_seconds(
-            min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0))) + tree_later
+        late = (late_steps_seconds(min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))
+                if late_reserve_on() else 0.0)  # (SEARCH72: arm A, POE2_SEARCH_LATE_RESERVE=0)
+        self.tail_seconds = finalize_tail_seconds(self.seconds) + late + tree_later
         finalize += self.tail_seconds
+        # (SEARCH72: arm B, POE2_SEARCH_FINALIZE_FRACTION) the tail and the tree pass scaled together into the fraction
+        self.tail_seconds, self.tree_pass_seconds, finalize = fit_finalize_fraction(
+            self.seconds, finalize, self.tail_seconds, self.tree_pass_seconds)
         search = max(self.remaining() - finalize, 10.0)
         waves = math.ceil(count / self.workers)
         probe = min(MAX_PROBE, max(MIN_PROBE, 0.4 * search / waves))
@@ -915,6 +958,10 @@ class Run:
                               min(self.complement_seconds, max(0.0, self.remaining() - base - regrow)))
                 tree_pass = (0.0 if quick else  # (SEARCH71 / SEARCHT1: after the complement's, from what is left)
                              min(tree_planned, max(0.0, self.remaining() - base - regrow - complement)))
+                if not quick and finalize_fraction() is not None and tree_planned > 0:
+                    # (SEARCH72, arm B: the tree pass also takes the time the search left unspent, past the tail's)
+                    tree_pass = max(tree_pass, self.remaining() - base - regrow - complement
+                                    - getattr(self, "tail_seconds", 0.0))
                 polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass)
                                                - FINALIZE_WRAP)
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
