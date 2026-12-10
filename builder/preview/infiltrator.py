@@ -1,15 +1,22 @@
-"""The Infiltrator's nodes (NEWS1; 1.0.0 line 82), PROVISIONAL: the fan wiki's list (infiltrator.json; RESEARCH101 R101-10,
-LOW-MEDIUM): replace from the 11 Dec PassiveSkills (or GGG's official text, RESEARCH102).
+"""The Infiltrator's nodes (NEWS1; 1.0.0 line 82): GGG's OFFICIAL text (post 683's screenshots, RESEARCH103 R103-2,
+MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK); the small nodes Dissimulation / Deceptive Coin stay the fan wiki's
+(LOW: no screenshot shows small nodes' text).
 
 Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree). Each model below switches on for a node the
 build has: facts' passives whose ascendancy is "Infiltrator" (the bridge lists ascendancy nodes there; allocatedNodes
-leaves them out). Lines PoB parses itself (infiltrator.json pob_text) are PoB's once the node is in the tree; these
-models cover what PoB can't:
+leaves them out); a choice node's option also by its granted skill or item in the build. Lines PoB parses itself
+(infiltrator.json pob_text) are PoB's once the node is in the tree; these models cover what PoB can't:
 - Dissimulation, Deceptive Coin: +1 Shade Limit each (stealth.py's Shades repeating the Ambush; limit 3 -> 5);
 - Expert Planning: +1 Cooldown Use: one more throw a Contingency Plan refresh (contingency.py);
+- Leave No Trace: non-Persistent Area Fire skills are Detonators, and what Detonators set off deals 20% more
+  (leave_no_trace_model);
+- Maligaro's Workshop: Spectral Impale's 60% explosion and Neurotoxin (spectral_model), with The Grand Heist's
+  Maligaro's Perfection (one more Impale Extracted a hit);
 - The Lord's Labyrinth: Dart Traps each time the build's Hazards detonate (labyrinth_model below);
-- the rest (Maligaro's Workshop, Cadigan's Forge, The Grand Heist, Perfect Crime's Scapegoat Shades, Stolen Sight's
-  more Accuracy / Evasion) unscored, each named in a note (UNDERCOUNTS; RE-CHECK at 1.0).
+- The Grand Heist's Izaro's Prototype: pulses detonating and rearming the Hazards (izaro_factor), on the main Hazard
+  skill's hits and in Dart Traps' count;
+- the rest (Cadigan's Forge's Runic Ward, Cadigan's Masterwork's random Runic Modifiers, Maligaro's Extraction, Perfect
+  Crime's Scapegoat Shades, Stolen Sight's more Accuracy / Evasion) unscored, each named in a note.
 """
 
 from __future__ import annotations
@@ -31,7 +38,17 @@ DART_PCT = 120.0
 DART_COOLDOWN = 0.40
 DART_PROJECTILES = 4
 DART_ON_BOSS = 1  # (the Projectile group rule: one of a group hits one target unless the skill says otherwise; row: 4)
-NOT_SCORED = ("Maligaro's Workshop", "Cadigan's Forge", "The Grand Heist", "Perfect Crime", "Stolen Sight")
+LEAVE_NO_TRACE = "Leave No Trace"
+DETONATED_MORE = 20.0  # (official: "Skills detonated by Detonators deal 20% more Damage")
+MALIGAROS_WORKSHOP = "Maligaro's Workshop"
+SPECTRAL_EXPLOSION = 0.60  # (Spectral Impale: "an explosion ... equal to 60% of the stored damage")
+NEUROTOXIN_TAKEN = 0.20  # (Neurotoxin: "the target also takes 20% increased Chaos damage for the duration")
+NEUROTOXIN_SECONDS, NEUROTOXIN_IMMUNE = 5.0, 12.0
+GRAND_HEIST = "The Grand Heist"
+MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK = ("Maligaro's Perfection", "Izaro's Prototype",
+                                                              "Cadigan's Masterwork")
+IZARO_PULSE = 2.0  # (Izaro's Prototype: "Pulses every 2 seconds"; Cooldown Recovery applies to it)
+NOT_SCORED = ("Cadigan's Forge", "Perfect Crime", "Stolen Sight")
 
 
 def nodes() -> list[dict]:
@@ -45,6 +62,21 @@ def allocated(build: Any) -> frozenset[str]:
     except Exception:  # (a stand-in build without the read: none)
         return frozenset()
     return frozenset(str(p.get("name")) for p in passives if p.get("ascendancy") == INFILTRATOR)
+
+
+def heist_option(build: Any) -> str | None:
+    """The Grand Heist's chosen option: its name among the build's Infiltrator nodes, or its granted skill (a group's
+    gem) or item (an equipped item's name) in the build; None without The Grand Heist."""
+    have = allocated(build)
+    if GRAND_HEIST not in have and not have & {MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK}:
+        return None
+    names = set(have)
+    try:
+        names |= {str(g.get("name")) for grp in build.call("groups")["groups"] for g in grp.get("gems") or []}
+        names |= {str(i.get("name")) for i in build.call("facts", fields=[]).get("items") or []}
+    except Exception:  # (a stand-in build without the reads)
+        pass
+    return next((o for o in (MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK) if o in names), None)
 
 
 def shade_limit_bonus(build: Any) -> int:
@@ -63,8 +95,10 @@ def extra_cooldown_uses(build: Any) -> int:
 # Caltrops and the Hazard supports), or models.HAZARD_SKILLS (MECHB31: the game files' is_hazard stat sets); KeywordPopups
 # "Hazard": objects created in the world, destroyed when traversed by an enemy; 1.0.0 lines 590 / 1727 (Conductive
 # Runes a Hazard in 1.0). (checked: PoB gems.json tags, PoB SkillType 203, KeywordPopups 415, 1.0.0 lines 590-594 /
-# 1323-1324 / 1727; AUDIT68's search.) The 1.0 trap skills: Null Trap's poe2db card carries the Hazard tag (8 Dec);
-# every trap skill read as one (best judgment, RE-CHECK at 1.0: the other trap cards' tags weren't read).
+# 1323-1324 / 1727; AUDIT68's search.) The 1.0 trap skills: every trap card on poe2db 1.0 carries the Hazard tag (re-read
+# 9 Dec: Fire, Electrocution, Freezing, Null, Cluster, Concussive, Shrapnel Trap and Dart Traps; Fire Trap a Detonator
+# too), so builder/preview/gems.json's trap rows carry PoB's Hazard skill type (Hazard supports link to them); the
+# TrapTool test stays for a trap row without it.
 # Rearm (1.0.0 lines 1323-1324: Rearm I 25%, Rearm II 35% chance to rearm after a trigger; 0.5's 20 / 30): one more
 # detonation at that chance (a rearmed Hazard taken to rearm once: the lower reading; row: again and again, 1 / (1 - p)).
 REARM_1_0 = {"Rearm I": 25.0, "Rearm II": 35.0}
@@ -125,6 +159,17 @@ def darts_per_use(uses: float, detonations: float, darts_on_boss: int = DART_ON_
     return darts_on_boss * triggers / uses
 
 
+def izaro_factor(pulses: float, placed: float, seconds: float, limit: float | None = None) -> float:
+    """Izaro's Prototype: detonations of a Hazard skill against its own (each Hazard once), with the totem's `pulses` a
+    second detonating and rearming every Hazard lying within its 4 m (the totem taken as standing at the boss: LOW):
+    the Hazards lying = min(the Limit, `placed` a second x their `seconds`), each set off every pulse while they last;
+    at least the one detonation each gets without it (a Hazard whose duration PoB doesn't give: 1, the lower bound)."""
+    if pulses <= 0 or placed <= 0 or seconds <= 0:
+        return 1.0
+    lying = placed * seconds if limit is None else min(float(limit), placed * seconds)
+    return max(1.0, pulses * lying / placed)
+
+
 def detonations(build: Any, main: Any, stats: dict) -> tuple[float, list[str], list[dict]]:
     """(Hazard detonations a second, how, groups): every enabled Hazard skill, main and side, at its own use rate x the
     Hazards a use sets off on the boss (the main's: models.hazards_on_boss; a side skill's: one, a lower bound) x (1 +
@@ -132,6 +177,7 @@ def detonations(build: Any, main: Any, stats: dict) -> tuple[float, list[str], l
     from builder.search import conditions, models
 
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    pulses = (recovery_ratio(build, groups)[0] / IZARO_PULSE) if heist_option(build) == IZAROS_PROTOTYPE else 0.0
     total, parts = 0.0, []
     for g in groups:
         for gem in g.get("gems") or []:
@@ -142,24 +188,178 @@ def detonations(build: Any, main: Any, stats: dict) -> tuple[float, list[str], l
             if name == main.name:
                 rate = models.number(models.at_main_share(stats).get("Speed"))
                 per, _ = models.hazards_on_boss(main, stats)
+                seconds, limit = main_duration_limit(build, main)
             else:
                 row = next((r for r in build.call("useRates", indices=[g["index"]])["rates"] if r.get("name") == name),
                            None)
                 rate = (models.number(row.get("speed")) if row and row.get("triggered") else
                         conditions.skill_use_rate(row, models.press_choices(build))[0] if row else 0.0)
                 per = 1.0
-            each = rate * per * (1 + rearm)
+                seconds, limit = models.number((row or {}).get("duration")), None
+            again = max(1 + rearm, izaro_factor(pulses, rate * per, seconds, limit))
+            each = rate * per * again
             if each > 0:
                 total += each
-                parts.append(f"{name} {each:.3f}/s" + (f" (x{1 + rearm:.2f} Rearm)" if rearm else ""))
+                parts.append(f"{name} {each:.3f}/s" + (f" (x{again:.2f} " + ("Izaro's pulses" if again > 1 + rearm else
+                                                                             "Rearm") + ")" if again > 1 else ""))
     return total, parts, groups
+
+
+def main_duration_limit(build: Any, main: Any) -> tuple[float, float | None]:
+    """(the main Hazard skill's Hazard duration s from PoB, 0 if none; its Limit from models.HAZARD_LAYOUTS or None)."""
+    from builder.search import models
+
+    try:
+        seconds = models.number(build.call("stats", fields=["Duration"]).get("Duration"))
+    except Exception:
+        seconds = 0.0
+    layout = models.HAZARD_LAYOUTS.get(main.name)
+    return seconds, (layout[2] if layout else None)
+
+
+def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Izaro's Prototype on a main Hazard skill's own hits: x izaro_factor over its Rearm (PoB's)."""
+    from builder.search import models
+
+    label = f"Izaro's Prototype (The Grand Heist, Infiltrator){ASTERISK}"
+    if not is_hazard(build, main.name):
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": (f"{main.name} isn't a Hazard skill: the pulses detonate the build's Hazards (their Dart "
+                               f"Traps counted with The Lord's Labyrinth), not its hits{ASTERISK}")}]
+    groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    recovery, rec_how = recovery_ratio(build, groups)
+    pulses = recovery / IZARO_PULSE
+    rate = models.number(models.at_main_share(stats).get("Speed"))
+    per, _ = models.hazards_on_boss(main, stats)
+    seconds, limit = main_duration_limit(build, main)
+    rearm = next((rearm_chance(g) for g in groups if g.get("index") == main.group), 0.0)
+    factor = izaro_factor(pulses, rate * per, seconds, limit)
+    more = max(factor, 1 + rearm) / (1 + rearm) - 1
+    basis = (f"the totem pulses every {IZARO_PULSE / max(recovery, 1e-9):.2f} s ({IZARO_PULSE:g} s / {recovery:.2f} "
+             f"recovery: {rec_how}), detonating and rearming every Hazard within 4 m (the totem taken as kept up at the "
+             f"boss: one cast every 10 s, its time not taken off, a small OVERCOUNT, LOW); ")
+    if seconds <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": basis + (f"PoB gives {main.name}'s Hazards no duration, so each is taken to detonate once, "
+                                       f"as without it (the lower bound; an UNDERCOUNT: each lasting d s detonates "
+                                       f"{pulses:.2f} x d times; RE-CHECK at 1.0){ASTERISK}")}]
+    if more <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": basis + f"{main.name}'s Rearm already gives as much{ASTERISK}"}]
+    return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)],
+            [{"label": label, "value": f"x{1 + more:.2f}", "confidence": "LOW",
+              "basis": basis + (f"{main.name}'s {rate * per:.2f} Hazards a second on the boss, each lasting "
+                                f"{seconds:.2f} s" + (f" (Limit {limit:g})" if limit else "") +
+                                f": x{factor:.2f} detonations, over its Rearm's x{1 + rearm:.2f}. Best judgment, "
+                                f"RE-CHECK at 1.0{ASTERISK}"),
+              "play": (f"Raise Izaro's Prototype at the boss and keep {main.name}'s Hazards inside its 4 m: each "
+                       f"pulse sets them all off and rearms them{ASTERISK}")}])
+
+
+def _rate(build: Any, g: dict, name: str) -> float:
+    from builder.search import conditions, models
+
+    row = next((r for r in build.call("useRates", indices=[g["index"]])["rates"] if r.get("name") == name), None)
+    if not row:
+        return 0.0
+    return (models.number(row.get("speed")) if row.get("triggered") else
+            conditions.skill_use_rate(row, models.press_choices(build))[0])
+
+
+def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Leave No Trace on a main skill with a part Detonators set off (models.DETONATED_SETS): its set-off
+    share with the build's Detonators + its non-Persistent Area Fire skills (outside the main group, each at its own
+    rate), that part x 1.2, against the set-off share with the Detonators alone (what the existing model scores)."""
+    from builder.search import conditions, models
+
+    label = f"Leave No Trace (Infiltrator){ASTERISK}"
+    if main.name not in models.DETONATED_SETS:
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": (f"{main.name} has no part a Detonator sets off (models.DETONATED_SETS: spears, bolts, "
+                               f"spikes, Gas Grenade's cloud): 0. A grenade main's early detonations by a Detonator "
+                               f"are not read here (an UNDERCOUNT for one; RE-CHECK at 1.0){ASTERISK}")}]
+    plain_labels, det_label = models.DETONATED_SETS[main.name][:2]
+    base, extra, parts = 0.0, 0.0, []
+    for g in build.call("groups")["groups"]:
+        if g.get("enabled") is False or g.get("index") == main.group:
+            continue
+        for gem in g.get("gems") or []:
+            if not gem.get("enabled", True):
+                continue
+            types = set(_gem(build, gem.get("name")).get("skillTypes") or [])
+            if conditions.DETONATOR in types:
+                r = _rate(build, g, gem.get("name"))
+                base += r
+                parts.append(f"{gem.get('name')} {r:.2f}/s (a Detonator)")
+            elif {"Area", "Fire"} <= types and "Persistent" not in types:
+                r = _rate(build, g, gem.get("name"))
+                extra += r
+                parts.append(f"{gem.get('name')} {r:.2f}/s (a Detonator by Leave No Trace)")
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    s_base = models.detonated_share(main.name, uses, base)
+    s_all = models.detonated_share(main.name, uses, base + extra)
+    skills = next((g.get("skills") or [] for g in build.call("groups")["groups"] if g.get("index") == main.group), [])
+    pos = next((n for n, x in enumerate(skills, 1) if x.get("name") == main.name), 1)
+    sets = build.call("setRates", index=main.group, active=pos).get("sets") or []
+    dps = {x.get("label"): models.number(x.get("TotalDPS")) for x in sets}
+    plain = max((dps.get(k, 0.0) for k in plain_labels), default=0.0)
+    det = dps.get(det_label, 0.0)
+    now = plain + s_base * det
+    if s_all <= 0 or det <= 0 or now <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": (f"nothing sets off {main.name}'s {det_label} ({'; '.join(parts) or 'no Detonator and no '
+                               'non-Persistent Area Fire skill beside it'}): 0. Row: a Fire area skill beside it "
+                               f"(Fire Trap, Fireball ...) is a Detonator with this node{ASTERISK}"),
+                     "play": (f"Use a Fire area skill beside {main.name} to set off its {det_label}: it's a Detonator "
+                              f"with Leave No Trace, and what it sets off deals 20% more{ASTERISK}")}]
+    more = (plain + s_all * det * (1 + DETONATED_MORE / 100)) / now - 1
+    return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)],
+            [{"label": label, "value": f"x{1 + more:.2f}", "confidence": "LOW",
+              "basis": (f"{main.name}'s {det_label} set off by {'; '.join(parts)}: {s_all:.0%} of it a use (Detonators "
+                        f"alone {s_base:.0%}), x{1 + DETONATED_MORE / 100:g} (official, R103-2): {plain:.0f} + "
+                        f"{s_all:.2f} x {det:.0f} x 1.2 over {now:.0f} = x{1 + more:.2f}. Best judgment: 'detonated by "
+                        f"Detonators' read as the parts Detonator skills set off (RE-CHECK at 1.0){ASTERISK}"),
+              "play": (f"Keep a Fire area skill beside {main.name} setting off its {det_label}{ASTERISK}")}])
+
+
+def spectral_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Maligaro's Workshop's Spectral Impale and Neurotoxin on the main skill's own Impales
+    (models.impale_model), with Maligaro's Perfection's one more Impale Extracted a hit where the build has it."""
+    from builder.search import models
+
+    label = f"Spectral Impale (Maligaro's Workshop, Infiltrator){ASTERISK}"
+    row = build.call("stats", fields=models.IMPALE_FIELDS)
+    impale, how = models.impale_model(row)
+    if impale <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
+                     "basis": (f"{main.name} Extracts no Impales of its own ({how or 'no Impale chance'}): 0. Row: an "
+                               f"Impale source (the Impale support, Bonestorm ...){ASTERISK}")}]
+    scale, said = 1.0, ""
+    if heist_option(build) == MALIGAROS_PERFECTION:
+        part = models.impale_parts(row)
+        taken = min(part["inflict"], part["extract"])
+        more_taken = min(part["inflict"], 2 * part["extract"])  # (each Extracting hit takes two)
+        scale = more_taken / taken if taken > 0 else 1.0
+        said = f"; Maligaro's Perfection's extra Extraction x{scale:.2f} (two Impales an Extracting hit, the Impales inflicted the cap)"
+    neuro = NEUROTOXIN_TAKEN * NEUROTOXIN_SECONDS / (NEUROTOXIN_SECONDS + NEUROTOXIN_IMMUNE)
+    total = models.number(row.get("TotalDPS"))
+    added = impale * scale * (1 + SPECTRAL_EXPLOSION + neuro) - impale
+    k = added / (total + impale) if total + impale > 0 else 0.0
+    return ([models.raw_mod("DPS", "MORE", 100 * k, main.name)],
+            [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "LOW",
+              "basis": (f"{main.name}'s Impales {impale:.0f} DPS ({how}){said}: each Extraction explodes for 60% of the "
+                        f"stored damage (unscalable Chaos; the boss's Chaos resistance not applied, an OVERCOUNT against "
+                        f"one; the extracted part turning Chaos not re-mitigated: RE-CHECK) and Neurotoxin's 20% "
+                        f"increased Chaos damage taken on the extracted part for 5 s of 17 (the best case: its build-up, "
+                        f"1% per 5% of the boss's Ailment Threshold dealt as Chaos, not read; row: 0 if a boss isn't "
+                        f"Immobilised by it, UNVERIFIED){ASTERISK}")}])
 
 
 def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
     """(mods on the main skill, notes) for The Lord's Labyrinth's Dart Traps (see above)."""
     from builder.search import models
 
-    label = f"The Lord's Labyrinth's Dart Traps (Infiltrator, provisional){ASTERISK}"
+    label = f"The Lord's Labyrinth's Dart Traps (Infiltrator){ASTERISK}"
     gem = _gem(build, main.name)
     if "Attack" not in (gem.get("skillTypes") or []):
         return [], [{"label": label, "value": 0, "confidence": "LOW",
@@ -188,8 +388,8 @@ def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                         f"Projectile group rule), each {DART_PCT:g}% against {main.name}'s {own:g}% (the same weapon and "
                         f"modifiers taken to apply, LOW): x{1 + k:.2f}. Rows: all 4 darts x{1 + every:.2f}; a side "
                         f"Hazard skill's use taken to set off one Hazard on the boss (a lower bound); its Poison and "
-                        f"Maim not counted (an UNDERCOUNT). Provisional (fan wiki); every trap taken as a Hazard: "
-                        f"RE-CHECK at 1.0{ASTERISK}"),
+                        f"Maim not counted (an UNDERCOUNT). Official node text (RESEARCH103); RE-CHECK at "
+                        f"1.0{ASTERISK}"),
               "play": (f"Keep the boss on your Hazards ({', '.join(p.split(' ')[0] for p in parts)}): each detonation "
                        f"fires Dart Traps around it{ASTERISK}")}])
 
@@ -202,12 +402,30 @@ def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
     if not have:
         return [], []
     mods, notes = [], []
-    if LORDS_LABYRINTH in have:
-        mods, notes = labyrinth_model(build, main, stats)
+    for node, model in ((LORDS_LABYRINTH, labyrinth_model), (LEAVE_NO_TRACE, leave_no_trace_model),
+                        (MALIGAROS_WORKSHOP, spectral_model)):
+        if node in have:
+            m, n = model(build, main, stats)
+            mods, notes = mods + m, notes + n
+    option = heist_option(build)
+    if option == IZAROS_PROTOTYPE:
+        m, n = izaro_model(build, main, stats)
+        mods, notes = mods + m, notes + n
+    elif option == MALIGAROS_PERFECTION and MALIGAROS_WORKSHOP not in have:
+        notes.append({"label": f"Maligaro's Perfection (The Grand Heist){ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": (f"its extra Impale Extracted a hit is scored with Maligaro's Workshop's Spectral Impale "
+                                f"only (an UNDERCOUNT without it); Maligaro's Extraction (level 1 as shown; row: level "
+                                f"20) not scored{ASTERISK}")})
+    elif option == CADIGANS_MASTERWORK:
+        notes.append({"label": f"Cadigan's Masterwork (The Grand Heist): a GAP{ASTERISK}", "value": "?",
+                      "confidence": "LOW",
+                      "basis": (f"1-3 random Runic Modifiers an area (52 / 35 / 13%); the Runic Modifier pool is "
+                                f"unpublished: not scored, a GAP, not a zero (RE-CHECK at 1.0){ASTERISK}")})
     unscored = [n for n in NOT_SCORED if n in have]
     if unscored:
-        notes.append({"label": f"Infiltrator nodes not scored (provisional){ASTERISK}", "value": 0, "confidence": "LOW",
-                      "basis": (f"{', '.join(unscored)}: no numbers or definitions to score (infiltrator.json says "
-                                f"what each would do; UNDERCOUNTS). The node list is the fan wiki's: replace from the "
-                                f"11 Dec PassiveSkills{ASTERISK}")})
+        notes.append({"label": f"Infiltrator nodes not scored{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": (f"{', '.join(unscored)}: defence or parts with no parseable line (infiltrator.json "
+                                f"says what each would do; Perfect Crime's Scapegoat Shades and Stolen Sight's more "
+                                f"Accuracy: UNDERCOUNTS). Official text (RESEARCH103): RE-CHECK at the 11 Dec "
+                                f"PassiveSkills{ASTERISK}")})
     return mods, notes

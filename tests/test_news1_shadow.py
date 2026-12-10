@@ -343,17 +343,32 @@ def _infiltrator_build(have: list[str], groups: list[dict], rates: dict[int, lis
                            else {"groups": groups} if name == "groups" else {"rates": rates[indices[0]]})
 
 
-def test_the_infiltrators_nodes_are_held_provisionally_from_the_fan_wiki():
-    # RESEARCH101 R101-10 (LOW-MEDIUM): replace from the 11 Dec PassiveSkills (or GGG's text, RESEARCH102)
+def test_the_infiltrators_nodes_carry_ggg_official_text():
+    # RESEARCH103 R103-2: the notables word for word from GGG's post 683 screenshots (MEDIUM-HIGH, RE-CHECK at 11 Dec);
+    # the two small nodes stay the fan wiki's (LOW); Leave No Trace is the node the fan list missed
     from builder.preview import infiltrator
 
     data = json.loads((ROOT / "builder" / "preview" / "infiltrator.json").read_text(encoding="utf-8"))
-    assert "PROVISIONAL" in data["about"] and "fextralife" in data["source"]
-    nodes = infiltrator.nodes()
-    assert len(nodes) == 9 and all(n["lines"] and n["dps"] and "provisional" in n["confidence"] for n in nodes)
-    names = {n["name"] for n in nodes}
-    assert {infiltrator.LORDS_LABYRINTH, infiltrator.EXPERT_PLANNING, infiltrator.DISSIMULATION,
-            infiltrator.DECEPTIVE_COIN} <= names and set(infiltrator.NOT_SCORED) <= names
+    assert "OFFICIAL" in data["about"] and "post 683" in data["source"] and "R103-2" in data["source"]
+    nodes = {n["name"]: n for n in infiltrator.nodes()}
+    assert len(nodes) == 10 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
+    small = {infiltrator.DISSIMULATION, infiltrator.DECEPTIVE_COIN}
+    assert all(n["confidence"].startswith("LOW (fan wiki") for k, n in nodes.items() if k in small)
+    assert all(n["confidence"].startswith("MEDIUM-HIGH") for k, n in nodes.items() if k not in small)
+    assert nodes["Leave No Trace"]["lines"] == ["Non-Persistent Area Fire Skills are Detonators",
+                                                "Skills detonated by Detonators deal 20% more Damage"]
+    assert any("Pulses every 2 seconds" in x for x in nodes["The Grand Heist"]["lines"])
+    assert any("cooldown 3.00 s" in x for x in nodes["Perfect Crime"]["lines"])
+    assert any("60% of the stored damage" in x for x in nodes["Maligaro's Workshop"]["lines"])
+    assert set(infiltrator.NOT_SCORED) <= set(nodes)
+
+
+def test_the_1_0_trap_rows_are_hazards_and_fire_trap_a_detonator():
+    # poe2db 1.0's trap cards (re-read 9 Dec): every one tagged Hazard; Fire Trap also Detonator (PoB SkillType names)
+    rows = {r["name"]: r for r in json.loads((ROOT / "builder" / "preview" / "gems.json").read_text(encoding="utf-8"))
+            ["gems"] if "TrapTool" in (r.get("weaponTypes") or [])}
+    assert len(rows) == 7 and all("Hazard" in r["skillTypes"] and "hazard" in r["tags"] for r in rows.values())
+    assert [n for n, r in rows.items() if "Detonator" in r["skillTypes"]] == ["Fire Trap"]
 
 
 def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_nodes(monkeypatch):
@@ -402,7 +417,7 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
     groups = [{"index": 1, "gems": [{"name": "Fire Trap"}]},
               {"index": 2, "gems": [{"name": "Caltrops"}, {"name": "Rearm I"}]}]
     rates = {1: [{"name": "Fire Trap", "cooldown": 6 / 1.3}], 2: [{"name": "Caltrops"}]}
-    build = _infiltrator_build(["The Lord's Labyrinth", "Maligaro's Workshop"], groups, rates)
+    build = _infiltrator_build(["The Lord's Labyrinth", "Stolen Sight"], groups, rates)
     build.ctx = ctx
     monkeypatch.setattr(models, "press_choices", lambda build: None)
     monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its rate", False))
@@ -411,7 +426,7 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
     assert mods[0]["value"] == pytest.approx(100 * darts * 120 / 352, abs=0.01)
     assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(1 + darts)
     assert "Caltrops 0.250/s (x1.25 Rearm)" in notes[0]["basis"] and "x 1.30 recovery" in notes[0]["basis"]
-    assert "Maligaro's Workshop" in notes[1]["basis"] and notes[1]["value"] == 0
+    assert "Stolen Sight" in notes[1]["basis"] and notes[1]["value"] == 0
     # a non-Hazard Attack main: the side Hazards' darts still count, against its own 122%
     groups[0]["gems"] = [{"name": "Shadow Extraction"}]
     mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
@@ -422,3 +437,113 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
     assert mods == [] and notes[0]["value"] == 0 and "Add a Hazard skill" in notes[0]["play"]
     assert infiltrator.infiltrator_model(_infiltrator_build([], [], {}), SimpleNamespace(name="Fire Trap"),
                                          {"Speed": 1 / 6}) == ([], [])
+
+
+def _heist_build(have, groups, rates, stats=None, sets=None, items=()):
+    from types import SimpleNamespace
+
+    passives = [{"name": n, "ascendancy": "Infiltrator"} for n in have]
+
+    def call(name, indices=None, **kw):
+        if name == "facts":
+            return {"passives": passives, "items": list(items)}
+        if name == "groups":
+            return {"groups": groups}
+        if name == "stats":
+            return dict(stats or {})
+        if name == "setRates":
+            return {"sets": sets or []}
+        return {"rates": rates[indices[0]]}
+    return SimpleNamespace(call=call, ctx=SimpleNamespace(gems={}))
+
+
+def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(monkeypatch):
+    # R103-2: a pulse every 2 s / Cooldown Recovery sets off every Hazard lying within 4 m and rearms it
+    from types import SimpleNamespace
+
+    from builder.preview import infiltrator
+    from builder.search import conditions, models
+
+    assert infiltrator.izaro_factor(0.5, 1.0, 6.0) == pytest.approx(3.0)  # (6 lying, 0.5 pulses / s, over 1 a second)
+    assert infiltrator.izaro_factor(0.5, 1.0, 6.0, limit=2) == pytest.approx(1.0)  # (the Limit holds 2: as without)
+    assert infiltrator.izaro_factor(0.5, 1.0, 0.0) == 1.0  # (no duration from PoB: the lower bound)
+    # the option by its node name, its granted skill or its item
+    assert infiltrator.heist_option(_heist_build(["The Grand Heist"], [{"index": 1, "gems": [
+        {"name": "Izaro's Prototype"}]}], {})) == infiltrator.IZAROS_PROTOTYPE
+    assert infiltrator.heist_option(_heist_build(["The Grand Heist"], [], {}, items=[
+        {"name": "Maligaro's Perfection"}])) == infiltrator.MALIGAROS_PERFECTION
+    assert infiltrator.heist_option(_heist_build(["Leave No Trace"], [{"index": 1, "gems": [
+        {"name": "Izaro's Prototype"}]}], {})) is None
+    # Dart Traps' count: a side Caltrops lasting 8 s, placed 0.2 a second, pulsed every 2 s: x4 its detonations
+    groups = [{"index": 1, "gems": [{"name": "Shadow Extraction"}]}, {"index": 2, "gems": [{"name": "Caltrops"}]},
+              {"index": 3, "gems": [{"name": "Izaro's Prototype"}]}]
+    rates = {1: [{"name": "Shadow Extraction"}], 2: [{"name": "Caltrops", "duration": 8.0}],
+             3: [{"name": "Izaro's Prototype"}]}
+    build = _heist_build(["The Lord's Labyrinth", "The Grand Heist"], groups, rates)
+    build.ctx.gems.update({"Caltrops": {"tags": ["hazard"], "skillTypes": ["Attack"]},
+                           "Shadow Extraction": {"skillTypes": ["Attack"]}})
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its rate", False))
+    total, parts, _ = infiltrator.detonations(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
+    assert total == pytest.approx(0.2 * 4) and "Izaro's pulses" in parts[0]
+    # on a main Hazard skill's own hits: over its Rearm (PoB's)
+    groups[1]["gems"].append({"name": "Rearm I"})
+    build = _heist_build(["The Grand Heist"], groups, rates, stats={"Duration": 8.0})
+    build.ctx.gems.update({"Caltrops": {"tags": ["hazard"], "skillTypes": ["Attack"]}})
+    mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Caltrops", group=2), {"Speed": 0.2})
+    assert mods[0]["value"] == pytest.approx(100 * (4 / 1.25 - 1), abs=1e-3) and "Izaro's Prototype" in notes[0]["play"]
+    mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Shadow Extraction", group=1), {"Speed": 1.0})
+    assert mods == [] and notes[0]["value"] == 0
+
+
+def test_leave_no_trace_makes_fire_area_skills_detonators_and_adds_20_more(monkeypatch):
+    # R103-2: a Fire area skill beside Storm Lance sets off its Lodged Spears; what Detonators set off deals 20% more
+    from types import SimpleNamespace
+
+    from builder.preview import infiltrator
+    from builder.search import conditions, models
+
+    groups = [{"index": 1, "skills": [{"name": "Storm Lance"}], "gems": [{"name": "Storm Lance"}]},
+              {"index": 2, "gems": [{"name": "Fireball"}]}]
+    rates = {2: [{"name": "Fireball"}]}
+    sets = [{"label": "Projectile", "TotalDPS": 1000.0}, {"label": "Detonation", "TotalDPS": 2000.0}]
+    build = _heist_build(["Leave No Trace"], groups, rates, sets=sets)
+    build.ctx.gems.update({"Fireball": {"skillTypes": ["Spell", "Area", "Fire", "Projectile"]}})
+    monkeypatch.setattr(models, "press_choices", lambda build: None)
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.5, "pressed", False))
+    main = SimpleNamespace(name="Storm Lance", group=1)
+    mods, notes = infiltrator.leave_no_trace_model(build, main, {"Speed": 1.0})
+    s_all = models.detonated_share("Storm Lance", 1.0, 0.5)
+    assert mods[0]["value"] == pytest.approx(100 * ((1000 + s_all * 2000 * 1.2) / 1000 - 1), abs=1e-3)
+    assert "Fireball 0.50/s (a Detonator by Leave No Trace)" in notes[0]["basis"]
+    # a Persistent Fire area skill isn't one; nothing then sets the spears off: 0 with a play line
+    build.ctx.gems["Fireball"]["skillTypes"].append("Persistent")
+    mods, notes = infiltrator.leave_no_trace_model(build, main, {"Speed": 1.0})
+    assert mods == [] and notes[0]["value"] == 0 and "Fire area skill" in notes[0]["play"]
+    # a main with nothing to set off: 0, the grenade gap named
+    mods, notes = infiltrator.leave_no_trace_model(build, SimpleNamespace(name="Shadow Extraction", group=1), {})
+    assert mods == [] and "grenade" in notes[0]["basis"]
+
+
+def test_spectral_impale_explodes_for_60_percent_and_maligaros_perfection_extracts_two(monkeypatch):
+    from types import SimpleNamespace
+
+    from builder.preview import infiltrator
+    from builder.search import models
+
+    neuro = 0.2 * 5 / 17
+    monkeypatch.setattr(models, "impale_model", lambda row: (100.0, "x"))
+    monkeypatch.setattr(models, "impale_parts", lambda row: {"inflict": 1.5, "extract": 1.0})
+    main = SimpleNamespace(name="Spear Throw", group=1)
+    build = _heist_build(["Maligaro's Workshop"], [], {}, stats={"TotalDPS": 900.0})
+    mods, notes = infiltrator.spectral_model(build, main, {})
+    assert mods[0]["value"] == pytest.approx(100 * 100 * (0.6 + neuro) / 1000, abs=1e-3)
+    # Maligaro's Perfection: two Impales an Extracting hit, the 1.5 inflicted the cap: x1.5
+    build = _heist_build(["Maligaro's Workshop", "The Grand Heist"], [], {}, stats={"TotalDPS": 900.0},
+                         items=[{"name": "Maligaro's Perfection"}])
+    mods, notes = infiltrator.spectral_model(build, main, {})
+    assert mods[0]["value"] == pytest.approx(100 * (150 * (1.6 + neuro) - 100) / 1000, abs=1e-3)
+    monkeypatch.setattr(models, "impale_model", lambda row: (0.0, ""))
+    mods, notes = infiltrator.spectral_model(build, main, {})
+    assert mods == [] and notes[0]["value"] == 0
+

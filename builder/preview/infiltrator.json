@@ -1,6 +1,6 @@
 {
- "about": "The Infiltrator (the Shadow's 1.0 ascendancy, 1.0.0 line 82 'New Ascendancy: The Infiltrator') as the fan wiki lists it: PROVISIONAL (LOW-MEDIUM): replace from the 11 Dec PassiveSkills (or GGG's official text: RESEARCH102 is checking GGG's post 683). Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree), so no search takes these nodes yet; builder/preview/infiltrator.py's models switch on for each node the build has (facts' passives with ascendancy 'Infiltrator') once the 1.0 tree carries them. pob_text: lines PoB's parser reads itself once the node is in the tree (checked by a real-PoB test); model: what PoB can't. Point costs and links unpublished.",
- "source": "fextralife's Infiltrator page (fan wiki, edited 4 Dec 2026, no source named), via RESEARCH101 R101-10 (research/new-ascendancies-nodes-1-0-r101.md); poe2db's Infiltrator stub agrees on Dart Traps and Scapegoat",
+ "about": "The Infiltrator (the Shadow's 1.0 ascendancy, 1.0.0 line 82 'New Ascendancy: The Infiltrator'): the notables' text is GGG's OFFICIAL text (post 683's Infiltrator_Part1 / Part2 screenshots, word for word: RESEARCH103 R103-2), MEDIUM-HIGH until the 11 Dec PassiveSkills (RE-CHECK); the two small nodes (Dissimulation, Deceptive Coin) stay the fan wiki's (LOW). Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree), so no search takes these nodes yet; builder/preview/infiltrator.py's models switch on for each node the build has (facts' passives with ascendancy 'Infiltrator', or a choice option's granted skill in the build) once the 1.0 tree carries them. pob_text: lines PoB's parser reads itself once the node is in the tree (checked by a real-PoB test); model: what PoB can't. Layout: Expert Planning, Leave No Trace, Stolen Sight -> Perfect Crime, three Targets (Maligaro's Workshop, The Lord's Labyrinth, Cadigan's Forge: choose 1 of 4) -> The Grand Heist (choose 1 of 3, after any Target). Point costs unpublished.",
+ "source": "GGG's post 683 'Content Update 1.0.0' screenshots Infiltrator_Part1.png / Infiltrator_Part2.png (official), read by RESEARCH103 (research/ascendancies-1-0-official-r103.md R103-2, 9 Dec 2026); small nodes: fextralife's Infiltrator page (fan wiki, R101-10)",
  "nodes": [
   {
    "name": "Expert Planning",
@@ -15,32 +15,45 @@
    ],
    "dps": "a cooldown-bound main skill's use rate (traps): the 30% recovery speeds it; the +1 use adds a throw a Contingency Plan refresh",
    "model": "PoB reads both lines once the node is in the tree (ModParser 'cooldown use' -> AdditionalCooldownUses; the 'Non-Instant' limit not read: UNVERIFIED); contingency.py adds the use to each refresh",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
+  },
+  {
+   "name": "Leave No Trace",
+   "kind": "notable",
+   "lines": [
+    "Non-Persistent Area Fire Skills are Detonators",
+    "Skills detonated by Detonators deal 20% more Damage"
+   ],
+   "dps": "the build's non-Persistent Area Fire skills (Fire Trap, Fireball ...) set off the main skill's detonatable parts (spears, bolts, spikes, grenades), and what Detonators set off deals 20% more",
+   "model": "infiltrator.leave_no_trace_model: a main skill with a part Detonators set off (models.DETONATED_SETS: Storm Lance, Rapid Assault, Stormblast Bolts, Earthshatter, Gas Grenade ...): its share set off (models.detonated_share) with the build's Detonators (PoB's Detonator skill type) PLUS its non-Persistent Area Fire skills outside the main group, each at its own use rate; that part x 1.2 (its share of the main's DPS from PoB's setRates). Best judgment (RE-CHECK at 1.0): 'detonated by Detonators' read as the parts Detonator skills set off (not Hazards a boss sets off, not a grenade's own fuse); the extra Detonators' extra set-off (above PoB's Detonators') counted only in this line's share",
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
    "name": "Stolen Sight",
    "kind": "notable",
    "lines": [
     "Enemies Blinded by you have 30% reduced Critical Hit Chance",
-    "Stolen Sight: 20% more Accuracy Rating, 20% more Evasion Rating, 30% increased Critical Hit Chance; Blind magnitude modifiers apply"
+    "You have Stolen Sight while a Blinded enemy is in your Presence",
+    "Stolen Sight (popup): 20% more Accuracy Rating; 20% more Evasion Rating; 30% increased Critical Hit Chance. Modifiers to Magnitude of Blind you inflict also apply to Stolen Sight"
    ],
    "pob_text": [
     "30% increased Critical Hit Chance against Blinded Enemies"
    ],
-   "dps": "crit chance and accuracy while the boss is Blinded by the build's own Blind",
+   "dps": "while the boss is Blinded by the build's own Blind and in your Presence: 30% increased crit chance, 20% more Accuracy",
    "model": "best judgment (RE-CHECK at 1.0): the Stolen Sight buff is up while the boss is Blinded by you: its crit as a line against Blinded enemies (the conditions model sets the boss's Blinded box from the build's own Blind: none, nothing); its 20% more Accuracy and Evasion not scored (no parseable line: an UNDERCOUNT)",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
    "name": "Perfect Crime",
    "kind": "notable",
    "lines": [
-    "Grants Scapegoat: being Hit creates a Shade near you",
-    "20% of Damage from Hits is taken from your nearest Shade's Life first"
+    "Grants Skill: Scapegoat",
+    "20% of Damage from Hits is taken from your nearest Shade's Life before you",
+    "Scapegoat (Buff; Persistent, Trigger, Duration; level 18): cooldown 3.00 s; while active, being Hit Triggers the creation of a Shade near you; Shades have 1433 maximum Life"
    ],
-   "dps": "Scapegoat's Shades (made when the boss Hits you) could repeat Ambushes",
-   "model": "defence; its Shades not counted as Ambush repeaters (an UNDERCOUNT for a Stealth build; RE-CHECK at 1.0)",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "dps": "Scapegoat's Shades (one each time the boss Hits you, at most one per 3 s) could repeat Ambushes",
+   "model": "defence; its Shades not counted as Ambush repeaters (an UNDERCOUNT for a Stealth build: a Shade at most every 3 s while the boss Hits you; RE-CHECK at 1.0)",
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
    "name": "Dissimulation",
@@ -52,7 +65,7 @@
    ],
    "dps": "one more Shade repeating the Ambush (stealth.py's Shade count)",
    "model": "stealth.py's Shade limit +1",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "confidence": "LOW (fan wiki only: not on GGG's screenshots, which never show small nodes' text; RESEARCH103 R103-2)"
   },
   {
    "name": "Deceptive Coin",
@@ -63,50 +76,61 @@
    ],
    "dps": "one more Shade repeating the Ambush",
    "model": "stealth.py's Shade limit +1; the Unlucky part is defence",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "confidence": "LOW (fan wiki only: not on GGG's screenshots, which never show small nodes' text; RESEARCH103 R103-2)"
   },
   {
    "name": "Maligaro's Workshop",
    "kind": "notable",
    "lines": [
-    "Impales you inflict are Spectral",
-    "Extracting Impales deals Chaos Area Damage that inflicts Neurotoxin"
+    "You discovered Maligaro's Workshop and stole the Black Venom, granting:",
+    "Impales inflicted are Spectral",
+    "Chaos area damage dealt when Extracting Impales inflicts Neurotoxin",
+    "Spectral Impale (popup): behaves identically to Impale, except that when Extracted they add Chaos damage instead of Physical damage, and cause an explosion that deals unscalable Chaos damage equal to 60% of the stored damage to the target and all other targets within 1.5 metres",
+    "Neurotoxin (popup): Chaos damage from Hits builds it (1% for every 5% of the target's Ailment Threshold dealt as Chaos); at 100% it Immobilises the target for 5 seconds and the target takes 20% increased Chaos damage for the duration; lost after 8 s without gain; immune for 12 seconds after"
    ],
-   "dps": "Spectral Impale (undefined) and the Extraction's Chaos area",
-   "model": "not scored: Spectral Impale is undefined and the Chaos area has no number (an UNDERCOUNT; RE-CHECK at 1.0)",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "dps": "each Extraction of the main skill's Impales adds an explosion of 60% of the stored damage (unscalable Chaos); Neurotoxin's 20% increased Chaos damage taken while it holds",
+   "model": "infiltrator.spectral_model: the main skill's Impale DPS (models.impale_model) x 0.6 more for the explosion, and Neurotoxin's 20% increased Chaos damage taken on the Spectral parts (the extracted Chaos + the explosion) for 5 s of every 17 (5 s + the 12 s immunity: the best case, LOW; row: 0 if a boss can't be Immobilised by it, UNVERIFIED); the extracted damage turning Chaos (the boss's Chaos resistance, not Armour) not re-mitigated (RE-CHECK); its other targets nothing vs a lone boss",
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
    "name": "The Lord's Labyrinth",
    "kind": "notable",
    "lines": [
     "Grants Skill: Dart Traps",
-    "Trigger Dart Traps when one of your Hazards detonates"
+    "You secretly entered the Lord's Labyrinth, taking its defences for your own:",
+    "Trigger Dart Traps when one of your Hazards detonate",
+    "Dart Traps (Attack; Trigger, Projectile, Hazard; level 18): cooldown 0.40 s (5 uses), 120% Attack Damage; Triggered when your Hazards are activated, fires Maiming and Poisoning darts in a cross pattern; Hits inflict Poison; Maim on Hit; Fires 4 Projectiles in a circle"
    ],
    "dps": "Dart Traps (poe2db 1.0: 120% Attack Damage, 0.4 s cooldown, 5 uses, 4 projectiles in a circle, Poison and Maim) each time one of the build's Hazards detonates",
-   "model": "infiltrator.labyrinth_model (AUDIT68 A67-50): one Dart Traps trigger a detonation of every Hazard skill the build uses, main and side, at its own use rate x the Hazards a use sets off on the boss x (1 + its Rearm chance); Hazard skills by the game data's tag (gem tag 'hazard', PoB SkillType Hazard, the game files' is_hazard list; checked: PoB gems.json, KeywordPopups 415, 1.0.0 lines 590 / 1727) plus every 1.0 trap (Null Trap's card is tagged Hazard; the rest best judgment, RE-CHECK); one of its 4 darts on the boss (row: all 4), each 120% against the main Attack's own Attack Damage; capped at its 0.4 s cooldown sped by the build's Cooldown Recovery; no Hazard skill or a non-Attack main: 0 with a note",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "model": "infiltrator.labyrinth_model (AUDIT68 A67-50): one Dart Traps trigger a detonation of every Hazard skill the build uses, main and side, at its own use rate x the Hazards a use sets off on the boss x (1 + its Rearm chance; Izaro's Prototype's pulses instead where the build has it); Hazard skills by the game data's tag (gem tag 'hazard', PoB SkillType Hazard, the game files' is_hazard list; checked: PoB gems.json, KeywordPopups 415, 1.0.0 lines 590 / 1727) plus every 1.0 trap (Null Trap's card is tagged Hazard; the rest best judgment, RE-CHECK); one of its 4 darts on the boss (row: all 4), each 120% against the main Attack's own Attack Damage; capped at its 0.4 s cooldown sped by the build's Cooldown Recovery; no Hazard skill or a non-Attack main: 0 with a note",
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
    "name": "Cadigan's Forge",
    "kind": "notable",
    "lines": [
-    "Gain Runic Ward from your Body Armour's defences",
-    "Choose a Kalguuran skill (Leylines, Remnants of Kalguur, Conductive Runes, Fragments of the Past) with no Reservation"
+    "You infiltrated the forges of Kalguur, and returned with the secrets of Runeforging:",
+    "+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour",
+    "+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour",
+    "Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation",
+    "Select one option to allocate: Grants Skill: Leylines | Remnants of Kalguur | Conductive Runes | Fragments Of The Past"
    ],
-   "dps": "the chosen Kalguuran skill's buff (no numbers)",
-   "model": "not scored (no numbers published; Runic Ward: defence)",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "dps": "the chosen Kalguuran skill with no Reservation (Conductive Runes is a Hazard skill: it feeds The Lord's Labyrinth's Dart Traps and Izaro's Prototype through the build's own groups)",
+   "model": "the chosen skill scores as the build's own skill (its group); Runic Ward: defence, not scored; the Spirit the no-Reservation frees: not modelled here (RE-CHECK at 1.0)",
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
    "name": "The Grand Heist",
    "kind": "notable",
    "lines": [
-    "Choose one: Maligaro's Perfection (an item), Izaro's Prototype (a Totem activating nearby Hazards), Cadigan's Masterwork"
+    "Select one option to allocate: Grants Item: Maligaro's Perfection | Grants Skill: Izaro's Prototype | Grants Skill: Cadigan's Masterwork",
+    "Maligaro's Perfection (item): Grants Skill: Level 1 Maligaro's Extraction; Extract an additional Impale on Hit",
+    "Izaro's Prototype (Totem; AoE, Duration, Nova; level 18; 78 Mana): holds your Hazards in stasis, preventing them from being Triggered by enemies; periodically releases a Pulse, detonating and Rearming the Hazards; Totem duration 10 seconds; Limit 1 Totem; Pulse radius 4 metres; Pulses every 2 seconds; Modifiers to Cooldown Recovery Rate also apply to Pulse frequency",
+    "Cadigan's Masterwork (Buff; Persistent; level 18): a Masterwork Verisium Sentry grants random Runic Modifiers, changing between areas: 52% one, 35% two, 13% three"
    ],
-   "dps": "Izaro's Prototype could detonate traps more often",
-   "model": "not scored (no numbers; RE-CHECK at 1.0)",
-   "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
+   "dps": "Izaro's Prototype: each Hazard near the boss detonates every pulse (2 s / the build's Cooldown Recovery) until its duration ends, each detonation also firing Dart Traps; Maligaro's Perfection: one more Impale Extracted a hit",
+   "model": "infiltrator.izaro_model: the main Hazard skill's hits x min(pulses a Hazard lives, pulses x the Limit / Hazards placed) (its duration from PoB; at least the one detonation without it), side Hazard skills likewise in Dart Traps' count; the totem taken as kept up at the boss (one cast every 10 s, its time not taken off: a small OVERCOUNT, LOW); Maligaro's Perfection: infiltrator.spectral_model's extra Extraction (min(Impales inflicted, extracted + 1) a hit); Maligaro's Extraction (level 1 as shown; row: level 20) and Cadigan's Masterwork (the Runic Modifier pool unpublished: a GAP row, never a zero) not scored",
+   "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   }
  ]
 }

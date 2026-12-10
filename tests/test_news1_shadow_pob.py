@@ -211,3 +211,19 @@ def test_pob_gives_the_dart_traps_cap_the_builds_cooldown_recovery(engine):
         groups = engine.call("groups")["groups"]
         seen.append(infiltrator.recovery_ratio(bridge, groups)[0])
     assert seen[0] == pytest.approx(1.0, rel=0.01) and seen[1] == pytest.approx(1.3, rel=0.01)
+
+
+def test_pob_links_hazard_supports_to_the_1_0_traps(engine):
+    # poe2db 1.0 (re-read 9 Dec): every trap card is tagged Hazard, so the rows carry PoB's Hazard skill type and a
+    # Hazard support (Rearm I) now supports a trap (before: PoB left it unlinked, an UNDERCOUNT)
+    from builder.preview import traps
+
+    traps.install(engine)
+    seen = []
+    for text in ("Fire Trap 13/0 1", "Fire Trap 13/0 1\nRearm I 1/0 1"):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("addItem", raw=RUNE_GEAR)
+        engine.call("addSkillGroup", text=text, main=True)
+        seen.append(engine.call("stats", fields=["HazardRearmChance", "TotalDPS"]))
+    assert not seen[0].get("HazardRearmChance") and seen[1]["HazardRearmChance"] > 0
