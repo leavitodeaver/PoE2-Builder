@@ -156,8 +156,9 @@ def test_rune_text_10_cases(monkeypatch, name, slot, lines, bonded):
     if bonded is not None:
         assert [entry["bonded"][k] for k in sorted((k for k in entry["bonded"] if k.isdigit()), key=int)] == bonded
     monkeypatch.setenv("POE2_RULES", "0.5")
-    old = next(r for r in GameData().runes if r["name"] == name)["slots"][slot]
-    assert [old[k] for k in sorted((k for k in old if k.isdigit()), key=int)] != lines or bonded is not None
+    data = GameData()
+    raw = next(r for r in data._part("runes")["runes"] if r["name"] == name)["slots"][slot]
+    assert next(r for r in data.runes if r["name"] == name)["slots"][slot] == raw  # (0.5: PoB's data as it is)
 
 
 def test_against_the_darkness_spirit_6_to_8(monkeypatch):
