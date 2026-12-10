@@ -152,3 +152,9 @@ def test_against_the_darkness_spirit_6_to_8(monkeypatch):
     assert "+(8-12) to Spirit" not in raw
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert "+(8-12) to Spirit" in next(u for u in GameData().uniques if u["name"] == "Against the Darkness")["raw"]
+
+
+def test_sweep_tables_on_the_drop_at_export_list():
+    """The sweep's note-made tables are on items10.DROP_AT_EXPORT_10 (r10/recheck/POBA3F.md)."""
+    assert any("RUNE_TEXT_10" in x for x in items10.DROP_AT_EXPORT_10)
+    assert "items10.POOL_GROUPS_REMOVED_10" in items10.DROP_AT_EXPORT_10

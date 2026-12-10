@@ -94,6 +94,8 @@ DROP_AT_EXPORT_10 = (
     "items10.AFFIX_SCALE_10 / AFFIX_SCALE_ONLY_10 (scale the 0.5 tiers)", "items10.AFFIX_LOCAL_CRIT_10 (scales the 0.5 tiers)",
     "items10.AFFIX_REMOVED_10 / AFFIX_REPLACED_10 / AFFIX_NEW_TAG_10", "items10.BASE_IMPLICITS_10",
     "items10.TWO_HAND_DAMAGE_10 (scales the 0.5 base damage, in our data and PoB's)",
+    # (POBA3F) absolute text / flags from the notes; on 1.0 data they repeat the export or name a line it words differently
+    "items10.POOL_GROUPS_REMOVED_10", "items10.RUNE_TEXT_10 / RUNE_FLAGS_10 (and bridge setRuneOverrides)",
 )
 _TWO_HAND_ADDED = re.compile(r"^LocalAdded(Physical|Fire|Cold|Lightning)DamageTwoHand\d+_*$")
 
