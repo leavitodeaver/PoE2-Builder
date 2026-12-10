@@ -205,6 +205,23 @@ class _RowsBuild:
         return {"rates": [{"index": i, "active": a, **self.rows[i]} for i, a in zip(kw["indices"], kw["actives"])]}
 
 
+def test_archon_of_undeaths_1_0_increase_reaches_the_read_command_recovery():
+    """(MECHD32, an UNDERCOUNT under 1.0) MECHB118's 1.0 Archon of Undeath gives the Undead minions' Commands a
+    CooldownRecovery INCREASE (UNDEATH_COMMAND_TAG, INC): it is added to the minion's read Command recovery (2.79 + 0.2),
+    and the summon's line for PoB's own list makes it say the same (PoB's own already holds the increase)."""
+    from builder.search.assumptions import Assumptions
+
+    build = _RowsBuild({1: {"commandRecovery": 2.79, "minionLife": 3600}})
+    a = Assumptions(build)
+    found = [arsonist(1.4 * 1.5)]  # (PoB's: the player's own with Archon's +20% inside it, 1.4, x last pass's mine 1.5)
+    a.mods = [models.raw_mod("CooldownRecovery", "INC", 20.0, skill=models.ARSONIST, tag=models.UNDEATH_COMMAND_TAG),
+              models.raw_mod("CooldownRecovery", "MORE", 50.0, skill=models.ARSONIST, tag=models.COMMAND_RECOVERY_TAG)]
+    out = a.command_recovery(found, a.minion_rows(found))
+    assert out[0].cooldown_recovery == pytest.approx(2.79 + 0.2)
+    assert a.command_mods == [models.raw_mod("CooldownRecovery", "MORE", 100 * ((2.79 + 0.2) / 1.4 - 1),
+                                             skill=models.ARSONIST, tag=models.COMMAND_RECOVERY_TAG)]
+
+
 def test_the_command_recovery_is_the_minion_s_read_once_per_build_key():
     """Item 4 (MECHB67's find): each Command-bearing summon's cooldown_recovery is its minion's Command recovery x
     Archon of Undeath's MORE (the player's own recovery replaced, by a CooldownRecovery MORE on the summon skill for
