@@ -145,6 +145,11 @@ def hound_burn(build: Any, stats: dict) -> tuple[float, str]:
     return max(0.0, burn), f"the hound's burn {burn:,.1f} DPS (the tool's Infernal Hound model)"
 
 
+# (AUDIT70's NIT on 4d9fb8bab) every stats field command_plan reads: TotalDPS here, IgniteDPS through hound_burn ->
+# assumptions.infernal_legion. pressed_buttons fetches these, so it picks the same press rate as new_nodes_model.
+COMMAND_FIELDS = ("TotalDPS", "IgniteDPS")
+
+
 def command_plan(build: Any, have: set[str], stats: dict) -> dict:
     """(AUDIT69 A67-71's last-pass NIT: ONE reading for new_nodes_model and pressed_buttons) the Infernal Hound's Command
     for this build now: {hounds, boom (after Fire resistance), gain a press, burn, burn_how, presses, off}."""
@@ -181,7 +186,7 @@ def pressed_buttons(build: Any) -> list[str]:
         have = set(taken(build, ascendancy))
         out = []
         if ascendancy == "Infernalist" and HELLHOUND in held:
-            stats = build.call("stats", fields=["TotalDPS"]) or {}
+            stats = build.call("stats", fields=list(COMMAND_FIELDS)) or {}
             if command_plan(build, have, stats)["presses"] > 0:
                 out.append("Command: Instability")
         if "Shared Teachings" in have and "Order of the Keepers" in have:

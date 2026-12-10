@@ -145,17 +145,21 @@ def test_pressed_buttons_reads_the_build_now(monkeypatch):
     """AUDIT69 A67-71's last-pass NIT: pressed_buttons works the presses out now (command_plan), so a fresh candidate's
     first pass counts them; no last-pass state needed."""
     monkeypatch.delenv("POE2_RULES", raising=False)
+    asked = []
 
     class Fresh(_Build):
         def call(self, method, **kwargs):
             if method == "stats":
-                return {"TotalDPS": 100.0}
+                asked.append(tuple(kwargs.get("fields") or ()))
+                return {"TotalDPS": 100.0, "IgniteDPS": 0.0}
             return super().call(method, **kwargs)
 
     monkeypatch.setattr(nn, "hound_burn", lambda build, stats: (0.0, "test: no burn"))
     build = Fresh(fire=0)
     assert not hasattr(build, "new_nodes_buttons")  # (no pass has run)
     assert nn.pressed_buttons(build) == ["Command: Instability"]
+    # (AUDIT70's NIT) it asks for every field command_plan reads, IgniteDPS (the hound's burn) included
+    assert asked and set(nn.COMMAND_FIELDS) <= set(asked[0]) and "IgniteDPS" in asked[0]
     keeper = Fresh(ascendancy="Acolyte of Chayula", passives=(), taken=("Shared Teachings", "Order of the Keepers"))
     assert nn.pressed_buttons(keeper) == ["Dreamer's Path"]
     assert nn.pressed_buttons(Fresh(ascendancy="Titan")) == []
