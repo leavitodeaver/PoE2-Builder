@@ -133,22 +133,22 @@ def rearm_chance(group: dict) -> float:
 
 
 def recovery_ratio(build: Any, groups: list[dict]) -> tuple[float, str]:
-    """The build's cooldown recovery (1 + increased), read off a trap group's PoB cooldown against its row's base
-    (Expert Planning's 30% comes in through PoB's own line once the node is in the tree); 1.0 with none to read."""
+    """(AUDIT68 A67-52) The build's GLOBAL Cooldown Recovery multiplier: PoB's own (bridge useRates' cooldownRecoveryMod,
+    calcLib.mod over the skill's CooldownRecovery: INC and MORE) on every enabled cooldown skill the build has, the
+    LOWEST taken: a global line reaches them all, a skill's local one (a support, its quality, a skill-only line) only
+    raises its own, so the least of them is what a skill with no local line gets (Dart Traps, Izaro's Prototype's
+    pulse). Before: one gem's preview-row base over its PoB cooldown (its local recovery and the stand-in's base gap in:
+    an OVERCOUNT). No cooldown skill to read: 1.0 (an UNDERCOUNT with a global Cooldown Recovery line)."""
     from builder.search import models
 
-    for g in groups:
-        for gem in g.get("gems") or []:
-            base = models.number(_gem(build, gem.get("name")).get("model", {}).get("cooldown"))
-            if base <= 0:
-                continue
-            row = next((r for r in build.call("useRates", indices=[g["index"]])["rates"]
-                        if r.get("name") == gem.get("name")), None)
-            now = models.number((row or {}).get("cooldown"))
-            if now > 0:
-                return base / now, f"{gem.get('name')}'s {now:.2f} s cooldown against its {base:g} s"
-    return 1.0, "no cooldown to read it from: 1.0 (an UNDERCOUNT with Cooldown Recovery)"
-
+    indices = [g["index"] for g in groups if g.get("enabled") is not False and g.get("index") is not None]
+    rows = build.call("useRates", indices=indices)["rates"] if indices else []
+    found = [(models.number(r.get("cooldownRecoveryMod")), r.get("name")) for r in rows
+             if models.number(r.get("cooldown")) > 0 and models.number(r.get("cooldownRecoveryMod")) > 0]
+    if not found:
+        return 1.0, "no cooldown skill to read it from: 1.0 (an UNDERCOUNT with Cooldown Recovery)"
+    mod, name = min(found)
+    return mod, f"PoB's global Cooldown Recovery x{mod:.2f} (the least on the build's cooldown skills: {name})"
 
 def darts_per_use(uses: float, detonations: float, darts_on_boss: int = DART_ON_BOSS, recovery: float = 1.0) -> float:
     """Darts hitting the boss a main-skill use: one Dart Traps trigger a Hazard detonation, capped by Dart Traps' own

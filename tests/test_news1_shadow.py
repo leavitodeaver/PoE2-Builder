@@ -417,7 +417,8 @@ def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(mon
     assert infiltrator.rearm_chance({"gems": [{"name": "Caltrops"}, {"name": "Rearm II"}]}) == pytest.approx(0.35)
     groups = [{"index": 1, "gems": [{"name": "Fire Trap"}]},
               {"index": 2, "gems": [{"name": "Caltrops"}, {"name": "Rearm I"}]}]
-    rates = {1: [{"name": "Fire Trap", "cooldown": 6 / 1.3}], 2: [{"name": "Caltrops"}]}
+    # (A67-52: PoB's global Cooldown Recovery, the least on the build's cooldown skills)
+    rates = {1: [{"name": "Fire Trap", "cooldown": 6 / 1.3, "cooldownRecoveryMod": 1.3}], 2: [{"name": "Caltrops"}]}
     build = _infiltrator_build(["The Lord's Labyrinth", "Stolen Sight"], groups, rates)
     build.ctx = ctx
     monkeypatch.setattr(models, "press_choices", lambda build: None)
@@ -460,6 +461,20 @@ def _heist_build(have, groups, rates, stats=None, sets=None, items=(), config=No
             return {"found": taken is not None, "hit": taken}
         return {"rates": rates[indices[0]]}
     return SimpleNamespace(call=call, ctx=SimpleNamespace(gems={}))
+
+
+def test_the_cooldown_recovery_is_the_builds_global_one_not_a_skills_local_one():
+    # AUDIT68 A67-52: a skill's local recovery (a support in its group) raises only its own: the least is the global
+    from types import SimpleNamespace
+
+    from builder.preview import infiltrator
+
+    rows = [{"name": "Fire Trap", "cooldown": 4.0, "cooldownRecoveryMod": 1.5},
+            {"name": "Shroud", "cooldown": 5.0, "cooldownRecoveryMod": 1.2}, {"name": "Fireball", "cooldownRecoveryMod": 9}]
+    build = SimpleNamespace(call=lambda name, **_: {"rates": rows})
+    ratio, how = infiltrator.recovery_ratio(build, [{"index": 1}, {"index": 2}])
+    assert ratio == pytest.approx(1.2) and "Shroud" in how
+    assert infiltrator.recovery_ratio(build, [])[0] == 1.0
 
 
 def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(monkeypatch):
