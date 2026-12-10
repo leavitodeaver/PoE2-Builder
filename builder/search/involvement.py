@@ -218,7 +218,8 @@ def entry_rows(objective: Any, stats: dict, added: dict[str, float], main: str, 
             rows.append({"name": name if source == name else f"{name} ({source})", "dps": dps, "weight": w, "why": why})
     else:
         w, why = 1.0, "the main skill's own damage"
-        rows.append({"name": str(stats.get("SkillName") or main), "dps": main_dps(stats), "weight": w, "why": why})
+        scale = objective.main_entry_scale() if hasattr(objective, "main_entry_scale") else 1.0  # (SEARCH73)
+        rows.append({"name": str(stats.get("SkillName") or main), "dps": main_dps(stats) * scale, "weight": w, "why": why})
     for name, dps in (added or {}).items():
         w, why = weight_of(main, weights, name, None, main_gems)
         rows.append({"name": f"{name}{ADDED_SUFFIX}", "dps": number(dps), "weight": w, "why": why})

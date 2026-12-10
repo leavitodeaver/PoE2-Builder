@@ -1655,7 +1655,7 @@ class Search:
     # search, and a restore must not undo it)
     SCORING_FIELDS = ("extra", "added_dps", "added_parts", "added_named", "entry_scales", "press_scales", "whole_scales", "cull_scale", "press_choices",
                       "press_busy", "glory_busy", "upkeep_busy", "upkeep_rates", "life_factor", "uptime_factor",
-                      "floor_deltas", "involvement")  # (SEARCH71: involvement, the named main's weights)
+                      "floor_deltas", "involvement", "main_entry")  # (SEARCH71: involvement, the named main's weights)
     # (SEARCH55; AUDIT52 A52-3 / A52-7) the readings left on the Build that describe the state they were read in, carried
     # with it so a restore after a rejected trial doesn't leave the REJECTED state's: weighed_dps (the last weighed
     # headline, fight_ramp.real_fight's; 1aa2456756 ended on 47,504.16 vs its headline 47,828.31), minion_alive and
@@ -1672,7 +1672,7 @@ class Search:
         """What the score rests on outside PoB's XML, for Build.snapshot (Build.snapshot_state)."""
         objective, assumptions, conditions = self.build.objective, self.assumptions, self.conditions
         return copy.deepcopy({
-            "objective": {k: getattr(objective, k) for k in self.SCORING_FIELDS},
+            "objective": {k: getattr(objective, k, None) for k in self.SCORING_FIELDS},
             "assumptions": {k: getattr(assumptions, k) for k in self.ASSUMPTION_FIELDS},
             "uptimes": conditions.uptimes, "found_uptimes": getattr(conditions, "found_uptimes", None),
             "uptime_cache": self.uptime_cache, "uptime_floor": self.uptime_floor, "uptime_rows": self.uptime_rows,
@@ -6504,7 +6504,8 @@ def dps_sources(objective: Any, stats: dict, added: dict[str, float]) -> list[di
             key = name if source == name else f"{name} ({source})"
             rows[key] = rows.get(key, 0.0) + dps
     else:
-        rows[str(stats.get("SkillName") or "main skill")] = main_dps(stats)
+        scale = objective.main_entry_scale() if hasattr(objective, "main_entry_scale") else 1.0  # (SEARCH73)
+        rows[str(stats.get("SkillName") or getattr(objective, "main_entry", None) or "main skill")] = main_dps(stats) * scale
     for name, dps in added.items():
         key = f"{name} (computed outside PoB)"
         rows[key] = rows.get(key, 0.0) + number(dps)

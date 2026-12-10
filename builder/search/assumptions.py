@@ -8736,6 +8736,8 @@ class Assumptions:
                 (metres, [models.Skill.of(s) for s in skills if s["disabled"]], build.trigger_rates))
             hand_mods, hand_notes = hand_mods + siphon_mods, hand_notes + siphon_notes
         build.objective.entry_scales = {k: v for n in mark_notes for k, v in (n.get("full_dps") or {}).items()}
+        # (SEARCH73: the calculated main skill's SkillDPS name, Objective.main_entry_scale reads its cut)
+        build.objective.main_entry = str(build.call("summary").get("mainSkill") or "") or None
         build.objective.involvement = self.involvement_weights(found)  # (SEARCH71: the named main's share, a floor)
         build.req_overrides = self.dex_req_overrides(texts)  # (SEARCH71; COV81: Jarngreipr's Dexterity, COVU3's reader)
         hand_notes = hand_notes + self.minion_counts(found, stats)  # (MECHB50: PoB scores one minion a skill)

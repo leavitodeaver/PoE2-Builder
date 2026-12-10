@@ -891,6 +891,27 @@ def alloy_scale(stats: dict) -> float:
     return number(value) if value is not None and number(value) > 0 else 1.0
 
 
+# (SEARCH73; SEARCHD14's Finding A, an OVERCOUNT in the ranking) The models that replace PoB's flat rate for a triggered
+# damage skill cut that skill's Full DPS entry (entry_scales: magma_spray's Magma Spray, side_trigger_cuts' Volcanic
+# Eruption / Steps and Combust, child_entry_cuts ...) and add their own DPS (added). Before, only the Full DPS branch read
+# the cuts (rescaled), so a main whose OWN entry is cut was ranked outside Full DPS (the probe stage, the main-DPS focus
+# rounds, the screens) at PoB's rate plus the model's added DPS: Magma Barrier 2,077 searched vs 0 in Full DPS, Ancestral
+# Cry 147 vs 0 (SEARCHD14's replays POE2T17186-17197). Now the main-skill branch scales the main's DPS by its own entry's
+# cut, as Full DPS does every entry of that name (entry_scales is per SkillDPS name, so the main's copy is cut alike
+# there). The main's entry name is the calculated main skill's (the bridge's summary mainSkill: the active effect's
+# granted effect, the name PoB's SkillDPS rows carry), set at each resolve (Assumptions) into main_entry.
+# POE2_SEARCH_MAIN_ENTRY_CUT ("0" = off, as before). The placed-skill / wall models cut a main by a DPS MORE instead
+# and set no entry scale for the main's name (checked: voltaic_wall, placed_skills, side_sparks, side_delayed_landing,
+# side_toxic_impacts, mark_model's Pounce slam (guarded "is not main"), Manifest Rune (needs an Attack main): each
+# sets entry_scales only for a group that isn't the main, by code read), so nothing is cut twice. A model that scales a
+# side copy whose name the main shares cuts the main too: the same as Full DPS (entry_scales is by name).
+MAIN_ENTRY_CUT_SWITCH = "POE2_SEARCH_MAIN_ENTRY_CUT"
+
+
+def main_entry_cut_on() -> bool:
+    return os.environ.get(MAIN_ENTRY_CUT_SWITCH, "1") != "0"
+
+
 class Objective:
     def __init__(self, ctx: Context, full: bool = False, multipliers: dict[str, float] | None = None,
                  goal: str | None = None) -> None:
@@ -905,6 +926,8 @@ class Objective:
         # Full DPS entries (SkillDPS, by name) counted x this, set at each resolve: Pounce's slam at its real use, its
         # carried wolves (models.mark_model, MECH36)
         self.entry_scales: dict[str, float] = {}
+        # (SEARCH73) the calculated main skill's SkillDPS name, set at each resolve: main_entry_scale reads its cut
+        self.main_entry: str | None = None
         # and pressed non-main skills at their real use, the main skill at the time they leave it (models.press_model,
         # set by Assumptions.rate_presses; MECH37)
         self.press_scales: dict[str, float] = {}
@@ -1011,7 +1034,7 @@ class Objective:
             if full > 0:
                 full = max(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), 0.0)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
-        main = main_dps(stats) * self.main_cull(stats)
+        main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale()
         # (TIME1) the player-time ledger's share for the main skill (models.MAIN_TIME: its time lines added, the pressed
         # side skills and the busy already in it), else the busy alone as before
         time = (self.press_scales or {}).get(MAIN_TIME)
@@ -1027,6 +1050,14 @@ class Objective:
         prefix = "Minion." if per_second(stats, "Minion.") > per_second(stats) else ""
         m = number(stats.get(prefix + "CullMultiplier"))
         return (1.0 + (m - 1.0) * max(scale, 0.0)) / m if m > 1.0 else 1.0
+
+    def main_entry_scale(self) -> float:
+        """(SEARCH73) The cut a model put on the main skill's own Full DPS entry (entry_scales[main_entry]), for the
+        main-skill score; 1.0 with none, no main_entry or the switch off."""
+        name = getattr(self, "main_entry", None)
+        if not name or not main_entry_cut_on():
+            return 1.0
+        return max(number((getattr(self, "entry_scales", None) or {}).get(name, 1.0)), 0.0)
 
     def whole(self) -> float:
         """The product of whole_scales (1.0 with none): the gains a model counts on all of the build's damage."""
@@ -1060,7 +1091,7 @@ class Objective:
             full = number(stats.get("FullDPS"))
             if full > 0:
                 return max(full + self.rescaled(stats), 0.0)
-        return main_dps(stats)
+        return main_dps(stats) * self.main_entry_scale()
 
     def clear(self, stats: dict) -> dict:
         """The clear-speed estimate and its parts (clear_estimate)."""
