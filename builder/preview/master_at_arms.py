@@ -209,7 +209,9 @@ def before_call(build: Any, method: str, kwargs: dict) -> dict:
 
     if method in ("newBuild", "loadXml"):
         build.virtual_ascendancy = None
+        build.class_ascendancy = None  # (R10 NEWD2: unknown until a setClass; new_nodes reads facts then)
     elif method == "setClass":
+        build.class_ascendancy = kwargs.get("ascendancy") or ""  # (R10 NEWD2: new_nodes_model's cheap check)
         if kwargs.get("className") == CLASS:
             build.virtual_ascendancy = kwargs.get("ascendancy") or ASCENDANCY
             if build.virtual_ascendancy == knight.ASCENDANCY:

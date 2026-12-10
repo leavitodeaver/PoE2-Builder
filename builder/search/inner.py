@@ -3526,7 +3526,7 @@ class Search:
 
         build = self.build
         spent = build.call("summary").get("ascendancyAllocated", ASCENDANCY_POINTS)
-        if spent >= ASCENDANCY_POINTS:
+        if spent >= self.tree.ascendancy_points():  # (R10 NEWD2: less the 1.0 virtual nodes held, new_nodes.py)
             return False
         before, snap = build.score, build.snapshot()
         self.step("ascendancy points", self.tree.ascendancy_round)

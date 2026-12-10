@@ -752,10 +752,21 @@ class Tree:
         from builder.preview import master_at_arms  # (R10 NEWD1: the 1.0 Master at Arms' choice points)
 
         changed = master_at_arms.choose(self) or changed
-        from builder.preview import knight  # (R10 NEWD2: the 1.0 Knight's nodes and choices)
+        from builder.preview import knight, new_nodes  # (R10 NEWD2: the 1.0 Knight; 1.0 nodes on PoB's ascendancies)
 
         changed = knight.choose(self) or changed
+        changed = new_nodes.choose(self) or changed
         return self.unravelling_choice() or changed
+
+    def ascendancy_points(self) -> int:
+        """(R10 NEWD2) The points PoB's ascendancy round may spend: ASCENDANCY_POINTS less the 1.0 virtual nodes the build
+        holds (builder/preview/new_nodes.py: nodes 1.0 adds to an ascendancy PoB 0.5 has, a point each)."""
+        from builder.preview import new_nodes
+
+        if not getattr(getattr(self, "build", None), "new_nodes", None):  # (a Tree with no build: all 8)
+            return ASCENDANCY_POINTS
+        ascendancy = self.build.call("facts", fields=[]).get("ascendClassName")
+        return ASCENDANCY_POINTS - new_nodes.points(self.build, ascendancy)
 
     def unravelling_choice(self) -> bool:
         """(R10 TREE1; 1.0.0 lines 787-790, UNDER / NEW) Under 1.0 The Unravelling is "a multi-choice Passive with 4
@@ -1066,10 +1077,11 @@ class Tree:
                     required: set[int], adjacency: dict[int, list[int]]) -> list[list[int]]:
         """Every maximal connected allocation within `core` that holds the required nodes, with
         each multiple-choice node's options expanded, in allocation order."""
-        subsets = [s for s in rooted_subsets(start, core, ASCENDANCY_POINTS) if required <= s]
+        points = self.ascendancy_points()  # (R10 NEWD2: fewer when the build holds 1.0 virtual nodes)
+        subsets = [s for s in rooted_subsets(start, core, points) if required <= s]
         # Points are free here, so only allocations that can't take another node are worth scoring
         maximal = [s for s in subsets
-                   if len(s) - 1 >= ASCENDANCY_POINTS or not any(n not in s for i in s for n in core[i])]
+                   if len(s) - 1 >= points or not any(n not in s for i in s for n in core[i])]
         allocations = []
         for subset in maximal or subsets:
             parents = [i for i in subset if options.get(i)]

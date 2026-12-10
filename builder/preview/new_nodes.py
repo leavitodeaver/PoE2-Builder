@@ -1,0 +1,271 @@
+"""The six 1.0 ascendancy nodes added to EXISTING ascendancies (R10 NEWD2; the manager, 9 Dec 23:49 job (2); RESEARCH103
+R103-4, research/ascendancies-1-0-official-r103.md: poe2db's datamined skill cards, MEDIUM; the node pages are 404, so
+the nodes' own text and places aren't known). 1.0.0 lines 747 (Blood Mage: Dominion of Blood), 754-756 (Infernalist:
+the Infernal Hound's Command, Loyal Pack, Vassal of K'Tash), 784-786 (Acolyte of Chayula: Order of the Keepers, Shared
+Teachings, Herald of the Dreamer). Every line "subject to change": RE-CHECK at the 11 Dec data.
+
+PoB 0.5 has these ascendancies but not these nodes, so a build takes one as a VIRTUAL node (build.new_nodes): it costs one
+ascendancy point (LOW: the node's place and any small before it are unknown), which the tree's ascendancy round then
+leaves free (Tree.ascendancy_points), and this module applies its effect. choose() (Tree.ascendancy_round) tries each
+node for a point of the PoB allocation (its cheapest leaf) and keeps it only when the build scores higher.
+
+Modelled (from the build's own sources, no flat rates):
+- The Infernal Hound's Command: Instability (1.0.0 line 754, also without Loyal Pack): "Command one of your Infernal Hounds
+  to charge at a target, leap at it and explode", 1632-2447 Fire (poe2db L20). Each hound explodes once a revival: the
+  non-Companion 7.5 s (1.0.0 line 589: "Non-Companion Minions will continue to revive after 7.5 seconds"; the hound is no
+  longer a Companion, line 754); 1 hound with Loyal Hellhound, 3 with Loyal Pack ("Summon 2 additional Infernal
+  Hounds"). A press takes COMMAND_CAST of the player's time (LOW); pressed only when an explosion beats what the main skill
+  deals in that time (the build plays to feed it, or doesn't press).
+- Dreamer's Path (Shared Teachings): 531-797 Chaos around you, 1 s cooldown, instant; it sacrifices the Keeper of the Flame
+  (Order of the Keepers), which revives on the Companion's 15 s timer (1.0.0 line 589; the card's "short delay", LOW):
+  one use a Keeper revival; none without the Keeper.
+GAPS (rows, 0, said): the explosions' minion / spell damage modifiers (base damage only: an UNDERCOUNT), the Keeper of
+the Flame's and the Demon Magus' own DPS (a second build of socketed skills), Flame Training, Dreamer's Wrath (MISSING on
+poe2db: Herald of Chayula's explosions need a Killing Blow, so 0 on a boss without it), Dominate (minions from slain adds
+for 15 s at 50% of monster damage, the curse's own effect unlisted).
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any, NamedTuple
+
+from builder.preview import ASTERISK
+
+
+class NewNode(NamedTuple):
+    name: str
+    skill: str  # the granted skill
+    requires: str | None  # a PoB node of the ascendancy that must be allocated (the notes' "requires"), or None
+    line: str  # 1.0.0 line
+
+
+NEW_NODES: dict[str, tuple[NewNode, ...]] = {
+    "Blood Mage": (NewNode("Dominion of Blood", "Dominate", None, "747"),),
+    "Infernalist": (NewNode("Loyal Pack", "Summon 2 additional Infernal Hounds", "Loyal Hellhound", "755"),
+                    NewNode("Vassal of K'Tash", "Summon Demon Magus", None, "756")),
+    "Acolyte of Chayula": (NewNode("Order of the Keepers", "Keeper of the Flame", None, "784"),
+                           NewNode("Shared Teachings", "Dreamer's Path", None, "785"),
+                           NewNode("Herald of the Dreamer", "Herald of Chayula", None, "786")),
+}
+CONFIDENCE = "MEDIUM (poe2db's datamined 1.0 skill cards, R103-4); the node's place and cost LOW (a point each)"
+
+HELLHOUND = "Loyal Hellhound"
+HOUND_EXPLOSION = (1632.0, 2447.0)  # (poe2db 1.0, 9 Dec 2026, provisional) Command: Instability, L20
+HOUND_REVIVE = 7.5  # 1.0.0 line 589: non-Companion minions revive after 7.5 s (the hound: line 754)
+COMMAND_CAST = 1.0  # (LOW: the hound Command's own use time isn't on its card; models.COMMAND_CAST, Packleader's 1.0 s)
+DREAMERS_PATH = (531.0, 797.0)  # (poe2db 1.0, 9 Dec 2026, provisional) L20
+DREAMERS_PATH_COOLDOWN = 1.0
+KEEPER_REVIVE = 15.0  # 1.0.0 line 589: a Companion revives after 15 s (the card: "after a short delay", LOW)
+
+
+def _rules_on() -> bool:
+    from builder import rules10
+
+    return rules10.on()
+
+
+def taken(build: Any, ascendancy: str | None) -> list[str]:
+    """The virtual nodes the build holds for `ascendancy` (none under the 0.5 rules or for another ascendancy)."""
+    if not _rules_on() or ascendancy not in NEW_NODES:
+        return []
+    names = {n.name for n in NEW_NODES[ascendancy]}
+    return [n for n in getattr(build, "new_nodes", None) or [] if n in names]
+
+
+def points(build: Any, ascendancy: str | None) -> int:
+    return len(taken(build, ascendancy))
+
+
+def _facts(build: Any) -> tuple[str | None, set[str]]:
+    facts = build.call("facts", fields=[])
+    return facts.get("ascendClassName"), {p.get("name") for p in facts.get("passives") or []}
+
+
+def _config(build: Any, key: str) -> float:
+    from builder.search import models
+
+    try:
+        return models.number(build.call("getConfig")["input"].get(key))
+    except Exception:
+        return 0.0
+
+
+def hound_presses(hounds: int, explosion: float, main_dps: float, cast: float = COMMAND_CAST,
+                  revive: float = HOUND_REVIVE) -> tuple[float, float]:
+    """(presses a second, the gain a press): each hound explodes once a revival (hounds / revive at most); pressed only
+    when its explosion (after resistance) beats the main skill's damage in the press's time."""
+    if hounds <= 0 or explosion <= 0 or revive <= 0:
+        return 0.0, 0.0
+    gain = explosion - max(0.0, main_dps) * cast
+    return (hounds / revive if gain > 0 else 0.0), gain
+
+
+def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
+    """(mods, notes, added DPS) of the build's 1.0 nodes on Infernalist / Acolyte of Chayula / Blood Mage."""
+    from builder.search import models
+
+    if main is None or not _rules_on():
+        return [], [], 0.0
+    known = getattr(build, "class_ascendancy", None)  # (set at setClass: skip the facts call for other ascendancies)
+    if known is not None and known not in NEW_NODES:
+        return [], [], 0.0
+    try:
+        ascendancy, held = _facts(build)
+    except Exception:
+        return [], [], 0.0
+    if ascendancy not in NEW_NODES:
+        return [], [], 0.0
+    have = set(taken(build, ascendancy))
+    mods: list[dict] = []
+    notes: list[dict] = []
+    added = 0.0
+    main_dps = models.number(stats.get("TotalDPS"))
+    if ascendancy == "Infernalist" and HELLHOUND in held:
+        hounds = 1 + (2 if "Loyal Pack" in have else 0)
+        resist = _config(build, "enemyFireResist")
+        boom = sum(HOUND_EXPLOSION) / 2 * (1 - resist / 100)
+        presses, gain = hound_presses(hounds, boom, main_dps)
+        dps = presses * boom
+        added += dps
+        if presses > 0:
+            mods.append({**models.raw_mod("DPS", "MORE", -100 * presses * COMMAND_CAST, main.name),
+                         models.PLAYER_TIME_KEY: "Command: Instability presses"})
+        notes.append({"label": f"Infernal Hound: Command: Instability{' (Loyal Pack: 3 hounds)' if hounds > 1 else ''}"
+                               f"{ASTERISK}",
+                      "value": f"{dps:,.0f} DPS", "confidence": "LOW",
+                      "basis": (f"{hounds} hound{'s' if hounds > 1 else ''}, each exploding once a revival "
+                                f"({HOUND_REVIVE:g} s, 1.0.0 line 589; revival-speed modifiers not read): "
+                                f"{hounds / HOUND_REVIVE:.2f} presses a second at most; each {sum(HOUND_EXPLOSION) / 2:,.0f} "
+                                f"Fire (1632-2447, poe2db L20, provisional) through the boss's {resist:g}% Fire "
+                                f"resistance = {boom:,.0f}, against {main.name}'s {main_dps:,.0f} DPS over a press "
+                                f"({COMMAND_CAST:g} s, LOW): {'pressed' if presses > 0 else 'not pressed (the main skill deals more in that time)'}"
+                                f" ({gain:+,.0f} a press). Not counted: the minion damage modifiers on the explosion (base "
+                                f"only, an UNDERCOUNT); the exploded hound's Ignite aura while it revives{ASTERISK}"),
+                      "play": (f"Command your Infernal Hounds to explode on the boss as each revives (about "
+                               f"{hounds / HOUND_REVIVE * 60:.0f} a minute){ASTERISK}" if presses > 0 else "")})
+    if "Shared Teachings" in have:
+        label = f"Shared Teachings: Dreamer's Path{ASTERISK}"
+        if "Order of the Keepers" in have:
+            resist = _config(build, "enemyChaosResist")
+            boom = sum(DREAMERS_PATH) / 2 * (1 - resist / 100)
+            rate = min(1 / DREAMERS_PATH_COOLDOWN, 1 / KEEPER_REVIVE)
+            added += rate * boom
+            notes.append({"label": label, "value": f"{rate * boom:,.0f} DPS", "confidence": "LOW",
+                          "basis": (f"one use a Keeper revival ({KEEPER_REVIVE:g} s, the Companion timer, 1.0.0 line "
+                                    f"589; 'after a short delay' on the card), {sum(DREAMERS_PATH) / 2:,.0f} Chaos "
+                                    f"(531-797, poe2db L20, provisional) through the boss's {resist:g}% Chaos "
+                                    f"resistance; instant. Not counted: spell damage modifiers (base only, an UNDERCOUNT), "
+                                    f"Flame Training (no numbers anywhere: a GAP){ASTERISK}"),
+                          "play": f"Use Dreamer's Path next to the boss each time your Keeper of the Flame is back{ASTERISK}"})
+        else:
+            notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
+                          "basis": f"it sacrifices your Keeper of the Flame (Order of the Keepers), not taken: 0{ASTERISK}"})
+    gaps = {
+        "Order of the Keepers": ("a Reviving Companion using socketed Quarterstaff skills (no Mana cost, 20% more Damage "
+                                 "per different socketed skill): its skills are a second build the search doesn't make"),
+        "Vassal of K'Tash": ("a Reviving Demon Magus casting socketed Spells (30% less cast speed, -30% to +48% final "
+                             "damage by level, +20% per linked active skill; 100 Spirit): its spells are a second build"),
+        "Herald of the Dreamer": ("Herald of Chayula: non-Herald Attack Hits inflict 10 Decay; Killing Blows explode for "
+                                  "13 Chaos per Decay (50% more from a Unique); a living boss only through Dreamer's Wrath, "
+                                  "whose numbers are MISSING (poe2db 404)"),
+        "Dominion of Blood": ("Dominate: slain monsters fight for you 15 s at 50% of monster damage (a lone boss: none; "
+                              "the boss's adds: their damage unpublished); the curse's own effect is unlisted"),
+    }
+    for name, what in gaps.items():
+        if name in have:
+            notes.append({"label": f"{name}{ASTERISK}", "value": 0, "confidence": "LOW",
+                          "basis": f"{what}: 0, a GAP (an UNDERCOUNT) until the 11 Dec data{ASTERISK}"})
+    free = [n for n in NEW_NODES[ascendancy] if n.name not in have and (not n.requires or n.requires in held)]
+    if free:
+        notes.append({"label": f"{ascendancy}'s new 1.0 nodes{ASTERISK}", "value": "not taken", "confidence": CONFIDENCE,
+                      "basis": (", ".join(f"{n.name} ({n.skill}; 1.0.0 line {n.line})" for n in free)
+                                + ": each tried for a point of the ascendancy (the search keeps it only when the build "
+                                  f"scores higher); RE-CHECK at the 11 Dec data{ASTERISK}")})
+    return mods, notes, added
+
+
+# The choice round (Tree.ascendancy_round) ------------------------------------------------------------------------
+
+def _leaves(tree: Any, start: int, adjacency: dict, current: list[int], keep: set[int]) -> list[int]:
+    """Allocated ascendancy nodes whose removal keeps the rest connected to the start (and not in `keep`)."""
+    out = []
+    have = set(current) | {start}
+    for node in current:
+        if node in keep:
+            continue
+        rest = have - {node}
+        seen, todo = {start}, [start]
+        while todo:
+            for j in adjacency.get(todo.pop(), []):
+                if j in rest and j not in seen:
+                    seen.add(j)
+                    todo.append(j)
+        if seen == rest:
+            out.append(node)
+    return out
+
+
+def choose(tree: Any) -> bool:
+    """Each virtual node of the build's ascendancy tried for real: taken with a free point, or for the PoB allocation's
+    cheapest leaf (node_deltas' what-if, never a required or prerequisite node); kept when the build scores higher (ties
+    keep the current state). A taken node is tried out the same way (its point back to PoB's round). Once per main skill
+    and PoB allocation. True when it changed."""
+    from builder.search.tree import ASCENDANCY_POINTS, EPSILON
+
+    if not _rules_on():
+        return False
+    build = tree.build
+    facts = build.call("facts", fields=[])
+    ascendancy = facts.get("ascendClassName")
+    if ascendancy not in NEW_NODES:
+        return False
+    start, adjacency = tree.ctx.ascendancy_graph(ascendancy)
+    if start is None:
+        return False
+    current = sorted(p["id"] for p in facts["passives"] if p["id"] in adjacency and p["id"] != start)
+    main = (build.call("summary") or {}).get("mainSkill")
+    key = (main, tuple(current), tuple(sorted(taken(build, ascendancy))))
+    if getattr(build, "new_nodes_chosen_for", None) == key:
+        return False
+    names = {tree.ctx.nodes[i].get("name"): i for i in current}
+    keep = {i for i in current if tree.ctx.nodes[i].get("name") in getattr(tree, "required_names", set())}
+    keep |= {names[n.requires] for n in NEW_NODES[ascendancy] if n.requires in names and n.name in taken(build, ascendancy)}
+
+    def rescore() -> float:
+        if tree.resolve is not None:
+            tree.resolve()
+        build.refresh()
+        return build.score
+
+    changed = False
+    for node in NEW_NODES[ascendancy]:
+        have = taken(build, ascendancy)
+        before, snap, old = build.score, build.snapshot(), deepcopy(getattr(build, "new_nodes", None) or [])
+        if node.name in have:
+            build.new_nodes = [n for n in old if n != node.name]
+            if tree.resolve is not None:
+                tree._ascendancy_round()  # (its point back to PoB's allocation)
+        else:
+            if node.requires and node.requires not in names:
+                continue
+            removed = None
+            if len(current) + len(have) >= ASCENDANCY_POINTS:
+                leaves = _leaves(tree, start, adjacency, current, keep | ({names[node.requires]} if node.requires else set()))
+                if not leaves:
+                    continue
+                deltas = list(build.node_deltas([{"add": [], "remove": [leaf]} for leaf in leaves]))
+                removed = max(zip((s for s, _ in deltas), leaves), key=lambda x: x[0])[1]
+                build.allocate(remove=[removed], add=[])
+            build.new_nodes = old + [node.name]
+        if rescore() > before + EPSILON:
+            changed = True
+            facts = build.call("facts", fields=[])
+            current = sorted(p["id"] for p in facts["passives"] if p["id"] in adjacency and p["id"] != start)
+            names = {tree.ctx.nodes[i].get("name"): i for i in current}
+        else:
+            build.new_nodes = old
+            build.restore(snap)
+            build.refresh()
+    build.new_nodes_chosen_for = (main, tuple(current), tuple(sorted(taken(build, ascendancy))))
+    return changed
