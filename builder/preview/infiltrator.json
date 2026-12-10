@@ -52,7 +52,7 @@
     "Scapegoat (Buff; Persistent, Trigger, Duration; level 18): cooldown 3.00 s; while active, being Hit Triggers the creation of a Shade near you; Shades have 1433 maximum Life"
    ],
    "dps": "Scapegoat's Shades (one each time the boss Hits you, at most one per 3 s) could repeat Ambushes",
-   "model": "infiltrator.scapegoat_shades: a Shade each landing boss Hit (the boss preset's cadence), at most every 3 s over the build's global Cooldown Recovery, added to stealth.ambush_model's Shade makers (Shades repeat a Melee Ambush at 50% less); its 20% damage share: defence; whether its Shades outlive their 6 s under the boss's Hits: UNVERIFIED (read as living it, LOW)",
+   "model": "infiltrator.scapegoat_shades: a Shade each landing boss Hit (the boss preset's cadence), at most every 3 s over the build's global Cooldown Recovery, added to stealth.ambush_model's Shade makers (Shades repeat a Melee Ambush at 50% less); its 20% damage share: defence, and it wears down EVERY Shade: each Shade's life from the boss preset's landing Hits (20% of the average landed Hit after mitigation against 1433 Life, at the preset's cadence; infiltrator.perfect_crime_soak + stealth.shades_at_ambush; AUDIT69 A67-65), rows 'Shades survive' / 'one Hit kills one'",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {

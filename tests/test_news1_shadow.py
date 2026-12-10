@@ -772,3 +772,44 @@ def test_scapegoats_shades_join_the_ambushs_repeaters(monkeypatch):
     more = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), stats)
     assert more[0][0]["scale"] > plain[0][0]["scale"] and "Scapegoat" in more[1][0]["basis"]
 
+
+
+def test_perfect_crime_shades_live_until_the_bosss_hits_wear_them_down(monkeypatch):
+    # (NEWS2, AUDIT69 A67-65) Perfect Crime: 20% of each landing boss Hit comes off the nearest Shade's 1433 Life, so a
+    # Shade's life comes from the boss preset's Hits, never a flat 6 s; every Shade, not only Scapegoat's
+    from types import SimpleNamespace
+
+    from builder.preview import duplicity, infiltrator, stealth
+
+    # no Hits: the 6 s life (with the Ambush's delay); huge Life: the same as shades_alive
+    assert stealth.shades_at_ambush(2, 0.5, 0, 0) == 3.0 == stealth.shades_at_ambush(2, 0.5, 1, 1000)
+    # a Shade made every 10 s, the Ambush 1 s later, a killing Hit every 3 s: it survives to the Ambush 2/3 of the time
+    assert stealth.shades_at_ambush(10, 1, 3, 1) == pytest.approx(2 / 3)
+    assert stealth.shades_at_ambush(10, 1, 3, 3) == 1.0  # (three Hits to kill: it lives past the Ambush)
+    assert stealth.shades_at_ambush(1, 0.5, 0.5, 1) == 0.0  # (a Hit always lands before the Ambush)
+    # the soak: 20% of the average landed Hit after mitigation against 1433 Life
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.5, 0.5, "every 2 s"))
+    stats = {"_boss": None, "PhysicalTakenHit": 10000.0}
+    monkeypatch.setattr("builder.search.boss_hits.type_taken", lambda read: 10000.0)
+    pc = _infiltrator_build(["Perfect Crime"], [], {})
+    kill, every, how = infiltrator.perfect_crime_soak(pc, stats)
+    assert (kill, every) == (1, 2.0) and "2,000 off" in how
+    monkeypatch.setattr("builder.search.boss_hits.type_taken", lambda read: 3000.0)
+    assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433)
+    assert infiltrator.perfect_crime_soak(_infiltrator_build([], [], {}), stats) is None
+    # in the Ambush: Bloodstalker's Shades under Perfect Crime's soak are fewer than the 6 s reading, rows both ways
+    gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
+    blood = [{"index": 1, "gems": [{"name": "Bloodstalker"}]}]
+    sp = {"Speed": 1.0}
+    build = _assassin_build(["First Blood"], blood, stats=sp, gems=gems)
+    plain = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), sp)
+    monkeypatch.setattr(infiltrator, "allocated", lambda b: frozenset({"Perfect Crime"}))
+    monkeypatch.setattr(infiltrator, "scapegoat_shades", lambda b, s: (0.0, ""))  # (Bloodstalker's Shades alone)
+    monkeypatch.setattr(infiltrator, "perfect_crime_soak", lambda b, s: (1, 0.5, "Perfect Crime: 1 Hit(s) kill one"))
+    worn = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), sp)
+    assert worn[0] == []  # (a killing Hit every 0.5 s: no Shade lives to the Ambush, no Darkness: 0)
+    monkeypatch.setattr(infiltrator, "perfect_crime_soak", lambda b, s: (1, 3.0, "Perfect Crime: 1 Hit(s) kill one"))
+    worn = stealth.ambush_model(build, SimpleNamespace(name="Test Strike"), sp)
+    basis = worn[1][0]["basis"]
+    assert 0 < worn[0][0]["scale"] < plain[0][0]["scale"]  # (2/3 of a Shade, against the 6 s reading's 1)
+    assert "Perfect Crime" in basis and "Shades survive their 6 s" in basis and "one Hit kills one" in basis

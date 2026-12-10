@@ -22,6 +22,7 @@ leaves them out); a choice node's option also by its granted skill or item in th
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -86,8 +87,8 @@ def heist_option(build: Any) -> str | None:
 def scapegoat_shades(build: Any, stats: dict) -> tuple[float, str]:
     """(Shades a second Perfect Crime's Scapegoat makes, how): one each landing boss Hit (duplicity.boss_hit_rate: the
     boss preset's cadence), at most every 3 s over the build's global Cooldown Recovery. A Persistent buff: always on
-    with the node (no press). Its Shades take 20% of your Hit damage: whether they outlive their 6 s is UNVERIFIED (1433
-    Life at level 18; read as living it, LOW)."""
+    with the node (no press). Its Shades (and every other Shade) take 20% of your Hit damage: their life from the boss
+    preset's Hits (perfect_crime_soak, AUDIT69 A67-65), read in stealth.ambush_model."""
     from builder.preview import duplicity
 
     if PERFECT_CRIME not in allocated(build):
@@ -101,6 +102,38 @@ def scapegoat_shades(build: Any, stats: dict) -> tuple[float, str]:
     rate = min(hits, recovery / SCAPEGOAT_COOLDOWN)
     return rate, (f"Scapegoat's Shades {rate:.3f}/s (each landing boss Hit, at most every "
                   f"{SCAPEGOAT_COOLDOWN / recovery:.2f} s: {how})")
+
+
+SHADE_LIFE = 1433.0  # (the Scapegoat card, level 18: "Shades have 1433 maximum Life"; Perfect Crime's line names no
+# other Shade Life, so every Shade is taken to have it: LOW; no Shade increased-Life line is read (none known))
+SHADE_SOAK = 0.20  # (Perfect Crime: "20% of Damage from Hits is taken from your nearest Shade's Life before you")
+
+
+def perfect_crime_soak(build: Any, stats: dict) -> tuple[int, float, str] | None:
+    """(NEWS2, AUDIT69 A67-65) With Perfect Crime, every Shade (Shroud's, Bloodstalker's, Into The Shadows', Scapegoat's)
+    takes 20% of each landing boss Hit: (landing Hits that kill one, seconds between landing Hits, how) from the boss
+    preset: its average landed Hit after your mitigation (boss_hits.type_taken: PoB's {Type}TakenHit weighted by the
+    preset's damage types; 'taken ... before you' read as after mitigation, as PoE's other 'taken from X before you'
+    lines: best judgment, RE-CHECK at 1.0) and its landing cadence (duplicity.boss_hit_rate). None without the node, or
+    with no landing Hit or hit size read (then the Shades are read as living their 6 s, said in the note)."""
+    from builder.preview import duplicity
+    from builder.search import boss_hits
+
+    if PERFECT_CRIME not in allocated(build):
+        return None
+    hits, _, how = duplicity.boss_hit_rate(stats)
+    try:
+        read = {**build.call("stats", fields=[f"{t}TakenHit" for t in boss_hits.TYPES]), **stats}
+    except Exception:  # (a stand-in build without the read)
+        read = dict(stats)
+    taken = boss_hits.type_taken(read)
+    if hits <= 0 or taken <= 0:
+        return None
+    soak = SHADE_SOAK * taken
+    kill = max(1, math.ceil(SHADE_LIFE / soak - 1e-9))
+    return kill, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({taken:,.0f} after your mitigation, the "
+                            f"preset's average) is {soak:,.0f} off the nearest Shade's {SHADE_LIFE:,.0f} Life: "
+                            f"{kill} Hit(s) kill one, a landing Hit every {1 / hits:.2f} s ({how})")
 
 
 def shade_limit_bonus(build: Any) -> int:

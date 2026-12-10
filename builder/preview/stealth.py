@@ -76,6 +76,40 @@ def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHAD
     return min(limit, 1 + math.floor(seconds / cycle - 1e-9))
 
 
+def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill: int,
+                     seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT, phases: int = 8,
+                     span: float = 120.0) -> float:
+    """(NEWS2, AUDIT69 A67-65) Shades alive at an Ambush, on average, when the boss's landing Hits kill them (Perfect
+    Crime: 20% of each Hit taken from the nearest Shade's Life): a Shade made every `cycle` s, the Ambush `delay` s after
+    it; a landing Hit every `hit_every` s (averaged over `phases` offsets) wears down the NEWEST Shade (taken as the
+    nearest: it was made beside you; LOW), which dies after `hits_to_kill` of them; each lives at most `seconds`, the
+    oldest dropped past the `limit`. Counted from the first Ambush after `seconds` (the steady state)."""
+    if cycle <= 0:
+        return 0.0
+    if hit_every <= 0 or hits_to_kill <= 0:
+        return float(min(limit, 1 + math.floor(max(0.0, seconds - delay) / cycle - 1e-9))) if delay < seconds else 0.0
+    counts: list[int] = []
+    for i in range(phases):
+        events = [(n * cycle, 1) for n in range(int(span / cycle) + 1)]  # (1: a Shade made)
+        events += [(n * cycle + delay, 2) for n in range(int(span / cycle) + 1)]  # (2: an Ambush)
+        hit = (i + 0.5) / phases * hit_every
+        while hit <= span + delay:
+            events.append((hit, 0))  # (0: a landing Hit; at a tie it lands first)
+            hit += hit_every
+        alive: list[list[float]] = []  # ([made at, Hits taken])
+        for t, kind in sorted(events):
+            alive = [s for s in alive if t - s[0] < seconds]
+            if kind == 0 and alive:
+                alive[-1][1] += 1
+                if alive[-1][1] >= hits_to_kill:
+                    alive.pop()
+            elif kind == 1:
+                alive = (alive + [[t, 0]])[-limit:]
+            elif kind == 2 and t >= seconds:
+                counts.append(len(alive))
+    return sum(counts) / len(counts) if counts else 0.0
+
+
 def ambush_more(ambush_rate: float, uses: float, darkness: float, shades: int,
                 knives: float = 1.0, consume: float = 1.0) -> tuple[float, float, float]:
     """(average more damage over all the main skill's uses, an Ambush's multiplier, the share of uses that Ambush).
@@ -207,6 +241,20 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     goat, goat_how = scapegoat_shades(build, read)
     makers = used + entered + goat  # (Shroud, Bloodstalker, Into The Shadows and Scapegoat each leave a Shade)
     shades = shades_alive(1 / makers + 1 / speed, limit=limit) if makers > 0 and melee else 0
+    # (NEWS2, AUDIT69 A67-65) Perfect Crime: every Shade takes 20% of each landing boss Hit, so its life comes from the
+    # boss preset's Hits, not a flat 6 s; rows: the Shades surviving their 6 s, one Hit killing one
+    from builder.preview.infiltrator import PERFECT_CRIME, allocated, perfect_crime_soak
+
+    survive, one_hit, soak_how = shades, shades, ""
+    if shades and PERFECT_CRIME in allocated(build):
+        soak = perfect_crime_soak(build, read)
+        if soak is None:
+            soak_how = ("Perfect Crime's 20% of each Hit wears the Shades down, but no landing boss Hit or hit size is "
+                        "read: read as living their 6 s (LOW)")
+        else:
+            kill, every, soak_how = soak
+            shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit)
+            one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit)
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
@@ -223,6 +271,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     lived = shades_alive(cycle, limit=limit) if melee and baited > 0 else shades
     living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume)
     without_grim, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, conceal + gain * cycle), shades, ratio)
+    survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume)
+    one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume)
     if more <= 0:
         return [], [{"label": LABEL, "value": 0, "confidence": "LOW",
                      "basis": f"{sources}: an Ambush every {cycle:.2f} s, but no Darkness (no Conceal, no Engulf, no "
@@ -234,8 +284,9 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f"; Dark Fortune +{fortune:.1f} a cycle (3 a second)" if fortune > 0 else "")
              + (f"; Grim Bargain +{grim_gain:.1f} a cycle from {crits:.2f} crits a second of {name}, each Darkness "
                 f"counted as {consume:.1f}" if grim else "")
-             + f"; at most {DARKNESS_MAX}), {shades} Shade(s) repeating it at 50% less"
+             + f"; at most {DARKNESS_MAX}), {shades:.3g} Shade(s) repeating it at 50% less"
              + (f" ({goat_how})" if goat > 0 else "")
+             + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
                 if knife and ratio != 1.0 else "")
              + f", x{each:.2f} in all. Shades are taken to be in range (LOW: no range is published)"
@@ -244,6 +295,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f", without Engulf's Darkness {bare:+.1%}" if gain > 0 else "")
              + (f", without Grim Bargain {without_grim:+.1%}" if grim else "")
              + (f", Duplicity's Shades living their 6 s too ({lived}) {living:+.1%}" if lived != shades else "")
+             + (f", Shades survive their 6 s ({survive}) {survived:+.1%}, one Hit kills one ({one_hit:.3g}) "
+                f"{one_hit_more:+.1%}" if soak_how else "")
              + f". Other Darkness sources aren't counted (an UNDERCOUNT){ASTERISK}")
     plays = []
     if used > 0:
