@@ -2326,8 +2326,8 @@ def shattering_roar(skills: list[Skill], main: Skill | None, stats: dict, texts:
 # with a note. Counted: the minions' 3% increased Skill Speed a stack (PoB's "Minions have N% increased Skill Speed",
 # scaled by the effect lines). Not counted (labelled): the Command Skills' own 10% Skill Speed / minion damage (the
 # Commands are scored apart, an undercount), the movement lines (no damage), presses lost while every minion of a kind
-# is fallen, and the Commands of djinns (MECH-A's), Mirror Breaker, Mad Flight and Death From Above, whose minions this
-# table doesn't map (an undercount), and Sandblast / Ruzhan's Brand (no cooldown: their rate is the presses, not modelled).
+# is fallen, and the Commands of djinns (MECH-A's), Mirror Breaker and Mad Flight, whose minions this table doesn't map
+# (an undercount; Death From Above mapped since MECHBB6), and Sandblast / Ruzhan's Brand (no cooldown: their rate is the presses, not modelled).
 # (MECHD28; RESEARCH102 R102-8, MEDIUM, an UNDERCOUNT before: one use a cooldown per Command) A press goes to ONE ready
 # minion of the kind (KeywordPopups Command: "will cause one of your Minions to carry out the Command"), each minion has
 # its own cooldown (every cooldown modifier reads "Minions have ... for Command Skills"; 0.2.0 "Revivable Minions now
@@ -2351,11 +2351,24 @@ COMMANDS = {  # minion skill (a substring of its name): [(Command, cooldown s, c
     # (MECHB110, coverage template skill_is_command) the Mist Raven's Command Mirror Breaker: MistRavenCommandDiveBomb
     # cooldown 12 s (MIRROR_BREAKER_COOLDOWN, GrantedEffectsPerLevel 21453), the player's Command cast 1 s
     # (CommandMistRavenPlayer CastTime 1000, 26650308). Not mapped (a GAP, labelled in puppet_master_model's note): the
-    # djinns' Commands (MECH-A's), Mad Flight, Death From Above, Packleader, Corpse Beetle, Unload Ammo and a Companion's
+    # djinns' Commands (MECH-A's), Mad Flight, Packleader, Corpse Beetle, Unload Ammo and a Companion's
     # Command: the player's Command skills (skill_is_command on 25 stat sets, checked: every 26650308 GrantedEffectStatSets
     # row) carry no cooldown of their own (GrantedEffectsPerLevel Cooldown 0); theirs sit on each minion's own skill.
     "Mist Raven": [("Mirror Breaker", 12.0, 1.0)],
+    # (MECHBB6; POBA2B rank 584, pobaudit/POBA1_by_POBA2_results.tsv; the manager 10 Dec 02:05) Supporting Fire's
+    # artillery (Tactician's Unleash Hell! grants the gem SupportingFire, whose GemEffect holds SupportingFirePlayer and
+    # CommandDeathFromAbovePlayer): the minions "lie in wait for your Command"; their DeathFromAboveDaemonMinion is
+    # is_commandable_skill with a 10 s cooldown (GrantedEffectsPerLevel 10000), the player's Command a 0.7 s cast
+    # (CastTime 700) costing Mana (8 at level 1, 83 at 20), no cooldown of its own (checked 26650308). PoB has no entry
+    # for the Command and fires the volleys on its own (COMMAND_FULL_CHARGE below).
+    "Supporting Fire": [("Death From Above", 10.0, 0.7)],
 }
+# (MECHBB6, rank 584) Commands PoB fires on its own with no Command skill (Supporting Fire's Death From Above): EVERY
+# press is the player's time PoB never charged (not only the extra presses of several minions, command_press_time's GAP
+# for the others, whose one-a-cooldown presses stay uncharged as before), so command_press_time charges all of them and
+# the button cap counts them (build.item_presses "Command: Supporting Fire", with or without a Command-use reader). Not
+# charged (named): the Command's Mana (83 a press at level 20), an UNDERCOUNT of the cost.
+COMMAND_FULL_CHARGE = frozenset({"Supporting Fire"})
 # 1.0 (R10 MECHBB1; 1.0.0 lines 984 / 985 / 986, UNDERCOUNTS before): Skeletal Brute's Command: Shattering Roar "Cooldown
 # is now 3 seconds (previously 8 seconds)"; Skeletal Frost Mage's "Cooldown on Command: Ice Armour is now 6 seconds
 # (previously 12 seconds), and Ice Armour Duration is now 4 seconds (previously 6 seconds)"; Skeletal Snipers' "Cooldown on
@@ -2398,7 +2411,7 @@ def sniper_cooldown_scale() -> float:
 
 PLAYER_COMMAND_CAST = {  # (MECHD28, R102-8) the player's Command use time, s (GrantedEffects Command*Player CastTime)
     "Skeletal Reaver": 1.0, "Skeletal Sniper": 1.25, "Skeletal Storm Mage": 2.0, "Skeletal Arsonist": 0.6,
-    "Skeletal Frost Mage": 1.25, SKELETAL_BRUTE: 1.0, "Mist Raven": 1.0,
+    "Skeletal Frost Mage": 1.25, SKELETAL_BRUTE: 1.0, "Mist Raven": 1.0, "Supporting Fire": 0.7,
     # (MECHD32, AUDIT66 A66-106, an UNDERCOUNT of the presses' fit: without it the Wolf's row was charged the 4 s howl,
     # the minion's own CastTime) the player's Command: CommandPackleaderPlayer CastTime 1000 (COMMAND_CAST)
     "Azmerian Wolf": 1.0,
@@ -2514,7 +2527,7 @@ def command_readable(skills: list[Skill], main: Skill | None, general: bool, sta
     Mages with fallen Skeletons (Death Storm); never the djinns' (djinn_commands_model presses them)."""
     plain = [replace(s, summon={k: v for k, v in s.summon.items() if k != "pressRate"}) if s.summon else s for s in skills]
     kinds = {m for m in COMMANDS if any(m in s.name for s in skills if s.summon and number(s.summon.get("limit")))}
-    alone = {SKELETAL_BRUTE, "Skeletal Reaver"}
+    alone = {SKELETAL_BRUTE, "Skeletal Reaver", *COMMAND_FULL_CHARGE}
     if not general and any(s.name == STORM_MAGE for s in plain) and death_storm(plain, main, stats or {})[0] > 0:
         alone.add("Skeletal Storm Mage")
     djinns = globals().get("DJINN_OWN_COMMANDS", {})
@@ -2541,6 +2554,11 @@ def command_press_time(skills: list[Skill], main: Skill | None, general: bool, p
         key = f"Command: {minion}"
         if key not in pressed:
             presses[key] = (used, f"Press {name} {how}")
+        if minion in COMMAND_FULL_CHARGE:  # (MECHBB6, rank 584: every press, PoB charging none)
+            share += used * cast
+            parts.append(f"{name} {used:.3g} presses a second x your {cast:g} s Command (every press: PoB fires it "
+                         "with no Command, POBA2B rank 584)")
+            continue
         if COMMAND_SELF_CHARGED.get(minion) in pressed:
             continue
         paid = used - one if minion in own else used
@@ -2784,7 +2802,7 @@ def puppet_master_model(skills: list[Skill], texts: list[str],
     if uses <= 0:
         return [], [{"label": label, "value": 0, "confidence": "MEDIUM",
                      "basis": f"{chance:g}% Surpassing Chance a Command, but no minion here has a Command this model "
-                              "maps (djinns, Mad Flight (its Hits: mad_flight_model), Death From Above, Packleader, Corpse Beetle, a Companion's Command aren't mapped: "
+                              "maps (djinns, Mad Flight (its Hits: mad_flight_model), Packleader, Corpse Beetle, a Companion's Command aren't mapped: "
                               "a GAP): 0, not a flat guess"}]
     most = PUPPET_STACKS + _summed(PUPPET_MAX, texts)
     duration = PUPPET_SECONDS * max(0.0, 1 + _summed(PUPPET_DURATION, texts, True) / 100)

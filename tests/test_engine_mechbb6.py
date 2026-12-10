@@ -79,3 +79,12 @@ def test_a_bonestorm_main_reads_its_spikes_a_release(engine):
     spikes = [n for n in search.assumptions.active if "spikes a channel" in str(n.get("label"))]
     if spikes:  # (the full channel: its spikes x the spike + explosion pair, or the spikes alone when they fly on)
         assert search.build.main_hits_per_use in (pytest.approx(40.0), pytest.approx(20.0))
+
+
+def test_supporting_fire_command_presses_are_counted(engine):
+    search = _settled(engine, "Supporting Fire")
+    presses = getattr(search.build, models.ITEM_PRESSES, None) or {}
+    notes = [n for n in search.assumptions.active if "Command" in str(n.get("label"))]
+    print("PROBE supporting fire", presses.get("Command: Supporting Fire"),
+          [(n.get("label"), n.get("value"), str(n.get("basis"))[:200]) for n in notes])
+    assert presses.get("Command: Supporting Fire") and presses["Command: Supporting Fire"][0] > 0

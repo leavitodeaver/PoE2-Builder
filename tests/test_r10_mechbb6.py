@@ -337,3 +337,18 @@ def test_corpsewade_decompose_explosion_has_no_base_crit():
     assert mods == [{**models.raw_mod("CritChanceBase", "OVERRIDE", 0, "Decompose"), "group": 3}]
     assert "0%" in notes[0]["label"]
     assert models.corpsewade_crit(groups[1:]) == ([], [])
+
+
+# --- POBA2B rank 584: Supporting Fire's Command: Death From Above ---
+
+def test_death_from_above_presses_are_all_charged_and_counted():
+    squad = models.Skill("Supporting Fire", group=3, summon={"limit": 1, "persistent": True})
+    main = models.Skill("Lightning Arrow", group=1)
+    mods, notes, presses = models.command_press_time([squad, main], main, general=False)
+    assert presses["Command: Supporting Fire"][0] == pytest.approx(1 / 10)  # (one minion, its 10 s cooldown)
+    # every press's 0.7 s cast charged, not only the extra presses: 0.07 of the player's time
+    assert len(mods) == 1 and mods[0][models.PLAYER_TIME_KEY]
+    assert mods[0]["value"] == pytest.approx(-100 * 0.07, abs=1e-3)
+    assert "rank 584" in notes[0]["basis"]
+    # a Command-use reader counts it (command_uses: COMMANDS' rows)
+    assert models.command_uses([squad])[0] == pytest.approx(1 / 10)
