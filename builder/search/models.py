@@ -3207,6 +3207,7 @@ MIRAGE_COOLDOWN = 10.0
 MIRAGE_BASE_MS = {"Mirage Archer": 5000.0, "Mirage Deadeye": 4000.0}
 MIRAGE_MS_PER_LEVEL = 50.0
 MIRAGE_MS_PER_QUALITY = 50.0
+MIRAGE_IN_GROUP = os.environ.get("POE2_MIRAGE_IN_GROUP", "1") != "0"  # (GLANCE1: each Mirage's share line on its own group)
 
 
 def mirage_duration(meta: str, level: int, quality: int) -> float:
@@ -3245,7 +3246,12 @@ def mirage_model(skills: list[Skill], main: Skill | None, gems: dict[str, tuple[
             basis = (f"one Mirage every {period:g} s ({how}; game files: 10 s cooldown), lasting {duration:.2f} s at gem "
                      f"level {level}, quality {quality} (duration modifiers not counted); PoB counts {attack.name} as used "
                      "all the time")
-        mods.append(line("1% more Damage", 100 * (up - 1), skill=attack.name))
+        cut = line("1% more Damage", 100 * (up - 1), skill=attack.name)
+        # (GLANCE1, TIME9 Finding 1, probe POE2T12004: A63-18's 7504012345 socketed Glacial Lance in its main group 3
+        # AND in both Mirage groups; PoB tags this line by skill NAME, so the main took Mirage Deadeye's x0.5 and Mirage
+        # Archer's x0 too (H 0, the time ledger paid it 0, Sundering took 100% of the fight). Pinned to the Mirage's own
+        # socket group (in_group's MECHB62 note). POE2_MIRAGE_IN_GROUP=0: as before.)
+        mods.append({**cut, "group": source.group} if MIRAGE_IN_GROUP and source.group is not None else cut)
         if up > 0:
             groups.add(source.group)
         notes.append({"label": f"{meta}: share of time a Mirage uses {attack.name}", "value": round(up, 2),
