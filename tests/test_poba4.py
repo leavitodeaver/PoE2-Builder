@@ -106,3 +106,25 @@ def test_every_killed_recently_wording_at_the_builds_kills():
     taunting = recovery.kill_kinds(["Taunts enemies on Hit", texts[1]], False, lambda: 0.0)
     assert taunting["Taunted"][0] == 1.0 and taunting["Cursed"][0] == 0.0
     assert recovery.kill_kinds([texts[1]], False, lambda: 0.0)["Taunted"][0] == 0.0  # (the line itself isn't a source)
+
+
+# (3) wired: conditions.CONDITIONS' boxes, the pools' refill and the Mana flask's Low Mana drink agree
+def test_low_boxes_wired_and_the_flask_agrees():
+    from builder.search import conditions, flasks
+
+    assert {c.var: c.value_fn for c in conditions.CONDITIONS if c.var in ("conditionLowLife", "conditionLowMana")} == {
+        "conditionLowLife": poba4.low_life_condition, "conditionLowMana": poba4.low_mana_condition}
+    raw = "Rarity: Magic\nUltimate Mana Flask of the Wise\n76% more Recovery if used while on Low Mana\n"
+    waits = flasks.Charges(mana_cost=30.0, mana_regen=20.0)  # spends more than it regenerates: falls to Low Mana
+    never = flasks.Charges(mana_cost=10.0, mana_regen=20.0)  # never gets there
+    assert flasks.low_mana_more(raw, "Mana", waits) == pytest.approx(1.76)
+    assert flasks.low_mana_more(raw, "Mana", never) == 1.0
+    assert poba4.mana_falls_low(30.0, 20.0) and not poba4.mana_falls_low(10.0, 20.0)
+    # the same build's Low Mana: held at the bottom on regeneration alone; the round's pools (flask recovery added)
+    # lift the refill over the spend, so only each cast's dip is on Low Mana
+    stats = {"Mana": 1000, "ManaUnreserved": 1000, "ManaCost": 700, "Speed": 0.5, "ManaPerSecondCost": 30.0,
+             "ManaRegenRecovery": 20.0}
+    assert poba4.pool_low_share(stats, "Mana", 0.35)[0] == 1.0
+    pools = {**stats, flasks.RECOVERY_FIELDS["Mana"]: 480.0}
+    share, how = poba4.pool_low_share({**stats, poba4.POOLS_KEY: pools}, "Mana", 0.35)
+    assert share == pytest.approx(0.5 * 50 / 500, abs=1e-3) and "500.0" in how

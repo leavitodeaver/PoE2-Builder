@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from builder import wording10
 from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
+from builder.search import poba4  # (POBA4: the player's Low Life / Low Mana, conditionLowLife / conditionLowMana)
 from builder.search import bank, boss_hits, bosses, fight_ramp, models
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes; no builder.search import at its top: no cycle)
 from builder.search.context import gem_of
@@ -14901,6 +14902,11 @@ CONDITIONS: list[Condition] = [
     Condition("conditionFullEnergyShield", "On Full Energy Shield", value_fn=lambda lines, stats: full_es_uptime(lines, stats),
               fields=()),
     Condition("conditionFullLife", "On Full Life", value_fn=lambda lines, stats: full_life_uptime(lines, stats), fields=()),
+    # (POBA4, the manager's 10 Dec 00:00 order 3: PoB sets Condition:LowLife / LowMana only from these boxes, ConfigOptions
+    # 139, and nothing of ours set them, so every "while on Low Life / Low Mana" line of yours counted 0 and every "while
+    # not on Low Mana" line all fight; now the share of the fight there from the build: poba4's note)
+    Condition("conditionLowLife", "On Low Life (POBA4)", value_fn=poba4.low_life_condition, fields=()),
+    Condition("conditionLowMana", "On Low Mana (POBA4)", value_fn=poba4.low_mana_condition, fields=()),
     Condition("buffUnholyMight", "Unholy Might (Kurgal's Leash)", value_fn=lambda lines, stats: unholy_might_uptime(lines, stats),
               fields=()),
     Condition("minionbuffUnholyMight", "Minions' Unholy Might (Kurgal's Leash)",
@@ -17552,6 +17558,15 @@ class Conditions:
                 int(getattr(getattr(self.build, "ctx", None), "level", 0) or 0)))  # (MECHC97: R94, the character's level)
         return got
 
+    def _low_pools(self) -> dict:
+        """(POBA4) PoB's pool fields poba4 reads (LOW_FIELDS, objective.RECOVERY_INPUTS) with the search's added recovery
+        (Build.added_stats: the flask recovery flasks.py works out, recoup ...), as _full_life reads them."""
+        from builder.search import objective
+
+        added = getattr(self.build, "added_stats", None)
+        return {**self.build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | set(poba4.LOW_FIELDS))),
+                **(added() if callable(added) else {})}
+
     def _leeching(self, texts: list[str], gems: set[str]) -> dict[str, tuple[float, str]]:
         """(MECHC31) leeching_shares on PoB's recovery outputs, its Leech rates and the search's added recovery stats."""
         from builder.search import objective
@@ -17887,6 +17902,8 @@ class Conditions:
             stats["_full_life"] = self._full_life()
         if any(LEECHING_LINE.search(t) for t in texts):  # (MECHC31, R26-40 (c): Leech only while its pool is below full)
             stats["_leeching"] = self._leeching(texts, set(gem_types))
+        if any(poba4.LOW_LIFE_USE.search(t) or poba4.LOW_MANA_USE.search(t) for t in texts):  # (POBA4: the pools' read)
+            stats[poba4.POOLS_KEY] = self._low_pools()
         if (any(FULL_ES_LINE.search(t) or CURRENT_ES_LINE.search(t) for t in texts)  # (MECHC33: current ES lines)
                 or any(m in gem_types for m in MYSTICISM)):  # (MECHC27, MC-5)
             stats["_full_es"] = self._full_life(es=True, texts=texts,

@@ -1679,7 +1679,7 @@ def full_pool_cap(info: dict, gain: Charges, pool: str | None, raw: str = "") ->
     total = info.get("lifeTotal" if pool == "Life" else "manaTotal") or 0
     length = duration(info, gain)
     inc = gain.life_recovery_inc if pool == "Life" else gain.mana_recovery_inc
-    less = (1 - min(gain.life_flask_less, 100) / 100) if pool == "Life" else low_mana_more(raw, pool)  # (MECHC34, K5-3)
+    less = (1 - min(gain.life_flask_less, 100) / 100) if pool == "Life" else low_mana_more(raw, pool, gain)  # (MECHC34, K5-3)
     rate = total * (1 + inc / 100) * less / length if length > 0 else 0.0
     hits = gain.taken_hit * gain.boss_hits
     if pool == "Life":
@@ -1812,15 +1812,23 @@ def uses_per_second(info: dict, gain: Charges, raw: str, pool: str | None) -> tu
 # parsed line: Item.lua 2785 / 2839) and manaTotal lacks it. A build carrying it drinks the Mana flask at Low Mana (35%
 # of maximum or less, KeywordPopups LowMana) on purpose (CLAUDE.md's play-strategy rule): its uses are already capped
 # at its charges and the dips below full (uses_per_second), and waiting for Low Mana costs no use when the build spends
-# Mana faster than it regenerates (MEDIUM; a build whose Mana never falls that low gets no benefit and needs none). Not
-# read: the build's own "while on Low Mana" lines switching on while it waits (not counted either way).
+# Mana faster than it regenerates (MEDIUM; a build whose Mana never falls that low gets no benefit and needs none: POBA4,
+# low_mana_more then gives 1, by poba4.mana_falls_low, the reading conditionLowMana uses). The build's own "while on Low
+# Mana" lines while it waits: conditionLowMana's share (poba4, with this flask's recovery in the refill).
 LOW_MANA_MORE = re.compile(r"^(\d+(?:\.\d+)?)% more Recovery if used while on Low Mana$", re.I | re.M)
 
 
-def low_mana_more(raw: str, pool: str | None) -> float:
-    """The Mana flask's recovery multiplier from its "more Recovery if used while on Low Mana" line (1 without one)."""
+def low_mana_more(raw: str, pool: str | None, gain: "Charges | None" = None) -> float:
+    """The Mana flask's recovery multiplier from its "more Recovery if used while on Low Mana" line (1 without one).
+    (POBA4) With `gain`: only when the build's Mana falls to Low Mana while it waits (poba4.mana_falls_low: it spends at
+    least what it regenerates), the reading conditionLowMana uses; a build whose Mana never gets there drinks without it."""
     if pool != "Mana" or not raw:
         return 1.0
+    if gain is not None:
+        from builder.search import poba4
+
+        if not poba4.mana_falls_low(gain.mana_cost, gain.mana_regen):
+            return 1.0
     return 1.0 + sum(float(m.group(1)) for m in LOW_MANA_MORE.finditer(raw)) / 100
 
 
@@ -1854,7 +1862,7 @@ def recovery_per_second(info: dict, gain: Charges, pool: str, raw: str = "", own
     total = info.get("lifeTotal" if pool == "Life" else "manaTotal") or 0
     used = charges_per_use(info, gain)
     inc = gain.life_recovery_inc if pool == "Life" else gain.mana_recovery_inc
-    less = (1 - min(gain.life_flask_less, 100) / 100) if pool == "Life" else low_mana_more(raw, pool)  # (MECHC34, K5-3)
+    less = (1 - min(gain.life_flask_less, 100) / 100) if pool == "Life" else low_mana_more(raw, pool, gain)  # (MECHC34, K5-3)
     if (info.get("constant") or reverie_constant(info, gain, pool)) and total > 0:
         # theory: its effect is its recovery, applied without a use, so the whole amount over every duration, end to end
         length = info.get("duration") or 0
@@ -1906,7 +1914,7 @@ def use_amount(info: dict, gain: Charges, pool: str, raw: str = "") -> float:
     "less" lines, as recovery_per_second's (MECHC37: Glowswarm's Guard, "N% of Flask's recovery amount")."""
     total = info.get("lifeTotal" if pool == "Life" else "manaTotal") or 0
     inc = gain.life_recovery_inc if pool == "Life" else gain.mana_recovery_inc
-    less = (1 - min(gain.life_flask_less, 100) / 100) if pool == "Life" else low_mana_more(raw, pool)
+    less = (1 - min(gain.life_flask_less, 100) / 100) if pool == "Life" else low_mana_more(raw, pool, gain)
     return max(total * (1 + inc / 100) * less, 0.0)
 
 

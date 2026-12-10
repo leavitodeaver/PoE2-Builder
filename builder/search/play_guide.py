@@ -459,7 +459,7 @@ def kept_flask_rows(search: Any, headline: float) -> list[dict]:
         if not SWITCH_ON <= up < FULL_UPTIME:
             continue
         parts = []
-        if (more := flasks.low_mana_more(option.raw, pool)) > 1:  # (MECHC34, K5-3)
+        if (more := flasks.low_mana_more(option.raw, pool, gain)) > 1:  # (MECHC34, K5-3; POBA4: only where Mana gets there)
             parts.append(f"drink it only at Low Mana (35% of maximum or less): x{more:g} recovery a use, counted; "
                          "without waiting for Low Mana: x1")
         targets = [(pool, f"{pool}RegenRecovery", flasks.recovery_per_second(info, gain, pool, option.raw, own=True))]

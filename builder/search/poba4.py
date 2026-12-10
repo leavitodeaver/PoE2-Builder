@@ -30,10 +30,12 @@ The share of the fight on Low Life / Low Mana, from the build (CLAUDE.md: no fla
   wanted). "...while affected by Vulnerability": not read (0, labelled).
 The largest share of the sources found is the state's share (they are all ways of being there; overlapping, MEDIUM).
 
-FOR MECH-A (conditions.py CONDITIONS, owned there): two entries,
-    Condition("conditionLowLife", "On Low Life (POBA4)", value_fn=poba4.low_life_condition, fields=poba4.LOW_FIELDS),
-    Condition("conditionLowMana", "On Low Mana (POBA4)", value_fn=poba4.low_mana_condition, fields=poba4.LOW_FIELDS),
-each returns the Condition box form: (0.0, how) off, (True, how) all fight, (True, how, share) part of it.
+Wired (the manager's 10 Dec 00:00 order 3; grant in scratch/manager/r10/shared_functions.tsv): conditions.CONDITIONS'
+conditionLowLife / conditionLowMana entries call low_life_condition / low_mana_condition, which return the Condition box
+form: (0.0, how) off, (True, how) all fight, (True, how, share) part of it (Search.weigh_uptimes weighs a part-time box).
+Conditions.evidence reads the pools into stats[POOLS_KEY] when a line of yours names Low Life / Low Mana. The Mana flask's
+"N% more Recovery if used while on Low Mana" (flasks.low_mana_more) counts only when mana_falls_low says the build gets
+there, the same reading.
 """
 
 from __future__ import annotations
@@ -44,6 +46,11 @@ LOW_SHARE = 0.35  # KeywordPopups LowLife / LowMana (26650308)
 MIN_SHARE = 0.01  # below this the box stays off (the conditions module's own floor is MIN_UPTIME; this module is pure)
 LOW_FIELDS = ("Life", "LifeUnreserved", "LifeCost", "LifePerSecondCost", "LifeRegenRecovery",
               "Mana", "ManaUnreserved", "ManaCost", "ManaPerSecondCost", "ManaRegenRecovery", "Speed")
+# (the manager's 10 Dec 00:00 order 3, wired) Conditions.evidence puts the round's read of the pools here: LOW_FIELDS and
+# objective.RECOVERY_INPUTS from PoB with the search's added recovery (Build.added_stats: the Mana / Life flask recovery
+# flasks.py works out, recoup ...), so the refill is recovery.refill_rate's (regeneration, leech, on-hit, flasks, recoup),
+# the same refill conditions.leeching_shares reads. Without it (the pure tests): regeneration only.
+POOLS_KEY = "_low_pools"
 
 # A line of yours that pays (or costs) on your own Low Life / Low Mana; the enemy's ("against enemies on Low Life",
 # "Enemies in your Presence count as being on Low Life") are not.
@@ -71,7 +78,9 @@ def _threshold(lines: list[str], pattern: re.Pattern) -> float:
 
 def pool_low_share(stats: dict, pool: str, at: float) -> tuple[float, str]:
     """(share of the fight `pool` ("Life" / "Mana") is at or below `at` x its maximum, how): reserved, or spent."""
-    top, unreserved = _num(stats.get(pool)), stats.get(f"{pool}Unreserved")
+    pools = stats.get(POOLS_KEY) or None
+    read = {**stats, **pools} if pools else stats
+    top, unreserved = _num(read.get(pool)), read.get(f"{pool}Unreserved")
     if top <= 0:
         return 0.0, f"no {pool} pool"
     free = _num(unreserved) if unreserved is not None else top
@@ -79,18 +88,31 @@ def pool_low_share(stats: dict, pool: str, at: float) -> tuple[float, str]:
     if free <= line:
         return 1.0, (f"unreserved {pool} {free:,.0f} is at or below {at:.0%} of {top:,.0f}: there all fight "
                      f"(reservation)")
-    cost, speed = _num(stats.get(f"{pool}Cost")), _num(stats.get("Speed"))
-    spend = _num(stats.get(f"{pool}PerSecondCost")) or cost * speed
-    regen = _num(stats.get(f"{pool}RegenRecovery"))
+    cost, speed = _num(read.get(f"{pool}Cost")), _num(read.get("Speed"))
+    spend = _num(read.get(f"{pool}PerSecondCost")) or cost * speed
+    if pools:
+        from builder.search import recovery
+
+        regen, refilled = recovery.refill_rate(read, pool)
+    else:
+        regen = _num(read.get(f"{pool}RegenRecovery"))
+        refilled = f"regenerated {regen:,.1f}/s (flasks / leech / other income not read here)"
     if spend <= 0:
         return 0.0, f"nothing spends {pool} (unreserved {free:,.0f} > {at:.0%} of {top:,.0f})"
     if regen <= spend:
-        return 1.0, (f"spends {spend:,.1f} {pool}/s against {regen:,.1f} regenerated: held at the bottom all fight "
-                     f"(MEDIUM: flasks / leech / other income not counted)")
+        return 1.0, f"spends {spend:,.1f} {pool}/s against {refilled}: held at the bottom all fight (MEDIUM)"
     below = max(cost - (free - line), 0.0) / regen
     share = min(1.0, below * speed) if speed > 0 else 0.0
     return share, (f"each {cost:,.1f}-{pool} use from {free:,.0f} is at or below {at:.0%} of {top:,.0f} for {below:.2f} s "
-                   f"of its {1 / speed if speed > 0 else 0:.2f} s, refilled at {regen:,.1f}/s")
+                   f"of its {1 / speed if speed > 0 else 0:.2f} s; {refilled}")
+
+
+def mana_falls_low(spend: float, regen: float) -> bool:
+    """Whether Mana falls to Low Mana when the build waits for it (flasks.low_mana_more's gate, so the flask's "more
+    Recovery if used while on Low Mana" and conditionLowMana agree): the build spends at least the Mana it regenerates
+    without the flask (`spend`, `regen` a second). A build whose casts outrun regeneration only per cast (one cast over
+    65% of its Mana) is not read here (labelled; the lower reading for the flask)."""
+    return spend > 0 and spend >= regen
 
 
 def low_life_share(lines: list[str], stats: dict) -> tuple[float, str]:
