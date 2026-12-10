@@ -83,3 +83,21 @@ def test_effect_and_desecrated_magnitude_lines_are_counted_once_by_their_reader(
         assert model_entry(line).id == "model-cov83-jewel-prefix-suffix-effect"
     from builder.search.rares import boosted
     assert boosted("+40 to maximum Life", 50) == "+60 to maximum Life"
+
+
+def test_wind_serpents_fury_serpents_push_a_third_of_a_thrust():
+    """(COV83; RESEARCH105 R105-2) The Serpent's set adds -1000 to the inherited 1500: a 500 push, a third of the
+    Thrust's. The walk back reads thrusts a second + Serpents a second x 1/3 (push_rate), not PoB's use rate alone."""
+    main = models.Skill(name="Wind Serpent's Fury", attack=True, melee=True)
+    stats = {"Speed": 0.6, "MovementSpeedMod": 1.0}
+    own = {"base_knockback_distance": 1500}
+    assert models.WSF_SERPENT_PUSH / models.WSF_THRUST_PUSH == pytest.approx(1 / 3)
+    base, _ = models.knockback_model(main, {"Attack", "Melee"}, 0.0, [], stats, own)
+    same, _ = models.knockback_model(main, {"Attack", "Melee"}, 0.0, [], stats, own, push_rate=(0.6, "0.6 thrusts"))
+    assert same[0]["value"] == pytest.approx(base[0]["value"])  # (one thrust a use, no Serpent: as before)
+    # 0.4 thrusts/s (the charges allow) and 1.2 Serpents/s (3 a thrust) push as 0.8 thrusts/s, not 0.4 + 1.2
+    mixed, notes = models.knockback_model(main, {"Attack", "Melee"}, 0.0, [], stats, own,
+                                          push_rate=(0.4 + 1.2 / 3, "0.4 thrusts/s + 1.2 Serpents/s x 0.33"))
+    full, _ = models.knockback_model(main, {"Attack", "Melee"}, 0.0, [], stats, own, push_rate=(0.4 + 1.2, "x1"))
+    assert full[0]["value"] < mixed[0]["value"] < 0 and "Serpents/s" in notes[0]["basis"]
+    assert models.knockback_model(main, {"Attack", "Melee"}, 0.0, [], stats, own, push_rate=(0.0, "none")) == ([], [])

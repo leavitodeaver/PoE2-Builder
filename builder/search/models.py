@@ -49056,10 +49056,22 @@ def knockback_more(level_stats: dict | None) -> tuple[float, str]:
     return more, (f"x{more:.3f} from the skill's own {' and '.join(said)}" if said else "")
 
 
+# (COV83; RESEARCH105 R105-2, MEDIUM-HIGH) Wind Serpent's Fury's Serpent set (WindSerpentsFurySnakePlayer) adds its own
+# base_knockback_distance -1000 to the 1500 it inherits from the Thrust (IgnoredStats drops only the two radii): a PUSH
+# of 500, a third of the Thrust's, with the inherited 200% more vs Unique; not a pull (the only negative
+# base_knockback_distance in any stat set, R105-2's check; the text "Each Serpent also damages and Knocks Back
+# enemies"). The bridge's levelStats keep the first set's 1500, so the share is the game rows' own numbers here.
+WSF_THRUST_PUSH, WSF_SERPENT_PUSH = 1500.0, 1500.0 - 1000.0
+
+
 def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float, texts: list[str], stats: dict,
-                    level_stats: dict | None = None) -> tuple[list[dict], list[dict]]:
+                    level_stats: dict | None = None,
+                    push_rate: tuple[float, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): walking back after knockbacks (see above). `stats`: PoB's Speed, MovementSpeedMod, CritChance (%),
-    BleedChancePerHit (%). `level_stats`: the main skill's stats at its level and quality (knockback_more)."""
+    BleedChancePerHit (%). `level_stats`: the main skill's stats at its level and quality (knockback_more).
+    `push_rate` (COV83, Wind Serpent's Fury): (the pushes a second in units of the skill's own main push, how) in place
+    of PoB's use rate x the knockback chance: its thrusts a second + its Serpents a second x WSF_SERPENT_PUSH /
+    WSF_THRUST_PUSH (Assumptions.wind_serpent_rates)."""
     from builder.search.usage import BASE_RUN  # (usage imports models)
 
     if main is None or not main.melee:
@@ -49094,18 +49106,23 @@ def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float
         return [], []
 
     more, more_said = knockback_more(level_stats)
+    pushes, rate_how = uses * chance, f"{uses:.2f} uses/s x {chance:.0%} knockback ({'; '.join(said)})"
+    if push_rate is not None:  # (COV83, R105-2: the thrusts and Serpents a second, each at its own push)
+        pushes, rate_how = max(0.0, push_rate[0]), f"{push_rate[1]} ({'; '.join(said)})"
+        if pushes <= 0:
+            return [], []
 
     def kept(metres: float) -> float:
-        return 1 / (1 + uses * chance * metres * UNIQUE_KNOCKBACK * more / speed)
+        return 1 / (1 + pushes * metres * UNIQUE_KNOCKBACK * more / speed)
 
     share = kept(KNOCKBACK_BASE_METRES)
     push = KNOCKBACK_BASE_METRES * UNIQUE_KNOCKBACK * more
     rows = ", ".join(f"{m:g} m: {kept(m) - 1:+.1%}" for m in (0.5, 3.0))
     return [raw_mod("DPS", "MORE", 100 * (share - 1), main.name)], [{
         "label": label, "value": f"{share - 1:+.1%} DPS", "confidence": "LOW", "entry": KNOCKBACK_ENTRY,
-        "basis": (f"{uses:.2f} uses/s x {chance:.0%} knockback ({'; '.join(said)}) x {push:g} m a push "
+        "basis": (f"{rate_how} x {push:g} m a push "
                   f"({KNOCKBACK_BASE_METRES:g} m base, LOW: no data gives it; x{UNIQUE_KNOCKBACK:g} on a Unique, "
-                  f"MonsterUnique12{'; ' + more_said + ', COV82' if more_said else ''}) = {uses * chance * push:.2f} "
+                  f"MonsterUnique12{'; ' + more_said + ', COV82' if more_said else ''}) = {pushes * push:.2f} "
                   f"m/s walked back at {speed:.2f} m/s: "
                   f"{share:.0%} of the time attacking. Rows (base push): {rows}; dodge rolls that end at the boss: 0"),
         "play": "Walk back into reach after knockbacks (or roll toward the boss when you dodge)."}]

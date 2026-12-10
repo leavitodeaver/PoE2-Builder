@@ -10086,9 +10086,15 @@ class Assumptions:
             # (COV82) the main skill's own knockback-distance "more" stats at its level and quality (models.knockback_more)
             kb_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[main.name])["skills"]
                              if r.get("name") == main.name and r.get("levelStats")), {})
+            kb_rate = None
+            if main.name == WIND_SERPENT:  # (COV83, R105-2: a thrust per charged use, a Serpent per charge at 1/3 push)
+                _u, kb_thrusts, kb_serpents, kb_how = self.wind_serpent_rates(main)
+                kb_rate = (kb_thrusts + kb_serpents * models.WSF_SERPENT_PUSH / models.WSF_THRUST_PUSH,
+                           f"{kb_thrusts:.2f} thrusts/s + {kb_serpents:.2f} Serpents/s x "
+                           f"{models.WSF_SERPENT_PUSH / models.WSF_THRUST_PUSH:.2f} of a thrust's push (R105-2; {kb_how})")
             kb_mods, kb_notes = models.knockback_model(
                 main, set(skill_types_of(build.ctx, main.name)), number(kb_stats.get("KnockbackChanceOnHit")),
-                [e["text"] for e in source_lines], kb_stats, kb_level)
+                [e["text"] for e in source_lines], kb_stats, kb_level, push_rate=kb_rate)
             hand_mods, hand_notes = hand_mods + kb_mods, hand_notes + kb_notes
             hit_cut(build, kb_mods, main.name)
         if main is not None and main.name == models.MOLTEN_BLAST:  # (COV78, R101-81: its dual-wield rows; PoB's headline)
@@ -20477,6 +20483,19 @@ class Assumptions:
                      f"{per * most:.0f}% more Elemental Damage {up:.0%} of the fight; without it, none" if up > 0 else "")}
         return mods, [note]
 
+    def wind_serpent_rates(self, main) -> tuple[float, float, float, str]:
+        """(MECHC52's reading, shared with COV83's knockback push rate) (its uses a second at its share of the fight,
+        thrusts a second = min(uses, the Frenzy Charges it spends a second), Serpents a second = the charges spent, how)."""
+        build = self.build
+        speed = number(build.call("stats", fields=["Speed"]).get("Speed"))
+        share = (main_time_share(build, main, hits=False)
+                 if callable(getattr(getattr(build, "objective", None), "busy", None)) else 1.0)
+        uses = speed * share
+        spent, _presses, how = ((getattr(build, "consume_all", None) or {}).get("Frenzy") or {}).get(
+            WIND_SERPENT, (0.0, 0.0, "no Frenzy Charge source"))
+        spent = number(spent)
+        return uses, min(uses, spent), spent, how
+
     def wind_serpent(self, main) -> tuple[list[dict], list[dict]]:
         """(mods, notes) for Wind Serpent's Fury as the main skill: thrusts limited to the Frenzy Charges, a Serpent per
         charge spent (WIND_SERPENT's note). `main`: the main models.Skill."""
@@ -20492,14 +20511,7 @@ class Assumptions:
         thrust, serpent, pob = dps.get("Thrust", 0.0), dps.get("Serpent", 0.0), dps.get(scored, 0.0)
         if pob <= 0 or (thrust <= 0 and serpent <= 0):
             return [], []
-        speed = number(build.call("stats", fields=["Speed"]).get("Speed"))
-        share = (main_time_share(build, main, hits=False)
-                 if callable(getattr(getattr(build, "objective", None), "busy", None)) else 1.0)
-        uses = speed * share
-        spent, _presses, how = ((getattr(build, "consume_all", None) or {}).get("Frenzy") or {}).get(
-            WIND_SERPENT, (0.0, 0.0, "no Frenzy Charge source"))
-        spent = number(spent)
-        thrusts = min(uses, spent)
+        uses, thrusts, spent, how = self.wind_serpent_rates(main)
         if uses <= 0:
             return [], []
         factor = (thrusts * thrust + spent * serpent) / (uses * pob)

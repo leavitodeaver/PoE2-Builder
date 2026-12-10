@@ -151,9 +151,11 @@
     WindSerpentsFuryKnockbackExplosionPlayer, where cannot_knockback is implicit and base_knockback_distance sits in
     IgnoredStats, so the explosion pushes nothing; the model counts one push a use from the Thrust's 1500: no change;
     PoB Data/Skills: cannot_knockback on Glacial Cascade's Final Burst alone, which has no base_knockback_distance.)
-    Open (UNVERIFIED, for research): WSF's Serpent set carries base_knockback_distance -1000 (a pull?); if the
-    Serpent pulls the pushed boss back, the net push is smaller and the walk back an OVERCOUNT; left as it is (the
-    model reads > 0 only, the Thrust's push), named in COV83's report.
+    WSF's Serpent set's base_knockback_distance -1000 is NOT a pull (RESEARCH105 R105-2, MEDIUM-HIGH): it adds to the
+    1500 inherited from the Thrust, a 500 push, a third of the Thrust's (the text: "Each Serpent also damages and
+    Knocks Back enemies"). COV83: the walk back reads thrusts a second (min(uses, Frenzy Charges spent)) + Serpents a
+    second (the charges spent) x 1/3 (models.WSF_SERPENT_PUSH / WSF_THRUST_PUSH; Assumptions.wind_serpent_rates,
+    MECHC52's reading shared). Before, one Thrust push a use at PoB's full rate and no Serpent push.
   sources: ["scratch/manager/research/pinnacle-knockback-distance-r96.md (R95-20)", "builder/search/models.py (knockback_more, COV82)"]
   test_in_game: "A WSF thrust on a pinnacle against a known floor tile would size the base push."
   status: proposed
