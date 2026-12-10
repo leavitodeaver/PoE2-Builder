@@ -230,6 +230,12 @@ POOL_GROUPS_REMOVED_10 = {
     "1513 corruption": (frozenset({"LocalChanceToPoisonOnHit"}), None),
 }
 CORRUPTED_ALL = None  # (a POOL_GROUPS_REMOVED_10 tag set: every tag, on a "Corrupted" row only)
+# (POBA3F sweep) 1510: "Increased Critical Damage Bonus and increased effect of Ailments from Critical hits can now roll on
+# all jewel types": the plain jewel rows get every plain jewel tag (strjewel / dexjewel / intjewel) they lack, at the
+# weight of the jewel tag they have (LOW: the notes give no weight). The Time-Lost twins are left as they are (UNVERIFIED
+# whether "all jewel types" reaches Time-Lost jewels; a row is never guessed in on the larger reading).
+# line -> (ids, tags)
+JEWEL_TAGS_ADDED_10 = {1510: (frozenset({"JewelCriticalDamage", "JewelCriticalAilmentEffect"}), JEWEL_TAGS_10)}
 
 
 # (POBA3F sweep) 1.0's augment rules the notes give, on the rune data's slot entries (GameData.runes; RuneCatalog reads
@@ -421,6 +427,12 @@ def pool_groups_10(mods: list[dict]) -> list[dict]:
         if tags and tags & set(mod.get("weightKey") or ()):
             keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
             mod = {**mod, "weightVal": [0 if k in tags else v for k, v in zip(keys, vals)]}
+        for ids, wanted in JEWEL_TAGS_ADDED_10.values():
+            keys, vals = list(mod.get("weightKey") or ()), list(mod.get("weightVal") or ())
+            have = [v for k, v in zip(keys, vals) if k in wanted and v > 0]
+            if mod.get("id") in ids and have:
+                extra = sorted(wanted - set(keys))
+                mod = {**mod, "weightKey": extra + keys, "weightVal": [max(have)] * len(extra) + vals}
         out.append(mod)
     return out
 

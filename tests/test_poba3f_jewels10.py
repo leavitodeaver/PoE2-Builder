@@ -134,3 +134,16 @@ def test_poison_chance_off_jewels_and_corruption(pools, monkeypatch):
     assert poison not in {m["id"] for m in rares.corruption_enchants(ctx, spear)}
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert poison in {m["id"] for m in rares.corruption_enchants(ctx, spear)}
+
+
+def test_crit_damage_and_crit_ailment_effect_on_all_jewel_types(pools, monkeypatch):
+    """1510: increased Critical Damage Bonus and Critical-Hit Ailment effect roll on every plain jewel type (0.5: Sapphire
+    only / Emerald + Sapphire); the radius twins as they are (UNVERIFIED)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    jewel = items10.mods_10(pools["Jewel"])
+    for mod_id in ("JewelCriticalDamage", "JewelCriticalAilmentEffect"):
+        assert _weights(pools["Jewel"], mod_id).get("strjewel", 0) == 0
+        assert all(_weights(jewel, mod_id)[t] > 0 for t in items10.JEWEL_TAGS_10)
+    assert _weights(jewel, "JewelRadiusCriticalDamage") == _weights(pools["Jewel"], "JewelRadiusCriticalDamage")
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert _weights(items10.mods_10(pools["Jewel"]), "JewelCriticalDamage").get("strjewel", 0) == 0
