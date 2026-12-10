@@ -113,3 +113,24 @@ def test_rune_text_orders_for_new_lines():
     assert out["bonded"] == {"1": "y", "statOrder": [7]} and out["type"] == "Rune"
     short = items10._rune_text(entry, {"lines": ["only"]})
     assert "2" not in short and short["statOrder"] == [5]
+
+
+# (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
+RUNE_CASES_10 = [
+    ("Legacy of The Smiling Knight", "helmet", ["50% chance to Aggravate Bleeding on targets you Critically Hit with Attacks"], ["15% increased Critical Hit Chance"]),
+    ("Legacy of Runeseeker's Call", "wand", ["65% increased effect of Socketed Runes"], None),
+]
+
+
+@pytest.mark.parametrize("name, slot, lines, bonded", RUNE_CASES_10, ids=[c[0] for c in RUNE_CASES_10] or None)
+def test_rune_text_10_cases(monkeypatch, name, slot, lines, bonded):
+    from builder.data import GameData
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    entry = next(r for r in GameData().runes if r["name"] == name)["slots"][slot]
+    assert [entry[k] for k in sorted((k for k in entry if k.isdigit()), key=int)] == lines
+    if bonded is not None:
+        assert [entry["bonded"][k] for k in sorted((k for k in entry["bonded"] if k.isdigit()), key=int)] == bonded
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    old = next(r for r in GameData().runes if r["name"] == name)["slots"][slot]
+    assert [old[k] for k in sorted((k for k in old if k.isdigit()), key=int)] != lines or bonded is not None

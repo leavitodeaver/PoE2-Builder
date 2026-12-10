@@ -252,6 +252,12 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1405: "The Legacy of the Smiling Knight Rune now grants 50% chance to Aggravate Bleed on Critical Hit (previously 100%).
+    # The Bonded Modifier now grants 15% increased Critical Hit Chance (previously 20%)" (the 0.5 line's wording with the
+    # chance: models.AGGRAVATE_CRIT reads it)
+    "Legacy of The Smiling Knight": {"helmet": {"lines": ["50% chance to Aggravate Bleeding on targets you Critically Hit with Attacks"], "bonded": ["15% increased Critical Hit Chance"]}},
+    # 1403: "The Legacy of Runeseeker's Call Rune now grants 65% Increased Effect of Socketed Runes for Wands (previously 75%)"
+    "Legacy of Runeseeker's Call": {"wand": {"lines": ["65% increased effect of Socketed Runes"]}},
 }
 
 
