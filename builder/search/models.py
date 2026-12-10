@@ -2464,7 +2464,8 @@ def command_fit(skills: list[Skill]) -> float:
 # and Shattering Roar (Brutes: Intimidate), Death Storm (Storm Mages) and Enrage (Reavers: each on its own cycle) alone.
 # Not charged here: the Skeletal Sniper's Gas Arrow and the Arsonists' Explosive Demise when their own models charge their
 # presses at the several-minion rate (sniper_gas_arrow_model's player_dps, explosive_demise_model's time line; their
-# "Command: <minion>" in build.item_presses). Each Command pressed goes in build.item_presses as "Command: <minion>" (the
+# "Command: <minion>" in build.item_presses), nor the djinns' Commands (TRAIN173 puts them in COMMANDS: DJINN_OWN_COMMANDS;
+# djinn_commands_model presses and charges them). Each Command pressed goes in build.item_presses as "Command: <minion>" (the
 # button cap's record, as the other Command models). The rate is a play strategy; the row without it is
 # POE2_COMMAND_SEVERAL=0 (one a cooldown, no time charged). Paid in full, never cut by the ledger for what it pays (its
 # gains are counted by their readers, not priced as DPS): where the extra presses gain less than the main skill's time
@@ -2486,8 +2487,8 @@ def command_press_time(skills: list[Skill], main: Skill | None, general: bool, p
         alone.add("Skeletal Storm Mage")
     share, presses, parts = 0.0, {}, []
     for rate, one, cast, name, how, minion in rows:
-        if rate <= 0 or not (general or minion in alone):
-            continue
+        if rate <= 0 or not (general or minion in alone) or minion in globals().get("DJINN_OWN_COMMANDS", {}):
+            continue  # (a djinn's Commands: djinn_commands_model presses and charges them itself)
         used = one + (rate - one) * fit
         key = f"Command: {minion}"
         if key not in pressed:
