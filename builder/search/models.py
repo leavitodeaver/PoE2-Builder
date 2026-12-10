@@ -44,6 +44,7 @@ MODEL_FIELDS = sorted({
     "FullDPS",  # (MECH80: the fight's length for Corrupted Blood's ramp, cry_stacks)
     "Speed", "HitChance", "CritChance", "HazardRearmChance", "SpiritUnreserved", "Mana", "ManaPerSecondCost", "EnergyShield", "EnergyShieldRechargeDelay",
     "IgniteAvoidChance", "SelfIgniteDuration", "AilmentThreshold",
+    *boss_hits.DOT_LENGTH_FIELDS,  # (POBAFIX2: es_dot's Bleed / Corrupted Blood lengths, recharge_wait)
     "EnergyShieldRegenRecovery", "EnergyShieldRecharge", "PresenceRadius", "MovementSpeedMod",
     "EnemyAilmentThreshold", "ShockChanceOnHit", "ShockChanceOnCrit", "IgniteChanceOnHit", "IgniteChanceOnCrit",
     "IgniteDPS", "IgniteDuration",  # (an Ignite's Energy share of the Ailment Threshold: ignite_energy_share, MECHB30)

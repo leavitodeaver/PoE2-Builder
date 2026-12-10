@@ -898,14 +898,41 @@ def es_dot(stats: dict, ignite: bool = True, land: float = 0.0) -> list[tuple[fl
         if chance > 0:
             out.append((fire * chance * (1 - avoid), IGNITE_SECONDS * scale, "Ignite"))
     if blood := corrupted_blood(name):
-        out.append((*blood, "Corrupted Blood"))
+        out.append((blood[0], blood[1] * debuff_scale(stats), "Corrupted Blood"))  # (POBAFIX2: debuff_scale's note)
     # (MECHC35) with Decree of Loyalty's "Damage over Time cannot bypass your Energy Shield" (objective.DOT_HITS_ES) the
     # boss's Bleeds land on Energy Shield too, so they hold its Recharge off as well (Olroth's, _bleed_share)
     if number(stats.get("DotCannotBypassEnergyShield")) > 0 and (bleed := _bleed_share(name)) > 0:
         kept, _ = deflect_kept(stats, "Bleed")
         avoid_bleed = min(max(number(stats.get("BleedAvoidChance")), 0.0), 100) / 100
-        out.append((bleed * kept * (1 - avoid_bleed), BLEED_SECONDS, "Bleeding (your Energy Shield takes it)"))
+        out.append((bleed * kept * (1 - avoid_bleed), bleed_seconds(stats), "Bleeding (your Energy Shield takes it)"))
     return out
+
+
+# (POBAFIX2; POBA4 ranks 86 / 112 / 311 / 392, UNDERCOUNTS of defence: fixed lengths before) The boss's Bleed on you
+# lasts BLEED_SECONDS x PoB's SelfBleedDuration (CalcDefence 2037-2041: your "Bleeding on you" / Ailment duration lines,
+# MORE included, over 100 + "Debuffs on you expire N% faster", SelfDebuffExpirationRate), as _self_seconds reads the
+# other ailments. Corrupted Blood is a Debuff, not Bleeding (KeywordPopups CorruptedBlood, 26650308: "a [Debuff] ... not
+# affected by any stats related to [Bleeding]"), so only the expiration rate shortens it: PoB's DebuffExpirationModifier
+# (10000 / (100 + rate), CalcDefence 2021). Absent fields: unmodified.
+def bleed_seconds(stats: dict) -> float:
+    """A boss Bleed's length on you, s: BLEED_SECONDS x PoB's SelfBleedDuration / 100."""
+    return _self_seconds(stats, "Bleed", BLEED_SECONDS)
+
+
+def debuff_scale(stats: dict) -> float:
+    """A Debuff's length factor on you: PoB's DebuffExpirationModifier / 100 (1 without it)."""
+    return number(stats.get("DebuffExpirationModifier")) / 100 if "DebuffExpirationModifier" in stats else 1.0
+
+
+def bleed_effect(stats: dict) -> float:
+    """(POBAFIX2, rank 313) a Bleed on you's damage factor: PoB's SelfBleedEffect / 100 (CalcDefence 2049: your "effect
+    of Bleeding on you" lines x the boss's Bleed Magnitude), 1 without it."""
+    return max(number(stats.get("SelfBleedEffect")), 0.0) / 100 if "SelfBleedEffect" in stats else 1.0
+
+
+# es_dot's readers fetch these beside SelfIgniteDuration (objective.RECOVERY_INPUTS, models.MODEL_FIELDS, conditions'
+# EVIDENCE_FIELDS, SELF_BLEED_FIELDS)
+DOT_LENGTH_FIELDS = ("SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier")
 
 
 def corrupted_blood(name: str) -> tuple[float, float] | None:
@@ -1063,7 +1090,8 @@ def bleed_share() -> float:
     from builder import rules10
 
     return BLEED_SHARE_PER_SECOND_10 if rules10.on() else BLEED_SHARE_PER_SECOND
-SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "DeflectChance", "EnergyShield")
+SELF_BLEED_FIELDS = ("enemySkillTime", "EvadeChance", "EffectiveBlockChance", "DeflectChance", "EnergyShield",
+                     "SelfBleedDuration", "SelfBleedEffect", "DebuffExpirationModifier")  # (POBAFIX2: bleed_seconds)
 
 
 # Hits that reach Life (MECHC33; RESEARCH28 R28-3, the manager's 09:36 ruling: "a hit must reach Life to Bleed",
@@ -1123,10 +1151,10 @@ def life_reach(stats: dict, kind: str = "Physical") -> tuple[float, float, str]:
 REMOVE_BLEED_ON_FLASK = re.compile(r"^Remove Bleeding when you use a Life Flask$", re.I)
 
 
-def bleed_length(uses: float) -> float:
-    """(COVU3) A Bleed's expected length on you, s: its BLEED_SECONDS, cut at the next Life flask use (`uses` a second,
-    evenly random)."""
-    return (1 - math.exp(-uses * BLEED_SECONDS)) / uses if uses > 0 else BLEED_SECONDS
+def bleed_length(uses: float, seconds: float = BLEED_SECONDS) -> float:
+    """(COVU3) A Bleed's expected length on you, s: its `seconds` (BLEED_SECONDS, or bleed_seconds at the build's
+    duration on you: POBAFIX2), cut at the next Life flask use (`uses` a second, evenly random)."""
+    return (1 - math.exp(-uses * seconds)) / uses if uses > 0 else seconds
 
 
 # (MECHD30, A66-55: objective.heartstopper_together) a self-DoT note's hidden (kind, uptime on you, length s), popped by
@@ -1180,13 +1208,14 @@ def self_bleed(texts: list[str], stats: dict, flask_uses: tuple[float, str] | No
     mean, big = mean_hits(name)["Physical"], hit_sizes(name)["Physical"]
 
     removes = flask_uses is not None and any(REMOVE_BLEED_ON_FLASK.match(t.strip()) for t in texts)
-    length = bleed_length(number(flask_uses[0])) if removes else BLEED_SECONDS
+    seconds = bleed_seconds(stats)  # (POBAFIX2: x your Bleed duration on you and the debuff expiration rate)
+    length = bleed_length(number(flask_uses[0]), seconds) if removes else seconds
 
     def bleeding_at(r: float, seconds: float = length) -> float:
         return 1 - math.exp(-r * seconds) if r > 0 else 0.0
 
     def dot(hit: float, r: float = rate) -> float:
-        return bleeding_at(r) * bleed_share() * hit * (1 + BLEED_MOVING_MORE * moving)
+        return bleeding_at(r) * bleed_share() * hit * (1 + BLEED_MOVING_MORE * moving) * bleed_effect(stats)
 
     bleeding = bleeding_at(rate)
     taken, harsh = dot(mean), dot(big)
@@ -1203,8 +1232,10 @@ def self_bleed(texts: list[str], stats: dict, flask_uses: tuple[float, str] | No
                  f"hit with no Physical damage: HIGH){kept_how}{reach_how} = "
                  f"{rate:.3f} Bleeds/s; only the strongest Bleed deals damage (MEDIUM-HIGH, RESEARCH28), "
                  + (f"{length:.2f} s each (Remove Bleeding when you use a Life Flask: {number(flask_uses[0]):.3f} uses/s, "
-                    f"{flask_uses[1]}; each Bleed lasts to the next use or {BLEED_SECONDS:g} s, MEDIUM-LOW; without it "
-                    f"Bleeding {bleeding_at(rate, BLEED_SECONDS):.0%})" if removes else f"{BLEED_SECONDS:g} s each")
+                    f"{flask_uses[1]}; each Bleed lasts to the next use or {seconds:g} s, MEDIUM-LOW; without it "
+                    f"Bleeding {bleeding_at(rate, seconds):.0%})" if removes else f"{seconds:g} s each")
+                 + (f" (the base {BLEED_SECONDS:g} s x your Bleed duration on you)" if seconds != BLEED_SECONDS else "")
+                 + (f", x {bleed_effect(stats):.2f} (the effect of Bleeding on you)" if bleed_effect(stats) != 1 else "")
                  + f", so Bleeding {bleeding:.0%} of the fight; {bleed_share():.0%} of the "
                  f"boss's average Physical hit ({mean:,.0f}) a second" + (f", x2 for the {moving:.0%} of the fight you move"
                                                                         if moving else
@@ -1242,8 +1273,9 @@ def bleeding_on_you(texts: list[str], stats: dict) -> tuple[float, str]:
         own = chance * land * physical * kept * reach
         own_how = f"; your own items' {chance:.0%} chance when Hit: {own * 60:.1f} a minute"
     rate = boss_rate + max(own, 0.0)
-    share = 1 - math.exp(-rate * BLEED_SECONDS) if rate > 0 else 0.0
-    return share, (f"the boss's Bleeds: {boss_how}{own_how}; {BLEED_SECONDS:g} s each: Bleeding {share:.0%} of the fight "
+    seconds = bleed_seconds(stats)  # (POBAFIX2: x your Bleed duration on you and the debuff expiration rate)
+    share = 1 - math.exp(-rate * seconds) if rate > 0 else 0.0
+    return share, (f"the boss's Bleeds: {boss_how}{own_how}; {seconds:g} s each: Bleeding {share:.0%} of the fight "
                    "(MEDIUM)")
 
 

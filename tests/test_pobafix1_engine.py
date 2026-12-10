@@ -100,3 +100,25 @@ def test_electrocute_duration_mod_reads_the_ailment_duration_lines(engine):
     assert longer == pytest.approx(base + 1.30, rel=1e-6)
     engine.call("equip", slot="Amulet", raw=None, fields=[])
     engine.call("newBuild")
+
+
+BLEED_AMULET = ("Rarity: RARE\nClot Charm\nGold Amulet\n50% reduced Duration of Bleeding on You\n"
+                "Debuffs on you expire 100% faster")
+
+
+def test_bleed_and_debuff_lengths_on_you_reach_the_fields(engine):
+    """POBAFIX2, ranks 86 / 112 / 392: PoB's SelfBleedDuration takes both lines (50% reduced / (1 + 100% faster) = 25)
+    and DebuffExpirationModifier the expiration rate only (50); boss_hits reads them."""
+    from builder.search import boss_hits
+
+    engine.call("newBuild")
+    fields = list(boss_hits.DOT_LENGTH_FIELDS)
+    base = engine.call("stats", fields=fields)
+    engine.call("equip", slot="Amulet", raw=BLEED_AMULET, fields=[])
+    got = engine.call("stats", fields=fields)
+    assert base["SelfBleedDuration"] == pytest.approx(100) and base["DebuffExpirationModifier"] == pytest.approx(100)
+    assert got["SelfBleedDuration"] == pytest.approx(25)
+    assert got["DebuffExpirationModifier"] == pytest.approx(50)
+    assert boss_hits.bleed_seconds(got) == pytest.approx(boss_hits.BLEED_SECONDS / 4)
+    engine.call("equip", slot="Amulet", raw=None, fields=[])
+    engine.call("newBuild")

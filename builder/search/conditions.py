@@ -114,6 +114,7 @@ EVIDENCE_FIELDS = [
     "ChaosHitAverage", "MainHand.ChaosHitAverage", "EnemyAilmentThreshold",  # (Withering Touch, _withered_stacks)
     # (the boss's Ignite on you, which pauses Rage loss while it burns: boss_hits.es_dot; MECHC7)
     "AilmentThreshold", "Life", "FireTakenHit", "IgniteAvoidChance", "SelfIgniteDuration",
+    *boss_hits.DOT_LENGTH_FIELDS,  # (POBAFIX2: es_dot's Bleed / Corrupted Blood lengths)
     "ChillDuration", "ChillEffectMod",  # (chill_share; MECH53, MECH54)
     "ColdHitAverage", "MainHand.ColdHitAverage",  # (the Cold Exposure support's crits with Cold Damage; MECH69)
     "PhysicalCritAverage",  # (Concussive Spells' crits with Physical damage, _dazed; MECH70)

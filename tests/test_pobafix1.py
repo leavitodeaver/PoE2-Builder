@@ -123,3 +123,38 @@ def test_electrocute_follows_its_duration_lines():
     text = (ROOT / "engine" / "bridge.lua").read_text(encoding="utf-8")
     assert 'field == "ElectrocuteDurationMod"' in text
     assert '"EnemyAilmentDuration", "EnemyElementalAilmentDuration", "EnemySapDuration"' in text
+
+
+def test_bleed_and_corrupted_blood_on_you_follow_your_durations(monkeypatch):
+    """POBAFIX2, ranks 86 / 112 / 311 / 313 / 392: a Bleed on you lasts BLEED_SECONDS x PoB's SelfBleedDuration (your
+    lines and the debuff expiration rate) and deals x SelfBleedEffect; Corrupted Blood (a Debuff, not Bleeding) lasts its
+    3 s x DebuffExpirationModifier only. Absent fields: as before."""
+    import math
+
+    from builder.search import boss_hits
+
+    assert boss_hits.bleed_seconds({}) == boss_hits.BLEED_SECONDS
+    assert boss_hits.bleed_seconds({"SelfBleedDuration": 25.0}) == pytest.approx(boss_hits.BLEED_SECONDS / 4)
+    assert boss_hits.debuff_scale({"DebuffExpirationModifier": 50.0}) == pytest.approx(0.5)
+    assert boss_hits.bleed_length(0.0, 2.0) == 2.0
+    for f in boss_hits.DOT_LENGTH_FIELDS:
+        assert f in boss_hits.SELF_BLEED_FIELDS
+    # Corrupted Blood (Atziri): the expiration rate only; your Bleed duration lines don't touch it
+    stats = {"_boss": "Atziri, the Red Queen", "IgniteAvoidChance": 100}
+    plain = {w: d for _, d, w in boss_hits.es_dot(stats)}["Corrupted Blood"]
+    fast = {w: d for _, d, w in boss_hits.es_dot({**stats, "DebuffExpirationModifier": 50.0,
+                                                  "SelfBleedDuration": 10.0})}["Corrupted Blood"]
+    assert plain == pytest.approx(3.0) and fast == pytest.approx(1.5)
+    # your own self-Bleed (Coat of Red's line): shorter and weaker with the lines
+    monkeypatch.setattr(boss_hits, "type_shares", lambda name: {"Physical": 1.0})
+    monkeypatch.setattr(boss_hits, "mean_hits", lambda name: {"Physical": 1000.0})
+    monkeypatch.setattr(boss_hits, "hit_sizes", lambda name: {"Physical": 2000.0})
+    monkeypatch.setattr(boss_hits, "land_share", lambda stats: 1.0)
+    texts = ["50% chance to be inflicted with Bleeding when Hit"]
+    rate = 0.5 * 0.5
+    got, notes = boss_hits.self_bleed(texts, {"enemySkillTime": 2.0, "SelfBleedDuration": 50.0, "SelfBleedEffect": 80.0})
+    assert got == pytest.approx((1 - math.exp(-rate * 2.5)) * boss_hits.bleed_share() * 1000 * 0.8)
+    assert "x your Bleed duration on you" in notes[0]["basis"]
+    share, how = boss_hits.bleeding_on_you(texts, {"enemySkillTime": 2.0, "SelfBleedDuration": 50.0})
+    base, _ = boss_hits.bleeding_on_you(texts, {"enemySkillTime": 2.0})
+    assert share < base and "2.5 s each" in how

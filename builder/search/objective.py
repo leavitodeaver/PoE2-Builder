@@ -328,6 +328,7 @@ RECOVERY_INPUTS = sorted({f for fields, cost in RECOVERY_POOLS.values() for f in
                             "DeflectChance", "DeflectEffect"}
                          | {"EnergyShieldRecharge", "EnergyShieldRechargeDelay", "IgniteAvoidChance", "SelfIgniteDuration",
                             "AilmentThreshold", "Life"}  # (es_recharge, and the Ignites boss_hits.es_dot reads)
+                         | set(boss_hits.DOT_LENGTH_FIELDS)  # (POBAFIX2: es_dot's Bleed / Corrupted Blood lengths)
                          | {"LifeRecharge", "LifeRechargeDelay", "EnergyShield", "PhysicalTakenDotMult",
                             "FireTakenDotMult", "ChaosTakenDotMult", "BleedAvoidChance",  # (own_loss; es_dot)
                             "EverlastingSacrifice"}  # (MECHC36, the bridge's: recovery.full_es_share never full with it)
