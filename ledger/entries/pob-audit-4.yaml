@@ -108,3 +108,22 @@
     also charges / Onslaught and others) is not settled (UNVERIFIED; PoB's Buff-skill scope kept: the lower reading).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:4663", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:4664"]
   status: proposed
+
+- id: wrong-poba4-weapon-local-physical-leech
+  title: '"Leeches N% of Physical Damage as Life" is the weapon''s own Hits'' (POBA4 rank 41, WRONG-SCOPE; full redo batch 2)'
+  kind: pob_wrong
+  match: '^Leeches (\(\d+(?:\.\d+)?-\d+(?:\.\d+)?\)|\d+(?:\.\d+)?)% of Physical Damage as Life$'
+  replace: ['Leeches {1}% of Physical Attack Damage as Life']
+  confidence: datamined
+  notes: >-
+    The game's stat is local_life_leech_from_physical_damage_permyriad (Stats IsLocal true; its text is the only one
+    with this wording, checked: every 26650308 Stats id with life_leech_from_physical: local / main_hand_local /
+    off_hand_local only). Carriers: weapon suffixes LifeLeechLocal1-5, the sword implicit, the weapon essences, unique
+    weapons, 4 martial-weapon runes (SoulCoreStats 48 / 51 / 54 / 57): the weapon's own Hits only. PoB (ModParser 2720)
+    gives PhysicalDamageLifeLeech BASE with flags 0, and Item.lua 2546-2553 localises weapon leech only when the mod has
+    the Attack flag, so the line stayed global (spells and the other hand leeched from it). The replacement is PoB's
+    own attack wording (ModParser 2729: flags Attack), which Item.lua then tags MainHandAttack / OffHandAttack. No
+    passive carries the stat (it is local), so the tree path (wrong_tree_lines) never meets it.
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2720", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:2729",
+            "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2546", "data/game-26650308/tables Stats local_life_leech_from_physical_damage_permyriad"]
+  status: proposed

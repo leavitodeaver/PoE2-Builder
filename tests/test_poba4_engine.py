@@ -122,6 +122,32 @@ def test_erians_cobble_bonded_defences_are_global(engine):
     assert pob["Armour"] == pytest.approx(plain["Armour"]) and fixed["Armour"] == pytest.approx(plain["Armour"])
 
 
+def test_rank41_and_rank45_replacements_parse_as_meant(engine):
+    """POBA4 full redo: rank 41's weapon leech becomes PoB's Attack-flagged form (Item.lua 2546 then localises it);
+    rank 45's Bonded Block stand-ins: the cancel is plain BlockChance INC (folded local on a shield like the rune's),
+    the global one carries PoB's Global tag."""
+    from builder.ledger import bonded_wrong
+    from builder.ledger.items import _bases, corrected_item
+
+    mace = next(n for n, b in _bases().items() if b["type"] == "One Hand Mace" and not b.get("hidden"))
+    raw = "\n".join(["Rarity: Rare", "Test Mace", mace, "Implicits: 0", "Leeches 8% of Physical Damage as Life"])
+    fixed = corrected_item(raw)
+    assert "Leeches 8% of Physical Attack Damage as Life" in fixed
+    old, new = engine.call("parseLines", lines=["Leeches 8% of Physical Damage as Life",
+                                                "Leeches 8% of Physical Attack Damage as Life"])["results"]
+    print("LEECH", old["parsed"], new["parsed"])
+    assert old["parsed"][0]["flags"] == 0 and new["parsed"][0]["name"] == "PhysicalDamageLifeLeech"
+    assert new["parsed"][0]["flags"] != 0 and new["supported"]
+    entry, lines = bonded_wrong("15% increased Block chance")
+    assert lines == ["15% reduced Block chance", "15% increased Global Block chance"]
+    cancel, glob = engine.call("parseLines", lines=lines)["results"]
+    print("BLOCK", cancel["parsed"], glob["parsed"])
+    assert cancel["supported"] and glob["supported"]
+    assert cancel["parsed"][0]["name"] == "BlockChance" and cancel["parsed"][0]["value"] == -15
+    assert glob["parsed"][0]["name"] == "BlockChance" and glob["parsed"][0]["value"] == 15
+    assert "Global" in glob["parsed"][0]["tags"] and "Global" not in cancel["parsed"][0]["tags"]
+
+
 def test_weapon_stun_buildup_is_the_weapons_own(engine):
     """POBA4 (4), rank 60: "Causes N% increased Stun Buildup" (local_hit_damage_stun_multiplier_+%) is the weapon's hits'
     only. PoB applies it to every skill (a spell's buildup too); the ledger's replacement ("Hits with this Weapon have ...",
