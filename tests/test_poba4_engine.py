@@ -192,6 +192,14 @@ def test_weapon_stun_buildup_is_the_weapons_own(engine):
         print(skill, plain, pob, fixed)
         assert pob > plain  # PoB: every skill
         assert (fixed > plain) if moves else fixed == pytest.approx(plain)
+    # (rank 249, full redo batch 11) "Causes Double Stun Buildup": the same, doubled on the mace's attacks only
+    raw = "\n".join(["Rarity: Rare", "Test Mace", mace, "Implicits: 0", "Causes Double Stun Buildup"])
+    assert "Attacks with this Weapon cause Double Stun Buildup" in corrected_item(raw)
+    for skill, moves in (("Spark", False), ("Rolling Slam", True)):
+        plain, pob, fixed = buildup(skill, plain_raw), buildup(skill, raw), buildup(skill, corrected_item(raw))
+        print("DOUBLE", skill, plain, pob, fixed)
+        assert pob == pytest.approx(2 * plain, rel=0.02)  # PoB: every skill doubled
+        assert fixed == pytest.approx(2 * plain if moves else plain, rel=0.02)
 
 
 def test_buffs_expire_slower_is_one_over_one_minus(engine):

@@ -174,3 +174,20 @@
     this one, and the wand's "12% increased maximum Runic Ward" (row 403), which has no local Ward base to fold into.
   sources: ["vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2232", "data/game-26650308/tables SoulCoreStats 519, Stats base_maximum_ward"]
   status: proposed
+
+- id: wrong-poba4-weapon-local-double-stun-buildup
+  title: '"Causes Double Stun Buildup" is the weapon''s own Hits'' (POBA4 rank 249, WRONG-SCOPE; full redo batch 11)'
+  kind: pob_wrong
+  match: '^Causes Double Stun Buildup$'
+  replace: ['Attacks with this Weapon cause Double Stun Buildup']
+  confidence: datamined
+  notes: >-
+    The game's stat is local_double_hit_damage_stun_build_up (Stats IsWeaponLocal, with main_hand_ / off_hand_ aliases):
+    the Hits of that weapon only. Carriers: Brynhand's Mark (UniqueLocalDoubleStunDamage1) and Legacy of Brynhand's
+    Mark's main stat on one-hand maces (SoulCoreStats 500). PoB (ModParser 153 "causes? double", 6931-6946) gives
+    EnemyHeavyStunBuildup MORE 100 with no hand or Attack tag, and Item.lua doesn't localise it, so every skill (spells,
+    the other hand) got double Heavy Stun buildup (CalcOffence 5574). The replacement uses PoB's own weapon prefix
+    (ModParser 1290: Condition {Hand}Attack + SkillType Attack), as wrong-poba4-weapon-local-stun-buildup (rank 60).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:153", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:1290",
+            "data/game-26650308/tables Stats local_double_hit_damage_stun_build_up"]
+  status: proposed
