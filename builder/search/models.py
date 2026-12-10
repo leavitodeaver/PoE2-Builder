@@ -18282,8 +18282,9 @@ PLAGUE_ADDED = "PlagueBearer"
 # search presses it; a minion's Poison read as not "you deal" (UNVERIFIED: KeywordPopups Minion doesn't settle it; a named
 # row and the sum take it); no Poisoning group: 0, said). Headline: the strongest one
 # group (PoB's Poison limit 1 keeps the strongest Poison: the lower reading, as PoB's "Best Poison DPS"); row: their sum
-# (a raised limit). The added DPS is fixed then (no what-if field follows it). PoB's own PoisonDPS figures already carry
-# POBA2B's 467ec2b70 not-Poisoned take-back (R104-41's alternate-quality scope stays that one route).
+# (a raised limit). The added DPS is fixed then (no what-if field follows it). This reads PoB's PoisonDPS figures and adds
+# no quality correction of its own: R104-41's alternate-quality scope stays ONE route, POBA2B's 467ec2b70 not-Poisoned
+# take-back (on poba-2, not yet on main or this branch: where it applies, it applies to the figures read here).
 PLAGUE_MAIN_SOURCE = "the strongest of your other skills' Poisons on the boss"
 
 
