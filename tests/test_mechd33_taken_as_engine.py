@@ -117,3 +117,55 @@ def test_heavy_stun_reads_the_physical_hit_with_its_moved_part(engine):
     old = float(stats["PhysicalTakenHit"]) * recovery.PHYSICAL_STUN_MORE
     print(f"PROBE heavy stun: the Physical hit {rows['Physical']:,.0f} (independent {want:,.0f}); destination reading {old:,.0f}")
     assert rows["Physical"] == pytest.approx(want, rel=1e-3)
+
+
+def test_light_stun_and_shock_read_the_hits_carrying_each_type(engine):
+    """(MECHD33 turn 4; the manager 10 Dec 11:44 (1) / (2)) half the Physical hit taken as Lightning, in real PoB:
+    recovery.light_stun_sizes gives the Physical-source hit whole (its Physical part x2, its Lightning part x1, in
+    stuns_taken_base's units), boss_hits.kind_hit counts the Physical hits as carrying Lightning (a Shock source), and
+    40% Lightning avoidance cuts that share x0.6; each worked out here from PoB's own fields."""
+    from builder.search import recovery
+
+    build = _search(engine, "Fireball").build
+    types = boss_hits.TYPES
+    fields = [*(f"{t}TakenHit" for t in types), *(f"{t}TakenDamage" for t in types), *(f"{t}EnemyDamage" for t in types),
+              "StunThreshold", "AilmentThreshold", "Life", "ShockAvoidChance"]
+    plain = build.call("stats", fields=fields)
+    shift = "50% of Physical Damage from Hits taken as Lightning Damage"
+    build.call("setConfig", vars={"customMods": shift}, fields=[])
+    try:
+        stats = build.call("stats", fields=fields)
+        build.call("setConfig", vars={"customMods": shift + "\n40% chance to Avoid Lightning Damage from Hits"}, fields=[])
+        avoided = build.call("stats", fields=fields)
+    finally:
+        build.call("setConfig", vars={"customMods": "nil"}, fields=[])
+    assert stats.get("DamageShiftPhysicalToLightning") == pytest.approx(50)
+    enemy = {t: float(stats.get(f"{t}EnemyDamage") or 0) for t in types}
+    if enemy["Physical"] <= 0:
+        pytest.skip("the boss config deals no Physical damage")
+    kept = {t: (float(stats[f"{t}TakenHit"]) / float(stats[f"{t}TakenDamage"])
+                if float(stats.get(f"{t}TakenDamage") or 0) > 0 else 0.0) for t in types}
+    shares = boss_hits.type_shares(boss_hits.boss_name(stats))
+    # Light Stun: the Physical-source hit whole
+    light = recovery.light_stun_sizes(stats)
+    whole = enemy["Physical"] * (0.5 * kept["Physical"] * recovery.PHYSICAL_STUN_MORE + 0.5 * kept["Lightning"])
+    print(f"PROBE light stun: the Physical hit {light['Physical'] * recovery.PHYSICAL_STUN_MORE:,.0f} stun-weighted "
+          f"(independent {whole:,.0f}); destination reading {float(stats['PhysicalTakenHit']) * 2:,.0f}")
+    assert light["Physical"] * recovery.PHYSICAL_STUN_MORE == pytest.approx(whole, rel=1e-3)
+    # Shock: the hits carrying Lightning
+    carriers = {"Physical": enemy["Physical"] * 0.5 * kept["Lightning"]}
+    if enemy["Lightning"] > 0 and shares["Lightning"] > 0:
+        carriers["Lightning"] = enemy["Lightning"] * kept["Lightning"]
+    share, size = boss_hits.kind_hit(stats, "Lightning")
+    assert share == pytest.approx(sum(shares[s] for s in carriers))
+    assert share * size == pytest.approx(sum(shares[s] * v for s, v in carriers.items()), rel=1e-3)
+    before, _ = boss_hits.ailment_rate(plain, "Shock", 1.0)
+    after, _ = boss_hits.ailment_rate(stats, "Shock", 1.0)
+    cut, _ = boss_hits.ailment_rate(avoided, "Shock", 1.0)
+    print(f"PROBE Shock on you (a landed hit a second): no shift {before * 60:.2f}/min; Physical half taken as Lightning "
+          f"{after * 60:.2f}/min (carrying share {share:.2f}); with 40% Lightning avoidance {cut * 60:.2f}/min")
+    assert avoided.get("AvoidLightningDamageChance") == pytest.approx(40)
+    assert boss_hits.kind_hit(avoided, "Lightning")[0] == pytest.approx(
+        boss_hits.kind_hit({k: v for k, v in avoided.items() if k != "AvoidLightningDamageChance"}, "Lightning")[0] * 0.6)
+    assert after >= before
+    assert cut <= after
