@@ -72,8 +72,34 @@ OFF_OPTIONS: dict[str, tuple[str, str, str]] = {
     "conditionEnemyFullLife": ("Boss on Full Life", FIGHT,
                                "only the opening hit, before the boss takes damage (not weighted into the headline: one "
                                "hit is a negligible share of a boss's life)"),
+    # (LOWLIFE1; THE USER 10 Dec: builds reserve Life or raise the Low Life floor to stay there all fight) tried only
+    # while the build isn't already there (lowlife.py's flag / PoB's reserved-pool rule hold it on: no change, no row).
+    # PoB's box also caps the hit pool at the threshold (CalcDefence 2864): the row's DPS is the payoff; the defence cost
+    # is the reservation's.
+    "conditionLowLife": ("You on Low Life all fight (not counted: the build doesn't hold it)", PLAYER,
+                         "reserve Life down to your Low Life threshold (35%, or 75% with an old Coward's Legacy): "
+                         "Infernalist's Beidat notables (33% each at 1.0: two are enough), Atziri's Communion on a "
+                         "Persistent skill, or 1.0's Coward's Legacy ('You count as on Low Life'); costs the reserved "
+                         "Life from your hit pool"),
+    "conditionLowMana": ("You on Low Mana all fight (not counted: the build doesn't hold it)", PLAYER,
+                         "hold Mana at or below your Low Mana threshold (35%, 50% with Idle Hands): spend it down, or "
+                         "with Serpent's Lesson reserve Life to 35%; your 'while not on Low Mana' lines turn off"),
 }
 assert all(var in {c.var for c in CONDITIONS} for var in KINDS), "KINDS names a condition the resolver doesn't know"
+
+
+LOW_OPTIONS = {"conditionLowLife": "OWN_LOW_LIFE", "conditionLowMana": "OWN_LOW_MANA"}
+
+
+def _own_low_readers(build: Any) -> set[str]:
+    """(LOWLIFE1) The Low Life / Low Mana boxes some line of the build's own reads (lowlife.reads)."""
+    from builder.search import lowlife
+
+    try:
+        lines = [e.get("text") or "" for e in build.call("sourceLines")["lines"]]
+    except Exception:  # noqa: BLE001 (a stand-in build without the call: no trial)
+        return set()
+    return {var for var, name in LOW_OPTIONS.items() if lowlife.reads(lines, getattr(lowlife, name))}
 
 
 def kind(var: str) -> str:
@@ -112,7 +138,10 @@ def guide(search: Any) -> list[dict]:
         trial = _other_distance(info["value"]) if var == "enemyDistance" else False
         trials.append((var, labels.get(var, var), k, trial, info["value"], True))
     config = build.call("getConfig")["input"]
+    readers = _own_low_readers(build) if whatifs else set()
     for var, (label, k, _) in (OFF_OPTIONS.items() if whatifs else ()):
+        if var in LOW_OPTIONS and var not in readers:  # (LOWLIFE1: no line of yours reads it: no trial)
+            continue
         if config.get(var) in (None, False, 0):
             trials.append((var, label, k, True, False, False))
     rows = []

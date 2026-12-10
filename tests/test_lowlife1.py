@@ -85,3 +85,18 @@ def test_beidat_10(monkeypatch):
     assert lowlife.beidat_mods(two) == []
 
 
+
+
+def test_guide_trials_only_for_own_readers():
+    from builder.search import play_guide
+
+    class Build:
+        def __init__(self, *texts):
+            self.texts = texts
+
+        def call(self, name, **_):
+            return {"lines": [{"source": "item:Belt", "text": t} for t in self.texts]}
+
+    assert play_guide._own_low_readers(Build(PAYOFF)) == {"conditionLowLife"}
+    assert play_guide._own_low_readers(Build(MANA_PAYOFF, COWARD_10)) == {"conditionLowMana"}
+    assert play_guide._own_low_readers(Build("30% increased Damage with Hits against Enemies that are on Low Life")) == set()

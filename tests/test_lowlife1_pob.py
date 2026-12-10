@@ -1,0 +1,117 @@
+"""LOWLIFE1 end to end through REAL PoB + our layer: the player's Low Life / Low Mana held all fight (lowlife.py).
+Boots one PoB engine for the module. Each case equips a belt carrying the lines on the Spark test build and compares
+PoB alone (the belt equipped, our assumptions not yet re-applied) with PoB + our layer (Assumptions.apply)."""
+
+from __future__ import annotations
+
+import faulthandler
+
+import pytest
+
+from builder.request.schema import BuildRequest, Choices
+from builder.search.context import Context, make_payload
+from builder.search.inner import Search
+from builder.search.skeletons import enumerate_skeletons
+
+FIELDS = ["Life", "LifeUnreserved", "LowLifePercentage", "Mana", "ManaUnreserved", "Speed", "CombinedDPS",
+          "PhysicalTotalHitPool", "PhysicalMaximumHitTaken"]
+CAST = "35% increased Cast Speed when on Low Life"
+TAKEN = "7% more damage taken while on Low Life"
+COWARD_05 = "You are considered on Low Life while at 75% of maximum Life or below instead"
+SERPENT_LIFE = "You count as on Low Life while at 35% of maximum Mana or below"
+SERPENT_MANA = "You count as on Low Mana while at 35% of maximum Life or below"
+PEN = "Damage Penetrates 10% Lightning Resistance if on Low Mana"
+
+
+@pytest.fixture(scope="module")
+def engine():
+    from builder.data import GameData
+
+    try:
+        GameData()
+    except FileNotFoundError:
+        pytest.skip("no game-data dump")
+    from builder.pob.engine import PobEngine
+
+    enabled = faulthandler.is_enabled()
+    faulthandler.disable()
+    yield PobEngine()
+    if enabled:
+        faulthandler.enable()
+
+
+@pytest.fixture
+def search(engine):
+    payload = make_payload(BuildRequest(main_skill="Spark", ascendancies=["Stormweaver"],
+                                        require=Choices(skills=["Mana Tempest"])))
+    skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
+    s = Search(engine, None, payload, skeleton.as_dict(), 0)
+    s.setup(quests=False)
+    return s
+
+
+def belt(search, *lines) -> dict:
+    raw = "\n".join(["Rarity: Rare", "Lowlife Test", "Utility Belt", "+200 to maximum Life", *lines])
+    search.build.call("equip", slot="Belt", raw=raw, fields=[])
+    return search.build.call("stats", fields=FIELDS)
+
+
+def settle(search) -> dict:
+    for _ in range(4):
+        if not search.assumptions.apply():
+            break
+    return search.build.call("stats", fields=FIELDS)
+
+
+def test_reserved_life_counts_payoff_downside_and_smaller_pool(search):
+    base = settle(search) if belt(search, CAST, TAKEN) else None
+    held = belt(search, "Reserves 66% of Life", CAST, TAKEN)
+    assert held["LifeUnreserved"] <= 0.35 * held["Life"] + 1
+    assert held["Speed"] == pytest.approx(base["Speed"] * 1.35, rel=0.05)  # (PoB's own reserved-pool rule)
+    assert held["PhysicalTotalHitPool"] < base["PhysicalTotalHitPool"]
+    assert held["PhysicalMaximumHitTaken"] < base["PhysicalMaximumHitTaken"]
+    after = settle(search)
+    assert after["Speed"] == pytest.approx(held["Speed"], rel=1e-3)  # (our layer adds nothing twice)
+
+
+def test_instead_plus_cross_pool_no_longer_sums_to_always(search):
+    base = settle(search) if belt(search, CAST) else None
+    pob = belt(search, COWARD_05, SERPENT_LIFE, CAST)
+    assert pob["LowLifePercentage"] == pytest.approx(110)  # (PoB: 0.75 + 0.35)
+    assert pob["Speed"] > base["Speed"] * 1.2  # Low Life at full Life: the OVERCOUNT
+    fixed = settle(search)
+    assert fixed["LowLifePercentage"] == pytest.approx(75)
+    assert fixed["Speed"] == pytest.approx(base["Speed"], rel=0.02)
+
+
+def test_plain_count_as_line_counts_without_capping_the_pool(search):
+    base = settle(search) if belt(search, CAST) else None
+    pob = belt(search, "You count as on Low Life", CAST)
+    assert pob["Speed"] == pytest.approx(base["Speed"], rel=0.02)  # (PoB reads the line as nothing)
+    ours = settle(search)
+    assert ours["Speed"] == pytest.approx(base["Speed"] * 1.35, rel=0.05)
+    assert ours["PhysicalTotalHitPool"] == pytest.approx(base["PhysicalTotalHitPool"], rel=0.02)
+
+
+def test_serpents_lesson_low_mana_on_a_reserved_life_build(search):
+    belt(search, "Reserves 66% of Life", PEN)
+    base = settle(search)
+    pob = belt(search, "Reserves 66% of Life", SERPENT_MANA, PEN)
+    assert pob["CombinedDPS"] == pytest.approx(base["CombinedDPS"], rel=0.01)  # (the Low Mana side missed)
+    ours = settle(search)
+    assert ours["CombinedDPS"] > base["CombinedDPS"] * 1.02
+
+
+def test_guide_shows_low_life_with_and_without(search, monkeypatch):
+    from builder.search import play_guide
+
+    monkeypatch.setattr(play_guide, "whatifs_on", lambda: True)
+    belt(search, CAST)
+    settle(search)
+    rows = {r["var"]: r for r in play_guide.guide(search)}
+    row = rows.get("conditionLowLife")
+    assert row and not row["counted"] and row["dps_with"] > row["dps_without"] * 1.1
+    assert "conditionLowMana" not in rows  # (no line reads Low Mana: no trial)
+    belt(search, "Reserves 66% of Life", CAST)
+    settle(search)
+    assert "conditionLowLife" not in {r["var"] for r in play_guide.guide(search)}  # (held already: no row)
