@@ -963,6 +963,8 @@ class Gear:
         rule = self.restriction(slot)
         if rule is not None:
             return [o for o in self._options[slot] if self.allowed(slot, o, rule)]
+        if self.kept_types():  # (SEARCHB25) an item banning the main or a required skill's type isn't offered
+            return [o for o in self._options[slot] if not self.bans_kept_skill(o)]
         return self._options[slot]
 
     def add_ring_slot(self) -> None:
@@ -1219,9 +1221,42 @@ class Gear:
             cached = self._restrictions = (commits, rules)
         return cached[1].get(slot)
 
+    def kept_types(self) -> list[frozenset[str]]:
+        """(SEARCHB25; skill_bans.py) The skill types of the main skill and the request's required skills, which no item
+        the gear search offers may ban (The Empty Roar for a build requiring a warcry, Tyranny's Grip or a Ceremonial
+        Halberd for a projectile-attack main skill). Read once per commit."""
+        from builder.search import skill_bans
+
+        if not skill_bans.on():
+            return []
+        build = self.build
+        commits = getattr(build, "commits", None)
+        cached = self.__dict__.get("_kept_types")
+        if cached is None or cached[0] != commits:
+            gems = getattr(self.ctx, "gems", None) or {}
+            names = list(getattr(getattr(getattr(self.ctx, "request", None), "require", None), "skills", None) or [])
+            main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+            if main and main.get("gems") and not main["gems"][0].get("support"):
+                names.insert(0, main["gems"][0]["name"])
+            types = [frozenset(gems[n].get("skillTypes") or ()) for n in dict.fromkeys(names) if n in gems]
+            cached = self._kept_types = (commits, types)
+        return cached[1]
+
+    def bans_kept_skill(self, option) -> bool:
+        """(SEARCHB25) Whether the item bans the type of the main or a required skill (kept_types)."""
+        from builder.search.skill_bans import banned, item_bans
+
+        kept = self.kept_types()
+        if not kept or option is None:
+            return False
+        bans = item_bans(getattr(option, "raw", "") or "")
+        return bool(bans) and any(banned(types, bans) for types in kept)
+
     def allowed(self, slot: str, option: ItemOption | None, rule: str | None = None) -> bool:
         if option is None:
             return True
+        if self.bans_kept_skill(option):  # (SEARCHB25: a skill-type ban on the main or a required skill)
+            return False
         rule = rule or self.restriction(slot)
         if rule == "empty":
             return False
