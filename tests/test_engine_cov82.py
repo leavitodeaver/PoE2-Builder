@@ -87,3 +87,55 @@ def test_annihilation_under_despair_is_chaos_damage(engine):
     print("PROBE annihilation chaos", rows, flush=True)
     assert rows["converted"][0] > 0 and rows["converted"][1] > rows["converted"][0] * 1.2
     assert rows["physical"][1] == pytest.approx(rows["physical"][0], rel=1e-6)
+
+
+# --- (2) POBA3's finding 6: a tag list with a gap at the start (bridge.closeTagGaps) ----------------------------------
+
+DOOMFLETCH = "Attacks with this Weapon gain 100% of Physical damage as Extra damage of each Element"
+
+
+def test_coverage_writer_keeps_tags_after_a_gap(engine):
+    """PoB's rule mod(name, "BASE", n, nil, tag, tag) stores the tags at [2] and [3]; the coverage writer (modDesc) walked
+    them with ipairs and wrote the mod untagged. Now every mod keeps its {Hand}Attack and Attack-skill tags."""
+    result = engine.call("auditLines", lines=[DOOMFLETCH])["results"][0]
+    print("PROBE doomfletch parse", result["mods"], flush=True)
+    assert result["supported"] and len(result["mods"]) == 3
+    for mod in result["mods"]:
+        assert "Condition={Hand}Attack" in mod["g"] and any(t.startswith("SkillType=") for t in mod["g"])
+
+
+def _doomfletch(with_line: bool) -> str:
+    import json
+
+    from builder import ROOT
+
+    path = ROOT / "data" / "pob-bb52d6b368" / "uniques.json"
+    if not path.exists():
+        pytest.skip("no PoB data dump")
+    raw = next(u["raw"] for u in json.loads(path.read_text(encoding="utf-8"))["uniques"] if u["name"] == "Doomfletch")
+    lines = [ln for ln in raw.splitlines() if not ln.startswith("{variant:1}")]
+    if not with_line:
+        lines = [ln for ln in lines if "Extra damage of each Element" not in ln]
+    return "\n".join(lines)
+
+
+
+
+def test_doomfletch_line_gives_its_attacks_and_not_spells(engine):
+    """Before COV82 PoB's EvalMod (ipairs) saw no tags on the line, so a Physical spell gained 100% of its Physical as each
+    element from the bow (an OVERCOUNT). Now: the bow's attack gains, the spell doesn't."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Rain of Arrows 20/0 1", fullDPS=True)
+    engine.call("addSkillGroup", text="Bone Cage 20/0 1", fullDPS=True)
+    rows = {}
+    for label, with_line in (("with", True), ("without", False)):
+        engine.call("equip", slot="Weapon 1", fields=[], raw=_doomfletch(with_line))
+        full = engine.call("stats", fields=["SkillDPS"])
+        rows[label] = {}
+        for d in full.get("SkillDPS") or []:
+            rows[label][d["name"]] = rows[label].get(d["name"], 0) + d["dps"]
+    print("PROBE doomfletch dps", rows, flush=True)
+    assert rows["without"].get("Rain of Arrows", 0) > 0 and rows["without"].get("Bone Cage", 0) > 0
+    assert rows["with"]["Rain of Arrows"] > rows["without"]["Rain of Arrows"] * 1.5
+    assert rows["with"]["Bone Cage"] == pytest.approx(rows["without"]["Bone Cage"], rel=1e-6)

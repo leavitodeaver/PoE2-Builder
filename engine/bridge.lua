@@ -77,6 +77,48 @@ do
 	end
 end
 
+-- (COV82, from POBA3's finding 6) Tag lists with a gap at the start. PoB's modLib.createMod puts a mod's tags at
+-- select(tagStart, ...), so a rule written mod(name, type, value, nil, tag, tag) (the nil a source PoB never passes)
+-- stores mod[1] = nil, mod[2] = tag, mod[3] = tag. Every reader walks tags with ipairs (ModStore:EvalMod 495, Item.lua's
+-- {Hand} substitution 2463), which stops at the nil, so the mod applies with NO tags. Doomfletch's "Attacks with this
+-- Weapon gain N% of Physical damage as Extra damage of each Element" (ModParser 3742-3746, ModCache 6678-6679) then
+-- applied to every skill, spells and either hand's attacks too (an OVERCOUNT). The tags are moved down to close the gap,
+-- on every parse from now on; this runs before every other parseMod wrapper here, so they all see the closed list.
+-- (checked: the rules that pass nil before a tag, ModParser 3743-3745, 4942-4945, 5592, 6141, 6144; ModCache lines
+-- whose mod table starts at [2] or later: only these two; the others' lines are in no PoE2 data: grep of Data/ and the
+-- tree for "sacrificial zeal", "charges used by charms granted", the PoE1 skill names)
+function bridge.closeTagGaps(list)
+	for _, mod in ipairs(list or { }) do
+		local last = table.maxn(mod)
+		if last > 0 and (mod[1] == nil or #mod ~= last) then
+			local tags = { }
+			for i = 1, last do
+				if mod[i] ~= nil then
+					tags[#tags + 1] = mod[i]
+				end
+				mod[i] = nil
+			end
+			for i, tag in ipairs(tags) do
+				mod[i] = tag
+			end
+		end
+		if type(mod.value) == "table" and type(mod.value.mod) == "table" then
+			bridge.closeTagGaps({ mod.value.mod })
+		end
+	end
+	return list
+end
+do
+	local parse = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parse(line, ...)
+		if type(list) == "table" then
+			bridge.closeTagGaps(list)
+		end
+		return list, extra
+	end
+end
+
 -- Correction to PoB's parse of "while a (Rare or) Unique Enemy is in your Presence" and "while a Pinnacle Atlas Boss is
 -- in your Presence" (Modules/ModParser.lua): PoB tags them with the enemy's rarity only, so a boss counted as in your
 -- Presence at any distance. Such a modifier also needs PoB's own EnemyInPresence condition (CalcPerform: the Presence
@@ -10003,16 +10045,21 @@ end
 -- flags, keyword flags, tags as "Type=var", "!Type=var" when negated; an inner modifier as `i`)
 local function modDesc(mod)
 	local tags = { }
-	for _, tag in ipairs(mod) do
-		local value = tag.var or (tag.varList and table.concat(tag.varList, "|")) or tag.skillType or tag.skillName
-			or tag.stat or (tag.statList and table.concat(tag.statList, "|")) or tag.keyword or tag.skillId
-		-- (COV35) the actor on a varList too: "while a Rare or Unique Enemy is in your Presence" is an enemy ActorCondition
-		-- with varList {NearbyRareOrUniqueEnemy, RareOrUnique}; without the actor the audit read it as the player's own
-		-- conditions and called it never set (the boss Configuration sets the enemy's RareOrUnique, ConfigOptions 1980-2099)
-		if tag.actor and (tag.var or tag.varList) then
-			value = tag.actor .. ":" .. value
+	-- (COV82, POBA3's finding 6) every numbered key up to table.maxn, not ipairs: a tag list with a gap at the start
+	-- (bridge.closeTagGaps) was written as untagged
+	for i = 1, table.maxn(mod) do
+		local tag = mod[i]
+		if type(tag) == "table" then
+			local value = tag.var or (tag.varList and table.concat(tag.varList, "|")) or tag.skillType or tag.skillName
+				or tag.stat or (tag.statList and table.concat(tag.statList, "|")) or tag.keyword or tag.skillId
+			-- (COV35) the actor on a varList too: "while a Rare or Unique Enemy is in your Presence" is an enemy ActorCondition
+			-- with varList {NearbyRareOrUniqueEnemy, RareOrUnique}; without the actor the audit read it as the player's own
+			-- conditions and called it never set (the boss Configuration sets the enemy's RareOrUnique, ConfigOptions 1980-2099)
+			if tag.actor and (tag.var or tag.varList) then
+				value = tag.actor .. ":" .. value
+			end
+			tags[#tags + 1] = (tag.neg and "!" or "") .. tostring(tag.type) .. (value ~= nil and ("=" .. tostring(value)) or "")
 		end
-		tags[#tags + 1] = (tag.neg and "!" or "") .. tostring(tag.type) .. (value ~= nil and ("=" .. tostring(value)) or "")
 	end
 	local value, inner = mod.value, nil
 	if type(value) == "table" then
