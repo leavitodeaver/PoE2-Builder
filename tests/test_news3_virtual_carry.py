@@ -37,6 +37,8 @@ class FakeEngine:
             return {"className": self.cls, "ascendClassName": self.asc, "level": 90, "warnings": [], "stats": {}}
         if method == "resetConfig":
             raise Reached(method)
+        if method == "getConfig":
+            return {"input": {}}
         return {}
 
 
@@ -128,3 +130,27 @@ def test_a_build_with_no_virtual_class_carries_nothing():
     assert inner._virtual_state(build) == {"class_ascendancy": "Titan"}
     maa.put_virtual_state(build, None)  # (a no-op)
     assert build.call("facts")["className"] == "Warrior"
+
+
+@pytest.mark.parametrize("class_name,ascendancy,host", CASES)
+def test_a_restore_without_carry_keeps_the_virtual_ascendancy(class_name, ascendancy, host, monkeypatch):
+    """(the manager 10 Dec 13:26) Build.snapshot / restore with POE2_SEARCH_CARRY=0 (a gate arm): carried() isn't saved,
+    so the snapshot keeps the virtual fields itself, and the restore puts them back after its loadXml."""
+    from builder.search import state
+
+    monkeypatch.setattr(state, "CARRY", False)
+    build = made(class_name, ascendancy)
+    before = inner._virtual_state(build)
+    build.equipped, build.score, build.stats, build.extra_stats = {}, 1.0, {}, {}
+    build.recovery_sources, build.character_runes, build.snapshot_state = {}, {}, None
+    snap = build.snapshot()
+    assert "carried" not in snap and snap["virtual"] == before
+
+    def stop():
+        raise Reached("after_load")
+    build.after_load = [stop]
+    with pytest.raises(Reached):  # (stopped at its hooks, after the loadXml and the put-back)
+        build.restore({**snap, "config": None})
+    facts = build.call("facts")
+    assert (facts["className"], facts["ascendClassName"]) == (class_name, ascendancy)
+    assert inner._virtual_state(build) == before
