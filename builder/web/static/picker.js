@@ -142,15 +142,73 @@ const Picker = (() => {
       opts.onClose?.();
     }
 
-    function pick(name) {
+    // (UI2, the manager's review 10 Dec 10:04) The field only ever holds a real entry. A single field remembers its
+    // last valid pick (empty = "any"); typed text counts once it is exactly an entry's name (any case), with the same
+    // effect as clicking it; text that matches nothing is not taken: the field goes back to its last pick and says so.
+    let lastValid = opts.single ? input.value.trim() : "";
+    const flag = make("p", "picker-flag");
+    flag.setAttribute("role", "status");
+    flag.hidden = true;
+    wrap.append(flag);
+
+    function say(text) {
+      flag.textContent = text;
+      flag.hidden = !text;
+    }
+
+    function fireChange() {
+      input.dispatchEvent(new Event("change", { bubbles: true })); // (synthetic: our own listener lets it through)
+    }
+
+    function exactly(text) {
+      const wanted = text.trim().toLowerCase();
+      return wanted ? opts.items().find((item) => item.name.toLowerCase() === wanted) || null : null;
+    }
+
+    /** Take what the field holds now (on leaving it, Enter, a load): an exact entry, empty, or nothing. */
+    function commit() {
+      const text = input.value.trim();
+      if (opts.single) {
+        if (!text) {
+          input.value = "";
+          if (lastValid !== "") { lastValid = ""; say(""); fireChange(); }
+          return;
+        }
+        const hit = exactly(text);
+        if (hit) {
+          const changed = hit.name !== lastValid || input.value !== hit.name;
+          input.value = hit.name;
+          lastValid = hit.name;
+          // (a second commit of the same pick, leaving the field after a refusal, keeps the refusal's note showing)
+          if (changed) { say(""); fireChange(); opts.onPick?.(hit.name); }
+          return;
+        }
+        input.value = lastValid;
+        say(`“${text}” isn't in the list, so it wasn't taken${lastValid ? `: still ${lastValid}` : ""}. Pick one from the list.`);
+        fireChange();
+        return;
+      }
+      if (!text) return;
+      input.value = "";
+      const hit = exactly(text);
+      if (!hit) { say(`“${text}” isn't in the list, so it wasn't added. Pick one from the list.`); return; }
+      say("");
+      if (!(opts.exclude ? opts.exclude() : new Set()).has(hit.name)) opts.onPick?.(hit.name);
+    }
+
+    function pick(name, byMouse = false) {
+      say("");
       if (opts.single) {
         input.value = name;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
+        lastValid = name;
+        fireChange();
       } else {
         input.value = "";
       }
       close();
       opts.onPick?.(name);
+      // a click is done with the field: the next click or key goes where the user points, not back into it
+      if (byMouse && input.isConnected) input.blur();
     }
 
     list.addEventListener("scroll", () => {
@@ -159,29 +217,45 @@ const Picker = (() => {
     // mousedown keeps the focus in the field (so the list doesn't close before the click lands)
     panel.addEventListener("mousedown", (event) => event.preventDefault());
     list.addEventListener("click", (event) => {
+      // (a field inside a <label>, the main skill's: the browser would pass the click on to the field and open it again)
+      event.preventDefault();
       const li = event.target.closest(".picker-row");
-      if (li) pick(matches[Number(li.dataset.index)].name);
+      if (li) pick(matches[Number(li.dataset.index)].name, true);
     });
     toggle.addEventListener("mousedown", (event) => event.preventDefault());
-    toggle.addEventListener("click", () => { if (panel.hidden) { input.focus(); open(); } else close(); });
+    toggle.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (panel.hidden) { input.focus(); open(); } else close();
+    });
+    // the browser's own change (typed text, on leaving the field) never reaches the page: commit() decides what counts
+    input.addEventListener("change", (event) => {
+      if (event.isTrusted) { event.stopImmediatePropagation(); commit(); }
+    });
     input.addEventListener("focus", () => { if (panel.hidden) open(); });
     input.addEventListener("click", () => { if (panel.hidden) open(); });
-    input.addEventListener("input", () => { input.dataset.typing = "1"; if (panel.hidden) open(); else draw(); });
-    input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
+    input.addEventListener("input", () => { say(""); input.dataset.typing = "1"; if (panel.hidden) open(); else draw(); });
+    input.addEventListener("blur", () => setTimeout(() => {
+      if (document.activeElement !== input) { commit(); close(); }
+    }, 120));
     input.addEventListener("keydown", (event) => {
       if (event.key === "ArrowDown") { event.preventDefault(); if (panel.hidden) open(); setActive(active + 1); }
       else if (event.key === "ArrowUp") { event.preventDefault(); setActive(active - 1); }
-      else if (event.key === "Escape") { if (!panel.hidden) { event.preventDefault(); close(); } }
-      else if (event.key === "Enter") {
+      else if (event.key === "Escape") {
+        if (!panel.hidden) { event.preventDefault(); input.value = opts.single ? lastValid : ""; close(); }
+      } else if (event.key === "Enter") {
         event.preventDefault();
-        const typed = input.value.trim().toLowerCase();
-        const exact = matches.find((item) => item.name.toLowerCase() === typed);
-        const chosen = active >= 0 ? matches[active] : exact || (matches.length === 1 ? matches[0] : null);
+        const chosen = active >= 0 ? matches[active] : exactly(input.value) || (matches.length === 1 ? matches[0] : null);
         if (chosen) pick(chosen.name);
+        else commit();
       } else if (event.key === "Tab") close();
     });
 
-    const api = { input, wrap, open, close, refresh: () => { if (!panel.hidden) draw(); } };
+    const api = {
+      input, wrap, open, close, refresh: () => { if (!panel.hidden) draw(); },
+      // after the page writes a value itself (a saved request loaded): take it if it is an entry, else drop it, flagged
+      settle: () => { lastValid = ""; commit(); },
+      flagged: () => !flag.hidden,
+    };
     return api;
   }
 

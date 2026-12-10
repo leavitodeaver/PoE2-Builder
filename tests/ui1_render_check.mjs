@@ -51,9 +51,10 @@ class El extends Node_ {
   setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k] ?? null; }
   hasAttribute(k) { return k in this.attrs; } removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(type, fn) { (this.on ??= {})[type] = [...(this.on[type] || []), fn]; }
-  dispatchEvent(ev) { for (const fn of this.on?.[ev.type] || []) fn(ev); return true; }
+  dispatchEvent(ev) { for (const fn of this.on?.[ev.type] || []) { if (ev.stopped) break; fn(ev); } return true; }
   // (UI2) fire an event at this element and its ancestors, as a browser bubbles it
-  fire(type, extra = {}) { const ev = { type, target: this, preventDefault() {}, ...extra }; for (let n = this; n instanceof El; n = n.parentNode) n.dispatchEvent(ev); return ev; }
+  fire(type, extra = {}) { const ev = { type, target: this, preventDefault() { this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...extra }; for (let n = this; n instanceof El && !ev.stopped; n = n.parentNode) n.dispatchEvent(ev); return ev; }
+  blur() { this.blurred = (this.blurred || 0) + 1; }
   scrollIntoView() {} focus() {} getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0 }; }
   closest(sel) { let n = this; while (n instanceof El) { if (matches(n, sel)) return n; n = n.parentNode; } return null; }
   querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children) { if (matches(c, sel)) out.push(c); walk(c); } }; walk(this); return out; }
@@ -93,7 +94,7 @@ const context = {
   document: doc, console, Node: Node_, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
   fetch: fetchStub, localStorage: store(), sessionStorage: store(), navigator: { clipboard: {} },
   setTimeout: () => 0, clearTimeout: () => {}, structuredClone, CustomEvent: class {},
-  Event: class { constructor(type) { this.type = type; } },
+  Event: class { constructor(type) { this.type = type; } preventDefault() { this.defaultPrevented = true; } stopImmediatePropagation() { this.stopped = true; } },
   window: { addEventListener() {} }, addEventListener() {}, location: { hash: '' }, confirm: () => false, matchMedia: () => ({ matches: false }),
   innerWidth: 1200, innerHeight: 800, scrollX: 0, scrollY: 0,
   Date, Math, JSON, Promise, Set, Map, Object, Array, String, Number, RegExp, Error, encodeURIComponent, decodeURIComponent,
@@ -134,6 +135,56 @@ const single = context.Picker.attach(null, { items: () => names.map((name) => ({
 single.input.fire('focus');
 single.wrap.querySelectorAll('.picker-row')[2].fire('click');
 pickerOut.single = single.input.value;
+// (UI2, the manager's review 10 Dec 10:04) (1) a click on a row closes the list, stops the click there (a <label> around
+// the field would pass it on and open the list again) and lets go of the field; (2) only an entry is ever taken
+const pageSaw = [];
+const main = context.Picker.attach(null, { items: () => names.map((name) => ({ name })), single: true,
+  onPick: (name) => pageSaw.push(`pick ${name}`) });
+doc.body.append(main.wrap);
+main.input.addEventListener('change', () => pageSaw.push(`change ${main.input.value}`));
+const mainPanel = main.wrap.querySelector('.picker-panel');
+const flagText = (p) => { const f = p.wrap.querySelector('.picker-flag'); return f.hidden ? '' : f.textContent; };
+main.input.fire('focus');
+const click = main.wrap.querySelectorAll('.picker-row')[0].fire('click');
+const fix = { clickStopped: !!click.defaultPrevented, closedAfterClick: mainPanel.hidden, letGo: main.input.blurred === 1,
+  value: main.input.value };
+main.input.value = 'fireball';  // typed, exactly an entry (another case), then leaving the field
+main.input.fire('input');
+main.input.fire('change', { isTrusted: true });
+fix.typedExact = main.input.value;
+main.input.value = 'Fireballspell echo';  // typed, no entry
+main.input.fire('input');
+main.input.fire('change', { isTrusted: true });
+fix.typedJunk = { value: main.input.value, flag: flagText(main) };
+main.input.value = 'Fireballspell echo';  // the same, with Enter
+main.input.fire('input');
+main.input.fire('keydown', { key: 'Enter' });
+fix.enterJunk = main.input.value;
+main.input.value = 'nonsense';  // a saved request's free text, loaded by the page
+main.settle();
+fix.settled = { value: main.input.value, flag: flagText(main) };
+main.input.value = 'Gem 007';
+main.settle();
+fix.settledValid = main.input.value;
+fix.pageSaw = pageSaw;
+// the same in a list field (Require / Ban, a support slot): an exact name is added, anything else isn't
+const multiPicked = [];
+const multi = context.Picker.attach(null, { items: () => names.map((name) => ({ name })), onPick: (name) => multiPicked.push(name) });
+doc.body.append(multi.wrap);
+multi.input.fire('focus');
+multi.wrap.querySelectorAll('.picker-row')[3].fire('click');
+fix.multiLetGo = multi.input.blurred === 1;
+multi.input.value = 'gem 010';
+multi.input.fire('input');
+multi.input.fire('change', { isTrusted: true });
+multi.input.value = 'GEM 011';
+multi.input.fire('input');
+multi.input.fire('keydown', { key: 'Enter' });
+multi.input.value = 'zzz';
+multi.input.fire('input');
+multi.input.fire('keydown', { key: 'Enter' });
+fix.multi = { picked: multiPicked, left: multi.input.value, flag: flagText(multi) };
+pickerOut.fix = fix;
 // (UI2) skill cards: the main skill and each required skill with support_slots slots; a pinned support fills one and
 // goes out as request.skill_supports; a removed skill takes its pins with it
 const cards = vm.runInContext(`(() => {

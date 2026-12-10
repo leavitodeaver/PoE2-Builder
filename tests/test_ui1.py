@@ -202,3 +202,18 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert len(cards["filled"]) == 1 and cards["filled"][0].endswith("Chain I×"), cards  # (icon letter, name, ×)
     assert json.loads(cards["pins"]) == [{"skill": "Arc", "supports": ["Chain I"]}]  # the stale "Ghost" pin is gone
     assert json.loads(cards["afterRemove"]) == [{"skill": "Arc", "supports": ["Chain I"]}]
+    # (UI2, the manager's review 10 Dec 10:04) (1) a click on a row closes the list, stops there (no <label> re-open)
+    # and lets go of the field, in a single field and a list field alike; (2) the field only takes entries: typed text
+    # that is exactly an entry (any case) counts as picked (the page hears it, as for a click), text that matches
+    # nothing is refused with a note (a single field keeps its last pick), and a loaded free-text value is dropped
+    fix = picker["fix"]
+    assert fix["clickStopped"] and fix["closedAfterClick"] and fix["letGo"] and fix["value"] == "Gem 000", fix
+    assert fix["typedExact"] == "Fireball"
+    assert fix["typedJunk"]["value"] == "Fireball" and "isn't in the list" in fix["typedJunk"]["flag"]
+    assert fix["enterJunk"] == "Fireball"
+    assert fix["settled"]["value"] == "" and "nonsense" in fix["settled"]["flag"]
+    assert fix["settledValid"] == "Gem 007"
+    assert "pick Fireball" in fix["pageSaw"] and not any("echo" in s or "nonsense" in s for s in fix["pageSaw"])
+    assert fix["multiLetGo"]
+    assert fix["multi"]["picked"] == ["Gem 003", "Gem 010", "Gem 011"] and fix["multi"]["left"] == ""
+    assert "zzz" in fix["multi"]["flag"]

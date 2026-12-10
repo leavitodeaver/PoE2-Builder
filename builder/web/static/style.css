@@ -517,3 +517,6 @@ table.choices th[scope="row"] { text-align: left; font-weight: normal; color: va
 .asc-pill { display: inline-flex; align-items: center; gap: 8px; }
 .hero-portrait { margin-right: 4px; }
 .result-entry .art-portrait { margin-right: 2px; }
+/* (UI2) "isn't in the list" under a picker */
+.picker { flex-wrap: wrap; }
+.picker-flag { flex: 1 0 100%; margin: 4px 0 0; font-size: 0.78rem; color: var(--bad); }

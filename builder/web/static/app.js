@@ -93,7 +93,7 @@ function renderClassCards() {
   const card = (value, label) => el("button", { type: "button", class: `class-card${value === chosen ? " chosen" : ""}`,
     "aria-pressed": value === chosen ? "true" : "false", onclick: () => {
       $("class_name").value = value;
-      $("class_name").dispatchEvent(new Event("change"));
+      $("class_name").dispatchEvent(new Event("change", { bubbles: true })); // (bubbles: the form's footer line follows)
     } }, value && globalThis.Art ? Art.portrait(value, null, 72) : el("span", { class: "art-portrait art-none any", style: "--size: 72px" }, "?"),
     el("span", { class: "class-card-name" }, label));
   holder.replaceChildren(card("", "Any class"), ...Object.keys(options.classes).map((name) => card(name, name)));
@@ -146,6 +146,7 @@ function choiceChip(mode, key, name) {
 // supports, and you can click on one of the empty slots to force it to use the support in that skill"). skillPins:
 // {skill: [supports]}, sent as request.skill_supports; the search keeps each in that skill's group (builder/search/pins)
 let skillPins = {};
+const singlePickers = []; // the main skill's and the weapon unique's pickers (settled after a request loads)
 const supportFits = {}; // skill -> Promise of the supports PoB says fit it (/api/supports_for), or null (unknown)
 
 function fitsFor(skill) {
@@ -176,14 +177,16 @@ function supportSlot(skill, index, card) {
     slot.textContent = "loading…";
     const fits = await fitsFor(skill);
     const fitSet = fits ? new Set(fits) : null;
-    const note = el("p", { class: "slot-note" }, fits ? `${fits.length} supports can go in ${skill}`
+    const offered = pickerItems("supports").filter((item) => !fitSet || fitSet.has(item.name)).length;
+    const note = el("p", { class: "slot-note" }, fits ? `${offered} supports can go in ${skill} (Path of Building's support rules)`
       : "Couldn't ask Path of Building which supports fit: showing them all (the search says if one can't)");
     const picker = Picker.attach(null, {
       items: () => pickerItems("supports").filter((item) => !fitSet || fitSet.has(item.name)),
       kind: "gem", placeholder: "Search supports…", ariaLabel: `Support to pin into ${skill}`,
       exclude: () => new Set([...(skillPins[skill] || []), ...choices.forbid.supports]),
       onPick: (picked) => { skillPins[skill] = [...(skillPins[skill] || []), picked]; },
-      onClose: () => setTimeout(drawSkillCards, 0),
+      // (the slot goes back to its card when the list closes; one that just said "isn't in the list" stays to show it)
+      onClose: () => setTimeout(() => { if (!picker.flagged()) drawSkillCards(); }, 0),
     });
     slot.replaceWith(el("div", { class: "slot picking" }, picker.wrap, note));
     picker.input.focus();
@@ -357,6 +360,8 @@ function writeForm(request) {
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
   ownedItems.forEach((item) => readOwned(item.text, item.slot).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
+  // (UI2) a saved name that is no entry (free text saved before 10 Dec) is dropped, with a note; a valid one gets its card
+  for (const picker of singlePickers) picker.settle();
   set("offhand", request.offhand);
   set("weapon_swap", request.weapon_swap);
   set("defence", request.defence);
@@ -1369,11 +1374,11 @@ async function start() {
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
   buildDatalists();
   // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
-  Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true, placeholder: "Any",
-    ariaLabel: "Main skill (empty: any)" });
+  singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,
+    placeholder: "Any", ariaLabel: "Main skill (empty: any)" }));
   $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
-  Picker.attach($("weapon_unique"), { items: () => pickerItems("uniques").filter((u) => isWeaponUnique(u.name)),
-    kind: "unique", single: true, placeholder: "Any", ariaLabel: "Specific unique weapon (empty: any)" });
+  singlePickers.push(Picker.attach($("weapon_unique"), { items: () => pickerItems("uniques").filter((u) => isWeaponUnique(u.name)),
+    kind: "unique", single: true, placeholder: "Any", ariaLabel: "Specific unique weapon (empty: any)" }));
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it
   const leagueWarnings = options.default_league_warnings || [];
