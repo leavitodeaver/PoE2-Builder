@@ -24496,9 +24496,17 @@ PRESENCE_LOWEST_ENTRY = "model-mech116-presence-lowest-ignite"
 # own elemental damage over time as well, by type: each of PoB's FireDot / ColdDot / LightningDot x (1 - lowest) /
 # (1 - that resistance), under the same Presence share. Added as a separate source scaled by the what-if's own TotalDot
 # (PoB's skill DoT keyword FireDot is on its Ignite cfg too, CalcOffence 5213, so a FireDot MORE would also scale the
-# Ignite the AilmentMagnitude mod above already covers). Your Burning Ground (PoB's BurningGroundDPS, on the player's
-# modDB) is not scaled here: named. Chill / Shock / Freeze deal no damage; Poison and Bleeding aren't Elemental.
-PRESENCE_LOWEST_DOT_FIELDS = ["FireDot", "ColdDot", "LightningDot", "TotalDot", "TotalDotInstance"]
+# Ignite the AilmentMagnitude mod above already covers). Chill / Shock / Freeze deal no damage; Poison and Bleeding
+# aren't Elemental.
+# (MECHD34; the manager 10 Dec 13:35 (3), POBAFIX3's named UNDERCOUNT) Burning Ground is Fire damage over time the boss
+# resists with its Fire resistance (PoB CalcOffence 6020-6024: the dropped ground's effMult is calcResistForType("Fire")),
+# so it meets the lowest one too: PoB's BurningGroundDPS x (the Fire ratio - 1), an added source scaled by the what-if's
+# own BurningGroundDPS. Except a ground made from the Ignite (BurningGroundFromIgnite, IgniteDpsAsBurningGround): PoB
+# builds it from the Ignite's baseVal, which carries AilmentMagnitude (CalcOffence 5353-5357, 5408-5412), so the Ignite
+# mod above already scales it. A skill whose own damage over time IS its Burning Ground (dotIsBurningGround: PoB sets its
+# TotalDot to 0, CalcOffence 6155-6160) is read here too (its FireDot part above gets nothing, its TotalDot being 0).
+PRESENCE_LOWEST_DOT_FIELDS = ["FireDot", "ColdDot", "LightningDot", "TotalDot", "TotalDotInstance", "BurningGroundDPS",
+                              "BurningGroundFromIgnite"]
 
 
 def presence_lowest_ignite(texts: list[str], resists: dict, presence: dict, main_name: str | None,
@@ -24519,13 +24527,18 @@ def presence_lowest_ignite(texts: list[str], resists: dict, presence: dict, main
     per = total / instance if instance > 0 else 0.0
     dot_extra = {e: number(dots.get(f"{e}Dot")) * per * (ratios[e] - 1) for e in res
                  if number(dots.get(f"{e}Dot")) > 0 and ratios[e] > 1 + 1e-9}
+    ground = number(dots.get("BurningGroundDPS"))
+    from_ignite = dots.get("BurningGroundFromIgnite") in (True, 1, "true", "True")
+    ground_extra = ground * (ratio - 1) if ground > 0 and not from_ignite and ratio > 1 + 1e-9 else 0.0
+    if ground_extra > 0:  # (MECHD34: the note above)
+        dot_extra["Burning Ground (Fire)"] = ground_extra
     extra = sum(dot_extra.values())
     if ratio <= 1 + 1e-9 and extra <= 0:
         return [], []
     where = str(presence.get("_boss_presence_how") or "")
     label = "Enemies in your Presence resist with their lowest resistance: your Ignite*"
     dot_label = "Enemies in your Presence resist with their lowest resistance: your skill's damage over time*"
-    dot_bits = ", ".join(f"{e} x{ratios[e]:.3f} (+{v:,.1f} DPS)" for e, v in dot_extra.items())
+    dot_bits = ", ".join(f"{e} x{ratios.get(e, ratio):.3f} (+{v:,.1f} DPS)" for e, v in dot_extra.items())
     if not presence.get("_boss_in_presence"):
         notes = []
         if ratio > 1 + 1e-9:
@@ -24557,7 +24570,12 @@ def presence_lowest_ignite(texts: list[str], resists: dict, presence: dict, main
             "play": (f"Keep the boss in your Presence: your Ignite meets its {lowest_name} resistance ({lowest:g}%), "
                      f"not its Fire ({fire:g}%): x{ratio:.3f}.")})
     if extra > 0:
-        mods.append(added_input("PresenceLowestDot", extra, field="TotalDot", factor=extra / total))
+        skill_extra = extra - ground_extra
+        if skill_extra > 0:
+            mods.append(added_input("PresenceLowestDot", skill_extra, field="TotalDot", factor=skill_extra / total))
+        if ground_extra > 0:  # (MECHD34) the Burning Ground part, scaled by the what-if's own BurningGroundDPS
+            mods.append(added_input("PresenceLowestGround", ground_extra, field="BurningGroundDPS",
+                                    factor=ground_extra / ground))
         notes.append({
             "label": dot_label, "value": f"+{extra:,.1f} DPS", "confidence": "MEDIUM-HIGH", "entry": PRESENCE_LOWEST_ENTRY,
             "basis": (f"(POBAFIX3, RESEARCH105 R105-5) the line changes how the boss resists, so {main_name}'s own "
