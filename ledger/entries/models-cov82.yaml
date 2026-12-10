@@ -127,7 +127,8 @@
   title: "A main skill's own knockback-distance 'more' against a Unique (Wind Serpent's Fury's +200% vs Unique, its quality's +1.5% a point) scales COV78's walk-back push (models.knockback_more)"
   kind: model
   model: knockback_walk_back
-  stats: ["knockback_distance_+%_final_vs_unique_enemies", "active_skill_knockback_distance_+%_final"]
+  stats: ["knockback_distance_+%_final_vs_unique_enemies", "active_skill_knockback_distance_+%_final",
+          "base_knockback_distance"]
   skill: ["Wind Serpent's Fury"]
   confidence: LOW
   notes: >-
@@ -143,6 +144,16 @@
     COV78's LOW assumption (R96: no unit for base_knockback_distance, WSF's 1500 the largest of any skill: its base
     may be larger too, UNVERIFIED, a RESEARCH104 question). Whether the push carries the boss out of the build's own
     ground effects (Shocked / Jagged / Chilled Ground) is not modelled: RESEARCH104 question, COV82's report.
+    base_knockback_distance (AUDIT70 A67-87, moved here from gem72-knockback-distance-pinnacle): since COV82's
+    7067e49f8 a main skill whose own stats carry it > 0 knocks back every hit (its one display "Knocks Back Enemies";
+    PoB gives WSF no KnockbackChanceOnHit, probe POE2T17410), so it switches the walk back on. Does any set carry it
+    with cannot_knockback? (checked: game 26650308 GrantedEffectStatSets by stat index, every column: one,
+    WindSerpentsFuryKnockbackExplosionPlayer, where cannot_knockback is implicit and base_knockback_distance sits in
+    IgnoredStats, so the explosion pushes nothing; the model counts one push a use from the Thrust's 1500: no change;
+    PoB Data/Skills: cannot_knockback on Glacial Cascade's Final Burst alone, which has no base_knockback_distance.)
+    Open (UNVERIFIED, for research): WSF's Serpent set carries base_knockback_distance -1000 (a pull?); if the
+    Serpent pulls the pushed boss back, the net push is smaller and the walk back an OVERCOUNT; left as it is (the
+    model reads > 0 only, the Thrust's push), named in COV83's report.
   sources: ["scratch/manager/research/pinnacle-knockback-distance-r96.md (R95-20)", "builder/search/models.py (knockback_more, COV82)"]
   test_in_game: "A WSF thrust on a pinnacle against a known floor tile would size the base push."
   status: proposed
