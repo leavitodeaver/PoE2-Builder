@@ -14957,7 +14957,14 @@ class Assumptions:
         radius = number((sets[0] if sets else {}).get("AreaOfEffectRadius")) / 10
         area_in = any(m.get("kind") == "Line" and m.get("skill") == models.PLAGUE_BEARER and "Area of Effect" in m["line"]
                       for m in self.mods or [])  # (its 600% more area line, by name: in PoB's radius already)
-        poison = number(build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS")) if main != models.PLAGUE_BEARER else 0.0
+        source = ""
+        if main != models.PLAGUE_BEARER:
+            poison = number(build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
+        else:  # (MECHBB7, models.PLAGUE_MAIN_SOURCE's note: its store from the other groups' Poisons)
+            poison, other_sum, other_how = self.plague_other_poison()
+            source = (f"{models.PLAGUE_MAIN_SOURCE} ({other_how}: {poison:,.1f} a second; row, their sum, "
+                      f"{other_sum:,.1f}; its own nova's Poisons aren't stored)" if other_how
+                      else f"{models.PLAGUE_MAIN_SOURCE} (no other enabled group Poisons the boss: 0)")
         types = set(skill_types_of(build.ctx, main)) if main else set()
         from builder.search import bosses
         boss = getattr(getattr(getattr(build, "ctx", None), "request", None), "boss", None) or bosses.DEFAULT
@@ -14972,7 +14979,41 @@ class Assumptions:
                                           at_target=at_target, forbidden=set(build.ctx.request.forbid_ledger_entries),
                                           boss_armour=number(build.call("getConfig")["input"].get("enemyArmour")),
                                           taken=plague_taken(build),  # (MECHB118, R101-56: the boss's damage taken)
-                                          chaos_resist=number(build.call("getConfig")["input"].get("enemyChaosResist")))
+                                          chaos_resist=number(build.call("getConfig")["input"].get("enemyChaosResist")),
+                                          source=source)
+
+    def plague_other_poison(self) -> tuple[float, float, str]:
+        """(MECHBB7, models.PLAGUE_MAIN_SOURCE's note) (the strongest other group's Poison DPS on the boss, their sum, how)
+        for a Plague Bearer MAIN's store: every enabled non-main group's active skills (Plague Bearer and minion skills
+        left out), each one's useRates PoisonDPS (the group calculated alone) x its press scale (objective.press_scales,
+        by name, where the search presses it; else 1, PoB's nonstop rate). (0, 0, "") with none."""
+        build = self.build
+        main_group = build.main_group() or {}
+        press = getattr(getattr(build, "objective", None), "press_scales", None) or {}
+        minions = {s_["name"] for s_ in build.call("activeSkills")["skills"]
+                   if s_.get("summon") or s_.get("minion")}
+        found = []
+        for g in build.groups():
+            if g.get("enabled") is False or g["index"] == main_group.get("index"):
+                continue
+            names = [x.get("name") for x in g.get("skills") or []]
+            if not names:
+                continue
+            rows = build.call("useRates", indices=[g["index"]] * len(names),
+                              actives=list(range(1, len(names) + 1)))["rates"]
+            for row in rows:
+                name = str(row.get("name") or "")
+                dps = number(row.get("PoisonDPS"))
+                if dps <= 0 or name == models.PLAGUE_BEARER or name in minions:
+                    continue
+                scale = number(next((v for k, v in press.items() if models.named(str(k), {name})), 1.0))
+                if dps * scale > 0:
+                    found.append((dps * scale, f"{name} {dps:,.1f}" + (f" x{scale:.3f} its press scale"
+                                                                        if abs(scale - 1) > 1e-9 else "")))
+        if not found:
+            return 0.0, 0.0, ""
+        found.sort(key=lambda x: -x[0])
+        return found[0][0], sum(x[0] for x in found), "; ".join(h for _, h in found)
 
     def vine_plant(self, main: str | None) -> tuple[list[dict], list[dict]]:
         """(GEM46, R63-2) Vine Arrow's plant Poisoned by the build's clouds (models.vine_plant_model): Vine Arrow's plants

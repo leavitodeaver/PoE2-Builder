@@ -18274,6 +18274,16 @@ PLAGUE_ENTRY = "model-gem46-plague-bearer-store"
 PLAGUE_GAIN_1_0_ADD = 2.0  # (1.0.0 line 1063: 6% from 4%; provisional until the 1.0 export)
 PLAGUE_CAP_1_0_SCALE = 22886 / 15257  # (1.0.0 line 1063: 197-15257 -> 296-22886 at levels 4-20; provisional)
 PLAGUE_ADDED = "PlagueBearer"
+# (MECHBB7; BUILDTEST3 bt23 via the manager 10 Dec 03:16 / 04:44 (3), an UNDERCOUNT BY CONSTRUCTION) Plague Bearer as the
+# MAIN skill: the store was filled from "the main skill's PoisonDPS", which plague_bearer zeroed (the nova's own Poisons
+# aren't stored), so no Plague Bearer-main build could ever score it (bt23: 3,178, all from its other skills). Now its
+# store fills from the build's OTHER Poisons, each group at its own rate (Assumptions.plague_other_poison: every enabled
+# non-main group's useRates PoisonDPS, the group calculated alone, x its press scale, objective.press_scales, where the
+# search presses it; a minion's Poison is not yours (left out); no Poisoning group: 0, said). Headline: the strongest one
+# group (PoB's Poison limit 1 keeps the strongest Poison: the lower reading, as PoB's "Best Poison DPS"); row: their sum
+# (a raised limit). The added DPS is fixed then (no what-if field follows it). PoB's own PoisonDPS figures already carry
+# POBA2B's 467ec2b70 not-Poisoned take-back (R104-41's alternate-quality scope stays that one route).
+PLAGUE_MAIN_SOURCE = "the strongest of your other skills' Poisons on the boss"
 
 
 def conditions_ailment_seconds(kind: str) -> float:
@@ -18286,14 +18296,16 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
                         radius: float = 0.0, area_in: bool = False, distance: float = 0.0, boss_radius: float = 0.0,
                         at_target: bool = False, forbidden: set[str] = frozenset(),
                         boss_armour: float = 0.0, taken: tuple[float, float] = (1.0, 1.0),
-                        chaos_resist: float = 0.0) -> tuple[list[dict], list[dict]]:
+                        chaos_resist: float = 0.0, source: str = "") -> tuple[list[dict], list[dict]]:
     """SkillData for Plague Bearer's nova released full (see above): `buff` holds the store's level stats, `nova` the
     nova's; `poison_dps` the main skill's PoB PoisonDPS; `radius` the nova's PoB area radius (m), `area_in` whether the
     600% more area line was in that reading; `distance` the boss's (m) and `boss_radius` its hit radius; `at_target` a
     stat casting the Nova at the target. Under the 1.0 rules (MECHB118): the unscalable hit beside PoB's total, through
     `boss_armour` (the config's enemyArmour) and the boss's damage-taken multipliers `taken` (its Physical hit, its
     Poison; bridge.enemyTaken: RESEARCH101 R101-56, "unscalable" blocks only the attacker's modifiers), and its Necrotic
-    Poison (necrotic_poison_dps, MECH147's helper) through `chaos_resist`."""
+    Poison (necrotic_poison_dps, MECH147's helper) through `chaos_resist`. `source` (MECHBB7, PLAGUE_MAIN's note): where
+    `poison_dps` comes from when it isn't the main skill's own (Plague Bearer the main: the other groups'); then the
+    added DPS is fixed (a what-if's own PoisonDPS is Plague Bearer's, not the store's)."""
     if buff is None or nova is None or not buff.level_stats.get(PLAGUE_CAP):
         return [], []
     label = f"{PLAGUE_BEARER}'s nova (released full)*"
@@ -18316,9 +18328,9 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
                 for k in ("PhysicalMin", "PhysicalMax")]
     if fill <= 0:
         return base(0.0), [{"label": label, "value": "0 (nothing stored)", "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
-                            "basis": f"it stores {gain:.1%} of the Poison damage you deal, and the main skill's Poisons "
-                                     "deal none here (PoB's PoisonDPS 0; other skills' Poisons aren't read): nothing to "
-                                     "release",
+                            "basis": (f"it stores {gain:.1%} of the Poison damage you deal, and "
+                                      + (f"{source}: none" if source else "the main skill's Poisons deal none here (PoB's "
+                                         "PoisonDPS 0; other skills' Poisons aren't read)") + ": nothing to release"),
                             "play": "Plague Bearer needs a skill that Poisons the boss"}]
     if not at_target and radius > 0 and distance > reach + boss_radius:
         return base(0.0), [{"label": label, "value": "0 (out of reach)", "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
@@ -18341,7 +18353,7 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
         necrotic *= poison_taken
         per_fill = (gain * ((1 - cut) * hit_taken + POISON_MAGNITUDE * conditions_ailment_seconds("Poison")
                             * (1 - chaos_resist / 100) * poison_taken))
-        added = (added_input(PLAGUE_ADDED, dealt + necrotic) if capped else
+        added = (added_input(PLAGUE_ADDED, dealt + necrotic) if capped or source else
                  added_input(PLAGUE_ADDED, dealt + necrotic, field="PoisonDPS", factor=per_fill))
         mods = base(0.0) + [tag({"kind": "SkillData", "skill": PLAGUE_BEARER, "key": "cooldown",
                                  "value": _round(max(cap / fill, use_time) * (nova.cooldown_recovery or 1.0))}), added]
@@ -18352,8 +18364,10 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
             "label": label, "value": (f"+{dealt + necrotic:,.1f} DPS ({uses:.3f} a second of {cap:,.0f}, unscalable: "
                                       f"hit {dealt:,.1f}, Necrotic Poison {necrotic:,.1f})"),
             "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
-            "basis": (f"1.0 (1.0.0 line 1063): stores {gain:.1%} of the main skill's Poison damage on the boss (PoB's "
-                      f"{poison_dps:,.0f} a second, after its resistance), {fill:,.0f} a second, up to {cap:,.0f} (6% and "
+            "basis": (f"1.0 (1.0.0 line 1063): stores {gain:.1%} of "
+                      + (source if source else f"the main skill's Poison damage on the boss (PoB's {poison_dps:,.0f} a "
+                         "second, after its resistance)")
+                      + f", {fill:,.0f} a second, up to {cap:,.0f} (6% and "
                       f"the cap x{PLAGUE_CAP_1_0_SCALE:.3f}: the note's numbers, provisional until the 1.0 export): full "
                       f"every {refill:.1f} s" + (f", faster than one use every {use_time:g} s" if capped else "")
                       + f"; released full ({reach:.1f} m"
@@ -18364,7 +18378,7 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
                         f"x{poison_taken:.3f} on the Poison: R101-56, 'unscalable' blocks your modifiers, not the boss's; "
                         f"row without them +{uses * cap * (1 - cut):,.1f}). Its Necrotic Poison: {necrotic_how}, "
                         f"x{poison_taken:.3f} (every nova Poisons, on the hit before Armour: RE-CHECK at 1.0; row without "
-                        f"it +{dealt:,.1f}). Not counted: other skills' Poisons"),
+                        f"it +{dealt:,.1f})" + ("" if source else ". Not counted: other skills' Poisons")),
             "play": f"keep Plague Bearer active and release it each time it is full (about every "
                     f"{max(refill, use_time):.1f} s)" + ("" if at_target else ", next to the boss")}]
     # (the refill as the nova's cooldown, so the press model presses it as it fills and charges its own cast time; x its
@@ -18378,14 +18392,17 @@ def plague_bearer_model(buff: Skill | None, nova: Skill | None, poison_dps: floa
     return mods, [{
         "label": label, "value": f"{uses:.3f} a second for {cap:,.0f} base Physical damage",
         "confidence": "MEDIUM", "entry": PLAGUE_ENTRY,
-        "basis": (f"stores {gain:.1%} of the main skill's Poison damage on the boss (PoB's {poison_dps:,.0f} a second, after "
-                  f"its resistance; before it is the row), {fill:,.0f} a second, up to {cap:,.0f}: full every "
+        "basis": (f"stores {gain:.1%} of "
+                  + (source if source else f"the main skill's Poison damage on the boss (PoB's {poison_dps:,.0f} a second, "
+                     "after its resistance; before it is the row)")
+                  + f", {fill:,.0f} a second, up to {cap:,.0f}: full every "
                   f"{refill:.1f} s" + (f", faster than one use every {use_time:g} s" if refill < use_time else "")
                   + f"; released full: {area:.0f}% more area, {reach:.1f} m"
                   + (" (cast at the target)" if at_target else f", the boss {distance:.1f} m away")
                   + ". The stored amount is the nova's base Physical damage, scaled by the build's modifiers (MEDIUM-HIGH, "
                     "RESEARCH65 R65-2: no 'unscalable' in its text; 0.2.0g made it area damage); lower row: a fixed hit "
-                    "equal to the stored Poison. Not counted: other skills' Poisons, the nova's own Poisons (not stored)"),
+                    "equal to the stored Poison. Not counted: " + ("" if source else "other skills' Poisons, ")
+                  + "the nova's own Poisons (not stored)"),
         "play": f"keep Plague Bearer active and release it each time it is full (about every {max(refill, use_time):.1f} s)"
                 + ("" if at_target else ", next to the boss")}]
 

@@ -93,3 +93,53 @@ def test_press_mana_charges_a_side_volcano_and_the_command():
     assert "Volcano" in how and "Death From Above" in how and "gem level 18" in how
     assert _press_mana(_Build()) == (0.0, "")
     assert _press_mana(_Build(volcano=0.125), main="Volcano")[0] == 0.0  # (a Volcano main: PoB's own cost)
+
+
+# ---- the manager 10 Dec 04:44 (3), BUILDTEST3 bt23: a Plague Bearer MAIN's store from the other groups' Poisons ----
+def _plague():
+    buff = models.Skill("Plague Bearer", group=1, level_stats={models.PLAGUE_GAIN: 4.0, models.PLAGUE_CAP: 15257.0})
+    nova = models.Skill("Plague Bearer", group=1, cast_time=1.0, level_stats={models.PLAGUE_AREA: 6})
+    return buff, nova
+
+
+def test_plague_bearer_main_fills_from_a_named_source_and_adds_a_fixed_dps():
+    buff, nova = _plague()
+    mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=2.0, boss_radius=1.0,
+                                             source="the strongest of your other skills' Poisons (Gas Arrow 10,000.0)")
+    added = next(m for m in mods if m.get("kind") == "Derived")
+    assert "fixed" in added["args"] and "field" not in added["args"]  # (a what-if's own PoisonDPS is Plague Bearer's: not followed)
+    assert "Gas Arrow 10,000.0" in notes[0]["basis"] and "Not counted: other skills' Poisons" not in notes[0]["basis"]
+    mods, notes = models.plague_bearer_model(buff, nova, 10_000.0, radius=1.8, distance=2.0, boss_radius=1.0)
+    assert "field" in next(m for m in mods if m.get("kind") == "Derived")["args"]  # (the main's own Poison: as before)
+    _, notes = models.plague_bearer_model(buff, nova, 0.0, radius=1.8, distance=2.0, source="no other group: 0")
+    assert "nothing stored" in notes[0]["value"] and "no other group: 0: none" in notes[0]["basis"]
+
+
+class _PlagueBuild:
+    objective = type("O", (), {"press_scales": {"Gas Arrow": 0.25}})()
+
+    def main_group(self):
+        return {"index": 1}
+
+    def groups(self):
+        return [{"index": 1, "skills": [{"name": "Plague Bearer"}]},
+                {"index": 2, "skills": [{"name": "Gas Arrow"}, {"name": "Plague Bearer"}]},
+                {"index": 3, "skills": [{"name": "Raise Zombie"}]}, {"index": 4, "enabled": False,
+                                                                     "skills": [{"name": "Viper Strike"}]},
+                {"index": 5, "skills": [{"name": "Viper Strike"}]}]
+
+    def call(self, what, **kw):
+        if what == "activeSkills":
+            return {"skills": [{"name": "Raise Zombie", "summon": {"limit": 3}}, {"name": "Gas Arrow"}]}
+        dps = {"Gas Arrow": 400.0, "Plague Bearer": 900.0, "Raise Zombie": 5000.0, "Viper Strike": 60.0}
+        names = {2: ["Gas Arrow", "Plague Bearer"], 3: ["Raise Zombie"], 5: ["Viper Strike"]}[kw["indices"][0]]
+        return {"rates": [{"name": n, "PoisonDPS": dps[n]} for n in names]}
+
+
+def test_plague_other_poison_reads_each_group_at_its_rate():
+    from builder.search.assumptions import Assumptions
+    a = Assumptions.__new__(Assumptions)
+    a.build = _PlagueBuild()
+    best, total, how = a.plague_other_poison()
+    assert best == pytest.approx(100.0) and total == pytest.approx(160.0)  # (Gas Arrow 400 x 0.25; Viper Strike 60)
+    assert "x0.250 its press scale" in how and "Zombie" not in how and how.count("Plague Bearer") == 0
