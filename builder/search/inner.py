@@ -249,6 +249,10 @@ def upkeep_charged_elsewhere() -> frozenset[str]:
 PRESS_ROUND = os.environ.get("POE2_SEARCH_PRESS", "1") != "0"
 # (MECHD31) Search.command_round: each read minion Command's press rate chosen for real; 0 = every one at its cooldown
 COMMAND_ROUND = os.environ.get("POE2_SEARCH_COMMAND_RATE", "1") != "0"
+# (MECHD31, the manager 23:25) with a reader feeding back on the Commands (Archon of Undeath), each press-rate try settled
+# to rest first (Search._guarded_rest), at most this many settles; 0 = one settle (the reading before)
+COMMAND_REST = os.environ.get("POE2_SEARCH_COMMAND_REST", "1") != "0"
+COMMAND_REST_PASSES = 6
 
 # (SEARCH56) weigh_uptimes refreshes the flask / charm charge state first (Gear.sync_flasks). OFF (SEARCH57): on, it
 # moved no gate build (0238, 234220: equal) but left 2b75d's reference UNSETTLED (POE2T10266: delivered 252,344, at rest
@@ -2190,6 +2194,9 @@ class Search:
             return False
         build = self.build
         before = build.score
+        # (a reader feeding back on the Commands: Archon of Undeath's Command chance, its Command Cooldown Recovery)
+        feedback = any(str(n.get("label", "")).startswith("Archon of Undeath")
+                       for n in getattr(self.assumptions, "active", None) or [])
         for kind, most in sorted(state["most"].items()):
             if most <= 0 or clock.now() > deadline:
                 continue
@@ -2197,8 +2204,16 @@ class Search:
 
             def trial(share: float, kind: str = kind, most: float = most, scored: dict = scored) -> float:
                 state["rates"][kind] = None if share >= 1.0 else most * share
-                score = self._rescore()
-                scored[share] = (score, number(build.objective.dps(build.stats)))
+                if feedback and COMMAND_REST:
+                    # (MECHD31, the manager 23:25) Archon of Undeath's Command Cooldown Recovery feeds back on the
+                    # Command rate a settle behind: one settle read about 1% apart at one rate (POE2T16884), as large as
+                    # the gains compared; settled to rest first (_guarded_rest: two settles within UPKEEP_REST, 0.1%, 5x
+                    # under the 0.5% tie; a two-state cycle read on its lower state; at most COMMAND_REST_PASSES)
+                    score, dps = self._guarded_rest(f"command {kind} x{share:g}", passes=COMMAND_REST_PASSES)
+                else:
+                    score = self._rescore()
+                    dps = build.objective.dps(build.stats)
+                scored[share] = (score, number(dps))
                 return score
 
             for share in (0.0, 1.0, 0.5):
@@ -2214,7 +2229,10 @@ class Search:
             state.setdefault("trials", {})[kind] = {most * x: v[1] for x, v in scored.items()}
             state.setdefault("scores", {})[kind] = {most * x: v[0] for x, v in scored.items()}
             state.setdefault("trial_most", {})[kind] = most  # (the rows' "at cooldown": the most when tried)
-            self._rescore()
+            if feedback and COMMAND_REST:
+                self._guarded_rest(f"command {kind} kept", passes=COMMAND_REST_PASSES)
+            else:
+                self._rescore()
         state["chosen_key"] = state.get("key") if state.get("key") == key else None
         state.setdefault("memo", {})[key] = (dict(state["rates"]), dict(state.get("trials") or {}))
         return build.score > before + EPSILON
