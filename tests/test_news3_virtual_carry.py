@@ -111,7 +111,7 @@ def test_the_fresh_score_reload_keeps_the_virtual_ascendancy(class_name, ascenda
     one = made(class_name, ascendancy)
     xml, virtual = one.call("exportXml")["xml"], inner._virtual_state(one)
     two = fresh_build()
-    monkeypatch.setattr(inner, "Search", lambda *a, **k: SimpleNamespace(build=two, gems=SimpleNamespace(),
+    monkeypatch.setattr(inner, "Search", lambda *a, **k: SimpleNamespace(build=two, gems=SimpleNamespace(), correct_passives=lambda: None,  # (TRAIN176: search-r10's SEARCH63 step)
                                                                          ctx=SimpleNamespace(request=None)))
     monkeypatch.setattr(inner, "boss_config", lambda _request: {})
     with pytest.raises(Reached):  # (stopped at its resetConfig, the step after the loadXml)

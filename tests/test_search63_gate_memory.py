@@ -130,7 +130,7 @@ def _main_with_fakes(gate4, monkeypatch, tmp_path, fair_reference):
 def test_gate4_main_scores_its_references_through_the_retry(gate4, monkeypatch, tmp_path, capsys):
     calls = []
 
-    def fair_reference(engine, xml, request, legal=False, main_group=None):
+    def fair_reference(engine, xml, request, legal=False, main_group=None, main_active=None):  # (TRAIN176: SEARCH73 bac7ca995 passes main_active)
         calls.append(legal)
         if len(calls) == 1:
             raise MemoryError()  # (the first fair pass runs out of memory once)

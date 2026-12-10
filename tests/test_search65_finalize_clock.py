@@ -81,7 +81,7 @@ def test_finalize_and_the_note_use_them():
     assert "finalize_windows(seconds, gems_module.FILL_SECONDS)" in source
     assert "deadline = clock.now() + polish_seconds" in source
     assert 'search.gems.fill_open, clock.now() + fill_seconds' in source
-    assert "if reapply_fresh_on() else None" in source
+    assert "or not reapply_fresh_on() else" in source  # (TRAIN176: merged with SEARCHD14's TEST_SKIP_FRESH switch)
     assert "_finalize_clock()" in inspect.getsource(run.Run)
 
 
