@@ -24349,10 +24349,11 @@ class Assumptions:
                           "basis": ("each rate scored for real (Search.command_round: a settle each), the Commands' time "
                                     "charged to your main skill (MECHD31; the manager's ruling 9 Dec 22:53): "
                                     + "; ".join(f"{r:.3g}/s: {d:,.1f} DPS" for r, d in sorted(trials.items()))
-                                    + "; ties go to fewer presses (DEMISE_TIE). MEDIUM-LOW where a reader feeds back on "
-                                    "the Commands (Archon of Undeath's Command Cooldown Recovery, a round behind): there "
-                                    "the score moves about 1% between settles at one rate (POE2T16884), as large as the "
-                                    "gains compared"),
+                                    + "; ties go to fewer presses (DEMISE_TIE). With Archon of Undeath (its Command "
+                                    "Cooldown Recovery feeds back a settle behind) each try is settled to rest first: one "
+                                    "rate's repeated reads now agree (POE2T16887: 0% at rest, 0.19% single, ~1.5% before), "
+                                    "but where a try starts from still moves its rest by up to ~1.3% (the kept rate re-rested "
+                                    "24.7 against its try's 25.0): MEDIUM-LOW there"),
                           "play": (f"Press your {m}s' Commands "
                                    + (f"about {chosen:.3g} times a second" if 0 < chosen < most else
                                       "whenever one is ready" if chosen > 0 else "never: the build scores higher without")

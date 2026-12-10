@@ -186,3 +186,41 @@ def test_command_round_keeps_the_best_rate_ties_to_fewer_presses():
     assert run(lambda r: 100.0 + 10 * r)["rates"]["Skeletal Brute"] == pytest.approx(0.15)  # (within 0.5% of the top)
     assert run(lambda r: 100.0 + 40 * r)["rates"]["Skeletal Brute"] is None  # (+8% at cooldown: kept, None)
     assert run(lambda r: 100.0 + 2 * r)["rates"]["Skeletal Brute"] == 0.0  # (+0.4%: a tie, fewer presses)
+
+
+def test_command_round_settles_archon_builds_to_rest_before_each_try():
+    """(the manager 23:25) with Archon of Undeath on (its note among the assumptions), each try is read through
+    Search._guarded_rest (settled to rest); without it, one settle (_rescore)."""
+    from types import SimpleNamespace
+
+    from builder.search.inner import Search
+
+    def run(notes) -> tuple[int, int]:
+        state = {"key": ("k",), "most": {"Skeletal Brute": 0.2}, "rates": {}, "trials": {}, "chosen_key": None, "memo": {}}
+        build = SimpleNamespace(score=0.0, stats={}, objective=SimpleNamespace(dps=lambda stats: 0.0))
+        calls = {"rest": 0, "one": 0}
+
+        def value() -> float:
+            rate = state["rates"]["Skeletal Brute"]
+            return 1.0 + (0.2 if rate is None else rate)
+
+        def rescore():
+            calls["one"] += 1
+            build.score = value()
+            return build.score
+
+        def rest(label="", passes=None):
+            calls["rest"] += 1
+            assert passes == 6
+            build.score = value()
+            return build.score, 10 * build.score
+
+        fake = SimpleNamespace(assumptions=SimpleNamespace(commands=state, active=notes), build=build,
+                               _rescore=rescore, _guarded_rest=rest)
+        Search.command_round(fake, float("inf"))
+        return calls["rest"], calls["one"]
+
+    rested, single = run([{"label": "Archon of Undeath: 25% more Minion Damage at its share of the fight*"}])
+    assert rested >= 4 and single == 0
+    rested, single = run([])
+    assert rested == 0 and single >= 4
