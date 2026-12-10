@@ -1665,6 +1665,11 @@ GRANT_ASCENDANCIES = 23
 # game's GrantedEffectStatSets (constant and implicit stats; base / incremental / damage effectiveness) and cast time,
 # but for trigger and display stats (skill_desired_amount_override, triggered_on_*, trigger_on_X_units_travelled, an art
 # variation), whose trigger lines rank as the unique's own lines; Withering Presence's cast 0 vs 1 s (a persistent buff).
+# CORRECTION (POBA2B, 10 Dec; scratch/poba2/work/grants_cmp.py): the check left out GrantedEffectsPerLevel and the
+# per-level crit. The unique Heralds, Withering Presence and Blink reserve 0 Spirit (the gems 30 / 60: fixed by
+# bridge.uniqueGrantNoReservation); Sands of Silk's BlinkSandPlayer is not PoB's BlinkReservationPlayer at all (a 3-use,
+# 3.5 s cooldown Travel spell vs a persistent Spirit Blink; neither deals damage); Corpsewade's Decompose Explosion has 0%
+# base crit (the gem 8%: a small OVERCOUNT, open).
 GRANT_VARIANTS_CHECKED = frozenset({"BlinkSandPlayer", "CorpsewadeCorpseCloudPlayer", "UniqueHeraldOfAshPlayer",
                                     "UniqueHeraldOfIcePlayer", "UniqueHeraldOfThunderPlayer",
                                     "UniqueWitheringPresencePlayer", "UniqueEarthboundTriggeredSparkPlayer",

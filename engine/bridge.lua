@@ -3982,6 +3982,24 @@ end
 -- flag has every Mana / Life / Spirit reservation field zeroed in its level table and its skillData (the keys CalcDefence
 -- reads first), whatever path built it. Supports the player sockets on the granted skill keep their own added
 -- reservation (ExtraSpirit: UNVERIFIED whether the game waives it too; PoB's left).
+-- (POBA2B, 10 Dec 2026; POBA1 ranks 568 / 571-573 / 576; an UNDERCOUNT of the build's free Spirit) Five unique grants
+-- whose own game skill reserves nothing, which PoB parses by name to its namesake GEM (ModCache ExtraSkill) and so
+-- reserves for: Sands of Silk's Blink (game BlinkSandPlayer, a 3-use cooldown Travel spell; PoB BlinkReservationPlayer,
+-- 60 Spirit), The Coming Calamity's Herald of Ash / Ice / Thunder (UniqueHeraldOf*Player; PoB the gems, 30 each, 90 with
+-- the three, reserved even while PoB disables them) and Cospri's Will's Withering Presence (UniqueWitheringPresencePlayer;
+-- PoB 30). Game 26650308 GrantedEffectsPerLevel Reservation 0 for the five (the gems 30 / 60); poe2db's unique cards
+-- print no Reservation (10 Dec; Herald of Ice / Thunder's unique cards not read: UNVERIFIED there); real PoB
+-- POE2T18106: Spirit unreserved 300 -> 210 / 270 / 240. (checked: every ModGrantedSkills / ItemInherentSkills /
+-- PassiveSkills grant PoB parses by name, its first GrantedEffect against PoB's namesake's spiritReservationFlat:
+-- these five; scratch/poba2/work/grant_spirit.py.) Zeroed by the wrapper below as the noReservation flag's skills, keyed
+-- by the source item's name and PoB's skill id (a table field, not a new local).
+bridge.uniqueGrantNoReservation = {
+	["Sands of Silk|BlinkReservationPlayer"] = true,
+	["The Coming Calamity|HeraldOfAshPlayer"] = true,
+	["The Coming Calamity|HeraldOfIcePlayer"] = true,
+	["The Coming Calamity|HeraldOfThunderPlayer"] = true,
+	["Cospri's Will|WitheringPresencePlayer"] = true,
+}
 local noReservationInstalled = false
 local function installNoReservation()
 	if noReservationInstalled then
@@ -3996,7 +4014,10 @@ local function installNoReservation()
 	calcs.buildActiveSkillModList = function(env, activeSkill, ...)
 		local results = { original(env, activeSkill, ...) }
 		local effect = activeSkill and activeSkill.activeEffect
-		if effect and effect.srcInstance and effect.srcInstance.noReservation then
+		local fromItem = activeSkill and activeSkill.socketGroup and activeSkill.socketGroup.sourceItem
+		if effect and effect.srcInstance and (effect.srcInstance.noReservation or (effect.srcInstance.fromItem and fromItem
+				and effect.grantedEffect and bridge.uniqueGrantNoReservation[tostring(fromItem.title) .. "|"
+				.. tostring(effect.grantedEffect.id)])) then
 			for _, resource in ipairs({ "mana", "life", "spirit" }) do
 				for _, kind in ipairs({ "ReservationFlat", "ReservationPercent" }) do
 					if effect.grantedEffectLevel then

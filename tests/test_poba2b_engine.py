@@ -57,3 +57,26 @@ def test_pob_reads_the_enemys_self_bleed_chance(engine):
     assert not zero.get("EnemySelfBleedChance:Incision") and not five.get("EnemySelfBleedChance:Other")
     assert serpent.get("EnemySelfBleedChance:Other") == pytest.approx(20)
     assert not serpent.get("EnemySelfBleedChance:Incision")
+
+
+@pytest.mark.parametrize("name", ["The Coming Calamity", "Cospri's Will", "Sands of Silk"])
+def test_unique_granted_skills_reserve_no_spirit_probe(engine, name):
+    """POBA1 ranks 568 / 571-573 / 576 (POBA2B): the game's unique variants (UniqueHeraldOf*Player,
+    UniqueWitheringPresencePlayer, BlinkSandPlayer) have GrantedEffectsPerLevel Reservation 0 (the gems 30 / 60; poe2db's
+    unique cards print no Reservation), but PoB grants the namesake gem (ModCache ExtraSkill HeraldOfAshPlayer /
+    WitheringPresencePlayer / BlinkReservationPlayer): PoB reserved 90 / 30 / 60 (POE2T18106); bridge
+    .uniqueGrantNoReservation zeroes them."""
+    from builder.data import GameData
+
+    raw = next(u["raw"] for u in GameData().uniques if u["name"] == name)
+    spirit = "Rarity: Rare\nProbe\nGold Amulet\nImplicits: 0\n+200 to Spirit"
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("equip", slot="Amulet", fields=[], raw=spirit)
+    engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+    before = engine.call("stats", fields=["Spirit", "SpiritUnreserved"])
+    engine.call("equip", slot="Body Armour", fields=[], raw=raw)
+    after = engine.call("stats", fields=["Spirit", "SpiritUnreserved"])
+    rows = [(s["name"], s.get("spiritReserved"), s.get("disabled")) for s in engine.call("activeSkills")["skills"]]
+    print("PROBE POBA2B", name, "before", before, "after", after, "skills", rows)
+    assert after.get("SpiritUnreserved") == before.get("SpiritUnreserved") == 300
