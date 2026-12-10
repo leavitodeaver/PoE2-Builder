@@ -69,3 +69,19 @@ def test_clear_damage_and_the_source_rows_read_the_same_cut():
 
 def test_the_main_entry_is_carried_in_snapshots():
     assert "main_entry" in Search.SCORING_FIELDS
+
+
+def test_a_full_dps_cut_to_nothing_reads_zero_not_a_float_residue():
+    # (SEARCHD14's POE2T19000: 262.365 - 262.365 left ~3e-13, so Full DPS scored -43.70 where the main branch read -1e6)
+    o = bare("Volcanic Steps", {"Volcanic Steps": 0.0, "Volcanic Eruption": 0.0}, full=True)
+    stats = {"FullDPS": 262.36504756109, "CombinedDPS": 151.48494926159,
+             "SkillDPS": [{"name": "Volcanic Steps", "dps": 151.48494926159, "count": 1},
+                          {"name": "Volcanic Eruption", "dps": 110.8800982995, "count": 1}]}
+    assert o.dps(stats) == 0.0
+    o.penalty = lambda s: 43.7
+    o.goal = objective_mod.Goal.BOSS
+    assert o.score(stats) == pytest.approx(-objective_mod.NO_DAMAGE_OFFSET - 43.7)
+    assert bare("Volcanic Steps", {"Volcanic Steps": 0.0}, full=False, added=0.0).dps({"CombinedDPS": 151.0}) == 0.0
+    # a real small remainder still counts
+    o = bare(None, {"Volcanic Eruption": 0.0}, full=True)
+    assert o.dps(stats) == pytest.approx(151.48494926159)

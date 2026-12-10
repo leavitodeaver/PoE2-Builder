@@ -913,6 +913,19 @@ def alloy_scale(stats: dict) -> float:
 MAIN_ENTRY_CUT_SWITCH = "POE2_SEARCH_MAIN_ENTRY_CUT"
 
 
+# (SEARCH73; SEARCHD14's POE2T19000 via the manager 10 Dec 13:26) Full DPS minus the cuts that take ALL of it (an entry
+# scaled to 0: 262.365 - 262.365) leaves a float residue (~3e-13), not 0, so NO_DAMAGE_OFFSET missed it: Ancestral Cry's
+# build read -43.70 in Full DPS and -1,000,043.70 in the main-skill score (whose cut is an exact x0) on the same state.
+# The offset is intended in both (a 0-damage build ranks below every damaging one: the 22 Nov ruling); a remainder
+# under ZERO_RESIDUE of PoB's Full DPS is that residue and reads 0.
+ZERO_RESIDUE = 1e-9
+
+
+def no_residue(value: float, scale: float) -> float:
+    """max(value, 0), with a remainder under ZERO_RESIDUE x `scale` (PoB's Full DPS) read as 0 (a float residue)."""
+    return value if value > ZERO_RESIDUE * max(abs(number(scale)), 1.0) else 0.0
+
+
 def main_entry_cut_on() -> bool:
     return os.environ.get(MAIN_ENTRY_CUT_SWITCH, "1") != "0"
 
@@ -1037,7 +1050,7 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                full = max(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), 0.0)
+                full = no_residue(full + self.rescaled(stats) - self.excluded(stats)[0] - main_dps(stats) * self.busy(), full)
                 return (full + added) * self.life_factor * self.uptime_factor * self.whole() * alloy_scale(stats)
         main = main_dps(stats) * self.main_cull(stats) * self.main_entry_scale()
         # (TIME1) the player-time ledger's share for the main skill (models.MAIN_TIME: its time lines added, the pressed
@@ -1095,7 +1108,7 @@ class Objective:
         if self.full:
             full = number(stats.get("FullDPS"))
             if full > 0:
-                return max(full + self.rescaled(stats), 0.0)
+                return no_residue(full + self.rescaled(stats), full)
         return main_dps(stats) * self.main_entry_scale()
 
     def clear(self, stats: dict) -> dict:
