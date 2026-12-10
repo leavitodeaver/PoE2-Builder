@@ -681,7 +681,25 @@ DISPLAY_STAT = re.compile(r"(^|_)(display|quality_display|visual|cosmetic|hidden
                           r"hit_effect_index", re.I)
 
 
+MOVEMENT_SPEED = re.compile(r"movement speed", re.I)
+# (COV82) The models that read the build's movement speed (PoB's MovementSpeedMod, or the skill's own movement stats),
+# found by grep of builder/search for MovementSpeedMod / "MovementSpeed" / movement_speed, each read by meaning
+MOVEMENT_READERS = (
+    "models.volt_model (Volt's charge from metres walked)", "models.momentum_model (Momentum's stacks from movement)",
+    "models.knockback_model (the walk back after knockbacks, COV78)", "models.melee_catch_up (closing to a moving boss)",
+    "models.shield_charge_distance_model / rake_distance_model (travel skills' distance)",
+    "models.walking_calamity_buff_model, bear_stance_model, devour_target_model, alignment_seconds (moving time)",
+    "models.dodge_roll / recovery.sprint_row (rolls and Sprint)", "recovery.twister_hits (the boss walking out)",
+    "assumptions.fight_moves (the fight's moves: Remnant / Bloom collection, defence rolls)",
+    "usage.travel_seconds / usage_rules (time walking to the boss)", "objective.with_movement / clear_estimate",
+)
+
+
 def mechanic(text: str) -> str:
+    if MOVEMENT_SPEED.search(text) and not re.search(r"rarity|quantity|light radius|experience|pickup", text, re.I):
+        # (COV82; the manager's ruling 10 Dec 03:55) movement speed is no longer flavour: MovementSpeedMod moves DPS
+        # through MOVEMENT_READERS. A line PoB parses feeds MovementSpeedMod (status pob: covered); one it doesn't is open
+        return "behaviour"
     if FLAVOUR.search(text) and not re.search(r"damage|critical|resist|armour|evasion|energy shield|life|"
                                              r"attack|cast speed|skill speed", text, re.I):
         return "flavour"
@@ -699,7 +717,7 @@ def mechanic(text: str) -> str:
 # Gem stats that only shape how a skill looks or is aimed: art, sound, animation, indicators, auto-targeting.
 FLAVOUR_STAT = re.compile(r"art_variation|_variation$|animation|statset_index|_sound|_vfx|indicator|autotarget|"
                           r"_angle|angle_allowance|ease_in|ease_out|pushiness|turn_duration|visual|recoil|"
-                          r"do_not_face|face_target|warp_speed|show_|_art_|knockback|movement_speed|"
+                          r"do_not_face|face_target|warp_speed|show_|_art_|knockback|"
                           r"pickup_range|step_distance", re.I)
 # ...unless the stat also names something that moves the numbers (a display pattern matched on the way past it)
 NOT_FLAVOUR_STAT = re.compile(r"damage(?!_prediction)|life|mana|lose_|glory|instant|not_considered|weakness|"

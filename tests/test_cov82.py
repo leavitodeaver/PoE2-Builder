@@ -95,3 +95,15 @@ def test_a_skill_with_its_own_knockback_distance_knocks_back_every_hit():
     charge = models.Skill(name="Shield Charge", attack=True, melee=True)
     assert models.knockback_model(charge, {"Attack", "Melee", "Travel"}, 0.0, [], stats,
                                   {"base_knockback_distance": 900})[0] == []
+
+
+def test_movement_speed_is_behaviour_not_flavour():
+    """(the manager's ruling, 10 Dec 03:55) movement speed moves DPS through coverage.MOVEMENT_READERS: its lines and
+    gem stats are "behaviour" (covered where PoB parses them into MovementSpeedMod, open otherwise)."""
+    from builder.ledger import coverage
+
+    assert coverage.mechanic("10% increased Movement Speed") == "behaviour"
+    assert coverage.mechanic("10% increased Movement Speed if you've Killed Recently") == "behaviour"
+    assert coverage.mechanic("20% increased Rarity of Items found") == "flavour"
+    assert coverage.stat_mechanic("rhoa_movement_speed_penalty_+%_final_while_performing_action") != "flavour"
+    assert len(coverage.MOVEMENT_READERS) >= 10
