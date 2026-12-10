@@ -198,6 +198,13 @@ POOL_GROUPS_REMOVED_10 = {
     1526: (frozenset({"AttacksBlindOnHitChance", "DazeBuildup", "IncisionChance"}), JEWEL_TAGS_10),
     1525: (frozenset({"BaseChanceToBleed"}), JEWEL_TAGS_10 | RADIUS_JEWEL_TAGS_10),
     "1525 mace": (frozenset({"LocalChanceToBleed"}), frozenset({"mace"})),  # (Mace Corruption Outcomes)
+    # (POBA3F sweep) 1509: "Weapon- and skill-type-specific critical damage bonus modifiers are no longer obtainable on
+    # jewels": with Spears (weapon) and for Attack Damage (skill type: the line's pair 1518-1519 turns Liquid Fear's
+    # "Critical Hit Damage for Attacks / for Spells" jewel outcomes into plain Critical Hit Damage, MEDIUM that "for
+    # Attack Damage" is what "skill-type-specific" means); the Spell group too, should the 1.0 data put one on jewels.
+    # The generic CriticalStrikeMultiplier stays (1510 widens it). Radius rows kept (UNVERIFIED, as 1526-1528's)
+    1509: (frozenset({"SpearCriticalDamage", "AttackCriticalStrikeMultiplier", "SpellCriticalStrikeMultiplier"}),
+           JEWEL_TAGS_10),
 }
 
 

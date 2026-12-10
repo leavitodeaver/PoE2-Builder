@@ -98,3 +98,16 @@ def test_bleed_chance_off_jewels_radius_jewels_and_mace_corruption(pools, monkey
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert bleed in {m["id"] for m in rares.corruption_enchants(ctx, mace)}
     assert gone <= _spawning(items10.mods_10(pools["Jewel"]), every)
+
+
+def test_weapon_and_skill_type_crit_damage_off_jewels(pools, monkeypatch):
+    """1509: weapon- and skill-type-specific critical damage bonus no longer on jewels; the generic one and the items'
+    "for Attack Damage" rows (quivers) stay; the radius rows are kept (UNVERIFIED)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    gone = {"JewelSpearCriticalDamage", "JewelAttackCriticalDamage"}
+    assert gone <= _spawning(pools["Jewel"], items10.JEWEL_TAGS_10)
+    jewel = items10.mods_10(pools["Jewel"])
+    assert not gone & _spawning(jewel, items10.JEWEL_TAGS_10)
+    assert "JewelCriticalDamage" in _spawning(jewel, items10.JEWEL_TAGS_10)
+    assert {"JewelRadiusSpearCriticalDamage", "JewelRadiusAttackCriticalDamage"} <=         _spawning(jewel, items10.RADIUS_JEWEL_TAGS_10)
+    assert _weights(items10.mods_10(pools["Item"]), "AttackCriticalStrikeMultiplier6")["quiver"] > 0
