@@ -1584,6 +1584,8 @@ class Search:
                      "kicked": sorted(self.kicked), "rebuilt": self.gems.rebuilt, "curses_tried": self.gems.curses_tried,
                      "tree_rebuilt": self.tree_rebuilt, "fill_seen": copy.deepcopy(self.fill_seen),
                      "idle": copy.deepcopy(self.idle)} if PERSIST_LINES else None,
+            # (R10 NEWS3, the manager 10 Dec 13:09 grant) the 1.0 virtual class / ascendancy / nodes PoB's XML lacks
+            "virtual": _virtual_state(self.build),
         }
 
     # The objective's per-build factors (not its requirement weights: an escalation raises those for the rest of the
@@ -1645,6 +1647,7 @@ class Search:
 
     def load(self, state: dict) -> None:
         self.build.call("loadXml", xml=state["xml"])
+        _put_virtual_state(self.build, state.get("virtual"))  # (R10 NEWS3: loadXml cleared the virtual ascendancy)
         self.correct_passives()
         self.build.equipped = dict(state["equipped"])
         self.build.locked_slots = set(state["locked"])
@@ -5749,6 +5752,22 @@ def replaced_cost_warnings(facts: dict, replaced: dict | None) -> dict:
     return {**facts, "warnings": kept, "replaced_warnings": moved} if moved else facts
 
 
+def _virtual_state(build: Any) -> dict:
+    """(R10 NEWS3, the manager 10 Dec 13:09 grant) master_at_arms.virtual_state: the 1.0 virtual class / ascendancy /
+    nodes a loadXml clears (PoB's XML holds only the host class)."""
+    from builder.preview import master_at_arms
+
+    return master_at_arms.virtual_state(build)
+
+
+def _put_virtual_state(build: Any, saved: dict | None) -> None:
+    """(R10 NEWS3) master_at_arms.put_virtual_state, after a loadXml of the same build."""
+    if saved:
+        from builder.preview import master_at_arms
+
+        master_at_arms.put_virtual_state(build, saved)
+
+
 def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, list[str]]:
     """(finalize_task's reload check) The exported code loaded again in this engine, the search's assumptions put back,
     and every RESULT_FIELDS stat compared. What PoB itself warns about in the code, without the search's assumptions (a
@@ -5757,7 +5776,9 @@ def reload_code(search: "Search", code: str, facts: dict) -> tuple[dict, dict, l
     PoB's "not enough Mana" under Pyromantic Pact, because the reloaded code's warnings brought the line back after
     1f2485f4's filter). Returns (facts with the joined warnings, the reloaded facts, the fields that differ)."""
     build = search.build
+    virtual = _virtual_state(build)  # (R10 NEWS3: the exported code holds only the host class)
     build.call("loadXml", xml=codes.decode(code))
+    _put_virtual_state(build, virtual)
     plain = build.call("facts", fields=[])["warnings"]
     search.assumptions.reinstall()
     reloaded = build.call("facts", fields=RESULT_FIELDS)
@@ -5790,7 +5811,8 @@ def heartbeat(report: Any, build: "Build") -> Callable[[Any], None] | None:
     return send
 
 
-def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None) -> float:
+def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: Any = None,
+                virtual: dict | None = None) -> float:
     """The exported build scored from scratch the search's way, in a new Search on this engine: its code loaded, the boss
     preset's config, then the steps finalize_task runs on a finished build (gate4.fair_reference's, which scores the
     references the same way). Nothing of the finished search's state (its assumption mods, conditions, rates) is kept.
@@ -5800,6 +5822,7 @@ def fresh_score(engine: Any, payload: dict, skeleton: dict, xml: str, report: An
     fresh.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: each stat-set option settled to rest too)
     build = fresh.build
     build.call("loadXml", xml=xml)
+    _put_virtual_state(build, virtual)  # (R10 NEWS3: the code's virtual ascendancy, which the XML can't hold)
     build.call("resetConfig", **boss_config(fresh.ctx.request))
     build.boss_stats = boss_stats(fresh.ctx.request)
     build.refresh()
@@ -6189,8 +6212,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # 18,722, its row "Boss at 2 m (at 5 m instead)")
     result["reload_restored_config"] = restore_config(build, config_before)
     # Last, after everything above has read the build: the same state applied again (SEARCH32, the manager's 09:35 ruling)
+    virtual = _virtual_state(build)  # (R10 NEWS3: the delivered build's virtual ascendancy, for the fresh score)
     fresh = None if os.environ.get(REAPPLY_FRESH_SWITCH, "1") == "0" else (
-        lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build)))
+        lambda: fresh_score(engine, payload, skeleton, codes.decode(code), heartbeat(report, build), virtual=virtual))
     result["reapply_drift"] = reapply_drift(search, fresh)
     return result
 
