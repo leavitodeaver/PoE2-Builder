@@ -12,8 +12,10 @@ def test_the_tail_is_a_share_of_the_run_capped():
 def test_the_switch_reads_the_environment(monkeypatch):
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")
     assert finalize_tail_seconds(600) == 0.0
-    monkeypatch.delenv("POE2_SEARCH_FINALIZE_TAIL")
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "1")
     assert finalize_tail_seconds(600) == 108.0
+    monkeypatch.delenv("POE2_SEARCH_FINALIZE_TAIL")  # (SEARCH73, launch: OFF by default, the 2b75d regression)
+    assert finalize_tail_seconds(600) == 0.0
 
 
 def test_the_reserve_holds_the_late_steps_caps(monkeypatch):
@@ -23,6 +25,8 @@ def test_the_reserve_holds_the_late_steps_caps(monkeypatch):
 
     for k in ("POE2_SEARCH_FINALIZE_TAIL", "POE2_SEARCH_LATE_FILL", "POE2_SEARCH_LATE_SUPPORT_FILL"):
         monkeypatch.delenv(k, raising=False)
+    assert late_steps_seconds(60.0) == 0.0  # (SEARCH73, launch: FINALIZE_TAIL OFF by default)
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "1")
     assert late_steps_seconds(60.0) == 90.0
     assert late_steps_seconds(20.0) == 30.0  # (20 + half of 20)
     monkeypatch.setenv("POE2_SEARCH_LATE_FILL", "0")

@@ -6187,7 +6187,7 @@ FINALIZE_TREE_PASSES = 3
 def finalize_tree_seconds(run_seconds: float, on: bool | None = None) -> float:
     """(SEARCHT1) The seconds finalize's tree pass gets on a run of `run_seconds`: 0 when POE2_SEARCH_FINALIZE_TREE is
     "0" or the share is under FINALIZE_TREE_MIN (a short run)."""
-    on = os.environ.get("POE2_SEARCH_FINALIZE_TREE", "1") != "0" if on is None else on
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TREE", "0") != "0" if on is None else on
     share = min(FINALIZE_TREE_MAX, FINALIZE_TREE_SHARE * max(0.0, run_seconds))
     return share if on and share >= FINALIZE_TREE_MIN else 0.0
 

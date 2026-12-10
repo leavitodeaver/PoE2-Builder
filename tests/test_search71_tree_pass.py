@@ -9,6 +9,8 @@ def test_finalize_tree_seconds_sizes_and_switch(monkeypatch):
     from builder.search import inner
 
     monkeypatch.delenv("POE2_SEARCH_FINALIZE_TREE", raising=False)
+    assert inner.finalize_tree_seconds(600) == 0.0  # (SEARCH73, launch: OFF by default, ungated)
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "1")
     assert inner.finalize_tree_seconds(600) == 120.0
     assert inner.finalize_tree_seconds(3600) == 150.0
     assert inner.finalize_tree_seconds(60) == 0.0
@@ -64,7 +66,7 @@ def test_tree_pass_round_repeats_while_it_gains(monkeypatch):
 
 
 def test_the_reserve_is_the_pass_and_the_later_growth(monkeypatch):
-    monkeypatch.delenv("POE2_SEARCH_FINALIZE_TREE", raising=False)
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "1")  # (SEARCH73: OFF by default since the launch flip)
     assert run_module.finalize_tree_reserve(600) == (120.0, run_module.FINALIZE_TREE_LATER)
     assert run_module.finalize_tree_reserve(3600) == (150.0, run_module.FINALIZE_TREE_LATER)
     assert run_module.finalize_tree_reserve(100) == (20.0, 20.0)  # (the growth never more than the pass)

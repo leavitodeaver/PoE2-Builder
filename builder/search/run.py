@@ -113,7 +113,7 @@ FINALIZE_TAIL_MAX = 150.0
 
 def finalize_tail_seconds(seconds: float, on: bool | None = None) -> float:
     """(SEARCH69) The seconds the plan keeps back from the search for finalize's untimed tail (FINALIZE_TAIL_SHARE)."""
-    on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "1") != "0" if on is None else on
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "0") != "0" if on is None else on
     return min(FINALIZE_TAIL_MAX, FINALIZE_TAIL_SHARE * max(0.0, seconds)) if on else 0.0
 
 # (SEARCH71; the manager 9 Dec 19:53: SEARCHT1's finalize tree pass, wired) finalize's tree pass (inner.tree_pass_round:
@@ -205,7 +205,7 @@ def late_steps_seconds(polish: float, on: bool | None = None) -> float:
     from builder.search import gear as gear_module
     from builder.search import inner as inner_module
 
-    on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "1") != "0" if on is None else on
+    on = os.environ.get("POE2_SEARCH_FINALIZE_TAIL", "0") != "0" if on is None else on
     if not on:
         return 0.0  # (the old plan: FINALIZE_TAIL's switch keeps back neither part)
     total = 0.0

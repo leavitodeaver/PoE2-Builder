@@ -8,6 +8,14 @@ import pytest
 from builder.search import run
 
 
+
+
+@pytest.fixture(autouse=True)
+def _arms_on(monkeypatch):
+    """(SEARCH73) the arms are measured with the tail and the tree pass ON (OFF by default since the launch flip)."""
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "1")
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "1")
+
 def plan(seconds, monkeypatch, **env):
     for k in ("POE2_SEARCH_LATE_RESERVE", "POE2_SEARCH_FINALIZE_FRACTION"):
         monkeypatch.delenv(k, raising=False)
