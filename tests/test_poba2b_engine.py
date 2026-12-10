@@ -80,3 +80,32 @@ def test_unique_granted_skills_reserve_no_spirit_probe(engine, name):
     rows = [(s["name"], s.get("spiritReserved"), s.get("disabled")) for s in engine.call("activeSkills")["skills"]]
     print("PROBE POBA2B", name, "before", before, "after", after, "skills", rows)
     assert after.get("SpiritUnreserved") == before.get("SpiritUnreserved") == 300
+
+
+def test_not_poisoned_line_taken_off_for_the_poisoned_share(engine):
+    """POBA2B (pob_audit2.not_poisoned_lines): PoB counts "on targets that are not Poisoned" on every Poison (its
+    PoisonStacks count is unset; the box that sets it also moves PoB's own stack count: POE2T18110). Our correction at a
+    Poisoned share of 1 gives the build without the line; at 0.5 half the gain."""
+    from builder.search import pob_audit2
+
+    ring = ("Rarity: Rare\nProbe\nGold Ring\nImplicits: 0\n100% chance to Poison on Hit\n"
+            "Adds 20 to 30 Chaos damage to Spells\n{line}")
+    line = "80% increased Magnitude of Poison you inflict on targets that are not Poisoned"
+    fields = ["PoisonDPS"]
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("addSkillGroup", text="Spark 20/0 1", main=True)
+    engine.call("equip", slot="Ring 1", fields=[], raw=ring.format(line=""))
+    plain = engine.call("stats", fields=fields)["PoisonDPS"]
+    engine.call("equip", slot="Ring 1", fields=[], raw=ring.format(line=line))
+    raw = engine.call("stats", fields=fields)["PoisonDPS"]
+    got = {}
+    for share in (1.0, 0.5):
+        mods, _ = pob_audit2.not_poisoned_lines([line], 0, share)
+        engine.call("setAssumptions", mods=mods, fields=[])
+        got[share] = engine.call("stats", fields=fields)["PoisonDPS"]
+    engine.call("setAssumptions", mods=[], fields=[])
+    print("PROBE POBA2B not-Poisoned: without", plain, "| with (PoB)", raw, "| ours by Poisoned share", got)
+    assert raw > plain > 0
+    assert got[1.0] == pytest.approx(plain, rel=1e-6)
+    assert plain < got[0.5] < raw

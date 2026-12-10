@@ -84,3 +84,61 @@ def limit_not_cooldown_uses(skills: list[tuple[str, set, list]], texts: list[str
                                 "many of its effects can be active at once (KeywordPopups Limit), so the stored uses "
                                 "(the fight's opening stock) are the skill's own (POBA2)")})
     return mods, notes
+
+
+# (POBA2B, 10 Dec 2026; POBA1 rank 564 and the item / passive lines of the same wording; a CONDITION OVERCOUNT)
+# "N% increased Magnitude of Poison you inflict on targets that are not Poisoned" and "N% chance to Poison on Hit
+# against Enemies that are not Poisoned": PoB tags them MultiplierThreshold enemy PoisonStacks <= 1 (ModParser
+# 2159-2160). Only the "# of Poisons on enemy" box (multiplierPoisonOnEnemy) sets that count, and we leave it unset: it
+# also overrides PoB's own Poison stack count (real PoB POE2T18110: Spark + 100% Poison chance, stack potential 2.86 -> 2
+# and Poison DPS 6.78 -> 6.25 at a count of 2, with no such line), so the lines counted on EVERY Poison however
+# Poisoned the boss is (POE2T18110: +80% Magnitude, Poison DPS 6.78 -> 12.20). The same for Plague Bearer's alternate
+# quality under Gemling Legionnaire's Advanced Thaumaturgy (poison_effect_+%_vs_non_poisoned_enemies, 2.5% a quality
+# point: game GrantedEffectQualityStats AltStatValuesPermille 2500 = PoB's altQualityStats 2.5; its statMap carries the
+# same threshold). Carriers (checked: game 26650308 Stats poison_effect_+%_vs_non_poisoned_enemies: PassiveSkills
+# poison29 Low Tolerance and oracle_poison5 First Sting, Mods UniqueMutatedVaalPoisonEffectOnNonPoisoned, Plague
+# Bearer's quality; PoB ModCache's lines with the PoisonStacks threshold: these two wordings only). So each is taken
+# back off for the share of the fight the boss is Poisoned (assumptions.impale_poisoned_share: the resolver's Poisoned
+# share): AilmentMagnitude INC -N x share (Poison), PoisonChance BASE -N x share. Labelled MEDIUM-LOW: the game fixes a
+# Poison's Magnitude when it is inflicted, so the unpoisoned share of the fight stands for the share of the Poison
+# damage from Poisons that landed on an unpoisoned boss; the chance line feeds the Poisoned share it is cut by (one pass).
+NOT_POISONED_MAGNITUDE = _re.compile(
+    r"^(\d+(?:\.\d+)?)% increased Magnitude of Poison you inflict on targets that are not Poisoned$", _re.I)
+NOT_POISONED_CHANCE = _re.compile(r"^(\d+(?:\.\d+)?)% chance to Poison on Hit against Enemies that are not Poisoned$",
+                                  _re.I)
+PLAGUE_BEARER = "Plague Bearer"
+PLAGUE_ALT_PER_QUALITY = 2.5  # (poison_effect_+%_vs_non_poisoned_enemies a quality point, PlagueBearerPlayer)
+GEMLING_QUALITY = _re.compile(r"^Gem Quality grants Socketed Skills an additional effect$", _re.I)
+NOT_POISONED_TAG = "POBA2BNotPoisoned"
+
+
+def not_poisoned_lines(texts: list[str], plague_quality: float, poisoned: float, how: str = "") -> tuple[list, list]:
+    """(mods, notes): the "not Poisoned" lines taken back off for the boss's Poisoned share `poisoned` (see above).
+    `plague_quality`: an enabled Plague Bearer's gem quality (0 without one)."""
+    from builder.search import models
+    magnitude = sum(float(m.group(1)) for t in texts if (m := NOT_POISONED_MAGNITUDE.match(t.strip())))
+    chance = sum(float(m.group(1)) for t in texts if (m := NOT_POISONED_CHANCE.match(t.strip())))
+    alt = 0.0
+    if plague_quality > 0 and any(GEMLING_QUALITY.match(t.strip()) for t in texts):
+        alt = int(PLAGUE_ALT_PER_QUALITY * plague_quality)  # (PoB: math.modf, the whole part)
+    share = min(max(float(poisoned or 0.0), 0.0), 1.0)
+    if not (magnitude + alt or chance) or share <= 0:
+        return [], []
+    mods = []
+    if magnitude + alt:
+        mods.append(models.raw_mod("AilmentMagnitude", "INC", -(magnitude + alt) * share, keywords=["Poison"],
+                                   tag=NOT_POISONED_TAG))
+    if chance:
+        mods.append(models.raw_mod("PoisonChance", "BASE", -chance * share, tag=NOT_POISONED_TAG))
+    parts = ([f"{magnitude + alt:g}% increased Poison Magnitude" + (f" ({alt:g} from Plague Bearer's alternate quality)"
+                                                                    if alt else "")] if magnitude + alt else []) + (
+        [f"{chance:g}% chance to Poison"] if chance else [])
+    notes = [{"label": "\"not Poisoned\" lines only while the boss isn't Poisoned*",
+              "value": f"x{1 - share:.2f} of {' and '.join(parts)}", "confidence": "MEDIUM-LOW",
+              "basis": (f"PoB counts them on every Poison (it never sees the boss Poisoned); the boss is Poisoned "
+                        f"{share:.0%} of the fight{' (' + how + ')' if how else ''}, so they count for the other "
+                        f"{1 - share:.0%} (POBA2B)"),
+              "play": ("Lines that need an unpoisoned target only help a Poison that lands after the last one ran out: "
+                       f"they count for {1 - share:.0%} of the fight here; keeping the boss Poisoned all fight gives them "
+                       "nothing, gaps between Poisons give them more")}]
+    return mods, notes

@@ -50,3 +50,20 @@ def test_incision_chain_takes_the_configured_stacks_chance_off_pobs():
     side = {"name": "Side", "hits": 1.0, "per_hit": 0, "attack": True, "bleed": 0.7}
     assert incision_state([], {**five, "_incision_others": [side]})[0] == pytest.approx(
         incision_state([], {**clean, "_incision_others": [{**side, "bleed": 0.2}]})[0])
+
+
+def test_not_poisoned_lines_only_while_the_boss_is_not_poisoned():
+    """POBA2B (pob_audit2.not_poisoned_lines): PoB counts the "not Poisoned" lines on every Poison (real PoB
+    POE2T18110); they're taken back off for the boss's Poisoned share."""
+    mag = "45% increased Magnitude of Poison you inflict on targets that are not Poisoned"
+    chance = "30% chance to Poison on Hit against Enemies that are not Poisoned"
+    mods, notes = pob_audit2.not_poisoned_lines([mag, mag, chance], 0, 0.75)
+    by = {m["name"]: m for m in mods}
+    assert by["AilmentMagnitude"]["value"] == pytest.approx(-67.5) and by["AilmentMagnitude"]["keywordFlags"] == ["Poison"]
+    assert by["PoisonChance"]["value"] == pytest.approx(-22.5) and notes
+    assert pob_audit2.not_poisoned_lines([mag], 0, 0.0) == ([], [])
+    assert pob_audit2.not_poisoned_lines(["45% increased Poison Duration"], 0, 1.0) == ([], [])
+    gemling = "Gem Quality grants Socketed Skills an additional effect"
+    assert pob_audit2.not_poisoned_lines([], 20, 1.0) == ([], [])  # (no Advanced Thaumaturgy: no alternate quality)
+    alt, _ = pob_audit2.not_poisoned_lines([gemling], 20, 1.0)
+    assert alt[0]["value"] == pytest.approx(-50)  # (2.5 a quality point x 20)
