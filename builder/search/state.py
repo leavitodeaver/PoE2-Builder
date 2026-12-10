@@ -1022,12 +1022,20 @@ class Build:
                 "config": dict(self.call("getConfig")["input"])}
         if CARRY:
             snap["carried"] = self.carried()
+        else:  # (R10 NEWS3, the manager 10 Dec 13:26: the 1.0 virtual class / ascendancy / nodes PoB's XML lacks)
+            from builder.preview import master_at_arms
+
+            snap["virtual"] = master_at_arms.virtual_state(self)
         if self.snapshot_state is not None:
             snap["search"] = self.snapshot_state[0]()
         return snap
 
     def restore(self, snap: dict) -> None:
         self.call("loadXml", xml=snap["xml"])
+        if snap.get("virtual"):  # (R10 NEWS3: POE2_SEARCH_CARRY=0's snapshot; with CARRY on, carried() keeps them)
+            from builder.preview import master_at_arms
+
+            master_at_arms.put_virtual_state(self, snap["virtual"])
         # (SEARCH33, probes POE2T5484-5486) PoB writes a config input at its own default as a Placeholder, which loads as
         # unset: the search's "Boss at 2 m" (enemyDistance 20, PoB's default) came back unset after every restore,
         # conditions.sync dropped the distance choice for the 5 m natural one, and Blasphemy's Despair left the boss for
