@@ -129,7 +129,9 @@
     infusion_supply) and the other consumers' uses (infusion_found), or 1 - e^(-supply x duration) with no other consumer;
     4% x the expected number of types held is added as one Damage MORE on the main skill's group. Probe POE2T18026:
     Spark + Inhibitor with Orb of Storms (0.08 Lightning Infusions/s): Lightning held 79%, +3.16% more, TotalDPS
-    22.79 -> 23.39.
+    22.79 -> 23.39 (that probe ran on the 0.5 reading). 0.5 ONLY (AUDIT70 A67-86): 1.0.0 line 1277 reworks the gem
+    into Charge Inhibitor ("more Damage if you have a Charge"), so under the 1.0 rules the model adds nothing and leaves
+    a row saying so.
   sources: ["builder/search/pobaudit1.py (inhibitor_infusion_model, inhibitor_held)", "builder/search/assumptions.py (POBA1 #485 block)",
             "C:/PROJECTS/PoE2 Builder/scratch/poba1/probes/probe_inhib.py (POE2T18026)"]
   test_in_game: "Inhibitor: with one Lightning Infusion held and no Charges, does the supported skill deal 4% more damage? Does a Verisium Infusion count as a different type?"

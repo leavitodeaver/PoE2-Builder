@@ -316,6 +316,8 @@ def burning_inscription_fire(name: str, stats: dict) -> float | None:
 # Added as one Damage MORE of 4% x the expected number of types held on the main skill's group (PoB's charge mods kept as
 # they are, multiplying: the game's adding taken as the same, a small OVERCOUNT where both are up, LOW). Verisium
 # Infusions are counted as a type of their own; the elemental pools' Verisium share not split out (MEDIUM).
+# 0.5 ONLY (AUDIT70 A67-86): 1.0.0 line 1277 reworks it into Charge Inhibitor, 'more Damage if you have a Charge',
+# so under the 1.0 rules (rules10.on()) the model adds nothing and leaves a row saying so.
 INHIBITOR = "Inhibitor"
 INHIBITOR_STAT = "support_inhibitor_damage_+%_final_per_charge_type_or_infusion_type"
 INHIBITOR_ENTRY = "model-poba1-inhibitor-infusion-types"
@@ -340,6 +342,13 @@ def inhibitor_infusion_model(pct: float, held: dict[str, tuple[float, str]], mai
     pct = number(pct)
     if pct <= 0 or main is None or INHIBITOR_ENTRY in forbidden:
         return [], []
+    if rules10.on():  # (A67-86: 1.0's Charge Inhibitor counts no Infusions; the 0.5 reading is a row)
+        return [], [{"label": f"{INHIBITOR}: Infusion types on you (0.5 only)*", "value": "+0% (1.0)",
+                     "confidence": "HIGH", "entry": INHIBITOR_ENTRY,
+                     "basis": ("1.0.0 line 1277: Inhibitor is reworked and renamed Charge Inhibitor, 'more Damage if "
+                               "you have a Charge': no Infusion counts under the 1.0 rules (PoB's Charge mods stay). "
+                               f"Under 0.5 it was {pct:g}% more per type of Charge or Infusion, the Infusion types held "
+                               "from the build's own supply (this model with POE2_RULES=0.5)"), "play": ""}]
     types = sum(share for share, _ in held.values())
     note = {"label": f"{INHIBITOR}: Infusion types on you*", "value": f"{pct * types:+.3g}% more Damage",
             "confidence": "MEDIUM", "entry": INHIBITOR_ENTRY,
@@ -358,6 +367,8 @@ def inhibitor_held(a, ailments) -> dict[str, tuple[float, str]]:
     """{Infusion type: (share of the fight held, basis)} for Assumptions `a` whose main skill Inhibitor supports: the
     build's supply read as Assumptions.infusion_share reads it, the other consumers' uses (other_infusion_users)."""
     from builder.search import assumptions as A, models  # (late: assumptions imports this module)
+    if rules10.on():  # (A67-86: 1.0's Charge Inhibitor counts no Infusions: nothing to read)
+        return {}
     build = a.build
     raw = build.call("activeSkills", supportStats=[A.EXTRA_REMNANT_STAT], levelStats=["Snap"])["skills"]
     selfless = A.selfless_of(build)

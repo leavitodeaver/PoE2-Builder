@@ -158,7 +158,8 @@ def test_held_share_from_supply_and_other_users():
     assert 0 < pobaudit1.held_share(0.5, 1.0, 0.0, 3, 20.0, assumptions.infusion_found) < 1
 
 
-def test_inhibitor_counts_the_infusion_types_held():
+def test_inhibitor_counts_the_infusion_types_held(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "0.5")
     main = _main()
     mods, notes = pobaudit1.inhibitor_infusion_model(4, {"Fire": (1.0, "a"), "Cold": (0.5, "b"), "Lightning": (0.0, "c"),
                                                          "Verisium": (0.0, "d")}, main)
@@ -167,3 +168,11 @@ def test_inhibitor_counts_the_infusion_types_held():
     mods, notes = pobaudit1.inhibitor_infusion_model(4, {"Fire": (0.0, "a")}, main)
     assert mods == [] and notes
     assert pobaudit1.inhibitor_infusion_model(4, {"Fire": (1.0, "a")}, main, {pobaudit1.INHIBITOR_ENTRY}) == ([], [])
+
+
+def test_inhibitor_counts_no_infusions_under_1_0(monkeypatch):
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert rules10.on()
+    mods, notes = pobaudit1.inhibitor_infusion_model(4, {"Fire": (1.0, "a"), "Cold": (1.0, "b")}, _main())
+    assert mods == [] and notes and "Charge Inhibitor" in notes[0]["basis"]
+    assert pobaudit1.inhibitor_held(None, {}) == {}
