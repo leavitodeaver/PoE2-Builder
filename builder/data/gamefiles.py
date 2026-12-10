@@ -100,13 +100,58 @@ def export(out: Path) -> dict:
     return json.loads((out / "export-report.json").read_text(encoding="utf-8"))
 
 
+FULL_EXPORTER = ROOT / "tools" / "datamine" / "export_full.mjs"
+# (DIFF1) the client's text files a full snapshot keeps: stat descriptions, object / item templates (.ot / .it),
+# passive graphs (.psg), actions, graphs; under data/ and metadata/ only (art, models, sound: the index's sizes only)
+FULL_TEXT_EXTS = [".csd", ".ot", ".it", ".psg", ".json", ".gt", ".act", ".geal", ".slg", ".pjd"]
+FULL_DIRS = ["data/", "metadata/"]
+
+
+def full_requests(out: Path, schema: Path, lib: Path) -> list[dict]:
+    """The three export_full.mjs runs of a full snapshot: the file index, every table, the text files."""
+    base = {"game": GAME.as_posix(), "schema": schema.as_posix(), "out": out.as_posix(), "lib": lib.as_posix()}
+    return [{**base, "phase": "list"}, {**base, "phase": "tables"},
+            {**base, "phase": "files", "textExts": FULL_TEXT_EXTS, "dirs": FULL_DIRS}]
+
+
+def export_full(out: Path) -> dict:
+    """A FULL snapshot for tools/gamediff.py (DIFF1): every path in the bundle index (index/paths.tsv), every table the
+    dat-schema covers (tables/), the text files (files/). Its folder is data/snapshot-<build>, NOT data/game-<build>:
+    the builder's readers pick the newest data/game-* folder (legality, screen_order, coverage, complements,
+    build_beast_mods, build_cultivated), and a snapshot there would switch their data."""
+    out.mkdir(parents=True, exist_ok=True)
+    schema = out / "schema.min.json"
+    if not schema.exists():
+        urllib.request.urlretrieve(SCHEMA_URL, schema)
+    lib = ROOT / "tools" / "datamine" / "node_modules" / "pathofexile-dat" / "dist"
+    report = {}
+    for body in full_requests(out, schema, lib):
+        request = out / f"export-request-{body['phase']}.json"
+        request.write_text(json.dumps(body), encoding="utf-8")
+        subprocess.run([str(node()), "--max-old-space-size=6000", str(FULL_EXPORTER), str(request)],
+                       stdin=subprocess.DEVNULL, check=True, cwd=ROOT)
+        path = out / f"export-report-{body['phase']}.json"
+        if path.exists():
+            report[body["phase"]] = json.loads(path.read_text(encoding="utf-8"))
+    return report
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--analyse-only", action="store_true", help="reuse the exported tables; only redo live.json")
+    parser.add_argument("--full", action="store_true",
+                        help="(DIFF1) a FULL snapshot into data/snapshot-<build> for tools/gamediff.py, nothing else")
     args = parser.parse_args(argv)
     build, flags = steam_build()
     if flags != "4":
         raise SystemExit(f"Steam is updating the game (StateFlags {flags}); try again when it's done")
+    if args.full:
+        report = export_full(ROOT / "data" / f"snapshot-{build}")
+        tables = report.get("tables", {}).get("tables", {})
+        bad = {k: v["error"] for k, v in tables.items() if v.get("error")}
+        print(f"snapshot {build}: {len(tables) - len(bad)} of {len(tables)} tables, "
+              f"{report.get('files', {}).get('files', {}).get('written')} text files; not exported: {bad}")
+        return
     out = ROOT / "data" / f"game-{build}"
     if not args.analyse_only:
         report = export(out)
