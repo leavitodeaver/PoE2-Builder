@@ -125,6 +125,26 @@ def finalize_tail_seconds(seconds: float, on: bool | None = None) -> float:
 FINALIZE_TREE_LATER = 45.0
 
 
+def scatter_helpers(run: "Run", busy: int, quick: bool, tree_pass: float, best: dict) -> tuple[dict | None, list]:
+    """(SEARCH72; SEARCHT1's idea B, scratch/searcht1/run_tree_pass_scatter.patch in tree-r10's folder, the manager 9 Dec
+    21:23) (the pipe spec for the best finalist's finalize_task, the helper tasks) for the pool's workers `busy` leaves
+    idle (the finalists and the seed's floor), or (None, []): a quick (retry / cancelled) finalize, no tree pass, no idle
+    worker, POE2_SEARCH_FINALIZE_SCATTER off (inner.finalize_scatter_spec's None), or an inner.py without tree-r10's
+    456fef345 (finalize_scatter_spec / finalize_helper_task / finalize_task's `scatter`): guarded, so until tree-r10 lands
+    this is exactly as before."""
+    from builder.search import inner as inner_module
+
+    spec_fn = getattr(inner_module, "finalize_scatter_spec", None)
+    idle = getattr(run, "workers", 1) - busy
+    if spec_fn is None or quick or tree_pass <= 0 or idle < 1:
+        return None, []
+    spec = spec_fn(idle)
+    if not spec:
+        return None, []
+    task = ("builder.search.inner:finalize_helper_task", {"payload": run.payload, "skeleton": best["skeleton"], **spec})
+    return spec, [task] * int(spec["helpers"])
+
+
 def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
     """(SEARCH71) (the tree pass's seconds, the later steps' extra seconds) for a run of `seconds`: (0, 0) with the pass
     off or too short (inner.finalize_tree_seconds)."""
@@ -902,19 +922,27 @@ class Run:
                 spare = max(0, self.workers - 1 - (1 if floor else 0))
                 finalists = (final_candidates(self.seen, best, min(FINAL_LINES, 1 + spare))
                              if FINAL_LINES > 1 and attempt == 0 else [best])
+                with_floor = bool(floor and attempt == 0)
+                # (SEARCH72; SEARCHT1's idea B, run_tree_pass_scatter.patch, the manager 9 Dec 21:23) the workers the
+                # finalists and the floor leave idle run finalize's tree-pass helpers (scatter_helpers)
+                spec, helpers = scatter_helpers(self, len(finalists) + int(with_floor), quick, tree_pass, best)
                 final_tasks = []
                 for chosen in finalists:
                     final_task = ("builder.search.inner:finalize_task", {
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
-                        **({"tree_pass": tree_pass} if tree_pass > 0 else {})})
+                        **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
+                        **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
                     final_tasks.append(final_task)
+                if coarse_on and helpers:  # (SEARCHT1: the helpers hold the floors the delivered line holds)
+                    held = list((best["state"] or {}).get("coarse_held") or []) if isinstance(best["state"], dict) else []
+                    helpers = [coarse.wrap(h, held) for h in helpers]
                 floor_run = coarse.wrap(floor, []) if coarse_on and floor else floor
-                finals = pool.run_tasks(final_tasks + ([floor_run] if floor and attempt == 0 else []),
+                finals = pool.run_tasks(final_tasks + ([floor_run] if with_floor else []) + helpers,
                     on_progress=self._progress())
-                if len(finals) > len(final_tasks):
+                if with_floor:
                     seed_final = finals[len(final_tasks)]
                 finals = finals[:len(final_tasks)]
                 chosen_index = pick_final(finals, self.floor_key) if len(finals) > 1 else 0
