@@ -254,10 +254,15 @@ def test_your_reflected_poison_hands_its_uptime_to_heartstopper():
     assert boss_hits.DOT_UPTIME_KEY not in recovery.reflected_poison(line, {"TotalPoisonDPS": 500.0})[1][0]
 
 
-def test_riven_armour_lasts_its_5_s_times_skill_effect_duration():
+def test_riven_armour_lasts_its_5_s_times_skill_effect_duration(monkeypatch):
     """(RESEARCH102 R102-45) Riven Armour's 5 s is base_skill_effect_duration: High Velocity Rounds' Skill Effect Duration
-    scales it, so it is up longer and outlasts the Full Break more."""
+    scales it, so it is up longer and outlasts the Full Break more. The 0.5 rules: under 1.0 (MECH146, 1.0.0 lines 883 /
+    918) Riven lasts as long as the Broken Armour and is renewed by each hit, so the 5 s isn't read (TRAIN173 pin)."""
     from builder.search.conditions import _riven_cycle
+
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert _riven_cycle(2.0, 0.0, 12.0, 2.0, 7.5)[:2] == _riven_cycle(2.0, 0.0, 12.0, 2.0)[:2]
+    monkeypatch.setenv("POE2_RULES", "0.5")
 
     base = _riven_cycle(2.0, 0.0, 12.0, 2.0)
     longer = _riven_cycle(2.0, 0.0, 12.0, 2.0, 7.5)

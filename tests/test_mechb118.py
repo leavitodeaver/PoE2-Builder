@@ -16,7 +16,7 @@ def test_archon_of_undeath_1_0_more_damage_reaches_undead_minions_only(monkeypat
     reaver = models.Skill(name="Skeletal Reaver", group=1, summon={"limit": 2, "persistent": True})
     beast = models.Skill(name="Tamed Companion", group=2, summon={"limit": 1, "persistent": True})
     mods, notes = models.archon_of_undeath_model([reaver, beast], [NOTABLE])
-    up = _up(0.15 / 4)
+    up = _up(0.15 * 2 / 4)  # (MECHD28, R102-8: the 2 Reavers' Enrage in turn, 2 presses a 4 s; TRAIN173 re-pin, as 655d819a4)
     dealt = [m for m in mods if m.get("line") == "Minions deal 1% more Damage"]
     assert [(m["skill"], m["group"]) for m in dealt] == [("Skeletal Reaver", 1)]
     assert dealt[0]["scale"] == pytest.approx(25 * up, rel=1e-3)
@@ -50,7 +50,7 @@ def test_archon_of_undeath_1_0_commands_100_increased_on_undead_and_taken_back_o
     monkeypatch.delenv("POE2_RULES", raising=False)
     reaver = models.Skill(name="Skeletal Reaver", group=1, summon={"limit": 2, "persistent": True})
     mods, notes = models.archon_of_undeath_model([reaver], [NOTABLE])
-    up = _up(0.15 / 4)
+    up = _up(0.15 * 2 / 4)  # (MECHD28, R102-8: the 2 Reavers' Enrage in turn, 2 presses a 4 s; TRAIN173 re-pin, as 655d819a4)
     speed = next(m for m in mods if m.get("name") == "CooldownRecovery")
     assert speed["type"] == "INC" and speed["skill"] == "Skeletal Reaver"
     assert speed["value"] == pytest.approx(100 * up, rel=1e-3)

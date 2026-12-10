@@ -4,10 +4,11 @@ import pytest
 from builder.search import models
 
 
-def test_a_command_press_goes_to_a_ready_minion_of_the_kind():
+def test_a_command_press_goes_to_a_ready_minion_of_the_kind(monkeypatch):
     """R102-8: k minions of a kind each on its own cooldown: presses a second = min(k / period, 1 / the player's Command
     use time); one minion, or POE2_COMMAND_SEVERAL=0's row, one a cooldown; the player's time on all Commands held to
-    100% (only the extra presses scaled)."""
+    100% (only the extra presses scaled). 0.5's 8 s Shattering Roar (TRAIN173: MECHBB1's 1.0 3 s, line 984, below)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     one = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 1, "persistent": True})
     four = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 4, "persistent": True})
     assert models.command_uses([one])[0] == pytest.approx(1 / 8)
@@ -30,6 +31,10 @@ def test_a_command_press_goes_to_a_ready_minion_of_the_kind():
     # (a chosen press rate keeps command_every's)
     chosen = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 4, "persistent": True, "pressRate": 0.1})
     assert models.command_uses([chosen])[0] == pytest.approx(0.1)
+    # (1.0, TRAIN173's merge with MECHBB1's command_table: one Brute every 3 s, four in turn 4 / 3 capped by the 1 s Command)
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert models.command_uses([one])[0] == pytest.approx(1 / 3)
+    assert models.command_uses([four])[0] == pytest.approx(1.0)
 
 
 def test_several_arsonists_detonate_in_turn():
@@ -44,14 +49,20 @@ def test_several_arsonists_detonate_in_turn():
                                models.EXPLOSIVE_DEMISE_CAST)[0] == pytest.approx(0.8)
 
 
-def test_several_snipers_fire_gas_arrows_in_turn():
+def test_several_snipers_fire_gas_arrows_in_turn(monkeypatch):
     """R102-8 for the Skeletal Sniper's Gas Arrow: 3 Snipers on a 6 s cooldown: 0.5 presses a second (the 1.25 s
-    Command allows 0.8); one Sniper every 6 s."""
+    Command allows 0.8); one Sniper every 6 s. 0.5's 6 s (TRAIN173: under 1.0 MECHBB1's sniper_cooldown_scale makes PoB's
+    6 s a 4 s, line 986: one every 4 s, three 0.75 a second, below)."""
+    monkeypatch.setenv("POE2_RULES", "0.5")
     impact = {"AverageDamage": 1000.0, "Cooldown": 6.0, "CastRate": 1.0}
     cloud = {"PoisonDPS": 0.0, "Duration": 8.0}
     one = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0)[2][0]
     three = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0, 0.0, 3)[2][0]
     assert one["uses"] == pytest.approx(1 / 6) and three["uses"] == pytest.approx(0.5) and "R102-8" in three["basis"]
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    one = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0)[2][0]
+    three = models.sniper_gas_arrow_model(impact, cloud, {}, 0.0, "", True, 0.0, 0.0, 0.0, 0.0, 3)[2][0]
+    assert one["uses"] == pytest.approx(1 / 4) and three["uses"] == pytest.approx(0.75)
 
 
 def test_riven_armour_on_a_merged_shotgun_hit_counts_each_fragment():
