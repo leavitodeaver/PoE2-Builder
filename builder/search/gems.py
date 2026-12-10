@@ -527,7 +527,9 @@ def relevel_nonmono_on() -> bool:
 # time, until the budget holds or none is left. An overrun still left is gear's (SEARCHB24's trade-down): said in the
 # result. POE2_SEARCH_BUDGET_GUARD=0: old.
 BUDGET_GUARD = os.environ.get("POE2_SEARCH_BUDGET_GUARD", "1") != "0"
-BUDGET_GUARD_MAX = 4  # (supports taken out at most; LOW, a search-effort setting)
+BUDGET_GUARD_MAX = 4
+# (SEARCH72) undead minions tried for real with Sacrifice for a corpse main (Gems.corpse_pair_option): search effort, LOW
+CORPSE_PAIR_TRIALS = 3  # (supports taken out at most; LOW, a search-effort setting)
 
 
 def support_strict_on() -> bool:
@@ -734,6 +736,7 @@ class Gems:
         preview.install(build.engine, self.ctx.request)
         self.required_supports = set(self.ctx.compiled.request.require.supports)
         self.item_spirit_offs: list[int] = []  # (SEARCH36, item_spirit_off) the item groups it switched off
+        self.corpse_pair_log: list[dict] = []  # (SEARCH72, corpse_pair_option) each Sacrifice + undead minion trial
         self.shortlist: list[str] | None = None  # best supports at the last full sweep
         self.census: dict = {}  # the main group's last supports round (supports_round)
         # (SEARCH47) the search's damage-flask rows for the button count (flasks.damage_flasks_of; Search sets it)
@@ -2402,6 +2405,10 @@ class Gems:
             curse = self.blasphemy_option(present, left, spare_floor)
             if curse is not None and curse[0] > build.score + EPSILON and (best is None or curse[0] > best[0]):
                 best = (curse[0], "curse", curse[1])
+            option = getattr(self, "corpse_pair_option", None)  # (a stand-in gems object without it: none)
+            pair = option(groups, present, left, spare_floor) if option is not None else None  # (SEARCH72)
+            if pair is not None and pair[0] > build.score + EPSILON and (best is None or pair[0] > best[0]):
+                best = (pair[0], "corpse", pair[1])
             soul = self.soul_crystal_option(groups)  # (BEAST4, on loan: His Grave Command's Bound Undead)
             if soul is not None and soul > build.score + EPSILON and (best is None or soul > best[0]):
                 best = (soul, "soul", None)
@@ -2423,6 +2430,9 @@ class Gems:
         if best[1] == "swap":
             return self.commit_companion_swap(*best[2], before)
         snap = takeback_snapshot(build)  # (SEARCH66: an exact take-back)
+        if best[1] == "corpse":
+            kept = self.commit_corpse_pair(best[2], before, snap)
+            return kept
         if best[1] in ("add", "curse", "soul"):
             from builder.search import models
 
@@ -2668,6 +2678,98 @@ class Gems:
     def blasphemy_gems(self, curse: str) -> list[dict]:
         return [{"name": BLASPHEMY, "level": self.usable_level(BLASPHEMY) or GEM_LEVEL, "quality": GEM_QUALITY},
                 {"name": curse, "level": self.usable_level(curse) or GEM_LEVEL, "quality": GEM_QUALITY}]
+
+    def corpse_main(self, groups: list[dict]) -> str | None:
+        """(SEARCH72) The main group's skill that needs a corpse each use (models.CORPSE_TYPES, not CORPSE_OPTIONAL), or
+        None."""
+        from builder.search import models
+
+        main = next((g for g in groups if g.get("main")), None)
+        for gem in (main or {}).get("gems") or []:
+            types = set((self.ctx.gems.get(gem["name"]) or {}).get("skillTypes") or [])
+            if not gem.get("support") and models.CORPSE_TYPES & types and gem["name"] not in models.CORPSE_OPTIONAL:
+                return gem["name"]
+        return None
+
+    def corpse_pair_option(self, groups: list[dict], present: set[str], left: float,
+                           spare_floor: float) -> tuple[float, tuple[str, str]] | None:
+        """(SEARCH72; BUILDTEST3's bt14 via the manager 10 Dec 03:16, ruled 05:17 on THE USER's skill-synergy rule) A main
+        that needs a corpse each use (Detonate Dead) on a build with no corpse supply (corpse_offered: no Sacrifice, no
+        killable adds) scores 0 on a lone boss. The one player source the models know is Sacrifice (models.CORPSE_SOURCES;
+        checked there, AUDIT27 A27-15), which lets the corpse skill use a living undead Reviving minion (models.
+        sacrifice_corpses, RESEARCH26 R26-68): useless alone, so the pair is ONE candidate: Sacrifice + a persistent
+        undead minion (the game data's CreatesUndeadMinion + Persistent: the Skeletal minions, Summon Spectre; the
+        bridge's `undead` reads the same type), each offered (bans, price, budget) and usable, two groups' room left.
+        The models read the pair only after a resolve, so each is a REAL trial (commit both, resolve, read, take back),
+        the minions in what-if Full DPS order, CORPSE_PAIR_TRIALS of them; the pair is ranked by the whole build's score
+        (the main's gain: the named-main floor holds). (score, (Sacrifice, minion)) of the best that leaves spare Spirit
+        at the floor, or None. POE2_SEARCH_CORPSE_PAIR=0: never tried."""
+        from builder.search import models
+
+        build = self.build
+        if os.environ.get("POE2_SEARCH_CORPSE_PAIR", "1") == "0" or self.corpse_main(groups) is None:
+            return None
+        sacrifice = models.SACRIFICE
+        if sacrifice in present or self.corpse_offered(present):
+            return None
+        if len([g for g in groups if not g["fromItem"]]) + 2 > gem_group_limit(build):
+            return None
+        usage = self.usage_stats()
+        if not (self._offered(sacrifice, left, usage) and self.usable_level(sacrifice)):
+            return None
+        minions = [n for n, gem in self.ctx.gems.items() if not gem["support"] and n not in present
+                   and {"CreatesUndeadMinion", "Persistent"} <= set(gem.get("skillTypes") or ())
+                   and self._offered(n, left, usage) and self.usable_level(n)]
+        if not minions:
+            return None
+        if len(minions) > CORPSE_PAIR_TRIALS:
+            scored = build.gem_deltas([{"newGroup": [n], "level": self.usable_level(n), "quality": GEM_QUALITY}
+                                       for n in minions], skip_ehp=True)
+            minions = [n for _, n in sorted(zip([sc for sc, _ in scored], minions), reverse=True)[:CORPSE_PAIR_TRIALS]]
+        best = None
+        for minion in minions:
+            score, spirit = self.trial_corpse_pair(sacrifice, minion)
+            self.__dict__.setdefault("corpse_pair_log", []).append(
+                {"pair": [sacrifice, minion], "score": round(score, 4), "spirit": spirit})
+            if spirit is not None and spirit >= spare_floor and (best is None or score > best[0]):
+                best = (score, (sacrifice, minion))
+        return best
+
+    def trial_corpse_pair(self, sacrifice: str, minion: str) -> tuple[float, float | None]:
+        """(SEARCH72) Both groups added for real, resolved and read, then taken back: (score, unreserved Spirit)."""
+        build = self.build
+        snap = takeback_snapshot(build)
+        added = [build.set_group(gems=self.persistent_gem(n), label=PERSISTENT_LABEL) for n in (sacrifice, minion)]
+        if self.resolve is not None:
+            self.resolve()
+        score, spirit = build.score, build.stats.get("SpiritUnreserved")
+        if snap is not None:
+            build.restore(snap)
+        else:
+            for group in reversed(added):
+                build.remove_group(group["index"])
+            if self.resolve is not None:
+                self.resolve()
+        return score, (spirit if isinstance(spirit, (int, float)) else None)
+
+    def commit_corpse_pair(self, pair: tuple[str, str], before: float, snap) -> bool:
+        """(SEARCH72) The pair committed, kept only if the full rescore is HIGHER (as an added persistent group)."""
+        build = self.build
+        added = [build.set_group(gems=self.persistent_gem(n), label=PERSISTENT_LABEL) for n in pair]
+        if self.resolve is not None:
+            self.resolve()
+        if build.worse(before) or build.score <= before + EPSILON:
+            if snap is not None:
+                build.restore(snap)
+            else:
+                for group in reversed(added):
+                    build.remove_group(group["index"])
+                if self.resolve is not None:
+                    self.resolve()
+            return False
+        self.__dict__.setdefault("corpse_pair_log", []).append({"pair": list(pair), "kept": True, "score": round(build.score, 4),
+                                     "before": round(before, 4)})
+        return True
 
     def blasphemy_option(self, present: set[str], left: float, spare_floor: float) -> tuple[float, str] | None:
         """Slice 7: the best Curse in Blasphemy, which PoB prices (60 Spirit per socketed Curse, the support's less Curse
