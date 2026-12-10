@@ -101,9 +101,94 @@ def hound_presses(hounds: int, explosion: float, main_dps: float, cast: float = 
     return (hounds / revive if gain > 0 else 0.0), gain
 
 
+def hound_burn_off(hounds: int, presses: float, revive: float = HOUND_REVIVE) -> float:
+    """(AUDIT69 A67-71 (c)'s OVERCOUNT) the share of the fight NO hound is alive to burn the boss, the presses staggered
+    (each explosion leaves its hound dead `revive` s; on average presses x revive hounds are dead): max(0, that - the
+    other hounds), at most 1 (LOW: staggered presses, the burn off only while every hound is dead)."""
+    if hounds <= 0 or presses <= 0:
+        return 0.0
+    return min(1.0, max(0.0, presses * revive - (hounds - 1)))
+
+
+def hound_choice(hounds: int, explosion: float, main_dps: float, burn: float, cast: float = COMMAND_CAST,
+                 revive: float = HOUND_REVIVE) -> tuple[float, float, float]:
+    """(presses a second, burn-off share, net DPS) of the best of three plays: never press; press so one hound is always
+    alive ((hounds - 1) / revive); press each hound as it revives (hounds / revive). Net = the explosions - the main
+    skill's damage in the presses' time - the hound's burn (`burn` DPS) while no hound is alive. Never press: 0."""
+    best = (0.0, 0.0, 0.0)
+    if hound_presses(hounds, explosion, main_dps, cast, revive)[0] <= 0:
+        return best
+    for rate in sorted({max(0, hounds - 1) / revive, hounds / revive}):
+        if rate <= 0:
+            continue
+        off = hound_burn_off(hounds, rate, revive)
+        net = rate * (explosion - max(0.0, main_dps) * cast) - max(0.0, burn) * off
+        if net > best[2]:
+            best = (rate, off, net)
+    return best
+
+
+def hound_burn(build: Any, stats: dict) -> tuple[float, str]:
+    """(the hound's burn DPS on the boss, how): the tool's Infernal Hound burn (assumptions.infernal_legion, MECH-B's
+    model) where the hound is the only burning minion; with Infernal Legion minions too, 0 (they keep the boss burning
+    while the hound revives: the loss not taken, LOW)."""
+    from builder.search import assumptions, models
+
+    try:
+        legion = any(g.get("name") in models.INFERNAL_LEGION and g.get("enabled", True)
+                     for group in build.groups() if group.get("enabled", True) for g in group.get("gems") or [])
+        if legion:
+            return 0.0, "Infernal Legion minions keep the boss burning while the hound revives: no loss taken (LOW)"
+        burn, _ = assumptions.infernal_legion(build, stats)
+    except Exception as error:
+        return 0.0, f"the hound's burn not read ({type(error).__name__}): no loss taken"
+    return max(0.0, burn), f"the hound's burn {burn:,.1f} DPS (the tool's Infernal Hound model)"
+
+
+def command_plan(build: Any, have: set[str], stats: dict) -> dict:
+    """(AUDIT69 A67-71's last-pass NIT: ONE reading for new_nodes_model and pressed_buttons) the Infernal Hound's Command
+    for this build now: {hounds, boom (after Fire resistance), gain a press, burn, burn_how, presses, off}."""
+    main_dps = _number(stats.get("TotalDPS"))
+    hounds = 1 + (2 if "Loyal Pack" in have else 0)
+    resist = _config(build, "enemyFireResist")
+    boom = sum(HOUND_EXPLOSION) / 2 * (1 - resist / 100)
+    first, gain = hound_presses(hounds, boom, main_dps)
+    burn, burn_how = hound_burn(build, stats) if first > 0 else (0.0, "")
+    presses, off, _net = hound_choice(hounds, boom, main_dps, burn)
+    return {"hounds": hounds, "resist": resist, "boom": boom, "gain": gain, "burn": burn, "burn_how": burn_how,
+            "presses": presses, "off": off, "main_dps": main_dps}
+
+
+def _number(value: Any) -> float:
+    from builder.search import models
+
+    return models.number(value)
+
+
 def pressed_buttons(build: Any) -> list[str]:
-    """(A67-71 (a)) The buttons this module's model pressed last pass (master_at_arms.granted_buttons' provider)."""
-    return list(getattr(build, "new_nodes_buttons", None) or [])
+    """(A67-71 (a); the last-pass NIT fixed, AUDIT69) The buttons this module's model presses for the build NOW (the same
+    reading as new_nodes_model: command_plan, Dreamer's Path's nodes), not the last pass's: master_at_arms.granted_buttons'
+    provider. Without a bridge (or on a failure) the last pass's list."""
+    try:
+        if not _rules_on():
+            return []
+        known = getattr(build, "class_ascendancy", None)
+        if known is not None and known not in NEW_NODES:
+            return []
+        ascendancy, held = _facts(build)
+        if ascendancy not in NEW_NODES:
+            return []
+        have = set(taken(build, ascendancy))
+        out = []
+        if ascendancy == "Infernalist" and HELLHOUND in held:
+            stats = build.call("stats", fields=["TotalDPS"]) or {}
+            if command_plan(build, have, stats)["presses"] > 0:
+                out.append("Command: Instability")
+        if "Shared Teachings" in have and "Order of the Keepers" in have:
+            out.append("Dreamer's Path")
+        return out
+    except Exception:
+        return list(getattr(build, "new_nodes_buttons", None) or [])
 
 
 def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict], float]:
@@ -129,11 +214,10 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
     buttons: list[str] = []
     main_dps = models.number(stats.get("TotalDPS"))
     if ascendancy == "Infernalist" and HELLHOUND in held:
-        hounds = 1 + (2 if "Loyal Pack" in have else 0)
-        resist = _config(build, "enemyFireResist")
-        boom = sum(HOUND_EXPLOSION) / 2 * (1 - resist / 100)
-        presses, gain = hound_presses(hounds, boom, main_dps)
-        dps = presses * boom
+        plan = command_plan(build, have, stats)  # (the one reading pressed_buttons uses too)
+        hounds, resist, boom, gain = plan["hounds"], plan["resist"], plan["boom"], plan["gain"]
+        burn, burn_how, presses, off = plan["burn"], plan["burn_how"], plan["presses"], plan["off"]
+        dps = presses * boom - burn * off  # (AUDIT69: the burn lost while no hound is alive, taken off)
         added += dps
         if presses > 0:
             buttons.append("Command: Instability")
@@ -150,10 +234,12 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                 f"({COMMAND_CAST:g} s, LOW): {'pressed' if presses > 0 else 'not pressed (the main skill deals more in that time)'}"
                                 f" ({gain:+,.0f} a press). Its press rate is chosen here, not by Search.command_round "
                                 f"(the hound's Command isn't a PoB skill: a labelled exception, A67-71 (b)); a button "
-                                f"(master_at_arms.granted_buttons). Not counted: the minion damage modifiers on the "
-                                f"explosion (base only, an UNDERCOUNT); Loyal Pack's 2 extra hounds' Ignite auras (PoB "
-                                f"models one hound; only the strongest Ignite counts on a boss); and the exploded hound's "
-                                f"aura is lost while it revives though PoB keeps it all fight (a small OVERCOUNT){ASTERISK}"),
+                                f"(master_at_arms.granted_buttons). The burn lost while no hound is alive (AUDIT69's "
+                                f"OVERCOUNT, fixed): {burn_how or 'not pressed'}; off {off:.0%} of the fight at "
+                                f"{presses:.3f} presses a second (staggered presses, LOW), -{burn * off:,.1f} DPS; the "
+                                f"press rate the best of never / one hound kept alive / every revival. Not counted: the "
+                                f"minion damage modifiers on the explosion (base only, an UNDERCOUNT); Loyal Pack's 2 "
+                                f"extra hounds' Ignite auras (only the strongest Ignite counts on a boss){ASTERISK}"),
                       "play": (f"Command your Infernal Hounds to explode on the boss as each revives (about "
                                f"{hounds / HOUND_REVIVE * 60:.0f} a minute){ASTERISK}" if presses > 0 else "")})
     if "Shared Teachings" in have:

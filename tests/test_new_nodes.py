@@ -123,3 +123,39 @@ def test_herald_of_chayula_is_a_decay_source(monkeypatch):
     nn.new_nodes_model(build, SimpleNamespace(name="Fireball", attack=False), stats)
     assert build.decay_sources == []
     nn.new_nodes_model(_Build(ascendancy="Titan"), SimpleNamespace(name="Fireball"), stats)
+
+
+def test_the_hounds_burn_is_lost_while_no_hound_is_alive():
+    """AUDIT69's OVERCOUNT (A67-71 (c)): the burn is off while every hound is dead (staggered presses); the press rate is
+    the best of never / one hound kept alive / every revival."""
+    assert nn.hound_burn_off(1, 1 / 7.5) == pytest.approx(1.0)  # (one hound pressed each revival: never alive)
+    assert nn.hound_burn_off(3, 2 / 7.5) == 0.0  # (two of three dead on average: one alive)
+    assert nn.hound_burn_off(3, 3 / 7.5) == pytest.approx(1.0)
+    # one hound, a 1,000 explosion, the main 0: pressing each revival loses a 200 DPS burn: 133 - 200 < 0: never press
+    assert nn.hound_choice(1, 1000.0, 0.0, 200.0) == (0.0, 0.0, 0.0)
+    # a weak burn (50): pressing wins (133 - 50)
+    rate, off, net = nn.hound_choice(1, 1000.0, 0.0, 50.0)
+    assert rate == pytest.approx(1 / 7.5) and off == pytest.approx(1.0) and net == pytest.approx(1000 / 7.5 - 50)
+    # three hounds, a strong burn: keep one alive (2 / 7.5 a second, no burn lost)
+    rate, off, net = nn.hound_choice(3, 1000.0, 0.0, 500.0)
+    assert rate == pytest.approx(2 / 7.5) and off == 0.0
+
+
+def test_pressed_buttons_reads_the_build_now(monkeypatch):
+    """AUDIT69 A67-71's last-pass NIT: pressed_buttons works the presses out now (command_plan), so a fresh candidate's
+    first pass counts them; no last-pass state needed."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+
+    class Fresh(_Build):
+        def call(self, method, **kwargs):
+            if method == "stats":
+                return {"TotalDPS": 100.0}
+            return super().call(method, **kwargs)
+
+    monkeypatch.setattr(nn, "hound_burn", lambda build, stats: (0.0, "test: no burn"))
+    build = Fresh(fire=0)
+    assert not hasattr(build, "new_nodes_buttons")  # (no pass has run)
+    assert nn.pressed_buttons(build) == ["Command: Instability"]
+    keeper = Fresh(ascendancy="Acolyte of Chayula", passives=(), taken=("Shared Teachings", "Order of the Keepers"))
+    assert nn.pressed_buttons(keeper) == ["Dreamer's Path"]
+    assert nn.pressed_buttons(Fresh(ascendancy="Titan")) == []
