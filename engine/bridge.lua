@@ -6393,6 +6393,18 @@ local function installRadiusTransforms()
 		local modList = original(env, node, ...)
 		if modList then
 			applyRadiusTransforms(env, node, modList)
+			-- (LOWLIFE1, 1.0.0 line 761: "The Beidat's Gaze, Beidat's Hand, and Beidat's Will Ascendancy Passive Skills
+			-- each now reserve 33% of Maximum Life (previously 25%)") PoB's 0.5 tree reads 25 (ExtraLifeReserved,
+			-- ModParser 5746 / CalcDefence 184): +8 on the node itself under the 1.0 rules, so every what-if (node_deltas,
+			-- the ascendancy round) and PoB's own reserved-pool Low Life rule see it; a node already reading 33 gets nothing
+			local name = node.dn
+			if rules10_on() and (name == "Beidat's Gaze" or name == "Beidat's Hand" or name == "Beidat's Will") then
+				for _, line in ipairs(node.sd or { }) do
+					if line == "Reserves 25% of Life" then
+						modList:NewMod("ExtraLifeReserved", "BASE", 8, "Tree:" .. name .. " (1.0)")
+					end
+				end
+			end
 		end
 		return modList
 	end

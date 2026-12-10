@@ -9399,12 +9399,11 @@ class Assumptions:
                 build.call("stats", fields=list(recovery_mod.MYSTICISM_FIELDS)), name, mystic10_gems)
             hand_mods, hand_notes = hand_mods + mystic10_mods, hand_notes + mystic10_rows
         # (LOWLIFE1: the player's Low Life / Low Mana held all fight; PoB's threshold misreadings; 1.0 Beidat 33%,
-        # line 761; lowlife.model) own names. Read under the mods last installed: whether those held the Beidat mod.
+        # line 761, now the bridge's node patch; lowlife.model) own names
         from builder.search import lowlife as lowlife_mod
 
         lowlife_seen = build.call("stats", fields=list(lowlife_mod.FIELDS))
-        lowlife_held = any(m.get("tag") == lowlife_mod.BEIDAT_TAG for m in (getattr(self, "mods", None) or []))
-        lowlife_mods, lowlife_rows, lowlife_state = lowlife_mod.model(source_lines, lowlife_seen, lowlife_held)
+        lowlife_mods, lowlife_rows, lowlife_state = lowlife_mod.model(source_lines, lowlife_seen)
         hand_mods, hand_notes = hand_mods + lowlife_mods, hand_notes + lowlife_rows
         # (MECHC103, R10, 1.0.0 line 833: Pain Attunement reworked; recovery.pain_attunement_10) own names
         if any(t.strip() in recovery_mod.PAIN_05_LINES or recovery_mod.PAIN_10_LINE.match(t.strip()) for t in texts):

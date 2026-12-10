@@ -116,3 +116,22 @@ def test_guide_shows_low_life_with_and_without(search, monkeypatch):
     belt(search, "Reserves 66% of Life", DAMAGE)
     settle(search)
     assert "conditionLowLife" not in {r["var"] for r in play_guide.guide(search)}  # (held already: no row)
+
+
+def test_beidat_reserve_33_in_pob_and_its_whatifs(engine):
+    """1.0.0 line 761 through the bridge's node patch: two Beidat notables reserve 66% (PoB's tree: 25% each), in a
+    what-if too, so PoB's own rule puts the build on Low Life."""
+    payload = make_payload(BuildRequest(main_skill="Detonate Dead", ascendancies=["Infernalist"], level=90))
+    skeleton = enumerate_skeletons(Context(payload), ["Detonate Dead"])[0][0]
+    s = Search(engine, None, payload, skeleton.as_dict(), 0)
+    s.setup(quests=False)
+    ids = [i for i, n in s.ctx.nodes.items() if n.get("name") in ("Beidat's Gaze", "Beidat's Will")]
+    assert len(ids) == 2
+    fields = ["Life", "LifeUnreserved"]
+    held = {p["id"] for p in s.build.call("facts", fields=[])["passives"]}
+    s.build.allocate(remove=[i for i in ids if i in held])
+    whatif = s.build.call("nodeDeltas", cases=[{"add": ids, "addPaths": True}], fields=fields)["results"][0]
+    assert whatif["LifeUnreserved"] == pytest.approx(0.34 * whatif["Life"], abs=2)
+    s.build.allocate(add=ids)
+    stats = s.build.call("stats", fields=fields)
+    assert stats["LifeUnreserved"] == pytest.approx(0.34 * stats["Life"], abs=2)

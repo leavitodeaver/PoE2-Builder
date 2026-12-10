@@ -70,21 +70,18 @@ def test_model_flags_only_with_a_reader(monkeypatch):
 
 
 def test_beidat_10(monkeypatch):
+    """The +8% per notable is the bridge's node patch (real PoB: test_lowlife1_pob); here only its detection / row."""
     two = [{"source": f"passive:{n}", "text": "Reserves 25% of Life"} for n in ("Beidat's Gaze", "Beidat's Will")]
     monkeypatch.setenv("POE2_RULES", "1.0")
-    mods, _, state = lowlife.model(two + entries(PAYOFF), stats(free_life=500))
-    beidat = [m for m in mods if m["name"] == "ExtraLifeReserved"]
-    assert beidat and beidat[0]["value"] == 16  # 2 x (33 - 25)
-    assert state["Life"][0]  # 50% - 16% = 34% unreserved: Low Life (1.0) before PoB holds the mod
-    _, _, state = lowlife.model(two + entries(PAYOFF), stats(free_life=340), installed_beidat=True)
-    assert state["Life"][0]
-    # a 33% tree line (1.0 data) or Midnight Bargain's 15% takes nothing
+    assert lowlife.beidat_pending(two) == 2
+    mods, rows, state = lowlife.model(two + entries(PAYOFF), stats(free_life=340))  # (PoB: 66% reserved)
+    assert not any(m["name"] == "ExtraLifeReserved" for m in mods) and state["Life"][0]
+    assert "33%" in rows[0]["basis"]
+    # a 33% tree line (1.0 data) or the 15% line takes nothing
     assert lowlife.beidat_pending([{"source": "passive:Beidat's Hand", "text": "Reserves 33% of Life"},
                                    {"source": "item:Weapon 1", "text": "Reserves 15% of Life"}]) == 0
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert lowlife.beidat_mods(two) == []
-
-
+    assert lowlife.beidat_pending(two) == 0
 
 
 def test_guide_trials_only_for_own_readers():

@@ -36,9 +36,9 @@ What this module gives PoB (models.raw_mod, the Assumptions' hand mods):
   line, a cross-pool line whose other pool is reserved down to its N%, or (1.0) the Beidat reservation before PoB holds
   it. Unconditional flags decided here (never a flag tagged on the other condition: the two cross-pool lines would
   make PoB's GetCondition recurse). Only for a build with a line of its own that reads the state.
-- (1.0) ExtraLifeReserved BASE +8 per Beidat notable still reading 25% (PoB's own stat for "Reserves N% of Life",
-  CalcDefence 184), so the Life pool, the hit pool (LifeRecoverable = LifeUnreserved, CalcDefence 2863) and PoB's own
-  Low Life test all move.
+- (1.0) The Beidat notables' 33%: engine/bridge.lua's node patch (ExtraLifeReserved +8 on the node, PoB's own stat for
+  "Reserves N% of Life", CalcDefence 184), so the Life pool, the hit pool (LifeRecoverable = LifeUnreserved,
+  CalcDefence 2863), PoB's own Low Life test and every what-if move; this module only names it.
 
 NOT the box conditionLowLife: PoB also caps LifeRecoverable at the threshold under that box (CalcDefence 2864-2869),
 right for a build whose Life IS low, wrong for a count-as line (Life full). A reserved build's pool is already
@@ -146,12 +146,9 @@ def beidat_pending(entries) -> int:
     return count
 
 
-def beidat_mods(entries) -> list[dict]:
-    """(1.0.0 line 761) ExtraLifeReserved BASE (33 - 25) per Beidat notable PoB still reads at 25%."""
-    from builder.search import models
-
-    n = beidat_pending(entries)
-    return [models.raw_mod("ExtraLifeReserved", "BASE", n * (BEIDAT_RESERVE_10 - BEIDAT_RESERVE_05), tag=BEIDAT_TAG)] if n else []
+# (1.0.0 line 761) The +8% per Beidat notable is PoB's own since LOWLIFE1's bridge patch (engine/bridge.lua, the
+# buildModListForNode wrapper: ExtraLifeReserved +8 on the node under rules10_on()), so every what-if (the ascendancy
+# round's node_deltas) and PoB's reserved-pool Low Life rule see 33%; this module only names it in a row.
 
 
 def _pool(stats: dict, pool: str, extra_reserved_pct: float = 0.0) -> tuple[float, float]:
@@ -214,10 +211,9 @@ def model(entries, stats: dict, installed_beidat: bool = False) -> tuple[list[di
     from builder.search import models
 
     lines = [str(e.get("text") or "") for e in entries or ()]
-    beidat = beidat_mods(entries)
-    pending = 0.0 if installed_beidat else sum(_num(m.get("value")) for m in beidat)
-    state = all_fight(lines, stats, pending)
-    mods = threshold_fix(lines) + beidat
+    beidat = beidat_pending(entries)  # (counted by the bridge: installed_beidat kept for the caller, unused)
+    state = all_fight(lines, stats)
+    mods = threshold_fix(lines)
     rows = []
     for pool, use in (("Life", OWN_LOW_LIFE), ("Mana", OWN_LOW_MANA)):
         on, how = state[pool]
@@ -234,7 +230,7 @@ def model(entries, stats: dict, installed_beidat: bool = False) -> tuple[list[di
                      "confidence": "HIGH (reservation)" if on and "reserved" in how else "MEDIUM (RE-CHECK at 1.0)",
                      "play": (f"Keep Life / Mana reserved so you stay on Low {pool}" if on else "")})
     if beidat and not rows:
-        rows.append({"label": "Beidat notables reserve 33% of Life (1.0)*", "value": f"+{pending or beidat[0]['value']:g}%",
+        rows.append({"label": "Beidat notables reserve 33% of Life (1.0)*", "value": f"+{8 * beidat:g}%",
                      "basis": "1.0.0 line 761: each now reserves 33% (PoB's tree: 25%); your Life pool counted lower",
                      "confidence": "HIGH (patch note; RE-CHECK at 1.0)", "play": ""})
     return mods, rows, state
