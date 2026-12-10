@@ -24,3 +24,15 @@ def test_base_knockback_distance_is_the_walk_back_models_stat_not_a_no_number_ru
 
     owners = [e.id for e in ledger.entries() if "base_knockback_distance" in (e.raw.get("stats") or [])]
     assert owners == ["model-cov82-knockback-more"]
+
+
+def test_rhoa_rides_only_with_a_bow_or_spear_wielded():
+    """(COV83, AUDIT71's NIT) the gem: "you can mount while you're wielding a Bow or Spear"."""
+    from types import SimpleNamespace
+
+    def build(kind):
+        return SimpleNamespace(equipped={"Weapon 1": SimpleNamespace(type=kind)} if kind else {})
+
+    assert models.rhoa_rideable(build("Bow")) and models.rhoa_rideable(build("Spear"))
+    assert not models.rhoa_rideable(build("Wand")) and not models.rhoa_rideable(build(None))
+    assert models.rhoa_penalty(build("Wand")) == 0.0

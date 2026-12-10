@@ -46553,11 +46553,26 @@ def rhoa_action_move(action_move: float, types: set[str] | list[str], penalty: f
                  "value": f"{action_move:+g}% -> {got:+g}% while performing the skill",
                  "basis": (f"Rhoa Mount's {penalty:+g}% to the penalty (R104-26, HIGH); rows: mounted (the headline, the "
                            f"build rides) {got:+g}%, unmounted {action_move:+g}% (PoB's reading); read by Volt and "
-                           f"Momentum"), "confidence": "MEDIUM", "play": "Ride the Rhoa while using the skill."}
+                           f"Momentum; the costs of riding, not counted: being Hit while mounted builds Heavy Stun (the "
+                           f"gem's text), and the Rhoa's own beak attacks (unmounted only) are given up"),
+                 "confidence": "MEDIUM", "play": "Ride the Rhoa (Bow or Spear wielded) while using the skill."}
+
+
+RHOA_WEAPONS = ("Bow", "Spear")  # the gem's text: "a Companion Rhoa you can mount while you're wielding a Bow or Spear"
+
+
+def rhoa_rideable(build) -> bool:
+    """(COV83; AUDIT71's NIT) The Rhoa can be mounted only while the main hand (Weapon 1) holds a Bow or Spear (the
+    gem's description); a Mark skill alone doesn't let you ride. From build.equipped (the slot's ItemOption.type)."""
+    item = (getattr(build, "equipped", None) or {}).get("Weapon 1")
+    return getattr(item, "type", None) in RHOA_WEAPONS
 
 
 def rhoa_penalty(build) -> float:
-    """The build's Rhoa Mount penalty stat from PoB's levelStats (0 without the gem, or on any error)."""
+    """The build's Rhoa Mount penalty stat from PoB's levelStats (0 without the gem, without a Bow or Spear in the main
+    hand (rhoa_rideable), or on any error)."""
+    if not rhoa_rideable(build):  # (AUDIT71 NIT: you mount only while wielding a Bow or Spear)
+        return 0.0
     try:
         got = [x for x in build.call("activeSkills", levelStats=[RHOA_SKILL])["skills"] if x.get("name") == RHOA_SKILL]
     except Exception:  # (a stand-in build in a unit test)
