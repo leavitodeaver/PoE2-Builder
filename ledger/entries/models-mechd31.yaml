@@ -15,7 +15,15 @@
     manager's ruling 9 Dec 22:43: every press a model reads), except where a minion's own model already charges its one
     a cooldown (the Azmerian Wolf's Eternal Hunt, the Mist Raven's Mirror Breaker: only their extra presses here) and
     the Commands charged by their own models (Skeletal Sniper, Arsonists, djinns). Each press is charged at the player's
-    Command use time (PLAYER_COMMAND_CAST; the Azmerian Wolf's 1 s since MECHD32, A66-106: it was its 4 s howl). Rows:
+    Command use time (PLAYER_COMMAND_CAST; the Azmerian Wolf's 1 s since MECHD32, A66-106: it was its 4 s howl).
+    MECHD32 turn 3: where this reads a minion's Command whose own model also prices it (a command_uses reader on: the
+    Wolf, the Raven, the Sniper; the Brutes always: Shattering Roar's hit), that model takes the rate charged here
+    (command_read_rates, the search's choice: the Sniper / Raven / Wolf are COMMAND_CHOOSABLE) and charges no time
+    and writes no button of its own (before: a "net loss" hit read 0 while its presses were still made and charged,
+    and Shattering Roar's hit charged its presses twice and wrote a second button). The Frost Mages' Ice Armour is
+    read with no reader on (MECHB112's survival reader; COMMAND_READ_ALONE): charged and a button; Ice Bomb is pressed
+    only for a command_uses reader, and then the two are two buttons (R102-49: "Command: Skeletal Frost Mage" and
+    "Command: Skeletal Frost Mage (Ice Armour)"). Rows:
     POE2_COMMAND_SEVERAL=0 (one a cooldown) / POE2_COMMAND_TIME=0. Real PoB POE2T16871 / 16872 / 16879. No stat
     claimed (stats: []), so none doubled.
   sources: ["builder/search/models.py (COMMAND_TIME_ENTRY, command_press_time, command_fit, command_rate)"]

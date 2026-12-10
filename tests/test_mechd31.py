@@ -49,8 +49,13 @@ def test_command_readers_share_one_budget_and_self_charged_commands_are_skipped(
     up, how = models.shattering_roar([twelve, mages], main, {})
     assert up == pytest.approx(min(1.0, 4.0 * (1 / 8 + (1.0 - 1 / 8) * fit)))
     frost = models.Skill("Skeletal Frost Mage Minion", group=5, summon={"limit": 6, "persistent": True})
-    assert models.command_press_time([frost, main], main, general=False)[0] == []
-    assert models.command_press_time([frost, main], main, general=True)[0]
+    # (MECHD32) Ice Armour is read alone (MECHB112's survival reader): charged with no reader on, Ice Bomb not pressed
+    alone_mods, _, alone_presses = models.command_press_time([frost, main], main, general=False)
+    assert alone_mods and set(alone_presses) == {"Command: Skeletal Frost Mage"}
+    assert "Ice Armour" in alone_presses["Command: Skeletal Frost Mage"][1]
+    both_mods, _, both_presses = models.command_press_time([frost, main], main, general=True)
+    assert -both_mods[0]["value"] > -alone_mods[0]["value"]
+    assert set(both_presses) == {"Command: Skeletal Frost Mage", "Command: Skeletal Frost Mage (Ice Armour)"}
     sniper = models.Skill("Skeletal Sniper Minion", group=6, summon={"limit": 6, "persistent": True})
     assert models.command_press_time([sniper, main], main, general=True,
                                      pressed={"Command: Skeletal Sniper": (0.8, "")})[0] == []

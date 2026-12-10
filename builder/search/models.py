@@ -2441,11 +2441,12 @@ PUPPET_EFFECT = re.compile(r"(\d+(?:\.\d+)?)% (increased|reduced) effect of pupp
 # COMMANDS row: its rate comes in as `extra` ({Command: presses a second}, Assumptions' build.mad_flight_rate, the
 # asked rate) to command_uses (Puppet Master, Archon of Undeath (a round behind), Replenishing Horde (a round behind))
 # and different_commands_model.
-def _command_rows(skills: list[Skill]) -> tuple[list[tuple], float]:
+def _command_rows(skills: list[Skill], general: bool = True) -> tuple[list[tuple], float]:
     """(MECHD28; MECHD31, AUDIT66 A66-92) ([(presses a second, the one-per-cooldown rate, the player's Command use time,
     Command, how, minion)] for every Command of the build's minions COMMANDS maps, the share of the extra presses (above
     one a cooldown) the player's time allows: the time on all of them together held to 100%, the one-per-cooldown
-    presses kept)."""
+    presses kept). `general` False (no command_uses reader on, MECHD32): a Command no model reads alone (COMMAND_READ_ALONE:
+    the Frost Mages' Ice Bomb) isn't pressed, so it's left out."""
     rows, seen = [], set()
     for skill in skills:
         if not skill.summon or not number(skill.summon.get("limit")):
@@ -2455,6 +2456,8 @@ def _command_rows(skills: list[Skill]) -> tuple[list[tuple], float]:
                 continue
             seen.add(minion)
             for name, cooldown, cast in commands:
+                if not general and name not in COMMAND_READ_ALONE.get(minion, {name}):
+                    continue
                 rate, one, how = command_rate(skill, minion, cooldown, cast)  # (MECHB68's chosen rate; R102-8)
                 rows.append((rate, one, PLAYER_COMMAND_CAST.get(minion, cast), name, how, minion))
     busy = sum(r * c for r, _, c, _, _, _ in rows if r > 0)
@@ -2466,7 +2469,10 @@ def _command_rows(skills: list[Skill]) -> tuple[list[tuple], float]:
 def command_fit(skills: list[Skill]) -> float:
     """(MECHD31, A66-92) The share of every Command's extra presses (R102-8: several minions of a kind in turn) the
     player's time allows, ONE budget across command_uses' readers, Shattering Roar and Death Storm (each read alone
-    could fill the fight before: an OVERCOUNT). 1 when they fit."""
+    could fill the fight before: an OVERCOUNT). 1 when they fit. (MECHD32) Its readers here (Shattering Roar, Death
+    Storm) don't know whether a command_uses reader is on, so the Frost Mages' Ice Bomb counts in this budget always
+    (a lower fit than command_press_time's where Frost Mages, Brutes or Storm Mages fill your time with no reader on:
+    an UNDERCOUNT of those extra presses, small, named)."""
     return _command_rows(skills)[1]
 
 
@@ -2503,17 +2509,30 @@ COMMAND_SELF_CHARGED = {"Skeletal Sniper": "Command: Skeletal Sniper", "Skeletal
 # Wolf's Eternal Hunt and the djinns' Commands are added sources pressed at their own rates; the Arsonists' Explosive
 # Demise has choose_demise). One rate a minion kind (presses a second, from 0 to the most its minions allow, as shares
 # DEMISE_SHARES of it), shared by its Commands (the Frost Mages' Ice Bomb and Ice Armour alike: LOW, they could differ).
-COMMAND_CHOOSABLE = (SKELETAL_BRUTE, "Skeletal Reaver", "Skeletal Storm Mage", "Skeletal Frost Mage")
+# (MECHD32, the manager's 01:55 item (c)) The Sniper, the Mist Raven and the Azmerian Wolf too, chosen when a Command
+# reader presses them (command_readable's `general`: their presses then feed it, so their own models' alone-at-cooldown
+# rule no longer decides: command_read_rates); read only by their own models they stay pressed once a cooldown or not at
+# all, each model's choice (a hit's DPS and the press's time both linear in the rate, so the best rate is one end:
+# exact, not a flat guess).
+COMMAND_CHOOSABLE = (SKELETAL_BRUTE, "Skeletal Reaver", "Skeletal Storm Mage", "Skeletal Frost Mage", "Skeletal Sniper",
+                     "Mist Raven", "Azmerian Wolf")
+# (MECHD32, an OVERCOUNT before) The Commands a model reads with no command_uses reader on, by minion kind: Shattering Roar
+# (Intimidate), Enrage, Death Storm (with fallen Skeletons), and the Frost Mages' Ice Armour (MECHB112's ice_armour_stats:
+# hits on your minions x ICE_ARMOUR_TAKEN, read whenever a Frost Mage is kept; before, its presses were neither charged nor
+# a button unless a command_uses reader was on). Ice Bomb has no reader of its own (its hit isn't modelled: a GAP, an
+# UNDERCOUNT where it's pressed), so it's pressed only for a command_uses reader.
+COMMAND_READ_ALONE = {"Skeletal Frost Mage": {"Ice Armour"}}
 COMMAND_CHOICE_TAG = "CommandPressChoice"
 
 
 def command_readable(skills: list[Skill], main: Skill | None, general: bool, stats: dict | None = None) -> set[str]:
     """(MECHD31) The minion kinds (COMMANDS keys) whose Command presses a model reads, whatever rate is chosen: every
-    mapped kind with a command_uses reader on (`general`), else the Brutes (Shattering Roar), Reavers (Enrage) and Storm
-    Mages with fallen Skeletons (Death Storm); never the djinns' (djinn_commands_model presses them)."""
+    mapped kind with a command_uses reader on (`general`), else the Brutes (Shattering Roar), Reavers (Enrage), Frost
+    Mages (Ice Armour only: COMMAND_READ_ALONE) and Storm Mages with fallen Skeletons (Death Storm); never the djinns'
+    (djinn_commands_model presses them)."""
     plain = [replace(s, summon={k: v for k, v in s.summon.items() if k != "pressRate"}) if s.summon else s for s in skills]
     kinds = {m for m in COMMANDS if any(m in s.name for s in skills if s.summon and number(s.summon.get("limit")))}
-    alone = {SKELETAL_BRUTE, "Skeletal Reaver"}
+    alone = {SKELETAL_BRUTE, "Skeletal Reaver", "Skeletal Frost Mage"}
     if not general and any(s.name == STORM_MAGE for s in plain) and death_storm(plain, main, stats or {})[0] > 0:
         alone.add("Skeletal Storm Mage")
     djinns = globals().get("DJINN_OWN_COMMANDS", {})
@@ -2530,14 +2549,17 @@ def command_press_time(skills: list[Skill], main: Skill | None, general: bool, p
     presses their own model already charges (the Azmerian Wolf's Eternal Hunt, the Mist Raven's Mirror Breaker): only
     their extra presses are charged here."""
     pressed, own = pressed or {}, set(own)
-    rows, fit = _command_rows(skills)
+    rows, fit = _command_rows(skills, general)
     read = command_readable(skills, main, general, stats)
     share, presses, parts = 0.0, {}, []
+    first: dict[str, str] = {}
     for rate, one, cast, name, how, minion in rows:
-        if rate <= 0 or minion not in read:
+        if rate <= 0 or minion not in read or (not general and name not in COMMAND_READ_ALONE.get(minion, {name})):
             continue
         used = one + (rate - one) * fit
-        key = f"Command: {minion}"
+        # (MECHD32; R102-49, HIGH: every Command is its own player skill, so a button) a minion's second Command read
+        # (the Frost Mages' Ice Bomb beside Ice Armour) is a second button, "Command: <minion> (<Command>)"
+        key = f"Command: {minion}" if first.setdefault(minion, name) == name else f"Command: {minion} ({name})"
         if key not in pressed:
             presses[key] = (used, f"Press {name} {how}")
         if COMMAND_SELF_CHARGED.get(minion) in pressed:
@@ -2570,6 +2592,38 @@ def command_press_time(skills: list[Skill], main: Skill | None, general: bool, p
 
 
 COMMAND_TIME_ENTRY = "model-mechd31-command-time"
+
+
+# (MECHD32, the manager's 01:55 item (c), THE USER's no-flat-rate rule; an UNDERCOUNT before) A minion Command with a hit
+# model of its own (the Azmerian Wolf's Eternal Hunt, the Mist Raven's Mirror Breaker, the Skeletal Sniper's Gas Arrow,
+# Shattering Roar's hit) whose presses command_press_time also reads and charges (a command_uses reader on: Puppet
+# Master, Archon of Undeath's Command chance, Replenishing Horde, the different-Commands belt; the Brutes always, for
+# Intimidate) is pressed at THAT rate (the search's choice, Search.command_round, its time charged there once): before,
+# its own model priced it alone at its cooldown, and where its hit was "a net loss" it counted 0 while the presses were
+# still made and charged for the reader (and Shattering Roar's hit charged the same presses a second time and wrote a
+# second button, "Command: Shattering Roar", beside "Command: Skeletal Brute": an OVERCOUNT of the time and the buttons).
+READ_RATE_HOW = ("; pressed at the rate the search chose for this minion's Command (Search.command_round), its "
+                 "presses' time charged once in \"Your minions' Command presses (your time)\" (MECHD32)")
+
+
+def command_read_rates(skills: list[Skill], main: Skill | None, general: bool, stats: dict | None = None
+                       ) -> dict[str, float]:
+    """(MECHD32, above) {minion kind: presses a second command_press_time charges for its Command} for the kinds it
+    reads (command_readable), the one-Command minions only (the Frost Mages' two Commands have no hit model here)."""
+    rows, fit = _command_rows(skills, general)
+    read = command_readable(skills, main, general, stats)
+    counts = {}
+    for _, _, _, _, _, minion in rows:
+        counts[minion] = counts.get(minion, 0) + 1
+    return {minion: (max(0.0, one + (rate - one) * fit) if rate > 0 else 0.0)
+            for rate, one, _, _, _, minion in rows if minion in read and counts[minion] == 1}
+
+
+def read_rate_note(label: str, name: str, how: str = "") -> dict:
+    """(MECHD32) The note of a Command model whose presses the search chose 0 (Search.command_round)."""
+    return {"label": label, "value": 0, "confidence": "MEDIUM", "uses": 0.0,
+            "basis": f"{name}: not pressed (the search's chosen press rate, Search.command_round, scored for real){how}",
+            "play": f"Don't press {name}: without it +0 (the search's choice)."}
 
 
 def command_uses(skills: list[Skill], extra: dict[str, float] | None = None) -> tuple[float, list[str]]:
@@ -21473,16 +21527,23 @@ ETERNAL_HUNT_HOWL = 4.0  # s (GrantedEffects CastTime 4000)
 COMMAND_CAST = 1.0  # s (CommandPackleaderPlayer CastTime 1000)
 
 
-def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float) -> tuple[float, list[dict], list[dict]]:
+def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float, read_rate: float | None = None
+                       ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Azmerian Wolf's Eternal Hunt. `hunt`: the bridge's minionSkillHit for it;
     `player_dps`: the main skill's DPS a Command press costs time from (0 when a minion is the main skill); `wolf_dps`:
-    the wolf's own counted DPS (0 when the score doesn't count it)."""
+    the wolf's own counted DPS (0 when the score doesn't count it); `read_rate` (MECHD32, command_read_rates): the presses
+    a second command_press_time charges (a Command reader on): used, the player's time not charged here."""
     hit = number(hunt.get("AverageDamage")) or number(hunt.get("AverageHit"))
     if hit <= 0:
         return 0.0, [], [{"label": "Eternal Hunt (the Azmerian Wolf's Command)", "value": 0,
                           "basis": "PoB gave no hit for the wolf with Eternal Hunt chosen: not counted (0)",
                           "confidence": "LOW"}]
+    if read_rate is not None and read_rate <= 0:
+        return 0.0, [], [read_rate_note("Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)",
+                                        "Eternal Hunt")]
     every = max(number(hunt.get("Cooldown")) or ETERNAL_HUNT_COOLDOWN, COMMAND_CAST)
+    if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
+        every, player_dps = 1.0 / read_rate, 0.0
     lost = player_dps * COMMAND_CAST / every + wolf_dps * min(ETERNAL_HUNT_HOWL / every, 1.0)
     one, seven = hit / every - lost, ETERNAL_HUNT_WOLVES * hit / every - lost
     five = ETERNAL_HUNT_HITTING * hit / every - lost
@@ -21494,7 +21555,8 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float) -> tuple[
              f"Command's {COMMAND_CAST:g} s cast ({player_dps:,.0f} main-skill DPS; a Command takes your own action time: its CastTime and "
              f"Animation, MEDIUM) and the wolf's {ETERNAL_HUNT_HOWL:g} s howl ({wolf_dps:,.0f} wolf DPS where the score counts it): "
              f"{five:,.1f} DPS. With 1 wolf: {one:,.1f} DPS; with all {ETERNAL_HUNT_WOLVES}: {seven:,.1f} DPS. A spirit "
-             "wolf's hit taken as the Azmerian Wolf's own (UNVERIFIED)")
+             "wolf's hit taken as the Azmerian Wolf's own (UNVERIFIED)"
+             + (READ_RATE_HOW if read_rate is not None else ""))
     if five <= 0:
         basis += f"; a net loss with {ETERNAL_HUNT_HITTING} wolves, so not pressed (0)"
     note = {"label": "Eternal Hunt (the Azmerian Wolf's Command, added to the boss DPS)", "value": round(dps, 1),
@@ -21503,8 +21565,8 @@ def eternal_hunt_model(hunt: dict, player_dps: float, wolf_dps: float) -> tuple[
             "play": (f"Command Eternal Hunt each time its cooldown is up (every {every:.3g} s): with it +{dps:,.1f} DPS "
                      f"({ETERNAL_HUNT_HITTING} wolves hitting the boss), +{max(one, 0.0):,.1f} DPS with 1 wolf, "
                      f"+{max(seven, 0.0):,.1f} DPS with all {ETERNAL_HUNT_WOLVES}; without it +0.")}
-    return dps, ([added_input("EternalHunt", dps)] + deducted_time("Eternal Hunt's Command", COMMAND_CAST / every,
-                                                                   player_dps > 0, dps + player_dps * COMMAND_CAST / every)  # (TIME2: the ledger)
+    return dps, ([added_input("EternalHunt", dps)] + ([] if read_rate is not None else deducted_time(
+        "Eternal Hunt's Command", COMMAND_CAST / every, player_dps > 0, dps + player_dps * COMMAND_CAST / every))  # (TIME2)
                  if dps > 0 else []), [note]
 
 
@@ -21546,15 +21608,15 @@ def mist_raven_drive_note(drive_dps: float, counted: bool) -> dict:
                      "raven +0.")}
 
 
-def mist_raven_model(dive: dict, player_dps: float, raven_dps: float, drive_speed: float = 0.0
-                     ) -> tuple[float, list[dict], list[dict]]:
+def mist_raven_model(dive: dict, player_dps: float, raven_dps: float, drive_speed: float = 0.0,
+                     read_rate: float | None = None) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Mist Raven's Mirror Breaker. `dive`: the bridge's minionSkillHit for it;
     `player_dps`: the main skill's DPS a Command press costs time from (0 when the raven is the main skill);
     `raven_dps`: the raven's own counted drive-by DPS (0 when the score doesn't count it); `drive_speed`: the drive-by's
     passes a second (minionSkillHit's Speed: 1 / 1.5 s x the minion's attack speed), for the dive's time off it. The
     drive-by's own note (mist_raven_drive_note) comes first."""
     drive = [mist_raven_drive_note(number(dive.get("baseDPS")), raven_dps > 0)] if number(dive.get("baseDPS")) > 0 else []
-    dps, mods, notes = _mirror_breaker(dive, player_dps, raven_dps, drive_speed)
+    dps, mods, notes = _mirror_breaker(dive, player_dps, raven_dps, drive_speed, read_rate)
     return dps, mods, drive + notes
 
 
@@ -21597,14 +21659,18 @@ def mist_raven_cull_gain(threshold: float, bars: float, pool: float, base: float
         "basis": basis + "; counted on all of the build's damage, main-skill scoring too"}
 
 
-def _mirror_breaker(dive: dict, player_dps: float, raven_dps: float, drive_speed: float = 0.0
-                    ) -> tuple[float, list[dict], list[dict]]:
+def _mirror_breaker(dive: dict, player_dps: float, raven_dps: float, drive_speed: float = 0.0,
+                    read_rate: float | None = None) -> tuple[float, list[dict], list[dict]]:
     hit = number(dive.get("AverageDamage")) or number(dive.get("AverageHit"))
     label = "Mirror Breaker (the Mist Raven's Command, added to the boss DPS)"
     if hit <= 0:
         return 0.0, [], [{"label": label, "value": 0, "confidence": "LOW",
                           "basis": "PoB gave no hit for the Mist Raven with Mirror Breaker chosen: not counted (0)"}]
+    if read_rate is not None and read_rate <= 0:
+        return 0.0, [], [read_rate_note(label, "Mirror Breaker")]
     every = max(number(dive.get("Cooldown")) or MIRROR_BREAKER_COOLDOWN, COMMAND_CAST)
+    if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
+        every, player_dps = 1.0 / read_rate, 0.0
     # (R35-6) the dive's 2.666 s animation, divided by (1 + the minion's attack speed): the drive-by's own speed-up over
     # its base 1 / 1.5 s, read from its Speed (1 when unread)
     faster = number(drive_speed) * MIST_RAVEN_DRIVE if number(drive_speed) > 0 else 1.0
@@ -21621,14 +21687,16 @@ def _mirror_breaker(dive: dict, player_dps: float, raven_dps: float, drive_speed
              f"drive-by ({raven_dps:,.0f} DPS where the score counts it): {dps:,.1f} DPS. One hit on a lone boss a dive "
              f"(R35-6, MEDIUM); two hits a dive (LOW row): {twice:,.1f} DPS. The raven's damage is the game's monster row "
              "(DamageMultiplier 150, 1.0 s base) at PoB's minion level for the skill's level: The Auspex grants level "
-             "15 (R35-7, minion level 30); the level the build's copy grants is the item pool's (MEDIUM)")
+             "15 (R35-7, minion level 30); the level the build's copy grants is the item pool's (MEDIUM)"
+             + (READ_RATE_HOW if read_rate is not None else ""))
     if gross - lost <= 0:
         basis += "; a net loss, so not pressed (0)"
     note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "MEDIUM",  # (R35-6)
+            "uses": 1 / every if dps > 0 else 0.0,
             "play": (f"Command the Mist Raven's Mirror Breaker each time its cooldown is up (every {every:.3g} s): with it "
                      f"+{dps:,.1f} DPS; without it +0.")}
-    return dps, ([added_input("MirrorBreaker", dps)] + deducted_time("Mirror Breaker's Command", COMMAND_CAST / every,
-                                                                     player_dps > 0, dps + player_dps * COMMAND_CAST / every)  # (TIME2: the ledger)
+    return dps, ([added_input("MirrorBreaker", dps)] + ([] if read_rate is not None else deducted_time(
+        "Mirror Breaker's Command", COMMAND_CAST / every, player_dps > 0, dps + player_dps * COMMAND_CAST / every))  # (TIME2)
                  if dps > 0 else []), [note]
 
 
@@ -21732,7 +21800,7 @@ def cloud_reading_row(cloud: dict, alive: float, every: float) -> str:
 
 def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: float, explode_how: str, no_trigger: bool,
                            duration_inc: float, player_dps: float, sniper_dps: float, own_poison: float = 0.0,
-                           snipers: float = 1.0) -> tuple[float, list[dict], list[dict]]:
+                           snipers: float = 1.0, read_rate: float | None = None) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for the Skeletal Sniper's Gas Arrow Command (see above). `impact` / `cloud` / `blast`:
     the bridge's minionSkillHit for its sets 1 / 2 / 3; `explode` (how): the share of clouds an Ignited boss or a
     Detonator sets off; `no_trigger`: its group holds ground_effects_cannot_trigger; `duration_inc`: its supports'
@@ -21740,7 +21808,8 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
     `sniper_dps`: the Sniper's own counted DPS (0 when the score doesn't count it); `own_poison`: your own Poison DPS on
     the boss (PoB's PoisonDPS of the main skill: the R68-7 shared-limit row); `snipers`: the Snipers kept (MECHD28,
     R102-8: a press goes to a Sniper whose cooldown is up, so k Snipers give min(k / its cooldown, 1 / the 1.25 s
-    Command) presses a second; one a cooldown the row POE2_COMMAND_SEVERAL=0)."""
+    Command) presses a second; one a cooldown the row POE2_COMMAND_SEVERAL=0); `read_rate` (MECHD32, command_read_rates):
+    the presses a second command_press_time charges (a Command reader on): used, the player's time not charged here."""
     label = "Gas Arrow (the Skeletal Sniper's Command, added to the boss DPS)"
     hit = number(impact.get("AverageDamage")) or number(impact.get("AverageHit"))
     if hit <= 0 and number(cloud.get("PoisonDPS")) <= 0:
@@ -21752,6 +21821,10 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
     k = max(1, int(number(snipers) or 1))
     if COMMAND_SEVERAL and k > 1:  # (MECHD28, R102-8; the Sniper's own 1 s arrow a floor for each)
         every = 1.0 / max(1.0 / every, min(k / max(cooldown, 1.0), 1.0 / SNIPER_COMMAND_CAST))
+    if read_rate is not None and read_rate <= 0:
+        return 0.0, [], [read_rate_note(label, "Gas Arrow")]
+    if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
+        every, player_dps = 1.0 / read_rate, 0.0
     life = (number(cloud.get("Duration")) or SNIPER_CLOUD_SECONDS) + SNIPER_CLOUD_SECONDS * max(duration_inc, 0.0) / 100
     open_share = min(1.0, max(0.0, explode))
     share = 0.0 if no_trigger else open_share
@@ -21804,16 +21877,17 @@ def sniper_gas_arrow_model(impact: dict, cloud: dict, blast: dict, explode: floa
                 if no_trigger else f"{share:.0%} of clouds explode ({explode_how}): +{boom:,.1f} DPS")
              + f"; less {lost:,.1f} DPS for the press ({player_dps:,.0f} main-skill DPS x {SNIPER_COMMAND_CAST:g} s; a "
              f"minion main loses none) and the Sniper's {acting:.2f} s arrow off its Basic Attack ({sniper_dps:,.0f} DPS "
-             f"where the score counts it)" + (shared_how or f": {dps:,.1f} DPS") + row)
+             f"where the score counts it)" + (shared_how or f": {dps:,.1f} DPS") + row
+             + (READ_RATE_HOW if read_rate is not None else ""))
     if dps <= 0 < gross:
         basis += "; a net loss, so not pressed (0)"
     note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "MEDIUM-LOW", "uses": 1.0 / every,
             "poison_pool": ("AddedSniperGasArrow", one, held),  # (MECH115, R68-7 / R68-10: shared with yours)
             "play": (f"Command the Skeletal Sniper's Gas Arrow on the boss each time it's ready (every {every:.3g} s): "
                      f"with it +{dps:,.1f} DPS; without it +0.")}
-    return dps, ([added_input("SniperGasArrow", dps)] + deducted_time(
+    return dps, ([added_input("SniperGasArrow", dps)] + ([] if read_rate is not None else deducted_time(
         "the Sniper's Gas Arrow Command", SNIPER_COMMAND_CAST / every, player_dps > 0,
-        dps + player_dps * SNIPER_COMMAND_CAST / every)  # (TIME2: the ledger)
+        dps + player_dps * SNIPER_COMMAND_CAST / every))  # (TIME2: the ledger)
                  if dps > 0 else []), [note]
 
 
@@ -45904,7 +45978,8 @@ def shattering_roar_hit_scale(level: float | None) -> float:
 # ending sooner for the build's other Frozen readers (0.5: one consume ends it; 1.0 line 566: a Unique boss three).
 # RE-CHECK at 1.0 (scratch/manager/r10/recheck/MECHBB3.md).
 def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, frozen: float, frozen_how: str = "",
-                              level: float | None = None) -> tuple[float, list[dict], list[dict]]:
+                              level: float | None = None, read_rate: float | None = None
+                              ) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Shattering Roar's hit (the comment above). `roar`: the bridge's minionSkillHit for it;
     `player_dps`: the main skill's DPS a Command press costs time from (0 for a minion main); `brute_dps`: the Brutes'
     own counted DPS (0 when the score doesn't count it); `frozen`: the boss's Frozen share; `level`: the Brute gem's."""
@@ -45924,6 +45999,10 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
     if rules10.on() and POB_DATA_05:  # (PoB's data holds 0.5's 8 s; 1.0's 3 s, the minion's recovery kept)
         cooldown *= shattering_roar_cooldown() / SHATTERING_ROAR_COOLDOWN
     every = max(cooldown, SHATTERING_ROAR_CAST, COMMAND_CAST)
+    if read_rate is not None and read_rate <= 0:
+        return 0.0, [], [read_rate_note(label, "Shattering Roar")]
+    if read_rate is not None:  # (MECHD32: pressed at the read rate; its time is command_press_time's)
+        every, player_dps = 1.0 / read_rate, 0.0
     frozen = min(max(number(frozen), 0.0), 1.0)
     lost = player_dps * COMMAND_CAST / every + brute_dps * min(SHATTERING_ROAR_CAST / every, 1.0)
     timed = max(hit / every - lost, 0.0)
@@ -45941,15 +46020,16 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
              f"timed into a Freeze: {timed:,.1f} DPS; with no Frozen target it deals nothing (RESEARCH101 R101-66, HIGH: it "
              f"Consumes Freeze to deal damage). Not counted: Frozen allies (an Ice-Armoured minion near the boss, 1.0, "
              f"R101-66 MEDIUM-HIGH); the consumed Freeze ending "
-             "sooner for the build's other Frozen readers. Provisional (RE-CHECK at 1.0)")
+             "sooner for the build's other Frozen readers. Provisional (RE-CHECK at 1.0)"
+             + (READ_RATE_HOW if read_rate is not None else ""))
     if gross - lost <= 0:
         basis += "; a net loss for the hit, so not pressed for it (0)"
     note = {"label": label, "value": round(dps, 1), "basis": basis, "confidence": "LOW",
             "uses": 1 / every if dps > 0 else 0.0,
             "play": (f"Command Shattering Roar while the boss is Frozen, each time its cooldown is up (every {every:.3g} "
                      f"s): with it +{dps:,.1f} DPS (+{timed:,.1f} DPS if every press lands in a Freeze); without it +0.")}
-    return dps, ([added_input("ShatteringRoarHit", dps)] + deducted_time(
-        "Shattering Roar's Command", COMMAND_CAST / every, player_dps > 0, dps + player_dps * COMMAND_CAST / every)
+    return dps, ([added_input("ShatteringRoarHit", dps)] + ([] if read_rate is not None else deducted_time(
+        "Shattering Roar's Command", COMMAND_CAST / every, player_dps > 0, dps + player_dps * COMMAND_CAST / every))
         if dps > 0 else []), [note]
 
 
