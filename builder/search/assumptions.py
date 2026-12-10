@@ -9461,8 +9461,11 @@ class Assumptions:
             spent_mods, spent_rows = recovery_mod.life_spent_regen(
                 texts, number(build.call("stats", fields=["LifePerSecondCost"]).get("LifePerSecondCost")))
             hand_mods, hand_notes = hand_mods + spent_mods, hand_notes + spent_rows
-        if any(recovery_mod.KILLED_RECENTLY.match(t.strip()) for t in texts):  # (MECHC42: each line at the build's kills)
-            kr_mods, kr_rows = recovery_mod.killed_recently_lines(texts, build.kills)
+        if any(recovery_mod.killed_recently_match(t) for t in texts):  # (MECHC42 / POBA4: each line at the build's kills)
+            kr_kinds = recovery_mod.kill_kinds(  # (POBA4: the share of the Kills Taunted / Cursed / Shocked)
+                texts, any(s.get("name") in curse_names and not s.get("disabled") for s in skills),
+                lambda: number(build.call("stats", fields=["ShockChancePerHit"]).get("ShockChancePerHit")))
+            kr_mods, kr_rows = recovery_mod.killed_recently_lines(texts, build.kills, kr_kinds)
             hand_mods, hand_notes = hand_mods + kr_mods, hand_notes + kr_rows
         if any(WARCRIED_EACH.match(t.strip()) for t in texts):  # (MECHC42: Deafening Cries, MECH89's never-on)
             cry_mods, cry_rows = warcried_model(build, texts)

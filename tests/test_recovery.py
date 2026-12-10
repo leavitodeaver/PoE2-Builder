@@ -2853,12 +2853,13 @@ def test_killed_recently_lines_count_each_on_its_own_at_the_builds_kills():
              "10% increased Critical Hit Chance if you have Killed Recently", "4% increased Movement Speed if you've Killed Recently"]
     lone = (0.0, 0.0, "a lone boss")
     mods, rows = recovery.killed_recently_lines(texts, lone)
-    assert mods == [] and len(rows) == 3 and rows[0]["value"].startswith("0.00%")
+    # (POBA4: Movement Speed read too, every Killed Recently wording at the build's kills)
+    assert mods == [] and len(rows) == 4 and rows[0]["value"].startswith("0.00%")
     adds = (0.25, 0.25, "adds")
     share = 1 - math.exp(-1.0)
     mods, rows = recovery.killed_recently_lines(texts, adds)
     assert [m["line"] for m in mods] == ["1% increased Area of Effect", "1% increased Attack Speed",
-                                         "1% increased Critical Hit Chance"]
+                                         "1% increased Critical Hit Chance", "1% increased Movement Speed"]
     assert mods[0]["scale"] == pytest.approx(15 * share, abs=1e-3) and mods[1]["scale"] == pytest.approx(8 * share, abs=1e-3)
     income = recovery.Income()
     rows = recovery.kill_loss_income(income, ["Lose 1% of maximum Mana on Kill", "Lose 1% of maximum Energy Shield on Kill"],

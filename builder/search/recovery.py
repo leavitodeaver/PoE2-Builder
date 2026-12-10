@@ -4081,39 +4081,145 @@ def frozen_bleeding_lines(texts: list[str], frozen: float, bleeding: tuple[float
 # twin (Exclusive). Not here: Bond of the Wolf's Companion Onslaught on Kill (a companion's kills, MECH-B's), "You have
 # Phasing if you've Killed Recently" (evasion-side, no number our floors read), the "for each Shocked Enemy you've Killed
 # Recently" and "Killed a Cursed Enemy Recently" lines (PoE1 leftovers / other conditions: not checked here, UNVERIFIED).
-KILLED_RECENTLY = re.compile(r"^(\d+(?:\.\d+)?)% increased (Area of Effect|Attack Speed|Critical Hit Chance) if "
-                             r"you(?:'ve| have) killed Recently$", re.I)
+#
+# (POBA4, the manager's 10 Dec 00:00 order (2): EVERY "Killed Recently" / "killed in the past N seconds" wording at the
+# build's own Kills, still each line on its own.) The wordings with a PoE2 carrier (checked: every Stats id of 26650308
+# holding "kill" with recent / past_N / last_N / _seconds / _ms, and its users in Mods, PassiveSkills, SoulCoreStats and
+# GrantedEffectStatSets; display texts from stat_descriptions.csd; scratch/poba4/probe/killinv.py; second source PoB's
+# ModCache keys holding "Killed"):
+# - "N% increased <stat> if you've Killed Recently": Area of Effect (area_attacks26, the Vaal-mutated unique), Attack
+#   Speed (movement_speed11), Critical Hit Chance (criticals4 / 6), Movement Speed (movement_speed6 / 8_ / 11, two
+#   uniques: now read too, movement at its share);
+# - "N% increased Armour and Evasion Rating if you've killed a Taunted Enemy Recently" (a unique): Kills of Taunted
+#   enemies, so the share of the Kills Taunted: 1 when the build has a Taunt source (an enabled gem or line naming
+#   Taunt), else 0 (no source: 0, said; LOW);
+# - "N% increased Elemental Damage if you've Killed a Cursed Enemy Recently" (a unique): the Kills Cursed: 1 with an
+#   enabled curse gem (its area over the adds by the boss, LOW), else 0;
+# - "Adds N to M Lightning Damage for each Shocked Enemy you've Killed Recently" (a unique): the mean count of Shocked
+#   Kills in the past 4 s, 4 k s (a sliding window's time average, exact for random Kills), s the share of Kills Shocked
+#   taken as the main skill's Shock chance a hit (PoB's ShockChancePerHit; LOW: the add's Shock before the killing hit);
+# - "You take N Chaos Damage per second for T seconds on Kill" (deaths_oath_debuff_on_kill_duration_ms, Death's Oath;
+#   POBA4 rank 958): a Kill in the past T s, 1 - e^(-T k), the debuff refreshed (UNVERIFIED whether it stacks: the
+#   lower reading for a downside would be stacking; named), as PoB's ChaosDegen BASE x that share;
+# - "You have Phasing if you've Killed Recently" and any other body with no number: a FLAG (no share of a flag), a row
+#   only, as before.
+# The rest of the Killed Recently stats ("haven't Killed Recently", "per Enemy killed Recently", "+N maximum Totems if
+# you or your Totems have Killed in the past 8 seconds", the minions' lines ...) have no carrier in 26650308 (users 0 in
+# the tables above; PoE1 leftovers); a "haven't" line would need PoB's own parse cancelled (its box is off, so PoB
+# counts it all fight): not handled here, named. The text of each read line is the line without its condition; PoB
+# parses it (POE2T18301, killprobe.py: the same mods, no condition tag; on Lightning Arrow at 0.25 Kills/s each
+# delta is the share x PoB's own line with its box on), scaled by the share (models.line).
+KILLED_RECENTLY = re.compile(r"^(?P<body>.+?) if you(?:'ve| have)? (?:killed|Killed)(?P<kind> an Enemy| a Taunted Enemy|"
+                             r" a Cursed Enemy)? Recently$", re.I)
+KILLED_EACH = re.compile(r"^(?P<body>.+?) for each (?P<kind>Shocked) Enemy you've Killed Recently$", re.I)
+KILLED_PAST = re.compile(r"^You take (\d+(?:\.\d+)?) Chaos Damage per second for (\d+(?:\.\d+)?) seconds on Kill$", re.I)
+KILLED_FLAGS = re.compile(r"^[^\d]*$")  # (a body with no number is a flag, e.g. "You have Phasing": a row, no share)
 KILL_LOSS = re.compile(r"^Lose (\d+(?:\.\d+)?)% of maximum (Mana|Energy Shield) on Kill$", re.I)
+KILL_PCT_BODY = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) (.+)$", re.I)
 
 
-def killed_recently_share(kills: float) -> float:
-    """The share of the fight with a Kill in the past 4 s at `kills` a second (random)."""
-    return 1 - math.exp(-4.0 * kills) if kills > 0 else 0.0
+def killed_recently_share(kills: float, seconds: float = 4.0) -> float:
+    """The share of the fight with a Kill in the past `seconds` (4 s: Recently) at `kills` a second (random)."""
+    return 1 - math.exp(-seconds * kills) if kills > 0 else 0.0
 
 
-def killed_recently_lines(texts: list[str], kills: tuple) -> tuple[list[dict], list[dict]]:
-    """(mods, rows) for the build's "N% increased ... if you've Killed Recently" lines at its own kills (`kills`:
-    models.kill_rate's (enemies/s, all/s, how))."""
+def killed_recently_match(text: str) -> bool:
+    """Whether `text` is a line killed_recently_lines reads."""
+    t = text.strip()
+    return bool(KILLED_RECENTLY.match(t) or KILLED_EACH.match(t) or KILLED_PAST.match(t))
+
+
+TAUNT_SOURCE = re.compile(r"\bTaunt(?:s|ed|ing)?\b", re.I)
+
+
+def kill_kinds(texts: list[str], cursing: bool, shock_chance) -> dict[str, tuple[float, str]]:
+    """{kind: (share of the Kills of that kind, how)} for killed_recently_lines (the note above; LOW): Taunted 1 with a
+    Taunt source among the build's lines (other than a Killed Recently line), Cursed 1 with an enabled curse gem, Shocked
+    the main skill's Shock chance a hit (`shock_chance`: a callable, read only when a Shocked line is there)."""
+    lines = [t.strip() for t in texts]
+    taunt = any(TAUNT_SOURCE.search(t) and not killed_recently_match(t) for t in lines)
+    out = {"Taunted": (1.0, "a Taunt source among your lines (LOW: taken to Taunt the adds you kill)") if taunt else
+                      (0.0, "no Taunt source: 0"),
+           "Cursed": (1.0, "an enabled curse gem (LOW: its area taken to cover the adds you kill)") if cursing else
+                     (0.0, "no curse gem: 0")}
+    if any(KILLED_EACH.match(t) for t in lines):
+        chance = min(max(float(shock_chance() or 0.0), 0.0), 100.0) / 100
+        out["Shocked"] = (chance, f"the main skill's Shock chance a hit {chance:.0%} (LOW)")
+    return out
+
+
+def killed_recently_lines(texts: list[str], kills: tuple,
+                          kinds: dict[str, tuple[float, str]] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, rows) for the build's Killed Recently lines at its own kills (the note above). `kills`: models.kill_rate's
+    (enemies/s, all/s, how); `kinds`: {"Taunted" / "Cursed" / "Shocked": (share of the Kills that are, how)}, 0 when
+    absent."""
     from builder.search import models
 
-    found: dict[str, float] = {}
-    for t in texts:
-        if m := KILLED_RECENTLY.match(t.strip()):
-            what = m.group(2).title().replace("Of", "of")
-            found[what] = found.get(what, 0.0) + float(m.group(1))
-    if not found:
-        return [], []
-    total, how = float(kills[1] or 0.0), kills[2] if len(kills) > 2 else ""
+    kinds = kinds or {}
+    enemies, total = float(kills[0] or 0.0), float(kills[1] or 0.0)
+    how = kills[2] if len(kills) > 2 else ""
+    pct: dict[str, float] = {}  # (the old form: "N% increased <stat>" summed per stat, then "1% increased <stat>" x N s)
+    mods, rows = [], []
+
+    def row(label: str, value: str, basis: str, play: str = "") -> None:
+        rows.append({"label": label + "*", "value": value, "basis": basis, "play": play,
+                     "confidence": "LOW (the boss preset's add kills; own minions Killed counted, LOW)"})
+
+    for raw in texts:
+        t = raw.strip()
+        if m := KILLED_RECENTLY.match(t):
+            body, kind = m.group("body"), (m.group("kind") or "").strip()
+            enemy_only = bool(kind)
+            k = enemies if enemy_only else total
+            part, part_how = 1.0, ""
+            for name in ("Taunted", "Cursed"):
+                if name in kind:
+                    part, part_how = kinds.get(name, (0.0, f"no {name} source: 0"))
+                    part_how = f"; {part:.0%} of the Kills {name} ({part_how})"
+            share = killed_recently_share(k * part)
+            if KILLED_FLAGS.match(body):
+                row(t, f"{share:.0%} of the fight (a flag: a row only, not in the score)",
+                    f"{k:.3f} Kills a second ({how}){part_how}: 1 - e^(-4 k)")
+                continue
+            if (p := KILL_PCT_BODY.match(body)) and not kind:
+                sign = 1.0 if p.group(2).lower() == "increased" else -1.0
+                key = p.group(3)
+                pct[key] = pct.get(key, 0.0) + sign * float(p.group(1))
+                continue
+            if share > 0:
+                mods.append(models.line(body, share))
+            row(t, f"{share:.0%} of the fight (a Kill{' of a ' + kind.split()[-2] + ' enemy' if kind and len(kind.split()) > 2 else ''} in the past 4 s)",
+                (f"{k:.3f} Kills a second ({how}){part_how}, at random: 1 - e^(-4 k); PoB counts none (its box is never "
+                 "set)") if share > 0 else f"no such Kills before the boss dies ({how}{part_how}): 0",
+                f"Kill the boss's adds to keep it on: with them {share:.0%} of the fight, without them 0." if share > 0 else "")
+        elif m := KILLED_EACH.match(t):
+            part, part_how = kinds.get("Shocked", (0.0, "no Shock: 0"))
+            count = 4.0 * enemies * part
+            if count > 0:
+                mods.append(models.line(m.group("body"), count))
+            row(t, f"{count:.2f} Shocked Kills in the past 4 s on average",
+                f"4 s x {enemies:.3f} enemy Kills a second ({how}) x {part:.0%} of them Shocked ({part_how}): the "
+                "time-average count of a 4 s window; PoB counts none (its count box is never set)")
+        elif m := KILLED_PAST.match(t):
+            dps, seconds = float(m.group(1)), float(m.group(2))
+            share = killed_recently_share(total, seconds)
+            if share > 0:
+                mods.append(models.raw_mod("ChaosDegen", "BASE", dps * share, tag="KilledPast"))
+            row(t, f"{dps * share:,.0f} Chaos Damage a second on average ({share:.0%} of the fight)",
+                (f"a Kill in the past {seconds:g} s at {total:.3f} Kills a second ({how}): 1 - e^(-{seconds:g} k); the "
+                 "debuff refreshed, not stacked (UNVERIFIED); PoB counts none (its box is never set)") if share > 0 else
+                f"no Kills before the boss dies ({how}): 0")
     share = killed_recently_share(total)
-    mods = [models.line(f"1% increased {what}", value * share) for what, value in found.items() if share > 0]
-    rows = [{"label": f"{value:g}% increased {what} if you've Killed Recently*",
-             "value": f"{value * share:.2f}% on average (a Kill in the past 4 s {share:.0%} of the fight)",
-             "basis": (f"{total:.3f} Kills a second ({how}) x 4 s, kills at random: 1 - e^(-4 k); PoB counts none (its "
-                       "box is never set)" if share > 0 else f"no Kills before the boss dies ({how}): 0"),
-             "play": ("Kill the boss's adds (or your own minions, LOW) to keep it on: with them "
-                      f"{value * share:.2f}% on average, without them 0." if share > 0 else ""),
-             "confidence": "LOW (the boss preset's add kills; own minions Killed counted, LOW)"}
-            for what, value in found.items()]
+    for what, value in pct.items():
+        if share > 0:
+            mods.append(models.line(f"1% increased {what}", value * share))
+        word = "increased" if value >= 0 else "reduced"
+        row(f"{abs(value):g}% {word} {what} if you've Killed Recently",
+            f"{value * share:.2f}% on average (a Kill in the past 4 s {share:.0%} of the fight)",
+            (f"{total:.3f} Kills a second ({how}) x 4 s, kills at random: 1 - e^(-4 k); PoB counts none (its box is "
+             "never set)") if share > 0 else f"no Kills before the boss dies ({how}): 0",
+            ("Kill the boss's adds (or your own minions, LOW) to keep it on: with them "
+             f"{value * share:.2f}% on average, without them 0.") if share > 0 else "")
     return mods, rows
 
 

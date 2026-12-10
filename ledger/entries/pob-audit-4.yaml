@@ -1,0 +1,21 @@
+# POBA4 (10 Dec 2026): the PoB-readings audit, lane 4 (item / rune / jewel / desecrated / corruption / unique / passive /
+# quest lines that move defence, recovery or behaviour). Each entry: a PoB reading the audit found wrong, fixed in OUR
+# layer (scratch/manager/pobaudit/POBA4_results.tsv; scratch/manager/workers/POBA4.report.md).
+
+- id: model-read-poba4-killed-recently
+  title: 'Every other "Killed Recently" / "on Kill for N seconds" wording at the build''s own Kills (recovery.killed_recently_lines, POBA4)'
+  kind: pob_gap
+  model: kills
+  match: '^(\d+(?:\.\d+)?% increased Movement Speed if you''ve Killed Recently|\d+(?:\.\d+)?% increased Armour and Evasion Rating if you''ve killed a Taunted Enemy Recently|\d+(?:\.\d+)?% increased Elemental Damage if you''ve Killed a Cursed Enemy Recently|Adds \d+ to \d+ Lightning Damage for each Shocked Enemy you''ve Killed Recently|You take \d+(?:\.\d+)? Chaos Damage per second for \d+(?:\.\d+)? seconds on Kill)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    recovery.killed_recently_lines (POBA4, beside MECHC42's three): each line on its own (never PoB's KilledRecently box),
+    its text without the condition scaled by the share of the fight with such a Kill in the past 4 s (1 - e^(-4 k), k
+    the build's Kills: models.kill_rate; 0 against a lone boss); Taunted / Cursed Kills only with a Taunt source / an
+    enabled curse gem (else 0, said); "for each Shocked Enemy" at the mean count 4 k x the main skill's Shock chance;
+    Death's Oath's Chaos debuff as ChaosDegen x a Kill in the past T s. PoB's own parses stay off (their boxes are never
+    set). LOW (the boss preset's add kills).
+  sources: ["builder/search/recovery.py (KILLED_RECENTLY, KILLED_EACH, KILLED_PAST, kill_kinds, killed_recently_lines)",
+            "builder/search/assumptions.py", "scratch/poba4/probe/killinv.py (the inventory)"]
+  status: proposed

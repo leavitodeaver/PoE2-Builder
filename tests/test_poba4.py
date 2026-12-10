@@ -72,3 +72,37 @@ def test_life_cost_cycle():
     # refilled in 0.25 s of each 2 s: 12.5%
     stats = {"Life": 1000, "LifeUnreserved": 1000, "LifeCost": 900, "Speed": 0.5, "LifeRegenRecovery": 1000}
     assert poba4.low_life_share([LOW_LIFE_LINE], stats)[0] == pytest.approx(0.125)
+
+
+# (2) every Killed Recently wording at the build's own kills (recovery.killed_recently_lines, POBA4)
+def test_every_killed_recently_wording_at_the_builds_kills():
+    import math
+
+    from builder.search import recovery
+
+    texts = ["4% increased Movement Speed if you've Killed Recently",
+             "40% increased Armour and Evasion Rating if you've killed a Taunted Enemy Recently",
+             "20% increased Elemental Damage if you've Killed a Cursed Enemy Recently",
+             "Adds 1 to 10 Lightning Damage for each Shocked Enemy you've Killed Recently",
+             "You have Phasing if you've Killed Recently",
+             "You take 450 Chaos Damage per second for 3 seconds on Kill"]
+    assert all(recovery.killed_recently_match(t) for t in texts)
+    assert not recovery.killed_recently_match("Damage Penetrates 10% Elemental Resistances if you haven't Killed Recently")
+    lone = (0.0, 0.0, "a lone boss")
+    mods, rows = recovery.killed_recently_lines(texts, lone, {})
+    assert mods == [] and len(rows) == 6
+    # adds 0.25/s (own minions 0.25/s more: the enemy-only lines take 0.25, the rest 0.5)
+    kills = (0.25, 0.5, "adds")
+    kinds = {"Taunted": (0.0, "no Taunt source: 0"), "Cursed": (1.0, "a curse"), "Shocked": (0.5, "50%")}
+    mods, rows = recovery.killed_recently_lines(texts, kills, kinds)
+    by = {m.get("line") or m.get("name"): m for m in mods}
+    assert "40% increased Armour and Evasion Rating" not in by  # no Taunt source: 0
+    assert by["20% increased Elemental Damage"]["scale"] == pytest.approx(1 - math.exp(-4 * 0.25), abs=1e-3)
+    assert by["Adds 1 to 10 Lightning Damage"]["scale"] == pytest.approx(4 * 0.25 * 0.5, abs=1e-3)
+    assert by["ChaosDegen"]["value"] == pytest.approx(450 * (1 - math.exp(-3 * 0.5)), abs=0.5)
+    assert by["1% increased Movement Speed"]["scale"] == pytest.approx(4 * (1 - math.exp(-2.0)), abs=1e-3)
+    assert not any("Phasing" in str(m) for m in mods)  # a flag: a row only
+    assert len(rows) == 6
+    taunting = recovery.kill_kinds(["Taunts enemies on Hit", texts[1]], False, lambda: 0.0)
+    assert taunting["Taunted"][0] == 1.0 and taunting["Cursed"][0] == 0.0
+    assert recovery.kill_kinds([texts[1]], False, lambda: 0.0)["Taunted"][0] == 0.0  # (the line itself isn't a source)
