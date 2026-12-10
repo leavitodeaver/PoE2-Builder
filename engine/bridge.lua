@@ -335,6 +335,32 @@ do
 	end
 end
 
+-- (POBA3B, probes POE2T18208 / 18209; an OVERCOUNT) "Minions deal N% increased Damage if you've Hit Recently" (game stat
+-- minion_damage_+%_if_enemy_hit_recently: YOUR hits) is PoB's MinionModifier { Damage INC, Condition:HitRecently }: the
+-- condition is read on the minion, whose own hits set it (CalcPerform 418-419), so a summoner who never hits had it
+-- whole (Skeletal Warrior, 30% line: 37.42 -> 49.76 DPS, as a plain 30% line; your Hit Recently box changed nothing).
+-- Here the condition is read on you (ActorCondition, actor parent: the minion's owner), so PoB's own rule (your main
+-- skill hits) and our conditionHitRecently box (conditions._you_hit_recently: your hits in other groups) decide it.
+-- The only cached minion line with a "you" condition inside (checked: every ModCache MinionModifier whose inner mod
+-- carries a Condition tag and whose text names you; the other, Command Skills, is the minion's own skill).
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if type(list) == "table" and type(line) == "string" and line:lower():match("^minions .* if you've hit recently$") then
+			for _, mod in ipairs(list) do
+				local inner = mod.name == "MinionModifier" and type(mod.value) == "table" and mod.value.mod
+				for _, tag in ipairs(type(inner) == "table" and inner or { }) do
+					if type(tag) == "table" and tag.type == "Condition" and tag.var == "HitRecently" and not tag.actor then
+						tag.type, tag.actor = "ActorCondition", "parent"
+					end
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- "<a line PoB parses> per Rune Socketed in Equipped Items" (COV42; Emergent Possibility in gloves, MECHB37 item 1): the
 -- game wraps it over two lines, which PoB parses apart ("... random Element per" and "Rune Socketed in Equipped
 -- Items", each to nothing). The ledger hands the item the joined sentence (items-cov42.yaml); here its first part is

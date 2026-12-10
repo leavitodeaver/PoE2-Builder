@@ -79,3 +79,16 @@ def test_empowered_increase_condition_dropped():
     assert 'mod.name == "EmpoweredIncrease"' in body
     assert 'mod[i].type == "Condition" and mod[i].var == "Empowered"' in body and "table.remove(mod, i)" in body
     assert "modLib.parseMod = function(line, ...)" in body and body.count("\ndo\n") == 1
+
+
+def test_minion_hit_recently_reads_you():
+    """POBA3B: "Minions deal N% increased Damage if you've Hit Recently" (minion_damage_+%_if_enemy_hit_recently) was
+    read on the minion, whose own hits set Hit Recently, so a summoner who never hits had it whole (probe POE2T18208:
+    Skeletal Warrior 37.42 -> 49.76 DPS). The bridge re-points the inner condition to the minion's owner (POE2T18209:
+    37.42 without your Hit Recently, 49.76 with it)."""
+    text = BRIDGE.read_text(encoding="utf-8")
+    at = text.index("(POBA3B, probes POE2T18208 / 18209; an OVERCOUNT)")
+    body = text[at:text.index("\nend\n", at)]
+    assert "if you've hit recently$" in body and 'mod.name == "MinionModifier"' in body
+    assert 'tag.var == "HitRecently" and not tag.actor' in body
+    assert 'tag.type, tag.actor = "ActorCondition", "parent"' in body
