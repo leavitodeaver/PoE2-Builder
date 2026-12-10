@@ -4002,6 +4002,21 @@ def minion_shared(kind: str):
 # per second per Y Rage spent Recently" (Primal Hunger; before, dropped) as X x 4 s / Y of the Rage the build spends,
 # taken as steady (its 4 s lag isn't modelled) and capped by the spend.
 RAGE_PAUSE, RAGE_DECAY, RAGE_HIT_EVERY = 4.0, 5.0, 0.5
+# (POBA3C, the manager's 10 Dec 03:10 grant for this one change; MECH-C, the Rage model's owner, is parked) Gain EVENTS on
+# the build's own hits are counted once a hit, not once a line: two "Gain N Rage on (Melee) Hit" lines (or a line and
+# its radius copies, 9ffb638c4) add their Rage on the same hit, one gain that pauses the loss once. Before, each line
+# added its hit rate to the gain events, so 2 lines at 0.2 hits/s read 0.4 gains/s and passed the one-gain-per-4-s rule
+# (an OVERCOUNT of the Rage held: POBA3B's note). Now the own-hit lines' events are their union, the larger of them
+# (stats["_rage_own_events"], MECHC80's count, already capped at one Rage-gaining Hit every 0.5 s); the Rage each adds is
+# unchanged. (checked: the game sums a stat's sources into one value, so copies of gain_x_rage_on_melee_hit are one gain
+# of the total; the distinct stats (gain_x_rage_on_hit / _on_melee_hit / _on_attack_hit / _with_axes / ...) all fire on
+# the same Hit, and KeywordPopups Rage gates gains per Hit ("Only one Hit every 0.5 seconds can cause you to gain Rage");
+# gain_max_rage_on_rage_gain_from_hit_%_chance rolls once per Rage-gaining Hit (R75-2); second source: patch 0.4.0's
+# "went from 0 Rage to maximum Rage in a single hit", one hit one gain.) The union as the larger line's events: exact
+# when the lines are 100% (crit / Ignite / melee hits are subsets of the hits); lines with a chance below 100% roll apart,
+# so their union is a little more (the lower reading, MEDIUM). Gains on the boss's hits, kills and uses are not merged
+# (each stream counted as before; UNVERIFIED whether two "when Hit" lines are one gain, the same reading would apply).
+RAGE_OWN_KEY = "_rage_gain_own"  # (set by _rage_gain: the last line's gain came on the build's own hits)
 RAGE_NO_LOSS = re.compile(r"^No Inherent loss of Rage(?: during effect)?$", re.I)  # Blood of the Warrior (MECHC4)
 # Rage lost all at once (MECHC11; COVE11's two OVERCOUNTS: PoB maps the Rage held and none of these losses):
 # - Prototype Seventeen: lose_%_of_maximum_rage_on_dealing_critical_strike 100 with the supported skill (its stat set
@@ -4351,6 +4366,7 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
     """(Rage per second, gains per second, how) from one line, or None if it isn't a source of Rage."""
+    stats[RAGE_OWN_KEY] = False  # (POBA3C: RAGE_OWN_KEY's note, set below where the gain is on the build's own hits)
     if m := RAGE_REGEN.search(text):  # (Rage regenerated counted as gained for the pause, assumed)
         if re.search(r"per \d+ Rage spent|\ballies\b", text, re.I):
             return None
@@ -4452,6 +4468,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
         events = min(events, 1 / float(cap.group(1)))
     rolls = 0.0
     if own_hit:  # (MECHC80: RAGE_RAMP's note, the own-hit gains a fill can roll on; MECHC81: RAGE_IGNITE_FILL's note, shared)
+        stats[RAGE_OWN_KEY] = True
         before = number(stats.get("_rage_own_events"))
         after = min(1 / RAGE_HIT_EVERY, max(before, events))
         rolls = max(0.0, after - before)
@@ -5066,6 +5083,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     own_hits = not (stats.get("_main_channel_rage") or False)
     gain, events, how, refund = 0.0, 0.0, [], 0.0
     blocked_gain, blocked_events = 0.0, 0.0  # (MECHC59: "when Hit" gains during a no-gain channel, RAGE_WHEN_HIT)
+    own_lines, own_sum = 0, 0.0  # (POBA3C: RAGE_OWN_KEY's note)
     regen_total = rage_regen_total(lines, stats)  # (MECHC57: RAGE_REGEN_FIELD's note)
     stats[RAGE_FILL_ON_HIT_KEY] = sum(float(m.group(1)) for t in lines if (m := RAGE_FILL_ON_HIT.match(t.strip()))) / 100
     regenerating, regen_gain, regen_events = regen_total > 0, regen_total, 1.0 if regen_total > 0 else 0.0
@@ -5112,7 +5130,15 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
         regen_gain += r[0] if is_regen else 0.0
         regen_events += r[1] if is_regen else 0.0
         gain, events = gain + r[0], events + r[1]
+        if stats.get(RAGE_OWN_KEY):
+            own_lines, own_sum = own_lines + 1, own_sum + r[1]
         how.append(f"{text[:60]} ({r[2]})")
+    if own_lines > 1:  # (POBA3C: RAGE_OWN_KEY's note: one gain a hit, however many lines add to it)
+        union = min(own_sum, number(stats.get("_rage_own_events")))
+        if union < own_sum - 1e-9:
+            events -= own_sum - union
+            how.append(f"{own_lines} Rage lines on the build's own hits gain together: {union:.2f} gain events/s, not "
+                       f"{own_sum:.2f} (one gain a hit, the larger line's hits; row, each line its own gain: {own_sum:.2f}/s)")
     stats["_rage_bank"] = rage_bank_sources(lines, stats, regen_total)  # (BANK1: RAGE_BANK's note)
     calamity = stats.get("_calamity_up") or (0.0, "")  # (MECHC57: CALAMITY_REGEN's note)
     if not how and number(calamity[0]) <= 0:

@@ -138,3 +138,25 @@ def test_loaded_tree_gets_the_parse_fixes():
     assert "__mainObject__.main.tree" in body and "fixRadiusMods(entry.list, 0, node.sd and node.sd[i])" in body
     assert "local function fixRadiusMods(out, start, line)" in text
     assert 'tostring(line or mod.parsedLine or "")' in text
+
+
+def _rage_stats(speed):
+    return {"Speed": speed, "HitChance": 100, "MaximumRage": 30, "CritChance": 0, "_main_types": {"Attack", "Melee"}}
+
+
+def test_rage_lines_on_one_hit_are_one_gain():
+    """POBA3C (the manager's 10 Dec 03:10 grant; conditions.RAGE_OWN_KEY's note): two "Gain N Rage on (Melee) Hit" lines
+    add their Rage on the same hit, ONE gain that pauses the loss once. Before, each line added its hit rate to the gain
+    events, so 2 lines at 0.2 hits/s read 0.4 gains/s and held the maximum 30 (probe POE2T18216, the radius copies of
+    9ffb638c4); now they hold what one gain of 6 Rage every 5 s holds, the same as a single 6-Rage line."""
+    from builder.search import conditions as c
+    two = c.rage_held(["Gain 3 Rage on Melee Hit"] * 2, _rage_stats(0.2))
+    one = c.rage_held(["Gain 6 Rage on Melee Hit"], _rage_stats(0.2))
+    assert two[0] < 30 and abs(two[0] - one[0]) < 1e-9
+    assert "gain together: 0.20 gain events/s, not 0.40" in two[1]
+    mixed = c.rage_held(["Gain 3 Rage on Melee Hit", "Gain 2 Rage on Hit"], _rage_stats(0.2))
+    assert abs(mixed[0] - c.rage_held(["Gain 5 Rage on Hit"], _rage_stats(0.2))[0]) < 1e-9
+    # a hit every 4 s or faster still holds the maximum, one line or two; one line reads as before
+    assert c.rage_held(["Gain 3 Rage on Melee Hit"] * 2, _rage_stats(0.3))[0] == 30
+    assert "gain together" not in c.rage_held(["Gain 3 Rage on Melee Hit"], _rage_stats(0.2))[1]
+
