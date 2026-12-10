@@ -57,11 +57,14 @@ def test_poisons_slower_line_parses_and_slows_poison(engine, monkeypatch):
     assert before["PoisonDPS"] > 0
     assert after["TotalDPS"] == pytest.approx(before["TotalDPS"], rel=1e-6)  # hits untouched
     assert after["PoisonDuration"] == pytest.approx(1.1 * before["PoisonDuration"], rel=1e-3)
-    assert after["PoisonDPS"] == pytest.approx(before["PoisonDPS"] / 1.1, rel=1e-3)
+    # each Poison's DPS is x1/1.1 (rateMod), but PoB's uptime of a not-always-up Poison grows with its duration, so
+    # the whole Poison DPS falls by less: POE2T18244 read 245.52 -> 226.77 (x0.9236) on this build. Strictly between:
+    assert before["PoisonDPS"] / 1.1 - 1e-6 < after["PoisonDPS"] < before["PoisonDPS"]
 
 
 def test_thruldana_in_a_weapon_gives_poison_slower_under_1_0(engine, monkeypatch):
     """The socketed idol's 1.0 line (BRIDGE_R10.setRuneOverrides' text) parses to PoisonSlower INC 10; 0.5: none."""
+    real = engine._real() if hasattr(engine, "_real") else engine  # (the probe's engine is a ReplayEngine)
 
     def slower() -> str:
         code = """
@@ -73,16 +76,16 @@ def test_thruldana_in_a_weapon_gives_poison_slower_under_1_0(engine, monkeypatch
                 end
             end
             return table.concat(out, ",")"""
-        answer = engine.lua.run(code, "poba3f_slower")[0]
+        answer = real.lua.run(code, "poba3f_slower")[0]
         return answer.decode() if isinstance(answer, bytes) else str(answer)
 
     monkeypatch.delenv("POE2_RULES", raising=False)
-    engine.sync_rules()
+    real.sync_rules()
     assert slower() == "INC10"
     monkeypatch.setenv("POE2_RULES", "0.5")
-    engine.sync_rules()
+    real.sync_rules()
     try:
         assert slower() == ""
     finally:
         monkeypatch.delenv("POE2_RULES", raising=False)
-        engine.sync_rules()
+        real.sync_rules()
