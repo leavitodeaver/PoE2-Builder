@@ -14,7 +14,7 @@
     "+1 Cooldown Use"
    ],
    "dps": "a cooldown-bound main skill's use rate (traps): the 30% recovery speeds it; the +1 use adds a throw a Contingency Plan refresh",
-   "model": "PoB reads both lines once the node is in the tree (ModParser 'cooldown use' -> AdditionalCooldownUses; the 'Non-Instant' limit not read: UNVERIFIED); contingency.py adds the use to each refresh",
+   "model": "PoB reads both lines once the node is in the tree (ModParser 'cooldown use' -> AdditionalCooldownUses; the 'Non-Instant' limit: shadow.shadow_model sends '+1 Cooldown Use' per Non-Instant cooldown skill only, AUDIT69 A67-73); contingency.py adds the use to each refresh",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {

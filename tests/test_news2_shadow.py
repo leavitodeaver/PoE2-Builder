@@ -72,6 +72,8 @@ def test_node_granted_pressed_skills_are_buttons():
     build.virtual_ascendancy = "Infiltrator"
     build.shadow_alloc["Infiltrator"] = {"nodes": ["Maligaro's Workshop", "The Grand Heist"], "heist": "Izaro's Prototype"}
     assert shadow.granted_buttons(build) == ["Izaro's Prototype"]
+    # (A67-71) on the ONE node-granted list every consumer reads (NEWD2's master_at_arms.granted_buttons)
+    assert shadow.granted_buttons in maa.BUTTON_PROVIDERS and "Izaro's Prototype" in maa.granted_buttons(build)
     facts = {"skillGroups": [], "grantedButtons": ["Izaro's Prototype"]}
     assert player_buttons(facts) == ["Izaro's Prototype"]
     # used from the node: Izaro's Prototype counts with no PoB group (A67-62)
@@ -83,11 +85,18 @@ def test_node_granted_pressed_skills_are_buttons():
 
 
 def test_the_parsed_lines_go_as_assumption_lines():
-    build = SimpleNamespace(call=lambda name, **_: {"input": {"conditionEnemyBlinded": True}})
+    replies = {"getConfig": {"input": {"conditionEnemyBlinded": True}},
+               "groups": {"groups": [{"index": 1, "gems": [{"name": "Fire Trap"}, {"name": "Flame Wall"}]}]},
+               "useRates": {"rates": [{"name": "Fire Trap", "cooldown": 6.0, "castTime": 0.8},
+                                      {"name": "Flame Wall", "cooldown": 4.0, "castTime": 0.0}]}}
+    build = SimpleNamespace(call=lambda name, **_: replies.get(name, {}), ctx=SimpleNamespace(gems={}))
     maa.before_call(build, "setClass", {"className": "Shadow", "ascendancy": "Infiltrator"})
     build.shadow_alloc["Infiltrator"] = {"nodes": ["Expert Planning", "Dissimulation", "Stolen Sight"]}
     mods, notes = shadow.shadow_model(build, SimpleNamespace(name="Test Strike"), {})
     lines = {m.get("line") for m in mods}
+    # (AUDIT69 A67-73) "+1 Cooldown Use" only on the Non-Instant cooldown skill, never globally
+    uses = [m for m in mods if m.get("line") == "+1 Cooldown Use"]
+    assert [m.get("skill") for m in uses] == ["Fire Trap"]
     assert {"30% increased Cooldown Recovery Rate", "+1 Cooldown Use", "15% increased Light Radius",
             "Enemies Blinded by you have 30% reduced Critical Hit Chance", "20% more Accuracy Rating",
             "20% more Evasion Rating"} <= lines

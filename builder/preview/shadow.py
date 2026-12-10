@@ -15,9 +15,10 @@ Shadow / <ascendancy>), and the ascendancy's nodes are applied by the tool:
   sourceLines (unlike the Master at Arms): no general text reader models these lines, and one could misread a line out of
   its condition (Elusive Shade's "Deflect all Hits while in Stealth" read as constant Deflection).
 - node-granted skills count as USED from the allocation (no PoB skill group: the 1.0 skills aren't in PoB's gem data):
-  the pressed ones (Bloodstalker, Assassin's Mark, Izaro's Prototype) are buttons (granted_buttons: Gems.buttons, the
-  result facts' "grantedButtons", constraints.player_buttons); the triggered / Persistent ones (Into The Shadows, Dart
-  Traps, Scapegoat) aren't.
+  the pressed ones (Bloodstalker, Assassin's Mark, Izaro's Prototype) are buttons (granted_buttons, registered on the
+  ONE node-granted list master_at_arms.granted_buttons (AUDIT69 A67-71), which Gems.buttons, the result facts'
+  "grantedButtons" and constraints.player_buttons read); the triggered / Persistent ones (Into The Shadows, Dart Traps,
+  Scapegoat) aren't.
 
 The layouts (RESEARCH103 R103-1 / R103-2, GGG's screenshots, MEDIUM-HIGH for the links; point costs LOW-MEDIUM): each
 notable sits behind one small travel node from the start or from its parent notable, so a notable costs 2 points (the
@@ -65,13 +66,38 @@ LAYOUT: dict[str, dict[str, tuple[tuple[str, ...], int]]] = {
 EXCLUSIVE = (frozenset({"Veil of Night", "Elusive Shade"}),)  # (R103-1: one choice node, MEDIUM)
 HEIST_OPTIONS = ("Maligaro's Perfection", "Izaro's Prototype", "Cadigan's Masterwork")
 # Lines PoB parses (POE2T15129, real PoB bridge.parseLines, 10 Dec): each node's pob_text in assassin.json /
-# infiltrator.json (one source), sent as assumption lines while the node is held (Expert Planning's "+1 Cooldown Use":
-# PoB's wording of "Non-Instant Skills have +1 Cooldown Use", which it doesn't parse: the Non-Instant limit not read,
-# UNVERIFIED, as before)
+# infiltrator.json (one source), sent as assumption lines while the node is held. Expert Planning's "+1 Cooldown Use" is
+# PoB's wording of "Non-Instant Skills have +1 Cooldown Use", which PoB doesn't parse; as a global line PoB gives it to
+# every cooldown skill (ModParser 676, CalcOffence 1840: no Instant filter), so (AUDIT69 A67-73) it goes per skill, only
+# to the build's Non-Instant cooldown skills (non_instant_cooldown_skills).
+COOLDOWN_USE_LINE = "+1 Cooldown Use"
+
+
 def parsed_lines() -> dict[str, tuple[str, ...]]:
     from builder.preview import assassin, infiltrator
 
     return {n["name"]: tuple(n.get("pob_text") or ()) for n in [*assassin.nodes(), *infiltrator.nodes()]}
+
+
+def non_instant_cooldown_skills(build: Any) -> list[str]:
+    """(AUDIT69 A67-73) The build's enabled skills with a cooldown that aren't Instant: PoB's useRates row has a
+    cooldown and a cast time above 0, and the gem isn't of the Instant type."""
+    from builder.search import models
+
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False and g.get("index") is not None]
+        rows = build.call("useRates", indices=[g["index"] for g in groups])["rates"] if groups else []
+    except Exception:  # (a stand-in build without the reads)
+        return []
+    gems = getattr(getattr(build, "ctx", None), "gems", None) or {}
+    out: list[str] = []
+    for row in rows:
+        name = row.get("name")
+        types = set((gems.get(name) or {}).get("skillTypes") or [])
+        if (name and name not in out and models.number(row.get("cooldown")) > 0
+                and models.number(row.get("castTime")) > 0 and "Instant" not in types):
+            out.append(name)
+    return out
 
 
 # Stolen Sight's buff (its popup, R103-2): "20% more Accuracy Rating; 20% more Evasion Rating" while a Blinded enemy is in
@@ -205,7 +231,11 @@ def shadow_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     alloc = allocation(build)
     have = alloc.get("nodes") or []
     parsed = parsed_lines()
-    mods = [models.line(text, 1.0, tag=ascendancy) for node in have for text in parsed.get(node, ())]
+    mods = [models.line(text, 1.0, tag=ascendancy) for node in have for text in parsed.get(node, ())
+            if text != COOLDOWN_USE_LINE]
+    if any(COOLDOWN_USE_LINE in parsed.get(node, ()) for node in have):  # (A67-73: Non-Instant cooldown skills only)
+        mods += [models.line(COOLDOWN_USE_LINE, 1.0, skill=name, tag=ascendancy)
+                 for name in non_instant_cooldown_skills(build)]
     notes = [{"label": f"{ascendancy}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
               "basis": (f"{ascendancy} (1.0 preview, GGG's screenshots): {', '.join(have)}"
                         + (f"; The Grand Heist: {alloc.get('heist')}" if "The Grand Heist" in have else "")
