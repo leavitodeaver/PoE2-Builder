@@ -254,6 +254,11 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1420: "Storm Runes now grant Gain 12/14/16/18% of Damage as Extra Lightning when socketed in Wand or Staff items (previously 6/8/10/12)"
+    "Lesser Storm Rune": {"staff": {"lines": ["Gain 12% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 12% of Damage as Extra Lightning Damage"]}},
+    "Storm Rune": {"staff": {"lines": ["Gain 14% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 14% of Damage as Extra Lightning Damage"]}},
+    "Greater Storm Rune": {"staff": {"lines": ["Gain 16% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 16% of Damage as Extra Lightning Damage"]}},
+    "Perfect Storm Rune": {"staff": {"lines": ["Gain 18% of Damage as Extra Lightning Damage"]}, "wand": {"lines": ["Gain 18% of Damage as Extra Lightning Damage"]}},
     # 1415: "Glacial Runes now grant Gain 12/14/16/18% of Damage as Extra Cold Damage when socketed in Wand or Staff items (previously 6/8/10/12%)"
     "Lesser Glacial Rune": {"staff": {"lines": ["Gain 12% of Damage as Extra Cold Damage"]}, "wand": {"lines": ["Gain 12% of Damage as Extra Cold Damage"]}},
     "Glacial Rune": {"staff": {"lines": ["Gain 14% of Damage as Extra Cold Damage"]}, "wand": {"lines": ["Gain 14% of Damage as Extra Cold Damage"]}},

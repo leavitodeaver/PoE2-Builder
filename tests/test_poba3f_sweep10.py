@@ -117,6 +117,14 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Lesser Storm Rune', 'staff', ['Gain 12% of Damage as Extra Lightning Damage'], None),
+    ('Lesser Storm Rune', 'wand', ['Gain 12% of Damage as Extra Lightning Damage'], None),
+    ('Storm Rune', 'staff', ['Gain 14% of Damage as Extra Lightning Damage'], None),
+    ('Storm Rune', 'wand', ['Gain 14% of Damage as Extra Lightning Damage'], None),
+    ('Greater Storm Rune', 'staff', ['Gain 16% of Damage as Extra Lightning Damage'], None),
+    ('Greater Storm Rune', 'wand', ['Gain 16% of Damage as Extra Lightning Damage'], None),
+    ('Perfect Storm Rune', 'staff', ['Gain 18% of Damage as Extra Lightning Damage'], None),
+    ('Perfect Storm Rune', 'wand', ['Gain 18% of Damage as Extra Lightning Damage'], None),
     ('Lesser Glacial Rune', 'staff', ['Gain 12% of Damage as Extra Cold Damage'], None),
     ('Lesser Glacial Rune', 'wand', ['Gain 12% of Damage as Extra Cold Damage'], None),
     ('Glacial Rune', 'staff', ['Gain 14% of Damage as Extra Cold Damage'], None),
