@@ -108,3 +108,20 @@ def test_radius_jewel_inner_lines_get_the_fixes():
     assert 'mod[t].var == "Empowered"' in body
     assert 'tag.type, tag.actor = "ActorCondition", "parent"' in body
     assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 190
+
+
+def test_radius_inner_lines_reach_the_models():
+    """POBA3B (the manager's grant, 10 Dec 02:05): a radius jewel's "(Notable|Small) Passive Skills in Radius also grant X"
+    reached the models only as its own wrapped text (read once by unanchored regexes, whatever the nodes); now
+    bridge.sourceLines gives X once per allocated node of that type in PoB's radius (env.radiusJewelList), as a passive
+    line, and drops the wrapped text (probe POE2T18216: 2 Notables -> 2 copies of each line; Rage held at 0.2 hits/s
+    2.96 -> 30)."""
+    text = BRIDGE.read_text(encoding="utf-8")
+    at = text.index("(POBA3B, the manager's grant 10 Dec 02:05; probe POE2T18215")
+    body = text[at:text.index("\n\tend\n", at)]
+    assert "env.radiusJewelList" in body and "env.allocNodes" in body
+    assert 'wanted == "Small"' in body and "rad.effectScale" in body
+    assert 'add("passive:" .. tostring(node.dn or id) .. " (radius of "' in body
+    drop = text.index("(POBA3B, POE2T18215) a radius jewel's")
+    assert "text = nil" in text[drop:drop + 600]
+    assert sum(1 for line in text.splitlines() if line.startswith("local ")) == 190

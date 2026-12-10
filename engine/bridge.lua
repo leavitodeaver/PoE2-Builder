@@ -10846,8 +10846,64 @@ function bridge.sourceLines()
 						text = itemLib.applyRange(text, modLine.range or main.defaultItemAffixQuality or 0.5,
 							modLine.valueScalar, modLine.corruptedRange)
 					end
+					-- (POBA3B, POE2T18215) a radius jewel's "... Passive Skills (in Radius) also grant X" is given below as X
+					-- once per allocated node of that type; its own wrapped text was read by unanchored model regexes once
+					-- whatever the nodes (the Rage model: "Gain 3 Rage on M..." with no Notable allocated), so it goes
+					if type(text) == "string" and (text:match("^%a+ Passive Skills in Radius also grant ")
+							or text:match("^[Cc]onquered %a+ Passive Skills also grant ")) then
+						text = nil
+					end
 					add("item:" .. slotName, text)
 				end
+				end
+			end
+		end
+	end
+	-- (POBA3B, the manager's grant 10 Dec 02:05; probe POE2T18215; an UNDERCOUNT) a radius jewel's "(Notable|Small)
+	-- Passive Skills in Radius also grant X" / "Conquered X Passive Skills also grant Y": PoB gives each ALLOCATED node of
+	-- that type in the jewel's radius the inner line (ModParser 7170-7203; CalcSetup 205-222 over rad.nodes), but only the
+	-- jewel's own wrapped line reached the models, which no model reads: Rage on Melee Hit, Incision, Daze, Volatility on
+	-- Kill, Glory generation, Freeze / Parry Stun Threshold inside a Time-Lost jewel counted 0. Given here as the passive
+	-- lines they become, once per allocated node of that type (PoB's own type rule and node list, env.radiusJewelList),
+	-- the number scaled as PoB scales the mods (rad.effectScale, CalcSetup 1353).
+	do
+		local seen = { }
+		for _, rad in ipairs(env and env.radiusJewelList or { }) do
+			local item = rad.item
+			if item and rad.nodeId and not seen[rad.nodeId] then
+				seen[rad.nodeId] = true
+				for _, kind in ipairs({ "implicitModLines", "explicitModLines" }) do
+					for _, modLine in ipairs(item[kind] or { }) do
+						local text = type(modLine.line) == "string" and modLine.line or ""
+						if text:find("%((%-?%d+%.?%d*)%-(%-?%d+%.?%d*)%)") then
+							text = itemLib.applyRange(text, modLine.range or main.defaultItemAffixQuality or 0.5,
+								modLine.valueScalar, modLine.corruptedRange)
+						end
+						local passiveType, inner = text:match("^(%a+) Passive Skills in Radius also grant (.+)$")
+						if not passiveType then
+							passiveType, inner = text:match("^[Cc]onquered (%a+) Passive Skills also grant (.+)$")
+						end
+						if passiveType and (not item.CheckModLineVariant or item:CheckModLineVariant(modLine)) then
+							local wanted = passiveType:sub(1, 1):upper() .. passiveType:sub(2):lower()
+							local scale = type(rad.effectScale) == "number" and rad.effectScale or 1
+							if scale ~= 1 then
+								inner = inner:gsub("%d*%.?%d+", function(n) return string.format("%.4g", tonumber(n) * scale) end, 1)
+							end
+							local ids = { }
+							for id in pairs(rad.nodes or { }) do
+								ids[#ids + 1] = id
+							end
+							table.sort(ids)
+							for _, id in ipairs(ids) do
+								local node = env.allocNodes and env.allocNodes[id]
+								if node and (node.type == wanted
+										or (node.type == "Normal" and not node.isAttribute and wanted == "Small")
+										or (node.type == "Normal" and node.isAttribute and wanted == "Attribute" and text:match("^[Cc]onquered"))) then
+									add("passive:" .. tostring(node.dn or id) .. " (radius of " .. tostring(item.title or item.name) .. ")", inner)
+								end
+							end
+						end
+					end
 				end
 			end
 		end
