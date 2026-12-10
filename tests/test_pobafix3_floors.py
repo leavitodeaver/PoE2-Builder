@@ -107,3 +107,44 @@ def test_the_life_floor_gets_no_benefit_from_either_box_and_the_drain_counts(mon
     # Mana: the drain counts (10 against 200: 5%, short of 10%)
     assert labels["Skill cost sustain: Mana"] == pytest.approx((objective_mod.SUSTAIN_FLOOR - 10 / 200)
                                                               / objective_mod.SUSTAIN_FLOOR)
+
+
+# The Black Doubt's cap (recovery.BLACK_DOUBT's note) ------------------------------------------------------------------
+
+
+def _doubt(stats, full=False):
+    from builder.search import recovery
+
+    income = recovery.Income()
+    rows = recovery.black_doubt_cap(income, [BLACK_DOUBT], stats, full)
+    return income, rows
+
+
+def test_black_doubt_takes_only_the_mana_left_after_skills():
+    # 1,000 Mana: PoB drains 100/s for 100 Life/s (x1.2 Life Recovery rate: 120); regen 130/s less the drain = 30 net
+    stats = {"Mana": 1000.0, "ManaRegenRecovery": 30.0, "ManaPerSecondCost": 80.0, "LifeRecoveryRateMod": 1.2}
+    income, rows = _doubt(stats)
+    # 130 refill - 80 skills = 50 left: 50 sacrificed for 60 Life; 50 Mana back, 60 of PoB's 120 Life off
+    assert income.rates["ManaSacrificeCapped"] == pytest.approx(50.0)
+    assert income.rates["LifeSacrificeCapped"] == pytest.approx(-60.0)
+    assert "drain first" in rows[0]["label"] and "short by 0.0" not in rows[0]["basis"]
+    assert income.pool("Mana") == 0.0 and income.pool("Life") == 0.0  # (corrections, not event income)
+
+
+def test_black_doubt_with_mana_to_spare_or_on_full_life_changes_nothing():
+    rich = {"Mana": 1000.0, "ManaRegenRecovery": 300.0, "ManaPerSecondCost": 80.0}
+    income, rows = _doubt(rich)
+    assert income.rates["ManaSacrificeCapped"] == 0.0 and income.rates["LifeSacrificeCapped"] == 0.0 and rows
+    income, rows = _doubt({"Mana": 1000.0, "ManaRegenRecovery": 30.0, "ManaPerSecondCost": 80.0}, full=True)
+    assert income.rates["ManaSacrificeCapped"] == 0.0 and rows == []
+
+
+def test_black_doubt_skills_short_already_sacrifices_nothing():
+    stats = {"Mana": 1000.0, "ManaRegenRecovery": -50.0, "ManaPerSecondCost": 80.0}  # 50 refill < 80 spent
+    income, _ = _doubt(stats)
+    assert income.rates["ManaSacrificeCapped"] == pytest.approx(100.0)
+    assert income.rates["LifeSacrificeCapped"] == pytest.approx(-100.0)
+    from builder.search.objective import sustain
+
+    # the sustain floor then reads the skills' own refill: 50 / 80, as without the ring
+    assert sustain({**stats, **income.rates})[0] == pytest.approx(50 / 80)

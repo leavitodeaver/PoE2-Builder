@@ -71,12 +71,14 @@ FIELDS = {
              "LifeFlaskDrain",  # (MECHC26: Uhtred's Chalice's Life loss, NEGATIVE: flasks.flask_life_drain)
              "LifeSacrificed",  # (MECHC41: Citaqualotl's Thesis' Life sacrificed per roll, NEGATIVE: life_sacrifice_income)
              "LifeRiftRecovery",  # (MECHC29: Temporal Rift's reset to 4 s ago, rift_income)
-             "LifeExtraIncome"),  # (MECHC94: other lanes' sources through build.extra_income, extra_income below)
+             "LifeExtraIncome",  # (MECHC94: other lanes' sources through build.extra_income, extra_income below)
+             "LifeSacrificeCapped"),  # (POBAFIX3, rank 940: The Black Doubt's Life past the Mana it can take, black_doubt_cap)
     "Mana": ("ManaOnKillRecovery", "ManaRemnantRecovery", "CharmManaRecoveryRate", "ManaOnEventRecovery",
              "ManaOnConsumeRecovery", "ManaFlameLeechRecovery", "ManaRiftRecovery",
              "ManaFlaskDrain",  # (MECHC38: a Life flask's "Removes N% of Life Recovered from Mana", NEGATIVE)
              "ManaLostOnKill",  # (MECHC42: Arvil's Wheel's "Lose 1% of maximum Mana on Kill", NEGATIVE: kill_loss_income)
-             "ManaExtraIncome"),  # (MECHC94: build.extra_income, extra_income below)
+             "ManaExtraIncome",  # (MECHC94: build.extra_income, extra_income below)
+             "ManaSacrificeCapped"),  # (POBAFIX3, rank 940: The Black Doubt's drain PoB takes past the Mana there is)
     # (MECHC17) Energy Shield on events: "Regenerate N% of maximum Energy Shield over 1 second when Stunned" (hit_income).
     # For SEARCH: objective.RECOVERY_POOLS["EnergyShield"] doesn't read it yet
     "EnergyShield": ("EnergyShieldOnEventRecovery", "EnergyShieldPreventedRecoup",  # (MECHC21: Scarred Faith's)
@@ -93,7 +95,9 @@ FIELDS = {
 # NEGATIVE field per pool: what PoB's {pool}LeechRate holds that the boss resists (leech_resisted). In FIELDS, so the
 # sustain and recovery floors (objective's ADDED_RECOVERY) take it off once; Income.pool leaves it out (its sums are the
 # event sources, and PoB's leech isn't one of them).
-NEGATIVE_FIELDS = {"LifeFlaskDrain", "ManaFlaskDrain", "EnergyShieldSacrificed", "LifeSacrificed", "ManaLostOnKill"}  # (losses, not event income: Income.pool leaves them out)
+NEGATIVE_FIELDS = {"LifeFlaskDrain", "ManaFlaskDrain", "EnergyShieldSacrificed", "LifeSacrificed", "ManaLostOnKill",
+                   # (POBAFIX3) corrections to PoB's own regeneration, not event income (ManaSacrificeCapped is >= 0)
+                   "LifeSacrificeCapped", "ManaSacrificeCapped"}  # (losses, not event income: Income.pool leaves them out)
 LEECH_RESISTED = {"Life": "LifeLeechResisted", "Mana": "ManaLeechResisted", "EnergyShield": "EnergyShieldLeechResisted"}
 for _pool, _field in LEECH_RESISTED.items():
     FIELDS[_pool] = (*FIELDS[_pool], _field)
@@ -3920,6 +3924,64 @@ def life_sacrifice_income(income: "Income", texts: list[str], life: float, rolls
     income.parts.append(f"Life sacrificed for Energy Shield: {pct:g}% of {life:,.0f} a Spell cast x {casts:.2f} casts/s "
                         f"({cast_how}): -{moved:,.1f} Life/s, +{moved:,.1f} Energy Shield/s (Demon Stitcher; other Spells' "
                         "casts not read)")
+
+
+# The Black Doubt (POBAFIX3; POBA4C rank 940, an OVERCOUNT): "While not on Full Life, Sacrifice 10% of maximum Mana per
+# Second to Recover that much Life". PoB (ModParser 2565) gives ManaDegenPercent N and LifeRecovery N% of maximum Mana
+# (x LifeRecoveryRateMod, CalcDefence 1749), both off Full Life, with no cap at the Mana there is; KeywordPopups
+# Sacrifice: a resource you don't have can't be sacrificed. So in a state where the build is NOT on Full Life (PoB's
+# conditionFullLife box off, no Chaos Inoculation) the Mana it can give is what is left after the build's own Mana
+# spending: F = its Mana refill without the drain - the Skill costs it pays (x MainCostShare, + totem placing) - the
+# boss's damage Mind over Matter sends to Mana; sacrificed S = min(D, F), D = N% x maximum Mana. Skills paid FIRST is the
+# reading counted (MEDIUM: the game takes the sacrifice each second and a Skill cost when you use it; neither starves
+# the other by rule); the other, the drain first (PoB's: the full drain, skills short), is a row. Corrections, kept out
+# of event income (NEGATIVE_FIELDS): ManaSacrificeCapped = D - S back to Mana, LifeSacrificeCapped = -L x (1 - S / D)
+# off Life. The headline's state (on Full Life at the box's share) has no sacrifice in PoB and gets none here; the floors
+# read the Life benefit off anyway (objective.NEGATED_BOX_LINES' note), so the cap moves the Mana floor. PoB's "ManaDegen"
+# INC / MORE modifiers on the drain aren't read (none known on a 0.5 item: UNVERIFIED).
+BLACK_DOUBT = re.compile(r"^While not on Full Life, Sacrifice (\d+(?:\.\d+)?)% of (?:maximum )?Mana per Second to Recover "
+                         r"that much Life$", re.I)
+
+
+def black_doubt_cap(income: "Income", texts: list[str], stats: dict, full_life: bool) -> list[dict]:
+    """The Black Doubt's sacrifice held to the Mana left after the build's spending (BLACK_DOUBT's note), into
+    ManaSacrificeCapped / LifeSacrificeCapped; the "drain first" reading as a row. Nothing on Full Life or without the line.
+    `stats`: PoB's recovery outputs (objective.RECOVERY_INPUTS, Mana, ManaPerSecondCost, LifeRecoveryRateMod) with the
+    search's added fields and the income so far."""
+    from builder.search import objective
+
+    pct = sum(float(m.group(1)) for t in texts or () if (m := BLACK_DOUBT.match(str(t).strip())))
+    if pct <= 0 or full_life:
+        return []
+    drain = pct / 100 * max(_num(stats.get("Mana")), 0.0)
+    if drain <= 0:
+        return []
+    life = drain * (_num(stats.get("LifeRecoveryRateMod")) or 1.0)
+    refill = refill_rate(stats, "Mana")[0] + drain  # (PoB's ManaRegenRecovery already nets the drain off)
+    paid = _num(stats.get(objective.MAIN_COST_SHARE)) if objective.MAIN_COST_SHARE in stats else 1.0
+    taken = objective.boss_taken(stats)[0]
+    mom = min(max(_num(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
+    spend = (max(_num(stats.get("ManaPerSecondCost")), 0.0) * paid + _num(stats.get(objective.TOTEM_PLACING_MANA))
+             + mom * sum(taken.values()))
+    free = max(refill - spend, 0.0)
+    kept = min(drain, free)
+    how = (f"The Black Doubt: {pct:g}% of {_num(stats.get('Mana')):,.0f} Mana = {drain:,.1f} Mana/s for {life:,.1f} "
+           f"Life/s off Full Life; Mana refill {refill:,.1f}/s without it, spent {spend:,.1f}/s first")
+    if kept < drain:
+        income.rates["ManaSacrificeCapped"] += drain - kept
+        income.rates["LifeSacrificeCapped"] -= life * (1 - kept / drain)
+        income.parts.append(f"{how}: only {kept:,.1f} Mana/s is left to sacrifice, so {life * kept / drain:,.1f} Life/s "
+                            f"(PoB's {drain:,.1f} / {life:,.1f} capped)")
+    else:
+        income.parts.append(f"{how}: the whole drain is there to take")
+    return [{"label": "The Black Doubt's sacrifice, drain first (not counted)*",
+             "value": f"{drain:,.1f} Mana/s -> {life:,.1f} Life/s",
+             "basis": f"{how}. Counted: skills paid first, {kept:,.1f} Mana/s sacrificed for {life * kept / drain:,.1f} "
+                      f"Life/s. The other reading (PoB's): the drain takes its whole {drain:,.1f} Mana/s first and the "
+                      f"skills go short by {max(spend - (refill - drain), 0.0):,.1f} Mana/s. The game doesn't say which "
+                      "comes first (MEDIUM)",
+             "confidence": "MEDIUM",
+             "play": "Off Full Life The Black Doubt eats your Mana: keep enough Mana regeneration for your skills"}]
 
 
 def life_sacrifice_spend(texts: list[str], life: float, rolls: float, casts: float = 0.0) -> tuple[float, str]:

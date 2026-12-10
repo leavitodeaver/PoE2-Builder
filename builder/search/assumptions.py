@@ -16468,6 +16468,16 @@ class Assumptions:
                 "Life", "LifePerSecondCost", "ManaPerSecondCost", "EnergyShield", "ChaosInoculation"})),
                     **(added() if callable(added) else {}), **income.rates}
             recovery.rift_income(income, seen, rift[0], rift[1])
+        if any(recovery.BLACK_DOUBT.match(t.strip()) for t in texts):  # (POBAFIX3, rank 940: recovery.BLACK_DOUBT's note)
+            from builder.search import objective
+
+            added = getattr(build, "added_stats", None)
+            seen = {**build.call("stats", fields=sorted(set(objective.RECOVERY_INPUTS) | {
+                "Mana", "ManaPerSecondCost", "LifeRecoveryRateMod", "ChaosInoculation"})),
+                    **(added() if callable(added) else {}), **income.rates}
+            full = (bool(build.call("getConfig")["input"].get("conditionFullLife"))
+                    or number(seen.get("ChaosInoculation")) > 0)  # (PoB's FullLife: the box, or CI: CalcDefence 126)
+            guard_rows += recovery.black_doubt_cap(income, texts, seen, full)
         if recovery.overflow_kinds(texts):  # (MECHC49: the Overflow carriers' rows, plans/kw-overflow.md)
             guard_rows += self.overflow_rows(texts, income)
         clock_every, clock_rate = self.es_clock_starts(skills, main, texts, income)  # (COVU2: Jiquani's / Quipolatl's)
