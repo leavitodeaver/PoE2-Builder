@@ -565,7 +565,15 @@ def test_leave_no_trace_makes_fire_area_skills_detonators_and_adds_20_more(monke
     assert mods == [] and notes[0]["value"] == 0 and "Fire area skill" in notes[0]["play"]
     # a main with nothing to set off: 0, the grenade gap named
     mods, notes = infiltrator.leave_no_trace_model(build, SimpleNamespace(name="Shadow Extraction", group=1), {})
-    assert mods == [] and "grenade" in notes[0]["basis"]
+    assert mods == [] and "grenades" in notes[0]["basis"]
+    # the named undercount: a grenade main, its grenades set off before their 1.5 s fuse by the Fireball (0.5/s)
+    build.ctx.gems["Fireball"]["skillTypes"].remove("Persistent")
+    build.ctx.gems["Gas Grenade Test"] = {"skillTypes": ["Attack", "Grenade", "Area"]}
+    grenade = SimpleNamespace(name="Gas Grenade Test", group=1)
+    mods, notes = infiltrator.leave_no_trace_model(build, grenade, {"Speed": 1.0, "DetonationTime": 1.5})
+    assert mods[0]["value"] == pytest.approx(20 * min(1.0, 0.5 * 1.5), abs=1e-3) and "grenades wait 1.50 s" in notes[0]["basis"]
+    mods, notes = infiltrator.leave_no_trace_model(build, grenade, {"Speed": 1.0, "DetonationTime": 0.0})
+    assert mods == [] and "no fuse read" in notes[0]["basis"]
 
 
 def test_spectral_impale_explodes_for_60_percent_through_the_bosss_chaos_resistance(monkeypatch):

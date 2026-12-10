@@ -317,19 +317,11 @@ def _rate(build: Any, g: dict, name: str) -> float:
             conditions.skill_use_rate(row, models.press_choices(build))[0])
 
 
-def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) Leave No Trace on a main skill with a part Detonators set off (models.DETONATED_SETS): its set-off
-    share with the build's Detonators + its non-Persistent Area Fire skills (any group, the main itself left out; each at
-    its own rate), that part x 1.2, against the set-off share with the Detonators alone (what the existing model scores)."""
-    from builder.search import conditions, models
+def _detonators(build: Any, main: Any) -> tuple[float, float, list[str]]:
+    """(the build's Detonator uses a second (PoB's Detonator type), Leave No Trace's added ones (non-Persistent Area Fire
+    skills), how), every enabled gem but the main itself, each at its own rate."""
+    from builder.search import conditions
 
-    label = f"Leave No Trace (Infiltrator){ASTERISK}"
-    if main.name not in models.DETONATED_SETS:
-        return [], [{"label": label, "value": 0, "confidence": "LOW",
-                     "basis": (f"{main.name} has no part a Detonator sets off (models.DETONATED_SETS: spears, bolts, "
-                               f"spikes, Gas Grenade's cloud): 0. A grenade main's early detonations by a Detonator "
-                               f"are not read here (an UNDERCOUNT for one; RE-CHECK at 1.0){ASTERISK}")}]
-    plain_labels, det_label = models.DETONATED_SETS[main.name][:2]
     base, extra, parts = 0.0, 0.0, []
     for g in build.call("groups")["groups"]:
         if g.get("enabled") is False:
@@ -347,6 +339,53 @@ def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict]
                 r = _rate(build, g, gem.get("name"))
                 extra += r
                 parts.append(f"{gem.get('name')} {r:.2f}/s (a Detonator by Leave No Trace)")
+    return base, extra, parts
+
+
+def grenade_set_off_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Leave No Trace on a grenade main: each grenade waits its fuse (PoB's DetonationTime) and a Detonator
+    use in that wait sets it off (the wait uniform, as models.grenade_fuse_share: min(1, Detonations x fuse)); those
+    deal 20% more. Best judgment (RE-CHECK at 1.0): Detonator skills set grenades off (1.0's 'detonated' wording, lines
+    926 / 1760); the earlier set-off's effect on the boss still being in the blast is the fuse model's, not re-read."""
+    from builder.search import models
+
+    label = f"Leave No Trace (Infiltrator){ASTERISK}"
+    base, extra, parts = _detonators(build, main)
+    fuse = models.number(stats.get("DetonationTime")) or models.number(
+        build.call("stats", fields=["DetonationTime"]).get("DetonationTime"))
+    early = min(1.0, (base + extra) * fuse) if fuse > 0 else 0.0
+    if early <= 0:
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": (f"nothing sets {main.name}'s grenades off before their fuse ("
+                               f"{'; '.join(parts) or 'no Detonator and no non-Persistent Area Fire skill beside it'}"
+                               f"{'' if fuse > 0 else '; no fuse read'}): 0{ASTERISK}"),
+                     "play": (f"Use a Fire area skill beside {main.name}: with Leave No Trace it sets the grenades off, "
+                              f"and they deal 20% more{ASTERISK}")}]
+    more = DETONATED_MORE / 100 * early
+    return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)],
+            [{"label": label, "value": f"x{1 + more:.2f}", "confidence": "LOW",
+              "basis": (f"{main.name}'s grenades wait {fuse:.2f} s; {'; '.join(parts)}: {early:.0%} set off by a "
+                        f"Detonator first (the wait uniform), each x1.2: x{1 + more:.2f}. Best judgment: Detonators "
+                        f"set grenades off (RE-CHECK at 1.0){ASTERISK}"),
+              "play": f"Keep a Fire area skill going beside {main.name} to set its grenades off{ASTERISK}"}])
+
+
+def leave_no_trace_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) Leave No Trace on a main skill with a part Detonators set off (models.DETONATED_SETS): its set-off
+    share with the build's Detonators + its non-Persistent Area Fire skills (any group, the main itself left out; each at
+    its own rate), that part x 1.2, against the set-off share with the Detonators alone (what the existing model scores);
+    a grenade main: grenade_set_off_model."""
+    from builder.search import models
+
+    label = f"Leave No Trace (Infiltrator){ASTERISK}"
+    if main.name not in models.DETONATED_SETS and "Grenade" in (_gem(build, main.name).get("skillTypes") or []):
+        return grenade_set_off_model(build, main, stats)
+    if main.name not in models.DETONATED_SETS:
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": (f"{main.name} has no part a Detonator sets off (models.DETONATED_SETS: spears, bolts, "
+                               f"spikes, Gas Grenade's cloud; grenades): 0{ASTERISK}")}]
+    plain_labels, det_label = models.DETONATED_SETS[main.name][:2]
+    base, extra, parts = _detonators(build, main)
     uses = models.number(models.at_main_share(stats).get("Speed"))
     s_base = models.detonated_share(main.name, uses, base)
     s_all = models.detonated_share(main.name, uses, base + extra)
