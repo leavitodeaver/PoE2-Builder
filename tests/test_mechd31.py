@@ -54,3 +54,17 @@ def test_the_rows_charge_nothing(monkeypatch):
     main = models.Skill("Fireball", group=1)
     monkeypatch.setattr(models, "COMMAND_TIME", False)
     assert models.command_press_time([twelve, main], main, general=False)[0] == []
+
+
+def test_the_rods_1_0_default_is_not_added_twice_once_pobs_data_carries_it(monkeypatch):
+    """A66-93: the gem's own stat above its quality's 0.5 a point means PoB's data carries line 888's default: ROD_GAIN_10
+    is not added (PoB's Buff, cut to the Rod's share, gives it); quality alone (PoB 0.5's data) keeps it."""
+    assert models.rod_data_default({models.ROD_STAT: 10}, 20) == 0
+    assert models.rod_data_default({}, 0) == 0
+    assert models.rod_data_default({models.ROD_STAT: 30}, 20) == pytest.approx(20)
+    ea = models.Skill("Electrocuting Arrow", attack=True, cast_time=0.8)
+    none = {"Speed": 2.0, "HitChance": 100, "ElectrocuteBuildupAvg": 0}
+    monkeypatch.setenv("POE2_RULES", "1.0")
+    assert [m["name"] for m in models.rod_model([ea], none, ea)[0]] == ["DamageGainAsLightning"]
+    mods, notes = models.rod_model([ea], none, ea, data_default=20)
+    assert mods == [] and "not added again" in notes[0]["basis"]

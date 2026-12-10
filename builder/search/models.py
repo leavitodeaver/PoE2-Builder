@@ -29911,6 +29911,14 @@ def aggravate_model(texts: list[str], stats: dict, main_types: set[str], moving:
 ELECTROCUTING_ARROW = "Electrocuting Arrow"
 ROD_SECONDS = 25.0  # base_skill_effect_duration
 ROD_GAIN_10 = 20.0  # % of Damage as extra Lightning vs Rod targets, by default at 1.0 (1.0.0 line 888)
+# (MECHD31; AUDIT66 A66-93, an OVERCOUNT on release day) PoB 1.0's data is expected to carry line 888's default on the gem
+# itself (PATCH1 P5:40, DATA-REFRESH / WAITS-PoB-1.0), the same stat as the quality one, so PoB would give it and ROD_GAIN_10
+# would add it twice. The guard: the gem's own stats at its level and quality (the bridge's activeSkills levelStats, as
+# Grim Pillars' pillar count is read) above its quality's share (ROD_QUALITY_STEP a quality point, PoB 0.5 act_dex.lua
+# qualityStats) mean the data carries a default: ROD_GAIN_10 is then not added. A 1.0 data change to the quality step
+# itself would read as a default (an UNDERCOUNT until re-checked: r10/recheck/MECHD22.md).
+ROD_STAT = "electrocuting_arrow_%_damage_gained_as_extra_lightning_on_debuffed_target"
+ROD_QUALITY_STEP = 0.5
 ROD_REACTION = 0.5  # s before a non-main Electrocuting Arrow is pressed again after an Electrocute (assumed)
 
 
@@ -29933,7 +29941,13 @@ def rod_share(skill: Skill, stats: dict, main: Skill | None) -> tuple[float, str
                    f"the Rod off from each until the next hit: {how}; on {share:.1%} of the fight")
 
 
-def rod_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[list[dict], list[dict]]:
+def rod_data_default(level_stats: dict, quality: float) -> float:
+    """(A66-93) The part of the gem's ROD_STAT its data carries beyond its quality's (0: none, PoB 0.5's data)."""
+    return max(0.0, number((level_stats or {}).get(ROD_STAT)) - ROD_QUALITY_STEP * max(number(quality), 0.0))
+
+
+def rod_model(skills: list[Skill], stats: dict, main: Skill | None,
+              data_default: float = 0.0) -> tuple[list[dict], list[dict]]:
     skill = next((s for s in skills if s.name == ELECTROCUTING_ARROW), None)
     if skill is None:
         return [], []
@@ -29945,7 +29959,10 @@ def rod_model(skills: list[Skill], stats: dict, main: Skill | None) -> tuple[lis
                      "aren't counted (LOW)"}
     from builder import rules10
     gain = []
-    if rules10.on():  # (1.0.0 line 888: the default 20%, the Rod's share of it)
+    if rules10.on() and data_default > 1e-6:  # (A66-93: PoB's data carries it; its Buff is scaled by the cut below)
+        note["basis"] += (f"; 1.0: the default extra Lightning on Rod targets (line 888) is in PoB's own gem data "
+                          f"({data_default:g}% beyond quality), so not added again here")
+    elif rules10.on():  # (1.0.0 line 888: the default 20%, the Rod's share of it)
         gain = [raw_mod("DamageGainAsLightning", "BASE", ROD_GAIN_10 * share, tag=ELECTROCUTING_ARROW)]
         note["basis"] += (f"; 1.0: hits on a Rod target gain {ROD_GAIN_10:g}% of Damage as extra Lightning by default "
                           f"(line 888), {ROD_GAIN_10 * share:.3g}% at this uptime (without the Rod: 0)")

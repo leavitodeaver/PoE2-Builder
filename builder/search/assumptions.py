@@ -9687,7 +9687,17 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + roar_mods, hand_notes + roar_notes
         hand_notes = hand_notes + models.swap_set_notes(found, main)  # (MECHB99: R88-3's swap rows)
         hand_notes = hand_notes + flasks_mod.stratified_note([e["text"] for e in source_lines])  # (MECHC88: R84-2)
-        rod_mods, rod_notes = models.rod_model(found, stats, main)
+        from builder import rules10 as rod_rules10
+
+        rod_default = 0.0
+        if rod_rules10.on() and any(s.name == models.ELECTROCUTING_ARROW for s in found):  # (MECHD31, A66-93's guard)
+            rod_level = next((r.get("levelStats") or {} for r in build.call(
+                "activeSkills", levelStats=[models.ELECTROCUTING_ARROW])["skills"]
+                if r.get("name") == models.ELECTROCUTING_ARROW and not r.get("disabled")), {})
+            rod_quality = max((models.number(g.get("quality")) for grp in build.groups() if grp.get("enabled")
+                               for g in grp.get("gems") or [] if g.get("name") == models.ELECTROCUTING_ARROW), default=0.0)
+            rod_default = models.rod_data_default(rod_level, rod_quality)
+        rod_mods, rod_notes = models.rod_model(found, stats, main, rod_default)
         hand_mods, hand_notes = hand_mods + rod_mods, hand_notes + rod_notes
         texts = [e["text"] for e in source_lines]
         # (MECH135, coverage: an UNDERCOUNT) the main skill's OWN base_aggravate_bleeding_on_attack_hit_chance_%
