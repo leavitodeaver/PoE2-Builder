@@ -59539,3 +59539,56 @@ def mutable_star_armour(texts: Iterable[str], parts: dict,
                   f"Row: PoB's reading x{pob:.3f}"),
         "play": (f"Keep Energy Shield up: the Mutable Star's Armour multiplies your \"Defend with\" line "
                  f"(x{both:.3f} against hits, PoB shows x{pob:.3f}).")}]
+
+
+# (POBAFIX3; POBA4C ranks 804 / 873, RESEARCH105 R105-6 / R105-7: PoB's readings kept, the other as a labelled row)
+# - 804 Doryani's Prototype, "Enemies in your Presence have Lightning Resistance equal to yours": PoB takes your
+#   resistance as an override of the boss's (CalcOffence 686-697), so your curses and Exposure don't lower it; R105-6's
+#   best judgment agrees (LOW-MEDIUM, UNVERIFIED). Row: the debuffs apply after the override (bridge.equalResistParts).
+# - 873 Carrion Call, "Minions' Resistances are equal to yours": PoB overrides the minion's total with your resistance
+#   and then caps it at the MINION's own maximum, which honours the minion maximum-resistance lines (ModParser 4769;
+#   ModCache 8694-8701 MinionModifier <X>ResistMax; SkillStatMap minion_maximum_all_elemental_resistances_%); R105-7
+#   agrees (MEDIUM). Row: no minion cap (the minion takes your resistance whole), where yours is above the minion's.
+EQUAL_RESIST_ENEMY = re.compile(r"^(?:Enemies|Targets) in your Presence have (Fire|Cold|Lightning) Resistance equal to "
+                                r"yours$", re.I)
+EQUAL_RESIST_MINION = re.compile(r"^Minions' Resistances are equal to yours$", re.I)
+
+
+def equal_resist_rows(texts: Iterable[str], parts: dict | None, minions: dict | None = None,
+                      yours: dict | None = None) -> list[dict]:
+    """(EQUAL_RESIST_ENEMY's note) labelled rows, nothing in the score: `parts` bridge.equalResistParts; `minions`
+    {minion skill: its useRates minionDefence}; `yours` your PoB <X>Resist by element (Fire / Cold / Lightning / Chaos)."""
+    lines = [str(t).strip() for t in texts]
+    rows = []
+    if any(EQUAL_RESIST_ENEMY.match(t) for t in lines) and (parts or {}).get("found"):
+        for element, got in sorted(((parts or {}).get("elements") or {}).items()):
+            own, debuff = number(got.get("yours")), number(got.get("debuff"))
+            if debuff >= 0:
+                continue
+            alt = max(own + debuff, number(got.get("floor")) if got.get("floor") is not None else -200.0)
+            ratio = (1 - alt / 100) / (1 - own / 100) if own < 100 else 1.0
+            rows.append({
+                "label": f"The boss's {element} resistance equal to yours: your curses and Exposure on it*",
+                "value": "x1.000 (PoB's reading)", "confidence": "LOW-MEDIUM",
+                "basis": (f"with the boss in your Presence its {element} resistance is yours, {own:g}% (PoB: an override, "
+                          f"so your curses / Exposure, {debuff:g}%, don't lower it; RESEARCH105 R105-6's best judgment, "
+                          f"UNVERIFIED). Row: they apply after the override, {alt:g}%: x{ratio:.3f} on your {element} "
+                          "damage against it"),
+                "play": ""})
+    if any(EQUAL_RESIST_MINION.match(t) for t in lines) and minions and yours:
+        for skill, defence in sorted(minions.items()):
+            gaps = {e: (number(yours.get(e)), number((defence or {}).get(f"{e}Resist")))
+                    for e in ("Fire", "Cold", "Lightning", "Chaos") if f"{e}Resist" in (defence or {})}
+            gaps = {e: v for e, v in gaps.items() if v[0] > v[1] + 1e-9}
+            if not gaps:
+                continue
+            bits = ", ".join(f"{e} {m:g}% (yours {y:g}%: x{(1 - y / 100) / (1 - m / 100):.3f} damage taken)"
+                             for e, (y, m) in gaps.items() if m < 100)
+            rows.append({
+                "label": f"{skill}'s resistances equal to yours, capped at its own maximum*",
+                "value": "PoB's reading", "confidence": "MEDIUM",
+                "basis": (f"Carrion Call gives the minion your resistances, then its own maximum caps them (PoB, and "
+                          f"RESEARCH105 R105-7: the minion maximum-resistance passives exist to raise it): {bits}. Row: "
+                          "no minion cap, the minion at your resistance whole"),
+                "play": "Minion maximum-resistance passives let your minions take more of your resistances."})
+    return rows

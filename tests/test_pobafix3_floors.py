@@ -336,3 +336,20 @@ def test_mutable_star_multiplies_the_largest_defend_with_line():
     assert models.mutable_star_armour(["Defend with 200% of Armour"], {"found": True, "others": 100, "star": 80}) == ([], [])
     assert models.mutable_star_armour([line], {"found": True, "others": 100.0, "star": 80.0},
                                       {models.MUTABLE_STAR_ENTRY}) == ([], [])
+
+
+def test_equal_resistance_rows_keep_pobs_reading():
+    """(POBAFIX3; POBA4C ranks 804 / 873, RESEARCH105 R105-6 / R105-7) labelled rows only: Doryani's override with the
+    debuffs-after reading; Carrion Call's minion cap with the no-cap reading."""
+    from builder.search import models
+
+    doryani = "Enemies in your Presence have Lightning Resistance equal to yours"
+    parts = {"found": True, "elements": {"Lightning": {"yours": 75, "debuff": -30, "floor": -200}}}
+    rows = models.equal_resist_rows([doryani], parts)
+    assert len(rows) == 1 and rows[0]["value"].startswith("x1.000") and f"x{0.55 / 0.25:.3f}" in rows[0]["basis"]
+    assert models.equal_resist_rows([doryani], {"found": True, "elements": {"Lightning": {"yours": 75, "debuff": 0}}}) == []
+    carrion = "Minions' Resistances are equal to yours"
+    minions = {"Skeletal Warrior": {"FireResist": 75, "ColdResist": 75, "LightningResist": 75, "ChaosResist": 20}}
+    rows = models.equal_resist_rows([carrion], None, minions, {"Fire": 80, "Cold": 75, "Lightning": 70, "Chaos": 20})
+    assert len(rows) == 1 and "Fire 75%" in rows[0]["basis"] and "Cold" not in rows[0]["basis"]
+    assert models.equal_resist_rows([carrion], None, minions, {"Fire": 75, "Cold": 75, "Lightning": 75}) == []

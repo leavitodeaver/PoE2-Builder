@@ -9233,6 +9233,18 @@ class Assumptions:
         if any(models.MUTABLE_STAR_ARMOUR.match(t.strip()) for t in texts):
             star_mods, star_notes = models.mutable_star_armour(texts, build.call("armourDefenseParts"), forbidden)
             hand_mods, hand_notes = hand_mods + star_mods, hand_notes + star_notes
+        # (POBAFIX3, POBA4C ranks 804 / 873: models.EQUAL_RESIST_ENEMY's note) PoB's readings kept, the other as a row
+        if any(models.EQUAL_RESIST_ENEMY.match(t.strip()) or models.EQUAL_RESIST_MINION.match(t.strip()) for t in texts):
+            minion_defs = {}
+            if any(models.EQUAL_RESIST_MINION.match(t.strip()) for t in texts):
+                for group_at in build.groups():
+                    for rate in build.call("useRates", indices=[group_at["index"]])["rates"]:
+                        if rate.get("minionDefence") and rate.get("name"):
+                            minion_defs.setdefault(rate["name"], rate["minionDefence"])
+            own_res = build.call("stats", fields=[f"{x}Resist" for x in ("Fire", "Cold", "Lightning", "Chaos")])
+            hand_notes = hand_notes + models.equal_resist_rows(
+                texts, build.call("equalResistParts"), minion_defs,
+                {k[:-len("Resist")]: v for k, v in own_res.items() if k.endswith("Resist")})
         hand_notes = hand_notes + chill_rows + ([{
             "label": "Slowing Potency on you after a charm use*", "value": charm_slow_how.split(": ", 1)[-1],
             "basis": charm_slow_how + " (recovery.CHARM_SLOW_POTENCY; PoB parses none of the line)",

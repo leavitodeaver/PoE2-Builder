@@ -41,3 +41,27 @@ def test_the_mutable_star_multiplies_defend_with(engine):
     assert after == pytest.approx(2.0 * 1.8 - 1, rel=1e-3)
     again = build.call("armourDefenseParts")  # (our own mod left out of the parts)
     assert again["others"] == pytest.approx(100) and again["star"] == pytest.approx(80)
+
+
+def test_equal_resist_parts_reads_your_resistance(engine):
+    """(POBAFIX3, ranks 804 / 873) bridge.equalResistParts answers on a live build; under Doryani's flag (when PoB sets
+    it: the boss in your Presence) its 'yours' is your own Lightning resistance."""
+    from builder.request.schema import BuildRequest
+    from builder.search import models
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    payload = make_payload(BuildRequest(main_skill="Spark"))
+    skeleton = enumerate_skeletons(Context(payload), ["Spark"])[0][0]
+    search = Search(engine, None, payload, skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.call("equip", slot="Amulet", raw=_amulet("Enemies in your Presence have Lightning Resistance equal to yours"),
+               fields=[])
+    parts = build.call("equalResistParts")
+    print("EQUAL RESIST parts", parts)
+    assert parts["found"]
+    if "Lightning" in (parts.get("elements") or {}):
+        own = models.number(build.call("stats", fields=["LightningResist"]).get("LightningResist"))
+        assert parts["elements"]["Lightning"]["yours"] == pytest.approx(own)

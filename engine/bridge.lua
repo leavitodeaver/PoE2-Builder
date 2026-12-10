@@ -5633,6 +5633,32 @@ function bridge.armourDefenseParts()
 	return out
 end
 
+-- (POBAFIX3; POBA4C rank 804, RESEARCH105 R105-6) Doryani's Prototype's "Enemies in your Presence have Lightning
+-- Resistance equal to yours" (PoB: Enemy<X>ResistEqualToYours under Condition EnemyInPresence): PoB's calcResistForType
+-- (CalcOffence 686-697) takes your resistance as an OVERRIDE, so the boss's curses and Exposure don't lower it (R105-6's
+-- best judgment too). For models.equal_resist_rows' other reading: per element under the flag, { yours = your
+-- resistance, debuff = the sum of the enemy's negative BASE <X>Resist / ElementalResist mods (curses, Exposure) }.
+function bridge.equalResistParts()
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if not (env and env.modDB and env.enemyDB and env.player) then
+		return { found = false }
+	end
+	local out = { found = true, elements = setmetatable({ }, { __jsontype = "object" }) }
+	for _, element in ipairs({ "Fire", "Cold", "Lightning" }) do
+		if env.modDB:Flag(nil, "Enemy" .. element .. "ResistEqualToYours") then
+			local debuff = 0
+			for _, row in ipairs(env.enemyDB:Tabulate("BASE", nil, element .. "Resist", "ElementalResist")) do
+				if (row.value or 0) < 0 then
+					debuff = debuff + row.value
+				end
+			end
+			out.elements[element] = { yours = jsonNumber(env.player.output[element .. "Resist"] or 0),
+				debuff = jsonNumber(debuff), floor = jsonNumber(data.misc.ResistFloor) }
+		end
+	end
+	return out
+end
+
 -- (MECHB118, RESEARCH101 R101-56, 1.0.0 line 1063) The boss's damage-taken multipliers for an UNSCALABLE source
 -- (Plague Bearer's nova and its Poison): "unscalable" blocks the attacker's modifiers only, so the boss's own
 -- damage-taken mods still apply. args.kinds = { key = { names = { mod names }, flags = { ModFlag names },
