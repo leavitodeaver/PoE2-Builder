@@ -1033,3 +1033,27 @@ class PassiveTree {
     tip.replaceChildren(...lines);
   }
 }
+
+
+/** (UI1 slice 6) A button that shows a tree panel over the whole window, and back (Escape too). */
+function treeExpandButton(panel) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "tree-expand";
+  button.setAttribute("aria-pressed", "false");
+  button.textContent = "Bigger view";
+  const set = (on) => {
+    panel.classList.toggle("tree-expanded", on);
+    document.body.classList.toggle("tree-expanded-open", on);
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "Back to the page" : "Bigger view";
+  };
+  button.addEventListener("click", () => set(!panel.classList.contains("tree-expanded")));
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && panel.classList.contains("tree-expanded")) {
+      set(false);
+      button.focus();
+    }
+  });
+  return button;
+}

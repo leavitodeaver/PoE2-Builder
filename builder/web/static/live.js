@@ -441,8 +441,9 @@ extend("renderResult", (original, result) => {
 async function addResultTree(result) {
   const summary = result.summary;
   const root = el("div", { class: "result-tree" });
-  const section = el("div", { class: "result-section result-tree-section" },
-    el("h3", {}, `${summary.allocated} passives + ${summary.ascendancyAllocated} ascendancy`), root);
+  const section = el("div", { class: "result-section result-tree-section" });
+  section.append(el("div", { class: "tree-panel-head" }, el("h3", {}, `${summary.allocated} passives + ${summary.ascendancyAllocated} ascendancy`),
+    treeExpandButton(section)), root);
   // (UI1) the result page's Tree tab holds it
   const slot = $("run-result").querySelector(".result-tree-slot");
   if (slot) slot.replaceChildren(section); else $("run-result").append(section);
@@ -471,6 +472,7 @@ async function addResultTree(result) {
 
 // Start -----------------------------------------------------------------------------------------------
 
+$("tree-panel").querySelector(".tree-panel-head").append(treeExpandButton($("tree-panel")));
 requestTree = new PassiveTree($("request-tree"), {
   interactive: true, ascendancySelect: true, marks: passiveMarks, onMark: markPassive, help: treeHelp(),
 });
