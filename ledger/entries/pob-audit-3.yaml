@@ -1,0 +1,32 @@
+# POBA3 / POBA3B: the audit of PoB's readings of item / rune / jewel / passive damage and speed lines (9-10 Dec 2026).
+# Results: scratch/manager/pobaudit/POBA3_results.tsv. One entry per wrong PoB reading.
+
+- id: pob-audit-3-minions-take-physical-as-lightning
+  title: '"Minions take N% of Physical Damage as Lightning Damage" (Greater Rune of Leadership, armour) is damage your minions TAKE, not deal'
+  kind: pob_wrong
+  match: '^Minions take (\d+)% of Physical Damage as Lightning Damage$'
+  replace: ['Minions have {1}% of Physical Damage taken as Lightning Damage']
+  confidence: datamined
+  notes: >-
+    (POBA3's depth sample, POBA3B's fix, 10 Dec 2026.) THE GAME: SoulCoreStats row 154 (Greater Rune of Leadership,
+    StatCategory 4 = armour) carries stat 21742 minion_physical_hit_and_dot_damage_%_taken_as_lightning, value 10
+    (game 26650308): the minions' physical damage TAKEN, hits and damage over time, is taken as lightning. Its weapon
+    twin is a different stat, 21745 minion_physical_damage_%_to_gain_as_lightning ("Minions gain 10% of their Physical
+    Damage as Extra Lightning Damage"). PoB parses the armour line to MinionModifier { PhysicalDamageAsLightning BASE
+    10 } (coverage.json; the generic "N% of X damage as Y damage" form, the word "take" is lost), which CalcOffence
+    4104-4112 reads into the minions' gain-as table: they DEAL +10% of their physical damage as extra lightning, an
+    OVERCOUNT of minion DPS, and the defence is lost. The fix switches the rune's line off (items.corrected_item's
+    {rune}{disabled}) and adds a stand-in PoB reads as the defence: "Minions have N% of Physical Damage taken as
+    Lightning Damage" = MinionModifier { PhysicalDamageTakenAsLightning BASE N } (the plain player form is ModCache
+    "5% of Physical Damage taken as Lightning Damage" -> PhysicalDamageTakenAsLightning BASE 5; CalcDefence 371-377
+    reads <type>DamageTakenAs<type> for hits and damage over time alike, matching the game stat's "hit_and_dot").
+    Labelled gaps: the stand-in is an added item line, so "increased effect of socketed items" scales the rune's own
+    line but not the stand-in (the module's known limit, items.py docstring); none of our own models reads minion
+    damage taken (checked: grep of builder/ for TakenAs and minion survival readers), so only PoB's minion defence
+    sees it. Its Bonded line ("Minions have +10% to all Elemental Resistances") PoB reads right.
+  sources: ["data/game-26650308/tables/SoulCoreStats.json row 154; Stats.json 21742 / 21745",
+            "vendor/PathOfBuilding-PoE2/src/Data/ModRunes.lua 5164-5196 (Greater Rune of Leadership)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 4104-4112; CalcDefence.lua 371-377",
+            "scratch/manager/pobaudit/POBA3_results.tsv rank 355"]
+  test_in_game: "Summon minions with and without the rune in body armour: their damage dealt is the same; a physical hit on a minion shows part of it as lightning."
+  status: proposed

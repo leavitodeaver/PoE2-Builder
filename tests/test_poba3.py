@@ -28,3 +28,22 @@ def test_our_uptime_reads_the_line():
              "_main_types": {"Attack"}}
     up = onslaught_uptime(["10% chance to gain Onslaught for 4 seconds on Hit"], stats)
     assert "57%" in up[1]  # 1 - 0.9^(2 hits/s x 4 s): the line counts at its share, not at 100%
+
+
+def test_leadership_armour_rune_is_damage_taken_not_dealt():
+    """POBA3B: Greater Rune of Leadership's armour line "Minions take 10% of Physical Damage as Lightning Damage" (game
+    stat minion_physical_hit_and_dot_damage_%_taken_as_lightning) is switched off and replaced by a damage-TAKEN stand-in;
+    PoB read it as the minions gaining 10% as extra lightning (probe POE2T18203: Skeletal Warrior 37.42 -> 45.04 DPS with
+    the raw rune, 37.42 with the fix). The weapon line (a real gain) is left alone."""
+    from builder.ledger import wrong
+    from builder.search.rares import with_runes
+
+    entry, line = wrong("Minions take 10% of Physical Damage as Lightning Damage")
+    assert entry.id == "pob-audit-3-minions-take-physical-as-lightning"
+    assert line == "Minions have 10% of Physical Damage taken as Lightning Damage"
+    body = with_runes("Rarity: Normal\nAbyssal Cuirass\nSockets: S\n", ["Greater Rune of Leadership"])
+    assert "{rune}{disabled}Minions take 10% of Physical Damage as Lightning Damage" in body
+    assert "{custom}Minions have 10% of Physical Damage taken as Lightning Damage" in body
+    staff = with_runes("Rarity: Normal\nAshen Staff\nSockets: S\n", ["Greater Rune of Leadership"])
+    assert "{disabled}" not in staff and "{custom}" not in staff
+    assert wrong("Minions gain 10% of their Physical Damage as Extra Lightning Damage") is None
