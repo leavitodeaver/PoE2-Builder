@@ -218,3 +218,33 @@ def test_node_granted_buttons_are_one_list():
         assert maa.granted_buttons(build) == ["Command: Instability", "Other"]
     finally:
         maa.BUTTON_PROVIDERS.pop()
+
+
+def test_the_thrown_hits_are_scored_in_their_element(monkeypatch):
+    """AUDIT69 A67-77: each Lessons in War skill's hits in its card's element (Fire / Cold / Lightning), Weapon 1's
+    Physical moved to it (best judgment: all of it), the Physical reading a row."""
+    from builder.search import bosses
+
+    assert maa.as_element({"Physical": [10, 20], "Fire": [1, 2]}, "Fire") == {"Fire": [11.0, 22.0]}
+    assert maa.as_element({"Physical": [10, 20], "Cold": [1, 2]}, "Lightning") == {"Cold": [1, 2], "Lightning": [10.0, 20.0]}
+    assert maa.as_element({"Physical": [10, 20]}, None) == {"Physical": [10, 20]}
+    assert maa.THROWN_ELEMENT == {"Forge of the Molten One": "Fire", "Tempest of the Snowy Peaks": "Cold",
+                                  "Conduit of the Stormy Seas": "Lightning"}
+    seen = []
+
+    class Bridge(_Bridge):
+        def call(self, method, **kwargs):
+            if method == "grantedAttackHit":
+                seen.append((kwargs["types"], kwargs["damage"]))
+            return super().call(method, **kwargs)
+
+    monkeypatch.setattr(bosses, "hit_radius", lambda stats=None, reading="headline": (0.4, ""))
+    build = Bridge(ctx=SimpleNamespace(gems={"Slicing Winds": {"tags": ["attack", "strike"]}}),
+                   equipped={"Weapon 1": SimpleNamespace(raw="", type="One Hand Sword")})
+    maa.before_call(build, "setClass", {"className": "Duelist"})
+    build.maa_alloc = {**maa.default_allocation(), "tradition": None, "lessons": "Forge of the Molten One", "fan": []}
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0}
+    _, notes, _ = maa.maa_model(build, SimpleNamespace(name="Slicing Winds"), stats)
+    assert (["Fire"], {"Fire": [10.0, 20.0]}) in seen and (["Physical"], {"Physical": [10, 20]}) in seen
+    note = next(n for n in notes if n["label"].startswith("Forge of the Molten One's own hits"))
+    assert "row as Physical" in note["basis"] and "dealt as Fire" in note["basis"]

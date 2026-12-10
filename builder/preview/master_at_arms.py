@@ -332,12 +332,27 @@ def weapon_adds(build: Any, element: str) -> float:
     return total
 
 
+def as_element(damage: dict, element: str | None) -> dict:
+    """(AUDIT69 A67-77) Weapon 1's damage table with its Physical moved to `element` (the hit's own type; its other
+    elements kept); None or Physical keeps it as it is. Converted damage takes only its final type's modifiers (PoE2's
+    conversion rule), so moving the base is the same as converting all of it."""
+    if not element or element == "Physical":
+        return dict(damage)
+    out = {kind: list(rng) for kind, rng in damage.items() if kind != "Physical"}
+    phys = damage.get("Physical")
+    if phys:
+        have = out.get(element) or [0, 0]
+        out[element] = [float(have[0]) + float(phys[0]), float(have[1]) + float(phys[1])]
+    return out
+
+
 def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: list[str] | None = None,
-                       ) -> tuple[float, str]:
+                       element: str | None = None) -> tuple[float, str]:
     """(R10 NEWD2; AUDIT69 A67-61's route, shared by the Knight's Chariot and the thrown skills here) (one hit, how): Weapon
     1's own damage (bridge.weaponDamage: base + local, the tooltip's) as a `pct`% attack scored by bridge.grantedAttackHit
     with the build's GLOBAL modifiers and none of the main skill's supports (PoB: hit and crit chance in); (0, why)
-    without a weapon or a bridge."""
+    without a weapon or a bridge. `element` (A67-77): the hit's own damage type, Weapon 1's Physical scored as it
+    (as_element), so the boss's resistance, exposure and that type's own scaling apply."""
     from builder.search import models
 
     try:
@@ -345,13 +360,14 @@ def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: 
         if not weapon.get("found") or not weapon.get("damage"):
             return 0.0, "no weapon in Weapon 1: no hit"
         row = build.call("grantedAttackHit", id=skill_id, name=name, mult=pct / 100, crit=weapon.get("crit") or 5,
-                         damage=weapon["damage"], types=list(types or []))
+                         damage=as_element(weapon["damage"], element), types=list(types or []))
     except Exception as error:
         return 0.0, f"not scored ({type(error).__name__})"
     hit = models.number(row.get("AverageDamage"))
     if hit <= 0:
         return 0.0, f"PoB scored no hit ({row.get('reason') or 'no reason given'})"
-    return hit, (f"Weapon 1's own damage ({weapon.get('type') or 'weapon'}) at {pct:g}% with the build's global "
+    as_type = f", its Physical dealt as {element}" if element and element != "Physical" else ""
+    return hit, (f"Weapon 1's own damage ({weapon.get('type') or 'weapon'}){as_type} at {pct:g}% with the build's global "
                  f"modifiers, none of the main skill's supports (PoB's grantedAttackHit)")
 
 
@@ -362,6 +378,15 @@ def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: 
 THROWN_PCT, THROWN_ROWS = 55.0, (0.0, 47.0, 66.0)
 SPHERE_DURABILITY, TEMPEST_DURABILITY, CONDUIT_DURABILITY = 6, 10, 10  # (Slams take 1 / 2 / -, Projectiles - / 1 / ?)
 ARC_EVERY = 0.15  # "at most one Brinerot Arc every 0.15 seconds"
+# (AUDIT69 A67-77; scored as Physical before: the build's elemental modifiers missed) each Lessons in War skill's own
+# hits in its element (checked: the official cards, research/master-at-arms-nodes-1-0.md: Forge of the Molten One is
+# tagged Fire ("a fiery flare", "an eruption of lava"), Tempest of the Snowy Peaks Cold ("bursts of ice", Icy Slam),
+# Conduit of the Stormy Seas Lightning ("deadly Brinerot Arcs", "lightning bolts"); poe2db: no 1.0 page for any of them
+# (R104: the 18 page names 404); 1.0.0: no line). The sub-hits' own tabs aren't shown, so how much of each hit is
+# converted is UNVERIFIED: best judgment all of Weapon 1's Physical dealt as the element (LOW, RE-CHECK at 1.0), the
+# Physical reading a row.
+THROWN_ELEMENT = {"Forge of the Molten One": "Fire", "Tempest of the Snowy Peaks": "Cold",
+                  "Conduit of the Stormy Seas": "Lightning"}
 VAMPIRIC_EVERY, VAMPIRIC_MORE = 6.0, 30.0  # (R104-4: "Vampirically Boosted ... 30% more Physical Damage", once / 6 s)
 
 
@@ -524,11 +549,16 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                 notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                               "basis": f"Echoes a Strike; {main.name} isn't a Strike: 0{ASTERISK}"})
         rate, rate_how = thrown_hits(lesson, list(alloc.get("fan") or []), tags, uses)
-        one, one_how = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}", lesson, THROWN_PCT,
-                                          ["Physical"]) if rate > 0 else (0.0, "")
+        element = THROWN_ELEMENT[lesson]
+        one, one_how = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}", lesson, THROWN_PCT, [element],
+                                          element) if rate > 0 else (0.0, "")
+        phys, _ = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}Physical", lesson, THROWN_PCT,
+                                     ["Physical"]) if rate > 0 else (0.0, "")
         dps = rate * one
         added += dps
         rows = ", ".join(f"{pct:g}%: {dps * pct / THROWN_PCT:,.0f}" for pct in THROWN_ROWS)
+        rows += (f"; scored as {element} (the card tags the skill {element}; the share converted UNVERIFIED, best "
+                 f"judgment all, A67-77), row as Physical: {rate * phys:,.0f}")
         notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{rate_how}; each hit {one:,.0f} ({one_how or 'none'}) at {THROWN_PCT:g}% Attack Damage, "
                                 f"BEST JUDGMENT (no source prints it: R104-1..3; RE-CHECK at 1.0), rows {rows}; its throw "
