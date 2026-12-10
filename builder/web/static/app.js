@@ -767,7 +767,9 @@ function setupOwned() {
     try {
       const read = await readOwned(text, $("owned-slot").value);
       ownedPending = read.error ? null : { text, slot: read.slot, read };
-      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.`, !read.error);
+      // (UI4) what the reader worked out itself (a missing Rarity line, a unique's version) is said beside it
+      const worked = (read.card?.notes ?? []).filter((note) => !/^Properties marked/.test(note)).join(" ");
+      preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.${worked ? ` ${worked}` : ""}`, !read.error);
     } catch (error) {
       preview(`Couldn't read it: ${error.message}`, false);
     }
