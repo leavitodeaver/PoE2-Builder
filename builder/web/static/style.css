@@ -462,3 +462,25 @@ label.wide textarea { width: 100%; font-family: var(--font-mono); }
 .result-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; text-align: right; white-space: nowrap; }
 .saved-list .result-entry { min-width: 0; }
 .result-dps { color: var(--heading); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* (UI2) The searchable dropdown (picker.js) */
+.chip-cell { flex-direction: column; align-items: stretch; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips:empty { display: none; }
+.picker { position: relative; display: flex; align-items: stretch; min-width: 180px; }
+.picker input { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.picker-toggle { flex: none; width: 28px; padding: 0; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0;
+  color: var(--muted); background: var(--surface-2); }
+.picker-panel { position: absolute; top: calc(100% + 2px); left: 0; right: 0; min-width: 260px; z-index: 30;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+.picker-count { margin: 0; padding: 4px 10px; font-size: 0.75rem; color: var(--muted); border-bottom: 1px solid var(--border); }
+.picker-list { list-style: none; margin: 0; padding: 2px 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.picker-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; cursor: pointer;
+  font-size: 0.88rem; }
+.picker-row:hover, .picker-row.active { background: var(--accent-soft); }
+.picker-row.active { outline: 1px solid var(--accent); outline-offset: -1px; }
+.picker-row .thing { display: inline-flex; align-items: center; gap: 6px; }
+.picker-note { font-size: 0.72rem; color: var(--pending); white-space: nowrap; }
+.picker-empty { padding: 8px 10px; color: var(--muted); font-style: italic; }
+table.choices th[scope="row"] { text-align: left; font-weight: normal; color: var(--heading); vertical-align: top; padding-top: 10px; }

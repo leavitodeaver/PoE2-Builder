@@ -79,6 +79,7 @@ function buildDatalists() {
   const preview = options.preview_lists || {};
   for (const [key, list] of Object.entries(options.lists)) {
     const extra = (preview[key] || []).filter((name) => !list.includes(name));
+    BASE_LISTS[key] = new Set(list);
     holder.append(el("datalist", { id: `list-${key}` }, list.map((name) => el("option", { value: name })),
       extra.map((name) => el("option", { value: name, label: `${name} (${options.preview_note || "*1.0 preview"})` }))));
     options.lists[key] = list.concat(extra);
@@ -100,42 +101,58 @@ function renderAscendancies(selected = []) {
   }
 }
 
+// (UI2) What a picker offers for one list: the API's own list, minus what a new character in the league can't get
+// (options.unobtainable), the 1.0 preview names marked as such
+function pickerItems(key) {
+  const gone = options.unobtainable?.[key] || {};
+  const preview = new Set((options.preview_lists || {})[key] || []);
+  return options.lists[key].filter((name) => !gone[name])
+    .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }));
+}
+const isWeaponUnique = (name) => !options.unique_types || options.weapon_types.includes(options.unique_types[name]);
+let BASE_LISTS = {}; // each list before the preview names joined it (buildDatalists)
+
+function choiceChip(mode, key, name) {
+  const own = mode === "require" && key === "uniques"
+    ? el("label", { class: "own", title: "You already have it: not counted in the budget" },
+      el("input", { type: "checkbox", checked: ownedUniques.has(name), "aria-label": `I own ${name}`,
+        onchange: (event) => { if (event.target.checked) ownedUniques.add(name); else ownedUniques.delete(name); } }),
+      "I own it")
+    : null;
+  return el("span", { class: `chip ${mode}` }, tipThing(key, name), own,
+    el("button", { type: "button", "aria-label": `Remove ${name}`, onclick: () => {
+      choices[mode][key] = choices[mode][key].filter((n) => n !== name);
+      drawChips(mode, key);
+    } }, "×"));
+}
+
+function drawChips(mode, key) {
+  const holder = document.getElementById(`chips-${mode}-${key}`);
+  if (holder) holder.replaceChildren(...choices[mode][key].map((name) => choiceChip(mode, key, name)));
+}
+
 function renderChoices() {
   const body = $("choices");
   body.replaceChildren();
   for (const [key, label] of CATEGORIES) {
-    const row = el("tr", {}, el("td", {}, label));
+    const row = el("tr", {}, el("th", { scope: "row" }, label));
     for (const mode of ["require", "forbid"]) {
-      const cell = el("div", { class: "chip-cell" });
-      for (const name of choices[mode][key]) {
-        const own = mode === "require" && key === "uniques"
-          ? el("label", { class: "own", title: "You already have it: not counted in the budget" },
-            el("input", { type: "checkbox", checked: ownedUniques.has(name), "aria-label": `I own ${name}`,
-              onchange: (event) => { if (event.target.checked) ownedUniques.add(name); else ownedUniques.delete(name); } }),
-            "I own it")
-          : null;
-        cell.append(el("span", { class: `chip ${mode}` }, tipThing(key, name), own,
-          el("button", { type: "button", "aria-label": `Remove ${name}`, onclick: () => {
-            choices[mode][key] = choices[mode][key].filter((n) => n !== name);
-            renderChoices();
-          } }, "×")));
-      }
-      const input = el("input", { list: `list-${key}`, placeholder: mode === "require" ? "Add requirement" : "Add ban",
-        "aria-label": `${mode === "require" ? "Require" : "Ban"} ${label.toLowerCase()}` });
-      const add = () => {
-        const name = input.value.trim();
-        if (name && !choices[mode][key].includes(name)) {
-          choices[mode][key].push(name);
-          renderChoices();
-          body.querySelector(`input[aria-label="${input.getAttribute("aria-label")}"]`).focus();
-        }
-      };
-      input.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); add(); } });
-      input.addEventListener("change", () => { if (options.lists[key].includes(input.value)) add(); });
-      cell.append(input);
-      row.append(el("td", {}, cell));
+      const chips = el("div", { class: "chips", id: `chips-${mode}-${key}` });
+      const picker = Picker.attach(null, {
+        items: () => pickerItems(key), kind: TIP_KIND[key] || null,
+        exclude: () => new Set([...choices.require[key], ...choices.forbid[key]]),
+        placeholder: mode === "require" ? `Add a required ${label.toLowerCase().replace(/s$/, "")}…` : "Add a ban…",
+        ariaLabel: `${mode === "require" ? "Require" : "Ban"} ${label.toLowerCase()}`,
+        onPick: (name) => {
+          if (!choices[mode][key].includes(name)) choices[mode][key].push(name);
+          drawChips(mode, key);
+        },
+      });
+      row.append(el("td", {}, el("div", { class: "chip-cell" }, chips, picker.wrap)));
     }
     body.append(row);
+    drawChips("require", key);
+    drawChips("forbid", key);
   }
 }
 
@@ -1230,6 +1247,11 @@ async function start() {
   const pob = options.data.pob;
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
   buildDatalists();
+  // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
+  Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true, placeholder: "Any",
+    ariaLabel: "Main skill (empty: any)" });
+  Picker.attach($("weapon_unique"), { items: () => pickerItems("uniques").filter((u) => isWeaponUnique(u.name)),
+    kind: "unique", single: true, placeholder: "Any", ariaLabel: "Specific unique weapon (empty: any)" });
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it
   const leagueWarnings = options.default_league_warnings || [];

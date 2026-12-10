@@ -1,0 +1,193 @@
+"use strict";
+
+// (UI2) The searchable dropdown every requirement / ban field uses (THE USER, 10 Dec: "a dropdown that lists everything
+// with a search bar, so I can scroll thru the list ... when choosing anything, it should be put in the moment you click
+// it"). A combobox: the field is the search bar; focusing or clicking it opens the full list below it (scrollable, drawn
+// in pages as you scroll), typing filters it, a click adds the entry at once; arrows + Enter and Escape for the keyboard.
+// Each entry carries the thing's icon and hover card (art.js, tooltip.js) when it has one.
+
+const Picker = (() => {
+  const PAGE = 120; // rows drawn at a time; more as the list scrolls
+  let counter = 0;
+  let openOne = null; // the picker whose list is open (one at a time)
+
+  const make = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+
+  function label(kind, name) {
+    // A hoverable name (with its icon) for the kinds the hover cards know; plain text otherwise
+    if (kind && globalThis.Tips) return Tips.thing(kind, name);
+    return make("span", "thing", name);
+  }
+
+  /**
+   * Turn `input` (an <input>, made here when omitted) into a searchable dropdown.
+   * opts: items() -> [{name, note?}] (the full list, read each time it opens); kind (hover-card kind: gem, unique,
+   * passive) or null; onPick(name) (called the moment an entry is clicked or Enter is pressed); single (the field keeps
+   * the picked name, as a select would: main skill, weapon unique); exclude() -> Set of names to leave out (already
+   * picked); placeholder; ariaLabel.
+   */
+  function attach(input, opts) {
+    const id = `picker-${++counter}`;
+    if (!input) input = make("input");
+    const wrap = make("div", `picker${opts.single ? " single" : ""}`);
+    const panel = make("div", "picker-panel");
+    panel.hidden = true;
+    const count = make("p", "picker-count");
+    const list = make("ul", "picker-list");
+    list.id = `${id}-list`;
+    list.setAttribute("role", "listbox");
+    panel.append(count, list);
+    const toggle = make("button", "picker-toggle", "▾");
+    toggle.type = "button";
+    toggle.tabIndex = -1;
+    toggle.setAttribute("aria-label", "Show the whole list");
+
+    if (input.parentNode) input.replaceWith(wrap);
+    wrap.append(input, toggle, panel);
+    input.removeAttribute("list");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-controls", list.id);
+    input.autocomplete = "off";
+    if (opts.placeholder) input.placeholder = opts.placeholder;
+    if (opts.ariaLabel) input.setAttribute("aria-label", opts.ariaLabel);
+
+    let matches = [];
+    let shown = 0;
+    let active = -1;
+
+    function filter() {
+      const skip = opts.exclude ? opts.exclude() : new Set();
+      const all = opts.items().filter((item) => !skip.has(item.name));
+      let query = input.value.trim().toLowerCase();
+      // a single-choice field showing its chosen name opens on the whole list, the chosen one first
+      if (opts.single && all.some((item) => item.name.toLowerCase() === query) && input.dataset.typing !== "1") {
+        return all.filter((item) => item.name.toLowerCase() === query).concat(all.filter((item) => item.name.toLowerCase() !== query));
+      }
+      if (!query) return all;
+      const starts = [];
+      const within = [];
+      for (const item of all) {
+        const name = item.name.toLowerCase();
+        if (name.startsWith(query)) starts.push(item);
+        else if (name.includes(query) || (item.note || "").toLowerCase().includes(query)) within.push(item);
+      }
+      return starts.concat(within);
+    }
+
+    function row(item, index) {
+      const li = make("li", "picker-row");
+      li.id = `${id}-o${index}`;
+      li.setAttribute("role", "option");
+      li.dataset.index = index;
+      const name = label(opts.kind, item.name);
+      name.tabIndex = -1; // the field keeps the keyboard; the row's hover card opens on the mouse
+      li.append(name);
+      if (item.note) li.append(make("span", "picker-note", item.note));
+      return li;
+    }
+
+    function more() {
+      const end = Math.min(matches.length, shown + PAGE);
+      const frag = document.createDocumentFragment();
+      for (let i = shown; i < end; i++) frag.append(row(matches[i], i));
+      list.append(frag);
+      shown = end;
+    }
+
+    function draw() {
+      matches = filter();
+      shown = 0;
+      active = -1;
+      list.replaceChildren();
+      list.scrollTop = 0;
+      const total = opts.items().length;
+      count.textContent = matches.length === total ? `${total} to choose from: type to narrow, scroll for more`
+        : `${matches.length} of ${total} match`;
+      if (!matches.length) list.append(make("li", "picker-empty", "Nothing matches"));
+      more();
+    }
+
+    function setActive(index) {
+      list.querySelector(".picker-row.active")?.classList.remove("active");
+      active = Math.max(-1, Math.min(index, matches.length - 1));
+      if (active < 0) { input.removeAttribute("aria-activedescendant"); return; }
+      while (active >= shown) more();
+      const li = list.querySelector(`[data-index="${active}"]`);
+      li.classList.add("active");
+      input.setAttribute("aria-activedescendant", li.id);
+      li.scrollIntoView({ block: "nearest" });
+    }
+
+    function open() {
+      if (openOne && openOne !== api) openOne.close();
+      openOne = api;
+      panel.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      draw();
+    }
+
+    function close() {
+      input.dataset.typing = "";
+      panel.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      if (openOne === api) openOne = null;
+    }
+
+    function pick(name) {
+      if (opts.single) {
+        input.value = name;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      } else {
+        input.value = "";
+      }
+      close();
+      opts.onPick?.(name);
+    }
+
+    list.addEventListener("scroll", () => {
+      if (list.scrollTop + list.clientHeight > list.scrollHeight - 200 && shown < matches.length) more();
+    });
+    // mousedown keeps the focus in the field (so the list doesn't close before the click lands)
+    panel.addEventListener("mousedown", (event) => event.preventDefault());
+    list.addEventListener("click", (event) => {
+      const li = event.target.closest(".picker-row");
+      if (li) pick(matches[Number(li.dataset.index)].name);
+    });
+    toggle.addEventListener("mousedown", (event) => event.preventDefault());
+    toggle.addEventListener("click", () => { if (panel.hidden) { input.focus(); open(); } else close(); });
+    input.addEventListener("focus", () => { if (panel.hidden) open(); });
+    input.addEventListener("click", () => { if (panel.hidden) open(); });
+    input.addEventListener("input", () => { input.dataset.typing = "1"; if (panel.hidden) open(); else draw(); });
+    input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown") { event.preventDefault(); if (panel.hidden) open(); setActive(active + 1); }
+      else if (event.key === "ArrowUp") { event.preventDefault(); setActive(active - 1); }
+      else if (event.key === "Escape") { if (!panel.hidden) { event.preventDefault(); close(); } }
+      else if (event.key === "Enter") {
+        event.preventDefault();
+        const typed = input.value.trim().toLowerCase();
+        const exact = matches.find((item) => item.name.toLowerCase() === typed);
+        const chosen = active >= 0 ? matches[active] : exact || (matches.length === 1 ? matches[0] : null);
+        if (chosen) pick(chosen.name);
+      } else if (event.key === "Tab") close();
+    });
+
+    const api = { input, wrap, open, close, refresh: () => { if (!panel.hidden) draw(); } };
+    return api;
+  }
+
+  document.addEventListener("mousedown", (event) => {
+    if (openOne && !openOne.wrap.contains(event.target)) openOne.close();
+  });
+
+  return { attach };
+})();
+globalThis.Picker = Picker;

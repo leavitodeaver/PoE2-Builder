@@ -33,7 +33,7 @@ from builder.report.checklist import checklist
 from builder.report.shopping import shopping_list, trade_link
 from builder.report.version_prices import VersionPricing
 from builder.request.schema import BuildRequest
-from builder.search.context import make_payload
+from builder.search.context import SUPPORT_SLOTS, make_payload
 from builder.web.runs import RESULTS_DIR, RunManager
 from builder.web.store import RequestStore
 from builder.web import gameart, treeart
@@ -164,7 +164,40 @@ def options() -> dict:
         "default_league_warnings": league_warnings,
         # (UI1) the league the tool moves to on release day (builder/data/prices.py RELEASE_LEAGUE), for the form's note
         "release_league": RELEASE_LEAGUE,
+        # (UI2, additive) names in `lists` a new character in the league can't get, each with why: the form's pickers
+        # leave them out (THE USER: league-obtainable only); a saved request that names one still shows it
+        "unobtainable": unobtainable_names(),
+        # (UI2, additive) support sockets per skill gem (the search's SUPPORT_SLOTS), for the skill cards' empty slots
+        "support_slots": SUPPORT_SLOTS,
+        # (UI2, additive) each unique's item class, so the weapon field lists weapons only
+        "unique_types": {u["name"]: u.get("type") for u in data.uniques},
     }
+
+
+def unobtainable_names() -> dict[str, dict[str, str]]:
+    """The gems and uniques no character in the league can get (builder/search/context: PoB's legacy gems bar
+    LIVE_LEGACY, gone_gems(), gone_unique()), by list, with the reason."""
+    from builder.search.context import LIVE_LEGACY, gone_gems, gone_unique
+
+    gone = gone_gems()
+    out: dict[str, dict[str, str]] = {"skills": {}, "supports": {}, "uniques": {}}
+    offered: set[str] = set()
+    for gem in data.gems:
+        name = gem["name"]
+        if name in gone:
+            why = gone[name]
+        elif gem.get("legacy") and name not in LIVE_LEGACY:
+            why = "a legacy gem (Path of Building's data; not in the current game)"
+        else:  # (an item- or passive-granted skill stays: a request may require it, the search brings its source)
+            offered.add(name)
+            continue
+        out["supports" if gem["support"] else "skills"][name] = why
+    for key in ("skills", "supports"):  # a name one gem offers stays (four names are shared by two gems: COV30)
+        out[key] = {name: why for name, why in out[key].items() if name not in offered}
+    kept = {u["name"] for u in data.uniques if not gone_unique(u["name"], u.get("raw"))}
+    out["uniques"] = {u["name"]: "can no longer be obtained (builder/search/context.GONE_UNIQUES)"
+                      for u in data.uniques if u["name"] not in kept}
+    return out
 
 
 def parse_request(body: dict) -> BuildRequest:

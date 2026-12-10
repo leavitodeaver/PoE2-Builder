@@ -50,7 +50,11 @@ class El extends Node_ {
   get id() { return this.attrs.id || ''; } set id(v) { this.attrs.id = v; }
   setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k] ?? null; }
   hasAttribute(k) { return k in this.attrs; } removeAttribute(k) { delete this.attrs[k]; }
-  addEventListener() {} focus() {} getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0 }; }
+  addEventListener(type, fn) { (this.on ??= {})[type] = [...(this.on[type] || []), fn]; }
+  dispatchEvent(ev) { for (const fn of this.on?.[ev.type] || []) fn(ev); return true; }
+  // (UI2) fire an event at this element and its ancestors, as a browser bubbles it
+  fire(type, extra = {}) { const ev = { type, target: this, preventDefault() {}, ...extra }; for (let n = this; n instanceof El; n = n.parentNode) n.dispatchEvent(ev); return ev; }
+  scrollIntoView() {} focus() {} getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0 }; }
   closest(sel) { let n = this; while (n instanceof El) { if (matches(n, sel)) return n; n = n.parentNode; } return null; }
   querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children) { if (matches(c, sel)) out.push(c); walk(c); } }; walk(this); return out; }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
@@ -89,13 +93,14 @@ const context = {
   document: doc, console, Node: Node_, NodeFilter: { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
   fetch: fetchStub, localStorage: store(), sessionStorage: store(), navigator: { clipboard: {} },
   setTimeout: () => 0, clearTimeout: () => {}, structuredClone, CustomEvent: class {},
+  Event: class { constructor(type) { this.type = type; } },
   window: { addEventListener() {} }, addEventListener() {}, location: { hash: '' }, confirm: () => false, matchMedia: () => ({ matches: false }),
   innerWidth: 1200, innerHeight: 800, scrollX: 0, scrollY: 0,
   Date, Math, JSON, Promise, Set, Map, Object, Array, String, Number, RegExp, Error, encodeURIComponent, decodeURIComponent,
 };
 context.globalThis = context;
 vm.createContext(context);
-for (const name of ['art.js', 'tooltip.js', 'app.js']) {
+for (const name of ['art.js', 'tooltip.js', 'picker.js', 'app.js']) {
   vm.runInContext(fs.readFileSync(path.join(dir, name), 'utf-8'), context, { filename: name });
 }
 await vm.runInContext('Art.ready', context);
@@ -104,7 +109,33 @@ for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(reso
 const out = doc.getElementById('run-result');
 const tips = out.querySelectorAll('[data-tip]').map((e) => e.getAttribute('data-tip'));
 const icons = out.querySelectorAll('img').map((e) => e.src ?? e.getAttribute('src'));
+// (UI2) the searchable dropdown: opens on focus with the whole list, typing narrows it, a click adds at once, arrows +
+// Enter add from the keyboard, a single-choice field keeps the name
+const picked = [];
+const names = Array.from({ length: 300 }, (_, i) => `Gem ${String(i).padStart(3, '0')}`).concat(['Fireball', 'Firestorm']);
+const picker = context.Picker.attach(null, { items: () => names.map((name) => ({ name })), kind: 'gem',
+  exclude: () => new Set(picked), onPick: (name) => picked.push(name) });
+doc.body.append(picker.wrap);
+const rows = () => picker.wrap.querySelectorAll('.picker-row');
+const panel = picker.wrap.querySelector('.picker-panel');
+picker.input.fire('focus');
+const pickerOut = { openOnFocus: !panel.hidden, firstPage: rows().length, count: picker.wrap.querySelector('.picker-count').textContent };
+picker.input.value = 'fire';
+picker.input.fire('input');
+pickerOut.filtered = rows().map((r) => r.textContent);
+pickerOut.rowTips = rows().map((r) => r.querySelector('[data-tip]')?.getAttribute('data-tip'));
+rows()[1].querySelector('.thing').fire('click');
+pickerOut.afterClick = { picked: [...picked], closed: panel.hidden, cleared: picker.input.value === '' };
+picker.input.fire('keydown', { key: 'ArrowDown' });
+picker.input.fire('keydown', { key: 'ArrowDown' });
+picker.input.fire('keydown', { key: 'Enter' });
+pickerOut.afterKeys = [...picked];
+const single = context.Picker.attach(null, { items: () => names.map((name) => ({ name })), single: true });
+single.input.fire('focus');
+single.wrap.querySelectorAll('.picker-row')[2].fire('click');
+pickerOut.single = single.input.value;
 console.log(JSON.stringify({
+  picker: pickerOut,
   onGlobal: { Art: typeof context.Art, Tips: typeof context.Tips },
   tips, icons, labels: out.querySelectorAll('.label').length, header: out.querySelector('.hero-build')?.textContent ?? null,
   tabs: out.querySelectorAll('.tab').map((t) => t.textContent),

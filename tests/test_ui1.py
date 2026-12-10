@@ -75,7 +75,7 @@ def test_shell_pages_and_scripts():
     for page in ("build", "run", "result", "library", "check", "settings"):
         assert f'data-page="{page}"' in html and f'href="#/{page}"' in html
     scripts = re.findall(r'<script src="/static/([\w.]+)"', html)
-    assert scripts.index("tooltip.js") < scripts.index("app.js") < scripts.index("live.js") < scripts.index("shell.js")
+    assert scripts.index("tooltip.js") < scripts.index("picker.js") < scripts.index("app.js") < scripts.index("live.js") < scripts.index("shell.js")
     for name in scripts:
         script = (STATIC / name).read_text(encoding="utf-8")
         missing = sorted(i for i in set(re.findall(r'\$\("([\w-]+)"\)', script)) if f'id="{i}"' not in html)
@@ -177,3 +177,13 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # the game's art: the main skill's icon in the header and the skill card, the support gem's, the unique's
     assert {"/api/art/img/a.webp", "/api/art/img/b.webp", "/api/art/img/c.webp"} <= set(page["icons"]), page["icons"]
     assert page["header"].startswith("Druid · Oracle, level 95"), page["header"]  # not the ascendancy twice
+    # (UI2) the searchable dropdown: the whole list on focus (drawn a page at a time), typing narrows it, a click adds
+    # at once and closes it, arrows + Enter add from the keyboard, each row has its hover card, a single field keeps it
+    picker = page["picker"]
+    assert picker["openOnFocus"] and picker["firstPage"] == 120 and picker["count"].startswith("302 to choose from")
+    # (each row: the lettered icon placeholder, then the name)
+    assert len(picker["filtered"]) == 2 and picker["filtered"][0].endswith("Fireball") and picker["filtered"][1].endswith("Firestorm")
+    assert picker["rowTips"] == ["gem:Fireball", "gem:Firestorm"]
+    assert picker["afterClick"] == {"picked": ["Firestorm"], "closed": True, "cleared": True}
+    assert picker["afterKeys"] == ["Firestorm", "Gem 001"]
+    assert picker["single"] == "Gem 002"
