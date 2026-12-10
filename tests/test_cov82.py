@@ -80,3 +80,18 @@ def test_wind_serpents_fury_pushes_a_unique_further_so_more_time_is_walked_back(
     assert wsf[0][0]["value"] == pytest.approx(100 * (expect - 1), abs=1e-3)
     assert wsf[0][0]["value"] < plain[0][0]["value"] < 0
     assert "COV82" in wsf[1][0]["basis"]
+
+
+def test_a_skill_with_its_own_knockback_distance_knocks_back_every_hit():
+    """(POE2T17410) PoB gives Wind Serpent's Fury no KnockbackChanceOnHit; its own base_knockback_distance means every
+    hit knocks back, so the walk back applies without a PoB flag."""
+    from builder.search import models
+
+    main = models.Skill(name="Wind Serpent's Fury", attack=True, melee=True)
+    stats = {"Speed": 0.4, "MovementSpeedMod": 1.0}
+    assert models.knockback_model(main, {"Attack", "Melee"}, 0.0, [], stats, {}) == ([], [])
+    mods, notes = models.knockback_model(main, {"Attack", "Melee"}, 0.0, [], stats, {"base_knockback_distance": 1500})
+    assert mods and mods[0]["value"] < 0 and "own base_knockback_distance" in notes[0]["basis"]
+    charge = models.Skill(name="Shield Charge", attack=True, melee=True)
+    assert models.knockback_model(charge, {"Attack", "Melee", "Travel"}, 0.0, [], stats,
+                                  {"base_knockback_distance": 900})[0] == []

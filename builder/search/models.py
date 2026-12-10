@@ -48428,8 +48428,17 @@ def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float
     if main is None or not main.melee:
         return [], []
     texts = list(texts)
+    if number((level_stats or {}).get("base_knockback_distance")) > 0:
+        # (COV82; probe POE2T17410: PoB gives Wind Serpent's Fury no KnockbackChanceOnHit) a skill whose own stat set
+        # carries base_knockback_distance knocks back on every hit: the stat's only display is "Knocks Back Enemies"
+        # (active_skill_gem_stat_descriptions; R96)
+        flag_chance, own = 100.0, True
+    else:
+        own = False
     chance, said = knockback_chance(flag_chance, texts, number(stats.get("CritChance")) / 100,
                                     number(stats.get("BleedChancePerHit")) > 0, "Area" in main_types)
+    if own and said:
+        said[0] = "the skill's own base_knockback_distance: every hit (COV82)"
     if chance <= 0:
         return [], []
     label = f"{main.name}: walking back after knockbacks*"
@@ -48439,6 +48448,9 @@ def knockback_model(main: Skill | None, main_types: set[str], flag_chance: float
     if pob_audit2.usable_while_moving(main.name, main_types):
         return [], [{"label": label, "value": "none", "confidence": "MEDIUM-LOW", "entry": KNOCKBACK_ENTRY,
                      "basis": f"{main.name} is used while moving: you follow the boss as you attack ({'; '.join(said)})"}]
+    if "Travel" in main_types:  # (COV82: Shield Charge's own knockback; a Travel skill carries you into the boss each use)
+        return [], [{"label": label, "value": "none", "confidence": "MEDIUM-LOW", "entry": KNOCKBACK_ENTRY,
+                     "basis": f"{main.name} is a Travel skill: each use carries you back to the boss ({'; '.join(said)})"}]
     uses = number(stats.get("Speed"))
     speed = BASE_RUN * (number(stats.get("MovementSpeedMod")) or 1.0)
     if uses <= 0 or speed <= 0:
