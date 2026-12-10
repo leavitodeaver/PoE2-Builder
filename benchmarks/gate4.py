@@ -151,27 +151,46 @@ def damage_main_group(engine: PobEngine, name: str, keystones: list[str]) -> tup
     """(SEARCH46; the manager 28 Nov 07:48, NINJA1-5 Q3: 147 of 217 level-90+ pastes saved 0 DPS, their saved main group a
     buff / aura / meta / minion skill or an unset group, e.g. a Gemling's 'Virtuous Barrier' read 18K) For a reference
     whose saved main group deals nothing by our scoring: each other enabled group with an active skill tried as the main
-    one (own_config_dps), the best kept as the main group in `engine`; (its index or None, every group's reading)."""
+    one (own_config_dps), the best kept as the main group in `engine`; (its index or None, every group's reading).
+    (SEARCH73; GLANCE1's lead (a) via the manager 10 Dec 05:24) Every active skill of a group is tried, not only its first
+    active gem: a totem's or meta gem's socketed spell (Spell Totem's Grim Pillars) is the group's second skill, and the
+    saved group's OTHER skills are tried too (only its saved skill read 0). A row's "active" is the skill's position
+    (setGroup's mainActiveSkill; None where the group lists no skills, as before), and the kept row is "chosen": the
+    caller passes its position on to fair_reference."""
     saved = engine.call("groups")
     rows = []
     for group in saved["groups"]:
         skill = next((g["name"] for g in group.get("gems") or [] if g.get("enabled", True) and not g.get("support")), None)
-        if group["index"] == saved["mainSocketGroup"] or group.get("enabled") is False or skill is None:
+        if group.get("enabled") is False or skill is None:
             continue
-        engine.call("setGroup", index=group["index"], main=True)
-        facts = engine.call("facts", fields=FACT_FIELDS + ["FullDPS", "SkillDPS"])
-        rows.append({"index": group["index"], "skill": skill, "pressed": pressed_group(facts, group["index"]),
-                     "dps": own_config_dps(engine, reference_request(name, facts, keystones))})
+        skills = group.get("skills") or []
+        positions = [n for n, x in enumerate(skills, 1) if not x.get("disabled")] or [None]
+        is_saved = group["index"] == saved["mainSocketGroup"]
+        for n in positions:
+            if is_saved and (n is None or n == (group.get("mainActiveSkill") or 1)):
+                continue  # (the saved main's own reading is the 0 that brought us here)
+            engine.call("setGroup", index=group["index"], main=True, **({"mainActiveSkill": n} if n else {}))
+            facts = engine.call("facts", fields=FACT_FIELDS + ["FullDPS", "SkillDPS"])
+            rows.append({"index": group["index"], "skill": skills[n - 1]["name"] if n else skill, "active": n,
+                         "pressed": pressed_group(facts, group["index"]),
+                         "dps": own_config_dps(engine, reference_request(name, facts, keystones))})
     # (SEARCH49; MECHB78's read of NINJA1 65c05d3477, the manager 29 Nov ~20:35) a skill the player doesn't press (one that
     # triggers itself, e.g. Hollow Resonance's bell rung by other skills' Critical Hits) is not the main skill while a
     # pressed group deals damage: PoB rates such a skill at its Cooldown as if pressed (65c05d3477: Speed 2.13)
     best = max((r for r in rows if r["dps"] > 0), key=lambda r: (r["pressed"], r["dps"]), default=None)
-    engine.call("setGroup", index=best["index"] if best else saved["mainSocketGroup"], main=True)
+    if best:
+        best["chosen"] = True
+        engine.call("setGroup", index=best["index"], main=True,
+                    **({"mainActiveSkill": best["active"]} if best.get("active") else {}))
+    else:
+        main = next((g for g in saved["groups"] if g["index"] == saved["mainSocketGroup"]), {})
+        engine.call("setGroup", index=saved["mainSocketGroup"], main=True,
+                    **({"mainActiveSkill": main["mainActiveSkill"]} if main.get("mainActiveSkill") else {}))
     return (best["index"] if best else None), rows
 
 
 def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bool = False,
-                   main_group: int | None = None) -> dict:
+                   main_group: int | None = None, main_active: int | None = None) -> dict:
     """The reference scored as the search scores its own builds (the verdict's reference): the same build (tree, items, gems, groups and
     their Full DPS flags kept), its PoB config reset as for every build the search makes (bridge resetConfig: the
     boss's preset; the author's quest choices are kept, resetConfig keeps every quest input), then the search's own
@@ -191,7 +210,7 @@ def fair_reference(engine: PobEngine, xml: str, request: BuildRequest, legal: bo
     # load give every searched build: without them a reference read none of the corrected tree lines the models count
     search.correct_passives()
     if main_group is not None:  # (SEARCH46, Q3: the damage group found for a paste whose saved main deals nothing)
-        build.call("setGroup", index=main_group, main=True)
+        build.call("setGroup", index=main_group, main=True, **({"mainActiveSkill": main_active} if main_active else {}))
     main_ticked = tick_reference_main(build)
     build.call("resetConfig", **boss_config(request))
     build.boss_stats = boss_stats(request)
@@ -580,9 +599,10 @@ def main() -> None:
             request = reference_request(path.stem, facts, keystones)
         # The reference is measured exactly as the optimizer measures its own builds, assumptions included
         reference_dps = own_config_dps(engine, request)
-        main_group, saved_main = None, main_skill(facts)
+        main_group, main_active, saved_main = None, None, main_skill(facts)
         if reference_dps <= 0:  # (SEARCH46, Q3: a paste's saved main group may be a buff / aura / meta skill)
             main_group, tried = damage_main_group(engine, path.stem, keystones)
+            main_active = next((r.get("active") for r in tried if r.get("chosen")), None)  # (SEARCH73)
             if main_group is None:
                 print(f"{path.stem}: skipped, PoB gives its main skill ({saved_main}) no damage, nor any other group")
                 return None
@@ -595,12 +615,12 @@ def main() -> None:
         # (its own engine: the search's settle installs assumptions and play choices in the engine it scores in, which
         # must not reach the next reference's own-config score)
         engines["fair"] = fair_engine = engines["fair"] or PobEngine()
-        fair = fair_reference(fair_engine, xml, request, main_group=main_group)
+        fair = fair_reference(fair_engine, xml, request, main_group=main_group, main_active=main_active)
         # (the manager's 06:25 ruling, 18 Nov: the floors from the same scoring the search uses; scored again under them,
         # so the reference meets its own floors and its DPS is read with those floors' weights)
         pob_floors = request.floors.model_dump(mode="json", exclude_none=True)
         request = reference_request(path.stem, facts, keystones, fair["floor_stats"])
-        fair = fair_reference(fair_engine, xml, request, legal=True, main_group=main_group)
+        fair = fair_reference(fair_engine, xml, request, legal=True, main_group=main_group, main_active=main_active)
         fair["pob_floors"] = pob_floors
         if fair["dps"] <= 0 and not args.author_toggles:
             print(f"{path.stem}: skipped, its main skill scores no damage the search's way")
@@ -623,7 +643,8 @@ def main() -> None:
               f"PoB's own (before our models) were {fair['pob_floors']}", flush=True)
         # (SEARCH68) the main-skill reading goes with the reference: the rows below run outside this function (since
         # the memory retry wrapped it), where saved_main / main_group don't exist (POE2T12214 / 12217 / 12227: NameError)
-        fair["reference_main"] = {"skill": request.main_skill, "saved": saved_main, "group": main_group}
+        fair["reference_main"] = {"skill": request.main_skill, "saved": saved_main, "group": main_group,
+                                  "active": main_active}
         return (path.stem, request, reference_dps, fair)
 
     fresh_engines()
