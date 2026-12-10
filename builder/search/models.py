@@ -42078,8 +42078,8 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
     # (MECHD30; MECHD29's next step) Nature's Archon's "Plant Skills have +2 to Limit" (Toxic Growth is a Plant skill with
     # a Limit: MEDIUM) while it is up: `stats`' "_archon_limit" (its uptime u, the +N), the reach a time mix (1 - u) x
     # the plain Limit's + u x the Limit + N's (linear in the uptime, as Vine Arrow's plants). Its 200% more Skill Effect
-    # Duration isn't read on the fuse (base_skill_detonation_time, not a duration: UNVERIFIED; a longer fuse would burst
-    # less often)
+    # Duration isn't read on the fuse: RIGHT (RESEARCH102 R102-51, HIGH: the fuse is base_skill_detonation_time 15 s,
+    # KeywordPopups DetonationTime "not affected by duration modifiers", no separate Pustule life)
     archon_u, archon_add = (stats or {}).get("_archon_limit") or (0.0, 0.0)
     archon_how = ""
     if ground and archon_u > 0 and archon_add > 0:
