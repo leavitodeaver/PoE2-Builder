@@ -161,6 +161,24 @@ def test_rage_lines_on_one_hit_are_one_gain():
     assert "gain together" not in c.rage_held(["Gain 3 Rage on Melee Hit"], _rage_stats(0.2))[1]
 
 
+def test_rage_lines_on_one_boss_hit_are_one_gain():
+    """POBA3F (conditions.RAGE_STREAM_KEY's note; POBA3E's open item): two "Gain N Rage when Hit by an Enemy" lines add
+    their Rage on the same boss hit, one gain that pauses the loss once (KeywordPopups Rage). Before, each line added the
+    boss's landed hits to the gain events: 2 lines at 0.24 landed hits/s read 0.48 gains/s, passed the one-gain-per-4-s
+    rule and held the maximum 30; now they hold what one 4-Rage line holds."""
+    from builder.search import conditions as c
+    stats = {**_rage_stats(0.0), "enemySkillTime": 1.0}
+    two = c.rage_held(["Gain 2 Rage when Hit by an Enemy"] * 2, dict(stats))
+    one = c.rage_held(["Gain 4 Rage when Hit by an Enemy"], dict(stats))
+    assert two[0] < 30 and abs(two[0] - one[0]) < 1e-9
+    assert "2 Rage lines on the boss's hits gain together" in two[1]
+    # a crit line's events are a subset of the hits that land: the union is the hit line's
+    crit = c.rage_held(["Gain 2 Rage when Hit by an Enemy", "Gain 10 Rage when Critically Hit by an Enemy"], dict(stats))
+    assert "gain together" in crit[1]
+    # one line reads as before
+    assert "gain together" not in c.rage_held(["Gain 2 Rage when Hit by an Enemy"], dict(stats))[1]
+
+
 def test_all_damage_contributes_to_freeze_reaches_pob():
     """POBA3C (rank 1049): Grip of Winter's "All Damage from Hits Contributes to Freeze Buildup" is cached by PoB as
     AllCanFreeze, which nothing reads; the ledger replaces it with "All Damage can Freeze" (CanFreeze, read by

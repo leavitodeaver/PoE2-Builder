@@ -4014,9 +4014,18 @@ RAGE_PAUSE, RAGE_DECAY, RAGE_HIT_EVERY = 4.0, 5.0, 0.5
 # gain_max_rage_on_rage_gain_from_hit_%_chance rolls once per Rage-gaining Hit (R75-2); second source: patch 0.4.0's
 # "went from 0 Rage to maximum Rage in a single hit", one hit one gain.) The union as the larger line's events: exact
 # when the lines are 100% (crit / Ignite / melee hits are subsets of the hits); lines with a chance below 100% roll apart,
-# so their union is a little more (the lower reading, MEDIUM). Gains on the boss's hits, kills and uses are not merged
-# (each stream counted as before; UNVERIFIED whether two "when Hit" lines are one gain, the same reading would apply).
+# so their union is a little more (the lower reading, MEDIUM). Gains on item / charm uses are not merged.
 RAGE_OWN_KEY = "_rage_gain_own"  # (set by _rage_gain: the last line's gain came on the build's own hits)
+# (POBA3F, the manager's 05:21 brief: POBA3E's open item, the same reading as RAGE_OWN_KEY's) Gains on the BOSS's hits
+# and on KILLS are merged the same way: two "Gain N Rage when Hit" lines (or a "when Critically Hit" one, its crits a
+# subset of the hits that land) add their Rage on the same boss hit, and two "on Kill" lines on the same kill; each
+# stream's events are now the larger line's, not the sum (the Rage each adds unchanged). Before, 2 "when Hit" lines read
+# 2x the boss's landed hits as gain events, so the 4 s loss pause looked twice as frequent (an OVERCOUNT of the Rage held
+# for builds with two such lines). (checked: KeywordPopups Rage, "Rage loss is paused for 4 seconds upon gaining Rage"
+# and "Only one [Hit] every 0.5 seconds can cause you to gain Rage": gains at the same instant pause the loss once
+# whatever the game counts them as; a hit taken is a Hit (KeywordPopups Hit). Kill lines of different kinds (on Kill /
+# on Melee Kill) nest; unrelated kinds overlap only in part, so the larger line's kills are the lower reading, MEDIUM.)
+RAGE_STREAM_KEY = "_rage_gain_stream"  # (set by _rage_gain: "boss_hit" / "kill" for the last line's stream, else None)
 RAGE_NO_LOSS = re.compile(r"^No Inherent loss of Rage(?: during effect)?$", re.I)  # Blood of the Warrior (MECHC4)
 # Rage lost all at once (MECHC11; COVE11's two OVERCOUNTS: PoB maps the Rage held and none of these losses):
 # - Prototype Seventeen: lose_%_of_maximum_rage_on_dealing_critical_strike 100 with the supported skill (its stat set
@@ -4367,6 +4376,7 @@ ECHO_TIMES_STAT = "base_warcry_echo_X_times"  # (Echoing Cry; PoB maps it to not
 def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, str] | None:
     """(Rage per second, gains per second, how) from one line, or None if it isn't a source of Rage."""
     stats[RAGE_OWN_KEY] = False  # (POBA3C: RAGE_OWN_KEY's note, set below where the gain is on the build's own hits)
+    stats[RAGE_STREAM_KEY] = None  # (POBA3F: RAGE_STREAM_KEY's note, set below for the boss's hits and kills)
     if m := RAGE_REGEN.search(text):  # (Rage regenerated counted as gained for the pause, assumed)
         if re.search(r"per \d+ Rage spent|\ballies\b", text, re.I):
             return None
@@ -4415,6 +4425,7 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
     if re.search(r"\bkill", when):  # (MECHC39, the manager 05:20: the word, not "kill" inside "skill")
         rate, how = kill_events(when, stats)
         events = chance * rate
+        stats[RAGE_STREAM_KEY] = "kill"  # (POBA3F: RAGE_STREAM_KEY's note)
         return events * amount, events, f"{chance:.0%} x {amount:g} Rage on kill, {how}"
     # "Gain N Rage on Melee Axe Hit": only with that weapon equipped (MECHC2; before, any melee hit counted; checked: the
     # only weapon-named Rage gain among PoB's ModCache Rage lines; any weapon word is read the same way)
@@ -4424,8 +4435,10 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
     own_hit = False  # (MECHC75: set where the gain comes on the build's own hits, RAGE_FILL_ON_HIT's note)
     if "critically hit" in when or "critical|critically hit" in when:
         events, how = land * 0.05, "when the boss crits you (5% of its hits that land)"
+        stats[RAGE_STREAM_KEY] = "boss_hit"  # (POBA3F: RAGE_STREAM_KEY's note)
     elif "hit] by" in when or "hit by" in when:
         events, how = land, f"the boss's hits that land, {land:.2f}/s"
+        stats[RAGE_STREAM_KEY] = "boss_hit"
     else:
         # (MECHC46: the main skill's own hits out, the other groups' still counted below, GENERIC_HIT's note)
         blocked = ("on your hits, but the main skill can't gain Rage while used"
@@ -5084,6 +5097,7 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
     gain, events, how, refund = 0.0, 0.0, [], 0.0
     blocked_gain, blocked_events = 0.0, 0.0  # (MECHC59: "when Hit" gains during a no-gain channel, RAGE_WHEN_HIT)
     own_lines, own_sum = 0, 0.0  # (POBA3C: RAGE_OWN_KEY's note)
+    streams: dict[str, list[tuple[float, bool]]] = {}  # (POBA3F: RAGE_STREAM_KEY's note: stream -> [(events, blocked)])
     regen_total = rage_regen_total(lines, stats)  # (MECHC57: RAGE_REGEN_FIELD's note)
     stats[RAGE_FILL_ON_HIT_KEY] = sum(float(m.group(1)) for t in lines if (m := RAGE_FILL_ON_HIT.match(t.strip()))) / 100
     regenerating, regen_gain, regen_events = regen_total > 0, regen_total, 1.0 if regen_total > 0 else 0.0
@@ -5124,8 +5138,11 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             continue  # (MECHC57: already inside PoB's total)
         if (r := _rage_gain(text, stats, own_hits)) is None:
             continue
-        if not own_hits and not is_regen and RAGE_WHEN_HIT.search(text):  # (MECHC59: RAGE_WHEN_HIT's note)
+        blocked = not own_hits and not is_regen and RAGE_WHEN_HIT.search(text) is not None
+        if blocked:  # (MECHC59: RAGE_WHEN_HIT's note)
             blocked_gain, blocked_events = blocked_gain + r[0], blocked_events + r[1]
+        if stats.get(RAGE_STREAM_KEY) and r[1] > 0:  # (POBA3F: RAGE_STREAM_KEY's note)
+            streams.setdefault(stats[RAGE_STREAM_KEY], []).append((r[1], blocked))
         regenerating = regenerating or (is_regen and r[0] > 0)
         regen_gain += r[0] if is_regen else 0.0
         regen_events += r[1] if is_regen else 0.0
@@ -5139,6 +5156,17 @@ def _rage_held_once(lines: list[str], stats: dict) -> tuple:
             events -= own_sum - union
             how.append(f"{own_lines} Rage lines on the build's own hits gain together: {union:.2f} gain events/s, not "
                        f"{own_sum:.2f} (one gain a hit, the larger line's hits; row, each line its own gain: {own_sum:.2f}/s)")
+    for stream, got in streams.items():  # (POBA3F: RAGE_STREAM_KEY's note: one gain a boss hit / a kill)
+        if len(got) < 2:
+            continue
+        total, union = sum(e for e, _ in got), max(e for e, _ in got)
+        events -= total - union
+        held_back = [e for e, b in got if b]
+        if len(held_back) > 1:  # (the channel's cut, MECHC59, merged the same way)
+            blocked_events -= sum(held_back) - max(held_back)
+        what = "the boss's hits" if stream == "boss_hit" else "kills"
+        how.append(f"{len(got)} Rage lines on {what} gain together: {union:.2f} gain events/s, not {total:.2f} (the same "
+                   f"hit or kill pauses the loss once, the larger line's; row, each line its own gain: {total:.2f}/s)")
     stats["_rage_bank"] = rage_bank_sources(lines, stats, regen_total)  # (BANK1: RAGE_BANK's note)
     calamity = stats.get("_calamity_up") or (0.0, "")  # (MECHC57: CALAMITY_REGEN's note)
     if not how and number(calamity[0]) <= 0:
