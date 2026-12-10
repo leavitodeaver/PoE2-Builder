@@ -22351,6 +22351,9 @@ def triggered_recently_model(texts: list[str], rates: dict[str, float]) -> tuple
 # decides), times (1 + PoB's HazardRearmChance) for the main skill; triggered ones (Caltrops, Brambles, Doedre's Dark
 # Design) at the trigger rate the models hand PoB. Hazards in the past 4 s: rate x 4 (evenly spaced, MEDIUM), each worth
 # the line's 10% up to its cap, handed to PoB as the line without its condition (PoB floors a Multiplier, so not as one).
+# (MECHD32, AUDIT68's move; an UNDERCOUNT before) The count now comes from the shared Hazard reader (hazard_sources,
+# NEWS1): every Hazard skill of the build (gem tag / SkillType Hazard / HAZARD_SKILLS / the 1.0 traps), pressed or
+# triggered, each at placed x (1 + its rearm from the build's lines and its group's Rearm supports): hazard_rate_on_boss.
 HAZARD_SKILLS = ("Spearfield", "Permafrost Bolts", "Ice Shards", "Conductive Runes", "Caltrops", "Brambles",
                  "Doedre's Dark Design")
 ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered Recently, up to "
@@ -22359,23 +22362,13 @@ MODEL_FIELDS.extend(f for f in ("HazardRearmChance",) if f not in MODEL_FIELDS)
 
 
 def escalating_mayhem_model(texts: list[str], stats: dict, main: Skill | None,
-                            rates: dict[str, float]) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): Escalating Mayhem's damage per hazard set off in the past 4 s (see above)."""
+                            rates: dict[str, float], sources: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): Escalating Mayhem's damage per hazard set off in the past 4 s (see above). `sources`: the shared
+    Hazard reader's rows (models.hazard_sources; MECHD32, AUDIT68's move: hazard_rate_on_boss)."""
     found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
     if not found:
         return [], []
-    parts, rate = [], 0.0
-    if main is not None and main.name in HAZARD_SKILLS:
-        rearm = min(100.0, number(stats.get("HazardRearmChance"))) / 100
-        per_use, _ = hazards_on_boss(main, stats)  # (MECHB33: the same count as the damage's, hazard_count_model)
-        own = number(stats.get("Speed")) * (1 + rearm) * per_use
-        rate += own
-        parts.append(f"{main.name} {own:.2f}/s ({per_use:.2g} a use" + (f", x{1 + rearm:.2f} rearms" if rearm else "")
-                     + ")")
-    for name, value in sorted(rates.items()):
-        if name in HAZARD_SKILLS and (main is None or name != main.name) and number(value) > 0:
-            rate += number(value)
-            parts.append(f"{name} {number(value):.2f}/s (triggered)")
+    rate, parts = hazard_rate_on_boss(stats, main, rates, sources)
     count = rate * RECENTLY
     value = sum(min(cap, per * count) for per, cap in found)
     basis = (f"hazards set off {rate:.2f}/s ({'; '.join(parts) or 'no hazard skill in the build'}): {count:.2g} in the "
@@ -55961,30 +55954,59 @@ def cone_hazard_scale(main: Skill | None, texts: list[str], read: dict | None) -
 # by one in the past 4 s = 1 - exp(-rate x 4) (hits spread as a Poisson clock, MEDIUM; evenly spaced would give
 # min(1, rate x 4), the upper row). Given to PoB as the enemy's Armour / Evasion INC times that share (raw enemy mods,
 # never through the condition, so no double count). A Permafrost Bolts main counts its cones (is_hazard) one a use.
+# (MECHD32) The rate through the shared Hazard reader (hazard_rate_on_boss's `sources`: models.hazard_sources).
 HAZARD_SHRED_LINE = re.compile(r"^(?:Enemies|Targets) affected by your Hazards Recently have (\d+(?:\.\d+)?)% (reduced|increased) "
                                r"(Armour|Evasion Rating)$", re.I)
 HAZARD_SHRED_ENTRY = "model-covu6-hazard-shred"
 
 
-def hazard_rate_on_boss(stats: dict, main: Skill | None, rates: dict[str, float]) -> tuple[float, list[str]]:
-    """(COVU6) (Hazards the boss sets off a second, parts): escalating_mayhem_model's count (MECHB31), read the same way."""
-    parts, rate = [], 0.0
-    if main is not None and main.name in HAZARD_SKILLS:
-        rearm = min(100.0, number(stats.get("HazardRearmChance"))) / 100
-        per_use, _ = hazards_on_boss(main, stats)
-        own = number(stats.get("Speed")) * (1 + rearm) * per_use
-        rate += own
-        parts.append(f"{main.name} {own:.2f}/s")
+def hazard_rate_on_boss(stats: dict, main: Skill | None, rates: dict[str, float],
+                        sources: list[dict] | None = None) -> tuple[float, list[str]]:
+    """(COVU6; MECHD32, AUDIT68's move to the shared reader) (Hazards the boss sets off a second, parts), the count
+    escalating_mayhem_model (MECHB31) and hazard_shred_model read: each of `sources` (models.hazard_sources' rows: every
+    Hazard skill of the build, the 1.0 traps included, its Hazards placed on the boss a second, its rearm from the
+    build's lines and its group's Rearm supports) at placed x (1 + rearm); a triggered Hazard skill in `rates` with no
+    row there (an item-granted one) at its trigger rate. `sources` None (a build with no bridge read, the pure tests):
+    the stand-in rows hazard_rows_without_build gives (the old reading)."""
+    if sources is None:
+        sources = hazard_rows_without_build(stats, main, rates)
+    parts, rate, named = [], 0.0, set()
+    for row in sources:
+        named.add(row.get("name"))
+        rearm = min(1.0, max(0.0, number(row.get("rearm"))))
+        each = number(row.get("placed")) * (1 + rearm)
+        if each <= 0:
+            continue
+        rate += each
+        parts.append(f"{row.get('name')} {each:.2f}/s" + (f" (x{1 + rearm:.2f} rearms)" if rearm > 0 else "")
+                     + ("" if row.get("main") else " (side)"))
     for name, value in sorted((rates or {}).items()):
-        if name in HAZARD_SKILLS and (main is None or name != main.name) and number(value) > 0:
+        if name not in named and hazard_skill(None, name) and (main is None or name != main.name) and number(value) > 0:
             rate += number(value)
             parts.append(f"{name} {number(value):.2f}/s (triggered)")
     return rate, parts
 
 
+def hazard_rows_without_build(stats: dict, main: Skill | None, rates: dict[str, float]) -> list[dict]:
+    """(MECHD32) hazard_sources-shaped rows where no build is read (the pure tests): a HAZARD_SKILLS main at its uses x
+    a use's Hazards on the boss (hazards_on_boss), PoB's HazardRearmChance as its rearm; the triggered HAZARD_SKILLS in
+    `rates` at their rates, no rearm (COVU6 / MECHB31's old reading)."""
+    rows = []
+    if main is not None and main.name in HAZARD_SKILLS:
+        per_use, _ = hazards_on_boss(main, stats)
+        rows.append({"name": main.name, "placed": number(stats.get("Speed")) * per_use,
+                     "rearm": min(100.0, number(stats.get("HazardRearmChance"))) / 100, "main": True})
+    for name, value in sorted((rates or {}).items()):
+        if name in HAZARD_SKILLS and (main is None or name != main.name) and number(value) > 0:
+            rows.append({"name": name, "placed": number(value), "rearm": 0.0, "main": False})
+    return rows
+
+
 def hazard_shred_model(texts: list[str], stats: dict, main: Skill | None, rates: dict[str, float],
-                       forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(COVU6, above) the boss's reduced Armour / Evasion while the build's Hazards keep hitting it."""
+                       forbidden: set[str] = frozenset(), sources: list[dict] | None = None
+                       ) -> tuple[list[dict], list[dict]]:
+    """(COVU6, above) the boss's reduced Armour / Evasion while the build's Hazards keep hitting it. `sources`: the
+    shared Hazard reader's rows (hazard_rate_on_boss)."""
     found: dict[str, float] = {}
     for text in texts or []:
         if m := HAZARD_SHRED_LINE.match((text or "").strip()):
@@ -55993,7 +56015,7 @@ def hazard_shred_model(texts: list[str], stats: dict, main: Skill | None, rates:
             found[key] = found.get(key, 0.0) + sign * float(m.group(1))
     if not found or HAZARD_SHRED_ENTRY in forbidden:
         return [], []
-    rate, parts = hazard_rate_on_boss(stats, main, rates)
+    rate, parts = hazard_rate_on_boss(stats, main, rates, sources)
     share = 1 - math.exp(-rate * RECENTLY) if rate > 0 else 0.0
     upper = min(1.0, rate * RECENTLY)
     mods = [raw_mod(key, "INC", value * share, enemy=True, tag=HAZARD_SHRED_ENTRY)

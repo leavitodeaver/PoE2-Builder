@@ -12284,11 +12284,18 @@ class Assumptions:
             triggered[main.name] = models.number(stats.get("Speed"))
         recent_mods, recent_notes = models.triggered_recently_model([e["text"] for e in source_lines], triggered)
         mods, notes = mods + recent_mods, notes + recent_notes
-        mayhem_mods, mayhem_notes = models.escalating_mayhem_model([e["text"] for e in source_lines], stats, main,
-                                                                   triggered)  # (MECHB31, MB-10)
+        # (MECHD32, AUDIT68's move) Escalating Mayhem and the Hazard shred count the Hazards set off through the shared
+        # reader (models.hazard_sources, NEWS1: every Hazard skill incl. the 1.0 traps, rearm from every source), read
+        # only where the build has one of their lines
+        hz_texts = [e["text"] for e in source_lines]
+        hz_sources = (models.hazard_sources(build, main, stats, hz_texts)
+                      if any(models.ESCALATING_MAYHEM.search(t.strip()) or models.HAZARD_SHRED_LINE.match(t.strip())
+                             for t in hz_texts) else None)
+        mayhem_mods, mayhem_notes = models.escalating_mayhem_model(hz_texts, stats, main, triggered,
+                                                                   hz_sources)  # (MECHB31, MB-10)
         mods, notes = mods + mayhem_mods, notes + mayhem_notes
-        hzshred_mods, hzshred_notes = models.hazard_shred_model([e["text"] for e in source_lines], stats, main, triggered,
-                                                                forbidden)  # (COVU6: Shredding Contraptions on the boss)
+        hzshred_mods, hzshred_notes = models.hazard_shred_model(hz_texts, stats, main, triggered, forbidden,
+                                                                hz_sources)  # (COVU6: Shredding Contraptions on the boss)
         mods, notes = mods + hzshred_mods, notes + hzshred_notes
         if any(models.ZEALOUS_LINE.match(e["text"].strip()) for e in source_lines):  # (COVU8: Zealous Inquisition)
             zi_boss = bosses.of(stats).name
