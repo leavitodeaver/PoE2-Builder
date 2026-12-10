@@ -326,6 +326,55 @@ const ui3 = vm.runInContext(`(() => {
   out.banToPin = { bans: JSON.stringify(readForm().skill_banned_supports), pins: JSON.stringify(readPins()) };
   return out;
 })()`, context);
+// (UI6) the Mechanics box: the curated catalog by group (a header per group, the game's definition as each row's hover
+// text); an older request's raw tag shows as its entry, a dropped flag stays as it was; THEME1's themes: a row only
+// when the options list themes, a slider per theme, 'themes' sent only when one is set
+const ui6 = vm.runInContext(`(() => {
+  const out = {};
+  options.mechanics_catalog = { groups: ["Damage types", "Minions & companions"],
+    entries: [
+      { id: "minion", name: "Minions", group: "Minions & companions", raw: ["minion", "CreatesMinion"], gems: 81, tooltip: "Minions are summoned Allies.", term: "Minions" },
+      { id: "fire", name: "Fire damage", group: "Damage types", raw: ["fire"], gems: 113, tooltip: "Fire damage is one of the five Damage Types.", term: "Fire Damage" },
+      { id: "cold", name: "Cold damage", group: "Damage types", raw: ["cold"], gems: 94, tooltip: "", term: "" }],
+    dropped: [{ family: "support-compatibility flags", names: ["Totemable"], evidence: "..." }],
+    raw_to_entry: { minion: "minion", CreatesMinion: "minion", fire: "fire", cold: "cold" } };
+  delete options.themes;
+  choices = emptyChoices();
+  themeCosts = {};
+  renderChoices();
+  const rowOf = (label) => document.getElementById("choices").querySelectorAll("th").find((th) => th.textContent === label)?.parentNode;
+  const mech = rowOf("Mechanics");
+  const input = mech.querySelectorAll(".picker")[0].children[0];
+  input.fire("focus");
+  const list = mech.querySelectorAll(".picker-list")[0];
+  out.mechRows = list.children.map((li) => (li.className === "picker-group" ? "# " : "") + li.textContent);
+  out.mechTip = list.querySelectorAll(".picker-row")[0].title || null;
+  list.querySelectorAll(".picker-row")[1].fire("click");
+  out.mechPicked = [...choices.require.mechanics];
+  out.mapped = ["CreatesMinion", "FIRE", "Totemable", "Fire damage"].map((n) => mechanicEntryName(n));
+  out.noThemesRow = !rowOf("Themes");
+  out.noThemesSent = !("themes" in readForm());
+  options.themes = [{ id: "bleeding", name: "Bleeding", group: "Ailments", measures: "bleed DPS", unit: "", notes: "" },
+    { id: "area", name: "Area of effect size", group: "Reach", measures: "area radius", unit: "m", notes: "" }];
+  renderChoices();
+  const themes = rowOf("Themes");
+  out.themesRow = !!themes;
+  const tInput = themes.querySelectorAll(".picker")[0].children[0];
+  tInput.fire("focus");
+  const tList = themes.querySelectorAll(".picker-list")[0];
+  out.themeRows = tList.children.map((li) => (li.className === "picker-group" ? "# " : "") + li.textContent);
+  tList.querySelectorAll(".picker-row")[1].fire("click");
+  const slider = document.getElementById("chips-themes").querySelectorAll("input")[0];
+  slider.value = "35";
+  slider.fire("input");
+  out.themeLabel = document.getElementById("chips-themes").querySelectorAll(".theme-cost")[0].textContent;
+  out.themesSent = readForm().themes;
+  document.getElementById("chips-themes").querySelectorAll(".chip-x")[0].fire("click");
+  out.themesAfterRemove = "themes" in readForm();
+  delete options.themes;
+  delete options.mechanics_catalog;
+  return out;
+})()`, context);
 // (UI3) sounds: silent until the first click, then a select blip per click, a hover tick per new target, nothing muted
 const fireDoc = (type, target) => (docHandlers[type] || []).forEach((fn) => fn({ type, target }));
 const button = doc.createElement('button');
@@ -345,6 +394,7 @@ context.Sounds.setMuted(false);
 console.log(JSON.stringify({
   sounds,
   ui3,
+  ui6,
   cards,
   picker: pickerOut,
   onGlobal: { Art: typeof context.Art, Tips: typeof context.Tips },

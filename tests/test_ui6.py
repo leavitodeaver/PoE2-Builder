@@ -80,3 +80,78 @@ def test_a_shield_beside_a_staff_has_no_exception():
     assert found == {("two_handed", "warning")}  # Instruments of Power
     assert ("hands", "error") in _rules(require={"uniques": [staff, focus]}, weapon_swap="never",
                                         forbid={"passives": ["Instruments of Power"]}, level=100)[0]
+
+
+# (UI6, JOB 2) the curated Mechanics catalog (builder/request/mechanics_catalog.py) --------------------------------------
+
+def _data():
+    return _rules.__dict__.get("data") or _rules()[1]
+
+
+def test_every_raw_name_is_an_entry_a_dropped_flag_or_shown_under_other():
+    from builder.request import mechanics_catalog as mc
+
+    data = _data()
+    cat = mc.catalog(data, mc.game_dir(data))
+    raws = mc.raw_names(data)
+    covered = {r.lower() for e in cat["entries"] for r in e["raw"]} | set(mc.dropped_names())
+    assert set(raws) <= covered, sorted(set(raws) - covered)  # nothing vanishes: new data shows under 'Other'
+    assert not set(mc.dropped_names()) & {r.lower() for e in mc.ENTRIES for r in e[4]}  # a name is dropped OR offered
+    names = [e["name"].lower() for e in cat["entries"]]
+    assert len(names) == len(set(names))  # no case twins any more
+    assert len(cat["entries"]) < len(raws) / 1.5  # curated: far fewer than the 233 raw names
+    assert set(cat["groups"]) <= set(mc.GROUPS) and all(e["group"] in cat["groups"] for e in cat["entries"])
+    for gone in ("GamepadDeflectable", "Totemable", "UseGlobalStats", "grants_active_skill"):
+        assert gone not in {r for e in cat["entries"] for r in e["raw"]}
+    assert all(d["evidence"] for d in cat["dropped"])
+
+
+def test_entries_carry_the_games_definitions_when_the_files_are_there():
+    from builder.request import mechanics_catalog as mc
+
+    data = _data()
+    where = mc.game_dir(data)
+    if where is None:
+        import pytest
+        pytest.skip("no exported game files beside the data")
+    cat = mc.catalog(data, where)
+    by = {e["id"]: e for e in cat["entries"]}
+    assert by["projectile"]["tooltip"].startswith("A Projectile is") and "[" not in by["projectile"]["tooltip"]
+    assert by["minion"]["term"] == "Minions"
+    assert sum(1 for e in cat["entries"] if e["tooltip"]) > 0.7 * sum(1 for e in cat["entries"] if not e["id"].startswith("raw:"))
+
+
+def test_an_entry_means_any_of_its_raw_names_and_old_raw_names_still_load():
+    from builder.request import mechanics_catalog as mc
+    from builder.request.constraints import compile_request
+    from builder.request.schema import BuildRequest
+
+    assert mc.tags_for("Minions") == {"minion", "createsminion"} and mc.tags_for("CreatesSkeletonMinion") == {"createsskeletonminion"}
+    assert mc.carries({"createsminion", "spell"}, "Minions") and not mc.carries({"spell"}, "Minions")
+    assert mc.entry_for_raw("Channel")[1] == "Channelling" and mc.entry_for_raw("Totemable") is None
+    data = _data()
+    for name in ("Minions", "minion", "CreatesMinion", "Totemable", "Fire damage"):  # entry names and raw names alike
+        issues = compile_request(BuildRequest(require={"mechanics": [name]}), data).issues
+        assert not [i for i in issues if i.field.startswith("require.mechanics") or "Unknown mechanic" in i.message], (name, issues)
+    # banning an entry bans every gem carrying any of its raw names
+    compiled = compile_request(BuildRequest(forbid={"mechanics": ["Minions"]}), data)
+    minion_gems = {g["name"] for g in data.gems if {t.lower() for t in g["tags"] + g["skillTypes"]} & {"minion", "createsminion"}}
+    assert minion_gems and minion_gems <= compiled.filters.forbidden_gems
+
+
+def test_required_items_and_gems_read_the_entries():
+    from builder.search import required_items
+
+    gem = {"tags": ["spell"], "skillTypes": ["CreatesMinion"]}
+    assert required_items.carries(gem, "Minions") and required_items.carries(gem, "createsminion")
+    assert not required_items.carries(gem, "Totems")
+
+
+def test_options_serve_the_catalog_and_themes_only_when_present():
+    from builder.web import app as web
+
+    opts = web.options()
+    cat = opts["mechanics_catalog"]
+    assert cat["entries"] and cat["groups"] and cat["raw_to_entry"]["CreatesMinion"] == "minion"
+    assert ("themes" in opts) == bool(web.theme_options())
+    assert opts["lists"]["mechanics"]  # (the raw list stays for older pages)

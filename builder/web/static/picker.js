@@ -29,7 +29,8 @@ const Picker = (() => {
    * opts: items() -> [{name, note?}] (the full list, read each time it opens); kind (hover-card kind: gem, unique,
    * passive) or null; onPick(name) (called the moment an entry is clicked or Enter is pressed); single (the field keeps
    * the picked name, as a select would: main skill, weapon unique); exclude() -> Set of names to leave out (already
-   * picked); placeholder; ariaLabel.
+   * picked); placeholder; ariaLabel. (UI6) An item may carry `group` (the list shows a header per group, in the order
+   * of opts.groups, the matches kept under their group) and `tip` (the row's hover text: the game's definition).
    */
   function attach(input, opts) {
     const id = `picker-${++counter}`;
@@ -70,15 +71,24 @@ const Picker = (() => {
       if (opts.single && all.some((item) => item.name.toLowerCase() === query) && input.dataset.typing !== "1") {
         return all.filter((item) => item.name.toLowerCase() === query).concat(all.filter((item) => item.name.toLowerCase() !== query));
       }
-      if (!query) return all;
+      if (!query) return grouped(all);
       const starts = [];
       const within = [];
       for (const item of all) {
         const name = item.name.toLowerCase();
         if (name.startsWith(query)) starts.push(item);
-        else if (name.includes(query) || (item.note || "").toLowerCase().includes(query)) within.push(item);
+        else if (name.includes(query) || (item.note || "").toLowerCase().includes(query)
+          || (item.group || "").toLowerCase().includes(query)) within.push(item);
       }
-      return starts.concat(within);
+      return grouped(starts.concat(within));
+    }
+
+    // (UI6) items with a group stay under it, the groups in opts.groups' order (a stable sort: the best matches first
+    // within each group)
+    function grouped(items) {
+      if (!opts.groups || !items.some((item) => item.group)) return items;
+      const order = (item) => { const at = opts.groups.indexOf(item.group); return at < 0 ? opts.groups.length : at; };
+      return items.map((item, i) => [order(item), i, item]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
     }
 
     function row(item, index) {
@@ -90,13 +100,22 @@ const Picker = (() => {
       name.tabIndex = -1; // the field keeps the keyboard; the row's hover card opens on the mouse
       li.append(name);
       if (item.note) li.append(make("span", "picker-note", item.note));
+      if (item.tip) li.title = item.tip;
       return li;
     }
 
     function more() {
       const end = Math.min(matches.length, shown + PAGE);
       const frag = document.createDocumentFragment();
-      for (let i = shown; i < end; i++) frag.append(row(matches[i], i));
+      for (let i = shown; i < end; i++) {
+        // (UI6) a header where the group changes (not an option: the keys and clicks skip it)
+        if (matches[i].group && (i === 0 || matches[i - 1].group !== matches[i].group)) {
+          const head = make("li", "picker-group", matches[i].group);
+          head.setAttribute("role", "presentation");
+          frag.append(head);
+        }
+        frag.append(row(matches[i], i));
+      }
       list.append(frag);
       shown = end;
     }

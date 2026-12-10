@@ -192,7 +192,30 @@ def options() -> dict:
         # (UI3, additive) the gems the search prices (lineage gems: Context.gem_price), for the form's 'owned' boxes
         # (uniques and augments are all priced)
         "priced_gems": sorted({g["name"] for g in data.gems if g.get("lineage")}),
+        # (UI6, additive) the curated Mechanics box: groups, entries with the game's definitions, the raw names each
+        # stands for (a saved request's raw tag shows as its entry), the dropped flag families with their evidence
+        "mechanics_catalog": mechanics_catalog_cached(),
+        # (UI6, additive) THEME1's themes (builder/search/themes.py, branch theme-1) when that module is present: the
+        # page shows its Themes group (a slider each) only then, and sends 'themes' only when one is set
+        **({"themes": themes_list} if (themes_list := theme_options()) else {}),
     }
+
+
+def mechanics_catalog_cached() -> dict:
+    from builder.request import mechanics_catalog
+
+    cached = getattr(mechanics_catalog_cached, "value", None)
+    if cached is None:
+        cached = mechanics_catalog_cached.value = mechanics_catalog.catalog(data, mechanics_catalog.game_dir(data))
+    return cached
+
+
+def theme_options() -> list[dict]:
+    try:
+        from builder.search import themes
+    except ImportError:
+        return []
+    return themes.catalog()
 
 
 def unobtainable_names() -> dict[str, dict[str, str]]:

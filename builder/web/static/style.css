@@ -569,3 +569,11 @@ button.primary.blocked { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.
 .rail-button:hover { color: var(--text); background: var(--surface-2); border-color: transparent; }
 .rail-button[aria-pressed="true"] .rail-icon { opacity: 0.6; }
 @media (max-width: 860px) { .rail-button { flex-direction: column; gap: 0; padding: 5px 6px; font-size: 0.7rem; width: auto; } }
+
+/* (UI6) the Mechanics box's group headers */
+.picker-group { padding: 6px 10px 2px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--heading); cursor: default; position: sticky; top: 0; background: var(--surface); border-bottom: 1px solid var(--border); }
+/* (UI6) a theme chip: its name, the DPS slider and the value */
+.chip.theme { gap: 8px; }
+.chip.theme input[type="range"] { width: 120px; accent-color: var(--accent); }
+.theme-cost { font-size: 0.78rem; color: var(--pending); min-width: 8.5em; }

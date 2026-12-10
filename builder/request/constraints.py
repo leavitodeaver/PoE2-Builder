@@ -377,7 +377,11 @@ class _Names:
 
 def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     issues: list[Issue] = []
-    mechanic_names = sorted({t for g in data.gems for t in g["tags"]} | {t for g in data.gems for t in g["skillTypes"]})
+    from builder.request import mechanics_catalog
+
+    # (UI6) the curated catalog's entry names (they win a case-folded tie: 'Melee' the entry over 'melee' the tag) and
+    # every raw tag / skillType (saved requests): mechanics_catalog.tags_for reads either
+    mechanic_names = sorted({t for g in data.gems for t in g["tags"]} | {t for g in data.gems for t in g["skillTypes"]})         + [e[1] for e in mechanics_catalog.ENTRIES]
     lookups = {
         "skills": _Names(data.active_skills),
         "supports": _Names(data.supports),
@@ -487,7 +491,7 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
     weapon_unique = resolve("uniques", request.weapon_unique, "weapon_unique") if request.weapon_unique else None
 
     # Layer 1: filters
-    mechanics = {m.lower() for m in forbidden["mechanics"]}
+    mechanics = set().union(*(mechanics_catalog.tags_for(m) for m in forbidden["mechanics"]))  # (UI6: an entry = its raw names)
     forbidden_gems = set(forbidden["skills"]) | set(forbidden["supports"])
     for gem in data.gems:
         if mechanics & {t.lower() for t in gem["tags"] + gem["skillTypes"]}:
@@ -606,7 +610,8 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
 
         def mechanics_check(f: dict) -> CheckResult:
             used = [g["name"] for g in enabled_gems(f)]
-            found = {m for m in required["mechanics"] if any(m.lower() in carriers.get(n, ()) for n in used)}
+            found = {m for m in required["mechanics"]
+                     if any(mechanics_catalog.carries(carriers.get(n, set()), m) for n in used)}
             return CheckResult("Required mechanics", "all of: " + listing(required["mechanics"]), listing(found),
                                found == set(required["mechanics"]))
         checks.append(mechanics_check)

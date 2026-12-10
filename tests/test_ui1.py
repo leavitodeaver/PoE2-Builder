@@ -221,6 +221,20 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # augments, priced gems such as lineage supports), not on an item class; owned goes out per kind and only while
     # required; a required skill and a pinned support switch to Ban (the pin leaves its slot), the main skill has no
     # switch; the chosen class card clicked again unselects the class
+    # (UI6) the Mechanics box by group with the game's definitions; raw names of older requests map to their entry;
+    # the Themes row only with themes in the options, a slider each, 'themes' sent only when set
+    ui6 = page["ui6"]
+    assert ui6["mechRows"] == ["# Damage types", "Fire damage113 gems", "Cold damage94 gems", "# Minions & companions",
+                               "Minions81 gems"], ui6
+    assert ui6["mechTip"].startswith("Fire Damage: Fire damage is one of the five") and "Game names: fire" in ui6["mechTip"], ui6
+    assert ui6["mechPicked"] == ["Cold damage"], ui6
+    assert [m[0] for m in ui6["mapped"]] == ["Minions", "Fire damage", "Totemable", "Fire damage"], ui6
+    assert "from the game name CreatesMinion" in ui6["mapped"][0][1] and "no longer offered" in ui6["mapped"][2][1], ui6
+    assert ui6["noThemesRow"] and ui6["noThemesSent"] and ui6["themesRow"], ui6
+    assert ui6["themeRows"] == ["# Ailments", "Bleeding", "# Reach", "Area of effect size"], ui6
+    assert ui6["themeLabel"] == "up to 35% DPS", ui6
+    assert ui6["themesSent"] == [{"theme": "area", "max_dps_cost": 0.35}], ui6
+    assert ui6["themesAfterRemove"] is False, ui6
     ui3 = page["ui3"]
     assert ui3["ringHasToggle"] and ui3["ringOwnBox"] and not ui3["shieldOwnBox"], ui3
     assert ui3["pinOwnBoxes"] == [True, False], ui3  # Rakiata's Flow is priced, Chain I isn't

@@ -120,6 +120,9 @@ function renderAscendancies(selected = []) {
 // (UI2) What a picker offers for one list: the API's own list, minus what a new character in the league can't get
 // (options.unobtainable), the 1.0 preview names marked as such
 function pickerItems(key) {
+  // (UI6) the Mechanics box: the curated catalog (/api/options mechanics_catalog), by group, the game's definition as
+  // each entry's hover text; an older request's raw tag shows as its entry (mechanicEntryName)
+  if (key === "mechanics" && options.mechanics_catalog) return mechanicItems();
   const gone = options.unobtainable?.[key] || {};
   const preview = new Set((options.preview_lists || {})[key] || []);
   // (UI3) passives: only those the chosen class and ascendancies can take (live.js passiveFilter: ascendancy nodes of
@@ -128,6 +131,33 @@ function pickerItems(key) {
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }));
 }
+function mechanicItems() {
+  return options.mechanics_catalog.entries.map((e) => ({ name: e.name, group: e.group,
+    tip: [e.term && e.term !== e.name ? `${e.term}: ` : "", e.tooltip || "", e.note ? ` (${e.note})` : ""].join("")
+      + `${e.tooltip || e.note ? "\n\n" : ""}Skills of this kind: ${e.gems}. Game names: ${e.raw.join(", ")}.`,
+    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}` }));
+}
+
+/** (UI6) A mechanic name as the catalog shows it: an entry's name stays; a raw tag / skill type of an older request
+ * becomes its entry's name; a raw name the catalog doesn't offer (a dropped flag) stays as it is (the server still
+ * reads it). Returns [name, note]. */
+function mechanicEntryName(name) {
+  const cat = options.mechanics_catalog;
+  if (!cat) return [name, ""];
+  const lower = name.toLowerCase();
+  if (cat.entries.some((e) => e.name.toLowerCase() === lower)) return [cat.entries.find((e) => e.name.toLowerCase() === lower).name, ""];
+  const rawKey = Object.keys(cat.raw_to_entry).find((raw) => raw.toLowerCase() === lower);
+  const entry = rawKey && cat.entries.find((e) => e.id === cat.raw_to_entry[rawKey]);
+  if (entry) return [entry.name, `from the game name ${name}`];
+  const family = cat.dropped.find((d) => d.names.some((n) => n.toLowerCase() === lower));
+  return [name, family ? `a game flag no longer offered (${family.family}); kept as it was` : "a game name; kept as it was"];
+}
+
+function mechanicTip(name) {
+  const entry = options.mechanics_catalog?.entries.find((e) => e.name === name);
+  return entry ? mechanicItems().find((item) => item.name === entry.name)?.tip : mechanicEntryName(name)[1] || null;
+}
+
 // (UI3) A slot that one required unique fills offers no other unique of its kind (legal.py rule 'slots': one Helmet,
 // Body Armour, Gloves, Boots, Amulet, Belt; rings stop at three, the third only with Ritualist's '+1 Ring Slot')
 const ONE_SLOT = ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Belt"];
@@ -229,7 +259,7 @@ function choiceChip(mode, key, name, at = null) {
   const nth = list.slice(0, index).filter((n) => n === name).length; // (UI5: this entry's place among its name's)
   return el("span", { class: `chip ${mode}` },
     chipControls(mode, key, name, () => flipChoice(key, name, mode), "", ownKey(key, name, nth)),
-    tipThing(key, name), nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
+    key === "mechanics" ? el("span", { class: "thing", title: mechanicTip(name) }, name) : tipThing(key, name), nth ? el("span", { class: "hint", title: COPIES_KEYS.includes(key) ? "Another copy: the build wears both" : "Another copy: one more owned copy, free" }, `(copy ${nth + 1})`) : null,
     el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${name}`, onclick: () => {
       if (mode === "require") dropOwned(key, name, list, index);
       choices[mode][key] = list.filter((n, i) => i !== index);
@@ -472,6 +502,7 @@ function renderChoices() {
       el("div", { class: "chips", id: `chips-forbid-${key}` }));
     const picker = Picker.attach(null, {
       items: () => pickerItems(key), kind: TIP_KIND[key] || null,
+      groups: key === "mechanics" ? options.mechanics_catalog?.groups : undefined,
       // (UI5) an augment already required may be added again: a second owned copy (its box starts ticked)
       exclude: () => new Set([...(DUP_KEYS.includes(key) ? [] : choices.require[key]), ...choices.forbid[key]]),
       placeholder: mode === "require" ? `Add ${["item class", "augment"].includes(ONE[key]) ? "an" : "a"} ${ONE[key] || key} (required; its switch bans it)…` : "Add a support to ban…",
@@ -483,6 +514,53 @@ function renderChoices() {
     drawChips("require", key);
     drawChips("forbid", key);
   }
+  renderThemes();
+}
+
+// (UI6; THE USER 10 Dec: themes "Weighted, with a slider") THEME1's themes (/api/options themes, present when the
+// server has builder/search/themes.py): each picked theme gets a slider, the most boss DPS the user gives up for more
+// of it (0-90%), sent as request.themes [{theme, max_dps_cost}] (a fraction). {theme id: fraction}
+let themeCosts = {};
+const THEME_MAX = 0.9;
+
+function renderThemes() {
+  const themes = options.themes;
+  if (!themes?.length) return;
+  const byName = Object.fromEntries(themes.map((t) => [t.name, t]));
+  const groups = [...new Set(themes.map((t) => t.group))];
+  const chips = el("div", { class: "chips", id: "chips-themes" });
+  const picker = Picker.attach(null, {
+    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" ") })),
+    groups,
+    exclude: () => new Set(themes.filter((t) => t.id in themeCosts).map((t) => t.name)),
+    placeholder: "Add a theme to favour (a slider: the DPS you'd give up for it)…",
+    ariaLabel: "Add a theme",
+    onPick: (name) => { themeCosts[byName[name].id] = 0.2; drawThemes(); formChanged(); },
+  });
+  $("choices").append(el("tr", { class: "themes-row" }, el("th", { scope: "row", title: "A theme is a goal beside DPS: the search may give up up to the slider's share of boss DPS for more of it" }, "Themes"),
+    el("td", {}, el("div", { class: "chip-cell" }, chips, picker.wrap))));
+  drawThemes();
+}
+
+function drawThemes() {
+  const holder = document.getElementById("chips-themes"); // (made by renderThemes, not in index.html)
+  if (!holder) return;
+  holder.replaceChildren(...Object.entries(themeCosts).map(([id, cost]) => {
+    const theme = options.themes.find((t) => t.id === id) || { id, name: id };
+    const value = el("span", { class: "theme-cost" }, `up to ${Math.round(cost * 100)}% DPS`);
+    const slider = el("input", { type: "range", min: 0, max: Math.round(THEME_MAX * 100), step: 5, value: Math.round(cost * 100),
+      "aria-label": `Most DPS to give up for ${theme.name}`, oninput: (event) => {
+        themeCosts[id] = Number(event.target.value) / 100;
+        value.textContent = `up to ${event.target.value}% DPS`;
+      }, onchange: () => formChanged() });
+    return el("span", { class: "chip theme", title: [theme.measures, theme.notes].filter(Boolean).join(" ") || null },
+      el("span", { class: "thing" }, theme.name), slider, value,
+      el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${theme.name}`, onclick: () => {
+        delete themeCosts[id];
+        drawThemes();
+        formChanged();
+      } }, "×"));
+  }));
 }
 
 function renderDamageInputs() {
@@ -546,6 +624,9 @@ function readForm() {
     preview_1_0: $("preview_1_0").checked,
     seed_code: text("seed_code"),
     effort_minutes: num("effort_minutes") ?? 10,
+    // (UI6; the manager's ruling 10 Dec 14:39) sent only when a theme is set, so a server without THEME1's field
+    // never sees it
+    ...(Object.keys(themeCosts).length ? { themes: Object.entries(themeCosts).map(([theme, cost]) => ({ theme, max_dps_cost: cost })) } : {}),
   };
 }
 
@@ -566,10 +647,13 @@ function writeForm(request) {
   set("main_skill", request.main_skill);
   set("max_buttons", request.max_buttons);
   choices = emptyChoices();
+  themeCosts = Object.fromEntries((request.themes || []).map((t) => [t.theme, t.max_dps_cost]));
   skillPins = Object.fromEntries((request.skill_supports || []).map((pin) => [pin.skill, [...pin.supports]]));
   skillBans = Object.fromEntries((request.skill_banned_supports || []).map((ban) => [ban.skill, [...ban.supports]]));
   for (const mode of ["require", "forbid"]) {
     for (const [key] of CATEGORIES) choices[mode][key] = [...(request[mode]?.[key] ?? [])];
+    // (UI6) an older request's raw mechanic names show as their catalog entry (once each)
+    choices[mode].mechanics = [...new Set(choices[mode].mechanics.map((name) => mechanicEntryName(name)[0]))];
   }
   legacyWeapons(request);
   writeOwnedBoxes(request);

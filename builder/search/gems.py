@@ -2474,7 +2474,9 @@ class Gems:
 
         request = self.ctx.request
         kept = set(request.require.skills) | set(request.require.supports) | ({request.main_skill} - {None})
-        mechanics = {m.lower() for m in request.require.mechanics}
+        from builder.request.mechanics_catalog import tags_for  # (UI6: a curated entry = any of its raw names)
+
+        mechanics = set().union(*(tags_for(m) for m in request.require.mechanics))
         out = []
         for g in player_groups:
             names = [x["name"] for x in g["gems"]]
