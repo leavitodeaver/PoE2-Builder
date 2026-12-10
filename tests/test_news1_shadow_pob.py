@@ -190,3 +190,24 @@ def test_pob_reads_the_infiltrator_lines_written_for_its_parser(engine):
     assert texts
     parsed = engine.call("parseLines", lines=texts)["results"]
     assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]
+
+
+def test_pob_gives_the_dart_traps_cap_the_builds_cooldown_recovery(engine):
+    # AUDIT68 A67-50 (4): the cap's recovery is read off a trap's PoB cooldown against its row's 6 s
+    from types import SimpleNamespace
+
+    from builder.preview import infiltrator
+
+    ring = "Rarity: Rare\nQuick Band\nIron Ring\n30% increased Cooldown Recovery Rate\n"
+    bridge = SimpleNamespace(call=engine.call)
+    seen = []
+    for extra in (None, ring):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("addItem", raw=RUNE_GEAR)
+        if extra:
+            engine.call("equip", slot="Ring 1", fields=[], raw=extra)
+        engine.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
+        groups = engine.call("groups")["groups"]
+        seen.append(infiltrator.recovery_ratio(bridge, groups)[0])
+    assert seen[0] == pytest.approx(1.0, rel=0.01) and seen[1] == pytest.approx(1.3, rel=0.01)

@@ -379,27 +379,46 @@ def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_no
     assert mods[0]["value"] == pytest.approx(100 * (3 / 50) * 6, abs=0.01)
 
 
-def test_the_lords_labyrinth_fires_dart_traps_on_the_builds_own_trap_detonations(monkeypatch):
+def test_the_lords_labyrinth_fires_dart_traps_on_every_hazard_the_build_uses(monkeypatch):
+    # AUDIT68 A67-50: every Hazard skill (by the game data's tag, plus the 1.0 traps), main and side, x Rearm; the cap
+    # sped by the build's Cooldown Recovery; a non-Hazard Attack main still gets the side Hazards' darts
     from types import SimpleNamespace
 
     from builder.preview import infiltrator
     from builder.search import conditions, models
 
-    assert infiltrator.darts_per_use(1 / 6, 0.0) == pytest.approx(1)
-    assert infiltrator.darts_per_use(2.0, 2.0) == pytest.approx(2.5 / 2)  # (Dart Traps' 0.4 s cooldown caps it)
+    assert infiltrator.darts_per_use(1 / 6, 1 / 6) == pytest.approx(1)
+    assert infiltrator.darts_per_use(2.0, 4.0) == pytest.approx(2.5 / 2)  # (Dart Traps' 0.4 s cooldown caps it)
+    assert infiltrator.darts_per_use(2.0, 4.0, recovery=1.3) == pytest.approx(2.5 * 1.3 / 2)  # (Expert Planning's 30%)
     assert infiltrator.darts_per_use(0.0, 1.0) == 0
-    groups = [{"index": 1, "gems": [{"name": "Fire Trap"}]}, {"index": 2, "gems": [{"name": "Null Trap"}]}]
-    build = _infiltrator_build(["The Lord's Labyrinth", "Maligaro's Workshop"], groups,
-                               {1: [{"name": "Fire Trap"}], 2: [{"name": "Null Trap"}]})
+    ctx = SimpleNamespace(gems={"Caltrops": {"tags": ["attack", "hazard"], "skillTypes": ["Attack"]},
+                                "Spearfield": {"tags": ["attack"], "skillTypes": ["Attack", "Hazard"]},
+                                "Shadow Extraction": {"tags": ["attack"], "skillTypes": ["Attack", "Melee"]}})
+    probe = SimpleNamespace(ctx=ctx)
+    assert infiltrator.is_hazard(probe, "Caltrops") and infiltrator.is_hazard(probe, "Spearfield")
+    assert infiltrator.is_hazard(probe, "Conductive Runes")  # (models.HAZARD_SKILLS: the game files' is_hazard)
+    assert infiltrator.is_hazard(probe, "Fire Trap") and not infiltrator.is_hazard(probe, "Shadow Extraction")
+    assert infiltrator.rearm_chance({"gems": [{"name": "Caltrops"}, {"name": "Rearm II"}]}) == pytest.approx(0.35)
+    groups = [{"index": 1, "gems": [{"name": "Fire Trap"}]},
+              {"index": 2, "gems": [{"name": "Caltrops"}, {"name": "Rearm I"}]}]
+    rates = {1: [{"name": "Fire Trap", "cooldown": 6 / 1.3}], 2: [{"name": "Caltrops"}]}
+    build = _infiltrator_build(["The Lord's Labyrinth", "Maligaro's Workshop"], groups, rates)
+    build.ctx = ctx
     monkeypatch.setattr(models, "press_choices", lambda build: None)
-    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its cooldown", False))
+    monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its rate", False))
     mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Fire Trap"), {"Speed": 1 / 6})
-    darts = (1 / 6 + 0.2) / (1 / 6)
+    darts = (1 / 6 + 0.2 * 1.25) / (1 / 6)  # (Fire Trap's own detonations + Caltrops' x (1 + Rearm I's 25%))
     assert mods[0]["value"] == pytest.approx(100 * darts * 120 / 352, abs=0.01)
     assert mods[0][models.HIT_CUT_PER_USE] == pytest.approx(1 + darts)
-    assert "Null Trap 0.200/s" in notes[0]["basis"] and "RE-CHECK at 1.0" in notes[0]["basis"]
+    assert "Caltrops 0.250/s (x1.25 Rearm)" in notes[0]["basis"] and "x 1.30 recovery" in notes[0]["basis"]
     assert "Maligaro's Workshop" in notes[1]["basis"] and notes[1]["value"] == 0
+    # a non-Hazard Attack main: the side Hazards' darts still count, against its own 122%
+    groups[0]["gems"] = [{"name": "Shadow Extraction"}]
     mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
-    assert mods == [] and notes[0]["value"] == 0  # (no trap main skill to score darts against: 0, said)
+    assert mods[0]["value"] == pytest.approx(100 * 0.25 * 120 / 122, abs=0.01)
+    # no Hazard skill: 0, with a note and a play line (never silent)
+    groups.pop()
+    mods, notes = infiltrator.infiltrator_model(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
+    assert mods == [] and notes[0]["value"] == 0 and "Add a Hazard skill" in notes[0]["play"]
     assert infiltrator.infiltrator_model(_infiltrator_build([], [], {}), SimpleNamespace(name="Fire Trap"),
                                          {"Speed": 1 / 6}) == ([], [])

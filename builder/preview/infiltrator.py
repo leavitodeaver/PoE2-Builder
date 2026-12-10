@@ -58,63 +58,140 @@ def extra_cooldown_uses(build: Any) -> int:
     return int(EXPERT_PLANNING in allocated(build))
 
 
-def darts_per_use(uses: float, side_detonations: float, darts_on_boss: int = DART_ON_BOSS) -> float:
-    """Darts hitting the boss a main-skill use: one Dart Traps trigger a detonation (the main's and its side traps'),
-    capped by Dart Traps' own 0.4 s cooldown (5 uses, one at a time: 2.5 a second sustained)."""
-    if uses <= 0:
-        return 0.0
-    triggers = min(uses + max(0.0, side_detonations), 1 / DART_COOLDOWN)
-    return darts_on_boss * triggers / uses
+# Hazards (AUDIT68 A67-50: not only traps). A skill is a Hazard skill when the game data says so: its gem's "hazard" tag
+# or PoB's SkillType Hazard (PoB's gem dump: Brambleslam, Caltrops, Conductive Runes, Ice Shards, Spearfield, Trail of
+# Caltrops and the Hazard supports), or models.HAZARD_SKILLS (MECHB31: the game files' is_hazard stat sets); KeywordPopups
+# "Hazard": objects created in the world, destroyed when traversed by an enemy; 1.0.0 lines 590 / 1727 (Conductive
+# Runes a Hazard in 1.0). (checked: PoB gems.json tags, PoB SkillType 203, KeywordPopups 415, 1.0.0 lines 590-594 /
+# 1323-1324 / 1727; AUDIT68's search.) The 1.0 trap skills: Null Trap's poe2db card carries the Hazard tag (8 Dec);
+# every trap skill read as one (best judgment, RE-CHECK at 1.0: the other trap cards' tags weren't read).
+# Rearm (1.0.0 lines 1323-1324: Rearm I 25%, Rearm II 35% chance to rearm after a trigger; 0.5's 20 / 30): one more
+# detonation at that chance (a rearmed Hazard taken to rearm once: the lower reading; row: again and again, 1 / (1 - p)).
+REARM_1_0 = {"Rearm I": 25.0, "Rearm II": 35.0}
+REARM_0_5 = {"Rearm I": 20.0, "Rearm II": 30.0}
 
 
-def _trap_row(build: Any, name: str) -> dict:
+def _gem(build: Any, name: str) -> dict:
     from builder.preview import gem_rows
 
     gem = (getattr(build, "ctx", None) and build.ctx.gems.get(name)) or {}
     row = next((r for r in gem_rows() if r.get("name") == name), {})
-    return {**row, **({"weaponTypes": gem.get("weaponTypes")} if gem.get("weaponTypes") else {})}
+    return {**row, **gem, "model": row.get("model") or {}}
 
 
-def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
-    """(mods on the main skill, notes) for The Lord's Labyrinth's Dart Traps (infiltrator.json's reading)."""
+def is_hazard(build: Any, name: str) -> bool:
     from builder.preview.traps import TRAP_TYPE
+    from builder.search import models
+
+    gem = _gem(build, name)
+    tags = {str(t).lower() for t in gem.get("tags") or []}
+    return ("hazard" in tags or "Hazard" in (gem.get("skillTypes") or []) or name in models.HAZARD_SKILLS
+            or TRAP_TYPE in (gem.get("weaponTypes") or []))
+
+
+def rearm_chance(group: dict) -> float:
+    """The Rearm supports in a Hazard skill's group (1.0's numbers under the 1.0 rules), as a share, at most 1."""
+    from builder import rules10
+
+    table = REARM_1_0 if rules10.on() else REARM_0_5
+    return min(1.0, sum(table.get(g.get("name"), 0.0) for g in group.get("gems") or []
+                        if g.get("enabled", True)) / 100)
+
+
+def recovery_ratio(build: Any, groups: list[dict]) -> tuple[float, str]:
+    """The build's cooldown recovery (1 + increased), read off a trap group's PoB cooldown against its row's base
+    (Expert Planning's 30% comes in through PoB's own line once the node is in the tree); 1.0 with none to read."""
+    from builder.search import models
+
+    for g in groups:
+        for gem in g.get("gems") or []:
+            base = models.number(_gem(build, gem.get("name")).get("model", {}).get("cooldown"))
+            if base <= 0:
+                continue
+            row = next((r for r in build.call("useRates", indices=[g["index"]])["rates"]
+                        if r.get("name") == gem.get("name")), None)
+            now = models.number((row or {}).get("cooldown"))
+            if now > 0:
+                return base / now, f"{gem.get('name')}'s {now:.2f} s cooldown against its {base:g} s"
+    return 1.0, "no cooldown to read it from: 1.0 (an UNDERCOUNT with Cooldown Recovery)"
+
+
+def darts_per_use(uses: float, detonations: float, darts_on_boss: int = DART_ON_BOSS, recovery: float = 1.0) -> float:
+    """Darts hitting the boss a main-skill use: one Dart Traps trigger a Hazard detonation, capped by Dart Traps' own
+    0.4 s cooldown sped by the build's recovery (5 uses recovering one at a time: UNVERIFIED for 1.0)."""
+    if uses <= 0:
+        return 0.0
+    triggers = min(max(0.0, detonations), max(1.0, recovery) / DART_COOLDOWN)
+    return darts_on_boss * triggers / uses
+
+
+def detonations(build: Any, main: Any, stats: dict) -> tuple[float, list[str], list[dict]]:
+    """(Hazard detonations a second, how, groups): every enabled Hazard skill, main and side, at its own use rate x the
+    Hazards a use sets off on the boss (the main's: models.hazards_on_boss; a side skill's: one, a lower bound) x (1 +
+    its Rearm chance)."""
     from builder.search import conditions, models
 
-    label = f"The Lord's Labyrinth's Dart Traps (Infiltrator, provisional){ASTERISK}"
-    row = _trap_row(build, main.name)
-    if TRAP_TYPE not in (row.get("weaponTypes") or []):
-        return [], [{"label": label, "value": 0, "confidence": "LOW",
-                     "basis": (f"Dart Traps fire when the build's Hazards (its traps) detonate, scored against a trap "
-                               f"main skill's own damage; {main.name} isn't one: 0{ASTERISK}")}]
-    own = models.number((row.get("model") or {}).get("damage_pct"))
-    uses = models.number(models.at_main_share(stats).get("Speed"))
     groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
-    side, parts = 0.0, []
+    total, parts = 0.0, []
     for g in groups:
         for gem in g.get("gems") or []:
             name = gem.get("name")
-            if name == main.name or TRAP_TYPE not in (_trap_row(build, name).get("weaponTypes") or []):
+            if not gem.get("enabled", True) or not is_hazard(build, name):
                 continue
-            rate = next((r for r in build.call("useRates", indices=[g["index"]])["rates"] if r.get("name") == name), None)
-            each = conditions.skill_use_rate(rate, models.press_choices(build))[0] if rate else 0.0
-            side += each
-            parts.append(f"{name} {each:.3f}/s")
-    darts = darts_per_use(uses, side)
+            rearm = rearm_chance(g)
+            if name == main.name:
+                rate = models.number(models.at_main_share(stats).get("Speed"))
+                per, _ = models.hazards_on_boss(main, stats)
+            else:
+                row = next((r for r in build.call("useRates", indices=[g["index"]])["rates"] if r.get("name") == name),
+                           None)
+                rate = (models.number(row.get("speed")) if row and row.get("triggered") else
+                        conditions.skill_use_rate(row, models.press_choices(build))[0] if row else 0.0)
+                per = 1.0
+            each = rate * per * (1 + rearm)
+            if each > 0:
+                total += each
+                parts.append(f"{name} {each:.3f}/s" + (f" (x{1 + rearm:.2f} Rearm)" if rearm else ""))
+    return total, parts, groups
+
+
+def labyrinth_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(mods on the main skill, notes) for The Lord's Labyrinth's Dart Traps (see above)."""
+    from builder.search import models
+
+    label = f"The Lord's Labyrinth's Dart Traps (Infiltrator, provisional){ASTERISK}"
+    gem = _gem(build, main.name)
+    if "Attack" not in (gem.get("skillTypes") or []):
+        return [], [{"label": label, "value": 0, "confidence": "LOW",
+                     "basis": (f"Dart Traps are Attacks scored against the main skill's own Attack Damage; {main.name} "
+                               f"isn't an Attack: 0 (row: an Attack main with the build's Hazards){ASTERISK}")}]
+    own = models.number(gem["model"].get("damage_pct")) or 100 * models.number(
+        build.call("stats", fields=["LedgerBaseMultiplier"]).get("LedgerBaseMultiplier"))
+    uses = models.number(models.at_main_share(stats).get("Speed"))
+    total, parts, groups = detonations(build, main, stats)
+    recovery, rec_how = recovery_ratio(build, groups)
+    darts = darts_per_use(uses, total, recovery=recovery)
     k = darts * DART_PCT / own if own > 0 else 0.0
     if k <= 0:
         return [], [{"label": label, "value": 0, "confidence": "LOW",
-                     "basis": f"no detonation read ({main.name} {uses:.3f} uses/s): 0{ASTERISK}"}]
-    every = darts_per_use(uses, side, DART_PROJECTILES) * DART_PCT / own
+                     "basis": (f"Dart Traps fire when one of the build's Hazards detonates, and {main.name}'s build "
+                               f"uses no Hazard skill (traps, Caltrops, Spearfield, Conductive Runes, Ice Shards, "
+                               f"Brambles ...): 0. Row: a Hazard skill beside it fires them{ASTERISK}"),
+                     "play": (f"Add a Hazard skill (a trap, Caltrops, Spearfield ...) beside {main.name}: each "
+                              f"detonation fires Dart Traps{ASTERISK}")}]
+    every = darts_per_use(uses, total, DART_PROJECTILES, recovery) * DART_PCT / own
     return ([models.with_hits_per_use(models.raw_mod("DPS", "MORE", 100 * k, main.name), 1 + darts)],
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "LOW",
-              "basis": (f"each detonation of the build's traps ({main.name} {uses:.3f}/s"
-                        + (f"; {'; '.join(parts)}" if parts else "") + f") Triggers Dart Traps (at most "
-                        f"{1 / DART_COOLDOWN:g} a second: its 0.4 s cooldown): {darts:.2f} dart(s) on the boss a use, "
-                        f"one of its 4 (the Projectile group rule), each {DART_PCT:g}% against {main.name}'s {own:g}% "
-                        f"(the same weapon and modifiers taken to apply, LOW): x{1 + k:.2f}. Rows: all 4 darts "
-                        f"x{1 + every:.2f}; its Poison and Maim not counted (an UNDERCOUNT). Provisional (fan wiki); "
-                        f"traps taken as Hazards: RE-CHECK at 1.0{ASTERISK}"),
-              "play": (f"Throw {main.name} under the boss: each detonation fires Dart Traps around it{ASTERISK}")}])
+              "basis": (f"each detonation of the build's Hazards ({'; '.join(parts)}: {total:.3f}/s) Triggers Dart "
+                        f"Traps, at most {recovery / DART_COOLDOWN:.2f} a second (its 0.4 s cooldown x {recovery:.2f} "
+                        f"recovery: {rec_how}): {darts:.2f} dart(s) on the boss a {main.name} use, one of its 4 (the "
+                        f"Projectile group rule), each {DART_PCT:g}% against {main.name}'s {own:g}% (the same weapon and "
+                        f"modifiers taken to apply, LOW): x{1 + k:.2f}. Rows: all 4 darts x{1 + every:.2f}; a side "
+                        f"Hazard skill's use taken to set off one Hazard on the boss (a lower bound); its Poison and "
+                        f"Maim not counted (an UNDERCOUNT). Provisional (fan wiki); every trap taken as a Hazard: "
+                        f"RE-CHECK at 1.0{ASTERISK}"),
+              "play": (f"Keep the boss on your Hazards ({', '.join(p.split(' ')[0] for p in parts)}): each detonation "
+                       f"fires Dart Traps around it{ASTERISK}")}])
 
 
 def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:

@@ -83,8 +83,8 @@
     "Grants Skill: Dart Traps",
     "Trigger Dart Traps when one of your Hazards detonates"
    ],
-   "dps": "Dart Traps (poe2db 1.0: 120% Attack Damage, 0.4 s cooldown, 5 uses, 4 projectiles in a circle, Poison and Maim) each time the build's Hazards detonate",
-   "model": "infiltrator.labyrinth_model: one Dart Traps trigger a detonation of the build's trap skills (traps taken as Hazards: RE-CHECK at 1.0), one of its 4 darts on the boss (the Projectile group rule; row: all 4), each 120% against the main trap skill's own Attack Damage (LOW), capped at its 2.5 a second; no trap: 0",
+   "dps": "Dart Traps (poe2db 1.0: 120% Attack Damage, 0.4 s cooldown, 5 uses, 4 projectiles in a circle, Poison and Maim) each time one of the build's Hazards detonates",
+   "model": "infiltrator.labyrinth_model (AUDIT68 A67-50): one Dart Traps trigger a detonation of every Hazard skill the build uses, main and side, at its own use rate x the Hazards a use sets off on the boss x (1 + its Rearm chance); Hazard skills by the game data's tag (gem tag 'hazard', PoB SkillType Hazard, the game files' is_hazard list; checked: PoB gems.json, KeywordPopups 415, 1.0.0 lines 590 / 1727) plus every 1.0 trap (Null Trap's card is tagged Hazard; the rest best judgment, RE-CHECK); one of its 4 darts on the boss (row: all 4), each 120% against the main Attack's own Attack Damage; capped at its 0.4 s cooldown sped by the build's Cooldown Recovery; no Hazard skill or a non-Attack main: 0 with a note",
    "confidence": "LOW-MEDIUM (fan wiki; provisional: replace from the 11 Dec PassiveSkills)"
   },
   {
