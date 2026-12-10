@@ -311,6 +311,30 @@ do
 	end
 end
 
+-- (POBA3B, probes POE2T18206 / 18207; an UNDERCOUNT) "Empowered Attacks deal N% increased Damage" is PoB's EmpoweredIncrease INC
+-- tagged Condition:Empowered (ModParser 2705). CalcOffence 3747-3757 already applies it only at the Empowered uptime
+-- (ExertedAttackUptimeRatio: Infernal Cry and the Ancestral sources), but sums it under the condition, which nothing in
+-- our runs sets (only the "Is the skill Empowered?" box, which would switch every Empowered-only line on at 100%), so it
+-- counted 0: Rolling Slam + Infernal Cry (38% uptime) + a 50% line, 1.354 DPS with or without the line, 1.539 with the
+-- box. The tag is dropped here; the uptime scaling stays PoB's. Our models that add Empowered shares above PoB's
+-- (models.py kalguur_empowered_model, the Shapeshift boosted Strikes) already take PoB's count at that uptime.
+do
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		for _, mod in ipairs(type(list) == "table" and list or { }) do
+			if mod.name == "EmpoweredIncrease" then
+				for i = #mod, 1, -1 do
+					if type(mod[i]) == "table" and mod[i].type == "Condition" and mod[i].var == "Empowered" then
+						table.remove(mod, i)
+					end
+				end
+			end
+		end
+		return list, extra
+	end
+end
+
 -- "<a line PoB parses> per Rune Socketed in Equipped Items" (COV42; Emergent Possibility in gloves, MECHB37 item 1): the
 -- game wraps it over two lines, which PoB parses apart ("... random Element per" and "Rune Socketed in Equipped
 -- Items", each to nothing). The ledger hands the item the joined sentence (items-cov42.yaml); here its first part is

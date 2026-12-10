@@ -66,3 +66,16 @@ def test_mark_skill_effect_reaches_marks():
     assert tree == [{"id": 1, "entry": "pob-audit-3-mark-skill-effect",
                      "lines": ["12% increased Curse Effect of Mark Skills"],
                      "drop": "12% increased Effect of your Mark Skills"}]
+
+
+def test_empowered_increase_condition_dropped():
+    """POBA3B: "Empowered Attacks deal N% increased Damage" counted 0 (EmpoweredIncrease under Condition:Empowered, which
+    nothing in our runs sets); PoB scales it by the Empowered uptime itself (CalcOffence 3747-3757). The bridge's parse
+    wrapper drops only that condition from EmpoweredIncrease mods (probes POE2T18206 / 18207: Rolling Slam + Infernal
+    Cry 38% uptime + a 50% line, 1.354 -> 1.539 DPS; no Empowered source: unchanged)."""
+    text = BRIDGE.read_text(encoding="utf-8")
+    at = text.index("(POBA3B, probes POE2T18206 / 18207; an UNDERCOUNT)")
+    body = text[at:text.index("\nend\n", at)]
+    assert 'mod.name == "EmpoweredIncrease"' in body
+    assert 'mod[i].type == "Condition" and mod[i].var == "Empowered"' in body and "table.remove(mod, i)" in body
+    assert "modLib.parseMod = function(line, ...)" in body and body.count("\ndo\n") == 1
