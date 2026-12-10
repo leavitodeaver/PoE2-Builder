@@ -117,6 +117,10 @@ def test_rune_text_orders_for_new_lines():
 
 # (one case per RUNE_TEXT_10 entry: name, slot, the 1.0 lines, the 1.0 Bonded lines or None (kept))
 RUNE_CASES_10 = [
+    ('Lesser Mind Rune', 'weapon', ['Leeches 5% of Physical Damage as Mana'], None),
+    ('Mind Rune', 'weapon', ['Leeches 6% of Physical Damage as Mana'], None),
+    ('Greater Mind Rune', 'weapon', ['Leeches 7% of Physical Damage as Mana'], None),
+    ('Perfect Mind Rune', 'weapon', ['Leeches 8% of Physical Damage as Mana'], None),
     ('Lesser Iron Rune', 'staff', ['25% increased Spell Damage'], ['15% increased Immobilisation buildup']),
     ('Lesser Iron Rune', 'wand', ['25% increased Spell Damage'], ['15% increased Immobilisation buildup']),
     ('Iron Rune', 'staff', ['40% increased Spell Damage'], ['15% increased Immobilisation buildup']),

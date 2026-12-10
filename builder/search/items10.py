@@ -254,6 +254,11 @@ RUNE_FLAGS_10 = {
 RUNE_TEXT_10: dict[str, dict[str, dict]] = {
     # 1402: "The Legacy of Hoghunt Rune now grants +3% to Critical Hit Chance (previously +5%)"
     "Legacy of Hoghunt": {"two hand mace": {"lines": ["+3% to Critical Hit Chance", "Maim on Critical Hit"]}},
+    # 1418: "Mind Runes now grant Leeches 5/6/7/8% of Physical Damage as Mana when socketed in Martial Weapons (previously 2/3/4/5%)"
+    "Lesser Mind Rune": {"weapon": {"lines": ["Leeches 5% of Physical Damage as Mana"]}},
+    "Mind Rune": {"weapon": {"lines": ["Leeches 6% of Physical Damage as Mana"]}},
+    "Greater Mind Rune": {"weapon": {"lines": ["Leeches 7% of Physical Damage as Mana"]}},
+    "Perfect Mind Rune": {"weapon": {"lines": ["Leeches 8% of Physical Damage as Mana"]}},
     # 1416: "Iron Runes now grant 25/40/50/60% Increased Spell Damage when socketed in Wand or Staff items (previously 20/25/30/35%)";
     # 1417: "Iron Rune Bonded Modifiers on Wand or Staff now grant 15% increased Immobilisation Buildup (previously Break Armour on
     # Critical Hit with Spells equal to 12% of Physical Damage dealt)" (one rune, two lines: one commit)
