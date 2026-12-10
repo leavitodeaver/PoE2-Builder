@@ -61,8 +61,13 @@ def read_item(text: str, data: GameData, slot: str | None = None) -> OwnedRead:
     read.rarity, read.name = parsed.rarity, parsed.name
     bases = {b["name"]: b for b in data.bases}
     if read.unique and "unidentified" not in parsed.flags and not any(u["name"] == read.name for u in data.uniques):
-        read.error = f"PoB knows no unique named '{read.name}'"
-        return read
+        # (UI7; A67-99; the manager 10 Dec 15:57) a unique PoB doesn't list (tomorrow: every new 1.0 unique) is still
+        # usable: the search equips the pasted text (gear.setup_owned: nothing looks the name up), and PoB reads its
+        # lines; a line it can't read is reported by the search
+        note = (f"Path of Building doesn't list a unique named '{read.name}' yet (new in 1.0?): the build uses the "
+                f"lines you pasted.")
+        if read.card is not None:
+            read.card["notes"] = [*read.card.get("notes", []), note]
     base = bases.get(parsed.base)
     if base is None:
         read.error = (f"PoB knows no item base in '{' / '.join(parsed.header[:2])}': the line after the name should be "

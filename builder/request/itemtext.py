@@ -119,6 +119,9 @@ class ItemText:
     flags: list[str] = field(default_factory=list)  # corrupted / unidentified / mirrored / sanctified / ...
     note: str = ""
     variant: str = ""  # the unique list's variant shown ("Current")
+    # (UI7; AUDIT74 A67-99) no Rarity line and the shape doesn't settle rare vs unique: the rarities the page offers
+    # in one click (the read one first); empty when the rarity is given or settled
+    rarity_choices: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # what was worked out, in plain words
     error: str | None = None
 
@@ -130,7 +133,7 @@ class ItemText:
             "item_class": self.item_class, "item_level": self.item_level, "quality": self.quality,
             "properties": self.properties, "requires": self.requires, "sockets": self.sockets, "runes": self.runes,
             "mods": [m.as_dict() for m in self.mods], "flags": self.flags, "note": self.note, "variant": self.variant,
-            "notes": self.notes,
+            "notes": self.notes, "rarity_choices": self.rarity_choices,
         }
 
     def pob_text(self) -> str:
@@ -197,6 +200,59 @@ def infer_rarity(first: str, second: str | None, cat: Catalogue) -> tuple[str, s
     shown = f"'{first}'" + (f" or '{second}'" if second else "")
     return None, (f"its first line {shown} names no unique and no item base Path of Building knows; the first lines "
                   f"should be the item's name and then its base type (e.g. 'Doom Crusher' then 'Blacksmith Maul')")
+
+
+# (UI7; AUDIT74 A67-99; the manager 10 Dec 15:57: tomorrow every NEW 1.0 unique is one the shipped PoB doesn't list) A
+# paste with no Rarity line whose name line names no unique PoB knows, followed by a base line, reads as RARE above;
+# its other lines say whether it is really a unique. SIGNS, not proofs:
+# - unique: PoB's unique-list lines (Variant / Selected Variant / Alt Variant / Source / League / Upgrade / Version /
+#   Unreleased spec lines, {variant:...} lines). PoB fills variantList only from 'Variant:' lines (Item.lua 594) and
+#   writes them back only from it (2017-2019); its unique files use them, and so do 3 of its RARE templates
+#   (Data/Rares.lua 395-397, Purity Aura Sceptre: with Crafted / Suffix lines, so that paste has both kinds of sign);
+#   and a base no rare can have: PoB marks it hidden (not dropped as a normal base) AND a unique PoB knows uses it
+#   (checked 10 Dec on the vendored data: 20 bases; 231 of the 251 hidden bases are Runemastered / Runeforged / skill
+#   bases no unique uses, so 'hidden' alone settles nothing).
+# - rare: Prefix / Suffix spec lines naming an affix (PoB writes them for an item's affixes, Item.lua 1894-1900; a
+#   unique has none), {crafted} / {prefix} / {suffix} tags. NOT 'Item Level' (PoB writes it for every rarity, 1921)
+#   nor 'Crafted: true' (set by any advanced copy, 713).
+# Neither, or both: the read stays RARE and the page offers 'read as unique' in one click (rarity_choices). Flavour
+# text isn't used: a pasted rare's lines can be prose too (UNVERIFIED as a sign either way).
+UNIQUE_SPECS = {"Variant", "Selected Variant", "Has Variants", "Has Alt Variant", "Has Alt Variant Two",
+                "Has Alt Variant Three", "Has Alt Variant Four", "Has Alt Variant Five", "Selected Alt Variant",
+                "Selected Alt Variant Two", "Selected Alt Variant Three", "Selected Alt Variant Four",
+                "Selected Alt Variant Five", "Source", "League", "Upgrade", "Version", "Selected Version", "Unreleased"}
+RARE_SPECS = {"Prefix", "Suffix"}
+
+
+def unique_only_bases(data) -> frozenset[str]:
+    """Bases no rare can have: hidden in PoB's bases (not dropped as a normal base) and a known unique's base."""
+    key = id(data)
+    if key not in _unique_only:
+        used = {u.get("base") for u in data.uniques}
+        _unique_only[key] = frozenset(b["name"] for b in data.bases if b.get("hidden") and b["name"] in used)
+    return _unique_only[key]
+
+
+_unique_only: dict[int, frozenset[str]] = {}
+
+
+def rarity_shape(rest: list[str], base: str | None, data) -> tuple[list[str], list[str]]:
+    """(the unique signs, the rare signs) in a no-Rarity paste's lines after its name lines, in plain words."""
+    unique, rare = [], []
+    for line in rest:
+        spec = _spec(line)
+        if spec and spec[0] in UNIQUE_SPECS:
+            unique.append(f"a '{spec[0]}:' line (Path of Building's unique list)")
+        elif spec and spec[0] in RARE_SPECS and spec[1].strip() != "None":
+            rare.append(f"a '{spec[0]}:' line")
+        tags = {t.group(1).lower() for t in _TAG.finditer(line)}
+        if "variant" in tags:
+            unique.append("'{variant:...}' lines (a unique's versions)")
+        if tags & {"crafted", "prefix", "suffix"}:
+            rare.append("'{" + sorted(tags & {"crafted", "prefix", "suffix"})[0] + "}' lines (affixes)")
+    if base and base in unique_only_bases(data):
+        unique.append(f"the base '{base}', which only uniques have")
+    return list(dict.fromkeys(unique)), list(dict.fromkeys(rare))
 
 
 # Lines --------------------------------------------------------------------------------------------------------------
@@ -314,6 +370,19 @@ def parse(text: str, data) -> ItemText:
                 _, why = infer_rarity(header[0], following, cat)
             item.error = f"no Rarity line, and I couldn't work it out: {why}"
             return item
+        if rarity == "RARE" and len(header) == 2:  # (UI7; A67-99) an unknown name + a base: rare, or a new unique?
+            second = cat.base_in(header[1])
+            unique, rare = rarity_shape(lines[at:], second["name"] if second else None, data)
+            if unique and not rare:
+                rarity, why = "UNIQUE", (f"'{header[0]}' is no unique Path of Building knows (a new 1.0 unique?), but "
+                                         f"the text has a unique's shape: {'; '.join(unique)}")
+            elif rare and not unique:
+                why += f"; the text has a rare's shape: {'; '.join(rare)}"
+            else:
+                item.rarity_choices = ["RARE", "UNIQUE"]
+                why += ("; the rest of the text doesn't say whether it's a rare or a unique Path of Building doesn't "
+                        "list yet" + (f" (it has both: {'; '.join(unique + rare)})" if unique else "")
+                        + ": if it's a unique, read it as one")
         item.rarity, item.rarity_reason = rarity, why
         item.notes.append(f"No Rarity line: read as {rarity.lower()}, because {why}.")
     rest = lines[at:]

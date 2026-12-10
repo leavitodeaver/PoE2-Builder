@@ -281,3 +281,68 @@ def test_every_item_in_the_reference_builds_reads(data):
             if item.error or not item.base or not item.rarity_given:
                 problems.append((text.split("\n")[:3], item.error))
     assert count >= 50 and problems == []
+
+
+# (UI7; AUDIT74 A67-99; the manager 10 Dec 15:57: tomorrow every new 1.0 unique is one the shipped PoB doesn't list) -----
+
+NEW_UNIQUE_POB_UNIQUE_LIST = """Tomorrow's Promise
+Bloodstone Amulet
+Variant: Pre 1.0.0
+Variant: Current
+Implicits: 1
+{tags:life}+(30-40) to maximum Life
+{variant:1}10% increased Movement Speed
+{variant:2}15% increased Movement Speed
++(10-20)% to Fire Resistance"""
+
+UNKNOWN_PLAIN = """Tomorrow's Promise
+Bloodstone Amulet
++(30-40) to maximum Life
++(10-20)% to Fire Resistance"""
+
+UNKNOWN_WITH_AFFIXES = """Grim Charm
+Bloodstone Amulet
+Crafted: true
+Prefix: IncreasedLife5
+Suffix: FireResist3
++35 to maximum Life
++15% to Fire Resistance"""
+
+
+def test_an_unknown_unique_in_pob_unique_list_shape_reads_as_unique(data):
+    from builder.request.owned import read_item
+
+    item = parse(NEW_UNIQUE_POB_UNIQUE_LIST, data)
+    assert item.error is None and item.rarity == "UNIQUE" and item.format == "pob-unique-list"
+    assert item.rarity_choices == [] and "a new 1.0 unique?" in item.rarity_reason and "'Variant:' line" in item.rarity_reason
+    assert item.pob_text() == item.raw  # PoB reads its own unique-list shape as a unique (no Rarity line put in)
+    read = read_item(NEW_UNIQUE_POB_UNIQUE_LIST, data)
+    assert read.error is None and read.unique and read.slot == "Amulet"
+    assert any("doesn't list a unique named 'Tomorrow's Promise'" in n for n in read.card["notes"])
+
+
+def test_an_unknown_name_with_no_signs_offers_both_rarities_in_one_click(data):
+    from builder.request.owned import read_item
+
+    item = parse(UNKNOWN_PLAIN, data)
+    assert item.rarity == "RARE" and item.rarity_choices == ["RARE", "UNIQUE"]
+    assert "if it's a unique, read it as one" in item.rarity_reason
+    assert item.card()["rarity_choices"] == ["RARE", "UNIQUE"]
+    # the page's click: a Rarity line in front of the paste
+    read = read_item("Rarity: Unique\n" + UNKNOWN_PLAIN, data)
+    assert read.error is None and read.unique and read.card["rarity_choices"] == []
+
+
+def test_affix_lines_keep_an_unknown_name_rare(data):
+    item = parse(UNKNOWN_WITH_AFFIXES, data)
+    assert item.rarity == "RARE" and item.rarity_choices == [] and "a rare's shape" in item.rarity_reason
+
+
+def test_a_unique_only_base_reads_as_unique(data):
+    from builder.request.itemtext import unique_only_bases
+
+    bases = unique_only_bases(data)
+    assert bases and all(b.startswith(("Runemastered", "Runeforged")) is False for b in bases)
+    base = sorted(bases)[0]
+    item = parse(f"Tomorrow's Promise\n{base}\n+10% to Fire Resistance", data)
+    assert item.rarity == "UNIQUE" and "which only uniques have" in item.rarity_reason

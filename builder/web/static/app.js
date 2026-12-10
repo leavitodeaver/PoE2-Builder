@@ -786,6 +786,15 @@ function setupOwned() {
       // (UI4) what the reader worked out itself (a missing Rarity line, a unique's version) is said beside it
       const worked = (read.card?.notes ?? []).filter((note) => !/^Properties marked/.test(note)).join(" ");
       preview(read.error ? `Can't use it: ${read.error}` : `Read: ${describeOwned(read)}. Not counted in the budget.${worked ? ` ${worked}` : ""}`, !read.error, read);
+      // (UI7; A67-99) no Rarity line and the text doesn't settle rare vs unique (a unique PoB doesn't list yet, e.g. a new
+      // 1.0 one): one click reads it as the other rarity (a Rarity line put in front of the paste)
+      for (const rarity of (read.card?.rarity_choices ?? []).filter((r) => r !== read.rarity)) {
+        $("owned-preview").append(" ", el("button", { type: "button", class: "owned-rarity", onclick: () => {
+          $("owned-text").value = `Rarity: ${rarity[0]}${rarity.slice(1).toLowerCase()}
+${text}`;
+          $("owned-read").click();
+        } }, `Read it as ${rarity.toLowerCase()}`));
+      }
     } catch (error) {
       preview(`Couldn't read it: ${error.message}`, false);
     }

@@ -85,7 +85,9 @@ def test_an_item_pob_cant_read_is_an_error_naming_why(data):
     assert read_item("Doom Crusher\nBlacksmith Maul", data).error is None
     assert "couldn't work it out" in read_item("Doom Crusher\nNot A Real Maul", data).error
     assert "no item base" in read_item("Rarity: Rare\nDoom Crusher\nNot A Real Maul", data).error
-    assert "no unique named" in read_item("Rarity: Unique\nNobody's Hammer\nBlacksmith Maul", data).error
+    # (UI7; A67-99) a unique PoB doesn't list (a new 1.0 one) is used from its pasted lines, with a note
+    unknown = read_item("Rarity: Unique\nNobody's Hammer\nBlacksmith Maul", data)
+    assert unknown.error is None and unknown.unique and any("doesn't list a unique named" in n for n in unknown.card["notes"])
     assert read_item("Rarity: Unique\nBrain Rattler\nStudded Greatclub", data).error is None
 
 
@@ -143,6 +145,15 @@ def test_a_pasted_rare_without_its_rarity_line_reaches_pob_as_a_rare(engine):
     search, _ = _search(engine, owned_items=[{"text": no_rarity}])
     items = {i["slot"]: i for i in search.build.call("facts", fields=[])["items"]}
     assert items["Weapon 1"]["name"] == "Doom Crusher" and items["Weapon 1"]["rarity"] == "RARE"
+
+
+def test_a_unique_pob_doesnt_list_reaches_pob_as_a_unique_from_its_lines(engine):
+    # (UI7; A67-99) tomorrow's new 1.0 uniques: PoB's unique-list shape, a name PoB doesn't know -> equipped as pasted
+    from tests.test_itemtext import NEW_UNIQUE_POB_UNIQUE_LIST
+
+    search, _ = _search(engine, owned_items=[{"text": NEW_UNIQUE_POB_UNIQUE_LIST}])
+    items = {i["slot"]: i for i in search.build.call("facts", fields=[])["items"]}
+    assert items["Amulet"]["name"] == "Tomorrow's Promise" and items["Amulet"]["rarity"] == "UNIQUE"
 
 
 def test_an_owned_required_unique_costs_nothing_in_the_budget(engine):
