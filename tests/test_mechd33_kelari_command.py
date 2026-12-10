@@ -43,8 +43,9 @@ def test_a_command_row_in_a_side_group_is_not_charged_twice():
             return [{"index": 1, "gems": [{"name": "Spark"}]}, {"index": 4, "gems": [{"name": models.KELARI}]}]
 
         def call(self, what, **kw):
-            return {"rates": [{"index": 4, "name": "Command", "manaCost": 78.0}]}
+            return {"rates": [{"index": 4, "name": "Command", "manaCost": 78.0,
+                               "skillId": "CommandCorpseBeetleExplodePlayer"}]}
 
     granted = {models.press_uses_key(4, "Command"): 0.5}
     assert side_mana_spend(_Build(), {}, granted=granted)[0] == pytest.approx(39.0)
-    assert side_mana_spend(_Build(), {}, granted=granted, skip_rows=("Command",))[0] == 0.0
+    assert side_mana_spend(_Build(), {}, granted=granted, skip_ids=models.ITEM_CHARGED_COMMAND_IDS)[0] == 0.0

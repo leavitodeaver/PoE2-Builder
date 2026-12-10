@@ -2378,9 +2378,10 @@ COMMAND_FULL_CHARGE = frozenset({"Supporting Fire"})
 # ManaPerSecondCost (CalcOffence 6217: the main skill's own cost x its speed; it has no entry at all for the Brutes',
 # Reavers', Snipers', Mages' and Arsonists' Commands, Data/Skills: Gems.lua only), so Assumptions.press_mana charges
 # each at the presses build.item_presses records (command_press_time's and the Commands' own models', the button cap's
-# record) to the cost cap's Mana. The build's cost modifiers on them are not read (the base cost: MEDIUM). The djinns'
-# Commands (their own costs, 29-2371 at level 20) are pressed by djinn_commands_model, not recorded there: a GAP named
-# (MECH-A's model), as is a Tamed Beast's / Packleader-style Companion Command (unmapped, COMMANDS' note).
+# record) to the cost cap's Mana. The build's cost modifiers on them are not read (the base cost: MEDIUM). (MECHD33,
+# AUDIT73 A67-95) The djinns' Commands are DJINN_COMMAND_MANA's, at djinn_commands_model's presses (item_presses keyed by
+# the Command's name). A Companion's Command (CommandCompanionPlayer) and Unload Ammo cost nothing (CostTypes empty,
+# 26650308).
 COMMAND_MANA = {
     "Supporting Fire": (8, 9, 11, 13, 15, 17, 19, 22, 25, 28, 32, 36, 40, 45, 50, 55, 61, 68, 75, 83, 92, 101,
                         112, 123, 135, 148, 162, 178, 195, 213, 233, 254, 278, 303, 330, 360, 392, 427, 464, 505),
@@ -2407,6 +2408,43 @@ COMMAND_MANA = {
     "Kelari's Malediction": (7, 9, 10, 12, 14, 16, 18, 21, 23, 27, 30, 34, 38, 42, 47, 52, 58, 64, 71, 78, 86, 95, 105,
                              115, 127, 139, 152, 167, 183, 200, 219, 239, 261, 284, 310, 338, 368, 401, 436, 474),
 }
+# (MECHD33, AUDIT73 A67-95, an OVERCOUNT where the Mana cap binds: free Mana) The djinn Commands' Mana a press by level
+# 1-40, by djinn_commands_model's Command names (its presses in item_presses). Checked: every GrantedEffects id holding
+# "Djinn" and ending "Player", with its GrantedEffectsPerLevel CostAmounts and CostTypes (game 26650308,
+# scratch/mechd33_djinnids.py); PoB's three (Data/Skills other.lua: CommandSandDjinnKnifeThrowPlayer 3, CommandWater-
+# DjinnBubblePlayer 7, CommandFireDjinnLivingBombPlayer 2 at level 1) agree. Not charged (named): Kelari's Judgment
+# (CommandSandDjinnHandSlamPlayer: CostTypes [9], not Mana's 0, 232 at level 1; which resource is UNVERIFIED), Ruzhan's
+# Fury and Ruzhan's Zealotry (no player Command granted effect in 26650308: nothing to charge, checked by the same
+# search). Navira's Bubble / Oasis / ES Recharge Commands aren't in DJINN_COMMANDS; PoB's Bubble row is charged by the
+# side groups (side_mana_spend) as any skill row.
+DJINN_COMMAND_MANA = {
+    "Kelari's Brutality": (3, 4, 5, 5, 6, 7, 8, 10, 11, 12, 14, 16, 18, 20, 22, 25, 27, 30, 34, 37, 41, 45, 50, 55, 61,
+                           66, 73, 80, 88, 96, 105, 114, 125, 136, 149, 162, 177, 192, 209, 228),
+    "Kelari's Deception": (5, 6, 7, 9, 10, 12, 13, 15, 17, 19, 22, 25, 28, 31, 34, 38, 43, 47, 52, 58, 64, 70, 77, 85,
+                           94, 103, 113, 123, 135, 148, 162, 177, 193, 210, 229, 250, 272, 297, 323, 351),
+    "Ruzhan's Brand": (2, 3, 4, 4, 5, 6, 7, 7, 9, 10, 11, 12, 14, 15, 17, 19, 21, 24, 26, 29, 32, 36, 39, 43, 47, 52, 57,
+                       63, 68, 75, 82, 90, 98, 107, 116, 127, 138, 151, 164, 178),
+    "Ruzhan's Trap": (4, 5, 6, 7, 8, 9, 11, 12, 14, 16, 18, 20, 22, 25, 28, 31, 34, 38, 42, 47, 51, 57, 62, 69, 75, 83,
+                      91, 99, 109, 119, 130, 142, 155, 170, 185, 202, 220, 239, 260, 283),
+    "Ruzhan's Reckoning": (6, 7, 9, 10, 12, 14, 16, 18, 20, 23, 26, 29, 33, 36, 41, 45, 50, 56, 62, 68, 75, 83, 91, 100,
+                           110, 121, 132, 145, 159, 174, 190, 208, 227, 247, 270, 294, 320, 349, 379, 413),
+    "Navira's Fracturing": (3, 4, 4, 5, 6, 7, 8, 9, 10, 12, 13, 15, 17, 19, 21, 23, 26, 29, 32, 35, 39, 43, 47, 52, 57, 63,
+                            69, 76, 83, 91, 99, 108, 118, 129, 141, 153, 167, 182, 198, 215),
+}
+# (MECHD33, A67-95) The PoB / game skill id of each Command whose Mana press_mana charges from item_presses: PoB lists
+# some of them as rows of their own (Data/Skills: CommandPackleaderPlayer, CommandCorpseBeetleExplodePlayer,
+# CommandMistRavenPlayer, CommandMadFlightPlayer, CommandSandDjinnKnifeThrowPlayer, CommandFireDjinnLivingBombPlayer;
+# CommandWaterDjinnBubblePlayer is PoB's seventh, not ours), so side_mana_spend leaves exactly these ids out (one charge;
+# every other Command row, Bubble included, is charged there from PoB's own cost). The Skeletal minions' and Supporting
+# Fire's Commands have no PoB skill (checked: Data/Skills, every "Command: {0}" entry, 7).
+COMMAND_SKILL_IDS = {
+    "Azmerian Wolf": "CommandPackleaderPlayer", "Kelari's Malediction": "CommandCorpseBeetleExplodePlayer",
+    "Mist Raven": "CommandMistRavenPlayer", "Mad Flight": "CommandMadFlightPlayer",
+    "Kelari's Brutality": "CommandSandDjinnKnifeThrowPlayer", "Kelari's Deception": "CommandSandDjinnExplosiveTeleportPlayer",
+    "Ruzhan's Brand": "CommandFireDjinnLivingBombPlayer", "Ruzhan's Trap": "CommandFireDjinnFireRunesPlayer",
+    "Ruzhan's Reckoning": "CommandFireDjinnMeteorPlayer", "Navira's Fracturing": "CommandWaterDjinnGroundBurstPlayer",
+}
+ITEM_CHARGED_COMMAND_IDS = frozenset(COMMAND_SKILL_IDS.values())
 
 
 def command_kind(key: str) -> str | None:
@@ -2430,7 +2468,7 @@ def press_uses_key(index, name) -> str:
 def command_mana(minion: str, level: int | None) -> float:
     """(MECHBB7, COMMAND_MANA's note) the Command's base Mana a press at gem `level` (None: 20, R10_COMMON's item-granted
     skills at level 20); 0 for a Command not in the table."""
-    costs = COMMAND_MANA.get(minion)
+    costs = COMMAND_MANA.get(minion) or DJINN_COMMAND_MANA.get(minion)
     if not costs:
         return 0.0
     return float(costs[max(1, min(len(costs), int(level or 20))) - 1])

@@ -8377,6 +8377,9 @@ function bridge.useRates(args)
 			end
 			rates[#rates + 1] = {
 				index = index, name = calcs.getActiveSkillDisplayName(skill), active = active,
+				-- (MECHD33, A67-95) the row's granted effect id: Assumptions.press_mana leaves a Command row out of the
+				-- side groups' Mana only where item_presses charges that same Command (models.COMMAND_SKILL_IDS)
+				skillId = skill.activeEffect and skill.activeEffect.grantedEffect and skill.activeEffect.grantedEffect.id or nil,
 				-- (MECHB10) a DetonatesAfterTime skill's fuse, PoB's DetonationTime (base x inc x more)
 				detonationTime = output.DetonationTime and jsonNumber(output.DetonationTime) or nil,
 				-- (R10 MECHBB3, R101-48: Earthquake's 1.0 fuse is a detonation time, but 0.5's data gives it no
