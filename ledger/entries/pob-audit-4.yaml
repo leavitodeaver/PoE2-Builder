@@ -74,3 +74,21 @@
     The stand-ins cancel the local INC and add it with PoB's Global tag. Real PoB: POE2T18306.
   sources: ["data/game-26650308/tables/SoulCoreStats.json (row 468)", "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2424"]
   status: proposed
+
+- id: wrong-poba4-weapon-local-stun-buildup
+  title: '"Causes N% increased Stun Buildup" is the WEAPON''s own (local_hit_damage_stun_multiplier_+%): only Hits with that weapon, not every skill (POBA4 rank 60, WRONG-SCOPE)'
+  kind: pob_wrong
+  match: '^Causes (\(\d+-\d+\)|\d+)% increased Stun Buildup$'
+  replace: ['Hits with this Weapon have {1}% increased Stun Buildup']
+  confidence: high
+  notes: >-
+    Game (26650308): local_hit_damage_stun_multiplier_+% (Stats.json IsLocal true) on weapon affixes StunDamageIncrease1-6,
+    the mace implicits, three uniques, a corruption and the Stone Runes (weapon); the stat description "Causes {0}%
+    increased Stun Buildup" is the weapon's hits'. PoB parses the text to EnemyHeavyStunBuildup INC with no tag (global:
+    every skill's buildup, spells and the other hand included; CalcOffence 977 reads it for every skill). The replacement is
+    PoB's own weapon-local wording: Condition:{Hand}Attack (the weapon's hand), SkillType Attack, ModFlag Hit (bridge
+    parseLines POE2T18303). Applied on items only (rares' affixes / implicits, uniques, rune lines: items.corrected_item,
+    context.corrected_raw); the stat has no tree carrier. Real PoB: POE2T18306.
+  sources: ["data/game-26650308/tables/Stats.json (local_hit_damage_stun_multiplier_+%)",
+            "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:977"]
+  status: proposed

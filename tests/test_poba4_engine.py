@@ -113,3 +113,28 @@ def test_erians_cobble_bonded_defences_are_global(engine):
     plain, pob, fixed = all_three(False)
     print("BONDED OFF", plain, pob, fixed)
     assert pob["Armour"] == pytest.approx(plain["Armour"]) and fixed["Armour"] == pytest.approx(plain["Armour"])
+
+
+def test_weapon_stun_buildup_is_the_weapons_own(engine):
+    """POBA4 (4), rank 60: "Causes N% increased Stun Buildup" (local_hit_damage_stun_multiplier_+%) is the weapon's hits'
+    only. PoB applies it to every skill (a spell's buildup too); the ledger's replacement ("Hits with this Weapon have ...",
+    items.corrected_item) keeps it on the mace's attacks and off the spell."""
+    from builder.ledger.items import _bases, corrected_item
+
+    mace = next(n for n, b in _bases().items() if b["type"] == "One Hand Mace" and not b.get("hidden"))
+    raw = "\n".join(["Rarity: Rare", "Test Mace", mace, "Implicits: 0", "Causes 50% increased Stun Buildup"])
+    plain_raw = "\n".join(["Rarity: Rare", "Test Mace", mace, "Implicits: 0"])
+    assert "Hits with this Weapon have 50% increased Stun Buildup" in corrected_item(raw)
+
+    def buildup(skill, text):
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        engine.call("equip", slot="Weapon 1", raw=text, fields=[])
+        engine.call("addSkillGroup", text=f"{skill} 20/0 1", main=True)
+        return engine.call("stats", fields=["HeavyStunBuildupAvg"]).get("HeavyStunBuildupAvg") or 0.0
+
+    for skill, moves in (("Spark", False), ("Rolling Slam", True)):
+        plain, pob, fixed = buildup(skill, plain_raw), buildup(skill, raw), buildup(skill, corrected_item(raw))
+        print(skill, plain, pob, fixed)
+        assert pob > plain  # PoB: every skill
+        assert (fixed > plain) if moves else fixed == pytest.approx(plain)
