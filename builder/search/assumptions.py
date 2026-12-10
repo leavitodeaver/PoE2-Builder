@@ -10659,6 +10659,10 @@ class Assumptions:
             slam_mods, slam_notes = models.multi_set_model(main.name, main.stat_set, sets,
                                                            *(self.stampede_run(group) if stampede_main else ()))
             hand_mods, hand_notes = hand_mods + slam_mods, hand_notes + slam_notes
+            # (MECHBB6, AUDIT65 A65-212: 04cc09273's hits-a-use tag reached no reader: build.main_hits_per_use, through
+            # hit_cut. Only the tagged mods: the untagged ones are damage, not hits (Bonestorm's moved-explosion rescale,
+            # Stampede's per-set counts: Stampede's own tagging not decided here, named)
+            hit_cut(build, [m for m in slam_mods if models.HIT_CUT_PER_USE in m], main.name)
         if main is not None and group and (main.name, main.stat_set) in models.SET_FLAG_WHY:  # (GEM43: R59-3's melee row)
             sets = build.call("setRates", index=group["index"], active=group.get("mainActiveSkill") or 1)["sets"]
             flag_mods, flag_notes = models.set_flag_model(main.name, main.stat_set, sets)
