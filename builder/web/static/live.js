@@ -390,8 +390,10 @@ function renderSynopsis(s, run) {
   const n = (value) => (typeof value === "number" ? formatNumber(value) : "–");
   const stats = s.stats || {};
   const rows = [];
-  const row = (label, value, cls = "") => value ? rows.push(el("dt", {}, label), el("dd", { class: cls }, value)) : null;
-  const build = [s.mainSkill || s.skeleton, s.ascendClassName || s.className, s.level ? `level ${s.level}` : null].filter(Boolean).join(" · ");
+  const row = (label, value, cls = "") => (value && (!Array.isArray(value) || value.length) ? rows.push(el("dt", {}, label), el("dd", { class: cls }, value)) : null);
+  // (UI1) the main skill and supports open their hover cards, with the game's icons
+  const build = [s.mainSkill ? tipThing("skills", s.mainSkill) : s.skeleton, s.ascendClassName || s.className, s.level ? `level ${s.level}` : null]
+    .filter(Boolean).flatMap((part, i) => (i ? [" · ", part] : [part]));
   row("Build", build, "big");
   const clear = run.request?.objective !== "boss" && typeof s.clear === "number" ? ` · clear ~${formatNumber(s.clear)} (approximate)` : "";
   row("DPS", `${n(s.dps)}${clear}`, "big");
@@ -399,7 +401,7 @@ function renderSynopsis(s, run) {
     row("Defences", [`Life ${n(stats.Life)}`, `Energy shield ${n(stats.EnergyShield)}`, `Mana ${n(stats.Mana)}`,
       stats.Ward ? `Ward ${n(stats.Ward)}` : null, `Spare spirit ${n(stats.SpiritUnreserved)}`].filter(Boolean).join(" · "));
     row("Resistances", `Fire ${n(stats.FireResist)} · Cold ${n(stats.ColdResist)} · Lightning ${n(stats.LightningResist)} · Chaos ${n(stats.ChaosResist)}`);
-    row("Supports", s.supports?.length ? s.supports.join(", ") : "none");
+    row("Supports", s.supports?.length ? s.supports.flatMap((name, i) => [i ? ", " : null, tipThing("supports", name)]) : "none");
     row("Key items", keyItems(s.items));
     row("Passives", `${s.allocated} + ${s.ascendancyAllocated} ascendancy`);
   } else if (s.error) {

@@ -192,7 +192,10 @@
           when the search ends. Edit any field on the Build page while it runs and the search continues from its best
           build so far with the new settings.</p>
         <div id="run-progress" hidden>
+          <ol class="steps" id="run-steps" aria-label="The search's steps"></ol>
+          <p class="run-phase" id="run-phase" aria-live="polite"></p>
           <p id="run-notice" class="notice" role="status" hidden></p>
+          <div class="run-clock"><span id="run-clock"></span></div>
           <div class="progress"><div id="run-bar"></div></div>
           <p id="run-status" class="run-status" aria-live="polite"></p>
           <div id="run-synopsis" class="synopsis" hidden></div>

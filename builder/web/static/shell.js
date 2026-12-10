@@ -88,8 +88,47 @@ function runStrip(run) {
   badge.hidden = false;
 }
 
+// The run's steps (slice 7): read from its event log, the furthest step reached is the one going on ---------------
+
+const STEPS = [
+  ["start", "Start", /Starting \d+ PoB workers|workers ready|Starting .* searches from/],
+  ["screen", "Choose skills", /screening|Shortlisted main skills/i],
+  ["probe", "Try skeletons", /Probing|^skeletons$/],
+  ["improve", "Improve the best", /Improving the best|Optimizing .* only/],
+  ["finish", "Finalize", /Finalizing/],
+];
+const runSteps = { id: null, reached: -1, phase: "" };
+
+function stepOf(event) {
+  const text = event.kind === "status" || event.kind === "restart" ? event.message || "" : event.kind;
+  return STEPS.findIndex(([, , pattern]) => pattern.test(text));
+}
+
+function showSteps(run, events) {
+  if (runSteps.id !== run.id || !events.length && run.next === 0) Object.assign(runSteps, { id: run.id, reached: -1, phase: "" });
+  for (const event of events) {
+    const step = stepOf(event);
+    if (step > runSteps.reached) runSteps.reached = step;
+    if (event.kind === "status" && event.message) runSteps.phase = event.message;
+  }
+  const finished = run.status !== "running";
+  $("run-steps").replaceChildren(...STEPS.map(([key, label], i) => {
+    const state = finished || i < runSteps.reached ? "done" : i === runSteps.reached ? "now" : "todo";
+    return el("li", { class: `step step-${state}`, "aria-current": state === "now" ? "step" : false },
+      el("span", { class: "step-dot", "aria-hidden": "true" }, state === "done" ? "✓" : String(i + 1)), label);
+  }));
+  $("run-phase").textContent = finished
+    ? { done: "Finished.", cancelled: "Stopped: the best build so far is kept.", error: "The run failed." }[run.status] || ""
+    : runSteps.phase;
+  const spent = Math.max(0, Date.now() / 1000 - run.started);
+  const left = Math.max(0, run.seconds - spent);
+  const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  $("run-clock").textContent = finished ? `${clock(spent)} spent` : `${clock(spent)} spent · ${clock(left)} left of ${clock(run.seconds)}`;
+}
+
 extend("showRun", (original, run, events) => {
   original(run, events);
+  showSteps(run, events);
   runStrip(run);
   // A search that ends while its Run page is open opens its result
   if (lastRunStatus === "running" && run.status !== "running") {

@@ -437,3 +437,17 @@ label.wide textarea { width: 100%; font-family: var(--font-mono); }
 #ascendancies label:hover { border-color: var(--border-strong); }
 #ascendancies label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--heading); }
 #ascendancies .class-group.current .class-name { color: var(--heading); }
+
+/* Live progress (UI1 slice 7): the steps, the phase sentence, the clock -------------------------------------------- */
+
+.steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 0; margin: 4px 0 10px; padding: 0; counter-reset: none; }
+.step { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.9rem; padding-right: 18px; position: relative; }
+.step:not(:last-child)::after { content: ""; width: 26px; height: 1px; background: var(--border-strong); margin-left: 10px; }
+.step-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 0.78rem; font-weight: 700;
+  border: 1px solid var(--border-strong); background: #0f0c09; }
+.step-done { color: var(--text); }
+.step-done .step-dot { color: var(--ok); border-color: #2e5a3c; background: var(--chip-require); }
+.step-now { color: var(--heading); font-weight: 600; }
+.step-now .step-dot { color: var(--accent-text); background: var(--accent); border-color: #e2b170; animation: pulse 1.6s ease-in-out infinite; }
+.run-phase { margin: 0 0 6px; font-size: 0.95rem; color: var(--text); min-height: 1.4em; }
+.run-clock { display: flex; justify-content: flex-end; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
