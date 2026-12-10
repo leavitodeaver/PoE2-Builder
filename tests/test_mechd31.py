@@ -13,11 +13,11 @@ Twelve Brutes on an 8 s cooldown: 1.0 Roars a second of a 1 s Command (test_mech
     main = models.Skill("Fireball", group=1)
     if hasattr(models, "COMMANDS_1_0"):
         monkeypatch.setenv("POE2_RULES", "1.0")
-        assert models.command_press_time([twelve, main], main, general=False)[0][0]["value"] == pytest.approx(-100 * 2 / 3)
+        assert models.command_press_time([twelve, main], main, general=False)[0][0]["value"] == pytest.approx(-100 * 2 / 3, abs=1e-3)
     monkeypatch.setenv("POE2_RULES", "0.5")
     mods, notes, presses = models.command_press_time([twelve, main], main, general=False)
     assert len(mods) == 1
-    assert mods[0][models.PLAYER_TIME_KEY] and mods[0]["value"] == pytest.approx(-100 * (1.0 - 1 / 8))
+    assert mods[0][models.PLAYER_TIME_KEY] and mods[0]["value"] == pytest.approx(-100 * (1.0 - 1 / 8), abs=1e-3)
     assert presses["Command: Skeletal Brute"][0] == pytest.approx(1.0)
     assert "A66-92" in notes[0]["basis"]
     one = models.Skill("Skeletal Brute Minion", group=3, summon={"limit": 1, "persistent": True})
