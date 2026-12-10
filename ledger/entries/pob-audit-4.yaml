@@ -92,3 +92,19 @@
   sources: ["data/game-26650308/tables/Stats.json (local_hit_damage_stun_multiplier_+%)",
             "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua:977"]
   status: proposed
+
+- id: wrong-poba4-buffs-expire-slower
+  title: '"Buffs on you expire N% slower": the buff lasts 1 / (1 - N%) as long, not 1 + N% (POBA4 rank 171, VALUE)'
+  kind: pob_wrong
+  match: '^Buffs on you expire (\d+)% slower$'
+  replace: ['Buffs on you expire {100*g1/(100-g1)}% slower']
+  confidence: medium
+  notes: >-
+    Carved Cunning / Carved Mischief runes, "Buffs on you expire 10% slower". Expiring N% slower runs the buff's timer at
+    (1 - N%) speed, so it lasts 1 / (1 - N%): 10% slower = 11.1% longer (the game's "expire slower / faster" wording, as
+    PoB itself reads "Debuffs on you expire N% faster" as an expiration RATE, ModParser 4663, and the Poison twin 4230).
+    PoB (ModParser 4664) gives Duration INC N on Buff-type skills: +10% for 10% slower. The replacement keeps PoB's scope
+    and raises N to 100 N / (100 - N) (11 for 10, whole numbers). Which buffs count ("on you": your Buff skills only, or
+    also charges / Onslaught and others) is not settled (UNVERIFIED; PoB's Buff-skill scope kept: the lower reading).
+  sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:4663", "vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua:4664"]
+  status: proposed

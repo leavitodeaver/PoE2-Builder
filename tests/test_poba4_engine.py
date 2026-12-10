@@ -138,3 +138,13 @@ def test_weapon_stun_buildup_is_the_weapons_own(engine):
         print(skill, plain, pob, fixed)
         assert pob > plain  # PoB: every skill
         assert (fixed > plain) if moves else fixed == pytest.approx(plain)
+
+
+def test_buffs_expire_slower_is_one_over_one_minus(engine):
+    """POBA4 (4), rank 171: "Buffs on you expire 10% slower" lasts 1 / 0.9 = 11.1% longer; the ledger's line gives PoB 11."""
+    from builder.ledger import wrong
+
+    fixed = wrong("Buffs on you expire 10% slower")[1]
+    parsed = engine.call("parseLines", lines=[fixed])["results"][0]["parsed"]
+    print(fixed, parsed)
+    assert parsed[0]["name"] == "Duration" and parsed[0]["value"] == 11
