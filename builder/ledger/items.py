@@ -36,7 +36,8 @@ Not applied: soul cores' own slot entries; "increased effect of socketed items" 
 scales the rune's own line, not the stand-in); Timeless jewels' passives (the tree, not item text); `flag:`, `if:`
 and `mult:` entries (passives only, as for uniques; a `share:` entry is applied through its stand-in since COV17,
 ledger.item_lines, but not as a Bonded line); a Bonded line PoB parses wrongly (`pob_wrong`; none today: checked, COV13, every Bonded line of
-runes.json against wrong(): 0 of 559).
+runes.json against wrong(): 0 of 559). (POBA4) A Bonded line PoB parses into the wrong SCOPE has its own entry kind,
+`bonded_wrong` (ledger.bonded_wrong): its lines go beside it as Bonded stand-ins, cancelling PoB's parse.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from builder.ledger import item_lines, translate, wrong
+from builder.ledger import bonded_wrong, item_lines, translate, wrong
 
 ADDED = "{custom}"
 SWITCHED_OFF = "{rune}{disabled}"
@@ -274,6 +275,11 @@ def corrected_item(raw: str, directory: Path | None = None) -> str:
                     added += [f"{BONDED}{augment} {standin}" for standin in translated[1]]
                 elif translated and translated[0].on_items:  # (COV32: a `share:` stand-in, LedgerShare's item form)
                     added += [f"{BONDED}{augment} {standin}" for standin in item_lines(translated[1])]
+            elif fixed_bonded := bonded_wrong(line):
+                # (POBA4) a Bonded line PoB parses into the wrong scope (Legacy of Erian's Cobble / Foxshade: global in
+                # the game, local on the armour piece in PoB): the entry's lines, which cancel PoB's parse and add the
+                # right one, go beside it as Bonded lines
+                added += [f"{BONDED}{augment} {standin}" for standin in fixed_bonded[1]]
             elif (fixed := wrong(line)) and fixed[0].raw.get("bonded_add") and fixed[1] is not None:
                 # (COV32) a Bonded line PoB parses under a condition nothing sets (its own parse counts 0): the
                 # entry's stand-in goes beside it as a Bonded line (Warding Rune of Armature's "while missing Runic Ward")

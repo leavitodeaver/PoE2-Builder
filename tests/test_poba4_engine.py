@@ -72,3 +72,44 @@ def test_low_life_and_low_mana_boxes_from_the_build(engine):
     on = build.call("stats", fields=["ManaCost", "Speed"])
     print("OFF", off, "ON", on)
     assert on["ManaCost"] < off["ManaCost"] and on["Speed"] > off["Speed"]
+
+
+def test_erians_cobble_bonded_defences_are_global(engine):
+    """POBA4 (4), ranks 3-5: Legacy of Erian's Cobble's Bonded "+20 to Armour" is the GLOBAL stat in the game; PoB adds it
+    to the helmet's local Armour (x the helmet's local 100% increased). With the ledger's bonded_wrong stand-ins
+    (items.corrected_item) the helmet's local part cancels and the character gets +20 global. Bonded on: Wisdom of the Maji
+    (Shaman, node 42253, PoB's CanUseBonded)."""
+    from builder.ledger.items import _bases, corrected_item
+
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    engine.call("setClass", className="Druid", ascendancy="Shaman")
+    helm = next(n for n, b in _bases().items() if b["type"] == "Helmet" and not b.get("hidden")
+                and (b.get("armour") or {}).get("Armour") and not (b.get("armour") or {}).get("EnergyShield"))
+    head = ["Rarity: Rare", "Test Helm", helm]
+    body = ["Implicits: 0", "100% increased Armour"]
+
+    def read(lines):
+        engine.call("equip", slot="Helmet", raw="\n".join(lines), fields=[])
+        return engine.call("stats", fields=["Armour", "EnergyShield", "Evasion"])
+
+    def all_three(bonded_on):
+        engine.call("allocate", add=[42253] if bonded_on else [], remove=[] if bonded_on else [42253], attribute=1)
+        plain = read(head + body)
+        raw = "\n".join(head + ["Sockets: S", "Rune: Legacy of Erian's Cobble"] + body)
+        pob = read(raw.split("\n"))
+        fixed = read(corrected_item(raw).split("\n"))
+        return plain, pob, fixed
+
+    plain, pob, fixed = all_three(True)
+    print("BONDED ON", helm, plain, pob, fixed)
+    assert "LedgerBonded:Rune +20 to Global Armour" in corrected_item(
+        "\n".join(head + ["Sockets: S", "Rune: Legacy of Erian's Cobble"] + body))
+    # PoB: local, x the helmet's 100% increased (then the character's global increases g); the game: 20 x g only
+    d_pob, d_fixed = pob["Armour"] - plain["Armour"], fixed["Armour"] - plain["Armour"]
+    assert d_fixed >= 20 - 1 and d_pob / d_fixed == pytest.approx(2.0, abs=0.1)
+    assert fixed["EnergyShield"] - plain["EnergyShield"] == pytest.approx(d_fixed, abs=1.5)  # the same global g here
+    assert fixed["Evasion"] - plain["Evasion"] == pytest.approx(d_fixed, abs=1.5)
+    plain, pob, fixed = all_three(False)
+    print("BONDED OFF", plain, pob, fixed)
+    assert pob["Armour"] == pytest.approx(plain["Armour"]) and fixed["Armour"] == pytest.approx(plain["Armour"])

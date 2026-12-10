@@ -250,6 +250,20 @@ def wrong(line: str, item: str | None = None) -> tuple[Entry, str | None] | None
     return None
 
 
+def bonded_wrong(line: str) -> tuple[Entry, list[str]] | None:
+    """(POBA4) A `bonded_wrong` entry for a socketed rune's BONDED line PoB parses into the wrong scope, with all its
+    replacement lines: items.corrected_item adds them beside the Bonded line as Bonded stand-ins (LedgerBonded), so they
+    must cancel PoB's own parse themselves (PoB rebuilds the rune lines from the rune names: one Bonded line can't be
+    switched off). Only the Bonded rune path reads this kind: not affixes, uniques or the tree (whose same text is
+    right there, e.g. "+20 to Armour" on a helmet affix is the local stat), nor the coverage audit's pob_wrong rows."""
+    for entry in entries():
+        if entry.kind == "bonded_wrong":
+            lines = entry.translate(line)
+            if lines:
+                return entry, lines
+    return None
+
+
 def checked_parse(line: str, source: str | None = None) -> Entry | None:
     """A `parse_checked` entry: a line the audit's misparse check flags, whose PoB parse was read by hand and is right
     (the entry's notes say why: PoB's own number convention, a scaling line elsewhere on the item, a flag a calculation

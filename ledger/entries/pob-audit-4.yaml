@@ -19,3 +19,58 @@
   sources: ["builder/search/recovery.py (KILLED_RECENTLY, KILLED_EACH, KILLED_PAST, kill_kinds, killed_recently_lines)",
             "builder/search/assumptions.py", "scratch/poba4/probe/killinv.py (the inventory)"]
   status: proposed
+
+- id: bonded-wrong-poba4-erians-cobble-global-armour
+  title: 'Legacy of Erian''s Cobble''s Bonded "+20 to Armour" (and its Evasion / Energy Shield twins below): GLOBAL in the game, local to the helmet in PoB (POBA4 ranks 3 / 4 / 5, WRONG-SCOPE)'
+  kind: bonded_wrong
+  match: '^\+(\d+) to Armour$'
+  replace: ['-{1} to Armour', '+{1} to Global Armour']
+  confidence: high
+  notes: >-
+    Game (26650308): SoulCoreStats 480 (Legacy of Erian's Cobble, Helmet) BondedStats base_physical_damage_reduction_rating
+    / base_evasion_rating / base_maximum_energy_shield 20 each, all IsLocal false (Stats.json): the character's Armour,
+    Evasion and Energy Shield, scaled by global increases. PoB puts a rune's Bonded lines in the item's rune lines before
+    calcLocal (Item.lua 2232-2250, 2424-2449: an untagged Armour / Evasion / EnergyShield BASE on an armour piece is
+    local), so it adds 20 to the helmet's own defence, scaled by the helmet's local increases and quality instead. The
+    stand-ins, Bonded lines beside it (items.corrected_item, kind bonded_wrong): "-20 to <stat>" cancels the local part
+    (same untagged mod, summed by calcLocal) and "+20 to Global <stat>" adds the global one (PoB's Global tag: calcLocal
+    leaves it, CalcDefence reads it). PoB's Bonded switch and the socketed-rune effect apply to both as to the original.
+    The only Bonded defence stats socketable in armour are this rune's and Foxshade's (checked: every SoulCoreStats row
+    whose BondedStats hold base / % Armour, Evasion or Energy Shield: Robust / Adept / Resolve runes are Wand or Staff,
+    where PoB doesn't localise them and the pair nets the same). Real PoB: POE2T18306.
+  sources: ["data/game-26650308/tables/SoulCoreStats.json (row 480)", "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2232",
+            "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2424", "scratch/manager/pobaudit/POBA4_results.tsv (ranks 3-5)"]
+  status: proposed
+
+- id: bonded-wrong-poba4-erians-cobble-global-evasion
+  title: 'Legacy of Erian''s Cobble''s Bonded "+20 to Evasion Rating": global in the game, local in PoB (POBA4 rank 5; the Armour entry''s notes)'
+  kind: bonded_wrong
+  match: '^\+(\d+) to Evasion Rating$'
+  replace: ['-{1} to Evasion Rating', '+{1} to Global Evasion Rating']
+  confidence: high
+  notes: As bonded-wrong-poba4-erians-cobble-global-armour (base_evasion_rating, IsLocal false).
+  sources: ["data/game-26650308/tables/SoulCoreStats.json (row 480)"]
+  status: proposed
+
+- id: bonded-wrong-poba4-erians-cobble-global-energy-shield
+  title: 'Legacy of Erian''s Cobble''s Bonded "+20 to maximum Energy Shield": global in the game, local in PoB (POBA4 rank 3; the Armour entry''s notes)'
+  kind: bonded_wrong
+  match: '^\+(\d+) to maximum Energy Shield$'
+  replace: ['-{1} to maximum Energy Shield', '+{1} to Global maximum Energy Shield']
+  confidence: high
+  notes: As bonded-wrong-poba4-erians-cobble-global-armour (base_maximum_energy_shield, IsLocal false).
+  sources: ["data/game-26650308/tables/SoulCoreStats.json (row 480)"]
+  status: proposed
+
+- id: bonded-wrong-poba4-foxshade-global-evasion
+  title: 'Legacy of Foxshade''s Bonded "20% increased Evasion Rating": GLOBAL in the game, local to the body armour in PoB (POBA4 rank 7, WRONG-SCOPE)'
+  kind: bonded_wrong
+  match: '^(\d+)% increased Evasion Rating$'
+  replace: ['{1}% reduced Evasion Rating', '{1}% increased Global Evasion Rating']
+  confidence: high
+  notes: >-
+    Game (26650308): SoulCoreStats 468 (Legacy of Foxshade, Body Armour) BondedStats evasion_rating_+% 20, IsLocal
+    false: all your Evasion Rating 20% increased. PoB applies it as the body armour's local increase (as the entry above).
+    The stand-ins cancel the local INC and add it with PoB's Global tag. Real PoB: POE2T18306.
+  sources: ["data/game-26650308/tables/SoulCoreStats.json (row 468)", "vendor/PathOfBuilding-PoE2/src/Classes/Item.lua:2424"]
+  status: proposed
