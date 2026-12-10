@@ -822,7 +822,11 @@ def cached_templates(src: Path = POB_SRC) -> dict[str, bool]:
     path = src / "Data" / "ModCache.lua"
     if path.exists():
         for m in re.finditer(r'^c\["(.*)"\]=\{(.*)\}$', path.read_text(encoding="utf-8"), re.M):
-            parsed = not m.group(2).startswith("nil") and m.group(2).endswith(",nil")
+            # (COV82, POBA3's finding 5) an EMPTY mod list ({{},nil}: ModParser's `= { }` rules, e.g. "reflects (%d+)
+            # physical damage to melee attackers", 5245) is PoB knowingly reading nothing, not a parse: before, 25 lines
+            # of 5 such templates counted `pob` through the rolled-line rule (18 of them "Reflects # Physical Damage")
+            parsed = (not m.group(2).startswith("nil") and not m.group(2).startswith("{}")
+                      and m.group(2).endswith(",nil"))
             key = template(m.group(1))
             found[key] = found.get(key, False) or parsed
     return found
@@ -1014,10 +1018,11 @@ def not_applied(status: str, entry: str | None, reason: str, pool: str = "Item",
     lines and to socketed runes (`pool` "Item", "Jewel", "Flask", "Charm", "Runes", "implicit"); since COV13 a rune's
     or Idol's Bonded line too, under PoB's own Bonded switch (items.py: it counts only with a Bonded source, Wisdom of
     the Maji or an Idol in an item that lets Idols use their Bonded lines; `bonded` is kept for callers). Still not
-    applied: corruption and limb mods (the search never rolls them), desecrated ones (rolled only with SEARCH's
-    switches on, OFF by default), a unique's own mod
+    applied: corruption and limb mods (the search never rolls them), a unique's own mod
     ("Exclusive": applied through the unique's text when PoB lists the line among the unique's ignored ones, so it
-    is counted there), and Timeless jewels' passives ("legion"). An entry recording "no effect" needs nothing applied."""
+    is counted there), and Timeless jewels' passives ("legion"). Desecrated ones are rolled only with SEARCH's switches
+    on (OFF by default): counted covered since COV82 (THE USER's ruling, 10 Dec), listed apart (switch_off). An entry
+    recording "no effect" needs nothing applied."""
     if status != "ledger" or reason != "translated":
         return status, entry, reason
     if pool in APPLIED_POOLS:
@@ -1028,17 +1033,36 @@ def not_applied(status: str, entry: str | None, reason: str, pool: str = "Item",
         # (COV46) a hand-wraps line of a unique Way of the Stonefist transforms (poe2db's text, builder/search/
         # stonefist.py): its translation is applied there (stonefist.ledger_corrected)
         return status, entry, "translated in Way of the Stonefist's transformed unique text (stonefist.ledger_corrected)"
+    if pool == "Desecrated":
+        # (COV82; THE USER's ruling, 10 Dec 00:46: COVERED, modelled, the search rolls them only with the switch on)
+        # since train 99 (SEARCH30 / 31, builder/search/desecrated.py) the search can roll one Desecrated affix on a rare,
+        # through rares.py's corrected_item (so the translation applies), but only with its switches on (all OFF by
+        # default; SEARCHB24 owns making them pay). Covered, and listed apart (report["switch_off"]) so it stays visible.
+        return "ledger", entry, SWITCH_OFF_WHY + DESECRATED_SWITCHES
     why = {"Exclusive": "a unique's mod PoB doesn't list among the unique's ignored lines",
            "legion": "a Timeless jewel's passive (the tree side)",
-           # (COV47) since train 99 (SEARCH30 / 31, builder/search/desecrated.py) the search can roll one Desecrated affix
-           # on a rare, through rares.py's corrected_item (so the translation applies), but only with its switches on
-           "Desecrated": ("the search rolls Desecrated mods only with POE2_SEARCH_DESECRATED / _BREACH / _JEWEL on (all "
-                          "OFF by default, desecrated.py; with them on, the translation applies)")
            }.get(pool, f"the search never rolls {pool} mods")
     return "none", entry, f"{NOT_APPLIED_WHY}{why}"
 
 
 NOT_APPLIED_WHY = "a ledger entry translates it, but the search doesn't apply it: "
+SWITCH_OFF_WHY = "modelled, search switch off: "
+DESECRATED_SWITCHES = ("a ledger entry translates it; the search rolls Desecrated mods only with POE2_SEARCH_DESECRATED / "
+                       "_BREACH / _JEWEL on (all OFF by default, builder/search/desecrated.py; SEARCHB24 owns making them "
+                       "pay)")
+
+
+def switch_off(records: list[dict]) -> list[dict]:
+    """(COV82) Lines counted covered whose model the search uses only with a switch on (SWITCH_OFF_WHY): by template,
+    with their sources, so the report and progress_metrics print them apart from what every search applies."""
+    rows: dict[str, dict] = {}
+    for record in records:
+        if record["status"] == "ledger" and record["reason"].startswith(SWITCH_OFF_WHY):
+            row = rows.setdefault(record["template"], {"template": record["template"], "mechanic": record["mechanic"],
+                                                       "sources": [], "why": record["reason"][len(SWITCH_OFF_WHY):]})
+            if record["source"] not in row["sources"]:
+                row["sources"].append(record["source"])
+    return sorted(rows.values(), key=lambda r: (-len(r["sources"]), r["template"]))
 
 
 @lru_cache(maxsize=1)
@@ -2297,7 +2321,8 @@ def audit(data_dir: Path | None = None, league: str | None = None) -> dict:
     # same text. The totals never depended on it (PERF23: summarize equal across two dumps).
     records.sort(key=record_order)
     return {"data_dir": str(data_dir), "bridge_part": bool(raw), "records": records,
-            "summary": summarize(records), "ranking": rank(records), "benchmark": benchmark(records)}
+            "summary": summarize(records), "ranking": rank(records), "benchmark": benchmark(records),
+            "switch_off": switch_off(records)}
 
 
 # (COV72, batch 5) What each 'object' / 'reported' beast modifier does, read from its label and object file (builder/data/
@@ -2694,6 +2719,10 @@ def print_summary(report: dict, top: int = 40) -> None:
         if row.get("none_by_source_kind"):
             print(f"  {category} not counted by source: {row['none_by_source_kind']}")
             print(f"  {category} not counted by mechanic: {row['none_by_mechanic']}")
+    if report.get("switch_off"):
+        print(f"\nmodelled, search switch off ({len(report['switch_off'])} templates, counted covered):")
+        for row in report["switch_off"]:
+            print(f"  {row['template'][:90]}  ({len(row['sources'])} sources: {', '.join(row['sources'][:3])})")
     print(f"\ntop {top} not counted, by impact:")
     for i, group in enumerate(report["ranking"][:top], 1):
         print(f"{i:3}. [{group['score']:6.1f}] {group['category']:12} {group['mechanic']:8} {group['template'][:90]}"

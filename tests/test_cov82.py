@@ -44,3 +44,19 @@ def test_bone_offering_losses_are_each_walks_own():
                                           1.0, None, (1.0, 0.75, 1.0, 8.0))
     assert 0 < losses <= 1 / 8.0 + 1e-9
     assert models._SHIELD_NOW == [1.0, 0.0, 0.0]
+
+
+def test_an_empty_pob_parse_is_not_a_parse(tmp_path):
+    """(POBA3's finding 5) ModCache's {{},nil} (ModParser's `= { }` rules: "reflects (%d+) physical damage to melee
+    attackers") is PoB reading nothing; it no longer counts the template as parsed (it counted 18 Reflects lines `pob`)."""
+    from builder.ledger import coverage
+
+    data = tmp_path / "Data"
+    data.mkdir()
+    (data / "ModCache.lua").write_text(
+        'c["Reflects 106 Physical Damage to Melee Attackers"]={{},nil}\n'
+        'c["10% increased Damage"]={{[1]={flags=0,keywordFlags=0,name="Damage",type="INC",value=10}},nil}\n'
+        'c["Unknown 5 line"]={nil,"Unknown 5 line"}\n', encoding="utf-8")
+    found = coverage.cached_templates.__wrapped__(tmp_path)
+    assert found == {"Reflects # Physical Damage to Melee Attackers": False, "#% increased Damage": True,
+                     "Unknown # line": False}

@@ -124,7 +124,13 @@ def test_parse_checked_entries_and_item_lines_the_search_does_not_correct():
     assert coverage.not_applied("ledger", "x", "translated")[0] == "ledger"
     assert coverage.not_applied("ledger", "x", "translated", "Runes")[0] == "ledger"
     assert coverage.not_applied("ledger", "x", "translated", "Runes", bonded=True)[0] == "ledger"
-    assert coverage.not_applied("ledger", "x", "translated", "Desecrated")[0] == "none"
+    # (COV82; THE USER's ruling 10 Dec 00:46) Desecrated lines are covered (modelled; rolled only with the search's
+    # switches on), and listed apart
+    desecrated = coverage.not_applied("ledger", "x", "translated", "Desecrated")
+    assert desecrated[0] == "ledger" and desecrated[2].startswith(coverage.SWITCH_OFF_WHY)
+    rows = coverage.switch_off([{"status": "ledger", "reason": desecrated[2], "template": "T", "mechanic": "damage",
+                                 "source": s} for s in ("Desecrated A", "Desecrated B", "Desecrated A")])
+    assert [(r["template"], r["sources"]) for r in rows] == [("T", ["Desecrated A", "Desecrated B"])]
     assert coverage.not_applied("ledger", "x", "translated", "legion")[0] == "none"
     assert coverage.not_applied("ledger", "x", "translated", "Exclusive", line="Take 4% less Damage")[0] == "none"
     assert coverage.not_applied("ledger", "x", "translated", "Exclusive", unique_templates=frozenset({"Take #% less Damage"}),
@@ -1252,7 +1258,9 @@ def test_cultivated_outcome_translations_count_where_the_trial_applies_them(monk
     records = {r["source"]: r for r in coverage.audit()["records"]
                if r["source"] in ("Exclusive UniqueMutatedVaalChanceToBleed", "Desecrated AbyssModGlovesUlamanSuffixBleedChance")}
     assert records["Exclusive UniqueMutatedVaalChanceToBleed"]["status"] == "ledger"
-    assert records["Desecrated AbyssModGlovesUlamanSuffixBleedChance"]["status"] == "none"
+    # (COV82; THE USER's ruling 10 Dec 00:46) covered, rolled only with the search's switches on
+    desecrated = records["Desecrated AbyssModGlovesUlamanSuffixBleedChance"]
+    assert desecrated["status"] == "ledger" and desecrated["reason"].startswith(coverage.SWITCH_OFF_WHY)
 
 
 def test_train92_reads_and_play_rows():
