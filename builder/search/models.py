@@ -33605,9 +33605,19 @@ def _sanguine_05(inputs: Inputs, stats: dict, flask_charges: float | None = None
 def item_read_by_models(raw: str, build_texts: list[str]) -> bool:
     """Does a model read this item's lines? (Its own model inputs, Melting Maelstrom, a resistance ring: the item carries
     the model itself. The items a ring counts are counted by the bridge on every calculation; `build_texts` is kept for
-    models that read the build's lines.)"""
+    models that read the build's lines.)
+    (TESTFIX1) An entry marked `text_written: true` is one whose effect our own code writes into the item text when it
+    makes the item (the crafted jewel "Effect of Prefixes / Suffixes": rares.boosted raises the other lines), so no model
+    reads the line at score time and it gives no real trial. Before, it did (since COV83's aeb42afb3 entry): in one
+    item_deltas call the jewel with the line got a real trial and the same jewel without it a plain what-if. Where the
+    socket held a jewel whose lines the models read (POE2T19502: "4% of Damage is taken from Mana before Life", Cast
+    Speed: the Archon Mana scales, Spark's Mana cap, Mana Flare's rate), the what-if kept that jewel's model values and
+    the two methods disagreed (POE2T19503: -92.0781 what-if vs -92.0395 real trial), so the line seemed to raise the
+    score by 0.04% (test_jewel1's effect-line test, TRAIN175's OVERCOUNT) and Jewels' effect-craft comparisons
+    (jewels.py 1267 / 1306 / 1319) weighed the crafted candidate by a real trial and the plain one by a what-if."""
     lines = [l.strip() for l in (raw or "").splitlines() if l.strip()]
-    return any(model_entry(text) is not None or MAELSTROM.match(text) or RING_LINE.match(text) for text in lines)
+    return any(((entry := model_entry(text)) is not None and not entry.raw.get("text_written"))
+               or MAELSTROM.match(text) or RING_LINE.match(text) for text in lines)
 
 
 # (MECHB98; SYNERGY3, the manager 3 Dec 16:17) Pressed skills whose WHOLE use needs a state on the target to Consume,
