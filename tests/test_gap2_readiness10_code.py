@@ -83,6 +83,7 @@ def test_no_new_game_compares_only_what_the_new_side_gives(tmp_path):
 
 def test_markup_and_literals(tmp_path):
     assert r.plain("[Hit|Hits] against you deal [Fire] Damage") == "Hits against you deal Fire Damage"
+    assert r.plain("Grants Skill: <underline>{Pyromantic Pact}") == "Grants Skill: Pyromantic Pact"
     f = tmp_path / "x.yaml"
     f.write_text("# Arc in a comment\n- skill: Arc\n  match: '^Arc$'\n", encoding="utf-8")
     texts = [t for _, t in r.literals(f)]

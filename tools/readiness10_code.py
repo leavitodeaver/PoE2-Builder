@@ -124,11 +124,13 @@ def names_from_game(folder: Path) -> dict[str, set[str]]:
 
 
 _MARKUP = re.compile(r"\[(?:[^\[\]|]*\|)?([^\[\]]*)\]")
+_TAG = re.compile(r"<\w+>\{([^{}]*)\}")
 
 
 def plain(line: str) -> str:
-    """GGG's keyword markup dropped, as the game shows the line: "[Hit|Hits] against [Fire]" -> "Hits against Fire"."""
-    return _MARKUP.sub(r"\1", line)
+    """GGG's keyword markup dropped, as the game shows the line: "[Hit|Hits] against [Fire]" -> "Hits against Fire",
+    "Grants Skill: <underline>{Pyromantic Pact}" -> "Grants Skill: Pyromantic Pact" (both forms in the 0.5 and 1.0 exports)."""
+    return _TAG.sub(r"\1", _MARKUP.sub(r"\1", line))
 
 
 def ggg_tree(path: Path) -> tuple[set[str], list[str], dict[str, str]]:
