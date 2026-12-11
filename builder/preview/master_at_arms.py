@@ -239,8 +239,10 @@ def add_class(data: Any) -> Any:
     """Put the Duelist (on the Mercenary's start) and its two ascendancies, the Master at Arms and (R10 NEWD2) the Knight,
     into a GameData's tree classes (in place; once). They have no tree nodes (startNode None): this module and
     builder/preview/knight.py apply them."""
-    from builder.preview import knight
+    from builder.preview import knight, real_tree
 
+    if real_tree():  # (GGG1: PoB's tree 1_0 has the Duelist and the Shadow, with real nodes)
+        return data
     for _name, _host, _ascendancies, _module in VIRTUAL_CLASSES:  # (R10 NEWS2: the registered classes, each once)
         virtual_module(class_name=_name).add_class(data)
     tree = data.tree
@@ -294,8 +296,15 @@ def _register_own() -> None:
 def before_call(build: Any, method: str, kwargs: dict) -> dict:
     """A Duelist goes to PoB as a Mercenary with no ascendancy; the build remembers it is a Master at Arms (or, R10
     NEWD2, a Knight: builder/preview/knight.py)."""
-    from builder.preview import knight
+    from builder.preview import knight, real_tree
 
+    if real_tree():  # (GGG1) on PoB's tree 1_0 every class is PoB's own: nothing virtual, PoB's answers as they are
+        build.virtual_ascendancy = None
+        if method in ("newBuild", "loadXml"):
+            build.class_ascendancy = None
+        elif method == "setClass":
+            build.class_ascendancy = kwargs.get("ascendancy") or ""
+        return kwargs
     if method == "setClass" and (other := virtual_module(class_name=kwargs.get("className"))) is not None:
         return other.before_call(build, kwargs)  # (R10 NEWS2: a registered class, VIRTUAL_CLASSES)
     if method in ("newBuild", "loadXml"):

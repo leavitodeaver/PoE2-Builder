@@ -1,0 +1,90 @@
+"""(GGG1) PoB's passive tree "1_0", made from GGG's own 1.0 tree export, so PoB can calculate on the 1.0 tree before
+PoB ships it (THE USER's 1.0 rule: "never waiting on PoB").
+
+Source: github.com/grindinggear/poe2-skilltree-export (GGG's official export; PoB's own converter reads the same
+repo). The files sit in data/ggg-tree/<label>/data.json (data/ is not committed): SOURCE_10 is the 1.0 export,
+SOURCE_05 the 0.5 one it is placed against (ascendancy offsets). builder/pob/ggg_tree.py converts them, with PoB's own
+0_5 tree.json as the template, into data/pob-tree-1_0/tree.lua. engine/bridge.lua's GGG1 block registers it as PoB tree
+version "1_0" (art from 0_5), and PoB builds new builds on it when the 1.0 rules are on and POE2_TREE=1.0.
+
+When GGG pushes a newer export: put its data.json in data/ggg-tree/<new label>/, point SOURCE_10 at it, and the next
+engine start builds the tree (data/pob-tree-1_0/<key>: one folder per converter, sources and template).
+POE2_TREE10_DIR=<folder holding a tree.lua> uses that folder instead; POE2_TREE10_DIR=off loads no 1_0 tree.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from builder import POB_DIR, ROOT
+
+GGG_TREE_DIR = ROOT / "data" / "ggg-tree"
+SOURCE_10 = "1.0.0-preview-73854d1"  # GGG commit 73854d1d34 "1.0.0 preview", 2026-12-11 00:09 UTC (tag 1.0.0)
+SOURCE_05 = "0.5.5h-3817b72"  # GGG commit 3817b72f52 "0.5.5h", 2026-12-10
+OUT_DIR = ROOT / "data" / "pob-tree-1_0"
+DIR_VARIABLE = "POE2_TREE10_DIR"
+TREE_VARIABLE = "POE2_TREE"  # "1.0": new PoB builds use tree 1_0 (with the 1.0 rules on); shared with TREE10UI's page switch
+
+
+def wanted() -> bool:
+    """New builds on tree 1_0: POE2_TREE=1.0 and the 1.0 rules on (builder.rules10)."""
+    from builder import rules10
+
+    return os.environ.get(TREE_VARIABLE, "").strip() == "1.0" and rules10.on()
+
+
+def ensure(pob_dir: Path = POB_DIR) -> Path | None:
+    """The folder holding PoB's 1_0 tree.lua, built if missing or stale; None when there is no source (or it's off)."""
+    override = os.environ.get(DIR_VARIABLE, "").strip()
+    if override.lower() == "off":
+        return None
+    if override:
+        path = Path(override)
+        return path if (path / "tree.lua").is_file() else None
+    src10 = GGG_TREE_DIR / SOURCE_10 / "data.json"
+    src05 = GGG_TREE_DIR / SOURCE_05 / "data.json"
+    template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
+    if not (src10.is_file() and src05.is_file() and template.is_file()):
+        return None
+    out = out_dir(pob_dir)
+    if not (out / "tree.lua").is_file():
+        from builder.pob import ggg_tree
+
+        g10 = json.loads(src10.read_text(encoding="utf-8"))
+        tree, _notes = ggg_tree.convert(g10, json.loads(template.read_text(encoding="utf-8")),
+                                        json.loads(src05.read_text(encoding="utf-8")))
+        ggg_tree.write(tree, out)
+    return out
+
+
+def out_dir(pob_dir: Path = POB_DIR) -> Path:
+    """data/pob-tree-1_0/<key>: one folder per converter text, source pair and template (data/ is shared by every
+    worktree, and a worktree with another converter must not rebuild this one's tree: seen 10 Dec, a branch with an
+    older ggg_tree.py rebuilt the shared folder mid-run)."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    digest.update(Path(__file__).with_name("ggg_tree.py").read_bytes())
+    template = Path(pob_dir) / "src" / "TreeData" / "0_5" / "tree.json"
+    stat = template.stat() if template.is_file() else None
+    digest.update(f"{SOURCE_10}|{SOURCE_05}|{stat and stat.st_size}".encode())
+    return OUT_DIR / digest.hexdigest()[:12]
+
+
+def active() -> bool:
+    """New engines build on tree 1_0 now: wanted() and a 1_0 tree there to load (ensure(); the bridge registers it only
+    then). The search's tree data (builder/data GameData.tree), builder/preview's virtual classes and the 0.5-tree
+    shims follow this."""
+    return wanted() and ensure() is not None
+
+
+def stamp() -> str:
+    """A short stamp of the 1_0 tree.lua PoB reads (size + mtime): changes whenever the tree is rebuilt. "" without one."""
+    import hashlib
+
+    folder = ensure()
+    if folder is None or not (folder / "tree.lua").is_file():
+        return ""
+    stat = (folder / "tree.lua").stat()
+    return hashlib.sha256(f"{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:8]

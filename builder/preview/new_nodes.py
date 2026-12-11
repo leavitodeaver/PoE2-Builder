@@ -66,15 +66,29 @@ def _rules_on() -> bool:
     return rules10.on()
 
 
+def _real_tree() -> bool:
+    from builder.preview import real_tree
+
+    return real_tree()
+
+
 def taken(build: Any, ascendancy: str | None) -> list[str]:
-    """The virtual nodes the build holds for `ascendancy` (none under the 0.5 rules or for another ascendancy)."""
+    """The virtual nodes the build holds for `ascendancy` (none under the 0.5 rules or for another ascendancy). (GGG1) On
+    PoB's tree 1_0 the six are real nodes: the ones PoB has allocated (PoB parses none of their lines: real-PoB probe
+    POE2T19663, scratch/ggg1/work/tree10_unparsed.tsv, so this module's models stay the only reading of them)."""
     if not _rules_on() or ascendancy not in NEW_NODES:
         return []
+    if _real_tree():
+        _ascendancy, held = _facts(build)
+        return [n.name for n in NEW_NODES[ascendancy] if n.name in held]
     names = {n.name for n in NEW_NODES[ascendancy]}
     return [n for n in getattr(build, "new_nodes", None) or [] if n in names]
 
 
 def points(build: Any, ascendancy: str | None) -> int:
+    """Ascendancy points the virtual nodes hold (GGG1: none on tree 1_0, where PoB's own allocation counts them)."""
+    if _real_tree():
+        return 0
     return len(taken(build, ascendancy))
 
 
@@ -390,7 +404,7 @@ def choose(tree: Any) -> bool:
     and PoB allocation. True when it changed."""
     from builder.search.tree import ASCENDANCY_POINTS, EPSILON
 
-    if not _rules_on():
+    if not _rules_on() or _real_tree():  # (GGG1: on tree 1_0 the search's ascendancy round allocates the real nodes)
         return False
     build = tree.build
     facts = build.call("facts", fields=[])

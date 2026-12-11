@@ -88,6 +88,48 @@ def dump(target: Path | None = None) -> Path:
     return target
 
 
+def tree10_file(stamp: str) -> str:
+    """(GGG1) PoB's tree 1_0 dumped beside the 0_5 dump's tree.json (data/pob-<commit>/), one file per 1_0 tree (its
+    stamp: data/ is shared by every worktree, each may hold another converter's tree)"""
+    return f"tree-1_0-{stamp}.json"
+
+
+def dump_tree10(target: Path | None = None) -> Path:
+    """(GGG1) PoB's tree 1_0 (builder/pob/tree10.py: GGG's 1.0 export as a PoB tree) as the search sees it: the bridge's
+    "tree" part from an engine booted with POE2_TREE=1.0 and the 1.0 rules (a new build on 1_0), so its node ids are the
+    ones PoB 1_0 allocates. Written to <dump>/tree-1_0-<stamp>.json with the tree's stamp (tree10.stamp()); the other parts
+    (gems, bases, uniques, mods, runes) don't depend on the tree and stay shared."""
+    import os
+
+    from builder.pob import tree10
+    from builder.pob.pool import EnginePool
+
+    target = target or data_dir()
+    target.mkdir(parents=True, exist_ok=True)
+    if tree10.ensure() is None:
+        raise FileNotFoundError("no PoB 1_0 tree to dump: GGG's 1.0 export isn't in data/ggg-tree (builder/pob/tree10.py)")
+    old = {k: os.environ.get(k) for k in ("POE2_TREE", "POE2_RULES")}
+    os.environ.update({"POE2_TREE": "1.0", "POE2_RULES": "1.0"})  # (spawned workers inherit them at start)
+    try:
+        with EnginePool(1) as pool:
+            pool.broadcast("newBuild")
+            payload = pool.broadcast("dumpData", part="tree")[0]
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    if payload.get("treeVersion") != "1_0":
+        raise RuntimeError(f"the engine's new build was on tree {payload.get('treeVersion')!r}, not 1_0")
+    payload["tree10Stamp"] = tree10.stamp()
+    out = target / tree10_file(payload["tree10Stamp"])
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, out)
+    return out
+
+
 def dump_coverage(target: Path | None = None, pool=None) -> dict:
     """PoB's side of the coverage audit (bridge `auditCoverage`, builder/ledger/coverage.py): every
     affix and rune line through the parser, every gem stat against its stat map, and the modifier
@@ -178,6 +220,18 @@ class GameData:
 
     @cached_property
     def tree(self) -> dict:
+        """PoB's tree, as the search plans on it. (GGG1) With tree 1_0 active (builder/pob/tree10.active(): POE2_TREE=1.0
+        and the 1.0 rules) PoB's 1_0 dump (tree-1_0-<stamp>.json, dumped on first need for each 1_0 tree), so
+        the search's ids are the ones its engines' builds have; else the 0_5 dump."""
+        from builder.pob import tree10
+
+        if tree10.active():
+            path = self.dir / tree10_file(tree10.stamp())
+            tree = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+            if tree is None or tree.get("tree10Stamp") != tree10.stamp():
+                dump_tree10(self.dir)
+                tree = json.loads(path.read_text(encoding="utf-8"))
+            return tree
         return self._part("tree")
 
     @cached_property
