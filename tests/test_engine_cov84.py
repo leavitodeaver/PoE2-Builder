@@ -1,7 +1,7 @@
 """COV84 (10 Dec 2026) through a real PoB engine: models.spectre_animation_mods' Speed MORE on a spectre group's minion
-moves a skill with its OWN animation from PoB's table time to the animation's length (an attack: the monster's
-attackTime; a spell: its castTime), and a BASIC attack keeps PoB's table time (the manager's A67-112 ruling, 10 Dec
-17:55). Boots one PoB engine for the module."""
+moves the chosen skill from PoB's table time (an attack: the monster's attackTime; a spell: its castTime) to its
+animation's length, a BASIC attack included (RESEARCH105 R105-14; the manager's 18:04 reversal of A67-112): the Hungry
+Wolf's bite x2.60. Boots one PoB engine for the module."""
 from __future__ import annotations
 
 import faulthandler
@@ -15,11 +15,11 @@ from builder.search.context import Context, make_payload
 from builder.search.inner import Search
 from builder.search.skeletons import enumerate_skeletons
 
-WOLF = "Metadata/Monsters/Wolves/Wolf1"  # (basic attack: table 2250 ms, rig 866 ms: kept at x1)
+WOLF = "Metadata/Monsters/Wolves/Wolf1"  # (basic attack: table 2250 ms, rig 866 ms: x2.60)
 STATUE = "Metadata/Monsters/Wretches/StatueWretch"  # (BurdenedWretchSlam, an attack: table 2865 ms, rig 4800 ms)
 KULEMAK = "Metadata/Monsters/LeagueAbyss/Fodder/PaleWalker2/KulemaksGraspSpectre"  # (a spell: castTime 1000, rig 2433)
 COFFIN = "Metadata/Monsters/Wretches/CoffinWretch1"  # (a spell: castTime 2300 ms, rig 1500 ms: faster)
-OWN = (STATUE, KULEMAK, COFFIN)
+OWN = (WOLF, STATUE, KULEMAK, COFFIN)
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +42,7 @@ def _speed(build, index, mid):
     return float(rate["skills"][0]["Speed"]), float(rate["skills"][0].get("TotalDPS") or 0)
 
 
-def test_a_spectres_own_animation_moves_its_rate_and_a_basic_attack_keeps_pobs(engine):
+def test_a_spectres_animation_moves_its_rate_basic_attacks_included(engine):
     payload = make_payload(BuildRequest(main_skill="Raise Zombie", level=90))
     skeleton = enumerate_skeletons(Context(payload), ["Raise Zombie"])[0][0]
     search = Search(engine, None, payload, skeleton.as_dict(), 0)
@@ -52,22 +52,19 @@ def test_a_spectres_own_animation_moves_its_rate_and_a_basic_attack_keeps_pobs(e
     base = list(search.assumptions.mods or [])
     build.call("setAssumptions", mods=base, fields=[])
     data = models.anim_lengths()["monsters"]
-    rows = {mid: data[mid][models.monster_skill_lists()[mid][0][0]] for mid in (WOLF, *OWN)}
-    before = {mid: _speed(build, index, mid) for mid in (WOLF, *OWN)}
+    rows = {mid: data[mid][models.monster_skill_lists()[mid][0][0]] for mid in OWN}
+    before = {mid: _speed(build, index, mid) for mid in OWN}
     print("PROBE before", {m: (r["table_ms"], r["ms"]) for m, r in rows.items()}, before, flush=True)
     after = {}
-    for mid in (WOLF, *OWN):
+    for mid in OWN:
         build.call("setMonster", index=index, id=mid)
         mods, notes = models.spectre_animation_mods(build.groups())
-        if mid == WOLF:
-            assert mods == [] and notes[0]["value"] == "x1 (PoB's table time kept)", notes
-        else:
-            assert len(mods) == 1 and mods[0]["group"] == index, (mid, mods)
+        assert len(mods) == 1 and mods[0]["group"] == index, (mid, mods)
         build.call("setAssumptions", mods=base + mods, fields=[])
         after[mid] = _speed(build, index, mid)
         build.call("setAssumptions", mods=base, fields=[])
     print("PROBE after", after, flush=True)
-    assert after[WOLF] == pytest.approx(before[WOLF])
+    assert after[WOLF][0] / before[WOLF][0] == pytest.approx(2.598, rel=0.01)  # (the Hungry Wolf's bite x2.60)
     for mid in OWN:
         ratio = rows[mid]["table_ms"] / rows[mid]["ms"]
         assert before[mid][0] > 0 and after[mid][0] == pytest.approx(before[mid][0] * ratio, rel=0.01), mid

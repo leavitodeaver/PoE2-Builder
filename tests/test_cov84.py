@@ -119,16 +119,31 @@ def _group(index, mid, skill=1, gem="SummonSpectrePlayer"):
             "skills": [{"id": gem, "name": "Summon Spectre", "minion": mid, "minionSkill": skill}]}
 
 
-def test_a_spectres_own_animation_sets_its_minions_speed_and_a_basic_attack_keeps_pobs_time():
+def test_a_spectres_animation_sets_its_minions_speed_basic_attacks_included():
+    """(RESEARCH105 R105-14, the manager's 18:04 reversal of A67-112) a basic attack takes its animation's length too."""
     mods, notes = models.spectre_animation_mods([_group(2, WOLF), _group(3, RAPTOR, gem="SummonBeastPlayer")])
-    (raptor,) = mods  # (the manager's A67-112: the Wolf's basic attack keeps PoB's table time, x1)
-    assert (raptor["name"], raptor["type"], raptor["group"]) == ("Speed", "MORE", 3)
-    assert raptor["value"] == pytest.approx((1000 / 2866 - 1) * 100, abs=0.01)
-    wolf, own = notes
-    assert wolf["value"] == "x1 (PoB's table time kept)" and wolf["rows"] == ["with the animation's length: x2.60 uses"]
+    wolf, raptor = mods
+    assert (wolf["name"], wolf["type"], wolf["group"]) == ("Speed", "MORE", 2)
+    assert wolf["value"] == pytest.approx((2250 / 866 - 1) * 100, abs=0.01)
+    assert raptor["group"] == 3 and raptor["value"] == pytest.approx((1000 / 2866 - 1) * 100, abs=0.01)
+    basic, own = notes
+    assert basic["confidence"] == "MEDIUM-HIGH" and "R105-14" in basic["basis"] and basic["value"] == "x2.60 uses"
+    assert basic["rows"][0].startswith("with PoB's table time: x1")
     assert own["confidence"] == "MEDIUM" and "x0.35" in own["value"]
-    assert all(n["entry"] == models.ANIM_ENTRY and n["rows"] for n in notes)
+    assert all(n["entry"] == models.ANIM_ENTRY for n in notes)
     assert models.spectre_animation_mods([_group(2, RAPTOR)], {models.ANIM_ENTRY}) == ([], [])
+
+
+def test_a_stance_row_is_low_medium_with_the_default_block_as_a_row():
+    """(RESEARCH105 R105-16) MonsterVarieties.Stance read as the starting stance; the .act's default block a row."""
+    row = {"anim": "slam_02", "ms": 3000, "table_ms": 1500, "stance": "stance2", "default_ms": 1000, "action": "GroundSlam",
+           "kind": "attack"}
+    data = {"monsters": {WOLF: {"MeleeAtAnimationSpeed": row}}, "missing": {}}
+    mods, notes = models.spectre_animation_mods([_group(1, WOLF)], data=data)
+    assert mods[0]["value"] == pytest.approx(-50.0) and notes[0]["confidence"] == "LOW-MEDIUM"
+    assert notes[0]["rows"][1] == "in the .act's default block (not stance stance2): x1.50 uses"
+    built = [r for v in models.anim_lengths()["monsters"].values() for r in v.values() if r.get("stance")]
+    assert built and all(r.get("default_ms") for r in built if r.get("default_ms") is not None)
 
 
 def test_an_untimed_chosen_skill_keeps_pobs_time_with_a_note():
@@ -142,7 +157,7 @@ def test_an_untimed_chosen_skill_keeps_pobs_time_with_a_note():
 def test_spectre_stat_mods_carries_the_animation_mods_under_both_branches():
     mods, _ = models.spectre_stat_mods([_group(2, RAPTOR)])
     assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)
-    mods, _ = models.spectre_stat_mods([_group(2, RAPTOR)], {models.SPECTRE_ENTRY})
+    mods, _ = models.spectre_stat_mods([_group(2, WOLF)], {models.SPECTRE_ENTRY})
     assert any(m.get("name") == "Speed" and m.get("group") == 2 for m in mods)
 
 

@@ -25971,17 +25971,18 @@ def spectre_summon_notes(groups: list[dict]) -> list[dict]:
 # from the game files: skill -> Animation action -> the monster's .act (its MonsterVarieties.Stance block, else the
 # default) -> the .ao's rig.amd length) gives each skill's length and PoB's table time; the use rate is x table / length,
 # a Speed MORE on the group's minion (attack and cast speed scale the animation as the table time: R104-18, MEDIUM), so
-# PoB's cooldowns and speed modifiers still apply on top. Confidence by row: the skill's own Animation MEDIUM; an .act
-# list ("attack_01, attack_02") is read at its mean length, and a non-default stance block, LOW. Each note's row: PoB's
-# table time (x1). BASIC ATTACKS (the row's "basic": no Animation of their own, so the default Melee action, or a PoB
-# skill named "Basic Attack ...") keep PoB's table time in both directions, the animation reading a labelled row (the
-# manager's A67-112 ruling, 10 Dec 17:55: their animation-vs-AttackSpeed timing is UNVERIFIED until RESEARCH answers;
-# only 197 of 449 agree within 10%).
+# PoB's cooldowns and speed modifiers still apply on top. Confidence by row: the skill's own Animation MEDIUM; BASIC
+# ATTACKS (the row's "basic": no Animation of their own, so the default Melee action, or a PoB skill named "Basic Attack
+# ...") MEDIUM-HIGH: RESEARCH105 R105-14 (Monster.ot sets the flag for all, MeleeAtAnimationSpeed carries it, and GGG's
+# comment in playersummonedminionbase.ot says its 0 won't propagate to spectres / tamed beasts; the manager's 18:04
+# reversal of the A67-112 x1 ruling); a non-default stance block LOW-MEDIUM (R105-16: MonsterVarieties.Stance read as
+# the starting stance; a row gives the .act's default block); an .act list ("attack_01, attack_02") at its mean, LOW.
+# Each note's row: with PoB's table time, x1.
 # Left at PoB's time, said: triggered sub-skills with no Animation of their own (their rate is their trigger's), skills
 # whose action the .act doesn't name, and skill_allow_base_use_time_when_using_anim_length (MECH141: the base time).
-# Player minions (Minions.lua) keep PoB's table time: their .ot (playersummonedminionbase.ot) sets the flag to 0
-# (R104-18, MEDIUM-HIGH); whether a minion skill's own copy of the stat (MeleeAtAnimationSpeed and 13 more in
-# minion.lua) overrides that 0 is UNVERIFIED (routed to RESEARCH). The monster chooser rates monsters without this (a
+# Player minions (Minions.lua) keep PoB's table time: their .ot (playersummonedminionbase.ot) sets the flag to 0, and
+# that 0 wins over their skills' own 1 (RESEARCH105 R105-15, MEDIUM-HIGH: GGG's comment shows it takes effect there;
+# R104-18); spectre_groups reads only Spectre / Tamed Companion gems. The monster chooser rates monsters without this (a
 # GAP, as the other spectre models). Re-run the builder on the 1.0 snapshot (its rig.amd / .ao) and commit the JSON.
 ANIM_ENTRY = "model-cov84-spectre-animation-length"
 ANIM_LENGTHS = Path(__file__).resolve().parents[1] / "data" / "anim_lengths.json"
@@ -25996,9 +25997,11 @@ def anim_lengths(path: str | None = None) -> dict:
 
 def anim_confidence(row: dict) -> str:
     """The confidence of one anim_lengths row (see the note above)."""
-    if row.get("stance") or "," in str(row.get("anim") or ""):
+    if "," in str(row.get("anim") or ""):
         return "LOW"
-    return "MEDIUM-LOW" if row.get("default_action") else "MEDIUM"
+    if row.get("stance"):
+        return "LOW-MEDIUM"  # (R105-16: MonsterVarieties.Stance as the starting stance)
+    return "MEDIUM-HIGH" if row.get("basic") else "MEDIUM"  # (R105-14: basic attacks take their animation's length)
 
 
 def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset(),
@@ -26026,17 +26029,9 @@ def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset()
         ratio = table / length
         if abs(ratio - 1.0) < 0.005:
             continue
-        if row.get("basic"):  # (the manager's A67-112 ruling, 10 Dec 17:55: PoB's table time until RESEARCH confirms)
-            notes.append({"label": f"{gem}: {sid}'s use time (a basic attack)*", "value": "x1 (PoB's table time kept)",
-                          "confidence": "LOW", "entry": ANIM_ENTRY,
-                          "basis": f"{mid.split('/')[-1]}'s basic attack: whether it takes its animation's length "
-                                   f"({row.get('anim')}, {length / 1000:.3f} s) or the table AttackSpeed "
-                                   f"({table / 1000:.3f} s) is UNVERIFIED (AUDIT74 A67-112: only 197 of 449 within 10%); "
-                                   "PoB's time kept in both directions until RESEARCH confirms (COV84)",
-                          "rows": [f"with the animation's length: x{ratio:.2f} uses"]})
-            continue
         mods.append({**raw_mod("Speed", "MORE", (ratio - 1.0) * 100.0, tag=ANIM_ENTRY, minion=True), "group": index})
-        how = ("its basic attack plays the default Melee action" if row.get("default_action")
+        how = ("its basic attack plays the default Melee action (R105-14)" if row.get("default_action")
+               else f"its basic attack, action {row.get('action')} (R105-14)" if row.get("basic")
                else f"its action {row.get('action')}")
         where = f" (stance {row['stance']})" if row.get("stance") else ""
         notes.append({"label": f"{gem}: {sid}'s use time from its animation*", "value": f"x{ratio:.2f} uses",
@@ -26044,8 +26039,10 @@ def spectre_animation_mods(groups: list[dict], forbidden: set[str] = frozenset()
                       "basis": f"{mid.split('/')[-1]}: {how} -> {row.get('anim')}{where}, {length / 1000:.3f} s (its "
                                f"rig.amd) in place of PoB's {table / 1000:.3f} s ({row.get('kind')}); every monster "
                                "skill takes its animation's length (Monster.ot; R104-18, R105-12; COV84)",
-                      "rows": [f"PoB's table time: x1 ({'fewer' if ratio < 1 else 'more'} uses in the game by this "
-                               "reading)"]})
+                      "rows": [f"with PoB's table time: x1 ({'fewer' if ratio < 1 else 'more'} uses in the game by "
+                               "this reading)"]
+                              + ([f"in the .act's default block (not stance {row['stance']}): "
+                                  f"x{table / float(row['default_ms']):.2f} uses"] if row.get("default_ms") else [])})
     return mods, notes
 
 

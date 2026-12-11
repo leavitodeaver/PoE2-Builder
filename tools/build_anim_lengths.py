@@ -37,8 +37,8 @@ Sources: a data/snapshot-<build> folder holding tables/{MonsterVarieties,Granted
 Data/Spectres.lua (the monsters PoB can summon) and Data/Skills/spectre.lua (each skill's stats, castTime, attack flag).
 
 Each row: {"action", "anim", "ms", "loop", "stance", "table_ms", "kind", "carries_stat", "default_action", "basic"}
-("basic": a monster's basic attack, the default Melee action or a PoB skill named "Basic Attack ...": the model keeps
-PoB's table time for it until RESEARCH confirms, the manager's A67-112 ruling of 10 Dec 17:55); "table_ms" is the time PoB uses (an attack:
+("basic": a monster's basic attack, the default Melee action or a PoB skill named "Basic Attack ...": it takes its
+animation's length too, RESEARCH105 R105-14 MEDIUM-HIGH; "default_ms": a stance row's default-block length, R105-16's row); "table_ms" is the time PoB uses (an attack:
 the monster's attackTime, or the skill's castTime with castTimeOverridesAttackTime; a spell: castTime), so the model's
 ratio is table_ms / ms. Skills with skill_allow_base_use_time_when_using_anim_length keep their base time (MECH141's
 reading) and are left out; so are triggered sub-skills with no Animation of their own (nothing to time). The misses (no
@@ -217,6 +217,11 @@ def build(snapshot: Path, pob_src: Path) -> dict:
                 continue
             got = ("loop" if any(f[0] == "loop" for f in found) else "once",
                    round(sum(f[1] for f in found) / len(found)))
+            default_ms = None  # (R105-16: the stance is the spectre's STARTING stance, LOW-MEDIUM; the default block a row)
+            if from_stance and acts[""].get(name):
+                dn = [n.strip() for n in acts[""][name].split(",") if n.strip()]
+                if dn and all(n in lengths for n in dn):
+                    default_ms = round(sum(lengths[n][1] for n in dn) / len(dn))
             ct = re.search(r"\bcastTime = ([\d.]+)", body)
             cast_ms = round(float(ct.group(1)) * 1000) if ct else None
             if is_attack and "castTimeOverridesAttackTime" not in body:
@@ -230,7 +235,8 @@ def build(snapshot: Path, pob_src: Path) -> dict:
                                              "stance": stance if from_stance else "", "table_ms": table_ms,
                                              "kind": kind, "carries_stat": STAT in body,
                                              "default_action": default,
-                                             "basic": default or bool(re.search(r'^\tname = "Basic Attack', body, re.M))}
+                                             "basic": default or bool(re.search(r'^\tname = "Basic Attack', body, re.M)),
+                                             **({"default_ms": default_ms} if default_ms else {})}
         if not miss:
             del missing[mid]
     return {"snapshot": snapshot.name, "pob": pob_src.parent.name, "stat": STAT, "monsters": rows,

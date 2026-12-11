@@ -48,7 +48,7 @@
           "QuillCrabSpikeShrapnelPoison", "SerpentClanTailWhip", "TBVaalPyramidBeam", "TCExcavatorOrbCharge",
           "TCRathbreakerDrivebyCharge", "TCTwilghtOrderSoldierCharge", "UrchinSlingProjectile",
           "VaalZealotLightningSpark", "VaalZealotLightningSparkNova"]
-  confidence: MEDIUM-LOW
+  confidence: MEDIUM
   notes: >-
     COV84 (the open mechanic of 10 Dec, 20.7). Meaning: "the use takes the length of its animation instead of the
     table's CastTime / AttackTime" (R35-5, RESEARCH97). Monster.ot sets it to 1 for EVERY monster (PoB Data/Misc.lua 273,
@@ -65,10 +65,13 @@
     attackTime (MonsterVarieties.AttackSpeed), a spell's CastTime (CalcActiveSkill 983-1013, CalcOffence 2708-2746).
     The rate is x table / length (attack and cast speed scale the animation as the table: R104-18, MEDIUM) for a
     skill with its OWN Animation (MEDIUM; R104-18: specials x1.1-1.9 longer); an .act list or a non-default stance LOW.
-    BASIC ATTACKS keep PoB's table time in both directions (the manager's A67-112 ruling, 10 Dec 17:55, until RESEARCH
-    confirms): a basic attack (no Animation of its own, the default Melee action, or a PoB skill named "Basic Attack
-    ...") gets x1 with the animation reading as a labelled row (UNVERIFIED: the median of 449 is x1.00, but only 197
-    within 10%; wolves' 0.87 s bites against a 2.25 s table). Kept at PoB's
+    BASIC ATTACKS (no Animation of their own, so the default Melee action, or a PoB skill named "Basic Attack ...")
+    take their animation's length too, MEDIUM-HIGH: RESEARCH105 R105-14 (Monster.ot sets the flag for all;
+    MeleeAtAnimationSpeed carries it; GGG's comment in playersummonedminionbase.ot: its 0 won't propagate to spectres /
+    tamed beasts; the manager's 18:04 reversal of the A67-112 x1 ruling). The median of 449 is x1.00, 197 within 10%;
+    a Hungry Wolf's 0.87 s bite against its 2.25 s table is x2.60 (a wolf-spectre clip stays on the re-check list). A
+    non-default stance block LOW-MEDIUM (R105-16: MonsterVarieties.Stance as the starting stance; a row gives the .act's
+    default block). Kept at PoB's
     time, said in a note: triggered sub-skills (their trigger's rate), an action no .act block names, and
     skill_allow_base_use_time_when_using_anim_length (MECH141's base time: AzmeriPictBowRainOfSpores). Each note's row:
     PoB's table time (x1). The monster chooser rates monsters without it (a GAP, as the other spectre models).
@@ -90,15 +93,15 @@
           "GreatHuntPackleaderMinion", "MeleeAtAnimationSpeed", "MeleeAtAnimationSpeedWolfCompanion",
           "MeleeAtAnimationSpeedWolfPackleader", "TCAncestralLeagueKaruiHulk", "WolfPackleaderDashAttack",
           "WolfPackleaderLungeBite"]
-  confidence: LOW-MEDIUM
+  confidence: MEDIUM-HIGH
   notes: >-
     COV84. Player minions (Minions.lua) extend playersummonedminionbase.ot, which sets
     set_action_attack_or_cast_time_uses_animation_length = 0 (checked: snapshot-26744644's .ot files; PoB's Minions.lua
     lists it on every minion but TacticianMinion and MistRaven: R104-18, MEDIUM-HIGH that their table times are right).
     These 14 minion.lua skills carry the stat themselves (MeleeAtAnimationSpeed, the Wolf / Bear / Djinn / Hulk /
-    Manifest Weapon skills); whether a skill's own 1 overrides the .ot's set 0 is UNVERIFIED (routed to RESEARCH in
-    COV84's hand-back). PoB's table time is kept, unchanged, not zeroed; if the skill's flag wins, these minions' use
-    times become their animations' lengths (the builder's chain over Minions.lua would time them).
+    Manifest Weapon skills); the .ot's set 0 wins over the skill's own 1 for minions on PlayerSummonedMinionBase
+    (RESEARCH105 R105-15, MEDIUM-HIGH: GGG's comment shows it takes effect there; otherwise it would do nothing, since
+    their skills all carry 1), so PoB's table time is right for them.
   sources: ["scratch/manager/research/cov82-poba3c-questions-r104.md (R104-18)"]
   test_in_game: "Time a Companion Wolf's basic attacks against its table time."
   status: proposed
