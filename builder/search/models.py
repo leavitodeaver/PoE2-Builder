@@ -21268,7 +21268,7 @@ def molten_fissures_a_use(name: str, level_stats: dict, support_stats: dict, tex
     supports' + the chance lines; Fury of the Mountain's arc share; Molten Crash's Rage Fissure not added)."""
     base = number(level_stats.get(FISSURE_BASE_STAT)) or 1.0
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
+    lines = [FISSURE_CHANCE_VALUE(m) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
     chance = min(1.0, (sum(lines) + number(level_stats.get(FISSURE_CHANCE_STAT))) / 100.0)
     count = base + extra + chance
     if FISSURE_SETS.get(name, ((), ""))[1] == "arc":
@@ -22614,8 +22614,10 @@ def triggered_recently_model(texts: list[str], rates: dict[str, float]) -> tuple
 # triggered, each at placed x (1 + its rearm from the build's lines and its group's Rearm supports): hazard_rate_on_boss.
 HAZARD_SKILLS = ("Spearfield", "Permafrost Bolts", "Ice Shards", "Conductive Runes", "Caltrops", "Brambles",
                  "Doedre's Dark Design")
-ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered Recently, up to "
-                               r"(\d+(?:\.\d+)?)%$", re.I)
+# (R10 TREAD2, 1.0 PREVIEW tree GGG 73854d1) 1.0's Escalating Mayhem (42032) says "for each Hazard triggered in the last 8
+# seconds, up to 50%": the same reading over its own window (the named group; Recently: the past 4 s).
+ESCALATING_MAYHEM = re.compile(r"^(\d+(?:\.\d+)?)% increased Damage for each Hazard triggered (?:Recently|in the last "
+                               r"(?P<window>\d+(?:\.\d+)?) seconds), up to (\d+(?:\.\d+)?)%$", re.I)
 MODEL_FIELDS.extend(f for f in ("HazardRearmChance",) if f not in MODEL_FIELDS)
 
 
@@ -22623,14 +22625,16 @@ def escalating_mayhem_model(texts: list[str], stats: dict, main: Skill | None,
                             rates: dict[str, float], sources: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(mods, notes): Escalating Mayhem's damage per hazard set off in the past 4 s (see above). `sources`: the shared
     Hazard reader's rows (models.hazard_sources; MECHD32, AUDIT68's move: hazard_rate_on_boss)."""
-    found = [(float(m.group(1)), float(m.group(2))) for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
+    found = [(float(m.group(1)), float(m.group(3)), float(m.group("window") or RECENTLY))
+             for t in texts if (m := ESCALATING_MAYHEM.search(t.strip()))]
     if not found:
         return [], []
     rate, parts = hazard_rate_on_boss(stats, main, rates, sources)
-    count = rate * RECENTLY
-    value = sum(min(cap, per * count) for per, cap in found)
+    window = max(w for _, _, w in found)  # (TREAD2: 1.0's 8 s window; the note's count is the longest window's)
+    count = rate * window
+    value = sum(min(cap, per * rate * w) for per, cap, w in found)
     basis = (f"hazards set off {rate:.2f}/s ({'; '.join(parts) or 'no hazard skill in the build'}): {count:.2g} in the "
-             f"past {RECENTLY:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
+             f"past {window:g} s, so {value:.3g}% increased Damage (a use's hazards on the boss as its damage counts "
              "them, hazards_on_boss: LOW where above one; evenly spaced, MEDIUM; PoB's count box is never set: 0 before)")
     return ([line("1% increased Damage", value)] if value > 0 else []), [{
         "label": "Escalating Mayhem: hazards set off recently", "value": round(count, 2), "basis": basis,
@@ -30712,7 +30716,7 @@ def projectile_share(stats: dict | None = None) -> tuple[float, str]:
 
 ULAMANS_GAZE = re.compile(r"^Critical Hit chance is Lucky against Parried (?:enemies|targets)$", re.I)
 COUNTERSTANCING = re.compile(r"^Successfully Parrying a (Melee|Projectile) Hit grants (\d+)% increased Damage to your next "
-                             r"(Ranged|Melee) Attack$", re.I)
+                             r"(Ranged|Projectile|Melee) Attack$", re.I)  # (R10 TREAD2: 1.0 preview's "Projectile Attack")
 
 
 def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[list[dict], list[dict]]:
@@ -30740,7 +30744,8 @@ def parry_line_mods(plan: ParryPlan, stats: dict, main: Skill | None) -> tuple[l
             melee_how = (f"{melee:.0%} of the boss's damaging skills are Melee (the cautious case for a bonus: {where}'s): "
                          "a share of skills, not weighted by use (LOW)")
         for parried, inc, boosted in found:
-            fits = main.attack and ("RangedAttack" in types if boosted == "Ranged" else main.melee)
+            fits = main.attack and (("RangedAttack" in types or (boosted == "Projectile" and "Projectile" in types))
+                                    if boosted in ("Ranged", "Projectile") else main.melee)
             if not fits:
                 continue
             if parried == "Projectile":
@@ -39331,8 +39336,8 @@ AFTERSHOCK_PER_QUARTER = {"Aftershock III": 15.0, "Reverberate": 15.0}  # chance
 # with the 1.0 tree / gem data (11 Dec export: WAITS-1.0-DATA); AFTERSHOCK_SUPPORTS keeps 0.5's 25 / 35 / 15 until then
 # (a labelled undercount under 1.0).
 AFTERSHOCK_LINES = (  # (pattern, "self" = Slams you use yourself / "any", the condition it needs)
-    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an additional "
-                r"Aftershock$", re.I), "self", ""),
+    (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Slam Skills you use yourself to cause an (?:additional )?"
+                r"Aftershock$", re.I), "self", ""),  # (R10 TREAD2: 1.0 preview "to cause an Aftershock", Clawed Hammer)
     (re.compile(r"^Slam Skills you use yourself cause an additional Aftershock$", re.I), "self", ""),
     (re.compile(r"^(\d+(?:\.\d+)?)% (?:Surpassing )?chance for Mace Slam Skills you use yourself to cause an additional "
                 r"Aftershock$", re.I), "self", "Mace"),
@@ -44279,8 +44284,9 @@ def star_fall_hits(level_stats: dict, star_radius: float, boss_radius: float,
 FISSURE_BASE_ROWS = {"Molten Crash": (2.0, 8.0)}
 FISSURE_BASE_STAT, FISSURE_EXTRA_STAT = "base_number_of_fissures", "base_number_of_additional_fissures"
 FISSURE_CHANCE_STAT = "skill_additional_fissure_chance_%"
-FISSURE_CHANCE = re.compile(r"^skills which create fissures have a (\d+(?:\.\d+)?)% chance to create an additional "
-                            r"fissure$", re.I)
+FISSURE_CHANCE = re.compile(r"^(?:skills which create fissures have a (\d+(?:\.\d+)?)% chance|(\d+(?:\.\d+)?)% Surpassing "
+                            r"Chance) to create an additional fissure$", re.I)  # (R10 TREAD2: 1.0 preview's Clawed Hammer)
+FISSURE_CHANCE_VALUE = lambda m: float(m.group(1) or m.group(2))  # noqa: E731 (either wording's number)
 FISSURE_MAX_A_USE = {"Forge Hammer": 10.0, "Molten Crash": 8.0}  # (forge_hammer_base_maximum_number_of_fissures; its Limit 8)
 # (GEM41, the manager's 21:27 item 1) the stat and base of each cap above, read with the build's Limit sources
 # (Assumptions.stat_limit: Overabundance I-III, the "+N to Limit" lines by skill type). Forge Hammer has the Limit type
@@ -44743,7 +44749,7 @@ def fissure_count_model(main: Skill | None, scored: str | None, sets: list[dict]
     cap = cap if cap is not None and cap > 0 else FISSURE_MAX_A_USE.get(main.name, math.inf)
     base = min(cap, number(level_stats.get(FISSURE_BASE_STAT)) or 1.0)
     extra = number(support_stats.get(FISSURE_EXTRA_STAT))
-    lines = [float(m.group(1)) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
+    lines = [FISSURE_CHANCE_VALUE(m) for t in texts if (m := FISSURE_CHANCE.match(t.strip()))]
     own = number(level_stats.get(FISSURE_CHANCE_STAT))
     chance = min(1.0, (sum(lines) + own) / 100.0)
     rage, rage_how = (0.0, "")
@@ -56557,7 +56563,8 @@ def cone_set_model(main: Skill | None, radius: float, radius_how: str = "",
 # x(1 + rearm) COVU6 had put on the cone (an OVERCOUNT on builds with rearm lines: x1.20 at 20%); the rearm shows as a
 # 0 row.
 HAZARD_DAMAGE_LINE = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) Hazard Damage$", re.I)
-HAZARD_REARM_LINE = re.compile(r"^Hazards have (\d+(?:\.\d+)?)% chance to rearm after they are triggered$", re.I)
+HAZARD_REARM_LINE = re.compile(r"^Hazards have (\d+(?:\.\d+)?)% (?:chance to rearm after they are triggered|Surpassing "
+                               r"Chance to Rearm)$", re.I)  # (R10 TREAD2: the 1.0 preview tree's wording, node 55114)
 CONE_HAZARD_SKILLS = {"Permafrost Bolts": "cold"}  # name: bridge.mainDamageInc's sum for its main damage type
 
 
