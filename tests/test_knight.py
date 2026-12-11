@@ -310,8 +310,25 @@ def test_maraketh_whirlwinds_collapse_on_the_boss_from_the_chariots_banners(monk
     row, _, uses, stands, charge = _standard(monkeypatch, "Maraketh Standard")
     made = uses * (3 + stands / 2.2 + charge * 2 / 2.2)
     hit = 3000 * (60 * knight.KNIGHT_GROWTH * 4 / 100) / 5.58  # (the fake's grantedAttackHit; 3 stages: x4)
-    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(made * hit, abs=1)
+    # (AUDIT77 A67-123) ONE stage a second shared: at most stands / 2 of a placement's Whirlwinds reach 3 stages, the
+    # rest collapse at stage 1 (x1 of x4); the old every-Whirlwind reading stays a row
+    full = uses * min(3 + stands / 2.2 + charge * 2 / 2.2, stands / 2)
+    assert full < made
+    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(full * hit + (made - full) * hit / 4, abs=1)
+    assert "A67-123" in row["basis"] and f"{made * hit:,.0f}" in row["basis"]
     assert "GGG tree 73854d1" in row["basis"] and "own Ally" in row["basis"] and "play" in row
+
+
+def test_maraketh_stages_are_shared_by_the_banners_whirlwinds():
+    # (AUDIT77 A67-123's example) a 10 s Banner, recovery 1: 3 + 10 / 2.2 = 7.5 made, at most 5 reach 3 stages:
+    # 5 x 4 + 2.5 x 1 = 22.5 units against the every-Whirlwind reading's 30
+    src = [{"uses": 1.0, "stands": 10.0}]
+    made = knight.standard_rate(3, 2.2, 1.0, src)
+    full = knight.maraketh_stage3_rate(src, 3, 2.2, 1.0)
+    assert full == pytest.approx(5.0) and made == pytest.approx(3 + 10 / 2.2)
+    assert full * 4 + (made - full) == pytest.approx(22.55, abs=0.01)
+    assert knight.maraketh_stage3_rate([{"uses": 1.0, "stands": 1.0}], 3, 2.2, 1.0) == pytest.approx(0.5)
+    assert knight.maraketh_stage3_rate(src, 3, 0.0, 1.0) == 0.0
 
 
 def test_kalguuran_runemarks_hit_on_their_own_base(monkeypatch):
