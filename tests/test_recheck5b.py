@@ -87,3 +87,21 @@ def test_pob_with_no_empowered_use_scores_rakiatas_flow_as_no_inversion(engine, 
         engine.call("setAssumptions", mods=[], fields=[])
         engine.call("setConfig", vars={"enemyColdResist": 0}, fields=[])
         engine.call("newBuild")
+
+
+def test_pob_reports_the_curse_slots_dominate_checks(engine):
+    """AUDIT80 A80-18: new_nodes' Dominate reads bridge.cursesInflicted's slotNames / slotsUsed / curseLimit; with one
+    hand-cast curse on real PoB the boss's one slot is full (PoB's default limit 1)."""
+    engine.call("newBuild")
+    engine.call("setLevel", level=90)
+    try:
+        engine.call("setGroup", gems=[{"name": "Despair", "level": 20, "quality": 0}], main=False, fullDPS=False,
+                    fields=[])
+        slots = engine.call("cursesInflicted") or {}
+        print("PROBE curse slots", slots)
+        assert models.number(slots.get("curseLimit")) == 1
+        assert models.number(slots.get("slotsUsed")) >= 1
+        assert "Despair" in ([str(n) for n in slots.get("slotNames") or []]
+                             or [str(c.get("name")) for c in slots.get("curses") or []])
+    finally:
+        engine.call("newBuild")
