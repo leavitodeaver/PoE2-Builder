@@ -141,3 +141,26 @@ def test_the_round_reads_free_nodes_from_the_bridge():
     assert free == {7} and group == {7: frozenset({5})}
     allocations = tree.allocations(1, {1: [5, 6], 5: [1, 7], 6: [1], 7: [5]}, {}, set(), asc)
     assert sorted(map(sorted, allocations)) == [[5, 6, 7]]  # (2 paid points + the free node)
+
+
+def test_bt10_a_shared_culprit_is_dropped_and_points_get_spent():
+    """(BUILDTEST7 F7, bt10) Every top what-if holds Inevitability (9), which loses for real: after two losses the shared
+    notable is the culprit, the third allocation holding it is skipped and one without it is kept (8 unspent before)."""
+    asc = {1: [9, 2, 3, 4, 5], 9: [1], 2: [1], 3: [1], 4: [1], 5: [1]}
+    kinds = {i: "Notable" for i in (9, 2, 3, 4, 5)}
+    value = {9: -10.0, 2: 1.0, 3: 1.0, 4: 1.0, 5: 2.0}
+    whatif = {9: 10.0, 2: 1.0, 3: 1.0, 4: 1.0, 5: 2.0}
+    build = _Build(set(), value, whatif)
+    tree = _tree(build, asc, kinds, [[9, 2], [9, 3], [9, 4], [5, 2]])
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {5, 2}
+
+
+def test_a_neutral_allocation_spends_the_points_when_every_gain_loses():
+    """Points unspent, the only what-if gain loses for real, and an allocation the what-if scores level with the build
+    (it spends more): taken, unless it really loses."""
+    asc = {1: [6, 7], 6: [1], 7: [1]}
+    build = _Build(set(), {6: -1.0, 7: 0.0}, {6: 5.0, 7: 0.0})
+    tree = _tree(build, asc, {6: "Notable", 7: "Notable"}, [[6], [7]])
+    assert tree.ascendancy_round(None)
+    assert build.alloc == {7}

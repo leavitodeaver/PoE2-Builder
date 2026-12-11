@@ -48,7 +48,7 @@ GRANTS_SKILL = re.compile(r"Grants Skill: (?:Level \S+ )?(.+)$")
 TRIALS = 2  # ascendancy allocations tried for real when they grant a skill an assumption uses
 # (GGG3, BUILDTEST7 F7) when the round's best allocation loses on the real calculation, the next best few (by the what-if,
 # each with a set of notables the lost ones don't all hold) are tried for real before giving up
-FALLBACKS = 3
+FALLBACKS = 4
 # (GGG3) an ascendancy node granting main-tree passive points (1.0: "Grants 1 Passive Skill Point", 5 nodes on the 1_0 tree)
 GRANTS_POINTS = re.compile(r"^Grants (\d+) Passive Skill Points?$")
 # Traveller's Wisdom: "Attribute Passive Skills can instead grant 5% increased Damage / Armour,
@@ -964,16 +964,26 @@ class Tree:
                                            and not spends_more):
             return False
         before = build.score
-        tries = [best_ids]
-        if not missing_required:  # (GGG3, BUILDTEST7 F7: the next best when the best loses for real)
+        # (GGG3; BUILDTEST7 F7, the manager 08:30: "never deliver unspent ascendancy points while a positive or neutral
+        # option is in reach") when an allocation loses on the real calculation, the next candidates are tried: first
+        # those the what-if says gain, then (points left unspent) those spending more that it says lose nothing. Skipped:
+        # one holding every notable of an allocation that lost, or every notable all the lost ones share (the likely
+        # culprit: bt10's Inevitability). At most FALLBACKS tries after the first (each a real resolve).
+        tries = [(best_score, best_ids)]
+        if not missing_required:
             ranked = sorted(zip((s for s, _ in scored), allocations), key=lambda x: -x[0])
-            tries += [ids for s, ids in ranked if s > before + EPSILON and sorted(ids) != current][:FALLBACKS * 4]
-        lost_notables: list[set[int]] = []
+            gaining = [(s, ids) for s, ids in ranked if s > before + EPSILON]
+            neutral = [(s, ids) for s, ids in ranked
+                       if before - EPSILON <= s <= before + EPSILON and spent(ids) > spent(current)]
+            tries += [(s, ids) for s, ids in gaining + neutral if ids is not best_ids and sorted(ids) != current]
+        lost_sets: list[set[int]] = []
         tried = 0
-        for ids in tries:
+        for promised, ids in tries:
             notables = {i for i in ids if nodes[i].get("type") in ("Notable", "Keystone")} or set(ids)
-            if lost_notables and (tried > FALLBACKS or any(lost <= notables for lost in lost_notables)):
-                continue  # (holds every notable of an allocation that already lost: skip)
+            if lost_sets:
+                common = set.intersection(*lost_sets)
+                if tried > FALLBACKS or any(lost <= notables for lost in lost_sets) or (common and common <= notables):
+                    continue
             tried += 1
             bonus = extra(ids)
             restricts = self.enforce is not None and bool(set(restricting) & set(ids))
@@ -986,7 +996,7 @@ class Tree:
             self.round += 1
             if missing_required:
                 return True
-            if ids is best_ids and spends_more and best_score <= before + EPSILON:
+            if promised <= before + EPSILON:
                 lost = build.score + bonus < before - EPSILON  # (a spend-only change: no gain was promised)
             else:
                 lost = build.worse(before - bonus)
@@ -998,7 +1008,7 @@ class Tree:
                 build.allocate(remove=ids, add=previous)
                 if self.resolve is not None:
                     self.resolve()
-            lost_notables.append(notables)
+            lost_sets.append(notables)
         return False
 
     def granted_points_bonus(self, current: list[int], nodes: dict) -> Callable[[list[int]], float]:
