@@ -190,6 +190,13 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI9; UIBREAK2 F29) a new request saved under a taken name asks (nothing sent), then '(copy)' or replaces row 7
     # (UI10; UIBREAK3 F36) unsaved edits: 'New request' / opening a row asks (Discard them / Keep editing), keeps the
     # edits until told, then shows the form; nothing unsaved: no question
+    # (UI10; UIBREAK3 F44) Check a build names the request its rows judge (a saved result's own first); the button
+    # re-checks against the Build form's request, and back
+    a = page["against"]
+    assert a["bodies"] == [None, "form"], a
+    assert 'searched with ("Knight request")' in a["first"]["note"] and "Build form's request instead" in a["first"]["note"], a
+    assert "≥ 20" in a["first"]["row"] and "≥ 75" in a["second"]["row"], a
+    assert a["second"]["note"].startswith("Judged against the Build form's request") and "own request" in a["second"]["note"], a
     d = page["discard"]
     assert d["asked"]["asked"] and d["asked"]["name"] == "Unsaved work" and d["asked"]["hash"] == "#/library", d
     assert "unsaved" not in d["asked"]["text"] and "haven't saved" in d["asked"]["text"] and '"Unsaved work"' in d["asked"]["text"], d

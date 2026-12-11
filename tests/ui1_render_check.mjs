@@ -860,6 +860,36 @@ const discard = await (async () => {
   context.fetch = oldFetch;
   return { asked, kept, discarded, clean, openAsked, opened };
 })();
+// (UI10; UIBREAK3 F44) Check a build says which request its rows judge; its button asks for the other one
+const against = await (async () => {
+  const bodies = [];
+  const oldFetch = context.fetch;
+  context.fetch = (url, init = {}) => {
+    if (String(url) === '/api/inspect') {
+      const body = JSON.parse(init.body);
+      bodies.push(body.against ?? null);
+      const own = body.against !== 'form';
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
+        summary: { className: 'Warrior', ascendClassName: 'Knight', level: 90, allocated: 1, ascendancyAllocated: 0 },
+        mainSkill: 'Earthquake', buttons: [], stats: {}, warnings: [], items: [], result_match: null, issues: [],
+        checks: [{ label: 'Chaos resistance', requested: own ? '≥ 20' : '≥ 75', delivered: '56', ok: own }],
+        checked_against: own ? { kind: 'result', request_name: 'Knight request', result: 'k.json' }
+          : { kind: 'form', request_name: '', result_has_own: true } }) });
+    }
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+  };
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  doc.getElementById('inspect-code').value = 'CODE-K';
+  doc.getElementById('inspect').disabled = false;
+  await context.inspect(); await settle();
+  const out = doc.getElementById('inspect-result');
+  const note = () => out.querySelector('.checked-against');
+  const first = { note: note()?.textContent ?? null, row: out.querySelector('tbody')?.textContent ?? null };
+  note().querySelector('button').fire('click'); await settle();
+  const second = { note: note()?.textContent ?? null, row: out.querySelector('tbody')?.textContent ?? null };
+  context.fetch = oldFetch;
+  return { bodies, first, second };
+})();
 // (UI9; UIBREAK2 F30) Settings: a workers change the server refuses puts the select back and says so
 const workersFail = await (async () => {
   const oldFetch = context.fetch;
@@ -881,6 +911,7 @@ const workersFail = await (async () => {
 const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
   .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  against,
   discard,
   nameClash,
   workersFail,

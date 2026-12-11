@@ -1111,7 +1111,23 @@ function checkDpsNote(match) {
       + (typeof match.pob_dps === "number" ? ` (PoB with the search's assumptions: ${formatNumber(match.pob_dps)})` : "") + "."] : null);
 }
 
-async function inspect() {
+/** (UI10; UIBREAK3 F44) Which request the 'Requested vs delivered' rows judge, with a button for the other one. */
+function checkedAgainstNote(against) {
+  if (!against) return null;
+  const button = (label, value) => el("button", { type: "button", class: "against-switch", onclick: () => inspect(value) }, label);
+  if (against.kind === "result") {
+    return el("p", { class: "hint checked-against" },
+      `Judged against the request this saved result was searched with ("${against.request_name || "Untitled request"}"). `,
+      button("Judge against the Build form's request instead", "form"));
+  }
+  const fresh = currentId === null && !hasUnsavedEdits();
+  return el("p", { class: "hint checked-against" },
+    `Judged against the Build form's request ("${against.request_name || "Untitled request"}")`
+    + (fresh ? ": a fresh form, so the default floors. " : ". "),
+    against.result_has_own ? button("Judge against the saved result's own request", null) : null);
+}
+
+async function inspect(against = null) {
   const output = $("inspect-result");
   const button = $("inspect");
   const code = $("inspect-code").value.trim();
@@ -1123,7 +1139,7 @@ async function inspect() {
   output.replaceChildren(el("p", { class: "hint" }, "Calculating… (the first build takes a few seconds while PoB starts)"));
   let result;
   try {
-    result = await api("/api/inspect", { method: "POST", body: { code, request: readForm() } });
+    result = await api("/api/inspect", { method: "POST", body: { code, request: readForm(), ...(against ? { against } : {}) } });
   } catch (error) {
     output.replaceChildren(el("p", { class: "error-text" }, error.message));
     return;
@@ -1145,8 +1161,8 @@ async function inspect() {
   if (result.issues?.some((issue) => issue.level === "error")) {
     parts.push(el("p", { class: "error-text" }, "The request has errors (see Check request), so some rows may be missing."));
   }
-  if (result.checks) parts.push(...checksTable(result.checks));
-  output.replaceChildren(...parts);
+  if (result.checks) { const [head, table] = checksTable(result.checks); parts.push(head, checkedAgainstNote(result.checked_against), table); }
+  output.replaceChildren(...parts.filter(Boolean));
 }
 
 // Optimizer --------------------------------------------------------------------------------
@@ -2127,7 +2143,7 @@ async function start() {
   $("new-request").addEventListener("click", () => startNewRequest()); // (UI10; F36)
   $("save").addEventListener("click", () => save());
   $("validate").addEventListener("click", validate);
-  $("inspect").addEventListener("click", inspect);
+  $("inspect").addEventListener("click", () => inspect()); // (UI10; F44: not the click event as `against`)
   $("optimize").addEventListener("click", optimize);
   $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
   $("request-form").addEventListener("change", scheduleCheck);

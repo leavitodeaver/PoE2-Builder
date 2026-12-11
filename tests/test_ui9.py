@@ -363,3 +363,48 @@ def test_nothing_pushes_a_phone_page_sideways():
     assert "select { max-width: 100%; }" in css
     assert ".card, .result-section, .tab-panel { min-width: 0; overflow-wrap: anywhere; }" in css
     assert "minmax(min(340px, 100%), 1fr)" in css
+
+
+def test_check_a_build_judges_a_saved_result_against_its_own_request(tmp_path, monkeypatch):
+    # (UI10; UIBREAK3 F44) a saved result's code was judged against the Build form's request (on a fresh page the
+    # default floors: Chaos res >= 75 'x' where the result's own page said >= 20 'v'): it is judged against the result's
+    # own request unless the page asks for the form's ('against': 'form'), and the answer says which
+    from builder.web import app as web
+
+    (tmp_path / "20261211-1-k.json").write_text(json.dumps({"code": "CODE-K", "label": "Knight · Earthquake",
+                                                            "request": {"name": "Knight request", "level": 90},
+                                                            "dps": {"full": 10.0}}), encoding="utf-8")
+    monkeypatch.setattr(web, "RESULTS_DIR", tmp_path)
+    web._result_cards.clear()
+    judged = []
+
+    class Compiled:
+        issues = []
+
+        def __init__(self, request):
+            self.request = request
+
+        def check(self, facts):
+            judged.append(self.request.name)
+            return []
+
+    facts = {"className": "Warrior", "ascendClassName": "Knight", "level": 90, "allocated": 0, "ascendancyAllocated": 0,
+             "stats": {}, "warnings": [], "items": [], "skills": [], "groups": []}
+    monkeypatch.setattr(web.codes, "decode", lambda code: "<xml/>")
+    monkeypatch.setattr(web.engine, "facts_of", lambda xml: facts)
+    monkeypatch.setattr(web, "main_skill", lambda facts: None)
+    monkeypatch.setattr(web, "player_buttons", lambda facts: [])
+    monkeypatch.setattr(web, "compile_request", lambda request, data: Compiled(request))
+    form = {"name": "Form request"}
+    try:
+        own = web.inspect(web.InspectBody(code="CODE-K", request=form))
+        forced = web.inspect(web.InspectBody(code="CODE-K", request=form, against="form"))
+        other = web.inspect(web.InspectBody(code="CODE-X", request=form))
+    finally:
+        web._result_cards.clear()
+    assert judged == ["Knight request", "Form request", "Form request"], judged
+    assert own["checked_against"] == {"kind": "result", "request_name": "Knight request", "result": "20261211-1-k.json"}
+    assert forced["checked_against"] == {"kind": "form", "request_name": "Form request", "result_has_own": True}
+    assert other["checked_against"] == {"kind": "form", "request_name": "Form request", "result_has_own": False}
+    source = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "checkedAgainstNote(result.checked_against)" in source and "Judge against the Build form's request instead" in source
