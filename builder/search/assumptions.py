@@ -9899,6 +9899,10 @@ class Assumptions:
             np_mods, np_notes = models.pob_audit2.not_poisoned_lines(
                 *(number(np_read.get(f)) for f in models.pob_audit2.NOT_POISONED_FIELDS), np_share, np_how)
             hand_mods, hand_notes = hand_mods + np_mods, hand_notes + np_notes
+        from builder.search import pobafix4  # (POBAFIX4, POBA4 rank 647: crit-only ailment Magnitude on crits only)
+        if pobafix4.crit_magnitude_readers(texts):
+            cm_mods, cm_notes = pobafix4.crit_magnitude_lines(texts, build.call("stats", fields=list(pobafix4.CRIT_FIELDS)))
+            hand_mods, hand_notes = hand_mods + cm_mods, hand_notes + cm_notes
         if any(models.RUN_AND_GUN.search(t.strip()) for t in texts):  # (Run and Gun: shotgun and sequence-fired skills)
             main_types = set(skill_types_of(build.ctx, name))  # (SEARCH40: skill_types)
             standing = bool(build.call("getConfig")["input"].get("conditionStationary"))

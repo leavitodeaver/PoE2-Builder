@@ -17,3 +17,20 @@
     (stat_descriptions.csd, game 26650308).
   sources: ["builder/search/recovery.py (KILL_LOSS, kill_loss_each, on_kill, kill_loss_income)", "tests/test_pobafix4.py"]
   status: proposed
+
+- id: model-pobafix4-crit-ailment-magnitude
+  title: '"N% increased Magnitude of Poison / Bleeding / Ignite / Damaging Ailments you inflict with Critical Hits" only on the ailments crits inflict (pobafix4.crit_magnitude_lines; POBA4 rank 647: PoB applied it to every one)'
+  kind: pob_gap
+  model: crit_ailment_magnitude
+  match: '^\d+(?:\.\d+)?% (?:increased|reduced) Magnitude of (?:Poison|Bleeding|Ignite|Damaging Ailments) you inflict with Critical Hits$'
+  replace: []
+  confidence: medium
+  notes: >-
+    PoB parses each to AilmentMagnitude INC under Condition:CriticalStrike (ModCache 3958 / 2361 / 2363), and every
+    damaging ailment's dotCfg carries CriticalStrike = true (CalcOffence 5214): one MagnitudeEffect (5352) for crits and
+    non-crits, so the line counted on every ailment. PoB's parse stays; builder/search/pobafix4.py takes AilmentMagnitude
+    INC -N x the non-crit share of the ailment's base damage back off, per ailment (Poison: crit chance c; Bleed / Ignite,
+    strongest only: PoB's 1 - (1 - c)^StackPotential; a crit's ailment at PoB's CritMultiplier). Not read: the Assassin's
+    "more Effect of Poison you inflict with Critical Hits" (no PoB parse) and the non-damaging ailments' crit lines.
+  sources: ["builder/search/pobafix4.py (CRIT_MAGNITUDE, crit_magnitude_lines)", "builder/search/assumptions.py (beside the not-Poisoned block)", "tests/test_pobafix4.py"]
+  status: proposed

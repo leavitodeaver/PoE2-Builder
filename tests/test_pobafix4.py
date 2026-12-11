@@ -76,3 +76,27 @@ def test_immune_to_maim_stops_the_bosss_maims_feeding_the_slow_charms():
     immune, immune_how = boss_hits.slow_rate({**stats, "_deflect_stops": ("MaimImmune",)}, 0.5)
     assert plain is not None and immune is not None and immune < plain
     assert "Immune to Maim" in immune_how
+
+
+def test_crit_only_ailment_magnitude_is_taken_off_the_non_crit_ailments():
+    """POBA4 rank 647 (an OVERCOUNT before): PoB's one ailment Magnitude carries Condition:CriticalStrike for crits and
+    non-crits alike, so "with Critical Hits" counted on every Poison; the twins (Bleeding, Damaging Ailments) the same."""
+    from builder.search import pobafix4
+
+    stats = {"CritChance": 25.0, "CritMultiplier": 2.0, "BleedStackPotential": 2.0, "IgniteStackPotential": 1.0}
+    assert pobafix4.noncrit_share("Poison", stats) == pytest.approx(0.75 / (0.75 + 0.5))
+    p = 1 - 0.75 ** 2
+    assert pobafix4.noncrit_share("Bleed", stats) == pytest.approx((1 - p) / ((1 - p) + 2 * p))
+    mods, notes = pobafix4.crit_magnitude_lines(["35% increased Magnitude of Poison you inflict with Critical Hits",
+                                                 "15% increased Magnitude of Damaging Ailments you inflict with Critical Hits"],
+                                                stats)
+    by = {m["keywordFlags"][0]: m["value"] for m in mods}
+    assert by["Poison"] == pytest.approx(-50 * 0.6, abs=0.01)
+    assert set(by) == {"Poison", "Bleed", "Ignite"} and all(m["name"] == "AilmentMagnitude" for m in mods)
+    assert len(notes) == 3
+    # all crits: nothing taken back; no crits: all of it
+    assert pobafix4.crit_magnitude_lines(["35% increased Magnitude of Poison you inflict with Critical Hits"],
+                                         {"CritChance": 100.0, "CritMultiplier": 2.0}) == ([], [])
+    none, _ = pobafix4.crit_magnitude_lines(["35% increased Magnitude of Poison you inflict with Critical Hits"], {})
+    assert none[0]["value"] == pytest.approx(-35.0)
+    assert not pobafix4.crit_magnitude_readers(["35% increased Magnitude of Poison you inflict"])
