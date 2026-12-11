@@ -5720,9 +5720,11 @@ def totem_flat_cost(mods: list | None, main: str) -> dict[str, float]:
 
 
 def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None,
-                  mods_in: list | None = None) -> tuple[list[dict], list[dict]]:
+                  mods_in: list | None = None, free_placer: str | None = None) -> tuple[list[dict], list[dict]]:
     """(PoB mods, rows) for 1.0's per-use totem costs on a totem main skill (the note above); ([], []) under the 0.5
     rules, for a non-totem main, or a skill with no cost.
+    (RECHECK3E) `free_placer`: models.totem_free_placer's name, where the totem's placer costs nothing in 1.0: the
+    fallback (no `ratio`) then charges the uses alone, not PoB's per-placement figure too.
     (MECHBB6, the manager 10 Dec 02:05 (4): the MORE scales PoB's base cost only; a flat cost line PoB adds after it, a
     Pyromantic Pact's, stayed x1 where the ratio is of the whole cost (an UNDERCOUNT of the pact's spend under 1.0, an
     OVERCOUNT below a ratio of 1). So each pool's flat cost in `mods_in` (the installed mods, totem_flat_cost) gets a
@@ -5758,6 +5760,15 @@ def totem_cost_10(stats: dict, main: str | None, ratio: dict | None = None,
             flat_line(pool, times)
             parts.append(f"{pool}: x{times:.3f} of PoB's per-placement figure (the uses at one totem's rate x the "
                          "totems kept up, + the placements' own cost at the replacement rate: Assumptions.mana_cap)")
+            continue
+        if free_placer:  # (RECHECK3E, the manager 14:06 ruling 3: as mana_cap, RECHECK3D 6d15745e4)
+            uses = each * speed * totems
+            times = max(uses / per_second, TOTEM_COST_FLOOR)
+            mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (times - 1), main, tag=TOTEM_COST_TAG))
+            flat_line(pool, times)
+            parts.append(f"{pool}: {each:,.1f} a use x {speed:.2f} uses/s x {totems:g} totems = {uses:,.1f}/s; PoB's "
+                         f"per-placement {per_second:,.1f}/s not charged: {free_placer} places for no cost in 1.0 "
+                         "(the 1.0 export: CostTypes [])")
             continue
         new = each * speed * totems + per_second  # (A66-21: the placements' own cost kept, PoB's per_second)
         mods.append(models.raw_mod(f"{pool}Cost", "MORE", 100 * (new / per_second - 1), main, tag=TOTEM_COST_TAG))

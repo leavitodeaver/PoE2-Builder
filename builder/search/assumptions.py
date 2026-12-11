@@ -7997,7 +7997,8 @@ class Assumptions:
         # r10-mechc2 / t171 keep this one, not a second in the hand-mods block
         totem10_mods, totem10_rows = recovery_mod.totem_cost_10(
             build.call("stats", fields=list(recovery_mod.TOTEM_COST_FIELDS)), main.name if main is not None else None,
-            getattr(build, "totem_cost_ratio", None), self.mods)  # (MECHBB6: the flat cost scaled too)
+            getattr(build, "totem_cost_ratio", None), self.mods,  # (MECHBB6: the flat cost scaled too)
+            models.totem_free_placer(found, main))  # (RECHECK3E: no placement charge for a free placer)
         cap_mods_cost, cap_notes = totem10_mods, cap_notes + totem10_rows
         # (MECHC64: the capped share of the main skill's Mana spend, for conditions' Sigil of Power stages)
         build.mana_cap_scale = 1 + number(cap_mods[0]["value"]) / 100 if cap_mods else 1.0
@@ -9663,6 +9664,9 @@ class Assumptions:
         if any(recovery_mod.PER_RUNE_LINE.search(t.strip()) for t in texts):  # (MECHC40, R31-14: a row only)
             swap_row = recovery_mod.swap_runes_row(texts, build.call("equipped").get("slots") or {})
             hand_notes = hand_notes + ([swap_row] if swap_row else [])
+        if rules10.on() and any(models.BYRNABAS_GATE.match(t.strip()) for t in texts):  # (RECHECK3E: a named GAP)
+            storm_row = models.storm_caster_gap_row(build.call("equipped").get("slots") or {})
+            hand_notes = hand_notes + ([storm_row] if storm_row else [])
         if any(flasks_mod.NO_LIFE_USES.match(t.strip()) for t in texts):  # (MECHC42: Last Stand, MECH89's never-on)
             stand_mods, stand_rows = flasks_mod.no_life_uses_model(build, texts)
             hand_mods, hand_notes = hand_mods + stand_mods, hand_notes + stand_rows
@@ -10547,6 +10551,14 @@ class Assumptions:
             # (R10 MECHBB3, 1.0.0 lines 915 / 916: what Explosive Shot / Shockburst Shards no longer do)
             lost_mods, lost_notes = models.lost_abilities_1_0(timed)
             hand_mods, hand_notes = hand_mods + lost_mods, hand_notes + lost_notes
+            if (rules10.on() and main is not None and main.name == models.EXPLOSIVE_SHOT
+                    and (timed.name, timed.group) == (main.name, main.group)):
+                # (RECHECK3E: its 1.0 explosion on the boss Ignited by the build's other groups, a round behind)
+                es_stats = build.call("stats", fields=["Speed", "HitChance"])
+                es_hits = number(es_stats.get("Speed")) * min(number(es_stats.get("HitChance")) or 100.0, 100.0) / 100
+                es_mods, es_notes = models.explosive_shot_explosion_1_0(
+                    es_hits, getattr(build, "ignite_sources", None) or [])
+                hand_mods, hand_notes = hand_mods + es_mods, hand_notes + es_notes
             # (R10 MECHBB4, 1.0.0 line 925: Galvanic Rounds' Shock; the bridge drops its CannotShock)
             gr_mods, gr_notes = models.galvanic_rounds_1_0(timed)
             hand_mods, hand_notes = hand_mods + gr_mods, hand_notes + gr_notes
@@ -14058,6 +14070,7 @@ class Assumptions:
             actives = [next((i for i, s in enumerate(by_index[n]["skills"], start=1) if s["name"] == name), 0)
                        if n in by_index else 0 for n in indices]
             rates = self.build.call("useRates", indices=indices, actives=actives)["rates"]
+            rates = models.pustule_rates_1_0(rates, name, indices, by_index)  # (RECHECK3E: 1.0's stats by level)
             if poison is None:  # (MECHB15: the stored-Poison "with it" row; PoB's Poison DPS on the boss, main skill)
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             from builder.search import bosses  # (MECHB44, R35-4: the boss's hit radius for Toxic Growth's spread)
@@ -14083,6 +14096,7 @@ class Assumptions:
             sets = self.build.call("setRates", index=skill.group, active=active)["sets"]
             explosion = next((number(x.get("TotalDPS")) for x in sets if x.get("label") == "Explosion"), 0.0)
             rates = self.build.call("useRates", indices=[skill.group], actives=[active])["rates"]
+            rates = models.pustule_rates_1_0(rates, skill.name, [skill.group], by_index)  # (RECHECK3E)
             if poison is None:
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             from builder.search import bosses
@@ -14108,6 +14122,7 @@ class Assumptions:
             actives = [next((i for i, s in enumerate(by_index[n]["skills"], start=1) if s["name"] == name), 0)
                        if n in by_index else 0 for n in indices]
             rates = self.build.call("useRates", indices=indices, actives=actives)["rates"]
+            rates = models.pustule_rates_1_0(rates, name, indices, by_index)  # (RECHECK3E: 1.0's stats by level)
             if poison is None:
                 poison = number(self.build.call("stats", fields=["PoisonDPS"]).get("PoisonDPS"))
             if share is None:

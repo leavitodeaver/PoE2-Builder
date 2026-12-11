@@ -21903,6 +21903,47 @@ def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
                                        f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
 
 
+def totem_free_placer(skills: list, main) -> str | None:
+    """(RECHECK3E; the manager 14:06 ruling 3) under 1.0, the name of the skill that places the main's totem for no cost
+    (TOTEM_PLACE_COST_1_0's x0: Spell Totem, Summon Ballista Totem, Ancestral Warrior Totem): the main itself or a skill
+    in its group; None under 0.5 or where no such placer is found. recovery.totem_cost_10's fallback then stops charging
+    PoB's per-placement cost, as Assumptions.mana_cap already does (RECHECK3D 6d15745e4)."""
+    if not rules10.on() or main is None:
+        return None
+    group = [main] + [s for s in skills or [] if main.group is not None and s.group == main.group and s is not main]
+    return next((s.name for s in group if s.name in TOTEM_PLACE_COST_1_0 and TOTEM_PLACE_COST_1_0[s.name][0] == 0), None)
+
+
+# (RECHECK3E; the manager 14:06 ruling 2: a named UNDERCOUNT, the model AFTER_LAUNCH) Byrnabas in 1.0 grants the Storm
+# Caster skill (1.0.0 line 230; poe2db: gem level 5): a Lightning or Cold tornado (the 1.0 PoB overlay's
+# ByrnabasTornadoCold/LightningPlayer, Data/Skills/other.lua: a Spell, 6 s, a hit every 0.2 s; ByrnabasCold/
+# LightningPlayer: one every 6 s, Cooldown Recovery applies). Nothing prices it: no Mods row carries the grant (RECHECK3D:
+# the 1.0 Mods' Byrnabas rows are the two resistance variations; UNVERIFIED where the grant lives) and the bridge has no
+# path for an item-granted spell's hits. So a build wearing it under 1.0 gets this row, not a silent 0 (CLAUDE.md rule 5).
+# The gate lines are ones every Byrnabas text carries (the tool's 1.0 copy, the 1.0 overlay's and PoB 0.5's): a cheap
+# check before reading the equipped items' names.
+BYRNABAS = "Byrnabas"
+BYRNABAS_GATE = re.compile(r"^(?:Cannot be (?:Shocked|Chilled)|\+\d+ to Limit of Storm Skills)$", re.I)
+
+
+def storm_caster_gap_row(slots: dict) -> dict | None:
+    """(RECHECK3E) the labelled GAP row for Byrnabas's Storm Caster under 1.0 (the note above), or None (0.5, or no
+    Byrnabas in `slots`: bridge.equipped's raw texts, its name a line of its own; weapon-swap slots count too, a belt
+    has none)."""
+    worn = any(isinstance(raw, str) and BYRNABAS in [line.strip() for line in raw.splitlines()[:3]]
+               for raw in (slots or {}).values())
+    if not rules10.on() or not worn:
+        return None
+    return {"label": "Storm Caster (Byrnabas, 1.0): not counted*", "value": "0 (a GAP: an UNDERCOUNT)",
+            "confidence": "LOW",
+            "basis": ("1.0.0 line 230: Byrnabas grants the Storm Caster skill (gem level 5, poe2db), a Lightning or Cold "
+                      "tornado set off every 6 s (the 1.0 PoB overlay's ByrnabasCold/LightningPlayer) that hits every "
+                      "0.2 s for 6 s. Its damage isn't counted yet: no item line grants it in the data we read and the "
+                      "tool has no path for an item-granted spell's hits. Small at gem level 5; modelled after launch "
+                      "(AFTER_LAUNCH.txt)"),
+            "play": ""}
+
+
 def totem_place_rate(stats: dict) -> tuple[float, str]:
     """(MECHBB4, the note above) the totem main's placements a second as PoB charges its cost: (rate, how); 0 with no
     cost read (no placement cap then). PoB charges every totem's cost at its TotemPlacementSpeed (CalcOffence 6202-6204:
@@ -43268,6 +43309,70 @@ def pustule_cap(rates: list[dict], name: str = PUSTULE_SKILL, poison_dps: float 
 PUSTULE_EXPIRE_SCALE = 60.0  # ("multiplied by sixty": the cautious reading, X x 60 per 1%)
 
 
+# (RECHECK3E, 11 Dec 2026; MECHBB3 line 62's 1.0 VERDICT: DIFFERENT shape, owner MECH-B2) PoE2 1.0 replaces the three
+# per-X stats above with (the 1.0 export, snapshot-27312575 GrantedEffectStatSetsPerLevel; the 1.0 PoB overlay's
+# act_dex.lua / sup_dex.lua the same; poe2db's Poison Spores / Toxic Domain / Toxic Growth pages the same numbers):
+# - toxic_pustule_poison_damage_taken_for_max_damage_and_area_bonus X: "Pustules have maximum bonus to damage and radius
+#   once target has taken {X} total damage from Poison" (toxic_domain_pustule.csd): the +300% more and +1.5 m at X,
+#   read as linear below it (1% more per X / 300, 0.1 m per X / 15: "grants up to", the shape UNVERIFIED, MEDIUM);
+# - toxic_pustule_duration_expires_1%_faster_per_x_poison_millidamage_taken E: "Pustules Detonate 1% faster per {E}
+#   damage target has taken from Poison" with milliseconds_to_seconds_2dp: 1% per E / 1000 damage (no "x sixty" left);
+# - pustules_grow_as_though_taking_X_additional_poison_damage_per_minute_when_overgrown: as 0.5's (per minute).
+# 1.0.0 line 895: Toxic Domain's and Poison Spores' Pustules grow "as the target takes damage from that Poison normally"
+# (the Poison limit holds): the build's Poison DPS on the boss, the model's reading. PoB 0.5's data has the old stats
+# (and the 1.0 overlay the new ones the bridge doesn't read), so under 1.0 the rows take these values by gem level
+# (pustule_row_1_0). Poison Spores' row pairs its values differently from Toxic Domain's (max 17,605 / 1% per 11.65 /
+# 172.6 a second at 20, against 10,355 / 17.61 / 194.2): the export's pairing, which poe2db shows too; taken as read.
+PUSTULE_LEVELS_1_0 = {  # name: {gem level: (X total Poison damage for the max, E millidamage per 1% faster, grow/min)}
+    "Poison Spores": {1: (85, 25, 50), 2: (120, 25, 70), 3: (170, 50, 100), 4: (240, 100, 140), 5: (325, 150, 190), 6: (455, 200, 265), 7: (605, 300, 355), 8: (820, 425, 480), 9: (1100, 600, 645), 10: (1455, 825, 855), 11: (1915, 1075, 1125), 12: (2510, 1425, 1475), 13: (3260, 1900, 1915), 14: (4200, 2475, 2470), 15: (5390, 3225, 3170), 16: (6880, 4200, 4045), 17: (8740, 5450, 5140), 18: (11070, 7050, 6510), 19: (13975, 9075, 8220), 20: (17605, 11650, 10355)},
+    "Toxic Growth": {1: (10, 17, 25), 2: (14, 24, 25), 3: (20, 34, 50), 4: (28, 48, 100), 5: (38, 65, 150), 6: (53, 91, 200), 7: (71, 121, 300), 8: (96, 164, 425), 9: (129, 220, 600), 10: (171, 291, 825), 11: (225, 383, 1075), 12: (295, 502, 1425), 13: (383, 652, 1900), 14: (494, 840, 2475), 15: (634, 1078, 3225), 16: (809, 1376, 4200), 17: (1028, 1748, 5450), 18: (1302, 2214, 7050), 19: (1644, 2795, 9075), 20: (2071, 3521, 11650)},
+    "Toxic Domain": {1: (50, 85, 25), 2: (70, 120, 25), 3: (100, 170, 50), 4: (140, 240, 100), 5: (190, 325, 150), 6: (265, 455, 200), 7: (355, 605, 300), 8: (480, 820, 425), 9: (645, 1100, 600), 10: (855, 1455, 825), 11: (1125, 1915, 1075), 12: (1475, 2510, 1425), 13: (1915, 3260, 1900), 14: (2470, 4200, 2475), 15: (3170, 5390, 3225), 16: (4045, 6880, 4200), 17: (5140, 8740, 5450), 18: (6510, 11070, 7050), 19: (8220, 13975, 9075), 20: (10355, 17605, 11650)},
+}
+PUSTULE_MAX_MORE_1_0, PUSTULE_MAX_RADIUS_1_0 = 300.0, 15.0  # (the sets' constants, unchanged from 0.5)
+
+
+def pustule_row_1_0(row: dict, name: str, level: int | None) -> dict:
+    """(RECHECK3E) a bridge useRates row for Pustule skill `name` with 1.0's stored-Poison stats at gem `level` (the note
+    above) in the fields pustule_cap / pustule_growth_model read; level None or out of the table: 20 (said in the row's
+    "_level10" note). Unchanged under 0.5 or for a name without a 1.0 table."""
+    levels = PUSTULE_LEVELS_1_0.get(name)
+    if not rules10.on() or not levels:
+        return row
+    gem = int(level) if level and int(level) in levels else max(levels)
+    max_at, expire_milli, grow = levels[gem]
+    return {**row, "storedPoisonPerPercent": max_at / PUSTULE_MAX_MORE_1_0, "storedPoisonMaxMore": PUSTULE_MAX_MORE_1_0,
+            "pustuleRadiusPer": max_at / PUSTULE_MAX_RADIUS_1_0, "pustuleRadiusMax": PUSTULE_MAX_RADIUS_1_0,
+            "pustuleExpirePer": expire_milli / 1000, "pustuleExpireScale": 1.0, "pustuleGrowPerMinute": grow,
+            "_level10": (f"1.0 gem level {gem}" + ("" if level and int(level) == gem else
+                                                   " (the gem's level not read: 20 taken)")
+                         + f": the full bonus at {max_at:,} Poison damage taken, 1% sooner per {expire_milli / 1000:g}")}
+
+
+def pustule_rates_1_0(rates: list[dict], name: str, indices: list[int], groups: dict) -> list[dict]:
+    """(RECHECK3E) useRates rows (one per index of `indices`, in order) with 1.0's Pustule stats (pustule_row_1_0) at the
+    level of the gem named `name` in each group (`groups`: build.groups() by index; Poison Spores is a support, its own
+    gem level; 1.0.0 line 1304 gives it gem levels 1-20)."""
+    if not rules10.on() or name not in PUSTULE_LEVELS_1_0:
+        return rates
+    out = []
+    for i, row in enumerate(rates):
+        index = row.get("index", indices[i] if i < len(indices) else None)
+        gems = (groups.get(index) or {}).get("gems") or []
+        if name == PUSTULE_SKILL:
+            # Poison Spores: PoB's data gives the support one level (1; the 1.0 overlay's SupportPoisonSporesPlayer too),
+            # while its Pustule set has levels 1-40 and 1.0.0 line 1304 speaks of "gem levels 1-20". Which level the
+            # triggered Pustule takes: the supported skill's gem level (MECHB16: poe2db's "copy the Level of the Gem it
+            # is Socketed in", as the bridge's installGrantedLevel gives PoB; for 1.0 that text is UNVERIFIED anew).
+            # Level 1's 85-damage threshold would give the full bonus and an almost instant burst
+            levels = [number(g.get("level")) for g in gems if not g.get("support") and number(g.get("level")) > 0]
+            level = max(levels) if levels else None
+        else:
+            level = next((number(g.get("level")) for g in gems if g.get("name") == name and number(g.get("level")) > 0),
+                         None)
+        out.append(pustule_row_1_0(row, name, int(level) if level else None))
+    return out
+
+
 def pustule_fuse_with_store(rate: float, fuse: float, expire_per: float) -> float:
     """The time a Pustule bursts at when it stores `rate` damage a second and its fuse runs 1% faster per `expire_per`
     stored (see above): t + rate t^2 / (200 expire_per) = fuse."""
@@ -43291,6 +43396,7 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
     top = number(row.get("storedPoisonMaxMore")) or 300.0
     grow = number(row.get("pustuleGrowPerMinute")) / 60
     expire = number(row.get("pustuleExpirePer"))
+    unit = number(row.get("pustuleExpireScale")) or PUSTULE_EXPIRE_SCALE  # (RECHECK3E: 1.0's 1)
     rad_per, rad_max = number(row.get("pustuleRadiusPer")), number(row.get("pustuleRadiusMax"))
     fuses = [number(r.get("detonationTime")) for r in rates if number(r.get("detonationTime")) > 0]
     fuse = min(fuses) if fuses else PUSTULE_FUSE
@@ -43317,15 +43423,16 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
         stored = rate * t
         return min(1.0, reach(stored, floored) / t / speed) * (1 + more(stored) / 100) / base
 
-    def expected(scale: float = PUSTULE_EXPIRE_SCALE, floored: bool = True, share: float = overgrown) -> float:
+    def expected(scale: float = unit, floored: bool = True, share: float = overgrown) -> float:
         return share * factor(poison + grow, scale, floored) + (1 - share) * factor(poison, scale, floored)
 
     head = expected()
     if abs(head - 1) < 1e-4 and grow <= 0:
         return [], []
-    t_head = pustule_fuse_with_store(poison + grow * overgrown, fuse, expire * PUSTULE_EXPIRE_SCALE)
-    rows_text = (f"rows: the stat's other unit (1% faster per X / 60 stored) x{expected(1 / PUSTULE_EXPIRE_SCALE):.3f}; "
-                 f"no sooner burst x{expected(0.0):.3f}; "
+    t_head = pustule_fuse_with_store(poison + grow * overgrown, fuse, expire * unit)
+    rows_text = ((f"rows: the stat's other unit (1% faster per X / 60 stored) x{expected(1 / PUSTULE_EXPIRE_SCALE):.3f}; "
+                  if unit == PUSTULE_EXPIRE_SCALE else (row.get("_level10") or "") + "; ")
+                 + f"no sooner burst x{expected(0.0):.3f}; "
                  + (f"radius unfloored x{expected(floored=False):.3f}; " if ground else "")
                  + f"no Overgrown Pustules x{expected(share=0.0):.3f}; every Pustule Overgrown x{expected(share=1.0):.3f}")
     note = {
@@ -43335,13 +43442,19 @@ def pustule_growth_model(rates: list[dict], name: str, poison_dps: float, overgr
                      "none of your Poison (ground Pustules, R26-79) ")
                   + f"+ {grow:,.0f} while Overgrown ({overgrown:.0%} of them"
                   + (f": {overgrown_how}" if overgrown_how else "") + f"); "
-                  f"the fuse runs 1% faster per {expire * PUSTULE_EXPIRE_SCALE:,.0f} stored (\"x sixty\" read as X x 60, "
-                  f"UNVERIFIED), so it bursts at ~{t_head:.1f} s, not {fuse:.1f} s, with up to {top:g}% more at 1% per "
+                  f"the fuse runs 1% faster per {expire * unit:,.2f} stored "
+                  + ("(\"x sixty\" read as X x 60, UNVERIFIED)" if unit == PUSTULE_EXPIRE_SCALE else "(1.0's stat)")
+                  + f", so it bursts at ~{t_head:.1f} s, not {fuse:.1f} s, with up to {top:g}% more at 1% per "
                   f"{per:,.0f} stored"
                   + (f" and up to +{rad_max / 10:g} m burst at 0.1 m per {rad_per:,.0f} (whole steps)" if ground else
                      " (its radius: the Pustule sits on the boss, no effect on a lone boss)")
                   + f"; over what pustule_cap counts: x{head:.3f}. " + rows_text
-                  + (". A Toxic Growth PoB calculates at its Pustules set isn't scaled here" if ground else "")),
+                  + (". A Toxic Growth PoB calculates at its Pustules set isn't scaled here" if ground else "")
+                  + ("" if unit == PUSTULE_EXPIRE_SCALE else
+                     ". 1.0: the bonus read as growing linearly to its full amount at the stat's damage taken (MEDIUM, "
+                     "the manager's 14:42 ruling; the text says only 'up to'). What changes it: a bonus that comes in "
+                     "steps or on a curve would make Pustules that burst before the full amount worth less (steps) or "
+                     "more (an early-rising curve)")),
         "play": (f"Overgrow its Pustules (Thunderstorm over the boss, Boundless Growth, Idol of Yeena): without it "
                  f"x{expected(share=0.0):.3f}, with every Pustule Overgrown x{expected(share=1.0):.3f}"),
         "confidence": "LOW-MEDIUM (game files give the stats by level; the expiry stat's units and whole radius steps "
@@ -47120,7 +47233,8 @@ ATTACK_SPEED_1_0 = {"Elemental Sundering": (-45.0, -20.0), "Glacial Cascade": (-
 # and 0.6 seconds Total Attack Time)": while the data still carries its Total Attack Time (A > 0), its own base attack
 # time (SkillData attackTime, ms; PoB's 0.5 data reads 650) becomes 1500 and A comes off: 1.5 / m in all.
 BASE_ATTACK_TIME_1_0 = {"Embrace The Fall": 1.5, "Embrace the Fall": 1.5}
-MIN_USE_TIME_1_0 = {"Leap Slam": 0.65, "Escape Shot": 0.5, "Pounce": 0.5, "Thunderous Leap": 0.7}  # (959/889/997/1019)
+MIN_USE_TIME_1_0 = {"Leap Slam": 0.65, "Escape Shot": 0.5, "Pounce": 0.5, "Thunderous Leap": 0.7,  # (959/889/997/1019)
+                    "Vaulting Impact": 0.6}  # (RECHECK3E: the 1.0 export, VaultingImpact skill_minimum_use_time_ms 600)
 
 
 def added_attack_time_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
@@ -47449,12 +47563,58 @@ def shattering_roar_hit_model(roar: dict, player_dps: float, brute_dps: float, f
 # counted (an UNDERCOUNT, named; RE-CHECK at 1.0). Keyed by PoB's 0.5 names (POB_DATA_05) and the 1.0 ones.
 LOST_1_0 = {
     "Explosive Shot": (915, ("CannotIgnite",), "can no longer Ignite",
-                       "its explosion on an Ignited enemy (a portion of that Ignite's damage a second)"),
+                       "its explosion on an Ignited enemy (a portion of that Ignite's damage a second: counted in its own row since RECHECK3E, explosive_shot_explosion_1_0)"),
     "Galvanic Shards": (916, ("CannotShock", "CannotElectrocute", "CannotChain"),
                         "can no longer Shock, build up Electrocution or Chain (renamed Shockburst Shards)",
                         "its pulse on a Shocked enemy (more damage and area with the fragments that hit)"),
 }
 LOST_1_0["Shockburst Shards"] = LOST_1_0["Galvanic Shards"]
+
+# (RECHECK3E, 11 Dec 2026; an UNDERCOUNT before: LOST_1_0's "not counted") Explosive Shot's 1.0 explosion on an Ignited
+# enemy. The 1.0 export: ExplosiveShotPlayer's Explosion set carries explosive_shot_do_secondary_explode_on_hitting_ignited_
+# enemy ("Causes Secondary Explosion on hitting an Ignited target", explosive_shot.csd) and never_ignite; the secondary
+# explosion's set ExplosiveShotIgnitedExplosionPlayer carries explosive_shot_secondary_explosion_ignite_damage_per_second_
+# %_as_unscaled_fire_damage 50 ("Deals 50% of Ignite Magnitude as unscalable Fire damage") at every level; 1.0.0 line 915
+# the same in words. PoB 0.5's data has neither set. So: each Explosive Shot use that hits the boss while it is Ignited
+# deals 50% of the Ignite's damage a second once. The Ignite is the build's OTHER groups' (Explosive Shot can't Ignite):
+# conditions.ignite_source_magnitudes (ignite_others' sources, each with its PoB IgniteDPS and the share of the fight its
+# Ignites are absent). One Ignite applies at a time, the strongest (KeywordPopups Debuff: "only the copy with the
+# strongest effect applies"), so the expected magnitude takes the strongest source while it is up, else the next.
+# PoB's IgniteDPS is after the boss's Fire Resistance; the explosion's Fire damage taken as mitigated the same once (the
+# reading, the manager's 14:42 ruling: "unscalable" = not scaled by modifiers, still mitigated, UNVERIFIED). One explosion a use
+# (the lower reading: extra projectiles each hitting would make more, not counted). No Ignite source: 0, said.
+EXPLOSIVE_SHOT = "Explosive Shot"
+EXPLOSIVE_SHOT_IGNITE_SHARE_1_0 = 0.5  # (explosive_shot_secondary_explosion_ignite_damage_per_second_% 50)
+
+
+def explosive_shot_explosion_1_0(hits: float, sources: list[tuple[str, float, float]]) -> tuple[list[dict], list[dict]]:
+    """(RECHECK3E) Explosive Shot's 1.0 secondary explosion (the note above) as an added DPS and its row: `hits` the
+    main skill's uses a second that hit, `sources` [(name, PoB's IgniteDPS, share of the fight it is absent)]."""
+    if not rules10.on():
+        return [], []
+    ranked = sorted(((n, d, min(max(a, 0.0), 1.0)) for n, d, a in sources or [] if d > 0), key=lambda s: -s[1])
+    expected, none_up, parts = 0.0, 1.0, []
+    for name, dps, absent in ranked:
+        expected += dps * (1 - absent) * none_up
+        none_up *= absent
+        parts.append(f"{name} {dps:,.0f}/s up {1 - absent:.0%}")
+    added = EXPLOSIVE_SHOT_IGNITE_SHARE_1_0 * expected * max(hits, 0.0)
+    if not ranked:
+        basis = ("1.0: each hit on an Ignited enemy sets off a secondary explosion of 50% of the Ignite's magnitude "
+                 "(the 1.0 export, explosive_shot.csd; 1.0.0 line 915). Explosive Shot can't Ignite and no other group "
+                 "of the build Ignites the boss: 0")
+    else:
+        basis = (f"1.0: each hit on an Ignited enemy sets off a secondary explosion of 50% of the Ignite's magnitude "
+                 f"(the 1.0 export, explosive_shot.csd; 1.0.0 line 915): {hits:.2f} hits/s x 50% x the boss's "
+                 f"expected Ignite {expected:,.0f}/s (the strongest up applies: {'; '.join(parts)}). PoB's IgniteDPS "
+                 "is after the boss's Fire Resistance, the explosion mitigated once by it (unscalable = not scaled by "
+                 "modifiers, still mitigated: the manager's 14:42 ruling, UNVERIFIED); one explosion "
+                 "a use (extra projectiles not counted)")
+    row = {"label": "Explosive Shot: 1.0 explosion on an Ignited boss*", "value": round(added, 1),
+           "confidence": "MEDIUM", "basis": basis,
+           "play": ("Keep the boss Ignited with another skill: Explosive Shot can't Ignite in 1.0"
+                    + (f" (without it +0, with it +{added:,.1f} DPS)" if added > 0 else ""))}
+    return ([added_input("ExplosiveShotIgnited", added)] if added > 0 else []), [row]
 
 
 def lost_abilities_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
