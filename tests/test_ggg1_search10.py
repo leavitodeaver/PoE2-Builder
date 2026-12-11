@@ -153,3 +153,13 @@ def test_passive_corrections_read_the_1_0_tree(on_1_0, tmp_path, monkeypatch):
     ctx = SimpleNamespace(data=data)
     ctx.gaps = Context.gaps.func(ctx)
     assert [f["id"] for f in Context.passive_corrections.func(ctx)] == [5]
+
+
+def test_a_1_0_result_says_preview_tree(monkeypatch):
+    """(GGG1, the manager 11 Dec 00:20) a 1.0-tree result says plainly it's on GGG's 1.0 PREVIEW tree; 0.5 says nothing."""
+    from builder.search.run import preview_tree_note
+
+    monkeypatch.setattr(tree10, "active", lambda: False)
+    assert preview_tree_note() is None
+    monkeypatch.setattr(tree10, "active", lambda: True)
+    assert "1.0 PREVIEW tree" in preview_tree_note() and tree10.SOURCE_10 in preview_tree_note()

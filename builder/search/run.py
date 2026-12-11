@@ -241,6 +241,16 @@ def same_state_text(xml: str | None) -> str | None:
 SEED_STRIDE = 1_000_003  # (Run.seed_base: well past every task seed a run makes on its own)
 
 
+def preview_tree_note() -> str | None:
+    """(GGG1) On PoB tree 1_0 (builder/pob/tree10.active()) the result says it's planned on GGG's 1.0 PREVIEW tree."""
+    from builder.pob import tree10
+
+    if not tree10.active():
+        return None
+    return (f"Passive tree: GGG's 1.0 PREVIEW tree (their export {tree10.SOURCE_10}), subject to change before and at "
+            "launch; node names, values and paths may differ in the released game.")
+
+
 def assumption_notes(assumptions: list) -> list[str]:
     """The result's notes for its assumptions (Run.result). (SEARCH59; JEWEL14's POE2T0345: a plain-string entry crashed
     here and the gate lost its result) An entry is a dict (label / value / basis / confidence); a plain string, as
@@ -286,6 +296,8 @@ class Run:
         self.should_cancel = should_cancel or (lambda: False)
         self.started = clock.now()
         self.notes: list[str] = []
+        if note := preview_tree_note():  # (GGG1, the manager 11 Dec 00:20: a 1.0-tree result says so plainly)
+            self.notes.append(note)
         # (the manager, 18 Nov 14:50) which league's prices the result rests on, and what's wrong with them, said in it
         league = getattr(prices, "league", None)
         self.notes.append(f"Priced on: {league} (poe.ninja)" if league else "Priced on: no price data (uniques, gems and "
