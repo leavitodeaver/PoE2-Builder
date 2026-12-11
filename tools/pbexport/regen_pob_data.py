@@ -154,6 +154,7 @@ def main() -> int:
     env = dict(os.environ, PBEXPORT1_STUB_STATMAPS=str(TOOLS / "stub_statmaps.txt"))
     env.pop("PBEXPORT1_STUB_BORROW", None)
     result = 0
+    absent = []  # (PBEXPORT2) files a script asks for that the game itself doesn't hold (PoB's own export can't have them)
     for rnd in range(1, a.rounds + 2):
         log = work / f"export_round{rnd}.log"
         rc = run([sys.executable, "-X", "utf8", TOOLS / "run_export.py", "--src", src, *spec_args, *pre, *a.scripts],
@@ -169,7 +170,9 @@ def main() -> int:
             return 2
         still = json.loads((ggpk / "extract-report.json").read_text())["missing"]
         if len(still) == len(miss):
-            print(f"none of the {len(miss)} missing files are in the game; stopping", flush=True)
+            absent = sorted(still)
+            print(f"none of the {len(miss)} missing files are in the game; stopping (manifest absent_from_game: "
+                  f"{', '.join(absent[:5])})", flush=True)
             result = 3 if rc else 0
             break
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -214,7 +217,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if result == 0 else "failed", "sweep": None}}, make_current=not a.no_current)

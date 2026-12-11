@@ -70,3 +70,11 @@ def test_left_only_blocks_name_our_readers():
                         ("SupportDevastatePlayer", "fully_break_enemies_armour_on_heavy_stun"),
                         ("SupportFlowPlayer", models.COMBO_FALLOFF_STAT)):
         assert stat in hand[skill]["left"] and not hand[skill]["mapped"]
+
+
+def test_run_all_leaves_out_the_image_scripts():
+    # (PBEXPORT2 rehearsal 11 Dec: "all" ran passivetree / assets, which shell out for images and always error: exit 3)
+    src = (ROOT / "tools" / "pbexport" / "run_export.py").read_text(encoding="utf-8")
+    assert 'NOT_IN_ALL = {"passivetree", "assets"}' in src and "p.stem not in NOT_IN_ALL" in src
+    regen = (ROOT / "tools" / "pbexport" / "regen_pob_data.py").read_text(encoding="utf-8")
+    assert '"absent_from_game": absent' in regen
