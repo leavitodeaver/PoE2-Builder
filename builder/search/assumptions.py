@@ -8106,6 +8106,23 @@ class Assumptions:
         stat_mods, stat_notes = stat_mods + r10i_mods, stat_notes + r10i_notes
         r10fr_mods, r10fr_notes = r10_models10.fragment_mods(line_texts, found)  # (R10 MODEL13: 1.0 Fragment Skills lines)
         stat_mods, stat_notes = stat_mods + r10fr_mods, stat_notes + r10fr_notes
+        build.boosted_share = None  # (R10 MODEL13: 1.0 Boosted Skills lines at the main's Boosted share; r10_models10)
+        if main is not None and r10_models10.boosted_lines(line_texts):
+            r10b_seen = build.call("stats", fields=["Speed", *r10_models10.ANCESTRAL_RATIOS])
+            r10b_flask = (0.0, "")
+            if any(r10_models10.BOOST_FLASK.match(t.strip()) for t in line_texts):
+                try:
+                    r10b_flask = passive_models.flask_uses(build).get("Life", (0.0, "no Life Flask equipped"))
+                except Exception as error:  # (a stand-in build without flasks)
+                    r10b_flask = (0.0, f"the Life Flask's uses not read ({type(error).__name__})")
+            build.boosted_share = r10_models10.boosted_share(
+                line_texts, main.name, skill_types_of(build.ctx, main.name), number(r10b_seen.get("Speed")),
+                number(r10b_flask[0]), max(number(r10b_seen.get(k)) for k in r10_models10.ANCESTRAL_RATIOS) / 100,
+                number((getattr(build, "kalguur_boosted", None) or {}).get(main.name)), r10b_flask[1],
+                strike=main.attack and "strike" in {t.lower() for t in (lambda g: g if isinstance(g, list) else list(g))(
+                    ((getattr(build.ctx, "gems", None) or {}).get(main.name) or {}).get("tags") or [])})
+            r10b_mods, r10b_notes = r10_models10.boosted_mods(line_texts, main.name, *build.boosted_share)
+            stat_mods, stat_notes = stat_mods + r10b_mods, stat_notes + r10b_notes
         if main is not None:  # (R10 MECHBC1, 1.0.0 line 1460: "Rain Skills fire an additional Projectile")
             r10r_mods, r10r_notes = r10_mechb3.rain_projectiles(line_texts, main, set(skill_types_of(build.ctx, main.name)))
             stat_mods, stat_notes = stat_mods + r10r_mods, stat_notes + r10r_notes

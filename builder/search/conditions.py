@@ -6745,6 +6745,9 @@ ENTERS_PRESENCE = re.compile(r"\benters? your presence\b", re.I)
 def _debuff_source(text: str, var: str, lines: list[str], stats: dict) -> tuple[float, str] | None:
     """(uptime, how) of one line for this debuff, or None if it isn't a source of it."""
     stats = models.at_main_share(stats)  # (MECH93: the main skill at its share of the fight, AT_MAIN_SHARE's note)
+    from builder.search import r10_models10  # (R10 MODEL13: "Boosted Skills have a N% chance to ..." at the Boosted share)
+
+    text = r10_models10.boosted_debuff_text(text, stats)
     m = _debuff_pattern(var).search(text)
     if not m or DEBUFF_NOT_SOURCE.search(text) or ENTERS_PRESENCE.search(text):  # (MECHC63: ENTERS_PRESENCE's note)
         return None
@@ -18353,6 +18356,8 @@ class Conditions:
                 self.build, SimpleNamespace(name=self.main_skill), stats)
         if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
             stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
+        if any(r10_models10.BOOSTED_INTIMIDATE.match(t.strip()) for t in texts):  # (R10 MODEL13: boosted_debuff_text)
+            stats[r10_models10.BOOSTED_KEY] = getattr(self.build, "boosted_share", None) or (0.0, "not read yet")
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)
