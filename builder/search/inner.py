@@ -6363,9 +6363,31 @@ def _spare_spirit(search: "Search") -> tuple[float, float]:
     return number(search.build.stats.get("SpiritUnreserved")), max(0.0, number(getattr(floors, "spare_spirit", 0) or 0))
 
 
+LEFTOVER_GRACE = 2.0  # (FINALIZE1: the hard stop's slack past a leftover step's window, as Search.run's grace)
+SPIRIT_ROUNDS = 6  # (Gems.optimize_persistent's own rounds)
+
+
+def _bounded(search: "Search", deadline: float, phase: str, fn, *args) -> bool | None:
+    """(FINALIZE1) search.step(phase, fn, *args) under the build's hard stop at `deadline` + LEFTOVER_GRACE (POE2T20701:
+    the persistent step, which watches its deadline only between rounds, took 57.6 s of a ~9 s window). A cut puts the
+    build back as it was before the call and returns None; else the step's gain (True / False)."""
+    build = search.build
+    snap, stopped = build.snapshot(), getattr(build, "stopped", False)
+    build.stop_at = deadline + LEFTOVER_GRACE
+    try:
+        return search.step(phase, fn, *args)
+    except OutOfTime:
+        build.restore(snap)
+        return None
+    finally:
+        # (the stop fired only for this step: finalize's later steps keep their rescore trials, Build.stopped)
+        build.stop_at, build.stopped = None, stopped
+
+
 def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
-    """(FINALIZE1) Unreserved Spirit over the spare floor: the persistent step (Gems.optimize_persistent) within
-    `seconds`. Sets search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend)."""
+    """(FINALIZE1) Unreserved Spirit over the spare floor: the persistent step (Gems.persistent_round, as
+    Gems.optimize_persistent runs it, each round kept as it ends) within `seconds`, under the hard stop (_bounded). Sets
+    search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend)."""
     from builder.pob.pool import Cancelled
 
     unreserved, floor = _spare_spirit(search)
@@ -6375,13 +6397,22 @@ def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
     if seconds <= 1.0:
         return
     deadline = clock.now() + seconds
+    search.spirit_stop = "no gain"
     try:
         search.weigh_uptimes()
-        search.step("unspent spirit", search.gems.optimize_persistent, deadline)
-        search.weigh_uptimes()
+        for _ in range(SPIRIT_ROUNDS):
+            if deadline - clock.now() <= 1.0:
+                search.spirit_stop = "time"
+                break
+            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round)
+            if gained is None:
+                search.spirit_stop = "time"
+                break
+            if not gained:
+                break
+            search.weigh_uptimes()
     except Cancelled:
-        pass
-    search.spirit_stop = "time" if deadline - clock.now() <= 1.0 else "no gain"
+        search.spirit_stop = "time"
     trace.append([f"unspent spirit ({unreserved:.0f} -> {_spare_spirit(search)[0]:.0f} unreserved)",
                   round(search.build.score, 4)])
 
@@ -6435,7 +6466,11 @@ def spend_jewels_round(search: "Search", seconds: float, trace: list) -> None:
             if deadline - clock.now() <= 1.0:
                 search.jewels_stop = "time"
                 break
-            if search.step("empty jewel sockets", search.jewels.fill, socket, deadline, False):
+            gained = _bounded(search, deadline, "empty jewel sockets", search.jewels.fill, socket, deadline, False)
+            if gained is None:
+                search.jewels_stop = "time"
+                break
+            if gained:
                 filled += 1
                 search.weigh_uptimes()
     except Cancelled:

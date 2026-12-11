@@ -180,28 +180,52 @@ def test_the_named_main_warning_goes_in_after_the_no_build_note_so_it_reads_firs
 
 # (FINALIZE1) unreserved Spirit: the persistent step in what the point spend leaves of the window, or a named row
 
+class _SnapBuild(SimpleNamespace):
+    """A build with snapshot / restore of its score and stats, and the hard-stop fields (Build.stop_at / stopped)."""
+
+    def snapshot(self):
+        return {"score": self.score, "stats": dict(getattr(self, "stats", {})),
+                "equipped": dict(getattr(self, "equipped", {}))}
+
+    def restore(self, snap):
+        self.score, self.stats = snap["score"], dict(snap["stats"])
+        if hasattr(self, "equipped"):
+            self.equipped.clear()
+            self.equipped.update(snap["equipped"])
+
+
+def _stepper(build):
+    def step(phase, fn, *args):
+        before = build.score
+        fn(*args)
+        return build.score > before + 1e-6
+    return step
+
+
 def _spirit_search(unreserved, floor=0, gain=True):
-    build = SimpleNamespace(score=1.0, stats={"SpiritUnreserved": unreserved, "Spirit": 200})
+    build = _SnapBuild(score=1.0, stats={"SpiritUnreserved": unreserved, "Spirit": 200}, stop_at=None, stopped=False)
     gems = SimpleNamespace(ctx=SimpleNamespace(request=SimpleNamespace(floors=SimpleNamespace(spare_spirit=floor))),
                            calls=0)
 
-    def optimize_persistent(deadline):
+    def persistent_round():
         gems.calls += 1
-        if gain:
+        if gain and build.stats["SpiritUnreserved"] > 0:
             build.stats["SpiritUnreserved"] = 0
             build.score += 0.3
-        return gain
+            return True
+        return False
 
-    gems.optimize_persistent = optimize_persistent
+    gems.persistent_round = persistent_round
     s = SimpleNamespace(build=build, gems=gems, weigh_uptimes=lambda: None)
-    s.step = lambda phase, fn, *args: fn(*args)
+    s.step = _stepper(build)
     return s
 
 
 def test_unreserved_spirit_gets_the_persistent_step_and_no_row():
     s, trace = _spirit_search(200), []
     inner.spend_spirit_round(s, 8.0, trace)
-    assert s.gems.calls == 1 and s.spirit_stop == "no gain"  # (ran to its end)
+    assert s.gems.calls == 2 and s.spirit_stop == "no gain"  # (a round that added, then one that found nothing)
+    assert s.build.stop_at is None and s.build.stopped is False
     assert trace[0][0] == "unspent spirit (200 -> 0 unreserved)"
     assert inner.spent_spirit_row(s, "ascendancy") is None
 
@@ -227,6 +251,28 @@ def test_spirit_left_with_no_try_is_named_only_when_the_pass_never_reached_persi
     assert "time ran out while finalize was trying" in inner.spent_spirit_row(s2, None)["detail"]
 
 
+def test_a_persistent_round_past_the_window_is_stopped_and_put_back():
+    """(POE2T20701: the persistent step took 57.6 s of a ~9 s window) the hard stop cuts a round past the window + grace;
+    the build goes back to where the round started, the rounds kept before it stay, and the stop's flag doesn't leak."""
+    from builder.search.state import OutOfTime
+
+    s = _spirit_search(200)
+    seen = {}
+
+    def slow_round():
+        seen["stop_at"] = s.build.stop_at
+        s.build.score += 5.0  # (a half-made change the cut must undo)
+        s.build.stopped = True
+        raise OutOfTime()
+
+    s.gems.persistent_round = slow_round
+    trace = []
+    inner.spend_spirit_round(s, 8.0, trace)
+    assert seen["stop_at"] is not None and s.spirit_stop == "time"
+    assert s.build.score == 1.0 and s.build.stop_at is None and s.build.stopped is False
+    assert "time ran out while finalize was trying" in inner.spent_spirit_row(s, None)["detail"]
+
+
 def test_before_persistent_is_the_pass_order():
     src = inspect.getsource(inner.Search.blocks)
     at = [src.index(f'("{phase}", ') for phase in inner.BEFORE_PERSISTENT]
@@ -244,7 +290,7 @@ def test_finalize_tries_spirit_after_the_points_in_the_same_window():
 
 def _jewel_search(sockets, fills):
     equipped = {}
-    build = SimpleNamespace(score=1.0, equipped=equipped)
+    build = _SnapBuild(score=1.0, equipped=equipped, stats={}, stop_at=None, stopped=False)
 
     def fill(socket, deadline, rebuild):
         if socket in fills:
@@ -255,7 +301,7 @@ def _jewel_search(sockets, fills):
 
     jewels = SimpleNamespace(sockets=lambda: list(sockets), slot=lambda s: f"Jewel {s}", fill=fill)
     s = SimpleNamespace(build=build, jewels=jewels, weigh_uptimes=lambda: None)
-    s.step = lambda phase, fn, *args: fn(*args)
+    s.step = _stepper(build)
     return s
 
 
