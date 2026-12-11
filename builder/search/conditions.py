@@ -8264,7 +8264,13 @@ def _hit_average(stats: dict, types: tuple[str, ...], crit_only: bool = False) -
 # (an UNDERCOUNT where Shattering Parry could support Refutation: UNVERIFIED which skills it supports). The line reaches
 # this reader only as text: the 1.0 gem isn't in our data (FOR GEMB1: map its stat to this wording, from Parry's group,
 # once the 11 Dec export holds it; RE-CHECK the amount, provisional poe2db 1.0).
-PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour on applying (?:the )?parried(?: debuff)?\b", re.I)
+# (RECHECK4, 11 Dec, the 1.0 files: MECH148 line 1148, DIFFERENT) SupportParryArmourBreakPlayer (allowed: AppliesParried)
+# carries apply_X_armour_break_to_targets_when_applying_parry_with_supported_skills by gem level, 3 at 1, 263 at 10,
+# 5,361 at 20 (not poe2db's flat 50), worded "Supported skills Break {0} Armour when inflicting Parried"
+# (stat_descriptions.csd, snapshot-27312575): the regex takes that wording beside poe2db's, so the amount comes from the
+# gem's own line at its level once PoB's 1.0 data carries the gem (FOR GEMB1 / the 1.0 data lane: map the stat to it).
+PARRIED_BREAK = re.compile(r"\bbreaks? ([\d,.]+) armour (?:on applying|when inflicting) (?:the )?parried(?: debuff)?\b",
+                           re.I)
 
 
 def _armour_break_source(text: str, stats: dict) -> tuple[float, float, float, str] | None:

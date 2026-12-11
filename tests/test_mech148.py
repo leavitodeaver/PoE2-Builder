@@ -95,6 +95,10 @@ def test_1148_shattering_parry_breaks_at_the_builds_parries():
     plan = models.ParryPlan(box=0.3, lost=0.1, how="parrying", parries=0.2)
     per, share, full, how = conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100, "_parry_plan": plan})
     assert per == pytest.approx(10.0) and share == 0 and full == 0 and "0.20 parries" in how
+    # (RECHECK4: the 1.0 gem's own wording, its level-20 value)
+    per, _, _, how = conditions._armour_break_source("Supported skills Break 5361 Armour when inflicting Parried",
+                                                     {"Speed": 1.0, "HitChance": 100, "_parry_plan": plan})
+    assert per == pytest.approx(5361 * 0.2) and "5,361 Armour per Parried" in how
     # The build doesn't parry: 0, said.
     assert conditions._armour_break_source(line, {"Speed": 1.0, "HitChance": 100})[0] == 0.0
     # Other Parried lines keep their 0 (not this reader's).
