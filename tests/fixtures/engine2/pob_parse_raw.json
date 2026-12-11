@@ -1,0 +1,81 @@
+{
+"builder_file": "C:\\PROJECTS\\PoE2 Builder\\scratch\\engine2\\wt\\builder\\__init__.py",
+"changed_by": {},
+"pob_pin": {
+"branch": "dev",
+"commit": "bb52d6b368307457eb9c54bb13f1829993d390b1",
+"commit_date": "2026-10-01",
+"notes": "The optimizer calculates with the dev snapshot (newest data: 0.5.5, rune and Abyssal Wasting support) and cross-checks against release_tag, the version the PoB app runs. Upgrading: change commit (and release_tag when PoB ships a release), run scripts/fetch_pob.py, then benchmarks/run_gates.py and benchmarks/compare_versions.py.",
+"release_tag": "v0.23.1",
+"repository": "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git"
+},
+"raw": {},
+"recorded": "2026-12-10 20:59:31",
+"texts": 4677,
+"wrappers": [
+{
+"line": 885,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 647,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 617,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 588,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 513,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 488,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 463,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 436,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 418,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 393,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 350,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 287,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 262,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 179,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 140,
+"src": "...OJECTS/PoE2 Builder/scratch/engine2/wt/engine/bridge.lua"
+},
+{
+"line": 7435,
+"src": "Modules/ModParser.lua"
+}
+]
+}

@@ -1,0 +1,1246 @@
+stats	verdict	how_10	how_05
+%_attack_damage_per_glory_consumed_for_6_seconds_up_to_100	same kind	unparsed	unparsed
+%_chance_for_crossbow_reload_to_be_instant	same	single	single
+%_maximum_life_as_focus	same kind	unparsed	unparsed
++1_spirit_per_X_energy_shield_on_body_armour	same	single	single
++1_spirit_per_X_evasion_rating_on_body_armour	same	single	single
+X_life_per_4_dexterity	same	single	single
+accuracy_rating	same	single	single
+accuracy_rating_+%	same	single	single
+accuracy_rating_+%_while_moving	same	single	single
+accuracy_rating_+%_while_shapeshifted	same	single	single
+accuracy_rating_+%_while_surrounded	same	single	single
+accuracy_rating_while_dual_wielding_+%	same	single	single
+active_block_maximum_distance_+%	same	single	single
+active_skill_additional_projectiles_description_mode + number_of_additional_projectiles	same	multi	multi
+adaptation_duration_ms	same kind	unparsed	unparsed
+add_%_base_armour_on_equipment_to_stun_threshold	same	single	single
+add_X_ms_to_energy_shield_recharge_delay_per_combo_spent	same kind	unparsed	unparsed
+additional_all_attributes	same	single	single
+additional_block_%	new in 1.0	single	
+additional_combo_gain_chance_%	same kind	unparsed	unparsed
+additional_combo_gain_on_hit	same kind	unparsed	unparsed
+additional_critical_strike_chance_permyriad_with_herald_skills	same	single	single
+additional_infusion_gain_chance_%	same kind	unparsed	unparsed
+additional_maximum_all_elemental_resistances_%_if_at_least_5_red_green_blue_supports_socketed	same	single	single
+additional_maximum_block_%	same	single	single
+additional_maximum_infusion_stacks	same kind	unparsed	unparsed
+additional_physical_damage_reduction_%_per_jade	same kind	unparsed	unparsed
+aggravate_bleeding_older_than_ms_on_hit	same kind	unparsed	unparsed
+aggravate_bleeding_when_inflicted_vs_enemies_on_jagged_ground_chance_%	same kind	unparsed	unparsed
+ailment_chance_+%	same	single	single
+ailment_chance_+%_vs_exposed	same	single	single
+ailment_chance_+%_vs_rare_or_unique_enemy	same	single	single
+ailment_duration_+%_vs_beasts	same kind	unparsed	unparsed
+ailment_duration_+%_vs_cursed_enemy	same	single	single
+ailment_duration_+%_vs_exposed	same	single	single
+ailment_effect_+%	same	single	single
+ailment_magnitude_+%_vs_marked_enemies	same	single	single
+ailment_threshold_+%	same	single	single
+ailment_threshold_+_from_lowest_of_base_boots_evasion_rating_and_armour	same	single	single
+ailment_threshold_+_per_dexterity	same	single	single
+all_attributes_+%	same	single	single
+all_damage_can_chill	same	single	single
+all_damage_can_shock	same	single	single
+all_projectile_damage_can_pin	same	single	single
+all_skill_gem_quality_+	same	single	single
+allies_in_presence_accuracy_rating	same	single	single
+allies_in_presence_attack_speed_+%	same	single	single
+allies_in_presence_cast_speed_+%	same	single	single
+allies_in_presence_damage_+%	same	single	single
+allies_in_presence_glory_generation_+%	same kind	unparsed	unparsed
+allies_in_presence_life_regeneration_rate_per_minute_equal_to_your_maximum_life_%	same	single	single
+allies_in_presence_regenerate_X_rage_per_minute_if_you_gained_rage_recently	same kind	unparsed	unparsed
+ancestral_boosted_area_of_effect_+%	same	single	single
+ancestral_boosted_attack_damage_+%	same	single	single
+ancestral_slam_every_other_slam	same	single	single
+apply_X_critical_weakness_on_consuming_mark	same	single	single
+arcane_surge_effect_on_self_+%	same	single	single
+arcane_surge_effect_on_self_+%_per_10%_missing_mana	same kind	unparsed	unparsed
+arcane_surge_mana_regen_modifier_on_you_applies_to_life_regen_instead	same	single	single
+archon_delay_expires_x%_faster	same kind	unparsed	unparsed
+archon_duration_+%	same kind	unparsed	unparsed
+archon_effect_on_you_+%	same kind	unparsed	unparsed
+archon_grants_all_elemental_resistance_+%	same kind	unparsed	unparsed
+archon_grants_base_critical_strike_multiplier_+	same kind	unparsed	unparsed
+archon_grants_movement_speed_+%	same kind	unparsed	unparsed
+archon_no_recovery_period	same kind	unparsed	unparsed
+area_damage_+%	same	single	single
+area_of_effect_+%_if_enemy_stunned_with_two_handed_melee_weapon_recently	same	single	single
+area_of_effect_+%_if_have_stunned_an_enemy_recently	same	single	single
+area_of_effect_+%_while_totem_active	same	single	single
+area_of_effect_+%_while_you_have_arcane_surge	same	single	single
+area_of_effect_+%_with_herald_skills	same	single	single
+area_skill_knockback_chance_%	same	single	single
+armour_%_applies_to_fire_cold_lightning_damage	same	single	single
+armour_+%_if_have_been_hit_recently	same	single	single
+armour_+%_if_hit_enemy_with_melee_attack_recently	same	single	single
+armour_+%_if_you_havent_been_hit_recently	same	single	single
+armour_+%_per_rage	same	single	single
+armour_+%_while_bleeding	same	single	single
+armour_+%_while_ignited	same	single	single
+armour_+%_while_shapeshifted	same	single	single
+armour_+%_while_stationary	same	single	single
+armour_+%_while_surrounded	same	single	single
+armour_+_from_%_strength_requirements_from_boots_gloves_helmets	same	single	single
+armour_+_per_1_boots_energy_shield	same	single	single
+armour_and_evasion_on_low_life_+%	same	single	single
+armour_and_evasion_rating_+%_per_active_totem_in_presence	same	single	single
+armour_break_amount_+%	same	single	single
+armour_break_amount_+%_vs_enemies_affected_by_ailments	same	single	single
+armour_break_and_sundered_armour_duration_+%	same kind	unparsed	unparsed
+armour_break_damage_%_dealt_as_armour_break	same	single	single
+armour_break_taken_+%	same kind	unparsed	unparsed
+armour_evasion_+%_while_leeching	same	single	single
+armour_evasion_energy_shield_+%_while_channelling	same	single	single
+armour_evasion_energy_shield_+%_while_wielding_quarterstaff	same	single	single
+arrow_base_number_of_targets_to_pierce	same	single	single
+arrow_speed_additive_modifiers_also_apply_to_bow_damage	same	single	single
+ascendancy_bear_companion_life_regeneration_rate_per_minute_%	same kind	unparsed	unparsed
+ascendancy_bear_companion_takes_%_damage_before_you	same kind	unparsed	unparsed
+ascendancy_beidats_gaze_mana_+_per_X_maximum_life	same	single	single
+ascendancy_beidats_hand_energy_shield_+_per_X_maximum_life	same	single	single
+ascendancy_beidats_will_spirit_+_per_X_maximum_life	same	single	single
+ascendancy_chronomancer_apex_of_the_moment_base_slow_aura_value	same	single	single
+ascendancy_disconnected_passives_can_be_allocated_around_allocated_keystones	same	single	single
+ascendancy_druid_shaman_elemental_damage_taken_+%_final_per_matching_adaptation	same kind	unparsed	unparsed
+ascendancy_enable_fire_djinn_passive	same kind	unparsed	unparsed
+ascendancy_energy_generated_+%_final	same kind	unparsed	unparsed
+ascendancy_gemling_charge_generator_buff_display	same kind	unparsed	unparsed
+ascendancy_gemling_enable_thaumaturgy_quality_stats	same	single	single
+ascendancy_hand_wraps	same kind	unparsed	unparsed
+ascendancy_non_unique_jewel_radius_+%	same kind	unparsed	unparsed
+ascendancy_oracle_can_allocate_additional_oracle_only_passives_display	same	empty	empty
+ascendancy_ritualist_damage_+%_final_vs_enemies_affected_by_blood_boil	same kind	unparsed	unparsed
+ascendancy_shaman_gain_additional_socketable_mods	same	single	single
+ascendancy_shaman_reactive_growth_elemental_damage_taken_+%_final	same	single	single
+ascendancy_shaman_spell_damage_+%_final_per_2_rage	same	single	single
+ascendancy_spell_deja_vu_skill_echo_chance_%	same kind	unparsed	unparsed
+ascendancy_spirit_walker_sacred_notable_taken	same kind	unparsed	unparsed
+ascendancy_tactician_suppressing_fire_hit_damage_immobilisation_multiplier_+%_final	same	single	single
+ascendancy_titan_damage_reduction_rating_from_body_armour_+%_final	same	single	single
+ascendancy_vivid_stag_gain_wisps_on_end	same kind	unparsed	unparsed
+ascendancy_vivid_stag_home_in_on_enemies_within_X_angle_in_front	same kind	unparsed	unparsed
+ascendancy_whispers_of_the_flesh_cursed_enemies_have_at_least_life_reserved_%	same	single	single
+ascendency_tactician_totem_skill_speed_+%_final	same	single	single
+attack_and_cast_speed_+%_on_placing_totem	same	single	single
+attack_and_cast_speed_+%_with_elemental_skills	same	single	single
+attack_and_cast_speed_+%_with_lightning_skills	same	single	single
+attack_area_damage_+%	same	single	single
+attack_area_of_effect_+%	same	single	single
+attack_area_of_effect_+%_while_wielding_quarterstaff	new in 1.0	unparsed	
+attack_critical_strike_multiplier_+	same	single	single
+attack_damage_+%	same	single	single
+attack_damage_+%_for_4_seconds_on_cast	same	single	single
+attack_damage_+%_for_each_different_non_instant_spell_youve_cast_in_the_past_8_seconds	same kind	unparsed	unparsed
+attack_damage_+%_if_been_heavy_stunned_recently	same	single	single
+attack_damage_+%_if_youve_shapeshifted_to_animal_recently	same	single	single
+attack_damage_+%_per_75_armour_or_evasion_on_shield	same	single	single
+attack_damage_+%_per_active_totem_in_presence	same	single	single
+attack_damage_+%_vs_maimed_enemies	same	single	single
+attack_damage_+%_vs_rare_or_unique_enemy	same	single	single
+attack_damage_+%_when_no_remaining_life_flask_uses	same	single	single
+attack_damage_+%_when_on_full_life	same	single	single
+attack_damage_+%_when_on_low_life	same	single	single
+attack_damage_+%_while_ally_in_presence	same	single	single
+attack_damage_+%_while_moving	same	single	single
+attack_damage_+%_while_surrounded	same	single	single
+attack_damage_vs_bleeding_enemies_+%	same	single	single
+attack_minimum_added_lightning_damage + attack_maximum_added_lightning_damage	same	multi	multi
+attack_skills_damage_+%_while_holding_shield	same	single	single
+attack_speed_+%	same	single	single
+attack_speed_+%_if_enemy_killed_recently	same	single	single
+attack_speed_+%_if_have_been_hit_recently	same	single	single
+attack_speed_+%_if_rare_or_unique_enemy_nearby	same	single	single
+attack_speed_+%_while_holding_shield	same	single	single
+attack_speed_+%_while_in_presence_of_companion	same	single	single
+attack_speed_+%_while_leeching	same	single	single
+attack_speed_+%_while_not_on_low_mana	same	single	single
+attack_speed_+%_while_surrounded	same	single	single
+attack_speed_while_dual_wielding_+%	same	single	single
+aura_effect_+%	same	single	single
+aura_grant_%_base_main_hand_attack_damage_to_nearby_allies	same	single	single
+avoid_stun_%_while_channelling	new in 1.0	single	
+axe_attack_speed_+%	same	single	single
+axe_damage_+%	same	single	single
+ballista_attack_speed_+%	same	single	single
+ballista_critical_damage_+%	same	single	single
+ballista_damage_+%	same	single	single
+ballista_hit_damage_immobilisation_multiplier_+%	same	single	single
+banner_area_of_effect_+%	same	single	single
+banner_aura_effect_+%	same	single	single
+banner_buff_lingers_for_X_seconds_after_leaving_area	same kind	unparsed	unparsed
+banner_duration_+%	same	single	single
+banners_gain_X_glory_per_second	same kind	unparsed	unparsed
+base_additional_chain_chance_%	new in 1.0	unparsed	
+base_aggravate_bleeding_on_attack_hit_chance_%	same kind	unparsed	unparsed
+base_all_ailment_duration_on_self_+%	same	single	single
+base_all_attributes	same	single	single
+base_all_damage_bypass_energy_shield_%	same	single	single
+base_armour_%_applies_to_chaos_damage	same	single	single
+base_armour_%_applies_to_cold_damage	same	single	single
+base_armour_%_applies_to_fire_damage	same	single	single
+base_armour_%_applies_to_lightning_damage	same	single	single
+base_attack_damage_penetrates_elemental_resist_%	same	single	single
+base_attack_skill_cost_efficiency_+%	same	single	single
+base_bleed_duration_+%	same	single	single
+base_bleeding_effect_+%	same	single	single
+base_bleeding_magnitude_+%_on_self	same	single	single
+base_block_%_damage_taken	same	single	single
+base_body_armour_permyriad_to_gain_as_physical_thorns_damage	same	single	single
+base_cannot_be_electrocuted	same kind	unparsed	unparsed
+base_cast_speed_+%	same	single	single
+base_chance_to_pierce_%	same	single	single
+base_chance_to_poison_on_hit_%_vs_non_poisoned_enemies	same	single	single
+base_chaos_damage_resistance_%	same	single	single
+base_cold_damage_resistance_%	same	single	single
+base_cooldown_speed_+%	same	single	single
+base_critical_strike_multiplier_+	same	single	single
+base_curse_duration_+%	same	single	single
+base_damage_%_deflected	same	single	single
+base_damage_%_deflected_vs_crit	same kind	unparsed	unparsed
+base_damage_removed_from_mana_before_life_%	same	single	single
+base_damaging_ailment_effect_+%	same	single	single
+base_debuff_slow_magnitude_+%	same kind	unparsed	unparsed
+base_deflection_rating_%_of_armour	same	single	single
+base_deflection_rating_%_of_evasion_rating	same	single	single
+base_dexterity	same	single	single
+base_dexterity_and_intelligence	same	single	single
+base_elemental_status_ailment_duration_+%	same	single	single
+base_evasion_rating	same	single	single
+base_fire_damage_resistance_%	same	single	single
+base_frenzy_charge_duration_+%	same	single	single
+base_ignite_effect_+%	same	single	single
+base_intelligence	same	single	single
+base_life_cost_+%	same	single	single
+base_life_gained_on_enemy_death	same	single	single
+base_life_leech_amount_+%	same	single	single
+base_life_leech_from_all_spell_damage_permyriad	same	single	single
+base_life_leech_from_all_thorns_damage_permyriad	same	single	single
+base_life_leech_rate_+%	same	single	single
+base_lightning_damage_can_electrocute	new in 1.0	single	
+base_lightning_damage_resistance_%	same	single	single
+base_mana_cost_-%	same	single	single
+base_mana_cost_efficiency_+%	same	single	single
+base_mana_cost_efficiency_+%_of_command_skills	same	single	single
+base_mana_cost_efficiency_+%_of_mark_skills	same	single	single
+base_mana_cost_efficiency_+%_while_on_low_mana	same	single	single
+base_mana_leech_amount_+%	same	single	single
+base_mana_leech_rate_+%	new in 1.0	unparsed	
+base_maximum_chaos_damage_resistance_%	same	single	single
+base_maximum_cold_damage_resistance_%	same	single	single
+base_maximum_energy_shield	same	single	single
+base_maximum_fire_damage_resistance_%_while_ignited	same	single	single
+base_maximum_life	same	single	single
+base_maximum_lightning_damage_resistance_%	same	single	single
+base_maximum_mana	same	single	single
+base_maximum_number_of_gemling_barrier_stacks	same kind	unparsed	unparsed
+base_minion_duration_+%	same	single	single
+base_movement_velocity_+%	same	single	single
+base_penetrate_elemental_resistances_%	same	single	single
+base_physical_damage_reduction_rating	same	single	single
+base_physical_damage_reduction_rating_no_display	same kind	unparsed	unparsed
+base_poison_duration_+%	same	single	single
+base_poison_effect_+%	same	single	single
+base_projectile_speed_+%	same	single	single
+base_rage_regeneration_rate_per_minute_%	same	single	single
+base_reduce_enemy_cold_resistance_%	same	single	single
+base_reduce_enemy_fire_resistance_%	same	single	single
+base_reduce_enemy_lightning_resistance_%	same	single	single
+base_resist_all_elements_%	same	single	single
+base_self_critical_strike_multiplier_-%	same	single	single
+base_self_freeze_duration_-%	same	single	single
+base_self_ignite_duration_-%	same	single	single
+base_self_shock_duration_-%	same	single	single
+base_should_have_arcane_surge_from_stat	same	single	single
+base_skill_area_of_effect_+%	same	single	single
+base_skill_cost_efficiency_+%	same	single	single
+base_skill_cost_life_instead_of_mana_%	same	single	single
+base_slow_potency_+%	same kind	unparsed	unparsed
+base_spell_critical_strike_chance_override_permyriad	same	single	single
+base_spell_critical_strike_multiplier_+	same	single	single
+base_spirit	same	single	single
+base_spirit_reservation_efficiency_+%	DIFFERENT kind	single	unparsed
+base_strength	same	single	single
+base_strength_and_dexterity	same	single	single
+base_strength_and_intelligence	same	single	single
+base_stun_recovery_+%	same	single	single
+base_thorns_critical_strike_chance	same	single	single
+base_thorns_critical_strike_multiplier_+	same	single	single
+blind_duration_+%	same kind	unparsed	unparsed
+blind_effect_+%	same	single	single
+block_chance_+%	same	single	single
+block_chance_+%_while_surrounded	same	single	single
+block_chance_from_equipped_shield_is_%	same	single	single
+block_recovery_+%	same	single	single
+bloodlust_reveal_weakness	same kind	unparsed	unparsed
+body_armour_+%	same	single	single
+body_armour_evasion_rating_+%	same	single	single
+body_armour_grants_armour_%_applies_to_fire_cold_lightning_damage	same	single	single
+body_armour_grants_base_armour_applies_to_chaos_damage	same	single	single
+body_armour_grants_glory_generation_+%	same kind	unparsed	unparsed
+body_armour_grants_spirit_+%	same	single	single
+body_armour_grants_thorns_damage_+%	same	single	single
+body_armour_grants_unaffected_by_damaging_ailments	same	single	single
+body_armour_grants_x_base_fire_damage_resistance_%	same	single	single
+body_armour_grants_x_base_self_critical_strike_multiplier_-%	same	single	single
+body_armour_grants_x_life_regeneration_rate_per_minute_%	same	single	single
+body_armour_grants_x_maximum_life_+%	same	single	single
+body_armour_grants_x_physical_damage_taken_%_as_fire	same	single	single
+body_armour_grants_x_strength_+%	same	single	single
+bow_accuracy_rating_+%	same	single	single
+bow_attack_speed_+%	same	single	single
+bow_attacks_have_culling_strike	same	single	single
+bow_critical_strike_multiplier_+	same	single	single
+bow_damage_+%	same	single	single
+broken_armour_and_sundered_armour_debuff_effect_+%	same	single	single
+broken_armour_enemies_cannot_regenerate_life	same kind	unparsed	unparsed
+buff_auras_dont_affect_allies	same	single	single
+buff_time_passed_+%_only_buff_category	same	single	single
+buildup_jade_every_x_ms	same kind	unparsed	unparsed
+can_apply_additional_chill	same	single	single
+can_apply_additional_shock	same	single	single
+can_equip_staff_with_focus	same	single	single
+can_gain_combo_from_any_attack_hit	same kind	unparsed	unparsed
+can_see_monster_categories	same kind	unparsed	unparsed
+cannot_be_blinded	same	single	single
+cannot_be_blinded_while_on_full_life	same	single	single
+cannot_be_heavy_stunned_while_sprinting	same	single	single
+cannot_be_light_stunned	new in 1.0	single	
+cannot_be_light_stunned_if_have_not_been_hit_recently	same	single	single
+cannot_be_light_stunned_if_you_have_been_stunned_recently	same kind	unparsed	unparsed
+cannot_gain_spirit_from_equipment	same	single	single
+cannot_have_more_than_1_damaging_ailment	same kind	unparsed	unparsed
+cannot_use_non_normal_body_armour	same kind	unparsed	unparsed
+cascadable_spells_final_echo_also_cascades_to_sides	same kind	unparsed	unparsed
+cast_speed_+%_for_4_seconds_on_attack	same	single	single
+cast_speed_+%_if_have_crit_recently	same	single	single
+cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds	same kind	unparsed	unparsed
+cast_speed_+%_when_on_full_life	same	single	single
+cast_speed_+%_when_on_low_life	same	single	single
+cast_speed_+%_while_chilled	same	single	single
+cast_speed_+%_while_ignited	same	single	single
+cast_speed_+%_while_on_full_mana	same	single	single
+cast_speed_for_cold_skills_+%	same	single	single
+chance_%_for_extra_infusion_on_infused_remnant_pickup	same kind	unparsed	unparsed
+chance_%_to_create_additional_remnant	same kind	unparsed	unparsed
+chance_%_to_create_shocking_ground_on_shock	same	single	single
+chance_%_to_double_effect_of_removing_frenzy_charges	same	single	single
+chance_%_to_gain_archon_of_undeath_on_using_command_skill	same kind	unparsed	unparsed
+chance_%_to_gain_one_stone_skin_stack_on_immobilising + stone_skin_maximum_stacks	same kind	unparsed	unparsed
+chance_for_extra_damage_roll_%	same	single	single
+chance_for_extra_damage_roll_with_lightning_damage_%	same	single	single
+chance_for_plants_to_be_overgrown_%	same kind	unparsed	unparsed
+chance_to_avoid_death_%	same kind	unparsed	unparsed
+chance_to_double_armour_effect_on_hit_%	same	single	single
+chance_to_fire_1_additional_projectile_%_with_rollover	same	single	single
+chance_to_fork_extra_projectile_%	same kind	unparsed	unparsed
+chance_to_gain_1_more_endurance_charge_%	same kind	unparsed	unparsed
+chance_to_gain_1_more_frenzy_charge_%	same kind	unparsed	unparsed
+chance_to_gain_1_more_power_charge_%	same kind	unparsed	unparsed
+chance_to_gain_3_additional_exerted_attacks_%	same	single	single
+chance_to_gain_onslaught_on_kill_with_axes_%	same kind	unparsed	unparsed
+chance_to_not_consume_glory_%	same kind	unparsed	unparsed
+chance_to_not_consume_infusion_%	same kind	unparsed	unparsed
+channelled_skill_damage_+%	same	single	single
+chaos_damage_+%	same	single	single
+chaos_damage_+%_while_affected_by_herald_of_plague	same	single	single
+chaos_damage_resistance_is_doubled	same	single	single
+chaos_skill_gem_level_+	same	single	single
+charge_duration_+%	same	single	single
+charge_skip_consume_chance_%	same kind	unparsed	unparsed
+charges_gained_+%	same	single	single
+charm_charges_gained_+%	same	single	single
+charm_charges_used_+%	same	single	single
+charm_duration_+%	same	single	single
+charm_effect_+%	same	single	single
+charm_effect_+%_per_empty_charm_slot	same kind	unparsed	unparsed
+charms_%_chance_on_use_to_use_another_charm_without_consuming_charges	same kind	unparsed	unparsed
+charms_%_chance_to_not_consume_charges	same kind	unparsed	unparsed
+chill_and_freeze_duration_+%	same	single	single
+chill_duration_+%	same	single	single
+chill_effect_+%	same	single	single
+chill_effectiveness_on_self_+%	same	single	single
+chronomancer_damage_taken_+%_final	same	single	single
+chronomancer_grant_cast_speed_+% + chronomancer_grant_area_of_effect_+%	same kind	unparsed	unparsed
+chronomancer_take_%_of_hit_damage_4_seconds_after_being_hit	same kind	unparsed	unparsed
+cold_attack_damage_+%	same	single	single
+cold_damage_+%	same	single	single
+cold_damage_+%_while_affected_by_herald_of_ice	same	single	single
+cold_damage_can_ignite	new in 1.0	unparsed	
+cold_hit_and_dot_damage_%_taken_as_fire	same	single	single
+cold_skill_gem_level_+	same	single	single
+combo_falloff_speed_+%	same kind	unparsed	unparsed
+combo_finisher_damage_+%_up_to_40%	same	single	single
+companion_%_damage_as_chaos	same	single	single
+companion_%_damage_as_cold	same	single	single
+companion_area_of_effect_+%	same	single	single
+companion_attack_speed_+%	same	single	single
+companion_chance_to_poison_on_hit_%	same	single	single
+companion_chaos_resistance_%	same	single	single
+companion_damage_+%	same	single	single
+companion_damage_+%_per_socketed_idol	same	single	single
+companion_damage_+%_vs_immobilised_enemies	same	single	single
+companion_damage_increases_and_reductions_also_affects_you	same	single	single
+companion_elemental_resistance_%	same	single	single
+companion_maximum_life_+%	same	single	single
+companion_movement_speed_%	same	single	single
+companion_onslaught_on_kill_%	same	single	single
+companion_takes_%_damage_before_you	same	single	single
+companions_gain_your_strength	same	single	single
+companions_in_presence_have_onslaught_while_you_are_shapeshifted	same kind	unparsed	unparsed
+connected_notables_grant_armour_display	same	single	single
+consume_all_owl_feathers_on_dodge	same kind	unparsed	unparsed
+consume_rage_when_reverting_to_recover_x%_maximum_life_per_rage	same kind	unparsed	unparsed
+corpses_in_your_area_of_effect_explode_dealing_%_maximum_life_physical_damage_on_warcry	same	single	single
+create_chilling_ground_on_freeze	same	single	single
+created_remnants_have_%_chance_to_duplicate_pick_up_results	same kind	unparsed	unparsed
+critical_chance_vs_self_is_unlucky	same	single	single
+critical_hit_bleeding_effect_+%	same	single	single
+critical_hit_damage_+%_against_enemies_exited_your_presence_recently	same	single	single
+critical_hit_damage_bonus_+%_vs_enemies_further_than_6m_distance	same	single	single
+critical_hit_damage_bonus_+%_vs_enemies_within_2m_distance	same	single	single
+critical_strike_chance_+%	same	single	single
+critical_strike_multiplier_+_if_gained_power_charge_recently	same	single	single
+critical_strike_multiplier_+_if_have_not_dealt_critical_strike_recently	same	single	single
+critical_strike_multiplier_+_vs_bleeding_enemies	new in 1.0	single	
+critical_strike_multiplier_with_dagger_+	same	single	single
+critical_strikes_ignore_positive_elemental_resistances	same	single	single
+crossbow_attack_%_chance_to_not_consume_ammo_if_reloaded_recently	same	single	single
+crossbow_attack_speed_+%	same	single	single
+crossbow_critical_strike_multiplier_+	same	single	single
+crossbow_damage_+%	same	single	single
+crossbow_damage_+%_per_ammo_type_fired_in_past_10_seconds	same	single	single
+crushing_blow	same kind	unparsed	unparsed
+culling_strike_threshold_+%	same	single	single
+culling_strike_threshold_+%_vs_immobilised_enemies	same	single	single
+culling_strike_threshold_+%_vs_rare_or_unique_monsters	same	single	single
+culling_strike_vs_beasts_while_in_presence_of_beast_companion	same kind	unparsed	unparsed
+culling_strike_vs_marked_enemy	same	single	single
+current_energy_shield_%_as_physical_damage_reduction	same	single	single
+curse_area_of_effect_+%	same	single	single
+curse_delay_+%	same	single	single
+curse_effect_+%	same	single	single
+curse_effect_on_self_+%	same	single	single
+curses_never_expire	same kind	unparsed	unparsed
+dagger_attack_speed_+%	same	single	single
+dagger_damage_+%	same	single	single
+damage_+%	same	single	single
+damage_+%_against_enemies_with_fully_broken_armour	same	single	single
+damage_+%_final_against_bloodlusting_enemies	same	single	single
+damage_+%_for_4_seconds_when_you_kill_a_bleeding_enemy	new in 1.0	single	
+damage_+%_if_enemy_killed_recently	new in 1.0	single	
+damage_+%_if_have_crit_in_past_8_seconds	same	single	single
+damage_+%_if_triggered_skill_recently	same	single	single
+damage_+%_if_you_have_consumed_a_corpse_recently	same	single	single
+damage_+%_per_1%_block_chance	same	single	single
+damage_+%_per_15_strength	same	single	single
+damage_+%_per_5_of_your_lowest_attribute	same	single	single
+damage_+%_per_active_curse_on_self	same	single	single
+damage_+%_per_different_warcry_used_recently	same kind	unparsed	unparsed
+damage_+%_per_enemy_elemental_ailment	same	single	single
+damage_+%_per_warcry_used_recently	same	single	single
+damage_+%_to_rare_and_unique_enemies	same	single	single
+damage_+%_vs_blinded_enemies	same	single	single
+damage_+%_vs_burning_enemies	same	single	single
+damage_+%_vs_dazed_enemies	same	single	single
+damage_+%_vs_demons	same kind	unparsed	unparsed
+damage_+%_vs_enemies_affected_by_status_ailments	same	single	single
+damage_+%_vs_frozen_enemies	same	single	single
+damage_+%_vs_hindered_enemies	same	single	single
+damage_+%_vs_immobilised_enemies	same	single	single
+damage_+%_vs_immobilised_enemies_while_shapeshifted	same	single	single
+damage_+%_while_affected_by_a_herald	same	single	single
+damage_+%_while_in_presence_of_companion	same	single	single
+damage_+%_while_leeching	same	single	single
+damage_+%_while_life_leeching	same	single	single
+damage_+%_while_shapeshifted	same	single	single
+damage_+%_while_using_charm	same	single	single
+damage_+%_with_herald_skills	same	single	single
+damage_+%_with_one_handed_melee_weapons	new in 1.0	single	
+damage_+%_with_one_handed_weapons	same	single	single
+damage_+%_with_shield_skills	new in 1.0	unparsed	
+damage_+%_with_shield_skills_per_2%_attack_block	new in 1.0	unparsed	
+damage_+%_with_two_handed_melee_weapons	new in 1.0	single	
+damage_+%_with_two_handed_weapons	same	single	single
+damage_against_undead_+%	same kind	unparsed	unparsed
+damage_penetrates_x%_of_elemental_resistances_per_glory_skill_used_in_last_6_seconds	same kind	unparsed	unparsed
+damage_removed_from_your_nearest_totem_before_life_or_es_%	same	single	single
+damage_taken_from_hits_is_unlucky	same kind	unparsed	unparsed
+damage_taken_goes_to_life_mana_es_over_4_seconds_%	same	single	single
+damage_taken_goes_to_life_over_4_seconds_%	same	single	single
+damage_taken_goes_to_mana_%	same	single	single
+damage_vs_enemies_on_low_life_+%	same	single	single
+damage_vs_shocked_enemies_+%	same	single	single
+damage_while_dual_wielding_+%	same	single	single
+damage_with_hits_is_lucky_vs_heavy_stunned_enemies	same	single	single
+damaging_ailment_duration_+%	same	single	single
+damaging_ailments_deal_damage_+%_faster	same	single	single
+daze_duration_+%	same kind	unparsed	unparsed
+daze_magnitude_+%	same kind	unparsed	unparsed
+deadeye_movement_speed_penalty_+%_final_while_performing_action	same	single	single
+debuff_time_passed_+%	same	single	single
+decimating_strike	same kind	unparsed	unparsed
+defend_with_%_armour_against_critical_strikes	same kind	unparsed	unparsed
+defend_with_%_armour_against_hits_from_distance_greater_than_6m	same kind	unparsed	unparsed
+defend_with_%_armour_against_ranged_attacks	same kind	unparsed	unparsed
+defend_with_%_of_armour_while_not_on_low_energy_shield	same	single	single
+deflected_hit_damage_taken_%_recouped_as_life	same kind	unparsed	unparsed
+deflected_hits_cannot_directly_inflict_maim_on_self	same kind	unparsed	unparsed
+deflected_hits_cannot_inflict_bleeding_on_self	same kind	unparsed	unparsed
+deflection_rating_+%	same	single	single
+deflection_rating_+%_while_moving	same	single	single
+deflection_rating_+%_while_surrounded	same	single	single
+demon_form_has_no_max_stacks	same	single	single
+detonator_skill_area_of_effect_+%	same	single	single
+detonator_skill_damage_+%	same	single	single
+dexterity_+%	same	single	single
+display_passive_attribute_text	same	empty	empty
+display_travellers_wisdom_extra_attribute_options	same kind	unparsed	unparsed
+distance_scaled_accuracy_rating_penalty_+%	same	single	single
+djinn_ascendancy_energy_shield_recharge_rate_+%_final_on_low_energy_shield	same	single	single
+dodge_roll_travel_distance_+_while_surrounded	same kind	unparsed	unparsed
+double_adaptation_effect	same kind	unparsed	unparsed
+double_armour_effect	same	single	single
+double_evasion_rating_from_gloves_helmets_boots	same	single	single
+double_number_of_poison_you_can_inflict	same	single	single
+drain_%_max_mana_to_activate_expended_charms	same kind	unparsed	unparsed
+drain_focus_%_of_damage_dealt_on_hit	same kind	unparsed	unparsed
+dummy_stat_zarokhs_gift_jewel_slot	same kind	unparsed	unparsed
+echoed_spell_area_of_effect_+%	same kind	unparsed	unparsed
+electrocuted_enemy_damage_taken_+%	same	single	single
+elemental_ailment_chance_+%_if_youve_shapeshifted_to_animal_recently	same kind	unparsed	unparsed
+elemental_damage_+%	same	single	single
+elemental_damage_+%_if_enemy_chilled_recently	same	single	single
+elemental_damage_+%_if_enemy_ignited_recently	same	single	single
+elemental_damage_+%_if_enemy_shocked_recently	same	single	single
+elemental_damage_+%_while_shapeshifted	same	single	single
+elemental_damage_can_inflict_bleeding	same	single	single
+elemental_damage_reduction_%_from_evasion_rating	same	single	single
+elemental_damage_removed_from_mana_before_life_%	same	single	single
+elemental_damage_taken_%_recouped_as_life	same	single	single
+elemental_damage_with_attack_skills_+%	same	single	single
+elemental_skill_limit_+	same	single	single
+elementalist_chill_maximum_magnitude_override	same	single	single
+empowered_attack_damage_+%	same	single	single
+empowered_attack_hit_damage_stun_multiplier_+%	same kind	unparsed	unparsed
+empowered_attack_physical_damage_%_to_gain_as_fire	same kind	unparsed	unparsed
+enable_chakras	same	single	single
+enable_ring_slot_3	same	single	single
+endurance_charge_duration_+%	same	single	single
+enemies_are_maimed_for_x_seconds_after_becoming_unpinned	same kind	unparsed	unparsed
+enemies_chaos_resistance_%_while_cursed	same	single	single
+enemies_cursed_by_you_have_life_regeneration_rate_+%	same	single	single
+enemies_in_chilled_ground_take_+%_fire_damage	same kind	unparsed	unparsed
+enemies_in_ignited_ground_take_+%_cold_damage	same kind	unparsed	unparsed
+enemies_in_presence_have_exposure	same	single	single
+enemies_in_presence_life_regeneration_+%	same	single	single
+enemies_intimidated_x_seconds_when_pinned_heavy_stunned_frozen_or_electrocuted	same kind	unparsed	unparsed
+enemies_near_marked_enemy_are_blinded	same kind	unparsed	unparsed
+enemies_you_blind_have_critical_strike_chance_+%	same	single	single
+enemies_you_curse_cannot_recharge_energy_shield	same	single	single
+enemies_you_curse_have_15%_hinder	same	single	single
+enemies_you_heavy_stun_while_shapeshifted_are_intimidated_for_x_seconds	same kind	unparsed	unparsed
+enemy_extra_damage_rolls_chance_%	same kind	unparsed	unparsed
+enemy_hits_against_you_have_distance_based_accuracy_falloff	same	single	single
+energy_generated_+%	same kind	unparsed	unparsed
+energy_generated_+%_if_crit_recently	same kind	unparsed	unparsed
+energy_shield_+%_if_consumed_power_charge_recently	same	single	single
+energy_shield_+_per_8_helmet_armour	same	single	single
+energy_shield_delay_-%	same	single	single
+energy_shield_delay_-%_if_stunned_recently	same	single	single
+energy_shield_delay_-%_when_not_on_full_life	same	single	single
+energy_shield_delay_-%_while_affected_by_archon	same kind	unparsed	unparsed
+energy_shield_delay_-%_while_shapeshifted	same	single	single
+energy_shield_from_focus_+%	same	single	single
+energy_shield_from_helmet_+%	same	single	single
+energy_shield_gained_on_block	same	single	single
+energy_shield_recharge_rate_+%	same	single	single
+energy_shield_recharge_rate_+%_while_shapeshifted	same	single	single
+energy_shield_recharge_starts_X_ms_sooner	same	single	single
+equipped_jewellery_effect_of_bonuses_+%	same	single	single
+evasion_+%_if_hit_recently	same	single	single
+evasion_+%_per_10_intelligence	same	single	single
+evasion_and_physical_damage_reduction_rating_+%	same	single	single
+evasion_rating_%_to_gain_as_ailment_threshold	same	single	single
+evasion_rating_%_to_gain_as_armour	same	single	single
+evasion_rating_+%	same	single	single
+evasion_rating_+%_if_energy_shield_recharge_started_in_past_2_seconds	same	single	single
+evasion_rating_+%_if_have_not_been_hit_recently	same	single	single
+evasion_rating_+%_if_sprinting	same	single	single
+evasion_rating_+%_if_you_dodge_rolled_recently	same	single	single
+evasion_rating_+%_if_you_have_hit_an_enemy_recently	same	single	single
+evasion_rating_+%_per_rage	same	single	single
+evasion_rating_+%_when_on_full_life	same	single	single
+evasion_rating_+%_while_moving	same	single	single
+evasion_rating_+%_while_surrounded	same	single	single
+evasion_rating_+%_while_you_have_energy_shield	same	single	single
+evasion_rating_+_per_1_armour_on_gloves	same	single	single
+evasion_rating_+_per_1_helmet_energy_shield	same	single	single
+evasion_rating_also_reduces_physical_damage	same	single	single
+explode_burning_enemies_for_10%_life_as_fire_on_kill_chance_%	same	single	single
+explode_cursed_enemies_for_25%_life_as_chaos_on_kill_chance_% + allies_in_presence_have_explode_cursed_enemies_for_25%_life_as_chaos_on_kill_chance_%	same	multi	multi
+explode_enemies_for_10%_life_as_fire_on_kill_with_empowered_attacks_chance_%	same	single	single
+exposure_effect_+%	same	single	single
+exposure_you_inflict_lowers_affected_resistance_by_extra_%	same	single	single
+faster_bleed_%	same	single	single
+faster_burn_%	same	single	single
+faster_poison_%	new in 1.0	single	
+fire_damage_+%	same	single	single
+fire_damage_+%_per_rage	same	single	single
+fire_damage_+%_while_affected_by_herald_of_ash	same	single	single
+fire_damage_+%_while_ignited	same	single	single
+fissure_skills_limit_+	same	single	single
+flail_attack_speed_+%	same	single	single
+flail_damage_+%	same	single	single
+flask_charges_gained_+%	same	single	single
+flask_charges_used_+%	same	single	single
+flask_duration_+%	same	single	single
+flask_life_and_mana_recovery_+%_while_using_charm	same	single	single
+flask_life_and_mana_to_recover_+%	same	single	single
+flask_life_recovery_rate_+%	same	single	single
+flask_life_to_recover_+%	same	single	single
+flask_mana_charges_used_+%	same	single	single
+flask_mana_to_recover_+%	same	single	single
+flasks_%_chance_to_not_consume_charges	same	single	single
+focus_decay_%_per_minute	same kind	unparsed	unparsed
+focus_decay_delay_ms	same kind	unparsed	unparsed
+focus_mod_effect_+%	same	single	single
+freeze_applies_cold_damage_taken_+%	same	single	single
+freeze_applies_cold_resistance_+	same	single	single
+freeze_duration_+%	same	single	single
+freeze_threshold_+%	same	single	single
+fully_broken_armour_and_sundered_armour_you_inflict_also_applies_to_cold_and_lightning_damage	same	single	single
+fully_broken_armour_and_sundered_armour_you_inflict_also_applies_to_fire_damage	same	single	single
+fully_broken_armour_and_sundered_armour_you_inflict_applies_to_all_damage	same	single	single
+gain_%_life_from_body_es	same	single	single
+gain_1_glory_every_X_seconds_per_rare_unique_monster_in_presence	same kind	unparsed	unparsed
+gain_X_adaptation_matching_type_when_hit_by_elemental_damage	same kind	unparsed	unparsed
+gain_X_instilling_cold_when_charge_is_consumed	same kind	unparsed	unparsed
+gain_X_instilling_fire_when_charge_is_consumed	same kind	unparsed	unparsed
+gain_X_instilling_lightning_when_charge_is_consumed	same kind	unparsed	unparsed
+gain_X_rage_on_ignite_hit	same kind	unparsed	unparsed
+gain_a_power_charge_when_you_consume_an_elemental_infusion	same kind	unparsed	unparsed
+gain_accuracy_rating_equal_to_intelligence	same	single	single
+gain_accuracy_rating_equal_to_strength	same	single	single
+gain_additional_crit_chance_from_%_chance_to_hit_over_100	same	single	single
+gain_arcane_surge_on_crit_%_chance	same	single	single
+gain_arcane_surge_on_reverting_if_you_were_shapeshifted_x_seconds	same kind	unparsed	unparsed
+gain_archon_elemental_after_spending_100%_of_your_maximum_mana	same kind	unparsed	unparsed
+gain_archon_elemental_when_energy_shield_recharge_starts	same kind	unparsed	unparsed
+gain_attack_damage_+%_for_each_your_minion_in_presence_capped	same	single	single
+gain_endurance_charge_on_heavy_stunning_rare_or_unique_enemy	same kind	unparsed	unparsed
+gain_max_rage_on_rage_gain_from_hit_%_chance	same kind	unparsed	unparsed
+gain_maximum_endurance_charges_on_endurance_charge_gained_%_chance	same kind	unparsed	unparsed
+gain_maximum_frenzy_charges_on_frenzy_charge_gained_%_chance	same kind	unparsed	unparsed
+gain_maximum_power_charges_on_power_charge_gained_%_chance	same kind	unparsed	unparsed
+gain_physical_thorns_damage_equal_to_x%_of_maximum_life_while_shapeshifted	same	single	single
+gain_spell_damage_+%_for_each_second_shapeshifted_capped_when_reverting_for_duration	same kind	unparsed	unparsed
+gain_tailwind_stack_on_skill_use	same	single	single
+gain_x_rage_on_hit_with_axes	same	single	single
+gain_x_rage_on_melee_hit	same	single	single
+gain_x_rage_when_hit	same	single	single
+gem_requirements_can_be_satisfied_by_highest_attribute	same	single	single
+gemling_all_attributes_+%_final	same	single	single
+gemling_double_basic_attribute_bonuses	same	single	single
+generate_x_charges_for_charms_per_minute	same	single	single
+generate_x_charges_for_life_flasks_per_minute	same	single	single
+generate_x_charges_for_mana_flasks_per_minute	same	single	single
+global_armour_evasion_energy_shield_+%	same	single	single
+global_armour_evasion_energy_shield_while_in_presence_of_companion_+%	same	single	single
+global_item_attribute_requirements_+%	same	single	single
+glory_generation_+%	same kind	unparsed	unparsed
+glory_generation_+%_for_banners	same kind	unparsed	unparsed
+grant_elemental_archon_to_minions_for_x_ms_when_they_revive	same kind	unparsed	unparsed
+grant_unholy_might_to_self_while_not_on_low_mana + allies_in_presence_have_unholy_might_while_you_not_on_low_mana	same	multi	multi
+grenade_fuse_duration_+%	same	single	single
+grenade_skill_%_chance_to_explode_twice	same	single	single
+grenade_skill_area_of_effect_+%	same	single	single
+grenade_skill_cooldown_count_+	same	single	single
+grenade_skill_cooldown_speed_+%	same	single	single
+grenade_skill_damage_+%	same	single	single
+grenade_skill_number_of_additional_projectiles	same kind	single	single
+halve_evasion_rating_from_body	same	single	single
+hazard_area_of_effect_+%	same	single	single
+hazard_base_debuff_slow_magnitude_+%	same kind	unparsed	unparsed
+hazard_damage_+%	same	single	single
+hazard_duration_+%	same	single	single
+hazard_hit_damage_immobilisation_multiplier_+%	same	single	single
+head_hunt_without_a_corpse	same kind	unparsed	unparsed
+heavy_stun_poise_decay_rate_+%	same kind	unparsed	unparsed
+heavy_stuns_have_culling_strike	same	single	single
+hinder_duration_+%	same kind	unparsed	unparsed
+hit_damage_+%_vs_blinded_enemies	same	single	single
+hit_damage_+%_vs_chilled_enemies	same	single	single
+hit_damage_+%_vs_enemies_affected_by_ailments	same	single	single
+hit_damage_+%_vs_ignited_enemies	same	single	single
+hit_damage_+%_vs_unique_enemies	new in 1.0	single	
+hit_damage_electrocute_multiplier_+%	same	single	single
+hit_damage_electrocute_multiplier_+%_vs_shocked_enemies	same	single	single
+hit_damage_freeze_multiplier_+%	same	single	single
+hit_damage_freeze_multiplier_+%_with_empowered_attacks	same kind	unparsed	unparsed
+hit_damage_immobilisation_multiplier_+%	same	single	single
+hit_damage_immobilisation_multiplier_+%_vs_constructs	same kind	unparsed	unparsed
+hit_damage_pin_multiplier_+%	same	single	single
+hit_damage_remove_from_mana_before_life_while_mana_higher_than_life	same kind	unparsed	unparsed
+hit_damage_stun_multiplier_+%	same	single	single
+hit_damage_stun_multiplier_+%_if_youve_shapeshifted_to_animal_recently	same	single	single
+hit_damage_stun_multiplier_+%_vs_enemies_at_close_range	same	single	single
+hit_damage_stun_multiplier_+%_while_shapeshifted	same	single	single
+hits_cannot_be_evaded_vs_heavy_stunned_enemies	same	single	single
+hits_ignore_elemental_resistances_vs_frozen_enemies	same	single	single
+ice_crystal_maximum_life_+%	same	single	single
+ignite_chance_+%	same	single	single
+ignite_duration_+%	same	single	single
+ignite_effect_on_self_+%	same	single	single
+ignite_magnitude_+%_against_poisoned_enemies	same	single	single
+ignite_shock_chill_duration_+%	same	single	single
+ignites_apply_fire_resistance_+	same	single	single
+ignites_reflected_to_self	same kind	unparsed	unparsed
+ignore_armour_movement_penalties	same	single	single
+ignore_attribute_requirements_for_gloves	same kind	unparsed	unparsed
+immune_to_bleeding_if_helmet_grants_higher_armour_than_evasion	same	single	single
+immune_to_bleeding_while_archon	same kind	unparsed	unparsed
+immune_to_bleeding_while_shapeshifted	same	single	single
+immune_to_corrupted_blood	same	single	single
+immune_to_exposure	same	single	single
+immune_to_freeze_chill_while_archon	same kind	unparsed	unparsed
+immune_to_hinder	same	single	single
+immune_to_maim	same	single	single
+immune_to_maim_while_shapeshifted	same	single	single
+immune_to_poison	same	single	single
+immune_to_poison_if_helmet_grants_higher_evasion_than_armour	same	single	single
+immune_to_shock_while_archon	same kind	unparsed	unparsed
+impale_magnitude_+%	new in 1.0	unparsed	
+inflict_withered_for_x_seconds_on_unwithered_enemies_when_they_enter_your_presence	same	single	single
+infusion_duration_+%	same kind	unparsed	unparsed
+intelligence_+%	same	single	single
+invocation_skill_maximum_energy_+%	same kind	unparsed	unparsed
+invocation_spell_chance_to_cost_half_energy_%	same kind	unparsed	unparsed
+invocation_spell_critical_strike_multiplier_+	same kind	unparsed	unparsed
+invocation_spell_damage_+%	same	single	single
+is_focused_totem	same kind	unparsed	unparsed
+jagged_ground_duration_+%	same kind	unparsed	unparsed
+jagged_ground_effect_+%	same	single	single
+jagged_ground_enemy_damage_taken_+%	same kind	unparsed	unparsed
+keystone_2_companions	same	single	single
+keystone_ancestral_bond	same	single	single
+keystone_auto_invocation	same kind	unparsed	unparsed
+keystone_avatar_of_fire	same	single	single
+keystone_blood_magic	same	single	single
+keystone_bulwark	same	single	single
+keystone_chaos_inoculation	same	single	single
+keystone_charge_cycle	same kind	unparsed	unparsed
+keystone_conduit	same kind	unparsed	unparsed
+keystone_crimson_assault	same	single	single
+keystone_druidic_rage	same	single	single
+keystone_eldritch_battery	same	single	single
+keystone_elemental_equilibrium	same kind	unparsed	unparsed
+keystone_eternal_youth	same	single	single
+keystone_fire_spells_become_chaos_spells	same	single	single
+keystone_giants_blood	same	single	single
+keystone_glancing_blows	same	single	single
+keystone_heartstopper	same kind	unparsed	unparsed
+keystone_hex_master	same	single	single
+keystone_hollow_palm_technique	same	single	single
+keystone_iron_reflexes	same	single	single
+keystone_lord_of_the_wilds	same	single	single
+keystone_mana_shield	same	single	single
+keystone_oasis	same	single	single
+keystone_vaal_pact	same	single	single
+keystone_wildsurge_incantation	same	single	single
+keystone_zealots_oath	same	single	single
+kill_enemy_on_hit_if_under_10%_life	same	single	single
+knockback_chance_%_against_bleeding_enemies_with_hits	same kind	unparsed	unparsed
+knockback_distance_+%	same	single	single
+knockback_on_crit_with_quarterstaff	same	single	single
+last_tremor_duration_ms	same kind	unparsed	unparsed
+leech_also_recovers_based_on_chaos_damage_as_well	same	single	single
+lich_mana_cost_+%_final_if_you_have_no_energy_shield	same	single	single
+lich_offering_effect_+%_per_enemy_power	same	single	single
+life_and_mana_regeneration_rate_+%_for_each_minion_in_your_presence_capped	same	single	single
+life_flask_charges_gained_+%	same	single	single
+life_flask_effects_are_not_removed_at_full_life	same	single	single
+life_gained_on_block	same	single	single
+life_leech_also_recovers_based_on_elemental_damage_types	same	single	single
+life_leech_amount_+%_while_shapeshifted	same	single	single
+life_leeched_from_hits_also_leeches_same_amount_to_companions	same kind	unparsed	unparsed
+life_mana_flasks_restore_mana_life	same kind	unparsed	unparsed
+life_recovery_+%_from_flasks_while_on_low_life	same	single	single
+life_recovery_from_flasks_applies_to_companions	same kind	unparsed	unparsed
+life_recovery_rate_+%	same	single	single
+life_recovery_rate_+%_per_5%_missing_life	same kind	unparsed	unparsed
+life_recovery_rate_while_in_presence_of_companion_+%	same	single	single
+life_regenerate_rate_per_second_%_while_totem_active	same	single	single
+life_regeneration_rate_+%	same	single	single
+life_regeneration_rate_+%_while_ignited	same	single	single
+life_regeneration_rate_+%_while_moving	same	single	single
+life_regeneration_rate_+%_while_on_low_life	same	single	single
+life_regeneration_rate_+%_while_shapeshifted	same	single	single
+life_regeneration_rate_+%_while_stationary	same	single	single
+life_regeneration_rate_per_minute_%	same	single	single
+life_regeneration_rate_per_minute_%_if_have_been_hit_recently	same	single	single
+life_regeneration_rate_per_minute_%_if_used_life_flask_in_past_10_seconds	same	single	single
+life_regeneration_rate_per_minute_%_when_on_low_life	same	single	single
+life_regeneration_rate_per_minute_%_while_affected_by_damaging_ailment	same	single	single
+life_regeneration_rate_per_minute_%_while_stationary	same	single	single
+life_regeneration_rate_per_minute_%_while_surrounded	same	single	single
+life_remnants_gain_per_globe	same kind	unparsed	unparsed
+life_reserved_by_stat_only_for_midnight_bargain_and_infernalist_%	same	single	single
+light_radius_+%	same	single	single
+lightning_damage_+%	same	single	single
+lightning_damage_+%_while_affected_by_herald_of_thunder	same	single	single
+lightning_damage_cannot_shock	new in 1.0	unparsed	
+lightning_hit_and_dot_damage_%_taken_as_fire	same	single	single
+lightning_penetration_%_while_on_low_mana	same	single	single
+lightning_skill_additional_chain_chance_%	same	single	single
+lose_%_of_life_and_energy_shield_when_you_use_a_chaos_skill	same kind	unparsed	unparsed
+lose_%_of_life_loss_over_4_seconds_instead	same	single	single
+mace_hit_damage_stun_multiplier_+%	same	single	single
+maim_bleeding_enemies_on_hit_%	new in 1.0	unparsed	
+maim_enemy_on_full_armour_break	same kind	unparsed	unparsed
+maim_on_hit_%	same kind	unparsed	unparsed
+maim_on_hit_%_vs_poisoned_enemies	same kind	unparsed	unparsed
+mana_degeneration_%_per_minute_not_in_grace	same	single	single
+mana_flask_charges_gained_+%	same	single	single
+mana_gained_on_block	same	single	single
+mana_recovery_rate_+%	same	single	single
+mana_regeneration_rate_+%	same	single	single
+mana_regeneration_rate_+%_if_enemy_shocked_recently	same	single	single
+mana_regeneration_rate_+%_on_full_life	same	single	single
+mana_regeneration_rate_+%_while_moving	same	single	single
+mana_regeneration_rate_+%_while_not_on_low_mana	same	single	single
+mana_regeneration_rate_+%_while_shapeshifted	same	single	single
+mana_regeneration_rate_+%_while_shocked	same	single	single
+mana_regeneration_rate_+%_while_stationary	same	single	single
+mana_regeneration_rate_modifiers_apply_to_rage_regeneration	same	single	single
+mark_effect_+%	same	single	single
+mark_skill_duration_+%	same	single	single
+mark_use_speed_+%	same	single	single
+marked_enemies_cannot_deal_critical_strikes	same	single	single
+marked_enemy_accuracy_rating_+%	same	single	single
+marked_enemy_damage_taken_+%	same	single	single
+master_of_elements_evasion_rating_+%_final	same	single	single
+max_endurance_charges	same	single	single
+max_frenzy_charges	same	single	single
+max_jade_stacks	same kind	unparsed	unparsed
+max_power_charges	same	single	single
+max_puppet_master_stacks_+	same kind	unparsed	unparsed
+max_rage_+_if_glory_skill_used_in_last_20_seconds	same kind	unparsed	unparsed
+maximum_block_chance_override	same	single	single
+maximum_chance_to_evade_is_50%	same	single	single
+maximum_cold_damage_resistance_+%_while_shapeshifted	same	single	single
+maximum_cold_infusion_stacks	same kind	unparsed	unparsed
+maximum_cold_resistance_+%_if_at_least_5_blue_supports_socketed	same	single	single
+maximum_cold_resistance_+1_per_X_corresponding_support	same	single	single
+maximum_elemental_resistance_+%_of_each_elemental_damage_type_youve_been_hit_with_recently	same kind	unparsed	unparsed
+maximum_energy_shield_+%	same kind	single	single
+maximum_energy_shield_+1_per_x_body_armour_evasion_rating	same	single	single
+maximum_energy_shield_from_body_armour_+%	same	single	single
+maximum_fire_damage_resistance_+%_while_shapeshifted	same	single	single
+maximum_fire_infusion_stacks	same kind	unparsed	unparsed
+maximum_fire_resistance_+%_if_at_least_5_red_supports_socketed	same	single	single
+maximum_fire_resistance_+1_per_X_corresponding_support	same	single	single
+maximum_life_%_to_convert_to_maximum_energy_shield	same	single	single
+maximum_life_+%	same	single	single
+maximum_life_+%_if_10_red_supports_socketed	same	single	single
+maximum_life_mana_and_energy_shield_+%	same	single	single
+maximum_lightning_damage_resistance_+%_while_shapeshifted	same	single	single
+maximum_lightning_infusion_stacks	same kind	unparsed	unparsed
+maximum_lightning_resistance_+%_if_at_least_5_green_supports_socketed	same	single	single
+maximum_lightning_resistance_+1_per_X_corresponding_support	same	single	single
+maximum_mana_%_gained_on_kill	new in 1.0	single	
+maximum_mana_+%	same	single	single
+maximum_mana_+%_if_10_blue_supports_socketed	same	single	single
+maximum_physical_damage_reduction_is_50%	same	single	single
+maximum_rage	same	single	single
+maximum_rage_+_while_shapeshifted	same	single	single
+maximum_rage_+_while_wielding_axe	same	single	single
+maximum_ward_+%	new in 1.0	single	
+melee_attack_speed_+%	same	single	single
+melee_damage_+%	same	single	single
+melee_damage_+%_if_youve_dealt_projectile_attack_hit_recently	same	single	single
+melee_damage_+%_vs_heavy_stunned_enemies	same	single	single
+melee_damage_+%_vs_immobilised_enemies	same	single	single
+melee_damage_+%_with_spears_while_surrounded	same	single	single
+melee_hit_damage_stun_multiplier_+%	same	single	single
+melee_range_+	same	single	single
+melee_range_+_with_dagger	new in 1.0	single	
+melee_range_+_with_one_handed	new in 1.0	single	
+melee_range_+_with_sword	new in 1.0	single	
+melee_range_+_with_two_handed	new in 1.0	single	
+melee_splash	same kind	unparsed	unparsed
+melee_strike_range_+_if_youve_dealt_projectile_attack_hit_recently	same	single	single
+minion_additional_physical_damage_reduction_%	same	single	single
+minion_attack_and_cast_speed_+%	same	single	single
+minion_attack_speed_+%	same	single	single
+minion_attack_speed_+%_per_five_rage	same kind	unparsed	unparsed
+minion_base_maximum_cold_damage_resistance_%	same	single	single
+minion_base_maximum_fire_damage_resistance_%	same	single	single
+minion_base_maximum_lightning_damage_resistance_%	same	single	single
+minion_cast_speed_+%	same	single	single
+minion_chaos_resistance_%	same	single	single
+minion_cold_damage_resistance_%	same	single	single
+minion_command_skill_cooldown_speed_+%	same	single	single
+minion_commanded_skill_damage_+%	same	single	single
+minion_commanded_skill_damage_+%_per_different_persistent_minion_in_presence	same	single	single
+minion_cooldown_recovery_+%	same	single	single
+minion_critical_strike_multiplier_+	same	single	single
+minion_damage_+%	same	single	single
+minion_damage_+%_if_enemy_hit_recently	same	single	single
+minion_damage_+%_per_rage	same	single	single
+minion_damage_+%_while_you_have_at_least_two_different_active_offerings	same kind	unparsed	unparsed
+minion_damage_taken_%_recouped_as_their_life	same	single	single
+minion_elemental_resistance_%	same	single	single
+minion_evasion_rating_+%	same	single	single
+minion_fire_damage_resistance_%	same	single	single
+minion_hit_damage_stun_multiplier_+%	same	single	single
+minion_life_recovery_rate_+%	same	single	single
+minion_life_regeneration_rate_per_minute_%	same	single	single
+minion_lightning_damage_resistance_%	same	single	single
+minion_maximum_all_elemental_resistances_%	same	single	single
+minion_maximum_life_%_to_gain_as_maximum_energy_shield	same	single	single
+minion_maximum_life_+%	same	single	single
+minion_movement_speed_+%	same	single	single
+minion_non_skill_base_elemental_damage_%_to_gain_as_chaos	same	single	single
+minion_resummon_speed_+%	same	single	single
+minion_resummon_speed_+%_if_all_active_minions_are_companions	same kind	unparsed	unparsed
+minion_skill_area_of_effect_+%	same	single	single
+minions_are_gigantic	same	single	single
+minions_deal_%_of_physical_damage_as_additional_chaos_damage	same	single	single
+minions_get_amulet_stats_instead_of_you	same	empty	empty
+minions_have_%_chance_to_inflict_wither_on_hit	same	single	single
+modifiers_to_fire_resistance_also_apply_to_cold_lightning_resistance_at_%_value	same	single	single
+modifiers_to_maximum_fire_resistance_apply_to_maximum_cold_and_lightning_resistance	same	single	single
+movement_speed_+%_against_bloodlusting_enemies	same	single	single
+movement_speed_+%_for_4_seconds_on_block	same	single	single
+movement_speed_+%_if_10_green_supports_socketed	same	single	single
+movement_speed_+%_if_enemy_killed_recently	same	single	single
+movement_speed_+%_if_pinned_enemy_recently	same	single	single
+movement_speed_+%_if_used_a_mark_recently	same	single	single
+movement_speed_+%_while_dual_wielding	same	single	single
+movement_speed_+%_while_surrounded	same	single	single
+movement_speed_+%_while_using_charm	same	single	single
+movement_speed_+%_while_you_have_energy_shield	same	single	single
+movement_speed_penalty_+%_while_performing_action	DIFFERENT kind	single,unparsed	single
+movement_speed_penalty_+%_while_performing_cold_skills	same kind	unparsed	unparsed
+movement_speed_penalty_+%_while_performing_fire_skills	same kind	unparsed	unparsed
+multishot_empowered_central_projectile_drops_feathered_ground_for_duration_ms	same kind	unparsed	unparsed
+natures_sustenance_added_rage_cost	same	single	single
+natures_sustenance_additional_maximum_rage	same	single	single
+next_attack_is_ancestrally_boosted_for_x_seconds_on_heavy_stunning_unique_or_rare_enemy	same kind	unparsed	unparsed
+no_inherent_mana_regeneration	same	single	single
+no_inherent_rage_loss	same	single	single
+no_self_critical_strike_multiplier_if_red_support_count_highest + skill_cost_+%_final_if_blue_support_count_highest + movement_speed_penalty_+%_final_while_performing_action_if_green_support_count_highest	same	multi	multi
+non_damaging_ailment_effect_+%	same	single	single
+non_damaging_ailment_effect_+%_on_self	same	single	single
+non_damaging_ailment_effect_+%_with_critical_strikes	same	single	single
+non_skill_base_all_damage_%_to_gain_as_chaos	same	single	single
+non_skill_base_all_damage_%_to_gain_as_chaos_with_attacks	same	single	single
+non_skill_base_all_damage_%_to_gain_as_chaos_with_spells	same	single	single
+non_skill_base_all_damage_%_to_gain_as_cold	same	single	single
+non_skill_base_all_damage_%_to_gain_as_cold_while_on_ground_ice_chill	same	single	single
+non_skill_base_all_damage_%_to_gain_as_cold_while_shapeshifted	same	single	single
+non_skill_base_all_damage_%_to_gain_as_cold_with_empowered_attacks	same kind	unparsed	unparsed
+non_skill_base_all_damage_%_to_gain_as_fire	same	single	single
+non_skill_base_all_damage_%_to_gain_as_fire_per_different_grenade_type_fired_in_past_8_seconds	same	single	single
+non_skill_base_all_damage_%_to_gain_as_fire_while_on_ground_fire_burn	same	single	single
+non_skill_base_all_damage_%_to_gain_as_fire_while_shapeshifted	same	single	single
+non_skill_base_all_damage_%_to_gain_as_lightning	same	single	single
+non_skill_base_all_damage_%_to_gain_as_lightning_while_on_ground_lightning_shock	same	single	single
+non_skill_base_all_damage_%_to_gain_as_lightning_while_shapeshifted	same	single	single
+non_skill_base_all_damage_%_to_gain_as_physical	same	single	single
+non_skill_base_all_damage_%_to_gain_as_random_element	same	single	single
+non_skill_base_all_damage_%_to_gain_as_random_element_while_shapeshifted	same	single	single
+non_skill_base_cold_damage_%_to_gain_as_lightning	same	single	single
+non_skill_base_elemental_damage_%_to_gain_as_cold	same	single	single
+non_skill_base_elemental_damage_%_to_gain_as_fire	same	single	single
+non_skill_base_elemental_damage_%_to_gain_as_lightning	same	single	single
+non_skill_base_lightning_damage_%_to_gain_as_cold	same	single	single
+non_skill_base_physical_damage_%_to_gain_as_chaos	same	single	single
+non_skill_base_physical_damage_%_to_gain_as_cold_vs_dazed_enemies	same	single	single
+non_skill_base_physical_damage_%_to_gain_as_cold_vs_shocked_enemies	same	single	single
+non_skill_base_physical_damage_%_to_gain_as_fire	same	single	single
+non_skill_base_physical_damage_%_to_gain_as_lightning	same	single	single
+non_skill_base_physical_damage_%_to_gain_as_lightning_vs_chilled_enemies	same	single	single
+non_skill_base_physical_damage_%_to_gain_as_lightning_vs_dazed_enemies	same	single	single
+notable_knockback_distance_+%_final_for_blocked_hits	same kind	unparsed	unparsed
+num_additional_skill_slots	same	single	single
+num_cascade_aftershocks_every_third_slam	same kind	unparsed	unparsed
+num_charm_slots	same	single	single
+number_of_additional_curses_allowed	same	single	single
+number_of_additional_poison_stacks	same	single	single
+number_of_additional_totems_allowed	same	single	single
+offering_area_of_effect_+%	same	single	single
+offering_duration_+%	same	single	single
+offering_life_+%	same kind	unparsed	unparsed
+offering_spells_effect_+%	same	single	single
+offerings_cannot_be_damaged_if_created_recently	same kind	unparsed	unparsed
+on_banner_expiry_recover_%_of_required_glory	same kind	unparsed	unparsed
+one_handed_attack_ailment_chance_+%	same	single	single
+one_handed_attack_speed_+%	same	single	single
+one_handed_melee_accuracy_rating_+%	same	single	single
+one_handed_melee_attack_speed_+%	same	single	single
+one_handed_melee_critical_strike_chance_+%	same	single	single
+one_handed_melee_critical_strike_multiplier_+	same	single	single
+oracle_hits_eventually_crit_with_critical_strike_multiplier_+%_final_per_failed_roll	same	single	single
+oracle_maximum_life_+%_final	same	single	single
+oracle_maximum_mana_+%_final	same	single	single
+orb_skill_limit_+	same	single	single
+owl_feather_gain_frequency_+%	same kind	unparsed	unparsed
+owl_feather_max_bonus_to_stack	same kind	unparsed	unparsed
+parried_magnitude_+%	same	single	single
+parry_area_of_effect_+%	same kind	unparsed	unparsed
+parry_attack_speed_+%_if_youve_parried_recently	same	single	single
+parry_cannot_be_critically_hit_during_parry	same kind	unparsed	unparsed
+parry_damage_+%	same	single	single
+parry_evasion_rating_+%_during_parry	same kind	unparsed	unparsed
+parry_heavy_stun_poise_decay_rate_+%_if_youve_successfully_parried_recently	same kind	unparsed	unparsed
+parry_hit_damage_stun_multiplier_+%	same	single	single
+parry_movement_speed_+%_if_youve_parried_recently	same	single	single
+parry_skill_effect_duration_+%	same	single	single
+parry_stun_threshold_+%_during_parry	same kind	unparsed	unparsed
+parry_successfully_parrying_projectile_gives_damage_+%_to_your_next_melee_attack	same kind	unparsed	unparsed
+passive_notable_kaomsblessing_fire_spells_ancestral_boosted_when_you_warcry	same kind	unparsed	unparsed
+passive_overwhelming_strike_hit_damage_stun_multiplier_+%_final_with_crits	same	single	single
+passive_tree_mace_damage_+%_final_vs_heavy_stunned_enemies	same	single	single
+pathfinder_poison_duration_+%_final	same	single	single
+penetrate_elemental_resistance_%_while_shapeshifted	same	single	single
+permanent_fire_damage_+%_per_second_of_ignite_up_to_10%	same kind	unparsed	unparsed
+phylactery_can_only_contain_non_unique_jewel	same	empty	empty
+phylactery_jewel_socket_effect_+%	same kind	unparsed	unparsed
+physical_attack_damage_+%	same	single	single
+physical_bow_damage_+%	same	single	single
+physical_damage_%_to_gain_as_fire_vs_heavy_stunned	same	single	single
+physical_damage_%_to_gain_as_lightning_vs_electrocuted	same	single	single
+physical_damage_+%	same	single	single
+physical_damage_+%_per_10_rage	same	single	single
+physical_damage_+%_while_affected_by_herald_of_blood	same	single	single
+physical_damage_+%_while_shapeshifted	same	single	single
+physical_damage_from_hits_%_taken_as_random_element	same	single	single
+physical_damage_prevented_recouped_as_life_%	same kind	unparsed	unparsed
+physical_damage_reduction_rating_+%	same	single	single
+physical_damage_reduction_rating_while_frozen	same	single	single
+physical_damage_taken_recouped_as_life_%	same	single	single
+physical_hit_and_dot_damage_%_taken_as_chaos	same	single	single
+physical_hit_and_dot_damage_%_taken_as_cold	same	single	single
+physical_hit_and_dot_damage_%_taken_as_fire	same	single	single
+physical_hit_and_dot_damage_%_taken_as_lightning	same	single	single
+physical_spell_damage_can_pin_on_critical_hit	same	single	single
+pin_duration_+%	same kind	unparsed	unparsed
+pin_stops_enemies	same kind	unparsed	unparsed
+placing_traps_cooldown_recovery_+%	new in 1.0	single	
+plant_skill_damage_+%	same	single	single
+poison_duration_+%_against_slowed_enemies	same	single	single
+poison_duration_+%_per_poison_applied_recently	same	single	single
+poison_effect_+%_vs_non_poisoned_enemies	same	single	single
+power_charge_duration_+%	same	single	single
+presence_area_+%	same	single	single
+primalist_charm_charges_gained_+%_final	same	single	single
+projectile_ailment_chance_+%	same	single	single
+projectile_attacks_%_chance_to_fire_2_additional_projectiles_while_moving	same kind	unparsed	unparsed
+projectile_chance_to_chain_1_extra_time_from_terrain_%	same	single	single
+projectile_chance_to_piece_vs_enemies_within_3m_distance_of_player	same kind	unparsed	unparsed
+projectile_damage_+%	same	single	single
+projectile_damage_+%_against_heavy_stunned_enemies	same	single	single
+projectile_damage_+%_if_youve_dealt_melee_hit_recently	same	single	single
+projectile_damage_+%_per_pierced_enemy	new in 1.0	unparsed	
+projectile_damage_+%_vs_enemies_further_than_6m_distance	same	single	single
+projectile_damage_+%_vs_enemies_within_2m_distance	same	single	single
+projectile_damage_+%_with_spears_while_there_no_enemies_surrounding_you	same kind	unparsed	unparsed
+projectile_hit_damage_stun_multiplier_+%	same	single	single
+projectile_speed_+%_with_crossbow_skills	same	single	single
+projectile_speed_+%_with_daggers	new in 1.0	single	
+projectiles_fork_chance_%_if_youve_dealt_melee_hit_recently	same kind	unparsed	unparsed
+projectiles_pierce_enemies_with_fully_broken_armour	same	single	single
+puppet_master_duration_+%	same kind	unparsed	unparsed
+puppet_master_effect_+%	same kind	unparsed	unparsed
+quarterstaff_accuracy_rating_+%	same	single	single
+quarterstaff_attack_speed_+%	same	single	single
+quarterstaff_critical_strike_multiplier_+	same	single	single
+quarterstaff_hit_damage_freeze_multiplier_+%	same	single	single
+quarterstaff_hit_damage_stun_multiplier_+%	same	single	single
+quarterstaff_skills_that_consume_power_charges_count_as_consuming_x_additional_power_charges	same	single	single
+quiver_mod_effect_+%	same	single	single
+rage_decay_speed_+%	same	single	single
+rage_gained_on_life_flask_use	same kind	unparsed	unparsed
+rage_loss_delay_ms_+	same	single	single
+rage_loss_delay_recovery_rate_+%	same kind	unparsed	unparsed
+real_weapon_attack_added_physical_damage_%_of_weapon_item_accuracy	same	single	single
+reapply_enemy_shock_on_consuming_enemy_shock_chance_%	same kind	unparsed	unparsed
+recoup_%_elemental_damage_as_energy_shield	same	single	single
+recoup_speed_+%	same kind	unparsed	unparsed
+recover_%_life_on_heavy_stunning_rare_or_unique_enemy	same kind	unparsed	unparsed
+recover_%_life_per_endurance_charge_consumed	same kind	unparsed	unparsed
+recover_%_life_when_you_create_an_offering	same kind	unparsed	unparsed
+recover_%_maximum_life_on_kill	same	single	single
+recover_%_maximum_life_on_killing_poisoned_enemy	same kind	unparsed	unparsed
+recover_%_maximum_life_on_mana_flask_use	same kind	unparsed	unparsed
+recover_%_maximum_mana_on_charm_use	same kind	unparsed	unparsed
+recover_%_maximum_mana_on_kill	same	single	single
+recover_X_life_on_block	same	single	single
+recover_maximum_life_on_enemy_killed_chance_%	same	single	single
+recover_x%_of_maximum_mana_when_you_consume_a_power_charge	same kind	unparsed	unparsed
+reduce_enemy_elemental_resistance_%	same	single	single
+regenerate_%_life_over_1_second_when_stunned	same kind	unparsed	unparsed
+regenerate_mana_equal_to_x%_of_life_per_minute	same	single	single
+reload_speed_+%	same	single	single
+remnant_effect_+%	same	single	single
+remnant_pickup_range_+%	same kind	unparsed	unparsed
+remnants_you_create_reappear_X_ms_after_being_collected	same kind	unparsed	unparsed
+remove_ignite_on_warcry	same kind	unparsed	unparsed
+remove_x_curses_after_channelling_for_2_seconds	same kind	unparsed	unparsed
+reservation_efficiency_+%_of_companion_skills	same	single	single
+reservation_efficiency_+%_of_herald_skills	same	single	single
+reservation_efficiency_+%_of_meta_skills	same	single	single
+reservation_efficiency_+%_of_minion_skills	same	single	single
+reservation_efficiency_+%_of_non_minion_skills	new in 1.0	unparsed	
+reservation_efficiency_+%_of_skills_per_socketed_idol	same	single	single
+resist_all_elements_%_per_socketed_non_idol_augment	same	single	single
+resolute_technique	same	single	single
+restore_life_and_mana_on_warcry_%	same kind	unparsed	unparsed
+revive_persistent_minion_%_chance_when_you_use_a_command_skill	same kind	unparsed	unparsed
+sacrificing_energy_shield_does_not_interrupt_recharge	same kind	unparsed	unparsed
+seal_gain_frequency_+%	same kind	unparsed	unparsed
+share_combo_across_weapon_sets_and_weapon_types	same kind	unparsed	unparsed
+shield_armour_evasion_energy_shield_+%	same	single	single
+shock_chance_+%	same	single	single
+shock_chance_+%_vs_electrocuted_enemies	same	single	single
+shock_duration_+%	same	single	single
+shock_effect_+%	same	single	single
+shock_effect_+%_with_critical_strikes	same	single	single
+shock_enemies_in_150cm_radius_on_shock_chance_%	same kind	unparsed	unparsed
+shocked_effect_on_self_+%	same	single	single
+skill_area_of_effect_+%_if_enemy_killed_recently	same	single	single
+skill_cost_base_life_equal_to_base_mana	same	single	single
+skill_effect_duration_+%	same	single	single
+skill_effect_duration_+%_when_using_shapeshift_skills	same	single	single
+skill_glory_gain_per_2_seconds	new in 1.0	unparsed	
+skill_speed_+%	same	single	single
+skill_speed_+%_against_bloodlusting_enemies	same	single	single
+skill_speed_+%_while_shapeshifted	same	single	single
+skill_speed_+%_with_channelling_skills	same	single	single
+skills_gain_critical_strike_chance_+%_per_sockted_or_adjacent_blue_support_gem	same	single	single
+skills_gain_damage_+%_per_sockted_or_adjacent_red_support_gem	same	single	single
+skills_gain_skill_speed_+%_per_sockted_or_adjacent_green_support_gem	same	single	single
+slam_skill_area_of_effect_+%	same	single	single
+slows_have_no_potency_on_you	same	single	single
+small_passives_effect_+%	same	single	single
+sorcery_ward_applies_to_physical_chaos	same	single	single
+spawn_defender_with_totem	same	empty	empty
+spear_accuracy_rating_+%	same	single	single
+spear_attack_speed_+%	same	single	single
+spear_critical_strike_multiplier_+	same	single	single
+spear_damage_+%	same	single	single
+spell_area_damage_+%	same	single	single
+spell_area_of_effect_+%	same	single	single
+spell_critical_strike_chance_+%	same	single	single
+spell_damage_+%	same	single	single
+spell_damage_+%_for_each_different_non_instant_attack_youve_used_in_the_past_8_seconds	same kind	unparsed	unparsed
+spell_damage_+%_if_have_consumed_infusion_recently	same	single	single
+spell_damage_+%_if_have_crit_recently	new in 1.0	single	
+spell_damage_+%_if_youve_reverted_recently	same	single	single
+spell_damage_+%_per_100_maximum_mana	same	single	single
+spell_damage_+%_per_10_strength	same	single	single
+spell_damage_+%_per_rage	same	single	single
+spell_damage_+%_while_es_full	same	single	single
+spell_damage_+%_while_you_have_arcane_surge	same	single	single
+spell_damage_+%_with_spells_that_cost_life	same	single	single
+spell_impale_magnitude_+%	same	single	single
+spell_skill_projectile_speed_+%	same	single	single
+spell_skills_fire_2_additional_projectiles_final_chance_%	same	single	single
+spells_chance_to_hinder_on_hit_%	same kind	unparsed	unparsed
+spells_cost_life_instead_of_mana_%	same	single	single
+spells_sacrifice_%_of_your_energy_shield + ascendancy_lich_spell_damage_+%_final_when_sacrificing_energy_shield	same	multi	multi
+spirit_+%	same	single	single
+spirit_+_per_empty_charm_slot	same	single	single
+spirit_does_not_exist	new in 1.0	single	
+sprint_movement_speed_+%	same	single	single
+stormweaver_chill_effect_+%_final	same	single	single
+stormweaver_shock_effect_+%_final	same	single	single
+strength_+%	same	single	single
+stun_and_ailment_threshold_+%_while_surrounded	same	single	single
+stun_threshold_+%	same	single	single
+stun_threshold_+%_during_empowered_attacks	same kind	unparsed	unparsed
+stun_threshold_+%_for_each_time_hit_recently_up_to_100%	same	single	single
+stun_threshold_+%_if_stunned_recently	new in 1.0	single	
+stun_threshold_+%_per_number_of_times_stunned_recently	same	single	single
+stun_threshold_+%_per_rage	same	single	single
+stun_threshold_+%_when_not_stunned_recently	same	single	single
+stun_threshold_+%_when_on_full_life	same	single	single
+stun_threshold_+%_while_channelling	same	single	single
+stun_threshold_+%_while_shapeshifted	same	single	single
+stun_threshold_+_from_lowest_of_base_helmet_evasion_rating_and_armour	same	single	single
+stun_threshold_+_per_dexterity	same	single	single
+stun_threshold_+_per_strength	same	single	single
+stun_threshold_based_on_%_energy_shield_instead_of_life	same	single	single
+summon_totem_cast_speed_+%	same	single	single
+surpassing_chance_%_to_gain_1_puppeteer_stack_on_using_command_skill	same kind	unparsed	unparsed
+surrounded_area_of_effect_+%	same	single	single
+sword_attack_speed_+%	same	single	single
+sword_damage_+%	same	single	single
+tactician_grants_aura_to_deployed_totems	same	single	single
+tactician_spirit_reservation_+%_final_for_permanent_buffs	same	single	single
+tame_beast_can_target_unique_beasts	same kind	unparsed	unparsed
+tame_beasts_unique_damage_+%_final	same kind	unparsed	unparsed
+tame_beasts_unique_movement_velocity_+%	same kind	unparsed	unparsed
+tame_beasts_unique_skill_speed_+%	same kind	unparsed	unparsed
+tamed_beasts_randomly_possessed_every_x_ms	same kind	unparsed	unparsed
+temporary_minion_limit_+	same	single	single
+thorns_damage_+%	same	single	single
+thorns_damage_+%_if_blocked_recently	same	single	single
+thorns_damage_has_%_chance_to_ignore_armour	same	single	single
+titan_damage_+%_final_against_heavy_stunned_enemies	same	single	single
+titan_expanded_main_inventory	same	empty	empty
+titan_maximum_life_+%_final	same	single	single
+totem_additional_physical_damage_reduction_%	same	single	single
+totem_damage_+%	same	single	single
+totem_duration_+%	same	single	single
+totem_elemental_resistance_%	same	single	single
+totem_life_+%	same	single	single
+totem_maximum_all_elemental_resistances_%	same	single	single
+totem_only_uses_skill_when_owner_attacks	same kind	unparsed	unparsed
+totem_placement_range_+%	same kind	unparsed	unparsed
+totem_skill_area_of_effect_+%	same	single	single
+totem_skill_attack_speed_+%	same	single	single
+totem_skill_cast_speed_+%	same	single	single
+totems_regenerate_%_life_per_minute	same kind	unparsed	unparsed
+trap_damage_+%	same	single	single
+trap_skill_added_cooldown_count	new in 1.0	unparsed	
+treat_enemy_resistances_as_negated_on_elemental_damage_hit_%_chance	same	single	single
+trigger_elemental_storm_on_crit	same kind	unparsed	unparsed
+trigger_skills_refund_half_energy_spent_chance_%	same kind	unparsed	unparsed
+trigger_wild_strike_on_attack_crit	same kind	unparsed	unparsed
+triggered_spell_spell_damage_+%	same	single	single
+two_handed_melee_accuracy_rating_+%	same	single	single
+two_handed_melee_area_of_effect_+%	new in 1.0	single	
+two_handed_melee_critical_strike_multiplier_+	new in 1.0	single	
+unholy_might_granted_magnitude_+%_per_100_maximum_mana	same	single	single
+unique_replica_volkuurs_guidance_ignite_duration_+%_final	new in 1.0	single	
+using_mana_flask_grants_%_recovery_amount_as_guard_for_4s	new in 1.0	unparsed	
+vivid_stag_damage_%_final_per_cascade	same kind	unparsed	unparsed
+vivid_stag_metres_travled_per_wisp_gain + vivid_stag_maximum_stag_wisps_allowed	same kind	unparsed	unparsed
+vivid_stag_shock_effect_%_final_per_cascade	same kind	unparsed	unparsed
+warbringer_overbreak_armour	same	single	single
+warcries_debilitate_enemies_for_1_second	same	single	single
+warcries_have_minimum_10_power	same	single	single
+warcry_cooldown_speed_+%	same	single	single
+warcry_damage_+%	same	single	single
+warcry_duration_+%	new in 1.0	single	
+warcry_empowers_next_x_melee_attacks	same	single	single
+warcry_monster_power_+%	same	single	single
+warcry_skill_area_of_effect_+%	same	single	single
+warcry_speed_+%	same	single	single
+weapon_damage_%_granted_to_companions	same	single	single
+witch_passive_maximum_lightning_damage_+%_final	same	single	single
+witchhunter_armour_evasion_+%_final	same	single	single
+witchhunter_chance_to_explode_enemies_for_100%_of_life_as_physical	same	single	single
+witchhunter_up_to_damage_+%_final_against_targets_with_missing_focus	same kind	unparsed	unparsed
+withered_effect_on_self_+%	same	single	single
+withered_enemies_deal_+%_damage	same kind	unparsed	unparsed
+withered_magnitude_+%	same	single	single
+x%_of_armour_applies_to_elemental_damage_while_shapeshifted	same	single	single
+x%_of_damage_taken_while_channelling_recouped_as_life	same	single	single
+you_gain_%_life_when_one_of_your_minions_is_revived	same kind	unparsed	unparsed
+your_aftershock_area_of_effect_+%	same kind	unparsed	unparsed
+your_life_cannot_change_while_you_have_energy_shield	same	single	single

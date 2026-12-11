@@ -1,0 +1,7 @@
+template	verdict_class	verdict	audit	fix_or_routed	ledger_entries	coverage_status	lines	mods
+#% increased Block chance	WRONG	WRONG-SCOPE	POBA4_results.tsv rank 45	bonded_wrong for Block: cancel local part under the Bonded switch, add a global BlockChance INC calcLocal skips		pob	1	CorruptionLocalBlockChance1
+#% increased Evasion Rating	WRONG	WRONG-SCOPE	POBA4_results.tsv rank 7	FIXED: 44fc4b404 (ledger bonded_wrong; real PoB POE2T18306)		pob	2	CorruptionIncreasedEvasionRatingPercent1,CorruptionLocalIncreasedEvasionRatingPercent1
+Causes #% increased Stun Buildup	WRONG	WRONG-SCOPE	POBA4_results.tsv rank 60	FIXED: 15c525878 (pob_wrong to 'Hits with this Weapon have ...'; real PoB POE2T18306)		pob	1	CorruptionLocalStunDamageIncrease1
+Corrupted Blood cannot be inflicted on you	WRONG	UNDERCOUNT	POBA4_results.tsv rank 215	boss_hits.es_dot / corrupted_blood: return no Corrupted Blood row when stats CorruptedBloodImmunity (PoB output, CalcDefence 1979); add the field to the es_dot callers' stat fields (objective.py 583, conditions.py 5224)		pob	1	CorruptionJewelCorruptedBloodImmunity1
+Grants # Rage on Hit	CONDITION	CONDITION (handled by our layer)	POBA3_results.tsv rank 393			pob	1	CorruptionLocalRageOnHit1
+Immune to Maim	WRONG	OVERCOUNT	POBA4_results.tsv rank 452	set maim_kept = 0 in boss_hits._slow_skills when the build is Immune to Maim		pob	1	CorruptionJewelMaimImmunity1

@@ -410,6 +410,12 @@ def derive() -> None:
             if cl["how"] in ("special", "unparsed", "unrecorded"):
                 rows.append({**base, "how": cl["how"], "mod_no": ""})
                 continue
+            if not cl["forms"]:  # (ENGINE2) PoB reads the line to NO modifier: a list, nothing in it, nothing left over
+                rows.append({**base, "how": "empty", "mod_no": "", "note": "PoB parses the line to NO modifier "
+                             "(an empty list, nothing left over): display text, or a line Item.lua acts on by its "
+                             "text" + ("; " + base["note"] if base["note"] else "")})
+                stats_out["forms"]["empty"] = stats_out["forms"].get("empty", 0) + 1
+                continue
             for i, form in enumerate(cl["forms"]):
                 rows.append({**base, "how": "multi" if len(keys) > 1 else "single", "mod_no": str(i),
                              "name": form["name"], "type": form["type"], "flags": str(form["flags"]),

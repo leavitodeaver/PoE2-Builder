@@ -69,7 +69,7 @@ def test_unrecorded_lines_are_only_joined_pairs():
                 joined.update(sm.joined_texts([mod["lines"][j][end] for j in places]))
     waiting = lines - set(parse["full"])
     assert waiting <= joined
-    assert len(waiting) <= 11
+    assert waiting == set()  # (re-recorded on POE2T19401: none waits)
 
 
 def test_table_cells_parse():
@@ -129,7 +129,7 @@ def test_pob_handled_lines_are_reproduced():
     assert done / total >= 0.95
     # the rest: lines PoB reads joined with the next (Item.lua 1239-1251), not recorded yet
     assert {lc for (m, t), lc in classes.items() if lc != "reproduced"} <= {"unparsed", "unrecorded", "special"}
-    assert total - done <= 4
+    assert done == total  # (2,758 / 2,758 after POE2T19401)
 
 
 def test_full_parse_is_parselines_parse():

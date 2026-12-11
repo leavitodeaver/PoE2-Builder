@@ -1,0 +1,812 @@
+unit	name	node_kind	kind	line	supported	places	pob_mods	label
+node:AscendancyDruid1Notable4	Converging Paths	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyDruid1Notable4	Converging Paths	ascendancy	granted_skill	Grants Skill: Moment of Vulnerability	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "MomentOfVulnerabilityPlayer"}}]	1.0 PREVIEW
+node:AscendancyDruid1Notable5	Fateful Vision	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyDruid1Notable5	Fateful Vision	ascendancy	granted_skill	Grants Skill: Align Fate	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "AlignFatePlayer"}}]	1.0 PREVIEW
+node:AscendancyDruid1Notable6	Unnamed Heartwood	ascendancy	unmatched	50% increased Cost Efficiency of Skills used by Totems	false	2	[]	1.0 PREVIEW
+node:AscendancyDruid1Small1	Passive Point	ascendancy	skill_points	Grants 1 Passive Skill Point	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraPoints", "tags": [], "type": "BASE", "value": 1}]	1.0 PREVIEW
+node:AscendancyDruid1Small2	Passive Point	ascendancy	skill_points	Grants 1 Passive Skill Point	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraPoints", "tags": [], "type": "BASE", "value": 1}]	1.0 PREVIEW
+node:AscendancyDruid2Notable2	Bringer of the Apocalypse	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyDruid2Notable2	Bringer of the Apocalypse	ascendancy	granted_skill	Grants Skill: Apocalypse	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "ApocalypsePlayer"}}]	1.0 PREVIEW
+node:AscendancyDuelist1BlankNotable1	Warband: Introduction	ascendancy	unmatched	Select a Warband to reveal new Passive Skills	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1BlankNotable2_	Warband: Training	ascendancy	unmatched	Select a Warband to reveal new Passive Skills	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1BlankNotable3	Warband: Fighting	ascendancy	unmatched	Select a Warband to reveal new Passive Skills	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1BlankNotable4_	Warband: Mastery	ascendancy	unmatched	Select a Warband to reveal new Passive Skills	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style1Choice1Notable2	Weapon Mastery: Ruin	ascendancy	unmatched	Generate 1 Glory when you kill an enemy	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style1Choice1Small3	Passive Points	ascendancy	unmatched	Grants 1 Passive Skill Point	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraPoints", "tags": [], "type": "BASE", "value": 1}]	1.0 PREVIEW
+node:AscendancyDuelist1Style1Choice2Notable2	Weapon Mastery: Bombardment	ascendancy	unmatched	Repeatable Attacks have 20% chance to Repeat an additional time	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style1Choice2Notable3	Weapon Mastery: Consideration	ascendancy	unmatched	Fissures Branch an additional time	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice1Notable1	Forged in Pain	ascendancy	unmatched	Molten Eruptions grant Redblade-Forged on Hit	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice1Notable2	Heat Mirage	ascendancy	unmatched	Consuming Redblade-Forged causes a Forged Mirage to Echo the Strike	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice1Notable3	From the Ashes	ascendancy	unmatched	Ignites you inflict spread to other Enemies that	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice1Notable3	From the Ashes	ascendancy	unmatched	stay within 1.5 metres for 0.5 seconds	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice1Notable4_	Molten Offering	ascendancy	unmatched	Gain added Fire Attack damage equal to 30% of thrown weapon's Fire damage	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice2Notable1_	Myriad Flurry	ascendancy	unmatched	Create 3 Tempests with 40% less Durability	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice2Notable1_	Myriad Flurry	ascendancy	unmatched	Tempests no longer copy Projectiles	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice2Notable2	Avalanche	ascendancy	unmatched	Tempests destroyed by Projectiles Trigger Icy Slam under enemies within their radius	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice2Notable3	One with Winter	ascendancy	unmatched	Freeze you inflict can be Consumed +1 times before being removed	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice2Notable4	Mountain's Favour	ascendancy	unmatched	Gain added Cold Attack damage equal to 30% of thrown weapon's Cold damage	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice3Notable1_	Deadly Current	ascendancy	unmatched	Brinerot Arc Chains an additional time	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice3Notable1_	Deadly Current	ascendancy	unmatched	Conduit of the Stormy Seas creates two Conduits	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice3Notable2	Lightning Strikes	ascendancy	unmatched	Conduit of the Stormy Seas also Triggers Brinerot Arc when you use a Strike within the its radius	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice3Notable3	The Storm Lord	ascendancy	unmatched	Targets you Electrocute are Shocked	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style2Choice3Notable4	Tsoatha's Blessing	ascendancy	unmatched	Gain added Lightning Attack damage equal to 30% of thrown weapon's Lightning damage	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice1Notable1	Vaal Artefacts	ascendancy	unmatched	Martial Weapons have 30% reduced Attribute Requirements	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice1Notable1	Vaal Artefacts	ascendancy	unmatched	Life Leech recovers based on your Fire damage as well as Physical damage	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "LifeLeechBasedOnFireDamage", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice1Notable2_	Weapon Mastery: Malice	ascendancy	unmatched	Hits with Empowered Attacks Impale	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice1Notable2_	Weapon Mastery: Malice	ascendancy	unmatched	Ambushing Hits inflict Corrupted Blood equal to 30% of Damage	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice1Notable2_	Weapon Mastery: Malice	ascendancy	unmatched	+5 to Maximum Darkness	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Darkness", "tags": [], "type": "BASE", "value": 5}]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice2Notable1	Maraketh Artefacts	ascendancy	unmatched	Hits from your Sand Disks inflict 1 Wind Blade	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice2Notable2	Weapon Mastery: Determination	ascendancy	unmatched	Intimidate enemies in your Presence on kill	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice2Notable2	Weapon Mastery: Determination	ascendancy	unmatched	Parried Debuff lasts for an additional +1 second	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice2Notable2	Weapon Mastery: Determination	ascendancy	unmatched	Your Strikes are Vampirically Boosted once every 6 seconds	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice2Notable3	Defensive Styles	ascendancy	unmatched	Choose one: Prevent 0.5% of Life Loss from Hits per Rage, up to a maximum of 50%, then lose; that much Life over 4 seconds; 30% less effects of Rage	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice2Notable3	Defensive Styles	ascendancy	unmatched	Choose one: Life Leech can Overflow maximum Life; 80% less amount of Life Leeched while on Full Life	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice2Notable3	Defensive Styles	ascendancy	unmatched	Choose one: Deflect Hits you take if you haven't Deflected Recently; Deflecting grants a Frenzy Charge if you haven't Deflected Recently	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice3Notable1	Karui Artefacts	ascendancy	unmatched	Attacks gain added Physical damage equal to 15% of their Life Cost	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice3Notable3	Weapon Mastery: Conviction	ascendancy	unmatched	20% of Blood Loss on enemies Leeched as Life on Killing Blow	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice3Notable3	Weapon Mastery: Conviction	ascendancy	unmatched	Physical Damage with Hits is Lucky	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "PhysicalLuckyHitsChance", "tags": [], "type": "BASE", "value": 100}]	1.0 PREVIEW
+node:AscendancyDuelist1Style3Choice3Notable3	Weapon Mastery: Conviction	ascendancy	unmatched	Final Strikes can be performed twice in succession	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection1	Formative Years	ascendancy	unmatched	Select a clever trick learned in your youth	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection1	Formative Years	ascendancy	unmatched	Choose one: Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection1	Formative Years	ascendancy	unmatched	Choose one: Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection1	Formative Years	ascendancy	unmatched	Choose one: Grants Skill: 	false	3	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection2	Lessons in War	ascendancy	unmatched	Select a Skill learned from your time with a Warband	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection2	Lessons in War	ascendancy	unmatched	Enables a set of passives associated with the selected Skill	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection2	Lessons in War	ascendancy	unmatched	Choose one: Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection2	Lessons in War	ascendancy	unmatched	Choose one: Grants Skill: 	false	3	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection2	Lessons in War	ascendancy	unmatched	Choose one: Grants Skill: 	false	4	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection3	Traditions of Combat	ascendancy	unmatched	Choose a culture from which to learn and unlock passive benefits	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1StyleSelection3	Traditions of Combat	ascendancy	unmatched	(Choose one of the options linked to it)	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1ThreeWeaponSetsNode_	Manifold Master	ascendancy	unmatched	Gain an additional Weapon Set	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist1ThreeWeaponSetsNode_	Manifold Master	ascendancy	unmatched	Select 1 free Weapon Mastery for each Weapon Set	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist1ThreeWeaponSetsNode_	Manifold Master	ascendancy	unmatched	Martial Weapons have 20% reduced Attribute Requirements	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist1ThreeWeaponSetsNode_	Manifold Master	ascendancy	unmatched	6 Passive Skill Points become Weapon Set Skill Points	true	3	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "PassivePointsToWeaponSetPoints", "tags": [], "type": "BASE", "value": 6}]	1.0 PREVIEW
+node:AscendancyDuelist2Notable1	Esteemed Mentor	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable1	Esteemed Mentor	ascendancy	unmatched	Grants Skill: Summon Squire	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable10_	Righteous Bastion	ascendancy	unmatched	Gain Guard for 4 seconds equal to 25% of Damage Blocked	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable5	Glorious Entrance	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable5	Glorious Entrance	ascendancy	unmatched	Grants Skill: Liberator's Chariot	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable6	Bannerlord	ascendancy	unmatched	Choose one: Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable6	Bannerlord	ascendancy	unmatched	Choose one: Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable6	Bannerlord	ascendancy	unmatched	Choose one: Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable6	Bannerlord	ascendancy	unmatched	Choose one: Grants Skill: 	false	3	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable6	Bannerlord	ascendancy	unmatched	Choose one: Grants Skill: 	false	4	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable7	Honourbound	ascendancy	unmatched	Gain 4 Valour every 2 seconds while a Rare or Unique monster is in your Presence	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable7	Honourbound	ascendancy	unmatched	Gain 4 Valour per 10 Glory consumed	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable7	Honourbound	ascendancy	unmatched	Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable7	Honourbound	ascendancy	unmatched	Grants Skill: Honourbound Blade	false	3	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable8	Oathsworn	ascendancy	unmatched	When you become Honourbound, gain a random non-damaging Shrine buff for 20 seconds	false	0	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable9	Lead the Crusade	ascendancy	unmatched	Choose one: 15% more Damage while a single Rare or Unique enemy is in your Presence; 15% less Damage taken while Surrounded	false	1	[]	1.0 PREVIEW
+node:AscendancyDuelist2Notable9	Lead the Crusade	ascendancy	unmatched	Choose one: 15% more Damage while Surrounded; 15% less Damage taken while a single Rare or Unique enemy is in your Presence	false	2	[]	1.0 PREVIEW
+node:AscendancyHuntress1Notable6	Elemental Surge	ascendancy	granted_skill	Grants Skill: 	false	3	[]	1.0 PREVIEW
+node:AscendancyHuntress1Notable6	Elemental Surge	ascendancy	granted_skill	Grants Skill: Elemental Surge	true	4	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "AmazonTriggerElementalSurgePlayer"}}]	1.0 PREVIEW
+node:AscendancyHuntress2Notable1	Vivid Stampede	ascendancy	granted_skill	Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyHuntress2Notable1	Vivid Stampede	ascendancy	granted_skill	Grants Skill: Vivid Stampede	true	3	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "VividStampedePlayer"}}]	1.0 PREVIEW
+node:AscendancyHuntress2Notable3	Wild Protector	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyHuntress2Notable3	Wild Protector	ascendancy	granted_skill	Grants Skill: Wild Protector	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "WildProtectorPlayer"}}]	1.0 PREVIEW
+node:AscendancyHuntress2Notable5	Primal Bounty	ascendancy	granted_skill	Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyHuntress2Notable5	Primal Bounty	ascendancy	granted_skill	Grants Skill: Primal Bounty	true	3	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "PrimalBountyPlayer"}}]	1.0 PREVIEW
+node:AscendancyHuntress3Notable6	Corrupted Lifeforce	ascendancy	granted_skill	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyHuntress3Notable6	Corrupted Lifeforce	ascendancy	granted_skill	Grants Skill: Blood Boil	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "BloodBoilPlayer"}}]	1.0 PREVIEW
+node:AscendancyHuntress3Notable7	As the Whispers Demand	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyHuntress3Notable7	As the Whispers Demand	ascendancy	granted_skill	Grants Skill: Ritual Sacrifice	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "RitualSacrificePlayer"}}]	1.0 PREVIEW
+node:AscendancyHuntress3Notable8	Devotion to the King	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyHuntress3Notable8	Devotion to the King	ascendancy	granted_skill	Grants Skill: Queen's Procession	false	1	[]	1.0 PREVIEW
+node:AscendancyMercenary1Notable3	Whoever Pays Best	ascendancy	unmatched	Skills can store up to double their maximum Glory	false	1	[]	1.0 PREVIEW
+node:AscendancyMercenary1Notable9_	Unleash Hell!	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMercenary1Notable9_	Unleash Hell!	ascendancy	granted_skill	Grants Skill: Supporting Fire	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "SupportingFirePlayer"}}]	1.0 PREVIEW
+node:AscendancyMercenary2Notable5	Obsessive Rituals	ascendancy	granted_skill	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyMercenary2Notable5	Obsessive Rituals	ascendancy	granted_skill	Grants Skill: Sorcery Ward	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Condition:SorceryWard", "tags": [], "type": "FLAG", "value": true}, {"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "SorceryWardPlayer"}}]	1.0 PREVIEW
+node:AscendancyMercenary2Notable8	Weapon Master	ascendancy	unmatched	100 Passive Skill Points become Weapon Set Skill Points	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "PassivePointsToWeaponSetPoints", "tags": [], "type": "BASE", "value": 100}]	1.0 PREVIEW
+node:AscendancyMercenary3Notable1_	Essence of Virtue	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMercenary3Notable1_	Essence of Virtue	ascendancy	granted_skill	Grants Skill: Virtuous Barrier	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "VirtuousBarrierPlayer"}}]	1.0 PREVIEW
+node:AscendancyMercenary3Notable2	Implanted Gems	ascendancy	unmatched	Choose one: +2 to Level of all Skills with a Strength requirement	false	0	[]	1.0 PREVIEW
+node:AscendancyMercenary3Notable2	Implanted Gems	ascendancy	unmatched	Choose one: +2 to Level of all Skills with a Dexterity requirement	false	1	[]	1.0 PREVIEW
+node:AscendancyMercenary3Notable2	Implanted Gems	ascendancy	unmatched	Choose one: +2 to Level of all Skills with an Intelligence requirement	false	2	[]	1.0 PREVIEW
+node:AscendancyMonk1Notable3	Hollow Focus Technique	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk1Notable3	Hollow Focus Technique	ascendancy	granted_skill	Grants Skill: Hollow Focus	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "HollowFocusPlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk1Notable4	Hollow Resonance Technique	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk1Notable4	Hollow Resonance Technique	ascendancy	granted_skill	Grants Skill: Hollow Resonance	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "HollowResonancePlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk1Notable7	Hollow Form Technique	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk1Notable7	Hollow Form Technique	ascendancy	granted_skill	Grants Skill: Hollow Form	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "MetaHollowFormPlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk2Notable5	...and I Shall Rage	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk2Notable5	...and I Shall Rage	ascendancy	granted_skill	Grants Skill: Unbound Avatar	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "UnboundAvatarPlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk2Notable7_	...and Scatter Them to the Winds	ascendancy	granted_skill	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyMonk2Notable7_	...and Scatter Them to the Winds	ascendancy	granted_skill	Grants Skill: Elemental Expression	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "ElementalExpressionTriggeredPlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk2Notable8	Faith is a Choice	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk2Notable8	Faith is a Choice	ascendancy	granted_skill	Grants Skill: Meditate	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "MeditatePlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk3Notable1	Order of the Keepers	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable1	Order of the Keepers	ascendancy	unmatched	Grants Skill: Keeper of the Flame	false	1	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable10	Archon of Chayula	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable10	Archon of Chayula	ascendancy	granted_skill	Grants Skill: Archon of Chayula	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "ArchonOfChayulaPlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk3Notable2	Threads of Chaos	ascendancy	unmatched	Choose one: Chaos Damage from Hits also Contributes to Flammability and Ignite Magnitudes	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable2	Threads of Chaos	ascendancy	unmatched	Choose one: Chaos Damage from Hits also Contributes to Freeze Buildup	false	1	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable2	Threads of Chaos	ascendancy	unmatched	Choose one: Chaos Damage from Hits also Contributes to Shock Chance	false	2	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable2	Threads of Chaos	ascendancy	unmatched	Choose one: Grants Unravelling	false	3	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable5	Waking Dream	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable5	Waking Dream	ascendancy	granted_skill	Grants Skill: Into the Breach	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "IntoTheBreachPlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk3Notable6_Choice	Lucid Dreaming	ascendancy	unmatched	Choose one: All Flames of Chayula that you manifest are Purple	false	2	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable6_Choice	Lucid Dreaming	ascendancy	unmatched	Choose one: All Flames of Chayula that you manifest are Blue	false	3	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable6_Choice	Lucid Dreaming	ascendancy	unmatched	Choose one: All Flames of Chayula that you manifest are Red	false	4	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable7	Shared Teachings	ascendancy	unmatched	You and your Keeper of the Flame Melee Hits grant the other Flame Training	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable7	Shared Teachings	ascendancy	unmatched	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable7	Shared Teachings	ascendancy	unmatched	Grants Skill: Dreamer's Path	false	2	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable8	Grasp of the Void	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable8	Grasp of the Void	ascendancy	granted_skill	Grants Skill: Void Illusion	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "VoidIllusionPlayer"}}]	1.0 PREVIEW
+node:AscendancyMonk3Notable9	Herald of the Dreamer	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyMonk3Notable9	Herald of the Dreamer	ascendancy	unmatched	Grants Skill: Herald of Chayula	false	1	[]	1.0 PREVIEW
+node:AscendancyRanger1Notable2_Choice	Projectile Proximity Specialisation	ascendancy	unmatched	Choose one: Projectiles deal 0% more Hit damage to targets in the first 3.5 metres of their movement, scaling up with distance travelled to reach 20% after 7 metres	false	0	[]	1.0 PREVIEW
+node:AscendancyRanger1Notable2_Choice	Projectile Proximity Specialisation	ascendancy	unmatched	Choose one: Projectiles deal 20% more Hit damage to targets in the first 3.5 metres of their movement, scaling down with distance travelled to reach 0% after 7 metres	false	1	[]	1.0 PREVIEW
+node:AscendancyRanger1Notable4	Mirage Deadeye	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyRanger1Notable4	Mirage Deadeye	ascendancy	granted_skill	Grants Skill: Mirage Deadeye	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "MetaMirageDeadeyePlayer"}}]	1.0 PREVIEW
+node:AscendancyRanger1Notable7	Called Shots	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyRanger1Notable7	Called Shots	ascendancy	granted_skill	Grants Skill: Called Shots	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "MetaDeadeyeMarksPlayer"}}]	1.0 PREVIEW
+node:AscendancyRanger3Notable7_Choice	Brew Concoction	ascendancy	unmatched	Choose one: Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyRanger3Notable7_Choice	Brew Concoction	ascendancy	unmatched	Choose one: Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyRanger3Notable7_Choice	Brew Concoction	ascendancy	unmatched	Choose one: Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyRanger3Notable7_Choice	Brew Concoction	ascendancy	unmatched	Choose one: Grants Skill: 	false	3	[]	1.0 PREVIEW
+node:AscendancyRanger3Notable7_Choice	Brew Concoction	ascendancy	unmatched	Choose one: Grants Skill: 	false	4	[]	1.0 PREVIEW
+node:AscendancyRanger3Notable8_Choice_	Path Seeker	ascendancy	unmatched	Choose one: Can Allocate Passive Skills from the Sorceress's starting point	false	0	[]	1.0 PREVIEW
+node:AscendancyRanger3Notable8_Choice_	Path Seeker	ascendancy	unmatched	Choose one: Can Allocate Passive Skills from the Warrior's starting point	false	1	[]	1.0 PREVIEW
+node:AscendancyRanger3Small8	Passive Points	ascendancy	skill_points	Grants 1 Passive Skill Point	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraPoints", "tags": [], "type": "BASE", "value": 1}]	1.0 PREVIEW
+node:AscendancyRanger3Small9	Passive Points	ascendancy	skill_points	Grants 1 Passive Skill Point	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraPoints", "tags": [], "type": "BASE", "value": 1}]	1.0 PREVIEW
+node:AscendancyShadow1Notable1	Reaper's Touch	ascendancy	unmatched	Gain 1 Reaper's Touch per Power of slain Rare or Unique Enemies	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable1	Reaper's Touch	ascendancy	unmatched	15% more Damage against Rare and Unique enemies	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Damage", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "RareOrUnique"}], "type": "MORE", "value": 15}]	1.0 PREVIEW
+node:AscendancyShadow1Notable2	Soul Collector	ascendancy	unmatched	Gain 1 Killstreak per Power of slain enemies	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable3	Lethal Venom	ascendancy	unmatched	Cannot inflict non-Necrotic Poison on targets already inflicted with non-Necrotic Poison	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable3	Lethal Venom	ascendancy	unmatched	Non-Necrotic Poison you inflict has 50% chance to be re-inflicted as Necrotic Poison after expiring, with an unscalable duration of 16 seconds	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable4	Marked for Death	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable4	Marked for Death	ascendancy	unmatched	Grants Skill: Assassin's Mark	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable5	Prospero's Blade	ascendancy	unmatched	Unlocks: Soul Contracts	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable5	Prospero's Blade	ascendancy	unmatched	Unique Bosses drop Prospero's Coins when slain	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable5	Prospero's Blade	ascendancy	unmatched	You can equip up to 2 Prospero's Coins	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable6	First Blood	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable6	First Blood	ascendancy	unmatched	Grants Skill: Bloodstalker	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable7	Into the Shadows	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable7	Into the Shadows	ascendancy	unmatched	Choose one: Deflected Hits do not break Stealth; Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable7	Into the Shadows	ascendancy	unmatched	Choose one: Deflect all Hits while in Stealth; Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable7	Into the Shadows	ascendancy	unmatched	Grants Skill: Into The Shadows	false	3	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable8	Dark Fortune	ascendancy	unmatched	Regenerate 3 Darkness per second	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Notable8	Dark Fortune	ascendancy	unmatched	Darkness Remnants you create also grant 5 Shadowcloak	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow1Small1	Critical Hits against Unique Targets	ascendancy	unmatched	20% increased Critical Damage Bonus against Unique Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "RareOrUnique"}], "type": "INC", "value": 20}]	1.0 PREVIEW
+node:AscendancyShadow1Small5	Ambush Damage	ascendancy	unmatched	20% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Small7	Darkness Effect	ascendancy	unmatched	Skills that consume Darkness count as consuming 8% increased amount of Darkness	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Small8	Reduced Enemy Detection Range	ascendancy	unmatched	Enemies within 10 metres have 15% reduced Stealth detection range	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow1Small9	Movement Speed while Stealthed	ascendancy	unmatched	4% increased Movement Speed while in Stealth	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable1_	Target: Maligaro's Workshop	ascendancy	unmatched	You discovered Maligaro's Workshop and stole the Black Venom, granting:	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable1_	Target: Maligaro's Workshop	ascendancy	unmatched	Impales inflicted are Spectral	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable1_	Target: Maligaro's Workshop	ascendancy	unmatched	Chaos area damage dealt when Extracting Impales inflicts Neurotoxin	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable2	Target: The Lord's Labyrinth	ascendancy	unmatched	You secretly entered the Lord's Labyrinth, taking its defences for your own:	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable2	Target: The Lord's Labyrinth	ascendancy	unmatched	Trigger Dart Traps when one of your Hazards detonate	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable2	Target: The Lord's Labyrinth	ascendancy	unmatched	Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable2	Target: The Lord's Labyrinth	ascendancy	unmatched	Grants Skill: Dart Traps	false	3	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	You infiltrated the forges of Kalguur, and returned with the secrets of Runeforging:	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	+1 to maximum Runic Ward per 5 Armour and Evasion on Equipped Body Armour	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	+2 to maximum Runic Ward per 5 Energy Shield on Equipped Body Armour	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	Chosen Skill has 100% increased Runic Ward Cost Efficiency and no Reservation	false	3	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	Choose one: Grants Skill: 	false	4	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	Choose one: Grants Skill: 	false	5	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	Choose one: Grants Skill: 	false	6	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable3	Target: Cadigan's Forge	ascendancy	unmatched	Choose one: Grants Skill: 	false	7	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable4	The Grand Heist	ascendancy	unmatched	Choose one: Grants Item: 	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable4	The Grand Heist	ascendancy	unmatched	Choose one: Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable4	The Grand Heist	ascendancy	unmatched	Choose one: Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable5	Stolen Sight	ascendancy	unmatched	You have Stolen Sight while a Blinded enemy is in your Presence	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable6	Expert Planning	ascendancy	unmatched	Non-Instant Skills with Cooldowns have +1 Cooldown Use	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable7	Perfect Crime	ascendancy	unmatched	20% of Damage from Hits is taken from your nearest Shade's Life before you	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable7	Perfect Crime	ascendancy	unmatched	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable7	Perfect Crime	ascendancy	unmatched	Grants Skill: Scapegoat	false	2	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable8	Leave No Trace	ascendancy	unmatched	Non-Persistent Area Fire Skills are Detonators	false	0	[]	1.0 PREVIEW
+node:AscendancyShadow2Notable8	Leave No Trace	ascendancy	unmatched	Skills detonated by Detonators deal 20% more Damage	false	1	[]	1.0 PREVIEW
+node:AscendancyShadow2Small7	Shade Life	ascendancy	unmatched	Shades have 20% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress1Notable3	Tempest Caller	ascendancy	granted_skill	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress1Notable3	Tempest Caller	ascendancy	granted_skill	Grants Skill: Elemental Storm	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "ElementalStormPlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress2Notable1_	Footprints in the Sand	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress2Notable1_	Footprints in the Sand	ascendancy	granted_skill	Grants Skill: Temporal Rift	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "TemporalRiftPlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress2Notable2	Ultimate Command	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress2Notable2	Ultimate Command	ascendancy	granted_skill	Grants Skill: Time Freeze	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "TimeFreezePlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress2Notable3	Inevitability	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress2Notable3	Inevitability	ascendancy	granted_skill	Grants Skill: Inevitable Agony	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "InevitableAgonyPlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress2Notable5	Now and Again	ascendancy	unmatched	Repeatable Spells have 20% chance to Repeat an additional time	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress2Notable6	Unbound Encore	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress2Notable6	Unbound Encore	ascendancy	granted_skill	Grants Skill: Time Snap	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "TimeSnapPlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress3Notable10_	Navira's Fracturing	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable10_	Navira's Fracturing	ascendancy	granted_skill	Grants Skill: Navira's Fracturing	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable11	Navira's Well	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable11	Navira's Well	ascendancy	granted_skill	Grants Skill: Navira's Well	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable12_	Navira's Oasis	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable12_	Navira's Oasis	ascendancy	granted_skill	Grants Skill: Navira's Oasis	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable13	Kelari's Deception	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable13	Kelari's Deception	ascendancy	granted_skill	Grants Skill: Kelari's Deception	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable14	Kelari's Judgement	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable14	Kelari's Judgement	ascendancy	granted_skill	Grants Skill: Kelari's Judgement	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable15	Kelari's Malediction	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable15	Kelari's Malediction	ascendancy	granted_skill	Grants Skill: Kelari's Malediction	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "CorpseBeetlesPlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress3Notable16	Ruzhan's Gambit	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable16	Ruzhan's Gambit	ascendancy	granted_skill	Grants Skill: Ruzhan's Gambit	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable17	Ruzhan's Reckoning	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable17	Ruzhan's Reckoning	ascendancy	granted_skill	Grants Skill: Ruzhan's Reckoning	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable18	Ruzhan's Fury	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable18	Ruzhan's Fury	ascendancy	granted_skill	Grants Skill: Ruzhan's Fury	false	1	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable7	Barya of Navira	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable7	Barya of Navira	ascendancy	granted_skill	Grants Skill: Navira, the Last Mirage	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "SummonWaterDjinnPlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress3Notable8	Barya of Kelari	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable8	Barya of Kelari	ascendancy	granted_skill	Grants Skill: Kelari, the Tainted Sands	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "SummonSandDjinnPlayer"}}]	1.0 PREVIEW
+node:AscendancySorceress3Notable9	Barya of Ruzhan	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancySorceress3Notable9	Barya of Ruzhan	ascendancy	granted_skill	Grants Skill: Ruzhan, the Blazing Sword	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "SummonFireDjinnPlayer"}}]	1.0 PREVIEW
+node:AscendancyWarrior1Notable1	Earthbreaker	ascendancy	unmatched	35% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:AscendancyWarrior2Notable3	Jade Heritage	ascendancy	granted_skill	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyWarrior2Notable3	Jade Heritage	ascendancy	granted_skill	Grants Skill: Encase in Jade	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "EncaseInJadePlayer"}}]	1.0 PREVIEW
+node:AscendancyWarrior2Notable4_	Warcaller's Bellow	ascendancy	unmatched	Warcries do not expend their Cooldown when used	false	1	[]	1.0 PREVIEW
+node:AscendancyWarrior2Notable6	Answered Call	ascendancy	granted_skill	Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyWarrior2Notable6	Answered Call	ascendancy	granted_skill	Grants Skill: Ancestral Spirits	true	3	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "AncestralSpiritsPlayer"}}]	1.0 PREVIEW
+node:AscendancyWarrior3Notable1	Heat of the Forge	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWarrior3Notable1	Heat of the Forge	ascendancy	granted_skill	Grants Skill: Fire Spell on Hit	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "MetaCastFireSpellOnHitPlayer"}}]	1.0 PREVIEW
+node:AscendancyWarrior3Notable2	Living Weapon	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWarrior3Notable2	Living Weapon	ascendancy	granted_skill	Grants Skill: Manifest Weapon	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "ManifestWeaponPlayer"}}]	1.0 PREVIEW
+node:AscendancyWarrior3Notable3	Against the Anvil	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWarrior3Notable3	Against the Anvil	ascendancy	granted_skill	Grants Skill: Temper Weapon	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "TemperWeaponPlayer"}}]	1.0 PREVIEW
+node:AscendancyWitch1Notable10	Loyal Hellhound	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable10	Loyal Hellhound	ascendancy	granted_skill	Grants Skill: Summon Infernal Hound	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "SummonInfernalHoundPlayer"}}]	1.0 PREVIEW
+node:AscendancyWitch1Notable11_	Loyal Pack	ascendancy	unmatched	Summon 2 additional Infernal Hounds	false	0	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable5	Demonic Possession	ascendancy	granted_skill	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable5	Demonic Possession	ascendancy	granted_skill	Grants Skill: Demon Form	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "DemonFormPlayer"}}]	1.0 PREVIEW
+node:AscendancyWitch1Notable7	Vassal of K'Tash	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable7	Vassal of K'Tash	ascendancy	unmatched	Grants Skill: Demon Magus	false	1	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable8	Infernal Covenant	ascendancy	unmatched	Choose one: Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable8	Infernal Covenant	ascendancy	unmatched	Choose one: Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable8	Infernal Covenant	ascendancy	unmatched	Choose one: Grants Skill: 	false	2	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable9	Pyromantic Pact	ascendancy	unmatched	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyWitch1Notable9	Pyromantic Pact	ascendancy	unmatched	Grants Skill: Pyromantic Pact	false	2	[]	1.0 PREVIEW
+node:AscendancyWitch2Notable1	Sanguine Tides	ascendancy	unmatched	Life Leech effects are not removed when Unreserved Life is Filled	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CanLeechLifeOnFullLife", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:AscendancyWitch2Notable1	Sanguine Tides	ascendancy	unmatched	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyWitch2Notable1	Sanguine Tides	ascendancy	unmatched	Grants Skill: Blood Reservoir	false	2	[]	1.0 PREVIEW
+node:AscendancyWitch2Notable3	Sanguimancy	ascendancy	granted_skill	Grants Skill: 	false	1	[]	1.0 PREVIEW
+node:AscendancyWitch2Notable3	Sanguimancy	ascendancy	granted_skill	Grants Skill: Life Remnants	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "LifeRemnantsPlayer"}}]	1.0 PREVIEW
+node:AscendancyWitch2Notable4	Blood Barbs	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWitch2Notable4	Blood Barbs	ascendancy	unmatched	Grants Skill: Exsanguinate	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkill", "tags": [], "type": "LIST", "value": {"level": 1, "skillId": "ExsanguinatePlayer"}}]	1.0 PREVIEW
+node:AscendancyWitch2Notable9	Dominion of Blood	ascendancy	unmatched	Grants Skill: 	false	0	[]	1.0 PREVIEW
+node:AscendancyWitch2Notable9	Dominion of Blood	ascendancy	unmatched	Grants Skill: Dominate	false	1	[]	1.0 PREVIEW
+node:AscendancyWitch3Notable7	Price of Power	ascendancy	unmatched	Spells which do not already consume Power Charges consume a Power Charge if able to deal 40% more Damage	false	0	[]	1.0 PREVIEW
+node:DeliriumAnoint_BastionOfLight	Bastion of Light	notable	unmatched	Blind enemies 3 metres in front of you every 0.25 seconds while Blocking	false	0	[]	1.0 PREVIEW
+node:DeliriumAnoint_BastionOfLight	Bastion of Light	notable	unmatched	Raise Shield inflicts Parried on Hit	false	1	[]	1.0 PREVIEW
+node:DeliriumAnoint_Dominion	Dominion	notable	unmatched	66% less effect of Archon Buffs on you	false	0	[]	1.0 PREVIEW
+node:DeliriumAnoint_GrowingPeril	Growing Peril	notable	unmatched	1% increased Chaos Damage over Time per 1% Capped Chaos Resistance	false	0	[]	1.0 PREVIEW
+node:DeliriumAnoint_ProsperosDue_	Prospero's Due	notable	unmatched	When you create a Shade consume all your Power Charges to create an additional Shade per Power Charge consumed	false	0	[]	1.0 PREVIEW
+node:DeliriumAnoint_ProsperosDue_	Prospero's Due	notable	unmatched	20% chance to gain a Power Charge when your Shades die	false	1	[]	1.0 PREVIEW
+node:DeliriumAnoint_Unfettered	Unfettered	notable	unmatched	Unaffected by Bleeding	false	1	[]	1.0 PREVIEW
+node:accuracy17	Combat Prowess	notable	unmatched	12% increased Skill Speed if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:accuracy20	Thrill of the Hunt	notable	unmatched	Recover 3% of maximum Life on Killing a Bleeding Enemy	false	0	[]	1.0 PREVIEW
+node:accuracy20	Thrill of the Hunt	notable	unmatched	Gain 3 Rage when you kill a Bleeding Enemy	false	1	[]	1.0 PREVIEW
+node:aftershock1	Groundbreaking	notable	unmatched	15% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	1	[]	1.0 PREVIEW
+node:aftershock10	Aftershock Chance	small	unmatched	5% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:aftershock2	Clawed Hammer	notable	unmatched	15% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:aftershock2	Clawed Hammer	notable	unmatched	10% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	1	[]	1.0 PREVIEW
+node:aftershock3	Giants Bellow	notable	unmatched	10% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	1	[]	1.0 PREVIEW
+node:aftershock5	Aftershock Chance	small	unmatched	5% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:aftershock7	Aftershock Chance	small	unmatched	5% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:aftershock8	Aftershock Chance	small	unmatched	5% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:area_attacks29	Impact Force	notable	unmatched	5% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	2	[]	1.0 PREVIEW
+node:area_attacks37	Chance for Additional Fissures	small	unmatched	10% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:area_attacks38	Chance for Additional Fissures	small	unmatched	10% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:area_attacks39	Chance for Additional Fissures	small	unmatched	10% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:area_attacks40_	Splitting Ground	notable	unmatched	20% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:armour_break38	Blistering Sandstorm	notable	unmatched	5% increased Physical Damage per Blinded Enemy in your Presence	false	0	[]	1.0 PREVIEW
+node:attack46	Imbibed Power	notable	unmatched	6% increased Attack Speed if you've used a Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:attack46	Imbibed Power	notable	unmatched	25% increased Damage if you've used a Life Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:attack8	Surpassing Impale Extraction Chance	small	unmatched	15% Surpassing chance to extract an additional Impale	false	0	[]	1.0 PREVIEW
+node:attack_speed31	Stimulants	notable	unmatched	10% increased Attack Speed if you've used a Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:attack_speed34	Falcon Technique	notable	unmatched	1% increased Attack Speed per 20 Dexterity, up to a maximum of 12%	false	0	[]	1.0 PREVIEW
+node:attack_speed35	Sand in the Eyes	notable	unmatched	Blind you inflict with Hits against Enemies is also applied to You	false	1	[]	1.0 PREVIEW
+node:attack_speed38	Quick Sand	notable	unmatched	15% increased Sand Disk Travel Distance	false	0	[]	1.0 PREVIEW
+node:attributes115	Crystallised Immunities	notable	unmatched	Gain immunity to an Elemental Ailment if you have more socketed Support Gems of one colour than any other:	false	0	[]	1.0 PREVIEW
+node:attributes115	Crystallised Immunities	notable	unmatched	Red: Ignite	false	1	[]	1.0 PREVIEW
+node:attributes115	Crystallised Immunities	notable	unmatched	Green: Shock	false	2	[]	1.0 PREVIEW
+node:attributes115	Crystallised Immunities	notable	unmatched	Blue: Chill	false	3	[]	1.0 PREVIEW
+node:azmerianimals30	The Frenzied Bear	notable	unmatched	25% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:azmerianimals30	The Frenzied Bear	notable	unmatched	5% increased Skill Speed if you've consumed a Frenzy Charge in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:azmerianimals37	Lunaris' Despair	notable	unmatched	Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Cold Damage	false	0	[]	1.0 PREVIEW
+node:azmerianimals61	Solaris' Wrath	notable	unmatched	Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Fire Damage	false	0	[]	1.0 PREVIEW
+node:azmerianimals66	Distilled Power	notable	unmatched	25% increased Mana Cost Efficiency of Attacks if you've	false	0	[]	1.0 PREVIEW
+node:azmerianimals66	Distilled Power	notable	unmatched	used a Mana Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:azmerianimals67	Viridi's Will	notable	unmatched	Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Lightning Damage	false	0	[]	1.0 PREVIEW
+node:azmerianimals68	Aspect of the Sisters	notable	unmatched	Exposure you inflict does not expire on Enemies affected by an Elemental Ailment	false	2	[]	1.0 PREVIEW
+node:ballista16	Artillery Strike	notable	unmatched	+1 to Ballista Totem Limit	false	0	[]	1.0 PREVIEW
+node:banners10	Inspiring Leader	notable	unmatched	Banners also grant +25% to all Elemental Resistances for affected targets	false	0	[]	1.0 PREVIEW
+node:banners11	Symbol of Defiance	notable	unmatched	Recover 8% of maximum Life when you place a Banner	false	0	[]	1.0 PREVIEW
+node:banners11	Symbol of Defiance	notable	unmatched	Recover 8% of maximum Mana when you place a Banner	false	1	[]	1.0 PREVIEW
+node:banners12	Reinforced Rallying	notable	unmatched	Remove all Damaging Ailments on you when you place a Banner	false	1	[]	1.0 PREVIEW
+node:bleed32	Coagulation	notable	unmatched	Increases and reductions to Magnitude of Bleeding also apply to Blood Ground damage over time	false	0	[]	1.0 PREVIEW
+node:bleed32	Coagulation	notable	unmatched	20% more Area of Effect of Ground Surfaces you create	false	1	[]	1.0 PREVIEW
+node:bleed5	Slicing Stance	notable	unmatched	Skills used while Readied have 40% increased Bleeding Magnitude	false	0	[]	1.0 PREVIEW
+node:bleed52	Strike Fast	notable	unmatched	5% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to 50%	false	1	[]	1.0 PREVIEW
+node:bleed53__	Strike True	notable	unmatched	25% increased Magnitude of Bleeding you inflict if you have consumed Bleeding Recently	false	1	[]	1.0 PREVIEW
+node:bleed54	Damage if Consumed Frenzy Charge	small	unmatched	15% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:bleed56	Damage if Consumed Frenzy Charge	small	unmatched	15% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:bleed58	Short Temper	notable	unmatched	Gain 5 Rage on Melee Hit if you've spent a Frenzy Charge Recently	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Condition:CanGainRage", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:blind12	Distracted Target	notable	unmatched	20% increased Damage with Ambushing Skills	false	1	[]	1.0 PREVIEW
+node:block14	Towering Shield	notable	unmatched	25% increased Chance to Block if you've Blocked a Hit with a Blocking Skill Recently	false	0	[]	1.0 PREVIEW
+node:boosted_skills1	For Honour	notable	unmatched	Skills gain 1 Glory when you use a Boosted Skill	false	0	[]	1.0 PREVIEW
+node:boosted_skills10	Boosted Skill Damage	small	unmatched	Boosted Skills deal 15% increased Damage	false	0	[]	1.0 PREVIEW
+node:boosted_skills14	Boosted Skill Area of Effect	small	unmatched	Boosted Skills have 8% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:boosted_skills15	Boosted Skill Area of Effect	small	unmatched	Boosted Skills have 8% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:boosted_skills2	For Justice	notable	unmatched	Boosted Skills have a 50% chance to Intimidate on hit	false	0	[]	1.0 PREVIEW
+node:boosted_skills2	For Justice	notable	unmatched	30% increased effect of Intimidate inflicted by Boosted Skills	false	1	[]	1.0 PREVIEW
+node:boosted_skills3	For Battle	notable	unmatched	Gain Onslaught for 8 seconds on Killing Blow with Boosted Skills	false	0	[]	1.0 PREVIEW
+node:boosted_skills4	Boosted Skill Damage	small	unmatched	Boosted Skills deal 15% increased Damage	false	0	[]	1.0 PREVIEW
+node:boosted_skills5	Boosted Skill Intimidate Chance	small	unmatched	Boosted Skills have a 25% chance to Intimidate on hit	false	0	[]	1.0 PREVIEW
+node:boosted_skills6__	Boosted Skill Intimidate Chance	small	unmatched	Boosted Skills have a 25% chance to Intimidate on hit	false	0	[]	1.0 PREVIEW
+node:boosted_skills9	Boosted Skill Damage	small	unmatched	Boosted Skills deal 15% increased Damage	false	0	[]	1.0 PREVIEW
+node:bow14	Sniper	notable	unmatched	Arrows gain Critical Damage Bonus as they travel farther, up to	false	0	[]	1.0 PREVIEW
+node:bow14	Sniper	notable	unmatched	50% increased Critical Damage Bonus after 7 metres	false	1	[]	1.0 PREVIEW
+node:bow19	Surpassing Arrow Chance	small	unmatched	Bow Attacks have +8% Surpassing chance to fire an additional Projectile	false	0	[]	1.0 PREVIEW
+node:bow20	Surpassing Arrow Chance	small	unmatched	Bow Attacks have +8% Surpassing chance to fire an additional Projectile	false	0	[]	1.0 PREVIEW
+node:bow21	Surpassing Arrow Chance	small	unmatched	Bow Attacks have +10% Surpassing chance to fire an additional Projectile	false	0	[]	1.0 PREVIEW
+node:bow22	Surpassing Arrow Chance	small	unmatched	Bow Attacks have +10% Surpassing chance to fire an additional Projectile	false	0	[]	1.0 PREVIEW
+node:bow23	Quick Fingers	notable	unmatched	Bow Attacks have +24% Surpassing chance to fire an additional Projectile	false	0	[]	1.0 PREVIEW
+node:chill_and_freeze31_	Blessing of the Moon	notable	unmatched	8% increased Skill Effect Duration per Enemy you've Frozen in the past 8 seconds, up to 40%	false	0	[]	1.0 PREVIEW
+node:cold23	Energy Shield as Freeze Threshold	small	unmatched	Add 15% of maximum Energy Shield to your Freeze Threshold	false	0	[]	1.0 PREVIEW
+node:cold24	Energy Shield as Freeze Threshold	small	unmatched	Add 15% of maximum Energy Shield to your Freeze Threshold	false	0	[]	1.0 PREVIEW
+node:cold25	Energy Shield as Freeze Threshold	small	unmatched	Add 15% of maximum Energy Shield to your Freeze Threshold	false	0	[]	1.0 PREVIEW
+node:cold36	Climate Change	notable	unmatched	Gain 25% of Cold Damage as Extra Fire Damage against Frozen targets	false	0	[]	1.0 PREVIEW
+node:cold58	Rhythm of Ice	notable	unmatched	5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed	false	1	[]	1.0 PREVIEW
+node:corpses10	Meat Recycling	notable	unmatched	15% chance to not destroy Corpses when Consuming them	false	0	[]	1.0 PREVIEW
+node:corpses7	Corpses	small	unmatched	5% chance to not destroy Corpses when Consuming them	false	0	[]	1.0 PREVIEW
+node:corpses8	Corpses	small	unmatched	5% chance to not destroy Corpses when Consuming them	false	0	[]	1.0 PREVIEW
+node:criticals101	Gelid Fangs	notable	unmatched	Fragment Skills have 35% increased Freeze Buildup	false	0	[]	1.0 PREVIEW
+node:criticals13	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:criticals18	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:criticals19	Movement Speed while Stealthed	small	unmatched	3% increased Movement Speed while in Stealth	false	0	[]	1.0 PREVIEW
+node:criticals27	Direct Approach	notable	unmatched	40% increased Critical Damage Bonus against Unique Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "RareOrUnique"}], "type": "INC", "value": 40}]	1.0 PREVIEW
+node:criticals28	Finish the Job	notable	unmatched	25% increased Critical Damage Bonus against High Alert Enemies	false	0	[]	1.0 PREVIEW
+node:criticals28	Finish the Job	notable	unmatched	25% increased Critical Damage Bonus against Enemies that are on Low Life	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "LowLife"}], "type": "INC", "value": 25}]	1.0 PREVIEW
+node:criticals29	Oath of the Brotherhood	notable	unmatched	Collect all Remnants in your Presence when Stealth breaks	false	0	[]	1.0 PREVIEW
+node:criticals39	Preemptive Strike	notable	unmatched	Opening Blows have 45% increased Critical Damage Bonus	false	0	[]	1.0 PREVIEW
+node:criticals44	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:criticals45	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:criticals50	Silent Steps	notable	unmatched	40% increased Critical Damage Bonus with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:criticals50	Silent Steps	notable	unmatched	8% increased Movement Speed while in Stealth	false	1	[]	1.0 PREVIEW
+node:criticals51_	Sundering	notable	unmatched	Critical Hits Break 25% increased Armour	false	0	[]	1.0 PREVIEW
+node:criticals51_	Sundering	notable	unmatched	40% increased Critical Damage Bonus against Enemies with Fully Broken Armour	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "ArmourFullyBroken"}], "type": "INC", "value": 40}]	1.0 PREVIEW
+node:criticals60	Critical Damage against Stunned Enemies	small	unmatched	15% increased Critical Damage Bonus against Stunned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Stunned"}], "type": "INC", "value": 15}]	1.0 PREVIEW
+node:criticals62	Critical Damage and Critical Damage against Stunned Enemies	small	unmatched	10% increased Critical Damage Bonus against Stunned Enemies	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Stunned"}], "type": "INC", "value": 10}]	1.0 PREVIEW
+node:criticals63	Critical Damage against Stunned Enemies	small	unmatched	15% increased Critical Damage Bonus against Stunned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Stunned"}], "type": "INC", "value": 15}]	1.0 PREVIEW
+node:criticals66	Critical Armour Break	small	unmatched	Critical Hits Break 25% increased Armour	false	0	[]	1.0 PREVIEW
+node:criticals67__	Critical Armour Break	small	unmatched	Critical Hits Break 25% increased Armour	false	0	[]	1.0 PREVIEW
+node:criticals80	Dispatch Foes	notable	unmatched	50% increased Critical Damage Bonus against Enemies that are on Low Life	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "LowLife"}], "type": "INC", "value": 50}]	1.0 PREVIEW
+node:criticals9	Ambushing Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:criticals93_	Fragment Skill Damage	small	unmatched	Fragment Skills deal 10% increased Damage	false	0	[]	1.0 PREVIEW
+node:criticals94	Fragment Freeze Buildup	small	unmatched	Fragment Skills have 15% increased Freeze Buildup	false	0	[]	1.0 PREVIEW
+node:criticals95	Fragment Freeze Buildup	small	unmatched	Fragment Skills have 15% increased Freeze Buildup	false	0	[]	1.0 PREVIEW
+node:curses5	Impending Doom	notable	unmatched	Your Curses have 20% increased Effect if 50% of Curse Duration expired	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CurseEffect", "tags": [{"actor": "enemy", "threshold": 50, "type": "MultiplierThreshold", "var": "CurseExpired"}, {"skillType": 69, "type": "SkillType"}], "type": "INC", "value": 20}]	1.0 PREVIEW
+node:dagger17	Blighted Blade	notable	unmatched	50% chance to Wither on Hit for 4 seconds with Ambushing Dagger Skills	false	0	[]	1.0 PREVIEW
+node:dagger18	Sharpened Storm	notable	unmatched	Dagger Skills have 20% chance to double number of Projectiles fired	false	0	[]	1.0 PREVIEW
+node:decay1	Necrolyte	notable	unmatched	Enemies you Kill inflict 20% of their Decay on another enemy within 3 metres	false	0	[]	1.0 PREVIEW
+node:decay10_	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay11	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay12	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay2_	Apostle of Decay	notable	unmatched	41% increased Decay inflicted	false	2	[]	1.0 PREVIEW
+node:decay3_	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay4	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay5	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay6	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay7	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:decay8_	Decay	small	unmatched	17% increased Decay inflicted	false	0	[]	1.0 PREVIEW
+node:deflect12	Counterstancing	notable	unmatched	Successfully Parrying a Melee Hit grants 40% increased damage to your next Projectile Attack	false	0	[]	1.0 PREVIEW
+node:duelist109	Critical Armour Break	small	unmatched	Critical Hits Break 25% increased Armour	false	0	[]	1.0 PREVIEW
+node:duelist11	Sand Disk Travel Distance	small	unmatched	5% increased Sand Disk Travel Distance	false	0	[]	1.0 PREVIEW
+node:duelist112	Readied Stance Damage	small	unmatched	15% increased Damage if you have used a skill from Ready Stance Recently	false	0	[]	1.0 PREVIEW
+node:duelist12	Sand Disk Travel Distance	small	unmatched	5% increased Sand Disk Travel Distance	false	0	[]	1.0 PREVIEW
+node:duelist13	Sand Disk Area	small	unmatched	Sand Disks have 6% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:duelist14	Sand Disk Area	small	unmatched	Sand Disks have 6% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:duelist15	Readied Stance Damage	small	unmatched	15% increased Damage if you have used a skill from Ready Stance Recently	false	0	[]	1.0 PREVIEW
+node:duelist16	Readied Stance Damage	small	unmatched	15% increased Damage if you have used a skill from Ready Stance Recently	false	0	[]	1.0 PREVIEW
+node:duelist21_	Damage while Buried Blade in Presence	small	unmatched	12% increased Damage while a Buried Blade is in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist22	Damage while Buried Blade in Presence	small	unmatched	12% increased Damage while a Buried Blade is in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist25	Reduced Readied Movement Penalty	small	unmatched	10% reduced Movement Speed Penalty while Readied	false	0	[]	1.0 PREVIEW
+node:duelist27	Damage while Buried Blade in Presence	small	unmatched	12% increased Damage while a Buried Blade is in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist28	Buried Blade Limit	small	unmatched	+1 to Buried Blade Limit	false	0	[]	1.0 PREVIEW
+node:duelist29	Buried Blade Limit	small	unmatched	+1 to Buried Blade Limit	false	0	[]	1.0 PREVIEW
+node:duelist30	Bladekeeper	notable	unmatched	2% increased Rage effect per Buried Blade in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist31	Vastiri Storm	notable	unmatched	Sand Disks have 20% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:duelist31	Vastiri Storm	notable	unmatched	30% reduced Sand Disk Travel Distance	false	1	[]	1.0 PREVIEW
+node:duelist32	Master of the Arena	notable	unmatched	When you have both Champion of Sarn and Champion of Theopolis become a Master of the Arena for 20 seconds instead	false	0	[]	1.0 PREVIEW
+node:duelist33	Throne of Blades	notable	unmatched	35% increased Damage while at least 5 Buried Blades are in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist34	Champion of Sarn	notable	unmatched	Gain Champion of Sarn for 8 seconds when you enter a Sand Stance	false	0	[]	1.0 PREVIEW
+node:duelist35	Champion of Theopolis	notable	unmatched	Gain Champion of Theopolis for 8 seconds when you enter a Blood Stance	false	0	[]	1.0 PREVIEW
+node:duelist36	Blademaster	notable	unmatched	+3 to Buried Blade Limit	false	0	[]	1.0 PREVIEW
+node:duelist39	Perpetual Motion	notable	unmatched	25% increased Mana Cost Efficiency of Channelling Skills	false	1	[]	1.0 PREVIEW
+node:duelist40	Dekhara Swiftness	notable	unmatched	Sand Disks have 20% reduced Area of Effect	false	1	[]	1.0 PREVIEW
+node:duelist40	Dekhara Swiftness	notable	unmatched	20% increased Sand Disk Travel Distance	false	2	[]	1.0 PREVIEW
+node:duelist44	Stomped	notable	unmatched	50% increased Critical Damage Bonus against Stunned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Stunned"}], "type": "INC", "value": 50}]	1.0 PREVIEW
+node:duelist47	Rivers of Blood	notable	unmatched	Enemies you kill on Blood Ground have a 10% chance to explode, dealing a tenth of their maximum Life as Physical Damage	false	0	[]	1.0 PREVIEW
+node:duelist48	Blade Capacitor	notable	unmatched	35% increased Lightning Damage while at least 5 Buried Blades are in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist49	Blade Transistor	notable	unmatched	2% increased Magnitude of Shock you inflict per Buried Blade in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist51	Ready to Strike	notable	unmatched	25% reduced Movement Speed Penalty while Readied	false	0	[]	1.0 PREVIEW
+node:duelist53	Grandstanding	notable	unmatched	20% increased effect of Intimidate	false	0	[]	1.0 PREVIEW
+node:duelist54	Vial of Blood	notable	unmatched	30% increased amount of Life Leeched if you've used a Life Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:duelist55	A Thirst for More	notable	unmatched	Recover 3% of maximum Life on Kill if you have used a Life Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:duelist56	Damage while Buried Blade in Presence	small	unmatched	12% increased Damage while a Buried Blade is in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist57	Rage on Hit with Buried Blades in Presence	small	unmatched	Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Condition:CanGainRage", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:duelist58	Rage on Hit with Buried Blades in Presence	small	unmatched	Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Condition:CanGainRage", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:duelist59	Damage while Buried Blade in Presence	small	unmatched	12% increased Damage while a Buried Blade is in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist64	Rage on Hit with Buried Blades in Presence	small	unmatched	Gain 1 Rage on Melee Hit while a Buried Blade is in your Presence	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Condition:CanGainRage", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:duelist65	Damage while Buried Blade in Presence	small	unmatched	12% increased Damage while a Buried Blade is in your Presence	false	0	[]	1.0 PREVIEW
+node:duelist75	Readied Stance Damage	small	unmatched	15% increased Damage if you have used a skill from Ready Stance Recently	false	0	[]	1.0 PREVIEW
+node:duelist78	Readied Stance Damage	small	unmatched	15% increased Damage if you have used a skill from Ready Stance Recently	false	0	[]	1.0 PREVIEW
+node:duelist82___	Reduced Readied Movement Penalty	small	unmatched	10% reduced Movement Speed Penalty while Readied	false	0	[]	1.0 PREVIEW
+node:duelist91	Reduced Readied Movement Penalty	small	unmatched	10% reduced Movement Speed Penalty while Readied	false	0	[]	1.0 PREVIEW
+node:elemental_attacks9	Crystal Elixir	notable	unmatched	50% increased Elemental Damage with Attack Skills if you've used a Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:endurance_charges10	Armour if Consumed Endurance Charge	small	unmatched	20% increased Armour if you've consumed an Endurance Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:endurance_charges11	Armour if Consumed Endurance Charge	small	unmatched	20% increased Armour if you've consumed an Endurance Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:endurance_charges12	Armour if Consumed Endurance Charge	small	unmatched	20% increased Armour if you've consumed an Endurance Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:endurance_charges13	Fire Damage if Consumed Endurance Charge	small	unmatched	18% increased Fire Damage if you've consumed an Endurance Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:endurance_charges14	Fire Damage if Consumed Endurance Charge	small	unmatched	18% increased Fire Damage if you've consumed an Endurance Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:endurance_charges15	Fire Damage if Consumed Endurance Charge	small	unmatched	18% increased Fire Damage if you've consumed an Endurance Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:endurance_charges16_	Flare	notable	unmatched	Gain 15% of Damage as Extra Fire Damage if you've consumed an Endurance Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:enemies_on_full_life1	Ambush Critical Damage	small	unmatched	Opening Blows have 30% increased Critical Damage Bonus	false	0	[]	1.0 PREVIEW
+node:enemies_on_full_life2	Ambush Critical Damage	small	unmatched	Opening Blows have 30% increased Critical Damage Bonus	false	0	[]	1.0 PREVIEW
+node:enemies_on_full_life4	Opening Strike Damage	small	unmatched	Opening Blows deal 24% increased Damage	false	0	[]	1.0 PREVIEW
+node:enemies_on_full_life7	Opening Strike Damage	small	unmatched	Opening Blows deal 24% increased Damage	false	0	[]	1.0 PREVIEW
+node:enemies_on_full_life9	First Approach	notable	unmatched	Opening Blows deal 60% increased Damage	false	1	[]	1.0 PREVIEW
+node:energy_shield10_	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:energy_shield10_	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:energy_shield11	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:energy_shield11	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:energy_shield37	Dampening Shield	notable	unmatched	Add 12% of maximum Energy Shield to your Stun Threshold	false	1	[]	1.0 PREVIEW
+node:energy_shield37	Dampening Shield	notable	unmatched	Add 12% of maximum Energy Shield to your Ailment Threshold	false	2	[]	1.0 PREVIEW
+node:energy_shield_recovery25_	Arcane Mixtures	notable	unmatched	10% increased Cast Speed if you've used a Mana Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:fire61	Engineered Blaze	notable	unmatched	4% increased Area of Effect for Attacks per Enemy you've Ignited in the past 8 seconds, up to 40%	false	0	[]	1.0 PREVIEW
+node:fire76	Rhythm of Fire	notable	unmatched	5% Surpassing chance for Slam Skills to cause an Aftershock	false	1	[]	1.0 PREVIEW
+node:fissure10	Fissure Duration	small	unmatched	Skills which create Fissures have 10% increased Duration	false	0	[]	1.0 PREVIEW
+node:fissure11	Chance for Additional Fissures	small	unmatched	10% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:fissure12	Chance for Branching Fissures	small	unmatched	12% Surpassing Chance for Fissures to Branch an additional time	false	0	[]	1.0 PREVIEW
+node:fissure13	Chance for Branching Fissures	small	unmatched	12% Surpassing Chance for Fissures to Branch an additional time	false	0	[]	1.0 PREVIEW
+node:fissure14	Chance for Additional Fissures	small	unmatched	10% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:fissure15	Chance for Additional Fissures	small	unmatched	10% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:fissure16	Devastation	notable	unmatched	30% Surpassing Chance to create an additional Fissure	false	0	[]	1.0 PREVIEW
+node:fissure17_	Ruination	notable	unmatched	30% Surpassing Chance for Fissures to Branch an additional time	false	0	[]	1.0 PREVIEW
+node:fissure18	Despoliation	notable	unmatched	Fissures created by Empowered Attacks create Jagged Ground with a radius of 2 metres at the end of the Fissures	false	0	[]	1.0 PREVIEW
+node:fissure19	Kaom's Roar	notable	unmatched	Your Warcries cause your Molten Fissures to Aftershock	false	0	[]	1.0 PREVIEW
+node:fissure20_	Cataclysm	notable	unmatched	Your Molten Fissures Aftershock every 4 seconds	false	0	[]	1.0 PREVIEW
+node:fissure3	Fissure Damage	small	unmatched	Skills which create Fissures deal 12% increased Damage	false	0	[]	1.0 PREVIEW
+node:fissure4	Fissure Damage	small	unmatched	Skills which create Fissures deal 12% increased Damage	false	0	[]	1.0 PREVIEW
+node:fissure5	Fissure Damage	small	unmatched	Skills which create Fissures deal 12% increased Damage	false	0	[]	1.0 PREVIEW
+node:fissure6	Fissure Damage	small	unmatched	Skills which create Fissures deal 12% increased Damage	false	0	[]	1.0 PREVIEW
+node:fissure7	Fissure Damage	small	unmatched	Skills which create Fissures deal 12% increased Damage	false	0	[]	1.0 PREVIEW
+node:fissure8	Fissure Duration	small	unmatched	Skills which create Fissures have 10% increased Duration	false	0	[]	1.0 PREVIEW
+node:fissure9	Fissure Duration	small	unmatched	Skills which create Fissures have 10% increased Duration	false	0	[]	1.0 PREVIEW
+node:flasks26	Viridi's Boon	notable	unmatched	Gain Onslaught when you use a Flask	false	0	[]	1.0 PREVIEW
+node:flasks26	Viridi's Boon	notable	unmatched	Remove Poison on you when you use a Life Flask	false	1	[]	1.0 PREVIEW
+node:flasks6	Autumn Forest	notable	unmatched	20% increased Skill Effect Duration for Plant Skills	false	1	[]	1.0 PREVIEW
+node:flasks7	Spring Forest	notable	unmatched	Overgrow allied Plants in your Presence when you use a Flask	false	1	[]	1.0 PREVIEW
+node:fragment1	Fragment Skill Area of Effect	small	unmatched	Fragment Skills have 8% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:fragment2_	Fragment Skill Area of Effect	small	unmatched	Fragment Skills have 8% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:fragment3	Fragment Skill Area of Effect	small	unmatched	Fragment Skills have 8% increased Area of Effect	false	0	[]	1.0 PREVIEW
+node:fragment35	Glaciated	notable	unmatched	Fragment Skills have 10% increased Area of Effect per second of Detonation Time	false	0	[]	1.0 PREVIEW
+node:fragment36	Congelation	notable	unmatched	Fragment Skills deal 50% increased Damage	false	0	[]	1.0 PREVIEW
+node:fragment36	Congelation	notable	unmatched	Fragment Skills have 30% increased Detonation Time	false	1	[]	1.0 PREVIEW
+node:fragment37	Avalanche	notable	unmatched	Fragment Skills have 30% reduced Detonation Time	false	0	[]	1.0 PREVIEW
+node:fragment37	Avalanche	notable	unmatched	Fragment Skills fire 1 additional Projectiles	false	1	[]	1.0 PREVIEW
+node:fragment8	Fragment Skill Detonation Time	small	unmatched	Fragment Skills have 10% increased Detonation Time	false	0	[]	1.0 PREVIEW
+node:fragment9	Fragment Skill Detonation Time	small	unmatched	Fragment Skills have 10% increased Detonation Time	false	0	[]	1.0 PREVIEW
+node:freeze_and_chill_mitigation10	Slippery Ice	notable	unmatched	You are Unaffected by Chill while Dodge Rolling	false	1	[]	1.0 PREVIEW
+node:freeze_and_chill_mitigation12	Icebreaker	notable	unmatched	Add 50% of maximum Energy Shield to your Freeze Threshold	false	0	[]	1.0 PREVIEW
+node:frenzy_charges1	Damage if Consumed Frenzy Charge	small	unmatched	15% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:frenzy_charges2	Damage if Consumed Frenzy Charge	small	unmatched	15% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:frenzy_charges3	Damage if Consumed Frenzy Charge	small	unmatched	15% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:frenzy_charges7_	Frenetic	notable	unmatched	35% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:hazards18	Pefected Priming	notable	unmatched	Hazards gain 25% Critical Damage Bonus per second while armed, up to 100%	false	0	[]	1.0 PREVIEW
+node:hazards3	Escalating Mayhem	notable	unmatched	10% increased Damage for each Hazard triggered in the last 8 seconds, up to 50%	false	0	[]	1.0 PREVIEW
+node:hazards4	Efficient Contraptions	notable	unmatched	Hazards have 15% Surpassing Chance to Rearm	false	0	[]	1.0 PREVIEW
+node:hazards5	Hazard Rearm Chance	small	unmatched	Hazards have 5% Surpassing Chance to Rearm	false	0	[]	1.0 PREVIEW
+node:life_flasks11	Weary Traveller	notable	unmatched	20% increased Deflection Rating if you've used a Life Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:life_flasks25_	Succour	notable	unmatched	40% increased Life Regeneration rate if you've used a Life Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:life_flasks32	Heavy Drinker	notable	unmatched	Life Flasks applied to you grant Guard for 4 seconds equal to 8% of the Life Recovery they apply	false	1	[]	1.0 PREVIEW
+node:life_flasks42	Lavianga's Brew	notable	unmatched	30% increased Mana Cost Efficiency of Attacks if you've	false	0	[]	1.0 PREVIEW
+node:life_flasks42	Lavianga's Brew	notable	unmatched	used a Mana Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:life_flasks43	Tukohama's Brew	notable	unmatched	50% of Skill Mana costs Converted to Life Costs if you've used a Life Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:life_flasks55	Emergency Cork	notable	unmatched	Remove Corrupted Blood from you when you use a Life Flask	false	0	[]	1.0 PREVIEW
+node:life_flasks55	Emergency Cork	notable	unmatched	40% of Life Flask Recovery applied Instantly when on Low Life	false	1	[]	1.0 PREVIEW
+node:life_flasks55	Emergency Cork	notable	unmatched	Remove Bleeding on you when you use a Life Flask	false	2	[]	1.0 PREVIEW
+node:life_flasks57	Spring Well	notable	unmatched	10% of Life Recovery from Flasks also applies to Mana	false	1	[]	1.0 PREVIEW
+node:life_flasks58_	Forager	notable	unmatched	50% increased Accuracy Rating if you've used a Life Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:life_flasks59	Strong Brew	notable	unmatched	20% increased Damage if you've used a Life Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:life_flasks5_	Hale Traveller	notable	unmatched	20% increased Evasion Rating if you've used a Life Flask in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:life_flasks60	The Cup Runneth Over	notable	unmatched	Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low Mana	false	0	[]	1.0 PREVIEW
+node:life_flasks60	The Cup Runneth Over	notable	unmatched	Mana Flasks gain 0.5 charges per Second while they have less than 10 charges	false	1	[]	1.0 PREVIEW
+node:life_flasks61	Grounded Chalice	notable	unmatched	Remove Shock on you when you use a Mana Flask	false	2	[]	1.0 PREVIEW
+node:life_flasks62	Deep Chalice	notable	unmatched	Remove Chill on you when you use a Mana Flask	false	2	[]	1.0 PREVIEW
+node:life_flasks63	Tempered Chalice	notable	unmatched	Remove Ignite on you when you use a Mana Flask	false	2	[]	1.0 PREVIEW
+node:life_leech18	Vial of Tainted Blood	notable	unmatched	Your next Strike Skill is Vampirically Boosted after using a Life Flask	false	0	[]	1.0 PREVIEW
+node:life_leech26	Readied Recovery	notable	unmatched	Skills used while Readied have 30% increased amount Leeched	false	1	[]	1.0 PREVIEW
+node:lightning_penetration29	Electrotherapy	notable	unmatched	20% increased Electrocution Duration	false	1	[]	1.0 PREVIEW
+node:mace11	Mace Aftershock Chance	small	unmatched	8% Surpassing chance for Mace Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:mace12	Mace Aftershock Chance	small	unmatched	8% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:mace13	Mace Aftershock Chance	small	unmatched	8% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:mace15	Split the Earth	notable	unmatched	20% Surpassing chance for Mace Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:mace8	Mace Aftershock Chance and Stun Buildup	small	unmatched	5% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	1	[]	1.0 PREVIEW
+node:mana_flasks10	Altered Brain Chemistry	notable	unmatched	10% increased Mana Recovery Rate if you've used a Mana Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:mana_flasks11	Wellspring	notable	unmatched	30% of Mana Recovery from Flasks also applies to Life	false	1	[]	1.0 PREVIEW
+node:mana_flasks13	Warding Potions	notable	unmatched	Remove a Curse on you when you use a Mana Flask	false	1	[]	1.0 PREVIEW
+node:mana_flasks18	Celestial Concoction	notable	unmatched	Increases and Reductions to Mana Regeneration Rate also	false	0	[]	1.0 PREVIEW
+node:mana_flasks18	Celestial Concoction	notable	unmatched	apply to amount of Mana Recovered by Flasks	false	1	[]	1.0 PREVIEW
+node:mana_flasks22	Blackfire Brew	notable	unmatched	Remove Ignite on you when you use a Mana Flask	false	2	[]	1.0 PREVIEW
+node:mana_flasks23	Fortified Flask	notable	unmatched	20% of Damage is taken from Mana before Life if you've	false	0	[]	1.0 PREVIEW
+node:mana_flasks23	Fortified Flask	notable	unmatched	used a Mana Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:mana_flasks24	Mana Flask Recovery and Damage from Mana	small	unmatched	2% of Damage is taken from Mana before Life if you've	false	1	[]	1.0 PREVIEW
+node:mana_flasks24	Mana Flask Recovery and Damage from Mana	small	unmatched	used a Mana Flask in the past 8 seconds	false	2	[]	1.0 PREVIEW
+node:mana_flasks25	Mana Flask Recovery and Damage from Mana	small	unmatched	2% of Damage is taken from Mana before Life if you've	false	1	[]	1.0 PREVIEW
+node:mana_flasks25	Mana Flask Recovery and Damage from Mana	small	unmatched	used a Mana Flask in the past 8 seconds	false	2	[]	1.0 PREVIEW
+node:mana_flasks26	Mana Flask Recovery and Damage from Mana	small	unmatched	2% of Damage is taken from Mana before Life if you've	false	1	[]	1.0 PREVIEW
+node:mana_flasks26	Mana Flask Recovery and Damage from Mana	small	unmatched	used a Mana Flask in the past 8 seconds	false	2	[]	1.0 PREVIEW
+node:mana_flasks32_	Spell Damage and Mana Flask Recovery	small	unmatched	12% increased Spell Damage if you've used a Mana Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:mana_flasks33	Spell Damage and Mana Flask Recovery	small	unmatched	12% increased Spell Damage if you've used a Mana Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:mana_flasks34	Conjurer's Cocktail	notable	unmatched	30% chance to gain a random Elemental Infusion when you use a Mana Flask	false	0	[]	1.0 PREVIEW
+node:mana_flasks35	Potent Port	notable	unmatched	30% increased Spell Damage if you've used a Mana Flask in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:mana_leech19	Shuriken 	notable	unmatched	You can apply +2 Maximum Impales on targets	false	0	[]	1.0 PREVIEW
+node:mana_leech19	Shuriken 	notable	unmatched	25% Surpassing chance to extract an additional Impale	false	1	[]	1.0 PREVIEW
+node:mana_leech6	Surpassing Impale Extraction Chance	small	unmatched	15% Surpassing chance to extract an additional Impale	false	0	[]	1.0 PREVIEW
+node:melee10	Melee Damage	small	unmatched	15% increased Melee Damage with Hits on targets within 2 metres	false	0	[]	1.0 PREVIEW
+node:melee11	Melee Damage	small	unmatched	15% increased Melee Damage with Hits on targets within 2 metres	false	0	[]	1.0 PREVIEW
+node:melee22	Melee Accuracy	small	unmatched	10% increased Accuracy Rating with Melee Weapons	true	0	[{"fields": {}, "flags": 4294967296, "keywordFlags": 0, "name": "Accuracy", "tags": [], "type": "INC", "value": 10}]	1.0 PREVIEW
+node:melee28	Critical Damage while Readied	small	unmatched	Skills used while Readied have 20% increased Critical Damage Bonus	false	0	[]	1.0 PREVIEW
+node:melee31	Infused Edge	notable	unmatched	Recover 2% of maximum Mana on kill against enemies affected by Necrotic Poison	false	1	[]	1.0 PREVIEW
+node:melee33	In Your Face	notable	unmatched	40% increased Melee Damage with Hits on targets within 2 metres	false	0	[]	1.0 PREVIEW
+node:melee34	Viciousness	notable	unmatched	3% increased Attack Speed per Enemy within 2 metres	false	0	[]	1.0 PREVIEW
+node:melee36_	Unerring Impact	notable	unmatched	20% increased Accuracy Rating with Melee Weapons	true	0	[{"fields": {}, "flags": 4294967296, "keywordFlags": 0, "name": "Accuracy", "tags": [], "type": "INC", "value": 20}]	1.0 PREVIEW
+node:melee39	Deadly Flourish	notable	unmatched	Skills used while Readied have 50% increased Critical Damage Bonus	false	0	[]	1.0 PREVIEW
+node:melee40	Initiative	notable	unmatched	Skills used while Readied Gain 5% of Damage as Extra Physical Damage	false	0	[]	1.0 PREVIEW
+node:melee40	Initiative	notable	unmatched	Skills used while Readied have 10% increased Area of Effect	false	1	[]	1.0 PREVIEW
+node:melee41	Readied Stance Damage and Critical Damage while Readied	small	unmatched	Skills used while Readied have 10% increased Critical Damage Bonus	false	0	[]	1.0 PREVIEW
+node:melee41	Readied Stance Damage and Critical Damage while Readied	small	unmatched	10% increased Damage if you have used a skill from Ready Stance Recently	false	1	[]	1.0 PREVIEW
+node:melee42	Readied Stance Damage	small	unmatched	15% increased Damage if you have used a skill from Ready Stance Recently	false	0	[]	1.0 PREVIEW
+node:melee43	Readied Stance Damage	small	unmatched	15% increased Damage if you have used a skill from Ready Stance Recently	false	0	[]	1.0 PREVIEW
+node:mercenary_fire2	Danger Close	notable	unmatched	Skills consuming Heat Gain 15% of Damage as Extra Fire damage	false	0	[]	1.0 PREVIEW
+node:minion_offence13	Deadly Swarm	notable	unmatched	Minions gain 20% increased Movement Speed if they have dealt a Critical Hit Recently	false	1	[]	1.0 PREVIEW
+node:minion_offence15	Armed Force	notable	unmatched	Minions deal 30% increased Physical Damage	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "MinionModifier", "tags": [], "type": "LIST", "value": {"mod": {"flags": 0, "keywordFlags": 0, "name": "PhysicalDamage", "type": "INC", "value": 30}}}]	1.0 PREVIEW
+node:minion_offence34	Necrotic Touch	notable	unmatched	Enemies your Undead Minions Critically Hit have 75% reduced Life Regeneration Rate for 4 seconds	false	0	[]	1.0 PREVIEW
+node:oracle_bear_addon1	Shapeshifted Aftershock Chance	small	unmatched	10% Surpassing chance for Shapeshift Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:oracle_bear_addon2__	Echoes of Ferocity	notable	unmatched	15% Surpassing chance for Shapeshift Slam Skills you use yourself to cause an Aftershock	false	0	[]	1.0 PREVIEW
+node:oracle_slow_crits4__	Calculated Hunter	notable	unmatched	50% increased Critical Damage Bonus against Unique Enemies	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CritMultiplier", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "RareOrUnique"}], "type": "INC", "value": 50}]	1.0 PREVIEW
+node:passive_keystone_alternate_es_recovery	Scarred Faith	keystone	unmatched	5% of Physical Damage prevented Recouped as Energy Shield per monster Power	false	0	[]	1.0 PREVIEW
+node:passive_keystone_alternate_es_recovery	Scarred Faith	keystone	unmatched	Energy Shield does not Recharge	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "NoEnergyShieldRecharge", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:passive_keystone_alternate_es_recovery	Scarred Faith	keystone	unmatched	You cannot Recover Energy Shield from Regeneration	false	2	[]	1.0 PREVIEW
+node:passive_keystone_alternate_es_recovery	Scarred Faith	keystone	unmatched	You cannot Recover Energy Shield to above Armour	true	3	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ArmourESRecoveryCap", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+node:passive_keystone_arcane_archery	Arcane Archery	keystone	unmatched	You can equip a Wand while wielding a Bow	false	0	[]	1.0 PREVIEW
+node:passive_keystone_arcane_archery	Arcane Archery	keystone	unmatched	50% less bonuses gained from Equipped Wand	false	1	[]	1.0 PREVIEW
+node:passive_keystone_darkness	Embrace the Night	keystone	unmatched	Base Maximum Nightguard is 100	false	1	[]	1.0 PREVIEW
+node:passive_keystone_darkness	Embrace the Night	keystone	unmatched	+10 to Maximum Nightguard per Level	false	2	[]	1.0 PREVIEW
+node:passive_keystone_darkness	Embrace the Night	keystone	unmatched	If you would lose Energy Shield or Life from taking Damage, Reserve that much Nightguard instead if able	false	3	[]	1.0 PREVIEW
+node:passive_keystone_darkness	Embrace the Night	keystone	unmatched	Nightguard Reservation lasts for 5 seconds	false	4	[]	1.0 PREVIEW
+node:passive_keystone_emergency_aid	Emergency Aid	keystone	unmatched	Your Companions use your Life Flasks when reaching Low Life	false	0	[]	1.0 PREVIEW
+node:passive_keystone_indominatable_will	Indomitable Will	keystone	unmatched	Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead	false	0	[]	1.0 PREVIEW
+node:passive_keystone_pain_attunement	Pain Attunement	keystone	unmatched	Deal 20% more Damage for 8 seconds when you are Hit by an Enemy when on Low Life	false	0	[]	1.0 PREVIEW
+node:passive_keystone_pain_attunement	Pain Attunement	keystone	unmatched	Hits against you have 50% more Critical Damage Bonus	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "EnemyModifier", "tags": [], "type": "LIST", "value": {"mod": {"flags": 4, "keywordFlags": 0, "name": "CritMultiplier", "type": "MORE", "value": 50}}}]	1.0 PREVIEW
+node:passive_keystone_trarthan_rebellion_technique	Trarthan Ingenuity	keystone	unmatched	You can use Grenade Skills with any Main Hand Martial Weapon	false	0	[]	1.0 PREVIEW
+node:passive_keystone_trarthan_rebellion_technique	Trarthan Ingenuity	keystone	unmatched	Grenade Skills require consuming 10 Mana Flask charges	false	1	[]	1.0 PREVIEW
+node:passive_keystone_unwavering_stance_	Unwavering Stance	keystone	unmatched	Hits taken while Sprinting only cause 35% Heavy Stun buildup	false	1	[]	1.0 PREVIEW
+node:passive_keystone_unwavering_stance_	Unwavering Stance	keystone	unmatched	Movement Speed bonus from Sprinting is halved	false	2	[]	1.0 PREVIEW
+node:passive_keystone_withering_disintegration	Withering Disintegration	keystone	unmatched	Withered you inflict also increases Chaos Hit Damage Taken	false	0	[]	1.0 PREVIEW
+node:passive_keystone_withering_disintegration	Withering Disintegration	keystone	unmatched	You deal no Damage over Time	false	1	[]	1.0 PREVIEW
+node:physical34	Shredding Force	notable	unmatched	10% increased Critical Damage Bonus for each Enemy you've Pinned in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:physical35	Ossification	notable	unmatched	Gain 15% of Damage as Extra Physical Damage against Pinned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "DamageGainAsPhysical", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Pinned"}], "type": "BASE", "value": 15}]	1.0 PREVIEW
+node:physical67	Return to Nature	notable	unmatched	20% increased Skill Effect Duration for Plant Skills	false	1	[]	1.0 PREVIEW
+node:physical_witch12	Bone Spike	notable	unmatched	Bone Spells remove 1 Defiler if able to gain 30% increased Critical Hit Chance	false	0	[]	1.0 PREVIEW
+node:physical_witch13	Crypt Keeper	notable	unmatched	Every 3 seconds, Consume a Corpse in your Presence to gain 1 Defiler	false	0	[]	1.0 PREVIEW
+node:physical_witch22	Might of the Ossuary	notable	unmatched	Hits ignore Physical Damage Reduction of Pinned Enemy Monsters	false	0	[]	1.0 PREVIEW
+node:physical_witch26	Damage against Pinned Enemies	small	unmatched	15% increased Damage with Hits against Pinned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 262144, "name": "Damage", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Pinned"}], "type": "INC", "value": 15}]	1.0 PREVIEW
+node:physical_witch28	Damage against Pinned Enemies	small	unmatched	15% increased Damage with Hits against Pinned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 262144, "name": "Damage", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Pinned"}], "type": "INC", "value": 15}]	1.0 PREVIEW
+node:physical_witch29	Damage against Pinned Enemies	small	unmatched	15% increased Damage with Hits against Pinned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 262144, "name": "Damage", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Pinned"}], "type": "INC", "value": 15}]	1.0 PREVIEW
+node:physical_witch30	Eternal Agony	notable	unmatched	Enemies Pinned by you deal 25% reduced Damage	false	0	[]	1.0 PREVIEW
+node:physical_witch30	Eternal Agony	notable	unmatched	Curses on Enemies Pinned by you do not expire	false	1	[]	1.0 PREVIEW
+node:physical_witch34_	Excruciation	notable	unmatched	30% increased Damage with Hits against Pinned Enemies	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 262144, "name": "Damage", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Pinned"}], "type": "INC", "value": 30}]	1.0 PREVIEW
+node:physical_witch34_	Excruciation	notable	unmatched	Impales inflicted on targets Pinned by you have 50% increased Magnitude	false	1	[]	1.0 PREVIEW
+node:physical_witch8	Bone Armour	notable	unmatched	Take -150 Physical Damage from Hits while you have Defiler	false	0	[]	1.0 PREVIEW
+node:physical_witch8	Bone Armour	notable	unmatched	Lose 1 Defiler when you take Physical Damage from a Hit	false	1	[]	1.0 PREVIEW
+node:pin8	Pin their Motivation	notable	unmatched	Enemies Pinned by you cannot deal Critical Hits	false	1	[]	1.0 PREVIEW
+node:poise3	Fragment Skill Detonation Time	small	unmatched	Fragment Skills have 10% reduced Detonation Time	false	0	[]	1.0 PREVIEW
+node:poise39	Hoarfrost	notable	unmatched	Fragment Skills fire 3 additional Projectiles if no Fragments have been triggered Recently	false	0	[]	1.0 PREVIEW
+node:poise39	Hoarfrost	notable	unmatched	Fragment Skills have 25% increased Freeze Buildup	false	1	[]	1.0 PREVIEW
+node:poise4	Fragment Skill Detonation Time	small	unmatched	Fragment Skills have 10% reduced Detonation Time	false	0	[]	1.0 PREVIEW
+node:poise5	Fragment Skill Detonation Time	small	unmatched	Fragment Skills have 10% reduced Detonation Time	false	0	[]	1.0 PREVIEW
+node:poise6	Fragment Skill Freeze Buildup	small	unmatched	Fragment Skills have 15% increased Freeze Buildup	false	0	[]	1.0 PREVIEW
+node:poise7	Fragment Skill Freeze Buildup	small	unmatched	Fragment Skills have 15% increased Freeze Buildup	false	0	[]	1.0 PREVIEW
+node:power_charges16	Well of Power	notable	unmatched	20% increased Critical Damage Bonus if you've consumed a Power Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:power_charges4	Critical Damage when consuming a Power Charge	small	unmatched	20% increased Critical Damage Bonus if you've consumed a Power Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:power_charges5	Critical Damage when consuming a Power Charge	small	unmatched	20% increased Critical Damage Bonus if you've consumed a Power Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:power_charges6_	Critical Damage when consuming a Power Charge	small	unmatched	20% increased Critical Damage Bonus if you've consumed a Power Charge in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:power_endurance_charges4	Endurance Charge Duration and Armour	small	unmatched	10% increased Armour if you've consumed an Endurance Charge in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:power_endurance_charges5	Endurance Charge Duration and Armour	small	unmatched	10% increased Armour if you've consumed an Endurance Charge in the past 8 seconds	false	1	[]	1.0 PREVIEW
+node:remnant10	Arcane Remnants	notable	unmatched	Regenerate 2% of maximum Mana per second if you have collected a Remnant Recently	false	0	[]	1.0 PREVIEW
+node:remnant9	Vigorous Remnants	notable	unmatched	Regenerate 2% of maximum Life per second if you have collected a Remnant Recently	false	0	[]	1.0 PREVIEW
+node:shadow_impale1	Lasting Anguish	notable	unmatched	20% reduced Life Regeneration Rate of targets per Impale you have Extracted from them in the past 8 seconds	false	0	[]	1.0 PREVIEW
+node:shadow_impale1	Lasting Anguish	notable	unmatched	25% Surpassing chance to extract an additional Impale	false	1	[]	1.0 PREVIEW
+node:shadow_impale16	Maximum Impales	small	unmatched	You can apply +2 Maximum Impales on targets	false	0	[]	1.0 PREVIEW
+node:shadow_impale17_	Maximum Impales	small	unmatched	You can apply +2 Maximum Impales on targets	false	0	[]	1.0 PREVIEW
+node:shadow_impale18	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_impale19	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_impale2	Vivisection	notable	unmatched	You can apply +5 Maximum Impales on targets	false	0	[]	1.0 PREVIEW
+node:shadow_impale20	Surpassing Extraction Chance	small	unmatched	15% Surpassing chance to extract an additional Impale	false	0	[]	1.0 PREVIEW
+node:shadow_impale21	Surpassing Extraction Chance	small	unmatched	15% Surpassing chance to extract an additional Impale	false	0	[]	1.0 PREVIEW
+node:shadow_impale22	Surpassing Extraction Chance	small	unmatched	15% Surpassing chance to extract an additional Impale	false	0	[]	1.0 PREVIEW
+node:shadow_impale23_	Shade Damage	small	unmatched	12% increased damage with Shades	false	0	[]	1.0 PREVIEW
+node:shadow_impale24	Shade Duration	small	unmatched	15% increased Shade duration	false	0	[]	1.0 PREVIEW
+node:shadow_impale3	Blighted Barbs	notable	unmatched	2% increased Magnitude of Curses you inflict on targets per Impale on them up to 20%	false	0	[]	1.0 PREVIEW
+node:shadow_impale5__	Torturer's Thrill	notable	unmatched	4% increased Impale Magnitude per Impale you have extracted in the past 8 seconds, up to 40%	false	0	[]	1.0 PREVIEW
+node:shadow_impale6	Necrosectomy	notable	unmatched	15% increased Impale Magnitude per Necrotic Poison on target, up to a maximum of 45%	false	0	[]	1.0 PREVIEW
+node:shadow_impale9	Surpassing Impale Extraction Chance	small	unmatched	15% Surpassing chance to extract an additional Impale	false	0	[]	1.0 PREVIEW
+node:shadow_poison2_	Instilled Venom	notable	unmatched	10% chance to Wither on Hit for 4 seconds per Necrotic Poison on targets	false	1	[]	1.0 PREVIEW
+node:shadow_poison3	Festering Wounds	notable	unmatched	1% increased Magnitude of Poison you inflict per Impale on target	false	1	[]	1.0 PREVIEW
+node:shadow_stealth1	Eye for Trouble	notable	unmatched	30% increased Damage against High Alert Enemies	false	0	[]	1.0 PREVIEW
+node:shadow_stealth1	Eye for Trouble	notable	unmatched	30% increased Flask Charges gained on kill from High Alert Enemies	false	1	[]	1.0 PREVIEW
+node:shadow_stealth10	Maximum Darkness	small	unmatched	+3 to Maximum Darkness	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Darkness", "tags": [], "type": "BASE", "value": 3}]	1.0 PREVIEW
+node:shadow_stealth11	Shade Duration	small	unmatched	15% increased Shade duration	false	0	[]	1.0 PREVIEW
+node:shadow_stealth12	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_stealth13	Maximum Darkness	small	unmatched	+3 to Maximum Darkness	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Darkness", "tags": [], "type": "BASE", "value": 3}]	1.0 PREVIEW
+node:shadow_stealth14	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_stealth15	Mana Regeneration while Stealthed	small	unmatched	20% increased Mana Regeneration rate while in Stealth	false	0	[]	1.0 PREVIEW
+node:shadow_stealth16	Movement Speed while Stealthed	small	unmatched	3% increased Movement Speed while in Stealth	false	0	[]	1.0 PREVIEW
+node:shadow_stealth17	Mana Regeneration while Stealthed	small	unmatched	20% increased Mana Regeneration rate while in Stealth	false	0	[]	1.0 PREVIEW
+node:shadow_stealth18	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_stealth19	Shade Duration	small	unmatched	15% increased Shade duration	false	0	[]	1.0 PREVIEW
+node:shadow_stealth2	Teachings of the Brotherhood	notable	unmatched	-1 second to Energy Shield Recharge Delay when you enter Stealth	false	0	[]	1.0 PREVIEW
+node:shadow_stealth2	Teachings of the Brotherhood	notable	unmatched	40% increased Mana Regeneration rate while in Stealth	false	1	[]	1.0 PREVIEW
+node:shadow_stealth20	Shade Duration	small	unmatched	15% increased Shade duration	false	0	[]	1.0 PREVIEW
+node:shadow_stealth21	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_stealth22_	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_stealth23_	Ambush Damage and Maximum Darkness	small	unmatched	8% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_stealth23_	Ambush Damage and Maximum Darkness	small	unmatched	+2 to Maximum Darkness	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Darkness", "tags": [], "type": "BASE", "value": 2}]	1.0 PREVIEW
+node:shadow_stealth24	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_stealth25	Substitution	notable	unmatched	You Recoup 10% of damage taken by your Shades as Life	false	0	[]	1.0 PREVIEW
+node:shadow_stealth25	Substitution	notable	unmatched	Shades have 25% increased maximum Life	false	1	[]	1.0 PREVIEW
+node:shadow_stealth26	Veil Beyond Death	notable	unmatched	Your Shades are Spectral	false	0	[]	1.0 PREVIEW
+node:shadow_stealth28	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_stealth29	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_stealth3	Commandments of Silence	notable	unmatched	1% Increased Blind Effect per Darkness spent in the last 8 seconds up to 30%	false	0	[]	1.0 PREVIEW
+node:shadow_stealth3	Commandments of Silence	notable	unmatched	1% Increased Chaos Damage per Darkness spent in the last 8 seconds up to 30%	false	1	[]	1.0 PREVIEW
+node:shadow_stealth30	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_stealth31	Shade Life	small	unmatched	Shades have 15% increased maximum Life	false	0	[]	1.0 PREVIEW
+node:shadow_stealth36	Shade Damage	small	unmatched	12% increased damage with Shades	false	0	[]	1.0 PREVIEW
+node:shadow_stealth37	Shade Damage	small	unmatched	12% increased damage with Shades	false	0	[]	1.0 PREVIEW
+node:shadow_stealth38	Shade Damage	small	unmatched	12% increased damage with Shades	false	0	[]	1.0 PREVIEW
+node:shadow_stealth39	Shade Damage	small	unmatched	12% increased damage with Shades	false	0	[]	1.0 PREVIEW
+node:shadow_stealth4	Dissimulation	notable	unmatched	+1 to Shade Limit	false	1	[]	1.0 PREVIEW
+node:shadow_stealth4	Dissimulation	notable	unmatched	Shades have 25% increased maximum Life	false	2	[]	1.0 PREVIEW
+node:shadow_stealth40	Shade Duration	small	unmatched	15% increased Shade duration	false	0	[]	1.0 PREVIEW
+node:shadow_stealth42	Shade Duration	small	unmatched	15% increased Shade duration	false	0	[]	1.0 PREVIEW
+node:shadow_stealth45	Whispers from the Dark	notable	unmatched	Enemies within 2 metres of your Shades are Haunted	false	0	[]	1.0 PREVIEW
+node:shadow_stealth5	Deceptive Coin	notable	unmatched	+1 to Shade Limit	false	0	[]	1.0 PREVIEW
+node:shadow_stealth6	A Debt to Darkness	notable	unmatched	+5 to Maximum Darkness	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "Darkness", "tags": [], "type": "BASE", "value": 5}]	1.0 PREVIEW
+node:shadow_stealth6	A Debt to Darkness	notable	unmatched	20% increased Shade duration	false	1	[]	1.0 PREVIEW
+node:shadow_stealth7	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_stealth8	Ambush Immobilisation Buildup	small	unmatched	20% increased Immobilisation Buildup with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_stealth9	Ambush Damage	small	unmatched	15% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+node:shadow_traps1	Specialty Sapper	notable	unmatched	Electrocute you inflict with Hazards can be Consumed an additional time	false	0	[]	1.0 PREVIEW
+node:shadow_traps1	Specialty Sapper	notable	unmatched	Freeze you inflict with Hazards can be Consumed an additional time	false	1	[]	1.0 PREVIEW
+node:shadow_traps1	Specialty Sapper	notable	unmatched	Hazards have 10% Surpassing Chance to Rearm	false	2	[]	1.0 PREVIEW
+node:shadow_traps13	Surpassing Trap Rearm Chance	small	unmatched	Traps have 5% Surpassing Chance to Rearm	false	0	[]	1.0 PREVIEW
+node:shadow_traps2	Careful Planning	notable	unmatched	Traps Triggered by breaking Stealth grant bonuses to the skills they Trigger based on order Triggered:	false	0	[]	1.0 PREVIEW
+node:shadow_traps2	Careful Planning	notable	unmatched	First Trap: 50% increased Damage	false	1	[]	1.0 PREVIEW
+node:shadow_traps2	Careful Planning	notable	unmatched	Second Trap: 50% increased Immobilisation Buildup	false	2	[]	1.0 PREVIEW
+node:shadow_traps2	Careful Planning	notable	unmatched	Third Trap: 50% increased Magnitude of Non-Damaging Ailments	false	3	[]	1.0 PREVIEW
+node:shadow_traps4	Mechanical Genius	notable	unmatched	10% increased Life Regeneration rate per Hazard Triggered in the past 8 seconds, up to 30%	false	0	[]	1.0 PREVIEW
+node:shadow_traps4	Mechanical Genius	notable	unmatched	10% increased Mana Regeneration rate per Hazard Triggered in the past 8 seconds, up to 30%	false	1	[]	1.0 PREVIEW
+node:shadow_traps6_	Catalytic Trigger	notable	unmatched	10% chance per Ailment on Enemies you kill to gain a Cooldown use of your Traps	false	0	[]	1.0 PREVIEW
+node:shield29	Block and Movement Penalty with Raised Shield	small	unmatched	5% reduced Movement Speed Penalty while Blocking	false	1	[]	1.0 PREVIEW
+node:shield30	Movement Penalty with Raised Shield	small	unmatched	10% reduced Movement Speed Penalty while Blocking	false	0	[]	1.0 PREVIEW
+node:shield32	Movement Penalty with Raised Shield	small	unmatched	10% reduced Movement Speed Penalty while Blocking	false	0	[]	1.0 PREVIEW
+node:shock_mitigation8_	Coursing Energy	notable	unmatched	Lightning Damage from Hits against enemies on Shocked Ground Contributes to Electrocution Buildup	false	0	[]	1.0 PREVIEW
+node:slam_area5	Behemoth	notable	unmatched	10% Surpassing chance for Slam Skills you use yourself to cause an Aftershock	false	2	[]	1.0 PREVIEW
+node:spells16	Spell Damage with Martial Weapons	small	unmatched	15% increased Spell Damage while wielding a Martial Weapon	false	0	[]	1.0 PREVIEW
+node:spells19	Spell Damage with Martial Weapons	small	unmatched	15% increased Spell Damage while wielding a Martial Weapon	false	0	[]	1.0 PREVIEW
+node:spells22	Spell Damage with Martial Weapons	small	unmatched	15% increased Spell Damage while wielding a Martial Weapon	false	0	[]	1.0 PREVIEW
+node:spells23	Spell Damage with Martial Weapons	small	unmatched	15% increased Spell Damage while wielding a Martial Weapon	false	0	[]	1.0 PREVIEW
+node:spells24	Conjurer's Catalyst	notable	unmatched	30% increased Spell Damage while wielding a Martial Weapon	false	0	[]	1.0 PREVIEW
+node:spells34	Spellblade	notable	unmatched	40% increased Spell Damage while wielding a Martial Weapon	false	0	[]	1.0 PREVIEW
+node:spells60	Empowering Remains	notable	unmatched	40% increased Spell Damage if a Minion has been killed Recently	true	0	[{"fields": {}, "flags": 2, "keywordFlags": 0, "name": "Damage", "tags": [{"type": "Condition", "var": "MinionsDiedRecently"}], "type": "INC", "value": 40}]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield11	Self Mortification	notable	unmatched	Add 20% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield12	Hallowed	notable	unmatched	Add 20% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield12	Hallowed	notable	unmatched	Add 20% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield13	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield13	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield14	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield14	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield15	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield15	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield16	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield16	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield17	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield17	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield18	Stun Threshold from Energy Shield	small	unmatched	Add 12% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield19_	Abasement	notable	unmatched	Add 30% of maximum Energy Shield to your Stun Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield20	Ailment Threshold from Energy Shield	small	unmatched	Add 12% of maximum Energy Shield to your Ailment Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield21	Shimmering Mirage	notable	unmatched	Add 30% of maximum Energy Shield to your Ailment Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield22	Eldritch Will	notable	unmatched	Add 15% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield22	Eldritch Will	notable	unmatched	Add 15% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield3	Stun Threshold from Energy Shield	small	unmatched	Add 12% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield4	Stun Threshold from Energy Shield	small	unmatched	Add 12% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield5	Stun Threshold from Energy Shield	small	unmatched	Add 12% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield7	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield7	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield8	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Stun Threshold	false	0	[]	1.0 PREVIEW
+node:stun_threshold_from_energy_shield8	Stun and Ailment Threshold from Energy Shield	small	unmatched	Add 8% of maximum Energy Shield to your Ailment Threshold	false	1	[]	1.0 PREVIEW
+node:sword14	Ripping Blade	notable	unmatched	2% increased Attack Speed with Swords per Enemy killed Recently, up to a maximum of 20%	false	0	[]	1.0 PREVIEW
+node:sword18	Spirit of Daresso	notable	unmatched	Sword Skills used from Ready Stance have 20% chance to be Echoed	false	0	[]	1.0 PREVIEW
+node:sword6	Heavy Blade	notable	unmatched	Sword Skills have 3% increased Area of Effect per Enemy killed Recently, up to a maximum of 30%	false	0	[]	1.0 PREVIEW
+node:totems14	Ancestral Artifice	notable	unmatched	+1 to maximum number of Summoned Totems which use Melee Attacks	false	0	[]	1.0 PREVIEW
+node:totems15	Ramako's Solstice	notable	unmatched	8% increased Attack Speed while you have a Totem	true	0	[{"fields": {}, "flags": 1, "keywordFlags": 0, "name": "Speed", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "INC", "value": 8}]	1.0 PREVIEW
+node:totems15	Ramako's Solstice	notable	unmatched	Your Totems grant Onslaught to allies in their Presence if they have been Summoned for 4 seconds	false	1	[]	1.0 PREVIEW
+node:totems19	Totem Life and Mana Cost Efficiency	small	unmatched	8% increased Mana Cost Efficiency of Skills used by Totems	false	1	[]	1.0 PREVIEW
+node:totems20	Ngamahu's Scorching	notable	unmatched	50% reduced duration of Ignites inflicted on you while you have a Totem	false	1	[]	1.0 PREVIEW
+node:totems20	Ngamahu's Scorching	notable	unmatched	Gain 10% of Damage as Extra Fire Damage while you have a Totem	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "DamageGainAsFire", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 10}]	1.0 PREVIEW
+node:totems21	Ikiaho's Teachings	notable	unmatched	10% increased Mana Cost Efficiency of Skills used by Totems	false	1	[]	1.0 PREVIEW
+node:totems27	Tasalio's Torrent	notable	unmatched	50% reduced duration of Chill inflicted on you while you have a Totem	false	0	[]	1.0 PREVIEW
+node:totems27	Tasalio's Torrent	notable	unmatched	Gain 10% of Damage as Extra Cold Damage while you have a Totem	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "DamageGainAsCold", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 10}]	1.0 PREVIEW
+node:totems33_	Arohongui's Crescent	notable	unmatched	Totems' Action Speed cannot be modified to below base value	false	0	[]	1.0 PREVIEW
+node:totems33_	Arohongui's Crescent	notable	unmatched	50% reduced Slowing Potency of Debuffs on You while you have a Totem	false	1	[]	1.0 PREVIEW
+node:totems34	Tawhoa's Cultivation	notable	unmatched	+1% to Maximum Elemental Resistances while you have a Totem	false	1	[]	1.0 PREVIEW
+node:totems34	Tawhoa's Cultivation	notable	unmatched	+10% to Cold Resistance while you have a Totem	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ColdResist", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 10}]	1.0 PREVIEW
+node:totems34	Tawhoa's Cultivation	notable	unmatched	+10% to Fire Resistance while you have a Totem	true	3	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "FireResist", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 10}]	1.0 PREVIEW
+node:totems34	Tawhoa's Cultivation	notable	unmatched	+10% to Lightning Resistance while you have a Totem	true	4	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "LightningResist", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 10}]	1.0 PREVIEW
+node:totems44	Attack Speed with Totem	small	unmatched	4% increased Attack Speed while you have a Totem	true	0	[{"fields": {}, "flags": 1, "keywordFlags": 0, "name": "Speed", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "INC", "value": 4}]	1.0 PREVIEW
+node:totems51	Attack Speed with Totem	small	unmatched	4% increased Attack Speed while you have a Totem	true	0	[{"fields": {}, "flags": 1, "keywordFlags": 0, "name": "Speed", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "INC", "value": 4}]	1.0 PREVIEW
+node:totems52_	Totem Life and Mana Cost Efficiency	small	unmatched	8% increased Mana Cost Efficiency of Skills used by Totems	false	1	[]	1.0 PREVIEW
+node:totems55	Rongokurai's Grace	notable	unmatched	50% more Armour from Equipped Boots while you have a Totem	false	0	[]	1.0 PREVIEW
+node:totems55	Rongokurai's Grace	notable	unmatched	Hits against you have 50% reduced Critical Damage Bonus while you have a Totem	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "EnemyModifier", "tags": [], "type": "LIST", "value": {"mod": {"[1]": {"type": "Condition", "var": "HaveTotem"}, "flags": 4, "keywordFlags": 0, "name": "CritMultiplier", "type": "INC", "value": -50}}}]	1.0 PREVIEW
+node:totems55	Rongokurai's Grace	notable	unmatched	25% of Armour also applies to Elemental Damage while you have a Totem	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ArmourAppliesToFireDamageTaken", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 25}, {"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ArmourAppliesToColdDamageTaken", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 25}, {"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ArmourAppliesToLightningDamageTaken", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 25}]	1.0 PREVIEW
+node:totems57	Hinekora's Protection	notable	unmatched	+10% to Chaos Resistance while you have a Totem	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ChaosResist", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 10}]	1.0 PREVIEW
+node:totems57	Hinekora's Protection	notable	unmatched	Your Totems cannot die if they have been Summoned Recently	false	1	[]	1.0 PREVIEW
+node:totems58	Totem Mana Cost Efficiency	small	unmatched	12% increased Mana Cost Efficiency of Skills used by Totems	false	0	[]	1.0 PREVIEW
+node:totems59	Ancestral Boon	notable	unmatched	30% increased Mana Cost Efficiency of Skills used by Totems	false	1	[]	1.0 PREVIEW
+node:totems60	Totem Mana Cost Efficiency	small	unmatched	12% increased Mana Cost Efficiency of Skills used by Totems	false	0	[]	1.0 PREVIEW
+node:totems64	Hinekora's Fury	notable	unmatched	Enemies killed by your Melee Totems have a 10% chance to Explode, dealing 25% of their maximum Life as Fire Damage	false	0	[]	1.0 PREVIEW
+node:totems65	Tawhoa's Overgrowth	notable	unmatched	Your Melee Totems can be Overgrown	false	0	[]	1.0 PREVIEW
+node:totems65	Tawhoa's Overgrowth	notable	unmatched	Skills used by Overgrown Totems have:	false	1	[]	1.0 PREVIEW
+node:totems65	Tawhoa's Overgrowth	notable	unmatched	Fissures Branch an additional time	false	2	[]	1.0 PREVIEW
+node:totems65	Tawhoa's Overgrowth	notable	unmatched	Slams have 25% chance to cause an additional Aftershock	false	4	[]	1.0 PREVIEW
+node:totems7	Valako's Tempest	notable	unmatched	Gain 10% of Damage as Extra Lightning Damage while you have a Totem	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "DamageGainAsLightning", "tags": [{"type": "Condition", "var": "HaveTotem"}], "type": "BASE", "value": 10}]	1.0 PREVIEW
+node:totems7	Valako's Tempest	notable	unmatched	50% reduced duration of Shock inflicted on you while you have a Totem	false	1	[]	1.0 PREVIEW
+node:totems8	Tukohama's Fury	notable	unmatched	Gain 3 Rage when you summon a Totem	false	0	[]	1.0 PREVIEW
+node:totems8	Tukohama's Fury	notable	unmatched	Every Rage also grants 1% increased Totem Damage	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 16384, "name": "Damage", "tags": [{"type": "Multiplier", "var": "RageEffect"}], "type": "INC", "value": 1}]	1.0 PREVIEW
+node:totems8	Tukohama's Fury	notable	unmatched	Every Rage also grants 1% increased Totem Stun Buildup	true	2	[{"fields": {}, "flags": 0, "keywordFlags": 16384, "name": "EnemyHeavyStunBuildup", "tags": [{"type": "Multiplier", "var": "RageEffect"}], "type": "INC", "value": 1}]	1.0 PREVIEW
+node:totems9	Kitava's Voracity	notable	unmatched	Enemies Cannot Leech Life From you while you have a Totem	false	0	[]	1.0 PREVIEW
+node:totems9	Kitava's Voracity	notable	unmatched	Your Totems apply Ravenous on Hit for 8 seconds	false	1	[]	1.0 PREVIEW
+node:trap13	Clever Construction	notable	unmatched	+1 to Level of all Trap Skills	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "GemProperty", "tags": [], "type": "LIST", "value": {"key": "level", "keyOfScaledMod": "value", "keyword": "trap", "value": 1}}]	1.0 PREVIEW
+node:trap13	Clever Construction	notable	unmatched	+1 to Trap Limit	false	1	[]	1.0 PREVIEW
+node:trap17	Devastating Devices	notable	unmatched	Traps Triggered by breaking Stealth gain bonuses based on order Triggered:	false	0	[]	1.0 PREVIEW
+node:trap17	Devastating Devices	notable	unmatched	First Trap: +10% Surpassing chance to Rearm	false	1	[]	1.0 PREVIEW
+node:trap17	Devastating Devices	notable	unmatched	Second Trap: +20% Surpassing chance to Rearm	false	2	[]	1.0 PREVIEW
+node:trap17	Devastating Devices	notable	unmatched	Third Trap: +40% Surpassing chance to Rearm	false	3	[]	1.0 PREVIEW
+node:trap18	Prospero's Pact	notable	unmatched	Traps Triggered by breaking Stealth grant bonuses to the skills they Trigger based on order Triggered:	false	0	[]	1.0 PREVIEW
+node:trap18	Prospero's Pact	notable	unmatched	First Trap: 11% chance for Damage with Hits to be Lucky	false	1	[]	1.0 PREVIEW
+node:trap18	Prospero's Pact	notable	unmatched	Second Trap: 33% chance for Damage with Hits to be Lucky	false	2	[]	1.0 PREVIEW
+node:trap18	Prospero's Pact	notable	unmatched	Third Trap: 66% chance for Damage with Hits to be Lucky	false	3	[]	1.0 PREVIEW
+node:trap5	Surpassing Trap Rearm Chance	small	unmatched	Traps have 5% Surpassing Chance to Rearm	false	0	[]	1.0 PREVIEW
+node:trap6	Surpassing Trap Rearm Chance	small	unmatched	Traps have 5% Surpassing Chance to Rearm	false	0	[]	1.0 PREVIEW
+node:vampire10	Corrupted Blood Reduction	small	unmatched	20% reduced additional Life Loss from Corrupted Blood	false	0	[]	1.0 PREVIEW
+node:vampire11	Corrupted Blood Reduction	small	unmatched	20% reduced additional Life Loss from Corrupted Blood	false	0	[]	1.0 PREVIEW
+node:vampire12	Vampiric Embrace	notable	unmatched	You have Onslaught while at maximum Satiated	false	0	[]	1.0 PREVIEW
+node:vampire15	Vampiric Transfusion	notable	unmatched	Remove Corrupted Blood equal to 2% of your maximum Life per second	false	1	[]	1.0 PREVIEW
+node:vampire18_	Sanguinic Corruption	notable	unmatched	Your Blood Ground applies Blood Fever on enemies, causing them to gain 2% of their maximum Life as Corrupted Blood per second	false	0	[]	1.0 PREVIEW
+node:vampire20	Corrupted Blood Reduction and Physical Damage	small	unmatched	10% reduced additional Life Loss from Corrupted Blood	false	0	[]	1.0 PREVIEW
+node:vampire9_	Sanguine Rite	notable	unmatched	Gain 1 Satiated each second while standing on Blood Ground	false	0	[]	1.0 PREVIEW
+node:warcries14_	Crushing Fear	notable	unmatched	10% increased effect of Intimidate	false	0	[]	1.0 PREVIEW
+node:wolf12	Fragment Skill Damage	small	unmatched	Fragment Skills deal 10% increased Damage	false	0	[]	1.0 PREVIEW
+node:wolf13_	Fragment Skill Damage	small	unmatched	Fragment Skills deal 10% increased Damage	false	0	[]	1.0 PREVIEW
+node:wolf14	Shattering Claws	notable	unmatched	Fragments have a 20% chance to Detonate a second time	false	0	[]	1.0 PREVIEW
+variant:11489:7344	Reaping	option	unmatched	Gain 10 Life on dealing an Opening Blow	false	1	[]	1.0 PREVIEW
+variant:11705:2516	Steward of Kulemak	option	unmatched	Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition	false	0	[]	1.0 PREVIEW
+variant:11705:2516	Steward of Kulemak	option	unmatched	Grants Skill: 	false	1	[]	1.0 PREVIEW
+variant:13829:36479	Weak Points	option	unmatched	16% increased Damage if your Hits have Extracted Impale in the past 8 seconds	false	0	[]	1.0 PREVIEW
+variant:13829:36479	Weak Points	option	unmatched	16% increased Damage if you've inflicted a Damaging Ailment in the past 8 seconds	false	1	[]	1.0 PREVIEW
+variant:3680:63064	From the Shadows	option	unmatched	30% increased Damage with Ambushing Skills	false	0	[]	1.0 PREVIEW
+variant:3680:63064	From the Shadows	option	unmatched	30% increased Evasion Rating if Stealth has broken Recently	false	1	[]	1.0 PREVIEW
+variant:3680:63064	From the Shadows	option	unmatched	6% increased Movement Speed while in Stealth	false	2	[]	1.0 PREVIEW
+variant:36863:2877	Unwilling Offering	option	unmatched	Your Offerings can target Enemies in Culling range	false	0	[]	1.0 PREVIEW
+variant:36863:2877	Unwilling Offering	option	unmatched	Your Offerings affect you instead of your Minions	true	1	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkillMod", "tags": [{"skillNameList": ["Bone Offering", "Pain Offering", "Soul Offering"], "type": "SkillName"}], "type": "LIST", "value": {"mod": {"flags": 0, "keywordFlags": 0, "name": "SkillData", "type": "LIST", "value": {"key": "buffNotPlayer", "value": false}}}}, {"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExtraSkillMod", "tags": [{"skillNameList": ["Bone Offering", "Pain Offering", "Soul Offering"], "type": "SkillName"}], "type": "LIST", "value": {"mod": {"flags": 0, "keywordFlags": 0, "name": "SkillData", "type": "LIST", "value": {"key": "buffMinions", "value": false}}}}]	1.0 PREVIEW
+variant:390:23352	Rupture the Flesh	option	unmatched	Cursed Enemies Killed by you, or by Allies in your Presence, have a 33% chance to Explode, dealing a quarter of their maximum Life as Physical Damage	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "ExplodeMod", "tags": [{"actor": "enemy", "type": "ActorCondition", "var": "Cursed"}], "type": "LIST", "value": {"amount": 25, "keyOfScaledMod": "value", "type": "Physical", "value": 33}}, {"fields": {}, "flags": 0, "keywordFlags": 0, "name": "CanExplode", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+variant:41162:26085	Umbral Well	option	unmatched	Skeletal Minions you would create instead grant you Umbral Souls for each Minion you would have created	true	0	[{"fields": {}, "flags": 0, "keywordFlags": 0, "name": "UmbralWell", "tags": [], "type": "FLAG", "value": true}]	1.0 PREVIEW
+variant:44961:34168	Assassinate	option	unmatched	10% increased Critical Hit Chance against targets that are on Low Life	false	0	[]	1.0 PREVIEW
+variant:44961:34168	Assassinate	option	unmatched	Recover 10 Mana when you Kill an Enemy with a Critical Hit	false	2	[]	1.0 PREVIEW

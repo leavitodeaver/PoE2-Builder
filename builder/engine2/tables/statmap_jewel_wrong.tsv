@@ -1,0 +1,13 @@
+template	verdict_class	verdict	audit	fix_or_routed	ledger_entries	coverage_status	lines	mods
+#% chance for Attack Hits to apply Incision	CONDITION	CONDITION (handled by our layer)	POBA3_results.tsv rank 260			pob	2	JewelIncisionChance,JewelRadiusIncisionChance
+#% increased Block chance	WRONG	WRONG-SCOPE	POBA4_results.tsv rank 45	bonded_wrong for Block: cancel local part under the Bonded switch, add a global BlockChance INC calcLocal skips		pob	2	JewelBlock,JewelRadiusBlock
+#% increased Effect of your Mark Skills	WRONG	UNDERCOUNT (fixed)	POBA3_results.tsv rank 130	514d7c9ca (poba-3)		pob	2	JewelMarkEffect,JewelRadiusMarkEffect
+#% increased Evasion Rating	WRONG	WRONG-SCOPE	POBA4_results.tsv rank 7	FIXED: 44fc4b404 (ledger bonded_wrong; real PoB POE2T18306)		pob	2	JewelEvasion,JewelRadiusEvasion
+#% increased Flask Effect Duration	OTHER	UNSURE	POBA4_results.tsv rank 154	RESEARCH: does Flask Effect Duration raise the amount recovered or stretch it? Then read flask_duration_inc in recovery_per_second		pob	2	JewelFlaskDuration,JewelRadiusFlaskDuration
+#% increased Life Flask Charges gained	WRONG	UNDERCOUNT	POBA3_by_POBA2B_results.tsv rank 385	ROUTED: FOR POBAFIX1 (bridge.chargeGain, flasks.charges_per_second)		pob	2	JewelLifeFlaskChargeGen,JewelRadiusLifeFlaskChargeGen
+#% increased Mana Flask Charges gained	WRONG	UNDERCOUNT	POBA3_by_POBA2B_results.tsv rank 421	ROUTED: FOR POBAFIX1 (as 385)		pob	2	JewelManaFlaskChargeGen,JewelRadiusManaFlaskChargeGen
+#% increased Warcry Buff Effect	WRONG	UNDERCOUNT	POBA4_results.tsv rank 204	ROUTED: FOR MECH-A (warcry buff models)		pob	2	JewelRadiusWarcryBuffEffect,JewelWarcryBuffEffect
+Debuffs on you expire #% faster	WRONG	UNDERCOUNT	POBA4_results.tsv rank 112	FOR THE MANAGER to route (boss_hits owner): scale those lengths by PoB's debuff expiration rate		pob	2	JewelDebuffExpiry,JewelRadiusDebuffExpiry
+Empowered Attacks deal #% increased Damage	WRONG	UNDERCOUNT (fixed)	POBA3_results.tsv rank 198	e7ba14f65 + b04366a7c (poba-3)		pob	2	JewelEmpoweredAttackDamage,JewelRadiusEmpoweredAttackDamage
+Gain # Rage on Melee Hit	CONDITION	CONDITION (handled by our layer)	POBA3_results.tsv rank 67		passives-parse-rage-on-melee-hit	ledger	2	JewelRadiusRageonHit,JewelRageonHit
+Gain # Rage when Hit by an Enemy	CONDITION	CONDITION (handled by our layer)	POBA3_results.tsv rank 133			pob	2	JewelRadiusRagewhenHit,JewelRagewhenHit
