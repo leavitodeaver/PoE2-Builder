@@ -1,0 +1,67 @@
+# MODEL10 (R10; scratch/manager/r10/tree10read/MODELS.tsv): 1.0 passive tree lines PoB can't read on tree "1_0" (GGG's
+# 1.0.0 preview export, poe2-skilltree-export 73854d1), read by models in builder/search/r10_models10.py. Every line here
+# is 1.0 text: on the 0.5 tree nothing matches. Labels: "1.0 PREVIEW (GGG 73854d1)"; recheck list:
+# scratch/manager/r10/recheck/MODEL10.md. One owner per line: TREADM1 is told of each line wired here.
+
+- id: tree10-models-crit-armour-break
+  title: '"Critical Hits Break N% increased Armour" (1.0) at the main skill''s crit share (r10_models10.CRIT_BREAK)'
+  kind: pob_gap
+  model: conditions
+  match: '^Critical Hits Break \d+(?:\.\d+)?% (increased|reduced) Armour$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): 4 nodes on the 1_0 tree (TREAD4 CLAIMS 439). conditions.break_amount_scale adds the line's
+    increase x the main skill's crit chance (PoB CritChance) to the Break lines' increase: the Armour each of its Breaks
+    takes. Its Freeze / Electrocute Breaks share the one scale (an OVERCOUNT there, labelled); the other groups' Breaks
+    get none (an UNDERCOUNT). No crit: 0.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (crit_break_increase)",
+            "builder/search/conditions.py (break_amount_scale)"]
+  status: proposed
+
+- id: tree10-models-buried-blade-limit
+  title: '"+N to Buried Blade Limit" (1.0) on the Buried Blade Limit and Blade Plunge''s channel cap (r10_models10.BLADE_LIMIT_LINE)'
+  kind: pob_gap
+  model: buried
+  match: '^\+\d+ to Buried Blade Limit$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1): "+3 to Buried Blade Limit" (1 node), "+1 to Buried Blade Limit" (2 nodes; TREAD4 CLAIMS
+    440). Summed onto builder/preview/buried.py's BLADE_LIMIT 10 (blade_supply: the Blades alive) and plunge.LIMIT 10
+    (Blade Plunge's Blades a channel: plunge_model, plunge_combo_dps), read as one limit (poe2db Blade Plunge "Limit 10
+    active"; MEDIUM). No Buried Blade maker in the build: 0.
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (blade_limit_bonus)",
+            "builder/preview/buried.py", "builder/preview/plunge.py"]
+  status: proposed
+
+- id: tree10-models-heavy-drinker-1-0
+  title: 'Heavy Drinker (1.0): "Life Flasks applied to you grant Guard for N seconds equal to N% of the Life Recovery they apply"'
+  kind: pob_gap
+  model: guard
+  match: '^Life Flasks applied to you grant Guard for \d+(?:\.\d+)? seconds equal to \d+(?:\.\d+)?% of the Life Recovery they apply$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 530). The 0.5 line said "per Second" (model-read-heavy-drinker-guard); 1.0
+    says "they apply": the whole recovery of a use (flasks.use_amount), at the Life flask's uses (flasks.uses_per_second),
+    into recovery.event_guard as before (r10_models10.drinker_amount; MEDIUM).
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (DRINKER_GUARD_10)",
+            "builder/search/assumptions.py (Heavy Drinker's event_guard)"]
+  status: proposed
+
+- id: tree10-models-totem-slow-potency
+  title: '"N% reduced Slowing Potency of Debuffs on You while you have a Totem" (1.0) as the plain line while a totem is out'
+  kind: pob_gap
+  model: recovery
+  match: '^\d+(?:\.\d+)?% (increased|reduced) Slowing Potency of Debuffs on You while you have a Totem$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 552). assumptions.charm_slow_texts turns it into the plain "Slowing Potency
+    of Debuffs on You" line (recovery.SLOW_POTENCY: the boss's Chill on you, Overencumbrance) when the main skill is a
+    totem (PoB TotemLife > 0: PoB's own HaveTotem reading), else 0 (a pressed totem beside a non-totem main isn't read, an
+    UNDERCOUNT). PoB parses no Slowing Potency line (ModCache 1763, as recovery.SLOW_POTENCY's note).
+  sources: ["data/ggg-tree/1.0.0-preview-73854d1/data.json", "builder/search/r10_models10.py (totem_slow_texts)",
+            "builder/search/assumptions.py (charm_slow_texts)"]
+  status: proposed

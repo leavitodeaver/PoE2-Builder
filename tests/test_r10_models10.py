@@ -1,0 +1,96 @@
+"""R10 MODEL10: models for 1.0 tree lines PoB can't read (builder/search/r10_models10.py). Pure tests."""
+import re
+from types import SimpleNamespace
+
+import pytest
+
+
+class _Lines:
+    """A stand-in build whose sourceLines are `lines` and whose PoB stats are `stats`."""
+
+    def __init__(self, lines, stats=None):
+        self.lines, self.stats = lines, stats or {}
+
+    def call(self, name, **kw):
+        if name == "sourceLines":
+            return {"lines": [{"text": t} for t in self.lines]}
+        if name == "stats":
+            return {k: self.stats.get(k) for k in kw.get("fields") or []}
+        if name == "groups":
+            return {"groups": []}
+        raise KeyError(name)
+
+
+def test_crit_only_armour_break_at_the_main_skills_crit_share():
+    from builder.search import conditions, r10_models10
+
+    line = "Critical Hits Break 25% increased Armour"
+    inc, how = r10_models10.crit_break_increase([line, line], {"CritChance": 40.0})
+    assert inc == pytest.approx(20.0) and "40%" in how and "1.0 PREVIEW" in how
+    assert r10_models10.crit_break_increase([line], {})[0] == 0.0  # (no crits: 0)
+    assert r10_models10.crit_break_increase(["Break 25% increased Armour"], {"CritChance": 40.0}) == (0.0, "")
+    scale, how = conditions.break_amount_scale([line, "Break 20% increased Armour"], {"CritChance": 40.0})
+    assert scale == pytest.approx(1.3)  # (20% + 25% x 0.4)
+    assert conditions.break_amount_scale([line], {})[0] == pytest.approx(1.0)  # (the other groups: none)
+
+
+def test_buried_blade_limit_lifts_blade_plunges_channel_and_the_blades_alive():
+    from builder.preview import plunge
+    from builder.search import r10_models10
+
+    lines = ["+3 to Buried Blade Limit", "+1 to Buried Blade Limit", "+1 to Buried Blade Limit"]
+    assert r10_models10.blade_limit_bonus(lines) == 5
+    assert r10_models10.blade_limit_bonus(["Buried Blade Limit"]) == 0
+    # (limit 15: 5 plunges make 15 Blades, 12 primed: 27 units over 5 attack times beats the 10-limit's best 5.0)
+    assert plunge.channel_units(5, 15) == 27
+    assert plunge.best_channel(2.0, 15)[1] > plunge.best_channel(2.0)[1]
+    main, stats = SimpleNamespace(name="Blade Plunge"), {"AverageHit": 1000.0, "Speed": 2.0, "HitChance": 100.0}
+    base = plunge.plunge_model(None, main, stats)[2]
+    with_lines = plunge.plunge_model(_Lines(lines), main, stats)
+    assert with_lines[2] > base and "Buried Blade Limit" in with_lines[1][0]["basis"]
+    assert plunge.plunge_model(_Lines([]), main, stats)[2] == pytest.approx(base)  # (no line: unchanged)
+
+
+def test_heavy_drinker_1_0_reads_the_whole_recovery_a_use():
+    from builder.search import r10_models10, recovery
+
+    new = "Life Flasks applied to you grant Guard for 4 seconds equal to 8% of the Life Recovery they apply"
+    old = "Life Flasks applied to you grant Guard for 4 seconds equal to 8% of the Life Recovery per Second they apply"
+    m = r10_models10.DRINKER_GUARD_10.match(new)
+    assert m and not recovery.DRINKER_GUARD.match(new)
+    assert r10_models10.drinker_amount(m, 1000.0, 4.0)[0] == pytest.approx(80.0)
+    m_old = recovery.DRINKER_GUARD.match(old)
+    assert r10_models10.drinker_amount(m_old, 1000.0, 4.0)[0] == pytest.approx(20.0)  # (0.5: 8% of 250 a second)
+
+
+def test_totem_slowing_potency_while_a_totem_is_out():
+    from builder.search import assumptions, r10_models10, recovery
+
+    line = "50% reduced Slowing Potency of Debuffs on You while you have a Totem"
+    assert r10_models10.totem_slow_texts([line, "x"], 1.0) == ["50% reduced Slowing Potency of Debuffs on You", "x"]
+    assert r10_models10.totem_slow_texts([line, "x"], 0.0) == ["x"]
+    assert recovery.SLOW_POTENCY.match(r10_models10.totem_slow_texts([line], 1.0)[0])
+    texts, how = assumptions.charm_slow_texts(_Lines([], {"TotemLife": 900.0}), [line])
+    assert texts == ["50% reduced Slowing Potency of Debuffs on You"] and "totem" in how
+    texts, how = assumptions.charm_slow_texts(_Lines([], {"TotemLife": 0}), [line])
+    assert texts == [] and "UNDERCOUNT" in how
+
+
+def test_the_ledger_routes_each_line_to_its_model_and_drops_pobs_parse():
+    from builder.ledger import entries, model_entry
+
+    lines = {
+        "Critical Hits Break 25% increased Armour": "tree10-models-crit-armour-break",
+        "+3 to Buried Blade Limit": "tree10-models-buried-blade-limit",
+        "+1 to Buried Blade Limit": "tree10-models-buried-blade-limit",
+        "Life Flasks applied to you grant Guard for 4 seconds equal to 8% of the Life Recovery they apply":
+            "tree10-models-heavy-drinker-1-0",
+        "50% reduced Slowing Potency of Debuffs on You while you have a Totem": "tree10-models-totem-slow-potency",
+    }
+    for line, eid in lines.items():
+        assert model_entry(line).id == eid, line
+    ours = [e for e in entries() if e.id.startswith("tree10-models-")]
+    assert all(e.raw.get("replace") == [] for e in ours)
+    # (each regex in the module matches exactly its entry's lines)
+    for e in ours:
+        assert re.search(e.raw["match"], next(t for t, i in lines.items() if i == e.id))
