@@ -111,14 +111,16 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
 
 
 def ambush_more(ambush_rate: float, uses: float, darkness: float, shades: int,
-                knives: float = 1.0, consume: float = 1.0) -> tuple[float, float, float]:
+                knives: float = 1.0, consume: float = 1.0,
+                shade_damage: float = SHADE_DAMAGE) -> tuple[float, float, float]:
     """(average more damage over all the main skill's uses, an Ambush's multiplier, the share of uses that Ambush).
     `knives`: an Ambush's knives on the boss over a plain use's (Whirling Blades' knives per Darkness spent).
-    `consume`: Darkness counted as consumed per point held (Grim Bargain: 1.1)."""
+    `consume`: Darkness counted as consumed per point held (Grim Bargain: 1.1). `shade_damage`: a Shade's part of the
+    Ambush (50% less: 0.5; the tree's "increased damage with Shades" scales it, shade_inputs)."""
     if ambush_rate <= 0 or uses <= 0:
         return 0.0, 1.0, 0.0
     share = min(1.0, ambush_rate / uses)
-    each = (1 + DARKNESS_MORE * min(darkness, DARKNESS_MAX) * consume) * (1 + SHADE_DAMAGE * shades) * knives
+    each = (1 + DARKNESS_MORE * min(darkness, DARKNESS_MAX) * consume) * (1 + shade_damage * shades) * knives
     return share * (each - 1), each, share
 
 
@@ -159,6 +161,26 @@ def _stealth_group(groups: list[dict], name: str) -> dict | None:
 def _concealed(group: dict | None) -> bool:
     return group is not None and any(g.get("name") == DARKNESS_SUPPORT and g.get("enabled", True)
                                      for g in group.get("gems") or [])
+
+
+# (TREAD3, 1.0 PREVIEW (GGG 73854d1) tree lines PoB can't read) "N% increased Shade duration" (7 nodes) and "N% increased
+# damage with Shades" (5 nodes): the ledger's mult:ShadeDuration / mult:ShadeDamage (ledger/entries/tree10-c.yaml),
+# read from the build's lines (models.read_inputs). Duration scales SHADE_SECONDS (how long a Shade lives to repeat an
+# Ambush); damage scales a Shade's 50%-less part of the Ambush (each Shade's hit, not the player's: theory, RE-CHECK at 1.0).
+def shade_inputs(build: Any) -> tuple[float, float, str]:
+    """(Shade seconds, a Shade's part of the Ambush, how) from the build's tree / item lines."""
+    from builder.search import models
+
+    try:
+        inputs = models.read_inputs(build.call("sourceLines")["lines"])
+    except Exception:  # noqa: BLE001 (a build without the bridge call: the defaults)
+        return SHADE_SECONDS, SHADE_DAMAGE, ""
+    duration, damage = inputs.total("ShadeDuration"), inputs.total("ShadeDamage")
+    seconds = SHADE_SECONDS * max(0.0, 1 + duration / 100)
+    part = SHADE_DAMAGE * max(0.0, 1 + damage / 100)
+    how = ", ".join(s for s in ((f"Shade duration {duration:+g}%: {seconds:.2f} s" if duration else ""),
+                                (f"damage with Shades {damage:+g}%: each Shade x{part:.3f}" if damage else "")) if s)
+    return seconds, part, how
 
 
 def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
@@ -236,11 +258,12 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     from builder.preview.infiltrator import shade_limit_bonus  # (NEWS1: Dissimulation / Deceptive Coin, provisional)
 
     limit = SHADE_LIMIT + shade_limit_bonus(build)
+    shade_seconds, shade_part, shade_how = shade_inputs(build)  # (TREAD3: the tree's Shade lines)
     from builder.preview.infiltrator import scapegoat_shades  # (NEWS1: Perfect Crime's Scapegoat, R103-2)
 
     goat, goat_how = scapegoat_shades(build, read)
     makers = used + entered + goat  # (Shroud, Bloodstalker, Into The Shadows and Scapegoat each leave a Shade)
-    shades = shades_alive(1 / makers + 1 / speed, limit=limit) if makers > 0 and melee else 0
+    shades = shades_alive(1 / makers + 1 / speed, limit=limit, seconds=shade_seconds) if makers > 0 and melee else 0
     # (NEWS2, AUDIT69 A67-65) Perfect Crime: every Shade takes 20% of each landing boss Hit, so its life comes from the
     # boss preset's Hits, not a flat 6 s; rows: the Shades surviving their 6 s, one Hit killing one
     from builder.preview.infiltrator import PERFECT_CRIME, allocated, perfect_crime_soak
@@ -253,8 +276,8 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                         "read: read as living their 6 s (LOW)")
         else:
             kill, every, soak_how = soak
-            shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit)
-            one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit)
+            shades = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, kill, limit=limit, seconds=shade_seconds)
+            one_hit = shades_at_ambush(1 / makers + 1 / speed, 1 / speed, every, 1, limit=limit, seconds=shade_seconds)
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
@@ -265,14 +288,14 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                 [{"label": LABEL, "value": round(-share, 3), "confidence": "LOW", "basis": basis,
                   "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra)
     ratio = knife["ratio"] if knife else 1.0
-    more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume)
-    plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume)
-    bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume)
-    lived = shades_alive(cycle, limit=limit) if melee and baited > 0 else shades
-    living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume)
-    without_grim, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, conceal + gain * cycle), shades, ratio)
-    survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume)
-    one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume)
+    more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, shade_damage=shade_part)
+    plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, shade_damage=shade_part)
+    bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, shade_damage=shade_part)
+    lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
+    living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, shade_damage=shade_part)
+    without_grim, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, conceal + gain * cycle), shades, ratio, shade_damage=shade_part)
+    survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, shade_damage=shade_part)
+    one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, shade_damage=shade_part)
     if more <= 0:
         return [], [{"label": LABEL, "value": 0, "confidence": "LOW",
                      "basis": f"{sources}: an Ambush every {cycle:.2f} s, but no Darkness (no Conceal, no Engulf, no "
@@ -289,6 +312,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
                 if knife and ratio != 1.0 else "")
+             + (f" ({shade_how})" if shade_how else "")
              + f", x{each:.2f} in all. Shades are taken to be in range (LOW: no range is published)"
              + (", Duplicity's Shade taken to die to the Hit it takes (327 Life)" if baited > 0 else "")
              + f". Rows: with them {more:+.1%} DPS on average, with none in range {plain:+.1%}"
