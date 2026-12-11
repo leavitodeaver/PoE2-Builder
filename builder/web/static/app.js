@@ -185,6 +185,21 @@ function fullSlots() {
   }
   return new Set(Object.keys(count).filter((kind) => (ONE_SLOT.includes(kind) && count[kind] >= 1) || (kind === "Ring" && count[kind] >= 3)));
 }
+/** (UI8; UIBREAK1 F8) A name the row's list leaves out for now: why (full slots, the class, unobtainable), or null. */
+function whyNotListed(key, text) {
+  const wanted = text.trim().toLowerCase();
+  const name = (options.lists[key] || []).find((n) => n.toLowerCase() === wanted);
+  if (!name) return null;
+  if (options.unobtainable?.[key]?.[name]) return { name, reason: `no character can get it (${options.unobtainable[key][name]})` };
+  const kind = key === "uniques" ? options.unique_types?.[name] : null;
+  if (kind && fullSlots().has(kind)) {
+    return { name, reason: `the ${kind === "Ring" ? "ring slots are" : `${kind} slot is`} full (${choices.require.uniques
+      .filter((n) => options.unique_types?.[n] === kind).join(", ")}); remove one first` };
+  }
+  if (key === "passives") return { name, reason: "the chosen class or ascendancies can't take it" };
+  return null;
+}
+
 function uniqueFits() {
   const full = fullSlots();
   return full.size ? (name) => !full.has(options.unique_types?.[name]) : null;
@@ -557,6 +572,7 @@ function renderChoices() {
           : "is already required",
       placeholder: mode === "require" ? `Add ${["item class", "augment"].includes(ONE[key]) ? "an" : "a"} ${ONE[key] || key} (required; its switch bans it)…` : "Add a support to ban…",
       ariaLabel: `Add ${label.toLowerCase()}`,
+      whyNotListed: (text) => whyNotListed(key, text), // (UI8; F8)
       onPick: (name) => addChoice(mode, key, name),
     });
     cell.append(picker.wrap);

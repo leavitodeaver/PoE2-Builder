@@ -29,7 +29,8 @@ const Picker = (() => {
    * opts: items() -> [{name, note?}] (the full list, read each time it opens); kind (hover-card kind: gem, unique,
    * passive) or null; onPick(name) (called the moment an entry is clicked or Enter is pressed); single (the field keeps
    * the picked name, as a select would: main skill, weapon unique); whyExcluded(name) -> the note when an excluded
-   * name is typed (UI8); exclude() -> Set of names to leave out (already
+   * name is typed (UI8); whyNotListed(text) -> {name, reason} for a real entry the list leaves out for now, or null
+   * (UI8); exclude() -> Set of names to leave out (already
    * picked); placeholder; ariaLabel. (UI6) An item may carry `group` (the list shows a header per group, in the order
    * of opts.groups, the matches kept under their group) and `tip` (the row's hover text: the game's definition).
    */
@@ -223,7 +224,9 @@ const Picker = (() => {
       if (!text) return;
       input.value = "";
       const hit = exactly(text);
-      if (!hit) { say(`“${text}” isn't in the list, so it wasn't added. Pick one from the list.`); return; }
+      // (UI8; UIBREAK1 F8) a real entry the list leaves out for now (full slots, another class's passive) says why
+      const why = hit ? null : opts.whyNotListed?.(text);
+      if (!hit) { say(why ? `“${why.name}” wasn't added: ${why.reason}.` : `“${text}” isn't in the list, so it wasn't added. Pick one from the list.`); return; }
       if (excluded(hit.name)) { refuse(hit.name); return; }
       say("");
       opts.onPick?.(hit.name);
@@ -275,6 +278,7 @@ const Picker = (() => {
       else if (event.key === "ArrowUp") { event.preventDefault(); setActive(active - 1); }
       else if (event.key === "Escape") {
         if (!panel.hidden) { event.preventDefault(); input.value = opts.single ? lastValid : ""; close(); }
+        say(""); // (UI8; F8: Escape clears the note too)
       } else if (event.key === "Enter") {
         event.preventDefault();
         const chosen = active >= 0 ? matches[active] : exactly(input.value) || (matches.length === 1 ? matches[0] : null);

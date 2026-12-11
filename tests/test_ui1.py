@@ -186,6 +186,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F8) a unique left out because its slots are full says so; Escape clears the note
+    fr = page["fullRing"]
+    assert fr["full"] == "“Blackheart” wasn't added: the ring slots are full (Ring A, Ring B, Ring C); remove one first.", fr
+    assert fr["afterEscape"] == "" and "isn't in the list" in fr["unknown"] and fr["uniques"] == ["Ring A", "Ring B", "Ring C"], fr
     # (UI8; UIBREAK1 F16) Optimize decides on a fresh check: a fixed form starts, a newly illegal one posts nothing,
     # a failed start doesn't keep it blocked
     fc = page["freshCheck"]

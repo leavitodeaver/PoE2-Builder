@@ -629,6 +629,26 @@ const freshCheck = await (async () => {
   context.fetch = oldFetch;
   return { fixed, illegal, failed, retried: runs };
 })();
+// (UI8; UIBREAK1 F8) the ring slots full: a 4th ring typed + Enter says the slots are full (not "isn't in the list");
+// Escape clears the note; a name that is in no list still says "isn't in the list"
+const fullRing = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: {}, lists: { uniques: ["Ring A", "Ring B", "Ring C", "Blackheart"] }, unobtainable: {},
+    preview_lists: {}, enums: { damage: [] }, unique_types: { "Ring A": "Ring", "Ring B": "Ring", "Ring C": "Ring", Blackheart: "Ring" } };
+  choices = emptyChoices(); owned = new Set();
+  choices.require.uniques = ["Ring A", "Ring B", "Ring C"];
+  renderChoices();
+  const row = document.getElementById("choices").querySelectorAll("th").find((th) => th.textContent === "Uniques").parentNode;
+  const input = row.querySelector("input");
+  const flag = () => row.querySelector(".picker-flag").textContent;
+  input.fire("focus");
+  input.value = "blackheart"; input.fire("input"); input.fire("keydown", { key: "Enter" });
+  const full = flag();
+  input.fire("focus");
+  input.fire("keydown", { key: "Escape" });
+  const afterEscape = flag();
+  input.value = "Nothing Like It"; input.fire("input"); input.fire("keydown", { key: "Enter" });
+  return { full, afterEscape, unknown: flag(), uniques: [...choices.require.uniques] };
+})()`, context);
 // (UI8; UIBREAK1 F11) adding or removing one of 'Your items' is a form change: the check re-runs, a live run hears it
 const ownedChange = vm.runInContext(`(() => {
   let changes = 0;
@@ -665,6 +685,7 @@ console.log(JSON.stringify({
   pinLists,
   staleSave,
   freshCheck,
+  fullRing,
   ownedChange,
   badNumber,
   treeSync,
