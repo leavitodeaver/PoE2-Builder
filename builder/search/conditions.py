@@ -6738,9 +6738,14 @@ ENTERS_PRESENCE = re.compile(r"\benters? your presence\b", re.I)
 # 1.0's "Boosted" also takes a Wind skill boosted by a ground (1.0.0 lines 539-540; UNVERIFIED until the 11 Dec data).
 # No Boosted use: 0, labelled. (The "Attacks have N% chance to Maim" half of TREAD3's routing was already right:
 # qualifies() drops an "Attacks" line for a non-Attack main skill, checked on both Maim lines.)
+# (MECHD35, AUDIT78 A67-140, an UNDERCOUNT) Ancestral Call's Strike boosts (CalcOffence 3713-3718:
+# calcAncestralBoost("Ancestral Call") writes AncestralCallUptimeRatio) and PoB's own maximum over its Ancestral Boost
+# list, BoostedAttackUptimeRatio (CalcOffence 3728 / 3770-3773: Ancestral Empowerment (+Combined), Fist of War, Ancestral
+# Call, or 100 under MaxBoostedUptimeRatio, a combo's Final Strike: SkillStatMap final_strike_is_ancestrally_boosted)
+# are read too; before, a Strike boosted by Ancestral Call or a Final Strike read 0.
 BOOSTED_SUBJECT = re.compile(r"^Boosted Skills\b", re.I)
 BOOSTED_FIELDS = ("FistOfWarUptimeRatio", "AncestralEmpowermentUptimeRatio", "AncestralEmpowermentCombinedUptimeRatio",
-                  "AncestralUpTimeRatio")
+                  "AncestralUpTimeRatio", "AncestralCallUptimeRatio", "BoostedAttackUptimeRatio")
 
 
 def boosted_share(pob: dict, kalguur: dict | None, main: str | None) -> tuple[float, str]:
