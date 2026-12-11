@@ -7490,6 +7490,23 @@ REGULATION_BUFF_EFFECT = re.compile(r"^(\d+(?:\.\d+)?)% (increased|reduced) effe
 # (a search press round): rate_presses' note. POE2_PRESS_KEEP_FIGHT=0: the old reading (dropped until the next settle).
 PRESS_KEEP_FIGHT = os.environ.get("POE2_PRESS_KEEP_FIGHT", "1") != "0"
 
+
+# (PERF28) POE2_COMPANION_SHARE_SKIP=0: Assumptions.companions measures every Full-DPS Companion group as before
+COMPANION_SHARE_SKIP = os.environ.get("POE2_COMPANION_SHARE_SKIP", "1") != "0"
+
+
+def companion_shares_needed(groups: int, kinds: int, limit: float, greust: bool) -> bool:
+    """(PERF28, 5 Dec; THE USER: "can we not speed this up?") Whether Assumptions.companions must measure each Companion
+    group's Full DPS share. The shares only order the groups in models.companion_plan, which drops a group only when
+    its type repeats or the groups pass the limit; past it the order is read only by Idol of Greust's model
+    (companion_dead_type_model: its note lists the kept types in that order) (checked: every use of rows / kept /
+    dropped in Assumptions.companions at 421b60a1, re-checked by PERF32 at 5d2d7327d: kept and rows never leave the
+    function, dropped leaves as a set (companion_dropped: the beast mods, conditions.live_beast_entries, inner's BUILD_FIELDS)).
+    Otherwise every group is kept whatever the shares, and only len(kept) and the empty dropped set are used, so
+    skipping the 2 recalculations a group changes no number (proof: POE2T11714 on 6 Dec and POE2T20350 on 11 Dec, both versions side by side on every call: 44 of 44 identical)."""
+    return not COMPANION_SHARE_SKIP or kinds < groups or groups > limit or greust
+
+
 class Assumptions:
     def __init__(self, build: Build) -> None:
         self.build = build
@@ -14329,15 +14346,23 @@ class Assumptions:
                 groups[index] = (f"Companion: {(models.monster_catalog().get(mid) or {}).get('name') or mid}", names)
         limit, raiser = models.companion_limit(texts)
         rows = []
-        if len(groups) > 1:
+        greust = any(models.GREUST_LINE.match(t.strip()) for t in texts)
+        kinds = [kind for kind, _ in groups.values()]
+        if len(groups) > 1 and not companion_shares_needed(len(groups), len(set(kinds)), limit, greust):
+            # (PERF28) nothing to drop and no reader of the kept order: the shares (2 full recalculations a group, ~1 s
+            # each on THE USER's Spirit Walker, ~4 of every 5 s of its models pass) would change no number
+            rows = [(i, k, 0.0, main is not None and main.group == i) for i, (k, _) in groups.items()]
+        elif len(groups) > 1:
             full = number(self.build.call("stats", fields=["FullDPS"]).get("FullDPS"))
             for index, (kind, _) in groups.items():
                 share = 0.0
-                if enabled[index].get("fullDPS"):
+                holds_main = main is not None and main.group == index
+                # (PERF28) the main skill's group sorts first in companion_plan whatever its share: not measured
+                if enabled[index].get("fullDPS") and not (holds_main and COMPANION_SHARE_SKIP):
                     off = self.build.call("setGroup", index=index, fullDPS=False, fields=["FullDPS"])["stats"]
                     self.build.call("setGroup", index=index, fullDPS=True, fields=[])
                     share = max(full - number(off.get("FullDPS")), 0.0)
-                rows.append((index, kind, share, main is not None and main.group == index))
+                rows.append((index, kind, share, holds_main))
         else:
             rows = [(i, k, 0.0, True) for i, (k, _) in groups.items()]
         kept, dropped = models.companion_plan(rows, limit)
@@ -14345,7 +14370,7 @@ class Assumptions:
         # (models.live_beast_entries) from the next settle on
         self.companion_dropped = self.build.companion_dropped = set(dropped)
         mods, notes = models.companion_per_type_model(texts, len(kept))
-        if any(models.GREUST_LINE.match(t.strip()) for t in texts):  # (BEAST7: Idol of Greust in a Sceptre)
+        if greust:  # (BEAST7: Idol of Greust in a Sceptre)
             alive_table = getattr(self.build, "minion_alive", None)
             greust_kept = []
             for index in kept:
