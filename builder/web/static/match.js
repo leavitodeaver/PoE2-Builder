@@ -217,10 +217,38 @@ const Match = (() => {
     return element;
   }
 
+  /** Undo mark(): the element's <mark class="match-hit"> back to plain text. */
+  function unmark(element) {
+    if (!element?.querySelectorAll) return element;
+    for (const hit of element.querySelectorAll("mark.match-hit")) hit.replaceWith(hit.textContent);
+    element.normalize?.();
+    return element;
+  }
+
+  /** Show only the rows (elements) whose text matches, their matched parts marked; returns how many are shown. */
+  function filterRows(query, rows) {
+    const q = typeof query === "string" ? compile(query) : query;
+    let shown = 0;
+    for (const row of rows) {
+      unmark(row);
+      const ok = !q || score(q, row.textContent) > 0;
+      row.hidden = !ok;
+      if (ok) { shown += 1; if (q) mark(q, row); }
+    }
+    return shown;
+  }
+
+  /** Mark a box as searched through this matcher (the guard test checks every search box carries it). */
+  function adopt(input) {
+    if (input?.dataset) input.dataset.match = "1";
+    if (input && !input.title) input.title = HELP;
+    return input;
+  }
+
   const HELP = "Type any words, in any order: each one finds words that start with it (\"crit chance\" finds Critical "
     + "Hit Chance). Short forms: " + Object.entries(ABBREVIATIONS).map(([k, v]) => `${k} = ${v.join(" / ")}`).join(", ") + ".";
 
-  return { ABBREVIATIONS, HELP, normalise, compile, score, rank, spans, mark };
+  return { ABBREVIATIONS, HELP, normalise, compile, score, rank, spans, mark, unmark, filterRows, adopt };
 })();
 
 if (typeof globalThis !== "undefined") globalThis.Match = Match;

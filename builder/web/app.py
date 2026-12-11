@@ -394,6 +394,16 @@ def supports_for(skill: str) -> dict:
     return {"skill": skill, "supports": names}
 
 
+@app.get("/api/search_text")
+def search_text() -> dict:
+    """(UI9, additive) What each picker entry can also be found by: {skills | supports | uniques | augments: {name:
+    text}}, the gems' descriptions and stat lines, the uniques' and augments' mod lines (builder/web/search_text.py)."""
+    from builder.web import search_text as st
+    from builder.web.lore import tables_dir
+
+    return st.cached(data, lore.index(), tables_dir(lore.root))
+
+
 @app.get("/api/lore/keywords")
 def lore_keywords() -> dict:
     """Every game keyword's id and term (KeywordPopups), so the page can mark keywords in any text."""

@@ -3,6 +3,7 @@ chance". partial string matching") The shared search matcher, builder/web/static
 cases and on the real passive trees (0.5 and 1.0)."""
 
 import json
+import re
 import pathlib
 import subprocess
 
@@ -130,3 +131,128 @@ def test_the_mechanics_page_uses_the_matcher():
     assert page.index("/static/match.js") < page.index("/static/mechanics.js")
     script = (STATIC / "mechanics.js").read_text(encoding="utf-8")
     assert "Match.score(" in script and "hay.includes" not in script
+
+
+# (UI9; THE USER 10 Dec: "apply the same rules for searching skills, supports, gear, whatever. every search box"; the
+# manager 22:28: a GUARD TEST so no box can be missed now or later)
+# Text boxes that type a value and filter no list (each with why); every other text box must be a search box
+NOT_SEARCH_BOXES = {
+    "name": "the request's name (typed, not searched)",
+}
+# Raw text tests a search box would use instead of the matcher; a line that really isn't a search carries this marker
+RAW_SEARCH = re.compile(r"toLowerCase\(\)\.(includes|startsWith|indexOf)\(|\.value(\.trim\(\))?\.toLowerCase\(\)\.(includes|startsWith)")
+NOT_A_SEARCH = "(not a search box)"
+
+
+def test_guard_no_page_code_searches_text_by_itself():
+    # the static half: in the page's scripts, a raw lowercase includes / startsWith outside match.js is a search box
+    # that skips the shared matcher; a search input made in a script must be adopted (data-match)
+    offenders = []
+    for script in sorted(STATIC.glob("*.js")):
+        if script.name == "match.js":
+            continue
+        for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+            if RAW_SEARCH.search(line) and NOT_A_SEARCH not in line:
+                offenders.append(f"{script.name}:{number}: {line.strip()[:120]}")
+            if re.search(r"""type: ?["']search["']""", line) and "data-match" not in line:
+                offenders.append(f"{script.name}:{number}: a search input without data-match")
+            if "Picker.attach(" in line and script.name != "picker.js":
+                pass  # every picker is adopted inside Picker.attach (picker.js)
+    assert "Match.adopt(input)" in (STATIC / "picker.js").read_text(encoding="utf-8")
+    for page in sorted(STATIC.glob("*.html")):
+        for match in re.finditer(r"<input[^>]*>", page.read_text(encoding="utf-8")):
+            tag = match.group(0)
+            if 'type="search"' in tag:
+                box = re.search(r'id="([^"]+)"', tag).group(1)
+                adopted = any(re.search(rf"""Match\.adopt\((\$\("{box}"\)|document\.getElementById\("{box}"\))\)""",
+                                        s.read_text(encoding="utf-8")) for s in STATIC.glob("*.js"))
+                if not adopted:
+                    offenders.append(f"{page.name}: #{box} is a search box no script adopts (Match.adopt)")
+    assert not offenders, offenders
+
+
+def _free_port():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def live_boxes(tmp_path, edge):
+    """Every <input> on the served pages after their scripts ran: [(page, attrs)]. A server in this process, headless
+    Edge (no window, its own profile) reading each page's DOM."""
+    import threading
+    import time
+
+    import uvicorn
+
+    from builder.web.app import app
+
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(200):
+            if server.started:
+                break
+            time.sleep(0.1)
+        found = []
+        for page in ("/", "/mechanics"):
+            done = subprocess.run([str(edge), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                                   f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=20000", "--dump-dom",
+                                   f"http://127.0.0.1:{port}{page}"],
+                                  capture_output=True, text=True, encoding="utf-8", timeout=180, stdin=subprocess.DEVNULL)
+            for tag in re.findall(r"<input\b[^>]*>", done.stdout):
+                attrs = dict(re.findall(r'([\w:-]+)="([^"]*)"', tag))
+                found.append((page, attrs))
+        return found
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_guard_every_search_box_on_the_live_pages_uses_the_matcher(tmp_path):
+    # the live half: every search input and every picker (role=combobox) the pages draw carries data-match (only
+    # Match.adopt sets it); no box filters through the browser's own datalist; any other text box is listed above
+    from test_ui8 import _edge
+
+    edge = _edge()
+    if edge is None:
+        pytest.skip("no Edge to read the pages with")
+    boxes = live_boxes(tmp_path, edge)
+    assert any(a.get("role") == "combobox" for _, a in boxes), "the pickers weren't drawn: the page didn't load"
+    bad = []
+    for page, a in boxes:
+        kind = a.get("type", "text")
+        label = f"{page} {a.get('id') or a.get('class') or a.get('aria-label') or a.get('placeholder')}"
+        if a.get("list"):
+            bad.append(f"{label}: filtered by the browser's datalist")
+        if kind == "search" or a.get("role") == "combobox":
+            if a.get("data-match") != "1":
+                bad.append(f"{label}: a search box not using the shared matcher")
+        elif kind == "text" and a.get("id") not in NOT_SEARCH_BOXES:
+            bad.append(f"{label}: a text box that is neither a matcher search box nor listed in NOT_SEARCH_BOXES")
+    assert not bad, bad
+
+
+def test_search_text_gives_gems_uniques_and_augments_their_lines():
+    # (the manager 22:50) 'crit chance' finds the uniques / supports / skills that give Critical Hit Chance: the server
+    # gives each its text (GET /api/search_text), compact, markup out, for every name the pickers list
+    from builder.web import app as web
+
+    data = web.data
+    got = web.search_text()  # (the endpoint's function: the test environment has no HTTP test client)
+    for key, names in (("skills", data.active_skills), ("supports", data.supports), ("uniques", data.unique_names),
+                       ("augments", data.augments)):
+        missing = [n for n in names if n not in got[key]]
+        assert not missing, (key, missing[:5])
+    joined = json.dumps(got)
+    assert len(joined) < 1_200_000 and "[Critical|" not in joined and "{0}" not in joined
+    crit = lambda key: {n for n, t in got[key].items() if "critical hit chance" in t.lower()}
+    assert {"Ambush", "Supercritical"} <= crit("supports"), sorted(crit("supports"))
+    assert len(crit("uniques")) >= 30 and "Assailum" in crit("uniques")
+    assert "Fire Resistance" in got["augments"]["Desert Rune"]
+    # a gem's stat lines come through the game's own descriptions: Controlled Destruction's 'cannot deal Critical Hits'
+    assert "Supported Skills cannot deal Critical Hits" in got["supports"]["Controlled Destruction"]

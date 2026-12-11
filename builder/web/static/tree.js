@@ -709,7 +709,7 @@ class PassiveTree {
 
   build() {
     const o = this.options;
-    this.search = h("input", { type: "search", class: "tree-search", placeholder: "Find a passive by name or effect (e.g. crit chance)", "aria-label": "Find a passive on the tree", title: globalThis.Match ? Match.HELP : "",
+    this.search = h("input", { type: "search", class: "tree-search", placeholder: "Find a passive by name or effect (e.g. crit chance)", "aria-label": "Find a passive on the tree", title: globalThis.Match ? Match.HELP : "", "data-match": "1",
       oninput: () => this.setQuery(this.search.value), onkeydown: (event) => { if (event.key === "Enter") { event.preventDefault(); this.nextMatch(); } } });
     this.count = h("span", { class: "tree-count hint", "aria-live": "polite" });
     const button = (label, title, fn) => h("button", { type: "button", title, "aria-label": title, onclick: fn }, label);

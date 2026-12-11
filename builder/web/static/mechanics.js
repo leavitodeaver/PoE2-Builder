@@ -72,7 +72,7 @@ async function load() {
     + `(${s.config_options_on} turned on by the optimizer), systemic rules.`;
   const cats = [...new Set(catalog.mechanics.map((m) => m.category))].sort();
   document.getElementById("cat").append(...cats.map((c) => el("option", {}, c)));
-  document.getElementById("q").title = Match.HELP; // (UI9) how the search reads what's typed
+  Match.adopt(document.getElementById("q")); // (UI9) the shared matcher; its tooltip says how
   for (const id of ["q", "pob", "cat", "prio", "planned"]) {
     document.getElementById(id).addEventListener("input", render);
   }

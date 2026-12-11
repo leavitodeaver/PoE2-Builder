@@ -143,13 +143,22 @@ function pickerItems(key) {
   const fits = key === "passives" && globalThis.passiveFilter ? passiveFilter() : key === "uniques" ? uniqueFits() : null;
   return options.lists[key].filter((name) => !gone[name] && (!fits || fits(name)))
     .map((name) => (preview.has(name) && !BASE_LISTS[key]?.has(name) ? { name, note: options.preview_note || "1.0 preview" } : { name }))
-    .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) } : item));
+    .map((item) => (key === "passives" && globalThis.passiveSearchText ? { ...item, search: passiveSearchText(item.name) }
+      : searchText[key]?.[item.name] ? { ...item, search: searchText[key][item.name] } : item));
+}
+// (UI9; THE USER 10 Dec: "apply the same rules for searching skills, supports, gear, whatever") what each entry can also
+// be found by: gems' descriptions and stat lines, uniques' and augments' lines (/api/search_text), loaded once after the
+// form is up; until it arrives the pickers search names only
+let searchText = {};
+function loadSearchText() {
+  return api("/api/search_text").then((got) => { searchText = got || {}; }).catch(() => { /* names only */ });
 }
 function mechanicItems() {
   return options.mechanics_catalog.entries.map((e) => ({ name: e.name, group: e.group,
     tip: [e.term && e.term !== e.name ? `${e.term}: ` : "", e.tooltip || "", e.note ? ` (${e.note})` : ""].join("")
       + `${e.tooltip || e.note ? "\n\n" : ""}Skills of this kind: ${e.gems}. Game names: ${e.raw.join(", ")}.`,
-    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}` }));
+    note: `${e.gems} gem${e.gems === 1 ? "" : "s"}`,
+    search: [e.term, e.tooltip, e.note].filter(Boolean).join(" · ") }));
 }
 
 /** (UI6) A mechanic name as the catalog shows it: an entry's name stays; a raw tag / skill type of an older request
@@ -597,7 +606,8 @@ function renderThemes() {
   const groups = [...new Set(themes.map((t) => t.group))];
   const chips = el("div", { class: "chips", id: "chips-themes" });
   const picker = Picker.attach(null, {
-    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" ") })),
+    items: () => themes.map((t) => ({ name: t.name, group: t.group, tip: [t.measures, t.unit && `(${t.unit})`, t.notes].filter(Boolean).join(" "),
+      search: [t.measures, t.notes].filter(Boolean).join(" · ") })), // (UI9) found by what it measures too
     groups,
     exclude: () => new Set(themes.filter((t) => t.id in themeCosts).map((t) => t.name)),
     placeholder: "Add a theme to favour (a slider: the DPS you'd give up for it)…",
@@ -909,6 +919,7 @@ async function refreshSaved() {
       el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
+  globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies
 }
 
 async function openRequest(id) {
@@ -1974,6 +1985,7 @@ async function loadSettings() {
 
 async function start() {
   options = await api("/api/options");
+  loadSearchText(); // (UI9) not awaited: the form doesn't wait for it
   const pob = options.data.pob;
   $("data-version").textContent = `PoB ${pob.branch} ${pob.commit.slice(0, 7)} (${pob.commit_date})`;
   buildDatalists();

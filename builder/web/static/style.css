@@ -584,3 +584,6 @@ button.primary.blocked { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.
 .chip.theme { gap: 8px; }
 .chip.theme input[type="range"] { width: 120px; accent-color: var(--accent); }
 .theme-cost { font-size: 0.78rem; color: var(--pending); min-width: 8.5em; }
+/* (UI9) the Library's Find box */
+.library-find { display: flex; align-items: center; gap: 8px; }
+.library-find input { width: min(320px, 70vw); }

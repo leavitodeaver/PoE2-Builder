@@ -155,6 +155,17 @@ function when(seconds) {
   return `${date.toLocaleDateString()} ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
+// (UI9; THE USER 10 Dec: "every search box"; UIBREAK2 F29: 80+ rows and no filter) the Library's Find box filters both
+// lists through the shared matcher (match.js), the matched parts marked
+function filterLibrary() {
+  const box = $("library-filter");
+  const rows = [...document.querySelectorAll("#saved-list > li:not(.empty), #results-list > li:not(.empty)")];
+  const shown = Match.filterRows(box.value.trim(), rows);
+  $("library-shown").textContent = box.value.trim() ? `${shown} of ${rows.length} shown` : "";
+}
+Match.adopt($("library-filter"));
+$("library-filter").addEventListener("input", filterLibrary);
+
 async function refreshLibrary() {
   refreshSaved();
   const list = $("results-list");
@@ -181,6 +192,7 @@ async function refreshLibrary() {
           entry.feasible === false ? el("span", { class: "badge bad" }, "short of the request") : null,
           el("span", { class: "hint" }, when(entry.saved_at))))));
   }
+  filterLibrary();
 }
 
 // CPU workers on the rail ----------------------------------------------------------------------------
