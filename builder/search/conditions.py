@@ -4404,6 +4404,8 @@ def _rage_gain(text: str, stats: dict, own_hits: bool) -> tuple[float, float, st
 
     if (blade := r10_models10.rage_while_blade(text, stats, lambda plain: _rage_gain(plain, stats, own_hits))) is not None:
         return blade
+    if (summoned := r10_models10.rage_on_totem_summon(text, stats)) is not None:  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
+        return summoned
     stats[RAGE_OWN_KEY] = False  # (POBA3C: RAGE_OWN_KEY's note, set below where the gain is on the build's own hits)
     stats[RAGE_STREAM_KEY] = None  # (POBA3F: RAGE_STREAM_KEY's note, set below for the boss's hits and kills)
     if m := RAGE_REGEN.search(text):  # (Rage regenerated counted as gained for the pause, assumed)
@@ -18325,6 +18327,8 @@ class Conditions:
 
             stats[r10_models10.BLADE_PRESENCE_KEY] = r10_models10.blade_presence_share(
                 self.build, SimpleNamespace(name=self.main_skill), stats)
+        if any(r10_models10.TOTEM_SUMMON_RAGE.match(t.strip()) for t in texts):  # (R10 MODEL11: TOTEM_SUMMON_RAGE)
+            stats[r10_models10.TOTEM_SUMMONS_KEY] = r10_models10.totem_summons(self.build)
         if models.FEROCIOUS_ROAR in gem_types and (roared := self._roar_rage(models.power_of(stats))):
             stats["_roar_rage"] = roared  # (MECHC87: ROAR_RAGE's note)
             if number(stats.get("MaximumRage")) <= 0:  # (PoB reports its 30 only with a "can gain Rage" line)

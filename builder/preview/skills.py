@@ -225,6 +225,11 @@ def skill_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
     blade_mods, blade_notes, _blade_added = blade_presence_model(build, main, stats)
     mods += blade_mods
     notes += blade_notes
+    from builder.search.r10_models10 import bleed_per_hit_model  # (R10 MODEL11: 1.0's Bleeding per Hit Recently)
+
+    bleed_mods, bleed_notes, _bleed_added = bleed_per_hit_model(build, main, stats)
+    mods += bleed_mods
+    notes += bleed_notes
     from builder.preview.master_at_arms import maa_model  # (R10 NEWD1: the Master at Arms, 1.0 preview)
 
     maa_mods, maa_notes, maa_added = maa_model(build, main, stats)
