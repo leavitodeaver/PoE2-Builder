@@ -43145,8 +43145,9 @@ def pustule_rates_1_0(rates: list[dict], name: str, indices: list[int], groups: 
         if name == PUSTULE_SKILL:
             # Poison Spores: PoB's data gives the support one level (1; the 1.0 overlay's SupportPoisonSporesPlayer too),
             # while its Pustule set has levels 1-40 and 1.0.0 line 1304 speaks of "gem levels 1-20". Which level the
-            # triggered Pustule takes in the game is UNVERIFIED: the supported skill's gem level is read (the cautious
-            # reading: level 1's 85-damage threshold would give the full bonus and an almost instant burst)
+            # triggered Pustule takes: the supported skill's gem level (MECHB16: poe2db's "copy the Level of the Gem it
+            # is Socketed in", as the bridge's installGrantedLevel gives PoB; for 1.0 that text is UNVERIFIED anew).
+            # Level 1's 85-damage threshold would give the full bonus and an almost instant burst
             levels = [number(g.get("level")) for g in gems if not g.get("support") and number(g.get("level")) > 0]
             level = max(levels) if levels else None
         else:
