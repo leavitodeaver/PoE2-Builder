@@ -3845,7 +3845,8 @@ def corpse_supply(present: set[str], stats: dict | None = None) -> float:
 # corpse_supply for every corpse user; the support's chance only for the skills it supports (corpse_model's rates,
 # corpse_share), on top. MEDIUM (the text is plain; that the corpse stays usable by the SAME skill is the reading).
 CORPSE_KEEP_STAT = "_corpse_keep"  # stats key: the build's lines' chance (%), set by Assumptions.models
-CORPSE_KEEP_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming Corpses$", re.I)
+# (TREAD3) 1.0 PREVIEW (GGG 73854d1): the 1.0 tree says "when Consuming them" (3 nodes); both read.
+CORPSE_KEEP_LINE = re.compile(r"^(\d+(?:\.\d+)?)% chance to not destroy Corpses when Consuming (?:Corpses|them)$", re.I)
 CORPSE_KEEP_ALL = re.compile(r"^Don't destroy Corpses when Consuming Corpses$", re.I)
 CORPSE_KEEP_SUPPORT = "base_chance_to_not_consume_corpse_%"
 # (the same stat as a QUALITY stat, 0.5 a point, 10% at 20: GrantedEffectQualityStats 53 / 146, game 26650308; PoB
@@ -25041,6 +25042,58 @@ def frenzy_poison_duration_mods(texts: list[str], flow: tuple | None) -> tuple[l
                  "Duration")}]
 
 
+# (TREAD3, 1.0 PREVIEW (GGG 73854d1) tree lines PoB can't read) the 1.0 tree's Frenzy-consumption lines, from the same
+# flow as frenzy_poison_duration_mods (Frenzy Charges consumed a second, Conditions' build.charge_flow): "if you've
+# consumed a Frenzy Charge in the past 8 seconds" at min(1, 8 x rate) of the fight (evenly spaced, as MECH91's 4 s); "Skills
+# that have consumed a Frenzy Charge Gain N% ..." on the share of the main skill's uses that consume one, min(1, rate /
+# its uses a second) (the consumer taken to be the main skill: LOW; another skill's consumption isn't the main's).
+FRENZY_PAST_8S = re.compile(r"^(\d+(?:\.\d+)?)% increased (Damage|Skill Speed) if you've consumed a Frenzy Charge in the "
+                            r"past 8 seconds$", re.I)
+FRENZY_SKILL_GAIN = re.compile(r"^Skills that have consumed a Frenzy Charge Gain (\d+(?:\.\d+)?)% of Damage as Extra "
+                               r"(Fire|Cold|Lightning|Chaos|Physical) Damage$", re.I)
+
+
+def frenzy_consumed_10_mods(texts: list[str], flow: tuple | None, uses: float) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for FRENZY_PAST_8S / FRENZY_SKILL_GAIN; flow = (Frenzy Charges consumed a second, how) or None;
+    `uses`: the main skill's uses a second."""
+    rate = max(number(flow[0]), 0.0) if flow else 0.0
+    how = flow[1] if flow else "no Frenzy Charge consumer or source"
+    mods, notes = [], []
+    found: dict[str, float] = {}
+    for t in texts:
+        if m := FRENZY_PAST_8S.match(t.strip()):
+            key = f"1% increased {m.group(2).title() if m.group(2).lower() == 'damage' else 'Skill Speed'}"
+            found[key] = found.get(key, 0.0) + float(m.group(1))
+    window = min(1.0, 8.0 * rate)
+    for text, value in found.items():
+        if window > 0:
+            mods.append(line(text, value * window))
+        notes.append({"label": f"{text.replace('1%', f'{value:g}%')} after consuming a Frenzy Charge (8 s)*",
+                      "value": f"+{value * window:.1f}% on average", "confidence": "MEDIUM",
+                      "basis": f"{rate:.2f} Frenzy Charges consumed a second ({how}): one in the past 8 s {window:.0%} of "
+                               "the fight (evenly spaced). PoB reads none of the line (1.0 PREVIEW)",
+                      "play": f"Consume a Frenzy Charge at least every 8 s: without it +0, with it +{value:g}%"})
+    gains: dict[str, float] = {}
+    for t in texts:
+        if m := FRENZY_SKILL_GAIN.match(t.strip()):
+            kind = m.group(2).title()
+            gains[kind] = gains.get(kind, 0.0) + float(m.group(1))
+    share = min(1.0, rate / uses) if uses > 0 and rate > 0 else 0.0
+    for kind, value in gains.items():
+        text = f"Gain 1% of Damage as Extra {kind} Damage"
+        if share > 0:
+            mods.append(line(text, value * share))
+        notes.append({"label": f"Skills that consumed a Frenzy Charge: {value:g}% as Extra {kind}*",
+                      "value": f"{share:.0%} of the main skill's uses", "confidence": "LOW",
+                      "basis": f"{rate:.2f} Frenzy Charges consumed a second ({how}) over {uses:.2f} main-skill uses a "
+                               "second, the consumer taken to be the main skill (1.0 PREVIEW)",
+                      "play": "Have the main skill consume a Frenzy Charge on each use: without it +0"})
+    return mods, notes
+
+
+# (TREAD3) "Skills consuming Heat Gain N% of Damage as Extra Fire damage" (1.0 tree): heat_consumed_model's share.
+HEAT_CONSUMING_GAIN = re.compile(r"^Skills consuming Heat Gain (\d+(?:\.\d+)?)% of Damage as Extra Fire damage$", re.I)
+
 # (MECH93; the catalog's damaging-ailments / kw-ailments rows, an UNDERCOUNT: PoB parses "N% increased Magnitude of
 # Elemental Ailments you inflict with Spells" only in part, ModCache 3955, so never applies it) The Genesis Tree's belt
 # craft GenesisTreeBeltSpellElementalAilmentMagnitude(Crafted) (spell_elemental_ailment_magnitude_+% 30-40; 0.5.0 notes:
@@ -36827,9 +36880,11 @@ HEAT_BONUS = {"Explosive Grenade": ("Gain 1% of Damage as Extra Fire Damage", 50
               "Incendiary Shot": ("1% more Ignite Magnitude", 100.0)}
 
 
-def heat_consumed_model(main: Skill | None, stats: dict, heat: float, heat_how: str) -> tuple[list[dict], list[dict]]:
+def heat_consumed_model(main: Skill | None, stats: dict, heat: float, heat_how: str,
+                        texts: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """The main Heat spender's "if Heat is consumed" bonus at the share of its uses that find its Heat (heat_cost: 15, 1.0 5; see above).
-    `heat`: Heat made a second (the build's pressed Rapid Shot's attacks), `heat_how` how."""
+    `heat`: Heat made a second (the build's pressed Rapid Shot's attacks), `heat_how` how. (TREAD3) `texts`: the build's
+    lines; "Skills consuming Heat Gain N% of Damage as Extra Fire damage" counts at the same share."""
     if main is None or main.name not in HEAT_BONUS:
         return [], []
     text, value = HEAT_BONUS[main.name]
@@ -36844,7 +36899,12 @@ def heat_consumed_model(main: Skill | None, stats: dict, heat: float, heat_how: 
             "play": (f"Press Rapid Shot to build Heat, then use {main.name}: without it +0; with it {share:.0%} of uses "
                      f"get {bonus}" if share > 0 else f"Press Rapid Shot beside {main.name} to give it Heat"),
             "confidence": "MEDIUM"}
-    return ([line(text, value * share, skill=main.name)] if share > 0 else []), [note]
+    extra = sum(float(m.group(1)) for x in (texts or []) if (m := HEAT_CONSUMING_GAIN.match(x.strip())))
+    mods = [line(text, value * share, skill=main.name)] if share > 0 else []
+    if extra > 0 and share > 0:  # (TREAD3: the 1.0 tree's line, on the uses that consume Heat)
+        mods.append(line("Gain 1% of Damage as Extra Fire Damage", extra * share, skill=main.name))
+        note = {**note, "basis": note["basis"] + f"; the tree's +{extra:g}% of Damage as Extra Fire on those uses too"}
+    return mods, [note]
 
 
 def heat_model(main: Skill | None, stats: dict, rapid: Skill | None, spenders: list[tuple[str, float, str]]

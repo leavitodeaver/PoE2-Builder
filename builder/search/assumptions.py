@@ -10681,7 +10681,8 @@ class Assumptions:
             hand_mods, hand_notes = hand_mods + heat_mods, hand_notes + heat_notes
         if main is not None and main.name in models.HEAT_BONUS:  # (MECHB35: the main spender's Heat from a pressed Rapid Shot)
             heat, heat_how = self.heat_made(found, main)
-            spend_mods, spend_notes = models.heat_consumed_model(main, stats, heat, heat_how)
+            spend_mods, spend_notes = models.heat_consumed_model(main, stats, heat, heat_how,
+                                                                 [e["text"] for e in source_lines])  # (TREAD3)
             hand_mods, hand_notes = hand_mods + spend_mods, hand_notes + spend_notes
         um_mods, um_notes = models.unholy_might_magnitude_model(texts)  # (COVU1: The Unborn Lich's magnitude line)
         hand_mods, hand_notes = hand_mods + um_mods, hand_notes + um_notes
@@ -12062,6 +12063,10 @@ class Assumptions:
         frenzy_mods, frenzy_notes = models.frenzy_poison_duration_mods(  # (MECH91: PoB parses it only in part)
             turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"))
         hand_mods, hand_notes = hand_mods + frenzy_mods, hand_notes + frenzy_notes
+        f10_mods, f10_notes = models.frenzy_consumed_10_mods(  # (TREAD3: the 1.0 tree's Frenzy lines)
+            turmoil_texts, (getattr(build, "charge_flow", None) or {}).get("Frenzy"),
+            models.number(models.at_main_share(stats).get("Speed")))
+        hand_mods, hand_notes = hand_mods + f10_mods, hand_notes + f10_notes
         spell_ailment_mods, spell_ailment_notes = models.spell_ailment_magnitude_mods(turmoil_texts)  # (MECH93)
         hand_mods, hand_notes = hand_mods + spell_ailment_mods, hand_notes + spell_ailment_notes
         slow_mods, slow_notes = models.slow_magnitude_mods(turmoil_texts)  # (MECH94: PoB parses none)
