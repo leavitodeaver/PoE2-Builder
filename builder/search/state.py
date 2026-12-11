@@ -398,6 +398,18 @@ CAPPED_POOL_TRIALS = os.environ.get("POE2_SEARCH_CAPPED_POOL_TRIALS", "1") != "0
 # extra_stats for the trial) and puts the old item back with its own on / off state. POE2_SEARCH_FLASK_TRIALS=0: old.
 FLASK_TRIALS = os.environ.get("POE2_SEARCH_FLASK_TRIALS", "1") != "0"
 POOL_LINE = re.compile(r"\bmana\b|\blife\b|energy shield|\bcosts?\b", re.I)
+# (SEARCHB27; the manager 11 Dec 05:41: "every unique flask reads exactly +0.00000 on the screen") The real trials went to
+# the RESCORE_TOP best cases BY WHAT-IF. On a build whose main skill is cut to what its pools pay (mana_cap_scale < 1) the
+# what-if can't see the cut move (it re-runs only at a resolve), so every Mana flask, plain and unique, read exactly the
+# current score, and the top 3 were simply the first 3 in the list: the plain bases, offered before the uniques. The
+# uniques never got a trial and kept that +0 (POE2T17081, bt9 Flask 2: what-if +0 for all six; the trials gave Ultimate /
+# Transcendent / Gargantuan +2.23 / +2.08 / +1.46 and the three uniques stayed +0; forced in, Uhtred's Chalice x1.440 DPS,
+# Melting Maelstrom x1.191, Lavianga's Spirits x1.045, POE2T17076). With the switch a call's flask / charm cases
+# (Gear.deltas' cases carry "active", their part-time off copies too) get a trial each, up to FLASK_RESCORE_TOP; other
+# cases keep RESCORE_TOP. A flask slot offers a few bases and uniques, so the cost is a few more trials per flask slot
+# visit, only where a model reads the item or the pool cut is on. POE2_SEARCH_FLASK_RESCORE_ALL=0: old.
+FLASK_RESCORE_ALL = os.environ.get("POE2_SEARCH_FLASK_RESCORE_ALL", "1") != "0"
+FLASK_RESCORE_TOP = 16  # (LOW, a search-effort bound: a flask / charm slot's candidates plus their off copies)
 
 
 class Build:
@@ -1081,7 +1093,10 @@ class Build:
                                    or POOL_LINE.search(current.get(case["slot"]) or "")))]
         if not touched:
             return scored
-        best = sorted(touched, key=lambda i: -scored[i][0])[:self.RESCORE_TOP]
+        flask_touched = [i for i in touched if "active" in cases[i]] if FLASK_RESCORE_ALL else []  # (SEARCHB27)
+        others = [i for i in touched if i not in set(flask_touched)]
+        best = (sorted(flask_touched, key=lambda i: -scored[i][0])[:FLASK_RESCORE_TOP]
+                + sorted(others, key=lambda i: -scored[i][0])[:self.RESCORE_TOP])
         before = (self.score, dict(self.stats))
         snap = _item_trial_snapshot(self)  # (SEARCH65: _after_item_trials)
         flask_cases = FLASK_TRIALS and any("active" in cases[i] for i in best)  # (SEARCHB26: FLASK_TRIALS' note)
