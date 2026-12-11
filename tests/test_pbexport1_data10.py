@@ -271,3 +271,19 @@ def test_recording_the_sweep_keeps_the_stamp(env, monkeypatch, tmp_path):
     before = data10.stamp()
     data10.record_sweep("game-2", "r.md")
     assert data10.stamp() == before and before
+
+
+def test_the_approval_marker_reads_in_any_editors_encoding_and_fails_closed(env, monkeypatch, tmp_path):
+    """(AUDIT83 A80-28) PowerShell 5.1's Out-File / '>' save UTF-16 with a BOM, other tools UTF-8 with a BOM: the marker is
+    read either way; bytes that decode to nothing usable are 'not approved', never an exception out of active()."""
+    monkeypatch.setattr(data10, "OUT_DIR", tmp_path)
+    _overlay(tmp_path / "game-1", {"Data/Gems.lua": "return 1"}, {"export": "ok", "sweep": {"report": "r"}})
+    (tmp_path / "current.txt").write_text("game-1\n", encoding="utf-8")
+    line = "game-1 " + data10.stamp()
+    marker = tmp_path / data10.APPROVAL_FILE
+    for encoding in ("utf-16", "utf-8-sig", "utf-8", "cp1252"):
+        marker.write_bytes((line + "\r\n").encode(encoding))
+        assert data10.approved() and data10.active(), encoding
+    for junk in (b"\xff\xfe\x00", b"\x81\x8d\x8f\x90\x9d", b"", b"\r\n"):
+        marker.write_bytes(junk)
+        assert not data10.approved() and not data10.active(), junk

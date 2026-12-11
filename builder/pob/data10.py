@@ -92,10 +92,23 @@ def approved(folder: Path | None = None) -> bool:
     if folder is None:
         return False
     try:
-        line = (OUT_DIR / APPROVAL_FILE).read_text(encoding="utf-8").strip().splitlines()[0].split()
-    except (OSError, IndexError):
+        raw = (OUT_DIR / APPROVAL_FILE).read_bytes()
+    except OSError:
         return False
-    return line == [folder.name, stamp_of(folder)]
+    # (AUDIT83 A80-28) the marker may be saved by any editor or shell: PowerShell 5.1's Out-File / ">" write UTF-16 with a
+    # BOM, Set-Content the ANSI codepage, others UTF-8 with or without a BOM. Read each; anything unreadable is "not
+    # approved" (fail closed), never an exception out of wanted() / active() (that broke every 1.0 engine start).
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encodings = ("utf-16",)
+    else:
+        encodings = ("utf-8-sig", "cp1252")
+    for encoding in encodings:
+        try:
+            words = raw.decode(encoding).replace("\x00", "").strip().splitlines()[0].split()
+        except (ValueError, IndexError):
+            continue
+        return words == [folder.name, stamp_of(folder)]
+    return False
 
 
 def overlay_dir() -> Path | None:
