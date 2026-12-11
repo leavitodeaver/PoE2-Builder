@@ -267,7 +267,7 @@
   title: '"N% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to M%" (1.0) at the main skill''s hits in the past 4 s'
   kind: pob_gap
   model: preview
-  match: '^\d+(?:\.\d+)?% increased Magnitude of Bleeding for each time you have Hit an Enemy Recently, up to \d+(?:\.\d+)?%$'
+  match: '^\d+(?:\.\d+)?% increased Magnitude of Bleeding for each time you have Hit an (?:Enemy|Target) Recently, up to \d+(?:\.\d+)?%$'
   replace: []
   confidence: theory
   notes: >-
@@ -281,7 +281,7 @@
   title: '"Exposure you inflict does not expire on Enemies affected by an Elemental Ailment" (1.0) at the boss''s own ailment share'
   kind: pob_gap
   model: conditions
-  match: '^Exposure you inflict does not expire on Enemies affected by an Elemental Ailment$'
+  match: '^Exposure you inflict does not expire on (?:Enemies|Targets) affected by an Elemental Ailment$'
   replace: []
   confidence: theory
   notes: >-
