@@ -53467,8 +53467,8 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
     taken = number(level_stats.get(BONE_OFFERING_TAKEN))
     threshold = number(level_stats.get(BONE_OFFERING_THRESHOLD)) or 25.0
     after = number(level_stats.get(BONE_OFFERING_AFTER_LOSS))  # (COV81: the 0.5 quality stat, BONE_OFFERING_AFTER's note)
-    if rules10.on():  # (COV81, 1.0.0 line 976: the threshold 5%, and 30% less for 1 s after a loss on every gem)
-        threshold, after = BONE_OFFERING_THRESHOLD_10, BONE_OFFERING_AFTER_LOSS_10
+    if rules10.on():  # (COV81 / RECHECK1: the 1.0 export's threshold 5%, and the after-loss less = the level's own)
+        threshold, after = BONE_OFFERING_THRESHOLD_10, taken
     shield = (1.0, max(1.0 + taken / 100.0, 0.0), threshold / 100.0 * life, duration)
     return (*shield, max(1.0 + after / 100.0, 0.0)) if after else shield
 
@@ -53492,8 +53492,21 @@ def bone_offering_shield(level_stats: dict, life: float, duration: float) -> tup
 # re-shields (walked as shielded: the higher reading of the shield's time).
 BONE_OFFERING_AFTER_LOSS = "bone_offering_damage_taken_+%_final_after_shield_loss"
 BONE_OFFERING_AFTER_SECONDS = 1.0
-BONE_OFFERING_THRESHOLD_10 = 5.0  # (1.0.0 line 976; RE-CHECK at 1.0: the 11 Dec export's bone_offering_hit_threshold)
-BONE_OFFERING_AFTER_LOSS_10 = -30.0  # (1.0.0 line 976 "30% less"; RE-CHECK at 1.0)
+# RECHECK1 (11 Dec, the 1.0 export 27312575, GrantedEffectStatSets / PerLevel BoneOfferingPlayer): constant
+# bone_offering_hit_threshold_%_of_maximum_life = 5 (0.5: 25) and bone_offering_after_shield_loss_buff_duration_ms = 3000
+# (new; the notes' "1 second" was the 0.5 quality line's), and per level bone_offering_damage_taken_+%_final_after_
+# shield_loss = bone_offering_damage_taken_+%_final (-15 at L1, -20 at L10, -25 at L20; the notes' flat "30% less" is
+# not in the files). PoB 0.5's levelStats lack the new stat, so under 1.0 the after-loss value is the level's own
+# damage-taken value (equal at L1 / L10 / L20 in the export) and the window 3 s.
+BONE_OFFERING_THRESHOLD_10 = 5.0
+BONE_OFFERING_AFTER_SECONDS_10 = 3.0
+
+
+def bone_offering_after_seconds() -> float:
+    """Seconds of the after-loss less: 3 s under the 1.0 rules (the export), the 0.5 quality line's 1 s otherwise."""
+    from builder import rules10
+
+    return BONE_OFFERING_AFTER_SECONDS_10 if rules10.on() else BONE_OFFERING_AFTER_SECONDS
 _SHIELD_LOSSES = [0.0]  # (COV81: the last shielded walk's absorbed hits a second, the worst preset's)
 
 
@@ -53882,12 +53895,13 @@ def minion_boss_kills(defence: dict, life: float, regen: float, place: dict | No
                                      shield, minion, proximal)
         after_how = ""
         if len(shield) > 4 and number(shield[2]) > 0:  # (COV81: BONE_OFFERING_AFTER_LOSS's note: the 1 s after a loss)
-            window = min(1.0, max(losses, 0.0) * BONE_OFFERING_AFTER_SECONDS)
+            seconds = bone_offering_after_seconds()
+            window = min(1.0, max(losses, 0.0) * seconds)
             if window > 0:
                 lost, _, _ = _shielded_kills(defence, life, regen, place, name, boss, slow, catch, player, split, routed,
                                           (1.0, number(shield[4]), number(shield[2]), number(shield[3])), minion, proximal)
                 guarded = (1 - window) * guarded + window * lost
-            after_how = (f"; {losses:.3f} shields lost a second, each followed by {BONE_OFFERING_AFTER_SECONDS:g} s of "
+            after_how = (f"; {losses:.3f} shields lost a second, each followed by {seconds:g} s of "
                          f"hits x{number(shield[4]):.2f} ({window:.1%} of its shielded time)")
         rate = up * guarded + (1 - up) * plain
         return rate, (f"{plain_how}; shielded {up:.0%} of the fight by Bone Offering (hits x{number(shield[1]):.2f}, the "
