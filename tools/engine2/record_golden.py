@@ -181,6 +181,8 @@ def main() -> int:
     parser.add_argument("--builds", required=True, help="comma-separated names from golden_builds.tsv")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--twice", action="store_true")
+    parser.add_argument("--second-only", action="store_true",
+                        help="only the second (shadowed) run of each build, against its first recording already in --out")
     parser.add_argument("--budget-min", type=float, default=8.0)
     parser.add_argument("--child", help=argparse.SUPPRESS)
     parser.add_argument("--against", help=argparse.SUPPRESS)
@@ -195,8 +197,9 @@ def main() -> int:
     wanted = [n.strip() for n in args.builds.split(",") if n.strip()]
     plan = []
     for n in wanted:  # (each build's two runs back to back: a cut-off budget still leaves whole pairs)
-        plan.append((n, out, None))
-        if args.twice:
+        if not args.second_only:
+            plan.append((n, out, None))
+        if args.twice or args.second_only:
             plan.append((n, out / "second", out / f"{n}.golden.json.zst"))
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     env.pop("PYTHONHASHSEED", None)  # (each child its own Python hash seed, as two separate search runs have)

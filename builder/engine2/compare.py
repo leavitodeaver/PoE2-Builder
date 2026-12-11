@@ -223,6 +223,7 @@ class Comparer:
         self.order = load_nondeterminism() if order is None else order
         self.expected = load_expected() if expected is None else expected
         self._memo: dict[tuple[str, str], tuple[str, str]] = {}
+        self._counts: dict[tuple[str, str], dict[str, int]] = {}  # (method, answer JSON) -> leaves per area
 
     DEFAULT_TOLERANCE = "rel:1e-6"  # PLAN §3.3: numbers relative 1e-6 unless a row says exact; text and flags are exact anyway
 
@@ -276,6 +277,16 @@ class Comparer:
                 self._add(build, result, Diff(session, index, method, "", pob.error or "<answer>",
                                               cand.error or "<answer>", area, "error"))
             return
+        text = json.dumps(pob.answer, sort_keys=True)
+        if text == json.dumps(cand.answer, sort_keys=True):  # (the common case: equal answers, no leaf can differ)
+            counts = self._counts.get((method, text))
+            if counts is None:
+                counts = self._counts[(method, text)] = self._leaf_areas(method, pob.answer)
+                if len(self._counts) > 20000:
+                    self._counts.clear()
+            for area, n in counts.items():
+                result.compared[area] += n
+            return
         a = flatten(normalise(method, pob.answer, self.order))
         b = flatten(normalise(method, cand.answer, self.order))
         for path in list(a) + [p for p in b if p not in a]:
@@ -291,6 +302,16 @@ class Comparer:
                 kind = "value" if type(a[path]) is type(b[path]) or all(
                     isinstance(v, (int, float)) and not isinstance(v, bool) for v in (a[path], b[path])) else "type"
                 self._add(build, result, Diff(session, index, method, path, a[path], b[path], area, kind))
+
+    def _leaf_areas(self, method: str, answer: Any) -> dict[str, int]:
+        """How many compared leaves an answer has per area (the "ignore" ones left out, unless strict)."""
+        counts: dict[str, int] = {}
+        for path in flatten(normalise(method, answer, self.order)):
+            area, tolerance = self.rule(method, path)
+            if tolerance == "ignore" and not self.strict:
+                continue
+            counts[area] = counts.get(area, 0) + 1
+        return counts
 
     def _add(self, build: str, result: Result, diff: Diff) -> None:
         diff.expected = self.explain(build, diff)

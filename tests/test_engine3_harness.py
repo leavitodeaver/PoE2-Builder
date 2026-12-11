@@ -312,3 +312,18 @@ def test_real_recordings_broken_copy_is_caught(path):
     assert hit, "no stats answer with a number to break"
     result = Comparer().compare(rec, broken)
     assert [(d.session, d.index, d.path) for d in result.unexplained()] == [hit]
+
+
+SECOND = sorted((FIXTURES / "second").glob("*.golden.json.zst")) if (FIXTURES / "second").is_dir() else []
+
+
+@pytest.mark.skipif(not SECOND, reason="no second-run recordings in tests/fixtures/engine2/golden/second")
+@pytest.mark.parametrize("path", SECOND, ids=[p.name.split(".")[0] for p in SECOND])
+def test_real_recordings_two_pob_runs_agree_after_the_proven_order_rules(path):
+    """Two PoB runs of one build in two processes (POE2T19601: their own Lua and Python hash seeds) made the same calls,
+    and every difference between their answers is one pob_nondeterminism.tsv explains (sourceLines' line order)."""
+    first, second = golden.load(FIXTURES / path.name), golden.load(path)
+    assert [c.key() for s in first.sessions for c in s.calls] == [c.key() for s in second.sessions for c in s.calls]
+    raw = Comparer(order=[], strict=True).compare(first, second)
+    assert {d.method for d in raw.diffs} <= {"sourceLines"}  # what differs raw: only the proven list order
+    assert Comparer(strict=True).compare(first, second).diffs == []
