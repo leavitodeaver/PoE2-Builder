@@ -115,3 +115,13 @@ def test_vanguard_reads_the_1_0_table_by_level():
     if support10_data.newest_game_dir().name == "game-27312575":
         assert recovery.vanguard_10_amounts("Vanguard I", 10) == (28.0, 100.0)
         assert recovery.vanguard_10_amounts("Vanguard II", 25) == (86.0, 375.0)
+
+
+def test_dexterity_accuracy_is_the_games_1_0_six(monkeypatch):
+    """(GAP2's DEX_ACCURACY_USER row) 1.0's Dexterity keyword says +6 (0.5's +8, the user's ruling): no override under 1.0,
+    the +8 a row; 0.5 rules keep +8."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    mods, notes = models.dex_accuracy_mods([], 100.0)
+    assert mods == [] and "+200 Accuracy" in notes[0]["basis"] and notes[0]["value"] == "PoB's"
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.dex_accuracy_mods([], 100.0)[0][0]["value"] == 8.0

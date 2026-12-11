@@ -35146,12 +35146,29 @@ DEX_ACCURACY_USER = 8.0  # the user's rate, 21 Nov 2026 (the game's tooltip)
 DEX_ACCURACY_POB = 6.0  # PoB's AccuracyPerDexBase (and 0.3.0's patch note): the row
 DEX_ACCURACY_TAG = "DexAccuracyUser"
 DEX_ACCURACY_LINE = re.compile(r"^Dexterity's Accuracy Bonus instead grants \+?\d+ to Accuracy Rating per Dexterity$", re.I)
+# (GAP4, 11 Dec; GAP2's DEX_ACCURACY_USER "no table source" row) 1.0: the game's own text now says +6. KeywordPopups
+# Dexterity: 0.5 (26744644) "provides an inherent bonus of +8 to Accuracy Rating per 1 Dexterity" (the tooltip the user's
+# ruling trusted); 1.0 (27312575) "+6 ... per 1 Dexterity". No 1.0.0 patch-note line names it (checked: grep -i
+# "accuracy" / "dexterity" in 1.0.0.md: only item lines; poe2db not checked). The user's rule (trust the game's tooltip)
+# applied to 1.0's game text gives PoB's +6, so under the 1.0 rules no override (an OVERCOUNT of Accuracy otherwise, 2 a
+# Dexterity point); 0.5 rules keep the user's +8. MEDIUM (one source, the game's file); the +8 a row. FOR the manager:
+# this changes a user ruling's outcome under 1.0 (tell the user).
+DEX_ACCURACY_10 = 6.0  # (1.0 KeywordPopups Dexterity, 27312575)
 
 
 def dex_accuracy_mods(texts: list[str], dex: float) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for Dexterity's Accuracy at the user's +8 a point (the note above); none where a line sets it."""
+    """(mods, notes) for Dexterity's Accuracy at the user's +8 a point (the note above); none where a line sets it.
+    Under the 1.0 rules the game's 1.0 text's +6 (= PoB's): no mod, a note with the +8 row (GAP4)."""
     if any(DEX_ACCURACY_LINE.match(t.strip()) for t in texts):
         return [], []
+    if rules10.on():
+        extra = (DEX_ACCURACY_USER - DEX_ACCURACY_10) * max(dex, 0.0)
+        return [], [{"label": f"Dexterity's Accuracy at +{DEX_ACCURACY_10:g} a point (1.0)*", "value": "PoB's",
+                     "confidence": "MEDIUM (the 1.0 game file's keyword text; no patch-note line)",
+                     "basis": (f"1.0's Dexterity keyword: +{DEX_ACCURACY_10:g} Accuracy per Dexterity (0.5's said "
+                               f"+{DEX_ACCURACY_USER:g}, the tooltip the user's 21 Nov ruling followed); PoB counts "
+                               f"+{DEX_ACCURACY_POB:g}. Row, 0.5's +{DEX_ACCURACY_USER:g}: +{extra:,.0f} Accuracy for "
+                               f"{dex:g} Dexterity")}]
     extra = (DEX_ACCURACY_USER - DEX_ACCURACY_POB) * max(dex, 0.0)
     return ([raw_mod("DexAccBonusOverride", "OVERRIDE", DEX_ACCURACY_USER, tag=DEX_ACCURACY_TAG)],
             [{"label": "Dexterity's Accuracy at +8 a point*", "value": f"+{extra:,.0f} Accuracy over PoB's",
@@ -59792,6 +59809,11 @@ MONSTER_CB_STATS = ("corrupted_blood_on_hit_num_stacks", "corrupted_blood_on_hit
                     "corrupted_blood_on_hit_%_average_damage_to_deal_per_minute_per_stack")
 MINION_CB_ENTRY = "model-cov80-minion-corrupted-blood"
 MINION_CB_CAP = 10.0  # (KeywordPopups CorruptedBlood)
+# (GAP4, 11 Dec; GAP2's MINION_CB_CAP row) 0.5 only. 1.0 reworked Corrupted Blood (1.0.0 line 544; 27312575 KeywordPopups
+# CorruptedBlood: no longer damage over time, "causes additional Life Loss when taking damage", up to half the target's
+# Life; no 10-debuff cap). This DoT model never runs under 1.0: the innate stat sits on exactly the two Mutant Birds
+# (checked: grep corrupted_blood_on_hit_%_average in vendor PoB Data/Spectres.lua + Minions.lua: 2 entries; the 1.0 PoB
+# data overlay's: 0), and both take 1.0's Physical swap instead (beast_swap_10; assumptions skips them, 1.0.0 735 / 737).
 _MONSTER_INNATE: dict | None = None
 
 
