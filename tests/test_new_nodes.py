@@ -116,8 +116,15 @@ def test_herald_of_chayula_is_a_decay_source(monkeypatch):
     build = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",))
     _, notes, added = nn.new_nodes_model(build, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)
     assert build.decay_sources == [("Herald of Chayula", pytest.approx(10 * 2.0 * 0.9), 1.0)]
-    assert added == 0  # (no DPS by itself)
+    # (R10 NEWD4, GGG tree 73854d1 node 34817: Dreamer's Wrath explodes on the Decayed boss, each Decay consumed once
+    # at 13 Chaos (poe2db L20); the fake has no groups: the Herald's own Decay only, 0% Chaos resistance)
+    assert added == pytest.approx(nn.WRATH_PER_DECAY * 10 * 2.0 * 0.9)
     assert any(n["label"].startswith("Herald of Chayula: Decay") for n in notes)
+    wrath = next(n for n in notes if n["label"].startswith("Herald of Chayula: Dreamer's Wrath"))
+    assert "level-4" in wrath["basis"] and "without Herald 0" in wrath["play"]
+    resisted = _Build(ascendancy="Acolyte of Chayula", passives=(), taken=("Herald of the Dreamer",), chaos=50.0)
+    assert nn.new_nodes_model(resisted, SimpleNamespace(name="Quarterstaff Strike", attack=True), stats)[2] == \
+        pytest.approx(nn.WRATH_PER_DECAY * 18 * 0.5)
     share, _ = models.decay_on_target(build.decay_sources, 0.0)
     assert share == 1.0  # (the existing reader takes it: held all fight with no remover)
     nn.new_nodes_model(build, SimpleNamespace(name="Fireball", attack=False), stats)

@@ -55,6 +55,7 @@ HOUND_EXPLOSION = (1632.0, 2447.0)  # (poe2db 1.0, 9 Dec 2026, provisional) Comm
 HOUND_REVIVE = 7.5  # 1.0.0 line 589: non-Companion minions revive after 7.5 s (the hound: line 754)
 COMMAND_CAST = 1.0  # (LOW: the hound Command's own use time isn't on its card; models.COMMAND_CAST, Packleader's 1.0 s)
 DREAMERS_PATH = (531.0, 797.0)  # (poe2db 1.0, 9 Dec 2026, provisional) L20
+WRATH_PER_DECAY = 13.0  # (R103-4: poe2db L20 "13 Chaos per Decay"; GGG's tree 73854d1 card at level 4: 1) Dreamer's Wrath
 DREAMERS_PATH_COOLDOWN = 1.0
 KEEPER_REVIVE = 15.0  # 1.0.0 line 589: a Companion revives after 15 s (the card: "after a short delay", LOW)
 
@@ -281,16 +282,53 @@ def new_nodes_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], lis
                                   f"of the build's is modelled yet: 0 here){ASTERISK}"),
                       "play": (f"Hit the boss with your attacks while Herald of Chayula is up: {decay:,.0f} Decay a "
                                f"second for your Decay skills{ASTERISK}" if decay > 0 else "")})
+        # (R10 NEWD4; was a GAP, "numbers MISSING") Dreamer's Wrath, a tab of the granted Herald of Chayula on GGG's 1.0.0
+        # preview tree export (73854d1, node 34817; 1.0 PREVIEW: subject to change): "Causes Herald of Chayula to Explode
+        # on Decayed target" (no Killing Blow needed), the Explosion "Deals 1 Chaos damage per Decay Consumed" at the
+        # card's level 4, "not based on Weapon Damage"; "Explosions cause further explosions when Hitting Decayed targets,
+        # up to 20 times". Best judgment (LOW, RE-CHECK at 1.0): every Decay the boss gets from the build's own sources
+        # (soul.decay_sources: the Herald's hits, Contagion, Profane Ritual) is consumed once by an explosion, at
+        # poe2db's level-20 13 Chaos per Decay (R103-4, the module's level), through the boss's Chaos resistance; the
+        # further explosions consume Decay already consumed: none on a lone boss.
+        from builder.preview.soul import decay_sources
+
+        try:
+            sources, _ = decay_sources(build)
+        except Exception:
+            sources = [("Herald of Chayula", decay, 1.0)]
+        fed = sum(rate * up for _n, rate, up in sources)
+        resist = _config(build, "enemyChaosResist")
+        wrath = WRATH_PER_DECAY * fed * (1 - resist / 100)
+        added += wrath
+        notes.append({"label": f"Herald of Chayula: Dreamer's Wrath explosions{ASTERISK}", "value": f"{wrath:,.0f} DPS",
+                      "confidence": "LOW",
+                      "basis": (f"the Herald explodes on the Decayed boss (GGG's tree 73854d1, node 34817's card), "
+                                f"consuming its Decay: {fed:,.1f} Decay a second from the build's sources ("
+                                + (", ".join(f"{n} {r * u:,.1f}/s" for n, r, u in sources) or "none")
+                                + f") x {WRATH_PER_DECAY:g} Chaos per Decay (poe2db L20; the card's level 4: 1) through the "
+                                f"boss's {resist:g}% Chaos resistance; each Decay consumed once (the up-to-20 further "
+                                f"explosions find no Decay left on a lone boss: LOW). Rows: at the card's level-4 "
+                                f"value {wrath / WRATH_PER_DECAY:,.0f}. Not counted: attack / Chaos damage modifiers on the "
+                                f"explosion (base only, an UNDERCOUNT); a Soul Extraction channel removing the same Decay "
+                                f"(both read the whole supply: an OVERCOUNT when both are used){ASTERISK}"),
+                      "play": (f"Keep hitting the boss with Herald of Chayula up: its Decay explodes "
+                               f"(without Herald 0; with it {wrath:,.0f} DPS){ASTERISK}" if wrath > 0 else "")})
     gaps = {
         "Order of the Keepers": ("a Reviving Companion using socketed Quarterstaff skills (no Mana cost, 20% more Damage "
                                  "per different socketed skill): its skills are a second build the search doesn't make"),
-        "Vassal of K'Tash": ("a Reviving Demon Magus casting socketed Spells (30% less cast speed, -30% to +48% final "
-                             "damage by level, +20% per linked active skill; 100 Spirit): its spells are a second build"),
-        "Herald of the Dreamer": ("Herald of Chayula's explosion: Killing Blows explode for 13 Chaos per Decay (50% more "
-                                  "from a Unique); a living boss only through Dreamer's Wrath, whose numbers are MISSING "
-                                  "(poe2db 404). Its Decay is counted as a source (the row above)"),
-        "Dominion of Blood": ("Dominate: slain monsters fight for you 15 s at 50% of monster damage (a lone boss: none; "
-                              "the boss's adds: their damage unpublished); the curse's own effect is unlisted"),
+        # (R10 NEWD4: GGG's 1.0.0 preview tree export 73854d1, node 23880's Demon Magus card: "Minion deals 15% more
+        # Damage per different socketed Skill", "Spells cast by Minion cost 50% less", paid by you; poe2db's +20% final
+        # per linked active skill was higher: an OVERCOUNT in the row's words, 0 in the score either way)
+        "Vassal of K'Tash": ("a Reviving Demon Magus casting socketed Spells (15% more Damage per different socketed "
+                             "Skill, its Spells cost 50% less and you pay them: GGG's tree 73854d1; poe2db's 30% less "
+                             "cast speed / 100 Spirit not on the card): its spells are a second build"),
+        "Herald of the Dreamer": ("Herald of Chayula's Killing-Blow explosion (adds only: the boss dies once); its Decay "
+                                  "is a source and Dreamer's Wrath's explosions are counted (the rows above)"),
+        # (R10 NEWD4: the Dominate card in GGG's tree export 73854d1, node 65518: "Curse does not apply to enemies above
+        # level 20", limit 12 Dominated Minions: never the boss (an endgame boss is far above level 20), and only the
+        # boss's low-level adds; the level-20 limit may grow with the skill's level: RE-CHECK at 1.0)
+        "Dominion of Blood": ("Dominate: slain monsters fight for you 15 s (limit 12); its Curse 'does not apply to "
+                              "enemies above level 20' (GGG's tree 73854d1, level 1): never the boss or an endgame add"),
     }
     for name, what in gaps.items():
         if name in have:
