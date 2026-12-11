@@ -148,3 +148,41 @@ def test_tread3_melee_totem_limit():
     entry, lines = ledger.translate("+1 to maximum number of Summoned Totems which use Melee Attacks")
     assert entry.id == "tread3-melee-totem-limit" and lines == ["if:TreadMeleeTotem +1 to maximum number of Summoned Totems"]
     assert {c["id"]: c for c in ledger.conditions()}["TreadMeleeTotem"]["skills"] == "^Ancestral Warrior Totem$"
+
+
+def test_tread3_stealth_side_lines():
+    from builder.preview import stealth
+
+    shares = stealth.stealth_side_shares(0.1, 2.0, 1.5)  # an Ambush every 10 s, 2 uses/s
+    assert shares["alert"] == pytest.approx(0.85) and shares["ambush"] == pytest.approx(0.1 / 1.5)
+    assert shares["stealth"] == pytest.approx(0.05)
+    texts = ["30% increased Damage against High Alert Enemies", "40% increased Critical Damage Bonus with Ambushing Skills",
+             "40% increased Mana Regeneration rate while in Stealth"]
+    mods, notes = stealth.stealth_side_lines(texts, shares, "Shadow Assault")
+    by = {(m["line"], m.get("skill")): m["scale"] for m in mods}
+    assert by[("1% increased Damage", None)] == pytest.approx(25.5)
+    assert by[("1% increased Critical Damage Bonus", "Shadow Assault")] == pytest.approx(40 * 0.1 / 1.5, abs=1e-3)
+    assert by[("1% increased Mana Regeneration Rate", None)] == pytest.approx(2.0)
+    assert stealth.stealth_side_lines(texts, stealth.stealth_side_shares(0.0, 2.0, 1.5), "x")[0] == []
+    assert all(ledger.translate(t)[0].id == "tread3-stealth-side-lines" for t in texts)
+
+
+def test_tread3_frenzy_and_heat_lines():
+    from builder.search import models
+
+    texts = ["25% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds",
+             "5% increased Skill Speed if you've consumed a Frenzy Charge in the past 8 seconds",
+             "Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Cold Damage"]
+    mods, _ = models.frenzy_consumed_10_mods(texts, (0.0625, "x"), 0.5)
+    by = {m["line"]: m["scale"] for m in mods}
+    assert by["1% increased Damage"] == pytest.approx(12.5) and by["1% increased Skill Speed"] == pytest.approx(2.5)
+    assert by["Gain 1% of Damage as Extra Cold Damage"] == pytest.approx(15 * 0.125)
+    assert models.frenzy_consumed_10_mods(texts, None, 0.5)[0] == []
+    assert all(ledger.translate(t)[0].id == "tread3-frenzy-consumed-lines" for t in texts)
+    main = models.Skill(name="Explosive Grenade")
+    stats = {"Speed": 1.0}
+    mods, _ = models.heat_consumed_model(main, stats, 2.5, "x",
+                                         ["Skills consuming Heat Gain 15% of Damage as Extra Fire damage"])
+    share = min(1.0, 2.5 / (models.heat_cost("Explosive Grenade") * 1.0))
+    fire = sum(m["scale"] for m in mods if m["line"] == "Gain 1% of Damage as Extra Fire Damage")
+    assert fire == pytest.approx(50 * share + 15 * share) and len(mods) == 2

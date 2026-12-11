@@ -438,3 +438,50 @@
     the same build also gets +1 (an OVERCOUNT for such a mix, LOW).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 615", "vendor/PathOfBuilding-PoE2/src/Modules/CalcOffence.lua 1937", "builder/search/assumptions.py 3491-3524"]
   status: proposed
+
+# ---- pass 2 (11 Dec): single-node rows wired to existing models -----------------------------------------------------
+
+- id: tread3-stealth-side-lines
+  title: 'High Alert / Ambushing Skills / in-Stealth lines (stealth.py STEALTH_SIDE_LINES: N% increased Damage or Critical Damage Bonus against High Alert Enemies, Critical Damage Bonus with Ambushing Skills, Mana Regeneration rate while in Stealth)'
+  kind: pob_gap
+  model: ambush
+  match: '^\d+(?:\.\d+)?% increased (?:(?:Damage|Critical Damage Bonus) against High Alert (?:Enemies|Targets)|Critical Damage Bonus with Ambushing Skills|Mana Regeneration rate while in Stealth)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). stealth.ambush_model counts them from the build's own Stealth cycle (stealth_side_shares):
+    High Alert (RESEARCH53: entering or breaking Stealth gives enemies High Alert for 8 s) min(1, Ambushes/s x (8 s + one
+    main-skill use)); Ambushing Skills: the main skill's Ambush share of uses; in Stealth: entry to Ambush, one main-skill
+    use per cycle. No Stealth source in the build: 0 (the model's own rule). Not read: "30% increased Flask Charges gained
+    on kill from High Alert Enemies" (kills of adds while alerted: open).
+  sources: ["builder/preview/stealth.py (STEALTH_SIDE_LINES, stealth_side_shares)", "scratch/manager/research/poe2-1-0-preview-r53.md line 125"]
+  status: proposed
+
+- id: tread3-frenzy-consumed-lines
+  title: '"N% increased Damage / Skill Speed if you''ve consumed a Frenzy Charge in the past 8 seconds", "Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Cold Damage" (models.frenzy_consumed_10_mods)'
+  kind: pob_gap
+  model: frenzy_consumed_10
+  match: '^(?:\d+(?:\.\d+)?% increased (?:Damage|Skill Speed) if you''ve consumed a Frenzy Charge in the past 8 seconds|Skills that have consumed a Frenzy Charge Gain \d+(?:\.\d+)?% of Damage as Extra \w+ Damage)$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). From the build's own Frenzy Charges consumed a second (Conditions' charge_flow, as MECH91's
+    frenzy_poison_duration_mods): the 8 s lines at min(1, 8 x rate) of the fight; the Gain line on the share of the main
+    skill's uses that consume one (min(1, rate / uses); the consumer taken to be the main skill, LOW). No consumer: 0.
+  sources: ["builder/search/models.py (frenzy_consumed_10_mods, frenzy_poison_duration_mods)"]
+  status: proposed
+
+- id: tread3-heat-consuming-gain
+  title: '"Skills consuming Heat Gain N% of Damage as Extra Fire damage" (models.heat_consumed_model)'
+  kind: pob_gap
+  model: heat_consumed
+  match: '^Skills consuming Heat Gain \d+(?:\.\d+)?% of Damage as Extra Fire damage$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1). heat_consumed_model's share of the main Heat spender's uses that find Heat (a pressed
+    Rapid Shot's Heat over the spender's 5-Heat uses, 1.0); the line adds on those uses. A spender outside
+    models.HEAT_BONUS (Explosive / Cluster Grenade, Incendiary Shot) isn't read: an UNDERCOUNT for other 1.0 Heat
+    consumers, if any (UNVERIFIED: the 1.0 skill list).
+  sources: ["builder/search/models.py (HEAT_BONUS, heat_consumed_model, HEAT_CONSUMING_GAIN)"]
+  status: proposed
