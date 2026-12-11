@@ -278,6 +278,26 @@ def test_search_text_gives_gems_uniques_and_augments_their_lines():
     assert "Supported Skills cannot deal Critical Hits" in got["supports"]["Controlled Destruction"]
 
 
+def test_search_text_lines_read_as_shown():
+    # (UI10; UIBREAK3 F35) the picker's 'why' line showed a literal '\n', the panel's '@', and lines with their numbers
+    # cut ('% more Movement Speed'), so '+5' found nothing: lines now read as shown, a placeholder as '#'
+    from builder.web import app as web
+    from builder.web.search_text import compact
+
+    assert compact("Supported Skills have {0}% more Critical Hit Chance") == "Supported Skills have #% more Critical Hit Chance"
+    assert compact("Additional Wolves Summoned if target is [Rarity|Rare]@{0:+d}") == "Additional Wolves Summoned if target is Rare: +#"
+    assert compact("More Energy Shield Recharge Rate@{0}%") == "More Energy Shield Recharge Rate: #%"
+    assert compact(r"Mobility penalty while\nusing Supported Skills") == "Mobility penalty while using Supported Skills"
+    assert compact("+(20-30)% to Fire Resistance") == "+(20-30)% to Fire Resistance"
+    got = web.search_text()
+    joined = json.dumps(got)
+    assert "\\\\n" not in joined and "@" not in joined, "a raw line is left"
+    assert len(joined) < 1_200_000, len(joined)
+    lines = [line for names in got.values() for text in names.values() for line in text.split(" · ")]
+    assert any(line.startswith("+5") for line in lines), "no line keeps its +5"
+    assert any("#% more" in text for text in got["supports"].values()), "no support keeps its number's place"
+
+
 def test_a_new_build_is_never_served_from_an_old_cache(tmp_path, monkeypatch):
     # (UI9; the manager 23:00, launch-critical: after a server update the browser kept the old page and scripts) every
     # page shell names its scripts and stylesheets by content (?v=<hash>), carries an ETag and Last-Modified and is
