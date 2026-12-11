@@ -821,11 +821,11 @@ BASE_OVERRIDES_10 = {
     "Desolate Crossbow": (1472, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.0}),
     "Elegant Crossbow": (1473, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
     "Engraved Crossbow": (1474, {"ReloadTimeBase": 0.6}),
-    "Gemini Crossbow": (1475, {"AttackRateBase": 1.55, "ReloadTimeBase": 1.1}),
+    "Gemini Crossbow": (1475, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),  # (RECHECK1: the 1.0 export WeaponTypes 800 ms; the notes said 1.1)
     "Painted Crossbow": (1476, {"ReloadTimeBase": 0.6}),
     "Piercing Crossbow": (1477, {"AttackRateBase": 1.55, "CritChanceBase": 8.5}),
     "Robust Crossbow": (1478, {"AttackRateBase": 1.45}),
-    "Runeforged Bombard Crossbow": (1479, {"AttackRateBase": 1.6, "ReloadTimeBase": 0.65}),
+    "Runeforged Bombard Crossbow": (1479, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.75}),  # (RECHECK1: export 645 ms, 750 ms)
     "Runeforged Dyad Crossbow": (1480, {"AttackRateBase": 1.55, "ReloadTimeBase": 0.8}),
     "Runeforged Sturdy Crossbow": (1481, {"CritChanceBase": 5.0}),
     "Runemastered Dyad Crossbow": (1482, {"AttackRateBase": 1.55, "CritChanceBase": 10.0, "ReloadTimeBase": 0.5}),

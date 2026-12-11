@@ -99,3 +99,10 @@ def test_tier_rescale_families_are_the_export_rows(item_pool, monkeypatch):
     assert item["SpellDamage6"]["1"] == "(39-45)% increased Spell Damage"
     assert item["SpellDamage5"]["1"] == "(33-38)% increased Spell Damage"
     assert item["DamageWithBows6"]["1"] == "(41-45)% increased Damage with Bow Skills"
+
+
+def test_crossbow_overrides_follow_the_1_0_weapontypes():
+    """RECHECK1: 99 of BASE_OVERRIDES_10's 101 bases match the 1.0 export's WeaponTypes; the two that didn't now do
+    (Gemini Crossbow reload 800 ms, the notes said 1.1 s; Runeforged Bombard Crossbow 645 ms = 1.55 APS, reload 750 ms)."""
+    assert items10.BASE_OVERRIDES_10["Gemini Crossbow"][1]["ReloadTimeBase"] == 0.8
+    assert items10.BASE_OVERRIDES_10["Runeforged Bombard Crossbow"][1] == {"AttackRateBase": 1.55, "ReloadTimeBase": 0.75}
