@@ -979,7 +979,7 @@ def ignored_line_status(line: str, on_passive: bool) -> tuple[str, str | None, s
         return "pob", None, read
     if entry := model_entry(line):
         return "model", entry.id, f"fed to the {entry.raw['model']} model"
-    if translated := translate(line):
+    if translated := translate(line, tree=on_passive):  # (TREAD4: items_only entries skipped on passives)
         entry, lines = translated
         if not entry.on_items and not on_passive:
             # (a `share:` line has an item form since COV17: ledger.item_lines; flag:, if: and mult: lines don't)
