@@ -719,6 +719,12 @@ OVERWHELMING_PRESENCE = "Overwhelming Presence"  # (MECHC48: only on a boss in y
 # notes, LOW, until the 11 Dec export's PerLevel). Its Pustule damage (89-138%) isn't in this lane (named in the report).
 TOXIC_HEAL_05 = (27.27, 41.67)  # (1.0.0 line 902: "previously", Life a second at levels 13 / 20)
 TOXIC_HEAL_10 = (52.87, 81.67)  # (1.0.0 line 902)
+# (RECHECK3B, 11 Dec; RECHECK3's MECHC103 902 verdict: the range mapping read ~14% over at level 1) THE 1.0 EXPORT
+# (data/snapshot-27312575 vs data/game-26650308, ToxicDomainPlayer): the constant toxic_domain_healing_per_minute_+ 100
+# unchanged; the per-level part exactly doubled at all 40 levels (240 -> 480 at 1, 1536 -> 3072 at 13, 2400 -> 4800 at
+# 20). So 1.0's Life a second = (100 + 2 x (0.5's per second x 60 - 100)) / 60 = 2 x 0.5's - 100 / 60 (the notes' 52.87 /
+# 81.67 at 13 / 20 to the digit).
+TOXIC_HEAL_BASE_PER_MINUTE = 100.0
 
 
 def toxic_heal_10(per_second: float) -> float:
@@ -727,12 +733,7 @@ def toxic_heal_10(per_second: float) -> float:
 
     if not rules10.on() or per_second <= 0:
         return per_second
-    (lo5, hi5), (lo10, hi10) = TOXIC_HEAL_05, TOXIC_HEAL_10
-    if per_second <= lo5:
-        return per_second * lo10 / lo5
-    if per_second >= hi5:
-        return per_second * hi10 / hi5
-    return lo10 + (per_second - lo5) * (hi10 - lo10) / (hi5 - lo5)
+    return max(2 * per_second - TOXIC_HEAL_BASE_PER_MINUTE / 60, 0.0)
 
 
 TOXIC_DOMAIN = "Toxic Domain"
@@ -5152,7 +5153,11 @@ def elemental_discharge(build: Build, main: models.Skill | None) -> tuple[float,
         spell_hits, spell_row = _skill_hits(build, each, spot, press)
         row = next(iter(build.call("useRates", indices=[each["index"]], actives=[position], config=boxes)["rates"]),
                    None) or {}
-        element_hits, int_how = models.discharge_hits_10(models.discharge_element_hits(row), intelligence)
+        supported = each["skills"][spot - 1]["name"]  # (RECHECK3B: 1.0 scales the hit with this gem's level)
+        level = next((g.get("level") for g in each.get("gems") or () if g.get("name") == supported
+                      and not g.get("support")), None)
+        element_hits, int_how = models.discharge_hits_10(models.discharge_element_hits(row), intelligence,
+                                                         int(models.number(level)) or None)
         how = "; ".join(x for x in (up_how, int_how) if x)
         dps, these = models.elemental_discharge_model(
             element_hits, spell_hits, up, cooldown=models.number(row.get("cooldown") or 1.0),
@@ -9499,9 +9504,11 @@ class Assumptions:
             # (MECHC103, R10, 1.0.0 line 482: Valour, The Knight-errant; valour.py's note) its own names only. (R10 NEWD2,
             # the manager's grant 10 Dec: every Valour source, Honourbound's too: its Strikes a second and the boss in
             # your Presence feed valour.honourbound_held)
-            valour_failed = ""
+            valour_failed, valour_metres = "", None
             try:
-                valour_moves = max(number(fight_moves(build, 0.0)[0]), 0.0)
+                valour_moves_all = fight_moves(build, 0.0)
+                valour_moves = max(number(valour_moves_all[0]), 0.0)
+                valour_metres = number((valour_moves_all[1] or {}).get("metres")) or None  # (RECHECK3B: a move's roll)
             except Exception as valour_error:  # (A66-6 (b): said in the row, not silently "no moves")
                 valour_moves, valour_failed = 0.0, f"{type(valour_error).__name__}: {valour_error}"
             valour_strikes, valour_inside, valour_stats = 0.0, True, None
@@ -9518,7 +9525,7 @@ class Assumptions:
 
             valour_mods, valour_rows = valour_mod.valour_model(texts, valour_moves, valour_strikes,
                                                                valour_knight.glory_consumed(build, name, valour_stats),
-                                                               valour_inside)  # (A67-74: this pass's spend)
+                                                               valour_inside, valour_metres)  # (A67-74: this pass's spend)
             if valour_failed and valour_rows:
                 valour_rows[0]["basis"] += f". The fight's moves couldn't be read ({valour_failed}): taken as 0 moves"
             hand_mods, hand_notes = hand_mods + valour_mods, hand_notes + valour_rows
@@ -9535,7 +9542,8 @@ class Assumptions:
             pyro10_mods, pyro10_rows = pact10_mod.pact_10(
                 texts, number(pyro10_seen.get("Mana")), pyro10_income,
                 number(pyro10_seen.get("ManaPerSecondCost")), number(pyro10_seen.get("Speed")),
-                "Spell" in pyro10_types and "Channel" not in pyro10_types, name)
+                "Spell" in pyro10_types and "Channel" not in pyro10_types, name,
+                int(build.ctx.level or 0))  # (the manager 10:57: the granted level from the character's)
             hand_mods, hand_notes = hand_mods + pyro10_mods, hand_notes + pyro10_rows
         if any(recovery_mod.RAGE_LIFE_REGEN.match(t.strip()) for t in texts):
             # (MECHC103, R10, 1.0.0 line 384: Bristleboar's Life Regeneration per Rage held) its own names only
@@ -20373,7 +20381,8 @@ class Assumptions:
         boss = getattr(getattr(build.ctx, "request", None), "boss", None)
         seen = {**build.call("stats", fields=models.THORNS_FIELDS), **({"_boss": boss} if boss else {})}
         mods, notes = models.arctic_armour_model(seen, number(row.get("cooldown")), level,
-                                                 set(build.ctx.request.forbid_ledger_entries))
+                                                 set(build.ctx.request.forbid_ledger_entries),
+                                                 gem_level=armour.gem_level)
         live = any(m.get("key") == "triggerRate" and number(m.get("value")) > 0 for m in mods)
         return mods, notes, ({armour.group} if live else set())
 

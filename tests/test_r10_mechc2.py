@@ -385,11 +385,31 @@ def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
     dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0)  # (fills 200 a second: 81 s)
     assert dps == pytest.approx(8 * 200.0) and notes[0]["confidence"].startswith("MEDIUM")
     assert "no cooldown" in notes[0]["basis"] and "1.0.0 line 749" in notes[0]["basis"]
-    cap = r10_mechc2.BLOOD_RESERVOIR_CAP_10
+    # (RECHECK3C) the cap at the shared granted level (granted_level: PoB's rule, 84-89 -> gem 19, 90 -> 20, 78-83 -> 18)
+    cap = r10_mechc2.blood_reservoir_cap(19)
     assert cap == 16190.0 and r10_mechc2.BLOOD_RESERVOIR_STORE_10 == 1.0 and r10_mechc2.BLOOD_RESERVOIR_COOLDOWN_10 == 0
-    dps, notes = r10_mechc2.blood_reservoir_model(True, 5000.0)  # (a fast fill: the 8 s expulsion binds)
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 5000.0, char_level=85)  # (a fast fill: the 8 s expulsion binds)
     assert dps == pytest.approx(cap) and "10 s cooldown: 12,952" in notes[0]["basis"]
-    assert "level 20 (cap 20,343): 20,343" in notes[0]["basis"] and "level 18 (cap 12,851)" in notes[0]["basis"]
+    assert "gem level 20 (cap 20,343): 20,343" in notes[0]["basis"] and "gem level 18 (cap 12,851)" in notes[0]["basis"]
+    assert "gem level 19 at character level 85" in notes[0]["basis"] and "UNVERIFIED for 1.0" in notes[0]["basis"]
+
+
+def test_blood_reservoir_cap_by_granted_level(rules10):
+    """(RECHECK3C, the manager 11 Dec item 2) the export's cap at every gem level (LeechBearerPlayer
+    leech_bearer_maximum_stored_physical_damage, 27312575), read at granted_level's level: a fast fill reaches the cap."""
+    def capped(char_level):
+        return r10_mechc2.blood_reservoir_model(True, 50000.0, char_level=char_level)
+    assert capped(80)[0] == pytest.approx(12851.0)  # (gem 18: the old 16190 was an OVERCOUNT here)
+    assert capped(95)[0] == pytest.approx(20343.0)  # (gem 20: an UNDERCOUNT before)
+    assert capped(1)[0] == pytest.approx(58.0)  # (gem 1: GGG's level-1 card's 58)
+    dps, notes = capped(None)  # (unread: gem level 20, said; its row: 19 only)
+    assert dps == pytest.approx(20343.0) and "character level unread" in notes[0]["basis"]
+    assert "gem level 21" not in notes[0]["basis"] and "gem level 19 (cap 16,190)" in notes[0]["basis"]
+    assert r10_mechc2.blood_reservoir_cap(0) == 58.0 and r10_mechc2.blood_reservoir_cap(40) == 20343.0
+    # blood_reservoir_10 reads the character level from build.ctx
+    build = _ReservoirBuild(50000.0, {})
+    build.ctx = type("Ctx", (), {"level": 80})()
+    assert r10_mechc2.blood_reservoir_10(build)[0] == pytest.approx(12851.0)
     assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
     assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
     # (R10 NEWD4; the 1.0 rows) Life Remnants' Life stored at 200% at every level: 200 leeched + 100 from Remnants fills

@@ -121,13 +121,15 @@ def test_birth_of_furys_flamewalker_skill_lays_its_trail_as_the_old_line_did():
     step"; the passive notable Flamewalker isn't read as it."""
     from builder.search import mecha2
 
-    assert mecha2.flamewalker_trail("Grants Skill: Level 19 Flamewalker") == 4.0
+    # (RECHECK3B: the 1.0 export's flamewalker.csd "lasts 6 seconds", as though dealing 1011-1516 at level 19)
+    assert mecha2.flamewalker_trail("Grants Skill: Level 19 Flamewalker") == 6.0
     assert mecha2.flamewalker_trail("Gain 15% of Damage as Extra Fire Damage while on Ignited Ground") == 0.0
     assert mecha2.flamewalker_trail("Flamewalker") == 0.0
     stats = {"_distance_choice": (1.0, "x")}
     pieces: list = []
     share, how = conditions.ignited_ground({}, ["Grants Skill: Level 19 Flamewalker"], stats, None, pieces)
-    assert share == 1.0 and "Flamewalker's trail" in how and pieces[0][2] == 4.0 and pieces[0][3] is None
+    assert share == 1.0 and "Flamewalker's trail" in how and pieces[0][2] == 6.0
+    assert pieces[0][3] == pytest.approx((1011 + 1516) / 2, abs=1.0)
     still = conditions.ignited_ground({}, ["Grants Skill: Level 19 Flamewalker"], {**stats, "_stationary": True})
     assert still[0] == 0.0 and "stands still" in still[1]
 
@@ -150,7 +152,8 @@ def test_radiance_ignites_the_boss_in_reach_of_its_light_scaled_area():
 
     line = ["Grants Skill: Level 19 Radiance"]
     share, how, fire = mecha2.radiance_ignite(line, 3.0, 3.5, 1.44)  # (3 m x 1.2 = 3.6 m reaches 3.5 m)
-    assert share == 1.0 and fire == 200.0 and "RE-CHECK at 1.0" in how
+    # (RECHECK3B: the 1.0 export's RadiancePlayer, 972-1458 at level 19, not the old aura's 200)
+    assert share == 1.0 and fire == pytest.approx((972 + 1458) / 2, abs=1.0) and "RE-CHECK at 1.0" in how
     assert mecha2.radiance_ignite(line, 3.0, 3.5, 1.0)[0] == 0.0
     assert mecha2.radiance_ignite(["Grants Skill: Level 19 Radiant Strike"], 3.0, 1.0, 1.0) == (0.0, "", 0.0)
 
@@ -232,7 +235,10 @@ def test_gas_arrow_10_multipliers_meet_the_patch_ends_and_lift_only_from_pobs_ow
 
     assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 7) == pytest.approx(2.73)
     assert mecha2.gas_arrow_10_multiplier("Explosion", 20) == pytest.approx(8.76)
-    assert 3.07 < mecha2.gas_arrow_10_multiplier("Explosion", 13) < 8.76
+    assert mecha2.gas_arrow_10_multiplier("Explosion", 13) == pytest.approx(4.74)  # (RECHECK3B: the export, not a curve)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 13) == pytest.approx(4.22)  # (the geometric curve read 4.43)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 1) == pytest.approx(1.60)
+    assert mecha2.gas_arrow_10_multiplier("Poison Cloud", 45) == pytest.approx(52.41)
     assert mecha2.gas_arrow_10_multiplier("Arrow", 20) == 0.0
     sets = [{"label": "Arrow", "TotalDPS": 100.0, "BaseMultiplier": 0.94, "GemLevel": 20},
             {"label": "Poison Cloud", "TotalDPS": 218.0, "PoisonDPS": 50.0, "BaseMultiplier": 2.18, "GemLevel": 20},
@@ -325,5 +331,10 @@ def test_granted_skill_lines_read_cov75s_ssf_range_text_at_the_level_20_roll():
     assert mecha2.granted_level("no grant") == 0
     assert mecha2.flamewalker_trail(flamewalker) == mecha2.FLAMEWALKER_GROUND_SECONDS
     assert mecha2.radiance_ignite([radiance], 4.0, 2.0, 1.0)[0] == 1.0
+    # (RECHECK3B) the level-20 roll's damage: 1127-1690 / 1172-1758 (the 1.0 export)
+    assert mecha2.radiance_ignite([radiance], 4.0, 2.0, 1.0)[2] == pytest.approx((1127 + 1690) / 2, abs=1.0)
+    assert mecha2.flamewalker_fire(flamewalker) == pytest.approx((1172 + 1758) / 2, abs=1.0)
+    assert mecha2.flamewalker_fire("Grants Skill: Level 1 Flamewalker") == pytest.approx(30.3)
+    assert mecha2.flamewalker_fire("no grant") is None
     assert mecha2.thunderous_landings(impact, {"Leap Slam": ({"Jumping"}, 0.5)})[0] == 0.5
     assert not mecha2.RADIANCE_LINE.search("Grants Skill: Level (1-20) Radiance Of Something".replace("Radiance ", "Radiancer "))

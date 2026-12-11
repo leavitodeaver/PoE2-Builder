@@ -286,12 +286,14 @@ def test_a65_121_the_curses_uptime_counts_in_hexblasts_pick(rules10):
 # ---- A65-152's nit (the manager 06:15): Gas Grenade's 1.0 / 0.5 ratio at the build's gem level ----
 @pytest.mark.parametrize("set_label, level, ratio", [
     ("Poison Cloud", 5, 232 / 218), ("Poison Cloud", 20, 779 / 612), ("Explosion", 5, 261 / 218),
-    ("Poison Cloud", 12.5, (232 / 218 + 779 / 612) / 2), ("Poison Cloud", 1, 232 / 218), ("Poison Cloud", None, 779 / 612)])
+    # (RECHECK3B: the 1.0 export's ratio at every level: 13 reads 1.1283, not the ends' line; 40 x1.9304, not 20's)
+    ("Poison Cloud", 12.5, (1.1143 + 1.1283) / 2), ("Poison Cloud", 1, 1.0667), ("Poison Cloud", None, 779 / 612),
+    ("Poison Cloud", 13, 1.1283), ("Poison Cloud", 40, 1.9304)])
 def test_a65_152_gas_grenade_ratio_by_gem_level(rules10, set_label, level, ratio):
     from builder.search.models import Skill
     mods, notes = models.gem_damage_1_0(Skill(name="Gas Grenade", group=3, stat_set=set_label, gem_level=level))
     assert mods[0]["value"] == pytest.approx(100 * (ratio - 1), abs=0.01)
-    assert "1.0.0 line 917" in notes[0]["basis"] and "LOW" in notes[0]["basis"]
+    assert "1.0.0 line 917" in notes[0]["basis"] and "1.0 export" in notes[0]["basis"]  # (RECHECK3C: read at every level)
 
 
 # ---- TRAIN171's Eye of Winter item (the manager 06:15): 1.0's 20 base shards under the build's ProjectileCount MORE ----

@@ -306,6 +306,16 @@ def glory_store(texts) -> tuple[float, str]:
     return 1.0, ""
 
 
+# The 1.0 game data agrees with line 1050 (RECHECK3B, 11 Dec; RECHECK3's DIFFERENT verdict on KeywordPopups withdrawn):
+# 1.0's KeywordPopups Banner still reads "Normally you have a limit of a single Banner placed at one time", but that
+# text is 0.5's word for word, while every stat that set the shared limit is gone from 1.0's Stats table:
+# number_of_banners_allowed, virtual_number_of_banners_allowed, number_of_additional_banners_allowed and
+# unlimited_banners_allowed (present in data/game-26650308, absent in data/snapshot-27312575); Reinforced Rallying lost
+# its +1 (now remove_all_damaging_ailments_when_you_place_a_banner, banner_aura_effect_+%) and Whoever Pays Best its
+# no-limit line (now banners_gain_X_glory_per_second, skills_maximum_glory_is_double_required_glory). A stale keyword
+# text, so 1 per type stands. The per-type 1 itself has no stat (a type's gem is one skill; UNVERIFIED that nothing in
+# 1.0 raises it: searched the 1.0 Stats ids and every snapshot .csd line naming a Banner, nothing found; the 95
+# schema-less tables unsearched).
 def banner_limit_10() -> tuple[float, str] | None:
     """(the limit, how) under 1.0 (1 per type: no shared cut), None under 0.5."""
     if rules10.on():
@@ -567,8 +577,23 @@ def combo_finisher_mods(main: str | None, gems: list[str], rules: dict) -> tuple
 # Remnants' does: UNVERIFIED): the headline L19 (a level-90s character), rows L18 / L20.
 BLOOD_RESERVOIR_STORE_10 = 1.0  # (100% of Life recovered from Leech; LeechBearerPlayer constant stat, 27312575)
 BLOOD_RESERVOIR_REMNANT_10 = 2.0  # (200% of Life restored by Life Remnants; the same set's constant stat, every level)
-BLOOD_RESERVOIR_CAP_10 = 16190.0  # (leech_bearer_maximum_stored_physical_damage at level 19; 27312575)
-BLOOD_RESERVOIR_CAP_ROWS_10 = ((18, 12851.0), (20, 20343.0))
+# (RECHECK3C, the manager 11 Dec 11:16, item 2; the 10:57 ruling) the cap at the ONE shared granted-skill level,
+# granted_level.granted_skill_level(the character level): PoB's rule, the highest gem level the character level allows
+# (78 -> 18, 84 -> 19, 90 -> 20; UNVERIFIED for 1.0: no exported field gives a passive-granted skill's level; RECHECK5B
+# checked PassiveSkills, MECHCB1 line 13). Before: level 19's 16190 at every character level, an OVERCOUNT below 84 and
+# an UNDERCOUNT from 90. The cap at every gem level 1-20, leech_bearer_maximum_stored_physical_damage, LeechBearerPlayer
+# (data/snapshot-27312575, GrantedEffectStatSetsPerLevel; scratch/recheck3c/statlevels.py); a fixed value per level
+# (no interpolation). Rows: one gem level lower and higher (the level rule is the open question).
+BLOOD_RESERVOIR_CAP_LEVELS_10 = (58.0, 103.0, 174.0, 263.0, 384.0, 535.0, 736.0, 999.0, 1331.0, 1760.0, 2302.0, 2986.0,
+                                 3854.0, 4938.0, 6304.0, 8026.0, 10179.0, 12851.0, 16190.0, 20343.0)  # gem levels 1-20
+
+
+def blood_reservoir_cap(gem_level: int) -> float:
+    """Blood Reservoir's 1.0 store cap at `gem_level` (1-20, clamped)."""
+    return BLOOD_RESERVOIR_CAP_LEVELS_10[min(max(int(gem_level), 1), len(BLOOD_RESERVOIR_CAP_LEVELS_10)) - 1]
+
+
+
 BLOOD_RESERVOIR_SECONDS_10 = 4.0  # (expulsion duration; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_MORE_DURATION_10 = 100.0  # ("up to 100% more Duration" from the stored Leech; poe2db 1.0)
 BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
@@ -584,10 +609,12 @@ BLOOD_RESERVOIR_LABEL = "Blood Reservoir (Sanguine Tides, 1.0)*"  # (Assumptions
 
 
 def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.0, *, leech_how: str = "",
-                          remnant_how: str = "") -> tuple[float, list[dict]]:
+                          remnant_how: str = "", char_level: int | None = None) -> tuple[float, list[dict]]:
     """(added DPS, notes) for Blood Reservoir under 1.0 (see above): `leech` the Life recovered from Leech a second;
     `remnant_life` the Life a second the build gains from Life Remnants (this pass's recovery income); `leech_how` /
-    `remnant_how` where each comes from (blood_reservoir_10)."""
+    `remnant_how` where each comes from (blood_reservoir_10); `char_level` the character's level, for the granted
+    skill's level (granted_level; unread: GRANTED_LEVEL_UNKNOWN, said)."""
+    from builder.search import granted_level
     if not rules10.on() or not has_node:
         return 0.0, []
     label = BLOOD_RESERVOIR_LABEL
@@ -596,7 +623,12 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
         return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM",
                       "basis": ("the build leeches no Life (PoB's LifeLeechRate 0) and collects no Life Remnants: nothing "
                                 "is stored, no damage")}]
-    cap, store = BLOOD_RESERVOIR_CAP_10, BLOOD_RESERVOIR_STORE_10
+    gem_level = granted_level.granted_skill_level(char_level)
+    level_how = (f"gem level {gem_level} at character level {int(char_level)}" if char_level else
+                 f"gem level {gem_level} (the character level unread)")
+    cap, store = blood_reservoir_cap(gem_level), BLOOD_RESERVOIR_STORE_10
+    cap_rows = [(lv, blood_reservoir_cap(lv)) for lv in (gem_level - 1, gem_level + 1)
+                if 1 <= lv <= len(BLOOD_RESERVOIR_CAP_LEVELS_10)]
     active = BLOOD_RESERVOIR_SECONDS_10 * (1 + BLOOD_RESERVOIR_MORE_DURATION_10 / 100)
 
     def at(cooldown: float, remnant: float = BLOOD_RESERVOIR_REMNANT_10, cap: float = cap) -> float:
@@ -604,8 +636,8 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
     fill = cap / (store * leech + BLOOD_RESERVOIR_REMNANT_10 * remnant_life)
     dps = at(BLOOD_RESERVOIR_COOLDOWN_10)
     rows = ", ".join(f"{'no' if cd <= 0 else f'{cd:g} s'} cooldown: {at(cd):,.0f}" for cd in BLOOD_RESERVOIR_COOLDOWN_ROWS_10)
-    rows += "".join(f"; level {lv} (cap {c:,.0f}): {at(BLOOD_RESERVOIR_COOLDOWN_10, cap=c):,.0f}"
-                    for lv, c in BLOOD_RESERVOIR_CAP_ROWS_10)
+    rows += "".join(f"; gem level {lv} (cap {c:,.0f}): {at(BLOOD_RESERVOIR_COOLDOWN_10, cap=c):,.0f}"
+                    for lv, c in cap_rows)
     rows += (f"; without the Remnants: "
              f"{at(BLOOD_RESERVOIR_COOLDOWN_10, 0.0) if leech > 0 else 0.0:,.0f}")
     return dps, [{
@@ -620,7 +652,8 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
                   f"{dps:,.0f} a second over the fight; rows: {rows}. Not read: the "
                   "boss taken within 3 m (row: 0 at range). 1.0.0 line 749; GGG's 1.0 preview tree 73854d1 node 52703 "
                   "(level-1 card: 200% of Remnant Life, 100% of Leech, 58 cap); the installed 1.0's LeechBearerPlayer "
-                  f"rows: 100% / 200% at every level, cap {cap:,.0f} at level 19 (a level-90s character)"),
+                  f"rows: 100% / 200% at every level, cap {cap:,.0f} at {level_how} ("
+                  f"{granted_level.GRANTED_LEVEL_LABEL})"),
         "play": (f"Press Blood Reservoir when its store is full (about every "
                  f"{max(fill, active, BLOOD_RESERVOIR_COOLDOWN_10):.0f} s), standing next to "
                  "the boss. Without it: 0; with it: this row.")}]
@@ -650,7 +683,9 @@ def blood_reservoir_10(build) -> tuple[float, list[dict]]:
     remnant = _number(sources.get("LifeRemnantRecovery"))
     remnant_how = ("this pass's recovery income: Sanguimancy's Life Remnants, every Blood Mage's, at the build's hits, "
                    "with any Remnant pickup lines (a small OVER where they're on other Remnants, LOW)")
-    return blood_reservoir_model(True, leech, remnant, leech_how=leech_how, remnant_how=remnant_how)
+    char_level = int(_number(getattr(getattr(build, "ctx", None), "level", 0)))  # (the granted skill's level)
+    return blood_reservoir_model(True, leech, remnant, leech_how=leech_how, remnant_how=remnant_how,
+                                 char_level=char_level)
 
 
 # --- Meginord's Girdle's 1.0 lines (1.0.0 line 455; MECHC103's routing, the manager 8 Dec 20:27) ---------------------

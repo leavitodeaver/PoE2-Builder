@@ -283,20 +283,27 @@ def test_elemental_discharge_keeps_its_0_5_hit_as_a_labelled_low_stand_in_in_1_0
     old, old_notes = models.elemental_discharge_model(hits, 4.0, {"Shock": 0.5}, spell="Spark")
     monkeypatch.delenv("POE2_RULES", raising=False)
     dps, notes = models.elemental_discharge_model(hits, 4.0, {"Shock": 0.5}, spell="Spark")
-    assert dps == pytest.approx(old) and dps > 0
-    assert notes[0]["confidence"] == "LOW" and old_notes[0]["confidence"] == "MEDIUM"
+    assert dps == pytest.approx(old) and dps > 0  # (the model itself; the hit's 1.0 rescale is discharge_hits_10's)
+    assert notes[0]["confidence"] == "MEDIUM" and old_notes[0]["confidence"] == "MEDIUM"
     assert "1.0.0 line 1234" in notes[0]["basis"] and "1.0.0" not in old_notes[0]["basis"]
 
 
-def test_elemental_discharge_stand_in_reads_a_fixed_intelligence_in_1_0(monkeypatch):
-    """AUDIT65 A65-56: 1.0 drops the hit's Intelligence scaling, so the stand-in (linear in Int in PoB 0.5) is read at
-    DISCHARGE_INT_10 whatever the build's Int: more Int buys nothing; 0.5 and an unread Int leave it as PoB has it."""
+def test_elemental_discharge_1_0_hit_follows_the_gem_level_not_intelligence(monkeypatch):
+    """AUDIT65 A65-56 / RECHECK3B: 1.0 drops the hit's Intelligence scaling; PoB 0.5's hit (linear in Int) is rescaled per
+    element to the 1.0 export's base at the supported gem's level (TriggeredElementalDischargePlayer: level 20 Fire
+    301-451, Cold 751-1127, Lightning 38-714): more Int buys nothing; 0.5 and an unread Int leave it as PoB has it."""
     hits = {"Fire": 0.0, "Cold": 0.0, "Lightning": 1500.0}
     monkeypatch.delenv("POE2_RULES", raising=False)
-    low, how = models.discharge_hits_10(hits, 100.0)
-    high, _ = models.discharge_hits_10({"Lightning": 4500.0}, 300.0)  # three times the Int, three times PoB's hit
-    assert low["Lightning"] == pytest.approx(1500.0 * models.DISCHARGE_INT_10 / 100) == pytest.approx(high["Lightning"])
-    assert "PROVISIONAL" in how and "Int buys nothing" in how
+    low, how = models.discharge_hits_10(hits, 100.0, 20)
+    high, _ = models.discharge_hits_10({"Lightning": 4500.0}, 300.0, 20)  # three times the Int, three times PoB's hit
+    # 0.5's Lightning base at 100 Int: 60.5; 1.0's at level 20: 375.63 x 1.0
+    assert low["Lightning"] == pytest.approx(1500.0 * 375.63 / 60.5, rel=1e-3) == pytest.approx(high["Lightning"])
+    assert "Intelligence buys nothing" in how and "level 20" in how
+    base = models.discharge_base_10(20)
+    assert (base["Fire"], base["Cold"]) == (pytest.approx((301 + 451) / 2, abs=1), pytest.approx((751 + 1127) / 2, abs=1))
+    assert models.discharge_base_10(1)["Cold"] == pytest.approx(7.77 * 2.5)  # (an OVERCOUNT at low levels before)
+    assert models.discharge_hits_10(hits, 100.0)[0] == low  # (level unread: 20)
+    assert models.discharge_hits_10(hits, 100.0, 1)[0]["Lightning"] < low["Lightning"] / 40
     assert models.discharge_hits_10(hits, 0.0) == (hits, "")
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert models.discharge_hits_10(hits, 100.0) == (hits, "")

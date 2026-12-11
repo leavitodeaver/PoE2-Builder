@@ -12352,8 +12352,8 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
         if (m := IGNITED_WHILE_MOVING.search(text)) or fw:
             secs = m.group(1) if m else f"{fw:g}"
             what = "the trail while moving" if m else (
-                "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground's 4 s Ignited Ground's "
-                "default, its own Ignite's damage not read: WAITS-1.0-DATA)")
+                "Flamewalker's trail (Birth of Fury's 1.0 skill, kept active, LOW; its ground lasts 6 s and Ignites as "
+                f"though dealing {mecha2.flamewalker_fire(text) or 0:,.0f} Fire at its level: the 1.0 export, RECHECK3B)")
             if stats.get("_stationary") and not number(stats.get("_rolling")):
                 notes.append(f"{what} (the build stands still and doesn't roll: not counted)")
             elif not near:
@@ -12364,7 +12364,7 @@ def ignited_ground(makers: dict[str, tuple[float, str]], texts: list[str], stats
                 off = still_off = fixed_off = 0.0  # (MECH114: laid where the boss stands as you pass: no walk-out)
                 if pieces is not None:
                     pieces.append((what if fw and not m else "the trail while moving", 1.0, float(secs),
-                                   _as_though_life(text, stats)))
+                                   _as_though_life(text, stats) if m or not fw else mecha2.flamewalker_fire(text)))
             break
     if not parts and not notes:
         return 0.0, ""

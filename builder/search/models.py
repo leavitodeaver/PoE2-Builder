@@ -10275,7 +10275,9 @@ APPARITION_LESS_BY_LEVEL = (-60, -60, -59, -59, -58, -58, -57, -57, -56, -56, -5
 
 def apparition_level(char_level: int) -> int:
     """The Abyssal Apparition's gem level at a character level (see above); 1 when the level is unknown (0)."""
-    return max([i + 1 for i, req in enumerate(APPARITION_LEVEL_REQ) if req <= max(char_level, 0)] or [1])
+    from builder.search import granted_level  # (the manager 11 Dec 10:57: ONE shared rule; the same table)
+
+    return granted_level.granted_skill_level(char_level, unknown=1)
 APPARITION_ENTRY = "model-gem29-abyssal-apparition"
 
 
@@ -13195,26 +13197,55 @@ DISCHARGE_UPTIMES = {"Ignite": "Ignited", "Shock": "Shocked", "Freeze": "Frozen"
 # (the notes give none; poe2db 8 Dec: the 0.5 page): under the 1.0 rules the hit stays PoB 0.5's Intelligence-based one
 # as a LABELLED stand-in (LOW; WAITS-1.0-DATA: TriggeredElementalDischargePlayer's GrantedEffectsPerLevel / stat set in
 # the 11 Dec export), not 0 (CLAUDE.md: never zero on an unknown).
-DISCHARGE_STAND_IN_10 = ("1.0 (patch 1.0.0 line 1234): its damage now scales with the supported gem's level, not your "
-                         "Intelligence; the 1.0 numbers aren't out, so PoB 0.5's Intelligence-based hit stands in (LOW)")
+DISCHARGE_STAND_IN_10 = ("1.0 (patch 1.0.0 line 1234): its damage scales with the supported gem's level, not your "
+                         "Intelligence: PoB 0.5's Intelligence-based hit rescaled per element to the 1.0 export's base "
+                         "damage at that level (RECHECK3B)")
 # (AUDIT65 A65-56) The stand-in must not reward Intelligence, which 1.0 takes out of the hit: PoB 0.5's base damage is a
 # straight % of Int (sup_int.lua spell_{min,max}imum_base_{fire,cold,lightning}_damage_as_%_of_intelligence, PercentStat
 # Int; every other scaling multiplies it), so under 1.0 the hit is read at DISCHARGE_INT_10 Intelligence, whatever the
 # build has: gear and passive Intelligence buy nothing. PROVISIONAL, LOW, a flat stand-in (no source gives 1.0's per-level
 # hit; WAITS-1.0-DATA), named in the report for the manager; the note's row gives the hit at the build's own Int.
-DISCHARGE_INT_10 = 150.0
+DISCHARGE_INT_10 = 150.0  # (the old stand-in; no longer read: RECHECK3B's per-level base below)
+# RECHECK3B (11 Dec; RECHECK3's MECHBC1 1234 verdict: the 150-Int stand-in read ~316 a discharge at every level, x5.3
+# UNDER at gem level 20 and OVER at low levels). THE 1.0 EXPORT (data/snapshot-27312575, GrantedEffectStatSets
+# TriggeredElementalDischargePlayer): the %-of-Intelligence stats are gone; the floats spell_minimum / maximum_base_fire
+# 0.8 / 1.2, _cold 2 / 3, _lightning 0.1 / 1.9 at all 40 levels, BaseEffectiveness 2, IncrementalEffectiveness 0.17,
+# DamageIncrementalEffectiveness 0.0106: PoB's spell formula (CalcTools 189-192) at each level's ActorLevel gives the
+# effectiveness below (level 20: 375.6, so Fire 301-451, Cold 751-1127, Lightning 38-714). 0.5's base (game-26650308,
+# one level): Fire 40-60%, Cold 80-120%, Lightning 1-120% of Intelligence (PoB 0.5's sup_int.lua; its effectiveness 1 at
+# ActorLevel 1). PoB's hit is linear in that base (every other modifier multiplies it), so each element's hit is
+# rescaled by (1.0 base at the level) / (0.5 base at the build's Int): Int buys nothing, the level does. The level: the
+# supported spell gem's own (bridge groups' gem level; +levels from items / passives not read: the lower reading, said).
+DISCHARGE_EFF_BY_LEVEL_1_0 = (
+    7.77, 11.30, 16.35, 22.13, 28.74, 36.29, 44.92, 54.78, 66.04, 78.93, 93.67, 110.56, 129.90, 152.10, 177.57, 206.85,
+    240.53, 279.31, 324.02, 375.63, 435.26, 504.26, 584.18, 676.89, 784.56, 909.78, 1055.62, 1225.69, 1424.31, 1656.60,
+    1928.69, 2247.84, 2622.78, 3063.93, 3583.78, 4197.35, 4922.69, 5781.52, 6800.10, 8010.12)
+DISCHARGE_FLOAT_MEAN_10 = {"Fire": 1.0, "Cold": 2.5, "Lightning": 1.0}  # (the floats' (min + max) / 2)
+DISCHARGE_INT_MEAN_05 = {"Fire": 0.50, "Cold": 1.00, "Lightning": 0.605}  # (0.5: (min% + max%) / 2 of Intelligence)
 
 
-def discharge_hits_10(hits: dict[str, float], intelligence: float) -> tuple[dict[str, float], str]:
-    """(the per-element hits, how) under 1.0 (A65-56, see DISCHARGE_INT_10): PoB's hit, which is linear in the build's
-    Intelligence, rescaled to DISCHARGE_INT_10; unchanged under 0.5 or when Int isn't read."""
+def discharge_base_10(level: int | None) -> dict[str, float]:
+    """Elemental Discharge's 1.0 mean base hit per element at a gem level (20 when unknown; clamped to 1-40)."""
+    level = int(level) if level else 20
+    eff = DISCHARGE_EFF_BY_LEVEL_1_0[min(max(level, 1), len(DISCHARGE_EFF_BY_LEVEL_1_0)) - 1]
+    return {k: eff * v for k, v in DISCHARGE_FLOAT_MEAN_10.items()}
+
+
+def discharge_hits_10(hits: dict[str, float], intelligence: float, level: int | None = None
+                      ) -> tuple[dict[str, float], str]:
+    """(the per-element hits, how) under 1.0 (see DISCHARGE_EFF_BY_LEVEL_1_0): PoB 0.5's hit, linear in the build's
+    Intelligence, rescaled per element to the 1.0 base at the supported gem's `level`; unchanged under 0.5 or when Int
+    isn't read."""
     if not rules10.on() or intelligence <= 0:
         return hits, ""
-    f = DISCHARGE_INT_10 / intelligence
-    return ({k: v * f for k, v in hits.items()},
-            f"the stand-in hit read at a fixed {DISCHARGE_INT_10:g} Intelligence (x{f:.2f} of PoB's at your "
-            f"{intelligence:g}: 1.0 drops the Int scaling, so Int buys nothing; PROVISIONAL, LOW; row: at your own Int "
-            f"x{1 / f:.2f} this)")
+    base = discharge_base_10(level)
+    f = {k: base[k] / (DISCHARGE_INT_MEAN_05[k] * intelligence) for k in base}
+    shown = int(level) if level else 20
+    return ({k: v * f.get(k, 1.0) for k, v in hits.items()},
+            f"1.0's base hit at the supported gem's level {shown}" + ("" if level else " (unread: 20)")
+            + f" (Fire {base['Fire']:,.0f}, Cold {base['Cold']:,.0f}, Lightning {base['Lightning']:,.0f} on average, "
+            f"the 1.0 export) in place of 0.5's at your {intelligence:g} Intelligence (x{f['Cold']:.2f} of PoB's 0.5 "
+            "hit; Intelligence buys nothing; +levels to the gem not read, the lower reading)")
 
 
 def ailment_up_of(build) -> tuple[dict[str, float], str]:
@@ -13251,8 +13282,8 @@ def elemental_discharge_model(element_hits: dict[str, float], spell_hits: float,
     `cooldown`: the triggered skill's cooldown after recovery (PoB's Cooldown on its useRates row, else 1 s)."""
     label, conf = f"{DISCHARGE_SKILL}*", "MEDIUM"
     on = f"{DISCHARGE_SKILL} on {spell}" if spell else DISCHARGE_SKILL
-    if rules10.on():  # (R10 MECHBC1: 1.0.0 line 1234, the hit a labelled stand-in)
-        conf, how = "LOW", "; ".join(x for x in (how, DISCHARGE_STAND_IN_10) if x)
+    if rules10.on():  # (R10 MECHBC1: 1.0.0 line 1234; RECHECK3B: the 1.0 export's base by level)
+        how = "; ".join(x for x in (how, DISCHARGE_STAND_IN_10) if x)
     missing = 1.0
     for ailment in DISCHARGE_BOXES:
         missing *= 1.0 - min(1.0, max(0.0, ailment_up.get(ailment, 0.0)))
@@ -24878,6 +24909,23 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
     (R10 GEM77) Under the 1.0 rules: no Volatility at all (volatility_gone_10)."""
     if (gone := volatility_gone_10(texts, support_crit)) is not None:
         return gone
+    from builder import rules10
+
+    if not rules10.on():
+        return _volatility_cycle(texts, stats, support_crit, kills, deaths, overrides)
+    # (the manager 11 Dec 10:57) under 1.0 only the surviving sources work (the gone ones stay 0), labelled
+    surviving = volatility_surviving_10(texts)
+    mods, notes = _volatility_cycle(surviving, stats, 0.0, kills, deaths, overrides)
+    gone_rows = (volatility_gone_10([t for t in texts if t.strip() not in surviving], support_crit) or ([], []))[1]
+    label = f"1.0: only {'; '.join(surviving)} counted ({VOLATILITY_UNVERIFIED_10})"
+    notes = [{**n, "basis": f"{n.get('basis', '')}; {label}", "confidence": "LOW"} for n in notes] or [
+        {"label": "Volatility on Kill (1.0)*", "value": "0", "confidence": "LOW", "basis": label}]
+    return mods, notes + gone_rows
+
+
+def _volatility_cycle(texts: list[str], stats: dict, support_crit: float = 0.0, kills: tuple | None = None,
+                      deaths: tuple | None = None, overrides: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+    """volatility_model's 0.5 body (MECH90-93), on the lines it is given."""
     stats = at_main_share(stats)  # (MECH93: the main skill's hits at its share of the fight, AT_MAIN_SHARE)
     inner = any(INNER_TURMOIL.match(t.strip()) for t in texts)
     on_crit = min(100.0, max(0.0, support_crit) + sum(float(m.group(1)) for t in texts
@@ -25070,6 +25118,35 @@ def volatility_model(texts: list[str], stats: dict, support_crit: float = 0.0,
 # support). The model shows a labelled 0 row when the build carries a 0.5 Volatility source, never a silent drop.
 
 
+VOLATILITY_GONE_EVIDENCE_10 = (
+    "checked (RECHECK3B, 11 Dec): every 1.0 Stats id holding 'volatil' (data/snapshot-27312575) in PassiveSkills, "
+    "Mods and the skill stat sets: no passive carries one (0.5's Unstable Bond, the 18 Volatility cluster nodes, the Monk "
+    "notable's line and Catharsis' set are gone), and the Volatility support lost its Gemcutting row (CraftingTypes [7] "
+    "-> []); second source: poe2db's Volatility page, its 1.0.0 history verbatim as the notes, Unstable_Bond 404. "
+    "Left in the tables: the Volatile Power support (no Gemcutting row, Tier 0: the 'support gems relating to it' the "
+    "notes delete), the hand-wraps unique mod HandWrapsUniqueColdResist25 (poe2db: Gravebind Fists of Stone, summary "
+    "only) and Kurgal's PassageUniqueKurgalAbyssalWastingVolatility: whether those items still drop is UNVERIFIED (the "
+    "client tables don't link uniques to mods)")
+
+
+# (the manager's ruling, 11 Dec 10:57; CLAUDE.md rule 5) The three Volatility sources still in the 1.0 tables (above)
+# WORK if a build has one: never a silent zero. Volatility on Kill (the gloves' mod) runs through volatility_model as in
+# 0.5; Volatile Power's and Kurgal's lines have no model yet (a GAP, said in the row). Each row carries
+# VOLATILITY_UNVERIFIED_10. The sources verified gone (Inner Turmoil, Volatility on Crit / when Stunned, Unstable Bond,
+# the Volatility support) stay 0 beside them.
+VOLATILE_POWER_LINE = re.compile(r"^gain (\d+) volatility on using supported skills while they are empowered$", re.I)
+KURGAL_VOLATILITY_LINE = re.compile(r"^gain (\d+) volatility when you kill an enemy affected by abyssal wasting$", re.I)
+VOLATILITY_UNVERIFIED_10 = ("OBTAINABILITY UNVERIFIED: no passive and no Gemcutting entry carries it in 1.0, and "
+                            "poe2db / the 1.0.0 notes (line 555) say every Volatility source was removed; the mod / gem "
+                            "row is still in the 1.0 tables, so a build that has it is scored with it")
+
+
+def volatility_surviving_10(texts: list[str]) -> list[str]:
+    """The build's lines from the three Volatility sources left in the 1.0 tables (the note above)."""
+    return [t.strip() for t in texts if any(rx.match(t.strip()) for rx in
+                                            (VOLATILITY_ON_KILL, VOLATILE_POWER_LINE, KURGAL_VOLATILITY_LINE))]
+
+
 def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[list[dict], list[dict]] | None:
     """(R10 GEM77) None under 0.5's rules (the Volatility models run as before); under 1.0's, ([], notes): a labelled 0
     row when the build carries a 0.5 Volatility source (Inner Turmoil, Volatility on Crit / Kill / Stun, Unstable
@@ -25078,16 +25155,23 @@ def volatility_gone_10(texts: list[str], support_crit: float = 0.0) -> tuple[lis
 
     if not rules10.on():
         return None
-    sources = (INNER_TURMOIL, VOLATILITY_ON_CRIT, VOLATILITY_ON_KILL, VOLATILITY_STUNNED, UNSTABLE_BOND)
+    sources = (INNER_TURMOIL, VOLATILITY_ON_CRIT, VOLATILITY_STUNNED, UNSTABLE_BOND)
     carried = [t.strip() for t in texts if any(rx.match(t.strip()) for rx in sources)]
     if support_crit > 0:
         carried.append("the Volatility support")
+    surviving = volatility_surviving_10(texts)
+    if any(VOLATILITY_ON_KILL.match(t) for t in surviving):
+        return None  # (the ruling: it works; volatility_model runs it on the surviving lines alone, labelled)
+    rows = [{"label": "Volatility source with no model (1.0)*", "value": "0 (not modelled: a GAP)",
+             "confidence": "LOW", "basis": (f"{'; '.join(surviving)}: {VOLATILITY_UNVERIFIED_10}; its gains on "
+                                            "Empowered uses / Abyssal Wasting kills aren't modelled yet (a GAP, not a "
+                                            "claim that it gives nothing)")}] if surviving else []
     if not carried:
-        return [], []
+        return [], rows
     return [], [{"label": "Volatility (removed in 1.0)*", "value": "+0", "confidence": "HIGH",
                  "basis": ("PoE2 1.0 removes the Volatility buff and all its sources (1.0.0 line 555; poe2db's 1.0 row "
                            f"agrees): this build's {'; '.join(dict.fromkeys(carried))} gives none; POE2_RULES=0.5 "
-                           "scores it as 0.5 did")}]
+                           f"scores it as 0.5 did. {VOLATILITY_GONE_EVIDENCE_10}")}] + rows
 
 
 # (R10 GEM77; MECHCB1's routed row 38) Growing Peril in PoE2 1.0, 1.0.0 line 847: "The Growing Peril Annoint-Only Notable
@@ -39572,7 +39656,8 @@ def unstable_bond_model(texts: list[str], deaths: tuple[float, str]) -> tuple[li
     if rules10.on():  # (R10 MECHBC1, from GEM77 via the manager 20:21: 1.0.0 line 555)
         return [], [{"label": label, "value": "+0 (1.0: no Volatility)", "confidence": "HIGH",
                      "basis": ("1.0 (patch 1.0.0 line 555): \"The Volatility buff is no longer obtainable. All sources of it "
-                               "have been removed\": a 0.5 line granting it gives nothing under the 1.0 rules")}]
+                               "have been removed\": a 0.5 line granting it gives nothing under the 1.0 rules; the "
+                               "Unstable Bond notable itself is gone from the 1.0 tree. " + VOLATILITY_GONE_EVIDENCE_10)}]
     cap = min([float(m.group(1)) for t in texts if (m := VOLATILITY_MAX.match(t.strip()))] or [VOLATILITY_CAP])
     inc = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
               for t in texts if (m := VOLATILITY_DELAY.match(t.strip())))
@@ -46938,6 +47023,57 @@ GEM_DAMAGE_LEVELS_1_0["Gas Grenade"] = {"Poison Cloud": ((5, 232 / 218), (20, 77
 GEM_DAMAGE_LEVELS_1_0["Shockburst Rounds"] = {"Projectile": ((1, 30 / 10), (20, 109 / 36)), "Pulse": ((20, 0.0),)}
 GEM_DAMAGE_LINE_1_0["Shockburst Rounds"] = 925
 
+# RECHECK3B (11 Dec; RECHECK3's MECHBB3 970 / MECHBB4-5 917 verdicts: the linear stand-ins missed between the notes'
+# levels, ~2% over mid-range for Essence Drain, x1.175 vs the export's 1.128 at 13 for the Cloud, and above 20 they held
+# 20's ratio: x1.27 where the export reads x1.93 at 40). THE 1.0 EXPORT's ratio at every gem level 1-40
+# (data/snapshot-27312575 vs data/game-26650308): Essence Drain's DoT (EssenceDrainDotPlayer, the floats unchanged, its
+# effectiveness through PoB's formula, CalcTools 189-192: the notes' 3 / 20 / 30 to the digit; 1.0 also adds
+# base_decay_to_inflict_per_minute 0.5, a Decay part not modelled: a GAP, named in RECHECK3B's report), Gas Grenade's
+# Cloud / Explosion (ToxicGrenadeCloudPlayer / ToxicGrenadeCloudExplosionPlayer BaseMultiplier, the notes' 5 / 20 to the
+# %). gem_damage_level_ratio reads them as before (linear between whole levels).
+GEM_DAMAGE_LEVELS_1_0["Essence Drain"]["Damage over Time"] = (
+    (1, 0.8471), (2, 0.8512), (3, 0.8568), (4, 0.8628), (5, 0.8692), (6, 0.8761), (7, 0.8835), (8, 0.8913), (9, 0.8995),
+    (10, 0.9083), (11, 0.9175), (12, 0.9273), (13, 0.9376), (14, 0.9484), (15, 0.9597), (16, 0.9717), (17, 0.9842), (18,
+    0.9973), (19, 1.0111), (20, 1.0255), (21, 1.0406), (22, 1.0564), (23, 1.0729), (24, 1.0901), (25, 1.1081), (26,
+    1.1269), (27, 1.1465), (28, 1.1671), (29, 1.1885), (30, 1.2108), (31, 1.2341), (32, 1.2584), (33, 1.2838), (34,
+    1.3102), (35, 1.3378), (36, 1.3666), (37, 1.3967), (38, 1.4280), (39, 1.4607), (40, 1.4949))
+GEM_DAMAGE_LEVELS_1_0["Gas Grenade"]["Poison Cloud"] = (
+    (1, 1.0667), (2, 1.0667), (3, 1.0601), (4, 1.0650), (5, 1.0642), (6, 1.0678), (7, 1.0706), (8, 1.0769), (9, 1.0828),
+    (10, 1.0942), (11, 1.1037), (12, 1.1143), (13, 1.1283), (14, 1.1454), (15, 1.1616), (16, 1.1790), (17, 1.1992), (18,
+    1.2216), (19, 1.2465), (20, 1.2729), (21, 1.2985), (22, 1.3249), (23, 1.3538), (24, 1.3818), (25, 1.4106), (26,
+    1.4420), (27, 1.4724), (28, 1.5032), (29, 1.5347), (30, 1.5671), (31, 1.5997), (32, 1.6344), (33, 1.6681), (34,
+    1.7029), (35, 1.7392), (36, 1.7753), (37, 1.8135), (38, 1.8516), (39, 1.8905), (40, 1.9304))
+GEM_DAMAGE_LEVELS_1_0["Gas Grenade"]["Explosion"] = (
+    (1, 1.2000), (2, 1.2061), (3, 1.1967), (4, 1.2000), (5, 1.1972), (6, 1.1992), (7, 1.1961), (8, 1.1978), (9, 1.1966),
+    (10, 1.2013), (11, 1.2012), (12, 1.2000), (13, 1.1979), (14, 1.2005), (15, 1.2014), (16, 1.2009), (17, 1.1992), (18,
+    1.2008), (19, 1.2007), (20, 1.2010), (21, 1.2000), (22, 1.1997), (23, 1.1997), (24, 1.2000), (25, 1.1991), (26,
+    1.2006), (27, 1.2008), (28, 1.1998), (29, 1.1997), (30, 1.2002), (31, 1.2001), (32, 1.2005), (33, 1.2004), (34,
+    1.1998), (35, 1.1999), (36, 1.1999), (37, 1.2004), (38, 1.2001), (39, 1.2000), (40, 1.2000))
+GEM_DAMAGE_ENDS_ONLY_1_0.discard("Gas Grenade")  # (every level read now)
+# RECHECK3C (11 Dec; AUDIT81's A80-4 for Volcano, line 1004): GEM_DAMAGE_1_0 held the notes' level-20 ratio (x1.070
+# Eruption, x1.078 Projectiles) at every level, but 1.0 changes the sets' DamageIncrementalEffectiveness, so the ratio
+# GROWS with gem level: an OVERCOUNT below 20 (x1.000 at 1, x1.036 / x1.042 at 13) and an UNDERCOUNT above (x1.221 /
+# x1.256 at 40). THE 1.0 EXPORT's ratio at every gem level 1-40 (data/snapshot-27312575 vs data/game-26650308):
+# VolcanoPlayer (PoB's "Eruption") and VolcanoProjectilePlayer ("Projectiles"), PoB's effectiveness formula (CalcTools
+# 189-192) at each level's ActorLevel; their damage floats and BaseMultiplier unchanged (0 both builds). Level 20 gives
+# the notes' x1.0695 / x1.0798 (the note's rounded 1.078). Firestorm's sets read one ratio at every level (x1.196 /
+# x1.198 / x1.195 at 1 and 40 alike), so its GEM_DAMAGE_1_0 constant stays.
+GEM_DAMAGE_LEVELS_1_0["Volcano"] = {
+    "Eruption": (
+        (1, 1.0000), (2, 1.0017), (3, 1.0040), (4, 1.0065), (5, 1.0091), (6, 1.0119), (7, 1.0149), (8, 1.0180),
+        (9, 1.0213), (10, 1.0248), (11, 1.0285), (12, 1.0323), (13, 1.0363), (14, 1.0405), (15, 1.0448), (16, 1.0494),
+        (17, 1.0541), (18, 1.0590), (19, 1.0641), (20, 1.0694), (21, 1.0749), (22, 1.0806), (23, 1.0865), (24, 1.0926),
+        (25, 1.0989), (26, 1.1054), (27, 1.1121), (28, 1.1191), (29, 1.1262), (30, 1.1336), (31, 1.1412), (32, 1.1491),
+        (33, 1.1572), (34, 1.1655), (35, 1.1740), (36, 1.1829), (37, 1.1919), (38, 1.2012), (39, 1.2108), (40, 1.2207)),
+    "Projectiles": (
+        (1, 1.0000), (2, 1.0019), (3, 1.0046), (4, 1.0074), (5, 1.0104), (6, 1.0136), (7, 1.0170), (8, 1.0206),
+        (9, 1.0244), (10, 1.0284), (11, 1.0326), (12, 1.0370), (13, 1.0416), (14, 1.0464), (15, 1.0514), (16, 1.0567),
+        (17, 1.0621), (18, 1.0678), (19, 1.0737), (20, 1.0798), (21, 1.0861), (22, 1.0927), (23, 1.0995), (24, 1.1066),
+        (25, 1.1139), (26, 1.1214), (27, 1.1292), (28, 1.1373), (29, 1.1456), (30, 1.1542), (31, 1.1631), (32, 1.1723),
+        (33, 1.1817), (34, 1.1914), (35, 1.2014), (36, 1.2117), (37, 1.2224), (38, 1.2333), (39, 1.2446), (40, 1.2562))}
+# The tables read from the export at every level (the basis line says so, not "the notes' numbers").
+GEM_DAMAGE_EXPORT_1_0 = {"Essence Drain", "Gas Grenade", "Volcano"}
+
 
 def gem_damage_level_ratio(points: tuple, level: float | None) -> float:
     """The ratio at `level` from (level, ratio) points: linear between, the nearest outside (20 when unread)."""
@@ -47132,7 +47268,10 @@ def gem_damage_1_0(skill: Skill | None) -> tuple[list[dict], list[dict]]:
                     {skill.name}), [{
         "label": f"{skill.name}: 1.0's base damage*", "value": f"x{ratio:.3f}", "confidence": "HIGH",
         "basis": (f"1.0.0 line {GEM_DAMAGE_LINE_1_0.get(skill.name, 1004)}: the {label} set's base damage "
-                  + (f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the notes' numbers by level over PoB's 0.5 "
+                  + (f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the 1.0 export's ratio at every gem level "
+                     "1-40 over PoB's 0.5 data, POB_DATA_05; data/snapshot-27312575 vs data/game-26650308)"
+                     if skill.name in GEM_DAMAGE_EXPORT_1_0 else
+                     f"x{ratio:.3f} at gem level {skill.gem_level or 20:g} (the notes' numbers by level over PoB's 0.5 "
                      "data, POB_DATA_05; linear between the levels given, "
                      + ("LOW: the note gives only both ends)" if skill.name in GEM_DAMAGE_ENDS_ONLY_1_0 else "MEDIUM)")
                      if skill.name in GEM_DAMAGE_LEVELS_1_0 else
@@ -50521,12 +50660,31 @@ ARCTIC_COOLDOWN = 0.25  # s, its level rows' cooldown (when the useRates row giv
 # the "x the stages held" row goes (the note settles it). The larger Chill / Freeze stay unfed (x2 / x1.5 of a size
 # already far too small to count: the note below).
 ARCTIC_BURST_1_0 = (164 + 246) / (101 + 152)
+# RECHECK3B (11 Dec; RECHECK3's MECHBB3 1052 verdict): level 20's ratio at every level OVERCOUNTED below 20 (x1.19 at
+# 10) and undercounted above it. The 1.0 export (data/snapshot-27312575, GrantedEffectStatSets ArcticArmourPlayer:
+# IncrementalEffectiveness 0.13 -> 0.17, DamageIncrementalEffectiveness 0.0082 -> 0.0106; the per-Stage floats
+# arctic_armour_*_added_cold_damage_per_stack 0.8 / 1.2 became spell_*_base_cold_damage 0.8 / 1.2 at all 40 levels)
+# through PoB's spell-damage formula (CalcTools.lua 189-192) at each level's ActorLevel, 1.0 / 0.5 by gem level 1-40
+# (level 20: 1.617, the note's 410 / 253 = 1.621).
+ARCTIC_BURST_BY_LEVEL_1_0 = (
+    1.0000, 1.0807, 1.1475, 1.1946, 1.2314, 1.2623, 1.2897, 1.3149, 1.3389, 1.3623,
+    1.3855, 1.4087, 1.4322, 1.4562, 1.4808, 1.5062, 1.5324, 1.5596, 1.5878, 1.6172,
+    1.6478, 1.6796, 1.7128, 1.7474, 1.7836, 1.8214, 1.8608, 1.9021, 1.9452, 1.9902,
+    2.0374, 2.0866, 2.1382, 2.1921, 2.2486, 2.3077, 2.3696, 2.4344, 2.5022, 2.5734)
 
 
-def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidden: set[str] = frozenset()
-                        ) -> tuple[list[dict], list[dict]]:
+def arctic_burst_1_0(gem_level: int | None) -> float:
+    """Arctic Armour's 1.0 / 0.5 burst damage at a gem level (ARCTIC_BURST_BY_LEVEL_1_0; level 20 when unknown,
+    clamped to 1-40)."""
+    level = int(gem_level) if gem_level else 20
+    return ARCTIC_BURST_BY_LEVEL_1_0[min(max(level, 1), len(ARCTIC_BURST_BY_LEVEL_1_0)) - 1]
+
+
+def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidden: set[str] = frozenset(),
+                        gem_level: int | None = None) -> tuple[list[dict], list[dict]]:
     """Arctic Armour's bursts a second (see above) as its trigger rate. `stats`: _boss and THORNS_FIELDS; `cooldown`
-    its useRates row's (s); `level_stats` its gem level's stats (the stage maximum and gain interval)."""
+    its useRates row's (s); `level_stats` its gem level's stats (the stage maximum and gain interval); `gem_level`
+    the gem's level (1.0's burst ratio)."""
     if ARCTIC_ENTRY in forbidden:
         return [], []
     boss = boss_hits.boss_name(stats)
@@ -50545,13 +50703,15 @@ def arctic_armour_model(stats: dict, cooldown: float, level_stats: dict, forbidd
     held = min(stages, max(1.0, 1.0 / (head * gain))) if head > 0 else stages
     label = f"{ARCTIC_ARMOUR}: its ice bursts on the boss*"
     ten = rules10.on()
+    burst10 = arctic_burst_1_0(gem_level)
     rows = (f"Rows: Blocked melee hits not bursting it: {without_blocked:.3f} a second (R48-2 says they do, MEDIUM)"
             + (f"; 1.0 (line 1052): no longer per Stage, a burst deals 164-246 at gem level 20 (0.5: 101-152 a Stage), "
-               f"x{ARCTIC_BURST_1_0:.3f} on PoB's one-Stage hit" + ("" if POB_DATA_05 else " (PoB's data)") if ten else
+               f"x{burst10:.3f} on PoB's one-Stage hit at gem level {int(gem_level) if gem_level else 20} (the 1.0 "
+               "export's per-level damage, RECHECK3B)" + ("" if POB_DATA_05 else " (PoB's data)") if ten else
                f"; \"per Stage\" as x the stages held when hit (about {held:.1f} of {stages:g}, the barrier refilling "
                f"one every {gain:g} s between the boss's hits; R48-2: unsettled, LOW-MEDIUM): x{held:.2f} of the "
                "headline"))
-    more = ([raw_mod("Damage", "MORE", 100 * (ARCTIC_BURST_1_0 - 1), ARCTIC_ARMOUR, tag="GemDamage10")]
+    more = ([raw_mod("Damage", "MORE", 100 * (burst10 - 1), ARCTIC_ARMOUR, tag="GemDamage10")]
             if ten and POB_DATA_05 else [])
     base = (f"{boss}'s hits reaching you {landed + blocked:.3g} a second (landed {landed:.3g}, Deflected ones in it, "
             f"+ Blocked {blocked:.3g}: R48-2; evaded ones not; one a damaging use, LOW), {share:.0%} melee "

@@ -129,11 +129,28 @@ def test_937_1004_the_notes_base_damage(rules10):
     mods, notes = models.gem_damage_1_0(fs)
     assert mods[0]["name"] == "Damage" and mods[0]["value"] == pytest.approx(100 * (285 / 238 - 1), abs=1e-3)
     assert mods[0]["group"] == 2 and "937" in notes[0]["basis"]
+    # (RECHECK3C, A80-4) Volcano by gem level from the 1.0 export: level 20 is the notes' ratio (to their rounding)
     vol = Skill("Volcano", group=3, spell=True, stat_set="Projectiles")
-    assert models.gem_damage_1_0(vol)[0][0]["value"] == pytest.approx(100 * (248 / 230 - 1), abs=1e-3)
+    assert models.gem_damage_1_0(vol)[0][0]["value"] == pytest.approx(100 * (248 / 230 - 1), abs=0.2)
     # an unknown scored set: the first set's
     first = models.gem_damage_1_0(Skill("Volcano", group=3))[0][0]["value"]
-    assert first == pytest.approx(100 * (323 / 302 - 1), abs=1e-3)
+    assert first == pytest.approx(100 * (323 / 302 - 1), abs=0.02)
+
+
+def test_a80_4_volcano_by_gem_level(rules10):
+    """AUDIT81 A80-4: Volcano's 1.0 ratio grows with gem level (the 1.0 export, VolcanoPlayer / VolcanoProjectilePlayer):
+    no change at 1 (the old level-20 constant was an OVERCOUNT there), x1.036 at 13, x1.221 / x1.256 at 40 (UNDER)."""
+    def at(level, set_label):
+        mods, notes = models.gem_damage_1_0(Skill("Volcano", group=3, spell=True, stat_set=set_label, gem_level=level))
+        return (1 + mods[0]["value"] / 100, notes[0]["basis"]) if mods else (1.0, "")
+    assert at(1, "Eruption")[0] == 1.0 and at(1, "Projectiles")[0] == 1.0
+    assert at(13, "Eruption")[0] == pytest.approx(1.0363, abs=1e-4)
+    ratio, basis = at(40, "Projectiles")
+    assert ratio == pytest.approx(1.2562, abs=1e-4) and "export" in basis
+    assert at(40, "Eruption")[0] == pytest.approx(1.2207, abs=1e-4)
+    # Firestorm's ratio is one at every level in the export: its constant stays
+    fs = models.gem_damage_1_0(Skill("Firestorm", group=2, spell=True, stat_set="Firestorm", gem_level=1))[0][0]
+    assert fs["value"] == pytest.approx(100 * (333 / 278 - 1), abs=1e-3)
 
 
 def test_984_the_brutes_20_more(rules10):
