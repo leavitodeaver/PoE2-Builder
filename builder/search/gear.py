@@ -18,6 +18,7 @@ import dataclasses
 import json
 import math
 import os
+import time
 import random
 import re
 from collections.abc import Callable
@@ -255,6 +256,11 @@ SWITCH_ROUND_SHARE = "POE2_SEARCH_ROUND_SHARE"
 ROUND_SHARE = 0.3  # (LOW, a search-effort setting, as RESIST_SWAP_SHARE)
 # A diagnostic: a file path; each full gear round appends one JSON line (the time its round-level work found left)
 SWITCH_ROUND_LOG = "POE2_SEARCH_ROUND_LOG"
+# (SEARCHB28; the manager 11 Dec 10:28: measure per-slot visit times and the round budget on a real run) A diagnostic: a
+# file path; EVERY gear round (full, partial or narrow) appends one JSON line: the time it was given, the source-item
+# trials' seconds, and each slot's visit in order (seconds, the score gained) or "skipped" past the deadline. Never read
+# by the search.
+SWITCH_SLOT_LOG = "POE2_SEARCH_SLOT_LOG"
 # (SEARCHB10; the manager, 26 Nov 05:34, SPEED4's research/speed-starved-rounds.md ranked item 0) The full gear round's
 # per-slot work (anoints, rune sockets) reaches only its first 1-2 slots in a gate (POE2T7890: 7 full rounds, none past
 # its second slot), and finalize runs no gear round, so the delivered 2b75b build's Amulet had no anoint: Lasting Trauma
@@ -3338,6 +3344,10 @@ class Gear:
         build = self.build
         improved = False
         self.sync_flasks()
+        slot_log = os.environ.get(SWITCH_SLOT_LOG)  # (SEARCHB28: the diagnostic slot log)
+        # (off: no extra clock read, so the search's own timing calls are exactly as before)
+        log_start, log_rows, log_trials = (clock.now() if slot_log else 0.0), [], 0.0
+        log_given = round(deadline - log_start, 2) if slot_log and deadline is not None else None
         slots = list(self.slots)
         ordered = slot_order_on()  # (SEARCHB24: the adaptive slot order and per-slot time slice)
         whole = full and only is None  # (the round-level work: only a full round over every slot)
@@ -3355,6 +3365,8 @@ class Gear:
                     improved = self.quick_fill(deadline) or improved
                 now = clock.now()
                 improved = self.assumption_trials(min(deadline, now + TRIAL_SHARE * max(0.0, deadline - now))) or improved
+                if slot_log:
+                    log_trials = clock.now() - now
             if not ordered:
                 start = slots.index(self.resume) if self.resume in slots else 0
                 slots = slots[start:] + slots[:start]
@@ -3381,7 +3393,11 @@ class Gear:
         flask_started: tuple[str, float] | None = None
         visited: set[str] = set()  # (SEARCHB27: the slots this round's loop worked on, for the round log)
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
+        slot_mark: tuple[str, float, float] | None = None  # (SEARCHB28: the slot log's slot in progress)
         for at, slot in enumerate(slots):
+            if slot_mark is not None:  # (set only with the slot log)
+                log_rows.append([slot_mark[0], round(clock.now() - slot_mark[1], 2), round(build.score - slot_mark[2], 4)])
+                slot_mark = None
             if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
                 gains[visit[0]] = max(0.0, build.score - visit[1])
                 visit = None
@@ -3391,6 +3407,8 @@ class Gear:
             cut_at = loop_deadline if is_flask_slot(slot) else gear_deadline
             deadline = cut_at
             if clock.now() > deadline:
+                if slot_log:
+                    log_rows.append([slot, "skipped"])
                 if ordered:
                     gains.pop(slot, None)  # (SEARCHB24: skipped this round: unmeasured, so it goes first next round)
                 if whole and self.resume is None:
@@ -3413,6 +3431,8 @@ class Gear:
                     self.put(slot, None)
                 continue
             visited.add(slot)
+            if slot_log:
+                slot_mark = (slot, clock.now(), build.score)
             if whole and is_flask_slot(slot):
                 flask_started = (slot, clock.now())
             options = self.candidates(slot)
@@ -3496,6 +3516,8 @@ class Gear:
             improved = improved or build.score > before + EPSILON
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
+        if slot_mark is not None:
+            log_rows.append([slot_mark[0], round(clock.now() - slot_mark[1], 2), round(build.score - slot_mark[2], 4)])
         if flask_started is not None:  # (SEARCHB27) the last flask / charm slot's visit
             visits[flask_started[0]] = clock.now() - flask_started[1]
         if visit is not None:  # (SEARCHB24) the last slot's gain
@@ -3528,6 +3550,12 @@ class Gear:
             self.update_lambda()
             if self.resume is None:  # (SEARCHD1 hook: a whole round that reached every slot)
                 unfinished.done(self, "gear round")
+        if slot_log:  # (SEARCHB28: the diagnostic slot log; never read by the search)
+            loop_span = round(loop_deadline - round_start, 2) if loop_deadline is not None else None
+            round_log(slot_log, {"pid": os.getpid(), "wall": round(time.time(), 1), "phase": getattr(build, "phase", None),
+                                 "full": full, "only": only, "whole": whole, "given": log_given,
+                                 "trials": round(log_trials, 2), "loop": loop_span,
+                                 "took": round(clock.now() - log_start, 2), "resume_next": self.resume, "slots": log_rows})
         return improved
 
     # Close the gap (SEARCHB24; POE2_SEARCH_CLOSE_GAP: the note at SWITCH_CLOSE_GAP) ------------------------------
