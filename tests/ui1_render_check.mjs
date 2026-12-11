@@ -92,12 +92,21 @@ const fetchStub = (url) => {
   return Promise.resolve({ ok: body != null, json: () => Promise.resolve(body ?? {}) });
 };
 // (UI3) a fake WebAudio: counts the notes sounds.js plays
-const audioLog = { notes: 0, contexts: 0 };
+const audioLog = { notes: 0, contexts: 0, sweeps: [], bands: [], buffers: 0 };
 class FakeAudioContext {
   constructor() { audioLog.contexts += 1; this.state = 'running'; this.currentTime = 0; this.destination = {}; }
   resume() { return Promise.resolve(); }
-  createOscillator() { return { type: '', frequency: { setValueAtTime() {} }, connect: (g) => g, start() { audioLog.notes += 1; }, stop() {} }; }
+  createOscillator() {
+    let from = null;
+    return { type: '', frequency: { setValueAtTime(v) { from = v; }, exponentialRampToValueAtTime(v) { audioLog.sweeps.push([from, v]); } },
+      connect: (g) => g, start() { audioLog.notes += 1; }, stop() {} };
+  }
   createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (d) => d }; }
+  // (UI7) the wooden tap's noise burst: one buffer made once, a band-pass filter, a buffer source per tap
+  get sampleRate() { return 48000; }
+  createBuffer(_channels, length) { audioLog.buffers += 1; const data = new Float32Array(length); return { getChannelData: () => data }; }
+  createBufferSource() { return { buffer: null, connect: (f) => f, start() { audioLog.notes += 1; }, stop() {} }; }
+  createBiquadFilter() { return { type: '', frequency: { setValueAtTime(v) { audioLog.bands.push(v); } }, Q: { setValueAtTime() {} }, connect: (g) => g }; }
 }
 const context = {
   AudioContext: FakeAudioContext,
@@ -390,7 +399,11 @@ context.Sounds.setMuted(true);
 const muted = audioLog.notes;
 fireDoc('click', button);
 sounds.mutedSilent = audioLog.notes === muted;
+sounds.sweeps = audioLog.sweeps;
+sounds.bands = audioLog.bands;
 context.Sounds.setMuted(false);
+sounds.buffers = audioLog.buffers; // (UI7) two taps played (the click, the un-mute): still one buffer
+sounds.taps = audioLog.sweeps.length;
 console.log(JSON.stringify({
   sounds,
   ui3,

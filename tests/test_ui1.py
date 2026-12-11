@@ -278,3 +278,6 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert json.loads(ui3["banToPin"]["pins"]) == [{"skill": "Arc", "supports": ["Rakiata's Flow", "Chain I"]}, {"skill": "Spark", "supports": ["Rakiata's Flow"]}], ui3
     sounds = page["sounds"]
     assert sounds["beforeClick"] == 0 and sounds["afterClick"] == 2 and sounds["afterHover"] == 3 and sounds["mutedSilent"], sounds
+    # (UI7; THE USER: "wooden tap") a click: a falling sine 420 -> 180 Hz + a noise click band-passed at 1800 Hz; the
+    # noise buffer is made once however many taps play
+    assert sounds["sweeps"][0] == [420, 180] and sounds["bands"][0] == 1800 and sounds["buffers"] == 1 and sounds["taps"] == 2, sounds

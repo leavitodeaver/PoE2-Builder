@@ -3,8 +3,8 @@
 // (UI3; THE USER 10 Dec: "add in some UI sounds for hovering and selecting. doesn't need to be anything fancy, just
 // something simple to let me know the page is responsive and a click actually registered") Quiet sounds made here with
 // the browser's WebAudio synth: no sound files, nothing from the game. A soft tick when the pointer reaches something
-// you can click, a short two-note blip when you click it, a lower one when a switch turns to Ban or something is
-// refused. The speaker button (bottom of the side bar) mutes them; the choice is kept in this browser.
+// you can click, a wooden tap when you click it (THE USER's pick, 10 Dec, from the manager's sound board), a deeper
+// tap when a switch turns to Ban or something is refused. The speaker button (bottom of the side bar) mutes them; the choice is kept in this browser.
 
 const Sounds = (() => {
   const KEY = "ui-sounds";
@@ -39,10 +39,52 @@ const Sounds = (() => {
     osc.stop(a.currentTime + start + length + 0.02);
   }
 
+  /** (UI7) A sine whose pitch falls (an exponential sweep): the body of a wooden tap. */
+  function sweep(from, to, length, volume) {
+    const a = ctx;
+    const t = a.currentTime;
+    const osc = a.createOscillator();
+    const gain = a.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + length);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(volume, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    osc.connect(gain).connect(a.destination);
+    osc.start(t);
+    osc.stop(t + length + 0.02);
+  }
+
+  let noiseBuffer = null; // (UI7) one short white-noise buffer, made once and reused by every tap
+  /** (UI7) A short band-passed noise burst: the click of a wooden tap. */
+  function burst(centre, length, volume) {
+    const a = ctx;
+    const t = a.currentTime;
+    if (!noiseBuffer) {
+      noiseBuffer = a.createBuffer(1, Math.ceil(a.sampleRate * 0.03), a.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
+    }
+    const source = a.createBufferSource();
+    source.buffer = noiseBuffer;
+    const band = a.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.setValueAtTime(centre, t);
+    band.Q.setValueAtTime(1.2, t);
+    const gain = a.createGain();
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    source.connect(band).connect(gain).connect(a.destination);
+    source.start(t);
+    source.stop(t + length + 0.01);
+  }
+
   const SHAPES = {
     hover: () => note(1320, 0, 0.035, 0.012),
-    select: () => { note(660, 0, 0.06, 0.035, "triangle"); note(990, 0.045, 0.08, 0.03, "triangle"); },
-    ban: () => { note(520, 0, 0.06, 0.035, "triangle"); note(350, 0.045, 0.09, 0.03, "triangle"); },
+    // (UI7; THE USER: "wooden tap") 420 -> 180 Hz over 70 ms + a 15 ms noise click at 1800 Hz; Ban: the same, deeper
+    select: () => { sweep(420, 180, 0.07, 0.05); burst(1800, 0.015, 0.012); },
+    ban: () => { sweep(300, 120, 0.09, 0.05); burst(1100, 0.015, 0.010); },
   };
 
   /** Play a sound; true when one played. */
