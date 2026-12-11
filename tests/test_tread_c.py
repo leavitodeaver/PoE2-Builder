@@ -192,4 +192,5 @@ def test_tread3_frenzy_and_heat_lines():
                                          ["Skills consuming Heat Gain 15% of Damage as Extra Fire damage"])
     share = min(1.0, 2.5 / (models.heat_cost("Explosive Grenade") * 1.0))
     fire = sum(m["scale"] for m in mods if m["line"] == "Gain 1% of Damage as Extra Fire Damage")
-    assert fire == pytest.approx(50 * share + 15 * share) and len(mods) == 2
+    # (RECHECK2: the mod values are rounded to 4 places; under 0.5 the share is 1/6, so compare to 1e-3)
+    assert fire == pytest.approx(50 * share + 15 * share, abs=1e-3) and len(mods) == 2
