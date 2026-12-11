@@ -32,6 +32,7 @@ from pathlib import Path
 ATTRIBUTE_OPTION_IDS = (26297, 14927, 57022)  # PoB's converter: the three "+5 to X" overrides
 NEW_ASCENDANCY_MARGIN = 1500.0  # ring distance added for a new ascendancy (drawing + jewel-radius clearance)
 STRAIGHT_ORBIT = 0x7FFFFFFF  # PoB's converter's value for a link with orbit 0 and no arc centre
+RECIPE_PREFIX = re.compile(r"^(?:Concentrated|Diluted|Potent)?Liquid")  # GGG's anoint item ids -> PoB's short names
 
 
 def escape_ggg(text: str) -> str:
@@ -261,6 +262,10 @@ def convert(g10: dict, tmpl: dict, g05: dict) -> tuple[dict, list[str]]:
             d["activeEffectImage"] = effect.rsplit(".", 1)[0]
         if d["icon"] and d["icon"] not in art_names and (tmpl["nodes"].get(k) or {}).get("icon") in art_names:
             d["icon"] = tmpl["nodes"][k]["icon"]
+        if n.get("recipe"):
+            # (PoB's passivetree.lua writes each Distilled Emotion's NameShort: "DilutedLiquidGreed" -> "Greed". All 856
+            # nodes with a recipe in both exports keep it in 1.0; 104 are new)
+            d["recipe"] = [RECIPE_PREFIX.sub("", r) for r in n["recipe"]]
         if asc:
             fallback = asc_name_by_id.get(next((a["id"] for c in g10["classes"] for a in c["ascendancies"]
                                                 if c["name"] == sibling_class.get(n["ascendancyId"]) and a["id"] in t_asc), ""), "Tactician")

@@ -67,6 +67,19 @@ RECIPE = re.compile(r'recipe=\{\s*\[1\]="(\w+)",\s*\[2\]="(\w+)",\s*\[3\]="(\w+)
 @lru_cache(maxsize=4)
 def recipes(tree_version: str) -> dict[int, tuple[str, str, str]]:
     """Node id -> its three emotions' short names, from PoB's tree file."""
+    if tree_version == "1_0":
+        # (GGG1) PoB's 1_0 tree is ours (builder/pob/tree10.py, made from GGG's 1.0 export): its tree.json, beside the
+        # tree.lua PoB reads, holds the same recipes in PoB's short names (960 nodes; the 856 also in 0.5 unchanged)
+        import json
+
+        from builder.pob import tree10
+
+        folder = tree10.ensure()
+        path = folder / "tree.json" if folder is not None else None
+        if path is None or not path.is_file():
+            return {}
+        nodes = json.loads(path.read_text(encoding="utf-8"))["nodes"]
+        return {int(k): tuple(n["recipe"]) for k, n in nodes.items() if len(n.get("recipe") or ()) == 3}
     path = POB_DIR / "src" / "TreeData" / tree_version / "tree.lua"
     if not path.exists():
         return {}

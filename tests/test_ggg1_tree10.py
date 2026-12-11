@@ -42,7 +42,8 @@ def _tiny_export():
                "x": 0.0, "y": 0.0, "out": ["11", "10"], "in": [], "connections": [{"to": "11", "orbit": 2, "orbitX": 0.0,
                                                                             "orbitY": 100.0}], "stats": []},
         "11": {"id": "n11", "name": "Life", "group": 1, "orbit": 1, "orbitIndex": 3, "x": 82.0, "y": 0.0,
-               "out": ["12"], "in": ["10"], "stats": ["+10 to maximum [Life]"]},
+               "out": ["12"], "in": ["10"], "stats": ["+10 to maximum [Life]"],
+               "recipe": ["DilutedLiquidGreed", "LiquidDisgust", "ConcentratedLiquidFear"]},
         "12": {"id": "n12", "name": "Oracle's", "group": 1, "orbit": 1, "orbitIndex": 4, "x": 70.0, "y": 41.0,
                "out": [], "in": ["11"], "stats": ["+5 to maximum [Life]"], "unlockConstraint": {"nodes": [900]}},
         "20": {"id": "AscStart", "name": "Hero", "ascendancyId": "Cls1", "isAscendancyStart": True, "group": 2,
@@ -100,6 +101,7 @@ def test_convert_makes_pobs_choice_shape_and_skips_placeholders():
     assert nodes[10]["connections"] == [{"id": 11, "orbit": 3 * ggg_tree.arc_direction(
         export["nodes"]["10"], export["nodes"]["11"], export["nodes"]["10"]["connections"][0])}]
     assert nodes[11]["stats"] == ["+10 to maximum Life"]
+    assert nodes[11]["recipe"] == ["Greed", "Disgust", "Fear"]  # (PoB's short names, as anoints.EMOTIONS keys them)
     assert [c["name"] for c in tree["classes"]] == ["Ranger"]
     assert [a["name"] for a in tree["classes"][0]["ascendancies"]] == ["Hero"]
     assert any("made 2 option nodes" in n for n in notes)
@@ -168,3 +170,17 @@ def test_real_export_converts():
     clear = float(checks[1].rsplit(":", 1)[1])
     assert worst < 10  # PoB's orbit constants place every main-tree node within 10 units of GGG's own x / y
     assert clear > 2000  # every ascendancy group stays outside any main-tree jewel socket's largest radius
+
+
+@pytest.mark.skipif(not (REAL_10.is_file() and REAL_05.is_file() and TEMPLATE.is_file()),
+                    reason="GGG's exports are not in data/ggg-tree (data/ is not committed)")
+def test_anoint_recipes_on_1_0():
+    """anoints.recipes("1_0") reads the 1_0 tree's recipes: GGG's 960, every one of the 0.5 tree's that is still there
+    unchanged (checked 11 Dec: 856 of 856), every emotion one the price table knows."""
+    from builder.search import anoints
+
+    old, new = anoints.recipes("0_5"), anoints.recipes("1_0")
+    assert len(new) == 960
+    shared = [k for k in old if k in new]
+    assert len(shared) == 856 and all(old[k] == new[k] for k in shared)
+    assert {e for r in new.values() for e in r} <= set(anoints.EMOTIONS)
