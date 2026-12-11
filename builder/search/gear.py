@@ -89,9 +89,12 @@ AFFIX_LIMIT = {"Prefix": 3, "Suffix": 3}
 #   Off Hand is empty and you have a One-Handed Martial Weapon equipped in your Main Hand", with no helmet line (checked:
 #   PassiveSkills / KeywordPopups DanceWithDeath; coverage.NO_JEWEL_FACTIONS; poe2db Timeless_Jewel lists keystones only
 #   for Heroic Tragedy and Undying Hate; AUDIT26 A26-4). Matched by line, so it moves no build.
+#   (SLOTS1, 11 Dec) The Bringer of Rain (Helmet): "Can't use Body Armour". PoB already scores the body armour as nothing
+#   (ModParser: CanNotUseBody, DisablesItem), but the search still bought and showed one: now the slot stays empty.
 # Matched by line, from every allocated passive and equipped item (Build sourceLines), not by passive name.
 SLOT_RESTRICTIONS = {
     "Can only use a Normal Body Armour": ("Body Armour", "normal"),
+    "Can't use Body Armour": ("Body Armour", "empty"),
     "Can't use Helmets": ("Helmet", "empty"),
 }
 # (SEARCHB25; POBA4's redo ranks 534 / 535, routed by the manager 10 Dec 04:21: the search bought a Body Armour beside
@@ -965,6 +968,28 @@ class Gear:
         self._anoint_screen: list[str] | None = None  # this full round's anointable notables, best first
         self.reweigh: Callable[[], None] | None = None  # (the polish's part-time reweigh while it runs: Gear.confirmed)
         self.confirm_rows: list[dict] = []  # (SEARCHB11) one row per confirmed anoint step: for probes and tests
+        self.pick_groups: dict[str, tuple[str, ...]] = {}  # (SLOTS1) slot -> the mod groups its picked rare must carry
+        self.apply_picks()
+
+    def apply_picks(self) -> None:
+        """(SLOTS1; THE USER 11 Dec: "click on a slot, add whatever piece of gear you want in that slot") The request's
+        base / rare picks (CompiledRequest.picks["rares"]): that slot takes only a non-unique of the picked base (any base
+        of the slot when only mods are given), and every rare built for it carries the picked mod groups (_build_rare);
+        the slot's plain bases are no candidates when mods are picked (candidates). Unique picks: Gear.setup."""
+        picks = getattr(self.ctx.compiled, "picks", None) or {}
+        for slot, rare in (picks.get("rares") or {}).items():
+            spec = self.slots.get(slot)
+            if spec is None:
+                continue
+            bases = (rare["base"],) if rare.get("base") else spec.bases
+            self.slots[slot] = dataclasses.replace(spec, non_unique=True, bases=bases)
+            self._options.pop(slot, None)
+            if rare.get("groups"):
+                self.pick_groups[slot] = tuple(rare["groups"])
+
+    def pick_rules(self, slot: str) -> list[Callable[[Affix], bool]]:
+        """(SLOTS1) One build_rare rule per picked mod group of this slot."""
+        return [lambda a, g=rares.exclusion_group(group): a.group == g for group in self.pick_groups.get(slot, ())]
 
     fill_granted = None  # fills an item's granted meta group with a spell (gems.granted_meta_round); set by the search
     refill_main = None  # refills the main group's supports (gems.refill_main_supports); set by the search
@@ -1042,12 +1067,14 @@ class Gear:
         slots = list(self.slots.items())
         at = next(i for i, (slot, _) in enumerate(slots) if slot == "Ring 2") + 1
         self.slots = dict(slots[:at] + [("Ring 3", SlotSpec("Ring"))] + slots[at:])
+        self.apply_picks()  # (SLOTS1: a pick for Ring 3)
 
     def setup(self, extra_uniques: list[str] = ()) -> list[str]:
         """Equip required uniques (locked) and a starting base in each weapon slot; the gear round
         fills the rest by score. Returns problems (a required unique that fits no slot)."""
         build = self.build
         problems = self.setup_owned()
+        problems += self.setup_unique_picks()
         wanted = list(self.ctx.compiled.request.require.uniques) + list(extra_uniques)
         if self.ctx.request.weapon_unique:
             wanted.insert(0, self.ctx.request.weapon_unique)
@@ -1078,6 +1105,29 @@ class Gear:
             bases = [o for o in self.options(slot) if not o.unique]
             if bases:
                 build.equip(slot, max(bases, key=lambda o: o.level))
+        return problems
+
+    def setup_unique_picks(self) -> list[str]:
+        """(SLOTS1) Each unique picked for a slot (CompiledRequest.picks["uniques"]) equipped in THAT slot and LOCKED (no
+        gear round, finalize or end check replaces it; Search.ensure_picks puts it back if anything took it out); priced
+        0 when the pick says the user owns it. Returns problems: a slot this setup lacks or whose hand holds another type."""
+        build, problems = self.build, []
+        picks = getattr(self.ctx.compiled, "picks", None) or {}
+        for slot, name in (picks.get("uniques") or {}).items():
+            option = self.ctx.unique_option(name)
+            spec = self.slots.get(slot)
+            if option is None:
+                problems.append(f"your pick {name} for {slot} isn't a unique the game data has a base for")
+                continue
+            if spec is None or option.type not in spec.types:
+                problems.append(f"your pick {name} ({option.type}) for {slot}: this setup's {slot} "
+                                + ("doesn't exist (no weapon swap here)" if spec is None
+                                   else f"holds a {' / '.join(spec.types)}"))
+                continue
+            if (picks.get("owned") or {}).get(slot):
+                option = owned_option(option)
+            self.put(slot, option)
+            build.locked_slots.add(slot)
         return problems
 
     def setup_owned(self) -> list[str]:
@@ -1135,6 +1185,8 @@ class Gear:
         return FLOORS_FIRST_SHARES * left / (1 + empty)
 
     def candidates(self, slot: str) -> list[ItemOption]:
+        if slot in self.pick_groups:  # (SLOTS1: a plain base lacks the picked mods; the round adds the built rare)
+            return []
         build = self.build
         current = build.equipped.get(slot)
         left = self.left_for(slot)
@@ -1536,6 +1588,8 @@ class Gear:
         that can roll one; with a list of them, one affix for each, on a base that can roll them all. With `variant`, the base's implicit is that variant's (Absent Amulet's Cast on Critical)."""
         if self.restriction(slot) is not None:  # a rare isn't a Normal item; an unusable slot takes nothing
             return None
+        if slot in self.pick_groups:  # (SLOTS1) the picked mod groups, beside any rule the caller gives
+            required = [*requires(required), *self.pick_rules(slot)]
         bases = [o for o in self.options(slot) if not o.unique and (base_name is None or o.base == base_name)]
         if not bases or clock.now() > deadline:
             return None

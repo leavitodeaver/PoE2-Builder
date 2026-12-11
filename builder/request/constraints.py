@@ -101,6 +101,8 @@ class CompiledRequest:
     checks: list[Check]
     owned: list = field(default_factory=list)  # OwnedRead per request.owned_items (builder/request/owned.py), read
     soft_penalties: list[Penalty] = field(default_factory=list)  # (Penalty.soft: scored, never required)
+    # (SLOTS1) the request's slot picks as the search reads them (builder/request/slot_picks.compile_picks)
+    picks: dict = field(default_factory=dict)
 
     @property
     def errors(self) -> list[Issue]:
@@ -858,6 +860,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                             "item pricing arrives in Phase 3"))
 
     owned = owned_items(request, data, issues, filters, weapon_unique)
+    from builder.request import slot_picks  # (SLOTS1: a pasted pick joins `owned`; problems are errors)
+
+    picks = slot_picks.compile_picks(request, data, issues, owned)
     # (UI3) requests no build can meet: builder/request/legal.py's rule table (errors stop Optimize; warnings show)
     from builder.request import legal
 
@@ -869,7 +874,9 @@ def compile_request(request: BuildRequest, data: GameData) -> CompiledRequest:
                                "missing: " + listing(missing) if missing else "all in place", not missing,
                                "owned, not counted in the budget")
         checks.append(owned_check)
-    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties)
+    if picks.get("uniques") or picks.get("rares"):
+        checks.append(slot_picks.picks_check(picks))
+    return CompiledRequest(request, issues, filters, penalties, checks, owned, soft_penalties, picks)
 
 
 def owned_items(request: BuildRequest, data: GameData, issues: list[Issue], filters: Filters,
