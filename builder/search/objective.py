@@ -654,6 +654,23 @@ def life_reserved_open(stats: dict, hits: float) -> float | None:
     return math.exp(-max(hits, 0.0) * window)
 
 
+def nonhit_split(stats: dict, own: float) -> tuple[float, float]:
+    """(MODEL15, ruling 4) (the non-hit loss a second that lands on Energy Shield, that bypasses it): the build's own
+    degen and Bleed `own` (boss_recovery's) split as own_loss splits them (each type's Energy Shield bypass, Decree of
+    Loyalty, The Black Doubt; all on Life where own_loss reads none of it: Heartbound's per-event damage, LOW), and the
+    boss's Ignites (boss_ignite_taken) as Fire damage over time: Energy Shield first but for its Fire bypass (all on Life
+    under The Black Doubt). Without Energy Shield, all on Life."""
+    ignite = boss_ignite_taken(stats)
+    if number(stats.get("EnergyShield")) <= 0:
+        return 0.0, own + ignite
+    split = own_loss(stats)
+    total = split["EnergyShield"] + split["Life"]
+    own_es = own * split["EnergyShield"] / total if total > 0 else 0.0
+    bypass = 1.0 if number(stats.get(DOT_BYPASSES_ES)) > 0 else (
+        min(max(number(stats.get("FireEnergyShieldBypass")), 0.0), 100.0) / 100)
+    return own_es + ignite * (1 - bypass), (own - own_es) + ignite * bypass
+
+
 def boss_recovery(stats: dict, rows: bool = True) -> dict:
     """Recovery per second against a boss, the boss's damage per second after mitigation, and the share recovered.
     `rows` False: without the report's two extra readings (no_deflect_share stays the share, no biggest_share), which
@@ -667,10 +684,13 @@ def boss_recovery(stats: dict, rows: bool = True) -> dict:
     # (R10 MODEL14, the manager's 11:12 ruling) Mana recovery counts only up to the damage Mind over Matter puts on Mana:
     # the boss's hits PAST Energy Shield (recovery.mom_mana_drain, the same figure the Mana cost cap takes off; PoB's
     # order, CalcDefence 588-620) + MoM x the non-hit loss (own degen, your items' Bleed, the boss's Ignites; PoB puts
-    # degens through Energy Shield first too, CalcDefence 3938-3950: not split here, a small overcount where ES is up).
+    # degens through Energy Shield first too, CalcDefence 3938-3950: split since MODEL15, below).
     # Before: MoM x ALL landed hits, also those Energy Shield took (an OVERCOUNT of the Mana drain, so of Mana's part).
+    # (MODEL15, the manager's ruling 4 of 11 Dec 13:21: YES) the non-hit loss now goes through Energy Shield first as
+    # the hits do (recovery.past_energy_shield's `nonhit`, one shared function: CalcDefence 3938-3950), so only what
+    # bypasses Energy Shield or what its recovery doesn't refill reaches Mind over Matter (before: MoM x all of it)
     mom = min(max(number(stats.get("sharedMindOverMatter")), 0.0), 100.0) / 100
-    mom_drain = (recovery_module.mom_mana_drain(stats)[0] + mom * (incoming - sum(taken.values()))) if mom > 0 else 0.0
+    mom_drain = mom * sum(recovery_module.past_energy_shield(stats, nonhit_split(stats, own))) if mom > 0 else 0.0
     for pool, (fields, cost) in RECOVERY_POOLS.items():
         back = recoup(stats, taken, pool) + on_block(stats, pool)
         net = max(sum(number(stats.get(f)) for f in fields) + back - (number(stats.get(cost)) if cost else 0.0), 0.0)

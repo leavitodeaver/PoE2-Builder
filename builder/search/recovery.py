@@ -1656,15 +1656,18 @@ def life_flows(stats: dict) -> tuple[float, float, float, float, list[str]]:
     return back, hit_life, cost, steady, parts
 
 
-def past_energy_shield(stats: dict) -> tuple[float, float]:
+def past_energy_shield(stats: dict, nonhit: tuple[float, float] = (0.0, 0.0)) -> tuple[float, float]:
     """(the boss's landed hits a second that bypass Energy Shield, the part Energy Shield takes but its recovery doesn't
     refill: it spills onto Life) (life_flows' Energy Shield step; PoB's order, CalcDefence 588-620: Energy Shield first
-    but for its bypass, then Mind over Matter on what is left)."""
+    but for its bypass, then Mind over Matter on what is left). (MODEL15, the manager's ruling 4 of 11 Dec 13:21)
+    `nonhit`: (damage over time a second that lands on Energy Shield, that bypasses it) added to the hits' flows, so
+    degens share Energy Shield and its recovery with the hits as PoB puts them (CalcDefence 3938-3950: degens through
+    Energy Shield first too); (0, 0), the default, is the hits alone (life_flows', mom_mana_drain's: unchanged)."""
     from builder.search import objective
 
     taken, hits, _ = objective.boss_taken(stats)
     es = _num(stats.get("EnergyShield")) > 0
-    to_es = to_life = 0.0
+    to_es, to_life = max(nonhit[0], 0.0), max(nonhit[1], 0.0)
     for t, value in taken.items():
         bypass = min(max(_num(stats.get(f"{t}EnergyShieldBypass")), 0.0), 100.0) / 100 if es else 1.0
         to_es += value * (1 - bypass)

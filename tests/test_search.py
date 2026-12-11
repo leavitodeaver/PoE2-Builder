@@ -3245,7 +3245,7 @@ def test_gems_no_new_league_character_can_get_are_not_offered_and_league_gems_ar
                 "Life Bounty", "Mana Bounty", "Auto Reload", "Dauntless", "Malady", "Rusted Spikes", "Spar",
                 "Flame Pillar", "Relentless Rage"]
     ctx = context(main_skill="Ice Shot")
-    assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 29
+    assert set(supports) <= set(GONE_GEMS) and len(GONE_GEMS) == 32  # 29 + MODEL14 8f15528d9: Unabating / Unyielding / Unbending (0.3.0)
     assert not any(ctx.allowed_gem(n) for n in supports) and all(n in ctx.any_gems for n in supports)
     assert {"Bounty I", "Rend"} <= set(ctx.gems)  # (Bounty II: offered under 0.5 only, 1.0.0 line 1192: test_gem77)
     assert not {"Coiling Bolts", "Cackling Companions", "Detonate Minion"} & set(ctx.gems)
