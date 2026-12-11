@@ -127,3 +127,21 @@ def test_the_fox_idols_1_0_line_is_read(engine):
         assert answer == "SocketedIdolsUseBondedModifiers/FLAG/true|nil"
     else:  # PoB's 0.5 data never carries this line; PoB alone leaves it unread
         assert not answer.startswith("SocketedIdolsUseBondedModifiers") or not answer.endswith("|nil")
+
+
+def test_the_models_1_0_corrections_to_pobs_05_values_follow_the_same_switch(monkeypatch):
+    """models.pob_data_05(): POB_DATA_05 (vendor PoB is 0.5) and the overlay not loaded. On the overlay PoB reads 1.0's
+    numbers, so e.g. the Sniper's Gas Arrow cooldown scale (4 s over PoB's 0.5 6 s) is not applied again."""
+    from builder.search import models
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    monkeypatch.setattr(models, "_POB_DATA_05_SEEN", {})
+    monkeypatch.setattr(data10, "active", lambda: False)
+    assert models.pob_data_05() and models.sniper_cooldown_scale() == pytest.approx(4 / 6)
+    monkeypatch.setattr(models, "_POB_DATA_05_SEEN", {})
+    monkeypatch.setattr(data10, "active", lambda: True)
+    assert not models.pob_data_05() and models.sniper_cooldown_scale() == 1.0
+    monkeypatch.setattr(models, "POB_DATA_05", False)  # vendor PoB at 1.0: off whatever the overlay
+    monkeypatch.setattr(models, "_POB_DATA_05_SEEN", {})
+    monkeypatch.setattr(data10, "active", lambda: False)
+    assert not models.pob_data_05()
