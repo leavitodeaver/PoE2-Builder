@@ -80,7 +80,8 @@ def test_mana_flask_removals_read_the_real_builds_flask_uses(engine):
     build = _build(engine, "Boneshatter")
     lines = ["Remove Ignite on you when you use a Mana Flask", "Remove Shock on you when you use a Mana Flask"]
     uses = passive_models.flask_uses(build)
-    got = assumptions.ignite_removals(lambda: (0.0, ""), [], lines, lambda: passive_models.flask_uses(build))
+    # (TRAIN177: merged with MECHD34, ignite_removals takes mana_uses 4th (the Ignite line) and flask_rates by name)
+    got = assumptions.ignite_removals(lambda: (0.0, ""), [], lines, flask_rates=lambda: passive_models.flask_uses(build))
     print("PROBE MODEL10 flask removals", uses, got, flush=True)
     mana = uses.get("Mana", (0.0, ""))[0]
     assert "Ignite" not in (got or {}) and got["Shock"][0] == pytest.approx(mana)  # (Ignite: MECHD34's reader)
