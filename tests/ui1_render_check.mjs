@@ -475,6 +475,44 @@ const badNumber = await (async () => {
   label.remove(); resist.remove();
   return { issues: issues.map((i) => i.message), posted, shown, after };
 })();
+// (UI8; UIBREAK1 F1-F5) a name the list leaves out is refused, with why, whether typed + Enter or typed + leaving
+// the field; a single field keeps its pick; a loaded value is kept (the request check names the clash)
+const excludedPick = (() => {
+  const flagOf = (p) => p.wrap.querySelector('.picker-flag');
+  const got = [];
+  const multi = context.Picker.attach(null, { items: () => [{ name: 'Arc' }, { name: 'Spark' }], kind: 'gem',
+    exclude: () => new Set(['Arc']), whyExcluded: () => 'is banned', onPick: (n) => got.push(n) });
+  doc.body.append(multi.wrap);
+  multi.input.fire('focus');
+  multi.input.value = 'Arc'; multi.input.fire('input'); multi.input.fire('keydown', { key: 'Enter' });
+  const enter = { got: [...got], left: multi.input.value, flag: flagOf(multi).textContent };
+  multi.input.value = 'arc'; multi.input.fire('input'); multi.input.fire('change', { isTrusted: true });
+  const typed = { got: [...got], flag: flagOf(multi).textContent };
+  multi.input.value = 'Spark'; multi.input.fire('input'); multi.input.fire('keydown', { key: 'Enter' });
+  const allowed = [...got];
+  const single = context.Picker.attach(new El('input'), { items: () => [{ name: 'Arc' }, { name: 'Fireball' }], kind: 'gem',
+    single: true, exclude: () => new Set(['Arc']), whyExcluded: () => 'is banned (Skills row)' });
+  doc.body.append(single.wrap);
+  single.input.value = 'Fireball'; single.input.fire('change', { isTrusted: true });
+  single.input.value = 'Arc'; single.input.fire('input'); single.input.fire('keydown', { key: 'Enter' });
+  const main = { value: single.input.value, flag: flagOf(single).textContent };
+  single.input.value = 'Arc'; single.settle();
+  const loaded = single.input.value;
+  return { enter, typed, allowed, main, loaded };
+})();
+// (UI8; F2, F4) app.js: a slot never pins a support twice; the Supports row leaves out a support pinned in a skill
+const pinLists = vm.runInContext(`(() => {
+  options = { support_slots: 5, classes: {}, lists: { skills: ["Arc"], supports: ["Arcane Surge", "Ambush"] }, unobtainable: {},
+    preview_lists: {}, enums: { damage: [] } };
+  choices = emptyChoices(); owned = new Set();
+  document.getElementById("main_skill").value = "Arc";
+  skillPins = { Arc: ["Arcane Surge"] }; skillBans = {};
+  renderChoices();
+  const row = document.getElementById("choices").querySelectorAll("th").find((th) => th.textContent === "Supports").parentNode;
+  const input = row.querySelector("input");
+  input.value = "Arcane Surge"; input.fire("input"); input.fire("keydown", { key: "Enter" });
+  return { forbid: [...choices.forbid.supports], flag: row.querySelector(".picker-flag").textContent };
+})()`, context);
 // (UI8; UIBREAK1 F7) two copies of a unique, copy 2 owned: the switch on copy 1 moves the name to Ban (Ban = no copy),
 // the Ban chip says it holds both, and switching back gives both copies with copy 2 still owned
 const copiesFlip = vm.runInContext(`(() => {
@@ -548,6 +586,8 @@ console.log(JSON.stringify({
   unsaved,
   mainSwitch,
   copiesFlip,
+  excludedPick,
+  pinLists,
   ownedChange,
   badNumber,
   treeSync,

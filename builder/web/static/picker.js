@@ -28,7 +28,8 @@ const Picker = (() => {
    * Turn `input` (an <input>, made here when omitted) into a searchable dropdown.
    * opts: items() -> [{name, note?}] (the full list, read each time it opens); kind (hover-card kind: gem, unique,
    * passive) or null; onPick(name) (called the moment an entry is clicked or Enter is pressed); single (the field keeps
-   * the picked name, as a select would: main skill, weapon unique); exclude() -> Set of names to leave out (already
+   * the picked name, as a select would: main skill, weapon unique); whyExcluded(name) -> the note when an excluded
+   * name is typed (UI8); exclude() -> Set of names to leave out (already
    * picked); placeholder; ariaLabel. (UI6) An item may carry `group` (the list shows a header per group, in the order
    * of opts.groups, the matches kept under their group) and `tip` (the row's hover text: the game's definition).
    */
@@ -184,8 +185,18 @@ const Picker = (() => {
       return wanted ? opts.items().find((item) => item.name.toLowerCase() === wanted) || null : null;
     }
 
+    // (UI8; UIBREAK1 F1-F3, F5) a name the list leaves out (already chosen, banned, pinned) is refused the same way
+    // whether clicked (it isn't shown), typed in full or taken by Enter: with a note saying why
+    function excluded(name) {
+      return (opts.exclude ? opts.exclude() : new Set()).has(name);
+    }
+    function refuse(name) {
+      input.value = opts.single ? lastValid : "";
+      say(`“${name}” ${opts.whyExcluded?.(name) || "is already chosen or ruled out here"}, so it wasn't ${opts.single ? "taken" : "added"}.`);
+    }
+
     /** Take what the field holds now (on leaving it, Enter, a load): an exact entry, empty, or nothing. */
-    function commit() {
+    function commit(loading = false) {
       const text = input.value.trim();
       if (opts.single) {
         if (!text) {
@@ -194,6 +205,8 @@ const Picker = (() => {
           return;
         }
         const hit = exactly(text);
+        // (a saved request's value is kept even if it clashes: the request check names the clash, nothing is dropped)
+        if (hit && !loading && excluded(hit.name) && hit.name !== lastValid) { refuse(hit.name); fireChange(); return; }
         if (hit) {
           const changed = hit.name !== lastValid || input.value !== hit.name;
           input.value = hit.name;
@@ -211,8 +224,9 @@ const Picker = (() => {
       input.value = "";
       const hit = exactly(text);
       if (!hit) { say(`“${text}” isn't in the list, so it wasn't added. Pick one from the list.`); return; }
+      if (excluded(hit.name)) { refuse(hit.name); return; }
       say("");
-      if (!(opts.exclude ? opts.exclude() : new Set()).has(hit.name)) opts.onPick?.(hit.name);
+      opts.onPick?.(hit.name);
     }
 
     function pick(name, byMouse = false) {
@@ -264,7 +278,8 @@ const Picker = (() => {
       } else if (event.key === "Enter") {
         event.preventDefault();
         const chosen = active >= 0 ? matches[active] : exactly(input.value) || (matches.length === 1 ? matches[0] : null);
-        if (chosen) pick(chosen.name);
+        if (chosen && excluded(chosen.name)) { refuse(chosen.name); close(); }
+        else if (chosen) pick(chosen.name);
         else commit();
       } else if (event.key === "Tab") close();
     });
@@ -272,7 +287,7 @@ const Picker = (() => {
     const api = {
       input, wrap, open, close, refresh: () => { if (!panel.hidden) draw(); },
       // after the page writes a value itself (a saved request loaded): take it if it is an entry, else drop it, flagged
-      settle: () => { lastValid = ""; commit(); },
+      settle: () => { lastValid = ""; commit(true); },
       flagged: () => !flag.hidden,
     };
     return api;

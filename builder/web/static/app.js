@@ -341,6 +341,8 @@ async function openSupportPicker(skill, slot, { ban, onPick }) {
     items, kind: "gem", placeholder: ban ? "Search supports to ban…" : "Search supports…",
     ariaLabel: ban ? `Support to ban (${skill}'s list)` : `Support to pin into ${skill}`,
     exclude: () => new Set([...(skillPins[skill] || []), ...(skillBans[skill] || []), ...choices.forbid.supports]),
+    whyExcluded: (name) => (skillPins[skill] || []).includes(name) ? `is already pinned in ${skill}`
+      : (skillBans[skill] || []).includes(name) ? `is banned from ${skill}` : "is banned for the whole build",
     onPick,
     // (the slot goes back to its card when the list closes; one that just said "isn't in the list" stays to show it)
     onClose: () => setTimeout(() => { if (!picker.flagged()) drawSkillCards(); }, 0),
@@ -387,7 +389,10 @@ function supportSlot(skill, index) {
   const slot = el("button", { type: "button", class: "slot empty", "aria-label": `Pin a support into ${skill}`,
     title: "Click to choose a support this skill must use; empty slots are the optimizer's to fill" }, "+ support");
   slot.addEventListener("click", () => openSupportPicker(skill, slot, {
-    onPick: (picked) => { skillPins[skill] = [...(skillPins[skill] || []), picked]; formChanged(); } }));
+    onPick: (picked) => {
+      if ((skillPins[skill] || []).includes(picked)) return; // (UI8; F2: never pinned twice)
+      skillPins[skill] = [...(skillPins[skill] || []), picked]; formChanged();
+    } }));
   return slot;
 }
 
@@ -542,7 +547,12 @@ function renderChoices() {
       items: () => pickerItems(key), kind: TIP_KIND[key] || null,
       groups: key === "mechanics" ? options.mechanics_catalog?.groups : undefined,
       // (UI5) an augment already required may be added again: a second owned copy (its box starts ticked)
-      exclude: () => new Set([...(DUP_KEYS.includes(key) ? [] : choices.require[key]), ...choices.forbid[key]]),
+      exclude: () => new Set([...(DUP_KEYS.includes(key) ? [] : choices.require[key]), ...choices.forbid[key],
+        ...(key === "supports" ? pinnedSkills().flatMap((skill) => skillPins[skill] || []) : [])]), // (UI8; F4)
+      whyExcluded: (name) => choices.forbid[key].includes(name) ? "is already banned"
+        : key === "supports" && !choices.require[key].includes(name)
+          ? `is pinned in ${pinnedSkills().filter((s) => (skillPins[s] || []).includes(name)).join(", ")}: unpin it there first`
+          : "is already required",
       placeholder: mode === "require" ? `Add ${["item class", "augment"].includes(ONE[key]) ? "an" : "a"} ${ONE[key] || key} (required; its switch bans it)…` : "Add a support to ban…",
       ariaLabel: `Add ${label.toLowerCase()}`,
       onPick: (name) => addChoice(mode, key, name),
@@ -1879,7 +1889,9 @@ async function start() {
   buildDatalists();
   // (UI2) the main skill and the weapon unique: the same searchable dropdown, keeping the chosen name
   singlePickers.push(Picker.attach($("main_skill"), { items: () => pickerItems("skills"), kind: "gem", single: true,
-    placeholder: "Any", ariaLabel: "Main skill (empty: any)" }));
+    placeholder: "Any", ariaLabel: "Main skill (empty: any)",
+    // (UI8; UIBREAK1 F5) a banned skill can't be the main skill
+    exclude: () => new Set(choices.forbid.skills), whyExcluded: () => "is banned (Skills row): switch it back to Require first" }));
   $("main_skill").addEventListener("change", drawSkillCards); // (UI2: the main skill's card and its slots)
   fillSelect($("class_name"), Object.keys(options.classes), "Any class");
   // (the manager, 18 Nov 14:50) the default is a setting, not poe.ninja's first league; say what's wrong with it

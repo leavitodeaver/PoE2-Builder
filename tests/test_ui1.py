@@ -186,6 +186,14 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     # (UI8; THE USER 10 Dec: "if you remove or toggle a passive from req>ban (or vice versa), it doesn't update on the
     # tree. those need to match up") the tree draws exactly the Passives list after every change, from either side:
     # a tree click / right click, the chip's switch both ways, its ×, the row's picker, a click that clears, a load
+    # (UI8; UIBREAK1 F1-F5) an excluded name typed in full (Enter or leaving the field) is refused with why; a single
+    # field keeps its pick; a loaded value stays; the Supports row refuses a support pinned in a skill
+    ex = page["excludedPick"]
+    assert ex["enter"] == {"got": [], "left": "", "flag": "“Arc” is banned, so it wasn't added."}, ex
+    assert ex["typed"]["got"] == [] and ex["allowed"] == ["Spark"], ex
+    assert ex["main"] == {"value": "Fireball", "flag": "“Arc” is banned (Skills row), so it wasn't taken."}, ex
+    assert ex["loaded"] == "Arc", ex
+    assert page["pinLists"]["forbid"] == [] and "is pinned in Arc" in page["pinLists"]["flag"], page["pinLists"]
     # (UI8; UIBREAK1 F7) Ban on one copy of two: the name goes to Ban (no copy), its chip says it holds both, and back
     # to Require gives both copies, the owned one still owned; a Ban chip's x forgets them
     cf = page["copiesFlip"]
