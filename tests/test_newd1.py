@@ -83,7 +83,10 @@ def test_the_knights_four_garbled_nodes_have_their_english_names():
 
     knight = json.loads((preview.HERE / "knight.json").read_text(encoding="utf-8"))
     names = {n["name"] for n in knight["nodes"]}
-    assert {"Empowered Attack Damage", "Oathsworn", "Glory Generation (second)", "Lead the Crusade"} <= names
+    # (TRAIN177: NEWD4's c5df48f11 took the Knight's smalls from GGG's 1.0.0 preview tree 73854d1, which has no
+    # 'Empowered Attack Damage' small: dropped as an OVERCOUNT; the other three are still English there)
+    assert {"Oathsworn", "Glory Generation (second)", "Lead the Crusade"} <= names
+    assert "Empowered Attack Damage" not in names
     assert not any("Chinese" in n["name"] or "machine-translated" in n["confidence"] for n in knight["nodes"])
     assert "1.0.0 line 51" in knight["source"]
 
