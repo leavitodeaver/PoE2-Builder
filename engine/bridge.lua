@@ -3805,7 +3805,10 @@ local function setImpale(env)
 	local inc = mods:Sum("INC", cfg, "ImpaleEffect") + num(gem["impale_magnitude_+%"])
 	local more = mods:More(cfg, "ImpaleEffect") * (1 + num(gem["active_skill_impale_magnitude_+%_final"]) / 100)
 	output.LedgerImpaleEffect = math.max(0, (1 + inc / 100) * more)
+	-- (RECHECK2B) + "Impaling Hits with this Weapon Impale +N times" (the 1.0 Spike Trap base / Rune Gear: traps.py's
+	-- parse hook, LedgerImpaleExtraCount BASE on the trap weapon's skills)
 	output.LedgerImpaleCount = 1 + num(gem["number_of_additional_impaled_debuffs_to_apply"])
+		+ math.max(0, mods:Sum("BASE", cfg, "LedgerImpaleExtraCount"))
 end
 
 local function markShowAverage(env)

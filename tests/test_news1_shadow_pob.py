@@ -257,3 +257,36 @@ def test_pob_reads_the_assassin_lines_written_for_its_parser(engine):
     assert len(texts) == 2
     parsed = engine.call("parseLines", lines=texts)["results"]
     assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]
+
+
+def test_pob_reads_the_1_0_trap_base_implicits(engine):
+    """(RECHECK2B, the manager's 11:17 NEXT) the 1.0 trap bases' implicit lines (traps.TRAP_IMPLICITS_10), through the
+    trap installer's parse hook: every line parses; Lead Trap's 100% Surpassing Rearm doubles a trap skill's DPS (PoB's
+    HazardRearmChance); Clockwork Trap's +1 Cooldown Use adds a stored use; Refined Trap's +1 Trap Limit adds one. The
+    granted skills (Conduit, Release Toxins) parse only with PoB's 1.0 data (PoB 0.5 lacks both gems)."""
+    from builder.pob import data10
+    from builder.preview import traps
+
+    traps.install(engine)
+    lines = sorted({line for group in traps.TRAP_IMPLICITS_10.values() for line in group})
+    if not data10.active():
+        lines = [line for line in lines if not line.startswith("Grants Skill:")]
+    parsed = engine.call("parseLines", lines=lines)["results"]
+    assert all(r["supported"] for r in parsed), [r["line"] for r in parsed if not r["supported"]]
+
+    def trap(base: str, implicits: list[str]) -> dict:
+        engine.call("newBuild")
+        engine.call("setLevel", level=90)
+        raw = "\n".join(["Rarity: Normal", base, f"Implicits: {len(implicits)}", *implicits, ""])
+        engine.call("addItem", raw=raw)
+        engine.call("addSkillGroup", text="Fire Trap 13/0 1", main=True)
+        return engine.call("stats", fields=["TotalDPS", "StoredUses", "ActiveTrapLimit"])
+
+    lead = trap("Lead Trap", traps.TRAP_IMPLICITS_10["Lead Trap"])
+    bare = trap("Lead Trap", [])
+    assert bare["TotalDPS"] > 0 and lead["TotalDPS"] / bare["TotalDPS"] == pytest.approx(2.0, rel=0.01)
+    clock = trap("Clockwork Trap", traps.TRAP_IMPLICITS_10["Clockwork Trap"])
+    plain = trap("Clockwork Trap", [])
+    assert clock["StoredUses"] == plain["StoredUses"] + 1
+    assert clock["TotalDPS"] == pytest.approx(plain["TotalDPS"], rel=1e-6)  # (PoB: uses recharge one at a time)
+    assert trap("Refined Trap", ["+1 to Trap Limit"])["ActiveTrapLimit"] == trap("Refined Trap", [])["ActiveTrapLimit"] + 1

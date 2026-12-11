@@ -225,7 +225,19 @@ def test_trap_skills_throw_at_the_bases_throw_time_not_the_cards_attack_rate():
     text = traps.note()  # (the wording added after POE2T15116: the base Fire, the throw time, the evidence tag)
     assert "Spike Trap 21-43" in text and "59-98 with 35% as Fire" in text  # (RECHECK2 P3; RECHECK2B A80-16: all 22)
     assert "0.80 s Throw Time (R101-31)" in text and "WeaponTypes rows 434-455, build 27312575" in text
-    assert "+1 Cooldown use (Clockwork, Mechanised)" in text  # (the implicits not counted: named UNDERCOUNTS)
+    # (RECHECK2B) the implicits are modelled, the granted skills too (the 1.0 files' ItemInherentSkills)
+    assert "Surpassing Rearm" in text and "Urn / Amphora Trap grant Release Toxins" in text
+    assert "Not counted yet" not in text and "ItemInherentSkills" in text
+    assert traps.TRAP_IMPLICITS_10["Heavy Trap"][1] == traps.REARM_LINE and len(traps.TRAP_IMPLICITS_10) == 17
+    assert traps.TRAP_IMPLICITS_10["Voltaic Trap"] == ["Grants Skill: Level (1-20) Conduit"]
+    assert traps.TRAP_IMPLICITS_10["Amphora Trap"] == ["Grants Skill: Level (1-20) Release Toxins"]
+    # scoped by the held trap weapon and the skill's type, not ModFlag.Trap (skillCfg carries no weapon flags)
+    assert 'var = "UsingTrap"' in traps.installer() and "SkillType.ThrowsTrap" in traps.installer()
+    assert '"Trap base: Rearm", ModFlag.Trap' not in traps.installer()
+    data = traps.add_bases(type("D", (), {"bases": []})())
+    lead = next(b for b in data.bases if b["name"] == "Lead Trap")
+    assert lead["implicit"].splitlines() == traps.TRAP_IMPLICITS_10["Lead Trap"] and not lead["hidden"]
+    assert "Surpassing Chance to Rearm" in traps.installer() and "LedgerImpaleExtraCount" in traps.installer()
     rows = [r for r in preview.gem_rows() if "TrapTool" in (r.get("weaponTypes") or []) and r["name"] != "Contingency Plan"]
     assert len(rows) == 7 and all("R101-31" in json.dumps(r) for r in rows)
 

@@ -92,14 +92,54 @@ TRAP_BASES_10 = {
     "Mechanised Trap": (41, 75, 10.0, 79, 93, 93, None, 0.0),
     "Masterwork Trap": (43, 71, 10.0, 78, 86, 100, None, 0.0),
 }
-# (RECHECK2B) the bases' other implicits, NOT counted (each an UNDERCOUNT for a build that uses it; a row in note()):
-# Clamping / Jaw "Physical damage can Pin"; Spike "+1 Impale"; Snare / Hook Snare on hit; Lead / Heavy re-arm (100%
-# Surpassing chance, after 4 s: a second detonation); Clockwork / Mechanised +1 trap Cooldown use; Refined / Masterwork
-# +1 Trap limit; Brazier / Arsonist's Ignite spread (15); Medallion's life on kill (0 in the files).
-TRAP_IMPLICITS_NOT_COUNTED = ("Pin (Clamping, Jaw)", "+1 Impale (Spike)", "Snare (Snare, Hook)",
-                              "re-arm after 4 s (Lead, Heavy)", "+1 Cooldown use (Clockwork, Mechanised)",
-                              "+1 Trap limit (Refined, Masterwork)", "Ignite spread (Brazier, Arsonist's)",
-                              "granted skill Release Toxins (Urn, Amphora)", "granted skill Conduit (Conduit, Voltaic)")
+# (RECHECK2B, the manager's 11:17 NEXT: model them from the 1.0 files) each base's implicit lines, the game's wording
+# (BaseItemTypes Implicit_Mods -> Mods -> stats; the text as poe2db's Traps page shows it, 11 Dec 2026). The hidden
+# elemental shares are in the weapon numbers above, not here. What PoB makes of each (traps.INSTALLER's parse hook,
+# only while a trap weapon is held, on trap skills: the hook's holdsTrap / trapSkill tags):
+# - "Traps have 100% Surpassing Chance to Rearm" (Lead, Heavy; trap_rearm_surpassing_%_chance 100) -> PoB's
+#   HazardRearmChance 100 (CalcOffence 1648-1649: DPS MORE by the chance, capped at 100): each trap detonates once
+#   more (KeywordPopups Surpassing: 100% = exactly once more). Its 4 s re-arm time (trap_implicit_trap_rearm_time_
+#   override_ms 4000) is taken as the boss staying on the trap that long (LOW; a boss that walks off: the x2 is an
+#   OVERCOUNT, the row "without it" in the note).
+# - "Skills which Throw Traps have +1 Cooldown Uses" (Clockwork, Mechanised; trap_skill_added_cooldown_count 1) -> PoB's
+#   AdditionalCooldownUses 1: one more stored use; PoB recharges uses one at a time, so the sustained throw rate is
+#   unchanged (how 1.0 recharges stored uses isn't in the files: UNVERIFIED, R101-31's open question).
+# - "+1 to Trap Limit" (Refined, Masterwork; base_number_of_traps_allowed 1) -> ActiveTrapLimit 1 (on 1.0's 5, A80-22).
+# - "Physical Damage is Pinning" (Clamping, Jaw) -> PoB's own parse (Pin build-up; no DPS on its own).
+# - "Impaling Hits with this Weapon Impale +1 times" (Spike) -> LedgerImpaleExtraCount 1: bridge setImpale's Impales a
+#   hit (Rune Gear's same line, a unique on this base, too).
+# - "Snares targets Hit" (Snare, Hook): Snare = Maim + 20% increased MELEE damage taken (KeywordPopups Snare); a trap
+#   isn't a Melee weapon (weaponTypeInfo melee = false), so 0 for the trap skill; a Melee skill of the same build would
+#   gain: not counted (an UNDERCOUNT, a row).
+# - "Ignites you inflict spread ..." (Brazier, Arsonist's): spreads to OTHER enemies: 0 on a lone boss.
+# - The granted skills: the 1.0 files' ItemInherentSkills (not a Mod: no trap implicit is in ModGrantedSkills; checked
+#   ItemInherentSkills, ModGrantedSkills, PassiveSkills.GrantedSkill, 11 Dec 2026) give Urn / Amphora Trap Release
+#   Toxins (SkillGemReleaseToxins, ReleaseToxinsPlayer: a gas cloud when a trap triggers, 4 s cooldown) and Conduit /
+#   Voltaic Trap Conduit (SkillGemTrapConduit, TrapConduitBeamPlayer: a chaining Lightning beam when a trap triggers,
+#   1 s cooldown); neither gem has CraftingTypes (no gem drop). Written in PoB 1.0's own form for a base's granted skill
+#   ("Grants Skill: Level (1-20) X", its sceptre / wand / amulet bases), read at PoB's middle roll (models.granted_level):
+#   the files give no level for an inherent skill (LOW). PoB 0.5 lacks both skills: with the 1.0 overlay off the
+#   installer drops the line (no skill; an UNDERCOUNT, as before).
+REARM_LINE = "Traps have 100% Surpassing Chance to Rearm"
+TRAP_IMPLICITS_10 = {
+    "Clamping Trap": ["Physical Damage is Pinning"],
+    "Jaw Trap": ["Physical Damage is Pinning"],
+    "Spike Trap": ["Impaling Hits with this Weapon Impale +1 times"],
+    "Snare Trap": ["Snares targets Hit"],
+    "Hook Trap": ["Snares targets Hit"],
+    "Lead Trap": ["Trap Rearm time is 4 seconds", REARM_LINE],
+    "Heavy Trap": ["Trap Rearm time is 4 seconds", REARM_LINE],
+    "Clockwork Trap": ["Skills which Throw Traps have +1 Cooldown Uses"],
+    "Mechanised Trap": ["Skills which Throw Traps have +1 Cooldown Uses"],
+    "Refined Trap": ["+1 to Trap Limit"],
+    "Masterwork Trap": ["+1 to Trap Limit"],
+    "Brazier Trap": ["Ignites you inflict spread to other Enemies that stay within 1.5 metres for 0.5 seconds"],
+    "Arsonist's Trap": ["Ignites you inflict spread to other Enemies that stay within 1.5 metres for 0.5 seconds"],
+    "Urn Trap": ["Grants Skill: Level (1-20) Release Toxins"],
+    "Amphora Trap": ["Grants Skill: Level (1-20) Release Toxins"],
+    "Conduit Trap": ["Grants Skill: Level (1-20) Conduit"],
+    "Voltaic Trap": ["Grants Skill: Level (1-20) Conduit"],
+}
 
 
 def _weapon(name: str) -> dict:
@@ -143,13 +183,20 @@ if not PREVIEW_TRAPS_INSTALLED then
 			end
 		end
 	end
-	for name, like in pairs(%(new)s) do
+	-- (RECHECK2B, 11 Dec) every 1.0 trap base PoB's data lacks is made here: a copy of its template where PoB has one,
+	-- else a plain TrapTool base. PoB's 1.0 overlay (data/pob-data-1_0/game-27312575, current since 11:02) ships an
+	-- EMPTY Data/Bases/traptool.lua, so on it no trap base exists to copy (the old copy-only path errored at boot).
+	for name in pairs(%(bases)s) do
 		if not data.itemBases[name] then
-			if not data.itemBases[like] then
-				error("preview_1_0_traps: no base " .. like)
+			local like = (%(new)s)[name]
+			local base
+			if like and data.itemBases[like] then
+				base = copyTable(data.itemBases[like])
+				base.implicit = nil
+			else
+				base = { type = %(type)s, quality = 20, tags = { default = true, trap = true, twohand = true },
+					implicitModTypes = { }, req = { } }
 			end
-			local base = copyTable(data.itemBases[like])
-			base.implicit = nil
 			data.itemBases[name] = base
 		end
 	end
@@ -160,11 +207,69 @@ if not PREVIEW_TRAPS_INSTALLED then
 			base.type = %(type)s
 			base.weapon = copyTable(weapon)
 			base.req = copyTable((%(reqs)s)[name])
+			local lines = (%(implicits)s)[name]
+			if lines then
+				-- a granted skill PoB's data lacks (PoB 0.5: Conduit, Release Toxins) is left off, not an unparsed line
+				local known, kept = { }, { }
+				for _, gem in pairs(data.gems) do
+					known[gem.name] = true
+				end
+				for _, line in ipairs(lines) do
+					local skill = line:match("^Grants Skill: Level %%S+ (.+)$")
+					if not skill or known[skill] then
+						table.insert(kept, line)
+					end
+				end
+				lines = kept
+			end
+			if lines and #lines > 0 then
+				base.implicit = table.concat(lines, "\n")
+				base.implicitModTypes = { }
+				for i = 1, #lines do
+					base.implicitModTypes[i] = { }
+				end
+			end
 			base.tags = base.tags or { }
 			for _, tag in ipairs(%(tags)s) do
 				base.tags[tag] = true
 			end
 		end
+	end
+	-- (RECHECK2B) the 1.0 trap implicits PoB 0.5 doesn't parse (TRAP_IMPLICITS_10's notes), each only while a trap
+	-- weapon is held (Condition UsingTrap: CalcPerform sets Using<weaponTypeInfo flag>) and on the skills it is for: not
+	-- ModFlag.Trap, since PoB sums HazardRearmChance / AdditionalCooldownUses with skillCfg, which carries no weapon
+	-- flags (only weapon1Cfg does; probe POE2T21063 read 0 with the flag). Trap skills = Hazard (Fire Trap's 1.0
+	-- preview) or ThrowsTrap (the 1.0 data's own type, where the overlay defines it). TrapBaseNoBossEffect = parsed, a
+	-- FLAG nothing reads (no effect on a lone boss)
+	local holdsTrap = { type = "Condition", var = "UsingTrap" }
+	local trapSkill = { type = "SkillType", skillTypeList = { SkillType.Hazard, SkillType.ThrowsTrap } }
+	local trapAttack = { type = "SkillType", skillType = SkillType.Attack }
+	local trapForms = {
+		{ "^Traps have (%%d+)%%%% Surpassing Chance to Rearm$", function(n)
+			return { modLib.createMod("HazardRearmChance", "BASE", tonumber(n), "Trap base: Rearm", 0, 0, holdsTrap, trapSkill) } end },
+		{ "^Trap Rearm time is (%%d+) seconds$", function() return { modLib.createMod("TrapBaseNoBossEffect", "FLAG", true, "Trap base: no effect on a lone boss") } end },
+		{ "^Skills which Throw Traps have %%+(%%d+) Cooldown Uses?$", function(n)
+			return { modLib.createMod("AdditionalCooldownUses", "BASE", tonumber(n), "Trap base: Cooldown Use", 0, 0, holdsTrap, trapSkill) } end },
+		{ "^%%+(%%d+) to Trap Limit$", function(n)
+			return { modLib.createMod("ActiveTrapLimit", "BASE", tonumber(n), "Trap base: Trap Limit") } end },
+		{ "^Impaling Hits with this Weapon Impale %%+(%%d+) times?$", function(n)
+			return { modLib.createMod("LedgerImpaleExtraCount", "BASE", tonumber(n), "Trap base: Impale", 0, 0, holdsTrap, trapAttack) } end },
+		{ "^Snares targets Hit$", function() return { modLib.createMod("TrapBaseNoBossEffect", "FLAG", true, "Trap base: no effect on a lone boss") } end },
+		{ "^Ignites you inflict spread to other Enemies that stay within [%%d%%.]+ metres for [%%d%%.]+ seconds?$",
+			function() return { modLib.createMod("TrapBaseNoBossEffect", "FLAG", true, "Trap base: no effect on a lone boss") } end },
+	}
+	local parseBefore = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = parseBefore(line, ...)
+		if (not list or extra) and type(line) == "string" then
+			for _, form in ipairs(trapForms) do
+				local n = line:match(form[1])
+				if n then
+					return form[2](n), nil
+				end
+			end
+		end
+		return list, extra
 	end
 	PREVIEW_TRAPS_INSTALLED = true
 end
@@ -179,7 +284,8 @@ def installer() -> str:
     from builder.preview.lua import lua_value
 
     return INSTALLER % {"bit": hex(TRAP_FLAG_BIT), "type": lua_value(TRAP_TYPE), "new": lua_value(NEW_BASES),
-                        "bases": lua_value(TRAP_BASES), "reqs": lua_value(_reqs()), "tags": lua_value(TRAP_TAGS)}
+                        "bases": lua_value(TRAP_BASES), "reqs": lua_value(_reqs()), "tags": lua_value(TRAP_TAGS),
+                        "implicits": lua_value(TRAP_IMPLICITS_10)}
 
 
 def install(engine: Any) -> None:
@@ -193,7 +299,8 @@ def add_bases(data: Any) -> Any:
     two with published numbers, hidden). PoB's dump has no trap base (PoB 0.5 never loads them). Returns it."""
     there = {base["name"] for base in data.bases}
     new = [{"name": name, "type": TRAP_TYPE, "req": dict(_reqs()[name]), "socketLimit": 0,
-            "tags": list(TRAP_TAGS), "weapon": dict(weapon), "hidden": False, "preview": True}
+            "tags": list(TRAP_TAGS), "weapon": dict(weapon), "hidden": False, "preview": True,
+            **({"implicit": "\n".join(TRAP_IMPLICITS_10[name])} if name in TRAP_IMPLICITS_10 else {})}
            for name, weapon in TRAP_BASES.items() if name not in there]
     if new:
         data.__dict__["bases"] = list(data.bases) + new
@@ -205,8 +312,15 @@ def note() -> str:
             f"(WeaponTypes rows 434-455, build 27312575: e.g. Spike Trap {SPIKE_TRAP_PHYS[0]}-{SPIKE_TRAP_PHYS[1]}, "
             f"Arsonist's Trap 59-98 with 35% as Fire, Voltaic Trap 34-102 with 25% as Lightning: the splits LOW); a "
             f"trap skill throws at the base's {TRAP_THROW_TIME:.2f} s Throw Time (R101-31), not the card's Attacks per "
-            f"Second, and its cooldown binds first. Their other implicits aren't counted (UNDERCOUNTS): "
-            + "; ".join(TRAP_IMPLICITS_NOT_COUNTED))
+            f"Second, and its cooldown binds first. Their implicits (RECHECK2B): Lead / Heavy Trap's 100% Surpassing "
+            f"Rearm = each trap detonates twice (PoB's Rearm: x2 DPS; the 4 s re-arm taken as the boss staying on the "
+            f"trap, LOW: without it x1); Clockwork / Mechanised +1 Cooldown Use (one more stored throw; the sustained "
+            f"rate unchanged, UNVERIFIED how 1.0 recharges uses); Refined / Masterwork +1 Trap Limit; Spike Trap +1 "
+            f"Impale a hit; Pin (Clamping, Jaw) through PoB; Snare (Snare, Hook): 20% more Melee damage taken, 0 for a "
+            f"trap (not Melee), a Melee side skill's gain not counted; Ignite spread: other enemies only, 0 on a lone "
+            f"boss. Urn / Amphora Trap grant Release Toxins and Conduit / Voltaic Trap grant Conduit (the 1.0 files' "
+            f"ItemInherentSkills), at PoB's middle roll of Level (1-20) (LOW: the files give no level); with PoB's 1.0 "
+            f"data off they are absent (an UNDERCOUNT)")
 
 
 # (NEWS1, 9 Dec) Scrap Collector, a 30-Spirit Persistent buff (1.0.0 line 105; poe2db 1.0, 8 Dec 2026, provisional): "58%
