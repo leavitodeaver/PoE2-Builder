@@ -10985,6 +10985,53 @@ def consume_reapply_chances(texts: list[str]) -> dict[str, float]:
     return out
 
 
+# (RECHECK4, 11 Dec; MECH147 line 566's re-check) The build's raisers of how many Consumes a Freeze / Pin takes on the
+# boss (a Unique) under 1.0. The 1.0 files (snapshot-27312575 / game 27312575; checked: every Stats id holding freez /
+# frozen / pin with consum, and every Mods / PassiveSkills / GrantedEffectStatSets user of them):
+#   freeze_consumptions_+ "Freeze you inflict can be Consumed +N times before being removed": One with Winter
+#     (AscendancyDuelist1Style2Choice2Notable3, +1), the Crescent / Lunar Quarterstaff implicit
+#     (QuarterstaffImplicitFreezeConsomption1, +1), ConquerorsQuarterstaffFreezeConsumption1 (+1);
+#   freeze_consumptions_+_vs_unique_enemies / pinned_consumptions_+_vs_unique_enemies ("... on Unique Enemies ..."): no
+#     carrier in these tables (read anyway, the boss is Unique);
+#   pinned_consumptions_+_vs_rare_or_unique_enemies "Pinned you inflict on Rare or Unique targets can be Consumed +N
+#     time(s)": ConquerorsGlovesPinConsumption1 (+1);
+#   surpassing_chance_%_per_monster_power_for_freeze_consumptions_+ "N% Surpassing chance per monster Power for Freeze you
+#     inflict to be Consumable +1 time": Rhythm of Ice (cold58, 5%) x the boss's 20 Power (KeywordPopups Power: Unique
+#     monsters always 20) = 100%: +1 sure; Surpassing (once per 100%, the rest a chance): the whole part counted, a
+#     remainder chance dropped (an UNDER of under one Consume, said);
+#   freeze_applied_by_hazards_can_be_consumed_an_additional_time (Specialty Sapper, shadow_traps1): Hazard Freezes only:
+#     NOT read (the main skill's Freezes aren't told apart by Hazard: an UNDERCOUNT for a Hazard build, said).
+# Base (KeywordPopups Freeze / Pinned, 1.0): "can be Consumed 1 additional time from Rare enemies ..., or 2 additional
+# times from Unique enemies" = models.CONSUMES_UNIQUE_10 (3).
+CONSUME_EXTRA_LINES = (
+    (re.compile(r"^(Freeze|Pinned|Pin) you inflict (?:on (?:Rare or )?Unique (?:Enemies|targets) )?can be Consumed "
+                r"\+?(\d+) times? before being removed$", re.I), None),
+    (re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per monster Power for (Freeze|Pinned|Pin) you inflict to be "
+                r"Consumable \+1 time before being removed$", re.I), "surpass"),
+)
+CONSUME_EXTRA = "_consume_extra"  # ({"Freeze": n, "Pin": n}: Conditions.evidence, read by models.consumes_to_remove)
+
+
+def consume_extras(texts: list[str], power: float = 20.0) -> dict[str, int]:
+    """{"Freeze" / "Pin": extra Consumes before the boss's one is removed} from the build's lines (note above)."""
+    out: dict[str, int] = {}
+    surpass: dict[str, float] = {}
+    for t in texts or []:
+        line = (t or "").strip()
+        for rx, kind in CONSUME_EXTRA_LINES:
+            if m := rx.match(line):
+                if kind == "surpass":
+                    what = "Pin" if m.group(2).lower().startswith("pin") else "Freeze"
+                    surpass[what] = surpass.get(what, 0.0) + float(m.group(1)) * power / 100
+                else:
+                    what = "Pin" if m.group(1).lower().startswith("pin") else "Freeze"
+                    out[what] = out.get(what, 0) + int(m.group(2))
+                break
+    for what, chance in surpass.items():
+        out[what] = out.get(what, 0) + int(math.floor(chance + 1e-9))
+    return out
+
+
 def consume_reapply(stats: dict, ailment: str) -> float:
     return number((stats.get("_consume_reapply") or {}).get(ailment))
 
@@ -18406,6 +18453,8 @@ class Conditions:
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
             stats["_consume_reapply"] = reapply
+        if rules10.on() and (extra := consume_extras(texts)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
+            stats[CONSUME_EXTRA] = extra
         if self.main_skill in BREAK_INC_SKILLS:  # (MECH97: its own armour_break_amount_+%, break_amount_scale)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])
             main = next((s for s in raw["skills"] if s["name"] == self.main_skill and not s.get("disabled")), {})

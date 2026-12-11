@@ -427,3 +427,26 @@ def test_haemocrystals_consumes_no_bleeding_under_1_0(monkeypatch):
     assert "consume_bleed_to_create_X_haemocrystals" not in [s for ids in c.CONSUME_STATS.values() for s in ids]
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert c.CONSUME_STATS["Bleed"] == ("consume_bleed_to_create_X_haemocrystals",)
+
+
+def test_the_builds_freeze_and_pin_consume_raisers_add_to_the_unique_three_under_1_0(monkeypatch):
+    """(RECHECK4, the 1.0 files) One with Winter / the Crescent and Lunar Quarterstaff implicit / Conquerors' mods
+    ('Freeze you inflict can be Consumed +1 times before being removed'), Conquerors' gloves ('Pinned you inflict on Rare
+    or Unique targets can be Consumed +1 time ...') and Rhythm of Ice's 5% Surpassing per Power (x the boss's 20 = +1)
+    raise the boss's 3; Specialty Sapper's Hazard-only line isn't read. Frostfire consumes them all."""
+    from builder.search import conditions as c
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    lines = ["Freeze you inflict can be Consumed +1 times before being removed",
+             "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed",
+             "Pinned you inflict on Rare or Unique targets can be Consumed +1 time before being removed",
+             "Freeze you inflict with Hazards can be Consumed an additional time"]
+    assert c.consume_extras(lines) == {"Freeze": 2, "Pin": 1}
+    assert c.consume_extras(lines[1:2], power=10.0) == {"Freeze": 0}  # (50%: the remainder chance dropped, said)
+    assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 2) == 1
+    freeze = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 50, "_consumes": {"Freeze": "X"}}
+    assert "5th hit" in models.immobilised_share({**freeze, "_consume_extra": {"Freeze": 2}}, "Freeze")[1]
+    _, notes = models.frostfire_10(50.0, 0.2, 4.0, "Spark", extra=1)
+    assert "all 4 of its Freeze consumptions" in notes[0]["basis"] and "125% more" in notes[0]["basis"]
+    monkeypatch.setenv("POE2_RULES", "0.5")
+    assert models.consumes_to_remove("Freeze", 2) == 1

@@ -12218,7 +12218,8 @@ class Assumptions:
                 ff_mods, ff_notes = models.frostfire_10(
                     ff_more, models.number(build.freeze_rate[0]),
                     models.number(build.call("stats", fields=["IgniteDuration"]).get("IgniteDuration")), main.name,
-                    forbidden)
+                    forbidden, extra=conditions_mod.consume_extras(  # (RECHECK4: 1.0's Freeze consume raisers)
+                        [e["text"] for e in source_lines]).get("Freeze", 0))
                 hand_mods, hand_notes = hand_mods + ff_mods, hand_notes + ff_notes
         # (COV77, 9 Dec 2026) Deep Venom's line (MECH114's deep_venom_model) is no longer handed to PoB here: its only
         # carrier is Undying Hate's Historic override notable, and the bridge's overrideNode now gives PoB its bare
@@ -12526,7 +12527,8 @@ class Assumptions:
         hand_mods, hand_notes = hand_mods + group_mods, hand_notes + group_notes
         limit, limit_how = models.build_poison_limit(number(stats.get("PoisonStacksMax")), hand_notes)
         hand_mods, necro_notes, necro_limit = models.necrotic_poison_model(  # (R10 MECH147, 1.0.0 lines 538 / 548)
-            hand_mods, [e["text"] for e in source_lines], forbidden)
+            hand_mods, [e["text"] for e in source_lines], forbidden,
+            main_attack=getattr(main, "attack", None))  # (RECHECK4: Splinter's 1.0 line is weapon-local)
         if necro_limit is not None:
             limit, limit_how = necro_limit, "none: every Poison you inflict is Necrotic (Splinter of Lorrata, 1.0)"
         hand_notes += necro_notes

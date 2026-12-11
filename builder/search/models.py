@@ -24399,22 +24399,38 @@ def build_poison_limit(main_limit: float, notes: list[dict]) -> tuple[float, str
 # UNVERIFIED until the 11 Dec export (Stats "necrotic").
 NECROTIC_POOLS = {"AddedGasArrowCloud", "AddedSniperGasArrow"}
 NECROTIC_ALL = re.compile(r"^(?:Any number of Poisons from this Weapon can affect a target at the same time|(?:Causes? )?"
-                          r"Poisons? (?:that )?you inflict (?:is |are |to be |becomes? )?Necrotic(?: Poisons?)?)\.?$", re.I)
+                          r"Poisons? (?:that )?you inflict (?:is |are |to be |becomes? )?Necrotic(?: Poisons?)?|"
+                          r"Poisons? inflicted with this weapon (?:is|are) Necrotic)\.?$", re.I)
+# (RECHECK4, 11 Dec, the 1.0 files) Splinter of Lorrata's 1.0 line is WEAPON-LOCAL: UniqueLocalInfinitePoisonStackCount1,
+# local_hits_with_this_weapon_ignore_poison_limit "[Poison] inflicted with this weapon is [NecroticPoison|Necrotic]"
+# (stat_descriptions.csd, snapshot-27312575; 0.5's text of the same stat: "Any number of Poisons from this Weapon can
+# affect a target at the same time"). R101-2's "every Poison you inflict" reading was an OVERCOUNT for a build whose main
+# skill isn't an attack with the weapon. So the weapon lines count only when the main skill is an Attack (its hits use
+# the weapon: MEDIUM; an off-hand or swap-set Splinter beside a main-hand attack isn't told apart, an upper reading).
+# The unscoped "Poison you inflict is Necrotic" (poisons_you_inflict_can_stack_infintely: in 1.0 only skill-implicit, on
+# the Plague Bearer / Serpent Bearer / Viper's Bite / Cobra Lash / Acidic Concoction stat sets) keeps the build-wide
+# reading.
+NECROTIC_WEAPON = re.compile(r"^(?:Any number of Poisons from this Weapon can affect a target at the same time|"
+                             r"Poisons? inflicted with this weapon (?:is|are) Necrotic)\.?$", re.I)
 NECROTIC_STACKS = 1e6  # (PoB's own parse uses math.huge; a large finite number for the bridge)
 POISON_MAGNITUDE = 0.20  # (KeywordPopups Poison: Chaos damage a second equal to 20% of the hit's Physical and Chaos)
 NECROTIC_ENTRY = "model-mech147-necrotic-poison"
 
 
-def all_poison_necrotic(texts: list[str]) -> bool:
-    """(R10 MECH147) Every Poison the build inflicts is Necrotic (Splinter of Lorrata under 1.0; see the note above)."""
-    return rules10.on() and any(NECROTIC_ALL.match(t.strip()) for t in texts or [])
+def all_poison_necrotic(texts: list[str], main_attack: bool | None = None) -> bool:
+    """(R10 MECH147) Every Poison the build inflicts is Necrotic (Splinter of Lorrata under 1.0; see the note above).
+    (RECHECK4) A weapon-local line counts only when `main_attack` isn't False (the main skill attacks with the weapon)."""
+    if not rules10.on():
+        return False
+    return any(NECROTIC_ALL.match(t.strip()) and (main_attack is not False or not NECROTIC_WEAPON.match(t.strip()))
+               for t in texts or [])
 
 
-def necrotic_poison_model(mods: list[dict], texts: list[str],
-                          forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict], float | None]:
+def necrotic_poison_model(mods: list[dict], texts: list[str], forbidden: set[str] = frozenset(),
+                          main_attack: bool | None = None) -> tuple[list[dict], list[dict], float | None]:
     """(R10 MECH147) (mods, notes, the Poison limit to use: None = the build's) for an all-Necrotic build (see the note
     above): PoB's limit lifted for every Poison you inflict, Herald of Plague's spread cut to 0, the pool unlimited."""
-    if NECROTIC_ENTRY in forbidden or not all_poison_necrotic(texts):
+    if NECROTIC_ENTRY in forbidden or not all_poison_necrotic(texts, main_attack):
         return mods, [], None
     out, spread = [], 0.0
     for m in mods:
@@ -24430,8 +24446,9 @@ def necrotic_poison_model(mods: list[dict], texts: list[str],
         "label": "Every Poison you inflict is Necrotic (1.0)*", "value": "no Poison limit", "confidence": "MEDIUM",
         "entry": NECROTIC_ENTRY,
         "basis": ("1.0.0 lines 538 / 548: Splinter of Lorrata 'causes Poison you inflict to be Necrotic'; Necrotic Poison "
-                  "doesn't count toward the Poison limit, so every Poison of yours acts (PoB's limit lifted for all your "
-                  "skills, not the weapon's attacks only: R101-2, MEDIUM; RE-CHECK at 1.0; row: the spear's hits only)"
+                  "doesn't count toward the Poison limit, so the Poisons act without a limit (PoB's limit lifted; the 1.0 "
+                  "files word Splinter's line 'Poison inflicted with this weapon is Necrotic': counted only with an "
+                  "Attack main skill, RECHECK4)"
                   + (f". Herald of Plague: Necrotic Poison 'cannot be Spread' (poe2db 1.0 keyword, provisional), so its "
                      f"spread is 0 (BEST JUDGMENT, RE-CHECK at 1.0; row: +{spread:,.1f} DPS)" if spread > 0 else "")),
         "play": "With Splinter of Lorrata every Poison you inflict stacks without a limit."}], math.inf
@@ -29897,15 +29914,26 @@ CONSUME_IMMUNE = 1.0
 # immobilisation is removed ... Unique monsters three times. Enemies with a Debuff consumed this way will not become immune
 # until the effect has been Consumed enough times to fully remove it". Every boss preset is Unique (bosses.py's x6 Poise
 # and rarity notes), so 3. "There are also methods available for increasing the number": none in the 0.5 game files
-# (checked: game 26650308 stat ids pairing consum with freeze or pin: none counts consumes) and the 1.0 files aren't held
-# (UNVERIFIED; not modelled, an UNDERCOUNT for a build with one). Electrocute isn't in the line: once, as before.
+# (checked: game 26650308 stat ids pairing consum with freeze or pin: none counts consumes). RECHECK4 (11 Dec, the 1.0
+# files): the base is CONFIRMED (KeywordPopups Freeze / Pinned: "2 additional times from Unique enemies"), and the 1.0
+# files DO hold raisers (One with Winter, the Crescent / Lunar Quarterstaff implicit, Conquerors' mods, Rhythm of Ice's
+# Surpassing per Power): conditions.consume_extras reads them into stats[conditions.CONSUME_EXTRA], added here.
+# Electrocute isn't in the line: once, as before.
 CONSUMES_UNIQUE_10 = 3
 CONSUMED_MANY_10 = ("Freeze", "Pin")
 
 
-def consumes_to_remove(ailment: str) -> int:
-    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 for Freeze and Pin under 1.0)."""
-    return CONSUMES_UNIQUE_10 if rules10.on() and ailment in CONSUMED_MANY_10 else 1
+def consumes_to_remove(ailment: str, extra: int = 0) -> int:
+    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 + the build's `extra` raisers for
+    Freeze and Pin under 1.0)."""
+    if rules10.on() and ailment in CONSUMED_MANY_10:
+        return CONSUMES_UNIQUE_10 + max(int(extra), 0)
+    return 1
+
+
+def consume_extra(stats: dict, ailment: str) -> int:
+    """(RECHECK4) The build's extra Consumes for `ailment` (conditions.consume_extras, in stats["_consume_extra"])."""
+    return int(number((stats.get("_consume_extra") or {}).get(ailment)))
 
 
 def _nth(n: int) -> str:
@@ -29957,7 +29985,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # lower reading, consistent with buildup pausing while Frozen, the user's 11 Nov rule; KeywordPopups Consume says
         # only "immune to that Debuff for 1 seconds"; an OVERCOUNT before, which took it as kept: max(1 s, the refill)),
         # so the refill starts after the immunity, with what's left of the x6 window
-        many = consumes_to_remove(ailment)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
+        many = consumes_to_remove(ailment, consume_extra(stats, ailment))  # (1.0 line 566: 3 on a Unique + raisers)
         if ailment in (stats.get("_consume_all") or ()):  # (R10 MECH147, 1.0.0 line 1257: Frostfire takes all of them)
             many = 1
         last = min(d, many / hits)
@@ -29978,7 +30006,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # or d, (1 - e^(-r d)) / r on average with uses random in time; the bar refills from then (buildup paused while
         # Frozen) after the 1 s immunity (buildup during it taken as LOST: MECH81, RESEARCH26 R26-30 (c), as above; an
         # OVERCOUNT before, max(1 s, the refill))
-        rate, many = side[0], consumes_to_remove(ailment)
+        rate, many = side[0], consumes_to_remove(ailment, consume_extra(stats, ailment))
         last = consumed_last(rate, d, many)  # (1.0 line 566: until the 3rd use on a Unique)
         times = AILMENT_REPEAT[ailment][0]
         kept = last + max(CONSUME_IMMUNE, period - d)
@@ -46335,19 +46363,17 @@ VOLCANO_SPRAY_EVERY, VOLCANO_SLAM_LIMIT, VOLCANO_SECONDS = 0.5, 10.0, 8.0
 # the same even split, 6 + floor(3 (L - 7) / 13): 6 at 7-11, 7 at 12-15, 8 at 16-19, 9 at 20: as coded; its rows, an
 # Arc-like step (6 at 7-10, 7 at 11-14, 8 at 15-19) and rounded to nearest (6 at 7-9, 7 at 10-13, 8 at 14-17, 9 at 18-20),
 # are in scratch/manager/r10/recheck/MECHBB4.md.)
-EARTHSHATTER_PILLARS_1_0 = (7, 6, 20, 9)  # (from level, pillars, to level, pillars: the note's ends, kept for reference)
-# (RECHECK3, 11 Dec: the 1.0 export settles it, DIFFERENT from both readings above) EarthshatterPlayer's per-level
-# spike_slam_max_spikes (data/snapshot-27312575; 0.5's was a constant 6): 5 at levels 1-4, 6 at 5-8, 7 at 9-12, 8 at
-# 13-16, 9 at 17-20, 10 at 21-28, 11 at 29-36, 12 at 37-40. The even split undercounted 9-11 / 13-15 / 17-19 by one.
-# Its base_skill_effect_duration 8000 (0.5: 6000): CONFIRMED.
-EARTHSHATTER_PILLARS_BY_LEVEL_1_0 = ((1, 5), (5, 6), (9, 7), (13, 8), (17, 9), (21, 10), (29, 11), (37, 12))
+EARTHSHATTER_PILLARS_1_0 = (7, 6, 20, 9)  # (from level, pillars, to level, pillars): the notes' ends (kept for the record)
+# (RECHECK4, 11 Dec, the 1.0 files: R101-69 DIFFERENT) EarthshatterPlayer's spike_slam_max_spikes by gem level (snapshot-
+# 27312575 GrantedEffectStatSetsPerLevel): 5 at 1-4, 6 at 5-8, 7 at 9-12, 8 at 13-16, 9 at 17-20, 10 at 21-28, 11 at
+# 29-36, 12 at 37-40 (the notes' "6-9 at 7-20" was the card's range; the best-judgment even split lagged by 2-4 levels).
+EARTHSHATTER_SPIKES_1_0 = ((1, 5), (5, 6), (9, 7), (13, 8), (17, 9), (21, 10), (29, 11), (37, 12))
+
+
+def earthshatter_spikes_1_0(level: float) -> float:
+    """(RECHECK4) Earthshatter's base pillar Limit at gem `level` (EARTHSHATTER_SPIKES_1_0, the 1.0 data)."""
+    return float(next(n for at, n in reversed(EARTHSHATTER_SPIKES_1_0) if level >= at or at == 1))
 EARTHSHATTER_SECONDS_1_0, EARTHSHATTER_SECONDS_05 = 8.0, 6.0
-
-
-def earthshatter_pillars_1_0(level: float | None) -> float:
-    """Earthshatter's 1.0 base pillar Limit at gem `level` (None: 20) from the export's table (the comment above)."""
-    at = number(level) or 20
-    return float(max(p for lv, p in EARTHSHATTER_PILLARS_BY_LEVEL_1_0 if lv <= max(at, 1)))
 
 
 def earthshatter_1_0(base: float, seconds: float, level: float | None) -> tuple[float, float, str]:
@@ -46355,10 +46381,11 @@ def earthshatter_1_0(base: float, seconds: float, level: float | None) -> tuple[
     if not rules10.on() or not POB_DATA_05 or base != 6:
         return base, seconds, ""
     at = number(level) or 20
-    limit = earthshatter_pillars_1_0(at)
+    limit = earthshatter_spikes_1_0(at)
     longer = seconds * EARTHSHATTER_SECONDS_1_0 / EARTHSHATTER_SECONDS_05
-    return limit, longer, (f"1.0 export: {limit:g} Earthen Pillars at gem level {at:g} (5 at 1-4 .. 9 at 17-20; 0.5's "
-                           f"data 6) and an 8 s base duration (0.5's 6 s): {longer:.2f} s with the build's modifiers")
+    return limit, longer, (f"1.0.0 line 955: {limit:g} Earthen Pillars at gem level {at:g} (the 1.0 data's "
+                           f"spike_slam_max_spikes, RECHECK4; 0.5's data 6) "
+                           f"and an 8 s base duration (0.5's 6 s): {longer:.2f} s with the build's modifiers")
 
 
 def volcano_limit(main: Skill | None) -> float:
@@ -47220,8 +47247,19 @@ def warcry_cooldown_cycle(rate: dict) -> float:
 # +80%, 3.24 m), a high reading (+40% a second to +120%, 3.96 m). It moves only how long a moving boss stays in the cloud
 # (Assumptions.cloud_stay). 0.5: RAMP16's CLOUD_GROWTH (read as area there; the 0.5 card says "Radius": RAMP16's reading).
 GAS_GRENADE_RADIUS_1_0 = 1.8  # metres, all gem levels (917, stated)
-GAS_GRENADE_GROWTH_1_0 = 0.30  # more radius a second (R101-68 best judgment, LOW)
-GAS_GRENADE_GROWTH_CAP_1_0 = (1, 0.80, 20, 1.00)  # (gem level, cap, gem level, cap): even between (R101-68, LOW)
+GAS_GRENADE_GROWTH_1_0 = 0.30  # (R101-68's best judgment, replaced by GAS_GRENADE_GROWTH_BY_LEVEL_1_0; kept for the record)
+GAS_GRENADE_GROWTH_CAP_1_0 = (1, 0.80, 20, 1.00)  # (R101-68's best judgment, replaced likewise)
+# (RECHECK4, 11 Dec, the 1.0 files: R101-68 DIFFERENT) ToxicGrenadeCloudPlayer's active_skill_ground_effect_radius_+%_
+# final_per_second / _max by gem level (snapshot-27312575; "Gains {0}% more Radius per second, up to a maximum of {1}%"):
+# 20 / 80 at 1-9, 25 / 100 at 10-14, 30 / 120 at 15-19, 35 / 140 at 20-24, 40 / 160 at 25-29, 45 / 180 at 30-34,
+# 50 / 200 at 35-40. The 1.8 m base is CONFIRMED (ToxicGrenadePlayer active_skill_base_area_of_effect_radius 18).
+GAS_GRENADE_GROWTH_BY_LEVEL_1_0 = ((1, 0.20, 0.80), (10, 0.25, 1.00), (15, 0.30, 1.20), (20, 0.35, 1.40),
+                                   (25, 0.40, 1.60), (30, 0.45, 1.80), (35, 0.50, 2.00))
+
+
+def gas_grenade_growth_1_0(level: float) -> tuple[float, float]:
+    """(RECHECK4) (more radius a second, its cap) of Gas Grenade's cloud at gem `level` (the 1.0 data)."""
+    return next((g, c) for at, g, c in reversed(GAS_GRENADE_GROWTH_BY_LEVEL_1_0) if level >= at or at == 1)
 GAS_GRENADE_GROWTH_ROWS_1_0 = {"0.5's growth (+20%/s to +80%)": (0.20, 0.80), "high (+40%/s to +120%)": (0.40, 1.20)}
 
 
@@ -47249,14 +47287,12 @@ def gas_grenade_cloud_1_0(radius: float, level: float | None) -> tuple[float, tu
     if not rules10.on() or not POB_DATA_05 or radius <= 0:
         return radius, None, ""
     at = number(level) or 20
-    lo, low_cap, hi, high_cap = GAS_GRENADE_GROWTH_CAP_1_0
-    cap = low_cap + (high_cap - low_cap) * min(max((at - lo) / (hi - lo), 0.0), 1.0)
+    grow, cap = gas_grenade_growth_1_0(at)
     base = radius * GAS_GRENADE_RADIUS_1_0 / gas_grenade_radius_05(at)
-    rows = ", ".join(f"{k} to {base * (1 + c):.2f} m" for k, (g, c) in GAS_GRENADE_GROWTH_ROWS_1_0.items())
-    return base, (100 * GAS_GRENADE_GROWTH_1_0, 100 * cap, "radius"), (
+    return base, (100 * grow, 100 * cap, "radius"), (
         f"1.0.0 line 917: a 1.8 m base at every gem level (0.5's data {gas_grenade_radius_05(at):.1f} m at {at:g}), "
-        f"growing +{GAS_GRENADE_GROWTH_1_0:.0%} radius a second to +{cap:.0%}, {base * (1 + cap):.2f} m (best judgment, "
-        f"LOW, RE-CHECK at 1.0: RESEARCH101 R101-68; rows: {rows})")
+        f"growing +{grow:.0%} radius a second to +{cap:.0%}, {base * (1 + cap):.2f} m (the 1.0 data at gem level "
+        f"{at:g}, RECHECK4)")
 
 
 # (R10 MECHBB3; 1.0.0 line 908, an UNDERCOUNT before: "Crossbow Ammo Skills now continue to reload in the background
@@ -59332,11 +59368,14 @@ FROSTFIRE_ENTRY = "model-mech147-frostfire"
 
 
 def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skill: str,
-                 forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's 0.5 stat value."""
+                 forbidden: set[str] = frozenset(), extra: int = 0) -> tuple[list[dict], list[dict]]:
+    """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's 0.5 stat value; `extra`
+    the build's Freeze consume raisers (RECHECK4: conditions.consume_extras; the 1.0 gem data CONFIRMS 25 + 25 per
+    consumption: SupportFrostfirePlayer ignite_effect_+%_final_against_frozen_enemies 25,
+    support_frostfire_ignite_effect_+%_final_per_freeze_consumption 25, consume_all_freeze_on_ignite)."""
     if not rules10.on() or more_05 <= 0 or FROSTFIRE_ENTRY in forbidden:
         return [], []
-    many = consumes_to_remove("Freeze")
+    many = consumes_to_remove("Freeze", extra)
     more = FROSTFIRE_BASE_10 + FROSTFIRE_PER_10 * many
     share = min(1.0, max(freeze_rate, 0.0) * max(ignite_seconds, 0.0))
     mods = [raw_mod("AilmentMagnitude", "MORE", 100.0 / (1.0 + more_05 / 100.0) - 100.0, skill=skill,

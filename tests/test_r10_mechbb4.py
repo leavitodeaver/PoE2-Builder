@@ -27,10 +27,10 @@ def test_r101_66_roar_hits_only_through_a_freeze(rules10):
     assert "R101-66" in basis and "UNVERIFIED reading of 'Consuming" not in basis
 
 
-# ---- R101-69: Earthshatter's pillars 6 / 7 / 8 / 9 at levels 7-11 / 12-15 / 16-19 / 20 (MEDIUM-LOW) ----
-#     (RECHECK3: the 1.0 export's per-level spike_slam_max_spikes replaces R101-69's even split)
-@pytest.mark.parametrize("level, pillars", [(4, 5), (5, 6), (8, 6), (9, 7), (12, 7), (13, 8), (16, 8), (17, 9), (20, 9),
-                                            (21, 10), (29, 11), (37, 12), (3, 5)])
+# ---- R101-69 (RECHECK4: the 1.0 data's spike_slam_max_spikes): 5 at 1-4, 6 at 5-8, 7 at 9-12, 8 at 13-16, 9 at 17-20,
+# 10 at 21-28 ----
+@pytest.mark.parametrize("level, pillars", [(1, 5), (4, 5), (5, 6), (8, 6), (9, 7), (12, 7), (13, 8), (16, 8), (17, 9),
+                                            (20, 9), (21, 10), (29, 11), (40, 12)])
 def test_r101_69_earthshatter_pillars_by_level(rules10, level, pillars):
     assert models.earthshatter_1_0(6, 6.0, level)[0] == pillars
 
@@ -39,12 +39,14 @@ def test_r101_69_earthshatter_0_5_keeps_six(rules05):
     assert models.earthshatter_1_0(6, 6.0, 20)[:2] == (6, 6.0)
 
 
-# ---- R101-68 / 1.0.0 line 917: Gas Grenade's 1.8 m cloud growing +30% a second to +80..100% (LOW) ----
+# ---- R101-68 / 1.0.0 line 917 (RECHECK4: the 1.0 data): Gas Grenade's 1.8 m cloud growing +20% a second to +80% at
+# 1-9 ... +35% to +140% at 20-24 ----
 def test_r101_68_gas_grenade_cloud_radius(rules10):
     # (MECHBB5, A66-49: the 1.8 m base and its growth, for RAMP16's cloud_growth_stay to grow once)
     radius, grow, how = models.gas_grenade_cloud_1_0(2.0, 20)  # PoB's 0.5 2 m at 20, no area modifiers
-    assert radius == pytest.approx(1.8) and grow == (pytest.approx(30.0), pytest.approx(100.0), "radius")
-    assert "917" in how and "RE-CHECK at 1.0" in how and "3.60 m" in how
+    assert radius == pytest.approx(1.8) and grow == (pytest.approx(35.0), pytest.approx(140.0), "radius")
+    assert "917" in how and "RECHECK4" in how and "4.32 m" in how
+    assert models.gas_grenade_growth_1_0(10) == (0.25, 1.00) and models.gas_grenade_growth_1_0(40) == (0.50, 2.00)
     # the build's area modifiers ride along (PoB's radius / 0.5's base); level 1: 1.4 m base, cap +80%
     radius, grow, _ = models.gas_grenade_cloud_1_0(2.8, 1)
     assert radius == pytest.approx(2 * 1.8) and grow[1] == pytest.approx(80.0)
