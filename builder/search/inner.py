@@ -6191,11 +6191,13 @@ def ledger_granted_uses(objective: Any, name: str) -> float | None:
     return number(scales[key]) if key in scales else None
 
 
-def tree_pass_round(search: "Search", seconds: float, trace: list) -> bool:
+def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass") -> bool:
     """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
     gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
     POE2_SEARCH_TREE_RECLAIM_LOW, the low-earning branches freed and regrown; Tree.reclaim keeps only a gain with no
-    floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row."""
+    floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row.
+    (FINALIZE1) `label` names the row (finalize's point spend uses it too); `search.points_stop` says why points stayed
+    unspent, for the "Not finished" row (spent_points_row): "time" (the window ran out) or "no gain"."""
     from builder.pob.pool import Cancelled
 
     build, tree = search.build, search.tree
@@ -6212,8 +6214,9 @@ def tree_pass_round(search: "Search", seconds: float, trace: list) -> bool:
             search.weigh_uptimes()
     except Cancelled:  # (no hard stop here: run() cleared Build.stop_at; Tree.grow watches its own deadline)
         pass
+    search.points_stop = "time" if deadline - clock.now() <= 1.0 else "no gain"  # (FINALIZE1)
     kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
-    trace.append([f"tree pass ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
+    trace.append([f"{label} ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
                   f"left {points} -> {tree.points_left()}; reclaims kept: "
                   + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + ")", round(build.score, 4)])
     return build.score > start + EPSILON
@@ -6276,8 +6279,69 @@ def finalize_tree_seconds(run_seconds: float, on: bool | None = None) -> float:
     return share if on and share >= FINALIZE_TREE_MIN else 0.0
 
 
+# (FINALIZE1; BUILDTEST7 F2, 11 Dec 05:30) a delivered build never keeps unspent passive points for want of a step: the
+# 1.0 bt3 request (Stormweaver Arc, ES 3000, 10 div; 1 worker, 300 s on the probe server) was delivered with ~110 unspent
+# (summary allocated 0, BUILDTEST7_bt3-20261211-052302.json): the line's pass (gear -> ascendancy -> supports -> tree) ran
+# out at 'ascendancy' every time, so Tree.grow never ran, and finalize spent only ascendancy points (spend_ascendancy);
+# SEARCHT1's tree pass is OFF by default and gets 0 s under 75 s runs. So, when the tree pass reserves no time, run.py's
+# plan reserves SPEND_POINTS_SHARE of the run (at least SPEND_POINTS_MIN, at most SPEND_POINTS_MAX: a time budget, LOW,
+# sized from BUILDTEST7's switch-on A/B, whose tree pass spent 114 points in 22 s on the same 1-worker probe-server run,
+# POE2T20657 / BUILDTEST7_bt3-20261211-054146.json), out of the search's time (THE USER's time rule: the run still ends
+# near the seconds asked), and finalize_task spends the points first thing (`spend`): tree_pass_round's Tree.grow, before
+# the supports sweep and the polish, so both run on the grown tree. Nothing is spent when no point is left, and then the
+# window goes to the polish (no time lost). Points still unspent at delivery are a "Not finished" row ("N passive points
+# unspent", spent_points_row), whatever the switch. POE2_SEARCH_SPEND_POINTS=0: the old plan and finalize (no reserve, no
+# spend, no row)
+SPEND_POINTS_SHARE = 0.1
+SPEND_POINTS_MIN = 10.0
+SPEND_POINTS_MAX = 45.0
+
+
+def spend_points_on() -> bool:
+    """(FINALIZE1) POE2_SEARCH_SPEND_POINTS, ON by default (a correctness fix): "0" gives the old finalize."""
+    return os.environ.get("POE2_SEARCH_SPEND_POINTS", "1") != "0"
+
+
+def spend_points_seconds(run_seconds: float, on: bool | None = None) -> float:
+    """(FINALIZE1) The seconds run.py's plan reserves for finalize's point spend on a run of `run_seconds`: none when the
+    switch is off or SEARCHT1's tree pass has its own (finalize_tree_seconds: it spends unspent points itself)."""
+    on = spend_points_on() if on is None else on
+    if not on or finalize_tree_seconds(run_seconds) > 0:
+        return 0.0
+    return min(SPEND_POINTS_MAX, max(SPEND_POINTS_MIN, SPEND_POINTS_SHARE * max(0.0, run_seconds)))
+
+
+def spend_points_round(search: "Search", seconds: float, trace: list) -> float:
+    """(FINALIZE1) finalize's point spend: Tree.grow (tree_pass_round) within `seconds` when any passive point is unspent.
+    Returns the seconds it used (0 when nothing was left to spend: the caller gives the window to the polish)."""
+    if seconds <= 0 or search.tree.points_left() <= 0:
+        return 0.0
+    started = clock.now()
+    tree_pass_round(search, seconds, trace, label="unspent points")
+    return max(0.0, clock.now() - started)
+
+
+def spent_points_row(search: "Search") -> dict | None:
+    """(FINALIZE1) The "Not finished" row for passive points still unspent at delivery (None: all spent, or the switch
+    off). Its detail says why: the spend's window ran out, no reachable passive raised the score, or finalize had no time
+    for a spend (a short run or a retry)."""
+    if not spend_points_on():
+        return None
+    try:
+        left = int(search.tree.points_left())
+    except Exception:  # (a reading error isn't a delivery's business here: no row rather than a failed finalize)
+        return None
+    if left <= 0:
+        return None
+    why = {"time": "time ran out while finalize was spending them",
+           "no gain": "no passive within reach raised the score when finalize tried to spend them"}.get(
+        getattr(search, "points_stop", None), "finalize had no time left to spend them")
+    return unfinished.note(search, "passive tree", "the main tree", detail=(
+        f"{left} passive point{'s' if left != 1 else ''} unspent: {why}; allocate them in game, or Continue"))
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
-                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0) -> dict:
+                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -6310,6 +6374,12 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    if spend > 0:  # (FINALIZE1: unspent passive points first, the polish's deadline moved by the window: an unused part
+        try:       # goes to the polish)
+            spend_points_round(search, spend, trace)
+        except Cancelled:
+            pass
+        deadline += spend
     # The search's support shortlists were ranked on the main skill's DPS, which never counts a skill a support grants
     # (Deadly Resolve's slash): with them, finalize spent its polish on shortlist moves and its sweep came too late or
     # not at all. 2b75d, 8 Nov: the same build went 264,520 -> 575,512 on Close Combat II + Deadly Resolve when the
@@ -6564,6 +6634,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
     why_items, why_items_error = why_items_safe(search.gear)
+    spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
     added = build.objective.added_report()
     if ADDED_SOURCES_ON:
         added = added_parts_complete(added, getattr(search.assumptions, "mods", None) or [],

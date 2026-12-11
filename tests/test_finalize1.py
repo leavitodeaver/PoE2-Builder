@@ -1,0 +1,145 @@
+"""FINALIZE1 (BUILDTEST7 F2, 11 Dec): a delivered build never keeps unspent passive points for want of a step. When
+SEARCHT1's tree pass reserves no time, run.py's plan reserves finalize's point spend (inner.spend_points_seconds), finalize
+spends the points first (inner.spend_points_round, Tree.grow via tree_pass_round), and points still unspent at delivery
+are a "Not finished" row (inner.spent_points_row) that the relaxations read. POE2_SEARCH_SPEND_POINTS=0: the old code.
+Pure."""
+import inspect
+from types import SimpleNamespace
+
+import pytest
+
+from builder.search import inner, unfinished
+from builder.search import run as run_module
+
+
+@pytest.fixture(autouse=True)
+def _defaults(monkeypatch):
+    monkeypatch.delenv("POE2_SEARCH_SPEND_POINTS", raising=False)
+    monkeypatch.delenv("POE2_SEARCH_FINALIZE_TREE", raising=False)  # (OFF by default since SEARCH73's launch flip)
+
+
+def test_the_spend_reserve_sizes_and_switches(monkeypatch):
+    assert inner.spend_points_seconds(300) == 30.0  # (bt3's run: 10% of it)
+    assert inner.spend_points_seconds(60) == inner.SPEND_POINTS_MIN  # (a short run still gets its minimum)
+    assert inner.spend_points_seconds(3600) == inner.SPEND_POINTS_MAX
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "1")  # (the tree pass spends them itself: no second reserve)
+    assert inner.spend_points_seconds(600) == 0.0
+    assert inner.spend_points_seconds(60) == inner.SPEND_POINTS_MIN  # (but its 60 s run gets no tree pass: 12 s < 15)
+    monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "0")
+    monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")
+    assert inner.spend_points_seconds(300) == 0.0
+
+
+def _plan(monkeypatch, seconds, spend):
+    monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "1" if spend else "0")
+    r = SimpleNamespace(seconds=seconds, request=None, workers=1, remaining=lambda: seconds)
+    _, finalize = run_module.Run.plan(r, 6)
+    return r, finalize
+
+
+def test_the_plan_takes_the_spend_from_the_search_not_the_polish(monkeypatch):
+    """The reserve comes out of the search's time (THE USER's time rule: the run ends near the seconds asked) and leaves
+    the polish's own share (execute's `base`) as it was."""
+    on, f_on = _plan(monkeypatch, 300.0, True)
+    off, f_off = _plan(monkeypatch, 300.0, False)
+    assert on.spend_seconds == 30.0 and off.spend_seconds == 0.0
+    assert f_on - f_off == pytest.approx(30.0)
+    base = lambda r, f: (f - r.regrow_seconds - r.complement_seconds - r.tail_seconds - r.tree_pass_seconds
+                         - r.spend_seconds)
+    assert base(on, f_on) == pytest.approx(base(off, f_off))
+
+
+def test_execute_hands_the_spend_to_finalize_task():
+    src = inspect.getsource(run_module.Run.execute)
+    assert '**({"spend": spend} if spend > 0 else {})' in src
+    assert "- tree_pass - spend)" in src and "tree_pass + spend" in src  # (the polish's window; the work clock's count)
+    assert "spend" in inspect.signature(inner.finalize_task).parameters
+
+
+def test_finalize_spends_first_and_gives_the_unused_window_to_the_polish():
+    src = inspect.getsource(inner.finalize_task)
+    spend_at, polish_at = src.index("spend_points_round(search, spend, trace)"), src.index("search.run(deadline")
+    assert spend_at < src.index('"supports", search.gems.optimize_supports') < polish_at
+    assert "deadline += spend" in src
+    assert src.index("spent_points_row(search)") < src.index('"unfinished": unfinished.rows(build)')
+
+
+class _Build:
+    def __init__(self):
+        self.score = 1.0
+
+
+class _Tree:
+    def __init__(self, left, spend_to=0, gain=0.5):
+        self.left, self.spend_to, self.gain, self.calls = left, spend_to, gain, 0
+        self.reclaim_rows = []
+
+    def points_left(self):
+        return self.left
+
+
+def _search(tree):
+    build = _Build()
+
+    def grow(deadline):
+        tree.calls += 1
+        if tree.left > tree.spend_to:
+            tree.left = tree.spend_to
+            build.score += tree.gain
+            return True
+        return False
+
+    tree.grow = grow
+    s = SimpleNamespace(build=build, tree=tree, weigh_uptimes=lambda: None)
+
+    def step(phase, fn, *args):
+        before = build.score
+        fn(*args)
+        return build.score > before + 1e-6
+
+    s.step = step
+    return s
+
+
+def test_nothing_to_spend_uses_no_time_and_writes_no_row():
+    s, trace = _search(_Tree(0)), []
+    assert inner.spend_points_round(s, 30.0, trace) == 0.0
+    assert s.tree.calls == 0 and trace == []
+    assert inner.spent_points_row(s) is None and unfinished.rows(s) == []
+
+
+def test_unspent_points_are_spent_and_leave_no_row():
+    s, trace = _search(_Tree(110)), []
+    inner.spend_points_round(s, 30.0, trace)
+    assert s.tree.left == 0 and s.tree.calls >= 1
+    assert len(trace) == 1 and trace[0][0].startswith("unspent points (") and "points left 110 -> 0" in trace[0][0]
+    assert inner.spent_points_row(s) is None
+
+
+def test_points_left_after_the_spend_are_a_not_finished_row_with_why(monkeypatch):
+    s, trace = _search(_Tree(110, spend_to=3, gain=0.0)), []  # (grow stops early: nothing gains)
+    inner.spend_points_round(s, 30.0, trace)
+    row = inner.spent_points_row(s)
+    assert row["step"] == "passive tree" and row["detail"].startswith("3 passive points unspent: no passive within reach")
+    assert "3 passive points unspent" in unfinished.describe(row)
+    s.points_stop = "time"
+    assert "time ran out" in inner.spent_points_row(s)["detail"]
+    assert len(unfinished.rows(s)) == 1  # (one row per step and part)
+    s2 = _search(_Tree(1))  # (no spend ran at all: a short run's retry)
+    assert inner.spent_points_row(s2)["detail"] == ("1 passive point unspent: finalize had no time left to spend them; "
+                                                    "allocate them in game, or Continue")
+    monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")
+    s3 = _search(_Tree(5))
+    assert inner.spent_points_row(s3) is None
+
+
+def test_the_relaxation_names_unspent_points_first():
+    failing = [{"label": "Energy shield", "requested": "≥ 3,000", "delivered": "820"}]
+    rows = [{"step": "passive tree", "part": "the main tree",
+             "detail": "110 passive points unspent: time ran out while finalize was spending them; allocate them"},
+            {"step": "gear round", "part": "Weapon 2 and the slots after it"}]
+    hint = run_module.relaxations(failing, rows)[0]
+    assert hint.startswith("lower the energy shield floor to 820")
+    assert "but 110 passive points unspent (see Not finished)" in hint and "gear round didn't finish either" in hint
+    assert run_module.relaxations(failing, rows[1:])[0].endswith(
+        "; the gear round didn't finish (see Not finished), so Continue or a longer search can raise it")

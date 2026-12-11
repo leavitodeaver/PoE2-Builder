@@ -195,6 +195,14 @@ def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
     return tree, (min(FINALIZE_TREE_LATER, tree) if tree > 0 else 0.0)
 
 
+def spend_points_seconds(seconds: float) -> float:
+    """(FINALIZE1) finalize's point-spend reserve for a run of `seconds` (inner.spend_points_seconds: none with the tree
+    pass on, which spends them itself, or with POE2_SEARCH_SPEND_POINTS=0)."""
+    from builder.search.inner import spend_points_seconds as seconds_for
+
+    return seconds_for(seconds)
+
+
 def late_steps_seconds(polish: float, on: bool | None = None) -> float:
     """(SEARCH70; the manager's ruling 9 Dec 09:54: THE USER's time rule holds, so the reserve includes the new finalize
     steps) The most finalize's two late steps can take past FINALIZE_TAIL_SHARE's measured tail, on a finalize of
@@ -836,6 +844,10 @@ class Run:
         # joins the untimed tail below: the polish's window leaves it out)
         self.tree_pass_seconds, tree_later = finalize_tree_reserve(self.seconds)
         finalize += self.tree_pass_seconds
+        # (FINALIZE1: finalize's spend of unspent passive points when the tree pass reserves none; its unused part goes
+        # to the polish in finalize_task, so the polish's window leaves it out too)
+        self.spend_seconds = spend_points_seconds(self.seconds)
+        finalize += self.spend_seconds
         # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
         # own window leaves it out (finalize_wrap_up's `base`)
         late = (late_steps_seconds(min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))
@@ -981,8 +993,9 @@ class Run:
             finalize_started = clock.now()
             for attempt in range(2):  # a worker the watchdog replaced gets one retry
                 tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
+                spend_planned = getattr(self, "spend_seconds", 0.0)  # (FINALIZE1: the point spend's reserve)
                 base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
-                        - tree_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
+                        - tree_planned - spend_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
@@ -993,7 +1006,9 @@ class Run:
                     # (SEARCH72, arm B: the tree pass also takes the time the search left unspent, past the tail's)
                     tree_pass = max(tree_pass, self.remaining() - base - regrow - complement
                                     - getattr(self, "tail_seconds", 0.0))
-                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass)
+                spend = (0.0 if quick else  # (FINALIZE1: after the tree pass's, from what is left)
+                         min(spend_planned, max(0.0, self.remaining() - base - regrow - complement - tree_pass)))
+                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass - spend)
                                                - FINALIZE_WRAP)
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
                 # first attempt only: a retry finalizes the best alone, as before)
@@ -1010,6 +1025,7 @@ class Run:
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
+                        **({"spend": spend} if spend > 0 else {}),
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
@@ -1028,7 +1044,7 @@ class Run:
                 if len(finals) > 1:
                     best = self.note_final_lines(finalists, finals, max(0, chosen_index))
                 if self.cpu_clock:
-                    self.handed_out += polish + regrow + complement + tree_pass
+                    self.handed_out += polish + regrow + complement + tree_pass + spend
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {error_text(final, 200)}")
@@ -1698,6 +1714,13 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
     gear_cut = any(str(row.get("step") or "").lower().startswith("gear") for row in unfinished_rows or [])
     more = ("; the gear round didn't finish (see Not finished), so Continue or a longer search can raise it"
             if gear_cut else "")
+    # (FINALIZE1; BUILDTEST7 F2: bt3's "lower the energy shield floor to 820, the most found" with ~110 passive points
+    # unspent) unspent points come first: the floor is short of what the build's own points can buy
+    points = next((row for row in unfinished_rows or [] if row.get("step") == "passive tree"), None)
+    if points is not None:
+        unspent = str(points.get("detail") or "").split(":")[0]
+        more = (f"; but {unspent} (see Not finished), so Continue or a longer search can raise it first"
+                + (", and the gear round didn't finish either" if gear_cut else ""))
     hints = []
     for check in failing:
         label, delivered = check["label"], check["delivered"]
