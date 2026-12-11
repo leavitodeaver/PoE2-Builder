@@ -60,6 +60,14 @@ def test_the_trap_weapons_numbers_are_the_1_0_weapon_rows():
     assert "FireMin" not in traps.TRAP_BASES["Spike Trap"]  # (Rune Gear's card shows no Fire)
     assert not any(b["name"] == "Brazier Trap" for b in preview.base_rows())  # (traps.py makes it, in PoB and GameData)
     assert "ModFlag.Trap" in traps.installer() and '"TrapTool"' in traps.installer()
+    # (RECHECK2B A80-16) all 22 1.0 trap bases (WeaponTypes 434-455), offered as plain bases
+    assert len(traps.TRAP_BASES) == 22 and traps.TRAP_BASES["Arsonist's Trap"]["FireMax"] == pytest.approx(98 * 0.35)
+    assert traps.TRAP_BASES["Voltaic Trap"]["LightningMin"] == pytest.approx(34 * 0.25)
+    assert traps.TRAP_BASES["Heavy Trap"]["PhysicalMin"] == 59 and traps.TRAP_BASES["Lethal Trap"]["CritChanceBase"] == 14
+    assert traps._reqs()["Masterwork Trap"] == {"str": 0, "level": 78, "dex": 86, "int": 100}
+    assert "Clay Trap" not in traps.NEW_BASES and traps.NEW_BASES["Heavy Trap"] == "Spike Trap"
+    assert traps.TRAP_BASES["Brazier Trap"] == {**traps.TRAP_BASES["Brazier Trap"], "PhysicalMin": traps.BRAZIER_TRAP_PHYS[0],
+                                                 "FireMin": traps.BRAZIER_TRAP_FIRE[0]}
 
 
 def test_shadow_extraction_is_offered_from_poe2dbs_1_0_numbers():
@@ -215,8 +223,9 @@ def test_trap_skills_throw_at_the_bases_throw_time_not_the_cards_attack_rate():
     assert all(b["AttackRateBase"] == pytest.approx(1.25) for b in traps.TRAP_BASES.values())
     assert traps.SPIKE_TRAP_SPEED == 1.70  # (kept as the card shows, not used as the throw rate)
     text = traps.note()  # (the wording added after POE2T15116: the base Fire, the throw time, the evidence tag)
-    assert "Spike Trap (21-43 Physical" in text and "22-37 with 35% of it as Fire" in text  # (RECHECK2 P3)
-    assert "0.80 s Throw Time (R101-31)" in text and "WeaponTypes rows 440 / 438, build 27312575" in text
+    assert "Spike Trap 21-43" in text and "59-98 with 35% as Fire" in text  # (RECHECK2 P3; RECHECK2B A80-16: all 22)
+    assert "0.80 s Throw Time (R101-31)" in text and "WeaponTypes rows 434-455, build 27312575" in text
+    assert "+1 Cooldown use (Clockwork, Mechanised)" in text  # (the implicits not counted: named UNDERCOUNTS)
     rows = [r for r in preview.gem_rows() if "TrapTool" in (r.get("weaponTypes") or []) and r["name"] != "Contingency Plan"]
     assert len(rows) == 7 and all("R101-31" in json.dumps(r) for r in rows)
 

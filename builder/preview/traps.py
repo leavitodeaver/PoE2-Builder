@@ -57,16 +57,68 @@ BRAZIER_TRAP_FIRE = tuple(round(x * BRAZIER_TRAP_FIRE_SHARE, 2) for x in BRAZIER
 # (RECHECK2 P3) AttributeRequirements 1770: Dex 23 / Int 23; level = BaseItemTypes DropLevel 21 (was 53, Miracle
 # Apparatus's card: the unique's level, not the base's)
 BRAZIER_TRAP_REQ = {"level": 21, "dex": 23, "int": 23}
-TRAP_BASES = {
-    "Spike Trap": {"PhysicalMin": SPIKE_TRAP_PHYS[0], "PhysicalMax": SPIKE_TRAP_PHYS[1],
-                   "CritChanceBase": SPIKE_TRAP_CRIT, "AttackRateBase": TRAP_THROW_RATE, "Range": 11},
-    "Brazier Trap": {"PhysicalMin": BRAZIER_TRAP_PHYS[0], "PhysicalMax": BRAZIER_TRAP_PHYS[1],
-                     "FireMin": BRAZIER_TRAP_FIRE[0], "FireMax": BRAZIER_TRAP_FIRE[1],
-                     "CritChanceBase": BRAZIER_TRAP_CRIT, "AttackRateBase": TRAP_THROW_RATE, "Range": 11},
-}
-NEW_BASES = {"Brazier Trap": "Spike Trap"}  # (a base PoB's trap file lacks: a copy of the named one)
 # (RECHECK2 P3) AttributeRequirements 1772: Dex 34 / Int 34; level = BaseItemTypes DropLevel 33 (was 43, Rune Gear's card)
 SPIKE_TRAP_REQ = {"level": 33, "dex": 34, "int": 34}
+# (RECHECK2B, AUDIT80 A80-16: "the other trap bases' 1.0 WeaponTypes rows aren't installed" was false; an UNDERCOUNT
+# ~x2.4 of a trap build's base damage fixed) EVERY trap base of the installed 1.0 (build 27312575, data/snapshot-27312575):
+# WeaponTypes rows 434-455 (DamageMin / DamageMax, CritChance / 100), BaseItemTypes (FourTrap1..13, FourTrap3..13Endgame;
+# item class TrapTool; DropLevel), AttributeRequirements (Dex / Int), the implicit Mods' hidden elemental share
+# (TrapImplicitFireDamageAndSpread1 local_weapon_implicit_hidden_%_base_damage_is_fire 35; TrapImplicitLightningDamage1
+# ..._is_lightning 25; the split LOW, as Brazier's). Each has a DropLevel and no unique-only / no-drop marker in the
+# files (scratch/recheck2b/tools/traps_dump.py), so all 22 are offered as plain bases (checked, second source:
+# poe2db.tw/us/Traps read 11 Dec 2026: "Traps Item /22", the same numbers and splits, none marked unique-only or legacy).
+# name: (DamageMin, DamageMax, crit %, DropLevel, Dex, Int, hidden element, its share)
+TRAP_BASES_10 = {
+    "Basket Trap": (6, 9, 10.0, 1, 0, 0, None, 0.0),
+    "Clay Trap": (8, 14, 10.0, 5, 9, 9, None, 0.0),
+    "Clamping Trap": (11, 20, 10.0, 11, 14, 14, None, 0.0),
+    "Urn Trap": (13, 20, 10.0, 16, 19, 19, None, 0.0),
+    "Brazier Trap": (22, 37, 10.0, 21, 23, 23, "Fire", 0.35),
+    "Bladed Trap": (18, 33, 14.0, 26, 28, 28, None, 0.0),
+    "Spike Trap": (21, 43, 10.0, 33, 34, 34, None, 0.0),
+    "Conduit Trap": (20, 59, 10.0, 38, 39, 39, "Lightning", 0.25),
+    "Snare Trap": (28, 47, 10.0, 45, 45, 45, None, 0.0),
+    "Lead Trap": (40, 61, 10.0, 48, 48, 48, None, 0.0),
+    "Medallion Trap": (34, 56, 12.0, 54, 53, 53, None, 0.0),
+    "Clockwork Trap": (31, 58, 10.0, 57, 56, 56, None, 0.0),
+    "Refined Trap": (36, 59, 10.0, 61, 54, 64, None, 0.0),
+    "Jaw Trap": (39, 73, 10.0, 67, 67, 67, None, 0.0),
+    "Amphora Trap": (46, 69, 10.0, 72, 79, 79, None, 0.0),
+    "Arsonist's Trap": (59, 98, 10.0, 75, 85, 85, "Fire", 0.35),
+    "Lethal Trap": (36, 67, 14.0, 74, 83, 83, None, 0.0),
+    "Voltaic Trap": (34, 102, 10.0, 78, 91, 91, "Lightning", 0.25),
+    "Hook Trap": (40, 67, 10.0, 76, 87, 87, None, 0.0),
+    "Heavy Trap": (59, 88, 10.0, 77, 89, 89, None, 0.0),
+    "Mechanised Trap": (41, 75, 10.0, 79, 93, 93, None, 0.0),
+    "Masterwork Trap": (43, 71, 10.0, 78, 86, 100, None, 0.0),
+}
+# (RECHECK2B) the bases' other implicits, NOT counted (each an UNDERCOUNT for a build that uses it; a row in note()):
+# Clamping / Jaw "Physical damage can Pin"; Spike "+1 Impale"; Snare / Hook Snare on hit; Lead / Heavy re-arm (100%
+# Surpassing chance, after 4 s: a second detonation); Clockwork / Mechanised +1 trap Cooldown use; Refined / Masterwork
+# +1 Trap limit; Brazier / Arsonist's Ignite spread (15); Medallion's life on kill (0 in the files).
+TRAP_IMPLICITS_NOT_COUNTED = ("Pin (Clamping, Jaw)", "+1 Impale (Spike)", "Snare (Snare, Hook)",
+                              "re-arm after 4 s (Lead, Heavy)", "+1 Cooldown use (Clockwork, Mechanised)",
+                              "+1 Trap limit (Refined, Masterwork)", "Ignite spread (Brazier, Arsonist's)",
+                              "granted skill Release Toxins (Urn, Amphora)", "granted skill Conduit (Conduit, Voltaic)")
+
+
+def _weapon(name: str) -> dict:
+    lo, hi, crit, _drop, _dex, _int, element, share = TRAP_BASES_10[name]
+    out = {"PhysicalMin": round(lo * (1 - share), 2), "PhysicalMax": round(hi * (1 - share), 2),
+           "CritChanceBase": crit, "AttackRateBase": TRAP_THROW_RATE, "Range": 11}
+    if element:
+        out[f"{element}Min"], out[f"{element}Max"] = round(lo * share, 2), round(hi * share, 2)
+    return out
+
+
+TRAP_BASES = {name: _weapon(name) for name in TRAP_BASES_10}
+# (PoB 0.5's Data/Bases/traptool.lua has 13 names: Clay, Clamping, Shrapnel, Urn, Incense, Bladed, Dart, Spike, Coiled,
+# Lead, Medallion, Intricate, Refined; only Incense carries an implicit line, and it is not a 1.0 base) a 1.0 base PoB's
+# file lacks is a copy of Spike Trap
+POB_05_TRAP_BASES = ("Clay Trap", "Clamping Trap", "Shrapnel Trap", "Urn Trap", "Incense Trap", "Bladed Trap",
+                     "Dart Trap", "Spike Trap", "Coiled Trap", "Lead Trap", "Medallion Trap", "Intricate Trap",
+                     "Refined Trap")
+NEW_BASES = {name: "Spike Trap" for name in TRAP_BASES_10 if name not in POB_05_TRAP_BASES}
 # PoB has no ModFlag for traps; the free bit between Talisman (0x40000000) and WeaponMelee (0x100000000), so trap
 # weapons get their own weapon flag ("with Traps" lines) and match no other weapon's lines
 TRAP_FLAG_BIT = 0x80000000
@@ -120,7 +172,7 @@ end
 
 
 def _reqs() -> dict:
-    return {"Spike Trap": {"str": 0, **SPIKE_TRAP_REQ}, "Brazier Trap": {"str": 0, **BRAZIER_TRAP_REQ}}
+    return {name: {"str": 0, "level": row[3], "dex": row[4], "int": row[5]} for name, row in TRAP_BASES_10.items()}
 
 
 def installer() -> str:
@@ -137,12 +189,11 @@ def install(engine: Any) -> None:
 
 
 def add_bases(data: Any) -> Any:
-    """Put the two trap bases with published numbers into a GameData's base list, hidden (they carry their uniques and
-    are never offered as rares: the plain trap bases' damage is unpublished). PoB's dump has no trap base (PoB 0.5 never
-    loads them). Returns it."""
+    """Put every 1.0 trap base into a GameData's base list (RECHECK2B A80-16: all 22, offered as plain bases; were the
+    two with published numbers, hidden). PoB's dump has no trap base (PoB 0.5 never loads them). Returns it."""
     there = {base["name"] for base in data.bases}
-    new = [{"name": name, "type": TRAP_TYPE, "req": {"str": 0, **_reqs()[name]}, "socketLimit": 0,
-            "tags": list(TRAP_TAGS), "weapon": dict(weapon), "hidden": True, "preview": True}
+    new = [{"name": name, "type": TRAP_TYPE, "req": dict(_reqs()[name]), "socketLimit": 0,
+            "tags": list(TRAP_TAGS), "weapon": dict(weapon), "hidden": False, "preview": True}
            for name, weapon in TRAP_BASES.items() if name not in there]
     if new:
         data.__dict__["bases"] = list(data.bases) + new
@@ -150,13 +201,12 @@ def add_bases(data: Any) -> Any:
 
 
 def note() -> str:
-    return (f"Trap weapons{ASTERISK}: Spike Trap ({SPIKE_TRAP_PHYS[0]}-{SPIKE_TRAP_PHYS[1]} Physical, 10% crit; its "
-            f"'Impale +1 time' implicit not counted on a rare: an UNDERCOUNT) and Brazier Trap ({BRAZIER_TRAP_BASE[0]}-"
-            f"{BRAZIER_TRAP_BASE[1]} with 35% of it as Fire (the split LOW), 10% crit) carry weapon numbers (the 1.0 "
-            f"game files' WeaponTypes rows 440 / 438, build 27312575); a trap skill throws "
-            f"at the base's {TRAP_THROW_TIME:.2f} s Throw Time (R101-31), not the card's Attacks per Second, and its "
-            f"cooldown binds first; the other trap bases' 1.0 WeaponTypes rows aren't installed yet (they stay off "
-            f"the search's list)")
+    return (f"Trap weapons{ASTERISK}: all {len(TRAP_BASES_10)} 1.0 trap bases carry the game files' weapon numbers "
+            f"(WeaponTypes rows 434-455, build 27312575: e.g. Spike Trap {SPIKE_TRAP_PHYS[0]}-{SPIKE_TRAP_PHYS[1]}, "
+            f"Arsonist's Trap 59-98 with 35% as Fire, Voltaic Trap 34-102 with 25% as Lightning: the splits LOW); a "
+            f"trap skill throws at the base's {TRAP_THROW_TIME:.2f} s Throw Time (R101-31), not the card's Attacks per "
+            f"Second, and its cooldown binds first. Their other implicits aren't counted (UNDERCOUNTS): "
+            + "; ".join(TRAP_IMPLICITS_NOT_COUNTED))
 
 
 # (NEWS1, 9 Dec) Scrap Collector, a 30-Spirit Persistent buff (1.0.0 line 105; poe2db 1.0, 8 Dec 2026, provisional): "58%

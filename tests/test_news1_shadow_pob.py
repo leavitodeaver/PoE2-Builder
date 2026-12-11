@@ -110,8 +110,13 @@ def test_pob_scores_trap_skills_on_the_two_published_trap_weapons_only(engine):
     plan = next(r for r in engine.call("useRates", indices=[group["index"]])["rates"]
                 if r.get("name") == "Contingency Plan")
     assert plan["cooldown"] == pytest.approx(50, rel=0.01)
+    # (RECHECK2B A80-16) every 1.0 trap base now carries its WeaponTypes row: a plain Clay Trap (8-14) scores, below
+    # a plain Arsonist's Trap (59-98, 35% Fire)
     plain = trap("Rarity: Normal\nClay Trap\n", "Fire Trap 13/0 1")
-    assert (plain.get("TotalDPS") or 0) == 0  # (no published damage: PoB disables it, never a guess)
+    arsonist = trap("Rarity: Normal\nArsonist's Trap\n", "Fire Trap 13/0 1")
+    assert 0 < plain["MainHand.AverageHit"] < arsonist["MainHand.AverageHit"]
+    gone = trap("Rarity: Normal\nIncense Trap\n", "Fire Trap 13/0 1")
+    assert (gone.get("TotalDPS") or 0) == 0  # (a 0.5 base not in 1.0: no weapon numbers, never a guess)
     dagger = trap("Rarity: Normal\nCinquedea\n", "Fire Trap 13/0 1")
     assert (dagger.get("TotalDPS") or 0) == 0  # (a trap skill needs a trap)
 
