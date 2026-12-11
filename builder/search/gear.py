@@ -690,16 +690,20 @@ def slot_order_on() -> bool:
     return os.environ.get(SWITCH_SLOT_ORDER, "0").strip() == "1"
 
 
-# (SEARCHB27; the manager 11 Dec 05:41, GGG2's flask follow-up) A RESERVED SLICE FOR THE FLASK AND CHARM SLOTS. They come
-# last in the slot list, and a full gear round that runs out of time stops at the slot it reached: all 6 saved bt runs of
-# SEARCHB26 stopped before "Body Armour / Ring 1 and the slots after it", so a short search never tried a flask or charm,
-# and a caster lost its Mana flask (bt9: x1.26 with one, POE2T17072). With the switch on, a full round's other slots stop
-# FLASK_RESERVE_SHARE of the round's slot-loop time early; the flask and charm slots keep the loop's whole deadline, so
-# they are reached in a cut round too (the round still resumes at the first slot it cut, as before). A flask slot's work
-# is one what-if batch plus at most Build.RESCORE_TOP real trials. FLASK_RESERVE_SHARE = 0.1 (LOW, a search-effort
-# setting, as ROUND_SHARE). POE2_SEARCH_FLASK_RESERVE: OFF until gated ("1" on).
+# (SEARCHB27; the manager 11 Dec 05:41, GGG2's flask follow-up) RESERVED TIME FOR THE EMPTY FLASK AND CHARM SLOTS. They
+# come last in the slot list, and a full gear round that runs out of time stops at the slot it reached: all 6 saved bt runs
+# of SEARCHB26 stopped before "Body Armour / Ring 1 and the slots after it", and BUILDTEST7's bt5 / bt6 (300 s, 1 engine)
+# before "Weapon 2" (POE2T17091 again on t177: no flask, Mana paid x0.53, while a Flask 2 visit alone keeps a magic Mana
+# flask for x1.79 DPS, POE2T17089). With the switch on, a full round's other slots stop early by the time the EMPTY, usable
+# flask / charm slots need (each slot's last measured visit, FLASK_VISIT_GUESS before one), at most FLASK_RESERVE_MAX of
+# the slot loop's time; those slots keep the loop's whole deadline, so a cut round reaches them (the round still resumes
+# at the first slot it cut). A filled slot gets no reserve (the normal rotation upgrades it). FLASK_VISIT_GUESS = 45 s:
+# one Flask 2 visit on bt6 with 1 engine took 46 s (POE2T17093: real trials 34 s, the magic-flask craft 30 s of it);
+# FLASK_RESERVE_MAX = 0.3 (both LOW, search-effort settings, as ROUND_SHARE). Before (948b5795e) a flat 10% of the loop,
+# too little for one visit. POE2_SEARCH_FLASK_RESERVE: OFF until gated ("1" on).
 SWITCH_FLASK_RESERVE = "POE2_SEARCH_FLASK_RESERVE"
-FLASK_RESERVE_SHARE = 0.1
+FLASK_VISIT_GUESS = 45.0
+FLASK_RESERVE_MAX = 0.3
 
 
 def flask_reserve_on() -> bool:
@@ -707,12 +711,14 @@ def flask_reserve_on() -> bool:
     return os.environ.get(SWITCH_FLASK_RESERVE, "0").strip() == "1"
 
 
-def reserve_cut(start: float, deadline: float, slots: list[str], locked: "set[str] | tuple" = ()) -> float:
-    """The slot loop's deadline for the slots that are NOT flask / charm slots: FLASK_RESERVE_SHARE of the loop's time
-    early when some flask or charm slot in `slots` isn't locked (flask_reserve_on), else `deadline`."""
-    if not flask_reserve_on() or not any(is_flask_slot(s) and s not in locked for s in slots):
+def reserve_cut(start: float, deadline: float, open_slots: list[str], visits: dict[str, float] | None = None) -> float:
+    """The slot loop's deadline for the slots that are NOT flask / charm slots: early by the visit time `open_slots` (the
+    empty, usable flask / charm slots) need (`visits`: each one's last measured seconds; FLASK_VISIT_GUESS without one),
+    at most FLASK_RESERVE_MAX of the loop's time (flask_reserve_on); else `deadline`."""
+    if not flask_reserve_on() or not open_slots:
         return deadline
-    return deadline - FLASK_RESERVE_SHARE * max(0.0, deadline - start)
+    need = sum((visits or {}).get(s, FLASK_VISIT_GUESS) for s in open_slots)
+    return deadline - min(need, FLASK_RESERVE_MAX * max(0.0, deadline - start))
 
 
 def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[str, float]) -> list[str]:
@@ -3341,12 +3347,20 @@ class Gear:
             deadline, tail_deadline, swap_deadline = round_split(round_start, deadline)
         loop_deadline = deadline  # (SEARCHB24: the slot loop's own end; `deadline` below is one slot's when ordered)
         # (SEARCHB27: FLASK_RESERVE's note) the other slots' end when the flask / charm slots keep a reserved slice
-        gear_deadline = reserve_cut(round_start, loop_deadline, slots, build.locked_slots) if whole else loop_deadline
+        visits = self.__dict__.setdefault("flask_visits", {})  # (SEARCHB27) flask / charm slot -> its last visit's seconds
+        open_flasks = [s for s in slots if is_flask_slot(s) and s not in build.locked_slots
+                       and build.equipped.get(s) is None
+                       and not (s in CHARM_SLOTS and CHARM_SLOTS.index(s) >= self.charges.charm_limit)]
+        gear_deadline = reserve_cut(round_start, loop_deadline, open_flasks, visits) if whole else loop_deadline
+        flask_started: tuple[str, float] | None = None
         visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
         for at, slot in enumerate(slots):
             if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
                 gains[visit[0]] = max(0.0, build.score - visit[1])
                 visit = None
+            if flask_started is not None:  # (SEARCHB27) the previous flask / charm slot's visit, for the next reserve
+                visits[flask_started[0]] = clock.now() - flask_started[1]
+                flask_started = None
             cut_at = loop_deadline if is_flask_slot(slot) else gear_deadline
             deadline = cut_at
             if clock.now() > deadline:
@@ -3371,6 +3385,8 @@ class Gear:
                 if build.equipped.get(slot) is not None:  # the belt changed: a charm PoB no longer counts
                     self.put(slot, None)
                 continue
+            if whole and is_flask_slot(slot):
+                flask_started = (slot, clock.now())
             options = self.candidates(slot)
             if not full and slot in self.shortlist:
                 shortlisted = set(self.shortlist[slot])
@@ -3452,6 +3468,8 @@ class Gear:
             improved = improved or build.score > before + EPSILON
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
+        if flask_started is not None:  # (SEARCHB27) the last flask / charm slot's visit
+            visits[flask_started[0]] = clock.now() - flask_started[1]
         if visit is not None:  # (SEARCHB24) the last slot's gain
             gains[visit[0]] = max(0.0, build.score - visit[1])
         deadline = loop_deadline
