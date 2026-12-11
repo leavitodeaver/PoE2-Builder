@@ -21764,7 +21764,18 @@ def totem_charge_supply(stats: dict, texts: list[str], kind: str) -> tuple[float
 # has been reduced by 70%". PoB's 0.5 data charges both their 0.5 placement Mana (its ManaCost on the summoner), which the
 # Mana cap, the totems kept up and the placing spend read: under rules10 that cost is x0 / x0.3 (HIGH: stated numbers).
 # A totem's other costs (its skill's cost a use, line 868) aren't these. 0.5: x1.
-TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Totem": (0.3, "963")}
+# (RECHECK3D, 11 Dec 2026; RECHECK3C's helper, h_verdicts MECHC103 37) The 1.0 export: the placing skills of Spell Totem
+# (SummonMetaTotemSpellTotemPlayer) and the Ballista (SummonMetaTotemBallistaPlayer, "Summon Ballista Totem") have no
+# cost (GrantedEffects CostTypes [], snapshot-27312575; Spell Totem's was [0], a Mana cost, in 0.5's snapshot-26744644;
+# Ancestral Warrior Totem's the same, line 952 above). So under 1.0 placing them costs nothing (x0), and the socketed
+# skill's own cost, which PoB 0.5 charges at each placement (Assumptions.mana_cap's main_placed), is paid only at its
+# uses (line 868; mana_cap's totem_use_spend): mana_cap drops that per-placement charge where the placing skill's
+# factor here is 0 (it was kept as an UNVERIFIED rule-5 cost: an OVERCOUNT of the spend). Totems that are skills with
+# their own cost in 1.0 (Shockwave Totem 30 Mana at 20, Siege Ballista 121, Artillery Ballista 95: CostTypes [0]) keep
+# it: whether it is their placement's cost or their use's is UNVERIFIED (unchanged).
+TOTEM_PLACE_COST_1_0 = {"Ancestral Warrior Totem": (0.0, "952"), "Shockwave Totem": (0.3, "963"),
+                        "Spell Totem": (0.0, "the 1.0 export: no cost"),
+                        "Summon Ballista Totem": (0.0, "the 1.0 export: no cost")}
 
 
 def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
@@ -21773,8 +21784,9 @@ def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
     if not rules10.on() or name not in TOTEM_PLACE_COST_1_0:
         return 1.0, ""
     k, line = TOTEM_PLACE_COST_1_0[name]
-    return k, (f"1.0.0 line {line}: {name} " + ("has no Mana cost to place" if k == 0 else
-                                                  f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
+    where = f"1.0.0 line {line}" if line[:1].isdigit() else line
+    return k, (f"{where}: {name} " + ("has no Mana cost to place" if k == 0 else
+                                       f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
 
 
 def totem_place_rate(stats: dict) -> tuple[float, str]:

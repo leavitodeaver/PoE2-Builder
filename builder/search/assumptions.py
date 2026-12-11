@@ -21013,7 +21013,14 @@ class Assumptions:
             if summoner_cost > 0 or summoner_skill is not None and summoner_skill.name != main.name:
                 # (the main isn't the summoner: its own cost stays PoB's, at the replacement rate where PoB charges it a
                 # placement; the placements' cost is added to the spend)
-                if main_placed and duration > 0:
+                free_place = (rules10.on() and summoner_skill is not None  # (RECHECK3D: models.TOTEM_PLACE_COST_1_0)
+                              and models.totem_place_cost_1_0(summoner_skill.name)[0] == 0)
+                if main_placed and free_place:
+                    placed_share = 0.0
+                    how += (f"; {main.name}'s own cost, which PoB 0.5 charges a placement, isn't charged: "
+                            f"{summoner_skill.name} places for no cost in 1.0 (the 1.0 export) and {main.name}'s cost "
+                            "is paid at each use (line 868)")
+                elif main_placed and duration > 0:
                     placed_share = models.totem_cost_share(main_rate, placements)
                     how += (f"; {main.name}'s own cost, which PoB charges a placement ({number(own.get('ManaCost')):,.0f} "
                             f"Mana at {main_rate:.3f} a second), at that rate too: x{placed_share:.3f} (PoB's reading, likely not "
