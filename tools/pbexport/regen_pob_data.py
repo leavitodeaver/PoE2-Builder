@@ -106,6 +106,12 @@ def link_ggpk(src: Path, ggpk: Path) -> None:
                    capture_output=True)
 
 
+def export_check(result: int, stubs: bool, mapped: str, live_exists: bool) -> bool:
+    """(PBEXPORT2, AUDIT78) The manifest's checks.export: every script ok and no file missing (result 0) and, with stubs,
+    the stub classification ran ("ok": A67-136) and the build's live.json exists (A67-137)."""
+    return result == 0 and (not stubs or (mapped == "ok" and live_exists))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True, type=Path)
@@ -212,6 +218,16 @@ def main() -> int:
             m = re.search(r'"buildid"\s+"(\d+)"', manifest.read_text(encoding="utf-8", errors="replace"))
             build = m.group(1) if m else "?"
         label = label or f"game-{build}"
+        # (PBEXPORT2, AUDIT78 A67-137) The search offers a stub-added gem only when data/game-<build>/live.json marks it
+        # live (data10.stub_gems_not_live): with no live.json for THIS build every new gem stays out, silently. RELEASE_DAY
+        # step 1 (builder.data.gamefiles on the same install) writes it; this run must come after.
+        live = data10.live_json_path(build)
+        if not a.no_stubs and not live.is_file():
+            print(f"PBEXPORT2 WARNING: no {live} (RELEASE_DAY step 1, `uv run python -m builder.data.gamefiles`, must run "
+                  "BEFORE this): every stub-added gem stays out of the search; checks.export fails until it exists",
+                  flush=True)
+        # (AUDIT78 A67-136) a failed stub classification fails the export check: the borrowed statMaps are missing
+        export_ok = export_check(result, not a.no_stubs, mapped, live.is_file())
         pob_head = subprocess.run(["git", "-C", str(VENDOR_POB), "rev-parse", "--short", "HEAD"], capture_output=True,
                                   text=True, creationflags=NO_WINDOW).stdout.strip()
         out = data10.publish(src, label, {
@@ -220,7 +236,9 @@ def main() -> int:
             "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
-            "checks": {"export": "ok" if result == 0 else "failed", "sweep": None}}, make_current=not a.no_current)
+            "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)
+        if result == 0 and not export_ok:
+            result = 3  # (A67-136 / A67-137: a clean export whose stub mappings or liveness data are missing isn't clean)
         files = json.loads((out / "manifest.json").read_text(encoding="utf-8"))["files"]
         print(f"published {len(files)} files to {out} ({'NOT current: --no-current' if a.no_current else 'current'}); "
               f"engines use it under the 1.0 rules with POE2_POB_DATA=1.0"

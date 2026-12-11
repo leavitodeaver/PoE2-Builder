@@ -1,0 +1,67 @@
+"""PBEXPORT2: AUDIT78 A67-136 (a failed stub classification fails the overlay's check) and A67-137 (no liveness data
+for the overlay's game build fails it: else every stub-added gem stays out of the search, silently). Pure."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from builder.pob import data10
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "pbexport"))
+
+import regen_pob_data as regen  # noqa: E402
+
+
+def _overlay(folder: Path, **info) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "manifest.json").write_text(json.dumps({"label": "t", "files": [], **info}), encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def game_root(monkeypatch, tmp_path):
+    monkeypatch.setattr(data10, "ROOT", tmp_path)
+    return tmp_path
+
+
+def _live(root: Path, build: str) -> None:
+    (root / "data" / f"game-{build}").mkdir(parents=True)
+    (root / "data" / f"game-{build}" / "live.json").write_text('{"gems": {}}', encoding="utf-8")
+
+
+CHECKS = {"export": "ok", "sweep": {"report": "r.md"}}
+
+
+def test_a_failed_stub_classification_fails_the_check(game_root, tmp_path):
+    _live(game_root, "27308842")
+    bad = _overlay(tmp_path / "bad", stubs=True, game_build="27308842", checks=CHECKS,
+                   stub_mappings="failed (classify_stubs.py): the stubs carry the hand statMaps only")
+    assert not data10.checks_passed(bad)
+    good = _overlay(tmp_path / "good", stubs=True, game_build="27308842", checks=CHECKS, stub_mappings="ok")
+    assert data10.checks_passed(good)
+
+
+def test_no_live_json_for_the_build_fails_the_check_until_it_exists(game_root, tmp_path):
+    over = _overlay(tmp_path / "o", stubs=True, game_build="27308842", checks=CHECKS, stub_mappings="ok")
+    assert not data10.checks_passed(over)
+    assert data10.live_status("Flammability", over) == "no live.json for game build 27308842"
+    _live(game_root, "27308842")
+    assert data10.checks_passed(over)
+
+
+def test_an_overlay_without_stubs_needs_neither(game_root, tmp_path):
+    assert data10.checks_passed(_overlay(tmp_path / "n", stubs=False, game_build="1", checks=CHECKS))
+
+
+@pytest.mark.parametrize("result, stubs, mapped, live, ok", [
+    (0, True, "ok", True, True),
+    (0, True, "failed (classify_stubs.py): ...", True, False),  # A67-136
+    (0, True, "not run", True, False),
+    (0, True, "ok", False, False),  # A67-137
+    (3, True, "ok", True, False),
+    (0, False, "not run", False, True),  # --no-stubs
+])
+def test_regen_export_check(result, stubs, mapped, live, ok):
+    assert regen.export_check(result, stubs, mapped, live) is ok
