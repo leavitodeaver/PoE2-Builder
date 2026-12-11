@@ -728,3 +728,66 @@ def life_flask_poison_scale(lines: Iterable[str], flask_rates, length: float) ->
     scale = (1.0 - math.exp(-f * length)) / (f * length)
     return scale, (f"Poison on you removed on each Life Flask use ({f:.3f} a second: {how}): each {length:g} s Poison "
                    f"lasts {scale * length:.2f} s on average, x{scale:.2f} ({PREVIEW})")
+
+
+# "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed" (1 node,
+# Rhythm of Ice, TREAD4 CLAIMS 497; no PoB parse, no reader before: an UNDERCOUNT). 1.0.0 line 566: a Unique's Freeze
+# takes 3 Consumes to remove (models.CONSUMES_UNIQUE_10; "There are also methods available for increasing the number":
+# this is one). The chance is N% x the boss's Power (KeywordPopups Power: "Unique monsters always have 20 Power",
+# RESEARCH57 R57-3; models.boss_power with the build's Power lines, Redblade's doubling etc.), Surpassing (whole hundreds
+# certain, the rest a chance: the Impale line's reading), so on average chance / 100 more Consumes: +1 at 20 Power. Read in
+# models.consumes_to_remove (its Freeze, where the caller passes the stats; Frostfire's caller doesn't: 3, an UNDERCOUNT
+# there, said).
+FREEZE_EXTRA_CONSUME = re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per monster Power for Freeze you inflict to be "
+                                  r"Consumable \+1 time before being removed$", re.I)
+
+
+def freeze_extra_consumes(texts: Iterable[str], stats: dict | None = None) -> tuple[float, str]:
+    """(more Consumes a Freeze takes on average, how) from FREEZE_EXTRA_CONSUME lines at the boss's Power; (0, "")
+    without the line."""
+    texts = [(t or "").strip() for t in texts or ()]
+    per = _sum(FREEZE_EXTRA_CONSUME, texts)
+    if per <= 0:
+        return 0.0, ""
+    from builder.search import models
+
+    try:
+        power, basis = models.boss_power(texts, stats or {})
+    except Exception:
+        power, basis = float(models.BOSS_POWER), ""
+    chance = per * power
+    return chance / 100.0, (f"{per:g}% Surpassing chance per Power x the boss's Power {power:g}"
+                            + (f" ({basis})" if basis else "") + f" = {chance:g}%: +{chance / 100:.2f} Consumes ({PREVIEW})")
+
+
+# "Mana Flasks gain 0.5 charges per Second while they have less than 10 charges" (The Cup Runneth Over, TREAD2 CLAIMS 259;
+# no PoB parse, no reader before: 0, an UNDERCOUNT). The extra only flows while the flask holds under 10. Read for a flask
+# drunk as soon as it holds a use (charge-limited: it climbs from 0 to its charges a use C, then is drunk): it takes
+# min(10, C) / (g + e) s below 10 and max(0, C - 10) / g s above, g its other charge gain a second, e the line's; so its
+# charges a second become C / (that time) (with g = 0 and C > 10: it stops at 10, no use: the gain stays g). A flask held
+# back by the dips below full (uses_per_second's cap) sits at full and gains nothing from it: the cap there is unchanged.
+# The 0.5 is taken unscaled by "increased Flask Charges gained" (the lower reading; UNVERIFIED whether they apply).
+# Its other line ("Mana Flask Effects are not removed when Unreserved Mana is Filled if used while on Low Mana") isn't
+# read here (MODELS.tsv).
+MANA_LOW_CHARGES = re.compile(r"^Mana Flasks gain (\d+(?:\.\d+)?) charges per Second while they have less than (\d+) "
+                              r"charges$", re.I)
+
+
+def mana_low_charges(texts: Iterable[str]) -> tuple[float, float]:
+    """(charges a second the MANA_LOW_CHARGES lines add, the charge count they need to be under); (0, 0) without."""
+    found = [m for t in texts or () if (m := MANA_LOW_CHARGES.match((t or "").strip()))]
+    if not found:
+        return 0.0, 0.0
+    return sum(_num(m.group(1)) for m in found), max(_num(m.group(2)) for m in found)
+
+
+def low_charge_rate(base: float, per_use: float, extra: float, below: float) -> float:
+    """The flask's charges a second with `extra` a second while under `below` charges (MANA_LOW_CHARGES's note)."""
+    g, c = max(_num(base), 0.0), max(_num(per_use), 0.0)
+    if extra <= 0 or below <= 0 or c <= 0:
+        return g
+    low = min(below, c) / (g + extra)
+    if c > below and g <= 0:
+        return g
+    high = max(0.0, c - below) / g if c > below else 0.0
+    return max(g, c / (low + high))
