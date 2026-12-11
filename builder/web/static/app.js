@@ -690,6 +690,8 @@ function readForm() {
     owned_gems: ownedLists().gems,
     owned_augments: ownedLists().augments,
     owned_items: ownedItems.map((item) => ({ text: item.text, slot: item.slot })),
+    // (UI11) the inventory screen's per-slot picks (inventory.js; SLOTS1's schema.SlotPick)
+    slot_picks: globalThis.Inventory ? Inventory.list() : [],
     offhand: legacyOffhand || "any",
     weapon_swap: $("weapon_swap").value,
     defence: $("defence").value,
@@ -740,6 +742,7 @@ function writeForm(request) {
   renderChoices();
   ownedItems = (request.owned_items ?? []).map((item) => ({ ...item, read: null }));
   renderOwned();
+  globalThis.Inventory?.load(request.slot_picks ?? []); // (UI11)
   ownedItems.forEach((item) => readOwned(item.text, item.slot).then((read) => { item.read = read; renderOwned(); }).catch(() => {}));
   // (UI2) a saved name that is no entry (free text saved before 10 Dec) is dropped, with a note; a valid one gets its card
   for (const picker of singlePickers) picker.settle();
@@ -2178,6 +2181,7 @@ async function start() {
   }
   renderDamageInputs();
   setupOwned();
+  globalThis.Inventory?.setup(); // (UI11) the inventory screen
   $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });

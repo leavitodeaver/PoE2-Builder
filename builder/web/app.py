@@ -525,6 +525,64 @@ def validate(body: dict) -> dict:
     return {"issues": issues_of(parse_request(body))}
 
 
+@app.post("/api/slots/layout")
+def slots_layout(body: dict) -> dict:
+    """(UI11, additive; THE USER 11 Dec: the Build page's inventory screen, whose slots follow the build: "ritualist
+    having 3 ring slots and master at arms having 3 weapon swaps") The inventory screen this request's build can have:
+    SLOTS1's slot_picks.slot_layout (each slot's state yes / if / no, why, and whether PoB can score it) plus its notes."""
+    from builder.request import slot_picks
+
+    return slot_picks.slot_layout(parse_request(body), data)
+
+
+@app.get("/api/slots/options")
+def slots_options(slot: str, base: str | None = None) -> dict:
+    """(UI11, additive) What a slot's picker offers: its item classes, bases, uniques and rollable mod groups
+    (slot_picks.slot_options; with `base`: that base's groups)."""
+    from builder.request import slot_picks
+
+    if slot not in slot_picks.pick_slots():
+        raise HTTPException(404, detail=f"no slot named {slot!r}")
+    return slot_picks.slot_options(data, slot, base)
+
+
+class SlotCardBody(BaseModel):
+    slot: str
+    unique: str | None = None
+    base: str | None = None
+    mods: list[dict] = []
+    text: str | None = None
+
+
+@app.post("/api/slots/card")
+def slots_card(body: SlotCardBody) -> dict:
+    """(UI11, additive) The in-game item card a slot's pick shows (itemcard.js draws it): a unique's own card (PoB's
+    text, its current version), a base as a Normal item, a rare with must-have mods (their lines with '#' for the
+    numbers the optimizer picks), or a pasted item as the game copied it. {card, error, slot}."""
+    from builder.request.itemtext import parse
+    from builder.request.owned import read_item
+
+    if body.text:
+        read = read_item(body.text, data, body.slot)
+        return {"card": read.card, "error": read.error, "slot": read.slot, "slots": read.slots}
+    if body.unique:
+        found = next((u for u in data.uniques if u.get("name") == body.unique), None)
+        if found is None:
+            return {"card": None, "error": f"no unique named {body.unique!r}", "slot": body.slot}
+        return {"card": parse(found.get("raw") or "", data).card(), "error": None, "slot": body.slot}
+    lines = [str(m.get("line") or m.get("group") or "") for m in body.mods]
+    if body.base:
+        rarity = "Rare" if lines else "Normal"
+        name = "Rare: the optimizer fills the rest" if lines else body.base
+        text = "\n".join([f"Rarity: {rarity}", *([name] if lines else []), body.base, *lines])
+        return {"card": parse(text, data).card(), "error": None, "slot": body.slot}
+    if lines:
+        return {"card": {"rarity": "RARE", "name": "Rare: the optimizer fills the rest", "base": f"any {body.slot} base",
+                         "properties": [], "requires": {}, "mods": [{"text": line, "kind": "explicit"} for line in lines],
+                         "flags": []}, "error": None, "slot": body.slot}
+    return {"card": None, "error": "the pick names no item", "slot": body.slot}
+
+
 class OwnedBody(BaseModel):
     text: str
     slot: str | None = None

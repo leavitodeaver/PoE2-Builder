@@ -57,6 +57,7 @@
         <nav class="form-index" aria-label="Parts of the request">
           <button type="button" data-target="sec-character">Character</button>
           <button type="button" data-target="sec-choices">Require &amp; ban</button>
+          <button type="button" data-target="sec-gear">Gear</button>
           <button type="button" data-target="sec-owned">Your items</button>
           <button type="button" data-target="sec-defence">Defence</button>
           <button type="button" data-target="sec-budget">Budget &amp; goal</button>
@@ -94,6 +95,13 @@
           <table class="choices">
             <tbody id="choices"></tbody>
           </table>
+        </section>
+
+        <!-- (UI11; THE USER 11 Dec: "use a version of the game's inventory screen, so you could just click on a slot, add
+             whatever piece of gear you want in that slot") inventory.js draws it; its slots follow the build -->
+        <section id="sec-gear">
+          <h3>Gear <span class="hint">click a slot to choose what goes in it; an empty slot is the optimizer's choice</span></h3>
+          <div id="inventory" class="inventory"></div>
         </section>
 
         <section id="sec-owned">
@@ -320,6 +328,7 @@
 <script src="/static/itemcard.js"></script>
 <script src="/static/tree.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/inventory.js"></script>
 <script src="/static/live.js"></script>
 <script src="/static/shell.js"></script>
 </body>
