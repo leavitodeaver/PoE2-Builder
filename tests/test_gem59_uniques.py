@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from builder.data import DATA_ROOT, GameData, tool_uniques, tool_uniques_for_rules
+from builder.data import GameData, tool_uniques, tool_uniques_for_rules
 
 REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Protector", "Bones of Ullr",
             "Empire's Grasp", "Gloomform",  # (COV75: 1.0 texts, raw_1_0)
@@ -30,11 +30,17 @@ REPLACED = {"Nightfall", "Nebuloch", "Hateforge", "Prism Guardian", "Voll's Prot
 
 
 def pob_export() -> dict[str, str]:
-    """PoB's own unique texts by name (the dump GameData reads, before tool_uniques)."""
-    found = sorted(DATA_ROOT.glob("pob-*/uniques.json"))
-    if not found:
+    """PoB's own unique texts by name (the dump GameData reads, before tool_uniques).
+    (RECHECK3E, 11 Dec) data_dir(), not the newest-named pob-*: that was a 1.0-overlay dump (pob-<commit>-d10-<stamp>,
+    sorted after pob-<commit>) while no overlay was current (data/pob-data-1_0/current.txt.held), so Rondel of Fragility
+    read as "caught up" though every run still read PoB 0.5's text: retiring it then would offer 0.5's (30-50)% Damage
+    under the 1.0 rules (an OVERCOUNT)."""
+    from builder.data import data_dir
+
+    path = data_dir() / "uniques.json"
+    if not path.is_file():
         pytest.skip("no game-data dump; run `uv run python -m builder.data dump`")
-    return {u["name"]: u["raw"] for u in json.loads(found[-1].read_text(encoding="utf-8"))["uniques"]}
+    return {u["name"]: u["raw"] for u in json.loads(path.read_text(encoding="utf-8"))["uniques"]}
 
 
 def lines(raw: str) -> set[str]:
