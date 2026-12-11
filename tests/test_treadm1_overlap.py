@@ -82,6 +82,8 @@ def readers() -> list[tuple[str, re.Pattern]]:
               ("models.BANNER_RES", models.BANNER_RES), ("r10_tread_b.CHARGE_8S", r10_tread_b.CHARGE_8S)]
     found += [(f"models.AFTERSHOCK_LINES[{i}]", row[0]) for i, row in enumerate(models.AFTERSHOCK_LINES)]
     found += [(f"stealth.STEALTH_SIDE_LINES[{i}]", row[0]) for i, row in enumerate(stealth.STEALTH_SIDE_LINES)]
+    # (R10 NEWS4) the Ambush's Darkness cap and the detection-range note (stealth.ambush_inputs / stealth_side)
+    found += [("stealth.MAX_DARKNESS_LINE", stealth.MAX_DARKNESS_LINE), ("stealth.DETECTION_LINE", stealth.DETECTION_LINE)]
     return found
 
 

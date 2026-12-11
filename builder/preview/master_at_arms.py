@@ -93,7 +93,11 @@ MANIFOLD_LINES = [("Gain an additional Weapon Set", False), ("Select 1 free Weap
 # Artefacts 30): PoB 0.5 doesn't parse it (probe POE2T15147), so it goes as PoB's own weapon multiplier,
 # GlobalWeaponAttributeRequirements INC -N (CalcPerform 1816: weapons only; the probe: a Temple Maul's 52 Str -> 41 at
 # -20, the helmet's 19 unchanged). PoB's ReqStr / ReqDex / ReqInt then carry it into the search's requirement checks.
-WEAPON_REQUIREMENT = re.compile(r"^Weapons have (\d+(?:\.\d+)?)% reduced Attribute Requirements$")
+# (R10 NEWD5, AUDIT75 A67-122, an UNDERCOUNT once merged) GGG's tree export 73854d1 words both lines "Martial Weapons
+# have N% reduced Attribute Requirements" (r10-newd 67966b867 sends that wording): both wordings are read. PoB's
+# multiplier cuts every weapon's requirement, a held non-Martial weapon's too (a small OVERCOUNT on requirements only,
+# no DPS: LOW; the Lessons in War skills need a Martial weapon anyway).
+WEAPON_REQUIREMENT = re.compile(r"^(?:Martial )?Weapons have (\d+(?:\.\d+)?)% reduced Attribute Requirements$")
 MANIFOLD_POINTS = 6  # (R10 NEWS3: "6 Passive Skill Points become Weapon Set Skill Points")
 
 MASTERY_LINES = {

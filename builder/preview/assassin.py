@@ -5,7 +5,7 @@ Not allocatable in PoB 0.5 (no Shadow class in its tree): (R10 NEWS2, AUDIT69 A6
 virtual ascendancy on 1.0 requests (builder/preview/shadow.py: the Shadow sent to PoB as a Monk, its nodes chosen in a
 choice round). Each model switches on for a node the build has (allocated: the virtual allocation, else facts' passives
 whose ascendancy is "Assassin", a 1.0 PoB tree). Lines PoB parses (pob_text, POE2T15129: Reaper's Touch's 15% more
-against Unique enemies, Lethal Venom's 30% faster Poison) go to PoB as assumption lines (shadow.shadow_model); these
+against Rare and Unique enemies (NEWD4: GGG's tree export 73854d1), Lethal Venom's 30% faster Poison) go to PoB as assumption lines (shadow.shadow_model); these
 models cover what PoB can't:
 - Dark Fortune: 3 Darkness a second, spent by each Ambush (stealth.ambush_model reads dark_fortune_regen);
 - First Blood's Bloodstalker and Veil of Night / Elusive Shade's Into The Shadows: Stealth entries (Ambushes) and Shades
@@ -32,11 +32,16 @@ DARK_FORTUNE_REGEN = 3.0  # (official: "Regenerate 3 Darkness per second")
 FIRST_BLOOD, BLOODSTALKER = "First Blood", "Bloodstalker"
 BLOODSTALKER_COOLDOWN = 9.0  # (the Bloodstalker card, level 18)
 BLOODSTALKER_CAST = 0.60  # (the card's Cast Time; PoB's when it gives one)
+# (R10 NEWD4) Death's Dagger, Bloodstalker's second tab at level 1 (GGG's tree export 73854d1 node 19530): "Attack
+# Damage: 265%". Triggered only when the Prey is slain: 0 on a lone boss (a note, not a score)
+DEATHS_DAGGER_L1 = 2.65
 VEIL_OF_NIGHT, ELUSIVE_SHADE, INTO_THE_SHADOWS = "Veil of Night", "Elusive Shade", "Into The Shadows"
 INTO_THE_SHADOWS_COOLDOWN = 8.0  # (the Into The Shadows card, level 18: Triggered when you are Hit)
 LETHAL_VENOM = "Lethal Venom"
-NECROTIC_CHANCE = 0.20  # ("20% chance to be re-inflicted as Necrotic Poison after expiring")
-NECROTIC_SECONDS = 20.0  # ("with an unscalable duration of 20 seconds")
+# (R10 NEWD4: GGG's tree export 73854d1 node 22050, '1.0.0 preview', 1.0 PREVIEW: subject to change) "50% chance to be
+# re-inflicted as Necrotic Poison after expiring, with an unscalable duration of 16 seconds" (the screenshots' 20% / 20 s)
+NECROTIC_CHANCE = 0.50
+NECROTIC_SECONDS = 16.0
 SOUL_COLLECTOR = "Soul Collector"
 MARKED_FOR_DEATH = "Marked for Death"
 PROSPEROS_BLADE = "Prospero's Blade"
@@ -98,14 +103,29 @@ def bloodstalker_use(build: Any) -> tuple[float, float, str] | None:
     return rate, models.number((row or {}).get("castTime")) or BLOODSTALKER_CAST, how
 
 
+def into_shadows_rate(build: Any, stats: dict) -> tuple[float, str, float]:
+    """(R10 NEWS4, split out of stealth_entries) (Into The Shadows' Stealth entries a second, the boss cadence's how, the
+    build's Cooldown Recovery): each landing boss Hit, at most once per its 8 s cooldown over the build's global Cooldown
+    Recovery; 0 without Veil of Night / Elusive Shade."""
+    from builder.preview import duplicity
+    from builder.preview.infiltrator import recovery_ratio
+
+    if not allocated(build) & {VEIL_OF_NIGHT, ELUSIVE_SHADE}:
+        return 0.0, "", 1.0
+    hits, _, hit_how = duplicity.boss_hit_rate(stats)
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    except Exception:
+        groups = []
+    recovery = recovery_ratio(build, groups)[0] if groups else 1.0
+    return min(hits, recovery / INTO_THE_SHADOWS_COOLDOWN), hit_how, recovery
+
+
 def stealth_entries(build: Any, stats: dict) -> tuple[float, list[str], list[str]]:
     """(Stealth entries a second from the Assassin's granted skills, how, play lines). Bloodstalker: as the build uses it
     (bloodstalker_use: pressed, its cooldown with the build's Cooldown Recovery; its casts charged in assassin_model).
     Into The Shadows: each landing boss Hit, at most once per its 8 s cooldown over the build's global Cooldown Recovery
-    (duplicity.boss_hit_rate: the boss preset's cadence). Each entry also makes a Shade."""
-    from builder.preview import duplicity
-    from builder.preview.infiltrator import recovery_ratio
-
+    (duplicity.boss_hit_rate: the boss preset's cadence; into_shadows_rate). Each entry also makes a Shade."""
     have = allocated(build)
     rate, how, play = 0.0, [], []
     if FIRST_BLOOD in have:
@@ -115,13 +135,7 @@ def stealth_entries(build: Any, stats: dict) -> tuple[float, list[str], list[str
             how.append(f"Bloodstalker {use[0]:.3f}/s ({use[2]})")
             play.append("press Bloodstalker on cooldown to enter Stealth")
     if have & {VEIL_OF_NIGHT, ELUSIVE_SHADE}:
-        hits, _, hit_how = duplicity.boss_hit_rate(stats)
-        try:
-            groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
-        except Exception:
-            groups = []
-        recovery = recovery_ratio(build, groups)[0] if groups else 1.0
-        r = min(hits, recovery / INTO_THE_SHADOWS_COOLDOWN)
+        r, hit_how, recovery = into_shadows_rate(build, stats)
         rate += r
         how.append(f"Into The Shadows on the boss's landing Hits ({hit_how}), at most every "
                    f"{INTO_THE_SHADOWS_COOLDOWN / recovery:.2f} s ({INTO_THE_SHADOWS_COOLDOWN:g} s / {recovery:.2f} "
@@ -135,10 +149,11 @@ def lethal_venom_factor(poison_dps: float, potential: float, limit: float, secon
     """(the main's Poison DPS with Lethal Venom over PoB's, Necrotic Poisons on the boss). PoB's Poison DPS is one Poison's
     x min(stacks, limit), stacks = PoisonStackPotential x limit (models' reading, MECH116 / R60-12); Lethal Venom keeps
     min(stacks, 1) regular Poison, and each that expires (min(stacks, 1) / its duration a second) comes back Necrotic at
-    20% for 20 s, any number at once: Necrotic Poisons on the boss = 0.2 x 20 x min(stacks, 1) / duration, each taken
+    50% for 16 s (the tree export 73854d1), any number at once: Necrotic Poisons on the boss = 0.5 x 16 x min(stacks,
+    1) / duration, each taken
     as one regular Poison's DPS (its magnitude unchanged: MEDIUM-LOW). (AUDIT68 A67-57 (b): models.necrotic_poison_dps
     is the home for a Necrotic Poison from an UNSCALABLE hit (base magnitude and base duration); here the Necrotic is a
-    scaled Poison re-inflicted with a fixed 20 s, so its DPS is PoB's own per-Poison DPS: a different input, the same
+    scaled Poison re-inflicted with a fixed 16 s, so its DPS is PoB's own per-Poison DPS: a different input, the same
     'outside the limit' rule.)"""
     limit = max(limit, 1.0)
     stacks = max(potential, 0.0) * limit
@@ -171,8 +186,9 @@ def lethal_venom_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], 
             [{"label": label, "value": f"x{1 + k:.2f}", "confidence": "MEDIUM",
               "basis": (f"PoB's Poison {poison:.0f} DPS ({models.number(read.get('PoisonStackPotential')) * limit:.2f} "
                         f"Poisons' worth, limit {limit:g}): Lethal Venom holds ONE regular Poison on the boss (a new one "
-                        f"can't be inflicted while it lasts), and 20% of those expiring (every {seconds:.2f} s) come back "
-                        f"Necrotic for 20 s with no limit: {necrotic:.2f} Necrotic Poisons alongside: x{factor:.2f} of the "
+                        f"can't be inflicted while it lasts), and {NECROTIC_CHANCE:.0%} of those expiring (every "
+                        f"{seconds:.2f} s) come back Necrotic for {NECROTIC_SECONDS:g} s with no limit (GGG's tree "
+                        f"export 73854d1; the screenshots said 20% / 20 s): {necrotic:.2f} Necrotic Poisons alongside: x{factor:.2f} of the "
                         f"Poison, x{1 + k:.2f} of the skill. The first Poison stays even if a stronger one comes (not "
                         f"modelled, small); the 30% faster line PoB's (RE-CHECK at 1.0){ASTERISK}")}])
 
@@ -292,10 +308,13 @@ def assassin_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list
             share = min(1.0, use[0] * use[1])
             mods = mods + [{**models.raw_mod("DPS", "MORE", -100.0 * share, main.name),
                             models.PLAYER_TIME_KEY: "Bloodstalker's casts"}]
-        notes.append({"label": f"Death's Dagger (Bloodstalker): a GAP{ASTERISK}", "value": "?", "confidence": "LOW",
+        notes.append({"label": f"Death's Dagger (Bloodstalker){ASTERISK}", "value": 0, "confidence": "MEDIUM",
                       "basis": ("Triggered when your Prey is slain: with a lone boss the boss is the Prey, so nothing "
-                                "before the kill; its numbers are unpublished. Bloodstalker's Stealth and Shade are in "
-                                f"the Ambush line{ASTERISK}")})
+                                f"before the kill: 0. Its card at level 1 ({DEATHS_DAGGER_L1:.0%} Attack Damage; can't be "
+                                "Evaded; always Chains from Deathmarked targets; 35% less while Dual Wielding; Hits "
+                                "ignore Enemy Monster Physical Damage Reduction: GGG's tree export 73854d1 node 19530, "
+                                "1.0 PREVIEW: subject to change; other levels unpublished) scores nothing here. "
+                                f"Bloodstalker's Stealth and Shade are in the Ambush line{ASTERISK}")})
     if DARK_FORTUNE in have:  # (AUDIT68 A67-57 (a): Darkness and Rage fight for space: R103-1's Darkness popup)
         rage = models.number(build.call("stats", fields=["Rage"]).get("Rage"))
         if rage > 0:

@@ -1,5 +1,5 @@
 {
- "about": "The Infiltrator (the Shadow's 1.0 ascendancy, 1.0.0 line 82 'New Ascendancy: The Infiltrator'): the notables' text is GGG's OFFICIAL text (post 683's Infiltrator_Part1 / Part2 screenshots, word for word: RESEARCH103 R103-2), MEDIUM-HIGH until the 11 Dec PassiveSkills (RE-CHECK); the two small nodes (Dissimulation, Deceptive Coin) stay the fan wiki's (LOW). Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree): the tool allocates it as a virtual ascendancy on 1.0 requests (builder/preview/shadow.py, R10 NEWS2, AUDIT69 A67-62); builder/preview/infiltrator.py's models switch on for each node held. pob_text: lines PoB's parser reads (real PoB parseLines POE2T15129; sent as assumption lines by shadow.shadow_model); model: what PoB can't. Layout: Expert Planning, Leave No Trace, Stolen Sight -> Perfect Crime, three Targets (Maligaro's Workshop, The Lord's Labyrinth, Cadigan's Forge: choose 1 of 4) -> The Grand Heist (choose 1 of 3, after any Target). Point costs unpublished.",
+ "about": "The Infiltrator (the Shadow's 1.0 ascendancy, 1.0.0 line 82 'New Ascendancy: The Infiltrator'): the notables' text is GGG's OFFICIAL text (post 683's Infiltrator_Part1 / Part2 screenshots, word for word: RESEARCH103 R103-2), MEDIUM-HIGH until the 11 Dec PassiveSkills (RE-CHECK); the two small nodes (Dissimulation, Deceptive Coin) stay the fan wiki's (LOW). Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree): the tool allocates it as a virtual ascendancy on 1.0 requests (builder/preview/shadow.py, R10 NEWS2, AUDIT69 A67-62); builder/preview/infiltrator.py's models switch on for each node held. pob_text: lines PoB's parser reads (real PoB parseLines POE2T15129; sent as assumption lines by shadow.shadow_model); model: what PoB can't. Layout: Expert Planning, Leave No Trace, Stolen Sight -> Perfect Crime, three Targets (Maligaro's Workshop, The Lord's Labyrinth, Cadigan's Forge: choose 1 of 4) -> The Grand Heist (choose 1 of 3, after any Target). Point costs unpublished. (R10 NEWD4) The small nodes are GGG's tree export 73854d1's (shadow.PATH_SMALLS); the fan wiki's Dissimulation / Deceptive Coin are not in it and are removed. Expert Planning's line is the export's 'Non-Instant Skills with Cooldowns have +1 Cooldown Use' (1.0 PREVIEW: subject to change).",
  "source": "GGG's post 683 'Content Update 1.0.0' screenshots Infiltrator_Part1.png / Infiltrator_Part2.png (official), read by RESEARCH103 (research/ascendancies-1-0-official-r103.md R103-2, 9 Dec 2026); small nodes: fextralife's Infiltrator page (fan wiki, R101-10)",
  "nodes": [
   {
@@ -7,7 +7,7 @@
    "kind": "notable",
    "lines": [
     "30% increased Cooldown Recovery Rate",
-    "Non-Instant Skills have +1 Cooldown Use"
+    "Non-Instant Skills with Cooldowns have +1 Cooldown Use"
    ],
    "pob_text": [
     "30% increased Cooldown Recovery Rate",
@@ -56,32 +56,6 @@
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   },
   {
-   "name": "Dissimulation",
-   "kind": "minor",
-   "lines": [
-    "15% increased Light Radius",
-    "+1 to Shade Limit",
-    "Shades have 25% increased maximum Life"
-   ],
-   "dps": "one more Shade repeating the Ambush (stealth.py's Shade count)",
-   "model": "stealth.py's Shade limit +1",
-   "confidence": "LOW (fan wiki only: not on GGG's screenshots, which never show small nodes' text; RESEARCH103 R103-2)",
-   "pob_text": [
-    "15% increased Light Radius"
-   ]
-  },
-  {
-   "name": "Deceptive Coin",
-   "kind": "minor",
-   "lines": [
-    "+1 to Shade Limit",
-    "25% chance for Damage of Enemies Hitting you to be Unlucky"
-   ],
-   "dps": "one more Shade repeating the Ambush",
-   "model": "stealth.py's Shade limit +1; the Unlucky part is defence",
-   "confidence": "LOW (fan wiki only: not on GGG's screenshots, which never show small nodes' text; RESEARCH103 R103-2)"
-  },
-  {
    "name": "Maligaro's Workshop",
    "kind": "notable",
    "lines": [
@@ -128,10 +102,10 @@
    "lines": [
     "Select one option to allocate: Grants Item: Maligaro's Perfection | Grants Skill: Izaro's Prototype | Grants Skill: Cadigan's Masterwork",
     "Maligaro's Perfection (item): Grants Skill: Level 1 Maligaro's Extraction; Extract an additional Impale on Hit",
-    "Izaro's Prototype (Totem; AoE, Duration, Nova; level 18; 78 Mana): holds your Hazards in stasis, preventing them from being Triggered by enemies; periodically releases a Pulse, detonating and Rearming the Hazards; Totem duration 10 seconds; Limit 1 Totem; Pulse radius 4 metres; Pulses every 2 seconds; Modifiers to Cooldown Recovery Rate also apply to Pulse frequency",
+    "Izaro's Prototype (Totem; AoE, Duration, Nova; level 18; 78 Mana): holds your Hazards in stasis, preventing them from being Triggered by enemies; periodically releases a Pulse, detonating and Rearming the Hazards; Totem duration 10 seconds; Limit 1 Totem; Pulse radius 4 metres; Pulses every 2.5 seconds; Modifiers to Cooldown Recovery Rate also apply to Pulse frequency; Detonated Hazards deal 30% less Damage (GGG tree export 73854d1 node 42151 option 42117, level 1, 1.0 PREVIEW: subject to change; the screenshots read every 2 seconds and had no 30% less)",
     "Cadigan's Masterwork (Buff; Persistent; level 18): a Masterwork Verisium Sentry grants random Runic Modifiers, changing between areas: 52% one, 35% two, 13% three"
    ],
-   "dps": "Izaro's Prototype: each Hazard near the boss detonates every pulse (2 s / the build's Cooldown Recovery) until its duration ends, each detonation also firing Dart Traps; Maligaro's Perfection: one more Impale Extracted a hit",
+   "dps": "Izaro's Prototype: each Hazard near the boss detonates every pulse (2.5 s / the build's Cooldown Recovery; each detonation at 30% less damage, tree export 73854d1) until its duration ends, each detonation also firing Dart Traps; Maligaro's Perfection: one more Impale Extracted a hit",
    "model": "infiltrator.izaro_model: the main Hazard skill's hits x min(pulses a Hazard lives, pulses x the Limit / Hazards placed) (its duration from PoB; at least the one detonation without it), side Hazard skills likewise in Dart Traps' count; the totem taken as kept up at the boss (one cast every 10 s, its time not taken off: a small OVERCOUNT, LOW); Maligaro's Perfection: infiltrator.spectral_model's extra Extraction (min(Impales inflicted, extracted + 1) a hit); Maligaro's Extraction (level 1 as shown; row: level 20) and Cadigan's Masterwork (the Runic Modifier pool unpublished: a GAP row, never a zero) not scored",
    "confidence": "MEDIUM-HIGH (GGG's official screenshots, post 683, RESEARCH103 R103-2; RE-CHECK at the 11 Dec PassiveSkills)"
   }

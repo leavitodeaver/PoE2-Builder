@@ -37,6 +37,12 @@ DARKNESS_MAX = 30
 DARKNESS_MORE = 0.02
 DARKNESS_MORE_POE2DB = 0.03
 SHADE_LIMIT = 3
+# (R10 NEWD5, AUDIT75 A67-119) "+N to Shade Limit" read by meaning from the build's own lines (shade_limit): GGG's tree
+# export 73854d1 has it on two MAIN-TREE notables, 5207 Dissimulation and 19206 Deceptive Coin ("+1 to [Shade] Limit",
+# ascendancyId null), and ITEMS2's Nightwalker (an only_1_0 unique) carries "+2 to Shade Limit". PoB 0.5 has neither
+# node nor the line's stat, so today the line reaches sourceLines only from the unique; the 1.0 tree's notables count
+# once a 1.0 tree is searchable. 1.0 PREVIEW: subject to change.
+SHADE_LIMIT_LINE = re.compile(r"^\+(\d+) to (?:maximum )?Shade Limit$", re.IGNORECASE)
 SHADE_SECONDS = 6.0
 SHADE_DAMAGE = 0.5
 AMBUSH_SKILLS = frozenset({"Shadow Assault", "Viper Strike"})  # (poe2db's Ambushing page lists them among 1.0's gems here)
@@ -68,6 +74,208 @@ def cloak_guard(darkness: float, consume: float, cycle: float) -> tuple[float, f
 def grim_bargain_darkness(crits_per_second: float, cycle: float) -> float:
     """Darkness Grim Bargain adds over one Stealth cycle: 5 a Critical Hit (poe2db 1.0, provisional)."""
     return GRIM_DARKNESS_ON_CRIT * max(0.0, crits_per_second) * max(0.0, cycle)
+
+
+def shade_limit(build: Any) -> tuple[int, str]:
+    """(the build's Shade Limit, how): the default 3 plus every "+N to Shade Limit" on its allocated passives and equipped
+    items (PoB's sourceLines; the note at SHADE_LIMIT). The lines unread: the default, said."""
+    try:
+        entries = build.call("sourceLines")["lines"]
+    except Exception as error:  # (said in the row, not silent)
+        return SHADE_LIMIT, f"limit {SHADE_LIMIT} (the build's lines not read: {type(error).__name__})"
+    adds = []
+    for entry in entries or []:
+        text = str(entry.get("text") or "").replace("[", "").replace("]", "").strip()
+        if m := SHADE_LIMIT_LINE.match(text):
+            adds.append((int(m.group(1)), str(entry.get("source") or "?")))
+    limit = SHADE_LIMIT + sum(n for n, _ in adds)
+    return limit, (f"limit {limit}: {SHADE_LIMIT} + " + ", ".join(f"{n} ({src})" for n, src in adds) if adds else
+                   f"limit {SHADE_LIMIT}")
+
+
+# (R10 NEWS4, 1.0 PREVIEW: GGG's tree export 73854d1, data/pob-tree-1_0; subject to change) The 1.0 tree's Ambush /
+# Darkness / Stealth / Shade lines read by meaning, from the build's allocated passives and equipped items (PoB's
+# sourceLines) plus, on the 0.5 path's virtual Shadow (builder/preview/shadow.py), the small nodes it holds on its
+# notables' routes (PATH_SMALLS, which never reach PoB's lines). The model lines go through the ledger
+# (ledger/entries/news4-tree10.yaml: mult:AmbushDamage, mult:DarknessConsume, mult:ShadeLife);
+# "+N to Maximum Darkness" PoB parses (to its 0.5 Acolyte of Chayula pool, ModParser 174), so it is matched here.
+MAX_DARKNESS_LINE = re.compile(r"^\+(\d+) to Maximum Darkness$", re.IGNORECASE)
+
+
+def tree_lines(build: Any) -> list[dict]:
+    """The build's lines ({'source', 'text'}): PoB's sourceLines, and the virtual Shadow's held route smalls (0.5 path)."""
+    try:
+        lines = list(build.call("sourceLines")["lines"] or [])
+    except Exception:  # noqa: BLE001 (a stand-in build without the read: none)
+        lines = []
+    try:
+        from builder.preview import shadow
+
+        if shadow.is_shadow(build):
+            have = shadow.allocation(build).get("nodes") or []
+            lines += [{"source": f"passive:{node}", "text": text} for _, node, line, _ in shadow.path_smalls(have)
+                      for text in line.split("; ")]
+    except Exception:  # noqa: BLE001 (no virtual Shadow on this build)
+        pass
+    return lines
+
+
+def ambush_inputs(build: Any) -> dict:
+    """(R10 NEWS4) The build's 1.0 tree inputs to the Ambush: {'max': maximum Darkness (30 + every "+N to Maximum
+    Darkness"), 'consume': summed "count as consuming N% increased amount of Darkness" (%), 'damage': summed "N%
+    increased Damage with Ambushing Skills" (%), 'shade_life': summed "Shades have N% increased maximum Life" (%),
+'how': the sources}."""
+    from builder.search import models
+
+    lines = tree_lines(build)
+    adds = []
+    for entry in lines:
+        text = str(entry.get("text") or "").replace("[", "").replace("]", "").strip()
+        if m := MAX_DARKNESS_LINE.match(text):
+            adds.append(int(m.group(1)))
+    inputs = models.read_inputs([{"source": str(e.get("source") or "?"), "text": str(e.get("text") or "")}
+                                 for e in lines])
+    out = {"max": DARKNESS_MAX + sum(adds), "consume": inputs.total("DarknessConsume"),
+           "damage": inputs.total("AmbushDamage"), "shade_life": inputs.total("ShadeLife")}
+    out["how"] = ", ".join(s for s in (
+        f"maximum Darkness {out['max']} ({DARKNESS_MAX} + {' + '.join(map(str, adds))})" if adds else "",
+        f"Darkness consumed {out['consume']:+g}%" if out["consume"] else "",
+        f"{out['damage']:+g}% increased Damage with Ambushing Skills" if out["damage"] else "") if s)
+    return out
+
+
+def skill_damage_inc(build: Any, stats: dict) -> tuple[float, str]:
+    """(the main skill's summed increased Damage as a fraction, how): PoB's per-type sums (bridge.mainDamageInc)
+    weighted by the hit's per-type average (MainHand.<Type>HitAverage, else the top-level one); no read: 0 (the upper
+    reading of an 'increased' line, said)."""
+    from builder.search import models
+
+    try:
+        sums = build.call("mainDamageInc") or {}
+    except Exception:  # noqa: BLE001
+        sums = {}
+    if not sums.get("found"):
+        return 0.0, "the skill's increased Damage not read: taken as 0 (an upper reading)"
+    kinds = ("physical", "fire", "cold", "lightning")
+    try:
+        got = build.call("stats", fields=[f"{p}{k.title()}HitAverage" for k in kinds for p in ("MainHand.", "")])
+    except Exception:  # noqa: BLE001
+        got = {}
+    got = {**got, **{k: v for k, v in stats.items() if k.endswith("HitAverage")}}
+    weights = {k: models.number(got.get(f"MainHand.{k.title()}HitAverage")) or models.number(got.get(f"{k.title()}HitAverage"))
+               for k in kinds}
+    total = sum(weights.values())
+    if total <= 0:
+        return models.number(sums.get("physical")) / 100, "the skill's Physical increased Damage (no per-type hit read)"
+    inc = sum(weights[k] / total * models.number(sums.get(k)) for k in kinds) / 100
+    return inc, f"the skill's {100 * inc:+.0f}% increased Damage (PoB's, weighted by its hit's damage types)"
+
+
+def ambush_damage_factor(extra_pct: float, skill_inc: float) -> float:
+    """An Ambush hit's damage with "N% increased Damage with Ambushing Skills" over without: (1 + skill + N) / (1 + skill)."""
+    return max(0.0, 1 + skill_inc + extra_pct / 100) / max(0.01, 1 + skill_inc)
+
+
+def stealth_breaks(build: Any, read: dict, total: float, triggered: float, window: float) -> dict:
+    """(R10 NEWS4) The Stealth entries a landing boss Hit breaks before their Ambush (poe2db Stealth, 1.0: "Dealing or
+    taking Hit damage ... breaks Stealth"; until now every entry was taken to reach its Ambush: an OVERCOUNT). Stealth
+    lasts `window` s (one main-skill use). Entries at a random point of the boss's cadence (Shroud, Bloodstalker) meet a
+    landing Hit with chance min(1, window x landing Hits a second); entries made BY a Hit (`triggered`: Into The Shadows,
+    Duplicity) only when the next boss Hit comes within the window (then at the landing share). Veil of Night: Deflected
+    Hits don't break it (PoB's DeflectChance). Elusive Shade: every Hit in Stealth is Deflected. {'kept', 'lost', 'hits_in':
+    the share of landing Hits that land in Stealth, 'chance', 'effect' (PoB's Deflect chance / effect, 0-1), 'veil',
+    'elusive', 'how'}."""
+    from builder.preview import assassin as asn
+    from builder.preview import duplicity as dup
+    from builder.search import boss_hits, models
+
+    land, every, _ = dup.boss_hit_rate(read)
+    have = asn.allocated(build)
+    veil, elusive = asn.VEIL_OF_NIGHT in have, asn.ELUSIVE_SHADE in have
+    try:
+        got = {**build.call("stats", fields=["DeflectChance", "DeflectEffect"]), **read}
+    except Exception:  # (a stand-in build without the read)
+        got = dict(read)
+    chance = min(1.0, max(0.0, models.number(got.get("DeflectChance")) / 100))
+    effect = min(1.0, max(0.0, models.number(got.get("DeflectEffect")) / 100))
+    out = {"kept": total, "lost": 0.0, "hits_in": 0.0, "chance": chance, "effect": effect, "veil": veil,
+           "elusive": elusive, "how": ""}
+    if land <= 0 or window <= 0 or total <= 0:
+        out["how"] = "no landing boss Hit read: no Stealth broken"
+        return out
+    share = boss_hits.land_share(read) if every > 0 else 0.0
+    triggered = min(triggered, total)
+    p_free = min(1.0, window * land)
+    p_hit = share if every > 0 and window >= 1 / every else 0.0
+    keep = (1 - chance) if veil else 1.0  # (Veil of Night: a Deflected Hit doesn't break it)
+    breaking = (total - triggered) * p_free + triggered * p_hit
+    out["lost"] = breaking * keep
+    out["kept"] = total - out["lost"]
+    out["hits_in"] = min(1.0, breaking / land)
+    out["how"] = (f"a landing boss Hit in the {window:.2f} s of Stealth before the Ambush breaks it: "
+                  f"{100 * p_free:.0f}% of entries made between Hits, {100 * p_hit:.0f}% of those made by a Hit"
+                  + (f", less the {chance:.0%} Deflected (Veil of Night)" if veil else "")
+                  + f": {out['lost']:.3f} of {total:.3f} entries a second lost")
+    return out
+
+
+DETECTION_LINE = re.compile(r"^Enemies within \d+ metres have \d+% reduced Stealth detection range$", re.IGNORECASE)
+SHADOWCLOAK_PER_REMNANT = 5.0  # (Dark Fortune: "Darkness Remnants you create also grant 5 Shadowcloak")
+
+
+def stealth_side(build: Any, read: dict, brk: dict, window: float, name: str, baited: float = 0.0
+                 ) -> tuple[list[dict], list[dict]]:
+    """(R10 NEWS4; 1.0 PREVIEW, GGG's tree export 73854d1) The Stealth cycle's defence and sustain rows (mods, notes):
+    Elusive Shade's "Deflect all Hits while in Stealth" on the landing Hits that land in Stealth (stealth_breaks); Dark
+    Fortune's Shadowcloak from the Darkness Remnants the build makes (Engulf in Darkness's explosions: poe2db Shadowcloak, 1.0:
+    "-1 Pre-mitigation Physical Damage from Hits" a stack, lost as it mitigates); the detection-range line named. (The
+    tree's "Mana Regeneration rate while in Stealth" is TREAD3's STEALTH_SIDE_LINES, at its own Stealth share.)"""
+    from builder.preview import assassin as asn
+    from builder.preview import duplicity as dup
+    from builder.search import boss_hits, models
+
+    mods: list[dict] = []
+    notes: list[dict] = []
+    if brk["elusive"]:
+        c, e, q = brk["chance"], brk["effect"], brk["hits_in"]
+        less = 100 * q * e * (1 - c) / (1 - c * e) if q > 0 and e > 0 and c * e < 1 else 0.0
+        if less > 0:
+            mods.append(models.line("1% less Damage taken from Hits", less, tag="ElusiveShade"))
+        notes.append({"label": f"Elusive Shade: Deflect all Hits while in Stealth{ASTERISK}", "value": round(less / 100, 4),
+                      "confidence": "LOW",
+                      "basis": (f"{q:.1%} of the boss's landing Hits land in Stealth ({brk['how']}); each is Deflected "
+                                f"({e:.0%} of its damage prevented, PoB's Deflect effect) instead of {c:.0%} of the time: "
+                                f"{less:.2f}% less Damage taken from Hits, given to PoB"
+                                + ("" if e > 0 else " (no Deflect effect read: 0)")
+                                + f". Row: the boss can't find you in Stealth, no Hit lands there: 0{ASTERISK}"),
+                      "play": f"Ambush soon after entering Stealth: a Hit taken in Stealth is Deflected but breaks it{ASTERISK}"})
+    if brk["veil"]:
+        notes.append({"label": f"Veil of Night: Deflected Hits do not break Stealth{ASTERISK}", "value": round(brk["chance"], 3),
+                      "confidence": "LOW",
+                      "basis": (f"PoB's {brk['chance']:.0%} Deflect chance keeps that share of the Stealth a landing Hit "
+                                f"would break ({brk['how']}): counted in the Ambush rate{ASTERISK}")})
+    if asn.DARK_FORTUNE in asn.allocated(build):
+        explosions = dup.engulf_explosions(read, name, baited)[0] if baited > 0 else 0.0
+        land = dup.boss_hit_rate(read)[0]
+        phys = boss_hits.mean_hits(boss_hits.boss_name(read)).get("Physical", 0.0)
+        stacks = SHADOWCLOAK_PER_REMNANT * explosions / land if land > 0 else 0.0
+        less = 100 * min(stacks, phys) / phys if phys > 0 else 0.0
+        if less > 0:
+            mods.append(models.line("1% less Physical Damage taken from Hits", less, tag="Shadowcloak"))
+        notes.append({"label": f"Dark Fortune's Shadowcloak{ASTERISK}", "value": round(less / 100, 4), "confidence": "LOW",
+                      "basis": (f"5 Shadowcloak a Darkness Remnant the build creates: {explosions:.3f} a second "
+                                f"(Engulf in Darkness's explosions; no other Darkness Remnant source is read: an UNDERCOUNT "
+                                f"if the build has one) = {stacks:,.1f} stacks between landing Hits, each -1 Physical "
+                                f"damage before mitigation, against the preset's {phys:,.0f} average Physical Hit: "
+                                f"{less:.2f}% less Physical Damage taken from Hits, given to PoB (poe2db Shadowcloak, 1.0)"
+                                f"{ASTERISK}")})
+    if any(DETECTION_LINE.match(str(e.get("text") or "")) for e in tree_lines(build)):
+        notes.append({"label": f"Reduced Stealth detection range{ASTERISK}", "value": 0, "confidence": "LOW",
+                      "basis": (f"No detection range is published (poe2db Stealth, 1.0: Unique Monsters have 'extremely "
+                                f"large' ranges and lash out wildly at a hidden player); the model breaks Stealth only by "
+                                f"Hits (stealth_breaks), never by detection, so less range moves nothing here: 0, a GAP "
+                                f"(UNVERIFIED), not a no-effect claim{ASTERISK}")})
+    return mods, notes
 
 
 def shades_alive(cycle: float, seconds: float = SHADE_SECONDS, limit: int = SHADE_LIMIT) -> int:
@@ -113,15 +321,19 @@ def shades_at_ambush(cycle: float, delay: float, hit_every: float, hits_to_kill:
 
 def ambush_more(ambush_rate: float, uses: float, darkness: float, shades: int,
                 knives: float = 1.0, consume: float = 1.0,
-                shade_damage: float = SHADE_DAMAGE) -> tuple[float, float, float]:
+                shade_damage: float = SHADE_DAMAGE, cap: float = DARKNESS_MAX, ambush: float = 1.0,
+                shade_ambush: float = 1.0) -> tuple[float, float, float]:
     """(average more damage over all the main skill's uses, an Ambush's multiplier, the share of uses that Ambush).
     `knives`: an Ambush's knives on the boss over a plain use's (Whirling Blades' knives per Darkness spent).
     `consume`: Darkness counted as consumed per point held (Grim Bargain: 1.1). `shade_damage`: a Shade's part of the
-    Ambush (50% less: 0.5; the tree's "increased damage with Shades" scales it, shade_inputs)."""
+    Ambush (50% less: 0.5; the tree's "increased damage with Shades" scales it, shade_inputs). (R10 NEWS4) `cap`: the
+    build's maximum Darkness (ambush_inputs); `ambush`: the player's Ambushing hit's "increased Damage with Ambushing
+    Skills" factor (ambush_damage_factor); `shade_ambush`: the same on the Shades' repeats (1: not counted there)."""
     if ambush_rate <= 0 or uses <= 0:
         return 0.0, 1.0, 0.0
     share = min(1.0, ambush_rate / uses)
-    each = (1 + DARKNESS_MORE * min(darkness, DARKNESS_MAX) * consume) * (1 + shade_damage * shades) * knives
+    each = ((1 + DARKNESS_MORE * min(darkness, cap) * consume) * (ambush + shade_damage * shades * shade_ambush)
+            * knives)
     return share * (each - 1), each, share
 
 
@@ -140,7 +352,7 @@ def knife_ambush(build: Any, main: Any, stats: dict, darkness: float, ambush_rat
     stats = {**stats, **build.call("stats", fields=knives.FIELDS)}
     if row["knives"].get("stealth_version", {}).get("hits") is False:
         return {"no_hit": True, "row": knives.spectral_row(build, main, stats, ambush_rate), "ratio": 0.0}
-    per = row["knives"].get("per_darkness_on_ambush", 0) * min(darkness, DARKNESS_MAX)
+    per = row["knives"].get("per_darkness_on_ambush", 0) * darkness  # (capped by the caller: the build's maximum)
     if per <= 0:
         return {"no_hit": False, "row": "", "ratio": 1.0}
     dual = models.number(stats.get("OffHand.AverageHit")) > 0
@@ -295,21 +507,41 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                      "basis": ("Shroud / Duplicity is in the build but isn't used"
                                + (f" (Shroud: no rate read{': ' + why if why else ''})" if group is not None else "")
                                + ": 0")}] + extra
+    # (R10 NEWS4) a landing boss Hit in Stealth breaks it before the Ambush (stealth_breaks; row: the boss can't find you)
+    from builder.preview import assassin as _asn
+
+    its = _asn.into_shadows_rate(build, read)[0] if entry_nodes else 0.0
+    brk = stealth_breaks(build, read, total, baited + its, 1 / speed)
+    unbroken_total = total
+    brk_mods, brk_notes = stealth_side(build, read, brk, 1 / speed, name, baited)
+    if brk["kept"] <= 0:
+        return brk_mods, [{"label": LABEL, "value": 0, "confidence": "LOW",
+                           "basis": f"{sources}, but {brk['how']}: no Ambush lands (row: the boss can't find you in "
+                                    f"Stealth, every entry Ambushes){ASTERISK}"}] + extra + brk_notes
+    total = brk["kept"]
     # (its cooldown doesn't recover in Stealth, which lasts until the Ambush: one main-skill use later, LOW)
     cycle = 1 / total + 1 / speed
-    conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)) / total
+    # (R10 NEWS4: over EVERY entry, kept or broken: Conceal's 10 rides on each Shroud / Duplicity Stealth, so its share
+    # of the Ambushes that land stays the same; dividing by the kept ones alone gave more than 10, POE2T15151)
+    conceal = DARKNESS_ON_STEALTH * (used * _concealed(group) + baited * _concealed(baiter)) / unbroken_total
     explosions, boom = dup.engulf_explosions(read, name, baited)
     gain, gained = dup.darkness_gain(read, name, baited, explosions)
     grim = _stealth_group(groups, GRIM_BARGAIN) is not None and name != GRIM_BARGAIN
     crits = models.crits_per_second(models.at_main_share(read)) if grim else 0.0
     grim_gain = grim_bargain_darkness(crits, cycle) if grim else 0.0
-    consume = 1 + GRIM_CONSUME_MORE if grim else 1.0
+    # (R10 NEWS4) the 1.0 tree's lines (ambush_inputs): maximum Darkness, "count as consuming N% increased amount of
+    # Darkness" (added to Grim Bargain's 10%: both 'increased'), "N% increased Damage with Ambushing Skills"
+    tree = ambush_inputs(build)
+    cap = tree["max"]
+    consume = (1 + GRIM_CONSUME_MORE if grim else 1.0) + tree["consume"] / 100
     fortune = asn.dark_fortune_regen(build) * cycle  # (Dark Fortune: 3 Darkness a second between Ambushes)
-    darkness = min(DARKNESS_MAX, conceal + gain * cycle + grim_gain + fortune)
+    darkness = min(cap, conceal + gain * cycle + grim_gain + fortune)
+    skill_inc, inc_how = skill_damage_inc(build, stats) if tree["damage"] else (0.0, "")
+    amb_f = ambush_damage_factor(tree["damage"], skill_inc)
     melee = "Melee" in types
-    from builder.preview.infiltrator import shade_limit_bonus  # (NEWS1: Dissimulation / Deceptive Coin, provisional)
-
-    limit = SHADE_LIMIT + shade_limit_bonus(build)
+    # (R10 NEWD5, AUDIT75 A67-119: NEWD4's note here was wrong) Dissimulation / Deceptive Coin are MAIN-TREE notables in
+    # GGG's tree export 73854d1 (5207 / 19206), not Infiltrator nodes: the limit is read by meaning (shade_limit)
+    limit, limit_how = shade_limit(build)
     shade_seconds, shade_part, shade_how = shade_inputs(build)  # (TREAD3: the tree's Shade lines)
     from builder.preview.infiltrator import scapegoat_shades  # (NEWS1: Perfect Crime's Scapegoat, R103-2)
 
@@ -335,6 +567,7 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
     except Exception:  # noqa: BLE001
         side_texts = []
     side_mods, side_notes = stealth_side_lines(side_texts, stealth_side_shares(1 / cycle, speed, uses), name)
+    side_mods, side_notes = brk_mods + side_mods, brk_notes + side_notes  # (R10 NEWS4: stealth_side's rows too)
     knife = knife_ambush(build, main, stats, darkness, 1 / cycle)
     if knife is not None and knife["no_hit"]:  # (PREVIEW4: Ethereal Knives' Stealth version deals no damage)
         share = min(1.0, (1 / cycle) / uses) if uses > 0 else 0.0
@@ -346,14 +579,23 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
                   "play": f"Don't use {name} from Stealth for damage: its Stealth throw deals none{ASTERISK}"}] + extra
                 + side_notes)
     ratio = knife["ratio"] if knife else 1.0
-    more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, shade_damage=shade_part)
-    plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, shade_damage=shade_part)
-    bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, shade_damage=shade_part)
+    kw = {"shade_damage": shade_part, "cap": cap, "ambush": amb_f}
+    more, each, share = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, **kw)
+    plain, _, _ = ambush_more(1 / cycle, uses, darkness, 0, ratio, consume, **kw)
+    bare, _, _ = ambush_more(1 / cycle, uses, conceal, shades, ratio, consume, **kw)
     lived = shades_alive(cycle, limit=limit, seconds=shade_seconds) if melee and baited > 0 else shades
-    living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, shade_damage=shade_part)
-    without_grim, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, conceal + gain * cycle), shades, ratio, shade_damage=shade_part)
-    survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, shade_damage=shade_part)
-    one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, shade_damage=shade_part)
+    living, _, _ = ambush_more(1 / cycle, uses, darkness, lived, ratio, consume, **kw)
+    without_grim, _, _ = ambush_more(1 / cycle, uses, min(cap, conceal + gain * cycle + fortune), shades, ratio,
+                                      1 + tree["consume"] / 100, **kw)
+    survived, _, _ = ambush_more(1 / cycle, uses, darkness, survive, ratio, consume, **kw)
+    one_hit_more, _, _ = ambush_more(1 / cycle, uses, darkness, one_hit, ratio, consume, **kw)
+    # (R10 NEWS4) rows for the tree's lines: without them; Ambushing damage on the Shades' repeats too (UNVERIFIED:
+    # poe2db's Ambushing page calls any Hit of an Ambushing Attack an Ambushing Hit and is silent on a Shade's repeat)
+    bare_tree, _, _ = ambush_more(1 / cycle, uses, min(DARKNESS_MAX, darkness), shades, ratio,
+                                  (1 + GRIM_CONSUME_MORE if grim else 1.0), shade_damage=shade_part)
+    shade_amb, _, _ = ambush_more(1 / cycle, uses, darkness, shades, ratio, consume, shade_ambush=amb_f, **kw)
+    tree_on = bool(tree["how"])
+    whole, _, _ = ambush_more(1 / (1 / unbroken_total + 1 / speed), uses, darkness, shades, ratio, consume, **kw)
     if more <= 0:
         return side_mods, [{"label": LABEL, "value": 0, "confidence": "LOW",
                      "basis": f"{sources}: an Ambush every {cycle:.2f} s, but no Darkness (no Conceal, no Engulf, no "
@@ -365,12 +607,15 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f"; Dark Fortune +{fortune:.1f} a cycle (3 a second)" if fortune > 0 else "")
              + (f"; Grim Bargain +{grim_gain:.1f} a cycle from {crits:.2f} crits a second of {name}, each Darkness "
                 f"counted as {consume:.1f}" if grim else "")
-             + f"; at most {DARKNESS_MAX}), {shades:.3g} Shade(s) repeating it at 50% less"
+             + (f"; the tree's Darkness Effect: each Darkness counted as {consume:.2f}" if tree["consume"] else "")
+             + f"; at most {cap:g}), {shades:.3g} Shade(s) repeating it at 50% less ({limit_how})"
              + (f" ({goat_how})" if goat > 0 else "")
              + (f" ({soak_how})" if soak_how else "")
              + (f", +{darkness:.0f} knives for the Darkness spent (x{ratio:.2f} the knives on the boss)"
                 if knife and ratio != 1.0 else "")
              + (f" ({shade_how})" if shade_how else "")
+             + (f", {tree['damage']:+g}% increased Damage with Ambushing Skills beside {inc_how}: x{amb_f:.3f} on "
+                f"your Ambushing hit (not on the Shades' repeats)" if tree["damage"] else "")
              + f", x{each:.2f} in all. Shades are taken to be in range (LOW: no range is published)"
              + (", Duplicity's Shade taken to die to the Hit it takes (327 Life)" if baited > 0 else "")
              + f". Rows: with them {more:+.1%} DPS on average, with none in range {plain:+.1%}"
@@ -379,6 +624,11 @@ def ambush_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[d
              + (f", Duplicity's Shades living their 6 s too ({lived}) {living:+.1%}" if lived != shades else "")
              + (f", Shades survive their 6 s ({survive}) {survived:+.1%}, one Hit kills one ({one_hit:.3g}) "
                 f"{one_hit_more:+.1%}" if soak_how else "")
+             + (f", without the 1.0 tree's Ambush / Darkness lines ({tree['how']}) {bare_tree:+.1%}" if tree_on else "")
+             + (f", the Ambushing damage on the Shades' repeats too {shade_amb:+.1%}" if tree["damage"] and shades
+                else "")
+             + (f". Stealth broken by Hits: {brk['how']}; row: the boss can't find you in Stealth (no entry lost) "
+                f"{whole:+.1%}" if brk["lost"] > 0 else "")
              + f". Other Darkness sources aren't counted (an UNDERCOUNT){ASTERISK}")
     plays = []
     if used > 0:

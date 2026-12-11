@@ -68,6 +68,12 @@ def test_reduced_weapon_requirements_go_as_pobs_weapon_multiplier(monkeypatch):
     assert req(model(monkeypatch, bare(manifold=True))[0]) == [-20.0]
     assert req(model(monkeypatch, bare(manifold=True, tradition="Vaal"))[0]) == [-30.0, -20.0]
     assert req(model(monkeypatch, bare())[0]) == []
+    # (R10 NEWD5, AUDIT75 A67-122) GGG's tree export 73854d1 wording, "Martial Weapons have ...", read the same
+    for text in ("Martial Weapons have 20% reduced Attribute Requirements",
+                 "Martial Weapons have 30% reduced Attribute Requirements"):
+        m = maa.WEAPON_REQUIREMENT.match(text)
+        assert m and float(m.group(1)) in (20.0, 30.0)
+    assert not maa.WEAPON_REQUIREMENT.match("Armour has 20% reduced Attribute Requirements")
 
 
 def test_the_weapon_set_points_go_to_pob_and_leave_the_main_set_as_it_is(monkeypatch):

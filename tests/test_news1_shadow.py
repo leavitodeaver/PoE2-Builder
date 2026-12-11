@@ -345,19 +345,25 @@ def _infiltrator_build(have: list[str], groups: list[dict], rates: dict[int, lis
 
 def test_the_infiltrators_nodes_carry_ggg_official_text():
     # RESEARCH103 R103-2: the notables word for word from GGG's post 683 screenshots (MEDIUM-HIGH, RE-CHECK at 11 Dec);
-    # the two small nodes stay the fan wiki's (LOW); Leave No Trace is the node the fan list missed
-    from builder.preview import infiltrator
+    # (NEWD4) the fan wiki's two small nodes are gone: GGG's tree export 73854d1's smalls are shadow.PATH_SMALLS;
+    # Leave No Trace is the node the fan list missed
+    from builder.preview import infiltrator, shadow
 
     data = json.loads((ROOT / "builder" / "preview" / "infiltrator.json").read_text(encoding="utf-8"))
     assert "OFFICIAL" in data["about"] and "post 683" in data["source"] and "R103-2" in data["source"]
     nodes = {n["name"]: n for n in infiltrator.nodes()}
-    assert len(nodes) == 10 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
-    small = {infiltrator.DISSIMULATION, infiltrator.DECEPTIVE_COIN}
-    assert all(n["confidence"].startswith("LOW (fan wiki") for k, n in nodes.items() if k in small)
-    assert all(n["confidence"].startswith("MEDIUM-HIGH") for k, n in nodes.items() if k not in small)
+    assert len(nodes) == 8 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
+    assert not {"Dissimulation", "Deceptive Coin"} & set(nodes) and not hasattr(infiltrator, "shade_limit_bonus")
+    assert all(n["confidence"].startswith("MEDIUM-HIGH") for n in nodes.values())
+    assert "Non-Instant Skills with Cooldowns have +1 Cooldown Use" in nodes["Expert Planning"]["lines"]
+    # every Shadow notable (both ascendancies) has its route's small; The Grand Heist by its held Target
+    assert set(shadow.LAYOUT[shadow.INFILTRATOR]) <= set(shadow.PATH_SMALLS)
+    assert set(shadow.LAYOUT[shadow.ASSASSIN]) <= set(shadow.PATH_SMALLS)
+    heist = shadow.path_smalls(["Maligaro's Workshop", "The Grand Heist"])
+    assert heist[1] == ("The Grand Heist", 37563, "15% increased Impale Magnitude", "15% increased Impale Effect")
     assert nodes["Leave No Trace"]["lines"] == ["Non-Persistent Area Fire Skills are Detonators",
                                                 "Skills detonated by Detonators deal 20% more Damage"]
-    assert any("Pulses every 2 seconds" in x for x in nodes["The Grand Heist"]["lines"])
+    assert any("Pulses every 2.5 seconds" in x and "Detonated Hazards deal 30% less Damage" in x for x in nodes["The Grand Heist"]["lines"])
     assert any("cooldown 3.00 s" in x for x in nodes["Perfect Crime"]["lines"])
     assert any("60% of the stored damage" in x for x in nodes["Maligaro's Workshop"]["lines"])
     assert set(infiltrator.NOT_SCORED) <= set(nodes)
@@ -378,10 +384,10 @@ def test_infiltrator_shade_limit_and_expert_planning_come_from_the_builds_own_no
     from builder.preview import contingency, infiltrator, stealth
     from builder.search import conditions, models
 
-    both = _infiltrator_build(["Dissimulation", "Deceptive Coin"], [], {})
-    assert infiltrator.shade_limit_bonus(both) == 2 and infiltrator.allocated(both) == {"Dissimulation", "Deceptive Coin"}
-    assert stealth.shades_alive(0.5, limit=stealth.SHADE_LIMIT + 2) == 5 and stealth.shades_alive(0.5) == 3
-    assert infiltrator.shade_limit_bonus(_infiltrator_build([], [], {})) == 0
+    # (NEWD4) Dissimulation / Deceptive Coin aren't Infiltrator nodes; (NEWD5, A67-119) they are main-tree notables,
+    # read by meaning with every '+N to Shade Limit' line (test_the_shade_limit_is_read_from_passives_and_items)
+    both = _infiltrator_build(["Stolen Sight", "Perfect Crime"], [], {})
+    assert infiltrator.allocated(both) == {"Stolen Sight", "Perfect Crime"} and stealth.shades_alive(0.5) == 3
     assert infiltrator.allocated(SimpleNamespace(call=lambda *a, **k: 1 / 0)) == frozenset()  # (a stand-in: none)
     # Expert Planning: Contingency Plan's refresh gives Fire Trap's 2 stored uses + 1
     groups = [{"index": 3, "gems": [{"name": "Contingency Plan"}]}]
@@ -485,11 +491,14 @@ def test_the_cooldown_recovery_is_the_builds_global_one_not_a_skills_local_one()
 
 
 def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(monkeypatch):
-    # R103-2: a pulse every 2 s / Cooldown Recovery sets off every Hazard lying within 4 m and rearms it
+    # R103-2: a pulse every 2.5 s / Cooldown Recovery (GGG's tree export 73854d1, NEWD4; the screenshots read 2 s) sets
+    # off every Hazard lying within 4 m and rearms it, each detonation at 30% less damage
     from types import SimpleNamespace
 
     from builder.preview import infiltrator
     from builder.search import conditions, models
+
+    assert (infiltrator.IZARO_PULSE, infiltrator.IZARO_DETONATED_LESS) == (2.5, 0.30)
 
     assert infiltrator.izaro_factor(0.5, 1.0, 6.0) == pytest.approx(3.0)  # (6 lying, 0.5 pulses / s, over 1 a second)
     assert infiltrator.izaro_factor(0.5, 1.0, 6.0, limit=2) == pytest.approx(1.0)  # (the Limit holds 2: as without)
@@ -501,7 +510,8 @@ def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(m
         {"name": "Maligaro's Perfection"}])) == infiltrator.MALIGAROS_PERFECTION
     assert infiltrator.heist_option(_heist_build(["Leave No Trace"], [{"index": 1, "gems": [
         {"name": "Izaro's Prototype"}]}], {})) is None
-    # Dart Traps' count: a side Caltrops lasting 8 s, placed 0.2 a second, pulsed every 2 s: x4 its detonations
+    # Dart Traps' count: a side Caltrops lasting 8 s, placed 0.2 a second, pulsed every 2.5 s: x3.2 its detonations
+    # (the count: the 30% less is on their damage, not their number)
     groups = [{"index": 1, "gems": [{"name": "Shadow Extraction"}]}, {"index": 2, "gems": [{"name": "Caltrops"}]},
               {"index": 3, "gems": [{"name": "Izaro's Prototype"}]}]
     rates = {1: [{"name": "Shadow Extraction"}], 2: [{"name": "Caltrops", "duration": 8.0}],
@@ -512,13 +522,15 @@ def test_izaros_prototype_detonates_and_rearms_hazards_from_their_own_duration(m
     monkeypatch.setattr(models, "press_choices", lambda build: None)
     monkeypatch.setattr(conditions, "skill_use_rate", lambda row, presses: (0.2, "its rate", False))
     total, parts, _ = infiltrator.detonations(build, SimpleNamespace(name="Shadow Extraction"), {"Speed": 1.0})
-    assert total == pytest.approx(0.2 * 4) and "Izaro's pulses" in parts[0]
+    assert total == pytest.approx(0.2 * 3.2) and "Izaro's pulses" in parts[0]
     # on a main Hazard skill's own hits: over its Rearm (PoB's)
     groups[1]["gems"].append({"name": "Rearm I"})
     build = _heist_build(["The Grand Heist"], groups, rates, stats={"Duration": 8.0})
     build.ctx.gems.update({"Caltrops": {"tags": ["hazard"], "skillTypes": ["Attack"]}})
     mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Caltrops", group=2), {"Speed": 0.2})
-    assert mods[0]["value"] == pytest.approx(100 * (4 / 1.25 - 1), abs=1e-3) and "Izaro's Prototype" in notes[0]["play"]
+    # x3.2 detonations at 30% less (x2.24), over Rearm I's x1.25
+    assert mods[0]["value"] == pytest.approx(100 * (3.2 * 0.7 / 1.25 - 1), abs=1e-3)
+    assert "Izaro's Prototype" in notes[0]["play"] and "30% less" in notes[0]["basis"]
     # (A67-55) its casts are charged to your time: 0.2 a second (the stub's rate) x its 0.5 s fallback cast
     assert mods[-1][models.PLAYER_TIME_KEY] == "Izaro's Prototype's casts" and mods[-1]["value"] == pytest.approx(-10)
     mods, notes = infiltrator.izaro_model(build, SimpleNamespace(name="Shadow Extraction", group=1), {"Speed": 1.0})
@@ -637,7 +649,9 @@ def test_the_assassins_nodes_carry_ggg_official_text():
     assert "OFFICIAL" in data["about"] and "R103-1" in data["source"]
     nodes = {n["name"]: n for n in assassin.nodes()}
     assert len(nodes) == 8 and all(n["lines"] and n["dps"] and n["model"] for n in nodes.values())
-    assert nodes["Reaper's Touch"]["pob_text"] == ["15% more Damage against Unique enemies"]
+    # (NEWD4: GGG's tree export 73854d1 node 12799: Rare AND Unique; PoB's ModParser 2094 reads it, RareOrUnique)
+    assert nodes["Reaper's Touch"]["pob_text"] == ["15% more Damage against Rare and Unique enemies"]
+    assert "15% more Damage against Rare and Unique enemies" in nodes["Reaper's Touch"]["lines"]
     assert nodes["Lethal Venom"]["pob_text"] == ["Poisons you inflict deal Damage 30% faster"]
     assert "Regenerate 3 Darkness per second" in nodes["Dark Fortune"]["lines"]
     assert "GAP" in nodes["Prospero's Blade"]["model"]
@@ -646,16 +660,18 @@ def test_the_assassins_nodes_carry_ggg_official_text():
 def test_lethal_venom_holds_one_poison_and_brings_some_back_necrotic():
     from builder.preview import assassin
 
-    # a limit of 4 and 3 Poisons' worth: one held, 20% of those expiring every 2 s back for 20 s: 2 Necrotic: x1.0
+    # (R10 NEWD4: GGG's tree export 73854d1 node 22050: 50% for 16 s, was the screenshots' 20% / 20 s)
+    assert (assassin.NECROTIC_CHANCE, assassin.NECROTIC_SECONDS) == (0.5, 16.0)
+    # a limit of 4 and 3 Poisons' worth: one held, 50% of those expiring every 2 s back for 16 s: 4 Necrotic: x5/3
     factor, necrotic = assassin.lethal_venom_factor(300.0, 0.75, 4.0, 2.0)
-    assert necrotic == pytest.approx(2.0) and factor == pytest.approx(3 / 3)
-    # the default limit of 1, a 4 s Poison 30% faster: 0.2 x 20 / (4 / 1.3) Necrotic beside the one
+    assert necrotic == pytest.approx(4.0) and factor == pytest.approx(5 / 3)
+    # the default limit of 1, a 4 s Poison 30% faster: 0.5 x 16 / (4 / 1.3) Necrotic beside the one
     factor, necrotic = assassin.lethal_venom_factor(100.0, 1.0, 1.0, 4 / 1.3)
-    assert necrotic == pytest.approx(1.3) and factor == pytest.approx(2.3)
+    assert necrotic == pytest.approx(2.6) and factor == pytest.approx(3.6)
     assert assassin.lethal_venom_factor(0.0, 1.0, 1.0, 4.0) == (1.0, 0.0)  # (no Poison: nothing)
     # a stacking build (limit 10, 10 Poisons' worth) loses its stacks: the OVERCOUNT trap
     factor, _ = assassin.lethal_venom_factor(1000.0, 1.0, 10.0, 4.0)
-    assert factor == pytest.approx((1 + 1.0) / 10)
+    assert factor == pytest.approx((1 + 2.0) / 10)
 
 
 def test_the_assassins_stealth_entries_come_from_its_skills_and_the_bosss_hits(monkeypatch):
@@ -675,10 +691,13 @@ def test_the_assassins_stealth_entries_come_from_its_skills_and_the_bosss_hits(m
     assert assassin.dark_fortune_regen(_assassin_build(["First Blood"])) == 0.0
 
 
-def test_dark_fortune_fills_the_darkness_bloodstalkers_ambush_spends():
+def test_dark_fortune_fills_the_darkness_bloodstalkers_ambush_spends(monkeypatch):
     from types import SimpleNamespace
 
-    from builder.preview import stealth
+    from builder.preview import duplicity, stealth
+
+    # (R10 NEWS4) no boss Hits read: no Stealth broken before its Ambush (stealth_breaks; tests/test_news4_tree10.py)
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.0, 0.0, "no boss cadence read"))
 
     gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
     main = SimpleNamespace(name="Test Strike")
@@ -708,6 +727,10 @@ def test_the_assassins_unscored_parts_each_carry_a_note():
     labels = " | ".join(n["label"] for n in notes)
     assert mods == [] and "Killstreak" in labels and "Assassin's Mark" in labels and "GAP" in labels
     assert "Dark Fortune" in labels  # (no Stealth entry: 0 with a play line, never silent)
+    # (NEWD4) Death's Dagger: its level-1 265% from GGG's tree export 73854d1 (node 19530); 0 on a lone boss, no GAP
+    _, dagger_notes = assassin.assassin_model(_assassin_build(["First Blood"]), SimpleNamespace(name="Test Strike"), {})
+    dagger = next(n for n in dagger_notes if n["label"].startswith("Death's Dagger"))
+    assert dagger["value"] == 0 and "265%" in dagger["basis"] and "GAP" not in dagger["label"]
     # (A67-57) a Rage build: Darkness pushes Rage out: labelled
     rage = _assassin_build(["Dark Fortune"], stats={"Rage": 20})
     assert any("vs Rage" in n["label"] for n in assassin.assassin_model(rage, SimpleNamespace(name="T"), {})[1])
@@ -808,7 +831,17 @@ def test_perfect_crime_shades_live_until_the_bosss_hits_wear_them_down(monkeypat
     kill, every, how = infiltrator.perfect_crime_soak(pc, stats)
     assert (kill, every) == (1, 2.0) and "2,000 off" in how
     monkeypatch.setattr("builder.search.boss_hits.type_taken", lambda read: 3000.0)
+    # (R10 NEWS4) Shade Life by meaning: no "Shades have N% increased maximum Life" line, 1433; the route small 60377's
+    # 20% (GGG's tree export 73854d1; on the 0.5 path stealth.tree_lines adds the virtual route's smalls): 1433 x 1.2
     assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433)
+    assert "1,433 Life" in infiltrator.perfect_crime_soak(pc, stats)[2]
+    monkeypatch.setattr(stealth, "tree_lines", lambda build: [
+        {"source": "passive:60377", "text": "Shades have 20% increased maximum Life"}])
+    assert infiltrator.perfect_crime_soak(pc, stats)[0] == 3  # (600 a Hit: 3 Hits for 1433 x 1.2)
+    assert "1,720 Life" in infiltrator.perfect_crime_soak(pc, stats)[2]
+    monkeypatch.undo()
+    monkeypatch.setattr(duplicity, "boss_hit_rate", lambda stats: (0.5, 0.5, "every 2 s"))
+    monkeypatch.setattr("builder.search.boss_hits.type_taken", lambda read: 3000.0)
     assert infiltrator.perfect_crime_soak(_infiltrator_build([], [], {}), stats) is None
     # in the Ambush: Bloodstalker's Shades under Perfect Crime's soak are fewer than the 6 s reading, rows both ways
     gems = {"Test Strike": {"skillTypes": ["Attack", "Melee"]}}
@@ -826,3 +859,26 @@ def test_perfect_crime_shades_live_until_the_bosss_hits_wear_them_down(monkeypat
     basis = worn[1][0]["basis"]
     assert 0 < worn[0][0]["scale"] < plain[0][0]["scale"]  # (2/3 of a Shade, against the 6 s reading's 1)
     assert "Perfect Crime" in basis and "Shades survive their 6 s" in basis and "one Hit kills one" in basis
+
+
+def test_the_shade_limit_is_read_from_passives_and_items():
+    """(R10 NEWD5, AUDIT75 A67-119) "+N to Shade Limit" by meaning from the build's sourceLines: GGG's tree export
+    73854d1's main-tree notables 5207 Dissimulation / 19206 Deceptive Coin (+1 each, the export's "[Shade]" markup too)
+    and ITEMS2's Nightwalker (+2); no line: 3; the lines unread: 3, said. Shadow Assault's dashes use the same limit."""
+    from types import SimpleNamespace
+
+    from builder.preview import stealth
+    from builder.preview.skills import shade_dashes
+
+    lines = [{"source": "passive:Dissimulation", "text": "+1 to Shade Limit"},
+             {"source": "passive:Deceptive Coin", "text": "+1 to [Shade] Limit"},
+             {"source": "Boots: Nightwalker", "text": "+2 to Shade Limit"},
+             {"source": "passive:Shade Duration", "text": "15% increased Shade duration"}]
+    build = SimpleNamespace(call=lambda name, **_: {"lines": lines})
+    limit, how = stealth.shade_limit(build)
+    assert limit == 7 and "Nightwalker" in how and "Dissimulation" in how
+    assert stealth.shade_limit(SimpleNamespace(call=lambda name, **_: {"lines": lines[3:]})) == (3, "limit 3")
+    limit, how = stealth.shade_limit(SimpleNamespace(call=lambda *a, **k: 1 / 0))
+    assert limit == 3 and "not read" in how
+    assert stealth.shades_alive(0.5, limit=7) == 7 and stealth.shades_alive(0.5) == 3
+    assert shade_dashes(3.0, 7) == (1.0, 6) and shade_dashes(3.0) == (1.0, 3)  # (a Final Strike a second, 6 s)

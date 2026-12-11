@@ -1,13 +1,14 @@
 """The Infiltrator's nodes (NEWS1; 1.0.0 line 82): GGG's OFFICIAL text (post 683's screenshots, RESEARCH103 R103-2,
-MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK); the small nodes Dissimulation / Deceptive Coin stay the fan wiki's
-(LOW: no screenshot shows small nodes' text).
+MEDIUM-HIGH until the 11 Dec PassiveSkills: RE-CHECK); (R10 NEWD4) the small nodes are GGG's tree export 73854d1's
+(shadow.PATH_SMALLS). Dissimulation / Deceptive Coin aren't Infiltrator nodes: (R10 NEWD5, AUDIT75 A67-119) the
+export has them as MAIN-TREE notables (5207 / 19206, "+1 to Shade Limit"), read by meaning with every other "+N to
+Shade Limit" line (stealth.shade_limit).
 
 Not allocatable in PoB 0.5 (no Shadow class or ascendancy in its tree): (R10 NEWS2, AUDIT69 A67-62) the tool allocates
 it as a virtual ascendancy on 1.0 requests (builder/preview/shadow.py). Each model below switches on for a node the
 build has (allocated: the virtual allocation, else facts' passives whose ascendancy is "Infiltrator", a 1.0 PoB tree);
 a choice node's option also by its granted skill or item in the build. Lines PoB parses (pob_text, POE2T15129) go
 to PoB as assumption lines (shadow.shadow_model); these models cover what PoB can't:
-- Dissimulation, Deceptive Coin: +1 Shade Limit each (stealth.py's Shades repeating the Ambush; limit 3 -> 5);
 - Expert Planning: +1 Cooldown Use: one more throw a Contingency Plan refresh (contingency.py);
 - Leave No Trace: non-Persistent Area Fire skills are Detonators, and what Detonators set off deals 20% more
   (leave_no_trace_model);
@@ -32,7 +33,6 @@ from builder.preview import ASTERISK
 
 HERE = Path(__file__).parent
 INFILTRATOR = "Infiltrator"
-DISSIMULATION, DECEPTIVE_COIN = "Dissimulation", "Deceptive Coin"
 EXPERT_PLANNING = "Expert Planning"
 LORDS_LABYRINTH = "The Lord's Labyrinth"
 # Dart Traps (poe2db 1.0, read 8 Dec 2026, provisional: level 18, Attack, 120% Attack Damage, cooldown 0.40 s with 5
@@ -52,10 +52,22 @@ MALIGAROS_PERFECTION, IZAROS_PROTOTYPE, CADIGANS_MASTERWORK = ("Maligaro's Perfe
                                                               "Cadigan's Masterwork")
 PERFECT_CRIME = "Perfect Crime"
 SCAPEGOAT_COOLDOWN = 3.0  # (the Scapegoat card, level 18: "being Hit Triggers the creation of a Shade near you")
-IZARO_PULSE = 2.0  # (Izaro's Prototype: "Pulses every 2 seconds"; Cooldown Recovery applies to it)
+# (R10 NEWD4: GGG's tree export 73854d1 node 42151 option 42117, '1.0.0 preview', 1.0 PREVIEW: subject to change)
+# "Pulses every 2.5 seconds" (the screenshots read 2 s); Cooldown Recovery applies to it
+IZARO_PULSE = 2.5
+# the same card: "Detonated Hazards deal 30% less Damage" (new in the export: the screenshot reading OVERCOUNTED)
+IZARO_DETONATED_LESS = 0.30
 IZARO_TOTEM_SECONDS = 10.0  # ("Totem duration is 10 seconds": one cast per duration to keep it up)
 IZARO_CAST_FALLBACK = 0.5  # (s; the card shows no cast time: LOW, a flat fallback only when PoB gives none; RE-CHECK)
-NOT_SCORED = ("Cadigan's Forge", "Stolen Sight")
+NOT_SCORED: tuple[str, ...] = ()  # (R10 NEWS4: Cadigan's Forge and Stolen Sight scored since; see their models below)
+CADIGANS_FORGE = "Cadigan's Forge"
+STOLEN_SIGHT = "Stolen Sight"
+# (R10 NEWS4) Cadigan's Forge (GGG's tree export 73854d1, node 15622; 1.0 PREVIEW): "+1 to maximum Runic Ward per 5 Armour
+# and Evasion on Equipped Body Armour", "+2 ... per 5 Energy Shield". "Armour and Evasion" read as their sum (UNVERIFIED;
+# row: per 5 of the lower of the two, as if both had to be met), from the body armour's own values (PoB's ArmourOn /
+# EvasionOn / EnergyShieldOnBody Armour: its base, local mods and quality, CalcDefence 815-853).
+FORGE_WARD_PER_5_AE = 1.0
+FORGE_WARD_PER_5_ES = 2.0
 
 
 def nodes() -> list[dict]:
@@ -119,7 +131,10 @@ def scapegoat_shades(build: Any, stats: dict) -> tuple[float, str]:
 
 
 SHADE_LIFE = 1433.0  # (the Scapegoat card, level 18: "Shades have 1433 maximum Life"; Perfect Crime's line names no
-# other Shade Life, so every Shade is taken to have it: LOW; no Shade increased-Life line is read (none known))
+# other Shade Life, so every Shade is taken to have it: LOW)
+# (R10 NEWD4) the small 60377 on Perfect Crime's only route (GGG's tree export 73854d1: in from Stolen Sight through it):
+# "Shades have 20% increased maximum Life", so with Perfect Crime every Shade has 1433 x 1.2
+SHADE_LIFE_SMALL = 0.20  # (R10 NEWS4: no longer added here; read by meaning with every other Shade Life line below)
 SHADE_SOAK = 0.20  # (Perfect Crime: "20% of Damage from Hits is taken from your nearest Shade's Life before you")
 
 
@@ -144,16 +159,123 @@ def perfect_crime_soak(build: Any, stats: dict) -> tuple[int, float, str] | None
     if hits <= 0 or taken <= 0:
         return None
     soak = SHADE_SOAK * taken
-    kill = max(1, math.ceil(SHADE_LIFE / soak - 1e-9))
+    # (R10 NEWS4) every "Shades have N% increased maximum Life" the build has, by meaning (the 1.0 tree's 9 Shade Life
+    # nodes, Dissimulation, Substitution, items; on the 0.5 path the virtual route's small 60377: stealth.tree_lines)
+    from builder.preview.stealth import ambush_inputs
+
+    inc = ambush_inputs(build)["shade_life"]
+    life = SHADE_LIFE * (1 + inc / 100)
+    kill = max(1, math.ceil(life / soak - 1e-9))
     return kill, 1 / hits, (f"Perfect Crime: 20% of each landing boss Hit ({taken:,.0f} after your mitigation, the "
-                            f"preset's average) is {soak:,.0f} off the nearest Shade's {SHADE_LIFE:,.0f} Life: "
+                            f"preset's average) is {soak:,.0f} off the nearest Shade's {life:,.0f} Life ({SHADE_LIFE:,.0f}"
+                            f" {inc:+g}% from the build's Shade Life lines): "
                             f"{kill} Hit(s) kill one, a landing Hit every {1 / hits:.2f} s ({how})")
 
 
-def shade_limit_bonus(build: Any) -> int:
-    """+1 Shade Limit for each of Dissimulation and Deceptive Coin the build has."""
-    have = allocated(build)
-    return int(DISSIMULATION in have) + int(DECEPTIVE_COIN in have)
+def perfect_crime_share(hit_every: float, cooldown: float, kill: int, seconds: float, limit: int,
+                        span: float = 240.0) -> float:
+    """(R10 NEWS4) The share of the boss's landing Hits a Scapegoat Shade takes 20% of: a Hit every `hit_every` s makes a
+    Shade when Scapegoat is ready (`cooldown` s; made after that Hit, so it doesn't soak it), each later Hit wears the
+    newest living Shade down, which dies after `kill` Hits or `seconds`; at most `limit` held."""
+    if hit_every <= 0 or kill <= 0:
+        return 0.0
+    ready, alive, soaked, hits = 0.0, [], 0, 0
+    t = 0.0
+    while t <= span:
+        alive = [s for s in alive if t - s[0] < seconds]
+        hits += 1
+        if alive:
+            soaked += 1
+            alive[-1][1] += 1
+            if alive[-1][1] >= kill:
+                alive.pop()
+        if t >= ready:
+            alive = (alive + [[t, 0]])[-limit:]
+            ready = t + cooldown
+        t += hit_every
+    return soaked / hits if hits else 0.0
+
+
+def perfect_crime_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(R10 NEWS4) Perfect Crime's defence: "20% of Damage from Hits is taken from your nearest Shade's Life before you",
+    at the share of the boss's landing Hits a Shade is alive to take it (perfect_crime_share: Scapegoat's Shades only, at
+    the preset's cadence; the build's other Shade makers would raise it: an UNDERCOUNT), given to PoB as less Damage taken
+    from Hits. Rows: every Hit soaked; none."""
+    from builder.preview import duplicity
+    from builder.preview.stealth import SHADE_LIMIT, shade_inputs, shade_limit
+    from builder.search import models
+
+    soak = perfect_crime_soak(build, stats)
+    if soak is None:
+        return [], [{"label": f"Perfect Crime's 20% to your Shades{ASTERISK}", "value": 0, "confidence": "LOW",
+                     "basis": f"no landing boss Hit or hit size read: 0 (said, not a zero claim){ASTERISK}"}]
+    kill, every, how = soak
+    try:
+        groups = [g for g in build.call("groups")["groups"] if g.get("enabled") is not False]
+    except Exception:
+        groups = []
+    recovery = recovery_ratio(build, groups)[0] if groups else 1.0
+    seconds = shade_inputs(build)[0]
+    limit = shade_limit(build)[0] if hasattr(build, "call") else SHADE_LIMIT
+    share = perfect_crime_share(every, SCAPEGOAT_COOLDOWN / recovery, kill, seconds, limit)
+    less = 100 * SHADE_SOAK * share
+    return ([models.line("1% less Damage taken from Hits", less, tag="PerfectCrime")] if less > 0 else []), [{
+        "label": f"Perfect Crime's 20% to your Shades{ASTERISK}", "value": round(less / 100, 3), "confidence": "LOW",
+        "basis": (f"{how}; Scapegoat makes a Shade on a landing Hit at most every {SCAPEGOAT_COOLDOWN / recovery:.2f} s, "
+                  f"each living {seconds:.1f} s: a Shade takes 20% of {share:.0%} of the boss's landing Hits, "
+                  f"{less:.1f}% less Damage taken from Hits (given to PoB). The build's other Shades (Shroud, "
+                  f"Bloodstalker, Into The Shadows) aren't counted here (an UNDERCOUNT). Rows: every Hit soaked 20.0%, "
+                  f"none 0. 1.0 PREVIEW (GGG's tree export 73854d1, node 1226){ASTERISK}"),
+        "play": f"Stay near your Shades: the nearest takes a fifth of each Hit{ASTERISK}"}]
+
+
+def stolen_sight_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(R10 NEWS4) Stolen Sight on a 1.0 tree (the 0.5 path's virtual Shadow scores it in shadow.shadow_model): the same
+    lines while the build Blinds the boss (its Blinded box), else 0 with the reason."""
+    from builder.preview import shadow
+    from builder.search import models
+
+    try:
+        blinded = bool(((build.call("getConfig") or {}).get("input") or {}).get("conditionEnemyBlinded"))
+    except Exception:  # (a stand-in build without the read)
+        blinded = False
+    mods = [models.line(text, 1.0, tag=INFILTRATOR) for text in shadow.STOLEN_SIGHT_LINES] if blinded else []
+    return mods, [{"label": f"Stolen Sight{ASTERISK}", "value": "on" if blinded else 0, "confidence": "MEDIUM",
+                   "basis": ("Stolen Sight: 20% more Accuracy and Evasion Rating while a Blinded enemy is in your Presence: "
+                             + ("the boss is Blinded by the build (its Blinded box): applied" if blinded else
+                                "the build doesn't Blind the boss (its Blinded box off): 0")
+                             + f"; 'Enemies Blinded by you have 30% reduced Critical Hit Chance' PoB's{ASTERISK}"),
+                   "play": f"Blind the boss to keep Stolen Sight{ASTERISK}"}]
+
+
+def forge_ward(armour: float, evasion: float, energy_shield: float, lower: bool = False) -> float:
+    """Cadigan's Forge's maximum Runic Ward from the body armour's own values (FORGE_WARD_PER_5_*); `lower`: the row
+    reading 'per 5 of the lower of Armour and Evasion'."""
+    ae = min(armour, evasion) if lower else armour + evasion
+    return FORGE_WARD_PER_5_AE * math.floor(max(0.0, ae) / 5) + FORGE_WARD_PER_5_ES * math.floor(max(0.0, energy_shield) / 5)
+
+
+def cadigans_forge_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict]]:
+    """(R10 NEWS4) Cadigan's Forge's maximum Runic Ward from the equipped body armour, given to PoB; its Chosen Skill's
+    Runic Ward Cost Efficiency and no Reservation: a GAP (the chosen granted skill isn't read), said."""
+    from builder.search import models
+
+    fields = ["ArmourOnBody Armour", "EvasionOnBody Armour", "EnergyShieldOnBody Armour"]
+    try:
+        got = {**build.call("stats", fields=fields), **stats}
+    except Exception:  # (a stand-in build without the read)
+        got = dict(stats)
+    a, e, es = (models.number(got.get(f)) for f in fields)
+    ward, low = forge_ward(a, e, es), forge_ward(a, e, es, lower=True)
+    mods = [models.line("+1 to maximum Runic Ward", ward, tag=INFILTRATOR)] if ward > 0 else []
+    return mods, [{"label": f"Cadigan's Forge's Runic Ward{ASTERISK}", "value": round(ward), "confidence": "LOW",
+                   "basis": (f"the body armour's {a:,.0f} Armour + {e:,.0f} Evasion (+1 a 5) and {es:,.0f} Energy Shield "
+                             f"(+2 a 5): +{ward:,.0f} maximum Runic Ward, given to PoB. Row: per 5 of the lower of "
+                             f"Armour and Evasion +{low:,.0f} (UNVERIFIED which). Its Chosen Skill's 100% increased "
+                             f"Runic Ward Cost Efficiency and no Reservation: not scored (a GAP, an UNDERCOUNT for a "
+                             f"build using that skill). 1.0 PREVIEW (GGG's tree export 73854d1, node 15622){ASTERISK}"),
+                   "play": f"Wear a body armour with high Armour, Evasion or Energy Shield for Cadigan's Forge's Runic "
+                           f"Ward{ASTERISK}"}]
 
 
 def extra_cooldown_uses(build: Any) -> int:
@@ -333,7 +455,10 @@ def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
         texts = []
     rearm = next((rearm_chance(g, main.name, texts) for g in groups if g.get("index") == main.group), 0.0)
     factor = izaro_factor(pulses, rate * per, seconds, limit)
-    more = max(factor, 1 + rearm) / (1 + rearm) - 1
+    # (NEWD4) the totem holds the Hazards in stasis (enemies can't trigger them), so every detonation is a pulse's, at
+    # 30% less: best judgment that "Detonated" means the pulse's detonations (RE-CHECK at 1.0)
+    dealt = factor * (1 - IZARO_DETONATED_LESS)
+    more = max(dealt, 1 + rearm) / (1 + rearm) - 1
     basis = (f"the totem pulses every {IZARO_PULSE / max(recovery, 1e-9):.2f} s ({IZARO_PULSE:g} s / {recovery:.2f} "
              f"recovery: {rec_how}), detonating and rearming every Hazard within 4 m (the totem taken as kept up at the "
              f"boss: LOW){charged}; ")
@@ -344,12 +469,14 @@ def izaro_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[di
                                        f"{pulses:.2f} x d times; RE-CHECK at 1.0){ASTERISK}")}]
     if more <= 0:
         return time_mods, [{"label": label, "value": 0, "confidence": "LOW",
-                     "basis": basis + f"{main.name}'s Rearm already gives as much{ASTERISK}"}]
+                     "basis": basis + f"{main.name}'s Rearm already gives as much (the pulses' x{factor:.2f} detonations at "
+                                       f"{IZARO_DETONATED_LESS:.0%} less damage: x{dealt:.2f}){ASTERISK}"}]
     return ([models.raw_mod("DPS", "MORE", 100 * more, main.name)] + time_mods,
             [{"label": label, "value": f"x{(1 + more) * (1 - share):.2f}", "confidence": "LOW",
               "basis": basis + (f"{main.name}'s {rate * per:.2f} Hazards a second on the boss, each lasting "
                                 f"{seconds:.2f} s" + (f" (Limit {limit:g})" if limit else "") +
-                                f": x{factor:.2f} detonations, over its Rearm's x{1 + rearm:.2f}; net of its casts "
+                                f": x{factor:.2f} detonations at {IZARO_DETONATED_LESS:.0%} less damage each (x{dealt:.2f}), "
+                                f"over its Rearm's x{1 + rearm:.2f}; net of its casts "
                                 f"x{(1 + more) * (1 - share):.2f}. Row: without it x1. Best judgment, "
                                 f"RE-CHECK at 1.0{ASTERISK}"),
               "play": (f"Raise Izaro's Prototype at the boss and keep {main.name}'s Hazards inside its 4 m: each "
@@ -593,6 +720,14 @@ def infiltrator_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], l
     for node, model in ((LORDS_LABYRINTH, labyrinth_model), (LEAVE_NO_TRACE, leave_no_trace_model),
                         (MALIGAROS_WORKSHOP, spectral_model)):
         if node in have:
+            m, n = model(build, main, stats)
+            mods, notes = mods + m, notes + n
+    from builder.preview import shadow
+
+    virtual = shadow.is_shadow(build)
+    for node, model in ((PERFECT_CRIME, perfect_crime_model), (CADIGANS_FORGE, cadigans_forge_model),
+                        (STOLEN_SIGHT, stolen_sight_model)):
+        if node in have and not (virtual and node == STOLEN_SIGHT):  # (the virtual Shadow scores Stolen Sight itself)
             m, n = model(build, main, stats)
             mods, notes = mods + m, notes + n
     option = heist_option(build)
