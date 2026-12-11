@@ -19,13 +19,15 @@ The choice points (pick one each; the search scores each option on the build, ch
   nodes.
 - Manifold Master, then 1 free Weapon Mastery for each Weapon Set: one applies to the main skill's set (LOW: which
   weapon each mastery needs isn't legible on the screenshot, so any mastery is allowed).
-Point costs (LOW: the travel nodes' text and the links aren't shown; R102-52's layout): Formative Years 1 (next to the
-start), Traditions of Combat 2, Defensive Styles 2, Lessons in War 2 + 1 for each of its 4 nodes, Manifold Master 2,
-the masteries free; 8 points in all (tree.ASCENDANCY_POINTS).
+Point costs (R10 NEWD4: from the links in GGG's 1.0.0 preview tree export 73854d1, COST below; was R102-52's layout
+guess): Formative Years 2, Traditions of Combat 2, Defensive Styles 2, Lessons in War 2 + 1 for each of its 4 nodes,
+Manifold Master 2 (its travel small grants 1 Passive Skill Point), the masteries free; 8 points in all
+(tree.ASCENDANCY_POINTS). Each travel small's line is applied with the choice behind it (TRAVEL_LINES).
 """
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 from copy import deepcopy
@@ -47,12 +49,26 @@ LESSONS = {
     "Conduit of the Stormy Seas": ("Deadly Current", "Lightning Strikes", "The Storm Lord", "Tsoatha's Blessing"),
 }
 MASTERIES = ("Pinpoint", "Ruin", "Conviction", "Malice", "Consideration", "Bombardment", "Determination")
-COST = {"formative": 1, "tradition": 2, "defence": 2, "lessons": 2, "fan": 1, "manifold": 2}
+# (R10 NEWD4) the point costs from the links in GGG's 1.0.0 preview tree export (73854d1; scratch/ggg1/asc/
+# Duelist1.cards.txt; 1.0 PREVIEW: subject to change). The start 62386 links to three travel smalls: 45394 Armour and
+# Evasion -> Formative Years 30726 (2 points; was 1, R102-52's layout guess); 42459 Attack Speed -> Lessons in War 635
+# (2), its 4 nodes 1 each; 34463 Passive Points -> Manifold Master 50042 (2). From Formative Years: 27144 Attack Damage
+# -> Traditions of Combat 34566 (2), 1276 Armour and Evasion -> Defensive Styles 57008 (2). The masteries are free.
+COST = {"formative": 2, "tradition": 2, "defence": 2, "lessons": 2, "fan": 1, "manifold": 2}
+# Each travel small's line (text, parsed by PoB), taken with the choice it leads to
+TRAVEL_LINES = {
+    "formative": [("Armour and Evasion", "15% increased Armour and Evasion Rating", True)],  # 45394
+    "tradition": [("Attack Damage", "15% increased Attack Damage", True)],  # 27144
+    "defence": [("Armour and Evasion", "15% increased Armour and Evasion Rating", True)],  # 1276
+    "lessons": [("Attack Speed", "4% increased Attack Speed", True)],  # 42459
+    # 34463 {'grantedPassivePoints': 1}: PoB parses it to ExtraPoints, which bridge.pointBudget credits
+    "manifold": [("Passive Points", "Grants 1 Passive Skill Point", True)],
+}
 
 # Each line: (text, parsed by PoB). Parsed: POE2T15027's parseLines (OK); the rest are modelled here or read as text.
 TRADITION_LINES = {
     "Vaal": [("10% chance to Aggravate Bleeding on targets you Hit with Attacks", False),
-             ("Weapons have 30% reduced Attribute Requirements", False),
+             ("Martial Weapons have 30% reduced Attribute Requirements", False),
              ("Life Leech recovers based on your Fire damage as well as Physical damage", True)],
     "Maraketh": [("Cold Damage from Hits also Contributes to Flammability and Ignite Magnitudes", False),
                  ("Hits from your Sand Disks inflict 1 Wind Blade", False),
@@ -87,7 +103,7 @@ FAN_LINES = {
     "Tsoatha's Blessing": [("Gain added Lightning Attack damage equal to 30% of thrown weapon's Lightning damage", False)],
 }
 MANIFOLD_LINES = [("Gain an additional Weapon Set", False), ("Select 1 free Weapon Mastery for each Weapon Set", False),
-                  ("Weapons have 20% reduced Attribute Requirements", False),
+                  ("Martial Weapons have 20% reduced Attribute Requirements", False),
                   ("6 Passive Skill Points become Weapon Set Skill Points", True)]  # (R10 NEWS3: POE2T15147 parses it)
 # (R10 NEWS3, the manager 10 Dec 14:27) "Weapons have N% reduced Attribute Requirements" (Manifold Master 20, Vaal
 # Artefacts 30): PoB 0.5 doesn't parse it (probe POE2T15147), so it goes as PoB's own weapon multiplier,
@@ -120,19 +136,37 @@ MASTERY_LINES = {
                       ("Parried Debuff lasts for an additional +1 second", False),
                       ("Your Strikes are Vampirically Boosted once every 6 seconds", False)],
 }
-# (AUDIT68 A67-58, an OVERCOUNT before: the mastery applied whatever the weapon) each mastery's weapon, R102-52's best
-# reading from the themes and flavour (research/master-at-arms-nodes-1-0.md 'Which weapon each mastery belongs to': the
-# icons aren't legible; LOW, RE-CHECK at 1.0): a mastery applies only when the main skill's set holds one of these
-# (matched on the item type's words, so a Crossbow isn't a Bow and a Quarterstaff isn't a Staff)
-MASTERY_WEAPONS = {"Pinpoint": ("crossbow",), "Ruin": ("mace",), "Conviction": ("spear",), "Malice": ("dagger", "claw"),
-                   "Consideration": ("staff", "sceptre"), "Bombardment": ("bow",), "Determination": ("sword",)}
+# (AUDIT68 A67-58, an OVERCOUNT before: the mastery applied whatever the weapon) each mastery's weapon (matched on the
+# item type's words, so a Crossbow isn't a Bow and a Quarterstaff isn't a Staff). R10 NEWD4: settled by each mastery's
+# icon in GGG's 1.0.0 preview tree export (73854d1, GGG1's ASSUMPTIONS_CHECK A; 1.0 PREVIEW: subject to change): the five
+# guesses CONFIRMED, Malice = Dagger (was "dagger or claw") and Consideration = Quarterstaff (was "staff or sceptre").
+# Whether a mastery applies ONLY with its weapon stays UNVERIFIED (the text says "Select 1 free Weapon Mastery for each
+# Weapon Set"; the icon gives the theme): kept (A67-58's reading), RE-CHECK at 1.0.
+MASTERY_WEAPONS = {"Pinpoint": ("crossbow",), "Ruin": ("mace",), "Conviction": ("spear",), "Malice": ("dagger",),
+                   "Consideration": ("quarterstaff",), "Bombardment": ("bow",), "Determination": ("sword",)}
+# (R10 NEWD4) every Lessons in War skill's card: "requires: Any non-Talisman Melee Martial Weapon" (GGG tree 73854d1,
+# node 635's three variants): no throw with a Bow, Crossbow, Talisman or a caster weapon in Weapon 1 (an OVERCOUNT
+# before; Weapon 1 read, the thrown weapon being the main hand's, LOW)
+MELEE_MARTIAL = ("sword", "axe", "mace", "dagger", "claw", "spear", "quarterstaff", "flail")
+
+
+def lessons_usable(held: list[str]) -> bool:
+    words = set(held[0].lower().split()) if held else set()
+    return "talisman" not in words and any(w in words for w in MELEE_MARTIAL)
 
 
 def held_weapons(build: Any) -> list[str]:
     """The main skill's set's weapon types (Weapon 1 / Weapon 2; the tool's builds use one set)."""
-    from builder.preview.weapon_rule import held_types
-
-    return held_types(build)
+    # (R10 NEWD4) PoB's Quarterstaff is type "Staff", subType "Warstaff" (Data/Bases/staff.lua; builder/search/alloys.py):
+    # named "Quarterstaff" here, so Consideration (a Quarterstaff, by its icon) and the Lessons' melee requirement read it
+    equipped = getattr(build, "equipped", None) or {}
+    out = []
+    for slot in ("Weapon 1", "Weapon 2"):
+        o = equipped.get(slot)
+        kind = getattr(o, "type", "") if o is not None else ""
+        if kind:
+            out.append("Quarterstaff" if kind == "Staff" and getattr(o, "sub_type", None) == "Warstaff" else kind)
+    return out
 
 
 def mastery_applies(mastery: str | None, held: list[str]) -> bool:
@@ -175,7 +209,8 @@ def points(alloc: dict) -> int:
 def lines_of(alloc: dict, held: list[str] | None = None) -> list[tuple[str, str, bool]]:
     """(node, line, parsed by PoB) for every allocated line. `held` (the main skill's weapon types, A67-58): the Weapon
     Mastery's lines only when it matches them (mastery_applies); None lists them all (no gate: a listing)."""
-    out = [(alloc["formative"], t, p) for t, p in FORMATIVE_LINES.get(alloc.get("formative") or "", [])]
+    out = [(node, t, p) for key, lines in TRAVEL_LINES.items() if alloc.get(key) for node, t, p in lines]
+    out += [(alloc["formative"], t, p) for t, p in FORMATIVE_LINES.get(alloc.get("formative") or "", [])]
     if alloc.get("tradition"):
         out += [(f"{alloc['tradition']} Artefacts", t, p) for t, p in TRADITION_LINES[alloc["tradition"]]]
     if alloc.get("defence"):
@@ -321,11 +356,86 @@ def after_call(build: Any, method: str, result: Any) -> Any:
     return result
 
 
+# (R10 NEWD5; THE USER's top priority via TREAD1, the manager 10 Dec 23:42) On PoB's tree 1_0 (GGG's 1.0.0 preview export
+# 73854d1, GGG1's loader: builder.preview.real_tree()) the Duelist and its ascendancies are PoB's own, so there is no
+# virtual allocation: the models read the nodes the build has ACTUALLY taken (facts' passives), by node id. Real PoB
+# (probe POE2T15094, scratch/newd5/probe_facts10.py) shows each choice's pick as its own allocated node (Blackguard
+# Training 19496, Vaal Artefacts 1718, Brinerot 20051, Restraint 60964, ...) and every node line in sourceLines.
+REAL_FORMATIVE = {19496: "Blades of the Blackguard", 49529: "Blood of the Arena", 52303: "Sand of the Dunes"}
+REAL_TRADITION = {1718: "Vaal", 37: "Maraketh", 49874: "Karui"}
+REAL_DEFENCE = {60964: "Rage", 14514: "Leech Overflow", 25284: "Deflect"}
+REAL_LESSONS = {19007: "Forge of the Molten One", 19993: "Tempest of the Snowy Peaks", 20051: "Conduit of the Stormy Seas"}
+REAL_FANS = {52449: "Forged in Pain", 15479: "Heat Mirage", 29066: "From the Ashes", 15234: "Molten Offering",
+             40578: "Myriad Flurry", 26959: "Avalanche", 54987: "One with Winter", 38214: "Mountain's Favour",
+             2349: "Deadly Current", 5252: "Lightning Strikes", 9029: "The Storm Lord", 62321: "Tsoatha's Blessing"}
+REAL_MANIFOLD = 50042
+# (every Weapon Mastery's only parent is Manifold Master 50042: checked, the export's in-links, Duelist1.cards.txt)
+REAL_MASTERIES = {32805: "Ruin", 49122: "Pinpoint", 18378: "Bombardment", 18262: "Consideration", 8478: "Malice",
+                  46444: "Determination", 13437: "Conviction"}
+
+
+def real_passives(build: Any, ascendancy: str) -> list[dict] | None:
+    """(R10 NEWD5) On PoB's tree 1_0: facts' passives of `ascendancy` when the build IS that ascendancy (its name kept in
+    build.class_ascendancy: set by before_call's setClass, read from facts after a loadXml); None off tree 1_0, for
+    another ascendancy, or without a bridge."""
+    from builder.preview import real_tree
+
+    if not real_tree():
+        return None
+    known = getattr(build, "class_ascendancy", None)
+    if known is not None and known != ascendancy:
+        return None
+    try:
+        facts = build.call("facts", fields=[])
+    except Exception:
+        return None
+    build.class_ascendancy = facts.get("ascendClassName") or ""
+    if build.class_ascendancy != ascendancy:
+        return None
+    return [p for p in facts.get("passives") or [] if p.get("ascendancy") == ascendancy]
+
+
+def _ids(passives: list[dict]) -> set[int]:
+    out = set()
+    for p in passives:
+        try:
+            out.add(int(p.get("id")))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def real_allocation(passives: list[dict], held: list[str] | None = None) -> dict:
+    """(R10 NEWD5) The allocation dict (default_allocation's keys) of the Master at Arms nodes PoB holds on tree 1_0. Two
+    or more Weapon Masteries (one free a Weapon Set): `mastery` the first that applies to `held` (else the first),
+    `masteries` all of them (only the main skill's set's weapons are scored: the others' Masteries an UNDERCOUNT, said)."""
+    ids = _ids(passives)
+
+    def one(table: dict) -> str | None:
+        return next((name for node, name in table.items() if node in ids), None)
+
+    masteries = [name for node, name in REAL_MASTERIES.items() if node in ids]
+    usable = [m for m in masteries if held is not None and mastery_applies(m, held)]
+    return {"formative": one(REAL_FORMATIVE), "tradition": one(REAL_TRADITION), "defence": one(REAL_DEFENCE),
+            "lessons": one(REAL_LESSONS), "fan": [name for node, name in REAL_FANS.items() if node in ids],
+            "manifold": REAL_MANIFOLD in ids, "mastery": (usable or masteries or [None])[0], "masteries": masteries,
+            "real": True}
+
+
 def is_master(build: Any) -> bool:
-    return getattr(build, "virtual_ascendancy", None) == ASCENDANCY
+    """A Master at Arms: the virtual one (tree 0_5), or (R10 NEWD5) PoB's own on tree 1_0."""
+    if getattr(build, "virtual_ascendancy", None) == ASCENDANCY:
+        return True
+    return real_passives(build, ASCENDANCY) is not None
 
 
 def allocation(build: Any) -> dict:
+    """The build's Master at Arms allocation: (R10 NEWD5) on tree 1_0 the nodes PoB holds (real_allocation, read each
+    call, never stored as maa_alloc), else the virtual one."""
+    if getattr(build, "virtual_ascendancy", None) != ASCENDANCY:
+        passives = real_passives(build, ASCENDANCY)
+        if passives is not None:
+            return real_allocation(passives, held_weapons(build))
     alloc = getattr(build, "maa_alloc", None)
     if not alloc:
         alloc = build.maa_alloc = default_allocation()
@@ -391,35 +501,107 @@ def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: 
                  f"modifiers, none of the main skill's supports (PoB's grantedAttackHit)")
 
 
-# (RESEARCH104 R104-1..3, LOW, RE-CHECK at 1.0) the thrown skills' own hits (Flare, Molten Eruption, Ice Burst, Icy Slam,
-# Brinerot Arc) print no damage anywhere: best judgment ~55% Attack Damage a hit (the tree's other triggered attacks:
-# Sand of the Dunes L15 47%, Blades of the Blackguard L13 66%), rows 0 / 47 / 66%; each on Weapon 1's damage (the thrown
-# weapon read as a copy of it, LOW). Their rates from the cards (R102-52 / R104):
-THROWN_PCT, THROWN_ROWS = 55.0, (0.0, 47.0, 66.0)
+# (R10 NEWD4; the manager 10 Dec 21:44, GGG1) the thrown skills' sub-hits AS PRINTED in GGG's 1.0.0 preview tree export
+# (grindinggear/poe2-skilltree-export 73854d1, node 635 "Lessons in War", its three variants' skill cards, LEVEL 1;
+# scratch/ggg1/asc/Duelist1.cards.txt; 1.0 PREVIEW: subject to change). Before: one best-judgment 55% for every sub-hit
+# (R104-1..3, "no source prints it"). Icy Slam (Avalanche) prints no number: best judgment Ice Burst's (the same
+# Tempest's other hit, LOW).
+THROWN_L1 = {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Slam": 90.0, "Living Bolt": 15.0,
+             "Brinerot Arc": 60.0}
+# The cards are level 1; the tool reads the Master at Arms' other granted attacks at their screenshot levels (Sand of the
+# Dunes 47% at L15, Blades of the Blackguard 66% at L13). Best judgment (LOW, RE-CHECK at the 11 Dec gem data): the same
+# growth as Sand of the Dunes, 20% at L1 -> 47% at L15 (x2.35); rows: level 1 (x1) and the Chariot's growth (180% ->
+# 558%, x3.1).
+THROWN_LEVEL_GROWTH, THROWN_GROWTH_ROWS = 47.0 / 20.0, (("level 1", 1.0), ("the Chariot's growth", 558.0 / 180.0))
+# "While Dual Wielding, both weapons Hit separately with 30% less damage" (Flare, Eruption, Ice Burst's tabs; not on
+# Living Bolt's or Brinerot Arc's): x2 x 0.7 when dual wielding, the second weapon read as a copy of Weapon 1 (LOW)
+THROWN_DUAL = {"Flare", "Molten Eruption", "Ice Burst"}
+DUAL_LESS = 0.30
+NOT_WEAPONS = ("shield", "buckler", "focus", "quiver")
+LIVING_BOLTS = 3  # "Living Conduits disperse after 3 Bolts" (Living Conduit tab; limit 5, 30 s)
+# (R10 NEWD5, AUDIT75 A67-117, an OVERCOUNT fixed) the card's other bounds (GGG's tree export 73854d1, node 635's
+# Conduit of the Stormy Seas): "Limit 5 Living Conduits", and the Living Bolt tab's "Cooldown Time: 0.25s | Attack
+# Speed: 25% of base". Each Living Conduit fires at min(1 / 0.25 s, 25% x the weapon's base attack rate) (the base
+# read as Weapon 1's base item's AttackRateBase, the build's attack speed modifiers NOT applied: LOW, RE-CHECK at 1.0),
+# so with at most 5 alive: Bolts a second = min(3 x Living Conduits a second, 5 x that rate). Row: no attack-speed
+# bound (the cooldown alone).
+LIVING_LIMIT = 5
+LIVING_BOLT_COOLDOWN = 0.25
+LIVING_BOLT_SPEED = 0.25
+
+
+def living_bolt_rate(base_rate: float | None) -> float:
+    """One Living Conduit's Bolts a second: its 0.25 s cooldown, and 25% of the weapon's base attack rate when read."""
+    cap = 1 / LIVING_BOLT_COOLDOWN
+    return min(cap, LIVING_BOLT_SPEED * base_rate) if base_rate and base_rate > 0 else cap
+
+
+def weapon_base_rate(build: Any) -> float | None:
+    """Weapon 1's base attack rate (its base item's AttackRateBase, under 1.0 items10.base_10's numbers); None unread."""
+    item = (getattr(build, "equipped", None) or {}).get("Weapon 1")
+    name = getattr(item, "base", None) if item is not None else None
+    if not name:
+        return None
+    try:
+        base = _bases_by_name().get(name)
+    except Exception:
+        return None
+    if not base or not isinstance(base.get("weapon"), dict):
+        return None
+    from builder.search.items10 import base_10
+
+    rate = (base_10(base).get("weapon") or {}).get("AttackRateBase")
+    return float(rate) if rate else None
+
+
+@functools.lru_cache(maxsize=1)
+def _bases_by_name() -> dict:
+    from builder.data import GameData
+
+    return {b["name"]: b for b in GameData().bases}
+
+
+def thrown_pct(sub: str, growth: float = THROWN_LEVEL_GROWTH) -> float:
+    return THROWN_L1[sub] * growth
+
+
+def dual_wielding(held: list[str]) -> bool:
+    """Two weapons held (Weapon 2 not a Shield / Buckler / Focus / Quiver)."""
+    return len(held) >= 2 and not any(w in held[1].lower() for w in NOT_WEAPONS)
 SPHERE_DURABILITY, TEMPEST_DURABILITY, CONDUIT_DURABILITY = 6, 10, 10  # (Slams take 1 / 2 / -, Projectiles - / 1 / ?)
 ARC_EVERY = 0.15  # "at most one Brinerot Arc every 0.15 seconds"
 # (AUDIT69 A67-77; scored as Physical before: the build's elemental modifiers missed) each Lessons in War skill's own
 # hits in its element (checked: the official cards, research/master-at-arms-nodes-1-0.md: Forge of the Molten One is
 # tagged Fire ("a fiery flare", "an eruption of lava"), Tempest of the Snowy Peaks Cold ("bursts of ice", Icy Slam),
 # Conduit of the Stormy Seas Lightning ("deadly Brinerot Arcs", "lightning bolts"); poe2db: no 1.0 page for any of them
-# (R104: the 18 page names 404); 1.0.0: no line). The sub-hits' own tabs aren't shown, so how much of each hit is
-# converted is UNVERIFIED: best judgment all of Weapon 1's Physical dealt as the element (LOW, RE-CHECK at 1.0), the
-# Physical reading a row.
+# (R104: the 18 page names 404); 1.0.0: no line). How much is converted: ALL, now printed (R10 NEWD4: GGG's 1.0.0
+# preview tree export 73854d1, node 635's cards: every sub-hit tab (Flare, Eruption, Ice Burst, Living Bolt, Brinerot
+# Arc) says "Converts 100% of Physical damage to <element> damage"; was UNVERIFIED). The Physical reading stays a row.
 THROWN_ELEMENT = {"Forge of the Molten One": "Fire", "Tempest of the Snowy Peaks": "Cold",
                   "Conduit of the Stormy Seas": "Lightning"}
 VAMPIRIC_EVERY, VAMPIRIC_MORE = 6.0, 30.0  # (R104-4: "Vampirically Boosted ... 30% more Physical Damage", once / 6 s)
 
 
-def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float) -> tuple[float, str]:
-    """(hits on the boss a second, how) of the chosen Lessons in War skill's own hits from the main skill's uses (`tags`:
-    its gem tags): a Sphere / Tempest / Conduit thrown every 10 s (its duration), the boss taken within its reach."""
+def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float,
+                base_rate: float | None = None) -> tuple[float, str]:
+    """(hits on the boss a second, how): thrown_parts' rates summed."""
+    parts, how = thrown_parts(lesson, fans, tags, uses, base_rate)
+    return sum(rate for _, rate in parts), how
+
+
+def thrown_parts(lesson: str, fans: list[str], tags: set[str], uses: float,
+                 base_rate: float | None = None) -> tuple[list[tuple[str, float]], str]:
+    """([(sub-hit, hits on the boss a second)], how) of the chosen Lessons in War skill's own hits from the main skill's
+    uses (`tags`: its gem tags): a Sphere / Tempest / Conduit thrown every 10 s (its duration), the boss taken within its
+    reach. Each sub-hit is a THROWN_L1 key (its own printed Attack Damage). `base_rate`: Weapon 1's base attack rate
+    (Living Bolts' 25% of base; None: the cooldown alone)."""
     life = SPHERE_SECONDS
     if lesson == "Forge of the Molten One":
         flares = min(uses, 1 / REDBLADE_EVERY) if "strike" in tags else 0.0
         eruptions = min(uses, SPHERE_DURABILITY / life) if "slam" in tags else 0.0
-        return flares + eruptions, (f"Flares: a Strike consuming Redblade-Forged (one every 0.6 s within 3 m) "
-                                    f"{flares:.2f}/s; Molten Eruptions: a Slam each, 6 a Sphere (its durability) "
-                                    f"{eruptions:.2f}/s")
+        return [("Flare", flares), ("Molten Eruption", eruptions)], (
+            f"Flares: a Strike consuming Redblade-Forged (one every 0.6 s within 3 m) {flares:.2f}/s; Molten Eruptions: a "
+            f"Slam each, 6 a Sphere (its durability) {eruptions:.2f}/s")
     if lesson == "Tempest of the Snowy Peaks":
         tempests, durability = (3, 6) if "Myriad Flurry" in fans else (1, TEMPEST_DURABILITY)
         bursts = min(uses, tempests * durability / 2 / life) if "slam" in tags else 0.0
@@ -428,19 +610,34 @@ def thrown_hits(lesson: str, fans: list[str], tags: set[str], uses: float) -> tu
             slams = min(uses / durability, tempests / life)  # (a Tempest destroyed by Projectiles: 1 each)
         elif "Avalanche" in fans and "projectile" in tags:
             slams = min(uses / durability, tempests / life)
-        return bursts + slams, (f"{tempests} Tempest(s) of {durability} durability: Ice Bursts from Slams (2 each) "
-                                f"{bursts:.2f}/s; Avalanche's Icy Slams (4 m: the boss inside) {slams:.2f}/s. Not "
-                                f"counted: the Tempest's copied Projectiles (a row: UNDERCOUNT)")
+        return [("Ice Burst", bursts), ("Icy Slam", slams)], (
+            f"{tempests} Tempest(s) of {durability} durability: Ice Bursts from Slams (2 each) {bursts:.2f}/s; "
+            f"Avalanche's Icy Slams (4 m: the boss inside) {slams:.2f}/s. Not counted: the Tempest's copied Projectiles "
+            f"(a row: UNDERCOUNT)")
     if lesson == "Conduit of the Stormy Seas":
+        conduits = 2 if "Deadly Current" in fans else 1
         through = uses if "projectile" in tags else 0.0
         if "Lightning Strikes" in fans and "strike" in tags:
             through += uses
-        arcs = min(through, 1 / ARC_EVERY, CONDUIT_DURABILITY * (2 if "Deadly Current" in fans else 1) / life)
-        return arcs, (f"Brinerot Arcs: Projectiles through the Conduit"
-                      + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
-                      + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): "
-                        f"{arcs:.2f}/s; chains: no second target on a lone boss")
-    return 0.0, ""
+        arcs = min(through, 1 / ARC_EVERY, CONDUIT_DURABILITY * conduits / life)
+        # (R10 NEWD4, the 1.0 card: "Striking the Conduit Triggers Living Conduits ... Living Conduits disperse after 3
+        # Bolts", limit 5, 0.20 s cooldown (5 uses)) a Strike on the Conduit, 10 Hits a Conduit, 3 Bolts each
+        living = min(uses, CONDUIT_DURABILITY * conduits / life) if "strike" in tags else 0.0
+        each_rate = living_bolt_rate(base_rate)
+        bolts = min(LIVING_BOLTS * living, LIVING_LIMIT * each_rate)
+        uncapped = min(LIVING_BOLTS * living, LIVING_LIMIT / LIVING_BOLT_COOLDOWN)
+        return [("Brinerot Arc", arcs), ("Living Bolt", bolts)], (
+            f"Brinerot Arcs: Projectiles through the Conduit"
+            + (" and Strikes within it (Lightning Strikes)" if "Lightning Strikes" in fans else "")
+            + f", at most one every 0.15 s and 10 a Conduit (each Arc taken to cost 1 durability, LOW): {arcs:.2f}/s; "
+              f"Living Bolts: a Living Conduit for each Strike on the Conduit (10 Hits a Conduit, LOW), 3 Bolts each, at "
+              f"most 5 alive, each firing {each_rate:.2f}/s ("
+              + (f"25% of the weapon's base {base_rate:.2f} attacks a second, its 0.25 s cooldown at most: LOW"
+                 if base_rate else "the weapon's base attack rate unread: its 0.25 s cooldown alone")
+              + f"): {bolts:.2f}/s"
+              + (f" (row, no attack-speed bound: {uncapped:.2f}/s)" if abs(uncapped - bolts) > 1e-9 else "")
+              + "; chains: no second target on a lone boss")
+    return [], ""
 
 
 def malice_impale(build: Any, stats: dict, attack: bool) -> tuple[float, str, float]:
@@ -518,11 +715,14 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
     if main is None or not is_master(build):
         return [], [], 0.0
     alloc = allocation(build)
+    real = bool(alloc.get("real"))
     mods: list[dict] = []
     notes: list[dict] = []
     added = 0.0
     held = held_weapons(build)
-    for node, text, parsed in lines_of(alloc, held):
+    # (R10 NEWD5) on tree 1_0 PoB holds the nodes: it applies the lines it parses itself, and the 1_0 ledger entries
+    # (TREAD1's tree10-a: the Martial Weapons requirement cut, ...) rewrite others; only the virtual nodes are sent here
+    for node, text, parsed in ([] if real else lines_of(alloc, held)):
         if parsed:
             mods.append(models.line(text, 1.0, tag="MasterAtArms"))
         elif m := WEAPON_REQUIREMENT.match(text):  # (R10 NEWS3: PoB can't parse it; its own weapon multiplier)
@@ -541,9 +741,16 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
              + (f", Manifold Master + Weapon Mastery: {alloc['mastery']}" if alloc.get("manifold") else "")
              + f"; {points(alloc)} of {POINTS} points)")
     notes.append({"label": f"{ASCENDANCY}{ASTERISK}", "value": "allocated", "confidence": CONFIDENCE,
-                  "basis": (f"{taken}. A Duelist is scored as a Mercenary (the same start, 1.0.0 line 827) with these "
-                            f"nodes applied by the tool: the lines PoB parses as passives, the others read by the "
-                            f"tool's models or below; RE-CHECK at the 11 Dec data{ASTERISK}")})
+                  "basis": ((f"{taken}. On PoB's 1.0 tree (GGG's 1.0.0 preview export 73854d1): the nodes are PoB's own, "
+                             f"read from the build's allocation; PoB applies the lines it parses, the rest are read by "
+                             f"the tool's models or below"
+                             + (f"; {len(alloc['masteries'])} Weapon Masteries taken ({', '.join(alloc['masteries'])}): "
+                                f"only {alloc['mastery']}, for the main skill's weapons, is scored (the other Weapon "
+                                f"Sets' an UNDERCOUNT)" if len(alloc.get("masteries") or []) > 1 else "")
+                             + f"; RE-CHECK at the 11 Dec data{ASTERISK}") if real else
+                            (f"{taken}. A Duelist is scored as a Mercenary (the same start, 1.0.0 line 827) with these "
+                             f"nodes applied by the tool: the lines PoB parses as passives, the others read by the "
+                             f"tool's models or below; RE-CHECK at the 11 Dec data{ASTERISK}"))})
     # Formative Years
     if alloc["formative"] == "Blades of the Blackguard":
         label = f"Blades of the Blackguard{ASTERISK}"
@@ -578,16 +785,23 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
                                 "Bloodhound's Mark (Heavy Stun buildup), which their own models read, and Herald of Blood "
                                 f"on kills{ASTERISK}")})
     # Traditions of Combat: Karui's added Physical from the Life Cost
+    # (R10 NEWD5, an OVERCOUNT fixed) its line "Attacks gain added Physical damage equal to 15% of their Life Cost" is
+    # in the build's sourceLines (after_call on tree 0_5, PoB's own node on 1_0), where the shared reader
+    # (r10_mechb3.life_cost_physical, ledger model-r10-mechbc1-life-cost-physical, assumptions.py) already adds it to
+    # the main Attack: this model added it a second time. A row only now.
     if alloc.get("tradition") == "Karui":
         cost = models.number(stats.get("LifeCost"))
-        if cost > 0:
-            mods.append(models.line("Adds 1 to 1 Physical Damage to Attacks", 0.15 * cost, skill=main.name,
-                                    tag="MasterAtArms"))
         notes.append({"label": f"Karui Artefacts' added Physical{ASTERISK}", "value": f"+{0.15 * cost:,.1f}",
                       "confidence": "MEDIUM",
-                      "basis": f"15% of {main.name}'s Life Cost ({cost:,.0f}; none: 0){ASTERISK}"})
+                      "basis": (f"15% of {main.name}'s Life Cost ({cost:,.0f}; none: 0): added by the shared Life Cost "
+                                f"reader (model-r10-mechbc1-life-cost-physical), counted once{ASTERISK}")})
     # Lessons in War
     lesson = alloc.get("lessons")
+    if lesson and not lessons_usable(held):
+        notes.append({"label": f"{lesson}{ASTERISK}", "value": 0, "confidence": "MEDIUM-HIGH",
+                      "basis": (f"its card requires 'Any non-Talisman Melee Martial Weapon' (GGG's 1.0.0 preview tree "
+                                f"73854d1, node 635); Weapon 1 is {held[0] if held else 'empty'}: no throw, 0{ASTERISK}")})
+        lesson = None
     if lesson:
         share = (1 / uses) / SPHERE_SECONDS if uses > 0 else 0.0  # (a throw a 10 s sphere, at the main's attack time)
         if share > 0:
@@ -619,21 +833,33 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             else:
                 notes.append({"label": label, "value": 0, "confidence": "MEDIUM",
                               "basis": f"Echoes a Strike; {main.name} isn't a Strike: 0{ASTERISK}"})
-        rate, rate_how = thrown_hits(lesson, list(alloc.get("fan") or []), tags, uses)
+        parts, rate_how = thrown_parts(lesson, list(alloc.get("fan") or []), tags, uses, weapon_base_rate(build))
         element = THROWN_ELEMENT[lesson]
-        one, one_how = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}", lesson, THROWN_PCT, [element],
-                                          element) if rate > 0 else (0.0, "")
-        phys, _ = granted_weapon_hit(build, f"Thrown{lesson.split()[0]}Physical", lesson, THROWN_PCT,
-                                     ["Physical"]) if rate > 0 else (0.0, "")
-        dps = rate * one
+        dual = dual_wielding(held)
+        dps = phys_dps = 0.0
+        each = []
+        for sub, rate in parts:
+            if rate <= 0:
+                continue
+            pct = thrown_pct(sub)
+            weapons = 2 * (1 - DUAL_LESS) if dual and sub in THROWN_DUAL else 1.0
+            one, one_how = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}", sub, pct, [element], element)
+            phys, _ = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}Physical", sub, pct, ["Physical"])
+            dps += rate * one * weapons
+            phys_dps += rate * phys * weapons
+            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% ({THROWN_L1[sub]:g}% on the level-1 card)"
+                        + (" x2 weapons at 30% less (dual wielding)" if weapons != 1.0 else "")
+                        + (f" [{one_how}]" if one_how and not each else ""))
         added += dps
-        rows = ", ".join(f"{pct:g}%: {dps * pct / THROWN_PCT:,.0f}" for pct in THROWN_ROWS)
-        rows += (f"; scored as {element} (the card tags the skill {element}; the share converted UNVERIFIED, best "
-                 f"judgment all, A67-77), row as Physical: {rate * phys:,.0f}")
+        rows = ", ".join(f"{name} {dps * growth / THROWN_LEVEL_GROWTH:,.0f}" for name, growth in THROWN_GROWTH_ROWS)
+        rows += (f"; scored as {element} (the cards: 'Converts 100% of Physical damage to {element} damage' on each "
+                 f"sub-hit, GGG tree 73854d1), row as Physical: {phys_dps:,.0f}")
         notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
-                      "basis": (f"{rate_how}; each hit {one:,.0f} ({one_how or 'none'}) at {THROWN_PCT:g}% Attack Damage, "
-                                f"BEST JUDGMENT (no source prints it: R104-1..3; RE-CHECK at 1.0), rows {rows}; its throw "
-                                f"every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
+                      "basis": (f"{rate_how}; " + ("; ".join(each) or "no sub-hit lands") + ". Each sub-hit's Attack "
+                                f"Damage as printed on GGG's 1.0.0 preview tree export (73854d1, node 635, level 1) x"
+                                f"{THROWN_LEVEL_GROWTH:.2f} (Sand of the Dunes' L1 -> L15 growth, BEST JUDGMENT, RE-CHECK "
+                                f"at the 11 Dec gem data), rows {rows}; its throw every 10 s costs {main.name} {share:.1%} "
+                                f"of the fight{ASTERISK}")})
     if alloc.get("manifold"):
         notes += manifold_notes(main.name)
     if alloc.get("manifold") and alloc.get("mastery") == "Determination" and mastery_applies("Determination", held):
@@ -740,7 +966,7 @@ def choose(tree: Any, passes: int = 3) -> bool:
     from the current allocation (every option one change away, within the 8 points; the best taken; again, up to
     `passes` times). Once per main skill (a later round keeps it). Ties keep the current one. True when it changed."""
     build = tree.build
-    if not is_master(build):
+    if getattr(build, "virtual_ascendancy", None) != ASCENDANCY:  # (R10 NEWD5: on tree 1_0 the search's own round)
         return False
     main = (build.call("summary") or {}).get("mainSkill")
     if getattr(build, "maa_chosen_for", None) == main:

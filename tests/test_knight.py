@@ -48,8 +48,14 @@ def test_the_layout_and_the_eight_points():
     alloc = knight.default_allocation()
     assert knight.legal(alloc) and knight.points(alloc) == knight.POINTS
     assert not knight.legal({**alloc, "nodes": ["Oathsworn"]})  # (needs Honourbound's branch)
-    assert knight.legal({**alloc, "nodes": ["Banner Duration", "Bannerlord", "Glory Generation (second)",
-                                            "Lead the Crusade"]})  # (Lead the Crusade through Bannerlord too)
+    # (R10 NEWD4, GGG tree 73854d1) Lead the Crusade through Bannerlord's Banner Area 30474, not the Glory small
+    assert knight.legal({**alloc, "nodes": ["Banner Duration", "Bannerlord", "Banner Area", "Lead the Crusade"]})
+    assert not knight.legal({**alloc, "nodes": ["Banner Duration", "Bannerlord", "Glory Generation (second)",
+                                                "Lead the Crusade"]})
+    assert "Empowered Attack Damage" not in knight.NODES  # (no such small in the file: the OVERCOUNT gone)
+    assert knight.NODES["Oathsworn"][0] == ("Armour and Evasion (second)",)
+    assert ("Banner Area", "Banner Skills have 15% increased Area of Effect", True) in knight.lines_of(
+        {"nodes": ["Banner Duration", "Bannerlord", "Banner Area"]})
     for option in knight.options(alloc):
         assert knight.legal(option) and knight.points(option) <= knight.POINTS
     assert any(o["crusade"] == 2 for o in knight.options(alloc))
@@ -80,8 +86,7 @@ class _Fake(SimpleNamespace):
         if method == "weaponDamage":
             return {"found": True, "damage": {"Physical": [100, 200]}, "crit": 5, "type": "One Hand Sword"}
         if method == "grantedAttackHit":
-            assert kwargs["mult"] == pytest.approx(5.58)
-            return {"AverageDamage": 3000.0}
+            return {"AverageDamage": 3000.0 * kwargs["mult"] / 5.58}  # (R10 NEWD4: Explosion / Waves too)
         raise KeyError(method)
 
 
@@ -104,9 +109,17 @@ def test_the_model_applies_the_allocation(monkeypatch):
     assert knight.is_knight(build) and not maa.is_master(build)
     mods, notes, added = knight.knight_model(build, SimpleNamespace(name="Boneshatter"), stats)
     assert any(m.get("name") == "Damage" and m.get("type") == "MORE" and m.get("value") == 15 for m in mods)
-    assert any(m.get("line") == "Empowered Attacks deal 20% increased Damage" for m in mods)  # (PoB parses it)
+    # (R10 NEWD4, GGG tree 73854d1: no Empowered Attack Damage small; the second Armour and Evasion instead)
+    assert not any(m.get("line") == "Empowered Attacks deal 20% increased Damage" for m in mods)
+    assert sum(m.get("line") == "15% increased Armour and Evasion Rating" for m in mods) == 2
     uses, _ = knight.chariot_rate(2.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
-    assert added == pytest.approx(uses * 3000)  # (A67-61: the weapon's own 558% hit, not the main's supported hit)
+    # (A67-61: the weapon's own 558% hit, not the main's supported hit; R10 NEWD4: + the crash Explosion, 240% x 3.1)
+    chariot = next(n for n in notes if n["label"].startswith("Liberator's Chariot"))
+    assert float(chariot["value"].split()[0].replace(",", "")) == pytest.approx(uses * 3000 * (1 + 240 / 180), abs=1)
+    wave = next(n for n in notes if n["label"].startswith("Honourbound's Waves of Justice"))
+    assert "80% on the level-1 card" in wave["basis"] and float(wave["value"].split()[0].replace(",", "")) > 0
+    assert added == pytest.approx(uses * 3000 * (1 + 240 / 180) + float(wave["value"].split()[0].replace(",", "")),
+                                  abs=2)
     assert any(m.get("playerTime") for m in mods)  # (the charges' time taken from the main)
     labels = [n["label"] for n in notes]
     assert any(label.startswith("Honourbound's Waves of Justice") for label in labels)
@@ -119,7 +132,8 @@ def test_the_model_applies_the_allocation(monkeypatch):
     # a spell main: no Glory from its hits; the flat Glory lines still fill it (2.5 a second)
     spell = _build(("spell",))
     uses, _ = knight.chariot_rate(0.0, 2.5, 0.0, 0.5 + 0.1, 20.0)
-    assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == pytest.approx(uses * 3000)
+    assert knight.knight_model(spell, SimpleNamespace(name="Boneshatter"), stats)[2] == pytest.approx(
+        uses * 3000 * (1 + 240 / 180))  # (no Strike: no Wave)
     assert knight.glory_consumed(build, "Boneshatter", stats) > 0  # (A67-74: read now, not stored by knight_model)
 
 
@@ -254,3 +268,110 @@ def test_the_valour_defence_reads_this_passs_glory_spend(monkeypatch):
     assert knight.glory_consumed(build, "Boneshatter", stats) == 0.0
     plain = SimpleNamespace(ctx=SimpleNamespace(gems={}), equipped={})
     assert knight.glory_consumed(plain, "Boneshatter", stats) == 0.0
+
+
+# (R10 NEWD4) Bannerlord's Standards from GGG's 1.0.0 preview tree export (73854d1, node 36189; 1.0 PREVIEW)
+BANNER_ALLOC = ["Glory Generation", "Glorious Entrance", "Glory Generation (second)", "Banner Duration", "Bannerlord",
+                "Banner Area", "Lead the Crusade"]
+
+
+def test_the_standards_rates_come_from_the_placements():
+    assert knight.standard_rate(3, 2.0, 1.0, []) == 0.0  # (no Banner, no Chariot: 0)
+    one = [{"uses": 0.1, "stands": 10.0}]
+    assert knight.standard_rate(3, 2.0, 1.0, one) == pytest.approx(0.1 * (3 + 5))
+    assert knight.standard_rate(3, 2.0, 1.5, one) == pytest.approx(0.1 * (3 + 7.5))  # (Cooldown Recovery applies)
+    charge = [{"uses": 0.1, "stands": 0.0, "charging": 1.0}]
+    assert knight.standard_rate(0, 2.0, 1.0, charge) == pytest.approx(0.1 * 2 / 2)  # (+100% while charging)
+    assert knight.standard_uptime(one) == pytest.approx(1.0) and knight.standard_uptime([]) == 0.0
+    assert knight.maraketh_factor(3) == pytest.approx(4.0) and knight.maraketh_factor(1) == 1.0
+    assert knight.maraketh_factor(9) == pytest.approx(4.0)  # (maximum 3 stages)
+    assert knight.karui_explosions(2.0, 0.0) == 0.0  # (no Warcry: no explosion)
+    assert knight.karui_explosions(2.0, 0.5) == pytest.approx(2.0)
+    assert knight.karui_explosions(20.0, 0.5) == pytest.approx(5.0)  # (at most the limit of 10 a Warcry)
+
+
+def _standard(monkeypatch, standard):
+    from builder.search import conditions
+
+    monkeypatch.setattr(conditions, "boss_in_presence", lambda build, texts=None: {"_boss_in_presence": True})
+    stats = {"AverageHit": 1000.0, "HitChance": 100.0, "LedgerBaseMultiplier": 2.0, "Speed": 2.0}
+    build = _build()
+    build.knight_alloc = {"nodes": list(BANNER_ALLOC), "standard": standard, "crusade": 1}
+    assert knight.legal(build.knight_alloc)
+    _mods, notes, added = knight.knight_model(build, SimpleNamespace(name="Boneshatter"), stats)
+    row = next(n for n in notes if n["label"].startswith("Bannerlord"))
+    spend = knight.chariot_spend(build, "Boneshatter", stats)
+    uses = spend["uses"]
+    stands = min(12.5, 1 / uses)  # (10 s + 25% Banner Duration; one Chariot Banner at a time)
+    return row, added, uses, stands, spend["use_time"]
+
+
+def test_maraketh_whirlwinds_collapse_on_the_boss_from_the_chariots_banners(monkeypatch):
+    row, _, uses, stands, charge = _standard(monkeypatch, "Maraketh Standard")
+    made = uses * (3 + stands / 2.2 + charge * 2 / 2.2)
+    hit = 3000 * (60 * knight.KNIGHT_GROWTH * 4 / 100) / 5.58  # (the fake's grantedAttackHit; 3 stages: x4)
+    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(made * hit, abs=1)
+    assert "GGG tree 73854d1" in row["basis"] and "own Ally" in row["basis"] and "play" in row
+
+
+def test_kalguuran_runemarks_hit_on_their_own_base(monkeypatch):
+    row, _, uses, stands, charge = _standard(monkeypatch, "Kalguuran Standard")
+    made = uses * (6 + stands / 0.75 + charge * 2 / 0.75)
+    hit = 3000 * (40 * knight.KNIGHT_GROWTH / 100) / 5.58
+    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(made * hit, abs=1)
+    assert "1-8 Lightning" in row["basis"]
+
+
+def test_karui_needs_the_builds_warcries(monkeypatch):
+    from builder.search import assumptions
+
+    row, _, _, _, _ = _standard(monkeypatch, "Karui Standard")
+    assert row["value"] == "0 DPS"  # (the fake build has no Warcry)
+    monkeypatch.setattr(assumptions, "warcries_used_recently", lambda build: (4.0, "test: one a second", 4.0))
+    row, _, uses, stands, charge = _standard(monkeypatch, "Karui Standard")
+    made = uses * (3 + stands / 1.4 + charge * 2 / 1.4)
+    hit = 3000 * (140 * knight.KNIGHT_GROWTH / 100) / 5.58
+    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(min(made, 10.0) * hit, abs=1)
+
+
+def test_vaal_fields_and_the_ezomyte_curse(monkeypatch):
+    row, added, uses, stands, _ = _standard(monkeypatch, "Vaal Standard")
+    assert float(row["value"].split()[0].replace(",", "")) == pytest.approx(
+        min(1.0, uses * stands) * 10.1 * knight.VAAL_DOT_GROWTH, abs=1)
+    row, _, _, _, _ = _standard(monkeypatch, "Ezomyte Standard")
+    assert row["value"] == 0 and "UNDERCOUNT" in row["basis"]
+
+
+def test_the_standards_read_the_builds_banners_on_real_pob(engine, monkeypatch):
+    """(R10 NEWD4) Real PoB: a Boneshatter Knight with War Banner and Bannerlord. The Standard's placements are the War
+    Banner's (Conditions.banner_placements, the BannerPlanted box's own reading) and the Chariot's; the Kalguuran
+    Runemarks' flat 1-8 Lightning attack and the Maraketh Whirlwinds' weapon hit are scored by PoB."""
+    from builder.search import conditions
+    from builder.search.context import Context, make_payload
+    from builder.search.inner import Search
+    from builder.search.skeletons import enumerate_skeletons
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    ctx = Context(make_payload(BuildRequest(main_skill="Boneshatter", class_name="Duelist", ascendancies=["Knight"])))
+    skeleton = enumerate_skeletons(ctx, ["Boneshatter"])[0][0]
+    search = Search(engine, None, make_payload(ctx.request), skeleton.as_dict(), 0)
+    search.setup(quests=False)
+    build = search.build
+    build.set_group(gems=[{"name": "War Banner", "level": 20, "quality": 0}])
+    placed, _ = conditions.Conditions(build, "Boneshatter").banner_placements(["War Banner"])
+    print("PROBE placements", placed)
+    assert placed and placed[0]["name"] == "War Banner" and placed[0]["duration"] > 0
+    share = conditions.Conditions(build, "Boneshatter")._banner_share(["War Banner"])
+    print("PROBE share", share)
+    assert 0 <= share[0] <= 1 and "a placed banner stands" in share[1]
+    for standard in ("Kalguuran Standard", "Maraketh Standard"):
+        build.knight_alloc = {"nodes": list(BANNER_ALLOC), "standard": standard, "crusade": 1}
+        search.resolve()
+        row = next(n for n in search.assumptions.active if n.get("label", "").startswith("Bannerlord"))
+        print("PROBE", standard, row["value"], row["basis"])
+        assert "not scored" not in row["basis"] and "PoB scored no hit" not in row["basis"], row["basis"]
+        assert "War Banner placed" in row["basis"] and "Chariot charge" in row["basis"]
+    hit, how = knight.flat_attack_hit(build, "KalguuranRunemark", "Kalguuran Standard", 124.0,
+                                      {"Lightning": [1.0, 8.0]}, ["Area", "Lightning"])
+    print("PROBE runemark", hit, how)
+    assert hit > 0, how

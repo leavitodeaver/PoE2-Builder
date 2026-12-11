@@ -12837,8 +12837,15 @@ def _unravelling(element: str) -> Callable[[list[str], dict], tuple[object, str]
 # option a build takes and the Waking Dream requirement are the tree's (TREE1). The regexes take "Enemy" / "Target"-free
 # wording as given, "Magnitude(s)", "Build-up" too, and the trailing full stop (the notes' text, provisional until the
 # 1.0 tree export: RE-CHECK).
-UNRAVEL_FIXED_10 = re.compile(r"^your chaos damage also contributes to (freeze build-?up|flammability and ignite "
-                              r"magnitudes?|shock chance)\.?$", re.I)
+# (R10 NEWD4, the manager 10 Dec 21:44) GGG's 1.0.0 preview tree export (73854d1, node 3781; 1.0 PREVIEW: subject to
+# change) renames The Unravelling "Threads of Chaos" and words its options "Chaos Damage from Hits also Contributes to
+# Flammability and Ignite Magnitudes / Freeze Buildup / Shock Chance" (variants 63530 / 48096 / 53592; 42427 "Grants
+# Unravelling"). The notes' wording didn't match it: the three options would have given nothing on the 1.0 tree (an
+# UNDERCOUNT). Both wordings are read. "from Hits" moves no number (checked: PoB tests the <type>Can<Ailment> flags only
+# in CalcOffence's canDoAilment, 4997-5012, the hit's ailment check; a damage over time makes no Ignite / Freeze /
+# Shock there).
+UNRAVEL_FIXED_10 = re.compile(r"^(?:your )?chaos damage (?:from hits )?also contributes to (freeze build-?up|flammability "
+                              r"and ignite magnitudes?|shock chance)\.?$", re.I)
 UNRAVEL_FIXED_FLAGS = {"freeze": "ChaosCanFreeze", "flammability": "ChaosCanIgnite", "shock": "ChaosCanShock"}
 
 
@@ -12856,11 +12863,13 @@ def unravelling_10_mods(texts: list[str]) -> tuple[list[dict], list[dict]]:
             continue
         seen.add(flag)
         mods.append(models.raw_mod(flag, "FLAG", 1))
-        notes.append({"label": f"The Unravelling: Chaos damage also builds {found.group(1)}*", "value": "all fight",
+        notes.append({"label": f"Threads of Chaos (was The Unravelling): Chaos damage from Hits also builds "
+                               f"{found.group(1)}*", "value": "all fight",
                       "confidence": "MEDIUM",
-                      "basis": ("1.0.0 lines 787-790: one of The Unravelling's four options; Chaos damage counts toward "
+                      "basis": ("1.0.0 lines 787-790: one of the node's four options; Chaos damage from Hits counts toward "
                                 f"{found.group(1)} all fight (PoB's {flag}), where the random option gives each element a "
-                                "third of the fight (the option's text from the notes: RE-CHECK at the 1.0 tree export)")})
+                                "third of the fight (the option's text: GGG's 1.0.0 preview tree export 73854d1 node 3781; "
+                                "1.0 PREVIEW: subject to change)")})
     return mods, notes
 
 
@@ -16505,6 +16514,24 @@ class Conditions:
 
     def _banner_share(self, banners: list[str]) -> tuple[float, str]:
         """(share of the fight a placed banner stands, how): Glory uses (models.glory_uses) x PoB's duration (MECHC7)."""
+        placed, texts = self.banner_placements(banners)
+        shares = [(min(1.0, p["uses"] * (p["duration"] * p["stay"] + p["linger"])),
+                   f"{p['how']}; it stands {p['duration']:.1f} s" + p["stay_how"] + p["linger_how"]) for p in placed]
+        from builder.search import r10_mechc2  # (R10 MECHCB1: 1.0.0 line 1050)
+        up, how = min(shares)
+        limit, limit_how = banner_limit(texts)
+        if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)
+            up *= limit / len(banners)
+            how += (f"; {len(banners)} banners and {limit_how}: only {limit} stands at a time, so the box (every "
+                    f"banner's buff at once) counts {limit}/{len(banners)} of that (LOW)")
+        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its "
+                    f"{r10_mechc2.banner_metres(BANNER_METRES):g} m area, a play note; "
+                    "Banners have no Valour since 0.3.0)")
+
+    def banner_placements(self, banners: list[str]) -> tuple[list[dict], list[str]]:
+        """(R10 NEWD4: _banner_share's per-banner reading, split out so the Knight's Standards read the SAME placements)
+        ([{name, uses: placements a second (models.glory_uses), duration (s), stay (the share of it a melee main stays
+        in its area, banner_stay), linger (s), how, stay_how, linger_how}], the build's sourceLines texts)."""
         found = [models.Skill.of(s) for s in self.build.call("activeSkills")["skills"] if not s["disabled"]]
         group = self.build.main_group()
         main = next((s for s in found if group and s.group == group["index"] and s.name == self.main_skill), None)
@@ -16532,17 +16559,9 @@ class Conditions:
             stay, stay_how = banner_stay(self.main_types, boss_of, duration)  # (MECHC101: BANNER_METRES' note)
             linger, linger_how = models.banner_linger(texts)  # (COVP2: models.BANNER_LINGER's note)
             # (TRAIN 170 merge of MECHC101 x COVP2: the time in the area, then the linger once a banner, LOW; MECH-C to confirm)
-            shares.append((min(1.0, uses * (duration * stay + linger)),
-                           f"{how}; it stands {duration:.1f} s" + stay_how + linger_how))
-        up, how = min(shares)
-        limit, limit_how = banner_limit(texts)
-        if len(banners) > limit:  # (MECHC27, K2-4: PoB's one BannerPlanted box puts every banner's buff on at once)
-            up *= limit / len(banners)
-            how += (f"; {len(banners)} banners and {limit_how}: only {limit} stands at a time, so the box (every "
-                    f"banner's buff at once) counts {limit}/{len(banners)} of that (LOW)")
-        return up, (f"a placed banner stands {up:.0%} of the fight: {how} (you stand in its "
-                    f"{r10_mechc2.banner_metres(BANNER_METRES):g} m area, a play note; "
-                    "Banners have no Valour since 0.3.0)")
+            shares.append({"name": name, "uses": uses, "duration": duration, "stay": stay, "linger": linger,
+                           "how": how, "stay_how": stay_how, "linger_how": linger_how})
+        return shares, texts
 
     def _skill_duration(self, name: str) -> float:
         """PoB's duration for the enabled skill `name` (its group's useRates row), 0 when not found."""
