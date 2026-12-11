@@ -215,7 +215,24 @@ def renames_in_effect(src: Path, renames: dict[str, str], original: Path | None 
     return out
 
 
-def extend_skill_types(src: Path) -> list[str]:
+def renamed_skill_types(old_tables: Path | None, new_tables: Path | None) -> dict[str, str]:
+    """(PBEXPORT2, AUDIT82 A67-168) {new name: old name} for the ActiveSkillType rows a build renamed: the same row (the
+    skill-type enum is the table's row order) with another Id, the old Id gone from the new table. 27312575: row 9
+    RequiresShield (0.5) -> ShieldSkill (1.0), so PoB's code that tests SkillType.RequiresShield (CalcActiveSkill 500:
+    a shield skill needs a shield; ModParser 5804 "cannot use shield skills") never fired on the overlay's skills."""
+    def ids(tables: Path | None) -> list:
+        path = tables / "ActiveSkillType.json" if tables else None
+        if not path or not path.is_file():
+            return []
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        return [r.get("Id") if isinstance(r, dict) else None for r in rows]
+
+    old, new = ids(old_tables), ids(new_tables)
+    gone = set(old) - set(new)
+    return {n: o for o, n in zip(old, new) if o and n and o != n and o in gone and n not in old}
+
+
+def extend_skill_types(src: Path, aliases: dict[str, str] | None = None) -> list[str]:
     """(PBEXPORT2, the 1.0 sweep, 11 Dec) PoB's SkillType enum lives in its HAND-KEPT src/Data/Global.lua, which no export
     script writes; the skills export writes `[SkillType.<ActiveSkillType Id>] = true` for every type a skill has. 1.0's
     new types (Hit, Strike, ShieldSkill, ...: 45 on 27312575) were nil keys, so real PoB failed to boot on the overlay
@@ -236,9 +253,24 @@ def extend_skill_types(src: Path) -> list[str]:
     added = sorted(used - have)
     if added:
         nl = "\r\n" if "\r\n" in body else "\n"
-        extra = "".join(f"\t{name} = {top + i}, -- (PBEXPORT2) new in the game data, not in PoB's enum{nl}"
-                        for i, name in enumerate(added, 1))
-        glob_lua.write_bytes((text[:m.end(1)] + extra + text[m.end(1):]).encode("utf-8"))
+        value = {name: int(v) for name, v in re.findall(r"^\s*(\w+)\s*=\s*(\d+)", body, re.M)}
+        # (AUDIT82 A67-168) a type the build only RENAMED (renamed_skill_types) takes the old name's value, so PoB's code
+        # testing the old name sees it; SkillTypeAlias (after the enum) names it for readers that map values to names
+        renamed = {n: o for n, o in (aliases or {}).items() if n in added and o in value}
+        fresh = [n for n in added if n not in renamed]
+        extra = "".join(f"\t{name} = {value[renamed[name]]}, -- (PBEXPORT2) the game's new name for {renamed[name]}{nl}"
+                        for name in sorted(renamed))
+        extra += "".join(f"\t{name} = {top + i}, -- (PBEXPORT2) new in the game data, not in PoB's enum{nl}"
+                         for i, name in enumerate(fresh, 1))
+        after = ""
+        if renamed:
+            after = (f"-- (PBEXPORT2) SkillType names the game renamed: the new name -> PoB's (same value){nl}"
+                     f"SkillTypeAlias = {{ " + "".join(f'{n} = "{o}", ' for n, o in sorted(renamed.items())) + f"}}{nl}")
+        end = m.end()  # (after the enum's closing brace line)
+        line_end = text.find("\n", end)
+        line_end = len(text) if line_end < 0 else line_end + 1
+        text = text[:m.end(1)] + extra + text[m.end(1):line_end] + after + text[line_end:]
+        glob_lua.write_bytes(text.encode("utf-8"))
     return added
 
 
@@ -594,7 +626,10 @@ def main() -> int:
     # lists every added name in the manifest, not just this run's (the base_renames gap again)
     subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Data/Global.lua"], creationflags=NO_WINDOW,
                    capture_output=True, check=True)
-    new_types = extend_skill_types(src)
+    type_aliases = renamed_skill_types(a.old_bases.parent if a.old_bases.is_file() else None,
+                                       new_bases.parent if new_bases else None)
+    new_types = extend_skill_types(src, type_aliases)
+    print(f"PBEXPORT2 SkillType names the build renamed (aliases, same value): {type_aliases}", flush=True)
     print(f"PBEXPORT2 SkillType names added to Data/Global.lua: {len(new_types)}"
           + (" (" + ", ".join(new_types) + ")" if new_types else ""), flush=True)
     constants_kept = keep_read_constants(src, tables=new_bases.parent if new_bases else None)
@@ -642,7 +677,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "skill_type_aliases": type_aliases, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "added_attack_times": added_times, "added_attack_times_vary": added_times_vary, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)

@@ -264,3 +264,34 @@ def test_1_0_added_attack_times_reach_the_overlay_as_pobs_own_stat(tmp_path):
     fireball = out[out.index('skills["FireballPlayer"]'):]
     assert "additional_weapon_base_attack_time_ms" not in fireball
     assert regen.added_attack_times(tmp_path / "src", tables) == ({}, ["OddPlayer"])  # once
+
+
+def test_a_skill_type_the_build_renamed_keeps_pobs_value(tmp_path):
+    """(AUDIT82 A67-168) The game names a skill type by its ActiveSkillType row; 1.0 renamed row 0 Damage -> Hit and row 9
+    RequiresShield -> ShieldSkill. As new enum values PoB's code testing the old names (CalcActiveSkill 179: Damage sets
+    the hit flag; 500: RequiresShield needs a shield) never fired on the overlay's skills. A renamed type takes the old
+    name's value and is listed in SkillTypeAlias; a genuinely new type still goes after the top value."""
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    (old / "ActiveSkillType.json").write_text(json.dumps([{"Id": "Damage"}, {"Id": "Attack"}, {"Id": "RequiresShield"}]),
+                                              encoding="utf-8")
+    (new / "ActiveSkillType.json").write_text(json.dumps([{"Id": "Hit"}, {"Id": "Attack"}, {"Id": "ShieldSkill"},
+                                                          {"Id": "Strike"}]), encoding="utf-8")
+    aliases = regen.renamed_skill_types(old, new)
+    assert aliases == {"Hit": "Damage", "ShieldSkill": "RequiresShield"}
+    assert regen.renamed_skill_types(None, new) == {}
+    data = tmp_path / "src" / "Data"
+    (data / "Skills").mkdir(parents=True)
+    (data / "Global.lua").write_bytes(b"SkillType = {\r\n\tDamage = 1,\r\n\tAttack = 2,\r\n\tRequiresShield = 10,\r\n}\r\n"
+                                      b"KeywordFlag = { }\r\n")
+    (data / "Skills" / "act_str.lua").write_text(
+        "skillTypes = { [SkillType.Hit] = true, [SkillType.ShieldSkill] = true, [SkillType.Strike] = true, }",
+        encoding="utf-8")
+    assert regen.extend_skill_types(tmp_path / "src", aliases) == ["Hit", "ShieldSkill", "Strike"]
+    text = (data / "Global.lua").read_bytes().decode("utf-8")
+    assert "\tHit = 1, -- (PBEXPORT2) the game's new name for Damage\r\n" in text
+    assert "\tShieldSkill = 10, -- (PBEXPORT2) the game's new name for RequiresShield\r\n" in text
+    assert "\tStrike = 11, -- (PBEXPORT2) new in the game data" in text
+    assert text.index("}\r\n") < text.index('SkillTypeAlias = { Hit = "Damage", ShieldSkill = "RequiresShield", }\r\n')
+    assert text.endswith("KeywordFlag = { }\r\n")
