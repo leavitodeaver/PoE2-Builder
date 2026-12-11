@@ -906,6 +906,11 @@ def full_weapon_row_10(over: dict) -> bool:
     return any(_DAMAGE_KEY.match(k) for k in over)
 
 
+# (R10 UNIQ10) the ledger entry uniq10-rally's replacement for "Rallies for (10-12)% of Weapon Damage" (a test keeps
+# the two equal)
+RALLY_STANDIN_10 = "Allies in your Presence gain added Attack Damage equal to (10-12)% of your Main Hand Weapon's Damage"
+
+
 # (R10 ITEMS1) 1.0's base implicit changes the notes give (1.0.0 lines 1530, 1533, 1534, 1548, 1552, 1553; in no R10
 # queue): (base name or "*" for every base of the type, the type) -> [(0.5 implicit line, 1.0 line)]. "Existing items are
 # unaffected" on the quivers: a 1.0 base is the new text. 1.0 also allows up to 6 Charm Slots (line 558, MECHC1's row;
@@ -941,6 +946,13 @@ BASE_IMPLICITS_10 = {
        for n, t in (("Construct Hammer", "One Hand Mace"), ("Fortified Hammer", "One Hand Mace"))},
     **{(n, t): [("Always Hits", "Generate 1 Glory when you kill an enemy")]
        for n, t in (("Jade Club", "One Hand Mace"), ("Akoyan Club", "One Hand Mace"))},
+    # (R10 UNIQ10) the Commander Sword's 1.0 implicit (game 27312575 Mods 1829 / 1830 SwordImplictRallyAura1 / 2;
+    # data/pob-data-1_0 Bases/sword.lua 134; PoB 0.5's base has none). The Imperial Sword carries it too (sword.lua 231)
+    # but isn't in 0.5's base list. PoB reads no "Rallies" line and a rare's implicit gets no ledger pass (only uniques'
+    # lines do: Context.corrected_raw), so the ledger entry uniq10-rally's PoB form follows it as a stand-in line, as a
+    # unique's corrected text carries its stand-ins (allies in your Presence: minions; the wielder gains nothing)
+    ("Commander Sword", "One Hand Sword"): [(None, "Rallies for (10-12)% of Weapon Damage"),
+                                            (None, RALLY_STANDIN_10)],
 }
 
 
