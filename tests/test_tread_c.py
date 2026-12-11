@@ -175,10 +175,14 @@ def test_tread3_frenzy_and_heat_lines():
              "Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Cold Damage"]
     mods, _ = models.frenzy_consumed_10_mods(texts, (0.0625, "x"), 0.5)
     by = {m["line"]: m["scale"] for m in mods}
-    assert by["1% increased Damage"] == pytest.approx(12.5) and by["1% increased Skill Speed"] == pytest.approx(2.5)
+    # (TREADM1: the Skill Speed line is r10_tread_b.charge_8s_model's / tread-b-skill-speed-if-consumed-frenzy-8s', not
+    # read here: one reader per line)
+    assert by["1% increased Damage"] == pytest.approx(12.5) and "1% increased Skill Speed" not in by
     assert by["Gain 1% of Damage as Extra Cold Damage"] == pytest.approx(15 * 0.125)
     assert models.frenzy_consumed_10_mods(texts, None, 0.5)[0] == []
-    assert all(ledger.translate(t)[0].id == "tread3-frenzy-consumed-lines" for t in texts)
+    assert [ledger.translate(t)[0].id for t in texts] == ["tread3-frenzy-consumed-lines",
+                                                         "tread-b-skill-speed-if-consumed-frenzy-8s",
+                                                         "tread3-frenzy-consumed-lines"]
     main = models.Skill(name="Explosive Grenade")
     stats = {"Speed": 1.0}
     mods, _ = models.heat_consumed_model(main, stats, 2.5, "x",

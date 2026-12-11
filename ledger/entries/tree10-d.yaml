@@ -20,7 +20,7 @@
     1.0 PREVIEW (GGG 73854d1): 5 nodes on the 1_0 tree. PoB's Damage INC N on Multiplier:RemovableFrenzyCharge (limit 1),
     probe POE2T19950.
   sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462", "probe POE2T19950 (bridge.parseLines, real PoB, tree 1_0 engine)"]
-  status: proposed
+  status: retired  # TREADM1: tree10-c tread3-frenzy-consumed-lines owns the line (models.frenzy_consumed_10_mods: the 8 s window from the build's Frenzy consumption) and sorted first; this stopgap never ran
 
 - id: tree10-d-endurance-consumed-fire-damage
   title: '"N% increased Fire Damage if you''ve consumed an Endurance Charge in the past 8 seconds" (1.0) as the Recently form'
@@ -59,7 +59,7 @@
     1.0 PREVIEW (GGG 73854d1). Per-skill in game, build-wide in PoB's reading (an OVERCOUNT where the main skill never
     spends a Frenzy Charge, MEDIUM; see the note above). PoB: DamageGainAsFire BASE N on Multiplier:RemovableFrenzyCharge.
   sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462", "probe POE2T19950"]
-  status: proposed
+  status: retired  # TREADM1: tree10-c tread3-frenzy-consumed-lines owns it (models.frenzy_consumed_10_mods, the main skill's consuming share); this stopgap never ran (sorted after)
 
 - id: tree10-d-skills-consumed-frenzy-extra-cold
   title: '"Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Cold Damage" (1.0, a sibling of part D''s row)'
@@ -69,7 +69,7 @@
   confidence: theory
   notes: 1.0 PREVIEW (GGG 73854d1). As the Fire entry.
   sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462"]
-  status: proposed
+  status: retired  # TREADM1: as tree10-d-skills-consumed-frenzy-extra-fire
 
 - id: tree10-d-skills-consumed-frenzy-extra-lightning
   title: '"Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Lightning Damage" (1.0, a sibling)'
@@ -79,7 +79,7 @@
   confidence: theory
   notes: 1.0 PREVIEW (GGG 73854d1). As the Fire entry.
   sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 1462"]
-  status: proposed
+  status: retired  # TREADM1: as tree10-d-skills-consumed-frenzy-extra-fire
 
 # Other rewordings ---------------------------------------------------------------------------------------------------
 
@@ -95,7 +95,7 @@
     the Stun Threshold (Life + N% of ES). The tool reads PoB's StunThreshold (recovery.py: Light Stuns and the Heavy Stun
     bar the boss's hits fill), so the line moves the stun rows.
   sources: ["data/pob-tree-1_0/tree.lua (GGG 73854d1)", "PoB ModParser.lua 5431-5434, CalcDefence.lua 2763-2766", "probe POE2T19950"]
-  status: proposed
+  status: retired  # TREADM1: tree10-c tread3-es-to-stun-threshold owns the line (ModParser 5333's PercentStat form; this one's 5431 form adds the same ES share to the same Stun Threshold base, CalcDefence 2763-2771: equivalent, one kept)
 
 - id: tree10-d-ballista-limit
   title: '"+N to Ballista Totem Limit" (1.0) as PoB''s "+N to maximum number of Summoned Ballista Totems"'
@@ -327,8 +327,7 @@
     ^(?:[\d.]+% increased (?:Damage|amount of Life Leeched) if you've used a Life Flask in the past 8 seconds|[\d.]+% of
     Skill Mana costs Converted to Life Costs if you've used a Life Flask in the past 8 seconds|Recover [\d.]+% of maximum
     Life on Kill if you(?:'ve| have) used a Life Flask in the past 8 seconds|[\d.]+% of Damage is taken from Mana before
-    Life if you've(?: used a Mana Flask in the past 8 seconds)?|[\d.]+% increased Attack Speed if you've used a Flask in
-    the past 8 seconds|used a Mana Flask in the past 8 seconds)$
+    Life if you've(?: used a Mana Flask in the past 8 seconds)?)$
   replace: []
   confidence: theory
   notes: >-

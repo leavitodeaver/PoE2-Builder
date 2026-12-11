@@ -12,8 +12,9 @@ from builder.search import passive_models as pm
      ["Skills used by Totems have 12% increased Mana Cost Efficiency"]),
     ("Opening Blows deal 60% increased Damage", "tread-b-opening-blows-damage",
      ["60% increased Damage with Hits against Enemies on Full Life"]),
-    ("Add 30% of maximum Energy Shield to your Ailment Threshold", "tread-b-ailment-threshold-from-es",
-     ["+30 to Ailment Threshold per 100 Maximum Energy Shield"]),
+    # (TREADM1, A67-125: the ES-to-Ailment-Threshold line is tree10-c's tread3-es-to-ailment-threshold, PoB's % form)
+    ("Add 30% of maximum Energy Shield to your Ailment Threshold", "tread3-es-to-ailment-threshold",
+     ["Gain 30% of maximum Energy Shield as additional Ailment Threshold"]),
     ("1% increased Chaos Damage over Time per 1% Capped Chaos Resistance", "tread-b-chaos-dot-per-capped-chaos-res",
      ["1% increased Chaos Damage over Time per 1% Chaos Resistance"]),
     ("Unaffected by Bleeding", "tread-b-unaffected-by-bleeding", ["Immune to Bleeding"]),
@@ -86,9 +87,10 @@ def test_flask_used_model_keeps_the_0_5_lines():
     ("50% reduced duration of Shock inflicted on you while you have a Totem", "tread-b-shock-on-you-with-totem",
      ["50% reduced Shock Duration on you while you have a Totem"]),
     ("You deal no Damage over Time", "tread-b-no-damage-over-time", ["100% less Damage over Time"]),
+    # (TREADM1: every "Skills that have consumed a Frenzy Charge Gain" line is tread3-frenzy-consumed-lines', read by
+    # models.frenzy_consumed_10_mods; PoB gets nothing)
     ("Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Lightning Damage",
-     "tread-b-extra-lightning-if-consumed-frenzy",
-     ["Gain 15% of Damage as Extra Lightning Damage if you've consumed a Frenzy Charge Recently"]),
+     "tread3-frenzy-consumed-lines", []),
     ("66% less effect of Archon Buffs on you", "tread-b-archon-effect-less", ["mult:ArchonEffect -66"]),
 ])
 def test_tree10_b_pass2_translations(line, entry, lines):

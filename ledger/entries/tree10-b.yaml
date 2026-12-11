@@ -52,7 +52,7 @@
     undercount of under N). The threshold is read by boss_hits (the boss's Ignite / Freeze / Chill buildup on you).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 452, 1601", "vendor/PathOfBuilding-PoE2/src/Modules/CalcDefence.lua 1999",
             "builder/search/boss_hits.py (AilmentThreshold)"]
-  status: proposed
+  status: retired  # TREADM1 (A67-125): tree10-c tread3-es-to-ailment-threshold owns the line; PoB HAS a % of ES form (ModParser 5333, any threshold), so this floored per-100 reading was an undercount and its 'no form' note wrong
 
 - id: tread-b-chaos-dot-per-capped-chaos-res
   title: '"1% increased Chaos Damage over Time per 1% Capped Chaos Resistance" as PoB''s per-Chaos-Resistance line (PoB''s ChaosResist is the capped one)'
@@ -253,7 +253,7 @@
     spendable Frenzy Charge is held (the manager's ruling 10 Dec 23:16: keep the labelled stopgap). MODEL-NEEDED: the
     share of the main skill's uses that consume a Frenzy Charge (build.charge_flow / consumers).
   sources: ["vendor/PathOfBuilding-PoE2/src/Modules/ModParser.lua 1462"]
-  status: proposed
+  status: retired  # TREADM1: tree10-c tread3-frenzy-consumed-lines owns every 'Skills that have consumed a Frenzy Charge Gain' line (models.frenzy_consumed_10_mods at the main skill's consuming share); this INTERIM stopgap sorted first and the model ALSO read the line (counted twice)
 
 - id: tread-b-archon-effect-less
   title: '"N% less effect of Archon Buffs on you" (1.0 Dominion; 0.5 said "50% reduced") to the Archon model''s effect input'
@@ -292,7 +292,7 @@
   confidence: MEDIUM (the model's note)
   notes: '1.0 PREVIEW (GGG 73854d1). Node 55114. Read as 0.5''s rearm chance (capped at 100 there: Surpassing above 100 not counted, UNVERIFIED that a preview tree reaches it). Its two "can be Consumed an additional time" lines: model-needed.'
   sources: ["builder/search/models.py HAZARD_REARM_LINE / hazard_lines"]
-  status: proposed
+  status: retired  # TREADM1 (A67-127): tree10-c tread3-hazard-rearm-surpassing owns the line (PoB's HazardRearmChance, CalcOffence's rearm MORE); this replace-[] entry sorted first and hid it
 
 - id: tread-b-model-fissure-and-aftershock-surpassing
   title: '"N% Surpassing Chance to create an additional Fissure" and "N% Surpassing chance for Slam Skills you use yourself to cause an Aftershock" (the Fissure and Aftershock models)'
@@ -303,7 +303,7 @@
   confidence: MEDIUM (the models' notes)
   notes: '1.0 PREVIEW (GGG 73854d1). Clawed Hammer (1466), Giants Bellow (26278: other part). FISSURE_CHANCE and AFTERSHOCK_LINES now take the 1.0 wording (the "additional" dropped, "Surpassing Chance").'
   sources: ["builder/search/models.py FISSURE_CHANCE / AFTERSHOCK_LINES"]
-  status: proposed
+  status: retired  # TREADM1 (A67-127 / A67-128): the Aftershock line is tree10-a tree10a-aftershock-surpassing's, the Fissure line tree10-d tree10-d-fissure-surpassing-model-read's (models.fissure_extra_chance: Surpassing, uncapped)
 
 - id: tread-b-model-counterstancing-projectile
   title: '"Successfully Parrying a Melee Hit grants N% increased damage to your next Projectile Attack" (models.parry_line_mods, Counterstancing)'

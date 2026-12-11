@@ -11,18 +11,18 @@ from builder.search.passive_models import FLASK_USED_LINES, flask_used_model
 
 
 @pytest.mark.parametrize("line, entry, out", [
-    ("15% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds", "tree10-d-frenzy-consumed-damage",
-     ["15% increased Damage if you've consumed a Frenzy Charge Recently"]),
+    # (TREADM1: the consumed-Frenzy Damage and Gain lines are tread3-frenzy-consumed-lines' (models.frenzy_consumed_10_mods),
+    # ES to Stun Threshold tread3-es-to-stun-threshold's (the same PoB Stun Threshold base))
+    ("15% increased Damage if you've consumed a Frenzy Charge in the past 8 seconds", "tread3-frenzy-consumed-lines", []),
     ("18% increased Fire Damage if you've consumed an Endurance Charge in the past 8 seconds",
      "tree10-d-endurance-consumed-fire-damage", ["18% increased Fire Damage if you've consumed an Endurance Charge Recently"]),
     ("Gain 15% of Damage as Extra Fire Damage if you've consumed an Endurance Charge in the past 8 seconds",
      "tree10-d-endurance-consumed-extra-fire",
      ["Gain 15% of Damage as Extra Fire Damage if you've consumed an Endurance Charge Recently"]),
     ("Skills that have consumed a Frenzy Charge Gain 15% of Damage as Extra Lightning Damage",
-     "tree10-d-skills-consumed-frenzy-extra-lightning",
-     ["Gain 15% of Damage as Extra Lightning Damage if you've consumed a Frenzy Charge Recently"]),
-    ("Add 12% of maximum Energy Shield to your Stun Threshold", "tree10-d-es-to-stun-threshold",
-     ["12% of your Energy Shield is added to your Stun Threshold"]),
+     "tread3-frenzy-consumed-lines", []),
+    ("Add 12% of maximum Energy Shield to your Stun Threshold", "tread3-es-to-stun-threshold",
+     ["Gain 12% of maximum Energy Shield as additional Stun Threshold"]),
     ("+1 to Ballista Totem Limit", "tree10-d-ballista-limit", ["+1 to maximum number of Summoned Ballista Totems"]),
     ("8% increased Attack Area of Effect while wielding a Quarterstaff", "tree10-d-attack-area-quarterstaff",
      ["8% increased Area of Effect for Attacks while wielding a Quarterstaff"]),

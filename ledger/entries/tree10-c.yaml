@@ -461,7 +461,7 @@
   title: '"N% increased Damage / Skill Speed if you''ve consumed a Frenzy Charge in the past 8 seconds", "Skills that have consumed a Frenzy Charge Gain N% of Damage as Extra Cold Damage" (models.frenzy_consumed_10_mods)'
   kind: pob_gap
   model: frenzy_consumed_10
-  match: '^(?:\d+(?:\.\d+)?% increased (?:Damage|Skill Speed) if you''ve consumed a Frenzy Charge in the past 8 seconds|Skills that have consumed a Frenzy Charge Gain \d+(?:\.\d+)?% of Damage as Extra \w+ Damage)$'
+  match: '^(?:\d+(?:\.\d+)?% increased Damage if you''ve consumed a Frenzy Charge in the past 8 seconds|Skills that have consumed a Frenzy Charge Gain \d+(?:\.\d+)?% of Damage as Extra \w+ Damage)$'
   replace: []
   confidence: theory
   notes: >-

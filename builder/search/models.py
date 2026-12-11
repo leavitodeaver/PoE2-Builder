@@ -25046,7 +25046,10 @@ def frenzy_poison_duration_mods(texts: list[str], flow: tuple | None) -> tuple[l
 # consumed a Frenzy Charge in the past 8 seconds" at min(1, 8 x rate) of the fight (evenly spaced, as MECH91's 4 s); "Skills
 # that have consumed a Frenzy Charge Gain N% ..." on the share of the main skill's uses that consume one, min(1, rate /
 # its uses a second) (the consumer taken to be the main skill: LOW; another skill's consumption isn't the main's).
-FRENZY_PAST_8S = re.compile(r"^(\d+(?:\.\d+)?)% increased (Damage|Skill Speed) if you've consumed a Frenzy Charge in the "
+# (TREADM1 merge: Damage only. "N% increased Skill Speed if you've consumed a Frenzy Charge in the past 8 seconds" is
+# r10_tread_b.charge_8s_model's (TREAD2, the manager's ruling 10 Dec 23:16 (1): its window share corrects ledger
+# tread-b-skill-speed-if-consumed-frenzy-8s's stopgap); read here too it counted twice.)
+FRENZY_PAST_8S = re.compile(r"^(\d+(?:\.\d+)?)% increased (Damage) if you've consumed a Frenzy Charge in the "
                             r"past 8 seconds$", re.I)
 FRENZY_SKILL_GAIN = re.compile(r"^Skills that have consumed a Frenzy Charge Gain (\d+(?:\.\d+)?)% of Damage as Extra "
                                r"(Fire|Cold|Lightning|Chaos|Physical) Damage$", re.I)
