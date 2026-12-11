@@ -29989,7 +29989,7 @@ CONSUME_IMMUNE = 1.0
 # files): the base is CONFIRMED (KeywordPopups Freeze / Pinned: "2 additional times from Unique enemies"), and the 1.0
 # files DO hold raisers (One with Winter, the Crescent / Lunar Quarterstaff implicit, Conquerors' mods, Rhythm of Ice's
 # Surpassing per Power): conditions.consume_extras reads them into stats[conditions.CONSUME_EXTRA], added here.
-# Electrocute isn't in the line: once, as before.
+# Electrocute isn't in the line: once, as before, + Specialty Sapper's +1 for a Hazard's Electrocute (RECHECK4).
 CONSUMES_UNIQUE_10 = 3
 CONSUMED_MANY_10 = ("Freeze", "Pin")
 
@@ -29999,6 +29999,8 @@ def consumes_to_remove(ailment: str, extra: int = 0) -> int:
     Freeze and Pin under 1.0)."""
     if rules10.on() and ailment in CONSUMED_MANY_10:
         return CONSUMES_UNIQUE_10 + max(int(extra), 0)
+    if rules10.on() and ailment == "Electrocute":  # (RECHECK4: once by default; Specialty Sapper's Hazard +1)
+        return 1 + max(int(extra), 0)
     return 1
 
 

@@ -435,7 +435,8 @@ def test_the_builds_freeze_and_pin_consume_raisers_add_to_the_unique_three_under
     """(RECHECK4, the 1.0 files) One with Winter / the Crescent and Lunar Quarterstaff implicit / Conquerors' mods
     ('Freeze you inflict can be Consumed +1 times before being removed'), Conquerors' gloves ('Pinned you inflict on Rare
     or Unique targets can be Consumed +1 time ...') and Rhythm of Ice's 5% Surpassing per Power (x the boss's 20 = +1)
-    raise the boss's 3; Specialty Sapper's Hazard-only line isn't read. Frostfire consumes them all."""
+    raise the boss's 3; Specialty Sapper's 'Freeze / Electrocute you inflict with Hazards can be Consumed an additional
+    time' adds +1 only when the inflicting skill is a Hazard (Electrocute: 1 by default). Frostfire consumes them all."""
     from builder.search import conditions as c
 
     monkeypatch.delenv("POE2_RULES", raising=False)
@@ -444,11 +445,16 @@ def test_the_builds_freeze_and_pin_consume_raisers_add_to_the_unique_three_under
              "Pinned you inflict on Rare or Unique targets can be Consumed +1 time before being removed",
              "Freeze you inflict with Hazards can be Consumed an additional time"]
     assert c.consume_extras(lines) == {"Freeze": 2, "Pin": 1}
+    sapper = lines[3:] + ["Electrocute you inflict with Hazards can be Consumed an additional time"]
+    assert c.consume_extras(lines + sapper[1:], hazard=True) == {"Freeze": 3, "Pin": 1, "Electrocute": 1}
+    assert c.consume_extras(sapper) == {}  # (not a Hazard: nothing)
+    assert models.hazard_skill({"tags": ["hazard"]}, "X") and not models.hazard_skill({}, "Spark")
     assert c.consume_extras(lines[1:2], power=10.0) == {"Freeze": 0}  # (50%: the remainder chance dropped, said)
-    assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 2) == 1
+    assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 0) == 1
+    assert models.consumes_to_remove("Electrocute", 1) == 2  # (RECHECK4: Specialty Sapper on a Hazard's Electrocute)
     freeze = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 50, "_consumes": {"Freeze": "X"}}
     assert "5th hit" in models.immobilised_share({**freeze, "_consume_extra": {"Freeze": 2}}, "Freeze")[1]
     _, notes = models.frostfire_10(50.0, 0.2, 4.0, "Spark", extra=1)
     assert "all 4 of its Freeze consumptions" in notes[0]["basis"] and "125% more" in notes[0]["basis"]
     monkeypatch.setenv("POE2_RULES", "0.5")
-    assert models.consumes_to_remove("Freeze", 2) == 1
+    assert models.consumes_to_remove("Freeze", 2) == 1 and models.consumes_to_remove("Electrocute", 1) == 1

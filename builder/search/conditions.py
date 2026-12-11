@@ -11002,28 +11002,38 @@ def consume_reapply_chances(texts: list[str]) -> dict[str, float]:
 #     inflict to be Consumable +1 time": Rhythm of Ice (cold58, 5%) x the boss's 20 Power (KeywordPopups Power: Unique
 #     monsters always 20) = 100%: +1 sure; Surpassing (once per 100%, the rest a chance): the whole part counted, a
 #     remainder chance dropped (an UNDER of under one Consume, said);
-#   freeze_applied_by_hazards_can_be_consumed_an_additional_time (Specialty Sapper, shadow_traps1): Hazard Freezes only:
-#     NOT read (the main skill's Freezes aren't told apart by Hazard: an UNDERCOUNT for a Hazard build, said).
+#   freeze_applied_by_hazards_can_be_consumed_an_additional_time / electrocute_applied_by_hazards_can_be_consumed_an_
+#     additional_time (Specialty Sapper, shadow_traps1; checked: their only carrier on snapshot-27312575, uses.py over
+#     Mods / PassiveSkills / stat sets / BuffDefinitions / SoulCoreStats): "Freeze / Electrocute you inflict with Hazards
+#     can be Consumed an additional time": +1 when the Freezing / Electrocuting skill is a Hazard (models.hazard_skill),
+#     else 0 (RECHECK4; was not read: an UNDERCOUNT for a Hazard build). The main skill's (and a Frostfire main's) only:
+#     a side Hazard's Freezes under a non-Hazard main are not told apart (MEDIUM).
 # Base (KeywordPopups Freeze / Pinned, 1.0): "can be Consumed 1 additional time from Rare enemies ..., or 2 additional
 # times from Unique enemies" = models.CONSUMES_UNIQUE_10 (3).
 CONSUME_EXTRA_LINES = (
     (re.compile(r"^(Freeze|Pinned|Pin) you inflict (?:on (?:Rare or )?Unique (?:Enemies|targets) )?can be Consumed "
                 r"\+?(\d+) times? before being removed$", re.I), None),
+    (re.compile(r"^(Freeze|Electrocute) you inflict with Hazards can be Consumed an additional time$", re.I), "hazard"),
     (re.compile(r"^(\d+(?:\.\d+)?)% Surpassing chance per monster Power for (Freeze|Pinned|Pin) you inflict to be "
                 r"Consumable \+1 time before being removed$", re.I), "surpass"),
 )
 CONSUME_EXTRA = "_consume_extra"  # ({"Freeze": n, "Pin": n}: Conditions.evidence, read by models.consumes_to_remove)
 
 
-def consume_extras(texts: list[str], power: float = 20.0) -> dict[str, int]:
-    """{"Freeze" / "Pin": extra Consumes before the boss's one is removed} from the build's lines (note above)."""
+def consume_extras(texts: list[str], power: float = 20.0, hazard: bool = False) -> dict[str, int]:
+    """{"Freeze" / "Pin" / "Electrocute": extra Consumes before the boss's one is removed} from the build's lines (note
+    above); `hazard`: the inflicting skill is a Hazard (Specialty Sapper's lines count only then)."""
     out: dict[str, int] = {}
     surpass: dict[str, float] = {}
     for t in texts or []:
         line = (t or "").strip()
         for rx, kind in CONSUME_EXTRA_LINES:
             if m := rx.match(line):
-                if kind == "surpass":
+                if kind == "hazard":
+                    if hazard:
+                        what = m.group(1).capitalize()
+                        out[what] = out.get(what, 0) + 1
+                elif kind == "surpass":
                     what = "Pin" if m.group(2).lower().startswith("pin") else "Freeze"
                     surpass[what] = surpass.get(what, 0.0) + float(m.group(1)) * power / 100
                 else:
@@ -18412,7 +18422,8 @@ class Conditions:
             stats["_side_consumes"] = side
         if reapply := consume_reapply_chances(texts):  # (MECH85: Endless Circuit)
             stats["_consume_reapply"] = reapply
-        if rules10.on() and (extra := consume_extras(texts)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
+        hazard = models.hazard_skill((getattr(self.build.ctx, "gems", {}) or {}).get(self.main_skill), self.main_skill)
+        if rules10.on() and (extra := consume_extras(texts, hazard=hazard)):  # (RECHECK4: 1.0's Freeze / Pin consume raisers)
             stats[CONSUME_EXTRA] = extra
         if self.main_skill in BREAK_INC_SKILLS:  # (MECH97: its own armour_break_amount_+%, break_amount_scale)
             raw = self.build.call("activeSkills", levelStats=[self.main_skill])
