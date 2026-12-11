@@ -290,6 +290,66 @@ def popup_constants(tables: Path | None) -> dict[str, tuple[str, str]]:
     return out
 
 
+# (PBEXPORT2, 11 Dec) 1.0 grants the shields', targes' / bucklers' and traps' own skills through display-only implicit Mods
+# (no stat, no text: Mods.Stat1 None), where 0.5 used ItemInherentSkills, which PoB's bases.lua turns into "Grants Skill:"
+# lines. PoB's script special-cases only the spear's (SpearImplicitDisplaySpearThrow1), so on the 1.0 overlay no shield
+# granted Raise Shield (0 "Grants Skill" lines in Bases/shield.lua; PoB's own: 200) and no targe Parry, no trap Shrapnel
+# Trap (checked on 27312575: Mods *ImplicitDisplay*: these four + the spear's; 0.5 has only the spear's; bases carrying
+# them: 103 shields, 98 targes / bucklers, 22 traps, 23 swords). Each display mod -> the skill PoB's 1.0 data names for its
+# granted effect (overlay Gems.lua: ShieldBlockPlayer "Raise Shield", ParryPlayer "Parry", ShrapnelTrapThrowPlayer
+# "Shrapnel Trap"). NOT added: SwordImplicitDisplayOffHandParry1 (ActiveSkills parry_sword, GrantedEffects
+# ParrySwordPlayer: PoB's 1.0 data has no gem or skill for it, and "Grants Skill: Parry" would give a sword the targe's
+# Parry in either hand): an UNDERCOUNT for dual-wielded swords, named in the manifest.
+DISPLAY_SKILLS = {"ShieldImplicitDisplayRaiseShield1": "Raise Shield", "BucklerImplicitDisplayParry1": "Parry",
+                  "TrapImplicitDisplayShrapnelTrap1": "Shrapnel Trap"}
+DISPLAY_SKILLS_LEFT_OUT = {"SwordImplicitDisplayOffHandParry1": "the sword's off-hand Parry (ParrySwordPlayer): not in "
+                                                                "PoB's data"}
+
+
+def display_skill_implicits(src: Path, tables: Path) -> dict[str, int]:
+    """Add "Grants Skill: <name>" to each exported base (src/Data/Bases/*.lua) whose row in this build's BaseItemTypes
+    carries a DISPLAY_SKILLS implicit mod, after its own implicit lines (as PoB's bases.lua places a granted skill).
+    Returns {skill name: bases given it}. Idempotent (a base already carrying the line is left alone)."""
+    mods = json.loads((tables / "Mods.json").read_text(encoding="utf-8"))
+    rows = json.loads((tables / "BaseItemTypes.json").read_text(encoding="utf-8"))
+    by_index = {i: m.get("Id") for i, m in enumerate(mods) if isinstance(m, dict)}
+    grants: dict[str, str] = {}
+    for row in rows:
+        keys = row.get("Implicit_Mods") or row.get("Implicit_ModsKeys") or []
+        for key in keys:
+            key = key.get("index") if isinstance(key, dict) else key
+            skill = DISPLAY_SKILLS.get(by_index.get(key))
+            if skill and row.get("Name"):
+                grants[row["Name"]] = skill
+    added: dict[str, int] = {}
+    block = re.compile(r'^itemBases\["((?:[^"\\]|\\.)*)"\] = \{\n(.*?)^\}', re.M | re.S)
+    for path in sorted((src / "Data" / "Bases").glob("*.lua")):
+        raw = path.read_bytes().decode("utf-8")
+        crlf = "\r\n" in raw  # (PoB's export writes CRLF on Windows: kept as found)
+        text = raw.replace("\r\n", "\n")
+
+        def fix(m: re.Match) -> str:
+            name, body = m.group(1), m.group(2)
+            skill = grants.get(name)
+            line = f"Grants Skill: {skill}" if skill else None
+            if not line or line in body:
+                return m.group(0)
+            added[skill] = added.get(skill, 0) + 1
+            imp = re.search(r'^\timplicit = "(.*)",\n', body, re.M)
+            if imp:
+                body = body[:imp.start()] + f'\timplicit = "{imp.group(1)}\\n{line}",\n' + body[imp.end():]
+            else:
+                at = body.find("\timplicitModTypes = ")
+                at = at if at >= 0 else len(body)
+                body = body[:at] + f'\timplicit = "{line}",\n' + body[at:]
+            return f'itemBases["{name}"] = {{\n{body}}}'
+
+        new = block.sub(fix, text)
+        if new != text:
+            path.write_bytes((new.replace("\n", "\r\n") if crlf else new).encode("utf-8"))
+    return added
+
+
 def keep_read_constants(src: Path, vendor_src: Path | None = None, tables: Path | None = None) -> list[str]:
     """(PBEXPORT2, the 1.0 sweep, 11 Dec) Data/Misc.lua's constant tables (data.characterConstants, data.gameConstants
     ...) are regenerated from the game; a key the new build DROPPED but PoB's code still reads becomes nil (1.0:
@@ -484,6 +544,9 @@ def main() -> int:
     print(f"PBEXPORT2 SkillType names added to Data/Global.lua: {len(new_types)}"
           + (" (" + ", ".join(new_types) + ")" if new_types else ""), flush=True)
     constants_kept = keep_read_constants(src, tables=new_bases.parent if new_bases else None)
+    display_skills = display_skill_implicits(src, new_bases.parent) if new_bases else {}
+    print(f"PBEXPORT2 skills 1.0 grants through display-only implicit mods, written as 'Grants Skill:' lines: "
+          f"{display_skills} (left out: {'; '.join(DISPLAY_SKILLS_LEFT_OUT.values())})", flush=True)
     print(f"PBEXPORT2 constants this build dropped that PoB reads, PoB's value kept (UNVERIFIED for this build): "
           f"{len(constants_kept)}" + (" (" + "; ".join(constants_kept) + ")" if constants_kept else ""), flush=True)
     vaal_guarded = guard_vaal_named_gems(src)
@@ -521,7 +584,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "skill_types_added": new_types, "vaal_named_gems_guarded": vaal_guarded, "constants_kept_from_pob": constants_kept, "kept_pob_types": kept_types, "base_matches_moved": base_moves, "base_matches_unmatched": base_unmatched, "display_skill_implicits": display_skills, "display_skills_left_out": DISPLAY_SKILLS_LEFT_OUT, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)

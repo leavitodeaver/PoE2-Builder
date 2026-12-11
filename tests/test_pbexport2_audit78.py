@@ -207,3 +207,32 @@ def test_a_base_rule_whose_abstract_item_the_build_moved_follows_it(tmp_path):
     assert regen.rematch_bases(tmp_path / "src", new, old) == ([], [])  # a second run: nothing left to move
     # without the old build every unmatched rule is listed
     assert regen.rematch_bases(tmp_path / "src", new)[1] == ["ring.txt: Metadata/Items/Rings/RingDemigods (0 candidates)"]
+
+
+def test_skills_granted_by_display_only_implicit_mods_become_grants_skill_lines(tmp_path):
+    """1.0 grants Raise Shield / Parry / Shrapnel Trap through display-only implicit Mods (0.5: ItemInherentSkills, which
+    PoB's bases.lua writes as "Grants Skill:"); PoB's script knows only the spear's, so the overlay's shields granted
+    nothing. The step writes PoB's own line after a base's implicit lines, keeps CRLF, runs once, leaves the sword out."""
+    tables = tmp_path / "tables"
+    tables.mkdir()
+    (tables / "Mods.json").write_text(json.dumps([{"Id": "ShieldImplicitDisplayRaiseShield1"},
+                                                  {"Id": "BucklerImplicitDisplayParry1"},
+                                                  {"Id": "SwordImplicitDisplayOffHandParry1"}, {"Id": "RunicWard"}]),
+                                      encoding="utf-8")
+    (tables / "BaseItemTypes.json").write_text(json.dumps([
+        {"Name": "Braced Tower Shield", "Implicit_Mods": [3, 0]}, {"Name": "Hardwood Targe", "Implicit_Mods": [1]},
+        {"Name": "Shortsword", "Implicit_Mods": [2]}]), encoding="utf-8")
+    bases = tmp_path / "src" / "Data" / "Bases"
+    bases.mkdir(parents=True)
+    text = ('itemBases["Braced Tower Shield"] = {\n\ttype = "Shield",\n\timplicit = "Recover (15-25) Runic Ward when you Block",\n'
+            '\timplicitModTypes = { },\n}\nitemBases["Hardwood Targe"] = {\n\ttype = "Shield",\n\timplicitModTypes = { },\n}\n'
+            'itemBases["Shortsword"] = {\n\ttype = "One Hand Sword",\n\timplicitModTypes = { },\n}\n')
+    (bases / "shield.lua").write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    assert regen.display_skill_implicits(tmp_path / "src", tables) == {"Raise Shield": 1, "Parry": 1}
+    out = (bases / "shield.lua").read_bytes().decode("utf-8")
+    assert "\r\n" in out and "\n" not in out.replace("\r\n", "")
+    assert '\timplicit = "Recover (15-25) Runic Ward when you Block\\nGrants Skill: Raise Shield",\r\n' in out
+    assert 'itemBases["Hardwood Targe"] = {\r\n\ttype = "Shield",\r\n\timplicit = "Grants Skill: Parry",\r\n' in out
+    assert "Shortsword\"] = {\r\n\ttype = \"One Hand Sword\",\r\n\timplicitModTypes" in out  # the sword left out
+    assert regen.display_skill_implicits(tmp_path / "src", tables) == {}  # once
+    assert "SwordImplicitDisplayOffHandParry1" in regen.DISPLAY_SKILLS_LEFT_OUT
