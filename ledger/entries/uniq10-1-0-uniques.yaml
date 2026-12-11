@@ -1,0 +1,32 @@
+# R10 UNIQ10 (11 Dec 2026): two 1.0 item lines PoB 0.5 has no parse for, translated into lines it does calculate.
+# Both lines exist only on 1.0 items (checked: PoB 0.5's Data/Bases/sword.lua Commander Sword has no implicit and there is
+# no Imperial Sword; PoB 0.5's uniques have no "Chaos Incarnate" or "Rallies" line; ModParser has no pattern for either),
+# so a 0.5 build never carries them and the 0.5 rules are unchanged.
+
+- id: uniq10-rally
+  title: '"Rallies for N% of Weapon Damage" (1.0, Commander / Imperial Sword implicit): allies in your Presence gain it'
+  kind: pob_gap
+  match: '^Rallies for (\d+)% of Weapon Damage$'
+  replace: ["Allies in your Presence gain added Attack Damage equal to {1}% of your Main Hand Weapon's Damage"]
+  confidence: theory
+  notes: >-
+    The 1.0 keyword (KeywordPopups 1096 RallyAura, "Rallying"): "Rallying provides Allies in your Presence added Attack
+    damage equal to the Rallied value"; Allies (KeywordPopups 138): "other players, Minions, and any other entity that
+    fights alongside you ... You do not count as your own Ally", so the wielder gains nothing. Stat
+    local_aura_grant_%_base_attack_damage_to_nearby_allies on SwordImplictRallyAura1 / 2 ((10-12)%: the Commander Sword and
+    Imperial Sword implicits) and UniqueDomhanMidwife5 (35%, a Domhan sword's mod group). PoB 0.5 has the same effect for
+    Tactician's "Allies in your Presence gain added Attack Damage equal to N% of your Main Hand Weapon's Damage" (ModParser
+    3302: ExtraAura onlyAllies GainMainHandDmgFromParent + Multiplier:MainHandDamageToAllies; CalcOffence 820-834 adds N%
+    of the parent's Weapon 1 min / max of each damage type to the minion's attacks), so the line is written in that form.
+    Only builds with minions (or other allies PoB models as actors) move.
+    LABELLED READINGS: (a) "Weapon Damage" read as the weapon's damage with its local modifiers (PoB's weaponData1, the
+    Tactician reading; the stat's "base_attack_damage" names the weapon's attack base damage, local added damage included:
+    MEDIUM, UNVERIFIED in game); the base type's own damage only would be lower. (b) The weapon is read in the main hand
+    (Weapon 1); a Commander Sword in the off hand would rally its own damage (PoB has no off-hand form): UNVERIFIED, an
+    off-hand Rally is counted from the main-hand weapon. (c) PoB sums MainHandDamageToAllies only from the LAST source
+    whose flag it lists (CalcOffence 822-825), so Rally beside Tactician's notable counts one of them: an UNDERCOUNT there.
+    (d) Totems: no totem actor in PoB, not counted.
+  sources: ["game 27312575 KeywordPopups 1096 / 138, Mods 1829 / 1830 / 15308",
+            "data/pob-data-1_0/game-27312575/Data/Bases/sword.lua 134, 231 (Commander Sword, Imperial Sword)",
+            "PoB ModParser.lua 3302; CalcOffence.lua 820-834"]
+  status: proposed
