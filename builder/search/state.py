@@ -1287,7 +1287,7 @@ class Build:
         "reassume", "rescored", "close_rescored", "close_seconds", "model_gem", "gem_settle", "gem_rescored",
         "gem_rescore_restores", "gem_rescore_log", "gem_rescore_seconds", "judge_seconds", "judge_log", "judge_settle",
         "judge_keeps", "judge_fit", "_gem_trial", "uptime_whatif", "uptime_whatif_fields", "_uptime_reweigh", "stopped",
-        "_model_texts", "stop_at"})
+        "_model_texts", "stop_at", "item_trial_deadline"})
     # Set later but not model values: restore's own field, and flasks.fight_length's cache keyed on the PoB state (kept
     # across a restore: an entry for another state is never read for this one)
     CARRY_SKIP = frozenset({"recovery_main_hits", "_stock_fights"})
