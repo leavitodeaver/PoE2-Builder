@@ -5960,6 +5960,48 @@ def code_skeletons(engine: Any, ctx: Context, xml: str, free_main: list | None =
     return found, notes
 
 
+# (FINALIZE3; the slow screen cut, UIBREAK3 F39 / BUILDTEST7 F5) a screen chunk cut by the run's share lost the setup in
+# flight: POE2T20718 (f39's first chunk through a real 1-worker pool): a cut at 20 s returned NOTHING, the first setup
+# taking 41 s (setup, gear round, supports); POE2T20716's first 107 s screened 0 of 593 on a loaded server, so the run
+# went on to an extension. A cut after the setup's own build is scored keeps that reading (the starting weapon, the
+# gear and supports as far as they got: a low reading, never a high one), marked "partial"; the usage check still
+# decides (a blocked skill keeps no reading). POE2_SEARCH_SCREEN_PARTIAL=0: the in-flight setup is dropped (before)
+SCREEN_PARTIAL = os.environ.get("POE2_SEARCH_SCREEN_PARTIAL", "1") != "0"
+
+
+def screen_partial_entry(search: "Search", skeleton: dict, started: float) -> dict | None:
+    """(FINALIZE3) The in-flight setup's screen entry after a cut (SCREEN_PARTIAL), or None: its usage check fails, or
+    reading it needs PoB to score again (the pool's report raises on every call after a cancel)."""
+    try:
+        main = search.skeleton.main_skill
+        blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
+        if main in GLORY_SKILLS:
+            blocked = [b for b in blocked if "glory" not in b.lower()]
+        if blocked:
+            return None
+        from builder.search import screen_rank
+
+        build = search.build
+        return {"skeleton": skeleton, "dps": main_dps(build.stats), "value": build.objective.value(build.stats),
+                "rank": screen_rank.rank_value(build.objective, build.stats, getattr(search.assumptions, "mods", None)),
+                "score": build.score, "work": clock.now() - started, "partial": True,
+                "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)}
+    except Exception:  # (Cancelled included: a reading that needs PoB again is not taken)
+        return None
+
+
+def warm_task(engine: Any, report: Any, payload: dict) -> float:
+    """(FINALIZE3) A worker's first-task cost paid before the skill screen's share starts: the search modules' imports and
+    the payload's Context (context_for, cached per worker). POE2T20718: a fresh worker's first screen task sent its first
+    progress after 16.8 s (no cancel check in that stretch; x2-4 on a loaded PC); in-process, with those done, the same
+    setup's first check came within 0.3 s (POE2T20717). The seconds it took."""
+    started = clock.now()
+    from builder.search.context import context_for
+
+    context_for(payload)
+    return clock.now() - started
+
+
 def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], seconds_each: float = 3.0) -> list[dict]:
     """Main-skill DPS with a starting weapon and greedy supports, no tree: a cheap shortlist."""
     use_cpu_clock(payload, engine)
@@ -5969,6 +6011,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
     for skeleton in skeletons:
         started = clock.now()  # (SEARCH59: each entry's own clock seconds, "work": run.screen_cut's in-order share)
         search = Search(engine, report, payload, skeleton, 0)
+        ready = False  # (FINALIZE3: the setup's own build is scored, so a cut after it keeps a reading)
         try:
             main = search.skeleton.main_skill
             # (SEARCHD7, AUDIT49 A49-6) the usage check reads the skill's OWN build, once set up with its weapon: before,
@@ -5976,6 +6019,7 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
             # skill passed or failed by its neighbour (POE2T6173 / 6175: Tempest Bell passed after a Spear Stab setup,
             # failed on a fresh engine, and passes on its own Quarterstaff, whose Strike builds it)
             search.setup(quests=False)
+            ready = True
             search.gear.gear_round(clock.now() + seconds_each)
             blocked = [] if main == search.ctx.request.main_skill else search.usage.blockers(main)
             if main in GLORY_SKILLS:  # (its uses are rated from the build's Glory: Assumptions.glory_main)
@@ -5998,6 +6042,8 @@ def screen_task(engine: Any, report: Any, payload: dict, skeletons: list[dict], 
                             # (SEARCHD12: a minion-damage request ranks by the minions' share: screen_rank.minion_rank)
                             "minion": per_second(build.stats, "Minion."), "player": per_second(build.stats)})
         except Cancelled:
+            if ready and SCREEN_PARTIAL and (entry := screen_partial_entry(search, skeleton, started)) is not None:
+                results.append(entry)
             break
         except Exception as error:  # a skill PoB can't set up is simply not shortlisted
             results.append({"skeleton": skeleton, "dps": 0.0, "value": 0.0, "score": float("-inf"), "error": str(error)[:300],

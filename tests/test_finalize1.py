@@ -420,3 +420,20 @@ def test_a_stale_verdict_is_never_the_open_sockets_reason(monkeypatch):
     assert not any("it costs" in r for r in stale)
     assert stale == ["not tried as delivered: a later step changed the gear after the fill tried this group, and the "
                      "late fill didn't try it again (its time ran out, or it is off)"]
+
+
+def test_a_stale_dead_support_verdict_is_not_stated_as_delivered(monkeypatch):
+    """(FINALIZE3; AUDIT79 A67-147) the play guide's "X adds nothing (WARNING)" row rests on the fill's verdict: read on
+    other gear (the filler boots came after), it says the support wasn't rechecked, never that it adds nothing."""
+    gems, build = _fill_gems()
+    build.objective, build.stats = SimpleNamespace(dps=lambda stats: 100.0), {}
+    # (the group's one gem stands in for the support: dead_support_rows reads only names in the group)
+    gems.fill_log[(1, ("Arc",))] = {"stamp": gems.fill_stamp(), "dead": {"Arc": {"tried": {"X": -0.1}}}}
+    fresh = gems.dead_support_rows()
+    assert len(fresh) == 1 and fresh[0]["label"].endswith("adds nothing (WARNING)")
+    build.equipped["Boots"] = SimpleNamespace(raw="Wanderlust")
+    stale = gems.dead_support_rows()
+    assert len(stale) == 1 and "not rechecked as delivered" in stale[0]["label"]
+    assert "adds nothing" not in stale[0]["label"] and "none of the" not in stale[0]["play"]
+    monkeypatch.setenv("POE2_SEARCH_FILL_STALE", "0")  # (the old row)
+    assert gems.dead_support_rows()[0]["label"].endswith("adds nothing (WARNING)")

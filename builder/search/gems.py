@@ -1850,8 +1850,21 @@ class Gems:
             group = next((g for g in self.build.groups() if g["index"] == index), None)
             if group is None or tuple(g["name"] for g in group["gems"]) != gems:
                 continue  # (a later step changed the group: the reading is not the delivered one's)
+            stale = Gems.fill_stale(self, entry)
             for name, dead in (entry.get("dead") or {}).items():
                 if dead.get("replaced") or name not in gems:
+                    continue
+                if stale:
+                    # (FINALIZE3; AUDIT79 A67-147: as FINALIZE1's F3 for open sockets, a verdict read on other gear is
+                    # never stated as the delivered build's: the row says it wasn't rechecked)
+                    rows.append({"var": f"dead_support:{index}:{name}",
+                                 "label": f"{gems[0]}: {name} not rechecked as delivered (WARNING)",
+                                 "kind": play_guide.BUILD, "counted": False,
+                                 "play": f"the fill found {name} added nothing on the gear the build wore then; a later "
+                                         "step changed the gear and the late fill didn't try this group again (its time "
+                                         f"ran out, or it is off), so whether {name} adds anything as delivered is "
+                                         "unchecked. Try the build without it, or another support in its socket",
+                                 "dps_with": dps, "dps_without": dps, "change": 0.0, "confidence": "theory"})
                     continue
                 tried = sorted(dead["tried"].items(), key=lambda x: -x[1])
                 rows.append({"var": f"dead_support:{index}:{name}",

@@ -832,6 +832,7 @@ class Run:
                               f"passives, your PoB code; most relevant: {', '.join(lead)}); every skill keeps a share of "
                               "the draw.")
         chunks = [screen[i:i + SCREEN_CHUNK] for i in range(0, len(screen), SCREEN_CHUNK)]
+        self.warm_workers(pool)  # (FINALIZE3: the workers' first-task cost before the share starts)
         deadline = self.elapsed() + SCREEN_SHARE * self.seconds
         work_cut = SCREEN_WORK_CUT and self.cpu_clock  # (SEARCH59: the gates' clock cuts the screen by its own work)
         done: list = [None] * len(chunks)
@@ -901,6 +902,37 @@ class Run:
                 self.screen_unfinished = {"screened": screened, "of": len(screen)}
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
+
+    def warm_workers(self, pool: Any) -> None:
+        """(FINALIZE3; the slow screen cut) Each worker pays its first-task cost (imports, the payload's Context:
+        inner.warm_task) before the skill screen's share is counted: POE2T20718's fresh worker sent its first progress
+        16.8 s into its first screen task, a stretch with no cancel check, so a short run's share went on that and a cut
+        landed late (POE2T20716: 31 s past the share). The run's total time is the same (the cost was paid inside the
+        first chunk before). POE2_SEARCH_SCREEN_WARM=0: no warm-up (before); off under the gates' CPU clock (their share
+        is cut by work, SCREEN_WORK_CUT), and for a pool that isn't EnginePool (no `size`: the tests' stubs)."""
+        size = getattr(pool, "size", 0)
+        if (os.environ.get("POE2_SEARCH_SCREEN_WARM", "1") == "0" or self.cpu_clock or not size
+                or self.should_cancel()):
+            return
+        took = pool.run_tasks([("builder.search.inner:warm_task", {"payload": self.payload})] * size,
+                              should_cancel=self.should_cancel)
+        seconds = [t for t in took if isinstance(t, (int, float))]
+        if seconds:
+            self.emit("status", message=f"Workers warmed for the skill screen in {max(seconds):.1f}s")
+
+    def seeded_past_screen(self, skeletons: list) -> None:
+        """(FINALIZE3; AUDIT79 A67-146) A screen that ran out of time with no damaging setup sets screen_unfinished, so the
+        early exit says "Not finished" (F39). But a PoB code's seed can still give the run skeletons, and the run goes on:
+        a later failure ("every search task failed", "finalizing failed") must then read as itself, not as "the time ran
+        out while it was still screening". So the flag goes once skeletons exist, and the screen's row says the main skill
+        came from the code (its "screened N of M" count stays true)."""
+        if not (skeletons and getattr(self, "screen_unfinished", None)):
+            return
+        cut = self.screen_unfinished
+        self.screen_unfinished = None
+        unfinished.note(self, "skill screen", "main skill choice", cut.get("screened", 0), cut.get("of", 0), "skill setups",
+                        "time ran out before any setup screened dealt damage; the search went on from your PoB code's "
+                        "main skill")
 
     def screen_more_until(self) -> float:
         """(FINALIZE2, F39) The run time the screen may keep going to when nothing it screened dealt damage: the run's time
@@ -1057,6 +1089,7 @@ class Run:
             skeletons, problems = self.skeletons(pool)
             if self.payload["request"].get("seed_code"):
                 skeletons = self.with_seed(pool, skeletons)
+                self.seeded_past_screen(skeletons)  # (FINALIZE3, AUDIT79 A67-146)
             self.emit("skeletons", count=len(skeletons), labels=[s.label for s in skeletons], problems=problems)
             if not skeletons:
                 return self.result_infeasible(problems)
