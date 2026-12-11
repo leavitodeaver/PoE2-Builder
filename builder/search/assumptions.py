@@ -34,6 +34,7 @@ from builder import rules10
 from builder.search import mecha2  # (R10 MECHAB1's 1.0 models)
 from builder.search import conditions as conditions_mod, fight_ramp, flasks as flasks_mod, models, passive_models, recovery as recovery_mod
 from builder.search import r10_mechb3
+from builder.search import r10_models10  # (R10 MODEL10's 1.0 tree-line models)
 from builder.search import cov81  # (R10 COV81's coverage models)
 from builder.search import pobaudit1  # (POBA1's PoB-audit fixes)
 from builder.search import pact10 as pact10_mod, valour as valour_mod  # (MECHC103, R10: 1.0 Valour, Pyromantic Pact)
@@ -1825,6 +1826,11 @@ def charm_slow_texts(build: Build, texts: list[str]) -> tuple[list[str], str]:
     such a line."""
     from builder.search import flasks
 
+    if any(r10_models10.TOTEM_SLOW_POTENCY.match(t.strip()) for t in texts):  # (R10 MODEL10: "... while you have a Totem")
+        have, have_how = r10_models10.have_totem_share(build)
+        texts = r10_models10.totem_slow_texts(texts, have)
+        if not any(recovery_mod.CHARM_SLOW_POTENCY.match(t.strip()) for t in texts):
+            return texts, f"Slowing Potency 'while you have a Totem': {have_how}"
     if not any(recovery_mod.CHARM_SLOW_POTENCY.match(t.strip()) for t in texts):
         return texts, ""
     gain = flasks.Charges.of(build)
@@ -16015,19 +16021,19 @@ class Assumptions:
                 f"your {life:,.0f} maximum Life (KeywordPopups SavageHit): "
                 + (", ".join(f"{t} {v:.0%}" for t, v in savage.items()) or "none") + f"; {m.group(1)}% of maximum Life",
                 False, expiry))
-        if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t))), None):
+        if m := next((m for t in stripped if (m := recovery.DRINKER_GUARD.match(t) or
+                                              r10_models10.DRINKER_GUARD_10.match(t))), None):  # (R10 MODEL10: 1.0 form)
             option = (getattr(build, "equipped", {}) or {}).get("Flask 1")
-            rate, amount, how = 0.0, 0.0, "no Life flask equipped"
+            rate, amount, how, what = 0.0, 0.0, "no Life flask equipped", f"{m.group(2)}% of the Life recovery"
             if option is not None:
                 info = build.call("flaskData", raws=[option.raw])["results"][0] or {}
                 gain = flasks.Charges.of(build)
                 rate, how = flasks.uses_per_second(info, gain, option.raw, "Life")
                 length = flasks.duration(info, gain)
-                per_second = flasks.use_amount(info, gain, "Life", option.raw) / length if length > 0 else 0.0
-                amount = float(m.group(2)) / 100 * per_second
-                how = f"{option.name}: {per_second:,.0f} Life a second over {length:.2g} s, used {how}"
+                amount, what = r10_models10.drinker_amount(m, flasks.use_amount(info, gain, "Life", option.raw), length)
+                how = f"{option.name}, used {how}"
             out.append(recovery.event_guard("Heavy Drinker (Life flasks)", amount, rate, float(m.group(1)), texts, guard_pool,
-                                            f"{m.group(2)}% of the Life recovery a second; {how}", True, expiry))
+                                            f"{what}; {how}", True, expiry))
         if m := next((m for t in stripped if (m := recovery.WARD_TIMER_GUARD.match(t))), None):
             ward = number(build.call("stats", fields=["Ward"]).get("Ward"))
             every = float(m.group(1))

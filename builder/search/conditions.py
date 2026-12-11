@@ -8301,6 +8301,12 @@ def break_amount_scale(lines: list[str], stats: dict) -> tuple[float, str]:
     if gem := number(stats.get("_break_inc_gem")):  # (MECH97: the main skill's own quality stat)
         inc += gem
         parts.append(f"{gem:+g}% increased from the skill's own quality")
+    from builder.search import r10_models10  # (R10 MODEL10: 1.0's "Critical Hits Break N% increased Armour")
+
+    crit_inc, crit_how = r10_models10.crit_break_increase(lines, stats)
+    if crit_inc:
+        inc += crit_inc
+        parts.append(crit_how)
     grown = sum(float(m.group(1)) * (1 if m.group(2).lower() == "increased" else -1)
                 for t in lines if (m := BREAK_OVERGROWN.match(t.strip())))
     if grown:
