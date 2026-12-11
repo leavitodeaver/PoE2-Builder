@@ -199,6 +199,14 @@ def finalize_tree_reserve(seconds: float) -> tuple[float, float]:
     return tree, (min(FINALIZE_TREE_LATER, tree) if tree > 0 else 0.0)
 
 
+def spend_points_seconds(seconds: float) -> float:
+    """(FINALIZE1) finalize's point-spend reserve for a run of `seconds` (inner.spend_points_seconds: none with the tree
+    pass on, which spends them itself, or with POE2_SEARCH_SPEND_POINTS=0)."""
+    from builder.search.inner import spend_points_seconds as seconds_for
+
+    return seconds_for(seconds)
+
+
 def late_steps_seconds(polish: float, on: bool | None = None) -> float:
     """(SEARCH70; the manager's ruling 9 Dec 09:54: THE USER's time rule holds, so the reserve includes the new finalize
     steps) The most finalize's two late steps can take past FINALIZE_TAIL_SHARE's measured tail, on a finalize of
@@ -860,6 +868,10 @@ class Run:
         # joins the untimed tail below: the polish's window leaves it out)
         self.tree_pass_seconds, tree_later = finalize_tree_reserve(self.seconds)
         finalize += self.tree_pass_seconds
+        # (FINALIZE1: finalize's spend of unspent passive points when the tree pass reserves none; its unused part goes
+        # to the polish in finalize_task, so the polish's window leaves it out too)
+        self.spend_seconds = spend_points_seconds(self.seconds)
+        finalize += self.spend_seconds
         # (SEARCH69) finalize's untimed tail, kept back from the search's stops (every stop reads `finalize`); the polish's
         # own window leaves it out (finalize_wrap_up's `base`)
         late = (late_steps_seconds(min(FINALIZE_MAX, max(FINALIZE_SHARE * self.seconds, FINALIZE_WRAP + 5.0)))
@@ -1019,8 +1031,9 @@ class Run:
             finalize_started = clock.now()
             for attempt in range(2):  # a worker the watchdog replaced gets one retry
                 tree_planned = getattr(self, "tree_pass_seconds", 0.0)  # (SEARCH71 / SEARCHT1: the tree pass's reserve)
+                spend_planned = getattr(self, "spend_seconds", 0.0)  # (FINALIZE1: the point spend's reserve)
                 base = (finalize - self.regrow_seconds - self.complement_seconds - getattr(self, "tail_seconds", 0.0)
-                        - tree_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
+                        - tree_planned - spend_planned)  # (the polish's own share: plan; SEARCH69: not the tail's; SEARCH71: nor the tree pass's)
                 quick = attempt or self.should_cancel()
                 regrow = 0.0 if quick else min(self.regrow_seconds, max(0.0, self.remaining() - base))
                 complement = (0.0 if quick else  # (SYNERGY6: after the regrow's, from what is left)
@@ -1031,7 +1044,9 @@ class Run:
                     # (SEARCH72, arm B: the tree pass also takes the time the search left unspent, past the tail's)
                     tree_pass = max(tree_pass, self.remaining() - base - regrow - complement
                                     - getattr(self, "tail_seconds", 0.0))
-                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass)
+                spend = (0.0 if quick else  # (FINALIZE1: after the tree pass's, from what is left)
+                         min(spend_planned, max(0.0, self.remaining() - base - regrow - complement - tree_pass)))
+                polish = 5.0 if quick else max(5.0, min(base, self.remaining() - regrow - complement - tree_pass - spend)
                                                - FINALIZE_WRAP)
                 # (SEARCH64, FINAL_LINES: the next best distinct states too, on the workers finalize leaves idle; on the
                 # first attempt only: a retry finalizes the best alone, as before)
@@ -1048,6 +1063,7 @@ class Run:
                         "payload": self.payload, "skeleton": chosen["skeleton"], "state": chosen["state"],
                         "seconds": polish, "regrow": regrow, **({"complement": complement} if complement > 0 else {}),
                         **({"tree_pass": tree_pass} if tree_pass > 0 else {}),
+                        **({"spend": spend} if spend > 0 else {}),
                         **({"scatter": spec} if spec and chosen is best else {})})
                     if coarse_on:  # (SEARCHB18: finalize holds the floors the delivered line meets; the seed's floor none)
                         final_task = coarse.wrap(final_task)
@@ -1066,7 +1082,7 @@ class Run:
                 if len(finals) > 1:
                     best = self.note_final_lines(finalists, finals, max(0, chosen_index))
                 if self.cpu_clock:
-                    self.handed_out += polish + regrow + complement + tree_pass
+                    self.handed_out += polish + regrow + complement + tree_pass + spend
                 if not isinstance(final, WorkerError):
                     break
                 self.notes.append(f"finalizing failed once: {error_text(final, 200)}")
@@ -1382,10 +1398,12 @@ class Run:
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
         named_zero = named_main_zero(self.request.main_skill, final)
-        if named_zero:
+        # (FINALIZE1) a named main the involvement check fails: its own WARNING, said first (below)
+        named_short = None if named_zero else named_main_short(self.request.main_skill, failing, final)
+        if named_zero and not NAMED_MAIN_FIRST:
             self.notes.insert(0, named_zero)
         source_note, label = damage_source(final.get("label") or "", facts.get("mainSkill"), final, named_zero)
-        if source_note:
+        if source_note and not named_short:  # (FINALIZE1: the involvement WARNING already names the real sources)
             self.notes.insert(0, source_note)
         self.notes += final.get("budget_notes") or []  # (SEARCH71: Gems.budget_guard)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
@@ -1399,6 +1417,8 @@ class Run:
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "
                                  f"one ({len(reasons)} requirement{'s' if len(reasons) > 1 else ''} not met, listed below). The cheapest "
                                  "relaxations say what to change; more search time can also help.")
+        if NAMED_MAIN_FIRST and (named_zero or named_short):  # (FINALIZE1: the named main's failure is the FIRST note)
+            self.notes.insert(0, named_zero or named_short)
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({
@@ -1462,9 +1482,15 @@ class Run:
                                     "the steps after it didn't run again on this build"})
         gear_resume = (best.get("gear") or {}).get("resume") if isinstance(best.get("gear"), dict) else None
         if gear_resume:
+            # (FINALIZE1: the flask and charm slots come after the belt in the gear round, so a cut round never reaches
+            # them; with none equipped (finalize's flask_report rows: one per equipped flask / charm) the row says so)
+            from builder.search.inner import spend_points_on
+
+            flasks = ("; the flask and charm slots come after them and are empty"
+                      if spend_points_on() and not final.get("flasks") else "")
             found.append({"step": "gear round", "part": f"{gear_resume} and the slots after it", "done": None, "of": None,
                           "unit": "", "detail": "the last full gear round ran out of time before these slots; each kept "
-                                                "the item it had"})
+                                                "the item it had" + flasks})
         focus = getattr(self.request, "focus", None)
         for o in final.get("open_sockets") or []:
             if focus is not None and (focus.kind != "group" or focus.skill != o.get("skill")):
@@ -1701,6 +1727,35 @@ def named_main_zero(named: str | None, final: dict) -> str | None:
             "damage itself may be missing (a socketed skill it uses, a charge it costs, a condition it needs).")
 
 
+# (FINALIZE1; BUILDTEST5's bt28, 11 Dec: Invoker, Tempest Bell named; The Covenant's Life cost priced the Bell to 0.7 of
+# 2,189 boss DPS, the headline Quarterstaff Strike's, delivered with no warning on f7e09f73f, which predates SEARCH71's
+# involvement check and SEARCH73's cost guard) THE USER, 9 Dec: a named main must be involved in the majority of the
+# damage. On main the check fails such a build (a failing requirement row), but its WARNING (damage_source's, only when
+# one other source passes half) came below the "No build ... was found" note, or not at all (several sources, none over
+# half). So a failed involvement check, or a named main dealing nothing (named_main_zero), is the result's FIRST note.
+# POE2_SEARCH_NAMED_MAIN_FIRST=0: the old order
+NAMED_MAIN_FIRST = os.environ.get("POE2_SEARCH_NAMED_MAIN_FIRST", "1") != "0"
+
+
+def named_main_short(named: str | None, failing: list[dict], final: dict) -> str | None:
+    """(FINALIZE1) The WARNING for a named main the involvement check fails (`failing`: the result's failing check rows;
+    final["involvement"]: involvement.report's share and sources), naming the sources that make the headline. None when
+    no main is named or the check passes."""
+    if not named or not any(c.get("label") == involvement_mod.LABEL for c in failing):
+        return None
+    inv = final.get("involvement") or {}
+    s = inv.get("share")
+    others = [x for x in inv.get("sources") or [] if number(x.get("involved")) < 1.0][:3]
+    where = ("; most of it comes from " + ", ".join(f"{x['name']} {number(x['dps']):,.0f} ({number(x['share']):.0%})"
+                                                     for x in others)) if others else ""
+    return (f"WARNING: you asked for {named} as the main skill, but it is involved in only "
+            f"{'none' if s is None else f'{s:.1%}'} of the boss DPS above ({number(final.get('dps')):,.0f}){where}. "
+            f"A named main must be involved in over half of the damage, so this build fails the request; this search "
+            f"found none where {named} carries the damage. The sources table and the skill cost rows below say what "
+            f"holds it back (a cost it can't keep up is cut to what the build pays)."
+            )
+
+
 MAIN_SOURCE_SHARE = 0.5  # (SEARCH70) a main skill under this share of the boss DPS, another source the largest: re-labelled
 
 
@@ -1738,6 +1793,13 @@ def relaxations(failing: list[dict], unfinished_rows: list[dict] | None = None) 
     gear_cut = any(str(row.get("step") or "").lower().startswith("gear") for row in unfinished_rows or [])
     more = ("; the gear round didn't finish (see Not finished), so Continue or a longer search can raise it"
             if gear_cut else "")
+    # (FINALIZE1; BUILDTEST7 F2: bt3's "lower the energy shield floor to 820, the most found" with ~110 passive points
+    # unspent) unspent points come first: the floor is short of what the build's own points can buy
+    points = next((row for row in unfinished_rows or [] if row.get("step") == "passive tree"), None)
+    if points is not None:
+        unspent = str(points.get("detail") or "").split(":")[0]
+        more = (f"; but {unspent} (see Not finished), so Continue or a longer search can raise it first"
+                + (", and the gear round didn't finish either" if gear_cut else ""))
     hints = []
     for check in failing:
         label, delivered = check["label"], check["delivered"]

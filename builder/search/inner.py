@@ -6191,11 +6191,13 @@ def ledger_granted_uses(objective: Any, name: str) -> float | None:
     return number(scales[key]) if key in scales else None
 
 
-def tree_pass_round(search: "Search", seconds: float, trace: list) -> bool:
+def tree_pass_round(search: "Search", seconds: float, trace: list, label: str = "tree pass") -> bool:
     """(SEARCHT1) finalize's tree pass: Tree.grow on the finished build up to FINALIZE_TREE_PASSES times while it
     gains, within `seconds` (unspent points spent; with POE2_SEARCH_TREE_RECLAIM on, the dead and, with
     POE2_SEARCH_TREE_RECLAIM_LOW, the low-earning branches freed and regrown; Tree.reclaim keeps only a gain with no
-    floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row."""
+    floor given up). The uptimes are weighed first and after each gain, as the final regrow's are. One trace row.
+    (FINALIZE1) `label` names the row (finalize's point spend uses it too); `search.points_stop` says why points stayed
+    unspent, for the "Not finished" row (spent_points_row): "time" (the window ran out) or "no gain"."""
     from builder.pob.pool import Cancelled
 
     build, tree = search.build, search.tree
@@ -6212,8 +6214,9 @@ def tree_pass_round(search: "Search", seconds: float, trace: list) -> bool:
             search.weigh_uptimes()
     except Cancelled:  # (no hard stop here: run() cleared Build.stop_at; Tree.grow watches its own deadline)
         pass
+    search.points_stop = "time" if deadline - clock.now() <= 1.0 else "no gain"  # (FINALIZE1)
     kept = [r for r in tree.__dict__.get("reclaim_rows", [])[rows:] if r.get("kept")]
-    trace.append([f"tree pass ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
+    trace.append([f"{label} ({passes} pass{'es' if passes != 1 else ''}, {clock.now() - started:.0f} s; points "
                   f"left {points} -> {tree.points_left()}; reclaims kept: "
                   + (", ".join(f"{r['tier']} {r['freed']}" for r in kept) or "none") + ")", round(build.score, 4)])
     return build.score > start + EPSILON
@@ -6276,8 +6279,228 @@ def finalize_tree_seconds(run_seconds: float, on: bool | None = None) -> float:
     return share if on and share >= FINALIZE_TREE_MIN else 0.0
 
 
+# (FINALIZE1; BUILDTEST7 F2, 11 Dec 05:30) a delivered build never keeps unspent passive points for want of a step: the
+# 1.0 bt3 request (Stormweaver Arc, ES 3000, 10 div; 1 worker, 300 s on the probe server) was delivered with ~110 unspent
+# (summary allocated 0, BUILDTEST7_bt3-20261211-052302.json): the line's pass (gear -> ascendancy -> supports -> tree) ran
+# out at 'ascendancy' every time, so Tree.grow never ran, and finalize spent only ascendancy points (spend_ascendancy);
+# SEARCHT1's tree pass is OFF by default and gets 0 s under 75 s runs. So, when the tree pass reserves no time, run.py's
+# plan reserves SPEND_POINTS_SHARE of the run (at least SPEND_POINTS_MIN, at most SPEND_POINTS_MAX: a time budget, LOW,
+# sized from BUILDTEST7's switch-on A/B, whose tree pass spent 114 points in 22 s on the same 1-worker probe-server run,
+# POE2T20657 / BUILDTEST7_bt3-20261211-054146.json), out of the search's time (THE USER's time rule: the run still ends
+# near the seconds asked), and finalize_task spends the points first thing (`spend`): tree_pass_round's Tree.grow, before
+# the supports sweep and the polish, so both run on the grown tree. Nothing is spent when no point is left, and then the
+# window goes to the polish (no time lost). Points still unspent at delivery are a "Not finished" row ("N passive points
+# unspent", spent_points_row), whatever the switch. POE2_SEARCH_SPEND_POINTS=0: the old plan and finalize (no reserve, no
+# spend, no row)
+SPEND_POINTS_SHARE = 0.1
+SPEND_POINTS_MIN = 10.0
+SPEND_POINTS_MAX = 45.0
+# Points still unspent when the window ends may take up to this share of the polish's own window too (POE2T20700, bt3 on
+# fe9ee62cd: the 30 s window spent 93 of 114 points, 21 left, while the polish's gear step then took 37 s for a loss of
+# 0.71: unspent points are worth more than the polish of a pass that never reaches the tree). A time budget (LOW)
+SPEND_POINTS_POLISH_SHARE = 0.5
+
+
+def spend_points_on() -> bool:
+    """(FINALIZE1) POE2_SEARCH_SPEND_POINTS, ON by default (a correctness fix): "0" gives the old finalize."""
+    return os.environ.get("POE2_SEARCH_SPEND_POINTS", "1") != "0"
+
+
+def spend_points_seconds(run_seconds: float, on: bool | None = None) -> float:
+    """(FINALIZE1) The seconds run.py's plan reserves for finalize's point spend on a run of `run_seconds`: none when the
+    switch is off or SEARCHT1's tree pass has its own (finalize_tree_seconds: it spends unspent points itself)."""
+    on = spend_points_on() if on is None else on
+    if not on or finalize_tree_seconds(run_seconds) > 0:
+        return 0.0
+    return min(SPEND_POINTS_MAX, max(SPEND_POINTS_MIN, SPEND_POINTS_SHARE * max(0.0, run_seconds)))
+
+
+def spend_points_round(search: "Search", seconds: float, trace: list, borrow: float = 0.0) -> float:
+    """(FINALIZE1) finalize's point spend: Tree.grow (tree_pass_round) within `seconds` when any passive point is unspent,
+    then, with points still unspent and the window used up, up to `borrow` more seconds (taken from the polish's window:
+    SPEND_POINTS_POLISH_SHARE). Returns the seconds it used (0 when nothing was left to spend: the caller gives the window
+    to the polish)."""
+    if seconds <= 0 or search.tree.points_left() <= 0:
+        return 0.0
+    started = clock.now()
+    tree_pass_round(search, seconds, trace, label="unspent points")
+    if borrow > 1.0 and getattr(search, "points_stop", None) == "time" and search.tree.points_left() > 0:
+        tree_pass_round(search, borrow, trace, label="unspent points, from the polish's time")
+    return max(0.0, clock.now() - started)
+
+
+def spent_points_row(search: "Search") -> dict | None:
+    """(FINALIZE1) The "Not finished" row for passive points still unspent at delivery (None: all spent, or the switch
+    off). Its detail says why: the spend's window ran out, no reachable passive raised the score, or finalize had no time
+    for a spend (a short run or a retry)."""
+    if not spend_points_on():
+        return None
+    try:
+        left = int(search.tree.points_left())
+    except Exception:  # (a reading error isn't a delivery's business here: no row rather than a failed finalize)
+        return None
+    if left <= 0:
+        return None
+    why = {"time": "time ran out while finalize was spending them",
+           "no gain": "no passive within reach raised the score when finalize tried to spend them"}.get(
+        getattr(search, "points_stop", None), "finalize had no time left to spend them")
+    return unfinished.note(search, "passive tree", "the main tree", detail=(
+        f"{left} passive point{'s' if left != 1 else ''} unspent: {why}; allocate them in game, or Continue"))
+
+
+# (FINALIZE1) the same for unreserved Spirit (both bt3 results above: Spirit 200, 200 unreserved, no persistent skill):
+# the persistent step comes after the tree in the line's pass (Search.blocks), so a pass that never gets past
+# 'ascendancy' never tries one. What the point spend leaves of its window goes to Gems.optimize_persistent; Spirit still
+# unreserved (over the request's spare Spirit floor) is a "Not finished" row when that try was cut or never ran
+# (spent_spirit_row). The pass's phases before 'persistent', in Search.blocks' order (a test checks it)
+BEFORE_PERSISTENT = ("gear", "ascendancy", "supports", "tree rebuild", "tree", "attributes", "jewels", "conditions",
+                     "press rates", "condition sources")
+
+
+def _spare_spirit(search: "Search") -> tuple[float, float]:
+    """(FINALIZE1) (unreserved Spirit, the request's spare Spirit floor)."""
+    floors = getattr(getattr(getattr(search.gems, "ctx", None), "request", None), "floors", None)
+    return number(search.build.stats.get("SpiritUnreserved")), max(0.0, number(getattr(floors, "spare_spirit", 0) or 0))
+
+
+LEFTOVER_GRACE = 2.0  # (FINALIZE1: the hard stop's slack past a leftover step's window, as Search.run's grace)
+SPIRIT_ROUNDS = 6  # (Gems.optimize_persistent's own rounds)
+
+
+def _bounded(search: "Search", deadline: float, phase: str, fn, *args) -> bool | None:
+    """(FINALIZE1) search.step(phase, fn, *args) under the build's hard stop at `deadline` + LEFTOVER_GRACE (POE2T20701:
+    the persistent step, which watches its deadline only between rounds, took 57.6 s of a ~9 s window). A cut puts the
+    build back as it was before the call and returns None; else the step's gain (True / False)."""
+    build = search.build
+    snap, stopped = build.snapshot(), getattr(build, "stopped", False)
+    build.stop_at = deadline + LEFTOVER_GRACE
+    try:
+        return search.step(phase, fn, *args)
+    except OutOfTime:
+        build.restore(snap)
+        return None
+    finally:
+        # (the stop fired only for this step: finalize's later steps keep their rescore trials, Build.stopped)
+        build.stop_at, build.stopped = None, stopped
+
+
+def spend_spirit_round(search: "Search", seconds: float, trace: list) -> None:
+    """(FINALIZE1) Unreserved Spirit over the spare floor: the persistent step (Gems.persistent_round, as
+    Gems.optimize_persistent runs it, each round kept as it ends) within `seconds`, under the hard stop (_bounded). Sets
+    search.spirit_stop: "time" (cut), "no gain" (it ran to its end) or "spent" (nothing to spend)."""
+    from builder.pob.pool import Cancelled
+
+    unreserved, floor = _spare_spirit(search)
+    if unreserved <= floor:
+        search.spirit_stop = "spent"
+        return
+    if seconds <= 1.0:
+        return
+    deadline = clock.now() + seconds
+    search.spirit_stop = "no gain"
+    try:
+        search.weigh_uptimes()
+        for _ in range(SPIRIT_ROUNDS):
+            if deadline - clock.now() <= 1.0:
+                search.spirit_stop = "time"
+                break
+            gained = _bounded(search, deadline, "unspent spirit", search.gems.persistent_round)
+            if gained is None:
+                search.spirit_stop = "time"
+                break
+            if not gained:
+                break
+            search.weigh_uptimes()
+    except Cancelled:
+        search.spirit_stop = "time"
+    trace.append([f"unspent spirit ({unreserved:.0f} -> {_spare_spirit(search)[0]:.0f} unreserved)",
+                  round(search.build.score, 4)])
+
+
+def spent_spirit_row(search: "Search", line_resume: str | None) -> dict | None:
+    """(FINALIZE1) The "Not finished" row for Spirit left unreserved over the spare floor when finalize's persistent try
+    was cut, or never ran while the line's last pass stopped before its persistent step (`line_resume`). None otherwise
+    (the try ran to its end: no persistent skill raised the score) or with the switch off."""
+    if not spend_points_on():
+        return None
+    try:
+        unreserved, floor = _spare_spirit(search)
+    except Exception:
+        return None
+    stop = getattr(search, "spirit_stop", None)
+    if unreserved <= floor or stop in ("spent", "no gain"):
+        return None
+    if stop is None and line_resume not in BEFORE_PERSISTENT:
+        return None
+    why = ("time ran out while finalize was trying persistent skills in it" if stop == "time" else
+           "the search's last pass stopped before its persistent-skills step and finalize had no time to try them")
+    return unfinished.note(search, "spirit", "persistent skills", detail=(
+        f"{unreserved:,.0f} Spirit unreserved" + (f" (past the {floor:,.0f} you asked to keep spare)" if floor else "")
+        + f": {why}; Continue can try them"))
+
+
+def empty_jewel_sockets(search: "Search") -> list[int]:
+    """(FINALIZE1) The allocated tree jewel sockets (Jewels.sockets: the tree's, an ascendancy notable's, Sinister ones)
+    holding no jewel."""
+    jewels = search.jewels
+    return [s for s in jewels.sockets() if search.build.equipped.get(jewels.slot(s)) is None]
+
+
+def spend_jewels_round(search: "Search", seconds: float, trace: list) -> None:
+    """(FINALIZE1; THE USER 24 Nov: "a jewel with 2 mods is better than an empty jewel slot") each allocated jewel socket
+    left empty (a socket the tree crossed on a path, or one a pass that stopped early never reached) gets Jewels.fill
+    within `seconds` (a rare built for it, or a unique; kept only on a real gain, Jewels.fill's own rule). Sets
+    search.jewels_stop: "time" (cut) or "no gain" (every empty socket tried)."""
+    from builder.pob.pool import Cancelled
+
+    empty = empty_jewel_sockets(search)
+    if not empty:
+        search.jewels_stop = "spent"
+        return
+    if seconds <= 1.0:
+        return
+    deadline, filled = clock.now() + seconds, 0
+    search.jewels_stop = "no gain"
+    try:
+        for socket in empty:
+            if deadline - clock.now() <= 1.0:
+                search.jewels_stop = "time"
+                break
+            gained = _bounded(search, deadline, "empty jewel sockets", search.jewels.fill, socket, deadline, False)
+            if gained is None:
+                search.jewels_stop = "time"
+                break
+            if gained:
+                filled += 1
+                search.weigh_uptimes()
+    except Cancelled:
+        search.jewels_stop = "time"
+    trace.append([f"empty jewel sockets ({filled} of {len(empty)} filled)", round(search.build.score, 4)])
+
+
+def spent_jewels_row(search: "Search") -> dict | None:
+    """(FINALIZE1) The "Not finished" row for allocated jewel sockets still empty at delivery (None: none, or the switch
+    off), with why: the fill's time ran out, finalize had no time to try them, or no jewel within the budget raised the
+    score."""
+    if not spend_points_on():
+        return None
+    try:
+        empty = empty_jewel_sockets(search)
+    except Exception:
+        return None
+    if not empty:
+        return None
+    why = {"time": "time ran out while finalize was filling them",
+           "no gain": "no jewel the search built or priced within the budget raised the score in them"}.get(
+        getattr(search, "jewels_stop", None), "finalize had no time left to fill them")
+    n = len(empty)
+    return unfinished.note(search, "jewels", "empty jewel sockets", detail=(
+        f"{n} allocated jewel socket{'s' if n != 1 else ''} empty: {why}; Continue can try them again"
+        ))
+
+
 def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state: dict, seconds: float,
-                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0) -> dict:
+                  regrow: float = 0.0, complement: float = 0.0, tree_pass: float = 0.0, spend: float = 0.0) -> dict:
     """Switch to Full DPS, include damaging non-main groups in it, polish briefly, then export
     the build and reload the exported code to prove it reproduces the same numbers."""
     from builder.pob.pool import Cancelled
@@ -6290,6 +6513,7 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     search.distance_settles = DISTANCE_SETTLES  # (the finished build: its distance settled to rest)
     search.gems.choice_settles = DISTANCE_SETTLES  # (SEARCH49: and each stat-set option)
     search.load(state)
+    line_resume = search.resume_step  # (FINALIZE1: where the line's last pass stopped, for spent_spirit_row)
     search.resume_step, search.line_passes = None, 0  # (its polish starts a sweep pass, as before M1)
     search.tree_rebuilt = True  # (M2: no tree rebuild in finalize's short polish)
     build = search.build
@@ -6310,6 +6534,15 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     # uptime. Weigh them first; the polish's conditions rounds refresh them as before
     search.weigh_uptimes()
     trace.append(["weighed", round(build.score, 4)])
+    if spend > 0:  # (FINALIZE1: unspent passive points first, then unreserved Spirit with what is left of the window;
+        window = clock.now() + spend  # the polish's deadline moved by the window: an unused part goes to the polish)
+        try:
+            spend_points_round(search, spend, trace, borrow=SPEND_POINTS_POLISH_SHARE * polish_seconds)
+            spend_spirit_round(search, window - clock.now(), trace)
+            spend_jewels_round(search, window - clock.now(), trace)
+        except Cancelled:
+            pass
+        deadline += spend
     # The search's support shortlists were ranked on the main skill's DPS, which never counts a skill a support grants
     # (Deadly Resolve's slash): with them, finalize spent its polish on shortlist moves and its sweep came too late or
     # not at all. 2b75d, 8 Nov: the same build went 264,520 -> 575,512 on Close Combat II + Deadly Resolve when the
@@ -6568,6 +6801,9 @@ def finalize_task(engine: Any, report: Any, payload: dict, skeleton: dict, state
     if getattr(search, "finish_note", None):  # (SEARCH46: the finish did not settle; the lower state is shown)
         assumptions.append(finish_note_entry(search.finish_note))
     why_items, why_items_error = why_items_safe(search.gear)
+    spent_points_row(search)  # (FINALIZE1: "N passive points unspent", a "Not finished" row, before the rows are read)
+    spent_spirit_row(search, line_resume)  # (FINALIZE1: "N Spirit unreserved", the same)
+    spent_jewels_row(search)  # (FINALIZE1: "N allocated jewel sockets empty", the same)
     added = build.objective.added_report()
     if ADDED_SOURCES_ON:
         added = added_parts_complete(added, getattr(search.assumptions, "mods", None) or [],
