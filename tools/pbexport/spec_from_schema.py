@@ -47,7 +47,23 @@ def ds_column(c: dict, pob_name: str | None, old: dict | None) -> list[dict]:
                width=(old or {}).get("width", 150))
     if col["type"] == "Enum" and old and "enumBase" in old:
         col["enumBase"] = old["enumBase"]
+    # (PBEXPORT2, RELEASE_DAY 1d on 27312575) PoB's scripts depend on its own representation of a column: dat-schema's
+    # ActiveSkills.SkillTotemId is an enumrow (-> a row object, nil when empty) where PoB reads SkillTotem as an Int and
+    # compares it with 25 (skills.lua 429: "attempt to compare nil with number"). Where the PoB column it aligns to has
+    # the same byte size and list-ness, keep PoB's type and refTo: the offsets stay dat-schema's, the reading PoB's.
+    if old and old.get("type") and bool(old.get("list")) == col["list"] and old["type"] != col["type"]             and (col["list"] or TYPE_SIZE.get(old["type"]) == TYPE_SIZE.get(col["type"])):
+        KEPT_POB_TYPES.append(f'{col["name"]}: {col["type"]} -> PoB {old["type"]}')
+        col["type"], col["refTo"] = old["type"], old.get("refTo", "")
+        if "enumBase" in old:
+            col["enumBase"] = old["enumBase"]
+        elif "enumBase" in col and col["type"] != "Enum":
+            del col["enumBase"]
     return [col]
+
+
+TYPE_SIZE = {"Bool": 1, "UInt16": 2, "Int": 4, "UInt": 4, "Float": 4, "Enum": 4, "ShortKey": 8, "String": 8,
+             "Interval": 8, "Key": 16}
+KEPT_POB_TYPES: list[str] = []
 
 
 def lua_str(s: str) -> str:
@@ -119,7 +135,8 @@ def main() -> int:
         new[name] = rebuilt
         report["rebuilt"][name] = {"row": size, "pob_was": pw, "pob_columns_without_counterpart": lost}
     write_spec(new, a.out)
-    print(json.dumps({"kept": report["kept"], "rebuilt": len(report["rebuilt"]),
+    report["kept_pob_types"] = KEPT_POB_TYPES  # (PBEXPORT2)
+    print(json.dumps({"kept": report["kept"], "rebuilt": len(report["rebuilt"]), "kept_pob_types": len(KEPT_POB_TYPES),
                       "unresolved": report["unresolved"]}, indent=1))
     for n, r in report["rebuilt"].items():
         if r["pob_columns_without_counterpart"]:

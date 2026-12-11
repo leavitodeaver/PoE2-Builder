@@ -65,3 +65,21 @@ def test_an_overlay_without_stubs_needs_neither(game_root, tmp_path):
 def test_regen_export_check(result, stubs, mapped, ok):
     # (live.json, A67-137, is read by data10.checks_passed at every ask, not baked into the export check)
     assert regen.export_check(result, stubs, mapped) is ok
+
+
+def test_base_renames_by_id_and_whole_line_rewrite(tmp_path):
+    old = tmp_path / "old.json"
+    new = tmp_path / "new.json"
+    old.write_text(json.dumps([{"Id": "Q13", "Name": "Wyrm Quarterstaff"}, {"Id": "A", "Name": "Same"},
+                               {"Id": "B", "Name": "Dup"}, {"Id": "C", "Name": "Dup"}]), encoding="utf-8")
+    new.write_text(json.dumps([{"Id": "Q13", "Name": "Aeonic Quarterstaff"}, {"Id": "A", "Name": "Same"},
+                               {"Id": "B", "Name": "X"}, {"Id": "C", "Name": "Y"}]), encoding="utf-8")
+    renames = regen.base_renames(old, new)
+    assert renames == {"Wyrm Quarterstaff": "Aeonic Quarterstaff"}  # an old name on two ids is ambiguous: left
+    uniques = tmp_path / "src" / "Export" / "Uniques"
+    uniques.mkdir(parents=True)
+    (uniques / "staff.lua").write_bytes(b"[[\nCollapsing Horizon\nWyrm Quarterstaff\r\nNot Wyrm Quarterstaff\n]]")
+    done = regen.rename_unique_bases(tmp_path / "src", renames)
+    text = (uniques / "staff.lua").read_bytes().decode("utf-8")
+    assert done == ["staff.lua: Wyrm Quarterstaff -> Aeonic Quarterstaff"]
+    assert "\nAeonic Quarterstaff\r\n" in text and "Not Wyrm Quarterstaff" in text

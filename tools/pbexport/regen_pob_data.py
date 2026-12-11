@@ -106,6 +106,51 @@ def link_ggpk(src: Path, ggpk: Path) -> None:
                    capture_output=True)
 
 
+def game_build(game: Path) -> str:
+    manifest = game.parents[1] / "appmanifest_2694490.acf" if len(game.parents) > 1 else None
+    if manifest and manifest.is_file():
+        m = re.search(r'"buildid"\s+"(\d+)"', manifest.read_text(encoding="utf-8", errors="replace"))
+        return m.group(1) if m else "?"
+    return "?"
+
+
+def base_renames(old_json: Path, new_json: Path) -> dict[str, str]:
+    """(PBEXPORT2, RELEASE_DAY 1d on 27312575) {old name: new name} of the BaseItemTypes whose Id is in both builds and
+    whose Name changed (1.0: FourQuarterstaff13 "Wyrm Quarterstaff" -> "Aeonic Quarterstaff"). Names held by more than one
+    old Id, or by another Id in the new build, are left out (ambiguous)."""
+    def names(path: Path) -> dict[str, str]:
+        return {r["Id"]: r.get("Name") or "" for r in json.loads(path.read_text(encoding="utf-8"))}
+    old, new = names(old_json), names(new_json)
+    old_count: dict[str, int] = {}
+    for n in old.values():
+        old_count[n] = old_count.get(n, 0) + 1
+    new_names = set(new.values())
+    out = {}
+    for i, o in old.items():
+        n = new.get(i)
+        if n and o and n != o and old_count[o] == 1 and o not in new_names:
+            out[o] = n
+    return out
+
+
+def rename_unique_bases(src: Path, renames: dict[str, str]) -> list[str]:
+    """Rewrite whole-line base names in the WORK copy's Export/Uniques/*.lua (PoB's hand-kept unique templates, which
+    uModsToText.lua asserts against the regenerated bases: "Missing base type"). Returns "file: old -> new" per change."""
+    done = []
+    for f in sorted((src / "Export" / "Uniques").glob("*.lua")):
+        lines = f.read_bytes().decode("utf-8").split("\n")  # exact newlines kept
+        changed = False
+        for i, line in enumerate(lines):
+            key = line.rstrip("\r")
+            if key in renames:
+                lines[i] = renames[key] + line[len(key):]
+                done.append(f"{f.name}: {key} -> {renames[key]}")
+                changed = True
+        if changed:
+            f.write_bytes("\n".join(lines).encode("utf-8"))
+    return done
+
+
 def export_check(result: int, stubs: bool, mapped: str) -> bool:
     """(PBEXPORT2, AUDIT78) The manifest's checks.export: every script ok and no file missing (result 0) and, with stubs,
     the stub classification ran ("ok": A67-136). The build's live.json (A67-137) is NOT baked in here: an export made
@@ -126,6 +171,8 @@ def main() -> int:
     ap.add_argument("--no-current", action="store_true", help="publish without naming it in current.txt (rehearsals)")
     ap.add_argument("--skip-base-extract", action="store_true")
     ap.add_argument("--rounds", type=int, default=4)
+    ap.add_argument("--old-bases", type=Path, default=ROOT / "data" / "snapshot-26744644" / "tables" / "BaseItemTypes.json",
+                    help="BaseItemTypes of the build PoB's unique templates were written for (base renames)")
     ap.add_argument("scripts", nargs="*", default=["all"])
     a = ap.parse_args()
     work = a.work.resolve()
@@ -157,6 +204,19 @@ def main() -> int:
             return 3
         spec_args = ["--spec", work / "spec_fixed.lua"]
 
+    # (PBEXPORT2) bases the new build renamed, rewritten in the work copy's unique templates (PoB keeps 0.5 names)
+    build_now = game_build(a.game)
+    new_bases = next((p for p in (ROOT / "data" / f"game-{build_now}" / "tables" / "BaseItemTypes.json",
+                                  ROOT / "data" / f"snapshot-{build_now}" / "tables" / "BaseItemTypes.json") if p.is_file()),
+                     None)
+    renamed = []
+    if new_bases and a.old_bases.is_file():
+        renamed = rename_unique_bases(src, base_renames(a.old_bases, new_bases))
+        print(f"PBEXPORT2 base renames in the unique templates: {len(renamed)}"
+              + (" (" + "; ".join(renamed[:6]) + ")" if renamed else ""), flush=True)
+    else:
+        print(f"PBEXPORT2 base renames: not checked (no BaseItemTypes for build {build_now} or {a.old_bases})", flush=True)
+
     pre = [] if a.no_stubs else [(TOOLS / "stub_new_skills.lua").as_posix()]
     # (GEMMAP1) the hand statMaps for stub gems, re-applied on every regeneration
     env = dict(os.environ, PBEXPORT1_STUB_STATMAPS=str(TOOLS / "stub_statmaps.txt"))
@@ -187,6 +247,12 @@ def main() -> int:
         if line.startswith("[") or "ERROR" in line or line.startswith(("PBEXPORT1 stubs", "GEMMAP1")):
             print(line)
 
+    # (PBEXPORT2) uModsToText writes Data/Uniques/<type>.lua one by one; if it fails midway the overlay must not carry
+    # a half-written file: put PoB's own back (the work copy's first commit is vendor's src)
+    if re.search(r"^\[uModsToText\] error", log.read_text(encoding="utf-8", errors="replace"), re.M):
+        subprocess.run(["git", "-C", str(work), "checkout", "HEAD", "--", "src/Data/Uniques"], creationflags=NO_WINDOW,
+                       capture_output=True)
+        print("PBEXPORT2: uModsToText failed: src/Data/Uniques restored to PoB's own", flush=True)
     mapped = "not run"  # (PBEXPORT2) the borrowed-statMap pass, recorded in the manifest
     if not a.no_stubs and (work / "pbexport1_stubs.tsv").is_file():
         # (GEMMAP1) classify the stubs (what calculates, what needs a hand: <work>/gemmap1_classes.tsv, ranked;
@@ -235,7 +301,7 @@ def main() -> int:
         out = data10.publish(src, label, {
             "game_build": build, "game": str(a.game), "pob_commit": pob_head, "made": time.strftime("%Y-%m-%d %H:%M"),
             "spec": "dat-schema fixed (" + str(a.schema) + ")" if a.schema else "PoB's own spec.lua",
-            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "scripts": a.scripts, "exit": result,
+            "stubs": not a.no_stubs, "stub_mappings": mapped, "absent_from_game": absent, "base_renames": renamed, "scripts": a.scripts, "exit": result,
             # the export check (builder.pob.data10.checks_passed): every script ok and 0 files missing; the sweep check
             # is recorded separately (python -m builder.pob.data10 sweep <label> <report>)
             "checks": {"export": "ok" if export_ok else "failed", "sweep": None}}, make_current=not a.no_current)

@@ -38,11 +38,73 @@ do
 	print(string.format("PBEXPORT1 stubs: skills.lua support-row guards: %d + %d (already guarded: 0 + 0 is fine)", n1, n3))
 end
 
+-- (PBEXPORT2, RELEASE_DAY 1d on 27312575) A template block whose #skill id the game files no longer hold (1.0 renamed
+-- GalvanicShards* to GalvanicRounds*) makes skills.lua crash (its #set reads a missing stat set: Common.lua 511 "table
+-- index is nil"). In THIS work copy only, such blocks (with a "#noGem" line right before) are dropped and listed; the new
+-- ids get auto stubs below, and the dropped block's hand statMaps must be moved to them by hand (GEMMAP's list).
+local goneBlocks = { }
+local goneSets = { }
+-- PBEXPORT2: inside a kept #skill block, drop each "#set <id>" section (its lines up to the next
+-- #set or #skillEnd) whose stat set the build lacks (1.0 removed ToxicDomainPustuleExplosion,
+-- AcidicConcoctionPoisonBurstPlayer, TriggeredEmpoweredSparkColdInfusedPlayer while keeping their
+-- skills; skills.lua then crashes on a nil index). Returns nil when no #set is left.
+local function dropGoneSets(block, name, skillId)
+	local lines, kept, skipping, sets = { }, 0, false, 0
+	for line, nl in block:gmatch("([^\n]*)(\n?)") do
+		if line == "" and nl == "" then
+			break
+		end
+		local setId = line:match("^#set (%S+)")
+		if setId then
+			sets = sets + 1
+			skipping = not dat("GrantedEffectStatSets"):GetRow("Id", (setId:gsub("\r$", "")))
+			if skipping then
+				goneSets[#goneSets + 1] = name .. ":" .. skillId .. "/" .. setId:gsub("\r$", "")
+			else
+				kept = kept + 1
+			end
+		elseif line:match("^#skillEnd") then
+			skipping = false
+		end
+		if not skipping then
+			lines[#lines + 1] = line .. nl
+		end
+	end
+	if sets > 0 and kept == 0 then
+		return nil
+	end
+	return table.concat(lines)
+end
+local function dropGone(text, name)
+	local out, pos = { }, 1
+	while true do
+		local s, e, id = text:find("#skill (%w+)", pos)
+		if not s then
+			break
+		end
+		local _, stop = text:find("#skillEnd", e + 1, true)
+		stop = stop or #text
+		local block = dat("GrantedEffects"):GetRow("Id", id) and dropGoneSets(text:sub(s, stop), name, id)
+		if block then
+			out[#out + 1] = text:sub(pos, s - 1) .. block
+		else
+			local keep = text:sub(pos, s - 1)
+			keep = keep:gsub("#noGem\r?\n$", "")
+			out[#out + 1] = keep
+			goneBlocks[#goneBlocks + 1] = name .. ":" .. id
+		end
+		pos = stop + 1
+	end
+	out[#out + 1] = text:sub(pos)
+	return table.concat(out)
+end
+
 local known, texts = { }, { }
 for _, name in ipairs(TEMPLATES) do
 	local text = readAll("Skills/" .. name .. ".txt")
 	-- drop an earlier run's section
 	text = text:gsub("\n?" .. BEGIN:gsub("%p", "%%%0") .. ".-" .. FINISH:gsub("%p", "%%%0") .. "\n?", "\n")
+	text = dropGone(text, name)
 	texts[name] = text
 	for id in text:gmatch("#skill (%w+)") do
 		known[id] = true
@@ -305,4 +367,10 @@ print(string.format("PBEXPORT1 stubs: %d skill blocks added (list: pbexport1_stu
 	noGemCount.noSupportRow, skipped.unreleased, skipped.baseline, skipped.nameTaken))
 if #takenSkipped > 0 then
 	print("GEMMAP1 name-taken stubs skipped: " .. table.concat(takenSkipped, ", "))
+end
+if #goneSets > 0 then
+	print("PBEXPORT2 template #set sections dropped (their stat set isn't in this build's GrantedEffectStatSets): " .. table.concat(goneSets, ", "))
+end
+if #goneBlocks > 0 then
+	print("PBEXPORT2 template blocks dropped (their #skill id isn't in this build's GrantedEffects): " .. table.concat(goneBlocks, ", "))
 end
