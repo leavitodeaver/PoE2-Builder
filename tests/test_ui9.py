@@ -289,3 +289,23 @@ def test_a_new_build_is_never_served_from_an_old_cache(tmp_path, monkeypatch):
     # every HTML response and static file is revalidated, whatever its path (the middleware)
     source = (STATIC.parent / "app.py").read_text(encoding="utf-8")
     assert 'startswith("text/html")' in source and 'return page_shell(request, "index.html")' in source
+
+
+def test_check_a_build_names_a_saved_results_figures(tmp_path, monkeypatch):
+    # (UIBREAK2 F31: the same code read 869,788 DPS on Check a build and 219,497 on its Result page, unexplained) the
+    # Check page's figure is PoB on the bare code; a result's counts the search's assumptions: both pages say which,
+    # and a pasted code that is a saved result's names that result's figures beside
+    from builder.web import app as web
+
+    (tmp_path / "20261122-1-a.json").write_text(json.dumps({"code": "CODE-A", "label": "Oracle · Bell",
+                                                            "dps": {"full": 219497.1, "pob_full": 264008.5}}), encoding="utf-8")
+    (tmp_path / "20261122-2-b.json").write_text(json.dumps({"code": "CODE-B", "dps": {"full": 5}}), encoding="utf-8")
+    monkeypatch.setattr(web, "RESULTS_DIR", tmp_path)
+    web._result_cards.clear()
+    assert web.result_with_code(" CODE-A\n") == {"name": "20261122-1-a.json", "dps": 219497.1, "pob_dps": 264008.5,
+                                                 "label": "Oracle · Bell"}
+    assert web.result_with_code("CODE-C") is None
+    web._result_cards.clear()
+    source = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "checkDpsNote(result.result_match)" in source and "PoB with the search's assumptions" in source
+    assert '"result_match": result_with_code(code)' in (STATIC.parent / "app.py").read_text(encoding="utf-8")

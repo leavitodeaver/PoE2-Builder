@@ -557,7 +557,8 @@ def resolve_code(text: str) -> str:
 @app.post("/api/inspect")
 def inspect(body: InspectBody) -> dict:
     try:
-        xml = codes.decode(resolve_code(body.code))
+        code = resolve_code(body.code)
+        xml = codes.decode(code)
     except Exception as error:  # bad base64/zlib, or the link didn't resolve
         raise HTTPException(400, f"That doesn't look like a PoB code or share link ({error}).")
     facts = engine.facts_of(xml)
@@ -569,6 +570,8 @@ def inspect(body: InspectBody) -> dict:
         "warnings": facts["warnings"],
         "items": facts["items"],
         "checks": None,
+        # (UI9; UIBREAK2 F31, additive) the code is a saved result's: that result's figures, named beside these
+        "result_match": result_with_code(code),
     }
     if body.request is not None:
         compiled = compile_request(parse_request(body.request), preview.data_for(parse_request(body.request), data))
@@ -697,6 +700,24 @@ def cancel_run(run_id: int) -> dict:
 _result_cards: dict[str, tuple[float, dict]] = {}
 
 
+def code_hash(code: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(code.strip().encode("utf-8")).hexdigest()[:16] if code.strip() else ""
+
+
+def result_with_code(code: str) -> dict | None:
+    """(UI9; F31) The newest saved result whose PoB code is this one: its name and DPS figures, else None."""
+    wanted = code_hash(code)
+    if not wanted or not RESULTS_DIR.exists():
+        return None
+    for path in sorted(RESULTS_DIR.glob("*.json"), reverse=True):
+        card = result_card(path)
+        if card.get("code_hash") == wanted:
+            return {"name": path.name, "dps": card.get("dps"), "pob_dps": card.get("pob_dps"), "label": card.get("label")}
+    return None
+
+
 def result_card(path) -> dict:
     """(UI1) What the Library shows of a saved result: its class, main skill, DPS and verdict (cached by file time)."""
     stamp = path.stat().st_mtime
@@ -713,7 +734,10 @@ def result_card(path) -> dict:
             # (UI2, additive) both names, for the row's class / ascendancy art
             "base_class": summary.get("className"), "ascendancy": summary.get("ascendClassName"),
             "level": summary.get("level"), "main_skill": main, "dps": (result.get("dps") or {}).get("full"),
-            "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name")}
+            "feasible": result.get("feasible"), "request_name": (result.get("request") or {}).get("name"),
+            # (UI9; UIBREAK2 F31, additive) PoB's own DPS with the search's assumptions, and the code's fingerprint, so
+            # Check a build can name a saved result's numbers beside its own
+            "pob_dps": (result.get("dps") or {}).get("pob_full"), "code_hash": code_hash(result.get("code") or "")}
     _result_cards[path.name] = (stamp, card)
     return card
 

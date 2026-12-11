@@ -1045,6 +1045,23 @@ function simpleTable(headers, rows) {
     el("tbody", {}, rows.map((row) => el("tr", {}, row.map((cell, i) => el("td", { class: isNum(headers[i]) ? "num" : "" }, cell)))))));
 }
 
+// (UI9; UIBREAK2 F31: the same code read 869,788 DPS here and 219,497 on its Result page) which figure each page shows:
+// here PoB's own number for the code as it is; a result's headline counts the search's assumptions, which a code can't
+// hold (the search's verify step puts them back before it reloads: inner.reload_code). A saved result's code names
+// that result's figures beside
+const RESULT_DPS_NOTE = "A result's DPS counts the search's assumptions on top of PoB (how often each skill is used, time "
+  + "lost to the boss's attacks and stuns, which part of a skill deals the damage, conditions at their share of the fight: "
+  + "its Labels & assumptions tab). A PoB code can't hold them, so PoB itself and Check a build show the code without "
+  + "them, and the number can differ a lot.";
+function checkDpsNote(match) {
+  return el("p", { class: "hint dps-basis" },
+    "DPS (PoB) here is Path of Building's number for this code as it is: the boss and conditions in its own "
+    + "Configuration, nothing else. " + RESULT_DPS_NOTE,
+    match ? [" This code is the saved result ", el("a", { href: `#/result/${encodeURIComponent(match.name)}` }, match.label || match.name),
+      `: the search counted ${formatNumber(match.dps)} DPS`
+      + (typeof match.pob_dps === "number" ? ` (PoB with the search's assumptions: ${formatNumber(match.pob_dps)})` : "") + "."] : null);
+}
+
 async function inspect() {
   const output = $("inspect-result");
   const button = $("inspect");
@@ -1073,6 +1090,7 @@ async function inspect() {
       ` · main skill ${result.mainSkill || "none"} · ${result.buttons.length} button${result.buttons.length === 1 ? "" : "s"}`
       + ` (${result.buttons.join(", ") || "none"}) · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
     statTiles(stats, dps),
+    checkDpsNote(result.result_match),
   ];
   if (result.warnings.length) parts.push(el("p", { class: "warnings" }, "PoB warnings: " + result.warnings.join("; ")));
   if (result.issues?.some((issue) => issue.level === "error")) {
@@ -1393,6 +1411,10 @@ function resultHeader(result) {
         el("span", { class: "hint" }, ` full · main skill ${formatNumber(result.dps.main)}`
           + (result.clear ? ` · clear ~${formatNumber(result.clear.score)} (approximate)` : "")
           + (result.objective ? ` · goal: ${pretty(result.objective.goal)}` : ""))),
+      // (UI9; F31) what the headline counts, and why PoB / Check a build read the code differently
+      el("div", { class: "hint dps-basis" }, "The search's DPS: PoB with the search's assumptions"
+        + (typeof result.dps.pob_full === "number" ? ` (${formatNumber(result.dps.pob_full)} in PoB with them)` : "")
+        + ", conditions at their share of the fight. ", el("span", { title: RESULT_DPS_NOTE }, "Pasting the code into PoB or Check a build shows it without them: the number can differ a lot.")),
       el("div", { class: "hint" }, `${result.label} · ${s.allocated} passives + ${s.ascendancyAllocated} ascendancy`),
       ascendancyNodesLine(result)),
     el("div", { class: "hero-actions" }, copy, badge)),
