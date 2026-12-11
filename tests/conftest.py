@@ -361,6 +361,23 @@ def pytest_runtest_protocol(item, nextitem):
                 _pool_turn.give(all_of_it=True)
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """(TESTFIX1) A test the guard refused a real PoB (RealPobRefused, in its body or a fixture) is reported as SKIPPED
+    with the reason, not failed / errored: in a run outside the queue and the probe server it can't run at all, and the
+    real-PoB runs (where the guard is off, so nothing is refused) are where it is tested. TRAIN176's pure run (pure3.log:
+    19 failed, 1107 errors) carried 19 such "failures" (the refusal in a test body or a pool it starts) as main's known
+    pure failures, hiding any real one among them. Only the guard's own refusal is turned: any other error stays."""
+    from builder.pob import slots
+
+    report = yield
+    if report.failed and call.excinfo is not None and call.excinfo.errisinstance(slots.RealPobRefused):
+        report.outcome = "skipped"
+        report.longrepr = (str(item.path), (item.location[1] or 0) + 1,
+                           "Skipped: needs a real PoB, refused outside the PC queue / probe server (tests/conftest.py guard)")
+    return report
+
+
 def pytest_runtest_logreport(report):
     name = report.fspath.rsplit("/", 1)[-1].removesuffix(".py")
     if report.failed:
