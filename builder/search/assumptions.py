@@ -21603,7 +21603,8 @@ class Assumptions:
             number(stats.get("AreaOfEffectMod")) or 1.0, breaks, breaks_how, limit or 20.0, seconds or 10.0, made,
             forbidden, at_boss, shatter, shatter_radius, bool(got.get("byTotem")))
         # (R10 MECHBB1, line 1042: 1.0's damage and cast over 0.5 data, the main's own group)
-        gp10_mods, gp10_notes = models.grim_pillars_1_0_mods(main.name, main.stat_set, read, group["index"])
+        gp10_mods, gp10_notes = models.grim_pillars_1_0_mods(main.name, main.stat_set, read, group["index"],
+                                                             main.gem_level)  # (RECHECK3C: its level's ratio)
         return gp_mods + gp10_mods, gp_notes + gp10_notes
 
     def side_grim_pillars(self, main_group: dict | None, stats: dict, forbidden: set[str]
@@ -21646,14 +21647,14 @@ class Assumptions:
                            "read": number((gp_row.get("levelStats") or {}).get("grim_pillars_number_of_pillars_to_create")),
                            "field": number(pillars.get("AreaOfEffectRadius")) / 10,
                            "erupt": number(pillars.get("AreaOfEffectRadiusSecondary")) / 10,
-                           "at_boss": bool(why), "where": why})
+                           "at_boss": bool(why), "where": why, "level": gp_row.get("gemLevel")})
         config = build.call("getConfig") or {}
         config = config.get("input", config) if isinstance(config, dict) else {}
         side_mods, side_notes = models.side_grim_pillars_model(copies, number(config.get("enemyDistance")) / 10 or None,
                                                                bosses.hit_radius(stats)[0], forbidden)
         for copy in copies:  # (R10 MECHBB1, line 1042: 1.0's damage and cast over 0.5 data, each copy's own set)
             copy_mods, copy_notes = models.grim_pillars_1_0_mods(models.GRIM_PILLARS, copy["scored"], copy["read"],
-                                                                 copy["group"])
+                                                                 copy["group"], copy.get("level"))
             side_mods, side_notes = side_mods + copy_mods, side_notes + copy_notes
         return side_mods, side_notes
 

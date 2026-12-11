@@ -54456,6 +54456,18 @@ def pillar_explosions(made: float, seconds: float, limit: float, boss_hazard: fl
 GRIM_PILLARS_MADE_1_0 = 5.0
 GRIM_PILLARS_DAMAGE_1_0 = {"Pillars": (74 + 111) / (99 + 149), "Explosion": (128 + 191) / (159 + 239)}
 GRIM_PILLARS_CAST_1_0, GRIM_PILLARS_CAST_05 = 1.0, 0.7
+# (RECHECK3C, 11 Dec; RECHECK3's MECHBB3 line-12 verdict) THE 1.0 EXPORT's ratio at every gem level 1-40
+# (data/snapshot-27312575 vs data/game-26650308, PoB's effectiveness formula at each level's ActorLevel): the Explosion
+# (GrimPillarsExplodePlayer) is x0.800 at every level, as the notes' level 20 (kept: GRIM_PILLARS_DAMAGE_1_0); the
+# Eruption ("Pillars", GrimPillarsPlayer: BaseEffectiveness 1 -> 0.8, DamageIncrementalEffectiveness 0.0089 -> 0.0082)
+# falls with level: x0.800 at 1, 0.772 at 13, 0.748 at 20 (the notes'), 0.655 at 40. Level 20's ratio at every level
+# was an UNDERCOUNT below 20 (up to 7%) and an OVERCOUNT above (up to 14% at 40). Unread level: 20.
+GRIM_PILLARS_PILLARS_LEVELS_1_0 = (
+    (1, 0.8000), (2, 0.7986), (3, 0.7968), (4, 0.7948), (5, 0.7928), (6, 0.7906), (7, 0.7883), (8, 0.7858), (9, 0.7833),
+    (10, 0.7806), (11, 0.7779), (12, 0.7750), (13, 0.7720), (14, 0.7689), (15, 0.7657), (16, 0.7624), (17, 0.7589),
+    (18, 0.7554), (19, 0.7518), (20, 0.7481), (21, 0.7442), (22, 0.7403), (23, 0.7363), (24, 0.7322), (25, 0.7280),
+    (26, 0.7237), (27, 0.7193), (28, 0.7149), (29, 0.7103), (30, 0.7057), (31, 0.7010), (32, 0.6962), (33, 0.6913),
+    (34, 0.6864), (35, 0.6814), (36, 0.6763), (37, 0.6712), (38, 0.6660), (39, 0.6607), (40, 0.6554))
 
 
 def grim_pillars_data_05(made: float) -> bool:
@@ -54472,18 +54484,21 @@ def grim_pillars_made(made: float) -> float:
     return made or GRIM_PILLARS_MADE
 
 
-def grim_pillars_1_0_mods(name: str, scored: str | None, made: float, group: int | None = None
-                          ) -> tuple[list[dict], list[dict]]:
-    """1.0's base damage (the `scored` set's ratio) and cast time on a Grim Pillars copy whose data is 0.5's (comment
-    above); `group` its socket group (each copy its own set's ratio)."""
+def grim_pillars_1_0_mods(name: str, scored: str | None, made: float, group: int | None = None,
+                          gem_level: float | None = None) -> tuple[list[dict], list[dict]]:
+    """1.0's base damage (the `scored` set's ratio at `gem_level`, None: 20) and cast time on a Grim Pillars copy whose
+    data is 0.5's (comment above); `group` its socket group (each copy its own set's ratio)."""
     if name != GRIM_PILLARS or not grim_pillars_data_05(made) or scored not in GRIM_PILLARS_DAMAGE_1_0:
         return [], []
     damage = GRIM_PILLARS_DAMAGE_1_0[scored]
+    if scored == "Pillars":  # (RECHECK3C: the export's ratio by level)
+        damage = gem_damage_level_ratio(GRIM_PILLARS_PILLARS_LEVELS_1_0, gem_level)
     mods = in_group([raw_mod("Damage", "MORE", 100 * (damage - 1), name, tag="GrimPillars10")], group, {name})
     return mods, [{
         "label": f"{name}: 1.0's lower damage*", "value": f"x{damage:.3f} damage",
-        "confidence": "MEDIUM",  # (level 20's ratio at every level; flat added damage cut too: AUDIT65 A65-52's NITs)
-        "basis": (f"1.0.0 line 1042: the {scored} set's base damage x{damage:.3f} at gem level 20 (Eruption 74-111, was "
+        "confidence": "MEDIUM",  # (flat added damage cut too: AUDIT65 A65-52's NITs)
+        "basis": (f"1.0.0 line 1042: the {scored} set's base damage x{damage:.3f} at gem level {number(gem_level) or 20:g}"
+                  " (the 1.0 export's ratio at that level, data/snapshot-27312575; at level 20 Eruption 74-111, was "
                   "99-149; Explosion 128-191, was 159-239), 5 spears a cast (was 8); PoB's gem data is still 0.5's, so "
                   "the notes' numbers apply. Its 1 s cast (was 0.7 s) is the one 1.0 cast-time table's "
                   "(models.CAST_TIME_10, MECHBC1), not cut here")}]
