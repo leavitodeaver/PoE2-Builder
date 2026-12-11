@@ -1359,10 +1359,12 @@ class Run:
                                   + (f"; its {flask['pool']} recovery counts at {flask['recovery']:,.0f}/s"
                                      if flask["pool"] and flask["recovery"] > 0 else ""))
         named_zero = named_main_zero(self.request.main_skill, final)
-        if named_zero:
+        # (FINALIZE1) a named main the involvement check fails: its own WARNING, said first (below)
+        named_short = None if named_zero else named_main_short(self.request.main_skill, failing, final)
+        if named_zero and not NAMED_MAIN_FIRST:
             self.notes.insert(0, named_zero)
         source_note, label = damage_source(final.get("label") or "", facts.get("mainSkill"), final, named_zero)
-        if source_note:
+        if source_note and not named_short:  # (FINALIZE1: the involvement WARNING already names the real sources)
             self.notes.insert(0, source_note)
         self.notes += final.get("budget_notes") or []  # (SEARCH71: Gems.budget_guard)
         self.notes += final.get("free_supports") or []  # (SEARCH36: plain notes, no asterisk: the game's own rule)
@@ -1376,6 +1378,8 @@ class Run:
             self.notes.insert(0, f"No build that meets every requirement was found in this search; this is the closest "
                                  f"one ({len(reasons)} requirement{'s' if len(reasons) > 1 else ''} not met, listed below). The cheapest "
                                  "relaxations say what to change; more search time can also help.")
+        if NAMED_MAIN_FIRST and (named_zero or named_short):  # (FINALIZE1: the named main's failure is the FIRST note)
+            self.notes.insert(0, named_zero or named_short)
         unfinished_rows = self.unfinished_rows(final)  # (the "Not finished" rows; relaxations reads them too)
         result = self._base("ok" if not reasons else "infeasible")
         result.update({
@@ -1675,6 +1679,35 @@ def named_main_zero(named: str | None, final: dict) -> str | None:
     return (f"WARNING: you asked for {named} as the main skill, but it deals none of the boss DPS above "
             f"({final['dps']:,.0f}): all of it comes from other skills in the build. The setup {named} needs to deal "
             "damage itself may be missing (a socketed skill it uses, a charge it costs, a condition it needs).")
+
+
+# (FINALIZE1; BUILDTEST5's bt28, 11 Dec: Invoker, Tempest Bell named; The Covenant's Life cost priced the Bell to 0.7 of
+# 2,189 boss DPS, the headline Quarterstaff Strike's, delivered with no warning on f7e09f73f, which predates SEARCH71's
+# involvement check and SEARCH73's cost guard) THE USER, 9 Dec: a named main must be involved in the majority of the
+# damage. On main the check fails such a build (a failing requirement row), but its WARNING (damage_source's, only when
+# one other source passes half) came below the "No build ... was found" note, or not at all (several sources, none over
+# half). So a failed involvement check, or a named main dealing nothing (named_main_zero), is the result's FIRST note.
+# POE2_SEARCH_NAMED_MAIN_FIRST=0: the old order
+NAMED_MAIN_FIRST = os.environ.get("POE2_SEARCH_NAMED_MAIN_FIRST", "1") != "0"
+
+
+def named_main_short(named: str | None, failing: list[dict], final: dict) -> str | None:
+    """(FINALIZE1) The WARNING for a named main the involvement check fails (`failing`: the result's failing check rows;
+    final["involvement"]: involvement.report's share and sources), naming the sources that make the headline. None when
+    no main is named or the check passes."""
+    if not named or not any(c.get("label") == involvement_mod.LABEL for c in failing):
+        return None
+    inv = final.get("involvement") or {}
+    s = inv.get("share")
+    others = [x for x in inv.get("sources") or [] if number(x.get("involved")) < 1.0][:3]
+    where = ("; most of it comes from " + ", ".join(f"{x['name']} {number(x['dps']):,.0f} ({number(x['share']):.0%})"
+                                                     for x in others)) if others else ""
+    return (f"WARNING: you asked for {named} as the main skill, but it is involved in only "
+            f"{'none' if s is None else f'{s:.1%}'} of the boss DPS above ({number(final.get('dps')):,.0f}){where}. "
+            f"A named main must be involved in over half of the damage, so this build fails the request; this search "
+            f"found none where {named} carries the damage. The sources table and the skill cost rows below say what "
+            f"holds it back (a cost it can't keep up is cut to what the build pays)."
+            )
 
 
 MAIN_SOURCE_SHARE = 0.5  # (SEARCH70) a main skill under this share of the boss DPS, another source the largest: re-labelled

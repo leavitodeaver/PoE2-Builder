@@ -143,3 +143,36 @@ def test_the_relaxation_names_unspent_points_first():
     assert "but 110 passive points unspent (see Not finished)" in hint and "gear round didn't finish either" in hint
     assert run_module.relaxations(failing, rows[1:])[0].endswith(
         "; the gear round didn't finish (see Not finished), so Continue or a longer search can raise it")
+
+
+# (FINALIZE1 item 2; BUILDTEST5's bt28) a named main the involvement check fails is the result's FIRST note
+
+def _bt28_final():
+    return {"dps": 2188.9, "main_dps": 0.708,
+            "involvement": {"share": 0.0003, "required": 0.5, "main": "Tempest Bell", "sources": [
+                {"name": "Quarterstaff Strike", "dps": 2060.0, "share": 0.941, "involved": 0.0,
+                 "why": "deals its damage on its own"},
+                {"name": "Tempest Bell", "dps": 0.7, "share": 0.0003, "involved": 1.0, "why": "the main skill's own"}]}}
+
+
+def test_a_failed_involvement_check_is_a_warning_naming_the_real_sources():
+    from builder.search import involvement
+
+    final = _bt28_final()
+    failing = [involvement.check_row("Tempest Bell", final["involvement"])]
+    assert failing[0]["ok"] is False
+    note = run_module.named_main_short("Tempest Bell", failing, final)
+    assert note.startswith("WARNING: you asked for Tempest Bell as the main skill, but it is involved in only 0.0% of "
+                           "the boss DPS above (2,189); most of it comes from Quarterstaff Strike 2,060 (94%)")
+    assert "fails the request" in note
+    assert run_module.named_main_short(None, failing, final) is None  # (no main named)
+    assert run_module.named_main_short("Tempest Bell", [], final) is None  # (the check passed)
+
+
+def test_the_named_main_warning_goes_in_after_the_no_build_note_so_it_reads_first():
+    src = inspect.getsource(run_module.Run)
+    no_build = src.index('"No build that meets every requirement was found')
+    first = src.index("self.notes.insert(0, named_zero or named_short)")
+    assert no_build < first  # (inserted at 0 after it: the first note)
+    assert "if source_note and not named_short:" in src  # (no second, overlapping WARNING)
+    assert run_module.NAMED_MAIN_FIRST
