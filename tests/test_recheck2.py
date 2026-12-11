@@ -50,3 +50,42 @@ def test_movement_speed_penalty_lines_have_one_owner():
     for line in ("5% reduced Movement Speed Penalty from using Fire Skills while moving", "10% increased Movement Speed",
                  "20% reduced Movement Speed Penalty from using Skills while moving while Actively Blocking"):
         assert none.search(line) and not model.search(line), line
+
+
+def test_freeze_surpassing_consume_line_counts_once(monkeypatch):
+    """(the manager's 12:55 ruling for TRAIN178) "N% Surpassing chance per monster Power for Freeze you inflict to be
+    Consumable +1 time" had two readers once main met RECHECK4's conditions.consume_extras: now ONE (main's
+    r10_models10.freeze_extra_consumes in models.consumes_to_remove); consume_extras skips it. A build carrying it and a
+    fixed +1 line: 3 + 1 + 1 = 5 Consumes (not 6). Surpassing at its expected value (7.5% x 20 = 1.5, no floor). One
+    ledger owner per line."""
+    import re
+    from pathlib import Path
+
+    import pytest
+    import yaml
+
+    from builder import rules10
+    from builder.search import conditions, models
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    surpass = "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed"
+    fixed = "Freeze you inflict can be Consumed +1 times before being removed"
+    texts = [surpass, fixed]
+    stats = {"_texts": texts, conditions.CONSUME_EXTRA: conditions.consume_extras(texts)}
+    assert stats[conditions.CONSUME_EXTRA] == {"Freeze": 1}
+    assert models.consumes_to_remove("Freeze", stats) == pytest.approx(5.0)
+    assert models.consumes_to_remove("Pin", stats) == pytest.approx(3.0)
+    half = "7.5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed"
+    assert models.consumes_to_remove("Freeze", {"_texts": [half]}) == pytest.approx(4.5)  # (150%: 1.5, not 1)
+    assert models.consumes_to_remove("Freeze", 2) == 5  # (RECHECK4's callers: a number is `extra`)
+    owners = []
+    for f in sorted((Path(__file__).resolve().parents[1] / "ledger" / "entries").glob("*.yaml")):
+        for e in yaml.safe_load(f.read_text(encoding="utf8")) or []:
+            if isinstance(e, dict) and e.get("match") and e.get("status") != "retired" \
+                    and not e.get("skill"):  # (skill-scoped gem_stat entries own no tree line)
+                try:
+                    if re.search(e["match"], surpass):
+                        owners.append(e["id"])
+                except re.error:
+                    pass
+    assert owners == ["tree10-models-freeze-extra-consume"], owners

@@ -29396,28 +29396,59 @@ OWN_DOT_FN = "owndot"
 
 
 def own_dot_uptime_mods(name: str, dot: float, duration: float, rate: float, via: str | None = None,
-                        forbidden: set[str] = frozenset()) -> tuple[list[dict], list[dict]]:
-    """(mods, notes): the main skill `name`'s own DoT (PoB's TotalDot `dot`) at min(1, `duration` x `rate`) of the fight
-    (the note above). The bridge works it out again from each what-if's output, so the source is kept for every DoT main
-    (0 while the DoT is always up); a note only when it cuts."""
+                        forbidden: set[str] = frozenset(), multiplier: float = 1.0,
+                        unused: bool = False) -> tuple[list[dict], list[dict]]:
+    """(mods, notes): the main skill `name`'s own DoT (PoB's TotalDot `dot`) at min(1, `duration` x `rate` x
+    `multiplier`) of the fight (the note above). (BUILDTEST5 bt29; AUDIT78 A67-141) `multiplier`: the bridge's
+    LedgerUseShare, the product of the search's own cuts on the main's USES alone (the cost cap, the Combo / walking
+    share: their tagged "DPS" MORE lines), read as fewer uses (own_dot_use_share's note). The bridge works it out again from each what-if's output, so the source is kept for
+    every DoT main (0 while the DoT is always up); a note only when it cuts. `unused`: PoB reads no use rate and the
+    bridge's MECH148 conditions hold (bridge.setNoUseAilments' LedgerNoUse: no Cooldown, not triggered on death): never
+    used, the whole DoT goes (the manager's 9 Dec 07:30 order)."""
     if OWN_DOT_ENTRY in forbidden or number(dot) <= 0 or number(duration) <= 0:
         return [], []
     rate = number(rate)
-    up = min(1.0, number(duration) * rate) if rate > 0 else 1.0
+    k = own_dot_use_share(multiplier)
+    if rate <= 0 and unused:
+        k = 0.0
+    up = min(1.0, number(duration) * rate * k) if rate > 0 else 0.0 if unused else 1.0
     cut = number(dot) * (up - 1.0)
     args = {"via": via} if via in ("trap", "mine") else {}
     mods = [derived("AddedOwnDot", OWN_DOT_FN, cut * 100, **args)]
     if up >= 1.0:
         return mods, []
-    every = 1 / rate
+    used = (f"it is used every {1 / (rate * k):.2f} s" if k > 0 else
+            "it is never used (no use rate: nothing to target, no Cooldown, not triggered on death)" if rate <= 0 else
+            "it is never used (its cost or press cap: x0)")
+    share = (f" (PoB's {1 / rate:.2f} s at x{k:.3f}: the search's cuts on its uses, the cost cap or the Combo / walking "
+             "share)" if 0 < k < 1 else "")
+    every = 1 / (rate * k) if k > 0 else float("inf")
     return mods, [{
         "label": f"{name}'s own damage over time at its uptime*", "value": f"x{up:.2f} ({cut:+,.0f} DPS)",
         "confidence": "MEDIUM", "entry": OWN_DOT_ENTRY,
         "basis": (f"PoB counts a skill's damage over time as up all fight whatever its uses a second (no PoB PoE2 skill "
-                  f"stacks its DoT); {name}'s lasts {duration:.2f} s and it is used every {every:.2f} s, so the boss "
+                  f"stacks its DoT); {name}'s lasts {duration:.2f} s and {used}{share}, so the boss "
                   f"takes it {up:.0%} of the fight: {number(dot):,.0f} DoT DPS x {up:.2f}"),
-        "play": (f"Reapply {name} before its {duration:.2f} s runs out; it is used every {every:.2f} s here (a cooldown "
-                 "or slow casts leave gaps). Without the gaps (a use at least every duration) x1.00.")}]
+        "play": (f"Reapply {name} before its {duration:.2f} s runs out; " + (
+            f"it is used every {every:.2f} s here (a cooldown, slow casts or an unpaid cost leave gaps)" if k > 0 else
+            "as built it can't pay its cost, so it isn't used") + ". Without the gaps (a use at least every duration) "
+                 "x1.00.")}]
+
+
+# (BUILDTEST5 bt29, 11 Dec: an OVERCOUNT) The search cuts a main skill's USES with "DPS" MORE lines (the cost cap:
+# Assumptions.mana_cap, MECHD24's headline, tag MANA_CAP_TAG; the Combo / walking share: Assumptions.main_cap, tag
+# PRESS_CAP_TAG). PoB applies "DPS" MORE (its DpsMultiplier) to hits and to a stacking DoT only (CalcOffence 6138, inside
+# `if DotCanStack`), never to a skill's one DoT instance, so a DoT main paying x0.000 of its cost (bt29: a Lich Essence
+# Drain, Derange's Energy Shield cost, no Energy Shield income) kept its whole DoT. The own-DoT uptime reads those two
+# lines alone as fewer uses (bridge.setUseShare: the product of the main's "DPS" MORE rows from those two sources, at its
+# own config; LedgerUseShare): Speed x the share. (AUDIT78 A67-141: not PoB's whole DpsMultiplier: ~140 other "DPS" MORE
+# lines are damage shares, repeats or PoB's own, not uses.) Other models that cut the main's uses with an untagged "DPS"
+# MORE (UNVERIFIED which: not surveyed) still don't reach its DoT. MEDIUM.
+def own_dot_use_share(multiplier) -> float:
+    """(the note above) the bridge's LedgerUseShare as the main's share of its uses: in [0, 1]; none read: 1."""
+    if not isinstance(multiplier, (int, float)) or multiplier != multiplier:
+        return 1.0
+    return max(0.0, min(1.0, float(multiplier)))
 
 
 def bitter_rune_slow_mods(value: float, per_use: float, uses: float, uses_how: str, corpses: float, users: int,
@@ -30021,28 +30052,48 @@ CONSUMES_UNIQUE_10 = 3
 CONSUMED_MANY_10 = ("Freeze", "Pin")
 
 
-def consumes_to_remove(ailment: str, extra: int = 0) -> int:
-    """How many Consumes end the boss's `ailment` (1 under 0.5; CONSUMES_UNIQUE_10 + the build's `extra` raisers for
-    Freeze and Pin under 1.0)."""
-    if rules10.on() and ailment in CONSUMED_MANY_10:
-        return CONSUMES_UNIQUE_10 + max(int(extra), 0)
-    return 1
+def consumes_to_remove(ailment: str, stats: dict | float | None = None, extra: float = 0.0) -> float:
+    """How many Consumes end the boss's `ailment`: 1 under 0.5; under 1.0 CONSUMES_UNIQUE_10 for Freeze and Pin + `extra`
+    + with `stats`: the build's raisers read ONCE each (the manager's 12:55 ruling, TRAIN178): the fixed "can be Consumed
+    +N times" lines and Pin's Surpassing line (conditions.consume_extras, RECHECK4, in stats["_consume_extra"]) and
+    Freeze's "Surpassing chance per monster Power ... Consumable +1 time" line (r10_models10.freeze_extra_consumes, R10
+    MODEL12; consume_extras skips it). Surpassing at its EXPECTED value (whole hundreds certain, the rest a chance: no
+    floor). A number as the second argument is `extra` (RECHECK4's callers)."""
+    if isinstance(stats, (int, float)):
+        extra, stats = float(stats), None
+    if not (rules10.on() and ailment in CONSUMED_MANY_10):
+        return 1
+    many = CONSUMES_UNIQUE_10 + max(float(extra), 0.0)
+    if stats is not None:
+        many += consume_extra(stats, ailment)
+        if ailment == "Freeze":
+            from builder.search import r10_models10
+
+            many += r10_models10.freeze_extra_consumes(stats.get("_texts") or (), stats)[0]
+    return many
 
 
-def consume_extra(stats: dict, ailment: str) -> int:
+def consume_extra(stats: dict, ailment: str) -> float:
     """(RECHECK4) The build's extra Consumes for `ailment` (conditions.consume_extras, in stats["_consume_extra"])."""
-    return int(number((stats.get("_consume_extra") or {}).get(ailment)))
+    return max(number((stats.get("_consume_extra") or {}).get(ailment)), 0.0)
 
 
-def _nth(n: int) -> str:
+def _nth(n: float) -> str:
+    if n != int(n):  # (R10 MODEL12: an average count, the Surpassing extra Consume)
+        return f"{n:.2f}-th"
+    n = int(n)
     return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
 
-def consumed_last(rate: float, d: float, k: int) -> float:
+def consumed_last(rate: float, d: float, k: float) -> float:
     """E[min(the k-th of the uses at `rate` a second, random in time, d)]: (1 / r) x sum over n < k of P(Poisson(r d) > n);
-    k = 1 gives (1 - e^(-r d)) / r."""
+    k = 1 gives (1 - e^(-r d)) / r. A fractional k (R10 MODEL12: an average count) mixes floor(k) and floor(k) + 1."""
     if rate <= 0:
         return d
+    if k != int(k):
+        low = int(k)
+        return (1 - (k - low)) * consumed_last(rate, d, low) + (k - low) * consumed_last(rate, d, low + 1)
+    k = int(k)
     x, term, below, total = rate * d, math.exp(-rate * d), 0.0, 0.0
     for n in range(k):
         below += term
@@ -30083,7 +30134,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # lower reading, consistent with buildup pausing while Frozen, the user's 11 Nov rule; KeywordPopups Consume says
         # only "immune to that Debuff for 1 seconds"; an OVERCOUNT before, which took it as kept: max(1 s, the refill)),
         # so the refill starts after the immunity, with what's left of the x6 window
-        many = consumes_to_remove(ailment, consume_extra(stats, ailment))  # (1.0 line 566: 3 on a Unique + raisers)
+        many = consumes_to_remove(ailment, stats)  # (1.0 line 566: a Unique's Freeze / Pin takes 3 consuming hits)
         if ailment in (stats.get("_consume_all") or ()):  # (R10 MECH147, 1.0.0 line 1257: Frostfire takes all of them)
             many = 1
         last = min(d, many / hits)
@@ -30094,7 +30145,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits:.2f} hits/s, {bosses.of(stats).name}'s threshold); "
                        f"consumed by {stats['_consumes'][ailment]} on the "
-                       + (f"next hit" if many == 1 else f"{_nth(many)} hit (1.0: a Unique's {ailment} takes {many} Consumes)")
+                       + (f"next hit" if many == 1 else f"{_nth(many)} hit (1.0: a Unique's {ailment} takes {many:g} Consumes)")
                        + f" ({last:.2f} s), then immune "
                        f"{CONSUME_IMMUNE:g} s (KeywordPopups Consume): one every {period:.2f} s: {share:.0%} (buildup "
                        f"during the immunity taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every "
@@ -30104,7 +30155,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         # or d, (1 - e^(-r d)) / r on average with uses random in time; the bar refills from then (buildup paused while
         # Frozen) after the 1 s immunity (buildup during it taken as LOST: MECH81, RESEARCH26 R26-30 (c), as above; an
         # OVERCOUNT before, max(1 s, the refill))
-        rate, many = side[0], consumes_to_remove(ailment, consume_extra(stats, ailment))
+        rate, many = side[0], consumes_to_remove(ailment, stats)
         last = consumed_last(rate, d, many)  # (1.0 line 566: until the 3rd use on a Unique)
         times = AILMENT_REPEAT[ailment][0]
         kept = last + max(CONSUME_IMMUNE, period - d)
@@ -30113,7 +30164,7 @@ def _immobilised_share(stats: dict, ailment: str) -> tuple[float, str]:
         share = min(1.0, last / period)
         return share, (f"{fill * 100:.1f}% of the bar per s ({hits_per_second(stats):.2f} hits/s, "
                        f"{bosses.of(stats).name}'s threshold); consumed by {side[1]} ({side[2]})"
-                       + (f", {many} uses to remove it (1.0, a Unique)" if many > 1 else "") + f": each lasts "
+                       + (f", {many:g} uses to remove it (1.0, a Unique)" if many > 1 else "") + f": each lasts "
                        f"{last:.2f} s of its {d:g} s on average, then immune {CONSUME_IMMUNE:g} s (KeywordPopups Consume) "
                        f"and the bar refills after it: one every {period:.2f} s: {share:.0%} (buildup during the immunity "
                        f"taken as lost: ASSUMED, LOW, RESEARCH26 R26-30 (c); if it's kept: one every {kept:.2f} s, "
@@ -59557,7 +59608,7 @@ FROSTFIRE_ENTRY = "model-mech147-frostfire"
 
 
 def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skill: str,
-                 forbidden: set[str] = frozenset(), extra: int = 0) -> tuple[list[dict], list[dict]]:
+                 forbidden: set[str] = frozenset(), extra: float = 0) -> tuple[list[dict], list[dict]]:
     """(mods, notes) for a skill supported by Frostfire under 1.0 (note above); `more_05` PoB's 0.5 stat value; `extra`
     the build's Freeze consume raisers (RECHECK4: conditions.consume_extras; the 1.0 gem data CONFIRMS 25 + 25 per
     consumption: SupportFrostfirePlayer ignite_effect_+%_final_against_frozen_enemies 25,
@@ -59574,10 +59625,10 @@ def frostfire_10(more_05: float, freeze_rate: float, ignite_seconds: float, skil
     return mods, [{
         "label": "Frostfire (1.0): Ignite boosted by consuming the Freeze*", "value": f"{share * more:.0f}% more Ignite",
         "confidence": "MEDIUM", "entry": FROSTFIRE_ENTRY,
-        "basis": (f"1.0.0 line 1257: an Ignite on the Frozen boss consumes all {many} of its Freeze consumptions for "
-                  f"{FROSTFIRE_BASE_10:g}% + {many} x {FROSTFIRE_PER_10:g}% = {more:g}% more Ignite; the boss Frozen "
+        "basis": (f"1.0.0 line 1257: an Ignite on the Frozen boss consumes all {many:g} of its Freeze consumptions for "
+                  f"{FROSTFIRE_BASE_10:g}% + {many:g} x {FROSTFIRE_PER_10:g}% = {more:g}% more Ignite; the boss Frozen "
                   f"{freeze_rate:.3f}/s, the boosted Ignite lasting {ignite_seconds:.2f} s: {share:.0%} of the fight "
-                  f"(the strongest Ignite; all {many} consumptions taken as left); PoB's 0.5 50% more vs Frozen cancelled"),
+                  f"(the strongest Ignite; all {many:g} consumptions taken as left); PoB's 0.5 50% more vs Frozen cancelled"),
         "play": ("Freeze the boss, then Ignite it with the Frostfire skill: the Freeze ends at once, and the Ignite runs "
                  f"{more:g}% stronger. Without Freezes: no boost.")}]
 

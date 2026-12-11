@@ -447,3 +447,55 @@ def test_the_life_flask_poison_line_routes_to_its_entry():
 
     line = "Remove Poison on you when you use a Life Flask"
     assert model_entry(line).id == "tree10-models-life-flask-poison" and translate(line)[1] == []
+
+
+def test_freeze_surpassing_extra_consume_per_monster_power(monkeypatch):
+    from builder import rules10
+    from builder.search import models, r10_models10 as m
+
+    monkeypatch.setattr(rules10, "on", lambda: True)
+    line = "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed"
+    extra, how = m.freeze_extra_consumes([line], {})
+    assert extra == pytest.approx(1.0) and "20" in how                      # 5% x 20 Power = 100%: one more, certain
+    assert m.freeze_extra_consumes([], {}) == (0.0, "")
+    assert models.consumes_to_remove("Freeze", {"_texts": [line]}) == pytest.approx(4.0)
+    assert models.consumes_to_remove("Freeze", {"_texts": []}) == 3
+    assert models.consumes_to_remove("Pin", {"_texts": [line]}) == 3       # Freeze only
+    assert models.consumes_to_remove("Freeze") == 3                          # no stats: the plain 1.0 count
+    # a fractional count mixes the neighbouring whole counts
+    a, b = models.consumed_last(2.0, 4.0, 3), models.consumed_last(2.0, 4.0, 4)
+    assert models.consumed_last(2.0, 4.0, 3.5) == pytest.approx((a + b) / 2) and b > a
+
+
+def test_the_freeze_extra_consume_line_routes_to_its_entry():
+    from builder.ledger import model_entry, translate
+
+    line = "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed"
+    assert model_entry(line).id == "tree10-models-freeze-extra-consume" and translate(line)[1] == []
+
+
+def test_mana_flask_charges_while_under_ten():
+    from dataclasses import replace
+
+    from builder.search import flasks, r10_models10 as m
+
+    line = "Mana Flasks gain 0.5 charges per Second while they have less than 10 charges"
+    assert m.mana_low_charges([line]) == (0.5, 10.0) and m.mana_low_charges([]) == (0.0, 0.0)
+    # 20 charges a use, 0.2 a second otherwise: 10 / 0.7 s below 10, 10 / 0.2 s above
+    assert m.low_charge_rate(0.2, 20, 0.5, 10) == pytest.approx(20 / (10 / 0.7 + 10 / 0.2))
+    assert m.low_charge_rate(0.2, 8, 0.5, 10) == pytest.approx(0.7)            # a use under 10: always under
+    assert m.low_charge_rate(0.0, 20, 0.5, 10) == 0.0                           # stuck at 10, never a use
+    assert m.low_charge_rate(0.2, 20, 0.0, 10) == 0.2
+    gain = replace(flasks.Charges(), mana_flask=0.2)
+    info = {"kind": "Flask", "chargesUsed": 20, "chargesMax": 60}
+    plain = flasks.charges_per_second(info, gain, "Mana")
+    more = flasks.charges_per_second(info, replace(gain, mana_low_charges=0.5, mana_low_below=10), "Mana")
+    life = flasks.charges_per_second(info, replace(gain, mana_low_charges=0.5, mana_low_below=10, life_flask=0.2), "Life")
+    assert more > plain > 0 and life == flasks.charges_per_second(info, replace(gain, life_flask=0.2), "Life")
+
+
+def test_the_mana_low_charges_line_routes_to_its_entry():
+    from builder.ledger import model_entry, translate
+
+    line = "Mana Flasks gain 0.5 charges per Second while they have less than 10 charges"
+    assert model_entry(line).id == "tree10-models-mana-flask-low-charges" and translate(line)[1] == []

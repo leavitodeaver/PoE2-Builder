@@ -100,3 +100,15 @@ def test_an_unticked_mains_cull_is_priced_at_the_time_it_saves():
     a.build.stats = {"FullDPS": 0.0, "SkillDPS": []}
     a.build.groups = lambda: []
     assert a.cull_window() == [] and a.build.objective.cull_scale == 1.0
+
+
+def test_other_culler_rates_a_companions_group_at_its_minions_own_attacks():
+    """(MODEL12; SCOREDRIFT1, a small UNDERCOUNT since TRAIN 168-170) a tamed Companion attacks on its own: its group's
+    Cull lands at the minion's own uses (useRates minionSpeed) x its hit chance, not at the group's presses (0)."""
+    mult = 1 / 0.95
+    row = {"index": 2, "name": "Tamed Companion", "speed": 0.0, "hitChance": 100.0, "cullMultiplier": mult,
+           "hitDPS": 100.0, "minionSpeed": 1.6, "minionHitChance": 90.0}
+    found = _assumptions([row]).other_culler(mult)
+    assert found["hits"] == pytest.approx(1.6 * 0.9) and "minion" in found["uses_how"]
+    found = _assumptions([dict(row, minionSpeed=None)]).other_culler(mult)  # (no minion read: the presses, as before)
+    assert found["hits"] == 0.0

@@ -441,8 +441,12 @@ def test_the_builds_freeze_and_pin_consume_raisers_add_to_the_unique_three_under
              "5% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed",
              "Pinned you inflict on Rare or Unique targets can be Consumed +1 time before being removed",
              "Freeze you inflict with Hazards can be Consumed an additional time"]
-    assert c.consume_extras(lines) == {"Freeze": 2, "Pin": 1}
-    assert c.consume_extras(lines[1:2], power=10.0) == {"Freeze": 0}  # (50%: the remainder chance dropped, said)
+    # (the manager's 12:55 ruling: Freeze's Surpassing line is main's r10_models10 reader's, skipped here; Pin's stays,
+    # at its expected value: 7.5% x 20 Power = 150% -> 1.5, no floor)
+    assert c.consume_extras(lines) == {"Freeze": 1, "Pin": 1}
+    assert c.consume_extras(lines[1:2]) == {}
+    pin = "7.5% Surpassing chance per monster Power for Pin you inflict to be Consumable +1 time before being removed"
+    assert c.consume_extras([pin]) == {"Pin": pytest.approx(1.5)}
     assert models.consumes_to_remove("Freeze", 2) == 5 and models.consumes_to_remove("Electrocute", 2) == 1
     freeze = {"Speed": 2.0, "HitChance": 100, "FreezeBuildupAvg": 50, "_consumes": {"Freeze": "X"}}
     assert "5th hit" in models.immobilised_share({**freeze, "_consume_extra": {"Freeze": 2}}, "Freeze")[1]

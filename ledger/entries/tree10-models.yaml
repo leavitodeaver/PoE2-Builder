@@ -338,3 +338,34 @@
     after the self-Poison sum.
   sources: ["builder/search/r10_models10.py (life_flask_poison_scale)", "builder/search/assumptions.py (self_poison)"]
   status: proposed
+
+- id: tree10-models-freeze-extra-consume
+  title: '"N% Surpassing chance per monster Power for Freeze you inflict to be Consumable +1 time before being removed" (1.0) at the boss''s Power'
+  kind: pob_gap
+  model: models
+  match: '^\d+(?:\.\d+)?% Surpassing chance per monster Power for Freeze you inflict to be Consumable \+1 time before being removed$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD4 CLAIMS 497): no PoB parse, no reader before. A Unique's Freeze takes 3 Consumes in
+    1.0 (1.0.0 line 566); the line adds N% x the boss's Power (20 for a Unique, KeywordPopups Power; models.boss_power
+    with the build's Power lines) as a Surpassing chance, so chance / 100 more Consumes on average (+1 at 20 Power).
+    r10_models10.freeze_extra_consumes, read in models.consumes_to_remove (the Frozen share's consume branches;
+    Frostfire's caller passes no stats: 3, an UNDERCOUNT there).
+  sources: ["builder/search/r10_models10.py (freeze_extra_consumes)", "builder/search/models.py (consumes_to_remove)"]
+  status: proposed
+
+- id: tree10-models-mana-flask-low-charges
+  title: '"Mana Flasks gain N charges per Second while they have less than M charges" (1.0) for a charge-limited Mana Flask'
+  kind: pob_gap
+  model: flasks
+  match: '^Mana Flasks gain \d+(?:\.\d+)? charges per Second while they have less than \d+ charges$'
+  replace: []
+  confidence: theory
+  notes: >-
+    1.0 PREVIEW (GGG 73854d1; TREAD2 CLAIMS 259): no PoB parse, no reader before. The Mana flask's charges a second
+    become C / (min(M, C) / (g + N) + max(0, C - M) / g), C its charges a use, g its other gain (a flask drunk as soon as
+    it holds a use; one held back by the dips sits at full and gains nothing). r10_models10.mana_low_charges /
+    low_charge_rate via flasks.Charges.of and charges_per_second.
+  sources: ["builder/search/r10_models10.py (low_charge_rate)", "builder/search/flasks.py (charges_per_second)"]
+  status: proposed

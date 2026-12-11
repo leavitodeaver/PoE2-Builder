@@ -94,6 +94,55 @@ SLOT_RESTRICTIONS = {
     "Can only use a Normal Body Armour": ("Body Armour", "normal"),
     "Can't use Helmets": ("Helmet", "empty"),
 }
+# (SEARCHB25; POBA4's redo ranks 534 / 535, routed by the manager 10 Dec 04:21: the search bought a Body Armour beside
+# The Bringer of Rain and a second ring beside Thief's Torment: wasted budget, and a delivered item the game won't use)
+# Equipment restrictions an ITEM carries. PoB reads both (ModCache "DisablesItem": its calculation drops the disabled
+# slot's item), so the score was right, but the gear round still bought and kept the dead item. The game's slot-disabling
+# stats (checked: game 26650308 Stats ids matching disable_*slot / cannot_use_* / *disable_other_ring, and every Mods.json
+# and PassiveSkills.json row carrying one: disable_chest_slot on UniqueDisableChestSlot1 / DisableChestSlot = "Can't use
+# Body Armour"; local_ring_disable_other_ring on UniqueDisablesOtherRingSlot1 / DisablesOtherRingSlot = "Can't use other
+# Rings"; cannot_use_non_normal_body_armour on Smith's Masterwork (above); disable_ring_slot_1/2/3, disable_mainhand_slot,
+# disable_offhand_slot, virtual_disable_helmet_slot, cannot_use_shield_gloves_or_quiver on no mod or passive row; PoB's
+# uniques.json: The Bringer of Rain (Helmet) and Thief's Torment (Ring) are the uniques with these lines; ModCache the
+# same two wordings). "Cannot use Charms" (Oasis) is already kept: PoB's CharmLimit OVERRIDE 0 reaches charm_limit, and
+# the round skips charm slots past it. Only while the item is equipped and PoB applies its line (sourceLines).
+SWITCH_ITEM_SLOT_RULES = "POE2_SEARCH_ITEM_SLOT_RULES"  # ON by default (a correctness fix); "0" is the gate's control arm
+ITEM_SLOT_RESTRICTIONS = {"Can't use Body Armour": ("Body Armour", "empty")}
+# "Can't use other Rings": every ring slot but the one holding it. PoB disables only Ring 1 <-> Ring 2 (its ModCache tags
+# SlotNumber 1 / 2), not a third ring (Unfurled Finger); the game text says "other Rings", so a third one is left empty
+# too (MEDIUM: the game's text over PoB's two-slot reading; UNVERIFIED in game)
+OTHER_RINGS = "Can't use other Rings"
+_LINE_TAGS = re.compile(r"^(\{[^}]*\})+")
+
+
+def item_slot_rules_on() -> bool:
+    """POE2_SEARCH_ITEM_SLOT_RULES (ON by default; read at call time)."""
+    return os.environ.get(SWITCH_ITEM_SLOT_RULES, "1").strip() != "0"
+
+
+def item_lines(raw: str) -> set[str]:
+    """An item text's lines without PoB's leading {variant:..}{range:..} tags."""
+    return {_LINE_TAGS.sub("", line).strip() for line in (raw or "").splitlines()}
+
+
+def item_rules(texts: set[str], equipped: dict, slots) -> dict[str, str]:
+    """(SEARCHB25) slot -> "empty" from the equipped items' own restriction lines (ITEM_SLOT_RESTRICTIONS, OTHER_RINGS).
+    `texts` are the build's applied lines (sourceLines), so a line PoB doesn't apply (an unselected variant's, a hidden
+    ring's) restricts nothing."""
+    rules = {slot: "empty" for line, (slot, _) in ITEM_SLOT_RESTRICTIONS.items() if line in texts}
+    if OTHER_RINGS in texts:
+        holders = {s for s, o in equipped.items() if s.startswith("Ring ") and not s.endswith("Swap")
+                   and o is not None and OTHER_RINGS in item_lines(o.raw)}
+        for s in slots if holders else ():  # (two holders: each is the other's "other Ring", so neither may stay)
+            if s.startswith("Ring ") and not s.endswith("Swap") and (s not in holders or len(holders) > 1):
+                rules[s] = "empty"
+    return rules
+
+
+def restricts_slots(option) -> bool:
+    """Whether an item carries an equipment restriction line (ITEM_SLOT_RESTRICTIONS, OTHER_RINGS)."""
+    lines = item_lines(getattr(option, "raw", "") or "")
+    return OTHER_RINGS in lines or any(line in lines for line in ITEM_SLOT_RESTRICTIONS)
 GRANTED_SKILL = re.compile(r"^Grants Skill: (?:Level \S+ )?")
 # Any line granting a skill, the skill's name in group 1 (a unique's raw keeps PoB's {variant:..}{range:..} tags in front)
 GRANTED_NAME = re.compile(r"Grants Skill: (?:Level \S+ )?(.+?)\s*$", re.M)
@@ -531,13 +580,19 @@ def late_fill_on() -> bool:
 # equipped item, each flask slot's offer is BOTH pools (the slot's own candidates first, then the other slot's, one copy
 # of each item text), so a full round can try either flask in either slot. Our own flask code read the pool from the
 # slot (flasks.FLASK_SLOTS) until MECHC96: with the switch off nothing changes.
+# ON BY DEFAULT (SEARCHB24, the manager 9 Dec 01:39: "switch ON if your own probes show it is correct and doesn't lose DPS
+# on the gate builds"): MECHC96's pool-by-base read (a43aa62d) is in t170, PoB's slot check takes either flask while the
+# line is worn (bridge, ad14ab2a9); probes POE2T12909 (OFF) / 12910 (ON), 2b75d s2 with Waistgate worn: the ON offer holds
+# both pools in each slot (a Mana flask tried in Flask 1) and no slot's best score moved (no loss); a build without the line
+# is untouched (either_slot_flasks needs it), and a swap is kept only on a gain. POE2_SEARCH_EITHER_SLOT_FLASKS=0: the old
+# reading.
 SWITCH_EITHER_SLOT_FLASKS = "POE2_SEARCH_EITHER_SLOT_FLASKS"
 EITHER_SLOT_LINE = re.compile(r"^Life and Mana Flasks can be equipped in either slot$", re.I | re.M)
 
 
 def either_slot_flasks_on() -> bool:
-    """POE2_SEARCH_EITHER_SLOT_FLASKS (OFF by default; read at call time)."""
-    return os.environ.get(SWITCH_EITHER_SLOT_FLASKS, "0").strip() == "1"
+    """POE2_SEARCH_EITHER_SLOT_FLASKS (ON by default since SEARCHB24; =0 off; read at call time)."""
+    return os.environ.get(SWITCH_EITHER_SLOT_FLASKS, "1").strip() != "0"
 
 
 def either_slot_flasks(equipped: dict) -> bool:
@@ -568,6 +623,187 @@ def either_slot_options(slot: str, pools: list[list]) -> list:
             seen.add(option.raw)
             out.append(option)
     return out
+
+
+# (SEARCHB18; the manager 3 Dec 20:05, from JEWEL14 / AUDIT57) THE EXTRA PARTIAL GEAR PASS, POE2_SEARCH_EXTRA_GEAR_PASS (OFF
+# until gated): JEWEL13's POE2_SEARCH_JEWEL_SOCKET_UNIQUES (217cadca) made 2b75e about x5 stronger (median x5.16, OFF 299,407 /
+# 230,527 / 58,403 -> ON 1,189,974 / 652,846 / 1,688,576; AUDIT57 found those builds real), NOT through jewels (no ON build wore a
+# jewel-socketed unique) but because its trial first ran ONE partial gear round (Gear.gear_round(full=False): the shortlisted
+# options and built rares rescored in every slot) in each FULL jewel round and kept its gains: 138-148 score points per ON gate
+# against 6-7 OFF, mostly in the first full jewel round. Here that pass alone: in a pass whose jewel round is full (a sweep, or
+# the gear kicked), one partial gear round right after the jewels step, the hard-stop checkpoint off meanwhile as JEWEL13's
+# (a slot's swap taken back mid-round must not be what a hard stop keeps). Why it pays (reasoned, UNVERIFIED): the pass's gear
+# step runs FIRST, before the supports, the tree and the jewels move; a second rescore after them re-buys items for the build
+# they left (a tree that moved Life or resistances, a support that changed which stats pay). Differences from JEWEL13's ON:
+# it runs whether or not any jewel-socketed unique is a trial candidate (JEWEL13's ran only then), and after the whole jewel
+# round rather than inside it. Off: the step list is unchanged (no step added).
+SWITCH_EXTRA_GEAR_PASS = "POE2_SEARCH_EXTRA_GEAR_PASS"
+
+
+def extra_gear_pass_on() -> bool:
+    """POE2_SEARCH_EXTRA_GEAR_PASS (OFF by default; read at call time, so a gate arm sets it per run)."""
+    return os.environ.get(SWITCH_EXTRA_GEAR_PASS, "0").strip() == "1"
+
+
+def extra_gear_round(gear: "Gear", deadline: float) -> bool:
+    """One partial gear round with the hard-stop checkpoint off (JEWEL13's trial_gear_round)."""
+    if clock.now() > deadline:
+        return False
+    hook = getattr(gear, "checkpoint", None)
+    gear.checkpoint = None
+    try:
+        return gear.gear_round(deadline, full=False)
+    finally:
+        gear.checkpoint = hook
+
+
+def with_extra_gear_pass(steps: list[tuple], gear: "Gear", deadline: float, full: bool) -> list[tuple]:
+    """(Search.blocks' hook) The pass's steps with the extra partial gear round right after "jewels" when the switch is on
+    and the jewel round is full; else `steps` itself, unchanged."""
+    if close_gap_on():  # (SEARCHB24: the close-the-gap step at the pass's end, POE2_SEARCH_CLOSE_GAP)
+        steps = [*steps, ("close gap", gear.close_gap, (deadline,))]
+    if not full or not extra_gear_pass_on():
+        return steps
+    names = [step[0] for step in steps]
+    at = names.index("jewels") + 1 if "jewels" in names else len(steps)
+    return [*steps[:at], ("extra gear pass", lambda d: extra_gear_round(gear, d), (deadline,)), *steps[at:]]
+
+
+# (SEARCHB24; THE USER's adaptive-search rule, the manager 16:49: "relevance-weighted, never a fixed order") The full gear
+# round's SLOT ORDER. Before: the slots' fixed order (weapons, armour, then Amulet / Rings / Belt, flasks, charms), a cut
+# round resuming where it stopped, so on a short round the jewellery came last and was never reached (SEARCHT1's bt9: a
+# caster's +1 Spell levels / 38% Spell rings and +3 Projectile amulet never searched, gear x3.9 lost; SEARCHD13's
+# POE2T17165: bt02's Staff line cut at Helmet in its one full round, 7 slots bare in all 5 tasks). With the switch on:
+#   - order: EMPTY slots first, then slots no full round has measured since they were last skipped, then the rest by the
+#     score each one's last visit gained (most first); ties keep the slots' own order;
+#   - a SLICE of the slot loop's time per slot: each slot's own work (its rare, sockets, anoint, trials) ends by
+#     now + SLOT_SLICE x (the loop's time left / the slots left), so one slot's rare can't take the whole round; the
+#     slot loop itself still stops at its deadline, and the slots it skips are marked unmeasured, so they go first next.
+# SLOT_SLICE = 2 (LOW, a search-effort setting: a slot may take twice its even share when the ones before it were quick).
+# Off: the fixed order and the resume rotation, every slot's work up to the loop's deadline, exactly as before.
+SWITCH_SLOT_ORDER = "POE2_SEARCH_SLOT_ORDER"
+SLOT_SLICE = 2.0
+
+
+def slot_order_on() -> bool:
+    """POE2_SEARCH_SLOT_ORDER (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_SLOT_ORDER, "0").strip() == "1"
+
+
+# (SEARCHB27; the manager 11 Dec 05:41, GGG2's flask follow-up) A RESERVED SLICE FOR THE FLASK AND CHARM SLOTS. They come
+# last in the slot list, and a full gear round that runs out of time stops at the slot it reached: all 6 saved bt runs of
+# SEARCHB26 stopped before "Body Armour / Ring 1 and the slots after it", so a short search never tried a flask or charm,
+# and a caster lost its Mana flask (bt9: x1.26 with one, POE2T17072). With the switch on, a full round's other slots stop
+# FLASK_RESERVE_SHARE of the round's slot-loop time early; the flask and charm slots keep the loop's whole deadline, so
+# they are reached in a cut round too (the round still resumes at the first slot it cut, as before). A flask slot's work
+# is one what-if batch plus at most Build.RESCORE_TOP real trials. FLASK_RESERVE_SHARE = 0.1 (LOW, a search-effort
+# setting, as ROUND_SHARE). POE2_SEARCH_FLASK_RESERVE: OFF until gated ("1" on).
+SWITCH_FLASK_RESERVE = "POE2_SEARCH_FLASK_RESERVE"
+FLASK_RESERVE_SHARE = 0.1
+
+
+def flask_reserve_on() -> bool:
+    """POE2_SEARCH_FLASK_RESERVE (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_FLASK_RESERVE, "0").strip() == "1"
+
+
+def reserve_cut(start: float, deadline: float, slots: list[str], locked: "set[str] | tuple" = ()) -> float:
+    """The slot loop's deadline for the slots that are NOT flask / charm slots: FLASK_RESERVE_SHARE of the loop's time
+    early when some flask or charm slot in `slots` isn't locked (flask_reserve_on), else `deadline`."""
+    if not flask_reserve_on() or not any(is_flask_slot(s) and s not in locked for s in slots):
+        return deadline
+    return deadline - FLASK_RESERVE_SHARE * max(0.0, deadline - start)
+
+
+def adaptive_order(slots: list[str], empty: Callable[[str], bool], gains: dict[str, float]) -> list[str]:
+    """`slots` empty first, then unmeasured (no entry in `gains`), then by measured gain (most first); stable."""
+    def key(item: tuple[int, str]) -> tuple[int, int, float, int]:
+        i, slot = item
+        gain = gains.get(slot)
+        return (0 if empty(slot) else 1, 0 if gain is None else 1, -(gain or 0.0), i)
+    return [slot for _, slot in sorted(enumerate(slots), key=key)]
+
+
+def placeholder(option) -> bool:
+    """(SEARCHB25) An empty slot or one holding only a plain Normal base (the skeleton's white weapon): unsearched, so the
+    adaptive order puts it with the empty slots."""
+    return option is None or (isinstance(getattr(option, "raw", None), str) and is_normal(option))
+
+
+def slot_end(now: float, deadline: float, left: int) -> float:
+    """One slot's share of the slot loop's time left (SLOT_SLICE even shares), never past `deadline`."""
+    return min(deadline, now + SLOT_SLICE * max(0.0, deadline - now) / max(1, left))
+
+
+# (SEARCHB24; the manager's K1, 12:42 / 20:29; THE USER 12:00: "it should be looking for the cheapest option that meets the
+# search criteria- if the only thing a search returns is out of the budget range, it needs to lower its standards slightly,
+# or drop one mod in favor of another from another item") FLOORS FIRST: keep budget back for the empty gear slots while
+# the build is short of its floors. Before: a slot could spend everything left (left_for), and the budget weight λ is 0
+# until a full round ends, so the first slots took it all (POE2T17165: bt02's Staff line spent 148.4 of 150 div on its
+# first slots, 7 slots bare, 8 floors missed). With the switch on, while the build has a shortfall (a floor or a game
+# limit short) and other gear slots are EMPTY, a gear slot may spend at most FLOORS_FIRST_SHARES even shares of what's
+# left (left / (1 + the other empty gear slots)). Its rare then steps its affixes down a tier or takes cheaper ones
+# (build_rare already drops a forced affix to its lower tier and screens every affix by price within left_for), and
+# the money left buys the other slots the floors' stats. Once the floors are met or every gear slot holds something, the
+# cap lifts and λ trades money between slots as before. Flasks and charms aren't capped and don't count as empty slots.
+# FLOORS_FIRST_SHARES = 2 (LOW, a search-effort setting). Off: left_for as before.
+# CLOSED BY GATES (the manager's ruling 10 Dec 08:27): stays OFF; no more runs on it. It starves the damage slot: bt02
+# POE2T17043 853 and POE2T17046 (with SLOT_ORDER) 648 vs OFF POE2T17042 6,746 (a 28-div junk Sceptre vs OFF's 99.9-div
+# Cold wand; OFF met every floor at 150 div with ~0.1-div uniques in the other slots).
+SWITCH_FLOORS_FIRST = "POE2_SEARCH_FLOORS_FIRST"
+FLOORS_FIRST_SHARES = 2.0
+
+
+def floors_first_on() -> bool:
+    """POE2_SEARCH_FLOORS_FIRST (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_FLOORS_FIRST, "0").strip() == "1"
+
+
+# (SEARCHB24; the manager's ruling 21:40 on THE USER's rule: "drop one mod in favor of another from another item ... there's
+# almost always a way to hit your requirements by shifting mods around") CLOSE THE GAP: when the build is short of its
+# request floors by a little (shortfall at most CLOSE_GAP_MAX, no game limit short: SEARCHB24's Desecrated runs ended
+# 0.013-0.021 short on ~1% Cold resistance at 118,902 / 144,820 DPS and delivered a weaker feasible task, 31,209 / 19,741),
+# each rare in a gear slot is rebuilt with one affix carrying each missing stat forced in (build_rare's `required`: the
+# best such affix, its lower tier if the money left needs it, then the rest by value), tried on the build for real, and
+# put back. The try that meets EVERY floor with the best score is kept: the mod swapped for the missing stat is the one
+# with the least DPS lost. Floors whose stat no affix line names (GAP_LINES) make the step stand aside (nothing guessed).
+# It runs at the end of each pass (with_extra_gear_pass appends it: Search.blocks' SEARCHB18 hook). CLOSE_GAP_MAX = 0.2
+# (LOW: "a little"; a 0.2 shortfall is ~20% of one floor). Off: no step added.
+SWITCH_CLOSE_GAP = "POE2_SEARCH_CLOSE_GAP"
+CLOSE_GAP_MAX = 0.2
+_RES = r"^\+.*% to (?:.*\b{0}\b.*|all Elemental) Resistances?$"
+GAP_LINES = {
+    "Fire resistance": re.compile(_RES.format("Fire")),
+    "Cold resistance": re.compile(_RES.format("Cold")),
+    "Lightning resistance": re.compile(_RES.format("Lightning")),
+    "Chaos resistance": re.compile(r"^\+.*% to .*\bChaos\b.* Resistances?$"),
+    "Life + Energy shield": re.compile(r"to maximum (?:Life|Energy Shield)$|increased (?:maximum )?Energy Shield$"),
+    "Life": re.compile(r"to maximum Life$"),
+    "Energy shield": re.compile(r"to maximum Energy Shield$|increased (?:maximum )?Energy Shield$"),
+    "Physical max hit": re.compile(r"to maximum (?:Life|Energy Shield)$|to Armour$|increased Armour"),
+    "Movement speed (% increased)": re.compile(r"increased Movement Speed$"),
+}
+
+
+def close_gap_on() -> bool:
+    """POE2_SEARCH_CLOSE_GAP (OFF until gated; read at call time)."""
+    return os.environ.get(SWITCH_CLOSE_GAP, "0").strip() == "1"
+
+
+def gap_rules(deficits: list[tuple[str, float, bool | None]]) -> list[Callable] | None:
+    """One `required` rule per request floor short (an affix with a line carrying its stat); None when a game limit is
+    short or a floor's stat isn't in GAP_LINES (the step then stands aside)."""
+    rules = []
+    for label, _, hard in deficits:
+        if hard is True:
+            return None
+        if hard is None:  # (a soft floor: not this step's)
+            continue
+        pattern = GAP_LINES.get(label)
+        if pattern is None:
+            return None
+        rules.append(lambda a, p=pattern: any(p.search(line) for line in a.lines))
+    return rules or None
 
 
 def extra_sockets_enabled() -> bool:
@@ -755,6 +991,8 @@ class Gear:
         rule = self.restriction(slot)
         if rule is not None:
             return [o for o in self._options[slot] if self.allowed(slot, o, rule)]
+        if self.kept_types():  # (SEARCHB25) an item banning the main or a required skill's type isn't offered
+            return [o for o in self._options[slot] if not self.bans_kept_skill(o)]
         return self._options[slot]
 
     def add_ring_slot(self) -> None:
@@ -834,7 +1072,27 @@ class Gear:
     def left_for(self, slot: str) -> float:
         """Divines this slot may spend: the budget minus everything else already bought."""
         current = self.build.equipped.get(slot)
-        return self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
+        left = self.ctx.budget - self.build.spent() + ((current.price or 0.0) if current else 0.0)
+        if floors_first_on():  # (SEARCHB24, K1: keep budget back for the empty gear slots while floors are short)
+            left = min(left, self.floors_first_cap(slot, left))
+        return left
+
+    def gear_slot(self, slot: str) -> bool:
+        """A slot that holds an item (not a flask or charm slot)."""
+        return not is_flask_slot(slot) and slot not in CHARM_SLOTS
+
+    def floors_first_cap(self, slot: str, left: float) -> float:
+        """(SEARCHB24, K1) What `slot` may spend under POE2_SEARCH_FLOORS_FIRST: FLOORS_FIRST_SHARES even shares of `left`
+        while the build is short of a floor and other gear slots are empty; else `left` (no cap)."""
+        build = self.build
+        if left <= 0.0 or left == float("inf") or not self.gear_slot(slot):
+            return left
+        # (weapon set 2 is optional: an empty swap slot never holds money back; a slot a rule leaves "empty" neither)
+        empty = sum(1 for s in self.slots if s != slot and self.gear_slot(s) and s not in build.locked_slots
+                    and not s.endswith("Swap") and build.equipped.get(s) is None and self.restriction(s) != "empty")
+        if not empty or not getattr(build, "stats", None) or shortfall_of(build) <= 0.0:
+            return left
+        return FLOORS_FIRST_SHARES * left / (1 + empty)
 
     def candidates(self, slot: str) -> list[ItemOption]:
         build = self.build
@@ -986,12 +1244,47 @@ class Gear:
             for line, (restricted, rule) in SLOT_RESTRICTIONS.items():
                 if line in texts:
                     rules[restricted] = "empty" if rule == "empty" or rules.get(restricted) == "empty" else rule
+            if item_slot_rules_on():  # (SEARCHB25: an equipped item's own "Can't use ..." line)
+                rules.update(item_rules(texts, getattr(self.build, "equipped", None) or {}, self.slots))
             cached = self._restrictions = (commits, rules)
         return cached[1].get(slot)
+
+    def kept_types(self) -> list[frozenset[str]]:
+        """(SEARCHB25; skill_bans.py) The skill types of the main skill and the request's required skills, which no item
+        the gear search offers may ban (The Empty Roar for a build requiring a warcry, Tyranny's Grip or a Ceremonial
+        Halberd for a projectile-attack main skill). Read once per commit."""
+        from builder.search import skill_bans
+
+        if not skill_bans.on():
+            return []
+        build = self.build
+        commits = getattr(build, "commits", None)
+        cached = self.__dict__.get("_kept_types")
+        if cached is None or cached[0] != commits:
+            gems = getattr(self.ctx, "gems", None) or {}
+            names = list(getattr(getattr(getattr(self.ctx, "request", None), "require", None), "skills", None) or [])
+            main = build.main_group() if callable(getattr(build, "main_group", None)) else None
+            if main and main.get("gems") and not main["gems"][0].get("support"):
+                names.insert(0, main["gems"][0]["name"])
+            types = [frozenset(gems[n].get("skillTypes") or ()) for n in dict.fromkeys(names) if n in gems]
+            cached = self._kept_types = (commits, types)
+        return cached[1]
+
+    def bans_kept_skill(self, option) -> bool:
+        """(SEARCHB25) Whether the item bans the type of the main or a required skill (kept_types)."""
+        from builder.search.skill_bans import banned, item_bans
+
+        kept = self.kept_types()
+        if not kept or option is None:
+            return False
+        bans = item_bans(getattr(option, "raw", "") or "")
+        return bool(bans) and any(banned(types, bans) for types in kept)
 
     def allowed(self, slot: str, option: ItemOption | None, rule: str | None = None) -> bool:
         if option is None:
             return True
+        if self.bans_kept_skill(option):  # (SEARCHB25: a skill-type ban on the main or a required skill)
+            return False
         rule = rule or self.restriction(slot)
         if rule == "empty":
             return False
@@ -3014,6 +3307,7 @@ class Gear:
         improved = False
         self.sync_flasks()
         slots = list(self.slots)
+        ordered = slot_order_on()  # (SEARCHB24: the adaptive slot order and per-slot time slice)
         whole = full and only is None  # (the round-level work: only a full round over every slot)
         if only is not None:
             slots = [s for s in slots if s in only]
@@ -3029,21 +3323,46 @@ class Gear:
                     improved = self.quick_fill(deadline) or improved
                 now = clock.now()
                 improved = self.assumption_trials(min(deadline, now + TRIAL_SHARE * max(0.0, deadline - now))) or improved
-            start = slots.index(self.resume) if self.resume in slots else 0
-            slots = slots[start:] + slots[:start]
+            if not ordered:
+                start = slots.index(self.resume) if self.resume in slots else 0
+                slots = slots[start:] + slots[:start]
             self.resume = None
+        gains = self.__dict__.setdefault("slot_gains", {})  # (SEARCHB24) slot -> the score its last visit gained
+        if ordered:  # (SEARCHB24: POE2_SEARCH_SLOT_ORDER; the skipped slots were marked unmeasured, so no rotation)
+            # (SEARCHB25) a slot holding only a plain Normal base counts as empty: the skeleton puts a white weapon in
+            # Weapon 1, so "empty first" sent a caster's damage slot LAST, after every empty slot's time slice; its rare
+            # was never built and the budget went unspent (POE2T17045 bt9: a Dueling Wand, 3.4 of 60 div spent, x0.51;
+            # POE2T17046 bt02: a Dark Staff, 18.8 of 150 div, x0.10)
+            slots = adaptive_order(slots, lambda s: placeholder(build.equipped.get(s)) and self.gear_slot(s)
+                                   and s not in build.locked_slots and not s.endswith("Swap"), gains)
         swap_deadline = tail_deadline = deadline  # (SEARCHB10: the round-level work's own ends, past the slot loop's)
         round_start, round_end = clock.now(), deadline
         if whole:
             deadline, tail_deadline, swap_deadline = round_split(round_start, deadline)
-        for slot in slots:
+        loop_deadline = deadline  # (SEARCHB24: the slot loop's own end; `deadline` below is one slot's when ordered)
+        # (SEARCHB27: FLASK_RESERVE's note) the other slots' end when the flask / charm slots keep a reserved slice
+        gear_deadline = reserve_cut(round_start, loop_deadline, slots, build.locked_slots) if whole else loop_deadline
+        visit: tuple[str, float] | None = None  # (SEARCHB24) the slot in progress and the score it started at
+        for at, slot in enumerate(slots):
+            if visit is not None:  # (SEARCHB24) the previous slot's gain, measured when its visit ends
+                gains[visit[0]] = max(0.0, build.score - visit[1])
+                visit = None
+            cut_at = loop_deadline if is_flask_slot(slot) else gear_deadline
+            deadline = cut_at
             if clock.now() > deadline:
+                if ordered:
+                    gains.pop(slot, None)  # (SEARCHB24: skipped this round: unmeasured, so it goes first next round)
                 if whole and self.resume is None:
                     self.resume = slot
                     # (SEARCHD1 hook: each slot keeps its item; the next whole round starts here)
                     unfinished.note(self, "gear round", f"{slot} and the slots after it", detail=(
-                        "the last full gear round ran out of time before these slots; each kept the item it had"))
+                        "the last full gear round ran out of time before these slots; each kept the item it had"
+                        + ("; the flask and charm slots still had their reserved time" if gear_deadline < loop_deadline
+                           else "")))
                 continue
+            if ordered:
+                deadline = slot_end(clock.now(), cut_at, len(slots) - at)
+                visit = (slot, build.score)
             if slot in build.locked_slots:
                 if full and (locked := build.equipped.get(slot)) is not None:  # a required unique is still anointed
                     improved = self.commit_anoints(slot, locked, deadline) or improved
@@ -3122,9 +3441,14 @@ class Gear:
                 self.put(slot, previous)
                 self.settle()
                 continue
+            if item_slot_rules_on() and restricts_slots(choice):  # (SEARCHB25) the slots it disables come off now
+                self.enforce_restrictions()
             improved = improved or build.score > before + EPSILON
             if build.score > before + EPSILON and (checkpoint := getattr(self, "checkpoint", None)) is not None:
                 checkpoint()  # (SEARCHD1 hook, F1: a hard stop later in the round keeps this slot's kept item)
+        if visit is not None:  # (SEARCHB24) the last slot's gain
+            gains[visit[0]] = max(0.0, build.score - visit[1])
+        deadline = loop_deadline
         tail_start = clock.now()
         if whole:
             tail_deadline, swap_deadline = tail_ends(round_start, round_end, tail_start, tail_deadline, swap_deadline)
@@ -3148,6 +3472,46 @@ class Gear:
             if self.resume is None:  # (SEARCHD1 hook: a whole round that reached every slot)
                 unfinished.done(self, "gear round")
         return improved
+
+    # Close the gap (SEARCHB24; POE2_SEARCH_CLOSE_GAP: the note at SWITCH_CLOSE_GAP) ------------------------------
+
+    def close_gap(self, deadline: float) -> bool:
+        """A build a little short of its request floors: each rare's rebuild with the missing stats forced in, tried for
+        real; the try meeting every floor with the best score is kept. True if one was kept."""
+        build = self.build
+        if not close_gap_on() or clock.now() > deadline or not getattr(build, "stats", None):
+            return False
+        short = shortfall_of(build)
+        if not 0.0 < short <= CLOSE_GAP_MAX:
+            return False
+        rules = gap_rules(build.objective.deficits(build.stats))
+        if rules is None:
+            return False
+        best: tuple[float, str, ItemOption] | None = None
+        for slot in self.slots:
+            current = build.equipped.get(slot)
+            if (clock.now() > deadline or current is None or not current.rare or current.unique
+                    or slot in build.locked_slots or not self.gear_slot(slot)):
+                continue
+            option = self.build_rare(slot, deadline, required=rules if len(rules) > 1 else rules[0])
+            if option is None or option == current or not self.allowed(slot, option):
+                continue
+            self.put(slot, option)
+            self.settle()
+            if shortfall_of(build) <= 0.0 and (best is None or build.score > best[0]):
+                best = (build.score, slot, option)
+            self.put(slot, current)
+            self.settle()
+        if best is None:
+            return False
+        previous = build.equipped.get(best[1])
+        self.put(best[1], best[2])
+        self.settle()
+        if shortfall_of(build) > 0.0:  # (the settled build disagrees with the try: the old item back)
+            self.put(best[1], previous)
+            self.settle()
+            return False
+        return True
 
     # A quick pick for every empty slot before the deep work (SEARCHB2; the manager's 19:08 item) ----------------
 

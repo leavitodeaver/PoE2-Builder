@@ -90,8 +90,11 @@ def test_the_plan_keeps_the_pass_out_of_the_search_and_out_of_the_polish(monkeyp
     off, f_off = _plan(monkeypatch, 600.0, False)
     on, f_on = _plan(monkeypatch, 600.0, True)
     assert off.tree_pass_seconds == 0.0 and on.tree_pass_seconds == 120.0
-    assert abs(f_on - f_off - 120.0 - run_module.FINALIZE_TREE_LATER) < 1e-9
+    # (FINALIZE1: with the tree pass off, the plan reserves finalize's point spend instead, inner.spend_points_seconds)
+    assert on.spend_seconds == 0.0 and off.spend_seconds == 45.0
+    assert abs(f_on - f_off - 120.0 - run_module.FINALIZE_TREE_LATER + off.spend_seconds) < 1e-9
     assert abs(on.tail_seconds - off.tail_seconds - run_module.FINALIZE_TREE_LATER) < 1e-9
     # the polish's own share (execute's `base`) is the same in both
-    base = lambda r, f: f - r.regrow_seconds - r.complement_seconds - r.tail_seconds - r.tree_pass_seconds
+    base = lambda r, f: (f - r.regrow_seconds - r.complement_seconds - r.tail_seconds - r.tree_pass_seconds
+                         - r.spend_seconds)
     assert abs(base(on, f_on) - base(off, f_off)) < 1e-9

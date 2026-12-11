@@ -72,7 +72,10 @@ def test_off_hand_weapons_are_ones_pob_also_accepts(engine, main):
     ctx = context(main_skill="Explosive Spear")
     engine.call("newBuild")
     engine.call("equip", slot="Weapon 1", raw=normal_item(base_of(ctx, main)), fields=[])
-    weapons = sorted({b["type"] for b in ctx.data.bases if b["type"] in ctx.data.weapon_types})
+    # (TRAIN177: GAP2 7c751cd60 made 1.0's TrapTool a weapon type; PoB 0.5's dump holds only hidden TrapTool bases (Spike
+    # Trap, Brazier Trap), which base_of never picks: a type with no offerable base is no candidate, and TrapTool is
+    # two-handed, never an off hand)
+    weapons = sorted({b["type"] for b in ctx.data.bases if b["type"] in ctx.data.weapon_types and not b.get("hidden")})
     accepted = [t for t in weapons
                 if engine.call("validForSlot", raw=normal_item(base_of(ctx, t)), slot="Weapon 2")["valid"]]
     assert set(offhand_weapon_types(ctx, main)) <= set(accepted)

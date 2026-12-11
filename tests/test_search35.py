@@ -237,6 +237,7 @@ def test_finalize_gets_its_own_time_for_the_final_tree_regrow(monkeypatch):
     search; none under FINAL_REGROW_MIN (a short run) or with POE2_SEARCH_FINAL_REGROW=0."""
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")  # (SEARCH69: the old plan, without the tail)
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "0")  # (SEARCH71: nor SEARCHT1's finalize tree pass)
+    monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")  # (FINALIZE1: nor its point-spend reserve; test_finalize1 pins it)
     from builder.search import run as run_module
 
     def plan(seconds, on=True):
