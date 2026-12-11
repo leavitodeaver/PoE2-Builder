@@ -269,6 +269,10 @@ class PobEngine:
         if tight:
             lua.run(BOOT_GC_BEFORE % (gc_pause(), gc_pause()), "boot_gc_before")
         self._run_file(lua, ENGINE_DIR / "bootstrap.lua", src.as_posix())
+        from builder.pob import tree10  # (GGG1) PoB tree "1_0" from GGG's 1.0 export, read by bridge.lua's GGG1 block
+
+        if (tree_dir := tree10.ensure(pob_dir)) is not None:
+            lua.run(f"BRIDGE_TREE10_DIR = {json.dumps(tree_dir.resolve().as_posix())}", "tree10_dir")
         self._run_file(lua, ENGINE_DIR / "bridge.lua")
         if tight:
             lua.run(BOOT_GC_AFTER, "boot_gc_after")
