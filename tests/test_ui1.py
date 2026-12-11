@@ -191,6 +191,8 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     fc = page["freshCheck"]
     assert fc["fixed"] == 1 and fc["illegal"]["runs"] == 1 and "Arc is both required and banned" in fc["illegal"]["shown"], fc
     assert fc["failed"]["runs"] == 2 and fc["retried"] == 3, fc
+    # (UI8; UIBREAK1 F15) a refused start says so, not "can't be met"
+    assert fc["failed"]["shown"] == "Couldn't start the searcha run is going", fc
     # (UI8; the manager's ruling) a stale Save asks in the page; Cancel sends nothing more, Overwrite sends overwrite,
     # Save as new sends no id; the opened version goes out with every Save
     st = page["staleSave"]

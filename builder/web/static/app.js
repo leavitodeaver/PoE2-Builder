@@ -1180,8 +1180,20 @@ async function optimize() {
     globalThis.go?.("run");  // (UI1) the Run page shows the progress
   } catch (error) {
     showIssues([{ level: "error", field: "optimize", message: error.message }]);
-    showProblems([{ level: "error", field: "optimize", message: error.message }], true); // (UI3: at the button too)
+    showStartFailure(error.message); // (UI3: at the button too)
   }
+}
+
+/** (UI8; UIBREAK1 F15) The server wouldn't start the search (a run already going, ...): said as that at the button, not
+ * as "can't be met", and Optimize isn't marked blocked (the next click checks again). */
+function showStartFailure(message) {
+  const box = $("request-problems");
+  box.replaceChildren(el("div", { class: "problems-errors" }, el("strong", {}, "Couldn't start the search"),
+    el("ul", {}, el("li", {}, message))));
+  box.hidden = false;
+  box.classList.remove("flash");
+  void box.offsetWidth; // (restart the animation)
+  box.classList.add("flash");
 }
 
 async function cancelRun() {
