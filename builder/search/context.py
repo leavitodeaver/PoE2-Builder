@@ -18,7 +18,7 @@ from collections import deque
 from dataclasses import dataclass
 from functools import cached_property
 
-from builder.data import GameData, liveness, rare_prices, unique_versions
+from builder.data import GameData, liveness, new_1_0_uniques, rare_prices, unique_versions
 from builder.data.rules import rules as game_rules
 from builder.data.rules import set_preview
 from builder.ledger import gap_list, item_lines, translate, wrong
@@ -765,8 +765,9 @@ class Context:
         if not entry:  # (PREVIEW1; R10 NEWD1: under the 1.0 rules too) a new 1.0 unique: no market yet (builder/preview)
             from builder import preview
 
-            if preview.on(self.request) and name in preview.unique_names():
-                return preview.unique_price(self.request)
+            if preview.on(self.request) and (name in preview.unique_names() or name in new_1_0_uniques()):
+                return preview.unique_price(self.request)  # (ITEMS2: tool_uniques.json's "only_1_0" ones too, as their
+                # _about says: before, no price entry meant never offered, even with no divine cap)
         if not entry:
             return None
         divine, listings = entry
