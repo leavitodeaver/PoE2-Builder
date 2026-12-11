@@ -12,7 +12,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
-from functools import cached_property
+from functools import cache, cached_property
 from pathlib import Path
 from typing import Any
 
@@ -99,6 +99,13 @@ def tool_uniques_for_rules() -> list[dict]:
     if not rules10.on():  # ("only_1_0": a NEW 1.0 unique, 1.0.0 lines 125-189: not in 0.5)
         return [row for row in rows if not row.get("only_1_0")]
     return [{**row, "raw": row["raw_1_0"]} if row.get("raw_1_0") else row for row in rows]
+
+
+@cache
+def new_1_0_uniques() -> frozenset[str]:
+    """(ITEMS2) The names of tool_uniques.json's NEW 1.0 uniques ("only_1_0"): no market yet, so priced as the preview's
+    new uniques are (builder/preview unique_price: unpriced, offered only with no divine cap or in SSF)."""
+    return frozenset(row["name"] for row in tool_uniques() if row.get("only_1_0"))
 
 
 def tool_gems() -> list[dict]:
