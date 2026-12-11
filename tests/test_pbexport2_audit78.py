@@ -152,3 +152,29 @@ def test_keep_read_constants(tmp_path):
     assert '\t["life"] = 2,\r\n\t["base_number_of_traps_allowed"] = 15, -- (PBEXPORT2)' in text
     assert "banners" not in text
     assert regen.keep_read_constants(src, vendor) == []  # a second run adds nothing
+
+
+def test_a_dropped_constant_the_game_states_takes_the_games_value(tmp_path):
+    """(PBEXPORT2, AUDIT80 A80-22) 1.0 dropped base_number_of_traps_allowed from Character.ot but states it in KeywordPopups
+    Trap ("Your Trap [Limit] is 5"): the game's 5, cited, not PoB's 0.5 15; a key the game states nowhere keeps PoB's."""
+    vendor = tmp_path / "vendor"
+    (vendor / "Data").mkdir(parents=True)
+    (vendor / "Modules").mkdir()
+    (vendor / "Classes").mkdir()
+    (vendor / "Modules" / "CalcSetup.lua").write_text(
+        'a = data.characterConstants["base_number_of_traps_allowed"] b = data.characterConstants["base_number_of_remote_mines_allowed"]')
+    (vendor / "Data" / "Misc.lua").write_bytes(
+        b'data.characterConstants = {\n\t["base_number_of_traps_allowed"] = 15,\n\t["base_number_of_remote_mines_allowed"] = 15,\n}\n')
+    src = tmp_path / "src"
+    (src / "Data").mkdir(parents=True)
+    (src / "Data" / "Misc.lua").write_bytes(b'data.characterConstants = {\n\t["life"] = 2,\n}\n')
+    tables = tmp_path / "tables"
+    tables.mkdir()
+    (tables / "KeywordPopups.json").write_text(json.dumps([{"Id": "Trap", "Description": "By default:\r\n• Your Trap [Limit] is 5\r\n"}]),
+                                               encoding="utf-8")
+    kept = regen.keep_read_constants(src, vendor, tables)
+    assert kept[0].startswith("data.characterConstants.base_number_of_traps_allowed = 5 (the game's KeywordPopups Trap")
+    assert kept[1] == "data.characterConstants.base_number_of_remote_mines_allowed = 15"
+    text = (src / "Data" / "Misc.lua").read_text(encoding="utf-8")
+    assert '["base_number_of_traps_allowed"] = 5, -- (PBEXPORT2) not in this build\'s tables; the game states it' in text
+    assert regen.popup_constants(None) == {} and regen.popup_constants(tmp_path / "none") == {}

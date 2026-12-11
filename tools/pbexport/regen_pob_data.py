@@ -227,7 +227,27 @@ def guard_vaal_named_gems(src: Path) -> list[str]:
     return done
 
 
-def keep_read_constants(src: Path, vendor_src: Path | None = None) -> list[str]:
+# (PBEXPORT2, AUDIT80 A80-22) constants a build no longer keeps in its tables but STATES in its own keyword popups:
+# {Misc.lua key: (KeywordPopups Id, a pattern whose group 1 is the value)}. 1.0 (27312575): KeywordPopups Trap "By
+# default: ... Your Trap [Limit] is 5" (0.5's popup has no limit line; 1.0 adds +1 / +2 trap-limit item mods).
+POPUP_CONSTANTS = {"base_number_of_traps_allowed": ("Trap", r"Your Trap \[Limit\] is (\d+)")}
+
+
+def popup_constants(tables: Path | None) -> dict[str, tuple[str, str]]:
+    """{key: (value, citation)} for POPUP_CONSTANTS found in <tables>/KeywordPopups.json (none without the table)."""
+    path = tables / "KeywordPopups.json" if tables else None
+    if not path or not path.is_file():
+        return {}
+    rows = {r.get("Id"): r for r in json.loads(path.read_text(encoding="utf-8")) if isinstance(r, dict)}
+    out = {}
+    for key, (popup, pattern) in POPUP_CONSTANTS.items():
+        text = " ".join(str(v) for v in (rows.get(popup) or {}).values() if isinstance(v, str))
+        if m := re.search(pattern, text):
+            out[key] = (m.group(1), f"KeywordPopups {popup}: {m.group(0)!r}")
+    return out
+
+
+def keep_read_constants(src: Path, vendor_src: Path | None = None, tables: Path | None = None) -> list[str]:
     """(PBEXPORT2, the 1.0 sweep, 11 Dec) Data/Misc.lua's constant tables (data.characterConstants, data.gameConstants
     ...) are regenerated from the game; a key the new build DROPPED but PoB's code still reads becomes nil (1.0:
     CalcSetup.lua 989-990 reads characterConstants base_number_of_traps_allowed / base_number_of_remote_mines_allowed, so
@@ -252,10 +272,18 @@ def keep_read_constants(src: Path, vendor_src: Path | None = None) -> list[str]:
         if not add:
             continue
         nl = "\r\n" if "\r\n" in new.group(1) else "\n"
-        lines = "".join(f'\t["{k}"] = {v}, -- (PBEXPORT2) not in this build\'s data; PoB\'s own value kept (PoB reads it){nl}'
-                        for k, v in add)
+        stated = popup_constants(tables)  # (A80-22) the build's own value, where its popups state one
+        lines, done = "", []
+        for k, v in add:
+            if k in stated:
+                value, cite = stated[k]
+                lines += f'\t["{k}"] = {value}, -- (PBEXPORT2) not in this build\'s tables; the game states it: {cite}{nl}'
+                done.append(f"{name}.{k} = {value} (the game's {cite})")
+            else:
+                lines += f'\t["{k}"] = {v}, -- (PBEXPORT2) not in this build\'s data; PoB\'s own value kept (PoB reads it){nl}'
+                done.append(f"{name}.{k} = {v}")
         text = text[:new.end(1)] + lines + text[new.end(1):]
-        kept += [f"{name}.{k} = {v}" for k, v in add]
+        kept += done
     if kept:
         misc.write_bytes(text.encode("utf-8"))
     return kept
@@ -404,7 +432,7 @@ def main() -> int:
     new_types = extend_skill_types(src)
     print(f"PBEXPORT2 SkillType names added to Data/Global.lua: {len(new_types)}"
           + (" (" + ", ".join(new_types) + ")" if new_types else ""), flush=True)
-    constants_kept = keep_read_constants(src)
+    constants_kept = keep_read_constants(src, tables=new_bases.parent if new_bases else None)
     print(f"PBEXPORT2 constants this build dropped that PoB reads, PoB's value kept (UNVERIFIED for this build): "
           f"{len(constants_kept)}" + (" (" + "; ".join(constants_kept) + ")" if constants_kept else ""), flush=True)
     vaal_guarded = guard_vaal_named_gems(src)
