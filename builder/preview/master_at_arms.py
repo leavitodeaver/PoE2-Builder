@@ -508,24 +508,45 @@ def granted_weapon_hit(build: Any, skill_id: str, name: str, pct: float, types: 
 # Tempest's other hit, LOW).
 THROWN_L1 = {"Flare": 45.0, "Molten Eruption": 90.0, "Ice Burst": 90.0, "Icy Slam": 90.0, "Living Bolt": 15.0,
              "Brinerot Arc": 60.0}
-# The cards are level 1; the tool reads the Master at Arms' other granted attacks at their screenshot levels (Sand of the
-# Dunes 47% at L15, Blades of the Blackguard 66% at L13). Best judgment (LOW, RE-CHECK at the 11 Dec gem data): the same
-# growth as Sand of the Dunes, 20% at L1 -> 47% at L15 (x2.35); rows: level 1 (x1) and the Chariot's growth (180% ->
-# 558%, x3.1).
-THROWN_LEVEL_GROWTH, THROWN_GROWTH_ROWS = 47.0 / 20.0, (("level 1", 1.0), ("the Chariot's growth", 558.0 / 180.0))
+# (RECHECK5, 11 Dec, R104-1: the 1.0 game files, build 27312575) each sub-hit's own Attack Damage per level, from
+# GrantedEffectStatSetsPerLevel.BaseMultiplier (Attack Damage = 100% + BaseMultiplier / 100; the convention checked on
+# Sand of the Dunes, SandDiskPlayer: 20% at L1 / 47% at L15, and Blades of the Blackguard,
+# WeaponmasterTriggeredBladePillarPlayer: 66% at L13, both as the screenshots print). Rows: RedbladeForgeFlarePlayer,
+# RedbladeForgeEruptionPlayer, MutewindTempestSnowballPlayer (Ice Burst), BrinerotArcingLightningPlayer,
+# BrinerotLivingLightningZapPlayer (Living Bolt). The level-1 values equal the cards' (THROWN_L1). Was: the cards' level-1
+# values x2.35 (Sand of the Dunes' growth, LOW): an UNDERCOUNT of ~12% on Flare / Eruption / Ice Burst, ~4% on Brinerot
+# Arc, and an OVERCOUNT of ~7% on Living Bolt. Icy Slam (Avalanche) has no skill row of its own in the 1.0 files
+# (checked: ActiveSkills / GrantedEffects ids and names with "IcySlam" / "Icy Slam" / "Mutewind": only the Tempest and
+# its Snowball; the node's stat tempest_of_the_mutewind_projectile_destroyed_tempests_release_snowball_nova releases the
+# Snowball), so it is read as Ice Burst's row. The tool keeps level 15 (Sand of the Dunes' screenshot level); rows:
+# level 1 and level 20.
+THROWN_BY_LEVEL = {
+    1: THROWN_L1,
+    15: {"Flare": 119.0, "Molten Eruption": 238.0, "Ice Burst": 238.0, "Icy Slam": 238.0, "Living Bolt": 33.0,
+         "Brinerot Arc": 147.0},
+    20: {"Flare": 163.0, "Molten Eruption": 326.0, "Ice Burst": 326.0, "Icy Slam": 326.0, "Living Bolt": 40.0,
+         "Brinerot Arc": 187.0},
+}
+THROWN_LEVEL = 15
+THROWN_LEVEL_ROWS = (1, 20)
 # "While Dual Wielding, both weapons Hit separately with 30% less damage" (Flare, Eruption, Ice Burst's tabs; not on
 # Living Bolt's or Brinerot Arc's): x2 x 0.7 when dual wielding, the second weapon read as a copy of Weapon 1 (LOW)
 THROWN_DUAL = {"Flare", "Molten Eruption", "Ice Burst"}
 DUAL_LESS = 0.30
 NOT_WEAPONS = ("shield", "buckler", "focus", "quiver")
-LIVING_BOLTS = 3  # "Living Conduits disperse after 3 Bolts" (Living Conduit tab; limit 5, 30 s)
+LIVING_BOLTS = 3  # "Living Conduits disperse after 3 Bolts" (Living Conduit tab; limit 8 in 1.0, 30 s)
 # (R10 NEWD5, AUDIT75 A67-117, an OVERCOUNT fixed) the card's other bounds (GGG's tree export 73854d1, node 635's
 # Conduit of the Stormy Seas): "Limit 5 Living Conduits", and the Living Bolt tab's "Cooldown Time: 0.25s | Attack
 # Speed: 25% of base". Each Living Conduit fires at min(1 / 0.25 s, 25% x the weapon's base attack rate) (the base
 # read as Weapon 1's base item's AttackRateBase, the build's attack speed modifiers NOT applied: LOW, RE-CHECK at 1.0),
 # so with at most 5 alive: Bolts a second = min(3 x Living Conduits a second, 5 x that rate). Row: no attack-speed
 # bound (the cooldown alone).
-LIVING_LIMIT = 5
+# (RECHECK5, 11 Dec: the 1.0 game files, build 27312575) the limit is 8, not the preview card's 5: the Living Conduit
+# skill's stat set BrinerotLivingLightningPlayer holds base_number_of_living_lightning_allowed = 8 (its stat text
+# "[Limit] {0} Living Conduits", brinerot_conduit_living_lightning.csd); its 5 is the skill's StoredUses (5 uses, 0.2 s
+# cooldown, GrantedEffectsPerLevel). The Bolt's 0.25 s cooldown and 25% of base (AttackSpeedMultiplier -75) and the 3
+# Bolts (living_lightning_maximum_number_of_attacks) are as the card prints. Was 5: an UNDERCOUNT where the bound binds.
+LIVING_LIMIT = 8
 LIVING_BOLT_COOLDOWN = 0.25
 LIVING_BOLT_SPEED = 0.25
 
@@ -561,8 +582,8 @@ def _bases_by_name() -> dict:
     return {b["name"]: b for b in GameData().bases}
 
 
-def thrown_pct(sub: str, growth: float = THROWN_LEVEL_GROWTH) -> float:
-    return THROWN_L1[sub] * growth
+def thrown_pct(sub: str, level: int = THROWN_LEVEL) -> float:
+    return THROWN_BY_LEVEL[level][sub]
 
 
 def dual_wielding(held: list[str]) -> bool:
@@ -837,6 +858,7 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
         element = THROWN_ELEMENT[lesson]
         dual = dual_wielding(held)
         dps = phys_dps = 0.0
+        level_dps = {level: 0.0 for level in THROWN_LEVEL_ROWS}
         each = []
         for sub, rate in parts:
             if rate <= 0:
@@ -847,19 +869,21 @@ def maa_model(build: Any, main: Any, stats: dict) -> tuple[list[dict], list[dict
             phys, _ = granted_weapon_hit(build, f"Thrown{sub.replace(' ', '')}Physical", sub, pct, ["Physical"])
             dps += rate * one * weapons
             phys_dps += rate * phys * weapons
-            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% ({THROWN_L1[sub]:g}% on the level-1 card)"
+            for level in THROWN_LEVEL_ROWS:  # (the hit scales with the Attack Damage %: PoB's grantedAttackHit mult)
+                level_dps[level] += rate * one * weapons * thrown_pct(sub, level) / pct
+            each.append(f"{sub} {rate:.2f}/s x {one:,.0f} at {pct:g}% (level {THROWN_LEVEL}; {THROWN_L1[sub]:g}% at "
+                        f"level 1)"
                         + (" x2 weapons at 30% less (dual wielding)" if weapons != 1.0 else "")
                         + (f" [{one_how}]" if one_how and not each else ""))
         added += dps
-        rows = ", ".join(f"{name} {dps * growth / THROWN_LEVEL_GROWTH:,.0f}" for name, growth in THROWN_GROWTH_ROWS)
+        rows = ", ".join(f"level {level} {value:,.0f}" for level, value in level_dps.items())
         rows += (f"; scored as {element} (the cards: 'Converts 100% of Physical damage to {element} damage' on each "
                  f"sub-hit, GGG tree 73854d1), row as Physical: {phys_dps:,.0f}")
         notes.append({"label": f"{lesson}'s own hits{ASTERISK}", "value": f"{dps:,.0f} DPS", "confidence": "LOW",
                       "basis": (f"{rate_how}; " + ("; ".join(each) or "no sub-hit lands") + ". Each sub-hit's Attack "
-                                f"Damage as printed on GGG's 1.0.0 preview tree export (73854d1, node 635, level 1) x"
-                                f"{THROWN_LEVEL_GROWTH:.2f} (Sand of the Dunes' L1 -> L15 growth, BEST JUDGMENT, RE-CHECK "
-                                f"at the 11 Dec gem data), rows {rows}; its throw every 10 s costs {main.name} {share:.1%} "
-                                f"of the fight{ASTERISK}")})
+                                f"Damage from the 1.0 game files (GrantedEffectStatSetsPerLevel, level {THROWN_LEVEL}: "
+                                f"Sand of the Dunes' screenshot level; the level the game grants it at is UNVERIFIED), "
+                                f"rows {rows}; its throw every 10 s costs {main.name} {share:.1%} of the fight{ASTERISK}")})
     if alloc.get("manifold"):
         notes += manifold_notes(main.name)
     if alloc.get("manifold") and alloc.get("mastery") == "Determination" and mastery_applies("Determination", held):
