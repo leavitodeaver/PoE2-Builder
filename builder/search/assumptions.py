@@ -12120,14 +12120,21 @@ class Assumptions:
             hoa_level = next((r.get("levelStats") or {} for r in build.call("activeSkills", levelStats=[
                 models.HERALD_OF_ASH])["skills"] if r.get("name") == models.HERALD_OF_ASH and r.get("levelStats")), {})
             hoa_hit = build.call("stats", fields=["AverageHit", "MainHandAverageHit"])
+            hoa_burn, hoa_seconds, hoa_how = (number(hoa_level.get(models.HOA_BURN_STAT)) or models.HOA_BURN,
+                                              models.HOA_SECONDS, "")
+            if rules10.on():  # (GAP3, 1.0.0 line 1058: models.hoa_burn_10's note; the Herald's gem level)
+                hoa_gem = next((r for r in build.call("activeSkills")["skills"]
+                                if r.get("name") == models.HERALD_OF_ASH), {})
+                hoa_burn, hoa_seconds, hoa_how = models.hoa_burn_10(hoa_gem.get("gemLevel") or hoa_gem.get("level"))
             hoa_dps, hoa_notes = models.herald_of_ash_model(
                 number(stats.get(bosses.KILLS_STAT)),
                 number(hoa_hit.get("AverageHit")) or number(hoa_hit.get("MainHandAverageHit")),
-                number(stats.get(bosses.ADD_LIFE_STAT)), bool(main.attack),
-                number(hoa_level.get(models.HOA_BURN_STAT)) or models.HOA_BURN,
+                number(stats.get(bosses.ADD_LIFE_STAT)), bool(main.attack), hoa_burn,
                 number(hoa_level.get(models.HOA_THRESHOLD_STAT)) or models.HOA_THRESHOLD,
                 number(build.call("getConfig")["input"].get("enemyFireResist")), number(stats.get("IgniteDPS")),
-                forbidden=forbidden)
+                seconds=hoa_seconds, forbidden=forbidden)
+            if hoa_how:
+                hoa_notes = [{**n, "basis": f"{n['basis']}. {hoa_how}"} for n in hoa_notes]
             hand_mods += [models.added_input("HeraldOfAsh", hoa_dps)] if hoa_dps > 0 else []
             hand_notes += hoa_notes
         if main is not None:  # (COV76 bt1: the main skill's own DoT at its uptime; models.OWN_DOT_ENTRY's note)

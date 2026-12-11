@@ -24088,6 +24088,30 @@ HOA_THRESHOLD_STAT = "herald_of_ash_overkill_threshold_%"
 HOA_BURN_STAT = "herald_of_ash_burning_%_overkill_damage_per_minute"
 HOA_THRESHOLD, HOA_BURN = 20.0, 1380.0  # (HeraldOfAshPlayer's constant; the Explosion set's value at gem level 20)
 HOA_SECONDS, HOA_IGNITE_DEFAULT = 3.0, 4.0  # (the Explosion set's base_skill_effect_duration; KeywordPopups Ignite)
+# (GAP3, GAP2 numbers.tsv rows HOA_BURN / HOA_SECONDS: LOOKUP FAILED; 1.0.0 line 1058, an OVERCOUNT under 1.0 before) 1.0
+# "Now ignites as though dealing 30-49% of overkill Damage as Fire Damage at gem levels 4-20, rather than igniting for
+# 17.67-23% of overkill damage as fire damage per second". The installed 1.0 (27312575): HeraldOfAshOnKillPlayer (and
+# UniqueHeraldOfAshOnKillPlayer) lost herald_of_ash_burning_%_overkill_damage_per_minute and base_skill_effect_duration;
+# they hold herald_of_ash_%_overkill_damage_as_fire_attack_damage = 29 + gem level (30 at 1, 49 at 20, 69 at 40; the
+# note's "4-20" range disagrees at the bottom: the file's per-level column taken, both written) and always_ignite. So the
+# explosion's Ignite is a normal 1.0 Ignite of that Fire hit: 20% of it a second (KeywordPopups Ignite's base Magnitude;
+# GameConstants IgniteHitDamagePercentPerMinute 1200) for the base 5 s (boss_hits.ignite_seconds). At level 20: 9.8% of
+# the Overkill a second for 5 s (0.5: 23% for 3 s). The build's Ignite Magnitude / duration modifiers: still not applied
+# (UNVERIFIED, the lower reading, as before). Whether the explosion's own Fire hit also lands on the boss ("as though
+# dealing": read as no hit, only the Ignite; UNVERIFIED, not counted, named in the row).
+HOA_OVERKILL_FIRE_10_BASE = 29  # % of Overkill as Fire = 29 + gem level (the 1.0 file)
+
+
+def hoa_burn_10(level: float | None) -> tuple[float, float, str]:
+    """(1.0) Herald of Ash's Ignite: (% of the Overkill a minute, seconds, how) at the Herald's gem `level` (20 unread)."""
+    from builder.search import boss_hits
+
+    at = int(number(level) or 20)
+    fire = HOA_OVERKILL_FIRE_10_BASE + max(1, min(at, 40))
+    seconds = boss_hits.ignite_seconds()
+    return fire * IGNITE_PER_SECOND * 60, seconds, (
+        f"1.0 (1.0.0 line 1058; the 1.0 file at gem level {at}): an Ignite as though from a Fire hit of {fire}% of the "
+        f"Overkill, 20% of it a second for {seconds:g} s; the explosion's own hit on the boss not counted (UNVERIFIED)")
 HOA_ENTRY = "model-cov69-herald-of-ash-overkill"
 
 
@@ -47296,9 +47320,26 @@ def warcry_cooldown_cycle(rate: dict) -> float:
 # +80%, 3.24 m), a high reading (+40% a second to +120%, 3.96 m). It moves only how long a moving boss stays in the cloud
 # (Assumptions.cloud_stay). 0.5: RAMP16's CLOUD_GROWTH (read as area there; the 0.5 card says "Radius": RAMP16's reading).
 GAS_GRENADE_RADIUS_1_0 = 1.8  # metres, all gem levels (917, stated)
-GAS_GRENADE_GROWTH_1_0 = 0.30  # more radius a second (R101-68 best judgment, LOW)
-GAS_GRENADE_GROWTH_CAP_1_0 = (1, 0.80, 20, 1.00)  # (gem level, cap, gem level, cap): even between (R101-68, LOW)
+GAS_GRENADE_GROWTH_1_0 = 0.30  # (R101-68's best judgment before the 1.0 files; kept for the record, unused)
+GAS_GRENADE_GROWTH_CAP_1_0 = (1, 0.80, 20, 1.00)  # (the same, unused)
 GAS_GRENADE_GROWTH_ROWS_1_0 = {"0.5's growth (+20%/s to +80%)": (0.20, 0.80), "high (+40%/s to +120%)": (0.40, 1.20)}
+# (GAP3, GAP2 numbers.tsv rows CLOUD_GROWTH['Gas Grenade']: LOOKUP FAILED) The installed 1.0 (27312575) settles R101-68:
+# ToxicGrenadeCloudPlayer's per-level active_skill_ground_effect_radius_+%_final_per_second / _max (renamed from 0.5's
+# "area_of_effect" ids, now named radius: MECHBB5's radius reading confirmed) step by gem level: 20/80 at 1-9, 25/100 at
+# 10-14, 30/120 at 15-19, 35/140 at 20-24, 40/160, 45/180, 50/200 from 35; ToxicGrenadePlayer's base radius 18 (1.8 m,
+# 917) at every level. HIGH (the game file). Gas Arrow's cloud keeps 20 / 80 (GasArrowGasDegenPlayer, CLOUD_GROWTH).
+GAS_GRENADE_GROWTH_10 = ((1, 20.0, 80.0), (10, 25.0, 100.0), (15, 30.0, 120.0), (20, 35.0, 140.0), (25, 40.0, 160.0),
+                         (30, 45.0, 180.0), (35, 50.0, 200.0))  # (from gem level, % radius a second, % at most)
+
+
+def gas_grenade_growth_10(level: float | None) -> tuple[float, float]:
+    """(% more radius a second, % at most) of 1.0's Gas Grenade cloud at gem `level` (20 when unread)."""
+    at = int(number(level) or 20)
+    rate, cap = GAS_GRENADE_GROWTH_10[0][1:]
+    for start, r, c in GAS_GRENADE_GROWTH_10:
+        if at >= start:
+            rate, cap = r, c
+    return rate, cap
 
 
 def gas_grenade_radius_05(level: float | None) -> float:
@@ -47322,17 +47363,16 @@ def gas_grenade_cloud_1_0(radius: float, level: float | None) -> tuple[float, tu
     of Gas Grenade's cloud under 1.0 (the comment above); (`radius`, None, "") otherwise. (R10 MECHBB5, AUDIT66 A66-49,
     an OVERCOUNT at the merge: this used to return the radius already grown to its mean, which RAMP16's cloud_growth_stay
     then grew again; now RAMP16's mechanism grows it, once, at the 1.0 rate.)"""
-    if not rules10.on() or not pob_data_05() or radius <= 0:
+    if not rules10.on() or radius <= 0:
         return radius, None, ""
     at = number(level) or 20
-    lo, low_cap, hi, high_cap = GAS_GRENADE_GROWTH_CAP_1_0
-    cap = low_cap + (high_cap - low_cap) * min(max((at - lo) / (hi - lo), 0.0), 1.0)
-    base = radius * GAS_GRENADE_RADIUS_1_0 / gas_grenade_radius_05(at)
-    rows = ", ".join(f"{k} to {base * (1 + c):.2f} m" for k, (g, c) in GAS_GRENADE_GROWTH_ROWS_1_0.items())
-    return base, (100 * GAS_GRENADE_GROWTH_1_0, 100 * cap, "radius"), (
-        f"1.0.0 line 917: a 1.8 m base at every gem level (0.5's data {gas_grenade_radius_05(at):.1f} m at {at:g}), "
-        f"growing +{GAS_GRENADE_GROWTH_1_0:.0%} radius a second to +{cap:.0%}, {base * (1 + cap):.2f} m (best judgment, "
-        f"LOW, RE-CHECK at 1.0: RESEARCH101 R101-68; rows: {rows})")
+    rate, cap = gas_grenade_growth_10(at)
+    # while PoB's data is 0.5's (pob_data_05): its radius (the build's area modifiers in it) x 1.8 m / 0.5's base at the
+    # gem's level; over the 1.0 overlay PoB's radius is 1.0's already
+    base = radius * GAS_GRENADE_RADIUS_1_0 / gas_grenade_radius_05(at) if pob_data_05() else radius
+    return base, (rate, cap, "radius"), (
+        f"the 1.0 files (27312575, ToxicGrenadeCloudPlayer at gem level {at:g}): a {base:.2f} m cloud (1.8 m base, 917) "
+        f"growing +{rate:g}% radius a second to +{cap:g}%, {base * (1 + cap / 100):.2f} m (HIGH; GAP3)")
 
 
 # (R10 MECHBB3; 1.0.0 line 908, an UNDERCOUNT before: "Crossbow Ammo Skills now continue to reload in the background

@@ -64,3 +64,14 @@ def test_mini_flask_share_reads_the_1_0_table(monkeypatch):
     assert abs(models.mini_flask_share(20) - 3.27 / 4.08) < 1e-9 and abs(models.mini_flask_share(1) - 0.8) < 1e-9
     monkeypatch.setenv("POE2_RULES", "0.5")
     assert abs(models.mini_flask_share(20) - 1.45 / 1.85) < 1e-9
+
+
+def test_herald_of_ash_1_0_ignite_from_the_overkill_hit(monkeypatch):
+    """1.0: an Ignite as though from a Fire hit of (29 + level)% of the Overkill: 20% a second for 5 s (was 23% for 3 s)."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    per_minute, seconds, how = models.hoa_burn_10(20)
+    assert per_minute == 49 * 0.2 * 60 and seconds == 5.0 and "1058" in how and "UNVERIFIED" in how
+    assert models.hoa_burn_10(1)[0] == 30 * 0.2 * 60 and models.hoa_burn_10(None)[0] == per_minute
+    plain, _ = models.herald_of_ash_model(1.0, 10_000.0, 1_000.0, True, models.HOA_BURN, 20.0, 0.0, 0.0)
+    ten, notes = models.herald_of_ash_model(1.0, 10_000.0, 1_000.0, True, per_minute, 20.0, 0.0, 0.0, seconds=seconds)
+    assert 0 < ten < plain and "5 s an Ignite" in notes[0]["basis"]

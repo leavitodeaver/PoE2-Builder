@@ -12085,6 +12085,12 @@ CREEPING_CRYSTALS = RulesTable({"Frozen Locus": 1, "Grim Pillars": 8, "Frost Wal
 CREEPING_CHILL_RADIUS = 1.2  # m (active_skill_base_area_of_effect_radius 12)
 CREEPING_CHILL_GROWTH = 0.5  # RADIUS +50% a second (active_skill_ground_effect_area_of_effect_+%_final_per_second 50)
 CREEPING_CHILL_GROWTH_MAX = 3.0  # to +300% (..._per_second_max 300)
+# (GAP3, GAP2 numbers.tsv rows CREEPING_CHILL_GROWTH(_MAX): LOOKUP FAILED = a rename, checked) the installed 1.0 (27312575)
+# TriggeredCreepingChillPlayer holds active_skill_ground_effect_radius_+%_final_per_second 50 / _max 300 (the 0.5 ids said
+# "area_of_effect"; 1.0 names them radius: MECHBB5's radius reading confirmed), base radius 12, duration 6000: unchanged.
+# Not this row (FOR its owner): 1.0.0 line 1221, its damage now 9.7-469.6 Cold a second by the supported skill's level
+# (base_cold_damage_to_deal_per_minute 28174 at 20) beside the crystal-Life share (support_creeping_chill_cold_damage_
+# equal_to_%_ice_crystal_maximum_life 100).
 # (MECHBB5, an UNDERCOUNT before; the manager 09 Dec 15:54, the gas clouds' fix, models.CLOUD_GROWTH_MODE) The stat reads
 # "Gains {0:+d}% more Radius per second, up to a maximum of {1:+d}%" (skill_stat_descriptions, 26650308), while the
 # support_ / virtual_ forms of the same stat in that file read "more Area of Effect per second": the game tells radius
