@@ -102,6 +102,27 @@ def test_twisted_pact_under_1_0_inflicts_into_the_one_pool_and_has_no_dot(monkey
     assert models.twisted_pact_10([], stats) == (0.0, [], [])
 
 
+def test_twisted_pact_reads_its_more_per_10_upfront_life_cost(monkeypatch):
+    """RECHECK4 (the 1.0 files): Twisted Pact inflicts 1.05-2.5% more per 10 upfront Life cost of its warcry, and
+    Paquate's Pact makes the warcry cost 10% of maximum Life a use Recently, up to 30%: the build's rate decides."""
+    from builder.search import bosses, conditions
+
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    # 0.5 uses a second: 2 in 4 s -> 20% of 5,000 = 1,000 Life; at 20 2% per 10 -> 1 + 0.02 x 100 = x3.
+    assert models.twisted_pact_life_more_10(0.5, 5000.0, 20)[:2] == pytest.approx((1000.0, 3.0))
+    assert models.twisted_pact_life_more_10(2.0, 5000.0, 1)[:2] == pytest.approx((1500.0, 1 + 0.0105 * 150))  # (cap 30%)
+    assert models.twisted_pact_life_more_10(0.1, 5000.0, 40)[:2] == pytest.approx((200.0, 1 + 0.025 * 20))
+    assert models.twisted_pact_life_more_10(0.0, 5000.0, 20)[1] == 1.0  # (no use Recently: no Life cost, no more)
+    pool = conditions.boss_pool(bosses.of({}).name)
+    dps = pool / 100
+    part = {"rate": 0.5, "where": "Infernal Cry", "level": 20.0}
+    share = bosses.life_share_of_pool(bosses.of({}).name)
+    added, _, notes = models.twisted_pact_10([part], {"FullDPS": dps, "Life": 5000.0})
+    each = 2372.0 * 10.0 * 3.0
+    assert added == pytest.approx(models.corrupted_blood_extra(0.5 * each, dps, pool * share, pool * (1 - share))[0])
+    assert "Life cost 20% of 5,000" in notes[0]["basis"]
+
+
 def test_anaemia_adds_nothing_under_1_0_and_says_so(monkeypatch):
     """R101-3: Anaemia has no 1.0 text; its 0.5 '+N debuffs' has no meaning for a pool: 0, with a labelled note."""
     from builder.search import bosses, conditions

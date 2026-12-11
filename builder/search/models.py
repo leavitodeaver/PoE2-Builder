@@ -9505,8 +9505,14 @@ CRY_BLOOD_10 = ((1, 21.0), (20, 1033.0))  # (1.0.0 line 1217's ends: the notes' 
 # three carry corrupted_blood_is_multiplied_by_monster_power ("Inflicts more Corrupted Blood based on the targets Monster
 # Power": x the boss's 20, KeywordPopups Power, MEDIUM: read as a plain multiplier) and support_corrupting_cry_corrupted_
 # blood_inflicted_on_uniques_+%_final -50 ("Inflict 50% less Corrupted Blood on Unique enemies"; the notes said 50% MORE):
-# x20 x0.5 = x10 on a Unique boss (CRY_BLOOD_UNIQUE_10; was x1.5). Not read: Twisted Pact's "Inflict 1.05-2.5% more
-# Corrupted Blood per 10 Upfront Life Cost of Triggered Skill" (its warcry's Life cost isn't read: an UNDERCOUNT, said).
+# x20 x0.5 = x10 on a Unique boss (CRY_BLOOD_UNIQUE_10; was x1.5). Second source (manager's ruling, 11 Dec 10:20):
+# poe2db's Corrupting Cry I / II and Twisted Pact pages read "Inflict 50% less Corrupted Blood on Unique enemies" and
+# "Inflicts more Corrupted Blood based on the targets Monster Power", with the same 13 / 259 / 1,458 / 46,183 and 25 / 476
+# / 2,372 / 51,546 (levels 1 / 10 / 20 / 40). Note: the game's own description has only a positive branch ("{0}% more"),
+# so the -50 is hidden on the in-game tooltip. Arithmetic at gem level 20 on a Unique: old = 1,033 x 1.5 = 1,550;
+# new = 1,458 x 20 x 0.5 = 14,580 (x9.4). The "x Power" form is the stat id's (corrupted_blood_is_multiplied_by_monster_power;
+# its text only says "based on"): MEDIUM. Twisted Pact's "more per 10 Upfront Life Cost" is read below
+# (twisted_pact_life_more_10).
 CRY_BLOOD_LEVELS_10 = (13, 24, 41, 60, 82, 108, 138, 173, 213, 259, 314, 377, 450, 536, 636, 752, 889, 1049, 1237, 1458,
                        1717, 2023, 2385, 2811, 3317, 3916, 4628, 5475, 6485, 7691, 9134, 10863, 12940, 15438, 18448,
                        22084, 26483, 31816, 38296, 46183)
@@ -19460,6 +19466,34 @@ def twisted_pact_model(parts: list[dict], fight: float | None, cap: float = CRY_
 # (cry_blood_10; RECHECK4: its own 1.0 table, x10 on a Unique). Rows: 0 (if it inflicts nothing), and the amount here. Its inflict joins the ONE pool
 # on the boss with Corrupting Cry's (a pool point doubles one point of Life loss, whoever inflicted it): its gain is
 # corrupted_blood_extra(both) - corrupted_blood_extra(the Cry's alone), never a second pool.
+# (RECHECK4, 11 Dec, the 1.0 files; was an UNDERCOUNT) Twisted Pact's "Inflict {0}% more Corrupted Blood per 10 Upfront
+# Life Cost of Triggered Skill" (support_corrupting_cry_apply_corrupted_blood_+%_final_permyriad_per_10_upfront_life_cost_
+# of_triggering_skill, divide_by_one_hundred: 1.05% at 1 .. 2% at 20 .. 2.5% at 40; poe2db's Twisted Pact page gives the
+# same 1.05 / 1.5 / 2 / 2.5). The triggering skill is the warcry, whose upfront Life cost Paquate's Pact itself sets:
+# "Supported Skills Cost 10% of maximum Life for each time they have been used or Triggered Recently, up to a maximum of
+# 30%" (SupportCorruptingCryPlayerThree). The build decides it: the uses in the 4 s before this one, the warcry's own
+# rate x RECENTLY (MEDIUM: the current use not counted; a steady average, not per-use counts). A warcry used less often
+# than every 4 s costs no Life and gets no more. Other Life costs on the warcry (Lifetap, Blood Magic) are not read: an
+# UNDER, said. The "more" is a final multiplier on each trigger's amount: 1 + pct/100 x Life cost / 10 (no floor of 10:
+# MEDIUM, read as continuous).
+TWISTED_PER10_PERMYRIAD_10 = (105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 190,
+                              195, 200, 202, 205, 207, 210, 212, 215, 217, 220, 222, 225, 227, 230, 232, 235, 237, 240,
+                              242, 245, 247, 250)
+PAQUATE_LIFE_COST_PCT_10, PAQUATE_LIFE_COST_CAP_10 = 10.0, 30.0  # (% of maximum Life a use Recently; its cap)
+
+
+def twisted_pact_life_more_10(rate: float, life: float, level: float) -> tuple[float, float, str]:
+    """(the warcry's upfront Life cost, Twisted Pact's final 'more' multiplier, how) at `rate` warcry uses a second."""
+    uses = max(rate, 0.0) * RECENTLY
+    pct = min(PAQUATE_LIFE_COST_PCT_10 * uses, PAQUATE_LIFE_COST_CAP_10)
+    cost = max(life, 0.0) * pct / 100
+    lv = min(max(int(round(level or 20.0)), 1), len(TWISTED_PER10_PERMYRIAD_10))
+    per10 = TWISTED_PER10_PERMYRIAD_10[lv - 1] / 100  # (% more per 10 Life)
+    more = 1 + per10 / 100 * cost / 10
+    return cost, more, (f"Life cost {pct:.3g}% of {life:,.0f} = {cost:,.0f} ({uses:.2f} uses in 4 s) x {per10:.3g}% "
+                        f"per 10 = x{more:.3g}")
+
+
 def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
                     forbidden: set[str] = frozenset()) -> tuple[float, list[dict], list[dict]]:
     """(added DPS, mods, notes) for Twisted Pact under 1.0 (see above): `parts` as twisted_pact_model's (+ "level", its
@@ -19474,9 +19508,11 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
     for p in parts:
         r, level = max(number(p.get("rate")), 0.0), number(p.get("level"))
         each = cry_blood_10(level or 20.0, TWISTED_BLOOD_LEVELS_10) * CRY_BLOOD_UNIQUE_10  # (RECHECK4: its own table)
+        life, more, cost_how = twisted_pact_life_more_10(r, number(stats.get("Life")), level or 20.0)
+        each *= more
         inflict += r * each
         where.append(f"{p.get('where')}: {r:.3g}/s x {each:,.0f} (level {level or 20:g}"
-                     + ("" if level else ", not read: 20 taken") + ")")
+                     + ("" if level else ", not read: 20 taken") + f"; {cost_how})")
     boss = bosses.of(stats)
     pool = conditions_mod.boss_pool(boss.name)
     share = bosses.life_share_of_pool(boss.name)
@@ -19489,8 +19525,9 @@ def twisted_pact_10(parts: list[dict], stats: dict, cry_inflict: float = 0.0,
         "confidence": "LOW", "entry": TWISTED_PACT_ENTRY, "cb_inflict": inflict,  # (bloodbarrier_10: one pool)
         "basis": (f"1.0.0 line 544: Corrupted Blood deals no damage, it doubles the boss's Life loss up to a pool of half "
                   f"its Life; PoB's 0.5 Twisted Pact damage over time zeroed. Inflicted (the 1.0 data, RECHECK4: "
-                  f"Twisted Pact's own amount a trigger at its warcry's level, x20 Power x50% less on a Unique = x10; "
-                  f"its more per 10 Life cost not read, an UNDERCOUNT): {'; '.join(where)}"
+                  f"Twisted Pact's own amount a trigger at its warcry's level, x20 Power x50% less on a Unique = x10, "
+                  f"x its more per 10 upfront Life cost of the warcry: Paquate's Pact's own 10% of maximum Life a use "
+                  f"Recently, up to 30%; other Life costs on the warcry not read, an UNDER): {'; '.join(where)}"
                   + (f"; beside Corrupting Cry's {cry_inflict:,.0f}/s in one pool" if cry_inflict > 0 else "")
                   + f"; {how}. Row: 0 if Twisted Pact inflicts nothing under 1.0.")}]
 
