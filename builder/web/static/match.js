@@ -25,6 +25,9 @@
 //   in the other text (stats, notes) > inside-word matches; in order beats any order; an abbreviation's own expansion
 //   beats a word that merely starts the same; then shorter names.
 // - A query with no letters at all ("+5", "30%") falls back to plain text containment.
+// - (UI10; UIBREAK3 F34) In a query WITH letters, numbers count as words too (they were dropped: 'row 069' showed
+//   every row): a run of letters and digits is one word ('uibreak3', '069'), matched like any word (a word-start;
+//   an equal whole word ranks higher: '5' finds '5' before '50').
 
 const Match = (() => {
   // Each entry: what's typed -> the word(s) it stands for (every word of a phrase must start consecutive words)
@@ -48,7 +51,7 @@ const Match = (() => {
       .toLowerCase()
       .replace(/['’]/g, "");
   }
-  const tokens = (text) => normalise(text).match(/[a-z]+/g) || [];
+  const tokens = (text) => normalise(text).match(/[a-z0-9]+/g) || [];
 
   const cache = new Map(); // text -> its words (the tree and pickers ask for the same texts on every keystroke)
   function words(text) {
@@ -83,7 +86,7 @@ const Match = (() => {
     const raw = String(query ?? "").trim();
     if (!raw) return null;
     const list = tokens(raw);
-    if (!list.length) return { raw, words: [], plain: raw.toLowerCase() };
+    if (!/[a-z]/.test(normalise(raw))) return { raw, words: [], plain: raw.toLowerCase() }; // (no letters: plain)
     const alone = list.length === 1;
     return {
       raw,
@@ -212,7 +215,7 @@ const Match = (() => {
     }
     // the shown text's words with their places (no markup here: shown text is already plain)
     const found = [];
-    const re = /[A-Za-zÀ-ɏ'’]+/g;
+    const re = /[A-Za-z0-9À-ɏ'’]+/g; // (UI10; F34: digits too, as tokens() reads them)
     let m;
     while ((m = re.exec(shown))) found.push({ word: normalise(m[0]), start: m.index, end: m.index + m[0].length });
     const list = found.map((f) => f.word);

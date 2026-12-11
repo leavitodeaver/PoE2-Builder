@@ -75,6 +75,11 @@ TABLE = [
                         ("Breath of Fire", "Damage Penetrates 15% Fire Resistance")), ["Breath of Fire", "Firestarter"]),
     # ... an inside-word match takes a word no other query word took
     ("shock electro", _items("Electroshock", ("Volt", "Electrocute and Shock")), ["Volt"]),
+    # (UI10; UIBREAK3 F34) numbers in a query with letters count: 'row 069' finds row 069 only; 'uibreak3' isn't 'uibreak2'
+    ("row 069", _items("UIBREAK2 row 001", "UIBREAK2 row 069", "UIBREAK2 row 070"), ["UIBREAK2 row 069"]),
+    ("uibreak3", _items("UIBREAK2 row 001", "UIBREAK3 dup"), ["UIBREAK3 dup"]),
+    ("uibreak", _items("UIBREAK2 row 001", "UIBREAK3 dup"), ["UIBREAK3 dup", "UIBREAK2 row 001"]),
+    ("life 5", _items(("A", "+50 to maximum Life"), ("B", "+5 to maximum Life"), ("C", "+10 to maximum Life")), ["B", "A"]),
     # every word must match
     ("crit fire", _items("Critical Hit Chance", ("Searing Crits", "Critical Hits with Fire Damage")), ["Searing Crits"]),
 ]
