@@ -11968,13 +11968,8 @@ class Assumptions:
                                                                             self.crystal_breakers)  # (MECH76)
         hand_mods += impale_mods + ([models.added_input("ImpaleOthers", impaled_others)] if impaled_others > 0 else [])
         hand_notes += impale_notes
-        from builder.search import r10_mechc2  # (R10 MECHCB1 block: 1.0.0 line 749, Blood Reservoir; AUDIT66 A66-4)
-        r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_model(
-            any(p.get("name") == r10_mechc2.SANGUINE_TIDES for p in build.call("facts", fields=[]).get("passives") or [])
-            if r10_mechc2.rules10.on() else False,
-            number(build.call("stats", fields=["LifeLeechRate"]).get("LifeLeechRate")) if r10_mechc2.rules10.on() else 0.0)
-        hand_mods += [models.added_input("BloodReservoir", r10c2_blood_dps)] if r10c2_blood_dps > 0 else []
-        hand_notes += r10c2_blood_notes
+        # (R10 MECHCB1 block, Blood Reservoir, 1.0.0 line 749: moved by MECHCB2 after life_mana_income in apply's pass,
+        # so it reads this pass's Remnant Life and kept Leech; r10_mechc2.blood_reservoir_10)
         spirits, spirit_notes = ancestral_spirits(build, main)  # (MECHB29: Warbringer's Ancestral Spirits, PoB 0 / one)
         hand_mods += [models.added_input("AncestralSpirits", spirits)] if spirits > 0 else []
         hand_notes += spirit_notes
@@ -14795,6 +14790,10 @@ class Assumptions:
         mods, notes = mods + bitter_mods, notes + bitter_notes
         notes += self.life_mana_income(skills, main)  # (MECH-C: Life / Mana from kills, Remnants, charms, events; MECHC12)
         mods += self.full_guard_mods + self.leech_lift_mods
+        from builder.search import r10_mechc2  # (R10 MECHCB2 block: Blood Reservoir, 1.0.0 line 749; after the income)
+        r10c2_blood_dps, r10c2_blood_notes = r10_mechc2.blood_reservoir_10(self.build)
+        mods += [models.added_input("BloodReservoir", r10c2_blood_dps)] if r10c2_blood_dps > 0 else []
+        notes += r10c2_blood_notes
         if self.full_guard_mods and any(m.get("tag") == "JadeHeritage" for m in mods):
             # (MECHC38; RESEARCH31 R31-4, research/jade-guard-glowswarm-amount.md: ANY Guard stops Jade building, MEDIUM)
             # Guard up all fight: Jade Heritage's stacks never build, so its 10% isn't counted (an OVERCOUNT otherwise)
@@ -17879,6 +17878,9 @@ class Assumptions:
                 continue
             seen.add(m.group(1))
             if f"{m.group(1)} (a djinn Command, added to the boss DPS)*" in scored:  # (djinn_commands_model's label)
+                continue
+            from builder.search import r10_mechc2  # (R10 MECHCB2: Blood Reservoir's own row says what it counts)
+            if m.group(1) == r10_mechc2.BLOOD_RESERVOIR and r10_mechc2.BLOOD_RESERVOIR_LABEL in scored:
                 continue
             if m.group(1) == models.QUEENS_PROCESSION:  # (MECH88: its stacks and unscaled swarm against the main skill)
                 from builder.search.objective import main_dps

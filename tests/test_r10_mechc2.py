@@ -390,10 +390,45 @@ def test_blood_reservoir_from_the_builds_leech_in_1_0(rules10):
     assert "20 s cooldown: 6,103" in notes[0]["basis"]
     assert r10_mechc2.blood_reservoir_model(True, 0.0)[0] == 0.0
     assert r10_mechc2.blood_reservoir_model(False, 200.0) == (0.0, [])
+    # (R10 NEWD4; GGG's 1.0 preview tree 73854d1 node 52703) Life Remnants' Life stored at 200%: 200 leeched + 100 from
+    # Remnants fills 3 x 200 + 2 x 100 = 800 a second: 8 s x 800 = 6400 a cycle over the fill (19.1 s) = 24 x 200 + 16 x 100
+    dps, notes = r10_mechc2.blood_reservoir_model(True, 200.0, 100.0)
+    assert dps == pytest.approx(24 * 200.0 + 16 * 100.0) and "unscalable" in notes[0]["basis"]
+    assert "52703" in notes[0]["basis"] and "without the Remnants: 4,800" in notes[0]["basis"]
+    only, _ = r10_mechc2.blood_reservoir_model(True, 0.0, 100.0)  # (no Leech, Remnants alone)
+    assert only == pytest.approx(16 * 100.0)
 
 
 def test_blood_reservoir_05_none(rules05):
     assert r10_mechc2.blood_reservoir_model(True, 200.0) == (0.0, [])
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(200.0, {})) == (0.0, [])
+
+
+class _ReservoirBuild:
+    """A build for blood_reservoir_10: PoB's LifeLeechRate, the recovery step's sources, the node or not."""
+    def __init__(self, leech: float, sources: dict, node: bool = True):
+        self.leech, self.recovery_sources, self.node = leech, sources, node
+
+    def call(self, what, **_):
+        if what == "facts":
+            return {"passives": [{"name": "Sanguimancy"}] + ([{"name": "Sanguine Tides"}] if self.node else [])}
+        return {"LifeLeechRate": self.leech}
+
+
+def test_blood_reservoir_10_reads_this_pass_kept_leech_and_remnants(rules10):
+    """(R10 MECHCB2) the build's own sources, this pass's: PoB's Leech less what the boss resists (recovery's
+    LifeLeechResisted, negative), and the Life Remnants' Life (Sanguimancy's, every Blood Mage's): 3 x 150 + 2 x 99.6."""
+    build = _ReservoirBuild(200.0, {"LifeLeechResisted": -50.0, "LifeRemnantRecovery": 99.6})
+    dps, notes = r10_mechc2.blood_reservoir_10(build)
+    assert dps == pytest.approx(8 * (3 * 150.0 + 2 * 99.6))
+    assert "PoB's 200 less 50" in notes[0]["basis"] and "Sanguimancy" in notes[0]["basis"]
+    # (a bare Blood Mage: no Leech, Sanguimancy's Remnants alone, NEWD4's POE2T15085 reading)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(0.0, {"LifeRemnantRecovery": 99.6}))[0] == pytest.approx(
+        8 * 2 * 99.6)
+    # (PoB undercounting the Leech lines: the recovery step's positive correction is added)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(100.0, {"LifeLeechResisted": 20.0}))[0] == pytest.approx(
+        8 * 3 * 120.0)
+    assert r10_mechc2.blood_reservoir_10(_ReservoirBuild(200.0, {"LifeRemnantRecovery": 99.6}, node=False)) == (0.0, [])
 
 
 KNIGHT_ERRANT = "1 Valour for every metre travelled"
@@ -488,3 +523,17 @@ def test_hollow_form_main_gains_no_power_charges_while_used_in_1_0(rules10):
 
 def test_hollow_form_power_charges_unchanged_in_0_5(rules05):
     assert r10_mechc2.hollow_no_power(HOLLOW_GROUP) is None
+
+
+def test_blood_reservoir_row_silences_the_not_counted_grant_note(rules10):
+    """(R10 MECHCB2, real PoB POE2T14621 on the 1_0 tree: the row and "Blood Reservoir: not counted" both showed) the
+    model's row says what it counts, 0 included; without the row the note stays."""
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    lines = [{"source": "passive:Sanguine Tides", "text": "Grants Skill: Blood Reservoir"}]
+    fake = SimpleNamespace(build=SimpleNamespace(call=lambda name, **_: {"lines": lines}))
+    row = {"label": r10_mechc2.BLOOD_RESERVOIR_LABEL, "value": 0}
+    assert Assumptions.unbuilt_grants(fake, [], [row]) == []
+    assert [n["label"] for n in Assumptions.unbuilt_grants(fake, [], [])] == ["Blood Reservoir: not counted"]
