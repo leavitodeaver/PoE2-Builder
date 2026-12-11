@@ -1569,6 +1569,12 @@ REMOVE_IGNITE_ON_WARCRY = re.compile(r"^Remove Ignite when you Warcry$", re.I)
 # some removals first (not split: a little high on the Ignite cut); Commands models.COMMANDS doesn't map (djinns, ...)
 # not counted (a little low). Row: without the line.
 REMOVE_AILMENT_ON_COMMAND = re.compile(r"^Remove a Damaging Ailment when you use a Command Skill$", re.I)
+# (MECHD34; the manager's 23:43 item (3), TREAD3's CLAIMS row 323) the 1.0 tree's "Remove Ignite on you when you use a Mana
+# Flask" (notables Blackfire Brew 143 and Tempered Chalice 56156, the 1.0 tree export; 1.0 game files not out, so its stat
+# id is unread): each Mana Flask use ends the boss's Ignite on you, at the build's own Mana Flask uses a second
+# (Assumptions.mana_flask_uses, flasks.uses_per_second; no Mana Flask, 0), joining the Warcry's and Command's removal
+# events (removed_length's periodic reading). Row: without the line.
+REMOVE_IGNITE_ON_MANA_FLASK = re.compile(r"^Remove Ignite (?:on you )?when you use a Mana Flask$", re.I)
 
 
 def removed_length(length: float, rate: float) -> float:

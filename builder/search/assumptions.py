@@ -6842,10 +6842,12 @@ def stoicism(build, main, main_types: set[str], texts: list[str]) -> tuple[list[
             else []), [note]
 
 
-def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str]) -> dict | None:
+def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str], mana_uses=None) -> dict | None:
     """(MECHC53; SEARCHB19) {"Ignite": (removal events a second, how)} for boss_hits.boss_ailments_on_you, or None: each
     Warcry with Extinguishing Exhalation (boss_hits.REMOVE_IGNITE_ON_WARCRY), each Command use with Amanamu's Gaze
-    (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses). `warcry_uses` is called only when its line is there."""
+    (boss_hits.REMOVE_AILMENT_ON_COMMAND; models.command_uses), each Mana Flask use with Blackfire Brew / Tempered Chalice
+    (boss_hits.REMOVE_IGNITE_ON_MANA_FLASK; `mana_uses()`: the Mana Flask's uses a second, MECHD34). `warcry_uses` and
+    `mana_uses` are called only when their line is there."""
     from builder.search import boss_hits
 
     lines = [t.strip() for t in texts]
@@ -6859,6 +6861,11 @@ def ignite_removals(warcry_uses, skills: list[models.Skill], texts: list[str]) -
         rate += each
         parts.append(f"your next Command skill (Amanamu's Gaze; {each:.3g} Command uses a second: "
                      + (", ".join(how) if how else "no Command this model maps, 0") + ")")
+    if mana_uses is not None and any(boss_hits.REMOVE_IGNITE_ON_MANA_FLASK.match(t) for t in lines):
+        each = max(float(mana_uses() or 0.0), 0.0)
+        rate += each
+        parts.append(f"your next Mana Flask use ({each:.3g} a second" + ("" if each > 0 else ": no Mana Flask use, 0")
+                     + ")")
     return {"Ignite": (rate, " or ".join(parts))} if parts else None
 
 
@@ -9149,7 +9156,8 @@ class Assumptions:
                 texts, build.call("stats", fields=list(recovery_mod.PER_POISON_FIELDS)))
             hand_mods, hand_notes = hand_mods + poison_mods, hand_notes + poison_rows
         config_in = build.call("getConfig")["input"]  # (PoB's Shocked box ticked: its Shock already counts all fight)
-        removals = ignite_removals(self.warcry_uses, found, texts)  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
+        removals = ignite_removals(self.warcry_uses, found, texts,  # (MECHC53 / SEARCHB19: boss_hits' removal notes)
+                                   lambda: mana_flask_uses(build))  # (MECHD34: the Mana Flask removal)
         on_you = boss_hits.boss_ailments_on_you(seen, bool(config_in.get("conditionShocked")
                                                            or config_in.get("conditionOnShockedGround")), texts,
                                                 removals)
