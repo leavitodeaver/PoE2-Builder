@@ -848,7 +848,10 @@ def base_10(base: dict, pob10: bool | None = None) -> dict:
     same decision that sets the bridge's BRIDGE_POB_DATA_10; asked here when None). Our game-data dump is then read from
     PoB under the overlay, whose weapon bases already carry 1.0's speed / crit / reload and base damage from the game
     files, so neither the table nor the two-handed factor is applied again (the game files win where they differ: Gemini
-    Crossbow reload, Runeforged Bombard Crossbow rate / reload). Implicits and shield class as before."""
+    Crossbow reload, Runeforged Bombard Crossbow rate / reload). (AUDIT83 A80-27) Nor are the notes' implicits
+    (implicit_10): the overlay's bases carry the game files' own 1.0 implicit lines (and, from gemmap-1 d348945ae, the
+    shields' / targes' / traps' "Grants Skill:" lines), so implicit_10's added rows would give a Spiked Club its strike
+    range twice, a Bleak Crossbow a second bolt, a Plated Mace two Aftershock lines. Shield class as before."""
     from builder import rules10
 
     if pob10 is None:
@@ -856,7 +859,7 @@ def base_10(base: dict, pob10: bool | None = None) -> dict:
 
         pob10 = data10.active()
     if pob10:
-        return shield_base_10(implicit_10(base))
+        return shield_base_10(base)
     over = base_overrides_10().get(base.get("name"))
     if over and isinstance(base.get("weapon"), dict):
         base = {**base, "weapon": {**base["weapon"], **over}}

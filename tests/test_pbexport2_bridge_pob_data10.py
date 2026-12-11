@@ -127,3 +127,15 @@ def test_the_fox_idols_1_0_line_is_read(engine):
         assert answer == "SocketedIdolsUseBondedModifiers/FLAG/true|nil"
     else:  # PoB's 0.5 data never carries this line; PoB alone leaves it unread
         assert not answer.startswith("SocketedIdolsUseBondedModifiers") or not answer.endswith("|nil")
+
+
+def test_the_overlays_own_implicits_are_not_added_to_again(monkeypatch):
+    """(AUDIT83 A80-27) On the overlay a base's implicit is the game files' 1.0 text: implicit_10's added rows would give a
+    Spiked Club its strike range twice. PoB's 0.5 data under the 1.0 rules still gets them."""
+    monkeypatch.delenv("POE2_RULES", raising=False)
+    line = "25% increased Melee Strike Range with this weapon"
+    overlay_club = {"name": "Spiked Club", "type": "One Hand Mace", "implicit": line,
+                    "weapon": {"PhysicalMin": 15, "PhysicalMax": 25}}
+    assert items10.base_10(overlay_club, pob10=True)["implicit"] == line
+    plain_club = {"name": "Spiked Club", "type": "One Hand Mace", "weapon": {"PhysicalMin": 15, "PhysicalMax": 25}}
+    assert items10.base_10(plain_club, pob10=False)["implicit"] == line
