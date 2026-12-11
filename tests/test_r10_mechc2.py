@@ -523,3 +523,17 @@ def test_hollow_form_main_gains_no_power_charges_while_used_in_1_0(rules10):
 
 def test_hollow_form_power_charges_unchanged_in_0_5(rules05):
     assert r10_mechc2.hollow_no_power(HOLLOW_GROUP) is None
+
+
+def test_blood_reservoir_row_silences_the_not_counted_grant_note(rules10):
+    """(R10 MECHCB2, real PoB POE2T14621 on the 1_0 tree: the row and "Blood Reservoir: not counted" both showed) the
+    model's row says what it counts, 0 included; without the row the note stays."""
+    from types import SimpleNamespace
+
+    from builder.search.assumptions import Assumptions
+
+    lines = [{"source": "passive:Sanguine Tides", "text": "Grants Skill: Blood Reservoir"}]
+    fake = SimpleNamespace(build=SimpleNamespace(call=lambda name, **_: {"lines": lines}))
+    row = {"label": r10_mechc2.BLOOD_RESERVOIR_LABEL, "value": 0}
+    assert Assumptions.unbuilt_grants(fake, [], [row]) == []
+    assert [n["label"] for n in Assumptions.unbuilt_grants(fake, [], [])] == ["Blood Reservoir: not counted"]

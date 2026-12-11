@@ -17789,6 +17789,9 @@ class Assumptions:
             seen.add(m.group(1))
             if f"{m.group(1)} (a djinn Command, added to the boss DPS)*" in scored:  # (djinn_commands_model's label)
                 continue
+            from builder.search import r10_mechc2  # (R10 MECHCB2: Blood Reservoir's own row says what it counts)
+            if m.group(1) == r10_mechc2.BLOOD_RESERVOIR and r10_mechc2.BLOOD_RESERVOIR_LABEL in scored:
+                continue
             if m.group(1) == models.QUEENS_PROCESSION:  # (MECH88: its stacks and unscaled swarm against the main skill)
                 from builder.search.objective import main_dps
 

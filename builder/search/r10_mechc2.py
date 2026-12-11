@@ -571,6 +571,8 @@ BLOOD_RESERVOIR_METRES_10 = 3.0  # (expulsion radius; poe2db 1.0, provisional)
 BLOOD_RESERVOIR_COOLDOWN_10 = 10.0  # (LOW, best judgment)
 BLOOD_RESERVOIR_COOLDOWN_ROWS_10 = (0.0, 20.0)
 SANGUINE_TIDES = "Sanguine Tides"
+BLOOD_RESERVOIR = "Blood Reservoir"
+BLOOD_RESERVOIR_LABEL = "Blood Reservoir (Sanguine Tides, 1.0)*"  # (Assumptions.unbuilt_grants skips the grant with this row)
 
 
 def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.0, *, leech_how: str = "",
@@ -580,7 +582,7 @@ def blood_reservoir_model(has_node: bool, leech: float, remnant_life: float = 0.
     `remnant_how` where each comes from (blood_reservoir_10)."""
     if not rules10.on() or not has_node:
         return 0.0, []
-    label = "Blood Reservoir (Sanguine Tides, 1.0)*"
+    label = BLOOD_RESERVOIR_LABEL
     leech, remnant_life = max(0.0, leech), max(0.0, remnant_life)
     if leech <= 0 and remnant_life <= 0:
         return 0.0, [{"label": label, "value": 0, "confidence": "MEDIUM",
