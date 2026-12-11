@@ -885,7 +885,13 @@ def sustain(stats: dict) -> tuple[float, str | None]:
 # (Energy Shield protects Mana adds Energy Shield to Mana's pool, as cost_short does). Only the MAIN skill's costs are in
 # a what-if's output: a side skill's per-second cost isn't checked. POE2_SEARCH_UNPAYABLE_COST=0: off.
 UNPAYABLE_COST = os.environ.get("POE2_SEARCH_UNPAYABLE_COST", "1") != "0"
-UNPAYABLE_POOLS = {"Life": ("LifePerSecondCost", "LifeUnreserved"), "Mana": ("ManaPerSecondCost", "ManaUnreserved")}
+# (AUDIT75 A67-115 via the manager 10 Dec 22:03) PoB fills the per-second cost for ordinary per-use skills too (one use's
+# cost x uses a second, CalcOffence 6183-6217): a build whose every use is affordable (200 Mana, 30 regen, 20 a use at 12
+# uses a second) isn't unpayable, only unsustained, which the sustain score already weighs. So a pool whose PER-USE cost
+# is above 0 is skipped: PoB's per-use check (cost_short) covers it; this guard is for costs that check can't see (a
+# channelled skill's, per second only: 19147's LifeCost 0 / LifePerSecondCost 91).
+UNPAYABLE_POOLS = {"Life": ("LifePerSecondCost", "LifeUnreserved", "LifeCost"),
+                   "Mana": ("ManaPerSecondCost", "ManaUnreserved", "ManaCost")}
 
 
 def unpayable_per_second(stats: dict) -> list[tuple[str, float]]:
@@ -896,9 +902,11 @@ def unpayable_per_second(stats: dict) -> list[tuple[str, float]]:
     paid = number(stats.get(MAIN_COST_SHARE)) if MAIN_COST_SHARE in stats else 1.0
     back = None
     out = []
-    for pool, (cost_field, pool_field) in UNPAYABLE_POOLS.items():
+    for pool, (cost_field, pool_field, use_field) in UNPAYABLE_POOLS.items():
         if cost_field not in stats or pool_field not in stats or cost_replaced(stats, pool):
             continue
+        if number(stats.get(use_field)) > 0:
+            continue  # (A67-115: a per-use cost: PoB's per-use check and the sustain score cover it)
         cost = number(stats.get(cost_field)) * paid
         if cost <= 0:
             continue

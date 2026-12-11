@@ -41,3 +41,13 @@ def test_it_is_a_hard_deficit():
     import inspect
     src = inspect.getsource(ob.Objective)
     assert "unpayable_per_second(stats)" in src and "cost a second is more than the build has\", short, True" in src
+
+
+def test_an_affordable_per_use_skill_is_not_flagged_however_fast_it_is_used():
+    # (AUDIT75 A67-115) 200 Mana, 30 regen, 20 a use at 12 uses a second: 240 a second, every use affordable
+    stats = {"ManaCost": 20.0, "ManaPerSecondCost": 240.0, "ManaUnreserved": 200.0, "ManaRegenRecovery": 30.0}
+    assert ob.unpayable_per_second(stats) == []
+    # the same per-second cost from a channel (no per-use cost) is flagged
+    assert [p for p, _ in ob.unpayable_per_second(dict(stats, ManaCost=0.0))] == ["Mana"]
+    # and 19147's CI + The Covenant (per-use costs 0, as PoB read it) is still caught
+    assert [p for p, _ in ob.unpayable_per_second(dict(COVENANT_CI, LifeCost=0.0, ManaCost=0.0))] == ["Life"]
