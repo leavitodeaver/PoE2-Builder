@@ -28,6 +28,8 @@ function route() {
   }
   document.title = `${PAGE_TITLES[page]} · PoE2 Builder`;
   if (page === "library") refreshLibrary();
+  const ask = document.getElementById("library-ask"); // (UI10; F36) a question left on the Library goes when you leave
+  if (ask && page !== "library") ask.hidden = true;
   if (page === "result" && arg && arg !== shownResult) openResult(arg);
   if (page === "build") requestTree?.redraw?.(); // a canvas sized while hidden draws once shown
   if (page === "result") resultTree?.redraw?.();

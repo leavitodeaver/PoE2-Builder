@@ -62,6 +62,29 @@ TABLE = [
     ("hunters", _items("Hunter's Talisman", "Hunt"), ["Hunter's Talisman"]),
     # no letters: plain containment
     ("+5", _items(("x", "+5% to y"), "z"), ["x"]),
+    # (UI10; UIBREAK3 F33) one text word can't fill two query words: 'fire' + 'res' inside 'Fires' / 'Firestarter' no
+    # longer match; a real Fire Resistance line does
+    ("fire res", _items("Firestarter", ("Oil Barrage", "Fires Projectiles"), ("Multishot I", "Fires an additional Projectile"),
+                        ("Breath of Fire", "Damage Penetrates Fire Resistance"), ("Pyre", "Fires arcing Projectiles; +10% to Fire Resistance")),
+     ["Breath of Fire", "Pyre"]),
+    # ... words on one stat line rank above words spread over several lines
+    ("fire res", _items(("Spread", "Fire an arrow · +10% to Chaos Resistance"), ("Line", "Fire Bolt · +10% to Fire Resistance")),
+     ["Line", "Spread"]),
+    # ... a query word equal to a whole word beats one starting a longer word (UIBREAK3's tree: Firestarter was first)
+    ("fire res", _items(("Firestarter", "Enemies Ignited by you have -5% to Fire Resistance"),
+                        ("Breath of Fire", "Damage Penetrates 15% Fire Resistance")), ["Breath of Fire", "Firestarter"]),
+    # ... an inside-word match takes a word no other query word took
+    ("shock electro", _items("Electroshock", ("Volt", "Electrocute and Shock")), ["Volt"]),
+    # (UI10; UIBREAK3 F34) numbers in a query with letters count: 'row 069' finds row 069 only; 'uibreak3' isn't 'uibreak2'
+    ("row 069", _items("UIBREAK2 row 001", "UIBREAK2 row 069", "UIBREAK2 row 070"), ["UIBREAK2 row 069"]),
+    ("uibreak3", _items("UIBREAK2 row 001", "UIBREAK3 dup"), ["UIBREAK3 dup"]),
+    ("uibreak", _items("UIBREAK2 row 001", "UIBREAK3 dup"), ["UIBREAK3 dup", "UIBREAK2 row 001"]),
+    # (the manager's ruling 11 Dec 09:15) a number in a query matches a WHOLE number: not 50, not 5.5
+    ("life 5", _items(("A", "+50 to maximum Life"), ("B", "+5 to maximum Life"), ("C", "+10 to maximum Life"),
+                      ("D", "+5.5 to maximum Life")), ["B"]),
+    ("+5", _items(("A", "+50 to Spirit"), ("B", "+5% to Critical Hit Chance"), ("C", "+(5-10) to Life"), ("D", "+5.5% x"),
+                  ("E", "Gain +5 to Strength")), ["B", "E"]),
+    ("30%", _items(("A", "130% more"), ("B", "30% more"), ("C", "1.30% x")), ["B"]),
     # every word must match
     ("crit fire", _items("Critical Hit Chance", ("Searing Crits", "Critical Hits with Fire Damage")), ["Searing Crits"]),
 ]
@@ -79,11 +102,13 @@ def test_highlighted_parts(tmp_path):
         {"query": "crit chance", "items": [], "highlight": "+5% to Critical Hit Chance"},
         {"query": "es", "items": [], "highlight": "+20 to maximum Energy Shield"},
         {"query": "shock", "items": [], "highlight": "Electroshock"},
+        {"query": "fire res", "items": [], "highlight": "Fires an additional Projectile"},
     ])
     text = "+5% to Critical Hit Chance"
     assert [text[s:e] for s, e in got[0]["spans"]] == ["Critical", "Chance"]  # (an abbreviation marks its whole word)
     assert [("+20 to maximum Energy Shield")[s:e] for s, e in got[1]["spans"]] == ["Energy", "Shield"]
     assert [("Electroshock")[s:e] for s, e in got[2]["spans"]] == ["shock"]
+    assert [("Fires an additional Projectile")[s:e] for s, e in got[3]["spans"]] == ["Fire"]  # (UI10; F33: 'res' not inside 'Fires')
 
 
 @pytest.mark.parametrize("tree_file", sorted((ROOT / "data").glob("pob-*/tree.json")), ids=lambda p: p.parent.name)
@@ -251,11 +276,48 @@ def test_search_text_gives_gems_uniques_and_augments_their_lines():
     joined = json.dumps(got)
     assert len(joined) < 1_200_000 and "[Critical|" not in joined and "{0}" not in joined
     crit = lambda key: {n for n, t in got[key].items() if "critical hit chance" in t.lower()}
-    assert {"Ambush", "Supercritical"} <= crit("supports"), sorted(crit("supports"))
+    # (UI10; the manager 11 Dec 09:15) the examples come from the data the test runs on: 1.0 (build 27312575) took
+    # Ambush's Critical Hit Chance line away (it inflicts Critical Weakness now), so a fixed 'Ambush' failed. Every
+    # support whose own stats are described with 'Critical Hit Chance' must be found by it; Supercritical has such a
+    # line in 0.5 and 1.0
+    from builder.ledger.coverage import game_set_stats
+    from builder.web.lore import tables_dir
+    from builder.web.search_text import compact, read_templates
+
+    tables = tables_dir(web.lore.root)
+    if tables is not None:
+        templates = read_templates(tables.parent / "files" / "data" / "statdescriptions")
+        sets = game_set_stats(tables)
+        by_name = {g["name"]: g for g in data.gems if g.get("name")}
+        expected = {name for name in data.supports if name in by_name and any(
+            "critical hit chance" in compact(templates.get(stat, "")).lower()
+            for _, ids in sets.get(by_name[name].get("grantedEffectId") or "", []) for stat in ids)}
+        assert len(expected) >= 3 and expected <= crit("supports"), sorted(expected - crit("supports"))
+    assert "Supercritical" in crit("supports"), sorted(crit("supports"))
     assert len(crit("uniques")) >= 30 and "Assailum" in crit("uniques")
     assert "Fire Resistance" in got["augments"]["Desert Rune"]
     # a gem's stat lines come through the game's own descriptions: Controlled Destruction's 'cannot deal Critical Hits'
     assert "Supported Skills cannot deal Critical Hits" in got["supports"]["Controlled Destruction"]
+
+
+def test_search_text_lines_read_as_shown():
+    # (UI10; UIBREAK3 F35) the picker's 'why' line showed a literal '\n', the panel's '@', and lines with their numbers
+    # cut ('% more Movement Speed'), so '+5' found nothing: lines now read as shown, a placeholder as '#'
+    from builder.web import app as web
+    from builder.web.search_text import compact
+
+    assert compact("Supported Skills have {0}% more Critical Hit Chance") == "Supported Skills have #% more Critical Hit Chance"
+    assert compact("Additional Wolves Summoned if target is [Rarity|Rare]@{0:+d}") == "Additional Wolves Summoned if target is Rare: +#"
+    assert compact("More Energy Shield Recharge Rate@{0}%") == "More Energy Shield Recharge Rate: #%"
+    assert compact(r"Mobility penalty while\nusing Supported Skills") == "Mobility penalty while using Supported Skills"
+    assert compact("+(20-30)% to Fire Resistance") == "+(20-30)% to Fire Resistance"
+    got = web.search_text()
+    joined = json.dumps(got)
+    assert "\\\\n" not in joined and "@" not in joined, "a raw line is left"
+    assert len(joined) < 1_200_000, len(joined)
+    lines = [line for names in got.values() for text in names.values() for line in text.split(" · ")]
+    assert any(line.startswith("+5") for line in lines), "no line keeps its +5"
+    assert any("#% more" in text for text in got["supports"].values()), "no support keeps its number's place"
 
 
 def test_a_new_build_is_never_served_from_an_old_cache(tmp_path, monkeypatch):
@@ -343,3 +405,66 @@ def test_nothing_pushes_a_phone_page_sideways():
     assert "select { max-width: 100%; }" in css
     assert ".card, .result-section, .tab-panel { min-width: 0; overflow-wrap: anywhere; }" in css
     assert "minmax(min(340px, 100%), 1fr)" in css
+
+
+def test_check_a_build_judges_a_saved_result_against_its_own_request(tmp_path, monkeypatch):
+    # (UI10; UIBREAK3 F44) a saved result's code was judged against the Build form's request (on a fresh page the
+    # default floors: Chaos res >= 75 'x' where the result's own page said >= 20 'v'): it is judged against the result's
+    # own request unless the page asks for the form's ('against': 'form'), and the answer says which
+    from builder.web import app as web
+
+    (tmp_path / "20261211-1-k.json").write_text(json.dumps({"code": "CODE-K", "label": "Knight · Earthquake",
+                                                            "request": {"name": "Knight request", "level": 90},
+                                                            "dps": {"full": 10.0}}), encoding="utf-8")
+    monkeypatch.setattr(web, "RESULTS_DIR", tmp_path)
+    web._result_cards.clear()
+    judged = []
+
+    class Compiled:
+        issues = []
+
+        def __init__(self, request):
+            self.request = request
+
+        def check(self, facts):
+            judged.append(self.request.name)
+            return []
+
+    facts = {"className": "Warrior", "ascendClassName": "Knight", "level": 90, "allocated": 0, "ascendancyAllocated": 0,
+             "stats": {}, "warnings": [], "items": [], "skills": [], "groups": []}
+    monkeypatch.setattr(web.codes, "decode", lambda code: "<xml/>")
+    monkeypatch.setattr(web.engine, "facts_of", lambda xml: facts)
+    monkeypatch.setattr(web, "main_skill", lambda facts: None)
+    monkeypatch.setattr(web, "player_buttons", lambda facts: [])
+    monkeypatch.setattr(web, "compile_request", lambda request, data: Compiled(request))
+    form = {"name": "Form request"}
+    try:
+        own = web.inspect(web.InspectBody(code="CODE-K", request=form))
+        forced = web.inspect(web.InspectBody(code="CODE-K", request=form, against="form"))
+        other = web.inspect(web.InspectBody(code="CODE-X", request=form))
+    finally:
+        web._result_cards.clear()
+    assert judged == ["Knight request", "Form request", "Form request"], judged
+    assert own["checked_against"] == {"kind": "result", "request_name": "Knight request", "result": "20261211-1-k.json"}
+    assert forced["checked_against"] == {"kind": "form", "request_name": "Form request", "result_has_own": True}
+    assert other["checked_against"] == {"kind": "form", "request_name": "Form request", "result_has_own": False}
+    source = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "checkedAgainstNote(result.checked_against)" in source and "Judge against the Build form's request instead" in source
+
+
+def test_a_results_choose_one_options_name_their_parent():
+    # (UI10; UIBREAK3 F42) the result header never named the choose-one option taken (options are small nodes): the
+    # server gives each option taken its parent (the tree's isMultipleChoice node linked to it), by name, so older
+    # results get it too
+    from builder.web import app as web
+
+    nodes = {n["id"]: n for n in web.data.tree["nodes"]}
+    options = [n for n in nodes.values() if n.get("isMultipleChoiceOption")]
+    if not options:
+        pytest.skip("this tree has no choose-one options")
+    option = options[0]
+    parent = next(nodes[j]["name"] for j in option["linked"] if nodes.get(j, {}).get("isMultipleChoice"))
+    got = web.with_choice_parents([{"name": parent, "type": "Notable", "virtual": False},
+                                   {"name": option["name"], "type": "Normal", "virtual": False},
+                                   {"name": "Some small one", "type": "Normal", "virtual": False}])
+    assert got[1]["option_of"] == parent and "option_of" not in got[0] and "option_of" not in got[2], got

@@ -233,6 +233,11 @@ fieldset.ascendancies legend { font-size: 0.85rem; color: var(--muted); padding:
 .saved-list .open:hover { color: var(--heading); }
 .saved-list .empty { color: var(--muted); font-size: 0.9rem; padding: 6px 2px; border: 0; }
 .open-name { overflow-wrap: anywhere; }
+/* (UI10; UIBREAK3 F37) a long request name wrapped its date into a one-character column: the date goes under the
+   name, on one line, and the name has the row's whole width */
+.saved-list .open.request-entry { flex-direction: column; align-items: flex-start; gap: 2px; }
+.saved-list .open.request-entry > .open-name { max-width: 100%; }
+.saved-list .open.request-entry > .saved-when { white-space: nowrap; font-size: 0.8rem; }
 
 /* Results --------------------------------------------------------------------------------------------- */
 
@@ -587,6 +592,9 @@ button.primary.blocked { opacity: 0.5; cursor: not-allowed; filter: grayscale(0.
 /* (UI9) the Library's Find box */
 .library-find { display: flex; align-items: center; gap: 8px; }
 .library-find input { width: min(320px, 70vw); }
+/* (UI10; UIBREAK3 F36) the Library asks before it discards the Build form's unsaved edits */
+.library-ask { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--pending); font-size: 0.92rem; }
+.library-ask button { margin-top: 6px; }
 /* (UI9; UIBREAK2 F28) nothing pushes the page sideways on a phone (320 px, or ~200% zoom): a select is never wider than
    its box (the 'Optimize this part only' list's longest option made it 645 px), long unbroken words (stat ids like
    tempest_bell_area_of_effect_+%_final_per_1_unit_of_knockback) wrap, and the Settings columns shrink below 340 px */

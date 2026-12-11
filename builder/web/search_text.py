@@ -4,13 +4,16 @@ and skills that give Critical Hit Chance, not only those named so.
 
 - skills and supports: the gem's description (the game's ActiveSkills / GemEffects text, else PoB's), its tags, and the
   lines its stats show in game: every stat of its granted effect's stat sets (implicit, constant, per level; ignored
-  ones out: builder.ledger.coverage.game_set_stats) put through the game's own English stat descriptions (.csd), with
-  the numbers left out ("Supported Skills have % more Critical Hit Chance"). A stat with no description is hidden in
-  game and isn't searched.
-- uniques: every line of every version (PoB's unique text, its header lines out).
+  ones out: builder.ledger.coverage.game_set_stats) put through the game's own English stat descriptions (.csd), a
+  number's place shown as '#' ("Supported Skills have #% more Critical Hit Chance"). A stat with no description is
+  hidden in game and isn't searched.
+- uniques: every line of every version (PoB's unique text, its header lines out; 'Grants Skill: ...' kept).
 - augments (runes, soul cores, idols, talismans...): every line they give in any slot (PoB's runes.json).
 
-Compact: one string per name, lines joined by " · ", numbers and placeholders dropped, repeats dropped. Built once
+Compact: one string per name, lines joined by " · ", repeats dropped. (UI10; UIBREAK3 F35) Lines read as shown: real
+numbers kept (a unique's "+(20-30)% to Fire Resistance", a rune's "+5 ...", so '+5' finds them), a description's
+placeholder shown as '#' ('{0:+d}' as '+#'), the skill panel's 'Label@{0}' lines as 'Label: #', a description's
+literal backslash-n as a space (they showed raw in the picker's 'why' line). Built once
 per server and served by GET /api/search_text (separate from /api/options so the form's first draw doesn't wait for
 the .csd reading).
 """
@@ -30,21 +33,27 @@ CSD_FILES = ("active_skill_gem_stat_descriptions.csd", "gem_stat_descriptions.cs
 _BLOCK = re.compile(r"^description[^\n]*\n\t(\d+) ([^\n]+)\n\t(\d+)\n((?:\t\t[^\n]*\n)+)", re.M)
 _QUOTED = re.compile(r'"([^"]*)"')
 _PLACEHOLDER = re.compile(r"\{[^}]*\}")
-_NUMBER = re.compile(r"[+-]?\(?\d[\d.,\-()]*%?")
+_SIGNED = re.compile(r"\{\d*:\+d\}")  # (UI10; F35) a signed number's place: '+#'
 
 
 _MARKUP = re.compile(r"\[([^\]|]*)\|([^\]]*)\]")
 _WORD = re.compile(r"\[([^\]]*)\]")
 # PoB's unique-text header lines (not lines the item gives)
-_HEADER = re.compile(r"^[A-Z][A-Za-z ]*:")  # "League: ...", "Variant: Pre", "Implicits: 1", "Armour: 500"...
+_HEADER = re.compile(r"^(?!Grants Skill:)[A-Z][A-Za-z ]*:")  # "League: ...", "Variant: Pre", "Implicits: 1", "Armour: 500"...
+# (UI10; AUDIT76's NIT) but 'Grants Skill: ...' is a line the item gives: a unique is found by its granted skill
 
 
 def compact(line: str) -> str:
-    """A line as shown (GGG's [Key|Shown] markup -> Shown), without its numbers and placeholders: what's left is what a
-    search matches."""
+    """A line as shown (GGG's [Key|Shown] markup -> Shown): its numbers kept, a placeholder as '#' ('+#' signed), the
+    skill panel's 'Label@{0}' as 'Label: #', a literal backslash-n (and a line break) as a space. (UI10; UIBREAK3 F35:
+    the numbers were cut, '\\n' and '@' showed raw in the picker's 'why' line)"""
     text = _WORD.sub(lambda m: m.group(1), _MARKUP.sub(lambda m: m.group(2), line))
-    text = _PLACEHOLDER.sub("", text)
-    text = _NUMBER.sub("", text)
+    text = text.replace("\\n", " ").replace("\n", " ")
+    text = _SIGNED.sub("+#", text)
+    text = _PLACEHOLDER.sub("#", text)
+    if "@" in text:  # the skill panel's label@value
+        label, _, value = text.partition("@")
+        text = f"{label.strip()}: {value.strip()}" if value.strip() else label
     return re.sub(r"\s+", " ", text).strip(" ,.")
 
 

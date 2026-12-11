@@ -543,6 +543,9 @@ def read_owned(body: OwnedBody) -> dict:
 class InspectBody(BaseModel):
     code: str
     request: dict | None = None
+    # (UI10; UIBREAK3 F44, additive) "form": judge against `request` even when the code is a saved result's (by default
+    # a saved result's code is judged against that result's own request)
+    against: str | None = None
 
 
 def resolve_code(text: str) -> str:
@@ -576,11 +579,35 @@ def inspect(body: InspectBody) -> dict:
         # (UI9; UIBREAK2 F31, additive) the code is a saved result's: that result's figures, named beside these
         "result_match": result_with_code(code),
     }
-    if body.request is not None:
-        compiled = compile_request(parse_request(body.request), preview.data_for(parse_request(body.request), data))
+    # (UI10; UIBREAK3 F44) a saved result's code was judged against the Build form's request (the defaults on a fresh
+    # page: Chaos res >= 75 'x' where its own page said >= 20 'v'): it is judged against the result's own request,
+    # unless the page asks for the form's; `checked_against` says which
+    judged = body.request
+    result["checked_against"] = None
+    own = saved_request_of(result["result_match"]) if body.against != "form" else None
+    if own is not None:
+        judged = own
+        result["checked_against"] = {"kind": "result", "request_name": own.get("name"), "result": result["result_match"]["name"]}
+    elif body.request is not None:
+        result["checked_against"] = {"kind": "form", "request_name": body.request.get("name"),
+                                     "result_has_own": result["result_match"] is not None}
+    if judged is not None:
+        request = parse_request(judged)
+        compiled = compile_request(request, preview.data_for(request, data))
         result["checks"] = [check.__dict__ for check in compiled.check(facts)]
         result["issues"] = [issue.__dict__ for issue in compiled.issues]
     return result
+
+
+def saved_request_of(match: dict | None) -> dict | None:
+    """(UI10; F44) The request a saved result was searched with (its file's "request"), or None."""
+    if not match:
+        return None
+    try:
+        request = json.loads((RESULTS_DIR / match["name"]).read_text(encoding="utf-8")).get("request")
+    except (OSError, ValueError, KeyError):
+        return None
+    return request if isinstance(request, dict) else None
 
 
 @app.get("/api/settings")
@@ -771,6 +798,29 @@ def list_results(detail: bool = False) -> list[dict]:
     return [{"name": p.name, "saved_at": p.stat().st_mtime, **(result_card(p) if detail else {})} for p in paths]
 
 
+_choice_parents: dict[str, str] | None = None
+
+
+def with_choice_parents(nodes: list[dict]) -> list[dict]:
+    """(UI10; UIBREAK3 F42) The result's ascendancy passives, each choose-one OPTION (the tree's isMultipleChoiceOption:
+    Crusade of Faith under Lead the Crusade, Point Blank / Far Shot under Projectile Proximity Specialisation, the
+    Pathfinder's Concoctions ...) given `option_of`: its parent's name (the linked isMultipleChoice node). The options
+    are small nodes, so the header counted them in 'N small passives' and never named the choice. By name: a saved
+    result lists names only (older results too)."""
+    global _choice_parents
+    if _choice_parents is None:
+        tree_nodes = {n["id"]: n for n in data.tree["nodes"]}
+        _choice_parents = {}
+        for node in tree_nodes.values():
+            if node.get("isMultipleChoiceOption") and node.get("name"):
+                parent = next((tree_nodes[j].get("name") for j in node.get("linked") or []
+                               if (tree_nodes.get(j) or {}).get("isMultipleChoice")), None)
+                if parent:
+                    _choice_parents[node["name"]] = parent
+    return [dict(n, option_of=_choice_parents[n["name"]]) if not n.get("virtual") and n.get("name") in _choice_parents
+            else n for n in nodes]
+
+
 @app.get("/api/results/{name}")
 def get_result(name: str) -> dict:
     path = RESULTS_DIR / name
@@ -778,6 +828,9 @@ def get_result(name: str) -> dict:
         raise HTTPException(404, "no such result")
     result = json.loads(path.read_text(encoding="utf-8"))
     result["saved_as"] = name  # (SEARCHD1: the page's Continue / Optimize-one-part buttons name the result by it)
+    # (UI10; UIBREAK3 F42) a choose-one option taken names its parent, so the header can say which was chosen
+    if result.get("ascendancy_nodes"):
+        result["ascendancy_nodes"] = with_choice_parents(result["ascendancy_nodes"])
     if result.get("gear"):
         # The shopping list at today's prices (the one saved with the run had the prices of its day)
         request = BuildRequest.model_validate(result["request"])

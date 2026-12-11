@@ -816,8 +816,113 @@ const nameClash = await (async () => {
   doc.getElementById('name').value = 'My build';
   await context.save(); await settle();
   buttons().find((b) => b.textContent === 'Replace it').fire('click'); await settle();
+  // (UI10; UIBREAK3 F38) a name differing only by case (and outer spaces) is the same name: it asks too
+  vm.runInContext('currentId = null; currentVersion = null', context);
+  doc.getElementById('name').value = '  MY BUILD ';
+  issues.replaceChildren();
+  const before = posts.length;
+  await context.save(); await settle();
+  const caseAsked = { text: issues.textContent, posted: posts.length - before };
   context.fetch = oldFetch;
-  return { asked, posts };
+  return { asked, posts, caseAsked };
+})();
+// (UI10; UIBREAK3 F36) the Library's 'New request' and a row's open ask before discarding unsaved edits, then show
+// the form; with nothing unsaved they don't ask
+const discard = await (async () => {
+  const oldFetch = context.fetch;
+  context.fetch = (url) => {
+    const u = String(url);
+    const body = u === '/api/requests' ? [{ id: 7, name: 'Other', updated_at: 1795808574 }]
+      : u === '/api/requests/7' ? { name: 'Other', require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {}, saved_version: 2 } : {};
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  };
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  const ask = doc.getElementById('library-ask');
+  const buttons = () => ask.querySelectorAll('button');
+  const name = doc.getElementById('name');
+  vm.runInContext('options.defaults = { name: "", require: {}, forbid: {}, floors: { resists: {}, max_hit: {} }, budget: {} }', context);
+  const edit = (text) => { name.value = text; doc.getElementById('request-form').fire('input'); };
+  const state = () => ({ asked: !ask.hidden, name: name.value, hash: context.location.hash });
+  vm.runInContext('newRequest()', context); await settle();
+  context.location.hash = '#/library';
+  edit('Unsaved work');
+  await vm.runInContext('startNewRequest()', context); await settle();
+  const asked = { ...state(), text: ask.textContent, buttons: buttons().map((b) => b.textContent) };
+  buttons().find((b) => b.textContent === 'Keep editing').fire('click'); await settle();
+  const kept = state();
+  context.location.hash = '#/library';
+  await vm.runInContext('startNewRequest()', context); await settle();
+  buttons().find((b) => b.textContent === 'Discard them').fire('click'); await settle();
+  const discarded = state();
+  context.location.hash = '#/library';
+  await vm.runInContext('startNewRequest()', context); await settle();
+  const clean = state();
+  context.location.hash = '#/library';
+  edit('Unsaved again');
+  await vm.runInContext('refreshSaved()', context); await settle();
+  // (UI10; UIBREAK3 F37) the row: the name in its own box, the date under it
+  const rowButton = doc.getElementById('saved-list').querySelectorAll('button').find((b) => b.textContent.startsWith('Other'));
+  const row = { cls: rowButton.className, kids: rowButton.children.map((c) => c.className), date: rowButton.children[1]?.textContent.startsWith('Saved ') };
+  rowButton.fire('click'); await settle();
+  const openAsked = { ...state(), text: ask.textContent };
+  buttons().find((b) => b.textContent === 'Discard them').fire('click'); await settle();
+  const opened = state();
+  context.fetch = oldFetch;
+  return { asked, kept, discarded, clean, openAsked, opened, row };
+})();
+// (UI10; UIBREAK3 F44) Check a build says which request its rows judge; its button asks for the other one
+const against = await (async () => {
+  const bodies = [];
+  const oldFetch = context.fetch;
+  context.fetch = (url, init = {}) => {
+    if (String(url) === '/api/inspect') {
+      const body = JSON.parse(init.body);
+      bodies.push(body.against ?? null);
+      const own = body.against !== 'form';
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({
+        summary: { className: 'Warrior', ascendClassName: 'Knight', level: 90, allocated: 1, ascendancyAllocated: 0 },
+        mainSkill: 'Earthquake', buttons: [], stats: {}, warnings: [], items: [], result_match: null, issues: [],
+        checks: [{ label: 'Chaos resistance', requested: own ? '≥ 20' : '≥ 75', delivered: '56', ok: own }],
+        checked_against: own ? { kind: 'result', request_name: 'Knight request', result: 'k.json' }
+          : { kind: 'form', request_name: '', result_has_own: true } }) });
+    }
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+  };
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setImmediate(r)); };
+  doc.getElementById('inspect-code').value = 'CODE-K';
+  doc.getElementById('inspect').disabled = false;
+  await context.inspect(); await settle();
+  const out = doc.getElementById('inspect-result');
+  const note = () => out.querySelector('.checked-against');
+  const first = { note: note()?.textContent ?? null, row: out.querySelector('tbody')?.textContent ?? null };
+  note().querySelector('button').fire('click'); await settle();
+  const second = { note: note()?.textContent ?? null, row: out.querySelector('tbody')?.textContent ?? null };
+  context.fetch = oldFetch;
+  return { bodies, first, second };
+})();
+// (UI10; UIBREAK3 F42) a choose-one option taken is named beside its parent, not counted as a small passive
+const choiceLine = vm.runInContext(`ascendancyNodesLine({ summary: { ascendClassName: "Knight" }, ascendancy_nodes: [
+  { name: "Glorious Entrance", type: "Notable" }, { name: "Lead the Crusade", type: "Notable" },
+  { name: "Crusade of Faith", type: "Normal", option_of: "Lead the Crusade" }, { name: "Knight", type: "Normal" },
+  { name: "Lone Choice", type: "Normal", option_of: "Untaken Parent" }] }).textContent`, context);
+// (UI10; UIBREAK3 F40) the status line follows the server's phase until a build is scored, then the progress line;
+// a run that ends with none scored says Finished (not "Starting…")
+const runLine = await (async () => {
+  const oldFetch = context.fetch;
+  const oldTimeout = context.setTimeout;
+  context.setTimeout = () => 0;
+  const answer = (run) => { context.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(run) }); };
+  const base = { id: 41, status: 'running', stopping: false, started: Date.now() / 1000, seconds: 600, next: 1, name: 'x', synopsis: null };
+  const status = () => doc.getElementById('run-status').textContent;
+  const out = {};
+  answer({ ...base, events: [] }); await context.pollRun(41); out.none = status();
+  answer({ ...base, events: [{ t: 3, kind: 'status', message: 'Screening 393 skills' }] }); await context.pollRun(41); out.screening = status();
+  answer({ ...base, events: [{ t: 9, kind: 'progress', evals_per_second: 5, tasks: 2, evals: 20, leader: 'Spark', leader_dps: 100, phase: 'searching' }] });
+  await context.pollRun(41); out.scored = status();
+  answer({ ...base, id: 42, events: [{ t: 3, kind: 'status', message: 'Screening 393 skills' }] }); await context.pollRun(42);
+  answer({ ...base, id: 42, status: 'done', events: [], result: null }); await context.pollRun(42); out.endedUnscored = status();
+  context.fetch = oldFetch; context.setTimeout = oldTimeout;
+  return out;
 })();
 // (UI9; UIBREAK2 F30) Settings: a workers change the server refuses puts the select back and says so
 const workersFail = await (async () => {
@@ -840,6 +945,10 @@ const workersFail = await (async () => {
 const minutes = Object.fromEntries(['0', '1e', '', '2.5', '-5', '5', '240', '241', ' 30 ']
   .map((v) => [v, vm.runInContext('minutesProblem', context)(v, v === '1e')]));
 console.log(JSON.stringify({
+  runLine,
+  choiceLine,
+  against,
+  discard,
   nameClash,
   workersFail,
   minutes,

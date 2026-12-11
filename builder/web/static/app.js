@@ -916,9 +916,11 @@ async function refreshSaved() {
   if (!saved.length) list.append(el("li", { class: "empty" }, "Nothing saved yet."));
   for (const entry of saved) {
     list.append(el("li", { class: entry.id === currentId ? "active" : "" },
-      el("button", { type: "button", class: "open", onclick: () => openRequest(entry.id) }, entry.name,
+      // (UI10; UIBREAK3 F37) the name in its own box (it wraps), so a long one can't squeeze the date to one character
+      el("button", { type: "button", class: "open request-entry", onclick: () => askBeforeDiscard(`Opening "${entry.name}"`, () => openRequest(entry.id)) },
+        el("span", { class: "open-name" }, entry.name),
         // (UI9; UIBREAK2 F29) when it was last saved, so rows can be told apart
-        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, ` · ${when(entry.updated_at)}`) : null),
+        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, `Saved ${when(entry.updated_at)}`) : null),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
   globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies
@@ -935,8 +937,32 @@ async function openRequest(id) {
 async function deleteRequest(entry) {
   if (!confirm(`Delete "${entry.name}"?`)) return;
   await api(`/api/requests/${entry.id}`, { method: "DELETE" });
-  if (entry.id === currentId) newRequest();
+  // (UI10; UIBREAK3 F36) deleting the saved row the form has open: unsaved edits stay in the form, as a new request
+  if (entry.id === currentId) {
+    if (hasUnsavedEdits()) { currentId = null; currentVersion = null; } else newRequest();
+  }
   refreshSaved();
+}
+
+/** (UI10; UIBREAK3 F36) Library > 'New request' (and opening another row) wiped the Build form's unsaved edits with no
+ * word, and the page stayed on the Library, so nothing visible happened. With unsaved edits it now asks in the page
+ * (Discard them / Keep editing); then it goes to the form. */
+function askBeforeDiscard(what, proceed) {
+  const box = $("library-ask");
+  const done = async () => { box.hidden = true; await proceed(); };
+  if (!hasUnsavedEdits()) return done();
+  const name = $("name").value.trim();
+  const button = (label, onclick) => el("button", { type: "button", onclick }, label);
+  box.replaceChildren(`The Build form has changes you haven't saved${name ? ` ("${name}")` : ""}. ${what} discards them. `,
+    button("Discard them", done), " ",
+    button("Keep editing", () => { box.hidden = true; globalThis.go?.("build"); }));
+  box.hidden = false;
+  box.querySelector("button")?.focus();
+}
+
+/** (UI10; F36) the Library's 'New request': asks first if the form has unsaved edits, then shows the fresh form. */
+function startNewRequest() {
+  return askBeforeDiscard("Starting a new request", () => { newRequest(); globalThis.go?.("build"); });
 }
 
 function newRequest() {
@@ -952,18 +978,22 @@ let currentVersion = null;
 
 /** (UI8; the manager 21:36) 'Save as new' names the copy apart from the saved ones: '<name> (copy)', then (copy 2), ... */
 async function copyName(name) {
-  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => entry.name));
+  const taken = new Set(((await api("/api/requests").catch(() => [])) || []).map((entry) => String(entry.name).trim().toLowerCase())); // (UI10; F38)
   const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
   for (let n = 1; ; n += 1) {
     const candidate = `${base} (copy${n > 1 ? ` ${n}` : ""})`;
-    if (!taken.has(candidate)) return candidate;
+    if (!taken.has(candidate.trim().toLowerCase())) return candidate;
   }
 }
 
-/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null. */
+/** (UI10; UIBREAK3 F38) Names compared as a person reads them: case and outer spaces don't count. */
+const sameName = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+/** (UI9; UIBREAK2 F29) Another saved request with this name (not the one this tab has open), or null.
+ * (UI10; F38) 'UIBREAK3 dup' and 'uibreak3 DUP' are the same name. */
 async function nameTaken(name) {
   const saved = await api("/api/requests").catch(() => []);
-  return (Array.isArray(saved) ? saved : []).find((entry) => entry.name === name && entry.id !== currentId) || null;
+  return (Array.isArray(saved) ? saved : []).find((entry) => sameName(entry.name, name) && entry.id !== currentId) || null;
 }
 
 async function save(choice = null, target = null) {
@@ -1087,7 +1117,23 @@ function checkDpsNote(match) {
       + (typeof match.pob_dps === "number" ? ` (PoB with the search's assumptions: ${formatNumber(match.pob_dps)})` : "") + "."] : null);
 }
 
-async function inspect() {
+/** (UI10; UIBREAK3 F44) Which request the 'Requested vs delivered' rows judge, with a button for the other one. */
+function checkedAgainstNote(against) {
+  if (!against) return null;
+  const button = (label, value) => el("button", { type: "button", class: "against-switch", onclick: () => inspect(value) }, label);
+  if (against.kind === "result") {
+    return el("p", { class: "hint checked-against" },
+      `Judged against the request this saved result was searched with ("${against.request_name || "Untitled request"}"). `,
+      button("Judge against the Build form's request instead", "form"));
+  }
+  const fresh = currentId === null && !hasUnsavedEdits();
+  return el("p", { class: "hint checked-against" },
+    `Judged against the Build form's request ("${against.request_name || "Untitled request"}")`
+    + (fresh ? ": a fresh form, so the default floors. " : ". "),
+    against.result_has_own ? button("Judge against the saved result's own request", null) : null);
+}
+
+async function inspect(against = null) {
   const output = $("inspect-result");
   const button = $("inspect");
   const code = $("inspect-code").value.trim();
@@ -1099,7 +1145,7 @@ async function inspect() {
   output.replaceChildren(el("p", { class: "hint" }, "Calculating… (the first build takes a few seconds while PoB starts)"));
   let result;
   try {
-    result = await api("/api/inspect", { method: "POST", body: { code, request: readForm() } });
+    result = await api("/api/inspect", { method: "POST", body: { code, request: readForm(), ...(against ? { against } : {}) } });
   } catch (error) {
     output.replaceChildren(el("p", { class: "error-text" }, error.message));
     return;
@@ -1121,8 +1167,8 @@ async function inspect() {
   if (result.issues?.some((issue) => issue.level === "error")) {
     parts.push(el("p", { class: "error-text" }, "The request has errors (see Check request), so some rows may be missing."));
   }
-  if (result.checks) parts.push(...checksTable(result.checks));
-  output.replaceChildren(...parts);
+  if (result.checks) { const [head, table] = checksTable(result.checks); parts.push(head, checkedAgainstNote(result.checked_against), table); }
+  output.replaceChildren(...parts.filter(Boolean));
 }
 
 // Optimizer --------------------------------------------------------------------------------
@@ -1151,17 +1197,28 @@ function logLine(event) {
   return el("li", {}, el("span", { class: "t" }, t), text);
 }
 
+// (UI10; UIBREAK3 F40) the status line said "Starting…" the whole time a search screened / probed skills (110 s; to
+// the end of a run that scored nothing, its phase line already "Finished."): until the first scored build it names
+// the phase the server reports, and a run that ends with none says how it ended
+const runStatus = { id: null, scored: false, phase: "" };
+
 function showRun(run, events) {
   $("run-progress").hidden = false;
+  if (runStatus.id !== run.id) Object.assign(runStatus, { id: run.id, scored: false, phase: "" });
   const log = $("run-log");
   for (const event of events) {
+    if (event.kind === "status" && event.message) runStatus.phase = event.message;
     if (event.kind === "progress") {
+      runStatus.scored = true;
       $("run-status").textContent = `${formatNumber(event.evals_per_second)} evaluations/s across ${event.tasks} searches · `
         + `${formatNumber(event.evals)} so far · leading: ${event.leader} at ${formatNumber(event.leader_dps)} DPS (${event.phase})`;
       continue;
     }
     log.append(logLine(event));
     log.scrollTop = log.scrollHeight;
+  }
+  if (!runStatus.scored && run.status === "running" && !run.stopping) {
+    $("run-status").textContent = runStatus.phase ? `${runStatus.phase} · no build scored yet` : "Starting…";
   }
   const elapsed = Date.now() / 1000 - run.started;
   $("run-bar").style.width = `${Math.min(100, (100 * elapsed) / Math.max(run.seconds, 1))}%`;
@@ -1194,6 +1251,9 @@ async function pollRun(runId, since = 0) {
   $("run-bar").style.width = "100%";
   // (UI8; UIBREAK1 F25) how it ended, from the server's state (any tab, after a reload): not the last progress line
   if (run.status === "cancelled") $("run-status").textContent = "Stopped: the best build so far is kept.";
+  else if (!runStatus.scored) { // (UI10; F40) no progress line ever replaced "Starting…"
+    $("run-status").textContent = run.status === "error" ? "The run failed." : "Finished.";
+  }
   if (run.status === "error") {
     $("run-result").replaceChildren(el("p", { class: "error-text" }, "The run failed:"), el("pre", {}, run.error));
   } else if (run.result) {
@@ -1464,13 +1524,20 @@ function resultHeader(result) {
 function ascendancyNodesLine(result) {
   const nodes = result.ascendancy_nodes || [];
   if (!nodes.length) return null;
-  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone");
-  const small = nodes.length - named.length;
+  // (UI10; UIBREAK3 F42) a choose-one option taken (option_of: its parent, from the server) is named beside its
+  // parent, 'Lead the Crusade (Crusade of Faith)', not counted among the small passives
+  const chosen = {};
+  for (const n of nodes) if (n.option_of) (chosen[n.option_of] ??= []).push(n.name);
+  const parentTaken = new Set(nodes.filter((n) => chosen[n.name]).map((n) => n.name));
+  const named = nodes.filter((n) => n.virtual || n.type === "Notable" || n.type === "Keystone" || chosen[n.name]
+    || (n.option_of && !parentTaken.has(n.option_of)));
+  const small = nodes.filter((n) => !named.includes(n) && !(n.option_of && parentTaken.has(n.option_of))).length;
   const parts = [];
   named.forEach((n, i) => {
     if (i) parts.push(" · ");
     parts.push(n.virtual ? el("span", { class: "asc-node preview", title: options?.preview_note || "*1.0 preview" }, `${n.name}*`)
       : el("span", { class: "asc-node" }, tipThing("passives", n.name)));
+    for (const option of chosen[n.name] || []) parts.push(" (", el("span", { class: "asc-node asc-option" }, tipThing("passives", option)), ")");
   });
   if (small) parts.push(`${named.length ? " · " : ""}${small} small passive${small === 1 ? "" : "s"}`);
   return el("div", { class: "hero-ascendancy" }, el("strong", {}, `${result.summary.ascendClassName || "Ascendancy"}: `), ...parts);
@@ -2115,10 +2182,10 @@ async function start() {
   $("class_name").addEventListener("change", () => { renderAscendancies(readForm().ascendancies); renderClassCards(); });
   renderClassCards();
   $("league").addEventListener("change", () => { loadPrices(); loadCalibration(); loadVersionPricing(); });
-  $("new-request").addEventListener("click", newRequest);
+  $("new-request").addEventListener("click", () => startNewRequest()); // (UI10; F36)
   $("save").addEventListener("click", () => save());
   $("validate").addEventListener("click", validate);
-  $("inspect").addEventListener("click", inspect);
+  $("inspect").addEventListener("click", () => inspect()); // (UI10; F44: not the click event as `against`)
   $("optimize").addEventListener("click", optimize);
   $("request-form").addEventListener("input", scheduleCheck); // (UI3: the request checked as it changes)
   $("request-form").addEventListener("change", scheduleCheck);
