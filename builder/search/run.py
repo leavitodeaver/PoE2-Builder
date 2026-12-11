@@ -862,6 +862,20 @@ class Run:
             return [], ["no allowed skill deals damage in PoB with the allowed weapons"]
         return enumerate_skeletons(self.ctx, shortlist)
 
+    def seeded_past_screen(self, skeletons: list) -> None:
+        """(FINALIZE3; AUDIT79 A67-146) A screen that ran out of time with no damaging setup sets screen_unfinished, so the
+        early exit says "Not finished" (F39). But a PoB code's seed can still give the run skeletons, and the run goes on:
+        a later failure ("every search task failed", "finalizing failed") must then read as itself, not as "the time ran
+        out while it was still screening". So the flag goes once skeletons exist, and the screen's row says the main skill
+        came from the code (its "screened N of M" count stays true)."""
+        if not (skeletons and getattr(self, "screen_unfinished", None)):
+            return
+        cut = self.screen_unfinished
+        self.screen_unfinished = None
+        unfinished.note(self, "skill screen", "main skill choice", cut.get("screened", 0), cut.get("of", 0), "skill setups",
+                        "time ran out before any setup screened dealt damage; the search went on from your PoB code's "
+                        "main skill")
+
     def screen_more_until(self) -> float:
         """(FINALIZE2, F39) The run time the screen may keep going to when nothing it screened dealt damage: the run's time
         less finalize's planned time and two of the shortest probes (the least the run needs after it to deliver a build;
@@ -986,6 +1000,7 @@ class Run:
             skeletons, problems = self.skeletons(pool)
             if self.payload["request"].get("seed_code"):
                 skeletons = self.with_seed(pool, skeletons)
+                self.seeded_past_screen(skeletons)  # (FINALIZE3, AUDIT79 A67-146)
             self.emit("skeletons", count=len(skeletons), labels=[s.label for s in skeletons], problems=problems)
             if not skeletons:
                 return self.result_infeasible(problems)

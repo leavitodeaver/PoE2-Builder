@@ -218,3 +218,29 @@ def test_a_screen_extension_with_time_left_keeps_every_skeleton_that_fits():
     probe, finalize = run.plan(12)
     kept, _, _ = Run.fit_probes(run, skeletons, probe, finalize)
     assert kept == skeletons
+
+
+def test_a_seeded_run_past_a_cut_screen_fails_as_itself():
+    """(FINALIZE3; AUDIT79 A67-146) The screen ran out with nothing damaging, but the PoB code's seed gave the run a
+    skeleton: a later failure is headlined as itself ("Infeasible: ... every search task failed"), not as the screen's
+    "Not finished"; the screen's row says the main skill came from the code."""
+    run = make_run(60.0)
+    pool = Pool(lambda call, chunk: [])
+    skeletons, problems = run.skeletons(pool)
+    assert not skeletons and run.screen_unfinished
+    seed = [object()]  # (with_seed's answer: any non-empty skeleton list)
+    run.seeded_past_screen(seed)
+    assert not run.screen_unfinished
+    result = run.result_infeasible(problems + ["every search task failed"])
+    assert result["status"] == "infeasible" and "every search task failed" in result["reasons"]
+    rows = [r for r in run.unfinished if r["step"] == "skill screen"]
+    assert len(rows) == 1 and "PoB code" in rows[0]["detail"] and "no main skill was chosen" not in rows[0]["detail"]
+
+
+def test_a_seed_that_gives_nothing_keeps_not_finished():
+    """The seed failed to load (with_seed returns the empty list): the early exit still says Not finished."""
+    run = make_run(60.0)
+    pool = Pool(lambda call, chunk: [])
+    skeletons, problems = run.skeletons(pool)
+    run.seeded_past_screen([])
+    assert run.result_infeasible(problems)["status"] == "unfinished"
