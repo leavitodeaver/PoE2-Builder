@@ -71,9 +71,10 @@ def _tree(build: _DriftBuild) -> Tree:
              for i in set(LINKS)}
     nodes[1]["type"] = "AscendClassStart"
     tree.build, tree.round = build, 0
-    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, ASC),
+    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, ASC), forbidden_nodes=lambda *a: set(),
                                data=SimpleNamespace(tree={"classes": [{"name": "Druid", "startNode": 100}]}))
     tree.required_names, tree.relevant_skill, tree.fill_granted, tree.enforce = set(), None, None, None
+    tree.class_name, tree.ascendancy = None, None
     tree.resolve = build.resolve
     tree.narrowed_allocations = lambda *args: [[5], [6]]
     return tree

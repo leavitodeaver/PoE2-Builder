@@ -74,8 +74,9 @@ def _tree(build: _PathBuild, allocations: list[list[int]]) -> Tree:
              for i in set(LINKS)}
     nodes[1]["type"] = "AscendClassStart"
     tree.build, tree.round = build, 0
-    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, ASC),
+    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, ASC), forbidden_nodes=lambda *a: set(),
                                data=SimpleNamespace(tree={"classes": [{"name": "Ranger", "startNode": 100}]}))
+    tree.class_name, tree.ascendancy = None, None  # (TRAIN177, as GGG3 ee07417a7: the round reads the bans since 13e377a68)
     tree.required_names, tree.resolve, tree.relevant_skill, tree.fill_granted, tree.enforce = set(), None, None, None, None
     tree.narrowed_allocations = lambda *args: allocations
     return tree

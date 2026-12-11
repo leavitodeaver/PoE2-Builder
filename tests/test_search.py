@@ -1926,7 +1926,9 @@ def _ascendancy_tree(build: _AscendancyBuild):
     tree = Tree.__new__(Tree)
     nodes = {1: {}, 2: {"name": "Smith's Masterwork", "stats": ["Can only use a Normal Body Armour"]}, 3: {"stats": []}}
     tree.build, tree.round = build, 0
-    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, {1: [2, 3], 2: [1], 3: [1]}))
+    tree.ctx = SimpleNamespace(nodes=nodes, ascendancy_graph=lambda name: (1, {1: [2, 3], 2: [1], 3: [1]}),
+                               forbidden_nodes=lambda *a: set())  # (GGG3: the round reads the bans since 13e377a68)
+    tree.class_name, tree.ascendancy = None, None
     tree.required_names, tree.resolve, tree.relevant_skill, tree.fill_granted = set(), None, None, None
     tree.narrowed_allocations = lambda *args: [[2], [3]]
 

@@ -121,6 +121,7 @@ def test_the_plan_takes_the_rounds_time_from_the_search_as_a_regrow_step(switch_
     taken from the search, so the run's total time is the same; none on a short run."""
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TAIL", "0")  # (SEARCH69: the old plan, without the tail)
     monkeypatch.setenv("POE2_SEARCH_FINALIZE_TREE", "0")  # (SEARCH71: nor SEARCHT1's finalize tree pass)
+    monkeypatch.setenv("POE2_SEARCH_SPEND_POINTS", "0")  # (FINALIZE1: nor its point-spend reserve; test_finalize1 pins it)
     def plan(seconds):
         r = switch_on.Run.__new__(switch_on.Run)
         r.seconds, r.workers = seconds, 5
