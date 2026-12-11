@@ -21789,6 +21789,17 @@ def totem_place_cost_1_0(name: str | None) -> tuple[float, str]:
                                        f"costs {1 - k:.0%} less Mana") + f" (x{k:g} on PoB's 0.5 cost)")
 
 
+def totem_free_placer(skills: list, main) -> str | None:
+    """(RECHECK3E; the manager 14:06 ruling 3) under 1.0, the name of the skill that places the main's totem for no cost
+    (TOTEM_PLACE_COST_1_0's x0: Spell Totem, Summon Ballista Totem, Ancestral Warrior Totem): the main itself or a skill
+    in its group; None under 0.5 or where no such placer is found. recovery.totem_cost_10's fallback then stops charging
+    PoB's per-placement cost, as Assumptions.mana_cap already does (RECHECK3D 6d15745e4)."""
+    if not rules10.on() or main is None:
+        return None
+    group = [main] + [s for s in skills or [] if main.group is not None and s.group == main.group and s is not main]
+    return next((s.name for s in group if s.name in TOTEM_PLACE_COST_1_0 and TOTEM_PLACE_COST_1_0[s.name][0] == 0), None)
+
+
 def totem_place_rate(stats: dict) -> tuple[float, str]:
     """(MECHBB4, the note above) the totem main's placements a second as PoB charges its cost: (rate, how); 0 with no
     cost read (no placement cap then). PoB charges every totem's cost at its TotemPlacementSpeed (CalcOffence 6202-6204:
