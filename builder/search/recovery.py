@@ -3352,11 +3352,11 @@ def reflected_poison(texts: list[str], stats: dict) -> tuple[float, list[dict]]:
     dps = max(_num(stats.get("TotalPoisonDPS")) or _num(stats.get("PoisonDPS")), 0.0)
     # (MECHD30; Heartstopper's DoTs together, objective.heartstopper_together) the share of the fight you're Poisoned:
     # poisons_on_you's uncapped count n on you on average, P(at least one) = 1 - e^-n (Poisson, LOW-MEDIUM), each
-    # Poison's length the base 2 s x your Poison duration on you; no stack read: no uptime handed out (the DoT alone)
+    # Poison's length the base (boss_hits.poison_seconds(): 4 s under 1.0, 2 s under 0.5) x your Poison duration on you; no stack read: no uptime handed out (the DoT alone)
     from builder.search import boss_hits
 
     count = poisons_on_you(stats)[1]
-    hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.POISON_SECONDS * (
+    hidden = ({boss_hits.DOT_UPTIME_KEY: ("Poison", 1 - math.exp(-count), boss_hits.poison_seconds() * (
         (_num(stats.get("SelfPoisonDuration")) or 100.0) / 100)), boss_hits.DOT_SOURCE_KEY: "you"}
         if dps > 0 and count > 0 else {})  # (MECHD31, A66-100: your own Poison, independent of the boss's)
     return dps, [{**hidden,

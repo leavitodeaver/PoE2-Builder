@@ -9153,7 +9153,7 @@ class Assumptions:
             hs = {hs_objective.HEARTSTOPPER_LESS: heart_less, hs_objective.HEARTSTOPPER_MORE: heart_more}
             hs_rows = ", ".join(f"{what} {hs_objective.heartstopper_scale(hs, sec):.2f}x" for what, sec in (
                 ("a Bleed", hs_hits.BLEED_SECONDS), ("an Ignite", hs_hits.IGNITE_SECONDS),
-                ("a Poison", hs_hits.POISON_SECONDS)))
+                ("a Poison", hs_hits.poison_seconds())))
             hand_notes = hand_notes + [{
                 "label": "Heartstopper: damage over time taken, less in its first second, more after*",
                 "value": hs_rows, "confidence": "MEDIUM-LOW",
@@ -9234,7 +9234,7 @@ class Assumptions:
             hand_notes = hand_notes + reflect_notes
         if getattr(build, "self_poison", 0.0) and any(r10_models10.LIFE_FLASK_POISON.match(t.strip()) for t in texts):
             # (R10 MODEL12: 1.0's "Remove Poison on you when you use a Life Flask" at the build's Life Flask uses)
-            length = boss_hits.POISON_SECONDS * (number(seen.get("SelfPoisonDuration")) / 100
+            length = boss_hits.poison_seconds() * (number(seen.get("SelfPoisonDuration")) / 100
                                                  if "SelfPoisonDuration" in seen else 1.0)
             poison_cut, poison_cut_how = r10_models10.life_flask_poison_scale(
                 texts, lambda: passive_models.flask_uses(build), length)

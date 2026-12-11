@@ -498,7 +498,7 @@ def self_bleed_taken(stats: dict) -> float:
     return (bleed * (number(stats.get("PhysicalTakenDotMult")) if "PhysicalTakenDotMult" in stats else 1.0)
             * _heart(stats, "Bleed", boss_hits.BLEED_SECONDS)
             + poison * (number(stats.get("ChaosTakenDotMult")) if "ChaosTakenDotMult" in stats else 1.0)
-            * _heart(stats, "Poison", boss_hits.POISON_SECONDS))
+            * _heart(stats, "Poison", boss_hits.poison_seconds()))
 
 
 # (MECHC37) The boss's Ignites on you (boss_hits.boss_ailments_on_you, every build; plus the extra a "+N% chance to be

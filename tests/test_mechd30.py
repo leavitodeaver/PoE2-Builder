@@ -249,8 +249,8 @@ def test_your_reflected_poison_hands_its_uptime_to_heartstopper():
     dps, notes = recovery.reflected_poison(line, stats)
     kind, up, length = notes[0][boss_hits.DOT_UPTIME_KEY]
     n = recovery.poisons_on_you(stats)[1]
-    assert kind == "Poison" and up == pytest.approx(1 - math.exp(-n)) and length == pytest.approx(3.0)
-    assert boss_hits.pop_dot_uptimes(notes) == {"Poison": (pytest.approx(up), pytest.approx(3.0))}
+    assert kind == "Poison" and up == pytest.approx(1 - math.exp(-n)) and length == pytest.approx(boss_hits.poison_seconds() * 1.5)
+    assert boss_hits.pop_dot_uptimes(notes) == {"Poison": (pytest.approx(up), pytest.approx(length))}
     assert boss_hits.DOT_UPTIME_KEY not in recovery.reflected_poison(line, {"TotalPoisonDPS": 500.0})[1][0]
 
 
