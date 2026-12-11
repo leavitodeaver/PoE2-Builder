@@ -1640,7 +1640,7 @@
     "RESEARCH106 (10 Dec 2026): scratch/manager/research/uniques-1-0-r106.md and scratch/research106/uniques_1_0.tsv",
     "The note lists the item's full grant (it repeats the Blind and Cold Resistance lines 0.5 already has) and no Penetration: best judgment, 'Damage Penetrates 75% Cold Resistance' is GONE in 1.0 (MEDIUM; MECH147's reading, conditions.FROZEN_INVERT's note). The other reading (the Penetration kept) is an UNDERCOUNT here if true: RE-CHECK.",
     "PoB 0.5 doesn't read the inverted line (ModParser holds only the unconditional form): conditions.frozen_invert_mods models it from the boss's Frozen share (R10 MECH147).",
-    "A 'Grants Skill' line names a 1.0 skill with no data yet (no gem row in PoB 0.5 or the tool's gems): it grants nothing in the search, an UNDERCOUNT named here."
+    "Heart of Ice HAS data: PoB 0.5's gem row HeartOfIcePlayer (The Whispering Ice grants it; data/pob-bb52d6b368/gems.json), and its Chill in your Presence is modelled (conditions.HEART_OF_ICE, R10 MECH105): the granted skill counts. Whether 1.0 changes its numbers: RE-CHECK."
    ]
   },
   {
