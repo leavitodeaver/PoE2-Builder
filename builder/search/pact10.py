@@ -36,6 +36,11 @@ import re
 PACT_NODE_FIRE = 5.0  # (1.0.0 line 753) % of Damage as Extra Fire from the node
 PACT_FIRE_PER_100 = 4.0  # (poe2db 1.0, 8 Dec 2026, provisional) % as extra Fire per 100 current Mana
 PACT_COST_OF_MAX = 0.068  # (poe2db 1.0, 8 Dec 2026, provisional) additional cost, share of maximum Mana a cast
+# (RECHECK3B, 11 Dec; RECHECK3's MECHC103 verdict "DIFFERENT from 6.8%" narrowed) The 1.0 export's PyromanticPactPlayer
+# pyromantic_pact_max_mana_permyriad_to_add_to_non_channelled_spell_mana_cost runs 800 (level 1) down 10 a level to 610
+# (20) and 410 (40): 6.8% is exactly level 13's, the level poe2db's 1.0 page shows. The level the ascendancy node grants
+# (PassiveSkills AscendancyWitch1Notable9, GrantedSkill 753) is in no exported field (UNVERIFIED; the same open question
+# as Blood Reservoir's, RECHECK5): level 13 kept, LOW on the level; per level: 8.0% - 0.1% x (level - 1).
 PACT_HIGH_DOUBLE = 2.0  # (1.0.0 line 753: "both doubled while you have High Mana")
 HIGH_MANA = 0.65  # MEDIUM-LOW (RESEARCH101 R101-39): the note above
 PACT_TAG = "PyromanticPact10"
