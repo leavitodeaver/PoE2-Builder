@@ -916,9 +916,11 @@ async function refreshSaved() {
   if (!saved.length) list.append(el("li", { class: "empty" }, "Nothing saved yet."));
   for (const entry of saved) {
     list.append(el("li", { class: entry.id === currentId ? "active" : "" },
-      el("button", { type: "button", class: "open", onclick: () => askBeforeDiscard(`Opening "${entry.name}"`, () => openRequest(entry.id)) }, entry.name,
+      // (UI10; UIBREAK3 F37) the name in its own box (it wraps), so a long one can't squeeze the date to one character
+      el("button", { type: "button", class: "open request-entry", onclick: () => askBeforeDiscard(`Opening "${entry.name}"`, () => openRequest(entry.id)) },
+        el("span", { class: "open-name" }, entry.name),
         // (UI9; UIBREAK2 F29) when it was last saved, so rows can be told apart
-        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, ` · ${when(entry.updated_at)}`) : null),
+        entry.updated_at && globalThis.when ? el("span", { class: "hint saved-when" }, `Saved ${when(entry.updated_at)}`) : null),
       el("button", { type: "button", class: "icon", "aria-label": `Delete ${entry.name}`, onclick: () => deleteRequest(entry) }, "×")));
   }
   globalThis.filterLibrary?.(); // (UI9) the Library's Find box still applies

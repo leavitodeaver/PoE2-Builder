@@ -212,6 +212,10 @@ def test_rendered_result_has_icons_and_hover_cards(tmp_path):
     assert d["clean"] == {"asked": False, "name": "", "hash": "#/build"}, d
     assert d["openAsked"]["asked"] and d["openAsked"]["name"] == "Unsaved again" and 'Opening "Other"' in d["openAsked"]["text"], d
     assert d["opened"] == {"asked": False, "name": "Other", "hash": "#/build"}, d
+    # (UI10; UIBREAK3 F37) a Library row: its name in its own box, the date under it ('Saved ...'), so a long name can't
+    # squeeze the date
+    assert d["row"] == {"cls": "open request-entry", "kids": ["open-name", "hint saved-when"], "date": True}, d["row"]
+    assert ".saved-list .open.request-entry { flex-direction: column;" in (STATIC / "style.css").read_text(encoding="utf-8")
     clash = page["nameClash"]
     assert clash["asked"]["posts"] == 0 and 'already called "My build"' in clash["asked"]["text"], clash
     assert clash["asked"]["buttons"] == ["Replace it", "Save as new", "Cancel"], clash

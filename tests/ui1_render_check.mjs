@@ -860,12 +860,15 @@ const discard = await (async () => {
   context.location.hash = '#/library';
   edit('Unsaved again');
   await vm.runInContext('refreshSaved()', context); await settle();
-  doc.getElementById('saved-list').querySelectorAll('button').find((b) => b.textContent.startsWith('Other')).fire('click'); await settle();
+  // (UI10; UIBREAK3 F37) the row: the name in its own box, the date under it
+  const rowButton = doc.getElementById('saved-list').querySelectorAll('button').find((b) => b.textContent.startsWith('Other'));
+  const row = { cls: rowButton.className, kids: rowButton.children.map((c) => c.className), date: rowButton.children[1]?.textContent.startsWith('Saved ') };
+  rowButton.fire('click'); await settle();
   const openAsked = { ...state(), text: ask.textContent };
   buttons().find((b) => b.textContent === 'Discard them').fire('click'); await settle();
   const opened = state();
   context.fetch = oldFetch;
-  return { asked, kept, discarded, clean, openAsked, opened };
+  return { asked, kept, discarded, clean, openAsked, opened, row };
 })();
 // (UI10; UIBREAK3 F44) Check a build says which request its rows judge; its button asks for the other one
 const against = await (async () => {

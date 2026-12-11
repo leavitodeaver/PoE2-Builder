@@ -233,6 +233,11 @@ fieldset.ascendancies legend { font-size: 0.85rem; color: var(--muted); padding:
 .saved-list .open:hover { color: var(--heading); }
 .saved-list .empty { color: var(--muted); font-size: 0.9rem; padding: 6px 2px; border: 0; }
 .open-name { overflow-wrap: anywhere; }
+/* (UI10; UIBREAK3 F37) a long request name wrapped its date into a one-character column: the date goes under the
+   name, on one line, and the name has the row's whole width */
+.saved-list .open.request-entry { flex-direction: column; align-items: flex-start; gap: 2px; }
+.saved-list .open.request-entry > .open-name { max-width: 100%; }
+.saved-list .open.request-entry > .saved-when { white-space: nowrap; font-size: 0.8rem; }
 
 /* Results --------------------------------------------------------------------------------------------- */
 
