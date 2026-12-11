@@ -1489,6 +1489,23 @@ def leech_income(income: Income, stats: dict, level: float, texts=()) -> list[di
 # single instance of Life Leech at a time" is UNVERIFIED against PoB's several).
 FLAME_COLOUR = re.compile(r"^all flames of chayula that you manifest are (red|blue|purple)$", re.I)
 FLAME_POOLS = {"Life": ("FlameLife", "red", "LifeFlameLeechRecovery"), "Mana": ("FlameMana", "blue", "ManaFlameLeechRecovery")}
+# (POBAFIX4, POBA4 rank 478, an OVERCOUNT before) the build's lines that stop its Leech of a pool. PoB reads "Cannot Leech
+# Life / Mana" and "Cannot Leech or Regenerate Mana" as CannotLeech{Life,Mana} FLAGs, which stop only its hit Leech
+# (CalcOffence 4209-4211); our Leech sources outside PoB's hits (the Flames of Chayula here, Mana Drain's Leech in
+# models.mana_drain_income) read them through cannot_leech. The game's stats (checked: every Stats id holding
+# cannot_leech and their Mods users, game 26650308; PoB ModItemExclusive): base_cannot_leech ("Cannot Leech": PoB parses
+# nothing, ModCache 6842; no unique in PoB's data carries it), base_cannot_leech_life, base_cannot_leech_mana
+# (CannotLeechManaUnique__1_, HandWrapsUniqueMaximumManaIncrease3), cannot_leech_or_regenerate_mana (two uniques),
+# cannot_leech_when_on_low_life (part-time: not read here, the Low Life share's question; named) and
+# cannot_leech_life_from_critical_strikes (crits only; a flame's Leech is no crit: not read).
+CANNOT_LEECH = {"Life": re.compile(r"^Cannot Leech(?: Life)?$", re.I),
+                "Mana": re.compile(r"^Cannot Leech(?: Mana| or Regenerate Mana)?$", re.I)}
+
+
+def cannot_leech(texts: list[str], pool: str) -> str:
+    """The build's line that stops its Leech of `pool` (CANNOT_LEECH), or ""."""
+    pattern = CANNOT_LEECH.get(pool)
+    return next((t.strip() for t in texts if pattern and pattern.match(t.strip())), "")
 
 
 def flame_shares(texts: list[str]) -> tuple[dict[str, float], str]:
@@ -1512,6 +1529,9 @@ def flame_income(income: Income, stats: dict, flames: float, gain: dict, texts: 
     for pool, (key, hue, name) in FLAME_POOLS.items():
         pct = _num((gain or {}).get(key))
         if pct <= 0 or shares[hue] <= 0:
+            continue
+        if stop := cannot_leech(texts, pool):  # (POBAFIX4, rank 478)
+            income.parts.append(f"{hue.title()} Flames of Chayula: 0 {pool} (\"{stop}\": a flame's recovery is Leech)")
             continue
         want = flames * shares[hue] * pct / 100 * _num(stats.get(pool))
         kept = _num(stats.get(f"{pool}LeechRate")) + income.rates.get(LEECH_RESISTED[pool], 0.0)

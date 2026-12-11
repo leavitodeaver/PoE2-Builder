@@ -18216,6 +18216,9 @@ class Assumptions:
                if not s.get("disabled")]
         added: list[dict] = []
         drain = next((s for s in raw if s.get("name") == models.MANA_DRAIN), None)
+        texts = build._build_texts() if callable(getattr(build, "_build_texts", None)) else []
+        if drain is not None and recovery_mod.cannot_leech(texts, "Mana"):
+            drain = None  # (POBAFIX4, POBA4 rank 478, an OVERCOUNT before: "Cannot Leech Mana" stops Mana Drain's Leech)
         if drain is not None:
             own = drain.get("levelStats") or {}
             other = number(build.call("stats", fields=["ManaLeechRate"]).get("ManaLeechRate"))

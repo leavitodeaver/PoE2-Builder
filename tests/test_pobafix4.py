@@ -37,3 +37,25 @@ def test_lose_life_on_kill_counts_once_and_doesnt_net_a_gain_down():
     none = recovery.Income()
     recovery.kill_loss_income(none, [line], 500.0, 0.0, (0.0, 0.0, ""), life=3000.0)
     assert none.rates["LifeLostOnKill"] == 0.0
+
+
+def test_cannot_leech_lines_stop_the_flames_leech_of_that_pool():
+    """POBA4 rank 478 (an OVERCOUNT before): "Cannot Leech Mana" (and "Cannot Leech or Regenerate Mana", "Cannot Leech")
+    stopped PoB's hit Leech only; a Blue Flame of Chayula's Mana Leech (and Mana Drain's, through the same reader) went on."""
+    assert recovery.cannot_leech(["Cannot Leech Mana"], "Mana") == "Cannot Leech Mana"
+    assert recovery.cannot_leech(["Cannot Leech or Regenerate Mana"], "Mana")
+    assert recovery.cannot_leech(["Cannot Leech"], "Mana") and recovery.cannot_leech(["Cannot Leech"], "Life")
+    assert not recovery.cannot_leech(["Cannot Leech Mana"], "Life")
+    assert not recovery.cannot_leech(["Cannot Leech when on Low Life", "Cannot Leech Life from Critical Hits"], "Life")
+    stats = {"Life": 2000.0, "Mana": 1000.0, "LifeLeechInstanceRate": 0.0, "ManaLeechInstanceRate": 0.0,
+             "MaxLifeLeechRate": 400.0, "MaxManaLeechRate": 200.0}
+    gain = {"FlameLife": 5.0, "FlameMana": 5.0}
+    colours = ["All Flames of Chayula that you manifest are Red", "All Flames of Chayula that you manifest are Blue"]
+    free = recovery.Income()
+    recovery.flame_income(free, stats, 1.0, gain, colours, "test")
+    assert free.rates["ManaFlameLeechRecovery"] > 0 and free.rates["LifeFlameLeechRecovery"] > 0
+    stopped = recovery.Income()
+    recovery.flame_income(stopped, stats, 1.0, gain, [*colours, "Cannot Leech Mana"], "test")
+    assert stopped.rates["ManaFlameLeechRecovery"] == 0.0
+    assert stopped.rates["LifeFlameLeechRecovery"] == pytest.approx(free.rates["LifeFlameLeechRecovery"])
+    assert any("Cannot Leech Mana" in p for p in stopped.parts)
