@@ -18475,6 +18475,18 @@ class Assumptions:
             # line is on PoB's numbers now)
             busy = (self.remnant_presses(raw, self.main_skill())[1] or [{"value": 0.0}])[0]["value"]
             uses *= (1.0 - busy) / (1.0 - self.press_busy)
+        # (MECHD34; TESTFIX1's routed lead (a), an UNDERCOUNT of the Infused share on a Mana-short build) the casts the
+        # build's Mana pays for: PoB's Speed x the Mana cap's share (build.mana_cap_scale, mana_cap's cut on the main
+        # skill's casts, this pass's or a round behind). Before, the supply was spread over PoB's uncut casts (TESTFIX1's
+        # bare Spark: x0.178 sustained, ~0.09 casts/s against 0.139 Frost Bomb Infusions/s, read 28% Infused). Not for a
+        # `casts` given by the caller (its own rate) nor a totem main (its cut also sets its kept totems: mana_cap's note)
+        held = getattr(self, "cap_pass", None)
+        totem = held is not None and held[0] is not None and (bool(getattr(held[0], "by_totem", False))
+                                                              or number(getattr(held[0], "totem_limit", 0)) > 0)
+        paid = min(max(number(getattr(build, "mana_cap_scale", 1.0) or 1.0), 0.0), 1.0)
+        unpaid = uses
+        if casts is None and not totem and paid < 1.0:
+            uses *= paid
         have = supply[element] + supply["Any"]
         others, other_how = self.other_infusion_users(element)
         needed = uses * (1.0 - keep)
@@ -18488,6 +18500,7 @@ class Assumptions:
         seconds = infusion_pool_seconds(lines, element, supply)  # (MECHC46: each lasts this long; MECHC63: the pool)
         share = infusion_found(have, uses + others, keep, cap, seconds) if uses + others > 0 else float(have > 0)
         basis = (f"{have:.2f} {element} Infusions/s from {', '.join(used) or 'nothing'} for {uses:.2f} casts/s"
+                 + (f" (the {paid:.0%} of PoB's {unpaid:.2f} casts/s the Mana pays for)" if uses < unpaid else "")
                  + (f", {keep:.0%} of casts keeping theirs" if keep else "")
                  + (f"; shared with {other_how}, so {mine:.2f}/s reach the main skill" if others > 0 else "")
                  + f"; at most {cap} held (Infusions picked up at the cap are lost; random pickups, MEDIUM-LOW), each "
