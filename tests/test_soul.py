@@ -38,10 +38,13 @@ def test_the_decay_bonus_from_the_builds_own_sources(monkeypatch):
     build = _Build(decay_sources=[("Herald of Chayula", 20.0, 1.0)], objective=None)
     main = SimpleNamespace(name="Soul Extraction")
     mods, notes, added = soul.soul_model(build, main, {})
-    # Contagion level 20: 47 Decay/s, up 0.2 x 5 s = 100%; Herald 20/s: 67 against 334.5 removed at level 9
-    share = (47.0 + 20.0) / 334.5
+    # Contagion level 20: 2,817 / 60 Decay/s, up 0.2 x 5 s = 100%; Herald 20/s; against the 1.0 data's level-9 removal
+    # 18,516 / 60 = 308.6 a second (RECHECK4; poe2db's card said 334.5); the bonus 10x the base (14,028 / 1,403)
+    share = (2817 / 60 + 20.0) / (18516 / 60)
     more = next(m for m in mods if m.get("name") == "Damage")
-    assert more["type"] == "MORE" and more["value"] == pytest.approx(100 * 334.5 * share / 18.1, rel=1e-3)
+    assert more["type"] == "MORE" and more["value"] == pytest.approx(100 * 10 * share, rel=1e-3)
+    assert soul.soul_per_second_10(20) == pytest.approx((9096 / 60, 90958 / 60, 160087 / 60))
+    assert "poe2db's level-9 card" in notes[0]["basis"]
     assert added == 0 and "Rows" in notes[0]["basis"] and "without Decay x1.00" in notes[0]["play"]
     # no source: no bonus
     bare = _Build(decay_sources=[], objective=None, groups=lambda: [_Build.main_group(None)])
