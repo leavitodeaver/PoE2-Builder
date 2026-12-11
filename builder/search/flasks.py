@@ -516,13 +516,24 @@ def own_off_readings(build, gain: Charges, data: dict, kills: float, boss: str |
 DEFLECT_STOPS = re.compile(r"Deflected Hits cannot (?:directly )?inflict (Bleeding|Maim) on you", re.I)
 
 
+# (POBAFIX4, POBA4 rank 452, an OVERCOUNT before) "Immune to Maim" (immune_to_maim: the Corrupted jewel mod
+# CorruptionJewelMaimImmunity1 and the passive slow_mitigation8; checked: Stats ids holding maim with immune / cannot and
+# their Mods / PassiveSkills users, game 26650308) is PoB's MaimImmune FLAG, read only for its display (CalcDefence
+# 1980), so the boss's Maims still fed the Slow charms (boss_hits.slow_rate). It rides deflect_stops' tuple as
+# "MaimImmune": boss_hits.deflect_kept gives no landed hit that can Maim you. "Immune to Maim while Shapeshifted"
+# (part-time) isn't read: the Shapeshifted share's question (named).
+MAIM_IMMUNE = re.compile(r"^Immune to Maim$", re.I)
+
+
 def deflect_stops(texts: list[str]) -> tuple:
-    """("Bleed", "Maim", "LightStun") as far as the build's lines say a Deflected Hit can't inflict them on you."""
+    """("Bleed", "Maim", "LightStun", "MaimImmune") as far as the build's lines say a Deflected Hit can't inflict them
+    on you (and, MaimImmune, that no hit can Maim you)."""
     found = {m.group(1).lower() for t in texts for m in DEFLECT_STOPS.finditer(t)}
     from builder.search.recovery import DEFLECTED_NO_LIGHT_STUN  # (MECHC77: Atziri's Step, recovery.deflect_stun_split)
 
     stun = ("LightStun",) if any(DEFLECTED_NO_LIGHT_STUN.match(t.strip()) for t in texts) else ()
-    return tuple(name for name, word in (("Bleed", "bleeding"), ("Maim", "maim")) if word in found) + stun
+    immune = ("MaimImmune",) if any(MAIM_IMMUNE.match(t.strip()) for t in texts) else ()
+    return tuple(name for name, word in (("Bleed", "bleeding"), ("Maim", "maim")) if word in found) + stun + immune
 
 
 def boss_hits_gain(hit: dict) -> tuple:

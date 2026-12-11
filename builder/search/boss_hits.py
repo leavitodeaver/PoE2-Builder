@@ -1137,7 +1137,9 @@ def _bleed_share(name: str) -> float:
 # triggers read these rates). Deflection is kept against red-flash hits too, as the recovery check keeps it (#78, LOW).
 def deflect_kept(stats: dict, what: str) -> tuple[float, str]:
     """(share of landed hits that can still inflict `what`, "Bleed" or "Maim", on you; the note) under the build's
-    "Deflected Hits cannot inflict ... on you" lines."""
+    "Deflected Hits cannot inflict ... on you" lines (and "Immune to Maim": none, POBAFIX4 rank 452, flasks.MAIM_IMMUNE)."""
+    if what == "Maim" and "MaimImmune" in (stats.get("_deflect_stops") or ()):
+        return 0.0, " x 0 (Immune to Maim)"
     if what not in (stats.get("_deflect_stops") or ()):
         return 1.0, ""
     chance = min(max(number(stats.get("DeflectChance")), 0.0), 100.0) / 100

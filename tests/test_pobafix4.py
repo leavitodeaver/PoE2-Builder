@@ -59,3 +59,20 @@ def test_cannot_leech_lines_stop_the_flames_leech_of_that_pool():
     assert stopped.rates["ManaFlameLeechRecovery"] == 0.0
     assert stopped.rates["LifeFlameLeechRecovery"] == pytest.approx(free.rates["LifeFlameLeechRecovery"])
     assert any("Cannot Leech Mana" in p for p in stopped.parts)
+
+
+def test_immune_to_maim_stops_the_bosss_maims_feeding_the_slow_charms():
+    """POBA4 rank 452 (an OVERCOUNT before): "Immune to Maim" is PoB's MaimImmune, read for display only; the boss's
+    Maims still counted as Slows on you (boss_hits.slow_rate, the Slow charms' trigger)."""
+    from builder.search import boss_hits, flasks
+
+    assert "MaimImmune" in flasks.deflect_stops(["Immune to Maim"])
+    assert "MaimImmune" not in flasks.deflect_stops(["Immune to Maim while Shapeshifted"])
+    assert boss_hits.deflect_kept({"_deflect_stops": ("MaimImmune",)}, "Maim")[0] == 0.0
+    assert boss_hits.deflect_kept({"_deflect_stops": ("MaimImmune",)}, "Bleed")[0] == 1.0
+    stats = {"_boss": "Olroth, Origin of the Fall", "enemySkillTime": 2.0, "EvadeChance": 0.0,
+             "EffectiveBlockChance": 0.0}
+    plain, plain_how = boss_hits.slow_rate(stats, 0.5)
+    immune, immune_how = boss_hits.slow_rate({**stats, "_deflect_stops": ("MaimImmune",)}, 0.5)
+    assert plain is not None and immune is not None and immune < plain
+    assert "Immune to Maim" in immune_how
