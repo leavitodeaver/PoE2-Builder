@@ -13458,6 +13458,9 @@ STANCE_DAZE_SECONDS = 8.0  # (conditions.DAZE_SECONDS, KeywordPopups Daze: kept 
 # seconds or until the Daze Debuff ended, and did not refresh the Daze duration)". So each Broken Stance lasts the
 # refreshed Daze's STANCE_DAZE_SECONDS (or its 10 hits), and the boss stays Dazed all through it: it blocks no Daze
 # (the window's "cannot be Dazed again" falls inside a Daze). The Daze's own duration lines not read (the 8 s base, LOW).
+# (GAP4, 11 Dec; GAP2's STANCE_SECONDS "LOOKUP FAILED" row: VaultingImpactDazedPlayer has no base_skill_effect_duration
+# in 1.0) checked in the 1.0 files (27312575 KeywordPopups): BrokenStance "has the same duration as the Daze Debuff
+# applied to the enemy, and the duration is refreshed when applied", stores 20%; Daze "lasts for 8 seconds" (as 0.5).
 
 
 def stance_rules() -> tuple[float, bool]:
@@ -31950,6 +31953,14 @@ SHAPESHIFT_EVERY_SECOND_SLAM = re.compile(r"Every second Slam Skill you use whil
 EMPOWERMENT_EVERY_SECOND_SLAM = re.compile(r"^Every second Slam Skill you use yourself is Ancestrally Boosted$", re.I)
 KAOMS_BLESSING = re.compile(r"^The next Fire Spell you cast yourself after using a Warcry is Ancestrally Boosted$", re.I)
 ANCESTRAL_SPELL_MORE = 30  # AncestralBoostSpell: "30% more damage" (KeywordPopups)
+# (GAP4, 11 Dec; GAP2's ANCESTRAL_SPELL_MORE "LOOKUP FAILED" row) 1.0 (27312575) has no AncestralBoostSpell popup: its
+# one AncestralBoost popup reads "Ancestrally Boosted Strikes summon two ancestral spirits that Echo the Strike. Other
+# Ancestrally Boosted Skills have 30% more damage and 25% increased area of effect", so a boosted Spell keeps 30% more
+# (unchanged). Spells can still be boosted in 1.0 (checked: 1.0 stats spells_consume_x_endurance_charges_to_become_
+# ancestrally_boosted on SupportNgamahusFirePlayer, support_infernal_ancestors_spells_have_ancestral_boost_when_cast_
+# interval_ms on SupportAncestralInfernoPlayer, next_X_fire_spells_are_ancestrally_boosted_after_gaining_a_fire_infusion;
+# Kaom's Blessing is still a 1.0 PassiveSkills node; second source: 1.0.0.md lines 1082 / 1092 name both supports). Those
+# two new supports aren't modelled (preview/supports_gem2.json: "Not offered"): an UNDERCOUNT, FOR a modelling lane.
 # (MECHB118, R10: 1.0.0 lines 863-866; an UNDERCOUNT on Ancestrally Boosted Strike builds) "Ancestrally boosted strikes
 # now create 2 Ancestors with much improved behaviour across the game, often allowing you to hit the same target.
 # Ancestors deal damage as if they were you, but deal 50% Less Damage." (0.5: a boosted Strike targeted 2 additional

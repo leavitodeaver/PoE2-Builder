@@ -325,6 +325,10 @@ def banner_limit_10() -> tuple[float, str] | None:
 # stats[MAGMA_CDR_KEY], which the evidence pass fills from Magma Barrier's own skill (R10 MECH147, conditions.py's
 # MAGMA_BARRIER_NAME); where it is absent, 1 (said: an UNDERCOUNT where the build has Cooldown Recovery).
 MAGMA_CHARGE_UP_10 = 4.0  # (1.0.0 line 1059)
+# (GAP4, 11 Dec; GAP2's MAGMA_CHARGE_UP "LOOKUP FAILED" row: igneous_shield_charge_up_time_ms is gone in 1.0) checked in the
+# 1.0 files (27312575 GrantedEffectStatSets MagmaBarrierPlayer): base_cooldown_modifiable_repeat_interval_ms 4000 and
+# cooldown_recovery_modifiers_also_apply_to_repeat_interval (its 0.5 set: igneous_shield_charge_up_time_ms 8000): 4 s over
+# the skill's Cooldown Recovery, as above. No code reads the 0.5 stat id (constants only: conditions.MAGMA_CHARGE_UP).
 MAGMA_CDR_KEY = "_magma_cooldown_recovery"
 
 

@@ -96,3 +96,22 @@ def test_the_05_rules_never_apply_them(monkeypatch):
     assert r10_mechc2.rampage_mods("Rampage") == ([], [])
     assert models.totem_place_cost_1_0("Shockwave Totem")[0] == 1.0
     assert models.alt_keep_10("Hammer of the Gods", 50.0) == 50.0
+
+
+def test_vanguard_reads_the_1_0_table_by_level():
+    """(GAP2's VANGUARD rows) the 1.0 files' per-level table (27312575 GrantedEffectStatSetsPerLevel), above 20 too."""
+    from pathlib import Path
+
+    from builder.search import recovery, support10_data
+
+    folder = Path(__file__).resolve().parents[1] / "data" / "game-27312575"
+    if not (folder / "tables" / "GrantedEffectStatSetsPerLevel.json").exists():
+        pytest.skip("the 1.0 export isn't in this checkout's data")
+    got = {lv: support10_data.support_level_stats("Vanguard I", lv, folder)[0] for lv in (1, 10, 20, 21, 40)}
+    assert [got[lv]["gain_X_guard_on_stun"] for lv in (1, 10, 20, 21, 40)] == [10, 28, 66, 70, 146]
+    assert [got[lv]["gain_X_guard_on_heavy_stun"] for lv in (1, 10, 20, 21, 40)] == [10, 100, 200, 210, 400]
+    two = support10_data.support_level_stats("Vanguard II", 20, folder)[0]
+    assert two["gain_X_guard_on_heavy_stun"] == 300
+    if support10_data.newest_game_dir().name == "game-27312575":
+        assert recovery.vanguard_10_amounts("Vanguard I", 10) == (28.0, 100.0)
+        assert recovery.vanguard_10_amounts("Vanguard II", 25) == (86.0, 375.0)

@@ -3879,8 +3879,24 @@ VANGUARD_SECONDS = 4.0
 VANGUARD_10 = {"Vanguard I": ((10.0, 66.0), (10.0, 200.0)), "Vanguard II": ((10.0, 66.0), (15.0, 300.0))}
 
 
+# (GAP4, 11 Dec; GAP2's VANGUARD rows) the 1.0 game files hold the per-level table (27312575 GrantedEffectStatSetsPer-
+# Level, SupportVanguardPlayer / Two: gain_X_guard_on_stun 10 / 18 / 28 / 46 / 66 at levels 1 / 5 / 10 / 15 / 20, 146 at
+# 40; gain_X_guard_on_heavy_stun 10 a level for I (200 at 20, 400 at 40), 15 a level for II (300 / 600)): read from the
+# newest export at the gem's level (support10_data.support_level_stats), and ABOVE 20 too (the file goes on growing: the
+# 20 hold was an UNDERCOUNT; the linear 1-20 guess overstated the Stun amount mid-range, e.g. 38 for the file's 28 at 10).
+# VANGUARD_10's ends stay only as the fallback where the export lacks the 1.0 stats (a 0.5 export).
+VANGUARD_10_STATS = ("gain_X_guard_on_stun", "gain_X_guard_on_heavy_stun")
+VANGUARD_10_GEMS = {"Vanguard I": "Vanguard I", "Vanguard II": "Vanguard II"}
+
+
 def vanguard_10_amounts(name: str, level: float) -> tuple[float, float]:
-    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level` (the note above)."""
+    """(Guard on a Stun, the additional Guard on a Heavy Stun) at the parent gem's `level`: the newest export's 1.0
+    table (GAP4), else the patch note's ends (the note above)."""
+    from builder.search.support10_data import support_level_stats
+
+    row, _ = support_level_stats(VANGUARD_10_GEMS.get(name, name), level)
+    if all(s in row for s in VANGUARD_10_STATS):
+        return float(row[VANGUARD_10_STATS[0]]), float(row[VANGUARD_10_STATS[1]])
     (s1, s20), (h1, h20) = VANGUARD_10[name]
     t = (min(max(level, 1.0), 20.0) - 1) / 19
     return s1 + (s20 - s1) * t, h1 + (h20 - h1) * t

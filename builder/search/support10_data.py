@@ -163,6 +163,43 @@ def game_value(name: str, pattern: str, default: float, folder: Path | None = No
     return float(hits[0][1]), f"{row['build']} {hits[0][0]}"
 
 
+@cache
+def _support_levels(folder: str, name: str) -> dict[int, dict[str, float]]:
+    """{gem level: {stat id: value}} (constant + that level's additional / float stats) of support `name`'s granted
+    effect in the export at `folder`; {} when it isn't there."""
+    row = support_row(name, Path(folder))
+    if row is None:
+        return {}
+    granted = {g["Id"]: g for g in _table(folder, "GrantedEffects")}
+    ge = granted.get(row["grantedEffectId"]) or {}
+    sets, stats = _table(folder, "GrantedEffectStatSets"), _table(folder, "Stats")
+    statset = sets[ge["StatSet"]] if ge.get("StatSet") is not None else {}
+    const = {stats[s]["Id"]: v for s, v in zip(statset.get("ConstantStats") or [], statset.get("ConstantStatsValues") or [])}
+    out: dict[int, dict[str, float]] = {}
+    for level_row in _levels(folder).get(ge.get("StatSet"), []):
+        values = dict(const)
+        for key, vals in (("AdditionalStats", "AdditionalStatsValues"), ("FloatStats", "FloatStatsValues")):
+            for stat, value in zip(level_row.get(key) or [], level_row.get(vals) or []):
+                values[stats[stat]["Id"]] = value
+        out[int(level_row.get("GemLevel") or 0)] = values
+    return out
+
+
+def support_level_stats(name: str, level: float, folder: Path | None = None) -> tuple[dict[str, float], str]:
+    """({stat id: value}, source) of support `name` at gem `level` (rounded, held within the levels the export lists) in
+    the newest export, or ({}, why) when it doesn't hold the gem (GAP4: Vanguard's 1.0 table by level)."""
+    try:
+        folder = str(folder or newest_game_dir())
+        table = _support_levels(folder, name)
+    except (FileNotFoundError, OSError, KeyError, IndexError, ValueError):
+        return {}, "the export couldn't be read"
+    if not table:
+        return {}, f"{name} isn't in {Path(folder).name}"
+    want = min(max(int(round(level or 1)), min(table)), max(table))
+    at = max((lv for lv in table if lv <= want), default=min(table))
+    return table[at], f"{Path(folder).name} {name} level {at}"
+
+
 def preview_row(row: dict) -> dict:
     """A support_row as a preview gem row (builder/preview/gems.json's shape): every stat PoB's data maps is scored by
     PoB itself; the rest wait for our models (named in not_modelled)."""
